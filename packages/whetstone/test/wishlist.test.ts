@@ -61,6 +61,7 @@ const SOUND = 0x08883988;
 const MELEE_NAME = 0x08851540;
 const RANGED_NAME = 0x0885156c;
 const ITEM_NAME = 0x08851528;
+const WEAPON_CLASS = 0x0885cd18;
 const CARD_NAME = 0x0885c968;
 const TITLE_BAR = 0x08830fac;
 const FRAME = 0x0882dca0;
@@ -74,6 +75,18 @@ const EQUIP_ICON = 0x0882e800;
 const HUD_UPDATE = 0x0883f270;
 const GAUGES = 0x088405e4;
 const CTRL_READ = 0x0890e120;
+const PAGES = 0x088b0000;
+/** `rf_add_entry`, which the blob gives its START menu row. */
+const ADD_ENTRY = 0x09a71000;
+const GEAR_LIST = 0x09aa3d48;
+const VIEWER = 0x09aa0000;
+const CHOOSE = 0x09aa5000;
+const TARGET = 0x09aa5800;
+const DECO_LIST = 0x09aa71f8;
+const DECO_CHOOSE = 0x09aa8110;
+const MENU_WEAPON = 0x09b04e80;
+const MENU_ARMOR = 0x09b04e88;
+const MENU_DECO = 0x09b04e90;
 
 const PAD_GLOBAL = 0x089cc400;
 const HUD_GLOBAL = 0x089dbbec;
@@ -83,7 +96,10 @@ const CARD_OBJ_GLOBAL = 0x08a631b4;
 
 const BTN_SELECT = 0x0001;
 const BTN_START = 0x0008;
+const BTN_UP = 0x0010;
+const BTN_RIGHT = 0x0020;
 const BTN_DOWN = 0x0040;
+const BTN_LEFT = 0x0080;
 const BTN_L = 0x0100;
 const BTN_R = 0x0200;
 const BTN_TRIANGLE = 0x1000;
@@ -143,6 +159,8 @@ interface Harness {
   questTick: () => void;
   hudDraw: () => void;
   padFrame: (buttons?: number) => void;
+  /** Wishlist picked on the START menu. */
+  pickEntry: () => void;
   hookAddr: (name: string) => number;
 }
 
@@ -180,6 +198,7 @@ function makeHarness(
     rf_tree_pad: PAD_GLOBAL,
     rf_tree_sfx: SFX,
     rf_tree_hud: HUD_GLOBAL,
+    rf_tree_class: WEAPON_CLASS,
     rf_tree_create: CREATE_WEAPONS,
     rf_tree_melee_upgrade: MELEE_UPGRADE,
     rf_tree_ranged_upgrade: RANGED_UPGRADE,
@@ -191,6 +210,17 @@ function makeHarness(
     rf_tree_title_bar: TITLE_BAR,
     rf_tree_frame: FRAME,
     rf_tree_zenny: ZENNY,
+    rf_add_entry: ADD_ENTRY,
+    rf_tree_pages: PAGES,
+    rf_tree_list: GEAR_LIST,
+    rf_tree_viewer: VIEWER,
+    rf_tree_choose: CHOOSE,
+    rf_tree_target: TARGET,
+    rf_wl_deco_list: DECO_LIST,
+    rf_wl_deco_choose: DECO_CHOOSE,
+    rf_wl_menu_weapon: MENU_WEAPON,
+    rf_wl_menu_armor: MENU_ARMOR,
+    rf_wl_menu_deco: MENU_DECO,
     rf_new_armor_create: ARMOR_CREATE,
     rf_card_name: CARD_NAME,
     rf_card_name_object: CARD_OBJ_GLOBAL,
@@ -242,6 +272,13 @@ function makeHarness(
       ITEM_ICON,
       EQUIP_ICON,
       SOUND,
+      PAGES,
+      GEAR_LIST,
+      VIEWER,
+      CHOOSE,
+      TARGET,
+      DECO_LIST,
+      DECO_CHOOSE,
     ],
   });
   const { cpu } = g;
@@ -306,6 +343,8 @@ function makeHarness(
   cpu.native.set(ITEM_NAME, (c) => intern(itemNames.get(c.reg[5]!) ?? `Item${c.reg[5]}`));
   cpu.native.set(MELEE_NAME, (c) => intern(weaponNames.get(c.reg[5]!) ?? `Melee${c.reg[5]}`));
   cpu.native.set(RANGED_NAME, (c) => intern(`Ranged${c.reg[5]}`));
+  // Ranged weapon 4 is a Light Bowgun (5), the others bows (10).
+  cpu.native.set(WEAPON_CLASS, (c) => (c.reg[5] !== 6 ? 0 : c.reg[6] === 4 ? 5 : 10));
   cpu.native.set(CARD_NAME, (c) => {
     const key = `${c.reg[5]}:${c.reg[6]}`;
     return intern(armorNames.get(key) ?? `Armor${key}`);
@@ -318,6 +357,12 @@ function makeHarness(
   cpu.native.set(FILL, (c) => {
     const rgb = (c.reg[9]! << 16) | (c.reg[10]! << 8) | c.reg[11]!;
     fills.push({ x: c.reg[5]!, y: c.reg[6]!, w: c.reg[7]!, h: c.reg[8]!, rgb });
+    return 0;
+  });
+
+  let entry = 0;
+  cpu.native.set(ADD_ENTRY, (c) => {
+    entry = c.reg[5]!;
     return 0;
   });
 
@@ -359,6 +404,7 @@ function makeHarness(
       cpu.setU32(CTRL + 4, buttons);
       cpu.call(g.symbol("rf_hook2"), [CTRL]);
     },
+    pickEntry: () => cpu.call(cpu.u32(entry + 8), []),
     hookAddr: (name) => g.symbol(name),
   };
 }
@@ -481,7 +527,7 @@ test("wishlist: Smithy 4th bar opens UI with Items and aggregated Materials tabs
   h.setTrigger(BTN_CROSS);
   const res = h.callMenu(SMITHY_TASK);
   assert.equal(res.handled, 1);
-  assert.ok(h.prints.includes("Wishlist"));
+  assert.ok(h.prints.includes("Wishlist 3/32"));
   assert.ok(h.prints.includes("Rathalos Soul Helm"));
   assert.ok(h.prints.includes("READY"));
 
@@ -524,7 +570,24 @@ test("wishlist: Smithy 4th bar opens UI with Items and aggregated Materials tabs
   // Press L back to Items tab and SELECT to remove entry 0 (Rathalos Soul Helm).
   h.setTrigger(BTN_L);
   h.callMenu(SMITHY_TASK);
+  h.prints.length = 0;
   h.setTrigger(BTN_SELECT);
+  h.callMenu(SMITHY_TASK);
+  assert.ok(h.prints.includes("Remove from the wishlist?"));
+  assert.equal(cpu.u8(WL_KIND + 0), 3, "asks before it removes");
+
+  // ○ is No: the entry stays and the list is still open.
+  h.prints.length = 0;
+  h.setTrigger(BTN_CIRCLE);
+  h.callMenu(SMITHY_TASK);
+  assert.equal(cpu.u8(WL_KIND + 0), 3);
+  assert.ok(h.prints.includes("Rathalos Soul Helm"));
+  assert.ok(!h.prints.includes("Remove from the wishlist?"));
+
+  // × is Yes.
+  h.setTrigger(BTN_SELECT);
+  h.callMenu(SMITHY_TASK);
+  h.setTrigger(BTN_CROSS);
   h.callMenu(SMITHY_TASK);
   assert.equal(cpu.u8(WL_KIND + 0), 1, "second entry shifted into slot 0");
   assert.equal(cpu.u8(WL_KIND + 2), 0, "last slot cleared");
@@ -533,6 +596,36 @@ test("wishlist: Smithy 4th bar opens UI with Items and aggregated Materials tabs
   h.setTrigger(BTN_CIRCLE);
   h.callMenu(SMITHY_TASK);
   assert.equal(h.cpu.u32(BLOB), 0x31554652); // sanity check blob still intact
+});
+
+test("wishlist: a material's Used by lists seven entries, or six and how many more", () => {
+  for (const [entries, listed, more] of [
+    [7, 7, undefined],
+    [8, 6, "+2 more"],
+    [32, 6, "+26 more"],
+  ] as const) {
+    const h = makeHarness();
+    const { cpu } = h;
+    for (let k = 0; k < entries; k++) {
+      writeUpgradeEntry(cpu, MELEE_UPGRADE, 100 + k, [[13, k + 1]]);
+      cpu.setU8(WL_KIND + k, 1);
+      cpu.setU16(WL_ID + k * 2, 100 + k);
+    }
+    cpu.setU8(OBJECT + 0x20, 2);
+    cpu.setU8(OBJECT + 0x21, 1);
+    cpu.setU8(OBJECT + 0x23, 2);
+    cpu.setU8(OBJECT + 0x24, 3);
+    h.setTrigger(BTN_CROSS);
+    h.callMenu(SMITHY_TASK);
+    h.prints.length = 0;
+    h.setTrigger(BTN_R);
+    h.callMenu(SMITHY_TASK);
+    assert.equal(h.prints.filter((p) => /^Melee1\d\d$/.test(p)).length, listed);
+    assert.equal(
+      h.prints.find((p) => p.endsWith(" more")),
+      more,
+    );
+  }
 });
 
 test("wishlist: mid-hunt pickup toast fires when a needed material increases and shows Ready when met", () => {
@@ -718,6 +811,28 @@ test("wishlist: Improve Weapon targets pin with START and auto-clear on craft", 
   assert.equal(cpu.u8(WL_KIND), 0, "improved weapon cleared from wishlist");
 });
 
+test("wishlist: a bow's Improve list pins with START, a bowgun's levels and parts don't", () => {
+  for (const [id, pins] of [
+    [4, false],
+    [14, true],
+  ] as const) {
+    const { cpu, setTrigger, callMenu } = makeHarness();
+    cpu.setU8(OBJECT + 0x20, 2);
+    cpu.setU8(OBJECT + 0x21, 7); // STEP_TARGETS
+    cpu.setU8(OBJECT + 0x23, 2);
+    cpu.setU8(OBJECT + 0x24, 0);
+    cpu.setU8(OBJECT + 0x25, 1);
+    cpu.setU32(OBJECT + 0x18, 6);
+    cpu.setU32(OBJECT + 0x10, LIST);
+    cpu.setU32(OBJECT + 0x48, 1);
+    cpu.setU32(OBJECT + 0x40, 0);
+    writeSmithyRow(cpu, 0, 240, 6, id, 0);
+    setTrigger(BTN_START);
+    callMenu(SMITHY_TASK);
+    assert.equal(cpu.u8(WL_KIND), pins ? 2 : 0);
+  }
+});
+
 test("wishlist: weapon-tree + reward-colors link cleanly with wishlist without undefined symbols", () => {
   assert.ok(weaponTreeObjects().length > 0);
   assert.ok(rewardColorsObjects().length > 0);
@@ -772,7 +887,9 @@ test("wishlist: mid-hunt toast reads rf_pouch_live at default 24 slots and ignor
   cpu.setU8(OBJECT + 0x24, 3);
   h.setTrigger(BTN_CROSS);
   h.callMenu(SMITHY_TASK);
-  h.setTrigger(BTN_SELECT); // removes entry 0 (Rathalos Soul Helm), shifting Carbalite Ore to mats[0]
+  h.setTrigger(BTN_SELECT);
+  h.callMenu(SMITHY_TASK);
+  h.setTrigger(BTN_CROSS); // Yes: removes entry 0 (Rathalos Soul Helm), shifting Carbalite Ore to mats[0]
   h.callMenu(SMITHY_TASK);
   h.setTrigger(BTN_CIRCLE);
   h.callMenu(SMITHY_TASK);
@@ -823,6 +940,72 @@ test("wishlist: weapon △ cycles through Improve -> Create #1 -> Alt Create #2 
   assert.equal(cpu.u16(WL_AUX + 0), 0);
 });
 
+test("wishlist: △ takes a bow to its Improve recipe, and never a bowgun, whatever's in its row", () => {
+  for (const [id, improves] of [
+    [4, false],
+    [14, true],
+  ] as const) {
+    const h = makeHarness();
+    const { cpu } = h;
+    writeUpgradeEntry(cpu, RANGED_UPGRADE, id, [[improves ? 13 : 64458, 5]]);
+    writeCreateEntry(cpu, CREATE_WEAPONS, 511, 6, id, [[11, 6]]);
+    cpu.setU8(WL_KIND, 2); // WL_RANGED
+    cpu.setU8(WL_FLAGS, 1);
+    cpu.setU16(WL_ID, id);
+    cpu.setU16(WL_AUX, 511);
+    cpu.setU8(OBJECT + 0x20, 2);
+    cpu.setU8(OBJECT + 0x21, 1);
+    cpu.setU8(OBJECT + 0x23, 2);
+    cpu.setU8(OBJECT + 0x24, 3);
+    h.setTrigger(BTN_CROSS);
+    h.callMenu(SMITHY_TASK);
+    h.setTrigger(BTN_TRIANGLE);
+    h.callMenu(SMITHY_TASK);
+    assert.equal(cpu.u8(WL_FLAGS), improves ? 0 : 1);
+    // One pinned to improve all the same takes nothing.
+    cpu.setU8(WL_FLAGS, 0);
+    h.prints.length = 0;
+    h.setTrigger(BTN_R); // Materials
+    h.callMenu(SMITHY_TASK);
+    assert.equal(
+      h.prints.some((p) => p.startsWith("Item64458")),
+      false,
+    );
+    assert.equal(h.prints.includes("Carbalite Ore"), improves);
+  }
+});
+
+test("wishlist: a piece just pinned stays under the cursor after No, and goes first once the list's made again", () => {
+  const h = makeHarness();
+  const { cpu } = h;
+  cpu.setU8(OBJECT + 0x20, 2);
+  cpu.setU8(OBJECT + 0x23, 2);
+  cpu.setU8(OBJECT + 0x24, 1);
+  cpu.setU8(OBJECT + 0x25, 0);
+  cpu.setU32(OBJECT + 0x18, 6);
+  cpu.setU32(OBJECT + 0x10, LIST);
+  cpu.setU32(OBJECT + 0x48, 2);
+  cpu.setU32(OBJECT + 0x40, 1);
+  writeSmithyRow(cpu, 0, 15000, 3, 9, 8);
+  writeSmithyRow(cpu, 1, 12500, 1, 7, 4);
+  const frame = (step: number, pressed = 0) => {
+    cpu.setU8(OBJECT + 0x21, step);
+    h.setTrigger(pressed);
+    h.callMenu(SMITHY_TASK);
+    h.callMenu(SMITHY_DRAW);
+    return [cpu.u16(LIST + 14), cpu.u16(LIST + 16 + 14)];
+  };
+  frame(6);
+  assert.deepEqual(frame(6, BTN_START), [8, 4]);
+  frame(6, BTN_CROSS);
+  frame(8); // "make this?"
+  assert.deepEqual(frame(6), [8, 4], "after No");
+  assert.deepEqual(frame(6), [8, 4]);
+  // Yes: made (9), then the list made again (13).
+  for (const step of [8, 9, 13]) frame(step);
+  assert.deepEqual(frame(6), [4, 8], "after Yes");
+});
+
 test("wishlist: Create Armor re-sorts wishlist-first when SELECT changes Blademaster/Gunner filter", () => {
   const h = makeHarness();
   const { cpu } = h;
@@ -855,4 +1038,273 @@ test("wishlist: Create Armor re-sorts wishlist-first when SELECT changes Bladema
   h.callMenu(SMITHY_TASK);
   h.callMenu(SMITHY_DRAW);
   assert.equal(cpu.u16(LIST + 14), 4, "re-sorted wishlist-first after SELECT filter rebuild");
+});
+
+/** Puts entries of [kind, flags, id, create entry] in the wishlist. */
+function seed(cpu: Cpu, entries: [number, number, number, number][]) {
+  entries.forEach(([kind, flags, id, aux], k) => {
+    cpu.setU8(WL_KIND + k, kind);
+    cpu.setU8(WL_FLAGS + k, flags);
+    cpu.setU16(WL_ID + k * 2, id);
+    cpu.setU16(WL_AUX + k * 2, aux);
+  });
+}
+
+/** The wishlist open at the smithy; `press` runs one frame of its task and gives what it printed. */
+function atSmithy(h: Harness, screen = 2) {
+  const { cpu } = h;
+  cpu.setU8(OBJECT + 0x20, 2);
+  cpu.setU8(OBJECT + 0x21, 1);
+  cpu.setU8(OBJECT + 0x23, screen);
+  cpu.setU8(OBJECT + 0x24, 3);
+  cpu.setU32(OBJECT + 0x10, LIST);
+  const press = (buttons: number) => {
+    h.prints.length = 0;
+    h.setTrigger(buttons);
+    h.callMenu(SMITHY_TASK);
+    return [...h.prints];
+  };
+  press(BTN_CROSS);
+  return press;
+}
+const menuFields = (cpu: Cpu) =>
+  Array.from({ length: 0x4a }, (_, k) => k + 8)
+    .filter((k) => k !== 0x20 && k !== 0x2b && k !== 0x2c)
+    .map((k) => cpu.u8(OBJECT + k));
+const step = (cpu: Cpu) => cpu.u8(OBJECT + 0x21);
+/** The smithy's list as its routine fills it: rows of [kind, id, create entry]. */
+const listing =
+  (rows: [number, number, number][], grey: number[] = []) =>
+  (c: Cpu) => {
+    rows.forEach(([kind, id, entry], k) => {
+      writeSmithyRow(c, k, 100, kind, id, entry);
+      c.setU16(LIST + k * 16 + 8, grey.includes(k) ? 1 : 0);
+    });
+    c.setU32(OBJECT + 0x48, rows.length);
+    return 0;
+  };
+
+test("wishlist: the row is on the first menu after backing out of Decorations too", () => {
+  const h = makeHarness();
+  seed(h.cpu, [[3, 1, 7, 4]]);
+  atSmithy(h, 3);
+  assert.ok(h.prints.includes("Wishlist 1/32"));
+});
+
+test("wishlist: pages of twelve, which up and down run on over and left and right turn", () => {
+  const h = makeHarness();
+  seed(
+    h.cpu,
+    Array.from({ length: 14 }, (_, k) => [1, 0, 100 + k, 0]),
+  );
+  const pages: number[][] = [];
+  h.cpu.native.set(PAGES, (c) => {
+    pages.push([c.reg[7]!, c.reg[8]!]);
+    return 0;
+  });
+  const press = atSmithy(h);
+  const names = (prints: string[]) => new Set(prints.filter((p) => /^Melee1\d\d$/.test(p)));
+  assert.deepEqual(pages.at(-1), [0, 2]);
+  assert.equal(names(press(0)).size, 12);
+  assert.ok(names(press(BTN_UP)).has("Melee113"), "up from the first goes to the last");
+  assert.deepEqual(pages.at(-1), [1, 2]);
+  assert.equal(names(press(0)).size, 2);
+  press(BTN_DOWN);
+  assert.deepEqual(pages.at(-1), [0, 2], "and round again");
+  for (let k = 0; k < 5; k++) press(BTN_DOWN);
+  assert.ok(!names(press(BTN_RIGHT)).has("Melee100"));
+  assert.deepEqual(pages.at(-1), [1, 2], "right: the next page, on its last row");
+  press(BTN_LEFT);
+  assert.deepEqual(pages.at(-1), [0, 2]);
+});
+
+test("wishlist: a direction held in the START menus' list goes on by itself", () => {
+  const h = makeHarness();
+  seed(
+    h.cpu,
+    Array.from({ length: 14 }, (_, k) => [1, 0, 100 + k, 0]),
+  );
+  let row = 0;
+  h.cpu.native.set(BOX, (c) => {
+    row = c.reg[7]!;
+    return 0;
+  });
+  h.setQuest(true);
+  h.pickEntry();
+  const frames = (n: number, buttons: number) => {
+    for (let k = 0; k < n; k++) {
+      h.padFrame(buttons);
+      h.hudDraw();
+    }
+    return row;
+  };
+  assert.equal(frames(2, 0), 0);
+  assert.equal(frames(8, BTN_DOWN), 1, "one press, for a moment");
+  assert.equal(frames(8, BTN_DOWN), 4, "then on by itself");
+  assert.equal(frames(8, 0), 4, "until it's let go");
+  assert.equal(frames(1, BTN_DOWN), 5);
+  // There's no smith there: × makes nothing.
+  h.prints.length = 0;
+  frames(1, 0);
+  assert.ok(!h.prints.some((p) => p.includes("Craft")));
+  frames(1, BTN_CROSS);
+  assert.ok(!h.prints.some((p) => p.startsWith("Not ")));
+});
+
+test("wishlist: an improvement needs what it improves from in the box", () => {
+  const h = makeHarness();
+  const { cpu } = h;
+  // Red Wing (6) improves into Rathalos Firesword (5).
+  cpu.setU16(MELEE_UPGRADE + 6 * 28 + 16, 5);
+  setBoxItem(cpu, 0, 10, 1);
+  setBoxItem(cpu, 1, 12, 3);
+  seed(cpu, [[1, 0, 5, 0]]);
+  const press = atSmithy(h);
+  let prints = press(0);
+  assert.ok(!prints.includes("READY"));
+  assert.ok(prints.includes("2/3"), "counted with the materials");
+  assert.ok(prints.includes("Red Wing") && prints.includes("0/1"));
+  prints = press(BTN_CROSS);
+  assert.ok(prints.includes("Needs Red Wing"));
+  assert.equal(h.sfx.at(-1), 7);
+  assert.ok(!press(0).length || h.prints.includes("Needs Red Wing"), "until a button's pressed");
+  assert.ok(!press(BTN_DOWN).includes("Needs Red Wing"));
+});
+
+test("wishlist: × says what's short, and asks nothing", () => {
+  const h = makeHarness();
+  const { cpu } = h;
+  seed(cpu, [[3, 1, 7, 4]]);
+  const press = atSmithy(h);
+  const before = menuFields(cpu);
+  assert.ok(press(BTN_CROSS).includes("Not enough materials"));
+  press(BTN_CIRCLE);
+  setBoxItem(cpu, 0, 10, 1);
+  setBoxItem(cpu, 1, 11, 4);
+  cpu.setU32(SAVE_ZENNY, 12499);
+  atSmithy(h);
+  assert.ok(press(BTN_CROSS).includes("Not enough zenny"));
+  // The smithy's list greys it out: with no slot free, and for some other reason.
+  cpu.setU32(SAVE_ZENNY, 50000);
+  cpu.native.set(GEAR_LIST, listing([[1, 7, 4]], [0]));
+  assert.ok(press(BTN_CROSS).includes("Not available yet"));
+  for (let k = 0; k < 1000; k++) cpu.setU8(SAVE_EQUIPMENT + k * 12, 1);
+  assert.ok(press(BTN_CROSS).includes("Your box is full"));
+  assert.equal(step(cpu), 1);
+  assert.deepEqual(menuFields(cpu), before, "the menu's as it was");
+});
+
+test("wishlist: × has the smithy make a piece of armor, and the list is back after No and Yes", () => {
+  const h = makeHarness();
+  const { cpu } = h;
+  setBoxItem(cpu, 0, 10, 1);
+  setBoxItem(cpu, 1, 11, 4);
+  seed(cpu, [
+    [3, 1, 7, 4],
+    [3, 3, 9, 8],
+  ]);
+  cpu.native.set(
+    GEAR_LIST,
+    listing([
+      [1, 3, 1],
+      [1, 7, 4],
+    ]),
+  );
+  const press = atSmithy(h);
+  const before = menuFields(cpu);
+  press(BTN_CROSS);
+  assert.equal(step(cpu), 8, "make this?");
+  assert.equal(cpu.u8(OBJECT + 0x23), 2);
+  assert.equal(cpu.u8(OBJECT + 0x24), 1, "Armorcraft");
+  assert.equal(cpu.u8(OBJECT + 0x25), 0, "Create");
+  assert.equal(cpu.u8(OBJECT + 0x26), 0, "Helmet");
+  assert.equal(cpu.u32(OBJECT + 0x0c), MENU_ARMOR);
+  assert.equal(cpu.u32(OBJECT + 0x40), 1, "on the piece");
+
+  // While it asks, the smithy runs and the wishlist isn't drawn over it.
+  let ran = 0;
+  cpu.native.set(SMITHY_TASK, () => (ran++, 0));
+  assert.deepEqual(press(0), []);
+  assert.equal(ran, 1);
+  assert.equal(h.callMenu(SMITHY_DRAW).handled, 0);
+
+  // No.
+  cpu.native.set(SMITHY_TASK, (c) => (c.setU8(OBJECT + 0x21, 6), 0));
+  assert.ok(press(BTN_CIRCLE).includes("Rathalos Soul Helm"));
+  assert.deepEqual(menuFields(cpu), before);
+  assert.equal(cpu.u8(WL_KIND + 1), 3, "nothing removed");
+  cpu.native.set(SMITHY_TASK, () => assert.fail("the list, not the smithy"));
+  press(0);
+
+  // Yes.
+  press(BTN_CROSS);
+  cpu.native.set(SMITHY_TASK, (c) => {
+    c.setU8(SAVE_EQUIPMENT, 1);
+    c.setU8(SAVE_EQUIPMENT + 1, 1);
+    c.setU16(SAVE_EQUIPMENT + 2, 7);
+    c.setU8(OBJECT + 0x21, 6);
+    return 0;
+  });
+  const prints = press(BTN_CROSS);
+  assert.ok(!prints.includes("Rathalos Soul Helm") && prints.includes("Ceanataur Braces S"));
+  assert.equal(cpu.u16(WL_ID), 9);
+  assert.equal(cpu.u8(WL_KIND + 1), 0);
+  assert.deepEqual(menuFields(cpu), before);
+});
+
+test("wishlist: × improves the copy without decorations, asking first when the new one has no room", () => {
+  const h = makeHarness();
+  const { cpu } = h;
+  cpu.setU16(MELEE_UPGRADE + 6 * 28 + 16, 5);
+  setBoxItem(cpu, 0, 10, 1);
+  setBoxItem(cpu, 1, 12, 3);
+  // Two Red Wings: slot 2 with a decoration, slot 5 without.
+  for (const slot of [2, 5]) {
+    cpu.setU8(SAVE_EQUIPMENT + slot * 12, 1);
+    cpu.setU8(SAVE_EQUIPMENT + slot * 12 + 1, 5);
+    cpu.setU16(SAVE_EQUIPMENT + slot * 12 + 2, 6);
+  }
+  cpu.setU16(SAVE_EQUIPMENT + 2 * 12 + 6, 950);
+  seed(cpu, [[1, 0, 5, 0]]);
+  let slot = -1;
+  cpu.native.set(CHOOSE, (c) => {
+    slot = c.u32(OBJECT + 0x1c);
+    return listing([[5, 5, 0]])(c);
+  });
+  const press = atSmithy(h);
+  press(BTN_CROSS);
+  assert.equal(slot, 5);
+  assert.equal(step(cpu), 8);
+  assert.equal(cpu.u8(OBJECT + 0x25), 1, "Improve");
+  assert.equal(cpu.u32(OBJECT + 0x0c), MENU_WEAPON);
+  cpu.native.set(SMITHY_TASK, (c) => (c.setU8(OBJECT + 0x21, 7), 0));
+  assert.ok(press(BTN_CIRCLE).includes("Rathalos Firesword"));
+
+  cpu.native.set(TARGET, (c) => (c.setU8(OBJECT + 0x2a, 2), 0));
+  press(BTN_CROSS);
+  assert.equal(step(cpu), 11);
+  assert.equal(cpu.u8(OBJECT + 0x28), 1, "on No");
+});
+
+test("wishlist: × makes one decoration of the number wanted", () => {
+  const h = makeHarness();
+  const { cpu } = h;
+  setBoxItem(cpu, 0, 12, 2); // enough for one of the two
+  seed(cpu, [[4, 2, 950, 3]]);
+  cpu.native.set(DECO_LIST, listing([[0, 950, 3]]));
+  const press = atSmithy(h);
+  assert.ok(!h.prints.includes("READY"));
+  press(BTN_CROSS);
+  assert.equal(step(cpu), 8);
+  assert.equal(cpu.u8(OBJECT + 0x23), 3);
+  assert.equal(cpu.u32(OBJECT + 0x44), 1);
+  assert.equal(cpu.u32(OBJECT + 0x0c), MENU_DECO);
+  assert.ok(cpu.calls.some((c) => c.address === DECO_CHOOSE));
+  cpu.native.set(SMITHY_TASK, (c) => {
+    setBoxItem(c, 5, 950, 1);
+    c.setU8(OBJECT + 0x21, 6);
+    return 0;
+  });
+  press(BTN_CROSS);
+  assert.equal(cpu.u8(WL_FLAGS), 1, "one left to make");
 });

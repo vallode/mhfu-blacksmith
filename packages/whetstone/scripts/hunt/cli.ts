@@ -23,10 +23,12 @@ import { makeChecks } from "./checks/index.js";
 import { replayHunt, type Base, type HuntResult } from "./hunt.js";
 import { prepare } from "./prepare.js";
 import { HEADLESS, LOCAL_ONLY, Psp } from "./psp.js";
+import { PARTY_USAGE, partyMain } from "./party/cli.js";
 import { rowOf } from "./quest.js";
 import { nameAddress, symbolsFor, type Symbols } from "./symbols.js";
 import { TOUR_COMMANDS, TOUR_USAGE, tourMain } from "./tour/cli.js";
 import type { Failure } from "./types.js";
+import { badOption, typed, Usage } from "./usage.js";
 
 const OWN = path.resolve(import.meta.dirname, "../..");
 /** How much of the end of a hunt `--pictures` draws, in emulated seconds. */
@@ -36,12 +38,8 @@ const USAGE = `hunt list
 hunt prepare [--dir d] [--whetstone folder]
 hunt run [--bot name]... [--seed n | --seeds a-b] [--seconds 300] [--jobs 3] [--quest id] [--dir d] [--keep]
 hunt replay <hunt folder> [--pictures] [--from s] [--to s]
-${TOUR_USAGE}`;
-
-class Usage extends Error {}
-
-/** A path as typed, though pnpm runs this from the package's folder. */
-const typed = (file: string) => path.resolve(process.env.INIT_CWD ?? ".", file);
+${TOUR_USAGE}
+${PARTY_USAGE}`;
 
 function git(dir: string, ...args: string[]): string {
   return execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" }).trim();
@@ -88,7 +86,7 @@ function describe(failure: Failure, symbols?: Symbols): string {
   const address = (label: string, at?: number | null) =>
     at === null || at === undefined
       ? ""
-      : `, ${label} 0x${at.toString(16).padStart(8, "0")} (${nameAddress(at, symbols)})`;
+      : `, ${label} 0x${at.toString(16).padStart(8, "0")} (${nameAddress(at, symbols, failure.place)})`;
   return (
     `${failure.check} at ${failure.time.toFixed(1)} s: ${brief(failure.what)}` +
     address("pc", failure.pc) +
@@ -272,6 +270,8 @@ async function replay(folder: string, values: Values): Promise<number> {
     console.log(`${readdirSync(pictures).length} pictures, named by the hunt's time: ${pictures}`);
   }
   const was = result.failure;
+  // A replay doesn't look where the hunter is.
+  if (was && now && same(was, now)) now.place = was.place;
   if (now) console.log(`Replay: ${describe(now, symbols)}`);
   if (was && now && same(was, now)) console.log("The same failure came back.");
   else if (was && !now && to !== undefined && to < was.time) {
@@ -284,11 +284,12 @@ async function replay(folder: string, values: Values): Promise<number> {
 
 async function main(argv: string[]): Promise<number> {
   if (TOUR_COMMANDS.includes(argv[0]!)) return tourMain(argv);
+  if (argv[0] === "party") return partyMain(argv);
   let parsed;
   try {
     parsed = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true });
   } catch (error) {
-    throw new Usage(`${(error as Error).message.split(". ")[0]!.replace(/\.$/, "")}.`);
+    throw badOption(error);
   }
   const { values, positionals } = parsed;
   const [command, ...rest] = positionals;
@@ -320,7 +321,7 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     default:
       throw new Usage(
-        `There's no command ${command}; it's list, prepare, run, replay, ${TOUR_COMMANDS.join(", ")}.`,
+        `There's no command ${command}; it's list, prepare, run, replay, party, ${TOUR_COMMANDS.join(", ")}.`,
       );
   }
 }

@@ -26,6 +26,7 @@ const LEVEL = 0x09330000;
 const COLOURS = 0x09340000;
 const BLADE = 0x09360000;
 const MENU = 0x09370000;
+const RATIO_SIZE = 0x09380000;
 /** `args` and `game` in `struct rf_menu` (`blob/rf.h`). */
 const MENU_ARGS = 0;
 const MENU_GAME = 0x1c;
@@ -34,7 +35,10 @@ const MENU_GAME = 0x1c;
  * What drawing the blade once fills of the edge: how many pixels in the
  * colour, how many spent, and every fill in order.
  */
-function edge(sharpness: number, { max = 350, kind = 5, flags = 0, mode = 2 } = {}) {
+function edge(
+  sharpness: number,
+  { max = 350, kind = 5, flags = 0, mode = 2, size = undefined as number | undefined } = {},
+) {
   const level = Buffer.alloc(4);
   level.writeUInt32LE(LEVEL);
   const g = bootBlob({
@@ -44,6 +48,8 @@ function edge(sharpness: number, { max = 350, kind = 5, flags = 0, mode = 2 } = 
       rf_edge_colours: COLOURS,
       rf_edge_mode: mode,
       rf_edge_blade: BLADE,
+      // ratio.c's, as on a disc with it: the hunter's panel's size, 16.16.
+      ...(size === undefined ? {} : { rf_ratio_size: RATIO_SIZE }),
     },
     data: { rf_edge_level_fn: level },
   });
@@ -80,6 +86,7 @@ function edge(sharpness: number, { max = 350, kind = 5, flags = 0, mode = 2 } = 
     }
     return 0;
   });
+  if (size !== undefined) cpu.native.set(RATIO_SIZE, () => size);
   g.init(0, SAVE);
   cpu.load(BLADE, [0x03e00008, 0]); // jr ra
   // struct rf_menu: the call's game routine and its arguments.
@@ -240,4 +247,30 @@ test("a blade with no call, two calls or other fields is left alone", () => {
     assert.equal(findBlade(elf, sitesOf(elf)), null);
     assert.match(String(findSharpnessEdge(elf, sitesOf(elf), true)), /blade drawing/);
   }
+});
+
+test("at half size or less the runs reach a pixel further, under the outline", () => {
+  const runs = (size?: number) =>
+    edge(250, { size })
+      .fills.filter((f) => f.rgb.some((c) => c !== 0))
+      .map((f) => [f.x, f.y, f.w, f.h]);
+  const plain = runs();
+  // Full size and 75% draw as a disc without ratio.c does.
+  assert.deepEqual(runs(0x10000), plain);
+  assert.deepEqual(runs(0xc000), plain);
+  // At 50% each run is a pixel taller, and the last before a step (the bar's
+  // and the spent part's) a pixel wider; the colour stopping mid-run isn't.
+  const half = runs(0x8000);
+  assert.deepEqual(
+    half.map(([x, y]) => [x, y]),
+    plain.map(([x, y]) => [x, y]),
+  );
+  assert.deepEqual(
+    half.map(([, , w, h]) => [w, h]),
+    plain.map(([x, , w, h]) => [x === 70 && w === 16 ? w : w! + 1, h! + 1]),
+  );
+  // The outline comes after every run, so a run's pad is under it.
+  const fills = edge(250, { size: 0x8000 }).fills;
+  const firstOutline = fills.findIndex((f) => f.rgb.every((c) => c === 0) && f.h === 1);
+  assert.ok(fills.slice(firstOutline).every((f) => f.rgb.every((c) => c === 0)));
 });

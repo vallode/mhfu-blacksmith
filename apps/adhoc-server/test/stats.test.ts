@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock, test } from "node:test";
-import { CLEARED, SLAIN, huntPacket, type HuntRecord, HuntLog } from "../src/hunts.js";
+import { huntPacket, type HuntRecord, HuntLog } from "../src/hunts.js";
 import {
   BY_HALL,
   BY_PARTY,
@@ -14,6 +14,7 @@ import {
   firstDay,
   whereOf,
 } from "../src/stats.js";
+import { huntRecord } from "./hunt-record.js";
 import { sampleBoards } from "../src/server.js";
 import { SqliteStore } from "../src/store.js";
 
@@ -210,30 +211,16 @@ test("board: highest first, ties by ID, hunters at 0 left out", () => {
   assert.deepEqual(stats.board("hall", 0), []);
 });
 
-function hunt(overrides: Partial<HuntRecord>): HuntRecord {
-  return {
-    hunter: A,
-    seq: 1,
+const hunt = (overrides: Partial<HuntRecord>) =>
+  huntRecord({
     ended: 1000,
     sent: 1600,
-    clear: 300,
-    party: 0,
-    pact: 0,
-    version: 20261209,
-    quest: 2014,
-    weapon: 1,
-    result: CLEARED,
-    carts: 0,
-    weaponClass: 0,
-    hunters: 1,
-    region: 0,
-    pactFlags: 0,
+    time: 300,
     slain: 2,
     captured: 1,
-    monsters: [{ em: 7, how: SLAIN, crown: 0, size: 1000 }],
+    monsters: [{ em: 7, slain: 2, captured: 1 }],
     ...overrides,
-  };
-}
+  });
 
 test("hunts and monsters count only corroborated clears; the summary has the rest as reported", () => {
   const stats = new StatsStore(":memory:");
@@ -242,13 +229,13 @@ test("hunts and monsters count only corroborated clears; the summary has the res
   const send = (r: HuntRecord) =>
     log.packet({ mac: new Uint8Array(6), hunter: r.hunter }, huntPacket(r));
   stats.add(DAY, [], [{ a: A, b: B, hall: 60 }]);
-  send(hunt({ seq: 1, hunters: 2, party: 77 }));
-  send(hunt({ hunter: B, seq: 1, hunters: 2, party: 77 }));
+  send(hunt({ seq: 1, hunters: 2 }));
+  send(hunt({ hunter: B, seq: 1, hunters: 2 }));
   send(hunt({ seq: 2, ended: 2000, sent: 2100 })); // alone, after the first
   // With an unlinked hunter, in a hall the server saw it in with others.
   const ended = now - 100 * 1000;
   stats.hallSeen(C, ended - 200_000, ended);
-  send(hunt({ hunter: C, seq: 1, hunters: 2, party: 99, ended: 2000, sent: 2100 }));
+  send(hunt({ hunter: C, seq: 1, hunters: 2, ended: 2000, sent: 2100 }));
   assert.deepEqual(
     [A, B, C].map((h) => stats.hunts(h)[0]!.corroborated),
     [REPORTED, BY_PARTY, BY_HALL],

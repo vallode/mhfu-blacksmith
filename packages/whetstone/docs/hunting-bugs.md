@@ -50,6 +50,34 @@ server going online, offline and dropping.
 It never leaves 127.0.0.1, and packets keep the wall clock's time, so its
 failures can't be replayed exactly.
 
+## Parties
+
+`party/` is for what hunters see of each other. Four go online on one local
+server and do what a test in `party/tests.ts` says, through the game's own
+menus:
+
+    pnpm --filter whetstone hunt party layered-armor
+    pnpm --filter whetstone hunt party gear --seed 2
+    pnpm --filter whetstone hunt party dropout --seed 1
+    pnpm --filter whetstone hunt party pact
+    pnpm --filter whetstone hunt party layered-armor --whetstone <folder>
+
+A test takes about four minutes. After each part it checks that all four games
+draw every hunter in what that hunter's own save says (`judge.ts`): the gear in
+the lists the games exchange, the weapon's type, and the model files loaded. It
+works those out from the game's tables, not from the blob, so a mistake in the
+blob shows. A picture of each game is kept when something is wrong, or always
+with `--pictures`.
+
+A test is written in named steps (`member.ts`): `joinHall`, `equip`, `wearLook`,
+`postQuest`. Each waits for what it's after to show in the game's memory, and
+stops the test by name when it never does. Two shortcuts skip what isn't being
+tested: hunters are put in front of desks, and the box and the looks are written
+into the save before the hall.
+
+The judge can't see a model drawn badly from the right file, nor a missing one
+whose files are loaded; look at the pictures for those.
+
 ## Checks
 
 `checks/`, looked at after every step: the emulator crashing or hanging, the
@@ -62,9 +90,36 @@ that cries wolf is worse than none: each needs a value the game itself never
 has. em 18, say, is always given twice its most health, so `ranges` leaves
 small monsters' health alone.
 
+A quest where nothing moves is most often a screen the bot is in, so `settle`
+(`bots/common.ts`) gets past the supply box and the rewards. One that hasn't
+answered it for 90 seconds is a failure: when a bot gets stuck on a new screen,
+teach `settle` that screen, and leave `frozen` as it is. `monsters` skips em 29,
+the rocks to break. A "hang" is the emulator itself giving no answer for 30
+seconds of real time.
+
 What they can't see: anything wrong only on screen, on a real PSP, on a disc
 other than EU, or in PPSSPP builds before October 2026, which write jump words
 over the game's code.
+
+## Where the time goes
+
+`profile` stops the game thousands of times in a few seconds of a scene and
+adds up what it was running, by function and by feature, with what its display
+list costs:
+
+    pnpm --filter whetstone exec tsx scripts/hunt/profile.ts <prepared folder> ghosts24
+    pnpm --filter whetstone exec tsx scripts/hunt/profile.ts <prepared folder> numbers-10208 --no-60
+    pnpm --filter whetstone exec tsx scripts/hunt/profile.ts <prepared folder> fight-10501 --clock 222
+
+The scenes are in `profile-scenes.ts`: the village, made-up ghosts in it, and a
+fight on a village quest, with sixteen damage numbers up or none. Finding a
+quest's monster takes about a minute the first time and is kept as a savestate
+in the prepared folder. Compare two builds by preparing each. What it found is
+in [Frame rate](frame-rate.md#what-a-frame-costs).
+
+It measures the PSP PPSSPP makes: below 30 game frames a second every device
+slows down. It can't tell what a frame costs the device itself; the draw
+batches and the JIT's recompiles are the nearest it has.
 
 ## Every night
 

@@ -5,25 +5,26 @@ Cloudflare Worker set as the application's **Interactions Endpoint URL**:
 Discord POSTs each slash command and autocomplete keystroke to it and takes
 the response as the reply, so there's no gateway process to keep running.
 
-| Command               | Reply                                                                                                                                                                         |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/monster name:`      | The monster page's card, with Hitzones, Drops and Quests buttons and the page link                                                                                            |
-| `/item name:`         | The item's card: the best monster drops and quest rewards with their chances                                                                                                  |
-| `/weapon name:`       | The weapon's card: stats, sharpness, upgrades and materials; links to its page and tree                                                                                       |
-| `/quest name:`        | The quest's goal, map, time, zenny, monsters with their HP there, main rewards, unlock                                                                                        |
-| `/settings string:`   | A RandomFU settings string's seed, preset and every option it changes                                                                                                         |
-| `/color color:`       | Gives your name a color, in place of the one it has, or takes it back                                                                                                         |
-| `/online`             | How many hunters are on Whetstone's online server, in the village and each hall                                                                                               |
-| `/ping`               | Your linked hunter's round trip to Whetstone's online server while it's online, as the server measures it on your PPSSPP's connection (only to you)                           |
-| `/liveroles show:`    | Turns your Online: In-game role on or off; with no choice, says whether it's on                                                                                               |
-| `/mark [show:]`       | Your hunter marks, the icons your linked hunters show in the Online Gathering Hall; `show` picks which one, or none (only to you)                                             |
-| `/leaderboard stat:`  | Linked hunters' top 10 by time online, in halls, hunts and more, over 7 days, 30 days or all time ([docs](../../docs/leaderboards.md))                                        |
-| `/stats [user:]`      | Your linked hunters' numbers (only to you), with a button to hide your name on leaderboards; someone else's unless they hid theirs                                            |
-| `/bug`                | Opens a bug report form (Whetstone, randomfu, website or bot; sets the forum tag) and posts it to the bug channel and/or GitHub Issues                                        |
-| `/shortcut`           | Moderators: make (`set`), remove or `list` the server's shortcut commands, like `/adhoc` and `/pacts`; see [Shortcuts](#shortcuts)                                            |
-| Save as shortcut      | Moderators, on any message (right-click › Apps): opens `/shortcut set`'s form with that message's text as the answer                                                          |
-| `/close as:`          | Moderators, in a bug report or suggestion thread: tags it resolved or rejected, locks it, and closes its GitHub issue; posts nothing; see [Closing threads](#closing-threads) |
-| Look up in Blacksmith | On any message (right-click › Apps): the monsters, items, weapons and quests it names                                                                                         |
+| Command                        | Reply                                                                                                                                                                         |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/monster name:`               | The monster page's card, with Hitzones, Drops and Quests buttons and the page link                                                                                            |
+| `/item name:`                  | The item's card: the best monster drops and quest rewards with their chances                                                                                                  |
+| `/weapon name:`                | The weapon's card: stats, sharpness, upgrades and materials; links to its page and tree                                                                                       |
+| `/quest name:`                 | The quest's goal, map, time, zenny, monsters with their HP there, main rewards, unlock                                                                                        |
+| `/settings string:`            | A RandomFU settings string's seed, preset and every option it changes                                                                                                         |
+| `/color color:`                | Gives your name a color, in place of the one it has, or takes it back                                                                                                         |
+| `/online`                      | How many hunters are on Whetstone's online server, in the village and each hall                                                                                               |
+| `/ping`                        | Your linked hunter's round trip to Whetstone's online server while it's online, as the server measures it on your PPSSPP's connection (only to you)                           |
+| `/liveroles show:`             | Turns your Online: In-game role on or off; with no choice, says whether it's on                                                                                               |
+| `/pings announcements: polls:` | Turns announcement and poll pings on or off; with neither, says which you get (only to you)                                                                                   |
+| `/mark [show:]`                | Your hunter marks, the icons your linked hunters show in the Online Gathering Hall; `show` picks which one, or none (only to you)                                             |
+| `/leaderboard stat:`           | Linked hunters' top 10 by time online, in halls, hunts and more, over 7 days, 30 days or all time ([docs](../../docs/leaderboards.md))                                        |
+| `/stats [user:]`               | Your linked hunters' numbers (only to you), with a button to hide your name on leaderboards; someone else's unless they hid theirs                                            |
+| `/bug`                         | Opens a bug report form (Whetstone, randomfu, website or bot; sets the forum tag) and posts it to the bug channel and/or GitHub Issues                                        |
+| `/shortcut`                    | Moderators: make (`set`), remove or `list` the server's shortcut commands, like `/adhoc` and `/pacts`; see [Shortcuts](#shortcuts)                                            |
+| Save as shortcut               | Moderators, on any message (right-click › Apps): opens `/shortcut set`'s form with that message's text as the answer                                                          |
+| `/close as:`                   | Moderators, in a bug report or suggestion thread: tags it resolved or rejected, locks it, and closes its GitHub issue; posts nothing; see [Closing threads](#closing-threads) |
+| Look up in Blacksmith          | On any message (right-click › Apps): the monsters, items, weapons and quests it names                                                                                         |
 
 Each reply is an embed with the site's card as its image, the game icon in
 its author line and the bar in the rarity's colour. A monster's buttons swap
@@ -117,14 +118,21 @@ only to the moderator. It's `src/close-thread.ts`.
 ## The server status
 
 `/online` and a status message read the ad hoc server's counts from
-`ADHOC_STATUS_URL` ([`apps/adhoc-server`](../adhoc-server/README.md)). For the
-message, which a cron edits every minute, make a channel, let the bot View
-Channel, Send Messages and Embed Links there, give the Worker the bot token
-(step 5 below) and the channel's ID:
+`ADHOC_STATUS_URL` ([`apps/adhoc-server`](../adhoc-server/README.md)). A cron
+edits the message every minute, and names its channel after the count:
+`online-5`, or `offline` when the server doesn't answer. Discord takes about
+two renames of a channel in 10 minutes, so the name changes at most every
+5 minutes, and the message is the one to trust.
 
-```sh
-pnpx wrangler@4.152.0 secret put STATUS_CHANNEL_ID
-```
+1. Make a text channel. Discord takes no capitals or spaces in its name.
+2. In the channel's permissions, give the bot View Channel, Send Messages,
+   Embed Links and Manage Channel.
+3. Give the Worker the bot token (step 5 of [Setting it up](#setting-it-up))
+   and the channel's ID (Developer Mode on, right-click > Copy Channel ID):
+
+   ```sh
+   pnpx wrangler@4.152.0 secret put STATUS_CHANNEL_ID
+   ```
 
 The bot posts the message on the next minute, and posts a new one if it's
 deleted. It's `src/adhoc-status.ts`.
@@ -212,6 +220,24 @@ To set them up:
    (the server's ID), or leave out a role you don't want. The bot token
    (`DISCORD_BOT_TOKEN`) and `ADHOC_API_SECRET` must be set.
 4. Deploy, and register the commands again for `/liveroles`.
+
+## Ping roles
+
+`/pings` lets people opt in to announcement pings and poll pings, each
+separately: `/pings announcements:on`, `polls:off`, both, or neither to see
+which are on. Moderators mention the two roles when they post an announcement
+or poll. Giving out roles needs the same setup as `/color`: the bot's token,
+the bot's role above the ping roles, and Manage Roles. Each user gets 5
+changes a minute, the same limiter as `/link`.
+
+To set them up:
+
+1. Make the roles in Server Settings > Roles (they need no permission), and
+   copy each one's ID (Developer Mode on, right-click > Copy Role ID).
+2. Set the IDs in `wrangler.jsonc`'s `vars` as `ANNOUNCEMENT_ROLE_ID` and
+   `POLL_ROLE_ID`, or leave out a role you don't want. The bot token
+   (`DISCORD_BOT_TOKEN`) must be set.
+3. Deploy, and register the commands again for `/pings`.
 
 ## Setting it up
 

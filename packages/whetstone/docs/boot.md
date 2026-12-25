@@ -97,7 +97,8 @@ padding:
 one card reads "Last played": the character last saved. A character loaded
 and left without saving doesn't take it. The save screens draw the same cards,
 so it shows there too. `src/patches/last-played.ts` finds the code and
-`blob/last-played.c` draws the tab.
+`blob/last-played.c` draws the tab, with the file's layout from
+`blob/save-file.h`.
 
 What the game does (EU addresses; the code and the cards' places are the same
 on EU, US, JP and FUC):
@@ -167,6 +168,32 @@ names go in four words of padding after a function's return (0x0880CE70:
 nothing jumps, branches or points to it), and the `lui`/`addiu` pairs that
 load the ID point there too. The patch finds the padding and the pairs
 itself; the ID's string is left for `PRELOAD.BIN` to overwrite.
+
+## A save file changed since
+
+The game stamps its save file with the time at each save, and keeps the stamp
+of the file it last loaded or saved. To save, it reads the file again and
+compares: if they differ, it says "The Memory Stick Duo used to start this
+game is not inserted." and saves nothing, however often it's tried. Any save
+from outside this session does it: a savestate loaded after a later save, a
+second PPSSPP on the same memory stick, a folder that was synced or put back.
+
+So every Whetstone disc with the START menu entry saves anyway when the
+hunter's slot of the file still holds the same hunter: the same name, and the
+same 8-byte ID, which the game makes with each hunter for their Guild Card
+(save `+0x679A0`), so one remade under an old name isn't replaced (not an
+option; `blob/save-check.c`, `src/patches/save-check.ts`). The game copies the
+hunter over its own slot of the file it has just read, so the other two slots
+keep what the file has. So do the five words of flags the three hunters share
+(file `+0x10`, save `+0x6ADE8`): the blob adds the file's to the save's first,
+as the game's other saves do. The options are the ones in play. A later save of the same hunter is replaced, as the
+savestate's is the one being played. With an empty slot or another hunter in
+it, the game's message stays, and so it does when there is no save file at
+all, which shows the same one.
+
+The check is `stamped(dialogs)` (EU 0x088C0554, the same 16 words on all four
+discs), called once, by the save (0x088BC37C), and hook 8 takes the call. It
+compares the save dialogs' object's `+0x980` with the file's `+0x16A0E0`.
 
 ## No data install
 

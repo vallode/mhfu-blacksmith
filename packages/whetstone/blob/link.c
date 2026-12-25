@@ -33,9 +33,16 @@
 
 /* village-ghosts.c's. */
 u32 rf_ghost_online_now(void);
+u32 rf_ghost_no_relay(void);
 u32 rf_ghost_to_beacon(const void *data, u32 size);
 const u8 *rf_ghost_own_mac(void);
 void rf_ghost_save_name(u16 *to);
+
+/* hunt-share.c's. */
+void rf_share_init(void);
+void rf_share_frame(u32 proven);
+void rf_share_packet(const u8 *in, u32 size);
+u32 rf_share_offer(void);
 
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 __attribute__((weak)) void rf_menu_panel(const struct rf_panel *panel);
@@ -70,6 +77,7 @@ static u32 on;         /* Online was on at the last frame */
 static u32 hellos;     /* HELLOs sent since it came on */
 static u32 next_hello; /* the frame the next one goes out at */
 static u32 answered;   /* the server said KNOWN or FORGET (or LINKED) this session */
+static u32 proven;     /* and it knows this login's hunter: KNOWN or LINKED */
 static u32 known;      /* the server named the Discord account, in `name` */
 static char name[DISCORD_NAME + 1];
 
@@ -80,6 +88,7 @@ static u32 nonzero(const u8 *p, u32 n) {
 }
 
 static u32 linked(void) { return data && nonzero(data->discord_id, ID_LEN); }
+u32 rf_link_linked(void) { return linked(); }
 
 static void copy(u8 *to, const u8 *from, u32 n) {
   for (u32 k = 0; k < n; k++) to[k] = from[k];
@@ -118,7 +127,8 @@ static void prove(const u8 *nonce) {
 
 /* --- The window. --- */
 
-enum { CLOSED, ENTERING, CHECKING, DONE_LINKED, DONE_LOCKED, NO_ANSWER, OFFLINE };
+/* Past CHECKING it has ended: no buttons are taken or shown. */
+enum { CLOSED, ENTERING, CHECKING, DONE_LINKED, DONE_LOCKED, NO_ANSWER, NO_RELAY, OFFLINE };
 static u32 state;
 static u8 presses[PRESSES];
 static u32 pressed;
@@ -177,7 +187,10 @@ static u32 buttons(u32 b) {
 }
 
 /* The window's text, built each frame it's drawn. */
+/* In the town bank, as Online is only on there: used while rf_town_ready(). */
+RF_TOWN_BEGIN
 static char text[640];
+RF_TOWN_END
 
 static char *put(char *p, const char *s) {
   while (*s && p < text + sizeof text - 1) *p++ = *s++;
@@ -194,12 +207,28 @@ static char *number(char *p, u32 n) {
 #define LINES 9
 #define ROW 16
 
+/* The window with its text, in the middle of the screen; ppsspp-setup.c's too. */
+void rf_link_window(u8 *hud, const char *shown) {
+  /* Field by field: an initializer with these sums would be a memcpy, which the blob hasn't. */
+  static rf_rect box;
+  box.w = WIDTH, box.h = 18 + LINES * ROW;
+  box.x = (480 - WIDTH) / 2, box.y = (u16)((272 - box.h) / 2);
+  box.glyph_w = box.glyph_h = 14;
+  box.colour = box.style = 0;
+  box.text_x = (s16)(box.x + 8), box.text_y = (s16)(box.y + 9);
+  box.line_height = ROW;
+  rf_draw_window(hud, &box, shown, 0xff);
+}
+
 static void draw(u8 *hud, u8 *printer) {
   (void)printer;
   if (state == CHECKING && !rf_ghost_online_now()) state = OFFLINE;
+  if (!rf_town_ready()) return;
   char *p = text;
   p = put(p, "~C05Link to Discord~C00\n\n");
-  if (state == ENTERING || state == CHECKING) {
+  if (state == DONE_LINKED && rf_share_offer()) {
+    p = put(p, "Share Hunt Stats, below, is now yours to turn on.\n\n");
+  } else if (state == ENTERING || state == CHECKING) {
     p = put(p, "Press the six buttons Discord shows you.\n\n");
   } else {
     p = put(p, "\n\n");
@@ -207,7 +236,7 @@ static void draw(u8 *hud, u8 *printer) {
   /* The slots, each two columns, two apart: 22 columns in the middle. */
   p = put(p, "              ");
   for (u32 k = 0; k < PRESSES; k++) {
-    if (state == DONE_LINKED || state == DONE_LOCKED || state == OFFLINE || state == NO_ANSWER)
+    if (state > CHECKING)
       p = put(p, "  ");
     else if (k < pressed)
       p = put(p, glyph(presses[k]));
@@ -216,7 +245,8 @@ static void draw(u8 *hud, u8 *printer) {
     if (k + 1 < PRESSES) p = put(p, "  ");
   }
   p = put(p, "\n\n");
-  switch (state) {
+  /* No answer with the relay off is for want of it, also for buttons entered before that showed. */
+  switch (state == NO_ANSWER && rf_ghost_no_relay() ? NO_RELAY : state) {
   /* Two lines of what's happening, then the buttons' line. */
   case ENTERING:
     if (tries_left) {
@@ -239,6 +269,10 @@ static void draw(u8 *hud, u8 *printer) {
   case NO_ANSWER:
     p = put(p, "No answer from the server. Try again.\n\n");
     break;
+  case NO_RELAY:
+    p = put(p, "PPSSPP's relay is off or blocked. Close the game,\n"
+               "then set packet relay to Yes under Networking.\n");
+    break;
   default:
     p = put(p, "Online went off. Turn it on and try again.\n\n");
     break;
@@ -248,15 +282,7 @@ static void draw(u8 *hud, u8 *printer) {
     p = put(p, " Close");
   }
   *p = 0;
-  /* Field by field: an initializer with these sums would be a memcpy, which the blob hasn't. */
-  static rf_rect box;
-  box.w = WIDTH, box.h = 18 + LINES * ROW;
-  box.x = (480 - WIDTH) / 2, box.y = (u16)((272 - box.h) / 2);
-  box.glyph_w = box.glyph_h = 14;
-  box.colour = box.style = 0;
-  box.text_x = (s16)(box.x + 8), box.text_y = (s16)(box.y + 9);
-  box.line_height = ROW;
-  rf_draw_window(hud, &box, text, 0xff);
+  rf_link_window(hud, text);
 }
 
 static const struct rf_panel panel = {draw, buttons};
@@ -288,6 +314,8 @@ static void describe(void) {
   } else if (!rf_ghost_online_now()) {
     p = help_put(p, "Link this hunter to your\nDiscord account. Turn\nOnline on first, then use\n"
                     "/link in Whetstone's\nDiscord, at\nwhetstone.vallode.com/link");
+  } else if (rf_ghost_no_relay()) {
+    p = help_put(p, "Linking needs PPSSPP's\nrelay, which is off or\nblocked. Online's help\nsays how to turn it on.");
   } else {
     p = help_put(p, "Run /link in Whetstone's\nDiscord, then press ");
     p = help_put(p, confirm_glyph());
@@ -303,8 +331,8 @@ static u32 get(void) {
 
 static void set(u32 choice) {
   (void)choice;
-  if (!rf_ghost_online_now() || !rf_menu_panel) return;
-  state = ENTERING;
+  if (!rf_ghost_online_now() || !rf_menu_panel || !rf_town_ready()) return;
+  state = rf_ghost_no_relay() ? NO_RELAY : ENTERING; /* the buttons wouldn't reach the server */
   pressed = 0;
   tries_left = 0;
   rf_menu_panel(&panel);
@@ -337,11 +365,13 @@ void rf_link_frame(void) {
     if (waited > ANSWER_WAIT) state = NO_ANSWER;
     else if (waited % RESEND_EVERY == 0) rf_ghost_to_beacon(sent, sizeof sent);
   }
+  rf_share_frame(proven);
 }
 
 /* Online went off: the name comes again with the next proof. */
 void rf_link_off(void) {
-  on = known = 0;
+  on = known = proven = 0;
+  rf_share_frame(0);
   if (state == CHECKING || state == ENTERING) state = OFFLINE;
 }
 
@@ -357,7 +387,7 @@ void rf_link_packet(const u8 *in, u32 size) {
   case KNOWN:
     if (size < RF_LINK_HEADER + DISCORD_NAME) return;
     take_name(body);
-    answered = 1;
+    answered = proven = 1;
     return;
   case FORGET:
     answered = 1;
@@ -366,7 +396,7 @@ void rf_link_packet(const u8 *in, u32 size) {
         if (body[k] != data->discord_id[k]) return;
       }
       for (u32 k = 0; k < ID_LEN; k++) data->discord_id[k] = data->discord_key[k] = 0;
-      known = 0;
+      known = proven = data->share_hunts = 0;
     }
     return;
   case LINKED:
@@ -375,7 +405,9 @@ void rf_link_packet(const u8 *in, u32 size) {
     copy(data->discord_id, body, ID_LEN);
     copy(data->discord_key, body + ID_LEN, KEY_LEN);
     take_name(body + ID_LEN + KEY_LEN);
-    answered = 1;
+    /* A link starts with none shared, whoever it's to: /unlink may not have been heard of (FORGET). */
+    data->share_hunts = 0;
+    answered = proven = 1;
     state = DONE_LINKED;
     return;
   case WRONG:
@@ -388,12 +420,16 @@ void rf_link_packet(const u8 *in, u32 size) {
       state = DONE_LOCKED;
     }
     return;
+  default:
+    rf_share_packet(in, size);
+    return;
   }
 }
 
 void rf_link_init(void) {
   data = rf_save_data();
-  on = known = 0;
+  on = known = proven = 0;
   state = CLOSED;
   if (rf_add_setting) rf_add_setting(&setting);
+  rf_share_init(); /* its row, under this one */
 }

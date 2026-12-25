@@ -144,6 +144,7 @@ export const huntStats: LoaderFeature = {
         ...log.externs,
         rf_game_task: monsters.rf_game_task!,
         rf_em_chunks: monsters.rf_em_chunks!,
+        rf_monsters: monsters.rf_monsters!,
         rf_printer: text.rf_printer!,
         rf_print: text.rf_print!,
         rf_window: text.rf_window!,

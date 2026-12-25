@@ -40,16 +40,16 @@ __attribute__((weak)) extern const u8 rf_perks_monster_hud[];      /* 1 when the
 static u32 quest_frame;
 static s32 last_time;
 
-/* A perk of the track: a hunt counter gate whose monster's name ends with `tail`. */
-static int monster_hud_named(u32 p, const char *tail) {
+/* A perk of the track: a hunt counter gate in `track`. */
+static int monster_hud_named(u32 p, u32 track) {
   const gate_t *g = &perks[p].gate[0];
   return p != ROOT && g->kind == G_MILESTONE && g->what >= CT_HUNT_BULLDROME &&
-         g->what <= CT_HUNT_UKANLOS && ends_with(perks[p].name, tail);
+         g->what <= CT_HUNT_UKANLOS && in_track(p, track);
 }
 /* Whether an owned track perk with this name covers `species`. */
-static int monster_hud_covers(u32 species, const char *tail) {
+static int monster_hud_covers(u32 species, u32 track) {
   for (u32 p = 1; p < PERKS; p++) {
-    if (!monster_hud_named(p, tail) || !owned(p)) continue;
+    if (!monster_hud_named(p, track) || !owned(p)) continue;
     const u8 *row = hunt_species[perks[p].gate[0].what];
     for (u32 k = 0; k < HUNT_SPECIES; k++) {
       if (row[k] == species) return 1;
@@ -59,8 +59,8 @@ static int monster_hud_covers(u32 species, const char *tail) {
 }
 /* Sighting's 10 seconds, or Tracks for the whole quest. */
 static int monster_hud_shown(u32 species) {
-  if (monster_hud_covers(species, " Tracks")) return 1;
-  return quest_frame < SIGHTING_FRAMES && monster_hud_covers(species, " Sighting");
+  if (monster_hud_covers(species, TRACKS)) return 1;
+  return quest_frame < SIGHTING_FRAMES && monster_hud_covers(species, SIGHTING);
 }
 /* The map's condition: the monster is active and the HUD shows a hunter. */
 static int monster_hud_on_map(u8 *hud, u8 *monster) {
@@ -88,7 +88,7 @@ static int monster_hud_call(struct rf_menu *m) {
   if (m->site == site + MAP_CALLS) {
     /* The icon colour routine's $s0: the monster it is drawing. */
     u8 *monster = m->s0;
-    if (monster && monster_hud_covers(monster[UNIT_TYPE], " Captor")) {
+    if (monster && monster_hud_covers(monster[UNIT_TYPE], CAPTOR)) {
       m->result = 1;
       m->handled = 1;
     }
@@ -100,8 +100,8 @@ static int monster_hud_call(struct rf_menu *m) {
 /* The track's perks that are in, on a disc whose code was found. */
 static int monster_hud_built(u32 p) {
   if ((u32)rf_perks_monster_hud != 1) return 0;
-  return monster_hud_named(p, " Sighting") || monster_hud_named(p, " Tracks") ||
-         monster_hud_named(p, " Captor");
+  return monster_hud_named(p, SIGHTING) || monster_hud_named(p, TRACKS) ||
+         monster_hud_named(p, CAPTOR);
 }
 
 /* A quest load starts Sighting's 10 seconds over, whatever the quest's clock. */
@@ -113,14 +113,18 @@ static void monster_hud_loaded(u8 *arg) {
 
 /*
  * Every quest frame: a new quest's clock jumped up, and the frame it is on.
- * Paused (the Hunter's Pact's window too), the map is hidden, so those don't count.
+ * Paused or while the Hunter's Pact window is open (including online when
+ * another hunter isn't in the vote and the game doesn't pause), the map is
+ * hidden or the hunter is choosing, so those frames don't count.
  */
 static void monster_hud_frame(u8 *hud) {
   if (!hud) return;
   const s32 time = *(s32 *)(hud + HUD_QUEST + QUEST_TIME);
   if (time > last_time) quest_frame = 0;
   last_time = time;
-  if (quest_frame < SIGHTING_FRAMES && rf_played(save)) quest_frame++;
+  if (quest_frame < SIGHTING_FRAMES && rf_played(save) && !(rf_pact_open && rf_pact_open())) {
+    quest_frame++;
+  }
 }
 
 static void monster_hud_init(void) {

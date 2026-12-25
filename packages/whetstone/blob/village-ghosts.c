@@ -1,7 +1,7 @@
 /*
  * Village ghosts (the Online setting, online.play): other players on
  * Whetstone's ad hoc server run around Pokke Village as translucent, bare
- * hunters. src/patches/village-ghosts.ts finds the addresses below.
+ * hunters, or solid ones (Village hunters, online.villageHunters: drawn only). src/patches/village-ghosts.ts finds the addresses below.
  *
  * The village runs the Gathering Hall's own hunter machinery: a spawn queue
  * (a static FIFO of 0x84-byte entries) that the hall object works through
@@ -71,7 +71,14 @@ extern const u8 rf_ghost_netconf[];    /* sceUtilityNetconfInitStart: join's dia
 extern const u8 rf_ghost_netconf_status[]; /* sceUtilityNetconfGetStatus: 0 once no dialog is open */
 extern const u8 rf_ghost_netconf_update[]; /* sceUtilityNetconfUpdate */
 extern const u8 rf_ghost_netconf_shut[];   /* sceUtilityNetconfShutdownStart */
+extern u8 *const rf_ghost_save_task[];     /* the global holding the save dialogs' object */
+extern const u8 rf_ghost_savedata_init[];   /* sceUtilitySavedataInitStart */
+extern const u8 rf_ghost_savedata_status[]; /* sceUtilitySavedataGetStatus */
+extern const u8 rf_ghost_msg_init[];        /* sceUtilityMsgDialogInitStart */
+extern const u8 rf_ghost_msg_status[];      /* sceUtilityMsgDialogGetStatus */
+extern const u8 rf_ghost_osk_status[];      /* sceUtilityOskGetStatus */
 extern u8 *const rf_ghost_town[];          /* the global holding the town object: its state, the quest-taken flag */
+extern const u8 rf_ghost_solid[];          /* the disc's Village hunters, + 1: 1 ghosts, 2 normal */
 extern const u8 rf_ghost_print[];      /* print(hud, x, y, string): queues a UTF-16 string; the name tags' calls */
 extern const u8 rf_ghost_project[];    /* project(camera, float out[4], const float in[4]): a world point to the screen */
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
@@ -88,7 +95,12 @@ void rf_release_off(void);
 void rf_release_packet(const u8 *in, u32 size);
 
 #define VILLAGE 0x6af14 /* the players table's flags word: 1 in the village */
+#define TOWN_FREE 0
+#define TOWN_START 12
+#define SAVE_RUNNING_SAVEDATA 0x970
+#define SAVE_RUNNING_MSG 0x971
 /* sceUtilityNetconfGetStatus: the dialog's steps. */
+#define DIALOG_INIT 1
 #define DIALOG_RUNNING 2
 #define DIALOG_FINISHED 3
 #define DIALOG_SPEED 2 /* sceUtilityNetconfUpdate's argument, as the net code passes it */
@@ -323,6 +335,9 @@ static const char product[] = RF_ONLINE_PRODUCT;
 /*
  * Frames without the server's answer, once it has answered, before joining
  * again: it answers every 4th state, at least every 60 frames (IDLE_EVERY).
+ * And without a first one before the row says NO RELAY: the server answers a
+ * session's first state at once, but the packets only reach it with PPSSPP's
+ * relay on (which Auto leaves off for a server typed in) and its port open.
  */
 #define SILENT 240
 #define SCAN_WAIT 600      /* frames for the scan to end */
@@ -417,7 +432,7 @@ static u32 net_frames;
  * answers is that, and the net goes down and joins again, in the village
  * with no quest taken (on a quest it waits). One that never answers (an
  * older one) is never taken for gone, nor is one that didn't answer
- * MISSES sessions in a row after a silence (it's taken for older).
+ * MISSES sessions in a row after a silence (it's taken for older, and the row says NO RELAY).
  */
 #define MISSES 3
 static u32 misses = MISSES;
@@ -568,6 +583,8 @@ static void close_socket(void) {
 /* For link.c: whether the net is on, and its packets to the beacon. */
 static const u8 beacon[6] = RF_BEACON_BSSID;
 u32 rf_ghost_online_now(void) { return rf_ghost_box.net == NET_ON && socket >= 0; }
+/* On, but nothing has come from the server: PPSSPP's relay is off, or its port is blocked. */
+u32 rf_ghost_no_relay(void) { return rf_ghost_online_now() && !answered_now && net_frames > SILENT; }
 u32 rf_ghost_to_beacon(const void *data, u32 size) {
   if (!rf_ghost_online_now()) return 0;
   rf_net_send(socket, beacon, NET_PORT_GHOSTS, data, size);
@@ -920,6 +937,26 @@ static void join_over(u32 then) {
 static s32 dialog_status(void) { return ((s32(*)(void))rf_ghost_netconf_status)(); }
 
 /*
+ * Only one sceUtility dialog may run at a time: if the game starts a save
+ * or message dialog while Netconf is open, hold it until Netconf finishes
+ * shutting down, then start it from its status poll (the game sets 0x970 /
+ * 0x971 regardless of InitStart's result and hangs indefinitely if GetStatus
+ * gives SCE_ERROR_UTILITY_WRONG_TYPE).
+ */
+static u32 pending_savedata;
+static u32 pending_msg;
+
+static u32 save_busy(void) {
+  const u8 *task = *rf_ghost_save_task;
+  if (task && (task[SAVE_RUNNING_SAVEDATA] || task[SAVE_RUNNING_MSG])) return 1;
+  if (pending_savedata || pending_msg) return 1;
+  if (((s32(*)(void))rf_ghost_savedata_status)() > 0) return 1;
+  if (((s32(*)(void))rf_ghost_msg_status)() > 0) return 1;
+  if (((s32(*)(void))rf_ghost_osk_status)() > 0) return 1;
+  return 0;
+}
+
+/*
  * A join given up on: down now, or once its dialog is shut. Left open with
  * nothing to run it, the dialog would keep every other system dialog (the
  * game's saves) from starting.
@@ -934,6 +971,35 @@ static void end_join(u32 then) {
   join_over(then);
 }
 
+static void defer_net(void) {
+  if (rf_ghost_box.net == NET_JOIN) {
+    end_join(THEN_OFF);
+  } else if (rf_ghost_box.net == NET_SHUT) {
+    if (shut_then == THEN_CONNECT) connect_next = 1;
+    shut_then = THEN_OFF;
+  }
+}
+
+static u32 defer_dialog(u32 param, u32 *pending) {
+  if (rf_ghost_box.net != NET_JOIN && rf_ghost_box.net != NET_SHUT) return 0;
+  defer_net();
+  if (dialog_status() <= 0) return 0;
+  *pending = param;
+  return 1;
+}
+
+static void resume_dialog(struct rf_menu *m, u32 *pending, const u8 *init_fn, const u8 *other_status) {
+  if (!*pending) return;
+  if (dialog_status() > 0 || ((s32(*)(void))other_status)() > 0) {
+    m->handled = 1;
+    m->result = DIALOG_INIT;
+    return;
+  }
+  const u32 param = *pending;
+  *pending = 0;
+  rf_call8(init_fn, param, 0, 0, 0, 0, 0, 0, 0);
+}
+
 /* NET_SHUT: the dialog runs, and is shut once it's finished, as the net code's own error step does. */
 static void shut_dialog(void) {
   const s32 status = dialog_status();
@@ -946,11 +1012,13 @@ static void shut_dialog(void) {
   }
 }
 
-/* Whether join's dialog may start: in the village (not on a quest, nor in the school) with no quest taken. */
+/* Whether join's dialog may start: in the village (not on a quest, nor in the school) with no quest taken, not at a bed/menu (START aside) or saving. */
 static u32 may_join(u8 *table) {
   if (*(u32 *)(table + VILLAGE) != 1) return 0;
   const u8 *town = *rf_ghost_town;
-  return !town || !town[TOWN_QUEST_TAKEN];
+  if (town && (town[TOWN_QUEST_TAKEN] || (*(const u32 *)town != TOWN_FREE && *(const u32 *)town != TOWN_START)))
+    return 0;
+  return !save_busy();
 }
 
 /* The net, a step a frame: up, scan, join, on, and down again; `town`: join's dialog may start. */
@@ -1016,8 +1084,12 @@ static void network(u32 town) {
     net_frames = 0;
     return;
   case NET_JOIN: {
-    if (!rf_ghost_box.want) {
+    if (!rf_ghost_box.want || pending_savedata || pending_msg) {
       end_join(THEN_OFF);
+      return;
+    }
+    if (!town && dialog_status() <= 0) {
+      go_down(FINE);
       return;
     }
     s32 r = ((tick_fn)rf_ghost_tick)();
@@ -1080,14 +1152,16 @@ static void network(u32 town) {
 /*
  * The row: OFF, or ON as JOINING until the net's up, and after it went down
  * by itself, REFUSED until it's set again, or RETRYING until it's up again;
- * PAUSED on a village quest; with help saying what to do.
+ * PAUSED on a village quest; NO RELAY while it's on and hears nothing from the
+ * server; with help saying what to do.
  */
 static const char *values[] = {"OFF", "ON"};
 static const char help_off[] = "Other Whetstone hunters\nrun around the village.\nNeeds PPSSPP's ad hoc\nserver adhoc.vallode.com.\nFind hunters on Discord:\nwhetstone.vallode.com/link";
-static const char help_bad[] = "PPSSPP's ad hoc server\nisn't Whetstone's. Set it\nto adhoc.vallode.com, with\nrelay mode on (Settings,\nNetworking).";
+static const char help_bad[] = "PPSSPP's ad hoc server\nisn't Whetstone's. Close\nthe game, then in PPSSPP's\nNetworking settings set it\nto adhoc.vallode.com and\npacket relay to Yes.";
 static const char help_wait[] = "Joins in the village, with\nno quest taken.";
 static const char help_quest[] = "Off during a quest, so\nPPSSPP can fast-forward.\nJoins again back in the\nvillage.";
-static const char help_failed[] = "Couldn't connect; trying\nagain by itself. Turn on\nnetworking in PPSSPP and\nset its ad hoc server to\nadhoc.vallode.com, with\nrelay mode on.";
+static const char help_failed[] = "Couldn't connect; retrying\nby itself. In PPSSPP, turn\nnetworking on and set the\nserver: adhoc.vallode.com.\nWith the game closed, set\npacket relay to Yes.";
+static const char help_relay[] = "No answer by relay. Close\nthe game, then in PPSSPP's\nNetworking settings set\nserver-provided packet\nrelay to Yes. If it is,\nport 27313 is blocked.";
 /* While it's on: the others online, and those where the local hunter is. */
 static char help_on[] = "Others online: 00\nHere with you: 00\n\nHunters in the school or\non a quest are hidden.";
 #define ONLINE_AT 15 /* the counts' places in help_on */
@@ -1107,8 +1181,14 @@ static void count_help(void) {
   put_count(help_on + ONLINE_AT, online);
   put_count(help_on + HERE_AT, with);
 }
+/* ppsspp-setup.c's: PPSSPP's settings, which it offers to write. */
+u32 rf_setup_no_network(void);
+const char *rf_setup_offer(void);
+void rf_setup_again(void);
+void rf_setup_init(void);
 static u32 get_on(void);
 static void set_on(u32 choice) {
+  if (choice) rf_setup_again();
   rf_ghost_box.want = choice;
   retry_now();
 }
@@ -1123,20 +1203,52 @@ static struct rf_setting setting = {
 };
 static u32 get_on(void) {
   const u32 net = rf_ghost_box.net;
+  const u32 no_relay = rf_ghost_no_relay();
   values[1] = trouble == BAD_SERVER ? "REFUSED" /* up to 8 letters fit between the arrows */
               : trouble == FAILED   ? "RETRYING"
+              : no_relay            ? "NO RELAY"
               : net == NET_ON || hall_online ? "ON"
               : departed             ? "PAUSED"
                                     : "JOINING";
   if (net == NET_ON) count_help();
+  /* A setting of PPSSPP's is missing: no server's own failure, which passes. */
+  const u32 setup = trouble == BAD_SERVER || (rf_ghost_box.want && (no_relay || rf_setup_no_network()));
+  const char *restart = setup ? rf_setup_offer() : 0;
+  if (restart) {
+    values[1] = "RESTART";
+    setting.help = restart;
+    return 1;
+  }
   setting.help = trouble == BAD_SERVER ? help_bad
                  : trouble == FAILED   ? help_failed
+                 : no_relay && rf_ghost_box.want ? help_relay
                  : net == NET_ON && rf_ghost_box.want ? help_on
                  : departed && rf_ghost_box.want && !hall_online ? help_quest
                  : net != NET_ON && rf_ghost_box.want && (!town_now || hall_online) ? help_wait
                                                       : help_off;
   return rf_ghost_box.want || trouble != FINE;
 }
+
+/* Village hunters: ghosts 0 or normal 1, as chosen in game, else the disc's. Only how this disc draws them. */
+static u32 solid(void) {
+  const struct rf_save_data *d = rf_save_data();
+  const u8 c = d ? d->village_hunters : 0;
+  return c && c <= 2 ? c - 1u : (u32)rf_ghost_solid == 2;
+}
+static void set_solid(u32 choice) {
+  struct rf_save_data *d = rf_save_data();
+  if (d && choice < 2) d->village_hunters = (u8)(choice + 1);
+}
+static const char *const looks_names[] = {"GHOSTS", "NORMAL"};
+static const struct rf_setting looks_setting = {
+    "Village hunters",
+    "How other hunters online\nlook in the village:\nsee-through as ghosts, or\nsolid as you are.",
+    looks_names,
+    2,
+    solid,
+    set_solid,
+    RF_GROUP_ONLINE,
+};
 
 /* Whether peer `k` is to be seen here: heard from lately, in the village, in the same place. */
 static u32 here(u32 k) {
@@ -1199,6 +1311,7 @@ extern const u8 rf_ghost_layer_add[];   /* add(layers, layer, unit, position, al
 #define TO_S16 128.0f
 #define FROM_S16 256.0f /* the GE reads an s16 position as 1/32768 */
 #define COPY_WORDS 16
+#define ALPHA_TEST_OPAQUE 0xdbffc007u /* the game's for an opaque hunter: alpha 0xC0 or more */
 #define NEAREST -60.0f /* a copy in front of the camera, which looks down -z */
 /* Outside the view's sides (a little wider than the game's, and a hunter's size more): not drawn. */
 #define SIDE 1.0f
@@ -1212,6 +1325,24 @@ extern const u8 rf_ghost_layer_add[];   /* add(layers, layer, unit, position, al
  */
 #define FULL_NEAR 16
 #define INDEX_BUDGET 110000
+/*
+ * With 60 FPS on each list is drawn twice, in a frame half as long again (the
+ * clock is 333 MHz, not 222): fewer whole meshes, so that the far ones stay.
+ */
+#define FULL_NEAR_60 8
+#define INDEX_BUDGET_60 88000
+/*
+ * A solid hunter in one light is plainly darker than the local one, in the
+ * game's three. The two more cost 14 cycles an index on some 37: the hunters
+ * nearest the local one get them (pick_lit), paid for as they're drawn, and
+ * only as many whole meshes are drawn as there are hunters in their armor.
+ */
+#define LIGHTS_COST(indices) ((indices) * 3 / 8)
+#define FULL_NEAR_SOLID 12
+#define LIT_MOST 16
+#define LIT_KEEP 2  /* places past the last one a hunter already lit keeps its lights: paid for in `most` */
+#define LIT_LEAST 4 /* and LIT_KEEP more: about two far copies of a full crowd in view go undrawn for each */
+#define WORN_INDICES 4300 /* a set of equipment, about */
 /* A peer drawn between its packets: on along its way, eased to where it said it was. */
 #define AHEAD_FRAMES 6
 #define SNAP 400.0f
@@ -1490,16 +1621,17 @@ struct copy {
   float t[3], ahead;
   u8 peer, sex, pose, far;
   u8 worn; /* drawn in its equipment: its place in `sets`, from 1 */
+  u16 apart; /* how far it is from the local hunter */
 };
 static struct copy copies[PEERS];
 /*
- * The nearest copies wear their players' equipment (ghost-gear.c) when its
+ * The copies nearest the local hunter wear their players' equipment (ghost-gear.c) when its
  * pieces are in the cache; a set is about 4,300 indices, a little more than
  * the whole bare mesh.
  */
 #define WORN_NEAR RF_GEAR_HUNTERS
 static struct rf_gear_set sets[WORN_NEAR];
-static u8 order[PEERS]; /* the copies, nearest first */
+static u8 order[PEERS]; /* the copies, nearest the camera first */
 
 /* Copy `c`'s world matrix: its heading, its place and the view, a model unit `scale` long. */
 static u32 *world_out(u32 *o, const struct copy *c, const float *V, float scale) {
@@ -1520,6 +1652,49 @@ static u32 *world_out(u32 *o, const struct copy *c, const float *V, float scale)
   for (u32 r = 0; r < 3; r++) *o++ = fcmd(0x3b, scale * V[4 + r]);
   for (u32 r = 0; r < 3; r++) *o++ = fcmd(0x3b, dx * V[r] + dz * V[8 + r]);
   for (u32 r = 0; r < 3; r++) *o++ = fcmd(0x3b, c->t[r]);
+  return o;
+}
+
+static u8 lit[PEERS]; /* peers drawn in all three lights, while they're solid */
+
+/*
+ * Who gets all three lights: the hunters nearest the local one, in view or
+ * not, as many as there's room for were everyone here in view. So neither the
+ * camera nor two hunters trading places turns anyone's lights on and off.
+ */
+static void pick_lit(u32 budget) {
+  u8 near[PEERS]; /* the peers here, nearest first */
+  float away[PEERS];
+  u32 n = 0;
+  for (u32 k = 0; k < PEERS; k++) {
+    if (!here(k) || !shown[k].known) {
+      lit[k] = 0;
+      continue;
+    }
+    const float x = shown[k].x - rf_ghost_box.self.x, y = shown[k].y - rf_ghost_box.self.y,
+                z = shown[k].z - rf_ghost_box.self.z;
+    away[k] = x * x + y * y + z * z;
+    u32 at = n++;
+    while (at && away[near[at - 1]] > away[k]) {
+      near[at] = near[at - 1];
+      at--;
+    }
+    near[at] = (u8)k;
+  }
+  u32 most = LIT_MOST;
+  if (n > LIT_MOST) {
+    const u32 all = WORN_NEAR * WORN_INDICES + (n - WORN_NEAR) * looks[0].far_indices;
+    most = budget > all ? (budget - all) / LIGHTS_COST(WORN_INDICES) : 0;
+    if (most > LIT_MOST + LIT_KEEP) most = LIT_MOST + LIT_KEEP;
+    most = most > LIT_KEEP + LIT_LEAST ? most - LIT_KEEP : LIT_LEAST;
+  }
+  for (u32 i = 0; i < n; i++) lit[near[i]] = i < most + (lit[near[i]] ? LIT_KEEP : 0);
+}
+
+/* The lights copy `c` is drawn in, past light 0. */
+static u32 *lights_out(u32 *o, const struct copy *c) {
+  *o++ = cmd(0x19, lit[c->peer]);
+  *o++ = cmd(0x1a, lit[c->peer]);
   return o;
 }
 
@@ -1562,6 +1737,7 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
   rf_ghost_box.frames++;
   /* The copies in view, nearest first. */
   u32 n = 0, seen = 0, behind = 0;
+  u8 beside[PEERS]; /* the copies, nearest the local hunter first */
   for (u32 k = 0; k < PEERS; k++) {
     if (!here(k) || !shown[k].known) continue;
     seen++;
@@ -1580,41 +1756,71 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
     c->peer = (u8)k;
     c->sex = (u8)sex;
     c->pose = (u8)pose;
+    c->worn = 0;
+    const float ox = s->x - rf_ghost_box.self.x, oy = s->y - rf_ghost_box.self.y, oz = s->z - rf_ghost_box.self.z;
+    const float apart = root(ox * ox + oy * oy + oz * oz);
+    c->apart = apart < 65535.0f ? (u16)apart : 65535;
     u32 at = n;
     while (at && copies[order[at - 1]].ahead > c->ahead) {
       order[at] = order[at - 1];
       at--;
     }
-    order[at] = (u8)n++;
+    order[at] = (u8)n;
+    at = n;
+    while (at && copies[beside[at - 1]].apart > c->apart) {
+      beside[at] = beside[at - 1];
+      at--;
+    }
+    beside[at] = (u8)n++;
   }
   /*
    * Whole meshes for the nearest, far ones after, while the GE has time. A
    * pose no whole mesh is drawn in is skinned only as far as the far one reaches.
    */
+  const u32 twice = rf_frames60_on && rf_frames60_on();
+  const u32 opaque = solid();
+  const u32 budget = twice ? INDEX_BUDGET_60 : INDEX_BUDGET;
+  const u32 near = twice ? FULL_NEAR_60 : opaque ? FULL_NEAR_SOLID : FULL_NEAR;
+  if (opaque) pick_lit(budget);
   u32 indices = 0, used = 0, whole = 0, fars = 0, drawn = 0, worn = 0, gear_words = 0;
   /* The list's room for equipment, past what the bare copies and the state around them take. */
   const u32 fixed = first + (tail_end - tail) + 128 + n * (COPY_WORDS + 8);
   const u32 room = (u32)(end - out) > fixed ? (u32)(end - out) - fixed : 0;
   rf_gear_begin(rf_ghost_box.frames);
+  /*
+   * Who the equipment's cache goes to when it can't hold everyone's: the
+   * hunters nearest the local one, wherever the camera is. By how far ahead
+   * of the camera they were, one at the view's edge took it from the one the
+   * player stood beside, and it changed hands as the camera turned.
+   */
+  for (u32 i = 0; i < n && i < WORN_NEAR; i++) {
+    struct copy *c = &copies[beside[i]];
+    /* A weapon says the peer's identity has come: every hunter has one. */
+    if (rf_ghost_box.gear[c->peer][0] == 1 &&
+        rf_gear_resolve(rf_ghost_box.gear[c->peer], c->sex, c->apart, &sets[i])) {
+      c->worn = (u8)(i + 1);
+    }
+  }
   for (; drawn < n; drawn++) {
     struct copy *c = &copies[order[drawn]];
     const struct look *l = &looks[c->sex];
-    c->worn = 0;
-    /* A weapon says the peer's identity has come: every hunter has one. */
-    if (drawn < WORN_NEAR && rf_ghost_box.gear[c->peer][0] == 1) {
-      struct rf_gear_set *set = &sets[worn];
-      if (rf_gear_resolve(rf_ghost_box.gear[c->peer], c->sex, c->ahead, set) &&
-          indices + set->indices <= INDEX_BUDGET && gear_words + set->words + COPY_WORDS <= room) {
-        c->worn = (u8)++worn;
+    const u32 lights = opaque && lit[c->peer];
+    if (c->worn) {
+      const struct rf_gear_set *set = &sets[c->worn - 1];
+      const u32 cost = set->indices + (lights ? LIGHTS_COST(set->indices) : 0);
+      if (indices + cost <= budget && gear_words + set->words + COPY_WORDS <= room) {
+        worn++;
         c->far = 0;
-        indices += set->indices;
+        indices += cost;
         gear_words += set->words + COPY_WORDS;
         continue;
       }
+      c->worn = 0;
     }
-    c->far = drawn >= FULL_NEAR || indices + l->full_indices > INDEX_BUDGET;
-    u32 cost = c->far ? l->far_indices : l->full_indices;
-    if (indices + cost > INDEX_BUDGET) break;
+    u32 cost = l->full_indices + (lights ? LIGHTS_COST(l->full_indices) : 0);
+    c->far = drawn >= near || indices + cost > budget;
+    if (c->far) cost = l->far_indices + (lights ? LIGHTS_COST(l->far_indices) : 0);
+    if (indices + cost > budget) break;
     indices += cost;
     fars += c->far;
     used |= 1u << (c->sex * POSES + c->pose);
@@ -1649,19 +1855,30 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
   for (u32 k = 0; k < first; k++) *o++ = seg[k]; /* its lights and the rest */
   *o++ = base_of((u32)buffers);
   *o++ = cmd(0x13, 0); /* OFFSET */
-  *o++ = cmd(0x18, 1); /* light 0 on, 1 and 2 off: one is enough to look lit */
+  *o++ = cmd(0x18, 1); /* light 0 on, 1 and 2 off: one is enough for a ghost to look lit (lights_out) */
   *o++ = cmd(0x19, 0);
   *o++ = cmd(0x1a, 0);
-  *o++ = cmd(0x22, 0); /* no alpha test: the game's would drop a see-through mesh */
+  /*
+   * Solid, a copy is drawn as the game draws an opaque hunter: no blending, and
+   * its alpha test for one, which leaves out a texture's clear texels. It would
+   * drop a see-through mesh whole. The local hunter's own draw may have set
+   * another, for a hunter fading in: that's what is restored after.
+   */
+  u32 alpha_test = ALPHA_TEST_OPAQUE;
+  for (u32 k = 0; k < words; k++) {
+    if (seg[k] >> 24 == 0xdb) alpha_test = seg[k];
+  }
   *o++ = cmd(0x1d, 0); /* no culling: strips wind both ways */
   *o++ = cmd(0x23, 1); /* depth test, less or equal, depth written */
   *o++ = cmd(0xde, 5);
   *o++ = cmd(0xe7, 0);
   for (u32 k = tail; k < tail_end; k++) *o++ = seg[k]; /* its material */
+  if (opaque) *o++ = ALPHA_TEST_OPAQUE;
+  *o++ = cmd(0x22, opaque);
   *o++ = cmd(0x17, 1); /* lighting */
-  *o++ = cmd(0x21, 1); /* blending: source alpha, one minus source alpha */
+  *o++ = cmd(0x21, !opaque); /* blending: source alpha, one minus source alpha */
   *o++ = cmd(0xdf, 0x32);
-  *o++ = cmd(0x58, GHOST_ALPHA);
+  *o++ = cmd(0x58, opaque ? 0xff : GHOST_ALPHA);
   *o++ = cmd(0x1e, 1);
   *o++ = cmd(0xc2, 0);
   *o++ = cmd(0xc3, 5);      /* 8-bit indexed */
@@ -1681,32 +1898,28 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
       const struct copy *c = &copies[order[k]];
       if (c->sex != sex || c->worn) continue;
       if (!any++) o = texture_out(o, looks[sex].mesh);
+      if (opaque) o = lights_out(o, c);
       o = copy_out(o, c, V);
     }
   }
   if (worn) {
     /*
-     * The equipped copies, as the game draws a see-through hunter: back faces
+     * The equipped copies, as the game draws a hunter: back faces
      * culled, and a texture's clear texels left out. The meshes set their own
      * vertex type and front face.
      */
-    u32 alpha_test = cmd(0xdb, 0xffc007); /* the game's, around the hunters: restored after */
-    for (u32 k = 0; k < words; k++) {
-      if (seg[k] >> 24 == 0xdb) alpha_test = seg[k];
-    }
     *o++ = cmd(0x1d, 1);
     *o++ = cmd(0x22, 1);
-    *o++ = cmd(0xdb, 0xff0006); /* alpha above 0 */
+    if (!opaque) *o++ = cmd(0xdb, 0xff0006); /* alpha above 0 */
     *o++ = cmd(0x55, RF_GEAR_AMBIENT);
     *o++ = cmd(0x56, RF_GEAR_DIFFUSE);
     for (u32 k = drawn; k-- > 0;) {
       const struct copy *c = &copies[order[k]];
       if (!c->worn) continue;
+      if (opaque) o = lights_out(o, c);
       o = world_out(o, c, V, 1.0f);
       o = rf_gear_draw(o, &sets[c->worn - 1], joints_of(&poses[c->pose]));
     }
-    *o++ = alpha_test;
-    *o++ = cmd(0x22, 0);
     *o++ = cmd(0x1d, 0);
     *o++ = fcmd(0x48, 1.0f);
     *o++ = fcmd(0x49, 1.0f);
@@ -1717,7 +1930,9 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
    */
   *o++ = cmd(0x19, 1);
   *o++ = cmd(0x1a, 1);
+  if (opaque || worn) *o++ = alpha_test;
   /* What the game's own hunter draw ends with. */
+  *o++ = cmd(0x22, 0);
   *o++ = cmd(0x21, 0);
   *o++ = cmd(0x17, 0);
   *o++ = cmd(0x55, 0x7f7f7f);
@@ -2020,11 +2235,33 @@ static void copy_tags(u8 *hud) {
   hud[PRINTER_COLOUR] = pen;
 }
 
-/* Hook 8: the copies get name tags, and the templates' tags aren't printed; and join's dialog. */
+/* Hook 8: the copies get name tags, and the templates' tags aren't printed; and join's dialog, and save dialog deferral. */
 static void tag(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   if (m->game == rf_ghost_netconf) {
     connecting(m);
+    return;
+  }
+  if (m->game == rf_ghost_savedata_init) {
+    if (defer_dialog(m->args[0], &pending_savedata)) {
+      m->handled = 1;
+      m->result = 0;
+    }
+    return;
+  }
+  if (m->game == rf_ghost_savedata_status) {
+    resume_dialog(m, &pending_savedata, rf_ghost_savedata_init, rf_ghost_msg_status);
+    return;
+  }
+  if (m->game == rf_ghost_msg_init) {
+    if (defer_dialog(m->args[0], &pending_msg)) {
+      m->handled = 1;
+      m->result = 0;
+    }
+    return;
+  }
+  if (m->game == rf_ghost_msg_status) {
+    resume_dialog(m, &pending_msg, rf_ghost_msg_init, rf_ghost_savedata_status);
     return;
   }
   if (m->game != rf_ghost_print) return;
@@ -2073,11 +2310,16 @@ void rf_village_ghosts_init(u32 reason, u8 *save) {
   departed = 0;
   socket = -1;
   scan_handler = -1;
+  pending_savedata = 0;
+  pending_msg = 0;
   gear_drop();
   rf_ghost_draw_slot[0] = (u32)draw; /* the hunter class's draw goes through the crowd's */
   if (rf_add_setting) rf_add_setting(&setting);
   rf_link_init(); /* its row, under this one */
+  if (rf_add_setting) rf_add_setting(&looks_setting);
+  rf_setup_init();
   rf_on(RF_HOOK_PAD, pad);
   rf_on(RF_HOOK_QUEST_LOAD, load);
   rf_on(RF_HOOK_MENU, tag);
+  rf_gear_init();
 }

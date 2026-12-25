@@ -48,7 +48,7 @@ static const struct {
 #define HELP_BAR 4
 
 /* test/blob-link.test.ts checks the features' settings fit. */
-#define MAX_SETTINGS 36
+#define MAX_SETTINGS 48
 #define PAGE_ROWS 11 /* the window fits the tab's row and 11 more above the screen's bottom */
 static const struct rf_setting *settings[MAX_SETTINGS];
 static u32 count;
@@ -57,8 +57,8 @@ static u32 which; /* its menu */
 static u8 tab;  /* the group shown: kept while the game runs */
 static u8 row;  /* in the tab; its page is the one shown */
 static const struct rf_setting *shown_tab[MAX_SETTINGS]; /* the tab's settings */
-static const char *const tab_names[RF_GROUPS] = {"HUD",    "Numbers",       "Camera",
-                                                 "Hunter", "Accessibility", "Online"};
+static const char *const tab_names[RF_GROUPS] = {"HUD",   "Numbers",       "Camera", "Hunter",
+                                                 "Sound", "Accessibility", "Online"};
 static u8 helped; /* the help bar's bit when the window opened */
 static const struct rf_panel *panel; /* open over the window: it has the buttons */
 

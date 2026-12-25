@@ -42,6 +42,13 @@
  * Everything is found by code signatures, which match the EU and JP (FUC)
  * EBOOTs, and nothing is patched if one doesn't match.
  */
+import {
+  clockStub,
+  findPowerImport,
+  POWER_CLOCK_WORDS,
+  powerClockWords,
+  writePowerImport,
+} from "./power-clock.js";
 import { type BlobTable, HEADER, linkBlob, TownRoomError } from "../blob/link.js";
 import type { Edits } from "../edits.js";
 import type { LoadedOverlay } from "../game/load.js";
@@ -50,7 +57,7 @@ import {
   HOOK,
   assembleHooks,
   hookCode,
-  writeHitCall,
+  writeHitCalls,
   writeMenuCalls,
   writeHookCalls,
   writePickHook,
@@ -67,7 +74,7 @@ import {
   type QuestLoadSites,
 } from "./game-hooks.js";
 import { GAME_CARDS, KEPT_CARDS, prepareGuildCardSpace } from "./guild-card-space.js";
-import { townRoom } from "./town-bank.js";
+import { TOWN_GUARDED, TOWN_OBJECTS, townRoom } from "./town-bank.js";
 import {
   ADDIU,
   ADDU,
@@ -115,7 +122,7 @@ export const NIDS = {
 export type Imports = Record<keyof typeof NIDS, number>;
 
 /** The most the blob may take after the game's own memory. */
-export const BLOB_ROOM = 0x1a9000;
+export const BLOB_ROOM = 0x1e0000;
 /** The kernel hands out memory in 256-byte units. */
 const BLOCK_ALIGN = 0x100;
 
@@ -126,10 +133,12 @@ const RETRY_DELAY = 10_000;
 /**
  * The loader's status words, in the cave after the path: how many times it
  * ran, the last reason, and what `sceIoOpen` and `sceIoRead` returned (−1
- * before a read). A savestate shows from these why a blob didn't load.
+ * before a read). A savestate shows from these why a blob didn't load. The
+ * last, `kept`, is the blob's: 0 as the game starts, and the only word of the
+ * blob's that a save load, which reads the blob in anew, leaves as it was.
  */
-export const STATUS = { runs: 0, reason: 4, open: 8, read: 12 } as const;
-const STATUS_WORDS = 4;
+export const STATUS = { runs: 0, reason: 4, open: 8, read: 12, kept: 16 } as const;
+const STATUS_WORDS = 5;
 
 /** `sceKernelGetSystemTimeLow`'s NID: the microsecond clock blob code seeds and times with. */
 export const SYSTEM_TIME_LOW_NID = 0x369ed59d;
@@ -329,6 +338,7 @@ export function assembleLoader(
   a.i(LW, s1, t9, HEADER.init);
   move(a0, s2);
   la(a1, addresses.saveStruct);
+  a.i(ADDIU, s0, R.a3, STATUS.kept);
   a.r(t9, zero, RA, 0, JALR);
   move(a2, s1);
   a.i(LW, SP, v0, frame.v0);
@@ -376,6 +386,8 @@ export interface CodeLoaderOptions {
   };
   /** The blob's externs that are found per disc. */
   externs?: Readonly<Record<string, number>>;
+  /** Give the blob `scePowerSetClockFrequency`, where the game's imports can take it (`power-clock.ts`). */
+  clock?: boolean;
   /** Tables built per disc, linked after the code under these names (`linkBlob`). */
   data?: Readonly<Record<string, BlobTable>>;
   /**
@@ -476,6 +488,7 @@ export function addCodeLoader(
       hooks?.calls,
       hooks?.pick,
       entryHooks,
+      hooks?.hit?.elsewhere?.target,
     );
     entries = placed;
     const out = Buffer.alloc(placed.code.length * 4);
@@ -483,6 +496,12 @@ export function addCodeLoader(
     return out;
   };
   const bank = options.town && townRoom(options.town.lobbyTask, gameSub);
+  const power = options.clock ? findPowerImport(vanillaEboot, segment) : null;
+  // A disc without it, or without the room, keeps the game's clock.
+  const powerCave =
+    power && typeof power !== "string" && space.freeCaveWords >= POWER_CLOCK_WORDS
+      ? { ...power, at: space.allocateCave(POWER_CLOCK_WORDS) }
+      : null;
   let blob: ReturnType<typeof linkBlob>;
   try {
     blob = linkBlob(
@@ -491,11 +510,19 @@ export function addCodeLoader(
       {
         ...(imports as Imports),
         ...options.externs,
+        ...(powerCave && { scePowerSetClockFrequency: clockStub(powerCave.at) }),
         ...(bank && { rf_town_region: bank.region }),
       },
       Infinity,
       { ...options.data, ...(hooks && { [HOOK_CODE]: placeHookCode }) },
-      bank && options.town && { at: bank.at, room: bank.room, tables: options.town.tables },
+      bank &&
+        options.town && {
+          at: bank.at,
+          room: bank.room,
+          tables: options.town.tables,
+          objects: TOWN_OBJECTS,
+          guarded: TOWN_GUARDED,
+        },
     );
   } catch (error) {
     // A bank too big for its room is a blob too big for its own.
@@ -537,6 +564,10 @@ export function addCodeLoader(
   space.writeCave(at, loader.code);
 
   const out = edits.eboot();
+  if (powerCave) {
+    space.writeCave(powerCave.at, powerClockWords());
+    writePowerImport(out, segment, powerCave, powerCave.at);
+  }
   out.writeUInt32LE(blobAddress + room - segment.vaddr, segment.header + P_MEMSZ);
   for (const site of sites.boot) out.writeUInt32LE(jalTo(loader.afterBoot), site);
   for (const site of sites.loads) out.writeUInt32LE(jalTo(loader.afterLoad), site);
@@ -546,7 +577,7 @@ export function addCodeLoader(
   const hex = (n: number) => `0x${n.toString(16)}`;
   const { town } = blob;
   if (hooks && entries) {
-    const { stubs, questLoad, hit, menus, calls: callEntries, pick } = entries;
+    const { stubs, questLoad, hit, hitElsewhere, menus, calls: callEntries, pick } = entries;
     for (const [k, entry] of entryHooks.entries()) {
       writeEntryHook(out, segment, entry, entries.entryHooks[k]!);
     }
@@ -562,7 +593,7 @@ export function addCodeLoader(
       writeQuestLoadCalls(lobbyTask, gameTask, hooks.questLoad.sites, questLoad);
     }
     if (hooks.hit && hit !== undefined) {
-      writeHitCall(edits.overlay(gameSub), hooks.hit, hit);
+      writeHitCalls(edits.overlay(gameSub), hooks.hit, { hit, hitElsewhere });
     }
     for (const [k, menu] of (hooks.menus ?? []).entries()) {
       writeMenuCalls(out, segment, menu, menus[k]!);

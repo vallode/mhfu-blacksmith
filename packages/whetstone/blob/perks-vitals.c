@@ -80,7 +80,7 @@ static int vitals_starts(const char *s, const char *prefix) {
 
 /* The counter whose species row a Vitals perk covers, or -1 when it isn't one. */
 static int vitals_counter(u32 p) {
-  if (p == ROOT || !ends_with(perks[p].name, " Vitals")) return -1;
+  if (p == ROOT || !in_track(p, VITALS)) return -1;
   for (u32 k = 0; k < sizeof vitals_rows / sizeof vitals_rows[0]; k++) {
     if (vitals_starts(perks[p].name, vitals_rows[k].monster)) return vitals_rows[k].counter;
   }

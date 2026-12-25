@@ -61,7 +61,9 @@ A distance of 100 world units is written as a metre. Time in combat is the
 time within ten seconds of a hit given or taken.
 
 Quest: its time, the monsters slain and captured and the parts broken, the
-party's totals and the reward.
+party's totals and the reward. With [elites](monsters.md#elite-monsters) on, also the elite
+monsters the party slew or captured (`rf_elites_downed`, `blob/elite.c`),
+which all hunts add up too.
 
 A Comrade has "-" in the rows that can't be a Comrade's.
 
@@ -162,6 +164,31 @@ hunter's is renamed to `.OL1` (to `.OL9`), and one that can't be read is left
 for the next save. Deleting the file loses only the hunts older than the last
 64; the totals are the save's.
 
+## Sharing hunts
+
+**Share Hunt Stats**, in the START menu's Whetstone window under Online
+(`blob/hunt-share.c`, part of `online.play`), sends each new hunt to Whetstone's
+server, for its leaderboards and charts. It's off until the player turns it on,
+in each save, and only a hunter [linked to
+Discord](multiplayer.md#linking-to-discord) can: the server keeps hunts by the ID
+linking gave. The window that says a hunter is linked points to it. There's no
+row on a disc without hunt statistics.
+
+- **What's sent** is the hunt's record, the file's 128 bytes, with the hunter's
+  ID, the console's clock, the disc's region and the file's ID
+  ([packet](../../../docs/leaderboards.md#hunt-game--server-type-9)). Turning the
+  row on sets `hunts_shared` in the save to the last hunt so far, so none from
+  before go, nor any from while it was off.
+- **When:** with Online on in the village, once the server knows the hunter
+  (KNOWN). The oldest first, one at a time: the next goes once the server has
+  answered with this one's number, whether it kept it or not. With no answer it
+  goes again every 5 seconds, 6 times, then not until Online comes on again. If
+  over 64 hunts wait, only the last 64 are still in the save to send.
+- **Going back to an older save** takes `hunts_shared` back too, so its new hunts
+  are sent, and the server puts them in place of the ones with their numbers.
+- **`/unlink`** on Discord deletes them from the server; the FORGET the game gets
+  the next time it's online turns the row off. So does linking, to any account.
+
 ## How it counts
 
 - **Hits** are the hit hook's, registered after every feature that changes a
@@ -188,12 +215,44 @@ for the next save. Deleting the file loses only the hunts older than the last
 
 Each disc counts its own hunter. Once a second, on a quest and its reward
 screen, it broadcasts its running totals on the online features' [shared socket](online-hall.md#the-features-shared-socket), port
-20109 (PPSSPP adds its offset): `HST1`, the quest's ID, the hunter's ID, slot
+20109 (PPSSPP adds its offset): `HST2`, the quest's ID, the hunter's ID, slot
 and name, then every counter in order. As they're totals, a lost packet
 costs nothing.
+
+A large monster's hits are the exception. One disc runs each large monster
+(`+0x6DB`), the first hunter's in its area until they leave it, and only the
+hits that land on that disc take anything off it. The others' hit functions stop
+before the hit hook, and what they see can differ: every disc looks for each
+swing's hits itself, a moment apart, so with two EU discs on a local server a
+swing landed on the hunter's own and not on the one that ran the monster. So the
+disc that runs it counts every hunter's hits on it, by their place on the quest
+(the same on every disc), and says them once a second in a packet of its own:
+`HSC1`, the same quest, ID and slot; the large monsters it runs, a bit for each
+place in the monster manager; when the sender's count started and the packet's
+number; then for each of the four hunters the counters
+from damage to the finishing blows, and the damage by species. These are totals
+too. Each disc adds what's new in them to its own hunter's. One that comes late
+or twice (its number isn't past the last one's) is dropped, and a new start
+means the sender's totals are from 0 again.
+
+It also says so at once when what it runs changes, and the others count none of
+their own hits on a monster a disc has said it runs in the last five seconds.
+On one no disc speaks for (its hunter has an older release, or no Whetstone), a
+hunter's own disc counts the hits it saw, as the running one works them out
+([the code](code-loader.md#damage-numbers)). Its copy of the monster's health
+is seconds behind, so it can't tell a killing blow, which then counts as its
+whole damage. Small monsters are each disc's own, and so are the hits on them.
 
 A packet counts only if it has that size and mark, is for this quest, and its
 hunter ID is in the game's own record of a hunter on it. A hunter without the
 page (an older release) has no column, and one who leaves keeps the last
-totals heard. Two releases whose counters differ in number don't show each
-other.
+totals heard.
+
+A party's discs are often of different releases, so a `HST2` packet counts with
+any number of counters, and a disc takes the ones it knows: they're only added
+at the end. Releases to 2026.12.22 say and take only `HST1`, the same without
+the last counter (elites), so each disc says that too and takes both.
+2026.12.23 and 2026.12.23.2 take only `HST2` with exactly their 34 counters, so
+they show no one from 2026.12.22 or before, and one more counter would hide newer
+discs from them. Releases to 2026.12.22 don't take `HSC1` either: such a
+hunter's column has none of their damage to large monsters another disc runs.

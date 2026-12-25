@@ -225,8 +225,9 @@ struct test {
   u8 *at;
   u32 words[2][TEST_WORDS]; /* the game's, then ours */
 };
-static const struct test tests[] = {
-    /* addiu sp, sp, -0x80; sw ra, 0x3c(sp) / jr ra; move v0, zero: no hit */
+/* The sweep's words are filled at the blob's load: with see-through.c, a jump to it. */
+static struct test tests[] = {
+    /* addiu sp, sp, -0x80; sw ra, 0x3c(sp) / j rf_see_sweep; nop, or jr ra; move v0, zero: no hit */
     {rf_camera_sweep, {{0x27bdff80u, 0xafbf003cu, 0xafbe0038u}, {0x03e00008u, 0x00001021u, 0xafbe0038u}}},
     /* addiu sp, sp, -0xa0; sw ra, 0xc(sp) / jr ra; sw zero, 0(a1): nothing to push out of */
     {rf_camera_push, {{0x27bdff60u, 0xafbf000cu, 0xafb10008u}, {0x03e00008u, 0xaca00000u, 0xafb10008u}}},
@@ -252,6 +253,13 @@ static int set_test(const struct test *t, u32 on) {
     if (w[k] != from[k]) return 0;
   for (u32 k = TEST_WORDS; k-- > 0;) w[k] = to[k];
   return 1;
+}
+/* see-through.c's: the sweep's answer is kept, to draw through what's in the way. */
+__attribute__((weak)) void rf_see_sweep(void);
+static void see_walls(void) {
+  if (!rf_see_sweep) return;
+  tests[0].words[1][0] = 0x08000000u | (((u32)rf_see_sweep & 0x0fffffffu) >> 2);
+  tests[0].words[1][1] = 0;
 }
 static void write_walls(void) {
   if (!walls_known()) return;
@@ -635,7 +643,7 @@ static const struct rf_setting start_setting = {
 
 static const struct rf_setting through_setting = {
     "Through walls",
-    "ON, the camera stays as\nfar back as anywhere and\ngoes through walls, rock\nand hills, rather than\nmoving in front of them\nor up over them.",
+    "ON, the camera stays as\nfar back as anywhere and\ngoes through walls, rock\nand hills. What stands in\nfront of your hunter\nturns see-through.",
     through_names,
     THROUGH_CHOICES,
     through,
@@ -646,6 +654,9 @@ static const struct rf_setting through_setting = {
 /* ratio.c's HUD at edges, added after the ratio; it shows in the HUD tab. */
 extern const struct rf_setting rf_ratio_edges_setting __attribute__((weak));
 extern const struct rf_setting rf_ratio_width_setting __attribute__((weak));
+
+/* see-through.c's wall transparency, under Through walls. */
+extern const struct rf_setting rf_see_transparency_setting __attribute__((weak));
 
 void rf_camera_init(u32 reason, u8 *save) {
   (void)reason;
@@ -660,6 +671,7 @@ void rf_camera_init(u32 reason, u8 *save) {
   housed = in_house();
   apply_projection();
   write_start();
+  see_walls();
   write_walls();
   rf_on(RF_HOOK_PAD, follow);
   if (rf_add_setting) {
@@ -670,6 +682,9 @@ void rf_camera_init(u32 reason, u8 *save) {
     rf_add_setting(&distance_setting);
     if (tilt_known()) rf_add_setting(&tilt_setting);
     if (start_known()) rf_add_setting(&start_setting);
-    if (walls_known()) rf_add_setting(&through_setting);
+    if (walls_known()) {
+      rf_add_setting(&through_setting);
+      if (&rf_see_transparency_setting) rf_add_setting(&rf_see_transparency_setting);
+    }
   }
 }

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { FileSource } from "mhfu-extract/src/container/source.js";
 import {
@@ -25,18 +26,22 @@ import { jalTo } from "../src/patches/mips.js";
 import {
   FINISH_SIGNATURE,
   READY_WORDS,
+  TOWN_OBJECTS,
   findTownSites,
   townRoom,
 } from "../src/patches/town-bank.js";
-import { BLOB, VADDR, bootBlob, elfWith, overlayWith, runtimeObjects } from "./game.js";
+import { BLOB, SAVE, VADDR, bootBlob, elfWith, overlayWith, runtimeObjects } from "./game.js";
 import { AT, CALL, IO, READY, REGION, ROOM, bootGhosts } from "./ghosts-boot.js";
 import { realDisc, type Region } from "./real-discs.js";
+import { saved } from "./save-data.js";
 import { syntheticGame } from "./synthetic-game.js";
+import { TOWN_CODE_TEST_OBJECTS } from "./town-code-test-object.js";
 import { TOWN_TEST_OBJECTS } from "./town-test-object.js";
 
 /** EU's: overlay region 1, where lobby_task ends, and game_sub's base. */
 const GAME_SUB = 0x09c19000;
 const OTHER = 0x0890e100; // another game function hook 8 takes
+const ICACHE = 0x0890e200; // sceKernelIcacheInvalidateAll
 const TABLE = Buffer.from([9, 1, 2, 3, 40, 5, 6, 7]);
 const TOWN = { at: AT, room: ROOM, tables: { rf_test_table: TABLE } } satisfies TownBank;
 const TOUCH_BASE = 9 + 40 + 7; // the table's first byte, the byte rf_test_ref points at, rf_test_resident
@@ -138,8 +143,10 @@ test("a bank past its room throws TownRoomError; one that just fits doesn't", ()
   assert.equal(linkTown({ ...TOWN, room: bytes }).town!.bytes, bytes);
 });
 
-test("hasTownSections finds the objects with bank sections", () => {
+test("hasTownSections finds the objects with bank sections, or that go in it whole", () => {
   assert.equal(hasTownSections(townObjects()), true);
+  assert.equal(hasTownSections(codeObjects()), false);
+  assert.equal(hasTownSections(codeObjects(), CODE_TOWN.objects), true);
   assert.equal(hasTownSections(runtimeObjects()), false);
 });
 
@@ -154,13 +161,20 @@ function bankRig(
   options: {
     objects?: ReturnType<typeof townObjects>;
     bank?: boolean;
+    town?: TownBank;
     externs?: Record<string, number>;
   } = {},
 ) {
   const g = bootBlob({
     objects: options.objects ?? townObjects(),
-    externs: { ...IO, rf_town_region: REGION, rf_overlay_ready: READY, ...options.externs },
-    ...(options.bank === false ? { data: TOWN.tables } : { town: TOWN }),
+    externs: {
+      ...IO,
+      sceKernelIcacheInvalidateAll: ICACHE,
+      rf_town_region: REGION,
+      rf_overlay_ready: READY,
+      ...options.externs,
+    },
+    ...(options.bank === false ? { data: TOWN.tables } : { town: options.town ?? TOWN }),
     hooks: {
       calls: [
         { call: CALL, target: READY },
@@ -187,6 +201,7 @@ function bankRig(
   });
   cpu.native.set(IO.sceIoClose, () => 0);
   cpu.native.set(IO.sceKernelDcacheWritebackAll, () => 0);
+  cpu.native.set(ICACHE, () => 0);
   cpu.native.set(READY, () => 0);
   cpu.native.set(OTHER, () => 0);
   const hooks = g.hooks!;
@@ -240,6 +255,7 @@ test("the bank is read after lobby_task's ready(), from after the image, and the
   const writeback = order.lastIndexOf(IO.sceKernelDcacheWritebackAll);
   const read = order.lastIndexOf(IO.sceIoRead);
   assert.ok(writeback > read, "the cache is written back after the read");
+  assert.ok(order.lastIndexOf(ICACHE) > writeback, "then stale code is dropped");
 });
 
 test("another overlay's name at the region: nothing is read", () => {
@@ -252,6 +268,169 @@ test("another overlay's name at the region: nothing is read", () => {
   assert.equal(r.readyNow(), 0);
   r.pads(ROUNDS * 2);
   assert.equal(r.disc.reads, 0, "nor tried again");
+});
+
+// Features whole in the bank (TOWN_OBJECTS): test/town-code.c, with town-code-resident.c outside.
+
+const codeObjects = () => decodeObjects(TOWN_CODE_TEST_OBJECTS);
+const CODE_TOWN = {
+  at: AT,
+  room: ROOM,
+  objects: new Set(["town-code.o"]),
+  guarded: { "town-code-resident.o": ["rf_test_town_fn"] },
+} satisfies TownBank;
+
+/** `bankRig` with the town feature, and what its callbacks noted since the last look. */
+function codeRig() {
+  const r = bankRig({ objects: codeObjects(), town: CODE_TOWN });
+  const word = (name: string) => r.cpu.u32(r.symbol(name));
+  const ran = (go: () => void) => {
+    r.cpu.setU32(r.symbol("rf_test_noted"), 0);
+    go();
+    return Array.from({ length: word("rf_test_noted") }, (_, k) =>
+      r.cpu.u32(r.symbol("rf_test_notes") + k * 4),
+    );
+  };
+  return { ...r, word, ran, ask: () => r.cpu.call(r.symbol("rf_test_ask")) >>> 0 };
+}
+
+test("a town feature is linked whole in the bank, but what's marked RF_RESIDENT", () => {
+  const { blob } = codeRig();
+  const inBank = (name: string) => {
+    const at = blob.symbols.get(name)!;
+    return at >= AT && at < AT + blob.town!.bytes;
+  };
+  const stored = ["rf_improve_pips_init", "rf_test_town_fn", "rf_test_town_answer"];
+  for (const name of stored) {
+    assert.ok(inBank(name), name);
+    assert.ok(blob.symbols.get(name)! < AT + blob.town!.stored.length, `${name} is in the file`);
+  }
+  assert.ok(inBank("rf_test_town_calls"));
+  for (const name of ["rf_test_town_inits", "rf_test_note", "rf_camera_init"]) {
+    assert.ok(!inBank(name), name);
+  }
+});
+
+test("its callbacks run in their inits' order among the rest, only while the town is there", () => {
+  const r = codeRig();
+  assert.deepEqual(
+    r.ran(() => r.init()),
+    [],
+  );
+  assert.equal(r.word("rf_test_town_inits"), 0, "nothing of it runs before the town loads");
+  assert.deepEqual(r.ran(r.other), [1, 3]);
+  assert.equal(r.ask(), 0);
+
+  r.cpu.fill(AT, r.blob.town!.bytes, 0xcc);
+  arrived(r);
+  assert.equal(r.word("rf_test_town_inits"), 1);
+  assert.deepEqual(r.ran(r.other), [1, 2, 3, 4]);
+  assert.deepEqual(
+    r.ran(() => r.pads(1)),
+    [11, 12],
+  );
+  assert.deepEqual(
+    r.ran(() => r.hook(0, 0)),
+    [],
+    "a quest's frame isn't the town's to take",
+  );
+  assert.equal(r.ask(), 42);
+
+  // Off on a quest: its code isn't there to run.
+  r.name(GAME);
+  r.cpu.fill(AT, r.blob.town!.bytes, 0xcc);
+  assert.deepEqual(r.ran(r.other), [1, 3]);
+  assert.deepEqual(
+    r.ran(() => r.pads(1)),
+    [11],
+  );
+  assert.equal(r.ask(), 0);
+});
+
+test("back in town it starts afresh, its callbacks once each and its RF_RESIDENT kept", () => {
+  const r = codeRig();
+  r.init();
+  arrived(r);
+  r.other();
+  r.other();
+  const calls = r.word("rf_test_town_calls");
+  r.name(GAME);
+  r.pads(1);
+  arrived(r);
+  assert.equal(r.word("rf_test_town_inits"), 2);
+  assert.ok(r.word("rf_test_town_calls") < calls, "its own data is as the file has it");
+  assert.deepEqual(r.ran(r.other), [1, 2, 3, 4]);
+});
+
+test("a town already there as the save loads: its features start after the rest", () => {
+  const r = codeRig();
+  r.name(LOBBY);
+  r.init();
+  assert.equal(r.word("rf_test_town_inits"), 1);
+  assert.deepEqual(r.ran(r.other), [1, 2, 3, 4]);
+});
+
+test("an overlay loaded over the town under a callback: no town code runs after it", () => {
+  const r = codeRig();
+  r.init();
+  arrived(r);
+  r.cpu.setU32(r.symbol("rf_test_leave"), 1);
+  assert.deepEqual(r.ran(r.other), [1, 3]);
+});
+
+test("a read that failed: the town's features are off until one doesn't", () => {
+  const r = codeRig();
+  r.init();
+  r.disc.open = -1;
+  arrived(r);
+  assert.deepEqual(r.ran(r.other), [1, 3]);
+  r.disc.open = 0;
+  r.pads(ROUNDS);
+  assert.deepEqual(r.ran(r.other), [1, 2, 3, 4]);
+});
+
+test("without a bank a town feature runs as any other", () => {
+  const g = bootBlob({
+    objects: codeObjects(),
+    externs: { rf_town_region: REGION },
+    hooks: { calls: [{ call: CALL, target: OTHER }] },
+  });
+  g.cpu.native.set(OTHER, () => 0);
+  g.init();
+  g.cpu.call(g.hooks!.calls[0]!, [0]);
+  const at = (k: number) => g.cpu.u32(g.symbol("rf_test_notes") + k * 4);
+  assert.deepEqual([0, 1, 2, 3].map(at), [1, 2, 3, 4]);
+});
+
+test("the linker refuses a reference into the bank that isn't guarded, and a hook there", () => {
+  assert.throws(
+    () => linkTown({ ...CODE_TOWN, guarded: {} }, codeObjects()),
+    /town-code-resident\.o refers to rf_test_town_fn in the town bank/,
+  );
+  assert.throws(
+    () => linkTown({ ...CODE_TOWN, objects: new Set(["runtime.o"]) }, codeObjects()),
+    /rf_\w+ is in the town bank/,
+  );
+  // The other way about, the town's code may call what's always there.
+  assert.ok(linkTown(CODE_TOWN, codeObjects()).town);
+});
+
+test("the town's features are the blob's own objects, and take only the hooks the town has", () => {
+  const blob = new URL("../blob/", import.meta.url);
+  const read = (file: string) => readFileSync(new URL(file, blob), "utf8");
+  const room = Number(/#define PER_TOWN (\d+)/.exec(read("runtime.c"))![1]);
+  const counts = new Map<string, number>();
+  for (const object of TOWN_OBJECTS) {
+    const source = read(object.replace(/\.o$/, ".c"));
+    for (const [, hook] of source.matchAll(/rf_on\((RF_HOOK_\w+)/g)) {
+      assert.ok(["RF_HOOK_MENU", "RF_HOOK_PAD"].includes(hook!), `${object}: ${hook}`);
+      counts.set(hook!, (counts.get(hook!) ?? 0) + 1);
+    }
+    // The runtime runs their inits; another way of registering isn't seen again.
+    assert.doesNotMatch(source, /rf_on_hit_|rf_add_setting/, object);
+  }
+  // rf_on drops a callback past the room without a word.
+  for (const [hook, count] of counts) assert.ok(count <= room, `${hook}: ${count} of ${room}`);
 });
 
 test("ready() for another region leaves the bank as it was", () => {
@@ -387,6 +566,10 @@ test("without a bank, the town code always runs and nothing is read", () => {
 
 // The village ghosts mind the bank.
 
+const ADD_SETTING = 0x08b0f000;
+const UNIT_SLOT = 0x1e4;
+const SAVED = saved("village_hunters");
+
 /** Game memory the ghosts read. */
 const G = {
   table: 0x08c00000,
@@ -400,11 +583,39 @@ const G = {
 };
 const OWN_STAGE = 0x8b;
 
+/** The load arena as the game sets it up: its header, one block of 32 bytes and the rest free, ending at `end`. */
+const HEAP = {
+  global: 0x08cb0000,
+  at: 0x08e0ffd0,
+  first: 0x08e10000,
+  end: 0x09010000,
+  bytes: 0x200000,
+};
+const ROOM_AT = HEAP.first + 0x14;
+const ALL_ROOM = (HEAP.bytes - 0x20) / 16;
+const HEADROOM = 0x60000;
+function setUpHeap(cpu: { setU32(at: number, value: number): void }) {
+  cpu.setU32(HEAP.global, HEAP.at);
+  cpu.setU32(HEAP.at, HEAP.bytes);
+  cpu.setU32(HEAP.at + 4, HEAP.first);
+  cpu.setU32(HEAP.at + 0x10, HEAP.first); // the first with room
+  cpu.setU32(HEAP.first + 0xc, HEAP.at + 8);
+  cpu.setU32(HEAP.first + 0x10, 2);
+  cpu.setU32(ROOM_AT, ALL_ROOM);
+}
+const HEAP_CALL = { call: 0x088986f0, target: 0x08859b44 };
+
 /** The ghosts booted with the bank's file served and an arena to give; `arrive` loads the town. */
-function bankedGhosts() {
-  const externs: Record<string, number> = { rf_net_online: 0x10 };
-  const g = bootGhosts(externs, G.ext);
+function bankedGhosts(more: Record<string, number> = {}) {
+  const externs: Record<string, number> = {
+    ...more,
+    rf_net_online: 0x10,
+    rf_ghost_heap: HEAP.global,
+    rf_ghost_heap_alloc: HEAP_CALL.target,
+  };
+  const g = bootGhosts(externs, G.ext, [HEAP_CALL]);
   const { cpu, blob } = g;
+  setUpHeap(cpu);
   cpu.native.set(READY, () => 0);
   cpu.native.set(IO.sceIoOpen, () => 3);
   cpu.native.set(IO.rf_town_lseek, () => 0);
@@ -414,13 +625,36 @@ function bankedGhosts() {
     return n;
   });
   for (const at of [IO.sceIoClose, IO.sceKernelDcacheWritebackAll]) cpu.native.set(at, () => 0);
-  cpu.native.set(externs.rf_ghost_alloc!, () => 7);
-  cpu.native.set(externs.rf_ghost_block!, () => G.arena);
   const arrive = () => {
     cpu.write(REGION + 0x20, LOBBY);
     cpu.call(g.hooks!.calls[0]!, [REGION, 0x1000]);
   };
   return { g, externs, arrive };
+}
+
+/** The village: the players table with the local hunter in it, its unit, the net offline, a free queue. */
+function village(g: ReturnType<typeof bootGhosts>, externs: Record<string, number>) {
+  const { cpu } = g;
+  const ext = (name: string) => externs[name]!;
+  cpu.setU32(ext("rf_ghost_players"), G.table);
+  cpu.setU32(G.table + 0x6af14, 1);
+  cpu.setU32(ext("rf_ghost_units"), G.units);
+  cpu.setU32(G.units + 0xc, G.own);
+  cpu.setU16(G.own + 0x29a, OWN_STAGE);
+  cpu.setU32(ext("rf_net_state"), G.net);
+  cpu.setU32(ext("rf_ghost_queue"), G.queue);
+  cpu.setU32(ext("rf_ghost_list"), G.list);
+  // The Village hunters row, once init has added it.
+  const rows: number[] = [];
+  cpu.native.set(ADD_SETTING, () => (rows.push(g.arg(0)), 0));
+  return () => {
+    const row = rows.find((at) => cpu.string(cpu.u32(at)) === "Village hunters")!;
+    return {
+      get: () => cpu.call(cpu.u32(row + 0x10), []),
+      set: (choice: number) => cpu.call(cpu.u32(row + 0x14), [choice]),
+      saved: () => cpu.u8(SAVED),
+    };
+  };
 }
 
 test("the village ghosts touch the bank only while it's ready", () => {
@@ -430,15 +664,7 @@ test("the village ghosts touch the bank only while it's ready", () => {
   const draws: number[] = [];
   cpu.native.set(ext("rf_ghost_hunter_draw"), () => (draws.push(g.arg(0)), 0));
 
-  // The village: the players table with the local hunter in it, its unit, the net offline, a free queue.
-  cpu.setU32(ext("rf_ghost_players"), G.table);
-  cpu.setU32(G.table + 0x6af14, 1);
-  cpu.setU32(ext("rf_ghost_units"), G.units);
-  cpu.setU32(G.units + 0xc, G.own);
-  cpu.setU16(G.own + 0x29a, OWN_STAGE);
-  cpu.setU32(ext("rf_net_state"), G.net);
-  cpu.setU32(ext("rf_ghost_queue"), G.queue);
-  cpu.setU32(ext("rf_ghost_list"), G.list);
+  village(g, externs);
   g.init();
 
   // A peer here, as a debugger writes one: active, in the same place, news every frame.
@@ -467,7 +693,7 @@ test("the village ghosts touch the bank only while it's ready", () => {
   assert.deepEqual(bank(), before, "the bank isn't touched");
   // Nor the equipment's: no arena, nothing resolved.
   cpu.call(symbol("rf_gear_frame"), [1, 0]);
-  assert.equal(cpu.calls.filter((c) => c.address === ext("rf_ghost_alloc")).length, 0);
+  assert.equal(cpu.u32(ROOM_AT), ALL_ROOM);
   assert.equal(cpu.call(symbol("rf_gear_resolve"), [G.list, 0, 0, G.list + 0x100]), 0);
 
   // Ready: a template is queued, the looks made in the bank, the crowd drawn from it.
@@ -479,10 +705,7 @@ test("the village ghosts touch the bank only while it's ready", () => {
   draw();
   assert.equal(cpu.u32(crowdAt), G.list, "the crowd is drawn");
   cpu.call(symbol("rf_gear_frame"), [1, 0]);
-  assert.ok(
-    cpu.calls.some((c) => c.address === ext("rf_ghost_alloc")),
-    "the arena is made",
-  );
+  assert.equal(cpu.u32(ROOM_AT), ALL_ROOM - 0x180000 / 16, "the cache has the load arena's end");
   const set = G.list + 0x100;
   cpu.fill(set, 0x40, 0x5a);
   cpu.call(symbol("rf_gear_resolve"), [G.list + 0x200, 0, 0, set]);
@@ -503,6 +726,179 @@ test("the village ghosts touch the bank only while it's ready", () => {
   cpu.setU16(G.own + 0x29a, 0x2e); // a new place too: forget() runs
   frames(40);
   assert.deepEqual(bank(), gone, "the bank isn't touched");
+});
+
+/** The village with ghosts to draw: `draw` gives the crowd's commands after the hunter's own. */
+function crowdVillage(disc: number, choice: number) {
+  const LISTS = 0x08d00000; // its two lists, clear of the rest
+  const at = { template: 0x08c90000, model: 0x08c91000, camera: 0x08c93000 };
+  const { g, externs, arrive } = bankedGhosts({
+    rf_ghost_solid: disc,
+    rf_add_setting: ADD_SETTING,
+  });
+  const { cpu, symbol } = g;
+  const ext = (name: string) => externs[name]!;
+  const setting = village(g, externs);
+  const f32 = (to: number, value: number) => {
+    const b = Buffer.alloc(4);
+    b.writeFloatLE(value);
+    cpu.write(to, b);
+  };
+  cpu.setU32(ext("rf_ghost_engine"), LISTS - 0x198);
+  cpu.setU32(ext("rf_ghost_camera"), at.camera);
+  const view = (k: number, value: number) => f32(at.camera + 0xbc0 + k * 4, value);
+  for (let k = 0; k < 4; k++) view(k * 5, 1); // looks down -z
+  cpu.setU32(at.template + 0x190, at.model);
+  cpu.setU8(at.template + UNIT_SLOT, 1);
+  // A hunter's draw: a light, its world matrix, its alpha test, material, and the texture switch that ends it.
+  cpu.native.set(ext("rf_ghost_hunter_draw"), () => {
+    const from = cpu.u32(ext("rf_ghost_list"));
+    const words = [0x18000001, 0x3a000000, ...Array<number>(12).fill(0x3b000000)];
+    words.push(FADING_TEST, 0x557f7f7f, 0x1e000001);
+    words.forEach((word, k) => cpu.setU32(from + k * 4, word));
+    cpu.setU32(ext("rf_ghost_list"), from + words.length * 4);
+    return 0;
+  });
+  arrive();
+  g.init(0, SAVE);
+  // Each sex's indices drawn, near and far, as the disc's meshes have about.
+  for (const sex of [0, 1]) {
+    cpu.setU32(symbol("rf_ghost_meshes") + (sex * 9 + 2) * 4, 3500);
+    cpu.setU32(symbol("rf_ghost_meshes") + (18 + sex * 5 + 1) * 4, 900);
+  }
+  cpu.setU8(SAVED, choice);
+  const box = symbol("rf_ghost_box");
+  const peers: number[] = [];
+  const place = (k: number, x: number, z: number) => {
+    const peer = box + 0x2c + k * 0x20;
+    if (!peers.includes(peer)) peers.push(peer);
+    cpu.setU8(peer + 4, 1);
+    cpu.setU8(peer + 6, OWN_STAGE);
+    cpu.setU8(peer + 7, 1); // idle
+    f32(peer + 8, x);
+    f32(peer + 16, z);
+  };
+  const frames = (n: number) => {
+    for (let k = 0; k < n; k++) {
+      for (const peer of peers) cpu.setU32(peer, cpu.u32(peer) + 1);
+      g.hook(2, 0x08b00000);
+    }
+  };
+  const drawUnit = (unit: number) => cpu.call(cpu.u32(ext("rf_ghost_draw_slot")), [unit]);
+  let begun = false;
+  const draw = () => {
+    if (!begun) {
+      frames(25); // the idle template is queued
+      cpu.setU32(G.queue, 0);
+      cpu.setU32(G.units + 0xc + 4, at.template);
+    }
+    begun = true;
+    frames(1);
+    cpu.setU32(ext("rf_ghost_list"), LISTS);
+    drawUnit(at.template);
+    drawUnit(G.own);
+    const from = cpu.u32(symbol("rf_ghost_crowd_at"));
+    const to = cpu.u32(ext("rf_ghost_list"));
+    return Array.from({ length: (to - from) / 4 }, (_, k) => cpu.u32(from + k * 4) >>> 0);
+  };
+  return { place, frames, draw, view, setting, copies: () => cpu.u32(box + 0xcf8) };
+}
+/** The game's alpha tests for an opaque hunter and for one fading in, as the local hunter here is. */
+const OPAQUE_TEST = 0xdbffc007;
+const FADING_TEST = 0xdbff0006;
+const [GHOSTS, NORMAL] = [1, 2];
+/** The last value the commands give `c`. */
+const lastOf = (words: number[], c: number) =>
+  words.filter((w) => w >>> 24 === c).at(-1)! & 0xffffff;
+
+test("Village hunters: ghosts are blended at half alpha, normal ones drawn as the game draws an opaque hunter", () => {
+  for (const [disc, choice, normal] of [
+    [GHOSTS, 0, false],
+    [NORMAL, 0, true],
+    [NORMAL, GHOSTS, false],
+    [GHOSTS, NORMAL, true],
+    [GHOSTS, 3, false], // no choice of the window's: the disc's
+  ] as const) {
+    const name = `disc ${disc}, saved ${choice}`;
+    const v = crowdVillage(disc, choice);
+    v.place(0, 0, -300);
+    const words = v.draw();
+    assert.equal(v.copies(), 1, "one copy is drawn");
+    const mesh = words.findIndex((w) => w >>> 24 === 0x0a);
+    assert.ok(mesh > 0, "the copy's mesh is called");
+    const state = (list: number[]) =>
+      [0x21, 0x22, 0x58, 0x18, 0x19, 0x1a].map((c) => lastOf(list, c));
+    // Blending, the alpha test, the alpha, then lights 0 to 2.
+    assert.deepEqual(
+      state(words.slice(0, mesh)),
+      normal ? [0, 1, 0xff, 1, 1, 1] : [1, 0, 0x80, 1, 0, 0],
+      name,
+    );
+    if (normal) assert.equal(lastOf(words.slice(0, mesh), 0xdb), OPAQUE_TEST & 0xffffff, name);
+    assert.equal(lastOf(words, 0xdb), FADING_TEST & 0xffffff, `${name}: the hunter's own is back`);
+    assert.deepEqual(state(words), [0, 0, 0xff, 1, 1, 1], `${name}: left as the game's draw does`);
+
+    const setting = v.setting();
+    assert.equal(setting.get(), normal ? 1 : 0, name);
+    setting.set(normal ? 0 : 1);
+    assert.equal(setting.saved(), normal ? GHOSTS : NORMAL, name);
+    setting.set(2);
+    assert.equal(setting.saved(), normal ? GHOSTS : NORMAL, "a choice past the last is ignored");
+  }
+});
+
+test("normal hunters: a full crowd's nearest keep all three lights, wherever the camera looks", () => {
+  const v = crowdVillage(GHOSTS, NORMAL);
+  /** Each copy drawn, by the tag of whose it is: whether it's in all three lights. */
+  const lights = () => {
+    const words = v.draw();
+    const of = new Map<number, boolean>();
+    words.forEach((w, k) => {
+      if (w >>> 24 === 0x3a && words[k - 2]! >>> 24 === 0x1a)
+        of.set(words[k - 1]!, words[k - 2] === 0x1a000001);
+    });
+    return of;
+  };
+  const lit = (of: Map<number, boolean>) => [...of].filter(([, on]) => on).map(([tag]) => tag);
+
+  // Up to 16 here: all of them.
+  const x = (k: number) => (k % 2 ? 1 : -1) * k * 2;
+  const z = (k: number) => -300 - k * 10;
+  for (let k = 0; k < 16; k++) v.place(k, x(k), z(k));
+  assert.equal(lit(lights()).length, 16);
+
+  for (let k = 16; k < 63; k++) v.place(k, x(k), z(k));
+  v.frames(3);
+  const all = lights();
+  assert.equal(v.copies(), 63, "everyone is drawn");
+  // The tags go up with the peers, placed nearest first.
+  const tags = [...all.keys()].sort((a, b) => a - b);
+  const nearest = lit(all).sort((a, b) => a - b);
+  // 12 in armor and 51 far take 97,500 of 110,000 indices: room for 7 sets' lights, 2 of them kept ones.
+  assert.equal(nearest.length, 7);
+  assert.deepEqual(nearest, tags.slice(0, nearest.length));
+
+  // The camera moves over: some go out of view, and the rest are lit as they were.
+  v.view(12, 520);
+  const moved = lights();
+  assert.ok(moved.size > 0 && moved.size < 63, `${moved.size} in view`);
+  for (const [tag, on] of moved) assert.equal(on, all.get(tag));
+  v.view(12, 0);
+
+  // Two inside the edge trade places: no lights change.
+  const after = () => {
+    v.frames(20);
+    return lit(lights()).sort((a, b) => a - b);
+  };
+  const last = nearest.length - 1;
+  v.place(last - 1, x(last - 1), z(last) - 2);
+  assert.deepEqual(after(), nearest);
+  v.place(last - 1, x(last - 1), z(last - 1));
+  // The last goes dark past the edge, and one place back in doesn't light it again.
+  v.place(last, x(last), z(last + 1) - 2);
+  assert.deepEqual(after(), nearest.slice(0, last));
+  v.place(last, x(last), z(last));
+  assert.deepEqual(after(), nearest.slice(0, last));
 });
 
 test("a ghost none of whose own pieces can be drawn is drawn bare, not as a name alone", () => {
@@ -526,6 +922,150 @@ test("a ghost none of whose own pieces can be drawn is drawn bare, not as a name
   }
   const loads = cpu.u32(symbol("rf_gear_stats") + 12);
   assert.equal(loads, 7, "every piece was read: the skin, four clothes, hair, face");
+});
+
+test("the GE is done with every list before a cached piece moves, and before the memory goes back", () => {
+  const { g, externs, arrive } = bankedGhosts();
+  const { cpu, symbol } = g;
+  g.init();
+  arrive();
+  const SECTOR = 2048;
+  // DATA.BIN: files 1 and 2 are skins of 9 sectors, file 3 has 16 and is no piece. The contents say where.
+  const starts = [0, 1, 10, 19, 35];
+  const skin = (fill: number) => {
+    const t = Buffer.alloc(9 * SECTOR);
+    const pixels = 128 * 128;
+    t.writeUInt32LE(0x484d542e, 0); // ".TMH"
+    t.writeUInt32LE(1, 8);
+    t.writeUInt32LE(1, 0x1c);
+    t.writeUInt32LE(pixels + 0x10, 0x20);
+    t.writeUInt32LE(5, 0x28);
+    t.writeUInt16LE(128, 0x2c);
+    t.writeUInt16LE(128, 0x2e);
+    t.fill(fill, 0x30, 0x30 + pixels);
+    const palette = 0x20 + pixels + 0x10;
+    t.writeUInt32LE(256 * 4 + 0x10, palette);
+    t.writeUInt32LE(3, palette + 8);
+    t.writeUInt32LE(256, palette + 0xc);
+    return t;
+  };
+  let at = 0;
+  // sceIoLseek(fd, offset): the offset is 64 bits, in $a2 and $a3.
+  cpu.native.set(externs.rf_ghost_lseek!, () => ((at = g.arg(2)), at));
+  cpu.native.set(IO.sceIoRead, () => {
+    const [to, n] = [g.arg(1), g.arg(2)];
+    const out = Buffer.alloc(n);
+    if (at === 0) starts.forEach((start, k) => out.writeUInt32LE(start, k * 4));
+    else if (at === SECTOR) skin(0x11).copy(out);
+    else if (at === 10 * SECTOR) skin(0x22).copy(out);
+    cpu.write(to, out);
+    return n;
+  });
+  const table = symbol("rf_ghost_gear");
+  for (let k = 0; k < 16; k++) cpu.setU16(table + 8 + k * 2, 0xffff);
+  const skinOf = (sex: number) => table + 8 + (sex * 8 + 2) * 2;
+  cpu.setU16(skinOf(0), 1 | (8 << 12));
+  cpu.setU16(skinOf(1), 2 | (8 << 12));
+
+  const cache = () => cpu.bytes(G.arena, 0x9000);
+  const evictions = () => cpu.u32(symbol("rf_gear_stats") + 16);
+  let last = cache();
+  const syncs: { mode: number; evictions: number; untouched: boolean }[] = [];
+  cpu.native.set(externs.rf_ghost_ge_sync!, () => {
+    syncs.push({ mode: g.arg(0), evictions: evictions(), untouched: cache().equals(last) });
+    return 0;
+  });
+  let frame = 0;
+  // The least the cache takes, 64 KB: two skins fit, and a file of 16 sectors no longer does.
+  const pad = (live: number) => {
+    last = cache();
+    cpu.call(symbol("rf_gear_frame"), [live, 0x10000]);
+  };
+  const show = (sex: number, frames: number) => {
+    for (let k = 0; k < frames; k++) {
+      pad(1);
+      cpu.call(symbol("rf_gear_begin"), [++frame]);
+      cpu.call(symbol("rf_gear_resolve"), [G.list + 0x200, sex, 0, G.list + 0x100]);
+    }
+  };
+  show(0, 6);
+  show(1, 100); // the first hunter's skin goes unasked for
+  assert.equal(cpu.bytes(G.arena, 1)[0], 0x11, "the first skin is at the bottom");
+  assert.equal(evictions(), 0);
+  assert.deepEqual(syncs, [], "loading alone waits for nothing");
+
+  // The second hunter puts on hair of 16 sectors: the first skin goes, and the second moves down.
+  cpu.setU16(table + 8 + 8 * 2, 3 | (15 << 12));
+  show(1, 6);
+  assert.equal(evictions(), 1);
+  assert.equal(cpu.bytes(G.arena, 1)[0], 0x22, "the second skin moved");
+  assert.deepEqual(syncs, [{ mode: 0, evictions: 0, untouched: true }]);
+
+  // Nobody here for a while: the memory goes back, once the GE is done with it.
+  assert.equal(cpu.u32(ROOM_AT), ALL_ROOM - 0x10000 / 16);
+  const rooms: number[] = [];
+  cpu.native.set(externs.rf_ghost_ge_sync!, () => (rooms.push(cpu.u32(ROOM_AT)), 0));
+  for (let k = 0; k < 100; k++) pad(0);
+  assert.deepEqual(rooms, [ALL_ROOM - 0x10000 / 16], "one wait, with the memory still the cache's");
+  assert.equal(cpu.u32(ROOM_AT), ALL_ROOM);
+});
+
+test("the load arena gets the cache's memory back when an allocation finds no room", () => {
+  const { g, arrive } = bankedGhosts();
+  const { cpu, symbol } = g;
+  g.init();
+  arrive();
+  const bytes = () => cpu.u32(symbol("rf_gear_stats"));
+  // The game's allocator: a block from the room after the heap's only one, which it leaves out here.
+  const units = (size: number) => Math.floor((size + 16 + 0x2f) / 16);
+  cpu.native.set(HEAP_CALL.target, () =>
+    g.arg(1) && units(g.arg(1)) <= cpu.u32(ROOM_AT) ? 0x1234 : 0,
+  );
+  const alloc = (size: number, heap = HEAP.at) => cpu.call(g.hooks!.calls[1]!, [heap, size, 16]);
+  cpu.call(symbol("rf_gear_frame"), [1, 0]);
+  assert.equal(bytes(), 0x180000);
+  assert.equal(alloc(0x10000), 0x1234, "one that fits");
+  assert.equal(bytes(), 0x180000, "leaves the cache be");
+  assert.equal(alloc(0x180000, HEAP.at + 0x40), 0, "another heap's isn't its business");
+  assert.equal(bytes(), 0x180000);
+  assert.equal(alloc(0), 0, "0 bytes is always refused");
+  const most = ALL_ROOM * 16 - 16 - 0x20;
+  assert.equal(alloc(most + 1), 0, "and one the cache's memory isn't enough for");
+  assert.equal(bytes(), 0x180000, "with the cache kept");
+  assert.equal(alloc(most), 0x1234, "one it's just enough for gets it");
+  assert.equal(bytes(), 0);
+  assert.equal(cpu.u32(ROOM_AT), ALL_ROOM);
+  cpu.call(symbol("rf_gear_frame"), [1, 0]);
+  assert.equal(bytes(), 0, "it isn't asked for again at once");
+});
+
+test("the cache leaves the town room, and is given back by a blob that has forgotten it", () => {
+  const { g, arrive } = bankedGhosts();
+  const { cpu, symbol } = g;
+  g.init();
+  arrive();
+  // Room for the least it takes and what it leaves the town, less a unit: nothing is taken.
+  const least = (0x10000 + HEADROOM) / 16;
+  const fill = (room: number) => {
+    cpu.setU32(HEAP.first + 0x10, 2 + ALL_ROOM - room);
+    cpu.setU32(ROOM_AT, room);
+  };
+  fill(least - 1);
+  cpu.call(symbol("rf_gear_frame"), [1, 0]);
+  assert.equal(cpu.u32(ROOM_AT), least - 1);
+  fill(least);
+  for (let k = 0; k < 601; k++) cpu.call(symbol("rf_gear_frame"), [1, 0]);
+  assert.equal(cpu.u32(ROOM_AT), HEADROOM / 16);
+
+  // The game takes all that's left, so its block leaves the free list; then a save is loaded.
+  cpu.setU32(HEAP.first + 0x10, 2 + ALL_ROOM - 0x10000 / 16);
+  cpu.setU32(ROOM_AT, 0);
+  cpu.setU32(HEAP.first + 0xc, 0);
+  cpu.setU32(HEAP.at + 0x10, 0);
+  g.init();
+  assert.equal(cpu.u32(ROOM_AT), 0x10000 / 16);
+  assert.equal(cpu.u32(HEAP.at + 0x10), HEAP.first, "in the free list again");
+  assert.equal(cpu.u32(HEAP.first + 0xc), HEAP.at + 8);
 });
 
 // The finder.

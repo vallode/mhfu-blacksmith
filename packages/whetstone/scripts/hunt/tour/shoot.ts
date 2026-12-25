@@ -40,8 +40,21 @@ export async function shoot(options: Shoot): Promise<void> {
   cpSync(base.save, path.join(dir, "memstick/PSP/SAVEDATA", path.basename(base.save)), {
     recursive: true,
   });
+  // PPSSPP as it comes, its networking off (headless turns it on): what Online offers to set up.
+  const system = path.join(dir, "memstick/PSP/SYSTEM");
+  mkdirSync(system, { recursive: true });
+  writeFileSync(path.join(system, "ppsspp.ini"), "[Network]\nEnableWlan = False\n");
+  const offline = path.join(dir, "offline.ini");
+  writeFileSync(offline, "[Network]\nEnableWlan = False\n");
   const launch = (state: string, graphics: boolean) =>
-    Psp.launch({ iso: base.iso, state, dir, graphics, align: ALIGN });
+    Psp.launch({
+      iso: base.iso,
+      state,
+      dir,
+      graphics,
+      align: ALIGN,
+      args: [`--appendconfig=${offline}`],
+    });
 
   let psp = await launch(options.state ?? base.state, !!options.every);
   try {

@@ -17,7 +17,7 @@ import {
 import { jalTo } from "../src/patches/mips.js";
 import { VADDR, bootBlob, elfWith } from "./game.js";
 import { realDisc, type Region } from "./real-discs.js";
-import { saved } from "./save-data.js";
+import { RF, saved } from "./save-data.js";
 
 const SWAP = 0x08859224;
 const SHOW = 0x088592a8;
@@ -29,6 +29,7 @@ const WAIT = SWAP + 18 * 4;
 const ICACHE = 0x0890e078;
 const DELAY = 0x0890df48;
 const FLUSH = 0x0890e070;
+const CLOCK = 0x08901ba0;
 /** The system dialogs' status calls: the connect's, a message's, the keyboard's. */
 const DIALOGS = [0x0890e380, 0x0890e3b0, 0x0890e3d0];
 const GFX = 0x08a8c500;
@@ -41,6 +42,8 @@ const VIEW = CAMERA_OBJECT + 0xbc0;
 const SCRATCH = 0x09b00000;
 /** A tag's mark on its no-op command. */
 const TAG = 0x00800000;
+/** The global with the select object, which has the save file as read at +0x94C. */
+const SELECT_AT = 0x09a44c60;
 const SAVE = 0x09200000;
 const ARG = 0x09900000;
 const OTHER_CALL = 0x08812345;
@@ -81,6 +84,8 @@ function world(
   o: {
     on?: boolean;
     photo?: boolean;
+    /** Why the blob is started: a save's load, unless said. */
+    reason?: number;
     /** The game as this one left it: the blob is read again, as at a save's load. */
     after?: { cpu: { u32(at: number): number } };
   } = {},
@@ -101,8 +106,10 @@ function world(
       rf_frames60_world_second: WORLD_SIGNATURE[1]!,
       rf_frames60_list: LIST,
       rf_frames60_camera: CAMERA,
+      rf_last_played_select: SELECT_AT,
       ...(o.photo && { rf_photo_looking: LOOKING }),
       sceGeListEnQueue: QUEUE,
+      scePowerSetClockFrequency: CLOCK,
       sceKernelDelayThread: DELAY,
       sceKernelDcacheWritebackAll: FLUSH,
       sceKernelIcacheInvalidateAll: ICACHE,
@@ -199,9 +206,16 @@ function world(
     return 0;
   });
   cpu.native.set(FLUSH, () => 0);
+  /** The clocks asked for, in turn: the CPU's and the bus's. */
+  const clocks: string[] = [];
+  cpu.native.set(CLOCK, (c) => {
+    assert.equal(c.reg[4], c.reg[5], "the PLL is the CPU's");
+    clocks.push(`${c.reg[5]}/${c.reg[6]}`);
+    return 0;
+  });
   cpu.native.set(LOOKING, () => (looking ? 1 : 0));
   DIALOGS.forEach((at, k) => cpu.native.set(at, () => statuses[k]!));
-  g.init(0, SAVE);
+  g.init(o.reason ?? 0, SAVE);
   flushes = 0;
 
   /** The instructions the blob's hooks ran in the last frame. */
@@ -284,6 +298,8 @@ function world(
       second?: number;
       /** The GE takes no list. */
       refused?: boolean;
+      /** A movie plays: the game doesn't show its frame. */
+      movie?: boolean;
     } = {},
   ) => {
     const buffer = cpu.u32(GFX + 4);
@@ -306,7 +322,7 @@ function world(
     late = f.late ?? false;
     cpu.setU32(VBLANKS, f.overran ? 2 : 0);
     spent = 0;
-    if (!hook(SHOW)) shows.push(`game ${buffer}`);
+    if (!f.movie && !hook(SHOW)) shows.push(`game ${buffer}`);
     cpu.setU32(VBLANKS, 0);
     assert.equal(hook(SWAP), false, "the game's swap always runs");
     cpu.setU32(GFX + 4, buffer ^ 1);
@@ -332,6 +348,11 @@ function world(
     waits,
     writeWorld,
     flushes: () => flushes,
+    clocks,
+    /** The setting as the player switches it in game. */
+    choose: (on: boolean) => {
+      cpu.setU8(saved("frames60", SAVE), on ? 2 : 1);
+    },
     /** Whether photo mode's look is to take the other framebuffer than the game's own. */
     flip: () => cpu.call(blob.symbols.get("rf_frames60_flip")!, []),
     /** Photo mode draws a look over the frame, or stops. */
@@ -349,60 +370,95 @@ const hunter = (x: number, turn = 0): Draw => ({ model: 0x100, at: [x, 0, -500],
 
 test("a frame is drawn halfway between two of the game's, and shown a vblank before the later", () => {
   const w = world();
-  w.frame([hunter(10)]);
-  assert.deepEqual(w.shows, ["game 0"]);
-  assert.deepEqual(w.drawn, []);
-  // With no frame in between, the game's goes in the framebuffer that isn't on screen, as ever.
-  assert.deepEqual(w.clears(), [FRAMEBUFFERS[1], FRAMEBUFFERS[1]]);
-
-  const second = w.frame([hunter(20)], { watch: 0 });
-  assert.deepEqual(w.shows, ["game 0", "blob 1", "blob 0"]);
+  // The first has none before it to go halfway to: it's drawn twice itself.
+  w.frame([hunter(10)], { watch: 0 });
+  assert.deepEqual(w.shows, ["game 0", "blob 1"]);
   assert.deepEqual(w.drawn, [
-    { list: CLEARS, framebuffer: FRAMEBUFFERS[0] },
-    { list: head(1), seen: [15, 0, -500] },
+    { list: CLEARS, framebuffer: FRAMEBUFFERS[1] },
+    { list: head(0), seen: [10, 0, -500] },
   ]);
-  assert.deepEqual(second.matrices, [[20, 0, -500]], "the list is the game's again");
-  // With one, the game's goes in the one on screen, which the in-between frame is about to replace.
-  assert.deepEqual(w.clears(), [FRAMEBUFFERS[1], FRAMEBUFFERS[1]]);
+  // The game's goes in the framebuffer on screen, which the in-between frame is about to replace.
+  assert.deepEqual(w.clears(), [FRAMEBUFFERS[0], FRAMEBUFFERS[0]]);
   assert.deepEqual(w.delays, []);
 
   // The game's own frame waits for the vblank the in-between one shows at.
-  w.frame([hunter(40)], { watch: 0 });
+  const second = w.frame([hunter(20)], { watch: 0 });
   assert.equal(w.delays.length, 3);
-  assert.deepEqual(w.shows.slice(3), ["blob 1", "blob 0"]);
-  assert.deepEqual(w.drawn[3], { list: head(0), seen: [30, 0, -500] });
+  assert.deepEqual(w.shows.slice(2), ["blob 0", "blob 1"]);
+  assert.deepEqual(w.drawn.slice(2), [
+    { list: CLEARS, framebuffer: FRAMEBUFFERS[1] },
+    { list: head(1), seen: [15, 0, -500] },
+  ]);
+  assert.deepEqual(second.matrices, [[20, 0, -500]], "the list is the game's again");
+
+  w.frame([hunter(40)], { watch: 0 });
+  assert.deepEqual(w.shows.slice(4), ["blob 0", "blob 1"]);
+  assert.deepEqual(w.drawn.at(-1), { list: head(0), seen: [30, 0, -500] });
+});
+
+test("the clock is raised once while it's on, and put back when it's switched off", () => {
+  const w = world();
+  for (let k = 0; k < 3; k++) w.frame([hunter(k)]);
+  assert.deepEqual(w.clocks, ["333/166"]);
+  w.choose(false);
+  for (let k = 0; k < 3; k++) w.frame([hunter(k)]);
+  assert.deepEqual(w.clocks, ["333/166", "222/111"]);
+  w.choose(true);
+  w.frame([hunter(0)]);
+  assert.deepEqual(w.clocks.slice(2), ["333/166"]);
+});
+
+test("the clock is the game's own while it has never been on", () => {
+  const w = world({ on: false });
+  for (let k = 0; k < 3; k++) w.frame([hunter(k)]);
+  assert.deepEqual(w.clocks, []);
+});
+
+test("a save loaded with it off puts back the clock the last one raised", () => {
+  const first = world();
+  first.frame([hunter(0)]);
+  const w = world({ after: first, on: false });
+  for (let k = 0; k < 3; k++) w.frame([hunter(k)]);
+  assert.deepEqual(w.clocks, ["222/111"]);
 });
 
 test("a turn goes halfway too", () => {
   const w = world();
   w.frame([hunter(10, 0)]);
   w.frame([hunter(10, 30)], { watch: 0 });
-  assert.equal(w.drawn.length, 2);
-  assert.deepEqual(w.drawn[1]!.seen, [10, 0, -500]);
+  assert.deepEqual(w.drawn.at(-1)!.seen, [10, 0, -500]);
 });
 
-test("frames that are the same get no frame between them", () => {
+test("on a still screen each frame is drawn twice, so 60 doesn't drop to 30", () => {
   const w = world();
-  w.frame([hunter(10)]);
-  w.frame([hunter(10)]);
-  w.frame([hunter(10)]);
-  assert.deepEqual(w.drawn, []);
-  // Turn about, as the game has them: none is drawn in the framebuffer on screen.
-  assert.deepEqual(w.shows, ["game 0", "blob 1", "blob 0"]);
-  assert.deepEqual(w.clears(), [FRAMEBUFFERS[1], FRAMEBUFFERS[1]]);
-  assert.deepEqual(w.delays, []);
+  for (let k = 0; k < 3; k++) w.frame([hunter(10)], { watch: 0 });
+  assert.equal(w.drawn.length, 6);
+  assert.deepEqual(w.drawn.at(-1)!.seen, [10, 0, -500]);
+  assert.deepEqual(w.shows, ["game 0", "blob 1", "blob 0", "blob 1", "blob 0", "blob 1"]);
+  // None of the game's is drawn in a framebuffer that stays on screen.
+  assert.deepEqual(w.clears(), [FRAMEBUFFERS[0], FRAMEBUFFERS[0]]);
 });
 
-test("a cut has no frame between: a jump too far, or a turn past 45 degrees", () => {
+test("a cut has nothing halfway, and is drawn twice: a jump too far, or a turn past 45 degrees", () => {
   const far = world();
   far.frame([hunter(10)]);
-  far.frame([hunter(900)]);
-  assert.deepEqual(far.drawn, []);
+  far.frame([hunter(900)], { watch: 0 });
+  assert.equal(far.drawn.length, 4);
+  assert.deepEqual(far.drawn.at(-1)!.seen, [900, 0, -500]);
+
+  // What did move halfway is put back before the cut is drawn.
+  const most = (x: number): Draw[] => [
+    { model: 0x100, at: [x, 0, -500] },
+    { model: 0x200, at: [x * 100, 0, -500] },
+  ];
+  far.frame(most(0));
+  far.frame(most(10), { watch: 0 });
+  assert.deepEqual(far.drawn.at(-1)!.seen, [10, 0, -500]);
 
   const turned = world();
   turned.frame([hunter(10, 0)]);
   turned.frame([hunter(10, 60)]);
-  assert.deepEqual(turned.drawn, []);
+  assert.equal(turned.drawn.length, 4);
 
   // One model put somewhere else among others that only moved stays where it is.
   const one = world();
@@ -410,9 +466,9 @@ test("a cut has no frame between: a jump too far, or a turn past 45 degrees", ()
     [1, 2, 3, 4].map((k) => ({ model: k * 0x100, at: [x, k, -500] }) as Draw);
   one.frame([...others(10), { model: 0x900, at: [0, 0, -500] }]);
   one.frame([...others(20), { model: 0x900, at: [900, 0, -500] }], { watch: 4 });
-  assert.deepEqual(one.drawn[1]!.seen, [900, 0, -500]);
+  assert.deepEqual(one.drawn.at(-1)!.seen, [900, 0, -500]);
   one.frame([...others(30), { model: 0x900, at: [900, 0, -500] }], { watch: 0 });
-  assert.deepEqual(one.drawn[3]!.seen, [25, 1, -500]);
+  assert.deepEqual(one.drawn.at(-1)!.seen, [25, 1, -500]);
 });
 
 test("a draw that's new stays as it is, and one after a draw that's gone is still found", () => {
@@ -422,13 +478,13 @@ test("a draw that's new stays as it is, and one after a draw that's gone is stil
   const b = (x: number) => ({ model: 0x300, at: [x, 0, -500] }) as Draw;
   w.frame([a, gone, b(10)]);
   w.frame([a, b(20)], { watch: 1 });
-  assert.deepEqual(w.drawn[1]!.seen, [15, 0, -500]);
+  assert.deepEqual(w.drawn.at(-1)!.seen, [15, 0, -500]);
 
   const fresh = { model: 0x400, at: [70, 0, -500] } as Draw;
   w.frame([a, fresh, b(40)], { watch: 1 });
-  assert.deepEqual(w.drawn[3]!.seen, [70, 0, -500]);
+  assert.deepEqual(w.drawn.at(-1)!.seen, [70, 0, -500]);
   const last = w.frame([a, fresh, b(60)], { watch: 2 });
-  assert.deepEqual(w.drawn[5]!.seen, [50, 0, -500]);
+  assert.deepEqual(w.drawn.at(-1)!.seen, [50, 0, -500]);
   assert.deepEqual(last.matrices, [
     [10, 0, -500],
     [70, 0, -500],
@@ -445,29 +501,30 @@ test("an in-between frame too late for its vblank isn't shown, and the next fram
   const w = world();
   w.frame([hunter(0)]);
   w.frame([hunter(10)], { late: true });
-  assert.equal(w.drawn.length, 2);
-  assert.deepEqual(w.shows, ["game 0", "blob 1"]);
-  w.frame([hunter(20)]);
-  assert.deepEqual(w.delays, [], "the game's frame doesn't wait for one that isn't coming");
   assert.equal(w.drawn.length, 4);
+  assert.deepEqual(w.shows, ["game 0", "blob 1", "blob 0"]);
+  const waited = w.delays.length;
+  w.frame([hunter(20)]);
+  assert.equal(w.delays.length, waited, "the game's frame doesn't wait for one that isn't coming");
+  assert.equal(w.drawn.length, 6);
   assert.deepEqual(
-    w.shows.slice(2),
-    ["blob 0", "blob 1"],
+    w.shows.slice(3),
+    ["blob 1", "blob 0"],
     "the game's frame, then the next in-between one",
   );
   // Misses in a row don't stop them: that's the player's to choose, with the option.
   for (let k = 0; k < 10; k++) w.frame([hunter(30 + k * 10)], { late: true });
-  assert.equal(w.drawn.length, 24);
-  w.frame([hunter(200)]);
   assert.equal(w.drawn.length, 26);
+  w.frame([hunter(200)]);
+  assert.equal(w.drawn.length, 28);
 });
 
 test("a frame of the game's that runs long still gets its in-between one", () => {
   const w = world();
   walk(w, 0, 2);
-  assert.equal(w.drawn.length, 2);
+  assert.equal(w.drawn.length, 4);
   for (let k = 0; k < 5; k++) w.frame([hunter(20 + k * 10)], { overran: true });
-  assert.equal(w.drawn.length, 12);
+  assert.equal(w.drawn.length, 14);
 });
 
 test("the game's wait for its clear list is out while this is on, and back when it's off", () => {
@@ -489,17 +546,15 @@ test("the game's wait for its clear list is out while this is on, and back when 
 
 test("while photo mode draws a look over the frame, the frame start is the game's own", () => {
   const w = world({ photo: true });
-  walk(w, 0, 3);
+  walk(w, 0, 2);
   assert.equal(w.drawn.length, 4);
   w.look(true);
   walk(w, 30, 4);
   assert.equal(w.drawn.length, 4);
-  assert.deepEqual(w.clears(), FRAMEBUFFERS);
+  assert.deepEqual([...w.clears()].sort(), FRAMEBUFFERS);
   assert.equal(w.waits(), true);
-  assert.deepEqual(w.shows.slice(-2), ["game 1", "game 0"]);
   w.look(false);
-  // A frame to walk a list again, then on.
-  walk(w, 70, 3);
+  walk(w, 70, 2);
   assert.equal(w.drawn.length, 8);
 });
 
@@ -507,7 +562,7 @@ test("while a system dialog is open, the frame start is the game's own", () => {
   // Each kind: the connect's, a message's, the keyboard's.
   for (const kind of [0, 1, 2]) {
     const w = world();
-    walk(w, 0, 3);
+    walk(w, 0, 2);
     assert.equal(w.drawn.length, 4);
     // Shut, or none of that kind open: frames in between go on.
     w.dialog(kind, 0);
@@ -519,11 +574,67 @@ test("while a system dialog is open, the frame start is the game's own", () => {
       walk(w, 50 + status * 20, 2);
       assert.equal(w.drawn.length, 8, `dialog ${kind} at status ${status}`);
     }
-    assert.deepEqual(w.clears(), FRAMEBUFFERS);
+    assert.deepEqual([...w.clears()].sort(), FRAMEBUFFERS);
     assert.equal(w.waits(), true);
     w.dialog(kind, 0x80110005 | 0);
-    walk(w, 200, 3);
+    walk(w, 200, 2);
     assert.equal(w.drawn.length, 12);
+  }
+});
+
+test("while a movie shows its own pictures, the frame start is the game's own", () => {
+  // From either order of the framebuffers: an odd and an even number of frames before it.
+  for (const before of [2, 3]) {
+    const w = world();
+    walk(w, 0, before);
+    const drawn = w.drawn.length;
+    const shows = w.shows.length;
+    for (let k = 0; k < 4; k++) w.frame([hunter(40)], { movie: true });
+    assert.equal(w.drawn.length, drawn);
+    assert.equal(w.shows.length, shows);
+    assert.deepEqual(w.clears(), FRAMEBUFFERS);
+    assert.equal(w.flip(), 0);
+    assert.equal(w.waits(), true);
+    walk(w, 50, 2);
+    assert.equal(w.drawn.length, drawn + 4);
+  }
+});
+
+test("before a save has loaded, the setting is that of the character last saved", () => {
+  const SELECT = 0x09a06a90;
+  const FILE = 0x09300000;
+  /** The save file's slot `slot`, from 1, as the save's own addresses would have it. */
+  const slotAsSave = (slot: number) => FILE + 0x1000 + (slot - 1) * 0x6b100 - 0x4a0;
+  const w = world({ on: false, reason: RF.RF_BOOT! });
+  const { cpu } = w;
+  const magicAt = (slot: number) => saved("magic", slotAsSave(slot));
+  walk(w, 0, 2);
+  assert.equal(w.drawn.length, 0, "no file read yet: the disc's");
+  cpu.setU32(SELECT_AT, SELECT);
+  cpu.setU32(SELECT + 0x94c, FILE);
+  cpu.setU32(FILE + 0x24, 2);
+  cpu.setU8(saved("frames60", slotAsSave(2)), 2);
+  walk(w, 20, 2);
+  assert.equal(w.drawn.length, 0, "a slot with no Whetstone data, or not read whole");
+  cpu.setU32(magicAt(2), RF.RF_SAVE_DATA_MAGIC!);
+  walk(w, 40, 2);
+  assert.equal(w.drawn.length, 4);
+  // The file let go of: as it was.
+  cpu.setU32(SELECT_AT, 0);
+  walk(w, 60, 2);
+  assert.equal(w.drawn.length, 8);
+  // Another character saved last, with it off.
+  cpu.setU32(SELECT_AT, SELECT);
+  cpu.setU32(FILE + 0x24, 1);
+  cpu.setU32(magicAt(1), RF.RF_SAVE_DATA_MAGIC!);
+  cpu.setU8(saved("frames60", slotAsSave(1)), 1);
+  walk(w, 80, 2);
+  assert.equal(w.drawn.length, 8);
+  // No slot saved yet, or one there isn't.
+  for (const last of [0, 4]) {
+    cpu.setU32(FILE + 0x24, last);
+    walk(w, 100, 1);
+    assert.equal(w.drawn.length, 8);
   }
 });
 
@@ -541,9 +652,8 @@ test("the save's setting goes before the disc's, and switching it off gives the 
   w.frame([hunter(0)]);
   w.cpu.setU8(field, 2);
   w.frame([hunter(10)]);
-  w.frame([hunter(20)]);
   assert.equal(w.drawn.length, 2);
-  assert.deepEqual(w.clears(), [FRAMEBUFFERS[0], FRAMEBUFFERS[0]]);
+  assert.deepEqual(w.clears(), [FRAMEBUFFERS[1], FRAMEBUFFERS[1]]);
 
   // Each framebuffer is in a clear list again, in the order that keeps the game's frames off the screen.
   w.cpu.setU8(field, 1);
@@ -552,7 +662,7 @@ test("the save's setting goes before the disc's, and switching it off gives the 
   w.frame([hunter(40)]);
   w.frame([hunter(50)]);
   assert.equal(w.drawn.length, 2);
-  assert.deepEqual(w.shows.slice(-2), ["blob 1", "blob 0"]);
+  assert.deepEqual(w.shows.slice(-2), ["blob 0", "blob 1"]);
 
   const on = world();
   on.cpu.setU8(saved("frames60", SAVE), 1);
@@ -565,20 +675,20 @@ test("standing aside, the game draws into the framebuffer that isn't on screen",
   const w = world();
   const field = saved("frames60", SAVE);
   // One in-between frame leaves the game's buffers and the framebuffers out of step.
-  walk(w, 0, 2);
-  assert.deepEqual(w.shows, ["game 0", "blob 1", "blob 0"]);
+  walk(w, 0, 1);
+  assert.deepEqual(w.shows, ["game 0", "blob 1"]);
   w.cpu.setU8(field, 1);
   w.frame([hunter(20)]);
-  // Buffer 0's list is the next drawn, and framebuffer 0 is on screen: it goes into 1.
+  // The swap goes on to buffer 0, whose framebuffer is on screen: the list goes into 1.
   assert.deepEqual(w.clears(), [FRAMEBUFFERS[1], FRAMEBUFFERS[0]]);
   assert.equal(w.flip(), 1);
   walk(w, 30, 4);
-  assert.deepEqual(w.shows.slice(3), ["blob 1", "blob 0", "blob 1", "blob 0", "blob 1"]);
+  assert.deepEqual(w.shows.slice(2), ["blob 0", "blob 1", "blob 0", "blob 1", "blob 0"]);
   assert.deepEqual(w.clears(), [FRAMEBUFFERS[1], FRAMEBUFFERS[0]]);
   assert.equal(w.drawn.length, 2);
   // On again from there, and off in step: the game's own order, and its own show.
   w.cpu.setU8(field, 2);
-  walk(w, 70, 4);
+  walk(w, 70, 3);
   assert.equal(w.drawn.length, 8);
   w.cpu.setU8(field, 1);
   walk(w, 100, 3);
@@ -599,9 +709,9 @@ test("read again at a save's load, it takes the game up as the last one left it"
   assert.equal(w.flushes(), 0);
   // The frame being drawn is in the one framebuffer both clear lists name, and is shown from there.
   w.frame([hunter(30)]);
-  assert.deepEqual(w.shows, [`blob ${FRAMEBUFFERS.indexOf(into!)}`]);
+  assert.deepEqual(w.shows[0], `blob ${FRAMEBUFFERS.indexOf(into!)}`);
   walk(w, 40, 2);
-  assert.equal(w.drawn.length, 4);
+  assert.equal(w.drawn.length, 6);
   w.cpu.setU8(saved("frames60", SAVE), 1);
   walk(w, 60, 2);
   assert.equal(w.waits(), true);
@@ -611,15 +721,15 @@ test("read again at a save's load, it takes the game up as the last one left it"
 
   // Off and out of step: the show is still made from here.
   const aside = world();
-  walk(aside, 0, 2);
+  walk(aside, 0, 1);
   aside.cpu.setU8(saved("frames60", SAVE), 1);
   aside.frame([hunter(20)]);
   assert.deepEqual(aside.clears(), [FRAMEBUFFERS[1], FRAMEBUFFERS[0]]);
   const again = world({ after: aside, on: false });
   assert.equal(again.flip(), 1);
   walk(again, 30, 2);
-  // Buffer 1's list was drawn into framebuffer 0, and the next the other way round.
-  assert.deepEqual(again.shows, ["blob 0", "blob 1"]);
+  // Buffer 0's list was drawn into framebuffer 1, and the next the other way round.
+  assert.deepEqual(again.shows, ["blob 1", "blob 0"]);
   assert.deepEqual(again.clears(), [FRAMEBUFFERS[1], FRAMEBUFFERS[0]]);
 });
 
@@ -628,23 +738,32 @@ test("a list the GE doesn't take isn't shown, and the next frame has one again",
   w.frame([hunter(0)]);
   w.frame([hunter(10)], { refused: true });
   // Only the frame before's own show: the game's frame goes where it would with no in-between one.
-  assert.deepEqual(w.shows, ["game 0", "blob 1"]);
-  assert.deepEqual(w.clears(), [FRAMEBUFFERS[0], FRAMEBUFFERS[0]]);
+  assert.deepEqual(w.shows, ["game 0", "blob 1", "blob 0"]);
+  assert.deepEqual(w.clears(), [FRAMEBUFFERS[1], FRAMEBUFFERS[1]]);
   w.frame([hunter(20)]);
   assert.deepEqual(
-    w.shows.slice(2),
-    ["blob 0", "blob 1"],
+    w.shows.slice(3),
+    ["blob 1", "blob 0"],
     "the game's frame, then the next in-between one",
   );
-  assert.equal(w.drawn.length, 2);
+  assert.equal(w.drawn.length, 4);
 });
 
 test("a list that sets a framebuffer of its own has no in-between frame", () => {
   const w = world();
   walk(w, 0, 2);
-  assert.equal(w.drawn.length, 2);
+  assert.equal(w.drawn.length, 4);
   w.frame([{ ...hunter(20), raw: 0x9c044000 }]);
-  assert.equal(w.drawn.length, 2);
+  assert.equal(w.drawn.length, 4);
+  // Nor when it's past what's kept.
+  const crowd = Array.from(
+    { length: 300 },
+    (_, k) => ({ model: 0x100 + k * 4, at: [0, k, -500] }) as Draw,
+  );
+  w.frame([...crowd, { ...hunter(20), raw: 0x9c044000 }]);
+  assert.equal(w.drawn.length, 4);
+  walk(w, 30, 1);
+  assert.equal(w.drawn.length, 6);
 });
 
 test("another call through hook 8 is left to the game", () => {
@@ -684,7 +803,7 @@ test("a writer that doesn't start as the game's is left alone", () => {
   w.cpu.setU32(WORLD, 0x08212345);
   walk(w, 0, 3);
   assert.equal(w.cpu.u32(WORLD), 0x08212345);
-  assert.equal(w.drawn.length, 4, "and the frames between are drawn without tags");
+  assert.equal(w.drawn.length, 6, "and the frames between are drawn without tags");
 });
 
 test("a tagged model goes halfway to its own last frame, wherever that drew it", () => {
@@ -695,8 +814,8 @@ test("a tagged model goes halfway to its own last frame, wherever that drew it",
     see: 0,
     watch: 1,
   });
-  assert.deepEqual(w.drawn[1]!.placed, [410, 0, -500]);
-  assert.deepEqual(w.drawn[1]!.seen, [20, 0, 0]);
+  assert.deepEqual(w.drawn.at(-1)!.placed, [410, 0, -500]);
+  assert.deepEqual(w.drawn.at(-1)!.seen, [20, 0, 0]);
   assert.deepEqual(next.worlds, [
     [420, 0, -500],
     [20, 0, -500],
@@ -719,6 +838,43 @@ test("models that share a tag pair by where the camera's move says each was", ()
   blind.frame(scenery([0, 30, 60]));
   blind.frame(scenery([50, 80]), { see: 0 });
   assert.deepEqual(blind.drawn.at(-1)!.placed, [55, 0, -500]);
+});
+
+test("scenery coming into view as the camera turns isn't drawn halfway to another piece", () => {
+  // The Volcano's lava: pieces of one mesh under one tag. The camera moves 20 between two frames.
+  const scenery = (xs: number[], mesh?: number) => xs.map((x) => model(7, x, { mesh }));
+  const between = (was: readonly Draw[], now: readonly Draw[], see: number) => {
+    const w = world();
+    walk(w, 0, 2);
+    w.frame([hunter(20), ...was], { camera: 0 });
+    w.frame([hunter(30), ...now], { camera: 20, see });
+    return w.drawn.at(-1)!.placed;
+  };
+  // The piece at 0 goes out of view and one at 330 comes in, listed before the piece at 420, which was at 400.
+  const turned = [scenery([0, 400]), scenery([330, 420])] as const;
+  assert.deepEqual(between(...turned, 0), [320, 0, -500], "the new piece moves with the camera");
+  assert.deepEqual(between(...turned, 1), [410, 0, -500], "the other keeps its own");
+  // Nor one far from any piece, nor one near the piece going out: neither is the same piece.
+  assert.deepEqual(between(scenery([0, 600]), scenery([330, 620]), 0), [320, 0, -500]);
+  assert.deepEqual(between(scenery([0, 400]), scenery([80, 420]), 0), [70, 0, -500]);
+  // Far from the camera a matrix's place is rounded by more than a few units, and still stood still.
+  assert.deepEqual(between(scenery([0, 1_000_000]), scenery([330, 1_000_020]), 0), [320, 0, -500]);
+
+  // What moves under a shared tag pairs as ever, however far, after what stood still: with nothing of its
+  // mesh still, or with only another mesh still.
+  assert.deepEqual(between(scenery([0, 1000]), scenery([170, 1130]), 0), [85, 0, -500]);
+  assert.deepEqual(between(scenery([0, 1000]), scenery([170, 1130]), 1), [1065, 0, -500]);
+  const mixed = [
+    [...scenery([0], 0x200), ...scenery([400])],
+    [...scenery([170], 0x200), ...scenery([420])],
+  ] as const;
+  assert.deepEqual(between(...mixed, 0), [85, 0, -500]);
+
+  // With no camera to go by, nothing is known to have stood still: the nearest to where each is now.
+  const blind = world();
+  blind.frame(scenery([0, 400]));
+  blind.frame(scenery([330, 400]), { see: 0 });
+  assert.deepEqual(blind.drawn.at(-1)!.placed, [365, 0, -500]);
 });
 
 test("models that share a tag pair by where each was, not by what they draw", () => {
@@ -784,38 +940,50 @@ test("a tagged model's part that calls another list keeps its bones' halfway", (
   const w = world();
   w.frame([model(1, 100, { bone: 10, mesh: 0x100 })]);
   w.frame([model(1, 100, { bone: 20, mesh: 0x200 })], { watch: 0 });
-  assert.deepEqual(w.drawn[1]!.seen, [15, 0, 0]);
+  assert.deepEqual(w.drawn.at(-1)!.seen, [15, 0, 0]);
   // Another mesh somewhere else under the tag is another model.
   w.frame([model(1, 400, { bone: 40, mesh: 0x300 })], { watch: 0 });
-  assert.equal(w.drawn.length, 2);
+  assert.deepEqual(w.drawn.at(-1)!.seen, [40, 0, 0]);
 });
 
 test("the camera's zoom goes halfway too, with nothing else moving", () => {
   const w = world();
   w.frame([hunter(10)], { lens: 1 });
   const zoomed = w.frame([hunter(10)], { lens: 2 });
-  assert.equal(w.drawn.length, 2);
-  assert.equal(w.drawn[1]!.lens, 1.5);
+  assert.equal(w.drawn.at(-1)!.lens, 1.5);
   assert.equal(zoomed.lens, 2, "the list is the game's again");
-  // The same zoom: no frame to add.
   w.frame([hunter(10)], { lens: 2 });
-  assert.equal(w.drawn.length, 2);
+  assert.equal(w.drawn.at(-1)!.lens, 2);
 });
 
-test("a list with more draws than are kept has no in-between frame", () => {
+test("a list with more than is kept has nothing halfway, and is drawn twice", () => {
   const w = world();
   const crowd = (x: number, n: number) =>
     Array.from({ length: n }, (_, k) => ({ model: 0x100 + k * 4, at: [x, k, -500] }) as Draw);
-  w.frame(crowd(0, 200));
-  w.frame(crowd(10, 200));
-  assert.equal(w.drawn.length, 2);
-  w.frame(crowd(20, 300));
-  w.frame(crowd(30, 300));
-  assert.equal(w.drawn.length, 2, "past the loose draws kept, for both frames it's in");
-  w.frame(crowd(40, 200));
-  assert.equal(w.drawn.length, 2);
-  w.frame(crowd(50, 200));
-  assert.equal(w.drawn.length, 4);
+  const seen = (x: number, n: number) => {
+    w.frame(crowd(x, n), { watch: 0 });
+    return w.drawn.at(-1)!.seen![0];
+  };
+  seen(0, 200);
+  assert.equal(seen(10, 200), 5);
+  // Past the loose draws kept, for both frames it's in.
+  assert.equal(seen(20, 300), 20);
+  assert.equal(seen(30, 300), 30);
+  assert.equal(seen(40, 200), 40);
+  assert.equal(seen(50, 200), 45);
+  assert.equal(w.drawn.length, 12);
+});
+
+test("a crowd of models keeps its halfway frames", () => {
+  // The Pokke Farm has up to 176 models, more in a village full of other hunters.
+  const w = world();
+  const crowd = (x: number, n: number) =>
+    Array.from({ length: n }, (_, k) => model(k + 1, x + k * 5));
+  w.frame(crowd(0, 384));
+  w.frame(crowd(10, 384), { see: 383 });
+  assert.deepEqual(w.drawn.at(-1)!.placed, [1920, 0, -500]);
+  w.frame(crowd(20, 385), { see: 0 });
+  assert.deepEqual(w.drawn.at(-1)!.placed, [20, 0, -500], "one more than is kept");
 });
 
 test("draws with no matrix don't count against what's kept: a screen full of text keeps its in-between frames", () => {
@@ -828,12 +996,10 @@ test("draws with no matrix don't count against what's kept: a screen full of tex
     ];
     w.frame(scene(0, 1500));
     w.frame(scene(10, 1500), { watch: 1 });
-    assert.equal(w.drawn.length, 2);
-    assert.deepEqual(w.drawn[1]!.seen, [5, 5, -500]);
+    assert.deepEqual(w.drawn.at(-1)!.seen, [5, 5, -500]);
     // The text changes from frame to frame, and the draws after it are still found.
     w.frame(scene(20, 900), { watch: 1 });
-    assert.equal(w.drawn.length, 4);
-    assert.deepEqual(w.drawn[3]!.seen, [15, 5, -500]);
+    assert.deepEqual(w.drawn.at(-1)!.seen, [15, 5, -500]);
   }
 });
 
@@ -1081,7 +1247,7 @@ test("a frame as busy as Pokke Village's is walked and blended in under 600,000 
   for (let k = 1; k < 3; k++) {
     // A villager's first bone, and the first piece of scenery under a shared tag.
     const { steps } = w.frame(busy(k * 5), { camera: k * 5, watch: 0, see: 22 });
-    assert.equal(w.drawn.length, k * 2, "it has a frame in between");
+    assert.equal(w.drawn.length, k * 2 + 2, "it has a frame in between");
     const halfway = k * 5 - 2.5;
     assert.deepEqual(w.drawn.at(-1)!.seen, [halfway, 0, -500]);
     assert.deepEqual(w.drawn.at(-1)!.placed, [halfway, 0, -900]);

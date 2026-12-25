@@ -9,7 +9,7 @@ import { findWardrobeLook, wardrobeNetExterns, wardrobeObjects } from "../src/pa
 import { netExterns } from "../src/patches/village-ghosts.js";
 import { BUTTON, HUD, SAVE, NET_EXTERNS_AT, SHARED_PORT, bootBlob } from "./game.js";
 import { type Region, openDisc, realDisc } from "./real-discs.js";
-import { saved } from "./save-data.js";
+import { RF, saved } from "./save-data.js";
 
 const MENU_OBJECT = 0x09b0ac78;
 const PRINTER = 0x08b10000;
@@ -359,7 +359,7 @@ test("register the armour worn, then wear the look and take it off: the hunter i
   b.wear(NARGA);
   b.open();
   b.frame();
-  assert.ok(b.drawn.some((d) => d.startsWith("~C05Wardrobe~C00: >Look 1, Look 2")));
+  assert.ok(b.drawn.some((d) => d.startsWith("~C05Wardrobe 1/4~C00: >Look 1, Look 2")));
   b.frame(B.triangle);
   assert.deepEqual(b.look(0), NARGA);
   assert.ok(b.drawn.some((d) => d.includes("Registered.")));
@@ -451,7 +451,7 @@ test("registering over a look and deleting one ask first; changing the look worn
   assert.equal(b.sounds.at(-1), 0x15, "nothing to delete");
 });
 
-test("up and down move through the 8 looks, wrapping", () => {
+test("up and down move through a page's 8 looks, wrapping", () => {
   const b = wardrobeBox();
   b.open();
   b.frame(B.up);
@@ -459,6 +459,69 @@ test("up and down move through the 8 looks, wrapping", () => {
   b.frame(B.down);
   b.frame(B.down);
   assert.ok(b.drawn.some((d) => d.includes(">Look 2")));
+});
+
+test("left and right turn the 4 pages, wrapping, on the same row; up and down stay on the page", () => {
+  const b = wardrobeBox();
+  const list = (s: string) =>
+    assert.ok(
+      b.drawn.some((d) => d.startsWith("~C05Wardrobe ") && d.includes(s)),
+      `${s}: ${b.drawn[0]}`,
+    );
+  b.open();
+  b.frame(B.down);
+  b.frame(BUTTON.right);
+  list("2/4~C00: Look 9, >Look 10, Look 11");
+  b.frame(BUTTON.left);
+  list("1/4~C00: Look 1, >Look 2");
+  b.frame(BUTTON.left);
+  list("4/4~C00: Look 25, >Look 26");
+  b.frame(B.up);
+  b.frame(B.up);
+  list(">Look 32");
+  b.frame(B.down);
+  list("4/4~C00: >Look 25");
+  b.frame(BUTTON.right);
+  list("1/4~C00: >Look 1,");
+});
+
+test("looks 9 and 32 are kept in rf_save_more: registered, named, worn and deleted like the first 8", () => {
+  const MORE = SAVE + RF.RF_SAVE_DATA! - 2 * RF.RF_SAVE_DATA_BYTES!;
+  for (const k of [8, 31]) {
+    const b = wardrobeBox();
+    const at = k - 8;
+    const look = () =>
+      Array.from({ length: 5 }, (_, p) => b.cpu.u16(MORE + 1352 + (at * 5 + p) * 2));
+    const weapon = () => b.cpu.u16(MORE + 1592 + at * 2);
+    const name = () => b.cpu.string(MORE + 1640 + at * 40);
+    for (let n = 0; n < 8; n++) b.setLook(n, MIXED);
+    const first = b.cpu.bytes(saved("wardrobe_looks"), 80);
+    b.wear(NARGA);
+    b.hold(W(5, 10));
+    b.open();
+    if (k === 8) b.frame(BUTTON.right);
+    else (b.frame(BUTTON.left), b.frame(B.up));
+    b.frame(B.triangle);
+    assert.deepEqual(look(), NARGA);
+    assert.equal(weapon(), W(5, 10));
+    b.frame(B.select);
+    assert.deepEqual(b.keyboards, [`Name Look ${k + 1}`]);
+    b.finishKeyboard("Narga");
+    b.frame();
+    assert.equal(name(), "Narga");
+    b.frame(B.confirm);
+    assert.equal(b.worn(), k + 1);
+    assert.equal(b.drawn.filter((d) => d === "~C03Worn~C00").length, 1);
+    // The getters draw the hunter in it over other armour.
+    b.wear(MIXED);
+    const shadow = b.hook(15, SAVE);
+    assert.notEqual(shadow, SAVE);
+    assert.equal(b.cpu.u16(shadow + 0x4a0 + SAVED_ID[1]!), NARGA[1]);
+    b.frame(B.square);
+    b.frame(B.confirm);
+    assert.deepEqual([look(), weapon(), name(), b.worn()], [[0, 0, 0, 0, 0], 0, "", 0]);
+    assert.deepEqual(b.cpu.bytes(saved("wardrobe_looks"), 80), first, "the first 8 are untouched");
+  }
 });
 
 test("SELECT names a look with the game's keyboard; deleting clears the name", () => {
@@ -473,7 +536,7 @@ test("SELECT names a look with the game's keyboard; deleting clears the name", (
   b.finishKeyboard("Narga");
   b.frame();
   assert.equal(b.name(0), "Narga");
-  assert.ok(b.drawn.some((d) => d.startsWith("~C05Wardrobe~C00: >Narga")));
+  assert.ok(b.drawn.some((d) => d.startsWith("~C05Wardrobe 1/4~C00: >Narga")));
   b.frame(B.square);
   b.frame(B.confirm);
   assert.equal(b.name(0), "");
@@ -523,7 +586,7 @@ test("the save's getters see the look worn, in a shadow of the character; a piec
     "the save keeps the real armour",
   );
   assert.equal(b.hook(15, 0x09a00000), 0x09a00000, "another struct");
-  b.cpu.setU8(saved("wardrobe_worn"), 9);
+  b.cpu.setU8(saved("wardrobe_worn"), 33);
   assert.equal(b.hook(15, SAVE), SAVE, "a worn byte past the looks");
 });
 

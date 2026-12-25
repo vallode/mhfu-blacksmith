@@ -22,7 +22,7 @@
  * rewards, the window's state) and the hooks; the rest is in the parts it
  * includes, in order: pact-quest.c (reading the quest), pact-offers.c (the
  * cards' draw), pact-goals.c (Deliver more), pact-text.c (the cards' and the
- * details' text), pact-keep.c (sealing, the penalties, the rewards),
+ * details' text), pact-share.c (the host's cards, online), pact-keep.c (sealing, the penalties, the rewards),
  * pact-hunted.c (the monster pacts), pact-cloak.c (Cloaked) and pact-window.c
  * (drawing the window).
  */
@@ -169,7 +169,7 @@ extern u32 *rf_pact_ge_list[];        /* the global holding where the next GE co
 extern const u8 rf_pact_scene_draw[]; /* the scene's draw, draw(scene): hook 8's `game` */
 extern const u8 rf_pact_map_test[];   /* the map's per-monster test, test(hud, monster): hook 8's `game` */
 /*
- * Blind's (src/patches/pact.ts, findBlindSite): what the HUD's update calls
+ * Instinct's (src/patches/pact.ts, findInstinctSite): what the HUD's update calls
  * right after it sets HUD_OFF_NOW, call(hud): hook 8's `game`. Not found, a
  * 1, and holding L shows the HUD.
  */
@@ -351,7 +351,7 @@ enum {
   SOULLINK2,
   THIRST,
   INFESTED,
-  BLIND,
+  INSTINCT,
   /* The jackpots: never drawn with the rest (new_quest). */
   GLASS,
   EXHAUSTED,
@@ -481,7 +481,7 @@ static const struct {
     {"Soullink: party shares health", 2, 19, NEEDS_PARTY},
     {"Bloodthirst: seen, drains, hits heal", 2, 24, NEEDS_HIT},
     {"Infested: small monsters keep coming", 2, 25, NEEDS_INFEST},
-    {"Blind: your HUD is hidden", 3, 26, 0},
+    {"Instinct: your HUD is hidden", 3, 26, 0},
     {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
     {"Exhausted: seen, 80% less stamina", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
     {"Bleeding: health drains to 1", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
@@ -644,6 +644,10 @@ typedef struct {
   u8 penalty;
   u8 reward;
   u16 value; /* draws added, or a pool entry */
+  /* The host's card, online (pact-share.c): it pays these, whatever this hunter's perks would make of it. */
+  u8 hosts;
+  u8 amount;
+  u32 zenny;
 } rf_offer;
 
 /*
@@ -700,6 +704,12 @@ static u8 voted;
 static struct rf_vote *vote;
 static u32 deal;
 static u8 ready;
+static u8 deal_seen;  /* the vote's `dealt` as these cards last took it */
+static u8 deal_wait;  /* frames waited for the host's cards */
+static u8 deal_mine;  /* this host's cards are the party's: the vote had none yet, or it used Your Terms */
+static u32 hud_at;    /* the frame the HUD last showed on */
+/* This hunter decides the vote: it's a voter, and the host (both are NOBODY for a hunter not in the vote). */
+static int hosting(void) { return vote->me != RF_VOTE_NOBODY && vote->me == vote->host; }
 /* The penalties never offered online: about one hunter alone, or (the Added monster) one disc's quest file (new_quest). */
 #define ONLINE_OUT (NEEDS_ROAM | NEEDS_SNEAK | NEEDS_COMRADE | NEEDS_CURSE1 | NEEDS_CURSE2 | NEEDS_ADDED2 | NEEDS_ADDED3 | NEEDS_OFFLINE)
 _Static_assert((NEEDS_OFFLINE & 0xffffffffull) == 0, "an offline-only bit is one a vote can't carry: 32 and up");
@@ -786,9 +796,9 @@ static u8 bleed;          /* quest frames since Bleeding last took health */
 static u8 brawl_far;   /* Brawl: quest frames out of a grounded monster's reach, held at BRAWL_GRACE once the drain starts */
 static u8 brawl_fight; /* Brawl: frames left of such a monster on the ground in the hunter's area (seen by the boosters) */
 static u8 thirst;         /* Bloodthirst is sealed */
-static u8 blind;          /* Blind is sealed */
-static s16 blind_was = -1; /* Blind: the HUD's own off switch (HUD_OFF) before it hid the HUD; -1 while it doesn't */
-static void unblind(void);
+static u8 instinct;          /* Instinct is sealed */
+static s16 hud_was = -1; /* Instinct: the HUD's own off switch (HUD_OFF) before it hid the HUD; -1 while it doesn't */
+static void hud_back(void);
 static u8 thirst_ticks;   /* clock ticks since it last took health */
 static s32 thirst_clock;  /* the quest's clock as of the last frame; -1 not yet read */
 static s32 thirst_parts;  /* the hit's monster's part damage this frame, before the other hit callbacks added to it */
@@ -1038,6 +1048,8 @@ static const struct {
 
 #include "pact-text.c"
 
+#include "pact-share.c"
+
 #include "pact-keep.c"
 
 #include "pact-hunted.c"
@@ -1105,17 +1117,23 @@ static void go_on(void) {
 }
 
 static void draw(u8 *q);
+static void open_window(u8 *q);
 
 /*
  * Online, until the vote opens: then the cards are drawn from its seed and
  * the penalties that fit every hunter on the quest. A vote decided before
  * this hunter saw it open draws them too, and its window seals at once with
- * what was taken. No pacts for anyone, or no word from the server: none here.
+ * what was taken. A guest's wait a little longer, for what the host's cards
+ * pay (DEAL_WAIT), the game stopped with the host's. No pacts for anyone, or no word from the server: none here.
  */
 static void follow_vote(void) {
   const u32 phase = vote->phase;
   if (phase == RF_VOTE_ASKING) return;
   if (phase == RF_VOTE_OPEN || (phase == RF_VOTE_DECIDED && vote->seed)) {
+    if (phase == RF_VOTE_OPEN && vote->host != RF_VOTE_NOBODY && !hosting() && !vote->dealt && deal_wait < DEAL_WAIT) {
+      deal_wait++;
+      return;
+    }
     kinds = vote->kinds;
     deal = vote->seed;
     ready = 0;
@@ -1125,12 +1143,17 @@ static void follow_vote(void) {
     u8 *hunter = quest_seen ? *(u8 **)(quest_seen + HUD_HUNTER) : 0;
     draw_offers(rf_in_ram_words(hunter) ? hunter : 0);
     dealt();
+    if (vote->dealt) take_hosts();
     state = PENDING;
     return;
   }
   rf_vote_end();
   voted = 0;
   state = SKIPPED;
+}
+
+u32 rf_pact_open(void) {
+  return state == SETTLING || state == PENDING || state == OPEN || closing;
 }
 
 static void quest_frame(u8 *q) {
@@ -1154,8 +1177,13 @@ static void quest_frame(u8 *q) {
   }
   if (state == VOTING) follow_vote();
   /* The clock waits with the window; online only while the game is stopped, as others may be playing. */
-  if ((state == OPEN || closing) && (!voted || stopped)) *(s32 *)(q + HUD_QUEST + QUEST_TIME) = t = held_time;
+  if (stopped || ((state == OPEN || closing) && !voted)) *(s32 *)(q + HUD_QUEST + QUEST_TIME) = t = held_time;
   if (state == OPEN && voted && !sealing) {
+    /*
+     * The host's cards, as they change (Your Terms). Decided, the host's own
+     * too: what it changed too late for the server is as the others have it.
+     */
+    if (vote->dealt && (vote->phase == RF_VOTE_DECIDED || (!deal_mine && vote->dealt != deal_seen))) take_hosts();
     /* Decided: what the vote took is taken here too. Lost: nothing is. */
     if (vote->phase == RF_VOTE_DECIDED || vote->phase >= RF_VOTE_NONE) {
       taken = vote->phase == RF_VOTE_DECIDED ? vote->taken : 0;
@@ -1182,8 +1210,15 @@ static void quest_frame(u8 *q) {
   }
   time_seen = t;
   /* The HUD hook opened and drew the window just now; stopped, the game skips that hook. */
+  if (stopped && state == PENDING) open_window(q);
   if (stopped) draw(q);
-  if (state == OPEN && (!voted || party_voting())) stop();
+  /*
+   * The host's window is open while a guest's waits for its cards: the
+   * guest's game stops with it, once its HUD has shown (the fade in is over).
+   */
+  const int waits = state == VOTING && vote->phase == RF_VOTE_OPEN && (stopped || now - hud_at <= 2);
+  if (waits && !stopped) held_time = t;
+  if ((state == OPEN && !voted) || ((state == OPEN || waits) && party_voting())) stop();
   else if (!closing) go_on();
 }
 
@@ -1202,7 +1237,7 @@ static void pad(u8 *ctrl) {
   if (state != IDLE && !rf_game_task_loaded()) {
     if (voted) rf_vote_end();
     soul_forget();
-    unblind();
+    hud_back();
     voted = 0;
     home_due = 0;
     state = IDLE;
@@ -1239,7 +1274,7 @@ static void pad(u8 *ctrl) {
       if (pressed & RF_BUTTON_RIGHT) cursor = cursor < OFFERS - 1 ? cursor + 1 : 0;
       sound(SOUND_MOVE);
     }
-    /* □ draws the card again (Second Look); R changes its reward (Your Terms). */
+    /* □ draws the card again (Second Look); R changes its reward (Your Terms; online the host's alone, whose cards are everyone's). */
     if ((pressed & RF_BUTTON_SQUARE) && cursor < OFFERS && redraws) {
       if (from_offers(redraw, cursor)) {
         redraws--;
@@ -1250,8 +1285,9 @@ static void pad(u8 *ctrl) {
         sound(SOUND_REFUSED);
       }
     }
-    if ((pressed & RF_BUTTON_R) && cursor < OFFERS && HAS(RF_PACT_TERMS)) {
+    if ((pressed & RF_BUTTON_R) && cursor < OFFERS && has_terms()) {
       if (from_offers(terms, cursor)) {
+        if (voted && hosting()) deal_mine = 1;
         flash_age[cursor] = 0;
         sound(SOUND_MOVE);
       } else {
@@ -1273,12 +1309,14 @@ static void pad(u8 *ctrl) {
         if (!taken) sound(SOUND_CHOOSE); /* a pact's cards make their own as they're sealed */
       }
     }
+    if (voted && !sealing && hosting()) deal_out();
     if (voted && !sealing) rf_vote_cast(taken | (ready ? RF_VOTE_SEALED : 0));
     swallow = 1;
   } else if (closing) {
     if (pressed) closing = 0; /* a press skips the rest of the sealing */
     swallow = 1;
   }
+  if (stopped && state == VOTING) swallow = 1; /* waiting for the host's cards */
   held = buttons;
   /* Held until every button is up, so the one that sealed doesn't reach the hunter. */
   if (swallow && !buttons && state != OPEN && !closing) swallow = 0;
@@ -1306,13 +1344,13 @@ static void pad(u8 *ctrl) {
 #define MENU_OPTIONS 9
 #define OPTIONS_CURSOR 0x57f
 /*
- * Blind, while it hides the HUD: the Options still open and work, but left
+ * Instinct, while it hides the HUD: the Options still open and work, but left
  * and right on the HUD's row are refused, with the game's buzz, as the game
  * refuses its row 1 while the HUD is off. Up or down in the same frame may
  * land on it, so they keep left and right out too.
  */
-static void blind_options(struct rf_menu *m) {
-  if (blind_was < 0 || m->handled || m->site != RF_MENU_QUEST * 4 + RF_MENU_RUN || (m->args[1] & 0xff) != MENU_OPTIONS)
+static void instinct_options(struct rf_menu *m) {
+  if (hud_was < 0 || m->handled || m->site != RF_MENU_QUEST * 4 + RF_MENU_RUN || (m->args[1] & 0xff) != MENU_OPTIONS)
     return;
   const u32 b = m->args[2];
   const u32 turn = RF_BUTTON_LEFT | RF_BUTTON_RIGHT;
@@ -1324,18 +1362,18 @@ static void blind_options(struct rf_menu *m) {
   m->handled = 1;
 }
 
-/* Blind, while it hides the HUD: off with L held too, which the game shows it for. */
-static void blind_held(const struct rf_menu *m) {
-  if (blind_was >= 0 && m->game == rf_pact_hud_off_set) ((u8 *)m->args[0])[HUD_OFF_NOW] = 1;
+/* Instinct, while it hides the HUD: off with L held too, which the game shows it for. */
+static void instinct_held(const struct rf_menu *m) {
+  if (hud_was >= 0 && m->game == rf_pact_hud_off_set) ((u8 *)m->args[0])[HUD_OFF_NOW] = 1;
 }
 
 static void menu_hook(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
-  blind_held(m);
+  instinct_held(m);
   skip_despawn(arg);
   added_call(arg);
   round_turn(arg);
-  blind_options(m);
+  instinct_options(m);
   if (!no_combine || m->handled) return;
   if (m->site == RF_MENU_QUEST * 4 + RF_MENU_LABEL) {
     if (m->args[1] == (u32)rf_pact_combine_id) *m->s0 = GREYED;

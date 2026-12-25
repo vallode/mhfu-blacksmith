@@ -1,10 +1,11 @@
 /*
- * Wishlist (setting smithy.wishlist): hunters can pin up to 32 weapons, armor
+ * Wishlist (setting smithy.wishlist): hunters can list up to 32 weapons, armor
  * pieces and decorations at the smithy (START in the Weapon Tree, Improve
  * Weapon targets, Create Armor and Create Decoration), see gold star marks and
  * wishlist-first sorting in the smithy's lists, inspect per-item and combined
  * materials from both the smithy's menu and page 3 of the Village and Quest
- * START menus, and get live hunt pickup toasts and Quest Reward star pips for
+ * START menus, make a listed piece from it at the smithy (×, through the
+ * smithy's own "make this?"), and get live hunt pickup toasts and Quest Reward star pips for
  * materials the wishlist still needs.
  *
  * Stored in Whetstone's second save slot (rf_save_more: wishlist_kind,
@@ -23,6 +24,7 @@ extern const u8 rf_tree_trigger[];
 extern u8 *const rf_tree_pad[];
 extern const u8 rf_tree_sfx[];
 extern u8 *const rf_tree_hud[];
+extern const u8 rf_tree_class[]; /* class(_, kind, id) */
 extern const u8 rf_tree_create[];
 extern const u8 rf_tree_melee_upgrade[];
 extern const u8 rf_tree_ranged_upgrade[];
@@ -34,6 +36,18 @@ extern const u8 rf_tree_item_name[];
 extern const u8 rf_tree_title_bar[];
 extern const u8 rf_tree_frame[];
 extern const u8 rf_tree_zenny[];
+extern const u8 rf_tree_pages[]; /* pages(hud, x, y, page, pages): "1/3" between arrows */
+/* What the smithy's steps call to make a piece (weapon-tree.c has more on each). */
+extern const u8 rf_tree_list[];   /* list(object): Create's or Improve's list */
+extern const u8 rf_tree_viewer[]; /* viewer(object): puts the weapon viewer's model away */
+extern const u8 rf_tree_choose[]; /* choose(object): × on the list's piece */
+extern const u8 rf_tree_target[]; /* target(object): × on what a weapon improves into */
+extern const u8 rf_wl_deco_list[];   /* the Decorations screen's list(object) */
+extern const u8 rf_wl_deco_choose[]; /* and its choose(object) */
+/* The second menus' rows (Create Weapon, Improve Weapon and so on), which title "make this?". */
+extern const u8 rf_wl_menu_weapon[];
+extern const u8 rf_wl_menu_armor[];
+extern const u8 rf_wl_menu_deco[];
 extern const u8 rf_new_armor_create[];
 extern const u8 rf_card_name[];
 extern u8 *const rf_card_name_object[];
@@ -72,6 +86,8 @@ enum { WL_EMPTY = 0, WL_MELEE = 1, WL_RANGED = 2, WL_ARMOR = 3, WL_DECO = 4 };
 #define CREATE_ID 2
 #define CREATE_MATERIALS 4
 #define UPGRADE_BYTES 28
+#define UPGRADE_TARGETS 16 /* UPGRADE_SLOTS u16 IDs, 0 for none */
+#define UPGRADE_SLOTS 5
 #define MELEE_REC_BYTES 24
 #define RANGED_REC_BYTES 28
 #define R_PRICE 4
@@ -82,18 +98,37 @@ enum { WL_EMPTY = 0, WL_MELEE = 1, WL_RANGED = 2, WL_ARMOR = 3, WL_DECO = 4 };
 #define DECO_MAX_QTY 9
 
 /* Smithy object fields (weapon-tree.c / new-gear.c / decoration-names.c). */
-#define STEP_MENU1 1
 #define STEP_TARGETS 7
 #define STEP_ASK 8
 #define S_INFO 0x22
 #define S_WHO 0x30
 #define S_INFO_SLIDE 0x38
+#define S_MESSAGE 0x08 /* where the menus' fields start */
+#define S_MENU 0x0c    /* the menu shown: its rows' text IDs */
+#define S_SLOT 0x1c    /* the box slot Improve is on */
+#define S_PART 0x26    /* the class or part menu's row */
+#define S_NO 0x28      /* "make this?" is on No */
+#define S_ANSWER 0x2a  /* choose's and target's: 2 when they ask about decorations there's no room for */
+#define S_VIEWER 0x2b
+#define S_LOADING 0x2c
+#define S_AMOUNT 0x44 /* how many decorations to make */
+#define S_FLAGS 0x4c
+#define S_END 0x52 /* where they end */
+#define FLAG_MENU2 1  /* the title is the second menu's row */
+#define FLAG_CLASS 2  /* or the class or part menu's */
+#define FLAG_ASKING 8
+#define FLAG_SKILLS 16
+#define STEP_ASK_ROOM_CREATE 10 /* "no room for its decorations, go on?", then STEP_ASK */
+#define STEP_ASK_ROOM_IMPROVE 11
+#define SCREEN_GEAR 2 /* a SMITHY_SCREEN */
+#define ANSWER_NO_ROOM 2
 #define S_DRAWN 0x29
 #define S_DRAWN_LIST 3
 #define SLID_IN 6
 #define L_BYTES 16
 #define L_PRICE 0
 #define L_NAME 4
+#define L_GREY 8 /* s16: 0 when it can be picked */
 #define L_KIND 10
 #define L_ID 12
 #define L_ENTRY 14
@@ -137,12 +172,21 @@ enum { WL_EMPTY = 0, WL_MELEE = 1, WL_RANGED = 2, WL_ARMOR = 3, WL_DECO = 4 };
 #define LIST_H 232
 #define ROWS_Y 50
 #define ROW_H 16
-#define VIEW_ROWS 11
+#define VIEW_ROWS 12 /* a page: they end at y 242, clear of the window's bottom edge (248 on) */
+#define USED_BY_ROWS 7 /* above the total; the last says how many more there are when they don't fit */
+#define PAGES_X 410 /* the page indicator, as the game's lists have it */
+#define FOOT_Y (LIST_Y + LIST_H - 22)
 #define HELP_Y 258
 #define ICON 16
 #define PIP 3
-#define THUMB 0xe8e0d0
-#define TRACK 0x302c26
+/* The question before removing an entry, over everything else. */
+#define ASK_LAYER 14
+#define ASK_TEXT_LAYER 5
+#define ASK_X 124
+#define ASK_Y 96
+#define ASK_W 232
+#define ASK_H 76
+#define ASK_FILL 0x161c16
 
 /* Reward screen grid constants (reward-colors.c). */
 #define RW_SLOTS 32
@@ -155,7 +199,6 @@ enum { WL_EMPTY = 0, WL_MELEE = 1, WL_RANGED = 2, WL_ARMOR = 3, WL_DECO = 4 };
 #define RW_STATE_SWAP 3
 
 /* Quest HUD toast timing and placement (clear of both nameplates and post-slay "[START] End Quest"). */
-#define SAVE_LIVE_POUCH 0x6aea6
 #define TOAST_FRAMES 150
 #define TOAST_X 8
 #define TOAST_Y 196
@@ -168,7 +211,10 @@ typedef const char *(*equip_name_fn)(u8 *, u32, u32);
 
 static u8 *save;
 static u8 quest_seeded; /* reset on any wishlist mutation so mid-quest tracker re-seeds cleanly */
+static u8 parents_stale;  /* missing_parent is to be worked out again */
 static struct rf_save_more *more_data(void) { return rf_save_more(); }
+/* The wishlist isn't as it was: what's worked out from it is made again. */
+static void changed(void) { quest_seeded = 0, parents_stale = 1; }
 
 /* --- Tiny print buffer and drawing helpers. --- */
 static char line[96];
@@ -190,6 +236,17 @@ static void put_cut(const char *s, s32 cols) {
     cols -= w;
   }
   line[used] = 0;
+}
+/* Its width in columns, as put_cut counts them. */
+static s32 columns(const char *s) {
+  s32 n = 0;
+  while (*s) {
+    const u8 c = (u8)*s;
+    u32 bytes = c < 0x80 ? 1 : c < 0xe0 ? 2 : c < 0xf0 ? 3 : 4;
+    n += c < 0x80 ? 1 : 2;
+    while (bytes-- && *s) s++;
+  }
+  return n;
 }
 static void put_num(u32 n) {
   char d[10];
@@ -330,7 +387,7 @@ static void remove_at(u32 idx) {
   m->wishlist_flags[last] = 0;
   m->wishlist_id[last] = 0;
   m->wishlist_aux[last] = 0;
-  quest_seeded = 0;
+  changed();
 }
 
 static s32 add_entry(u32 kind, u32 flags, u32 id, u32 aux) {
@@ -342,7 +399,7 @@ static s32 add_entry(u32 kind, u32 flags, u32 id, u32 aux) {
   m->wishlist_flags[n] = (u8)flags;
   m->wishlist_id[n] = (u16)id;
   m->wishlist_aux[n] = (u16)aux;
-  quest_seeded = 0;
+  changed();
   return (s32)n;
 }
 
@@ -420,6 +477,16 @@ static u32 entry_fee(u32 idx) {
   return 0;
 }
 
+/*
+ * Whether the game reads a weapon's upgrade row: of the ranged ones only a
+ * bow's (weapon-tree.c's targets()). A bowgun's may hold anything.
+ */
+#define BOW 10
+static u32 has_upgrade_row(u32 ranged, u32 id) {
+  if (!ranged) return id < MELEE_WEAPONS;
+  return id < RANGED_WEAPONS && (rf_call8(rf_tree_class, 0, EQUIPMENT_RANGED, id, 0, 0, 0, 0, 0) & 0xff) == BOW;
+}
+
 /* Fills items[4] and amounts[4] for entry `idx`; returns how many material slots are non-empty. */
 static u32 entry_materials(u32 idx, u16 items[4], u16 amounts[4]) {
   for (u32 k = 0; k < 4; k++) items[k] = amounts[k] = 0;
@@ -430,10 +497,10 @@ static u32 entry_materials(u32 idx, u16 items[4], u16 amounts[4]) {
   const u16 *raw = 0;
   u32 mult = 1;
   if (kind == WL_MELEE) {
-    if (flags == 0 && id < MELEE_WEAPONS) raw = (const u16 *)(rf_tree_melee_upgrade + id * UPGRADE_BYTES);
+    if (flags == 0 && has_upgrade_row(0, id)) raw = (const u16 *)(rf_tree_melee_upgrade + id * UPGRADE_BYTES);
     else if (flags == 1 && aux < MELEE_CREATES) raw = (const u16 *)(rf_tree_create + aux * CREATE_BYTES + CREATE_MATERIALS);
   } else if (kind == WL_RANGED) {
-    if (flags == 0 && id < RANGED_WEAPONS) raw = (const u16 *)(rf_tree_ranged_upgrade + id * UPGRADE_BYTES);
+    if (flags == 0 && has_upgrade_row(1, id)) raw = (const u16 *)(rf_tree_ranged_upgrade + id * UPGRADE_BYTES);
     else if (flags == 1 && aux < MELEE_CREATES + RANGED_CREATES) {
       raw = (const u16 *)(rf_tree_create + aux * CREATE_BYTES + CREATE_MATERIALS);
     }
@@ -469,11 +536,73 @@ static s32 next_weapon_create(u32 ranged, u32 id, s32 after) {
 
 /* Whether weapon (ranged, id) has an upgrade (improve) recipe. */
 static int weapon_has_improve(u32 ranged, u32 id) {
-  const u32 n = ranged ? RANGED_WEAPONS : MELEE_WEAPONS;
-  if (id >= n) return 0;
+  if (!has_upgrade_row(ranged, id)) return 0;
   const u16 *u = (const u16 *)((ranged ? rf_tree_ranged_upgrade : rf_tree_melee_upgrade) +
                                id * UPGRADE_BYTES);
   return u[0] != 0;
+}
+
+/*
+ * --- What a weapon improves from. An entry to improve into needs one of them
+ * in the box, besides its materials. ---
+ */
+static u32 improves_into(u32 ranged, u32 from, u32 id) {
+  if (!from || !has_upgrade_row(ranged, from)) return 0;
+  const u16 *t = (const u16 *)((ranged ? rf_tree_ranged_upgrade : rf_tree_melee_upgrade) +
+                               from * UPGRADE_BYTES + UPGRADE_TARGETS);
+  for (u32 k = 0; k < UPGRADE_SLOTS; k++) {
+    if (t[k] == id) return 1;
+  }
+  return 0;
+}
+static const char *weapon_name(u32 ranged, u32 id) {
+  const char *s = ((name_fn)(ranged ? rf_tree_ranged_name : rf_tree_melee_name))(save, id);
+  return rf_in_ram(s) ? s : "";
+}
+/* The first weapon that improves into it, but for one this disc has none of ("dummy"); 0 for none. */
+static u32 first_parent(u32 ranged, u32 id) {
+  const u32 n = ranged ? RANGED_WEAPONS : MELEE_WEAPONS;
+  for (u32 p = 1; p < n; p++) {
+    if (!improves_into(ranged, p, id)) continue;
+    const char *s = weapon_name(ranged, p);
+    if (!(s[0] == 'd' && s[1] == 'u' && s[2] == 'm' && s[3] == 'm' && s[4] == 'y' && !s[5])) return p;
+  }
+  return 0;
+}
+/*
+ * The box slot of a weapon that improves into it, or -1: a copy with no
+ * decorations first, and the equipped one last (as weapon-tree.c picks one).
+ */
+#define EQUIPMENT_DECORATIONS 6 /* in a box slot: three u16 items */
+static s32 parent_slot(u32 ranged, u32 id) {
+  const u32 kind = ranged ? EQUIPMENT_RANGED : EQUIPMENT_MELEE;
+  const u32 equipped = *(const u16 *)(save + SAVE_EQUIPPED);
+  s32 found = -1;
+  u32 best = 0;
+  const u8 *slot = save + SAVE_EQUIPMENT;
+  for (u32 k = 0; k < EQUIPMENT_SLOTS; k++, slot += EQUIPMENT_BYTES) {
+    if (!slot[0] || slot[1] != kind || !improves_into(ranged, *(const u16 *)(slot + 2), id)) continue;
+    const u16 *set = (const u16 *)(slot + EQUIPMENT_DECORATIONS);
+    const u32 worth = k == equipped ? 1 : (set[0] || set[1] || set[2]) ? 2 : 3;
+    if (worth > best) best = worth, found = (s32)k;
+  }
+  return found;
+}
+/* By entry: the weapon to get first, when none it improves from is in the box; else 0. */
+static u16 missing_parent[RF_WISHLIST_MAX];
+static u32 needs_parent(u32 idx) {
+  if (parents_stale && save) {
+    parents_stale = 0;
+    const struct rf_save_more *m = more_data();
+    for (u32 k = 0; k < RF_WISHLIST_MAX; k++) {
+      missing_parent[k] = 0;
+      if (!m) continue;
+      const u32 kind = m->wishlist_kind[k], ranged = kind == WL_RANGED, id = m->wishlist_id[k];
+      if ((kind != WL_MELEE && !ranged) || m->wishlist_flags[k] || parent_slot(ranged, id) >= 0) continue;
+      missing_parent[k] = (u16)first_parent(ranged, id);
+    }
+  }
+  return idx < RF_WISHLIST_MAX ? missing_parent[idx] : 0;
 }
 
 /* Finds a decoration's create entry index (0..DECO_ENTRIES-1) by item ID, or -1. */
@@ -513,7 +642,8 @@ static u32 entry_progress(u32 idx, u32 *total_out) {
   for (u32 k = 0; k < n; k++) {
     if (have_total(items[k]) >= amts[k]) met++;
   }
-  if (total_out) *total_out = n;
+  /* A weapon to get first counts as one more to find. */
+  if (total_out) *total_out = n + (n && needs_parent(idx) ? 1 : 0);
   return met;
 }
 
@@ -614,13 +744,20 @@ static u8 ui_want;   /* 1 once START menu chose Wishlist */
 static u8 ui_tab;    /* TAB_ITEMS or TAB_MATS */
 static u8 mats_only; /* SELECT in Materials tab: 1 hides completed materials */
 static u32 ui_cursor;
-static u32 ui_top;
+static u8 asking;          /* "Remove from the wishlist?" is up for the entry under the cursor */
+static const char *note;   /* why × made nothing, until a button's pressed */
+static u32 note_weapon;    /* and the weapon named after it, in the entry's table, if any */
 static u8 *ui_town;
 static u32 ui_frames;
 static u32 ui_drawn_at;
 static u16 pad_held;
 static u16 pad_pressed;
 static u8 pad_swallow;
+/* A held direction goes on by itself, off the smithy (whose own trigger() repeats it): in pad reads. */
+#define REPEAT_AFTER 8
+#define REPEAT_EVERY 2
+#define DIRECTIONS (RF_BUTTON_UP | RF_BUTTON_DOWN | RF_BUTTON_LEFT | RF_BUTTON_RIGHT)
+static u32 held_for;
 
 u32 rf_wishlist_open(void) { return ui_open != SRC_NONE; }
 
@@ -636,7 +773,9 @@ static void open_ui(u8 src) {
   ui_open = src;
   ui_want = 0;
   ui_cursor = 0;
-  ui_top = 0;
+  asking = 0;
+  note = 0;
+  parents_stale = 1; /* the box may have changed since */
   ui_drawn_at = ui_frames;
   if (src != SRC_SMITHY) pad_swallow = 1;
   count_inventory(src == SRC_QUEST);
@@ -656,15 +795,196 @@ static u32 current_rows(void) { return ui_tab == TAB_ITEMS ? entry_count() : sho
 
 static void clamp_cursor(void) {
   const u32 n = current_rows();
-  if (!n) ui_cursor = ui_top = 0;
-  else if (ui_cursor >= n) ui_cursor = n - 1;
-  if (ui_cursor < ui_top) ui_top = ui_cursor;
-  if (ui_cursor >= ui_top + VIEW_ROWS) ui_top = ui_cursor - VIEW_ROWS + 1;
-  if (n <= VIEW_ROWS) ui_top = 0;
+  if (ui_cursor >= n) ui_cursor = n ? n - 1 : 0;
+}
+static u32 page_count(void) {
+  const u32 n = current_rows();
+  return n ? (n + VIEW_ROWS - 1) / VIEW_ROWS : 1;
+}
+/* The same row of the next page (by 1) or the one before (by pages - 1), or its last. */
+static void turn_page(u32 by) {
+  const u32 page = (ui_cursor / VIEW_ROWS + by) % page_count();
+  ui_cursor = page * VIEW_ROWS + ui_cursor % VIEW_ROWS;
+  clamp_cursor();
+}
+
+/*
+ * --- Making the entry under the cursor, at the smithy: its own steps, from
+ * "make this?" on, set up as × on the piece in its lists does (as
+ * weapon-tree.c does for the tree's). Its menus' fields are put back when it's
+ * done, for the menu under the wishlist. ---
+ */
+static u8 making;
+static u8 menu[S_END - S_MESSAGE];
+/* Keeps the menus' fields, or puts them back: all but the task's state and the viewer's. */
+static void copy_menu(u8 *o, u32 put_back) {
+  for (u32 k = S_MESSAGE; k < S_END; k++) {
+    if (k == SMITHY_TASK || k == S_VIEWER || k == S_LOADING) continue;
+    if (put_back) o[k] = menu[k - S_MESSAGE];
+    else menu[k - S_MESSAGE] = o[k];
+  }
+}
+static void smithy_call(const u8 *fn, u8 *o) { rf_call8(fn, (u32)o, 0, 0, 0, 0, 0, 0, 0); }
+
+/* Create's class list: two classes a row, then every ranged weapon; Armorcraft's parts: Helmet to Leggings. */
+static u32 class_row(u32 kind, u32 flags, u32 id) {
+  /* By class (WepTypeID). */
+  static const u8 rows[] = {0, 4, 2, 3, 1, 4, 1, 0, 2, 3, 4};
+  if (kind == WL_ARMOR) return flags ? flags - 1 : 4;
+  const u32 eq = kind == WL_RANGED ? EQUIPMENT_RANGED : EQUIPMENT_MELEE;
+  const u32 type = rf_call8(rf_tree_class, 0, eq, id, 0, 0, 0, 0, 0) & 0xff;
+  return type < sizeof rows ? rows[type] : 0;
+}
+
+/* Puts the list's cursor on a piece (of a create entry, if that's 0 or more); 0 if it can't be picked. */
+static u32 point_at(u8 *o, u32 row_kind, u32 id, s32 entry) {
+  const u8 *l = *(const u8 **)(o + SMITHY_LIST);
+  const s32 n = *(const s32 *)(o + SMITHY_COUNT);
+  if (!rf_in_ram_words(l)) return 0;
+  for (s32 k = 0; k < n; k++, l += L_BYTES) {
+    if (*(const u16 *)(l + L_KIND) != row_kind || *(const u16 *)(l + L_ID) != id) continue;
+    if (entry >= 0 && *(const u16 *)(l + L_ENTRY) != entry) continue;
+    if (*(const s16 *)(l + L_GREY)) return 0;
+    *(s32 *)(o + SMITHY_CURSOR) = k;
+    *(s16 *)(o + SMITHY_LIST_ROW) = (s16)(k % LIST_ROWS);
+    *(s16 *)(o + SMITHY_LIST_PAGE) = (s16)(k / LIST_ROWS);
+    return 1;
+  }
+  return 0;
+}
+
+/* Whether the box it would go to has no slot free (or, for a decoration, no part stack of it). */
+static u32 box_full(u32 kind, u32 id) {
+  if (kind == WL_DECO) {
+    const u16 *item = (const u16 *)(save + SAVE_ITEM_BOX);
+    for (u32 k = 0; k < ITEM_BOX_SLOTS; k++, item += 2) {
+      if (!item[0] || (item[0] == id && item[1] < 99)) return 0;
+    }
+    return 1;
+  }
+  const u8 *slot = save + SAVE_EQUIPMENT;
+  for (u32 k = 0; k < EQUIPMENT_SLOTS; k++, slot += EQUIPMENT_BYTES) {
+    if (!slot[0]) return 0;
+  }
+  return 1;
+}
+
+static u32 box_equip_count(u32 eq_type, u32 id);
+static void watch_craft(u32 kind, u32 armor_kind, u32 id);
+static u32 check_crafted_watch(void);
+static void clear_watch(void);
+
+/* Why the hunter can't make one of the entry, as far as the wishlist can tell; 0 when they can. */
+static const char *lacking(u32 idx) {
+  const struct rf_save_more *m = more_data();
+  u16 items[4], amts[4];
+  const u32 n = entry_materials(idx, items, amts);
+  /* A decoration is made one at a time, whatever the number wanted. */
+  const u32 qty = m->wishlist_kind[idx] == WL_DECO && m->wishlist_flags[idx] ? m->wishlist_flags[idx] : 1;
+  if (!n) return "Not made at the smithy";
+  if (needs_parent(idx)) {
+    note_weapon = needs_parent(idx);
+    return "Needs ";
+  }
+  for (u32 k = 0; k < n; k++) {
+    if (have_total(items[k]) * qty < amts[k]) return "Not enough materials";
+  }
+  return hunter_zenny() * qty < entry_fee(idx) ? "Not enough zenny" : 0;
+}
+
+/* Has the smithy ask whether to make the entry; 0, with nothing changed but the note, if it wouldn't. */
+static u32 ask_to_make(u8 *o, u32 idx) {
+  const struct rf_save_more *m = more_data();
+  note_weapon = 0;
+  note = lacking(idx);
+  if (note) return 0;
+  const u32 kind = m->wishlist_kind[idx], flags = m->wishlist_flags[idx];
+  const u32 id = m->wishlist_id[idx], ranged = kind == WL_RANGED;
+  const u32 deco = kind == WL_DECO, armor = kind == WL_ARMOR, improve = !deco && !armor && !flags;
+  const s32 slot = improve ? parent_slot(ranged, id) : 0;
+  note = "Not available yet";
+  if (slot < 0) return 0;
+  copy_menu(o, 0);
+  u32 *f = (u32 *)(o + S_FLAGS);
+  o[SMITHY_SCREEN] = deco ? SMITHY_DECORATIONS : SCREEN_GEAR;
+  o[SMITHY_MENU1] = deco ? 2 : armor ? 1 : 0;
+  o[SMITHY_MENU2] = (u8)improve;
+  *(u32 *)(o + S_MENU) = (u32)(deco ? rf_wl_menu_deco : armor ? rf_wl_menu_armor : rf_wl_menu_weapon);
+  o[S_PART] = deco ? 0 : (u8)class_row(kind, flags, id);
+  o[S_WHO] = 0; /* Blademaster's and Gunner's */
+  o[S_INFO] = o[S_NO] = 0;
+  o[SMITHY_QUIET] = 1;
+  *(s32 *)(o + S_SLOT) = slot;
+  *(s32 *)(o + SMITHY_CURSOR) = 0;
+  *(s16 *)(o + SMITHY_LIST_PAGE) = 0;
+  *f = (*f & ~(u32)(FLAG_CLASS | FLAG_SKILLS)) | FLAG_MENU2;
+  if (deco) {
+    smithy_call(rf_wl_deco_list, o);
+  } else {
+    smithy_call(rf_tree_list, o);
+    smithy_call(rf_tree_viewer, o);
+  }
+  *(u32 *)(o + SMITHY_SLIDE) = SLID_IN;
+  if (improve) {
+    /* The list is the box, its cursor on the slot; then what its weapon improves into. */
+    smithy_call(rf_tree_choose, o);
+    *f &= ~(u32)SMITHY_FLAG_BOX;
+    smithy_call(rf_tree_viewer, o);
+  }
+  const u32 row_kind = deco ? 0 : armor ? flags : ranged ? EQUIPMENT_RANGED : EQUIPMENT_MELEE;
+  if (!point_at(o, row_kind, id, improve ? -1 : m->wishlist_aux[idx])) {
+    copy_menu(o, 1);
+    if (box_full(kind, id)) note = "Your box is full";
+    return 0;
+  }
+  note = 0;
+  watch_craft(kind, armor ? flags : 0, id);
+  u32 step = STEP_ASK;
+  if (deco) {
+    *(u32 *)(o + S_AMOUNT) = 1;
+    smithy_call(rf_wl_deco_choose, o);
+  } else {
+    smithy_call(improve ? rf_tree_target : rf_tree_choose, o);
+    if (o[S_ANSWER] == ANSWER_NO_ROOM) step = improve ? STEP_ASK_ROOM_IMPROVE : STEP_ASK_ROOM_CREATE;
+  }
+  o[S_NO] = step != STEP_ASK; /* as the game has them */
+  *f |= FLAG_ASKING;
+  o[SMITHY_STEP] = (u8)step;
+  making = 1;
+  return 1;
+}
+
+/* The smithy's steps have gone back to a list: made, or No. */
+static u32 back_at_list(const u8 *o) {
+  return o[SMITHY_STEP] == SMITHY_STEP_LIST || o[SMITHY_STEP] == STEP_TARGETS;
+}
+static void made(u8 *o) {
+  making = 0;
+  copy_menu(o, 1);
+  check_crafted_watch();
+  clear_watch();
+  parents_stale = 1;
+  count_inventory(0);
+  build_materials();
+  clamp_cursor();
 }
 
 static void ui_step(u32 b) {
   if (!b) return;
+  note = 0;
+  if (asking) {
+    if (b & rf_confirm_button()) {
+      asking = 0;
+      remove_at(ui_cursor);
+      build_materials();
+      clamp_cursor();
+      ui_sfx(SFX_CONFIRM, MENU_SFX_CONFIRM);
+    } else if (b & (rf_back_button() | RF_BUTTON_START)) {
+      asking = 0;
+      ui_sfx(SFX_BACK, MENU_SFX_BACK);
+    }
+    return;
+  }
   if (b & (rf_back_button() | RF_BUTTON_START)) {
     ui_sfx(SFX_BACK, MENU_SFX_BACK);
     close_ui();
@@ -672,12 +992,16 @@ static void ui_step(u32 b) {
   }
   if (b & (RF_BUTTON_L | RF_BUTTON_R)) {
     ui_tab = ui_tab == TAB_ITEMS ? TAB_MATS : TAB_ITEMS;
-    ui_cursor = ui_top = 0;
-    clamp_cursor();
+    ui_cursor = 0;
     ui_sfx(SFX_CURSOR, MENU_SFX_CURSOR);
     return;
   }
   const u32 n = current_rows();
+  if (b & rf_confirm_button()) {
+    if (ui_open != SRC_SMITHY || ui_tab != TAB_ITEMS || !n) return;
+    ui_sfx(ask_to_make(ui_town + TOWN_SMITHY, ui_cursor) ? SFX_CONFIRM : SFX_REFUSE, 0);
+    return;
+  }
   if (b & RF_BUTTON_UP) {
     if (n) {
       ui_cursor = ui_cursor ? ui_cursor - 1 : n - 1;
@@ -688,16 +1012,19 @@ static void ui_step(u32 b) {
       ui_cursor = ui_cursor + 1 < n ? ui_cursor + 1 : 0;
       ui_sfx(SFX_CURSOR, MENU_SFX_CURSOR);
     }
+  } else if (b & (RF_BUTTON_LEFT | RF_BUTTON_RIGHT)) {
+    const u32 pages = page_count();
+    if (pages > 1) {
+      turn_page(b & RF_BUTTON_RIGHT ? 1 : pages - 1);
+      ui_sfx(SFX_CURSOR, MENU_SFX_CURSOR);
+    }
   } else if (b & RF_BUTTON_SELECT) {
     if (ui_tab == TAB_ITEMS && n) {
-      remove_at(ui_cursor);
-      build_materials();
-      clamp_cursor();
-      ui_sfx(SFX_BACK, MENU_SFX_BACK);
+      asking = 1;
+      ui_sfx(SFX_CONFIRM, MENU_SFX_CONFIRM);
     } else if (ui_tab == TAB_MATS) {
       mats_only = !mats_only;
-      ui_cursor = ui_top = 0;
-      clamp_cursor();
+      ui_cursor = 0;
       ui_sfx(SFX_CURSOR, MENU_SFX_CURSOR);
     }
   } else if (b & RF_BUTTON_TRIANGLE && ui_tab == TAB_ITEMS && n) {
@@ -709,7 +1036,7 @@ static void ui_step(u32 b) {
       u32 qty = m->wishlist_flags[ui_cursor];
       qty = qty >= DECO_MAX_QTY ? 1 : qty + 1;
       m->wishlist_flags[ui_cursor] = (u8)qty;
-      quest_seeded = 0;
+      changed();
       build_materials();
       ui_sfx(SFX_CURSOR, MENU_SFX_CURSOR);
     } else if (kind == WL_MELEE || kind == WL_RANGED) {
@@ -719,7 +1046,7 @@ static void ui_step(u32 b) {
         if (ce >= 0) {
           m->wishlist_flags[ui_cursor] = 1;
           m->wishlist_aux[ui_cursor] = (u16)ce;
-          quest_seeded = 0;
+          changed();
           build_materials();
           ui_sfx(SFX_CURSOR, MENU_SFX_CURSOR);
         } else {
@@ -729,20 +1056,20 @@ static void ui_step(u32 b) {
         const s32 next_ce = next_weapon_create(ranged, id, (s32)m->wishlist_aux[ui_cursor]);
         if (next_ce >= 0) {
           m->wishlist_aux[ui_cursor] = (u16)next_ce;
-          quest_seeded = 0;
+          changed();
           build_materials();
           ui_sfx(SFX_CURSOR, MENU_SFX_CURSOR);
         } else if (weapon_has_improve(ranged, id)) {
           m->wishlist_flags[ui_cursor] = 0;
           m->wishlist_aux[ui_cursor] = 0;
-          quest_seeded = 0;
+          changed();
           build_materials();
           ui_sfx(SFX_CURSOR, MENU_SFX_CURSOR);
         } else {
           const s32 first_ce = next_weapon_create(ranged, id, -1);
           if (first_ce >= 0 && (u32)first_ce != m->wishlist_aux[ui_cursor]) {
             m->wishlist_aux[ui_cursor] = (u16)first_ce;
-            quest_seeded = 0;
+            changed();
             build_materials();
             ui_sfx(SFX_CURSOR, MENU_SFX_CURSOR);
           } else {
@@ -783,7 +1110,7 @@ static void draw_items_left(u8 *h, u32 n) {
     print_at(LEFT_X + 10, LIST_Y + 14, GREY, GLYPH);
     put("Press ~B06 at the smithy");
     print_at(LEFT_X + 10, LIST_Y + 38, WHITE, SMALL);
-    put("to pin gear or jewels.");
+    put("to add gear or jewels.");
     print_at(LEFT_X + 10, LIST_Y + 54, WHITE, SMALL);
     return;
   }
@@ -793,33 +1120,18 @@ static void draw_items_left(u8 *h, u32 n) {
   const u32 ready = entry_ready(idx);
   s32 y = LIST_Y + 10;
 
+  /* Its name and what it costs on a line: a long name in the smaller size, and cut if that's not enough. */
   draw_entry_icon(h, idx, LEFT_X + 8, y - 1);
-  reset_line();
-  put_cut(entry_name(idx), 25);
-  print_at(LEFT_X + 28, y, WHITE, GLYPH);
-  y += 20;
-
-  reset_line();
-  if (kind == WL_MELEE || kind == WL_RANGED) put(flags ? "Create Weapon" : "Improve Weapon");
-  else if (kind == WL_ARMOR) put("Create Armor");
-  else {
-    put("Decoration x");
-    put_num(flags ? flags : 1);
-  }
-  print_at(LEFT_X + 10, y, YELLOW, SMALL);
-
   const u32 fee = entry_fee(idx);
   reset_line();
   put_zenny(fee);
+  const s32 room = LEFT_W - 28 - 10 - (s32)used * SMALL_ADV - 6;
   print_right(LEFT_X + LEFT_W - 10, y, hunter_zenny() >= fee ? WHITE : RED, SMALL);
-  y += 18;
-
-  reset_line();
-  put("Materials");
-  print_at(LEFT_X + 10, y, YELLOW, SMALL);
-  put("Pouch(Box)/Need");
-  print_right(LEFT_X + LEFT_W - 10, y, GREY, SMALL);
-  y += 16;
+  const char *name = entry_name(idx);
+  const u32 size = columns(name) * ADVANCE <= room ? GLYPH : SMALL;
+  put_cut(name, room / (size == GLYPH ? ADVANCE : SMALL_ADV));
+  print_at(LEFT_X + 28, y, WHITE, size);
+  y += 24;
 
   u16 items[4], amts[4];
   const u32 mc = entry_materials(idx, items, amts);
@@ -829,7 +1141,7 @@ static void draw_items_left(u8 *h, u32 n) {
     const u32 ok = have >= need;
     rf_call8(rf_item_icon, (u32)h, it, (u32)(LEFT_X + 8), (u32)(y - 1), ICON, ICON, 0, ALPHA);
     reset_line();
-    put_cut(item_name(it), 15);
+    put_cut(item_name(it), 22);
     print_at(LEFT_X + 26, y, ok ? WHITE : GREY, SMALL);
     reset_line();
     put_num(pouch_counts[it]);
@@ -841,20 +1153,43 @@ static void draw_items_left(u8 *h, u32 n) {
     y += 18;
   }
 
-  /* Footer status inside left panel. */
-  const s32 foot_y = LIST_Y + LIST_H - 22;
-  reset_line();
+  /* What it improves from, while there's none in the box. */
+  const u32 parent = needs_parent(idx);
+  if (parent) {
+    const u32 ranged = kind == WL_RANGED;
+    rf_call9(rf_equipment_icon, (u32)h, ranged ? EQUIPMENT_RANGED : EQUIPMENT_MELEE, parent,
+             (u32)(LEFT_X + 8), (u32)(y - 1), ICON, ICON, ALPHA, 0);
+    put_cut(weapon_name(ranged, parent), 26);
+    print_at(LEFT_X + 26, y, GREY, SMALL);
+    put("0/1");
+    print_right(LEFT_X + LEFT_W - 8, y, RED, SMALL);
+  }
+
+  if (note) {
+    put(note);
+    if (note_weapon) put_cut(weapon_name(kind == WL_RANGED, note_weapon), 28);
+    print_at(LEFT_X + 10, FOOT_Y - 18, RED, SMALL);
+  }
+
+  /* The bottom corners: how it's made, and whether it can be. */
+  if (kind == WL_MELEE || kind == WL_RANGED) put(flags ? "Create Weapon" : "Improve Weapon");
+  else if (kind == WL_ARMOR) put("Create Armor");
+  else {
+    put("Decoration x");
+    put_num(flags ? flags : 1);
+  }
+  print_at(LEFT_X + 10, FOOT_Y, YELLOW, SMALL);
   if (ready) {
     put("Ready to craft!");
-    print_at(LEFT_X + 10, foot_y, GREEN, SMALL);
+    print_right(LEFT_X + LEFT_W - 10, FOOT_Y, GREEN, SMALL);
   } else {
     u32 total = 0;
     const u32 met = entry_progress(idx, &total);
     put_num(met);
     put("/");
     put_num(total);
-    put(" materials met");
-    print_at(LEFT_X + 10, foot_y, AMBER, SMALL);
+    put(" materials");
+    print_right(LEFT_X + LEFT_W - 10, FOOT_Y, AMBER, SMALL);
   }
 }
 
@@ -905,8 +1240,10 @@ static void draw_mats_left(u8 *h, u32 shown) {
   y += 15;
 
   const u32 n = entry_count();
-  u32 shown_uses = 0;
-  for (u32 i = 0; i < n && shown_uses < 5; i++) {
+  u32 uses = 0, shown_uses = 0;
+  for (u32 i = 0; i < n; i++) uses += (mat->used_mask >> i) & 1;
+  const u32 fit = uses > USED_BY_ROWS ? USED_BY_ROWS - 1 : uses;
+  for (u32 i = 0; i < n && shown_uses < fit; i++) {
     if (!((mat->used_mask >> i) & 1)) continue;
     draw_entry_icon(h, i, LEFT_X + 8, y - 1);
     reset_line();
@@ -919,19 +1256,26 @@ static void draw_mats_left(u8 *h, u32 shown) {
     y += 17;
     shown_uses++;
   }
+  if (uses > fit) {
+    reset_line();
+    put("+");
+    put_num(uses - fit);
+    put(" more");
+    print_at(LEFT_X + 26, y, GREY, SMALL);
+  }
 
   /* Total zenny needed at bottom of left panel. */
-  const s32 foot_y = LIST_Y + LIST_H - 22;
   reset_line();
   put("Total:");
-  print_at(LEFT_X + 10, foot_y, YELLOW, SMALL);
+  print_at(LEFT_X + 10, FOOT_Y, YELLOW, SMALL);
   put_zenny(total_zenny);
-  print_right(LEFT_X + LEFT_W - 10, foot_y, hunter_zenny() >= total_zenny ? WHITE : RED, SMALL);
+  print_right(LEFT_X + LEFT_W - 10, FOOT_Y, hunter_zenny() >= total_zenny ? WHITE : RED, SMALL);
 }
 
 static void draw_right_list(u8 *h) {
   const u32 n = current_rows();
   clamp_cursor();
+  const u32 first = ui_cursor / VIEW_ROWS * VIEW_ROWS;
 
   rf_list l;
   l.x = RIGHT_X, l.y = LIST_Y, l.w = RIGHT_W, l.h = LIST_H;
@@ -943,40 +1287,33 @@ static void draw_right_list(u8 *h) {
   l.flags = 0xcc00c040;
   l.bar_x = RIGHT_X + 8, l.bar_y = ROWS_Y - 2, l.bar_w = RIGHT_W - 16, l.bar_h = ROW_H + 2;
   l.title_x = RIGHT_X + 8, l.title_y = LIST_Y + 8;
-  rf_call8(rf_box, (u32)h, (u32)&l, 0, n ? ui_cursor - ui_top : (u32)-1, ALPHA, 0, 0, 0);
+  rf_call8(rf_box, (u32)h, (u32)&l, 0, n ? ui_cursor - first : (u32)-1, ALPHA, 0, 0, 0);
 
-  /* Tab header: ~B04 Items / Materials ~B05 + count. */
+  /* The tabs, how many materials are short, and the page. */
   reset_line();
   put(ui_tab == TAB_ITEMS ? "~B04~C05Items~C00  ~C09Mats~C00~B05" : "~B04~C09Items~C00  ~C05Mats~C00~B05");
   print_at(RIGHT_X + 8, LIST_Y + 8, WHITE, SMALL);
-
-  reset_line();
-  if (ui_tab == TAB_ITEMS) {
-    put_num(n);
-    put("/");
-    put_num(RF_WISHLIST_MAX);
-  } else {
+  if (ui_tab == TAB_MATS) {
     u32 short_n = 0;
     while (short_n < mat_count && mats[short_n].have < mats[short_n].need) short_n++;
     put_num(short_n);
-    put("/");
-    put_num(mat_count);
     put(" short");
+    print_right(PAGES_X - 20, LIST_Y + 8, WHITE, SMALL);
   }
-  print_right(RIGHT_X + RIGHT_W - 10, LIST_Y + 8, WHITE, SMALL);
+  rf_call8(rf_tree_pages, (u32)h, PAGES_X, LIST_Y + 8, ui_cursor / VIEW_ROWS, page_count(), 0, 0, 0);
 
   const u32 cb = rf_colour_blind ? rf_colour_blind() : 0;
   const u32 *pips = pip_colours[cb < 3 ? cb : 0];
   const struct rf_save_more *m = more_data();
 
-  for (u32 row = 0; row < VIEW_ROWS && ui_top + row < n; row++) {
-    const u32 k = ui_top + row;
+  for (u32 row = 0; row < VIEW_ROWS && first + row < n; row++) {
+    const u32 k = first + row;
     const s32 y = ROWS_Y + (s32)row * ROW_H;
     if (ui_tab == TAB_ITEMS) {
       draw_entry_icon(h, k, RIGHT_X + 10, y - 1);
       const u32 ready = entry_ready(k);
       reset_line();
-      put_cut(entry_name(k), 18);
+      put_cut(entry_name(k), 22);
       if (m && m->wishlist_kind[k] == WL_DECO && m->wishlist_flags[k] > 1) {
         put(" x");
         put_num(m->wishlist_flags[k]);
@@ -1010,16 +1347,22 @@ static void draw_right_list(u8 *h) {
       print_right(RIGHT_X + RIGHT_W - 12, y, ok ? GREEN : RED, SMALL);
     }
   }
+}
 
-  /* Scroll bar when more rows than fit. */
-  if (n > VIEW_ROWS) {
-    const s32 track = VIEW_ROWS * ROW_H, x = RIGHT_X + RIGHT_W - 7;
-    s32 thumb = track * VIEW_ROWS / (s32)n;
-    if (thumb < 8) thumb = 8;
-    fill_rgb(h, x, ROWS_Y - 2, 2, (u32)track, TRACK, ALPHA);
-    fill_rgb(h, x, ROWS_Y - 2 + (track - thumb) * (s32)ui_top / (s32)(n - VIEW_ROWS), 2, (u32)thumb,
-             THUMB, ALPHA);
-  }
+/* "Remove from the wishlist?", over the rest. */
+static void draw_question(u8 *h, u8 *printer) {
+  h[HUD_LAYER] = ASK_LAYER;
+  printer[PRINTER_LAYER] = ASK_TEXT_LAYER;
+  /* The frame is see-through: the lists would show under the words. */
+  fill_rgb(h, ASK_X + 3, ASK_Y + 3, ASK_W - 6, ASK_H - 6, ASK_FILL, ALPHA);
+  draw_panel(h, rf_tree_frame, ASK_X, ASK_Y, ASK_W, ASK_H);
+  put("Remove from the wishlist?");
+  print_at(ASK_X + 12, ASK_Y + 12, YELLOW, SMALL);
+  draw_entry_icon(h, ui_cursor, ASK_X + 10, ASK_Y + 29);
+  put_cut(entry_name(ui_cursor), 26);
+  print_at(ASK_X + 30, ASK_Y + 30, WHITE, GLYPH);
+  put(rf_confirm_is_cross() ? "~B01 Yes  ~B00 No" : "~B00 Yes  ~B01 No");
+  print_at(ASK_X + 12, ASK_Y + 52, WHITE, SMALL);
 }
 
 static void draw_ui(u8 *h) {
@@ -1038,7 +1381,10 @@ static void draw_ui(u8 *h) {
   draw_side(RF_RATIO_RIGHT);
   draw_panel(h, rf_tree_title_bar, TITLE_X, 0, TITLE_W, TITLE_H);
   reset_line();
-  put("Wishlist");
+  put("Wishlist ");
+  put_num(entry_count());
+  put("/");
+  put_num(RF_WISHLIST_MAX);
   print_at(TITLE_X + (TITLE_W - (s32)used * ADVANCE) / 2, 5, WHITE, GLYPH);
   rf_call8(rf_tree_zenny, (u32)h, 0, 0, 0, 0, 0, 0, 0);
   draw_right_list(h);
@@ -1048,30 +1394,27 @@ static void draw_ui(u8 *h) {
   else draw_mats_left(h, shown_mats_count());
 
   /* Bottom help line. */
-  const u32 back_x = !rf_confirm_is_cross();
   reset_line();
   put("~B09 Move  ~B04~B05 ");
   put(ui_tab == TAB_ITEMS ? "Materials" : "Items");
-  if (ui_tab == TAB_ITEMS) {
-    const struct rf_save_more *m = more_data();
-    if (m && entry_count()) {
-      const u32 kind = m->wishlist_kind[ui_cursor];
-      if (kind == WL_DECO) put("  ~B02 Qty");
-      else if (kind == WL_MELEE || kind == WL_RANGED) put("  ~B02 Recipe");
-    }
-    put("  ~B07 Remove");
-  } else {
+  if (ui_tab == TAB_MATS) {
     put(mats_only ? "  ~B07 Show All" : "  ~B07 Missing Only");
+  } else if (entry_count()) {
+    if (ui_open == SRC_SMITHY) put(rf_confirm_is_cross() ? "  ~B01 Craft" : "  ~B00 Craft");
+    const u32 kind = more_data()->wishlist_kind[ui_cursor];
+    if (kind == WL_DECO) put("  ~B02 Qty");
+    else if (kind == WL_MELEE || kind == WL_RANGED) put("  ~B02 Recipe");
+    put("  ~B07 Remove");
   }
-  put(back_x ? "  ~B01 Back" : "  ~B00 Back");
   print_at(LEFT_X, HELP_Y, WHITE, SMALL);
   draw_side(RF_RATIO_AUTO);
+  if (asking && ui_tab == TAB_ITEMS && entry_count()) draw_question(h, printer);
 
   printer[PRINTER_GLYPH_W] = gw, printer[PRINTER_GLYPH_H] = gh, printer[PRINTER_COLOUR] = col;
   h[HUD_LAYER] = hl, printer[PRINTER_LAYER] = tl;
 }
 
-/* --- Smithy integration: 4th main-menu bar, START pinning, wishlist-first sort, auto-clear. --- */
+/* --- Smithy integration: 4th main-menu bar, START in its lists, wishlist-first sort, auto-clear. --- */
 #define BAR_X 312
 #define BAR_Y 32
 #define BAR_W 140
@@ -1096,6 +1439,7 @@ static u16 watch_id;
 static u16 watch_before;
 static s32 watch_cursor;
 
+static void clear_watch(void) { watch_kind = 0; }
 static u32 box_equip_count(u32 eq_type, u32 id) {
   const u8 *slot = save + SAVE_EQUIPMENT;
   u32 n = 0;
@@ -1110,9 +1454,18 @@ static u32 is_armor_create(const u8 *o) {
          o[SMITHY_MENU1] == 1 && o[SMITHY_MENU2] == 0 && o[SMITHY_STEP] == SMITHY_STEP_LIST;
 }
 
+/*
+ * What a weapon improves into. A bowgun's list is its next level and parts, all of the
+ * same bowgun: nothing to list, as it takes no materials.
+ */
 static u32 is_improve_targets(const u8 *o) {
-  return o[SMITHY_TASK] == SMITHY_TASK_RUNNING && o[SMITHY_SCREEN] != SMITHY_DECORATIONS &&
-         o[SMITHY_MENU1] == 0 && o[SMITHY_MENU2] == 1 && o[SMITHY_STEP] == STEP_TARGETS;
+  if (o[SMITHY_TASK] != SMITHY_TASK_RUNNING || o[SMITHY_SCREEN] == SMITHY_DECORATIONS ||
+      o[SMITHY_MENU1] != 0 || o[SMITHY_MENU2] != 1 || o[SMITHY_STEP] != STEP_TARGETS) {
+    return 0;
+  }
+  const u8 *row = *(const u8 **)(o + SMITHY_LIST);
+  if (!rf_in_ram_words(row) || *(const s32 *)(o + SMITHY_COUNT) <= 0) return 0;
+  return *(const u16 *)(row + L_KIND) != EQUIPMENT_RANGED || has_upgrade_row(1, *(const u16 *)(row + L_ID));
 }
 
 static u32 is_deco_create(const u8 *o) {
@@ -1184,7 +1537,7 @@ static u32 check_crafted_watch(void) {
         if (m->wishlist_flags[at] <= crafted) remove_at((u32)at);
         else {
           m->wishlist_flags[at] -= (u8)crafted;
-          quest_seeded = 0;
+          changed();
         }
       }
       watch_kind = 0;
@@ -1204,36 +1557,40 @@ static u32 check_crafted_watch(void) {
   return 0;
 }
 
+/* Watches for a piece being made, from what's in the box now. */
+static void watch_craft(u32 kind, u32 armor_kind, u32 id) {
+  if (kind == WL_DECO) count_inventory(0);
+  watch_before = (u16)(kind == WL_DECO    ? have_total(id)
+                       : kind == WL_ARMOR ? box_equip_count(armor_kind, id)
+                                          : box_equip_count(kind == WL_RANGED ? EQUIPMENT_RANGED : EQUIPMENT_MELEE, id));
+  watch_kind = (u8)kind, watch_armor_kind = (u8)armor_kind, watch_id = (u16)id;
+  watch_left = 0;
+}
+
 static void arm_craft_watch(const u8 *o) {
   const s32 cursor = *(const s32 *)(o + SMITHY_CURSOR);
   const s32 count = *(const s32 *)(o + SMITHY_COUNT);
   const u8 *l = *(const u8 **)(o + SMITHY_LIST);
   if (!rf_in_ram_words(l) || cursor < 0 || cursor >= count) return;
   const u8 *row = l + cursor * L_BYTES;
+  watch_cursor = cursor;
   if (is_armor_create(o)) {
     const u32 entry = *(const u16 *)(row + L_ENTRY);
     if (entry >= ARMOR_ENTRIES) return;
     const u8 *ce = rf_new_armor_create + entry * CREATE_BYTES;
     const u32 ak = ce[0], id = *(const u16 *)(ce + CREATE_ID);
     if (find_entry(WL_ARMOR, id, ak) < 0) return;
-    watch_kind = WL_ARMOR, watch_armor_kind = (u8)ak, watch_id = (u16)id;
-    watch_before = (u16)box_equip_count(ak, id);
-    watch_left = 0, watch_cursor = cursor;
+    watch_craft(WL_ARMOR, ak, id);
   } else if (is_improve_targets(o)) {
     const u32 eq_kind = *(const u16 *)(row + L_KIND);
     const u32 id = *(const u16 *)(row + L_ID);
     const u32 wk = eq_kind == EQUIPMENT_RANGED ? WL_RANGED : WL_MELEE;
     if (find_entry(wk, id, 0) < 0) return;
-    watch_kind = (u8)wk, watch_armor_kind = 0, watch_id = (u16)id;
-    watch_before = (u16)box_equip_count(eq_kind, id);
-    watch_left = 0, watch_cursor = cursor;
+    watch_craft(wk, 0, id);
   } else if (is_deco_create(o)) {
     const u32 item = *(const u16 *)(row + L_ID);
     if (find_entry(WL_DECO, item, 0) < 0) return;
-    count_inventory(0);
-    watch_kind = WL_DECO, watch_armor_kind = 0, watch_id = (u16)item;
-    watch_before = (u16)have_total(item);
-    watch_left = 0, watch_cursor = cursor;
+    watch_craft(WL_DECO, 0, item);
   }
 }
 
@@ -1254,14 +1611,22 @@ static void smithy_before_task(u8 *o) {
     }
   }
   if (step != last_smithy_step || screen != last_smithy_screen) {
-    last_list_count = 0;
+    /*
+     * Back from "make this?" on No, the list is as it was left: sorting it then would
+     * put another piece under the cursor, which the game draws the sample of without
+     * having loaded its model. On Yes the game makes the list again, by other steps.
+     */
+    if (step != STEP_ASK && last_smithy_step != STEP_ASK) last_list_count = 0;
     last_smithy_step = (u8)step;
     last_smithy_screen = (u8)screen;
   }
   const u32 b = rf_call8(rf_tree_trigger, (u32)*rf_tree_pad, 0, 0, 0, 0, 0, 0, 0) & 0xffff;
 
-  /* First menu: add 4th bar "Wishlist" under Weaponcraft, Armorcraft, Decorations. */
-  if (screen != SMITHY_DECORATIONS && step == STEP_MENU1) {
+  /*
+   * First menu: add 4th bar "Wishlist" under Weaponcraft, Armorcraft, Decorations. (The
+   * screen is still the last one's, backing out of it: Decorations' too.)
+   */
+  if (step == SMITHY_STEP_MENU1) {
     o[SMITHY_ROWS] = MENU1_ROWS + 1;
     if (o[SMITHY_MENU1] == WISHLIST_ROW && (b & rf_confirm_button())) {
       ui_town = o - TOWN_SMITHY;
@@ -1272,7 +1637,7 @@ static void smithy_before_task(u8 *o) {
     return;
   }
 
-  /* Create Armor, Improve Weapon targets, or Create Decoration: START pins/unpins. */
+  /* Create Armor, Improve Weapon targets, or Create Decoration: START adds or removes it. */
   if (on_list) {
     if (b & rf_confirm_button()) arm_craft_watch(o);
     if (!(b & RF_BUTTON_START)) return;
@@ -1315,7 +1680,7 @@ static void smithy_before_task(u8 *o) {
 
 static void smithy_before_draw(u8 *o) {
   if (o[SMITHY_TASK] != SMITHY_TASK_RUNNING) return;
-  if (o[SMITHY_SCREEN] != SMITHY_DECORATIONS && o[SMITHY_STEP] == STEP_MENU1) {
+  if (o[SMITHY_STEP] == SMITHY_STEP_MENU1) {
     o[SMITHY_ROWS] = MENU1_ROWS;
   }
   if (is_armor_create(o) || is_deco_create(o)) {
@@ -1340,7 +1705,7 @@ static void smithy_draw_over(const u8 *o) {
   printer[PRINTER_LAYER] = BADGE_TEXT_LAYER;
 
   /* 4th bar on the smithy's main menu: Wishlist. */
-  if (o[SMITHY_SCREEN] != SMITHY_DECORATIONS && o[SMITHY_STEP] == STEP_MENU1) {
+  if (o[SMITHY_STEP] == SMITHY_STEP_MENU1) {
     const s32 y = BAR_Y + WISHLIST_ROW * BAR_STEP;
     rf_call8(rf_tree_title_bar, (u32)h, BAR_X, (u32)y, BAR_W, BAR_H, 0, 0, 0);
     reset_line();
@@ -1567,7 +1932,12 @@ static void pad_hook(u8 *ctrl) {
   pad_held = now;
 
   if (ui_open && ui_open != SRC_SMITHY && ui_frames - ui_drawn_at > 2) close_ui();
-  if (ui_open && ui_open != SRC_SMITHY) pad_pressed |= fresh;
+  if (ui_open && ui_open != SRC_SMITHY) {
+    const u16 dir = now & DIRECTIONS;
+    held_for = dir && !(fresh & DIRECTIONS) ? held_for + 1 : 0;
+    pad_pressed |= fresh;
+    if (held_for > REPEAT_AFTER && (held_for - REPEAT_AFTER) % REPEAT_EVERY == 0) pad_pressed |= dir;
+  }
   if (!ui_open && !now) pad_swallow = 0;
   lock_pad(*rf_pad, pad_swallow && town);
   if (!pad_swallow) return;
@@ -1617,6 +1987,25 @@ static void menu_hook(u8 *arg) {
   u8 *o = (u8 *)m->args[0];
   if (!o) return;
   if (m->game == rf_tree_smithy || m->game == rf_tree_draw || m->game == rf_tree_draw_over) {
+    if (ui_open == SRC_SMITHY && making) {
+      /* The smithy's own steps, until they'd go back to a list: that's not drawn. */
+      const u32 done = o[SMITHY_TASK] == SMITHY_TASK_RUNNING && back_at_list(o);
+      if (m->game != rf_tree_smithy) {
+        if (done) m->handled = 1, m->result = 0;
+        return;
+      }
+      m->handled = 1;
+      m->result = (s32)rf_call8(m->game, m->args[0], 0, 0, 0, 0, 0, 0, 0);
+      if (o[SMITHY_TASK] != SMITHY_TASK_RUNNING) {
+        making = 0;
+        clear_watch();
+        close_ui();
+      } else if (back_at_list(o)) {
+        made(o);
+        draw_ui(*rf_tree_hud);
+      }
+      return;
+    }
     if (ui_open == SRC_SMITHY) {
       m->handled = 1;
       m->result = 0;
@@ -1627,7 +2016,8 @@ static void menu_hook(u8 *arg) {
       }
       return;
     }
-    if (rf_weapon_tree_open && rf_weapon_tree_open()) return;
+    /* In the town bank, as the smithy is. */
+    if (rf_weapon_tree_open && rf_town_ready() && rf_weapon_tree_open()) return;
     if (rf_weapon_rite_open && rf_weapon_rite_open()) return;
     if (m->game == rf_tree_smithy) {
       smithy_before_task(o);
@@ -1658,7 +2048,12 @@ void rf_wishlist_init(u32 reason, u8 *s) {
   ui_want = 0;
   ui_tab = TAB_ITEMS;
   mats_only = 0;
-  ui_cursor = ui_top = 0;
+  ui_cursor = 0;
+  asking = making = 0;
+  note = 0;
+  note_weapon = 0;
+  parents_stale = 1;
+  held_for = 0;
   ui_town = 0;
   ui_frames = ui_drawn_at = 0;
   pad_held = pad_pressed = 0;

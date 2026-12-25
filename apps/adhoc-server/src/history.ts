@@ -84,16 +84,19 @@ export function parseLine(line: string): Sample | undefined {
     const n = record[field];
     sample[field] = typeof n === "number" && Number.isFinite(n) ? n : 0;
   }
+  const mean = record.lagMean;
+  if (typeof mean === "number" && Number.isFinite(mean)) sample.lagMean = mean;
   return sample;
 }
 
-/** A sample as a line, its rates rounded: whole bytes and messages, CPU to 0.01%. */
+/** A sample as a line, its rates rounded: whole bytes and messages, CPU to 0.01%, the mean lag to 0.01 ms. */
 export function formatLine(sample: Sample): string {
   const out: Record<string, number> = {};
   for (const field of [...FIELDS, ...LATER]) {
     const n = sample[field] ?? 0;
     out[field] = field === "cpu" ? Math.round(n * 1e4) / 1e4 : Math.round(n);
   }
+  if (sample.lagMean !== undefined) out.lagMean = Math.round(sample.lagMean * 100) / 100;
   return JSON.stringify(out) + "\n";
 }
 

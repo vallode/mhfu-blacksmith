@@ -309,7 +309,7 @@ export const merchantGear: LoaderFeature = {
     return {
       ...found,
       objects: merchantGearObjects(),
-      data: { rf_merchant_stock: encodeStock(stock) },
+      town: { rf_merchant_stock: encodeStock(stock) },
       report: merchantGearReport(stock),
     };
   },

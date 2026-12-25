@@ -39,6 +39,7 @@ import { roamAnyMap } from "./patches/roam.js";
 import { khezuScent } from "./patches/scent.js";
 import { loadPacing } from "./patches/load-pacing.js";
 import { frames60 } from "./patches/frames60.js";
+import { seeThrough } from "./patches/see-through.js";
 import { addButtonIcons, buttonIconsFeature } from "./patches/button-icons.js";
 import { addCueArt } from "./patches/gather-cue-art.js";
 import {
@@ -56,7 +57,7 @@ import {
 } from "./patches/ratio.js";
 import { addCodeLoader, type CodeLoaderOptions } from "./patches/code-loader.js";
 import { dataInstallReport, patchDataInstall } from "./patches/data-install.js";
-import { findTownSites } from "./patches/town-bank.js";
+import { findTownSites, TOWN_OBJECTS } from "./patches/town-bank.js";
 import { bulkCombine } from "./patches/combine.js";
 import { itemSets } from "./patches/item-sets.js";
 import { supplyMark } from "./patches/supply-mark.js";
@@ -93,9 +94,11 @@ import { hallSmithy } from "./patches/hall-smithy.js";
 import { menuPages } from "./patches/menu-pages.js";
 import { saveAnywhere } from "./patches/save-anywhere.js";
 import { contractFee } from "./patches/contract-fee.js";
+import { saveCheck } from "./patches/save-check.js";
 import { sharedUrgents } from "./patches/shared-urgents.js";
 import { earlyTigrex } from "./patches/early-tigrex.js";
 import { emptyComrade } from "./patches/empty-comrade.js";
+import { poogieFollow } from "./patches/poogie-follow.js";
 import { stayInBed } from "./patches/stay-in-bed.js";
 import { chefBubbles } from "./patches/chef-bubble.js";
 import { chefDuel } from "./patches/chef-duel.js";
@@ -105,6 +108,8 @@ import { pouchSlots } from "./patches/pouch-slots.js";
 import { huntStats } from "./patches/hunt-stats.js";
 import { hunterMarks } from "./patches/hunter-marks.js";
 import { signalBars } from "./patches/signal-bars.js";
+import { downloadBonusesReport, patchDownloadBonuses } from "./patches/download-bonuses.js";
+import { dlcQuests } from "./patches/dlc-quests.js";
 import { eventQuests } from "./patches/event-quests.js";
 import { swarm } from "./patches/swarm.js";
 import { wardrobe } from "./patches/wardrobe.js";
@@ -181,10 +186,15 @@ import { poogieLuck } from "./patches/poogie-luck.js";
 import { questEnd } from "./patches/quest-end.js";
 import { sharpnessEdge } from "./patches/sharpness-edge.js";
 import { lostStamina } from "./patches/lost-stamina.js";
+import { buffTimers } from "./patches/buff-timers.js";
 import { hornSongs } from "./patches/horn-songs.js";
 import { areaExits } from "./patches/area-exits.js";
 import { monsterWounds } from "./patches/wounds.js";
+import { sleepGrace } from "./patches/sleep-grace.js";
+import { patchSiegeCap, siegeCapReport } from "./patches/siege-cap.js";
+import { siegeMarch } from "./patches/siege-march.js";
 import { smallHits } from "./patches/small-hits.js";
+import { soundLevels } from "./patches/sound-levels.js";
 import { sprint } from "./patches/sprint.js";
 import { sharpenStrokes } from "./patches/sharpen-strokes.js";
 import { huntingHorn } from "./patches/horn.js";
@@ -323,7 +333,7 @@ const STANDALONE_FEATURES = {
   /** Before the camera. */
   first: [monsterHp, attackHitboxes],
   /** After it and the screen ratio. */
-  middle: [photoMode, lightSensitivity, swapConfirm, colourBlind, frames60],
+  middle: [photoMode, lightSensitivity, swapConfirm, colourBlind, seeThrough, frames60],
   /** Last before the START menu entry. */
   last: [damageNumbers],
 } satisfies Record<string, readonly LoaderFeature[]>;
@@ -335,7 +345,7 @@ const STANDALONE_FEATURES = {
  */
 const FIXED_FEATURES = {
   /** On the monsters' update, after Aggression's pauses and before calm small monsters. */
-  monsters: [khezuScent, dungBombs, roamAnyMap],
+  monsters: [khezuScent, dungBombs, roamAnyMap, siegeMarch],
   /** On the pad hook alone, after calm small monsters. */
   lobby: [poogieLuck, keyQuests],
   /** On the load step's call and the pad hook. */
@@ -384,6 +394,7 @@ export const MENU_FEATURES = {
     areaExits,
     monsterWounds,
     smallHits,
+    sleepGrace,
     huntingHorn,
     fluteCalls,
     sprint,
@@ -392,6 +403,7 @@ export const MENU_FEATURES = {
     sharpnessEdge,
     lostStamina,
     hornSongs,
+    buffTimers,
     intro,
     huntStats,
   ],
@@ -402,8 +414,10 @@ export const MENU_FEATURES = {
     hallEquipment,
     hallRebuild,
     stayInBed,
+    poogieFollow,
     saveAnywhere,
     contractFee,
+    saveCheck,
     sharedUrgents,
     earlyTigrex,
     chefBubbles,
@@ -415,10 +429,12 @@ export const MENU_FEATURES = {
     hunterMarks,
     signalBars,
     eventQuests,
+    dlcQuests,
     swarm,
     buttonIconsFeature,
     lastPlayed,
     emptyComrade,
+    soundLevels,
   ],
 } satisfies Record<string, readonly LoaderFeature[]>;
 type MenuGroup = keyof typeof MENU_FEATURES;
@@ -449,8 +465,12 @@ export const CALL_ORDER = [
   // hall-rebuild.c knows its calls by their target, the queue's frame.
   hallRebuild,
   stayInBed,
+  // poogie-follow.c knows its calls by their targets.
+  poogieFollow,
   // contract-fee.c knows its calls by their target and size.
   contractFee,
+  // save-check.c knows its call by its target.
+  saveCheck,
   // shared-urgents.c knows its call by its site.
   sharedUrgents,
   // early-tigrex.c knows its call by its site.
@@ -507,6 +527,8 @@ export const CALL_ORDER = [
   attackHitboxes,
   // No calls.
   smallHits,
+  // No calls.
+  sleepGrace,
   // horn.c knows its calls by their target.
   huntingHorn,
   // flute.c knows its call by its site.
@@ -550,12 +572,20 @@ export const CALL_ORDER = [
   // After the welcome window and the perks, whose town and gathering calls it shares; hunt-stats.c
   // knows its calls by their targets.
   huntStats,
+  // see-through.c knows its call, the swap (60 FPS's too), by its target.
+  seeThrough,
   // frames60.c knows its calls by their targets.
   frames60,
   // last-played.c knows its call by its site.
   lastPlayed,
   // empty-comrade.c knows its calls by their sites.
   emptyComrade,
+  // sound-levels.c knows its call by its target.
+  soundLevels,
+  // buff-timers.c knows its calls by their sites.
+  buffTimers,
+  // dlc-quests.c knows its calls by their sites.
+  dlcQuests,
 ] as const satisfies readonly (LoaderFeature | keyof OtherCalls)[];
 
 /**
@@ -775,6 +805,8 @@ const DISC_MODS: readonly StaticMod<LateContext>[] = [
       );
     },
   },
+  // Every disc's siege monsters can be slain before the Fortress's last area.
+  { apply: ({ game, edits }) => siegeCapReport(patchSiegeCap(game.gameTask, edits)) },
   // Every disc saves in a folder of its own.
   {
     apply: ({ game, edits }) =>
@@ -815,6 +847,10 @@ const DATA_MODS: readonly StaticMod<LateContext>[] = [
   {
     on: ({ settings }) => settings["hunter.climbSpeed"],
     apply: ({ game, edits }) => climbReport(patchClimbSpeed(game.gameTask, edits)),
+  },
+  {
+    on: ({ settings }) => settings["village.downloadBonuses"],
+    apply: ({ game, edits }) => downloadBonusesReport(patchDownloadBonuses(game, edits)),
   },
   {
     on: ({ settings }) => settings["pouch.rareSound"],
@@ -1280,7 +1316,8 @@ function loaderOptions(
   const linked = all.filter((o, k) => all.findIndex((x) => x.name === o.name) === k);
   // The bank, where anything goes in it and its call was found; else its tables go with the rest.
   const bank =
-    typeof townSites !== "string" && (Object.keys(town).length > 0 || hasTownSections(linked))
+    typeof townSites !== "string" &&
+    (Object.keys(town).length > 0 || hasTownSections(linked, TOWN_OBJECTS))
       ? townSites
       : null;
   const { calls, sites: callSites } = numberCalls(
@@ -1295,6 +1332,7 @@ function loaderOptions(
       ...bank?.externs,
     },
     data: bank ? data : { ...data, ...town },
+    clock: plan.standaloneParts.has(frames60),
     ...(bank && { town: { lobbyTask: game.lobbyTask, tables: town } }),
   };
 }
@@ -1500,6 +1538,7 @@ function pushLoaderReports(
   finish(fixedParts.get(dungBombs));
   finish(fixedParts.get(roamAnyMap));
   finish(fixedParts.get(khezuScent));
+  finish(fixedParts.get(siegeMarch));
   if (plan.rewardColors) {
     reports.push(
       applied ? rewardColorsReport() : notApplied("Reward screen categories", NO_LOADER),

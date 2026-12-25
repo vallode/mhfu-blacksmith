@@ -5,21 +5,30 @@ import { BUTTON, HUD, HUNTER, QUEST, SAVE } from "./game.js";
 import {
   hunt,
   COMRADE,
+  CREDIT_BYTES,
   CTRL,
   KUT_KU,
   LINK,
+  MONSTER,
   NODE_LIST,
   ONE,
   OWN_ID,
   PACKET_BYTES,
+  PEER,
   PEER_ID,
   PEER_MAC,
+  PLACE,
   QUEST_ID,
   ROCKS,
   SMALL,
   STATE,
   UNITS,
 } from "./hunt-stats-harness.js";
+
+/** In a packet of credits: when its count started, its number, and the four hunters' credits. */
+const SINCE_AT = 20;
+const NTH_AT = 24;
+const CREDITS_AT = 28;
 
 /** Past the first two seconds, whose health changes aren't counted. */
 const SETTLED = 62;
@@ -212,6 +221,35 @@ test("the quest's tab: its clock, monsters, parts and reward", () => {
   assert.equal(fact("Reward"), "1500z");
 });
 
+test("with elites on, the quest's tab and every hunt count those downed", () => {
+  let downed = 0;
+  const t = hunt({ elites: () => downed });
+  t.frames();
+  downed = 2;
+  t.frames();
+  t.page();
+  const shown = t.press(BUTTON.l);
+  assert.equal(shown[shown.indexOf("Elites slain or captured") - 1], "2");
+  t.press(BUTTON.cross);
+  t.home();
+  t.depart();
+  downed = 1;
+  t.frames();
+  t.home();
+  t.village();
+  t.press(BUTTON.triangle, t.town);
+  t.press(BUTTON.l, t.town); // the Monsters tab
+  const all = t.press(BUTTON.l, t.town);
+  assert.equal(t.row(all, "Elites slain or captured")[0], "3");
+});
+
+test("without elites, there is no row for them", () => {
+  const t = hunt();
+  t.frames();
+  t.page();
+  assert.ok(!t.press(BUTTON.l).includes("Elites slain or captured"));
+});
+
 test("the rewards come up without it, saying SELECT opens it, with the buttons the game's", () => {
   const t = hunt();
   t.frames();
@@ -294,10 +332,11 @@ test("online: says its own totals once a second, and shows what the quest's othe
   t.frames();
   t.strike(60);
   t.frames(60);
-  assert.equal(t.sent.length, 2, "one a second");
-  const out = t.sent.at(-1)!;
+  const said = t.sent.filter((b) => magic(b) === "HST2");
+  assert.equal(said.length, 2, "one a second");
+  const out = said.at(-1)!;
   assert.equal(out.length, PACKET_BYTES);
-  assert.equal(out.toString("latin1", 0, 4), "HST1");
+  assert.equal(out.toString("latin1", 0, 4), "HST2");
   assert.equal(out.readUInt16LE(4), QUEST_ID);
   assert.deepEqual([...out.subarray(6, 14)], OWN_ID);
   assert.equal(out.readUInt32LE(32), 60, "the damage is first");
@@ -332,6 +371,267 @@ test("online: says its own totals once a second, and shows what the quest's othe
   assert.deepEqual(u.row(shown, "Damage dealt"), ["60", "140"]);
   assert.deepEqual(u.row(shown, "Share of the damage"), ["30%", "70%"]);
   assert.ok(shown.includes("C0Öka"), "a name can't change the text's colour");
+});
+
+test("online: hunters on releases with fewer or more counters have a column", () => {
+  const OLD_BYTES = PACKET_BYTES - 4; // to 2026.12.22: HST1, without the elites
+  const t = hunt({ online: true });
+  t.frames();
+  t.strike(60);
+  t.frames(60);
+  const current = t.sent.filter((b) => magic(b) === "HST2").at(-1)!;
+  const old = t.sent.filter((b) => magic(b) === "HST1").at(-1)!;
+  assert.equal(old.length, OLD_BYTES, "older releases take only their own length");
+  assert.deepEqual(old.subarray(4), current.subarray(4, OLD_BYTES), "the same but for the mark");
+
+  const from = (data: Buffer) => {
+    const peer = Buffer.from(data);
+    Buffer.from(PEER_ID).copy(peer, 6);
+    peer.writeUInt16LE(1, 14);
+    peer.writeUInt32LE(140, 32);
+    const u = hunt({ online: true });
+    u.frames();
+    u.strike(60);
+    u.inbox.push({ mac: PEER_MAC, data: peer });
+    u.frames(31);
+    return u.row(u.page(), "Damage dealt");
+  };
+  assert.deepEqual(from(old), ["60", "140"], "an older release's");
+  assert.deepEqual(
+    from(Buffer.concat([current, Buffer.alloc(8, 0x55)])),
+    ["60", "140"],
+    "a later one's",
+  );
+  assert.deepEqual(from(old.subarray(0, OLD_BYTES - 4)), ["60"], "one cut short isn't taken");
+});
+
+const magic = (b: Buffer) => b.toString("latin1", 0, 4);
+
+/**
+ * Two hunters on one quest: `host`, in place 0, whose console runs its large
+ * monster, and `guest`, in place 1. `tells` false is a host from before
+ * credits, whose packets of them don't exist.
+ */
+function pair({ tells = true } = {}) {
+  const host = hunt({ online: true });
+  const guest = hunt({ online: true });
+  host.cpu.setU32(UNITS + 0xc + 4, PEER);
+  host.cpu.setU8(MONSTER + 0x6db, 1);
+  guest.cpu.setU8(SAVE + 0x28, 1);
+  guest.cpu.setU32(UNITS + 0xc, PEER);
+  guest.cpu.setU32(UNITS + 0xc + 4, HUNTER);
+  const talk = (seconds = 2) => {
+    for (let k = 0; k < seconds; k++) {
+      host.sent.length = guest.sent.length = 0;
+      host.frames(30);
+      guest.frames(30);
+      for (const data of host.sent) {
+        if (tells || magic(data) === "HST2") guest.inbox.push({ mac: PEER_MAC, data });
+      }
+      for (const data of guest.sent) host.inbox.push({ mac: PEER_MAC, data });
+      host.frames();
+      guest.frames();
+    }
+  };
+  host.frames();
+  guest.frames();
+  talk();
+  type Hit = NonNullable<Parameters<typeof host.strike>[1]>;
+  /** The guest's hit as the guest's console sees it, and as the host's does. */
+  const seen = (damage: number, o: Hit = {}) =>
+    guest.strike(damage, { ...o, added: 0, elsewhere: true });
+  const landed = (damage: number, o: Hit = {}) =>
+    host.strike(damage + (o.element ?? 0), { ...o, by: PEER });
+  return {
+    host,
+    guest,
+    talk,
+    seen,
+    landed,
+    strike: (damage: number, o: Hit = {}) => {
+      seen(damage, o);
+      landed(damage, o);
+    },
+  };
+}
+
+test("online, the console that runs a monster counts everyone's hits on it, and both pages agree", () => {
+  const { host, guest, strike, seen, landed, talk } = pair();
+  host.strike(100);
+  guest.strike(100, { by: PEER, elsewhere: true }); // the host's own, as the guest sees it
+  strike(60, { crit: 0x80, quality: 2, element: 20 });
+  strike(20, { added: 10 }); // a feature of the host's adds to it
+  strike(50, { kind: 0x0b, by: HUNTER, elsewhere: false });
+  seen(500); // missed on the host's console
+  landed(30); // and missed on the guest's
+  talk();
+  talk(5); // told over and over
+  const [mine, theirs] = [guest.page(), host.page()];
+  for (const [name, values] of [
+    ["Hits landed", ["1", "4"]],
+    ["Damage dealt", ["100", "190"]],
+    ["Elemental damage", ["0", "20"]],
+    ["Bombs and shells", ["0", "50"]],
+    ["Biggest hit", ["100", "80"]],
+    ["Critical hits", ["0%", "33%"]],
+    ["Weak point hits", ["0%", "33%"]],
+  ] as const) {
+    assert.deepEqual(guest.row(mine, name), values, `${name}, the guest's page`);
+    assert.deepEqual(host.row(theirs, name), values, `${name}, the host's`);
+  }
+});
+
+test("online, a killing blow is whose the running console says, for the health that was left", () => {
+  const { host, guest, strike, talk } = pair();
+  strike(60);
+  strike(90, { hp: 25 });
+  talk();
+  const shown = guest.page();
+  assert.deepEqual(guest.row(shown, "Damage dealt"), ["0", "85"]);
+  assert.deepEqual(guest.row(shown, "Biggest hit"), ["0", "90"]);
+  assert.deepEqual(guest.row(guest.press(BUTTON.r), "Finishing blows"), ["0", "1"]);
+  host.page();
+  assert.deepEqual(host.row(host.press(BUTTON.r), "Finishing blows"), ["0", "1"]);
+});
+
+test("online, where the running console tells nothing the hunter's own counts the hits it saw", () => {
+  const { guest, host, strike, talk } = pair({ tells: false });
+  strike(60, { crit: 0x80, element: 20 });
+  strike(90, { hp: 25 });
+  talk();
+  const shown = guest.page();
+  assert.deepEqual(guest.row(shown, "Damage dealt"), ["0", "170"]);
+  assert.deepEqual(guest.row(shown, "Critical hits"), ["-", "50%"]);
+  assert.deepEqual(host.row(host.page(), "Damage dealt"), ["0", "170"]);
+  // Its copy of the monster's health is behind, so it doesn't guess at a killing blow.
+  assert.deepEqual(guest.row(guest.press(BUTTON.r), "Finishing blows"), ["0", "0"]);
+});
+
+test("online, a console not heard from for five seconds no longer counts for the others", () => {
+  const { guest, seen } = pair();
+  guest.frames(140);
+  seen(60);
+  guest.frames(20);
+  seen(10);
+  assert.deepEqual(guest.row(guest.page(), "Damage dealt"), ["0", "10"]);
+});
+
+test("online, a console says at once which large monsters it runs as that changes", () => {
+  const { host, guest, seen } = pair();
+  const runs = (b: Buffer) => b.readUInt32LE(16);
+  const said = () => host.sent.filter((b) => magic(b) === "HSC1");
+  assert.equal(runs(said().at(-1)!), 1 << PLACE);
+  assert.equal(said().at(-1)!.length, CREDIT_BYTES);
+  host.sent.length = 0;
+  host.cpu.setU8(MONSTER + 0x6db, 0); // the host has left the area
+  host.frames();
+  assert.deepEqual(said().map(runs), [0]);
+  guest.inbox.push({ mac: PEER_MAC, data: said()[0]! });
+  guest.frames();
+  seen(40); // on a third console now, that tells nothing
+  assert.deepEqual(guest.row(guest.page(), "Damage dealt"), ["0", "40"]);
+  for (const [at, off] of [
+    [MONSTER + 4, 0], // gone
+    [MONSTER + 0x1e8, SMALL],
+  ] as const) {
+    host.sent.length = 0;
+    host.cpu.setU8(MONSTER + 0x6db, 1);
+    host.cpu.setU8(at, off);
+    host.frames();
+    assert.deepEqual(said().map(runs), []);
+    host.cpu.setU8(MONSTER + 4, 1);
+  }
+});
+
+test("online, a small monster's hits are each console's own", () => {
+  const { host, guest, landed, talk } = pair();
+  landed(200, { type: SMALL, hp: 10 });
+  guest.strike(30, { type: SMALL, hp: 10 });
+  talk();
+  assert.deepEqual(guest.row(guest.page(), "Damage dealt"), ["0", "10"]);
+  assert.deepEqual(host.row(host.page(), "Damage dealt"), ["0", "10"]);
+});
+
+test("online, credits of another quest, from nobody on it, cut short or its own aren't taken; ones started over are", () => {
+  const { host, guest, strike } = pair();
+  strike(90);
+  host.sent.length = 0;
+  host.frames(30);
+  const credit = host.sent.find((b) => magic(b) === "HSC1")!;
+  const hear = (edit: (b: Buffer) => void, mac = PEER_MAC, bytes = CREDIT_BYTES) => {
+    const data = Buffer.from(credit);
+    edit(data);
+    guest.inbox.push({ mac, data: data.subarray(0, bytes) });
+    guest.frames();
+  };
+  const dealt = () => {
+    guest.cpu.setU8(QUEST, 0);
+    const shown = guest.page();
+    guest.press(BUTTON.cross);
+    return guest.row(shown, "Damage dealt")[1];
+  };
+  hear((b) => b.writeUInt16LE(99, 4));
+  hear((b) => b.fill(0x55, 6, 14));
+  hear(() => {}, PEER_MAC, 200);
+  hear(() => {}, [2, 0, 0, 0, 0, 1]);
+  assert.equal(dealt(), "0");
+  hear(() => {});
+  assert.equal(dealt(), "90");
+  const mine = CREDITS_AT + (CREDIT_BYTES - CREDITS_AT) / 4;
+  const again = (nth: number) => (b: Buffer) => {
+    b.writeUInt32LE(0x7777, SINCE_AT);
+    b.writeUInt32LE(nth, NTH_AT);
+    b.fill(0, CREDITS_AT);
+  };
+  hear(again(1)); // the host has started over
+  hear((b) => {
+    again(2)(b);
+    b.writeUInt32LE(7, mine); // the damage
+    b.writeUInt32LE(1, mine + 16); // and the hits
+  });
+  assert.equal(dealt(), "97");
+  hear(() => {}); // late, from before it started over
+  assert.equal(dealt(), "97");
+});
+
+test("online, credits that come late or twice add nothing", () => {
+  const { host, guest, strike } = pair();
+  const said = () => {
+    host.sent.length = 0;
+    host.frames(30);
+    return host.sent.find((b) => magic(b) === "HSC1")!;
+  };
+  const hear = (data: Buffer) => {
+    guest.inbox.push({ mac: PEER_MAC, data });
+    guest.frames();
+  };
+  strike(90);
+  const first = said();
+  strike(10);
+  const second = said();
+  for (const data of [first, second, first, second]) hear(data);
+  assert.deepEqual(guest.row(guest.page(), "Damage dealt"), ["0", "100"]);
+});
+
+test("online, a console that starts over with only statuses credited counts on from 0", () => {
+  const { host, guest } = pair();
+  host.sent.length = 0;
+  host.frames(30);
+  const credit = host.sent.find((b) => magic(b) === "HSC1")!;
+  const sleep = CREDITS_AT + (CREDIT_BYTES - CREDITS_AT) / 4 + 12 * 4;
+  const hear = (since: number, nth: number, n: number) => {
+    const data = Buffer.from(credit);
+    data.writeUInt32LE(since, SINCE_AT);
+    data.writeUInt32LE(nth, NTH_AT);
+    data.writeUInt32LE(n, sleep);
+    guest.inbox.push({ mac: PEER_MAC, data });
+    guest.frames();
+  };
+  hear(0x7777, 1, 50);
+  hear(0x8888, 1, 20); // no hits before it or after
+  hear(0x8888, 2, 30);
+  guest.page();
+  assert.deepEqual(guest.row(guest.press(BUTTON.r), "Sleep"), ["0", "80"]);
 });
 
 test("offline nothing is sent, nor while the network isn't up", () => {

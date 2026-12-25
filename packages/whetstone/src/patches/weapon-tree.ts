@@ -44,6 +44,12 @@
  *   slot under the cursor). It leaves out a weapon the hunter hasn't met the
  *   materials of, and lets none be picked when the box is full.
  * - `viewer(object)` (EU 0x09A85B08) puts away the weapon viewer's model.
+ * - `view(object)` (EU 0x09A85510) is that viewer's frame, which SELECT on
+ *   Create's list starts: with 1 at `+0x2C` it asks for the model of the
+ *   weapon under the list's cursor, with 2 it waits for it and makes it (then
+ *   `+0x2B` and `+0x2C` are 0), and after that it turns it. The screen's drawer
+ *   (EU 0x09A85B90) has the model (`+0x9E0C`) drawn with
+ *   `queue(drawer, 16, model, 1)`, at a place and in a clip of its own.
  * - `choose(object)` (EU 0x09AA3958) is × on the list's `+0x40`: for Create
  *   the confirm's message and weapon, for Improve the list of what the slot's
  *   weapon improves into (at `+0x4F3C`).
@@ -139,6 +145,25 @@ export const DRAW_CODE = [
   0x2ca10006, 0x10200019, 0x00809821, 0x3c0309b1, 0x2463e8d8, 0x00051080, 0x00431021, 0x8c420000,
 ];
 const DRAW_HUD = 6;
+
+/** The weapon viewer's frame (EU 0x09A85510), its first 23 words: the list's weapon, then its state. */
+export const VIEW_CODE = [
+  0x27bdffe0, 0xafbf001c, 0xafb50018, 0xafb40014, 0xafb30010, 0xafb2000c, 0xafb10008, 0xafb00004,
+  0x8c860040, 0x8c830010, 0x8085002c, 0x00063100, 0x00c31821, 0x9074000a, 0x9473000c, 0x24030002,
+  0x10a30042, 0x0080a821, 0x24030001, 0x50a30020, 0x02602821, 0x50a00003, 0x8ea3004c,
+];
+/**
+ * Where the viewer's window has the model drawn (EU 0x09A85D4C): the drawer, a
+ * global, the 3D layer and the object's model; in the drawer's code, after the frame's.
+ */
+export const VIEW_QUEUE_CODE = [
+  0x3c02089d, 0x8c44bffc, 0x24050010, 0x3c020001, 0x02621021, 0x8c469e0c, 0x0e21326e, 0x24070001,
+];
+const VIEW_QUEUE_CALL = 6;
+/** Its words that differ between discs. */
+const VIEW_QUEUE_MOVES = [0, 1, VIEW_QUEUE_CALL];
+/** How far after the viewer's frame that is, at most. */
+const VIEW_QUEUE_WITHIN = 0x1000;
 
 /**
  * The run's steps, at their offsets in it: × on Create's class list (which
@@ -367,6 +392,20 @@ export function findWeaponTreeSites(
     return "this game's smithy doesn't draw as expected";
   }
   const drawOver = called(drawOverCall);
+  // The weapon viewer, for the info's preview.
+  const view = find(VIEW_CODE);
+  if (view == null || !VIEW_CODE.every((w, k) => at(view + k * 4) === w)) {
+    return "this game's weapon viewer doesn't match";
+  }
+  let queue = view + VIEW_CODE.length * 4;
+  const queued = (pc: number) =>
+    VIEW_QUEUE_CODE.every((w, k) =>
+      VIEW_QUEUE_MOVES.includes(k)
+        ? maskImmediates(at(pc + k * 4)) === maskImmediates(w)
+        : at(pc + k * 4) === w,
+    );
+  while (queue < view + VIEW_QUEUE_WITHIN && !queued(queue)) queue += 4;
+  if (!queued(queue)) return "this game's weapon viewer doesn't match";
   const trigger = poll + POLL.trigger * 4;
   const sfx = poll + POLL.sfx * 4;
   return {
@@ -378,6 +417,9 @@ export function findWeaponTreeSites(
       rf_tree_hud: luiLwAddress(at(draw + DRAW_HUD * 4), at(draw + (DRAW_HUD + 1) * 4)),
       rf_tree_list: list,
       rf_tree_viewer: viewer,
+      rf_tree_view: view,
+      rf_tree_queue: called(queue + VIEW_QUEUE_CALL * 4),
+      rf_tree_drawer: luiLwAddress(at(queue), at(queue + 4)),
       rf_tree_choose: step("pick", CALLS.pickChoose),
       rf_tree_target: step("target", CALLS.target),
       rf_tree_class: called(builder + BUILDER.weaponClass * 4),
@@ -756,7 +798,7 @@ export const weaponTree: LoaderFeature = {
       report: {
         title: "Weapon tree",
         notes: [
-          `The smithy's Create Weapon opens a tree, like the Blacksmith site's and drawn as the game's Create screen: every weapon of a class under the one it improves from, with its rarity, attack, element, slots and sharpness, what creating or improving it takes, and which you own or can make now. L and R change the class, □ shows a weapon's info (notes, shots, coatings) and what it takes by name, ${confirm} on a weapon you can make goes to the smithy's own question to create or improve it, then back to the tree. △ changes how a weapon's made, when there's more than one way. Ancient and Rusted shards are polished at the end of their class's tree.`,
+          `The smithy's Create Weapon opens a tree, like the Blacksmith site's and drawn as the game's Create screen: every weapon of a class under the one it improves from, with its rarity, attack, element, slots and sharpness, what creating or improving it takes, and which you own or can make now. L and R change the class, □ shows a weapon's info (notes, shots, coatings) and what it takes by name, with SELECT there for the weapon itself, ${confirm} on a weapon you can make goes to the smithy's own question to create or improve it, then back to the tree. △ changes how a weapon's made, when there's more than one way. Ancient and Rusted shards are polished at the end of their class's tree.`,
         ],
         lines: [],
         summary: "Weapon tree: in the smithy's Weaponcraft",

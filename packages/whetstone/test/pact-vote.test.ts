@@ -13,6 +13,7 @@ import {
   ANY_LEVEL,
   B,
   DEFAULT_DROPS,
+  EQUIPMENT_BOX,
   EXTERNS,
   FREE_SLOT_FN,
   HEADER,
@@ -25,6 +26,7 @@ import {
   FOOT_Y,
   PRINTED,
   QUEST,
+  REWARD_BOX,
   setPartBreaks,
   closeWindow,
   offers,
@@ -43,6 +45,8 @@ const SOUL = 19;
 const SOUL_STATE = 20;
 const FULL = 0x10000;
 const PARTY = 4;
+/** The host's three cards, 12 bytes each, as `struct rf_vote_card`. */
+const CARDS = 36;
 const WOULD_BLOCK = 0x80410709;
 const PORT = SHARED_PORT;
 enum Phase {
@@ -81,6 +85,8 @@ interface Pact {
   kinds: number;
   votes: number;
   departure: number;
+  /** What the cards pay, from the host. */
+  cards?: Buffer;
 }
 
 /** A disc with the vote linked, online, and its socket's traffic. */
@@ -136,7 +142,7 @@ function online(
       return 0;
     }
     assert.equal(p[4], PACT);
-    assert.equal(p.length, 20);
+    assert.ok(p.length === 20 || p.length === 20 + CARDS);
     assert.equal(p[11], 1, "version");
     sent.push({
       quest: p.readUInt16LE(8),
@@ -144,6 +150,7 @@ function online(
       kinds: p.readUInt32LE(12),
       votes: p[16]!,
       departure: p[17]! | (p[18]! << 8) | (p[19]! << 16),
+      ...(p.length > 20 && { cards: Buffer.from(p.subarray(20)) }),
     });
     return 0;
   });
@@ -191,6 +198,8 @@ function online(
         host?: number;
         voters?: [number[], number, string?][];
         quest?: number;
+        /** The host's; null for none yet. Left out, ones that say nothing here: the disc's own stay. */
+        cards?: Buffer | null;
       } = {},
     ) => {
       const voters = o.voters ?? [
@@ -214,7 +223,8 @@ function online(
         p[24 + k * 24 + 6] = votes;
         Buffer.from(name ?? "", "utf16le").copy(p, 24 + k * 24 + 8, 0, 16);
       });
-      inbox.push(p);
+      const cards = o.cards === undefined ? Buffer.alloc(CARDS, 0xff) : o.cards;
+      inbox.push(cards ? Buffer.concat([p, cards]) : p);
     },
   };
 }
@@ -321,14 +331,17 @@ test("online the window stops the game too, with the pause byte, as the game's o
 
 test("online, the game isn't stopped while a hunter on the quest is out of the vote", () => {
   const d = online();
+  const pactOpen = () => d.q.cpu.call(d.q.symbol("rf_pact_open"), []) >>> 0;
   hunters(d.q, 3);
   begin(d);
+  assert.equal(pactOpen(), 0, "waiting for the vote: window not open yet");
   d.q.cpu.setU32(QUEST + 0x10, 80000);
   d.state(Phase.Voting, { host: 1 }); // two voters, three hunters
   d.q.frame();
   d.q.frame();
   assert.equal(offers(d.q.frame()).length, 3);
   assert.equal(d.q.cpu.u8(PAUSE), 0, "the third plays on, so the others do too");
+  assert.equal(pactOpen(), 1, "rf_pact_open is still 1 while choosing pacts unpaused");
   // Not stopped, the clock runs: the others play.
   d.q.cpu.setU32(QUEST + 0x10, 79990);
   d.q.frame();
@@ -351,6 +364,13 @@ test("online, the game isn't stopped while a hunter on the quest is out of the v
   d.q.frame();
   assert.equal(d.q.cpu.u8(PAUSE), 0);
   assert.equal(offers(d.q.frame()).length, 3, "the window stays");
+  assert.equal(pactOpen(), 1);
+  // Decided with a pact taken: rf_pact_open stays 1 until the sealing finishes closing.
+  d.state(Phase.Decided, { taken: 0b001, host: 1 });
+  d.q.frame();
+  assert.equal(pactOpen(), 1, "still 1 while the sealed cards show");
+  closeWindow(d.q);
+  assert.equal(pactOpen(), 0, "0 once the pact window has closed");
 });
 
 test("online, the stats line gives way to the other hunters' names, and returns when alone", () => {
@@ -892,6 +912,7 @@ test("Soullink online: the whole run out on this hunter's change is their faint;
   d.q.frame();
   assert.equal(hp(d), 0);
   assert.equal(d.q.cpu.u8(HUNTER + HIT), 2);
+  assert.equal(d.q.cpu.u16(HUNTER + 0x3ca), 0xe, "one that no weapon blocks");
   d.q.cpu.setU8(HUNTER + HIT, 0);
   for (let k = 0; k < 5; k++) d.q.frame();
   assert.equal(d.q.cpu.u8(HUNTER + HIT), 0);
@@ -1003,4 +1024,211 @@ test("Soullink online: leaving the quest stops the SOULs; offline closes the sha
   const sends2 = e.souls.length;
   for (let k = 0; k < 20; k++) e.q.frame();
   assert.equal(e.souls.length, sends2, "nothing sent offline");
+});
+
+const HOST_FIRST: [number[], number][] = [
+  [OWN_MAC, 0],
+  [OTHER_MAC, 0],
+];
+
+/** A host with these Guild perks, its window open on `seed`, and the cards it sent. */
+function hostOf(seed: number, perks = 0) {
+  const host = online();
+  host.q.perks(perks);
+  begin(host);
+  host.state(Phase.Voting, { seed, host: 0, voters: HOST_FIRST, cards: null });
+  for (let k = 0; k < 4; k++) host.q.frame();
+  return host;
+}
+
+/** A guest, its frames before the quest (so its own draw) another's, told of the vote with no cards yet. */
+function guestOf(seed: number, kinds: number, perks = 0) {
+  const guest = online({ mac: OTHER_MAC });
+  guest.q.perks(perks);
+  begin(guest);
+  guest.state(Phase.Voting, { seed, kinds, host: 0, voters: HOST_FIRST, cards: null });
+  return guest;
+}
+
+test("a guest's cards pay what the host's do, the host's perks and all, and that's what it's paid", () => {
+  const ALL = 0xffffffff & ~(1 << 9);
+  let differed = 0;
+  for (const seed of [1, 0xdeadbeef, 77777, 0x13572468, 5, 6, 7, 8, 9, 10]) {
+    const host = hostOf(seed, ALL);
+    const kinds = host.sent[0]!.kinds;
+    const cards = host.sent.at(-1)!.cards!;
+    assert.equal(cards.length, CARDS);
+    const own = guestOf(seed, kinds);
+    for (let k = 0; k < 60; k++) own.q.frame();
+    const guest = guestOf(seed, kinds);
+    for (let k = 0; k < 5; k++) guest.q.frame();
+    assert.deepEqual(guest.q.windows(), [], "waits for the host's cards");
+    guest.state(Phase.Voting, { seed, kinds, host: 0, voters: HOST_FIRST, cards });
+    for (let k = 0; k < 3; k++) guest.q.frame();
+    const want = offers(host.q.frame());
+    assert.equal(want.length, 3);
+    assert.deepEqual(offers(guest.q.frame()), want, `seed ${seed}`);
+    if (JSON.stringify(offers(own.q.frame())) !== JSON.stringify(want)) differed++;
+    // Decided, all three: both are paid the same.
+    const paid = [host, guest].map((d) => {
+      d.state(Phase.Decided, { seed, kinds, taken: 0b111, host: 0, voters: HOST_FIRST, cards });
+      d.q.frame();
+      closeWindow(d.q);
+      d.q.complete();
+      return {
+        zenny: d.q.cpu.u32(QUEST + 0x14),
+        box: d.q.cpu.bytes(REWARD_BOX, 32 * 4).toString("hex"),
+        gear: d.q.cpu.bytes(EQUIPMENT_BOX, 12 * 20).toString("hex"),
+      };
+    });
+    assert.deepEqual(paid[1], paid[0], `seed ${seed}`);
+  }
+  assert.ok(differed > 0, "left to itself, the guest's cards pay something else");
+});
+
+test("a host that never says what its cards pay: the guest's window opens with its own", () => {
+  const guest = guestOf(5, 0xffff & ~(0x100 | 0x200));
+  for (let k = 0; k < 30; k++) guest.q.frame();
+  assert.deepEqual(guest.q.windows(), []);
+  for (let k = 0; k < 25; k++) guest.q.frame();
+  assert.equal(offers(guest.q.frame()).length, 3);
+  assert.ok(
+    guest.sent.every((p) => !p.cards),
+    "a guest sends no cards",
+  );
+});
+
+test("Your Terms online is the host's: its change reaches the guests, who have none of their own", () => {
+  const TERMS = 1 << 11; // RF_PACT_TERMS
+  const host = hostOf(5, TERMS);
+  const kinds = host.sent[0]!.kinds;
+  const guest = guestOf(5, kinds, TERMS);
+  guest.state(Phase.Voting, { host: 0, kinds, cards: host.sent.at(-1)!.cards! });
+  for (let k = 0; k < 4; k++) guest.q.frame();
+  const before = offers(guest.q.frame());
+  assert.deepEqual(before, offers(host.q.frame()));
+  guest.q.press(B.r);
+  assert.deepEqual(offers(guest.q.frame()), before);
+  const first = host.sent.at(-1)!.cards!;
+  host.q.press(B.r);
+  const changed = host.sent.at(-1)!.cards!;
+  assert.ok(!changed.equals(first), "sent at once");
+  guest.state(Phase.Voting, { host: 0, kinds, cards: changed });
+  guest.q.frame();
+  const after = offers(guest.q.frame());
+  assert.notDeepEqual(after, before);
+  assert.deepEqual(after, offers(host.q.frame()));
+  // Decided with the cards from before a change that came too late: the host has those too.
+  host.state(Phase.Decided, { host: 0, kinds, taken: 0b111, cards: first });
+  host.q.frame();
+  assert.deepEqual(
+    offers(host.q.frame()).map((o) => o.reward),
+    before.map((o) => o.reward),
+  );
+});
+
+test("a host's card that makes no sense here leaves the guest's own", () => {
+  const kinds = hostOf(5).sent[0]!.kinds;
+  const good = hostOf(5).sent.at(-1)!.cards!;
+  const own = guestOf(5, kinds);
+  for (let k = 0; k < 60; k++) own.q.frame();
+  const want = offers(own.q.frame());
+  const spoil: Record<string, (c: Buffer, at: number) => void> = {
+    penalty: (c, at) => c.writeUInt8(c[at]! ^ 1, at),
+    reward: (c, at) => c.writeUInt8(9, at + 1),
+    zenny: (c, at) => c.writeUInt32LE(1_000_000, at + 8),
+    "draws, none": (c, at) => c.set([1, 0, 0], at + 1),
+    "draws, too many": (c, at) => c.set([1, 0, 200], at + 1),
+    "an unknown item": (c, at) => (c.set([2, 0xff, 1], at + 1), c.writeUInt16LE(1999, at + 4)),
+    "an unknown piece": (c, at) => (c.set([3, 5, 1], at + 1), c.writeUInt16LE(3999, at + 4)),
+    "no items": (c, at) => (c.set([2, 0xff, 0], at + 1), c.writeUInt16LE(202, at + 4)),
+    "too many items": (c, at) => (c.set([2, 0xff, 100], at + 1), c.writeUInt16LE(202, at + 4)),
+    "a piece as an item": (c, at) => (c.set([2, 5, 1], at + 1), c.writeUInt16LE(40, at + 4)),
+    "a jackpot": (c, at) => (c.set([4, 0, 0], at + 1), c.writeUInt16LE(0xffff, at + 4)),
+  };
+  for (const [what, change] of Object.entries(spoil)) {
+    const cards = Buffer.from(good);
+    for (let k = 0; k < 3; k++) change(cards, k * 12);
+    const guest = guestOf(5, kinds);
+    guest.state(Phase.Voting, { host: 0, kinds, seed: 5, cards });
+    for (let k = 0; k < 4; k++) guest.q.frame();
+    assert.deepEqual(offers(guest.q.frame()), want, what);
+  }
+});
+
+test("a guest's game stops with the host's while it waits for the host's cards, and its window still opens", () => {
+  const TIME = QUEST + 0x10;
+  const guest = guestOf(5, 0xffff & ~(0x100 | 0x200));
+  guest.q.cpu.setU32(TIME, 80000);
+  for (let k = 0; k < 3; k++) guest.q.frame();
+  assert.deepEqual(guest.q.windows(), []);
+  assert.equal(guest.q.cpu.u8(PAUSE), 2, "stopped, with no window yet");
+  guest.q.cpu.setU32(TIME, 79990);
+  guest.q.frame();
+  assert.equal(guest.q.cpu.u32(TIME), 80000, "the clock waits");
+  for (let k = 0; k < 50; k++) guest.q.frame();
+  assert.equal(offers(guest.q.frame()).length, 3);
+  assert.equal(guest.q.cpu.u8(PAUSE), 2);
+  guest.state(Phase.Decided, { seed: 5, taken: 0, host: 0, voters: HOST_FIRST, cards: null });
+  for (let k = 0; k < 3; k++) guest.q.frame();
+  assert.equal(guest.q.cpu.u8(PAUSE), 0);
+  // The vote lost while it waits: the game goes on.
+  const lost = guestOf(5, 0xffff & ~(0x100 | 0x200));
+  for (let k = 0; k < 3; k++) lost.q.frame();
+  assert.equal(lost.q.cpu.u8(PAUSE), 2);
+  lost.state(Phase.None, { seed: 0 });
+  for (let k = 0; k < 3; k++) lost.q.frame();
+  assert.equal(lost.q.cpu.u8(PAUSE), 0);
+});
+
+test("Your Terms is a guest's own where the host's cards never came", () => {
+  const kinds = hostOf(5).sent[0]!.kinds;
+  const guest = guestOf(5, kinds, 1 << 11);
+  for (let k = 0; k < 60; k++) guest.q.frame();
+  const before = offers(guest.q.frame());
+  guest.q.press(B.r);
+  assert.notDeepEqual(offers(guest.q.frame()), before);
+});
+
+test("a guest the vote passes to keeps the party's cards, and sends its own only with Your Terms", () => {
+  const TERMS = 1 << 11;
+  const host = hostOf(5, 0xffffffff & ~(1 << 9));
+  const kinds = host.sent[0]!.kinds;
+  const cards = host.sent.at(-1)!.cards!;
+  const next = online({ mac: OTHER_MAC });
+  next.q.perks(TERMS);
+  begin(next);
+  // The first host left before this one's window opened.
+  const voters: [number[], number][] = [[OTHER_MAC, 0]];
+  const alone = { seed: 5, kinds, host: 0, voters, cards };
+  next.state(Phase.Voting, alone);
+  for (let k = 0; k < 40; k++) next.q.frame();
+  assert.deepEqual(offers(next.q.frame()), offers(host.q.frame()));
+  assert.ok(next.sent.every((p) => !p.cards));
+  next.q.press(B.r);
+  const sent = next.sent.at(-1)!.cards;
+  assert.ok(sent && !sent.equals(cards));
+  const changed = offers(next.q.frame());
+  next.state(Phase.Voting, alone); // an answer from before the change
+  for (let k = 0; k < 3; k++) next.q.frame();
+  assert.deepEqual(offers(next.q.frame()), changed);
+});
+
+test("a guest with a full equipment box keeps its own reward in place of a piece it couldn't get", () => {
+  const host = hostOf(5);
+  const kinds = host.sent[0]!.kinds;
+  const cards = Buffer.from(host.sent.at(-1)!.cards!);
+  cards.set([3, 5, 1], 1); // the first card pays the Bone Kris
+  cards.writeUInt16LE(40, 4);
+  cards.writeUInt32LE(0, 8);
+  const reward = (full: boolean) => {
+    const guest = online({ mac: OTHER_MAC });
+    if (full) for (let s = 0; s < 1000; s++) guest.q.cpu.setU8(EQUIPMENT_BOX + s * 12, 1);
+    begin(guest);
+    guest.state(Phase.Voting, { seed: 5, kinds, host: 0, voters: HOST_FIRST, cards });
+    for (let k = 0; k < 4; k++) guest.q.frame();
+    return offers(guest.q.frame())[0]!.reward;
+  };
+  assert.match(reward(false), /Bone Kris/);
+  assert.doesNotMatch(reward(true), /Bone Kris/);
 });

@@ -138,10 +138,13 @@ static void draw(u8 *hud) {
 
 static void town(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
-  if (m->handled || m->site != (u32)rf_intro_site) return;
+  if (m->site != (u32)rf_intro_site) return;
   const u32 *a = m->args;
-  m->result = (s32)rf_forward(m, a[0], a[1], a[2], a[3]);
-  m->handled = 1;
+  /* Others share this call (Hunt statistics' is ahead): it's drawn over, whoever made it. */
+  if (!m->handled) {
+    m->result = (s32)rf_forward(m, a[0], a[1], a[2], a[3]);
+    m->handled = 1;
+  }
   u8 *hud = (u8 *)a[0];
   if (!open) {
     u32 heard = 0;

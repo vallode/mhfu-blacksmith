@@ -104,6 +104,30 @@ const int = (v: unknown, min: number, max: number, what: string): number => {
 /** Pads to a 4-byte boundary, as the game's own files keep their strings and tables. */
 const aligned = (buf: Buffer) => Buffer.concat([buf, Buffer.alloc((4 - (buf.length % 4)) % 4)]);
 
+/** `payload` with `texts` (in `STRING_FIELDS`' order) appended as the text of every language. */
+export function writeQuestText(
+  payload: Buffer,
+  header: { stringPtrTbl: number },
+  texts: readonly string[],
+): Buffer {
+  let out = aligned(payload);
+  const append = (buf: Buffer): number => {
+    const at = out.length;
+    out = Buffer.concat([out, aligned(buf)]);
+    return at;
+  };
+  const pointers = texts.map((t) =>
+    append(Buffer.concat([Buffer.from(t, "utf8"), Buffer.alloc(1)])),
+  );
+  const block = Buffer.alloc(texts.length * 4);
+  pointers.forEach((p, k) => block.writeUInt32LE(p, k * 4));
+  const blockAt = append(block);
+  // Every language's slot: a disc shows the one for its language.
+  for (let k = 0; k < LANG_SLOTS.length; k++)
+    out.writeUInt32LE(blockAt, header.stringPtrTbl + k * 4);
+  return out;
+}
+
 /** Throws why `list` isn't a reward list a quest can have. */
 export function checkRewards(list: EventQuestReward[]): EventQuestReward[] {
   if (!Array.isArray(list) || list.length === 0) throw new Error("rewards: the list is empty");
@@ -130,7 +154,7 @@ export function buildEventQuest(base: Buffer, spec: EventQuestSpec): EventQuest 
   if (id >= OFFICIAL_IDS[0] && id <= OFFICIAL_IDS[1]) {
     throw new Error(`id ${id} is one of the game's own Event Quests (60001-60038)`);
   }
-  let payload = aligned(Buffer.from(base));
+  let payload: Buffer = aligned(Buffer.from(base));
   const header = readQuestHeader(new BinaryReader(payload));
   const changes = [`id ${header.questId} -> ${id}`];
   payload.writeUInt16LE(id, QUEST_ID);
@@ -234,16 +258,11 @@ export function buildEventQuest(base: Buffer, spec: EventQuestSpec): EventQuest 
     const was = primaryQuestStrings(readQuestStrings(new BinaryReader(payload), header));
     if (!was || header.stringPtrTbl === 0)
       throw new Error("text: the base quest has no text table");
-    const texts = STRING_FIELDS.map((f) => spec.text![f] ?? was[f]);
-    const pointers = texts.map((t) =>
-      append(Buffer.concat([Buffer.from(t, "utf8"), Buffer.alloc(1)])),
+    payload = writeQuestText(
+      payload,
+      header,
+      STRING_FIELDS.map((f) => spec.text![f] ?? was[f]),
     );
-    const block = Buffer.alloc(STRING_FIELDS.length * 4);
-    pointers.forEach((p, k) => block.writeUInt32LE(p, k * 4));
-    const blockAt = append(block);
-    // Every language's slot: a disc shows the one for its language.
-    for (let k = 0; k < LANG_SLOTS.length; k++)
-      payload.writeUInt32LE(blockAt, header.stringPtrTbl + k * 4);
     for (const f of STRING_FIELDS) {
       if (spec.text[f] !== undefined) changes.push(`${f}: ${JSON.stringify(spec.text[f])}`);
     }

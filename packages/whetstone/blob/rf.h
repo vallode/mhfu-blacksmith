@@ -69,7 +69,8 @@ typedef signed char s8;
 #define RF_POUCH_SLOTS 24
 #define RF_FELYNES 13     /* Comrade records */
 #define RF_FELYNE_NAME 20 /* as the game's own copy of a Comrade's name */
-#define RF_WARDROBE_LOOKS 8
+#define RF_WARDROBE_LOOKS 8 /* the looks in rf_save_data */
+#define RF_WARDROBE_MORE 24 /* and those after them, in rf_save_more */
 /* The most item pouch slots (pouch-slots.c): the game's 24 and six pages of 8 more */
 #define RF_POUCH_MAX 48
 #define RF_POUCH_ROOM 49 /* RF_POUCH_MAX and the marker */
@@ -297,6 +298,18 @@ struct rf_save_data {
   u8 signal_bars;
   /* Wardrobe (wardrobe.c): each look's weapon, its kind (5 melee, 6 ranged) << 12 | its ID; 0 none */
   u16 wardrobe_weapons[RF_WARDROBE_LOOKS];
+  /* Buff timers (buff-timers.c): off 0 + 1 or on 1 + 1, so 1 off and 2 on; 0 for the disc's */
+  u8 buff_timers;
+  /*
+   * Sharing hunts (hunt-share.c): 1 while the player has it on, 0 off, which it is until then;
+   * and the number of the last hunt that's done with: sent, or from before it was turned on
+   */
+  u8 share_hunts;
+  u32 hunts_shared;
+  /* Wall transparency (see-through.c): its step, 0% to 100% in tens, + 1; 0 for the disc's */
+  u8 wall_transparency;
+  /* Village hunters (village-ghosts.c): ghosts 0 + 1 or normal 1 + 1; 0 for the disc's default */
+  u8 village_hunters;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -314,6 +327,10 @@ struct rf_save_more {
   u8 wishlist_flags[RF_WISHLIST_MAX]; /* weapon: 0 improve/1 create; armor: box kind; deco: qty */
   u16 wishlist_id[RF_WISHLIST_MAX];   /* weapon ID, armor piece ID or decoration item ID */
   u16 wishlist_aux[RF_WISHLIST_MAX];  /* create entry index (weapon, armor or decoration) */
+  /* Wardrobe (wardrobe.c): looks 9 on, as rf_save_data's wardrobe_looks, _weapons and _names */
+  u16 wardrobe_looks[RF_WARDROBE_MORE][RF_WARDROBE_PARTS];
+  u16 wardrobe_weapons[RF_WARDROBE_MORE];
+  char wardrobe_names[RF_WARDROBE_MORE][RF_ITEM_SET_NAME];
 };
 _Static_assert(sizeof(struct rf_save_more) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -428,6 +445,11 @@ RF_SAVE_AT(horn_songs, 3721);
 RF_SAVE_AT(early_tigrex, 3722);
 RF_SAVE_AT(signal_bars, 3723);
 RF_SAVE_AT(wardrobe_weapons, 3724);
+RF_SAVE_AT(buff_timers, 3740);
+RF_SAVE_AT(share_hunts, 3741);
+RF_SAVE_AT(hunts_shared, 3744);
+RF_SAVE_AT(wall_transparency, 3748);
+RF_SAVE_AT(village_hunters, 3749);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \
@@ -440,6 +462,9 @@ RF_MORE_AT(wishlist_kind, 1160);
 RF_MORE_AT(wishlist_flags, 1192);
 RF_MORE_AT(wishlist_id, 1224);
 RF_MORE_AT(wishlist_aux, 1288);
+RF_MORE_AT(wardrobe_looks, 1352);
+RF_MORE_AT(wardrobe_weapons, 1592);
+RF_MORE_AT(wardrobe_names, 1640);
 #undef RF_MORE_AT
 /*
  * The welcome window's `intro`: due when rf_init sets the data up (a new
@@ -469,6 +494,8 @@ enum {
 };
 /* light-sensitivity.c, when it's in the blob (weak: 0 otherwise): whether the mode is on. */
 __attribute__((weak)) u32 rf_light_sensitivity_on(void);
+/* frames60.c: whether 60 FPS is on, and the GE draws each of the game's lists twice. */
+__attribute__((weak)) u32 rf_frames60_on(void);
 /* swap-confirm.c, when it's in the blob (weak: 0 otherwise): whether × and ○ are swapped. */
 __attribute__((weak)) u32 rf_swap_confirm_on(void);
 /* button-icons.c, when it's in the blob (weak: 0 otherwise): redraws the icons for a new swap choice. */
@@ -583,6 +610,13 @@ __attribute__((weak)) s32 rf_endless_spent(void);
  */
 __attribute__((weak)) s32 rf_pact_spent(void);
 /*
+ * pact.c, when it's in the blob (weak: 0 otherwise): whether the Hunter's
+ * Pact window is open or about to open on this quest (settling, pending,
+ * open, or showing the sealed cards), so Sighting's 10 seconds wait until
+ * the hunter is done choosing even when the game isn't paused.
+ */
+__attribute__((weak)) u32 rf_pact_open(void);
+/*
  * Rewards added after the roll, `n` {u16 item, u16 amount} pairs tagged
  * `category`: into the reward box's free slots, and past its 32 into the
  * bigger grid. In every blob with the Guild perks, endless hunts or not. A
@@ -630,6 +664,7 @@ __attribute__((weak)) u32 rf_pact_perks(void);
  * (apps/adhoc-server/src/pacts.ts): rf_vote_begin asks, and the vote's
  * state is kept up to date in what it returns until rf_vote_end.
  * rf_vote_cast sends this hunter's cards taken (bits 0-2) and RF_VOTE_SEALED.
+ * rf_vote_deal sends what the host's cards pay, which every hunter's then do.
  */
 enum { RF_VOTE_ASKING, RF_VOTE_OPEN, RF_VOTE_DECIDED, RF_VOTE_NONE, RF_VOTE_LOST };
 #define RF_VOTE_ELIGIBLE 1
@@ -637,21 +672,34 @@ enum { RF_VOTE_ASKING, RF_VOTE_OPEN, RF_VOTE_DECIDED, RF_VOTE_NONE, RF_VOTE_LOST
 #define RF_VOTE_VOTERS 8
 #define RF_VOTE_NOBODY 0xff
 #define RF_VOTE_NAME 8
+#define RF_VOTE_CARDS 3
+/* What one of the host's cards pays, as sent: nothing in it is one disc's own (its pool, its perks). */
+struct rf_vote_card {
+  u8 penalty; /* pact.c's, which every disc drew alike: a card of another isn't taken */
+  u8 reward;  /* its R_* */
+  u8 type;    /* of the item or piece: the pool's */
+  u8 amount;  /* of the item, or the quest rewards added */
+  u16 id;     /* the item's or piece's; 0xffff for none */
+  u16 pad;
+  u32 zenny;  /* the zenny it adds */
+};
 struct rf_vote {
   u8 phase;  /* RF_VOTE_* */
   u8 count;  /* voters */
   u8 host;   /* the host's place among them, or RF_VOTE_NOBODY */
   u8 me;     /* this hunter's, or RF_VOTE_NOBODY */
   u8 taken;  /* decided: the cards taken */
-  u8 pad;
+  u8 dealt;  /* 0 until the host's cards have come (`cards`), then another number each time they change */
   u16 left;  /* frames the vote has left, counted down as they pass */
   u32 seed;  /* the penalties' draw */
   u32 kinds; /* the penalties that fit every hunter (pact.c's NEEDS_*) */
   u8 votes[RF_VOTE_VOTERS];
   u16 names[RF_VOTE_VOTERS][RF_VOTE_NAME]; /* each voter's hunter, UTF-16, zeros if not known */
+  struct rf_vote_card cards[RF_VOTE_CARDS]; /* what the host's cards pay */
 };
 __attribute__((weak)) struct rf_vote *rf_vote_begin(u32 quest, u32 flags, u32 kinds);
 __attribute__((weak)) void rf_vote_cast(u32 votes);
+__attribute__((weak)) void rf_vote_deal(const struct rf_vote_card *cards);
 __attribute__((weak)) void rf_vote_end(void);
 /*
  * Soullink on an online quest (pact-vote.c, with the vote): the hunters on it
@@ -677,6 +725,13 @@ __attribute__((weak)) void rf_soul_end(void);
 
 /* The save's Whetstone data, set up by rf_init before any feature's init. */
 struct rf_save_data *rf_save_data(void);
+/*
+ * A word that's 0 as the game starts and lasts until it closes. Every static
+ * is wiped when a save loads, as the loader reads the blob in anew; this
+ * one is the loader's (code-loader.ts, STATUS.kept).
+ */
+extern u32 *rf_kept;
+#define RF_KEPT_PPSSPP_SETUP 1 /* ppsspp-setup.c wrote PPSSPP's settings, for the next start */
 struct rf_save_more *rf_save_more(void);
 
 /*
@@ -697,6 +752,22 @@ struct rf_save_more *rf_save_more(void);
 #define RF_TOWN_BEGIN _Pragma("clang section bss=\".town\"")
 #define RF_TOWN_END _Pragma("clang section bss=\"\"")
 int rf_town_ready(void);
+/*
+ * As rf_town_ready(), but also while the Training School (arcade_task.ovl) is
+ * loaded on a disc with the bundled quests: for data it reads too.
+ */
+int rf_town_held(void);
+
+/*
+ * The features only the town has go in the bank whole, code and all: those in
+ * TOWN_OBJECTS (src/patches/town-bank.ts). Their init runs again each time
+ * the town loads, with everything of theirs fresh from the file, and their
+ * callbacks (of the menu and pad hooks only) are skipped while it's away.
+ * Nothing outside the bank may refer to them, which the linker checks. A
+ * zeroed static of theirs that must outlast a quest is marked RF_RESIDENT,
+ * and their init must leave it be.
+ */
+#define RF_RESIDENT __attribute__((section(".bss.resident")))
 
 /*
  * The save's pause byte: 0 playing, 1 paused, 4 unpausing. 2 is Whetstone's:
@@ -733,7 +804,7 @@ static inline u32 rf_flag(const u8 *save, u32 n) {
  * address per region) and where the blob starts. Everything in the blob,
  * code and data, is fresh from the disc at this point.
  */
-void rf_init(u32 reason, u8 *save, u8 *blob);
+void rf_init(u32 reason, u8 *save, u8 *blob, u32 *kept);
 
 /*
  * Game functions the linker provides (src/patches/code-loader.ts).
@@ -860,6 +931,13 @@ struct rf_load {
 /* Wardrobe (wardrobe.c): the armour model getters by player record (`rf_hook14(u32 r[10])`) and by save (`rf_hook15`), whose $a0 it may point at a shadow copy. */
 #define RF_HOOK_WARDROBE_PLAYERS 14
 #define RF_HOOK_WARDROBE_SAVE 15
+/*
+ * Online, a hit on a monster another console runs: the hit function stops
+ * there before the damage, so RF_HOOK_HIT never comes. Runtime.c's
+ * `rf_hook16(struct rf_hit_elsewhere *h)`, on the consoles that don't run it,
+ * every hunter's hits: features read them with rf_on_hit_elsewhere, not rf_on.
+ */
+#define RF_HOOK_HIT_ELSEWHERE 16
 
 /*
  * Reward screen categories (reward-colors.c): mod-added rewards (Hunter's
@@ -952,6 +1030,11 @@ __attribute__((weak)) void rf_ratio_corner(void);
 __attribute__((weak)) void rf_ratio_bottom(void);
 __attribute__((weak)) void rf_ratio_middle_done(void);
 /*
+ * The size what's drawn now shrinks to, 16.16 (0x10000 full size): the
+ * hunter's panel's (hud.size) from its routine, as the HUD hook's draws.
+ */
+__attribute__((weak)) u32 rf_ratio_size(void);
+/*
  * On a wider screen with HUD width, a menu's windows go out towards the
  * screen's sides, each towards the side its middle is on, found from its
  * pieces. A screen of ours whose windows touch (and so would be taken as one
@@ -1032,9 +1115,10 @@ struct rf_setting {
 #define RF_GROUP_NUMBERS 1
 #define RF_GROUP_CAMERA 2
 #define RF_GROUP_HUNTER 3
-#define RF_GROUP_ACCESS 4
-#define RF_GROUP_ONLINE 5
-#define RF_GROUPS 6
+#define RF_GROUP_SOUND 4
+#define RF_GROUP_ACCESS 5
+#define RF_GROUP_ONLINE 6
+#define RF_GROUPS 7
 void rf_add_setting(const struct rf_setting *setting);
 
 /*
@@ -1088,6 +1172,16 @@ struct rf_hit {
    */
   s32 added;
 };
+/*
+ * RF_HOOK_HIT_ELSEWHERE's: the hit, all but its `damage` and `added`, and what
+ * the hit function has worked out towards the damage where it stops.
+ */
+struct rf_hit_elsewhere {
+  struct rf_hit hit;
+  u32 zone;   /* a float's bits: the hitzone times sharpness (a shot's: its hitzone) */
+  u32 attack; /* a float's bits: the attacker's attack multiplier */
+  u32 spent;  /* its low byte isn't 0 for a hit that does no damage */
+};
 #define RF_EM_ROCKS 0x1d                /* unit +0x1E8: breakable rocks */
 #define RF_KITCHEN_CONSTRUCTOR 43       /* Felyne Constructor */
 #define RF_HIT_PART_DAMAGE 0x3b8 /* s16[8], by hitbox part & 7 */
@@ -1099,6 +1193,12 @@ typedef void (*rf_hook_fn)(u8 *arg);
 void rf_on(u32 hook, rf_hook_fn fn);
 /* A hit's (RF_HOOK_HIT) reader: after every rf_on callback of the hit, wherever its feature's init is. */
 void rf_on_hit_taken(rf_hook_fn fn);
+/*
+ * A reader of the hits RF_HOOK_HIT doesn't get online: those on a monster another console runs, every
+ * hunter's. It gets a `struct rf_hit` too, `damage` worked out as that console does and `added` 0 (what
+ * only that console knows). It only reads: the monster's damage and health are the other console's.
+ */
+void rf_on_hit_elsewhere(rf_hook_fn fn);
 
 /*
  * Calls a game function that takes five to eight arguments, the fifth to

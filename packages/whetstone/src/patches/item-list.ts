@@ -26,6 +26,7 @@
  * read from the game's memory.
  */
 import { BinaryReader } from "mhfu-extract/src/binary/reader.js";
+import { EQUIP_CREATE_ENTRY_SIZE } from "mhfu-extract/src/tables/offsets.js";
 import { equipmentCreateLayout } from "mhfu-extract/src/tables/recipes.js";
 import { decodeObjects } from "../blob/link.js";
 import { ITEM_LIST_OBJECTS } from "../blob/item-list-object.js";
@@ -143,6 +144,30 @@ function findNames(eboot: Buffer): Record<string, number> | string {
   return out;
 }
 
+/** Decorations' create entries, as `blob/item-list.c` expects them (`JEWEL_CREATES`). */
+const JEWEL_CREATES = 192;
+
+/** Where the decorations' create entries are in memory, or why not. */
+export function findJewelCreate(game: Pick<GameData, "eboot" | "resolver">): number | string {
+  const segment = codeSegment(game.eboot);
+  if (!segment) return "the EBOOT isn't an ELF";
+  let jewels: ReturnType<typeof equipmentCreateLayout>["decoration"];
+  try {
+    jewels = equipmentCreateLayout(new BinaryReader(game.eboot), game.resolver).decoration;
+  } catch (error) {
+    if (error instanceof Error) return "this EBOOT's create table can't be read";
+    throw error;
+  }
+  if (jewels.count !== JEWEL_CREATES) {
+    return "this EBOOT's decoration create table isn't the size expected";
+  }
+  const end = jewels.offset + jewels.count * EQUIP_CREATE_ENTRY_SIZE;
+  if (jewels.offset < segment.offset || end > segment.offset + segment.size) {
+    return "this EBOOT's decoration create table isn't where expected";
+  }
+  return segment.vaddr + (jewels.offset - segment.offset);
+}
+
 /** The recipes and the item table, in the game's memory as on disc, or why not. */
 function findTables(game: Pick<GameData, "eboot" | "resolver">): Record<string, number> | string {
   const { eboot } = game;
@@ -152,7 +177,8 @@ function findTables(game: Pick<GameData, "eboot" | "resolver">): Record<string, 
   if (typeof armor === "string") return armor;
   const weapons = findWeaponTables(game);
   if (typeof weapons === "string") return weapons;
-  const jewels = equipmentCreateLayout(new BinaryReader(eboot), game.resolver).decoration;
+  const jewels = findJewelCreate(game);
+  if (typeof jewels === "string") return jewels;
   const [reader] = findUnique(eboot, segment, [ITEM_TABLE_SIGNATURE], maskImmediates);
   if (reader == null) return "this EBOOT's item table isn't where it's expected";
   return {
@@ -160,7 +186,9 @@ function findTables(game: Pick<GameData, "eboot" | "resolver">): Record<string, 
     rf_items_weapons: weapons.rf_tree_create!,
     rf_items_melee_upgrades: weapons.rf_tree_melee_upgrade!,
     rf_items_ranged_upgrades: weapons.rf_tree_ranged_upgrade!,
-    rf_items_jewels: segment.vaddr + (jewels.offset - segment.offset),
+    rf_items_ranged_values: weapons.rf_tree_ranged_values!,
+    rf_items_model_type: weapons.rf_tree_model_type!,
+    rf_items_jewels: jewels,
     rf_items_values: hiLo(at(reader + 8), at(reader + 12)),
   };
 }
@@ -190,6 +218,7 @@ export const itemList: LoaderFeature = {
         ...names,
         ...tables,
         rf_help_rect: helpRect,
+        rf_game_task: game.gameTask.ovl.loadBase,
       },
       data: { rf_items: table },
       calls: found.calls,

@@ -110,7 +110,19 @@ function town({ magic = false, intro = 0, notices = false } = {}) {
   const frames = (n: number) => {
     for (let k = 0; k < n; k++) frame();
   };
-  return { cpu, frame, frames, windows, prints, asks, online, offline, layers: () => layers };
+  const hook8 = (call: number) => cpu.call(sym("rf_hook8"), [call]);
+  return {
+    cpu,
+    frame,
+    frames,
+    hook8,
+    windows,
+    prints,
+    asks,
+    online,
+    offline,
+    layers: () => layers,
+  };
 }
 
 test("a save new to Whetstone gets the window once the town is calm, over the rest", () => {
@@ -268,7 +280,7 @@ function release(version: string, type = 22) {
   return out;
 }
 
-test("Online asks the beacon for newer releases with the disc's version, until it hears", () => {
+test("Online asks the beacon for newer releases with the disc's version, after it hears one too", () => {
   const t = town({ magic: true, notices: true });
   for (let k = 0; k < 89; k++) t.online();
   assert.equal(t.asks.length, 0, "not until the beacon's peer entry is in");
@@ -280,14 +292,14 @@ test("Online asks the beacon for newer releases with the disc's version, until i
   assert.equal(ask[4], 21, "RELEASE_ASK");
   assert.equal(ask.subarray(8).toString("latin1"), "2026.12.04\0\0\0\0\0\0");
   for (let k = 0; k < 2000; k++) t.online();
-  assert.equal(t.asks.length, 3, "a few times: an up-to-date disc gets no answer");
+  assert.equal(t.asks.length, 3, "a few times at first");
   t.offline();
   for (let k = 0; k < 90; k++) t.online();
   assert.equal(t.asks.length, 4, "and again when Online comes on again");
   t.online(release("2026.12.20"));
   t.offline();
-  for (let k = 0; k < 2000; k++) t.online();
-  assert.equal(t.asks.length, 4, "not once it heard");
+  for (let k = 0; k < 9000; k++) t.online();
+  assert.equal(t.asks.length, 8, "the marks and the next, for a later release");
 });
 
 test("a newer release gets the window once a session, after the welcome", () => {
@@ -342,4 +354,32 @@ test("the notice takes only a RELEASE of digits and dots", () => {
   t.online(release("2026.12.16.2"));
   t.frames(CALM);
   assert.match(t.windows[0]!.text, /^~C05Whetstone 2026\.12\.16\.2 is out/);
+});
+
+test("Online left on keeps asking, for a release that goes out mid-session", () => {
+  const t = town({ notices: true });
+  const run = (n: number) => {
+    for (let k = 0; k < n; k++) t.online();
+  };
+  run(8999);
+  assert.equal(t.asks.length, 3, "the first marks");
+  run(1);
+  assert.equal(t.asks.length, 4);
+  run(9000);
+  assert.equal(t.asks.length, 5);
+});
+
+test("the window opens over a call another feature already made", () => {
+  const t = town();
+  /* The town's call as hook 8 hands it on after Hunt statistics' callback: made, and marked handled. */
+  const call = 0x09a50000;
+  t.cpu.setU32(call, HUD);
+  t.cpu.setU32(call + 0x18, FIRST_CALL_SITE);
+  t.cpu.setU32(call + 0x20, 1);
+  for (let k = 0; k < CALM; k++) {
+    t.frame(0, false);
+    t.hook8(call);
+  }
+  assert.equal(t.windows.length, 1);
+  assert.equal(t.layers(), 0, "not made a second time");
 });

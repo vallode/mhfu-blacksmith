@@ -374,7 +374,7 @@ test("a scan without the beacon refuses, once", () => {
   g.list = [header([0], 1), [hall(0), [2, 0, 0, 0, 0, 1]], ...hunter(0, 0, "ellis", 2)];
   assert.deepEqual(g.scan(), []);
   assert.equal(g.cpu.u8(NET_FAILED), 1);
-  assert.match(g.errorText(), /adhoc\.vallode\.com/);
+  assert.match(g.errorText(), /adhoc\.vallode\.com\nand packet relay to Yes/);
   assert.equal(g.errorText(), "(game's)");
   // Nothing is joined as listed, and nothing is shown.
   assert.equal(g.connect(hall(0)), 2);

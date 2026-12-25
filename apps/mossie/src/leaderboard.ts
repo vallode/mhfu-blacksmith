@@ -118,7 +118,7 @@ export interface Board {
 }
 
 const HUNTS_NOTE =
-  "-# A hunt counts once it's checked: the server saw you in a Gathering Hall with others during it, or a linked party member reports it too. Solo hunts don't count.";
+  "-# A hunt counts once it's checked: the server saw you in a Gathering Hall with others during it, or a linked party member reports it too. Solo hunts don't count. Only hunters who turned on Share Hunt Stats in game (Whetstone, Online) are counted.";
 
 const yourLine = (stat: Stat, mine: Mine) =>
   mine.rank === null

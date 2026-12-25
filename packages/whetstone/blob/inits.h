@@ -45,9 +45,16 @@ INIT(dung)
 INIT(roam)
 INIT(unknown_quests)
 INIT(poogie)
+/* Its calls (the town's NPCs') are its own: its place doesn't matter. */
+INIT(poogie_follow)
 INIT(key_quests)
 /* Load pacing takes the load step's call alone, so its place is free. */
 INIT(load_pacing)
+/*
+ * Before damage and hunt_stats_hits, the other readers of a hit (rf_on_hit_taken): the hit that ends a
+ * monster's grace builds its statuses, which they tell by the count this one clears.
+ */
+INIT(sleep_grace)
 INIT(damage)
 INIT(hitboxes)
 INIT(camera)
@@ -76,6 +83,8 @@ INIT(hall_rebuild)
 INIT(stay_in_bed)
 INIT(save_anywhere)
 INIT(contract_fee)
+/* Its call, the save file's check, is its own. */
+INIT(save_check)
 INIT(shared_urgents)
 /* Its call, the Village Chief's greeting, is its own. */
 INIT(early_tigrex)
@@ -109,6 +118,7 @@ INIT(village_bird)
 INIT(area_exits)
 INIT(wounds)
 INIT(small_hits)
+INIT(siege_march)
 INIT(horn)
 /* After every hit callback that adds to a hit's damage (the Guild perks', monster wounds'), which Bloodthirst counts. */
 INIT(pact_hits)
@@ -118,6 +128,8 @@ INIT(true_values)
 INIT(sharpness_edge)
 INIT(lost_stamina)
 INIT(horn_songs)
+/* Its calls (the quest name plate's icons, by their sites) are its own: its place doesn't matter. */
+INIT(buff_timers)
 /* After the improve pips, which draw the smithy's grid first. */
 INIT(favorites)
 /* After favorites, which makes Sort's call first. */
@@ -132,6 +144,10 @@ INIT(hall_marks)
 INIT(signal_bars)
 INIT(hunter_marks)
 INIT(event_quests)
+/* Its calls (the quest boards', by their sites) are its own: its place doesn't matter. */
+INIT(dlc_quests)
+/* Before 60 FPS, which walks the list it has added to. */
+INIT(see_through)
 /* 60 FPS takes the frame start's swap and show calls alone, so its place is free. */
 INIT(frames60)
 /* Its call (the dash's, by its site) is its own: its place doesn't matter. */
@@ -142,3 +158,5 @@ INIT(sharpen_strokes)
 INIT(last_played)
 /* Its calls (the Comrade items' fade and fill, by their sites) are its own: its place doesn't matter. */
 INIT(empty_comrade)
+/* Its pad callback only touches the music's level: its place is its settings' in their tab. */
+INIT(sound_levels)

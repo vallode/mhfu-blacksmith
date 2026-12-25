@@ -1722,6 +1722,7 @@ const RANDOMIZER_OPTIONS: readonly OptionDef[] = [
 /** Whetstone's options randomfu doesn't offer: a randomized disc is a game of its own, so it stays offline. */
 export const NOT_OFFERED: ReadonlySet<keyof WhetstoneSettings> = new Set([
   "online.play",
+  "online.villageHunters",
   // It lists the game's own drops, rewards and shops, not a shuffle's.
   "monsterList.items",
   // Its web app assembles discs from the original and new bytes only.
@@ -1747,6 +1748,7 @@ const OWN_DEFAULTS: Partial<Record<keyof WhetstoneSettings, boolean | number | s
   "smithy.merchantGear": false,
   "smithy.weaponNames": false,
   "house.chefDuel": false,
+  "village.downloadBonuses": false,
 };
 
 /**

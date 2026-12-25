@@ -518,8 +518,9 @@ addresses; `src/patches/quick-equip.ts` has the details):
 ## Wardrobe
 
 `box.wardrobe`: layered armor and weapons. The Item Box's menu gets a
-Wardrobe row, after Item Sets (or after Sell Item without them), with 8
-looks beside the highlighted look's weapon and pieces, a line each. A look
+Wardrobe row, after Item Sets (or after Sell Item without them), with 32
+looks, 8 a page (← and → turn them), beside the highlighted look's weapon and
+pieces, a line each. A look
 is the armor worn and the weapon held when it was registered (△, or × on
 an empty look; a part with nothing on stays the real piece). × wears a look: the hunter is drawn in it at once (the
 game rebuilds the hunter, as Change Clothing does) and the list marks it
@@ -537,7 +538,8 @@ online: it goes with your hunter when you join a Gathering Hall, and a look
 worn or taken off in a hall shows to the others within moments, and on the
 quests you go on from it. [Hide helmet](hunter.md#hide-helmet)
 still hides the helmet under a look. The looks are in Whetstone's save
-data. It's blob code (`blob/wardrobe.c`) on the START menu's hook, so it
+data, the first 8 in `rf_save_data` and the rest, added later, in
+`rf_save_more`. It's blob code (`blob/wardrobe.c`) on the START menu's hook, so it
 goes in with the START menu entry.
 
 What it found (EU, US, JP and FUC; `src/patches/wardrobe.ts` has the
@@ -608,7 +610,7 @@ details):
   ad hoc net is all up (the net code's state, EU 0x09A1DB60: phase +0 is 1,
   progress +5 is 4), the blob says it on the online features' [shared socket](online-hall.md#the-features-shared-socket), port 20109, beside the game's in the
   hall's ad hoc group (online play meets only Whetstone discs, so every
-  peer has one; the [village ghosts](multiplayer.md#village-ghosts) use 20100), with
+  peer has one; the [village ghosts](village-ghosts.md) use 20100), with
   [Online](multiplayer.md#online)'s calls. Each hunter broadcasts 20 bytes, `WRD1`,
   the record's hunter ID, the look's 6 bytes as packed for the record and
   the look's weapon (a u16, kind << 12 | ID; the spare bytes have no room

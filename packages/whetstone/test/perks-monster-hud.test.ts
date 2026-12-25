@@ -30,8 +30,9 @@ const at = (name: string) => {
   return k;
 };
 
+const PACT_OPEN = 0x08920000;
 /** A quest: the map's three views and the capture icon's check through the blob's hook 8 calls. */
-function quest({ found = true } = {}) {
+function quest({ found = true, pactOpen }: { found?: boolean; pactOpen?: () => boolean } = {}) {
   const calls = [
     { call: 0x08910000, target: MAP_SHOWS },
     { call: 0x08910004, target: MAP_SHOWS },
@@ -59,11 +60,13 @@ function quest({ found = true } = {}) {
       rf_sound_object: 0x08a62d8c,
       rf_reward_confirm: 0x4000,
       rf_perks_board: 1,
+      ...(pactOpen ? { rf_pact_open: PACT_OPEN } : {}),
     },
     hooks: { calls },
   });
   const { cpu } = g;
   const hooks = g.hooks!;
+  if (pactOpen) cpu.native.set(PACT_OPEN, () => (pactOpen() ? 1 : 0));
 
   let gameMap = 0;
   let mapChecks = 0;
@@ -168,6 +171,20 @@ test("Sighting's 10 seconds wait while the game is paused", () => {
   q.cpu.setU8(PAUSE, 0);
   for (let k = 1; k < 299; k++) q.frame();
   assert.deepEqual(q.map(1), [1, 1, 1], "the last of the 10 seconds");
+  q.frame();
+  assert.deepEqual(q.map(1), [0, 0, 0], "after 10 seconds");
+});
+
+test("Sighting's 10 seconds wait while the Hunter's Pact window is open, even unpaused", () => {
+  let open = true;
+  const q = quest({ pactOpen: () => open });
+  q.own("Rathian Sighting");
+  // Online when another hunter is out of the vote, the pause byte stays 0 while choosing pacts.
+  for (let k = 0; k < 400; k++) q.frame();
+  assert.deepEqual(q.map(1), [1, 1, 1], "still active while the pact window is open");
+  open = false;
+  for (let k = 0; k < 299; k++) q.frame();
+  assert.deepEqual(q.map(1), [1, 1, 1], "full 10 seconds once the window closes");
   q.frame();
   assert.deepEqual(q.map(1), [0, 0, 0], "after 10 seconds");
 });

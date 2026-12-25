@@ -13,13 +13,15 @@ Farther, Farthest), camera tilt (Steps, Slow, Smooth, Fast), the target
 camera (Off, Tap, Follow), its mark (Off, On), photo mode (Off, On), the
 helmet (Shown, Hidden), the hunter silhouette (Off, White, Blue, Green, Gold,
 Red), the true raw and element (Off, On), the area exit glow (Off, On) and the sharpness edge (Off, On). The disc's Whetstone version is at the right end of its title bar.
-The settings are in six tabs: HUD (HUD size, minimap size, HUD at edges,
+The settings are in seven tabs: HUD (HUD size, minimap size, HUD at edges,
 area exit glow, sharpness edge), Numbers (monster health, damage, status and Comrade
 numbers, attack hitboxes, true raw and element), Camera (screen ratio, field
 of view, camera distance and tilt, starting tilt, through walls, target camera
 and its mark, photo mode),
-Hunter (helmet, silhouette, left-handed), Accessibility (light sensitivity,
-color-blind mode, button icons, Nighttime) and Online (Online, Link to Discord). The
+Hunter (helmet, silhouette, left-handed), Sound (music and effects volume),
+Accessibility (light sensitivity,
+color-blind mode, button icons, Nighttime) and Online (Online, Link to Discord, Share Hunt Stats,
+Village hunters, Signal bars). The
 row under the title bar names the tab, which of how many it is, and L and R
 either side: L and R turn the tabs, round, skipping any with nothing in it,
 and keep the cursor on the same line (or the tab's last). Up and down pick a
@@ -28,14 +30,16 @@ menu and START closes it. The window is as tall as the tallest tab, so it
 doesn't change size from tab to tab, and the tab stays the one last open
 until the game is loaded again. A tab holds 11 rows a page; one with more
 goes on into a second page as up and down reach it. The window has room for
-36 settings in all. A setting names its tab in its `group` (`RF_GROUP_*`,
+48 settings in all. A setting names its tab in its `group` (`RF_GROUP_*`,
 `struct rf_setting` in `blob/rf.h`), and its tab lists them in the order
-they were added. The choice is kept in Whetstone's save data, so it
+they were added. The choice (but the Sound tab's, the
+game's own: [Sound volume](#sound-volume)) is kept in Whetstone's save data, so it
 lasts across saves and holds over the disc's mode, on discs from other seeds
 too (`monster_hp`, `damage_numbers`, `hitboxes`, `camera_aspect`,
 `camera_fov`, `camera_distance`, `camera_tilt`, `camera_start`,
 `camera_target`, `camera_mark`, `photo_mode`, `helmet`, `silhouette`,
-`left_handed`, `true_values`, `area_exits`, `sharpness_edge` and `button_icons` in `struct rf_save_data`).
+`left_handed`, `true_values`, `area_exits`, `sharpness_edge`, `button_icons`,
+`share_hunts`, `village_hunters` and `signal_bars` in `struct rf_save_data`).
 Other Modifications can add their settings to the same window
 (`rf_add_setting`, `blob/menu.c`).
 
@@ -50,6 +54,32 @@ What it found (EU, and the same code on JP; `src/patches/menu.ts` and
 The menu entry has been played in PPSSPP on EU, in the village. The game's
 help bar for the placeholder is empty, so the entry clears it
 (`docs/code-loader.md`).
+
+## Sound volume
+
+The Whetstone window's **Sound** tab has **Music volume** and **Effects
+volume**, OFF and 1 to 7: the title screen's BGM LEVEL and FX LEVEL, which the
+game has nowhere else (its Options in the village and in a quest have only
+SOUND, the stereo mode). Not an option: it's on every disc with the START menu
+entry. The levels are the game's own, not in Whetstone's save data, so the
+title screen shows what was set in game and the other way round, and the
+next save of any kind keeps them, for all three characters. What's playing
+changes at once for the music; a sound effect takes the new level when it next
+plays (looping ambience within two seconds), and changing it plays the
+cursor's sound to hear it by. Checked in PPSSPP on EU, in the village and a quest:
+OFF for both is silent, and the levels come back after a save and a restart.
+
+What it found (`src/patches/sound-levels.ts` has the details): the levels are
+bytes in the save (`+0x6ADDA`, `+0x6ADDB`) and words in the sound object, and a
+volume is multiplied by level / 7 as it's set, so the blob gives the music's
+two channels theirs again, and a fade under way its two ends. At OFF the sound
+object's music level is -7, not 0: just as silent, but the volumes the game sets
+meanwhile keep what they are, so a track that starts or fades at OFF comes back
+right.
+
+The villagers' voices have a reverb of their own, which the game adds past the
+level, from the title's FX LEVEL too: at a low level they were mostly echo. It
+goes down with the level now, and at 7 nothing changes.
 
 ## START menu pages
 
@@ -249,8 +279,8 @@ included, with the disc's option until a save is loaded and the save's after.
   (6 and 2 in the first two). EU and US have them at the same offsets, and JP
   and FUComplete likewise.
 - The blob gets each site's address and which button the disc has in it
-  (`rf_swap_sites`, about 1.4 KB: a file's first address, then two bytes a
-  site). On the pad hook, every frame before the game reads the pad, it
+  (`rf_swap_sites`, about 3.7 KB: a file's first address, three bytes a site,
+  the disc's words, and the branch before each site in a delay slot). On the pad hook, every frame before the game reads the pad, it
   writes each with its bits traded while this is on, and the disc's button
   while it's off, then writes back the data cache and drops the code cache.
   An overlay loaded again has the disc's words, and gets traded on the next
@@ -258,6 +288,19 @@ included, with the disc's option until a save is loaded and the save's after.
   at least three in four tests (`andi` and the like, with one of the bits) is
   another overlay's code, and is left alone, as is a single site another
   feature changed.
+- PPSSPP before 2.0 (to 1.20.4) needs more than the words traded and
+  `sceKernelIcacheInvalidateAll`, the only call the game has for it: it drops
+  just the compiled blocks whose words changed, and doesn't count a block's
+  last delay slot among them (its `originalSize` leaves it out). 282 of the
+  sites are in one, such as the START menus' own back (EU 0x08834C70, after a
+  `beqzl`), Status's and Reference's. A screen opened before the setting was
+  switched kept the disc's button: Status couldn't be left, and Reference only
+  with START (seen on EU and US). So after a trade the blob also changes the
+  branch before each of those, drops the code, puts the branch back and drops
+  it again. The branch may itself be hidden under PPSSPP's own word for a
+  block's start (an emuhack), so the table has it. Seen on PPSSPP's JIT from
+  before that change, EU and US: every screen of the village's START menu but
+  Save game opens and backs out after switching on, and after switching off again.
 - Whetstone's own menus test the confirm and back masks the patches found on
   the disc; they trade them through `rf_swap_mask` (`blob/runtime.c`), and choose
   their icons by the disc's, which the texture trades (below). Its controls
@@ -280,6 +323,8 @@ included, with the disc's option until a save is loaded and the save's after.
   (`rf_save_data()` is 0) it follows the disc's option, and the title menu,
   Options, Download and Install, which are all before the save, swap with it.
   The save's choice takes over when it loads.
+  The first pass after each load checks every loaded file even with it off: the
+  EBOOT may still have the words traded for the character played before.
 
 ## Colour-blind mode
 

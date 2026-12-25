@@ -5,6 +5,7 @@
 /* The zenny an offer adds: a percent of the rank's pay for the quest's stars. */
 static u32 bonus(u8 *q, const rf_offer *o) {
   (void)q; /* its reward as the window opened (`pays`): sealing adds to it, and the window stays a moment */
+  if (o->hosts) return o->zenny;
   const u32 g = penalty[o->penalty].weight < JACKPOT_WEIGHT ? grade(o->penalty) : 0;
   const u32 base = pays > 0 ? (u32)pays : 0;
   const int big = o->reward == R_JACKPOT;
@@ -261,8 +262,8 @@ static void forget(void) {
   jackpot_penalty = jackpot_base = reward_seen = carts = 0;
   bleed = brawl_far = brawl_fight = 0;
   thirst = thirst_ticks = thirst_owed = 0;
-  unblind();
-  blind = 0;
+  hud_back();
+  instinct = 0;
   thirst_clock = -1;
   capture_only = 0;
   seen_alive = 0;
@@ -318,8 +319,9 @@ static u32 jackpot_piece(u32 k) {
 
 /*
  * The jackpot `p`, offer `k` (the last): at its own odds a piece above the
- * quest's stars (jackpot_piece), else a rare item no other offer gives, from
- * the rank's hardest grade (a gathering quest's own, from the one below
+ * quest's stars (jackpot_piece; never on a slaying of small monsters, too
+ * easy for one: a Dark Spear for 20 Genprey), else a rare item no other
+ * offer gives, from the rank's hardest grade (a gathering quest's own, from the one below
  * where it has none there); and many times the rank's pay for its stars (bonus()).
  */
 static rf_offer draw_jackpot(u32 k, u32 p) {
@@ -332,7 +334,7 @@ static rf_offer draw_jackpot(u32 k, u32 p) {
     if (v != NONE) o.value = (u16)v;
     return o;
   }
-  if (random(100) < jackpots[p - FIRST_JACKPOT].piece) {
+  if (!slaying && random(100) < jackpots[p - FIRST_JACKPOT].piece) {
     const u32 v = jackpot_piece(k);
     if (v != NONE) {
       o.value = (u16)v;
@@ -526,6 +528,7 @@ static void new_quest(u8 *q, u8 *header) {
     redraws = 0;
     /* What's left fits the vote's 32 bits: the bits above are offline penalties', cleared above. */
     vote = rf_vote_begin(*(u16 *)(header + QFILE_ID), eligible ? RF_VOTE_ELIGIBLE : 0, (u32)kinds);
+    deal_seen = deal_wait = deal_mine = 0;
     state = VOTING;
     return;
   }
@@ -536,7 +539,8 @@ static void new_quest(u8 *q, u8 *header) {
 
 /*
  * The penalties' draw: from the party's seed online (`deal`, the same on
- * every disc), else from the hunter's own. The rewards are always the hunter's own.
+ * every disc), else from the hunter's own. The rewards are always drawn from
+ * the hunter's own; online, a guest's then give way to the host's (pact-share.c).
  */
 static u32 deal_random(u32 n) {
   if (!voted) return random(n);

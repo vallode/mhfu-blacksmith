@@ -47,23 +47,38 @@ test("a refused block is an unused record, address 0, with an old size", () => {
   assert.equal(refusedAlloc(records([20, 0x09200000, 64], [-1, 0, 64])), true);
 });
 
-/** Just enough memory for `look` to reach the arena and stop there. */
-function fake(freeUnits: number[], refused: boolean): Psp {
+/**
+ * Just enough memory for `look` to reach the arena and stop there: a block
+ * before each of `freeUnits`, of which 0 isn't in the free list, then the
+ * armor cache's bytes.
+ */
+function fake(freeUnits: number[], refused: boolean, cache = 0): Psp {
   const heap = 0x09133a90;
   const block = (k: number) => 0x09200000 + 0x100 * k;
   const read = async (address: number, size: number) => {
     const out = Buffer.alloc(size);
     if (address === 0x09a06a54) out.writeUInt32LE(heap, 0x09a0b540 - address);
     const k = freeUnits.findIndex((_, i) => block(i) === address);
+    const nextFree = (from: number) => {
+      const next = freeUnits.findIndex((units, i) => i >= from && units > 0);
+      return next < 0 ? 0 : block(next);
+    };
+    if (address === heap) {
+      const last = freeUnits.length - 1;
+      out.writeUInt32LE(block(last) + 0x100 + freeUnits[last]! * 16 + cache - block(0), 0);
+      out.writeUInt32LE(block(0), 4);
+      out.writeUInt32LE(nextFree(0), 0x10);
+    }
     if (k >= 0) {
-      out.writeUInt32LE(k + 1 < freeUnits.length ? block(k + 1) : 0, 8);
+      out.writeUInt32LE(k + 1 < freeUnits.length ? block(k + 1) : 0, 0);
+      out.writeUInt32LE(nextFree(k + 1), 8);
+      out.writeUInt32LE(0x10, 0x10);
       out.writeUInt32LE(freeUnits[k]!, 0x14);
     }
     if (address === heap + 0x83c030 && refused) records([-1, 0, 64]).copy(out);
     return out;
   };
-  const u32 = async () => block(0);
-  return { us: 0, read, u32, badDrawing: () => null } as unknown as Psp;
+  return { us: 0, read, badDrawing: () => null } as unknown as Psp;
 }
 
 test("look gives the largest free block, or -1 once a block is refused", async () => {
@@ -72,4 +87,13 @@ test("look gives the largest free block, or -1 once a block is refused", async (
   assert.equal((await look(fake([16], true), 0)).arenaFree, -1);
   // With more room than any block takes, the records aren't read.
   assert.equal((await look(fake([0x20000], true), 0)).arenaFree, 0x200000);
+});
+
+test("the ghosts' armor cache counts as free: the game gets it back when it needs it", async () => {
+  const cache = 0x100000;
+  assert.equal((await look(fake([16, 0x100], false, cache), 0)).arenaFree, cache + 0x1000);
+  // With nothing else free after the last block, which isn't in the free list then.
+  assert.equal((await look(fake([16, 0, 0], false, cache), 0)).arenaFree, cache);
+  assert.equal((await look(fake([0], false, cache), 0)).arenaFree, cache);
+  assert.equal((await look(fake([16, 0], false), 0)).arenaFree, 256);
 });

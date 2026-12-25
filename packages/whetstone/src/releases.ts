@@ -35,6 +35,315 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.24.3",
+    savesCarryOver: true,
+    changes: [
+      {
+        kind: "fix",
+        text: "FUComplete: the Gathering Hall's Event Quest board lists all of its quests again, not just two.",
+      },
+      { kind: "fix", text: "Weapon Tree: buttons no longer stop working on opening it" },
+    ],
+  },
+  {
+    version: "2026.12.24.2",
+    savesCarryOver: true,
+    changes: [
+      {
+        kind: "feature",
+        text: "Download bonuses: everything the game's Bonus downloads gave is now unlocked.",
+      },
+      {
+        kind: "feature",
+        text: "Village hunters: a new setting under START, Whetstone, Online shows other hunters in Pokke Village as ghosts or as normal, solid hunters",
+      },
+      {
+        kind: "feature",
+        text: "Wall transparency: a new Camera setting for how see-through walls are with Through walls on, from 0 to 100%.",
+      },
+      { kind: "fix", text: "Welcome window: it shows again on a save's first load" },
+      {
+        kind: "fix",
+        text: "New release notice: the window shows again, for a release that comes out while you're online",
+      },
+      {
+        kind: "fix",
+        text: "Saving: works again after loading a savestate or when another PPSSPP has saved to the same folder, replacing that hunter's save",
+      },
+      {
+        kind: "fix",
+        text: "Monster wounds: shadows, dust and blood no longer turn pixelated while a wounded monster is in view",
+      },
+    ],
+  },
+  {
+    version: "2026.12.24",
+    savesCarryOver: true,
+    changes: [
+      {
+        kind: "feature",
+        text: "Buff timers: a buff's icon by your name now drains and flashes as it runs out. Holding L shows every buff you have.",
+      },
+      {
+        kind: "feature",
+        text: "Download quests: the Event and Challenge Quests are available now.",
+      },
+      {
+        kind: "feature",
+        text: "Share Hunt Stats: turn it on under Online to put your hunts on the leaderboards.",
+      },
+      {
+        kind: "feature",
+        text: "Weapon tree: SELECT in a weapon's info now shows the weapon render.",
+      },
+      {
+        kind: "feature",
+        text: "Wishlist: at the smithy you can now make weapons directly from the wishlist.",
+      },
+      {
+        kind: "change",
+        text: "60 FPS: now runs the PSP's clock at 333 MHz instead of 222 while on, for more room in busy fights.",
+      },
+      {
+        kind: "change",
+        text: "Guild perks: they now take far less of each frame's time on a quest = more fps.",
+      },
+      {
+        kind: "change",
+        text: "Hunter's Pact: online, every hunter now gets the rewards the host's cards show.",
+      },
+      {
+        kind: "change",
+        text: "Guild perk: Your Terms online now works only for the host, and changes the card for every hunter.",
+      },
+      {
+        kind: "change",
+        text: "Online: many more hunters in Pokke Village are drawn in their own armor at once.",
+      },
+      { kind: "change", text: "Weapon tree: START's Pin is now named Favorite." },
+      {
+        kind: "change",
+        text: "Wishlist: the list now turns pages, not scrolls.",
+      },
+      { kind: "change", text: "Wishlist: now asks before removing an entry." },
+      {
+        kind: "change",
+        text: "Wishlist: a weapon to improve is only READY when what it improves from is in the box.",
+      },
+      {
+        kind: "fix",
+        text: "60 FPS: the game slows down less in a village full of other hunters.",
+      },
+      {
+        kind: "fix",
+        text: "Hall equipment: online, a quest no longer crashes as it loads when a hunter on an older Whetstone release changed weapon in the Gathering Hall.",
+      },
+      {
+        kind: "fix",
+        text: "Hunt Statistics: a hunter online on another Whetstone release now has a column.",
+      },
+      {
+        kind: "fix",
+        text: "Minimap: shows again on older PPSSPP versions, such as 1.20.4 and earlier.",
+      },
+      {
+        kind: "fix",
+        text: "Online: saving in the village or at the bed while Online connects no longer hangs on Saving.",
+      },
+      {
+        kind: "fix",
+        text: "Hunter's Pact: walking into the Desert's Felyne and Melynx den no longer crashes on quests that could offer an Added monster, whether you took the pact or not.",
+      },
+      { kind: "fix", text: "Pact: Soullink's faint now happens while you're blocking too." },
+      {
+        kind: "fix",
+        text: "Item pouch: exchanging items between far-apart pages in town no longer moves the wrong item or cancels.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perks: Sighting's 10 seconds wait until the Hunter's Pact window closes, even online when the game isn't paused.",
+      },
+      {
+        kind: "fix",
+        text: "Swap X and O: back works in Status, Reference and every other menu after switching in game, on PPSSPP 1.20.4 and older.",
+      },
+      {
+        kind: "fix",
+        text: "Swap X and O: a character with it off keeps the usual buttons after one with it on is played.",
+      },
+      {
+        kind: "fix",
+        text: "Weapon Tree: bowguns no longer show improvements they don't have, which could crash the game.",
+      },
+      {
+        kind: "fix",
+        text: "Weapon Tree: a recipe chosen with △ no longer shows on the next weapon when the list changes.",
+      },
+      {
+        kind: "fix",
+        text: "Wishlist: a bowgun's levels and parts in Improve Weapon can no longer be pinned, as an entry that could never be ready.",
+      },
+      {
+        kind: "fix",
+        text: "Wishlist: holding up or down now goes on through the list from the START menu too.",
+      },
+      {
+        kind: "fix",
+        text: "Wishlist: its row is still on the smithy's menu after backing out of Decorations.",
+      },
+      {
+        kind: "fix",
+        text: "Create Armor: pinning a piece and then answering No no longer moves the cursor to another piece, or crashes the game.",
+      },
+      {
+        kind: "fix",
+        text: "Weapon tree: choosing a weapon to improve now names the weapon it needs, when you have its materials but not that weapon.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.23.2",
+    savesCarryOver: true,
+    changes: [
+      {
+        kind: "feature",
+        text: "Online: now offers to set PPSSPP up for you when its settings are what's missing.",
+      },
+      {
+        kind: "fix",
+        text: "Other hunters in Pokke Village: the one you stand beside keeps their armor on.",
+      },
+      {
+        kind: "fix",
+        text: "Pokke Village: the game no longer freezes when several other hunters are about.",
+      },
+      { kind: "fix", text: "Poogie: petting it in the Gathering Hall now plays its music." },
+      {
+        kind: "fix",
+        text: "Poogie: walks up to your hand for a pet again when it was lying down.",
+      },
+      {
+        kind: "fix",
+        text: "Poogie: after a pet goes wrong in the Gathering Hall, it leaves by the door, and no longer runs on the spot when something is in its way.",
+      },
+    ],
+  },
+  {
+    version: "2026.12.23",
+    savesCarryOver: true,
+    changes: [
+      { kind: "feature", text: "Hunt Statistics: elite monsters slain or captured are counted." },
+      {
+        kind: "feature",
+        text: "Item List: START → Reference now shows where every item comes from, with drop rates, and what it makes. Early design.",
+      },
+      {
+        kind: "feature",
+        text: "Online: the row says NO RELAY when PPSSPP's relay is off or blocked, with how to turn it on. Link to Discord says so too.",
+      },
+      {
+        kind: "feature",
+        text: "Poogie follows: Poogie comes along round Pokke Village and into the Gathering Hall.",
+      },
+      {
+        kind: "feature",
+        text: "Siege monsters: Lao-Shan Lung and Shen Gaoren now walk up to twice as fast through the Fortress while no hunter is in their area.",
+      },
+      {
+        kind: "feature",
+        text: "Sleeping monsters: stray hits no longer wake a monster just put to sleep.",
+      },
+      {
+        kind: "feature",
+        text: "Sound volume: the music's and the sound effects' volumes can be changed in game, in the new Sound tab under START → Whetstone.",
+      },
+      {
+        kind: "feature",
+        text: "Wishlist: pin up to 32 weapons, armor pieces and decorations with START at the smithy, sort and filter wishlisted gear there, check per-item or combined materials from the smithy or START menu, and see hunt pickup toasts and Quest Reward star marks. Early design.",
+      },
+      { kind: "change", text: "Pact: the hidden-HUD pact is now called Instinct." },
+      {
+        kind: "change",
+        text: "Pact: the time limit pacts are no longer offered on siege quests (the Fortress, Tower 2, Lao-Shan Lung, Shen Gaoren and Yama Tsukami).",
+      },
+      {
+        kind: "change",
+        text: "Online: the help for REFUSED and RETRYING now says to close the game and set PPSSPP's packet relay to Yes.",
+      },
+      {
+        kind: "change",
+        text: "Hunter's Pact: jackpots on small monster slaying quests no longer pay equipment, only zenny and items.",
+      },
+      {
+        kind: "change",
+        text: "Through walls: what's between the camera and your hunter is now see-through.",
+      },
+      {
+        kind: "change",
+        text: "Siege monsters: Lao-Shan Lung and Shen Gaoren can now be slain in any area, no longer only the Fortress's last.",
+      },
+      { kind: "change", text: "Wardrobe: slots increased from 8 to 32." },
+      {
+        kind: "fix",
+        text: "60 FPS: still screens, such as the Base Camp's before a hunt, no longer drop to 30.",
+      },
+      {
+        kind: "fix",
+        text: "60 FPS: the title screen and character select now run at 60, by the character last saved.",
+      },
+      {
+        kind: "fix",
+        text: "60 FPS: the Volcano's lava no longer flickers across the floor as the camera turns.",
+      },
+      {
+        kind: "fix",
+        text: "FUComplete: smaller Minimap scale no longer draws the map full size and cut off at the screen's edge.",
+      },
+      {
+        kind: "fix",
+        text: "Online: a weapon or armor changed at the Gathering Hall's Item Box actually works.",
+      },
+      {
+        kind: "fix",
+        text: "Online: PPSSPP can fast-forward on village quests again. Online pauses when you leave on one and joins again back in the village.",
+      },
+      { kind: "fix", text: "Online: the smithy and shop preview the weapon you picked again." },
+      {
+        kind: "fix",
+        text: "Online: other hunters in the village show again, wearing their equipment, not only their name.",
+      },
+      {
+        kind: "fix",
+        text: "START menu: going back from the Whetstone window can no longer crash the game.",
+      },
+      { kind: "fix", text: "Monster health: its help text fits its window in the Whetstone menu." },
+      {
+        kind: "fix",
+        text: "Monster health: online, the gauge now goes to the monster you hit, whoever hosts.",
+      },
+      {
+        kind: "fix",
+        text: "Damage numbers: online, your hits on large monsters now always show, whoever hosts.",
+      },
+      {
+        kind: "fix",
+        text: "Hunt Statistics: online, your hits on large monsters now always count, whoever hosts.",
+      },
+      {
+        kind: "fix",
+        text: "Saves: loading and saving now work on a PSP and a PS Vita, where they failed with error 80110308. Saves from PPSSPP keep working.",
+      },
+      {
+        kind: "fix",
+        text: "Sharpness edge: the blade's white edge no longer peeks past the bar at 50% HUD size.",
+      },
+      {
+        kind: "fix",
+        text: "Effects volume: villagers' voices no longer turn to echo when it's turned down. Their reverb goes down with it.",
+      },
+    ],
+  },
+  {
     version: "2026.12.22",
     savesCarryOver: true,
     intro:

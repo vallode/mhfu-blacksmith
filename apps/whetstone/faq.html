@@ -40,9 +40,17 @@
           four.
         </p>
 
+        <h4 class="question" id="fucomplete">Does Whetstone include FUComplete?</h4>
+        <p class="answer">
+          No. FUComplete's changes are only there if the disc you give Whetstone already has them,
+          so patch FUComplete first, then choose that disc. The exception is its Hunting Horn
+          rework, which Whetstone puts on every disc.
+        </p>
+
         <h4 class="question" id="update">Can I update a disc Whetstone made?</h4>
         <p class="answer">
           Yes. Choose the disc an earlier Whetstone made and it's updated to the newest release.
+          Your save is safe: it isn't on the disc, so updating doesn't touch it.
         </p>
 
         <h4 class="question" id="upload">Is my disc uploaded anywhere?</h4>
@@ -69,17 +77,23 @@
         <h4 class="question" id="save">What happens to my save?</h4>
         <p class="answer">
           Your old save isn't touched: Whetstone keeps its own, so you begin with a new hunter. To
-          bring your old one over, copy the files from the game's save folder in
-          <b>PSP/SAVEDATA</b> (<b>ULES01213</b>, <b>ULUS10391</b> or <b>ULJM05500</b>) into
-          Whetstone's: <b>WHSTONE_EU</b>, <b>WHSTONE_US</b>, <b>WHSTONE_JP</b> or
-          <b>WHSTONE_FUC</b>, after your disc.
+          bring your old one over, copy the files from its folder in <b>PSP/SAVEDATA</b> into
+          Whetstone's folder for your disc (make the folder if it isn't there yet):
         </p>
+        <ul class="answer">
+          <li>EU: from <b>ULES01213</b> to <b>WHSTONE_EU</b></li>
+          <li>US: from <b>ULUS10391</b> to <b>WHSTONE_US</b></li>
+          <li>JP: from <b>ULJM05500</b> to <b>WHSTONE_JP</b></li>
+          <li>FUComplete: from <b>ULUS10391</b> or <b>ULES01213</b> to <b>WHSTONE_FUC</b></li>
+        </ul>
 
         <h4 class="question" id="updates">Will my save work in the next release?</h4>
         <p class="answer">
-          We'll try to keep it working, but it's a beta, so we can't promise it.
-          <b>Back up your Whetstone save folder</b> before you update. The
-          <a href="patch-notes.html">patch notes</a> say when a release needs a new save.
+          Yes, your save is safe to carry over to a new version: patch or update your disc and load
+          your game as usual. If a release ever needs a new save, its
+          <a href="patch-notes.html">patch notes</a> will say so. Whetstone is in beta, so a backup
+          of your save folder is still a good idea. PPSSPP savestates don't carry over, so save in
+          game before you update.
         </p>
 
         <h4 class="question" id="in-game">Can I change settings once I'm playing?</h4>
@@ -89,13 +103,44 @@
           written into the disc, so changing those means patching a new one.
         </p>
 
+        <h4 class="question" id="config">Do my FUComplete settings still work?</h4>
+        <p class="answer">
+          Whetstone doesn't change FUComplete's <b>CONFIG.BIN</b>, the file FUCTool writes your
+          settings to. Two things work differently: the Hunting Horn rework is on even if it's off
+          there, and choosing a <b>Starting tilt</b> in the START menu replaces FUComplete's
+          vertical camera setting.
+        </p>
+
+        <h4 class="question" id="textures">Do HD texture packs work?</h4>
+        <p class="answer">
+          Yes, in PPSSPP, but a Whetstone disc has its own game ID, so put the pack in
+          <b>PSP/TEXTURES/WHST00001</b>. A few things Whetstone redraws, such as parts of the HUD,
+          stay in their original resolution.
+        </p>
+
+        <h4 class="question" id="night">Why does Pokke Village look wrong at night?</h4>
+        <p class="answer">
+          A texture pack's village textures are daytime ones, and they cover Whetstone's night. Turn
+          off the pack's village map textures, or set <b>Nighttime</b> to <b>DAY</b> in the START
+          menu's Whetstone window.
+        </p>
+
         <h4 class="question" id="friends">Can I play with friends?</h4>
         <p class="answer">
-          Yes, in PPSSPP 1.20 or later. In Settings › Networking, turn networking on and add
-          <b>adhoc.vallode.com</b> as the ad hoc server with <b>Relay server mode</b> ticked. In
-          game, turn <b>Online</b> on in the START menu's Whetstone window to see other hunters in
-          Pokke Village, or go to the Online Gathering Hall. Find people to hunt with on the
+          Yes, in PPSSPP 1.20 or later. With the game closed, in Settings › Networking, turn
+          networking on, set the ad hoc server to <b>adhoc.vallode.com</b> and set
+          <b>Try to use server-provided packet relay</b> to <b>Yes</b>. In game, turn
+          <b>Online</b> on in the START menu's Whetstone window to see other hunters in Pokke
+          Village, or go to the Online Gathering Hall. Find people to hunt with on the
           <a href="link">Discord server</a>.
+        </p>
+
+        <h4 class="question" id="relay">Why is PPSSPP's packet relay setting greyed out?</h4>
+        <p class="answer">
+          PPSSPP locks it while a game runs. Save, then exit to PPSSPP's game list and change it
+          there. If the game has its own settings (a gear on its icon), hold the icon, or
+          right-click it, and change it in <b>Game Settings</b> instead: the main settings don't
+          reach that game.
         </p>
       </section>
 

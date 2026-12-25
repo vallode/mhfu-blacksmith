@@ -613,9 +613,15 @@ test("a window past fewer slots loads where it was, and what's past the pouch co
   assert.deepEqual(pItems(g), range(100, 24));
 });
 
-test("the START menu's Combine has the window at 0 and the bounds at the slots while it runs", () => {
+test("the START menu's Items and Combine have the window at 0 and the bounds at the slots", () => {
+  for (const entry of [0, 1]) {
+    startEntry(entry);
+  }
+});
+
+function startEntry(entry: number) {
   const g = town();
-  const runCombine = (cursor = 1) => {
+  const run = (cursor = entry) => {
     g.cpu.setU32(MENU, HUD);
     g.cpu.setU32(MENU + 4, cursor);
     g.cpu.setU32(MENU + 24, RF.RF_MENU_VILLAGE! * 4 + RF.RF_MENU_RUN!);
@@ -626,25 +632,25 @@ test("the START menu's Combine has the window at 0 and the bounds at the slots w
   g.header(2);
   g.pad(RIGHT);
   g.pad(0);
-  runCombine();
+  run();
   g.pad(0);
   assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(0), "the window at 0");
   for (const { at, game } of EBOOT) {
     assert.notEqual(g.cpu.u32(at) >>> 0, game >>> 0, `0x${at.toString(16)} at the slots`);
   }
   // No paging or seeking meanwhile: the game's list pages through the slots itself.
-  runCombine();
+  run();
   g.header(2);
   assert.equal(g.pad(RIGHT), RIGHT);
   g.ask(ROOM_FN, 230);
   assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(0));
   // Another entry, or none: back to the game's bounds.
-  runCombine(0);
+  run(2);
   g.pad(0);
   for (const { at, game } of EBOOT) {
     if ((game & 0xffff) !== 3) assert.equal(g.cpu.u32(at) >>> 0, game >>> 0);
   }
-});
+}
 
 test("Take Out's box slot moves the window to its item, or a free slot", () => {
   const g = town(); // P 100 to 123, W 24 to 31 hold 224 to 231

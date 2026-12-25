@@ -64,6 +64,16 @@ const CHUNK_WALL_MS = 30_000;
  */
 const MISSED_STOP = "Core_Break(cpu.runUntilTime) only works";
 const MISSED_US = 15e6;
+/**
+ * How often the log is looked at for it. With nothing drawn the game runs at
+ * 150 times its speed or more: 100 ms between looks took it past MISSED_US.
+ */
+const MISSED_LOOK_MS = 5;
+
+/** Where to stop after a stop dropped at `target`, noticed at `now`: always whole steps later. */
+export function afterMissedStop(target: number, now: number): number {
+  return target + MISSED_US * Math.max(1, Math.floor((now - target) / MISSED_US) + 1);
+}
 
 export interface PspOptions {
   iso: string;
@@ -96,6 +106,9 @@ export interface CrashInfo {
   ra: number | null;
 }
 
+/** How much of a part of a log is in the next too, so that a line cut in two is whole in one. */
+const OVERLAP = 4096;
+
 /** A log from byte `from` on, 16 MB at most: whole, a long one is too big for a string. */
 function logPart(file: string, from: number): string {
   const fd = openSync(file, "r");
@@ -125,6 +138,19 @@ export function findCrash(log: string): CrashInfo | null {
     pc: hex(/(?:PC approximate\)=|last known pc |from PC |\bPC[ =:]+)([0-9a-f]{8})/i),
     ra: hex(/\bRA[ =:]+([0-9a-f]{8})/i),
   };
+}
+
+/** The first crash in a whole log, however long, looked for a part at a time. */
+export function crashIn(file: string): CrashInfo | null {
+  const size = statSync(file).size;
+  for (let from = 0; from < size; from += (1 << 24) - OVERLAP) {
+    const part = logPart(file, from);
+    // A line cut short here is whole in the next part.
+    const last = from + (1 << 24) >= size;
+    const crash = findCrash(last ? part : part.slice(0, part.lastIndexOf("\n")));
+    if (crash) return crash;
+  }
+  return null;
 }
 
 /** The first bad address the game gave the graphics chip, in a part of a log. */
@@ -316,13 +342,12 @@ export class Psp {
     const stopped = this.stepping().then(() => void (done = true));
     this.send("cpu.runUntilTime", { us: target });
     while (!done) {
-      await Promise.race([stopped, sleep(100)]);
+      await Promise.race([stopped, sleep(MISSED_LOOK_MS)]);
       if (done || !logPart(this.logFile, from).includes(MISSED_STOP)) continue;
       // The stop's timer is still waiting for this one: halting answers it.
       await this.stop(stopped);
       const now = Number((await this.request("cpu.status")).us);
-      if (now >= target + MISSED_US) throw new PspHung("ran away past a dropped stop");
-      return this.until(target + MISSED_US);
+      return this.until(afterMissedStop(target, now));
     }
     this.us = target;
   }
@@ -351,6 +376,15 @@ export class Psp {
 
   async u32(address: number): Promise<number> {
     return (await this.read(address, 4)).readUInt32LE(0);
+  }
+
+  /** The program counter and return address the game stopped at. */
+  async where(): Promise<{ pc: number; ra: number }> {
+    const [pc, ra] = await Promise.all([
+      this.request("cpu.getReg", { name: "pc" }),
+      this.request("cpu.getReg", { name: "ra" }),
+    ]);
+    return { pc: Number(pc.uintValue), ra: Number(ra.uintValue) };
   }
 
   async write(address: number, data: Buffer): Promise<void> {

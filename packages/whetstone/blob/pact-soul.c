@@ -26,7 +26,12 @@
 #define SOUL_FULL RF_SOUL_FULL
 #define SOUL_MEMBERS (1 + COMRADE_SLOTS) /* the hunter, then the Comrades' slots */
 #define SOUL_UNSEEN -1                   /* a member's health not yet set by the link */
-#define SOUL_REACTION 1                  /* the hit's reaction: a stagger's, as the game's own weakest */
+/*
+ * The hit's reaction: one of the two the game's block check (EU 0x09A6C868) never blocks. A
+ * blocked hit skips the game's look at the health, so a hunter blocking as the whole ran out
+ * was left standing at 0. In the air it's a fall like any other, and the faint is on landing.
+ */
+#define SOUL_REACTION 0xe
 
 static s32 soul_pool;  /* offline: the whole, 0 to SOUL_FULL */
 static u8 soul_down;   /* the hunter is down (fainting or carted): the link waits for them */

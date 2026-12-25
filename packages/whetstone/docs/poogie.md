@@ -102,3 +102,88 @@ How Whetstone does it:
   starts at least that high, to try the island without the hunts.
 
 Not yet tried in game.
+
+## Poogie follows
+
+`poogie.follow` (on). Once you've met, Poogie comes along when you go into
+Pokke Village or the Gathering Hall, from your house, the farm, a quest or
+anywhere else. It trots after you, lies down when you stop, and can be petted
+there with the talk button as at home, with the same outcomes: a happy pet
+brings its luck, a pet let go too soon can be tried again, and a tumble sends
+it off until your next hunt: it runs for home, or in the hall for the door, and
+is gone from sight there, or sooner if something stands in its way. There's still one happy pet a hunt; after it,
+Poogie keeps following. When someone else to talk to is in reach, the button
+talks to them. At home nothing changes.
+
+What the game does (`lobby_task`, EU addresses; the code is the same on US, JP
+and FUC, elsewhere):
+
+- Each town stage has a table of NPCs, 0x18 bytes a row: ID, place in the
+  table, kind, facing, size and a script. Six pointers (0x09B0AD68) and six
+  counts (0x09B0AD80) are for the House, the village, the kitchen, the farm,
+  the hall and stage 0x11. The spawner asks `spawns(npcs, index, stage)`
+  (0x09ADC478) of each row.
+- Poogie, NPC 0x1D, has a row in the House and one in the village, the last
+  of 16. Event flag 0x1D says the hunter has met it. From then on it spawns in
+  the village only when happy from a pet: the town object's `+0x1C` is 0 content,
+  1 sulking, 2 happy, 3 a tumble just now. So the game's own Poogie follows
+  you out after a happy pet, but can't be petted there. Its model is loaded in
+  every town stage, the hall's too.
+- A script is a list of waypoints, 20 bytes each: a place, an action and how
+  long. Action 0x8D follows the hunter, 0x86 lies down and gets up to follow
+  when the hunter is over 130 away. In the village, a Poogie over 5,000 away
+  starts again from the house's door. A happy Poogie's script (the pointer at
+  0x09B09C3C) follows from there.
+- The search for whom the hunter can talk to (0x09A79A60) offers each NPC to
+  `consider(town, hunter, unit, &found, facing)` (0x09A79DF0) in the table's
+  order. In the House and the village it passes over a Poogie that isn't
+  content (0x09A79C00) before it asks.
+- After a pet let go too soon, Poogie walks to its script's place before it
+  does the script's action. After a tumble it runs home in the village, waypoint
+  by waypoint (action 0x8B). Elsewhere it aims at the door once and runs
+  straight on for 700 frames (0x8A), then stands: right for the House, but in
+  the hall tables and walls hold it, and it runs on the spot.
+- Lying down (0x86) sets bit 0x20000 of the unit's `+0x288`, which holds it
+  still, and getting up clears it. At home Poogie never lies like that, so a pet
+  (action 0x64: it turns, walks up to the hand, is petted) doesn't clear it.
+- A pet's music is tracks 0x18EC while you pet, then 0x18ED happy or 0x18F4 too
+  short, on the second music channel. As it starts, the village alone turns its
+  own music down to 50 (0x09AACD7C); every stage puts it back after. A tumble's
+  0x18EA is loaded in every stage.
+- A stage's tracks are loaded ahead by 0x09A78B38, from a table (0x09B03D18)
+  with a slot layout and a list of (slot, track) pairs for each stage. The
+  hall's list doesn't have those three, so a pet there was silent. The layouts
+  (in the EBOOT, 0x089AC1A8) are 21 slot sizes each; the hall's uses eight.
+
+How Whetstone does it (`src/patches/poogie-follow.ts`,
+`blob/poogie-follow.c`), on hook 8's calls of those two functions:
+
+- Poogie spawns in the village and the hall when it's met and content or
+  happy, with a script of the blob's that starts at the hunter's side and
+  rests. Its place is kept at Poogie's own while it's about, so a pet let go
+  too soon doesn't have it walk off.
+- The hall's table has no room for a ninth row. Its count on the disc is one
+  more, and when the hall's first row is asked of, its rows are copied into the
+  blob with Poogie's after them and the table's pointer moved there. The
+  village's code is read again after each quest, so this is done again then.
+- The search's check for the village is for the House instead on the disc, so
+  `consider` is asked of Poogie every frame in the village and the hall. After a
+  tumble that's where the blob watches it: in the hall it gets a script to the
+  door, and there, or once it has come less than 60 in 30 frames, in the
+  village too, it fades out and is put beyond the walls.
+- A pet's start turns the stage's music down (0x09AACDA4), and on that call the
+  blob lets a Poogie that was lying down move again. Without it, it never came
+  up to the hand, nor ran off after a tumble.
+- As the hall's tracks load, the blob gives it a list with the village's three
+  after its own eight. Their slots' sizes are on the disc, the same as the
+  village's; the hall's still end well before the village's do. FUComplete
+  keeps its 38 Event Quests on the end of the hall's music file (JP 6594,
+  0x1A6800 bytes in a slot of 0x156800; the board reads them there, at
+  0x08CD3EC0), so the hall's own slots are first made as big as their files:
+  until 2026.12.24.2 the pet's tracks went over the quests from the second
+  on, and the board listed two. The music is
+  turned down everywhere but in the House, where it's low already.
+- Poogie is last in both tables, so by its turn in the search `found` says
+  whether anyone else is in reach.
+
+Only you see your Poogie: in an online hall each player has their own.

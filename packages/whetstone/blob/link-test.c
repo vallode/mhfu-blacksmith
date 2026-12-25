@@ -12,7 +12,8 @@ static const char name[] = "rf";
 __attribute__((noinline)) static u32 helper(u32 x) { return x * 3 + table[x & 1]; }
 u32 (*const pick)(u32) = helper;
 
-void rf_init(u32 reason, u8 *save, u8 *blob) {
+void rf_init(u32 reason, u8 *save, u8 *blob, u32 *kept) {
+  (void)kept;
   (void)blob;
   calls++;
   *(u32 *)(save + 0x10) = pick(reason) + (u8)name[1] + calls;

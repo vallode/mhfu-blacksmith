@@ -137,7 +137,8 @@ Notables are larger seals, keystones larger still. A perk that isn't in
 yet shows "Not in yet" and can't be bought; every perk is in now. The rest:
 
 The Bestiary: a monster's Sighting puts its icon on the map, in any area, for
-the quest's first 10 seconds, as Psychoserum would, and Tracks for the whole
+the quest's first 10 seconds (after the Hunter's Pact window closes, even online
+when the game isn't paused), as Psychoserum would, and Tracks for the whole
 quest. Its
 Captor pulses its map icon when it can be captured, exactly when Capture
 Guru would. Its Nerve keeps its roars, wind pressure and tremors from
@@ -385,20 +386,20 @@ without the pact has no way to them. Its head, Hunter's Pact, has no gate;
 the rest want pact marks, kept pacts by their weight (easy 1, medium 2,
 hard 3, a jackpot 6), and some jackpots kept too:
 
-| Perk          | Gate                   | Effect                                                   |
-| ------------- | ---------------------- | -------------------------------------------------------- |
-| Hunter's Pact |                        | zenny a pact pays a quarter higher, not a jackpot's      |
-| Lucky Star    | 10 marks               | jackpots one window in 8, not 10                         |
-| Four-Leaf     | 200 marks, 3 jackpots  | jackpots one window in 6                                 |
-| Second Wind   | 350 marks, 5 jackpots  | a jackpot outlasts the first faint; its speed bonus goes |
-| Fate's Favour | 600 marks, 10 jackpots | a jackpot in every window with a large monster           |
-| Heavy Haul    | 10 marks               | an item pact or jackpot gives one more                   |
-| Deep Pockets  | 100 marks              | more quest rewards draw one more                         |
-| Armory        | 200 marks              | pacts pay a weapon or armor piece more often             |
-| Master's Due  | 600 marks              | every pact pays a grade up, a hard one twice over        |
-| Second Look   | 10 marks               | □ draws the chosen card again, once a quest              |
-| Gambler's Eye | 200 marks, 1 jackpot   | a card drawn again can be a jackpot                      |
-| Your Terms    | 500 marks              | R turns a card's reward to another, never equipment      |
+| Perk          | Gate                   | Effect                                                                                          |
+| ------------- | ---------------------- | ----------------------------------------------------------------------------------------------- |
+| Hunter's Pact |                        | zenny a pact pays a quarter higher, not a jackpot's                                             |
+| Lucky Star    | 10 marks               | jackpots one window in 8, not 10                                                                |
+| Four-Leaf     | 200 marks, 3 jackpots  | jackpots one window in 6                                                                        |
+| Second Wind   | 350 marks, 5 jackpots  | a jackpot outlasts the first faint; its speed bonus goes                                        |
+| Fate's Favour | 600 marks, 10 jackpots | a jackpot in every window with a large monster                                                  |
+| Heavy Haul    | 10 marks               | an item pact or jackpot gives one more                                                          |
+| Deep Pockets  | 100 marks              | more quest rewards draw one more                                                                |
+| Armory        | 200 marks              | pacts pay a weapon or armor piece more often                                                    |
+| Master's Due  | 600 marks              | every pact pays a grade up, a hard one twice over                                               |
+| Second Look   | 10 marks               | □ draws the chosen card again, once a quest                                                     |
+| Gambler's Eye | 200 marks, 1 jackpot   | a card drawn again can be a jackpot                                                             |
+| Your Terms    | 500 marks              | R turns a card's reward to another, never equipment; online, only the host's does, for everyone |
 
 Where no other penalty fits the quest, as on a gunner's gathering quest
 (three in all), Second Look draws the card another reward instead.
@@ -624,8 +625,11 @@ progress, kind, flag)` (EU 0x0883095C): 22 columns a line, `~C` colours
   sheathe reads the speed. A hand gather asks High Speed Gathering
   (`has_skill` 0x8B, EU 0x09AA0DE4).
 - The minimap's HUD dispatch (EU 0x08842EE8) calls the normal view (EU
-  0x08842F70) with the map at (0x13C, 0x20), scale 1.0. It places a
-  monster's icon from its stage-local `+0x260`/`+0x268` as
+  0x08842F70) with the map at (0x13C, 0x20), scale 1.0
+  (FUComplete's "Minimap scale" rewrites it as it boots, so the hook reads it
+  from the zoomed view's `lui`, EU 0x08842F24, a delay slot; the normal
+  view's starts a JIT block, where PPSSPP before 2026-10-11 leaves its own
+  word, and the map drew at a scale of 0). It places a monster's icon from its stage-local `+0x260`/`+0x268` as
   `x0 + local × 150 × zoom / size`, the zoom per map from the EBOOT's table
   (EU 0x08938A7C); a gathering point's x and z are the same coordinates.
   The save's `+0x6AF10` is the quest's map, and

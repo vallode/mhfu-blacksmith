@@ -114,6 +114,11 @@ revealed weapon above it, or at the top; a class with none says "No weapons".
   description (with the shelling level), then the shots a Bowgun loads, or a
   Bow's charges and its coatings. Up and down go on to the next weapon,
   L and R change the class, × makes the weapon, and □ or ○ closes the info.
+- SELECT in the info shows the weapon itself, turning, as SELECT on the Create
+  screen does, with its name, attack and what it takes above it; SELECT again
+  goes back to the info. It loads once the cursor has rested on a weapon for 8
+  frames. The shards have none. (Outside the info SELECT is New gear's and the
+  wishlist's filter.)
 - × on a weapon the hunter can make opens the smithy's own "make this?",
   with the weapon's stats beside the one it improves from (or the one the
   hunter carries). Yes makes it and asks whether to equip it, as from the
@@ -121,13 +126,21 @@ revealed weapon above it, or at the top; a class with none says "No weapons".
   they are now. Improving uses up a spare copy before the equipped weapon,
   one with no decorations first. ×
   on any other weapon plays the refusal sound, and says so when the
-  equipment box is full, or when the hunter has what it takes but the game
-  holds the weapon back (G rank's).
+  equipment box is full, when the hunter has what it takes but the game
+  holds the weapon back (G rank's), or when it's to be improved from a weapon
+  that isn't in the box ("Needs" and that weapon's name), as its pips and
+  zenny can be all there without it. It names a weapon that improves into it
+  itself, which may not be the row it's under, or be in the tree at all.
 - A Light or Heavy Bowgun in the box has no improvements to go to: they're
   levelled up and fitted with parts. × on it makes another when the hunter
   can, and else opens the smithy's own Improve list for that bowgun, as × on
   it in Improve Weapon's box does, and ○ there comes back to the tree. △ goes
-  from one to the other (Upgrade, Create).
+  from one to the other (Upgrade, Create). Their rows of the upgrade table are
+  never read: the game's own check (JP 0x09AA1590) gives a ranged weapon a row
+  only if it's a bow. The rows are empty on every disc we have, but a player's
+  FUComplete game had junk in them (2026-12-23, cause not found), and the
+  junk's item IDs crashed the game's text code. The Wishlist follows the same
+  rule.
 - A weapon that can be both improved and created, or created of two lots of
   materials, shows what can be done now first, improving before creating. △
   goes to the next way, named beside it in the help line (Create, Improve, or
@@ -165,6 +178,17 @@ item, amount)` (0x088380B4).
 - The card works out a weapon's affinity (EU 0x088226F0) with the hunter
   holding it: `keen(hud, hunter)` (0x08822990) is 1 when there's one to show,
   `special(hunter, 8)` (0x088DA398) the affinity, skills included.
+- The weapon viewer is `view(object)` (EU 0x09A85510), each frame on the
+  weapon under the list's cursor: `+0x2C` 1 asks for its model, 2 waits for it
+  and makes it, and then `+0x2B` is 0 and each call turns it. The model
+  (`+0x9E0C`) is queued for drawing with `queue(drawer, 16, model, 1)` (EU
+  0x0884C9B8); its place (by class) and its clip (12, 108 to 227, 251) are the
+  game's own, so the preview has the Create screen's windows (8, 24, 224 x 80
+  and 8, 104, 224 x 152), kept in the middle with HUD width. The tree hands it a
+  list of one weapon. The game takes no buttons while a model loads; the tree
+  keeps only × and ○ until then, and only for a model it asked for itself:
+  `+0x2C` set with none asked for never clears. Writing 1 there under an open
+  tree used to lock it up; what would set it in play isn't known.
 - The menus read newly pressed buttons with `trigger(pad)` and play sounds
   with `sfx(town, n)` (0 confirm, 1 cursor, 3 back). The HUD object is a
   global the menu's drawing loads.
@@ -220,13 +244,14 @@ in with the START menu entry.
 
 ## Wishlist
 
-`smithy.wishlist` lets hunters pin up to 32 weapons, armor pieces and
+`smithy.wishlist` lets hunters list up to 32 weapons, armor pieces and
 decorations at the smithy and track the materials needed for each piece or
 across the whole wishlist, in town and on hunts.
 
-- **Pinning:** press START on any weapon in the Weapon Tree or Improve Weapon
+- **Adding:** press START on any weapon in the Weapon Tree or Improve Weapon
   target list, any armor piece in Create Armor (or New Armor), or any
-  decoration in Create Decoration to pin or unpin it. Wishlisted gear is marked
+  decoration in Create Decoration to add or remove it (**Favorite** in the
+  Weapon Tree's help). Wishlisted gear is marked
   with a gold star (7 × 7, as [favorite equipment](items.md#favorite-equipment)
   draws it).
 - **Sorting and filtering at the smithy:** wishlisted armor pieces and
@@ -236,13 +261,23 @@ across the whole wishlist, in town and on hunts.
   classes that have wishlisted weapons.
 - **Wishlist screen:** opened from a fourth **Wishlist** row on the smithy's
   first menu or from **Wishlist** on page 3 of the Village and Quest START
-  menus. **Items** shows each pinned piece's recipe, zenny cost, live
-  `Pouch(Box)/Need` counts and `READY` status (△ adjusts a decoration's
+  menus. It turns pages of twelve, as the game's own lists do (← and →, or on
+  past either end). **Items** shows each listed piece's zenny cost beside its
+  name, its recipe with live `Pouch(Box)/Need` counts, and in the bottom
+  corners how it's made and whether it can be (△ adjusts a decoration's
   quantity from 1 to 9 or switches a weapon between Improve and Create; SELECT
-  removes the entry). L and R switch to **Materials**, which aggregates every
-  material across all wishlisted entries (short materials first, SELECT hides
-  met materials), lists which entries need the highlighted material, and totals
-  the zenny needed.
+  removes the entry, after a Yes or No). A weapon to improve counts what it
+  improves from as one more material while none is in the box. L and R switch to
+  **Materials**, which aggregates every material across all wishlisted entries
+  (short materials first, SELECT hides met materials), lists which entries need
+  the highlighted material (seven at most, or six and how many more), and
+  totals the zenny needed.
+- **Crafting from it:** at the smithy, the confirm button makes the piece under
+  the cursor: the smithy's own "make this?" and what follows it, then back to
+  the wishlist. It's set up as the [weapon tree](#weapon-tree) does it, by
+  calling what the smithy's steps call. An improvement takes a copy with no
+  decorations first and the equipped one last; a decoration is made one at a
+  time. If it can't be made, a red line says why.
 - **Auto-clear on craft:** crafting a wishlisted weapon or armor piece removes
   it from the wishlist; crafting a decoration decrements its wanted count and
   removes it once met.

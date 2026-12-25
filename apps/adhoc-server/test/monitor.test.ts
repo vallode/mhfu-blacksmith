@@ -359,6 +359,23 @@ test("a total the last reading lacks (an older release's) counts from now, not f
   assert.equal(sample.lag, 0);
 });
 
+test("the mean lag passes through, and folds over the samples that have one", () => {
+  const monitor = scripted([
+    reading(0),
+    reading(1000, { lagMs: 8, lagMeanMs: 0.5 }),
+    reading(2000),
+  ]);
+  assert.equal(monitor.tick()!.lagMean, 0.5);
+  assert.equal("lagMean" in monitor.tick()!, false);
+  const some = [
+    minuteSample(0),
+    { ...minuteSample(1), lagMean: 1 },
+    { ...minuteSample(2), lagMean: 2 },
+  ];
+  assert.equal(fold(some).lagMean, 1.5);
+  assert.equal("lagMean" in fold([minuteSample(0)]), false);
+});
+
 test("fold keeps the longest lag and sums errors, logins and logouts", () => {
   const base = fold([
     { ...minuteSample(0), lag: 5, errors: 1, logins: 2, logouts: 1 },

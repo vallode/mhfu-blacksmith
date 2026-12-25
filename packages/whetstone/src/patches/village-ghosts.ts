@@ -55,13 +55,16 @@ import { VILLAGE_GHOSTS_OBJECTS } from "../blob/village-ghosts-object.js";
 import type { GameData } from "../game/load.js";
 import type { LoaderFeature } from "../mods.js";
 import { notApplied, type Report } from "../report.js";
+import { findTitleGlobals } from "./boot.js";
 import { findImports } from "./code-loader.js";
 import { findQuestTown } from "./contract-fee.js";
-import { findQuestLoadSites } from "./game-hooks.js";
-import { codeSegment, jalTo, luiLwAddress, maskImmediates } from "./mips.js";
+import { findQuestLoadSites, type HookCall } from "./game-hooks.js";
+import { ppssppSetupTable } from "./ppsspp-setup.js";
+import { codeSegment, jalTo, jalsTo, luiLwAddress, maskImmediates, type Segment } from "./mips.js";
 import { findExtraHunter } from "./extra-hunter.js";
 import { buildGhostGear } from "./ghost-gear.js";
 import { buildGhostMeshes } from "./ghost-mesh.js";
+import { findHeapAlloc } from "./hall-rebuild.js";
 
 /** A site's address on each build: EU's (the addresses in the comments), US's and JP's (FUC's too). */
 export type Sites = Readonly<Record<Region, number>>;
@@ -108,11 +111,21 @@ const IMPORTS = {
   rf_ghost_netconf_status: 0x6332aa39, // sceUtilityNetconfGetStatus: whether join's dialog is still open
   rf_ghost_netconf_update: 0x91e70e35, // sceUtilityNetconfUpdate: a join given up on runs its dialog to its end
   rf_ghost_netconf_shut: 0xf88155f6, // sceUtilityNetconfShutdownStart
-  // The equipment's cache (blob/ghost-gear.c): DATA.BIN's reads and a block of the game's free memory.
+  // The equipment's cache (blob/ghost-gear.c): DATA.BIN's reads.
   rf_ghost_lseek: 0x27eb27b8, // sceIoLseek
-  rf_ghost_alloc: 0x237dbd4f, // sceKernelAllocPartitionMemory
-  rf_ghost_block: 0x9d9a5ba1, // sceKernelGetBlockHeadAddr
-  rf_ghost_free: 0xb6d61d02, // sceKernelFreePartitionMemory
+  rf_ghost_ge_sync: 0xb287bd61, // sceGeDrawSync: no piece moves while a list that draws it waits
+  // PPSSPP's settings for this disc (blob/ppsspp-setup.c).
+  rf_setup_write: 0x42ec03ac, // sceIoWrite
+  rf_setup_rename: 0x779103a0, // sceIoRename
+  rf_setup_wlan: 0xd7763699, // sceWlanGetSwitchState
+} as const;
+/** System utility dialogs whose calls are checked or deferred around Netconf (`blob/village-ghosts.c`). */
+const DIALOG_IMPORTS = {
+  rf_ghost_savedata_init: 0x50c4cd57, // sceUtilitySavedataInitStart
+  rf_ghost_savedata_status: 0x8874dbe0, // sceUtilitySavedataGetStatus
+  rf_ghost_msg_init: 0x2ad8e239, // sceUtilityMsgDialogInitStart
+  rf_ghost_msg_status: 0x9a1c91d7, // sceUtilityMsgDialogGetStatus
+  rf_ghost_osk_status: 0xf3f76017, // sceUtilityOskGetStatus
 } as const;
 /**
  * The network state's global (EU 0x08A631A0) and its online word's offset
@@ -294,8 +307,19 @@ export function findVillageGhosts(game: GameData): Record<string, number> | stri
   // Join's dialog waits for the village with no quest taken (blob/village-ghosts.c).
   const town = findQuestTown(game.lobbyTask);
   if (typeof town === "string") return town;
+  const imports = findImports(elf, segment);
+  const dialogs: Record<string, number> = {};
+  for (const [name, nid] of Object.entries(DIALOG_IMPORTS)) {
+    const stub = imports.get(nid);
+    if (stub === undefined) return `the EBOOT doesn't import ${name}`;
+    dialogs[name] = stub;
+  }
+  const title = findTitleGlobals(elf);
+  if (typeof title === "string") return title;
   return {
     ...net,
+    ...dialogs,
+    rf_ghost_save_task: title.saveDialogs,
     rf_ghost_town: town,
     rf_ghost_players: extra.externs.rf_extra_players!,
     rf_ghost_units: extra.externs.rf_extra_units!,
@@ -332,6 +356,27 @@ export function netconfCall(game: GameData): { call: number; target: number } | 
   return { call: calls[0]!, target };
 }
 
+/** Every EBOOT call to the game's save and message dialog init and status functions. */
+function dialogCalls(
+  eboot: Buffer,
+  segment: Segment,
+  externs: Record<string, number>,
+): HookCall[] | string {
+  const targets = [
+    externs.rf_ghost_savedata_init!,
+    externs.rf_ghost_savedata_status!,
+    externs.rf_ghost_msg_init!,
+    externs.rf_ghost_msg_status!,
+  ];
+  const calls: HookCall[] = [];
+  for (const target of targets) {
+    const sites = jalsTo(eboot, segment, target);
+    if (!sites.length) return "the EBOOT's save dialogs don't match";
+    for (const call of sites) calls.push({ call, target });
+  }
+  return calls;
+}
+
 const TITLE = "Village ghosts";
 
 /** Online play's parts go in with the START menu entry, or not at all. */
@@ -351,7 +396,7 @@ export function onlinePartReport(
 export const villageGhosts: LoaderFeature = {
   title: TITLE,
   on: (settings) => settings["online.play"],
-  prepare: ({ game, edits, sites }) => {
+  prepare: ({ game, settings, edits, sites }) => {
     const externs = findVillageGhosts(game);
     if (typeof externs === "string") return externs;
     if (typeof sites === "string") return sites;
@@ -370,21 +415,32 @@ export const villageGhosts: LoaderFeature = {
     if (typeof gear === "string") return gear;
     const netconf = netconfCall(game);
     if (typeof netconf === "string") return netconf;
+    const dialogs = dialogCalls(game.eboot, sites.segment, externs);
+    if (typeof dialogs === "string") return dialogs;
+    // The equipment's cache is the end of the load arena, given back when the game runs out of it.
+    const heap = findHeapAlloc(game.eboot, game.lobbyTask);
+    if (typeof heap === "string") return heap;
     return {
       objects: decodeObjects(VILLAGE_GHOSTS_OBJECTS),
-      externs,
+      externs: {
+        ...externs,
+        ...heap.externs,
+        rf_ghost_solid: settings["online.villageHunters"] === "normal" ? 2 : 1,
+      },
       // Only the town draws them: in the town bank, where it goes in.
-      town: { rf_ghost_meshes: meshes, rf_ghost_gear: gear },
+      town: { rf_ghost_meshes: meshes, rf_ghost_gear: gear, rf_setup_text: ppssppSetupTable() },
       questLoad,
       // Appended to the loader's other calls, so none of their sites move: the blob knows these by their target.
       calls: [
         ...TAG_CALLS[game.region].map((call) => ({ call, target: PRINT[game.region] })),
         netconf,
+        ...dialogs,
+        heap.call,
       ],
       finish: (applied, inMenu) =>
         onlinePartReport(
           TITLE,
-          "Online in the START menu's Whetstone window joins the other players on Whetstone's ad hoc server; they run around Pokke Village as see-through hunters.",
+          "Online in the START menu's Whetstone window joins the other players on Whetstone's ad hoc server; they run around Pokke Village, see-through or solid (Village hunters in the same window).",
           applied,
           inMenu,
         ),

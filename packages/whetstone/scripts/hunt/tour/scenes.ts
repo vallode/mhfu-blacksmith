@@ -45,6 +45,17 @@ const VILLAGE: Row[] = [
   ["village-comrades-hire", "village-comrades", "cross:1.5"],
 ];
 
+/**
+ * Fourteen entries in the wishlist (rf_save_more's arrays, blob/rf.h): two weapons to improve
+ * that can be made, one whose parent isn't in the box, one short of materials, one to create,
+ * then armor, decorations and more weapons on to a second page.
+ */
+const WISHES =
+  "save:-7272=0102010101030403030304010201 " +
+  "save:-7240=0000000001010201010101010000 " +
+  "save:-7208=ba003c010600a501730137012d04040005000600dd0301003b011203 " +
+  "save:-7144=00000000000000003600070001000400080009000000140000000000";
+
 const SMITHY: Row[] = [
   ["smithy", "village", talk("11277,-688,9821,170") + " cross:1.5"],
   ["smithy-weapons", "smithy", "cross:1.5"],
@@ -52,6 +63,7 @@ const SMITHY: Row[] = [
   ["smithy-weapon-tree-bow", "smithy-weapon-tree", "ltrigger:1"],
   ["smithy-weapon-make", "smithy-weapon-tree", "down*2 cross:1.5"],
   ["smithy-weapon-info", "smithy-weapon-tree", "square:1.5"],
+  ["smithy-weapon-info-view", "smithy-weapon-info", "select:3"],
   ["smithy-weapon-improve", "smithy-weapons", "down cross:1.5"],
   ["smithy-weapon-improve-pick", "smithy-weapon-improve", "right*7:0.2 cross:1.5"],
   ["smithy-armor", "smithy", "down cross:1.5"],
@@ -61,6 +73,12 @@ const SMITHY: Row[] = [
   ["smithy-decorations", "smithy", "down*2 cross:1.5"],
   ["smithy-decorations-create", "smithy-decorations", "cross:1.5"],
   ["smithy-decorations-attach", "smithy-decorations", "down cross:1.5"],
+  ["smithy-wishlist", "smithy", WISHES + " down*3 cross:1.5"],
+  ["smithy-wishlist-make", "smithy-wishlist", "cross:1.5"],
+  ["smithy-wishlist-remove", "smithy-wishlist", "select:0.7"],
+  ["smithy-wishlist-needs", "smithy-wishlist", "down*2 cross:0.7"],
+  ["smithy-wishlist-page-2", "smithy-wishlist", "right:0.7"],
+  ["smithy-wishlist-materials", "smithy-wishlist", "rtrigger:0.7"],
 ];
 
 const START_MENU: Row[] = [
@@ -84,13 +102,17 @@ const START_MENU: Row[] = [
   ["start-wishlist", "start-page-3", "down cross:1.5"],
   ["start-hunt-statistics", "start-page-3", "down*2 cross:1.5"],
   ["start-hunt-statistics-monsters", "start-hunt-statistics", "ltrigger:1"],
+  ["start-hunt-statistics-quest", "start-hunt-statistics-monsters", "ltrigger:1"],
   ["start-photo-mode", "start-page-3", "down*3 cross:2"],
   ["whetstone-hud", "start-page-2", "down*6 cross:1.5"],
   ["whetstone-numbers", "whetstone-hud", "rtrigger:0.7"],
   ["whetstone-camera", "whetstone-numbers", "rtrigger:0.7"],
   ["whetstone-hunter", "whetstone-camera", "rtrigger:0.7"],
-  ["whetstone-accessibility", "whetstone-hunter", "rtrigger:0.7"],
+  ["whetstone-sound", "whetstone-hunter", "rtrigger:0.7"],
+  ["whetstone-accessibility", "whetstone-sound", "rtrigger:0.7"],
   ["whetstone-online", "whetstone-accessibility", "rtrigger:0.7"],
+  ["whetstone-online-setup", "whetstone-online", "cross:1.5"],
+  ["whetstone-online-set-up", "whetstone-online-setup", "cross:1.5"],
 ];
 
 const BOX: Row[] = [
@@ -126,6 +148,7 @@ const HALL: Row[] = [
   ["hall-low-rank-board", "hall-low-rank", "cross:1.5 cross:2"],
   ["hall-high-rank", "hall", talk("4130,4,5400,270") + " cross:2"],
   ["hall-shop", "hall", talk("4902,4,4619,180") + " cross:1.5"],
+  ["hall-poogie", "hall", "walk:0,1:1 walk:1,0:1.5 wait:5"],
   ["hall-perks", "hall", talk("5378,4,5322,180") + " cross:3"],
   ["hall-perks-zoomed-out", "hall-perks", "ltrigger:1.5"],
   ["hall-perks-islands", "hall-perks", "select:3"],
@@ -159,6 +182,12 @@ const QUEST: Row[] = [
   ["fight-pact", "fight-intro", "wait:20"],
   ["fight", "fight-pact", "down cross:4"],
   ["fight-hit", "fight", "triangle:0.5 strike wait:0.2"],
+  // Attack and defense from seeds, a Cool Drink, stamina juice in its last seconds and an attack song.
+  [
+    "fight-buffs",
+    "fight",
+    "hunter:980=0a00181528001815 hunter:1572=100e0000100e hunter:1698=100e wait:0.3 hunter:982=a80c hunter:986=4605 hunter:1572=8c0a0000b400 hunter:1698=0807 wait:0.3",
+  ],
   ["fight-end", "fight", "triangle:0.5 weaken strike wait:4"],
   ["fight-carving", "fight-end", "wait:12"],
   ["quest-end", "fight-carving", "start:1"],
@@ -166,6 +195,7 @@ const QUEST: Row[] = [
   ["results", "quest-end-ask", "left cross:20"],
   ["results-rewards", "results", "cross:1"],
   ["results-statistics", "results", "select:1.5"],
+  ["results-statistics-quest", "results-statistics", "ltrigger:1"],
   ["results-sent", "results", "down*2 cross:1.5"],
 ];
 

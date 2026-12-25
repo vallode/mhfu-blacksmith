@@ -16,7 +16,10 @@ In PPSSPP, frameskipping skips the frames in between: Frameskipping set to
 anything but Off skips at least every other frame, so 60 is 30 again, and
 Auto frameskip skips frames whenever the device falls behind, which drawing
 twice as many can make it do in the busiest scenes (the village outside, not
-the house). Leave both off.
+the house). Leave both off. Skip buffer effects undoes the option as well: with it
+PPSSPP draws every list straight to the window, whichever framebuffer it's for,
+so the two frames land on top of each other. That's from PPSSPP's source
+(1.20.3 and 2.0.1), not tried.
 
 What it costs: the game's own frames reach the screen one vblank (16.7 ms)
 later than they did, as the in-between frame takes the vblank they had. What
@@ -75,8 +78,17 @@ Found in the EU EBOOT and in savestates' memory (EU addresses):
   chicks are why: they share a tag, their world matrices are scaled about
   5,000 times and squash as they move, and each draws one of a few meshes in
   turn, so a chick that took up another's mesh was paired with that one, up
-  to 600 units off, and drawn halfway there. The pair's world matrix and each
-  draw's bone matrices are written halfway.
+  to 600 units off, and drawn halfway there. With both view matrices known,
+  models whose tag several share pair in two rounds: first those within 2
+  units of where they'd have been (a little more far from the camera, as a
+  matrix's words are rounded), which is scenery that stood still, then the
+  rest. One of the rest that draws what a piece that stood still draws is new,
+  and gets no partner. The Volcano's lava is why (2026-12-23): as the camera
+  turned, a piece coming into view took a piece going out of it, or the
+  partner of a piece later in the list, and was drawn halfway there for a
+  frame, floating over the floor. What moves under a shared tag, as the chicks
+  do, still pairs with the nearest, however far. The pair's world matrix and
+  each draw's bone matrices are written halfway.
 - The list's projection matrix goes halfway as well. The camera zooms by it
   when the hunter talks to someone (its scale doubles over 15 frames, as the
   camera moves in), and a zoom left at the later frame's while the camera was
@@ -101,28 +113,32 @@ Found in the EU EBOOT and in savestates' memory (EU addresses):
   draws a frame, 749 of them with no matrix and 393 of those quads, so frames
   on either side of 1,024 came and went and it showed 41 to 56 frames a
   second. The smithy's list reached 1,013.
-- A list with more than is kept (1,024 draws, 1,024 matrices, 192 tagged
-  models) gets no in-between frame. The busiest seen, in Pokke Village, had
-  697 draws (with those of no matrix, then), 662 matrices and 62 models; a
-  quest's pack of small monsters, 114 models. The tables are 52 KB of the blob. A tag is one more word for each
+- A list with more than is kept (1,024 draws, 1,536 matrices, 384 tagged
+  models) has nothing blended. The busiest seen: 703 matrices in a fight with
+  Akantor, 176 models on the Pokke Farm (2026-12-23), where the limits were
+  1,024 and 192. The tables are 66 KB of the blob. A tag is one more word for each
   world matrix, about a hundred in a list of 256 KB, of which the fullest
   list in 17 savestates (the smithy) used 77 KB.
-- A list that sets a framebuffer itself (`0x9C`) gets none either, since it
+- A list that sets a framebuffer itself (`0x9C`) gets no in-between frame, since it
   can't be drawn into another. None of those 17 savestates' lists has one:
   the framebuffer is only ever set by the clear lists.
 - A matrix whose axes turned more than 45 degrees, or that moved more than
   half its distance from the camera plus 300 units, isn't blended: a model put
   somewhere else, or a cut. If more than a quarter of the frame's matrices are
-  like that, the frame is a cut and gets no in-between frame at all. Neither
-  does a frame where nothing moved.
+  like that, the frame is a cut and nothing in it is blended.
+- With nothing halfway (a cut, a list past what's kept, or a screen where
+  nothing moved) the frame added is L itself, drawn twice. It shows nothing
+  new, but PPSSPP counts a frame when something was drawn into the framebuffer
+  it shows, so without it the counter fell to 30 wherever the picture stood
+  still: under the pact's cards at the Base Camp, and on the title's menus.
 - L is then queued, with its halfway matrices, to be drawn into the
   framebuffer that isn't on screen, that framebuffer is shown at the next
   vblank, and L's matrices are put back. The game goes on to draw L as it
   always has, and its show waits for the vblank after. Both clear lists are
   given the same first word each frame, so the blob picks the framebuffer:
   with an in-between frame, L goes into the one on screen, which the
-  in-between frame replaces at the next vblank; without one (a cut, nothing
-  moved), L goes into the other and is shown from there, turn about
+  in-between frame replaces at the next vblank; without one (it was too
+  late), L goes into the other and is shown from there, turn about
   as the game has it, so a frame is never drawn where it can be seen and
   reaches the screen at the same vblank either way.
 - Nothing waits for the GE. An emulator has drawn a list by the time the call
@@ -147,6 +163,10 @@ Found in the EU EBOOT and in savestates' memory (EU addresses):
   `sceUtility*GetStatus` above 0), the option stands aside. The system draws
   it into the framebuffer the game is drawing in when the game updates it,
   so an in-between frame wouldn't have it, and the dialog flashed.
+- While a movie plays (the title's, when it's left alone) the option stands
+  aside, with the clear lists as the disc has them. The movie puts its own
+  pictures on screen, and the game skips its show (a flag at the graphics
+  object's `+0x801A0`), so a swap with no show since the last one is a movie's.
 - While photo mode draws a look over the frame, the option stands aside: a
   tone is the framebuffer drawn over itself, and has its address in the list,
   which can't then be drawn into two.
@@ -169,6 +189,11 @@ Found in the EU EBOOT and in savestates' memory (EU addresses):
   ghosts each by their peer (without it they'd be one model drawn many
   times), the area exits' glow, and each wound's three matrices.
 - If the GE doesn't take the in-between list, nothing is shown for it.
+- On the title and Load Game no save has loaded, so the setting is the one of
+  the character last saved, read from the save file in memory
+  (`blob/save-file.h`, [Last played](boot.md#last-played)). The boot's
+  autoload reads it before Press START. Until 2026-12-23 those screens ran at
+  30 whatever the save said, unless a character had been loaded before.
 - The setting is kept in the save and switched in game. Off, the game's code
   is its own again, and its frame start too once the clear lists are in the
   disc's order.
@@ -211,6 +236,48 @@ what was past the table was drawn where the later frame had it while the
 rest was half a camera step behind: villagers shook in place whenever the
 camera moved. Scenery coming into view shifted the order and did the same to
 whatever shared its model.
+
+### What a frame costs
+
+PPSSPP makes the game wait as long as a PSP's GE would take, by its own guess:
+20 cycles a vertex, 10 more lit and 7 more a light, 2 a command
+(`GPUCommon::EstimatePerVertexCost`), whatever the device could do. Since 2.0
+a list queued while an earlier one is still being paid for is charged after
+it, so with 60 FPS on every list costs twice. The cycles are the CPU's, and
+the game never sets the clock, so it ran at the 222 MHz a PSP starts at: 7.4
+million cycles a frame, for the CPU's work beside the GE's. Past that the game
+itself slows down, on any device.
+
+So while the option is on the clock is 333 MHz, a PSP's most, which gives half
+as much again of both. The game doesn't import the call, so it's added to its
+imports (`src/patches/power-clock.ts`). Off, the clock is the game's, so a PSP
+keeps its battery life. A CPU clock set in PPSSPP's own settings goes before
+either.
+
+Measured on 2026-12-24 with `scripts/hunt/profile.ts`
+([Where the time goes](hunting-bugs.md#where-the-time-goes)), EU, PPSSPP 2.0
+headless, 60 FPS on. "Idle" is the time nothing needed:
+
+| Scene                               | Game frames a second | Idle      |
+| ----------------------------------- | -------------------- | --------- |
+| Village, running                    | 30 → 30              | 44% → 64% |
+| Village, 24 ghosts                  | 20 → 30              | 23% → 44% |
+| Village, 63 ghosts (59 in view)     | 16 → 30              | 21% → 28% |
+| Fight, sixteen damage numbers up    | 30 → 30              | 40% → 61% |
+| Fight, 60 FPS off, the same numbers | 30 → 30              | 68% → 75% |
+
+- **The Guild perks** took 11% of a fight's time at 222 MHz, now 2 to 3%. Each frame
+  asks hundreds of times whether a perk is owned, and compared the names of
+  all 298 to find a track's; both are now looked up in a table made once
+  (`owned_at` and `tracks`, `blob/perks.c`).
+- **Village ghosts** have a smaller budget with 60 FPS on
+  ([Village ghosts](village-ghosts.md)).
+- **Damage numbers** aren't what's slow in the PSP PPSSPP makes: sixteen at
+  once are 210 of a frame's 10,700 draws, under 2% of what the GE's charged,
+  and about 3% of the CPU, and add no draw batches for the device. They come
+  up where a frame is nearly full already.
+- **This option's own code** is the most of Whetstone's left: 5 to 7% of the
+  time at 333 MHz.
 
 ### Other ways to 60 looked at
 
