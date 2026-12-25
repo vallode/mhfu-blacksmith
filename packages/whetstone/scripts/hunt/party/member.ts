@@ -229,12 +229,18 @@ export class Member {
     await this.psp.write(game.BOX, box);
   }
 
-  /** Writes a look into the save, as registering it would: armor IDs from the legs to the waist. */
-  async plantLook(k: number, [legs, head, chest, arms, waist]: readonly number[]): Promise<void> {
+  /** Writes a look into the save, as registering it would: armor IDs from the legs to the waist, and a weapon. */
+  async plantLook(
+    k: number,
+    [legs, head, chest, arms, waist]: readonly number[],
+    [kind, id]: Item,
+  ): Promise<void> {
     const look = Buffer.alloc(10);
     [legs, head, chest, arms, waist].forEach((id, p) => look.writeUInt16LE(id!, p * 2));
     await this.psp.write(game.lookAt(k), look);
-    await this.psp.write(game.LOOK_WEAPONS + k * 2, Buffer.alloc(2));
+    const weapon = Buffer.alloc(2);
+    weapon.writeUInt16LE((kind << 12) | id);
+    await this.psp.write(game.LOOK_WEAPONS + k * 2, weapon);
   }
 
   /** Moves a cursor with `buttons` until it's at `to`. */
@@ -302,6 +308,34 @@ export class Member {
     await this.pressUntil("cross", `${item.join(":")} on`, () => this.wears(item), { every: 2 });
     this.log(`puts on ${item.join(":")}`);
     await this.closeMenus();
+  }
+
+  // --- Bad connections, for the online features' shared socket (blob/net-share.c). ---
+  // Both last only until it opens again, as when the net restarts: check that they held.
+
+  /** Nothing `other` says there is heard here: it's dropped as this game's own, by its MAC. */
+  async deafTo(other: Member): Promise<void> {
+    const own = "net-share.c rf_net_own_mac";
+    const mac = await other.psp.read(other.variable(own), 6);
+    await this.psp.write(this.variable(own), mac);
+    this.log(`no longer hears ${other.name}`);
+  }
+
+  /** The weapon this game's record has for `other`, `kind:id`: what it last heard of. */
+  async weaponOf(other: Member): Promise<string | undefined> {
+    const id = (await other.view()).hunters.find((h) => h.own)?.id;
+    return (await this.view()).hunters.find((h) => h.id === id)?.record[0];
+  }
+
+  /** The socket is lost, and can't be opened again while its port stays taken: by the one lost. */
+  async losesSocket(): Promise<void> {
+    await this.psp.write(this.variable("net-share.c rf_net_sock"), Buffer.alloc(4, 0xff));
+    this.log("has no socket");
+  }
+
+  async hasSocket(): Promise<boolean> {
+    const socket = await this.psp.read(this.variable("net-share.c rf_net_sock"), 4);
+    return socket.readInt32LE(0) >= 0;
   }
 
   private async openLooks(k: number): Promise<void> {

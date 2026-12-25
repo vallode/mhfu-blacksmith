@@ -232,6 +232,15 @@ than their model's takes the piece their model was loaded with. The quest has
 them in what they were last seen wearing. The new equipment is drawn back in
 the hall.
 
+The local hunter's member takes the save's equipment there. Their model is
+always the save's by then: the hall closes only once its rebuild queue is empty
+(EU 0x09A78600 to 0x09A78630). Nor does putting a change into the own record and
+members wait for the shared socket, as it did up to 2026.12.24.3; only the
+telling does. With no socket, a hunter who changed weapons in the hall left on
+the quest with the new weapon's model and the old one's moves, in their own game
+too: a Great Sword held as a Sword & Shield. `hunt party bad-link` takes one
+hunter's socket away, and has the host never hear another's change.
+
 Members are told apart by their MAC (the member's `+0`, the packet's
 sender) as well as the hunter ID, which two players share when they play
 copies of one save.

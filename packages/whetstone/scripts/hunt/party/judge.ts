@@ -95,6 +95,47 @@ export function judge(views: readonly GameView[], armory: Armory): string[] {
   return wrong;
 }
 
+/**
+ * What's wrong even for games that couldn't tell each other everything: a
+ * weapon held, moved and hit with as another type than its model's, whichever
+ * it is, and a hunter without their save's weapon in their own game.
+ */
+export function incoherent(views: readonly GameView[], armory: Armory): string[] {
+  const wrong: string[] = [];
+  for (const owner of views) {
+    const own = owner.hunters.find((h) => h.own);
+    if (!own) {
+      wrong.push(`${owner.name}: no hunter of its own`);
+      continue;
+    }
+    for (const view of views) {
+      const there = `${view.name}'s game`;
+      const whose = `${owner.name} in ${there}`;
+      const sight = view.hunters.find((h) => h.id === own.id);
+      if (!sight) {
+        wrong.push(`${owner.name} isn't in ${there}`);
+        continue;
+      }
+      if (!sight.unit) {
+        wrong.push(`${whose}: not drawn at all`);
+        continue;
+      }
+      if (view === owner && sight.unit[0] !== owner.worn[0])
+        wrong.push(`${whose}: the hunter has weapon ${sight.unit[0]}, not ${owner.worn[0]}`);
+      const file = sight.files[FILES.indexOf("weapon")] ?? null;
+      if (file === null) {
+        wrong.push(`${whose}: weapon not loaded`);
+        continue;
+      }
+      const type = typeOfFile(armory, file);
+      if (type === sight.weaponClass) continue;
+      const drawn = type === undefined ? `weapon (file ${file})` : typeName(type);
+      wrong.push(`${whose}: a ${drawn} used as a ${typeName(sight.weaponClass)}`);
+    }
+  }
+  return wrong;
+}
+
 /** `judge`'s findings with those that are the same in several games told once. */
 export function summary(wrong: readonly string[], games: number): string[] {
   const seen = new Map<string, { who: string; what: string; in: string[] }>();
