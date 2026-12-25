@@ -48,7 +48,7 @@ static const struct {
 #define HELP_BAR 4
 
 /* test/blob-link.test.ts checks the features' settings fit. */
-#define MAX_SETTINGS 40
+#define MAX_SETTINGS 48
 #define PAGE_ROWS 11 /* the window fits the tab's row and 11 more above the screen's bottom */
 static const struct rf_setting *settings[MAX_SETTINGS];
 static u32 count;

@@ -34,7 +34,7 @@ reads the blob into it at boot. A blob can be up to 1,920 KB (`BLOB_ROOM`).
 It was 512 KB at first and grew with the features to 1,732 KB, the last ten
 times by a few KB for one fix. On 2026-12-23 two things made room: the
 village ghosts' armor cache left this memory for the game's load arena
-([Multiplayer](multiplayer.md), "Memory"), and the features only the town has
+([Village ghosts](village-ghosts.md), "Memory"), and the features only the town has
 went to [the town bank](#the-town-bank) whole. With the defaults the blob is
 1,593,856 bytes on every disc, 363 KB under its room, where it had 1.5 KB.
 

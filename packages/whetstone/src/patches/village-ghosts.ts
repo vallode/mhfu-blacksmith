@@ -396,7 +396,7 @@ export function onlinePartReport(
 export const villageGhosts: LoaderFeature = {
   title: TITLE,
   on: (settings) => settings["online.play"],
-  prepare: ({ game, edits, sites }) => {
+  prepare: ({ game, settings, edits, sites }) => {
     const externs = findVillageGhosts(game);
     if (typeof externs === "string") return externs;
     if (typeof sites === "string") return sites;
@@ -422,7 +422,11 @@ export const villageGhosts: LoaderFeature = {
     if (typeof heap === "string") return heap;
     return {
       objects: decodeObjects(VILLAGE_GHOSTS_OBJECTS),
-      externs: { ...externs, ...heap.externs },
+      externs: {
+        ...externs,
+        ...heap.externs,
+        rf_ghost_solid: settings["online.villageHunters"] === "normal" ? 2 : 1,
+      },
       // Only the town draws them: in the town bank, where it goes in.
       town: { rf_ghost_meshes: meshes, rf_ghost_gear: gear, rf_setup_text: ppssppSetupTable() },
       questLoad,
@@ -436,7 +440,7 @@ export const villageGhosts: LoaderFeature = {
       finish: (applied, inMenu) =>
         onlinePartReport(
           TITLE,
-          "Online in the START menu's Whetstone window joins the other players on Whetstone's ad hoc server; they run around Pokke Village as see-through hunters.",
+          "Online in the START menu's Whetstone window joins the other players on Whetstone's ad hoc server; they run around Pokke Village, see-through or solid (Village hunters in the same window).",
           applied,
           inMenu,
         ),
