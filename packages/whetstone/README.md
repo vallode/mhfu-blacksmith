@@ -331,7 +331,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [Village and Gathering Hall](docs/village.md): Hall meals; Hall equipment; Enter house on a quest; Pokke Village Item Box
 - [Vallode, the bird](docs/vallode-bird.md): where it sits, how it's drawn, what it says
 - [Chef cook-off](docs/chef-cook-off.md): testing option (not a setting): duelTest
-- [Boot, saves and online play](docs/boot.md): Faster start; Last played; Save folder; No data install; No online play
+- [Boot, saves and online play](docs/boot.md): Faster start; Last played; Save folder; A save file changed since; No data install; No online play
 - [Loading](docs/loading.md): Load pacing; Faster loading
 - [Online play, more hunters and village ghosts](docs/multiplayer.md): Online play; Village ghosts; testing options (not settings): Online; Six hunters in a hall room; A fifth hunter on a quest
 - [Online Gathering Hall](docs/online-hall.md): the hall list, who's in each hall, hunter marks, event quests, joining
