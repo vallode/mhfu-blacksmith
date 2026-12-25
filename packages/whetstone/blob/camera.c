@@ -655,6 +655,9 @@ static const struct rf_setting through_setting = {
 extern const struct rf_setting rf_ratio_edges_setting __attribute__((weak));
 extern const struct rf_setting rf_ratio_width_setting __attribute__((weak));
 
+/* see-through.c's wall transparency, under Through walls. */
+extern const struct rf_setting rf_see_transparency_setting __attribute__((weak));
+
 void rf_camera_init(u32 reason, u8 *save) {
   (void)reason;
   (void)save;
@@ -679,6 +682,9 @@ void rf_camera_init(u32 reason, u8 *save) {
     rf_add_setting(&distance_setting);
     if (tilt_known()) rf_add_setting(&tilt_setting);
     if (start_known()) rf_add_setting(&start_setting);
-    if (walls_known()) rf_add_setting(&through_setting);
+    if (walls_known()) {
+      rf_add_setting(&through_setting);
+      if (&rf_see_transparency_setting) rf_add_setting(&rf_see_transparency_setting);
+    }
   }
 }
