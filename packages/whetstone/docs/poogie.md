@@ -176,7 +176,12 @@ How Whetstone does it (`src/patches/poogie-follow.ts`,
   up to the hand, nor ran off after a tumble.
 - As the hall's tracks load, the blob gives it a list with the village's three
   after its own eight. Their slots' sizes are on the disc, the same as the
-  village's; the hall's still end well before the village's do. The music is
+  village's; the hall's still end well before the village's do. FUComplete
+  keeps its 38 Event Quests on the end of the hall's music file (JP 6594,
+  0x1A6800 bytes in a slot of 0x156800; the board reads them there, at
+  0x08CD3EC0), so the hall's own slots are first made as big as their files:
+  until 2026.12.24.2 the pet's tracks went over the quests from the second
+  on, and the board listed two. The music is
   turned down everywhere but in the House, where it's low already.
 - Poogie is last in both tables, so by its turn in the search `found` says
   whether anyone else is in reach.

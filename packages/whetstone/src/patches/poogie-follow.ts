@@ -32,7 +32,11 @@
  *   (slot, track) pairs each. The hall's list has none of those three, and the
  *   layout (in the EBOOT, 0x089AC1A8: 21 slot sizes, up to a 0) no slots for
  *   them, so they'd be silent there. Its slots end 0xEB000 bytes before the
- *   village's do in the same buffer, which leaves room for them.
+ *   village's do in the same buffer, which leaves room for them. FUComplete
+ *   keeps its 38 Event Quests on the end of the hall's music, the last of its
+ *   eight tracks: 0x1A6800 bytes in a slot of 0x156800, over whose end nothing
+ *   was loaded. So each of the hall's slots is made as big as its file first,
+ *   or the pet's tracks would go over the quests.
  * - Lying down (action 0x86) sets bit 17 of a unit's `+0x288`, which holds it
  *   still, and getting up clears it. A pet has Poogie walk up to the hand
  *   (action 0x64) without getting up, as none lies like that at home: with the
@@ -145,13 +149,14 @@ export interface PoogieFollowSites {
   passes: number;
   /** The pet's start: its check for the village, an address in `lobby_task`. */
   duck: number;
-  /** The hall's slots for the pet's tracks: the first one's address in the EBOOT, and their sizes. */
+  /** The hall's slots, the pet's three after its own: the first one's address in the EBOOT, and their sizes. */
   slots: { at: number; sizes: number[] };
 }
 
 export function findPoogieFollow(
   eboot: Buffer,
   lobbyTask: LoadedOverlay,
+  fileSize: (index: number) => number,
 ): PoogieFollowSites | string {
   const { reader, loadBase: base } = lobbyTask.ovl;
   const code = reader.buf;
@@ -204,7 +209,7 @@ export function findPoogieFollow(
   const trackTable = address(loader, loader + 8);
   const duckCall = duck + DUCK_CALL;
   const turnDown = jumpTarget(u32(duckCall), duckCall);
-  const slots = findSlots(eboot, trackTable, u32, u8);
+  const slots = findSlots(eboot, trackTable, u32, u8, fileSize);
   if (
     !slots ||
     u32(duck + DUCK_STAGE) !== (0x24040000 | STAGE_POKKE) ||
@@ -236,12 +241,16 @@ export function findPoogieFollow(
   };
 }
 
-/** The hall's next three slots, with the sizes the village's have for the pet's tracks, if they fit. */
+/**
+ * The hall's slots, each at least as big as its file, then three more with the
+ * sizes the village's have for the pet's tracks, if they fit.
+ */
 function findSlots(
   eboot: Buffer,
   trackTable: number,
   u32: (vaddr: number) => number,
   u8: (vaddr: number) => number,
+  fileSize: (index: number) => number,
 ): PoogieFollowSites["slots"] | null {
   const segment = codeSegment(eboot);
   if (!segment) return null;
@@ -262,18 +271,21 @@ function findSlots(
     Array.from({ length: count }, (_, k) => u32(list + k * 4)).every(
       (pair, k) => (pair & 0xffff) === k && pair >>> 16 !== LIST_END,
     );
-  const sizes = pokke.slot(PET_TRACK, PET_TRACKS);
+  const pet = pokke.slot(PET_TRACK, PET_TRACKS);
   const total = (all: number[]) => all.reduce((sum, size) => sum + size, 0);
-  const fits =
-    total(hall.slot(0, HALL_TRACKS)) + total(sizes) <= total(pokke.slot(0, LAYOUT_SLOTS));
   const matches =
     pokke.sizes !== hall.sizes &&
     inOrder(pokke.list, PET_TRACK + PET_TRACKS) &&
     inOrder(hall.list, HALL_TRACKS) &&
     (u32(hall.list + HALL_TRACKS * 4) & 0xffff) === LIST_END &&
-    sizes.every((size) => size > 0) &&
+    pet.every((size) => size > 0) &&
     total(hall.slot(HALL_TRACKS, LAYOUT_SLOTS - HALL_TRACKS)) === 0;
-  return matches && fits ? { at: hall.sizes + HALL_TRACKS * 4, sizes } : null;
+  if (!matches) return null;
+  const own = hall
+    .slot(0, HALL_TRACKS)
+    .map((size, k) => Math.max(size, fileSize(u32(hall.list + k * 4) >>> 16)));
+  const sizes = [...own, ...pet];
+  return total(sizes) <= total(pokke.slot(0, LAYOUT_SLOTS)) ? { at: hall.sizes, sizes } : null;
 }
 
 export const poogieFollowObjects = () => decodeObjects(POOGIE_FOLLOW_OBJECTS);
@@ -293,7 +305,9 @@ export const poogieFollow: LoaderFeature = {
   on: (settings) => settings["poogie.follow"],
   prepare: ({ game }) => {
     const { reader, loadBase } = game.lobbyTask.ovl;
-    const found = findPoogieFollow(game.eboot, game.lobbyTask);
+    const found = findPoogieFollow(game.eboot, game.lobbyTask, (index) =>
+      game.dataBin.lengthOf(index),
+    );
     if (typeof found === "string") return found;
     const pet = findPetSites(game.eboot, { buf: reader.buf, base: loadBase });
     if (typeof pet === "string") return pet;
