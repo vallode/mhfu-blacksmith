@@ -1,10 +1,11 @@
 # Camera
 
 `camera.aspect`, `camera.fov`, `camera.distance`, `camera.tilt`,
-`camera.startTilt`, `camera.throughWalls` and `camera.target` (Modifications
-→ Camera in randomfu's web app), and the Screen ratio, Field of view, Camera
-distance, Camera tilt, Starting tilt, Through walls and Target camera settings
-in Whetstone's START menu entry ([The START menu entry](start-menu.md#the-start-menu-entry)). The option
+`camera.startTilt`, `camera.throughWalls`, `camera.wallTransparency` and
+`camera.target` (Modifications → Camera in randomfu's web app), and the Screen
+ratio, Field of view, Camera distance, Camera tilt, Starting tilt, Through
+walls, Wall transparency and Target camera settings in Whetstone's START menu
+entry ([The START menu entry](start-menu.md#the-start-menu-entry)). The option
 picks what a disc starts with; the menu changes it in game, and the save keeps
 it. Like the HUD options, the code goes on every disc. Played on EU at `wider`
 and `farther` (PPSSPP, 2026-11-21): wider and further back in the village and
@@ -325,6 +326,14 @@ Pokke.
 
 ### See-through walls
 
+`camera.wallTransparency` (0 to 100 in steps of 10, 70 by default; "Wall
+transparency" under Through walls in the Camera tab) is how see-through they
+are. It does nothing with Through walls off. At 0% nothing is drawn again: the
+wall is solid and hides the hunter. At 100% the wall isn't blended over them at
+all, but it still shows where nothing is behind it. The save keeps the step
+(`wall_transparency`, + 1). Until 2026-12-24 the walls were always 69%
+transparent.
+
 `blob/see-through.c`, with the setting on. The game draws nothing
 see-through by itself, so the stage is drawn again:
 
@@ -341,7 +350,7 @@ see-through by itself, so the stage is drawn again:
   where nothing is behind it, the wall's colour stays. The sky is left out,
   as it would cover the wall.
 - After the scene's last layer, the stage with the maximum depth at the split
-  (`0xD7`), blended at 0x50 of 0xFF with no depth written: the wall, faintly,
+  (`0xD7`), blended with no depth written: the wall, faintly,
   over the hunter and monsters. Where it lies over itself it looks as it did.
 - It's done only when something is in the way. The sweep is written as a jump
   to the blob, which runs the game's sweep, keeps its answer for the line
@@ -667,7 +676,7 @@ The panel's time and looks (`blob/photo-panel.c`, `blob/photo-look.c`):
 - The HUD's text draws 10 button icons a frame, so the panel's help keeps to
   8 with the page title's L and R.
 
-The village's online ghosts ([Village ghosts](multiplayer.md#village-ghosts)) stand still too:
+The village's online ghosts ([Village ghosts](village-ghosts.md)) stand still too:
 `blob/village-ghosts.c` drops their packets and holds their places and poses.
 Their crowd is drawn from the local hunter's draw, so while photo mode is on it
 widens that model's cull radius (`+0xC` of the unit's `+0x50`) for the hunter

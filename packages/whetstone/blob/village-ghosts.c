@@ -1,7 +1,7 @@
 /*
  * Village ghosts (the Online setting, online.play): other players on
  * Whetstone's ad hoc server run around Pokke Village as translucent, bare
- * hunters. src/patches/village-ghosts.ts finds the addresses below.
+ * hunters, or solid ones (Village hunters, online.villageHunters: drawn only). src/patches/village-ghosts.ts finds the addresses below.
  *
  * The village runs the Gathering Hall's own hunter machinery: a spawn queue
  * (a static FIFO of 0x84-byte entries) that the hall object works through
@@ -78,6 +78,7 @@ extern const u8 rf_ghost_msg_init[];        /* sceUtilityMsgDialogInitStart */
 extern const u8 rf_ghost_msg_status[];      /* sceUtilityMsgDialogGetStatus */
 extern const u8 rf_ghost_osk_status[];      /* sceUtilityOskGetStatus */
 extern u8 *const rf_ghost_town[];          /* the global holding the town object: its state, the quest-taken flag */
+extern const u8 rf_ghost_solid[];          /* the disc's Village hunters, + 1: 1 ghosts, 2 normal */
 extern const u8 rf_ghost_print[];      /* print(hud, x, y, string): queues a UTF-16 string; the name tags' calls */
 extern const u8 rf_ghost_project[];    /* project(camera, float out[4], const float in[4]): a world point to the screen */
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
@@ -1228,6 +1229,27 @@ static u32 get_on(void) {
   return rf_ghost_box.want || trouble != FINE;
 }
 
+/* Village hunters: ghosts 0 or normal 1, as chosen in game, else the disc's. Only how this disc draws them. */
+static u32 solid(void) {
+  const struct rf_save_data *d = rf_save_data();
+  const u8 c = d ? d->village_hunters : 0;
+  return c && c <= 2 ? c - 1u : (u32)rf_ghost_solid == 2;
+}
+static void set_solid(u32 choice) {
+  struct rf_save_data *d = rf_save_data();
+  if (d && choice < 2) d->village_hunters = (u8)(choice + 1);
+}
+static const char *const looks_names[] = {"GHOSTS", "NORMAL"};
+static const struct rf_setting looks_setting = {
+    "Village hunters",
+    "How other hunters online\nlook in the village:\nsee-through as ghosts, or\nsolid as you are.",
+    looks_names,
+    2,
+    solid,
+    set_solid,
+    RF_GROUP_ONLINE,
+};
+
 /* Whether peer `k` is to be seen here: heard from lately, in the village, in the same place. */
 static u32 here(u32 k) {
   const struct rf_ghost_peer *peer = &rf_ghost_box.peers[k];
@@ -1289,6 +1311,7 @@ extern const u8 rf_ghost_layer_add[];   /* add(layers, layer, unit, position, al
 #define TO_S16 128.0f
 #define FROM_S16 256.0f /* the GE reads an s16 position as 1/32768 */
 #define COPY_WORDS 16
+#define ALPHA_TEST_OPAQUE 0xdbffc007u /* the game's for an opaque hunter: alpha 0xC0 or more */
 #define NEAREST -60.0f /* a copy in front of the camera, which looks down -z */
 /* Outside the view's sides (a little wider than the game's, and a hunter's size more): not drawn. */
 #define SIDE 1.0f
@@ -1308,6 +1331,18 @@ extern const u8 rf_ghost_layer_add[];   /* add(layers, layer, unit, position, al
  */
 #define FULL_NEAR_60 8
 #define INDEX_BUDGET_60 88000
+/*
+ * A solid hunter in one light is plainly darker than the local one, in the
+ * game's three. The two more cost 14 cycles an index on some 37: the hunters
+ * nearest the local one get them (pick_lit), paid for as they're drawn, and
+ * only as many whole meshes are drawn as there are hunters in their armor.
+ */
+#define LIGHTS_COST(indices) ((indices) * 3 / 8)
+#define FULL_NEAR_SOLID 12
+#define LIT_MOST 16
+#define LIT_KEEP 2  /* places past the last one a hunter already lit keeps its lights: paid for in `most` */
+#define LIT_LEAST 4 /* and LIT_KEEP more: about two far copies of a full crowd in view go undrawn for each */
+#define WORN_INDICES 4300 /* a set of equipment, about */
 /* A peer drawn between its packets: on along its way, eased to where it said it was. */
 #define AHEAD_FRAMES 6
 #define SNAP 400.0f
@@ -1620,6 +1655,49 @@ static u32 *world_out(u32 *o, const struct copy *c, const float *V, float scale)
   return o;
 }
 
+static u8 lit[PEERS]; /* peers drawn in all three lights, while they're solid */
+
+/*
+ * Who gets all three lights: the hunters nearest the local one, in view or
+ * not, as many as there's room for were everyone here in view. So neither the
+ * camera nor two hunters trading places turns anyone's lights on and off.
+ */
+static void pick_lit(u32 budget) {
+  u8 near[PEERS]; /* the peers here, nearest first */
+  float away[PEERS];
+  u32 n = 0;
+  for (u32 k = 0; k < PEERS; k++) {
+    if (!here(k) || !shown[k].known) {
+      lit[k] = 0;
+      continue;
+    }
+    const float x = shown[k].x - rf_ghost_box.self.x, y = shown[k].y - rf_ghost_box.self.y,
+                z = shown[k].z - rf_ghost_box.self.z;
+    away[k] = x * x + y * y + z * z;
+    u32 at = n++;
+    while (at && away[near[at - 1]] > away[k]) {
+      near[at] = near[at - 1];
+      at--;
+    }
+    near[at] = (u8)k;
+  }
+  u32 most = LIT_MOST;
+  if (n > LIT_MOST) {
+    const u32 all = WORN_NEAR * WORN_INDICES + (n - WORN_NEAR) * looks[0].far_indices;
+    most = budget > all ? (budget - all) / LIGHTS_COST(WORN_INDICES) : 0;
+    if (most > LIT_MOST + LIT_KEEP) most = LIT_MOST + LIT_KEEP;
+    most = most > LIT_KEEP + LIT_LEAST ? most - LIT_KEEP : LIT_LEAST;
+  }
+  for (u32 i = 0; i < n; i++) lit[near[i]] = i < most + (lit[near[i]] ? LIT_KEEP : 0);
+}
+
+/* The lights copy `c` is drawn in, past light 0. */
+static u32 *lights_out(u32 *o, const struct copy *c) {
+  *o++ = cmd(0x19, lit[c->peer]);
+  *o++ = cmd(0x1a, lit[c->peer]);
+  return o;
+}
+
 /* Copy `c`'s world matrix (scaled from s16), buffer and strips. */
 static u32 *copy_out(u32 *o, const struct copy *c, const float *V) {
   o = world_out(o, c, V, FROM_S16);
@@ -1700,7 +1778,10 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
    * pose no whole mesh is drawn in is skinned only as far as the far one reaches.
    */
   const u32 twice = rf_frames60_on && rf_frames60_on();
-  const u32 budget = twice ? INDEX_BUDGET_60 : INDEX_BUDGET, near = twice ? FULL_NEAR_60 : FULL_NEAR;
+  const u32 opaque = solid();
+  const u32 budget = twice ? INDEX_BUDGET_60 : INDEX_BUDGET;
+  const u32 near = twice ? FULL_NEAR_60 : opaque ? FULL_NEAR_SOLID : FULL_NEAR;
+  if (opaque) pick_lit(budget);
   u32 indices = 0, used = 0, whole = 0, fars = 0, drawn = 0, worn = 0, gear_words = 0;
   /* The list's room for equipment, past what the bare copies and the state around them take. */
   const u32 fixed = first + (tail_end - tail) + 128 + n * (COPY_WORDS + 8);
@@ -1723,19 +1804,22 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
   for (; drawn < n; drawn++) {
     struct copy *c = &copies[order[drawn]];
     const struct look *l = &looks[c->sex];
+    const u32 lights = opaque && lit[c->peer];
     if (c->worn) {
       const struct rf_gear_set *set = &sets[c->worn - 1];
-      if (indices + set->indices <= budget && gear_words + set->words + COPY_WORDS <= room) {
+      const u32 cost = set->indices + (lights ? LIGHTS_COST(set->indices) : 0);
+      if (indices + cost <= budget && gear_words + set->words + COPY_WORDS <= room) {
         worn++;
         c->far = 0;
-        indices += set->indices;
+        indices += cost;
         gear_words += set->words + COPY_WORDS;
         continue;
       }
       c->worn = 0;
     }
-    c->far = drawn >= near || indices + l->full_indices > budget;
-    u32 cost = c->far ? l->far_indices : l->full_indices;
+    u32 cost = l->full_indices + (lights ? LIGHTS_COST(l->full_indices) : 0);
+    c->far = drawn >= near || indices + cost > budget;
+    if (c->far) cost = l->far_indices + (lights ? LIGHTS_COST(l->far_indices) : 0);
     if (indices + cost > budget) break;
     indices += cost;
     fars += c->far;
@@ -1771,19 +1855,30 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
   for (u32 k = 0; k < first; k++) *o++ = seg[k]; /* its lights and the rest */
   *o++ = base_of((u32)buffers);
   *o++ = cmd(0x13, 0); /* OFFSET */
-  *o++ = cmd(0x18, 1); /* light 0 on, 1 and 2 off: one is enough to look lit */
+  *o++ = cmd(0x18, 1); /* light 0 on, 1 and 2 off: one is enough for a ghost to look lit (lights_out) */
   *o++ = cmd(0x19, 0);
   *o++ = cmd(0x1a, 0);
-  *o++ = cmd(0x22, 0); /* no alpha test: the game's would drop a see-through mesh */
+  /*
+   * Solid, a copy is drawn as the game draws an opaque hunter: no blending, and
+   * its alpha test for one, which leaves out a texture's clear texels. It would
+   * drop a see-through mesh whole. The local hunter's own draw may have set
+   * another, for a hunter fading in: that's what is restored after.
+   */
+  u32 alpha_test = ALPHA_TEST_OPAQUE;
+  for (u32 k = 0; k < words; k++) {
+    if (seg[k] >> 24 == 0xdb) alpha_test = seg[k];
+  }
   *o++ = cmd(0x1d, 0); /* no culling: strips wind both ways */
   *o++ = cmd(0x23, 1); /* depth test, less or equal, depth written */
   *o++ = cmd(0xde, 5);
   *o++ = cmd(0xe7, 0);
   for (u32 k = tail; k < tail_end; k++) *o++ = seg[k]; /* its material */
+  if (opaque) *o++ = ALPHA_TEST_OPAQUE;
+  *o++ = cmd(0x22, opaque);
   *o++ = cmd(0x17, 1); /* lighting */
-  *o++ = cmd(0x21, 1); /* blending: source alpha, one minus source alpha */
+  *o++ = cmd(0x21, !opaque); /* blending: source alpha, one minus source alpha */
   *o++ = cmd(0xdf, 0x32);
-  *o++ = cmd(0x58, GHOST_ALPHA);
+  *o++ = cmd(0x58, opaque ? 0xff : GHOST_ALPHA);
   *o++ = cmd(0x1e, 1);
   *o++ = cmd(0xc2, 0);
   *o++ = cmd(0xc3, 5);      /* 8-bit indexed */
@@ -1803,32 +1898,28 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
       const struct copy *c = &copies[order[k]];
       if (c->sex != sex || c->worn) continue;
       if (!any++) o = texture_out(o, looks[sex].mesh);
+      if (opaque) o = lights_out(o, c);
       o = copy_out(o, c, V);
     }
   }
   if (worn) {
     /*
-     * The equipped copies, as the game draws a see-through hunter: back faces
+     * The equipped copies, as the game draws a hunter: back faces
      * culled, and a texture's clear texels left out. The meshes set their own
      * vertex type and front face.
      */
-    u32 alpha_test = cmd(0xdb, 0xffc007); /* the game's, around the hunters: restored after */
-    for (u32 k = 0; k < words; k++) {
-      if (seg[k] >> 24 == 0xdb) alpha_test = seg[k];
-    }
     *o++ = cmd(0x1d, 1);
     *o++ = cmd(0x22, 1);
-    *o++ = cmd(0xdb, 0xff0006); /* alpha above 0 */
+    if (!opaque) *o++ = cmd(0xdb, 0xff0006); /* alpha above 0 */
     *o++ = cmd(0x55, RF_GEAR_AMBIENT);
     *o++ = cmd(0x56, RF_GEAR_DIFFUSE);
     for (u32 k = drawn; k-- > 0;) {
       const struct copy *c = &copies[order[k]];
       if (!c->worn) continue;
+      if (opaque) o = lights_out(o, c);
       o = world_out(o, c, V, 1.0f);
       o = rf_gear_draw(o, &sets[c->worn - 1], joints_of(&poses[c->pose]));
     }
-    *o++ = alpha_test;
-    *o++ = cmd(0x22, 0);
     *o++ = cmd(0x1d, 0);
     *o++ = fcmd(0x48, 1.0f);
     *o++ = fcmd(0x49, 1.0f);
@@ -1839,7 +1930,9 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
    */
   *o++ = cmd(0x19, 1);
   *o++ = cmd(0x1a, 1);
+  if (opaque || worn) *o++ = alpha_test;
   /* What the game's own hunter draw ends with. */
+  *o++ = cmd(0x22, 0);
   *o++ = cmd(0x21, 0);
   *o++ = cmd(0x17, 0);
   *o++ = cmd(0x55, 0x7f7f7f);
@@ -2223,6 +2316,7 @@ void rf_village_ghosts_init(u32 reason, u8 *save) {
   rf_ghost_draw_slot[0] = (u32)draw; /* the hunter class's draw goes through the crowd's */
   if (rf_add_setting) rf_add_setting(&setting);
   rf_link_init(); /* its row, under this one */
+  if (rf_add_setting) rf_add_setting(&looks_setting);
   rf_setup_init();
   rf_on(RF_HOOK_PAD, pad);
   rf_on(RF_HOOK_QUEST_LOAD, load);

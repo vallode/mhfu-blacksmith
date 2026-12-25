@@ -610,7 +610,7 @@ details):
   ad hoc net is all up (the net code's state, EU 0x09A1DB60: phase +0 is 1,
   progress +5 is 4), the blob says it on the online features' [shared socket](online-hall.md#the-features-shared-socket), port 20109, beside the game's in the
   hall's ad hoc group (online play meets only Whetstone discs, so every
-  peer has one; the [village ghosts](multiplayer.md#village-ghosts) use 20100), with
+  peer has one; the [village ghosts](village-ghosts.md) use 20100), with
   [Online](multiplayer.md#online)'s calls. Each hunter broadcasts 20 bytes, `WRD1`,
   the record's hunter ID, the look's 6 bytes as packed for the record and
   the look's weapon (a u16, kind << 12 | ID; the spare bytes have no room
