@@ -53,6 +53,13 @@ const setF32 = (cpu: Cpu, at: number, v: number) => (
   cpu.setU32(at, word.readUInt32LE())
 );
 
+/** The finder: each track is as big as its slot in the hall, but for `sizes`. */
+const find = (
+  elf: Parameters<typeof findPoogieFollow>[0],
+  overlay: Parameters<typeof findPoogieFollow>[1],
+  sizes: Record<number, number> = {},
+) => findPoogieFollow(elf, overlay, (index) => sizes[index] ?? 0x1000);
+
 const hi = (v: number) => ((v + 0x8000) >>> 16) & 0xffff;
 const lo = (v: number) => v & 0xffff;
 const lui = (reg: number, v: number) => (0x3c000000 | (reg << 16) | hi(v)) >>> 0;
@@ -201,7 +208,7 @@ const lobby = ({ poogie = POOGIE, hall = 8, passes = 0x8b, last = HALL_TRACKS[7]
 };
 
 test("poogie follows: the finder takes the spawner's and the search's calls, or says why not", () => {
-  const found = findPoogieFollow(eboot(), lobby());
+  const found = find(eboot(), lobby());
   assert.ok(typeof found !== "string", String(found));
   assert.deepEqual(found.externs, {
     rf_poogie_spawns: SPAWNS,
@@ -226,26 +233,34 @@ test("poogie follows: the finder takes the spawner's and the search's calls, or 
   assert.equal(found.passes, SEARCH - 13 * 4);
   assert.equal(found.duck, PET);
   assert.deepEqual(found.slots, {
-    at: LAYOUTS + HALL_LAYOUT * LAYOUT_BYTES + 8 * 4,
-    sizes: PET_SIZES,
+    at: LAYOUTS + HALL_LAYOUT * LAYOUT_BYTES,
+    sizes: [...Array(8).fill(0x1000), ...PET_SIZES],
   });
   const mismatch = "this game's Poogie doesn't match";
+  assert.equal(find(eboot(), lobby({ poogie: 0x1c })), mismatch, "another NPC in its row");
+  assert.equal(find(eboot(), lobby({ hall: 9 })), mismatch, "a hall with other rows");
+  assert.equal(find(eboot(), overlayWith(BASE)), mismatch);
+  assert.equal(find(eboot(), lobby({ passes: 0x42 })), mismatch, "another search");
+  assert.equal(find(elfWith([]), lobby()), mismatch, "no layouts");
+  assert.equal(find(eboot({ spare: 1 }), lobby()), mismatch, "the ninth slot is taken");
+  assert.equal(find(eboot({ first: 0xc0000 }), lobby()), mismatch, "no room for them");
+});
+
+test("poogie follows: the pet's tracks go after all of a hall track bigger than its slot, as FUComplete's", () => {
+  const music = HALL_TRACKS[7]!;
+  const found = find(eboot(), lobby(), { [music]: 0x51800, [HALL_TRACKS[0]!]: 0x800 });
+  assert.ok(typeof found !== "string", String(found));
+  assert.deepEqual(found.slots.sizes, [...Array(7).fill(0x1000), 0x51800, ...PET_SIZES]);
   assert.equal(
-    findPoogieFollow(eboot(), lobby({ poogie: 0x1c })),
-    mismatch,
-    "another NPC in its row",
+    find(eboot(), lobby(), { [music]: 0xc0000 }),
+    "this game's Poogie doesn't match",
+    "too big for the pet's to fit after it",
   );
-  assert.equal(findPoogieFollow(eboot(), lobby({ hall: 9 })), mismatch, "a hall with other rows");
-  assert.equal(findPoogieFollow(eboot(), overlayWith(BASE)), mismatch);
-  assert.equal(findPoogieFollow(eboot(), lobby({ passes: 0x42 })), mismatch, "another search");
-  assert.equal(findPoogieFollow(elfWith([]), lobby()), mismatch, "no layouts");
-  assert.equal(findPoogieFollow(eboot({ spare: 1 }), lobby()), mismatch, "the ninth slot is taken");
-  assert.equal(findPoogieFollow(eboot({ first: 0xc0000 }), lobby()), mismatch, "no room for them");
 });
 
 function town() {
   const overlay = lobby();
-  const found = findPoogieFollow(eboot(), overlay);
+  const found = find(eboot(), overlay);
   assert.ok(typeof found !== "string");
   const g = bootBlob({
     objects: poogieFollowObjects(),
