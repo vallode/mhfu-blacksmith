@@ -38,11 +38,18 @@ const ARMOR = ANYONES.map((id, part): Item => [part, id]);
 const LOOKS = [GUNNERS, BLADEMASTERS, ANYONES];
 const [GUNNER_LOOK, BLADEMASTER_LOOK, ANY_LOOK] = [0, 1, 2];
 
+/** The weapon each look keeps: drawn over one of its type only, so on and off as the weapon changes. */
+const LOOK_WEAPONS: Item[] = [
+  [6, 117], // a bow
+  [5, 52], // a great sword
+  [5, 56], // a hammer
+];
+
 /** The boxes and looks, as if collected: before the hall, so everyone joins with them. */
 async function supply(party: Party): Promise<void> {
   await party.each(async (m) => {
     await m.give([...WEAPONS, ...ARMOR]);
-    for (const [k, look] of LOOKS.entries()) await m.plantLook(k, look);
+    for (const [k, look] of LOOKS.entries()) await m.plantLook(k, look, LOOK_WEAPONS[k]!);
     // The save may wear one, which wearLook would take off.
     await m.psp.write(LOOK_WORN, Buffer.alloc(1));
   });
@@ -131,6 +138,83 @@ const gear: PartyTest = {
   },
 };
 
+const late: PartyTest = {
+  name: "late",
+  what: "weapons changed with the quest already posted and joined, up to the moment it departs",
+  async run(party, check) {
+    const [host, ...guests] = party.members;
+    const join = async () => {
+      await party.each((m) => m.postQuest(), [host!]);
+      await party.each((m) => m.joinQuest(), guests);
+    };
+    await supply(party);
+    await party.gather();
+    await join();
+    await all(party, [
+      (m) => m.equip(DUAL_BLADES),
+      (m) => m.equip(HAMMER),
+      (m) => m.equip(HEAVY_BOWGUN),
+      (m) => m.equip(GREAT_SWORD),
+    ]);
+    await check("changed with the quest joined");
+    // The host last, with everyone ready: a ready hunter's box is locked. No wait to agree, so
+    // another game may rightly keep the old weapon for the quest (docs/village.md).
+    await party.each((m) => m.ready(), guests);
+    await party.each(async (m) => (await m.equip(BOW), await m.depart()), [host!]);
+    await party.arrive();
+    await party.coherent("in the quest, the host's changed just before");
+    await party.goHome();
+
+    await join();
+    await all(party, [
+      (m) => m.depart(), // waits at the gate for the others
+      async (m) => (await m.equip(DUAL_BLADES), m.ready()),
+      async (m) => (await m.equip(HORN), m.ready()),
+      async (m) => (await m.equip(HAMMER), m.ready()),
+    ]);
+    await party.arrive();
+    await party.coherent("in the quest, the guests' changed just before");
+  },
+};
+
+const badLink: PartyTest = {
+  name: "bad-link",
+  what: "changes another game never hears of, and one's own socket lost: no weapon used as another",
+  async run(party) {
+    const [host, ...guests] = party.members;
+    const [guest, third] = guests;
+    await supply(party);
+    await party.gather();
+    await all(party, [
+      (m) => m.equip(GREAT_SWORD),
+      (m) => m.equip(DUAL_BLADES),
+      (m) => m.equip(HAMMER),
+      (m) => m.equip(BOW),
+    ]);
+    await party.wait(3);
+    const before = await host!.weaponOf(guest!);
+    // The host no longer hears Bobby, and Carla's features have no socket.
+    await host!.deafTo(guest!);
+    await third!.losesSocket();
+    await all(party, [
+      (m) => m.equip(HAMMER),
+      (m) => m.equip(GREAT_SWORD),
+      (m) => m.equip(DUAL_BLADES),
+      (m) => m.equip(HEAVY_BOWGUN),
+    ]);
+    await party.each((m) => m.postQuest(), [host!]);
+    await party.each((m) => m.joinQuest(), guests);
+    await party.each((m) => m.ready(), guests);
+    // As late as can be: had the faults mended, this would test nothing.
+    const heard = await host!.weaponOf(guest!);
+    if (heard !== before) throw new Error(`The host heard of Bobby's ${heard}.`);
+    if (await third!.hasSocket()) throw new Error("Carla's socket opened again.");
+    await party.each((m) => m.depart(), [host!]);
+    await party.arrive();
+    await party.coherent("in the quest");
+  },
+};
+
 /** pact.c's `state` with its window open. */
 const PACT_OPEN = 3;
 /** Emulated seconds the others may wait: the server's 10 s of silence (CTL_LOADING_IDLE_MS), and the load. */
@@ -195,4 +279,4 @@ const pact: PartyTest = {
   },
 };
 
-export const TESTS = [layeredArmor, gear, pact, dropout];
+export const TESTS = [layeredArmor, gear, late, badLink, pact, dropout];
