@@ -46,7 +46,15 @@ import {
   waitForHost,
   writeSettings,
 } from "./online-net.js";
-import { judge, plan, SETTLE, SETTLE_SERVER, type Event, type Seen } from "./online-plan.js";
+import {
+  judge,
+  netState,
+  plan,
+  SETTLE,
+  SETTLE_SERVER,
+  type Event,
+  type Seen,
+} from "./online-plan.js";
 import { SAVE } from "./party/game.js";
 import { Found, Player, seeded, type Recorded } from "./player.js";
 import { prepare } from "./prepare.js";
@@ -324,7 +332,11 @@ export async function runOnlineHunt(options: OnlineOptions): Promise<HuntResult>
     }
     log(
       `${settled ? "settled " : ""}${seen
-        .map((s) => `${s.name}${s.joined ? "" : " (off)"}:${s.view ? `[${s.view.names}]` : "-"}`)
+        .map((s) => {
+          // The net's state by name, then who it counts; "-" when it can't be asked.
+          const view = s.view ? `${netState(s.view.net)}[${s.view.names}]` : "-";
+          return `${s.name}${s.joined ? "" : " (off)"}:${view}`;
+        })
         .join(" ")}`,
     );
     for (const key of lasting.keys()) {
