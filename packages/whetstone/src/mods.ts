@@ -94,6 +94,7 @@ import { hallSmithy } from "./patches/hall-smithy.js";
 import { menuPages } from "./patches/menu-pages.js";
 import { saveAnywhere } from "./patches/save-anywhere.js";
 import { contractFee } from "./patches/contract-fee.js";
+import { saveCheck } from "./patches/save-check.js";
 import { sharedUrgents } from "./patches/shared-urgents.js";
 import { earlyTigrex } from "./patches/early-tigrex.js";
 import { emptyComrade } from "./patches/empty-comrade.js";
@@ -416,6 +417,7 @@ export const MENU_FEATURES = {
     poogieFollow,
     saveAnywhere,
     contractFee,
+    saveCheck,
     sharedUrgents,
     earlyTigrex,
     chefBubbles,
@@ -467,6 +469,8 @@ export const CALL_ORDER = [
   poogieFollow,
   // contract-fee.c knows its calls by their target and size.
   contractFee,
+  // save-check.c knows its call by its target.
+  saveCheck,
   // shared-urgents.c knows its call by its site.
   sharedUrgents,
   // early-tigrex.c knows its call by its site.

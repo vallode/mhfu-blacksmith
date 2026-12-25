@@ -83,6 +83,8 @@ INIT(hall_rebuild)
 INIT(stay_in_bed)
 INIT(save_anywhere)
 INIT(contract_fee)
+/* Its call, the save file's check, is its own. */
+INIT(save_check)
 INIT(shared_urgents)
 /* Its call, the Village Chief's greeting, is its own. */
 INIT(early_tigrex)

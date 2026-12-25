@@ -334,7 +334,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [Download bonuses](docs/download-bonuses.md): what each Bonus download gave, and its bits
 - [Vallode, the bird](docs/vallode-bird.md): where it sits, how it's drawn, what it says
 - [Chef cook-off](docs/chef-cook-off.md): testing option (not a setting): duelTest
-- [Boot, saves and online play](docs/boot.md): Faster start; Last played; Save folder; No data install; No online play
+- [Boot, saves and online play](docs/boot.md): Faster start; Last played; Save folder; A save file changed since; No data install; No online play
 - [Loading](docs/loading.md): Load pacing; Faster loading
 - [Village ghosts](docs/village-ghosts.md): the other hunters online in the village: the packets, the crowd, ghosts or normal, their equipment
 - [Online play and more hunters](docs/multiplayer.md): Online play; Linking to Discord; New release notices; testing options (not settings): Online; Six hunters in a hall room; A fifth hunter on a quest
