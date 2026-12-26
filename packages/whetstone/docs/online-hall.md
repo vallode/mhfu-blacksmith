@@ -593,8 +593,10 @@ more) before the heap ran out.
 The blob takes `sceUtilityNetconfInitStart` too: a CONNECT_ADHOC to a hall the
 last scan listed becomes JOIN_ADHOC, which doesn't look for the group first.
 On Whetstone's server every hall is listed, so every join is one; from an
-older server only the halls with hunters in. Anything else (the village's
-group, Group Training's) connects as before. Seen on EU headless, PPSSPP
+older server only the halls with hunters in. The village's group is joined
+the same way, by the village's own code
+([Village ghosts](village-ghosts.md)). Anything else (Group Training's)
+connects as before. Seen on EU headless, PPSSPP
 master: the dialog was up 1.5-2 s, where the connect took 3.5-4 s, into an
 empty hall and into one with a hunter in it.
 

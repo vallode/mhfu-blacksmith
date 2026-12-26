@@ -115,6 +115,7 @@ import { swarm } from "./patches/swarm.js";
 import { wardrobe } from "./patches/wardrobe.js";
 import { putAll } from "./patches/put-all.js";
 import { fluteCalls } from "./patches/flute.js";
+import { wideArea } from "./patches/wide-area.js";
 import { weaponHistory } from "./patches/weapon-history.js";
 import { applySixHunters } from "./patches/six-hunters.js";
 import { attackHitboxes } from "./patches/hitboxes.js";
@@ -397,6 +398,7 @@ export const MENU_FEATURES = {
     sleepGrace,
     huntingHorn,
     fluteCalls,
+    wideArea,
     sprint,
     sharpenStrokes,
     easyGathering,
@@ -533,6 +535,8 @@ export const CALL_ORDER = [
   huntingHorn,
   // flute.c knows its call by its site.
   fluteCalls,
+  // wide-area.c knows its call by its site.
+  wideArea,
   // sprint.c knows its call by its site.
   sprint,
   // sharpen-strokes.c knows its calls by their sites.
