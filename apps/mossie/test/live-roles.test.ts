@@ -14,6 +14,7 @@ import {
   liveRolesInteraction,
   ABSENT_MS,
   MAX_CHANGES,
+  MEMBER_CHECKS,
   RUN_BUDGET_MS,
   STALE_MS,
   stateStore,
@@ -71,11 +72,17 @@ interface World {
   accounts?: Account[] | "down" | "nonsense";
   online?: Place[] | "down";
   discord?: Reply;
+  /** A look-up of a member: by default one who joined at JOINED and has both roles. */
+  member?: (user: string) => Response;
 }
+const JOINED = "2026-12-01T00:00:00Z";
+const member = (joined_at = JOINED, has = [LINKED, ONLINE]) =>
+  Response.json({ joined_at, roles: has });
 
 function world(w: World) {
   const changed: string[] = [];
   const signed: string[] = [];
+  const looked: string[] = [];
   const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
     if (url.startsWith("http://adhoc")) {
@@ -88,6 +95,11 @@ function world(w: World) {
         path === "/linked" ? { accounts: answer ?? [] } : { online: answer ?? [] },
       );
     }
+    const who = /\/guilds\/500\/members\/(\d+)$/.exec(url)?.[1];
+    if (who) {
+      looked.push(who);
+      return (w.member ?? (() => member()))(who);
+    }
     const m = /\/guilds\/(\d+)\/members\/(\d+)\/roles\/(\d+)$/.exec(url);
     assert.ok(m, url);
     assert.equal(m[1], GUILD);
@@ -97,7 +109,7 @@ function world(w: World) {
     else changed.push(`${method} ${m[2]} ${m[3]} → ${res.status}`);
     return res;
   }) as typeof fetch;
-  return { fetcher, changed, signed };
+  return { fetcher, changed, signed, looked };
 }
 
 const place = (discordId: string): Place => ({ discordId });
@@ -215,6 +227,79 @@ describe("syncLiveRoles", () => {
     assert.deepEqual(w.changed, []);
     // Only onlineAt moved.
     assert.equal(store.saves, saves + 1);
+  });
+
+  it("a member who left and rejoined gets their roles back, once", async () => {
+    const store = memory({ given: { "1": [LINKED] }, joined: { "1": JOINED } });
+    const w = world({ accounts: [account("1")], member: () => member("2027-01-09T00:00:00Z", []) });
+    await syncLiveRoles(env(), store, w.fetcher, NOW);
+    assert.deepEqual(w.changed, [`PUT 1 ${LINKED}`]);
+    // A moderator takes it off after that: not overruled.
+    await syncLiveRoles(env(), store, w.fetcher, NOW + 60_000);
+    assert.equal(w.changed.length, 1);
+  });
+
+  it("a member looked up for the first time without Linked Hunter is given it", async () => {
+    const store = memory({ given: { "1": [LINKED], "2": [LINKED] } });
+    const w = world({
+      accounts: [account("1"), account("2")],
+      member: (user) => member(JOINED, user === "1" ? [] : [LINKED]),
+    });
+    await syncLiveRoles(env(), store, w.fetcher, NOW);
+    assert.deepEqual(w.changed, [`PUT 1 ${LINKED}`]);
+    // Without the role set up, nothing is missing.
+    const other = memory({ given: { "1": [ONLINE] } });
+    const o = world({ online: [place("1")], member: () => member(JOINED, []) });
+    await syncLiveRoles(env({ LINKED_ROLE_ID: "" }), other, o.fetcher, NOW);
+    assert.deepEqual(o.changed, []);
+  });
+
+  it("a member who left is forgotten, and given their roles within the hour of coming back", async () => {
+    const store = memory({ given: { "1": [LINKED] }, joined: { "1": JOINED } });
+    const gone = world({ accounts: [account("1")], member: () => fail(404, 10007)("", "", "") });
+    await syncLiveRoles(env(), store, gone.fetcher, NOW);
+    assert.deepEqual(gone.changed, []);
+    assert.deepEqual(store.state, { given: {}, onlineAt: NOW, absent: { "1": NOW }, checked: "1" });
+    const back = world({ accounts: [account("1")] });
+    await syncLiveRoles(env(), store, back.fetcher, NOW + ABSENT_MS);
+    assert.deepEqual(back.changed, [`PUT 1 ${LINKED}`]);
+  });
+
+  it("looks members up in turn, and a failed look-up changes nothing", async () => {
+    const ids = Array.from({ length: MEMBER_CHECKS + 2 }, (_, k) => String(k + 1));
+    const store = memory({ given: Object.fromEntries(ids.map((u) => [u, [LINKED]])) });
+    const accounts = ids.map(account);
+    const w = world({ accounts });
+    await syncLiveRoles(env(), store, w.fetcher, NOW);
+    assert.deepEqual(w.looked, ids.slice(0, MEMBER_CHECKS));
+    await syncLiveRoles(env(), store, w.fetcher, NOW);
+    assert.deepEqual(w.looked.slice(MEMBER_CHECKS), [...ids.slice(-2), ...ids.slice(0, 3)]);
+    for (const bad of [
+      () => fail(429)("", "", ""),
+      () => fail(404)("", "", ""),
+      () => new Response("<html>", { status: 502 }),
+      () => Response.json({ joined_at: null, roles: [] }),
+      () => {
+        throw new TypeError("network");
+      },
+    ]) {
+      const b = world({ accounts, member: bad });
+      await syncLiveRoles(env(), store, b.fetcher, NOW);
+      assert.equal(b.looked.length, 1);
+      assert.deepEqual(b.changed, []);
+      assert.equal(Object.keys(store.state.given).length, ids.length);
+    }
+    // An empty bucket ends them too.
+    const empty = world({
+      accounts,
+      member: () =>
+        Response.json(
+          { joined_at: JOINED, roles: [LINKED] },
+          { headers: { "x-ratelimit-remaining": "0" } },
+        ),
+    });
+    await syncLiveRoles(env(), store, empty.fetcher, NOW);
+    assert.equal(empty.looked.length, 1);
   });
 
   it("an account that goes offline or turns live roles off loses Online, and keeps Linked", async () => {

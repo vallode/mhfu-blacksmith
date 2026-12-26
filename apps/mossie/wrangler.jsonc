@@ -17,11 +17,6 @@
     "ADHOC_STATUS_URL": "http://adhoc.vallode.com:27314/status",
     // Its linking API (src/link.ts), signed with the ADHOC_API_SECRET secret.
     "ADHOC_API_URL": "http://adhoc.vallode.com:27314",
-    // Live roles (src/live-roles.ts, README.md): the server and the roles' IDs,
-    // each optional. Uncomment once the roles exist in Discord.
-    // "LIVE_ROLES_GUILD_ID": "",
-    // "LINKED_ROLE_ID": "",
-    // "ONLINE_ROLE_ID": "",
     // Ping roles (src/pings.ts): the roles /pings gives for announcement and
     // poll pings, each optional.
     "ANNOUNCEMENT_ROLE_ID": "1585369916070957117",
@@ -31,7 +26,10 @@
   // DISCORD_BOT_TOKEN for
   // /color and /bug (with BUG_REPORT_CHANNEL_ID); GITHUB_TOKEN
   // lets /bug open GitHub issues too. ADHOC_API_SECRET (the ad hoc server's
-  // LINK_SECRET) turns on /link and /unlink.
+  // LINK_SECRET) turns on /link and /unlink. Live roles' IDs
+  // (src/live-roles.ts) are set there too: LIVE_ROLES_GUILD_ID, LINKED_ROLE_ID
+  // and ONLINE_ROLE_ID. Don't add them to vars as well: a deploy fails on a
+  // name that's both.
   //
   // A namespace_id must be unique on the account.
   "ratelimits": [
@@ -54,7 +52,7 @@
     { "tag": "v2", "new_sqlite_classes": ["StatusMessage"] },
   ],
   // The status message and live roles, every minute: the status message needs
-  // the STATUS_CHANNEL_ID secret, live roles the vars above.
+  // the STATUS_CHANNEL_ID secret, live roles their IDs' secrets.
   "triggers": { "crons": ["* * * * *"] },
   // Workers Logs and traces (Workers & Pages > mhfu-discord-bot > Observability), from
   // the plan's observability allowance: Paid includes 50 GB of ingestion a

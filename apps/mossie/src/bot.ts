@@ -36,6 +36,7 @@ import {
   type Interaction,
   type InteractionResponse,
   type MessageData,
+  clip,
 } from "./discord.js";
 import {
   autocomplete,
@@ -229,7 +230,7 @@ export function createBot(index: BotIndex, options: BotOptions = {}) {
       const value = optionValue(interaction, "name") ?? "";
       const siteUrl = env.SITE_URL ?? SITE_URL;
       const reply = lookupReply(index, kind, value, siteUrl, env.ASSET_URL ?? siteUrl);
-      return reply ? message(reply) : onlyYou(`No ${kind} matches “${value}”.`);
+      return reply ? message(reply) : onlyYou(`No ${kind} matches “${clip(value, 100)}”.`);
     }
 
     if (name === "settings") {

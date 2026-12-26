@@ -17,6 +17,10 @@
  * ends the run there. Nothing is recorded that didn't happen, so the roles
  * catch up with the server on their own once it's fixed.
  *
+ * Discord takes every role off a member who leaves, so each run also looks up
+ * MEMBER_CHECKS of the accounts with roles: one that left, or joined again
+ * since, is forgotten and given its roles afresh.
+ *
  * Every role is optional, and LIVE_ROLES_GUILD_ID names the server they're
  * in; without it, or the bot token, or the API secret, the cron gives none.
  */
@@ -97,6 +101,10 @@ export interface LiveState {
    * so someone who links before joining gets their roles within the hour.
    */
   absent?: Record<string, number>;
+  /** When each account with roles joined the Discord server, as last looked up. */
+  joined?: Record<string, string>;
+  /** The account looked up last: the next run goes on after it. */
+  checked?: string;
 }
 
 /** Changes to Discord a run makes at most; the rest wait for the next minute. */
@@ -114,6 +122,8 @@ const MAX_WAIT_MS = 5000;
  * overlap (two would load the same state and the last to save would win).
  */
 export const RUN_BUDGET_MS = 40_000;
+/** Accounts with roles a run looks up, to see whether they left or rejoined. */
+export const MEMBER_CHECKS = 5;
 /** How long before a user who wasn't in the server is given roles again. */
 export const ABSENT_MS = 60 * 60 * 1000;
 
@@ -232,6 +242,58 @@ async function apply(
   return { done: false, stopped: "discord" };
 }
 
+/**
+ * Looks up the next MEMBER_CHECKS accounts with roles and forgets the roles of
+ * those who left the Discord server or joined again since, so the run gives
+ * them afresh. An account looked up for the first time counts as rejoined if
+ * it lacks Linked Hunter. Any answer but a member's ends the look-ups quietly:
+ * the next run goes on from there.
+ */
+async function checkMembers(
+  roles: LiveRoles,
+  state: LiveState,
+  now: number,
+  fetcher: typeof fetch,
+): Promise<void> {
+  const users = Object.keys(state.given).sort();
+  const joined = state.joined ?? {};
+  for (const user of Object.keys(joined)) if (!(user in state.given)) delete joined[user];
+  const from = users.findIndex((u) => u > (state.checked ?? ""));
+  const next = from < 0 ? users : [...users.slice(from), ...users.slice(0, from)];
+  for (const user of next.slice(0, MEMBER_CHECKS)) {
+    let res: Response;
+    let body: { code?: number; joined_at?: string | null; roles?: string[] } | null;
+    try {
+      res = await fetcher(`${API}/guilds/${roles.guild}/members/${user}`, {
+        headers: { authorization: `Bot ${roles.token}` },
+        signal: AbortSignal.timeout(MAX_WAIT_MS),
+      });
+      body = (await res.json()) as typeof body;
+    } catch {
+      break;
+    }
+    if (res.status === 404 && body?.code === UNKNOWN_MEMBER) {
+      delete state.given[user];
+      delete joined[user];
+      (state.absent ??= {})[user] = now;
+    } else if (res.ok && body?.joined_at && Array.isArray(body.roles)) {
+      const known = joined[user];
+      const lost =
+        known === undefined
+          ? !!roles.linked &&
+            state.given[user]!.includes(roles.linked) &&
+            !body.roles.includes(roles.linked)
+          : known !== body.joined_at;
+      if (lost) delete state.given[user];
+      joined[user] = body.joined_at;
+    } else break;
+    state.checked = user;
+    if (res.headers.get("x-ratelimit-remaining") === "0") break;
+  }
+  if (Object.keys(joined).length) state.joined = joined;
+  else delete state.joined;
+}
+
 /** What the cron keeps, in the STATUS_MESSAGE Durable Object (adhoc-status.ts). */
 export interface StateStore {
   load(): Promise<LiveState>;
@@ -290,6 +352,7 @@ export async function syncLiveRoles(
   const state = await store.load();
   const before = JSON.stringify(state);
   if (online) state.onlineAt = now;
+  await checkMembers(roles, state, now, fetcher);
   const absent = state.absent ?? {};
   for (const [user, at] of Object.entries(absent)) if (now - at >= ABSENT_MS) delete absent[user];
   const todo = changes(
