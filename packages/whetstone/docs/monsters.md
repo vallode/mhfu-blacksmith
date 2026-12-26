@@ -501,15 +501,17 @@ Village quest is one numbered 10000 to 11999.
 Which monsters are elites is settled before the quest, so the quest card
 can tell: a quest with an elite in it has a faint purple band behind its
 name on the quest counter's card, on each of its pages. The roll is a hash
-of the quest, the monster's record in the quest file and a round kept in
-the save (`elite_round`), which moves on when a quest ends (game_task
+of the quest, the monster's record in the quest file, how many of that
+record are left and a round kept in the save (`elite_round`), which moves on when a quest ends (game_task
 unloads) or the hunter sleeps, so the board rolls anew after each quest
-and each night, and a retried quest rolls again. A monster that comes back
-on the same record (an endless quest's next one) gets the same answer in
-the same quest. The patch lists each quest's large monster records
+and each night, and a retried quest rolls again. In a quest whose monster
+comes back after each kill (10 Blangonga, on one record), each rolls on its
+own: a kill or capture takes one off the record's quantity (`+0x4`), which is
+in the hash. The card's band counts only the first of them, as the quest may
+end before a later one: one of those can be an elite unannounced. The patch lists each quest's large monster records
 (`rf_elite_quests`: siege monsters left out), read from the quests on the
-disc as patched; a quest not on the disc (downloaded and server quests)
-has no elites. The card's band needs the quest card hook Key quests uses
+disc as patched; a quest not on the disc (downloaded and server quests,
+the endless hunts) has no elites. The card's band needs the quest card hook Key quests uses
 (`findKeyQuestSites`); without it, elites still roll, unannounced.
 
 It runs as blob code on the code loader. An
@@ -552,7 +554,13 @@ elite:
 - has a faint purple pulse, like World's tempered monsters: its hide turns
   a little redder and bluer and darker in green every five seconds or so,
   and back. Other monsters of its species keep
-  their colours.
+  their colours, the next of a quest with several too: the game sets it up in
+  the same body with the materials and the damage it takes to enrage as they
+  were, so an elite's are taken off it first.
+
+The game itself makes each monster that comes back in such a quest stronger
+than the last: 5% bigger, up to its species' largest (EU 0x0886A8AC), and a
+step up in health and attack. That goes for elites and others alike.
 
 Each elite in a quest adds a draw to the main reward (on top of what's
 there, so the Hunter's Pact's extra draws stay: the pact offers only draws

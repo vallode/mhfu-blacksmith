@@ -3,12 +3,16 @@ import { test } from "node:test";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { HOOK } from "../src/patches/game-hooks.js";
+import type { LoaderPlan } from "../src/loader-plan.js";
+import { codeSegment } from "../src/patches/mips.js";
+import { defaultWhetstoneSettings } from "../src/settings.js";
 import { PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
 import {
   eliteObjects,
   encodeEliteQuests,
   findEliteCard,
+  findMonsterBase,
   rendererExterns,
 } from "../src/patches/elite.js";
 import {
@@ -91,12 +95,16 @@ const TABLE_QUESTS = [
   { rank: 0, id: 10005, stars: 1 },
   { rank: 2, id: 60001, stars: 7 },
 ];
+/** A quest whose one record brings its monster back until REPEATS have come. */
+const REPEATING = { rank: 2, id: 2121, stars: 7 };
+const REPEATS = 10;
 const ELITE_QUESTS = encodeEliteQuests([
   ...TABLE_QUESTS.map((q) => ({
     ...q,
-    records: Array.from({ length: 20 }, (_, k) => recordOf(k)),
+    records: Array.from({ length: 20 }, (_, k) => ({ offset: recordOf(k), quantity: 1 })),
   })),
-  { ...ONE_MONSTER, records: [recordOf(0)] },
+  { ...ONE_MONSTER, records: [{ offset: recordOf(0), quantity: 1 }] },
+  { ...REPEATING, records: [{ offset: recordOf(0), quantity: REPEATS }] },
 ]);
 /* reward-colors.c's: only rf_reward_elite_draws is reached here. */
 const REWARD_COLORS_EXTERNS = {
@@ -273,6 +281,7 @@ function quest(
     const at = 0x090bd2e0 + slot * 0x53b0;
     cpu.setU32(MANAGER + 0x1220 + slot * 4, at);
     cpu.setU32(at + 4, 3);
+    cpu.setU8(FILE + recordOf(slot) + 4, 1); // the only one of its record
     cpu.setU8(at + 0x1e8, em);
     cpu.setU8(at + 0x6db, 1); // this console runs it
     cpu.setU16(at + 0x2e4, hp);
@@ -623,6 +632,99 @@ test("the card and the hunt agree, and both hold until a quest ends or the hunte
   // Sleeping moves the round on as well.
   const shown = Array.from({ length: 20 }, () => (q.rested(), q.card(ONE_MONSTER.id).length));
   assert.equal(new Set(shown).size, 2, "sleeping rolls the board anew");
+});
+
+/** Slot 0's monster after `left` more of its record: set up in the last one's body, as the game does. */
+function comeBack(q: ReturnType<typeof quest>, m: number, left: number, max = 480) {
+  q.cpu.setU8(FILE + recordOf(0) + 4, left);
+  q.cpu.setU16(FILE + recordOf(0) + 0x2e, 2);
+  q.cpu.setU16(m + 0x2e4, max);
+  q.cpu.setU16(m + 0x41e, max);
+  q.cpu.setU32(m + 0x270, f32(1.0));
+  q.cpu.setU32(m + 0x380, f32(1.0));
+  q.frame();
+  return q.cpu.u16(m + 0x41e) > max;
+}
+
+test("each monster of a record that brings it back rolls on its own, slain or captured, and the card tells of the first", () => {
+  const q = quest(12);
+  const seen = { shown: 0, unannounced: 0, none: 0 };
+  for (let round = 0; round < 60; round++) {
+    const shown = q.card(REPEATING.id).length > 0;
+    q.clock(200000 + round * 1000);
+    q.header(REPEATING);
+    const m = q.monster(0);
+    const elites: boolean[] = [];
+    for (let left = REPEATS; left > 0; left--) {
+      elites.push(comeBack(q, m, left));
+      if (left % 2) q.capture(m);
+      else q.cpu.setU16(m + 0x2e4, 0);
+      q.frame();
+    }
+    assert.equal(elites[0], shown, `round ${round}: ${elites}`);
+    seen[shown ? "shown" : elites.includes(true) ? "unannounced" : "none"]++;
+    assert.ok(elites.includes(false), "never all of them");
+    q.village();
+  }
+  assert.ok(seen.shown > 1 && seen.unannounced > 20 && seen.none > 5, JSON.stringify(seen));
+});
+
+test("a captured monster's successor is a new one, though its health is the same", () => {
+  // Two in a row that aren't elites, then one that is: only told apart by the capture.
+  const q = quest(12);
+  let found = 0;
+  for (let round = 0; round < 200 && !found; round++) {
+    q.clock(200000 + round * 1000);
+    q.header(REPEATING);
+    const m = q.monster(0);
+    if (!comeBack(q, m, 2)) {
+      q.capture(m);
+      q.frame();
+      q.frame();
+      if (comeBack(q, m, 1)) found++;
+    }
+    q.village();
+  }
+  assert.equal(found, 1);
+});
+
+test("an elite that comes back in the same body is as the first, and one that isn't is as the game has it", () => {
+  const q = quest(100);
+  q.header(REPEATING);
+  const m = q.monster(0);
+  const colours = () => [0, 1, 2, 4, 5, 6].map((c) => q.cpu.u8(m + 0x830 + 11 * 16 + c));
+  const greenest: number[] = [];
+  for (let left = 5; left > 0; left--) {
+    assert.ok(comeBack(q, m, left));
+    assert.equal(q.cpu.u16(m + 0x570), 180, "its fuse is no shorter");
+    const greens: number[] = [];
+    for (let k = 0; k < 150; k++) {
+      q.frame();
+      greens.push(colours()[1]!);
+    }
+    greenest.push(Math.min(...greens));
+    q.cpu.setU16(m + 0x2e4, 0);
+    q.frame();
+  }
+  assert.equal(new Set(greenest).size, 1, `greens ${greenest}`);
+  // A record the table hasn't got: never an elite, so the game's own colours again.
+  q.header({ rank: 2, id: 4242, stars: 7 });
+  assert.ok(!comeBack(q, m, 1));
+  assert.deepEqual(colours(), [0xfe, 0xff, 0xff, 0x7f, 0x7f, 0x7f]);
+  assert.equal(q.cpu.u16(m + 0x570), 300, "and it takes as much to enrage");
+});
+
+test("the tint left on a body isn't taken off another species set up in it", () => {
+  const q = quest(100);
+  const m = q.monster(0);
+  q.frame();
+  const tinted = [...q.cpu.bytes(m + 0x830, 7)];
+  q.cpu.setU16(m + 0x2e4, 0);
+  q.frame();
+  q.header({ rank: 2, id: 4242, stars: 7 });
+  q.cpu.setU8(m + 0x1e8, CALM);
+  comeBack(q, m, 1);
+  assert.deepEqual([...q.cpu.bytes(m + 0x830, 7)], tinted);
 });
 
 test("a large monster whose record isn't the quest's in the table is never an elite", () => {
@@ -2221,6 +2323,14 @@ for (const region of ["EU", "US", "JP", "FUC"] as const) {
       const ops = findChaseOps(game.gameTask);
       assert.ok(typeof ops !== "string", String(ops));
       assert.equal(ops.calls.length, 2);
+      // Aggression alone tells a captured monster from the next in its body too.
+      const settings = { ...defaultWhetstoneSettings(), "elites.enabled": false };
+      const base = findMonsterBase({
+        context: { game, settings },
+        sites: { segment: codeSegment(game.eboot!) },
+      } as unknown as LoaderPlan);
+      assert.ok(base && typeof base !== "string", String(base));
+      assert.ok(base.rf_quest && base.rf_spawn_record);
     },
   );
 }

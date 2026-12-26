@@ -45,11 +45,11 @@ void rf_add_booster(rf_booster fn);
 /*
  * During a booster call: whether this is the first frame the helper sees
  * the monster in `slot`. A monster is new when the slot's pointer or
- * species changed, when it's alive and was last seen dead, when its max HP
- * isn't what the helper last left it at (new memory in the same place), or
- * on a quest's first frame: game_task was gone since the last quest frame
- * (the village loads lobby_task in its place), or the clock went up. 0
- * outside a booster.
+ * species changed, when it's alive and was last seen dead or captured (the
+ * next of its spawn record, in the same body), when its max HP isn't what
+ * the helper last left it at (new memory in the same place), or on a quest's
+ * first frame: game_task was gone since the last quest frame (the village
+ * loads lobby_task in its place), or the clock went up. 0 outside a booster.
  */
 int rf_monster_is_new(u32 slot);
 

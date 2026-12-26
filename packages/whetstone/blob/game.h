@@ -90,6 +90,7 @@
 #define QFILE_TARGET 0x70   /* the first goal's ID */
 /* the arena sets (the School's own gear): an offset, 0 on a quest the hunter brings their own to */
 #define QFILE_ARENA 0x7c
+#define SPAWN_LEFT 0x4    /* s8: how many of it are to come, the one out included: a kill or capture takes one */
 #define SPAWN_PLACE 0x1c  /* rotation, then x, y, z */
 #define SPAWN_STATE 0x2e  /* s16: 2 to come, 1 or 4 slain, SPAWN_CAPTURED */
 #define SPAWN_CAPTURED 8  /* set by a capture */
