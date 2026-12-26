@@ -5,7 +5,7 @@
  */
 import { findBox, NET_ON, readBox, WANT } from "../online-ghosts.js";
 import { seeded } from "../player.js";
-import { HIDE_HELMET, HUNTER_ID, LOOK_WORN, ownUnit, SAVE, unitOf } from "./game.js";
+import { HIDE_HELMET, HUNTER_ID, LOOK_WORN, ownUnit, unitOf } from "./game.js";
 import type { DealtPact, Item, Member, Pact } from "./member.js";
 import type { Party } from "./party.js";
 import { crowd, rejoin } from "./crowd.js";
