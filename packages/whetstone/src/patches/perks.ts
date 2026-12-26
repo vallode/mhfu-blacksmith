@@ -76,6 +76,7 @@ import { prepareTacticianMoves } from "./perks-tactician-moves.js";
 import { prepareVitals, VITALS_OFF } from "./perks-vitals.js";
 import { prepareTacticianGear } from "./perks-tactician-gear.js";
 import { prepareMotion } from "./perks-motion.js";
+import { findSprintCall } from "./perks-sprint.js";
 import { prepareStarter } from "./perks-starter.js";
 import { prepareStun } from "./perks-stun.js";
 import { prepareApothecary } from "./perks-apothecary.js";
@@ -386,7 +387,7 @@ export function preparePerks(
   );
   const vitalsCalls = typeof vitals === "string" ? [] : vitals.calls;
   if (typeof vitals === "string") {
-    notes.push(`The Vitals gauges and At Ease aren't in: ${vitals}.`);
+    notes.push(`The Vitals gauges, At Ease and Sprint aren't in: ${vitals}.`);
     Object.assign(externs, VITALS_OFF);
   } else {
     Object.assign(externs, vitals.externs);
@@ -553,6 +554,16 @@ export function preparePerks(
     notes.push(...motion.notes);
   }
 
+  // Sprint: holding R while no large monster has spotted you sprints.
+  const sprint = findSprintCall(gameTask);
+  const sprintCalls = typeof sprint === "string" ? [] : [sprint];
+  if (typeof sprint === "string") {
+    notes.push(`Sprint isn't in: ${sprint}.`);
+    externs.rf_perks_sprint = 0;
+  } else {
+    externs.rf_perks_sprint = 1;
+  }
+
   // The starter perks' Pack Mule: the carry drain's stamina calls.
   const starter = prepareStarter(gameTask);
   if (typeof starter === "string") notes.push(`Pack Mule isn't in: ${starter}.`);
@@ -668,6 +679,7 @@ export function preparePerks(
       callTrack("rf_perks_climate_site", climateCalls),
       callTrack("rf_perks_tactician_gear_site", tacticianGear),
       callTrack("rf_perks_motion_site", motionCalls),
+      callTrack("rf_perks_sprint_site", sprintCalls),
       callTrack("rf_perks_starter_site", typeof starter === "string" ? [] : starter.calls),
       callTrack("rf_perks_apothecary_site", typeof apothecary === "string" ? [] : apothecary.calls),
       callTrack("rf_comrades_site", typeof comrades === "string" ? [] : comrades.calls),

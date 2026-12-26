@@ -85,6 +85,7 @@ test("a settings string that turned on retired options still loads", () => {
   const settings = applyWhetstoneSettings(defaultWhetstoneSettings(), {
     "monsterList.slainCaptured": true,
     "quest.endWait": "instant",
+    "hunter.sprint": true,
   });
   assert.deepEqual(settings, defaultWhetstoneSettings());
 });
