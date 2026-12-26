@@ -752,6 +752,14 @@ after saving in bed or finishing a quest and returning to town, with zero
     shadows and what goes black are left: their few dark steps or faint
     alpha would not survive 5 bits or a 1-bit alpha. An entry is written
     back to its nearest step, so it isn't darkened by the rounding.
+  - A graded texture's first pixel also moves to its palette's nearest
+    other colour (`unlike_day`), the Training School's pictures' too. PPSSPP
+    names what an HD texture pack replaces by a hash of the pixels, and most
+    packs' entries ignore the palette, so a pack's daytime art covered the
+    night. With one pixel changed the entry no longer matches, and the
+    night's own art shows, at the game's resolution; what the night keeps as
+    by day (fires, interiors) keeps the pack's. The change is the same every
+    time, so a pack can name the night's textures and replace them too.
   - The Gathering Hall is torchlit by day already, so its fog and lights
     stay. What goes dark is the daylight: the mountains past its doorways
     (`tex[1]`, static `mesh[0]`), the snow outside (`tex[20]`), the light

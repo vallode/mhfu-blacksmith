@@ -508,6 +508,50 @@ test("village-night.c transforms st139.pac in RAM at night with ceiling-clipped 
   assert.equal(cpu.u8(tex37Pal0 + 2), 0);
 });
 
+test("village-night.c moves the first pixel of each graded texture to its nearest colour, so an HD pack's daytime art doesn't cover it", () => {
+  const { cpu, hooks } = setupRuntime(2);
+  const at = (image: number) => 16 + image * IMAGE_BYTES;
+  const FORMAT = 24;
+  const PIXELS = 32;
+  const load = (change: (tmh: Buffer) => void = () => {}) => {
+    const { pac, tmhOff } = makeSyntheticSt139Pac();
+    change(pac.subarray(tmhOff));
+    cpu.write(PAC_ADDR, pac);
+    cpu.setU16(SAVE + SAVE_STAGE, 0x8b);
+    cpu.call(hooks.calls[2]!, [0, PAC_ADDR, 1]);
+    const day = pac.subarray(tmhOff);
+    const night = Buffer.from(cpu.bytes(PAC_ADDR + tmhOff, day.length));
+    return (image: number) => {
+      const pixels = (b: Buffer) => [
+        ...b.subarray(at(image) + PIXELS, at(image) + PALETTE_AT - 16),
+      ];
+      return { day: pixels(day), night: pixels(night) };
+    };
+  };
+  const fill = (tmh: Buffer, image: number, format: number, first: number) => {
+    tmh.writeUInt32LE(format, at(image) + FORMAT);
+    tmh[at(image) + PIXELS] = first;
+  };
+  const texture = load((tmh) => {
+    fill(tmh, 0, 4, 0xa0); // 4 bits a pixel: the first is the low half, and its neighbour stays
+    fill(tmh, 1, 5, 0x0f); // 8 bits a pixel, the last of 16 colours
+    fill(tmh, 2, 5, 0x40); // past the palette
+    fill(tmh, 3, 3, 0x05); // not through a palette
+    // Entry 9 is the first's twin, though others are nearer in the list.
+    tmh.copyWithin(at(4) + PALETTE_AT + 36, at(4) + PALETTE_AT, at(4) + PALETTE_AT + 4);
+    fill(tmh, 4, 5, 0);
+  });
+  assert.equal(texture(0).night[0], 0xa1);
+  assert.deepEqual(texture(0).night.slice(1), texture(0).day.slice(1));
+  assert.equal(texture(1).night[0], 0x0e);
+  assert.equal(texture(4).night[0], 9);
+  for (const image of [2, 3]) assert.deepEqual(texture(image).night, texture(image).day);
+  // What the night keeps as by day (the campfire's flames) keeps its pack's art too.
+  assert.deepEqual(texture(6).night, texture(6).day);
+  // The same change every time, so a pack can name the night's texture.
+  assert.deepEqual(load()(0).night, load()(0).night);
+});
+
 for (const [mode, name, expected] of [
   [2, "night", NIGHT_FOG_RED],
   [3, "day", undefined],
@@ -919,6 +963,9 @@ test("village-night.c grades the Training School's pictures at night, once, and 
     const front = colour(2);
     assert.ok(room[0]! < 200 && front[0]! < room[0]!, "the front is darker than the rooms");
     assert.deepEqual(colour(4), front, "the path is outdoors too");
+    for (let image = 0; image < 5; image++) {
+      assert.equal(cpu.u8(SCHOOL_BUF + 16 + image * IMAGE_BYTES + 32), 1, "not the day's pixels");
+    }
     // The call runs every frame of its step: the pictures aren't graded again.
     cpu.call(readyStub!, [0]);
     assert.deepEqual(colour(2), front);
