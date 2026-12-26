@@ -320,6 +320,73 @@ function recorded(dir: string, more: Partial<Parameters<typeof startServer>[0]> 
 }
 const ask = (port: number, path: string) => fetch(`http://127.0.0.1:${port}${path}`);
 
+test("the average ping: read at the first login, often only while a dashboard is open, gone once empty", async (t) => {
+  let rtt = 300;
+  let reads = 0;
+  let sockets: net.Socket[] = [];
+  const server = await startServer({
+    ...{ host: "127.0.0.1", ctlPort: 0, poPort: 0, statsHost: "127.0.0.1", statsPort: 0 },
+    ...{ flushMs: 0, sampleMs: 10, pingMs: 20 },
+    tcpInfo: async () => {
+      reads++;
+      const figures = { rtt, rttVar: 4, minRtt: rtt, segsOut: 10, retrans: 0 };
+      return new Map(sockets.map((s) => [peerKey(s.localAddress!, s.localPort!), figures]));
+    },
+  });
+  t.after(() => server.close());
+  const recent = () => server.monitor!.history().recent;
+  const last = () => recent().at(-1);
+  /** Waits for `n` more samples. */
+  const samples = async (n: number) => {
+    const { length } = recent();
+    await until("samples", () => recent().length >= length + n);
+  };
+  await samples(3);
+  assert.equal(reads, 0, "nobody online, nothing read");
+
+  // Read at once, though the next reading with no dashboard is a minute off.
+  const join = async () => {
+    const ctl = await connect(server.ctlPort);
+    sockets = [ctl];
+    const login = Buffer.alloc(144);
+    login[0] = 1;
+    mac(1).copy(login, 1);
+    login.write("P1", 7);
+    login.write("ULES01213", 135);
+    ctl.write(login);
+    return ctl;
+  };
+  const first = await join();
+  await until("the first reading", () => last()?.ping === 300);
+  await samples(10);
+  assert.equal(reads, 1, "no dashboard open");
+
+  // The next player in an emptied server doesn't get the last one's.
+  first.destroy();
+  await until("the logout", () => last()?.hunters === 0);
+  assert.equal(last()!.ping, undefined);
+  rtt = 20;
+  const from = recent().length;
+  await join();
+  await until("the second reading", () => last()?.ping === 20);
+  assert.ok(
+    recent()
+      .slice(from)
+      .every((s) => s.ping === undefined || s.ping === 20),
+  );
+  assert.equal(reads, 2);
+
+  // Kept and read, or fetch lets the stream go.
+  const watcher = await connect(server.statsPort);
+  watcher.resume().write("GET /events HTTP/1.1\r\nHost: x\r\n\r\n");
+  await until("readings for the dashboard", () => reads >= 5);
+  watcher.destroy();
+  await samples(10);
+  const after = reads;
+  await samples(10);
+  assert.equal(reads, after, "the dashboard is closed");
+});
+
 test("the log, round trips and the day's players are on disk, on the stats port and not the public one", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "adhoc-records-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -333,7 +400,7 @@ test("the log, round trips and the day's players are on disk, on the stats port 
         });
     return info;
   };
-  let server = await recorded(dir, { tcpInfo, latencyMs: 20 });
+  let server = await recorded(dir, { tcpInfo, latencyMs: 20, sampleMs: 20 });
   const p1 = await player(server, 1);
   const p2 = await player(server, 2);
   sockets.push(p1.ctl, p1.po, p2.ctl, p2.po);
@@ -341,6 +408,8 @@ test("the log, round trips and the day's players are on disk, on the stats port 
   const json = async (path: string) => (await ask(statsPort, path)).json() as Promise<any>;
   await until("the round trips", async () => (await json("/latency")).players.length === 2);
   assert.equal((await json("/latency?days=1")).medianMs, 120);
+  const ping = () => server.monitor!.history().recent.at(-1)?.ping;
+  await until("the dashboard's average ping", () => ping() === 120);
   const lines = await json("/latency?q=02:00:00:00:00:01");
   assert.ok(lines.length >= 1 && lines.every((l: any) => l.mac === "020000000001"));
   assert.equal(lines[0].ip ?? lines[0].address, undefined);

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  averagePing,
   handlePing,
   parseSs,
   peerKey,
@@ -119,6 +120,20 @@ function parts(online: HunterPeers[], info = new Map<string, TcpInfo>()) {
   };
   return { p, calls };
 }
+
+test("averagePing: each player once, by its busiest connection; those ss doesn't know left out", () => {
+  const info = new Map([
+    [peerKey("1.2.3.4", 1), tcp(500, 10)],
+    [peerKey("1.2.3.4", 2), tcp(100, 90)],
+    [peerKey("5.6.7.8", 3), tcp(50, 1)],
+  ]);
+  const at = (address: string, ...ports: number[]) => ({
+    peers: ports.map((port) => ({ address, port })),
+  });
+  assert.equal(averagePing([at("1.2.3.4", 1, 2), at("5.6.7.8", 3), at("9.9.9.9", 4)], info), 75);
+  assert.equal(averagePing([at("9.9.9.9", 4)], info), undefined);
+  assert.equal(averagePing([], info), undefined);
+});
 
 test("handlePing: refuses a body that isn't a JSON object, and a bad discordId", async () => {
   const { p } = parts([]);
