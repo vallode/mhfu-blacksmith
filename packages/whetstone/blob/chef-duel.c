@@ -910,9 +910,8 @@ static void result(void) {
   const u32 part = won && ((u32)rf_duel_test || !rnd(FIND_CHANCE)) ? find_part() : 0;
   if (part) {
     l = line(ME, "WHAT'S THIS?");
-    l->motion[ME] = MO_ANSWER;
     l->voice = MEOW, l->volume = VOICE_VOLUME;
-    add(l, "Something crunched in my dish, nya...\nA ");
+    add(l, "Something crunched in my dish, nya...\n");
     add_part(l, part);
     add(l, "? From one of your hunts!");
     l = line(KITCHEN, 0);
@@ -1610,8 +1609,8 @@ static void read_line(void) {
   if (line_frames == l->delay) slam(l);
   line_frames++;
   if (line_frames <= l->delay) return;
-  /* The loser's grumble, as the result is read out. */
-  if (victor >= 0 && l->speaker == KITCHEN && line_frames == 20) {
+  /* The loser's grumble, as the result is read out (not at the line of a part found after it). */
+  if (victor >= 0 && l->speaker == KITCHEN && l->motion[loser] && line_frames == 20) {
     voice(GRUMBLE, VOICE_VOLUME, chefs[loser].actor);
   }
   const u32 wait = l->delay + (l->shout ? SHOUT_CALLS : 0);

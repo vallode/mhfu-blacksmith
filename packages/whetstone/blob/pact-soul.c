@@ -179,6 +179,7 @@ static void soul_void(void) {
     sealed &= (u8) ~(1u << k);
     paying &= (u8) ~(1u << k);
   }
+  if (quest_seen) soul_unpay(quest_seen);
   soul_forget();
 }
 

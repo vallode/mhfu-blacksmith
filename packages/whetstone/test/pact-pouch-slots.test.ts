@@ -8,7 +8,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   HEADER,
-  HUD,
   HUNTER,
   POUCH,
   ITEM_BOX,
@@ -180,10 +179,9 @@ test("without pouch-slots Butterfingers sees only the first 24", () => {
   const fumble = penalty(/^Butterfingers/);
   const q = quest();
   const pouch = [0x000a_0001];
-  for (const at of [POUCH, HUNTER_POUCH]) q.cpu.load(at, pouch);
-  // The old HUD's copy of the pouch, where W lived: a find at its slot 25 must be left alone.
-  q.cpu.load(HUD - 0x9a, pouch);
-  const probe = HUD - 0x9a + 25 * 4;
+  for (const at of [POUCH, HUNTER_POUCH, LIVE_POUCH]) q.cpu.load(at, pouch);
+  // Past the game's 24 slots there: what looks like a find at slot 25 must be left alone.
+  const probe = LIVE_POUCH + 25 * 4;
   q.cpu.setU32(probe, 0x0005_012c);
   gatheringOffering(q, fumble);
   take(q, fumble);

@@ -517,9 +517,10 @@ export function quest(
   // Full sharpness, white on the test curve; the weapon's kind (+0x4E9) is a gunner's until a test says.
   cpu.setU16(HUNTER + 0x60c, 300);
   cpu.setU16(HUNTER + 0x10f2, 300);
-  // The pouch, and the hunter's copy of it: 10 Potions (item 1).
+  // The pouch, the hunter's copy of it and the live one: 10 Potions (item 1).
   cpu.load(POUCH, [0x000a_0001]);
   cpu.load(HUNTER_POUCH, [0x000a_0001]);
+  cpu.load(LIVE_POUCH, [0x000a_0001]);
   cpu.load(RAPID_FIRE, RAPID_TABLE);
 
   /**

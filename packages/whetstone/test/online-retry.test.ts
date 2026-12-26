@@ -57,7 +57,7 @@ function ghosts() {
   const ext = (name: string) => externs[name]!;
 
   /** The server: up (it lists the beacon), down (bring-up fails), or another one (no beacon). */
-  const server = { up: false, beacon: true };
+  const server = { up: false, beacon: true, slow: false };
   let begins = 0;
   let handler = 0;
   let netconfStatus = 0;
@@ -71,7 +71,7 @@ function ghosts() {
   const link = ext("rf_net_link");
   cpu.native.set(ext("rf_ghost_begin"), () => {
     begins++;
-    cpu.setU8(link, server.up ? NET_PHASE_UP : NET_PHASE_DOWN);
+    cpu.setU8(link, server.up || server.slow ? NET_PHASE_UP : NET_PHASE_DOWN);
     return 0;
   });
   cpu.native.set(ext("rf_ghost_join"), () => {
@@ -202,6 +202,7 @@ function ghosts() {
     callMsgStatus,
     dialogInits,
     server,
+    fail: () => cpu.setU8(link, NET_PHASE_DOWN),
     net,
     frames,
     untilBegin,
@@ -285,6 +286,19 @@ test("the player turning Online off ends the retries; on again, it tries at once
   assert.equal(g.untilBegin(2 * RETRY_MOST), Infinity);
   g.set(1);
   assert.equal(g.untilBegin(), 1);
+});
+
+test("turned off while it's connecting, it stays off when that fails", () => {
+  const g = ghosts();
+  g.server.slow = true;
+  g.set(1);
+  g.frames(30);
+  g.set(0);
+  g.frames(5);
+  g.fail();
+  g.frames(5);
+  assert.deepEqual(g.row(), { on: false, value: "OFF" });
+  assert.equal(g.untilBegin(2 * RETRY_MOST), Infinity);
 });
 
 test("leaving on a village quest takes the net down, for PPSSPP's fast-forward; back in the village it joins again", () => {

@@ -63,7 +63,7 @@ export const NO_TYPE = 0xff;
 export const FILE_BITS = 12;
 /** The most sectors a file may have to be written: four bits' worth. */
 export const MOST_SECTORS = 0x10000 >> FILE_BITS;
-/** The armor kinds, as a record's equipment has them (its byte 1). */
+/** The table's armor kinds, in its own order: the blob's `slot_kind` gives each of a record's slots its own. */
 export const GEAR_ARMOR_KINDS: readonly SiteArmorSlot[] = [
   "plate",
   "gauntlets",
@@ -91,7 +91,7 @@ export interface GhostGear {
   encrypted: boolean;
   /** Male, female. */
   looks: readonly [GearLook, GearLook];
-  /** Kinds 0 to 4, a piece `[male file, female file]`. */
+  /** Kinds 0 to 4 (`GEAR_ARMOR_KINDS`), a piece `[male file, female file]`. */
   armor: readonly (readonly (readonly [number, number])[])[];
   /** Kinds 5 and 6, a piece `[file, weapon type]` (the game's type number, `NO_TYPE` for none). */
   weapons: readonly [

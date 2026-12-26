@@ -901,6 +901,10 @@ static void go_down(u32 why) {
 
 /* The net goes down by itself: REFUSED waits for the player, FAILED tries again later. */
 static void give_up(u32 why) {
+  if (!rf_ghost_box.want) {
+    go_down(FINE); /* turned off meanwhile: nothing to try again */
+    return;
+  }
   go_down(why);
   if (why == BAD_SERVER) {
     rf_ghost_box.want = 0; /* set again while it goes down, it comes up again once down */
@@ -917,11 +921,10 @@ static void retry_now(void) {
   retry_after = RETRY_FIRST;
 }
 
-/* Back up again at once, connecting: the group went between the scan and the join. */
+/* Back up again at once, connecting (if it's still on): the group went between the scan and the join. */
 static void reconnect(void) {
   go_down(FINE);
   connect_next = 1;
-  rf_ghost_box.want = 1;
 }
 
 static void join_over(u32 then) {

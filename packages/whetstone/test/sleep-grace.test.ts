@@ -165,6 +165,23 @@ test("a killing hit kills, but not within the game's own 30 frames", () => {
   assert.ok(early.held(), "and it sleeps on");
 });
 
+test("a killing hit in the same frame as the one that uses the grace up kills too", () => {
+  const g = setup({ hp: 200 });
+  g.frames(40);
+  g.hit(210);
+  assert.ok(g.cpu.u8(PAUSE) > 0);
+  g.hit(400);
+  assert.equal(g.cpu.u8(PAUSE), 0);
+  // And in the frames after it, while the count it was held at runs down.
+  const next = setup({ hp: 200 });
+  next.frames(40);
+  next.hit(210);
+  next.frames();
+  assert.ok(next.cpu.u8(PAUSE) > 0);
+  next.hit(400);
+  assert.equal(next.cpu.u8(PAUSE), 0);
+});
+
 test("one awake, already long asleep, or run by another console is left alone", () => {
   for (const state of [{ asleep: false }, { pause: 0 }]) {
     const { cpu, frames } = setup(state);
@@ -200,9 +217,16 @@ test("where another console runs it, its hits aren't tripled during the grace, a
   assert.equal(used.cpu.u8(PAUSE), 0, "the game's count has run out here");
   assert.equal(used.elsewhere(100), 100); // 50 of 100, after defense
   used.frames(100);
+  const paused = () => used.cpu.call(used.symbol("rf_sleeps_through"), [MONSTER]) as number;
   assert.equal(used.elsewhere(100), 100, "the first hit started the 4 seconds again");
+  assert.equal(
+    paused(),
+    1,
+    "the hit that uses it up builds no status, for those that read it after",
+  );
   assert.equal(used.cpu.u8(PAUSE), 0);
   used.frames();
+  assert.equal(paused(), 0);
   assert.equal(used.elsewhere(100), 300, "used up: the next is tripled");
 
   const quiet = setupAway();
