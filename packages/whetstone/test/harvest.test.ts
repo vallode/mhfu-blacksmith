@@ -407,6 +407,75 @@ test("replanting's Wyvern Droppings don't change what the other plots remember",
   assert.deepEqual(f.left(WORM), [4]);
 });
 
+test("fertiliser taken back by discarding at the field isn't remembered", () => {
+  const f = planted();
+  f.apply(0, WORM);
+  f.pad();
+  // Dung goes on it (and Droppings on the plot beside it), then the player backs out and discards.
+  f.apply(0, DUNG);
+  f.pad();
+  f.apply(1, DROPPINGS);
+  f.pad();
+  for (const [plot, level] of [1, 0, 0].entries()) f.fertiliser(plot, level);
+  f.pad();
+  f.box.set(DUNG, 3);
+  f.box.set(DROPPINGS, 3);
+  f.box.set(WORM, 3);
+  f.harvest();
+  assert.deepEqual(f.levels(), [1, 0, 0]);
+  assert.deepEqual(f.left(DUNG, DROPPINGS, WORM), [3, 3, 2]);
+});
+
+test("a sowing discarded at the field isn't remembered, nor its fertiliser", () => {
+  for (const first of ["seed", "fertiliser"]) {
+    const f = planted();
+    f.apply(0, WORM);
+    f.pad();
+    f.seed(0, 0);
+    f.fertiliser(0, 0);
+    f.pad();
+    // Seed 141 and Dung, in either order, then back out and discard.
+    const steps = [() => f.seed(0, 141), () => f.apply(0, DUNG)];
+    for (const step of first === "seed" ? steps : steps.reverse()) {
+      step();
+      f.pad();
+    }
+    f.seed(0, 0);
+    f.fertiliser(0, 0);
+    f.pad();
+    for (const item of [140, 141, DUNG, WORM]) f.box.set(item, 3);
+    f.list(FARM + 0x08, [100]);
+    f.prompt(TRIANGLE);
+    assert.equal(f.seed(0), 140, first);
+    assert.equal(f.fertiliser(0), 1, first);
+    assert.deepEqual(f.left(141, DUNG, WORM), [3, 3, 2], first);
+  }
+});
+
+test("fertiliser put on an empty plot before it's sown is remembered once the crop is gathered by hand", () => {
+  const f = planted();
+  f.apply(0, WORM);
+  f.pad();
+  f.seed(0, 0);
+  f.fertiliser(0, 0);
+  f.pad();
+  f.apply(0, DUNG);
+  f.pad();
+  f.seed(0, 140);
+  f.pad();
+  f.plot(0, [[140, 2]]);
+  f.pad();
+  f.plot(0, [[140, 0]]);
+  f.seed(0, 0);
+  f.fertiliser(0, 0);
+  f.pad();
+  for (const item of [140, DUNG, WORM]) f.box.set(item, 3);
+  f.list(FARM + 0x08, [100]);
+  f.prompt(TRIANGLE);
+  assert.equal(f.fertiliser(0), 2);
+  assert.deepEqual(f.left(DUNG, WORM), [2, 3]);
+});
+
 test("a use that raises nothing on a plot isn't noted there", () => {
   const f = planted();
   f.apply(0, DUNG);

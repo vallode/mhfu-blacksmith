@@ -10,6 +10,7 @@ import type { RandomAccessSource } from "mhfu-extract/src/container/source.js";
 import { DataBin } from "whetstone/src/disc/databin.js";
 import { UndoError } from "whetstone/src/disc/undo.js";
 import { DATA_BIN_PATH, checkDisc } from "whetstone/src/game/load.js";
+import type { Locale, LocaleBundle } from "whetstone/src/locale.js";
 import { openDisc, runWhetstone } from "whetstone/src/run.js";
 import { applyWhetstoneSettings, defaultWhetstoneSettings } from "whetstone/src/settings.js";
 import { BlockCache } from "./block-cache.js";
@@ -134,15 +135,29 @@ async function loadAssets(): Promise<void> {
   provideFile("assets/pokke-night.at3", night);
 }
 
+/** Fetches a merged community translation bundle when a non-English language is chosen. */
+async function loadLocale(locale: Locale): Promise<LocaleBundle | undefined> {
+  if (locale === "en") return undefined;
+  const response = await fetch(`locales/${locale}.json`);
+  if (!response.ok) {
+    throw new Error(`Couldn't load the ${locale} language pack. Reload the page and try again.`);
+  }
+  return (await response.json()) as LocaleBundle;
+}
+
 async function run(
   request: Extract<Request, { type: "run" }>,
 ): Promise<{ response: Response; transfer: ArrayBuffer[] }> {
   const settings = applyWhetstoneSettings(defaultWhetstoneSettings(), { ...request.settings });
   await loadAssets();
+  const localeBundle = await loadLocale(settings["mods.language"]);
   // Kept for DATA.BIN's chunks, which are read from it as they're made.
   const source = new BlobSource(request.iso);
-  const result = await runWhetstone(source, settings, request.options, (line) =>
-    post({ type: "log", line }),
+  const result = await runWhetstone(
+    source,
+    settings,
+    { ...request.options, ...(localeBundle && { localeBundle }) },
+    (line) => post({ type: "log", line }),
   );
   if (!result.segments) {
     return { response: { type: "done", report: result.report, segments: null }, transfer: [] };

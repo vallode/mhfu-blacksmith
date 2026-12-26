@@ -977,7 +977,7 @@ What it found (`lobby_task.ovl`, EU addresses; the same finder as
 
 ## Resting moves the village on
 
-`house.bedCycle` (off by default): resting in the House's bed rolls the
+`house.bedCycle` (on by default): resting in the House's bed rolls the
 village as clearing a quest does, so the Peddling Granny's stock, who is
 about in town and the farm's spots change without a gathering quest and its
 ticket

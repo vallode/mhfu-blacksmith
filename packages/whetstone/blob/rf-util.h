@@ -204,11 +204,48 @@ static inline void rf_zero(void *at, u32 bytes) {
   for (u8 *b = at; bytes--; b++) *b = 0;
 }
 
-/* Text: a string's length; and writing `s`, or `n` in decimal, at `p`, unterminated, to after it. */
+/* Text: a string's byte length; UTF-8 display columns; and writing `s` or `n` at `p`. */
 static inline u32 rf_length(const char *s) {
   u32 n = 0;
   while (s[n]) n++;
   return n;
+}
+/* Bytes in the UTF-8 sequence starting at `s` (at least 1). */
+static inline u32 rf_utf8_step(const char *s) {
+  const u8 c = (u8)*s;
+  if (c < 0x80) return 1;
+  if ((c & 0xe0) == 0xc0 && s[1]) return 2;
+  if ((c & 0xf0) == 0xe0 && s[1] && s[2]) return 3;
+  if ((c & 0xf8) == 0xf0 && s[1] && s[2] && s[3]) return 4;
+  return 1;
+}
+/* Display columns of the glyph starting at `s`: ASCII and Latin-1 letters take 1, symbols/CJK 2. */
+static inline u32 rf_utf8_col(const char *s) {
+  const u8 c = (u8)*s;
+  if (c < 0x80) return 1;
+  if (c == 0xc3 && ((u8)s[1] == 0x97 || (u8)s[1] == 0xb7)) return 2; /* ×, ÷ */
+  if ((c & 0xe0) == 0xc0) return 1; /* Latin-1 Supplement (á, é, í, ó, ú, ñ, ü, ¡, ¿, …) */
+  return 2;
+}
+/* Display columns `s` takes, skipping ~Cxx colour codes and counting ~Bxx/~Ixx icons as 2. */
+static inline u32 rf_columns(const char *s) {
+  u32 cols = 0;
+  while (*s) {
+    if (s[0] == '~' && s[1] && s[2] && s[3]) {
+      if (s[1] == 'C') {
+        s += 4;
+        continue;
+      }
+      if (s[1] == 'B' || s[1] == 'I') {
+        cols += 2;
+        s += 4;
+        continue;
+      }
+    }
+    cols += rf_utf8_col(s);
+    s += rf_utf8_step(s);
+  }
+  return cols;
 }
 static inline char *rf_copy(char *p, const char *s) {
   while (*s) *p++ = *s++;

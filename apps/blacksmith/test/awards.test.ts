@@ -453,6 +453,14 @@ describe("the awards counted from the save's other records", () => {
       [0, 5],
     );
     assert.equal(count("artisans-mitten", { equipment: [] }), "loading");
+    // Nor are quests or monsters that couldn't be fetched "loading" for good.
+    const failed = { quests: null, monsters: null, questsFailed: true, monstersFailed: true };
+    for (const { id } of AWARDS)
+      assert.notEqual(
+        count(id, { clearedQuests: [], monsters: [], goldTreasures: 0 }, failed),
+        "loading",
+        id,
+      );
     // Without the table there's no rarity to go on.
     assert.equal(
       count("artisans-mitten", { equipment: [] }, { equipmentIdsFailed: true }),

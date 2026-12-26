@@ -56,8 +56,8 @@ static u8 *save;
 static u32 previous; /* the buttons last frame */
 static u8 held;      /* the confirm press we took, until it's let go */
 
-static const char label[] = "Send All to Item Box";
-static const char help[] = "Send every reward to the\nItem Box and finish. Any\nthat don't fit stay here.";
+static const char *const label = "Send All to Item Box";
+static const char *const help = "Send every reward to the\nItem Box and finish. Any\nthat don't fit stay here.";
 
 typedef u32 (*can_store_fn)(u8 *, u32);
 typedef u32 (*add_fn)(u8 *, u32, u32, u32);

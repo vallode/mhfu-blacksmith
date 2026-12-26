@@ -60,7 +60,7 @@ export function ActiveRowProvider({
 
 const noop = () => () => {};
 
-function useActiveRowAnswer(answer: (slug: string | undefined) => boolean): boolean {
+function useActiveRowAnswer<T>(answer: (slug: string | undefined) => T): T {
   const store = useContext(ActiveRowContext);
   const snapshot = () => answer(store?.get());
   return useSyncExternalStore(store?.subscribe ?? noop, snapshot, snapshot);
@@ -71,9 +71,14 @@ export function useIsActiveRow(slug: string): boolean {
   return useActiveRowAnswer((active) => active === slug);
 }
 
-/** Whether the open row is somewhere in `node`'s branch, below it. */
-export function useActiveRowBelow(node: WeaponTreeNode): boolean {
-  return useActiveRowAnswer((active) => !!active && hasDescendant(node, active));
+/**
+ * The open row's slug when it's somewhere in `node`'s branch, below it: a
+ * slug, so moving between two rows of one branch is a change as well.
+ */
+export function useActiveRowBelow(node: WeaponTreeNode): string | undefined {
+  return useActiveRowAnswer((active) =>
+    active && hasDescendant(node, active) ? active : undefined,
+  );
 }
 
 /** Whether `slug` is the first row (not an alias row) of a weapon below `node`. */

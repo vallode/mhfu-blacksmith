@@ -83,15 +83,15 @@ extern const u8 rf_hall_legend_y[];
 #define PEER_ROOM 20 /* the game's room is 18 (0xAB0 bytes), the beacon one more */
 
 #define MARK " \xe2\x97\x8f" /* " ●" */
-static const char legend[] = "\xe2\x97\x8f Hunters inside";
+static const char *const legend = "\xe2\x97\x8f Hunters inside";
 #define LEGEND_X ((u32)rf_hall_legend_x) /* EU 280 */
 #define LEGEND_Y ((u32)rf_hall_legend_y) /* EU 249 */
 #define AD_HOC 1
 static const char product[] = RF_ONLINE_PRODUCT;
 
-static const char refusal[] =
+static const char *const refusal =
     "This isn't Whetstone's ad hoc server.\nClose the game. In PPSSPP's or the\ngame's Networking set adhoc.vallode.com\nand packet relay to Yes.";
-static const char restart[] =
+static const char *const restart =
     "PPSSPP is set up for online play, from\nthe next start on. Save, close the\ngame and start it again.";
 __attribute__((weak)) u32 rf_setup_waits(void); /* ppsspp-setup.c's */
 static u32 refused; /* this try's scan didn't list the beacon, and its error hasn't been shown */

@@ -37,7 +37,6 @@
 extern u8 *const rf_perks_spoils_spots[] __attribute__((weak)); /* the global before the spots; 0: not found */
 extern const u8 rf_perks_spoils_species[] __attribute__((weak)); /* u8[1088]: a body or tail list's emID */
 extern const u8 rf_perks_spoils_rescue[] __attribute__((weak));  /* 1: rewards.carveRescue is on */
-extern const u16 rf_perks_spoils_account[] __attribute__((weak)); /* the Account Items' IDs, then 0 */
 
 #define SPOILS_SPOTS 20
 #define SPOILS_SPOT_BYTES 0x20
@@ -207,13 +206,6 @@ static void spoils_load(u8 *arg) {
   spoils_forget();
 }
 
-static int spoils_account(u32 item) {
-  const u16 *a = rf_perks_spoils_account;
-  if (!(u32)a) return 0;
-  while (*a && *a != item) a++;
-  return *a != 0;
-}
-
 /*
  * A list's Account Items out of it, their chances 0, noted in `b` for fortune_unbias to put back.
  * Whether anything is left to roll: the picker divides by the chances' sum.
@@ -222,7 +214,7 @@ static int spoils_leave_out(u16 *list, fortune_bias_t *b) {
   u32 left = 0;
   b->n = 0;
   for (u32 e = 0; e < FORTUNE_MAX_LIST && list[e * 2] != FORTUNE_LIST_END; e++) {
-    if (spoils_account(list[e * 2 + 1])) {
+    if (fortune_account(list[e * 2 + 1])) {
       b->at[b->n] = (u16)e;
       b->was[b->n] = list[e * 2];
       b->n++;

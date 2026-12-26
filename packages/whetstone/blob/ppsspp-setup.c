@@ -173,9 +173,10 @@ static void emit_nickname(s32 fd) {
 }
 
 /* PPSSPP answers this device's "is it an emulator"; a PSP has no such device. */
+static const char emulator_device[] = "kemulator:"; /* an array, so it isn't offered for translation */
 static u32 emulator(void) {
   u32 yes = 0;
-  return rf_call8(rf_setup_devctl, (u32)"kemulator:", 3, 0, 0, (u32)&yes, sizeof yes, 0, 0) == 0 && yes;
+  return rf_call8(rf_setup_devctl, (u32)emulator_device, 3, 0, 0, (u32)&yes, sizeof yes, 0, 0) == 0 && yes;
 }
 
 /*

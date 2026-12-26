@@ -62,6 +62,20 @@ function encode(quests: QuestRecord[]) {
   });
 }
 
+test("a large monster on the map counts at least one where the quest's amount is 0", () => {
+  const spawns = [{ area: 1, x: 10, y: 20 }];
+  const large_monsters = [{ monster: "Giadrome", quantity: 0, spawns }];
+  const { bundle } = encode([
+    quest({ large_monsters: large_monsters as QuestRecord["large_monsters"] }),
+  ]);
+  assert.deepEqual(
+    decodeQuests(bundle)[0]!
+      .spawns?.filter((s) => !s.endless)
+      .map((s) => s.quantity),
+    [1],
+  );
+});
+
 describe("questHubSlug", () => {
   test("splits the guild by rank and keeps the other hubs whole", () => {
     assert.equal(questHubSlug("village", null), "village");

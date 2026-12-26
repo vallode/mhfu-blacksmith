@@ -807,7 +807,8 @@ static void draw(u8 *hud) {
   if (hud[HUD_MENU_OPEN] || rf_paused(save)) return;
   const char *name = name_of(run.next);
   const u32 supplies = run.supplied != SUPPLY_NONE;
-  const u32 columns = NEXT_COLUMNS + rf_length(name) + (supplies ? sizeof SUPPLIES - 1 : 0);
+  const char *fmt = supplies ? NEXT SUPPLIES : NEXT;
+  const u32 columns = rf_columns(fmt) - 5 + rf_columns(name); /* "%s" (2) + "%d:%02d" (7) -> "1:53" (4) = -5 */
   const u16 w = (u16)(columns * COLUMN + 2 * PAD);
   rf_rect r;
   r.x = (u16)((480 - w) / 2), r.y = Y, r.w = w, r.h = LINE + 10;
@@ -818,7 +819,7 @@ static void draw(u8 *hud) {
   if (rf_ratio_full) rf_ratio_full();
   rf_draw_window(hud, &r, 0, 0xff);
   const u32 left = (BREAK_FRAMES - run.frames + 29) / 30;
-  print(r.x + PAD, Y + 5, supplies ? NEXT SUPPLIES : NEXT, (u32)name, left / 60, left % 60);
+  print(r.x + PAD, Y + 5, fmt, (u32)name, left / 60, left % 60);
   if (rf_ratio_middle_done) rf_ratio_middle_done();
 }
 

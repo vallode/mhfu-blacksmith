@@ -174,14 +174,15 @@ The three gunner pacts are for a bowgun (the hunter's `+0x4E9` is 6; a bow
 has no clip, and shoots from coatings), one of them a window (one group), and a pact
 whose hunter at the seal isn't a bowgunner pays nothing. A bowgun's shots are
 items in the pouch (96 Normal S Lv1 to 127 Armor S, bit `+0x55C` of the
-shot loaded); the pouch's copy the game uses in the quest is the hunter's
-(`+0x568`, as Lost pouch finds it), `+0x67D` is a clip's size, which the
+shot loaded); the pouch the game uses in a quest is the live one
+(`rf_pouch_live()`, or the save's `SAVE_LIVE_POUCH`), and the save's and the
+hunter's (`+0x568`) are copies of it. `+0x67D` is a clip's size, which the
 game sets from the weapon's shot table (`BGShotTable`) when the shot changes
 or the gun reloads, `+0x67C` the shots loaded, and `+0x646` what a reload
 takes from.
 
-- Light pack keeps the upper half of each stack of shots, in the save's
-  pouch, the hunter's copy and the HUD's, and puts the lower half in the item
+- Light pack keeps the upper half of each stack of shots, in the live pouch
+  and its copies, and puts the lower half in the item
   box (what the box can't take stays). Offered with a stack of two or more.
 - Jammed holds the clip a shot short (at least one) every frame, and the
   loaded shots to it. The game's own writes to the clip (a change of shot, a
@@ -295,7 +296,7 @@ nor Bleeding, whose drain would take everyone's health down with it.
 - **Running out is one faint,** the hunter's, whoever's change it was: a
   member taken to 0, or changes in one frame that take more than is left.
   The Comrades fall with them (their health at 0, which they answer by
-  burrowing away as they do when beaten). The faint is the game's own: the
+  burrowing away as they do when beaten), but for one already resting underground. The faint is the game's own: the
   hunter's health at 0 and a hit waiting (unit `+0x285` = 2, `+0x2F4` the
   hunter, reaction `+0x3CA` = 0xE), which the hunter's next step answers with
   the faint, its message, the reward's cut and the cart, as for any hit at 0
@@ -306,13 +307,29 @@ nor Bleeding, whose drain would take everyone's health down with it.
   Comrade, and while they can't be hit, `+0x35E`). The reaction has to be one
   that can't be blocked, 0xE or 0xF: a hunter blocking (the check is EU
   0x09A6C868) takes only the recoil of any other, without the look at the
-  health, and stood on at 0 when it was 1. A Comrade at 0 health falls by
-  itself.
+  health, and stood on at 0 when it was 1. A monster's hit in the same frame
+  can still take the waiting one's place and be blocked, so a hunter standing
+  at 0 health for three frames (action group not 3, fainted, which lasts until
+  the cart gives the health back; posture `+0x280` not 2 or 3, thrown or
+  lying, which end in the faint) gets the hit again. A heal before
+  the faint (a Potion's, a horn's) is taken back: only health with the faint
+  seen and over is the cart's. A Comrade at 0 health
+  falls by itself.
+- **A Comrade's rest is its own.** One that has burrowed away (action 0, with
+  the underground bit 0x400 of `+0x111C`) is out of the link: the game heals it
+  to full before it comes back, which would heal the hunter to full as well.
+  Back above ground it takes the whole's share again. Idle, a Comrade at or
+  under its style's share of health (100 less the byte at `+0x11EA`, percent)
+  goes to rest, so one coming back to less would only leave again: it's held 4
+  short of its most, and stays away, until the shared health is above that
+  (half, for most styles; 5% to 85% for the rest). One already tunnelling back
+  when the health drops comes up all the same.
 - **After the faint.** Nothing is linked while the hunter is down; once
   they're back from the cart the whole is full again, and a Comrade that
   was down comes back to the whole's share.
 - Nothing is changed once the quest is over, or on a member with no most
-  health.
+  health; but a hunter whose faint was lost just as it ended gets 1 health,
+  rather than stand at 0.
 
 Instinct turns the HUD off with the game's own switch, the one the quest
 START menu's Options turn (HUD `+0x5DC`; the HUD's update copies it to
@@ -340,8 +357,11 @@ Added monster and Infested) have [a page of their own](pact-monsters.md).
 
 No Flash and No Traps fail the quest, as time over does, when the hunter
 throws a flash bomb (or a supply box's) or sets a pitfall or shock trap
-(or a supply box's): one fewer in the pouch than a frame before. They're only
-offered on a quest with a large monster, to a hunter carrying one, and no
+(or a supply box's): one fewer in the live pouch than a frame before, while it's
+the item in use (the hunter's `+0x694`, which every use takes from; a Melynx's
+steal or one thrown away doesn't, and doesn't count). They're
+only offered on a quest with a large monster that time over fails (not a
+horde quest or a siege, which it wins), to a hunter carrying one, and no
 window holds either with Lost pouch. No Traps isn't offered where a goal
 asks for a capture.
 
@@ -441,8 +461,8 @@ Master Surveyor reads the same), and Quota reads them there:
   so poison and heat don't), at most one a second: the delivery's item where
   the pouch holds more of it than at the seal, else another of the quest's
   gathered items it holds more of. What was carried in is never dropped. It
-  comes off the save's pouch, the hunter's copy and the item bar's, as Lost
-  pouch does; a strip with the item's icon says so.
+  comes off the live pouch, where finds go; a strip with the item's icon says
+  so.
   Each penalty's weight picks its reward:
 
 | Weight | Rewards                                                   |
@@ -637,16 +657,18 @@ read from the quest object's goals as set (`+0x738`: flags `0x11`, a hunt in
 use, and the emID), which the Added monster's release writes its hunt into. The pouch and
 item box are the save's `+0x43C8` (24 slots) and `+0x3428` (1000 slots,
 item and amount, stacks of 99), the save file's offsets plus 0x4A0. In a
-quest the game uses the hunter's own copy of the pouch, `hunter+0x568` on
-EU (seen in a savestate), and the HUD keeps one more for the item bar, at
-the HUD object's `-0x9A` (u16-aligned), so Lost pouch moves the items out
-of all three, leaving in each what the item box has no room for. The
-jackpot is offered only where the hunter's copy holds what the save's does
-and it would take a stack the item box has room for (three for a
-bowgunner, above), and if they differ by the time the pact is
-sealed, it's neither held nor paid; the HUD's copy (seen on EU) is changed only
-where it matches too, with at least three filled slots, so a chance match
-elsewhere isn't written over.
+quest the game uses the live pouch, the save's `+0x6AEA6` (u16-aligned;
+[More pouch slots](pouch-slots.md) moves it): what's used, thrown or found
+changes there alone, and the save's pouch follows as the quest ends. The
+hunter's own copy, `hunter+0x568`, stays as it was at departure. (EU: the
+use of an item writes only the live pouch, 0x088D72A4, and savestates with
+Potions drunk have it lower and the other two not.) So Lost pouch, Light
+pack and No rapid fire move items out of all three, leaving in each what the
+item box has no room for, and the pacts that watch the pouch (No Flash, No
+Traps, Butterfingers, Dry) read the live one. The jackpot is offered only
+where the three hold the same and it would take a stack the item box has
+room for (three for a bowgunner, above), and if they differ by the time the
+pact is sealed, it's neither held nor paid.
 
 With the Belt Pouch, Field Satchel and Bottomless Pouch
 [Guild perks](guild-perks.md) the pouch has up to 48 slots ([More pouch slots](pouch-slots.md)); slots past 24 live

@@ -258,7 +258,8 @@ static void forget(void) {
   for (u32 k = 0; k < MANAGER_SLOTS; k++) apart[k] = 0;
   rest = hunter_seen = rest_owed = 0;
   jackpot = jackpot_lost = jackpot_timed = 0;
-  jackpot_zenny = 0;
+  jackpot_zenny = soul_zenny = 0;
+  soul_draws = 0;
   jackpot_penalty = jackpot_base = reward_seen = carts = 0;
   bleed = brawl_far = brawl_fight = 0;
   thirst = thirst_ticks = thirst_owed = 0;
@@ -273,7 +274,7 @@ static void forget(void) {
   arena_draws = 0;
   winded = down = 0;
   quota_on = quota_judged = fumble = no_combine = 0;
-  jammed = jam_clip = no_shots = shots_bar = 0;
+  jammed = jam_clip = no_shots = 0;
   if (rapid_at) *rapid_at = rapid_was; /* the game's table is its own again */
   rapid_at = 0;
   no_flash = no_traps = 0;
@@ -477,15 +478,15 @@ static void new_quest(u8 *q, u8 *header) {
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
   /* Not where the hunter can't be read yet: sealed, it would pay with the pouch kept. */
   keeps_shots = rf_in_ram_words(hunter) && bowgun(hunter);
-  if (rf_in_ram_words(hunter) && save && lost_pouch_fits() && live_pouch(hunter)) kinds |= NEEDS_POUCH;
+  if (rf_in_ram_words(hunter) && save && lost_pouch_fits() && pouches_agree(hunter)) kinds |= NEEDS_POUCH;
   /*
-   * No Flash and No Traps watch the hunter's copy, so only where it's found, and holds one to give up.
+   * No Flash and No Traps, where the pouch holds one to give up. They fail the quest by its clock, so
+   * not where time over wins it. (Asked here, not in the penalty table: the discs of a party deal from it.)
    * No Traps not where a goal asks for a capture, which it would leave all but impossible.
    */
-  if (rf_in_ram_words(hunter) && (kinds & NEEDS_LARGE) && live_pouch(hunter)) {
-    if (held_of((const u16 *)(hunter + HUNTER_POUCH), flash_items, FLASH_ITEMS)) kinds |= NEEDS_FLASH;
-    if (!capture_goal(header) && held_of((const u16 *)(hunter + HUNTER_POUCH), trap_items, TRAP_ITEMS))
-      kinds |= NEEDS_TRAPS;
+  if (save && (kinds & NEEDS_LARGE) && (kinds & NEEDS_CLOCK)) {
+    if (held_of(flash_items, FLASH_ITEMS)) kinds |= NEEDS_FLASH;
+    if (!capture_goal(header) && held_of(trap_items, TRAP_ITEMS)) kinds |= NEEDS_TRAPS;
   }
   if (rf_in_ram_words(hunter) && blade(hunter)) {
     const s32 max = *(s16 *)(hunter + HUNTER_SHARPNESS_MAX);
@@ -503,7 +504,7 @@ static void new_quest(u8 *q, u8 *header) {
   if (rf_in_ram_words(hunter) && bowgun(hunter)) {
     if (hunter[CLIP] > 1) kinds |= NEEDS_CLIP;
     u32 halvable = 0, spread = 0;
-    if (save && live_pouch(hunter)) pouch_shots(&halvable, &spread);
+    if (pouches_agree(hunter)) pouch_shots(&halvable, &spread);
     if (halvable) kinds |= NEEDS_AMMO;
     if (spread || rapid_flags(hunter)) kinds |= NEEDS_SHOTS;
   }

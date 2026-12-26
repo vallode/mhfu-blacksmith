@@ -924,6 +924,52 @@ test("a ghost none of whose own pieces can be drawn is drawn bare, not as a name
   assert.equal(loads, 7, "every piece was read: the skin, four clothes, hair, face");
 });
 
+test("a ghost's armor is each slot's own piece: legs, head, chest, arms, waist, as the game's record has them", () => {
+  const { g, externs, arrive } = bankedGhosts();
+  const { cpu, symbol } = g;
+  g.init();
+  arrive();
+  // The contents: file k is sector k, and every file is read as no piece.
+  cpu.native.set(IO.sceIoRead, () => {
+    cpu.fill(g.arg(1), g.arg(2), 0);
+    if (at === 0) for (let k = 0; k <= 256; k++) cpu.setU32(g.arg(1) + k * 4, k);
+    return g.arg(2);
+  });
+  let at = 0;
+  const read: number[] = [];
+  cpu.native.set(
+    externs.rf_ghost_lseek!,
+    () => ((at = g.arg(2)), at > 2048 && read.push(at / 2048), 0),
+  );
+  const table = symbol("rf_ghost_gear");
+  for (let k = 0; k < 16; k++) cpu.setU16(table + 8 + k * 2, k % 8 === 2 ? 1 : 0xffff); // a skin only
+  // Plate, gauntlets, waist, leggings, helmet: piece 7 of each is file 100 + its kind.
+  for (let kind = 0; kind < 5; kind++) {
+    cpu.setU32(table + 40 + kind * 8, 8);
+    cpu.setU32(table + 44 + kind * 8, 0x200 + kind * 32);
+    cpu.setU16(table + 0x200 + kind * 32 + 7 * 4, 100 + kind);
+  }
+  const record = G.list + 0x200;
+  cpu.fill(record, 72, 0);
+  const files = (slot: number, byte: number) => {
+    read.length = 0;
+    cpu.fill(record + 12, 60, 0);
+    cpu.load(record + 12 * (slot + 1), [(7 << 16) | (byte << 8) | 1]);
+    for (let frame = 1; frame < 12; frame++) {
+      cpu.call(symbol("rf_gear_frame"), [1, 0]);
+      cpu.call(symbol("rf_gear_begin"), [frame]);
+      cpu.call(symbol("rf_gear_resolve"), [record, 0, 0, G.list + 0x100]);
+    }
+    return [...read];
+  };
+  assert.deepEqual(files(0, 0), [103], "legs");
+  assert.deepEqual(files(1, 1), [104], "head");
+  assert.deepEqual(files(2, 2), [100], "chest");
+  assert.deepEqual(files(3, 3), [101], "arms");
+  // A look worn over an empty waist, from a disc that numbered the slots another way.
+  assert.deepEqual(files(4, 2), [102], "waist");
+});
+
 test("the GE is done with every list before a cached piece moves, and before the memory goes back", () => {
   const { g, externs, arrive } = bankedGhosts();
   const { cpu, symbol } = g;

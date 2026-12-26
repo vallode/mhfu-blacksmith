@@ -40,6 +40,8 @@ interface Stub {
   roles?: { id: string; permissions: string }[];
   /** A role another command gives while this one runs. */
   meanwhile?: string;
+  /** A role another command takes off as this one takes one off. */
+  taken?: string;
   /** Rate limits, or unknown-reply errors to the answer, before it goes through. */
   limited?: number;
   lateReply?: number;
@@ -96,7 +98,8 @@ async function run(body: Interaction, stub: Stub = {}) {
       if (init.method === "PUT") now.add(id);
       else now.delete(id);
     }
-    if (stub.meanwhile) now.add(stub.meanwhile);
+    if (stub.meanwhile && init.method === "PUT") now.add(stub.meanwhile);
+    if (stub.taken && init.method === "DELETE") now.delete(stub.taken);
     if (fails && stub.silent) throw new DOMException("timed out", "TimeoutError");
     return new Response(null, { status: 204 });
   }) as typeof fetch;
@@ -188,6 +191,12 @@ describe("/color", () => {
   it("takes off a color given since the command was sent", async () => {
     const r = await run(command("color", [], "blue"), { meanwhile: RED });
     assert.deepEqual(r.changes, [`PUT ${BLUE}`, `DELETE ${RED}`]);
+  });
+
+  it("says so when a /color sent at the same time took this one off", async () => {
+    const r = await run(command("color", [], "blue"), { meanwhile: RED, taken: BLUE });
+    assert.deepEqual(r.changes, [`PUT ${BLUE}`, `DELETE ${RED}`]);
+    assert.match(r.said, new RegExp(`took <@&${BLUE}> off\\. Run this one again`));
   });
 
   it("says the new color is on when the old one won't come off", async () => {

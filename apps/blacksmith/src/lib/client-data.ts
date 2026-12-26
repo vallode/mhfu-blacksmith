@@ -83,10 +83,16 @@ const fetchJson = fetchDataJson;
 export function getDictionaries(): Promise<Dictionaries> {
   if (dictionariesCache) return Promise.resolve(dictionariesCache);
   if (!dictionariesPromise) {
-    dictionariesPromise = fetchJson<Dictionaries>("/data/dictionaries.json").then((d) => {
-      dictionariesCache = d;
-      return d;
-    });
+    dictionariesPromise = fetchJson<Dictionaries>("/data/dictionaries.json").then(
+      (d) => {
+        dictionariesCache = d;
+        return d;
+      },
+      (e) => {
+        dictionariesPromise = null; // allow a retry on the next call
+        throw e;
+      },
+    );
   }
   return dictionariesPromise;
 }
@@ -451,11 +457,15 @@ export function useMonsterList(category: string): ListState<MonsterListItem> {
   });
 }
 
-/** Every monster type's list, with each monster's type: null until they have all loaded. */
-export function useAllMonsters(): (MonsterListItem & { category: MonsterCategory })[] | null {
+/** Every monster type's list, with each monster's type: null until they have all loaded, or if one couldn't be (`error` set). */
+export function useAllMonsters(): {
+  monsters: (MonsterListItem & { category: MonsterCategory })[] | null;
+  error: boolean;
+} {
   const [monsters, setMonsters] = useState<
     (MonsterListItem & { category: MonsterCategory })[] | null
   >(null);
+  const [error, setError] = useState(false);
   useEffect(() => {
     let cancelled = false;
     Promise.all(
@@ -471,12 +481,14 @@ export function useAllMonsters(): (MonsterListItem & { category: MonsterCategory
       .then((lists) => {
         if (!cancelled) setMonsters(lists.flat());
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) setError(true);
+      });
     return () => {
       cancelled = true;
     };
   }, []);
-  return monsters;
+  return { monsters, error };
 }
 
 // Re-export melodies lookup for the horn table.

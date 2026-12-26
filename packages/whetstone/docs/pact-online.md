@@ -106,7 +106,11 @@ decision), and sends it to every voter when anything changes.
   cards sealed at once). A hunter on another departure than its last ask
   named (each PACT carries the disc's number for this time out on the
   quest), or who wasn't on the quest, asking afresh about the same quest
-  (the party went out on it again) starts a new vote. A disc from before
+  (the party went out on it again) starts a new vote. A vote not decided
+  ends the same way only once nobody has asked about it for 4 seconds (every
+  hunter lost the server during it): until then it's the others' still, and
+  the hunter who comes back keeps their place in
+  it, or has no pacts if their equipment no longer fits it. A disc from before
   departures were numbered starts one asking afresh once it has had the
   decision.
 - A player's PACTs are answered at most 10 a second.

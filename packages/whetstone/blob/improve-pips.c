@@ -170,7 +170,7 @@ static const char *const filter_names[FILTERS] = {"All", "Can improve", "Can tem
 /* SELECT's list, as Change Equipment's Sort: the filter shown now in the colour of a setting's value. */
 static const char *const current_rows[FILTERS] = {"All", "~C05Can improve~C00", "~C05Can temper~C00"};
 static const char *rows[FILTERS];
-static const char list_title[] = "Show~C00";
+static const char *const list_title = "Show~C00";
 
 static u8 filter;
 static u8 *smithy;      /* the smithy's object, while its Improve box shows */

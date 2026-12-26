@@ -22,6 +22,7 @@
  */
 import type { Edits } from "./edits.js";
 import { loadEmOverlays, type GameData } from "./game/load.js";
+import { makeBlobStrings, type LocaleBundle } from "./locale.js";
 import { monsterNames } from "./names.js";
 import { type BlobTable, decodeObjects, hasTownSections } from "./blob/link.js";
 import { RUNTIME_OBJECTS } from "./blob/runtime-object.js";
@@ -667,6 +668,8 @@ export interface ModsOptions {
   online?: boolean;
   /** For testing: up to six hunters in a Gathering Hall room (`src/patches/six-hunters.ts`); implies `online`. */
   sixHunters?: boolean;
+  /** Localized strings baked into the disc when `mods.language` isn't `"en"`. */
+  localeBundle?: LocaleBundle;
   /** A randomizer's own late patches (randomfu's guides), run before the area map, paint, Monster List and button icons. */
   late?: () => Report[];
 }
@@ -1336,6 +1339,7 @@ function loaderOptions(
       ...bank?.externs,
     },
     data: bank ? data : { ...data, ...town },
+    strings: makeBlobStrings(plan.context.options.localeBundle),
     clock: plan.standaloneParts.has(frames60),
     ...(bank && { town: { lobbyTask: game.lobbyTask, tables: town } }),
   };

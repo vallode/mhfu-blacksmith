@@ -12,11 +12,19 @@ import { useEquipmentIds } from "@/lib/equipment";
  */
 export function useAwardContext(): AwardContext {
   const { save } = useSave();
-  const { quests } = useQuests();
-  const monsters = useAllMonsters();
+  const { quests, error: questsFailed } = useQuests();
+  const { monsters, error: monstersFailed } = useAllMonsters();
   const { ids: equipmentIds, error: equipmentIdsFailed } = useEquipmentIds(save !== null);
   return useMemo(
-    () => ({ save, quests, monsters, equipmentIds, equipmentIdsFailed }),
-    [save, quests, monsters, equipmentIds, equipmentIdsFailed],
+    () => ({
+      save,
+      quests,
+      questsFailed,
+      monsters,
+      monstersFailed,
+      equipmentIds,
+      equipmentIdsFailed,
+    }),
+    [save, quests, questsFailed, monsters, monstersFailed, equipmentIds, equipmentIdsFailed],
   );
 }
