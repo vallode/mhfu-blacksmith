@@ -14,6 +14,7 @@ import {
   POUCH,
   ITEM_BOX,
   HUNTER_POUCH,
+  LIVE_POUCH,
   EXTERNS,
   FREE_SLOT_FN,
   LARGE,
@@ -145,7 +146,7 @@ test("a zenny reward pays the amount it shows", () => {
   // Low Rank 0 stars: 40%, 80% or 160% of the rank pay, 1000z.
   assert.equal(amount(zenny), [400, 800, 1600][weightOf(zenny) - 1]);
   assert.equal(q.cpu.u32(QUEST + 0x14), 900 + amount(zenny));
-  assert.equal(q.cpu.u32(QUEST + 0x18), Math.floor((300 * (900 + amount(zenny))) / 900));
+  assert.equal(q.cpu.u32(QUEST + 0x18), Math.ceil((300 * (900 + amount(zenny))) / 900));
   assert.equal(q.cpu.u32(HEADER + 0x3c), 50, "HRP as it was");
 });
 
@@ -978,6 +979,30 @@ test("Second Wind: the cart that keeps the jackpot is refunded the jackpot's sha
   assert.equal(q.cpu.u32(QUEST + 0x18), third);
 });
 
+test("a jackpot lost tells Guild Insurance what it took back, which isn't a faint", () => {
+  const exhausted = penalty(/^Exhausted: seen, 80% less stamina$/);
+  const CUT = 0x08b0ee00;
+  const externs = { ...EXTERNS, rf_perks_zenny_cut: CUT };
+  const { q } = questOffering(
+    exhausted,
+    1,
+    "hunt",
+    quest(POOL, [LARGE], ANY_LEVEL, DEFAULT_DROPS, LEVEL_FN, 800, FREE_SLOT_FN, externs),
+  );
+  const told: number[][] = [];
+  q.cpu.native.set(CUT, () => (told.push([q.cpu.reg[4]! | 0, q.cpu.reg[5]! | 0]), 0));
+  const zenny = () => [q.cpu.u32(QUEST + 0x14), q.cpu.u32(QUEST + 0x18)] as const;
+  const plain = zenny();
+  take(q, exhausted);
+  q.frame();
+  q.cpu.setU32(QUEST + 0x14, zenny()[0] - zenny()[1]);
+  const carted = zenny();
+  q.cpu.setU16(HUNTER + 0x2e4, 0);
+  q.frame();
+  assert.deepEqual(zenny(), [plain[0] - plain[1], plain[1]]);
+  assert.deepEqual(told, [[carted[0] - zenny()[0], carted[1] - zenny()[1]]]);
+});
+
 test("the speed bonus: the jackpot's zenny again, times the share of the time left", () => {
   for (const [left, extra] of [
     [0.5, 4000],
@@ -1186,6 +1211,7 @@ test("lost pouch on a quest that asks for a capture stocks the traps; on any oth
     q.cpu.setU32(HEADER + 0x6c, goal);
     q.cpu.load(POUCH, [0x000a_0001]);
     q.cpu.load(HUNTER_POUCH, [0x000a_0001]);
+    q.cpu.load(LIVE_POUCH, [0x000a_0001]);
     q.cpu.load(REWARD_BOX, [0x0002_0064]);
     take(q, lost);
     assert.deepEqual(
@@ -1198,6 +1224,7 @@ test("lost pouch on a quest that asks for a capture stocks the traps; on any oth
   q.cpu.setU32(HEADER + 0x74, 0x101);
   q.cpu.load(POUCH, [0x000a_0001]);
   q.cpu.load(HUNTER_POUCH, [0x000a_0001]);
+  q.cpu.load(LIVE_POUCH, [0x000a_0001]);
   take(q, lost);
   assert.deepEqual(
     rewardBox(q).map(([item]) => item),
@@ -1213,6 +1240,7 @@ test("lost pouch: everything in it goes to the item box, onto its stacks first",
   q.cpu.load(BOX, [0x005f_0001, 0x0063_0002]);
   q.cpu.load(POUCH, [0x000a_0001, 0x0005_0002, 0x0003_0003]);
   q.cpu.load(HUNTER_POUCH, [0x000a_0001, 0x0005_0002, 0x0003_0003]);
+  q.cpu.load(LIVE_POUCH, [0x000a_0001, 0x0005_0002, 0x0003_0003]);
   take(q, lost);
   assert.deepEqual([...q.cpu.bytes(POUCH, 24 * 4)].filter(Boolean), [], "an empty pouch");
   assert.deepEqual([...q.cpu.bytes(HUNTER_POUCH, 24 * 4)].filter(Boolean), [], "the hunter's too");
@@ -1230,7 +1258,7 @@ test("lost pouch: everything in it goes to the item box, onto its stacks first",
   );
 });
 
-test("lost pouch keeps what the item box has no room for, in every copy, and the item bar's copy follows", () => {
+test("lost pouch keeps what the item box has no room for, in every copy, the live pouch's too", () => {
   const lost = penalty(/^Lost pouch/);
   const { q } = questOffering(lost);
   // A full box: 1000 slots of 99 Herbs (item 2) but one holding 95 Potions (item 1).
@@ -1238,27 +1266,22 @@ test("lost pouch keeps what the item box has no room for, in every copy, and the
     ITEM_BOX,
     Array.from({ length: 1000 }, (_, k) => (k ? 0x0063_0002 : 0x005f_0001)),
   );
-  // The pouch: 10 Potions, 5 Antidotes (3), 2 Mega Potions (4); the hunter's and the HUD's copies hold the same.
-  const HUD_POUCH = HUD - 0x9a;
+  // The pouch: 10 Potions, 5 Antidotes (3), 2 Mega Potions (4); the hunter's copy and the live pouch hold the same.
   const pouch = [0x000a_0001, 0x0005_0003, 0x0002_0004];
   q.cpu.load(POUCH, pouch);
   q.cpu.load(HUNTER_POUCH, pouch);
-  [1, 10, 3, 5, 4, 2].forEach((v, k) => q.cpu.setU16(HUD_POUCH + k * 2, v));
+  q.cpu.load(LIVE_POUCH, pouch);
   take(q, lost);
   // 4 Potions fit onto the stack of 95; 6 Potions, the Antidotes and the Mega Potions stay.
   assert.deepEqual([q.cpu.u16(ITEM_BOX), q.cpu.u16(ITEM_BOX + 2)], [1, 99]);
   const left = [0x0006_0001, 0x0005_0003, 0x0002_0004, 0];
-  for (const at of [POUCH, HUNTER_POUCH]) {
+  for (const at of [POUCH, HUNTER_POUCH, LIVE_POUCH]) {
     assert.deepEqual(
       [0, 1, 2, 3].map((k) => q.cpu.u32(at + k * 4)),
       left,
       at.toString(16),
     );
   }
-  assert.deepEqual(
-    [0, 1, 2, 3, 4, 5, 6].map((k) => q.cpu.u16(HUD_POUCH + k * 2)),
-    [1, 6, 3, 5, 4, 2, 0],
-  );
 });
 
 test("lost pouch empties the moved pouch, its slots past 24 too (rf_pouch_live, rf_pouch_size)", () => {
@@ -1273,10 +1296,12 @@ test("lost pouch empties the moved pouch, its slots past 24 too (rf_pouch_live, 
   } as typeof EXTERNS);
   q.cpu.native.set(LIVE_FN, () => MOVED);
   q.cpu.native.set(SIZE_FN, () => 32);
+  q.cpu.load(MOVED, [0x000a_0001]); // as the harness has the other copies
   questOffering(lost, 1, "hunt", q);
   const pouch = [0x000a_0001, 0x0005_0003, 0x0002_0004];
   q.cpu.load(POUCH, pouch);
   q.cpu.load(HUNTER_POUCH, pouch);
+  q.cpu.load(LIVE_POUCH, pouch);
   q.cpu.load(MOVED, pouch);
   // Slots 24 on: 3 Herbs (2) in 25, the bow's marker in 32 (past the slots), left.
   q.cpu.setU32(MOVED + 25 * 4, 0x0003_0002);
@@ -1302,15 +1327,14 @@ test("lost pouch empties the moved pouch, its slots past 24 too (rf_pouch_live, 
   assert.ok(box.includes(0x0003_0002), `the Herbs in the box: ${box.map((w) => w.toString(16))}`);
 });
 
-test("lost pouch leaves memory before the HUD alone where too few slots match to trust it", () => {
+test("lost pouch empties the live pouch, which the game uses, of a single stack too", () => {
   const lost = penalty(/^Lost pouch/);
-  const { q } = questOffering(lost);
-  // One Potion stack: the same words before the HUD could be anything's.
-  const HUD_POUCH = HUD - 0x9a;
-  [1, 10].forEach((v, k) => q.cpu.setU16(HUD_POUCH + k * 2, v));
+  const { q } = questOffering(lost); // one stack of Potions, in every copy
   take(q, lost);
-  assert.deepEqual([q.cpu.u16(HUD_POUCH), q.cpu.u16(HUD_POUCH + 2)], [1, 10]);
-  assert.equal(q.cpu.u32(HUNTER_POUCH), 0, "the hunter's copy is emptied");
+  for (const at of [POUCH, HUNTER_POUCH, LIVE_POUCH]) {
+    assert.equal(q.cpu.u32(at), 0, at.toString(16));
+  }
+  assert.equal(q.cpu.u32(ITEM_BOX), 0x000a_0001, "in the box, once");
 });
 
 test("lost pouch isn't offered where the hunter's copy differs or the pouch is empty", () => {
@@ -1321,6 +1345,7 @@ test("lost pouch isn't offered where the hunter's copy differs or the pouch is e
     r.perks(1 << 4);
     r.cpu.load(POUCH, pouch);
     r.cpu.load(HUNTER_POUCH, [pouch[0] ? 0x000a_0001 : 0]);
+    r.cpu.load(LIVE_POUCH, pouch);
     for (let n = 1; n < 60; n++) assert.ok(!next(r, n).some(lost));
   }
 });
@@ -1328,11 +1353,12 @@ test("lost pouch isn't offered where the hunter's copy differs or the pouch is e
 test("lost pouch whose pouch changed before the seal: nothing is moved, and nothing paid", () => {
   const lost = penalty(/^Lost pouch/);
   const { q } = questOffering(lost);
-  // An item used as the window opened: the hunter's copy has one Potion fewer than the save's.
-  q.cpu.load(HUNTER_POUCH, [0x0009_0001]);
+  // An item used as the window opened: the live pouch has one Potion fewer than the save's.
+  q.cpu.load(LIVE_POUCH, [0x0009_0001]);
   take(q, lost);
   assert.equal(q.cpu.u32(POUCH), 0x000a_0001);
-  assert.equal(q.cpu.u32(HUNTER_POUCH), 0x0009_0001);
+  assert.equal(q.cpu.u32(HUNTER_POUCH), 0x000a_0001);
+  assert.equal(q.cpu.u32(LIVE_POUCH), 0x0009_0001);
   assert.equal(q.cpu.u32(ITEM_BOX), 0);
   assert.equal(q.cpu.u32(QUEST + 0x14), 900, "the quest's own zenny");
   q.complete();
@@ -1356,6 +1382,32 @@ test("the jackpot's zenny keeps the reward within six digits, the speed bonus to
   q.cpu.setU8(QUEST, 1);
   q.frame();
   assert.equal(q.cpu.u32(QUEST + 0x14), 999999);
+});
+
+test("a faint's penalty keeps its share of a reward too large to multiply in 32 bits", () => {
+  // As a 60000z G Rank quest with a jackpot of its rank is (20000 x 216000): this one's rank adds little.
+  const { q } = questOffering(penalty(/^Lost pouch/));
+  q.cpu.setU32(QUEST + 0x14, 240_000);
+  q.cpu.setU32(QUEST + 0x18, 80_000);
+  take(q, penalty(/^Lost pouch/));
+  const total = q.cpu.u32(QUEST + 0x14);
+  assert.ok(80_000 * total > 2 ** 32, `${total}z`);
+  assert.ok(Math.abs(q.cpu.u32(QUEST + 0x18) - total / 3) <= 2, `${q.cpu.u32(QUEST + 0x18)}z`);
+  assert.ok(3 * q.cpu.u32(QUEST + 0x18) >= total, "the third faint takes the last of it");
+});
+
+test("three faints take all of a reward a zenny pact made: none of it is left to go on with", () => {
+  // Rewards a third of which isn't whole, with a penalty rounded up as the disc's quests have it.
+  for (const plain of [1000, 2200, 6000, 20_000]) {
+    const { q } = questOffering(reward(/^Zenny/));
+    q.cpu.setU32(QUEST + 0x14, plain);
+    q.cpu.setU32(QUEST + 0x18, Math.ceil(plain / 3));
+    take(q, reward(/^Zenny/));
+    const total = q.cpu.u32(QUEST + 0x14);
+    assert.ok(total > plain);
+    const cost = q.cpu.u32(QUEST + 0x18);
+    assert.ok(3 * cost >= total && 2 * cost < total, `${cost}z of ${total}z`);
+  }
 });
 
 const moreDraws = reward(/^Quest rewards/);

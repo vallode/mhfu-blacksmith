@@ -357,6 +357,13 @@ see-through by itself, so the stage is drawn again:
   from the hunter to where the eye wants to be, and returns no hit.
   The answer counts only while the sweep is still that jump (Through walls
   on); with no new sweep, as in a pause, only while the camera hasn't moved.
+- In [photo mode](#photo-mode) it follows the photo's camera: the game doesn't
+  sweep for it, so each frame the blob runs the game's sweep itself, from the
+  hunter to the photo's eye (the renderer's +0xB40) with the follow camera's
+  radius and flags, and takes the split depth from there. The stage it's
+  against is the global the EBOOT's calls of the sweep load (EU 0x09D1A060);
+  not found, the walls stay solid in photo mode. They do too while its Hunter
+  is Hidden: there's no one to clear them for.
 - After the second pass, blending and depth writing are put back as the
   scene's list last had them.
 
