@@ -14,10 +14,13 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import type { Base } from "../hunt.js";
 import {
+  ADHOC_PORTS,
+  type AdhocPorts,
   AdhocServer,
   assertLocal,
   assertOnlyLoopback,
   freeHost,
+  freePorts,
   pidOf,
   writeSettings,
 } from "../online-net.js";
@@ -28,6 +31,7 @@ import { Clock, TICK } from "./clock.js";
 import * as game from "./game.js";
 import { incoherent, judge } from "./judge.js";
 import { Member } from "./member.js";
+import { Weather } from "./weather.js";
 
 /** Emulated seconds between looks at the open sockets, which take real time. */
 const GUARD_EVERY = 5;
@@ -49,6 +53,7 @@ export class Party {
   private armory: Armory | null = null;
   private readonly clock: Clock;
   private readonly server: AdhocServer;
+  private weather: Weather | null = null;
   private guardAt = 0;
   /** Stopped from outside: the server and the games are children that would run on. */
   private readonly stopped = () => {
@@ -66,8 +71,10 @@ export class Party {
   private constructor(
     private readonly options: PartyOptions,
     private readonly host: string,
+    /** Where the server is, behind the weather. */
+    private readonly ports: AdhocPorts,
   ) {
-    this.server = new AdhocServer(path.join(options.dir, "server.log"), host);
+    this.server = new AdhocServer(path.join(options.dir, "server.log"), host, ports);
     this.clock = new Clock(async () => {
       this.guard();
       // All settle before any is thrown, so none is left running on its own.
@@ -113,7 +120,8 @@ export class Party {
   static async open(options: PartyOptions): Promise<Party> {
     if (options.hunters < 2 || options.hunters > NAMES.length) throw new Error("2 to 4 hunters.");
     mkdirSync(options.dir, { recursive: true });
-    const party = new Party(options, await freeHost());
+    const host = await freeHost();
+    const party = new Party(options, host, await freePorts(host));
     process.once("SIGINT", party.stopped).once("SIGTERM", party.stopped);
     try {
       await party.start();
@@ -130,6 +138,8 @@ export class Party {
     const named = new Map(variables.map((v) => [v.name, v.at]));
     const settings = path.join(dir, "network.ini");
     writeSettings(settings, this.host);
+    // First, to have the ports freeHost found before another session does.
+    this.weather = await Weather.open(this.host, ADHOC_PORTS, this.ports);
     await this.server.start();
     const games = await Promise.allSettled(
       Array.from({ length: hunters }, async (_, k) => {
@@ -187,6 +197,17 @@ export class Party {
     this.frozen.add(m);
     process.kill(pid, "SIGSTOP");
     this.log(`${m.name}'s network goes`);
+  }
+
+  /** Nothing gets through to or from a hunter's game, which plays on, until `clears`. */
+  stalls(m: Member): void {
+    this.weather!.stall(m.name);
+    this.log(`${m.name}'s network stalls`);
+  }
+
+  clears(m: Member): void {
+    this.weather!.clear(m.name);
+    this.log(`${m.name}'s network is back`);
   }
 
   /** Runs `script` for each hunter (or those given), all at once. */
@@ -300,6 +321,7 @@ export class Party {
       if (pid) process.kill(pid, "SIGKILL");
     }
     for (const { psp } of this.members) await psp.close();
+    await this.weather?.close();
     await this.server.stop();
   }
 

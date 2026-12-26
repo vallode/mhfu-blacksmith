@@ -1748,6 +1748,45 @@ test("log: a logout says its group, relay sockets, hunter and the reason given",
   );
 });
 
+test("log: a logout says how long nothing had been heard, unless that's its reason", () => {
+  const ends = (heard: { ctl?: number; po?: number }, reason: string) => {
+    const lines: string[] = [];
+    let now = 0;
+    const hub = new Hub({ flushMs: 0, now: () => now, log: (l) => lines.push(l) });
+    const p = player(hub, 1, "HALL01");
+    for (const [link, at] of [[p.ctl, heard.ctl] as const, [p.po, heard.po] as const])
+      if (at !== undefined) {
+        now = at;
+        hub.data(link, link === p.ctl ? Uint8Array.of(OPCODE_PING) : new Uint8Array(0));
+      }
+    now = 60_000;
+    hub.closed(p.ctl, reason);
+    return /after 60 s: (.*?);/.exec(lines.find((l) => l.startsWith("logout"))!)![1];
+  };
+  assert.equal(ends({}, "reset"), "reset (nothing heard for 60 s)");
+  assert.equal(ends({ ctl: 40_000 }, "reset"), "reset (nothing heard for 20 s)");
+  assert.equal(ends({ ctl: 40_000, po: 50_000 }, "reset"), "reset (nothing heard for 10 s)");
+  assert.equal(ends({ ctl: 55_000 }, "reset"), "reset (nothing heard for 5 s)");
+  assert.equal(ends({ ctl: 55_001 }, "reset"), "reset");
+  assert.equal(ends({}, "silent for 60 s"), "silent for 60 s");
+});
+
+test("log: a relay socket opened since a player was last heard isn't them heard", () => {
+  const lines: string[] = [];
+  let now = 0;
+  const hub = new Hub({ flushMs: 0, now: () => now, log: (l) => lines.push(l) });
+  const p = player(hub, 1, "HALL01");
+  now = 50_000;
+  const po = new FakeLink();
+  hub.open("po", po);
+  hub.data(po, init(INIT_PDP, mac(1), 20101));
+  hub.closed(p.ctl, "logged in again");
+  assert.match(
+    lines.find((l) => l.startsWith("logout"))!,
+    /logged in again \(nothing heard for 50 s\)/,
+  );
+});
+
 test("log: a hub with no log runs every logged path all the same", () => {
   const hub = new Hub({ flushMs: 0, limits: { conns: 3, perIp: 100, perMac: 20 } });
   const p = player(hub, 1);

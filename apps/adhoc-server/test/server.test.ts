@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { deserialize, serialize } from "node:v8";
 import { sign } from "../src/api.js";
 import { EventQuests } from "../src/events.js";
-import type { HubOptions } from "../src/hub.js";
+import { CTL_IDLE_MS, type HubOptions } from "../src/hub.js";
 import { STATE_VERSION } from "../src/handover.js";
 import { ELIGIBLE, Pacts } from "../src/pacts.js";
 import type { TcpInfo } from "../src/ping.js";
@@ -16,6 +16,7 @@ import {
   DEFAULT_RELAY_HELP,
   DEFAULT_WELCOME,
   endReason,
+  KEEP_ALIVE,
   startServer,
   type Server,
 } from "../src/server.js";
@@ -465,6 +466,26 @@ test("a failure reading the records fails the request alone", async (t) => {
     assert.equal(server.hub.totals.errors, 1);
     assert.equal((await ask(server.statsPort, "/stats")).status, 200);
   } finally {
+    await server.close();
+  }
+});
+
+test("the kernel's keepalive outlasts the hub's patience, and is set on every connection", async (t) => {
+  const { initialDelay, interval, count } = KEEP_ALIVE;
+  assert.ok(initialDelay + interval * count > CTL_IDLE_MS);
+  const set = t.mock.method(net.Socket.prototype, "setKeepAlive");
+  const server = await startServer({
+    ...{ host: "127.0.0.1", ctlPort: 0, poPort: 0, statsHost: "127.0.0.1", flushMs: 0 },
+  });
+  const p = await player(server, 1);
+  try {
+    await until("both connections", () => set.mock.callCount() >= 2);
+    assert.deepEqual(
+      set.mock.calls.map((c) => c.arguments),
+      Array(2).fill([true, initialDelay, interval, count]),
+    );
+  } finally {
+    for (const s of [p.ctl, p.po]) s.destroy();
     await server.close();
   }
 });
