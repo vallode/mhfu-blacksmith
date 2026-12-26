@@ -3,7 +3,13 @@ import { test } from "node:test";
 import { PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
 import { codeSegment } from "../src/patches/mips.js";
-import { SEARCH_WORDS, WAIT_WORDS, findSearch, findWait, patchSpareCpu } from "../src/patches/spare-cpu.js";
+import {
+  SEARCH_WORDS,
+  WAIT_WORDS,
+  findSearch,
+  findWait,
+  patchSpareCpu,
+} from "../src/patches/spare-cpu.js";
 import type { Edits } from "../src/edits.js";
 import { VADDR, elfWith } from "./game.js";
 import { Cpu } from "./mips-cpu.js";

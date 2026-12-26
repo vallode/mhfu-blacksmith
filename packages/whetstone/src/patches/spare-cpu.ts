@@ -70,22 +70,22 @@ export function findWait(eboot: Buffer): Code | string {
   return {
     at: wait,
     words: [
-          0x27bdfff0, // addiu $sp, $sp, -16
-          0xafbf000c, // sw $ra, 12($sp)
-          jalTo(sync),
-          0x00002021, // move $a0, $zero
-          lui, // again: lui $v1, the byte
-          lbu, // lbu $v1
-          0x54600005, // bnel $v1, $zero, out
-          0x8fbf000c, // lw $ra, 12($sp)
-          jalTo(delay),
-          0x24040000 | POLL, // li $a0, POLL
-          0x1000fff9, // b again
-          0x00000000,
-          0x03e00008, // out: jr $ra
-          0x27bd0010, // addiu $sp, $sp, 16
-          0x03e00008, // the search's `found`: jr $ra
-          0x00601021, // move $v0, $v1
+      0x27bdfff0, // addiu $sp, $sp, -16
+      0xafbf000c, // sw $ra, 12($sp)
+      jalTo(sync),
+      0x00002021, // move $a0, $zero
+      lui, // again: lui $v1, the byte
+      lbu, // lbu $v1
+      0x54600005, // bnel $v1, $zero, out
+      0x8fbf000c, // lw $ra, 12($sp)
+      jalTo(delay),
+      0x24040000 | POLL, // li $a0, POLL
+      0x1000fff9, // b again
+      0x00000000,
+      0x03e00008, // out: jr $ra
+      0x27bd0010, // addiu $sp, $sp, 16
+      0x03e00008, // the search's `found`: jr $ra
+      0x00601021, // move $v0, $v1
     ],
   };
 }
@@ -122,25 +122,25 @@ export function findSearch(eboot: Buffer, wait: number): Code | string {
   return {
     at: search,
     words: [
-          0x30a5ffff, // andi $a1, $a1, 0xffff
-          hi, // lui $a3, the IDs
-          lo, // addiu $a3, $a3
-          0x00001021, // move $v0, $zero: the first it can be
-          0x24040000 | count, // li $a0, count: one past the last
-          0x1044000b, // again: beq $v0, $a0, none
-          0x00441821, // addu $v1, $v0, $a0
-          0x00031842, // srl $v1, $v1, 1
-          0x00034040, // sll $t0, $v1, 1
-          0x01074021, // addu $t0, $t0, $a3
-          0x95080000, // lhu $t0, 0($t0)
-          (0x11050000 | ((branch >> 2) & 0xffff)) >>> 0, // beq $t0, $a1, found
-          0x0105402b, // sltu $t0, $t0, $a1
-          0x0068200a, // movz $a0, $v1, $t0: it's before
-          0x24630001, // addiu $v1, $v1, 1
-          0x1000fff5, // b again
-          0x0068100b, // movn $v0, $v1, $t0: it's after
-          0x03e00008, // none: jr $ra
-          0x3402ffff, // li $v0, 0xffff
+      0x30a5ffff, // andi $a1, $a1, 0xffff
+      hi, // lui $a3, the IDs
+      lo, // addiu $a3, $a3
+      0x00001021, // move $v0, $zero: the first it can be
+      0x24040000 | count, // li $a0, count: one past the last
+      0x1044000b, // again: beq $v0, $a0, none
+      0x00441821, // addu $v1, $v0, $a0
+      0x00031842, // srl $v1, $v1, 1
+      0x00034040, // sll $t0, $v1, 1
+      0x01074021, // addu $t0, $t0, $a3
+      0x95080000, // lhu $t0, 0($t0)
+      (0x11050000 | ((branch >> 2) & 0xffff)) >>> 0, // beq $t0, $a1, found
+      0x0105402b, // sltu $t0, $t0, $a1
+      0x0068200a, // movz $a0, $v1, $t0: it's before
+      0x24630001, // addiu $v1, $v1, 1
+      0x1000fff5, // b again
+      0x0068100b, // movn $v0, $v1, $t0: it's after
+      0x03e00008, // none: jr $ra
+      0x3402ffff, // li $v0, 0xffff
     ],
   };
 }
