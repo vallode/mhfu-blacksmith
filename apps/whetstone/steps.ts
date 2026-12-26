@@ -60,7 +60,7 @@ const optionSteps: Step[] = [
       "Monster List",
     ],
     intro:
-      "A sprint on R until a monster spots you, quicker climbing, endless hunts and a pack of Velocidromes on the Guild's boards, rewards sent home in one press, a ★ on the key quests, the Bestiary and the Item List.",
+      "Quicker climbing, endless hunts and a pack of Velocidromes on the Guild's boards, rewards sent home in one press, a ★ on the key quests, the Bestiary and the Item List.",
   },
   {
     id: "village",

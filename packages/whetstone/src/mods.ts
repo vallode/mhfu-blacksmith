@@ -202,7 +202,6 @@ import { patchSiegeCap, siegeCapReport } from "./patches/siege-cap.js";
 import { siegeMarch } from "./patches/siege-march.js";
 import { smallHits } from "./patches/small-hits.js";
 import { soundLevels } from "./patches/sound-levels.js";
-import { sprint } from "./patches/sprint.js";
 import { sharpenStrokes } from "./patches/sharpen-strokes.js";
 import { huntingHorn } from "./patches/horn.js";
 import { silhouette } from "./patches/silhouette.js";
@@ -405,7 +404,6 @@ export const MENU_FEATURES = {
     huntingHorn,
     fluteCalls,
     wideArea,
-    sprint,
     sharpenStrokes,
     easyGathering,
     sharpnessEdge,
@@ -544,8 +542,6 @@ export const CALL_ORDER = [
   fluteCalls,
   // wide-area.c knows its call by its site.
   wideArea,
-  // sprint.c knows its call by its site.
-  sprint,
   // sharpen-strokes.c knows its calls by their sites.
   sharpenStrokes,
   easyGathering,

@@ -9,4 +9,4 @@ Strict PSP HUD rules (enforced automatically on every PR):
 
 ## Object limits in this file
 
-- **`perks.o`** (700 strings): Guild perk name, region or milestone label (max 30 cols, 1 line). · Guild perk effect description (single line, max 64 cols). · Guild perks notice / dialog (max 36 cols × 6 lines). · Guild perks notice / dialog (max 36 cols × 2 lines).
+- **`perks.o`** (702 strings): Guild perk name, region or milestone label (max 30 cols, 1 line). · Guild perk effect description (single line, max 64 cols). · Guild perks notice / dialog (max 36 cols × 6 lines). · Guild perks notice / dialog (max 36 cols × 2 lines).

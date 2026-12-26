@@ -1012,7 +1012,7 @@ test("SELECT lists the islands; ○ or × goes to one's first perk, back closes 
   assert.equal(s[3], "Islands");
   assert.deepEqual(s.slice(4, 8), [
     "Guild Hall",
-    "0/9",
+    "0/10",
     "Bulldrome",
     `0/${REGION_OF.filter((r, q) => r === 1 && !retiredPerk(q)).length}`,
   ]);
