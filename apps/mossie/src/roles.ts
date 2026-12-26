@@ -130,7 +130,14 @@ export function roleCommand(
     }
     try {
       // Read again, since another /color may have given one after this was sent.
-      for (const other of otherColors(await rolesNow())) await setRole(other, false);
+      const others = otherColors(await rolesNow());
+      for (const other of others) await setRole(other, false);
+      // Two sent at once can each take the other's off.
+      const now = others.length ? await rolesNow().catch(() => [role]) : [role];
+      if (!now.includes(role)) {
+        gave = false;
+        return `Another /color sent at the same time took <@&${role}> off. Run this one again.`;
+      }
     } catch (e) {
       return `You now have <@&${role}>, but another color may still be on. ${trouble(e)}`;
     }
