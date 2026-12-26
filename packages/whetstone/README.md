@@ -24,7 +24,8 @@ Licensed **GPL-3.0-or-later** (see `LICENSE`), because it builds on
 - The mods (`src/patches/`), the code loader that their blob code goes in
   with, and the blob's C sources (`blob/`) and committed objects
   (`src/blob/`). `docs/code-loader.md` has the loader's design and
-  `docs/monster-ai.md` what's known of monster AI.
+  `docs/monster-ai.md` what's known of monster AI, and `docs/monster-chase.md`
+  how monsters are made to follow the hunter.
 - What each option does in detail and what was found in the game files for
   it: a page per area in `docs/`, linked from "Options".
 

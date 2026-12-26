@@ -6,10 +6,10 @@ import { HOOK } from "../src/patches/game-hooks.js";
 import { PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
 import {
-  chaseExterns,
   eliteObjects,
   encodeEliteQuests,
   findEliteCard,
+  rendererExterns,
 } from "../src/patches/elite.js";
 import {
   aggressionExterns,
@@ -22,7 +22,8 @@ import {
 import { MOTION_TAILS } from "../src/patches/monster-motions.js";
 import { monsterHpObjects } from "../src/patches/monster-hp.js";
 import { rewardColorsObjects } from "../src/patches/reward-colors.js";
-import { findEliteChaseOps } from "../src/patches/roam.js";
+import { chaseExterns } from "../src/patches/chase.js";
+import { findChaseOps } from "../src/patches/roam.js";
 import { BLOB, GAME_TASK, HUD, HUNTER, bootBlob } from "./game.js";
 import { openDisc, realDisc } from "./real-discs.js";
 
@@ -51,11 +52,11 @@ const EXTERNS = {
   rf_rng_streams: 0x00f7a56c,
   rf_apply_size: 0x09ac7668,
   rf_elite_renderer: 0x089cbbe4,
-  rf_elite_stage_manager: 0x09a4f060,
-  rf_elite_stage_lists: 0x09ce470c,
-  rf_elite_op_route: OP_ROUTE,
-  rf_elite_op_move: OP_MOVE,
-  rf_elite_stage_twins: STAGE_TWINS,
+  rf_chase_stage_manager: 0x09a4f060,
+  rf_chase_stage_lists: 0x09ce470c,
+  rf_chase_op_route: OP_ROUTE,
+  rf_chase_op_move: OP_MOVE,
+  rf_chase_stage_twins: STAGE_TWINS,
   rf_elite_chase: 2,
   rf_spawn_record: 0x0886d000,
   rf_card_record: 0x09b03f40,
@@ -236,10 +237,10 @@ function quest(
   cpu.setU16(HUNTER + 0x1e6, 0);
   cpu.setU16(HUNTER + 0x29a, 3);
   // The quest's map, its stages from Base Camp: 1, 2, 3, 4, 5.
-  cpu.setU32(EXTERNS.rf_elite_stage_manager, STAGE_MANAGER);
+  cpu.setU32(EXTERNS.rf_chase_stage_manager, STAGE_MANAGER);
   cpu.setU32(STAGE_MANAGER + 0x284, MAP);
-  cpu.setU32(EXTERNS.rf_elite_stage_lists + MAP * 8 - 4, 5);
-  cpu.setU32(EXTERNS.rf_elite_stage_lists + MAP * 8, STAGES);
+  cpu.setU32(EXTERNS.rf_chase_stage_lists + MAP * 8 - 4, 5);
+  cpu.setU32(EXTERNS.rf_chase_stage_lists + MAP * 8, STAGES);
   [CAMP, 2, 3, 4, 5].forEach((stage, k) => cpu.setU16(STAGES + k * 2, stage));
 
   // The quest: its clocks (the quest state's and the HUD's), and its file with a main
@@ -273,6 +274,7 @@ function quest(
     cpu.setU32(MANAGER + 0x1220 + slot * 4, at);
     cpu.setU32(at + 4, 3);
     cpu.setU8(at + 0x1e8, em);
+    cpu.setU8(at + 0x6db, 1); // this console runs it
     cpu.setU16(at + 0x2e4, hp);
     cpu.setU16(at + 0x41e, max);
     cpu.setU32(at + 0x270, f32(1.0));
@@ -1373,6 +1375,15 @@ test("an elite actively on its way out when the hunter walks in is reset to stat
   assert.equal(q.cpu.u16(m + 0x500), 0, "after it");
 });
 
+/** What a monster's script has to see the end of: [what, field, value]. */
+const BUSY: [string, number, number][] = [
+  ["in the air", 0x280, 2],
+  ["taking off or landing", 0x298, 2],
+  ["asleep or paralysed", 0x521, 1],
+  ["in a pit", 0x5f0, 1],
+  ["in a shock trap", 0x5f2, 1],
+];
+
 test("a recall leaves alone a limping elite, one not engaged, and one with no AI root", () => {
   const q = quest(100);
   const m = q.monster(0);
@@ -1401,6 +1412,11 @@ test("a recall leaves alone a limping elite, one not engaged, and one with no AI
   q.cpu.setU8(m + 0x546, 1);
   q.frame();
   assert.equal(q.cpu.u16(m + 0x500), 5, "limping");
+  // The script that sends it to its nest clears the limp flag as it sets off.
+  leaving();
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x500), 5, "limping off, its flag cleared");
+  q.cpu.setU16(m + 0x2e4, q.cpu.u16(m + 0x2e4) + 1);
   leaving();
   q.cpu.setU8(m + 0x503, 2);
   q.frame();
@@ -1410,6 +1426,15 @@ test("a recall leaves alone a limping elite, one not engaged, and one with no AI
   q.cpu.setU16(m + 0x2e0, 4);
   q.frame();
   assert.equal(q.cpu.u16(m + 0x500), 5, "staying");
+  // Without its route one in the air never comes down.
+  for (const [what, at, value] of BUSY) {
+    leaving();
+    const was = q.cpu.u8(m + at);
+    q.cpu.setU8(m + at, value);
+    q.frame();
+    assert.equal(q.cpu.u16(m + 0x500), 5, what);
+    q.cpu.setU8(m + at, was);
+  }
   leaving();
   q.frame();
   assert.equal(q.cpu.u16(m + 0x500), 0, "else called back");
@@ -1575,13 +1600,13 @@ test("the chase stops while Base Camp can't be told", () => {
     assert.equal(q.cpu.u16(m + 0x514), 100, why);
     assert.equal(q.cpu.u16(m + 0x550), 5000, why);
   };
-  const LIST = EXTERNS.rf_elite_stage_lists + MAP * 8;
+  const LIST = EXTERNS.rf_chase_stage_lists + MAP * 8;
 
-  q.cpu.setU32(EXTERNS.rf_elite_stage_manager, 0);
+  q.cpu.setU32(EXTERNS.rf_chase_stage_manager, 0);
   untouched("no stage manager");
-  q.cpu.setU32(EXTERNS.rf_elite_stage_manager, STAGE_MANAGER + 2);
+  q.cpu.setU32(EXTERNS.rf_chase_stage_manager, STAGE_MANAGER + 2);
   untouched("a stage manager out of line");
-  q.cpu.setU32(EXTERNS.rf_elite_stage_manager, STAGE_MANAGER);
+  q.cpu.setU32(EXTERNS.rf_chase_stage_manager, STAGE_MANAGER);
   for (const map of [0, 64]) {
     q.cpu.setU32(STAGE_MANAGER + 0x284, map);
     untouched(`map ${map}`);
@@ -1718,6 +1743,334 @@ test("op 3F monsters (dromes, Diablos, crabs...) chase via BFS shortest path and
   assert.equal(q.cpu.u16(m + 0x2e0), 0xffff, "unreachable area doesn't redirect op 3F");
 });
 
+/** An elite of a species that leaves an area only when called (set 4), in 33, engaged with the hunter in 38. */
+function calledElite(set = 4, walks = 0) {
+  const q = quest(100);
+  const m = q.monster(0);
+  const STATE0 = 0x09f00100;
+  giveRoot(q, m, STATE0);
+  writeMovesGraph(q, LARGE, { 33: [34, 38], 34: [33], 38: [33] });
+  const chunk = EXTERNS.rf_em_chunks + LARGE * 0x1d0;
+  q.cpu.setU8(chunk + 0x152, set);
+  q.cpu.setU32(chunk + 0x15c, walks);
+  q.cpu.setU16(chunk + 0x146, 1800);
+  q.frame();
+  q.cpu.setU16(m + 0x29a, 33);
+  q.cpu.setU16(HUNTER + 0x29a, 38);
+  q.cpu.setU8(m + 0x503, 1);
+  q.cpu.setU16(m + 0x550, 0);
+  q.cpu.setU16(m + 0x54e, 600);
+  q.cpu.setU32(m + 0x4cc, 0x09f00200);
+  const call = () => [0x544, 0x545, 0x53d].map((at) => q.cpu.u8(m + at));
+  const frames = (n: number) => {
+    for (let k = 0; k < n; k++) q.frame();
+  };
+  return { q, m, call, frames, afresh: () => q.cpu.u32(m + 0x4cc) === STATE0 };
+}
+const NO_CALL = [0, 0, 0];
+const CALLED = [1, 1, 0xfd];
+
+test("an elite that only leaves when called is, once it has lingered", () => {
+  const { q, m, call, frames, afresh } = calledElite();
+  frames(60);
+  assert.deepEqual(call(), NO_CALL, "lingering");
+  assert.ok(!afresh());
+  frames(1);
+  assert.deepEqual(call(), CALLED);
+  assert.equal(q.cpu.u16(m + 0x54e), 0, "answered at once");
+  assert.ok(afresh(), "cut short to hear it");
+  q.cpu.setU32(m + 0x4cc, 0x09f00200);
+  frames(1);
+  assert.ok(!afresh(), "once");
+  // With the hunter again: taken back.
+  q.cpu.setU16(m + 0x29a, 38);
+  frames(1);
+  assert.deepEqual(call(), NO_CALL);
+});
+
+test("an elite isn't called while its area time runs, or before the wait for a hunter it walked off from", () => {
+  const { q, m, call, frames } = calledElite();
+  q.cpu.setU16(m + 0x550, 30);
+  frames(100);
+  assert.deepEqual(call(), NO_CALL, "its time isn't out");
+  q.cpu.setU16(m + 0x550, 0);
+  frames(1);
+  assert.deepEqual(call(), CALLED);
+  // Together in 38, then it goes to 33 by itself.
+  q.cpu.setU16(m + 0x29a, 38);
+  frames(1);
+  q.cpu.setU16(m + 0x29a, 33);
+  frames(300);
+  assert.deepEqual(call(), NO_CALL, "waiting for them");
+  frames(1);
+  assert.deepEqual(call(), CALLED);
+});
+
+test("an elite's call is taken back once it's let go, limping, out of reach or dead", () => {
+  const undo: [string, (q: ReturnType<typeof quest>, m: number) => void][] = [
+    ["not engaged", (q, m) => q.cpu.setU8(m + 0x503, 0)],
+    ["limping", (q, m) => q.cpu.setU8(m + 0x546, 1)],
+    ["out of reach", (q) => q.cpu.setU16(HUNTER + 0x29a, 32)],
+    ["the hunter between areas", (q) => q.cpu.setU16(HUNTER + 0x29a, 0xffff)],
+    ["dead", (q, m) => q.cpu.setU16(m + 0x2e4, 0)],
+    ["captured", (q, m) => q.capture(m)],
+  ];
+  for (const [why, change] of undo) {
+    const { q, m, call, frames } = calledElite();
+    frames(61);
+    assert.deepEqual(call(), CALLED);
+    change(q, m);
+    frames(1);
+    assert.deepEqual(call(), NO_CALL, why);
+  }
+});
+
+test("an elite whose hunter is out of reach isn't held where it stands", () => {
+  const { q, m, frames } = calledElite();
+  frames(1);
+  assert.equal(q.cpu.u8(m + 0x747), 2, "following");
+  q.cpu.setU16(HUNTER + 0x29a, 32);
+  q.cpu.setU8(m + 0x747, 0);
+  frames(1);
+  assert.equal(q.cpu.u8(m + 0x747), 3);
+});
+
+test("an elite another console runs isn't sent anywhere from here", () => {
+  const { q, m, call, frames, afresh } = calledElite();
+  q.cpu.setU8(m + 0x6db, 0);
+  frames(70);
+  assert.deepEqual(call(), NO_CALL);
+  assert.ok(!afresh());
+  // Handed over once it's called: the call goes, and it isn't made to notice this hunter where it gets to.
+  q.cpu.setU8(m + 0x6db, 1);
+  frames(70);
+  assert.deepEqual(call(), CALLED);
+  q.cpu.setU8(m + 0x6db, 0);
+  frames(1);
+  assert.deepEqual(call(), NO_CALL);
+  q.cpu.setU16(m + 0x29a, 38);
+  q.cpu.setU8(m + 0x503, 0);
+  q.cpu.setU8(m + 0x6db, 1);
+  frames(1);
+  assert.equal(q.cpu.u8(m + 0x503), 0);
+});
+
+test("an elite whose hunter goes from the fight to where it can't isn't held", () => {
+  const { q, m, frames } = calledElite();
+  q.cpu.setU16(HUNTER + 0x29a, 33);
+  frames(1);
+  q.cpu.setU16(HUNTER + 0x29a, 32);
+  frames(1);
+  assert.equal(q.cpu.u8(m + 0x747), 3);
+});
+
+test("an elite another feature holds isn't made to decide by its own chase", () => {
+  const { q, m, frames, afresh } = calledElite();
+  q.cpu.setU8(m + 0x53d, 0xff);
+  frames(70);
+  assert.ok(!afresh());
+});
+
+test("a console handed an elite knows it has limped into its nest", () => {
+  const { q, m, call, frames } = calledElite();
+  const nest = 0x09f38000;
+  q.cpu.load(nest, [(0xffff << 16) | 33]);
+  q.cpu.setU32(EXTERNS.rf_em_chunks + LARGE * 0x1d0 + 0x1a8, nest);
+  q.cpu.setU8(m + 0x6db, 0);
+  q.cpu.setU8(m + 0x546, 1);
+  frames(2);
+  q.cpu.setU8(m + 0x546, 0);
+  q.cpu.setU8(m + 0x6db, 1);
+  frames(70);
+  assert.deepEqual(call(), NO_CALL);
+});
+
+test("an elite that no longer follows walks free until it isn't aware", () => {
+  const { q, m, frames } = calledElite();
+  frames(1);
+  const mark = () => q.cpu.u8(m + 0x747);
+  assert.equal(mark(), 2);
+  q.cpu.setU8(m + 0x546, 1);
+  frames(1);
+  assert.equal(mark(), 3, "limping off");
+  q.cpu.setU8(m + 0x546, 0);
+  q.cpu.setU8(m + 0x503, 0);
+  frames(1);
+  assert.equal(mark(), 3, "aware, not engaged");
+  q.cpu.setU8(m + 0x4b9, 0);
+  frames(1);
+  assert.equal(mark(), 0);
+});
+
+test("a captured elite lies where it is, its hunter in the next area", () => {
+  const { q, m, frames, afresh } = calledElite();
+  frames(1);
+  q.capture(m);
+  frames(70);
+  assert.ok(!afresh());
+  assert.notEqual(q.cpu.u8(m + 0x747), 2, "not after them");
+});
+
+test("an elite's call is over the game's own, and leaves Hunted's and Bulldrome Stand's holds be", () => {
+  for (const [held, after] of [
+    [0x90, CALLED],
+    [0xfe, [0, 0, 0xfe]],
+    [0xff, [0, 0, 0xff]],
+  ] as const) {
+    const { q, m, call, frames } = calledElite();
+    frames(60);
+    q.cpu.setU8(m + 0x53d, held);
+    frames(1);
+    assert.deepEqual(call(), after, held.toString(16));
+  }
+  // A call of the game's own stands while the elite makes none.
+  const { q, m, call, frames } = calledElite();
+  q.cpu.setU8(m + 0x544, 1);
+  q.cpu.setU8(m + 0x545, 3);
+  q.cpu.setU8(m + 0x53d, 0x90);
+  frames(2);
+  assert.deepEqual(call(), [1, 3, 0x90]);
+});
+
+test("an elite called to the next area still knows the hunter there, and decides afresh", () => {
+  const forgets = (q: ReturnType<typeof quest>, m: number) => {
+    for (const at of [0x4b9, 0x503]) q.cpu.setU8(m + at, 0);
+    q.cpu.setU32(m + 0x4cc, 0x09f00200);
+  };
+  const known = (q: ReturnType<typeof quest>, m: number) =>
+    [0x4b9, 0x503].map((at) => q.cpu.u8(m + at));
+  for (const late of [0, 50]) {
+    const { q, m, frames, afresh } = calledElite();
+    frames(61);
+    q.cpu.setU16(m + 0x29a, 38);
+    frames(late);
+    forgets(q, m);
+    frames(1);
+    assert.deepEqual(known(q, m), [1, 1], `forgot ${late} frames after it arrived`);
+    assert.equal(q.cpu.u16(m + 0x514), 1800);
+    assert.ok(afresh());
+    // Only as it arrives: losing them later is the game's.
+    forgets(q, m);
+    frames(1);
+    assert.deepEqual(known(q, m), [0, 0], "once");
+    assert.ok(!afresh());
+  }
+  const later = calledElite();
+  later.frames(61);
+  later.q.cpu.setU16(later.m + 0x29a, 38);
+  later.frames(70);
+  forgets(later.q, later.m);
+  later.frames(1);
+  assert.deepEqual(known(later.q, later.m), [0, 0], "long after it arrived");
+  // Lost before it's out, as to a Dung Bomb: lost.
+  const lost = calledElite();
+  lost.frames(61);
+  forgets(lost.q, lost.m);
+  lost.frames(1);
+  lost.q.cpu.setU16(lost.m + 0x29a, 38);
+  lost.frames(1);
+  assert.deepEqual(known(lost.q, lost.m), [0, 0]);
+  // The hunter back in Base Camp by then, or where it can't go: not noticed. Between areas: once they're out.
+  for (const [goal, noticed] of [
+    [32, 0],
+    [40, 0],
+    [0xffff, 1],
+    [34, 1],
+  ] as const) {
+    const gone = calledElite();
+    gone.frames(61);
+    gone.q.cpu.setU16(gone.m + 0x29a, 38);
+    forgets(gone.q, gone.m);
+    gone.q.cpu.setU16(HUNTER + 0x29a, goal);
+    gone.frames(1);
+    if (goal === 0xffff) {
+      assert.deepEqual(known(gone.q, gone.m), [0, 0], "between areas");
+      gone.q.cpu.setU16(HUNTER + 0x29a, 38);
+    }
+    gone.frames(1);
+    assert.deepEqual(known(gone.q, gone.m), [noticed, noticed], `the hunter in ${goal}`);
+  }
+  // One in the air decides once it's down.
+  const air = calledElite();
+  air.frames(61);
+  air.q.cpu.setU16(air.m + 0x29a, 38);
+  forgets(air.q, air.m);
+  air.q.cpu.setU8(air.m + 0x280, 2);
+  air.frames(1);
+  assert.ok(!air.afresh());
+  air.q.cpu.setU8(air.m + 0x280, 0);
+  air.frames(1);
+  assert.ok(air.afresh());
+});
+
+test("an elite called in vain leaves its area later as any other", () => {
+  const forgets = (q: ReturnType<typeof quest>, m: number) => {
+    for (const at of [0x4b9, 0x503]) q.cpu.setU8(m + at, 0);
+  };
+  // [why, what happens before it has left, what's undone after it]
+  const cases: [string, (q: ReturnType<typeof quest>, m: number) => void][] = [
+    ["the hunter came back", (q) => q.cpu.setU16(HUNTER + 0x29a, 33)],
+    ["the hunter out of reach", (q) => q.cpu.setU16(HUNTER + 0x29a, 32)],
+    ["limping", (q, m) => q.cpu.setU8(m + 0x546, 1)],
+  ];
+  for (const [why, change] of cases) {
+    const { q, m, frames } = calledElite();
+    frames(61);
+    change(q, m);
+    frames(1);
+    q.cpu.setU16(m + 0x29a, 34);
+    q.cpu.setU8(m + 0x546, 0);
+    forgets(q, m);
+    frames(1);
+    assert.deepEqual(
+      [0x4b9, 0x503].map((at) => q.cpu.u8(m + at)),
+      [0, 0],
+      why,
+    );
+  }
+});
+
+test("an elite another feature holds isn't taken for a called one", () => {
+  const { q, m, frames } = calledElite();
+  q.cpu.setU8(m + 0x53d, 0xff); // Hunted's
+  frames(70);
+  q.cpu.setU8(m + 0x53d, 0);
+  q.cpu.setU16(HUNTER + 0x29a, 32); // out of reach: not called now
+  for (const at of [0x4b9, 0x503]) q.cpu.setU8(m + at, 0);
+  frames(1);
+  assert.equal(q.cpu.u8(m + 0x503), 0, "it doesn't notice them again");
+});
+
+test("a called elite in a reaction as it arrives notices the hunter once it's over", () => {
+  const { q, m, frames, afresh } = calledElite();
+  frames(61);
+  q.cpu.setU16(m + 0x29a, 38);
+  for (const at of [0x4b9, 0x503]) q.cpu.setU8(m + at, 0);
+  q.cpu.setU32(m + 0x4cc, 0x09f00200);
+  q.cpu.setU8(m + 0x4c1, 0x30);
+  frames(1);
+  assert.equal(q.cpu.u8(m + 0x503), 0);
+  q.cpu.setU8(m + 0x4c1, 0);
+  frames(1);
+  assert.deepEqual([q.cpu.u8(m + 0x4b9), q.cpu.u8(m + 0x503)], [1, 1]);
+  assert.ok(afresh());
+});
+
+test("an elite that leaves by itself, or answers no call, isn't called or cut short", () => {
+  for (const [set, walks] of [
+    [7, 0x09f30000],
+    [0, 0],
+  ] as const) {
+    const { call, frames, afresh } = calledElite(set, walks);
+    frames(70);
+    assert.deepEqual(call(), NO_CALL, `set ${set}`);
+    assert.ok(!afresh());
+  }
+  const walker = calledElite(4, 0x09f30000);
+  walker.frames(61);
+  assert.deepEqual(walker.call(), CALLED, "the dromes' script needs it, walks or not");
+});
+
 test("walks monsters don't chase into areas outside their walks graph", () => {
   const q = quest(100);
   const m = q.monster(0);
@@ -1832,31 +2185,21 @@ test("Velocidrome scenario: limps away via 3f ff ff, fights without false recall
   assert.equal(q.cpu.u16(m + 0x2e0), 38, "hop 2: 33 -> 38");
 });
 
-test("elites follow only where the renderer, stage lists and chase AI ops were found", () => {
+test("elites follow only where the renderer was found, on the stage lists and AI ops of the disc", () => {
   const stages = { manager: 0x09a4f060, lists: 0x09ce470c };
   const ops = { calls: [], opRoute: OP_ROUTE, opMove: OP_MOVE, stageTwins: STAGE_TWINS };
-  assert.deepEqual(chaseExterns(0x089cbbe4, stages, ops, 1), {
+  assert.deepEqual(chaseExterns(stages, ops), {
+    rf_chase_stage_manager: 0x09a4f060,
+    rf_chase_stage_lists: 0x09ce470c,
+    rf_chase_op_route: OP_ROUTE,
+    rf_chase_op_move: OP_MOVE,
+    rf_chase_stage_twins: STAGE_TWINS,
+  });
+  assert.deepEqual(rendererExterns(0x089cbbe4, 7), {
     rf_elite_renderer: 0x089cbbe4,
-    rf_elite_stage_manager: 0x09a4f060,
-    rf_elite_stage_lists: 0x09ce470c,
-    rf_elite_op_route: OP_ROUTE,
-    rf_elite_op_move: OP_MOVE,
-    rf_elite_stage_twins: STAGE_TWINS,
     rf_elite_chase: 2,
   });
-  const off = {
-    rf_elite_renderer: 7,
-    rf_elite_stage_manager: 7,
-    rf_elite_stage_lists: 7,
-    rf_elite_op_route: 7,
-    rf_elite_op_move: 7,
-    rf_elite_stage_twins: 7,
-    rf_elite_chase: 1,
-  };
-  assert.deepEqual(chaseExterns("no renderer", stages, ops, 7), off, "renderer missing");
-  assert.deepEqual(chaseExterns(0x089cbbe4, "no map code", ops, 7), off, "stage lists missing");
-  assert.deepEqual(chaseExterns(0x089cbbe4, stages, "no AI ops", 7), off, "AI ops missing");
-  assert.deepEqual(chaseExterns("no renderer", "no map code", "no AI ops", 7), off, "all missing");
+  assert.deepEqual(rendererExterns("no renderer", 7), { rf_elite_renderer: 7, rf_elite_chase: 1 });
 });
 
 /* The card's town HUD and layout, on each disc: JP's loads the HUD earlier in the card. */
@@ -1875,7 +2218,7 @@ for (const region of ["EU", "US", "JP", "FUC"] as const) {
       assert.equal(card.externs.rf_card_hud, CARD_HUDS[region]);
       const { rf_elite_band_x: x, rf_elite_band_y: y, rf_elite_band_w: w } = card.externs;
       assert.deepEqual([x, y, w], [236, 59, 232]);
-      const ops = findEliteChaseOps(game.gameTask);
+      const ops = findChaseOps(game.gameTask);
       assert.ok(typeof ops !== "string", String(ops));
       assert.equal(ops.calls.length, 2);
     },

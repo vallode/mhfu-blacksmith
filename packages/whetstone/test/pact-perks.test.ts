@@ -578,6 +578,21 @@ test("Hunted is only offered where a monster can follow", () => {
   const arena = quest();
   arena.roam(2);
   never(arena);
+  // Yama Tsukami's script waits on its quest.
+  const offered = (em: number) => {
+    const q = quest();
+    q.roam();
+    q.cpu.setU8(EXTERNS.rf_em_chunks + em * 0x1d0 + 0x14f, 1);
+    for (let n = 1; n < 400; n++) {
+      q.setUpQuest(90000 + n, 1, "hunt", 50);
+      q.cpu.setU16(HEADER + 0x640, em);
+      q.settle();
+      if (offers(q.frame()).some(penalty(HUNTED))) return true;
+    }
+    return false;
+  };
+  assert.ok(!offered(58));
+  assert.ok(offered(LARGE), "but another in its place");
 });
 
 test("Hunted keeps a monster on the hunter, and out of Base Camp", () => {

@@ -9,12 +9,45 @@ are in the pact page's table. An online quest's pacts are voted on: see
 
 Hunted keeps every large monster in the quest after the hunter: it knows of
 them without seeing them, comes to their area, quicker on the way, and stays
-while they're there. Base Camp is safe, from elites that follow too. A
-monster that hasn't reached them in a minute and a half (an area it can't get
-into) leaves off until they change area. It isn't offered on a map that's only
-a camp and one area, nor against the fortress siege monsters.
+while they're there. It sets off as soon as the hunter leaves Base Camp,
+whatever it was at, though one in the air lands first. Base Camp is safe, from
+elites that follow too. A monster whose species has no path to the hunter's
+area (the dromes keep to three areas of a map) goes about its own business
+until they're somewhere it can go, and one that hasn't reached them in a minute
+and a half leaves off until they change area. It isn't offered on a map that's only
+a camp and one area, nor against the fortress siege monsters or Yama Tsukami, whose script waits on
+its quest. Online, only the console that runs a monster (`+0x6DB`,
+[Flutes](flutes.md)) sends it anywhere, for elites too.
 
-While it's after the hunter, the game's calls for a monster to move on to
+Three things of the game's kept a monster from setting off (watched live,
+headless, on the EU disc):
+
+- One aware of a hunter who isn't in its area is held where it stands
+  (`monster-chase.md`, [Held while aware](monster-chase.md#held-while-aware)).
+- Made aware, it first finished what it was at: roaming, for up to half a
+  minute, or walking to another area. So once for each pair of areas (its own
+  and the hunter's) its AI goes back to state 0 (`rf_chase_restart`,
+  `blob/chase.c`), and one standing about in a long idle move is made to think
+  at once (`+0x4B5`). One in the air, taking off or landing is left to finish:
+  without its route it drifted about and never came down.
+- The dromes, Blangonga, Bulldrome, Diablos and Monoblos don't leave when their
+  area time runs out: once aware, their scripts stand still and leave only on a
+  call to move on. Hunted makes that call itself while they're apart, with the
+  wait before a new area's calls count (`+0x54E`, op `29`) run out. These are
+  the species with set 4 (`emChunk` `+0x152`) of the game's reasons to call one
+  (0x09BCCA88, 8 bytes a set, limping first), which has the one reason. No other
+  species is called: they leave on their area time, sooner than when called, and
+  a script can answer a call in some maps' areas only. Daimyo Hermitaur's does
+  in the Jungle's, and in the Desert's wandered where it was for as long as the
+  call stood.
+
+Basarios, disguised as a rock, isn't after the hunter until it's woken: the
+script it hides by forgets them each time round (op `40 00`), and never leaves.
+
+The exit such a monster takes (op `3F`) is changed to the one on the shortest
+way to the hunter, as for elites (`blob/chase.c`).
+
+While it's after the hunter, the game's own calls for a monster to move on to
 another area are held off: its call priority (`+0x53D`) is kept at 0xFF,
 above the game's highest (0x90), so the check before its AI (EU 0x09AD0CF8)
 makes none, and a standing call (`+0x544`, reason `+0x545`) is cleared. The
