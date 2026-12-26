@@ -84,8 +84,6 @@ __attribute__((weak)) u32 rf_pouch_size(void);
 #define HUNTER_GIVEN 0x1d6
 #define HUNTER_SHOWN 0x1d7 /* a gather's item is carried in both hands: the carry action follows */
 #define HUNTER_FRAMES 0x3f4
-#define HUNTER_LOADED 0x614 /* bit 0 also bars the item in hand's use */
-#define ITEM_BARRED 1
 #define HUNTER_NO_ITEM 0x641 /* a byte that bars the item in hand's use */
 #define HUNTER_RATE 0x94
 #define RATE_USUAL 0x400ccccd /* 2.2f; positive floats order as integers */
@@ -197,7 +195,7 @@ static void call(u8 *arg) {
     m->handled = 1;
     return;
   }
-  if (hunter[HUNTER_NO_ITEM] || (*(u32 *)(hunter + HUNTER_LOADED) & ITEM_BARRED)) return;
+  if (hunter[HUNTER_NO_ITEM] || (*(u32 *)(hunter + UNIT_MOTION_FLAGS) & ITEM_BARRED)) return;
   if (blocked(hunter) || rf_carve_in_reach(hunter)) return;
   u32 found[8] __attribute__((aligned(16)));
   s16 *kind = (s16 *)&found[4];

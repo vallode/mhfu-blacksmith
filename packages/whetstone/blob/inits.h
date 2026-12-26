@@ -158,6 +158,8 @@ INIT(see_through)
 INIT(frames60)
 /* Its call (the dash's, by its site) is its own: its place doesn't matter. */
 INIT(sprint)
+/* Its call (the one after ○'s part, by its site) is its own: its place doesn't matter. */
+INIT(auto_climb)
 /* Its calls (the whetstone action's, by their sites) are its own: its place doesn't matter. */
 INIT(sharpen_strokes)
 /* Its call (a character card's name, by its site) is its own: its place doesn't matter. */

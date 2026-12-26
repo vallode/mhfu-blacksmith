@@ -76,10 +76,9 @@ void sceKernelIcacheInvalidateAll(void);
 /* The calls: the two carve motion starts, then High Speed Gathering's check. */
 #define MOTION_CALLS 3
 
-/* The hunter's action (a byte), its animator rates, item timer and motion bit. */
+/* The hunter's action (a byte), its animator rates and item timer. */
 #define MOTION_RATE_A 0x94
 #define MOTION_RATE_B 0xd4
-#define MOTION_RUNNING 0xbc /* bit 0: the animator is playing a motion */
 
 /* The actions: hand gather, carves (subtypes 3 and 7), running and sheathing. */
 #define MOTION_GATHER 71

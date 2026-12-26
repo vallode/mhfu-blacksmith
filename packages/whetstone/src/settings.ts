@@ -903,6 +903,14 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "hunter.autoClimb",
+    section: "Moving around",
+    label: "Climb by running",
+    help: "Running or dashing into a ledge, ivy or a vine with the weapon away climbs it, without pressing ○. Keep holding that way to go up ivy.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "hunter.climbSpeed",
     section: "Moving around",
     label: "Faster climbing",

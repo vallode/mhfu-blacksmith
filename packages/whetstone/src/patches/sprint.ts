@@ -1,7 +1,7 @@
 /**
  * Sprint (`hunter.sprint`): in a quest, the dash of a hunter no large
  * monster has spotted is a sprint, the dash's own motion played faster
- * (`blob/sprint.c`; docs/hunter.md, "Sprint").
+ * (`blob/sprint.c`; docs/moving.md, "Sprint").
  *
  * What the game does (EU; `findRun` finds the dash per disc):
  *

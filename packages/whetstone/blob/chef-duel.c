@@ -110,7 +110,6 @@ extern const struct hunt_record *rf_hunts_recent(u32 back) __attribute__((weak))
 /* An actor (the hunter, a chef): position (three copies), facing, motion. */
 #define POS_A 0x40
 #define POS_C 0x210
-#define FACING 0x1f4    /* u16: 0 faces +z, 0x4000 +x */
 #define PLAY_MOTION 0x28       /* a town Felyne's vtable: its blended motion call */
 /* A motion track, the first of an actor's: */
 #define TRACK_FRAME 0x90  /* float: where it is */
@@ -971,14 +970,14 @@ static void place(u8 *a, float x, float y, float z, u16 facing) {
     float *p = (float *)(a + at[k]);
     p[0] = x, p[1] = y, p[2] = z;
   }
-  *(u16 *)(a + FACING) = facing;
+  *(u16 *)(a + UNIT_FACING) = facing;
 }
 
 static void remember(spot_t *s, u8 *a) {
   const float *p = (const float *)(a + UNIT_POSITION);
   s->actor = a;
   s->at[0] = p[0], s->at[1] = p[1], s->at[2] = p[2];
-  s->facing = *(u16 *)(a + FACING);
+  s->facing = *(u16 *)(a + UNIT_FACING);
   s->motion = *(u16 *)(a + UNIT_MOTION);
 }
 static void put_back(const spot_t *s) { place(s->actor, s->at[0], s->at[1], s->at[2], s->facing); }
