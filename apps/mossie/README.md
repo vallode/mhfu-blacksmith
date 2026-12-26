@@ -204,9 +204,11 @@ account; unlinking the account's last hunter forgets it, and a relink keeps
 it.
 
 The cron doesn't watch the roles for changes made by hand: a moderator who
-takes one off isn't overruled until the player's state changes, and a player
-who leaves the server and comes back gets their roles back at their next
-change.
+takes one off isn't overruled until the player's state changes. Discord takes
+all roles off a player who leaves the server, so each run also looks up five of
+the accounts with roles, in turn: one who came back since is given their roles
+again, and one who's gone is tried again every hour. An account looked up for
+the first time without Linked Hunter is given it again too.
 
 To set them up:
 
@@ -216,8 +218,10 @@ To set them up:
    Copy Role ID).
 2. Move the bot's own role above all of them, and make sure it has Manage
    Roles (the same as for `/color`).
-3. Set the IDs in `wrangler.jsonc`'s `vars`, beside `LIVE_ROLES_GUILD_ID`
-   (the server's ID), or leave out a role you don't want. The bot token
+3. Set the IDs as secrets (`pnpx wrangler@4.152.0 secret put LINKED_ROLE_ID`),
+   with `LIVE_ROLES_GUILD_ID` (the server's ID), or leave out a role you don't
+   want. They're secrets on the live Worker, so don't put them in
+   `wrangler.jsonc`'s `vars` too: a deploy fails on a name that's both. The bot token
    (`DISCORD_BOT_TOKEN`) and `ADHOC_API_SECRET` must be set.
 4. Deploy, and register the commands again for `/liveroles`.
 

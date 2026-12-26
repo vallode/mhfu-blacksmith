@@ -47,15 +47,12 @@ export interface FilePickResult {
   handle: FileSystemFileHandle;
   /**
    * Whether the handle was stored for syncing; settles after the file is
-   * returned. When it wasn't, the hunter picked from this file mustn't be
-   * remembered against the record.
+   * returned, or later still if the browser's storage is slow. When it wasn't,
+   * or another file has been picked since (or this one forgotten), the hunter
+   * picked from this file mustn't be remembered against the record.
    */
   remembered: Promise<boolean>;
 }
-
-// How long picking a file waits for the browser's storage to remember it
-// before the file is read anyway.
-const REMEMBER_TIMEOUT_MS = 3000;
 
 interface FileSyncContextValue extends FileSyncState {
   /** Opens the native file picker, remembers the handle, and returns the file to parse. */
@@ -112,6 +109,8 @@ export function FileSyncProvider({ children }: { children: React.ReactNode }) {
   const inFlightRef = useRef<Promise<void> | null>(null);
   const rerunRef = useRef(false);
   const pickingRef = useRef(false);
+  // Counts picks, and forgetting: a slow write is only its own pick's.
+  const pickRef = useRef(0);
 
   // Merges a partial update, returning the same object when nothing changed so
   // routine focus/visibility checks don't re-render every consumer.
@@ -227,10 +226,12 @@ export function FileSyncProvider({ children }: { children: React.ReactNode }) {
           multiple: false,
         });
         const file = await handle.getFile();
+        const pick = ++pickRef.current;
         const remember = (async () => {
           // A sync that started before the click is still working on the old
           // record; let it finish before the record is replaced.
           await inFlightRef.current;
+          if (pickRef.current !== pick) return false;
           await setHandleRecord({
             handle,
             region,
@@ -245,32 +246,28 @@ export function FileSyncProvider({ children }: { children: React.ReactNode }) {
             lastSynced: Date.now(),
             error: null,
           }));
-        })().then(
-          () => true,
-          (err) => {
-            // Remembering the file is only for syncing on later visits. When
-            // it fails, the previous file's record mustn't stay: it would be
-            // synced, and given this file's hunter slot, on the next visit.
-            console.warn("Could not remember the save file for syncing", err);
-            clearHandleRecord().catch(() => {});
-            setState((s) => ({ ...s, hasHandle: false, permission: null, fileName: null }));
-            return false;
-          },
-        );
+          return true;
+        })().catch((err) => {
+          // Remembering the file is only for syncing on later visits. When
+          // it fails, the previous file's record mustn't stay: it would be
+          // synced, and given this file's hunter slot, on the next visit.
+          console.warn("Could not remember the save file for syncing", err);
+          // Another file's record by now.
+          if (pickRef.current !== pick) return false;
+          clearHandleRecord().catch(() => {});
+          setState((s) => ({ ...s, hasHandle: false, permission: null, fileName: null }));
+          return false;
+        });
         // Syncs stay off until the record is replaced, so none acts on the
         // previous file's record meanwhile.
         void remember.then(() => {
-          pickingRef.current = false;
+          if (pickRef.current === pick) pickingRef.current = false;
         });
         // The file is read straight away, while the handle is stored. A
         // Chrome profile's IndexedDB can break so that it never answers
-        // (incognito's fresh one works): after the timeout the hunter's slot
-        // isn't kept. A write that lands late still stores this file, with no
-        // hunter chosen, so the previous file's record is never synced.
-        const remembered = Promise.race([
-          remember,
-          new Promise<false>((resolve) => setTimeout(() => resolve(false), REMEMBER_TIMEOUT_MS)),
-        ]);
+        // (incognito's fresh one works), so nothing on the page waits for this:
+        // the hunter's slot is stored whenever the write lands.
+        const remembered = remember.then((stored) => stored && pickRef.current === pick);
         return { file, handle, remembered };
       } catch (err) {
         pickingRef.current = false;
@@ -307,6 +304,8 @@ export function FileSyncProvider({ children }: { children: React.ReactNode }) {
   }, [runSync]);
 
   const forget = useCallback(async () => {
+    pickRef.current++;
+    pickingRef.current = false;
     await clearHandleRecord();
     // Browser support doesn't change by forgetting the file; keep it so the
     // picker UI and focus listener stay active.

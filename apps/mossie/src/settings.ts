@@ -43,7 +43,7 @@ export function settingsReply(value: string): { embed: Embed } | { error: string
     bySection.set(o.section, lines);
   }
   const fields: NonNullable<Embed["fields"]> = [
-    { name: "Seed", value: `\`${settings.seed}\``, inline: true },
+    { name: "Seed", value: `\`${clip(settings.seed, 100)}\``, inline: true },
   ];
   const preset = presetOf(settings);
   fields.push({ name: "Preset", value: preset ?? "Custom", inline: true });
