@@ -8,7 +8,7 @@ import { seeded } from "../player.js";
 import { HIDE_HELMET, HUNTER_ID, LOOK_WORN, ownUnit, unitOf } from "./game.js";
 import type { DealtPact, Item, Member, Pact } from "./member.js";
 import type { Party } from "./party.js";
-import { crowd, rejoin } from "./crowd.js";
+import { crowd, rejoin, slowJoin } from "./crowd.js";
 import { joinRace } from "./races.js";
 
 /** With `among`, only those are to be in the hall, and in each other's games. */
@@ -623,5 +623,6 @@ export const TESTS = [
   hallSmithy,
   crowd(supply, WEAPONS.length + ARMOR.length),
   rejoin,
+  slowJoin,
   joinRace,
 ];

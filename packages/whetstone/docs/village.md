@@ -175,9 +175,18 @@ sees the save's change. Going by the record, a change made in the menu was
 never put into the members or said, so a hunter who swapped a hammer for a
 bow left on the quest with the bow's model and the hammer's moves.
 
-The game asks for the whole member list only as it joins (the lobby's and
+The game takes the whole member list only as it joins (the lobby's and
 the arcade's joins call EU 0x08899BB0), so a hunter who leaves the hall and
-comes back gets everyone's again. That list has their equipment as it is, not
+comes back gets everyone's again. Nothing is asked of the others: it's a copy
+of the members the network session knows by then (EU 0x09A1FE98, four of 0xC8
+bytes), about 3 seconds after joining. From then on only a hunter who joins
+later is added (EU 0x0889C914). With the connection stalled for those seconds,
+the session knew only the hunter themselves, and the hall looked empty until
+they left and came back, though the session had everyone once the connection
+was back. So the blob gives the game's add any member the session has had for
+60 frames that the list hasn't, while no request of the net manager's is under
+way (`+0x12C0`). `hunt party slow-join` stalls a joining hunter's connection to
+test it. That list has their equipment as it is, not
 as they joined: once a second each game sends the record in its own member
 again (EU 0x0889D6EC), which the blob keeps up to date. Seen with two EU
 consoles: old equipment written into the other's lists was put right within

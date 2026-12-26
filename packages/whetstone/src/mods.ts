@@ -94,6 +94,7 @@ import { farmUpgrades } from "./patches/farm-upgrades.js";
 import { CARVE_RESCUE, perksReport, prepareGuildPerks } from "./patches/perks.js";
 import { hallMeals } from "./patches/hall-meals.js";
 import { hallSmithy } from "./patches/hall-smithy.js";
+import { requestBoard } from "./patches/requests-board.js";
 import { menuPages } from "./patches/menu-pages.js";
 import { saveAnywhere } from "./patches/save-anywhere.js";
 import { contractFee } from "./patches/contract-fee.js";
@@ -436,6 +437,7 @@ export const MENU_FEATURES = {
     signalBars,
     eventQuests,
     dlcQuests,
+    requestBoard,
     swarm,
     buttonIconsFeature,
     lastPlayed,
@@ -594,6 +596,8 @@ export const CALL_ORDER = [
   buffTimers,
   // dlc-quests.c knows its calls by their sites.
   dlcQuests,
+  // requests.c & requests-board.c: gather, village roll, hall board open and shared town HUD draw.
+  requestBoard,
 ] as const satisfies readonly (LoaderFeature | keyof OtherCalls)[];
 
 /**

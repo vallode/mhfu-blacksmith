@@ -312,6 +312,22 @@ struct rf_save_data {
   u8 village_hunters;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
+/* The Request Board's postings (requests.h names the values). */
+#define RF_REQUEST_SLOTS 5
+#define RF_REQUEST_KINDS 6
+struct rf_request {
+  u8 kind;       /* 0 empty, 1 hunt, 2 capture, 3 small_slay, 4 gather_map, 5 deliver, 6 part_break */
+  u8 client;     /* 0 blacksmith, 1 apothecary, 2 granny, 3 farm, 4 guild */
+  u8 rank;       /* 1 LR, 2 HR, 3 GR */
+  u8 flags;      /* bit 0: done, bit 1: claimed, bit 2: underhunted, bit 3: wishlist_hit */
+  u16 target;    /* emID (hunt/capture/small), (area<<4)|node_kind (gather), item_id (deliver), 0 (part_break) */
+  u8 goal;       /* target count */
+  u8 progress;   /* current count (0..goal) */
+  u16 reward_id; /* index into rf_req_crates */
+  u8 flavor;     /* flavor prose variant */
+  u8 age;        /* rounds elapsed while unfinished with progress == 0 */
+};
+_Static_assert(sizeof(struct rf_request) == 12, "rf_request is in saves: its size is fixed");
 /*
  * The second slot of it (RF_SAVE_MORE), from rf_save_more(): as rf_save_data,
  * its first word 0 and new fields at the end.
@@ -331,6 +347,13 @@ struct rf_save_more {
   u16 wardrobe_looks[RF_WARDROBE_MORE][RF_WARDROBE_PARTS];
   u16 wardrobe_weapons[RF_WARDROBE_MORE];
   char wardrobe_names[RF_WARDROBE_MORE][RF_ITEM_SET_NAME];
+  /* Request Board (requests.c, requests-board.c) */
+  u32 request_round;
+  u8 request_rerolls;
+  u8 request_toast;
+  u16 requests_fulfilled;
+  u16 requests_by_kind[RF_REQUEST_KINDS];
+  struct rf_request requests[RF_REQUEST_SLOTS];
 };
 _Static_assert(sizeof(struct rf_save_more) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -465,6 +488,12 @@ RF_MORE_AT(wishlist_aux, 1288);
 RF_MORE_AT(wardrobe_looks, 1352);
 RF_MORE_AT(wardrobe_weapons, 1592);
 RF_MORE_AT(wardrobe_names, 1640);
+RF_MORE_AT(request_round, 2600);
+RF_MORE_AT(request_rerolls, 2604);
+RF_MORE_AT(request_toast, 2605);
+RF_MORE_AT(requests_fulfilled, 2606);
+RF_MORE_AT(requests_by_kind, 2608);
+RF_MORE_AT(requests, 2620);
 #undef RF_MORE_AT
 /*
  * The welcome window's `intro`: due when rf_init sets the data up (a new
@@ -557,6 +586,8 @@ __attribute__((weak)) u32 rf_wishlist_open(void);
 __attribute__((weak)) void rf_wishlist_sort_smithy(u8 *object);
 __attribute__((weak)) void rf_wishlist_draw_rewards(u8 *hud, const u16 *box, s32 hovered,
                                                     u32 alpha);
+/* How many more of `item` the wishlist's entries need than the hunter has; 0 if none. */
+__attribute__((weak)) u32 rf_wishlist_needs(u16 item);
 
 /*
  * weapon-history.c, when it's in the blob (weak: 0 otherwise): around the
@@ -973,6 +1004,8 @@ __attribute__((weak)) void rf_reward_pact_draws(u32 draws);
 __attribute__((weak)) void rf_elite_rested(void);
 /* Resting rolled the village too (house.bedCycle): the Hunter's Pact draws new offers (pact.c). */
 __attribute__((weak)) void rf_pact_rested(void);
+/* and the Request Board turns its round (requests.c). */
+__attribute__((weak)) void rf_requests_rested(void);
 /* and the kitchen has another cook-off (chef-duel.c). */
 __attribute__((weak)) void rf_cook_off_rested(void);
 /* The category reward-colors.c gave reward box slot `slot` (0..31) in the last roll; 0 for none. */
