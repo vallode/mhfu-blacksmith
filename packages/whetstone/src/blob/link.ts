@@ -60,12 +60,16 @@ const SHN_UNDEF = 0;
 const SHN_ABS = 0xfff1;
 const SHN_COMMON = 0xfff2;
 const STB_WEAK = 2;
+const STT_SECTION = 3;
 
 const R_MIPS_NONE = 0;
 const R_MIPS_32 = 2;
 const R_MIPS_26 = 4;
 const R_MIPS_HI16 = 5;
 const R_MIPS_LO16 = 6;
+
+/** Section holding 1-byte-aligned C string literals (never `.rodata.str1.4`, which may be word-loaded). */
+const STRING_SECTION = ".rodata.str1.1";
 
 interface Section {
   name: string;
@@ -82,6 +86,7 @@ interface Sym {
   name: string;
   value: number;
   bind: number;
+  type: number;
   shndx: number;
   size: number;
 }
@@ -134,6 +139,7 @@ function parse(name: string, data: Buffer): ObjectFile {
         value: data.readUInt32LE(at + 4),
         size: data.readUInt32LE(at + 8),
         bind: info >>> 4,
+        type: info & 0xf,
         shndx: data.readUInt16LE(at + 14),
       });
     }
@@ -151,6 +157,105 @@ function rank(section: Section): number {
 
 /** A table built per disc: its bytes, or built from the address it's linked at. */
 export type BlobTable = Buffer | ((at: number) => Buffer);
+
+/**
+ * Looks up a localized replacement for a C string literal in `objectName`
+ * (e.g. `"menu.o"`). Returning `undefined` or `""` keeps `english`.
+ */
+export type BlobStrings = (objectName: string, english: string) => string | undefined;
+
+interface StringRelocationAnalysis {
+  /** String sections where every referencing relocation targets a named symbol with zero addend. */
+  omittableSections: Set<number>;
+  /** Symbols in string sections that can be safely redirected to a string pool, mapped to their English text. */
+  remappableSyms: Map<Sym, { section: Section; text: string }>;
+}
+
+/** Reads a NUL-terminated UTF-8 string from `section` at byte offset `value`. */
+function readSectionString(file: ObjectFile, section: Section, value: number): string {
+  const start = section.offset + value;
+  const limit = section.offset + section.size;
+  const end = file.data.indexOf(0, start);
+  const stop = end >= 0 && end < limit ? end : limit;
+  return file.data.toString("utf8", start, stop);
+}
+
+/**
+ * Inspects relocations into `.rodata.str*` sections of `file` so `linkBlob`
+ * can redirect them to localized strings and drop replaced `.rodata.str*`
+ * sections. Only symbols whose every relocation has a zero addend (standard
+ * clang MIPS output for `$.str*`) are remapped.
+ */
+function analyzeObjectStrings(file: ObjectFile): StringRelocationAnalysis {
+  const stringSections = new Set<number>();
+  file.sections.forEach((s, i) => {
+    if (
+      s.type === SHT_PROGBITS &&
+      s.flags & SHF_ALLOC &&
+      s.size > 0 &&
+      s.align === 1 &&
+      s.name === STRING_SECTION
+    ) {
+      stringSections.add(i);
+    }
+  });
+  const omittableSections = new Set<number>(stringSections);
+  const referenced = new Set<Sym>();
+  const unsafeSyms = new Set<Sym>();
+
+  for (const rel of file.sections) {
+    if (rel.type !== SHT_REL) continue;
+    const targetSec = file.sections[rel.info];
+    if (!targetSec || !(targetSec.flags & SHF_ALLOC)) continue;
+    for (let k = 0; k < rel.size / 8; k++) {
+      const offset = file.data.readUInt32LE(rel.offset + k * 8);
+      const info = file.data.readUInt32LE(rel.offset + k * 8 + 4);
+      const sym = file.symbols[info >>> 8];
+      const type = info & 0xff;
+      if (!sym || type === R_MIPS_NONE || !stringSections.has(sym.shndx)) continue;
+      referenced.add(sym);
+      const instr = file.data.readUInt32LE(targetSec.offset + offset);
+      const supportedType = type === R_MIPS_32 || type === R_MIPS_HI16 || type === R_MIPS_LO16;
+      const addend = type === R_MIPS_32 ? instr : type === R_MIPS_LO16 ? (instr << 16) >> 16 : 0;
+      // HI16's upper addend is zero when its LO16 has addend 0 (and HI16's own low 16 bits are 0).
+      const hiNonZero = type === R_MIPS_HI16 && (instr & 0xffff) !== 0;
+      if (!supportedType || sym.type === STT_SECTION || !sym.name || addend !== 0 || hiNonZero) {
+        omittableSections.delete(sym.shndx);
+        unsafeSyms.add(sym);
+      }
+    }
+  }
+
+  const remappableSyms = new Map<Sym, { section: Section; text: string }>();
+  for (const sym of referenced) {
+    if (unsafeSyms.has(sym)) continue;
+    const section = file.sections[sym.shndx]!;
+    remappableSyms.set(sym, { section, text: readSectionString(file, section, sym.value) });
+  }
+  return { omittableSections, remappableSyms };
+}
+
+/**
+ * Extracts every unique remappable C string literal from a relocatable MIPS
+ * object (in symbol/section order). Uses the same ELF analysis as `linkBlob`,
+ * so extraction and link-time localization stay strictly in sync.
+ */
+export function extractObjectStrings(name: string, data: Buffer): string[] {
+  const file = parse(name, data);
+  const { remappableSyms } = analyzeObjectStrings(file);
+  const ordered = [...remappableSyms.entries()].sort(
+    ([a], [b]) => a.shndx - b.shndx || a.value - b.value,
+  );
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const [, { text }] of ordered) {
+    if (!seen.has(text)) {
+      seen.add(text);
+      out.push(text);
+    }
+  }
+  return out;
+}
 
 /** Where the town bank goes, for `linkBlob`. */
 export interface TownBank {
@@ -251,23 +356,82 @@ export function linkBlob(
   maxBytes = Infinity,
   data: Readonly<Record<string, BlobTable>> = {},
   town?: TownBank,
+  strings?: BlobStrings,
 ): LinkedBlob {
   const files = objects.map((o) => parse(o.name, o.data));
 
-  // Lay out every allocated section, objects in order within each rank.
-  const pieces = files.flatMap((file) =>
-    file.sections
-      .map((section, index) => ({ file, section, index }))
-      .filter(
-        ({ section }) =>
-          (section.type === SHT_PROGBITS || section.type === SHT_NOBITS) &&
-          section.flags & SHF_ALLOC,
-      ),
-  );
   const banked = (file: ObjectFile, section: Section) =>
     town !== undefined &&
     (TOWN_SECTION.test(section.name) ||
       (town.objects?.has(file.name) === true && !RESIDENT_SECTION.test(section.name)));
+
+  // Optional link-time string localization: rewrite `.rodata.str*` symbol
+  // references into deduplicated resident and town string pools, dropping
+  // replaced `.rodata.str*` sections so translated strings don't double RAM use.
+  const omitted = new Map<ObjectFile, Set<number>>();
+  const residentPoolMap = new Map<string, number>();
+  const residentPoolChunks: Buffer[] = [];
+  let residentPoolSize = 0;
+  const townPoolMap = new Map<string, number>();
+  const townPoolChunks: Buffer[] = [];
+  let townPoolSize = 0;
+  const remappedSyms = new Map<Sym, { inTownBank: boolean; offset: number }>();
+
+  const internString = (text: string, inTownBank: boolean): number => {
+    if (text.includes("\0")) {
+      throw new Error(`Localized string contains embedded NUL: ${JSON.stringify(text)}`);
+    }
+    const map = inTownBank ? townPoolMap : residentPoolMap;
+    const existing = map.get(text);
+    if (existing !== undefined) return existing;
+    const buf = Buffer.from(`${text}\0`, "utf8");
+    const at = inTownBank ? townPoolSize : residentPoolSize;
+    map.set(text, at);
+    if (inTownBank) {
+      townPoolChunks.push(buf);
+      townPoolSize += buf.length;
+    } else {
+      residentPoolChunks.push(buf);
+      residentPoolSize += buf.length;
+    }
+    return at;
+  };
+
+  if (strings) {
+    for (const file of files) {
+      const analysis = analyzeObjectStrings(file);
+      const drop = new Set<number>();
+      for (const secIdx of analysis.omittableSections) {
+        // Only drop a string section if every symbol in it that's referenced is remapped.
+        drop.add(secIdx);
+      }
+      if (drop.size > 0) omitted.set(file, drop);
+      for (const [sym, { section, text }] of analysis.remappableSyms) {
+        const replaced = strings(file.name, text);
+        const finalText = replaced !== undefined && replaced.length > 0 ? replaced : text;
+        const inTownBank = banked(file, section);
+        // If the section wasn't dropped and the string is unchanged, keep it in place.
+        if (!drop.has(sym.shndx) && finalText === text) continue;
+        const offset = internString(finalText, inTownBank);
+        remappedSyms.set(sym, { inTownBank, offset });
+      }
+    }
+  }
+  const residentStrings = residentPoolSize > 0 ? Buffer.concat(residentPoolChunks) : null;
+  const townStrings = townPoolSize > 0 ? Buffer.concat(townPoolChunks) : null;
+
+  // Lay out every allocated section, objects in order within each rank.
+  const pieces = files.flatMap((file) => {
+    const drop = omitted.get(file);
+    return file.sections
+      .map((section, index) => ({ file, section, index }))
+      .filter(
+        ({ section, index }) =>
+          (section.type === SHT_PROGBITS || section.type === SHT_NOBITS) &&
+          section.flags & SHF_ALLOC &&
+          !drop?.has(index),
+      );
+  });
   const resident = pieces.filter(({ file, section }) => !banked(file, section));
   // The bank's: what has bytes first, so only that is read from the file.
   const inBank = pieces.filter(({ file, section }) => banked(file, section));
@@ -276,10 +440,24 @@ export function linkBlob(
     (x, y) => Number(x.section.type === SHT_NOBITS) - Number(y.section.type === SHT_NOBITS),
   );
   let cursor = base + BLOB_HEADER_BYTES;
+  let residentStringsAt = 0;
+  let placedResidentStrings = false;
   for (const { file, section, index } of resident) {
+    // Place localized resident strings right after `.rodata` (rank 1).
+    if (residentStrings && !placedResidentStrings && rank(section) > 1) {
+      cursor = Math.ceil(cursor / 4) * 4;
+      residentStringsAt = cursor;
+      cursor += residentStrings.length;
+      placedResidentStrings = true;
+    }
     if (section.size > 0) cursor = Math.ceil(cursor / section.align) * section.align;
     file.placed.set(index, cursor);
     cursor += section.size;
+  }
+  if (residentStrings && !placedResidentStrings) {
+    cursor = Math.ceil(cursor / 4) * 4;
+    residentStringsAt = cursor;
+    cursor += residentStrings.length;
   }
   // Common symbols (uninitialised globals without -fno-common) go last,
   // unless an object defines the name; merge using max(size) and max(align).
@@ -320,7 +498,8 @@ export function linkBlob(
   // The bank: its header, its tables, its sections with bytes (the stored
   // part ends there), then its zeroed ones.
   const townTables = Object.entries(town?.tables ?? {});
-  const bank = town && (inBank.length > 0 || townTables.length > 0) ? town : undefined;
+  const bank =
+    town && (inBank.length > 0 || townTables.length > 0 || townStrings !== null) ? town : undefined;
   let bankCursor = bank ? bank.at + TOWN_HEADER_BYTES : 0;
   const bankTables = townTables.map(([name, table]) => {
     bankCursor = Math.ceil(bankCursor / TOWN_TABLE_ALIGN) * TOWN_TABLE_ALIGN;
@@ -329,12 +508,27 @@ export function linkBlob(
     bankCursor += bytes.length;
     return { name, bytes, at };
   });
+  let townStringsAt = 0;
   let storedEnd = bankCursor;
+  let placedTownStrings = false;
   for (const { file, section, index } of inBank) {
+    if (townStrings && !placedTownStrings && section.type === SHT_NOBITS) {
+      bankCursor = Math.ceil(bankCursor / 4) * 4;
+      townStringsAt = bankCursor;
+      bankCursor += townStrings.length;
+      storedEnd = bankCursor;
+      placedTownStrings = true;
+    }
     if (section.size > 0) bankCursor = Math.ceil(bankCursor / section.align) * section.align;
     file.placed.set(index, bankCursor);
     bankCursor += section.size;
     if (section.type !== SHT_NOBITS) storedEnd = bankCursor;
+  }
+  if (townStrings && !placedTownStrings) {
+    bankCursor = Math.ceil(bankCursor / 4) * 4;
+    townStringsAt = bankCursor;
+    bankCursor += townStrings.length;
+    storedEnd = bankCursor;
   }
   const bankStored = bank ? Buffer.alloc(Math.ceil((storedEnd - bank.at) / 4) * 4) : null;
   const bankBytes = bank ? Math.ceil((bankCursor - bank.at) / 4) * 4 : 0;
@@ -359,6 +553,8 @@ export function linkBlob(
     const [to, at] = bytesAt(file.placed.get(index)!);
     file.data.copy(to, at, section.offset, section.offset + section.size);
   }
+  if (residentStrings) residentStrings.copy(image, residentStringsAt - base);
+  if (townStrings && bankStored && bank) townStrings.copy(bankStored, townStringsAt - bank.at);
 
   for (const { bytes, at } of tables) bytes.copy(image, at - base);
   for (const { bytes, at } of bankTables) bytes.copy(bankStored!, at - bank!.at);
@@ -379,6 +575,10 @@ export function linkBlob(
     }
   }
   const valueOf = (file: ObjectFile, sym: Sym): number | null => {
+    const remapped = remappedSyms.get(sym);
+    if (remapped) {
+      return ((remapped.inTownBank ? townStringsAt : residentStringsAt) + remapped.offset) >>> 0;
+    }
     if (sym.shndx === SHN_ABS) return sym.value;
     if (sym.shndx === SHN_COMMON) return commons.get(sym.name) ?? null;
     const at = file.placed.get(sym.shndx);
@@ -427,6 +627,8 @@ export function linkBlob(
     ),
   );
   function inTown(file: ObjectFile, sym: Sym): boolean {
+    const remapped = remappedSyms.get(sym);
+    if (remapped) return remapped.inTownBank;
     const section = file.placed.has(sym.shndx) ? file.sections[sym.shndx] : undefined;
     return section !== undefined && banked(file, section);
   }

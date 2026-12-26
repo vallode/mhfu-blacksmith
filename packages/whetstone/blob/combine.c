@@ -373,9 +373,9 @@ static void menu(u8 *arg) {
 #define ARROWS_ALPHA 0xf0
 #define GLYPH_ADVANCE 7
 
-static const char title[] = "How many?";
+static const char *const title = "How many?";
 static const char value_format[] = "~C05%s~C00";
-static const char failed_title[] = "Failed:";
+static const char *const failed_title = "Failed:";
 static char value[12];
 
 /* A window at x, y of a title and, under it in the middle, `value`, `columns` wide. */

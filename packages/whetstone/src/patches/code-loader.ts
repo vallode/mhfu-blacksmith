@@ -49,7 +49,7 @@ import {
   powerClockWords,
   writePowerImport,
 } from "./power-clock.js";
-import { type BlobTable, HEADER, linkBlob, TownRoomError } from "../blob/link.js";
+import { type BlobStrings, type BlobTable, HEADER, linkBlob, TownRoomError } from "../blob/link.js";
 import type { Edits } from "../edits.js";
 import type { LoadedOverlay } from "../game/load.js";
 import type { Report } from "../report.js";
@@ -390,6 +390,8 @@ export interface CodeLoaderOptions {
   clock?: boolean;
   /** Tables built per disc, linked after the code under these names (`linkBlob`). */
   data?: Readonly<Record<string, BlobTable>>;
+  /** Localized replacements for C blob string literals (`linkBlob`). */
+  strings?: BlobStrings;
   /**
    * The town bank (`town-bank.ts`): with it, the objects' `.town` sections
    * and `tables` go in the memory `lobby_task` leaves free. The caller hooks
@@ -523,6 +525,7 @@ export function addCodeLoader(
           objects: TOWN_OBJECTS,
           guarded: TOWN_GUARDED,
         },
+      options.strings,
     );
   } catch (error) {
     // A bank too big for its room is a blob too big for its own.

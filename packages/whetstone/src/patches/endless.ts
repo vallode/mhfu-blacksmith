@@ -41,6 +41,7 @@ import {
   START_STAGE_OFFSET,
 } from "../game/spawns.js";
 import { BAND_NAMES, questTier, type Band } from "../game/tiers.js";
+import type { LocaleBundle } from "../locale.js";
 import { questHub } from "mhfu-extract/src/emit/quests.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
 import { monsterNames, type MonsterNames } from "../names.js";
@@ -829,6 +830,24 @@ const withoutArt = ({ t, list }: { t: EndlessTables; list: BoardList }) => ({
   list,
 });
 
+/** Applies localized text and card label from `bundle` to an endless quest, falling back to English. */
+function localizeEndlessQuest(quest: EndlessQuest, bundle?: LocaleBundle): EndlessQuest {
+  const tr = bundle?.quests?.[String(quest.id)];
+  if (!tr) return quest;
+  return {
+    ...quest,
+    label: tr.label || quest.label,
+    text: {
+      title: tr.title || quest.text.title,
+      goal: tr.goal || quest.text.goal,
+      fail: tr.fail || quest.text.fail,
+      details: tr.details || quest.text.details,
+      monsters: tr.monsters || quest.text.monsters,
+      client: tr.client || quest.text.client,
+    },
+  };
+}
+
 /** What `quests.endless` adds, or why it can't go in. */
 export function prepareEndless(
   game: GameData,
@@ -838,6 +857,7 @@ export function prepareEndless(
   test = false,
   /** Without them, only the bigger reward grid goes in, for the Guild perks' rewards. */
   quests = true,
+  bundle?: LocaleBundle,
 ) {
   const { eboot } = game;
   const { segment } = sites;
@@ -874,7 +894,8 @@ export function prepareEndless(
   const names = monsterNames(game);
   const skipped: string[] = [];
   let table: number | undefined;
-  const placed = (quests ? QUESTS : []).flatMap((quest) => {
+  const placed = (quests ? QUESTS : []).flatMap((baseQuest) => {
+    const quest = localizeEndlessQuest(baseQuest, bundle);
     const slot = { ...quest, ...(test ? TEST_SLOT : {}) };
     const fail = (why: string) => (skipped.push(`${quest.text.title}: ${why}`), []);
     const problem = textProblem(quest);
@@ -993,10 +1014,18 @@ export const endlessHunt: LoaderFeature = {
   title: TITLE,
   // The Guild perks' Victory Spoils shows its rewards on the endless hunts' bigger grid.
   on: (settings) => settings["quests.endless"] || settings["guild.perks"],
-  prepare: ({ game, settings, edits, sites, menus, endlessTest }) => {
+  prepare: ({ game, settings, edits, sites, menus, endlessTest, options }) => {
     if (typeof sites === "string") return sites;
     const quests = settings["quests.endless"];
-    const found = prepareEndless(game, edits, sites, menus, endlessTest, quests);
+    const found = prepareEndless(
+      game,
+      edits,
+      sites,
+      menus,
+      endlessTest,
+      quests,
+      options.localeBundle,
+    );
     if (typeof found === "string") return found;
     // The disc's choice + 1: an extern's address is never 0.
     const externs = { ...found.externs, rf_endless_test: endlessTest ? 2 : 1 };

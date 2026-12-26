@@ -26,6 +26,7 @@ import type { GameData, LoadedQuest } from "../game/load.js";
 import { FEE, PENALTY, QUEST_TYPE, REWARD, TARGET_NUM } from "../game/quest-fields.js";
 import { MON_DATA_SIZE, readSpawns } from "../game/spawns.js";
 import { questTier } from "../game/tiers.js";
+import type { LocaleBundle } from "../locale.js";
 import { questHub } from "mhfu-extract/src/emit/quests.js";
 import type { LoaderFeature } from "../mods.js";
 import type { Report } from "../report.js";
@@ -106,7 +107,24 @@ export const textBytes = (t: QuestText) =>
  * large, all in one list (so ending it after the first leaves one): the
  * template if the quests have it so, or the one of the most stars.
  */
-export function overrunTables(game: GameData, edits: Edits): OverrunTables | string {
+function localizeOverrunText(bundle?: LocaleBundle): QuestText {
+  const tr = bundle?.quests?.[String(QUEST.id)];
+  if (!tr) return QUEST.text;
+  return {
+    title: tr.title || QUEST.text.title,
+    goal: tr.goal || QUEST.text.goal,
+    fail: tr.fail || QUEST.text.fail,
+    details: tr.details || QUEST.text.details,
+    monsters: tr.monsters || QUEST.text.monsters,
+    client: tr.client || QUEST.text.client,
+  };
+}
+
+export function overrunTables(
+  game: GameData,
+  edits: Edits,
+  text: QuestText = QUEST.text,
+): OverrunTables | string {
   const candidates = game.quests.flatMap((quest) => {
     const { header } = quest.parsed;
     const tier = questTier(quest.parsed);
@@ -135,7 +153,7 @@ export function overrunTables(game: GameData, edits: Edits): OverrunTables | str
       return [];
     }
     const room = textRoom(payload);
-    if (!room || room.end - room.start < textBytes(QUEST.text)) return [];
+    if (!room || room.end - room.start < textBytes(text)) return [];
     return [{ quest, payload, room, cut: large[1]?.offset ?? 0 }];
   });
   candidates.sort(
@@ -154,13 +172,17 @@ const DATA_MAGIC = 0x3144524f; // "ORD1"
 const DATA_BYTES = 40;
 
 /** The blob's tables (`struct data` in overrun.c), then the text. */
-export function encodeOverrun(t: OverrunTables, list: { list: number; index: number }): Buffer {
+export function encodeOverrun(
+  t: OverrunTables,
+  list: { list: number; index: number },
+  questText: QuestText = QUEST.text,
+): Buffer {
   const w = new Writer();
   w.fill(0, DATA_BYTES);
   const text = w.pos;
   w.bytes(
     Buffer.from(
-      textStrings(QUEST.text)
+      textStrings(questText)
         .map((s) => `${s}\0`)
         .join(""),
       "utf8",
@@ -183,7 +205,7 @@ export function encodeOverrun(t: OverrunTables, list: { list: number; index: num
 }
 
 /** The board record: the template's header with the quest's ID, stars, money and goal. */
-export function overrunRecord(t: OverrunTables): NewRecord {
+export function overrunRecord(t: OverrunTables, questText: QuestText = QUEST.text): NewRecord {
   const header = Buffer.from(t.payload.subarray(0x4c, 0x4c + RECORD_HEADER_SIZE));
   const field = (offset: number) => offset - 0x4c;
   const STORY = (1 << 25) | (1 << 26);
@@ -194,13 +216,19 @@ export function overrunRecord(t: OverrunTables): NewRecord {
   header.writeUInt16LE(PACK, field(TARGET_NUM));
   header.writeUInt16LE(QUEST.id, RECORD_QUEST_ID);
   header.writeUInt8(QUEST.stars, RECORD_QUEST_ID + 2);
-  return { header, strings: textStrings(QUEST.text) };
+  return { header, strings: textStrings(questText) };
 }
 
 const TITLE = "Snappy Litter!";
 
 /** What `quests.overrun` adds, or why it can't go in. */
-export function prepareOverrun(game: GameData, edits: Edits, sites: HookSites, test = false) {
+export function prepareOverrun(
+  game: GameData,
+  edits: Edits,
+  sites: HookSites,
+  test = false,
+  bundle?: LocaleBundle,
+) {
   const { eboot } = game;
   const { segment } = sites;
   const questLoad = findQuestLoadSites(
@@ -224,13 +252,14 @@ export function prepareOverrun(game: GameData, edits: Edits, sites: HookSites, t
   if (board.records.some((r) => r.questId === QUEST.id)) {
     return `${slot.level} already has quest ${QUEST.id}`;
   }
-  const t = overrunTables(game, edits);
+  const questText = localizeOverrunText(bundle);
+  const t = overrunTables(game, edits, questText);
   if (typeof t === "string") return t;
-  const record = overrunRecord(t);
+  const record = overrunRecord(t, questText);
   const withRecord = (e: Edits) => addBoardRecord(e.dataFileNow(board.index), record);
   const checked = withRecord(edits);
   if (typeof checked === "string") return `${board.path}: ${checked}`;
-  const data = encodeOverrun(t, { list: list.list, index: listIndex(slot) });
+  const data = encodeOverrun(t, { list: list.list, index: listIndex(slot) }, questText);
   const report: Report = {
     title: TITLE,
     notes: [
@@ -263,9 +292,9 @@ export const overrunObjects = () => decodeObjects(OVERRUN_OBJECTS);
 export const overrun: LoaderFeature = {
   title: TITLE,
   on: (settings) => settings["quests.overrun"],
-  prepare: ({ sites, game, edits, overrunTest }) => {
+  prepare: ({ sites, game, edits, overrunTest, options }) => {
     if (typeof sites === "string") return sites;
-    const found = prepareOverrun(game, edits, sites, overrunTest);
+    const found = prepareOverrun(game, edits, sites, overrunTest, options.localeBundle);
     if (typeof found === "string") return found;
     // The disc's choice + 1: an extern's address is never 0.
     const externs = { ...found.externs, rf_overrun_test: overrunTest ? 2 : 1 };
