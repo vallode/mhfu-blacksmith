@@ -24,7 +24,8 @@ Licensed **GPL-3.0-or-later** (see `LICENSE`), because it builds on
 - The mods (`src/patches/`), the code loader that their blob code goes in
   with, and the blob's C sources (`blob/`) and committed objects
   (`src/blob/`). `docs/code-loader.md` has the loader's design and
-  `docs/monster-ai.md` what's known of monster AI.
+  `docs/monster-ai.md` what's known of monster AI, and `docs/monster-chase.md`
+  how monsters are made to follow the hunter.
 - What each option does in detail and what was found in the game files for
   it: a page per area in `docs/`, linked from "Options".
 
@@ -264,6 +265,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`hall.meals`](docs/village.md#hall-meals)                                      | on       | Sitting at the Gathering Hall's big table opens the Felyne Kitchen's meal menu, by the chefs hired                                                                                                                                                                                                     |
 | [`hall.equipment`](docs/village.md#hall-equipment)                              | on       | The Gathering Hall's Item Box has the house's Change Equipment, so weapon and armor can be changed in the hall                                                                                                                                                                                         |
 | [`hall.smithy`](docs/village.md#hall-smithy)                                    | on       | The Gathering Hall's front crate opens the smithy's menu (Weaponcraft, Armorcraft, Decorations)                                                                                                                                                                                                        |
+| [`hall.requests`](docs/request-board.md#request-board)                          | on       | The Gathering Hall's quest board posts five optional requests, online or off: hunts, culls, fieldwork and deliveries, for zenny and supplies                                                                                                                                                           |
 | [`monsterList.bestiary`](docs/monsters.md#bestiary)                             | on       | The Monster List becomes a Bestiary: descriptions, weaknesses, a hitzone cutaway and table, status tolerances                                                                                                                                                                                          |
 | [`monsterList.items`](docs/item-list.md)                                        | on       | Reference (START) has an Item List: every item's description, sources with their chances (monsters, quests, gathering points, shops, gifts, trades, combinations) and the gear it makes, as the Blacksmith site's item pages have them                                                                 |
 | [`online.play`](docs/multiplayer.md#online-play)                                | on       | An Online row: other Whetstone players run around the village; the Online Gathering Hall; Whetstone's server only; every disc plays with every other                                                                                                                                                   |
@@ -334,6 +336,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [Flutes](docs/flutes.md): The Flute calls monsters; what the game's flutes do
 - [More pouch slots](docs/pouch-slots.md): design note; testing option (not a setting): pouchSlots
 - [Village and Gathering Hall](docs/village.md): Hall meals; Hall equipment; Enter house on a quest; Pokke Village Item Box
+- [Request Board](docs/request-board.md)
 - [Download bonuses](docs/download-bonuses.md): what each Bonus download gave, and its bits
 - [Vallode, the bird](docs/vallode-bird.md): where it sits, how it's drawn, what it says
 - [Chef cook-off](docs/chef-cook-off.md): testing option (not a setting): duelTest

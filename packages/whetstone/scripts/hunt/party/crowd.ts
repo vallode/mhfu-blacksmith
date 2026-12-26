@@ -3,7 +3,9 @@
  * gear and browse the smithy, all at once and at random (--seed). Someone
  * always stays, so the hall does too, but not always who opened it.
  */
+import { AT } from "../layout.js";
 import { seeded } from "../player.js";
+import { MEMBER } from "./game.js";
 import type { Member } from "./member.js";
 import type { Party } from "./party.js";
 import type { PartyTest } from "./tests.js";
@@ -52,6 +54,58 @@ export const rejoin: PartyTest = {
         await m.joinHall();
       });
       await check(`round ${round}: all back but ${party.members[stays]!.name}, who stayed`);
+    }
+  },
+};
+
+/** The net manager's requests under way, and the one of a hall being joined. */
+const NET_BUSY = 0x12c0;
+const JOINING = 8;
+/** How long the network of who's joining stalls for, by round: the game lists who's there after about 3 s. */
+const STALLS = [1.5, 4, 4, 6, 6];
+
+/**
+ * Rejoins with the hunter's own network stalling just as they join, longer
+ * than the game waits to list who's there: they used to be alone in the hall
+ * until they left it again.
+ */
+export const slowJoin: PartyTest = {
+  name: "slow-join",
+  what: "one hunter coming back to a full hall over and over, their network stalling for a moment as they do",
+  async run(party, check, seed) {
+    const random = seeded(seed);
+    await party.gather();
+    for (const [k, seconds] of STALLS.entries()) {
+      const who = party.members[1 + Math.floor(random() * (party.members.length - 1))]!;
+      const watcher = party.members[0]!;
+      const others = () =>
+        who.psp
+          .read(AT.session, 4 * MEMBER)
+          .then(
+            (b) =>
+              [0, 1, 2, 3].filter((m) => b.subarray(m * MEMBER, m * MEMBER + 6).some(Boolean))
+                .length - 1,
+          );
+      await party.each(async (m) => {
+        if (m === who) {
+          await m.leaveHall();
+          await m.wait(1);
+          await m.joinHall();
+        } else if (m === watcher) {
+          await m.until("way out", async () => !(await who.inHall()), 30);
+          await m.until(
+            "join",
+            async () =>
+              ((await who.psp.u32((await who.psp.u32(AT.net)) + NET_BUSY)) & JOINING) !== 0,
+            60,
+          );
+          party.stalls(who);
+          party.log(`${who.name} has met ${await others()} as it stalls`);
+          await m.wait(seconds);
+          party.clears(who);
+        }
+      });
+      await check(`round ${k + 1}: ${who.name} back, their network stalling ${seconds} s`);
     }
   },
 };

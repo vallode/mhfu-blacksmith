@@ -1,0 +1,71 @@
+# Monsters following the hunter
+
+How elites (`blob/elite.c`) and the Hunter's Pact's
+[Hunted](pact-monsters.md#hunted) follow the hunter from area to area, over
+`blob/chase.c` and `src/patches/chase.ts`. What the game does by itself is in
+[Monster AI](monster-ai.md). Addresses are EU `game_task`.
+
+## Finding the way
+
+Elites hook both ops directly (`op_call` in `blob/chase.c`), the Hunted pact
+only op `3F`, as it rewrites a named area itself (`pursue`,
+`blob/pact-hunted.c`): a BFS over `walks` or `moves` checks whether the
+hunter's area is reachable for that species and finds the shortest first hop.
+For op `3F`, the operand is rewritten to that 1-hop neighbour (even when the
+script passes `0xFFFF` for nearest exit, as the dromes and Kirin do); for op
+`06` mode 3, `+0x53E` (`CAME_FROM`) is cleared and the hunter's area is passed
+directly, with `+0x540` (`ROUTE_GOAL`) updated mid-flight if the hunter moves
+to another reachable area so a flyer lands there instead of flying past.
+Unreachable areas (Base Camp, caves, or areas outside the species' movement
+graph) aren't chased into and don't cut `+0x550`, keeping the elite engaged
+until the hunter returns to a reachable area.
+
+While they're together and engaged, an elite's `+0x550` is held at 90 or more,
+so its area time never runs out mid-fight; one the game set to 0 is left to go.
+One actively on its way out when they meet (an in-progress op `3F` path with
+mode 9 and `+0x4FC` non-zero, or op `06` mode 3 with a valid `+0x2E0` other
+than its own area — never a stale `0xFFFF` left by `3F FF FF`) is called back,
+once a meeting (not while it's in the air, a trap or an ailment, or wounded
+enough to limp), by resetting its AI to state 0 (matching the game's own reset
+at 0x09AC8A78, clearing `+0x4C1`, `+0x520`, `+0x4FC`, `+0x506`, `+0x50A`,
+`+0x540` and setting `+0x2E0` to its own area and `+0x550` to 90). State 0 is
+every species' root dispatcher; state 2 is unaware roaming on the dromes (which
+walks to the middle of the arena and runs `3F` out) and empty on Bulldrome. One
+that walked off from the hunter, who stayed in the area they fought in, waits
+10 s there (not 2) before going back for them. A limping monster (`+0x546`) is
+left to the game, held and followed neither, and a nest-limping species
+(`emChunk` `+0x1A8` non-null) that has limped into its nest stays there while
+still at or below its limp HP so it isn't lured out only to limp straight back.
+
+## Held while aware
+
+A monster aware of hunters (`+0x4B9` is 1) with none of them in its area is
+held where it stands: each frame EU 0x09AD4FC0 puts its position back to the
+frame before's (`+0x210` over `+0x200`), so it walks on the spot and never
+reaches its exit. The `game_task` update calls it from 5 places and the
+species' overlays from 13 more; flyers in the air aren't held. Found with a
+logging breakpoint on a drome's position: poked aware or engaged from another
+area, it stood in 2 or 3 places over 40 s, against about 200 left alone. The
+game never needs a monster to walk to a hunter it has lost, but a chase does.
+So `src/patches/chase.ts` rewrites the test of `+0x4B9` at 0x09AD501C, in
+place, to leave alone a monster whose `+0x747` is 2 or 3 (`MONSTER_FOLLOWS`), a
+byte no code on the disc reads or writes. Elites and Hunted monsters set it
+each frame they follow (2), and `blob/monsters.c` clears it before they do. One
+that followed and no longer does is still aware for up to a minute, so
+`blob/monsters.c` marks it too (3) until it isn't, and goes about its own
+business instead of walking on the spot.
+
+## Called to follow
+
+The dromes, Blangonga, Bulldrome, Diablos and Monoblos never leave on their
+area time once aware, only on a call to move on
+([Hunted](pact-monsters.md#hunted) has the details). So an elite of one of them
+is called too, once its linger is over and its area time out, at priority 0xFD:
+over any call of the game's (0x90 at most), under Hunted's hold (0xFF) and
+Bulldrome Stand's (0xFE). The call is taken back when it's with the hunter,
+limping, out of reach, down or no longer engaged. The script that answers a
+call forgets the hunter as the monster leaves (`+0x4B9` and `+0x503` are 0 as
+it arrives, seen live on a Blangonga), so for 60 frames after a called elite
+arrives, `remember` (`blob/elite.c`) has it notice them again, once, and decide
+afresh. One that loses them before it's out of the area, as to a Dung Bomb, has
+lost them.

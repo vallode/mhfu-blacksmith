@@ -44,7 +44,7 @@ const QUEUE_SPAWN = 1;
 const NET = AT.net;
 /** The net manager's member lists: the hall's, a second and the quest's, 4 of MEMBER each. */
 const LISTS = [0x57c, 0x89c, 0xbc0];
-const MEMBER = 0xc8;
+export const MEMBER = 0xc8;
 const MEMBER_RECORD = 0x10;
 /** How far a member of the hall's list is with a quest: every game has everyone's. */
 const MEMBER_STATUS = 0xbf;

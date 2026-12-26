@@ -26,9 +26,8 @@ extern const u8 rf_motion_tails[] __attribute__((weak));
 /* How far it's slid a frame (a Yian Kut-Ku stranded in Forest and Hills was 1600 from the hunter). */
 #define SLIDE 40
 #define ATTACK 0x380  /* f32, rewritten at spawn and at rage start and end */
-/* What it's doing: its move's group, its body's motion, and its AI's "think now" flag. */
+/* Its body's motion. */
 #define IDLE_MOTION 1001   /* record 1: every species' looping idle (except siege) */
-#define THINK 0x4b5        /* u8: the AI picks its next move the next frame */
 /* Its body's first animation channel: the frame it's at (f32, two a game frame). */
 #define MOTION_FRAME 0x90
 /* u8: % added to its animation speed, read each frame; moves set and clear it. */
@@ -45,6 +44,7 @@ static u8 *save;
  */
 static u8 *scaled[MANAGER_SLOTS];
 static u8 species[MANAGER_SLOTS], alive[MANAGER_SLOTS], fresh[MANAGER_SLOTS];
+static u8 followed[MANAGER_SLOTS]; /* it has followed a hunter, and is still aware */
 static s32 last_time;
 static u8 quest_over;
 static s16 scaled_max[MANAGER_SLOTS];
@@ -142,7 +142,7 @@ static void cut_idle(u8 *m, u32 slot, u32 cap, int advancing) {
   if (!advancing) return;
   if (++idled[slot] < cap) return;
   idled[slot] = 0;
-  m[THINK] = 1;
+  m[MONSTER_THINK] = 1;
 }
 
 /* A non-negative float's whole part, without an FPU. */
@@ -246,11 +246,20 @@ static void frame(u8 *hud) {
       written[slot][0] = written[slot][1] = 0;
       idled[slot] = 0;
       sped[slot] = 0;
+      followed[slot] = 0;
       fresh[slot] = 1;
     }
     alive[slot] = living;
     rf_boost b = {0, 0, 0, 0, 0, 0};
+    m[MONSTER_FOLLOWS] = 0; /* a chase's booster says so again */
     for (u32 k = 0; k < BOOSTERS && boosters[k]; k++) boosters[k](m, slot, &b);
+    /*
+     * One that followed, and doesn't now, isn't pinned until it's no longer aware
+     * of the hunter, or it would walk on the spot for as long as that takes.
+     */
+    if (m[MONSTER_FOLLOWS]) followed[slot] = 1;
+    else if (m[MONSTER_AWARE] != 1) followed[slot] = 0;
+    else if (followed[slot]) m[MONSTER_FOLLOWS] = FOLLOWS_NONE;
     fresh[slot] = 0;
     const s16 total = (s16)((100 + b.hp) * (100 - b.less) / 100 - 100);
     if (total != hp_percent[slot] && max > 0 && *(s16 *)(m + UNIT_HP) > 0) {

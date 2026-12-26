@@ -99,7 +99,8 @@ into the save before the hall.
 
 `crowd` is a busy hall: each round, everyone comes, goes, comes straight back,
 changes gear or browses the smithy, at once and at random. Only those inside
-are checked, and nobody who left may still be drawn. `rejoin` is only the coming and going.
+are checked, and nobody who left may still be drawn. `rejoin` is only the coming and going, and `slow-join` a hunter coming back while their own
+connection stalls.
 
 `join-race` needs only the two hunters its `hunters` says and never enters a
 hall: it forces a timing a random hunt found only by luck, one hunter leaving

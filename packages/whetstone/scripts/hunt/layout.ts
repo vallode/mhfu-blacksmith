@@ -14,6 +14,8 @@ const EU = {
   monsters: 0x09c121b0,
   arena: 0x09a0b540,
   net: 0x09a0b544,
+  /** The network session's own members, which the net manager's hall list is copied from. */
+  session: 0x09a1fe98,
   scene: 0x08e9f818,
   hud: 0x089cbbec,
   renderer: 0x089cbbe4,
@@ -48,6 +50,7 @@ const JP: typeof EU = {
   monsters: 0x09c0d430,
   arena: EU.arena - SAVED,
   net: EU.net - SAVED,
+  session: 0x09a1bbd4,
   scene: 0x08e9b558,
   hud: 0x089c6cbc,
   renderer: 0x089c6cb4,

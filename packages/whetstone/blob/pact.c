@@ -28,6 +28,7 @@
  */
 #include "monsters.h"
 #include "captured.h"
+#include "chase.h"
 #include "rf-util.h"
 #include "pad-lock.h"
 #include "soft-float.h"
@@ -297,8 +298,6 @@ __attribute__((weak)) void rf_perks_zenny_cut(s32 reward, s32 penalty);
 #define CRAG_FIRST 9      /* Crag S Lv1..3, Clust S Lv1..3 are bits 9 to 14 */
 #define CLUST_LAST 14
 
-/* A monster, as Hunted writes it (elite.c's chase, and the game's own noticing). */
-#define AWARE_TIMER 0x4be  /* s16: frames it stays aware once it isn't engaged */
 /*
  * The game's calls for a monster to move on to another area (limping off to
  * rest, another monster in its area, damage taken, by species), which its
@@ -308,9 +307,6 @@ __attribute__((weak)) void rf_perks_zenny_cut(s32 reward, s32 penalty);
  * game's own top 0x90.
  */
 #define MOVE_HELD 0xff
-#define MODE_STEP 2
-#define MODE_AREA 3
-#define CHUNK_AWARE 0x148  /* s16 */
 #define HUNT_STAY 900  /* frames of area time it's kept at while it's with the hunter */
 #define HUNT_SPEED 84  /* percent added to its animation speed on the way to them: 1.84x, 15% sooner than 1.6x */
 #define HUNT_GIVE_UP 2700 /* quest frames apart before it stops, until the hunter moves: an area it can't get into */
@@ -735,6 +731,8 @@ static u32 frenzied;   /* per monster slot: it was enraged last frame */
 static u32 frenzy_seen; /* per monster slot: frenzy() has looked at it */
 /* Hunted, per monster slot: the hunter's area it's after, and the frames it's been apart from them. */
 static u16 sought[MANAGER_SLOTS], apart[MANAGER_SLOTS];
+/* The areas (its own, the hunter's) its AI last decided afresh for, 0 none: Base Camp is never the hunter's. */
+static u32 decided[MANAGER_SLOTS];
 static u8 noticed;       /* frames left of the notice of why the quest is failing */
 static const char *notice;
 /* Break: the part asked for, the health it takes off, and its name on the card. */
@@ -1431,4 +1429,5 @@ void rf_pact_init(u32 reason, u8 *s) {
   rf_on(RF_HOOK_MENU, cloak_call);
   rf_on(RF_HOOK_HIT, thirst_seen);
   rf_add_booster(boost);
+  rf_add_chaser(hunted_exit);
 }

@@ -53,7 +53,7 @@
  *   destination `+0x2E0` and clears `+0x540`. The step op (0x09AB94D0) walks
  *   there through the neighbouring areas (0x09ACFFD0). An engaged monster
  *   walks off to an area of its own and doesn't follow the hunter (watched
- *   live), so an elite is given the hunter's area (`chase` in `blob/elite.c`),
+ *   live), so an elite is given the hunter's area (`chase` in `blob/elite.c`, `chase.ts`),
  *   except Base Camp, the map's first stage (game_sub's stage lists, as the
  *   Chart Room reads them: `src/patches/perks-charts.ts`).
  * - The game's random numbers come from an EBOOT function `(object, k)`
@@ -64,6 +64,7 @@
  * discs.
  */
 import { OVL_HEADER_SIZE, type OvlFile } from "mhfu-extract/src/container/ovl.js";
+import { CHASE_OBJECTS } from "../blob/chase-object.js";
 import { ELITE_OBJECTS } from "../blob/elite-object.js";
 import { decodeObjects } from "../blob/link.js";
 import { MONSTERS_OBJECTS } from "../blob/monsters-object.js";
@@ -77,8 +78,6 @@ import { findTextExterns } from "./hud-text.js";
 import { findKeyQuestSites } from "./key-quests.js";
 import { findCaptureExterns, findMonsterExterns } from "./monster-hp.js";
 import { findRendererGlobal } from "./hitboxes.js";
-import { findStageGlobals } from "./perks-charts.js";
-import { type EliteChaseOps, findEliteChaseOps } from "./roam.js";
 import { hiLo, jumpTarget, type Segment, word, findAll } from "./mips.js";
 
 /**
@@ -109,7 +108,6 @@ export function findEliteExterns(
   segment: Segment,
   ovl: OvlFile,
   chance: number,
-  chaseOps: EliteChaseOps | string = "monster AI ops weren't supplied",
 ): Record<string, number> | string {
   const end = segment.offset + segment.size;
   const rands = findAll(vanillaEboot, RAND_SIGNATURE, segment.offset, end).filter(
@@ -160,12 +158,7 @@ export function findEliteExterns(
 
   const quest = [...quests][0]!;
   return {
-    ...chaseExterns(
-      findRendererGlobal(vanillaEboot, segment),
-      findStageGlobals(vanillaEboot, segment),
-      chaseOps,
-      quest,
-    ),
+    ...rendererExterns(findRendererGlobal(vanillaEboot, segment), quest),
     rf_quest: quest,
     rf_rng: rng,
     rf_rng_streams: streams,
@@ -278,48 +271,29 @@ export function findEliteCard(
   };
 }
 
-/** Why elites don't follow the hunter, where `chaseExterns` turned it off. */
+/** Why elites don't follow the hunter, where the renderer or `chase.ts`'s part wasn't found. */
 export const CHASE_PROBLEM = "this game's renderer, map or monster AI code doesn't match";
 
 /**
- * The chase's externs. Following the hunter needs the renderer, the stage
- * lists to keep out of Base Camp, and game_task's area-change AI ops (`06`
- * and `3F`) plus stage twins; without any of them, `rf_elite_chase` is 1 and
- * the elites still run, they just don't follow. The globals are then never
- * read, so they're `fallback` (an extern's address just has to be one).
+ * The renderer, whose subject is the hunter an elite follows. Without it,
+ * `rf_elite_chase` is 1 and the elites still run, they just don't follow. The
+ * global is then never read, so it's `fallback` (an extern's address just has
+ * to be one).
  */
-export function chaseExterns(
+export function rendererExterns(
   renderer: number | string,
-  stages: { manager: number; lists: number } | string,
-  ops: EliteChaseOps | string,
   fallback: number,
 ): Record<string, number> {
-  if (typeof renderer === "string" || typeof stages === "string" || typeof ops === "string") {
-    return {
-      rf_elite_renderer: fallback,
-      rf_elite_stage_manager: fallback,
-      rf_elite_stage_lists: fallback,
-      rf_elite_op_route: fallback,
-      rf_elite_op_move: fallback,
-      rf_elite_stage_twins: fallback,
-      rf_elite_chase: 1,
-    };
-  }
-  return {
-    rf_elite_renderer: renderer,
-    rf_elite_stage_manager: stages.manager,
-    rf_elite_stage_lists: stages.lists,
-    rf_elite_op_route: ops.opRoute,
-    rf_elite_op_move: ops.opMove,
-    rf_elite_stage_twins: ops.stageTwins,
-    rf_elite_chase: 2,
-  };
+  return typeof renderer === "string"
+    ? { rf_elite_renderer: fallback, rf_elite_chase: 1 }
+    : { rf_elite_renderer: renderer, rf_elite_chase: 2 };
 }
 
-/** The elite blob code and the shared monster boosts it registers with (`blob/monsters.c`). */
+/** The elite blob code, with the monster boosts (`blob/monsters.c`) and chase (`blob/chase.c`) it registers with. */
 export const eliteObjects = () => [
   ...decodeObjects(ELITE_OBJECTS),
   ...decodeObjects(MONSTERS_OBJECTS),
+  ...decodeObjects(CHASE_OBJECTS),
 ];
 
 /**
@@ -343,16 +317,9 @@ export function prepareElites(
   const { sites, reports } = plan;
   if (!settings["elites.enabled"]) return false;
   const { ovl } = game.gameTask;
-  const chaseOps = findEliteChaseOps(game.gameTask);
   let found: Record<string, number> | string = base!;
   if (typeof sites !== "string" && typeof found !== "string") {
-    const elite = findEliteExterns(
-      game.eboot!,
-      sites.segment,
-      ovl,
-      settings["elites.chance"],
-      chaseOps,
-    );
+    const elite = findEliteExterns(game.eboot!, sites.segment, ovl, settings["elites.chance"]);
     const spawn = findCaptureExterns(game.eboot!, sites.segment, ovl.reader.buf, ovl);
     found =
       typeof elite === "string"
@@ -395,11 +362,6 @@ export function prepareElites(
   plan.objects.push(...eliteObjects());
   Object.assign(plan.externs, found);
   plan.elites = true;
-  if (found.rf_elite_chase !== 2) {
-    reports.push(notApplied("Elite monsters following you", CHASE_PROBLEM));
-  } else if (typeof chaseOps !== "string") {
-    plan.eliteCalls = chaseOps.calls;
-  }
   const idleWhy = idleCapProblem(ovl.reader.buf);
   if (idleWhy) reports.push(notApplied("Elite monsters' shorter pauses", idleWhy));
   const tailWhy = tailSpeedProblem(ovl.reader.buf);
