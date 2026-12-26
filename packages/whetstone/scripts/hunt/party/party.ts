@@ -17,7 +17,7 @@ import {
   AdhocServer,
   assertLocal,
   assertOnlyLoopback,
-  freeHost,
+  waitForHost,
   pidOf,
   writeSettings,
 } from "../online-net.js";
@@ -113,7 +113,7 @@ export class Party {
   static async open(options: PartyOptions): Promise<Party> {
     if (options.hunters < 2 || options.hunters > NAMES.length) throw new Error("2 to 4 hunters.");
     mkdirSync(options.dir, { recursive: true });
-    const party = new Party(options, await freeHost());
+    const party = new Party(options, await waitForHost());
     process.once("SIGINT", party.stopped).once("SIGTERM", party.stopped);
     try {
       await party.start();
@@ -253,14 +253,16 @@ export class Party {
 
   /**
    * Waits for the games to agree on everyone (judge.ts), and stay so for a
-   * second; after `seconds` gives what's still wrong.
+   * second; after `seconds` gives what's still wrong. `among`: those who are
+   * together, whom only each other's games may have.
    */
-  async settle(seconds = 15): Promise<string[]> {
+  async settle(seconds = 15, among = this.present): Promise<string[]> {
     this.armory ??= await readArmory(this.members[0]!.psp);
     const end = this.now + seconds;
     let calm = 0;
     for (;;) {
-      const wrong = judge(await this.views(), this.armory);
+      const views = await Promise.all(among.map((m) => m.view()));
+      const wrong = judge(views, this.armory);
       calm = wrong.length ? 0 : calm + 1;
       if (calm > 2) return [];
       if (this.now >= end) return wrong;

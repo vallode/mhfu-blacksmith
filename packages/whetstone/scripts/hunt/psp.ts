@@ -20,6 +20,7 @@ import {
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import path from "node:path";
+import { CIRCLE_CONFIRMS } from "./layout.js";
 
 export const HEADLESS =
   process.env.HUNT_PPSSPP ??
@@ -52,6 +53,8 @@ export type Button =
   | "select"
   | "ltrigger"
   | "rtrigger";
+
+const swapped = (b: Button): Button => (b === "cross" ? "circle" : b === "circle" ? "cross" : b);
 
 /** The longest the game runs in one go, so a slow step is never taken for a hang. */
 const CHUNK_US = 1_000_000;
@@ -352,9 +355,12 @@ export class Psp {
     this.us = target;
   }
 
-  /** The buttons held from now on; those not named are let go. */
+  /**
+   * The buttons held from now on; those not named are let go. They're named as
+   * EU has them: "cross" is ○ on a disc that confirms with it.
+   */
   async hold(...buttons: Button[]): Promise<void> {
-    const next = new Set(buttons);
+    const next = new Set(CIRCLE_CONFIRMS ? buttons.map(swapped) : buttons);
     const changed: Record<string, boolean> = {};
     for (const b of next) if (!this.held.has(b)) changed[b] = true;
     for (const b of this.held) if (!next.has(b)) changed[b] = false;

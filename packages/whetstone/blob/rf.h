@@ -496,6 +496,14 @@ enum {
 __attribute__((weak)) u32 rf_light_sensitivity_on(void);
 /* frames60.c: whether 60 FPS is on, and the GE draws each of the game's lists twice. */
 __attribute__((weak)) u32 rf_frames60_on(void);
+/*
+ * hall-rebuild.c, when it's in the blob (weak: 0 otherwise): the files of the hall's second
+ * hunter, noted before a call of the game's that may free them, and given back after.
+ */
+__attribute__((weak)) void rf_hall_rebuild_keep(void);
+__attribute__((weak)) void rf_hall_rebuild_give_back(void);
+/* hall-smithy.c, when it's in the blob (weak: 0 otherwise): whether its previews wait for another hunter. */
+__attribute__((weak)) u32 rf_hall_smithy_held(void);
 /* swap-confirm.c, when it's in the blob (weak: 0 otherwise): whether × and ○ are swapped. */
 __attribute__((weak)) u32 rf_swap_confirm_on(void);
 /* button-icons.c, when it's in the blob (weak: 0 otherwise): redraws the icons for a new swap choice. */

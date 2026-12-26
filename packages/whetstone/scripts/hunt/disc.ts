@@ -1,5 +1,5 @@
 /**
- * Builds the disc the hunts play: Whetstone's defaults on the EU image, but
+ * Builds the disc the hunts play: Whetstone's defaults on the image layout.ts names, but
  * straight into the village from power-on. Written as a copy-on-write clone
  * with the changed bytes over it where the disk can (APFS), so it takes
  * little room.
@@ -10,10 +10,7 @@
 import { constants, copyFileSync, openSync, writeSync, closeSync, ftruncateSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-
-export const EU_DISC =
-  process.env.HUNT_DISC ??
-  "/Applications/Games/PSP/Monster Hunter Freedom Unite (Europe) (En,Fr,De,Es,It).iso";
+import { DISC } from "./layout.js";
 
 export async function buildDisc(
   out: string,
@@ -32,10 +29,10 @@ export async function buildDisc(
     "src/disc/image.js",
   )) as typeof import("../../src/disc/image.js");
 
-  const source = new FileSource(EU_DISC);
+  const source = new FileSource(DISC);
   const settings = applyWhetstoneSettings(defaultWhetstoneSettings(), { "boot.skip": "village" });
   const { segments } = await runWhetstone(source, settings, {}, log);
-  copyFileSync(EU_DISC, out, constants.COPYFILE_FICLONE);
+  copyFileSync(DISC, out, constants.COPYFILE_FICLONE);
   const file = openSync(out, "r+");
   const PIECE = 1 << 24;
   let at = 0;

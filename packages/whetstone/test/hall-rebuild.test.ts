@@ -147,7 +147,13 @@ function hall({ units = [0, 1] as number[], groups = 4, room = true } = {}) {
     [0x09b49000, 0, 0, 0, 1].forEach((v, k) => cpu.setU32(at + k * 4, v));
     g.hook(HOOK.questLoad, at);
   };
-  return { cpu, seen, request, run, questLoad, allocs, frees, held };
+  /** `free` as the game's own code, with unit 1's files kept round it. */
+  const keeping = (free: () => void) => {
+    cpu.call(g.symbol("rf_hall_rebuild_keep"), []);
+    free();
+    cpu.call(g.symbol("rf_hall_rebuild_give_back"), []);
+  };
+  return { cpu, seen, request, run, questLoad, allocs, frees, held, keeping };
 }
 
 /** Group SPARE_GROUP's entries as the blob gives them, from BLOCK. */
@@ -202,6 +208,54 @@ test("hall rebuild: another request, an empty queue or nobody in unit 1 is the g
     assert.deepEqual(h.seen[0]!.group1, group1, `request ${type}, units ${units}`);
     assert.deepEqual(h.allocs, []);
   }
+});
+
+test("hall rebuild: files freed under the hunter in unit 1, or on their way there, are given back as they were", () => {
+  /** The game's free of group 1: its slots empty, and the units' word cleared. */
+  const free = ({ cpu }: ReturnType<typeof hall>) => {
+    for (let k = SLOTS; k < 2 * SLOTS; k++) {
+      cpu.setU8(TABLES + 0x3d8 + k, 0);
+      cpu.setU32(TABLES + 0x318 + k * 4, 0);
+      cpu.setU16(TABLES + 0x408 + k * 2, 0xffff);
+    }
+    cpu.setU32(UNITS + 0x28, 0);
+  };
+  const h = hall();
+  h.cpu.setU32(UNITS + 0x28, 0x1234);
+  const theirs = entries(h.cpu, 1);
+  h.keeping(() => free(h));
+  assert.deepEqual(entries(h.cpu, 1), theirs);
+  assert.equal(h.cpu.u32(UNITS + 0x28), 0x1234);
+  // A file loaded meanwhile stays.
+  h.keeping(() => h.cpu.setU16(TABLES + 0x408 + (SLOTS + 6) * 2, 0x777));
+  assert.equal(h.cpu.u16(TABLES + 0x408 + (SLOTS + 6) * 2), 0x777);
+
+  // On their way: no unit yet, with files loaded, loading and still to load.
+  const arriving = hall({ units: [0] });
+  [3, 3, 2, 1, 0, 0, 0, 0].forEach((state, k) => {
+    arriving.cpu.setU8(TABLES + 0x3d8 + SLOTS + k, state);
+    if (state) arriving.cpu.setU16(TABLES + 0x408 + (SLOTS + k) * 2, 0x500 + k);
+  });
+  const loading = entries(arriving.cpu, 1);
+  arriving.keeping(() => free(arriving));
+  assert.deepEqual(entries(arriving.cpu, 1), loading);
+});
+
+test("hall rebuild: a hunter's spawn into unit 1 starts with none of a preview's files", () => {
+  const spawn = (o: { units?: number[]; player?: number; step?: number }) => {
+    const h = hall({ units: o.units ?? [0] });
+    h.cpu.setU8(TABLES + 0x3d8 + SLOTS + 6, 3); // a weapon previewed
+    h.cpu.setU16(TABLES + 0x408 + (SLOTS + 6) * 2, 0x777);
+    h.request(0, 1, o.player ?? 1);
+    h.cpu.setU32(QUEUE + STEP, o.step ?? 0);
+    h.run();
+    return h.seen[0]!.group1[6]!.slice(4);
+  };
+  assert.deepEqual(spawn({}), [0, 0xffff], "what the game's load finds");
+  // Under way they're the hunter's own; with a unit there the game frees them; another's are elsewhere.
+  assert.deepEqual(spawn({ step: 1 }), [3, 0x777]);
+  assert.deepEqual(spawn({ units: [0, 1] }), [3, 0x777]);
+  assert.deepEqual(spawn({ player: 2 }), [3, 0x777]);
 });
 
 /** What a rebuild's frame saw where group 1 is, and what was allocated. */

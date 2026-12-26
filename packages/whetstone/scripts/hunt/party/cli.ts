@@ -52,9 +52,9 @@ async function run(
   try {
     await test.run(
       party,
-      async (when) => {
+      async (when, among) => {
         checks++;
-        const wrong = summary(await party.settle(), party.members.length);
+        const wrong = summary(await party.settle(15, among), (among ?? party.members).length);
         party.log(`${wrong.length ? "WRONG" : "ok"}: ${when}`);
         for (const line of wrong) party.log(`  ${line}`);
         console.log(`  ${wrong.length ? "WRONG" : "ok   "} ${when}`);

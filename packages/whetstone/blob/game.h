@@ -368,6 +368,9 @@ enum {
 
 /* The town, and the smithy's object in it. */
 #define TOWN_SMITHY 0x40
+#define S_VIEWER 0x2b    /* the viewer's state: 0 while its model shows, 1 while it's hidden */
+#define S_LOADING 0x2c   /* and 0, or while its model loads: 1 to ask for it, 2 until it's there */
+#define S_ASKED 0x9e1a   /* u8: a list has asked for the model of what its cursor is on */
 #define TOWN_QUEST_TAKEN 0x12d91  /* u8: a quest is taken */
 #define SMITHY_LIST 0x10       /* the list shown: 16 bytes a weapon */
 #define SMITHY_SLIDE 0x18      /* the list's windows' slide, in frames: 6 when they're in */
