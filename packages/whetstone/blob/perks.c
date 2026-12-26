@@ -388,6 +388,7 @@ static int gates_built(u32 p);
 int kits_built(u32 p);
 static int acclimation_built(u32 p);
 static int motion_built(u32 p);
+static int sprint_built(u32 p); /* blob/perks-sprint.c */
 static int calm_built(u32 p); /* blob/perks-calm.c */
 static int spoils_built(u32 p); /* blob/perks-spoils.c */
 static int pact_built(u32 p); /* blob/perks-pact.c */
@@ -406,7 +407,7 @@ static int built(u32 p) {
          climate_built(p) || tactician_items_built(p) || tactician_moves_built(p) ||
          bare_isle_built(p) || felyne_built(p) || gates_built(p) || kits_built(p) ||
          fortune_built(p) || surveys_built(p) || acclimation_built(p) || tactician_gear_built(p) || motion_built(p) ||
-         pact_built(p) || calm_built(p) || spoils_built(p) ||
+         sprint_built(p) || pact_built(p) || calm_built(p) || spoils_built(p) ||
          poogie_built(p) || starter_built(p) || apothecary_built(p) || mithridatism_built(p) ||
          stun_built(p) || pouch_built(p) || bulldrome_built(p);
 }
@@ -440,6 +441,7 @@ static int nerve_covers(u32 species) {
 #include "perks-acclimation.c"
 #include "perks-tactician-gear.c"
 #include "perks-motion.c"
+#include "perks-sprint.c"
 #include "perks-pact.c"
 #include "perks-poogie.c"
 #include "perks-calm.c"
@@ -2430,6 +2432,7 @@ static void call(u8 *arg) {
   if (tactician_moves_call(m)) return;
   if (tactician_gear_call(m)) return;
   if (motion_call(m)) return;
+  if (sprint_call(m)) return;
   if (starter_call(m)) return;
   if (bare_isle_call(m)) return;
   felyne_call(m);

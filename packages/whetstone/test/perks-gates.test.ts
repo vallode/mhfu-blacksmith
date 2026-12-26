@@ -72,7 +72,7 @@ const TRIANGLE = BUTTON.triangle;
 const AT_EASE = saved("at_ease");
 
 /** A Hall whose cleared-quest answer comes from `cleared`, and the reward hook's stub. */
-function hall({ gates = true, board = false, vitals = false } = {}) {
+function hall({ gates = true, board = false, vitals = false, sprint = false } = {}) {
   const g = bootBlob({
     objects: perksObjects(),
     externs: {
@@ -80,6 +80,7 @@ function hall({ gates = true, board = false, vitals = false } = {}) {
       rf_perks_board: board ? 2 : 1,
       rf_perks_gates: gates ? 1 : 0,
       rf_perks_vitals: vitals ? 1 : 0,
+      rf_perks_sprint: sprint ? 1 : 0,
     },
     hooks: {
       originals: [
@@ -252,6 +253,31 @@ test("At Ease is bought into its own save byte, past the perks' bits, and refund
   assert.equal(h.cpu.u8(AT_EASE), 0);
   assert.equal(h.cpu.u32(GUILD_POINTS), 500000);
   assert.equal(h.cpu.u32(saved("points_spent")), 0);
+});
+
+test("Sprint is bought straight from the Guild Hall into its save bit, and refunded", () => {
+  const h = hall({ vitals: true, sprint: true });
+  const bit = perkSaveBit(at("Sprint"));
+  h.open();
+  h.press(CROSS);
+  h.go(pathTo("Sprint"));
+  assert.equal(h.chosen(), "Sprint");
+  assert.equal(h.cpu.u32(bit.at) & bit.mask, 0);
+  h.press(CROSS);
+  assert.equal(h.cpu.u32(bit.at) & bit.mask, bit.mask);
+  assert.equal(h.cpu.u32(saved("points_spent")), 1000);
+  h.press(TRIANGLE);
+  assert.equal(h.cpu.u32(bit.at) & bit.mask, 0);
+  assert.equal(h.cpu.u32(saved("points_spent")), 0);
+
+  // Without either the dash call or vitals externs, Sprint isn't for sale.
+  const off = hall({ vitals: true, sprint: false });
+  off.open();
+  off.press(CROSS);
+  off.go(pathTo("Sprint"));
+  assert.equal(off.chosen(), "Sprint");
+  off.press(CROSS);
+  assert.equal(off.cpu.u32(bit.at) & bit.mask, 0);
 });
 
 test("G_VILLAGE is each star's key quests, found from the Village urgents", () => {

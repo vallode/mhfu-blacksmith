@@ -77,7 +77,6 @@ u32 sceKernelGetSystemTimeLow(void);
 
 /* A large monster record (60 bytes). */
 #define R_EM 0x0
-#define R_QUANTITY 0x4
 #define R_LEVEL 0x5
 #define R_STAGE 0x8
 #define R_SMALL 0x35
@@ -254,7 +253,7 @@ static u32 pick(u32 not) {
 /* A record for species k, as the file has it: at one of its start points. */
 static void place(u8 *rec, u32 k) {
   const struct species *s = species(k);
-  rec[R_QUANTITY] = 1;
+  rec[SPAWN_LEFT] = 1;
   put16(rec + R_EM, s->em);
   rec[R_LEVEL] = s->level;
   const u8 *start = rf_endless_data + s->starts_off + rnd(s->starts) * START_BYTES;

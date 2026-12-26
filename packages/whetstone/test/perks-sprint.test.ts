@@ -4,13 +4,11 @@ import { PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
 import { FIRST_CALL_SITE } from "../src/patches/game-hooks.js";
 import { RUN_ACTION_SIGNATURE, RUN_WORDS } from "../src/patches/perks-motion.js";
-import {
-  SPRINT_CALL,
-  SPRINT_CALL_WORDS,
-  findSprintCall,
-  sprintObjects,
-} from "../src/patches/sprint.js";
-import { GAME_TASK, bootBlob, overlayOf, spawnRecords } from "./game.js";
+import { SPRINT_CALL, SPRINT_CALL_WORDS, findSprintCall } from "../src/patches/perks-sprint.js";
+import { perksObjects } from "../src/patches/perks.js";
+import { GAME_TASK, SAVE, bootBlob, overlayOf, spawnRecords } from "./game.js";
+import { PERKS_OFF } from "./perks-externs.js";
+import { perkIndex, perkSaveBit } from "./perks-route.js";
 import { openDisc, realDisc } from "./real-discs.js";
 
 const MONSTERS_GLOBAL = 0x08a10008;
@@ -24,7 +22,7 @@ const MONSTER = 0x090bdfd0;
 const DASH_CALL = 0x09a9e270;
 const ROUTINE = 0x09a6a380;
 
-/** Fields (blob/game.h, blob/sprint.c). */
+/** Fields (blob/game.h, blob/perks-sprint.c). */
 const UNIT = {
   flags: 0x4,
   hunterIndex: 0x1e6,
@@ -36,6 +34,7 @@ const UNIT = {
   rateA: 0x94,
   rateB: 0xd4,
 } as const;
+const SAVE_HUNTER = 0x28;
 /** Rates as IEEE-754 words: the dash's and Sprinter's, and each 1.3 times as fast. */
 const DASH = 0x40200000; // 2.5
 const SPRINTER = 0x40480000; // 3.125
@@ -46,15 +45,35 @@ const VELOCIPREY = 16;
 const LAO_SHAN = 7;
 const AREA = 3;
 
-/** The blob with the dash's call as hook 8's, `before` other calls ahead of it. */
-function world({ capture = false, before = 0 } = {}) {
+const BASE_EXTERNS = {
+  ...PERKS_OFF,
+  rf_perks_site: 0xffff,
+  rf_chat_talk: 0x09a95b70,
+  rf_town_hud: 0x089cbbec,
+  rf_show_message: 0x0883095c,
+  rf_pad: 0,
+  rf_printer: 0x08a631a8,
+  rf_print: 0x088920a8,
+  rf_window: 0x0882fc50,
+  rf_fill: 0x0882d8dc,
+  rf_item_icon: 0x0882e2c0,
+  rf_sound: 0x08883988,
+  rf_sound_object: 0x08a62d8c,
+  rf_reward_confirm: 0x4000,
+  rf_perks_board: 1,
+};
+
+/** The perks blob with the dash's call as hook 8's, `before` other calls ahead of it. */
+function world({ capture = false, before = 0, owned = true, vitals = true } = {}) {
   const g = bootBlob({
-    objects: sprintObjects(),
+    objects: perksObjects(),
     externs: {
-      rf_sprint_site: FIRST_CALL_SITE + before,
-      rf_monsters: MONSTERS_GLOBAL,
-      rf_game_task: GAME_TASK,
-      rf_em_chunks: CHUNKS,
+      ...BASE_EXTERNS,
+      rf_perks_sprint: 1,
+      rf_perks_sprint_site: FIRST_CALL_SITE + before,
+      rf_perks_vitals: vitals ? 1 : 0,
+      rf_perks_vitals_monsters: vitals ? MONSTERS_GLOBAL : 0,
+      rf_perks_vitals_em_chunks: vitals ? CHUNKS : 0,
       ...(capture ? CAPTURE : {}),
     },
     hooks: {
@@ -80,6 +99,13 @@ function world({ capture = false, before = 0 } = {}) {
     return 0;
   });
   g.init();
+  const sprintBit = perkSaveBit(perkIndex("Sprint"));
+  const setOwned = (on: boolean) => {
+    const cur = cpu.u32(sprintBit.at);
+    cpu.setU32(sprintBit.at, on ? (cur | sprintBit.mask) >>> 0 : (cur & ~sprintBit.mask) >>> 0);
+  };
+  setOwned(owned);
+  cpu.setU8(SAVE + SAVE_HUNTER, 0);
   cpu.setU32(MONSTERS_GLOBAL, MANAGER);
   // Kut-Ku and Lao-Shan Lung have stat sets (large); Velociprey none.
   cpu.setU8(CHUNKS + KUTKU * 0x1d0 + 0x14f, 3);
@@ -107,10 +133,17 @@ function world({ capture = false, before = 0 } = {}) {
   /** Hunter `h`'s dash makes its call (number `call` of hook 8's). */
   const dash = (h = HUNTER, call = before) => cpu.call(hooks.calls[call]!, [h, 0xffffffff, 0, 0]);
   const rates = (h = HUNTER) => [cpu.u32(h + UNIT.rateA) >>> 0, cpu.u32(h + UNIT.rateB) >>> 0];
-  return { cpu, record, dashing, monster, dash, rates, routine };
+  return { cpu, record, setOwned, dashing, monster, dash, rates, routine };
 }
 
-test("an unseen hunter's dash gets the rate 3.25 before the game's routine runs", () => {
+test("without the Sprint perk, the dash keeps its rate", () => {
+  const w = world({ owned: false });
+  w.dash();
+  assert.deepEqual(w.rates(), [DASH, DASH]);
+  assert.deepEqual(w.routine, [{ args: [HUNTER, 0xffffffff], rates: [DASH, DASH] }]);
+});
+
+test("with the Sprint perk, an unseen hunter's dash gets 3.25 before the game's routine runs", () => {
   const w = world();
   w.dash();
   assert.deepEqual(w.rates(), [DASH_SPRINT, DASH_SPRINT]);
@@ -187,13 +220,18 @@ test("a siege monster in the area is always a fight", () => {
   assert.deepEqual(w.rates(), [DASH, DASH]);
 });
 
-test("every hunter's dash goes by their own engagement", () => {
+test("Sprint applies only to the local hunter, not other hunters online", () => {
   const w = world();
-  w.monster(KUTKU, 1); // engaged with player 0 only
   w.dash(HUNTER);
   w.dash(OTHER_HUNTER);
-  assert.deepEqual(w.rates(HUNTER), [DASH, DASH]);
-  assert.deepEqual(w.rates(OTHER_HUNTER), [DASH_SPRINT, DASH_SPRINT]);
+  assert.deepEqual(w.rates(HUNTER), [DASH_SPRINT, DASH_SPRINT]);
+  assert.deepEqual(w.rates(OTHER_HUNTER), [DASH, DASH]);
+});
+
+test("without the vitals externs, Sprint leaves the dash alone", () => {
+  const w = world({ vitals: false });
+  w.dash();
+  assert.deepEqual(w.rates(), [DASH, DASH]);
 });
 
 test("another call of hook 8 is left alone", () => {
@@ -233,7 +271,6 @@ test("the dash's call is found after its rates", () => {
   if (typeof call === "string") return;
   assert.equal(call.call, GAME_TASK + AT + SPRINT_CALL);
   assert.equal(call.target, ROUTINE);
-  assert.equal(call.site, "rf_sprint_site");
 });
 
 test("no dash, or a dash without its call, isn't found", () => {

@@ -2,8 +2,9 @@
  * Elite monsters (elites.enabled): now and then a large monster in a quest
  * is an elite, a stronger version of itself, in the spirit of World's
  * Tempered and Sunbreak's Afflicted monsters. Each of a quest's large
- * monsters is one or isn't by a roll made from the quest, its spawn record
- * and the round (rarely in Low Rank, never in the Village's 1★): the same
+ * monsters is one or isn't by a roll made from the quest, its spawn record,
+ * how many of that record are left (the next of several rolls anew) and the
+ * round (rarely in Low Rank, never in the Village's 1★): the same
  * until the hunter sleeps or a quest ends, so the quest counters' cards
  * show it beforehand, a faint purple band behind the quest's name. An elite
  * has more health, hits harder, moves faster, pauses less between moves,
@@ -46,7 +47,8 @@ extern const u8 rf_spawn_record[];
 /*
  * Each quest that can have elites, as u16s: its ID, its rank << 8 | stars,
  * how many of its large monster spawn records can roll, and each record's
- * offset in the quest file; an ID of 0 ends it (src/patches/elite.ts).
+ * offset in the quest file and how many of it come, one after another; an ID
+ * of 0 ends it (src/patches/elite.ts).
  */
 extern const u8 rf_elite_quests[];
 /* The quest counter's card (key-quests.ts): the shown quest's board record, as the card reads it. */
@@ -183,6 +185,9 @@ static struct slot {
   /* The chase: the areas (monster's, hunter's) it started for, and frames since. */
   u32 chase_key;
   u32 chase_frames;
+  /* The body the last elite was boosted in, and its species. */
+  u8 *body;
+  u8 body_em;
   /* Each material's colours as the game set them, and as the tint left them. */
   u8 base[MAX_MATERIALS][6];
   u8 tinted[MAX_MATERIALS][6];
@@ -269,33 +274,38 @@ static u32 mix(u32 h) {
   return h;
 }
 
-/* Whether quest `id`'s spawn record at `offset` is an elite this round, at `permille`. */
-static int rolls_elite(u32 id, u32 offset, u32 permille) {
+/* Whether the monster out with `left` of quest `id`'s record at `offset` to come is an elite this round. */
+static int rolls_elite(u32 id, u32 offset, s32 left, u32 permille) {
   if (!permille) return 0;
-  return mix(id * 0x9e3779b1u ^ mix(offset ^ current_round() * 0x27d4eb2fu)) % 1000 < permille;
+  const u32 which = offset | (u32)left << 16;
+  return mix(id * 0x9e3779b1u ^ mix(which ^ current_round() * 0x27d4eb2fu)) % 1000 < permille;
 }
 
 /* Quest `id`'s entry in rf_elite_quests, or 0 where it can't have elites. */
 static const u16 *quest_entry(u32 id) {
   const u16 *e = (const u16 *)rf_elite_quests;
-  for (; e[0]; e += 3 + e[2]) {
+  for (; e[0]; e += 3 + 2 * e[2]) {
     if (e[0] == id) return e;
   }
   return 0;
 }
 
-/* Whether quest `id` has an elite this round, as its card shows. */
+/*
+ * Whether quest `id`'s card says it has an elite this round: one that's there
+ * from the start. Those that come back on a record later aren't told of, as
+ * the quest may well end before them.
+ */
 static int quest_has_elite(u32 id) {
   const u16 *e = quest_entry(id);
   if (!e) return 0;
   const u32 permille = chance_permille(e[1] >> 8, id, e[1] & 0xff);
   for (u32 k = 0; k < e[2]; k++) {
-    if (rolls_elite(id, e[3 + k], permille)) return 1;
+    if (rolls_elite(id, e[3 + 2 * k], e[4 + 2 * k], permille)) return 1;
   }
   return 0;
 }
 
-/* Whether monster `m` of the quest being played is an elite: its record's roll, as its card's. */
+/* Whether monster `m` of the quest being played is an elite: its roll, as its card's. */
 static int spawn_is_elite(u8 *m) {
   u8 *file = quest.file;
   u8 *qs = *rf_quest;
@@ -307,8 +317,9 @@ static int spawn_is_elite(u8 *m) {
   const u16 *e = quest_entry(id);
   if (!e) return 0;
   for (u32 k = 0; k < e[2]; k++) {
-    if (e[3 + k] != offset) continue;
-    return rolls_elite(id, offset, chance_permille(file[QFILE_RANK], id, file[QFILE_STARS]));
+    if (e[3 + 2 * k] != offset) continue;
+    return rolls_elite(id, offset, *(const s8 *)(record + SPAWN_LEFT),
+                       chance_permille(file[QFILE_RANK], id, file[QFILE_STARS]));
   }
   return 0;
 }
@@ -441,17 +452,23 @@ static u32 pulse(void) {
   return PULSE_LOW + (256 - PULSE_LOW) * ramp / half;
 }
 
+/* Monster `m`'s own materials, and how many (0 where they aren't in it). */
+static u32 materials(u8 *m, u8 **mats) {
+  u8 *end = *(u8 **)(m + MATERIALS_END);
+  *mats = *(u8 **)(m + MATERIALS);
+  if (*mats < m || end <= *mats || end > m + ENTITY_BYTES) return 0;
+  u32 count = (u32)(end - *mats) / MATERIAL_BYTES;
+  return count > MAX_MATERIALS ? MAX_MATERIALS : count;
+}
+
 /*
  * Tints the monster's own materials (its model's are left alone, so another
  * of its species isn't). A colour the game changed since is taken as the new
  * base, so its own colour changes still show under the tint.
  */
 static void tint(u8 *m, struct slot *s) {
-  u8 *mats = *(u8 **)(m + MATERIALS);
-  u8 *end = *(u8 **)(m + MATERIALS_END);
-  if (mats < m || end <= mats || end > m + ENTITY_BYTES) return;
-  u32 count = (u32)(end - mats) / MATERIAL_BYTES;
-  if (count > MAX_MATERIALS) count = MAX_MATERIALS;
+  u8 *mats;
+  const u32 count = materials(m, &mats);
   u32 p = pulse();
   for (u32 k = 0; k < count; k++) {
     u8 *mat = mats + k * MATERIAL_BYTES;
@@ -466,15 +483,50 @@ static void tint(u8 *m, struct slot *s) {
   }
 }
 
+/* Its species' rage parameters, or 0 where it has none. */
+static const u8 *rage_of(const u8 *m) {
+  return *(const u8 *const *)(rf_em_chunks + m[UNIT_TYPE] * EM_CHUNK_BYTES + EM_CHUNK_RAGE);
+}
+
+static s16 sooner(s16 needed) { return (s16)(needed * RAGE_NEEDED_PERCENT / 100); }
+
+/*
+ * Takes what the last elite left off a new monster. The game sets the next of
+ * a species up in the same body, but leaves its materials and the rage it
+ * needs be: the next would be purple too and enrage as soon, and an elite's
+ * tint would go on top of the last one's, deeper each time.
+ */
+static void clean(u8 *m, struct slot *s) {
+  if (s->body == m && s->body_em == m[UNIT_TYPE]) {
+    u8 *mats;
+    const u32 count = materials(m, &mats);
+    for (u32 k = 0; k < count; k++) {
+      for (u32 c = 0; c < 6; c++) {
+        u8 *now = mats + k * MATERIAL_BYTES + COLOURS[c];
+        if (*now == s->tinted[k][c]) *now = s->base[k][c];
+      }
+    }
+    const u8 *rage = rage_of(m);
+    if (rage) {
+      const s16 needed = *(const s16 *)rage;
+      s16 *now = (s16 *)(m + MONSTER_RAGE_NEEDED);
+      if (needed > 0 && *now == sooner(needed)) *now = needed;
+    }
+  }
+  s->body = 0;
+}
+
 /* What the game rewrites, written again: speed, rage, size and colour. */
 static void boost(u8 *m, struct slot *s) {
+  s->body = m;
+  s->body_em = m[UNIT_TYPE];
   if (m[MONSTER_SPEED_BONUS] == 0) m[MONSTER_SPEED_BONUS] = SPEED_PERCENT;
 
-  const u8 *rage = *(const u8 *const *)(rf_em_chunks + m[UNIT_TYPE] * EM_CHUNK_BYTES + EM_CHUNK_RAGE);
+  const u8 *rage = rage_of(m);
   if (rage) {
     s16 needed = *(const s16 *)rage;
     if (needed > 0 && *(s16 *)(m + MONSTER_RAGE_NEEDED) == needed) {
-      *(s16 *)(m + MONSTER_RAGE_NEEDED) = (s16)(needed * RAGE_NEEDED_PERCENT / 100);
+      *(s16 *)(m + MONSTER_RAGE_NEEDED) = sooner(needed);
     }
     u8 enraged = (*(u32 *)(m + MONSTER_FLAGS) & MONSTER_ENRAGED) != 0;
     if (enraged && !s->enraged) {
@@ -770,6 +822,7 @@ static void booster(u8 *m, u32 slot, rf_boost *b) {
     s->limp_hp = 0;
     s->base_scale = 0;
     s->written_scale = 0;
+    clean(m, s);
     /* Nothing written yet: whatever the materials hold is the base. */
     for (u32 k = 0; k < MAX_MATERIALS; k++) {
       for (u32 c = 0; c < 6; c++) s->tinted[k][c] = s->base[k][c] = 0;

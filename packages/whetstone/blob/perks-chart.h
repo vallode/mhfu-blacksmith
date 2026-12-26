@@ -2,7 +2,7 @@
  * (scripts/editor; `pnpm --filter whetstone editor`); included by perks.c. */
 
 enum { CT_PICKS, CT_NETS, CT_NAKED, CT_CAPTURED, CT_KEYQUEST, CT_SURVEYS, CT_GATHERED, CT_HUNT_BULLDROME, CT_HUNT_CEPHADROME, CT_HUNT_DAIMYO_HERMITAUR, CT_HUNT_CONGALALA, CT_HUNT_YIAN_KUT_KU, CT_HUNT_GYPCEROS, CT_HUNT_KHEZU, CT_HUNT_PLESIOTH, CT_HUNT_BLANGONGA, CT_HUNT_RATHIAN, CT_HUNT_RATHALOS, CT_HUNT_BASARIOS, CT_HUNT_TIGREX, CT_HUNT_DIABLOS, CT_HUNT_GRAVIOS, CT_HUNT_KIRIN, CT_HUNT_TEOSTRA, CT_HUNT_CHAMELEOS, CT_HUNT_HYPNOCATRICE, CT_HUNT_RAJANG, CT_HUNT_NARGACUGA, CT_HUNT_KUSHALA_DAORA, CT_HUNT_AKANTOR, CT_HUNT_LAVASIOTH, CT_HUNT_UKANLOS, CT_AREA_FOREST, CT_AREA_DESERT, CT_AREA_SWAMP, CT_AREA_VOLCANO, CT_AREA_JUNGLE, CT_AREA_SNOWY, CT_AREA_GREAT_FOREST, CT_PACT_MARKS, CT_PACT_JACKPOTS, CT_POOGIE_BONDED, CT_MEALS, CT_CHEFS_MAX, CT_COMRADE_LEVEL, CT_DRINKS, CT_HEALS, CT_HUNTS, COUNTERS };
-#define PERKS 298
+#define PERKS 299
 /* Hunter's Pact's island (perks-pact.c): its perks are PACT_FIRST on; its land and marks come last. */
 #define PACT_FIRST 230
 #define PACT_PERKS 12
@@ -611,6 +611,8 @@ static const perk_t perks[PERKS] = {
      {{0, 0, 0, 0}, {0, 0, 0, 0}}, 0},
     {"Cat Overboard", "Your hits send your comrade flying, unharmed.", 918, -928, 824, 0, NOTABLE, 1, 1000,
      {{0, 0, 0, 0}, {0, 0, 0, 0}}, 0},
+    {"Sprint", "You run faster when not seen by a large monster.", 14, 78, -78, 0, SMALL, 0, 1000,
+     {{0, 0, 0, 0}, {0, 0, 0, 0}}, 0},
 };
 /* Land styles: an island's coast, land and inland tone (its shore ring is the sea's). */
 enum { S_HOME, S_GRASS, S_JUNGLE, S_SWAMP, S_SAND, S_SNOW, S_ASH, S_PACT, STYLES };
@@ -624,7 +626,7 @@ static const u8 land_styles[STYLES][3][3] = {
     {{0x68, 0x58, 0x4e}, {0xc0, 0xb2, 0x9e}, {0xb0, 0xa0, 0x8c}}, /* volcanic */
     {{0x7a, 0x48, 0x38}, {0xdc, 0xbc, 0xa4}, {0xce, 0xa8, 0x90}}, /* the pact's */
 };
-#define PACT_BLOBS_FIRST 618
+#define PACT_BLOBS_FIRST 619
 static const blob_t blobs[] = {
     {0, 0, 150, 150, S_HOME},
     {9, -92, 60, 71, S_HOME},
@@ -648,6 +650,7 @@ static const blob_t blobs[] = {
     {-56, 83, 59, 65, S_HOME},
     {-99, 10, 61, 66, S_HOME},
     {-69, -72, 63, 64, S_HOME},
+    {78, -78, 60, 60, S_HOME},
     {-122, 2, 76, 62, S_HOME},
     {-136, 43, 120, 82, S_HOME},
     {269, 28, 61, 62, S_GRASS},
@@ -1330,11 +1333,11 @@ static const u8 perk_region[PERKS] = {
     2, 2, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 3, 3, 3, 3, 3, 3, 3, 3, 3, 5, 5, 5, 5, 5,
     3, 3, 3, 3, 3, 3, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 6, 6, 6, 6, 6, 6, 6, 6, 5, 5, 5, 5, 5, 5,
     5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 4, 0, 0, 0, 0, 0, 8, 0, 0, 3, 3, 3, 3, 3, 3, 3, 3,
-    8, 2, 0, 0, 3, 3, 3, 0, 0, 0,
+    8, 2, 0, 0, 3, 3, 3, 0, 0, 0, 0,
 };
 /* Each perk's bit in the save (rf_save_data.perks, then perks_more): kept when perks come and go,
  * so a save's perks stay its own. A new perk takes PERK_BITS, the next bit never used. */
-#define PERK_BITS 304
+#define PERK_BITS 305
 _Static_assert(PERK_BITS <= 256 + 32 * RF_PERKS_MORE, "Guild perks' save bits are full");
 static const u16 perk_bit[PERKS] = {
     0, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
@@ -1351,7 +1354,7 @@ static const u16 perk_bit[PERKS] = {
     236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254,
     255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273,
     274, 275, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292,
-    293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303,
+    293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303, 304,
 };
 static const u8 mark_colours[][3] = {
     {0x7a, 0x5a, 0x38}, /* # */

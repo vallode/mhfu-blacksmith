@@ -1,7 +1,7 @@
 /**
- * Sprint (`hunter.sprint`): in a quest, the dash of a hunter no large
- * monster has spotted is a sprint, the dash's own motion played faster
- * (`blob/sprint.c`; docs/moving.md, "Sprint").
+ * Guild perk Sprint (`guild.perks`): in a quest, holding R with the weapon
+ * away while no large monster has spotted the hunter is a sprint, the dash's
+ * own motion played faster (`blob/perks-sprint.c`; docs/guild-perks-starter.md).
  *
  * What the game does (EU; `findRun` finds the dash per disc):
  *
@@ -18,19 +18,13 @@
  * - Every frame after its first, the dash stores its rates and then calls a
  *   routine (EU 0x09A6A380) with the hunter in `$a0` and -1 in `$a1`, at
  *   `+0xE8`: before the animator, which reads the rates. That call is hook
- *   8's here, where the blob raises the rate of a hunter no large monster
- *   is engaged with.
+ *   8's here, where the blob raises the rate of the local hunter when Sprint
+ *   is owned and no large monster is engaged with them.
  */
-import { SPRINT_OBJECTS } from "../blob/sprint-object.js";
-import { decodeObjects } from "../blob/link.js";
 import type { LoadedOverlay } from "../game/load.js";
-import type { LoaderFeature } from "../mods.js";
-import type { LoaderCall } from "./game-hooks.js";
-import { findCaptureExterns, findMonsterExterns } from "./monster-hp.js";
-import { codeSegment, jumpTarget } from "./mips.js";
+import type { HookCall } from "./game-hooks.js";
+import { jumpTarget } from "./mips.js";
 import { findRun } from "./perks-motion.js";
-
-export const sprintObjects = () => decodeObjects(SPRINT_OBJECTS);
 
 /** The dash's call after it stores its rates, from the dash's start. */
 export const SPRINT_CALL = 0xe8;
@@ -48,7 +42,7 @@ export const SPRINT_CALL_WORDS: readonly (readonly [number, number])[] = [
 const JAL = 0x03;
 
 /** The dash's call after its rates, as hook 8's, or why it can't be found. */
-export function findSprintCall(gameTask: LoadedOverlay): LoaderCall | string {
+export function findSprintCall(gameTask: LoadedOverlay): HookCall | string {
   const run = findRun(gameTask);
   if (run === 0) return "this game's dash code doesn't match";
   const { reader, loadBase } = gameTask.ovl;
@@ -58,37 +52,5 @@ export function findSprintCall(gameTask: LoadedOverlay): LoaderCall | string {
     return "this game's dash code doesn't match";
   }
   const call = run + SPRINT_CALL;
-  return { call, target: jumpTarget(jal, call), overlay: gameTask, site: "rf_sprint_site" };
+  return { call, target: jumpTarget(jal, call), overlay: gameTask };
 }
-
-export const sprint: LoaderFeature = {
-  title: "Sprint",
-  on: (settings) => settings["hunter.sprint"],
-  prepare: ({ game }) => {
-    const call = findSprintCall(game.gameTask);
-    if (typeof call === "string") return call;
-    const { ovl } = game.gameTask;
-    const monsters = findMonsterExterns(ovl.reader.buf, ovl);
-    if (typeof monsters === "string") return monsters;
-    const segment = codeSegment(game.eboot);
-    if (!segment) return "the EBOOT isn't an ELF";
-    return {
-      objects: sprintObjects(),
-      externs: {
-        ...findCaptureExterns(game.eboot, segment, ovl.reader.buf, ovl),
-        rf_game_task: monsters.rf_game_task!,
-        rf_monsters: monsters.rf_monsters!,
-        rf_em_chunks: monsters.rf_em_chunks!,
-      },
-      calls: [call],
-      report: {
-        title: "Sprint",
-        notes: [
-          "In a quest, holding R with the weapon away while no large monster has spotted you is a sprint: the dash, 1.3 times as fast, with the legs keeping pace.",
-        ],
-        lines: [],
-        summary: "Sprint: on",
-      },
-    };
-  },
-};

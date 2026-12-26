@@ -895,14 +895,6 @@ const OPTIONS = [
     default: true,
   },
   {
-    key: "hunter.sprint",
-    section: "Moving around",
-    label: "Sprint",
-    help: "In a quest, holding R with the weapon away while no large monster has spotted you is a sprint: the dash, 1.3 times as fast, with the legs keeping pace. Once one has, it's the game's dash. It uses stamina as the dash does; the run without R is the game's.",
-    type: { kind: "boolean" },
-    default: true,
-  },
-  {
     key: "hunter.autoClimb",
     section: "Moving around",
     label: "Climb by running",
@@ -922,7 +914,7 @@ const OPTIONS = [
     key: "pouch.easyGathering",
     section: "Item pouch",
     label: "Easier gathering",
-    help: "○ mines and nets without putting the tool in hand, using the best one you carry (Mega, then Iron, Old, Fish), and casts at a fishing spot with your best bait (never a Frog); to use another, select it and press □ as before. Hold the button to keep gathering until the point runs out or your last tool breaks. Points that never run out keep giving while you hold it.",
+    help: "○ mines and nets without putting the tool in hand, using the best one you carry (Mega, then Iron, Old, Fish), and casts at a fishing spot with your best bait (never a Frog); to use another, select it and press □ as before. Hold the button to keep gathering until the point runs out or your last tool breaks. Points that never run out keep giving while you hold it. Holding ○ on a carcass keeps carving until nothing is left.",
     type: { kind: "boolean" },
     default: true,
   },
@@ -1451,14 +1443,16 @@ export const EXTRA_MOD_OPTIONS: readonly OptionDef<keyof ExtraModSettings>[] = [
  * too): `monsterList.slainCaptured`, whose counts the Bestiary
  * (`monsterList.bestiary`) shows, `quest.endWait`, as every disc lets the
  * player end a quest (`patches/quest-end.ts`), `monsterAi.combos`,
- * Tigrex's combos, taken out after play, and `box.quickPutIn`, now part of
- * Quick item transfers (`box.quickItems`).
+ * Tigrex's combos, taken out after play, `box.quickPutIn`, now part of
+ * Quick item transfers (`box.quickItems`), and `hunter.sprint`, now a
+ * Guild perk (`guild.perks`).
  */
 export const RETIRED_OPTIONS: readonly string[] = [
   "monsterList.slainCaptured",
   "quest.endWait",
   "monsterAi.combos",
   "box.quickPutIn",
+  "hunter.sprint",
 ];
 
 /**

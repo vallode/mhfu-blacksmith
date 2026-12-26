@@ -90,6 +90,7 @@
 #define QFILE_TARGET 0x70   /* the first goal's ID */
 /* the arena sets (the School's own gear): an offset, 0 on a quest the hunter brings their own to */
 #define QFILE_ARENA 0x7c
+#define SPAWN_LEFT 0x4    /* s8: how many of it are to come, the one out included: a kill or capture takes one */
 #define SPAWN_PLACE 0x1c  /* rotation, then x, y, z */
 #define SPAWN_STATE 0x2e  /* s16: 2 to come, 1 or 4 slain, SPAWN_CAPTURED */
 #define SPAWN_CAPTURED 8  /* set by a capture */
@@ -162,6 +163,7 @@
 #define UNIT_AREA 0x29a          /* u16: its area, the stage ID: AREA_* out of a quest */
 #define UNIT_HP 0x2e4            /* s16: health */
 #define UNIT_ROLL 0x322          /* u16: its action's or move's random number, sent with it online */
+#define UNIT_MOTION_FRAME 0x90   /* f32: its first animation channel's frame, two a game frame as a rule */
 /* u16: the motion record + 1000; a hunter's lower body, then upper */
 #define UNIT_MOTION 0x324
 /* A hunter's motion, as the game's motion call (EU 0x088D5C34) sets it: the upper body's ID is
@@ -195,6 +197,9 @@ enum {
   CS_FIRE = 10, CS_WATER, CS_THUNDER, CS_ICE, CS_DRAGON, CS_PARALYSIS, CS_POISON, CS_SLEEP,
   CS_ELEMENT_UP, CS_STATUS_UP, CS_BIG_HEAL_HORN, CS_HEALTH_UP, CS_AFFINITY = 24, CS_BOMB_UP = 25
 };
+
+/* A carve spot's record: the carves left (u16; 0xFF never runs out). */
+#define CARVE_SPOT_COUNT 0x12
 
 /* A hunter unit. */
 #define MAX_HUNTERS 4               /* in a quest */
