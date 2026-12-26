@@ -103,7 +103,8 @@ const START_MENU: Row[] = [
   ["start-hunt-statistics", "start-page-3", "down*2 cross:1.5"],
   ["start-hunt-statistics-monsters", "start-hunt-statistics", "ltrigger:1"],
   ["start-hunt-statistics-quest", "start-hunt-statistics-monsters", "ltrigger:1"],
-  ["start-photo-mode", "start-page-3", "down*3 cross:2"],
+  ["start-requests", "start-page-3", "down*3 cross:1.5"],
+  ["start-photo-mode", "start-page-3", "down*4 cross:2"],
   ["whetstone-hud", "start-page-2", "down*6 cross:1.5"],
   ["whetstone-numbers", "whetstone-hud", "rtrigger:0.7"],
   ["whetstone-camera", "whetstone-numbers", "rtrigger:0.7"],
@@ -154,6 +155,10 @@ const HALL: Row[] = [
   ["hall-perks", "hall", talk("5378,4,5322,180") + " cross:3"],
   ["hall-perks-zoomed-out", "hall-perks", "ltrigger:1.5"],
   ["hall-perks-islands", "hall-perks", "select:3"],
+  ["hall-requests", "hall", "tp:4546,-20,4496 wait:0.5 square:1.5"],
+  ["hall-requests-deliver", "hall-requests", "down*2 wait:0.5"],
+  ["hall-requests-done", "hall-requests", "save:-5809=05 save:-5805=01 wait:0.5"],
+  ["hall-requests-claimed", "hall-requests-done", "cross:1.5"],
 ];
 
 const FARM: Row[] = [
@@ -183,6 +188,7 @@ const QUEST: Row[] = [
   ["quest-wishlist-page-2", "quest-wishlist", "right:0.7"],
   ["quest-wishlist-remove", "quest-wishlist", "select:0.7"],
   ["quest-wishlist-materials", "quest-wishlist", "rtrigger:0.7"],
+  ["quest-requests", "quest-start-page-3", "down*3 cross:1.5"],
   ["quest-info", "quest-start", "down*2 cross:1.5"],
   ["quest-area", "quest-camp", "area:111 wait:1"],
   // Akantor's one arena: a large monster at once.
