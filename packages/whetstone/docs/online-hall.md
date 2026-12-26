@@ -604,7 +604,10 @@ empty hall and into one with a hunter in it.
 
 The blob checks the scan's list for the beacon: a list without it becomes an
 empty one and sets the failure byte, and the error's text at the four calls
-becomes "This isn't Whetstone's ad hoc server", with where to set it (only
+becomes "This isn't Whetstone's ad hoc server", with where to set it, or, while
+the settings the disc wrote wait for the next start
+([The disc's own setup](online-play.md#the-discs-own-setup)), "PPSSPP is set up
+for online play", with how to start again (only
 after a scan that came back without the beacon: a failed call leaves the
 game's own error and text). A refusal lasts only for its own try: the hall
 asks for the text once, about 27 ms after the scan, and the blob forgets the

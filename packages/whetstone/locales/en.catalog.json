@@ -81,7 +81,8 @@
         "ON"
       ],
       "hall-marks.o": [
-        "This isn't Whetstone's ad hoc server.\nClose the game. In PPSSPP's Networking\nsettings, set it to adhoc.vallode.com\nand packet relay to Yes.",
+        "PPSSPP is set up for online play, from\nthe next start on. Save, close the\ngame and start it again.",
+        "This isn't Whetstone's ad hoc server.\nClose the game. In PPSSPP's or the\ngame's Networking set adhoc.vallode.com\nand packet relay to Yes.",
         "● Hunters inside",
         "In the hall: ",
         "On a quest: "
@@ -194,7 +195,8 @@
         ".~C00\nSave your game to keep the link.\n",
         "Too many tries. Try again in 10 minutes.\n\n",
         "No answer from the server. Try again.\n\n",
-        "PPSSPP's relay is off or blocked. Close the game,\nthen set packet relay to Yes under Networking.\n",
+        "PPSSPP is set up, from the next start on. Save,\nclose the game and start it again.\n",
+        "PPSSPP's relay is off or blocked. Close the game,\nthen in Networking, set packet relay to Yes.\n",
         "Online went off. Turn it on and try again.\n\n",
         " Close"
       ],
@@ -353,9 +355,9 @@
         "PAUSED",
         "JOINING",
         "RESTART",
-        "PPSSPP's ad hoc server\nisn't Whetstone's. Close\nthe game, then in PPSSPP's\nNetworking settings set it\nto adhoc.vallode.com and\npacket relay to Yes.",
-        "Couldn't connect; retrying\nby itself. In PPSSPP, turn\nnetworking on and set the\nserver: adhoc.vallode.com.\nWith the game closed, set\npacket relay to Yes.",
-        "No answer by relay. Close\nthe game, then in PPSSPP's\nNetworking settings set\nserver-provided packet\nrelay to Yes. If it is,\nport 27313 is blocked.",
+        "PPSSPP's ad hoc server\nisn't Whetstone's. Close\nthe game. In PPSSPP's (or\nthe game's) Networking set\nadhoc.vallode.com and\npacket relay to Yes.",
+        "Couldn't connect; retrying\nby itself. With the game\nclosed, set in PPSSPP's or\nthe game's Networking: on,\nadhoc.vallode.com and\npacket relay Yes.",
+        "No answer by relay. Close\nthe game. In PPSSPP's (or\nthe game's) Networking set\nserver-provided packet\nrelay to Yes. If it is,\nport 27313 is blocked.",
         "Off during a quest, so\nPPSSPP can fast-forward.\nJoins again back in the\nvillage.",
         "Joins in the village, with\nno quest taken.",
         "Others online: ",
