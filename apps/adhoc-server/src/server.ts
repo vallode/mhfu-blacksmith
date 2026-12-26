@@ -87,7 +87,14 @@ import { ALIVE_EVERY, DEFAULT_LIMITS, Hub, type HubOptions, type Link } from "./
 import { HuntLog } from "./hunts.js";
 import { LATENCY_EVERY_MS, Latency } from "./latency.js";
 import { type HunterRow, Linker, type Waiting } from "./link.js";
-import { DEFAULT_EARLY_TESTER_UNTIL, Marks, parseCutoff } from "./marks.js";
+import { Names } from "./names.js";
+import {
+  DEFAULT_EARLY_TESTER_UNTIL,
+  Marks,
+  parseCutoff,
+  parseTeam,
+  type TeamEntry,
+} from "./marks.js";
 import { EventQuests, questDirReader } from "./events.js";
 import { DEFAULT_RELEASES_URL, RELEASES_EVERY_MS, Releases, releasesReader } from "./releases.js";
 import { Pacts } from "./pacts.js";
@@ -119,6 +126,8 @@ export interface ServerOptions extends HubOptions {
   discordAppId?: string;
   /** Accounts that first linked before this (ms) are Early Testers (marks.ts); undefined: all are. */
   earlyTesterUntil?: number;
+  /** The team's accounts, for the Team mark (marks.ts) and their names (names.ts). */
+  team?: TeamEntry[];
   /** The folder of event quests to hand out (events.ts), read again every minute; none: no event quests. */
   eventQuestsDir?: string;
   /**
@@ -415,6 +424,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
       links,
       store,
       earlyTesterUntil: options.earlyTesterUntil,
+      team: new Set(options.team?.map((t) => t.discordId)),
       hallSeconds: (hunter) => stats.hallSeconds(hunter),
     });
     // Accounts from before marks that never asked for theirs: a relink would stamp them late.
@@ -445,6 +455,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     ...options,
     linker,
     marks,
+    names: new Names(options.team),
     events: events ?? options.events,
     releases: releases ?? options.releases,
     pacts,
@@ -1042,6 +1053,7 @@ function fromEnv(): ServerOptions {
     linkDb: env.LINK_DB ?? (stateDir ? join(stateDir, "links.db") : "links.db"),
     discordAppId: env.DISCORD_APPLICATION_ID || undefined,
     earlyTesterUntil: parseCutoff(env.EARLY_TESTER_UNTIL ?? DEFAULT_EARLY_TESTER_UNTIL),
+    team: parseTeam(env.TEAM_ACCOUNTS),
     eventQuestsDir: env.EVENT_QUESTS_DIR || undefined,
     // Empty: no release notices.
     releasesUrl: (env.RELEASES_URL ?? DEFAULT_RELEASES_URL) || undefined,

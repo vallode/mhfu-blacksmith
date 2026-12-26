@@ -379,6 +379,17 @@ function asked(packet: Buffer): number[][] {
   return Array.from({ length: count }, (_, k) => [...packet.subarray(12 + k * 6, 18 + k * 6)]);
 }
 
+test("the last mark with an icon (Team, 3) is drawn; a newer one keeps the weapon icon", () => {
+  const b = marksBlob();
+  b.frames(30);
+  b.inbox.push(marksAnswer([[THEIR_MAC, 3]]));
+  b.frames(1);
+  assert.equal(b.tag(1), "mark");
+  b.inbox.push(marksAnswer([[THEIR_MAC, 4]]));
+  b.frames(1);
+  assert.equal(b.tag(1), "icon");
+});
+
 test("in the village, a ghost's tag is asked about soon after it's first drawn, and gets its mark left of the name", () => {
   const b = marksBlob({ village: true });
   b.frames(1);

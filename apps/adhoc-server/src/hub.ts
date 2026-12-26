@@ -106,6 +106,7 @@ import { isReleaseAsk, type Releases } from "./releases.js";
 import { isPact, readPact, type Pacts } from "./pacts.js";
 import { isSoul, readSoul, type Souls } from "./souls.js";
 import { PINGS_PER_SECOND, isPing, pingsPacket, readPing, toldNow, type Told } from "./signal.js";
+import { STAND_IN_NICKNAME, untagged, vouched, type Names } from "./names.js";
 import { bridgedPort, gamePort, offsetOf, relayPort } from "./ports.js";
 
 /**
@@ -184,6 +185,8 @@ export interface HubOptions {
   linker?: Linker;
   /** Answers a disc's MARKS_ASK in a hall with its hunters' marks (marks.ts); with `linker` only. */
   marks?: Marks;
+  /** The names only their owners may go by (names.ts); none when undefined. */
+  names?: Names;
   /** Hands out event quests to any disc that asks (events.ts); off when undefined. */
   events?: EventQuests;
   /** Tells a disc that asks when a newer Whetstone is out (releases.ts); off when undefined. */
@@ -353,6 +356,19 @@ const BEACON_NAME = new Uint8Array(NICKNAME_LEN).map((_, i) => "Whetstone".charC
 const CHAT_SLOW_DOWN = chatText("You are sending messages too often, please slow down :)");
 /** Told to each of two players whose PPSSPPs share a MAC, once they're both linked. */
 const SHARED_MAC = chatText("Another PPSSPP here has your MAC: change it in Networking");
+/** Told to a player who shows as someone else for using a protected name (names.ts). */
+const NAME_TAKEN = "Others see you as Hunter: that name is a team member's";
+/** ... once they've been in the group this long: a name's owner has proven it by then. */
+const NAME_TAKEN_MS = 30_000;
+/** ... and once in this long. */
+const NAME_TAKEN_EVERY_MS = 60 * 60 * 1000;
+/**
+ * How long after a proof a new login from the same MAC and address may go by
+ * that hunter's name before its own proof: the hall is a login of its own,
+ * whose hunter gives its name before it can prove itself. For names only; a
+ * mark waits for the login's own proof.
+ */
+const VOUCH_MS = 6 * 60 * 60 * 1000;
 const BEACON_NUMBER = macNumber(BEACON_BSSID);
 /** No player may log in as the beacon: discs take what comes from it as the server's. */
 const BEACON_MAC = macKey(BEACON_BSSID, 0);
@@ -642,6 +658,10 @@ export class Hub {
     logins: 0,
     logouts: 0,
   };
+  /** Each MAC's last proven hunter, and where it was proven from and when (VOUCH_MS). */
+  private readonly vouches = new Map<string, { hunter: string; addr?: string; at: number }>();
+  /** When each player was last told NAME_TAKEN. */
+  private readonly nameTold = new Map<string, number>();
   /** Each MAC's latest logins (hub clock), the newest LOGINS_KEPT, for spotting a reconnect loop. */
   private loginsOf = new Map<string, number[]>();
 
@@ -947,7 +967,7 @@ export class Hub {
             const end = text.indexOf(0);
             const message = this.chatMessage(conn, end < 0 ? text : text.subarray(0, end));
             for (const peer of conn.group.members) {
-              if (peer !== conn) this.queue(peer, chatPacket(message, conn.name!));
+              if (peer !== conn) this.queue(peer, chatPacket(message, this.nickname(conn)));
             }
           }
           break;
@@ -958,10 +978,63 @@ export class Hub {
   /** Chat payload for `conn`: `[<discord>] <text>` when proven and named, else `<text>`. */
   private chatMessage(conn: Conn, raw: Uint8Array): Uint8Array {
     const discord = conn.hunter ? this.options.linker?.discordName(conn.hunter) : undefined;
-    if (discord && discord !== FALLBACK_NAME) return taggedChatMessage(raw, discord);
+    // The display name is whatever its owner called themselves as they linked.
+    if (discord && discord !== FALLBACK_NAME && this.mayUse(conn, discord))
+      return taggedChatMessage(raw, discord);
     const out = new Uint8Array(64);
-    out.set(raw);
+    out.set(untagged(raw));
     return out;
+  }
+
+  /** Whether a player may go by this name (names.ts). */
+  private mayUse(conn: Conn, name: string): boolean {
+    const { names, linker } = this.options;
+    if (!names || names.allows(name, undefined)) return true;
+    const hunter = conn.hunter ?? this.vouchedHunter(conn);
+    return hunter !== undefined && names.allows(name, linker?.accountOf(hunter));
+  }
+
+  /** The hunter this login's MAC and address were last proven to be, for its name only (VOUCH_MS). */
+  private vouchedHunter(conn: Conn): string | undefined {
+    const last = this.vouches.get(conn.mac!);
+    if (!last || conn.addr === undefined || last.addr !== conn.addr) return undefined;
+    return this.now() - last.at < VOUCH_MS ? last.hunter : undefined;
+  }
+
+  /** A player's PPSSPP nickname as the others may see it. */
+  private nickname(conn: Conn): Uint8Array {
+    const mine = this.mayUse(conn, fieldText(conn.name!, 0, NICKNAME_LEN));
+    return mine ? conn.name! : STAND_IN_NICKNAME;
+  }
+
+  /** A packet from a player's PDP socket, its hunter's name as the others may see it. */
+  private vouched(conn: Conn, payload: Uint8Array): Uint8Array {
+    if (!this.options.names) return payload;
+    return vouched(payload, (name, mac) => {
+      const owner = this.users.get(conn.mac!);
+      // A quest's host passes on the others' names: each is that hunter's to have, not the host's.
+      if (mac && mac !== conn.mac) {
+        const named = this.users.get(mac);
+        const here = named?.group !== undefined && named.group === owner?.group;
+        return here ? this.mayUse(named, name) : this.options.names!.allows(name, undefined);
+      }
+      // A socket from another player on the same MAC has none of the login's proof.
+      if (owner && speaksFor(conn, owner)) {
+        if (this.mayUse(owner, name)) return true;
+        this.nameTaken(owner, name);
+        return false;
+      }
+      return this.options.names!.allows(name, undefined);
+    });
+  }
+
+  /** Logs a protected name's use, and tells its player how they show. */
+  private nameTaken(owner: Conn, name: string): void {
+    if (!owner.group || this.now() - owner.groupAt < NAME_TAKEN_MS) return;
+    const last = this.nameTold.get(owner.mac!);
+    if (last !== undefined && this.now() - last < NAME_TAKEN_EVERY_MS) return;
+    this.options.log?.(`name ${who(owner)}: not theirs to use, shown as Hunter: "${name}"`);
+    this.chatOnce(owner, NAME_TAKEN, this.nameTold, NAME_TAKEN_EVERY_MS);
   }
 
   private login(conn: Conn, mac: string, name: Uint8Array, product: string): void {
@@ -1059,8 +1132,8 @@ export class Hub {
     // The hub first, as if it was there before anyone; it never leaves.
     if (group.text === HUB_GROUP) this.queue(conn, connectPacket(HUB_NAME, HUB_MAC, HUB_IP));
     for (const peer of group.members) {
-      this.queue(peer, connectPacket(conn.name!, conn.macRaw!, conn.ip));
-      this.queue(conn, connectPacket(peer.name!, peer.macRaw!, peer.ip));
+      this.queue(peer, connectPacket(this.nickname(conn), conn.macRaw!, conn.ip));
+      this.queue(conn, connectPacket(this.nickname(peer), peer.macRaw!, peer.ip));
     }
     // The beacon, for any packet to it (link.ts, releases.ts and the rest) to reach it.
     if (text === LINK_GROUP && WHETSTONE_PRODUCT.test(conn.product!))
@@ -1089,7 +1162,7 @@ export class Hub {
       groups.push(group);
       for (const member of group?.members ?? []) {
         halls[hall].push({
-          name: member.hallName ?? nicknameName(member.name!),
+          name: member.hallName ?? nicknameName(this.nickname(member)),
           state: member.hallState,
         });
       }
@@ -1407,7 +1480,7 @@ export class Hub {
       if (buf.length - at < PDP_HEADER + size) break;
       const dmac = macNumber(buf, at);
       const dport = buf[at + 8] | (buf[at + 9] << 8);
-      const payload = buf.subarray(at + PDP_HEADER, at + PDP_HEADER + size);
+      const payload = this.vouched(conn, buf.subarray(at + PDP_HEADER, at + PDP_HEADER + size));
       at += PDP_HEADER + size;
       this.totals.pdpIn++;
       // A hall's packets (hall.ts) say who its hunters are; a cheap look first, as most aren't.
@@ -1694,7 +1767,7 @@ export class Hub {
     const members = [...group.members].map((m) => ({
       mac: m.mac!,
       state: m.hallState,
-      name: m.hallName ?? nicknameName(m.name!),
+      name: m.hallName ?? nicknameName(this.nickname(m)),
     }));
     const answer = pacts.ask(group.key, members, ctl.mac!, ask, questTaker(group.members));
     if (!answer) return;
@@ -1798,6 +1871,7 @@ export class Hub {
     }
     if (!answer.hunter || !ctl) return;
     ctl.hunter = answer.hunter;
+    this.vouch(ctl);
     // An older login on the same MAC is still open with another hunter: two PPSSPPs that share
     // a MAC, which the relay can't tell apart (the newer one takes the other's packets).
     for (const other of this.conns.values()) {
@@ -1806,6 +1880,16 @@ export class Hub {
       this.queue(other, chatPacket(SHARED_MAC, SERVER_NAME));
       this.queue(ctl, chatPacket(SHARED_MAC, SERVER_NAME));
     }
+  }
+
+  /** Notes who a login was proven to be (vouchedHunter). */
+  private vouch(ctl: Conn): void {
+    const now = this.now();
+    // Forget the old ones now and then, so the map holds one period's players at most.
+    if (this.vouches.size >= 1024) {
+      for (const [mac, v] of this.vouches) if (now - v.at >= VOUCH_MS) this.vouches.delete(mac);
+    }
+    this.vouches.set(ctl.mac!, { hunter: ctl.hunter!, addr: ctl.addr, at: now });
   }
 
   /** Whether `to` should get this ghost packet of `from`'s now. */

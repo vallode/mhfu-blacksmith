@@ -13,7 +13,7 @@ const OUTLINE = "141414";
 const MARK_SIZE = SIZE + 2;
 
 // A mark's number is its place here, from 1 (0 is no mark).
-const MARKS = ["early-tester", "hall-regular"];
+const MARKS = ["early-tester", "hall-regular", "team"];
 
 const all = [];
 for (const name of MARKS) {

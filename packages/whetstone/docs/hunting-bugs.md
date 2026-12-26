@@ -64,6 +64,7 @@ server and do what a test in `party/tests.ts` says, through the game's own
 menus:
 
     pnpm --filter whetstone hunt party layered-armor
+    pnpm --filter whetstone hunt party names
     pnpm --filter whetstone hunt party gear --seed 2
     pnpm --filter whetstone hunt party late
     pnpm --filter whetstone hunt party bad-link

@@ -12,8 +12,10 @@ import {
   MARKS,
   MARKS_MAX,
   Marks,
+  TEAM,
   isMarksAsk,
   parseCutoff,
+  parseTeam,
   MARKS_ASK,
 } from "../src/marks.js";
 import { onLinked, startServer } from "../src/server.js";
@@ -86,9 +88,9 @@ test("an account with several marks shows its lowest", () => {
   const store = new MemoryStore();
   store.put(row("a", "1", 50 * DAY));
   store.give("1", 7);
-  store.give("1", 3);
+  store.give("1", 5);
   const marks = new Marks({ links: store, store, earlyTesterUntil: 10 * DAY });
-  assert.equal(marks.markOf("a"), 3);
+  assert.equal(marks.markOf("a"), 5);
   store.give("1", EARLY_TESTER);
   assert.equal(marks.markOf("a"), EARLY_TESTER);
 });
@@ -115,9 +117,9 @@ test("an account with no linked hunter keeps its marks but isn't given Early Tes
   const store = new MemoryStore();
   const marks = new Marks({ links: store, store });
   assert.deepEqual(marks.marksOf("1"), []);
-  store.give("1", 3);
-  assert.deepEqual(marks.marksOf("1"), [3]);
-  assert.equal(marks.shownBy("1"), 3);
+  store.give("1", 5);
+  assert.deepEqual(marks.marksOf("1"), [5]);
+  assert.equal(marks.shownBy("1"), 5);
 });
 
 test("MARKS lists the members with a mark, by MAC, at most MARKS_MAX", () => {
@@ -339,4 +341,43 @@ test("StatsStore.hallSeconds: a hunter's hall time over every day, 0 for none", 
   assert.equal(stats.hallSeconds("a"), 120);
   assert.equal(stats.hallSeconds("b"), 0);
   stats.close();
+});
+
+test("Team: only the listed accounts, shown before their other marks unless they chose one", () => {
+  const store = new MemoryStore();
+  store.put(row("a", "1", 1));
+  store.put(row("b", "2", 1));
+  const marks = new Marks({ links: store, store, team: new Set(["1"]) });
+  assert.deepEqual(marks.marksOf("1"), [EARLY_TESTER, TEAM]);
+  assert.equal(marks.markOf("a"), TEAM);
+  assert.equal(marks.markOf("b"), EARLY_TESTER);
+  assert.equal(marks.show("2", TEAM), false, "nobody else can choose it");
+  assert.equal(marks.markOf("b"), EARLY_TESTER);
+  assert.ok(marks.show("1", EARLY_TESTER));
+  assert.equal(marks.markOf("a"), EARLY_TESTER);
+  assert.ok(marks.show("1", TEAM));
+  assert.equal(marks.markOf("a"), TEAM);
+});
+
+test("Team goes with the list: off it, even an account that chose it or has it stored shows another", () => {
+  const store = new MemoryStore();
+  store.put(row("a", "1", 1));
+  assert.ok(new Marks({ links: store, store, team: new Set(["1"]) }).show("1", TEAM));
+  assert.deepEqual(store.marks("1"), [EARLY_TESTER], "never stored");
+  store.give("1", TEAM);
+  const after = new Marks({ links: store, store });
+  assert.deepEqual(after.marksOf("1"), [EARLY_TESTER]);
+  assert.equal(after.markOf("a"), EARLY_TESTER);
+});
+
+test("parseTeam: IDs alone or as name=ID; none when empty; anything else is an error", () => {
+  assert.deepEqual(parseTeam("12, Vallode = 34,A B=56,"), [
+    { name: undefined, discordId: "12" },
+    { name: "Vallode", discordId: "34" },
+    { name: "A B", discordId: "56" },
+  ]);
+  assert.deepEqual(parseTeam(undefined), []);
+  assert.deepEqual(parseTeam(""), []);
+  for (const bad of ["12,vallode", "=12", "Vallode=", "12 34"])
+    assert.throws(() => parseTeam(bad), /TEAM_ACCOUNTS/, bad);
 });

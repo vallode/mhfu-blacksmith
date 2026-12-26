@@ -158,8 +158,10 @@ of the name. The marks
 given to every account that linked a hunter before the server's
 `EARLY_TESTER_UNTIL` (the end of 22 December 2026), and Hall Regular, a
 tankard, given to an account whose hunters have spent 12 hours in the Online
-Gathering Halls. Marks are the server's
-and permanent; `/mark` in Discord picks which one shows, or none.
+Gathering Halls, and Team, Whetstone's own logo, for the accounts in the
+server's `TEAM_ACCOUNTS`: a hunter with a team member's name and no Team mark
+may be someone else. Marks are the server's
+and, but for Team, permanent; `/mark` in Discord picks which one shows, or none.
 
 - **The tag.** The name tags' loop draws each hunter's icon with `cap(hud, x,
 y, sprite)` (EU 0x0882A9DC, JP and FUC 0x0882B078), called from EU

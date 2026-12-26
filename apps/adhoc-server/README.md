@@ -167,7 +167,7 @@ can stand in for them. On top:
 - **Hunter marks** (with `LINK_SECRET`; `src/marks.ts`). A Discord account
   earns marks, small icons Whetstone draws on its hunters' name tags in the
   Online Gathering Hall in place of the weapon icon, and in the village
-  beside the name. They are the account's
+  beside the name. All but Team are the account's
   for good, kept in the links file's `marks` table even when it unlinks every
   hunter. Early Tester goes to every account that links a hunter before
   `EARLY_TESTER_UNTIL` (a date, `2027-01-31`; by default the end of 22
@@ -177,15 +177,30 @@ can stand in for them. On top:
   link gets it. A mark given stays given, so a later date only adds
   accounts and an earlier one takes none away. Hall Regular goes to
   an account whose linked hunters have spent 12 hours in the halls between
-  them (the leaderboards' hall time), on its first ask after that. An account shows the mark it picks with the
+  them (the leaderboards' hall time), on its first ask after that. Team goes
+  to the accounts in `TEAM_ACCOUNTS` (Discord IDs, with commas between; a
+  reload reads it again), so players can tell the real ones from someone
+  using their name; unlike the others it's gone once the account is off the
+  list. An account shows the mark it picks with the
   bot's `/mark` (`POST /marks`, signed as the linking API), or none; until it
-  picks, its lowest. In a hall, a disc asks the beacon every few
+  picks, Team if it has it, else its lowest. In a hall, a disc asks the beacon every few
   seconds (`MARKS_ASK`, a link packet, from its port 20103, or 20109), and is answered
   with the mark of each hunter in the hall who has one, by MAC. In the
   village (`POKKE`) the ask names the MACs whose tags the disc draws, and is
   answered for those in the village; an ask there that names none isn't. At
   most once a second a connection (`MARKS_ASK_GAP_MS`), as each answer looks its
   hunters up.
+- **Protected names** (`src/names.ts`). An entry in `TEAM_ACCOUNTS` may be
+  `name=id`, as `Vallode=123,Arxx=456` (one account may have several): only
+  a hunter proven to be linked to that account may go by the name, and
+  anyone else using it shows as "Hunter" to the others, and is told so in
+  chat after half a minute. "Server", "Whetstone" and "Mossie" are nobody's.
+  It covers the PPSSPP nickname, the hunter's name in the village's, quest's and
+  hall's packets, and the Discord name tagged onto chat, which people pick
+  freely; a line typed to look tagged gets round brackets. Names match
+  whole, in any case and with lookalike letters. A login in the hall gives
+  its name before it can prove itself, so for six hours after a proof the
+  same MAC at the same address keeps its name (not its mark).
 - **Event quests** (with `EVENT_QUESTS_DIR`; `src/events.ts`). The plain
   quest files (`.mib`, QuestCipher off) in that folder, the first six by
   name, go to every Whetstone disc that asks, linked or not, and its Event

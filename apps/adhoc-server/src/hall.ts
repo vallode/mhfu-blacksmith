@@ -82,14 +82,40 @@ const CARD = 0x64;
 const STATE = 0x61;
 const STATE_SIZE = 186;
 
+/** Where a hall packet that gives its hunter's name (hallNamed) has it. */
+export const HALL_NAME_AT = HEADER + 2;
+
+/**
+ * Whether it's one of the game's packets, by its header: MARK at +5, or 1 or
+ * 2 for one sent again until it's answered (a quest's), whose number is at +0.
+ */
+export function isGamePacket(p: Uint8Array): boolean {
+  const mark = p[5];
+  return (
+    p.length >= HEADER + 2 &&
+    (mark === MARK || mark === 1 || mark === 2) &&
+    p[4] === 1 &&
+    ((p[8] << 8) | p[9]) === p.length - HEADER
+  );
+}
+
+/** Whether it's a hall packet, by its header. */
+function isHallPacket(p: Uint8Array): boolean {
+  return p.length >= HEADER + 2 && p[5] === MARK && ((p[8] << 8) | p[9]) === p.length - HEADER;
+}
+
+/** Whether it's a hall packet that gives its hunter's name. */
+export function hallNamed(p: Uint8Array): boolean {
+  if (!isHallPacket(p) || (p[6] !== HELLO && p[6] !== CARD)) return false;
+  return p.length >= HALL_NAME_AT + NAME_BYTES && p[24] === 0 && p[25] === 0x12;
+}
+
 /** What a hall packet tells of its sender, if it's one of the three above. */
 export function readHallPacket(p: Uint8Array): HallNews {
-  if (p.length < HEADER + 2 || p[5] !== MARK) return undefined;
-  if (((p[8] << 8) | p[9]) !== p.length - HEADER) return undefined;
+  if (!isHallPacket(p)) return undefined;
   const type = p[6];
-  if (type === HELLO || type === CARD) {
-    if (p.length < HEADER + 2 + NAME_BYTES || p[24] !== 0 || p[25] !== 0x12) return undefined;
-    const name = rosterName(p.subarray(HEADER + 2));
+  if (hallNamed(p)) {
+    const name = rosterName(p.subarray(HALL_NAME_AT));
     return name && { name };
   }
   if (type === STATE && p.length === STATE_SIZE) {

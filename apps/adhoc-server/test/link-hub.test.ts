@@ -17,6 +17,8 @@ import { siphash24 } from "../src/siphash.js";
 import { HUNT_ACK, HuntLog, huntPacket } from "../src/hunts.js";
 import { StatsStore } from "../src/stats.js";
 import { hallGroup } from "../src/hall.js";
+import { identityPacket, statePacket } from "../src/ghost.js";
+import { Names } from "../src/names.js";
 import {
   EVENTS_ASK,
   EVENTS_GET,
@@ -1423,4 +1425,172 @@ test("chat: fallback Discord name is not shown in brackets, and long UTF-8 messa
   assert.equal(sender, "P3");
   assert.equal(text, "[Alice] " + "A".repeat(54));
   assert.ok(!text.includes("\ufffd"));
+});
+
+/** The names' tests: a hub that knows Vallode as account 1's, and a hunter of theirs, h1. */
+function namedHub(clock = { at: 1_000_000 }) {
+  const { store, linker } = makeLinker();
+  const h1 = "a1".repeat(16);
+  const key1 = Uint8Array.from({ length: 16 }, (_, k) => k + 1);
+  store.put({ ...row(h1, key1, "Vallode"), discordId: "1" });
+  const h2 = "b2".repeat(16);
+  const key2 = Uint8Array.from({ length: 16 }, (_, k) => k + 50);
+  // Someone else who called themselves Vallode on Discord before linking.
+  store.put({ ...row(h2, key2, "Vallode"), discordId: "2" });
+  const names = new Names([{ name: "Vallode", discordId: "1" }]);
+  const hub = new Hub({ flushMs: 0, linker, names, now: () => clock.at });
+  return { hub, clock, h1, key1, h2, key2 };
+}
+
+/** The names in the village identities and hall cards a PDP socket was sent. */
+function namesSent(bytes: Uint8Array): string[] {
+  const at = (p: Uint8Array) => (p.length === 96 ? 4 : p[5] === 0x10 && p[6] === 0x64 ? 26 : -1);
+  return datagrams(bytes)
+    .filter((d) => at(d.payload) >= 0)
+    .map((d) =>
+      Buffer.from(d.payload.slice(at(d.payload), at(d.payload) + 16))
+        .toString("utf16le")
+        .replace(/\0+$/, ""),
+    );
+}
+
+/** A hall card (0x64) with a hunter's name. */
+function hallCard(name: string): Uint8Array {
+  const out = new Uint8Array(74);
+  out.set([0, 0, 0, 0, 1, 0x10, 0x64, 2, 0, 50]);
+  out[25] = 0x12;
+  out.set(new Uint8Array(Buffer.from(name, "utf16le")), 26);
+  return out;
+}
+
+const ALL_OF_THEM = new Uint8Array(6).fill(0xff);
+
+/** A player from address `ip`, in `group`. */
+function from(hub: Hub, n: number, group: string, ip: string, nick: string) {
+  const ctl = new FakeLink();
+  ctl.ip = ip;
+  hub.open("ctl", ctl);
+  hub.data(ctl, login(mac(n), nick));
+  hub.data(ctl, connect(group));
+  const po = new FakeLink();
+  po.ip = ip;
+  hub.open("po", po);
+  hub.data(po, init(INIT_PDP, mac(n), LINK_PORT));
+  return { ctl, po };
+}
+
+test("names: in the village, a protected name shows as Hunter until its owner proves it", () => {
+  const { hub, h1, key1, h2, key2 } = namedHub();
+  const a = player(hub, 1);
+  const b = player(hub, 2);
+  hub.data(b.po, pdp(ALL_OF_THEM, LINK_PORT, statePacket(1, 1, 1, 0, 0)));
+  const identity = () => {
+    hub.data(a.po, pdp(ALL_OF_THEM, LINK_PORT, identityPacket("VaIlode")));
+    return namesSent(b.po.take());
+  };
+  a.po.take();
+  b.po.take();
+  assert.deepEqual(identity(), ["Hunter"]);
+  prove(hub, a.po, mac(1), h2, key2);
+  assert.deepEqual(identity(), [], "another account's hunter changes nothing");
+  prove(hub, a.po, mac(1), h1, key1);
+  assert.deepEqual(identity(), ["VaIlode"], "their own, sent at once as it changed");
+});
+
+test("names: a hall's cards are renamed, and an owner just proven at the address is known at once", () => {
+  const { hub, h1, key1 } = namedHub();
+  const b = from(hub, 2, "MHP2Q000", "9.9.9.9", "B");
+  const card = (po: FakeLink) => {
+    b.po.take();
+    hub.data(po, pdp(ALL_OF_THEM, LINK_PORT, hallCard("Vallode")));
+    return namesSent(b.po.take());
+  };
+  const village = from(hub, 1, "POKKE", "1.1.1.1", "A");
+  prove(hub, village.po, mac(1), h1, key1);
+  hub.closed(village.po);
+  hub.closed(village.ctl);
+  // The hall is a new login, which gives its name before it can prove itself.
+  const hall = from(hub, 1, "MHP2Q000", "1.1.1.1", "A");
+  assert.deepEqual(card(hall.po), ["Vallode"]);
+  hub.closed(hall.po);
+  hub.closed(hall.ctl);
+  // Another address with the owner's MAC has no such credit.
+  const copy = from(hub, 1, "MHP2Q000", "6.6.6.6", "A");
+  assert.deepEqual(card(copy.po), ["Hunter"]);
+});
+
+test("names: a quest's host passes on the real owner's name, and nobody else's", () => {
+  const { hub, h1, key1 } = namedHub();
+  const host = from(hub, 1, "MHP2Q000", "1.1.1.1", "A");
+  const owner = from(hub, 2, "MHP2Q000", "2.2.2.2", "B");
+  from(hub, 3, "MHP2Q000", "3.3.3.3", "C");
+  from(hub, 4, "MHP2Q001", "4.4.4.4", "D");
+  const told = (of: number) => {
+    const p = new Uint8Array(58);
+    p.set([0, 0, 0, 0, 1, 0x10, 0x66, 8, 0, 34]);
+    p.set(mac(of), 26);
+    p[35] = 0x12;
+    p.set(new Uint8Array(Buffer.from("Vallode", "utf16le")), 36);
+    owner.po.take();
+    hub.data(host.po, pdp(ALL_OF_THEM, LINK_PORT, p));
+    const got = datagrams(owner.po.take())[0]!.payload;
+    return Buffer.from(got.slice(36, 56)).toString("utf16le").replace(/\0+$/, "");
+  };
+  assert.equal(told(2), "Hunter", "not proven yet");
+  prove(hub, owner.po, mac(2), h1, key1);
+  assert.equal(told(2), "Vallode");
+  assert.equal(told(3), "Hunter");
+  assert.equal(told(1), "Hunter", "the host's own");
+  assert.equal(told(4), "Hunter", "someone in another hall");
+  assert.equal(told(9), "Hunter", "nobody online");
+});
+
+test("names: that credit ends: after VOUCH_MS, and once the hunter is unlinked", () => {
+  for (const end of ["time", "unlink"]) {
+    const { hub, clock, h1, key1 } = namedHub();
+    const b = from(hub, 2, "MHP2Q000", "9.9.9.9", "B");
+    const village = from(hub, 1, "POKKE", "1.1.1.1", "A");
+    prove(hub, village.po, mac(1), h1, key1);
+    hub.closed(village.po);
+    hub.closed(village.ctl);
+    if (end === "time") clock.at += 6 * 60 * 60 * 1000;
+    else (hub as unknown as { options: { linker: Linker } }).options.linker.unlink("1", h1);
+    const hall = from(hub, 1, "MHP2Q000", "1.1.1.1", "A");
+    b.po.take();
+    hub.data(hall.po, pdp(ALL_OF_THEM, LINK_PORT, hallCard("Vallode")));
+    assert.deepEqual(namesSent(b.po.take()), ["Hunter"], end);
+  }
+});
+
+test("names: chat has no protected nickname, tag or typed tag but the owner's", () => {
+  const { hub, h1, key1, h2, key2 } = namedHub();
+  const b = player(hub, 2, "POKKE");
+  const fake = from(hub, 3, "POKKE", "3.3.3.3", "Server");
+  const owner = from(hub, 1, "POKKE", "1.1.1.1", "Vallode");
+  const said = (who: { ctl: FakeLink }, words: string) => {
+    b.ctl.take();
+    hub.data(who.ctl, chatIn(words));
+    return chatTextOf(b.ctl.take());
+  };
+  assert.deepEqual(said(fake, "[Vallode] hi"), { sender: "Hunter", text: "(Vallode) hi" });
+  prove(hub, fake.po, mac(3), h2, key2);
+  assert.deepEqual(said(fake, "hi"), { sender: "Hunter", text: "hi" }, "no [Vallode] tag");
+  assert.deepEqual(said(owner, "hi"), { sender: "Hunter", text: "hi" }, "not proven yet");
+  prove(hub, owner.po, mac(1), h1, key1);
+  assert.deepEqual(said(owner, "hi"), { sender: "Vallode", text: "[Vallode] hi" });
+});
+
+test("names: a player shown as Hunter is told so, once, after an owner would have proven it", () => {
+  const { hub, clock } = namedHub();
+  const a = player(hub, 1);
+  const told = () => {
+    a.ctl.take();
+    hub.data(a.po, pdp(ALL_OF_THEM, LINK_PORT, identityPacket("Vallode")));
+    return a.ctl.take().length > 0;
+  };
+  assert.equal(told(), false);
+  clock.at += 30_000;
+  assert.equal(told(), true);
+  clock.at += 1000;
+  assert.equal(told(), false);
 });
