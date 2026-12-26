@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
-import { gatherObjects } from "../src/patches/gather.js";
-import { HUD, SAVE, bootBlob } from "./game.js";
+import { gatherObjects, prepareGather } from "../src/patches/gather.js";
+import { FIND_SPOT_SIGNATURE } from "../src/patches/perks-fortune.js";
+import { HAND_GATHER_SIGNATURE, ZONE_TEST_SIGNATURE } from "../src/patches/perks-gathering.js";
+import { USE_AT_SPOT_SIGNATURE } from "../src/patches/perks-kits.js";
+import { HUD, SAVE, bootBlob, overlayOf } from "./game.js";
 
 const SAVE_GLOBAL = 0x089cc438;
 const POUCH = 0x6aea6;
@@ -18,6 +21,8 @@ const BLOCKED2 = 0x0890f300;
 const ZONE = 0x0890f400;
 const USE = 0x0890f500;
 const CARVE = 0x0890f600;
+const FIND_SPOT = 0x0890f700;
+const CARVE_SPOT = 0x09b60000;
 const CARVES_GLOBAL = 0x089cc500;
 const CARVES = 0x09a40000;
 const FRAME_FN = 0x0890e000;
@@ -37,7 +42,7 @@ const USUAL = 0x400ccccd;
 const FAST = 0x40333333;
 
 /** The blob with Easier gathering on a small MIPS CPU, its pouch at `live` (pouch-slots.c) if given. */
-function gathering({ carveTest = true, live = 0, size = 24 } = {}) {
+function gathering({ carveTest = true, carveSpot = true, live = 0, size = 24 } = {}) {
   const g = bootBlob({
     objects: gatherObjects(),
     externs: {
@@ -53,6 +58,7 @@ function gathering({ carveTest = true, live = 0, size = 24 } = {}) {
       rf_gather_zone: ZONE,
       rf_gather_use: USE,
       ...(carveTest && { rf_carve_kind: CARVE, rf_carve_spots: CARVES_GLOBAL }),
+      ...(carveSpot && { rf_gather_spot: FIND_SPOT }),
       ...(live && { rf_pouch_live: LIVE_FN, rf_pouch_size: SIZE_FN }),
     },
     hooks: {
@@ -108,6 +114,15 @@ function gathering({ carveTest = true, live = 0, size = 24 } = {}) {
     carveTests.push(carve);
     return carve;
   });
+  /** The carves left on the spot in reach, or null for none in reach. */
+  let left: number | null = null;
+  let bodyAt = CARVE_SPOT;
+  cpu.native.set(FIND_SPOT, () => {
+    assert.equal(arg(1), HUNTER);
+    if (left == null) return 0;
+    cpu.setU16(bodyAt + 0x12, left);
+    return bodyAt;
+  });
   cpu.native.set(BLOCKED, () => blocked);
   cpu.native.set(BLOCKED2, () => 0);
   cpu.native.set(NODES_FN, () => NODES);
@@ -153,6 +168,7 @@ function gathering({ carveTest = true, live = 0, size = 24 } = {}) {
     /** A carve of `kind` in reach, or none. */
     carve: (kind = 0xffff) => (carve = kind),
     carveTests,
+    body: (carves: number | null, at = CARVE_SPOT) => ([left, bodyAt] = [carves, at]),
     /** ○'s call `k`, with `mode`. */
     press: (mode = 0, k = 0) => cpu.call(hooks.calls[k]!, [HUNTER, mode]) >>> 0,
     node: (count: number) => {
@@ -799,4 +815,250 @@ test("a carried item is left alone before its gather gives it, and without a but
   run(idle, 0);
   assert.equal(timer(idle), 0, "no button, nothing started");
   assert.equal(idle.pad(CIRCLE), CIRCLE, "and nothing is kept from a press after");
+});
+
+/** The carves: standing and crouched, of a monster and of another kind of spot. */
+const CARVE_ACTIONS = {
+  standing: { action: 74, motion: 0x1a3, crouched: false },
+  crouched: { action: 96, motion: 0x1a3, crouched: true },
+  other: { action: 124, motion: 0x195, crouched: false },
+  otherCrouched: { action: 125, motion: 0x195, crouched: true },
+};
+const TWO = 0x40000000;
+const LORE = 0x40266666;
+/** A carve with `buttons` held from before its item, just after it came; `left` is what the body has then. */
+function carved(
+  kind: keyof typeof CARVE_ACTIONS,
+  left: number | null,
+  {
+    buttons = CIRCLE,
+    before = buttons,
+    rate = TWO,
+    skill = false,
+    fits = true,
+    carried = false,
+    linked = true,
+    another = false,
+    at = 0x42e80000,
+  }: {
+    buttons?: number;
+    before?: number;
+    rate?: number;
+    skill?: boolean;
+    fits?: boolean;
+    carried?: boolean;
+    linked?: boolean;
+    /** The body in reach after the item is another one. */
+    another?: boolean;
+    /** The motion's frame, a float's word. */
+    at?: number;
+  } = {},
+) {
+  const { action, motion, crouched } = CARVE_ACTIONS[kind];
+  const g = gathering({ carveSpot: linked });
+  g.cpu.setU8(HUNTER + 0x299, action);
+  g.cpu.setU32(HUNTER + 0x94, rate);
+  g.cpu.setU32(HUNTER + 0x90, at);
+  g.body(3);
+  if (skill) g.cpu.setU8(HUNTER + 0x67b, 0x8b);
+  g.pouch([0x5, 3]);
+  g.cpu.setU8(HUNTER + 0x1d5, 1);
+  g.cpu.setU16(HUNTER + 0x324, crouched ? 0x1a6 : motion);
+  g.cpu.setU32(HUNTER + 0x414, 30);
+  g.frame();
+  g.pad(before);
+  if (fits) g.pouch([0x5, 3], [0x6, 1]);
+  given(g, motion, carried);
+  g.body(left, another ? CARVE_SPOT + 0x20 : CARVE_SPOT);
+  if (crouched) {
+    g.cpu.setU8(HUNTER + 0x1d5, 2);
+    g.cpu.setU32(HUNTER + 0x414, 60);
+  }
+  /** Frames until the carve starts over, or null if it doesn't. */
+  let frames: number | null = null;
+  for (let k = 1; k <= 30 && frames == null; k++) {
+    g.frame();
+    g.pad(buttons);
+    if (g.cpu.u8(HUNTER + 0x1d6) === 0) frames = k;
+  }
+  return { g, frames, timer: timer(g), start: g.cpu.u16(HUNTER + 0x32c) };
+}
+
+test("holding ○ carves again from the first cut, standing or crouched", () => {
+  const outcome = (...args: Parameters<typeof carved>) => {
+    const { frames, timer, start } = carved(...args);
+    return { frames, timer, start };
+  };
+  assert.deepEqual(outcome("standing", 2), { frames: 22, timer: 60, start: 68 });
+  assert.deepEqual(outcome("crouched", 2, { rate: USUAL }), { frames: 22, timer: 0, start: 68 });
+  assert.deepEqual(outcome("other", 1, { rate: USUAL }), { frames: 22, timer: 60, start: 36 });
+  assert.deepEqual(outcome("otherCrouched", 1, { rate: USUAL }), {
+    frames: 9,
+    timer: 0,
+    start: 36,
+  });
+  assert.equal(outcome("standing", 0xff).frames, 22, "a body that never runs out");
+  const { g } = carved("standing", 2);
+  assert.equal(g.seen(), CIRCLE, "the game still sees ○ held");
+  assert.equal(g.cpu.u8(HUNTER + 0x299), 74, "the action is still the carve");
+});
+
+test("a carve's repeat gives its item sooner with High Speed Gathering or a Lore", () => {
+  const outcome = (...args: Parameters<typeof carved>) => {
+    const { frames, timer } = carved(...args);
+    return [frames, timer];
+  };
+  assert.deepEqual(outcome("standing", 2, { skill: true }), [9, 40]);
+  assert.deepEqual(outcome("standing", 2, { rate: LORE }), [9, 46]);
+  assert.deepEqual(outcome("standing", 2, { rate: LORE, skill: true }), [9, 30]);
+  assert.deepEqual(outcome("crouched", 2, { rate: LORE, skill: true }), [9, 20], "counts up to 60");
+  assert.deepEqual(outcome("other", 2, { rate: LORE, skill: true }), [9, 60], "as a hand gather");
+});
+
+test("a held carve ends at the last one, and ○ is kept from the game until let go", () => {
+  for (const left of [0, null]) {
+    const { g, frames } = carved("standing", left);
+    assert.equal(frames, null);
+    assert.equal(g.seen(), 0);
+    // Every frame of the rest of the motion, and once the hunter is up.
+    for (let k = 0; k < 4; k++) {
+      g.frame();
+      assert.equal(g.pad(CIRCLE), 0);
+    }
+    assert.equal(pressedAfter(g), false, "nor does it gather at a point there");
+    assert.equal(pressedAfter(g, 0), true, "let go");
+    assert.equal(g.pad(CIRCLE), CIRCLE);
+  }
+});
+
+test("a held carve stops at a full pouch or an item carried in both hands", () => {
+  for (const kind of ["standing", "crouched"] as const) {
+    const full = carved(kind, 2, { fits: false });
+    assert.equal(full.frames, null);
+    assert.equal(full.g.seen(), 0, "○ is kept from the pouch-full window");
+    const carrying = carved(kind, 2, { carried: true });
+    assert.equal(carrying.frames, null);
+    assert.equal(carrying.g.seen(), 0);
+  }
+});
+
+test("a carve isn't repeated without ○, or without the disc's carve spot lookup", () => {
+  assert.equal(carved("standing", 2, { buttons: 0 }).frames, null, "tapped");
+  assert.equal(carved("standing", 2, { buttons: SQUARE }).frames, null, "□");
+  assert.equal(carved("standing", 2, { before: 0 }).frames, 22, "pressed after the item");
+  const unlinked = carved("standing", 2, { linked: false });
+  assert.equal(unlinked.frames, null);
+  assert.equal(unlinked.g.seen(), CIRCLE);
+});
+
+test("a held carve ends with its body, though another is in reach", () => {
+  const { g, frames } = carved("standing", 2, { another: true });
+  assert.equal(frames, null);
+  assert.equal(g.seen(), 0);
+  g.frame();
+  g.pad(0);
+  g.frame();
+  assert.equal(g.pad(CIRCLE), CIRCLE, "a new press is the game's, to carve that one");
+});
+
+test("○ pressed once the hunter gets up from a carve doesn't pull them back down", () => {
+  assert.equal(carved("standing", 2, { before: 0, at: 0x4392ffff }).frames, 22);
+  const late = carved("standing", 2, { before: 0, at: 0x43930000 });
+  assert.equal(late.frames, null);
+  assert.equal(late.g.seen(), CIRCLE);
+  const other = (at: number) => carved("other", 2, { before: 0, at, rate: USUAL }).frames;
+  assert.equal(other(0x4365ffff), 22, "a spot that isn't a monster's");
+  assert.equal(other(0x43660000), null);
+  const gather = grabbed(2);
+  gather.cpu.setU32(HUNTER + 0x90, 0x43660000);
+  run(gather, CIRCLE);
+  assert.equal(timer(gather), 0, "a hand gather");
+});
+
+test("○ pressed after an item that didn't fit answers the pouch-full window", () => {
+  for (const before of [0, CIRCLE]) {
+    const { g, frames } = carved("standing", 2, { fits: false, before, buttons: before });
+    assert.equal(frames, null);
+    for (let k = 0; k < 3; k++) {
+      g.frame();
+      assert.equal(g.pad(0), 0);
+      g.frame();
+      assert.equal(g.pad(CIRCLE), CIRCLE, "a carve");
+    }
+  }
+  const full: [number, number][] = [[0x5, 3]];
+  // The point's last gather, and one with more left.
+  for (const left of [0, 2]) {
+    const g = handFull(full, full);
+    g.node(left);
+    g.frame();
+    g.pad(0);
+    g.frame();
+    assert.equal(g.pad(CIRCLE), CIRCLE, "a gather");
+    // Held on: a tap to the game, so FUComplete's hold doesn't gather behind the window.
+    g.frame();
+    assert.equal(g.pad(CIRCLE), CIRCLE);
+    for (let k = 0; k < 3; k++) {
+      g.frame();
+      assert.equal(g.pad(CIRCLE), 0, "held");
+    }
+    g.frame();
+    g.pad(0);
+    g.frame();
+    assert.equal(g.pad(CIRCLE), CIRCLE, "pressed again");
+    assert.equal(timer(g), 0);
+  }
+});
+
+/** A made-up game_task and EBOOT holding just what `prepareGather` looks for. */
+function findGather({ carveTest = true, carveSpot = true } = {}) {
+  const base = 0x09a00000;
+  const eboot = 0x08804000;
+  const spot = base + 0x200;
+  const jal = (to: number) => (0x0c000000 | ((to >>> 2) & 0x3ffffff)) >>> 0;
+  const put = (buf: Buffer, at: number, words: readonly number[]) =>
+    words.forEach((w, k) => buf.writeUInt32LE(w >>> 0, at + k * 4));
+  const game = Buffer.alloc(0xb00);
+  put(game, 0x40, HAND_GATHER_SIGNATURE);
+  put(game, 0x40 + 0x1c, [0x3c0208a6]);
+  put(game, 0x40 + 0x24, [jal(NODES_FN), 0x8c442c7c]);
+  put(game, 0x140, ZONE_TEST_SIGNATURE);
+  put(game, 0x200, USE_AT_SPOT_SIGNATURE);
+  put(game, 0x200 + 0x38, [jal(BLOCKED)]);
+  put(game, 0x200 + 0x4c, [jal(BLOCKED2)]);
+  put(game, 0x200 + 0x78, [jal(FINDER)]);
+  put(game, 0x200 + 0x148, [jal(eboot + 0x100)]);
+  if (carveTest) put(game, 0x500, [0x3c0208a6, 0x8c442c7c, jal(CARVE), 0x02402821, 0x3044ffff]);
+  // ○'s three calls and □'s, with the item's use after it.
+  put(game, 0xa00, [jal(spot), 0x00002821, jal(spot), 0x00002821, jal(spot), 0x24050001]);
+  put(game, 0xa40, [jal(spot), 0x24050002, 0, jal(USE)]);
+  // An ELF with one segment, at 0x54.
+  const boot = Buffer.alloc(0x354);
+  put(boot, 0, [0x464c457f]);
+  put(boot, 0x1c, [0x34]);
+  boot.writeUInt16LE(1, 0x2c);
+  put(boot, 0x34, [1, 0x54, eboot, eboot, 0x300, 0x300]);
+  // pouch_slot's offset in the save.
+  put(boot, 0x54 + 0x100 + 0x14, [0x3c010006, 0, 0x3421aea6]);
+  if (carveSpot) put(boot, 0x54 + 0x200, FIND_SPOT_SIGNATURE);
+  const found = prepareGather(boot, overlayOf(game, base));
+  assert.ok(typeof found !== "string", String(found));
+  return { ...found, carveSpotAt: eboot + 0x200 };
+}
+
+test("the disc's carve spot lookup is found for hold to carve, and noted when it isn't", () => {
+  const found = findGather();
+  assert.equal(found.externs.rf_gather_spot, found.carveSpotAt);
+  assert.equal(found.externs.rf_carve_kind, CARVE);
+  assert.equal(found.externs.rf_gather_pouch, POUCH);
+  assert.equal(found.calls.length, 3);
+  assert.deepEqual(found.notes, [
+    "A carve in reach comes first, as in the game.",
+    "Holding ○ keeps carving until the body has no carves left.",
+  ]);
+  const without = findGather({ carveSpot: false, carveTest: false });
+  assert.equal("rf_gather_spot" in without.externs, false);
+  assert.equal(without.calls.length, 3, "the rest still goes in");
+  assert.match(without.notes[0]!, /^Carving first isn't in/);
+  assert.match(without.notes[1]!, /^Holding ○ to keep carving isn't in/);
 });

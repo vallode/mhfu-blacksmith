@@ -166,7 +166,7 @@ static void spoils_sync(const u8 *hunter) {
   for (u32 k = 0; k < SPOILS_SPOTS; k++) {
     const u8 *spot = block + 4 + k * SPOILS_SPOT_BYTES;
     const u16 pointer = *(const u16 *)(spot + FORTUNE_SPOT_POINTER);
-    const u16 count = *(const u16 *)(spot + FORTUNE_SPOT_COUNT);
+    const u16 count = *(const u16 *)(spot + CARVE_SPOT_COUNT);
     spoils_t *s = &spoils_spot[k];
     if (s->pointer) {
       /*
