@@ -136,7 +136,9 @@ can stand in for them. On top:
   challenge, and a proof for an older one, or one the server never sent
   (a restart lost it), gets no answer, so the next HELLO tries again. When two
   logins on one MAC prove different hunters, both hear that their PPSSPPs
-  share a MAC. In PPSSPP's network chat, a proven hunter's messages carry
+  share a MAC. Each is only ever its own login's hunter, told apart by the
+  address its relay socket comes from; with both at one address there's no
+  telling, and it's the newer login's. In PPSSPP's network chat, a proven hunter's messages carry
   their Discord name in brackets (`[<discord>] <message>`, since PPSSPP cuts
   the chat nickname to 8 bytes). A game sends its entered buttons again every 2 s until it's
   answered: the same player entering a sequence that linked it, while the
@@ -363,10 +365,17 @@ the control port has logged in (one that opens first waits for its login, as
 stock does, and is dropped after 5 s), and a relay socket has 5 s to send its
 init.
 Connections are limited in all (`MAX_CONNS`, 4000), per address
-(`MAX_PER_IP`, 256: a LAN or a carrier NAT shares one) and relay sockets per
+(`MAX_PER_IP`, 256: a LAN or a carrier NAT shares one; an IPv6 address counts
+as its /64, which one subscriber holds) and relay sockets per
 player (`MAX_PER_MAC`, 20); the extra ones are closed and counted as
 `refused` in `/stats`. A PTP connect has 5 s to find a listener and be
 accepted, and a socket that stops reading is dropped past 1 MB of output.
+
+A control connection has 15 s to log in. Of its scans, 5 a second are answered at
+once (`SCANS_PER_SECOND`), and any more by a single answer within a second, as a
+scan is one byte in and every group and hall out. A player's link packets are
+answered 5 a second (`LINKS_PER_SECOND`), their hunts 60 (`HUNTS_PER_SECOND`), and
+any more let go unread and unlogged.
 
 ## Testing
 
