@@ -60,6 +60,7 @@ static void lose_pouch(u8 *hunter) {
     if (!w[k] || !w[k + 1]) w[k] = w[k + 1] = 0;
     else if (!(keeps_shots && is_shot(w[k]))) stash(w + k);
   }
+  if (rf_pouch_keep) rf_pouch_keep();
 }
 
 /* How many of `item` the pouch `p` of `slots` slots holds. */
@@ -335,6 +336,7 @@ static void light_pack(u8 *hunter) {
     stash(away);
     w[k + 1] = (u16)(w[k + 1] - (half - away[1]));
   }
+  if (w && rf_pouch_keep) rf_pouch_keep();
 }
 
 /* The Crag and Clust S of the pouch `p` of `slots` slots, gone. */
@@ -359,6 +361,12 @@ static void no_shots_seal(u8 *hunter) {
     if (!is_crag_clust(w[k])) continue;
     if (w[k + 1]) stash(w + k);
     else w[k] = 0;
+  }
+  if (w && rf_pouch_keep) {
+    /* Without what had no room, which the next frame drops: an abandoned
+     * quest gives that back in no slot. */
+    drop_spread(w, pouch_slots());
+    rf_pouch_keep();
   }
   u32 *flags = rapid_at ? 0 : rapid_flags(hunter);
   if (flags) {
