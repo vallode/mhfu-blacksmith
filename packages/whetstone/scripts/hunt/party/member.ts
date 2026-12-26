@@ -542,7 +542,11 @@ export class Member {
   /** Takes the one quest on the board. */
   async joinQuest(): Promise<void> {
     await this.stand({ ...BOARD, x: BOARD.x + (this.index - 2) * 60 });
-    await this.pressUntil("square", "quest board", async () => (await this.town()) === AT_BOARD);
+    // The board asks first: Join Posted Quest, or the Request Board.
+    await this.press("square", 1.5);
+    await this.pressUntil("cross", "quest board", async () => (await this.town()) === AT_BOARD, {
+      every: 1.5,
+    });
     await this.pressUntil("cross", "quest joined", () => this.hasQuest(), { every: 1.5 });
     await this.pressUntil("cross", "end of the board's talk", () => this.walking());
     this.log("joins the quest");

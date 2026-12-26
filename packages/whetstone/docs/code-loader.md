@@ -607,25 +607,33 @@ draw (`draw(scene)`), and a setting in the START menu's Whetstone entry. The
 scene is 20 layers of buckets of objects, farthest bucket first, and layer 5
 has the solid things that move. Before the draw, an object of the blob's takes
 the player's hunter's place in their bucket, and another goes last in the
-layer. The first only calls the hunter's own draw and keeps where the GE
+layer. The first calls the hunter's own draw and keeps where the GE
 commands it wrote are, so the hunter is drawn when and as they always are
 (what's see-through in front of them still blends over them). The last, with
 every monster in the depth buffer, writes the silhouette: the hunter's
-commands copied twice, without what sets light, fog, colour, blend, depth test
+commands copied once, without what sets light, fog, colour, blend, depth test
 and stencil.
 
-- The first copy marks where the hunter shows: the game's own depth test, no
-  colour or depth written, only the stencil (one bit; the game clears it each
-  frame and doesn't use it). Nothing is tinted there, even with another part
-  of the hunter far behind.
-- The second passes what's farther than the depth buffer and not marked, and
+- The hunter's own draw also marks where they show in the stencil (one bit;
+  the game clears it each frame and doesn't use it). From then to the end of
+  the layer the stencil clears the mark, so what's drawn over the hunter takes
+  it off. Nothing is tinted where they show, even with another part of the
+  hunter far behind.
+- What's see-through takes the mark off too, and doesn't cover them: a cloaked
+  monster, or a particle in that layer. When the commands between turn off
+  depth writes or the depth test, the hunter's are copied one more time first,
+  into the stencil alone, by the finished depth buffer.
+- The copy passes what's farther than the depth buffer and not marked, and
   marks it, so each pixel is blended once, however many of the hunter's
-  meshes cross it. It's blended by fixed amounts.
-- Both are one colour: the material's emissive colour is the silhouette's and
+  meshes cross it. It's blended by fixed amounts. Then the stencil goes off.
+- It's one colour: the material's emissive colour is the silhouette's and
   its others are black, with the update from vertex colours off, so no light
   or vertex colour comes into it. The texture function is BLEND with the same
   colour, so the texture only gives its alpha.
-- In the second the projection's depth term is scaled by
+- There's no test for whether anything hides the hunter, to skip the copy:
+  with the game's camera no wall with collision comes between it and them,
+  and what does (leaves, ledges, monsters) can't be told cheaply.
+- In the copy the projection's depth term is scaled by
   `depth / (depth - 60)`, which brings the hunter 60 units nearer for the test.
 - Then what it set goes back to the last the hunter's commands set it to, or
   the game's usual value.

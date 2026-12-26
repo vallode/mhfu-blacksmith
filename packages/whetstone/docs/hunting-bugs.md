@@ -160,6 +160,9 @@ quest's monster takes about a minute the first time and is kept as a savestate
 in the prepared folder. Compare two builds by preparing each. What it found is
 in [Frame rate](frame-rate.md#what-a-frame-costs).
 
+Waiting for the graphics chip counts as idle; builds from before "Less CPU use"
+show it as `GE wait`.
+
 It measures the PSP PPSSPP makes: below 30 game frames a second every device
 slows down. It can't tell what a frame costs the device itself; the draw
 batches and the JIT's recompiles are the nearest it has.
