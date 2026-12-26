@@ -71,7 +71,8 @@ import { hideHelmet } from "./patches/helmet.js";
 import { easyGathering } from "./patches/gather.js";
 import { damageNumbers } from "./patches/damage.js";
 import { patchElementMotion } from "./patches/element-motion.js";
-import { findMonsterBase, prepareElites } from "./patches/elite.js";
+import { findChase, patchHold } from "./patches/chase.js";
+import { CHASE_PROBLEM, findMonsterBase, prepareElites } from "./patches/elite.js";
 import { findSightGate } from "./patches/monster-sight.js";
 import {
   type CallGroup,
@@ -1058,6 +1059,7 @@ function prepareLoader(
   const eliteTails = prepareElites(plan, base);
   const aggressionTails = prepareAggressionPauses(plan, base);
   prepareSightGate(plan);
+  prepareChase(plan);
   addFixed(plan, "monsters");
   prepareCalmSmalls(plan, ai.calmChoices, cephalos);
   if (eliteTails || aggressionTails) plan.data.rf_motion_tails = encodeMotionTails();
@@ -1089,6 +1091,27 @@ function prepareSightGate(plan: LoaderPlan) {
   }
   Object.assign(plan.externs, found.externs);
   plan.sightCalls = [found.call];
+}
+
+/** Elites and the pact's Hunted following the hunter into other areas (`chase.ts`). */
+function prepareChase(plan: LoaderPlan) {
+  if (!plan.objects.some((o) => o.name === "chase.o")) return;
+  const { game, edits } = plan.context;
+  const found =
+    typeof plan.sites === "string"
+      ? plan.sites
+      : findChase(game.eboot!, plan.sites.segment, game.gameTask);
+  const missing = typeof found === "string";
+  if (plan.elites && (missing || plan.externs.rf_elite_chase !== 2)) {
+    plan.reports.push(notApplied("Elite monsters following you", CHASE_PROBLEM));
+  }
+  if (missing && plan.objects.some((o) => o.name === "pact.o")) {
+    plan.reports.push(notApplied("Hunted monsters following you", CHASE_PROBLEM));
+  }
+  if (typeof found === "string") return;
+  Object.assign(plan.externs, found.externs);
+  plan.chaseCalls = found.calls;
+  patchHold(edits.overlay(game.gameTask), game.gameTask, found.hold);
 }
 
 /** An empty plan: the runtime's objects, and the game's sites the features run on. */
@@ -1128,7 +1151,7 @@ function newLoaderPlan(context: StaticContext, reports: Report[]): LoaderPlan {
     ratioWanted: aspectFactor(settings["camera.aspect"]) !== 1 || hudSizes.length > 0,
     hudSizes,
     elites: false,
-    eliteCalls: [],
+    chaseCalls: [],
     sightCalls: [],
     aggressionIdle: false,
     calmSites: null,
@@ -1425,7 +1448,7 @@ function hitSite({ pactPart }: LoaderPlan, cut: LoaderCut): HitSite | undefined 
 
 /** Hook 8's calls in the order they're numbered, which is part of the disc. */
 function hookEightCalls(
-  { fixedParts, calmSites, eliteCalls, sightCalls, onlineParts, parts, rewardColors }: LoaderPlan,
+  { fixedParts, calmSites, chaseCalls, sightCalls, onlineParts, parts, rewardColors }: LoaderPlan,
   menuCalls: readonly CallGroup[],
   cut: LoaderCut,
   town: LoaderCall | null,
@@ -1444,9 +1467,9 @@ function hookEightCalls(
     { calls: (scent ?? dung)?.calls ?? [] },
     // calm-smalls.c knows its call by its target.
     { calls: calmSites?.calls ?? [] },
-    // roam.c knows its calls by their targets; elite.c shares op 06 and op 3F with it.
+    // roam.c knows its calls by their targets; chase.c shares op 06 and op 3F with it.
     { calls: roam?.calls ?? [] },
-    { calls: eliteCalls, share: "file" },
+    { calls: chaseCalls, share: "file" },
     // load-pacing.c knows its call by its target.
     { calls: loads?.calls ?? [] },
     // monsters.c knows its call by its target.

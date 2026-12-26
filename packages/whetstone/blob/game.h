@@ -246,7 +246,9 @@ enum {
  * don't build, no hit wakes it or gets a reaction, and it can't be killed
  */
 #define MONSTER_STATUS_PAUSE 0x4c0
+#define MONSTER_THINK 0x4b5         /* u8: the AI picks its next move the next frame */
 #define MONSTER_AWARE 0x4b9         /* u8: 1 once it has noticed hunters */
+#define MONSTER_AWARE_TIMER 0x4be   /* s16: frames it stays aware once it isn't engaged */
 #define MONSTER_RESUME_FLAGS 0x4c1  /* u8: a change of awareness keeps its two high bits */
 #define MONSTER_RATE 0x4b0          /* f32: its animations' speed, 1.0 as made; rage raises it */
 #define MONSTER_AI_ROOT 0x4c8
@@ -270,6 +272,8 @@ enum {
 #define AILMENT_ASLEEP 2            /* 1 is tranquilized */
 #define AILMENT_PARALYSED 4
 #define AILMENT_OUT 5
+/* s16: frames in an area before it answers a call to move on (op 29) */
+#define MONSTER_CALL_WAIT 0x54e
 /* s16: frames it stays in this area while aware; at 0 it leaves */
 #define MONSTER_AREA_TIMER 0x550
 /* s32 by hunter: at 9000 it stays engaged */
@@ -288,14 +292,25 @@ enum {
 #define MONSTER_ENRAGED 0x20
 #define MONSTER_SUSPICION 0x688     /* s32 by hunter: a hunter near it, while unaware */
 #define MONSTER_NEAR 0x6d8          /* u8: a bit per hunter */
+/*
+ * u8: Whetstone's own, no code of the game reads or writes it: FOLLOWS while it follows a hunter
+ * into another area, so the game doesn't pin it where it stands (src/patches/chase.ts, chase.h).
+ * FOLLOWS_NONE lifts that alone: aware of a hunter it can't follow, it goes about its own business.
+ */
+#define MONSTER_FOLLOWS 0x747
+#define FOLLOWS 2 /* neither is 1: the patched test compares it with MONSTER_AWARE ^ 1 */
+#define FOLLOWS_NONE 3
 #define MONSTER_SPEED_BONUS 0x769   /* u8: % added to its animation speed; moves set and clear it */
 
 /* game_task's species table (rf_em_chunks): EM_CHUNK_BYTES a species, by emID. */
 #define EM_CHUNK_BYTES 0x1d0
 #define EM_CHUNK_ZONES 0x10c   /* its hitzone tables */
 #define EM_CHUNK_ENGAGE 0x146  /* s16: frames it stays engaged without seeing the hunter */
+#define EM_CHUNK_AWARE 0x148   /* s16: frames it stays aware once it isn't engaged */
 #define EM_CHUNK_SET 0x14f     /* the species' stat set: 0 for small monsters */
 #define EM_CHUNK_DATA 0x158    /* the species' data in its overlay (movement table at +0x18) */
+/* In the species' data: op 3F's movement table, {s16 area, s16 count, entries} each, 0xFFFF last. */
+#define DATA_MOVES 0x18
 #define EM_CHUNK_WALKS 0x15c   /* its walks between areas, per map; 0 for one that only uses op 3F */
 #define EM_CHUNK_RAGE 0x1ac    /* the species' rage parameters, or 0: s16 threshold first */
 

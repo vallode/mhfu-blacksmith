@@ -39,6 +39,8 @@ INIT(monster_hp)
 INIT(pact)
 INIT(pact_vote)
 INIT(monsters)
+/* Where elite's calls of the AI's area ops were: before roam, which hooks them too. */
+INIT(chase)
 INIT(elite)
 INIT(aggression)
 INIT(calm_smalls)
