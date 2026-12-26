@@ -652,7 +652,7 @@ function startEntry(entry: number) {
   }
 }
 
-test("Take Out's box slot moves the window to its item, or a free slot", () => {
+test("Take Out's box slot moves the window to the pouch's first slot with it, or a free one", () => {
   const g = town(); // P 100 to 123, W 24 to 31 hold 224 to 231
   const take = (slot: number) => {
     g.cpu.setU32(MENU, 0x09f04000);
@@ -671,6 +671,22 @@ test("Take Out's box slot moves the window to its item, or a free slot", () => {
   g.setSlot(SAVE + 0x3428, 7, 104, 1);
   take(7);
   assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(0), "item 104 is in slot 4");
+  // The window past page 1, a free slot before it and in it: the pouch's first free
+  // one wins, as the game's own search of P then lands there.
+  take(5); // the window from 8 again
+  g.setSlot(W, 2, 0, 0); // slot 2, page 1: free
+  g.setSlot(POUCH, 1, 0, 0); // P's 1 is slot 9, free in the window
+  g.setSlot(SAVE + 0x3428, 8, 999, 1);
+  take(8);
+  assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(0), "item 999: the first free slot, 2");
+  // Two stacks of what a take tops up, the first outside the window: the pouch's
+  // first, not the window's.
+  take(5); // the window from 8 again
+  g.setSlot(W, 3, 224, 5); // slot 3, page 1
+  g.setSlot(SAVE + 0x3428, 9, 224, 2);
+  take(9);
+  assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(0), "item 224: the first stack, slot 3");
+  assert.deepEqual(g.slot(POUCH, 3), [224, 5], "the window holds the stack");
 });
 
 /** The game's sort called: `sort(menu, from_save)`. */

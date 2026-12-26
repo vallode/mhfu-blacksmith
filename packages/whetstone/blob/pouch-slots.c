@@ -38,9 +38,10 @@
  * number across pages (Items' Exchange, Combine's first ingredient), which a
  * moving window would give to another slot. What a shop sells, the town gives
  * or the Item Box's Take Out takes goes where the pouch has it or room:
- * lobby_task's calls to the game's room, has_free, (in the item panels)
- * count and Take Out's box slot check move the window to the item's slot,
- * or a free one, first. The game's sort of the pouch (SELECT on a list) sorts
+ * lobby_task's calls to the game's room and has_free, and Take Out's box
+ * slot check, move the window to the pouch's first slot with the item, or
+ * its first free one, before the game's own search of P. The game's sort of
+ * the pouch (SELECT on a list) sorts
  * every slot: lobby_task's and the EBOOT's calls to it sort them all first.
  * A count the town makes with the box's after it (the item panels' "Amount",
  * the smithy's materials, which `creatable` and Improve's check count, and a
@@ -393,21 +394,17 @@ static void resized(void) {
   had = (u8)n;
 }
 
-/* The slot holding `item` (0: an empty one), the window's first; or -1. */
+/* The pouch's first slot holding `item` (0: an empty one), or -1. */
 static s32 find(u32 item) {
-  const u16(*w)[2] = live(), (*p)[2] = saved();
-  for (u32 k = 0; k < POUCH_SLOTS; k++) {
-    if (p[k][0] == item) return (s32)(off + k);
-  }
   for (u32 k = 0; k < slots(); k++) {
-    if ((k < off || k >= off + POUCH_SLOTS) && w[k][0] == item) return (s32)k;
+    if (town_slot(k)[0] == item) return (s32)k;
   }
   return -1;
 }
 
 /*
- * Moves the window to where `item` is, or failing that to a free slot (`item` 0: only
- * that), unless it's in the window already: what the town asks about it (a shop's
+ * Moves the window to the pouch's first slot with `item` in it (0: the first free
+ * one), unless it's in the window already: what the town asks about it (a shop's
  * room, then its buy) sees all the slots.
  */
 static void seek(u32 item) {
