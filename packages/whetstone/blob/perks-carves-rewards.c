@@ -36,7 +36,6 @@ extern const u8 rf_perks_carves_species[] __attribute__((weak)); /* the pointer 
 
 /* A spot record (the game's), and its kind for a monster body or tail carve. */
 #define SPOT_POINTER 0x10
-#define SPOT_COUNT 0x12
 #define SPOT_KIND 0x14
 #define CARVE_SPOT 2
 
@@ -88,7 +87,7 @@ static int carves_rewards_call(struct rf_menu *m) {
       u32 more = species && trophy_covers(species);
       /* Efficient Carving (perks-starter.c): one more from a small monster. */
       if (species && small_species(species) && starter_has(ST_CARVING)) more++;
-      if (more) *(u16 *)(spot + SPOT_COUNT) = (u16)(*(const u16 *)(spot + SPOT_COUNT) + more);
+      if (more) *(u16 *)(spot + CARVE_SPOT_COUNT) = (u16)(*(const u16 *)(spot + CARVE_SPOT_COUNT) + more);
     }
   }
   const u32 *a = m->args;

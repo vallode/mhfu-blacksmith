@@ -299,12 +299,17 @@ hunter carries in both hands (Sootstone Ore, Powderstone, an egg), which the
 game then takes the hunter into the carry with. Once a point runs out, the
 last tool breaks, the pouch is full or a carried item came, the game doesn't see the gather's buttons (○, and □ for
 a tool) until they're let go, so the hunter gets up and doesn't get down
-again. On a FUComplete disc that also stops FUComplete's own hold to gather,
-which would otherwise go on at an empty point. It's blob code
-(`blob/gather.c`) with calls of the START menu's hook, so it goes in with the
-START menu entry; with a Guild perks kit and no tool carried, ○ uses the kit.
+again; a ○ pressed once the item has come still answers the pouch-full window,
+as a tap however long it's held. On a FUComplete disc that also stops
+FUComplete's own hold to gather, which would otherwise go on at an empty point.
+It's blob code (`blob/gather.c`) with calls of the START menu's hook, so it goes
+in with the START menu entry; with a Guild perks kit and no tool carried, ○ uses
+the kit.
 A carve in reach comes first, as in the game: there ○ carves, and a held
-gather stops once a carve comes into reach.
+gather stops once a carve comes into reach. Holding ○ through a carve carves
+again, from the first cut and without getting up, until that body has none left;
+a full pouch or an item carried in both hands stops it as it does a gather. It
+works crouched too.
 
 What it found (EU; `src/patches/gather.ts` and `blob/gather.c` have the
 details):
@@ -325,6 +330,14 @@ details):
   0x09A630C0) and turns the hand gather's end into another (0x09A9CBA4). It
   never asks the point, so it gathers on at an empty one. Hiding the button
   at the pad read once Whetstone's hold stops ends both.
+- A carve is action 74 standing, in the gather's update, or 96 crouched, in
+  one of its own (EU 0x09AA14C0), both with motion 0x1A3: 344 frames, cutting
+  from 68 and getting up from 294, at 2 a game frame standing (2.2 crouched),
+  the item 60 game frames in. High Speed Gathering skips a standing carve from
+  frame 100 to 224, and there a repeat's item comes after 40, before the hunter
+  gets up. Spots that aren't a monster's body or tail are actions 124 and 125,
+  with the hand gather's motion. What's left is the u16 at `+0x12` of the spot
+  that `find_spot` (EBOOT 0x0886CEA8) gives, 0xFF for one that never runs out.
 - With the pouch full, the item arrives in the game's swap window, not the
   pouch, and the gather's motion plays on behind it. A repeat then would
   start a gather while the window waits for ○, and its item would be lost.
