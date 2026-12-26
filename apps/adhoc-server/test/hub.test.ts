@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ALIVE_PACKET, Hub, type Link, withoutDatagrams } from "../src/hub.js";
+import {
+  ALIVE_PACKET,
+  Hub,
+  type Link,
+  withoutDatagrams,
+  LOGIN_LIMIT_MS,
+  SCANS_PER_SECOND,
+} from "../src/hub.js";
 import {
   ghostPacket,
   identityPacket,
@@ -2371,4 +2378,131 @@ test("each login is counted for the day, by MAC and nickname", () => {
     ["020000000001", "P1"],
     ["020000000002", "P2"],
   ]);
+});
+
+/** How many scans' ends are in what a control link got: groups and names have no byte 5 here. */
+const scansDone = (link: FakeLink) => link.take().filter((b) => b === OPCODE_SCAN_COMPLETE).length;
+
+test("scans past SCANS_PER_SECOND are answered once between them, at the next sweep", () => {
+  let now = 1000;
+  const hub = new Hub({ flushMs: 0, now: () => now });
+  const [ctl] = logIn(hub, 1);
+  hub.data(ctl, new Uint8Array(1000).fill(OPCODE_SCAN));
+  assert.equal(scansDone(ctl), SCANS_PER_SECOND);
+  assert.equal(ctl.closedWith, undefined);
+  hub.sweep();
+  assert.equal(scansDone(ctl), 1, "the one owed");
+  hub.sweep();
+  assert.equal(scansDone(ctl), 0, "only once");
+  // The next second is its own, and another player's scans never count.
+  now = 2000;
+  hub.data(ctl, Uint8Array.of(OPCODE_SCAN));
+  assert.equal(scansDone(ctl), 1);
+  hub.sweep();
+  assert.equal(scansDone(ctl), 0, "within the limit: none owed");
+  hub.data(ctl, new Uint8Array(10).fill(OPCODE_SCAN));
+  const [other] = logIn(hub, 2);
+  hub.data(other, Uint8Array.of(OPCODE_SCAN));
+  assert.equal(scansDone(other), 1);
+});
+
+test("a scan owed is let go once its player joins a group", () => {
+  const hub = new Hub({ flushMs: 0, now: () => 1000 });
+  const [ctl] = logIn(hub, 1);
+  hub.data(ctl, new Uint8Array(SCANS_PER_SECOND + 1).fill(OPCODE_SCAN));
+  hub.data(ctl, connect("HALL01"));
+  ctl.take();
+  hub.sweep();
+  assert.equal(ctl.take().length, 0);
+});
+
+test("a scan owed is answered by the process that takes over", () => {
+  const now = () => 1000;
+  const old = new Hub({ flushMs: 0, now });
+  const [ctl] = logIn(old, 1);
+  old.data(ctl, new Uint8Array(SCANS_PER_SECOND + 1).fill(OPCODE_SCAN));
+  ctl.take();
+  const { state, links } = old.handOver();
+  const next = new Hub({ flushMs: 0, now });
+  next.takeOver(structuredClone(state), links);
+  next.sweep();
+  assert.equal(scansDone(ctl), 1);
+});
+
+test("sweep: a control connection that doesn't log in goes after LOGIN_LIMIT_MS, whatever it sends", () => {
+  let now = 0;
+  const hub = new Hub({ flushMs: 0, now: () => now });
+  const open = () => {
+    const link = new FakeLink();
+    hub.open("ctl", link);
+    return link;
+  };
+  const silent = open();
+  const slow = open();
+  const player = open();
+  const packet = login(mac(1), "P1");
+  now = LOGIN_LIMIT_MS - 1;
+  hub.data(slow, packet.subarray(0, 50)); // the start of a login: still no login
+  hub.data(player, packet);
+  hub.sweep();
+  assert.ok([silent, slow, player].every((l) => l.closedWith === undefined));
+  now = LOGIN_LIMIT_MS;
+  hub.sweep();
+  assert.equal(silent.closedWith, "no login");
+  assert.equal(slow.closedWith, "no login");
+  assert.equal(player.closedWith, undefined);
+});
+
+test("an IPv6 /64 is one address to the connection limit, across a handover too", () => {
+  const limits = { conns: 100, perIp: 2, perMac: 20 };
+  const at = (hub: Hub, ip: string) => {
+    const link = new FakeLink();
+    link.ip = ip;
+    hub.open("ctl", link);
+    return link;
+  };
+  const refused = (link: FakeLink) => link.closedWith === "too many connections";
+  const hub = new Hub({ flushMs: 0, limits });
+  const first = at(hub, "2001:db8:1:2::1");
+  assert.equal(refused(at(hub, "2001:db8:1:2:aaaa:bbbb:cccc:dddd")), false);
+  assert.equal(refused(at(hub, "2001:db8:1:2::3")), true);
+  assert.equal(refused(at(hub, "2001:db8:1:3::1")), false, "another /64");
+  hub.closed(first);
+  assert.equal(refused(at(hub, "2001:db8:1:2::4")), false, "a closed one frees its place");
+  // IPv4 on a dual-stack socket is told apart by its whole address.
+  for (const ip of ["::ffff:1.1.1.1", "::ffff:1.1.1.1", "::ffff:1.1.1.2"])
+    assert.equal(refused(at(hub, ip)), false);
+  assert.equal(refused(at(hub, "::ffff:1.1.1.1")), true);
+
+  const { state, links } = hub.handOver();
+  const next = new Hub({ flushMs: 0, limits });
+  next.takeOver(structuredClone(state), links);
+  assert.equal(refused(at(next, "2001:db8:1:2::5")), true);
+  next.closed(links[0]!); // one of its two
+  assert.equal(refused(at(next, "2001:db8:1:2::5")), false);
+});
+
+test("an IPv6 /64 is one address to the limit on held sockets, across a handover too", () => {
+  const timers: (() => void)[] = [];
+  const setTimer = (fn: () => void) => timers.push(fn);
+  const make = () => new Hub({ flushMs: 0, now: () => 0, setTimer, clearTimer() {} });
+  const hub = make();
+  /** A relay socket with no login, past its init limit: held, or dropped. */
+  const hold = (on: Hub, n: number, ip: string) => {
+    const link = from(on, "po", ip, init(INIT_PDP, mac(n), 20100));
+    timers.pop()!();
+    return link;
+  };
+  const first = hold(hub, 1, "2001:db8:1:2::1");
+  for (let n = 2; n <= 64; n++)
+    assert.equal(hold(hub, n, `2001:db8:1:2::${n.toString(16)}`).closedWith, undefined);
+  assert.equal(hold(hub, 65, "2001:db8:1:2::ffff").closedWith, "not logged in");
+  assert.equal(hold(hub, 66, "2001:db8:1:3::1").closedWith, undefined, "another /64");
+  hub.closed(first);
+  assert.equal(hold(hub, 67, "2001:db8:1:2::ffff").closedWith, undefined);
+
+  const { state, links } = hub.handOver();
+  const next = make();
+  next.takeOver(structuredClone(state), links);
+  assert.equal(hold(next, 68, "2001:db8:1:2::ffff").closedWith, "not logged in");
 });
