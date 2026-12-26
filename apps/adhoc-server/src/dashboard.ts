@@ -233,6 +233,7 @@ tbody tr.who{cursor:pointer}
     <div class="fill">
       <ul class="stats">
         <li><span class="name">Connections</span><b id="t-conns"><span class="skel" style="width:3.6rem" aria-hidden="true"></span></b><span class="sub" id="t-conns-sub"><span class="skel" style="width:22rem" aria-hidden="true"></span></span></li>
+        <li><span class="name">Average ping</span><b id="t-ping"><span class="skel" style="width:4.8rem" aria-hidden="true"></span></b><span class="sub" id="t-ping-sub"><span class="skel" style="width:18rem" aria-hidden="true"></span></span></li>
         <li><span class="name">Logins, last hour</span><b id="t-logins"><span class="skel" style="width:3.6rem" aria-hidden="true"></span></b><span class="sub" id="t-logins-sub"><span class="skel" style="width:10rem" aria-hidden="true"></span></span></li>
         <li id="row-errors"><span class="name">Errors, 24 hours</span><b id="t-errors"><span class="skel" style="width:3.6rem" aria-hidden="true"></span></b><span class="sub" id="t-errors-sub"><span class="skel" style="width:15rem" aria-hidden="true"></span></span></li>
         <li><span class="name">CPU, of one core</span><b id="t-cpu"><span class="skel" style="width:4.8rem" aria-hidden="true"></span></b><span class="sub" id="t-cpu-sub"><span class="skel" style="width:18rem" aria-hidden="true"></span></span></li>
@@ -655,6 +656,10 @@ tbody tr.who{cursor:pointer}
       var refused = state.recent.reduce(function (n, x) { return n + x.refused; }, 0);
       set("t-conns-sub", refused ? int(refused) + " refused in 10 minutes" : "none refused in 10 minutes");
       var mean = function (k) { return state.recent.reduce(function (n, x) { return n + x[k]; }, 0) / state.recent.length; };
+      // Not known with nobody online, or before the server's first reading.
+      var pings = state.recent.filter(function (x) { return x.ping !== undefined; });
+      set("t-ping", s.ping === undefined ? "\u2013" : ms(s.ping));
+      set("t-ping-sub", pings.length ? "10-minute mean " + ms(pings.reduce(function (n, x) { return n + x.ping; }, 0) / pings.length) : "no readings in 10 minutes");
       set("t-cpu", pct(s.cpu));
       set("t-cpu-sub", "10-minute mean " + pct(mean("cpu")));
       set("t-mem", bytes(s.rss));

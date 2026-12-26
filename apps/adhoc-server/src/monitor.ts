@@ -34,6 +34,8 @@ export interface Reading {
   lagMs?: number;
   /** Its mean delay since then, in ms. */
   lagMeanMs?: number;
+  /** The players' average round trip as last read, in ms; undefined with nobody online, or not known. */
+  pingMs?: number;
 }
 
 export interface Sample {
@@ -57,6 +59,8 @@ export interface Sample {
   lag: number;
   /** Its mean delay, in ms: how long one usually waits. Not there in samples from before it was kept. */
   lagMean?: number;
+  /** The players' average round trip, in ms, when known. Only in one-second samples: a fold leaves it out. */
+  ping?: number;
   /** Caught errors (Hub.failed), logins and logouts in the span. */
   errors: number;
   logins: number;
@@ -214,6 +218,7 @@ export class Monitor {
       rss: now.rss,
       lag: now.lagMs ?? 0,
       ...(now.lagMeanMs === undefined ? {} : { lagMean: now.lagMeanMs }),
+      ...(now.pingMs === undefined ? {} : { ping: now.pingMs }),
       errors: since("errors"),
       logins: since("logins"),
       logouts: since("logouts"),
@@ -257,7 +262,7 @@ export class Monitor {
  */
 export function fold(samples: Sample[], unit = MINUTE_MS): Sample {
   const max = (key: keyof Sample) => Math.max(...samples.map((s) => s[key] ?? 0));
-  const mean = (key: Exclude<keyof Sample, "lagMean">) =>
+  const mean = (key: Exclude<keyof Sample, "lagMean" | "ping">) =>
     samples.reduce((n, s) => n + s[key], 0) / samples.length;
   const sum = (key: keyof Sample) => samples.reduce((n, s) => n + (s[key] ?? 0), 0);
   const means = samples.flatMap((s) => s.lagMean ?? []);
