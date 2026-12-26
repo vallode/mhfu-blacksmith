@@ -738,6 +738,23 @@ static u32 entry_needs_item(u32 idx, u32 item) {
   return sum;
 }
 
+/*
+ * For other features (requests.c): as a material's need less its have above,
+ * but summed from the entries, as mats[] belongs to the screen and to the
+ * quest's tracker, which matches it to what it had by place.
+ */
+u32 rf_wishlist_needs(u16 item) {
+  if (!save || !item || item >= MAX_ITEMS) return 0;
+  const u32 n = entry_count();
+  u32 need = 0;
+  for (u32 i = 0; i < n; i++) need += entry_needs_item(i, item);
+  if (!need) return 0;
+  if (need > 9999) need = 9999;
+  count_inventory(rf_game_task_loaded()); /* counts are made afresh wherever they're read */
+  const u32 have = have_total(item);
+  return need > have ? need - have : 0;
+}
+
 /* --- Full-screen Wishlist UI (Smithy 4th bar, Village START Page 3, Quest START Page 3). --- */
 enum { SRC_NONE = 0, SRC_SMITHY = 1, SRC_TOWN = 2, SRC_QUEST = 3 };
 enum { TAB_ITEMS = 0, TAB_MATS = 1 };

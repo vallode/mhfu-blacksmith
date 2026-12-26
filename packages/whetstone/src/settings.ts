@@ -1102,6 +1102,14 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "hall.requests",
+    section: "Guild Hall",
+    label: "Request Board",
+    help: "The Gathering Hall's quest board posts five optional village and Guild requests — under-hunted large monsters, small monster culls, map fieldwork and surplus Item Box deliveries — paying Zenny and crates of ores, bugs and hunt supplies. Progress tracks passively on any cleared quest and can be read from START's third page; completed slips hold their slot until claimed at the Gathering Hall board, then refill on the next round.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "smithy.weaponTree",
     section: "Smithy menus",
     label: "Weapon tree",
