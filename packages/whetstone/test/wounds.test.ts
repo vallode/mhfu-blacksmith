@@ -19,6 +19,8 @@ const HIT = 0x09a12100;
 const MANAGER = 0x09c10f20;
 const MONSTER = 0x090bdfd0;
 const OTHER = 0x090c5940;
+/** Whether this console runs the monster. */
+const CONTROLLED = 0x6db;
 const OTHER_HUNTER = 0x090b9000;
 const COMRADE = 0x090ba000; // a Felyne Comrade's unit: its type 12
 const TABLE = 0x09a13000; // the monster's object table
@@ -177,6 +179,7 @@ function quest({ mesh = true, pad = 0 } = {}) {
     cpu.setU32(m, TABLE);
     cpu.setU32(MANAGER + 0x1220, m);
     cpu.setU16(m + 0x4c2, mode);
+    cpu.setU8(m + CONTROLLED, 1);
     cpu.setU16(m + 0x2e4, 1000);
     cpu.setU32(m + 0x1e8, EM);
     cpu.setU32(m + 0x190, JOINTS);
@@ -354,28 +357,39 @@ test("the payback stops at the game's cap of 4000", () => {
   assert.equal(q.damage(1), 4000);
 });
 
-test("a burst whose last hit wasn't this hunter's deals nothing here, but closes the wound", () => {
+test("online, the console that runs the monster pays the burst for another hunter's hit", () => {
   const q = quest();
   q.flinch(1, 3);
-  q.hit(1);
-  q.hit(1, OTHER_HUNTER); // another hunter's, last
+  q.hit(1, OTHER_HUNTER);
   q.frame(1);
-  assert.equal(q.damage(1), 0);
-  assert.equal(q.counter(1), THRESHOLD);
-  q.wait(20);
-  assert.equal(q.woundAt(), null);
+  assert.equal(q.damage(1), Math.round(THRESHOLD / DEFENSE));
+  // Run by another console: its health is theirs to take, so the wound only closes.
+  const away = quest();
+  away.flinch(1, 3);
+  away.hit(1);
+  away.cpu.setU8(MONSTER + CONTROLLED, 0);
+  away.frame(1);
+  assert.equal(away.damage(1), 0);
+  assert.equal(away.counter(1), THRESHOLD);
+  away.wait(20);
+  assert.equal(away.woundAt(), null);
 });
 
-test("a hit with no hunter, a Comrade's or a monster's leaves the last hunter's hit the last", () => {
+test("a burst on a part no hunter has hit deals nothing: a Comrade's, a monster's or no one's hits", () => {
   for (const unit of [0, COMRADE, OTHER]) {
-    const q = quest();
-    q.cpu.setU8(COMRADE + 0x1e8, 12);
-    q.cpu.setU8(OTHER + 0x1e9, 1); // a monster's kind
-    q.flinch(1, 3);
-    q.hit(1);
-    q.hit(1, unit);
-    q.frame(1);
-    assert.equal(q.damage(1), Math.round(THRESHOLD / DEFENSE), `after ${unit.toString(16)}`);
+    for (const [before, dealt] of [
+      [true, Math.round(THRESHOLD / DEFENSE)],
+      [false, 0],
+    ] as const) {
+      const q = quest();
+      q.cpu.setU8(COMRADE + 0x1e8, 12);
+      q.cpu.setU8(OTHER + 0x1e9, 1); // a monster's kind
+      q.flinch(1, 3);
+      if (before) q.hit(1);
+      q.hit(1, unit);
+      q.frame(1);
+      assert.equal(q.damage(1), dealt, `${unit.toString(16)}, a hunter's before: ${before}`);
+    }
   }
 });
 
@@ -390,21 +404,36 @@ test("a hit with no hitbox, on a part past 7, or on another monster changes noth
   assert.equal(q.damage(1), 400);
 });
 
-test("this hunter's hits on the open wound do 15% more, with no flinch closer", () => {
+test("on a hit another console takes, the open wound's extra is worked out and nothing written", () => {
+  const q = quest();
+  q.flinch(1, 3);
+  const added = (part: number, hunter = HUNTER) => {
+    q.cpu.setU16(HIT + 0x46, part);
+    [MONSTER, 0, hunter, HIT + 0x40, 0, 100, 0].forEach((v, k) => q.cpu.setU32(HIT + k * 4, v));
+    return q.cpu.call(q.symbol("rf_wound_added"), [HIT]);
+  };
+  const before = q.damage(1);
+  assert.equal(added(1), 15);
+  assert.equal(added(2), 0, "another part");
+  assert.equal(added(1, 0), 0, "no hunter's");
+  assert.equal(q.damage(1), before);
+});
+
+test("hunters' hits on the open wound do 15% more, with no flinch closer", () => {
   const q = quest();
   q.hit(1, HUNTER, MONSTER, 100);
   assert.equal(q.damage(1), 0, "no wound yet: nothing more");
   q.flinch(1, 3);
   q.hit(0, HUNTER, MONSTER, 100);
   assert.equal(q.damage(0), 0, "another part: nothing more");
-  q.hit(1, OTHER_HUNTER, MONSTER, 100);
-  assert.equal(q.damage(1), 0, "another hunter's: their own game adds theirs");
   q.hit(1, HUNTER, MONSTER, 0);
   assert.equal(q.damage(1), 0, "a hit of no damage: nothing");
   q.hit(1, HUNTER, MONSTER, 100);
   // 15 more before defense: 11 after it (11.25), paid back on the counter.
   assert.equal(q.damage(1), 15);
   assert.equal(q.counter(1), THRESHOLD + 11);
+  q.hit(1, OTHER_HUNTER, MONSTER, 100);
+  assert.equal(q.damage(1), 30, "another hunter's too: only this console's hits reach its health");
 });
 
 test("a wound heals after a minute, fading, longer on a part slow to flinch", () => {

@@ -1723,10 +1723,13 @@ const RANDOMIZER_OPTIONS: readonly OptionDef[] = [
 export const NOT_OFFERED: ReadonlySet<keyof WhetstoneSettings> = new Set([
   "online.play",
   "online.villageHunters",
+  "hunter.wideArea",
   // It lists the game's own drops, rewards and shops, not a shuffle's.
   "monsterList.items",
   // Its web app assembles discs from the original and new bytes only.
   "boot.fastLoads",
+  // Community locale bundles are built and served by Whetstone's web app only.
+  "mods.language",
 ]);
 
 /**

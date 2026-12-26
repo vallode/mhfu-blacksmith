@@ -536,7 +536,7 @@ static void draw_items(void) {
   put(">");
   print(LIST_X + LIST_W - 18, CATEGORY_Y, reading ? GREY : YELLOW);
   put(name);
-  print(LIST_X + (LIST_W - 2 - (s32)rf_length(name) * COL) / 2, CATEGORY_Y, PEACH);
+  print(LIST_X + (LIST_W - 2 - (s32)rf_columns(name) * COL) / 2, CATEGORY_Y, PEACH);
 
   if (at < list_top) list_top = at;
   if (at >= list_top + ITEM_ROWS) list_top = at - ITEM_ROWS + 1;
@@ -802,7 +802,7 @@ static void draw_page_tabs(void) {
   u32 from = 0, count = 0;
   for (;; from++) {
     for (width = 0, count = 0; from + count < tab_count; count++) {
-      const s32 w = (s32)rf_length(names[from + count]) * COL;
+      const s32 w = (s32)rf_columns(names[from + count]) * COL;
       if (width + w + (s32)count * TAB_GAP > TABS_W) break;
       width += w;
     }
@@ -854,7 +854,7 @@ static void draw_list(struct rf_menu *m) {
   printer[PRINTER_GLYPH_W] = gw, printer[PRINTER_GLYPH_H] = gh, printer[PRINTER_COLOUR] = colour;
 }
 
-static const char help[] = "Every item, and where to find it.";
+static const char *const help = "Every item, and where to find it.";
 
 static void menu(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;

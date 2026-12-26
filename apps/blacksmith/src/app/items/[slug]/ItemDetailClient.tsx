@@ -496,7 +496,7 @@ function Gifts({
   const t = useT();
   const tg = t.items.gifts;
   const game = useGameText();
-  const monsters = useAllMonsters();
+  const { monsters } = useAllMonsters();
   const link = (id: number): LinkedName => {
     const quest = quests?.get(id);
     return quest

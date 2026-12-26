@@ -235,6 +235,23 @@ function readBody(req: http.IncomingMessage, max: number): Promise<string | unde
 /** A connection that won't read what it's sent is dropped past this much. */
 const OUT_LIMIT = 1 << 20;
 /**
+ * How the kernel looks after a connection that says nothing: a probe each
+ * `initialDelay`, which also keeps a home router's entry for an idle relay
+ * socket, and once one goes unanswered, one each `interval` until `count` have.
+ * That has to outlast the hub's own patience (hub.ts, CTL_IDLE_MS), which is
+ * what ends a silent player's session: by default Node sends ten a second
+ * apart, which cut a hunter whose network stalled off after 40 s.
+ */
+export const KEEP_ALIVE = { initialDelay: 30_000, interval: 15_000, count: 14 };
+
+/** `KEEP_ALIVE` on a socket. An older Node, and @types/node, know only the first two. */
+function keepAlive(socket: net.Socket): void {
+  const { initialDelay, interval, count } = KEEP_ALIVE;
+  const all = [true, initialDelay, interval, count] as unknown as [boolean, number];
+  socket.setKeepAlive(...all);
+}
+
+/**
  * A handover waits this long for what connections were sent to leave this
  * process: at once, but for one that has stopped reading, which is dropped.
  */
@@ -470,6 +487,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
   };
   /** Feeds the hub what a connection it knows as `link` reads. */
   const wire = (socket: net.Socket, link: Link) => {
+    keepAlive(socket); // one handed over too: an older release may have set it otherwise
     socket.on("data", (chunk) => hub.data(link, chunk));
     let error: NodeJS.ErrnoException | undefined;
     socket.on("error", (e) => (error ??= e));
@@ -480,7 +498,6 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
   };
   const accept = (kind: "ctl" | "po") => (socket: net.Socket) => {
     socket.setNoDelay(true);
-    socket.setKeepAlive(true, 30_000);
     const link = linkOf(socket);
     hub.open(kind, link);
     wire(socket, link);

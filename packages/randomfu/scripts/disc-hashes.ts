@@ -44,7 +44,7 @@ const SECTOR = 2048;
 const DEFAULTS = "whetstone: defaults";
 /** How the logs word a feature, or a part of one, that was left out. */
 const LEFT_OUT =
-  /(isn't|aren't) (in(:| this image| on this image)|shown:|shortened:|quicker:|marked:|counted:)|cue doesn't show|^\s*Left out: |The quest card keeps /;
+  /(isn't|aren't) (in(:| this image| on this image)|shown:|shortened:|quicker:|marked:|counted:)|cue doesn't show|^\s*(Left out|Not on this disc|Left as the game has them, as their code doesn't match): |The quest card keeps |: not (applied|turned off)\b|^\s*Resting moves the village on is not applied|^\s*Cephalos still come at you while|^\s*The Item Box's Combine makes one at a time/;
 /** A FUComplete disc's words that its loader rewrites as the code loads (whetstone's fucomplete.ts). */
 const FUC_CLASH = /FUComplete rewrites words this disc changed/;
 /** The cases `--fit` makes: the defaults, and with `--all` the fullest discs. */

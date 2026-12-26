@@ -234,19 +234,19 @@ static void clean_hit(u8 *arg) {
 }
 
 /*
- * No Flash and No Traps: one fewer of them in the hunter's pouch than the
+ * No Flash and No Traps: one fewer of them in the live pouch than the
  * frame before is one thrown or set, and ends the quest as Unseen does.
+ * Every use takes the hunter's item in use (HUNTER_TOOL) from the pouch
+ * (EU 0x09AA2074 and its like); a Melynx's steal, one thrown away for a
+ * find and one handed over take another way and don't count.
  */
-static void watch_items(u8 *q, u8 *hunter) {
-  /* The game uses up the hunter's copy alone: it matches the save's only until the first item goes. */
-  const u16 *live = item_seen[0] < 0 ? live_pouch(hunter) : (const u16 *)(hunter + HUNTER_POUCH);
-  if (!live) return;
+static void watch_items(const u8 *hunter) {
   int flashed = 0, trapped = 0;
   for (u32 k = 0; k < FLASH_ITEMS + TRAP_ITEMS; k++) {
     const u32 id = k < FLASH_ITEMS ? flash_items[k] : trap_items[k - FLASH_ITEMS];
-    const s32 now = (s32)held_in(live, id);
+    const s32 now = (s32)held_in(live_pouch(), pouch_slots(), id);
     /* Each item on its own: one gained the same frame doesn't hide one used. */
-    if (item_seen[k] >= 0 && now < item_seen[k]) {
+    if (item_seen[k] >= 0 && now < item_seen[k] && *(const u16 *)(hunter + HUNTER_TOOL) == id) {
       if (k < FLASH_ITEMS) flashed = no_flash;
       else trapped = no_traps;
     }

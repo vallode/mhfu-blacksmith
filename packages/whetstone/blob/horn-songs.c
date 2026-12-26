@@ -130,7 +130,7 @@ static const char *const tints[COLOURS] = {"~C00", "~C00", "~C16", "~C22",
 #define NOTE_H 12
 #define NOTE_ALPHA 0xff
 
-static const char title[] = "~C05Songs~C00";
+static const char *const title = "~C05Songs~C00";
 
 /* The note's number on this horn, 1 to 3, or 0 if it doesn't have it. */
 static u32 number(const u8 *set, u32 colour) {
@@ -177,7 +177,7 @@ static u32 row(char *out, const struct listing *l, const u8 *set, u32 at, u32 nu
   for (; columns < at; columns++) *p++ = ' ';
   const char *name = l->effect < EFFECTS ? effects[l->effect] : "?";
   *rf_copy(rf_copy(p, "~C00"), name) = 0;
-  return columns + rf_length(name);
+  return columns + rf_columns(name);
 }
 
 /* A song's notes as the staff's sprites, from (x, y). */
@@ -216,7 +216,7 @@ static void draw(u8 *hud) {
   if (mode == NOTES_DRAWN) at++; /* a sprite fills its two columns: a space before the effect */
 
   static char rows[MAX_ROWS][ROW_BYTES];
-  u32 widest = 5; /* the title's */
+  u32 widest = rf_columns(title);
   for (u32 k = 0; k < count; k++) {
     const u32 columns = row(rows[k], &listed[k], set, at, mode == NUMBERS);
     if (columns > widest) widest = columns;

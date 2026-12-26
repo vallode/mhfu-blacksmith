@@ -3,19 +3,20 @@
  * worked out from the save and the tables alone, not from the blob's answers,
  * so a mistake in the blob shows as a model that isn't the one expected.
  */
+import { AT } from "../layout.js";
 import type { Psp } from "../psp.js";
 
 export const PARTS = ["legs", "head", "chest", "arms", "waist"] as const;
 export type Part = (typeof PARTS)[number];
 
 const ROW = 40;
-/** Each part's table: where it is on EU, and its rows (docs/items.md, "Wardrobe"). */
+/** Each part's table: where it is, and its rows (docs/items.md, "Wardrobe"). */
 const TABLES: Record<Part, { at: number; rows: number }> = {
-  legs: { at: 0x08973834, rows: 420 },
-  head: { at: 0x08963254, rows: 436 },
-  chest: { at: 0x08967674, rows: 420 },
-  arms: { at: 0x0896b814, rows: 411 },
-  waist: { at: 0x0896f84c, rows: 409 },
+  legs: { at: AT.legs, rows: 420 },
+  head: { at: AT.head, rows: 436 },
+  chest: { at: AT.chest, rows: 420 },
+  arms: { at: AT.arms, rows: 411 },
+  waist: { at: AT.waist, rows: 409 },
 };
 /** A model's file is this plus its number: men's, then women's. */
 const FILE_BASE: Record<Part, [number, number]> = {
@@ -45,12 +46,12 @@ export interface Armory {
 
 const MELEE = 5;
 const WEAPONS: Record<number, { at: number; row: number; rows: number }> = {
-  [MELEE]: { at: 0x08959fcc, row: 24, rows: 1150 },
-  [RANGED]: { at: 0x08960b9c, row: 28, rows: 354 },
+  [MELEE]: { at: AT.melee, row: 24, rows: 1150 },
+  [RANGED]: { at: AT.ranged, row: 28, rows: 354 },
 };
 /** Each weapon model's type, a byte: what the game takes its motions from. */
-const MODEL_TYPES = { at: 0x08978488, models: 553 };
-const WEAPON_FILE = 3408;
+const MODEL_TYPES = { at: AT.modelTypes, models: 553 };
+const WEAPON_FILE = AT.weaponFile;
 const TYPES = [
   "Great Sword",
   "Heavy Bowgun",

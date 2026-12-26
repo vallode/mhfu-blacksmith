@@ -600,6 +600,7 @@ function play(
       const next = d.watch(LINE);
       if (!next.lines) break;
       assert.ok(after.length < 2, "two lines at most after the result");
+      assert.ok(!next.voices.includes(2), "the loser grumbles once");
       after.push({ lines: next.lines, shouts: [...next.shouts] });
     }
     return { won, seen, after };
@@ -766,7 +767,7 @@ test("chef cook-off: a win finds a rare part of a recent hunt's monster in the d
   assert.match(
     after[0]!.lines,
     new RegExp(
-      `Something crunched in my dish, nya\\.\\.\\.\nA Part ${RARE}\\? From one of your hunts!`,
+      `Something crunched in my dish, nya\\.\\.\\.\nPart ${RARE}\\? From one of your hunts!`,
     ),
   );
   assert.match(after[1]!.lines, new RegExp(`Part ${RARE} sent to the Item Box!`));

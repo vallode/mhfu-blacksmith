@@ -17,6 +17,7 @@ import {
   type UndoMeta,
 } from "./disc/undo.js";
 import { checkDisc, loadGame, type DiscCheck, type GameData } from "./game/load.js";
+import { LOCALE_INFO } from "./locale.js";
 import { applyMods, type ModsResult, type TestingOptions } from "./mods.js";
 import { reportLogLine } from "./report.js";
 import {
@@ -122,6 +123,10 @@ export async function runWhetstone(
 
   const edits = new Edits(game);
   const { dryRun, ...testing } = options;
+  const language = settings["mods.language"];
+  if (language !== "en") {
+    log(`Language: ${LOCALE_INFO[language].nativeName} (${language}).`);
+  }
   const result = applyMods(game, edits, settings, testing);
   // Testing options that only show once applied (the loader can be skipped).
   for (const line of result.testing) log(line);

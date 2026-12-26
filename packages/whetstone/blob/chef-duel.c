@@ -910,9 +910,8 @@ static void result(void) {
   const u32 part = won && ((u32)rf_duel_test || !rnd(FIND_CHANCE)) ? find_part() : 0;
   if (part) {
     l = line(ME, "WHAT'S THIS?");
-    l->motion[ME] = MO_ANSWER;
     l->voice = MEOW, l->volume = VOICE_VOLUME;
-    add(l, "Something crunched in my dish, nya...\nA ");
+    add(l, "Something crunched in my dish, nya...\n");
     add_part(l, part);
     add(l, "? From one of your hunts!");
     l = line(KITCHEN, 0);
@@ -1610,8 +1609,8 @@ static void read_line(void) {
   if (line_frames == l->delay) slam(l);
   line_frames++;
   if (line_frames <= l->delay) return;
-  /* The loser's grumble, as the result is read out. */
-  if (victor >= 0 && l->speaker == KITCHEN && line_frames == 20) {
+  /* The loser's grumble, as the result is read out (not at the line of a part found after it). */
+  if (victor >= 0 && l->speaker == KITCHEN && l->motion[loser] && line_frames == 20) {
     voice(GRUMBLE, VOICE_VOLUME, chefs[loser].actor);
   }
   const u32 wait = l->delay + (l->shout ? SHOUT_CALLS : 0);
@@ -1690,12 +1689,12 @@ static u32 board_row(u32 row) {
   return row < COOK_OFF_SHOWN ? row : row == COOK_OFF_SHOWN ? COOK_OFF_ROW : row - 1;
 }
 
-static const char label[] = "Cook-off";
+static const char *const label = "Cook-off";
 #define GREY 10 /* the list's colour for a row that can't open */
-static const char help_open[] = "Pit one of your Chefs against\na rival chef in a cook-off.\nYour Chef earns experience.";
-static const char help_locked[] = "Opens once you clear the\nVillage's 3-star urgent quest.";
-static const char help_chefs[] = "A cook-off needs two Chefs in\nthe kitchen: yours, and one to\nplay the rival.";
-static const char help_cooked[] = "Your Chefs need a break. Sleep\nin your House or end a quest\nfor another cook-off.";
+static const char *const help_open = "Pit one of your Chefs against\na rival chef in a cook-off.\nYour Chef earns experience.";
+static const char *const help_locked = "Opens once you clear the\nVillage's 3-star urgent quest.";
+static const char *const help_chefs = "A cook-off needs two Chefs in\nthe kitchen: yours, and one to\nplay the rival.";
+static const char *const help_cooked = "Your Chefs need a break. Sleep\nin your House or end a quest\nfor another cook-off.";
 /* Why the Cook-off row is shut, its help then; 0 when it opens. */
 static const char *shut(void) {
   return !unlocked() ? help_locked : !ready() ? help_chefs : cooked ? help_cooked : 0;

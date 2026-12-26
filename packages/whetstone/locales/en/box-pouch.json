@@ -1,0 +1,89 @@
+{
+  "blob": {
+    "combine.o": {
+      "Failed:": "Failed:",
+      " of ": " of ",
+      " combinations failed.": " combinations failed.",
+      "How many?": "How many?"
+    },
+    "farm-upgrades.o": {
+      "Seed Shed": "Seed Shed",
+      "Emptied field rows\nare resown with\nseed from the box.": "Emptied field rows\nare resown with\nseed from the box.",
+      "Fertilizer Shed": "Fertilizer Shed",
+      "Resown rows get\ntheir fertilizer\nagain from the box.": "Resown rows get\ntheir fertilizer\nagain from the box."
+    },
+    "favorites.o": {
+      "~C05Favorites aren't\nfor sale.~C00": "~C05Favorites aren't\nfor sale.~C00",
+      "~B02Favorite": "~B02Favorite",
+      "All": "All",
+      "Weapons": "Weapons",
+      "Armor": "Armor",
+      "Favorites": "Favorites",
+      "Show~C00": "Show~C00",
+      "Sort": "Sort",
+      "~C05Weapons~C00": "~C05Weapons~C00",
+      "~C05Armor~C00": "~C05Armor~C00",
+      "~C05Favorites~C00": "~C05Favorites~C00"
+    },
+    "harvest.o": {
+      "Harvest All to Item Box": "Harvest All to Item Box",
+      "Harvested": "Harvested",
+      "Nothing fit in the Item Box.": "Nothing fit in the Item Box.",
+      "...and ": "...and ",
+      " more kind": " more kind",
+      " more kinds": " more kinds",
+      "~B01 :Close": "~B01 :Close",
+      "~C02Item Box full, ": "~C02Item Box full, ",
+      " left~C00": " left~C00"
+    },
+    "item-sets.o": {
+      "Some items stay.": "Some items stay.",
+      "Loaded, ": "Loaded, ",
+      " short.": " short.",
+      "Loaded.": "Loaded.",
+      "Set ": "Set ",
+      "Item Sets": "Item Sets",
+      "~C02The pouch is empty.~C00": "~C02The pouch is empty.~C00",
+      "Named.": "Named.",
+      "Deleted.": "Deleted.",
+      "Registered.": "Registered.",
+      "Rename ": "Rename ",
+      "Name ": "Name ",
+      "~C05Item Sets ": "~C05Item Sets ",
+      "~C10Empty~C00": "~C10Empty~C00",
+      " ~C03(Loaded)": " ~C03(Loaded)"
+    },
+    "put-all.o": {
+      "Put all in Item Box": "Put all in Item Box",
+      "~C02The pouch is empty.~C00": "~C02The pouch is empty.~C00",
+      "~C02The Item Box is full.~C00": "~C02The Item Box is full.~C00",
+      "~C03Put ": "~C03Put ",
+      " item": " item",
+      " items": " items",
+      " in the Item Box.~C00": " in the Item Box.~C00",
+      " didn't fit.~C00": " didn't fit.~C00"
+    },
+    "wardrobe.o": {
+      "Wardrobe": "Wardrobe",
+      "~C02Nothing is worn.~C00": "~C02Nothing is worn.~C00",
+      "Named.": "Named.",
+      "Look ": "Look ",
+      "Deleted.": "Deleted.",
+      "Registered.": "Registered.",
+      "Taken off.": "Taken off.",
+      "Worn.": "Worn.",
+      "Rename ": "Rename ",
+      "Name ": "Name ",
+      "~C05Wardrobe ": "~C05Wardrobe ",
+      "~C10Empty~C00": "~C10Empty~C00",
+      "~C03Worn~C00": "~C03Worn~C00",
+      " ~C03(Worn)": " ~C03(Worn)",
+      "Weapon": "Weapon",
+      "Legs": "Legs",
+      "Head": "Head",
+      "Chest": "Chest",
+      "Arms": "Arms",
+      "Waist": "Waist"
+    }
+  }
+}

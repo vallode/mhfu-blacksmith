@@ -363,6 +363,13 @@ export function quest(
   // pouch-slots.c's live pouch, where a test links it: none until the test stubs it (the first quest settles before).
   const live = (externs as Record<string, number>).rf_pouch_live;
   if (live) cpu.native.set(live, () => 0);
+  // And what it says of the slots past 24: as they left, until a test says otherwise.
+  const { rf_pouch_unchanged: unchangedFn, rf_pouch_keep: keepFn } = externs as Record<
+    string,
+    number
+  >;
+  if (unchangedFn) cpu.native.set(unchangedFn, () => 1);
+  if (keepFn) cpu.native.set(keepFn, () => 0);
   cpu.native.set(GAUGES, () => 0);
   cpu.native.set(REWARD_ROLL, () => 0);
   // The game's pause: noPause(save, 0), pause(save) (the byte 1; online it leaves 0), unpause(save)
@@ -517,9 +524,10 @@ export function quest(
   // Full sharpness, white on the test curve; the weapon's kind (+0x4E9) is a gunner's until a test says.
   cpu.setU16(HUNTER + 0x60c, 300);
   cpu.setU16(HUNTER + 0x10f2, 300);
-  // The pouch, and the hunter's copy of it: 10 Potions (item 1).
+  // The pouch, the hunter's copy of it and the live one: 10 Potions (item 1).
   cpu.load(POUCH, [0x000a_0001]);
   cpu.load(HUNTER_POUCH, [0x000a_0001]);
+  cpu.load(LIVE_POUCH, [0x000a_0001]);
   cpu.load(RAPID_FIRE, RAPID_TABLE);
 
   /**

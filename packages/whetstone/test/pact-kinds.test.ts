@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { findSkillList, HAS_SKILL_SIGNATURE } from "../src/patches/pact.js";
 import {
-  HUD,
   QUEST,
   HEADER,
   HUNTER,
@@ -199,42 +198,43 @@ test("Quota met: the strip says so, and the quest pays", () => {
 test("Butterfingers: a hit drops a find; never what was carried in, nor at a scratch", () => {
   const q = gatheringOffering(penalty(/^Butterfingers/));
   // Carried in: 10 Potions and 2 of the find.
-  for (const at of [POUCH, HUNTER_POUCH]) q.cpu.load(at, [0x000a_0001, 0x0002_0000 | FIND]);
+  for (const at of [POUCH, HUNTER_POUCH, LIVE_POUCH])
+    q.cpu.load(at, [0x000a_0001, 0x0002_0000 | FIND]);
   take(q, penalty(/^Butterfingers/));
-  const finds = () => [POUCH, HUNTER_POUCH].map((at) => q.cpu.u16(at + 6));
+  const finds = () => q.cpu.u16(LIVE_POUCH + 6);
   const hit = (by: number) => {
     q.cpu.setU16(HUNTER + 0x2e4, q.cpu.u16(HUNTER + 0x2e4) - by);
     return q.frame();
   };
   for (let k = 0; k < 40; k++) q.frame();
-  assert.deepEqual(finds(), [2, 2], "only the find's own");
+  assert.equal(finds(), 2, "only the find's own");
   hit(20);
-  assert.deepEqual(finds(), [2, 2], "nothing found yet");
-  // Three more found.
-  for (const at of [POUCH, HUNTER_POUCH]) q.cpu.setU16(at + 6, 5);
+  assert.equal(finds(), 2, "nothing found yet");
+  // Three more found: in the live pouch alone, until the quest ends.
+  q.cpu.setU16(LIVE_POUCH + 6, 5);
   q.frame();
   assert.ok(
     hit(2).every((l) => !/Butterfingers/.test(l)),
     "a scratch (poison, heat) drops nothing",
   );
   const lines = hit(10);
-  assert.deepEqual(finds(), [4, 4]);
+  assert.equal(finds(), 4);
   assert.ok(lines.includes("Butterfingers: dropped"));
   assert.ok(
     q.icons().some((i) => i[0] === FIND),
     "with the find's icon",
   );
   hit(10);
-  assert.deepEqual(finds(), [4, 4], "a moment before the next");
+  assert.equal(finds(), 4, "a moment before the next");
   for (let k = 0; k < 30; k++) q.frame();
   hit(10);
   hit(0);
   for (let k = 0; k < 30; k++) q.frame();
   hit(10);
-  assert.deepEqual(finds(), [2, 2], "down to what was carried in, and no further");
+  assert.equal(finds(), 2, "down to what was carried in, and no further");
   for (let k = 0; k < 30; k++) q.frame();
   hit(10);
-  assert.deepEqual(finds(), [2, 2]);
+  assert.equal(finds(), 2);
   assert.equal(q.cpu.u16(POUCH + 2), 10, "the Potions stay");
 });
 
@@ -373,7 +373,7 @@ test("Dry is offered when only the supply box has healing items, which it leaves
   const pouch = [0x0004_0005, 0x0002_0003, 0x0005_00b9];
   const supplies = [0x0001_035f, 0x0003_0360, 0x0002_0361, 0x0001_0366];
   const q = quest();
-  for (const at of [POUCH, HUNTER_POUCH]) q.cpu.load(at, pouch);
+  for (const at of [POUCH, HUNTER_POUCH, LIVE_POUCH]) q.cpu.load(at, pouch);
   let found = false;
   for (let n = 1; n < 2000; n++) {
     q.setUpQuest(90000 + n, 1, "hunt", 50);
@@ -400,7 +400,7 @@ test("Dry is offered when only the supply box has healing items, which it leaves
 function carrying(re: RegExp, held: number[]) {
   const q = quest();
   for (let n = 1; n < 2000; n++) {
-    for (const at of [POUCH, HUNTER_POUCH]) q.cpu.load(at, [0x000a_0001, ...held]);
+    for (const at of [POUCH, HUNTER_POUCH, LIVE_POUCH]) q.cpu.load(at, [0x000a_0001, ...held]);
     if (next(q, n).some(penalty(re))) return q;
   }
   throw new Error("no offer matched");
@@ -424,7 +424,8 @@ test("No Flash and No Traps are only offered to a hunter carrying one", () => {
 const TRAPS = /^No Traps/;
 const CAPTURE = /^Capture or nothing/;
 const carryTrap = (q: Quest) => {
-  for (const at of [POUCH, HUNTER_POUCH]) q.cpu.load(at, [0x000a_0001, 0x0001_0000 | PITFALL]);
+  for (const at of [POUCH, HUNTER_POUCH, LIVE_POUCH])
+    q.cpu.load(at, [0x000a_0001, 0x0001_0000 | PITFALL]);
 };
 const together = (list: ReturnType<typeof next>) =>
   list.some(penalty(TRAPS)) && list.some(penalty(CAPTURE));
@@ -474,15 +475,38 @@ test("No Traps isn't offered where a goal asks for a capture", () => {
   carrying(TRAPS, [0x0001_0000 | PITFALL]);
 });
 
+/** The hunter's item in use, as the game notes it before taking one from the pouch. */
+const using = (q: ReturnType<typeof carrying>, item: number) => q.cpu.setU16(HUNTER + 0x694, item);
+
+test("No Flash and No Traps: one stolen by a Melynx or thrown away isn't one used", () => {
+  for (const [name, item] of [
+    [/^No Flash/, FLASH_BOMB],
+    [/^No Traps/, PITFALL],
+  ] as const) {
+    const q = carrying(name, [0x0003_0000 | item]);
+    take(q, penalty(name));
+    for (let k = 0; k < 40; k++) q.frame();
+    using(q, 1); // a Potion, drunk before
+    q.cpu.setU16(LIVE_POUCH + 6, 2);
+    q.frame();
+    assert.ok(q.cpu.u32(QUEST + 0x10) > 1, String(name));
+    using(q, item);
+    q.cpu.setU16(LIVE_POUCH + 6, 1);
+    q.frame();
+    assert.equal(q.cpu.u32(QUEST + 0x10), 1, String(name));
+  }
+});
+
 test("No Flash: a flash bomb used fails the quest; other items don't", () => {
   const q = carrying(/^No Flash/, [0x0003_0000 | FLASH_BOMB]);
   take(q, penalty(/^No Flash/));
   const time = q.cpu.u32(QUEST + 0x10);
   for (let k = 0; k < 40; k++) q.frame();
-  q.cpu.setU16(HUNTER_POUCH + 2, 9); // a Potion used
+  q.cpu.setU16(LIVE_POUCH + 2, 9); // a Potion used
   q.frame();
   assert.ok(q.cpu.u32(QUEST + 0x10) > 1, "a potion is fine: " + time);
-  q.cpu.setU16(HUNTER_POUCH + 6, 2);
+  using(q, FLASH_BOMB);
+  q.cpu.setU16(LIVE_POUCH + 6, 2);
   const lines = q.frame();
   assert.equal(q.cpu.u32(QUEST + 0x10), 1);
   assert.ok(lines.some((l) => /flash bomb was used/.test(l)));
@@ -501,7 +525,8 @@ test("a pact failing the quest keeps the time played for time spent, the limit a
     assert.equal(kept(), -1, `${name}: nothing kept before the quest fails`);
     const file = limit === null ? 0 : q.cpu.u32(QUEST + 0x10) + limit;
     q.cpu.setU32(HEADER + 0x5c, file);
-    q.cpu.setU16(HUNTER_POUCH + 6, 2);
+    using(q, FLASH_BOMB);
+    q.cpu.setU16(LIVE_POUCH + 6, 2);
     q.frame();
     assert.equal(q.cpu.u32(QUEST + 0x10), 1, name);
     assert.equal(kept(), spent, name);
@@ -520,10 +545,12 @@ test("No Traps: a trap set fails the quest; flash bombs don't", () => {
   const q = carrying(/^No Traps/, [0x0001_0000 | PITFALL, 0x0002_0000 | FLASH_BOMB]);
   take(q, penalty(/^No Traps/));
   for (let k = 0; k < 40; k++) q.frame();
-  q.cpu.setU16(HUNTER_POUCH + 10, 1); // a flash bomb thrown
+  using(q, FLASH_BOMB);
+  q.cpu.setU16(LIVE_POUCH + 10, 1); // a flash bomb thrown
   q.frame();
   assert.ok(q.cpu.u32(QUEST + 0x10) > 1, "not a trap");
-  q.cpu.setU16(HUNTER_POUCH + 6, 0);
+  using(q, PITFALL);
+  q.cpu.setU16(LIVE_POUCH + 6, 0);
   const lines = q.frame();
   assert.equal(q.cpu.u32(QUEST + 0x10), 1);
   assert.ok(lines.some((l) => /trap was set/.test(l)));
@@ -533,8 +560,9 @@ test("No Flash and No Traps watch each item: one gained the same frame doesn't h
   const q = carrying(/^No Flash/, [0x0003_0000 | FLASH_BOMB, 0x0001_0000 | 869]);
   take(q, penalty(/^No Flash/));
   for (let k = 0; k < 40; k++) q.frame();
-  q.cpu.setU16(HUNTER_POUCH + 6, 2); // a Flash Bomb thrown
-  q.cpu.setU16(HUNTER_POUCH + 10, 2); // a Supply Flash Bomb picked up
+  using(q, FLASH_BOMB);
+  q.cpu.setU16(LIVE_POUCH + 6, 2); // a Flash Bomb thrown
+  q.cpu.setU16(LIVE_POUCH + 10, 2); // a Supply Flash Bomb picked up
   q.frame();
   assert.equal(q.cpu.u32(QUEST + 0x10), 1);
 });
@@ -544,19 +572,28 @@ test("No Traps counts a Shock Trap and a supply Pitfall Trap", () => {
     const q = carrying(/^No Traps/, [0x0002_0000 | id]);
     take(q, penalty(/^No Traps/));
     for (let k = 0; k < 40; k++) q.frame();
-    q.cpu.setU16(HUNTER_POUCH + 6, 1);
+    using(q, id);
+    q.cpu.setU16(LIVE_POUCH + 6, 1);
     q.frame();
     assert.equal(q.cpu.u32(QUEST + 0x10), 1, `item ${id}`);
   }
 });
 
-test("No Flash and No Traps aren't offered where the hunter's copy of the pouch isn't the save's", () => {
-  const q = quest();
-  for (let n = 1; n < 300; n++) {
-    q.cpu.load(POUCH, [0x000a_0001, 0x0003_0000 | FLASH_BOMB, 0x0001_0000 | PITFALL]);
-    q.cpu.load(HUNTER_POUCH, [0x000a_0001]);
-    assert.ok(!next(q, n).some(penalty(/^No Flash|^No Traps/)));
-  }
+test("No Flash and No Traps aren't offered where time over wins the quest", () => {
+  const seen = (goal: number) => {
+    const q = quest();
+    for (let n = 1; n < 300; n++) {
+      for (const at of [POUCH, HUNTER_POUCH, LIVE_POUCH])
+        q.cpu.load(at, [0x000a_0001, 0x0003_0000 | FLASH_BOMB, 0x0001_0000 | PITFALL]);
+      q.setUpQuest(90000 + n, 1, "hunt", 50);
+      if (goal) q.cpu.load(HEADER + 0x6c, [2, (1 << 16) | goal]); // a horde's: deliver a Paw Pass Ticket
+      q.settle();
+      if (offers(q.frame()).some(penalty(/^No Flash|^No Traps/))) return true;
+    }
+    return false;
+  };
+  assert.ok(seen(0), "a hunt has them");
+  assert.ok(!seen(101), "a horde quest doesn't");
 });
 
 test("No combines: the START menu's Combine is greyed and refused; other rows and other pacts leave it", () => {
@@ -606,12 +643,11 @@ const CRAG_1 = 105;
 const CLUST_3 = 110;
 const FLAME = 111;
 const stack = (item: number, n: number) => ((n << 16) | item) >>> 0;
-const HUD_POUCH = HUD - 0x9a;
 
 /**
  * A quest for a bowgunner: weapon kind 6, a clip of 6 loaded, a weapon with
  * rapid fire (ID 10), and a pouch of 10 Potions and 7 Normal S Lv1, the
- * hunter's copy the same.
+ * hunter's copy and the live pouch (`copy`, where it differs) the same.
  */
 function gunQuest(
   own: { kind?: number; clip?: number; weapon?: number; pouch?: number[]; copy?: number[] } = {},
@@ -623,7 +659,8 @@ function gunQuest(
   q.cpu.setU16(HUNTER + 0x4ea, own.weapon ?? 10);
   const pouch = own.pouch ?? [stack(1, 10), stack(NORMAL_1, 7)];
   q.cpu.load(POUCH, pouch);
-  q.cpu.load(HUNTER_POUCH, own.copy ?? pouch);
+  q.cpu.load(HUNTER_POUCH, pouch);
+  q.cpu.load(LIVE_POUCH, own.copy ?? pouch);
   return q;
 }
 /** Whether a window offers a pact like `re` within `windows` quests. */
@@ -729,10 +766,10 @@ test("Light pack and No rapid fire on a pouch whose copy changed before the seal
   for (const re of [LIGHT, SHOTS]) {
     const pouch = [stack(1, 10), stack(NORMAL_1, 7), stack(CRAG_1, 3)];
     const { q } = questOffering(penalty(re), 1, "hunt", gunQuest({ pouch }));
-    q.cpu.load(HUNTER_POUCH, [stack(1, 9), stack(NORMAL_1, 7), stack(CRAG_1, 3)]); // a Potion used
+    q.cpu.load(LIVE_POUCH, [stack(1, 9), stack(NORMAL_1, 7), stack(CRAG_1, 3)]); // a Potion used
     take(q, penalty(re));
     assert.deepEqual(readPouch(q, POUCH, 3), pouch);
-    assert.deepEqual(readPouch(q, HUNTER_POUCH, 3), [
+    assert.deepEqual(readPouch(q, LIVE_POUCH, 3), [
       stack(1, 9),
       stack(NORMAL_1, 7),
       stack(CRAG_1, 3),
@@ -852,15 +889,14 @@ test("Light pack: each stack of shots keeps its upper half, the rest goes to the
   const pouch = [stack(1, 10), stack(NORMAL_1, 7), stack(PIERCE_1, 1), stack(FLAME, 4)];
   const { q } = questOffering(penalty(LIGHT), 1, "hunt", gunQuest({ pouch }));
   q.cpu.load(ITEM_BOX, [stack(NORMAL_1, 250)]); // a stack that's full for the box (99): the half goes on
-  [1, 10, NORMAL_1, 7, PIERCE_1, 1, FLAME, 4].forEach((v, k) => q.cpu.setU16(HUD_POUCH + k * 2, v));
   take(q, penalty(LIGHT));
   const left = [stack(1, 10), stack(NORMAL_1, 4), stack(PIERCE_1, 1), stack(FLAME, 2), 0];
   assert.deepEqual(readPouch(q, POUCH, 5), left, "the save's pouch");
   assert.deepEqual(readPouch(q, HUNTER_POUCH, 5), left, "the hunter's copy");
   assert.deepEqual(
-    Array.from({ length: 9 }, (_, k) => q.cpu.u16(HUD_POUCH + k * 2)),
+    Array.from({ length: 9 }, (_, k) => q.cpu.u16(LIVE_POUCH + k * 2)),
     [1, 10, NORMAL_1, 4, PIERCE_1, 1, FLAME, 2, 0],
-    "the item bar's",
+    "the live pouch",
   );
   // The box had a stack of 250 (over its 99): the halves go to free slots, none lost.
   const box = Array.from({ length: 4 }, (_, k) => [
@@ -927,13 +963,12 @@ test("Jammed: a clip a shot short, down to one; the game's own writes lose a sho
 test("No rapid fire, Crag or Clust: the weapon's rapid fire off, those shots to the item box, all copies", () => {
   const pouch = [stack(1, 10), stack(CRAG_1, 3), stack(NORMAL_1, 5), stack(CLUST_3, 2)];
   const { q } = questOffering(penalty(SHOTS), 1, "hunt", gunQuest({ pouch }));
-  [1, 10, CRAG_1, 3, NORMAL_1, 5, CLUST_3, 2].forEach((v, k) => q.cpu.setU16(HUD_POUCH + k * 2, v));
   take(q, penalty(SHOTS));
   assert.deepEqual(rapidFlags(q), [0, 0, 0x100], "weapon 10's flags only");
   assert.deepEqual(readPouch(q, POUCH, 4), [stack(1, 10), 0, stack(NORMAL_1, 5), 0]);
   assert.deepEqual(readPouch(q, HUNTER_POUCH, 4), [stack(1, 10), 0, stack(NORMAL_1, 5), 0]);
   assert.deepEqual(
-    Array.from({ length: 8 }, (_, k) => q.cpu.u16(HUD_POUCH + k * 2)),
+    Array.from({ length: 8 }, (_, k) => q.cpu.u16(LIVE_POUCH + k * 2)),
     [1, 10, 0, 0, NORMAL_1, 5, 0, 0],
   );
   assert.deepEqual(
@@ -945,11 +980,13 @@ test("No rapid fire, Crag or Clust: the weapon's rapid fire off, those shots to 
     "in the box",
   );
   // What's handed out or picked up later is gone as it arrives, from every copy.
+  q.cpu.load(LIVE_POUCH + 4 * 4, [stack(CLUST_3, 1)]);
   q.cpu.load(HUNTER_POUCH + 4 * 4, [stack(CLUST_3, 1)]);
   q.cpu.load(POUCH + 4 * 4, [stack(CLUST_3, 1)]);
-  q.cpu.load(HUNTER_POUCH + 5 * 4, [stack(FLAME, 4)]);
+  q.cpu.load(LIVE_POUCH + 5 * 4, [stack(FLAME, 4)]);
   q.frame();
-  assert.deepEqual(readPouch(q, HUNTER_POUCH, 6), [
+  assert.equal(q.cpu.u32(HUNTER_POUCH + 4 * 4), 0);
+  assert.deepEqual(readPouch(q, LIVE_POUCH, 6), [
     stack(1, 10),
     0,
     stack(NORMAL_1, 5),

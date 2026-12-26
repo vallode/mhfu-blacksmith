@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseOvl } from "mhfu-extract/src/container/ovl.js";
+import { RELOAD_LIMITS, RELOAD_WORDS } from "../src/patches/face-gender.js";
 import { HOOK } from "../src/patches/game-hooks.js";
 import { hallSmithyObjects, prepareHallSmithy } from "../src/patches/hall-smithy.js";
 import { hi16, jalTo } from "../src/patches/mips.js";
@@ -29,6 +30,9 @@ const SEL_AT = LOBBY + 0x2000;
 const EXIT_AT = LOBBY + 0x2400;
 const CAMERA = 0x08814148;
 const SEL_CALL_AT = LOBBY + 0x2200;
+const RELOAD_AT = LOBBY + 0x2600;
+const QUEUE_GLOBAL = 0x09b23690;
+const QUEUE = 0x09a4c000;
 
 /** A lobby_task with the shapes prepareHallSmithy reads (EU's words, made-up addresses). */
 function lobbyTask(): Buffer {
@@ -128,6 +132,13 @@ function lobbyTask(): Buffer {
     0x02002021,
   ]);
   words(EXIT_AT + 0x40, [jalTo(CAMERA), 0x00002821]);
+  // The town's rebuild and a call of it, with the lobby's queue.
+  words(RELOAD_AT, [...RELOAD_WORDS, ...RELOAD_LIMITS]);
+  words(RELOAD_AT + 0x100, [
+    0x3c020000 | hi16(QUEUE_GLOBAL),
+    jalTo(RELOAD_AT),
+    0x8c440000 | (QUEUE_GLOBAL & 0xffff),
+  ]);
   return buf;
 }
 
@@ -148,6 +159,7 @@ test("hall smithy: the finder takes the town's frame, the smithy, its sounds and
     rf_smithy_hunter: HUNTER_FN,
     rf_smithy_hunter_object: 0x09a4f0c4,
     rf_smithy_save: 0x089cc438,
+    rf_smithy_queue: QUEUE_GLOBAL,
     rf_smithy_sound: SOUND,
     rf_smithy_sound_object: SOUND_OBJECT,
   });
@@ -191,11 +203,17 @@ test("hall smithy: the finder takes the town's frame, the smithy, its sounds and
 // --- The blob. ---
 
 const H_POINT = 0x554;
+const KEEP = 0x09b64000;
+const GIVE = 0x09b64010;
 const f32 = (x: number) => Buffer.from(new Float32Array([x]).buffer).readUInt32LE(0);
 
 function hall() {
   const f = found();
-  const externs = { ...f.externs };
+  const externs: Record<string, number> = {
+    ...f.externs,
+    rf_hall_rebuild_keep: KEEP,
+    rf_hall_rebuild_give_back: GIVE,
+  };
   const g = bootBlob({
     objects: hallSmithyObjects(),
     externs,
@@ -222,7 +240,11 @@ function hall() {
   let cameras = 0;
   cpu.native.set(CAMERA, () => (cameras++, 0));
   const game = { ticks: 0, searches: 0, sfx: [] as number[], sounds: [] as number[][] };
-  cpu.native.set(TICK_AT, () => (game.ticks++, 0));
+  /** The town's frame, and what's kept round it. */
+  const order: string[] = [];
+  cpu.native.set(TICK_AT, () => (order.push("tick"), game.ticks++, 0));
+  cpu.native.set(KEEP, () => (order.push("keep"), 0));
+  cpu.native.set(GIVE, () => (order.push("give back"), 0));
   cpu.native.set(SEL_AT, (c) => {
     // The game's search: the hunter's point is cleared, or found.
     assert.equal(c.reg[4]! >>> 0, HUNTER);
@@ -250,6 +272,7 @@ function hall() {
   return {
     cpu,
     game,
+    order,
     found: gamePoint,
     stand,
     tick,
@@ -399,4 +422,52 @@ test("hall smithy: no NPC talk begins and the cursor makes the menu's sound, onl
   h.sfx(4, 3);
   assert.deepEqual(h.game.sfx, [0, 3]);
   assert.equal(h.game.sounds.length, 2);
+});
+
+test("hall smithy: no preview while the hall's second hunter is there or arriving, then the lists ask again", () => {
+  const h = hall();
+  h.cpu.setU32(QUEUE_GLOBAL, QUEUE);
+  h.cpu.setU32(TOWN, 0x19);
+  h.search();
+  h.tick();
+  const [VIEWER, LOADING, ASKED] = [0x2b, 0x2c, 0x9e1a];
+  const viewer = () => [VIEWER, LOADING, ASKED].map(h.object);
+  /** As a list leaves them with a model shown, or one asked for as the cursor moves. */
+  const list = (...state: number[]) =>
+    [VIEWER, LOADING, ASKED].forEach((at, k) => h.cpu.setU8(OBJECT + at, state[k]!));
+  // Alone, or with only a third hunter there: the game's.
+  list(0, 0, 1);
+  h.tick();
+  h.cpu.setU32(HUNTER_OBJECT + 0xc + 2 * 4, 0x09a4d000);
+  h.cpu.setU32(QUEUE, 5);
+  h.tick();
+  assert.deepEqual(viewer(), [0, 0, 1]);
+  // The third's gear drawn again: not the preview's files.
+  h.cpu.setU32(QUEUE, 1);
+  h.cpu.setU32(QUEUE + 4, 2);
+  h.tick();
+  assert.deepEqual(viewer(), [0, 0, 1]);
+  // One arriving (their files go where the model's are): hidden, and nothing asked for.
+  h.cpu.setU32(QUEUE + 4, 1);
+  h.order.length = 0;
+  h.tick();
+  assert.deepEqual(viewer(), [1, 0, 1]);
+  assert.deepEqual(h.order, ["keep", "tick", "give back"]);
+  // There: what a list asks for as the cursor moves is taken back before it loads.
+  h.cpu.setU32(QUEUE, 0);
+  h.cpu.setU32(HUNTER_OBJECT + 0xc + 1 * 4, 0x09a4e000);
+  list(1, 1, 1);
+  h.order.length = 0;
+  h.tick();
+  assert.deepEqual(viewer(), [1, 0, 1]);
+  // Their files are kept through the smithy's frame, which frees them.
+  assert.deepEqual(h.order, ["keep", "tick", "give back"]);
+  // Gone: the lists ask once more, and it's theirs again.
+  h.cpu.setU32(HUNTER_OBJECT + 0xc + 1 * 4, 0);
+  h.tick();
+  assert.deepEqual(viewer(), [1, 0, 0]);
+  assert.deepEqual(h.order.slice(3), ["tick"]);
+  list(1, 1, 1);
+  h.tick();
+  assert.deepEqual(viewer(), [1, 1, 1]);
 });

@@ -3,16 +3,24 @@
  * after each part, that every game draws every hunter as that hunter's save
  * says. To add one, write its steps here; `hunt party <name>` runs it.
  */
+import { findBox, NET_ON, readBox, WANT } from "../online-ghosts.js";
 import { seeded } from "../player.js";
-import { LOOK_WORN } from "./game.js";
+import { HIDE_HELMET, HUNTER_ID, LOOK_WORN, ownUnit, unitOf } from "./game.js";
 import type { DealtPact, Item, Member, Pact } from "./member.js";
 import type { Party } from "./party.js";
+import { crowd, rejoin } from "./crowd.js";
+import { joinRace } from "./races.js";
+
+/** With `among`, only those are to be in the hall, and in each other's games. */
+export type Check = (when: string, among?: Member[]) => Promise<void>;
 
 export interface PartyTest {
   name: string;
   what: string;
+  /** Hunters the test needs; 4 when left out. */
+  hunters?: number;
   /** `check` waits for the games to agree, and notes what's wrong under `when`. */
-  run(party: Party, check: (when: string) => Promise<void>, seed: number): Promise<void>;
+  run(party: Party, check: Check, seed: number): Promise<void>;
 }
 
 /** The box every hunter gets: weapons in its first row, armor after. */
@@ -241,6 +249,88 @@ const dropout: PartyTest = {
   },
 };
 
+/** Where a unit stands: x, y and z, floats. */
+const PLACE = 0x40;
+
+/** Who has lost sight of whom: every hunter steps aside, and each other game must show it in `seconds`. */
+async function outOfTouch(party: Party, seconds = 6): Promise<string[]> {
+  const place = async (psp: Member["psp"], unit: number) => {
+    const raw = await psp.read(unit + PLACE, 12);
+    return { x: raw.readFloatLE(0), y: raw.readFloatLE(4), z: raw.readFloatLE(8) };
+  };
+  const lost: string[] = [];
+  for (const m of party.members) {
+    const own = await ownUnit(m.psp);
+    if (!own) {
+      lost.push(`${m.name} is nowhere`);
+      continue;
+    }
+    const from = await place(m.psp, own);
+    // Away from any wall: where they were must not pass for where they are.
+    let now = from;
+    for (const [x, z] of [
+      [150, 0],
+      [-150, 0],
+      [0, 150],
+      [0, -150],
+    ] as const) {
+      const to = { ...from, x: from.x + x, z: from.z + z };
+      await party.each((one) => one.stand(to), [m]);
+      await party.wait(seconds);
+      now = await place(m.psp, own);
+      if (Math.hypot(now.x - from.x, now.z - from.z) > 100) break;
+    }
+    if (Math.hypot(now.x - from.x, now.z - from.z) <= 100)
+      throw new Error(`${m.name} can't step aside where they stand.`);
+    for (const other of party.members) {
+      if (other === m) continue;
+      const unit = await unitOf(other.psp, await m.psp.read(HUNTER_ID, 8));
+      const seen = unit ? await place(other.psp, unit) : null;
+      const off = seen ? Math.hypot(seen.x - now.x, seen.z - now.z) : Infinity;
+      if (off > 60) lost.push(`${other.name} sees ${m.name} ${off.toFixed(0)} off`);
+    }
+    await party.each((one) => one.stand(from), [m]);
+  }
+  return lost;
+}
+
+const silence: PartyTest = {
+  name: "silence",
+  what: "a hunter's network going quiet for 45 s in a quest and coming back, then the quest ending without them",
+  hunters: 3,
+  async run(party, _check, seed) {
+    // The host with an even seed.
+    const quiet = party.members[seed % 2 ? party.members.length - 1 : 0]!;
+    const others = party.members.filter((m) => m !== quiet);
+    await party.gather();
+    await party.hunt();
+    const before = await outOfTouch(party);
+    if (before.length) throw new Error(`Out of touch from the start: ${before.join("; ")}.`);
+    // Under net-patience.ts's 60 s, and well over the game's own 20.
+    party.stalls(quiet);
+    const from = Date.now();
+    await party.wait(45);
+    // The server goes by real time, and gives a hunter on a quest 90 s (CTL_QUEST_IDLE_MS).
+    const real = (Date.now() - from) / 1000;
+    if (real > 80) throw new Error(`This machine is too slow: 45 s took ${real.toFixed(0)}.`);
+    party.clears(quiet);
+    await party.wait(15);
+    const lost = await outOfTouch(party);
+    if (lost.length) throw new Error(`Out of touch after 45 s of silence: ${lost.join("; ")}.`);
+    // One who never comes back doesn't hold up the others' way home, about 30 s.
+    party.stalls(quiet);
+    await party.wait(10);
+    const began = party.now;
+    await party.each((m) => m.runOutOfTime(), others);
+    const took = party.now - began;
+    party.log(`the others were home in ${took.toFixed(1)} s`);
+    if (took > 60)
+      throw new Error(`The quest's end took ${took.toFixed(0)} s without ${quiet.name}.`);
+    party.clears(quiet);
+    await party.pictures("silence");
+  },
+};
+
 const pact: PartyTest = {
   name: "pact",
   what: "every hunter's pact cards paying what the host's do, shown and sealed",
@@ -279,4 +369,259 @@ const pact: PartyTest = {
   },
 };
 
-export const TESTS = [layeredArmor, gear, late, badLink, pact, dropout];
+/** The box's helmet: ARMOR's second piece. */
+const HELMET = WEAPONS.length + 1;
+
+const hideHelmet: PartyTest = {
+  name: "hide-helmet",
+  what: "helmets hidden with and without a look, in any player slot: hair in one's own game, the helmet in the others'",
+  async run(party, check) {
+    await supply(party);
+    // Bobby has no look on, and David shows his helmet.
+    const hides = (m: Member) => m.index !== 3;
+    for (const m of party.members) await m.psp.write(HIDE_HELMET, Buffer.from([hides(m) ? 2 : 1]));
+    await party.gather();
+    await party.each((m) => m.equip(HELMET));
+    await all(party, [
+      (m) => m.wearLook(GUNNER_LOOK),
+      async () => {},
+      (m) => m.wearLook(BLADEMASTER_LOOK),
+      (m) => m.wearLook(GUNNER_LOOK),
+    ]);
+    await check("in the hall");
+    await party.hunt();
+    await check("in the quest");
+    await party.goHome();
+    await check("back in the hall");
+  },
+};
+
+/** The skill tree Wide Area is and what it gives at 10 and 20 points; no skill. */
+const WIDE_AREA = 0x28;
+const [NO_SKILL, WIDE_1, WIDE_2] = [0, 0x5d, 0x5e];
+/** What's shared, by pouch slot. */
+const [MEGA_POTION, COOL_DRINK, DEMONDRUG, POTION] = [0, 1, 2, 3];
+const SHARED_ITEMS = [0x08, 0x15, 0x0f, 0x07];
+/** A hunter's health and red bar, Cool Drink's time, and Demondrug's attack with Armorskin's defense. */
+const [HEALTH, RED, COOL_TIME, TONICS] = [0x2e4, 0x41c, 0x624, 0x38a];
+const HURT = 30;
+/** The HUD's line for a Cool Drink: "Heat endurance increased!". */
+const HEAT_ENDURANCE = 0x10;
+
+const wideAreaShares: PartyTest = {
+  name: "wide-area",
+  what: "one hunter's items reaching the others by Wide Area's level",
+  async run(party) {
+    await party.each((m) => m.pack(SHARED_ITEMS, 5));
+    await party.gather();
+    await party.hunt();
+    const [user, ...others] = party.members;
+    const areas = (await user!.view()).hunters.map((h) => h.area);
+    if (new Set(areas).size !== 1) throw new Error(`they start apart: ${areas.join(", ")}`);
+
+    const uses = async (what: string, skill: number, slot: number) => {
+      await party.each(async (m) => {
+        await m.givesSkill(user!, skill && WIDE_AREA, skill);
+        for (const at of [HEALTH, RED]) await m.setOwn16(at, HURT);
+        for (const at of [COOL_TIME, TONICS]) await m.setOwn16(at, 0);
+      });
+      await party.each(async (m) => (m === user ? m.use(slot) : m.wait(7.4)));
+      const got = await Promise.all(
+        party.members.map(async (m) => ({
+          health: (await m.own16(HEALTH)) - HURT,
+          cool: await m.own16(COOL_TIME),
+          tonics: await m.own16(TONICS),
+          noticed: await m.noticed(HEAT_ENDURANCE),
+        })),
+      );
+      party.log(`${what}: ${JSON.stringify(got)}`);
+      return got;
+    };
+    type Got = Awaited<ReturnType<typeof uses>>[number];
+    const expect = async (
+      what: string,
+      skill: number,
+      slot: number,
+      own: (g: Got) => boolean,
+      share: (g: Got) => boolean,
+    ) => {
+      const [first, ...rest] = await uses(what, skill, slot);
+      if (!own(first!)) throw new Error(`${what}: it did nothing for ${user!.name}`);
+      const wrong = others.filter((_, k) => !share(rest[k]!));
+      if (wrong.length)
+        throw new Error(`${what}: wrong for ${wrong.map((m) => m.name).join(", ")}, see party.log`);
+      console.log(`  ok    ${what}`);
+    };
+    const healed = (n: number) => (g: Got) => Math.abs(g.health - n) <= 2;
+    /** Minutes of Cool Drink, less the few seconds since. */
+    const cooled = (minutes: number) => (g: Got) =>
+      g.noticed && g.cool <= minutes * 1800 && g.cool > minutes * 1800 - 450;
+
+    await expect("a Mega Potion with no skill", NO_SKILL, MEGA_POTION, healed(50), healed(0));
+    await expect("a Mega Potion at +1", WIDE_1, MEGA_POTION, healed(50), healed(25));
+    await expect("a Mega Potion at +2", WIDE_2, MEGA_POTION, healed(50), healed(50));
+    await expect("a Potion at +2, the game's own", WIDE_2, POTION, healed(30), healed(30));
+    for (const m of party.members)
+      if (await m.noticed(HEAT_ENDURANCE)) throw new Error(`${m.name} has a drink's line already`);
+    await expect("a Cool Drink at +1", WIDE_1, COOL_DRINK, cooled(10), cooled(5));
+    const attack = (n: number) => (g: Got) => g.tonics === n;
+    await expect("a Demondrug at +1", WIDE_1, DEMONDRUG, attack(3), attack(0));
+    await expect("a Demondrug at +2", WIDE_2, DEMONDRUG, attack(3), attack(3));
+  },
+};
+
+/** village-ghosts.c's rf_ghost_box.net: down, with the system's connect dialog open, and running it to its end. */
+const NET_OFF = 0;
+const NET_JOIN = 3;
+const NET_SHUT = 6;
+
+const villageGone: PartyTest = {
+  name: "village-gone",
+  what: "going online in the village as its last hunter leaves: off again if asked, else on by itself",
+  async run(party) {
+    const [anna, bobby] = party.members;
+    const boxes = new Map<Member, number>();
+    for (const m of party.members) boxes.set(m, await findBox(m.psp));
+    const online = (m: Member, on: boolean) =>
+      m.psp.write(boxes.get(m)! + WANT, Buffer.from([on ? 1 : 0, 0, 0, 0]));
+    const reaches = (m: Member, net: number, what: string, seconds: number) =>
+      party.each(
+        (one) =>
+          one.until(
+            what,
+            async () => (await readBox(one.psp, boxes.get(one)!)).net === net,
+            seconds,
+          ),
+        [m],
+      );
+    /** Bobby joins the group his scan listed, and Anna, alone in it, goes as his dialog opens. */
+    const race = async () => {
+      await online(anna!, true);
+      await reaches(anna!, NET_ON, "village for Anna", 30);
+      await party.wait(3);
+      await online(bobby!, true);
+      await reaches(bobby!, NET_JOIN, "connect dialog", 30);
+      await online(anna!, false);
+    };
+    for (const m of party.members) await online(m, false);
+    await party.each((m) =>
+      m.until("net down", async () => (await readBox(m.psp, boxes.get(m)!)).net === NET_OFF, 10),
+    );
+    // Off with the dialog running: it has to end before the net can go down.
+    await race();
+    await party.wait(0.5);
+    await online(bobby!, false);
+    await reaches(bobby!, NET_SHUT, "dialog to end", 1);
+    await reaches(bobby!, NET_OFF, "net down, the join given up on", 12);
+    party.log("ok: off, the join given up on");
+    // PPSSPP's dialog gives up after 15 s, and waits for a button.
+    await race();
+    await reaches(bobby!, NET_ON, "village with nobody in it", 12);
+    // Had Anna still been there for a join, this would have tested nothing.
+    const joins = party.joins(bobby!.name, "POKKE");
+    if (joins.join() !== "1,1") throw new Error(`Bobby's joins found ${joins.join()} in, not 1,1.`);
+    party.log("ok: on, with nobody there");
+  },
+};
+
+const hallSmithy: PartyTest = {
+  name: "hall-smithy",
+  what: "one at the hall's smithy as another arrives, stays, leaves and comes back: their model kept, previews only without them",
+  hunters: 2,
+  async run(party, check) {
+    const [anna, bobby] = party.members as [Member, Member];
+    const wrong: string[] = [];
+    const expect = async (what: string, test: () => Promise<boolean>, seconds = 8) => {
+      try {
+        await party.each((m) => m.until(what, test, seconds), [anna]);
+        party.log(`ok: ${what}`);
+        console.log(`  ok    ${what}`);
+      } catch (error) {
+        wrong.push((error as Error).message);
+        console.log(`  WRONG no ${what}`);
+      }
+    };
+    const hidden = async () => !(await anna.previews());
+    /** Bobby comes while Anna goes in and out of a list: how often she did with him half there. */
+    const arrival = async (browse: () => Promise<void>) => {
+      let here = false;
+      let crossed = 0;
+      await all(party, [
+        async (m) => {
+          while (!here) {
+            const before = await m.arriving(1);
+            await browse();
+            await m.wait(0.1);
+            if (before && (await m.arriving(1))) crossed++;
+          }
+        },
+        async (m) => {
+          try {
+            await m.joinHall();
+            await m.until(
+              "sight of Bobby in Anna's game",
+              async () => !!(await anna.view()).hunters[1]?.unit,
+              30,
+            );
+          } finally {
+            here = true; // or Anna would go on for ever
+          }
+        },
+      ]);
+      party.log(`${crossed} presses with Bobby on his way`);
+      console.log(`  ${crossed} presses with Bobby on his way`);
+      return crossed;
+    };
+
+    await party.each(async (m) => (await m.joinHall(), await m.openArmorList()), [anna]);
+    await expect("a preview with nobody else there", () => anna.previews());
+    await party.wait(2);
+    await party.pictures("alone");
+    if (!(await arrival(() => anna.crossArmorList())))
+      wrong.push("Anna changed no menu while Bobby was on his way: this tested nothing.");
+    await check("Bobby in, as Anna went in and out of a list");
+    await expect("hidden preview with Bobby there", hidden, 1);
+    for (let k = 0; k < 6; k++) {
+      await party.each((m) => m.crossArmorList(), [anna]);
+      await party.wait(0.8);
+    }
+    await party.pictures("list-with-bobby");
+    await check("Anna back and forth with Bobby there");
+    await party.each((m) => m.closeMenus(), [anna]);
+    await check("Anna out of the smithy");
+    await party.portrait("after-list");
+
+    await party.each((m) => m.openWeaponView(), [anna]);
+    await expect("hidden weapon with Bobby there", hidden, 1);
+    await party.pictures("tree-with-bobby");
+    await party.each((m) => m.leaveHall(), [bobby]);
+    await expect("hall without Bobby", async () => !(await anna.view()).hunters[1]?.unit, 20);
+    await expect("weapon shown once he's gone", () => anna.previews());
+    await party.wait(2);
+    await party.pictures("tree-alone");
+    await arrival(async () => {});
+    await expect("weapon hidden as he's back", hidden, 1);
+    await check("Bobby back, Anna in the Weapon Tree");
+    await party.each((m) => m.closeMenus(), [anna]);
+    await check("Anna out of the Weapon Tree");
+    await party.portrait("end");
+    if (wrong.length) throw new Error(wrong.join("\n    "));
+  },
+};
+
+export const TESTS = [
+  layeredArmor,
+  gear,
+  late,
+  badLink,
+  pact,
+  dropout,
+  silence,
+  wideAreaShares,
+  villageGone,
+  hideHelmet,
+  hallSmithy,
+  crowd(supply, WEAPONS.length + ARMOR.length),
+  rejoin,
+  joinRace,
+];

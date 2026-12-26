@@ -368,7 +368,7 @@ static void draw_overview(const struct entry *e) {
   print_shadow_in(PAGE_IN, y, title_c, LARGE);
   const char *family = str(table()->family_name[e->family]);
   put(family);
-  print_shadow(PAGE_X + PAGE_W - 10 - (s32)rf_length(family) * COL, y + 2, label_c);
+  print_shadow(PAGE_X + PAGE_W - 10 - (s32)rf_columns(family) * COL, y + 2, label_c);
   y += 20;
   /* The game's description, a line at a time. */
   if (e->desc) {
@@ -436,7 +436,7 @@ static void draw_overview(const struct entry *e) {
     const s32 x = PAGE_IN + 56 + (s32)(k % 3) * 76, sy = y + (s32)(k / 3) * 14;
     put(short_names[k]);
     print_shadow(x, sy, n ? body_c : dim_c);
-    const s32 sx = x + (s32)rf_length(short_names[k]) * COL + 4;
+    const s32 sx = x + (s32)rf_columns(short_names[k]) * COL + 4;
     for (u32 j = 0; j < 3; j++) {
       if (spr) {
         if (j < n) hud_sprite(sx + (s32)j * 9, sy + 1, 8, 9, &spr_star);
@@ -455,12 +455,13 @@ static void draw_overview(const struct entry *e) {
     if (e->part[p].values[0] > e->part[best].values[0]) best = p;
   }
   if (e->parts) {
-    put("Weak spot ");
+    const char *weak_label = "Weak spot ";
+    put(weak_label);
     put(c_body);
     put(str(e->part[best].name));
     print_shadow(PAGE_IN, y, label_c);
     /* After the name, the cut icon and the value. */
-    const s32 x = PAGE_IN + (10 + (s32)rf_length(str(e->part[best].name))) * COL + 6;
+    const s32 x = PAGE_IN + ((s32)rf_columns(weak_label) + (s32)rf_columns(str(e->part[best].name))) * COL + 6;
     icon(0, x, y - 2, 0xff);
     number(e->part[best].values[0]);
     print_shadow(x + ICON_SIZE + 4, y, spr ? YELLOW : INK);
@@ -536,9 +537,15 @@ static void draw_hitzones(const struct entry *e) {
     if (p & 1) fill(PAGE_IN - 2, y - 1, PAGE_W - 16, 13, spr ? 0x18120c : BAND, spr ? 0x48 : 0xff);
     const struct part *part = &e->part[p];
     const char *name = str(part->name);
-    u32 n = 0;
-    while (name[n] && n < NAME_COLUMNS) line[used++] = name[n++];
-    while (n++ < NAME_COLUMNS) line[used++] = ' ';
+    u32 cols = 0;
+    while (*name) {
+      u32 step = rf_utf8_step(name);
+      const u32 w = rf_utf8_col(name);
+      if (cols + w > NAME_COLUMNS) break;
+      while (step--) line[used++] = *name++;
+      cols += w;
+    }
+    while (cols++ < NAME_COLUMNS) line[used++] = ' ';
     line[used] = 0;
     for (u32 c = 0; c < COLUMNS; c++) {
       const u32 col = shown[c], v = part->values[col];

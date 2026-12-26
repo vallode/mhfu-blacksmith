@@ -30,10 +30,12 @@ import {
 } from "mhfu-extract/src/monsters/hitzones.js";
 import { decodeObjects } from "../blob/link.js";
 import { HUNT_STATS_OBJECTS } from "../blob/hunt-stats-object.js";
-import type { GameData } from "../game/load.js";
+import { readDiscMonsterNames, type GameData } from "../game/load.js";
+import { DEFAULT_LOCALE, LOCALE_INFO, type Locale } from "../locale.js";
 import { GREAT_THUNDERBUG } from "../game/species.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
 import { monsterNames } from "../names.js";
+import { MONSTER_NAME_FILE, MONSTER_NAME_INDEXES } from "mhfu-extract/src/strings/monster-names.js";
 import { findHitSite, type HookSites } from "./game-hooks.js";
 import { prepareHuntLog } from "./hunt-log.js";
 import { prepareIntro } from "./intro.js";
@@ -69,23 +71,44 @@ export function findRewardDraws(
 /** Bytes a species in `largeMonsterNames`: `MONSTER_NAME` in the blob. */
 export const MONSTER_NAME_BYTES = 24;
 
+/** Trims `text` on UTF-8 codepoint boundaries so its UTF-8 encoding is at most `maxBytes`. */
+function trimUtf8(text: string, maxBytes: number): string {
+  let out = "";
+  let bytes = 0;
+  for (const ch of text) {
+    const len = Buffer.byteLength(ch, "utf8");
+    if (bytes + len > maxBytes) break;
+    out += ch;
+    bytes += len;
+  }
+  return out;
+}
+
 /**
  * The large monsters' names by emID, a fixed size each and empty for every
  * other species (by `rf_em_is_large`'s rule, `blob/game.h`), or why not. They're known by the species table in
  * `game_task`, which isn't loaded in the town.
  */
 export function largeMonsterNames(
-  game: Pick<GameData, "gameTask" | "monsterNames">,
+  game: Pick<GameData, "gameTask" | "monsterNames"> &
+    Partial<Pick<GameData, "region" | "dataBin" | "eboot">>,
+  locale: Locale = DEFAULT_LOCALE,
 ): Buffer | string {
   const { ovl } = game.gameTask;
   const chunks = locateMonsterChunks(ovl);
   if (!chunks) return "game_task's monster table wasn't found";
-  const name = monsterNames(game);
+  const euFile = game.region === "eu" ? LOCALE_INFO[locale].euMessageFile : undefined;
+  const localized =
+    euFile && euFile !== MONSTER_NAME_FILE && game.dataBin && game.eboot
+      ? readDiscMonsterNames(game.dataBin, game.eboot, MONSTER_NAME_INDEXES, euFile).names
+      : null;
+  const fallback = monsterNames(game);
+  const name = localized ? (emId: number) => localized[emId] ?? fallback(emId) : fallback;
   const out = Buffer.alloc(MONSTER_CHUNK_COUNT * MONSTER_NAME_BYTES);
   for (const { emId, multiplierSet } of readMonsterChunks(ovl, chunks.offset)) {
     if (emId === 0 || emId === GREAT_THUNDERBUG || multiplierSet <= 0) continue;
-    const text = name(emId).replace(/[^ -}]/g, "");
-    out.write(text.slice(0, MONSTER_NAME_BYTES - 1), emId * MONSTER_NAME_BYTES, "latin1");
+    const text = name(emId).replace(/[\0-\x1f~]/g, "");
+    out.write(trimUtf8(text, MONSTER_NAME_BYTES - 1), emId * MONSTER_NAME_BYTES, "utf8");
   }
   return out;
 }
@@ -121,7 +144,7 @@ export const huntStats: LoaderFeature = {
     if (units === null) return "this game's unit manager doesn't match";
     const log = prepareHuntLog(game);
     if (typeof log === "string") return log;
-    const names = largeMonsterNames(game);
+    const names = largeMonsterNames(game, settings["mods.language"]);
     if (typeof names === "string") return names;
     const net = lobbyNetExterns(
       game,

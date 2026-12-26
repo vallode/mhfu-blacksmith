@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CTL_HALL_IDLE_MS, CTL_LOADING_IDLE_MS, Hub, LOADING_MS, type Link } from "../src/hub.js";
+import {
+  CTL_HALL_IDLE_MS,
+  CTL_LOADING_IDLE_MS,
+  CTL_QUEST_IDLE_MS,
+  Hub,
+  LOADING_MS,
+  PLACE_PORT,
+  PLACE_SIZE,
+  PLACES_GAP_MS,
+  PLACES_MS,
+  type Link,
+} from "../src/hub.js";
 import {
   hallOf,
   nicknameName,
@@ -319,13 +330,13 @@ test("a version 2 scan lists every hall, the roster, and the beacon first", () =
   assert.deepEqual(roster(got), ["5:P1:0"]);
 });
 
-test("a version 1 scan is as it was: the groups there, then the beacon", () => {
+test("a version 1 scan lists no empty halls: the groups there, the village, then the beacon", () => {
   const hub = new Hub({ flushMs: 0 });
   player(hub, 1, "MHP2Q005");
   const got = scan(hub, "WHST00001");
   assert.deepEqual(
     scanEntries(got).map(([n]) => text(n)),
-    ["MHP2Q005", BEACON],
+    ["MHP2Q005", "POKKE", BEACON],
   );
 });
 
@@ -367,23 +378,23 @@ test("sweep: a hunter gone silent as its party loads a quest is dropped soon, wi
   }
 });
 
-test("sweep: one gone silent waits the hall's minute with nobody held up", () => {
-  const cases: Record<string, [number, number][]> = {
-    "in the hall": [[2, 2], [5, 2], [5, 2]], // prettier-ignore
-    "alone on its quest": [[5, 1], [5, 2], [5, 2]], // prettier-ignore
-    "takers unknown": [[5, 0], [5, 0], [5, 0]], // prettier-ignore
-    "nobody out yet": [[4, 2], [4, 2], [4, 2]], // prettier-ignore
+test("sweep: with nobody held up, one gone silent waits a minute in the hall and longer out on a quest", () => {
+  const cases: Record<string, [limit: number, states: [number, number][]]> = {
+    "in the hall": [CTL_HALL_IDLE_MS, [[2, 2], [5, 2], [5, 2]]], // prettier-ignore
+    "alone on its quest": [CTL_QUEST_IDLE_MS, [[5, 1], [5, 2], [5, 2]]], // prettier-ignore
+    "takers unknown": [CTL_QUEST_IDLE_MS, [[5, 0], [5, 0], [5, 0]]], // prettier-ignore
+    "nobody out yet": [CTL_HALL_IDLE_MS, [[4, 2], [4, 2], [4, 2]]], // prettier-ignore
   };
-  for (const [name, states] of Object.entries(cases)) {
+  for (const [name, [limit, states]] of Object.entries(cases)) {
     const { to, lost } = party(states);
-    to(CTL_HALL_IDLE_MS - 1);
+    to(limit - 1);
     assert.equal(lost.ctl.closedWith, undefined, name);
-    to(CTL_HALL_IDLE_MS);
-    assert.equal(lost.ctl.closedWith, "silent for 60 s", name);
+    to(limit);
+    assert.equal(lost.ctl.closedWith, `silent for ${limit / 1000} s`, name);
   }
 });
 
-test("sweep: past the loading, a hunter gone silent on a quest has the minute; and one whose relay still talks isn't dropped", () => {
+test("sweep: past the loading, a hunter gone silent on a quest has the quest's limit; and one whose relay still talks isn't dropped", () => {
   const states: [number, number][] = [[5, 2], [5, 2], [5, 2]]; // prettier-ignore
   const long = party(states);
   long.to(LOADING_MS - 5000);
@@ -394,7 +405,7 @@ test("sweep: past the loading, a hunter gone silent on a quest has the minute; a
     later.to(at);
     later.hub.data(later.lost.ctl, Uint8Array.of(OPCODE_PING));
   }
-  later.to(LOADING_MS + CTL_HALL_IDLE_MS - 1);
+  later.to(LOADING_MS + CTL_QUEST_IDLE_MS - 1);
   assert.equal(later.lost.ctl.closedWith, undefined);
 
   const talking = party(states);
@@ -404,6 +415,101 @@ test("sweep: past the loading, a hunter gone silent on a quest has the minute; a
   assert.equal(talking.lost.ctl.closedWith, undefined);
   talking.to(5000 + CTL_LOADING_IDLE_MS);
   assert.match(talking.lost.ctl.closedWith!, /as its party loads/);
+});
+
+test("sweep: once a game of the party says where its hunter is in the quest, one gone silent has the quest's limit", () => {
+  const states: [number, number][] = [[5, 2], [5, 2], [5, 2]]; // prettier-ignore
+  const lostAfter = (send: (p: ReturnType<typeof party>, at: number) => void) => {
+    const p = party(states);
+    for (let at = 1000; at <= CTL_LOADING_IDLE_MS; at += 1000) {
+      p.to(at);
+      send(p, at);
+    }
+    p.to(CTL_LOADING_IDLE_MS + 1000);
+    return p.lost.ctl.closedWith;
+  };
+  const place = (p: ReturnType<typeof party>, port = PLACE_PORT, size = PLACE_SIZE) =>
+    p.hub.data(p.hunters[1]!.po, pdp(mac(3), port, new Uint8Array(size)));
+  const loading = "silent for 10 s as its party loads a quest";
+  // The last sweep before it is at 9 s: the quest has to be known by then.
+  assert.equal(
+    lostAfter((p) => place(p)),
+    undefined,
+  );
+  assert.equal(
+    lostAfter((p, at) => at < PLACES_MS && place(p)),
+    loading,
+    "only as the party left",
+  );
+  assert.equal(
+    lostAfter((p, at) => (at === 1000 || at >= 8000) && place(p)),
+    loading,
+    "as the party left, some of them late",
+  );
+  assert.equal(
+    lostAfter((p) => place(p, PLACE_PORT + 1)),
+    loading,
+    "another port",
+  );
+  assert.equal(
+    lostAfter((p) => place(p, PLACE_PORT, PLACE_SIZE + 1)),
+    loading,
+    "another size",
+  );
+
+  // On a PPSSPP with a port offset, its ports are the game's and that.
+  const shifted = (port: number) =>
+    lostAfter((p, at) => {
+      if (at === 1000)
+        for (const own of [PLACE_PORT, 20100, 20109]) {
+          const link = new FakeLink();
+          p.hub.open("po", link);
+          p.hub.data(link, init(mac(2), own + 10_000));
+        }
+      place(p, port);
+    });
+  assert.equal(shifted(PLACE_PORT + 10_000), undefined, "a port offset");
+  assert.equal(shifted(PLACE_PORT), loading, "not the game's port with that offset");
+
+  // Back in the hall, the party loads its next quest anew, one of them still at the gate.
+  const again = party(states);
+  for (let at = 0; at <= PLACES_MS; at += PLACES_GAP_MS) {
+    again.to(at);
+    place(again);
+  }
+  for (const k of [0, 1, 2]) again.say(k, 2, 2);
+  again.say(0, 4, 2);
+  for (const k of [1, 2]) again.say(k, 5, 2);
+  again.to(PLACES_MS + CTL_LOADING_IDLE_MS);
+  assert.match(again.lost.ctl.closedWith!, /as its party loads/);
+
+  // And its places in that one count anew.
+  const next = party(states);
+  for (let at = 0; at <= PLACES_MS; at += PLACES_GAP_MS) {
+    next.to(at);
+    place(next);
+  }
+  for (const k of [0, 1, 2]) next.say(k, 2, 2);
+  for (const k of [0, 1, 2]) next.say(k, 5, 2);
+  for (let at = PLACES_MS + 1000; at <= 2 * PLACES_MS + 1000; at += PLACES_GAP_MS) {
+    next.to(at);
+    place(next);
+  }
+  next.to(PLACES_MS + CTL_LOADING_IDLE_MS);
+  assert.equal(next.lost.ctl.closedWith, undefined);
+
+  // One still out on the last quest its taker took says nothing of this one.
+  const left = party(states);
+  for (let at = 0; at <= PLACES_MS; at += PLACES_GAP_MS) {
+    left.to(at);
+    place(left);
+  }
+  for (const k of [0, 2]) {
+    left.say(k, 2, 2);
+    left.say(k, 5, 2);
+  }
+  left.to(PLACES_MS + CTL_LOADING_IDLE_MS);
+  assert.match(left.lost.ctl.closedWith!, /as its party loads/);
 });
 
 test("a name is read without changing the packet, a Buffer as the sockets give", () => {
@@ -433,6 +539,40 @@ test("a hall packet from another login's address on a shared MAC says nothing of
   hub.data(a, pdp(BROADCAST, 20000, card("Alpha")));
   hub.data(a, pdp(BROADCAST, 20000, state(5)));
   assert.deepEqual(roster(scan(hub, "WHST00002")), ["3:Bravo:2"]);
+});
+
+test("places from another login's address on a shared MAC don't say this one's quest has begun", () => {
+  const lost = (from: string) => {
+    let now = 0;
+    const hub = new Hub({ flushMs: 0, now: () => now });
+    const at = (kind: "ctl" | "po", ip: string, first: Uint8Array) => {
+      const link = new FakeLink();
+      link.ip = ip;
+      hub.open(kind, link);
+      hub.data(link, first);
+      return link;
+    };
+    const out = state(5);
+    out.set(mac(2), out.length - 8);
+    const silent = player(hub, 2, "MHP2Q009");
+    hub.data(silent.po, pdp(BEACON_BSSID, 20000, out));
+    at("ctl", "10.0.0.1", login(mac(1), "A", "WHST00002"));
+    const sockets: Record<string, FakeLink> = {
+      "10.0.0.1": at("po", "10.0.0.1", init(mac(1), 20000)),
+    };
+    const b = at("ctl", "10.0.0.2", login(mac(1), "B", "WHST00002"));
+    hub.data(b, connect("MHP2Q009"));
+    sockets["10.0.0.2"] = at("po", "10.0.0.2", init(mac(1), 20001));
+    hub.data(sockets["10.0.0.2"], pdp(BEACON_BSSID, 20000, out));
+    for (now = 1000; now <= CTL_LOADING_IDLE_MS; now += 1000) {
+      hub.data(b, Uint8Array.of(OPCODE_PING));
+      hub.data(sockets[from]!, pdp(mac(2), PLACE_PORT, new Uint8Array(PLACE_SIZE)));
+      hub.sweep();
+    }
+    return silent.ctl.closedWith;
+  };
+  assert.equal(lost("10.0.0.2"), undefined);
+  assert.equal(lost("10.0.0.1"), "silent for 10 s as its party loads a quest");
 });
 
 test("stats has the hunter's name from a hall packet", () => {

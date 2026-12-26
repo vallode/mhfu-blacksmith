@@ -1,0 +1,108 @@
+/**
+ * The game hunts are played on, and where that game keeps things: HUNT_GAME is
+ * `eu` (when left out), `jp` or `fuc`. FUComplete's is the JP game with other
+ * text, so both have its addresses. The structs are the same in all of them.
+ */
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import path from "node:path";
+
+const EU = {
+  frames: 0x09a06a54,
+  save: 0x09999c60,
+  units: 0x09a4f0c4,
+  monsters: 0x09c121b0,
+  arena: 0x09a0b540,
+  net: 0x09a0b544,
+  scene: 0x08e9f818,
+  hud: 0x089cbbec,
+  renderer: 0x089cbbe4,
+  town: 0x09b22d70,
+  resources: 0x08a62c5c,
+  /** The lobby's queue of hunters to draw. */
+  queue: 0x09b23690,
+  /** The quest object's global, and the stage's. */
+  quest: 0x08a62c7c,
+  stage: 0x09a4f060,
+  questTime: 0x09a04ba0 + 0x1220 + 0x10,
+  /** The gear tables (party/armory.ts). */
+  legs: 0x08973834,
+  head: 0x08963254,
+  chest: 0x08967674,
+  arms: 0x0896b814,
+  waist: 0x0896f84c,
+  melee: 0x08959fcc,
+  ranged: 0x08960b9c,
+  modelTypes: 0x08978488,
+  /** The first weapon model's file in DATA.BIN. */
+  weaponFile: 3408,
+};
+
+const SAVED = 0x42c0;
+const TABLES = 0x2b04;
+/** Found by matching the code that uses each on both discs; what lies between two with one distance, by it. */
+const JP: typeof EU = {
+  frames: EU.frames - SAVED,
+  save: EU.save - SAVED,
+  units: EU.units - SAVED,
+  monsters: 0x09c0d430,
+  arena: EU.arena - SAVED,
+  net: EU.net - SAVED,
+  scene: 0x08e9b558,
+  hud: 0x089c6cbc,
+  renderer: 0x089c6cb4,
+  town: 0x09b1d9e8,
+  resources: 0x08a5dd2c,
+  queue: 0x09b1e308,
+  quest: 0x08a5dd4c,
+  stage: EU.stage - SAVED,
+  questTime: EU.questTime - SAVED,
+  legs: EU.legs - TABLES,
+  head: EU.head - TABLES,
+  chest: EU.chest - TABLES,
+  arms: EU.arms - TABLES,
+  waist: EU.waist - TABLES,
+  melee: EU.melee - TABLES,
+  ranged: EU.ranged - TABLES,
+  modelTypes: EU.modelTypes - TABLES,
+  weaponFile: 3388,
+};
+
+const DISCS = "/Applications/Games/PSP";
+const SAVES = path.join(homedir(), ".config/ppsspp/PSP/SAVEDATA");
+const GAMES = {
+  eu: {
+    at: EU,
+    disc: "Monster Hunter Freedom Unite (Europe) (En,Fr,De,Es,It).iso",
+    folder: "WHSTONE_EU",
+    /** Whether ○ confirms and × backs out, as on JP. */
+    circleConfirms: false,
+  },
+  jp: {
+    at: JP,
+    disc: "Monster Hunter Portable 2nd G (Japan, Asia).iso",
+    folder: "WHSTONE_JP",
+    circleConfirms: true,
+  },
+  fuc: {
+    at: JP,
+    disc: "Monster Hunter Portable 2nd G_FUC.iso",
+    folder: "WHSTONE_FUC",
+    circleConfirms: true,
+  },
+};
+
+const name = process.env.HUNT_GAME ?? "eu";
+if (!Object.hasOwn(GAMES, name)) throw new Error(`HUNT_GAME is eu, jp or fuc, not ${name}.`);
+export const GAME = name as keyof typeof GAMES;
+export const { at: AT, circleConfirms: CIRCLE_CONFIRMS, folder: SAVE_FOLDER } = GAMES[GAME];
+
+export const DISC = process.env.HUNT_DISC ?? path.join(DISCS, GAMES[GAME].disc);
+
+/** The save hunts are played with: only ever copied. JP reads FUComplete's where it has none. */
+export const SAVE_FROM =
+  process.env.HUNT_SAVE ??
+  [SAVE_FOLDER, ...(GAME === "jp" ? ["WHSTONE_FUC"] : [])]
+    .map((folder) => path.join(SAVES, folder))
+    .find((dir) => existsSync(dir)) ??
+  path.join(SAVES, SAVE_FOLDER);

@@ -66,8 +66,8 @@ hunter, which in an online hall broke another hunter's model
   PPSSPP greys out while a game runs, so the help says to close the game and
   set it to Yes. (**Relay server mode** is only a box in PPSSPP's Add server
   window, with no way to tick it for a server already added.)
-- **PPSSPP's settings.** Where one of them is what's missing, a window offers
-  to write them ([The disc's own setup](online-play.md#the-discs-own-setup)).
+- **PPSSPP's settings.** Where one of them is missing, the disc writes them
+  by itself, for the next start ([The disc's own setup](online-play.md#the-discs-own-setup)).
 - **Not in a quest.** The join's connect dialog needs the system's volatile
   memory, which a quest holds from its departure to its end
   (`sceKernelVolatileMemLock`): a dialog started then waits out the quest,
@@ -79,7 +79,10 @@ hunter, which in an online hall broke another hunter's model
   time is up, or the row is set OFF) while its dialog is open runs the
   dialog to its end before the net goes down: the system can't stop one,
   but the player can cancel it, and PPSSPP's gives up by itself after 15 s
-  and waits for Back.
+  and waits for Back. The village's group going between the scan and the
+  join isn't such a case: the server lists it with nobody in it too, so the
+  dialog finds it and makes it (`apps/adhoc-server`'s README, "The village,
+  always listed").
 - **Not while saving.** Only one `sceUtility` dialog can run at a time: if
   `sceUtilitySavedataInitStart` or `sceUtilityMsgDialogInitStart` is called
   while the connect dialog is open, it fails with `INVALID_STATUS`, but the
@@ -323,3 +326,58 @@ village's Online asks; the Gathering Hall's own net doesn't.
 Tested on the CPU (`test/intro.test.ts`). Seen headless on EU (a defaults
 disc with `boot.skip: village`, a local server reading a `releases.json` that
 listed newer releases, Online switched on), after the welcome was closed.
+
+## Wide Area shares more items
+
+`hunter.wideArea` (on by default, with `online.play`, every disc): the Wide Area skill shares more
+of what its hunter uses with the other hunters in the same area
+(`blob/wide-area.c`, `src/patches/wide-area.ts`). The first row is the game's:
+
+| Item                                     | Wide Area +1    | Wide Area +2     |
+| ---------------------------------------- | --------------- | ---------------- |
+| Potion, Herb, Power Seed, Armor Seed     | half            | all              |
+| Antidote                                 | cures           | cures            |
+| Mega Potion                              | 25 health       | 50 health        |
+| First-Aid Med                            | 15 health       | 30 health        |
+| Herbal Medicine                          | 5 health, cures | 10 health, cures |
+| Antidote Herb                            | cures           | cures            |
+| Cool Drink, Hot Drink, Immunizer         | 5 minutes       | 10 minutes       |
+| Demondrug, Armorskin and their Mega ones | nothing         | all              |
+
+- An Antidote Herb cures the others only when it cures its user: the game
+  tosses a coin for it.
+- A share never shortens a drink that has longer to go, nor weakens a stronger
+  Demondrug or Armorskin. The receiver's own Item Duration skills and
+  Acclimation perks lengthen it, and the drink's line ("Heat endurance
+  increased!") shows as if they drank it. With defense down, an Armorskin clears that instead,
+  as it does for its user.
+- Max and Ancient Potions, food, Power Pill, Armor Pill and the juices aren't
+  shared. Lifepowder is, by the game, with no skill.
+- Under the party's [Soullink](pact-online.md#soullink) each hunter's share is a
+  change of their own, so all of them add to the one health, as the game's own
+  Potion share does.
+- A share is given by the console of the hunter who gets it, so it needs this
+  Whetstone on theirs; the user's only needs the skill.
+- Felyne Comrades get the game's shares only.
+
+What it goes by (EU addresses; the same code on every disc):
+
+- An item's effect is `use(hunter)` (`game_task` 0x09AAB210), a switch on the
+  item in use (hunter `+0x694`). The hunter's own player calls it from the
+  pose after a drink or a bite (0x09AA4A6C); every other console calls it as
+  that hunter's action packet comes in (0x09A71D7C). The second is the call
+  taken here, so perks that cut the pose short don't stop a share.
+- For the game's five items the switch then asks `has_skill(user, 0x5D)` and
+  `0x5E` (Wide Area +1 and +2) and gives the local hunter, if in the same
+  area (`+0x29A`), a share. The blob gives its own the same way, with the
+  routines those cases call: heal 0x09AACE80, which counts the receiver's
+  Recovery skills; the poison cure 0x09A703A8; the timers' length
+  0x09AACCF8, which counts their Item Duration; and the sparkle 0x09C60CA0.
+  A heal ends in the hunter's health change, which Dry stops.
+- Demondrug's attack is the s8 at `+0x38A` (3, or 5 for a Mega) and
+  Armorskin's defense the one at `+0x38B` (10 or 20), both until a faint;
+  the drinks' timers are the u16s at `+0x624`, `+0x626` and `+0x628`.
+- An Antidote Herb works when the action's random number (`+0x322`, sent in
+  the packet) is odd, or with the kitchen skill 5 (0x088D6A54).
+
+Tested on the CPU (`test/wide-area.test.ts`).

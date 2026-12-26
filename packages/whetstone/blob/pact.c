@@ -265,20 +265,26 @@ extern const u8 rf_em_chunks[] __attribute__((aligned(4)));
 /* The most of an item in a slot of the item box or the pouch. */
 #define STACK 99
 /*
- * In a quest the game works from the hunter's own copy of the pouch:
- * hunter +0x568 on EU, found from a savestate. The HUD object keeps another
- * (u16-aligned) just before it, at HUD -0x9A, for the item bar.
+ * In a quest the game works from the live pouch (W, docs/pouch-slots.md),
+ * u16-aligned in the save object: what is used, thrown, found or combined
+ * changes there alone, and the save's own pouch follows only as the quest
+ * ends. The hunter's copy (+0x568) stays as it was at departure, and is what
+ * an item handed to another hunter is checked against.
  */
 #define HUNTER_POUCH 0x568
-#define HUD_POUCH (-0x9a)
-/* pouch-slots.c's, where it's linked: the item bar's pouch, moved there from the HUD's. */
+/* pouch-slots.c's, where it's linked: the live pouch, moved into Whetstone's save data. */
 __attribute__((weak)) u16 *rf_pouch_live(void);
 /* And its slots, 24 to 48: slots 24 on are only in that pouch. */
 __attribute__((weak)) u32 rf_pouch_size(void);
-static u16 *hud_pouch(u8 *q) {
-  u16 *w = rf_pouch_live ? rf_pouch_live() : 0;
-  return w ? w : (u16 *)(q + HUD_POUCH);
-}
+/*
+ * Slots 24 on against what an abandoned quest gives back (pouch-slots.c): whether they still
+ * hold it, and keeping them as they are now as that.
+ */
+__attribute__((weak)) int rf_pouch_unchanged(void);
+__attribute__((weak)) void rf_pouch_keep(void);
+
+/* perks-starter.c's: what the pact takes back off the quest's reward and faint penalty isn't a faint (Guild Insurance). */
+__attribute__((weak)) void rf_perks_zenny_cut(s32 reward, s32 penalty);
 
 /* Entities (monsters and the hunter). */
 #define BOWGUN 6          /* the same byte for a bowgun; a bow is another */
@@ -385,8 +391,8 @@ typedef unsigned long long needs_t;
 #define NEEDS_BOUNCE 4096 /* a blade whose hits can bounce: NEEDS_BLADE, and no Mind's Eye */
 #define NEEDS_QUOTA 8192  /* points enough for a quota of at least QUOTA_LEAST */
 #define NEEDS_RAGE 16384  /* a large monster of a species that enrages */
-#define NEEDS_FLASH 65536 /* a large monster, and a flash bomb in the pouch */
-#define NEEDS_TRAPS 131072 /* a large monster, and a trap in the pouch */
+#define NEEDS_FLASH 65536 /* a large monster, NEEDS_CLOCK, and a flash bomb in the pouch */
+#define NEEDS_TRAPS 131072 /* a large monster, NEEDS_CLOCK, and a trap in the pouch */
 #define NEEDS_BAG 32768   /* a healing item is to be had, and Dry's code is in (u16 from here on) */
 
 /* A bowgunner (u32 from here on; the hunter's weapon kind is 6). */
@@ -746,7 +752,7 @@ static u8 whole_for; /* frames its monster has been down with the part whole */
 #define MAX_POINTS 192 /* a quest's gathering points, the most kept (tie_gathered) */
 static u8 quota_on, quota_judged, fumble, no_combine;
 static u8 jammed, jam_clip;   /* Jammed; the clip it set, to tell the game's own writes */
-static u8 no_shots, shots_bar; /* No rapid fire, Crag or Clust; the HUD's copy of the pouch is found too */
+static u8 no_shots; /* No rapid fire, Crag or Clust */
 static u32 *rapid_at;         /* the flags of the table's entry for the hunter's weapon, zeroed, */
 static u32 rapid_was;         /* and what they were */
 /* Flash bombs, and traps, the pouch's ids of them (flash_items, trap_items). */
@@ -763,10 +769,8 @@ static s16 hp_seen;               /* the hunter's health last frame; -1 not yet 
 static u8 fumble_wait;            /* frames until a hit drops another find */
 #define FUMBLE_HIT 3              /* health lost in a frame that's a hit (poison and heat take less) */
 #define FUMBLE_WAIT 30
-/* The pouch at the seal: a find is what it holds more of now. */
-static u16 sealed_pouch[POUCH_SLOTS * 2];
-/* And the live pouch's slots past 24 at the seal (pouch-slots.c): sealed_pouch is the first 24. */
-static u16 sealed_extra[(RF_POUCH_MAX - POUCH_SLOTS) * 2];
+/* The live pouch at the seal: a find is what it holds more of now. */
+static u16 sealed_pouch[RF_POUCH_MAX * 2];
 /* A small strip at the top, for what a gathering pact just did. */
 enum { TOAST_COUNT = 1, TOAST_MET, TOAST_MISSED, TOAST_DROPPED, TOAST_DRY, TOAST_KILLED };
 static u8 toast_kind, toast_frames;
@@ -789,6 +793,9 @@ static u8 jackpot_timed;  /* the quest ended: the speed bonus was paid, or there
 static u32 jackpot_zenny; /* the zenny it adds */
 static s32 jackpot_penalty; /* the faint's penalty without it */
 static s32 jackpot_base;    /* the reward without it */
+static u32 soul_zenny;     /* what the party's Soullink added to the reward, */
+static u8 soul_draws;      /* and to the quest's draws, taken back if it isn't held (soul_unpay) */
+static u8 draws_before;    /* the main table's draws before the pacts' */
 static s32 reward_seen;     /* the reward as of the last frame: a faint's penalty shows as a drop */
 static u8 carts;            /* the drops seen in it since the seal: the game's faint penalties taken */
 static s32 jackpot_time;  /* the clock when it was sealed */
@@ -824,6 +831,7 @@ static u8 souled;
 static void soul_forget(void);
 static void soul_seal(u32 p);
 static void soul_frame(u8 *hunter);
+static void soul_over(u8 *hunter);
 /* Bit n: item n is the quest's (tie_quest), so its item rewards lean to it. */
 #define TIED_ITEMS 2048
 static u32 tied[TIED_ITEMS / 32];
@@ -1217,7 +1225,8 @@ static void quest_frame(u8 *q) {
    * guest's game stops with it, once its HUD has shown (the fade in is over).
    */
   const int waits = state == VOTING && vote->phase == RF_VOTE_OPEN && (stopped || now - hud_at <= 2);
-  if (waits && !stopped) held_time = t;
+  /* Not stopped, the clock runs under an open window too: a stop holds it from where it is. */
+  if ((waits || voted) && !stopped) held_time = t;
   if ((state == OPEN && !voted) || ((state == OPEN || waits) && party_voting())) stop();
   else if (!closing) go_on();
 }

@@ -525,6 +525,14 @@ enum {
 __attribute__((weak)) u32 rf_light_sensitivity_on(void);
 /* frames60.c: whether 60 FPS is on, and the GE draws each of the game's lists twice. */
 __attribute__((weak)) u32 rf_frames60_on(void);
+/*
+ * hall-rebuild.c, when it's in the blob (weak: 0 otherwise): the files of the hall's second
+ * hunter, noted before a call of the game's that may free them, and given back after.
+ */
+__attribute__((weak)) void rf_hall_rebuild_keep(void);
+__attribute__((weak)) void rf_hall_rebuild_give_back(void);
+/* hall-smithy.c, when it's in the blob (weak: 0 otherwise): whether its previews wait for another hunter. */
+__attribute__((weak)) u32 rf_hall_smithy_held(void);
 /* swap-confirm.c, when it's in the blob (weak: 0 otherwise): whether × and ○ are swapped. */
 __attribute__((weak)) u32 rf_swap_confirm_on(void);
 /* button-icons.c, when it's in the blob (weak: 0 otherwise): redraws the icons for a new swap choice. */
@@ -606,6 +614,8 @@ __attribute__((weak)) u32 rf_weapon_rite_open(void);
  */
 __attribute__((weak)) u32 rf_photo_on(void);
 __attribute__((weak)) u32 rf_photo_held(void);
+/* Whether photo mode's Hunter is Hidden. */
+__attribute__((weak)) u32 rf_photo_hides_hunter(void);
 static inline int rf_photo_holds(void) { return rf_photo_held && rf_photo_held(); }
 /*
  * The endless hunts (endless.c), when it's in the blob (weak: 0 otherwise).
@@ -1228,8 +1238,8 @@ void rf_on(u32 hook, rf_hook_fn fn);
 void rf_on_hit_taken(rf_hook_fn fn);
 /*
  * A reader of the hits RF_HOOK_HIT doesn't get online: those on a monster another console runs, every
- * hunter's. It gets a `struct rf_hit` too, `damage` worked out as that console does and `added` 0 (what
- * only that console knows). It only reads: the monster's damage and health are the other console's.
+ * hunter's. It gets a `struct rf_hit` too, `damage` worked out as that console does and `added` an open
+ * wound's extra (wounds.c) alone: the rest only that console knows. It only reads: the monster's damage and health are the other console's.
  */
 void rf_on_hit_elsewhere(rf_hook_fn fn);
 

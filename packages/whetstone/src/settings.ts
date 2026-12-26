@@ -6,6 +6,7 @@
  * A Whetstone settings string is "WS" plus base64url JSON of the version and
  * every option that isn't its default (`options.ts`).
  */
+import { DEFAULT_LOCALE, LOCALE_INFO, LOCALES } from "./locale.js";
 import {
   coerceOption,
   decodePayload,
@@ -229,6 +230,24 @@ const OPTIONS = [
     ],
     type: { kind: "boolean" },
     default: true,
+  },
+  {
+    key: "mods.language",
+    section: "Language",
+    label: "In-game language",
+    help: "The language baked into Whetstone's menus, windows and custom quests on the patched disc. Untranslated strings fall back to English. On an EU disc, choosing Spanish also reads the game's own Spanish monster names and Bestiary notes.",
+    type: {
+      kind: "choice",
+      choices: LOCALES.map((code) => ({
+        value: code,
+        label: LOCALE_INFO[code].nativeName,
+        help:
+          code === "en"
+            ? "English text on every disc."
+            : `${LOCALE_INFO[code].englishName} community translation (untranslated lines fall back to English).`,
+      })),
+    },
+    default: DEFAULT_LOCALE,
   },
   {
     key: "mods.buttonIcons",
@@ -895,7 +914,7 @@ const OPTIONS = [
     key: "pouch.easyGathering",
     section: "Item pouch",
     label: "Easier gathering",
-    help: "○ mines and nets without putting the tool in hand, using the best one you carry (Mega, then Iron, Old, Fish), and casts at a fishing spot with your best bait (never a Frog); to use another, select it and press □ as before. Hold the button to keep gathering until the point runs out or your last tool breaks. Points with unlimited gathers don't repeat.",
+    help: "○ mines and nets without putting the tool in hand, using the best one you carry (Mega, then Iron, Old, Fish), and casts at a fishing spot with your best bait (never a Frog); to use another, select it and press □ as before. Hold the button to keep gathering until the point runs out or your last tool breaks. Points that never run out keep giving while you hold it.",
     type: { kind: "boolean" },
     default: true,
   },
@@ -1113,7 +1132,7 @@ const OPTIONS = [
     key: "smithy.weaponTree",
     section: "Smithy menus",
     label: "Weapon tree",
-    help: "The smithy's Create Weapon opens a weapon tree, like the Blacksmith site's, with the weapons the game has revealed to you: each under the one it improves from, its stats, sharpness and materials, and which you own or can make now. Press × (○ on JP/FUC) to create or improve a weapon from it, △ to change how it's made when there's more than one way, and □ for its full info and the materials by name. Ancient and Rusted shards are at the end of their class. Improve Weapon is still the game's box of your weapons, where bowguns get their parts.",
+    help: "The smithy's Create Weapon opens a weapon tree, like the Blacksmith site's, with the weapons the game has revealed to you: each under the one it improves from, its stats, sharpness and materials, and which you own or can make now. Press × (○ on JP/FUC) to create or improve a weapon from it, △ to change how it's made when there's more than one way, and □ to see the weapon itself, then SELECT for its full info and the materials by name. Ancient and Rusted shards are at the end of their class. Improve Weapon is still the game's box of your weapons, where bowguns get their parts.",
     type: { kind: "boolean" },
     default: true,
   },
@@ -1169,7 +1188,7 @@ const OPTIONS = [
     key: "online.play",
     section: "Online",
     label: "Online",
-    help: "An Online row in the START menu's Whetstone window: on, the other Whetstone players online run around Pokke Village. The Online Gathering Hall opens too, and marks each hall with hunters in it. Both work only on Whetstone's ad hoc server: with the game closed, in PPSSPP's Settings, Networking, set the ad hoc server to adhoc.vallode.com and Try to use server-provided packet relay to Yes (in the game's own Game Settings, if it has them). Any other server is refused, so you only meet Whetstone players. Every disc, EU, US, JP or FUC, plays with every other.",
+    help: "An Online row in the START menu's Whetstone window: on, the other Whetstone players online run around Pokke Village. The Online Gathering Hall opens too, and marks each hall with hunters in it. Both work only on Whetstone's ad hoc server, adhoc.vallode.com. The game sets PPSSPP up for it the first time you reach the village: save, close the game and start it again. If it already has its own Game Settings in PPSSPP, turn networking on there, set that server, and set Try to use server-provided packet relay to Yes. Any other server is refused, so you only meet Whetstone players. Every disc, EU, US, JP or FUC, plays with every other.",
     type: { kind: "boolean" },
     default: true,
   },
@@ -1192,6 +1211,22 @@ const OPTIONS = [
       ],
     },
     default: "ghosts",
+  },
+  {
+    key: "hunter.wideArea",
+    section: "Online",
+    label: "Wide Area shares more items",
+    help: "The Wide Area skill shares more of what you use with the hunters in your area, not only Potions, Herbs, Antidotes and the Power and Armor Seeds.",
+    points: [
+      "Mega Potion, First-Aid Med and Herbal Medicine: half the health at +1, all of it at +2",
+      "Cool Drink, Hot Drink and Immunizer: half the time at +1, all of it at +2",
+      "Antidote Herb and Herbal Medicine cure the others' poison too",
+      "Demondrug, Armorskin and their Mega ones at +2 only",
+      "Each hunter gets a share only if their own disc has this",
+    ],
+    enabledBy: "online.play",
+    type: { kind: "boolean" },
+    default: true,
   },
   {
     key: "online.marks",

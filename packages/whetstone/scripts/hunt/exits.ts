@@ -1,8 +1,9 @@
 /** The ways out of the area the hunter is in, from the stage's own list. */
+import { AT } from "./layout.js";
 import type { Player } from "./player.js";
 import { isPointer, type Position, type World } from "./world.js";
 
-const STAGE = 0x09a4f060;
+const STAGE = AT.stage;
 const EXIT_SIZE = 0x34;
 
 export interface Exit extends Position {

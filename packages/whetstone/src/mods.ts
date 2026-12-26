@@ -22,6 +22,7 @@
  */
 import type { Edits } from "./edits.js";
 import { loadEmOverlays, type GameData } from "./game/load.js";
+import { makeBlobStrings, type LocaleBundle } from "./locale.js";
 import { monsterNames } from "./names.js";
 import { type BlobTable, decodeObjects, hasTownSections } from "./blob/link.js";
 import { RUNTIME_OBJECTS } from "./blob/runtime-object.js";
@@ -57,6 +58,7 @@ import {
 } from "./patches/ratio.js";
 import { addCodeLoader, type CodeLoaderOptions } from "./patches/code-loader.js";
 import { dataInstallReport, patchDataInstall } from "./patches/data-install.js";
+import { equipmentPreviewsReport, patchEquipmentPreviews } from "./patches/equipment-previews.js";
 import { findTownSites, TOWN_OBJECTS } from "./patches/town-bank.js";
 import { bulkCombine } from "./patches/combine.js";
 import { itemSets } from "./patches/item-sets.js";
@@ -116,6 +118,7 @@ import { swarm } from "./patches/swarm.js";
 import { wardrobe } from "./patches/wardrobe.js";
 import { putAll } from "./patches/put-all.js";
 import { fluteCalls } from "./patches/flute.js";
+import { wideArea } from "./patches/wide-area.js";
 import { weaponHistory } from "./patches/weapon-history.js";
 import { applySixHunters } from "./patches/six-hunters.js";
 import { attackHitboxes } from "./patches/hitboxes.js";
@@ -159,6 +162,7 @@ import {
 import { villageNight } from "./patches/village-night.js";
 import { villageBird } from "./patches/village-bird.js";
 import { disableOnline, offlineReport } from "./patches/no-online.js";
+import { netPatienceReport, patchNetPatience } from "./patches/net-patience.js";
 import { onlineReport, prepareOnlinePlay } from "./patches/online.js";
 import { patchCoverArt } from "./patches/icon.js";
 import { discIdReport, patchDiscId } from "./patches/disc-id.js";
@@ -398,6 +402,7 @@ export const MENU_FEATURES = {
     sleepGrace,
     huntingHorn,
     fluteCalls,
+    wideArea,
     sprint,
     sharpenStrokes,
     easyGathering,
@@ -535,6 +540,8 @@ export const CALL_ORDER = [
   huntingHorn,
   // flute.c knows its call by its site.
   fluteCalls,
+  // wide-area.c knows its call by its site.
+  wideArea,
   // sprint.c knows its call by its site.
   sprint,
   // sharpen-strokes.c knows its calls by their sites.
@@ -667,6 +674,8 @@ export interface ModsOptions {
   online?: boolean;
   /** For testing: up to six hunters in a Gathering Hall room (`src/patches/six-hunters.ts`); implies `online`. */
   sixHunters?: boolean;
+  /** Localized strings baked into the disc when `mods.language` isn't `"en"`. */
+  localeBundle?: LocaleBundle;
   /** A randomizer's own late patches (randomfu's guides), run before the area map, paint, Monster List and button icons. */
   late?: () => Report[];
 }
@@ -780,6 +789,10 @@ const EARLY_MODS: readonly StaticMod[] = [
 
 /** The patches every disc gets, after the code loader. */
 const DISC_MODS: readonly StaticMod<LateContext>[] = [
+  // The smithy and shop load their previews by themselves, as the game does with an install.
+  {
+    apply: ({ game, edits }) => equipmentPreviewsReport(patchEquipmentPreviews(game, edits)),
+  },
   {
     on: ({ options }) => !!options.sixHunters,
     apply: ({ game, edits }) => applySixHunters(game, edits),
@@ -808,6 +821,14 @@ const DISC_MODS: readonly StaticMod<LateContext>[] = [
           : "the EBOOT wasn't loaded",
       );
     },
+  },
+  // With online play, a hunter whose connection goes quiet stays in the party longer.
+  {
+    on: ({ blob }) => blob.onlineIn,
+    apply: ({ game, edits }) =>
+      netPatienceReport(
+        game.eboot ? patchNetPatience(game.eboot, edits) : "the EBOOT wasn't loaded",
+      ),
   },
   // Every disc's siege monsters can be slain before the Fortress's last area.
   { apply: ({ game, edits }) => siegeCapReport(patchSiegeCap(game.gameTask, edits)) },
@@ -1336,6 +1357,7 @@ function loaderOptions(
       ...bank?.externs,
     },
     data: bank ? data : { ...data, ...town },
+    strings: makeBlobStrings(plan.context.options.localeBundle),
     clock: plan.standaloneParts.has(frames60),
     ...(bank && { town: { lobbyTask: game.lobbyTask, tables: town } }),
   };

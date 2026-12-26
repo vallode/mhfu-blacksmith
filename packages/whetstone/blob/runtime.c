@@ -147,13 +147,15 @@ void rf_hook7(u8 *arg) {
   h->added = part_damage(h->monster) - before;
   for (u32 k = 0; k < HIT_TAKEN && hit_taken[k]; k++) hit_taken[k](arg);
 }
+/* wounds.c's: the open wound's extra on a hit, before defense. */
+__attribute__((weak)) s32 rf_wound_added(const struct rf_hit *h);
 /* Online, a hit on a monster another console runs: its readers, with the damage the hit function stops short of. */
 void rf_hook16(u8 *arg) {
   struct rf_hit_elsewhere *e = (struct rf_hit_elsewhere *)arg;
   struct rf_hit *h = &e->hit;
   if (!h->monster || !h->attack || (e->spent & 0xff)) return;
   h->damage = rf_damage_elsewhere(e);
-  h->added = 0;
+  h->added = rf_wound_added ? rf_wound_added(h) : 0;
   for (u32 k = 0; k < HIT_TAKEN && hit_elsewhere[k]; k++) hit_elsewhere[k]((u8 *)h);
 }
 void rf_hook8(u8 *arg) {

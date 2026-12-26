@@ -33,7 +33,12 @@ async function run(
   mkdirSync(dir, { recursive: true });
   console.log(`${test.name}: ${test.what}\n  ${dir}`);
   const began = Date.now();
-  const party = await Party.open({ base, dir, hunters: 4, whetstone: options.whetstone });
+  const party = await Party.open({
+    base,
+    dir,
+    hunters: test.hunters ?? 4,
+    whetstone: options.whetstone,
+  });
   let failed = 0;
   let checks = 0;
   const show = async (name: string, files: string[]) => {
@@ -47,9 +52,9 @@ async function run(
   try {
     await test.run(
       party,
-      async (when) => {
+      async (when, among) => {
         checks++;
-        const wrong = summary(await party.settle(), party.members.length);
+        const wrong = summary(await party.settle(15, among), (among ?? party.members).length);
         party.log(`${wrong.length ? "WRONG" : "ok"}: ${when}`);
         for (const line of wrong) party.log(`  ${line}`);
         console.log(`  ${wrong.length ? "WRONG" : "ok   "} ${when}`);

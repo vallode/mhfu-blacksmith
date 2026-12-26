@@ -97,6 +97,16 @@ on the quest's first frame it asks the same function, and if it's true moves
 slots 24 on into a stash of its own and clears them; once the quest's
 overlay is gone it puts them back.
 
+**Abandon Quest** gives the pouch back as it was at departure: its ending
+(save `+0x2E` 7) copies the hunter's 24 slots (hunter `+0x568`) to P through
+EU 0x088741D4, its one call (not for a quest with its own pouch). A quest
+that's completed or timed out keeps the pouch instead, less the supply items
+(the loop at 0x08879198, bounded as above). The hunter's copy has no slot
+past 24, so the blob keeps those from the quest's first frame and writes them
+back on that call. A pouch penalty needs the whole pouch as it left
+(`rf_pouch_unchanged` past 24), and the blob keeps what it leaves
+(`rf_pouch_keep`).
+
 **The bounds of loops over W** are listed per disc by a finder (as
 `perks-stun.ts` does) and written by the blob, which knows N from the perks
 owned: `0x18` → N, `0x17` → N − 1, `0x19` → N + 1. With no perk N is 24 and
@@ -178,9 +188,9 @@ functions, each over 24 slots: `count(save, item)` (EU 0x0885AED0, the
 "How many?" allows, or a gift) and `has_free(save)` (0x08852DF8, whose 0 is
 the Buy list's "Item Bag is full"). lobby_task's calls to room and has_free
 (3 and 2) go through hook 8, which first moves the
-window to the item's slot, or else to a window with a free slot (has_free
-asks for that alone); the game's call, and its buy after, then find it in
-P. The window goes back to 0 once the shop closes. A count with the box's
+window to the pouch's first slot with the item, or else to its first free
+one (has_free asks for that alone); the game's call, and its buy after,
+then find it in P. The window goes back to 0 once the shop closes. A count with the box's
 count after it (lobby_task's 8 item panels, and 4 in the EBOOT: the
 smithy's `creatable`, EU 0x0885DFA0, twice, a material line's "pouch
 (box)" and a count over a list of items) comes through hook 8 too, and in
@@ -195,9 +205,13 @@ add with minus that), the rest from the box (EU 0x0885B9E0). Hook 8 takes
 its calls: in town, what that first stack lacks comes out of the pouch's
 other slots first, and the game's call takes the rest. The weapon tree and
 New gear count the pouch's slots past 24 as well. The Item Box's Take Out asks
-`0x09AE7E30(menu, box slot)` whether the pouch has the item or room before
-it takes one (2 calls, through hook 8 too), so the window moves to the
-box item's slot, or a free one, first. Buy (to Box) doesn't touch the
+`0x09AE7E30(menu, box slot)` whether the box slot holds an item before it takes
+one (2 calls, through hook 8 too): the item's record in the EBOOT's table has
+the icon's shape at byte 5, 0xff for none. The take itself stacks onto P's
+first slot with the item, or fills P's first free one, each searched from slot
+0 (EU 0x09ADDA58 and 0x09ADDC84) — the window, in town — so hook 8 moves the
+window to the pouch's first slot with the item, or its first free one, first:
+the take lands where a quest's does. Buy (to Box) doesn't touch the
 pouch.
 
 **Sorting** (SELECT on a list of the pouch) sorts every slot. The game's

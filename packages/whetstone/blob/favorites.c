@@ -368,7 +368,7 @@ static const char *const plain_rows[CHOICES] = {"Sort", "Weapons", "Armor", "Fav
 static const char *const current_rows[CHOICES] = {"Sort", "~C05Weapons~C00", "~C05Armor~C00",
                                                   "~C05Favorites~C00"};
 static const char *rows[CHOICES];
-static const char list_title[] = "Show~C00";
+static const char *const list_title = "Show~C00";
 
 static void draw_choices(u32 layout) {
   u8 *hud = *rf_grid_hud;

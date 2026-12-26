@@ -24,6 +24,12 @@ can stand in for them. On top:
 - **The beacon.** A scan by a `WHST` disc ends with the group `WHTSTN01`
   (`BEACON`), which nobody can join: Whetstone's village ghosts and Online
   Gathering Hall go online only where a scan lists it, so only here.
+- **The village, always listed.** A scan by a `WHST` disc lists the village
+  group `POKKE` with nobody in it too, with the BSSID it would have. A disc
+  that sees it listed joins it with PPSSPP's JOIN_ADHOC dialog, which rescans
+  until the group is listed and never closes by itself: when the last hunter
+  left between the disc's scan and the dialog's, it stayed on "An internal
+  error has occurred" until the player pressed Back. Joining makes the group.
 - **The hall roster** (`src/hall.ts`). To a version 2 disc a scan also lists
   all 24 halls, two entries a hunter (the name in the group name, the hall,
   place and quest state in the BSSID; whole halls, 64 hunters at most) and a
@@ -48,11 +54,18 @@ can stand in for them. On top:
   the disc at any emulation speed. A disc that has had one and then has
   none for 8 s takes its session for lost and joins again (in the
   village with no quest taken). A control connection is dropped after 3
-  minutes with nothing from it (1 minute in a Gathering Hall's group; 10
-  seconds, with its relay sockets silent too, in the first minute after its
-  party goes out on a quest, as the others' games wait on the loading screen
+  minutes with nothing from it (1 minute in a Gathering Hall's group, 90
+  seconds while it's out on a quest, as discs keep a silent hunter in the
+  party for 60 (`net-patience.ts`); 10
+  seconds, with its relay sockets silent too, for the first minute after its
+  party goes out on a quest, or until one of its games has sent its hunter's
+  place for 3 seconds on end if that's sooner, which is the quest begun, as the others' games wait on the loading screen
   for a hunter who's gone until the server says so),
-  counting only what comes in: PPSSPP pings every 2 s even with the game
+  counting only what comes in. The kernel's keepalive (`KEEP_ALIVE`) waits
+  4 minutes, past them all. A dead relay socket whose player is still logged
+  in has no limit in the hub: the keepalive ends it, or TCP's own retries if
+  something was being sent to it.
+  PPSSPP pings every 2 s even with the game
   paused, but Android freezes the app soon after it leaves the screen; a
   frozen player's ghost goes from the others' villages after 4 s without
   states all the same. A login on a MAC whose older login has said nothing
@@ -123,7 +136,9 @@ can stand in for them. On top:
   challenge, and a proof for an older one, or one the server never sent
   (a restart lost it), gets no answer, so the next HELLO tries again. When two
   logins on one MAC prove different hunters, both hear that their PPSSPPs
-  share a MAC. In PPSSPP's network chat, a proven hunter's messages carry
+  share a MAC. Each is only ever its own login's hunter, told apart by the
+  address its relay socket comes from; with both at one address there's no
+  telling, and it's the newer login's. In PPSSPP's network chat, a proven hunter's messages carry
   their Discord name in brackets (`[<discord>] <message>`, since PPSSPP cuts
   the chat nickname to 8 bytes). A game sends its entered buttons again every 2 s until it's
   answered: the same player entering a sequence that linked it, while the
@@ -350,10 +365,17 @@ the control port has logged in (one that opens first waits for its login, as
 stock does, and is dropped after 5 s), and a relay socket has 5 s to send its
 init.
 Connections are limited in all (`MAX_CONNS`, 4000), per address
-(`MAX_PER_IP`, 256: a LAN or a carrier NAT shares one) and relay sockets per
+(`MAX_PER_IP`, 256: a LAN or a carrier NAT shares one; an IPv6 address counts
+as its /64, which one subscriber holds) and relay sockets per
 player (`MAX_PER_MAC`, 20); the extra ones are closed and counted as
 `refused` in `/stats`. A PTP connect has 5 s to find a listener and be
 accepted, and a socket that stops reading is dropped past 1 MB of output.
+
+A control connection has 15 s to log in. Of its scans, 5 a second are answered at
+once (`SCANS_PER_SECOND`), and any more by a single answer within a second, as a
+scan is one byte in and every group and hall out. A player's link packets are
+answered 5 a second (`LINKS_PER_SECOND`), their hunts 60 (`HUNTS_PER_SECOND`), and
+any more let go unread and unlogged.
 
 ## Testing
 

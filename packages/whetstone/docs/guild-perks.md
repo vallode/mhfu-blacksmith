@@ -586,6 +586,8 @@ progress, kind, flag)` (EU 0x0883095C): 22 columns a line, `~C` colours
   capture and break filler calls the picker itself (EU 0x088725F4). Fortune
   doubles the list's rarest chances (the least and any within 1.25 times it,
   while the least is 20% or less) for the game's roll, then puts them back.
+  An Account Item (Carapaceon Brains, Piscine Liver) counts as neither: it's
+  the Guild's for Pokke Points, and rarer than the parts on some bodies.
   For the quest's rewards, the quest frame doubles them in each of the
   quest's reward lists once a covered monster is slain or captured, so the
   game's roll (or Poogie's picker) sees them, and the rewards hook puts them

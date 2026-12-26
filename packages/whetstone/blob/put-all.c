@@ -44,7 +44,7 @@ static u32 shown; /* frames left of the result on the line */
 /* The game's print queues its text and draws it later, so the result keeps its own buffer. */
 static char result[64];
 
-static const char prompt[] = "Put all in Item Box";
+static const char *const prompt = "Put all in Item Box";
 static const char text_format[] = "%s";
 
 /* The pouch's slots, with the town's window home. */

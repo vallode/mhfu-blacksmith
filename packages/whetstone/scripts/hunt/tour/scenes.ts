@@ -62,8 +62,8 @@ const SMITHY: Row[] = [
   ["smithy-weapon-tree", "smithy-weapons", "cross:1.5"],
   ["smithy-weapon-tree-bow", "smithy-weapon-tree", "ltrigger:1"],
   ["smithy-weapon-make", "smithy-weapon-tree", "down*2 cross:1.5"],
-  ["smithy-weapon-info", "smithy-weapon-tree", "square:1.5"],
-  ["smithy-weapon-info-view", "smithy-weapon-info", "select:3"],
+  ["smithy-weapon-info", "smithy-weapon-tree", "square:3"],
+  ["smithy-weapon-info-stats", "smithy-weapon-info", "select:1.5"],
   ["smithy-weapon-improve", "smithy-weapons", "down cross:1.5"],
   ["smithy-weapon-improve-pick", "smithy-weapon-improve", "right*7:0.2 cross:1.5"],
   ["smithy-armor", "smithy", "down cross:1.5"],
@@ -113,7 +113,6 @@ const START_MENU: Row[] = [
   ["whetstone-accessibility", "whetstone-sound", "rtrigger:0.7"],
   ["whetstone-online", "whetstone-accessibility", "rtrigger:0.7"],
   ["whetstone-online-setup", "whetstone-online", "cross:1.5"],
-  ["whetstone-online-set-up", "whetstone-online-setup", "cross:1.5"],
 ];
 
 const BOX: Row[] = [

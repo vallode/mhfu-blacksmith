@@ -25,10 +25,11 @@
  *     Connections raises the reward a tenth, and the penalty by the same
  *     share, as the pacts' zenny does.
  *   - Guild Insurance: there is no faint counter. Each frame under way, a
- *     drop of the reward by more than the penalty dropped is a faint (a pact
- *     jackpot that's lost lowers both alike). The first one's cut goes back
- *     on the reward when the quest ends with some left, so three faints
- *     still fail it.
+ *     drop of the reward by more than the penalty dropped is a faint; what a
+ *     lost pact or jackpot takes back isn't one, and the pact says how much
+ *     that was (rf_perks_zenny_cut). The first one's cut goes back on the
+ *     reward when the quest ends with some left, so three faints still fail
+ *     it: what a faint costs then, without what a pact lost since had added.
  * - Pack Mule takes the three stamina calls of the carry drain (game_task,
  *   EU 0x09A99264, 0x09A9928C and 0x09A9929C, after its Felyne Supercat
  *   check) through hook 8 and skips one in five.
@@ -178,6 +179,13 @@ static void st_start(u8 *hud) {
   }
 }
 
+/* The pact took these off the quest's reward and its faint penalty itself: no faint. */
+void rf_perks_zenny_cut(s32 reward, s32 penalty);
+void rf_perks_zenny_cut(s32 reward, s32 penalty) {
+  st_reward -= reward;
+  st_penalty -= penalty;
+}
+
 static void starter_frame(u8 *hud) {
   if (!hud || !data) return;
   const s32 t = *(s32 *)(hud + HUD_QUEST + QUEST_TIME);
@@ -205,7 +213,8 @@ static void starter_frame(u8 *hud) {
   const s32 penalty = *(s32 *)(hud + HUD_QUEST + QUEST_PENALTY);
   if (under_way) {
     const s32 cut = (st_reward - *reward) - (st_penalty - penalty);
-    if (st_saved && cut > 0 && !st_insured && starter_has(ST_INSURANCE)) st_insured = cut;
+    /* A pact's seal raises the penalty alone (One cart's to the whole reward). */
+    if (st_saved && *reward < st_reward && cut > 0 && !st_insured && starter_has(ST_INSURANCE)) st_insured = cut;
     st_reward = *reward;
     st_penalty = penalty;
     return;
@@ -213,6 +222,7 @@ static void starter_frame(u8 *hud) {
   /* The quest ended: the first faint's cut back on a reward that's left. */
   if (st_ended) return;
   st_ended = 1;
+  if (st_insured > st_penalty) st_insured = st_penalty;
   if (st_insured > 0 && *reward > 0) {
     const s32 r = *reward + st_insured;
     *reward = r > ST_ZENNY_MAX ? ST_ZENNY_MAX : r;

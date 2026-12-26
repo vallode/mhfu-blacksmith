@@ -19,6 +19,7 @@ const NATIVES = {
   rf_ghost_online_now: 0x08900000,
   rf_ghost_to_beacon: 0x08900010,
   rf_ghost_no_relay: 0x08900070,
+  rf_setup_waits: 0x089000b0,
   rf_ghost_own_mac: 0x08900020,
   rf_ghost_save_name: 0x08900030,
   rf_add_setting: 0x08900040,
@@ -34,6 +35,7 @@ const SEQUENCE = [BUTTON.up, BUTTON.right, BUTTON.down, BUTTON.left, BUTTON.up, 
 function linkWindow({ log = false } = {}) {
   let online = true;
   let relay = true;
+  let waits = false;
   let shown = "";
   const g = bootBlob({
     objects: decodeObjects(DISCORD_LINK_TEST_OBJECTS),
@@ -47,6 +49,7 @@ function linkWindow({ log = false } = {}) {
   for (const at of Object.values(LOG)) cpu.native.set(at, () => 0);
   cpu.native.set(NATIVES.rf_ghost_online_now, () => (online ? 1 : 0));
   cpu.native.set(NATIVES.rf_ghost_no_relay, () => (online && !relay ? 1 : 0));
+  cpu.native.set(NATIVES.rf_setup_waits, () => (waits ? 1 : 0));
   cpu.native.set(NATIVES.rf_window, () => {
     shown = cpu.string(arg(2));
     return 0;
@@ -108,6 +111,8 @@ function linkWindow({ log = false } = {}) {
     shares,
     open,
     setRelay,
+    /** PPSSPP's settings are written, and wait for the next start. */
+    setWaits: (on: boolean) => (waits = on),
     text,
     help,
     frame,
@@ -195,6 +200,16 @@ test("with PPSSPP's relay off the window says so up front, and takes and sends n
   w.setRelay(true);
   w.open();
   assert.match(w.text(), /Press the six buttons/);
+});
+
+test("with the relay off until the next start, the window says to start again", () => {
+  const w = linkWindow();
+  w.frame();
+  w.setRelay(false);
+  w.setWaits(true);
+  w.enter();
+  assert.match(w.text(), /PPSSPP is set up[^]*start it again/);
+  for (const line of w.text().split("\n")) assert.ok(line.length <= 49, line);
 });
 
 test("buttons entered before the relay is known to be off end on the same words, not No answer", () => {

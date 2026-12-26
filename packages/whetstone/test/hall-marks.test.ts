@@ -28,6 +28,8 @@ const EXTERNS = {
   rf_hall_heading_id: HEADING_ID,
   rf_hall_net: NET_GLOBAL,
   rf_hall_begin: BEGIN,
+  /** ppsspp-setup.c's: PPSSPP's settings are written, and wait for the next start. */
+  rf_setup_waits: 0x08a8f000,
   rf_hall_legend_x: 280,
   rf_hall_legend_y: 249,
 };
@@ -84,6 +86,8 @@ function game() {
     names: { NAME, SCAN_INFO, PEER_LIST, NETCONF, MESSAGE, PRINT, BEGIN },
   });
   const { cpu, arg } = g;
+  let waits = 0;
+  cpu.native.set(EXTERNS.rf_setup_waits, () => waits);
   const hooks = g.hooks!;
   const stub = (target: number) => hooks.calls[CALLS.indexOf(target as (typeof CALLS)[number])]!;
   let list: Entry[] = [];
@@ -155,6 +159,9 @@ function game() {
     printed,
     actions,
     scanCalls,
+    set waits(value: number) {
+      waits = value;
+    },
     set list(entries: Entry[]) {
       list = entries;
     },
@@ -379,6 +386,14 @@ test("a scan without the beacon refuses, once", () => {
   // Nothing is joined as listed, and nothing is shown.
   assert.equal(g.connect(hall(0)), 2);
   assert.equal(g.heading(0), "(game's)");
+});
+
+test("refused while PPSSPP's settings wait for the next start, it says to start again", () => {
+  const g = game();
+  g.waits = 1;
+  g.list = [];
+  g.scan();
+  assert.match(g.errorText(), /^PPSSPP is set up[^]*start it again\.$/);
 });
 
 test("a scan that fails is the game's own call, with its own error", () => {

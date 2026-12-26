@@ -8,6 +8,8 @@
  * are one game), as on a stock PRO server. What it adds to a stock pair:
  * - The beacon: a Whetstone disc's scan ends with the group BEACON, which
  *   tells the disc it's on Whetstone's server; it won't go online elsewhere.
+ * - The village's group, POKKE, is in a Whetstone disc's scan with nobody in it
+ *   too, so a join never waits for a group whose last hunter just left.
  * - Interest (optional): Whetstone's village ghost packets go to each player
  *   at full rate only from its nearest peers; the rest at most every so often.
  * - Away: a player out of the village (on a quest) draws no ghosts, so it's
@@ -97,7 +99,8 @@ import {
   v1ToState,
 } from "./ghost.js";
 import type { Days, Online } from "./days.js";
-import { FALLBACK_NAME, type Linker } from "./link.js";
+import { FALLBACK_NAME, addressKey, type Linker } from "./link.js";
+import { HUNT } from "./hunts.js";
 import { MARKS_ASK_GAP_MS, askedMacs, isMarksAsk, macHex, type Marks } from "./marks.js";
 import { EVENTS_PER_SECOND, isEventsPacket, type EventQuests } from "./events.js";
 import { isReleaseAsk, type Releases } from "./releases.js";
@@ -114,6 +117,19 @@ import { bridgedPort, gamePort, offsetOf, relayPort } from "./ports.js";
 export const PACTS_PER_SECOND = 10;
 /** SOULs a player may send a second: a disc sends at most ten. */
 export const SOULS_PER_SECOND = 15;
+/**
+ * Link packets (HELLO, PROOF, ENTER) a player may send a second: a disc sends one every 2 s
+ * at most, and a PROOF as its CHALLENGE comes. Each can cost a lookup and a line of the log.
+ */
+export const LINKS_PER_SECOND = 5;
+/** HUNTs, apart: a disc with many to share sends the next as soon as the last is answered. */
+export const HUNTS_PER_SECOND = 60;
+/**
+ * Scans a control connection is answered at once in a second: a game's takes about one
+ * (packages/whetstone/docs/online-hall.md). Past it, one more is answered at the next sweep, however
+ * many were asked for: a scan is one byte in, and every group and the hall roster out.
+ */
+export const SCANS_PER_SECOND = 5;
 import {
   HALLS,
   HALL_PORT,
@@ -142,7 +158,7 @@ type PoMode = "init" | "pdp" | "listen" | "connect" | "ptp";
 export interface Limits {
   /** Connections in all (aemu_postoffice: `max_num_sessions`). */
   conns: number;
-  /** Connections from one address; a LAN or a carrier's NAT shares one. */
+  /** Connections from one address (an IPv6 one's /64, addressKey); a LAN or a carrier's NAT shares one. */
   perIp: number;
   /** Relay sockets of one MAC (aemu_postoffice: `max_num_sessions_per_mac`). */
   perMac: number;
@@ -261,14 +277,18 @@ const HELD_MAX = 1000;
  */
 const HELD_IDLE_MS = 3 * 60_000;
 /**
+ * A control connection has this long to log in (Hub.sweep), whatever else it sends: PPSSPP
+ * does as soon as it's connected.
+ */
+export const LOGIN_LIMIT_MS = 15_000;
+/**
  * A control connection that says nothing for this long is dropped (Hub.sweep).
  * PPSSPP pings every 2 s, even with the game paused, but Android freezes the
  * whole app soon after it leaves the screen: a player who switches away for a
  * minute or two should find the session still there. It's also how long a
  * player whose connection died without a word (a killed app, a lost network)
- * stays listed: the socket's keepalive takes the OS's default probes, which
- * on Linux is longer. Its village ghost goes sooner: discs drop one after 4 s
- * without its states.
+ * stays listed: the socket's keepalive (server.ts, KEEP_ALIVE) takes longer. Its village ghost
+ * goes sooner: discs drop one after 4 s without its states.
  */
 export const CTL_IDLE_MS = 3 * 60_000;
 /**
@@ -277,13 +297,33 @@ export const CTL_IDLE_MS = 3 * 60_000;
  */
 export const CTL_HALL_IDLE_MS = 60_000;
 /**
+ * And for one whose hall party is out on a quest: longer than the minute the discs' own games keep
+ * a silent hunter (`packages/whetstone/src/patches/net-patience.ts`), as a logout here ends it for
+ * all of them at once. Losing the party there costs the hunt; in the hall, only a walk back in.
+ * Theirs is emulated time, so this is longer down to two thirds of full speed.
+ */
+export const CTL_QUEST_IDLE_MS = 90_000;
+/**
  * ... and while its party loads into a quest, this: the others' games wait for
  * it, so one that's gone holds them all on the loading screen. Five of
  * PPSSPP's pings missed, and nothing from its relay sockets either.
  */
 export const CTL_LOADING_IDLE_MS = 10_000;
-/** How long after a hunter of the party goes out on a quest the party may still be loading. */
+/**
+ * How long after a hunter of the party goes out on a quest the party may still be loading, unless
+ * its games say where their hunters are first (PLACES_MS): the quest begins for all of them at once.
+ */
 export const LOADING_MS = 60_000;
+/**
+ * A game in a quest sends each other its hunter's place many times a second, 34 bytes to port
+ * 20001. It sends some as its party leaves too, all in a second or so, then none until the quest
+ * begins. So the quest's are ones that have come for this long with no gap over PLACES_GAP_MS:
+ * a slow network can deliver the first lot late, but not spread out.
+ */
+export const PLACES_MS = 3000;
+export const PLACES_GAP_MS = 1000;
+export const PLACE_PORT = 20001;
+export const PLACE_SIZE = 34;
 /** The hall states (hall.ts) of a hunter at the gate, and out on a quest. */
 const AT_GATE = 4;
 const OUT = 5;
@@ -363,6 +403,12 @@ function chatText(text: string): Uint8Array {
   return out;
 }
 
+/**
+ * A login that ends after this long with nothing from its player is logged with how long:
+ * PPSSPP pings every 2 s, so it was cut off that long before, whatever ended it.
+ */
+const QUIET_LOG_MS = 5000;
+
 /** Longest UTF-8-valid prefix of `bytes` within `maxBytes`. */
 function utf8Prefix(bytes: Uint8Array, maxBytes: number): Uint8Array {
   if (bytes.length <= maxBytes) return bytes;
@@ -404,6 +450,10 @@ class Conn {
   /** The second its SOULs are counted in, and how many it has sent (SOULS_PER_SECOND). */
   soulsSecond?: number;
   soulsAsked?: number;
+  /** On a login: the second its link packets are counted in, and how many it has sent, HUNTs apart. */
+  linksSecond?: number;
+  linksAsked?: number;
+  huntsAsked?: number;
   /** On a login: the second its PINGs are counted in, and how many it has sent (signal.ts). */
   pingSecond?: number;
   pingsAsked?: number;
@@ -447,6 +497,11 @@ class Conn {
   /** Its scans, and when it last asked for one, for the log. */
   scans = 0;
   scanAt = 0;
+  /** The second its scans are counted in, and how many were answered (SCANS_PER_SECOND). */
+  scansSecond?: number;
+  scansAnswered = 0;
+  /** It asked for more, and is owed one answer at the next sweep. */
+  scanOwed = false;
   /** When it joined the group it's in. */
   groupAt = 0;
   /** The group it last left and when, for the log. */
@@ -472,6 +527,9 @@ class Conn {
   hallTaker?: string;
   /** When its hunter last went out on a quest (hub clock), by its hall packets. */
   outAt?: number;
+  /** Since then, its game's current run of places, and when that showed it's in the quest (PLACES_MS). */
+  places?: { from: number; to: number };
+  huntingAt?: number;
   /** Its pact socket (pacts.ts): the relay socket its last PACT came from, and that socket's port. */
   pactSocket?: { conn: Conn; port: number };
   // po
@@ -629,7 +687,7 @@ export class Hub {
     const addr = link.ip;
     if (
       this.conns.size >= limits.conns ||
-      (addr !== undefined && (this.perIp.get(addr) ?? 0) >= limits.perIp)
+      (addr !== undefined && (this.perIp.get(addressKey(addr)) ?? 0) >= limits.perIp)
     ) {
       this.totals.refused++;
       this.options.log?.(`refused ${kind} from ${addr ?? "?"}: too many connections`);
@@ -645,7 +703,7 @@ export class Hub {
     conn.heardAt = conn.openedAt;
     if (addr !== undefined) {
       conn.addr = addr;
-      increment(this.perIp, addr);
+      increment(this.perIp, addressKey(addr));
     }
     this.conns.set(link, conn);
     if (kind === "po") this.awaitInit(conn, INIT_LIMIT_MS);
@@ -724,20 +782,30 @@ export class Hub {
   }
 
   /**
-   * Drops what has said nothing for too long: control connections (CTL_IDLE_MS, or
-   * CTL_HALL_IDLE_MS in a hall, less while a party loads: heldUp), and relay sockets whose player isn't logged in, held
-   * left open after their login went, or maybe so (Conn.unsure; HELD_IDLE_MS). By what came in
-   * only: a busy group's news to a frozen player isn't a sign of life. And looks for
-   * players with no relay (checkRelay). server.ts calls it every second.
+   * Drops control connections that don't log in (LOGIN_LIMIT_MS), and what has said nothing
+   * for too long: control connections (CTL_IDLE_MS, or CTL_HALL_IDLE_MS in a hall and
+   * CTL_QUEST_IDLE_MS out on its quest, less while a party loads: heldUp), and relay sockets
+   * whose player isn't logged in, held or left open after their login went, or maybe so (Conn.unsure; HELD_IDLE_MS). By what came in
+   * only: a busy group's news to a frozen player isn't a sign of life. And answers the scans
+   * owed (SCANS_PER_SECOND), and looks for players with no relay (checkRelay). server.ts
+   * calls it every second.
    */
   sweep(): void {
     const now = this.now();
     for (const conn of this.conns.values()) {
+      if (conn.kind === "ctl" && !conn.mac) {
+        if (now - conn.openedAt >= LOGIN_LIMIT_MS)
+          this.guard(conn, () => this.kick(conn, "no login"));
+        continue;
+      }
+      if (conn.scanOwed) this.guard(conn, () => this.scan(conn));
       const limit =
         conn.kind === "ctl"
-          ? (conn.group?.hall ?? -1) >= 0
-            ? CTL_HALL_IDLE_MS
-            : CTL_IDLE_MS
+          ? (conn.group?.hall ?? -1) < 0
+            ? CTL_IDLE_MS
+            : conn.hallState === OUT
+              ? CTL_QUEST_IDLE_MS
+              : CTL_HALL_IDLE_MS
           : this.held.has(conn) ||
               conn.unsure ||
               (conn.mode !== "init" && !this.users.has(conn.mac!))
@@ -755,7 +823,7 @@ export class Hub {
   /**
    * Whether a login that has gone quiet holds up others on their way into a quest: it's at the
    * gate or out with a party (the same hunter took their quest) that left LOADING_MS ago at
-   * most, and none of its relay sockets has said anything either.
+   * most and isn't in the quest yet, and none of its relay sockets has said anything either.
    */
   private heldUp(conn: Conn, now: number): boolean {
     const group = conn.group;
@@ -765,7 +833,10 @@ export class Hub {
       (m) => m.hallState >= AT_GATE && m.hallTaker === conn.hallTaker,
     );
     if (party.length < 2) return false;
-    if (!party.some((m) => m.outAt !== undefined && now - m.outAt < LOADING_MS)) return false;
+    const outAt = Math.max(...party.map((m) => m.outAt ?? -Infinity));
+    if (now - outAt >= LOADING_MS) return false;
+    // Since it left: one lost or still out on this taker's last quest says nothing of this one.
+    if (party.some((m) => m.huntingAt !== undefined && m.huntingAt > outAt)) return false;
     return this.relaysOf(conn.mac!).every((po) => now - po.heardAt >= CTL_LOADING_IDLE_MS);
   }
 
@@ -869,17 +940,17 @@ export class Hub {
           if (conn.group) return this.kick(conn, "scan in a group");
           conn.scans++;
           conn.scanAt = this.now();
-          const game = gameKey(conn.product!);
-          const roster = readsRoster(conn.product!);
-          for (const group of this.groups.values()) {
-            if (group.game === game && !(roster && group.hall >= 0))
-              this.queue(conn, scanPacket(group.name, group.bssid));
+          const second = Math.floor(conn.scanAt / 1000);
+          if (conn.scansSecond !== second) {
+            conn.scansSecond = second;
+            conn.scansAnswered = 0;
           }
-          if (roster) this.roster(conn, game);
-          // Last, so it's first in the scan's list: PPSSPP puts each new group in front.
-          if (WHETSTONE_PRODUCT.test(conn.product!))
-            this.queue(conn, scanPacket(new TextEncoder().encode(BEACON), BEACON_BSSID));
-          this.queue(conn, Uint8Array.of(OPCODE_SCAN_COMPLETE));
+          // Not dropped: a game may be waiting for the answer.
+          if (conn.scansAnswered >= SCANS_PER_SECOND) conn.scanOwed = true;
+          else {
+            conn.scansAnswered++;
+            this.scan(conn);
+          }
           break;
         }
         case OPCODE_CHAT:
@@ -912,6 +983,28 @@ export class Hub {
           break;
       }
     }
+  }
+
+  /** A scan's answer: the game's groups, what a Whetstone disc's has besides, and its end. */
+  private scan(conn: Conn): void {
+    conn.scanOwed = false;
+    const game = gameKey(conn.product!);
+    const roster = readsRoster(conn.product!);
+    for (const group of this.groups.values()) {
+      if (group.game === game && !(roster && group.hall >= 0))
+        this.queue(conn, scanPacket(group.name, group.bssid));
+    }
+    // The village's group is listed with nobody in it too: a disc that saw it listed joins
+    // it with a dialog that rescans until it's listed again, for good if its last hunter
+    // left meanwhile (PPSSPP's never closes by itself). Joining makes it.
+    const village = `${game}/${LINK_GROUP}`;
+    if (WHETSTONE_PRODUCT.test(conn.product!) && !this.groups.has(village))
+      this.queue(conn, scanPacket(new TextEncoder().encode(LINK_GROUP), groupBssid(village)));
+    if (roster) this.roster(conn, game);
+    // Last, so it's first in the scan's list: PPSSPP puts each new group in front.
+    if (WHETSTONE_PRODUCT.test(conn.product!))
+      this.queue(conn, scanPacket(new TextEncoder().encode(BEACON), BEACON_BSSID));
+    this.queue(conn, Uint8Array.of(OPCODE_SCAN_COMPLETE));
   }
 
   /** Chat payload for `conn`: `[<discord>] <text>` when proven and named, else `<text>`. */
@@ -1027,6 +1120,7 @@ export class Hub {
     // And in a hall, for its hall packets: only to a disc that hides it from the game.
     if (group.hall >= 0 && readsRoster(conn.product!))
       this.queue(conn, connectPacket(BEACON_NAME, BEACON_BSSID, BEACON_IP));
+    conn.scanOwed = false; // it has gone on without it
     conn.hallState = 0;
     group.members.add(conn);
     conn.group = group;
@@ -1073,9 +1167,23 @@ export class Hub {
       conn.hallName = news.name;
     } else {
       if (news.state === OUT && conn.hallState !== OUT) conn.outAt = this.now();
+      // Back in the hall it isn't hunting, though it may be at the gate for the next quest.
+      if (news.state !== conn.hallState) {
+        conn.places = undefined;
+        conn.huntingAt = undefined;
+      }
       conn.hallState = news.state;
       conn.hallTaker = news.taker;
     }
+  }
+
+  /** A hunter's place, from a game out on a quest (PLACES_MS). */
+  private placed(conn: Conn): void {
+    if (conn.hallState !== OUT || conn.huntingAt !== undefined) return;
+    const now = this.now();
+    if (!conn.places || now - conn.places.to > PLACES_GAP_MS) conn.places = { from: now, to: now };
+    conn.places.to = now;
+    if (now - conn.places.from >= PLACES_MS) conn.huntingAt = now;
   }
 
   private leave(conn: Conn): void {
@@ -1086,6 +1194,8 @@ export class Hub {
     conn.hallState = 0;
     conn.hallTaker = undefined;
     conn.outAt = undefined;
+    conn.places = undefined;
+    conn.huntingAt = undefined;
     conn.pactSocket = undefined;
     for (const peer of group.members) this.queue(peer, disconnectPacket(conn.ip));
     if (group.members.size === 0) {
@@ -1329,16 +1439,17 @@ export class Hub {
     if (!isPdp(initType(conn.inbuf))) return this.kick(conn, "not logged in");
     const mine = [...this.waiting.get(conn.waitingFor!)!].filter((s) => this.held.has(s));
     if (mine.length >= HELD_PER_MAC) this.kick(mine[0], "replaced"); // the oldest
-    const here = conn.addr === undefined ? 0 : (this.heldPerIp.get(conn.addr) ?? 0);
+    const key = conn.addr === undefined ? undefined : addressKey(conn.addr);
+    const here = key === undefined ? 0 : (this.heldPerIp.get(key) ?? 0);
     if (here >= HELD_PER_IP || this.held.size >= HELD_MAX) return this.kick(conn, "not logged in");
     this.held.add(conn);
-    if (conn.addr !== undefined) this.heldPerIp.set(conn.addr, here + 1);
+    if (key !== undefined) this.heldPerIp.set(key, here + 1);
     this.po(conn); // lets go of what came before
   }
 
   private unhold(conn: Conn): void {
     if (!this.held.delete(conn)) return;
-    if (conn.addr !== undefined) decrement(this.heldPerIp, conn.addr);
+    if (conn.addr !== undefined) decrement(this.heldPerIp, addressKey(conn.addr));
   }
 
   private pdp(conn: Conn): void {
@@ -1359,6 +1470,13 @@ export class Hub {
         owner = this.users.get(conn.mac!);
         if (owner?.group && owner.group.hall >= 0 && speaksFor(conn, owner))
           this.hallPacket(owner, payload);
+      }
+      if (
+        payload.length === PLACE_SIZE &&
+        gamePort(dport, this.offsets.get(conn.macNum) ?? 0) === PLACE_PORT
+      ) {
+        owner ??= this.users.get(conn.mac!);
+        if (owner && speaksFor(conn, owner)) this.placed(owner);
       }
       if (dmac === BEACON_NUMBER) {
         // The server's own: no player has the beacon's MAC. In a hall, the game's
@@ -1705,7 +1823,7 @@ export class Hub {
 
   /** A link packet from a player's PDP socket: link.ts answers from the beacon. */
   private link(conn: Conn, port: number, payload: Uint8Array): void {
-    const ctl = this.users.get(conn.mac!);
+    const ctl = this.loginOf(conn);
     if (isMarksAsk(payload)) {
       // The marks of the group's members asked about (all of a hall's, with no body), their
       // proven hunters looked up; in the village, only those named; nothing elsewhere.
@@ -1725,6 +1843,7 @@ export class Hub {
       this.datagram(BEACON_BSSID, port, conn, this.options.marks.packet(members));
       return;
     }
+    if (this.tooManyLinks(ctl ?? conn, payload[4] === HUNT)) return;
     const answer = this.options.linker!.packet(
       { mac: conn.macRaw!, addr: conn.addr, hunter: ctl?.hunter },
       payload,
@@ -1742,6 +1861,32 @@ export class Hub {
       this.queue(other, chatPacket(SHARED_MAC, SERVER_NAME));
       this.queue(ctl, chatPacket(SHARED_MAC, SERVER_NAME));
     }
+  }
+
+  /** Counts a link packet against its player's LINKS_PER_SECOND, or HUNTS_PER_SECOND; whether it's past it. */
+  private tooManyLinks(login: Conn, hunt: boolean): boolean {
+    const second = Math.floor(this.now() / 1000);
+    if (login.linksSecond !== second) {
+      login.linksSecond = second;
+      login.linksAsked = 0;
+      login.huntsAsked = 0;
+    }
+    if (hunt) return ++login.huntsAsked! > HUNTS_PER_SECOND;
+    return ++login.linksAsked! > LINKS_PER_SECOND;
+  }
+
+  /**
+   * The login a relay socket's player has: its MAC's, or on a shared MAC, for a socket from
+   * another login's address (speaksFor), the newest from there. So what one player proves
+   * to be (link.ts) is never put on the other.
+   */
+  private loginOf(socket: Conn): Conn | undefined {
+    const login = this.users.get(socket.mac!);
+    if (!login || speaksFor(socket, login)) return login;
+    let own: Conn | undefined;
+    for (const conn of this.conns.values())
+      if (conn.kind === "ctl" && conn.mac === socket.mac && conn.addr === socket.addr) own = conn;
+    return own;
   }
 
   /** Whether `to` should get this ghost packet of `from`'s now. */
@@ -1882,8 +2027,17 @@ export class Hub {
       log(`control from ${conn.addr ?? "?"} dropped before login after ${seconds} s: ${reason}`);
       return;
     }
+    // Not by a relay socket opened well after it was last heard: the player on their way back.
+    const relays = this.relaysOf(conn.mac).filter(
+      (po) => po.openedAt < conn.heardAt + QUIET_LOG_MS && speaksFor(po, conn),
+    );
+    const quiet = this.now() - Math.max(conn.heardAt, ...relays.map((po) => po.heardAt));
+    const cutOff =
+      quiet >= QUIET_LOG_MS && !reason.startsWith("silent")
+        ? ` (nothing heard for ${Math.round(quiet / 1000)} s)`
+        : "";
     log(
-      `logout ${who(conn)} after ${seconds} s: ${reason}; ` +
+      `logout ${who(conn)} after ${seconds} s: ${reason}${cutOff}; ` +
         `group ${this.whereabouts(conn)}, relay sockets ${conn.relaySockets}, ` +
         `hunter ${conn.hunter ? conn.hunter.slice(0, 8) : "not proven"}`,
     );
@@ -1947,7 +2101,7 @@ export class Hub {
     this.conns.delete(conn.link);
     this.pending.delete(conn);
     this.logDrop(conn, reason);
-    if (conn.addr !== undefined) decrement(this.perIp, conn.addr);
+    if (conn.addr !== undefined) decrement(this.perIp, addressKey(conn.addr));
     if (conn.counted && conn.mac) decrement(this.perMac, conn.mac);
     if (conn.timer !== undefined) this.clearTimer(conn.timer);
     this.unhold(conn);
@@ -2093,7 +2247,7 @@ export class Hub {
       if (peer !== undefined) conn.peer = conns[peer];
       if (pactSocket) conn.pactSocket = { conn: conns[pactSocket.conn], port: pactSocket.port };
       this.conns.set(conn.link, conn);
-      if (conn.addr !== undefined) increment(this.perIp, conn.addr);
+      if (conn.addr !== undefined) increment(this.perIp, addressKey(conn.addr));
       if (conn.counted && conn.mac) increment(this.perMac, conn.mac);
       if (conn.waitingFor) this.awaitLogin(conn);
       if (conn.mode === "pdp") this.portsOf(conn.macNum).set(conn.port, conn);
@@ -2113,7 +2267,8 @@ export class Hub {
     for (const [mac, at] of state.relayHelped ?? []) this.relayHelped.set(mac, at);
     for (const k of state.held) {
       this.held.add(conns[k]);
-      if (conns[k].addr !== undefined) increment(this.heldPerIp, conns[k].addr);
+      const { addr } = conns[k];
+      if (addr !== undefined) increment(this.heldPerIp, addressKey(addr));
     }
     for (const k of state.connects) this.connects.set(this.connectKey(conns[k]), conns[k]);
     this.nextIp = state.nextIp;

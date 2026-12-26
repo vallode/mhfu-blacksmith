@@ -71,11 +71,11 @@ static const struct timer timers[] = {
     {4, 0, 0x3d6, 1},                /* attack up */
     {4, CLASS_LONG_SWORD, 0x610, 0}, /* the spirit gauge's glow, which shows as attack up */
     {5, 0, 0x3da, 1},                /* defense up */
-    {7, 0, 0x624, 1},                /* Cool Drink */
-    {8, 0, 0x626, 1},                /* Hot Drink */
+    {7, 0, HUNTER_COOL_TIME, 1},
+    {8, 0, HUNTER_HOT_TIME, 1},
     {9, 0, 0x10fa, 0},
-    {10, 0, 0x628, 1},  /* stamina juice */
-    {11, 0, 0x110e, 0}, /* defense down */
+    {10, 0, HUNTER_IMMUNIZER_TIME, 1},
+    {11, 0, HUNTER_DEFENSE_DOWN, 0},
     {12, 0, 0x1112, 0},
 };
 #define TIMERS (sizeof timers / sizeof timers[0])

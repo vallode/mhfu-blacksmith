@@ -593,8 +593,10 @@ more) before the heap ran out.
 The blob takes `sceUtilityNetconfInitStart` too: a CONNECT_ADHOC to a hall the
 last scan listed becomes JOIN_ADHOC, which doesn't look for the group first.
 On Whetstone's server every hall is listed, so every join is one; from an
-older server only the halls with hunters in. Anything else (the village's
-group, Group Training's) connects as before. Seen on EU headless, PPSSPP
+older server only the halls with hunters in. The village's group is joined
+the same way, by the village's own code
+([Village ghosts](village-ghosts.md)). Anything else (Group Training's)
+connects as before. Seen on EU headless, PPSSPP
 master: the dialog was up 1.5-2 s, where the connect took 3.5-4 s, into an
 empty hall and into one with a hunter in it.
 
@@ -602,7 +604,10 @@ empty hall and into one with a hunter in it.
 
 The blob checks the scan's list for the beacon: a list without it becomes an
 empty one and sets the failure byte, and the error's text at the four calls
-becomes "This isn't Whetstone's ad hoc server", with where to set it (only
+becomes "This isn't Whetstone's ad hoc server", with where to set it, or, while
+the settings the disc wrote wait for the next start
+([The disc's own setup](online-play.md#the-discs-own-setup)), "PPSSPP is set up
+for online play", with how to start again (only
 after a scan that came back without the beacon: a failed call leaves the
 game's own error and text). A refusal lasts only for its own try: the hall
 asks for the text once, about 27 ms after the scan, and the blob forgets the
