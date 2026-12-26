@@ -62,7 +62,7 @@ import { monitorEventLoopDelay } from "node:perf_hooks";
 import { pathToFileURL } from "node:url";
 import { Alerts, webhookPoster } from "./alerts.js";
 import { API_PATHS, MAX_BODY, SIGNATURE_HEADER, handleApi, verify, type ApiReply } from "./api.js";
-import { handlePing, PING_PATH, readTcpInfo, type PingParts } from "./ping.js";
+import { averagePing, handlePing, PING_PATH, readTcpInfo, type PingParts } from "./ping.js";
 import { BOARD_PATHS, handleBoards } from "./boards.js";
 import { DASHBOARD_HTML } from "./dashboard.js";
 import { Days } from "./days.js";
@@ -150,6 +150,8 @@ export interface ServerOptions extends HubOptions {
   recordsDir?: string;
   /** How often players' round trips are recorded (default LATENCY_EVERY_MS). */
   latencyMs?: number;
+  /** How often the average ping is read while a dashboard is open (default PING_EVERY_MS). */
+  pingMs?: number;
   /** For the tests: what reads the kernel's figures (ping.ts). */
   tcpInfo?: typeof readTcpInfo;
   /** A dashboard that stops reading is dropped past this many bytes waiting (default 1 MB). */
@@ -357,6 +359,8 @@ const TIMED = new Set<PartName>(["tracker", "monitor", "releases", "log"]);
 
 /** The event loop delay histogram's resolution (ms), which every reading includes. */
 const LAG_RESOLUTION_MS = 10;
+/** How often the average ping is read while a dashboard is open, each time with `ss`; else every LATENCY_EVERY_MS. */
+const PING_EVERY_MS = 10_000;
 
 /**
  * Starts a server, or as the `heir` goes on as the one that started this
@@ -472,6 +476,11 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
   const socketOf = new Map<Link, net.Socket>();
   let sweepTimer: ReturnType<typeof setInterval> | undefined;
   let latencyTimer: ReturnType<typeof setInterval> | undefined;
+  /** The players' average round trip as last read, for the dashboard, and when that reading started. */
+  let averageMs: number | undefined;
+  let pingAt = -Infinity;
+  /** The dashboards open. */
+  const watching = new Set<http.ServerResponse>();
   /** Why this end closed a socket itself, for the log. */
   const cut = new WeakMap<net.Socket, string>();
 
@@ -525,15 +534,41 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
         ? [{ address: socket.remoteAddress, port: socket.remotePort }]
         : [];
     });
-  /** The kernel's view of the players' connections, on both ports. */
+  let reading: ReturnType<typeof readTcpInfo> | undefined;
+  /** The kernel's view of the players' connections, on both ports; asked for again meanwhile, the same reading. */
   const tcpInfo = () =>
-    (options.tcpInfo ?? readTcpInfo)(
+    (reading ??= (options.tcpInfo ?? readTcpInfo)(
       [ctl, po].map((server) => (server.address() as net.AddressInfo).port),
-    );
+    ).finally(() => (reading = undefined)));
+  const playerPeers = () => hub.playerLinks().map((p) => ({ ...p, peers: peersOf(p.links) }));
+  const samplePing = async () => {
+    const info = await tcpInfo();
+    averageMs = averagePing(playerPeers(), info);
+  };
+  /**
+   * The average ping for a sample at `at`, read again when it's due: at once
+   * when the first hunter logs in or this process takes over. With no
+   * dashboard open, the latency log's readings do, where there is one.
+   */
+  const pingNow = (at: number, hunters: number): number | undefined => {
+    if (!hunters) {
+      averageMs = undefined;
+      pingAt = -Infinity;
+    } else if (
+      at - pingAt >=
+      (watching.size ? (options.pingMs ?? PING_EVERY_MS) : LATENCY_EVERY_MS)
+    ) {
+      pingAt = at;
+      samplePing().catch((error) => hub.failed(error, undefined, "ping"));
+    }
+    return averageMs;
+  };
   const sampleLatency = async ({ latency, records }: NonNullable<typeof kept>) => {
     if (!hub.counts().hunters) return;
+    pingAt = Date.now();
     const info = await tcpInfo();
-    const players = hub.playerLinks().map((p) => ({ ...p, peers: peersOf(p.links) }));
+    const players = playerPeers();
+    averageMs = averagePing(players, info);
     const at = Date.now();
     for (const line of latency.sample(at, players, info)) records.add("latency", at, line);
   };
@@ -636,6 +671,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
           logouts: s.totals.logouts,
           lagMs,
           lagMeanMs,
+          pingMs: pingNow(s.at, counts.hunters),
         };
       },
     });
@@ -689,12 +725,14 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
             pass("sample", { sample, live: live(sample.at) }),
           );
           const unlog = book.subscribe((line) => pass("log", line));
+          watching.add(res);
           const slow = setTimeout(() => res.destroy(), OPENING_MS);
           slow.unref();
           const stop = () => {
             clearTimeout(slow);
             unsubscribe();
             unlog();
+            watching.delete(res);
           };
           const opened = (sent: boolean) => {
             if (!sent) return stop();

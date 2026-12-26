@@ -376,6 +376,14 @@ test("the mean lag passes through, and folds over the samples that have one", ()
   assert.equal("lagMean" in fold([minuteSample(0)]), false);
 });
 
+test("the average ping passes through when known, and a fold leaves it out", () => {
+  const monitor = scripted([reading(0), reading(1000, { pingMs: 90 }), reading(2000)]);
+  const sample = monitor.tick()!;
+  assert.equal(sample.ping, 90);
+  assert.equal("ping" in monitor.tick()!, false);
+  assert.equal("ping" in fold([sample]), false);
+});
+
 test("fold keeps the longest lag and sums errors, logins and logouts", () => {
   const base = fold([
     { ...minuteSample(0), lag: 5, errors: 1, logins: 2, logouts: 1 },

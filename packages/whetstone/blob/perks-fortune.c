@@ -73,7 +73,6 @@ extern const u16 rf_perks_spoils_account[] __attribute__((weak)); /* the Account
 
 /* A carve spot record. */
 #define FORTUNE_SPOT_POINTER 0x10
-#define FORTUNE_SPOT_COUNT 0x12
 #define FORTUNE_SPOT_KIND 0x14
 #define FORTUNE_CARVE_SPOT 2
 #define FORTUNE_CARVE_POINTERS 1088
@@ -329,7 +328,7 @@ static int fortune_call(struct rf_menu *m) {
     if (quest && hunter) {
       u8 *spot = ((u8 * (*)(u8 *, u8 *)) rf_perks_fortune_find_spot)(quest, hunter);
       if (spot && *(const u16 *)(spot + FORTUNE_SPOT_KIND) == FORTUNE_CARVE_SPOT &&
-          *(const u16 *)(spot + FORTUNE_SPOT_COUNT)) {
+          *(const u16 *)(spot + CARVE_SPOT_COUNT)) {
         const u32 pointer = *(const u16 *)(spot + FORTUNE_SPOT_POINTER) & 0x7fff;
         const u8 species = pointer < FORTUNE_CARVE_POINTERS ? rf_perks_fortune_carve_species[pointer] : 0;
         u16 *list = fortune_carve_list(pointer);

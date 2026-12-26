@@ -278,7 +278,10 @@ can stand in for them. On top:
   waited to be read, at worst and on average, with a line at 100 ms, about where players may notice), and logins, logouts and caught errors, charted over the
   last 10 minutes, 24 hours or 30 days, with every group and every player
   (PPSSPP nickname, their hunter's name in brackets if it differs, MAC, place,
-  time online, traffic). The hunter's name is read from the game's hall packets
+  time online, traffic). Beside the charts is the players' average ping, now and
+  over the last 10 minutes, neither charted nor saved: each player's round trip as the
+  kernel measures it (`ss`, as for `/ping`; Linux only), read every 10 s while a
+  dashboard is open and once a minute otherwise. The hunter's name is read from the game's hall packets
   and Whetstone's village ones, so it shows once one has come. A chart groups its samples to suit
   its width (30 days always go by the viewer's local day), and logins, logouts and errors are bars of each group's total. It warns when groups hold more
   places than there are players, the mark of two PPSSPPs sharing a MAC, and

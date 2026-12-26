@@ -148,6 +148,15 @@ export function summarise(
 export const resentShare = (again: number, sent: number) =>
   sent ? Math.round((again / sent) * 10_000) / 10_000 : 0;
 
+/** The mean round trip of these players, each counting once; undefined when none of them is known. */
+export function averagePing(
+  players: readonly { peers: Peer[] }[],
+  info: Map<string, TcpInfo>,
+): number | undefined {
+  const known = players.flatMap(({ peers }) => summarise(peers, info)?.ms ?? []);
+  return known.length ? round(known.reduce((n, ms) => n + ms, 0) / known.length) : undefined;
+}
+
 export interface PingParts {
   /** The account's linked hunters (link.ts's Linker.hunters). */
   hunters(discordId: string): { id: string; saveName: string }[];

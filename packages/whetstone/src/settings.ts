@@ -914,7 +914,7 @@ const OPTIONS = [
     key: "pouch.easyGathering",
     section: "Item pouch",
     label: "Easier gathering",
-    help: "○ mines and nets without putting the tool in hand, using the best one you carry (Mega, then Iron, Old, Fish), and casts at a fishing spot with your best bait (never a Frog); to use another, select it and press □ as before. Hold the button to keep gathering until the point runs out or your last tool breaks. Points that never run out keep giving while you hold it.",
+    help: "○ mines and nets without putting the tool in hand, using the best one you carry (Mega, then Iron, Old, Fish), and casts at a fishing spot with your best bait (never a Frog); to use another, select it and press □ as before. Hold the button to keep gathering until the point runs out or your last tool breaks. Points that never run out keep giving while you hold it. Holding ○ on a carcass keeps carving until nothing is left.",
     type: { kind: "boolean" },
     default: true,
   },
