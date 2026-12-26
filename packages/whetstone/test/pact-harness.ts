@@ -363,6 +363,13 @@ export function quest(
   // pouch-slots.c's live pouch, where a test links it: none until the test stubs it (the first quest settles before).
   const live = (externs as Record<string, number>).rf_pouch_live;
   if (live) cpu.native.set(live, () => 0);
+  // And what it says of the slots past 24: as they left, until a test says otherwise.
+  const { rf_pouch_unchanged: unchangedFn, rf_pouch_keep: keepFn } = externs as Record<
+    string,
+    number
+  >;
+  if (unchangedFn) cpu.native.set(unchangedFn, () => 1);
+  if (keepFn) cpu.native.set(keepFn, () => 0);
   cpu.native.set(GAUGES, () => 0);
   cpu.native.set(REWARD_ROLL, () => 0);
   // The game's pause: noPause(save, 0), pause(save) (the byte 1; online it leaves 0), unpause(save)
