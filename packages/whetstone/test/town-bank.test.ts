@@ -617,7 +617,7 @@ function bankedGhosts(more: Record<string, number> = {}) {
   const { cpu, blob } = g;
   setUpHeap(cpu);
   cpu.native.set(READY, () => 0);
-  cpu.native.set(IO.sceIoOpen, () => 3);
+  cpu.native.set(IO.sceIoOpen, (c) => (c.string(g.arg(0)).startsWith("disc0:") ? 3 : -1));
   cpu.native.set(IO.rf_town_lseek, () => 0);
   cpu.native.set(IO.sceIoRead, (c) => {
     const n = g.arg(2);

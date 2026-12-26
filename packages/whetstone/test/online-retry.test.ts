@@ -235,7 +235,7 @@ test("a failure keeps Online on and tries again, waiting twice as long each time
   assert.equal(g.want(), 1);
   assert.deepEqual(g.row(), { on: true, value: "RETRYING" });
   fits(g.help());
-  assert.match(g.help(), /game closed, set\npacket relay to Yes/);
+  assert.match(g.help(), /game\nclosed[^]*packet relay Yes/);
 });
 
 test("the server back, it's on; a failure after that waits the first wait again", () => {

@@ -1,6 +1,6 @@
 /**
- * The text `blob/ppsspp-setup.c` writes and shows when Online needs PPSSPP's
- * settings changed (`docs/online-play.md`, "The disc's own setup"), as one
+ * The text `blob/ppsspp-setup.c` writes and shows to set PPSSPP up for
+ * Online (`docs/online-play.md`, "The disc's own setup"), as one
  * table for the town bank: each string and its zero, in the order of the C's
  * enum.
  */
@@ -11,22 +11,13 @@ const SYSTEM = "ms0:/PSP/SYSTEM";
 const SERVER = "adhoc.vallode.com";
 
 /** The window: up to 49 columns, and 8 lines over the buttons'. */
-const asking = `~C05Set up PPSSPP for online play?~C00
-
-This turns on networking and packet relay, and
-picks Whetstone's server.
-
-Whetstone then has PPSSPP settings of its own:
-change them in its Game Settings from now on.
-
-`;
-const written = `~C06PPSSPP is set up.~C00
+const written = `~C06PPSSPP is set up for online play.~C00
 
 Save your game, close it, and start it again
-from PPSSPP's game list.
+from PPSSPP's game list. Then turn Online on.
 
-Then turn Online on here.
-
+Whetstone now has PPSSPP settings of its own:
+change them in its Game Settings.
 
 `;
 const notWritten = `~C11The settings couldn't be written.~C00
@@ -60,12 +51,13 @@ export const PPSSPP_SETUP_TEXT = [
   "[PostShaderSetting]",
   "[PostShaderList]",
   "[ControlMapping]",
-  asking,
+  // The nickname: its line's start, the line where it's PPSSPP's own, and the hunter's before their name.
+  "NickName = ",
+  "NickName = PPSSPP",
+  "[SystemParam]\nNickName = ",
   written,
   notWritten,
   // The buttons' line: × confirming, then ○.
-  "~B01 Set it up   ~B00 Not now",
-  "~B00 Set it up   ~B01 Not now",
   "~B01 Close",
   "~B00 Close",
   help,

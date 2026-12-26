@@ -6,9 +6,10 @@
  * server's name, and its packet relay set to Yes, which it greys out while a
  * game runs. All three can be a game's own, in PSP/SYSTEM/<disc ID>_ppsspp.ini
  * on the memory stick, which a game can write, and a Whetstone disc's ID is
- * nobody else's (src/patches/disc-id.ts). So when Online can't work for want
- * of one of them, a window asks, and on Yes writes that file. PPSSPP reads it
- * the next time the game starts.
+ * nobody else's (src/patches/disc-id.ts). So where one of them is missing, the
+ * disc writes that file by itself, the first time the village comes up after
+ * the game starts. PPSSPP reads it the next time the game starts; Online
+ * turned on before then opens a window that says to start it again.
  *
  * - Only a new file: over one that's there, PPSSPP writes its own settings as
  *   the game closes, so what we'd change would be lost.
@@ -17,16 +18,26 @@
  *   a file of its own, PPSSPP takes a game's from there alone. They're copied.
  * - Nor where ppsspp.ini already has all three: then something else is wrong,
  *   such as a blocked port, and the row's help says so.
- * - A PSP has no ppsspp.ini, so nothing is asked or written there.
+ * - Where the player never chose a nickname (ppsspp.ini has PPSSPP's own,
+ *   "PPSSPP", or none), the file gives the hunter's name. The nickname alone
+ *   is no reason to write it.
+ * - PPSSPP has no ppsspp.ini either until its settings are closed or it is,
+ *   the first time it's used: every setting is its own then, so all three
+ *   are missing. A PSP isn't PPSSPP, and nothing is written there.
  */
 #include "rf.h"
+#include "game.h"
+#include "keyboard.h"
 #include "rf-util.h"
 
 __attribute__((weak)) void rf_menu_panel(const struct rf_panel *panel);
 /* The EBOOT's imports (src/patches/village-ghosts.ts). */
 extern const u8 rf_setup_write[];  /* sceIoWrite */
 extern const u8 rf_setup_rename[]; /* sceIoRename */
+extern const u8 rf_setup_devctl[]; /* sceIoDevctl */
 extern const u8 rf_setup_wlan[];   /* sceWlanGetSwitchState: PPSSPP's "Enable networking" */
+
+extern u8 *const rf_ghost_players[]; /* the players table, which starts the save */
 
 /*
  * The file's text and names and the window's, in the town bank with the
@@ -34,7 +45,7 @@ extern const u8 rf_setup_wlan[];   /* sceWlanGetSwitchState: PPSSPP's "Enable ne
  * blob's room is short and Online only comes up in the village.
  */
 enum { MAIN_INI, CONTROLS_INI, OWN_INI, NEW_INI, NETWORK, RIGHT, SHADER_SETTINGS = RIGHT + 6, SHADERS,
-       CONTROLS, ASKING_TEXT, WRITTEN_TEXT, NOT_WRITTEN_TEXT, BUTTONS, HELP_TEXT = BUTTONS + 4 };
+       CONTROLS, NICKNAME, NO_NICKNAME, OWN_NICKNAME, WRITTEN_TEXT, NOT_WRITTEN_TEXT, BUTTONS, HELP_TEXT = BUTTONS + 2 };
 extern const char rf_setup_text[];
 
 __attribute__((noinline)) static const char *text_of(u32 n) {
@@ -46,41 +57,49 @@ __attribute__((noinline)) static const char *text_of(u32 n) {
 }
 
 #define READ_ONLY 1
+#define NOT_FOUND ((s32)0x80010002)
 #define WRITE_NEW 0x602 /* write, create, truncate */
 
 /* --- The file. --- */
 
 RF_TOWN_BEGIN
-static char out[256];
-static char in[256];
+static char out[4096]; /* more than the file, as a rule: it goes in one write */
+static char in[1024];
 static u32 in_at, in_size;
 static char line[1024];
 static char shown[400];
 RF_TOWN_END
 static u32 out_size;
 static u32 failed;
+static u32 sum;         /* of what was put out, to tell a change by */
+static u32 main_there;    /* there's a ppsspp.ini, as lacking() read */
+static u32 main_networks; /* ppsspp.ini has networking on, likewise */
+static u32 right;     /* PPSSPP's own settings had all three when last read: there's nothing to do */
+static u32 nicknamed; /* the player chose a nickname, as lacking() read */
 
+/* Nowhere with no file (`fd` < 0): only summed. */
 static void flush(s32 fd) {
-  if (out_size && (u32)rf_call8(rf_setup_write, (u32)fd, (u32)out, out_size, 0, 0, 0, 0, 0) != out_size)
+  if (fd >= 0 && out_size && (u32)rf_call8(rf_setup_write, (u32)fd, (u32)out, out_size, 0, 0, 0, 0, 0) != out_size)
     failed = 1;
   out_size = 0;
 }
 __attribute__((noinline)) static void emit(s32 fd, char c) {
   out[out_size++] = c;
+  sum = sum * 31 + (u8)c;
   if (out_size == sizeof out) flush(fd);
 }
 __attribute__((noinline)) static void emit_all(s32 fd, const char *s) {
   while (*s) emit(fd, *s++);
 }
 
-/* Whether `s` starts with text `n`. */
-__attribute__((noinline)) static u32 starts(const char *s, u32 n) {
-  const char *with = text_of(n);
+__attribute__((noinline)) static u32 begins(const char *s, const char *with) {
   while (*with) {
     if (*s++ != *with++) return 0;
   }
   return 1;
 }
+/* Whether `s` starts with text `n`. */
+static u32 starts(const char *s, u32 n) { return begins(s, text_of(n)); }
 
 /* An ini's next line into `line`, with its end if it has one: 0 when there are no more. */
 __attribute__((noinline)) static u32 read_line(s32 fd) {
@@ -104,7 +123,9 @@ __attribute__((noinline)) static u32 read_line(s32 fd) {
 
 __attribute__((noinline)) static s32 open_ini(u32 path) {
   in_at = in_size = 0;
-  return sceIoOpen(text_of(path), READ_ONLY, 0);
+  const s32 fd = sceIoOpen(text_of(path), READ_ONLY, 0);
+  if (fd < 0 && fd != NOT_FOUND) failed = 1; /* there, but not for now */
+  return fd;
 }
 
 /* Copies the sections `a` and `b` of an ini as they are; one that isn't there has none. */
@@ -122,68 +143,188 @@ __attribute__((noinline)) static void copy_sections(s32 to, u32 path, u32 a, u32
   sceIoClose(fd);
 }
 
+/* Whether `line` is a nickname the player chose: not empty, nor PPSSPP's own. */
+static u32 chosen_nickname(void) {
+  if (!starts(line, NICKNAME)) return 0;
+  const char *end = line;
+  for (const char *s = text_of(NICKNAME); *s; s++) end++;
+  if ((u8)*end <= ' ') return 0;
+  if (!starts(line, NO_NICKNAME)) return 1;
+  end = line;
+  for (const char *s = text_of(NO_NICKNAME); *s; s++) end++;
+  while (*end && (u8)*end <= ' ') end++;
+  return *end != 0; /* more than PPSSPP's own */
+}
+
+/* The hunter's name as the nickname, if it has one; '#' starts a comment there unless it's escaped. */
+#define NAME_CHARS 8
+static void emit_nickname(s32 fd) {
+  const u8 *save = *rf_ghost_players;
+  if (!save) return;
+  from_ucs2(line, sizeof line, (const u16 *)(save + SAVE_FILE), NAME_CHARS);
+  if (!line[0]) return;
+  emit_all(fd, text_of(OWN_NICKNAME));
+  for (const char *s = line; *s; s++) {
+    if (*s == '#') emit(fd, '\\');
+    emit(fd, *s);
+  }
+  emit(fd, '\n');
+  emit(fd, '\n');
+}
+
+/* PPSSPP answers this device's "is it an emulator"; a PSP has no such device. */
+static u32 emulator(void) {
+  u32 yes = 0;
+  return rf_call8(rf_setup_devctl, (u32)"kemulator:", 3, 0, 0, (u32)&yes, sizeof yes, 0, 0) == 0 && yes;
+}
+
 /*
- * Whether ppsspp.ini is there without all three settings. The relay is on as
- * Yes, or as Auto with the server among those added with their relay.
+ * Whether PPSSPP's own settings aren't all three right: none are with no
+ * ppsspp.ini. The relay is on as Yes, or as Auto with the server among those
+ * added with their relay.
  */
 static u32 lacking(void) {
   enum { NETWORK_ON, SERVER_OURS, RELAY_YES, RELAY_AUTO, RELAY_LIST, SERVER_NAME };
   const s32 fd = open_ini(MAIN_INI);
-  if (fd < 0) return 0;
   u32 got = 0;
+  nicknamed = main_networks = 0;
+  main_there = fd >= 0;
+  if (fd < 0) return 1;
+  /* Found once: it's over a thousand lines, read as the player walks about. */
+  const char *keys[SERVER_NAME + 1];
+  for (u32 k = 0; k <= SERVER_NAME; k++) keys[k] = text_of(RIGHT + k);
   while (read_line(fd)) {
-    for (u32 k = NETWORK_ON; k <= RELAY_AUTO; k++) got |= starts(line, RIGHT + k) << k;
-    if (!starts(line, RIGHT + RELAY_LIST)) continue;
-    for (const char *p = line; *p; p++) got |= starts(p, RIGHT + SERVER_NAME) << RELAY_LIST;
+    for (u32 k = NETWORK_ON; k <= RELAY_AUTO; k++) got |= begins(line, keys[k]) << k;
+    if (line[0] == 'N') nicknamed |= chosen_nickname();
+    if (!begins(line, keys[RELAY_LIST])) continue;
+    for (const char *p = line; *p; p++) got |= begins(p, keys[SERVER_NAME]) << RELAY_LIST;
   }
   sceIoClose(fd);
+  main_networks = got & 1 << NETWORK_ON;
   const u32 both = 1 << NETWORK_ON | 1 << SERVER_OURS, listed = 1 << RELAY_AUTO | 1 << RELAY_LIST;
   return (got & both) != both || (!(got & 1 << RELAY_YES) && (got & listed) != listed);
 }
 
-__attribute__((noinline)) static u32 there(u32 path) {
-  const s32 fd = sceIoOpen(text_of(path), READ_ONLY, 0);
-  if (fd < 0) return 0;
+/* The first byte of the file at `path`: 0 with none or an empty one, which is as good, or -1 if it can't be read. */
+__attribute__((noinline)) static s32 first_byte(u32 path) {
+  const s32 fd = open_ini(path);
+  if (fd < 0) return fd == NOT_FOUND ? 0 : -1;
+  const s32 got = sceIoRead(fd, in, 1);
   sceIoClose(fd);
-  return 1;
+  return got > 0 ? (u8)in[0] : got;
 }
 
-/* Under another name until it's whole, so PPSSPP never reads half of one: 1 if it's there. */
-static u32 write_ini(void) {
-  const s32 fd = sceIoOpen(text_of(NEW_INI), WRITE_NEW, 0777);
-  if (fd < 0) return 0;
-  out_size = failed = 0;
+/* The file's text into `fd`, after lacking(). */
+static void put_ini(s32 fd) {
+  out_size = failed = sum = 0;
   emit_all(fd, text_of(NETWORK));
+  if (!nicknamed) emit_nickname(fd);
   copy_sections(fd, MAIN_INI, SHADER_SETTINGS, SHADERS);
   copy_sections(fd, CONTROLS_INI, CONTROLS, CONTROLS);
   flush(fd);
+}
+
+/* Writes the file at `path` over: 1 if it's whole. */
+__attribute__((noinline)) static u32 put_file(u32 path) {
+  const s32 fd = sceIoOpen(text_of(path), WRITE_NEW, 0777);
+  if (fd < 0) return 0;
+  put_ini(fd);
   if (sceIoClose(fd) < 0) failed = 1;
-  if (!failed) rf_call8(rf_setup_rename, (u32)text_of(NEW_INI), (u32)text_of(OWN_INI), 0, 0, 0, 0, 0, 0);
-  if (there(OWN_INI)) return 1;
+  return !failed;
+}
+
+/*
+ * Under another name until it's whole, so PPSSPP never reads half of one, and
+ * then renamed: 1 if it's there. A rename onto a file that's there (`over`)
+ * doesn't work everywhere, so that one is written over, once the other has
+ * shown there's room.
+ */
+static u32 write_ini(u32 over) {
+  u32 done = put_file(NEW_INI);
+  if (done && over) {
+    done = put_file(OWN_INI);
+    if (!done) {
+      /* No room for both: the other's is this one's. */
+      const s32 other = sceIoOpen(text_of(NEW_INI), WRITE_NEW, 0777);
+      if (other >= 0) sceIoClose(other);
+      done = put_file(OWN_INI);
+    }
+  } else if (done) {
+    rf_call8(rf_setup_rename, (u32)text_of(NEW_INI), (u32)text_of(OWN_INI), 0, 0, 0, 0, 0, 0);
+    done = first_byte(OWN_INI) != 0;
+  }
+  if (done && !over) return 1;
   /* The game has no call to remove a file: emptied, it takes no room, and the next try writes over it. */
   const s32 left = sceIoOpen(text_of(NEW_INI), WRITE_NEW, 0777);
   if (left >= 0) sceIoClose(left);
-  return 0;
+  return done;
 }
-
-/* --- The window. --- */
-
-enum { ASKING, WRITTEN, NOT_WRITTEN };
-static u32 state;
-static u32 asked; /* since Online was last turned on */
 
 /* The settings are written, and wait for the game to start again: also past a save load. */
 static u32 written(void) { return *rf_kept & RF_KEPT_PPSSPP_SETUP; }
 
-static u32 buttons(u32 b) {
-  if (state == ASKING && rf_town_ready() && (b & rf_confirm_button())) {
-    state = NOT_WRITTEN;
-    if (write_ini()) {
-      *rf_kept |= RF_KEPT_PPSSPP_SETUP;
-      state = WRITTEN;
-    }
+/* PPSSPP's networking is off (or a PSP's switch). */
+u32 rf_setup_no_network(void) { return !rf_call8(rf_setup_wlan, 0, 0, 0, 0, 0, 0, 0, 0); }
+
+/*
+ * Until that start, the player may still change their buttons or shaders in
+ * PPSSPP, which the copies would undo: written over where they differ from
+ * the file, whose sum is `file_sum`.
+ */
+static void refresh(u32 file_sum) {
+  put_ini(-1);
+  if (!failed && sum != file_sum) write_ini(1);
+}
+
+/*
+ * Writes the file where it's missing and needed, and keeps it up to date: 1
+ * if it waits for the game to start again, or couldn't be written.
+ *
+ * A savestate brings back the bit that says it waits as it was, so what can
+ * be told is told anew. The game runs on the file if networking is on with
+ * ppsspp.ini's off, or if the file isn't as we start it (PPSSPP starts its
+ * own with a byte order mark). It doesn't yet if networking is off with the
+ * file's on; with the file's off too, no restart would help. Nor is that
+ * told with no ppsspp.ini: RetroArch's PPSSPP has none, and never reads the
+ * game's file.
+ */
+static u32 set_up(void) {
+  if (!emulator()) {
+    right = 1;
     return 0;
   }
+  failed = 0;
+  const u32 needed = lacking();
+  const s32 fd = open_ini(OWN_INI);
+  const u32 empty = fd < 0 || !read_line(fd);
+  if (empty) {
+    if (fd >= 0) sceIoClose(fd);
+    if (failed) return written(); /* one of them can't be read now: it isn't known what to write */
+    right = !needed;
+    *rf_kept &= ~(u32)RF_KEPT_PPSSPP_SETUP;
+    if (needed && write_ini(fd >= 0)) *rf_kept |= RF_KEPT_PPSSPP_SETUP;
+    return needed;
+  }
+  const u32 ours = starts(in, NETWORK);
+  u32 networks = 0, file_sum = 0;
+  do {
+    networks |= starts(line, RIGHT);
+    for (const char *p = line; *p; p++) file_sum = file_sum * 31 + (u8)*p;
+  } while (read_line(fd));
+  sceIoClose(fd);
+  if (failed) return written();
+  const u32 off = rf_setup_no_network();
+  if (off && networks && main_there) *rf_kept |= RF_KEPT_PPSSPP_SETUP;
+  else if ((off && !networks) || !ours || (!off && needed && !main_networks)) *rf_kept &= ~(u32)RF_KEPT_PPSSPP_SETUP;
+  if (written() && ours) refresh(file_sum);
+  return written();
+}
+
+/* --- The window. --- */
+
+static u32 told; /* since Online was last turned on */
+
+static u32 buttons(u32 b) {
   return (b & (RF_BUTTON_CIRCLE | RF_BUTTON_CROSS | RF_BUTTON_START)) != 0;
 }
 
@@ -192,36 +333,45 @@ void rf_link_window(u8 *hud, const char *shown); /* link.c's */
 static void draw(u8 *hud, u8 *printer) {
   (void)printer;
   if (!rf_town_ready()) return;
-  char *p = rf_copy(shown, text_of(ASKING_TEXT + state));
-  /* The buttons' line: × or ○ confirms, asking or not. */
-  *rf_copy(p, text_of(BUTTONS + (state == ASKING ? 0 : 2) + !rf_confirm_is_cross())) = 0;
+  char *p = rf_copy(shown, text_of(written() ? WRITTEN_TEXT : NOT_WRITTEN_TEXT));
+  *rf_copy(p, text_of(BUTTONS + !rf_confirm_is_cross())) = 0;
   rf_link_window(hud, shown);
 }
 static const struct rf_panel panel = {draw, buttons};
 
 /* --- village-ghosts.c's calls. --- */
 
-/* PPSSPP's networking is off (or a PSP's switch). */
-u32 rf_setup_no_network(void) { return !rf_call8(rf_setup_wlan, 0, 0, 0, 0, 0, 0, 0, 0); }
+/* Online was turned on: the window may open again. */
+void rf_setup_again(void) { told = 0; }
 
-/* Online was turned on: it may ask again. */
-void rf_setup_again(void) { asked = 0; }
+/*
+ * On entering a place in the village, and as a save dialog opens: writes the
+ * settings if they're missing, and keeps them up to date while they wait for
+ * the next start. Once PPSSPP's own have been seen to be right, they aren't
+ * read again but for Online.
+ */
+void rf_setup_village(void) {
+  if (!rf_town_ready() || (right && !written())) return;
+  const s32 first = written() ? 0 : first_byte(OWN_INI);
+  if (!first || first == '[') set_up(); /* none, or it may be ours */
+}
+
+/* The settings are written and the game hasn't started since: what's wrong online is that. */
+u32 rf_setup_waits(void) { return written() != 0; }
 
 /*
  * With the Online row drawn, and Online not working for want of a setting:
- * opens the window once for each time Online is turned on. The row's help once
- * the settings are written and wait for the game to start again; else 0.
+ * opens the window once for each time Online is turned on, trying again first
+ * if the settings aren't written. The row's help once they are and wait for
+ * the game to start again; else 0.
  */
 const char *rf_setup_offer(void) {
   if (!rf_town_ready()) return 0;
-  if (!asked && rf_menu_panel) {
-    asked = 1;
-    if (written() || (!there(OWN_INI) && lacking())) {
-      state = written() ? WRITTEN : ASKING;
-      rf_menu_panel(&panel);
-    }
+  if (!told && rf_menu_panel) {
+    told = 1;
+    if (set_up()) rf_menu_panel(&panel);
   }
   return written() ? text_of(HELP_TEXT) : 0;
 }
 
-void rf_setup_init(void) { asked = 0; }
+void rf_setup_init(void) { told = 0; }

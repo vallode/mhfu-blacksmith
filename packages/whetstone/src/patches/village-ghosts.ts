@@ -117,6 +117,7 @@ const IMPORTS = {
   // PPSSPP's settings for this disc (blob/ppsspp-setup.c).
   rf_setup_write: 0x42ec03ac, // sceIoWrite
   rf_setup_rename: 0x779103a0, // sceIoRename
+  rf_setup_devctl: 0x54f5fb11, // sceIoDevctl
   rf_setup_wlan: 0xd7763699, // sceWlanGetSwitchState
 } as const;
 /** System utility dialogs whose calls are checked or deferred around Netconf (`blob/village-ghosts.c`). */

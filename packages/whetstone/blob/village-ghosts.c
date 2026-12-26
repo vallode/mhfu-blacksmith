@@ -1160,11 +1160,11 @@ static void network(u32 town) {
  */
 static const char *values[] = {"OFF", "ON"};
 static const char help_off[] = "Other Whetstone hunters\nrun around the village.\nNeeds PPSSPP's ad hoc\nserver adhoc.vallode.com.\nFind hunters on Discord:\nwhetstone.vallode.com/link";
-static const char help_bad[] = "PPSSPP's ad hoc server\nisn't Whetstone's. Close\nthe game, then in PPSSPP's\nNetworking settings set it\nto adhoc.vallode.com and\npacket relay to Yes.";
+static const char help_bad[] = "PPSSPP's ad hoc server\nisn't Whetstone's. Close\nthe game. In PPSSPP's (or\nthe game's) Networking set\nadhoc.vallode.com and\npacket relay to Yes.";
 static const char help_wait[] = "Joins in the village, with\nno quest taken.";
 static const char help_quest[] = "Off during a quest, so\nPPSSPP can fast-forward.\nJoins again back in the\nvillage.";
-static const char help_failed[] = "Couldn't connect; retrying\nby itself. In PPSSPP, turn\nnetworking on and set the\nserver: adhoc.vallode.com.\nWith the game closed, set\npacket relay to Yes.";
-static const char help_relay[] = "No answer by relay. Close\nthe game, then in PPSSPP's\nNetworking settings set\nserver-provided packet\nrelay to Yes. If it is,\nport 27313 is blocked.";
+static const char help_failed[] = "Couldn't connect; retrying\nby itself. With the game\nclosed, set in PPSSPP's or\nthe game's Networking: on,\nadhoc.vallode.com and\npacket relay Yes.";
+static const char help_relay[] = "No answer by relay. Close\nthe game. In PPSSPP's (or\nthe game's) Networking set\nserver-provided packet\nrelay to Yes. If it is,\nport 27313 is blocked.";
 /* While it's on: the others online, and those where the local hunter is. */
 static char help_on[] = "Others online: 00\nHere with you: 00\n\nHunters in the school or\non a quest are hidden.";
 #define ONLINE_AT 15 /* the counts' places in help_on */
@@ -1184,10 +1184,11 @@ static void count_help(void) {
   put_count(help_on + ONLINE_AT, online);
   put_count(help_on + HERE_AT, with);
 }
-/* ppsspp-setup.c's: PPSSPP's settings, which it offers to write. */
+/* ppsspp-setup.c's: PPSSPP's settings, which it writes. */
 u32 rf_setup_no_network(void);
 const char *rf_setup_offer(void);
 void rf_setup_again(void);
+void rf_setup_village(void);
 void rf_setup_init(void);
 static u32 get_on(void);
 static void set_on(u32 choice) {
@@ -2173,7 +2174,7 @@ static void town(u8 *table) {
     settle = SETTLE;
   }
   if (settle) {
-    settle--;
+    if (!--settle) rf_setup_village();
     return;
   }
   for (u32 k = 0; k < PEERS && !frozen; k++) {
@@ -2246,6 +2247,7 @@ static void tag(u8 *arg) {
     return;
   }
   if (m->game == rf_ghost_savedata_init) {
+    rf_setup_village();
     if (defer_dialog(m->args[0], &pending_savedata)) {
       m->handled = 1;
       m->result = 0;

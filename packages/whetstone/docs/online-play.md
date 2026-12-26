@@ -48,11 +48,16 @@ needs it set in that game's Game Settings, not the main ones.
 
 ## The disc's own setup
 
-A disc can do the above itself (`blob/ppsspp-setup.c`). When Online is turned
-on with PPSSPP's networking off, on another server (REFUSED) or with no relay
-(NO RELAY), a window asks to set PPSSPP up. On Yes it writes the three settings
-to `ms0:/PSP/SYSTEM/WHST00001_ppsspp.ini`, PPSSPP's settings for this game
-alone, which it reads as the game next starts. The row says RESTART until then.
+A disc does the above itself (`blob/ppsspp-setup.c`). On entering a place in
+the village, if the game has no settings of its own in PPSSPP and `ppsspp.ini`
+lacks any of the three, it writes them to `ms0:/PSP/SYSTEM/WHST00001_ppsspp.ini`, PPSSPP's
+settings for this game alone, without asking. PPSSPP reads that as the game
+next starts, so from then on Online works by itself. Turned on before that
+start, with PPSSPP's networking off, on another server (REFUSED) or with no
+relay (NO RELAY), Online opens a window that says to start the game again, and
+the row says RESTART until then. The Online Gathering Hall's refusal and
+Link to Discord say so too. If the settings couldn't be written, turning
+Online on tries again, and the window says how to set them by hand.
 Networking is read from the PSP's wireless switch, which PPSSPP answers with
 its setting. A server that's down isn't a missing setting: that stays RETRYING.
 
@@ -60,20 +65,45 @@ its setting. A server that's down isn't a missing setting: that stays RETRYING.
   alone once it has one, defaults and none if they aren't in it. So the disc
   copies `[ControlMapping]` from `controls.ini`, and `[PostShaderSetting]` and
   `[PostShaderList]` from `ppsspp.ini`.
-- Nothing is offered where the game already has a file: PPSSPP writes its own
+- PPSSPP's nickname is per game too. Where the player never chose one
+  (`ppsspp.ini` has PPSSPP's default, `PPSSPP`, or none), the file gives the
+  hunter's name, as it is before the restart: Change Name doesn't change it
+  after that. The
+  nickname alone doesn't make the disc write a file.
+- Nothing is written where the game already has a file: PPSSPP writes its own
   settings over it as the game closes. Nor where `ppsspp.ini` has all three
-  already, as something else is wrong then (a blocked port, say), nor without
-  a `ppsspp.ini`, as on a PSP.
+  already, as something else is wrong then (a blocked port, say), nor on a PSP.
+  PPSSPP has no `ppsspp.ini` until its settings are closed or it is, the first
+  time it's used, so where there is none the disc asks `kemulator:`, a device
+  only an emulator has, whether it's on one. So a player with a file of their own sets the
+  three in Game Settings, and one who deletes the disc's gets it again unless
+  the main settings have the three.
+- Until the restart, buttons and shaders changed in PPSSPP still go to the main
+  files, so the disc copies them again, on entering a place in the village and
+  as a save dialog opens, unless PPSSPP has written the game's file meanwhile.
+  A change made after the last of those is lost to the game.
+- A savestate brings back whether a restart is due, as it was, so the disc
+  tells it anew on entering a place in the village, as a save dialog opens and
+  as Online is turned on: the file is in use if networking is on with
+  `ppsspp.ini`'s off or PPSSPP has written it, and isn't if networking is off
+  with the file's on (told only where there's a
+  `ppsspp.ini`: RetroArch's PPSSPP has none and never reads the game's file, so
+  it would be asked to restart for good). Where `ppsspp.ini` has networking on, neither can
+  be told: a savestate from the first session can still say RESTART in the
+  second, and one from before the settings were written doesn't say it in the
+  first. Closing the game and starting it again puts either right.
 - That they're written is kept in the loader's `kept` word
   ([Reading the file](code-loader.md#reading-the-file)), so RESTART lasts when
   another save is loaded, and goes when the game closes.
-- The game has no call to remove a file, so a write that fails leaves an empty
-  `WHST00001_ppsspp.new`, which the next try writes over.
+- The settings go to `WHST00001_ppsspp.new` first, so a full memory stick
+  leaves the file as it was. The game has no call to remove a file, so a write
+  that fails, or one over a file that's there, leaves that one empty, and the
+  next try writes over it.
 - From then on Whetstone's settings are its own: PPSSPP writes them all to the
   file, and later changes to the main settings don't reach the game. The window
-  says so.
+  says so, but only a player who turns Online on before the restart sees it.
 - PPSSPPHeadless doesn't read a game's settings file, and turns networking on
-  itself. To see the prompt there, pass an `--appendconfig` with
+  itself. To see the window there, pass an `--appendconfig` with
   `EnableWlan = False`; to see the file work, use the app.
 
 ## Finding other players
