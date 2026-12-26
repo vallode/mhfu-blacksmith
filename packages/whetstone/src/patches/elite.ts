@@ -6,8 +6,8 @@
  * the rest it writes into the game's own per-monster state.
  *
  * Whether a monster is an elite is a roll made from its quest's ID, its spawn
- * record's offset in the quest file and a round kept in the save, which moves
- * on when the hunter sleeps or a quest ends. The quest counter's card makes
+ * record's offset in the quest file, how many of that record are left (a kill
+ * counts them down) and a round kept in the save, which moves on when the hunter sleeps or a quest ends. The quest counter's card makes
  * the same rolls from a table of each quest's large monster records
  * (`eliteQuests`), so it can show a faint purple band behind the name of a
  * quest that has an elite, and be right.
@@ -177,8 +177,8 @@ export interface EliteQuest {
   id: number;
   rank: number;
   stars: number;
-  /** Each record's offset in the quest file. */
-  records: number[];
+  /** Each record's offset in the quest file, and how many of it come, one after another. */
+  records: { offset: number; quantity: number }[];
 }
 
 /** The quests whose large monsters can be elites, as the game will have them. */
@@ -191,7 +191,7 @@ export function eliteQuests(game: GameData, edits: Edits): EliteQuest[] {
     const payload = edits.questNow(quest);
     const records = readSpawns(payload, header)
       .large.filter((s) => !SIEGE.has(s.monsterId) && s.offset <= 0xffff)
-      .map((s) => s.offset);
+      .map(({ offset, quantity }) => ({ offset, quantity }));
     if (records.length === 0 || header.questId === 0) return [];
     return [{ id: header.questId, rank: header.rank, stars: header.questStars, records }];
   });
@@ -199,14 +199,14 @@ export function eliteQuests(game: GameData, edits: Edits): EliteQuest[] {
 
 /**
  * The blob's `rf_elite_quests`: per quest, u16s of its ID, rank << 8 |
- * stars, its records' count and their offsets; an ID of 0 ends it.
+ * stars, its records' count and their offsets and quantities; an ID of 0 ends it.
  */
 export function encodeEliteQuests(quests: readonly EliteQuest[]): Buffer {
   const words = quests.flatMap((q) => [
     q.id,
     ((q.rank & 0xff) << 8) | (q.stars & 0xff),
     q.records.length,
-    ...q.records,
+    ...q.records.flatMap((r) => [r.offset, r.quantity]),
   ]);
   words.push(0);
   const out = Buffer.alloc(words.length * 2);
@@ -297,15 +297,19 @@ export const eliteObjects = () => [
 ];
 
 /**
- * game_task's monster manager and species table, which elites and
- * Aggression's pauses need (not the HUD's gauges), or why not; null when
- * neither is on.
+ * What the shared monster boosts need for elites and Aggression's pauses:
+ * game_task's monster manager and species table (not the HUD's gauges), and
+ * the capture lookup where it's found. Or why not; null when neither is on.
  */
 export function findMonsterBase(plan: LoaderPlan): Record<string, number> | string | null {
   const { game, settings } = plan.context;
   if (!settings["elites.enabled"] && settings["monsterAi.aggression"] === "off") return null;
   const { ovl } = game.gameTask;
-  return typeof plan.sites === "string" ? plan.sites : findMonsterExterns(ovl.reader.buf, ovl);
+  if (typeof plan.sites === "string") return plan.sites;
+  const found = findMonsterExterns(ovl.reader.buf, ovl);
+  if (typeof found === "string") return found;
+  const { segment } = plan.sites;
+  return { ...found, ...findCaptureExterns(game.eboot!, segment, ovl.reader.buf, ovl) };
 }
 
 /** Elite monsters. Returns whether their quicker recoveries need the motion tails' table. */
@@ -320,13 +324,12 @@ export function prepareElites(
   let found: Record<string, number> | string = base!;
   if (typeof sites !== "string" && typeof found !== "string") {
     const elite = findEliteExterns(game.eboot!, sites.segment, ovl, settings["elites.chance"]);
-    const spawn = findCaptureExterns(game.eboot!, sites.segment, ovl.reader.buf, ovl);
     found =
       typeof elite === "string"
         ? elite
-        : spawn.rf_spawn_record === undefined
+        : found.rf_spawn_record === undefined
           ? "this game's spawn record lookup wasn't found"
-          : { ...found, ...elite, rf_spawn_record: spawn.rf_spawn_record };
+          : { ...found, ...elite };
   }
   if (typeof found === "string") {
     reports.push(notApplied("Elite monsters", found));

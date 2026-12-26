@@ -5,6 +5,7 @@
  * fighting over the same fields. See monsters.h.
  */
 /* @fpu: a chased monster is slid back over the floor */
+#include "captured.h"
 #include "monsters.h"
 #include "rf-util.h"
 
@@ -234,7 +235,11 @@ static void frame(u8 *hud) {
     u8 *m = *(u8 **)(manager + MANAGER_MONSTERS + slot * 4);
     if (!m || !(m[UNIT_FLAGS] & 1) || !rf_monster_is_large(m)) continue;
     s16 max = *(s16 *)(m + UNIT_HP_MAX);
-    int living = *(s16 *)(m + UNIT_HP) > 0;
+    /*
+     * A captured one keeps its health until it's gone. The game sets the next of a quest with
+     * several up in the same body, often as healthy, so only this tells the two apart.
+     */
+    int living = *(s16 *)(m + UNIT_HP) > 0 && !captured(m);
     if (scaled[slot] != m || species[slot] != m[UNIT_TYPE] || scaled_max[slot] != max ||
         (living && !alive[slot])) {
       /* A monster not seen yet, or a new one in the same place. */

@@ -796,13 +796,13 @@ health's manager and species table:
 | `rf_elite_chance` | the chance in percent (a constant)               |            |            | the setting                          |
 
 A monster rolls the first frame the shared boosts see it set up and alive
-(xorshift, stirred with the game's two first random streams, which it
-only reads, the frame count and the monster's address); a new monster in
+([Elite monsters](monsters.md#elite-monsters) has what the roll is made
+from; the random streams only start a save's first round); a new monster in
 its slot, or a new quest, rolls again. For an elite the booster adds 50%
 HP and 30% attack, and writes the rest whenever the game has written it
 anew: the speed bonus (`+0x769`) when it's 0; the rage threshold (`+0x570`)
 when it equals the species' (`+0x1AC` of its table entry, then `+0`); the
-rage time left (`+0x56C`) on the frame rage starts; the size (`+0x274`),
+rage time left (`+0x56C`) on the frame rage starts; the base scale (`+0x270`),
 after which it calls `rf_apply_size`; and the tint.
 
 The tint is in the monster's own materials. The EBOOT's model renderer
