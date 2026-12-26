@@ -66,6 +66,8 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
     "t-halls",
     "t-conns",
     "t-conns-sub",
+    "t-ping",
+    "t-ping-sub",
     "t-logins",
     "t-logins-sub",
     "t-errors",
@@ -272,6 +274,7 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
     rss: 5e7,
     lag: 3,
     lagMean: 0.4,
+    ping: 120,
     errors: 0,
     logins: 1,
     logouts: 0,
@@ -282,7 +285,10 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
   history({ recent: [{ ...sample, at: now - 5000, logins: 50 }] });
   source.onerror!();
   // The older sample is from before the mean delay was kept.
-  history({ recent: [{ ...sample, at: now - 60_000, logins: 0, lagMean: undefined }] });
+  history({ recent: [{ ...sample, at: now - 60_000, logins: 0, lagMean: undefined, ping: 60 }] });
+  history({
+    recent: [{ ...sample, at: now - 30_000, logins: 0, lagMean: undefined, ping: undefined }],
+  });
   history({ recent: [sample] });
   history({ log: [{ at: now, level: "info", text: "booted" }] });
   assert.match(byId.get("log")!.innerHTML, /class="skel"/);
@@ -366,8 +372,21 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
   );
   assert.match(lag.querySelector(".svg")!.innerHTML, /class="guide"[\s\S]*Players may notice/);
   assert.equal(byId.get("t-lag-sub")!.textContent, "10-minute worst 3.0 ms, average 0.4 ms");
-  // Two worsts a minute apart and one average, each a point by itself: the older sample's is a gap, not 0.
-  assert.equal(lag.querySelector(".svg")!.innerHTML.match(/class="dot"/g)?.length, 3);
+  // The sample with no ping counts for nothing in the mean.
+  assert.equal(byId.get("t-ping")!.textContent, "120 ms");
+  assert.equal(byId.get("t-ping-sub")!.textContent, "10-minute mean 90 ms");
+  // Three worsts half a minute apart and one average, each a point by itself: the older samples' is a gap, not 0.
+  assert.equal(lag.querySelector(".svg")!.innerHTML.match(/class="dot"/g)?.length, 4);
+
+  // Everyone gone: no ping now, though the 10 minutes still have some.
+  listeners.get("sample")!({
+    data: JSON.stringify({
+      sample: { ...sample, at: now + 1000, hunters: 0, ping: undefined },
+      live: { users: 0, halls: [], groups: [], clients: {} },
+    }),
+  });
+  assert.equal(byId.get("t-ping")!.textContent, "\u2013");
+  assert.equal(byId.get("t-ping-sub")!.textContent, "10-minute mean 90 ms");
 
   // Reconnecting after data arrived keeps live charts instead of reverting to skeletons.
   source.onerror!();
