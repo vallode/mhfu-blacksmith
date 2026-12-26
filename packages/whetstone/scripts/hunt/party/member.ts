@@ -310,6 +310,56 @@ export class Member {
     await this.closeMenus();
   }
 
+  // --- Items in a quest. ---
+
+  /** Fills the pouch, slot by slot from the first, with `count` of each: before the quest. */
+  async pack(items: readonly number[], count: number): Promise<void> {
+    const pouch = Buffer.alloc(items.length * 4);
+    items.forEach((item, k) => {
+      pouch.writeUInt16LE(item, k * 4);
+      pouch.writeUInt16LE(count, k * 4 + 2);
+    });
+    await this.psp.write(game.POUCH, pouch);
+  }
+
+  /** The address here of `other`'s unit, or this hunter's own. */
+  private async unitOf(other: Member): Promise<number> {
+    const unit = await game.unitOf(this.psp, await other.psp.read(game.HUNTER_ID, 8));
+    if (!unit) throw new Stuck(`${this.name}: ${other.name} isn't here`);
+    return unit;
+  }
+
+  /** Gives `other` one skill on this game, as its gear would, or none: its tree and what's active. */
+  async givesSkill(other: Member, tree: number, skill: number): Promise<void> {
+    const unit = await this.unitOf(other);
+    await this.psp.write(unit + 0x634, Buffer.from([tree, 0, 0, 0, 0, 0]));
+    await this.psp.write(unit + 0x676, Buffer.from([skill, 0, 0, 0, 0, 0]));
+  }
+
+  /** A u16 of this hunter's own unit. */
+  async own16(at: number): Promise<number> {
+    return (await this.psp.read((await this.unitOf(this)) + at, 2)).readUInt16LE(0);
+  }
+
+  async setOwn16(at: number, value: number): Promise<void> {
+    const raw = Buffer.alloc(2);
+    raw.writeUInt16LE(value);
+    await this.psp.write((await this.unitOf(this)) + at, raw);
+  }
+
+  /** Whether this game's HUD has shown a line, or is about to. */
+  async noticed(line: number): Promise<boolean> {
+    return (await game.notices(this.psp)).includes(line);
+  }
+
+  /** Uses the item in a pouch slot, with the weapon away, and waits out the pose. */
+  async use(slot: number): Promise<void> {
+    await this.setOwn16(0x648, slot);
+    await this.wait(0.3);
+    await this.press("square", 7);
+    this.log(`uses pouch slot ${slot}`);
+  }
+
   // --- Bad connections, for the online features' shared socket (blob/net-share.c). ---
   // Both last only until it opens again, as when the net restarts: check that they held.
 

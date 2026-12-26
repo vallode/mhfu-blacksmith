@@ -60,7 +60,6 @@ extern const u8 rf_roam_stage_bounds[];
 #define MAX_LISTS 32
 #define MAX_LIST 16
 #define MAX_EXITS 64
-#define ROLL 0x322 /* u16: its AI's roll for this move */
 #define OP_DIG 1   /* rf_roam_ops: op 3F, the dig path */
 #define DATA_MOVES 0x18  /* its movement table: {s16 area, s16 count, entries} each, 0xFFFF last */
 #define BOUNDS_WIDTH 0x10
@@ -365,7 +364,7 @@ static void call(u8 *p) {
   u16 *came = (u16 *)(m + MONSTER_CAME_FROM);
   if (*area != r->last_area) {
     r->last_area = *area;
-    r->seed = (u16)(r->seed * 5 + 3 + *(const u16 *)(m + ROLL));
+    r->seed = (u16)(r->seed * 5 + 3 + *(const u16 *)(m + UNIT_ROLL));
   }
   if (r->digs && c->game == (const void *)rf_roam_ops[OP_DIG]) {
     dig(c, r);

@@ -310,6 +310,14 @@ export class Party {
     return [...new Set(names)].filter((name) => !NAMES.includes(name));
   }
 
+  /** How many were in `group` each time `name` joined it, themself included, from the server's log. */
+  joins(name: string, group: string): number[] {
+    const log = readFileSync(path.join(this.options.dir, "server.log"), "utf8");
+    return [...log.matchAll(/^join \S+ "(.*?)" (\S+) \((\d+) in it\)/gm)]
+      .filter((m) => m[1] === name && m[2] === group)
+      .map((m) => Number(m[3]));
+  }
+
   /** Crashes PPSSPP logged, survived or not, by hunter. */
   crashes(): [string, CrashInfo][] {
     return this.members.flatMap(({ name, psp }) => {

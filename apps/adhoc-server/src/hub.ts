@@ -8,6 +8,8 @@
  * are one game), as on a stock PRO server. What it adds to a stock pair:
  * - The beacon: a Whetstone disc's scan ends with the group BEACON, which
  *   tells the disc it's on Whetstone's server; it won't go online elsewhere.
+ * - The village's group, POKKE, is in a Whetstone disc's scan with nobody in it
+ *   too, so a join never waits for a group whose last hunter just left.
  * - Interest (optional): Whetstone's village ghost packets go to each player
  *   at full rate only from its nearest peers; the rest at most every so often.
  * - Away: a player out of the village (on a quest) draws no ghosts, so it's
@@ -875,6 +877,12 @@ export class Hub {
             if (group.game === game && !(roster && group.hall >= 0))
               this.queue(conn, scanPacket(group.name, group.bssid));
           }
+          // The village's group is listed with nobody in it too: a disc that saw it listed joins
+          // it with a dialog that rescans until it's listed again, for good if its last hunter
+          // left meanwhile (PPSSPP's never closes by itself). Joining makes it.
+          const village = `${game}/${LINK_GROUP}`;
+          if (WHETSTONE_PRODUCT.test(conn.product!) && !this.groups.has(village))
+            this.queue(conn, scanPacket(new TextEncoder().encode(LINK_GROUP), groupBssid(village)));
           if (roster) this.roster(conn, game);
           // Last, so it's first in the scan's list: PPSSPP puts each new group in front.
           if (WHETSTONE_PRODUCT.test(conn.product!))
