@@ -22,7 +22,7 @@ static int keyboard_up(void) {
 }
 
 /* UTF-8 into UCS-2, up to `chars` characters, then 0. */
-static void to_ucs2(u16 *out, const char *s, u32 chars) {
+__attribute__((unused)) static void to_ucs2(u16 *out, const char *s, u32 chars) {
   u32 n = 0;
   while (*s && n < chars) {
     const u8 c = (u8)*s++;
@@ -64,7 +64,7 @@ __attribute__((unused)) static void from_ucs2(char *out, u32 bytes, const u16 *t
  * Opens the keyboard on `text` under `title`, for up to `chars` characters
  * into `out` (chars + 1 long); 0 if it's busy, missing or didn't come up.
  */
-static int keyboard_open(const u16 *title, const u16 *text, u16 *out, u32 chars) {
+__attribute__((unused)) static int keyboard_open(const u16 *title, const u16 *text, u16 *out, u32 chars) {
   u8 *keyboard = *rf_keyboard_object;
   if (!keyboard || keyboard_up()) return 0;
   for (u32 k = 0; k <= chars; k++) out[k] = 0;
@@ -74,7 +74,7 @@ static int keyboard_open(const u16 *title, const u16 *text, u16 *out, u32 chars)
 }
 
 /* Once it's down: whether it gave a changed text. */
-static int keyboard_changed(void) {
+__attribute__((unused)) static int keyboard_changed(void) {
   const u8 *keyboard = *rf_keyboard_object;
   const u8 *data = keyboard ? *(u8 *const *)(keyboard + KEYBOARD_PARAMS_DATA) : 0;
   return data && *(const s32 *)(data + KEYBOARD_DATA_RESULT) == KEYBOARD_CHANGED;
