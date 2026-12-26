@@ -307,7 +307,7 @@ Each option links to its section, which says what it does in detail and what
 was found in the game files for it. The pages, and the sections on them:
 
 - [Camera](docs/camera.md): Target camera; Photo mode
-- [Frame rate](docs/frame-rate.md): 60 FPS
+- [Frame rate](docs/frame-rate.md): 60 FPS; Less CPU use
 - [Buff timers](docs/buff-timers.md)
 - [HUD and area map](docs/hud.md): Monster health; Damage numbers; HUD size; Minimap size; Attack hitboxes; Hunter silhouette; Area exit glow; Sharpness edge; Nodes on the map; Paint
 - [START menu, buttons and accessibility](docs/start-menu.md): The START menu entry; Sound volume; Welcome window; Button icons; Light sensitivity mode; Colour-blind mode

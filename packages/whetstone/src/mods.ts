@@ -59,6 +59,7 @@ import {
 import { addCodeLoader, type CodeLoaderOptions } from "./patches/code-loader.js";
 import { dataInstallReport, patchDataInstall } from "./patches/data-install.js";
 import { equipmentPreviewsReport, patchEquipmentPreviews } from "./patches/equipment-previews.js";
+import { patchSpareCpu } from "./patches/spare-cpu.js";
 import { findTownSites, TOWN_OBJECTS } from "./patches/town-bank.js";
 import { bulkCombine } from "./patches/combine.js";
 import { itemSets } from "./patches/item-sets.js";
@@ -788,6 +789,10 @@ const DISC_MODS: readonly StaticMod<LateContext>[] = [
   // The smithy and shop load their previews by themselves, as the game does with an install.
   {
     apply: ({ game, edits }) => equipmentPreviewsReport(patchEquipmentPreviews(game, edits)),
+  },
+  // The EBOOT's busy wait for the graphics chip and its slow search for a quest's ID.
+  {
+    apply: ({ game, edits }) => patchSpareCpu(game.eboot, edits),
   },
   {
     on: ({ options }) => !!options.sixHunters,

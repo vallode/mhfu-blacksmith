@@ -72,6 +72,14 @@ const COMMANDS = [
   0x17000001, 0x55808080, 0x3a000000, 0x3b3f8000, 0xc9000100, 0xde000005, 0x21000001, 0x04030030,
 ];
 const TRIANGLES = 0x04030030;
+/** Their draw with a silhouette to come: it marks where they show, and what's drawn after unmarks. */
+const MARKED = (commands: readonly number[]) => [
+  ...[0xdc80ff01, 0xdd020000, 0x24000001],
+  ...commands,
+  0xdd010000,
+];
+/** The stencil off again. */
+const UNMARKED = [0x24000000];
 
 // --- A hunter's bones (blob/silhouette.c's struct bone) ---
 
@@ -217,7 +225,7 @@ function quest(
       return objects();
     },
     /** Draws the hunter's place in `drawn`, then the last object: what each makes the GE run. */
-    run: (drawn: number[]) => {
+    run: (drawn: number[], between: readonly number[] = []) => {
       let at = LIST;
       const commandsOf = (node: number) => {
         cpu.setU32(EXTERNS.rf_silhouette_list, at);
@@ -227,7 +235,10 @@ function quest(
         for (; at < end; at += 4) out.push(cpu.u32(at));
         return out;
       };
-      return { hunter: commandsOf(drawn[1]!), silhouette: commandsOf(drawn.at(-1)!) };
+      const hunter = commandsOf(drawn[1]!);
+      cpu.load(at, between);
+      at += between.length * 4;
+      return { hunter, silhouette: commandsOf(drawn.at(-1)!) };
     },
   };
 }
@@ -239,31 +250,27 @@ test("the hunter keeps their place in the scene, and the silhouette is drawn las
     assert.equal(drawn.length, 4);
     assert.deepEqual([drawn[0], drawn[2]], [OTHER, MONSTER]);
     assert.ok(drawn[1]! >= BLOB && drawn[3]! >= BLOB, "the others are the blob's own");
-    assert.deepEqual(q.run(drawn).hunter, COMMANDS, "drawn as ever");
+    assert.deepEqual(q.run(drawn).hunter, MARKED(COMMANDS), "drawn as ever, but for the stencil");
   }
 });
 
 /** The GE's state after some commands, by the command's number. */
 const state = (commands: number[]) => new Map(commands.map((c) => [c >>> 24, c & 0xffffff]));
 
-test("the silhouette marks where the hunter shows, then blends one colour where they're hidden", () => {
+test("the hunter's draw marks where they show, then one colour is blended where they're hidden", () => {
   const q = quest();
-  const { silhouette } = q.run(q.frame());
-  const shows = silhouette.indexOf(TRIANGLES);
-  const hidden = silhouette.lastIndexOf(TRIANGLES);
-  assert.equal(silhouette.filter((c) => c === TRIANGLES).length, 2);
-
-  const first = state(silhouette.slice(0, shows));
-  assert.equal(first.get(0xe8), 0xffffff, "no colour written");
-  assert.equal(first.get(0xe7), 1, "nor depth");
-  assert.equal(first.get(0xde), 5, "the game's depth test");
+  const { hunter, silhouette } = q.run(q.frame());
+  const first = state(hunter.slice(0, hunter.indexOf(TRIANGLES)));
   assert.equal(first.get(0x24), 1);
   assert.equal(first.get(0xdc)! & 0xff, 1, "marks every pixel of theirs");
   assert.equal(first.get(0xdd), 0x020000);
-  assert.ok(!first.has(0x3f), "at their own depth");
+  assert.equal(state(hunter).get(0xdd), 0x010000, "what's drawn over them unmarks");
+  assert.equal(state(hunter).get(0x24), 1);
 
+  const hidden = silhouette.indexOf(TRIANGLES);
+  assert.equal(silhouette.filter((c) => c === TRIANGLES).length, 1, "their meshes once more");
   const second = state(silhouette.slice(0, hidden));
-  assert.equal(second.get(0xe8), 0);
+  assert.equal(second.get(0xdd), 0x020000);
   assert.equal(second.get(0xe7), 1);
   assert.equal(second.get(0xde), 6, "only behind what's there");
   assert.equal(second.get(0xdc)! & 0xff, 3, "once a pixel, and not where they show");
@@ -278,15 +285,43 @@ test("the silhouette marks where the hunter shows, then blends one colour where 
   const [source, target] = [second.get(0xe0)! & 0xff, second.get(0xe1)! & 0xff];
   assert.ok(source < 0x40);
   assert.equal(source + target, 0xff);
-  // The hunter's matrix is copied each time.
-  for (const at of [shows, hidden])
-    assert.ok(silhouette.slice(0, at).lastIndexOf(0x3b3f8000) > at - 6);
+  // With the hunter's matrix.
+  assert.ok(silhouette.slice(0, hidden).lastIndexOf(0x3b3f8000) > hidden - 6);
 
   // Brought nearer by 60, so the ground at their feet doesn't count; then put back.
   const depths = silhouette.filter((c) => c >>> 24 === 0x3f).map(float);
   assert.equal(depths.length, 2);
   assert.ok(Math.abs(depths[0]! - (TERM * DEPTH) / (DEPTH - 60)) < 0.01);
   assert.equal(depths[1], TERM);
+});
+
+test("something see-through drawn after the hunter: where they show is marked again first", () => {
+  const solid = [0xe7000000, 0x23000001, 0x04030030];
+  for (const [between, again] of [
+    [[0xe7000001, 0x04030030, 0xe7000000], true],
+    [[0x23000000, 0x04030030, 0x23000001], true],
+    [[0x08000000], true],
+    [solid, false],
+  ] as const) {
+    const q = quest();
+    const { silhouette } = q.run(q.frame(), between);
+    assert.equal(silhouette.filter((c) => c === TRIANGLES).length, again ? 2 : 1);
+    const marks = state(silhouette.slice(0, silhouette.indexOf(TRIANGLES)));
+    assert.equal(marks.get(0x24), 1);
+    if (again) {
+      assert.equal(marks.get(0xe8), 0xffffff, "no colour written");
+      assert.equal(marks.get(0xe7), 1, "nor depth");
+      assert.equal(marks.get(0xde), 5, "the game's depth test");
+      assert.equal(marks.get(0xdc)! & 0xff, 1, "marks every pixel of theirs");
+      assert.equal(marks.get(0xdd), 0x020000);
+      assert.ok(!marks.has(0x3f), "at their own depth");
+    }
+    const tints = state(silhouette.slice(0, silhouette.lastIndexOf(TRIANGLES)));
+    assert.equal(tints.get(0xdc)! & 0xff, 3);
+    assert.equal(tints.get(0xde), 6);
+    assert.equal(tints.get(0xe8) ?? 0, 0);
+    assert.equal(state(silhouette).get(0x24), 0);
+  }
 });
 
 test("what's drawn next finds the GE as the hunter left it", () => {
@@ -304,7 +339,6 @@ test("what's drawn next finds the GE as the hunter left it", () => {
     [0xe0, 0xffffff],
     [0xe1, 0xffffff],
     [0xe7, 0],
-    [0xe8, 0],
   ])
     assert.equal(after.get(command!), value, command!.toString(16));
 });
@@ -312,13 +346,19 @@ test("what's drawn next finds the GE as the hunter left it", () => {
 test("no silhouette of commands that jump, of too many, or of a hunter at the camera", () => {
   for (const command of [0x08000000, 0x0b000000, 0x0c000000]) {
     const q = quest([...COMMANDS, command]);
-    assert.deepEqual(q.run(q.frame()), { hunter: [...COMMANDS, command], silhouette: [] });
+    assert.deepEqual(q.run(q.frame()), {
+      hunter: MARKED([...COMMANDS, command]),
+      silhouette: UNMARKED,
+    });
   }
   const long = (words: number) => [...COMMANDS, ...Array<number>(words - COMMANDS.length).fill(0)];
   const most = quest(long(0x2000));
-  assert.ok(most.run(most.frame()).silhouette.length > 0x4000 - 100);
+  assert.ok(most.run(most.frame()).silhouette.length > 0x2000 - 100);
   const over = quest(long(0x2001));
-  assert.deepEqual(over.run(over.frame()), { hunter: long(0x2001), silhouette: [] });
+  assert.deepEqual(over.run(over.frame()), {
+    hunter: MARKED(long(0x2001)),
+    silhouette: UNMARKED,
+  });
   const near = quest();
   near.cpu.setU32(HUNTER + 0xc, bits(100));
   assert.deepEqual(near.run(near.frame()), { hunter: COMMANDS, silhouette: [] });
@@ -368,7 +408,7 @@ test("right-handed, the bones and the draw are the game's, though the silhouette
   const { hunter } = q.run(q.frame());
   assert.deepEqual(q.updated, [OTHER_HUNTER, HUNTER]);
   assert.deepEqual(mirroredBones(q.cpu, HUNTER), [false, false, false]);
-  assert.deepEqual(hunter, COMMANDS);
+  assert.deepEqual(hunter, MARKED(COMMANDS));
   assert.deepEqual(
     quest(COMMANDS, "off", 1).frame(),
     [OTHER, HUNTER, MONSTER],
@@ -486,13 +526,14 @@ test("left-handed in town: the hunter is mirrored, with no silhouette", () => {
   assert.deepEqual(mirroredBones(right.cpu, HUNTER), [false, false, false]);
 });
 
-test("left-handed with the silhouette: its copies are drawn the other way round too", () => {
+test("left-handed with the silhouette: its copy is drawn the other way round too", () => {
   const q = quest(COMMANDS, "blue", 2);
-  const { silhouette } = q.run(q.frame());
+  const { hunter, silhouette } = q.run(q.frame());
+  assert.deepEqual(hunter, [FLIPPED, ...MARKED(COMMANDS), FRONT_FACE >>> 0]);
   assert.equal(silhouette[0], FLIPPED);
   assert.ok(silhouette.includes(FRONT_FACE >>> 0), "put back at the end");
   // The commands are copied as the game made them.
-  assert.equal(silhouette.filter((c) => c === 0x3b3f8000).length, 2);
+  assert.equal(silhouette.filter((c) => c === 0x3b3f8000).length, 1);
   const right = quest(COMMANDS, "blue", 1);
   assert.ok(!right.run(right.frame()).silhouette.includes(FLIPPED));
 });
