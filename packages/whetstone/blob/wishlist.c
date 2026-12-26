@@ -110,8 +110,6 @@ enum { WL_EMPTY = 0, WL_MELEE = 1, WL_RANGED = 2, WL_ARMOR = 3, WL_DECO = 4 };
 #define S_PART 0x26    /* the class or part menu's row */
 #define S_NO 0x28      /* "make this?" is on No */
 #define S_ANSWER 0x2a  /* choose's and target's: 2 when they ask about decorations there's no room for */
-#define S_VIEWER 0x2b
-#define S_LOADING 0x2c
 #define S_AMOUNT 0x44 /* how many decorations to make */
 #define S_FLAGS 0x4c
 #define S_END 0x52 /* where they end */
@@ -736,6 +734,23 @@ static u32 entry_needs_item(u32 idx, u32 item) {
     if (items[k] == item) sum += amts[k];
   }
   return sum;
+}
+
+/*
+ * For other features (requests.c): as a material's need less its have above,
+ * but summed from the entries, as mats[] belongs to the screen and to the
+ * quest's tracker, which matches it to what it had by place.
+ */
+u32 rf_wishlist_needs(u16 item) {
+  if (!save || !item || item >= MAX_ITEMS) return 0;
+  const u32 n = entry_count();
+  u32 need = 0;
+  for (u32 i = 0; i < n; i++) need += entry_needs_item(i, item);
+  if (!need) return 0;
+  if (need > 9999) need = 9999;
+  count_inventory(rf_game_task_loaded()); /* counts are made afresh wherever they're read */
+  const u32 have = have_total(item);
+  return need > have ? need - have : 0;
 }
 
 /* --- Full-screen Wishlist UI (Smithy 4th bar, Village START Page 3, Quest START Page 3). --- */

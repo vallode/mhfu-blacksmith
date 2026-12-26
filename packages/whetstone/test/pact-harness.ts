@@ -592,6 +592,7 @@ export function quest(
     cpu.setU32(MANAGER + 0x1220 + slot * 4, at);
     cpu.setU32(at + 4, 3);
     cpu.setU8(at + 0x1e8, LARGE);
+    cpu.setU8(at + 0x6db, 1); // this console runs it
     cpu.setU16(at + 0x2e4, hp);
     cpu.setU16(at + 0x41e, hp);
     const f = Buffer.alloc(4);

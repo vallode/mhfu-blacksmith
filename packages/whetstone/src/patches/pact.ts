@@ -121,6 +121,7 @@ import {
 import { rapidFireTableOffset, RAPID_FIRE_END } from "mhfu-extract/src/tables/gunner.js";
 import type { TableAddressResolver } from "mhfu-extract/src/tables/resolver.js";
 import { decodeObjects } from "../blob/link.js";
+import { CHASE_OBJECTS } from "../blob/chase-object.js";
 import { MONSTERS_OBJECTS } from "../blob/monsters-object.js";
 import { PACT_OBJECTS } from "../blob/pact-object.js";
 import {
@@ -523,10 +524,11 @@ export function findPactExterns(
   };
 }
 
-/** The pact's objects, with the monster boosts (`blob/monsters.c`) it registers with. */
+/** The pact's objects, with the monster boosts (`blob/monsters.c`) and chase (`blob/chase.c`) it registers with. */
 export const pactObjects = () => [
   ...decodeObjects(PACT_OBJECTS),
   ...decodeObjects(MONSTERS_OBJECTS),
+  ...decodeObjects(CHASE_OBJECTS),
 ];
 
 /**

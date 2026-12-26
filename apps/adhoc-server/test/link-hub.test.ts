@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Hub, PACTS_PER_SECOND, SOULS_PER_SECOND, questTaker, type Link } from "../src/hub.js";
+import {
+  HUNTS_PER_SECOND,
+  Hub,
+  LINKS_PER_SECOND,
+  PACTS_PER_SECOND,
+  SOULS_PER_SECOND,
+  questTaker,
+  type Link,
+} from "../src/hub.js";
 import { NONE, PING, PINGS, PINGS_PER_SECOND, PING_SIZE, STALE_MS } from "../src/signal.js";
 import { FULL, SOUL, SOUL_SIZE, SOUL_STATE, SOUL_VERSION, Souls } from "../src/souls.js";
 import {
@@ -66,6 +74,7 @@ import {
   NAME_CHARS,
   type HunterRow,
 } from "../src/link.js";
+import { SHARED_PORT } from "../src/ports.js";
 import { huntRecord } from "./hunt-record.js";
 
 class FakeLink implements Link {
@@ -1466,7 +1475,7 @@ function hallCard(name: string): Uint8Array {
 const ALL_OF_THEM = new Uint8Array(6).fill(0xff);
 
 /** A player from address `ip`, in `group`. */
-function from(hub: Hub, n: number, group: string, ip: string, nick: string) {
+function from(hub: Hub, n: number, group: string, ip: string, nick: string, port = LINK_PORT) {
   const ctl = new FakeLink();
   ctl.ip = ip;
   hub.open("ctl", ctl);
@@ -1475,7 +1484,7 @@ function from(hub: Hub, n: number, group: string, ip: string, nick: string) {
   const po = new FakeLink();
   po.ip = ip;
   hub.open("po", po);
-  hub.data(po, init(INIT_PDP, mac(n), LINK_PORT));
+  hub.data(po, init(INIT_PDP, mac(n), port));
   return { ctl, po };
 }
 
@@ -1545,6 +1554,26 @@ test("names: a quest's host passes on the real owner's name, and nobody else's",
   assert.equal(told(9), "Hunter", "nobody online");
 });
 
+test("names: on a shared MAC, the name is only its owner's, whichever of them logged in last", () => {
+  for (const ownerFirst of [true, false]) {
+    const { hub, h1, key1 } = namedHub();
+    const b = from(hub, 2, "MHP2Q000", "9.9.9.9", "B");
+    // A port each, or the second's socket would take the place of the first's.
+    const join = (ip: string, port: number) => from(hub, 1, "MHP2Q000", ip, "A", port);
+    const first = join(ownerFirst ? "1.1.1.1" : "6.6.6.6", LINK_PORT);
+    const second = join(ownerFirst ? "6.6.6.6" : "1.1.1.1", SHARED_PORT);
+    const [owner, other] = ownerFirst ? [first, second] : [second, first];
+    prove(hub, owner.po, mac(1), h1, key1);
+    const card = (po: FakeLink) => {
+      b.po.take();
+      hub.data(po, pdp(ALL_OF_THEM, LINK_PORT, hallCard("Vallode")));
+      return namesSent(b.po.take());
+    };
+    assert.deepEqual(card(owner.po), ["Vallode"], `owner first: ${ownerFirst}`);
+    assert.deepEqual(card(other.po), ["Hunter"], `owner first: ${ownerFirst}`);
+  }
+});
+
 test("names: that credit ends: after VOUCH_MS, and once the hunter is unlinked", () => {
   for (const end of ["time", "unlink"]) {
     const { hub, clock, h1, key1 } = namedHub();
@@ -1593,4 +1622,115 @@ test("names: a player shown as Hunter is told so, once, after an owner would hav
   assert.equal(told(), true);
   clock.at += 1000;
   assert.equal(told(), false);
+});
+
+/** A MAC two players share, each at an address and with a linked hunter of their own. */
+function sharing() {
+  const { store, linker } = makeLinker();
+  const people = {
+    alice: { ip: "10.0.0.1", hunter: "a1".repeat(16), key: new Uint8Array(16).fill(1) },
+    bob: { ip: "10.0.0.2", hunter: "b2".repeat(16), key: new Uint8Array(16).fill(2) },
+  };
+  store.put(row(people.alice.hunter, people.alice.key, "Alice"));
+  store.put(row(people.bob.hunter, people.bob.key, "Bob"));
+  const hub = new Hub({ flushMs: 0, linker });
+  const open = (kind: "ctl" | "po", ip: string, first: Uint8Array) => {
+    const link = new FakeLink();
+    link.ip = ip;
+    hub.open(kind, link);
+    hub.data(link, first);
+    return link;
+  };
+  const logIn = (who: keyof typeof people, group: string) => {
+    const ctl = open("ctl", people[who].ip, login(mac(1), who));
+    hub.data(ctl, connect(group));
+    return ctl;
+  };
+  return { hub, people, open, logIn };
+}
+
+test("on a shared MAC, a hunter proven from the older login's address is that login's, not the newer's", () => {
+  const { hub, people, open, logIn } = sharing();
+  const { alice, bob } = people;
+  logIn("bob", "POKKE");
+  const his = open("po", bob.ip, init(INIT_PDP, mac(1), LINK_PORT));
+  const hers = logIn("alice", hallGroup(0));
+  assert.equal(prove(hub, his, mac(1), bob.hunter, bob.key).length, 1, "still answered");
+  assert.deepEqual(hub.linkedOnline(), [], "Alice isn't Bob");
+  // Alice proves her own; Bob again after her changes nothing of hers.
+  const socket = open("po", alice.ip, init(INIT_PDP, mac(1), SHARED_PORT));
+  prove(hub, socket, mac(1), alice.hunter, alice.key);
+  prove(hub, his, mac(1), bob.hunter, bob.key);
+  assert.deepEqual(hub.linkedOnline(), [{ hunter: alice.hunter, group: hallGroup(0) }]);
+  // Alice gone, Bob has the MAC back, and is who he proved to be.
+  hub.closed(hers);
+  assert.deepEqual(hub.linkedOnline(), [{ hunter: bob.hunter, group: "POKKE" }]);
+});
+
+test("on a shared MAC, both hear of it whichever of them proves their hunter last", () => {
+  const { hub, people, open, logIn } = sharing();
+  const { alice, bob } = people;
+  const his = logIn("bob", "POKKE");
+  const hisSocket = open("po", bob.ip, init(INIT_PDP, mac(1), LINK_PORT));
+  const hers = logIn("alice", "HALL01");
+  const herSocket = open("po", alice.ip, init(INIT_PDP, mac(1), SHARED_PORT));
+  prove(hub, herSocket, mac(1), alice.hunter, alice.key);
+  his.take();
+  hers.take();
+  prove(hub, hisSocket, mac(1), bob.hunter, bob.key);
+  for (const ctl of [his, hers]) assert.equal(ctl.take()[0], OPCODE_CHAT);
+});
+
+test("on a shared MAC, a socket from an address no login has proves the newest login's hunter", () => {
+  // A carrier may give each connection an address of its own.
+  const { hub, people, open, logIn } = sharing();
+  logIn("bob", "POKKE");
+  logIn("alice", hallGroup(0));
+  const socket = open("po", "10.0.0.3", init(INIT_PDP, mac(1), LINK_PORT));
+  prove(hub, socket, mac(1), people.alice.hunter, people.alice.key);
+  assert.deepEqual(hub.linkedOnline(), [{ hunter: people.alice.hunter, group: hallGroup(0) }]);
+});
+
+test("a player's link packets past LINKS_PER_SECOND get no answer and no line in the log", () => {
+  let now = 1000;
+  const lines: string[] = [];
+  const log = (line: string) => lines.push(line);
+  const linker = new Linker({ store: new MemoryStore(), now: () => now, log });
+  const hub = new Hub({ flushMs: 0, linker, now: () => now });
+  const a = player(hub, 1);
+  const b = player(hub, 2);
+  // A second socket of A's shares its count.
+  const more = new FakeLink();
+  hub.open("po", more);
+  hub.data(more, init(INIT_PDP, mac(1), LINK_PORT + 1));
+  const packet = pdp(BEACON_BSSID, LINK_PORT, hello(new Uint8Array(ID_LEN).fill(9)));
+  for (let k = 0; k < 50; k++) for (const po of [a.po, more]) hub.data(po, packet);
+  assert.equal(datagrams(a.po.take()).length + datagrams(more.take()).length, LINKS_PER_SECOND);
+  assert.equal(lines.length, LINKS_PER_SECOND);
+  assert.equal(a.po.closedWith, undefined);
+  hub.data(b.po, packet);
+  assert.equal(datagrams(b.po.take()).length, 1, "another player has their own");
+  now += 1000;
+  hub.data(a.po, packet);
+  assert.equal(datagrams(a.po.take()).length, 1, "the next second is a new one");
+});
+
+test("HUNTs have a count of their own, HUNTS_PER_SECOND, which other link packets don't use up", () => {
+  const { store, linker } = wired();
+  const hunter = "a1".repeat(16);
+  const key = new Uint8Array(16).fill(1);
+  store.put(row(hunter, key, "Alice"));
+  const hub = new Hub({ flushMs: 0, linker, now: () => 1000 });
+  const a = player(hub, 1);
+  prove(hub, a.po, mac(1), hunter, key);
+  const hi = pdp(BEACON_BSSID, LINK_PORT, hello(bytesOf(hunter)));
+  for (let k = 0; k < LINKS_PER_SECOND; k++) hub.data(a.po, hi);
+  a.po.take();
+  hub.data(a.po, hi);
+  assert.equal(a.po.take().length, 0, "past its limit");
+  for (let k = 0; k < HUNTS_PER_SECOND + 5; k++)
+    hub.data(a.po, pdp(BEACON_BSSID, LINK_PORT, huntOf(hunter, k + 1)));
+  const acks = datagrams(a.po.take());
+  assert.equal(acks.length, HUNTS_PER_SECOND);
+  assert.ok(acks.every((d) => d.payload[4] === HUNT_ACK));
 });

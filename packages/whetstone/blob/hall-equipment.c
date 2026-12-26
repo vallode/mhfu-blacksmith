@@ -91,6 +91,8 @@ extern u8 *const rf_hall_sync_units[]; /* the unit manager's global */
 extern const u8 rf_hall_sync_lobby_draw[]; /* the lobby hunter class's draw, in its vtable (+0xC) */
 extern u8 *const rf_hall_sync_net[];   /* the net manager's global */
 extern u8 *const rf_hall_sync_queue[]; /* the lobby's spawn queue: 8 requests of 0x84 bytes */
+extern const u8 rf_hall_sync_session[]; /* the network session's own members, NET_MEMBERS as in the lists */
+extern void rf_hall_sync_add(u8 *net, const u8 *member); /* the game's: into the hall's list, if it isn't there */
 
 #define CHARACTER_GEAR 0x1c
 #define GEAR 0x2c     /* a record's equipment: a word, then the weapon and the armour, 12 bytes each */
@@ -376,6 +378,43 @@ static void redraw(void) {
   }
 }
 
+/*
+ * Hunters the hall's list never got. The game copies the session's members
+ * into it once, about 3 seconds after joining (EU 0x0889A3D8), and from then
+ * on adds only who joins later. With the connection stalled for those seconds
+ * the session knows only the local hunter yet, so the hall looked empty until
+ * they left and came back. The session does learn of the others once the
+ * connection is back, so one it has had for LATE frames that the list still
+ * hasn't is added as the game adds who joins. An arrival or a leave is in one
+ * a moment before the other, hence the wait.
+ */
+#define NET_BUSY 0x12c0 /* the net manager's word: requests under way, joining among them */
+#define HALL_LIST 0x57c /* the first of NET_MEMBER_LISTS */
+#define LATE 60
+static u8 late;
+
+static int unlisted(const u8 *net, const u8 *member) {
+  u32 known = 0;
+  for (u32 k = 0; k < PLAYER_ID_BYTES; k++) known |= member[NET_MEMBER_RECORD + PLAYER_ID + k];
+  if (!known) return 0; /* nobody, or their record isn't here yet */
+  for (u32 m = 0; m < NET_MEMBERS; m++)
+    if (rf_same(net + HALL_LIST + m * NET_MEMBER_BYTES, member, MAC_BYTES)) return 0;
+  return 1;
+}
+
+static void list_everyone(void) {
+  u8 *net = *rf_hall_sync_net;
+  u32 missing = 0; /* bit m */
+  for (u32 m = 0; net && !*(u32 *)(net + NET_BUSY) && m < NET_MEMBERS; m++)
+    missing |= unlisted(net, rf_hall_sync_session + m * NET_MEMBER_BYTES) << m;
+  if (!missing) late = 0;
+  else if (++late >= LATE) {
+    late = 0;
+    for (u32 m = 0; m < NET_MEMBERS; m++)
+      if (missing >> m & 1) rf_hall_sync_add(net, rf_hall_sync_session + m * NET_MEMBER_BYTES);
+  }
+}
+
 static void gear_online(u8 *ctrl) {
   (void)ctrl;
   if (!save) return;
@@ -391,6 +430,7 @@ static void gear_online(u8 *ctrl) {
   u32 known = 0;
   for (u32 k = 0; k < PLAYER_ID_BYTES; k++) known |= record[PLAYER_ID + k];
   if (known && in_lobby(unit(own))) {
+    list_everyone();
     const u8 *gear = save + SAVE_FILE + CHARACTER_GEAR;
     if (into_own(record, gear)) {
       rf_zero(answered, sizeof answered);

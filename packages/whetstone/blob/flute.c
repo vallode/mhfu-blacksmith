@@ -29,8 +29,6 @@ extern const u8 rf_em_chunks[];  /* game_task's species table */
 
 /* A monster, as Provoker and Hunted write it. */
 #define TARGET 0x511       /* u8: the hunter index it goes for, 0xFF none */
-#define AWARE_TIMER 0x4be  /* s16: frames it stays aware once it isn't engaged */
-#define CHUNK_AWARE 0x148  /* s16: the species' aware time */
 #define AGGRO_KEEP 9000    /* aggro at which it stays engaged */
 
 /* Quest frames (30 a second) a monster stays after the hunter who played. */
@@ -63,7 +61,7 @@ static void call_to(u8 *m, const u8 *h) {
   const u32 hi = *(const u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1);
   const u8 *chunk = rf_em_chunks + m[UNIT_TYPE] * EM_CHUNK_BYTES;
   if (m[MONSTER_AWARE] != 1) {
-    *(s16 *)(m + AWARE_TIMER) = *(const s16 *)(chunk + CHUNK_AWARE);
+    *(s16 *)(m + MONSTER_AWARE_TIMER) = *(const s16 *)(chunk + EM_CHUNK_AWARE);
     m[MONSTER_AWARE] = 1;
     m[MONSTER_RESUME_FLAGS] &= 0xc0;
   }

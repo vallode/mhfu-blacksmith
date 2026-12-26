@@ -1,9 +1,10 @@
 /** Getting from the village's gate into a quest: what every bot does first. */
+import { AT } from "./layout.js";
 import type { Player } from "./player.js";
 import { isPointer } from "./world.js";
 
-/** The quest object's global, its file and the ID in that (EU). */
-const QUEST = 0x08a62c7c;
+/** The quest object's global, its file and the ID in that. */
+const QUEST = AT.quest;
 const FILE = 0x50;
 const ID = 0x64;
 
@@ -18,7 +19,7 @@ const NEKOHT = { at: { x: 10394, y: -781, z: 8577 }, top: 10, stars: [7, 8, 9] }
  * Whetstone's own part of the save (rf_save_data in blob/rf.h), its magic and
  * the round its pacts are dealt from. A save keeps them where they are.
  */
-const SAVE_DATA = 0x09999c60 + 0x666e0;
+const SAVE_DATA = AT.save + 0x666e0;
 const SAVE_MAGIC = 0x31534652;
 const PACT_ROUND = 3688;
 

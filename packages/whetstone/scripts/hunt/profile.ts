@@ -8,6 +8,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } fro
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import { GAME } from "./layout.js";
 import { Player } from "./player.js";
 import { prepare } from "./prepare.js";
 import { Psp } from "./psp.js";
@@ -20,10 +21,11 @@ const SAVE_DATA = 0x09999c60 + 0x666e0;
 const FRAMES60 = 3693;
 const GFX = 0x08a62c40;
 
-/** The game's wait for the graphics chip, a loop on a flag (EU). */
+/** The game's wait for the graphics chip, a loop on a flag (EU). Now it sleeps (`spare-cpu.ts`): idle. */
 const GE_WAIT = 0x088597d8;
 /** Past this is the game's code; the idle thread's is before it. */
 const EBOOT = 0x08804000;
+if (GAME !== "eu") throw new Error("Only the EU disc can be profiled: these are its addresses.");
 
 const { values: opt, positionals } = parseArgs({
   allowPositionals: true,

@@ -496,7 +496,8 @@ What it found (EU, JP the same code at other addresses;
   a sword swing every weapon bone's x in the model's space changes sign.
 - A mirror turns triangles inside out, so the blob sets the GE's front face
   (`0x9B`, 1) before the hunter's draw and puts it back (0) after, and the same
-  round the silhouette's copies. The game never sets it, so 0 is its own.
+  round the silhouette's copies. Each mesh's own list sets
+  0 again, which doesn't matter: the game draws hunters with culling off (`0x1D`).
   Textures and the game's lighting hold.
 - Rolls and evades turn the hunter to the stick and roll forward (action 28,
   motion 28, with a sword or a bowgun out or sheathed), so they look right

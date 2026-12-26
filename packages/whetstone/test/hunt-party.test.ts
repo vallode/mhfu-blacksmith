@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Armory, Piece } from "../scripts/hunt/party/armory.js";
 import { Clock } from "../scripts/hunt/party/clock.js";
+import { plan } from "../scripts/hunt/party/crowd.js";
 import type { GameView, Sight } from "../scripts/hunt/party/game.js";
+
 import { incoherent, judge, summary } from "../scripts/hunt/party/judge.js";
 
 /** IDs: 1 to 3 anyone's, 4 a woman's; model is ID × 10. */
@@ -48,7 +50,7 @@ function party(anna: Partial<GameView>, seen: Partial<Sight> = {}, bobbys = seen
   });
   const other = ["5:1", "0:1", "1:3", "2:1", "3:1", "4:1"];
   const bobby = { record: other, unit: other, members: [other] };
-  const none = { sex: 0, look: null, lookWeapon: "-" };
+  const none = { sex: 0, look: null, lookWeapon: "-", hidesHelmet: false };
   return [
     {
       name: "Anna",
@@ -224,4 +226,37 @@ test("a wait nobody runs the games for is an error, not a hang", async () => {
   assert.throws(() => clock.wait(1), /outside/);
   await clock.together([() => clock.wait(1)]);
   assert.throws(() => clock.wait(1), /outside/);
+});
+
+test("a hunter who left but is still drawn is said, by whose game", () => {
+  const [anna] = party({});
+  assert.ok(judge([anna!], armory).includes("Anna's game still draws 1 who left"));
+  anna!.hunters[1]!.unit = null;
+  assert.deepEqual(judge([anna!], armory), []);
+});
+
+test("a crowd's round always leaves someone inside who doesn't go, and only the outside come", () => {
+  const places = ["out", "hall", "list", "tree"] as const;
+  for (let k = 0; k < 200; k++) {
+    let n = k;
+    const acts = plan(places, () => ((n = (n * 7919 + 13) % 1009), n / 1009));
+    assert.ok(acts.slice(1).some((act) => act !== "go" && act !== "blink"));
+    assert.ok(["come", "stay"].includes(acts[0]!));
+    assert.ok(!acts.slice(1).includes("come"));
+  }
+  assert.ok(!["go", "blink"].includes(plan(["hall", "out", "out", "out"], () => 0)[0]!));
+});
+
+test("a hidden helmet is hair in its hunter's own game, and the helmet in the others'", () => {
+  const hair = files([1, 3, 1, 1, 1], 1);
+  hair[2] = 2373;
+  const views = party({ hidesHelmet: true });
+  assert.match(
+    judge(views, armory).join(),
+    /^Anna in Anna's game: head drawn as armor 3; expected none$/,
+  );
+  views[0]!.hunters[0]!.files = hair;
+  assert.deepEqual(judge(views, armory), []);
+  views[1]!.hunters.find((h) => h.id === "a")!.files = hair;
+  assert.match(judge(views, armory).join(), /^Anna in Bobby's game: head drawn as file 2373/);
 });

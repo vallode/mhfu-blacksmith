@@ -98,6 +98,9 @@ Look here before writing it again in a feature:
   `netExterns(findGhostNet(game))` into its externs and `netShareObjects()`
   into its objects. Don't open a socket of a feature's own: each opening
   stalls PPSSPP's relay mode for a round trip.
+- `blob/chase.h`: a monster sent after the hunter into another area: whether it
+  can get there, the way, and making its AI set off (`docs/monster-chase.md`).
+  Its patch spreads `findChase(…).externs` (`src/patches/chase.ts`).
 - `blob/captured.h`: whether a monster has been captured. Its patch spreads
   `findCaptureExterns(…)` (`src/patches/monster-hp.ts`) into its externs.
 - `blob/pad-lock.h`: the buttons held from the game while a window is open.
@@ -113,6 +116,7 @@ in `blob/*.c` against the define.
 | Callbacks per `rf_on` hook         | `PER_HOOK` (hook 8 `PER_MENU`), `blob/runtime.c`                   | the callback is dropped                                                 | `test/blob-link.test.ts`                                                |
 | In-game settings                   | `MAX_SETTINGS`, `blob/menu.c`                                      | `rf_add_setting` drops it                                               | `test/blob-link.test.ts`                                                |
 | START menu entries (third page)    | `MAX_ENTRIES` a menu, `blob/menu.c`                                | `rf_add_entry` drops it                                                 | `test/blob-link.test.ts`                                                |
+| Chasers (op `06`/`3F` askers)      | `CHASERS`, `blob/chase.c`                                          | `rf_add_chaser` drops it                                                | `test/blob-link.test.ts`                                                |
 | Monster boosters                   | `BOOSTERS`, `blob/monsters.c`                                      | `rf_add_booster` drops it                                               | `test/blob-link.test.ts` (randomfu's blob too)                          |
 | Hook numbers in the blob header    | `MAX_HOOKS`, `src/blob/link.ts`, against `HOOK` in `game-hooks.ts` | `rf_hook<N>` past it isn't in the header, so `linkBlob` throws          | `test/hooks-header.test.ts`                                             |
 | Blob size                          | `BLOB_ROOM`, `src/patches/code-loader.ts`                          | no disc: `LoaderRoomError`                                              | `test/blob-room.test.ts` (an estimate); `pnpm check:discs --fit`        |
@@ -134,39 +138,39 @@ An option `area.someName` is usually `src/patches/some-name.ts`,
 Otherwise grep `src/mods.ts` for `settings["area.someName"]` and the
 patches for `"area.someName"`. The ones named otherwise:
 
-| Option                                                            | Patch (`src/patches/`)                                 | Blob (`blob/`)                                                      |
-| ----------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------- |
-| `monsterAi.aggression`                                            | `monster-ai.ts`, `aggression.ts`, `calm-smalls.ts`     | `aggression.c`, `monsters.c`, `calm-smalls.c`                       |
-| `monsterAi.reach`                                                 | `monster-ai.ts`, `monster-reach.ts`, `calm-smalls.ts`  | `calm-smalls.c`                                                     |
-| `elites.enabled`, `elites.chance`                                 | `elite.ts`                                             | `elite.c`, `monsters.c`                                             |
-| `pact.enabled`                                                    | `pact.ts`, `pact-pool.ts`, `pact-tables.ts`            | `pact.c`, which `#include`s every `pact-*.c` (one `pact` object)    |
-| `guild.perks`                                                     | `perks.ts`, `perks-*.ts`                               | `perks.c`, which `#include`s every `perks-*.c` (one `perks` object) |
-| `poogie.enabled`                                                  | `poogie-luck.ts`                                       | `poogie.c`                                                          |
-| `poogie.follow`                                                   | `poogie-follow.ts`                                     | `poogie-follow.c`                                                   |
-| `quests.keyLabel`                                                 | `key-quests.ts`                                        | `key-quests.c`                                                      |
-| `camera.fov`, `.distance`, `.tilt`                                | `camera.ts`                                            | `camera.c`                                                          |
-| `camera.aspect`, `camera.hudEdges`, `hud.size`, `hud.minimapSize` | `ratio.ts` (with `camera.ts`)                          | `ratio.c`                                                           |
-| `camera.target`                                                   | `target-camera.ts`                                     | `target-camera.c`                                                   |
-| `camera.photoMode`                                                | `photo.ts`                                             | `photo.c`                                                           |
-| `hud.damageNumbers`                                               | `damage.ts`                                            | `damage.c`                                                          |
-| `hud.attackHitboxes`                                              | `hitboxes.ts`                                          | `hitboxes.c`                                                        |
-| `hunter.leftHanded`, `hud.silhouette`                             | `silhouette.ts`                                        | `silhouette.c`                                                      |
-| `hunter.hideHelmet`                                               | `helmet.ts`                                            | `helmet.c`                                                          |
-| `house.look`                                                      | `face-gender.ts`                                       | `face-gender.c`                                                     |
-| `house.bedCycle`                                                  | `stay-in-bed.ts`                                       | `stay-in-bed.c`                                                     |
-| `house.onQuest`                                                   | `house-quest.ts`, `contract-fee.ts`                    | `contract-fee.c`                                                    |
-| `village.saveAnywhere`                                            | `save-anywhere.ts`, `contract-fee.ts`, `menu-pages.ts` | `save-anywhere.c`, `contract-fee.c`                                 |
-| `house.chefBubbles`                                               | `chef-bubble.ts`                                       | `chef-bubble.c`                                                     |
-| `house.chefDuel`                                                  | `chef-duel.ts`                                         | `chef-duel.c`                                                       |
-| `house.renameComrades`                                            | `felyne-rename.ts`                                     | `felyne-rename.c`                                                   |
-| `village.peddlerStraps`                                           | `peddler-pack.ts`                                      | `peddler-pack.c`                                                    |
-| `smithy.weaponNames`                                              | `weapon-history.ts`, `weapon-boon.ts`                  | `weapon-history.c`, `weapon-rite.c`, `weapon-boon.c` (one object)   |
-| `pouch.bulkCombine`                                               | `combine.ts`                                           | `combine.c`                                                         |
-| `pouch.easyGathering`                                             | `gather.ts`                                            | `gather.c`                                                          |
-| `farm.harvestAll`                                                 | `harvest.ts`                                           | `harvest.c`                                                         |
-| `online.play`                                                     | `online.ts`, `village-ghosts.ts`, `hall-marks.ts`      | `village-ghosts.c`, `hall-marks.c`                                  |
-| `rewards.skipEmptyComrade`                                        | `empty-comrade.ts`                                     | `empty-comrade.c`                                                   |
-| `boot.skip`                                                       | `boot.ts`                                              | none                                                                |
+| Option                                                            | Patch (`src/patches/`)                                  | Blob (`blob/`)                                                              |
+| ----------------------------------------------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `monsterAi.aggression`                                            | `monster-ai.ts`, `aggression.ts`, `calm-smalls.ts`      | `aggression.c`, `monsters.c`, `calm-smalls.c`                               |
+| `monsterAi.reach`                                                 | `monster-ai.ts`, `monster-reach.ts`, `calm-smalls.ts`   | `calm-smalls.c`                                                             |
+| `elites.enabled`, `elites.chance`                                 | `elite.ts`, `chase.ts`                                  | `elite.c`, `chase.c`, `monsters.c`                                          |
+| `pact.enabled`                                                    | `pact.ts`, `pact-pool.ts`, `pact-tables.ts`, `chase.ts` | `pact.c`, which `#include`s every `pact-*.c` (one `pact` object), `chase.c` |
+| `guild.perks`                                                     | `perks.ts`, `perks-*.ts`                                | `perks.c`, which `#include`s every `perks-*.c` (one `perks` object)         |
+| `poogie.enabled`                                                  | `poogie-luck.ts`                                        | `poogie.c`                                                                  |
+| `poogie.follow`                                                   | `poogie-follow.ts`                                      | `poogie-follow.c`                                                           |
+| `quests.keyLabel`                                                 | `key-quests.ts`                                         | `key-quests.c`                                                              |
+| `camera.fov`, `.distance`, `.tilt`                                | `camera.ts`                                             | `camera.c`                                                                  |
+| `camera.aspect`, `camera.hudEdges`, `hud.size`, `hud.minimapSize` | `ratio.ts` (with `camera.ts`)                           | `ratio.c`                                                                   |
+| `camera.target`                                                   | `target-camera.ts`                                      | `target-camera.c`                                                           |
+| `camera.photoMode`                                                | `photo.ts`                                              | `photo.c`                                                                   |
+| `hud.damageNumbers`                                               | `damage.ts`                                             | `damage.c`                                                                  |
+| `hud.attackHitboxes`                                              | `hitboxes.ts`                                           | `hitboxes.c`                                                                |
+| `hunter.leftHanded`, `hud.silhouette`                             | `silhouette.ts`                                         | `silhouette.c`                                                              |
+| `hunter.hideHelmet`                                               | `helmet.ts`                                             | `helmet.c`                                                                  |
+| `house.look`                                                      | `face-gender.ts`                                        | `face-gender.c`                                                             |
+| `house.bedCycle`                                                  | `stay-in-bed.ts`                                        | `stay-in-bed.c`                                                             |
+| `house.onQuest`                                                   | `house-quest.ts`, `contract-fee.ts`                     | `contract-fee.c`                                                            |
+| `village.saveAnywhere`                                            | `save-anywhere.ts`, `contract-fee.ts`, `menu-pages.ts`  | `save-anywhere.c`, `contract-fee.c`                                         |
+| `house.chefBubbles`                                               | `chef-bubble.ts`                                        | `chef-bubble.c`                                                             |
+| `house.chefDuel`                                                  | `chef-duel.ts`                                          | `chef-duel.c`                                                               |
+| `house.renameComrades`                                            | `felyne-rename.ts`                                      | `felyne-rename.c`                                                           |
+| `village.peddlerStraps`                                           | `peddler-pack.ts`                                       | `peddler-pack.c`                                                            |
+| `smithy.weaponNames`                                              | `weapon-history.ts`, `weapon-boon.ts`                   | `weapon-history.c`, `weapon-rite.c`, `weapon-boon.c` (one object)           |
+| `pouch.bulkCombine`                                               | `combine.ts`                                            | `combine.c`                                                                 |
+| `pouch.easyGathering`                                             | `gather.ts`                                             | `gather.c`                                                                  |
+| `farm.harvestAll`                                                 | `harvest.ts`                                            | `harvest.c`                                                                 |
+| `online.play`                                                     | `online.ts`, `village-ghosts.ts`, `hall-marks.ts`       | `village-ghosts.c`, `hall-marks.c`                                          |
+| `rewards.skipEmptyComrade`                                        | `empty-comrade.ts`                                      | `empty-comrade.c`                                                           |
+| `boot.skip`                                                       | `boot.ts`                                               | none                                                                        |
 
 ## Writing a test
 

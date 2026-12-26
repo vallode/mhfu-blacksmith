@@ -170,14 +170,14 @@ static u32 map_areas(u16 *camp) {
   return rf_map_stages(rf_quest_map(rf_pact_stage_manager), rf_pact_stage_lists, camp);
 }
 
-/* Whether any large monster the quest's tables list isn't a fortress siege's. */
+/* Whether any large monster the quest's tables list is one that can follow: no fortress siege's, nor Yama Tsukami. */
 static int has_follower(u8 *header) {
   const u8 *r[LARGE_MAX];
   const u32 n = large_records(header, r);
   for (u32 i = 0; i < n; i++) {
     const u8 *m = r[i];
     const u32 em = *(const u16 *)m;
-    if (em && !rf_em_is_siege(em)) return 1;
+    if (em && !rf_em_is_siege(em) && em != EM_YAMA_TSUKAMI) return 1;
   }
   return 0;
 }

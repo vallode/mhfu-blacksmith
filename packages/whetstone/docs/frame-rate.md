@@ -256,7 +256,8 @@ either.
 
 Measured on 2026-12-24 with `scripts/hunt/profile.ts`
 ([Where the time goes](hunting-bugs.md#where-the-time-goes)), EU, PPSSPP 2.0
-headless, 60 FPS on. "Idle" is the time nothing needed:
+headless, 60 FPS on. "Idle" is the time nothing needed, less the wait for the
+GE, which a profile since [Less CPU use](#less-cpu-use) counts as idle:
 
 | Scene                               | Game frames a second | Idle      |
 | ----------------------------------- | -------------------- | --------- |
@@ -306,3 +307,22 @@ as long, and each of the 298 overlays has counters of its own. Fixing that
 means finding every per-frame counter in the game, and a disc that plays at a
 different speed can't play online with one that doesn't. Drawing frames in
 between changes nothing the game computes.
+
+## Less CPU use
+
+On every disc, not a setting: two places where the game kept the CPU busy for
+nothing, which an emulator pays for in battery (`src/patches/spare-cpu.ts`, EU
+addresses).
+
+- The wait for the GE at the frame's start (`0x088597BC`) was a loop on the
+  byte the list's finish callback sets (`0x08A62C45`), with nothing in it. An
+  emulator runs every turn of a loop, and skips the time of a thread that
+  sleeps. Now it calls `sceGeDrawSync(0)`, then looks at the byte every 100
+  microseconds. The sync alone isn't enough: with two lists queued, as 60 FPS
+  has it, it returned before the callback had run.
+- The search for a quest's ID (`0x0884FDC4`), which gives the place of its
+  cleared bit, went through the list from its start (504 IDs on EU, at
+  `0x0899C0A8`), many times a frame in town. The IDs are in order, so it's a
+  binary search now; the patch checks the order on the disc, and gives the same
+  answer for every ID, `0xFFFF` for one that isn't there. Its last two words
+  are in the room the wait's code leaves.

@@ -17,6 +17,8 @@ INIT(swap_confirm)
  * and before contract_fee, which makes the copy of the save that the last hunt has to be in.
  */
 INIT(hunt_stats)
+/* Before photo, perks, horn_songs and other pad readers: its START page keeps buttons from them. */
+INIT(requests)
 /* Before the menu, whose draw they make the game's call ahead of. */
 INIT(send_all)
 INIT(quest_end)
@@ -37,6 +39,8 @@ INIT(monster_hp)
 INIT(pact)
 INIT(pact_vote)
 INIT(monsters)
+/* Where elite's calls of the AI's area ops were: before roam, which hooks them too. */
+INIT(chase)
 INIT(elite)
 INIT(aggression)
 INIT(calm_smalls)
@@ -162,3 +166,7 @@ INIT(last_played)
 INIT(empty_comrade)
 /* Its pad callback only touches the music's level: its place is its settings' in their tab. */
 INIT(sound_levels)
+/* After menu, hunt_stats_hits and wishlist: adds its START page 3 entry. */
+INIT(requests_menu)
+/* After requests, whose resident helpers and save state it builds on. */
+INIT(requests_board)

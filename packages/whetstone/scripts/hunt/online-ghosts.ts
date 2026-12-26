@@ -5,6 +5,7 @@
  * names its address, so it's found by what it has to look like while peers
  * are being heard.
  */
+import { AT } from "./layout.js";
 import type { Psp } from "./psp.js";
 
 const PEERS = 63;
@@ -16,8 +17,8 @@ export const WANT = 0x28;
 export const NET_ON = 4;
 /** `live[]` starts here on each packet and loses one a frame. */
 const LIVE = 300;
-/** Where the players table holds the local hunter's name (EU): SAVE + SAVE_FILE. */
-export const NAME_AT = 0x09999c60 + 0x4a0;
+/** Where the players table holds the local hunter's name: SAVE + SAVE_FILE. */
+export const NAME_AT = AT.save + 0x4a0;
 /** How far from the box the blob's statics are looked for. */
 const AROUND = 0x200000;
 /** The end of the memory the debugger reads. */

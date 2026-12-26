@@ -18,6 +18,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Base } from "../hunt.js";
+import { GAME } from "../layout.js";
 import { prepare } from "../prepare.js";
 
 export const TOURS = path.join(homedir(), ".config/mhfu/tour");
@@ -43,6 +44,8 @@ function keyOf(whetstone: string): string {
     const full = path.join(packages, file);
     if (existsSync(full)) hash.update(`${file}\0`).update(readFileSync(full));
   }
+  // The same source makes another disc of each game.
+  if (GAME !== "eu") hash.update(GAME);
   return hash.digest("hex").slice(0, 12);
 }
 

@@ -20,6 +20,12 @@ seconds and 0.9 GB, in `~/.config/mhfu/hunts/<commit>/`). `prepare --whetstone
 It needs PPSSPP 2.0's `PPSSPPHeadless` (`HUNT_PPSSPP`), the EU disc
 (`HUNT_DISC`) and a `WHSTONE_EU` save (`HUNT_SAVE`), which is only copied.
 
+`HUNT_GAME=jp` or `fuc` before a command plays that disc instead, with its own
+save folder; `layout.ts` has its addresses. JP borrows FUComplete's save when
+there's no `WHSTONE_JP`. Parties run on both:
+
+    HUNT_GAME=fuc pnpm --filter whetstone hunt party crowd
+
 ## How a hunt runs
 
 - **In step.** PPSSPP only runs between two calls of its debugger, a tenth of
@@ -74,6 +80,9 @@ menus:
     pnpm --filter whetstone hunt party wide-area
     pnpm --filter whetstone hunt party village-gone
     pnpm --filter whetstone hunt party join-race
+    pnpm --filter whetstone hunt party hall-smithy
+    pnpm --filter whetstone hunt party crowd --seed 1
+    pnpm --filter whetstone hunt party rejoin
     pnpm --filter whetstone hunt party layered-armor --whetstone <folder>
 
 A test takes about four minutes. After each part it checks that all four games
@@ -88,6 +97,11 @@ A test is written in named steps (`member.ts`): `joinHall`, `equip`, `wearLook`,
 stops the test by name when it never does. Two shortcuts skip what isn't being
 tested: hunters are put in front of desks, and the box and the looks are written
 into the save before the hall.
+
+`crowd` is a busy hall: each round, everyone comes, goes, comes straight back,
+changes gear or browses the smithy, at once and at random. Only those inside
+are checked, and nobody who left may still be drawn. `rejoin` is only the coming and going, and `slow-join` a hunter coming back while their own
+connection stalls.
 
 `join-race` needs only the two hunters its `hunters` says and never enters a
 hall: it forces a timing a random hunt found only by luck, one hunter leaving
@@ -146,6 +160,9 @@ fight on a village quest, with sixteen damage numbers up or none. Finding a
 quest's monster takes about a minute the first time and is kept as a savestate
 in the prepared folder. Compare two builds by preparing each. What it found is
 in [Frame rate](frame-rate.md#what-a-frame-costs).
+
+Waiting for the graphics chip counts as idle; builds from before "Less CPU use"
+show it as `GE wait`.
 
 It measures the PSP PPSSPP makes: below 30 game frames a second every device
 slows down. It can't tell what a frame costs the device itself; the draw

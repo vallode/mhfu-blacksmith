@@ -61,7 +61,6 @@ extern const u8 rf_roam_stage_bounds[];
 #define MAX_LIST 16
 #define MAX_EXITS 64
 #define OP_DIG 1   /* rf_roam_ops: op 3F, the dig path */
-#define DATA_MOVES 0x18  /* its movement table: {s16 area, s16 count, entries} each, 0xFFFF last */
 #define BOUNDS_WIDTH 0x10
 #define BOUNDS_DEPTH 0x14
 #define BELOW 0xc47a0000u /* -1000.0f: underground, as the game's own paths arrive */

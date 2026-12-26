@@ -150,6 +150,8 @@ export const OBJECT_DOMAINS: Readonly<Record<string, LocaleDomain>> = {
   "peddler-pack.o": "village",
   "poogie-follow.o": "village",
   "poogie.o": "village",
+  "requests-board.o": "village",
+  "requests.o": "village",
   "save-anywhere.o": "village",
   "stay-in-bed.o": "village",
   "two-comrades.o": "village",

@@ -96,6 +96,7 @@ export const TOWN_OBJECTS: ReadonlySet<string> = new Set([
   "poogie-follow.o",
   "put-all.o",
   "quick-equip.o",
+  "requests-board.o",
   "stay-in-bed.o",
   "village-bird.o",
   "weapon-tree.o",

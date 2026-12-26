@@ -405,9 +405,10 @@ menu turns it on or off.
 - Only what's 60 units or more in front of the hunter counts as hiding them,
   so the ground and grass at their feet don't tint them.
 - Grass, water and effects are drawn after the silhouette, over it.
-- The hunter's meshes go through the GE three times instead of once while it's
-  on, so it costs about as much as two more hunters in the quest. How that does
-  on a real PSP isn't known.
+- The hunter's meshes go through the GE twice instead of once while it's on, so
+  it costs about as much as one more hunter in the quest (two more while
+  something see-through, such as a particle, is drawn after them). How that does on a
+  real PSP isn't known.
 
 How it draws is in `docs/code-loader.md` ("Hunter silhouette"), and what it
 found in the game in `src/patches/silhouette.ts`.

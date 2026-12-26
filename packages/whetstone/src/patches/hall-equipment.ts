@@ -49,6 +49,10 @@
  * they're 0 and the blob syncs nothing. With them goes a second call of hook
  * 8, the hall closing for an online quest (`findQuestDeparture`), where the
  * blob has the quest's hunters wear what the hall drew them in.
+ *
+ * The blob also puts right a hall that looks empty: the game takes its list of
+ * who's there once, about 3 seconds after joining, and a connection that
+ * stalled until then left everyone out of it for good (`docs/village.md`).
  */
 import { decodeObjects } from "../blob/link.js";
 import { HALL_EQUIPMENT_OBJECTS } from "../blob/hall-equipment-object.js";
@@ -60,7 +64,23 @@ import { findPromptHunter } from "./harvest.js";
 import { findTownReload } from "./helmet.js";
 import { netShareObjects } from "./village-ghosts.js";
 import { lobbyNetExterns, ONLINE_OFF } from "./wardrobe.js";
-import { functionStart, hiLo, imm, jalsTo, jumpTarget, LB, LBU, op, rs, rt } from "./mips.js";
+import {
+  ADDIU,
+  codeSegment,
+  findUnique,
+  functionStart,
+  hiLo,
+  imm,
+  jalsTo,
+  jumpTarget,
+  LB,
+  LBU,
+  maskImmediates,
+  maskWord,
+  op,
+  rs,
+  rt,
+} from "./mips.js";
 
 /** The hunter's point: `lw $x, 0x554($hunter)`, then `lhu $y, 2($x)` and `sltiu $at, $y, n`. */
 const POINT = 0x554;
@@ -170,6 +190,39 @@ export function findQuestDeparture(lobbyTask: LoadedOverlay): LoaderCall | strin
   return { call: calls[0]!, target: start, overlay: lobbyTask, site: "rf_hall_quest_site" };
 }
 
+/** `add(net, member)`: puts a member the hall's list doesn't have into it (EU 0x0889C914). */
+export const ADD_MEMBER = [
+  0x27bdfff0, 0xafbf000c, 0x80890ee3, 0x240d0001, 0x1920001d, 0x00006021, 0x00805021, 0x24060001,
+  0x2407ffff, 0x00005821,
+] as const;
+/** The copy of the session's members into that list as a hall is joined (EU 0x088B0E2C). */
+export const COPY_MEMBERS = [
+  0x27bdfff0, 0xafbf000c, 0xafb20008, 0xafb10004, 0xafb00000, 0x00808021, 0x0e22bef0, 0x00a09021,
+  0xa2020000, 0x3c1009a2, 0x00008821, 0x2610fde0, 0x0e22c12d, 0x260400b8, 0x5040000e, 0x26310001,
+] as const;
+/** In it: the session's address (`lui`, `addiu`) and its members' offset there (`addiu`). */
+const SESSION_HI = 9;
+const SESSION_LO = 11;
+const SESSION_MEMBERS = 13;
+
+/** The game's add of a member to the hall's list, and the session's own members; or why not. */
+export function findSessionMembers(elf: Buffer): { add: number; session: number } | string {
+  const segment = codeSegment(elf);
+  if (!segment) return "the EBOOT isn't an ELF";
+  // The quest's list has an add and a copy that differ only in their offsets, so those are kept.
+  const mask = (word: number) =>
+    op(word) === ADDIU && rs(word) === rt(word) ? maskImmediates(word) : maskWord(word);
+  const [add, copy] = findUnique(
+    elf,
+    segment,
+    [ADD_MEMBER.map(mask), COPY_MEMBERS.map(mask)],
+    mask,
+  );
+  if (!add || !copy) return "this game's list of the hall's hunters doesn't match";
+  const word = (k: number) => elf.readUInt32LE(segment.offset + copy - segment.vaddr + k * 4);
+  return { add, session: hiLo(word(SESSION_HI), word(SESSION_LO)) + imm(word(SESSION_MEMBERS)) };
+}
+
 /** The hook's call and the blob's externs, or why not. */
 export function prepareHallEquipment(
   vanillaEboot: Buffer,
@@ -187,8 +240,8 @@ export function prepareHallEquipment(
 
 /**
  * What the blob needs to sync equipment changed in an online hall: the lobby
- * net (`wardrobe.ts`), the net manager's global, the lobby's spawn queue and
- * the call as the hall closes for a quest; or all 0 and no call, with why.
+ * net (`wardrobe.ts`), the net manager's global, the session's members and the
+ * game's add of one to the hall's list, the lobby's spawn queue and the call as the hall closes for a quest; or all 0 and no call, with why.
  */
 export function hallSyncExterns(
   game: FeatureContext["game"],
@@ -202,8 +255,10 @@ export function hallSyncExterns(
     if (typeof town === "string") return town;
     const quest = findQuestDeparture(game.lobbyTask);
     if (typeof quest === "string") return quest;
+    const members = findSessionMembers(game.eboot!);
+    if (typeof members === "string") return members;
     calls.push(quest);
-    return { manager, queue: town.queue };
+    return { manager, queue: town.queue, ...members };
   };
   const found = lobbyNetExterns(game, online, more, (net) => ({
     rf_hall_sync_on: net.on,
@@ -211,6 +266,8 @@ export function hallSyncExterns(
     rf_hall_sync_lobby_draw: net.lobby_draw,
     rf_hall_sync_net: net.manager,
     rf_hall_sync_queue: net.queue,
+    rf_hall_sync_session: net.session,
+    rf_hall_sync_add: net.add,
   }));
   return { ...found, calls: found.why === undefined ? calls : [] };
 }
