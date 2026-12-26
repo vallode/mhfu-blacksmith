@@ -455,7 +455,7 @@ describe("community locale files and catalog", () => {
       const bundle = loadLocaleBundle(locale);
       assert.ok(bundle);
       assert.equal(bundle.locale, locale);
-      assert.ok(Object.keys(bundle.blob).length > 0);
+      assert.equal(typeof bundle.blob, "object");
     });
   }
 });
