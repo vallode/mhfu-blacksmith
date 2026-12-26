@@ -503,6 +503,75 @@ test("numbered departures: the party out on the same quest again soon after a de
   assert.equal(again.phase, GATHERING, "another departure, 5 s after the decision");
 });
 
+test("numbered departures: another departure is a new vote while the last one's is still open", () => {
+  const { pacts, tick } = setup();
+  const go = (from: string, departure: number, votes = 0) =>
+    read(
+      pacts.ask(HALL, out(A, B), from, ask({ flags: ELIGIBLE | FRESH, departure, votes }), A)!
+        .packet,
+    );
+  go(A, 11);
+  go(B, 21);
+  pacts.ask(HALL, out(A, B), A, ask({ departure: 11, votes: 1 }), A); // a card ticked, not sealed
+  tick(VOTE_MS + 1000); // both lost the server, and are out again
+  assert.equal(go(B, 22).phase, GATHERING, "not decided with the last vote's cards");
+  assert.equal(go(A, 12).phase, VOTING, "one vote for the two");
+});
+
+test("numbered departures: one hunter back on another departure joins the vote the others still have open", () => {
+  const { pacts, tick } = setup();
+  const go = (from: string, departure: number) =>
+    read(pacts.ask(HALL, out(A, B), from, ask({ flags: ELIGIBLE | FRESH, departure }), A)!.packet);
+  go(A, 11);
+  const open = go(B, 21);
+  assert.equal(open.phase, VOTING);
+  tick(5000);
+  pacts.ask(HALL, out(A, B), A, ask({ departure: 11 }), A);
+  assert.deepEqual([go(B, 22).phase, go(B, 22).seed], [VOTING, open.seed]);
+  // Out again without what the vote's cards need, it has none.
+  const without = ask({ flags: ELIGIBLE | FRESH, departure: 23, kinds: 0 });
+  assert.equal(read(pacts.ask(HALL, out(A, B), B, without, A)!.packet).phase, NONE);
+  const voters = read(pacts.ask(HALL, out(A, B), A, ask({ departure: 11 }), A)!.packet).voters;
+  assert.equal(voters.length, 1);
+});
+
+test("numbered departures: the host back on another departure is still the host", () => {
+  const { pacts, tick } = setup();
+  const fresh = (departure: number) => ask({ flags: ELIGIBLE | FRESH, departure });
+  pacts.ask(HALL, out(A, B), A, fresh(11), A);
+  pacts.ask(HALL, out(A, B), B, fresh(21), A);
+  tick(1000);
+  pacts.ask(HALL, out(A, B), B, ask({ departure: 21, votes: SEALED | 1 }), A); // ready
+  const back = read(pacts.ask(HALL, out(A, B), A, fresh(12), A)!.packet);
+  assert.equal(back.phase, VOTING, "a guest's ready doesn't seal it");
+  assert.equal(back.host, 0);
+});
+
+test("numbered departures: a vote whose time runs out as a hunter comes back is decided, not begun again", () => {
+  const { pacts, tick } = setup();
+  const fresh = (departure: number) => ask({ flags: ELIGIBLE | FRESH, departure });
+  pacts.ask(HALL, out(A, B), A, fresh(11), A);
+  const open = read(pacts.ask(HALL, out(A, B), B, fresh(21), A)!.packet);
+  for (let k = 0; k < VOTE_MS / 1000 - 1; k++) {
+    tick(1000);
+    pacts.ask(HALL, out(A, B), A, ask({ departure: 11, votes: 1 }), A);
+  }
+  tick(1200);
+  const back = read(pacts.ask(HALL, out(A, B), B, fresh(22), A)!.packet);
+  assert.deepEqual([back.phase, back.seed], [DECIDED, open.seed]);
+});
+
+test("numbered departures: a party that lost the server before its vote opened gathers again", () => {
+  const { pacts, tick } = setup();
+  const go = (from: string, departure: number) =>
+    read(pacts.ask(HALL, out(A, B), from, ask({ flags: ELIGIBLE | FRESH, departure }), A)!.packet)
+      .phase;
+  assert.equal(go(A, 11), GATHERING);
+  tick(60_000);
+  assert.equal(go(A, 12), GATHERING, "it waits for the other");
+  assert.equal(go(B, 22), VOTING);
+});
+
 test("numbered departures: one not on the quest when it opened asking afresh is a new vote", () => {
   const { pacts } = voting();
   pacts.ask(HALL, out(A, B), A, ask({ votes: SEALED, departure: 11 }), A);

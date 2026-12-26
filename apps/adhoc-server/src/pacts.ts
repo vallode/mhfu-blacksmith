@@ -78,6 +78,8 @@ export const PARTY = 4;
 export const GATHER_MS = 4000;
 /** How long the vote is open. */
 export const VOTE_MS = 20_000;
+/** How long nobody asks (a disc asks about once a second) before a vote not decided has lost them all. */
+export const LEFT_MS = 4000;
 /** How long a decision is kept for a hunter who asks late (a slow load). */
 export const KEEP_MS = 120_000;
 /** Voters at most: a hall room holds six. */
@@ -133,6 +135,8 @@ interface Round {
   answered: Set<string>;
   /** Each hunter's departure, as its PACTs to this round number it. */
   departures: Map<string, number>;
+  /** When a PACT to this round last came (none in one an older server handed over). */
+  heard?: number;
   /** What the host's cards pay (CARDS), once it has said; a host it passes on to goes on with them. */
   cards?: Uint8Array;
 }
@@ -239,9 +243,28 @@ export class Pacts {
       };
       this.rounds.set(group, round);
     }
-    if (ask.departure) round.departures.set(from, ask.departure);
+    round.heard = now;
     const inGroup = new Set(members.map((m) => m.mac));
+    const last = round.departures.get(from);
+    if (ask.departure) round.departures.set(from, ask.departure);
     let changed = this.prune(round, inGroup);
+    // Out again, maybe with other equipment: they keep their place, if they still fit the vote.
+    const back = round.voters.find((v) => v.mac === from);
+    if (
+      back &&
+      ask.flags & FRESH &&
+      ask.departure &&
+      last !== undefined &&
+      last !== ask.departure
+    ) {
+      back.kinds = ask.kinds;
+      back.eligible = (ask.flags & ELIGIBLE) !== 0;
+      if (
+        round.phase === VOTING &&
+        (!back.eligible || (ask.kinds & round.kinds) >>> 0 !== round.kinds)
+      )
+        changed = this.prune(round, new Set([...inGroup].filter((mac) => mac !== from))) || changed;
+    }
     const news: string[] = [];
     let voter = round.voters.find((v) => v.mac === from);
     if (!voter && round.phase === GATHERING && round.voters.length < MAX_VOTERS) {
@@ -323,22 +346,26 @@ export class Pacts {
 
   /**
    * Whether a round is over for this PACT: another quest, one kept too
-   * long, or a decided one asked about afresh by a hunter on another
-   * departure than its last PACT to the round named (by a disc that doesn't
-   * number them, one who has had its state), or who wasn't on the quest when
-   * it opened: the party went out on the quest again. A FRESH PACT from one
+   * long, or one asked about afresh by a hunter on another departure than its
+   * last PACT to the round named: the party went out on the quest again. A
+   * vote not decided is over only once nobody has asked for LEFT_MS (they all
+   * lost the server during it), not while others are still in it. A decided one also by a disc that doesn't number them, from one who has had
+   * its state, or by one who wasn't on the quest when it opened. A FRESH PACT from one
    * of the party on the same departure, or its first, is a slow load or an
    * answer lost on a slow link, which sees the decision.
    */
   private stale(round: Round, ask: PactAsk, from: string, now: number): boolean {
     if (round.quest !== ask.quest) return true;
     if (now - round.at >= KEEP_MS) return true;
-    const over = round.phase === DECIDED || round.phase === NONE;
-    if (!over || (ask.flags & FRESH) === 0) return false;
-    if (!round.party.has(from)) return true;
-    if (!ask.departure) return round.answered.has(from);
+    if ((ask.flags & FRESH) === 0) return false;
     const last = round.departures.get(from);
-    return last !== undefined && last !== ask.departure;
+    const again = ask.departure !== 0 && last !== undefined && last !== ask.departure;
+    // One not decided is the others' still, while any of them asks.
+    if (round.phase !== DECIDED && round.phase !== NONE)
+      return again && now - (round.heard ?? now) >= LEFT_MS;
+    if (again) return true;
+    if (!round.party.has(from)) return true;
+    return !ask.departure && round.answered.has(from);
   }
 
   /** Voters who left the group, out; the host passes on. Whether anything changed. */
