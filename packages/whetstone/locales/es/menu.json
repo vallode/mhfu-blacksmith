@@ -1,16 +1,16 @@
 {
   "blob": {
     "area-exits.o": {
-      "Area exit glow": "Brillo de salidas",
-      "The ground glows where\nyou pass into the next\narea.": "El suelo brilla donde\npasas a la siguiente\nzona.",
-      "OFF": "NO",
-      "ON": "SÍ"
+      "Area exit glow": "",
+      "The ground glows where\nyou pass into the next\narea.": "",
+      "OFF": "",
+      "ON": ""
     },
     "buff-timers.o": {
-      "Buff timers": "Temporiz. de mejoras",
-      "By your name in a quest,\na buff's icon drains as\nits time runs out, then\nflashes. Hold L to see\nevery buff at once.": "Junto a tu nombre, cada\nicono se vacía al bajar\nsu tiempo y parpadea.\nMantén L para ver todas\nlas mejoras a la vez.",
-      "OFF": "NO",
-      "ON": "SÍ"
+      "Buff timers": "",
+      "By your name in a quest,\na buff's icon drains as\nits time runs out, then\nflashes. Hold L to see\nevery buff at once.": "",
+      "OFF": "",
+      "ON": ""
     },
     "button-icons.o": {
       "Button icons": "",
@@ -61,16 +61,16 @@
       "BLU-YEL": ""
     },
     "damage.o": {
-      "Damage numbers": "Números de daño",
-      "Show the damage of each of\nyour hits where it strikes.\nSPLIT shows the element's\nshare apart.": "Muestra el daño de cada\ngolpe donde impacta.\nSEPARADO muestra aparte\nel daño elemental.",
-      "OFF": "NO",
-      "TOTAL": "TOTAL",
-      "SPLIT": "SEPARADO",
-      "Status numbers": "Números de estado",
-      "With damage numbers, show\nthe poison, paralysis,\nsleep and KO each hit\nbuilds, after its number.": "Con los números de daño,\nmuestra veneno, parálisis,\nsueño y aturdimiento tras\nel valor de cada golpe.",
-      "ON": "SÍ",
-      "Comrade numbers": "Daño del camarada",
-      "With damage numbers, show\nyour Felyne Comrade's hits\ntoo, smaller and in green.": "Con los números de daño,\nmuestra también los golpes\nde tu camarada Felyne en\nverde y más pequeños."
+      "Damage numbers": "",
+      "Show the damage of each of\nyour hits where it strikes.\nSPLIT shows the element's\nshare apart.": "",
+      "OFF": "",
+      "TOTAL": "",
+      "SPLIT": "",
+      "Status numbers": "",
+      "With damage numbers, show\nthe poison, paralysis,\nsleep and KO each hit\nbuilds, after its number.": "",
+      "ON": "",
+      "Comrade numbers": "",
+      "With damage numbers, show\nyour Felyne Comrade's hits\ntoo, smaller and in green.": ""
     },
     "frames60.o": {
       "60 FPS": "",
@@ -86,10 +86,10 @@
       "On a quest: ": ""
     },
     "helmet.o": {
-      "Hide helmet": "Ocultar yelmo",
-      "Show or hide your helmet.\nIt's still worn: defense\nand skills stay. In a\nquest, it changes when\nyou're back in town.": "Muestra u oculta tu yelmo.\nSigue equipado: mantiene\ndefensa y habilidades. En\nmisión, cambia al volver\na la aldea.",
-      "OFF": "NO",
-      "ON": "SÍ"
+      "Hide helmet": "",
+      "Show or hide your helmet.\nIt's still worn: defense\nand skills stay. In a\nquest, it changes when\nyou're back in town.": "",
+      "OFF": "",
+      "ON": ""
     },
     "hitboxes.o": {
       "Attack hitboxes": "",
@@ -148,20 +148,20 @@
       "High-Frequency": ""
     },
     "intro.o": {
-      "~C05Whetstone ": "~C05¡Whetstone ",
-      " is out~C00": " disponible!~C00",
-      "Update this disc at ~C05whetstone.vallode.com~C00": "Actualiza este disco en ~C05whetstone.vallode.com~C00",
-      "~C05Welcome to Whetstone~C00": "~C05¡Bienvenido a Whetstone!~C00",
-      "Thanks for trying Whetstone, a complete overhaul to the": "Gracias por probar Whetstone, una renovación completa",
-      "Freedom Unite experience. It includes changes to almost": "de Freedom Unite con mejoras en casi todos los aspectos",
-      "every aspect of the game. Visit the website for more info.": "del juego. Visita la web para más información.",
-      "~C06Online~C00  Hunt with others in Pokke and the Gathering Hall.": "~C06En línea~C00  Caza con otros en Pokke y en el Gremio.",
-      "Find hunters on Discord: ~C05whetstone.vallode.com/link~C00": "Busca cazadores en Discord: ~C05whetstone.vallode.com/link~C00",
-      "~C06Settings~C00  Press ~B06 and choose ~C05Whetstone~C00, the last entry": "~C06Ajustes~C00  Pulsa ~B06 y elige ~C05Whetstone~C00, la última opción",
-      "on the menu's second page. Your preferences are part of": "de la segunda página del menú. Tus preferencias se",
-      "your savefile.": "guardan en tu partida.",
-      " :Close": " :Cerrar",
-      "~C10Whetstone %s~C00": "~C10Whetstone %s~C00"
+      "~C05Whetstone ": "",
+      " is out~C00": "",
+      "Update this disc at ~C05whetstone.vallode.com~C00": "",
+      "~C05Welcome to Whetstone~C00": "",
+      "Thanks for trying Whetstone, a complete overhaul to the": "",
+      "Freedom Unite experience. It includes changes to almost": "",
+      "every aspect of the game. Visit the website for more info.": "",
+      "~C06Online~C00  Hunt with others in Pokke and the Gathering Hall.": "",
+      "Find hunters on Discord: ~C05whetstone.vallode.com/link~C00": "",
+      "~C06Settings~C00  Press ~B06 and choose ~C05Whetstone~C00, the last entry": "",
+      "on the menu's second page. Your preferences are part of": "",
+      "your savefile.": "",
+      " :Close": "",
+      "~C10Whetstone %s~C00": ""
     },
     "last-played.o": {
       "~C05Last played~C00": ""
@@ -201,31 +201,31 @@
       " Close": ""
     },
     "lost-stamina.o": {
-      "Lost stamina": "Resist. perdida",
-      "A dim track past your\nstamina bar's end to 150,\nnotched each Ration's\nworth. Health's runs back\nto its most this quest.": "Muestra el resto hasta 150\ntras tu barra de resistencia\ncon marcas por ración. La de\nsalud marca el máximo\nactual.",
-      "OFF": "NO",
-      "ON": "SÍ"
+      "Lost stamina": "",
+      "A dim track past your\nstamina bar's end to 150,\nnotched each Ration's\nworth. Health's runs back\nto its most this quest.": "",
+      "OFF": "",
+      "ON": ""
     },
     "menu.o": {
-      "Change Whetstone's settings:": "Cambia los ajustes de Whetstone:",
-      "the HUD, the camera and more.": "el HUD, la cámara y más.",
-      "HUD": "HUD",
-      "Numbers": "Números",
-      "Camera": "Cámara",
-      "Hunter": "Cazador",
-      "Sound": "Sonido",
-      "Accessibility": "Accesibilidad",
-      "Online": "En línea"
+      "Change Whetstone's settings:": "",
+      "the HUD, the camera and more.": "",
+      "HUD": "",
+      "Numbers": "",
+      "Camera": "",
+      "Hunter": "",
+      "Sound": "",
+      "Accessibility": "",
+      "Online": ""
     },
     "mitigation.o": {
-      "DMG Mit": "Mit. daño"
+      "DMG Mit": ""
     },
     "monster-hp.o": {
-      "Monster health": "Salud de monstruos",
-      "A health gauge for the large\nmonster you hit last, along\nthe bottom; before a hit, the\nnearest that has spotted you.\nON MAP: while a Paintball\nmark shows it on the map.": "Barra de salud abajo para el\núltimo monstruo golpeado; o\nel más cercano que te vea.\nEN MAPA: solo si está marcado\ncon una Bola de pintura.",
-      "OFF": "NO",
-      "ON MAP": "EN MAPA",
-      "ALWAYS": "SIEMPRE"
+      "Monster health": "",
+      "A health gauge for the large\nmonster you hit last, along\nthe bottom; before a hit, the\nnearest that has spotted you.\nON MAP: while a Paintball\nmark shows it on the map.": "",
+      "OFF": "",
+      "ON MAP": "",
+      "ALWAYS": ""
     },
     "photo.o": {
       "~B09 Choose        ~B08 Move\n~B02~B01 Height    ~B03~B00 Distance\n~B07 Hide panel    ~B06 End": "",
