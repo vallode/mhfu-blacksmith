@@ -5,7 +5,7 @@
  */
 import { findBox, NET_ON, readBox, WANT } from "../online-ghosts.js";
 import { seeded } from "../player.js";
-import { LOOK_WORN, SAVE } from "./game.js";
+import { HUNTER_ID, LOOK_WORN, ownUnit, SAVE, unitOf } from "./game.js";
 import type { DealtPact, Item, Member, Pact } from "./member.js";
 import type { Party } from "./party.js";
 import { joinRace } from "./races.js";
@@ -245,6 +245,88 @@ const dropout: PartyTest = {
   },
 };
 
+/** Where a unit stands: x, y and z, floats. */
+const PLACE = 0x40;
+
+/** Who has lost sight of whom: every hunter steps aside, and each other game must show it in `seconds`. */
+async function outOfTouch(party: Party, seconds = 6): Promise<string[]> {
+  const place = async (psp: Member["psp"], unit: number) => {
+    const raw = await psp.read(unit + PLACE, 12);
+    return { x: raw.readFloatLE(0), y: raw.readFloatLE(4), z: raw.readFloatLE(8) };
+  };
+  const lost: string[] = [];
+  for (const m of party.members) {
+    const own = await ownUnit(m.psp);
+    if (!own) {
+      lost.push(`${m.name} is nowhere`);
+      continue;
+    }
+    const from = await place(m.psp, own);
+    // Away from any wall: where they were must not pass for where they are.
+    let now = from;
+    for (const [x, z] of [
+      [150, 0],
+      [-150, 0],
+      [0, 150],
+      [0, -150],
+    ] as const) {
+      const to = { ...from, x: from.x + x, z: from.z + z };
+      await party.each((one) => one.stand(to), [m]);
+      await party.wait(seconds);
+      now = await place(m.psp, own);
+      if (Math.hypot(now.x - from.x, now.z - from.z) > 100) break;
+    }
+    if (Math.hypot(now.x - from.x, now.z - from.z) <= 100)
+      throw new Error(`${m.name} can't step aside where they stand.`);
+    for (const other of party.members) {
+      if (other === m) continue;
+      const unit = await unitOf(other.psp, await m.psp.read(HUNTER_ID, 8));
+      const seen = unit ? await place(other.psp, unit) : null;
+      const off = seen ? Math.hypot(seen.x - now.x, seen.z - now.z) : Infinity;
+      if (off > 60) lost.push(`${other.name} sees ${m.name} ${off.toFixed(0)} off`);
+    }
+    await party.each((one) => one.stand(from), [m]);
+  }
+  return lost;
+}
+
+const silence: PartyTest = {
+  name: "silence",
+  what: "a hunter's network going quiet for 45 s in a quest and coming back, then the quest ending without them",
+  hunters: 3,
+  async run(party, _check, seed) {
+    // The host with an even seed.
+    const quiet = party.members[seed % 2 ? party.members.length - 1 : 0]!;
+    const others = party.members.filter((m) => m !== quiet);
+    await party.gather();
+    await party.hunt();
+    const before = await outOfTouch(party);
+    if (before.length) throw new Error(`Out of touch from the start: ${before.join("; ")}.`);
+    // Under net-patience.ts's 60 s, and well over the game's own 20.
+    party.stalls(quiet);
+    const from = Date.now();
+    await party.wait(45);
+    // The server goes by real time, and gives a hunter on a quest 90 s (CTL_QUEST_IDLE_MS).
+    const real = (Date.now() - from) / 1000;
+    if (real > 80) throw new Error(`This machine is too slow: 45 s took ${real.toFixed(0)}.`);
+    party.clears(quiet);
+    await party.wait(15);
+    const lost = await outOfTouch(party);
+    if (lost.length) throw new Error(`Out of touch after 45 s of silence: ${lost.join("; ")}.`);
+    // One who never comes back doesn't hold up the others' way home, about 30 s.
+    party.stalls(quiet);
+    await party.wait(10);
+    const began = party.now;
+    await party.each((m) => m.runOutOfTime(), others);
+    const took = party.now - began;
+    party.log(`the others were home in ${took.toFixed(1)} s`);
+    if (took > 60)
+      throw new Error(`The quest's end took ${took.toFixed(0)} s without ${quiet.name}.`);
+    party.clears(quiet);
+    await party.pictures("silence");
+  },
+};
+
 const pact: PartyTest = {
   name: "pact",
   what: "every hunter's pact cards paying what the host's do, shown and sealed",
@@ -462,6 +544,7 @@ export const TESTS = [
   badLink,
   pact,
   dropout,
+  silence,
   wideAreaShares,
   villageGone,
   hideHelmet,

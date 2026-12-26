@@ -32,6 +32,32 @@ uploads about 16 KB/s with 15 others in the village and about 65 KB/s with 63.
 The server can optionally send each player every ghost packet of their
 nearest N peers and the rest twice a second, a third of the download at 64.
 
+## A hunter whose connection goes quiet
+
+The games in a party count for themselves how long each of the others has been
+silent, and drop one for good past a limit: the hunt goes on in two halves that
+can't meet again. The game's limit is 20 seconds; `src/patches/net-patience.ts`
+makes it 60 on every disc, so a short outage that
+its connections outlive costs nothing but the wait. The server gives a hunter on
+a quest 90 seconds.
+
+- Every disc counts for itself: one without the patch still drops a silent
+  hunter after 20 seconds.
+- A connection that _breaks_ (reset, or given up by the player's own system)
+  still loses the party at once: PPSSPP doesn't reopen the game's links.
+- A hunter who's gone without a word stands still for the others for up to a
+  minute. A quest that ends then doesn't wait for them.
+- A large monster their game runs ([damage numbers](hud.md)) stands still for
+  the others until they're back or dropped, as hits on it are that game's to
+  count. Back in time, the others' copies are where it has got to within a few
+  seconds, in another area too. Handing it on sooner would leave two of it to
+  bring together.
+- As the party loads into a quest the server gives a silent hunter only 10
+  seconds, since the others wait on the loading screen for them. It knows the
+  quest has begun by 3 seconds on end of the hunters' places, which the games
+  send each other all through it, and otherwise only for a moment as they
+  leave.
+
 ## Cost
 
 The CX33 is already rented; its 20 TB a month of traffic covers 64 players

@@ -160,6 +160,7 @@ import {
 import { villageNight } from "./patches/village-night.js";
 import { villageBird } from "./patches/village-bird.js";
 import { disableOnline, offlineReport } from "./patches/no-online.js";
+import { netPatienceReport, patchNetPatience } from "./patches/net-patience.js";
 import { onlineReport, prepareOnlinePlay } from "./patches/online.js";
 import { patchCoverArt } from "./patches/icon.js";
 import { discIdReport, patchDiscId } from "./patches/disc-id.js";
@@ -811,6 +812,14 @@ const DISC_MODS: readonly StaticMod<LateContext>[] = [
           : "the EBOOT wasn't loaded",
       );
     },
+  },
+  // With online play, a hunter whose connection goes quiet stays in the party longer.
+  {
+    on: ({ blob }) => blob.onlineIn,
+    apply: ({ game, edits }) =>
+      netPatienceReport(
+        game.eboot ? patchNetPatience(game.eboot, edits) : "the EBOOT wasn't loaded",
+      ),
   },
   // Every disc's siege monsters can be slain before the Fortress's last area.
   { apply: ({ game, edits }) => siegeCapReport(patchSiegeCap(game.gameTask, edits)) },

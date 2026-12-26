@@ -24,7 +24,7 @@ export interface AdhocPorts {
   relay: number;
 }
 /** PPSSPP has these two built in, so a second server needs another address, not other ports. */
-const ADHOC_PORTS: AdhocPorts = { ctl: 27312, relay: 27313 };
+export const ADHOC_PORTS: AdhocPorts = { ctl: 27312, relay: 27313 };
 const SERVER_DIR = path.resolve(import.meta.dirname, "../../../../apps/adhoc-server");
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -39,6 +39,14 @@ function listen(port: number, host = HOST): Promise<number> {
       server.close(() => resolve(bound));
     });
   });
+}
+
+/** Two ports nothing on `host` listens on. */
+export async function freePorts(host: string): Promise<AdhocPorts> {
+  const ctl = await listen(0, host);
+  let relay = ctl;
+  while (relay === ctl) relay = await listen(0, host);
+  return { ctl, relay };
 }
 
 /**
