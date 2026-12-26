@@ -355,36 +355,34 @@ static int same_pouch(const u16 *at) {
   }
   return 1;
 }
+/* The pouch the game uses in the quest (W): its slots are pouch_slots(). */
+static u16 *live_pouch(void) {
+  u16 *w = rf_pouch_live ? rf_pouch_live() : 0;
+  return w ? w : (u16 *)(save + SAVE_LIVE_POUCH);
+}
 /*
- * The pouch the game uses in the quest: the hunter's copy at +0x568, if it
- * holds what the save's does; else 0 (a disc where it's elsewhere).
+ * Whether the save's pouch, the hunter's copy and the live pouch still hold
+ * the same, and the slots past 24 what they left with: nothing used or found
+ * since departure. What moves the pouch's items to the box works from the
+ * save's, and writes all three.
  */
-static u16 *live_pouch(u8 *hunter) {
-  if (!save || !hunter) return 0;
-  u16 *at = (u16 *)(hunter + HUNTER_POUCH);
-  return same_pouch(at) ? at : 0;
+static int pouches_agree(u8 *hunter) {
+  return save && hunter && same_pouch((const u16 *)(hunter + HUNTER_POUCH)) && same_pouch(live_pouch()) &&
+         (!rf_pouch_unchanged || rf_pouch_unchanged());
 }
 
-/* How many of the pouch's slots hold something. */
-static u32 pouch_items(void) {
-  const u32 *p = (const u32 *)(save + SAVE_POUCH);
-  u32 n = 0;
-  for (u32 k = 0; k < POUCH_SLOTS; k++) n += (p[k] >> 16) != 0;
-  return n;
-}
-/* The filled slots the HUD's copy must match for Lost pouch to change it. */
-#define BAR_MATCH 3
-
-static u32 held_in(const u16 *p, u32 item);
+static u32 held_in(const u16 *p, u32 slots, u32 item);
 
 /* Flash bombs (and the supply box's), and traps (pitfall, shock, and theirs). */
 static const u16 flash_items[] = {65, 869};
 static const u16 trap_items[] = {78, 79, 868, 871};
 
-/* How many of `items` the pouch holds. */
-static u32 held_of(const u16 *pouch, const u16 *items, u32 n) {
+static u32 pouch_slots(void);
+
+/* How many of `items` the live pouch holds. */
+static u32 held_of(const u16 *items, u32 n) {
   u32 total = 0;
-  for (u32 i = 0; i < n; i++) total += held_in(pouch, items[i]);
+  for (u32 i = 0; i < n; i++) total += held_in(live_pouch(), pouch_slots(), items[i]);
   return total;
 }
 
@@ -401,7 +399,6 @@ static u8 keeps_shots;
 /* What a bowgunner must lose besides shots for Lost pouch to cost them a jackpot's worth: stacks. */
 #define LOST_GUN_STACKS 3
 static u16 *pouch_extra(void);
-static u32 pouch_slots(void);
 /*
  * Whether the item box takes some of a stack of `item`, as stash() would put
  * it: onto a stack of it with room, else into a free slot, `free` of which

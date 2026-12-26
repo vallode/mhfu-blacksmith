@@ -48,6 +48,13 @@ extern const u8 rf_ghost_heap_alloc[]; /* alloc(heap, size, align), which every 
 #define KINDS_AT 40
 #define MASKS_AT 96
 #define ARMOR_KINDS 5
+/*
+ * The table's kinds, by a record's armour slot after its weapon: legs, head,
+ * chest, arms, waist (the game's own kinds 0 to 4, its byte 1). The slot says
+ * which: that byte is the table's number instead for a look worn in an empty
+ * one (wardrobe.c), as releases to 2026.12.24.3 read it.
+ */
+static const u8 slot_kind[ARMOR_KINDS] = {3, 4, 0, 1, 2};
 #define KIND_HELMET 4
 #define KIND_FACE 5 /* not equipment: a cache entry's kind */
 #define KIND_SKIN 6
@@ -866,8 +873,8 @@ u32 rf_gear_resolve(const u8 *gear, u32 sex, u32 apart, struct rf_gear_set *set)
   u32 mask = 0;
   for (u32 s = 1; s <= ARMOR_KINDS; s++) {
     const u8 *slot = gear + s * EQUIPMENT_BYTES;
-    const u32 kind = slot[1], id = half(slot + 2);
-    if (slot[0] != 1 || kind >= ARMOR_KINDS) continue;
+    const u32 kind = slot_kind[s - 1], id = half(slot + 2);
+    if (slot[0] != 1) continue;
     const u8 *table = rf_ghost_gear + KINDS_AT + kind * 8;
     if (id >= word(table)) continue;
     const u32 file = half(rf_ghost_gear + word(table + 4) + id * 4 + (sex ? 2 : 0));

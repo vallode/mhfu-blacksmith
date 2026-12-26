@@ -268,9 +268,8 @@ const HELD_IDLE_MS = 3 * 60_000;
  * whole app soon after it leaves the screen: a player who switches away for a
  * minute or two should find the session still there. It's also how long a
  * player whose connection died without a word (a killed app, a lost network)
- * stays listed: the socket's keepalive takes the OS's default probes, which
- * on Linux is longer. Its village ghost goes sooner: discs drop one after 4 s
- * without its states.
+ * stays listed: the socket's keepalive (server.ts, KEEP_ALIVE) takes longer. Its village ghost
+ * goes sooner: discs drop one after 4 s without its states.
  */
 export const CTL_IDLE_MS = 3 * 60_000;
 /**
@@ -279,13 +278,33 @@ export const CTL_IDLE_MS = 3 * 60_000;
  */
 export const CTL_HALL_IDLE_MS = 60_000;
 /**
+ * And for one whose hall party is out on a quest: longer than the minute the discs' own games keep
+ * a silent hunter (`packages/whetstone/src/patches/net-patience.ts`), as a logout here ends it for
+ * all of them at once. Losing the party there costs the hunt; in the hall, only a walk back in.
+ * Theirs is emulated time, so this is longer down to two thirds of full speed.
+ */
+export const CTL_QUEST_IDLE_MS = 90_000;
+/**
  * ... and while its party loads into a quest, this: the others' games wait for
  * it, so one that's gone holds them all on the loading screen. Five of
  * PPSSPP's pings missed, and nothing from its relay sockets either.
  */
 export const CTL_LOADING_IDLE_MS = 10_000;
-/** How long after a hunter of the party goes out on a quest the party may still be loading. */
+/**
+ * How long after a hunter of the party goes out on a quest the party may still be loading, unless
+ * its games say where their hunters are first (PLACES_MS): the quest begins for all of them at once.
+ */
 export const LOADING_MS = 60_000;
+/**
+ * A game in a quest sends each other its hunter's place many times a second, 34 bytes to port
+ * 20001. It sends some as its party leaves too, all in a second or so, then none until the quest
+ * begins. So the quest's are ones that have come for this long with no gap over PLACES_GAP_MS:
+ * a slow network can deliver the first lot late, but not spread out.
+ */
+export const PLACES_MS = 3000;
+export const PLACES_GAP_MS = 1000;
+export const PLACE_PORT = 20001;
+export const PLACE_SIZE = 34;
 /** The hall states (hall.ts) of a hunter at the gate, and out on a quest. */
 const AT_GATE = 4;
 const OUT = 5;
@@ -364,6 +383,12 @@ function chatText(text: string): Uint8Array {
   out.set(ENCODER.encode(text).subarray(0, 63));
   return out;
 }
+
+/**
+ * A login that ends after this long with nothing from its player is logged with how long:
+ * PPSSPP pings every 2 s, so it was cut off that long before, whatever ended it.
+ */
+const QUIET_LOG_MS = 5000;
 
 /** Longest UTF-8-valid prefix of `bytes` within `maxBytes`. */
 function utf8Prefix(bytes: Uint8Array, maxBytes: number): Uint8Array {
@@ -474,6 +499,9 @@ class Conn {
   hallTaker?: string;
   /** When its hunter last went out on a quest (hub clock), by its hall packets. */
   outAt?: number;
+  /** Since then, its game's current run of places, and when that showed it's in the quest (PLACES_MS). */
+  places?: { from: number; to: number };
+  huntingAt?: number;
   /** Its pact socket (pacts.ts): the relay socket its last PACT came from, and that socket's port. */
   pactSocket?: { conn: Conn; port: number };
   // po
@@ -727,7 +755,7 @@ export class Hub {
 
   /**
    * Drops what has said nothing for too long: control connections (CTL_IDLE_MS, or
-   * CTL_HALL_IDLE_MS in a hall, less while a party loads: heldUp), and relay sockets whose player isn't logged in, held
+   * CTL_HALL_IDLE_MS in a hall and CTL_QUEST_IDLE_MS out on its quest, less while a party loads: heldUp), and relay sockets whose player isn't logged in, held
    * left open after their login went, or maybe so (Conn.unsure; HELD_IDLE_MS). By what came in
    * only: a busy group's news to a frozen player isn't a sign of life. And looks for
    * players with no relay (checkRelay). server.ts calls it every second.
@@ -737,9 +765,11 @@ export class Hub {
     for (const conn of this.conns.values()) {
       const limit =
         conn.kind === "ctl"
-          ? (conn.group?.hall ?? -1) >= 0
-            ? CTL_HALL_IDLE_MS
-            : CTL_IDLE_MS
+          ? (conn.group?.hall ?? -1) < 0
+            ? CTL_IDLE_MS
+            : conn.hallState === OUT
+              ? CTL_QUEST_IDLE_MS
+              : CTL_HALL_IDLE_MS
           : this.held.has(conn) ||
               conn.unsure ||
               (conn.mode !== "init" && !this.users.has(conn.mac!))
@@ -757,7 +787,7 @@ export class Hub {
   /**
    * Whether a login that has gone quiet holds up others on their way into a quest: it's at the
    * gate or out with a party (the same hunter took their quest) that left LOADING_MS ago at
-   * most, and none of its relay sockets has said anything either.
+   * most and isn't in the quest yet, and none of its relay sockets has said anything either.
    */
   private heldUp(conn: Conn, now: number): boolean {
     const group = conn.group;
@@ -767,7 +797,10 @@ export class Hub {
       (m) => m.hallState >= AT_GATE && m.hallTaker === conn.hallTaker,
     );
     if (party.length < 2) return false;
-    if (!party.some((m) => m.outAt !== undefined && now - m.outAt < LOADING_MS)) return false;
+    const outAt = Math.max(...party.map((m) => m.outAt ?? -Infinity));
+    if (now - outAt >= LOADING_MS) return false;
+    // Since it left: one lost or still out on this taker's last quest says nothing of this one.
+    if (party.some((m) => m.huntingAt !== undefined && m.huntingAt > outAt)) return false;
     return this.relaysOf(conn.mac!).every((po) => now - po.heardAt >= CTL_LOADING_IDLE_MS);
   }
 
@@ -1081,9 +1114,23 @@ export class Hub {
       conn.hallName = news.name;
     } else {
       if (news.state === OUT && conn.hallState !== OUT) conn.outAt = this.now();
+      // Back in the hall it isn't hunting, though it may be at the gate for the next quest.
+      if (news.state !== conn.hallState) {
+        conn.places = undefined;
+        conn.huntingAt = undefined;
+      }
       conn.hallState = news.state;
       conn.hallTaker = news.taker;
     }
+  }
+
+  /** A hunter's place, from a game out on a quest (PLACES_MS). */
+  private placed(conn: Conn): void {
+    if (conn.hallState !== OUT || conn.huntingAt !== undefined) return;
+    const now = this.now();
+    if (!conn.places || now - conn.places.to > PLACES_GAP_MS) conn.places = { from: now, to: now };
+    conn.places.to = now;
+    if (now - conn.places.from >= PLACES_MS) conn.huntingAt = now;
   }
 
   private leave(conn: Conn): void {
@@ -1094,6 +1141,8 @@ export class Hub {
     conn.hallState = 0;
     conn.hallTaker = undefined;
     conn.outAt = undefined;
+    conn.places = undefined;
+    conn.huntingAt = undefined;
     conn.pactSocket = undefined;
     for (const peer of group.members) this.queue(peer, disconnectPacket(conn.ip));
     if (group.members.size === 0) {
@@ -1367,6 +1416,13 @@ export class Hub {
         owner = this.users.get(conn.mac!);
         if (owner?.group && owner.group.hall >= 0 && speaksFor(conn, owner))
           this.hallPacket(owner, payload);
+      }
+      if (
+        payload.length === PLACE_SIZE &&
+        gamePort(dport, this.offsets.get(conn.macNum) ?? 0) === PLACE_PORT
+      ) {
+        owner ??= this.users.get(conn.mac!);
+        if (owner && speaksFor(conn, owner)) this.placed(owner);
       }
       if (dmac === BEACON_NUMBER) {
         // The server's own: no player has the beacon's MAC. In a hall, the game's
@@ -1890,8 +1946,17 @@ export class Hub {
       log(`control from ${conn.addr ?? "?"} dropped before login after ${seconds} s: ${reason}`);
       return;
     }
+    // Not by a relay socket opened well after it was last heard: the player on their way back.
+    const relays = this.relaysOf(conn.mac).filter(
+      (po) => po.openedAt < conn.heardAt + QUIET_LOG_MS && speaksFor(po, conn),
+    );
+    const quiet = this.now() - Math.max(conn.heardAt, ...relays.map((po) => po.heardAt));
+    const cutOff =
+      quiet >= QUIET_LOG_MS && !reason.startsWith("silent")
+        ? ` (nothing heard for ${Math.round(quiet / 1000)} s)`
+        : "";
     log(
-      `logout ${who(conn)} after ${seconds} s: ${reason}; ` +
+      `logout ${who(conn)} after ${seconds} s: ${reason}${cutOff}; ` +
         `group ${this.whereabouts(conn)}, relay sockets ${conn.relaySockets}, ` +
         `hunter ${conn.hunter ? conn.hunter.slice(0, 8) : "not proven"}`,
     );

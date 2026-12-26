@@ -32,25 +32,26 @@ static u16 *pouch_extra(void) {
 /* The slots the pouch has: the live pouch's N where it has more than 24, else the game's 24. */
 static u32 pouch_slots(void) { return pouch_extra() ? rf_pouch_size() : POUCH_SLOTS; }
 
+/* The save's pouch slot `k` (a u16 index), as changed, into the hunter's copy and the live pouch: seal() saw all three agree. */
+static void copy_slot(u8 *hunter, u32 k) {
+  const u16 *pouch = (const u16 *)(save + SAVE_POUCH);
+  u16 *copies[2] = {(u16 *)(hunter + HUNTER_POUCH), live_pouch()};
+  for (u32 c = 0; c < 2; c++) copies[c][k] = pouch[k], copies[c][k + 1] = pouch[k + 1];
+}
+
 /*
  * Lost pouch: everything in it goes to the item box, as if left at home,
- * from the save's pouch, the hunter's copy, which the game uses in the
- * quest, and the HUD's, where it holds the same; what doesn't fit stays in
- * all three; then the slots past 24 more pouch slots add, which only the
- * live pouch has. A bowgunner keeps their shots (keeps_shots). Only where
- * the hunter's copy is found (new_quest).
+ * from the save's pouch, the hunter's copy and the live pouch, which the
+ * game uses in the quest; what doesn't fit stays in all three; then the
+ * slots past 24 more pouch slots add, which only the live pouch has. A
+ * bowgunner keeps their shots (keeps_shots).
  */
-static void lose_pouch(u8 *q, u8 *hunter) {
-  u16 *live = live_pouch(hunter); /* there: seal() checked */
-  /* The HUD's copy is found only on EU: trusted where enough slots match that it isn't chance. */
-  u16 *bar = hud_pouch(q);
-  if (pouch_items() < BAR_MATCH || !same_pouch(bar)) bar = 0;
+static void lose_pouch(u8 *hunter) {
   u16 *pouch = (u16 *)(save + SAVE_POUCH);
   for (u32 k = 0; k < POUCH_SLOTS * 2; k += 2) {
     if (!pouch[k] || !pouch[k + 1]) pouch[k] = pouch[k + 1] = 0;
     else if (!(keeps_shots && is_shot(pouch[k]))) stash(pouch + k);
-    live[k] = pouch[k], live[k + 1] = pouch[k + 1];
-    if (bar) bar[k] = pouch[k], bar[k + 1] = pouch[k + 1];
+    copy_slot(hunter, k);
   }
   /* More pouch slots (pouch-slots.c): slots 24 on are only in its pouch. */
   u16 *w = pouch_extra();
@@ -59,27 +60,13 @@ static void lose_pouch(u8 *q, u8 *hunter) {
     if (!w[k] || !w[k + 1]) w[k] = w[k + 1] = 0;
     else if (!(keeps_shots && is_shot(w[k]))) stash(w + k);
   }
+  if (rf_pouch_keep) rf_pouch_keep();
 }
 
-/* How many of `item` the pouch `p` holds. */
-static u32 held_in(const u16 *p, u32 item) {
+/* How many of `item` the pouch `p` of `slots` slots holds. */
+static u32 held_in(const u16 *p, u32 slots, u32 item) {
   u32 n = 0;
-  for (u32 k = 0; k < POUCH_SLOTS * 2; k += 2) n += p[k] == item ? p[k + 1] : 0;
-  return n;
-}
-
-/* How many of `item` the live pouch holds past slot 24 (pouch-slots.c), where it has more. */
-static u32 extra_held(u32 item) {
-  u16 *w = pouch_extra();
-  if (!w) return 0;
-  u32 n = 0;
-  for (u32 k = POUCH_SLOTS; k < pouch_slots(); k++) n += w[k * 2] == item ? w[k * 2 + 1] : 0;
-  return n;
-}
-/* And how many it held there at the seal: sealed_pouch is the first 24. */
-static u32 sealed_extra_held(u32 item) {
-  u32 n = 0;
-  for (u32 k = 0; k < (RF_POUCH_MAX - POUCH_SLOTS) * 2; k += 2) n += sealed_extra[k] == item ? sealed_extra[k + 1] : 0;
+  for (u32 k = 0; k < slots * 2; k += 2) n += p[k] == item ? p[k + 1] : 0;
   return n;
 }
 
@@ -212,12 +199,11 @@ static void keep_calls(u8 *arg) {
 
 /*
  * Whether the pouch, or the quest's supply box, has a healing item (Dry's
- * cost). The first 24 decide whether it's offered (NEEDS_POUCH counts past
- * them too, as Lost pouch empties them).
+ * cost): any of the pouch's slots, past the first 24 too.
  */
 static int has_healing(u8 *header) {
-  const u16 *pouch = (const u16 *)(save + SAVE_POUCH);
-  for (u32 k = 0; k < POUCH_SLOTS * 2; k += 2) {
+  const u16 *pouch = live_pouch();
+  for (u32 k = 0; k < pouch_slots() * 2; k += 2) {
     if (pouch[k + 1] && is_healing(pouch[k])) return 1;
   }
   u16 *sup = supplies(header);
@@ -225,32 +211,6 @@ static int has_healing(u8 *header) {
     if (is_healing(sup[0])) return 1;
   }
   return 0;
-}
-
-/*
- * One of the pouch's slot `s` gone: from the save's pouch, the hunter's
- * copy where it holds the same item, and the item bar's where it holds the
- * same slot (as lose_pouch). Slots past 24 are only in the live pouch.
- */
-static void take_one(u8 *q, u8 *hunter, u32 s) {
-  if (s >= POUCH_SLOTS) {
-    u16 *w = pouch_extra();
-    if (!w || s >= pouch_slots()) return;
-    u16 *at = w + s * 2;
-    if (!at[0] || !at[1]) return;
-    if (!--at[1]) at[0] = 0;
-    return;
-  }
-  u16 *pouch = (u16 *)(save + SAVE_POUCH) + s * 2, *bar = hud_pouch(q) + s * 2;
-  u16 *live = hunter ? (u16 *)(hunter + HUNTER_POUCH) + s * 2 : 0;
-  const u16 item = pouch[0], n = pouch[1];
-  if (!item || !n) return;
-  u16 *copies[3] = {pouch, live, bar[0] == item && bar[1] == n ? bar : 0};
-  for (u32 c = 0; c < 3; c++) {
-    u16 *at = copies[c];
-    if (!at || at[0] != item || !at[1]) continue;
-    if (!--at[1]) at[0] = 0;
-  }
 }
 
 /* How many points' counts went down since last frame: a gather each (a refill, going up, isn't). */
@@ -309,16 +269,14 @@ static void fumbles(u8 *q, u8 *hunter) {
   if (!hit || fumble_wait) return;
   u8 *header = header_of(q);
   const u32 target = header ? *(u16 *)(header + QFILE_TARGET) : 0;
-  const u16 *pouch = (const u16 *)(save + SAVE_POUCH);
-  /* Slots 24 on are only in the live pouch (pouch-slots.c), where it has more. */
-  u16 *w = pouch_extra();
+  /* The live pouch: a find reaches the save's only as the quest ends. */
+  u16 *w = live_pouch();
   const u32 slots = pouch_slots();
   u32 pick = slots, n = 0;
   for (u32 k = 0; k < slots; k++) {
-    const u16 *at = k < POUCH_SLOTS ? pouch + k * 2 : w + k * 2;
-    const u32 item = at[0];
-    if (!item || !at[1] || !is_gathered(item)) continue;
-    if (held_in(pouch, item) + extra_held(item) <= held_in(sealed_pouch, item) + sealed_extra_held(item)) continue;
+    const u32 item = w[k * 2];
+    if (!item || !w[k * 2 + 1] || !is_gathered(item)) continue;
+    if (held_in(w, slots, item) <= held_in(sealed_pouch, RF_POUCH_MAX, item)) continue;
     if (item == target) {
       pick = k;
       break;
@@ -327,11 +285,12 @@ static void fumbles(u8 *q, u8 *hunter) {
   }
   if (pick == slots) return;
   fumble_wait = FUMBLE_WAIT;
-  toast(TOAST_DROPPED, pick < POUCH_SLOTS ? pouch[pick * 2] : w[pick * 2], 60);
-  take_one(q, hunter, pick);
+  u16 *at = w + pick * 2;
+  toast(TOAST_DROPPED, at[0], 60);
+  if (!--at[1]) at[0] = 0;
 }
 
-static void watch_items(u8 *q, u8 *hunter);
+static void watch_items(const u8 *hunter);
 
 /* The gathering pacts and the item pacts, every quest frame once the others have had their say (Glass's and Frail's caps). */
 static void keep_gathering(u8 *q) {
@@ -343,30 +302,22 @@ static void keep_gathering(u8 *q) {
   if (quota_on && !under_way && !quota_judged) judge_quota(q);
   if (!save || !hunter || !under_way) return;
   if (fumble) fumbles(q, hunter);
-  if (no_flash || no_traps) watch_items(q, hunter);
+  if (no_flash || no_traps) watch_items(hunter);
 }
 
 /*
  * The gunner pacts. A bowgun's shots are items in the pouch (SHOT_ITEM on),
- * read from the hunter's copy of it (HUNTER_POUCH), and its clip is the
+ * and its clip is the
  * hunter's CLIP, which the game sets from the weapon's shot table whenever
  * the shot changes or the gun reloads.
  */
 
-/* The HUD's copy of the pouch where it holds what the save's does (Lost pouch's rule), else 0. */
-static u16 *bar_copy(u8 *q) {
-  u16 *bar = hud_pouch(q);
-  return pouch_items() >= BAR_MATCH && same_pouch(bar) ? bar : 0;
-}
-
 /*
  * Light pack: each stack of shots keeps its upper half; the lower half goes
  * to the item box (what the box has no room for stays). The save's pouch,
- * the hunter's copy and the HUD's all hold the result.
+ * the hunter's copy and the live pouch all hold the result.
  */
-static void light_pack(u8 *q, u8 *hunter) {
-  u16 *live = live_pouch(hunter); /* there: seal() checked */
-  u16 *bar = bar_copy(q);
+static void light_pack(u8 *hunter) {
   u16 *pouch = (u16 *)(save + SAVE_POUCH);
   for (u32 k = 0; k < POUCH_SLOTS * 2; k += 2) {
     if (!is_shot(pouch[k]) || pouch[k + 1] < 2) continue;
@@ -374,8 +325,7 @@ static void light_pack(u8 *q, u8 *hunter) {
     u16 away[2] = {pouch[k], half};
     stash(away);
     pouch[k + 1] = (u16)(pouch[k + 1] - (half - away[1]));
-    live[k] = pouch[k], live[k + 1] = pouch[k + 1];
-    if (bar) bar[k] = pouch[k], bar[k + 1] = pouch[k + 1];
+    copy_slot(hunter, k);
   }
   /* Slots past 24 are only in the live pouch (pouch-slots.c). */
   u16 *w = pouch_extra();
@@ -386,27 +336,24 @@ static void light_pack(u8 *q, u8 *hunter) {
     stash(away);
     w[k + 1] = (u16)(w[k + 1] - (half - away[1]));
   }
+  if (w && rf_pouch_keep) rf_pouch_keep();
 }
 
-/* The pouch `p`'s Crag and Clust S, gone. */
-static void drop_spread(u16 *p) {
-  for (u32 k = 0; k < POUCH_SLOTS * 2; k += 2) {
+/* The Crag and Clust S of the pouch `p` of `slots` slots, gone. */
+static void drop_spread(u16 *p, u32 slots) {
+  for (u32 k = 0; k < slots * 2; k += 2) {
     if (is_crag_clust(p[k])) p[k] = p[k + 1] = 0;
   }
 }
 
 /* No rapid fire, Crag or Clust: the weapon's rapid fire off, and those shots to the item box. */
-static void no_shots_seal(u8 *q, u8 *hunter) {
-  u16 *live = live_pouch(hunter);
-  u16 *bar = bar_copy(q);
-  shots_bar = bar != 0;
+static void no_shots_seal(u8 *hunter) {
   u16 *pouch = (u16 *)(save + SAVE_POUCH);
   for (u32 k = 0; k < POUCH_SLOTS * 2; k += 2) {
     if (!is_crag_clust(pouch[k])) continue;
     if (pouch[k + 1]) stash(pouch + k);
     else pouch[k] = 0;
-    live[k] = pouch[k], live[k + 1] = pouch[k + 1];
-    if (bar) bar[k] = pouch[k], bar[k + 1] = pouch[k + 1];
+    copy_slot(hunter, k);
   }
   /* Slots past 24 are only in the live pouch (pouch-slots.c). */
   u16 *w = pouch_extra();
@@ -414,6 +361,12 @@ static void no_shots_seal(u8 *q, u8 *hunter) {
     if (!is_crag_clust(w[k])) continue;
     if (w[k + 1]) stash(w + k);
     else w[k] = 0;
+  }
+  if (w && rf_pouch_keep) {
+    /* Without what had no room, which the next frame drops: an abandoned
+     * quest gives that back in no slot. */
+    drop_spread(w, pouch_slots());
+    rf_pouch_keep();
   }
   u32 *flags = rapid_at ? 0 : rapid_flags(hunter);
   if (flags) {
@@ -425,16 +378,11 @@ static void no_shots_seal(u8 *q, u8 *hunter) {
 }
 
 /* Each frame: what's picked up or handed out is gone, and so is a loaded Crag or Clust S. */
-static void no_shots_frame(u8 *q, u8 *hunter) {
+static void no_shots_frame(u8 *hunter) {
   if (!bowgun(hunter)) return;
-  drop_spread((u16 *)(save + SAVE_POUCH));
-  drop_spread((u16 *)(hunter + HUNTER_POUCH));
-  if (shots_bar) drop_spread(hud_pouch(q));
-  /* Slots past 24 are only in the live pouch (pouch-slots.c). */
-  u16 *w = pouch_extra();
-  for (u32 k = POUCH_SLOTS * 2; w && k < pouch_slots() * 2; k += 2) {
-    if (is_crag_clust(w[k])) w[k] = w[k + 1] = 0;
-  }
+  drop_spread((u16 *)(save + SAVE_POUCH), POUCH_SLOTS);
+  drop_spread((u16 *)(hunter + HUNTER_POUCH), POUCH_SLOTS);
+  drop_spread(live_pouch(), pouch_slots());
   if (hunter[SHOT] >= CRAG_FIRST && hunter[SHOT] <= CLUST_LAST) {
     hunter[LOADED] = 0;
     *(s16 *)(hunter + RESERVE) = 0;
@@ -481,7 +429,9 @@ static void blade_penalty(u8 *hunter, u32 p) {
  * Info's time spent, and the game's own reads of the two) counts only the
  * time played. The file is read again next time. With no limit to read,
  * the clock keeps that share of what's left; so does it where that share of
- * the limit is already played, and the limit loses the same ticks.
+ * the limit is already played, and the limit loses the same ticks. Online
+ * the clock may be cut already: the hunters' games each take a lower clock
+ * from another's, so one that seals after another has theirs. It's left.
  */
 static void cut_time(u8 *q, u8 *header, u32 by) {
   s32 *clock = (s32 *)(q + HUD_QUEST + QUEST_TIME);
@@ -493,6 +443,10 @@ static void cut_time(u8 *q, u8 *header, u32 by) {
   }
   const s32 played = *limit > left ? *limit - left : 0;
   const s32 cut = *limit / (s32)by;
+  if (voted && left <= cut) {
+    *limit = cut;
+    return;
+  }
   if (played < cut) {
     *limit = cut;
     *clock = cut - played;
@@ -509,6 +463,20 @@ static u32 scale(u32 a, u32 b, u32 c) {
     c >>= 1;
   }
   return c ? a * b / c : 0;
+}
+
+/*
+ * The same rounded up, for what a faint costs: the quest fails once the reward
+ * is 0, and three thirds rounded down would leave a zenny of it.
+ */
+static u32 scale_up(u32 a, u32 b, u32 c) {
+  while (b && a > 0xFFFFFFFFu / b) {
+    a = (a >> 1) + (a & 1);
+    c >>= 1;
+  }
+  if (!c) return 0;
+  const u32 product = a * b;
+  return product / c + (product % c != 0);
 }
 
 static void seal(u8 *q) {
@@ -534,12 +502,12 @@ static void seal(u8 *q) {
      */
     if (offer[k].penalty == LOST_POUCH) {
       keeps_shots = hunter && bowgun(hunter);
-      if (!live_pouch(hunter) || !lost_pouch_fits()) continue;
+      if (!pouches_agree(hunter) || !lost_pouch_fits()) continue;
     }
     /* The gunner pacts on a hunter who isn't a bowgunner: neither. Light pack and No rapid fire need the hunter's pouch. */
     if (offer[k].penalty == LIGHT_PACK || offer[k].penalty == JAMMED || offer[k].penalty == NO_SHOTS) {
       if (hunter && !bowgun(hunter)) continue;
-      if (offer[k].penalty != JAMMED && !live_pouch(hunter)) continue;
+      if (offer[k].penalty != JAMMED && !pouches_agree(hunter)) continue;
     }
     /* Nor Break's or the Added monster's, where the goal it would take is no longer free. */
     if ((offer[k].penalty == BREAK || offer[k].penalty == ADDED || offer[k].penalty == ADDED2) &&
@@ -598,9 +566,9 @@ static void seal(u8 *q) {
     case NO_FLASH: no_flash = 1; break;
     case NO_TRAPS: no_traps = 1; break;
     case NO_COMBINE: no_combine = 1; break;
-    case LIGHT_PACK: light_pack(q, hunter); break;
+    case LIGHT_PACK: light_pack(hunter); break;
     case JAMMED: jammed = 1; break;
-    case NO_SHOTS: no_shots_seal(q, hunter); break;
+    case NO_SHOTS: no_shots_seal(hunter); break;
     case SOLO: home_due = 1; break;
     case SOULLINK:
     case SOULLINK2: soul_seal(offer[k].penalty); break;
@@ -612,7 +580,7 @@ static void seal(u8 *q) {
     case GLASS: one_cart = 1; break;
     case EXHAUSTED: rest = EXHAUSTED_SHARE; break;
     case LOST_POUCH:
-      lose_pouch(q, hunter);
+      lose_pouch(hunter);
       if (header && capture_goal(header)) stock = 1;
       break;
     case CAPTURE_ONLY:
@@ -629,8 +597,14 @@ static void seal(u8 *q) {
       break;
     }
     switch (offer[k].reward) {
-    case R_ZENNY: zenny += bonus(q, &offer[k]); break;
-    case R_DRAWS: draws += offer[k].value; break;
+    case R_ZENNY:
+      zenny += bonus(q, &offer[k]);
+      if (offer[k].penalty == SOULLINK2) soul_zenny = bonus(q, &offer[k]);
+      break;
+    case R_DRAWS:
+      draws += offer[k].value;
+      if (offer[k].penalty == SOULLINK2) soul_draws = (u8)offer[k].value;
+      break;
     case R_JACKPOT:
       jackpot = offer[k].penalty;
       jackpot_zenny = bonus(q, &offer[k]);
@@ -655,9 +629,10 @@ static void seal(u8 *q) {
   if (jackpot_zenny > zenny) jackpot_zenny = zenny; /* the cap above took some of it */
   const s32 plain = reward + (s32)(zenny - jackpot_zenny);
   jackpot_base = plain;
-  jackpot_penalty = one_cart ? plain : reward > 0 ? (s32)scale((u32) * (s32 *)(q + HUD_QUEST + QUEST_PENALTY), (u32)plain, (u32)reward) : 0;
+  if (soul_zenny > zenny - jackpot_zenny) soul_zenny = zenny - jackpot_zenny;
+  jackpot_penalty = one_cart ? plain : reward > 0 ? (s32)scale_up((u32) * (s32 *)(q + HUD_QUEST + QUEST_PENALTY), (u32)plain, (u32)reward) : 0;
   if (zenny && reward > 0) {
-    *(s32 *)(q + HUD_QUEST + QUEST_PENALTY) = (s32)((u32) * (s32 *)(q + HUD_QUEST + QUEST_PENALTY) * (reward + zenny) / reward);
+    *(s32 *)(q + HUD_QUEST + QUEST_PENALTY) = (s32)scale_up((u32) * (s32 *)(q + HUD_QUEST + QUEST_PENALTY), (u32)reward + zenny, (u32)reward);
   }
   *(s32 *)(q + HUD_QUEST + QUEST_REWARD) = reward + (s32)zenny;
   reward_seen = *(s32 *)(q + HUD_QUEST + QUEST_REWARD);
@@ -668,7 +643,7 @@ static void seal(u8 *q) {
   if (main && header && *(u32 *)(header + QFILE_ARENA)) {
     arena_draws = (u8)draws;
   } else if (main) {
-    const u32 before = main[REWARDS_DRAWS];
+    const u32 before = draws_before = main[REWARDS_DRAWS];
     u32 n = before + draws;
     if (n > MAX_DRAWS) n = MAX_DRAWS;
     main[REWARDS_DRAWS] = (u8)n;
@@ -678,19 +653,41 @@ static void seal(u8 *q) {
   jackpot_time = *(s32 *)(q + HUD_QUEST + QUEST_TIME); /* the clock as the pacts left it: Time limit cuts it first */
   /* What the gathering pacts measure from: the points' counts, the pouch (after Lost pouch). */
   see_points();
-  if (save) {
-    const u16 *pouch = (const u16 *)(save + SAVE_POUCH);
-    for (u32 k = 0; k < POUCH_SLOTS * 2; k++) sealed_pouch[k] = pouch[k];
-  }
-  /* The live pouch's slots past 24 (pouch-slots.c), as Butterfingers finds them at the seal. */
-  u16 *w = pouch_extra();
-  for (u32 k = 0; k < (RF_POUCH_MAX - POUCH_SLOTS) * 2; k++) sealed_extra[k] = 0;
-  if (w) {
-    for (u32 k = POUCH_SLOTS * 2; k < pouch_slots() * 2; k++) sealed_extra[k - POUCH_SLOTS * 2] = w[k];
-  }
+  for (u32 k = 0; k < RF_POUCH_MAX * 2; k++) sealed_pouch[k] = save && k < pouch_slots() * 2 ? live_pouch()[k] : 0;
   if (header) list_in_text(header);
   /* The quest file changed: have the loader read it again next time. */
   if (header || main) *(u16 *)(q + Q_LAST_FILE) = 0xffff;
+}
+
+/*
+ * The party's Soullink isn't held after all (soul_void): its zenny comes off
+ * the reward, and off a faint's penalty in the same share, and its draws off
+ * the main table. The jackpot keeps its own.
+ */
+static void soul_unpay(u8 *q) {
+  s32 *reward = (s32 *)(q + HUD_QUEST + QUEST_REWARD), *penalty = (s32 *)(q + HUD_QUEST + QUEST_PENALTY);
+  if (soul_zenny && jackpot_base > 0 && *reward > 0) {
+    const u32 plain = (u32)jackpot_base, left = plain - soul_zenny;
+    const u32 whole = plain + (jackpot && !jackpot_lost ? jackpot_zenny : 0);
+    const s32 paid = *reward, cost = *penalty;
+    *reward = (s32)scale((u32)*reward, whole - soul_zenny, whole);
+    *penalty = (s32)scale_up((u32)*penalty, whole - soul_zenny, whole);
+    jackpot_penalty = (s32)scale_up((u32)jackpot_penalty, left, plain);
+    jackpot_base = (s32)left;
+    /* No faint, but one of this frame's, which keep() hasn't counted yet, is. */
+    if (paid < reward_seen && carts < 255) ++carts;
+    reward_seen = *reward;
+    if (rf_perks_zenny_cut) rf_perks_zenny_cut(paid - *reward, cost - *penalty);
+  }
+  if (soul_draws && arena_draws) {
+    arena_draws = (u8)(arena_draws - soul_draws);
+  } else if (soul_draws && rewards_main) {
+    const u32 n = rewards_main[REWARDS_DRAWS], to = n > draws_before + soul_draws ? n - soul_draws : draws_before;
+    rewards_main[REWARDS_DRAWS] = (u8)to;
+    if (rf_reward_pact_draws) rf_reward_pact_draws((1u << to) - (1u << draws_before));
+  }
+  soul_zenny = 0;
+  soul_draws = 0;
 }
 
 /*
@@ -793,8 +790,10 @@ static void lose_jackpot(u8 *q) {
   }
   s32 left = jackpot_base;
   for (u32 n = 0; n < carts && left > 0; n++) left = left > jackpot_penalty ? left - jackpot_penalty : 0;
-  *(s32 *)(q + HUD_QUEST + QUEST_REWARD) = left;
-  *(s32 *)(q + HUD_QUEST + QUEST_PENALTY) = jackpot_penalty;
+  s32 *reward = (s32 *)(q + HUD_QUEST + QUEST_REWARD), *penalty = (s32 *)(q + HUD_QUEST + QUEST_PENALTY);
+  if (rf_perks_zenny_cut) rf_perks_zenny_cut(*reward - left, *penalty - jackpot_penalty);
+  *reward = left;
+  *penalty = jackpot_penalty;
 }
 
 static void clamp(u8 *e, u32 field, s16 cap) {
@@ -975,7 +974,7 @@ static void keep(u8 *q) {
     clamp(hunter, UNIT_HP_RED, 50);
   }
   if (jammed) jam_frame(hunter);
-  if (no_shots && save && !q[HUD_QUEST + QUEST_STATE]) no_shots_frame(q, hunter);
+  if (no_shots && save && !q[HUD_QUEST + QUEST_STATE]) no_shots_frame(hunter);
   if (hunter_seen) hunter_seen--;
   if (blade_due & BIT(0)) blade_penalty(hunter, DULL);
   if (blade_due & BIT(1)) blade_penalty(hunter, BRITTLE);

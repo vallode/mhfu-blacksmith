@@ -174,14 +174,15 @@ The three gunner pacts are for a bowgun (the hunter's `+0x4E9` is 6; a bow
 has no clip, and shoots from coatings), one of them a window (one group), and a pact
 whose hunter at the seal isn't a bowgunner pays nothing. A bowgun's shots are
 items in the pouch (96 Normal S Lv1 to 127 Armor S, bit `+0x55C` of the
-shot loaded); the pouch's copy the game uses in the quest is the hunter's
-(`+0x568`, as Lost pouch finds it), `+0x67D` is a clip's size, which the
+shot loaded); the pouch the game uses in a quest is the live one
+(`rf_pouch_live()`, or the save's `SAVE_LIVE_POUCH`), and the save's and the
+hunter's (`+0x568`) are copies of it. `+0x67D` is a clip's size, which the
 game sets from the weapon's shot table (`BGShotTable`) when the shot changes
 or the gun reloads, `+0x67C` the shots loaded, and `+0x646` what a reload
 takes from.
 
-- Light pack keeps the upper half of each stack of shots, in the save's
-  pouch, the hunter's copy and the HUD's, and puts the lower half in the item
+- Light pack keeps the upper half of each stack of shots, in the live pouch
+  and its copies, and puts the lower half in the item
   box (what the box can't take stays). Offered with a stack of two or more.
 - Jammed holds the clip a shot short (at least one) every frame, and the
   loaded shots to it. The game's own writes to the clip (a change of shot, a
@@ -356,8 +357,11 @@ Added monster and Infested) have [a page of their own](pact-monsters.md).
 
 No Flash and No Traps fail the quest, as time over does, when the hunter
 throws a flash bomb (or a supply box's) or sets a pitfall or shock trap
-(or a supply box's): one fewer in the pouch than a frame before. They're only
-offered on a quest with a large monster, to a hunter carrying one, and no
+(or a supply box's): one fewer in the live pouch than a frame before, while it's
+the item in use (the hunter's `+0x694`, which every use takes from; a Melynx's
+steal or one thrown away doesn't, and doesn't count). They're
+only offered on a quest with a large monster that time over fails (not a
+horde quest or a siege, which it wins), to a hunter carrying one, and no
 window holds either with Lost pouch. No Traps isn't offered where a goal
 asks for a capture.
 
@@ -457,8 +461,8 @@ Master Surveyor reads the same), and Quota reads them there:
   so poison and heat don't), at most one a second: the delivery's item where
   the pouch holds more of it than at the seal, else another of the quest's
   gathered items it holds more of. What was carried in is never dropped. It
-  comes off the save's pouch, the hunter's copy and the item bar's, as Lost
-  pouch does; a strip with the item's icon says so.
+  comes off the live pouch, where finds go; a strip with the item's icon says
+  so.
   Each penalty's weight picks its reward:
 
 | Weight | Rewards                                                   |
@@ -653,22 +657,27 @@ read from the quest object's goals as set (`+0x738`: flags `0x11`, a hunt in
 use, and the emID), which the Added monster's release writes its hunt into. The pouch and
 item box are the save's `+0x43C8` (24 slots) and `+0x3428` (1000 slots,
 item and amount, stacks of 99), the save file's offsets plus 0x4A0. In a
-quest the game uses the hunter's own copy of the pouch, `hunter+0x568` on
-EU (seen in a savestate), and the HUD keeps one more for the item bar, at
-the HUD object's `-0x9A` (u16-aligned), so Lost pouch moves the items out
-of all three, leaving in each what the item box has no room for. The
-jackpot is offered only where the hunter's copy holds what the save's does
-and it would take a stack the item box has room for (three for a
-bowgunner, above), and if they differ by the time the pact is
-sealed, it's neither held nor paid; the HUD's copy (seen on EU) is changed only
-where it matches too, with at least three filled slots, so a chance match
-elsewhere isn't written over.
+quest the game uses the live pouch, the save's `+0x6AEA6` (u16-aligned;
+[More pouch slots](pouch-slots.md) moves it): what's used, thrown or found
+changes there alone, and the save's pouch follows as the quest ends. The
+hunter's own copy, `hunter+0x568`, stays as it was at departure. (EU: the
+use of an item writes only the live pouch, 0x088D72A4, and savestates with
+Potions drunk have it lower and the other two not.) So Lost pouch, Light
+pack and No rapid fire move items out of all three, leaving in each what the
+item box has no room for, and the pacts that watch the pouch (No Flash, No
+Traps, Butterfingers, Dry) read the live one. The jackpot is offered only
+where the three hold the same and it would take a stack the item box has
+room for (three for a bowgunner, above), and if they differ by the time the
+pact is sealed, it's neither held nor paid.
 
 With the Belt Pouch, Field Satchel and Bottomless Pouch
 [Guild perks](guild-perks.md) the pouch has up to 48 slots ([More pouch slots](pouch-slots.md)); slots past 24 live
 only in the live pouch, so Lost pouch, Light pack, No rapid fire's Crag and
 Clust S, Dry and Butterfingers reach them too (a find carried in isn't
-dropped), while the checks on the other copies stay on the first 24.
+dropped), while the checks on the other copies stay on the first 24. Slots
+past 24 must also be as the hunter left with them, or as a pact's penalty
+last left them (`rf_pouch_unchanged`): otherwise a pouch penalty isn't
+offered, or held once sealed, and the jackpot isn't paid.
 
 The blade pacts work on the hunter's sharpness (read from the code on the
 EU and FUC discs):

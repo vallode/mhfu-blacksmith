@@ -54,11 +54,18 @@ can stand in for them. On top:
   the disc at any emulation speed. A disc that has had one and then has
   none for 8 s takes its session for lost and joins again (in the
   village with no quest taken). A control connection is dropped after 3
-  minutes with nothing from it (1 minute in a Gathering Hall's group; 10
-  seconds, with its relay sockets silent too, in the first minute after its
-  party goes out on a quest, as the others' games wait on the loading screen
+  minutes with nothing from it (1 minute in a Gathering Hall's group, 90
+  seconds while it's out on a quest, as discs keep a silent hunter in the
+  party for 60 (`net-patience.ts`); 10
+  seconds, with its relay sockets silent too, for the first minute after its
+  party goes out on a quest, or until one of its games has sent its hunter's
+  place for 3 seconds on end if that's sooner, which is the quest begun, as the others' games wait on the loading screen
   for a hunter who's gone until the server says so),
-  counting only what comes in: PPSSPP pings every 2 s even with the game
+  counting only what comes in. The kernel's keepalive (`KEEP_ALIVE`) waits
+  4 minutes, past them all. A dead relay socket whose player is still logged
+  in has no limit in the hub: the keepalive ends it, or TCP's own retries if
+  something was being sent to it.
+  PPSSPP pings every 2 s even with the game
   paused, but Android freezes the app soon after it leaves the screen; a
   frozen player's ghost goes from the others' villages after 4 s without
   states all the same. A login on a MAC whose older login has said nothing

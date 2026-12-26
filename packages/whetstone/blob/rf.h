@@ -583,6 +583,8 @@ __attribute__((weak)) u32 rf_weapon_rite_open(void);
  */
 __attribute__((weak)) u32 rf_photo_on(void);
 __attribute__((weak)) u32 rf_photo_held(void);
+/* Whether photo mode's Hunter is Hidden. */
+__attribute__((weak)) u32 rf_photo_hides_hunter(void);
 static inline int rf_photo_holds(void) { return rf_photo_held && rf_photo_held(); }
 /*
  * The endless hunts (endless.c), when it's in the blob (weak: 0 otherwise).
@@ -1203,8 +1205,8 @@ void rf_on(u32 hook, rf_hook_fn fn);
 void rf_on_hit_taken(rf_hook_fn fn);
 /*
  * A reader of the hits RF_HOOK_HIT doesn't get online: those on a monster another console runs, every
- * hunter's. It gets a `struct rf_hit` too, `damage` worked out as that console does and `added` 0 (what
- * only that console knows). It only reads: the monster's damage and health are the other console's.
+ * hunter's. It gets a `struct rf_hit` too, `damage` worked out as that console does and `added` an open
+ * wound's extra (wounds.c) alone: the rest only that console knows. It only reads: the monster's damage and health are the other console's.
  */
 void rf_on_hit_elsewhere(rf_hook_fn fn);
 

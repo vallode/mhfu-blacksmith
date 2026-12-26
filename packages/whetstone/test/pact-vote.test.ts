@@ -27,6 +27,7 @@ import {
   PRINTED,
   QUEST,
   REWARD_BOX,
+  TABLES,
   setPartBreaks,
   closeWindow,
   offers,
@@ -347,6 +348,7 @@ test("online, the game isn't stopped while a hunter on the quest is out of the v
   d.q.frame();
   assert.equal(d.q.cpu.u32(QUEST + 0x10), 79990);
   assert.deepEqual(d.q.pauses, []);
+  d.q.cpu.setU32(QUEST + 0x10, 79600);
   // The third joins the vote: now the party stops.
   d.state(Phase.Voting, {
     host: 1,
@@ -792,8 +794,8 @@ const HIT = 0x285;
 const soullink = (o: { penalty: string }) => o.penalty === "Soullink: party shares health";
 
 /** Online with Soullink decided: the hunter at 100 health, its socket's SOULs from the seal on. */
-function souled() {
-  for (let n = 1; n < 400; n++) {
+function souled(from = 1) {
+  for (let n = from; n < 400; n++) {
     const d = online();
     begin(d, n);
     assert.ok(d.sent[0]!.kinds & PARTY, "a disc with Soullink's talk says so");
@@ -809,7 +811,7 @@ function souled() {
     d.state(Phase.Decided, { kinds: d.sent[0]!.kinds, taken: 1 << k });
     d.q.frame();
     closeWindow(d.q);
-    return d;
+    return { ...d, n, card: list[k]! };
   }
   throw new Error("Soullink never offered");
 }
@@ -971,6 +973,58 @@ test("Soullink online: no word from the server for long, and the pact isn't held
   d.q.complete();
   d.q.frame();
   assert.equal(d.q.cpu.u16(saved("pact_marks")), 0, "no marks for a pact not held");
+});
+
+test("Soullink online: a pact not held takes back the zenny or the draws it paid, and a faint's share", () => {
+  const seen = { zenny: 0, draws: 0 };
+  for (let from = 1; from < 400 && (!seen.zenny || !seen.draws); from++) {
+    const d = souled(from);
+    from = d.n;
+    if (/^Zenny/.test(d.card.reward)) {
+      assert.ok(d.q.cpu.u32(QUEST + 0x14) > 900, "paid at the seal");
+      if (!seen.zenny++) {
+        // One faint meanwhile: the reward down by its penalty.
+        d.q.cpu.setU32(QUEST + 0x14, d.q.cpu.u32(QUEST + 0x14) - d.q.cpu.u32(QUEST + 0x18));
+      }
+    } else if (/^Quest rewards/.test(d.card.reward)) {
+      assert.ok(d.q.cpu.u8(TABLES + 3) > 3, "added at the seal");
+      seen.draws++;
+    } else continue;
+    for (let k = 0; k < 300 + 600 + 5; k++) d.q.frame();
+    const near = (a: number, b: number) => assert.ok(Math.abs(a - b) <= 1, `${a}z, not ${b}z`);
+    near(d.q.cpu.u32(QUEST + 0x18), 300);
+    assert.ok(d.q.cpu.u32(QUEST + 0x18) >= 300, "three faints still take all of it");
+    near(d.q.cpu.u32(QUEST + 0x14), /^Zenny/.test(d.card.reward) && seen.zenny === 1 ? 600 : 900);
+    assert.equal(d.q.cpu.u8(TABLES + 3), 3);
+  }
+  assert.ok(seen.zenny && seen.draws);
+});
+
+test("online, a Time limit sealed after another hunter's isn't cut from their cut clock again", () => {
+  const TIME = QUEST + 0x10;
+  for (let n = 1; ; n++) {
+    assert.ok(n < 400, "Time limit never offered");
+    const d = online();
+    begin(d, n);
+    d.q.cpu.setU32(HEADER + 0x5c, 90_000); // 50 minutes, 30 ticks a second
+    const kinds = d.sent[0]!.kinds;
+    const seed = Math.imul(n, 0x9e3779b1) >>> 0 || 1;
+    d.state(Phase.Voting, { kinds, seed });
+    d.q.frame();
+    const k = offers(d.q.frame()).findIndex((o) => /^Time limit: 1[67]/.test(o.penalty));
+    if (k < 0) continue;
+    // This hunter isn't stopped (one on the quest is out of the vote): the host's cut clock comes in first.
+    hunters(d.q, 3);
+    d.q.frame();
+    d.q.cpu.setU32(TIME, 29_900);
+    d.q.frame();
+    d.state(Phase.Decided, { kinds, taken: 1 << k });
+    d.q.frame();
+    closeWindow(d.q);
+    assert.ok(d.q.cpu.u32(TIME) > 29_000, `${d.q.cpu.u32(TIME)} ticks left`);
+    assert.equal(d.q.cpu.u32(HEADER + 0x5c), 30_000, "and the limit is the third");
+    return;
+  }
 });
 
 test("Soullink online: a lost faint is asked for again though the server goes quiet", () => {

@@ -18,7 +18,9 @@
  * The game's other copies of the pouch (the save's P, the hunter's H, the
  * stash S) keep their 24. Slots 24 on live only here, which the save keeps:
  * departure and the quest's end copy the first 24 between P and W, and the
- * rest stay as they are. A quest that hands out a pouch of its own stashes
+ * rest stay as they are. An abandoned quest gives the departure's first 24 back
+ * from the hunter's copy (rf_pouch_restore), so slots 24 on are kept from the
+ * quest's start and given back with them. A quest that hands out a pouch of its own stashes
  * P in S (the game's test is rf_pouch_stashing) and gives it back at its
  * end; this stashes slots 24 on with it, and gives them back once game_task
  * has gone.
@@ -38,9 +40,10 @@
  * number across pages (Items' Exchange, Combine's first ingredient), which a
  * moving window would give to another slot. What a shop sells, the town gives
  * or the Item Box's Take Out takes goes where the pouch has it or room:
- * lobby_task's calls to the game's room, has_free, (in the item panels)
- * count and Take Out's box slot check move the window to the item's slot,
- * or a free one, first. The game's sort of the pouch (SELECT on a list) sorts
+ * lobby_task's calls to the game's room and has_free, and Take Out's box
+ * slot check, move the window to the pouch's first slot with the item, or
+ * its first free one, before the game's own search of P. The game's sort of
+ * the pouch (SELECT on a list) sorts
  * every slot: lobby_task's and the EBOOT's calls to it sort them all first.
  * A count the town makes with the box's after it (the item panels' "Amount",
  * the smithy's materials, which `creatable` and Improve's check count, and a
@@ -85,6 +88,11 @@ extern const u8 rf_pouch_sort[];
  * first stack of it (count, then add), and the rest from the box. Its calls come through hook 8.
  */
 extern const u8 rf_pouch_spend[];
+/*
+ * The game's copy of the hunter's slots, as they left with them, back to P: only an abandoned
+ * quest's ending calls it, and through hook 8.
+ */
+extern const u8 rf_pouch_restore[];
 /* The game's: nonzero when the quest starting hands out a pouch of its own. */
 u32 rf_pouch_stashing(void);
 
@@ -98,6 +106,8 @@ void sceKernelIcacheInvalidateAll(void);
 
 static u16 stash[RF_POUCH_MAX - POUCH_SLOTS][2];
 static u8 stashed; /* slots 24 on are in `stash` until game_task goes */
+static u16 departed[RF_POUCH_MAX - POUCH_SLOTS][2]; /* slots 24 on as the quest began */
+static u8 departed_slots;                           /* the pouch's slots then, 0 for none kept */
 static u8 checked; /* this quest's stash test is done */
 static u8 *save_at;
 static u8 off;        /* the town's window: W's first slot that P holds (and the save's copy) */
@@ -393,21 +403,17 @@ static void resized(void) {
   had = (u8)n;
 }
 
-/* The slot holding `item` (0: an empty one), the window's first; or -1. */
+/* The pouch's first slot holding `item` (0: an empty one), or -1. */
 static s32 find(u32 item) {
-  const u16(*w)[2] = live(), (*p)[2] = saved();
-  for (u32 k = 0; k < POUCH_SLOTS; k++) {
-    if (p[k][0] == item) return (s32)(off + k);
-  }
   for (u32 k = 0; k < slots(); k++) {
-    if ((k < off || k >= off + POUCH_SLOTS) && w[k][0] == item) return (s32)k;
+    if (town_slot(k)[0] == item) return (s32)k;
   }
   return -1;
 }
 
 /*
- * Moves the window to where `item` is, or failing that to a free slot (`item` 0: only
- * that), unless it's in the window already: what the town asks about it (a shop's
+ * Moves the window to the pouch's first slot with `item` in it (0: the first free
+ * one), unless it's in the window already: what the town asks about it (a shop's
  * room, then its buy) sees all the slots.
  */
 static void seek(u32 item) {
@@ -450,10 +456,43 @@ static void unstash_extra(void) {
   stashed = 0;
 }
 
+/*
+ * Slots 24 on as they are, to give back if the quest is abandoned: on its first frame, and
+ * again after a pact takes from the pouch (pact-keep.c), as the game's copy of the first 24
+ * is changed too.
+ */
+void rf_pouch_keep(void) {
+  u16(*w)[2] = live();
+  departed_slots = (u8)slots();
+  for (u32 k = POUCH_SLOTS; k < departed_slots; k++) {
+    departed[k - POUCH_SLOTS][0] = w[k][0], departed[k - POUCH_SLOTS][1] = w[k][1];
+  }
+}
+
+/*
+ * Whether slots 24 on still hold that: a pact takes from the pouch only where nothing has been
+ * used, found or moved since (pact-quest.c's pouches_agree), so what it keeps is what left.
+ */
+int rf_pouch_unchanged(void) {
+  u16(*w)[2] = live();
+  for (u32 k = POUCH_SLOTS; k < departed_slots; k++) {
+    if (departed[k - POUCH_SLOTS][0] != w[k][0] || departed[k - POUCH_SLOTS][1] != w[k][1]) return 0;
+  }
+  return 1;
+}
+
+/* Abandoned: the game gives back its 24 slots as they left, and so do these. */
+static void give_back(void) {
+  u16(*w)[2] = live();
+  for (u32 k = POUCH_SLOTS; k < departed_slots; k++) {
+    w[k][0] = departed[k - POUCH_SLOTS][0], w[k][1] = departed[k - POUCH_SLOTS][1];
+  }
+}
+
 static void load(u8 *arg) {
   const struct rf_load *l = (const struct rf_load *)arg;
   if (off) shift(0);
-  if (l->phase == RF_LOAD_DEPART) checked = 0;
+  if (l->phase == RF_LOAD_DEPART) checked = departed_slots = 0;
   /* game_task's code may be new from the disc, with the game's bounds. */
   if (l->phase != RF_LOAD_ACCEPT) {
     quest_at = 0;
@@ -466,7 +505,10 @@ static void frame(u8 *hud) {
   quest_bounds();
   if (checked) return;
   checked = 1;
+  /* A quest with its own pouch has its own way back (stash_extra). */
+  departed_slots = 0;
   if (rf_pouch_stashing()) stash_extra();
+  else rf_pouch_keep();
 }
 
 /* The pouch list's page header: notes its page, and counts the window's in. */
@@ -493,6 +535,10 @@ static void header(u8 *arg) {
   }
   if (m->game == rf_pouch_free) {
     seek(0);
+    return;
+  }
+  if (m->game == rf_pouch_restore) {
+    give_back();
     return;
   }
   if (m->game == rf_pouch_sort) {
@@ -572,6 +618,7 @@ void rf_pouch_slots_init(u32 reason, u8 *save) {
   (void)reason;
   stashed = 0;
   checked = 0;
+  departed_slots = 0;
   save_at = save;
   shown = roaming = 0;
   prev = eaten = 0;

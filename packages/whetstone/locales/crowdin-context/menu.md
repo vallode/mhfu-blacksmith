@@ -16,14 +16,14 @@ Strict PSP HUD rules (enforced automatically on every PR):
 - **`colour-blind.o`** (5 strings): START → Whetstone setting label (NAME_ROOM=24: max 20 cols, 23 UTF-8 bytes). · START → Whetstone help box (max 28 cols × 6 lines). · Whetstone setting value between ◀ ▶ arrows (max 9 cols, 1 line).
 - **`damage.o`** (10 strings): START → Whetstone setting label (NAME_ROOM=24: max 20 cols, 23 UTF-8 bytes). · START → Whetstone help box (max 28 cols × 6 lines). · Whetstone setting value between ◀ ▶ arrows (max 9 cols, 1 line).
 - **`frames60.o`** (4 strings): START → Whetstone setting label (NAME_ROOM=24: max 20 cols, 23 UTF-8 bytes). · START → Whetstone help box (max 28 cols × 6 lines). · Whetstone setting value between ◀ ▶ arrows (max 9 cols, 1 line).
-- **`hall-marks.o`** (4 strings): Gathering Hall server error box (max 42 cols × 4 lines). · Gathering Hall player counter label (max 20 cols, 1 line).
+- **`hall-marks.o`** (5 strings): Gathering Hall server error box (max 42 cols × 4 lines). · Gathering Hall player counter label (max 20 cols, 1 line).
 - **`helmet.o`** (4 strings): START → Whetstone setting label (NAME_ROOM=24: max 20 cols, 23 UTF-8 bytes). · START → Whetstone help box (max 28 cols × 6 lines). · Whetstone setting value between ◀ ▶ arrows (max 9 cols, 1 line).
 - **`hitboxes.o`** (4 strings): START → Whetstone setting label (NAME_ROOM=24: max 20 cols, 23 UTF-8 bytes). · START → Whetstone help box (max 28 cols × 6 lines). · Whetstone setting value between ◀ ▶ arrows (max 9 cols, 1 line).
 - **`horn-songs.o`** (48 strings): Hunting Horn song name in HUD overlay (max 24 cols, 1 line). · START → Whetstone help box (max 28 cols × 6 lines). · Whetstone setting value between ◀ ▶ arrows (max 9 cols, 1 line). · HUD / menu coloured heading (max 20 cols, 1 line).
 - **`intro.o`** (14 strings): Welcome / update window line (max 60 cols, 1 line).
 - **`last-played.o`** (1 strings): Single-line UI text in last-played.o (max 17 cols, 1 line).
 - **`light-sensitivity.o`** (4 strings): START → Whetstone setting label (NAME_ROOM=24: max 20 cols, 23 UTF-8 bytes). · START → Whetstone help box (max 28 cols × 6 lines). · Whetstone setting value between ◀ ▶ arrows (max 9 cols, 1 line).
-- **`link.o`** (25 strings): Single-line UI text in link.o (max 21 cols, 1 line). · Single-line UI text in link.o (max 10 cols, 1 line). · Single-line UI text in link.o (max 12 cols, 1 line). · Single-line UI text in link.o (max 23 cols, 1 line).
+- **`link.o`** (26 strings): Single-line UI text in link.o (max 21 cols, 1 line). · Single-line UI text in link.o (max 10 cols, 1 line). · Single-line UI text in link.o (max 12 cols, 1 line). · Single-line UI text in link.o (max 23 cols, 1 line).
 - **`lost-stamina.o`** (4 strings): START → Whetstone setting label (NAME_ROOM=24: max 20 cols, 23 UTF-8 bytes). · START → Whetstone help box (max 28 cols × 6 lines). · Whetstone setting value between ◀ ▶ arrows (max 9 cols, 1 line).
 - **`menu.o`** (9 strings): START menu help bar line (max 34 cols, 1 line). · Whetstone settings tab title, centered between L and R (max 18 cols, 1 line).
 - **`mitigation.o`** (1 strings): Single-line UI text in mitigation.o (max 13 cols, 1 line).

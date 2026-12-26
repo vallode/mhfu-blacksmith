@@ -339,7 +339,7 @@ staggered and tripped" by wounds bursting.
   hits never open one, and a monster has one wound at a time: another part's
   flinches meanwhile still count towards its own. None opens while a burst
   still bleeds (18 frames): the next flinch after opens it.
-- **While it's open** the hunter's hits on that part do 15% more. Like the
+- **While it's open** hunters' hits on that part do 15% more. Like the
   burst, that extra brings no flinch closer.
 - **It bursts** at the wounded part's next flinch: the monster takes that
   part's flinch threshold more. The burst adds no flinch, trip or
@@ -365,10 +365,11 @@ staggered and tripped" by wounds bursting.
 - Only large monsters with a flinch counter for each part (mode 8 or 9
   below), parts 0 to 7. Monsters with one counter for the whole body (small
   monsters, some large ones) aren't wounded.
-- With other hunters, only the hunter whose hit was the last on the part
-  adds the burst's damage, so it isn't counted once per player. Only another
-  hunter's hit takes the last hit from this one: a Felyne Comrade's, a
-  monster's or one with no attacker leaves it as it was. Hunters and
+- With other hunters, the console that runs the monster adds the burst and
+  the open wound's extra, for every hunter's hits: it's the only one whose
+  hits reach the monster's health ([The code
+  loader](code-loader.md), "A hit on a monster another console runs"). A
+  part only Felyne Comrades or monsters have hit bursts for nothing. Hunters and
   Comrades are told apart as Cat Overboard does (the unit's kind `+0x1E9` 0,
   and its type `+0x1E8` 12 for a Comrade).
 
@@ -391,11 +392,10 @@ What it reads (EU addresses; `mhfu-extract`'s `src/monsters/hitzones.ts` describ
   between. That's the threshold, so it scales as the thresholds do (G
   rank's multiplier, the species' marked parts); the heal time is read from
   it too, as the wound opens.
-- Whose hit was last on a part, where its hunter stood, and the open
-  wound's extra come from the hit hook (hook 7, the same site damage
+- Whether a hunter hit a part, where they stood, and the open wound's
+  extra come from the hit hook (hook 7, the same site damage
   numbers use: `mods.ts` installs it for either). The extra is 15% of the
-  hit's damage before defense (the hook's `damage`), only for this game's
-  own hunter: each player's game adds their own.
+  hit's damage before defense (the hook's `damage`).
 
 **The marks.** A wound is drawn into the monster's hide. It isn't text, an
 icon or a glow.

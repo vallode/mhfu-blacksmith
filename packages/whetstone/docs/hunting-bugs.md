@@ -74,6 +74,7 @@ menus:
     pnpm --filter whetstone hunt party late
     pnpm --filter whetstone hunt party bad-link
     pnpm --filter whetstone hunt party dropout --seed 1
+    pnpm --filter whetstone hunt party silence --seed 1
     pnpm --filter whetstone hunt party pact
     pnpm --filter whetstone hunt party wide-area
     pnpm --filter whetstone hunt party village-gone
@@ -109,6 +110,12 @@ still come up, both reach net 4 and count each other by their ghost boxes'
 peer slots. A failed case doesn't stop the rest: circle clears whatever dialog
 it left, both go offline for the next, and one error at the end names every
 failed case with the net states seen.
+
+`silence` holds back one hunter's connections in a quest, the last guest's or,
+with an even seed, the host's, by a proxy between the games and the server
+(`party/weather.ts`). After 45 s of it every game must still show the others
+where they stand; then the quest ends with that hunter quiet, and the rest must
+be home within 60 s.
 
 The judge can't see a model drawn badly from the right file, nor a missing one
 whose files are loaded; look at the pictures for those.

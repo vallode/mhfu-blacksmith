@@ -280,8 +280,9 @@ Where the equipment comes from:
 
 - The identity's equipment is kept in `rf_ghost_box.gear`, 72 bytes a peer: the
   weapon, then the five armor slots, 12 bytes each: present (1), kind, id
-  (u16) and the decorations. The kinds are 0 plate, 1 gauntlets, 2 waist, 3
-  leggings, 4 helmet, 5 a Blademaster's weapon and 6 a Gunner's. A weapon that is
+  (u16) and the decorations. The slots are legs, head, chest, arms and waist,
+  whose kinds are 0 to 4 in that order; a weapon's is 5 for a Blademaster's
+  and 6 for a Gunner's. A weapon that is
   present says the identity has come: every hunter has one.
 - A slot that is empty, or whose piece has no model on the disc, is drawn as
   the bare hunter's clothes: the hairstyle for a missing helmet, and the
@@ -295,7 +296,8 @@ Where the equipment comes from:
   - from byte 8, a sex (male, female), 8 u16 file numbers: the hairstyle a
     hunter without a helmet has, the face, the skin's textures, and the
     clothes in place of a missing plate, gauntlets, waist and leggings;
-  - from byte 40, a kind (0 to 6), two words: how many pieces it has, and
+  - from byte 40, a kind of the table's own (0 plate, 1 gauntlets, 2 waist,
+    3 leggings, 4 helmet, then the weapons' 5 and 6), two words: how many pieces it has, and
     the offset of their files, four bytes a piece: for armor a u16 pair
     (male, female), for weapons a u16 and the weapon's type as a byte (the
     game's own number, 0 great sword to 10 bow);

@@ -904,6 +904,10 @@ static void go_down(u32 why) {
 
 /* The net goes down by itself: REFUSED waits for the player, FAILED tries again later. */
 static void give_up(u32 why) {
+  if (!rf_ghost_box.want) {
+    go_down(FINE); /* turned off meanwhile: nothing to try again */
+    return;
+  }
   go_down(why);
   if (why == BAD_SERVER) {
     rf_ghost_box.want = 0; /* set again while it goes down, it comes up again once down */
@@ -920,11 +924,10 @@ static void retry_now(void) {
   retry_after = RETRY_FIRST;
 }
 
-/* Back up again at once, connecting: the group went between the scan and the join. */
+/* Back up again at once, connecting (if it's still on): the group went between the scan and the join. */
 static void reconnect(void) {
   go_down(FINE);
   connect_next = 1;
-  rf_ghost_box.want = 1;
 }
 
 static void join_over(u32 then) {
@@ -1161,11 +1164,11 @@ static void network(u32 town) {
 static const char *values[] = {"OFF", "ON"};
 #define HELP_OFF "Other Whetstone hunters\nrun around the village.\nNeeds PPSSPP's ad hoc\nserver adhoc.vallode.com.\nFind hunters on Discord:\nwhetstone.vallode.com/link"
 static const char *const help_off = HELP_OFF;
-static const char *const help_bad = "PPSSPP's ad hoc server\nisn't Whetstone's. Close\nthe game, then in PPSSPP's\nNetworking settings set it\nto adhoc.vallode.com and\npacket relay to Yes.";
+static const char *const help_bad = "PPSSPP's ad hoc server\nisn't Whetstone's. Close\nthe game. In PPSSPP's (or\nthe game's) Networking set\nadhoc.vallode.com and\npacket relay to Yes.";
 static const char *const help_wait = "Joins in the village, with\nno quest taken.";
 static const char *const help_quest = "Off during a quest, so\nPPSSPP can fast-forward.\nJoins again back in the\nvillage.";
-static const char *const help_failed = "Couldn't connect; retrying\nby itself. In PPSSPP, turn\nnetworking on and set the\nserver: adhoc.vallode.com.\nWith the game closed, set\npacket relay to Yes.";
-static const char *const help_relay = "No answer by relay. Close\nthe game, then in PPSSPP's\nNetworking settings set\nserver-provided packet\nrelay to Yes. If it is,\nport 27313 is blocked.";
+static const char *const help_failed = "Couldn't connect; retrying\nby itself. With the game\nclosed, set in PPSSPP's or\nthe game's Networking: on,\nadhoc.vallode.com and\npacket relay Yes.";
+static const char *const help_relay = "No answer by relay. Close\nthe game. In PPSSPP's (or\nthe game's) Networking set\nserver-provided packet\nrelay to Yes. If it is,\nport 27313 is blocked.";
 /* While it's on: the others online, and those where the local hunter is. */
 static char help_on[192];
 static char *copy_str(char *p, const char *s) {
@@ -1192,10 +1195,11 @@ static void count_help(void) {
   p = copy_str(p, "\n\nHunters in the school or\non a quest are hidden.");
   *p = 0;
 }
-/* ppsspp-setup.c's: PPSSPP's settings, which it offers to write. */
+/* ppsspp-setup.c's: PPSSPP's settings, which it writes. */
 u32 rf_setup_no_network(void);
 const char *rf_setup_offer(void);
 void rf_setup_again(void);
+void rf_setup_village(void);
 void rf_setup_init(void);
 static u32 get_on(void);
 static void set_on(u32 choice) {
@@ -2181,7 +2185,7 @@ static void town(u8 *table) {
     settle = SETTLE;
   }
   if (settle) {
-    settle--;
+    if (!--settle) rf_setup_village();
     return;
   }
   for (u32 k = 0; k < PEERS && !frozen; k++) {
@@ -2254,6 +2258,7 @@ static void tag(u8 *arg) {
     return;
   }
   if (m->game == rf_ghost_savedata_init) {
+    rf_setup_village();
     if (defer_dialog(m->args[0], &pending_savedata)) {
       m->handled = 1;
       m->result = 0;
