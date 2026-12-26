@@ -48,7 +48,14 @@ server going online, offline and dropping.
     pnpm --filter whetstone exec tsx scripts/hunt/online.ts <prepared folder> <seed> [seconds] [hunters]
 
 It never leaves 127.0.0.1, and packets keep the wall clock's time, so its
-failures can't be replayed exactly.
+failures can't be replayed exactly. Nothing may talk to another machine either:
+every process's sockets are checked every 5 emulated seconds, and at once after
+each launch or server start, those checks being real time the games stand still
+for. The hunt's log ends by saying how many real seconds its emulated ones took.
+
+It takes the hunt lock first, picks a loopback address nothing else serves on
+(waiting while none is free), and holds its ports while the server is down on
+purpose, so it runs beside other sessions.
 
 ## Parties
 
@@ -62,6 +69,9 @@ menus:
     pnpm --filter whetstone hunt party bad-link
     pnpm --filter whetstone hunt party dropout --seed 1
     pnpm --filter whetstone hunt party pact
+    pnpm --filter whetstone hunt party wide-area
+    pnpm --filter whetstone hunt party village-gone
+    pnpm --filter whetstone hunt party join-race
     pnpm --filter whetstone hunt party layered-armor --whetstone <folder>
 
 A test takes about four minutes. After each part it checks that all four games
@@ -76,6 +86,16 @@ A test is written in named steps (`member.ts`): `joinHall`, `equip`, `wearLook`,
 stops the test by name when it never does. Two shortcuts skip what isn't being
 tested: hunters are put in front of desks, and the box and the looks are written
 into the save before the hall.
+
+`join-race` needs only the two hunters its `hunters` says and never enters a
+hall: it forces a timing a random hunt found only by luck, one hunter leaving
+the group exactly as another joins it in the village. Each case waits for the
+join to reach a state — scanning, or in its connect dialog — then takes the
+only other hunter offline for 30 s, or offline and back on; the join must
+still come up, both reach net 4 and count each other by their ghost boxes'
+peer slots. A failed case doesn't stop the rest: circle clears whatever dialog
+it left, both go offline for the next, and one error at the end names every
+failed case with the net states seen.
 
 The judge can't see a model drawn badly from the right file, nor a missing one
 whose files are loaded; look at the pictures for those.

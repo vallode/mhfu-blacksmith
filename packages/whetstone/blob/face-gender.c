@@ -157,15 +157,15 @@ static u32 misfits(const u8 *q, u32 sex) {
   return n;
 }
 
-static const char face_help[] = "Select the face you would like\nto change to.";
-static const char gender_help[] = "Select the gender you would like\nto change to.";
-static const char voice_help[] = "Select the voice you would like\nto change to.";
-static const char same_face[] = "That's the face you have now.";
-static const char same_gender[] = "That's your gender now.";
-static const char same_voice[] = "That's the voice you have now.";
-static const char changing[] = "Changing...";
-static const char busy[] = "Your hunter can't change now.\nTry again in a moment.";
-static const char changed[] = "Enjoy your new look!";
+static const char *const face_help = "Select the face you would like\nto change to.";
+static const char *const gender_help = "Select the gender you would like\nto change to.";
+static const char *const voice_help = "Select the voice you would like\nto change to.";
+static const char *const same_face = "That's the face you have now.";
+static const char *const same_gender = "That's your gender now.";
+static const char *const same_voice = "That's the voice you have now.";
+static const char *const changing = "Changing...";
+static const char *const busy = "Your hunter can't change now.\nTry again in a moment.";
+static const char *const changed = "Enjoy your new look!";
 static char misfit_line[96];
 static char changed_line[96];
 
@@ -197,9 +197,9 @@ static const char *help(u8 *q) {
 
 /* --- Change Name: the game's keyboard in place of a list. --- */
 
-static const char name_help[] = "Enter your new name.";
-static const char bad_name[] = "That name can't be used.";
-static const char renamed[] = "Your name has been changed.";
+static const char *const name_help = "Enter your new name.";
+static const char *const bad_name = "That name can't be used.";
+static const char *const renamed = "Your name has been changed.";
 static u16 name_title[16], name_text[NAME_CHARS + 1], name_out[NAME_CHARS + 1];
 
 static void write_name(u8 *at) {
@@ -431,15 +431,12 @@ static void draw(u8 *q) {
 }
 
 static const char *const labels[] = {"Change Face", "Change Gender", "Change Voice", "Change Name"};
-static const char face_row_help[] =
-    "Change your face. Your hairstyle,\nclothes and voice stay the same.";
-static const char gender_row_help[] =
-    "Change your gender. Armor only the\nother gender can wear goes back\nto your Item Box.";
-static const char voice_row_help[] =
-    "Change your voice. Your look\nstays the same.";
-static const char name_row_help[] =
-    "Change your name, on your Guild\nCard too. Cards you've given out\nkeep the old one.";
-static const char *const row_helps[] = {face_row_help, gender_row_help, voice_row_help, name_row_help};
+static const char *const row_helps[] = {
+    "Change your face. Your hairstyle,\nclothes and voice stay the same.",
+    "Change your gender. Armor only the\nother gender can wear goes back\nto your Item Box.",
+    "Change your voice. Your look\nstays the same.",
+    "Change your name, on your Guild\nCard too. Cards you've given out\nkeep the old one.",
+};
 
 static int ours(const u8 *q) {
   return q[PAGE_OPEN] == 1 && q[PAGE] == PAGE_HAIR_CLOTHES && q[ROWS] == ROW_COUNT &&

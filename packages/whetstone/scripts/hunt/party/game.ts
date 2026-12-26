@@ -7,6 +7,7 @@ import { isPointer } from "../world.js";
 
 /** The save struct (the players table) and what's in it. */
 export const SAVE = 0x09999c60;
+const HUD = 0x089cbbec; // the global holding the HUD
 export const OWN = SAVE + 0x28; // u8: which record is the local hunter's
 const RECORDS = 0x30;
 const RECORD = 0x8c;
@@ -18,6 +19,8 @@ export const CHARACTER_SEX = 0x13;
 export const CHARACTER_GEAR = 0x20;
 export const BOX = SAVE + 0x548; // the equipment box: SLOT bytes each
 export const HUNTER_ID = SAVE + 0x679a0;
+/** The item pouch a quest starts from: item and count, u16 each. */
+export const POUCH = SAVE + 0x43c8;
 /** An equipment slot: present, kind, id (u16), decorations. */
 export const SLOT = 12;
 /** The weapon, then the armor in the save's order. */
@@ -110,6 +113,27 @@ export async function ownUnit(psp: Psp): Promise<number> {
   const own = (await psp.read(OWN, 1))[0]!;
   const at = (await units(psp))[own] ?? 0;
   return isPointer(at) ? at : 0;
+}
+
+/** The address of this game's unit for the hunter with this ID (8 bytes), or 0. */
+export async function unitOf(psp: Psp, id: Buffer): Promise<number> {
+  const save = await psp.read(SAVE, RECORDS + HUNTERS * RECORD);
+  const all = await units(psp);
+  for (let k = 0; k < HUNTERS; k++) {
+    const at = RECORDS + k * RECORD + RECORD_ID;
+    if (save.subarray(at, at + id.length).equals(id)) return isPointer(all[k] ?? 0) ? all[k]! : 0;
+  }
+  return 0;
+}
+
+/** The lines the HUD's notices last showed or have yet to: a ring of 20, 36 bytes each. */
+export async function notices(psp: Psp): Promise<number[]> {
+  const hud = await psp.u32(HUD);
+  if (!isPointer(hud)) return [];
+  const ring = await psp.read(hud + 0xe28, 20 * 36);
+  return Array.from({ length: 20 }, (_, k) => k * 36)
+    .filter((at) => ring[at + 0x1a] === 0) // plain lines: not an item's or a player's
+    .map((at) => ring.readUInt16LE(at + 0x1c));
 }
 
 /** The town object: 0 while there's none. */

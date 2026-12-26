@@ -825,6 +825,7 @@ static u8 souled;
 static void soul_forget(void);
 static void soul_seal(u32 p);
 static void soul_frame(u8 *hunter);
+static void soul_over(u8 *hunter);
 /* Bit n: item n is the quest's (tie_quest), so its item rewards lean to it. */
 #define TIED_ITEMS 2048
 static u32 tied[TIED_ITEMS / 32];

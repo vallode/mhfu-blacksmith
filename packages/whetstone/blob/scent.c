@@ -38,10 +38,7 @@ extern const u8 rf_scent_hunter[];   /* the game's (list, index) -> hunter or 0 
 
 #define CHUNK_SENSES 0x60 /* f32 range first */
 
-/* A hunter. */
-#define GROUP_DOWN 3 /* UNIT_ACTION_GROUP: fainted */
-#define HUNTER_FLAGS 0x111c
-#define HIDDEN 0x200 /* the game has monsters forget them */
+#define HIDDEN 0x200 /* PERSON_FLAGS: the game has monsters forget them */
 
 /* What the game adds when an unaware monster first sees a hunter. */
 #define AGGRO_SEEN 10000
@@ -122,7 +119,7 @@ static int smells(const u8 *m, u32 h) {
   const u8 *hunter = ((const u8 *(*)(u8 *, u32))rf_scent_hunter)(*rf_scent_hunters, h);
   if (!hunter || !(hunter[UNIT_FLAGS] & 1) || hunter[UNIT_ACTION_GROUP] == GROUP_DOWN) return 0;
   if (*(const u16 *)(hunter + UNIT_AREA) != *(const u16 *)(m + UNIT_AREA)) return 0;
-  if (*(const u32 *)(hunter + HUNTER_FLAGS) & HIDDEN) return 0;
+  if (*(const u32 *)(hunter + PERSON_FLAGS) & HIDDEN) return 0;
   return *(const float *)(m + DISTANCE + h * 4) <= *(const float *)senses;
 }
 

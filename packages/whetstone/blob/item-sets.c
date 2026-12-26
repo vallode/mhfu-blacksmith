@@ -624,7 +624,7 @@ static void swap_icons(char *s) {
     else if (s[3] == BACK_ICON) s[3] = CONFIRM_ICON;
   }
 }
-static const char empty_set[] = "~C10Empty~C00";
+static const char *const empty_set = "~C10Empty~C00";
 static const char text_format[] = "%s";
 
 /* `s`, cut to `columns` (a UTF-8 character a column), into `name`. */
@@ -677,7 +677,7 @@ static void draw(u8 *q) {
   rf_list_window(hud, LIST_X, top, LIST_W, PAGE, PAGE, page_names, title, cursor % PAGE);
   for (u32 k = 0; k < PAGE; k++) {
     if (count(page * PAGE + k)) continue;
-    print(printer, LIST_X + LIST_W - 8 - 5 * ADVANCE, (top + 0x19 + k * LINE), empty_set, 0);
+    print(printer, LIST_X + LIST_W - 8 - rf_columns(empty_set) * ADVANCE, (top + 0x19 + k * LINE), empty_set, 0);
   }
 
   /*
@@ -724,7 +724,7 @@ static void draw(u8 *q) {
   rf_draw_window(hud, &help_rect, text, ALPHA);
 }
 
-static const char label[] = "Item Sets";
+static const char *const label = "Item Sets";
 
 static void menu(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;

@@ -6,6 +6,7 @@
  * A Whetstone settings string is "WS" plus base64url JSON of the version and
  * every option that isn't its default (`options.ts`).
  */
+import { DEFAULT_LOCALE, LOCALE_INFO, LOCALES } from "./locale.js";
 import {
   coerceOption,
   decodePayload,
@@ -229,6 +230,24 @@ const OPTIONS = [
     ],
     type: { kind: "boolean" },
     default: true,
+  },
+  {
+    key: "mods.language",
+    section: "Language",
+    label: "In-game language",
+    help: "The language baked into Whetstone's menus, windows and custom quests on the patched disc. Untranslated strings fall back to English. On an EU disc, choosing Spanish also reads the game's own Spanish monster names and Bestiary notes.",
+    type: {
+      kind: "choice",
+      choices: LOCALES.map((code) => ({
+        value: code,
+        label: LOCALE_INFO[code].nativeName,
+        help:
+          code === "en"
+            ? "English text on every disc."
+            : `${LOCALE_INFO[code].englishName} community translation (untranslated lines fall back to English).`,
+      })),
+    },
+    default: DEFAULT_LOCALE,
   },
   {
     key: "mods.buttonIcons",
@@ -1184,6 +1203,22 @@ const OPTIONS = [
       ],
     },
     default: "ghosts",
+  },
+  {
+    key: "hunter.wideArea",
+    section: "Online",
+    label: "Wide Area shares more items",
+    help: "The Wide Area skill shares more of what you use with the hunters in your area, not only Potions, Herbs, Antidotes and the Power and Armor Seeds.",
+    points: [
+      "Mega Potion, First-Aid Med and Herbal Medicine: half the health at +1, all of it at +2",
+      "Cool Drink, Hot Drink and Immunizer: half the time at +1, all of it at +2",
+      "Antidote Herb and Herbal Medicine cure the others' poison too",
+      "Demondrug, Armorskin and their Mega ones at +2 only",
+      "Each hunter gets a share only if their own disc has this",
+    ],
+    enabledBy: "online.play",
+    type: { kind: "boolean" },
+    default: true,
   },
   {
     key: "online.marks",

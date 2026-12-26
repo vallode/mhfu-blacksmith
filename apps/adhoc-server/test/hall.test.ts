@@ -319,13 +319,13 @@ test("a version 2 scan lists every hall, the roster, and the beacon first", () =
   assert.deepEqual(roster(got), ["5:P1:0"]);
 });
 
-test("a version 1 scan is as it was: the groups there, then the beacon", () => {
+test("a version 1 scan lists no empty halls: the groups there, the village, then the beacon", () => {
   const hub = new Hub({ flushMs: 0 });
   player(hub, 1, "MHP2Q005");
   const got = scan(hub, "WHST00001");
   assert.deepEqual(
     scanEntries(got).map(([n]) => text(n)),
-    ["MHP2Q005", BEACON],
+    ["MHP2Q005", "POKKE", BEACON],
   );
 });
 

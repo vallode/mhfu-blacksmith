@@ -10,3 +10,4 @@ packages/mhfu-extract/vendor
 dist
 apps/mossie/src/generated
 .claude/worktrees
+packages/whetstone/locales/crowdin-qa.js

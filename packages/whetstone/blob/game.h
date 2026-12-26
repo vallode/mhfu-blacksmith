@@ -156,9 +156,11 @@
  * posture (take-off, landing)
  */
 #define UNIT_ACTION_GROUP 0x298
+#define GROUP_DOWN 3             /* a hunter fainted, until the cart has given the health back */
 #define UNIT_ACTION 0x299        /* u8: the action's ID */
 #define UNIT_AREA 0x29a          /* u16: its area, the stage ID: AREA_* out of a quest */
 #define UNIT_HP 0x2e4            /* s16: health */
+#define UNIT_ROLL 0x322          /* u16: its action's or move's random number, sent with it online */
 /* u16: the motion record + 1000; a hunter's lower body, then upper */
 #define UNIT_MOTION 0x324
 /* A hunter's motion, as the game's motion call (EU 0x088D5C34) sets it: the upper body's ID is
@@ -174,6 +176,7 @@
 #define HUNTER_MOTION_SPEED 0x69c
 #define UNIT_HP_RED 0x41c        /* s16: the red bar, which a heal raises with the health */
 #define UNIT_HP_MAX 0x41e        /* s16: the most health */
+#define PERSON_FLAGS 0x111c      /* u32, a hunter's and a Comrade's (not UNIT_FLAGS) */
 
 /*
  * A Felyne Comrade's unit. The moves it has learned are bits of a u32, set as it spawns (game_task
@@ -210,6 +213,11 @@ enum {
 #define HUNTER_STAMINA_MAX 0x62e    /* s16 */
 #define HUNTER_POUCH_SLOT 0x648     /* u16: the pouch slot in hand */
 #define HUNTER_TOOL 0x694           /* u16: the item in use */
+/* u16, quest frames left of each drink */
+#define HUNTER_COOL_TIME 0x624
+#define HUNTER_HOT_TIME 0x626
+#define HUNTER_IMMUNIZER_TIME 0x628
+#define HUNTER_DEFENSE_DOWN 0x110e  /* s16: its frames left */
 /* s16: what's left; a hit's wear takes some off (game_task's sharpen) */
 #define HUNTER_SHARPNESS 0x10f2
 

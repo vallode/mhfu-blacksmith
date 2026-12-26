@@ -32,7 +32,6 @@ extern const u8 rf_em_chunks[];  /* game_task's species table */
 #define AWARE_TIMER 0x4be  /* s16: frames it stays aware once it isn't engaged */
 #define CHUNK_AWARE 0x148  /* s16: the species' aware time */
 #define AGGRO_KEEP 9000    /* aggro at which it stays engaged */
-#define GROUP_DOWN 3       /* UNIT_ACTION_GROUP: a hunter fainted */
 
 /* Quest frames (30 a second) a monster stays after the hunter who played. */
 #define FLUTE_HOLD 300

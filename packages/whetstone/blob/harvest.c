@@ -210,11 +210,11 @@ static u32 frames, last_frame;  /* the pad hook's count, and the last frame the 
 /* The game's print queues its text and draws it later, so each line keeps its own buffer. */
 static char names[SHOWN][56], counts[SHOWN][16], more_line[32], full_line[48];
 
-static const char prompt[] = "Harvest All to Item Box";
-static const char card_title[] = "Harvested";
+static const char *const prompt = "Harvest All to Item Box";
+static const char *const card_title = "Harvested";
 static const char text_format[] = "%s";
-static const char close_text[] = "~B01 :Close";
-static const char none_text[] = "Nothing fit in the Item Box.";
+static const char *const close_text = "~B01 :Close";
+static const char *const none_text = "Nothing fit in the Item Box.";
 
 /* `s` up to `n` columns and what fits `out`, in whole UTF-8 characters. */
 static const char *cut(char *out, u32 size, const char *s, u32 n) {
