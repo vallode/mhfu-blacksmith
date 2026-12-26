@@ -34,6 +34,8 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { RELEASES } from "whetstone/src/releases.ts";
+import { LOCALES } from "whetstone/src/locale.ts";
+import { loadLocaleBundle } from "whetstone/src/locale-fs.ts";
 import { shimmed } from "./bundle.ts";
 import { escape } from "./html.ts";
 import { pactsHtml } from "./pacts.ts";
@@ -333,6 +335,15 @@ copyFileSync(
   fileURLToPath(import.meta.resolve("whetstone/assets/pokke-night.at3")),
   path.join(dist, "audio", "pokke-night.at3"),
 );
+// Community locale bundles, merged per language; the worker fetches one only when chosen.
+mkdirSync(path.join(dist, "locales"), { recursive: true });
+for (const locale of LOCALES) {
+  if (locale === "en") continue;
+  const bundle = loadLocaleBundle(locale);
+  if (bundle) {
+    writeFileSync(path.join(dist, "locales", `${locale}.json`), JSON.stringify(bundle));
+  }
+}
 copyFileSync(path.join(web, "LICENSE"), path.join(dist, "LICENSE.txt"));
 // What crawlers may fetch: the about page, FAQ, pacts, perks, patch notes and roadmap. The builder sits behind the invite gate.
 writeFileSync(

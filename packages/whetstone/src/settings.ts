@@ -6,6 +6,7 @@
  * A Whetstone settings string is "WS" plus base64url JSON of the version and
  * every option that isn't its default (`options.ts`).
  */
+import { DEFAULT_LOCALE, LOCALE_INFO, LOCALES } from "./locale.js";
 import {
   coerceOption,
   decodePayload,
@@ -229,6 +230,24 @@ const OPTIONS = [
     ],
     type: { kind: "boolean" },
     default: true,
+  },
+  {
+    key: "mods.language",
+    section: "Language",
+    label: "In-game language",
+    help: "The language baked into Whetstone's menus, windows and custom quests on the patched disc. Untranslated strings fall back to English. On an EU disc, choosing Spanish also reads the game's own Spanish monster names and Bestiary notes.",
+    type: {
+      kind: "choice",
+      choices: LOCALES.map((code) => ({
+        value: code,
+        label: LOCALE_INFO[code].nativeName,
+        help:
+          code === "en"
+            ? "English text on every disc."
+            : `${LOCALE_INFO[code].englishName} community translation (untranslated lines fall back to English).`,
+      })),
+    },
+    default: DEFAULT_LOCALE,
   },
   {
     key: "mods.buttonIcons",

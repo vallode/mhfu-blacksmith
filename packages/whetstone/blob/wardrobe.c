@@ -708,7 +708,7 @@ static void naming(void) {
   rf_play_sound(SOUND_MOVED);
 }
 
-static const char nothing_on[] = "~C02Nothing is worn.~C00";
+static const char *const nothing_on = "~C02Nothing is worn.~C00";
 
 static void refuse(const char *why) {
   message = why;
@@ -821,8 +821,8 @@ static char hints[] = "~B01Wear  ~B02Register\n~B03Delete  ~B07Name";
 static char ask_register[] = "Register what you\nwear as this look?\n\n~B01Yes  ~B00No";
 static char ask_replace[] = "Replace this look\nwith what you\nwear?\n~B01Yes  ~B00No";
 static char ask_delete[] = "Delete this look?\n\n\n~B01Yes  ~B00No";
-static const char empty_look[] = "~C10Empty~C00";
-static const char worn_mark[] = "~C03Worn~C00";
+static const char *const empty_look = "~C10Empty~C00";
+static const char *const worn_mark = "~C03Worn~C00";
 static const char text_format[] = "%s";
 
 static void swap_icons(char *s) {
@@ -865,8 +865,8 @@ static void draw(void) {
   for (u32 k = 0; k < PAGE; k++) {
     const u32 at = page * PAGE + k;
     const u32 y = (top + 0x19 + k * LINE);
-    if (empty(at)) print(printer, LIST_X + LIST_W - 8 - 5 * ADVANCE, y, empty_look);
-    else if (on == at + 1) print(printer, LIST_X + LIST_W - 8 - 4 * ADVANCE, y, worn_mark);
+    if (empty(at)) print(printer, LIST_X + LIST_W - 8 - rf_columns(empty_look) * ADVANCE, y, empty_look);
+    else if (on == at + 1) print(printer, LIST_X + LIST_W - 8 - rf_columns(worn_mark) * ADVANCE, y, worn_mark);
   }
 
   /* The highlighted look's weapon, then its pieces, a part a line from the head down; a weapon of
@@ -929,7 +929,7 @@ static void draw(void) {
   rf_draw_window(hud, &help_rect, text, ALPHA);
 }
 
-static const char label[] = "Wardrobe";
+static const char *const label = "Wardrobe";
 
 static void menu(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
