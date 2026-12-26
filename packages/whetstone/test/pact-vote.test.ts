@@ -892,10 +892,21 @@ test("Soullink online: the whole run out on this hunter's change is their faint;
   assert.equal(hp(d), 0);
   assert.equal(d.q.cpu.u8(HUNTER + HIT), 2);
   assert.equal(d.q.cpu.u16(HUNTER + 0x3ca), 0xe, "one that no weapon blocks");
+  // The hit lost, the hunter standing: asked for again.
   d.q.cpu.setU8(HUNTER + HIT, 0);
+  for (let k = 0; k < 5; k++) d.q.frame();
+  assert.equal(d.q.cpu.u8(HUNTER + HIT), 2);
+  // A heal before the faint is taken back: it isn't the cart's.
+  d.q.cpu.setU16(HUNTER + HP, 30);
+  d.q.frame();
+  assert.equal(hp(d), 0);
+  // Answered (fainted): no more.
+  d.q.cpu.setU8(HUNTER + HIT, 0);
+  d.q.cpu.setU8(HUNTER + 0x298, 3);
   for (let k = 0; k < 5; k++) d.q.frame();
   assert.equal(d.q.cpu.u8(HUNTER + HIT), 0);
   // Back from the cart: the refill isn't a heal, and isn't sent.
+  d.q.cpu.setU8(HUNTER + 0x298, 4);
   const sum = d.souls.at(-1)!.sum;
   d.q.cpu.setU16(HUNTER + HP, 100);
   d.soul(FULL, sum, 1);
@@ -910,6 +921,7 @@ test("Soullink online: the game's own faint is one more of this hunter's, sent, 
   d.soul(FULL, 0);
   d.q.frame();
   d.q.cpu.setU16(HUNTER + HP, 0);
+  d.q.cpu.setU8(HUNTER + 0x298, 3); // the action group the game's faint sets with it
   for (let k = 0; k < 5; k++) d.q.frame();
   assert.deepEqual(
     { sum: d.souls.at(-1)!.sum, faints: d.souls.at(-1)!.faints },
@@ -918,6 +930,7 @@ test("Soullink online: the game's own faint is one more of this hunter's, sent, 
   );
   assert.equal(d.q.cpu.u8(HUNTER + HIT), 0, "no hit added to the game's own");
   // Back before the server's caught up: their health is their own, and no faint.
+  d.q.cpu.setU8(HUNTER + 0x298, 4);
   d.q.cpu.setU16(HUNTER + HP, 100);
   d.soul(FULL / 2, 0, 0);
   for (let k = 0; k < 5; k++) d.q.frame();
@@ -934,9 +947,11 @@ test("Soullink online: the server counting the faint first, then the game's own,
   const d = souled();
   d.soul(FULL, 0, 1);
   d.q.cpu.setU16(HUNTER + HP, 0); // the same hit, fainting them in the game
+  d.q.cpu.setU8(HUNTER + 0x298, 3); // the action group the game's faint sets with it
   for (let k = 0; k < 5; k++) d.q.frame();
   assert.equal(d.souls.at(-1)!.faints, 1);
   d.q.cpu.setU16(HUNTER + HP, 100);
+  d.q.cpu.setU8(HUNTER + 0x298, 4);
   for (let k = 0; k < 5; k++) d.q.frame();
   assert.equal(d.q.cpu.u8(HUNTER + HIT), 0);
   assert.equal(hp(d), 100);
@@ -956,6 +971,29 @@ test("Soullink online: no word from the server for long, and the pact isn't held
   d.q.complete();
   d.q.frame();
   assert.equal(d.q.cpu.u16(saved("pact_marks")), 0, "no marks for a pact not held");
+});
+
+test("Soullink online: a lost faint is asked for again though the server goes quiet", () => {
+  const d = souled();
+  const frames = (n: number) => {
+    for (let k = 0; k < n; k++) d.q.frame();
+  };
+  // Quiet for almost as long as the pact is held for, then the last health goes.
+  frames(550);
+  d.q.cpu.setU16(HUNTER + HP, 0);
+  frames(100);
+  assert.equal(d.q.cpu.u8(HUNTER + HIT), 2);
+  // Back from the cart, still not a word: then it's let go.
+  d.q.cpu.setU8(HUNTER + HIT, 0);
+  d.q.cpu.setU8(HUNTER + 0x298, 3);
+  d.q.frame();
+  d.q.cpu.setU8(HUNTER + 0x298, 4);
+  d.q.cpu.setU16(HUNTER + HP, 100);
+  frames(100);
+  assert.equal(hp(d), 100);
+  const sends = d.souls.length;
+  frames(40);
+  assert.equal(d.souls.length, sends, "no more SOULs");
 });
 
 test("Soullink online: a pact held to the end pays its marks", () => {

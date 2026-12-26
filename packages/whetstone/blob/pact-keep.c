@@ -999,6 +999,7 @@ static void keep(u8 *q) {
   if (thirst) thirst_frame(q, hunter);
   const int under_way = !q[HUD_QUEST + QUEST_STATE];
   if (souled && under_way) soul_frame(hunter);
+  else if (souled) soul_over(hunter);
   if (!jackpot) return;
   if (jackpot == GLASS) {
     clamp(hunter, UNIT_HP_MAX, 1);
