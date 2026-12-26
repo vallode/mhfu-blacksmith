@@ -156,6 +156,7 @@
  * posture (take-off, landing)
  */
 #define UNIT_ACTION_GROUP 0x298
+#define GROUP_DOWN 3             /* a hunter fainted, until the cart has given the health back */
 #define UNIT_ACTION 0x299        /* u8: the action's ID */
 #define UNIT_AREA 0x29a          /* u16: its area, the stage ID: AREA_* out of a quest */
 #define UNIT_HP 0x2e4            /* s16: health */
@@ -175,6 +176,7 @@
 #define HUNTER_MOTION_SPEED 0x69c
 #define UNIT_HP_RED 0x41c        /* s16: the red bar, which a heal raises with the health */
 #define UNIT_HP_MAX 0x41e        /* s16: the most health */
+#define PERSON_FLAGS 0x111c      /* u32, a hunter's and a Comrade's (not UNIT_FLAGS) */
 
 /*
  * A Felyne Comrade's unit. The moves it has learned are bits of a u32, set as it spawns (game_task

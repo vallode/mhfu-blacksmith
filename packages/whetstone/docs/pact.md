@@ -295,7 +295,7 @@ nor Bleeding, whose drain would take everyone's health down with it.
 - **Running out is one faint,** the hunter's, whoever's change it was: a
   member taken to 0, or changes in one frame that take more than is left.
   The Comrades fall with them (their health at 0, which they answer by
-  burrowing away as they do when beaten). The faint is the game's own: the
+  burrowing away as they do when beaten), but for one already resting underground. The faint is the game's own: the
   hunter's health at 0 and a hit waiting (unit `+0x285` = 2, `+0x2F4` the
   hunter, reaction `+0x3CA` = 0xE), which the hunter's next step answers with
   the faint, its message, the reward's cut and the cart, as for any hit at 0
@@ -306,13 +306,29 @@ nor Bleeding, whose drain would take everyone's health down with it.
   Comrade, and while they can't be hit, `+0x35E`). The reaction has to be one
   that can't be blocked, 0xE or 0xF: a hunter blocking (the check is EU
   0x09A6C868) takes only the recoil of any other, without the look at the
-  health, and stood on at 0 when it was 1. A Comrade at 0 health falls by
-  itself.
+  health, and stood on at 0 when it was 1. A monster's hit in the same frame
+  can still take the waiting one's place and be blocked, so a hunter standing
+  at 0 health for three frames (action group not 3, fainted, which lasts until
+  the cart gives the health back; posture `+0x280` not 2 or 3, thrown or
+  lying, which end in the faint) gets the hit again. A heal before
+  the faint (a Potion's, a horn's) is taken back: only health with the faint
+  seen and over is the cart's. A Comrade at 0 health
+  falls by itself.
+- **A Comrade's rest is its own.** One that has burrowed away (action 0, with
+  the underground bit 0x400 of `+0x111C`) is out of the link: the game heals it
+  to full before it comes back, which would heal the hunter to full as well.
+  Back above ground it takes the whole's share again. Idle, a Comrade at or
+  under its style's share of health (100 less the byte at `+0x11EA`, percent)
+  goes to rest, so one coming back to less would only leave again: it's held 4
+  short of its most, and stays away, until the shared health is above that
+  (half, for most styles; 5% to 85% for the rest). One already tunnelling back
+  when the health drops comes up all the same.
 - **After the faint.** Nothing is linked while the hunter is down; once
   they're back from the cart the whole is full again, and a Comrade that
   was down comes back to the whole's share.
 - Nothing is changed once the quest is over, or on a member with no most
-  health.
+  health; but a hunter whose faint was lost just as it ended gets 1 health,
+  rather than stand at 0.
 
 Instinct turns the HUD off with the game's own switch, the one the quest
 START menu's Options turn (HUD `+0x5DC`; the HUD's update copies it to
