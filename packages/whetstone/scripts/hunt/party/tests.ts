@@ -5,7 +5,7 @@
  */
 import { findBox, NET_ON, readBox, WANT } from "../online-ghosts.js";
 import { seeded } from "../player.js";
-import { HIDE_HELMET, HUNTER_ID, LOOK_WORN, ownUnit, unitOf } from "./game.js";
+import { CHARACTER, HIDE_HELMET, HUNTER_ID, LOOK_WORN, ownUnit, unitOf } from "./game.js";
 import type { DealtPact, Item, Member, Pact } from "./member.js";
 import type { Party } from "./party.js";
 import { crowd, rejoin, slowJoin } from "./crowd.js";
@@ -98,6 +98,47 @@ const layeredArmor: PartyTest = {
       (m) => m.wearLook(BLADEMASTER_LOOK),
     ]);
     await check("weapons back, Carla's look off, a Blademaster's on David's bowgun");
+  },
+};
+
+/** A name the server keeps for itself (apps/adhoc-server/src/names.ts), so nobody's to use. */
+const RESERVED = "Mossie";
+/** The game's memory: where a name anywhere in it is looked for. */
+const MEMORY = 0x08800000;
+const MEMORY_BYTES = 0x01800000;
+
+const names: PartyTest = {
+  name: "names",
+  what: "a hunter (--seed: 3 is the host) with a name they may not use, Hunter in every other game",
+  hunters: 3,
+  async run(party, _check, seed) {
+    const faker = party.members[seed % party.members.length]!;
+    const others = party.members.filter((m) => m !== faker);
+    const name = Buffer.alloc(18);
+    name.write(RESERVED, "utf16le");
+    await faker.psp.write(CHARACTER, name);
+    const id = await faker.psp.read(HUNTER_ID, 8);
+    const look = async (when: string) => {
+      for (const m of others) {
+        const memory = await m.psp.read(MEMORY, MEMORY_BYTES);
+        const at = memory.indexOf(Buffer.from(RESERVED, "utf16le"));
+        if (at >= 0)
+          throw new Error(
+            `${when}: ${m.name}'s game has ${RESERVED} at 0x${(MEMORY + at).toString(16)}`,
+          );
+        const hunters = memory.indexOf(Buffer.from("Hunter\0", "utf16le"));
+        if (!memory.includes(id)) throw new Error(`${when}: ${m.name}'s game lacks the hunter`);
+        party.log(`ok: ${when}, ${m.name}'s game; "Hunter" ${hunters >= 0 ? "is" : "isn't"} there`);
+      }
+    };
+    await party.gather();
+    await look("in the hall");
+    await party.pictures("hall");
+    await party.hunt();
+    await look("in the quest");
+    await party.pictures("quest");
+    await party.goHome();
+    await look("back in the hall");
   },
 };
 
@@ -611,6 +652,7 @@ const hallSmithy: PartyTest = {
 
 export const TESTS = [
   layeredArmor,
+  names,
   gear,
   late,
   badLink,

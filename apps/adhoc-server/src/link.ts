@@ -415,6 +415,11 @@ export class Linker {
     return this.store.get(id)?.discordName;
   }
 
+  /** The account a hunter is linked to, if still linked. */
+  accountOf(id: string): string | undefined {
+    return this.store.get(id)?.discordId;
+  }
+
   /** Unlinks one of the account's hunters; false if it isn't theirs. */
   unlink(discordId: string, id: string): boolean {
     const row = this.store.get(id);

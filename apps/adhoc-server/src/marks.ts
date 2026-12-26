@@ -5,7 +5,7 @@
  * (packages/whetstone/blob/hunter-marks.c).
  *
  * Marks belong to the Discord account, so every hunter linked to it shows
- * the account's mark, and they are kept forever: an account keeps its marks
+ * the account's mark, and all but Team are kept forever: an account keeps its marks
  * when it unlinks its last hunter, and has them again when it links another.
  * A mark's number is the disc's icon for it (packages/whetstone/assets/marks/).
  *
@@ -19,9 +19,11 @@
  *   HALL_REGULAR_SECONDS between them in the Online Gathering Halls (stats.ts's
  *   hall time). Given on the first ask after that, which is in a hall, as
  *   hall time only grows there.
+ * - Team (3): the accounts in `team` (TEAM_ACCOUNTS), and only while they're
+ *   there: it says who a hunter really is, so it's never kept in the store.
  *
  * An account shows the mark it chose (the bot's /mark, through api.ts's
- * /marks), or none; until it chooses, its lowest.
+ * /marks), or none; until it chooses, Team if it has it, else its lowest.
  *
  * The disc asks with a MARKS_ASK link packet (link.ts's header) to the
  * beacon, from a PDP socket of its own (MARKS_PORT), every few seconds. The
@@ -47,6 +49,7 @@ export const MARKS = 12;
 
 export const EARLY_TESTER = 1;
 export const HALL_REGULAR = 2;
+export const TEAM = 3;
 /** The end of 22 December 2026 (Pacific), before Whetstone's holiday beta: EARLY_TESTER_UNTIL's default. */
 export const DEFAULT_EARLY_TESTER_UNTIL = "2026-12-23T00:00:00-08:00";
 /** Hall time an account's hunters need for Hall Regular: 12 hours. */
@@ -76,6 +79,8 @@ export interface MarksOptions {
   store: MarkStore;
   /** Accounts that first linked before this (ms) are Early Testers; undefined: all are. */
   earlyTesterUntil?: number;
+  /** The Discord accounts with the Team mark. */
+  team?: ReadonlySet<string>;
   /** A linked hunter's time in the halls, in seconds (stats.ts); none: no Hall Regular. */
   hallSeconds?: (hunter: string) => number;
   now?: () => number;
@@ -96,11 +101,14 @@ export class Marks {
 
   /** The account's marks, lowest first, with any it has earned since it last asked. */
   marksOf(discordId: string): number[] {
-    const marks = this.options.store.marks(discordId);
+    // Team is the list's alone, whatever the store says.
+    const marks = this.options.store.marks(discordId).filter((m) => m !== TEAM);
     const hunters = this.options.links.byDiscord(discordId);
     const due = [this.earlyTester(marks, hunters), this.hallRegular(marks, hunters)];
     for (const mark of due) if (mark) this.options.store.give(discordId, mark, this.now());
-    return [...marks, ...due.filter((m): m is number => !!m)].sort((a, b) => a - b);
+    const all = [...marks, ...due.filter((m): m is number => !!m)];
+    if (this.options.team?.has(discordId)) all.push(TEAM);
+    return all.sort((a, b) => a - b);
   }
 
   /** Early Tester, if the account lacks it and has a hunter that first linked before the cutoff. */
@@ -127,12 +135,13 @@ export class Marks {
     if (!store.marks(discordId).includes(EARLY_TESTER)) store.give(discordId, EARLY_TESTER, at);
   }
 
-  /** The mark the account shows: the one it chose, if it still has it, else its lowest; 0 for none. */
+  /** The mark the account shows: the one it chose, if it still has it, else Team, else its lowest; 0 for none. */
   shownBy(discordId: string): number {
     const marks = this.marksOf(discordId);
     const chosen = this.options.store.chosen(discordId);
     if (chosen === 0) return 0;
-    return chosen !== undefined && marks.includes(chosen) ? chosen : (marks[0] ?? 0);
+    if (chosen !== undefined && marks.includes(chosen)) return chosen;
+    return marks.includes(TEAM) ? TEAM : (marks[0] ?? 0);
   }
 
   /** Shows one of the account's marks, or none (0); false if it doesn't have that mark. */
@@ -208,4 +217,24 @@ export function parseCutoff(text: string | undefined): number | undefined {
   const at = Date.parse(text);
   if (Number.isNaN(at)) throw new Error(`EARLY_TESTER_UNTIL isn't a date: ${text}`);
   return at;
+}
+
+/** One of TEAM_ACCOUNTS: an account, and a name only it may go by (names.ts), if given. */
+export interface TeamEntry {
+  name?: string;
+  discordId: string;
+}
+
+/**
+ * TEAM_ACCOUNTS: Discord account IDs, each alone or as `name=id`, with commas
+ * between (an account may be there twice, for two names); an error for
+ * anything else.
+ */
+export function parseTeam(text: string | undefined): TeamEntry[] {
+  const entries = (text ?? "").split(",").map((e) => e.trim());
+  return entries.filter(Boolean).map((entry) => {
+    const m = /^(?:([^=]*[^=\s])\s*=\s*)?(\d{1,24})$/.exec(entry);
+    if (!m) throw new Error(`TEAM_ACCOUNTS has something not an ID or name=ID: ${entry}`);
+    return { name: m[1], discordId: m[2]! };
+  });
 }
