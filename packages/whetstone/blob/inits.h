@@ -156,6 +156,8 @@ INIT(dlc_quests)
 INIT(see_through)
 /* 60 FPS takes the frame start's swap and show calls alone, so its place is free. */
 INIT(frames60)
+/* Its call (the one after ○'s part, by its site) is its own: its place doesn't matter. */
+INIT(auto_climb)
 /* Its calls (the whetstone action's, by their sites) are its own: its place doesn't matter. */
 INIT(sharpen_strokes)
 /* Its call (a character card's name, by its site) is its own: its place doesn't matter. */

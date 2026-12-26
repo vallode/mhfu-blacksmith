@@ -131,6 +131,7 @@
 #define UNIT_X 0x200             /* f32 */
 #define UNIT_Y 0x204             /* f32 */
 #define UNIT_Z 0x208             /* f32 */
+#define UNIT_FACING 0x1f4        /* u32: 0x10000 a turn, 0 along +z, 0x4000 +x; its low half is the angle */
 #define UNIT_SLOT 0x1e4          /* u8: its slot */
 #define UNIT_TYPE 0x1e8          /* u8: a monster's emID, TYPE_COMRADE, or a hunter's weapon class */
 #define TYPE_COMRADE 12
@@ -173,6 +174,7 @@
 #define UNIT_MOTION_BLEND 0x334
 #define UNIT_MOTION_FLAGS 0x614
 #define UNIT_MOTION_LOAD 0x180
+#define ITEM_BARRED 1 /* one of a hunter's: L held to pick an item, when only the stick and R get through */
 /* f32: the animator step (EU 0x088D5C7C) multiplies most motions' 2.0 rate by it; the action
  * change sets it back to 1.0. */
 #define HUNTER_MOTION_SPEED 0x69c
@@ -208,6 +210,8 @@ enum {
 #define HUNTER_TIMER 0x414          /* u32 */
 #define HUNTER_STATE 0x48c          /* u32: with HUNTER_NO_GATHER, ○ neither gathers by hand nor carves */
 #define HUNTER_NO_GATHER 0x100
+#define HUNTER_PRESSED 0x484        /* u32: the buttons pressed this frame */
+#define HUNTER_STICK 0x49e          /* u16: how far the stick is tilted, which a run needs */
 /* u8: the equipped weapon's box type, EQUIPMENT_MELEE or EQUIPMENT_RANGED */
 #define HUNTER_WEAPON_KIND 0x4e9
 #define HUNTER_WEAPON_ID 0x4ea      /* u16: the equipped weapon's ID in its class */

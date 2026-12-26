@@ -140,6 +140,10 @@ with Sprinter's finder):
   (`perks-vitals.c`), so Sprint is built when both those and the dash's call
   were found.
 - `plcom_tbl` has one other run: motion 38 (32 frames, upright with the arms
-  pumping), which the game never plays. Sprint used it once, on the stick
+  pumping), the run from a monster: the dash (31) turns into action 32 (EU
+  0x09A9E590) when one is after the hunter (`+0x111C` bit `0x100`) and not
+  within 45 degrees of ahead, and back into 70, the dash's code again. 69 is
+  32 taken up again, and 34, motion 39, the tired dash, below 76 of stamina.
+  Sprint used motion 38 once, on the stick
   run out of a fight; it looks like running away, so it isn't used. Town has
   no dash (the local hunter only walks).
