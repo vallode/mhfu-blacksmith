@@ -1,13 +1,11 @@
 /**
- * What the game's memory says is going on, read between steps. EU addresses:
- * the hunts run on the EU disc.
+ * What the game's memory says is going on, read between steps. The
+ * addresses are the disc's (layout.ts).
  */
+import { AT } from "./layout.js";
 import type { Psp } from "./psp.js";
 
-const FRAMES = 0x09a06a54;
-const SAVE = 0x09999c60;
-const UNITS = 0x09a4f0c4;
-const MONSTERS = 0x09c121b0;
+const { frames: FRAMES, save: SAVE, units: UNITS, monsters: MONSTERS } = AT;
 /**
  * The load arena's heap, which areas' files are loaded into: its bytes, then
  * its first block, whose next is at +0 and 16-byte units at +0x10. The village
@@ -16,12 +14,12 @@ const MONSTERS = 0x09c121b0;
  * after it at +0x14. `alloc` keeps 0x200 records (tag, address, size) at
  * RECORDS.
  */
-const ARENA = 0x09a0b540;
+const ARENA = AT.arena;
 const RECORDS = 0x83c030;
 /** Nothing seen asks for more than this at once, so a failure means less was free. */
 const FAILURE_POSSIBLE = 0x180000;
 /** Two words: the first is 1 in town, the second, 0x18 on, is 1 in a quest. */
-const SCENE = 0x08e9f818;
+const SCENE = AT.scene;
 const UNIT_SIZE = 0x700;
 const POUCH_SLOTS = 24;
 

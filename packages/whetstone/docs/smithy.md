@@ -104,8 +104,13 @@ revealed weapon above it, or at the top; a class with none says "No weapons".
   with a pip in its corner, as Improve pips marks the box: green when the
   pouch and box hold enough, red when short. Colour-blind mode has its own
   green and red for them.
-- □ shows the weapon's info in place of the window on the left, the tree
-  beside it a little narrower: the game's own info window (□ on the Create
+- □ shows the weapon itself in place of the window on the left, turning, as
+  the Create screen does, with its name, attack and what it takes above it.
+  It loads once the cursor has rested on a weapon for 8 frames. The shards
+  have none, so □ on one opens its info.
+- SELECT there turns it to the weapon's info and back, and □ opens on the one
+  last shown until the tree closes. (Outside it SELECT is New gear's and the
+  wishlist's filter.) The info is the game's own info window (□ on the Create
   screen) and, under it, that screen's window of what the weapon takes, the
   zenny and each material by name with how many are in the pouch, how many in
   the box and how many it needs, grey when that's too few. Left and
@@ -114,11 +119,6 @@ revealed weapon above it, or at the top; a class with none says "No weapons".
   description (with the shelling level), then the shots a Bowgun loads, or a
   Bow's charges and its coatings. Up and down go on to the next weapon,
   L and R change the class, × makes the weapon, and □ or ○ closes the info.
-- SELECT in the info shows the weapon itself, turning, as SELECT on the Create
-  screen does, with its name, attack and what it takes above it; SELECT again
-  goes back to the info. It loads once the cursor has rested on a weapon for 8
-  frames. The shards have none. (Outside the info SELECT is New gear's and the
-  wishlist's filter.)
 - × on a weapon the hunter can make opens the smithy's own "make this?",
   with the weapon's stats beside the one it improves from (or the one the
   hunter carries). Yes makes it and asks whether to equip it, as from the
@@ -241,6 +241,48 @@ id)`: group 1 is the items' names, 3 the melee weapons', 5 the ranged
 
 It's blob code (`blob/weapon-tree.c`) on the START menu's hook, so it goes
 in with the START menu entry.
+
+## Previews without SELECT
+
+The smithy's lists and the gear shop show the weapon or armor under the cursor
+by themselves, on every disc (not an option; `src/patches/equipment-previews.ts`).
+The game does this only with its data install, which Whetstone
+[turns off](boot.md#no-data-install), and otherwise waits for SELECT.
+`lobby_task` picks by the install option's byte, read ten times from the
+viewer on (EU 0x09A85C94 for the SELECT prompt, then three times in each of
+three lists' steps, the first at 0x09AA0A50, 0x09AA2E60 and 0x09AA49D0). Each
+load is `li …, 1`, so the lists also keep taking buttons while a model loads.
+The option itself stays off. FUComplete has the same words in the same places
+already.
+
+Two of the game's bugs come out with it, fixed on every disc, FUComplete's too:
+
+- A model loads through the lobby's queue (`*0x09B23690`, eight requests of
+  0x84 bytes, a type first), which also has hunters arriving (1) and leaving
+  (2) and the hunter's own new gear (3), each asked for once. The lists
+  emptied all but its first place (0x09A7D3C0) as they asked for a preview, as
+  the cursor moved and as an entry was picked, so a hunter who came to the
+  Gathering Hall just then never showed. They no longer do, and ask for a
+  preview only once the queue is empty.
+- △ in Create Armor (whose armor) goes to the first row, and a model is asked
+  for only when the row changes: from the first row, the last list's piece
+  stayed. △ now counts as a move.
+
+In the Gathering Hall's smithy online, nothing is shown while the hall's second
+hunter is there or arriving (the Weapon Tree's □ opens on the stats). The viewer
+builds its model from the resource slots of group 1, which are that hunter's,
+so it would show their gear or draw from files going away
+(`hold_previews`, `blob/hall-smithy.c`). The village's ghosts leave that group
+free while a menu is open. The game also frees that group each time it puts
+the viewer away or the smithy is left, so while that hunter is there the
+smithy's frame runs with their slots noted before and given back after
+(`rf_hall_rebuild_keep`, `blob/hall-rebuild.c`). A hunter's spawn also takes a
+slot that's loaded as done, whichever file it has (EU 0x088673CC), so one who
+came while a weapon was shown was drawn with it, and crashed the game: what a
+preview left there goes as their spawn begins (`clear_for_spawn`).
+`hunt party hall-smithy` has two hunters do all this online.
+
+The House's hair styles read the byte too, and still wait for SELECT.
 
 ## Wishlist
 

@@ -5,10 +5,14 @@
  */
 import { findBox, NET_ON, readBox, WANT } from "../online-ghosts.js";
 import { seeded } from "../player.js";
-import { HUNTER_ID, LOOK_WORN, ownUnit, SAVE, unitOf } from "./game.js";
+import { HIDE_HELMET, HUNTER_ID, LOOK_WORN, ownUnit, unitOf } from "./game.js";
 import type { DealtPact, Item, Member, Pact } from "./member.js";
 import type { Party } from "./party.js";
+import { crowd, rejoin } from "./crowd.js";
 import { joinRace } from "./races.js";
+
+/** With `among`, only those are to be in the hall, and in each other's games. */
+export type Check = (when: string, among?: Member[]) => Promise<void>;
 
 export interface PartyTest {
   name: string;
@@ -16,7 +20,7 @@ export interface PartyTest {
   /** Hunters the test needs; 4 when left out. */
   hunters?: number;
   /** `check` waits for the games to agree, and notes what's wrong under `when`. */
-  run(party: Party, check: (when: string) => Promise<void>, seed: number): Promise<void>;
+  run(party: Party, check: Check, seed: number): Promise<void>;
 }
 
 /** The box every hunter gets: weapons in its first row, armor after. */
@@ -365,15 +369,13 @@ const pact: PartyTest = {
   },
 };
 
-/** rf_save_data's `helmet` (blob/rf.h): shown 0 or hidden 1, + 1. */
-const HIDE_HELMET = SAVE + 0x666e0 + 2065;
 /** The box's helmet: ARMOR's second piece. */
 const HELMET = WEAPONS.length + 1;
 
 const hideHelmet: PartyTest = {
   name: "hide-helmet",
   what: "helmets hidden with and without a look, in any player slot: hair in one's own game, the helmet in the others'",
-  async run(party) {
+  async run(party, check) {
     await supply(party);
     // Bobby has no look on, and David shows his helmet.
     const hides = (m: Member) => m.index !== 3;
@@ -386,26 +388,11 @@ const hideHelmet: PartyTest = {
       (m) => m.wearLook(BLADEMASTER_LOOK),
       (m) => m.wearLook(GUNNER_LOOK),
     ]);
-    const hidden = async (when: string) => {
-      // The judge knows nothing of the setting: an own hidden helmet is all it may complain of.
-      const wrong = await party.settle();
-      party.log(`${when}: ${JSON.stringify(wrong)}`);
-      const own = party.members
-        .filter(hides)
-        .map((m) => `${m.name} in ${m.name}'s game: head drawn as file `);
-      const rest = wrong.filter((line) => !own.some((o) => line.startsWith(o)));
-      const shown = own.filter((o) => !wrong.some((line) => line.startsWith(o)));
-      await party.pictures(when.replaceAll(" ", "-"));
-      if (rest.length || shown.length)
-        throw new Error(
-          `${when}:\n    ${[...rest, ...shown.map((o) => `never hidden: ${o}`)].join("\n    ")}`,
-        );
-    };
-    await hidden("in the hall");
+    await check("in the hall");
     await party.hunt();
-    await hidden("in the quest");
+    await check("in the quest");
     await party.goHome();
-    await hidden("back in the hall");
+    await check("back in the hall");
   },
 };
 
@@ -537,6 +524,91 @@ const villageGone: PartyTest = {
   },
 };
 
+const hallSmithy: PartyTest = {
+  name: "hall-smithy",
+  what: "one at the hall's smithy as another arrives, stays, leaves and comes back: their model kept, previews only without them",
+  hunters: 2,
+  async run(party, check) {
+    const [anna, bobby] = party.members as [Member, Member];
+    const wrong: string[] = [];
+    const expect = async (what: string, test: () => Promise<boolean>, seconds = 8) => {
+      try {
+        await party.each((m) => m.until(what, test, seconds), [anna]);
+        party.log(`ok: ${what}`);
+        console.log(`  ok    ${what}`);
+      } catch (error) {
+        wrong.push((error as Error).message);
+        console.log(`  WRONG no ${what}`);
+      }
+    };
+    const hidden = async () => !(await anna.previews());
+    /** Bobby comes while Anna goes in and out of a list: how often she did with him half there. */
+    const arrival = async (browse: () => Promise<void>) => {
+      let here = false;
+      let crossed = 0;
+      await all(party, [
+        async (m) => {
+          while (!here) {
+            const before = await m.arriving(1);
+            await browse();
+            await m.wait(0.1);
+            if (before && (await m.arriving(1))) crossed++;
+          }
+        },
+        async (m) => {
+          try {
+            await m.joinHall();
+            await m.until(
+              "sight of Bobby in Anna's game",
+              async () => !!(await anna.view()).hunters[1]?.unit,
+              30,
+            );
+          } finally {
+            here = true; // or Anna would go on for ever
+          }
+        },
+      ]);
+      party.log(`${crossed} presses with Bobby on his way`);
+      console.log(`  ${crossed} presses with Bobby on his way`);
+      return crossed;
+    };
+
+    await party.each(async (m) => (await m.joinHall(), await m.openArmorList()), [anna]);
+    await expect("a preview with nobody else there", () => anna.previews());
+    await party.wait(2);
+    await party.pictures("alone");
+    if (!(await arrival(() => anna.crossArmorList())))
+      wrong.push("Anna changed no menu while Bobby was on his way: this tested nothing.");
+    await check("Bobby in, as Anna went in and out of a list");
+    await expect("hidden preview with Bobby there", hidden, 1);
+    for (let k = 0; k < 6; k++) {
+      await party.each((m) => m.crossArmorList(), [anna]);
+      await party.wait(0.8);
+    }
+    await party.pictures("list-with-bobby");
+    await check("Anna back and forth with Bobby there");
+    await party.each((m) => m.closeMenus(), [anna]);
+    await check("Anna out of the smithy");
+    await party.portrait("after-list");
+
+    await party.each((m) => m.openWeaponView(), [anna]);
+    await expect("hidden weapon with Bobby there", hidden, 1);
+    await party.pictures("tree-with-bobby");
+    await party.each((m) => m.leaveHall(), [bobby]);
+    await expect("hall without Bobby", async () => !(await anna.view()).hunters[1]?.unit, 20);
+    await expect("weapon shown once he's gone", () => anna.previews());
+    await party.wait(2);
+    await party.pictures("tree-alone");
+    await arrival(async () => {});
+    await expect("weapon hidden as he's back", hidden, 1);
+    await check("Bobby back, Anna in the Weapon Tree");
+    await party.each((m) => m.closeMenus(), [anna]);
+    await check("Anna out of the Weapon Tree");
+    await party.portrait("end");
+    if (wrong.length) throw new Error(wrong.join("\n    "));
+  },
+};
+
 export const TESTS = [
   layeredArmor,
   gear,
@@ -548,5 +620,8 @@ export const TESTS = [
   wideAreaShares,
   villageGone,
   hideHelmet,
+  hallSmithy,
+  crowd(supply, WEAPONS.length + ARMOR.length),
+  rejoin,
   joinRace,
 ];

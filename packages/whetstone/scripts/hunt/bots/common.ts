@@ -1,11 +1,12 @@
 /** What the bots share: getting into quests and out, fighting and touring. */
+import { AT } from "../layout.js";
 import { exits, leave } from "../exits.js";
 import type { Player } from "../player.js";
 import { takeQuest } from "../quest.js";
 import type { Position, Unit, World } from "../world.js";
 
 /** The save's pause byte (EU): set while the Hunter's Pact window holds the game. */
-const PAUSE = 0x09999c60 + 0x6af1a;
+const PAUSE = AT.save + 0x6af1a;
 
 export async function paused(player: Player): Promise<boolean> {
   return (await player.psp.read(PAUSE, 1))[0] !== 0;

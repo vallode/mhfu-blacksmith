@@ -1,4 +1,5 @@
 /** The scenes a profile runs: each sets itself up, and gives what it does every tenth of a second. */
+import { AT } from "./layout.js";
 import type { Symbols } from "./symbols.js";
 import type { Player } from "./player.js";
 import { look } from "./world.js";
@@ -58,7 +59,7 @@ const fight =
   async (player, symbols) => {
     const pops = pops16 ? at(symbols, "damage.c pops") : 0;
     // Split, whatever the save says.
-    if (pops16) await player.poke(0x09999c60 + 0x666e0 + 13, Buffer.from([3]));
+    if (pops16) await player.poke(AT.save + 0x666e0 + 13, Buffer.from([3]));
     return async (tick) => {
       player.world = await look(player.psp, 0);
       const m = big(player) ?? nearest(player.world);

@@ -8,6 +8,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } fro
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import { GAME } from "./layout.js";
 import { Player } from "./player.js";
 import { prepare } from "./prepare.js";
 import { Psp } from "./psp.js";
@@ -24,6 +25,7 @@ const GFX = 0x08a62c40;
 const GE_WAIT = 0x088597d8;
 /** Past this is the game's code; the idle thread's is before it. */
 const EBOOT = 0x08804000;
+if (GAME !== "eu") throw new Error("Only the EU disc can be profiled: these are its addresses.");
 
 const { values: opt, positionals } = parseArgs({
   allowPositionals: true,

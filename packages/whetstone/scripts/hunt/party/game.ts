@@ -1,13 +1,14 @@
 /**
  * What one game of the party holds about every hunter, read from its memory:
- * EU addresses, as in world.ts. `wrong` (judge.ts) compares them.
+ * the disc's addresses (layout.ts). `wrong` (judge.ts) compares them.
  */
+import { AT } from "../layout.js";
 import type { Psp } from "../psp.js";
 import { isPointer } from "../world.js";
 
 /** The save struct (the players table) and what's in it. */
-export const SAVE = 0x09999c60;
-const HUD = 0x089cbbec; // the global holding the HUD
+export const SAVE = AT.save;
+const HUD = AT.hud; // the global holding the HUD
 export const OWN = SAVE + 0x28; // u8: which record is the local hunter's
 const RECORDS = 0x30;
 const RECORD = 0x8c;
@@ -33,10 +34,14 @@ export const lookAt = (k: number) => LOOKS + k * 10;
 export const LOOK_WORN = SAVE + 0x67468; // u8: 1 + the look, 0 for none
 export const LOOK_WEAPONS = SAVE + 0x6756c; // u16 each: kind << 12 | id
 
-const UNITS = 0x09a4f0c4;
-const TOWN = 0x09b22d70;
-const RESOURCES = 0x08a62c5c;
-const NET = 0x09a0b544;
+/** rf_save_data's `helmet`: shown 0 or hidden 1, + 1; 0 is the disc's default, shown. */
+export const HIDE_HELMET = SAVE + 0x666e0 + 2065;
+
+const { units: UNITS, town: TOWN, resources: RESOURCES } = AT;
+/** The lobby's queue of hunters to draw: a type and whose, then its records. */
+const QUEUE = AT.queue;
+const QUEUE_SPAWN = 1;
+const NET = AT.net;
 /** The net manager's member lists: the hall's, a second and the quest's, 4 of MEMBER each. */
 const LISTS = [0x57c, 0x89c, 0xbc0];
 const MEMBER = 0xc8;
@@ -45,7 +50,7 @@ const MEMBER_RECORD = 0x10;
 const MEMBER_STATUS = 0xbf;
 export const STATUS = { inHall: 2, onQuest: 3, ready: 4 } as const;
 /** The quest under way: a quest object (blob/game.h, QUEST_TIME) in the HUD's. */
-export const QUEST_TIME = 0x09a04ba0 + 0x1220 + 0x10;
+export const QUEST_TIME = AT.questTime;
 
 export const HUNTERS = 6;
 /** A hunter's files, by resource slot; the last two aren't armor. */
@@ -91,6 +96,8 @@ export interface GameView {
   look: number[] | null;
   /** That look's weapon, `kind:id` or "-". */
   lookWeapon: string;
+  /** Whether their helmet is hidden: in their own game only. */
+  hidesHelmet: boolean;
   hunters: Sight[];
 }
 
@@ -106,6 +113,14 @@ export async function units(psp: Psp): Promise<number[]> {
   if (!isPointer(manager)) return [];
   const raw = await psp.read(manager + 0xc, HUNTERS * 4);
   return Array.from({ length: HUNTERS }, (_, k) => raw.readUInt32LE(k * 4));
+}
+
+/** Whether the hunter of unit `n` is on their way: files loading, no unit yet. */
+export async function arriving(psp: Psp, n: number): Promise<boolean> {
+  const queue = await psp.u32(QUEUE);
+  if (!isPointer(queue) || (await units(psp))[n]) return false;
+  const head = await psp.read(queue, 8);
+  return head.readUInt32LE(0) === QUEUE_SPAWN && head.readUInt32LE(4) === n;
 }
 
 /** The address of the local hunter's unit, or 0 between places. */
@@ -154,6 +169,7 @@ export async function viewOf(psp: Psp, name: string): Promise<GameView> {
     worn: gear(save, CHARACTER - SAVE + CHARACTER_GEAR),
     sex: save[CHARACTER - SAVE + CHARACTER_SEX]!,
     look: pieces && Array.from({ length: 5 }, (_, p) => pieces.readUInt16LE(p * 2)),
+    hidesHelmet: (await psp.read(HIDE_HELMET, 1))[0] === 2,
     hunters: [],
   };
   const resources = await psp.u32(RESOURCES);

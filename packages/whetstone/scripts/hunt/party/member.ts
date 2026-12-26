@@ -2,7 +2,7 @@
  * One hunter of a party: its game, and what a player does with it, as named
  * steps. A step waits for what it's after to show in the game's memory, and
  * throws `Stuck` naming it when it doesn't come, so a script fails at the step
- * that went wrong. Places and addresses are the EU disc's.
+ * that went wrong.
  */
 import type { Button, Psp } from "../psp.js";
 import { type Clock, TICK } from "./clock.js";
@@ -29,6 +29,9 @@ const ITEM_BOX = { x: 5150, y: 5, z: 4620 };
 const DESK = { x: 4110, y: 4, z: 5555, facing: 270 };
 const BOARD = { x: 4546, y: 0, z: 4600, facing: 180 };
 const GATE = { x: 5380, y: 5, z: 4520 };
+/** The crate that is the hall's smithy, and the way back to the village. */
+const CRATE = { x: 5276, y: 5, z: 5565 };
+const HALL_EXIT = { x: 4340, y: 5, z: 5760 };
 const HALL = 0x55;
 const NOWHERE = 0xffff;
 
@@ -37,6 +40,13 @@ const WALKING = 0;
 const AT_BOARD = 1;
 const AT_DESK = 2;
 const HALL_LIST = 38;
+const AT_SMITHY = 11;
+/** The smithy's object in it (blob/game.h): its step, its menus' rows, and its viewer's state. */
+const SMITHY = 0x40;
+const SMITHY_STEP = SMITHY + 0x21;
+const SMITHY_MENU1 = SMITHY + 0x24;
+const SMITHY_VIEWER = SMITHY + 0x2b;
+const STEP = { menu1: 1, menu2: 2, parts: 3, list: 6 } as const;
 /** The Item Box menu's object in it: its row, whether one is open, that row's step, the grid's cell. */
 const MENU = 0xa888;
 const MENU_ROW = MENU + 0x36;
@@ -308,6 +318,78 @@ export class Member {
     await this.pressUntil("cross", `${item.join(":")} on`, () => this.wears(item), { every: 2 });
     this.log(`puts on ${item.join(":")}`);
     await this.closeMenus();
+  }
+
+  // --- The hall's smithy. ---
+
+  /** Opens it at a row of its first menu: 0 Weaponcraft, 1 Armorcraft. */
+  private async openSmithy(row: number): Promise<void> {
+    await this.stand(CRATE);
+    await this.pressUntil("square", "smithy", async () => (await this.town()) === AT_SMITHY);
+    await this.until("smithy's menu", () => this.smithyAt("menu1"));
+    await this.wait(0.5);
+    await this.steer(
+      "the smithy's row",
+      row,
+      () => this.town(SMITHY_MENU1),
+      () => "down",
+    );
+    await this.pressUntil("cross", "second menu", () => this.smithyAt("menu2"));
+    await this.wait(0.5);
+  }
+
+  async smithyAt(step: keyof typeof STEP): Promise<boolean> {
+    return (await this.town(SMITHY_STEP)) === STEP[step];
+  }
+
+  /** Create Armor's list of its first part. */
+  async openArmorList(): Promise<void> {
+    await this.openSmithy(1);
+    await this.pressUntil("cross", "armor's parts", () => this.smithyAt("parts"));
+    await this.wait(0.5);
+    await this.pressUntil("cross", "armor list", () => this.smithyAt("list"));
+    this.log("is at the smithy's armor");
+  }
+
+  /** The Weapon Tree, with □ pressed on its first weapon. */
+  async openWeaponView(): Promise<void> {
+    await this.openSmithy(0);
+    await this.press("cross", 1);
+    await this.press("square", 1);
+    this.log("is in the Weapon Tree");
+  }
+
+  /** From the armor list to its parts, or back: each has the game free the viewer's files. */
+  async crossArmorList(): Promise<void> {
+    if (await this.smithyAt("list")) await this.press("circle", 0);
+    else if (await this.smithyAt("parts")) await this.press("cross", 0);
+  }
+
+  /** Whether the smithy shows a model. */
+  async previews(): Promise<boolean> {
+    return (await this.town()) === AT_SMITHY && (await this.town(SMITHY_VIEWER)) === 0;
+  }
+
+  /** Whether this game has the hall's second hunter, whose files the smithy's previews would take. */
+  async hasSecond(): Promise<boolean> {
+    return !!(await game.units(this.psp))[1];
+  }
+
+  /** Whether the hunter of unit `n` is on their way here. */
+  arriving(n: number): Promise<boolean> {
+    return game.arriving(this.psp, n);
+  }
+
+  /** From the hall to the village. */
+  async leaveHall(): Promise<void> {
+    await this.stand(HALL_EXIT);
+    // Exit or Select Destination: the first asks for nothing more.
+    await this.pressUntil("square", "village", async () => (await this.area()) !== HALL, {
+      seconds: 20,
+      every: 3,
+    });
+    await this.until("walk in the village", () => this.walking(), 30);
+    this.log("is out of the hall");
   }
 
   // --- Items in a quest. ---

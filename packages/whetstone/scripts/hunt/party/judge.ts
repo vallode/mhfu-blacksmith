@@ -24,11 +24,13 @@ function drawn(owner: GameView, sight: Sight, there: string, armory: Armory): st
   PARTS.forEach((part, p) => {
     const worn = owner.worn[p + 1]!;
     const file = sight.files[FILES.indexOf(part)]!;
-    const expected = expectedFile(armory, part, {
+    const hidden = part === "head" && sight.own && owner.hidesHelmet;
+    const shown = expectedFile(armory, part, {
       worn: worn === "-" ? 0 : Number(worn.split(":")[1]),
       look: owner.look?.[p] ?? 0,
       sex: owner.sex,
     });
+    const expected = hidden ? null : shown;
     const ids = piecesOf(armory, part, file, owner.sex);
     if (expected === null ? !ids.length : file === expected) return;
     wrong.push(
@@ -60,6 +62,11 @@ function drawn(owner: GameView, sight: Sight, there: string, armory: Armory): st
 /** Every game's idea of every hunter, against that hunter's own save. */
 export function judge(views: readonly GameView[], armory: Armory): string[] {
   const wrong: string[] = [];
+  const here = new Set(views.flatMap((v) => v.hunters.filter((h) => h.own).map((h) => h.id)));
+  for (const { name, hunters } of views) {
+    const gone = hunters.filter((h) => h.unit && !here.has(h.id));
+    if (gone.length) wrong.push(`${name}'s game still draws ${gone.length} who left`);
+  }
   for (const owner of views) {
     const own = owner.hunters.find((h) => h.own);
     if (!own) {

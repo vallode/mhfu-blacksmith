@@ -110,8 +110,6 @@ enum { WL_EMPTY = 0, WL_MELEE = 1, WL_RANGED = 2, WL_ARMOR = 3, WL_DECO = 4 };
 #define S_PART 0x26    /* the class or part menu's row */
 #define S_NO 0x28      /* "make this?" is on No */
 #define S_ANSWER 0x2a  /* choose's and target's: 2 when they ask about decorations there's no room for */
-#define S_VIEWER 0x2b
-#define S_LOADING 0x2c
 #define S_AMOUNT 0x44 /* how many decorations to make */
 #define S_FLAGS 0x4c
 #define S_END 0x52 /* where they end */
