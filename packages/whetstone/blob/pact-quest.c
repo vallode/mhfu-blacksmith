@@ -362,11 +362,13 @@ static u16 *live_pouch(void) {
 }
 /*
  * Whether the save's pouch, the hunter's copy and the live pouch still hold
- * the same: nothing used or found since departure. What moves the pouch's
- * items to the box works from the save's, and writes all three.
+ * the same, and the slots past 24 what they left with: nothing used or found
+ * since departure. What moves the pouch's items to the box works from the
+ * save's, and writes all three.
  */
 static int pouches_agree(u8 *hunter) {
-  return save && hunter && same_pouch((const u16 *)(hunter + HUNTER_POUCH)) && same_pouch(live_pouch());
+  return save && hunter && same_pouch((const u16 *)(hunter + HUNTER_POUCH)) && same_pouch(live_pouch()) &&
+         (!rf_pouch_unchanged || rf_pouch_unchanged());
 }
 
 static u32 held_in(const u16 *p, u32 slots, u32 item);

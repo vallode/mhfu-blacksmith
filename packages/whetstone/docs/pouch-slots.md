@@ -97,6 +97,16 @@ on the quest's first frame it asks the same function, and if it's true moves
 slots 24 on into a stash of its own and clears them; once the quest's
 overlay is gone it puts them back.
 
+**Abandon Quest** gives the pouch back as it was at departure: its ending
+(save `+0x2E` 7) copies the hunter's 24 slots (hunter `+0x568`) to P through
+EU 0x088741D4, its one call (not for a quest with its own pouch). A quest
+that's completed or timed out keeps the pouch instead, less the supply items
+(the loop at 0x08879198, bounded as above). The hunter's copy has no slot
+past 24, so the blob keeps those from the quest's first frame and writes them
+back on that call. A pouch penalty needs the whole pouch as it left
+(`rf_pouch_unchanged` past 24), and the blob keeps what it leaves
+(`rf_pouch_keep`).
+
 **The bounds of loops over W** are listed per disc by a finder (as
 `perks-stun.ts` does) and written by the blob, which knows N from the perks
 owned: `0x18` → N, `0x17` → N − 1, `0x19` → N + 1. With no perk N is 24 and

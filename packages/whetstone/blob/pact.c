@@ -276,6 +276,12 @@ extern const u8 rf_em_chunks[] __attribute__((aligned(4)));
 __attribute__((weak)) u16 *rf_pouch_live(void);
 /* And its slots, 24 to 48: slots 24 on are only in that pouch. */
 __attribute__((weak)) u32 rf_pouch_size(void);
+/*
+ * Slots 24 on against what an abandoned quest gives back (pouch-slots.c): whether they still
+ * hold it, and keeping them as they are now as that.
+ */
+__attribute__((weak)) int rf_pouch_unchanged(void);
+__attribute__((weak)) void rf_pouch_keep(void);
 
 /* perks-starter.c's: what the pact takes back off the quest's reward and faint penalty isn't a faint (Guild Insurance). */
 __attribute__((weak)) void rf_perks_zenny_cut(s32 reward, s32 penalty);

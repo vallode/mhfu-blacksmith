@@ -674,7 +674,10 @@ With the Belt Pouch, Field Satchel and Bottomless Pouch
 [Guild perks](guild-perks.md) the pouch has up to 48 slots ([More pouch slots](pouch-slots.md)); slots past 24 live
 only in the live pouch, so Lost pouch, Light pack, No rapid fire's Crag and
 Clust S, Dry and Butterfingers reach them too (a find carried in isn't
-dropped), while the checks on the other copies stay on the first 24.
+dropped), while the checks on the other copies stay on the first 24. Slots
+past 24 must also be as the hunter left with them, or as a pact's penalty
+last left them (`rf_pouch_unchanged`): otherwise a pouch penalty isn't
+offered, or held once sealed, and the jackpot isn't paid.
 
 The blade pacts work on the hunter's sharpness (read from the code on the
 EU and FUC discs):

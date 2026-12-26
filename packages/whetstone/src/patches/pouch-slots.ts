@@ -372,6 +372,8 @@ export interface PouchSites {
   stashing: number;
   /** The pouch list's call to print its page header. */
   header: { call: number; target: number };
+  /** The abandoned quest's ending's call that gives the departure's pouch back. */
+  restore: { call: number; target: number };
 }
 
 const overlayCode = (game: GameData): Code => {
@@ -408,6 +410,11 @@ export function findPouchSites(game: GameData): PouchSites | string {
   const ebootBounds = ebootFound.bounds;
   const taskFound = fingerprinted(gameTask, anchors(gameTask, taskLoads), FINGERPRINTS.gameTask);
   if (typeof taskFound === "string") return taskFound;
+  const restore = leaf(eboot, RESTORE);
+  const restores = restore === null ? [] : callsOf(eboot, [restore]);
+  if (restore === null || restores.length !== 1) {
+    return "this game's pouch restore on Abandon Quest doesn't match";
+  }
   const handIns = findHandIns(gameTask, taskFound.starts);
   if (typeof handIns === "string") return handIns;
   const taskBounds = [...taskFound.bounds, ...handIns.bounds];
@@ -433,6 +440,7 @@ export function findPouchSites(game: GameData): PouchSites | string {
     gameTask: { loads: taskLoads, bounds: allTask },
     wide: handIns.edits,
     stashing,
+    restore: { call: restores[0]!, target: restore },
     header: {
       call: pages + (HEADER_AT - PAGE_COUNT_AT) * 4,
       target: jumpTarget(
@@ -442,6 +450,12 @@ export function findPouchSites(game: GameData): PouchSites | string {
     },
   };
 }
+
+/**
+ * The EBOOT's copy of the hunter's 24 slots, as they left with them, back to the save's
+ * pouch (`addiu $sp`): the ending of an abandoned quest (EU 0x088741D4).
+ */
+const RESTORE = { first: 0x27bd, words: 17, hash: 0x890a7df9 };
 
 /**
  * The EBOOT's count(save, item), room(save, item) and has_free(save) over P: each
@@ -828,6 +842,7 @@ export function pouchSlots(slots: number): LoaderFeature {
           rf_pouch_slots: slots,
           rf_pouch_stashing: found.stashing,
           rf_pouch_ori: found.ori,
+          rf_pouch_restore: found.restore.target,
           rf_pouch_town: townFrame.target,
           rf_pouch_count: shop.count,
           rf_pouch_room_of: shop.room,
@@ -843,6 +858,7 @@ export function pouchSlots(slots: number): LoaderFeature {
         questLoad,
         calls: [
           { ...found.header, site: "rf_pouch_header_site" },
+          found.restore,
           townFrame,
           ...shop.calls.map((c) => ({ ...c, overlay: game.lobbyTask })),
           ...shop.ebootCalls,
