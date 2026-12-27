@@ -271,12 +271,29 @@ static u32 mark_by_mac(const u8 *mac) {
   return 0;
 }
 
-/* Mark n (from 1) with its top left at (x, y). */
-static void draw(u32 hud, u32 n, s32 x, s32 y) {
-  for (u32 k = mark_starts[n - 1]; k < mark_starts[n]; k++) {
-    const struct mark_rect *q = &mark_rects[k];
-    rf_call9(rf_fill, hud, (u32)(x + q->x), (u32)(y + q->y), q->w, q->h, q->rgb >> 16,
-             (q->rgb >> 8) & 0xff, q->rgb & 0xff, 0xff);
+/*
+ * Mark n (from 1) with its top left at (x, y), `size` sixteenths of its own
+ * size. A smaller one's pixels are picked from the whole one's with both ends
+ * kept, and its outline goes on last, a pixel at least, so none of it is lost.
+ */
+#define WHOLE 16
+#define OUTLINE 0x141414
+/* The first of `span` + 1 pixels that shows the whole mark's pixel `at` or one past it. */
+static s32 shrunk(s32 at, s32 span) { return (at * span - span / 2 + MARK_SIZE - 2) / (MARK_SIZE - 1); }
+static void draw(u32 hud, u32 n, s32 x, s32 y, s32 size) {
+  const s32 span = (MARK_SIZE * size + WHOLE / 2) / WHOLE - 1;
+  for (u32 outline = 0; outline < 2; outline++) {
+    for (u32 k = mark_starts[n - 1]; k < mark_starts[n]; k++) {
+      const struct mark_rect *q = &mark_rects[k];
+      if ((q->rgb == OUTLINE) != outline) continue;
+      const s32 left = shrunk(q->x, span), top = shrunk(q->y, span);
+      s32 w = shrunk(q->x + q->w, span) - left, h = shrunk(q->y + q->h, span) - top;
+      if (outline && !w) w = 1;
+      if (outline && !h) h = 1;
+      if (!w || !h) continue;
+      rf_call9(rf_fill, hud, (u32)(x + left), (u32)(y + top), (u32)w, (u32)h, q->rgb >> 16,
+               (q->rgb >> 8) & 0xff, q->rgb & 0xff, 0xff);
+    }
   }
 }
 
@@ -285,7 +302,7 @@ static void plate(struct rf_menu *m) {
   const u32 mark = known ? mark_by_mac(rf_who_mac(rf_who_plate_unit((u32)m->s0), rf_net_own_mac)) : 0;
   if (!mark) return; /* the game draws the weapon icon */
   const s32 x = (s16)m->args[1], y = (s16)m->args[2];
-  draw(m->args[0], mark, x + (ICON_W - MARK_SIZE) / 2, y + (ICON_H - MARK_SIZE) / 2);
+  draw(m->args[0], mark, x + (ICON_W - MARK_SIZE) / 2, y + (ICON_H - MARK_SIZE) / 2, WHOLE);
   m->handled = 1;
   m->result = 0;
 }
@@ -302,19 +319,21 @@ static void tag(u8 *arg) {
   const u32 mark = known ? mark_by_mac(rf_who_mac(rf_who_unit(m->s2), rf_net_own_mac)) : 0;
   if (!mark) return; /* the game draws the weapon icon */
   const s32 x = (s16)m->args[1], y = (s16)m->args[2];
-  draw(m->args[0], mark, x + (ICON_W - MARK_SIZE) / 2, y + (ICON_H - MARK_SIZE) / 2);
+  draw(m->args[0], mark, x + (ICON_W - MARK_SIZE) / 2, y + (ICON_H - MARK_SIZE) / 2, WHOLE);
   m->handled = 1;
   m->result = 0;
 }
 
 /*
  * A ghost's name tag in the village (village-ghosts.c's copy_tags), its name
- * at (x, y) in the HUD layer `layer` (9 to 14): its MAC is asked about, and
+ * at (x, y) in the HUD layer `layer` (9 to 14), its glyphs `glyph_w` wide (16,
+ * or less for a hunter far away; the mark shrinks with it): its MAC is asked about, and
  * its mark drawn where the hall's icon would be. The fill reads nothing of
  * its HUD but the layer byte (test/hunter-marks.test.ts checks each disc's),
  * so it's given one of its own.
  */
-void rf_marks_tag(u32 layer, const u8 *mac, s32 x, s32 y) {
+void rf_marks_tag(u32 layer, const u8 *mac, s32 x, s32 y, u32 glyph_w) {
+  const s32 size = (s32)glyph_w; /* a full-size name's glyphs are WHOLE wide */
   if (mode != VILLAGE) return;
   u32 k = 0;
   while (k < nwanted && !rf_same(wanted[k].mac, mac, 6)) k++;
@@ -343,8 +362,8 @@ void rf_marks_tag(u32 layer, const u8 *mac, s32 x, s32 y) {
   if (!mark) return;
   static u8 hud_layer;
   hud_layer = (u8)layer;
-  draw((u32)&hud_layer - HUD_LAYER, mark, x - ICON_LEFT + (ICON_W - MARK_SIZE) / 2,
-       y - ICON_UP + (ICON_H - MARK_SIZE) / 2);
+  draw((u32)&hud_layer - HUD_LAYER, mark, x + ((-ICON_LEFT + (ICON_W - MARK_SIZE) / 2) * size >> 4), /* to the left and up, not to 0 */
+       y + ((-ICON_UP + (ICON_H - MARK_SIZE) / 2) * size >> 4), size);
 }
 
 void rf_hunter_marks_init(u32 reason, u8 *save) {

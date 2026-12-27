@@ -191,8 +191,11 @@ is a world matrix and a call.
   print call each frame (hook 8), each one's head (190 above its feet) is put
   on the screen with the camera's own projection (EU 0x08814674, which
   `camera.aspect` adjusts), and its name printed with the game's printer (EU
-  0x088912BC) with a shadow, in the colour the loop picks. A tag is 2 of the
-  printer's 128 runs a layer. Close-packed copies' tags overlap.
+  0x088912BC) with a shadow, in the colour the loop picks. Up to 600 from the
+  camera, or 1.2 times as far as the local hunter's own tag (500 away, more
+  with `camera.distance`), a tag is the game's size, 16 by 14 a glyph; past that it shrinks with the distance, as its hunter does, to 10 by 9
+  from about 1.5 times that on, and its mark with it. A tag is 2 of the printer's 128
+  runs a layer. Close-packed copies' tags overlap.
 - The meshes come from the player's own disc when it's patched
   (`src/patches/ghost-mesh.ts`): each sex's bare hunter (1641 and 1727
   vertices, 2289 and 2509 triangles), its weights, normals and inverse binds,
