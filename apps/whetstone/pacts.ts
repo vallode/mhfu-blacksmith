@@ -36,6 +36,7 @@ const PENALTY_NAMES: Record<string, string> = {
 const WHEN: Record<string, string> = {
   NEEDS_LARGE: "A large monster",
   NEEDS_DELIVERY: "A delivery",
+  NEEDS_FAINTS: "A quest that allows more than one faint",
   NEEDS_PARTY: "Online, with two hunters or more",
   NEEDS_CAPTURE: "Every target can be captured",
   NEEDS_BLADE: "Blademasters",

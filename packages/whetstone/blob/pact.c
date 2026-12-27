@@ -368,7 +368,8 @@ enum {
 /*
  * What a penalty needs of the quest to mean anything. 64 bits: a vote
  * (pact-vote.c, apps/adhoc-server) carries only the low 32, so every bit
- * from 32 up is an offline penalty's (NEEDS_OFFLINE, in ONLINE_OUT).
+ * from 32 up is an offline penalty's (NEEDS_OFFLINE, in ONLINE_OUT), but for
+ * NEEDS_FAINTS, which the vote carries as VOTE_ONE_FAINT.
  */
 typedef unsigned long long needs_t;
 #define NEEDS_LARGE 1    /* a large monster */
@@ -421,9 +422,10 @@ typedef unsigned long long needs_t;
  * more vote (apps/adhoc-server/src/pacts.ts, PARTY).
  */
 #define NEEDS_PARTY 4
-/* From here, past what a vote carries: offline penalties only, each in NEEDS_OFFLINE. */
+/* From here, past what a vote carries: offline penalties only, each in NEEDS_OFFLINE; and NEEDS_FAINTS. */
 #define NEEDS_INFEST 0x100000000 /* small monsters somewhere, the table and the spawn found (pact-infest.c) */
 #define NEEDS_OFFLINE NEEDS_INFEST
+#define NEEDS_FAINTS 0x200000000 /* the first faint doesn't fail the quest already (one_faint) */
 /*
  * The jackpot: about one window in JACKPOT_ODDS, on a quest with a large
  * monster (every jackpot needs one: a hunt, not a gathering run), its last pact is one of the jackpots, which pay far more than
@@ -448,7 +450,7 @@ static const struct {
     {"Monsters' attack +100%", 3, 1, NEEDS_LARGE},
     {"Time limit", 2, 2, NEEDS_CLOCK}, /* put_penalty() writes the minutes in: a third */
     {"Time limit", 3, 2, NEEDS_CLOCK}, /* and a fifth */
-    {"One cart: a faint fails", 3, 3, 0},
+    {"One cart: a faint fails", 3, 3, NEEDS_FAINTS},
     {"No supply box", 1, 4, NEEDS_SUPPLIES},
     {"Frail: health capped at 50", 2, 5, 0},
     {"Winded: seen, half stamina recovery", 1, 6, NEEDS_LARGE},
@@ -715,6 +717,14 @@ static int hosting(void) { return vote->me != RF_VOTE_NOBODY && vote->me == vote
 /* The penalties never offered online: about one hunter alone, or (the Added monster) one disc's quest file (new_quest). */
 #define ONLINE_OUT (NEEDS_ROAM | NEEDS_SNEAK | NEEDS_COMRADE | NEEDS_CURSE1 | NEEDS_CURSE2 | NEEDS_ADDED2 | NEEDS_ADDED3 | NEEDS_OFFLINE)
 _Static_assert((NEEDS_OFFLINE & 0xffffffffull) == 0, "an offline-only bit is one a vote can't carry: 32 and up");
+/*
+ * In a vote's kinds, not NEEDS_ROAM (which is never offered online, so its bit is free): this disc
+ * leaves One cart out, as a faint fails the quest already. The server keeps only the bits every disc
+ * sent, and one from before this never sends it: then they all deal One cart, as that disc does.
+ * So the server mustn't clear it as a penalty that's never online (apps/adhoc-server/src/pacts.ts).
+ */
+#define VOTE_ONE_FAINT NEEDS_ROAM
+_Static_assert(ONLINE_OUT & VOTE_ONE_FAINT, "the bit is an offline penalty's, free in a vote");
 
 /* What the sealed pact does every frame, and pays at the end. */
 static u8 atk_up, frail;
@@ -1140,7 +1150,8 @@ static void follow_vote(void) {
       deal_wait++;
       return;
     }
-    kinds = vote->kinds;
+    kinds = vote->kinds & ~(needs_t)VOTE_ONE_FAINT;
+    if (!(vote->kinds & VOTE_ONE_FAINT)) kinds |= NEEDS_FAINTS;
     deal = vote->seed;
     ready = 0;
     /* Break's part again, from the seed: new_quest's was this hunter's own pick. */

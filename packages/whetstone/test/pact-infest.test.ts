@@ -776,7 +776,7 @@ test("sealed, an area the quest lists with no small monsters gets the map's", ()
   }
 });
 
-test("every NEEDS_ bit past 31, which a vote can't carry, is an offline penalty's", () => {
+test("every NEEDS_ bit past 31, which a vote can't carry, is an offline penalty's, or sent as another", () => {
   const src = readFileSync(new URL("../blob/pact.c", import.meta.url), "utf8");
   const high = [...defines(src).values()].filter(
     (d) => d.name.startsWith("NEEDS_") && d.value >= 2 ** 32,
@@ -786,6 +786,8 @@ test("every NEEDS_ bit past 31, which a vote can't carry, is an offline penalty'
     .match(/^#define NEEDS_OFFLINE (.+)$/m)![1]!
     .split("|")
     .map((s) => s.replace(/[()\s]/g, ""));
-  for (const d of high) assert.ok(offline.includes(d.name), `${d.name} in NEEDS_OFFLINE`);
+  // One cart's is offered online too: the vote carries it as VOTE_ONE_FAINT (test/pact-vote.test.ts).
+  for (const d of high.filter((d) => d.name !== "NEEDS_FAINTS"))
+    assert.ok(offline.includes(d.name), `${d.name} in NEEDS_OFFLINE`);
   assert.match(src, /#define ONLINE_OUT \(.*NEEDS_OFFLINE\)/);
 });

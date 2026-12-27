@@ -344,9 +344,18 @@ function trainingQuest(mask: number) {
 /**
  * The test hunt, a Training School quest (`id`) or not (0), whose reward
  * table gives Kut-Ku Coins and Blackbelt Tickets; with `ticket` false, coins alone.
+ * It pays `reward`, less `faint` for each faint.
  */
-function training(q: Quest, n: number, id = 21001, ticket = true) {
+function training(
+  q: Quest,
+  n: number,
+  id = 21001,
+  ticket = true,
+  [reward, faint] = [900, 300] as readonly [number, number],
+) {
   q.setUpQuest(90000 + n);
+  q.cpu.setU32(QUEST + 0x14, reward);
+  q.cpu.setU32(QUEST + 0x18, faint);
   q.cpu.setU16(HEADER + 0x64, id);
   q.cpu.setU32(HEADER + 0x0c, 0x680);
   q.cpu.load(HEADER + 0x680, [0x0003_8000, 0x6a0, 0x0000_ffff]);
@@ -404,6 +413,37 @@ test("a training quest's pacts pay its own zenny and rewards, no pieces or monst
   );
   assert.ok(rewards.has("Bone Kris"));
   assert.ok(![...rewards].some((r) => /Ticket/.test(r)), [...rewards].join(", "));
+});
+
+test("One cart isn't offered where a faint already takes the whole reward, nor by Second Look", () => {
+  const q = trainingQuest(PERK.look);
+  let n = 0;
+  const carts = (reward: number, faint: number) => {
+    let dealt = 0;
+    let redrawn = 0;
+    for (let k = 1; k < 300; k++) {
+      const list = training(q, ++n, 21001, true, [reward, faint]);
+      assert.equal(list.length, 3);
+      if (list.some(penalty(/^One cart/))) {
+        dealt++;
+        continue;
+      }
+      q.frame(B.square);
+      if (offers(q.frame()).some(penalty(/^One cart/))) redrawn++;
+    }
+    return { dealt, redrawn };
+  };
+  assert.deepEqual(carts(1000, 1000), { dealt: 0, redrawn: 0 });
+  assert.deepEqual(carts(1000, 1100), { dealt: 0, redrawn: 0 });
+  // Three faints, two, and a quest that pays nothing (no faint takes all of nothing).
+  for (const [reward, faint] of [
+    [900, 300],
+    [1000, 999],
+    [0, 0],
+  ] as const) {
+    const { dealt, redrawn } = carts(reward, faint);
+    assert.ok(dealt > 0 && redrawn > 0, `${reward}z, ${faint}z a faint: ${dealt}, ${redrawn}`);
+  }
 });
 
 test("a training quest's jackpots pay its tickets and its own zenny; Lost pouch isn't one", () => {
