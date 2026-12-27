@@ -84,7 +84,8 @@ function openPage() {
       has: (c: string) => boolean;
     };
     setAttribute: (k: string, v: string) => void;
-    addEventListener: () => void;
+    addEventListener: (name: string, fn: (e: unknown) => void) => void;
+    on: Map<string, (e: unknown) => void>;
     appendChild: (c: El) => El;
     querySelector: (s: string) => El | null;
     getBoundingClientRect: () => { left: number };
@@ -132,7 +133,8 @@ function openPage() {
         has: (c) => classes.has(c),
       },
       setAttribute: () => {},
-      addEventListener: () => {},
+      on: new Map(),
+      addEventListener: (name, fn) => void el.on.set(name, fn),
       appendChild: (c) => {
         el.children.push(c);
         return c;
@@ -184,6 +186,7 @@ function openPage() {
       title: "",
       getElementById: (id: string) => byId.get(id) ?? makeEl(id),
       createElement: () => makeEl(),
+      querySelector: () => null,
       querySelectorAll: () => [],
     },
     getComputedStyle: () => ({ getPropertyValue: () => "#ffffff" }),
@@ -399,6 +402,88 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
   for (const card of charts.children) {
     assert.equal(card.querySelector(".plot")!.classList.has("loading"), false);
   }
+});
+
+test("a hunter's row keeps to what's wrong, and its button opens the rest", () => {
+  const { byId, listeners } = openPage();
+  const now = Date.now();
+  const player = { conns: 3, logins: 1, heardAt: now, since: now, bytesIn: 9, bytesOut: 9 };
+  const live = {
+    ...{ at: now, users: 2, halls: [], groups: [] },
+    clients: {
+      "0200000000aa": {
+        ...player,
+        name: "A",
+        character: "<Ann>",
+        loginsHour: 10,
+        offset: 5000,
+        hunter: true,
+      },
+      "0200000000bb": { ...player, name: "B", noRelay: true, loginsHour: 1, hunter: false },
+      // Only relay sockets, and one on a server that says nothing of its players.
+      "0200000000cc": { ...player, logins: 0, loginsHour: 0 },
+      "0200000000dd": {
+        ...{ ...player, heardAt: undefined, name: "D", server: 1 },
+        ...{ loginsHour: 0, hunter: true },
+      },
+    },
+  };
+  const send = (event: string, data: unknown) =>
+    listeners.get(event)!({ data: JSON.stringify(data) });
+  send("hello", {
+    ...{ release: "abc1234", startedAt: now, everyMs: 1000, live },
+    ...{ recent: [], minutes: [], hours: [], log: [] },
+  });
+  const el = byId.get("clients")!;
+  assert.match(el.innerHTML, /^<table class="fixed"><colgroup>/);
+  assert.equal(el.innerHTML.match(/class="flag /g)?.length, 1);
+  assert.match(el.innerHTML, />No relay</);
+  assert.doesNotMatch(el.innerHTML, /Port offset|Linked/);
+
+  const press = (mac: string) =>
+    el.on.get("click")!({
+      target: { closest: (s: string) => (s === ".more" ? { dataset: { more: mac } } : null) },
+    });
+  press("0200000000aa");
+  const about = () => /<dl.*?<\/dl>/.exec(el.innerHTML)?.[0].replace(/<[^>]+>/g, "|") ?? "";
+  assert.match(about(), /Name\|+A\|+Hunter\|+&lt;Ann&gt;\|+MAC\|+02:00:00:00:00:aa\|/);
+  assert.match(about(), /last hour\|+10\|.*Port offset\|+5000\|.*Linked\|+Yes\|/);
+  assert.match(el.innerHTML, /<dd class="warn">10</);
+
+  // Its arrow is marked, open or not, and no one else's is.
+  const marked = () => el.innerHTML.match(/class="more warn"[^>]*title="[^"]*"/g) ?? [];
+  assert.equal(marked().length, 1);
+  assert.match(marked()[0]!, /title="More about this hunter: 10 logins in the last hour"/);
+
+  // It stays open as the table is drawn again. The hub counts 20 logins at most, so that's "or more".
+  const redraw = (loginsHour: number) => {
+    live.clients["0200000000aa"].loginsHour = loginsHour;
+    send("sample", { sample: { at: now + 1000 }, live });
+  };
+  redraw(20);
+  assert.match(about(), /last hour\|+20\+\|/);
+  redraw(19);
+  assert.match(about(), /last hour\|+19\|/);
+  redraw(3);
+  assert.equal(marked().length, 1);
+  redraw(2);
+  assert.match(about(), /last hour\|+2\|/);
+  assert.equal(marked().length, 0);
+  assert.doesNotMatch(el.innerHTML, /<dd class="warn">/);
+
+  press("0200000000aa");
+  assert.equal(about(), "");
+  // Another's, with no offset known and not linked.
+  press("0200000000bb");
+  assert.match(about(), /Port offset\|+\u2013\|.*Linked\|+No\|/);
+  press("0200000000bb");
+  // What isn't known is a dash, not a 0 or a No.
+  press("0200000000cc");
+  assert.doesNotMatch(about(), /Name|Hunter/);
+  assert.match(about(), /last hour\|+\u2013\|.*Linked\|+\u2013\|/);
+  press("0200000000cc");
+  press("0200000000dd");
+  assert.match(about(), /last hour\|+\u2013\|.*Linked\|+Yes\|/);
 });
 
 test("linked servers: a column and a line each, all of them together, and what can't be known as a dash", () => {
