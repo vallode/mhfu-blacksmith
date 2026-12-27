@@ -18,7 +18,7 @@ import {
 
 const SECRET = "s3cret";
 const EXPIRES = 1765200123456;
-const API = "http://adhoc.vallode.com:27314";
+const API = "http://eu.adhoc.vallode.com:27314";
 
 const env = (extra: Partial<LinkEnv> = {}): LinkEnv => ({
   ADHOC_API_SECRET: SECRET,
