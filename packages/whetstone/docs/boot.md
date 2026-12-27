@@ -114,10 +114,15 @@ on EU, US, JP and FUC):
   124 and 192), its text, then a used slot's name with the plain print (the
   call at EU 0x088C0AEC, JP 0x088C3440).
 
-Hook 8 takes that last call. When the name it's given is the last saved slot's,
-the blob has the game print it, then draws the tab with two fills (the frame's
-orange round a dark one) and the text over the card's edge. It isn't
-on the name's row because 8 full-width characters on JP fill that. The screen
+After the three cards the same routine draws the selection highlight over the
+chosen one (the call at EU 0x088C0B88), which would tint a tab drawn before
+it.
+
+Hook 8 takes both calls. At the last saved slot's name the blob notes where the
+name goes, and at the highlight's call it has the game draw the highlight,
+then draws the tab with two fills (the frame's orange round a dark one) and the
+text over the card's edge. It isn't on the name's row because 8 full-width
+characters on JP fill that. The screen
 comes before any save is loaded, so `rf_init` registers this callback at boot
 too ([Load moment](code-loader.md#load-moment)).
 
