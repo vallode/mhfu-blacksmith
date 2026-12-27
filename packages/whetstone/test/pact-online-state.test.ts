@@ -4,8 +4,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
-import { findPadSites } from "../src/patches/game-hooks.js";
-import { findOnlineState } from "../src/patches/pact.js";
+import { findHookSites, findPadSites } from "../src/patches/game-hooks.js";
+import { findCutscenes, findOnlineState } from "../src/patches/pact.js";
 import { openDisc, realDisc, type Region } from "./real-discs.js";
 
 const VADDR = 0x08804000;
@@ -50,11 +50,33 @@ test("the same loads with another constant or another offset's high half aren't 
   assert.equal(find(check(EU.net, EU.online, 2)), null);
 });
 
+test("the cutscenes' global is read from the HUD's update, and only as the game tests it", () => {
+  const start = [0x27bdffe0, 0xafbf001c, 0xafb10018, 0xafb00014]; // the prologue
+  const game = [0x3c0309a5, 0x8c63f06c, 0x8c630088, 0x14600184];
+  const read = (words: number[]) => {
+    const elf = Buffer.alloc((start.length + words.length) * 4);
+    [...start, ...words].forEach((w, i) => elf.writeUInt32LE(w >>> 0, i * 4));
+    const segment = { offset: 0, vaddr: VADDR, size: elf.length };
+    return findCutscenes(elf, { segment, hudUpdate: VADDR });
+  };
+  assert.equal(read(game), CUTSCENES.EU);
+  game.forEach((_, k) =>
+    assert.equal(read(game.map((w, n) => (n === k ? 0 : w))), null, `word ${k}`),
+  );
+});
+
 const EXPECTED: Record<Region, { net: number; online: number }> = {
   EU,
   US: { net: 0x08a632c0, online: 0xf7a57c },
   JP: { net: 0x08a5e270, online: 0xf7a3bc },
   FUC: { net: 0x08a5e270, online: 0xf7a3bc },
+};
+
+const CUTSCENES: Record<Region, number> = {
+  EU: 0x09a4f06c,
+  US: 0x09a4f1ac,
+  JP: 0x09a4adac,
+  FUC: 0x09a4adac,
 };
 
 for (const region of Object.keys(EXPECTED) as Region[]) {
@@ -66,5 +88,13 @@ for (const region of Object.keys(EXPECTED) as Region[]) {
     assert.notEqual(typeof pad, "string");
     if (typeof pad === "string") return;
     assert.deepEqual(findOnlineState(game.eboot!, pad.segment), EXPECTED[region]);
+  });
+  test(`${region}: the cutscenes' global is found`, { skip: disc.skip }, async () => {
+    const source = openDisc(disc.path);
+    const game = await loadGame(source, new PatchableImage(source).iso);
+    const { reader, loadBase } = game.gameTask.ovl;
+    const sites = findHookSites(game.eboot!, reader.buf, loadBase);
+    assert.ok(typeof sites !== "string", String(sites));
+    assert.equal(findCutscenes(game.eboot!, sites), CUTSCENES[region]);
   });
 }

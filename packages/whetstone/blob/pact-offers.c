@@ -367,6 +367,14 @@ static int is_online(void) {
   return rf_in_ram_words(net) && (*(u32 *)(net + rf_pact_online_state[1]) & 1) != 0;
 }
 
+/* In the cutscene object: the cutscene playing, 0 for none. The game draws no HUD meanwhile. */
+#define CUTSCENE_PLAYING 0x88
+static int in_cutscene(void) {
+  if (!rf_in_ram_words((const void *)rf_pact_cutscenes[0])) return 0;
+  const u8 *cutscenes = *(u8 **)rf_pact_cutscenes[0];
+  return rf_in_ram_words(cutscenes) && *(u32 *)(cutscenes + CUTSCENE_PLAYING) != 0;
+}
+
 /*
  * Solo: a Comrade's unit is in the unit manager's slot 1, or 2 too with the
  * Second Comrade perk (slots 0 to 3 are the hunters', online). Once the game
