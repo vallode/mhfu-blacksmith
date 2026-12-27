@@ -64,7 +64,9 @@ extern const u8 rf_duel_row_print_site[]; /* print(printer, x, y, colour, text):
 extern const u8 rf_duel_help_site[];
 extern const u8 rf_duel_help_text_site[];
 extern const u8 rf_duel_buzz_site[];
-extern const u8 rf_duel_test[];       /* its value: 1 opens the row from the start, 2 also starts a cook-off on entering the kitchen (testing) */
+/* Its value: 0 in what players get; for testing, 1 opens the row from the start and every win finds a
+   part, 2 also starts a cook-off on entering the kitchen. Weak, or its tests for 0 are dropped. */
+extern const u8 rf_duel_test[] __attribute__((weak));
 /* The music (channel 0 the town's, 1 the kitchen's own): the kitchen's calls of it. */
 extern u8 *const rf_duel_music[];      /* the global holding the music object */
 extern const u8 rf_duel_music_play[];  /* play(music, channel, track, 0x7f): at the music's own volume */
