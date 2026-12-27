@@ -15,7 +15,8 @@
  * - Away: a player out of the village (on a quest) draws no ghosts, so it's
  *   sent each peer's state only when the peer changes place, and every
  *   AWAY_EVERY_MS to keep the peer counted online; no identities.
- * - Batching: what a connection is sent within flushMs goes out in one write.
+ * - Batching: a connection that was sent nothing for flushMs gets what comes at once;
+ *   what follows within flushMs goes out in one write.
  * - Linking (optional): PDP datagrams a Whetstone disc sends to the beacon's
  *   MAC go to link.ts, never to a player, and its answers come back as
  *   datagrams from the beacon, on the port they were sent to (the ghosts'
@@ -191,7 +192,10 @@ export const DEFAULT_LIMITS: Limits = { conns: 4000, perIp: 256, perMac: 20 };
 export interface HubOptions {
   /** What one server, address and player may hold; DEFAULT_LIMITS when undefined. */
   limits?: Limits;
-  /** Batch what a connection is sent for this long (0: send each at once). */
+  /**
+   * What a connection is sent goes at once, then what comes within this long of that
+   * together (0: each on its own, at once).
+   */
   flushMs: number;
   /** Village ghost interest management; off when undefined. */
   interest?: InterestOptions;
@@ -531,6 +535,8 @@ class Conn {
   outLen = 0;
   /** How big the last flush was, to size the next buffer. */
   outHint = 1024;
+  /** When output last went out (hub clock). */
+  flushedAt = -Infinity;
   counters: Counters = { msgsIn: 0, bytesIn: 0, msgsOut: 0, bytesOut: 0 };
   /** When it last sent anything (hub clock). */
   heardAt = 0;
@@ -661,6 +667,7 @@ const OWN = [
   "out",
   "outLen",
   "outHint",
+  "flushedAt",
   "timer",
   "initTimer",
   "group",
@@ -721,6 +728,8 @@ export class Hub {
   private listeners = new Map<string, Conn>();
   private connects = new Map<string, Conn>();
   private pending = new Set<Conn>();
+  /** Those of `pending` that go as soon as what's being handled is through. */
+  private soon = new Set<Conn>();
   /** Relay sockets whose init came before their player's control login, by MAC. */
   private waiting = new Map<string, Set<Conn>>();
   private perIp = new Map<string, number>();
@@ -2306,14 +2315,32 @@ export class Hub {
       return;
     }
     this.pending.add(conn);
-    this.flushTimer ??= this.setTimer(() => this.flushAll(), this.options.flushMs);
+    const since = this.now() - conn.flushedAt;
+    // Below 0: the clock was set back.
+    if (since >= 0 && since < this.options.flushMs) {
+      // One timer for all: whoever joins one that's set waits for that, never over flushMs.
+      this.flushTimer ??= this.setTimer(() => this.flushAll(), this.options.flushMs - since);
+      return;
+    }
+    // Quiet until now, so nothing is won by waiting. A read's datagrams still go together.
+    if (!this.soon.size) queueMicrotask(() => this.flushSoon());
+    this.soon.add(conn);
+  }
+
+  private flushSoon(): void {
+    const soon = [...this.soon];
+    this.soon.clear();
+    for (const conn of soon) {
+      this.pending.delete(conn);
+      this.guard(conn, () => this.flush(conn)); // each its own: the rest still go
+    }
   }
 
   /** Sends what waits for its batch (FLUSH_MS) now. */
   flushAll(): void {
     if (this.flushTimer !== undefined) this.clearTimer(this.flushTimer);
     this.flushTimer = undefined;
-    for (const conn of this.pending) this.flush(conn);
+    for (const conn of this.pending) this.guard(conn, () => this.flush(conn));
     this.pending.clear();
   }
 
@@ -2325,6 +2352,7 @@ export class Hub {
     conn.outHint = Math.max(256, Math.min(1 << 16, conn.outLen + (conn.outLen >>> 1)));
     conn.out = undefined;
     conn.outLen = 0;
+    conn.flushedAt = this.now();
     conn.counters.msgsOut++;
     conn.counters.bytesOut += message.length;
     this.totals.msgsOut++;

@@ -56,7 +56,7 @@ test("the next process counts from the last one's sample", () => {
   assert.deepEqual([line!.sent, line!.again], [20, 0]);
 });
 
-test("the summary: each player's median, lowest and resends; everyone's median counts each once", () => {
+test("the summary: each player's median ping, lowest and resends; everyone's median counts each once", () => {
   const line = (mac: string, ms: number, more: Partial<LatencyLine> = {}): LatencyLine => ({
     ...{ at: 1, mac, name: mac.toUpperCase(), ms, jitterMs: 1, lowMs: ms - 5, sent: 50, again: 1 },
     ...more,
@@ -67,9 +67,17 @@ test("the summary: each player's median, lowest and resends; everyone's median c
   summary.add(line("c", 90, { name: "Old" }));
   summary.add(line("c", 80, { name: "New" }));
   const { medianMs, players } = summary.result();
-  assert.equal(medianMs, 90);
+  assert.equal(medianMs, 85);
   assert.deepEqual(players[0], {
-    ...{ mac: "a", name: "A", minutes: 5, medianMs: 220, lowMs: 95, resent: 0.02 },
+    ...{
+      mac: "a",
+      name: "A",
+      minutes: 5,
+      medianMs: 215,
+      confirmedMs: 220,
+      lowMs: 95,
+      resent: 0.02,
+    },
   });
   assert.equal(players.find((p) => p.mac === "b")!.resent, 0);
   assert.equal(players.find((p) => p.mac === "c")!.name, "New");

@@ -25,7 +25,7 @@
  *                     restart (state-file.ts; default $STATE_DIRECTORY/state.bin; none without either)
  *   RECORDS_DIR       where the log, players' round trips and each day's players are kept for
  *                     30 days (records.ts; default $STATE_DIRECTORY/records; none without either)
- *   FLUSH_MS          batch what a connection is sent for this many ms (default 10; 0: each at once)
+ *   FLUSH_MS          batch what a connection is sent within this many ms of the last (default 3; 0: each at once)
  *   INTEREST_NEAREST  village ghost interest: full rate from the nearest N peers (default 0: off)
  *   INTEREST_FAR_MS   ... and a packet every this many ms from the others (default 500)
  *   INTEREST_MAX      ... and nothing from those past the nearest N in the same place (default 0: no cap;
@@ -1234,7 +1234,7 @@ function fromEnv(): ServerOptions {
     recordsDir: env.RECORDS_DIR ?? (stateDir ? join(stateDir, "records") : undefined),
     // deploy/receive.sh puts each release in a directory named after its commit.
     release: basename(dirname(realpathSync(process.argv[1]!))),
-    flushMs: Number(env.FLUSH_MS ?? 10),
+    flushMs: Number(env.FLUSH_MS ?? 3),
     aliveEvery: ALIVE_EVERY,
     limits: {
       conns: Number(env.MAX_CONNS ?? DEFAULT_LIMITS.conns),
