@@ -353,14 +353,14 @@ static int walk(u32 lists, u32 *commands, u32 words, struct bounds *found, s32 b
  */
 #define SPARE_BYTES 0x4000
 u8 rf_ratio_spare[2][SPARE_BYTES] __attribute__((aligned(16)));
-static u32 group_count, member_count; /* the menus' windows this frame (below) */
+static u32 group_count, member_count, mark_count; /* the menus' windows this frame (below) */
 static u32 spare_buffer, spare_used, spare_filled;
 
 /* A frame starts over in the other buffer, or in the same one from its start. */
 static void follow(u32 lists) {
   const u32 buffer = *(const u32 *)(lists + LISTS_BUFFER) & 1;
   const u32 filled = *(const u32 *)(lists + LISTS_FILLED);
-  if (buffer != spare_buffer || filled < spare_filled) spare_used = group_count = member_count = 0;
+  if (buffer != spare_buffer || filled < spare_filled) spare_used = group_count = member_count = mark_count = 0;
   spare_buffer = buffer;
   spare_filled = filled;
 }
@@ -630,6 +630,8 @@ void rf_ratio_full(void) {
 #define MENU_LAYER 10 /* the HUD's layers from here on are its menus' */
 #define GROUPS 48
 #define MEMBERS 320
+#define MARKS 160 /* of them, for what's drawn in windows done already: the rest are for the open one's blocks */
+#define RECENT 4  /* runs back a block can go on: a cell's marks take turns */
 #define NEAR 2 /* pieces this close are one window */
 #define DEAD 24 /* a window whose middle is this near the screen's stays in the middle */
 #define BESIDE 24 /* a submenu opens no further than this from the side of the window it's from */
@@ -643,9 +645,15 @@ static struct {
   s8 pinned; /* its side is rf_ratio_side's */
   s8 screen; /* with its submenus, it covers the screen from side to side */
 } groups[GROUPS];
+/*
+ * What's drawn in them, to move if they turn out to go elsewhere: blocks of as
+ * many words, one after another at one step, are kept as one. A page of the
+ * box has up to 1,900 fills over its cells (pips, stars, S's).
+ */
 static struct {
-  u32 *commands;
-  u16 words;
+  u32 *commands; /* the first block's */
+  u32 step;      /* bytes from one to the next */
+  u16 words, count;
   u8 group;
 } members[MEMBERS];
 static s32 open_group = -1; /* the window whose pieces are coming */
@@ -732,13 +740,37 @@ static int beside(const struct bounds *b, const struct bounds *w) {
          (b->right <= w->left + BESIDE && b->right >= w->left - BESIDE);
 }
 
+/* Keeps a block drawn in window `g`, already placed on its side; `mark`: the window was done before it. */
+static void remember(u32 *commands, u32 words, u32 g, int mark) {
+  for (u32 back = 1; back <= RECENT && back <= member_count; back++) {
+    const u32 m = member_count - back, n = members[m].count;
+    const u32 step = (u32)commands - ((u32)members[m].commands + (n - 1) * members[m].step);
+    if (members[m].group == g && members[m].words == words && n < 0xffff &&
+        (n == 1 || step == members[m].step)) {
+      members[m].step = step;
+      members[m].count++;
+      return;
+    }
+  }
+  if (member_count == MEMBERS || (mark && mark_count == MARKS)) return;
+  if (mark) mark_count++;
+  members[member_count].commands = commands;
+  members[member_count].step = 0;
+  members[member_count].words = (u16)words;
+  members[member_count].count = 1;
+  members[member_count++].group = (u8)g;
+}
+
 /* Moves a window to a side, and the submenus that go with it. */
 static void place(u32 g, s32 side, u32 depth) {
   const s32 by = slide(side) - slide(groups[g].side);
   groups[g].side = (s8)side;
   if (by) {
     for (u32 m = 0; m < member_count; m++) {
-      if (members[m].group == g) walk(group_lists, members[m].commands, members[m].words, 0, by);
+      if (members[m].group != g) continue;
+      for (u32 k = 0; k < members[m].count; k++) {
+        walk(group_lists, (u32 *)((u32)members[m].commands + k * members[m].step), members[m].words, 0, by);
+      }
     }
   }
   if (depth >= 4) return;
@@ -818,13 +850,26 @@ static void settle_group(u32 o) {
   }
 }
 
+/* Whether a block draws from a texture, as every glyph and icon does and a fill doesn't. */
+static int textured(const u32 *commands, u32 words) {
+  for (u32 i = 0; i < words; i++) {
+    if (commands[i] >> 24 == GE_VERTEX_TYPE && (commands[i] & TEXTURE)) return 1;
+  }
+  return 0;
+}
+
 static s32 menu_side(u32 lists, u32 *commands, u32 words, const struct bounds *b, u32 layer) {
   if (group_count == 0) open_group = -1;
   if (layer < MENU_LAYER || at.fixed || holding || apart || kx == ONE || !reach()) return 0;
+  if (b->left > b->right) return 0; /* no vertices, only state for what's next: in no window */
   s32 side;
-  if (queued_side(b, &side)) return side;
+  if (textured(commands, words) && queued_side(b, &side)) return side;
   const s32 g = forced != RF_RATIO_AUTO ? -1 : around(b);
-  if (g >= 0 && g != open_group) return groups[g].side;
+  if (g >= 0 && g != open_group) {
+    /* It moves with its window if that does later (the smithy's box, once the window beside it is in). */
+    remember(commands, words, (u32)g, 1);
+    return groups[g].side;
+  }
   /* A piece of the window coming, or the first of another; a forced window takes all that comes. */
   const struct bounds *w = open_group >= 0 ? &groups[open_group].b : 0;
   const int joins = w && (forced != RF_RATIO_AUTO ||
@@ -852,11 +897,7 @@ static s32 menu_side(u32 lists, u32 *commands, u32 words, const struct bounds *b
     settle_group((u32)open_group);
   }
   group_lists = lists;
-  if (member_count < MEMBERS) {
-    members[member_count].commands = commands;
-    members[member_count].words = (u16)words;
-    members[member_count++].group = (u8)open_group;
-  }
+  remember(commands, words, (u32)open_group, 0);
   return groups[open_group].side;
 }
 
@@ -1117,7 +1158,7 @@ void rf_ratio_init(u32 reason, u8 *save) {
   home_x = MIDDLE_X;
   shift_x = 0;
   holding = 0;
-  group_count = member_count = kept_count = 0;
+  group_count = member_count = mark_count = kept_count = 0;
   open_group = -1;
   forced = RF_RATIO_AUTO;
   apart = 0;
