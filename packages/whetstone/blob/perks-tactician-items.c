@@ -49,13 +49,6 @@ static int tactician_items_named(u32 p, const char *name) {
   return *s == 0 && *name == 0;
 }
 
-static int tactician_items_owned(const char *name) {
-  for (u32 p = 1; p < PERKS; p++) {
-    if (owned(p) && tactician_items_named(p, name)) return 1;
-  }
-  return 0;
-}
-
 static int tactician_items_built(u32 p) {
   if (!(u32)rf_perks_tactician_items) return 0;
   if (tactician_items_named(p, "Tactician")) return (u32)rf_perks_tactician_items_tactician != 0;
@@ -71,7 +64,7 @@ static int tactician_items_pair(u32 a, u32 b, u32 x, u32 y) {
 /* Handles the track's calls; 1 when it answered in place of the game's. */
 static int tactician_items_call(struct rf_menu *m) {
   if (m->site == (u32)rf_perks_tactician_items_tactician_site) {
-    if (!tactician_items_owned("Tactician")) return 0;
+    if (!OWNED("Tactician")) return 0;
     const u32 a = m->args[1], b = m->args[2];
     if (!tactician_items_pair(a, b, FLASH_1, FLASH_2) &&
         !tactician_items_pair(a, b, SONIC_1, SONIC_2))
@@ -82,7 +75,7 @@ static int tactician_items_call(struct rf_menu *m) {
   }
   if (m->site == (u32)rf_perks_tactician_items_bombs_site ||
       m->site == (u32)rf_perks_tactician_items_bombs_flag_site) {
-    if (!tactician_items_owned("Demolitionist")) return 0;
+    if (!OWNED("Demolitionist")) return 0;
     m->result = 1;
     m->handled = 1;
     return 1;

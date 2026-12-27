@@ -251,8 +251,11 @@ static u32 bits(u32 b) {
   return n;
 }
 
-/* What the quest under way adds to a request if it's cleared. */
-static u32 gain(const struct rf_request *r, const u8 *quest) {
+/*
+ * What the quest under way adds to a request if it's cleared. Once it is (`cleared`), a monster it
+ * was to hunt that's neither slain nor captured was driven off, which is a hunt of one.
+ */
+static u32 gain(const struct rf_request *r, const u8 *quest, int cleared) {
   const u8 *file = quest_file(quest);
   if (!file || r->kind == REQ_EMPTY || (r->flags & (REQ_FLAG_DONE | REQ_FLAG_CLAIMED))) return 0;
   const u32 rank = file[QFILE_RANK] == 5   ? REQ_RANK_GR
@@ -274,7 +277,10 @@ static u32 gain(const struct rf_request *r, const u8 *quest) {
              r->target < EM_SPECIES) {
     n = *(const u16 *)(quest + QUEST_CAPTURED + r->target * 2);
     const u32 slain = *(const u16 *)(quest + QUEST_SLAIN + r->target * 2);
-    if (r->kind == REQ_HUNT) n += slain;
+    if (r->kind == REQ_HUNT) {
+      n += slain;
+      for (u32 k = 0; k < GOALS && cleared && !n; k++) n = rf_needed_monster(file, k) == r->target;
+    }
     if (r->kind == REQ_SMALL) n = slain;
   }
   const u32 left = r->goal > r->progress ? r->goal - r->progress : 0;
@@ -288,7 +294,7 @@ static void on_quest_clear(u8 *quest) {
   q_committed = 1;
   for (u32 k = 0; k < RF_REQUEST_SLOTS; k++) {
     struct rf_request *r = &m->requests[k];
-    const u32 n = gain(r, quest);
+    const u32 n = gain(r, quest, 1);
     if (!n) continue;
     r->progress += (u8)n;
     if (r->progress >= r->goal) {
@@ -622,7 +628,7 @@ static void draw_slips(const struct rf_save_more *m, u8 *q, u32 where) {
     put_note_label(r);
     truncate_line(14);
     print_centered(cx, ny + 48, (r->flags & REQ_FLAG_CLAIMED) && !is_sel ? dim_colour() : WHITE);
-    const u32 live = where == HUNT && !q_committed ? gain(r, q + HUD_QUEST) : 0;
+    const u32 live = where == HUNT && !q_committed ? gain(r, q + HUD_QUEST, 0) : 0;
     draw_note_badge(r, live, cx, ny + 60);
     if (has_sprites() && (r->flags & REQ_FLAG_CLAIMED)) {
       hud_sprite(nx + NOTE_W - 38, ny + 12, 34, 33, &spr_paw);
@@ -792,7 +798,7 @@ static void page(u8 *q, u32 where) {
   draw_slips(m, q, where);
   draw_paper();
   const struct rf_request *r = &m->requests[cursor];
-  const u32 live = where == HUNT && !q_committed ? gain(r, q + HUD_QUEST) : 0;
+  const u32 live = where == HUNT && !q_committed ? gain(r, q + HUD_QUEST, 0) : 0;
   draw_details(r, cursor, live);
   done(q, printer);
 }

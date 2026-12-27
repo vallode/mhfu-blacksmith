@@ -45,11 +45,6 @@ static int bulldrome_named(u32 p, const char *name) {
   while (*a && *a == *b) a++, b++;
   return *a == *b;
 }
-static int bulldrome_owned(const char *name) {
-  for (u32 p = 1; p < PERKS; p++)
-    if (bulldrome_named(p, name)) return owned(p);
-  return 0;
-}
 static int bulldrome_is(u32 em) {
   const u8 *row = hunt_species[CT_HUNT_BULLDROME];
   for (u32 k = 0; k < HUNT_SPECIES; k++)
@@ -67,7 +62,7 @@ static void bulldrome_frame(u8 *hud) {
   (void)hud;
   u8 *manager = bulldrome_manager();
   if (!manager) return;
-  const int on = bulldrome_owned("Bulldrome Stand");
+  const int on = OWNED("Bulldrome Stand");
   for (u32 slot = 0; slot < MANAGER_SLOTS; slot++) {
     u8 *m = *(u8 **)(manager + MANAGER_MONSTERS + slot * 4);
     if (!rf_in_ram_words(m) || !bulldrome_is(m[UNIT_TYPE])) continue;
@@ -92,7 +87,7 @@ static int bulldrome_monster(u8 *manager, const u8 *unit) {
 /* Hook 8, ahead of the quest's step: a Bullfango's knockback on the hunter becomes a flinch. */
 static void bulldrome_call(struct rf_menu *m) {
   if (!(u32)rf_felyne_step || m->game != rf_felyne_step) return;
-  if (!(u32)rf_felyne_units || !bulldrome_owned("Herd Breaker")) return;
+  if (!(u32)rf_felyne_units || !OWNED("Herd Breaker")) return;
   u8 *units = *rf_felyne_units;
   u8 *manager = bulldrome_manager();
   if (!rf_in_ram_words(units) || !manager) return;

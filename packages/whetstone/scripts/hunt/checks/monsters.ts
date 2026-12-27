@@ -4,6 +4,8 @@ import type { Unit, World } from "../world.js";
 
 /** Rocks to break, a unit like any monster with 4,000 health: they never move (RF_EM_ROCKS in blob/rf.h). */
 const ROCKS = 29;
+/** Basarios holds this action, disguised as a rock, until it's woken. */
+const DISGUISED = { kind: 22, group: 0, action: 22 };
 /** Large monsters only: their health pool is at least this. */
 const LARGE_HEALTH = 300;
 /** How far a monster may drift and still count as motionless. */
@@ -43,6 +45,10 @@ interface Watched {
 function name(monster: Unit): string {
   const { kind, area, action, x, y, z } = monster;
   return `monster em ${kind} in area ${area}, action ${action} at (${x.toFixed(1)}, ${y.toFixed(1)}, ${z.toFixed(1)})`;
+}
+
+function disguised({ kind, group, action }: Unit): boolean {
+  return kind === DISGUISED.kind && group === DISGUISED.group && action === DISGUISED.action;
 }
 
 function sound(value: number): boolean {
@@ -155,6 +161,7 @@ export function monsters(): Check {
           const moved = Math.hypot(m.x - w.x, m.y - w.y, m.z - w.z) > STILL_RADIUS;
           if (
             w.stillSince === null ||
+            disguised(m) ||
             moved ||
             m.yaw !== w.yaw ||
             m.group !== w.group ||

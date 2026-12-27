@@ -394,6 +394,8 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
   assert.equal(row("Delay, worst"), "|3.0 ms|max 3.0 ms||");
   assert.equal(row("Delay, 99%"), "|1.2 ms|avg 1.2 ms||");
   assert.equal(row("Delay, average"), "|0.4 ms|avg 0.4 ms||");
+  // A server that doesn't say, as without records.
+  assert.equal(row("Unique players, 7 days"), "|\u2013|");
   // The sample with no ping counts for nothing in the mean.
   assert.equal(row("Average ping"), "|120 ms|avg 90 ms||");
   // One server alone: no columns to tell apart, nor servers to pick from.
@@ -533,6 +535,7 @@ test("linked servers: a column and a line each, all of them together, and what c
       { a: 0, b: 2, connected: true },
       { a: 1, b: 2, connected: true, rttMs: 210 },
     ],
+    unique: { all: [5, 40, 1097], servers: { 0: [4, 30, 900], 1: [2, 15, null] } },
   });
   const send = (event: string, data: unknown) =>
     listeners.get(event)!({ data: JSON.stringify(data) });
@@ -570,6 +573,9 @@ test("linked servers: a column and a line each, all of them together, and what c
 
   assert.equal(byId.get("release")!.textContent, "EU, release abc1234");
   assert.deepEqual(row("Hunters"), ["5", "4", "1", "1"]);
+  // As the server counted them: not the servers' added up.
+  assert.deepEqual(row("Unique players, today"), ["5", "4", "2", "–"]);
+  assert.deepEqual(row("Unique players, 30 days"), ["1,097", "900", "–", "–"]);
   // (3 × 100 + 1 × 20) / 4, not 60.
   assert.deepEqual(row("Average ping"), ["80 ms", "100 ms", "20 ms", "–"]);
   // One that doesn't say its own yet leaves the other's.

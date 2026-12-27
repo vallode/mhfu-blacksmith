@@ -228,8 +228,6 @@ extern const u8 rf_em_chunks[] __attribute__((aligned(4)));
 #define H_GATHER_ITEMS 0x24 /* an offset an item table: { u16 chance, u16 item }, until a chance of 0xFFFF */
 #define H_MAP 0x68
 #define H_TRIGGERS 0x28 /* two of { u32 kind, u16 id, u8 count, u8 slot }: what lets something out, not the goals (QFILE_GOAL) */
-#define GOALS 2 /* the file's and the quest object's */
-#define GOAL_DELIVERY_FILE 2 /* the file's flags for a delivery */
 #define GOAL_CAPTURE 0x100 /* a goal a kill fails (quest-goals.ts) */
 #define H_TARGET_NUM 0x72
 /* u8 SupplyCond: non-zero where the game hands out (some of) the supplies later in the quest */

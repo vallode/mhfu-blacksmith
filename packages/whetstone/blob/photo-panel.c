@@ -69,8 +69,7 @@ static void change(u32 row, s32 by) {
     case SPEED: speed = (u8)step_in((s8)speed, by, 0, 2); break;
     case HUNTER: looks.hunter_hidden = by > 0; break;
     case RESET:
-      for (u32 k = 0; k < 3; k++) focus[k] = start_focus[k], offset[k] = start_offset[k];
-      fov = start_fov;
+      to_start();
       roll = 0;
       break;
     case TIME: rate = (u8)step_in((s8)rate, by, 0, 4); break;
@@ -125,8 +124,7 @@ static void fly(u8 *ctrl, u32 buttons) {
       panel = !panel;
     } else {
       /* No panel on this disc: SELECT puts the camera back. */
-      for (u32 k = 0; k < 3; k++) focus[k] = start_focus[k], offset[k] = start_offset[k];
-      fov = start_fov;
+      to_start();
     }
   }
   if (panel) panel_buttons(b, pressed);

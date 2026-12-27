@@ -126,6 +126,7 @@ import {
   Peers,
   parsePeers,
   parseServerId,
+  type PeerStats,
 } from "./peers.js";
 import { Records } from "./records.js";
 import { handleRecords, RECORDS_PATHS } from "./records-api.js";
@@ -135,9 +136,11 @@ import {
   DEFAULT_SERVER_NAMES,
   PlayerReport,
   parseServerNames,
+  SeenReport,
   type ServerName,
   Servers,
 } from "./servers.js";
+import { type PlayersOf, type UniqueView, uniqueView } from "./unique.js";
 
 export interface ServerOptions extends Omit<HubOptions, "peers"> {
   /** Linked servers (peers.ts); undefined: this is the only one. */
@@ -409,6 +412,9 @@ const LAG_RESOLUTION_MS = 10;
  * which count as these too, are the only ones after the first.
  */
 const PING_EVERY_MS = LATENCY_EVERY_MS * 1.5;
+
+/** How often the players of the kept days are counted for an open dashboard. */
+const UNIQUE_EVERY_MS = 5000;
 
 /**
  * Starts a server, or as the `heir` goes on as the one that started this
@@ -725,7 +731,19 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
         clients: s.clients,
         servers: servers?.view(links, { release: options.release, startedAt }),
         links: servers?.links(links),
+        unique: uniqueNow(links),
       };
+    };
+    const playersOf: PlayersOf = (day) => kept?.days.playersOf(day);
+    // It changes slowly, and goes over every player of 30 days: not each second.
+    let unique: { at: number; view: UniqueView } | undefined;
+    const uniqueNow = (links: PeerStats[]) => {
+      const now = Date.now();
+      if (!unique || now - unique.at >= UNIQUE_EVERY_MS) {
+        const all = servers?.playersOf(links, playersOf) ?? new Map([[HOME, playersOf]]);
+        unique = { at: now, view: uniqueView(all, now) };
+      }
+      return unique.view;
     };
     const live = (at: number) => {
       if (at !== liveFor || !liveCache) {
@@ -793,6 +811,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
       });
     if (peers) {
       const report = new PlayerReport(() => hub.ownClients());
+      const seen = new SeenReport(playersOf);
       monitor.subscribe((sample) =>
         peers.sendFigures(() => ({
           release: options.release,
@@ -800,6 +819,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
           sample,
           links: peers.stats(),
           players: report.take(sample.at),
+          seen: seen.take(sample.at),
         })),
       );
     }
@@ -981,6 +1001,9 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     }, 1000);
     sweepTimer.unref();
     if (kept) {
+      kept.days
+        .readPast((day) => kept.records.day("players", day))
+        .catch((error) => hub.failed(error, undefined, "unique players"));
       latencyTimer = setInterval(() => {
         sampleLatency(kept).catch((error) => hub.failed(error, undefined, "latency"));
       }, options.latencyMs ?? LATENCY_EVERY_MS);

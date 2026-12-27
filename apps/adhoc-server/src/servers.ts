@@ -1,7 +1,8 @@
 /**
  * What this server knows of the servers linked to it (peers.ts), for its dashboard and alerts.
  * Each sends the others its figures over their link: its sample every second (monitor.ts), and
- * every PLAYERS_EVERY_MS what only it can say of its players. The samples are kept and folded as
+ * every PLAYERS_EVERY_MS what only it can say of its players, and with each sample who was on one of
+ * its kept days, for how many different ones there were (unique.ts). The samples are kept and folded as
  * this server's own are, the minutes in a file each beside its history (history.ts), so there's a
  * graph of every server; while a link is down that server's has a gap.
  *
@@ -14,9 +15,13 @@ import { type HistoryFile, openHistory, parseSample } from "./history.js";
 import type { ClientStats } from "./hub.js";
 import { type Sample, Samples, type SamplesState } from "./monitor.js";
 import type { PeerStats } from "./peers.js";
+import { KEEP_DAYS, lastDays } from "./records.js";
+import type { PlayersOf } from "./unique.js";
 
 /** How often a server's figures have its players in them too. */
 export const PLAYERS_EVERY_MS = 5000;
+/** A day's players from longer ago than this aren't gone by: each comes once a minute (SeenReport). */
+export const DAY_OLD_MS = 240_000;
 /** Figures older than this say nothing of now: a server sends them each second. */
 export const FRESH_MS = 10_000;
 /** A server not heard from for this long isn't one of them any more. */
@@ -45,6 +50,14 @@ export interface Figures {
   links: PeerStats[];
   /** By MAC; not in every one. */
   players?: Record<string, PlayerFigures>;
+  /** A day's players; not from a release before it. */
+  seen?: SeenDay;
+}
+
+/** Who was on on a UTC day, by MAC; null if it can't say. */
+export interface SeenDay {
+  day: string;
+  macs: readonly string[] | null;
 }
 
 export interface ServerName {
@@ -100,11 +113,15 @@ interface Other {
   at: number;
   figures?: Figures;
   players?: { at: number; all: Record<string, PlayerFigures> };
+  /** Who was on each day, and when it said so. */
+  seen?: SeenDays;
 }
+
+type SeenDays = Map<string, { at: number; macs: readonly string[] }>;
 
 export type ServersState = [
   id: number,
-  state: { samples: SamplesState; at: number; figures?: Figures },
+  state: { samples: SamplesState; at: number; figures?: Figures; seen?: SeenDays },
 ][];
 
 export interface ServersOptions {
@@ -191,6 +208,13 @@ export class Servers {
     };
     if (typeof players === "object" && players !== null)
       other.players = { at: other.at, all: players };
+    if (typeof given.seen?.day === "string") {
+      const { day, macs } = given.seen;
+      const seen = (other.seen ??= new Map());
+      for (const [old, { at }] of seen) if (other.at - at >= DAY_OLD_MS) seen.delete(old);
+      if (Array.isArray(macs)) seen.set(day, { at: other.at, macs });
+      else seen.delete(day);
+    }
     if (!other.samples.add(sample)) return;
     for (const fn of this.listeners) fn(id, sample);
   }
@@ -253,6 +277,20 @@ export class Servers {
     return [...all.values()].sort((x, y) => x.a - y.a || x.b - y.b);
   }
 
+  /**
+   * Who was on each server on a day; `own` is this one's. One whose link is down is among them, as what
+   * it said of days gone by stands for a while, and after that it can't be left out unseen.
+   */
+  playersOf(peers: PeerStats[], own: PlayersOf): Map<number, PlayersOf> {
+    const all = new Map([[this.options.self, own]]);
+    for (const { id } of this.current(peers))
+      all.set(id, (day) => {
+        const known = this.others.get(id)?.seen?.get(day);
+        return known && this.now() - known.at < DAY_OLD_MS ? known.macs : undefined;
+      });
+    return all;
+  }
+
   /** Without those gone for good. */
   private current(peers: PeerStats[]): PeerStats[] {
     return peers.filter((p) => (p.downMs ?? 0) < KNOWN_MS);
@@ -298,19 +336,36 @@ export class Servers {
 
   handOver(): ServersState {
     this.over = true;
-    return [...this.others].map(([id, { samples, at, figures }]) => [
+    return [...this.others].map(([id, { samples, at, figures, seen }]) => [
       id,
-      { samples: samples.handOver(), at, figures },
+      { samples: samples.handOver(), at, figures, seen },
     ]);
   }
 
   takeOver(state: ServersState): void {
-    for (const [id, { samples, at, figures }] of state) {
+    for (const [id, { samples, at, figures, seen }] of state) {
       const other = this.other(id, true);
       other.samples.takeOver(samples);
-      Object.assign(other, { at, figures });
+      Object.assign(other, { at, figures, seen });
       void other.history?.trim();
     }
+  }
+}
+
+/**
+ * Who was on this server, a day at a time: today every other time, as it goes on changing and a new
+ * one begins at midnight, and between them the days before it, back and over again.
+ */
+export class SeenReport {
+  private turn = 0;
+
+  constructor(private readonly playersOf: PlayersOf) {}
+
+  take(now: number): SeenDay {
+    const turn = this.turn++;
+    const back = turn % 2 ? 1 + (((turn - 1) / 2) % (KEEP_DAYS - 1)) : 0;
+    const day = lastDays(KEEP_DAYS, now).at(-1 - back)!;
+    return { day, macs: this.playersOf(day) ?? null };
   }
 }
 

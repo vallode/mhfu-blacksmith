@@ -290,7 +290,9 @@ can stand in for them. On top:
   time online, traffic). Beside the charts is the players' average ping, now and
   over the last 10 minutes, neither charted nor saved: each player's round trip as the
   kernel measures it, the lowest of the last few minutes (`ss`, as for `/ping`; Linux only), read once a
-  minute, dashboard open or not, as starting `ss` holds the server up for some 4 ms. The hunter's name is read from the game's hall packets
+  minute, dashboard open or not, as starting `ss` holds the server up for some 4 ms. There too is how many different
+  players there were today, in 7 days and in 30 (`src/unique.ts`): by MAC, over whole UTC days, from [the records](#the-records), so
+  dashes without them. The hunter's name is read from the game's hall packets
   and Whetstone's village ones, so it shows once one has come. A chart groups its samples to suit
   its width (30 days always go by the viewer's local day), and logins, logouts and errors are bars of each group's total. It warns when groups hold more
   places than there are players, the mark of two PPSSPPs sharing a MAC, and
@@ -370,7 +372,8 @@ log's `login` lines, and the Discord names links log. The files are in
 nothing is kept), readable by the service's user only:
 `log-<day>.jsonl`, `latency-<day>.jsonl` and `players-<day>.json`. A day's
 files are deleted after 30 days (`KEEP_DAYS`), and one stops growing at 32 MB.
-None of it is on the public status port. The dashboard's hostname carries the
+None of it is on the public status port. [Linked servers](#linked-servers) send each other the MACs of each day's
+players, over their encrypted link, and keep them in memory only. The dashboard's hostname carries the
 stats port, so whoever Cloudflare Access lets in can read it all.
 
 Across a deploy one process writes at a time: the old release stops writing and
@@ -439,6 +442,9 @@ Players use `adhoc.vallode.com`, which the DNS answers with the closest that's u
   a column a server beside one for all together, each link's state and round trip, each
   hunter's server, and graphs of all or of one. In the column for all, counts, traffic and memory are added up,
   the CPU and the worst and 99% delays are the highest server's, and the ping is weighted by players.
+  The unique players of several servers can't be added up, as some play on more than one, so each server also sends who was on
+  each of its last 30 days, a day a second (today every other time), and those are put together; a time has a dash, for all too, until every server has said each
+  of its days (a minute after one starts anew, and seconds after midnight UTC), once its link has been down for 4 minutes, or while one of them had over 1,000 players, which are made-up MACs, or can't be read.
   A server whose link is down, or whose release doesn't send figures yet, says so and
   has no figures, rather than zeros. Its minutes are kept beside this server's, in `history-<id>.jsonl`; one not heard of
   for 7 days is no longer shown.
