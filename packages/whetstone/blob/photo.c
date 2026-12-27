@@ -124,8 +124,6 @@ extern const u8 rf_photo_mode[];
  * not found (src/patches/photo.ts). */
 #define TOWN_CALLS 14
 extern const void *const rf_photo_town[TOWN_CALLS];
-/* The town's state, at its start: 0 with the hunter free (12 its START menu). */
-#define TOWN_FREE 0
 /* Of them, the camera's update and the HUD's (the name tags and one more after it). */
 #define TOWN_CAMERA 7
 #define TOWN_HUD 11

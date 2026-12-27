@@ -122,6 +122,9 @@
  */
 #define MAX_AREA 268
 
+/* The town object's state, an s32 at its start, with the hunter free (12: its START menu). */
+#define TOWN_FREE 0
+
 /* The unit manager. */
 #define UNITS_SLOTS 0xc  /* 6 unit pointers, the hunter's first */
 
