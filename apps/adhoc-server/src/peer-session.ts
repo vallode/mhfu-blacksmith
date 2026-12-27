@@ -35,7 +35,8 @@ const FIGURES = 20;
  * field, so something new that may go unsaid needs no new version, which would part the servers
  * during a deploy.
  */
-const READS = ["figures"];
+const READS = ["figures", "measure"] as const;
+export type Reads = (typeof READS)[number];
 
 /** A session with no connection for this long is over. Under the minute a game waits for a silent hunter. */
 export const RESUME_MS = 20_000;
@@ -86,7 +87,7 @@ interface Hello {
   /** Its name for a new session, should there be one. */
   next: string;
   /** What it takes besides (READS); an older release says nothing. */
-  reads?: string[];
+  reads?: readonly string[];
 }
 
 /** A session for the next process (handover.ts). */
@@ -120,7 +121,7 @@ export class PeerSession {
   private lostAt: number;
   /** Since when the other side can't be heard; undefined while it can. */
   private downAt?: number;
-  private reads: string[] = [];
+  private reads: readonly string[] = [];
   private heardAt = 0;
   private pingAt = -Infinity;
   private acked = 0;
@@ -139,9 +140,14 @@ export class PeerSession {
     return this.downAt === undefined ? undefined : this.now() - this.downAt;
   }
 
-  /** Whether the other side takes figures; undefined while not connected. */
+  /** Whether the other side takes this (READS); undefined while not connected. */
+  takes(what: Reads): boolean | undefined {
+    return this.greeted ? this.reads.includes(what) : undefined;
+  }
+
+  /** Whether it takes figures. */
   get readsFigures(): boolean | undefined {
-    return this.greeted ? this.reads.includes("figures") : undefined;
+    return this.takes("figures");
   }
 
   /** The other side can hear us now. */

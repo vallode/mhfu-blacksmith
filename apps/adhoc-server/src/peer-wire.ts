@@ -10,6 +10,8 @@
  * server gave it (`stream`); `ours` says whether that's the server that sends the frame.
  */
 
+import type { PingFigures } from "./ping.js";
+
 /** Raise this when a server of the version before couldn't make sense of what's sent: the two then don't link. */
 export const WIRE_VERSION = 1;
 
@@ -76,6 +78,12 @@ export type PeerMessage =
   | ({ t: "hunting"; for?: number } & LoginRef)
   /** A player's round trip to its server (signal.ts). */
   | ({ t: "told"; ms: number } & LoginRef)
+  /**
+   * Asks for a player's round trip on the receiver's connections, as the kernel has it (ping.ts),
+   * and the answer. Only to one that says it takes them (peer-session.ts, READS).
+   */
+  | { t: "measure"; mac: string }
+  | { t: "measured"; mac: string; figures?: PingFigures }
   /** From a login's own server, to all: who it proved to be, or that it's nobody any more. */
   | { t: "hunter"; id: number; hunter?: PeerHunter }
   /** From the home server to a login's own (`id` is the receiver's): the same. */

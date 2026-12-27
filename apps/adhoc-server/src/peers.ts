@@ -173,6 +173,11 @@ export class Peers {
     return this.sessions.get(id)?.rtt;
   }
 
+  /** Whether a server can be asked to measure a player (peer-wire.ts, `measure`) now. */
+  measures(id: number): boolean {
+    return this.sessions.get(id)?.takes("measure") ?? false;
+  }
+
   /** Tells every server that takes them this one's figures; `make` is asked only if one does. */
   sendFigures(make: () => unknown): void {
     const to = [...this.sessions.values()].filter((s) => s.readsFigures);

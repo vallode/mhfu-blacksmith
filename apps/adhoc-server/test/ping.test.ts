@@ -117,6 +117,8 @@ function parts(online: HunterPeers[], info = new Map<string, TcpInfo>()) {
       calls.tcpInfo++;
       return info;
     },
+    measureFar: async ({ server, mac }) =>
+      server === 1 && mac === "a" ? { ms: 30, jitterMs: 2, lowMs: 3, resent: 0 } : undefined,
   };
   return { p, calls };
 }
@@ -194,4 +196,20 @@ test("handlePing: each online login with where it is and its figures, or none wh
     },
   });
   assert.equal(calls.tcpInfo, 1);
+});
+
+test("handlePing: a hunter who plays over another server has that server's figures, or none without its answer", async () => {
+  const { p, calls } = parts([
+    { hunter: ALICE, group: "POKKE", peers: [], far: { server: 1, mac: "a" } },
+    { hunter: BOB, group: "POKKE", peers: [], far: { server: 2, mac: "b" } },
+  ]);
+  const { json } = await handlePing(p, JSON.stringify({ discordId: "42" }));
+  assert.deepEqual(json, {
+    linked: true,
+    hunters: [
+      { name: "Alice", village: true, ms: 30, jitterMs: 2, lowMs: 3, resent: 0 },
+      { name: "Bob", village: true },
+    ],
+  });
+  assert.equal(calls.tcpInfo, 0, "nobody here to measure");
 });
