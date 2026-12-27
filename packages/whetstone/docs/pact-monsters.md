@@ -154,6 +154,18 @@ the first (a quest of two at once), or the first goal is a Paw Pass Ticket's
 (a horde quest, which time over wins). No window holds it with Break (whose goal
 it takes) or Unseen, nor with Capture or nothing where it can't be captured.
 
+Vespoid Queen is out from the start too, though most of her own quests hide
+her until enough Vespoids are killed. Her record's `+6` (s8, the unit's
+`+0x492`) is how many: 30 in quests 2013, 3007 and 11004 (read at EU
+game_task 0x09B0F2DC and 0x09B11AFC), and 0 in 3002, where she comes out at
+once. The Added monster's copy has 0. She also waits at a height of 2,500,
+over a place other monsters start at on the ground, so she takes their
+height there (`outAtOnce`, `src/patches/pact-added.ts`); a record that waits
+where none starts isn't used. King Shakalaka's `+6` counts Shakalakas the
+same way (10 in 3006 and 11002, 0 in his other five; 0x09B52014 and
+0x09B528BC), and is cleared too, but only as a safeguard: every map the pact
+can add him on has a record of his with 0 first.
+
 The game runs a quest's large monsters as two tracks (quest `+0x768` and
 `+0x794`, 44 bytes each): each table of the file's large monsters (a wave)
 gives its first record to track 0 and its second to track 1. As the quest

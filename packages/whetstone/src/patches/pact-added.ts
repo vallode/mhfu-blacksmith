@@ -7,7 +7,8 @@
  *   with a start of their own there (a record whose start isn't drawn from
  *   the quest's list, `+0xB` 0). Each comes with that record, which the blob
  *   copies whole and gives the quest's own level. Monsters with a stat set
- *   of their own (Fatalis and the siege monsters) are left out.
+ *   of their own (Fatalis and the siege monsters) are left out. One that
+ *   waits for its small monsters' kills there is out at once (`outAtOnce`).
  * - What fits at once: two monsters out together need the same `emNN.ovl`
  *   or one of them none (`OVERLAY_GROUPS`), and the game sets aside each
  *   track's room for its largest model (DATA.BIN `emmodel/emNN.pac`) and
@@ -51,7 +52,8 @@ import { parseQuest } from "mhfu-extract/src/quests/parser.js";
 import type { Edits } from "../edits.js";
 import type { GameData, LoadedOverlay } from "../game/load.js";
 import { overlayOf } from "../game/monster-families.js";
-import { GREAT_THUNDERBUG } from "../game/species.js";
+import { GREAT_THUNDERBUG, KING_SHAKALAKA, VESPOID_QUEEN } from "../game/species.js";
+import { START_POSITION_OFFSET, START_STAGE_OFFSET } from "../game/spawns.js";
 import { questTier } from "../game/tiers.js";
 import type { LoaderCall } from "../mods.js";
 import { builtInMonsterNames } from "../names.js";
@@ -77,6 +79,15 @@ const NO_OVERLAY = 0xff;
 const UNKNOWN = 0xffffffff;
 /** A record's start is drawn from the quest's own list (`+0xB` 1): no start of its own. */
 const RECORD_MODE = 0xb;
+/**
+ * A record's `+6` (s8), the unit's `+0x492`: for these two, how many of their
+ * small monsters must be killed before they come out (Vespoids, EU game_task
+ * 0x09B0F2DC and 0x09B11AFC; Shakalakas, 0x09B52014 and 0x09B528BC). 0, as
+ * in quests 3002 and 3001, has them out from the start. No map that takes an
+ * Added monster has only waiting Kings on the discs; randomfu could make one.
+ */
+const RECORD_KILLS = 6;
+const WAITS_FOR_KILLS = new Set([VESPOID_QUEEN, KING_SHAKALAKA]);
 /** The stat set of large monsters (`emChunk +0x14F`); Fatalis and the siege monsters have others. */
 const LARGE_SET = 1;
 /** The siege monsters, whose quests are their own: Lao-Shan Lung, Ashen, Shen Gaoren, Yama Tsukami. */
@@ -242,6 +253,35 @@ export function stageRooms(
   return rooms;
 }
 
+/**
+ * A monster's record as the Added monster's: one that waits for kills in its
+ * own quest is out from the start. The Queen waits high in the air, over a
+ * place other monsters start at on the ground: she starts at their height.
+ * `starts` are the disc's own records on the map (randomfu may have put her
+ * waiting height in others'). Null where she waits and none starts there.
+ * The quest's own monster may start at the same point, as the game's own do
+ * (quest 4004 starts two at one point at once).
+ */
+export function outAtOnce(record: Buffer, starts: readonly Buffer[]): Buffer | null {
+  const out = Buffer.from(record);
+  const em = record.readUInt16LE(0);
+  if (!WAITS_FOR_KILLS.has(em)) return out;
+  out[RECORD_KILLS] = 0;
+  if (em !== VESPOID_QUEEN) return out;
+  const [x, y, z] = [0, 4, 8].map((k) => START_POSITION_OFFSET + k) as [number, number, number];
+  const ground = starts.find(
+    (o) =>
+      o.readUInt16LE(0) !== VESPOID_QUEEN &&
+      o[RECORD_MODE] === 0 &&
+      o.readUInt16LE(START_STAGE_OFFSET) === record.readUInt16LE(START_STAGE_OFFSET) &&
+      o.readFloatLE(x) === record.readFloatLE(x) &&
+      o.readFloatLE(z) === record.readFloatLE(z),
+  );
+  if (ground) ground.copy(out, y, y, y + 4);
+  else if (record[RECORD_KILLS] !== 0) return null;
+  return out;
+}
+
 /** What the blob reads, from the quests as `edits` has them. */
 export function addedTables(
   game: Pick<GameData, "quests" | "gameTask" | "dataBin" | "region">,
@@ -286,6 +326,14 @@ export function addedTables(
     sizes,
   );
   const maps = new Map<number, AddedMap>();
+  /** The disc's own large monster records on each map, for `outAtOnce`. */
+  const starts = new Map<number, Buffer[]>();
+  for (const { file, parsed } of game.quests) {
+    const { map, largeMonPtr } = parsed.header;
+    if (largeMonPtr === 0) continue;
+    const onMap = starts.get(map) ?? starts.set(map, []).get(map)!;
+    onMap.push(...tracksOf(file.payload, largeMonPtr).flat());
+  }
   const mapOf = (map: number) =>
     maps.get(map) ??
     maps
@@ -308,9 +356,11 @@ export function addedTables(
     for (const record of [...first!, ...second!]) {
       const em = record.readUInt16LE(0);
       if (!usable(em) || record[RECORD_MODE] !== 0) continue;
+      const out = outAtOnce(record, starts.get(header.map) ?? []);
+      if (!out) continue;
       const known = entry.monsters.find((m) => m.em === em);
       if (known) known.ranks |= rankBit(header.rank);
-      else entry.monsters.push({ em, ranks: rankBit(header.rank), record: Buffer.from(record) });
+      else entry.monsters.push({ em, ranks: rankBit(header.rank), record: out });
     }
   }
   for (const entry of maps.values()) entry.monsters.sort((a, b) => a.em - b.em);
