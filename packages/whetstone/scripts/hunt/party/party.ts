@@ -73,7 +73,7 @@ async function behindAt(host: string, servers: number): Promise<Behind> {
 
 export class Party {
   readonly members: Member[] = [];
-  /** Those whose games `freeze` stopped. */
+  /** Those whose games `freeze` or `quits` stopped. */
   private readonly frozen = new Set<Member>();
   private armory: Armory | null = null;
   private readonly clock: Clock;
@@ -260,6 +260,15 @@ export class Party {
     this.frozen.add(m);
     process.kill(pid, "SIGSTOP");
     this.log(`${m.name}'s network goes`);
+  }
+
+  /** Closes a hunter's game for good, and its connections with it: a player who quits. */
+  quits(m: Member): void {
+    const pid = pidOf(`${this.dirOf(m.index)}/memstick`);
+    if (!pid) throw new Error(`${m.name}'s game isn't running.`);
+    this.frozen.add(m);
+    process.kill(pid, "SIGKILL");
+    this.log(`${m.name} quits`);
   }
 
   /** Nothing gets through to or from a hunter's game, which plays on, until `clears`. */

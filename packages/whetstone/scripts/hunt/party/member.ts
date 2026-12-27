@@ -719,17 +719,22 @@ export class Member {
     this.log("seals the pact");
   }
 
-  /** Waits until this game stands in the quest with all of `hunters` loaded. */
-  async arrives(hunters: number): Promise<void> {
+  /** Waits until this game's quest has loaded, with all of `hunters` in it: its pacts may be on offer. */
+  async loads(hunters: number, seconds = 60): Promise<void> {
     await this.until(
       "quest",
       async () => {
         const area = await this.area();
         return area !== HALL && area !== NOWHERE;
       },
-      60,
+      seconds,
     );
     await this.seesAll(hunters);
+  }
+
+  /** Waits until this game stands in the quest with all of `hunters` loaded. */
+  async arrives(hunters: number): Promise<void> {
+    await this.loads(hunters);
     // The Hunter's Pacts are offered first, and the quest's clock stands still until they go.
     const time = async () => (await this.psp.read(game.QUEST_TIME, 4)).readInt32LE(0);
     const start = await time();
