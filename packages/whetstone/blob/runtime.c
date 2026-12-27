@@ -470,7 +470,8 @@ void rf_button_hint(u8 *printer, u32 x, u32 y, const char *icon, u32 text_x, con
 /*
  * A box grid's cursor after a press, in a list of `last` + 1 cells, 10 a row
  * and 100 a page: → and ← wrap through the list, ↓ and ↑ go a row (to the
- * last cell, or round to the first row's column), L and R a page.
+ * last cell, or round to the first row's column), L and R a page, round too, as
+ * in the game's.
  */
 u32 rf_grid_step(u32 view, u32 last, u32 b) {
   const u32 col = view % 10;
@@ -484,10 +485,13 @@ u32 rf_grid_step(u32 view, u32 last, u32 b) {
     if (view >= 10) return view - 10;
     return last / 10 * 10 + col <= last ? last / 10 * 10 + col : last;
   }
-  if (b & RF_BUTTON_L) return view >= 100 ? view - 100 : view;
+  if (b & RF_BUTTON_L) {
+    if (view >= 100) return view - 100;
+    return last / 100 * 100 + view <= last ? last / 100 * 100 + view : last;
+  }
   if (b & RF_BUTTON_R) {
     if (view + 100 <= last) return view + 100;
-    if (view / 100 < last / 100) return last;
+    return view / 100 < last / 100 ? last : view % 100;
   }
   return view;
 }

@@ -144,6 +144,15 @@ export function limitForBlobString(objectName: string, english: string): StringL
     };
   }
 
+  // Item filters' list and label (`item-filters.c`: LIST_COLUMNS, TEXT_BYTES)
+  if (objectName === "item-filters.o") {
+    return {
+      maxCols: 15,
+      maxLines: 1,
+      note: "Row of the Item Box's Show list (max 15 cols, 1 line).",
+    };
+  }
+
   // Welcome & update notice (`intro.c`: WIDTH = 440 -> 60 cols inside)
   if (objectName === "intro.o") {
     return {

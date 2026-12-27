@@ -40,6 +40,54 @@ elsewhere, which `src/patches/put-all.ts` finds with Harvest all's finder):
   the box's stacks first and gives back what didn't fit, after the game's
   `can_store` check. Then the item bar is refreshed, as Put In does.
 
+## Item filters
+
+`box.itemFilters`: SELECT in the Item Box's Take Out Item, Combine Items and
+Sell Item opens a list in the game's own window, as [Favorite
+equipment](items.md#favorite-equipment)'s does over the equipment: Sort, which
+asks how to sort as SELECT did, is where the cursor starts, and clears a
+filter, then Consumables, Tools, Ammo & Coatings, Plants, Ores & Spheres, Fish
+& Bugs, Monster Parts, Jewels, Coins & Tickets and Other. Each shows only
+those items, packed from the first cell in box order; the d-pad moves through
+them and L and R turn their pages, round from the last to the first, which the
+page number counts. The filter's
+name is under the window that says what to pick, or under the materials in
+Combine Items, which keeps the filter for its second item. It goes when the
+row is left, or Sell goes back to its choice of Items or Equipment. A kind the box has none of is refused, and one emptied goes back
+to showing everything. Arrange Items keeps SELECT for Sort, since it's about
+where items are.
+
+The kinds are by item ID, the [Item List](item-list.md)'s categories with the
+small ones put together: Ores & Spheres is its Ores & Shells and Armor Spheres,
+Monster Parts all from Common Parts to Elder Dragons, and Other its Relics,
+Quest Items, Treasures and Books. It's blob code (`blob/item-filters.c`) on the
+START menu's hook (calls in `lobby_task`) and the pad hook, so it goes in with
+the START menu entry. It filters as Favorite equipment does: the game's cursor
+stays the box slot under the blob's, which follows that slot when a combine
+empties or fills one before it, and the page's slots hold the filtered
+items for the grid's draw only. It changes the buttons a row's frame gets and
+leaves the call itself to the game, [Bulk combine](items.md#bulk-combine) or
+Favorite equipment.
+
+What it found (`lobby_task.ovl`, EU; the US, JP and FUC discs have the same
+code elsewhere, which `src/patches/item-filters.ts` finds):
+
+- The items' grid is the equipment's, `grid(menu, cursor, flags, layout)`,
+  without flag 0x10, from the save's `+0x3428`: Take Out's call (EU 0x09AE3C68),
+  Combine's (0x09AE3DE4) and Sell's (0x09AE65D4), which is the equipment's too.
+  The cursor is the menu's `+0x40`.
+- An item is picked in step 0 of `+0x39` in Take Out, 1 and 2 in Combine and,
+  in Sell, 1 with `+0x3A` 0 and `+0x5C` -1. Combine's step 3 ("Combine?")
+  still turns the grid's pages with L and R.
+- The page number is a function of its own (EU 0x09AEE0D0), which calls
+  `pages(save)` once to show nothing below 2 and again for the number (EU
+  0x09AEE220). The blob answers the second, as Favorite equipment does for Sell's
+  equipment, which is numbered there too.
+- Combine's grid looks for the Alchemy Guide (item 6) in the box, from its
+  first slot (EU 0x0885B160), and dims what only alchemy combines without one.
+  A Guide on the page being filtered is put in a slot of another page for the
+  draw, so it's still found.
+
 ## Quick item transfers
 
 `box.quickItems`: moving items in and out of boxes takes no waiting, with two

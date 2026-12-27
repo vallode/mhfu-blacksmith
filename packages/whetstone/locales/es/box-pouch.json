@@ -36,6 +36,20 @@
       "~C02Item Box full, ": "",
       " left~C00": ""
     },
+    "item-filters.o": {
+      "Sort": "",
+      "Consumables": "",
+      "Tools": "",
+      "Ammo & Coatings": "",
+      "Plants": "",
+      "Ores & Spheres": "",
+      "Fish & Bugs": "",
+      "Monster Parts": "",
+      "Jewels": "",
+      "Coins & Tickets": "",
+      "Other": "",
+      "Show~C00": ""
+    },
     "item-sets.o": {
       "Some items stay.": "",
       "Loaded, ": "",

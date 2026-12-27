@@ -68,6 +68,7 @@ import { felyneRename } from "./patches/felyne-rename.js";
 import { quickEquip } from "./patches/quick-equip.js";
 import { faceGender } from "./patches/face-gender.js";
 import { favorites } from "./patches/favorites.js";
+import { itemFilters } from "./patches/item-filters.js";
 import { hideHelmet } from "./patches/helmet.js";
 import { easyGathering } from "./patches/gather.js";
 import { damageNumbers } from "./patches/damage.js";
@@ -380,6 +381,7 @@ export const MENU_FEATURES = {
     decorationNames,
     improvePips,
     favorites,
+    itemFilters,
     weaponHistory,
     harvestAll,
     farmUpgrades,
@@ -556,6 +558,8 @@ export const CALL_ORDER = [
   // horn-songs.c draws on the HUD hook: no calls.
   hornSongs,
   favorites,
+  // item-filters.c knows its calls by their targets: Bulk combine's and favorites' are among them.
+  itemFilters,
   // Weapon names take favorites' swap and sort and the tree's smithy calls, known by their targets.
   weaponHistory,
   intro,
