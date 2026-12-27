@@ -89,6 +89,7 @@ export const TOWN_OBJECTS: ReadonlySet<string> = new Set([
   "hall-meals.o",
   "hall-smithy.o",
   "improve-pips.o",
+  "item-filters.o",
   "item-sets.o",
   "merchant-gear.o",
   "new-gear.o",

@@ -422,7 +422,8 @@ SELECT in Change Equipment and Sell Equipment opens a list in the game's own
 window: Sort, which asks how to sort as SELECT did and is where the cursor
 starts (and what clears a filter), then Weapons, Armor and Favorites. A filter shows only those pieces, packed from the first cell in box
 order, with the game's own colours for what's worn and its own cursor and
-names; the d-pad moves through them and L and R turn their pages, which the
+names; the d-pad moves through them and L and R turn their pages, round from
+the last to the first as in the game's grid, which the
 page number counts (1/1 for a filter of one page). The filter
 shows under the hint in Sell and in the lower card's corner in Change
 Equipment, and it goes when the screen is left. A filter with nothing in it is
@@ -455,7 +456,9 @@ addresses; `src/patches/favorites.ts` has the details):
   page number (from the menu's `+0x42`) are read as the grid draws. The number
   is `page/pages`, with the box's pages from `pages(save)` (EU 0x08850E58: 8,
   and one more for each of two unlocks), and isn't shown below 2 pages
-  (`slti $at, $t1, 2`, which Whetstone makes 1; the box has 8 at least).
+  (`slti $at, $t1, 2`, which Whetstone makes 1; the box has 8 at least). Sell's
+  number is a function of its own ([Item filters](item-box.md#item-filters)),
+  whose call for the number the blob answers too.
 - The Item Box's update runs the open row from a jump table ([Item sets](#item-sets)),
   `run(menu, buttons)`; Change Equipment's and Sell's move their cursors
   (`+0x42`) by the d-pad, and L and R (with △ in Change Equipment) for the

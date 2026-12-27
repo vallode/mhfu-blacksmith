@@ -68,6 +68,8 @@ INIT(improve_pips)
 INIT(harvest)
 INIT(farm_upgrades)
 INIT(perks)
+/* Before combine and favorites, which make the calls it changes the buttons of. */
+INIT(item_filters)
 /* After send-all and the menu, which make the menus' draw call first. */
 INIT(combine)
 INIT(supply_mark)
