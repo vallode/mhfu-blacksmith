@@ -68,6 +68,7 @@ function server(clock: { now: number }, store = new MemoryStore()) {
     souls,
     linker,
     log: undefined,
+    peers: undefined,
     tracker: undefined,
     monitor: undefined,
     releases: undefined,

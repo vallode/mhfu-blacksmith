@@ -25,10 +25,14 @@ const late = (ms: number) =>
 
 async function run(
   test: PartyTest,
-  options: { whetstone: string; seed: number; pictures: boolean },
+  options: { whetstone: string; seed: number; pictures: boolean; servers: number; apart: number },
 ): Promise<boolean> {
   const { dir: build, base } = await buildOf(options.whetstone);
-  const dir = path.join(TOURS, "party", `${path.basename(build)}-${test.name}-${options.seed}`);
+  const dir = path.join(
+    TOURS,
+    "party",
+    `${path.basename(build)}-${test.name}-${options.seed}${options.servers > 1 ? `-${options.servers}x${options.apart}` : ""}`,
+  );
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   console.log(`${test.name}: ${test.what}\n  ${dir}`);
@@ -38,6 +42,8 @@ async function run(
     dir,
     hunters: test.hunters ?? 4,
     whetstone: options.whetstone,
+    servers: options.servers,
+    apart: options.apart,
   });
   let failed = 0;
   let checks = 0;
@@ -108,6 +114,8 @@ function parse(argv: string[]) {
         seed: { type: "string", default: "1" },
         whetstone: { type: "string" },
         pictures: { type: "boolean", default: false },
+        servers: { type: "string", default: "1" },
+        apart: { type: "string", default: "0" },
       },
     });
   } catch (error) {
@@ -125,6 +133,9 @@ export async function partyMain(argv: string[]): Promise<number> {
   }
   if (!/^\d+$/.test(values.seed)) throw new Usage("--seed takes a whole number.");
   const seed = Number(values.seed);
+  if (!/^[1-4]$/.test(values.servers)) throw new Usage("--servers takes 1 to 4.");
+  if (!/^\d{1,4}$/.test(values.apart)) throw new Usage("--apart takes a number of ms.");
+  const [servers, apart] = [Number(values.servers), Number(values.apart)];
   const whetstone = values.whetstone ? typed(values.whetstone) : OWN;
   if (!existsSync(path.join(whetstone, "src/run.ts"))) {
     throw new Usage(`${whetstone} isn't a packages/whetstone folder.`);
@@ -132,6 +143,7 @@ export async function partyMain(argv: string[]): Promise<number> {
   await takeTurn();
   let passed = true;
   for (const test of names.length ? TESTS.filter((t) => names.includes(t.name)) : TESTS)
-    passed = (await run(test, { whetstone, seed, pictures: values.pictures })) && passed;
+    passed =
+      (await run(test, { whetstone, seed, pictures: values.pictures, servers, apart })) && passed;
   return passed ? 0 : 1;
 }

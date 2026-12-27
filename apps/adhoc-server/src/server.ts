@@ -45,6 +45,10 @@
  *                     link is made (none without it)
  *   RUNTIME_DIRECTORY where the PID file and control socket go, which systemd sets;
  *                     without it the server can't hand over (handover.ts)
+ *   SERVER_ID         this server's number among linked ones (peers.ts): 0, the default, is the home
+ *   PEER_SECRET       the linked servers' shared key; without it there's only this server
+ *   PEERS             where the servers with lower numbers are: 0=host,1=host:port
+ *   PEER_PORT         where those with higher ones connect, on HOST (default 27315)
  *   ALERT_WEBHOOK     a Discord webhook to post alerts to (alerts.ts); none without it
  *   CRASH_FILE        where a crash leaves its stack for the next start to report
  *                     (default $STATE_DIRECTORY/crash.txt; none without either)
@@ -102,12 +106,22 @@ import { Souls } from "./souls.js";
 import { Live } from "./live.js";
 import { type Level, LogBook } from "./logbook.js";
 import { Monitor } from "./monitor.js";
+import {
+  DEFAULT_PEER_PORT,
+  HOME,
+  type PeerAddress,
+  Peers,
+  parsePeers,
+  parseServerId,
+} from "./peers.js";
 import { Records } from "./records.js";
 import { handleRecords, RECORDS_PATHS } from "./records-api.js";
 import { type Presence, SAMPLE_MS, StatsStore, Tracker } from "./stats.js";
 import { SqliteStore } from "./store.js";
 
-export interface ServerOptions extends HubOptions {
+export interface ServerOptions extends Omit<HubOptions, "peers"> {
+  /** Linked servers (peers.ts); undefined: this is the only one. */
+  linked?: { self: number; secret: string; below: PeerAddress[]; port: number };
   host: string;
   ctlPort: number;
   poPort: number;
@@ -174,6 +188,8 @@ export interface Server {
   poPort: number;
   statsPort: number;
   statusPort: number;
+  /** The link to the other servers, if there are any. */
+  peers?: Peers;
   /**
    * Hands every connection, listening socket and all it knows to `to`, which
    * has them once this resolves. Throws if that fails, with nothing left to go on with.
@@ -455,8 +471,25 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
   }
   const pacts = new Pacts();
   const souls = new Souls();
+  const { linked } = options;
+  const peers = linked
+    ? new Peers({
+        ...linked,
+        host: options.host,
+        up: (id) => hub.peerUp(id),
+        down: (id) => hub.peerDown(id),
+        frame: (id, bytes) => hub.peerFrame(id, bytes),
+        failed: (error, where) => hub.failed(error, undefined, where),
+        log,
+      })
+    : undefined;
   const hub = new Hub({
     ...options,
+    peers: linked && {
+      self: linked.self,
+      send: (id, frame) => peers!.send(id, frame),
+      rtt: (id) => peers!.rtt(id),
+    },
     linker,
     marks,
     names: new Names(options.team),
@@ -598,6 +631,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     const statsJson = () => ({
       release: options.release,
       ...hub.stats(),
+      peers: peers?.stats(),
       cpu: process.cpuUsage(),
       rss: process.memoryUsage.rss(),
     });
@@ -880,6 +914,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     days: kept?.days,
     latency: kept?.latency,
     records: kept?.records,
+    peers,
   };
   const partNames = Object.keys(parts) as PartName[];
   // An heir has the parts' states handed to it, and writes the file once it goes on with them.
@@ -891,9 +926,12 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     const goOn: Heir = {
       restore(state, partStates, handed) {
         const links = handed.map((socket) => (socket ? linkOf(socket) : { send() {}, close() {} }));
+        // First, for what the hub may say to the others as it goes on.
+        if (partStates.peers) peers?.takeOver(partStates.peers);
         hub.takeOver(state.hub, links);
         for (const name of partNames)
-          if (partStates[name]) parts[name]?.takeOver(partStates[name] as never);
+          if (name !== "peers" && partStates[name])
+            parts[name]?.takeOver(partStates[name] as never);
         handed.forEach((socket, k) => {
           if (socket && !socket.destroyed) wire(socket, links[k]!);
           else hub.closed(links[k]!, "lost in the handover");
@@ -944,6 +982,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
   const poPort = await open(po, options.poPort, options.host);
   const statsPort = await open(stats, options.statsPort, options.statsHost);
   const statusPort = await open(status, options.statusPort, options.host);
+  await peers?.start();
 
   return {
     hub,
@@ -954,6 +993,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     poPort,
     statsPort,
     statusPort,
+    peers,
     async handOver(to) {
       const sendParts = (timed: boolean) =>
         partNames.flatMap((name) => {
@@ -979,6 +1019,8 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
 
       // Now everyone's pause begins: nothing more is read, and what they were sent goes out.
       const at = Date.now();
+      // What the other servers still have to say, they say to the next one.
+      peers?.stop();
       for (const [link, socket] of socketOf) {
         const rest = stopReading(socket);
         if (rest) hub.data(link, rest);
@@ -1010,6 +1052,8 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
       // First, while the groups are whole: their sockets' ends empty them, and their rounds go.
       pacts.sweep();
       saved?.save();
+      // The others wait for this server a while: it may be back (a restart).
+      peers?.stop();
       for (const socket of socketOf.values()) socket.destroy();
       // Now, not as each socket says so, which may be after the log's last line is written.
       for (const link of [...socketOf.keys()]) hub.closed(link, "the server stopped");
@@ -1056,6 +1100,8 @@ function fromEnv(): ServerOptions {
   const stateDir = systemdDir("STATE");
   const max = Number(env.INTEREST_MAX ?? 0);
   const nearest = Number(env.INTEREST_NEAREST ?? 0) || max;
+  const self = parseServerId(env.SERVER_ID);
+  if (self !== HOME && !env.PEER_SECRET) throw new Error("SERVER_ID needs PEER_SECRET");
   return {
     host: env.HOST ?? "::",
     ctlPort: Number(env.CTL_PORT ?? 27312),
@@ -1087,12 +1133,21 @@ function fromEnv(): ServerOptions {
         : undefined,
     welcome: (env.WELCOME ?? DEFAULT_WELCOME) || undefined,
     relayHelp: (env.RELAY_HELP ?? DEFAULT_RELAY_HELP) || undefined,
-    linkSecret: env.LINK_SECRET || undefined,
+    linked: env.PEER_SECRET
+      ? {
+          self,
+          secret: env.PEER_SECRET,
+          below: parsePeers(env.PEERS, self),
+          port: Number(env.PEER_PORT ?? DEFAULT_PEER_PORT),
+        }
+      : undefined,
+    // The home's alone: the others pass on what's for it.
+    linkSecret: (self === HOME && env.LINK_SECRET) || undefined,
     linkDb: env.LINK_DB ?? (stateDir ? join(stateDir, "links.db") : "links.db"),
     discordAppId: env.DISCORD_APPLICATION_ID || undefined,
     earlyTesterUntil: parseCutoff(env.EARLY_TESTER_UNTIL ?? DEFAULT_EARLY_TESTER_UNTIL),
     team: parseTeam(env.TEAM_ACCOUNTS),
-    eventQuestsDir: env.EVENT_QUESTS_DIR || undefined,
+    eventQuestsDir: (self === HOME && env.EVENT_QUESTS_DIR) || undefined,
     // Empty: no release notices.
     releasesUrl: (env.RELEASES_URL ?? DEFAULT_RELEASES_URL) || undefined,
   };

@@ -48,6 +48,7 @@ import type { LinkerState } from "./link.js";
 import type { LogState } from "./logbook.js";
 import type { MonitorState } from "./monitor.js";
 import type { PactsState } from "./pacts.js";
+import type { PeersState } from "./peers.js";
 import type { RecordsState } from "./records.js";
 import type { ReleasesState } from "./releases.js";
 import type { SoulsState } from "./souls.js";
@@ -83,6 +84,7 @@ export interface PartStates {
   days: DaysState;
   latency: LatencyState;
   records: RecordsState;
+  peers: PeersState;
 }
 export type PartName = keyof PartStates;
 /**

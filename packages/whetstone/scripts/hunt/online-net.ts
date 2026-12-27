@@ -191,6 +191,8 @@ export class AdhocServer {
     private readonly logFile: string,
     private readonly host = HOST,
     private readonly ports: AdhocPorts = ADHOC_PORTS,
+    /** More of its settings: what links it to others. */
+    readonly env: Record<string, string> = {},
   ) {}
 
   get up(): boolean {
@@ -225,6 +227,7 @@ export class AdhocServer {
         RELEASES_URL: "",
         WELCOME: "",
         LINK_DB: ":memory:",
+        ...this.env,
       },
     });
     closeSync(log);

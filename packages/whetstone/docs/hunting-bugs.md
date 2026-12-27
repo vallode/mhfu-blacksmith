@@ -119,6 +119,11 @@ with an even seed, the host's, by a proxy between the games and the server
 where they stand; then the quest ends with that hunter quiet, and the rest must
 be home within 60 s.
 
+`--servers 2 --apart 174` spreads the hunters of any test over linked ad hoc
+servers (`apps/adhoc-server`'s README, "Linked servers"), in turn, with that
+round trip in ms between the servers: 174 is Germany to Singapore. The same
+proxy sends each hunter to theirs, as all of them connect to 127.0.0.1.
+
 The judge can't see a model drawn badly from the right file, nor a missing one
 whose files are loaded; look at the pictures for those.
 
