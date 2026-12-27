@@ -185,7 +185,9 @@ can stand in for them. On top:
   linking again later doesn't lose it (accounts linked before marks existed
   get it as the server starts, by when they first linked). Set empty, every
   link gets it. A mark given stays given, so a later date only adds
-  accounts and an earlier one takes none away. Hall Regular goes to
+  accounts and an earlier one takes none away. A playtester who linked later,
+  or hasn't yet, gets it by running the bot's `/mark`, which sends
+  `playtester` for anyone with the Discord server's Playtester role. Hall Regular goes to
   an account whose linked hunters have spent 12 hours in the halls between
   them (the leaderboards' hall time), on its first ask after that. Team goes
   to the accounts in `TEAM_ACCOUNTS` (Discord IDs, with commas between; a
