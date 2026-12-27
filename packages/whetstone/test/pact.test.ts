@@ -933,7 +933,7 @@ test("a faint loses the jackpot: no item, its zenny off the reward, and no speed
 });
 
 test("a cart that loses a jackpot costs the ordinary penalty, not the quest's reward", () => {
-  const exhausted = penalty(/^Exhausted: seen, 80% less stamina$/);
+  const exhausted = penalty(/^Exhausted: seen, -80% stamina regen$/);
   // The game's own cart takes the penalty off the reward: not yet, in the frame health reaches 0, or a frame before.
   for (const when of ["later", "same frame", "frame before"] as const) {
     const { q } = questOffering(exhausted);
@@ -959,7 +959,7 @@ test("a cart that loses a jackpot costs the ordinary penalty, not the quest's re
 });
 
 test("Second Wind: the cart that keeps the jackpot is refunded the jackpot's share when a second one loses it", () => {
-  const exhausted = penalty(/^Exhausted: seen, 80% less stamina$/);
+  const exhausted = penalty(/^Exhausted: seen, -80% stamina regen$/);
   const { q } = questOffering(exhausted, 1, "hunt", perked(PERK.wind | PERK.fate));
   const plain = q.cpu.u32(QUEST + 0x14);
   const third = q.cpu.u32(QUEST + 0x18);
@@ -980,7 +980,7 @@ test("Second Wind: the cart that keeps the jackpot is refunded the jackpot's sha
 });
 
 test("a jackpot lost tells Guild Insurance what it took back, which isn't a faint", () => {
-  const exhausted = penalty(/^Exhausted: seen, 80% less stamina$/);
+  const exhausted = penalty(/^Exhausted: seen, -80% stamina regen$/);
   const CUT = 0x08b0ee00;
   const externs = { ...EXTERNS, rf_perks_zenny_cut: CUT };
   const { q } = questOffering(

@@ -4,8 +4,8 @@ import { test } from "node:test";
 import { EXTERNS, HUNTER, QUEST, next, quest, take, type Quest } from "./pact-harness.js";
 import { penalty, questOffering } from "./pact-helpers.js";
 
-const WINDED = penalty(/^Winded: seen, half stamina back$/);
-const EXHAUSTED = penalty(/^Exhausted: seen, 80% less stamina$/);
+const WINDED = penalty(/^Winded: seen, half stamina recovery$/);
+const EXHAUSTED = penalty(/^Exhausted: seen, -80% stamina regen$/);
 const STAMINA_ADD = EXTERNS.rf_pact_rest;
 const ENGAGED = 0x503;
 const HP = 0x2e4;

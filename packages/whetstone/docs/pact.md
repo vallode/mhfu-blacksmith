@@ -59,7 +59,7 @@ quest. Page 3's fail conditions have room for one more line only.
 | One cart: a faint fails                   | 3      |
 | No supply box                             | 1      |
 | Frail: health capped at 50                | 2      |
-| Winded: seen, half stamina back           | 1      |
+| Winded: seen, half stamina recovery       | 1      |
 | Dull blade: a colour lower                | 2      |
 | Brittle blade: twice the wear             | 1      |
 | Deliver 50% more / twice as many          | 2/3    |
@@ -526,14 +526,14 @@ a jackpot, its card edged in gold with a gleam crossing it and its penalty
 in bright yellow, drawn from those that fit
 the quest:
 
-| Jackpot                           | What it does                                                                                                                                               | Zenny (× pay) | Rare item | A piece instead | Leaves out                             |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- | --------- | --------------- | -------------------------------------- |
-| Glass: 1 health, a faint fails    | health (its red part and maximum too) held at 1, so any hit of a monster's faints, and so do poison and lava (heat and hunters' bombs don't); and one cart | 8×            | ×5        | 50%             | One cart, Frail, Soullink, Bloodthirst |
-| Lost pouch: items to the box      | everything in the pouch goes to the item box when it's sealed (onto its stacks, then free slots), as if left home; a bowgunner keeps their shots           | 6.5×          | ×4        | 40%             |                                        |
-| Bleeding: health drains to 1      | a point of health every two seconds, down to 1 (never a faint); no red health to win back                                                                  | 5.5×          | ×4        | 33%             | Frail, Soullink, Bloodthirst           |
-| Exhausted: seen, 80% less stamina | a fifth of the stamina recovery while a large monster sees the hunter (Winded, worse; [Winded and Exhausted](#winded-and-exhausted))                       | 4×            | ×3        | 25%             | Winded                                 |
-| Clean cuts: a bounce loses it     | a hit of the hunter's that bounces off a large monster loses the jackpot, as a faint does; only for a Blademaster without Mind's Eye                       | 5.5×          | ×4        | 33%             |                                        |
-| Brawl: stay close or bleed        | spotted by a large monster on the ground in the hunter's area, two seconds out of its reach, then three points of health a second, down to 1               | 5.5×          | ×4        | 33%             | Unseen                                 |
+| Jackpot                             | What it does                                                                                                                                               | Zenny (× pay) | Rare item | A piece instead | Leaves out                             |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- | --------- | --------------- | -------------------------------------- |
+| Glass: 1 health, a faint fails      | health (its red part and maximum too) held at 1, so any hit of a monster's faints, and so do poison and lava (heat and hunters' bombs don't); and one cart | 8×            | ×5        | 50%             | One cart, Frail, Soullink, Bloodthirst |
+| Lost pouch: items to the box        | everything in the pouch goes to the item box when it's sealed (onto its stacks, then free slots), as if left home; a bowgunner keeps their shots           | 6.5×          | ×4        | 40%             |                                        |
+| Bleeding: health drains to 1        | a point of health every two seconds, down to 1 (never a faint); no red health to win back                                                                  | 5.5×          | ×4        | 33%             | Frail, Soullink, Bloodthirst           |
+| Exhausted: seen, -80% stamina regen | a fifth of the stamina recovery while a large monster sees the hunter (Winded, worse; [Winded and Exhausted](#winded-and-exhausted))                       | 4×            | ×3        | 25%             | Winded                                 |
+| Clean cuts: a bounce loses it       | a hit of the hunter's that bounces off a large monster loses the jackpot, as a faint does; only for a Blademaster without Mind's Eye                       | 5.5×          | ×4        | 33%             |                                        |
+| Brawl: stay close or bleed          | spotted by a large monster on the ground in the hunter's area, two seconds out of its reach, then three points of health a second, down to 1               | 5.5×          | ×4        | 33%             | Unseen                                 |
 
 A bowgun can't hunt without its shots, so for a bowgunner Lost pouch leaves
 them (items 96 to 127) in the pouch, past slot 24 too, and its card says
