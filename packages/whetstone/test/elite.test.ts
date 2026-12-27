@@ -51,7 +51,10 @@ const OP_MOVE = 0x09abbc90;
 const STAGE_TWINS = 0x09ce5220;
 const MAP = 2;
 const CAMP = 1;
+/** Where `dung.c`'s answer is stubbed: whether a Dung Bomb drives a monster out. */
+const DUNG = 0x09f00800;
 const EXTERNS = {
+  rf_dung_drives: DUNG,
   rf_game_task: GAME_TASK,
   rf_monsters: 0x09c121b0,
   rf_em_chunks: 0x09bb89b0,
@@ -185,6 +188,7 @@ function quest(
     stubs: [HUD_UPDATE, PAD_READ, CARD],
   });
   const { cpu } = g;
+  cpu.native.set(DUNG, () => 0);
   const hooks = g.hooks!;
 
   const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
@@ -1566,18 +1570,133 @@ test("a recall leaves alone a limping elite, one not engaged, and one with no AI
   q.cpu.setU16(m + 0x2e0, 4);
   q.frame();
   assert.equal(q.cpu.u16(m + 0x500), 5, "staying");
-  // Without its route one in the air never comes down.
-  for (const [what, at, value] of BUSY) {
+  // Held down: its route out waits with it.
+  for (const [what, at, value] of BUSY.slice(2)) {
     leaving();
     const was = q.cpu.u8(m + at);
     q.cpu.setU8(m + at, value);
     q.frame();
     assert.equal(q.cpu.u16(m + 0x500), 5, what);
+    assert.equal(q.cpu.u16(m + 0x2e0), 3, what);
     q.cpu.setU8(m + at, was);
   }
   leaving();
   q.frame();
   assert.equal(q.cpu.u16(m + 0x500), 0, "else called back");
+});
+
+test("an elite flying out as the hunter walks in is turned back by its route", () => {
+  for (const [what, at, value] of BUSY.slice(0, 2)) {
+    const q = quest(100);
+    const m = q.monster(0);
+    q.frame();
+    giveRoot(q, m, 0x09f00100);
+    q.cpu.setU16(HUNTER + 0x29a, 4);
+    q.cpu.setU16(m + 0x29a, 4);
+    q.cpu.setU8(m + 0x503, 1);
+    q.cpu.setU16(m + 0x506, 3);
+    for (const area of [0x504, 0x508, 0x2e0, 0x540]) q.cpu.setU16(m + area, 3);
+    q.cpu.setU16(m + 0x500, 5);
+    q.cpu.setU8(m + at, value);
+    q.frame();
+    // Without its route one in the air never comes down.
+    assert.equal(q.cpu.u16(m + 0x500), 5, `${what}: its script goes on`);
+    assert.equal(q.cpu.u16(m + 0x506), 3, what);
+    for (const area of [0x504, 0x508, 0x2e0]) assert.equal(q.cpu.u16(m + area), 4, what);
+    assert.equal(q.cpu.u16(m + 0x540), 4, what);
+    for (const to of [5, 6]) {
+      q.cpu.setU16(HUNTER + 0x29a, to);
+      q.frame();
+      assert.equal(q.cpu.u16(m + 0x540), to, `${what}: the hunter gone again`);
+      if (to === 5)
+        for (const area of [0x504, 0x508, 0x2e0]) assert.equal(q.cpu.u16(m + area), 5, what);
+    }
+  }
+});
+
+test("an elite turned back in the air, then brought down, is one on the ground again", () => {
+  const q = quest(100);
+  const m = q.monster(0);
+  q.frame();
+  giveRoot(q, m, 0x09f00100);
+  q.cpu.setU16(HUNTER + 0x29a, 4);
+  q.cpu.setU16(m + 0x29a, 4);
+  q.cpu.setU8(m + 0x503, 1);
+  q.cpu.setU16(m + 0x506, 3);
+  for (const area of [0x504, 0x508, 0x2e0, 0x540]) q.cpu.setU16(m + area, 3);
+  q.cpu.setU8(m + 0x280, 2);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x2e0), 4, "turned back");
+  q.cpu.setU8(m + 0x280, 0);
+  q.cpu.setU8(m + 0x298, 3);
+  q.cpu.setU16(HUNTER + 0x29a, 5);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x2e0), 4, "sent nowhere: it has no flight under way");
+  assert.equal(q.cpu.u16(m + 0x540), 4, "still known as turned");
+  q.cpu.setU16(HUNTER + 0x29a, 4);
+  q.cpu.setU16(m + 0x500, 5);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x500), 0, "the hunter back: into the fight");
+  // The hunter there as it's brought down: into the fight, not off on that route again.
+  q.cpu.setU16(HUNTER + 0x29a, 4);
+  q.frame();
+  q.cpu.setU8(m + 0x280, 2);
+  q.cpu.setU16(m + 0x506, 3);
+  q.cpu.setU16(m + 0x2e0, 3);
+  q.frame();
+  q.cpu.setU16(HUNTER + 0x29a, 5);
+  q.frame();
+  q.cpu.setU16(HUNTER + 0x29a, 4);
+  q.cpu.setU16(m + 0x500, 5);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x2e0), 4, "turned back once more");
+  assert.equal(q.cpu.u16(m + 0x500), 5);
+  q.cpu.setU8(m + 0x280, 0);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x500), 0, "down");
+  assert.equal(q.cpu.u16(m + 0x540), 0xffff);
+});
+
+test("an elite another console runs has its flight left alone", () => {
+  for (const goal of [4, 3]) {
+    const q = quest(100);
+    const m = q.monster(0);
+    q.frame();
+    q.cpu.setU16(HUNTER + 0x29a, 5);
+    q.cpu.setU16(m + 0x29a, 4);
+    q.cpu.setU8(m + 0x503, 1);
+    q.cpu.setU8(m + 0x280, 2);
+    q.cpu.setU16(m + 0x506, 3);
+    q.cpu.setU16(m + 0x2e0, goal);
+    q.cpu.setU16(m + 0x540, goal);
+    q.cpu.setU8(m + 0x6db, 0);
+    q.frame();
+    assert.equal(q.cpu.u16(m + 0x540), goal);
+    q.cpu.setU8(m + 0x6db, 1);
+    q.frame();
+    assert.equal(q.cpu.u16(m + 0x540), 5, "ours");
+  }
+});
+
+test("an elite a Dung Bomb drives out isn't turned back", () => {
+  for (const mode of [3, 9]) {
+    const q = quest(100);
+    const m = q.monster(0);
+    q.frame();
+    giveRoot(q, m, 0x09f00100);
+    q.cpu.setU16(HUNTER + 0x29a, 4);
+    q.cpu.setU16(m + 0x29a, 4);
+    q.cpu.setU8(m + 0x503, 1); // as Hunted has it each frame
+    q.cpu.setU16(m + 0x506, mode);
+    q.cpu.setU32(m + 0x4fc, 0x09f00200);
+    q.cpu.setU16(m + 0x2e0, 3);
+    q.cpu.native.set(DUNG, () => 1);
+    q.frame();
+    assert.equal(q.cpu.u16(m + 0x2e0), 3, `mode ${mode}`);
+    q.cpu.native.set(DUNG, () => 0);
+    q.frame();
+    assert.equal(q.cpu.u16(m + 0x2e0), 4, "over: turned back");
+  }
 });
 
 test("an elite that walked off from the hunter waits 10 s for them; one the hunter left goes after them in 2 s", () => {
@@ -2194,6 +2313,24 @@ test("a called elite in a reaction as it arrives notices the hunter once it's ov
   frames(1);
   assert.deepEqual([q.cpu.u8(m + 0x4b9), q.cpu.u8(m + 0x503)], [1, 1]);
   assert.ok(afresh());
+});
+
+test("a called elite yet to decide as a Dung Bomb gets it is left to go", () => {
+  for (const bomb of [0, 1]) {
+    const { q, m, frames, afresh } = calledElite();
+    frames(61);
+    q.cpu.setU16(m + 0x29a, 38);
+    for (const at of [0x4b9, 0x503]) q.cpu.setU8(m + at, 0);
+    q.cpu.setU32(m + 0x4cc, 0x09f00200);
+    q.cpu.setU8(m + 0x280, 2); // still in the air
+    frames(1);
+    assert.ok(!afresh());
+    q.cpu.native.set(DUNG, () => bomb);
+    frames(1);
+    q.cpu.setU8(m + 0x280, 0);
+    frames(1);
+    assert.equal(afresh(), !bomb);
+  }
 });
 
 test("an elite that leaves by itself, or answers no call, isn't called or cut short", () => {

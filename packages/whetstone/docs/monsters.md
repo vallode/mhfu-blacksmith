@@ -538,9 +538,9 @@ elite:
   destination mid-flight if you move to another area they can reach. If it's
   the one that walked off, leaving you in the area you fought in, it waits
   ten seconds instead, as you're likely on your way after it. If you walk
-  into an area it's waiting in, it stays there with you, and one actively
-  on its way out is called back to fight cleanly through its AI's root
-  state. It stays after you for a minute after each change of area, however
+  into an area it's waiting in, it stays there with you, and one on its way
+  out turns back ([Turned back](monster-chase.md#turned-back)): at once on
+  foot, by coming in again and landing if it's flying. It stays after you for a minute after each change of area, however
   long it takes to get to you, and then for as long as its species keeps
   after a hunter it has lost (a minute for most). Base Camp and areas its
   species cannot enter are safe: it won't chase you there or leave its own

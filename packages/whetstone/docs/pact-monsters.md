@@ -11,7 +11,8 @@ Hunted keeps every large monster in the quest after the hunter: it knows of
 them without seeing them, comes to their area, quicker on the way, and stays
 while they're there. It sets off as soon as the hunter leaves Base Camp,
 whatever it was at, though one in the air lands first. Base Camp is safe, from
-elites that follow too. A monster whose species has no path to the hunter's
+elites that follow too. One setting off after the hunter as they come back is turned
+back ([Turned back](monster-chase.md#turned-back)). A monster whose species has no path to the hunter's
 area (the dromes keep to three areas of a map) goes about its own business
 until they're somewhere it can go, and one that hasn't reached them in a minute
 and a half leaves off until they change area. It isn't offered on a map that's only

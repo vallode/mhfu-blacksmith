@@ -17,6 +17,7 @@
  * arenas, and for monsters that never leave, a cloud does nothing.
  */
 /* @fpu */
+#include "chase.h"
 #include "rf.h"
 #include "rf-util.h"
 
@@ -127,6 +128,14 @@ static void repel(u8 *m) {
   }
   *(s16 *)(m + MONSTER_AREA_TIMER) = 0;
   if (s->restart && rf_monster_decide(m)) s->restart = 0;
+}
+
+int rf_dung_drives(const u8 *m) {
+  for (u32 slot = 0; slot < MANAGER_SLOTS; slot++) {
+    const struct stink *s = &stinks[slot];
+    if (s->who == m && s->left) return s->area == *(const u16 *)(m + UNIT_AREA);
+  }
+  return 0;
 }
 
 static void call(u8 *arg) {

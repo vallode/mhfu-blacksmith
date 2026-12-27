@@ -24,18 +24,48 @@ While they're together and engaged, an elite's `+0x550` is held at 90 or more,
 so its area time never runs out mid-fight; one the game set to 0 is left to go.
 One actively on its way out when they meet (an in-progress op `3F` path with
 mode 9 and `+0x4FC` non-zero, or op `06` mode 3 with a valid `+0x2E0` other
-than its own area — never a stale `0xFFFF` left by `3F FF FF`) is called back,
-once a meeting (not while it's in the air, a trap or an ailment, or wounded
-enough to limp), by resetting its AI to state 0 (matching the game's own reset
-at 0x09AC8A78, clearing `+0x4C1`, `+0x520`, `+0x4FC`, `+0x506`, `+0x50A`,
-`+0x540` and setting `+0x2E0` to its own area and `+0x550` to 90). State 0 is
-every species' root dispatcher; state 2 is unaware roaming on the dromes (which
-walks to the middle of the arena and runs `3F` out) and empty on Bulldrome. One
-that walked off from the hunter, who stayed in the area they fought in, waits
-10 s there (not 2) before going back for them. A limping monster (`+0x546`) is
-left to the game, held and followed neither, and a nest-limping species
-(`emChunk` `+0x1A8` non-null) that has limped into its nest stays there while
-still at or below its limp HP so it isn't lured out only to limp straight back.
+than its own area — never a stale `0xFFFF` left by `3F FF FF`) is [turned
+back](#turned-back), once a meeting (not while it's in a trap or an ailment, or
+wounded enough to limp). On foot that's by resetting its AI to state 0
+(matching the game's own reset at 0x09AC8A78, clearing `+0x4C1`, `+0x520`,
+`+0x4FC`, `+0x506`, `+0x50A`, `+0x540` and setting `+0x2E0` to its own area and
+`+0x550` to 90). State 0 is every species' root dispatcher; state 2 is unaware
+roaming on the dromes (which walks to the middle of the arena and runs `3F`
+out) and empty on Bulldrome. One that walked off from the hunter, who stayed in
+the area they fought in, waits 10 s there (not 2) before going back for them. A
+limping monster (`+0x546`) is left to the game, held and followed neither, and
+a nest-limping species (`emChunk` `+0x1A8` non-null) that has limped into its
+nest stays there while still at or below its limp HP so it isn't lured out only
+to limp straight back.
+
+## Turned back
+
+A hunter who steps out for a few seconds, or runs after a monster, comes back
+as it's setting off after them. Let go on, it was out before it could turn: the
+two crossed again and again, for as long as the hunter kept going after it. So
+one on its way out of the hunter's area is turned back (`rf_chase_recall`), a
+Hunted one each time, an elite once a meeting:
+
+- By op `3F`, on foot or underground, its AI goes back to state 0 after the
+  step it's at. Some (Daimyo Hermitaur, Shogun Ceanataur; not Gravios) walk by
+  action group 2, the one flyers fly by, so `rf_chase_busy`, which takes it for
+  flight, isn't asked. None seen takes to the air by op `3F`.
+- By op `06` mode 3 in the air, taking off or landing, it needs a route to come
+  down by, so its script is left alone and the route's areas (`+0x504`,
+  `+0x508`, `+0x2E0`, `+0x540`) become its own. It flies on to the map's edge,
+  comes in again and lands: 4 to 28 s, watched live. The game clears `+0x540`
+  as it comes in, so until then it tells the flight is a turned one: the slide
+  back over a floor (`rf_monster_to_floor`) waits, and an elite whose hunter
+  has gone again is sent straight on after them. One brought down before it had
+  turned decides afresh.
+
+One a Dung Bomb is driving out isn't turned back, nor made to decide afresh in
+the hunter's area (`rf_dung_drives`, `blob/dung.c`), even by a hunter who has
+hit it since: its area time is run out every frame until it has left.
+
+Run headless on the EU disc over 14 species, a hunter going after a Hunted
+monster 5 to 20 s behind it: it walked out on them 19 times in 51 before, and
+never since.
 
 ## Held while aware
 

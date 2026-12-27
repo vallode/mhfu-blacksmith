@@ -3,9 +3,13 @@
  * nothing, and the pact's share of the monster boosts.
  */
 
+static u32 area_pair(const u8 *m, u16 goal) {
+  return (u32)*(const u16 *)(m + UNIT_AREA) << 16 | goal;
+}
+
 /* Hunted's monster decides afresh, once for each pair of areas it and the hunter are in. */
 static void decide_afresh(u8 *m, u32 slot, u16 goal) {
-  const u32 key = (u32)*(const u16 *)(m + UNIT_AREA) << 16 | goal;
+  const u32 key = area_pair(m, goal);
   if (rf_chase_found() && decided[slot] != key && rf_chase_decide(m, goal)) decided[slot] = key;
 }
 
@@ -15,8 +19,9 @@ static void decide_afresh(u8 *m, u32 slot, u16 goal) {
  * area time is run out so it leaves, and where its script then names an area
  * to walk to (route mode 3) or an exit to take (op 3F, hunted_exit) it's the
  * hunter's, or the way there (chase.c); once with them, its area time is held
- * up so it stays. Its script would first finish what it was at, roaming or on
- * its way elsewhere, so it's made to decide afresh (decide_afresh).
+ * up so it stays, and it's turned back if it was on its way out
+ * (rf_chase_recall). Its script would first finish what it was at, roaming or
+ * on its way elsewhere, so it's made to decide afresh (decide_afresh).
  *
  * The game's own calls to move on (MONSTER_MOVE_CALL) are held off all the
  * while, or a monster in an area its species doesn't fight in (Bulldrome, out
@@ -73,9 +78,18 @@ static int pursue(u8 *m, u32 slot) {
   if (called) *(s16 *)(m + MONSTER_CALL_WAIT) = 0;
   if (away) apart[slot]++;
   rf_chase_notice(m, hi);
-  if (runs) decide_afresh(m, slot, goal);
+  /* Not back into the fight while a Dung Bomb drives it out. */
+  if (runs && (away || !rf_chase_driven(m))) decide_afresh(m, slot, goal);
   s16 *stay = (s16 *)(m + MONSTER_AREA_TIMER);
   if (*(u16 *)(m + UNIT_AREA) == goal) {
+    /*
+     * The hunter came back as it was leaving after them. Each time, as it
+     * won't leave them by itself, limping or not: its area time and calls are
+     * held.
+     */
+    if (runs && rf_chase_found() && rf_chase_recall(m, goal) &&
+        !*(u16 *)(m + MONSTER_ROUTE_MODE))
+      decided[slot] = area_pair(m, goal); /* on foot, it has decided afresh by that */
     if (*stay < HUNT_STAY) *stay = HUNT_STAY;
     rf_monster_to_floor(m, h);
     return 1;
@@ -88,11 +102,8 @@ static int pursue(u8 *m, u32 slot) {
       m[MONSTER_SPEED_BONUS] < HUNT_SPEED) {
     m[MONSTER_SPEED_BONUS] = HUNT_SPEED;
   }
-  if (mode == MODE_AREA && *(u16 *)(m + MONSTER_ROUTE_AREA) != goal) {
-    *(u16 *)(m + MONSTER_ROUTE_AREA) = goal;
-    *(u16 *)(m + MONSTER_ROUTE_AREA2) = goal;
-    *(u16 *)(m + MONSTER_DEST_AREA) = goal;
-    *(u16 *)(m + MONSTER_ROUTE_GOAL) = 0xffff;
+  if (runs && mode == MODE_AREA && *(u16 *)(m + MONSTER_ROUTE_AREA) != goal) {
+    rf_chase_route(m, goal);
   }
   return 1;
 }

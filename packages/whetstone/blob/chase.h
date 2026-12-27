@@ -36,6 +36,38 @@ int rf_chase_leaving(const u8 *m, u16 area);
 int rf_chase_busy(const u8 *m);
 /* After its current move, `m`'s AI decides afresh from its first state; 0 while a reaction runs. */
 int rf_chase_restart(u8 *m, u16 area);
+/* Whether `m` is in the air, or taking off or landing. */
+static inline int rf_chase_flying(const u8 *m) {
+  const u8 posture = m[MONSTER_POSTURE];
+  return posture == POSTURE_AIR || (!posture && m[UNIT_ACTION_GROUP] == GROUP_FLIGHT);
+}
+/* Whether a Dung Bomb is driving `m` out of its area (dung.c, where that's in), a hunter who
+ * hit it since or not: its area time is run out all the same. */
+__attribute__((weak)) int rf_dung_drives(const u8 *m);
+static inline int rf_chase_driven(const u8 *m) {
+  return rf_dung_drives && rf_dung_drives(m);
+}
+/*
+ * `m` kept in `area`, the hunter's, if it's on its way out of there: 1 as it's
+ * turned back. 0 if it isn't leaving, a Dung Bomb drives it, or it can't be
+ * turned yet: ask again the next frame.
+ */
+int rf_chase_recall(u8 *m, u16 area);
+/* `m`, on its way by op 06, sent to `goal` instead. */
+void rf_chase_route(u8 *m, u16 goal);
+static inline int rf_chase_turned(const u8 *m) {
+  return *(const u16 *)(m + MONSTER_ROUTE_MODE) == MODE_AREA &&
+         *(const u16 *)(m + MONSTER_ROUTE_GOAL) == *(const u16 *)(m + UNIT_AREA);
+}
+/* Whether `m`, turned back in the air (rf_chase_recall), is still flying out: the game clears its
+ * goal as it comes in. Not one brought down on the way. */
+static inline int rf_chase_turning(const u8 *m) {
+  return rf_chase_flying(m) && rf_chase_turned(m);
+}
+/* Whether it was brought down before it had turned: that route would have it fly out again. */
+static inline int rf_chase_downed(const u8 *m) {
+  return !rf_chase_flying(m) && rf_chase_turned(m);
+}
 /* `m` aware of hunter `hi` and engaged with them, as the game leaves one that has seen them;
  * not while an unaware one is in a reaction. */
 void rf_chase_notice(u8 *m, u32 hi);
