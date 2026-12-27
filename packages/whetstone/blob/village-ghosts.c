@@ -96,7 +96,6 @@ void rf_release_frame(void);
 void rf_release_off(void);
 void rf_release_packet(const u8 *in, u32 size);
 
-#define VILLAGE 0x6af14 /* the players table's flags word: 1 in the village */
 #define TOWN_START 12
 #define SAVE_RUNNING_SAVEDATA 0x970
 #define SAVE_RUNNING_MSG 0x971
@@ -472,7 +471,7 @@ static u32 lobby_place(u32 stage) {
 static u32 in_village(u8 *table) {
   const u8 *state = *rf_net_state;
   if (!*rf_ghost_queue || !state || NET_ONLINE(state)) return 0; /* online, the hall's are real */
-  return *(u32 *)(table + VILLAGE) == 1;
+  return *(u32 *)(table + SAVE_PLAYERS) == 1;
 }
 
 /* The queue's head is free: nothing is being spawned or despawned. */
@@ -1059,7 +1058,7 @@ static void shut_dialog(void) {
 
 /* Whether join's dialog may start: in the village (not on a quest, nor in the school) with no quest taken, not at a bed/menu (START aside) or saving. */
 static u32 may_join(u8 *table) {
-  if (*(u32 *)(table + VILLAGE) != 1) return 0;
+  if (*(u32 *)(table + SAVE_PLAYERS) != 1) return 0;
   const u8 *town = *rf_ghost_town;
   if (town && (town[TOWN_QUEST_TAKEN] || (*(const u32 *)town != TOWN_FREE && *(const u32 *)town != TOWN_START)))
     return 0;
