@@ -122,6 +122,9 @@
  */
 #define MAX_AREA 268
 
+/* The town object's state, an s32 at its start, with the hunter free (12: its START menu). */
+#define TOWN_FREE 0
+
 /* The unit manager. */
 #define UNITS_SLOTS 0xc  /* 6 unit pointers, the hunter's first */
 
@@ -449,6 +452,8 @@ enum {
 #define SAVE_COMRADE_NAME 0x6a210  /* the last chosen Comrade's name */
 #define SAVE_STAGE 0x6af0e         /* u16: the area the hunter is in */
 #define SAVE_MAP 0x6af10           /* u8: the quest's map */
+#define SAVE_PLAYERS 0x6af14       /* u32: the players table's flags: 1 in the village, IN_SCHOOL */
+#define IN_SCHOOL 4                /* in the Training School and its quests */
 #define FELYNE_BYTES 0x70          /* a chef's or a Comrade's record */
 
 /* The equipment box (SAVE_EQUIPMENT); a slot's type is 0 to 4 for armor by part, then the weapons. */

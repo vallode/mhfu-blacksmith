@@ -5,7 +5,11 @@ import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import { PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
 import { jalTo } from "../src/patches/mips.js";
-import { findComradeDespawn, twoComradesObjects } from "../src/patches/two-comrades.js";
+import {
+  findComradeDespawn,
+  prepareTwoComrades,
+  twoComradesObjects,
+} from "../src/patches/two-comrades.js";
 import { BLOB, SAVE, bootBlob } from "./game.js";
 import { openDisc, realDisc } from "./real-discs.js";
 
@@ -26,7 +30,7 @@ const NAME_ROWS = 0x09cd06ea;
 const LIST_Y = 0x09cd06fa;
 const HELP_Y = 0x09c25dd8;
 /** The calls, in the blob's order, each to a made-up target. */
-const CALLS = Array.from({ length: 11 }, (_, k) => ({
+const CALLS = Array.from({ length: 14 }, (_, k) => ({
   call: 0x09a60000 + k * 8,
   target: GAME + k * 8,
 }));
@@ -42,19 +46,34 @@ const [
   LIST_DRAW,
   LIST_NONE,
   LIST_FIRST,
-] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+  INFO,
+  INFO_MARK,
+  TOWN,
+] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
 const NAMES = ["Wanamaker", "Remy", "Satin"];
+/** The save's one coloration, after its one name. */
+const COLOR = NAME + 20;
+const TOWN_OBJECT = 0x09b28040;
+const GAME_TASK = 0x09a5f200;
+const COLOR_TEXT = 0x09b28028;
+const COLORS = 0x09b05480;
+const COLOR_NAMES = ["Blk & Wht", "Black", "Tea Felyne"];
+const COLOR_STRINGS = 0x09b31000;
 
 function setup() {
-  const frameHook = [{ hook: HOOK.questFrame, target: HUD_UPDATE }];
+  const originals = [{ hook: HOOK.questFrame, target: HUD_UPDATE }];
   const h = bootBlob({
     objects: twoComradesObjects(),
-    hooks: { originals: frameHook, calls: CALLS },
+    hooks: { originals, calls: CALLS },
     externs: {
       rf_comrades_site: FIRST_CALL_SITE,
       rf_comrades_units: UNITS_GLOBAL,
       rf_comrades_award_tail: TAIL,
       rf_two_comrades_owned: OWNED,
+      rf_game_task: GAME_TASK,
+      rf_comrades_color_text: COLOR_TEXT,
+      rf_comrades_colors: COLORS,
+      rf_comrades_town: CALLS[TOWN]!.target,
       rf_comrades_name_rows: NAME_ROWS,
       rf_comrades_list_y: LIST_Y,
       rf_comrades_help_y: HELP_Y,
@@ -127,10 +146,61 @@ function setup() {
       flushes,
     };
   };
+  // Town's messages: record i's coloration is number i, message 100 + i.
+  COLOR_NAMES.forEach((text, i) => {
+    cpu.setU8(COLORS + i * 2, 100 + i);
+    cpu.write(COLOR_STRINGS + i * 0x20, Buffer.from(`${text}\0`));
+  });
+  const lookups: number[] = [];
+  cpu.native.set(COLOR_TEXT, () => {
+    lookups.push(arg(1));
+    return COLOR_STRINGS + (arg(1) - 100) * 0x20;
+  });
+  /** What each page of Comrade Info was drawn with. */
+  const pages: {
+    x: number;
+    mark: number;
+    record: number;
+    name: string;
+    color: string;
+    unit: number;
+  }[] = [];
+  let mark = 0;
+  cpu.native.set(CALLS[INFO_MARK]!.target, () => ((mark = arg(1)), 0));
+  cpu.native.set(CALLS[INFO]!.target, () => {
+    const [x, r] = [arg(1), arg(3)];
+    const registers = Int32Array.from(cpu.reg);
+    cpu.reg[29]! -= 0x200;
+    cpu.call(hooks.calls[INFO_MARK]!, [0, 0x9a, 16, 76]);
+    cpu.reg.set(registers);
+    pages.push({
+      x,
+      mark,
+      record: (r - ROSTER) / 0x70,
+      name: cpu.string(NAME),
+      color: cpu.string(COLOR),
+      unit: cpu.u32(UNITS + 0x10),
+    });
+    return 0;
+  });
+  /** Comrade Info, as the game draws it: for the first Comrade coming along. */
+  const info = () => {
+    pages.length = 0;
+    cpu.call(hooks.calls[INFO]!, [0, 16, 2, record(coming()[0]!)]);
+    return [...pages];
+  };
+  /** A frame of the town, whose state is 0 with the hunter free. */
+  cpu.native.set(CALLS[TOWN]!.target, () => 0);
+  const town = (state = 0) => {
+    cpu.setU32(TOWN_OBJECT, state);
+    cpu.call(hooks.calls[TOWN]!, [TOWN_OBJECT]);
+  };
+  const quest = () => cpu.write(GAME_TASK + 0x20, Buffer.from("game_task.ovl\0"));
   cpu.call(blob.symbols.get("rf_init")!, [0, SAVE, BLOB]);
   for (let i = 0; i < 3; i++) {
     cpu.setU8(record(i), 0x48);
     cpu.setU8(record(i) + 1, 0xba + i);
+    cpu.setU8(record(i) + 2, i);
   }
   const frame = () => cpu.call(hooks.calls[LIST_INPUT]!, [0, 0, 0]);
   /** A frame of the list in which the game takes the pick of record `i`. */
@@ -138,6 +208,7 @@ function setup() {
     frame();
     for (let k = 0; k < 3; k++) cpu.setU8(record(k), 0x48 | (k === i ? 2 : 0));
     cpu.write(NAME, Buffer.from(`${NAMES[i]}\0`));
+    cpu.write(COLOR, Buffer.from(`${COLOR_NAMES[i]}\0`));
     cpu.call(hooks.calls[LIST_NAME]!, [NAME, 0]);
     frame();
   };
@@ -151,7 +222,23 @@ function setup() {
       cpu.setU8(record(b) + k, first[k]!);
     }
   };
-  return { cpu, hooks, record, coming, pick, frame, seen, printed, refund, swap, draw };
+  return {
+    cpu,
+    hooks,
+    record,
+    coming,
+    pick,
+    frame,
+    seen,
+    printed,
+    refund,
+    swap,
+    draw,
+    info,
+    town,
+    quest,
+    lookups,
+  };
 }
 
 test("the list keeps the Comrade picked before, and a third replaces the older", () => {
@@ -300,6 +387,151 @@ test("the list's name box has a line for each, over windows moved down", () => {
   assert.deepEqual(without.lines, [[32, "Wanamaker"]]);
 });
 
+test("Comrade Info has a page for each, side by side, with its own name, coloration and unit", () => {
+  const { cpu, hooks, pick, info, town, quest } = setup();
+  pick(0);
+  pick(1);
+  assert.equal(cpu.string(COLOR), "Black", "the game's pick writes its own");
+  town();
+  assert.deepEqual([cpu.string(NAME), cpu.string(COLOR)], ["Wanamaker", "Blk & Wht"]);
+  quest();
+  cpu.call(hooks.calls[SPAWN]!, [UNITS]);
+  assert.deepEqual(info(), [
+    { x: 16, mark: 0x9a, record: 0, name: "Wanamaker", color: "Blk & Wht", unit: FIRST },
+    { x: 240, mark: 0x9a + 224, record: 1, name: "Remy", color: "Black", unit: SECOND },
+  ]);
+  assert.deepEqual([cpu.string(NAME), cpu.string(COLOR)], ["Wanamaker", "Blk & Wht"], "put back");
+  assert.deepEqual([cpu.u32(UNITS + 0x10), cpu.u32(UNITS + 0x14)], [FIRST, SECOND]);
+});
+
+test("Comrade Info in town isn't another hunter's in the Comrade's slot", () => {
+  const { cpu, pick, info } = setup();
+  const units = () => info().map((p) => p.unit);
+  const HUNTER = 0x090b3440;
+  cpu.setU32(UNITS + 0x10, HUNTER);
+  pick(0);
+  assert.deepEqual(units(), [0], "nor with one Comrade");
+  assert.equal(cpu.u32(UNITS + 0x10), HUNTER);
+  pick(1);
+  assert.deepEqual(units(), [0, 0]);
+  assert.equal(cpu.u32(UNITS + 0x10), HUNTER);
+});
+
+test("Comrade Info keeps this hunter's own unit, whose skills count, in the slot", () => {
+  const { cpu, pick, info, quest } = setup();
+  const units = () => info().map((p) => p.unit);
+  const HUNTER = 0x090b3440;
+  cpu.setU32(UNITS + 0x10, HUNTER);
+  cpu.setU32(SAVE + 0x28, 1); // the second in a hall
+  pick(0);
+  assert.deepEqual(units(), [HUNTER]);
+  pick(1);
+  assert.deepEqual(units(), [HUNTER, HUNTER]);
+  quest();
+  assert.deepEqual(units(), [HUNTER, HUNTER]);
+});
+
+test("Comrade Info in a quest the second isn't in draws it from its record", () => {
+  const { cpu, pick, info, quest } = setup();
+  pick(0);
+  pick(1);
+  quest();
+  cpu.setU32(UNITS + 0x10, FIRST);
+  assert.deepEqual(
+    info().map((p) => p.unit),
+    [FIRST, 0],
+  );
+  assert.equal(cpu.u32(UNITS + 0x10), FIRST);
+  cpu.setU32(UNITS_GLOBAL, 0);
+  assert.equal(info().length, 2, "no units at all");
+});
+
+test("colorations are read once the hunter is free in town, and again as those coming change", () => {
+  const { cpu, record, info, town, swap, frame, lookups } = setup();
+  for (const i of [0, 1]) cpu.setU8(record(i), 0x4a);
+  cpu.write(COLOR, Buffer.from("Black\0"));
+  const colors = () => info().map((p) => p.color);
+  assert.deepEqual(colors(), ["- - - -", "- - - -"], "the save's may be either's");
+  town(1);
+  assert.deepEqual(lookups, [], "the town's text may not be read in yet");
+  town();
+  town();
+  assert.deepEqual(lookups, [100, 101], "each once");
+  assert.deepEqual(colors(), ["Blk & Wht", "Black"]);
+  // The roster rearranged, away from the Comrade list.
+  swap(0, 1);
+  cpu.setU8(record(0) + 2, 1);
+  cpu.setU8(record(1) + 2, 0);
+  town();
+  assert.deepEqual(colors(), ["Black", "Blk & Wht"]);
+  lookups.length = 0;
+  frame();
+  town();
+  assert.deepEqual(lookups, [101, 100], "and after the list, where a pick writes the save's");
+});
+
+test("a Comrade with no coloration has dashes", () => {
+  const { cpu, pick, info, town, record } = setup();
+  cpu.setU8(record(1) + 2, 0xff);
+  town();
+  pick(0);
+  pick(1);
+  town();
+  assert.deepEqual(
+    info().map((p) => p.color),
+    ["Blk & Wht", "- - - -"],
+  );
+  // Nor is the first one's the second's, which the game's pick left in the save.
+  cpu.setU8(record(0) + 2, 0xff);
+  cpu.setU8(record(1) + 2, 1);
+  cpu.write(COLOR, Buffer.from("Black\0"));
+  town();
+  assert.deepEqual(
+    info().map((p) => p.color),
+    ["- - - -", "Black"],
+  );
+});
+
+test("the save's name is the first one's after the first leaves the roster", () => {
+  const { cpu, pick, town, swap, record } = setup();
+  pick(0);
+  pick(1);
+  town();
+  // Out of the Active Roster, away from the Comrade list; both of one coloration.
+  cpu.setU8(record(1) + 2, 0);
+  town();
+  swap(0, 2);
+  cpu.setU8(record(0), 0x48);
+  town();
+  assert.deepEqual([cpu.string(NAME), cpu.string(COLOR)], ["Remy", "Blk & Wht"]);
+});
+
+test("back to one Comrade, the save's coloration is its own", () => {
+  const { cpu, pick, frame, refund, town } = setup();
+  pick(0);
+  pick(1);
+  refund();
+  frame();
+  town();
+  assert.deepEqual([cpu.string(NAME), cpu.string(COLOR)], ["Wanamaker", "Blk & Wht"]);
+});
+
+test("Comrade Info is the game's with one Comrade, or without the perk", () => {
+  const { cpu, pick, info, quest, refund } = setup();
+  pick(1);
+  assert.deepEqual(
+    info().map((p) => [p.x, p.mark, p.record]),
+    [[16, 0x9a, 1]],
+  );
+  quest();
+  cpu.setU32(UNITS + 0x10, FIRST);
+  assert.equal(info()[0]!.unit, FIRST);
+  pick(2);
+  assert.equal(info().length, 2);
+  refund();
+  assert.equal(info().length, 1);
+});
+
 const DISCS = {
   EU: realDisc("EU"),
   US: realDisc("US"),
@@ -328,6 +560,35 @@ for (const [name, disc] of Object.entries(DISCS) as [
     const found = findComradeDespawn(game);
     assert.deepEqual(found && [found.call, found.target], [...DESPAWNS[name]]);
     assert.equal(found!.overlay, game.gameTask);
+  });
+}
+
+/** Comrade Info's page and its paw mark's call, town's coloration lookup and its frame, per disc. */
+const INFOS = {
+  EU: [0x08833290, 0x08833444, 0x09a7b790, 0x09b05480, 0x09a7a578],
+  US: [0x08833290, 0x08833444, 0x09a7b890, 0x09b05580, 0x09a7a678],
+  JP: [0x088333c4, 0x08833534, 0x09a769c8, 0x09b001c0, 0x09a75800],
+  FUC: [0x088333c4, 0x08833534, 0x09a769c8, 0x09b001c0, 0x09a75800],
+} as const;
+
+for (const [name, disc] of Object.entries(DISCS) as [
+  keyof typeof DISCS,
+  ReturnType<typeof realDisc>,
+][]) {
+  test(`${name}: Comrade Info is found`, { skip: disc.skip }, async () => {
+    const found = prepareTwoComrades(await loadDisc(disc.path));
+    assert.ok(typeof found !== "string", String(found));
+    const { calls, externs } = found;
+    assert.deepEqual(
+      [
+        calls[INFO]!.target,
+        calls[INFO_MARK]!.call,
+        externs.rf_comrades_color_text,
+        externs.rf_comrades_colors,
+        found.town.target,
+      ],
+      [...INFOS[name]],
+    );
   });
 }
 

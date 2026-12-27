@@ -92,10 +92,15 @@ which in `rf_save_data` is saved with the game. The departure build
 alone and nothing needs replacing: the extension is simply never copied.
 The one place the game empties W is a quest that hands out its own pouch:
 quest start stashes P in S and clears it (0x08869904, when 0x08855410 is
-true), and quest end puts it back. The blob does the same for the extension:
-on the quest's first frame it asks the same function, and if it's true moves
-slots 24 on into a stash of its own and clears them; once the quest's
-overlay is gone it puts them back.
+true), and quest end puts it back (0x0887EB20). A Training School quest does so
+its own way: 0x08855410 is false, the School's menus (`arcade_task` 0x09A6BDF8)
+have stashed P before the quest starts, and its end puts it back by bit 4 of the
+players table's flags, save `+0x6AF14` (0x0887EA88). The blob does the same for
+the extension: on the quest's first frame it makes both tests, and if either is
+true moves slots 24 on into a stash of its own and clears them. It puts them
+back on the game's own call to either restore: the quest's end then asks to
+save with `game_task` still in, and a save without them would lose them. If
+neither call came, it does once the quest's overlay is gone.
 
 **Abandon Quest** gives the pouch back as it was at departure: its ending
 (save `+0x2E` 7) copies the hunter's 24 slots (hunter `+0x568`) to P through
@@ -181,6 +186,15 @@ with 0x08857558 and asks 0x088569F8 for room for the result), so any two
 slots combine and the result stacks or lands anywhere in the pouch; P is
 synced from the first 24 when the entry closes.
 
+Its draw (EU 0x088172D8) is the exception: out of a quest it names the item
+under the cursor from P by address, whose slots past 24 are the bits after it.
+Read as an item, those have names anywhere in memory, and the game crashed
+printing one with the cursor on slot 25 or past it. Its branch to P
+(0x08817360) is taken out on the disc, which leaves the `pouch_slot` call it
+makes in a quest. Its two searches for the result's stack (0x08817C40,
+0x08817F8C), whose count turns another colour when it's full, then only walk
+W, and are among the bounds.
+
 **Buying, and what the town gives,** goes where the pouch has the item or
 room, past the window too. The shops reach P through three of the EBOOT's
 functions, each over 24 slots: `count(save, item)` (EU 0x0885AED0, the
@@ -237,7 +251,7 @@ and FUComplete:
 - `pouch_slot`'s address and the 2 EBOOT and 17 game_task loads of W, which
   it moves into `rf_save_data` on the disc (W's place is fixed, so this
   doesn't wait for N);
-- 42 EBOOT and 12 game_task bounds, which the blob writes from N: `0x18` → N,
+- 44 EBOOT and 12 game_task bounds, which the blob writes from N: `0x18` → N,
   `0x17` → N − 1, `0x19` → N + 1, and the pouch lists' 3 pages → N / 8. The
   EBOOT's are N in a quest and 24 in town (the pages always N / 8);
   game_task's are written on each quest load and frame, only while each site
@@ -252,9 +266,8 @@ and FUComplete:
 
 Left at 24 for now:
 
-- loops that walk P or W chosen by a flag (0x08817C40, 0x08817F8C, and the
-  sort's tidy at 0x08829350 and 0x088293FC, which the blob's sort of every
-  slot leaves with nothing to do);
+- loops that walk P or W chosen by a flag (the sort's tidy at 0x08829350 and
+  0x088293FC, which the blob's sort of every slot leaves with nothing to do);
 - the stack copy of 24 in 0x08819810;
 - in Whetstone's own code, what decides which pacts are offered (the
   first 24, the hunter's copy).

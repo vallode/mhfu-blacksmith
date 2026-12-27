@@ -57,6 +57,11 @@ who took the quest, as the hall's state packets say
   sends the ones that fit its own hunter (the blob's `NEEDS_*` bits, the
   low 32 of its 64: the bits above are penalties never offered online,
   `NEEDS_OFFLINE`), and the server keeps those all have. Each disc then draws the same penalties.
+  Where a faint fails the quest already, a disc says it leaves One cart out
+  in a bit of its own (`VOTE_ONE_FAINT`), so it's left out only when every
+  disc in the vote as it opens knows to: with an older release among them,
+  all of them deal it. An older release that loads in after that can't have
+  what was dealt, so it plays on without pacts, as any such latecomer does.
   A penalty that has nothing left to pay a hunter pays zenny, rather than
   another being drawn, which would draw differently on each disc.
   Break's part is drawn from the seed too, so every disc names the same
