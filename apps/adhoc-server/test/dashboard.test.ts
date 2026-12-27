@@ -216,6 +216,7 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
     "peak",
     "t-village",
     "t-halls",
+    "t-training",
     "figures",
     "clients-count",
     "places-count",
@@ -292,7 +293,12 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
       live: {
         users: 1,
         halls: ["ULUS10391/MHP2Q000"],
-        groups: [{ name: "ULUS10391/MHP2Q000", members: 1 }],
+        groups: [
+          { name: "ULUS10391/MHP2Q000", members: 1 },
+          { name: "WHST00002/MHP2A000", members: 2 },
+          { name: "WHST00001/MHP2A023", members: 1 },
+          { name: "WHST00001/MHP2A024", members: 4 }, // past the last training room
+        ],
         clients: {
           "0200000000aa": {
             name: "Aly",
@@ -330,6 +336,10 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
   assert.equal(byId.get("hunters")!.textContent, "3");
   assert.match(byId.get("peak")!.textContent, /Most at once:/);
   assert.equal(byId.get("tab-hunters-n")!.textContent, "3");
+  assert.equal(byId.get("t-training")!.textContent, "3");
+  const places = byId.get("places")!.innerHTML;
+  for (const name of ["Gathering Hall 1", "Training School 1", "Training School 24", "MHP2A024"])
+    assert.ok(places.includes(`<td>${name}</td>`), name);
   // The hunter's name only where the nickname isn't it.
   const names = byId.get("clients")!.innerHTML;
   assert.match(names, /PPSSPP <span class="as"[^>]*>\(&lt;Ellis&gt;\)<\/span>/);

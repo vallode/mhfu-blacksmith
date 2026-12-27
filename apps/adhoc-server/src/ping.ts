@@ -2,7 +2,7 @@
  * Mossie's /ping: how far a linked player's PPSSPP is from this server, as
  * the kernel measures it on that player's own connections.
  *
- *   POST /ping {discordId} → {linked, hunters: [{name, village, hall?, ms?, lowMs?, jitterMs?, resent?}]}
+ *   POST /ping {discordId} → {linked, hunters: [{name, village, hall?, training?, ms?, lowMs?, jitterMs?, resent?}]}
  *
  * Neither PPSSPP nor the PRO protocol answer anything the server could time
  * (PPSSPP's pings only go one way), but TCP times every segment the server
@@ -24,6 +24,7 @@
 
 import { execFile } from "node:child_process";
 import type { ApiReply } from "./api.js";
+import { isTraining } from "./hall.js";
 import { hallOf, VILLAGE_GROUP } from "./live.js";
 
 /** What the kernel knows of one connection, in ms. */
@@ -114,6 +115,8 @@ export interface PingHunter {
   name: string;
   village: boolean;
   hall?: number;
+  /** In the Training School's Group Training; left out when it isn't. */
+  training?: true;
   /** The busiest connection's smoothed round trip, and how much it varies; left out when `ss` can't tell. */
   ms?: number;
   jitterMs?: number;
@@ -129,7 +132,7 @@ const round = (ms: number) => Math.round(ms * 10) / 10;
 export function summarise(
   peers: Peer[],
   info: Map<string, TcpInfo>,
-): Required<Omit<PingHunter, "name" | "village" | "hall">> | undefined {
+): Required<Omit<PingHunter, "name" | "village" | "hall" | "training">> | undefined {
   const known = peers.flatMap((p) => info.get(peerKey(p.address, p.port)) ?? []);
   if (!known.length) return undefined;
   const busiest = known.reduce((a, b) => (b.segsOut > a.segsOut ? b : a));
@@ -193,6 +196,7 @@ export async function handlePing(parts: PingParts, body: string): Promise<ApiRep
       name: names.get(login.hunter) ?? "",
       village: login.group === VILLAGE_GROUP,
       ...(hall === undefined ? {} : { hall }),
+      ...(isTraining(login.group) ? { training: true } : {}),
       ...summarise(login.peers, info),
     });
   }

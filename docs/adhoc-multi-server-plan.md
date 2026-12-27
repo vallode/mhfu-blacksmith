@@ -10,11 +10,12 @@ connects to the closest. Hunters on the same server play over it alone, at its
 low ping; when someone from another region joins, only what goes to and from
 them crosses the ocean.
 
-| Step | What                                                        | State                                           |
-| ---- | ----------------------------------------------------------- | ----------------------------------------------- |
-| 1    | The link between servers, tested locally                    | live since 26 December                          |
-| 2    | Singapore, on a test address, with testers from there       | live and linked since 26 December; testers next |
-| 3    | The US server, then everyone sent to the closest by the DNS | not started                                     |
+| Step | What                                                  | State                             |
+| ---- | ----------------------------------------------------- | --------------------------------- |
+| 1    | The link between servers, tested locally              | live since 26 December            |
+| 2    | Singapore, on a test address, with testers from there | live and linked since 26 December |
+| 3    | Everyone sent to the closest by the DNS               | live since 27 December            |
+| 4    | The US server                                         | on hold: the price                |
 
 ## Where the players are
 
@@ -87,7 +88,8 @@ lines that lose packets, and a server deployed over an ocean mid-hunt.
 
 ## Step 2: Singapore (live)
 
-Steps 1–5 are done, but for the testers. The home's dashboard shows both servers' figures and the link between them, and
+Players from Asia have used it since 27 December, and shared halls with players on
+the home. A hunt finished by people on both servers hasn't been seen yet. The home's dashboard shows both servers' figures and the link between them, and
 Discord is told when the link stays down.
 
 1. Rent the server (the user). On 19 December Hetzner's smallest there was
@@ -98,34 +100,37 @@ Discord is told when the link stays down.
 3. Deploy to both: `.github/workflows/deploy.yml` has to take a list of servers
    (drafted in December for the move, not merged).
 4. A new `PEER_SECRET` on both, `SERVER_ID=1` and
-   `PEERS=0=adhoc.vallode.com` in Singapore, and the same `TEAM_ACCOUNTS`.
+   `PEERS=0=eu.adhoc.vallode.com` in Singapore, and the same `TEAM_ACCOUNTS`.
 5. The name `sg.adhoc.vallode.com`, and two or three testers from Discord who
    put it in PPSSPP. Everyone else stays on the home, and they all meet.
 6. A few evenings: hunts among themselves, and with players on the home. Watch
    the dashboard, and compare pings.
 
-Going back is removing the address: the testers use the old one again.
+Going back is step 3's: `adhoc.vallode.com` on the home alone.
 
-## Step 3: the US, and the closest server for everyone
+## Step 3: the closest server for everyone (live)
 
-1. The US server, as Singapore: `SERVER_ID=2`,
-   `PEERS=0=adhoc.vallode.com,1=sg.adhoc.vallode.com`. 27315 opens on
-   Singapore too.
-2. `PEERS` needs names that always mean one server, so the home gets
-   `eu.adhoc.vallode.com` first, and `PEERS` on the others changes to it.
-3. `adhoc.vallode.com` answers by where the asker is (GeoDNS). Players change
-   nothing. Cloudflare has this only in its paid Load Balancing; Route 53 has it
-   by location or latency. Compare the prices then.
-4. Mossie, and whatever else calls the home's API by `adhoc.vallode.com`, moves
-   to `eu.adhoc.vallode.com` **before** that: another server doesn't answer the
-   signed calls.
-5. The regional names stay, for players the DNS sends the wrong way.
+`adhoc.vallode.com` answers by where the asker is, so players change nothing. How it's
+set up, and how to go back, is in the ad hoc server's README, "The names". Route 53 does
+it, by latency; Cloudflare has it only in its paid Load Balancing.
 
-A server that goes down leaves its players without one until the DNS answers
-otherwise, so the records need a health check and a short TTL.
+Asked on 27 December for networks in nine countries: Singapore, India, Indonesia,
+Japan and Australia are sent to Singapore; Germany, the UK, the US and Brazil to the home.
 
-## To decide
+A server that goes down leaves its players without one until its health check fails and
+the 60 s TTL is over; that hasn't been tried.
 
-- Hetzner for Singapore and the US, or another provider.
-- Who tests `sg.adhoc.vallode.com`.
-- Which GeoDNS, at step 3.
+## Step 4: the US (on hold)
+
+Put off on 27 December for its price. Hetzner's CPX02 isn't sold in Ashburn: the cheapest
+there is CPX11, €17.99 a month without VAT, with 1 TB of traffic. Until then the
+Americas play on the home.
+
+When it's worth it:
+
+1. The server, as Singapore: `SERVER_ID=2`,
+   `PEERS=0=eu.adhoc.vallode.com,1=sg.adhoc.vallode.com`, the same `PEER_SECRET`
+   and `TEAM_ACCOUNTS`. 27315 opens to it on the home and on Singapore.
+2. A GitHub environment, `adhoc-server-us`, and its name in `deploy.yml`'s `server` list.
+3. The name `us.adhoc.vallode.com`, and in Route 53 a health check and its two
+   latency records, last: players are sent there from then on.

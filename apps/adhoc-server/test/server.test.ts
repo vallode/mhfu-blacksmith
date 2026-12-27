@@ -129,7 +129,7 @@ test("the status page counts hunters by place, and says nothing else", async () 
   const players = [await player(server, 1), await player(server, 2)];
   const url = `http://127.0.0.1:${server.statusPort}`;
   const res = await fetch(`${url}/status`);
-  assert.deepEqual(await res.json(), { hunters: 2, village: 2, halls: [] });
+  assert.deepEqual(await res.json(), { hunters: 2, village: 2, halls: [], training: 0 });
   assert.equal((await fetch(`${url}/stats`)).status, 404);
   assert.equal((await fetch(`${url}/status`, { method: "POST" })).status, 404);
   for (const p of players) {

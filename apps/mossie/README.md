@@ -13,7 +13,7 @@ the response as the reply, so there's no gateway process to keep running.
 | `/quest name:`                 | The quest's goal, map, time, zenny, monsters with their HP there, main rewards, unlock                                                                                        |
 | `/settings string:`            | A RandomFU settings string's seed, preset and every option it changes                                                                                                         |
 | `/color color:`                | Gives your name a color, in place of the one it has, or takes it back                                                                                                         |
-| `/online`                      | How many hunters are on Whetstone's online server, in the village and each hall                                                                                               |
+| `/online`                      | How many hunters are on Whetstone's online server, in the village, each hall and the Training School                                                                          |
 | `/ping`                        | Your linked hunter's round trip to Whetstone's online server while it's online, as the server measures it on your PPSSPP's connection (only to you)                           |
 | `/liveroles show:`             | Turns your Online: In-game role on or off; with no choice, says whether it's on                                                                                               |
 | `/pings announcements: polls:` | Turns announcement and poll pings on or off; with neither, says which you get (only to you)                                                                                   |

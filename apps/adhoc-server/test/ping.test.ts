@@ -174,6 +174,8 @@ test("handlePing: each online login with where it is and its figures, or none wh
     [
       { hunter: ALICE, group: "MHP2Q003", peers: [{ address: "1.2.3.4", port: 5 }] },
       { hunter: BOB, group: "POKKE", peers: [{ address: "5.6.7.8", port: 9 }] },
+      { hunter: BOB, group: "MHP2A005", peers: [] },
+      { hunter: BOB, group: "MHP2A024", peers: [] }, // past the last training room
       { hunter: BOB, peers: [] }, // logged in, in no group
     ],
     info,
@@ -185,6 +187,8 @@ test("handlePing: each online login with where it is and its figures, or none wh
       hunters: [
         { name: "Alice", village: false, hall: 4, ms: 170, jitterMs: 17, lowMs: 160, resent: 0 },
         { name: "Bob", village: true },
+        { name: "Bob", village: false, training: true },
+        { name: "Bob", village: false },
         { name: "Bob", village: false },
       ],
     },

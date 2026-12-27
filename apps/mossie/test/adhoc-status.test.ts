@@ -171,7 +171,12 @@ test("a server that doesn't answer, or answers nonsense, is down", async () => {
   }) as typeof fetch;
   assert.equal(await fetchCounts("http://x/status", dead), undefined);
   assert.equal(tries, 2);
-  for (const status of [{}, { ...counts, village: -1 }, { ...counts, halls: [{ hall: 1 }] }])
+  for (const status of [
+    {},
+    { ...counts, village: -1 },
+    { ...counts, halls: [{ hall: 1 }] },
+    { ...counts, training: -1 },
+  ])
     assert.equal(await fetchCounts("http://x/status", world({ status }).fetcher), undefined);
   const error = (async () => new Response("", { status: 500 })) as typeof fetch;
   assert.equal(await fetchCounts("http://x/status", error), undefined);
@@ -199,6 +204,20 @@ test("the embed shows each count and every hall, occupied or not", () => {
     JSON.stringify(statusEmbed({ ...empty, halls: [{ hall: 30, hunters: 1 }] })),
     /\*\*1\*\*\\n/,
   );
+});
+
+test("the Training School is shown when the server counts it, empty or not", async () => {
+  for (const training of [0, 2]) {
+    const { fetcher } = world({ status: { ...counts, training } });
+    const got = await fetchCounts("http://x/status", fetcher);
+    assert.equal(
+      statusEmbed(got).description,
+      `🏘️ Pokke Village: **1**\n🏛️ Gathering Halls: **2**\n🎓 Training School: **${training}**`,
+    );
+  }
+  // A server from before it was counted.
+  const old = await fetchCounts("http://x/status", world().fetcher);
+  assert.doesNotMatch(statusEmbed(old).description!, /Training/);
 });
 
 test("/online defers, then answers with the embed", async () => {

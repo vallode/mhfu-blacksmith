@@ -52,6 +52,17 @@ export function hallOf(group: string): number {
   return n < HALLS ? n : -1;
 }
 
+/**
+ * Whether a group is one of the Pokke Training School's 24 Group Training
+ * rooms, "MHP2A000" to "MHP2A023", 4 hunters each: the game's own, on any
+ * disc. They're only counted (hub.ts's counts, ping.ts): nothing the server
+ * does in a hall goes on there.
+ */
+export function isTraining(group: string | undefined): boolean {
+  const room = /^MHP2A0(\d\d)$/.exec(group ?? "");
+  return room !== null && Number(room[1]) < 24;
+}
+
 /** A hall's group name. */
 export function hallGroup(hall: number): string {
   return `MHP2Q0${String(hall).padStart(2, "0")}`;

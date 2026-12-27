@@ -129,6 +129,11 @@ describe("pingMessage", () => {
     );
   });
 
+  it("names the Training School", () => {
+    const hunters = [{ name: "Alice", village: false, training: true, ms: 50 }];
+    assert.match(pingMessage({ linked: true, hunters }), /^\*\*Alice\*\* \(Training School\): /);
+  });
+
   it("leaves out the details the server didn't send, and a place it isn't in", () => {
     assert.equal(
       pingMessage({ linked: true, hunters: [{ name: "Alice", village: false, ms: 50 }] }),

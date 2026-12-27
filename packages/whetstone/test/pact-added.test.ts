@@ -1,10 +1,14 @@
 /** The Hunter's Pact's Added monster: its tables (pact-added.ts) and the blob's load, hold and seal (pact-added.c). */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { parseOvl } from "mhfu-extract/src/container/ovl.js";
+import { parseQuest } from "mhfu-extract/src/quests/parser.js";
 import {
   ADDED_ENTRY,
   ADDED_MAGIC,
+  addedTables,
   encodeAdded,
+  outAtOnce,
   RECORD,
   SPECIES,
   smallAreas,
@@ -30,6 +34,7 @@ import {
   take,
   type Quest,
 } from "./pact-harness.js";
+import { buildGameTask, buildQuestPayload } from "./fixtures.js";
 import { penalty } from "./pact-helpers.js";
 
 const ADDED = /^Added monster/;
@@ -325,6 +330,87 @@ test("tracksOf gives each table's first record to track 0 and its second to trac
     second!.map((r) => r.readUInt16LE(0)),
     [RATHALOS],
   );
+});
+
+test("outAtOnce has a monster that waits for kills out from the start, on the ground", () => {
+  const QUEEN = 80;
+  const KING = 79;
+  const start = (em: number, kills: number, y: number, x = 1200, stage = 5, mode = 0, z = 0) => {
+    const r = record(em, mode);
+    r[6] = kills;
+    r.writeUInt16LE(stage, 8);
+    [x, y, z].forEach((v, k) => r.writeFloatLE(v, 0x20 + k * 4));
+    return r;
+  };
+  const queen = start(QUEEN, 30, 2500);
+  const before = Buffer.from(queen);
+  const ground = start(KUT_KU, 0, 37);
+  assert.deepEqual(outAtOnce(queen, [queen, ground]), start(QUEEN, 0, 37));
+  assert.deepEqual(queen, before, "the quest's own record is left alone");
+  // No other start there: another x, z or area, one drawn from the quest's list, another Queen.
+  for (const other of [
+    start(KUT_KU, 0, 37, 1300),
+    start(KUT_KU, 0, 37, 1200, 5, 0, 100),
+    start(KUT_KU, 0, 37, 1200, 6),
+    start(KUT_KU, 0, 37, 1200, 5, 1),
+    start(QUEEN, 0, 2500),
+  ]) {
+    assert.equal(outAtOnce(queen, [queen, other]), null);
+  }
+  // One swapped into another monster's record (randomfu) has her height but not her kills.
+  assert.deepEqual(outAtOnce(start(QUEEN, 0, 2500), [ground]), start(QUEEN, 0, 37));
+  // King Shakalaka waits where he starts; the rest are as they were.
+  assert.deepEqual(outAtOnce(start(KING, 10, 61), []), start(KING, 0, 61));
+  assert.deepEqual(outAtOnce(start(QUEEN, 0, 38), []), start(QUEEN, 0, 38));
+  assert.deepEqual(outAtOnce(start(RATHALOS, 1, 50), []), start(RATHALOS, 1, 50));
+});
+
+test("addedTables has a Vespoid Queen out from the start, from a record that can be", () => {
+  const QUEEN = 80;
+  const SNOWY = 11; // the fixture quests' map
+  const gameTask = { index: 0, ovl: parseOvl(buildGameTask()) };
+  let id = 1001;
+  /** A quest of one monster, `kills` to wait for, starting at (x, y). */
+  const file = (em: number, kills: number, x: number, y: number, rank = 1) => {
+    const payload = buildQuestPayload({
+      questId: id++,
+      rank,
+      stars: 1,
+      monsters: [em],
+      rewards: [[{ chance: 100, itemId: 110, amount: 1 }]],
+    });
+    const at = tracksOf(payload, payload.readUInt32LE(0x14))[0]![0]!; // a view of the payload
+    at[6] = kills;
+    at.writeFloatLE(x, 0x20);
+    at.writeFloatLE(y, 0x24);
+    return payload;
+  };
+  /** The map's Queen from these quests, as `now` has them. */
+  const queen = (payloads: Buffer[], now = payloads) => {
+    const quests = payloads.map((payload) => ({ file: { payload }, parsed: parseQuest(payload) }));
+    const game = {
+      region: "jp",
+      gameTask,
+      dataBin: { fileCount: 0xffff, lengthOf: () => 1024 },
+      quests,
+    } as unknown as Parameters<typeof addedTables>[0];
+    const edits = { questNow: (q: unknown) => now[quests.indexOf(q as never)]! };
+    const out = addedTables(game, edits, gameTask.ovl.loadBase + 0x100);
+    if (typeof out === "string") assert.fail(out);
+    const m = out.maps.get(SNOWY)!.monsters.find((x) => x.em === QUEEN);
+    return m && [m.record[6], m.record.readFloatLE(0x20), m.record.readFloatLE(0x24), m.ranks];
+  };
+  const waiting = file(QUEEN, 30, 1200, 2500);
+  const ground = file(KUT_KU, 0, 1200, 37);
+  assert.deepEqual(queen([waiting, ground]), [0, 1200, 37, 1]);
+  assert.equal(queen([waiting]), undefined, "no start on the ground there");
+  // One that can't be used doesn't keep another out, nor add its rank, in either order.
+  const usable = file(QUEEN, 0, 900, 38, 5);
+  assert.deepEqual(queen([waiting, usable]), [0, 900, 38, 4]);
+  assert.deepEqual(queen([usable, waiting]), [0, 900, 38, 4]);
+  // Swapped into the only other quest there, the disc's own file still tells the ground.
+  const swapped = file(QUEEN, 0, 1200, 2500);
+  assert.deepEqual(queen([waiting, ground], [waiting, swapped]), [0, 1200, 37, 1]);
 });
 
 test("encodeAdded lays out sizes, overlays, names and each map's monsters", () => {
