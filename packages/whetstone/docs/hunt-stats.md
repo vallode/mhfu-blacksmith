@@ -186,7 +186,7 @@ row on a disc without hunt statistics.
   over 64 hunts wait, only the last 64 are still in the save to send.
 - **Going back to an older save** takes `hunts_shared` back too, so its new hunts
   are sent, and the server puts them in place of the ones with their numbers.
-- **`/unlink`** on Discord deletes them from the server; the FORGET the game gets
+- **`/unlink`** on Discord deletes them from the server ([its backups](../../../docs/adhoc-recovery.md#whats-backed-up) keep them up to 30 days more); the FORGET the game gets
   the next time it's online turns the row off. So does linking, to any account.
 
 ## How it counts

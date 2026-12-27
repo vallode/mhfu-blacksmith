@@ -41,6 +41,8 @@
  *   LINK_DB           the links' SQLite file (default $STATE_DIRECTORY/links.db,
  *                     which systemd's StateDirectory sets, else links.db), which
  *                     holds the leaderboards' tables too (stats.ts)
+ *   BACKUP_URL        where the hourly copy of LINK_DB (backup.ts, in $STATE_DIRECTORY/backups) is
+ *                     sent too: Mossie's https://<worker>/backup (none without it)
  *   DISCORD_APPLICATION_ID  the bot's application, to edit its reply once a
  *                     link is made (none without it)
  *   RUNTIME_DIRECTORY where the PID file and control socket go, which systemd sets;
@@ -69,6 +71,7 @@ import { pathToFileURL } from "node:url";
 import { Alerts, webhookPoster } from "./alerts.js";
 import { API_PATHS, MAX_BODY, SIGNATURE_HEADER, handleApi, verify, type ApiReply } from "./api.js";
 import { averagePing, handlePing, PING_PATH, readTcpInfo, type PingParts } from "./ping.js";
+import { BACKUP_CHECK_MS, Backups } from "./backup.js";
 import { BOARD_PATHS, handleBoards } from "./boards.js";
 import { DASHBOARD_HTML } from "./dashboard.js";
 import { Days } from "./days.js";
@@ -147,6 +150,10 @@ export interface ServerOptions extends Omit<HubOptions, "peers"> {
   linkSecret?: string;
   /** The links' SQLite file; ":memory:" for none (the default). */
   linkDb?: string;
+  /** Where hourly copies of `linkDb` are kept (backup.ts); undefined: none are made. */
+  backupDir?: string;
+  /** Where each copy is sent too; undefined: nowhere. */
+  backupUrl?: string;
   /** The bot's application ID, to edit its reply once a link is made. */
   discordAppId?: string;
   /** Accounts that first linked before this (ms) are Early Testers (marks.ts); undefined: all are. */
@@ -465,6 +472,19 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     // Accounts from before marks that never asked for theirs: a relink would stamp them late.
     for (const { discordId, since } of store.accounts()) marks.linked(discordId, since);
   }
+  const backups =
+    options.linkSecret && options.linkDb && options.linkDb !== ":memory:" && options.backupDir
+      ? new Backups({
+          db: options.linkDb,
+          dir: options.backupDir,
+          remote: options.backupUrl
+            ? { url: options.backupUrl, secret: options.linkSecret }
+            : undefined,
+          log,
+          fetcher: options.fetcher,
+        })
+      : undefined;
+  let backupTimer: ReturnType<typeof setInterval> | undefined;
   let events: EventQuests | undefined;
   let eventsTimer: ReturnType<typeof setInterval> | undefined;
   if (options.eventQuestsDir) {
@@ -958,11 +978,23 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     monitor?.start();
     if (tracker) boardTimer = sampleBoards(tracker, () => hub.linkedPresence());
     saved?.start();
+    if (backups) {
+      void backups.tick();
+      backupTimer = setInterval(() => void backups.tick(), BACKUP_CHECK_MS);
+      backupTimer.unref();
+    }
   };
   const stopTimers = () => {
     monitor?.stop();
     saved?.stop();
-    for (const timer of [sweepTimer, latencyTimer, boardTimer, eventsTimer, releasesTimer])
+    for (const timer of [
+      sweepTimer,
+      latencyTimer,
+      boardTimer,
+      eventsTimer,
+      releasesTimer,
+      backupTimer,
+    ])
       clearInterval(timer);
   };
 
@@ -1078,6 +1110,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
       await history?.close();
       await servers?.close();
       await kept?.records.hold();
+      await backups?.settled();
       await Promise.all(sendParts(true));
       const open = Object.entries(listeners).filter(([, server]) => server);
       await Promise.all(
@@ -1146,6 +1179,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
       // Everyone's logout is in the log by now.
       kept?.days.save();
       await kept?.records.close();
+      await backups?.settled();
       store?.close();
       statsStore?.close();
     },
@@ -1220,6 +1254,8 @@ function fromEnv(): ServerOptions {
     // The home's alone: the others pass on what's for it.
     linkSecret: (self === HOME && env.LINK_SECRET) || undefined,
     linkDb: env.LINK_DB ?? (stateDir ? join(stateDir, "links.db") : "links.db"),
+    backupDir: stateDir ? join(stateDir, "backups") : undefined,
+    backupUrl: env.BACKUP_URL || undefined,
     discordAppId: env.DISCORD_APPLICATION_ID || undefined,
     earlyTesterUntil: parseCutoff(env.EARLY_TESTER_UNTIL ?? DEFAULT_EARLY_TESTER_UNTIL),
     team: parseTeam(env.TEAM_ACCOUNTS),

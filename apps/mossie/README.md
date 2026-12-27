@@ -177,6 +177,19 @@ pnpx wrangler@4.152.0 secret put ADHOC_API_SECRET
 
 `LINK_LIMITER` allows each user 5 of these a minute.
 
+## Watching the ad hoc servers, and their backups
+
+With the `ALERT_WEBHOOK` secret (the Discord webhook the servers' own alerts go to),
+the cron asks each server in `ADHOC_WATCH` for its status every minute, and posts when one
+hasn't answered 3 checks in a row and when it's back (`src/watch.ts`). Once an hour it does the same for
+the home's backups, if the newest is over 3 hours old.
+
+The home sends those to `PUT /backup/<name>`, signed with `ADHOC_API_SECRET`, and they're
+kept in the R2 bucket `adhoc-backups`: every hour's for 2 days, then one a day for 30
+(`src/backups.ts`). The Worker never gives one out. The bucket has to exist, or the Worker
+doesn't deploy. Setup, and how to put a backup back, are in
+[When the ad hoc server breaks](../../docs/adhoc-recovery.md).
+
 ## Live roles
 
 The cron gives linked players roles (`src/live-roles.ts`), both optional:

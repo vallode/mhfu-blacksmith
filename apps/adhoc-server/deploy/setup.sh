@@ -93,6 +93,9 @@ if sshd -T 2> /dev/null | grep -qi '^allowusers ' && ! sshd -T 2> /dev/null | gr
   fi
 fi
 
+# The settings hold secrets; systemd reads them as root.
+if [ -e /etc/adhoc-server.env ]; then chmod 600 /etc/adhoc-server.env; fi
+
 systemctl daemon-reload
 systemctl enable adhoc-server
 # A release that's already here comes back up with the new unit.

@@ -21,7 +21,11 @@
  *   (shortcuts.ts);
  * - /close, locking a bug report or suggestion thread as resolved or
  *   rejected (close-thread.ts).
+ *
+ * Beside those, the ad hoc server's backups come in at /backup/ (backups.ts),
+ * and the cron watches the servers (watch.ts).
  */
+import { BACKUP_PATH, pruneBackups, takeBackup } from "./backups.js";
 import { BUG_COMMAND, bugModal, bugModalSubmit } from "./bug-report.js";
 import type { ColorLimiterNamespace } from "./color-limit.js";
 import {
@@ -64,8 +68,9 @@ import { COMMANDS } from "./commands.js";
 import { shortcutInteraction, shortcutReply } from "./shortcuts.js";
 import { closeInteraction } from "./close-thread.js";
 import type { BotIndex } from "./types.js";
+import { watch, type WatchEnv } from "./watch.js";
 
-export interface Env extends LiveRolesEnv {
+export interface Env extends LiveRolesEnv, WatchEnv {
   /** The application's public key (Developer Portal > General Information), hex. */
   DISCORD_PUBLIC_KEY: string;
   /** The bot's token, a secret: /color, /bug, the status message and live roles need it. */
@@ -287,11 +292,12 @@ export function createBot(index: BotIndex, options: BotOptions = {}) {
 
   return {
     /** The cron (wrangler.jsonc), every minute. */
-    async scheduled(_event: unknown, env: Env): Promise<void> {
+    async scheduled(event: { scheduledTime?: number } | undefined, env: Env): Promise<void> {
       const { STATUS_CHANNEL_ID: channel, DISCORD_BOT_TOKEN: token, STATUS_MESSAGE: store } = env;
       if (!store) return;
       const url = env.ADHOC_STATUS_URL ?? STATUS_URL;
-      // Each job on its own: one failing doesn't stop the other.
+      const now = event?.scheduledTime ?? Date.now();
+      // Each job on its own: one failing doesn't stop the others.
       const jobs = [
         channel && token
           ? updateStatus(
@@ -301,12 +307,19 @@ export function createBot(index: BotIndex, options: BotOptions = {}) {
             )
           : undefined,
         syncLiveRoles(env, stateStore(store), options.fetcher),
+        watch(env, now, options.fetcher),
+        env.BACKUPS ? pruneBackups(env.BACKUPS, now) : undefined,
       ];
       const failed = (await Promise.allSettled(jobs)).find((r) => r.status === "rejected");
       if (failed) throw failed.reason;
     },
 
     async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+      if (request.method === "PUT" && new URL(request.url).pathname.startsWith(BACKUP_PATH))
+        return takeBackup(request, env);
+      // Never a 200: a server sending its backups to the wrong path would take them for kept.
+      if (!["GET", "HEAD", "POST"].includes(request.method))
+        return new Response("Not here", { status: 405 });
       if (request.method !== "POST") {
         return new Response(
           "Mossie, the MHFU Blacksmith's Discord bot. Discord posts its interactions here.",
