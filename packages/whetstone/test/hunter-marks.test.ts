@@ -209,11 +209,18 @@ function marksBlob({ village = false } = {}) {
     return 0;
   });
   let fills = 0;
-  const fillAt: { layer: number; x: number; y: number }[] = [];
+  const fillAt: { layer: number; x: number; y: number; w: number; h: number; red: number }[] = [];
   cpu.native.set(NET.rf_fill, () => {
     fills++;
     // The fill reads only its HUD's layer byte.
-    fillAt.push({ layer: cpu.bytes(arg(0) + 0x534, 1)[0]!, x: arg(1), y: arg(2) });
+    fillAt.push({
+      layer: cpu.bytes(arg(0) + 0x534, 1)[0]!,
+      x: arg(1),
+      y: arg(2),
+      w: arg(3),
+      h: arg(4),
+      red: arg(5),
+    });
     return 0;
   });
   const caps: number[] = [];
@@ -258,16 +265,20 @@ function marksBlob({ village = false } = {}) {
       cpu.setU32(UNIT(slot) + 4, flags);
     },
     /** A ghost's tag in the village (rf_marks_tag): its fills' layers and top-left corner, if a mark was drawn. */
-    ghostTag: (mac: number[], layer = 11, x = 100, y = 50) => {
+    ghostTag: (mac: number[], layer = 11, x = 100, y = 50, glyphW = 16) => {
       fillAt.length = 0;
       const at = 0x09a48000;
       cpu.write(at, Buffer.from(mac));
+      cpu.setU32((cpu.reg[29]! >>> 0) + 0x10, glyphW); // the fifth argument, on the stack
       cpu.call(g.symbol("rf_marks_tag"), [layer, at, x, y]);
       if (!fillAt.length) return undefined;
       return {
         layers: [...new Set(fillAt.map((f) => f.layer))],
         x: Math.min(...fillAt.map((f) => f.x)),
         y: Math.min(...fillAt.map((f) => f.y)),
+        right: Math.max(...fillAt.map((f) => f.x + f.w)),
+        bottom: Math.max(...fillAt.map((f) => f.y + f.h)),
+        outline: fillAt.filter((f) => f.red === 0x14).length,
       };
     },
     /** The game goes online for the hall; the ghosts' net goes down with it. */
@@ -406,6 +417,12 @@ test("in the village, a ghost's tag is asked about soon after it's first drawn, 
   assert.ok(mark, "drawn");
   assert.deepEqual(mark.layers, [12], "in the name's layer");
   assert.deepEqual([mark.x, mark.y], [100 - 14 - 3, 50 - 2 - 1]);
+  assert.deepEqual([mark.right, mark.bottom], [mark.x + 18, mark.y + 18]);
+  // Far away the name's glyphs are 10 wide, not 16: the mark and its place shrink with them.
+  const far = b.ghostTag(THEIR_MAC, 12, 100, 50, 10);
+  assert.ok(far, "drawn");
+  assert.deepEqual([far.x, far.y, far.right, far.bottom], [89, 48, 100, 59], "11x11");
+  assert.equal(far.outline, mark.outline, "no piece of the outline is left out");
   assert.equal(b.ghostTag(OWN_MAC), undefined, "a tag with no mark");
 });
 

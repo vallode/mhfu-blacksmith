@@ -84,8 +84,8 @@ extern const u8 rf_ghost_print[];      /* print(hud, x, y, string): queues a UTF
 extern const u8 rf_ghost_project[];    /* project(camera, float out[4], const float in[4]): a world point to the screen */
 extern const u8 rf_village_menu_id[] __attribute__((weak)); /* menu.c's: where the village menu's last row's label ID is */
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
-/* hunter-marks.c's (weak: online.marks off): a copy's tag, its name at (x, y), gets its mark. */
-__attribute__((weak)) void rf_marks_tag(u32 layer, const u8 *mac, s32 x, s32 y);
+/* hunter-marks.c's (weak: online.marks off): a copy's tag, its name at (x, y) in glyphs glyph_w wide, gets its mark. */
+__attribute__((weak)) void rf_marks_tag(u32 layer, const u8 *mac, s32 x, s32 y, u32 glyph_w);
 /* link.c's. */
 void rf_link_init(void);
 void rf_link_frame(void);
@@ -1456,6 +1456,7 @@ static u32 own_slot;
 struct shown {
   float x, y, z, hx, hz;
   u8 known;
+  u8 tag_w; /* its tag's glyphs' width, 0 before its first */
 };
 static struct shown shown[PEERS];
 
@@ -2331,50 +2332,75 @@ static void town(u8 *table) {
 /*
  * The nearest copies' name tags, as the game's own: a shadow a pixel down
  * and right, then the name in the colour the tag loop picks (offline, the
- * same for every hunter), centred (a character is 8 wide) on the screen
- * point of the head, 190 above the feet, where the game's `project` puts it.
- * `hud` is the printer, as the tag loop's call has it: its layer, font and
- * size are the tag layer's. The loop skips what's behind the camera or past
+ * same for every hunter), centred (a character is half a glyph wide) on the
+ * screen point of the head, 190 above the feet, where the game's `project`
+ * puts it. `hud` is the printer, as the tag loop's call has it: its layer and
+ * font are the tag layer's, and its glyphs' size (16 by 14) up to TAG_FULL
+ * from the camera, or a little past the local hunter where Camera distance
+ * puts that further (it's 500 by default); then a tag shrinks with the
+ * distance, as its hunter does, to TAG_LEAST wide, the smallest that can be read. The loop skips what's behind the camera or past
  * -368..1168, -72..624; a copy's is skipped past the screen's own edge.
  */
 #define TAG_FROM_X -40.0f
 #define TAG_TO_X 520.0f
 #define TAG_FROM_Y -16.0f
 #define TAG_TO_Y 288.0f
+#define TAG_FULL 600.0f
+#define TAG_BESIDE 1.2f
+#define TAG_GLYPH_W 16
+#define TAG_GLYPH_H 14
+#define TAG_LEAST 10
+#define TAG_STAY 1.4f /* how far a width is kept from the exact one: past half a step, so none flickers at a step's edge */
+/* The screen point of the head over `feet`, in out[0] and out[1]; its distance from the camera, 0 or less behind it. */
+static float tag_point(const float *feet, float *out) {
+  float in[4] __attribute__((aligned(16)));
+  in[0] = feet[0];
+  in[1] = feet[1] + TAG_HEAD;
+  in[2] = feet[2];
+  in[3] = 1.0f;
+  rf_call8(rf_ghost_project, (u32)*rf_ghost_camera, (u32)out, (u32)in, 0, 0, 0, 0, 0);
+  return out[3];
+}
+/* Prints a copy's tag and its mark, its glyphs' width kept in `width`; the printer is left as it was. Not static for the tests. */
+void rf_ghost_tag(u8 *hud, const float *feet, const u16 *name, const u8 *mac, u8 *width) {
+  static const u8 colours[9] = {5, 6, 7, 7, 2, 2, 0x18, 0x18, 0x17};
+  s32 length = 0;
+  while (length < NAME_CHARS && name[length]) length++;
+  if (!length) return;
+  float out[4] __attribute__((aligned(16)));
+  float full = tag_point(&rf_ghost_box.self.x, out) * TAG_BESIDE;
+  if (!(full > TAG_FULL)) full = TAG_FULL;
+  const float away = tag_point(feet, out);
+  if (!(away > 0.0f) || out[0] < TAG_FROM_X || out[0] >= TAG_TO_X || out[1] < TAG_FROM_Y ||
+      out[1] >= TAG_TO_Y)
+    return; /* behind the camera, or off the screen */
+  float exact = away <= full ? TAG_GLYPH_W : TAG_GLYPH_W * full / away;
+  if (exact < TAG_LEAST) exact = TAG_LEAST;
+  const float off = exact - *width;
+  if (off > TAG_STAY || off < -TAG_STAY) *width = (u8)((u32)(exact / 2 + 0.5f) * 2); /* even: a character is half of it */
+  const u32 w = *width;
+  const s32 x = (s32)out[0] - length * (s32)w / 4, y = (s32)out[1];
+  const u32 pick = (*rf_ghost_players)[TAG_COLOUR];
+  const u8 pen = hud[PRINTER_COLOUR], glyph_w = hud[PRINTER_GLYPH_W], glyph_h = hud[PRINTER_GLYPH_H];
+  hud[PRINTER_GLYPH_W] = (u8)w;
+  hud[PRINTER_GLYPH_H] = (u8)((w * TAG_GLYPH_H + TAG_GLYPH_W / 2) / TAG_GLYPH_W);
+  hud[PRINTER_COLOUR] = 1;
+  rf_call8(rf_ghost_print, (u32)hud, (u32)(x + 1), (u32)(y + 1), (u32)name, 0, 0, 0, 0);
+  hud[PRINTER_COLOUR] = pick < 9 ? colours[pick] : 1;
+  rf_call8(rf_ghost_print, (u32)hud, (u32)x, (u32)y, (u32)name, 0, 0, 0, 0);
+  hud[PRINTER_COLOUR] = pen;
+  hud[PRINTER_GLYPH_W] = glyph_w;
+  hud[PRINTER_GLYPH_H] = glyph_h;
+  if (rf_marks_tag) rf_marks_tag(HUD_LAYER_FIRST + hud[PRINTER_LAYER], mac, x, y, w);
+}
 static void copy_tags(u8 *hud) {
   const u32 n = ntags;
   ntags = 0; /* once a frame: draw_crowd makes the next list */
-  const u8 *table = *rf_ghost_players;
-  u8 *const camera = *rf_ghost_camera;
-  if (!n || !hud || !table || !camera) return;
-  static const u8 colours[9] = {5, 6, 7, 7, 2, 2, 0x18, 0x18, 0x17};
-  const u32 pick = table[TAG_COLOUR];
-  const u8 colour = pick < 9 ? colours[pick] : 1;
-  const u8 pen = hud[PRINTER_COLOUR];
-  float in[4] __attribute__((aligned(16)));
-  float out[4] __attribute__((aligned(16)));
+  if (!n || !hud || !*rf_ghost_players || !*rf_ghost_camera) return;
   for (u32 i = 0; i < n; i++) {
     const u32 k = tag_peer[i];
-    const u16 *name = rf_ghost_box.names[k];
-    s32 length = 0;
-    while (length < NAME_CHARS && name[length]) length++;
-    if (!length || !shown[k].known) continue;
-    in[0] = shown[k].x;
-    in[1] = shown[k].y + TAG_HEAD;
-    in[2] = shown[k].z;
-    in[3] = 1.0f;
-    rf_call8(rf_ghost_project, (u32)camera, (u32)out, (u32)in, 0, 0, 0, 0, 0);
-    if (!(out[3] > 0.0f) || out[0] < TAG_FROM_X || out[0] >= TAG_TO_X || out[1] < TAG_FROM_Y ||
-        out[1] >= TAG_TO_Y)
-      continue; /* behind the camera, or off the screen */
-    const s32 x = (s32)out[0] - length * 4, y = (s32)out[1];
-    hud[PRINTER_COLOUR] = 1;
-    rf_call8(rf_ghost_print, (u32)hud, (u32)(x + 1), (u32)(y + 1), (u32)name, 0, 0, 0, 0);
-    hud[PRINTER_COLOUR] = colour;
-    rf_call8(rf_ghost_print, (u32)hud, (u32)x, (u32)y, (u32)name, 0, 0, 0, 0);
-    if (rf_marks_tag) rf_marks_tag(HUD_LAYER_FIRST + hud[PRINTER_LAYER], macs[k], x, y);
+    if (shown[k].known) rf_ghost_tag(hud, &shown[k].x, rf_ghost_box.names[k], macs[k], &shown[k].tag_w);
   }
-  hud[PRINTER_COLOUR] = pen;
 }
 
 /*
@@ -2460,7 +2486,7 @@ static void load(u8 *arg) {
 
 /* A slot taken by a new peer: it's drawn first where its own state says, not eased from the last one's. */
 static void unshow(u32 k) {
-  shown[k].known = 0;
+  shown[k].known = shown[k].tag_w = 0;
   acting[k].gesture = acting[k].weight = acting[k].heard = acting[k].pose = 0;
 }
 

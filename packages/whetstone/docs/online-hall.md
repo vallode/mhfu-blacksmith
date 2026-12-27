@@ -201,7 +201,8 @@ y, sprite)` (EU 0x0882A9DC, JP and FUC 0x0882B078), called from EU
   frames after a new one, past the server's second between answers; when 16
   are noted, a new one waits for one not drawn in 3 seconds) and draws its
   mark where the hall's icon would be:
-  14 left of the name and 2 up, in the name's HUD layer (the printer's layer +
+  14 left of the name and 2 up, both smaller with the mark where the name is
+  ([far away](village-ghosts.md#the-crowd)), in the name's HUD layer (the printer's layer +
   9; the fill reads only its HUD's layer byte, +0x534, so it's given one of
   its own; `test/hunter-marks.test.ts` checks each disc's fill). The answers
   go into a cache of 32 MACs, so a tag back on screen has its mark at once.
