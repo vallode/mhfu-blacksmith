@@ -227,6 +227,9 @@
       "ON MAP": "ON MAP",
       "ALWAYS": "ALWAYS"
     },
+    "new-gestures.o": {
+      "Shrug": "Shrug"
+    },
     "photo.o": {
       "~B09 Choose        ~B08 Move\n~B02~B01 Height    ~B03~B00 Distance\n~B07 Hide panel    ~B06 End": "~B09 Choose        ~B08 Move\n~B02~B01 Height    ~B03~B00 Distance\n~B07 Hide panel    ~B06 End",
       "~B09 Choose        ~B08 Move\n~B02~B00 Height    ~B03~B01 Distance\n~B07 Hide panel    ~B06 End": "~B09 Choose        ~B08 Move\n~B02~B00 Height    ~B03~B01 Distance\n~B07 Hide panel    ~B06 End",

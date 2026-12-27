@@ -155,6 +155,7 @@ patches for `"area.someName"`. The ones named otherwise:
 | `hud.damageNumbers`                                               | `damage.ts`                                             | `damage.c`                                                                  |
 | `hud.attackHitboxes`                                              | `hitboxes.ts`                                           | `hitboxes.c`                                                                |
 | `hunter.leftHanded`, `hud.silhouette`                             | `silhouette.ts`                                         | `silhouette.c`                                                              |
+| `hunter.gestures`                                                 | `new-gestures.ts`                                       | `new-gestures.c`                                                            |
 | `hunter.hideHelmet`                                               | `helmet.ts`                                             | `helmet.c`                                                                  |
 | `house.look`                                                      | `face-gender.ts`                                        | `face-gender.c`                                                             |
 | `house.bedCycle`                                                  | `stay-in-bed.ts`                                        | `stay-in-bed.c`                                                             |

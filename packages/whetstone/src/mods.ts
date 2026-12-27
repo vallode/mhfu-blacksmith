@@ -115,6 +115,7 @@ import { huntStats } from "./patches/hunt-stats.js";
 import { hunterMarks } from "./patches/hunter-marks.js";
 import { signalBars } from "./patches/signal-bars.js";
 import { awayHunters } from "./patches/away.js";
+import { newGestures } from "./patches/new-gestures.js";
 import { downloadBonusesReport, patchDownloadBonuses } from "./patches/download-bonuses.js";
 import { dlcQuests } from "./patches/dlc-quests.js";
 import { eventQuests } from "./patches/event-quests.js";
@@ -440,6 +441,7 @@ export const MENU_FEATURES = {
     hunterMarks,
     signalBars,
     awayHunters,
+    newGestures,
     eventQuests,
     dlcQuests,
     requestBoard,
@@ -607,6 +609,8 @@ export const CALL_ORDER = [
   requestBoard,
   // away.c knows its call, the village ghosts' too, by its site.
   awayHunters,
+  // new-gestures.c knows its calls by their targets, the look-up of a name by its site.
+  newGestures,
 ] as const satisfies readonly (LoaderFeature | keyof OtherCalls)[];
 
 /**

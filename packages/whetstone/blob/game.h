@@ -169,6 +169,7 @@
  */
 #define UNIT_ACTION_GROUP 0x298
 #define GROUP_DOWN 3             /* a hunter fainted, until the cart has given the health back */
+#define GROUP_GESTURE 6          /* a hunter's Wave, Bow and the rest */
 #define UNIT_ACTION 0x299        /* u8: the action's ID */
 #define UNIT_AREA 0x29a          /* u16: its area, the stage ID: AREA_* out of a quest */
 #define UNIT_HP 0x2e4            /* s16: health */
