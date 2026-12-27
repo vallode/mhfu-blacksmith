@@ -16,8 +16,10 @@
  * Each hunter's figures come from its login's control connection and its
  * relay sockets: `ms` and `jitterMs` from the busiest (most segments sent,
  * so the most samples), `lowMs` the lowest of any, `resent` the share of all
- * their segments that were sent again. A typical round trip above the
- * lowest is queueing on the way or the far end acknowledging late. A hunter
+ * their segments that were sent again. `lowMs` is the one to show as a
+ * player's ping: `ms` is how long acknowledgements take, and many systems hold
+ * those back, up to 40 ms and more, while the game's packets don't wait for them.
+ * `ms` far above that is queueing on the way. A hunter
  * online whose connections `ss` doesn't know (no `ss`, or it failed) is
  * listed without figures.
  *
@@ -125,10 +127,10 @@ export interface FarPlayer {
 
 /** One login's figures. */
 export interface PingFigures {
-  /** The busiest connection's smoothed round trip, and how much it varies. */
+  /** The busiest connection's smoothed round trip, the wait for acknowledgements included, and how much it varies. */
   ms: number;
   jitterMs: number;
-  /** The lowest round trip of any of its connections lately. */
+  /** The lowest round trip of any of its connections lately: the player's ping. */
   lowMs: number;
   /** The share of its segments sent again, 0 to 1. */
   resent: number;
@@ -165,12 +167,12 @@ export function summarise(peers: Peer[], info: Map<string, TcpInfo>): PingFigure
 export const resentShare = (again: number, sent: number) =>
   sent ? Math.round((again / sent) * 10_000) / 10_000 : 0;
 
-/** The mean round trip of these players, each counting once, and of how many it is; undefined when none of them is known. */
+/** The mean ping (lowMs) of these players, each counting once, and of how many it is; undefined when none of them is known. */
 export function averagePing(
   players: readonly { peers: Peer[] }[],
   info: Map<string, TcpInfo>,
 ): { ms: number; players: number } | undefined {
-  const known = players.flatMap(({ peers }) => summarise(peers, info)?.ms ?? []);
+  const known = players.flatMap(({ peers }) => summarise(peers, info)?.lowMs ?? []);
   return known.length
     ? { ms: round(known.reduce((n, ms) => n + ms, 0) / known.length), players: known.length }
     : undefined;

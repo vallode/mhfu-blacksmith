@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import ModelFrame from "@/components/ModelFrame";
 import ModelViewer from "@/components/ModelViewer";
 import { cn } from "@/lib/cn";
 import type { WeaponType } from "@/lib/constants";
@@ -28,7 +29,7 @@ export default function WeaponModelViewer({ src, label, type, pair }: Props) {
   const [onHunter, setOnHunter] = useState(lastOnHunter);
   const name = onHunter ? tm.wornModel(label) : label;
   return (
-    <div className="relative h-full w-full">
+    <ModelFrame>
       <ModelViewer
         key={`${src}|${onHunter}`}
         src={src}
@@ -50,6 +51,6 @@ export default function WeaponModelViewer({ src, label, type, pair }: Props) {
           </button>
         }
       />
-    </div>
+    </ModelFrame>
   );
 }

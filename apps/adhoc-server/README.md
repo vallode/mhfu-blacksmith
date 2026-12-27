@@ -116,8 +116,8 @@ can stand in for them. On top:
   groups `MHP2A000` to `MHP2A023`, which are only counted: nothing the server
   does in a hall goes on there. `hunters` is everyone logged in, so also those in
   none of the three. The Discord bot shows it ([`apps/mossie`](../mossie/README.md)).
-- **Batching.** What a player is sent within `FLUSH_MS` (10 ms) goes out in one
-  write.
+- **Batching.** A connection that was sent nothing for `FLUSH_MS` (3 ms) gets what
+  comes at once; what follows within that time goes out in one write.
 - **Errors.** A throw while the server handles a connection's bytes, its
   close, the idle sweep, a timer or a bot's API call (a bug, a SQLite write
   that fails) would end the process and every player's session with it. It's
@@ -166,7 +166,10 @@ can stand in for them. On top:
   hunters online now, where it is, and its round trip to the server: the
   kernel's smoothed RTT on its busiest connection (control or relay), how
   much that varies, the lowest of any lately (`minrtt`) and the share of
-  segments sent again. They come from `ss -ti` on the control and relay
+  segments sent again. The lowest is the one the bot shows as the ping, and the one the
+  dashboard and `/latency` go by: the smoothed RTT also counts how long the player's
+  system holds its acknowledgements back, often 40 ms, which no packet of the game's waits
+  for. They come from `ss -ti` on the control and relay
   ports, as neither PPSSPP nor the protocol answers anything the server
   could time. Without `ss` (macOS) a hunter online is listed without them.
   For a hunter on another of the [linked servers](#linked-servers), the home
@@ -286,7 +289,7 @@ can stand in for them. On top:
   (PPSSPP nickname, their hunter's name in brackets if it differs, MAC, place,
   time online, traffic). Beside the charts is the players' average ping, now and
   over the last 10 minutes, neither charted nor saved: each player's round trip as the
-  kernel measures it (`ss`, as for `/ping`; Linux only), read every 10 s while a
+  kernel measures it, the lowest of the last few minutes (`ss`, as for `/ping`; Linux only), read every 10 s while a
   dashboard is open and once a minute otherwise. The hunter's name is read from the game's hall packets
   and Whetstone's village ones, so it shows once one has come. A chart groups its samples to suit
   its width (30 days always go by the viewer's local day), and logins, logouts and errors are bars of each group's total. It warns when groups hold more
@@ -332,7 +335,8 @@ can stand in for them. On top:
   breaks it for a second or so, which says nothing; both ends
   post, if both have a webhook, as either may be the one that's gone). Each
   kind but errors and links says itself at most every 30 minutes (CPU every 6 hours).
-  It can't say the server is down: that needs a check from outside. Error
+  It can't say the server is down: Mossie does, from outside
+  ([When the ad hoc server breaks](../../docs/adhoc-recovery.md)). Error
   lines carry MACs, so make the channel private.
 
 `src/hub.ts` is the protocol and routing, with no sockets in it
@@ -348,7 +352,7 @@ sudo (`src/records.ts`):
 | Read                           | What                                                                                                                                                   |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `/log?days=7&q=<MAC>`          | the log's lines, oldest first; also `day=2026-12-23`, `level`, `limit`, `format=json`                                                                  |
-| `/latency?days=30`, `&q=<MAC>` | each player's median round trip, how much it varies and the share sent again, and the median over players                                              |
+| `/latency?days=30`, `&q=<MAC>` | each player's median ping and time to a confirmation, lowest ping and share sent again, and the median ping over players                               |
 | `/days?days=30`                | each day (UTC): players, logins, hours played, most hunters at once, how many had no relay (`relayOff`) and how many of those got it on (`relayFixed`) |
 | `/days?day=2026-12-23`         | one day, with its players (`who`)                                                                                                                      |
 
@@ -621,7 +625,13 @@ in the kernel, and nothing is lost.
 Linking needs `LINK_SECRET` (any long random string, the bot's
 `ADHOC_API_SECRET`) and `DISCORD_APPLICATION_ID` in `/etc/adhoc-server.env`,
 and the unit's `StateDirectory=` (`/var/lib/adhoc-server`, for `links.db`):
-run setup.sh again for that. Back `links.db` up off the machine.
+run setup.sh again for that.
+
+`links.db` is copied every hour (`src/backup.ts`): a day's copies stay in
+`/var/lib/adhoc-server/backups`, and with `BACKUP_URL` each goes to Mossie, which keeps
+them in Cloudflare R2. `deploy/restore.sh` puts one back.
+[When the ad hoc server breaks](../../docs/adhoc-recovery.md) has that, a lost
+machine and the rest.
 
 Settings such as `INTEREST_NEAREST=16` go in `/etc/adhoc-server.env` on the
 server, then `systemctl reload adhoc-server`, which drops nobody (addresses
@@ -730,8 +740,7 @@ The page shows player names and MACs, so never add the hostname without the
 Access application in front of it. When the server moves machines, run
 `tunnel.sh` with the same token on the new one and `systemctl disable --now
 cloudflared` on the old: a tunnel with two machines on it shares requests
-between them. The dashboard is dark when the server is; the alerts above say
-so for a crash, not for a machine that's down.
+between them. The dashboard is dark when the server is.
 
 ## Where it can run
 
@@ -801,19 +810,24 @@ of one core (0.03% idle), 77 MB.
 datagram in its own write as PPSSPP sends them, everyone moving, one village).
 CPU is a share of one core; the server is one Node thread. Per datagram the
 cost is mostly reading and writing sockets, so the server batches its writes
-(`FLUSH_MS`, 10 ms) and does as little else as it can per datagram.
+(`FLUSH_MS`, 10 ms in this table) and does as little else as it can per datagram.
 
 | Where                                  | Players | Datagrams in/s | Reads/s | Writes/s | CPU   | Per datagram | Delay p50 / p99 |
 | -------------------------------------- | ------- | -------------- | ------- | -------- | ----- | ------------ | --------------- |
 | CX33, load on the same machine, before | 32      | 15,030         | 2,104   | 7,389    | 27.1% | 18.1 µs      | 3 / 5 ms        |
-| CX33, load on the same machine, now    | 32      | 15,024         | 5,278   | 2,456    | 21.6% | 14.4 µs      | 7 / 13 ms       |
+| CX33, load on the same machine, 10 ms  | 32      | 15,024         | 5,278   | 2,456    | 21.6% | 14.4 µs      | 7 / 13 ms       |
 | CX33, load on the same machine, before | 64      | 60,486         | 7,416   | 22,286   | 73.4% | 12.1 µs      | 3 / 10 ms       |
-| CX33, load on the same machine, now    | 64      | 60,802         | 24,228  | 5,869    | 52.7% | 8.7 µs       | 8 / 14 ms       |
+| CX33, load on the same machine, 10 ms  | 64      | 60,802         | 24,228  | 5,869    | 52.7% | 8.7 µs       | 8 / 14 ms       |
 | CX33 from this Mac, before             | 48      | 35,225         | 2,405   | 9,723    | 56.2% | 15.9 µs      | 186 / 279 ms    |
-| This Mac, now                          | 64      | 60,348         | 12,495  | 2,983    | 14.5% | 2.4 µs       | 8 / 13 ms       |
+| This Mac, 10 ms                        | 64      | 60,348         | 12,495  | 2,983    | 14.5% | 2.4 µs       | 8 / 13 ms       |
+
+Since 2026-12-27 only what follows a write within `FLUSH_MS` waits, and that is
+3 ms. In a Linux container on this Mac (8 cores), 64 moving players: p50 from 10 to
+5 ms, CPU from 20-25% to 27% of a core, writes from about 4,000 to 11,600 a second. Four
+players sending at random times, on macOS: 9.7 ms on average before, 0.6 now.
 
 "Before" is the first release (2 ms batches, a header allocated and a hex MAC
-key built per datagram). Writes fell to a quarter; what's left is mostly
+key built per datagram). With 10 ms, writes fell to a quarter; what's left is mostly
 Node's cost per read, and reads go up as the server gets less busy (it reads
 sooner, so each read holds fewer datagrams). The delay over the internet is
 the round trip between this Mac and Falkenstein. With interest on (16 near),
@@ -821,7 +835,8 @@ each player's download at 64 fell from 65 to 23 KB/s. Memory stayed under
 140 MB.
 
 **Estimated:** one core of the CX33 carries one village of 64 moving players
-at about half its time; players on many networks send reads less merged than
+at about half its time with 10 ms batches (3 ms ones cost more, but
+weren't measured on it; the first release's 2 ms took 73%); players on many networks send reads less merged than
 one load generator does, so leave room. Past that, groups can run in a
 process each; one village past about 90 moving players would need a relay
 that costs less per read than Node does.

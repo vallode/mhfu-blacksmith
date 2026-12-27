@@ -71,7 +71,8 @@ relinked (a new ID for the same save, or moved to another account) keeps its
 numbers under the new ID.
 
 Nothing is pruned: the data is kept for as long as the hunter stays linked,
-so all time is exact.
+so all time is exact. Backups of the database keep an unlinked hunter's rows for
+up to 30 days more ([docs](adhoc-recovery.md#whats-backed-up)).
 
 ## Hunt records
 

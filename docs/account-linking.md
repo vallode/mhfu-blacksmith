@@ -301,11 +301,13 @@ Each of these is its own PR once linking ships.
 - The server stores a random hunter ID, its key, a Discord user ID, the save's
   hunter name and the day it was last seen. Nothing else.
 - `/unlink` deletes the row. Unlinking the last hunter forgets the account,
-  its live roles choice included.
+  its live roles choice included. Hourly backups, on the server and in the
+  project's own Cloudflare storage, keep the row for up to 30 days more
+  ([docs](adhoc-recovery.md#whats-backed-up)).
 - Linking gives the account a visible Linked Hunter role in the Discord
   server; it names no hunter and says nothing about when they play.
 - Nothing named leaves the server unless the player turned that feature on,
-  except Online: In-game, which is on by default for now: a linked
+  except those backups, which only whoever runs the server can read, and Online: In-game, which is on by default for now: a linked
   player is shown online until they turn it off with `/liveroles show:off`.
 - The `/link` page, once it's a page, says all of this.
 

@@ -2,7 +2,7 @@
 
 import { useT } from "@/context/LanguageContext";
 import { cn } from "@/lib/cn";
-import { modelPanel, modelPanelButton } from "@/styles/model";
+import { modelOverlay, modelPanel, modelPanelButton, modelTopLeft } from "@/styles/model";
 
 export interface HitzonePart {
   /** The data's part id ("front-legs"). */
@@ -115,7 +115,7 @@ export function HitzoneLegend({
   return (
     <ul
       aria-label={t.legend}
-      className={cn(modelPanel, "absolute top-2 left-2 z-10 flex flex-col")}
+      className={cn(modelPanel, modelOverlay, modelTopLeft, "flex flex-col")}
       onPointerLeave={() => onHover(null)}
     >
       {parts.map((part) => (

@@ -394,6 +394,11 @@ export const equipment = {
     view: "View 3D model",
     hide: "Hide 3D model",
     close: "Close 3D model",
+    fullscreen: "Fullscreen",
+    exitFullscreen: "Exit fullscreen",
+    /** Everything laid over the model, not the model itself. */
+    hideControls: "Hide controls",
+    showControls: "Show controls",
     label: (name: string) => `3D model of ${name}`,
     loading: "Loading model…",
     unavailable: "Model unavailable.",

@@ -808,7 +808,7 @@ tr.who.open td{border-bottom-color:transparent}
   // it (over the last 10 minutes), whether that's bad, and what's under All's instead.
   var ROWS = [
     ["Hunters", "Logged in now", function (f) { return int(f.hunters); }],
-    ["Average ping", "Each hunter's round trip to their own server, now and over 10 minutes. All counts each hunter once, not each server", function (f) { return or(f.ping, ms); }, function (f) { return mean10(f.pingMean, ms); }],
+    ["Average ping", "Each hunter's round trip to their own server, the lowest of the last few minutes, now and over 10 minutes. All counts each hunter once, not each server", function (f) { return or(f.ping, ms); }, function (f) { return mean10(f.pingMean, ms); }],
     ["Connections", "Open now", function (f) { return int(f.conns); }, function (f) { return f.refused ? int(f.refused) + " refused" : ""; }],
     ["Logins, 1 hour", "In the last hour", function (f) { return int(f.logins); }, function (f) { return int(f.logouts) + " out"; }],
     ["Errors, 24 hours", "Caught in the last 24 hours", function (f) { return int(f.errors); }, null, function (f) { return f.errors > 0; }],
