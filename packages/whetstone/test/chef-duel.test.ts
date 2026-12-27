@@ -135,6 +135,8 @@ function cookOff({
   box = {},
   full = [],
   boxFound = true,
+  duelTest = 2,
+  story = 0,
 }: {
   tip?: number;
   seed?: number;
@@ -144,6 +146,10 @@ function cookOff({
   full?: readonly number[];
   /** Whether the disc's Item Box calls were found: all of them, or none. */
   boxFound?: boolean;
+  /** The testing extern: 2 starts a cook-off once the kitchen's chefs are known; 0 is what players get. */
+  duelTest?: number;
+  /** Whether the story is as far as the Cook-off row needs. */
+  story?: number;
 } = {}) {
   const natives = [
     "rf_duel_xp",
@@ -224,8 +230,7 @@ function cookOff({
       rf_duel_box_open: 0x50,
       rf_duel_title: 0x77,
       rf_duel_cooking: 0x19f4,
-      // Starts one once the kitchen's chefs are known.
-      rf_duel_test: 2,
+      rf_duel_test: duelTest,
       rf_game_task: GAME_TASK,
       // The bed: up at once, the village left as it is.
       rf_bed_stay: 1,
@@ -265,6 +270,8 @@ function cookOff({
     cpu.setU32(actor + 0x200, JOB.x);
   }
   cpu.setU32(FELYNE_CALLS + 0x28, at.play_motion!);
+
+  cpu.native.set(at.rf_duel_story!, () => story);
 
   let screen = nothing();
   let letters = "";
@@ -853,4 +860,28 @@ test("chef cook-off: the part is from one of the last five hunts only", () => {
   const training = { rank: 1, lent: true, monsters: [RATHALOS] };
   const { sent } = won({ hunts: [training, training, training, training, training, old] });
   assert.deepEqual(sent, []);
+});
+
+test("chef cook-off: the row stays locked until the story is far enough", () => {
+  const early = cookOff({ duelTest: 0 }).row();
+  assert.deepEqual([early.grey, early.opened], [true, false]);
+  const later = cookOff({ duelTest: 0, story: 1 }).row();
+  assert.deepEqual([later.grey, later.opened], [false, true]);
+});
+
+test("chef cook-off: about one win in four finds a part, not every one", () => {
+  let wins = 0;
+  let finds = 0;
+  for (let seed = 0; seed < 40; seed++) {
+    const hunts = [{ rank: G, monsters: [RATHALOS] }];
+    const d = cookOff({ tip: 1, seed, hunts, duelTest: 0, story: 1 });
+    assert.ok(d.row().opened);
+    d.call(BUTTON.cross); // the first chef on the list
+    enter(d, false);
+    if (!play(d, winning).won) continue;
+    wins++;
+    finds += d.sent.length;
+  }
+  assert.ok(wins >= 30, `${wins} wins`);
+  assert.ok(finds > 0 && finds < wins / 2, `${finds} finds in ${wins} wins`);
 });
