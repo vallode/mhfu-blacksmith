@@ -587,9 +587,9 @@ static void boost(u8 *m, struct slot *s) {
  * While together in a fight, area time is held above 0. If the monster is
  * actively on its way out when they meet (an active op 3F path, or op 06
  * mode 3 with a valid different destination — never a stale 0xFFFF left by
- * `3F FF FF`), its AI is reset to state 0 (as the game's own 0x09AC8A78
- * does), which is every species' root dispatcher and returns cleanly to
- * combat without assuming state 2 is "decide" (on the dromes, state 2 is
+ * `3F FF FF`), it's turned back (rf_chase_recall): in the air by its route,
+ * else its AI is reset to state 0 (as the game's own 0x09AC8A78 does), which
+ * is every species' root dispatcher and returns cleanly to combat without assuming state 2 is "decide" (on the dromes, state 2 is
  * unaware roaming).
  *
  * A limping elite is left to the game; a nest-limping species (`limp_areas`
@@ -649,8 +649,8 @@ static int chase(u8 *m, struct slot *s) {
     s->apart = 0;
     s->sent = 0;
     /* The script that sends it off to rest clears the limp flag, so its health tells too. */
-    if (!limping && !s->limp_hp && !s->recalled && m[MONSTER_CONTROLLED] && !rf_chase_busy(m) &&
-        rf_chase_leaving(m, area) && rf_chase_restart(m, area)) {
+    if (!limping && !s->limp_hp && (!s->recalled || rf_chase_downed(m)) && m[MONSTER_CONTROLLED] &&
+        rf_chase_recall(m, area)) {
       s->recalled = 1;
       if (*stay < FIGHT_HOLD) *stay = FIGHT_HOLD;
     }
@@ -710,11 +710,18 @@ static int chase(u8 *m, struct slot *s) {
   /*
    * Mid-flight destination tracking: if the hunter moved to another reachable
    * area while a flyer is already en route, update ROUTE_GOAL so it lands
-   * there or re-routes cleanly at the next area boundary.
+   * there or re-routes cleanly at the next area boundary. Online, by the
+   * console that runs it.
    */
-  if (mode == MODE_AREA) {
+  if (mode == MODE_AREA && m[MONSTER_CONTROLLED]) {
     u16 *rg = (u16 *)(m + MONSTER_ROUTE_GOAL);
-    if (*rg < MAX_AREA && !rf_chase_same_stage(*rg, goal)) *rg = goal;
+    /* Turned back, and the hunter gone again: straight on after them. */
+    if (rf_chase_turning(m)) {
+      rf_chase_route(m, goal);
+      *rg = goal; /* so it's kept up with as below */
+    } else if (!rf_chase_downed(m) && *rg < MAX_AREA && !rf_chase_same_stage(*rg, goal)) {
+      *rg = goal;
+    }
   }
   if (*stay > 0 || s->apart <= linger) return 0;
   if (!m[MONSTER_CONTROLLED]) return 0;
@@ -791,6 +798,7 @@ static void remember(u8 *m, struct slot *s) {
       s->called = 0;
     }
   }
+  if (rf_chase_driven(m)) s->undecided = 0;
   if (s->undecided && rf_chase_decide(m, *(const u16 *)(m + UNIT_AREA))) s->undecided = 0;
 }
 

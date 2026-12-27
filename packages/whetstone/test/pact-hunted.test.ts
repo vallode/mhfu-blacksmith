@@ -23,13 +23,18 @@ const STATE0 = DATA + 0x1100;
 const RUNNING = DATA + 0x1200;
 const OPERAND = DATA + 0x1300;
 const MENU = DATA + 0x1400;
+/** Where `dung.c`'s answer is stubbed: whether a Dung Bomb drives a monster out. */
+const DUNG = DATA + 0x1500;
 /** The monster's area and its neighbours: HOME leads to NEAR, NEAR on to FAR. */
 const [HOME, NEAR, FAR] = [CAMP + 1, CAMP + 2, CAMP + 3];
 /** NEAR at the other time of day. */
 const NEAR_TWIN = CAMP + 40;
 
 const AREA = 0x29a;
+const X = 0x200;
 const POSTURE = 0x280;
+const FLOOR = 0x292;
+const NO_FLOOR = 0x8000;
 const GROUP = 0x298;
 const DEST = 0x2e0;
 const THINK = 0x4b5;
@@ -82,10 +87,12 @@ function hunted({ goal = NEAR, set = 4, walks = false, found = true, far = true 
     rf_chase_stage_twins: TWINS,
     rf_chase_stage_manager: EXTERNS.rf_pact_stage_manager,
     rf_chase_stage_lists: EXTERNS.rf_pact_stage_lists,
+    rf_dung_drives: DUNG,
   };
   const none = undefined;
   const externs = found ? { ...EXTERNS, ...chase } : EXTERNS;
   const q = quest(none, none, none, none, none, none, none, externs);
+  q.cpu.native.set(DUNG, () => 0);
   q.roam();
   questOffering(penalty(HUNTED), 1, "hunt", q);
   exits(q, { [HOME]: [NEAR], [NEAR]: far ? [HOME, FAR] : [HOME], [FAR]: [NEAR] });
@@ -208,6 +215,132 @@ test("Hunted leaves a monster already on its way to the hunter be", () => {
   assert.ok(leaving(9, 0xffff, false), "by one to nowhere named, with none on the way");
   assert.ok(!leaving(9, NEAR_TWIN), "by the exit's stage at the other time of day");
   assert.ok(!leaving(3, NEAR), "a named area, changed on the way");
+});
+
+/** With the hunter in its area again, on its way out by `mode`; `change` made last. */
+function comesBack(mode: number, change: (q: Quest, m: number) => void = () => {}) {
+  const h = hunted();
+  const { q, m, roaming, go } = h;
+  q.cpu.setU16(HUNTER + AREA, HOME);
+  go(); // decided for the two of them here: only being turned back is left
+  const leave = () => {
+    roaming();
+    q.cpu.setU16(m + MODE, mode);
+    for (const area of [0x504, 0x508, DEST, 0x540]) q.cpu.setU16(m + area, NEAR);
+    q.cpu.setU32(m + EXIT_RESUME, mode === 9 ? RUNNING : 0);
+    q.cpu.setU8(m + GROUP, 2);
+    change(q, m);
+    go();
+  };
+  leave();
+  return { ...h, leave };
+}
+
+test("Hunted turns back a monster walking out as the hunter comes in, each time", () => {
+  const { q, m, roaming, afresh, go, leave } = comesBack(9);
+  assert.ok(afresh(), "by the group flyers fly by");
+  assert.equal(q.cpu.u32(m + EXIT_RESUME), 0);
+  assert.equal(q.cpu.u16(m + DEST), HOME);
+  leave();
+  assert.ok(afresh(), "again");
+  // Its first move back in the fight isn't cut short by another.
+  roaming();
+  q.cpu.setU16(HUNTER + AREA, NEAR);
+  go();
+  q.cpu.setU16(HUNTER + AREA, HOME);
+  leave();
+  assert.ok(afresh(), "the hunter out and in");
+  roaming();
+  go();
+  assert.ok(!afresh(), "once");
+  assert.ok(comesBack(9, (c, at) => c.cpu.setU8(at + POSTURE, 4)).afresh(), "under the ground");
+  assert.ok(comesBack(3, (c, at) => c.cpu.setU8(at + GROUP, 1)).afresh(), "on foot, by its route");
+});
+
+test("Hunted turns back a monster flying out by its route, which it lands by", () => {
+  for (const posture of [0, 2]) {
+    const { q, m, afresh } = comesBack(3, (c, at) => c.cpu.setU8(at + POSTURE, posture));
+    assert.ok(!afresh(), "its script goes on");
+    assert.equal(q.cpu.u16(m + MODE), 3);
+    for (const area of [0x504, 0x508, DEST]) assert.equal(q.cpu.u16(m + area), HOME);
+    assert.equal(q.cpu.u16(m + 0x540), HOME);
+  }
+});
+
+test("Hunted doesn't slide a monster it has turned back to the hunter before it has turned", () => {
+  const { q, m, leave } = comesBack(3, (c, at) => {
+    c.cpu.setU8(at + POSTURE, 2);
+    c.cpu.setU16(at + FLOOR, NO_FLOOR);
+  });
+  const f32 = (x: number) => new Uint32Array(new Float32Array([x]).buffer)[0]!;
+  q.cpu.setU32(HUNTER + X, f32(5000));
+  q.cpu.setU32(m + X, 0);
+  leave();
+  q.frame();
+  assert.equal(q.cpu.u32(m + X), 0, "flying out");
+  q.cpu.setU16(m + 0x540, 0xffff);
+  q.frame();
+  assert.notEqual(q.cpu.u32(m + X), 0, "come in, over no floor");
+});
+
+test("Hunted lets a Dung Bomb drive a monster off", () => {
+  const { q, m, roaming, afresh, go, leave } = comesBack(9);
+  const bomb = (has: number) =>
+    q.cpu.native.set(DUNG, (cpu) => Number(cpu.reg[4]! >>> 0 === m && has));
+  for (const mode of [3, 9]) {
+    bomb(1);
+    leave();
+    q.cpu.setU16(m + MODE, mode);
+    go();
+    assert.ok(!afresh() && q.cpu.u16(m + DEST) === NEAR, `mode ${mode}`);
+  }
+  // The hunter out and in again.
+  roaming();
+  q.cpu.setU16(HUNTER + AREA, NEAR);
+  go();
+  q.cpu.setU16(HUNTER + AREA, HOME);
+  roaming();
+  go();
+  assert.ok(!afresh(), "nor made to decide with them there");
+  bomb(0);
+  go();
+  assert.ok(afresh(), "over: back into the fight");
+});
+
+test("Hunted sends a monster on its way by a named area after the hunter, on the console that runs it", () => {
+  for (const runs of [0, 1]) {
+    const { q, m, go } = hunted({ goal: FAR });
+    q.cpu.setU16(m + MODE, 3);
+    q.cpu.setU8(m + POSTURE, 2);
+    for (const area of [0x504, 0x508, DEST]) q.cpu.setU16(m + area, NEAR);
+    q.cpu.setU8(m + RUNS, runs);
+    go();
+    assert.equal(q.cpu.u16(m + DEST), runs ? FAR : NEAR);
+  }
+});
+
+test("Hunted has a monster brought down before it had turned decide afresh", () => {
+  const { q, m, afresh, go } = comesBack(3, (c, at) => c.cpu.setU8(at + POSTURE, 2));
+  q.cpu.setU8(m + POSTURE, 0);
+  q.cpu.setU8(m + GROUP, 3);
+  go();
+  assert.ok(afresh());
+  assert.equal(q.cpu.u16(m + 0x540), 0xffff);
+});
+
+test("Hunted doesn't turn back a monster that can't be, or that another console runs", () => {
+  const stays = (mode: number, at: number, value: number) => {
+    const { q, m, afresh } = comesBack(mode, (c, unit) => c.cpu.setU8(unit + at, value));
+    return !afresh() && q.cpu.u16(m + DEST) === NEAR;
+  };
+  for (const mode of [3, 9]) {
+    assert.ok(stays(mode, AILMENT, 1), "asleep or paralysed");
+    assert.ok(stays(mode, 0x5f0, 1), "in a pit");
+    assert.ok(stays(mode, 0x5f2, 1), "in a shock trap");
+    assert.ok(stays(mode, RUNS, 0), "another console's");
+  }
+  assert.ok(stays(9, POSTURE, 2), "leaping to an exit");
+  assert.ok(stays(9, RESUME_FLAGS, 0xff), "in a reaction");
 });
 
 test("Hunted calls a monster that only leaves when called", () => {

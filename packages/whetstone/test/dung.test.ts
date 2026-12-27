@@ -75,7 +75,9 @@ function quest({ em = RATHIAN, map = FOREST, scent = false } = {}) {
     cpu.setU16(c + 0x18, AREA);
     cpu.setU32(MANAGER + 0x108 + place * 4, c);
   };
-  return { cpu, m, frame, cloud };
+  /** Whether the bomb is driving it out, for `chase.c`, its time run out. */
+  const drives = () => cpu.call(g.symbol("rf_dung_drives"), [m]);
+  return { cpu, m, frame, cloud, drives };
 }
 
 test("a Dung Bomb sends a fighting monster to decide with no time left in the area", () => {
@@ -135,6 +137,20 @@ test("hitting it gets its attention back", () => {
   assert.equal(q.frame(), 0);
   q.cpu.setU16(q.m + 0x482, 1);
   assert.equal(q.frame(), 1);
+});
+
+test("it tells the chases which monster is being driven out", () => {
+  const q = quest();
+  assert.equal(q.drives(), 0, "no bomb");
+  q.cloud();
+  q.frame();
+  assert.equal(q.drives(), 1);
+  q.cpu.setU16(q.m + 0x482, 1);
+  q.frame();
+  assert.equal(q.drives(), 1, "hit since");
+  assert.equal(q.cpu.u16(q.m + 0x550), 0, "but with no time left all the same");
+  q.cpu.setU16(q.m + 0x29a, AREA + 1);
+  assert.equal(q.drives(), 0, "out");
 });
 
 test("arenas, monsters that never leave, and Khezu hunting by scent are left to the game", () => {

@@ -6,6 +6,7 @@
  */
 /* @fpu: a chased monster is slid back over the floor */
 #include "captured.h"
+#include "chase.h"
 #include "monsters.h"
 #include "rf-util.h"
 
@@ -284,7 +285,8 @@ void rf_monster_to_floor(u8 *m, const u8 *hunter) {
   const u16 floor = *(const u16 *)(m + FLOOR);
   if (m[MONSTER_POSTURE] != POSTURE_AIR || (floor && !(floor & NO_FLOOR))) return;
   const u16 area = *(const u16 *)(m + UNIT_AREA);
-  /* Not on its way out of the area. */
+  /* Not on its way out of the area, nor flying out to turn. */
+  if (rf_chase_turning(m)) return;
   if (area != *(const u16 *)(hunter + UNIT_AREA) || area != *(const u16 *)(m + MONSTER_DEST_AREA)) return;
   const float *at = (const float *)(m + UNIT_POSITION), *to = (const float *)(hunter + UNIT_POSITION);
   const float x = to[0] - at[0], z = to[2] - at[2];

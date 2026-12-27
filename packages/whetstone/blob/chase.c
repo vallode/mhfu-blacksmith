@@ -307,18 +307,53 @@ void rf_chase_notice(u8 *m, u32 hi) {
   *(s16 *)(m + MONSTER_ENGAGE_TIMER + hi * 2) = *(const s16 *)(chunk + EM_CHUNK_ENGAGE);
 }
 
-#define GROUP_FLIGHT 2 /* UNIT_ACTION_GROUP: its moves in the air, taking off and landing among them */
+/* Put to sleep, paralysed, knocked out or in a trap. */
+static int held_down(const u8 *m) {
+  return m[MONSTER_AILMENT] || *(const s8 *)(m + MONSTER_IN_PIT) > 0 ||
+         *(const s8 *)(m + MONSTER_IN_SHOCK) > 0;
+}
 
 /*
- * Whether `m` is at something its script has to see the end of: put to sleep,
- * paralysed, knocked out or in a trap; in the air, or taking off or landing,
- * as without its route it never comes down.
+ * Whether `m` is at something its script has to see the end of: held down; in
+ * the air, or taking off or landing, as without its route it never comes down.
  */
 int rf_chase_busy(const u8 *m) {
-  const u8 posture = m[MONSTER_POSTURE];
-  return m[MONSTER_AILMENT] || *(const s8 *)(m + MONSTER_IN_PIT) > 0 ||
-         *(const s8 *)(m + MONSTER_IN_SHOCK) > 0 || posture == POSTURE_AIR ||
-         (!posture && m[UNIT_ACTION_GROUP] == GROUP_FLIGHT);
+  return held_down(m) || rf_chase_flying(m);
+}
+
+void rf_chase_route(u8 *m, u16 goal) {
+  *(u16 *)(m + MONSTER_ROUTE_AREA) = goal;
+  *(u16 *)(m + MONSTER_ROUTE_AREA2) = goal;
+  *(u16 *)(m + MONSTER_DEST_AREA) = goal;
+  *(u16 *)(m + MONSTER_ROUTE_GOAL) = 0xffff;
+}
+
+/*
+ * A monster on its way out of the area the hunter is in, as it had set off
+ * after them before they came back, made to stay: left to go, it was out
+ * before it could turn, and a hunter going after it crossed it over and over.
+ *
+ * One arriving isn't taken for one leaving: its path by op 3F is done with, or
+ * its op 06 is to here, by the frame it's in its new area.
+ *
+ * One on foot (op 3F, by which none takes to the air; Daimyo and Shogun walk
+ * by the group flyers fly by, so rf_chase_busy won't do) decides afresh after
+ * the step it's at. One flying (op 06) needs a route to come down by, so
+ * that's changed to this area: it turns at the map's edge and lands here.
+ * Until it has turned, its goal says so (rf_chase_turning), and one brought
+ * down before then decides afresh.
+ */
+int rf_chase_recall(u8 *m, u16 area) {
+  if (!(rf_chase_leaving(m, area) || rf_chase_downed(m)) || rf_chase_driven(m)) return 0;
+  if (*(const u16 *)(m + MONSTER_ROUTE_MODE) == MODE_AREA) {
+    if (!rf_chase_busy(m)) return rf_chase_restart(m, area);
+    if (held_down(m)) return 0;
+    rf_chase_route(m, area);
+    *(u16 *)(m + MONSTER_ROUTE_GOAL) = area;
+    return 1;
+  }
+  if (held_down(m) || m[MONSTER_POSTURE] == POSTURE_AIR) return 0;
+  return rf_chase_restart(m, area);
 }
 
 /*

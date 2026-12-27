@@ -180,6 +180,7 @@
  * posture (take-off, landing)
  */
 #define UNIT_ACTION_GROUP 0x298
+#define GROUP_FLIGHT 2           /* a monster's moves in the air, taking off and landing among them */
 #define GROUP_DOWN 3             /* a hunter fainted, until the cart has given the health back */
 #define GROUP_GESTURE 6          /* a hunter's Wave, Bow and the rest */
 #define UNIT_ACTION 0x299        /* u8: the action's ID */
