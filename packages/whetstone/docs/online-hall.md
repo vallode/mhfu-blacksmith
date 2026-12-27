@@ -241,8 +241,9 @@ Comrade's state, go there.
   (the hall and its quests): PING (23) to the beacon's MAC every 30 frames,
   with `sceKernelGetSystemTimeLow`'s stamp and the disc's last round trip in
   ms (0xFFFF before the first). The server answers at once, not with its
-  next write batch, with PINGS (24): the stamp back, a count, 3 zero bytes,
-  then 8 bytes a member of the asker's hall group, its MAC and the round trip
+  next write batch, with PINGS (24): the stamp back, a count, the hunters in
+  all the halls (a 1, then u16; the village's
+  [Online row](village-ghosts.md#village-ghosts) shows them), then 8 bytes a member of the asker's hall group, its MAC and the round trip
   it last told, 0xFFFF once 5 seconds old (`apps/adhoc-server/src/signal.ts`).
   The disc reads its socket once a frame while a PING is unanswered, so its
   round trip is the server's and PPSSPP's relay's, plus up to a frame

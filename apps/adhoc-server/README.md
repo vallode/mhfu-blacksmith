@@ -400,7 +400,8 @@ the rest of their party is. Off unless `PEER_SECRET` is set.
   cross too.
 - **The home** has what there can be only one of: links to Discord and `/hunters`,
   marks, leaderboards, pact votes, Soullink, event quests. The others pass packets
-  for the beacon on to it, but the signal bars' pings, which they answer themselves
+  for the beacon on to it, but the signal bars' pings, which they answer themselves, with how many
+  hunters are in the halls for the Online row's help
   (another server's hunter shows with the way between the two added). `LINK_SECRET`,
   `EVENT_QUESTS_DIR` and the bot's address are for the home only; `TEAM_ACCOUNTS`
   has to be the same on all. `/status` says the same everywhere.

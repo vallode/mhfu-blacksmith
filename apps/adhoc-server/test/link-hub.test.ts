@@ -1222,6 +1222,35 @@ test("a PING in the village is echoed with nobody listed; one with no login goes
   assert.equal(v.po.take().length, 0, "logged out");
 });
 
+test("a PINGS says how many hunters the asker's game has in the halls, in the village or a hall", () => {
+  const hub = new Hub({ flushMs: 0 });
+  const inHalls = (p: { po: FakeLink }) => {
+    p.po.take();
+    hub.data(p.po, pdp(BEACON_BSSID, 20100, pingPacket(1)));
+    const [{ payload }] = datagrams(p.po.take()) as [Datagram];
+    assert.equal(payload[HEADER + 5], 1, "the number is there");
+    return new DataView(payload.buffer, payload.byteOffset).getUint16(HEADER + 6, true);
+  };
+  const v = player(hub, 1, "POKKE", 20100);
+  player(hub, 2, "POKKE", 20100);
+  assert.equal(inHalls(v), 0, "the village's aren't in a hall");
+  const h = player(hub, 3, hallGroup(0), 20100);
+  player(hub, 4, hallGroup(0), 20100);
+  const last = player(hub, 5, hallGroup(23), 20100);
+  player(hub, 6, "MHP2Q024", 20100); // no such hall
+  assert.equal(inHalls(v), 3);
+  assert.equal(inHalls(h), 3, "itself too");
+  hub.closed(last.ctl);
+  assert.equal(inHalls(v), 2);
+
+  // Another game's halls are its own.
+  const other = new FakeLink();
+  hub.open("ctl", other);
+  hub.data(other, login(mac(7), "P7", "WHST00002"));
+  hub.data(other, connect(hallGroup(1)));
+  assert.equal(inHalls(v), 2);
+});
+
 test("at most PINGS_PER_SECOND PINGs a login are answered a second", () => {
   let clock = 3000;
   const hub = new Hub({ flushMs: 0, now: () => clock });

@@ -47,16 +47,17 @@ test("readPing: the stamp, and the round trip unless it's NONE", () => {
 test("pingsPacket: the stamp back, the count, then MAC and round trip a member", () => {
   const a = Uint8Array.of(1, 2, 3, 4, 5, 6, 99); // longer than a MAC: only 6 bytes go
   const b = Uint8Array.of(0x10, 0x20, 0x30, 0x40, 0x50, 0x60);
-  const out = pingsPacket(0x89abcdef, [
+  const members = [
     { mac: a, ms: 182 },
     { mac: b, ms: NONE },
-  ]);
+  ];
+  const out = pingsPacket(0x89abcdef, members, 0x102);
   const view = new DataView(out.buffer);
   assert.equal(out.length, HEADER + 8 + 2 * 8);
   assert.equal(view.getUint32(0, true), LINK_MAGIC);
   assert.deepEqual([...out.subarray(4, 8)], [PINGS, 0, 0, 0]);
   assert.equal(view.getUint32(HEADER, true), 0x89abcdef);
-  assert.deepEqual([...out.subarray(HEADER + 4, HEADER + 8)], [2, 0, 0, 0]);
+  assert.deepEqual([...out.subarray(HEADER + 4, HEADER + 8)], [2, 1, 0x02, 0x01]);
   assert.deepEqual([...out.subarray(HEADER + 8, HEADER + 14)], [1, 2, 3, 4, 5, 6]);
   assert.equal(view.getUint16(HEADER + 14, true), 182);
   assert.deepEqual([...out.subarray(HEADER + 16, HEADER + 22)], [...b]);
@@ -64,17 +65,18 @@ test("pingsPacket: the stamp back, the count, then MAC and round trip a member",
 });
 
 test("pingsPacket: none listed, at most PINGS_MAX, a stamp from a signed read as its u32", () => {
-  const empty = pingsPacket(1, []);
+  const empty = pingsPacket(1, [], 70_000);
   assert.equal(empty.length, HEADER + 8);
   assert.equal(empty[HEADER + 4], 0);
+  assert.equal(new DataView(empty.buffer).getUint16(HEADER + 6, true), 0xffff, "as many as fit");
   const many = Array.from({ length: PINGS_MAX + 3 }, (_, k) => ({
     mac: new Uint8Array(6).fill(k),
     ms: k,
   }));
-  const full = pingsPacket(1, many);
+  const full = pingsPacket(1, many, 0);
   assert.equal(full[HEADER + 4], PINGS_MAX);
   assert.equal(full.length, HEADER + 8 + PINGS_MAX * 8);
-  assert.equal(new DataView(pingsPacket(-1, []).buffer).getUint32(HEADER, true), 0xffffffff);
+  assert.equal(new DataView(pingsPacket(-1, [], 0).buffer).getUint32(HEADER, true), 0xffffffff);
 });
 
 test("toldNow: the round trip until STALE_MS has passed, then NONE", () => {

@@ -10,13 +10,20 @@
  * time between the two is the round trip itself:
  *
  *   PING   game    stamp u32, its round trip in ms u16 (NONE: none yet), 0 [2]
- *   PINGS  server  stamp u32 (the PING's), count u8, 0 [3], then a member each:
- *                  MAC [6], its round trip in ms u16 (NONE: none lately)
+ *   PINGS  server  stamp u32 (the PING's), count u8, 1, hunters in the halls
+ *                  u16, then a member each: MAC [6], its round trip in ms u16
+ *                  (NONE: none lately)
  *
  * PINGS lists the other members of the asker's Gathering Hall group, with
  * the round trip each last told; one that hasn't told any in STALE_MS has
  * NONE, and one whose disc never sent a PING (an older Whetstone) isn't
  * listed, so it gets no bars. Elsewhere (the village) the list is empty.
+ *
+ * The hunters in the halls are those of the asker's game in any Gathering Hall,
+ * on every linked server, out on a quest or not: the START menu's Online row
+ * shows them (blob/village-ghosts.c), and asks with a PING from the village
+ * ghosts' socket. The 1 before says the number is there: a server from before
+ * it sent zeros, and discs from before it read neither.
  */
 
 import { HEADER, LINK_MAGIC, packet } from "./link.js";
@@ -59,12 +66,14 @@ export interface Told {
   ms: number;
 }
 
-/** The PINGS answering a PING with this stamp. */
-export function pingsPacket(stamp: number, members: readonly Told[]): Uint8Array {
+/** The PINGS answering a PING with this stamp; `inHalls` is how many hunters the halls have. */
+export function pingsPacket(stamp: number, members: readonly Told[], inHalls: number): Uint8Array {
   const count = Math.min(members.length, PINGS_MAX);
   const { out, view } = packet(PINGS, HEADER + 8 + count * ENTRY);
   view.setUint32(HEADER, stamp >>> 0, true);
   out[HEADER + 4] = count;
+  out[HEADER + 5] = 1;
+  view.setUint16(HEADER + 6, Math.min(inHalls, 0xffff), true);
   for (let k = 0; k < count; k++) {
     const at = HEADER + 8 + k * ENTRY;
     out.set(members[k]!.mac.subarray(0, 6), at);

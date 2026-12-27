@@ -2059,7 +2059,8 @@ export class Hub {
 
   /**
    * A PING from a player's signal socket (signal.ts): its round trip kept,
-   * and PINGS back at once, with its hall's other members' round trips.
+   * and PINGS back at once, with its hall's other members' round trips and
+   * how many hunters the halls have.
    */
   private ping(conn: Conn, port: number, payload: Uint8Array): void {
     const ctl = conn.mac === undefined ? undefined : this.users.get(conn.mac);
@@ -2088,9 +2089,18 @@ export class Hub {
         members.push({ mac: m.macRaw, ms });
       }
     }
-    this.datagram(BEACON_BSSID, port, conn, pingsPacket(stamp, members));
+    this.datagram(BEACON_BSSID, port, conn, pingsPacket(stamp, members, this.inHalls(ctl)));
     // Now, not with the next write batch: the disc times the answer.
     this.flush(conn);
+  }
+
+  /** The hunters in every Gathering Hall of a login's game, on any server. */
+  private inHalls(ctl: Conn): number {
+    const game = gameKey(ctl.product!);
+    let hunters = 0;
+    for (let hall = 0; hall < HALLS; hall++)
+      hunters += this.groups.get(`${game}/${hallGroup(hall)}`)?.members.size ?? 0;
+    return hunters;
   }
 
   /** A link packet from a player's PDP socket: link.ts answers from the beacon. */
