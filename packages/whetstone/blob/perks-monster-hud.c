@@ -48,7 +48,7 @@ static int monster_hud_named(u32 p, u32 track) {
 }
 /* Whether an owned track perk with this name covers `species`. */
 static int monster_hud_covers(u32 species, u32 track) {
-  for (u32 p = 1; p < PERKS; p++) {
+  for (u32 p = track_first(track); p; p = track_next[p]) {
     if (!monster_hud_named(p, track) || !owned(p)) continue;
     const u8 *row = hunt_species[perks[p].gate[0].what];
     for (u32 k = 0; k < HUNT_SPECIES; k++) {

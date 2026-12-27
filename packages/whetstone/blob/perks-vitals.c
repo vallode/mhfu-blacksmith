@@ -91,7 +91,7 @@ static int vitals_named(u32 p) { return vitals_counter(p) >= 0; }
 
 /* Whether an owned Vitals perk covers `species` (its subspecies and rare species too). */
 static int vitals_covers(u32 species) {
-  for (u32 p = 1; p < PERKS; p++) {
+  for (u32 p = track_first(VITALS); p; p = track_next[p]) {
     const int counter = vitals_counter(p);
     if (counter < 0 || !owned(p)) continue;
     const u8 *row = hunt_species[counter];

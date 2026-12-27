@@ -174,6 +174,7 @@ function cookOff({
     "rf_item_seen",
     "rf_item_name",
     "rf_box_count",
+    "rf_frames60_cut",
   ];
   const globals = [
     "rf_duel_kitchen",
@@ -371,6 +372,25 @@ function cookOff({
     cpu.write(NAMES, Buffer.from(`Part ${c.reg[5]! >>> 0}\0`, "latin1"));
     return NAMES;
   });
+  // 60 FPS is told of every cut from shot to shot, of everyone going home at the end, and of
+  // nothing else, such as a slam's shake (25 units; the nearest shots are 54 apart).
+  let away = false;
+  let cuts = 0;
+  cpu.native.set(at.rf_frames60_cut!, () => (cuts++, 0));
+  let eyeWas = [NaN, NaN, NaN];
+  const seeCuts = () => {
+    const eye = [0, 4, 8].map((k) =>
+      Buffer.from(Uint32Array.of(cpu.u32(RENDERER + 0xb40 + k)).buffer).readFloatLE(),
+    );
+    if (!eye[0]) return; // no duel yet
+    const moved = !(Math.hypot(...eye.map((v, k) => v - eyeWas[k]!)) < 40);
+    const wasAway = away;
+    away = cpu.u32(ACTORS + 0x200) !== JOB.x;
+    if (cuts !== (moved || (wasAway && !away) ? 1 : 0))
+      assert.fail(`the eye went from ${eyeWas} to ${eye}: ${cuts} cuts`);
+    cuts = 0;
+    eyeWas = eye;
+  };
   g.init();
   cpu.setU8(saved("cook_off_tip"), tip);
 
@@ -392,6 +412,7 @@ function cookOff({
     cpu.call(g.hooks!.calls[1]!, [HUD]);
     assert.equal(glyph() & 0xff, 22, "the game's own size back after");
     cpu.call(g.hooks!.calls[2]!, [RENDERER]);
+    seeCuts();
     return {
       ...screen,
       shout: letters,

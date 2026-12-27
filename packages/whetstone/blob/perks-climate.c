@@ -78,7 +78,7 @@ static int climate_area(u32 map) {
 static int climate_native_here(u32 map) {
   const int area = climate_area(map);
   if (area < 0) return 0;
-  for (u32 p = 1; p < PERKS; p++) {
+  for (u32 p = track_first(NATIVE); p; p = track_next[p]) {
     if (climate_native(p) && owned(p) && perks[p].gate[0].what == area) return 1;
   }
   return 0;
