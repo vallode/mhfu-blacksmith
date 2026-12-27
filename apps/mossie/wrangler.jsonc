@@ -15,8 +15,9 @@
     "SITE_URL": "https://mhfu.vallode.com",
     // The ad hoc server's counts, for /online and the status message.
     "ADHOC_STATUS_URL": "http://adhoc.vallode.com:27314/status",
-    // Its linking API (src/link.ts), signed with the ADHOC_API_SECRET secret.
-    "ADHOC_API_URL": "http://adhoc.vallode.com:27314",
+    // Its linking API (src/link.ts), signed with the ADHOC_API_SECRET secret. On
+    // the home server only, so by the name that is always that one.
+    "ADHOC_API_URL": "http://eu.adhoc.vallode.com:27314",
     // Ping roles (src/pings.ts): the roles /pings gives for announcement and
     // poll pings, each optional.
     "ANNOUNCEMENT_ROLE_ID": "1585369916070957117",

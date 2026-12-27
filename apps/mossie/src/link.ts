@@ -32,7 +32,8 @@ export const UNLINK_COMMAND = "unlink";
 export const LINK_BUTTON = "link:start";
 const UNLINK_PICK = "unlink:pick";
 
-const API_URL = "http://adhoc.vallode.com:27314";
+/** The home server by its own name: linked ones don't answer these calls (the ad hoc server's README, "Linked servers"). */
+const API_URL = "http://eu.adhoc.vallode.com:27314";
 const ANSWER_MS = 8000;
 
 /** The buttons by the number the server gives (link.ts's BUTTONS), as the game draws them. */
