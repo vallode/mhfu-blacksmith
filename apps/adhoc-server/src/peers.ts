@@ -307,6 +307,9 @@ export class Peers {
   }
 
   private accepted(socket: tls.TLSSocket): void {
+    // Its handshake was still going as `stop` closed the rest. The sessions may be the next
+    // process's by now, so it has to dial again and reach that one.
+    if (this.stopped) return void socket.destroy();
     this.sockets.add(socket);
     socket.on("error", () => {});
     socket.on("close", () => this.sockets.delete(socket));

@@ -408,6 +408,34 @@ test("a handover to a new server on the same port goes on with no up or down", a
   assert.deepEqual(other.seen.downs, []);
 });
 
+test("a connection still in its handshake as a server hands over goes to the new one", async (t) => {
+  const home = make(t, 0);
+  await home.peers.start();
+  const port = home.peers.port!;
+  const other = make(t, 1, [{ id: 0, host: HOST, port }]);
+  await other.peers.start();
+  await until("linked", () => home.seen.ups.includes(1) && other.seen.ups.includes(0));
+
+  // The next connection has reached the old server, but its handshake hasn't begun.
+  const { server } = home.peers as unknown as { server: tls.Server };
+  const state = new Promise<PeersState>((resolve) => {
+    server.once("connection", () => resolve(home.handOver()));
+  });
+  cut(other.peers);
+  const next = make(t, 0, [], { port });
+  next.peers.takeOver(await state);
+  await next.peers.start();
+  const toHome = control(31);
+  other.peers.send(0, toHome);
+
+  await until("the frame arrives", () => next.seen.frames.length + home.seen.frames.length > 0);
+  assert.deepEqual(home.seen.frames, []);
+  assert.deepEqual(decodeFrame(next.seen.frames[0]!.bytes), decodeFrame(toHome));
+  assert.deepEqual([home.seen.ups, home.seen.downs], [[1], []]);
+  assert.deepEqual([next.seen.ups, next.seen.downs], [[], []]);
+  assert.deepEqual([other.seen.ups, other.seen.downs], [[0], []]);
+});
+
 test("start resolves while the port is in use, and listens once it is freed", async (t) => {
   const blocker = net.createServer();
   await new Promise<void>((resolve) => blocker.listen(0, HOST, resolve));
