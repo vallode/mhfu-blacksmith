@@ -314,6 +314,8 @@ static u32 line_frames;      /* hook calls the line has shown */
 static u32 revealed;         /* its characters shown so far */
 static char shown_text[LINE_BYTES];
 static u8 shot = SHOT_WIDE;
+#define NO_SHOT 0xff
+static u8 seen_shot = NO_SHOT; /* the shot the camera is at: none outside a duel */
 static u8 shaking, flashing;
 
 /* Where someone was, and the motion they played. */
@@ -1168,6 +1170,8 @@ static void set3(float *v, float x, float y, float z) { v[0] = x, v[1] = y, v[2]
 
 static void camera(u8 *renderer) {
   float eye[3], at[3];
+  if (seen_shot != shot && rf_frames60_cut) rf_frames60_cut();
+  seen_shot = shot;
   switch (shot) {
   case SHOT_LEFT: /* each chef from the front, a little above */
     set3(eye, SET_X - APART + 45.0f, COUNTER + 62.0f, SET_Z + 205.0f);
@@ -1303,6 +1307,7 @@ static void end(u8 *hud) {
   music_off();
   victor = -1;
   state = IDLE;
+  if (rf_frames60_cut) rf_frames60_cut(); /* everyone's home at once */
 }
 
 /* ---- drawing ---- */
@@ -1921,6 +1926,7 @@ static void hook(u8 *arg) {
     town(m);
   } else if (m->game == rf_duel_look) {
     if (state == RUNNING && valid((void *)m->args[0])) camera((u8 *)m->args[0]);
+    else seen_shot = NO_SHOT;
   } else if (m->game == rf_duel_names || m->game == rf_duel_labels) {
     if (state == RUNNING && !m->handled) {
       m->handled = 1;

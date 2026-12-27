@@ -4,7 +4,9 @@
  * throws `Stuck` naming it when it doesn't come, so a script fails at the step
  * that went wrong.
  */
+import { AT } from "../layout.js";
 import type { Button, Psp } from "../psp.js";
+import { isPointer } from "../world.js";
 import { type Clock, TICK } from "./clock.js";
 import * as game from "./game.js";
 
@@ -69,6 +71,17 @@ const PACT_OPEN = 3;
 const OFFER_BYTES = 12;
 /** `cards` in struct rf_vote: after its head, 8 votes and 8 names of 8 UTF-16 units. */
 const VOTE_CARDS = 16 + 8 + 8 * 8 * 2;
+
+/** `left` in it, in frames. */
+const VOTE_LEFT = 6;
+/** The cutscene playing, in the quest's cutscene object; 0 for none. */
+const CUTSCENE_PLAYING = 0x88;
+
+/** Where a quest is in the desk's lists, by presses from where they open. */
+export interface Posted {
+  up?: number;
+  left?: number;
+}
 
 /** A pact card, as a game has it. */
 export interface Pact {
@@ -526,13 +539,20 @@ export class Member {
     return (await this.status()) >= game.STATUS.onQuest;
   }
 
-  /** Posts the first quest of the level the desk opens at, for four hunters. */
-  async postQuest(): Promise<void> {
+  /**
+   * Posts a quest for four hunters: the first of the level the desk opens at,
+   * or the one `up` levels above it in the list and `left` along from its first.
+   */
+  async postQuest({ up = 0, left = 0 }: Posted = {}): Promise<void> {
     await this.stand(DESK);
     await this.pressUntil("cross", "quest desk", async () => (await this.town()) === AT_DESK);
     await this.wait(1.5);
     // Welcome, level, "Here are", quest, fee, recruit: then the recruiting page's Confirm.
-    for (let k = 0; k < 6; k++) await this.press("cross", 1.5);
+    await this.press("cross", 1.5);
+    for (let k = 0; k < up; k++) await this.press("up", 0.5);
+    for (let k = 0; k < 2; k++) await this.press("cross", 1.5);
+    for (let k = 0; k < left; k++) await this.press("left", 0.5);
+    for (let k = 0; k < 3; k++) await this.press("cross", 1.5);
     for (let k = 0; k < 3; k++) await this.press("down", 0.2);
     await this.pressUntil("cross", "quest posted", () => this.hasQuest(), { every: 1.5 });
     await this.pressUntil("cross", "end of the desk's talk", () => this.walking());
@@ -584,6 +604,23 @@ export class Member {
     const raw = Buffer.alloc(4);
     raw.writeUInt32LE(round);
     await this.psp.write(PACT_ROUND_AT, raw);
+  }
+
+  /** Whether a cutscene plays, which the game hides the HUD for. */
+  async inCutscene(): Promise<boolean> {
+    const cutscenes = await this.psp.u32(AT.cutscenes);
+    return isPointer(cutscenes) && (await this.psp.u32(cutscenes + CUTSCENE_PLAYING)) !== 0;
+  }
+
+  /** Whether this game has asked the server for the quest's vote on its pacts. */
+  async asksForPacts(): Promise<boolean> {
+    return (await this.byte(this.variable("pact-vote.c asking"))) !== 0;
+  }
+
+  /** The seconds the open vote has left. */
+  async voteLeft(): Promise<number> {
+    const raw = await this.psp.read(this.variable("pact-vote.c vote") + VOTE_LEFT, 2);
+    return raw.readUInt16LE(0) / 30;
   }
 
   /** Waits for the Hunter's Pact window. */

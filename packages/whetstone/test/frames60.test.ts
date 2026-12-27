@@ -76,6 +76,8 @@ type Draw = {
   raw?: number;
   /** Draws with no matrix after it: this many quads, as the HUD and its text are. */
   quads?: number;
+  /** How many matrices it has, all alike: 1 when left out. */
+  bones?: number;
 };
 
 const LOOKING = 0x0890e200;
@@ -259,7 +261,7 @@ function world(
       const m = [Math.cos(r), Math.sin(r), 0, -Math.sin(r), Math.cos(r), 0, 0, 0, 1, ...d.at];
       words.push(0x2a000000);
       matrices.push(at + words.length * 4);
-      words.push(...m.map((v) => f24(0x2b, v)));
+      for (let k = 0; k < (d.bones ?? 1); k++) words.push(...m.map((v) => f24(0x2b, v)));
       words.push(0x0a000000 | d.model);
       for (let k = 0; k < (d.quads ?? 0); k++) words.push(0x04000000 | (k & 0xffff));
     }
@@ -292,6 +294,10 @@ function world(
       see?: number;
       /** Where the camera's view matrix puts the world's origin, when the game writes a world matrix this frame. */
       camera?: number;
+      /** How far that camera is turned to the side, in degrees. */
+      facing?: number;
+      /** How far back from the world's origin that camera is, looking at it. */
+      back?: number;
       /** The projection matrix's zoom, when the list sets one. */
       lens?: number;
       /** A second camera's, for a world matrix written after the first. */
@@ -309,7 +315,9 @@ function world(
     watch = f.watch === undefined ? 0 : matrices[f.watch]!;
     see = f.see === undefined ? 0 : worlds[f.see]!;
     if (f.camera !== undefined) {
-      [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, f.camera, 0, 0, 1].forEach((v, k) =>
+      const r = ((f.facing ?? 0) * Math.PI) / 180;
+      const [c, n] = [Math.cos(r), Math.sin(r)];
+      [c, 0, -n, 0, 0, 1, 0, 0, n, 0, c, 0, f.camera, 0, -(f.back ?? 0), 1].forEach((v, k) =>
         cpu.setU32(VIEW + k * 4, Buffer.from(Float32Array.of(v).buffer).readUInt32LE()),
       );
       writeWorld(0x09123450);
@@ -339,6 +347,8 @@ function world(
   const waits = () => cpu.u32(WAIT) === jalTo(SYNC);
   return {
     cpu,
+    /** As a feature that puts the camera somewhere else calls it. */
+    cut: () => cpu.call(g.blob.symbols.get("rf_frames60_cut")!, []),
     hook,
     frame,
     shows,
@@ -469,6 +479,156 @@ test("a cut has nothing halfway, and is drawn twice: a jump too far, or a turn p
   assert.deepEqual(one.drawn.at(-1)!.seen, [900, 0, -500]);
   one.frame([...others(30), { model: 0x900, at: [900, 0, -500] }], { watch: 0 });
   assert.deepEqual(one.drawn.at(-1)!.seen, [25, 1, -500]);
+});
+
+/** A monster spinning on the spot as it walks, its bones past 45 degrees a frame, and scenery beside it. */
+const spinning = (x: number, turn: number): Draw[] => [
+  { model: 0x100, tag: 0x1000, at: [x, 0, 0], turn, place: [x, 0, -500] },
+  { model: 0x200, at: [x, 1, 0], turn },
+  { model: 0x300, at: [x, 2, 0] },
+  { model: 0x900, tag: 0x2000, at: [0, 0, 0], place: [x, 50, -900] },
+];
+
+test("a monster that spins too fast to go halfway isn't a cut: the rest still goes halfway", () => {
+  const seen = (f: { watch?: number; see?: number }) => {
+    const w = world();
+    w.frame(spinning(0, 0), { camera: 0 });
+    w.frame(spinning(10, 60), { camera: 10 });
+    const put = w.frame(spinning(20, 120), { camera: 20, ...f });
+    assert.deepEqual(put.matrices[2], [20, 2, 0], "the list is the game's again");
+    return w.drawn.at(-1)!;
+  };
+  assert.deepEqual(seen({ see: 1 }).placed, [15, 50, -900], "the scenery");
+  assert.deepEqual(seen({ see: 0 }).placed, [15, 0, -500], "the monster, as one");
+  // Its bones keep the later frame's pose, those that could go halfway too.
+  assert.deepEqual(seen({ watch: 0 }).seen, [20, 0, 0]);
+  assert.deepEqual(seen({ watch: 2 }).seen, [20, 2, 0]);
+});
+
+test("a body of several models keeps its pose whole, and one with a few fast bones doesn't", () => {
+  const body = (x: number, turn: number, still: number): Draw[] => [
+    { model: 0x100, tag: 0x1000, at: [x, 0, 0], turn, place: [0, 0, -500] },
+    { model: 0x200, tag: 0x1000, at: [x, 1, 0], place: [0, 0, -500] },
+    ...Array.from(
+      { length: still },
+      (_, k) => ({ model: 0x300 + k * 0x100, at: [x, 2, 0] }) as Draw,
+    ),
+  ];
+  for (const [still, x] of [
+    [0, 20],
+    [6, 15],
+  ] as const) {
+    const w = world();
+    w.frame(body(0, 0, still), { camera: 0 });
+    w.frame(body(10, 60, still), { camera: 0 });
+    w.frame(body(20, 120, still), { camera: 0, watch: 1 });
+    assert.deepEqual(w.drawn.at(-1)!.seen, [x, 1, 0], `${still} more bones`);
+  }
+});
+
+test("the camera swinging round the hunter isn't a cut, however far back it is", () => {
+  const draws = (x: number): Draw[] => [
+    { model: 0x100, tag: 0x1000, at: [x, 0, 0], place: [0, 0, -735] },
+  ];
+  for (const back of [220, 490, 735]) {
+    for (const [facing, x] of [
+      [44, 15],
+      [46, 20],
+    ] as const) {
+      const w = world();
+      w.frame(draws(0), { camera: 0, back });
+      w.frame(draws(10), { camera: 0, back });
+      w.frame(draws(20), { camera: 0, back, facing, watch: 0 });
+      assert.deepEqual(w.drawn.at(-1)!.seen, [x, 0, 0], `${facing} degrees from ${back} back`);
+    }
+  }
+});
+
+test("a list as full as is kept goes halfway to its last model", () => {
+  // 1,536 matrices and 384 world matrices beside them.
+  const draws = (at: number): Draw[] =>
+    Array.from({ length: 384 }, (_, k) => ({
+      model: 0x100,
+      tag: 0x1000 + k,
+      at: [at, 0, 0],
+      bones: 4,
+      place: [at, 0, -500],
+    }));
+  const w = world();
+  w.frame(draws(0), { camera: 0 });
+  w.frame(draws(10), { camera: 0 });
+  w.frame(draws(20), { camera: 0, watch: 383, see: 383 });
+  assert.deepEqual(w.drawn.at(-1)!.seen, [15, 0, 0]);
+  assert.deepEqual(w.drawn.at(-1)!.placed, [15, 0, -500]);
+});
+
+test("a feature's cut has nothing halfway, once, from the first list with its view", () => {
+  const w = world();
+  const draws = (x: number): Draw[] => [
+    { model: 0x100, tag: 0x1000, at: [x, 0, 0], place: [x, 0, -500] },
+  ];
+  w.frame(draws(0), { camera: 0 });
+  w.frame(draws(10), { camera: 0 });
+  w.cut();
+  w.frame(draws(20), { camera: 0, watch: 0 });
+  assert.deepEqual(w.drawn.at(-1)!.seen, [20, 0, 0], "the cut");
+  w.frame(draws(30), { camera: 0, watch: 0 });
+  assert.deepEqual(w.drawn.at(-1)!.seen, [25, 0, 0], "the frame after");
+});
+
+/** What the last frame's draw `watch` was drawn with in between, as `draws` spins 60 degrees a frame. */
+const inBetween = (draws: (x: number, turn: number) => Draw[], watch: number) => {
+  const w = world();
+  w.frame(draws(0, 0), { camera: 0 });
+  w.frame(draws(10, 60), { camera: 0 });
+  w.frame(draws(20, 120), { camera: 0, watch });
+  return w.drawn.at(-1)!.seen;
+};
+
+test("a wound's copy of a monster's mesh keeps the pose the monster does, under its own tag", () => {
+  // The copy leaves out what's drawn with another texture: here, the part that turns too fast.
+  const draws = (x: number, turn: number): Draw[] => [
+    { model: 0x100, tag: 0x1000, at: [x, 0, 0], turn, place: [0, 0, -500] },
+    { model: 0x200, at: [x, 1, 0] },
+    { model: 0x200, tag: 0x3000, at: [x, 1, 0], place: [0, 0, -500] },
+  ];
+  assert.deepEqual(inBetween(draws, 1), [20, 1, 0], "the monster");
+  assert.deepEqual(inBetween(draws, 2), [20, 1, 0], "the wound");
+});
+
+test("a body's models keep their pose whichever of them turns too fast", () => {
+  const draws = (x: number, turn: number): Draw[] => [
+    { model: 0x100, tag: 0x1000, at: [x, 0, 0], place: [0, 0, -500] },
+    { model: 0x200, tag: 0x1000, at: [x, 1, 0], turn, place: [0, 0, -500] },
+  ];
+  assert.deepEqual(inBetween(draws, 0), [20, 0, 0]);
+});
+
+test("a model isn't held to another's spin for having its tag", () => {
+  const draws = (x: number, turn: number): Draw[] => [
+    { model: 0x100, tag: 0x1000, at: [x, 0, 0], turn, place: [0, 0, -500] },
+    { model: 0x200, tag: 0x1000, at: [x, 1, 0], place: [400, 0, -500] },
+  ];
+  assert.deepEqual(inBetween(draws, 1), [15, 1, 0]);
+});
+
+test("a camera that jumps or turns past 45 degrees is a cut, whatever the models did", () => {
+  const models = (x: number): Draw[] => [
+    { model: 0x100, tag: 0x1000, at: [x, 0, 0], place: [x, 0, -500] },
+  ];
+  for (const [camera, facing, x] of [
+    [30, 0, 15],
+    [30, 30, 15],
+    [500, 0, 20],
+    [30, 60, 20],
+    [30, 180, 20],
+  ] as const) {
+    const w = world();
+    w.frame(models(0), { camera: 0 });
+    w.frame(models(10), { camera: 0 });
+    w.frame(models(20), { camera, facing, watch: 0 });
+    assert.deepEqual(w.drawn.at(-1)!.seen, [x, 0, 0], `${camera} on, turned ${facing}`);
+  }
 });
 
 test("a draw that's new stays as it is, and one after a draw that's gone is still found", () => {
@@ -1210,14 +1370,14 @@ for (const region of ["EU", "US", "JP", "FUC"] as const) {
  * few stack tags, nine draws a piece; the camera moving, so every matrix
  * moves with it.
  */
-const busy = (x: number): Draw[] => {
+const busy = (x: number, turn = 0): Draw[] => {
   const draws: Draw[] = [];
   for (let v = 0; v < 22; v++) {
     for (let b = 0; b < 15; b++) {
       draws.push({
         model: 0x1000 + b * 0x10,
         at: [x + v * 40 + b, b, -500 - v * 10],
-        turn: b,
+        turn: b === 1 ? turn : b,
         ...(b === 0 && {
           tag: ((0x09200000 + v * 0x40) >>> 2) & 0x7fffff,
           place: [x + v * 40, 0, -500 - v * 10],
@@ -1253,4 +1413,13 @@ test("a frame as busy as Pokke Village's is walked and blended in under 600,000 
     assert.deepEqual(w.drawn.at(-1)!.placed, [halfway, 0, -900]);
     assert.ok(steps < 600_000, `${steps} instructions`);
   }
+});
+
+test("so is one with a fast bone in every villager", () => {
+  const w = world();
+  w.frame(busy(0), { camera: 0 });
+  w.frame(busy(5, 60), { camera: 5 });
+  const { steps } = w.frame(busy(10, 120), { camera: 10, watch: 0 });
+  assert.deepEqual(w.drawn.at(-1)!.seen, [7.5, 0, -500]);
+  assert.ok(steps < 600_000, `${steps} instructions`);
 });

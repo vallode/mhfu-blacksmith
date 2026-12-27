@@ -813,10 +813,16 @@ tr.who.open td{border-bottom-color:transparent}
   }
   function or(n, fmt) { return n === undefined ? "\u2013" : fmt(n); }
   function mean10(n, fmt) { return n === undefined ? "" : "avg " + fmt(n); }
+  // The different players over each of unique.ts's PERIODS; the server counts them, as a player of several days or servers is one.
+  var UNIQUE = "Different players by MAC address, over whole UTC days, today so far included. All counts one who was on several servers once. A dash: a server hasn't said yet, or can't of a day in it: over 1,000 players (made-up addresses), or its file is unreadable";
+  function uniqueOf(k) { return function (f) { return f.unique && f.unique[k] !== null ? int(f.unique[k]) : "\u2013"; }; }
   // The rows: their name, what they are (and how All has them, where it isn't the sum), the figure, what's under
   // it (over the last 10 minutes), whether that's bad, and what's under All's instead.
   var ROWS = [
     ["Hunters", "Logged in now", function (f) { return int(f.hunters); }],
+    ["Unique players, today", UNIQUE, uniqueOf(0)],
+    ["Unique players, 7 days", UNIQUE, uniqueOf(1)],
+    ["Unique players, 30 days", UNIQUE, uniqueOf(2)],
     ["Average ping", "Each hunter's round trip to their own server, the lowest of the last few minutes, now and over 10 minutes. All counts each hunter once, not each server", function (f) { return or(f.ping, ms); }, function (f) { return mean10(f.pingMean, ms); }],
     ["Connections", "Open now", function (f) { return int(f.conns); }, function (f) { return f.refused ? int(f.refused) + " refused" : ""; }],
     ["Logins, 1 hour", "In the last hour", function (f) { return int(f.logins); }, function (f) { return int(f.logouts) + " out"; }],
@@ -843,14 +849,16 @@ tr.who.open td{border-bottom-color:transparent}
     // Hunters on a server that says nothing of itself are known all the same, while it's linked.
     var on = {}, clients = state.live ? state.live.clients : {};
     Object.keys(clients).forEach(function (mac) { var c = clients[mac]; if (c.server !== undefined && c.name !== undefined) on[c.server] = (on[c.server] || 0) + 1; });
+    var unique = (state.live && state.live.unique) || { servers: {} };
     var columns = all.map(function (v) {
       var f = v.fresh ? figuresOf(storeOf(v)) : null;
+      if (f) f.unique = unique.servers[v.id];
       return { v: v, f: f, hunters: f ? f.hunters : v.connected ? on[v.id] || 0 : undefined };
     });
     var told = columns.filter(function (c) { return c.f; });
     function td(value, sub, kind) { return "<td" + (kind ? " class=\"" + kind + "\"" : "") + ">" + esc(value) + (sub ? "<span class=\"sub\">" + esc(sub) + "</span>" : "") + "</td>"; }
     var sum = many && told.length ? together(told.map(function (c) { return c.f; })) : null;
-    if (sum) sum.hunters = state.recent[state.recent.length - 1].hunters;
+    if (sum) { sum.hunters = state.recent[state.recent.length - 1].hunters; sum.unique = unique.all; }
     var head = many ? "<thead><tr><th></th><th title=\"Every server that says how it is\">All<span class=\"sub" + (told.length < all.length ? " warn" : "") + "\">" + (told.length < all.length ? told.length + " of " + all.length : all.length + " servers") + "</span></th>" +
       all.map(function (v) {
         var st = standing(v), more = v.name + (v.release ? ", release " + v.release.slice(0, 7) : "") + (v.startedAt ? ", up " + duration(Date.now() - v.startedAt) : "");

@@ -5,9 +5,13 @@
  * the hub each login, so one shorter than a second counts too. The day so far
  * is saved every minute (records.ts, players-<day>.json) and read back on a
  * cold start, and goes along on a handover.
+ *
+ * Who was on in the kept days before is here too, for how many different players there were
+ * (unique.ts): read from the days' files after a start of either kind.
  */
 
-import { dayOf } from "./records.js";
+import { dayOf, KEEP_DAYS, lastDays } from "./records.js";
+import { MAX_DAY } from "./unique.js";
 
 /** A player online, as Hub.online lists them. */
 export interface Online {
@@ -100,6 +104,9 @@ export class Days {
   private size = 0;
   private tickAt?: number;
   private savedAt: number;
+  /** The MACs of the kept days before today; undefined for a day with more than MAX_DAY, or that can't be read. */
+  private readonly past = new Map<string, string[] | undefined>();
+  private pastRead = false;
   private readonly now: () => number;
 
   constructor(private readonly options: DaysOptions) {
@@ -120,6 +127,30 @@ export class Days {
     this.size = Object.keys(day.players).length;
   }
 
+  /** Reads who was on in the days before today, one file at a time. */
+  async readPast(read: (day: string) => Promise<string | undefined>): Promise<void> {
+    for (const day of lastDays(KEEP_DAYS, this.now()).slice(0, -1)) {
+      const text = await read(day);
+      // One that ended meanwhile is whole here, and may not be in its file.
+      if (text !== undefined && !this.past.has(day)) this.keepPast(day, parseDay(text));
+    }
+    this.pastRead = true;
+  }
+
+  private keepPast(day: string, saved: Day | undefined): void {
+    const macs = saved && Object.keys(saved.players);
+    this.past.set(day, macs && macs.length <= MAX_DAY ? macs : undefined);
+  }
+
+  /** Who was on on a kept day, for unique.ts; one with no file had nobody. */
+  playersOf(day: string): string[] | undefined {
+    this.turn();
+    if (day === this.day.day)
+      return this.size <= MAX_DAY ? Object.keys(this.day.players) : undefined;
+    if (!this.pastRead) return undefined;
+    return this.past.has(day) ? this.past.get(day) : [];
+  }
+
   /** Today so far. */
   get today(): Day {
     this.turn();
@@ -131,6 +162,9 @@ export class Days {
     const today = dayOf(this.now());
     if (this.day.day === today) return;
     this.save();
+    this.keepPast(this.day.day, this.day);
+    const [oldest] = lastDays(KEEP_DAYS, this.now());
+    for (const day of this.past.keys()) if (day < oldest!) this.past.delete(day);
     this.goOn({ day: today, peak: 0, players: {} });
   }
 

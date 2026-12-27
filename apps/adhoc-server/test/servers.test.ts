@@ -7,11 +7,13 @@ import type { ClientStats } from "../src/hub.js";
 import type { Sample } from "../src/monitor.js";
 import type { PeerStats } from "../src/peers.js";
 import {
+  DAY_OLD_MS,
   DEFAULT_SERVER_NAMES,
   FRESH_MS,
   KNOWN_MS,
   parseServerNames,
   PlayerReport,
+  SeenReport,
   Servers,
 } from "../src/servers.js";
 
@@ -206,4 +208,56 @@ test("a handover goes on with the samples, and only the next process writes", as
     readFileSync(join(historyFile, "../history-1.jsonl"), "utf8").trim().split("\n").length,
     1,
   );
+});
+
+test("who was on another server is known while it's linked and says so, over a handover too", () => {
+  let now = T;
+  const make = () => new Servers({ self: 0, names, now: () => now });
+  const own = () => ["aa"];
+  const all = (from: Servers, p = peer(1)) =>
+    [...from.playersOf([p], own)].map(([id, of]) => [id, of("d1"), of("d2")]);
+  const mine = [0, ["aa"], ["aa"]];
+  const servers = make();
+  // Linked, and hasn't said: it can't be left out of all of them unseen.
+  assert.deepEqual(all(servers), [mine, [1, undefined, undefined]]);
+  servers.take(1, figures(now));
+  assert.deepEqual(all(servers), [mine, [1, undefined, undefined]]);
+  servers.take(1, figures(now, { seen: { day: "d1", macs: ["bb"] } }));
+  for (const bad of [3, null, { day: 1, macs: [] }, { macs: [] }])
+    servers.take(1, figures((now += 1000), { seen: bad }));
+  servers.take(1, figures((now += 1000), { seen: { day: "d2", macs: [] } }));
+  assert.deepEqual(all(servers), [mine, [1, ["bb"], []]]);
+  // Its link is down: what it said stands a while, and then it can't be said.
+  const down = peer(1, { connected: false, downMs: 5 });
+  assert.deepEqual(all(servers, down), [mine, [1, ["bb"], []]]);
+  now += DAY_OLD_MS;
+  assert.deepEqual(all(servers, down), [mine, [1, undefined, undefined]]);
+  assert.deepEqual(all(servers, { ...down, downMs: KNOWN_MS }), [mine]);
+  now -= DAY_OLD_MS;
+
+  const next = make();
+  next.takeOver(structuredClone(servers.handOver()));
+  assert.deepEqual(all(next), [mine, [1, ["bb"], []]]);
+  // A day it no longer says.
+  now = T + DAY_OLD_MS;
+  next.take(1, figures(now));
+  assert.deepEqual(all(next), [mine, [1, undefined, []]]);
+  next.take(1, figures(now, { seen: { day: "d2", macs: ["cc"] } }));
+  assert.deepEqual(all(next), [mine, [1, undefined, ["cc"]]]);
+  // It can't say any more: too many.
+  next.take(1, figures(now, { seen: { day: "d2", macs: null } }));
+  assert.deepEqual(all(next), [mine, [1, undefined, undefined]]);
+});
+
+test("a report of who was on: today every other time, and the days before it in turn", () => {
+  const report = new SeenReport((day) => (day.endsWith("-14") ? undefined : [day]));
+  const days = Array.from({ length: 60 }, () => report.take(T));
+  assert.deepEqual(days[0], { day: "2027-01-15", macs: ["2027-01-15"] });
+  assert.ok(days.every((d, k) => k % 2 || d.day === "2027-01-15"));
+  assert.deepEqual(days[1], { day: "2027-01-14", macs: null }, "it can't say");
+  assert.deepEqual([days[3]!.day, days[57]!.day], ["2027-01-13", "2026-12-17"]);
+  assert.equal(new Set(days.map((d) => d.day)).size, 30);
+  // The next day, just begun, is next or the one after.
+  const next = [report.take(T + 86_400_000), report.take(T + 86_400_000)];
+  assert.ok(next.some((d) => d.day === "2027-01-16"));
 });

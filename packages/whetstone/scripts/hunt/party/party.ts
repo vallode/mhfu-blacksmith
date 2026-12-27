@@ -32,7 +32,7 @@ import { type Armory, readArmory } from "./armory.js";
 import { Clock, TICK } from "./clock.js";
 import * as game from "./game.js";
 import { incoherent, judge } from "./judge.js";
-import { Member } from "./member.js";
+import { Member, type Posted } from "./member.js";
 import { ocean, Weather } from "./weather.js";
 
 /** Emulated seconds between looks at the open sockets, which take real time. */
@@ -290,9 +290,9 @@ export class Party {
   }
 
   /** Everyone out on a quest the first hunter posts, still loading. */
-  async departs(): Promise<void> {
+  async departs(quest?: Posted): Promise<void> {
     const [host, ...others] = this.members;
-    await this.each((m) => m.postQuest(), [host!]);
+    await this.each((m) => m.postQuest(quest), [host!]);
     await this.each((m) => m.joinQuest(), others);
     await this.each(async (m) => (m === host ? m.depart() : m.ready()));
   }

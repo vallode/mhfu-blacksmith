@@ -4,6 +4,7 @@ import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { isDeepStrictEqual } from "node:util";
 import { deserialize, serialize } from "node:v8";
 import { sign } from "../src/api.js";
 import { EventQuests } from "../src/events.js";
@@ -448,10 +449,63 @@ test("the log, round trips and the day's players are on disk, on the stats port 
     const again = (await (await ask(server.statsPort, `/days?day=${day}`)).json()) as any;
     assert.equal(again.logins, 2);
     assert.equal(again.who["020000000001"].name, "P1");
+    // A day that can't be read is left out, and doesn't fail the rest.
+    const before = new Date(Date.parse(day) - 86_400_000).toISOString().slice(0, 10);
+    mkdirSync(join(dir, `players-${before}.json`));
+    const all = (await (await ask(server.statsPort, "/days")).json()) as any[];
+    assert.deepEqual(
+      all.map((d) => d.day),
+      [day],
+    );
     const log = await (await ask(server.statsPort, "/log?days=2&q=login")).text();
     assert.equal(log.trim().split("\n").length, 2);
   } finally {
     await server.close();
+  }
+});
+
+test("linked servers count a player of both, or of several days, once", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "adhoc-unique-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const saved = (name: string, ago: number, ...macs: string[]) => {
+    const dir = join(root, name);
+    const day = new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
+    const players = Object.fromEntries(macs.map((m) => [m, {}]));
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `players-${day}.json`), JSON.stringify({ day, peak: 1, players }));
+    return dir;
+  };
+  saved("home", 3, "aa", "bb");
+  const home = await recorded(saved("home", 20, "aa", "cc"), {
+    ...{ sampleMs: 20, linked: { self: 0, secret: "s", below: [], port: 0 } },
+  });
+  t.after(() => home.close());
+  const below = [{ id: 0, host: "127.0.0.1", port: home.peers!.port! }];
+  const edge = await recorded(saved("edge", 3, "bb", "dd"), {
+    ...{ sampleMs: 20, linked: { self: 1, secret: "s", below, port: 0 } },
+  });
+  t.after(() => edge.close());
+  const unique = async (server: Server) => {
+    const stop = new AbortController();
+    const res = await fetch(`http://127.0.0.1:${server.statsPort}/events`, { signal: stop.signal });
+    let text = "";
+    for await (const part of res.body!.pipeThrough(new TextDecoderStream())) {
+      text += part;
+      const hello = /event: hello\ndata: (.*)\n\n/.exec(text);
+      if (!hello) continue;
+      stop.abort();
+      return JSON.parse(hello[1]!).live.unique;
+    }
+  };
+  const counted = { all: [0, 3, 4], servers: { 0: [0, 2, 3], 1: [0, 2, 2] } };
+  for (const server of [home, edge]) {
+    let last: unknown;
+    const deadline = Date.now() + 15_000;
+    while (!isDeepStrictEqual(last, counted) && Date.now() < deadline) {
+      last = await unique(server);
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.deepEqual(last, counted);
   }
 });
 

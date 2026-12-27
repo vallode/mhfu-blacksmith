@@ -90,6 +90,7 @@ static struct {
   u8 kept;      /* it's in the hunts kept (hunt-log.c) */
   u8 lent;      /* it lends the gear, as the Training School's and the Challenges do */
   u8 rank;      /* 1 low, 2 high, 3 G */
+  u8 goals[GOALS]; /* the large monsters its clear needs hunted, by emID; 0 for none */
   u32 hunters;
   u32 large[(EM_SPECIES + 31) / 32];       /* a bit an emID: the large ones among those below */
   u16 killed[EM_SPECIES], caught[EM_SPECIES]; /* the party's */
@@ -417,6 +418,17 @@ static void tally(const u8 *q) {
   quest.slain = slain, quest.captured = captured, quest.small = small, quest.parts = parts;
 }
 
+/* The large monsters the quest's clear needs hunted, slain or driven off. */
+static void read_goals(const u8 *header) {
+  for (u32 k = 0; k < GOALS; k++) {
+    const u32 em = rf_needed_monster(header, k);
+    quest.goals[k] = 0;
+    if (!em || !rf_em_is_large(rf_em_chunks, em)) continue;
+    quest.goals[k] = (u8)em;
+    quest.large[em >> 5] |= 1u << (em & 31);
+  }
+}
+
 static void take_name(u16 *to, const u16 *from) {
   for (u32 k = 0; k < NAME; k++) to[k] = from[k];
 }
@@ -458,6 +470,7 @@ static void keep(void) {
       .slain = quest.killed,
       .captured = quest.caught,
       .large = quest.large,
+      .goals = quest.goals,
       .party_damage = party(S_DAMAGE),
       .parts = quest.parts,
       .small = quest.small,
@@ -510,6 +523,7 @@ static void frame(u8 *q) {
     quest.id = *(const u16 *)(header + QFILE_ID);
     quest.lent = *(const u32 *)(header + QFILE_ARENA) != 0;
     quest.rank = header[QFILE_RANK] == 5 ? 3 : header[QFILE_RANK] == 2 ? 2 : 1;
+    read_goals(header);
   }
   quest.endless = rf_endless_on && rf_endless_on();
   if (under_way) quest.left = *(const s32 *)(quest_now + QUEST_TIME);

@@ -116,7 +116,7 @@ Found in the EU EBOOT and in savestates' memory (EU addresses):
 - A list with more than is kept (1,024 draws, 1,536 matrices, 384 tagged
   models) has nothing blended. The busiest seen: 703 matrices in a fight with
   Akantor, 176 models on the Pokke Farm (2026-12-23), where the limits were
-  1,024 and 192. The tables are 66 KB of the blob. A tag is one more word for each
+  1,024 and 192. The tables are 74 KB of the blob. A tag is one more word for each
   world matrix, about a hundred in a list of 256 KB, of which the fullest
   list in 17 savestates (the smithy) used 77 KB.
 - A list that sets a framebuffer itself (`0x9C`) gets no in-between frame, since it
@@ -124,8 +124,32 @@ Found in the EU EBOOT and in savestates' memory (EU addresses):
   the framebuffer is only ever set by the clear lists.
 - A matrix whose axes turned more than 45 degrees, or that moved more than
   half its distance from the camera plus 300 units, isn't blended: a model put
-  somewhere else, or a cut. If more than a quarter of the frame's matrices are
-  like that, the frame is a cut and nothing in it is blended.
+  somewhere else, or a part that turns too fast.
+- A cut has nothing blended. It's told by the two frames' view matrices: the
+  camera turned more than 45 degrees, or a point 500 units ahead of it moved
+  too far by the rule above. How far the camera itself went doesn't tell: it
+  sits 490 units behind the hunter (735 at the farthest) and swings round them,
+  so L turning it behind the hunter takes it over 300 in a frame. Without both,
+  it's a frame with more than a quarter of its matrices like the above. That was
+  the whole rule until 2026-12-27, and Furious Rajang's spin (action 3/36) broke
+  it: nearly all of his 236 bones turn 50 to 80 degrees a frame, half of the
+  frame's matrices, so the whole picture was at 30 for about a second. A hunter
+  thrown about did it too, for a frame or two, as the silhouette has their bones
+  in the list twice. A cut to a shot from nearly the same camera would be
+  missed, but none was seen: in about 29,500 frames of six quests, from the
+  village through loading, arrivals and the monster's entrance, the camera cut
+  88 times, and the five only the old rule took for cuts were each one
+  body's fast move. The Chef cook-off's shots are that near each other (13 to
+  25 degrees), so it says when it cuts (`rf_frames60_cut`), and the first list
+  with its new view has nothing blended. So does its end, which puts everyone
+  back at once, and photo mode's camera going back to where it was.
+- A body with more than a quarter of its bones like that keeps the later
+  frame's pose whole, as some of its bones halfway beside the rest would pull its
+  skin apart. It still moves halfway by its world matrix. A body is every model
+  with the same world matrix, word for word: a hunter is seven, and a wound
+  draws its monster's mesh again, which only shows in the very same pose. In
+  seven savestates no two bodies had the same one. The tag won't do: a wound has
+  its own, and models written from the stack share one.
 - With nothing halfway (a cut, a list past what's kept, or a screen where
   nothing moved) the frame added is L itself, drawn twice. It shows nothing
   new, but PPSSPP counts a frame when something was drawn into the framebuffer
@@ -270,7 +294,11 @@ GE, which a profile since [Less CPU use](#less-cpu-use) counts as idle:
 - **The Guild perks** took 11% of a fight's time at 222 MHz, now 2 to 3%. Each frame
   asks hundreds of times whether a perk is owned, and compared the names of
   all 298 to find a track's; both are now looked up in a table made once
-  (`owned_at` and `tracks`, `blob/perks.c`).
+  (`owned_at` and `track_of`, `blob/perks.c`). At 333 MHz they were still 11%
+  of what a fight keeps the CPU busy with (2026-12-27, 59 large monsters), as
+  each question went through the whole chart: about 2,000 looks a frame. Now a
+  track's perks are linked (`track_first`, `track_next`), and one asked for by
+  name keeps its place (`OWNED`).
 - **Village ghosts** have a smaller budget with 60 FPS on
   ([Village ghosts](village-ghosts.md)).
 - **Damage numbers** aren't what's slow in the PSP PPSSPP makes: sixteen at

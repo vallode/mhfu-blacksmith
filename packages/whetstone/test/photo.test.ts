@@ -217,6 +217,7 @@ const EFFECTS_UPDATE = 0x09b62c90;
 const CTRL = 0x09fff000;
 /** `rf_add_entry`, which the blob calls with each START menu's Photo mode. */
 const ADD_ENTRY = 0x09a71000;
+const CUT = 0x09a71100;
 const PAD_GLOBAL = 0x08a62c64;
 const PAD = 0x09a00000;
 const START = 0x8;
@@ -305,6 +306,7 @@ function game({
     rf_ambient_next: 0x14,
     rf_ambient_slot: 0x1c,
     rf_add_entry: ADD_ENTRY,
+    rf_frames60_cut: CUT,
     rf_photo_mode: on ? 2 : 1,
   };
   const targets = Buffer.alloc(TOWN_CALLED.length * 4);
@@ -549,6 +551,9 @@ function game({
     });
     return 0;
   });
+  /** The cuts 60 FPS was told of. */
+  const cuts = { n: 0 };
+  cpu.native.set(CUT, () => (cuts.n++, 0));
   cpu.setU32(externs.rf_camera, RENDERER);
   cpu.setU32(PAD_GLOBAL, PAD);
   const put = (at: number, v: number[]) => v.forEach((x, k) => cpu.setU32(at + k * 4, bits(x)));
@@ -596,6 +601,7 @@ function game({
     fillScene,
     particle,
     photoHeld,
+    cuts,
   };
 }
 
@@ -663,7 +669,9 @@ test("L+R+START pauses the quest and hands over the camera; START puts it back",
     g.frame(DOWN);
     g.frame();
   }
+  assert.equal(g.cuts.n, 0, "moved about, not cut");
   g.frame(RIGHT);
+  assert.equal(g.cuts.n, 1);
   near(g.looks.at(-1)!.eye, EYE, "reset");
   near(g.looks.at(-1)!.target, TARGET, "reset");
   assert.ok(Math.abs(g.looks.at(-1)!.fov - FOV) < 1e-6);
@@ -672,6 +680,7 @@ test("L+R+START pauses the quest and hands over the camera; START puts it back",
 
   // START ends it: the camera as it was, to the bit, and the game's unpause.
   const ended = g.frame(START);
+  assert.equal(g.cuts.n, 2);
   assert.deepEqual(g.calls, ["pause", "unpause"]);
   assert.equal(g.cpu.u8(PAUSE), 4);
   assert.deepEqual(g.vec(0x09998d30 + 0x20), EYE);
@@ -1369,6 +1378,7 @@ test("without the game's list window or the HUD's text SELECT puts the camera ba
     assert.ok(distance(g.looks.at(-1)!.eye, EYE) > 1, "the D-pad turns it");
     press(g, SELECT);
     near(g.looks.at(-1)!.eye, EYE, "reset");
+    assert.equal(g.cuts.n, 1);
   }
 });
 

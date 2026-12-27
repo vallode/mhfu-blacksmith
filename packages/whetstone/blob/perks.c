@@ -344,26 +344,55 @@ static int ends_with(const char *s, const char *tail) {
   return 1;
 }
 /*
- * What a track's perks' names end with. Which end with which is worked out
- * once: comparing the names took 4% of a quest's frame.
+ * What a track's perks' names end with. Which perk ends with which is worked
+ * out once: comparing the names took 4% of a quest's frame. Each track's are
+ * linked in the chart's order, as its features go through them several times a
+ * frame; going through the whole chart took 11% of a fight's.
+ *
+ *   for (u32 p = track_first(CHART); p; p = track_next[p])
  */
 enum { NERVE, SIGHTING, TRACKS, CAPTOR, VITALS, FORTUNE, HOARD, TROPHY, CHART, SURVEY, NATIVE, LORE, TRACKED };
 static const char *const track_names[TRACKED] = {" Nerve",   " Sighting", " Tracks", " Captor",
                                                  " Vitals",  " Fortune",  " Hoard",  " Trophy",
                                                  " Chart",   " Survey",   " Native", " Lore"};
-static u16 tracks[PERKS]; /* a bit per track_names */
+static u8 track_of[PERKS];   /* its place in track_names + 1, 0 for none */
+static u16 track_next[PERKS]; /* the next perk of its track, 0 (the root, in none) after the last */
+static u16 track_heads[TRACKED];
 static u8 tracks_known;
-static int in_track(u32 p, u32 track) {
-  if (!tracks_known) {
-    for (u32 q = 0; q < PERKS; q++) {
-      for (u32 t = 0; t < TRACKED; t++) {
-        if (ends_with(perks[q].name, track_names[t])) tracks[q] |= (u16)(1u << t);
-      }
+static void find_tracks(void) {
+  if (tracks_known) return;
+  tracks_known = 1;
+  for (u32 q = PERKS - 1; q; q--) {
+    for (u32 t = 0; t < TRACKED; t++) {
+      if (!ends_with(perks[q].name, track_names[t])) continue;
+      track_of[q] = (u8)(t + 1);
+      track_next[q] = track_heads[t];
+      track_heads[t] = (u16)q;
+      break;
     }
-    tracks_known = 1;
   }
-  return (tracks[p] >> track) & 1;
 }
+static u32 track_first(u32 track) {
+  find_tracks();
+  return track_heads[track];
+}
+static int in_track(u32 p, u32 track) {
+  find_tracks();
+  return track_of[p] == track + 1;
+}
+/*
+ * Whether the perk with this name is owned. `at` keeps its place in the chart
+ * from the first time: a static of the caller's, which OWNED makes.
+ */
+static int owned_named(u16 *at, const char *name) {
+  for (u32 p = 1; !*at && p < PERKS; p++) {
+    const char *a = perks[p].name, *b = name;
+    while (*a && *a == *b) a++, b++;
+    if (*a == *b) *at = (u16)p;
+  }
+  return *at && owned(*at);
+}
+#define OWNED(name) (__extension__({ static u16 at_; owned_named(&at_, name); }))
 /* A Nerve perk: its monster's hunt counter, its name; built now. */
 static int nerve(u32 p) {
   const gate_t *g = &perks[p].gate[0];
@@ -413,7 +442,7 @@ static int built(u32 p) {
 }
 /* Whether an owned Nerve perk covers `species`. */
 static int nerve_covers(u32 species) {
-  for (u32 p = 1; p < PERKS; p++) {
+  for (u32 p = track_first(NERVE); p; p = track_next[p]) {
     if (!nerve(p) || !owned(p)) continue;
     const u8 *row = hunt_species[perks[p].gate[0].what];
     for (u32 k = 0; k < HUNT_SPECIES; k++) {

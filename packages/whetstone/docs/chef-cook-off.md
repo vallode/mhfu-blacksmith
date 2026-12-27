@@ -70,7 +70,8 @@ has no low rank ones. Each distinct list is kept once (`duel_find_rows`). A
 hunt's rank is the one its record keeps, from the quest file's rank byte as
 the quest ended (`HUNT_RANK`, [Hunt statistics](hunt-stats.md)), so any quest
 has one, Server Quests too; hunts kept by older versions have none and find
-nothing.
+nothing. A quest cleared by driving its monster off (an elder dragon's, a siege)
+counts as a hunt of it.
 
 The hunts come from `blob/hunt-log.c` (`rf_hunts_recent`), so without Hunt
 Statistics (`quests.huntStats`) no part is found. The box calls are Send All's

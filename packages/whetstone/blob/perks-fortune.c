@@ -113,7 +113,7 @@ static int fortune_is_hoard(u32 p) {
 }
 /* Whether an owned Fortune perk covers `species` (its subspecies too). */
 static int fortune_covers(u32 species) {
-  for (u32 p = 1; p < PERKS; p++) {
+  for (u32 p = track_first(FORTUNE); p; p = track_next[p]) {
     if (!fortune_is_fortune(p) || !owned(p)) continue;
     const u8 *row = hunt_species[perks[p].gate[0].what];
     for (u32 k = 0; k < HUNT_SPECIES; k++) {
@@ -228,7 +228,7 @@ static u8 fortune_quest_on;
 
 /* Whether a monster an owned Fortune covers was slain or captured in the quest. */
 static int fortune_quest_hunted(u8 *quest) {
-  for (u32 p = 1; p < PERKS; p++) {
+  for (u32 p = track_first(FORTUNE); p; p = track_next[p]) {
     if (fortune_is_fortune(p) && owned(p) &&
         fortune_was_hunted(quest, hunt_species[perks[p].gate[0].what]))
       return 1;
@@ -293,7 +293,7 @@ static void fortune_rewards(u8 *arg) {
 static void fortune_hoard(u8 *arg) {
   u16 *list = fortune_main_list(arg);
   if (!list) return;
-  for (u32 p = 1; p < PERKS; p++) {
+  for (u32 p = track_first(HOARD); p; p = track_next[p]) {
     if (!fortune_is_hoard(p) || !owned(p)) continue;
     const u8 *row = hunt_species[perks[p].gate[0].what];
     if (!fortune_was_hunted(arg, row)) continue;
