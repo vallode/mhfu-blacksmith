@@ -996,9 +996,13 @@ test("findWLoads refuses a load it can't trace to its lui", () => {
 
 test("movePouch moves pouch_slot's offset and each load, once", () => {
   const ORI = 0x088568a0;
+  const COMBINE = 0x088a0000;
   const eboot = elfWith(
     [
       [ORI, 0x3421aea6],
+      [COMBINE, 0x54430003],
+      [COMBINE + 4, 0x248243c8],
+      [COMBINE + 8, 0x0e215a21],
       [0x088d8148, lui(2, 7)],
       [0x088d8154, lhu(3, -0x515a, 2)],
     ],
@@ -1013,6 +1017,7 @@ test("movePouch moves pouch_slot's offset and each load, once", () => {
     eboot: { loads: [{ load: 0x088d8154, lui: 0x088d8148 }], bounds: [] },
     gameTask: { loads: [{ load: BASE + 0x18, lui: BASE + 0x10 }], bounds: [] },
     wide: [{ at: BASE + 0x20, from: 0x24050810, to: 0x240508d0 }],
+    combine: COMBINE,
     stashing: STASHING,
     restore: { call: 0, target: 0 },
     header: { call: 0, target: 0 },
@@ -1021,6 +1026,11 @@ test("movePouch moves pouch_slot's offset and each load, once", () => {
   for (let pass = 0; pass < 2; pass++) {
     movePouch(eboot, task, BASE, sites);
     assert.equal(word(ORI), 0x34210000 | (POUCH_AT & 0xffff));
+    assert.deepEqual(
+      [0, 4, 8].map((k) => word(COMBINE + k)),
+      [0, 0, 0x0e215a21],
+      "START's Combine always calls pouch_slot",
+    );
     assert.equal(word(0x088d8148), lui(2, 6));
     assert.equal(word(0x088d8154), lhu(3, POUCH_AT - 0x60000, 2));
     assert.equal(task.readUInt32LE(0x10), lui(3, 6));
@@ -1069,12 +1079,15 @@ test("findPouchSites finds EU's pouch code", { skip: EU.skip }, async () => {
   assert.ok(typeof found !== "string", String(found));
   assert.equal(found.ori, 0x088568a0);
   assert.equal(found.stashing, 0x08855410);
+  assert.equal(found.combine, 0x08817360);
   assert.deepEqual(found.header, { call: 0x088199f0, target: HEADER });
   assert.equal(found.eboot.loads.length, POUCH_LOADS.eboot);
   assert.equal(found.gameTask.loads.length, POUCH_LOADS.gameTask);
   assert.equal(found.eboot.bounds.length, POUCH_BOUNDS.eboot);
   assert.equal(found.gameTask.bounds.length, POUCH_BOUNDS.gameTask);
-  for (const bound of [0x08856884, 0x088199e8, 0x08828aac, 0x088d7b64, 0x088d8300]) {
+  for (const bound of [
+    0x08817c40, 0x08817f8c, 0x08856884, 0x088199e8, 0x08828aac, 0x088d7b64, 0x088d8300,
+  ]) {
     assert.ok(found.eboot.bounds.includes(bound), bound.toString(16));
   }
   assert.deepEqual(
@@ -1086,7 +1099,7 @@ test("findPouchSites finds EU's pouch code", { skip: EU.skip }, async () => {
     ],
   );
   // Left at 24: P as well as W, the 24-slot stack copy.
-  for (const left of [0x08817c40, 0x08829350, 0x08819810]) {
+  for (const left of [0x08829350, 0x08819810]) {
     assert.ok(!found.eboot.bounds.includes(left), left.toString(16));
   }
   // The delivery list's table moves to +0x810, its object grows to 0x8D0, the picks' frames by 0x60.
@@ -1202,7 +1215,10 @@ test("findPouchSites says why on a game whose code differs", { skip: EU.skip }, 
     ["0x88568ac isn't found", changed(game, "eboot", 0x088568c0, addu(18, 5, 0))],
     ["0x9a68028 isn't found", changed(game, "gameTask", 0x09a68048, addu(17, 5, 0))],
     ["0x88568f8 isn't one", changed(game, "eboot", 0x088568f8, slti(2, 17, 0x30))],
+    ["START Combine doesn't match", changed(game, "eboot", 0x08817358, 0x30420100)],
+    ["START Combine doesn't match", changed(game, "eboot", 0x08817364, 0x248243c0)],
     ["pages don't match", changed(game, "eboot", 0x088199e8, li(7, 4))],
+    ["bounds don't match", changed(game, "eboot", 0x08817f8c, slti(2, 5, 0x10))],
     ["bounds don't match", changed(game, "eboot", 0x08828aac, li(7, 0x10))],
     ["0x9b61a80 isn't found", changed(game, "gameTask", 0x09b61b50, addu(3, 18, 0))],
     ["0x9af4340 isn't found", changed(game, "gameTask", 0x09af4474, addu(2, 2, 0))],
@@ -1222,3 +1238,19 @@ test("findPouchSites says why on a game whose code differs", { skip: EU.skip }, 
     assert.match(found as string, new RegExp(why), why);
   }
 });
+
+// Combine's draw is compiled another way on JP: other registers and branch distances.
+for (const [region, combine, bounds] of [
+  ["US", 0x08817360, [0x08817c40, 0x08817f8c]],
+  ["JP", 0x088180e4, [0x088187a8, 0x08818ae0]],
+  ["FUC", 0x088180e4, [0x088187a8, 0x08818ae0]],
+] as const) {
+  const disc = realDisc(region);
+  test(`${region}: findPouchSites finds START Combine's draw`, { skip: disc.skip }, async () => {
+    const source = openDisc(disc.path);
+    const found = findPouchSites(await loadGame(source, new PatchableImage(source).iso));
+    assert.ok(typeof found !== "string", String(found));
+    assert.equal(found.combine, combine);
+    for (const bound of bounds) assert.ok(found.eboot.bounds.includes(bound), bound.toString(16));
+  });
+}
