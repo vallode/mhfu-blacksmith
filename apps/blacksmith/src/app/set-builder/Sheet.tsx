@@ -34,8 +34,14 @@ export default function Sheet({
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    // Not an Escape something in the sheet has handled (a picker going back).
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && onClose();
+    // Not an Escape something in the sheet has handled (a picker going back),
+    // nor one that leaves fullscreen (a 3D model in the sheet), however long it's held.
+    const onKey = (e: KeyboardEvent) =>
+      e.key === "Escape" &&
+      !e.repeat &&
+      !e.defaultPrevented &&
+      !document.fullscreenElement &&
+      onClose();
     document.addEventListener("keydown", onKey);
     const before = document.activeElement as HTMLElement | null;
     ref.current?.focus();

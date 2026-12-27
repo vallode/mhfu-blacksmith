@@ -13,7 +13,7 @@ import { useT } from "@/context/LanguageContext";
  * the viewport instead, as a modal filling it but for a small margin.
  */
 const POPOVER_CLASSES =
-  "absolute top-0 bottom-0 left-0 z-30 flex w-1/2 mobile:fixed mobile:inset-3 mobile:z-50 mobile:h-auto mobile:w-auto squat:top-2 squat:bottom-[8.8rem]";
+  "absolute top-0 bottom-0 left-0 z-30 flex w-1/2 [--model-close-room:4.4rem] mobile:[--model-close-room:4.8rem] mobile:fixed mobile:inset-3 mobile:z-50 mobile:h-auto mobile:w-auto squat:top-2 squat:bottom-[8.8rem]";
 
 interface ButtonProps {
   open: boolean;
@@ -162,7 +162,9 @@ export default function ModelPopover({ title, onClose, children }: PopoverProps)
   useEffect(() => {
     closeRef.current?.focus();
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onCloseRef.current();
+      // In fullscreen, Escape only leaves that, however long it's held.
+      if (event.key === "Escape" && !event.repeat && !document.fullscreenElement)
+        onCloseRef.current();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -180,13 +182,14 @@ export default function ModelPopover({ title, onClose, children }: PopoverProps)
       <Card frame="blue" bodyClassName="card-p-[1.2rem]">
         <div className="flex min-h-0 flex-1">{children}</div>
       </Card>
-      {/* Outside the card, so it sits over the frame rather than under it. */}
+      {/* Outside the card, so it sits over the frame rather than under it. The
+          size of ModelFrame's buttons, and in a row with them. */}
       <button
         ref={closeRef}
         type="button"
         onClick={onClose}
         aria-label={t.equipment.model.close}
-        className="absolute top-3 right-4 z-20 cursor-pointer px-2 text-[4.4rem] leading-none text-stat hover:opacity-75 focus-visible:opacity-75 mobile:text-[3.4rem]"
+        className="absolute top-[2rem] right-[2rem] z-20 flex size-[3.6rem] cursor-pointer items-center justify-center text-[4.4rem] leading-none tracking-normal text-stat hover:opacity-75 focus-visible:opacity-75 mobile:size-[4rem] mobile:text-[3.4rem]"
       >
         ×
       </button>
