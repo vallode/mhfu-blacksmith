@@ -24,12 +24,13 @@ it to each peer in turn), so a client's upload grew with the crowd; to the
 hub it's one. Two packets, little endian:
 
 - A state, 24 bytes, `GHS2`: `+4` a sequence number (u16), `+6` flags (bit 0
-  in a place ghosts show in, bit 1 female), `+7` the place, `+8` what it's
+  in a place ghosts show in, bit 1 female, bits 2 to 6 its [gesture](#gestures),
+  0 for none, bit 7 the gesture's turn), `+7` the place, `+8` what it's
   doing (0 unknown, 1 idle, 2 walk, 3 run, 4 gone), `+9` and `+10` its
   heading's x and z × 127 (s8), `+11` its speed, units a frame × 16 (u8, up
   to 255), `+12` x, y and z (floats). Every other frame while it moves, twice
-  a second while it stands, and at once when it starts, stops or changes
-  place.
+  a second while it stands, and at once when it starts, stops, changes
+  place or makes a gesture.
 - An identity, 96 bytes, `GHI2`: `+4` the hunter's name (10 u16s, ended by a
   0), `+24` its equipment: its players-table record's bytes `+0x30` to
   `+0x78`, the weapon and the five armour slots. Every 4 seconds, at once
@@ -256,6 +257,54 @@ everyone else's village until they leave it; its Group Training turns the
 game's online flag on, which hands the network back to the game. Seen with
 five instances: a player who went into the school was gone from another's
 village, and back when they left it.
+
+## Gestures
+
+The village's START menu has the game's own Gestures (Wave, Bow, Dance ...),
+which the hunter can make there as in the hall, but the game greys the row and
+refuses it unless its online flag is on. The blob opens it (hook 8), with Online
+on or off, and does nothing more: the page and the gesture are the
+game's. The others see it made by that hunter's ghost.
+
+**What's sent** is which gesture, in the state's flags: the hunter's lower body
+motion (`+0x324`), 620 to 640, less 619, while its action group (`+0x298`) is 6;
+22 is motion 207, a roll's, which ends getting up from Despair: the game plays
+it from frame 60, the roll done.
+The turn changes each time a gesture starts: the game stops one for only a frame
+or two before the next, so two bows could otherwise be heard as one long one.
+A disc or server from before gestures ignores those bits. The group matters to
+the walk too: a gesture's action is a number a walk or a run also has (Wave is
+2, a run), so before gestures were sent a wave would have gone out as a run.
+
+**How a ghost makes it** (`blob/ghost-gesture.c`): the game's animator only
+poses a unit, and all ghosts share three, so the blob samples the motion itself.
+The hunter class's virtual at `+0x20` (EU 0x088D6108) finds a motion's record,
+which the village always has in memory; the upper body's is the one 100 after.
+Each gesturing ghost runs its motion from when it heard of it (one already at it
+as it comes into sight goes on from the loop frame), two of the
+motion's frames in one of the game's, back to the record's loop frame at the end,
+or held there if it doesn't loop. It's blended in and out over 5 frames, and one
+gesture goes straight over to the next (Despair, 623, to getting up, 624 then 207).
+
+A ghost in its equipment takes the 21 joints as they are. A bare one is drawn
+from its pose's shared vertex buffer, so a gesturing one is lent the buffer of a
+walking or running pose nobody of its sex is in, up to four a sex, and keeps it
+until its gesture ends or somebody walks or runs in that pose
+(`rf_gesture_buffers`). With none left it stands. A PSP may still be drawing the
+last frame from a buffer, so one rests a frame before it holds another pose. A
+pose takes about 28,000 instructions.
+
+| Gesture         | Motion        | Gesture  | Motion |
+| --------------- | ------------- | -------- | ------ |
+| Wave            | 620           | Praise   | 627    |
+| Bow             | 621           | Taunt    | 628    |
+| Cheer           | 622           | Dance    | 630    |
+| Despair, and up | 623, 624, 207 | Shake Hd | 631    |
+| Frustrtd        | 625           | Nod Head | 632    |
+| Greet           | 640           | Call     | 633    |
+
+The sounds aren't played for other hunters' gestures. `hunt party gestures`
+plays it with two games.
 
 ## Village hunters
 
