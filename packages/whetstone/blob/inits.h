@@ -10,6 +10,8 @@
  */
 /* First of the pad callbacks: it reads the frame's packets, which the online features' go through. */
 INIT(net_share)
+/* Before every feature that keeps the pad's buttons from the rest: it times the player's last press. */
+INIT(away)
 /* Its pad callback rewrites the game's code, not the buttons: its place among them doesn't matter. */
 INIT(swap_confirm)
 /*
@@ -151,6 +153,8 @@ INIT(hall_marks)
 /* Before Hunter marks: on a quest name plate the bars take the icon's place, and a mark only shows without them. */
 INIT(signal_bars)
 INIT(hunter_marks)
+/* After the village ghosts, which handle their templates' tags. */
+INIT(away_tag)
 INIT(event_quests)
 /* Its calls (the quest boards', by their sites) are its own: its place doesn't matter. */
 INIT(dlc_quests)

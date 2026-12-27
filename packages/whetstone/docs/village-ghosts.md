@@ -27,7 +27,7 @@ hub it's one. Two packets, little endian:
   in a place ghosts show in, bit 1 female, bits 2 to 6 its [gesture](#gestures),
   0 for none, bit 7 the gesture's turn), `+7` the place, `+8` what it's
   doing (0 unknown, 1 idle, 2 walk, 3 run, 4 gone), `+9` and `+10` its
-  heading's x and z × 127 (s8), `+11` its speed, units a frame × 16 (u8, up
+  heading's x and z × 127 (s8), or × 64 while its player is [away](away-hunters.md), `+11` its speed, units a frame × 16 (u8, up
   to 255), `+12` x, y and z (floats). Every other frame while it moves, twice
   a second while it stands, and at once when it starts, stops, changes
   place or makes a gesture.
