@@ -390,7 +390,7 @@ const NOBODY = "000000000000";
  */
 const STALE_LOGIN_MS = 10_000;
 const HOUR_MS = 3_600_000;
-/** Logins kept a MAC, for ClientStats.loginsHour. */
+/** Logins kept a MAC, for ClientStats.loginsHour (dashboard.ts shows this many as "20+"). */
 const LOGINS_KEPT = 20;
 /** What a relay socket may have sent that nothing is reading yet: a PTP connect's bytes before its accept. */
 const PTP_EARLY_MAX = 64 * 1024;

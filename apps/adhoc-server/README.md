@@ -294,8 +294,9 @@ can stand in for them. On top:
   when the server caught an error in the last 10 minutes. Each player is
   flagged for what the server can see is wrong: **Shared MAC** (two logins
   open on it), **No relay** (10 s in a group, no relay socket: PPSSPP's relay is
-  off, or the port is blocked), **N logins in an hour** (a connection that keeps dropping), **Quiet**
-  (nothing heard for 30 s), their PPSSPP port **Offset**, and **Linked**.
+  off, or the port is blocked) and **Quiet** (nothing heard for 30 s). The arrow
+  at the end of a player's row opens the rest: their names and MAC whole, their logins in the last hour (from 3 the
+  arrow is yellow: a connection that keeps dropping), their PPSSPP port offset, and whether they're linked.
   With [linked servers](#linked-servers) it has each one's figures as well as everyone's.
   `src/monitor.ts` samples the server each second and folds the samples into
   minutes and hours; `src/history.ts` appends each minute to `history.jsonl`
