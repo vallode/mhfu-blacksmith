@@ -142,6 +142,12 @@ enum { PAUSE_FN, UNPAUSE_FN, NO_PAUSE_FN, SOUND, MUTE_FN, MUTE_ARG, STOP_FN, STO
  */
 extern const u32 rf_pact_online_state[];
 /*
+ * Made per disc (src/patches/pact.ts, findCutscenes): the global holding the
+ * quest's cutscene object; 0 where it wasn't found (then an online vote
+ * doesn't wait for a cutscene).
+ */
+extern const u32 rf_pact_cutscenes[];
+/*
  * The pact is offered once the hunter has cleared the Guild's first urgent
  * quest (Hunter Rank 2) or the Village's (2 star), whichever comes first.
  */
@@ -1186,7 +1192,12 @@ static void quest_frame(u8 *q) {
     state = SETTLING;
     settle = 0;
   }
-  if (state == SETTLING && rf_played(save) && ++settle >= SETTLE_MIN) {
+  /*
+   * Online, asking starts the vote, whose time the server counts: not before the quest's opening
+   * cutscene is over (Lao-Shan Lung's is a minute long), as no window shows during it.
+   */
+  const int hidden = is_online() && in_cutscene();
+  if (state == SETTLING && !hidden && rf_played(save) && ++settle >= SETTLE_MIN) {
     u8 *header = header_of(q);
     /* The hunter's pouch and blade feed the offers: wait for them, up to SETTLE_FRAMES. */
     if (header && (rf_in_ram_words(*(u8 **)(q + HUD_HUNTER)) || settle >= SETTLE_FRAMES)) new_quest(q, header);

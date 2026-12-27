@@ -26,7 +26,7 @@ const PACT_ROUND = 3688;
 const GATE = { x: 11088, y: -4, z: 12121 };
 
 /** The ID of the quest under way, as in data/quests; 0 when it can't be read. */
-export async function questId({ psp }: Player): Promise<number> {
+export async function questId({ psp }: Pick<Player, "psp">): Promise<number> {
   const quest = await psp.u32(QUEST);
   const file = isPointer(quest) ? await psp.u32(quest + FILE) : 0;
   return isPointer(file) ? (await psp.read(file + ID, 2)).readUInt16LE(0) : 0;

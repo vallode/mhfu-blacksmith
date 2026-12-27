@@ -5,6 +5,7 @@
  */
 import { findBox, NET_ON, readBox, WANT } from "../online-ghosts.js";
 import { seeded } from "../player.js";
+import { questId } from "../quest.js";
 import { CHARACTER, HIDE_HELMET, HUNTER_ID, LOOK_WORN, ownUnit, unitOf } from "./game.js";
 import type { DealtPact, Item, Member, Pact } from "./member.js";
 import type { Party } from "./party.js";
@@ -410,6 +411,54 @@ const pact: PartyTest = {
   },
 };
 
+/** Lao-Shan Lung's 4★ quest: the desk opens on 5★, and the list goes round from its first to its last. */
+const LAO_SHAN = { id: 1124, up: 1, left: 3 };
+/** Emulated seconds into the cutscene the hunters skip it at: past the vote's 20 s. */
+const WATCHED = 25;
+
+const pactCutscene: PartyTest = {
+  name: "pact-cutscene",
+  what: "a quest that opens on a cutscene: its pacts' vote starts after it, with all its time",
+  hunters: 2,
+  async run(party, check) {
+    await party.gather();
+    await party.departs(LAO_SHAN);
+    const [host] = party.members;
+    // First, as most quests have no cutscene to wait for.
+    await party.each(
+      (m) => m.until("quest's file", async () => (await questId(m)) !== 0, 60),
+      [host!],
+    );
+    const quest = await questId(host!);
+    if (quest !== LAO_SHAN.id) throw new Error(`they're on quest ${quest}, not ${LAO_SHAN.id}`);
+    await party.each((m) => m.until("cutscene", () => m.inCutscene(), 60));
+    party.log("the cutscene plays");
+    for (let k = 0; k < WATCHED; k++) {
+      await party.wait(1);
+      for (const m of party.members) {
+        if (!(await m.inCutscene())) throw new Error(`${m.name}'s cutscene ended by itself`);
+        if (await m.asksForPacts())
+          throw new Error(`${m.name}'s game asks for the vote ${k + 1} s into the cutscene`);
+      }
+    }
+    // Online the game skips it once everyone has pressed.
+    await party.each((m) =>
+      m.pressUntil("select", "end of the cutscene", async () => !(await m.inCutscene())),
+    );
+    await party.each((m) => m.seesPacts());
+    for (const m of party.members) {
+      const left = await m.voteLeft();
+      party.log(`${m.name} has ${left.toFixed(1)} s to vote`);
+      if (left < 15) throw new Error(`${m.name} has only ${left.toFixed(1)} s to vote`);
+    }
+    await party.wait(1);
+    await party.pictures("pacts");
+    await party.each((m) => m.sealFirstPact(), [host!]);
+    await party.arrive();
+    await check("in the quest, the pact sealed");
+  },
+};
+
 /** The box's helmet: ARMOR's second piece. */
 const HELMET = WEAPONS.length + 1;
 
@@ -758,6 +807,7 @@ export const TESTS = [
   late,
   badLink,
   pact,
+  pactCutscene,
   dropout,
   silence,
   wideAreaShares,

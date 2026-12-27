@@ -26,6 +26,8 @@ const EU = {
   /** The quest object's global, and the stage's. */
   quest: 0x08a62c7c,
   stage: 0x09a4f060,
+  /** The global holding the quest's cutscene object. */
+  cutscenes: 0x09a4f06c,
   questTime: 0x09a04ba0 + 0x1220 + 0x10,
   /** The gear tables (party/armory.ts). */
   legs: 0x08973834,
@@ -59,6 +61,7 @@ const JP: typeof EU = {
   queue: 0x09b1e308,
   quest: 0x08a5dd4c,
   stage: EU.stage - SAVED,
+  cutscenes: EU.cutscenes - SAVED,
   questTime: EU.questTime - SAVED,
   legs: EU.legs - TABLES,
   head: EU.head - TABLES,
