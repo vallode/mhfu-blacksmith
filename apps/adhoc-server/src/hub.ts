@@ -142,6 +142,7 @@ import {
   type RosterHunter,
   hallGroup,
   hallOf,
+  isTraining,
   nameText,
   nicknameName,
   readHallPacket,
@@ -3085,6 +3086,7 @@ export class Hub {
       return n;
     };
     let village = 0;
+    let training = 0;
     const halls = new Map<number, number>();
     for (const { key, members } of this.groups.values()) {
       const name = key.slice(key.indexOf("/") + 1);
@@ -3096,11 +3098,13 @@ export class Hub {
         const number = Number(hall[1]) + 1;
         halls.set(number, (halls.get(number) ?? 0) + count(members));
       }
+      if (isTraining(name)) training += members.size;
     }
     return {
       hunters: count(this.users.values()),
       village,
       halls: [...halls].sort(([a], [b]) => a - b).map(([hall, hunters]) => ({ hall, hunters })),
+      training,
     };
   }
 

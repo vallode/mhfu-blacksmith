@@ -111,8 +111,11 @@ can stand in for them. On top:
   their first state turns everything on again, and each peer's next state
   comes with its current identity.
 - **Status.** `GET /status` is counts only, with no names or addresses:
-  `{"hunters":3,"village":1,"halls":[{"hall":1,"hunters":2}]}`. The Discord
-  bot shows it ([`apps/mossie`](../mossie/README.md)).
+  `{"hunters":4,"village":1,"halls":[{"hall":1,"hunters":2}],"training":1}`.
+  `training` is the Pokke Training School's Group Training, the game's own
+  groups `MHP2A000` to `MHP2A023`, which are only counted: nothing the server
+  does in a hall goes on there. `hunters` is everyone logged in, so also those in
+  none of the three. The Discord bot shows it ([`apps/mossie`](../mossie/README.md)).
 - **Batching.** What a player is sent within `FLUSH_MS` (10 ms) goes out in one
   write.
 - **Errors.** A throw while the server handles a connection's bytes, its
@@ -252,6 +255,7 @@ can stand in for them. On top:
 - **Leaderboards** (with `LINK_SECRET`; [docs](../../docs/leaderboards.md)).
   Once a minute, each proven hunter's day gets a minute online, in the
   village or a hall, and with each hunter in the same hall (`src/stats.ts`);
+  a minute in the Training School is only a minute online;
   games whose players turned on Share Hunt Stats report their hunts as HUNT
   link packets, kept if they hang together (the log says why one isn't) and ranked once a party member's record matches or the server saw the
   hunter in a hall with others during the quest (`src/hunts.ts`). Per-day

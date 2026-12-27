@@ -25,6 +25,8 @@ export interface PingHunter {
   name: string;
   village: boolean;
   hall?: number;
+  /** In the Training School's Group Training; an older server doesn't say. */
+  training?: boolean;
   ms?: number;
   jitterMs?: number;
   lowMs?: number;
@@ -46,8 +48,11 @@ export const ms = (n: number) => `${n >= 10 ? Math.round(n) : Math.round(n * 10)
 
 const percent = (share: number) => `${Math.round(share * 1000) / 10}%`;
 
-const placeOf = (h: PingHunter) =>
-  h.village ? "Pokke Village" : h.hall !== undefined ? `Gathering Hall ${h.hall}` : undefined;
+function placeOf(h: PingHunter): string | undefined {
+  if (h.village) return "Pokke Village";
+  if (h.hall !== undefined) return `Gathering Hall ${h.hall}`;
+  return h.training ? "Training School" : undefined;
+}
 
 /** One hunter's line. */
 function hunterLine(h: PingHunter): string {

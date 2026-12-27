@@ -466,7 +466,12 @@ test("this release goes on from the state of the first of its version", (t) => {
   assert.equal(parts.monitor.history().recent.length, 90);
   assert.equal(parts.monitor.history().minutes.length, 2);
   assert.equal(parts.releases.newest, "2026.12.17");
-  assert.deepEqual(next.hub.counts(), { hunters: 2, village: 0, halls: [{ hall: 4, hunters: 2 }] });
+  assert.deepEqual(next.hub.counts(), {
+    hunters: 2,
+    village: 0,
+    halls: [{ hall: 4, hunters: 2 }],
+    training: 0,
+  });
   next.pass(1000);
   const po = links[state.hub.conns.findIndex((c) => c.kind === "po")]!;
   next.hub.data(po, pdp(mac(2), 20100, Uint8Array.of(1, 2, 3)));
@@ -695,7 +700,7 @@ test(
     assert.equal(refused, undefined);
     assert.equal(others.filter((s) => s.destroyed).length, 0);
     assert.equal(a.closed + b.closed, 0);
-    assert.deepEqual(await server.status(), { hunters: 2, village: 2, halls: [] });
+    assert.deepEqual(await server.status(), { hunters: 2, village: 2, halls: [], training: 0 });
 
     // One log, whole: each release's lines, and each player's one login.
     const log = (await server.records("log?days=2&format=json")) as unknown as { text: string }[];
@@ -732,7 +737,7 @@ test(
       await server.run();
     }
     const [a, b] = [await player(home.ports, 1), await player(edge.ports, 2)];
-    const both = { hunters: 2, village: 2, halls: [] };
+    const both = { hunters: 2, village: 2, halls: [], training: 0 };
     for (const server of [home, edge])
       await until("both to know both", async () => (await server.status()).hunters === 2);
     assert.deepEqual([await home.status(), await edge.status()], [both, both]);
