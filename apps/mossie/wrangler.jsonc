@@ -38,7 +38,7 @@
   // A namespace_id must be unique on the account.
   "ratelimits": [
     // /link, /unlink, the Link my hunter button and /pings, per Discord user
-    // (417006: 417001 to 417005 are other limiters, or were).
+    // (apps/whetstone/wrangler.jsonc lists them all).
     { "name": "LINK_LIMITER", "namespace_id": "417006", "simple": { "limit": 5, "period": 60 } },
   ],
   // The ad hoc server's backups (src/backups.ts). The bucket has to exist, or a

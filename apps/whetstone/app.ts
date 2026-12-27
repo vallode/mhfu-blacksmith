@@ -759,6 +759,13 @@ function droppable(): void {
  * milestones and Guild Points high. None is for play.
  */
 const params = new URLSearchParams(location.search);
+// Patching took an invite code until December 2026: an old link's leaves the
+// address bar, so it isn't shared again.
+if (params.has("invite")) {
+  const url = new URL(location.href);
+  url.searchParams.delete("invite");
+  history.replaceState(history.state, "", url);
+}
 const testing = {
   poogieTest: params.has("poogie-test"),
   perksBoard: params.has("perks-board"),

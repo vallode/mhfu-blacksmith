@@ -76,11 +76,10 @@ test("the Worker takes the page's events and refuses the rest", async () => {
     post("{}", { "sec-fetch-site": "cross-site" }),
     post("x".repeat(MAX_EVENT_BODY + 1)),
     post("nope"),
-    post('{"event":"invite","detail":"wrong"}'),
   ];
   const got = [];
   for (const request of statuses) got.push((await handleEvent(request, refused)).status);
-  assert.deepEqual(got, [405, 403, 413, 400, 400]);
+  assert.deepEqual(got, [405, 403, 413, 400]);
   assert.equal((await handleEvent(post('{"event":"builder"}'), env(false))).status, 429);
   // No content-length: the read stops at the limit.
   let cancelled = false;

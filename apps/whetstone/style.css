@@ -2130,30 +2130,6 @@ ul.answer {
   }
 }
 
-/* The invite gate card (invite.html). */
-.invite-lead {
-  margin-bottom: 0.6rem;
-}
-
-.invite-form {
-  display: flex;
-  flex-direction: column;
-  gap: 1.2rem;
-  width: 100%;
-  max-width: 58rem;
-  margin-inline: auto;
-  padding-bottom: 1.6rem;
-
-  & .row {
-    align-items: stretch;
-  }
-
-  & .text-input {
-    padding: 0.9rem 1.2rem;
-    font-size: var(--text-sub);
-  }
-}
-
 /* ─── Roadmap page ─────────────────────────────────────────────────────────── */
 
 /* Three columns (roadmap.ts), each in its colour (--kind): its header bar as
