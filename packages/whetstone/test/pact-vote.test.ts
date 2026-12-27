@@ -247,6 +247,54 @@ function begin(d: ReturnType<typeof online>, n = 1) {
 /** The card pacts' penalties, in order, once the window shows. */
 const penalties = (q: Quest) => offers(q.frame()).map((o) => o.penalty);
 
+/** In a PACT's kinds: "a faint fails this quest, so One cart is left out" (pact.c, VOTE_ONE_FAINT). */
+const ONE_FAINT = 0x100;
+
+test("online, One cart is left out where a faint fails the quest, only if every disc in the vote says so", () => {
+  /** Starts a quest that pays `reward`, less `faint` a faint; what it asked. */
+  const start = (d: ReturnType<typeof online>, n: number, reward: number, faint: number) => {
+    d.q.setUpQuest(90000 + n);
+    d.q.cpu.setU16(HEADER + 0x64, 21000 + n);
+    d.q.cpu.setU32(QUEST + 0x14, reward);
+    d.q.cpu.setU32(QUEST + 0x18, faint);
+    d.q.settle();
+    for (let k = 0; k < 4 && d.sent.length === 0; k++) d.q.frame();
+    return d.sent[0]!.kinds;
+  };
+  const dealt = (d: ReturnType<typeof online>, seed: number, kinds: number) => {
+    d.state(Phase.Voting, { seed, kinds });
+    for (let k = 0; k < 3; k++) d.q.frame();
+    return penalties(d.q);
+  };
+  let carts = 0;
+  for (let seed = 1; seed <= 40; seed++) {
+    const one = online();
+    const kinds = start(one, 1, 1000, 1000);
+    assert.ok(kinds & ONE_FAINT, "it says so");
+    const cards = dealt(one, seed * 7919, kinds);
+    assert.equal(cards.length, 3);
+    assert.ok(!cards.some((p) => /^(One cart|Hunted)/.test(p)), cards.join(", "));
+
+    // A release from before it is in the party: the bit is gone, and the cards are what that disc
+    // deals, as on a quest of three faints.
+    const three = online();
+    const plain = start(three, 1, 900, 300);
+    assert.equal(plain, kinds & ~ONE_FAINT);
+    const old = dealt(three, seed * 7919, plain);
+    const mixed = online();
+    start(mixed, 1, 1000, 1000);
+    assert.deepEqual(dealt(mixed, seed * 7919, kinds & ~ONE_FAINT), old, `seed ${seed}`);
+    if (old.some((p) => /^One cart/.test(p))) carts++;
+
+    // One whose reward is down to its last faint as the cards come deals what the others do.
+    const late = online();
+    start(late, 1, 900, 300);
+    late.q.cpu.setU32(QUEST + 0x14, 300);
+    assert.deepEqual(dealt(late, seed * 7919, plain), old, `seed ${seed}, late`);
+  }
+  assert.ok(carts > 0);
+});
+
 test("online, the quest waits for the vote: a PACT for the quest, eligible and fresh, and no window yet", () => {
   const d = online();
   begin(d);

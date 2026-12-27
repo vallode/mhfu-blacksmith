@@ -89,6 +89,10 @@ test("a penalty offered at several tiers is one row with each tier's stars", () 
   assert.equal(cloaked.match(/class="pact-stars"/g)?.length, 3);
 });
 
+test("One cart says it isn't for a quest one faint fails", () => {
+  assert.match(pacts, /<b>One cart<\/b>.*?<td>A quest that allows more than one faint<\/td>/);
+});
+
 test("a penalty or condition the page can't name stops the build", () => {
   const unnamed = structuredClone(tables);
   unnamed.pact.penalties.push({ id: "NEW", name: "", weight: 2, group: 30, needs: [] });
