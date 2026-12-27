@@ -14,7 +14,8 @@
  *   hunter again later, which stamps it anew, can't lose it; accounts that
  *   linked before marks existed get it on the first ask instead, from their
  *   hunters' link times, or as the server starts (server.ts). With no cutoff,
- *   every link is early.
+ *   every link is early. Playtesters who linked late, or not yet, get it from
+ *   the bot's /mark, which knows them by their Discord role (`playtester`).
  * - Hall Regular (2): an account whose linked hunters have spent
  *   HALL_REGULAR_SECONDS between them in the Online Gathering Halls (stats.ts's
  *   hall time). Given on the first ask after that, which is in a hall, as
@@ -133,6 +134,11 @@ export class Marks {
     const { store, earlyTesterUntil } = this.options;
     if (earlyTesterUntil !== undefined && at >= earlyTesterUntil) return;
     if (!store.marks(discordId).includes(EARLY_TESTER)) store.give(discordId, EARLY_TESTER, at);
+  }
+
+  /** The account has the Discord server's Playtester role: Early Tester, whenever it linked. */
+  playtester(discordId: string): void {
+    this.options.store.give(discordId, EARLY_TESTER, this.now());
   }
 
   /** The mark the account shows: the one it chose, if it still has it, else Team, else its lowest; 0 for none. */

@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import { COMMANDS } from "../src/commands.js";
 import { EPHEMERAL, InteractionType, ResponseType, type Interaction } from "../src/discord.js";
 import type { LinkEnv } from "../src/link.js";
-import { MARKS, markInteraction, markMessage, NO_MARK } from "../src/marks.js";
+import { MARKS, markInteraction, markMessage, NO_MARK, PLAYTESTER_ROLE } from "../src/marks.js";
 import { context } from "./helpers.js";
 
 const env = (extra: Partial<LinkEnv> = {}): LinkEnv => ({ ADHOC_API_SECRET: "s3cret", ...extra });
@@ -89,7 +89,7 @@ describe("/mark", () => {
       data: { flags: EPHEMERAL },
     });
     assert.deepEqual(sent, [{ discordId: "42" }]);
-    assert.match(edited, /\*\*Early Tester\*\*: linked a hunter .* \(shown\)/);
+    assert.match(edited, /\*\*Early Tester\*\*: played Whetstone .* \(shown\)/);
     assert.match(edited, /show:/);
   });
 
@@ -110,6 +110,19 @@ describe("/mark", () => {
     }));
     assert.deepEqual(none.sent, [{ discordId: "42", show: 0 }]);
     assert.match(none.edited, /weapon icon/);
+  });
+
+  it("tells the server who has the Playtester role, and only them", async () => {
+    const answer = () => ({ linked: true, marks: [1], shown: 1 });
+    const withRoles = (roles: string[], show?: string): Interaction => {
+      const c = command(show);
+      return { ...c, member: { ...c.member!, roles } };
+    };
+    const tester = await run(withRoles(["7", PLAYTESTER_ROLE]), answer);
+    assert.deepEqual(tester.sent, [{ discordId: "42", playtester: true }]);
+    const picks = await run(withRoles([PLAYTESTER_ROLE], "1"), answer);
+    assert.deepEqual(picks.sent, [{ discordId: "42", show: 1, playtester: true }]);
+    assert.deepEqual((await run(withRoles(["7"]), answer)).sent, [{ discordId: "42" }]);
   });
 
   it("a server that isn't answering is said so", async () => {
