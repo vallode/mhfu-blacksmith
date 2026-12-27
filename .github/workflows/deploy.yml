@@ -1,5 +1,5 @@
 # Deploys the sites and Mossie to Cloudflare, and the ad hoc server to its
-# machine.
+# machines.
 #
 # - On demand: Actions > Deploy > Run workflow, picking the branch in "Use
 #   workflow from" and what to deploy. "all" is the sites and Mossie.
@@ -48,18 +48,19 @@
 #
 # The ad hoc server
 #
-# The ad hoc server (apps/adhoc-server) runs on a Hetzner CX33, from main only.
-# Its job tests and bundles the server into one file (dist/server.mjs) and
-# sends it over SSH to the deploy user, whose key can only run
-# deploy/receive.sh: it switches to the new release, reloads the service and
-# checks it answers, switching back if not. Players stay connected: the old
-# release hands them to the new one (the app's README, "Nobody is dropped").
+# The ad hoc server (apps/adhoc-server) runs on two Hetzner machines, from main
+# only. One job tests and bundles the server into one file (dist/server.mjs);
+# then a job per machine sends it over SSH to the machine's deploy user, whose
+# key can only run deploy/receive.sh: it switches to the new release, reloads
+# the service and checks it answers, switching back if not. Players stay
+# connected: the old release hands them to the new one (the app's README,
+# "Nobody is dropped").
 #
-# The machine is set up once with apps/adhoc-server/deploy/setup.sh (see the
-# app's README, "Deploy"). The job runs in the adhoc-server environment, which
-# only main may use, with its secrets:
+# Each machine is set up once with apps/adhoc-server/deploy/setup.sh (see the
+# app's README, "Deploy"). Its job runs in its own environment, named in
+# `server` below, which only main may use, with its secrets:
 # - ADHOC_SERVER_HOST: the machine's host name or IP.
-# - ADHOC_SERVER_SSH_KEY: the deploy key's private half.
+# - ADHOC_SERVER_SSH_KEY: the deploy key's private half, a key per machine.
 # - ADHOC_SERVER_HOST_KEY: the machine's SSH host key ("ssh-ed25519 AAAA..."),
 #   which setup.sh prints, so the job can't be talked to by another machine.
 name: Deploy
@@ -280,10 +281,9 @@ jobs:
           set -o pipefail
           pnpm --filter mossie register | tee -a "$GITHUB_STEP_SUMMARY"
 
-  adhoc-server:
+  adhoc-server-build:
     if: github.event_name == 'push' || inputs.site == 'adhoc-server'
     runs-on: ubuntu-latest
-    environment: adhoc-server
     timeout-minutes: 15
     steps:
       - name: Check the branch
@@ -312,15 +312,39 @@ jobs:
           pnpm --filter adhoc-server test
           pnpm --filter adhoc-server build
 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: adhoc-server
+          path: apps/adhoc-server/dist/server.mjs
+          if-no-files-found: error
+          retention-days: 7
+
+  adhoc-server:
+    needs: adhoc-server-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      # A machine that fails leaves the others' deploys alone.
+      fail-fast: false
+      matrix:
+        # adhoc-server: the CX33 in Falkenstein. adhoc-server-sg: Singapore.
+        server: [adhoc-server, adhoc-server-sg]
+    environment: ${{ matrix.server }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: adhoc-server
+
       - name: Send the release
         env:
+          SERVER: ${{ matrix.server }}
           HOST: ${{ secrets.ADHOC_SERVER_HOST }}
           SSH_KEY: ${{ secrets.ADHOC_SERVER_SSH_KEY }}
           HOST_KEY: ${{ secrets.ADHOC_SERVER_HOST_KEY }}
         run: |
           for name in HOST SSH_KEY HOST_KEY; do
             if [ -z "${!name}" ]; then
-              echo "::error::The adhoc-server environment's ADHOC_SERVER_$name secret isn't set."
+              echo "::error::The $SERVER environment's ADHOC_SERVER_$name secret isn't set."
               exit 1
             fi
           done
@@ -331,6 +355,6 @@ jobs:
           printf '%s %s\n' "$HOST" "$HOST_KEY" > "$dir/known_hosts"
           ssh -i "$dir/key" -o IdentitiesOnly=yes -o UserKnownHostsFile="$dir/known_hosts" \
             -o StrictHostKeyChecking=yes -o ConnectTimeout=20 -o BatchMode=yes \
-            "deploy@$HOST" "release $GITHUB_SHA" < apps/adhoc-server/dist/server.mjs
+            "deploy@$HOST" "release $GITHUB_SHA" < server.mjs
           rm -rf "$dir"
-          echo "Deployed the ad hoc server at $GITHUB_SHA to $HOST" >> "$GITHUB_STEP_SUMMARY"
+          echo "Deployed the ad hoc server at $GITHUB_SHA to $SERVER" >> "$GITHUB_STEP_SUMMARY"
