@@ -142,8 +142,8 @@ const masthead = readFileSync(path.join(web, "masthead.html"), "utf8");
 const withoutComment = (partial) => partial.replace(/^<!--[\s\S]*?-->\s*/, "");
 
 /**
- * The pages: the about page, the FAQ, the pacts and perks, the patch notes, the roadmap, the builder, and the invite gate the
- * Worker serves in place of the builder until a visitor unlocks it. Each gets
+ * The pages: the about page, the FAQ, the pacts and perks, the patch
+ * notes, the roadmap and the builder. Each gets
  * head.html and masthead.html in place of its <!--HEAD--> and <!--MASTHEAD-->,
  * and its own link in the masthead marked as the current page. They sit side
  * by side in dist/ so the relative paths (images/, worker.js) hold.
@@ -156,7 +156,6 @@ const pages = {
   "patch-notes.html": "patch-notes.html",
   "roadmap.html": "roadmap.html",
   "build.html": "build.html",
-  "invite.html": "build.html",
 };
 /**
  * What's written out at build time, by source page: each mark it must have
@@ -245,16 +244,8 @@ for (const [page, href, version, card = socialCard] of [
   const link = `<a href="${href}">`;
   if (!masthead.includes(link)) throw new Error(`masthead.html has no link to ${page}`);
   let pageHead = withoutComment(head);
-  if (page === "invite.html") {
-    // The invite page runs no script and posts its form to the Worker (/invite).
-    pageHead = pageHead
-      // Only the analytics beacon, none of the site's own scripts.
-      .replace("script-src 'self' ", "script-src ")
-      .replace("worker-src 'self'", "worker-src 'none'")
-      .replace("form-action 'none'", "form-action 'self'");
-  }
-  // The invite gate and previews stay out of search; the about page and FAQ are what to find.
-  if (page === "invite.html" || page === "build.html" || !production) {
+  // Previews stay out of search.
+  if (!production) {
     pageHead += '\n<meta name="robots" content="noindex" />';
   }
   let html = source;
@@ -345,17 +336,18 @@ for (const locale of LOCALES) {
   }
 }
 copyFileSync(path.join(web, "LICENSE"), path.join(dist, "LICENSE.txt"));
-// What crawlers may fetch: the about page, FAQ, pacts, perks, patch notes and roadmap. The builder sits behind the invite gate.
+// What crawlers may fetch: everything in production, nothing in a preview.
 writeFileSync(
   path.join(dist, "robots.txt"),
   production
-    ? `User-agent: *\nAllow: /\nDisallow: /build\nDisallow: /invite\n\nSitemap: ${siteUrl}/sitemap.xml\n`
+    ? `User-agent: *\nAllow: /\n\nSitemap: ${siteUrl}/sitemap.xml\n`
     : "User-agent: *\nDisallow: /\n",
 );
 writeFileSync(
   path.join(dist, "sitemap.xml"),
   `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[
     "/",
+    "/build",
     "/faq",
     "/pacts",
     "/perks",

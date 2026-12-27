@@ -31,8 +31,8 @@
   // (approximate): there is a card for every share code, so without it a
   // script could keep the Worker rendering. Cached cards don't count. Link
   // previewers share addresses, hence the headroom. The namespace_id must be
-  // unique on the account (417001 to 417003 are the other Workers',
-  // 417005 the previews' below).
+  // unique on the account (apps/whetstone/wrangler.jsonc lists them all;
+  // 417005 is the previews' below).
   "ratelimits": [
     { "name": "CARD_LIMITER", "namespace_id": "417004", "simple": { "limit": 30, "period": 60 } },
   ],

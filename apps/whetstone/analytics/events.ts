@@ -1,6 +1,6 @@
 /**
  * What the builder counts, shared by the page (client.ts), the Worker that
- * stores it (worker.ts, collect.ts, ../invite/gate.ts) and the report
+ * stores it (worker.ts, collect.ts) and the report
  * (report.mts). Page views are Cloudflare Web Analytics' job; these are how
  * patching goes.
  *
@@ -12,14 +12,14 @@
  *
  * Nothing here comes from the user's files: a disc is described only by what
  * the check tells the page (its ID, region and the Whetstone that made it)
- * and its size. No file names, and no invite codes.
+ * and its size. No file names.
  */
 
 /** Where the page sends events: next to it, so `e` from `/build` is `/e`. */
 export const EVENT_PATH = "/e";
 
 export const EVENTS = [
-  /** The builder loaded, so the visitor is past the invite gate. */
+  /** The builder loaded. */
   "builder",
   /** A builder step was shown for the first time this visit. `detail` = step id. */
   "step",
@@ -37,16 +37,11 @@ export const EVENTS = [
   "download",
   /** An uncaught error on the page or in its worker. `error`, `detail` = where. */
   "js_error",
-  /** Sent by the Worker, not the page: the invite gate. `detail` = InviteOutcome. */
-  "invite",
 ] as const;
 export type EventName = (typeof EVENTS)[number];
 
 /** What the disc check said: a disc that can be patched (new, update), or why it can't. */
 export type DiscOutcome = "new" | "update" | "unsupported" | "newer" | "cant-undo" | "old-patch";
-
-export type InviteOutcome =
-  "shown" | "unlocked-form" | "unlocked-link" | "wrong" | "limited" | "closed";
 
 export const BLOBS = [
   "event",

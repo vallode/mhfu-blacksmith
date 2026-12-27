@@ -1,5 +1,5 @@
 /**
- * Prints how patching is going: the invite gate, the builder's funnel, discs,
+ * Prints how patching is going: the builder's funnel, discs,
  * run times and failures, from the whetstone_events Analytics Engine dataset
  * (worker.ts writes it) over Cloudflare's SQL API.
  *
@@ -81,12 +81,6 @@ async function table(title: string, query: () => Promise<Row[]>): Promise<void> 
 }
 
 console.log(`Whetstone patching, the last ${days} days on ${args.host}`);
-
-await table("Invite gate", () =>
-  sql(
-    `SELECT ${c("detail")} AS outcome, ${n} AS times ${from(["invite"])} GROUP BY outcome ORDER BY times DESC`,
-  ),
-);
 
 await table("Funnel (sessions)", async () => {
   const stages: [string, EventName, string?][] = [

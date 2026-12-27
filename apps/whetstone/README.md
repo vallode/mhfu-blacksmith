@@ -62,62 +62,37 @@ set (for a build served elsewhere, such as a preview),
 `https://whetstone.vallode.com` otherwise.
 
 `.claude/launch.json`'s `whetstone` entry builds and serves `dist/` on
-port 3460 (static, no invite gate); `whetstone-worker` runs the Cloudflare
+port 3460 (static, no Worker); `whetstone-worker` runs the Cloudflare
 Worker on port 3461. `dist/` is a plain static site: host it anywhere. On
 Cloudflare, it's deployed as a Worker configured by `wrangler.jsonc` here
-(see `docs/deploying.md` for how deploys run). About (`index.html`) and FAQ
-(`faq.html`) are served as free static assets; the Worker script
-(`invite/worker.ts`) only runs for the builder (`build.html`), its scripts
-(`app.js`, `worker.js` and their source maps) and `/invite`.
+(see `docs/deploying.md` for how deploys run). Every page and script is
+a free static asset; the Worker script (`cloudflare/worker.ts`) only runs for
+the online count (`/online.json`), the builder's events (`/e`) and addresses
+no asset answers.
 Response headers for static assets are in `_headers`, which `build.mjs`
 copies into `dist/`. `head.html` sets every page's Content-Security-Policy:
-the builder loads only its own scripts, styles and images; the invite page
-(`invite.html`) runs none of them and only posts its form to `/invite`. The
-one exception on every page is Cloudflare Web Analytics, whose beacon
-Cloudflare injects as it serves the page: the policy lets it load and report,
+a page loads only the site's own scripts, styles and images. The one
+exception on every page is Cloudflare Web Analytics, whose beacon Cloudflare
+injects as it serves the page: the policy lets it load and report,
 and nothing else.
 
 ## Analytics
 
 Cloudflare Web Analytics counts page views. How patching goes is counted by
 the app itself: the builder sends events (disc checked, patching started,
-finished or failed, downloads, errors) to `/e`, and the invite gate counts
-what it did. The Worker writes them to the `whetstone_events` [Workers
+finished or failed, downloads, errors) to `/e`. The Worker
+writes them to the `whetstone_events` [Workers
 Analytics Engine](https://developers.cloudflare.com/analytics/analytics-engine/)
 dataset, which keeps them for three months. `analytics/events.ts` lists the
-events and their columns. No cookies, file names, invite codes or IP
-addresses are kept. Read them back with a token that has Account Analytics:
+events and their columns. No cookies, file names or IP addresses
+are kept. Read them back with a token that has Account Analytics:
 Read:
 
 ```sh
 CLOUDFLARE_ACCOUNT_ID=… CLOUDFLARE_API_TOKEN=… pnpm --filter whetstone-web analytics --days 7
 ```
 
-## Invite gate
-
-Patching is gated behind an invite code on Cloudflare so About and FAQ can
-be shared publicly while keeping the builder and patcher scripts private:
-
-- Set the `INVITE_CODES` Worker secret with one or more codes (comma- or
-  newline-separated, matched case-insensitively):
-  `pnpx wrangler@4.152.0 secret put INVITE_CODES --cwd apps/whetstone`
-  (or in the Cloudflare dashboard under the `mhfu-whetstone` Worker's
-  Settings > Variables and Secrets). If `INVITE_CODES` is unset, the gate
-  fails closed.
-- Share either a code (entered at `/build`) or a direct link
-  (`https://whetstone.vallode.com/build?invite=CODE`, which unlocks and
-  strips `?invite=` from the address bar).
-- Unlocking sets an `HttpOnly` cookie (`whetstone_invite`, 30 days) signed
-  with a key derived from that specific invite code. Removing a code from
-  `INVITE_CODES` immediately invalidates every session unlocked with it,
-  without affecting other codes. Set optional `INVITE_SECRET` to rotate all
-  sessions at once.
-- To open patching publicly without redeploying, set `INVITE_OPEN=true` on
-  the Worker. For local Worker testing, put `INVITE_CODES=TEST-CODE` in
-  `apps/whetstone/.dev.vars` (gitignored) and run the `whetstone-worker`
-  launch configuration.
-
-How it works:
+## How it works
 
 - Whetstone runs in a worker (`worker.ts`), which reads the ISO with
   `FileReaderSync`, so the shared code's synchronous reads work unchanged,

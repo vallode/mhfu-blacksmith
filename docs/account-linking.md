@@ -87,8 +87,8 @@ Nothing here needs the linking work, so this can go out first.
 - **Redirect:** add `apps/whetstone/_redirects` with
   `/link https://discord.gg/jqZZsDK4mz 302`. Copy it into `dist/` in
   `build.mjs` beside `_headers` (line 270). `/link` isn't in
-  `run_worker_first`, so the static assets serve it without the invite gate's
-  Worker running. Don't use `/invite`: that's the builder's invite gate.
+  `run_worker_first`, so the static assets serve it without the Worker
+  running. Don't use `/invite`: old builder links go there.
 - **Whetstone site:** a "Play online" section on the patcher page after the
   download step: PPSSPP's relay setup (from `apps/adhoc-server/README.md`),
   the Discord link, and a live "N hunters online now" from `/status`. `/status`

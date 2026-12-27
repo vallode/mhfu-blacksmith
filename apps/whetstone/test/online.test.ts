@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { handleOnline, huntersIn } from "../invite/online.js";
+import { handleOnline, huntersIn } from "../cloudflare/online.js";
 
 /** A Cache that holds what it's given, keyed by URL. */
 function memoryCache() {
