@@ -121,6 +121,58 @@ test("Second Wind: the jackpot outlasts the first faint, but not its speed bonus
   assert.equal(again.cpu.u32(QUEST + 0x14), 900, "the second faint loses it");
 });
 
+/** What the pact tells the server's log (rf.h, rf_pact_said), read. */
+function saidOf(q: Quest) {
+  const v = q.cpu.call(q.symbol("rf_pact_said"), []) >>> 0;
+  return {
+    taken: v & 7,
+    holding: (v >>> 8) & 7,
+    paid: (v >>> 16) & 7,
+    lost: (v >>> 24) & 3,
+    wind: v >>> 31 === 1,
+  };
+}
+
+test("the server's log hears a jackpot's faint, Second Wind, and what was put in the rewards", () => {
+  const start = () => {
+    const { q } = questOffering(glass, 1, "hunt", perked(PERK.wind | PERK.fate));
+    assert.equal(saidOf(q).taken, 0, "nothing before the seal");
+    take(q, glass);
+    return q;
+  };
+  const faint = (q: Quest) => {
+    q.cpu.setU16(HUNTER + 0x2e4, 0);
+    q.frame();
+    q.cpu.setU16(HUNTER + 0x2e4, 1);
+    q.frame();
+  };
+  const jackpotOnly = { taken: 4, holding: 4, paid: 0, lost: 0, wind: false };
+  const q = start();
+  assert.deepEqual(saidOf(q), jackpotOnly);
+  // Its cards, as the server reads them: the jackpot's item (204) and how many, and its zenny.
+  const CARDS = 0x09a12300;
+  q.cpu.call(q.symbol("rf_pact_cards_said"), [CARDS]);
+  assert.deepEqual([q.cpu.u8(CARDS + 25), q.cpu.u8(CARDS + 26)], [4, 0xff], "a jackpot, an item");
+  assert.equal(q.cpu.u16(CARDS + 28), 204);
+  assert.equal(q.cpu.u32(CARDS + 32), 8000);
+  const promised = q.cpu.u8(CARDS + 27);
+  faint(q);
+  assert.deepEqual(saidOf(q), { ...jackpotOnly, wind: true });
+  q.cpu.setU8(QUEST, 1);
+  q.frame();
+  q.complete();
+  assert.deepEqual(saidOf(q), { ...jackpotOnly, wind: true, paid: 4 });
+  assert.equal(q.cpu.u16(REWARD_BOX + 2), promised, "as many as the card said");
+
+  const lost = start();
+  faint(lost);
+  faint(lost);
+  lost.cpu.setU8(QUEST, 1);
+  lost.frame();
+  lost.complete();
+  assert.deepEqual(saidOf(lost), { ...jackpotOnly, wind: true, lost: 1 });
+});
+
 test("Heavy Haul: an item pact and a jackpot give one more", () => {
   const q = perked(PERK.haul);
   const seen = new Set<string>();
@@ -770,6 +822,7 @@ test("Unseen fails the quest once a large monster is engaged with the hunter", (
   const lines = q.frame();
   assert.equal(q.cpu.u32(QUEST + 0x10), 1);
   assert.ok(lines.some((l) => /You were noticed/.test(l)));
+  assert.equal((q.cpu.call(q.symbol("rf_pact_said"), []) >>> 29) & 1, 1, "the server's log hears");
 });
 
 const FRENZY_RAGE = HEADER + 0x700;

@@ -115,6 +115,7 @@ import {
 import { EventQuests, questDirReader } from "./events.js";
 import { DEFAULT_RELEASES_URL, RELEASES_EVERY_MS, Releases, releasesReader } from "./releases.js";
 import { Pacts } from "./pacts.js";
+import { QuestLog } from "./quest-log.js";
 import { Souls } from "./souls.js";
 import { Live } from "./live.js";
 import { type Level, LogBook } from "./logbook.js";
@@ -522,6 +523,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
   }
   const pacts = new Pacts();
   const souls = new Souls();
+  const quests = new QuestLog({ log });
   const { linked } = options;
   let historyError = "";
   const onHistoryError = (error: unknown) => {
@@ -567,6 +569,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     releases: releases ?? options.releases,
     pacts,
     souls,
+    quests,
     days: kept?.days,
   });
   const live = store && new Live(store, () => hub.linkedOnline());
@@ -997,6 +1000,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     sweepTimer = setInterval(() => {
       hub.sweep();
       pacts.sweep();
+      quests.sweep();
       kept?.days.tick(hub.online());
     }, 1000);
     sweepTimer.unref();
@@ -1041,6 +1045,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
   const parts: Parts = {
     pacts,
     souls,
+    quests,
     linker,
     tracker,
     monitor,

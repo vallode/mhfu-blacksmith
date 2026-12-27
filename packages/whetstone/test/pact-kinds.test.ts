@@ -176,6 +176,12 @@ test("Quota: each gather counts and shows; short of it when the quest ends, no p
   assert.ok(q.frame().includes("Quota missed: no pay"));
   assert.ok(pays >= 900, "the quest paid");
   assert.equal(q.cpu.u32(QUEST + 0x14), 0);
+  const said = q.cpu.call(q.symbol("rf_pact_said"), []) >>> 0;
+  assert.deepEqual(
+    [(said >>> 8) & 7, (said >>> 24) & 3],
+    [0, 3],
+    "the server's log: none held, no pay",
+  );
   q.complete();
   const box = [...Array(32).keys()].map((k) => q.cpu.u16(REWARD_BOX + k * 4)).filter(Boolean);
   assert.deepEqual(box, [], list.find(penalty(/^Quota/))!.reward + " isn't paid");

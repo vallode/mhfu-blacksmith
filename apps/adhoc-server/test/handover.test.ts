@@ -31,6 +31,7 @@ import { BEACON_BSSID, HUB_MAC } from "../src/protocol.js";
 import { Records } from "../src/records.js";
 import { Releases } from "../src/releases.js";
 import { LogBook } from "../src/logbook.js";
+import { QuestLog } from "../src/quest-log.js";
 import { SOUL, SOUL_SIZE, SOUL_VERSION, Souls } from "../src/souls.js";
 import { StatsStore, Tracker } from "../src/stats.js";
 import { until } from "./until.js";
@@ -393,6 +394,7 @@ test("this release goes on from the state of the first of its version", (t) => {
     ({
       pacts: world.pacts,
       souls: world.souls,
+      quests: new QuestLog(),
       linker: new Linker({ store: new MemoryStore(), now: () => world.now }),
       tracker: new Tracker(stats, () => world.now),
       monitor: new Monitor({

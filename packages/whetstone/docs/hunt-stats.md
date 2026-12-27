@@ -256,3 +256,15 @@ the last counter (elites), so each disc says that too and takes both.
 they show no one from 2026.12.22 or before, and one more counter would hide newer
 discs from them. Releases to 2026.12.22 don't take `HSC1` either: such a
 hunter's column has none of their damage to large monsters another disc runs.
+
+### What the server's log hears
+
+The ad hoc server reads each disc's `HST2` too, for its log only: a line a
+faint, and the totals once the quest is over. What those don't say goes to it
+alone in a `REPORT`, a link packet to the beacon once a second and at once when it
+changes, but a quest's first only after its first `HST2` (`tell_server`; `apps/adhoc-server/src/quest-log.ts` has the layout):
+how the quest ended and why it failed, the clock and zenny, the weapon, the
+monsters hunted, and the hunter's [pacts](pact.md): the cards taken, what
+each pays them, which still hold, what lost the jackpot and whether an item
+was put in the rewards (`rf_pact_said`, `blob/pact-share.c`). It's sent online
+only, whether or not Share Hunt Stats is on, and never reaches the leaderboards.

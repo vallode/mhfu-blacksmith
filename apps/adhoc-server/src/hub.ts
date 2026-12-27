@@ -111,6 +111,7 @@ import { MARKS_ASK_GAP_MS, askedMacs, isMarksAsk, macHex, type Marks } from "./m
 import { EVENTS_PER_SECOND, isEventsPacket, type EventQuests } from "./events.js";
 import { isReleaseAsk, type Releases } from "./releases.js";
 import { isPact, readPact, type Pacts } from "./pacts.js";
+import { isQuestPacket, type QuestLog } from "./quest-log.js";
 import { isSoul, readSoul, type Souls } from "./souls.js";
 import { PINGS_PER_SECOND, isPing, pingsPacket, readPing, toldNow, type Told } from "./signal.js";
 import { STAND_IN_NICKNAME, untagged, vouched, type Names } from "./names.js";
@@ -230,6 +231,8 @@ export interface HubOptions {
   events?: EventQuests;
   /** Tells a disc that asks when a newer Whetstone is out (releases.ts); off when undefined. */
   releases?: Releases;
+  /** Logs how each hunter's online quest goes and ends (quest-log.ts); not when undefined. */
+  quests?: QuestLog;
   /** Runs the Hunter's Pact votes of online quests (pacts.ts); none when undefined. */
   pacts?: Pacts;
   /**
@@ -1425,6 +1428,10 @@ export class Hub {
     const group = conn.group;
     if (!group) return;
     group.members.delete(conn);
+    // Not by an older login on its MAC, nor as the link to its server is lost, where it plays on.
+    const cutOff = conn.server !== undefined && !this.peers.has(conn.server);
+    if (group.hall >= 0 && this.users.get(conn.mac!) === conn && !cutOff)
+      this.options.quests?.end(conn.mac!);
     conn.group = undefined;
     conn.hallState = 0;
     conn.hallTaker = undefined;
@@ -1776,7 +1783,15 @@ export class Hub {
     else if (this.options.releases && isReleaseAsk(payload)) this.release(conn, dport, payload);
     else if (isPact(payload)) this.pact(conn, dport, payload);
     else if (isSoul(payload)) this.soul(conn, dport, payload);
+    else if (isQuestPacket(payload)) this.quest(conn, payload);
     else if (this.options.linker) this.link(conn, dport, payload);
+  }
+
+  /** What a disc in a hall says of its quest (quest-log.ts): only for the log. */
+  private quest(conn: Conn, payload: Uint8Array): void {
+    const ctl = conn.mac === undefined ? undefined : this.users.get(conn.mac);
+    if (!ctl?.group || ctl.group.hall < 0 || !speaksFor(conn, ctl)) return;
+    this.options.quests?.packet(ctl.mac!, who(ctl), ctl.group.text, payload);
   }
 
   /** ALIVE_PACKET back to a disc's PDP socket, from the hub on the port it sent to, if due. */

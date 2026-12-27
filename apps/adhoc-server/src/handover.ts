@@ -53,6 +53,7 @@ import type { PeersState } from "./peers.js";
 import type { RecordsState } from "./records.js";
 import type { ReleasesState } from "./releases.js";
 import type { ServersState } from "./servers.js";
+import type { QuestLogState } from "./quest-log.js";
 import type { SoulsState } from "./souls.js";
 import type { TrackerState } from "./stats.js";
 
@@ -78,6 +79,7 @@ export function canRead(version: unknown): boolean {
 export interface PartStates {
   pacts: PactsState;
   souls: SoulsState;
+  quests: QuestLogState;
   linker: LinkerState;
   tracker: TrackerState;
   monitor: MonitorState;

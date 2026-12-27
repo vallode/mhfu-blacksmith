@@ -753,6 +753,20 @@ __attribute__((weak)) void rf_vote_cast(u32 votes);
 __attribute__((weak)) void rf_vote_deal(const struct rf_vote_card *cards);
 __attribute__((weak)) void rf_vote_end(void);
 /*
+ * What this hunter's pacts are doing, for the server's log (pact-share.c; hunt-stats.c sends it):
+ * the cards taken (bits 0-2), those that still hold (8-10), and those whose item or piece was put in
+ * the rewards (16-18); then what lost the jackpot (24-25, RF_JACKPOT_LOST_*), and RF_PACT_SAID_*.
+ * 0 with no pacts sealed, but for the vote lost. rf_pact_cards_said gives what its own cards pay, and returns its Guild
+ * perks owned (bit RF_PACT_*).
+ */
+enum { RF_JACKPOT_LOST_FAINT = 1, RF_JACKPOT_LOST_BOUNCE, RF_JACKPOT_LOST_UNPAID };
+#define RF_PACT_SAID_LOST 24
+#define RF_PACT_SAID_FAILED (1u << 29)  /* a pact failed the quest (run_out) */
+#define RF_PACT_SAID_NO_VOTE (1u << 30) /* the vote was lost: no pacts */
+#define RF_PACT_SAID_WIND (1u << 31)    /* Second Wind kept the jackpot */
+__attribute__((weak)) u32 rf_pact_said(void);
+__attribute__((weak)) u32 rf_pact_cards_said(struct rf_vote_card *cards);
+/*
  * Soullink on an online quest (pact-vote.c, with the vote): the hunters on it
  * share one health, which the server keeps (apps/adhoc-server/src/souls.ts).
  * rf_soul_begin starts this hunter's part, for the vote's seed (the same on
@@ -1010,6 +1024,8 @@ __attribute__((weak)) void rf_reward_tag(u32 slot, u8 category);
 __attribute__((weak)) void rf_reward_elite_draws(u32 draws);
 /* As rf_reward_elite_draws, for the draws the Hunter's Pact added (pact.c): tagged Pact. */
 __attribute__((weak)) void rf_reward_pact_draws(u32 draws);
+/* elite.c: the pact took `n` draws back out of the main table, from its `at`th on. */
+__attribute__((weak)) void rf_elite_undrawn(u32 at, u32 n);
 /* The hunter slept in the House's bed (stay-in-bed.c): elites roll anew (elite.c). */
 __attribute__((weak)) void rf_elite_rested(void);
 /* Resting rolled the village too (house.bedCycle): the Hunter's Pact draws new offers (pact.c). */
