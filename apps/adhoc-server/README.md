@@ -169,6 +169,8 @@ can stand in for them. On top:
   segments sent again. They come from `ss -ti` on the control and relay
   ports, as neither PPSSPP nor the protocol answers anything the server
   could time. Without `ss` (macOS) a hunter online is listed without them.
+  For a hunter on another of the [linked servers](#linked-servers), the home
+  asks that server, and lists it without them if there's no answer in 3 s.
 - **Hunter marks** (with `LINK_SECRET`; `src/marks.ts`). A Discord account
   earns marks, small icons Whetstone draws on its hunters' name tags in the
   Online Gathering Hall in place of the weapon icon, and in the village

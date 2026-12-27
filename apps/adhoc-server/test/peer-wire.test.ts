@@ -82,6 +82,12 @@ const messages: PeerMessage[] = [
   },
   { t: "hunting", on: 1, id: 7, mac: "02:00:00:00:00:01", for: 200 },
   { t: "told", on: 1, id: 7, mac: "02:00:00:00:00:01", ms: 174 },
+  { t: "measure", mac: "02:00:00:00:00:01" },
+  {
+    t: "measured",
+    mac: "02:00:00:00:00:01",
+    figures: { ms: 30.5, jitterMs: 2, lowMs: 28, resent: 0.01 },
+  },
   { t: "hunter", id: 7, hunter },
   { t: "proven", id: 7 },
   { t: "chat", id: 7, text: utf8("こんにちは") },
@@ -183,6 +189,7 @@ test("optional fields left undefined are absent after a round trip", () => {
       },
       ["name", "state", "taker"],
     ],
+    [{ t: "measured", mac: "02:00:00:00:00:01", figures: undefined }, ["figures"]],
     [{ t: "hunter", id: 4, hunter: undefined }, ["hunter"]],
     [{ t: "proven", id: 4, hunter: undefined }, ["hunter"]],
     [

@@ -853,6 +853,7 @@ test("figures cross a link, not to a release from before them, and are never kep
   r.s0.session.sendFigures(figures); // no hello yet
   r.drain();
   assert.equal(r.s0.session.readsFigures, true);
+  assert.equal(r.s0.session.takes("measure"), true);
   r.s0.session.sendFigures(figures);
   r.drain();
   assert.deepEqual(got, [{ cpu: 0.5 }]);
@@ -869,6 +870,7 @@ test("figures cross a link, not to a release from before them, and are never kep
   old.feed(0, helloFrame());
   assert.equal(old.s0.session.isLive, true);
   assert.equal(old.s0.session.readsFigures, false);
+  assert.equal(old.s0.session.takes("measure"), false);
   const before = old.connection!.ends[0].sent.length;
   old.s0.session.sendFigures(figures);
   assert.equal(old.connection!.ends[0].sent.length, before);
