@@ -237,6 +237,20 @@ static void count_gathers(u32 took) {
   else if (gathers < quota) toast(TOAST_COUNT, 0, TALLY_FRAMES);
 }
 
+/* `n` of the quest rewards the pacts added taken back, before the roll; at most those there are. */
+static void undraw(u32 n) {
+  if (arena_draws) {
+    arena_draws = (u8)(arena_draws > n ? arena_draws - n : 0);
+    return;
+  }
+  if (n > draws_added) n = draws_added;
+  if (!n || !rewards_main) return;
+  draws_added = (u8)(draws_added - n);
+  rewards_main[REWARDS_DRAWS] = (u8)(rewards_main[REWARDS_DRAWS] - n);
+  if (rf_reward_pact_draws) rf_reward_pact_draws(((1u << draws_added) - 1) << draws_before);
+  if (rf_elite_undrawn) rf_elite_undrawn(draws_before + draws_added, n);
+}
+
 /*
  * No pay: neither the quest's zenny nor any pact's reward, and no marks.
  * The toast `why` says which pact took it.
@@ -244,9 +258,10 @@ static void count_gathers(u32 took) {
 static void no_pay(u8 *q, u32 why) {
   *(s32 *)(q + HUD_QUEST + QUEST_REWARD) = 0;
   *(s32 *)(q + HUD_QUEST + QUEST_PENALTY) = 0;
+  undraw(MAX_DRAWS);
   paying = 0;
   sealed = 0;
-  jackpot_lost = 1;
+  jackpot_lost = RF_JACKPOT_LOST_UNPAID;
   toast(why, 0, 0xff);
 }
 
@@ -647,6 +662,7 @@ static void seal(u8 *q) {
     u32 n = before + draws;
     if (n > MAX_DRAWS) n = MAX_DRAWS;
     main[REWARDS_DRAWS] = (u8)n;
+    draws_added = (u8)(n > before ? n - before : 0);
     /* The draws added are the table's next: the reward screen tags them Pact. */
     if (rf_reward_pact_draws && n > before) rf_reward_pact_draws((1u << n) - (1u << before));
   }
@@ -679,13 +695,7 @@ static void soul_unpay(u8 *q) {
     reward_seen = *reward;
     if (rf_perks_zenny_cut) rf_perks_zenny_cut(paid - *reward, cost - *penalty);
   }
-  if (soul_draws && arena_draws) {
-    arena_draws = (u8)(arena_draws - soul_draws);
-  } else if (soul_draws && rewards_main) {
-    const u32 n = rewards_main[REWARDS_DRAWS], to = n > draws_before + soul_draws ? n - soul_draws : draws_before;
-    rewards_main[REWARDS_DRAWS] = (u8)to;
-    if (rf_reward_pact_draws) rf_reward_pact_draws((1u << to) - (1u << draws_before));
-  }
+  undraw(soul_draws);
   soul_zenny = 0;
   soul_draws = 0;
 }
@@ -758,6 +768,7 @@ static void rewards(u8 *arg) {
         box[0] = e->id;
         box[1] = (u16)(offer[k].reward == R_JACKPOT ? jackpot_amount(&offer[k], e) : item_amount(&offer[k], e));
         if (rf_reward_tag) rf_reward_tag(s, RF_REWARD_PACT);
+        paid |= (u8)(1u << k);
         break;
       }
     } else {
@@ -769,6 +780,7 @@ static void rewards(u8 *arg) {
       box[1] = e->type;
       box[2] = (u8)e->id;
       box[3] = (u8)(e->id >> 8);
+      paid |= (u8)(1u << k);
     }
   }
   paying = 0;
@@ -782,9 +794,9 @@ static void rewards(u8 *arg) {
  * has taken so far (the reward's drops), so a cart doesn't cost the
  * jackpot's share of it too.
  */
-static void lose_jackpot(u8 *q) {
+static void lose_jackpot(u8 *q, u32 why) {
   if (!jackpot || jackpot_lost) return;
-  jackpot_lost = 1;
+  jackpot_lost = (u8)why;
   for (u32 k = 0; k < OFFERS; k++) {
     if (offer[k].reward == R_JACKPOT) paying &= (u8) ~(1u << k);
   }
@@ -1024,8 +1036,8 @@ static void keep(u8 *q) {
   if (under_way && *(s32 *)(q + HUD_QUEST + QUEST_REWARD) < reward_seen && carts < 255) ++carts;
   if (under_way && out && !down) {
     /* Second Wind: the first faint costs the speed bonus, not the jackpot. */
-    if (HAS(RF_PACT_WIND) && !winded) winded = 1;
-    else lose_jackpot(q);
+    if (HAS(RF_PACT_WIND) && !jackpot_lost && !winded) winded = 1;
+    else lose_jackpot(q, RF_JACKPOT_LOST_FAINT);
   }
   down = (u8)out;
   reward_seen = *(s32 *)(q + HUD_QUEST + QUEST_REWARD);

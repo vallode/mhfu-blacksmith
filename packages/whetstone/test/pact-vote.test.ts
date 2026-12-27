@@ -615,6 +615,8 @@ test("no pacts for the party, or no word from the server: no window", () => {
   down.q.setOnline(true); // the pact still takes the quest for online; the vote's net is gone
   for (let k = 0; k < 5; k++) down.q.frame();
   assert.deepEqual(down.q.windows(), []);
+  const said = down.q.cpu.call(down.q.symbol("rf_pact_said"), []) >>> 0;
+  assert.equal(said, 2 ** 30, "the server's log hears the vote was lost");
 });
 
 test("once a state has come, the vote waits 20 s of silence for the next (a relay reopening, a server restart)", () => {

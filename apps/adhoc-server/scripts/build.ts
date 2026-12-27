@@ -1,8 +1,9 @@
 /**
  * Bundles the server into one file, dist/server.mjs, which is all a release
- * ships (deploy/receive.sh). The dashboard's look (src/look.ts) is read from
- * the sites' files here and written in as DASHBOARD_LOOK, so the bundle
- * reads nothing from them as it runs.
+ * ships (deploy/receive.sh). The dashboard's look (src/look.ts) and
+ * the game's names in the log (src/labels.ts) are read from the repo's files
+ * here and written in as DASHBOARD_LOOK and GAME_LABELS, so the bundle reads
+ * nothing from them as it runs.
  *
  *   pnpm build
  *
@@ -11,6 +12,7 @@
 import { build, type BuildOptions } from "esbuild";
 import { realpathSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { gameLabels } from "../src/labels.js";
 import { siteLook } from "../src/look.js";
 
 const app = fileURLToPath(new URL("..", import.meta.url));
@@ -23,7 +25,10 @@ export const BUNDLE = {
   target: "node26",
   format: "esm",
   outfile: app + "dist/server.mjs",
-  define: { DASHBOARD_LOOK: JSON.stringify(siteLook()) },
+  define: {
+    DASHBOARD_LOOK: JSON.stringify(siteLook()),
+    GAME_LABELS: JSON.stringify(gameLabels()),
+  },
   logLevel: "warning",
 } satisfies BuildOptions;
 
