@@ -98,9 +98,7 @@ extern const u8 rf_wardrobe_change_test[]; /* where the house's weapon change's 
 extern const u8 rf_wardrobe_change_load[];
 
 /* The Item Box menu's object (item-sets.c's). */
-#define CURSOR 0x36
 #define STATE 0x38
-#define STEP 0x39
 #define HELP_BAR 4
 
 #define SOUND_MOVED 25
@@ -724,8 +722,8 @@ static void ask(u32 what) {
 static u32 run(u8 *q, u32 b) {
   u8 *hud = *rf_town_hud;
   if (hud) *(u32 *)(hud + HUD_HELP) &= ~(u32)HELP_BAR; /* the help is ours */
-  if (!q[STEP]) {
-    q[STEP] = 1;
+  if (!q[BOX_MENU_STEP]) {
+    q[BOX_MENU_STEP] = 1;
     view = LIST;
     message = 0;
     leaving = 0;
@@ -947,7 +945,7 @@ static void menu(u8 *arg) {
   }
   if (m->game != rf_wardrobe_run && m->game != rf_wardrobe_draw) return;
   u8 *q = (u8 *)m->args[0];
-  if (q[STATE] != 1 || q[CURSOR] != row) return; /* another row's */
+  if (q[STATE] != 1 || q[BOX_MENU_ROW] != row) return; /* another row's */
   if (m->game == rf_wardrobe_run) m->result = (s32)run(q, m->args[1] & 0xffff);
   else draw(), m->result = 0;
   m->handled = 1;

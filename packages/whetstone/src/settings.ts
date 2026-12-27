@@ -927,6 +927,14 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "box.itemFilters",
+    section: "Item Box",
+    label: "Item filters",
+    help: "SELECT in the Item Box's Take Out Item, Combine Items and Sell Item opens a list: Sort, as before, or show only consumables, tools, ammo and coatings, plants, ores and spheres, fish and bugs, monster parts, jewels, coins and tickets, or everything else.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "box.quickEquip",
     section: "Item Box",
     label: "Quick equipment change",

@@ -17,8 +17,8 @@ SELECT opens the same list ("Show", drawn with `box()` as [favorite
 equipment](items.md)'s is): All, Can improve (the weapons with a pip) and Can
 temper (those with ten notches, when [weapon names](#weapon-names) is on). A
 filter with nothing in it is refused. The weapons it keeps are packed from
-the first cell, as the Item Box's filters are, and the window says which
-filter shows.
+the first cell, as the Item Box's filters are, L and R going round from the last
+page to the first, and the window says which filter shows.
 
 - While the list is open every button is its own, and one held when it
   closes stays kept from the game until it's let go, so the × that chose
