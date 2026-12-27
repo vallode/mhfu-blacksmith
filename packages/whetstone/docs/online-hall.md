@@ -452,6 +452,8 @@ the map's parts:
   `power` is its stat row (0-31; by default the one the disc's quests at
   this rank give it, or its kin, in the quest's stat table), `area` the
   area it starts in, `quantity` how many come one after another (1-5).
+  Vespoid Queen is out as any other is, with no Vespoids to slay first, and
+  on the ground (`docs/pact-monsters.md`, "Added monster").
 - `goals`: up to two `{ "kind", "monster", "count" }`, `kind` being `hunt`,
   `slay` or `capture`, all of which must be met. By default each kind of
   monster in the quest is one (so at most two kinds): hunted if the disc's

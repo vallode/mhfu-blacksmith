@@ -395,6 +395,28 @@ test("where each starts: its kind's points, or any monster's in an area the spec
   );
 });
 
+test("a Vespoid Queen that waits in the air for kills starts on the ground, out at once", () => {
+  const QUEEN = 80;
+  const waiting = { ...spawn(QUEEN, 7, 9), attr1: 30, y: 2500 };
+  const disc = (stage: number, queen: Spawn = waiting) => [
+    quest({ id: 3101, map: 19, goal: [1, TIGREX], large: [[spawn(TIGREX, stage, 9)]], reward: 1 }),
+    quest({ id: 3102, map: 19, goal: [0x201, QUEEN], large: [[queen]], reward: 2 }),
+  ];
+  const make = (docs: QuestDoc[], large: ComposeSpec["large"]) =>
+    parseQuest(composeQuest(docs, { id: 60100, map: 19, rank: "g", text: TEXT, large }).payload)
+      .large[0]!.spawns[0]!;
+  const queen = make(disc(7), [[QUEEN]]);
+  assert.deepEqual([queen.attr1, queen.stage, queen.x, queen.y], [0, 7, 700, 5]);
+  // Nor does another monster get her height, in her area.
+  assert.equal(make(disc(7).reverse(), [[{ monster: TIGREX, area: 7 }]]).y, 5);
+  // None starts on the ground there: she can't be had, and the form doesn't offer her.
+  assert.throws(() => make(disc(8), [[QUEEN]]), /no quest starts Vespoid Queen or its kin/);
+  assert.throws(() => make(disc(8), [[{ monster: TIGREX, area: 7 }]]), /no large monster starts/);
+  assert.deepEqual(composeChoices(disc(8))[0]!.monsters, [{ em: TIGREX, areas: [8] }]);
+  // One out at once in her own quest starts where it has her.
+  assert.equal(make(disc(8, { ...waiting, attr1: 0, y: 38 }), [[QUEEN]]).y, 38);
+});
+
 test("power and quantity: the spec's, else the usual row in the quest's stat table, else the kin's", () => {
   const rows = (spec: Partial<ComposeSpec>) => read(spec).large[0]!.spawns.map((s) => s.power);
   assert.deepEqual(

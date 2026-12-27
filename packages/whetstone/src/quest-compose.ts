@@ -66,6 +66,7 @@ import {
   TYPE_SLAY,
 } from "./game/goals.js";
 import { familyOf, overlayOf, OVERLAY_GROUPS } from "./game/monster-families.js";
+import { VESPOID_QUEEN } from "./game/species.js";
 import { builtInMonsterNames, type MonsterNames } from "./names.js";
 
 /** The header's rank byte, by the rank a spec names. */
@@ -170,6 +171,24 @@ const isPlayable = (doc: QuestDoc) =>
   doc.header.questId < UNUSED_QUESTS && RANK_BYTES.has(doc.header.rank);
 
 const species = (doc: QuestDoc) => doc.large.flatMap((g) => g.spawns);
+
+/**
+ * Where the large monsters of `docs`' quests on `map` start. A Vespoid Queen
+ * that waits for Vespoids to be slain (`attr1`, record `+6`) does so high in
+ * the air, over a place others start at on the ground: a composed quest has
+ * her out from the start, so her point is at their height, as `outAtOnce`
+ * (`patches/pact-added.ts`) has it. Left out where none starts there.
+ */
+function startsOn(docs: DiscQuests, map: number): Spawn[] {
+  const starts = docs.filter((d) => d.header.map === map).flatMap(species);
+  return starts.flatMap((s) => {
+    if (s.monster !== VESPOID_QUEEN || s.attr1 === 0) return [s];
+    const ground = starts.find(
+      (o) => o.monster !== VESPOID_QUEEN && o.stage === s.stage && o.x === s.x && o.z === s.z,
+    );
+    return ground ? [{ ...s, y: ground.y }] : [];
+  });
+}
 
 const goalFlags = (h: QuestDoc["header"]) => h.unk6c | (h.unk6d << 8) | (h.unk6e << 16);
 
@@ -301,7 +320,7 @@ export function composeQuest(
     ...playable.flatMap(species).filter((s) => s.monster === em),
   ];
   const starts = new Map<string, Spawn>();
-  for (const s of playable.filter((d) => d.header.map === map).flatMap(species)) {
+  for (const s of startsOn(playable, map)) {
     starts.set(`${s.monster}:${s.stage}:${s.x}:${s.y}:${s.z}`, s);
   }
   // The stat table the quests at this rank with these monsters (or their
@@ -709,7 +728,7 @@ export function composeChoices(docs: DiscQuests): MapChoice[] {
       ),
     );
     if (ranks.length === 0) continue;
-    const starts = playable.filter((d) => d.header.map === map).flatMap(species);
+    const starts = startsOn(playable, map);
     const monsters = known.flatMap((em) => {
       const family = familyOf(em);
       const areas = [
