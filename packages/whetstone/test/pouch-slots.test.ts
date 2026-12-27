@@ -22,6 +22,8 @@ import { RF, SAVE_DATA, saved, saveField } from "./save-data.js";
 
 const CACHE = 0x0890e070;
 const STASHING = 0x08855410;
+/** The players table's flags; bit 4 is the Training School. */
+const PLAYERS = SAVE + 0x6af14;
 const POUCH = SAVE + 0x43c8;
 const W = saved("pouch");
 const MAGIC = saved("magic");
@@ -41,6 +43,8 @@ const TAKE_FN = 0x09ae7e30;
 const SORT_FN = 0x088292ac;
 const SPEND_FN = 0x09aa5c80;
 const RESTORE_FN = 0x088741d4;
+const UNLEND_FN = 0x0887eb20;
+const UNLEND_SCHOOL_FN = 0x0887ea88;
 const RIGHT = 0x20;
 const LEFT = 0x80;
 /** pouch_slot's `ori` pointing at W's slot k. */
@@ -91,6 +95,8 @@ function boot(o: { slots?: number; quest?: boolean } = {}) {
       rf_pouch_sort: SORT_FN,
       rf_pouch_spend: SPEND_FN,
       rf_pouch_restore: RESTORE_FN,
+      rf_pouch_unlend: UNLEND_FN,
+      rf_pouch_unlend_school: UNLEND_SCHOOL_FN,
       sceKernelDcacheWritebackAll: CACHE,
       sceKernelIcacheInvalidateAll: CACHE,
     },
@@ -492,6 +498,53 @@ test("a quest with a pouch of its own keeps nothing to give back", () => {
   g.setSlot(W, 24, 9, 9);
   g.ask(RESTORE_FN, 0);
   assert.deepEqual(g.slot(W, 24), [9, 9]);
+});
+
+for (const [name, fn, stashing, players] of [
+  ["a quest", UNLEND_FN, 1, 0x200],
+  ["a Training School quest", UNLEND_SCHOOL_FN, 0, 0x204],
+] as const) {
+  test(`the end of ${name} that lent a pouch gives slots 24 on back before the game asks to save`, () => {
+    const g = boot();
+    g.init(0, SAVE);
+    g.setSlot(W, 24, 300, 4);
+    g.setStashing(stashing);
+    g.cpu.setU32(PLAYERS, players);
+    g.load(1);
+    g.frame();
+    assert.deepEqual(g.slot(W, 24), [0, 0], "stashed");
+    assert.equal(g.ask(fn, 0).handled, 0, "the game's own restore runs");
+    assert.deepEqual(g.slot(W, 24), [300, 4], "back with game_task still in");
+    // Not stashed again by the quest's last frames, nor given back twice.
+    g.frame();
+    g.setSlot(W, 24, 301, 5);
+    g.ask(fn, 0);
+    g.lobby();
+    g.pad();
+    assert.deepEqual(g.slot(W, 24), [301, 5]);
+  });
+}
+
+test("a Training School quest, which the game's stash test misses, stashes slots 24 on", () => {
+  const g = boot();
+  g.init(0, SAVE);
+  for (let k = 24; k < 32; k++) g.setSlot(W, k, 200 + k, 3);
+  g.cpu.setU32(PLAYERS, 0x204);
+  g.load(1);
+  g.frame();
+  for (let k = 24; k < 32; k++) assert.deepEqual(g.slot(W, k), [0, 0], `slot ${k} stashed`);
+  g.ask(RESTORE_FN, 0);
+  assert.deepEqual(g.slot(W, 24), [0, 0], "nothing kept to give back");
+  // Back in the School, whose overlay is over game_task's.
+  g.lobby();
+  g.pad();
+  for (let k = 24; k < 32; k++) assert.deepEqual(g.slot(W, k), [200 + k, 3], `slot ${k} back`);
+  // The table's other flags, and the next quest in the village: the hunter's own pouch.
+  for (const { at, game } of QUEST) g.cpu.setU32(at, game);
+  g.cpu.setU32(PLAYERS, 0x203);
+  g.load(1);
+  g.frame();
+  assert.deepEqual(g.slot(W, 24), [224, 3]);
 });
 
 test("a quest with the hunter's own pouch leaves slots 24 on", () => {
@@ -1015,6 +1068,7 @@ test("movePouch moves pouch_slot's offset and each load, once", () => {
     wide: [{ at: BASE + 0x20, from: 0x24050810, to: 0x240508d0 }],
     stashing: STASHING,
     restore: { call: 0, target: 0 },
+    unlend: [],
     header: { call: 0, target: 0 },
   };
   const word = (vaddr: number) => eboot.readUInt32LE(segmentOffset(codeSegment(eboot)!)(vaddr));
@@ -1069,6 +1123,10 @@ test("findPouchSites finds EU's pouch code", { skip: EU.skip }, async () => {
   assert.ok(typeof found !== "string", String(found));
   assert.equal(found.ori, 0x088568a0);
   assert.equal(found.stashing, 0x08855410);
+  assert.deepEqual(found.unlend, [
+    { call: 0x08874da8, target: UNLEND_FN },
+    { call: 0x08874d8c, target: UNLEND_SCHOOL_FN },
+  ]);
   assert.deepEqual(found.header, { call: 0x088199f0, target: HEADER });
   assert.equal(found.eboot.loads.length, POUCH_LOADS.eboot);
   assert.equal(found.gameTask.loads.length, POUCH_LOADS.gameTask);
@@ -1196,6 +1254,9 @@ test("findPouchSites says why on a game whose code differs", { skip: EU.skip }, 
     ["isn't an ELF", { ...game, eboot: Buffer.alloc(16) }],
     ["pouch_slot doesn't match", changed(game, "eboot", 0x08856884, slti(2, 5, 0x1a))],
     ["stash test doesn't match", changed(game, "eboot", 0x0885541c, 0x30420020)],
+    ["after a lent one doesn't match", changed(game, "eboot", 0x0887eb30, 0)],
+    ["after a lent one doesn't match", changed(game, "eboot", 0x0887eaa0, 0)],
+    ["after a lent one doesn't match", changed(game, "eboot", 0x08874d8c, 0)],
     ["has no lui 7", changed(game, "eboot", 0x088d8148, lui(2, 5))],
     ["has no lui 7", changed(game, "gameTask", 0x09a6594c, lui(2, 5))],
     ["loads of the pouch don't match", changed(game, "eboot", 0x088d8154, lhu(3, -0x5100, 2))],
