@@ -3098,7 +3098,7 @@ export class Hub {
         const number = Number(hall[1]) + 1;
         halls.set(number, (halls.get(number) ?? 0) + count(members));
       }
-      if (isTraining(name)) training += members.size;
+      if (isTraining(name)) training += count(members);
     }
     return {
       hunters: count(this.users.values()),

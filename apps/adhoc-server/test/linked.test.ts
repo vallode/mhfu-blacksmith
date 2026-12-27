@@ -729,14 +729,20 @@ function assertEmpty(hub: unknown, why: string) {
 test("a server counts its own apart, and says nothing of when another's was last heard", () => {
   const clock = new Clock();
   const world = new World(2, clock);
-  for (const n of [0, 1, 2]) {
+  for (const [n, group] of ["POKKE", "MHP2Q003", "POKKE", "MHP2A000"].entries()) {
     const ctl = world.open("ctl", n ? 1 : 0);
     world.data(ctl, login(mac(n + 1), `P${n}`, "WHST00002"));
-    world.data(ctl, join(n === 1 ? "MHP2Q003" : "POKKE"));
+    world.data(ctl, join(group));
   }
   const [home] = world.hubs;
-  assert.deepEqual(home!.counts(), { hunters: 3, village: 2, halls: [{ hall: 4, hunters: 1 }] });
+  assert.deepEqual(home!.counts(), {
+    hunters: 4,
+    village: 2,
+    halls: [{ hall: 4, hunters: 1 }],
+    training: 1,
+  });
   assert.equal(home!.counts(true).hunters, 1);
+  assert.equal(home!.counts(true).training, 0);
   assert.equal(home!.counts(true).village, 1);
   assert.equal(
     home!.counts(true).halls.reduce((n, h) => n + h.hunters, 0),

@@ -123,7 +123,7 @@ h1,h2,h3{margin:0;font-weight:normal}
 .hero .label{font-size:var(--text-sub);color:#fff}
 .hero .value{font-size:7.2rem;line-height:1.05;color:var(--color-stat);text-shadow:.3rem .3rem 0 #000;font-variant-numeric:tabular-nums}
 .peak{margin-top:.2rem}
-.where{flex:none;display:grid;grid-template-columns:1fr 1fr;gap:.8rem;margin:1.4rem 0 1rem}
+.where{flex:none;display:grid;grid-template-columns:repeat(3,auto);gap:.8rem;margin:1.4rem 0 1rem}
 .where div{padding:.6rem 1rem;background:rgb(0 0 0 / .35);border:1px solid var(--color-line)}
 .where b{display:block;font-weight:normal;font-size:var(--text-main);line-height:1.2;font-variant-numeric:tabular-nums}
 .where span{font-size:var(--text-fine);white-space:nowrap;color:var(--dim)}
@@ -256,8 +256,9 @@ tbody tr.who{cursor:pointer}
       <div class="sub peak" id="peak"><span class="skel" style="width:32rem" aria-hidden="true"></span></div>
     </div>
     <div class="where">
-      <div><b id="t-village"><span class="skel" style="width:3.6rem" aria-hidden="true"></span></b><span>Pokke Village</span></div>
+      <div><b id="t-village"><span class="skel" style="width:3.6rem" aria-hidden="true"></span></b><span>Village</span></div>
       <div><b id="t-halls"><span class="skel" style="width:3.6rem" aria-hidden="true"></span></b><span id="t-halls-sub">Gathering Halls</span></div>
+      <div><b id="t-training"><span class="skel" style="width:3.6rem" aria-hidden="true"></span></b><span title="The Training School's Group Training">Training</span></div>
     </div>
     </div>
     <div class="fill">
@@ -343,10 +344,16 @@ tbody tr.who{cursor:pointer}
     var s = Math.floor(ms / 1000), d = Math.floor(s / 86400), h = Math.floor(s / 3600) % 24, m = Math.floor(s / 60) % 60;
     return d ? d + "d " + h + "h" : h ? h + "h " + m + "m" : m + "m " + (s % 60) + "s";
   }
+  // The Training School's Group Training rooms, as hall.ts's isTraining.
+  function inTraining(text) {
+    var room = /^MHP2A0(\d\d)$/.exec(text);
+    return !!room && +room[1] < 24;
+  }
   function place(text) {
     if (text === "POKKE") return "Pokke Village";
     var hall = /^MHP2Q0(\d\d)$/.exec(text);
     if (hall && +hall[1] < 24) return "Gathering Hall " + (+hall[1] + 1);
+    if (inTraining(text)) return "Training School " + (+text.slice(6) + 1);
     return text;
   }
   function macText(mac) { return /^[0-9a-f]{12}$/i.test(mac) ? mac.match(/../g).join(":") : mac; }
@@ -876,6 +883,7 @@ tbody tr.who{cursor:pointer}
     if (state.startedAt) set("uptime", "up " + duration(Date.now() - state.startedAt));
     if (!live) return;
     set("t-halls-sub", live.halls.length === 1 ? "Halls, 1 open" : "Halls, " + live.halls.length + " open");
+    set("t-training", int(live.groups.reduce(function (n, g) { return n + (inTraining(g.name.slice(g.name.indexOf("/") + 1)) ? g.members : 0); }, 0)));
 
     var members = live.groups.reduce(function (n, g) { return n + g.members; }, 0);
     document.getElementById("dupes").classList.toggle("on", members > live.users);
