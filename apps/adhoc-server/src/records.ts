@@ -4,7 +4,8 @@
  * round trip a minute (latency-<day>.jsonl, latency.ts) and who played
  * (players-<day>.json, days.ts). They hold player names, MACs and IP
  * addresses, so only the server's user may read them, and only the local
- * stats port hands them out.
+ * stats port hands them out, but for the MACs of each day's players, which the linked servers send
+ * each other over their own link (servers.ts).
  *
  * Nothing here holds the relay up: lines are gathered for FLUSH_MS and
  * appended asynchronously, and a day past the keep window goes by deleting
@@ -234,10 +235,14 @@ export class Records {
     }
   }
 
-  /** A day's whole file; undefined if there's none. */
+  /** A day's whole file; undefined if there's none, and empty if it can't be read. */
   async day(kind: Kind, day: string): Promise<string | undefined> {
     await this.flush();
-    return readFile(join(this.options.dir, `${kind}-${day}.json`), "utf8").catch(() => undefined);
+    return readFile(join(this.options.dir, `${kind}-${day}.json`), "utf8").catch((error) => {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+      this.failed(error);
+      return "";
+    });
   }
 
   /** As `day`, for a start, before there's anyone to hold up. */
