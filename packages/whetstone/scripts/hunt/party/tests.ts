@@ -800,6 +800,147 @@ const gestures: PartyTest = {
   },
 };
 
+/** Shrug's motion (blob/new-gestures.c): in the unit's +0x324 while it's made, and its place among the gestures'. */
+const SHRUG = 634;
+const SHRUG_GESTURE = 15;
+
+const newGestures: PartyTest = {
+  name: "new-gestures",
+  what: "Shrug, from Gestures' second page, in the village, a hall and a quest: each sees the other's, and it ends by itself",
+  hunters: 2,
+  async run(party) {
+    const boxes = new Map<Member, number>();
+    for (const m of party.members) boxes.set(m, await findBox(m.psp));
+    for (const m of party.members)
+      await m.psp.write(boxes.get(m)! + WANT, Buffer.from([1, 0, 0, 0]));
+    await party.each((m) =>
+      m.until("village", async () => (await readBox(m.psp, boxes.get(m)!)).net === NET_ON, 30),
+    );
+    const other = (m: Member) => party.members[1 - m.index]!;
+    const motion = async (m: Member, unit: number) =>
+      unit ? (await m.psp.read(unit + 0x324, 2)).readUInt16LE(0) : 0;
+    /** Everyone's, `row` down the START menu; `seen` is whether a game shows the other at it. */
+    const shrugs = async (where: string, row: number, seen: (m: Member) => Promise<boolean>) => {
+      await party.each(async (m) => {
+        await m.press("start", 1);
+        for (let k = 0; k < row; k++) await m.press("down", 0.3);
+      });
+      await party.pictures(`${where}-menu`);
+      await party.each(async (m) => {
+        await m.press("cross", 0.8);
+        await m.press("rtrigger", 0.3);
+      });
+      await party.pictures(`${where}-page`);
+      await party.each(async (m) => {
+        await m.press("cross", 0);
+        await m.until(
+          "own shrug",
+          async () => (await motion(m, await ownUnit(m.psp))) === SHRUG,
+          2,
+        );
+        await m.until(`${other(m).name}'s shrug`, () => seen(m), 3);
+      });
+      await party.wait(0.8);
+      await party.pictures(`${where}-shrug`);
+      await party.each(async (m) => {
+        await m.until(
+          "end of the shrug",
+          async () => (await motion(m, await ownUnit(m.psp))) !== SHRUG && !(await seen(m)),
+          5,
+        );
+        for (let k = 0; k < 2; k++) await m.press("circle", 0.5);
+      });
+      await party.pictures(`${where}-after`);
+      party.log(`ok: ${where}`);
+    };
+    const inGame = async (m: Member) =>
+      (await motion(m, await unitOf(m.psp, await other(m).psp.read(HUNTER_ID, 8)))) === SHRUG;
+
+    await party.each(async (m) => {
+      const at = await m.psp.read((await ownUnit(m.psp)) + 0x40, 12);
+      const [x, y, z] = [0, 4, 8].map((k) => at.readFloatLE(k)) as [number, number, number];
+      await m.stand({ x: x + m.index * 110, y, z, facing: 0 });
+    });
+    await party.wait(5); // for the ghosts
+    await shrugs(
+      "village",
+      3,
+      async (m) => ((await m.byte(boxes.get(m)! + GESTURES)) & 0x1f) === SHRUG_GESTURE,
+    );
+    await party.gather();
+    await party.portrait("hall");
+    await shrugs("hall", 0, inGame); // the menu opens where it was left
+    await party.hunt();
+    await party.wait(2);
+    await shrugs("quest", 3, inGame);
+  },
+};
+
+/** The calls of a hunter's gestures the blob takes, in the town and a quest, as the game has them (EU). */
+const GESTURE_CALLS = {
+  town: [0x09aa9474, 0x09aa9508].map((at) => [at, 0x0e6abefc] as const),
+  quest: [[0x09a67518, 0x0e6a2eec]] as const,
+};
+
+const unknownGesture: PartyTest = {
+  name: "unknown-gesture",
+  what: "Anna's Shrug in the game of a hunter whose disc hasn't got it, in a hall and a quest: she stands, then walks as ever",
+  hunters: 2,
+  async run(party) {
+    const [anna, bobby] = party.members as [Member, Member];
+    const shrugs = async (where: keyof typeof GESTURE_CALLS, row: number) => {
+      // Before the first gesture there: PPSSPP has yet to compile them.
+      for (const [at, jal] of GESTURE_CALLS[where]) {
+        const word = Buffer.alloc(4);
+        word.writeUInt32LE(jal);
+        await bobby.psp.write(at, word);
+      }
+      const hers = await unitOf(bobby.psp, await anna.psp.read(HUNTER_ID, 8));
+      const motion = async (m: Member, unit: number) =>
+        (await m.psp.read(unit + 0x324, 2)).readUInt16LE(0);
+      const before = await motion(bobby, hers);
+      await party.each(
+        async (m) => {
+          await m.press("start", 1);
+          for (let k = 0; k < row; k++) await m.press("down", 0.3);
+          await m.press("cross", 0.8);
+          await m.press("rtrigger", 0.3);
+          await m.press("cross", 0.8);
+        },
+        [anna],
+      );
+      if ((await motion(anna, await ownUnit(anna.psp))) !== SHRUG)
+        throw new Error("Anna isn't shrugging.");
+      party.log(
+        `${where}: in Bobby's game her action is ${await bobby.byte(hers + 0x298)}/${await bobby.byte(hers + 0x299)}, motion ${await motion(bobby, hers)} (${before} before)`,
+      );
+      if ((await motion(bobby, hers)) === SHRUG) throw new Error("Bobby's game knows Shrug.");
+      await party.pictures(`${where}-shrug`);
+      await party.wait(2.5);
+      await party.each(
+        async (m) => {
+          for (let k = 0; k < 2; k++) await m.press("circle", 0.5);
+          await m.stick(0, -1, 0.8);
+        },
+        [anna],
+      );
+      await party.each(
+        (m) => m.until("Anna standing", async () => !(await m.byte(hers + 0x298)), 5),
+        [bobby],
+      );
+      await party.pictures(`${where}-after`);
+      party.log(`ok: ${where}`);
+    };
+    await party.gather();
+    await party.portrait("hall");
+    await shrugs("town", 3);
+    await party.hunt();
+    await party.wait(2);
+    await shrugs("quest", 3);
+    await party.coherent("after both");
+  },
+};
+
 /** away.c's AWAY_AFTER, in frames. */
 const AWAY_AFTER = 5400;
 
@@ -898,5 +1039,7 @@ export const TESTS = [
   slowJoin,
   joinRace,
   gestures,
+  newGestures,
+  unknownGesture,
   awayHunters,
 ];
