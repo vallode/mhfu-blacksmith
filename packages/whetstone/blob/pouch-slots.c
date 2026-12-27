@@ -21,9 +21,9 @@
  * rest stay as they are. An abandoned quest gives the departure's first 24 back
  * from the hunter's copy (rf_pouch_restore), so slots 24 on are kept from the
  * quest's start and given back with them. A quest that hands out a pouch of its own stashes
- * P in S (the game's test is rf_pouch_stashing) and gives it back at its
- * end; this stashes slots 24 on with it, and gives them back once game_task
- * has gone.
+ * P in S (`lends`) and gives it back at its end; this stashes slots 24 on
+ * with it, and gives them back as the game does (rf_pouch_unlend), so the
+ * save the quest's end offers has them, or else once game_task has gone.
  *
  * In town the game keeps 24 slots: its screens reach P by slot, and P has no
  * room for more. They see a window of W instead: pouch_slot's `ori`
@@ -93,19 +93,24 @@ extern const u8 rf_pouch_spend[];
  * quest's ending calls it, and through hook 8.
  */
 extern const u8 rf_pouch_restore[];
-/* The game's: nonzero when the quest starting hands out a pouch of its own. */
+/*
+ * The game's stash back to P as a quest that lent a pouch ends, any quest's and the Training
+ * School's: once each, before the game asks to save, and through hook 8.
+ */
+extern const u8 rf_pouch_unlend[];
+extern const u8 rf_pouch_unlend_school[];
+/* The game's: nonzero when the quest starting hands out a pouch of its own, but for the Training School's. */
 u32 rf_pouch_stashing(void);
 
 void sceKernelDcacheWritebackAll(void);
 void sceKernelIcacheInvalidateAll(void);
 
 #define GAME_PAGES 3 /* of 8 slots */
-#define TOWN_FREE 0
 /* pouch_slot's `ori $at, $at, …` (its whole code is matched), less its offset. */
 #define ORI_AT 0x34210000
 
 static u16 stash[RF_POUCH_MAX - POUCH_SLOTS][2];
-static u8 stashed; /* slots 24 on are in `stash` until game_task goes */
+static u8 stashed; /* slots 24 on are in `stash`: until the quest's end gives them back, or game_task goes */
 static u16 departed[RF_POUCH_MAX - POUCH_SLOTS][2]; /* slots 24 on as the quest began */
 static u8 departed_slots;                           /* the pouch's slots then, 0 for none kept */
 static u8 checked; /* this quest's stash test is done */
@@ -489,6 +494,15 @@ static void give_back(void) {
   }
 }
 
+/*
+ * Whether this quest hands out a pouch of its own, by the two tests its end picks how to give the
+ * hunter's back by: the quest's own flag (the Challenge quests), and the Training School's, whose
+ * menus stash the pouch before the quest starts.
+ */
+static int lends(void) {
+  return rf_pouch_stashing() || (*(const u32 *)(save_at + SAVE_PLAYERS) & IN_SCHOOL);
+}
+
 static void load(u8 *arg) {
   const struct rf_load *l = (const struct rf_load *)arg;
   if (off) shift(0);
@@ -507,7 +521,7 @@ static void frame(u8 *hud) {
   checked = 1;
   /* A quest with its own pouch has its own way back (stash_extra). */
   departed_slots = 0;
-  if (rf_pouch_stashing()) stash_extra();
+  if (lends()) stash_extra();
   else rf_pouch_keep();
 }
 
@@ -539,6 +553,10 @@ static void header(u8 *arg) {
   }
   if (m->game == rf_pouch_restore) {
     give_back();
+    return;
+  }
+  if (m->game == rf_pouch_unlend || m->game == rf_pouch_unlend_school) {
+    if (stashed) unstash_extra();
     return;
   }
   if (m->game == rf_pouch_sort) {

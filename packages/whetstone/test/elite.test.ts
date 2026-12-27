@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { parseQuest } from "mhfu-extract/src/quests/parser.js";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { HOOK } from "../src/patches/game-hooks.js";
@@ -7,9 +8,11 @@ import type { LoaderPlan } from "../src/loader-plan.js";
 import { codeSegment } from "../src/patches/mips.js";
 import { defaultWhetstoneSettings } from "../src/settings.js";
 import { PatchableImage } from "../src/disc/image.js";
-import { loadGame } from "../src/game/load.js";
+import type { Edits } from "../src/edits.js";
+import { type GameData, loadGame } from "../src/game/load.js";
 import {
   eliteObjects,
+  eliteQuests,
   encodeEliteQuests,
   findEliteCard,
   findMonsterBase,
@@ -29,6 +32,7 @@ import { rewardColorsObjects } from "../src/patches/reward-colors.js";
 import { chaseExterns } from "../src/patches/chase.js";
 import { findChaseOps } from "../src/patches/roam.js";
 import { BLOB, GAME_TASK, HUD, HUNTER, bootBlob } from "./game.js";
+import { buildQuestPayload, FIXTURE_QUESTS } from "./fixtures.js";
 import { openDisc, realDisc } from "./real-discs.js";
 
 const HUD_UPDATE = 0x0883f270;
@@ -740,6 +744,20 @@ test("a large monster whose record isn't the quest's in the table is never an el
   const m = q.monster(0);
   q.frame();
   assert.equal(q.cpu.u16(m + 0x41e), 480);
+});
+
+test("the Training School's quests are left out of the elites' table", () => {
+  const load = (questId: number) => {
+    const payload = buildQuestPayload({ ...FIXTURE_QUESTS[0]!, questId });
+    return { payload, parsed: parseQuest(payload) };
+  };
+  const ids = [101, 10101, 20001, 21001, 22999];
+  const game = { quests: ids.map(load) } as unknown as GameData;
+  const edits = { questNow: (q: { payload: Buffer }) => q.payload } as unknown as Edits;
+  assert.deepEqual(
+    eliteQuests(game, edits).map((q) => q.id),
+    [101, 10101],
+  );
 });
 
 test("High and G Rank roll at the full chance, Village and Guild alike", () => {

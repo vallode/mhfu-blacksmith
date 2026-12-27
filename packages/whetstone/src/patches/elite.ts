@@ -64,6 +64,7 @@
  * discs.
  */
 import { OVL_HEADER_SIZE, type OvlFile } from "mhfu-extract/src/container/ovl.js";
+import { questHub } from "mhfu-extract/src/emit/quests.js";
 import { CHASE_OBJECTS } from "../blob/chase-object.js";
 import { ELITE_OBJECTS } from "../blob/elite-object.js";
 import { decodeObjects } from "../blob/link.js";
@@ -172,6 +173,13 @@ export function findEliteExterns(
 /** The siege monsters (Lao-Shan Lung, Ashen Lao-Shan Lung, Shen Gaoren), which are never elites. */
 const SIEGE = new Set([7, 50, 55]);
 
+/**
+ * The Training School's quests lend the gear and are set up for it: never an
+ * elite. One made to have an elite would be let through here. (Its Challenge
+ * Quests have none either: they aren't among the disc's quest files.)
+ */
+const isTraining = (questId: number) => questHub(questId) === "training-school";
+
 /** A quest that can have elites: its ID, rank and stars, and its large monsters' spawn records. */
 export interface EliteQuest {
   id: number;
@@ -188,6 +196,7 @@ export function eliteQuests(game: GameData, edits: Edits): EliteQuest[] {
     const { header } = quest.parsed;
     if (seen.has(header.questId)) return [];
     seen.add(header.questId);
+    if (isTraining(header.questId)) return [];
     const payload = edits.questNow(quest);
     const records = readSpawns(payload, header)
       .large.filter((s) => !SIEGE.has(s.monsterId) && s.offset <= 0xffff)
