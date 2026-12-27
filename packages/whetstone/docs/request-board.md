@@ -63,7 +63,9 @@ nothing, nor does a quest that lends its gear (the Arena's and the Training
 School's). Every quest-based request requires a quest of the slip's rank or
 above.
 
-- A hunt counts monsters slain or captured, a capture only captures.
+- A hunt counts monsters slain or captured, a capture only captures. A monster
+  the quest was to hunt that was driven off instead (an elder dragon, a siege)
+  counts as one hunt once the quest is cleared.
 - A cull counts small monsters slain.
 - Fieldwork counts this hunter's own gathers of that kind on a quest in that
   area.
