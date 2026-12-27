@@ -49,6 +49,7 @@
 /* @fpu */
 #include "beacon.h"
 #include "ghost-gear.h"
+#include "ghost-gesture.h"
 #include "net.h"
 
 /* Found per disc. */
@@ -81,6 +82,7 @@ extern u8 *const rf_ghost_town[];          /* the global holding the town object
 extern const u8 rf_ghost_solid[];          /* the disc's Village hunters, + 1: 1 ghosts, 2 normal */
 extern const u8 rf_ghost_print[];      /* print(hud, x, y, string): queues a UTF-16 string; the name tags' calls */
 extern const u8 rf_ghost_project[];    /* project(camera, float out[4], const float in[4]): a world point to the screen */
+extern const u8 rf_village_menu_id[] __attribute__((weak)); /* menu.c's: where the village menu's last row's label ID is */
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 /* hunter-marks.c's (weak: online.marks off): a copy's tag, its name at (x, y), gets its mark. */
 __attribute__((weak)) void rf_marks_tag(u32 layer, const u8 *mac, s32 x, s32 y);
@@ -221,6 +223,8 @@ struct rf_ghost_box {
   u32 worn;                     /* last frame: copies drawn in their equipment (+0x1ECC) */
   struct rf_gear_stats cache;   /* the equipment's cache (ghost-gear.h) */
   u32 cache_cap;                /* a debugger's: the cache takes this many bytes at most; 1 for none */
+  u8 gesture;                   /* the local hunter's, with its turn (ghost-gesture.h), 0 for none */
+  u8 gestures[PEERS];           /* each peer's (+0x1EED) */
 };
 _Static_assert(sizeof(struct rf_ghost_peer) == 0x20, "peer");
 _Static_assert(sizeof(struct rf_ghost_self) == 0x20, "self");
@@ -369,6 +373,8 @@ typedef s32 (*handler_fn)(s32);
  */
 #define IN_VILLAGE 1 /* a state's flags */
 #define FEMALE 2
+#define GESTURE_SHIFT 2 /* the rest of the flags: its gesture (ghost-gesture.h). A disc from before gestures ignores it. */
+_Static_assert(RF_GESTURE_TURN << GESTURE_SHIFT == 0x80, "a gesture and its turn fit the flags");
 struct state {
   u32 magic; /* 'GHS2' */
   u16 seq;
@@ -518,6 +524,8 @@ static void hold(u8 *g, u32 kind, const float *at) {
   target[2] = at[2];
 }
 
+static u32 gesture_turn; /* RF_GESTURE_TURN or 0: the last gesture's */
+
 /* The local hunter's state, into rf_ghost_self. */
 static void publish(u8 *table, u32 village) {
   struct rf_ghost_self *self = &rf_ghost_box.self;
@@ -525,6 +533,9 @@ static void publish(u8 *table, u32 village) {
   u8 *h = village ? unit(own) : 0;
   if (h && !lobby_place(*(const u16 *)(h + UNIT_AREA) & 0xff)) h = 0; /* a quest's: not shared */
   self->in_village = h != 0;
+  const u32 gesture = h ? rf_gesture_of(h) : 0;
+  if (gesture && !rf_ghost_box.gesture) gesture_turn ^= RF_GESTURE_TURN;
+  rf_ghost_box.gesture = gesture ? (u8)(gesture | gesture_turn) : 0;
   if (h) {
     self->stage = (u8)*(const u16 *)(h + UNIT_AREA);
     const float *at = (const float *)(h + UNIT_POSITION);
@@ -539,7 +550,9 @@ static void publish(u8 *table, u32 village) {
     last_x = at[0];
     last_z = at[2];
     self->sex = record(table, own)[SEX];
-    self->move = h[UNIT_ACTION] == ACT_WALK ? MOVE_WALK : h[UNIT_ACTION] == ACT_RUN ? MOVE_RUN : MOVE_IDLE;
+    /* In another group the action's ID says something else: Wave is 2 among the gestures. */
+    const u32 action = h[UNIT_ACTION_GROUP] ? 0 : h[UNIT_ACTION];
+    self->move = action == ACT_WALK ? MOVE_WALK : action == ACT_RUN ? MOVE_RUN : MOVE_IDLE;
     self->x = at[0];
     self->y = at[1];
     self->z = at[2];
@@ -676,6 +689,8 @@ static void heard(const u8 *mac, const struct state *p) {
   peer->dx = p->dx * (1.0f / 127.0f);
   peer->dz = p->dz * (1.0f / 127.0f);
   peer->speed = p->speed * (1.0f / 16.0f);
+  const u32 gesture = p->flags >> GESTURE_SHIFT;
+  rf_ghost_box.gestures[slot] = RF_GESTURE_ID(gesture) && RF_GESTURE_ID(gesture) <= RF_GESTURES ? (u8)gesture : 0;
 }
 
 /* A peer's identity: its name and equipment, if it holds a slot (if not, the next one comes soon). */
@@ -709,7 +724,8 @@ static void send(u32 here) {
   struct state out;
   out.magic = STATE_MAGIC;
   out.seq = (u16)self->seq;
-  out.flags = (here && self->in_village ? IN_VILLAGE : 0) | (self->sex ? FEMALE : 0);
+  out.flags = (here && self->in_village ? IN_VILLAGE : 0) | (self->sex ? FEMALE : 0) |
+              (here ? rf_ghost_box.gesture << GESTURE_SHIFT : 0);
   out.stage = self->stage;
   out.move = here ? self->move : MOVE_GONE;
   out.dx = heading_byte(self->dx);
@@ -787,7 +803,7 @@ static void talk(void) {
   ask_halls();
   const struct rf_ghost_self *self = &rf_ghost_box.self;
   u32 moving = self->move != MOVE_IDLE || self->speed >= IDLE_BELOW;
-  u32 state = self->move | self->stage << 8 | self->in_village << 16;
+  u32 state = self->move | self->stage << 8 | self->in_village << 16 | rf_ghost_box.gesture << 24;
   if (++since >= (moving ? SEND_EVERY : IDLE_EVERY) || state != last_state) {
     send(1);
     since = 0;
@@ -1425,6 +1441,7 @@ struct look {
 };
 static struct look looks[SEXES];
 static u32 calls[SEXES][(MAX_STRIPS + MAX_LOD_STRIPS) * 2 + 2];
+_Static_assert(SEXES * POSES == RF_BUFFERS, "a buffer a pose of each sex");
 static u8 buffers[SEXES][POSES][MAX_VERTS * VERTEX_BYTES] __attribute__((aligned(16)));
 static u32 looks_made;
 RF_TOWN_END
@@ -1534,12 +1551,11 @@ static float (*joints_of(const struct pose *pose))[12] {
 }
 
 /*
- * A pose's skinning matrices: each joint's inverse bind, then its pose (row
+ * The skinning matrices of the joints `W`: each joint's inverse bind, then its pose (row
  * vectors). The templates are the local hunter's sex; the two sexes'
  * skeletons are the same to 2 units (the arms), so either mesh takes them.
  */
-static void skinning(const struct mesh *m, const struct pose *pose, float S[JOINTS][12]) {
-  float(*W)[12] = joints_of(pose);
+static void skinning(const struct mesh *m, const float (*W)[12], float S[JOINTS][12]) {
   const float *inv = (const float *)(rf_ghost_meshes + m->inv);
   for (u32 j = 0; j < JOINTS; j++) {
     const float *a = inv + j * 16;
@@ -1574,9 +1590,9 @@ static s16 to_s16(float v) {
  * A mesh's first `nv` vertices in a pose, into a vertex buffer. Most vertices
  * follow one joint; every joint is one the skeleton has (make_looks saw to it).
  */
-static void skin(const struct mesh *m, const struct pose *pose, u32 nv, u8 *vb) {
+static void skin(const struct mesh *m, const float (*W)[12], u32 nv, u8 *vb) {
   float S[JOINTS][12];
-  skinning(m, pose, S);
+  skinning(m, W, S);
   const u8 *rec = rf_ghost_meshes + m->verts;
   u8 *o = vb;
   for (u32 i = 0; i < nv; i++, rec += RECORD_BYTES, o += VERTEX_BYTES) {
@@ -1627,14 +1643,63 @@ static u32 pose_of(u32 k) {
   return (move == MOVE_WALK ? 1 : 3) + (k & 1);
 }
 
+/*
+ * A peer's gesture as it's drawn: the motion runs here, from when the gesture
+ * was heard, so nothing but which one it is is sent. It's blended in from what
+ * the peer did before, and out again, over FADE frames, as the game's own is
+ * over about as many. One gesture after another (Despair, then getting up)
+ * goes straight over.
+ */
+#define FADE 5
+#define FRAME_STEP 2 /* the motion's frames in one of the game's */
+struct acting {
+  struct rf_gesture_run run;
+  u16 frame;
+  u8 gesture, weight; /* 0 to FADE */
+  u8 heard;           /* what was heard last, with its turn: the same gesture in another starts over */
+  u8 pose;            /* what it was in before, to blend from */
+};
+static struct acting acting[PEERS];
+
+static void act(u32 k) {
+  struct acting *a = &acting[k];
+  const u32 now = rf_ghost_box.gestures[k];
+  if (now && now != a->heard) {
+    u8 *own = unit(own_slot);
+    a->gesture = 0;
+    if (own && rf_gesture_find(own, RF_GESTURE_ID(now), &a->run)) {
+      a->gesture = (u8)RF_GESTURE_ID(now);
+      a->frame = a->run.from;
+      if (!shown[k].known && a->run.loop != RF_GESTURE_ONCE) {
+        /* It was at it before it was seen here: on with it, not from its start. */
+        a->frame = a->run.loop;
+        a->weight = FADE - 1;
+      }
+    }
+  } else if (a->gesture) {
+    a->frame += FRAME_STEP;
+    if (a->frame > a->run.end) a->frame = a->run.loop == RF_GESTURE_ONCE ? a->run.end : a->run.loop;
+  }
+  a->heard = (u8)now;
+  if (!now) a->pose = (u8)pose_of(k);
+  if (now && a->gesture) {
+    if (a->weight < FADE) a->weight++;
+  } else if (!a->weight || !--a->weight) {
+    a->gesture = 0;
+    a->weight = 0;
+  }
+}
+
 /* Each peer here, eased towards where it is by now: on its way since its last packet. */
 static void ease(void) {
   for (u32 k = 0; k < PEERS; k++) {
     struct shown *s = &shown[k];
     if (!here(k)) {
       s->known = 0;
+      acting[k].gesture = acting[k].weight = acting[k].heard = acting[k].pose = 0;
       continue;
     }
+    act(k);
     const struct rf_ghost_peer *peer = &rf_ghost_box.peers[k];
     float on = peer->speed * (float)(news[k].quiet < AHEAD_FRAMES ? news[k].quiet : AHEAD_FRAMES);
     float x = peer->x + peer->dx * on, z = peer->z + peer->dz * on;
@@ -1661,9 +1726,21 @@ struct copy {
   float t[3], ahead;
   u8 peer, sex, pose, far;
   u8 worn; /* drawn in its equipment: its place in `sets`, from 1 */
+  u8 buffer; /* bare: the vertex buffer it's drawn from, its pose's or one lent (rf_gesture_buffers) */
   u16 apart; /* how far it is from the local hunter */
 };
 static struct copy copies[PEERS];
+
+/* The joints copy `c` is drawn in: its pose's, or its gesture's, which go in `room`. */
+static const float (*posed(const struct copy *c, float (*room)[12]))[12] {
+  const struct acting *a = &acting[c->peer];
+  /* In from what it did before, out to what it does now. */
+  const float(*base)[12] = (const float(*)[12])joints_of(&poses[a->heard ? a->pose : c->pose]);
+  u8 *own = unit(own_slot);
+  if (!a->weight || !own) return base;
+  if (!rf_gesture_pose(own, a->gesture, (float)a->frame, (float)a->weight * (1.0f / FADE), base, room)) return base;
+  return (const float(*)[12])room;
+}
 /*
  * The copies nearest the local hunter wear their players' equipment (ghost-gear.c) when its
  * pieces are in the cache; a set is about 4,300 indices, a little more than
@@ -1742,7 +1819,7 @@ static u32 *lights_out(u32 *o, const struct copy *c) {
 static u32 *copy_out(u32 *o, const struct copy *c, const float *V) {
   o = world_out(o, c, V, FROM_S16);
   const struct look *look = &looks[c->sex];
-  *o++ = cmd(0x01, (u32)buffers[c->sex][c->pose]);          /* VADDR */
+  *o++ = cmd(0x01, (u32)buffers[c->sex][c->buffer]);        /* VADDR */
   *o++ = cmd(0x0a, (u32)(c->far ? look->far : look->full)); /* CALL */
   return o;
 }
@@ -1863,8 +1940,30 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
     if (indices + cost > budget) break;
     indices += cost;
     fars += c->far;
-    used |= 1u << (c->sex * POSES + c->pose);
-    if (!c->far) whole |= 1u << (c->sex * POSES + c->pose);
+  }
+  struct rf_buffer_ask asks[PEERS];
+  u32 bare = 0;
+  for (u32 i = 0; i < drawn; i++) {
+    const struct copy *c = &copies[order[i]];
+    if (c->worn) continue;
+    struct rf_buffer_ask *a = &asks[bare++];
+    a->who = c->peer;
+    a->idle = (u8)(c->sex * POSES);
+    a->pose = c->pose;
+    a->own = acting[c->peer].weight != 0;
+  }
+  rf_gesture_buffers(asks, bare, POSES);
+  const struct copy *lent_to[SEXES * POSES]; /* the copy whose gesture a buffer takes, or 0 */
+  for (u32 b = 0; b < SEXES * POSES; b++) lent_to[b] = 0;
+  bare = 0;
+  for (u32 i = 0; i < drawn; i++) {
+    struct copy *c = &copies[order[i]];
+    if (c->worn) continue;
+    c->buffer = asks[bare++].buffer;
+    const u32 b = c->sex * POSES + c->buffer;
+    if (acting[c->peer].weight && c->buffer) lent_to[b] = c;
+    used |= 1u << b;
+    if (!c->far) whole |= 1u << b;
   }
   rf_ghost_box.worn = worn;
   rf_ghost_box.seen = seen;
@@ -1886,11 +1985,14 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
    * later) and skinning then cost PPSSPP a third of its frames with 63
    * copies, and a second set of buffers doesn't fit the blob's room.
    */
+  float room_for[JOINTS][12]; /* a gesture's joints */
   for (u32 b = 0; b < SEXES * POSES; b++) {
     if (!(used & 1u << b)) continue;
     const struct look *l = &looks[b / POSES];
     u32 nv = whole & 1u << b ? l->mesh->nv : l->far_verts;
-    skin(l->mesh, &poses[b % POSES], nv, buffers[b / POSES][b % POSES]);
+    const float(*W)[12] = lent_to[b] ? posed(lent_to[b], room_for)
+                                       : (const float(*)[12])joints_of(&poses[b % POSES]);
+    skin(l->mesh, W, nv, buffers[b / POSES][b % POSES]);
   }
   for (u32 k = 0; k < first; k++) *o++ = seg[k]; /* its lights and the rest */
   *o++ = base_of((u32)buffers);
@@ -1958,7 +2060,7 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
       if (!c->worn) continue;
       if (opaque) o = lights_out(o, c);
       o = world_out(o, c, V, 1.0f);
-      o = rf_gear_draw(o, &sets[c->worn - 1], joints_of(&poses[c->pose]));
+      o = rf_gear_draw(o, &sets[c->worn - 1], posed(c, room_for));
     }
     *o++ = cmd(0x1d, 0);
     *o++ = fcmd(0x48, 1.0f);
@@ -2275,9 +2377,36 @@ static void copy_tags(u8 *hud) {
   hud[PRINTER_COLOUR] = pen;
 }
 
+/*
+ * The village's START menu has the game's Gestures, which the hunter can make
+ * there as in the hall, but greys it and refuses it (EU 0x08835014) unless the
+ * game is online. It's opened as the game opens it, whether Online is on or not:
+ * nothing in the page or the gestures needs the net.
+ */
+#define GESTURES_ROW 3
+#define LAST_ROW 13
+#define HELP_GESTURES 12
+static void gestures_row(struct rf_menu *m) {
+  if (m->handled || !rf_village_menu_id) return;
+  if (m->site == RF_MENU_VILLAGE * 4 + RF_MENU_LABEL) {
+    if (m->s2 == (u32)rf_village_menu_id - (LAST_ROW - GESTURES_ROW) * 2) *m->s0 = 0; /* not greyed */
+  } else if (m->site == RF_MENU_VILLAGE * 4 + RF_MENU_SELECT && (m->args[1] & 0xff) == GESTURES_ROW) {
+    u8 *hud = (u8 *)m->args[0];
+    for (u32 k = 0; k < 3; k++) hud[HUD_PAGE + k] = 0;
+    hud[HUD_HELP_FROM] = 0;
+    *(u16 *)(hud + HUD_HELP_MESSAGE) = HELP_GESTURES;
+    m->handled = 1;
+    m->result = 0; /* open */
+  }
+}
+
 /* Hook 8: the copies get name tags, and the templates' tags aren't printed; and join's dialog, and save dialog deferral. */
 static void tag(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
+  if (m->site >> 2 == RF_MENU_VILLAGE) {
+    gestures_row(m);
+    return;
+  }
   if (m->game == rf_ghost_netconf) {
     connecting(m);
     return;
@@ -2330,7 +2459,10 @@ static void load(u8 *arg) {
 }
 
 /* A slot taken by a new peer: it's drawn first where its own state says, not eased from the last one's. */
-static void unshow(u32 k) { shown[k].known = 0; }
+static void unshow(u32 k) {
+  shown[k].known = 0;
+  acting[k].gesture = acting[k].weight = acting[k].heard = acting[k].pose = 0;
+}
 
 void rf_village_ghosts_init(u32 reason, u8 *save) {
   (void)reason;

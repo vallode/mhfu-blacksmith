@@ -1,6 +1,6 @@
 // Village ghosts' Online (blob/village-ghosts.c): a failure to get online
 // tries again by itself, waiting longer each time; only REFUSED waits for the
-// player.
+// player. And what it says of the hunter once it is: its gesture.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bootGhosts } from "./ghosts-boot.js";
@@ -9,6 +9,16 @@ const TABLE = 0x08c00000;
 const TOWN = 0x08c80000;
 const SAVE_TASK = 0x08c90000;
 const NET = 0x08ca2000;
+const UNITS = 0x08ca4000;
+const HUNTER = 0x08ca5000;
+const QUEUE = 0x08ca8000;
+const HUD = 0x08ca9000;
+const POKKE = 0x8b;
+const VTABLE = 0x08cac000;
+const MOTION_OF = 0x08cac100;
+const ANY_MOTION = 0x08cad000;
+/** Where the village menu's last row, 13, has its label's ID; two bytes a row. */
+const LAST_ROW = 0x08caa01a;
 const EXT = 0x08b10000;
 const ADD_SETTING = 0x08b0f000;
 const SAVEDATA_INIT = 0x08b0e000;
@@ -46,6 +56,7 @@ function ghosts() {
     rf_ghost_msg_init: MSG_INIT,
     rf_ghost_msg_status: MSG_STATUS,
     rf_ghost_osk_status: OSK_STATUS,
+    rf_village_menu_id: LAST_ROW,
   };
   const g = bootGhosts(externs, EXT, [
     { call: 0x088bfa38, target: SAVEDATA_INIT },
@@ -126,10 +137,13 @@ function ghosts() {
   });
   /** What the disc sent the beacon. */
   const toBeacon: Buffer[] = [];
+  /** And the hub, for the others. */
+  const toHub: Buffer[] = [];
   cpu.native.set(ext("rf_net_pdp_send"), () => {
     const [mac, data, bytes] = [arg(1), arg(3), arg(4)];
     const read = (at: number, n: number) => Array.from({ length: n }, (_, k) => cpu.u8(at + k));
     if (read(mac, 6).join() === BEACON.join()) toBeacon.push(Buffer.from(read(data, bytes)));
+    else toHub.push(Buffer.from(read(data, bytes)));
     return 0;
   });
   const settings: number[] = [];
@@ -220,6 +234,49 @@ function ghosts() {
     set,
     alive,
     toBeacon,
+    toHub,
+    /** The hunter in the village, in this action of this group, its legs in this motion. */
+    acts: (group: number, action: number, motion: number) => {
+      cpu.setU32(ext("rf_ghost_units"), UNITS);
+      cpu.setU32(UNITS + 0xc, HUNTER);
+      cpu.setU16(HUNTER + 0x29a, POKKE);
+      cpu.setU8(HUNTER + 0x298, group);
+      cpu.setU8(HUNTER + 0x299, action);
+      cpu.setU16(HUNTER + 0x324, motion);
+      cpu.setU32(ext("rf_ghost_queue"), QUEUE);
+    },
+    /** The hunter class's motion lookup, finding one with nothing in it: how often each was asked for. */
+    motions: () => {
+      const asked: number[] = [];
+      cpu.setU32(HUNTER, VTABLE);
+      cpu.setU32(VTABLE + 0x20, MOTION_OF);
+      cpu.setU32(ANY_MOTION, 0x80000002);
+      cpu.native.set(MOTION_OF, () => (asked.push(arg(1)), ANY_MOTION));
+      return asked;
+    },
+    gestureOf: (slot: number) => cpu.u8(box + 0x1eed + slot),
+    /** Hook 8's call for a START menu, as `struct rf_menu`; gives what the blob left in it. */
+    menu: (site: number, cursor: number, s2 = 0, handled = 0) => {
+      const [m, colour] = [0x08b00200, 0x08b00300];
+      cpu.fill(m, 64, 0);
+      cpu.fill(HUD + 0x570, 0xa0, 0xee);
+      cpu.setU32(m, HUD);
+      cpu.setU32(m + 4, cursor);
+      cpu.setU8(colour, 0xa);
+      cpu.setU32(m + 16, colour);
+      cpu.setU32(m + 20, s2);
+      cpu.setU32(m + 24, site);
+      cpu.setU32(m + 32, handled);
+      cpu.setU32(m + 36, -1);
+      g.hook(8, m);
+      return {
+        colour: cpu.u8(colour),
+        handled: cpu.u32(m + 32),
+        result: cpu.u32(m + 36) | 0,
+        help: cpu.u16(HUD + 0x5fc),
+        pick: [...cpu.bytes(HUD + 0x57e, 3)],
+      };
+    },
     hears: (mac: number[], data: Buffer) => void inbox.push({ mac, data }),
     want: () => cpu.u32(box + 0x28),
   };
@@ -535,4 +592,137 @@ test("the row's help counts the village's hunters, and the halls' once the serve
   g.frames(1);
   assert.equal(help(), without);
   assert.equal(asks().length, was + 1);
+});
+
+/** The states sent since `from`: flags and move. */
+const states = (g: ReturnType<typeof ghosts>, from = 0) =>
+  g.toHub
+    .slice(from)
+    .filter((p) => p.length === 24 && p.toString("latin1", 0, 4) === "GHS2")
+    .map((p) => ({
+      gesture: (p[6]! >> 2) & 31,
+      turn: p[6]! >> 7,
+      inVillage: p[6]! & 1,
+      move: p[8]!,
+    }));
+
+function online() {
+  const g = ghosts();
+  g.server.up = true;
+  g.acts(0, 0, 0);
+  g.set(1);
+  g.frames(10);
+  assert.equal(g.net(), NET_ON);
+  return g;
+}
+
+test("a gesture is said at once, in the state's spare flags, and isn't a run or a walk", () => {
+  const g = online();
+  const said = (group: number, action: number, motion: number) => {
+    // Its first frames are away from the half second's own state.
+    const from = g.toHub.length;
+    g.acts(group, action, motion);
+    g.frames(1);
+    const sent = states(g, from);
+    assert.equal(sent.length, 1, "at once");
+    const { turn: _, ...rest } = sent[0]!;
+    return rest;
+  };
+  g.frames(3);
+  // Wave is action 2, a run's number in the walking group.
+  assert.deepEqual(said(6, 2, 620), { gesture: 1, inVillage: 1, move: 1 });
+  assert.deepEqual(said(6, 16, 640), { gesture: 21, inVillage: 1, move: 1 });
+  assert.deepEqual(said(6, 4, 207), { gesture: 22, inVillage: 1, move: 1 }, "up from Despair");
+  assert.deepEqual(said(0, 2, 620), { gesture: 0, inVillage: 1, move: 3 }, "running");
+  assert.deepEqual(said(0, 1, 620), { gesture: 0, inVillage: 1, move: 2 }, "walking");
+  // The gestures' group before its motion starts, and motions either side of theirs.
+  for (const motion of [1, 206, 208, 619, 641]) {
+    g.acts(6, 2, motion);
+    g.frames(1);
+    assert.equal(states(g).at(-1)!.gesture, 0, `motion ${motion}`);
+  }
+});
+
+/** A peer's state, standing in the village. */
+const state = (gesture: number, seq: number) => {
+  const p = Buffer.alloc(24);
+  p.write("GHS2", "latin1");
+  p.writeUInt16LE(seq, 4);
+  p[6] = 1 | (gesture << 2);
+  p[7] = POKKE;
+  p[8] = 1;
+  return p;
+};
+
+test("a peer's gesture is kept with its slot; one this disc doesn't know is none", () => {
+  const g = online();
+  const mac = [2, 0, 0, 0, 0, 7];
+  for (const [k, [sent, kept]] of [
+    [21, 21],
+    [22, 22],
+    [23, 0],
+    [1, 1],
+    [32 + 22, 32 + 22],
+    [32 + 23, 0],
+    [32, 0],
+    [63, 0],
+    [0, 0],
+  ].entries()) {
+    g.hears(mac, state(sent!, k));
+    g.frames(1);
+    assert.equal(g.gestureOf(0), kept, `gesture ${sent}`);
+  }
+});
+
+test("each start of a gesture changes its turn, which holds until it's over", () => {
+  const g = online();
+  const turns: number[] = [];
+  for (let k = 0; k < 3; k++) {
+    const from = g.toHub.length;
+    g.acts(6, 9, 621);
+    g.frames(20);
+    const now = states(g, from);
+    assert.ok(now.length > 1 && now.every((s) => s.gesture === 2 && s.turn === now[0]!.turn));
+    turns.push(now[0]!.turn);
+    g.acts(0, 0, 1);
+    g.frames(1);
+  }
+  assert.deepEqual(turns, [turns[0], 1 - turns[0]!, turns[0]]);
+});
+
+test("a peer's gesture starts over with a new turn, even if the stop between went unheard", () => {
+  const g = online();
+  const asked = g.motions();
+  g.frames(30); // ghosts wait for a new place to settle
+  const mac = [2, 0, 0, 0, 0, 7];
+  let seq = 0;
+  const hears = (...gestures: number[]) => {
+    for (const n of gestures) g.hears(mac, state(n, seq++));
+    g.frames(3);
+  };
+  hears(2);
+  assert.deepEqual(asked, [621]);
+  hears(2);
+  assert.deepEqual(asked, [621], "still the same one");
+  hears(0, 32 + 2);
+  assert.deepEqual(asked, [621, 621], "again, all in a frame");
+  hears(32 + 4);
+  hears(32 + 5);
+  assert.deepEqual(asked, [621, 621, 623, 624], "one straight into another");
+});
+
+test("the village's Gestures is never greyed and opens, Online on or off", () => {
+  const [LABEL, SELECT, QUEST_SELECT] = [4, 5, 1];
+  const row = (n: number) => LAST_ROW - (13 - n) * 2;
+  const left = { colour: 0xa, handled: 0, result: -1, help: 0xeeee, pick: [0xee, 0xee, 0xee] };
+  const opened = { ...left, handled: 1, result: 0, help: 12, pick: [0, 0, 0] };
+  const g = online();
+  for (const one of [ghosts(), g]) {
+    assert.deepEqual(one.menu(LABEL, 0, row(3)), { ...left, colour: 0 });
+    assert.deepEqual(one.menu(SELECT, 3), opened);
+  }
+  assert.deepEqual(g.menu(LABEL, 0, row(4)), left, "another row");
+  assert.deepEqual(g.menu(SELECT, 4), left, "another entry");
+  assert.deepEqual(g.menu(QUEST_SELECT, 3), left, "the quest's menu");
+  assert.deepEqual(g.menu(SELECT, 3, 0, 1), { ...left, handled: 1 }, "another feature's already");
 });

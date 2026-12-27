@@ -1349,7 +1349,7 @@ static void pad(u8 *ctrl) {
  * switch (HUD_OFF).
  */
 #define MENU_OPTIONS 9
-#define OPTIONS_CURSOR 0x57f
+#define OPTIONS_CURSOR (HUD_PAGE + 1)
 /*
  * Instinct, while it hides the HUD: the Options still open and work, but left
  * and right on the HUD's row are refused, with the game's buzz, as the game

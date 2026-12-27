@@ -650,6 +650,107 @@ const hallSmithy: PartyTest = {
   },
 };
 
+/** rf_ghost_box's bytes for each peer's gesture, and the equipment cache's cap: 1 for bare ghosts. */
+const GESTURES = 0x1eed;
+const CACHE_CAP = 0x1ee8;
+/** Where each is on the Gestures page (right, down), and its motion's place among them (blob/ghost-gesture.h). */
+const GESTURE_PICKS = [
+  { name: "wave", right: 0, down: 0, gesture: 1 },
+  { name: "dance", right: 0, down: 1, gesture: 11 },
+  { name: "despair", right: 3, down: 2, gesture: 4 },
+];
+
+const gestures: PartyTest = {
+  name: "gestures",
+  what: "Gestures in the village: offline too, and online each sees the other's, bare in Anna's game and in gear in Bobby's",
+  hunters: 2,
+  async run(party) {
+    const [anna] = party.members;
+    const boxes = new Map<Member, number>();
+    for (const m of party.members) boxes.set(m, await findBox(m.psp));
+    const net = async (m: Member) => (await readBox(m.psp, boxes.get(m)!)).net;
+    const group = async (m: Member) => m.byte((await ownUnit(m.psp)) + 0x298);
+    const word = (v: number) => Buffer.from([v, 0, 0, 0]);
+    /** START, Gestures and its first, Wave. */
+    const waves = async (m: Member) => {
+      await m.press("start", 1);
+      for (let k = 0; k < 3; k++) await m.press("down", 0.3);
+      await m.press("cross", 0.8);
+      await m.press("cross", 0.4);
+    };
+    for (const m of party.members) await m.psp.write(boxes.get(m)! + WANT, word(0));
+    await party.each((m) => m.until("net down", async () => (await net(m)) === NET_OFF, 10));
+    await party.each(waves);
+    for (const m of party.members)
+      if ((await group(m)) !== 6) throw new Error(`${m.name} made no gesture offline.`);
+    await party.pictures("offline");
+    await party.each(async (m) => {
+      for (let k = 0; k < 2; k++) await m.press("circle", 0.5);
+      await m.wait(1);
+      await m.stick(0, -1, 0.6); // a wave goes on until they move
+      await m.until("end of the wave", async () => (await group(m)) !== 6, 10);
+    });
+
+    await anna!.psp.write(boxes.get(anna!)! + CACHE_CAP, word(1));
+    for (const m of party.members) await m.psp.write(boxes.get(m)! + WANT, word(1));
+    await party.each((m) => m.until("village", async () => (await net(m)) === NET_ON, 30));
+    await party.each(async (m) => {
+      const at = await m.psp.read((await ownUnit(m.psp)) + 0x40, 12);
+      const [x, y, z] = [0, 4, 8].map((k) => at.readFloatLE(k)) as [number, number, number];
+      await m.stand({ x: x + m.index * 110, y, z, facing: 0 });
+    });
+    await party.wait(5); // for the gear
+
+    const other = (m: Member) => party.members[1 - m.index]!;
+    const sees = (gesture: number, what: string) =>
+      party.each((m) =>
+        m.until(
+          `${other(m).name} ${what}`,
+          async () => ((await m.byte(boxes.get(m)! + GESTURES)) & 0x1f) === gesture,
+          3,
+        ),
+      );
+    let at = { right: 0, down: 0 };
+    // The menu opens where it was left: on Gestures.
+    await party.each(async (m) => (await m.press("start", 1), await m.press("cross", 0.8)));
+    await party.pictures("page");
+    for (const pick of GESTURE_PICKS) {
+      await party.each(async (m) => {
+        for (let k = at.right; k < pick.right; k++) await m.press("right", 0.2);
+        for (let k = at.down; k < pick.down; k++) await m.press("down", 0.2);
+        await m.press("cross", 0);
+      });
+      at = pick;
+      await sees(pick.gesture, `in a ${pick.name}`);
+      for (let k = 1; k <= 3; k++) {
+        await party.wait(0.4);
+        await party.pictures(`${pick.name}-${k}`);
+      }
+      party.log(`ok: ${pick.name}`);
+      await party.wait(2);
+    }
+    await party.each(async (m) => {
+      for (let k = 0; k < 2; k++) await m.press("circle", 0.5); // once more and they'd crouch
+    });
+    // Seen anew while sitting, each is sitting already.
+    for (const m of party.members) await m.psp.write(boxes.get(m)! + WANT, word(0));
+    await party.each((m) => m.until("net down", async () => (await net(m)) === NET_OFF, 10));
+    await party.wait(12); // until each has forgotten the other
+    for (const m of party.members) await m.psp.write(boxes.get(m)! + WANT, word(1));
+    await party.each((m) => m.until("village", async () => (await net(m)) === NET_ON, 30));
+    await sees(4, "in a despair, again");
+    await party.wait(1.2); // ghosts take a second to come; sitting down takes 1.7
+    await party.pictures("again");
+    // Up from Despair in two motions, then walking off.
+    await party.each((m) => m.stick(0, -1, 0.6));
+    await sees(22, "getting up");
+    await party.pictures("up");
+    await sees(0, "done");
+    await party.wait(0.5);
+    await party.pictures("after");
+  },
+};
+
 export const TESTS = [
   layeredArmor,
   names,
@@ -667,4 +768,5 @@ export const TESTS = [
   rejoin,
   slowJoin,
   joinRace,
+  gestures,
 ];

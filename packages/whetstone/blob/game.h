@@ -29,6 +29,9 @@
 #define HUD_OFF_NOW 0x5db
 #define HUD_HELP 0x5e8          /* bit 2: the help bar under the menu shows */
 #define HUD_HELP_MESSAGE 0x5fc  /* the help bar's message: the game sets it to the cursor's */
+#define HUD_HELP_FROM 0x5fe     /* u8: whose messages the help bar's are */
+/* The page a START menu entry opened: three bytes, each page's own (whether a row is open, its cursor ...). */
+#define HUD_PAGE 0x57e
 /* u32: 2 hides the gauges (the gauge routine checks it too), 0x10 the sharpness */
 #define HUD_FLAGS 0x1194
 #define HUD_STATE 0x120a        /* the reward screen's state */
