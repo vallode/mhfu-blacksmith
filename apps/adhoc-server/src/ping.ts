@@ -20,6 +20,11 @@
  * lowest is queueing on the way or the far end acknowledging late. A hunter
  * online whose connections `ss` doesn't know (no `ss`, or it failed) is
  * listed without figures.
+ *
+ * With linked servers (peers.ts) only the one a hunter plays over has those
+ * connections, so if that's another it is asked (hub.ts's measureFar). Without
+ * its answer there are no figures, even if some other connection of the
+ * hunter's is here: they'd be of a path its game doesn't take.
  */
 
 import { execFile } from "node:child_process";
@@ -109,30 +114,39 @@ export interface HunterPeers {
   hunter: string;
   group?: string;
   peers: Peer[];
+  /** Of a player who plays over another server: that server, and the player there. */
+  far?: FarPlayer;
 }
 
-export interface PingHunter {
+export interface FarPlayer {
+  server: number;
+  mac: string;
+}
+
+/** One login's figures. */
+export interface PingFigures {
+  /** The busiest connection's smoothed round trip, and how much it varies. */
+  ms: number;
+  jitterMs: number;
+  /** The lowest round trip of any of its connections lately. */
+  lowMs: number;
+  /** The share of its segments sent again, 0 to 1. */
+  resent: number;
+}
+
+/** The figures are left out when they can't be told. */
+export interface PingHunter extends Partial<PingFigures> {
   name: string;
   village: boolean;
   hall?: number;
   /** In the Training School's Group Training; left out when it isn't. */
   training?: true;
-  /** The busiest connection's smoothed round trip, and how much it varies; left out when `ss` can't tell. */
-  ms?: number;
-  jitterMs?: number;
-  /** The lowest round trip of any of its connections lately. */
-  lowMs?: number;
-  /** The share of its segments sent again, 0 to 1. */
-  resent?: number;
 }
 
 const round = (ms: number) => Math.round(ms * 10) / 10;
 
 /** One login's figures from its connections' kernel info; undefined when none of them is known. */
-export function summarise(
-  peers: Peer[],
-  info: Map<string, TcpInfo>,
-): Required<Omit<PingHunter, "name" | "village" | "hall" | "training">> | undefined {
+export function summarise(peers: Peer[], info: Map<string, TcpInfo>): PingFigures | undefined {
   const known = peers.flatMap((p) => info.get(peerKey(p.address, p.port)) ?? []);
   if (!known.length) return undefined;
   const busiest = known.reduce((a, b) => (b.segsOut > a.segsOut ? b : a));
@@ -169,6 +183,8 @@ export interface PingParts {
   online(hunters: ReadonlySet<string>): HunterPeers[];
   /** The kernel's view of the server's connections (readTcpInfo). */
   tcpInfo(): Promise<Map<string, TcpInfo>>;
+  /** What another server measures of a player; undefined when it can't, or doesn't answer. */
+  measureFar(player: FarPlayer): Promise<PingFigures | undefined>;
 }
 
 export const PING_PATH = "/ping";
@@ -188,16 +204,21 @@ export async function handlePing(parts: PingParts, body: string): Promise<ApiRep
   const rows = parts.hunters(input.discordId);
   const names = new Map(rows.map((r) => [r.id, r.saveName]));
   const logins = rows.length ? parts.online(new Set(names.keys())) : [];
-  const info = logins.length ? await parts.tcpInfo() : new Map<string, TcpInfo>();
+  const info = logins.some((l) => !l.far) ? parts.tcpInfo() : new Map<string, TcpInfo>();
+  const figures = await Promise.all(
+    logins.map(async ({ far, peers }) =>
+      far ? parts.measureFar(far) : summarise(peers, await info),
+    ),
+  );
   const hunters: PingHunter[] = [];
-  for (const login of logins) {
+  for (const [k, login] of logins.entries()) {
     const hall = hallOf(login.group);
     hunters.push({
       name: names.get(login.hunter) ?? "",
       village: login.group === VILLAGE_GROUP,
       ...(hall === undefined ? {} : { hall }),
       ...(isTraining(login.group) ? { training: true } : {}),
-      ...summarise(login.peers, info),
+      ...figures[k],
     });
   }
   return { status: 200, json: { linked: rows.length > 0, hunters } };
