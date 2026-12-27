@@ -9,7 +9,8 @@
  *
  * Version 2, sent to the hub (hub.ts) instead, which fans it out:
  * - State, 24 bytes: magic 'GHS2', seq u16, flags u8 (bit 0 in_village, bit 1
- *   female), stage u8, move u8, dx dz s8 (unit heading × 127), speed u8 (units
+ *   female, bits 2-7 the gesture it's making, 0 for none, its top bit
+ *   changing at each start), stage u8, move u8, dx dz s8 (unit heading × 127), speed u8 (units
  *   a frame × 16), x y z f32.
  * - Identity, 96 bytes: magic 'GHI2', name u16[10] (0-ended), equipment u8[72]
  *   (the game's player record +0x30..+0x78: weapon, then five armour slots,
@@ -41,6 +42,8 @@ export interface Ghost {
   inVillage: boolean;
   stage: number;
   move: number;
+  /** The gesture it's making, with the bit each start changes; 0 for none, and from a version 1 disc. */
+  gesture: number;
   x: number;
   z: number;
 }
@@ -74,6 +77,7 @@ export function readGhost(payload: Uint8Array): Ghost | undefined {
       inVillage: payload[8] !== 0,
       stage: payload[10],
       move: payload[11],
+      gesture: 0,
       x: v.getFloat32(12, true),
       z: v.getFloat32(20, true),
     };
@@ -84,6 +88,7 @@ export function readGhost(payload: Uint8Array): Ghost | undefined {
       inVillage: (payload[6] & 1) !== 0,
       stage: payload[7],
       move: payload[8],
+      gesture: payload[6] >> 2,
       x: v.getFloat32(12, true),
       z: v.getFloat32(20, true),
     };
@@ -93,7 +98,7 @@ export function readGhost(payload: Uint8Array): Ghost | undefined {
 
 /** What a far peer's packet must still get through at once when it changes. */
 export function ghostSignature(g: Ghost): number {
-  return (g.inVillage ? 1 : 0) | (g.stage << 1) | (g.move << 9);
+  return (g.inVillage ? 1 : 0) | (g.stage << 1) | (g.move << 9) | (g.gesture << 17);
 }
 
 /** A float to a signed byte, unit × 127, rounded and clamped (NaN is 0). */
@@ -190,13 +195,13 @@ export function statePacket(
   move: number,
   x: number,
   z: number,
-  { inVillage = true, female = false, dx = 0, dz = 0, speed = 0, y = 0 } = {},
+  { inVillage = true, female = false, gesture = 0, dx = 0, dz = 0, speed = 0, y = 0 } = {},
 ): Uint8Array {
   const out = new Uint8Array(STATE_SIZE);
   const view = new DataView(out.buffer);
   view.setUint32(0, STATE_MAGIC, true);
   view.setUint16(4, seq & 0xffff, true);
-  out[6] = (inVillage ? 1 : 0) | (female ? 2 : 0);
+  out[6] = (inVillage ? 1 : 0) | (female ? 2 : 0) | (gesture << 2);
   out[7] = stage;
   out[8] = move;
   view.setInt8(9, dx);

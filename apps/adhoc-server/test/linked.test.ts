@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ghostPacket, identityPacket, statePacket } from "../src/ghost.js";
-import { type HubOptions, PLACE_PORT, PLACE_SIZE } from "../src/hub.js";
+import { type HubOptions, MEASURE_MS, PLACE_PORT, PLACE_SIZE } from "../src/hub.js";
 import { LINK_MAGIC, type Linker } from "../src/link.js";
 import { Names } from "../src/names.js";
 import { PACT, PACT_SIZE, PACT_VERSION, Pacts } from "../src/pacts.js";
@@ -753,4 +753,103 @@ test("a server counts its own apart, and says nothing of when another's was last
   assert.equal(clients["020000000002"]!.server, 1);
   assert.equal(clients["020000000002"]!.heardAt, undefined);
   assert.deepEqual(Object.keys(home!.ownClients()), ["020000000001"]);
+});
+
+test("the home asks the server a hunter plays over for its round trip, and goes without if there's no answer", async () => {
+  const clock = new Clock();
+  const figures = { ms: 30, jitterMs: 2, lowMs: 28, resent: 0 };
+  let measure: NonNullable<HubOptions["measure"]>;
+  const asked: unknown[] = [];
+  const world = new World(2, clock, (server) => ({
+    ...options(clock)(server),
+    ...(server === 1 ? { measure: (links) => measure(links) } : {}),
+  }));
+  const ctl = world.open("ctl", 1);
+  world.data(ctl, login(mac(1), "P1", "WHST00002"));
+  world.data(ctl, join("POKKE"));
+  const po = world.open("po", 1);
+  world.data(po, init(0, mac(1), 20109));
+  world.data(po, pdp(BEACON_BSSID, 20109, service(PROVE, Uint8Array.of(1))));
+
+  const [there] = world.hubs[1]!.linkedLinks(new Set(["h1"]));
+  assert.equal(there!.far, undefined, "on its own server");
+  const [here] = world.hubs[0]!.linkedLinks(new Set(["h1"]));
+  assert.equal(here!.far?.server, 1);
+  const far = here!.far!;
+  const ask = async (of = far, by = world.hubs[0]!) => {
+    const answers = [by.measureFar(of), by.measureFar(of)];
+    world.settle();
+    await new Promise(setImmediate); // the measuring
+    world.settle();
+    return Promise.all(answers);
+  };
+
+  measure = async (links) => (asked.push(links), figures);
+  assert.deepEqual(await ask(), [figures, figures]);
+  assert.deepEqual(asked, [[ctl, po]], "once for both, of its own connections");
+  assert.deepEqual(
+    await ask({ server: 1, mac: "gone" }),
+    [undefined, undefined],
+    "it has just left",
+  );
+  assert.equal(asked.length, 1);
+
+  const none = await ask({ ...far, server: 0 }, world.hubs[1]!);
+  assert.deepEqual(none, [undefined, undefined], "one that measures nothing says so");
+
+  assert.deepEqual(world.errors, []);
+  measure = () => Promise.reject(new Error("no ss"));
+  assert.deepEqual(await ask(), [undefined, undefined], "it failed to");
+  assert.match(world.errors.join(), /measure: error: Error: no ss/);
+
+  measure = () => new Promise(() => {});
+  const silent = ask();
+  await new Promise(setImmediate);
+  world.pass(MEASURE_MS);
+  assert.deepEqual(await silent, [undefined, undefined], "no answer in time");
+
+  // Without waiting: the clock stands still.
+  const parted = ask();
+  await new Promise(setImmediate);
+  world.part(0, 1);
+  assert.deepEqual(await parted, [undefined, undefined], "the server went");
+  world.join(0, 1);
+  measure = async () => figures;
+  assert.deepEqual(await ask(), [figures, figures], "asked anew once it's back");
+
+  world.measures = false;
+  measure = async () => assert.fail("an older release was asked");
+  assert.deepEqual(await ask(), [undefined, undefined]);
+});
+
+test("a hunter plays over the server with its newest relay socket, wherever its login is", () => {
+  const clock = new Clock();
+  const world = new World(2, clock, options(clock));
+  const ctl = world.open("ctl", 0);
+  world.data(ctl, login(mac(1), "P1", "WHST00002"));
+  world.data(ctl, join("POKKE"));
+  const relay = (server: number, port: number) => {
+    const po = world.open("po", server);
+    world.data(po, init(0, mac(1), port));
+    return po;
+  };
+  const far = () => {
+    const [found] = world.hubs[0]!.linkedLinks(new Set(["h1"]));
+    return found!.far?.server;
+  };
+  const first = relay(0, 20109);
+  world.data(first, pdp(BEACON_BSSID, 20109, service(PROVE, Uint8Array.of(1))));
+  assert.equal(far(), undefined);
+  // The first is left behind, still open.
+  clock.pass(1000);
+  const second = relay(1, 20110);
+  assert.equal(far(), 1);
+  clock.pass(1000);
+  const third = relay(0, 20111);
+  assert.equal(far(), undefined);
+  for (const po of [first, third]) world.closed(po);
+  assert.equal(far(), 1);
+  // With none, where the login is.
+  world.closed(second);
+  assert.equal(far(), undefined);
 });

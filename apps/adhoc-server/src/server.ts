@@ -70,8 +70,15 @@ import { monitorEventLoopDelay } from "node:perf_hooks";
 import { pathToFileURL } from "node:url";
 import { Alerts, webhookPoster } from "./alerts.js";
 import { API_PATHS, MAX_BODY, SIGNATURE_HEADER, handleApi, verify, type ApiReply } from "./api.js";
-import { averagePing, handlePing, PING_PATH, readTcpInfo, type PingParts } from "./ping.js";
 import { BACKUP_CHECK_MS, Backups } from "./backup.js";
+import {
+  averagePing,
+  handlePing,
+  PING_PATH,
+  readTcpInfo,
+  summarise,
+  type PingParts,
+} from "./ping.js";
 import { BOARD_PATHS, handleBoards } from "./boards.js";
 import { DASHBOARD_HTML } from "./dashboard.js";
 import { Days } from "./days.js";
@@ -541,7 +548,9 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
       self: linked.self,
       send: (id, frame) => peers!.send(id, frame),
       rtt: (id) => peers!.rtt(id),
+      measures: (id) => peers!.measures(id),
     },
+    measure: async (links) => summarise(peersOf(links), await tcpInfo()),
     linker,
     marks,
     names: new Names(options.team),
@@ -897,12 +906,12 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     const pingParts: PingParts = {
       hunters: (discordId) => linker!.hunters(discordId),
       online: (hunters) =>
-        hub.linkedLinks(hunters).map(({ hunter, group, links }) => ({
-          hunter,
-          group,
+        hub.linkedLinks(hunters).map(({ links, ...login }) => ({
+          ...login,
           peers: peersOf(links),
         })),
       tcpInfo,
+      measureFar: (player) => hub.measureFar(player),
     };
     status = http.createServer(
       guarded((req, res) => {

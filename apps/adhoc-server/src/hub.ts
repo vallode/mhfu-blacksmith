@@ -162,6 +162,10 @@ import {
   encodeFrame,
 } from "./peer-wire.js";
 import { HOME } from "./peers.js";
+import type { FarPlayer, PingFigures } from "./ping.js";
+
+/** How long another server has to say what it measures of a player (measureFar); the bot waits longer. */
+export const MEASURE_MS = 3000;
 
 /** One connection's transport, as the hub sees it. */
 export interface Link {
@@ -235,6 +239,8 @@ export interface HubOptions {
   souls?: Souls;
   /** The other servers (peers.ts); undefined when this is the only one. */
   peers?: PeerPort;
+  /** The round trip on a player's connections (ping.ts), for a server that asks; none when undefined. */
+  measure?: (links: Link[]) => Promise<PingFigures | undefined>;
   now?: () => number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
@@ -248,6 +254,8 @@ export interface PeerPort {
   send(id: number, frame: Uint8Array): void;
   /** The round trip to a server (ms), once known. */
   rtt(id: number): number | undefined;
+  /** Whether a server can be asked to `measure` now: it's connected, and of a release that does. */
+  measures(id: number): boolean;
 }
 
 export interface InterestOptions {
@@ -382,7 +390,7 @@ const NOBODY = "000000000000";
  */
 const STALE_LOGIN_MS = 10_000;
 const HOUR_MS = 3_600_000;
-/** Logins kept a MAC, for ClientStats.loginsHour. */
+/** Logins kept a MAC, for ClientStats.loginsHour (dashboard.ts shows this many as "20+"). */
 const LOGINS_KEPT = 20;
 /** What a relay socket may have sent that nothing is reading yet: a PTP connect's bytes before its accept. */
 const PTP_EARLY_MAX = 64 * 1024;
@@ -756,6 +764,8 @@ export class Hub {
   /** The other servers there's a session with, and all their logins and relay sockets. */
   private readonly peers = new Map<number, Peer>();
   private readonly mirrors = new Set<Conn>();
+  /** Players other servers were asked to measure, by server and MAC, and who waits for it. */
+  private readonly measuring = new Map<string, ((figures?: PingFigures) => void)[]>();
   /** Without a linker: proven hunters, as the home server told of them. */
   private readonly hunters = new Map<string, PeerHunter>();
   private nextId = 1;
@@ -2752,6 +2762,8 @@ export class Hub {
     if (!peer) return;
     // First, so nothing that follows is said to it.
     this.peers.delete(id);
+    // Nor will it answer what it was asked.
+    for (const key of [...this.measuring.keys()]) if (key.startsWith(`${id}/`)) this.measured(key);
     const mirrors = [...peer.streams.values(), ...peer.conns.values()];
     for (const conn of mirrors) this.guard(undefined, () => this.drop(conn, "server unlinked"));
   }
@@ -2874,6 +2886,20 @@ export class Hub {
         if (conn) conn.told = { ms: message.ms, at: this.now() };
         return;
       }
+      case "measure": {
+        const { mac } = message;
+        const conn = this.users.get(mac);
+        const answer = (figures?: PingFigures) =>
+          this.tellOne(peer.id, { t: "measured", mac, figures });
+        if (!conn || !this.options.measure) return answer();
+        this.options.measure(this.linksOf(conn)).then(answer, (error) => {
+          this.failed(error, undefined, "measure");
+          answer();
+        });
+        return;
+      }
+      case "measured":
+        return this.measured(`${peer.id}/${message.mac}`, message.figures);
       case "hunter": {
         // The home server knows: it said so, and may have thought again since.
         const conn = peer.conns.get(message.id);
@@ -3121,15 +3147,50 @@ export class Hub {
   /**
    * These linked hunters' logins, the name of the group each is in, and its
    * connections: the control one and its player's PDP relay sockets
-   * (ping.ts). A hunter on two logins is listed twice.
+   * (ping.ts). A hunter on two logins is listed twice. `far`: it plays
+   * over another server, the one with its newest relay socket, or its login
+   * while it has none. The two can be on different servers, the address having been looked
+   * up twice with two answers, and a server it moved from may have some left.
    */
-  linkedLinks(hunters: ReadonlySet<string>): { hunter: string; group?: string; links: Link[] }[] {
-    const out: { hunter: string; group?: string; links: Link[] }[] = [];
+  linkedLinks(hunters: ReadonlySet<string>) {
+    const out: { hunter: string; group?: string; links: Link[]; far?: FarPlayer }[] = [];
     for (const conn of this.users.values()) {
       if (!conn.hunter || !hunters.has(conn.hunter)) continue;
-      out.push({ hunter: conn.hunter, group: groupName(conn), links: this.linksOf(conn) });
+      let over: Conn | undefined;
+      for (const socket of this.pdps.get(conn.macNum)?.values() ?? [])
+        if (!over || this.newer(socket, over)) over = socket;
+      const { server } = over ?? conn;
+      const { hunter } = conn;
+      out.push({
+        ...{ hunter, group: groupName(conn), links: this.linksOf(conn) },
+        ...(server === undefined ? {} : { far: { server, mac: conn.mac! } }),
+      });
     }
     return out;
+  }
+
+  /**
+   * What another server measures of a player; undefined if it can't, or says nothing in
+   * MEASURE_MS (one that hands over to its next release meanwhile doesn't). Asked again
+   * meanwhile, both have the first's answer and its deadline.
+   */
+  async measureFar({ server, mac }: FarPlayer): Promise<PingFigures | undefined> {
+    if (!this.options.peers?.measures(server)) return undefined;
+    return new Promise((resolve) => {
+      const key = `${server}/${mac}`;
+      const waiting = this.measuring.get(key);
+      // Asked already: the one answer is for both.
+      if (waiting) return void waiting.push(resolve);
+      const timer = this.setTimer(() => this.measured(key), MEASURE_MS);
+      this.measuring.set(key, [() => this.clearTimer(timer), resolve]);
+      this.tellOne(server, { t: "measure", mac });
+    });
+  }
+
+  private measured(key: string, figures?: PingFigures): void {
+    const waiting = this.measuring.get(key);
+    this.measuring.delete(key);
+    for (const done of waiting ?? []) done(figures);
   }
 
   /** Everyone logged in on this server. */

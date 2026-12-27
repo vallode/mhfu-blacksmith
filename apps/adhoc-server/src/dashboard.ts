@@ -177,13 +177,40 @@ td .sub{display:block;line-height:1.3;font-size:var(--text-fine)}
 .mono{font-size:var(--text-fine);color:var(--dim)}
 tbody tr.who{cursor:pointer}
 @media (hover:hover){tbody tr.who:hover{background:var(--gradient-hover-glow)}}
-/* A player's flags, under their name and MAC. */
-.flags{display:flex;flex-wrap:wrap;gap:.3rem .4rem;margin:.3rem 0 .1rem;max-width:40rem;white-space:normal}
-.flag{display:inline-block;padding:0 .5rem;border:1px solid currentColor;font-size:var(--text-fine);line-height:1.5;white-space:nowrap;cursor:help;color:var(--color-muted)}
+/* The hunters and the places keep their columns' widths whatever is in them: the first takes what's left. */
+.fixed{table-layout:fixed}
+.fixed td,.fixed th{overflow:hidden;text-overflow:ellipsis}
+#clients .fixed{min-width:92rem}
+#places .fixed{min-width:37.8rem}
+/* What's wrong with a player, after their MAC on a line of one height, so a flag that comes or goes moves nothing.
+   Short of room, the MAC gives way first, then the flags; both are whole in the row the arrow opens. */
+.id{display:flex;align-items:center;gap:.8rem;height:2rem}
+.id .mono{flex:0 1000 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.flags{display:flex;gap:.4rem;min-width:0}
+.id .flag{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.flag{display:inline-block;padding:0 .5rem;border:1px solid currentColor;font-size:var(--text-fine);line-height:1.2;white-space:nowrap;cursor:help}
 .flag.crit{color:var(--color-negative)}
 .flag.warn{color:var(--color-gem-yellow)}
-.flag.good{color:var(--color-positive)}
-.flag.info{color:var(--color-gem-cyan)}
+/* The button that opens the rest of what's known of a player, in a row under theirs: the game's cursor, turned down while it's open. */
+.more{display:block;width:2.4rem;height:2.4rem;margin:0 auto;padding:0;border:0;background:none;opacity:.5;cursor:pointer}
+.more::before{content:"";display:block;width:100%;height:100%;background:var(--sprite-arrow) center/1rem 1.4rem no-repeat;image-rendering:pixelated;transform:scaleX(-1)}
+.more[aria-expanded=true]::before{transform:rotate(-90deg)}
+/* Yellow for a player who keeps logging in. */
+.more.warn::before{background:var(--color-gem-yellow);-webkit-mask:var(--sprite-arrow) center/1rem 1.4rem no-repeat;mask:var(--sprite-arrow) center/1rem 1.4rem no-repeat}
+.more.warn,.more[aria-expanded=true]{opacity:1}
+.more:focus-visible{outline:2px solid #fff;outline-offset:-2px;opacity:1}
+@media (hover:hover){.more:hover{opacity:1}}
+tr.who.open td{border-bottom-color:transparent}
+/* As wide as what's in sight, and there however far the table is scrolled sideways. */
+#clients{container-type:inline-size}
+#clients td.rest{overflow:visible}
+.about{position:sticky;left:.8rem;max-width:calc(100cqw - 1.6rem);white-space:normal}
+.about .flags{flex-wrap:wrap;margin-bottom:.4rem}
+.about dl{display:flex;flex-wrap:wrap;gap:.4rem 2.8rem;margin:0 0 .4rem;font-size:var(--text-fine)}
+.about dl div{display:flex;gap:.8rem;min-width:0;cursor:help}
+.about dt{color:var(--dim)}
+.about dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.about .warn{color:var(--color-gem-yellow)}
 
 /* The log. */
 .logbar{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:.6rem 1.4rem;margin-bottom:.8rem;font-size:var(--text-fine)}
@@ -198,6 +225,10 @@ tbody tr.who{cursor:pointer}
 .log .warn{border-left-color:var(--color-gem-yellow)}
 .log .error{border-left-color:var(--color-negative);color:var(--color-negative)}
 
+/* Where the hunters scroll sideways, the arrow stays in sight. */
+@media (max-width:1459px){
+  #clients th:last-child,#clients .who td:last-child{position:sticky;right:0;padding:0;background:var(--color-sheet)}
+}
 /* Narrower screens: two charts across. */
 @media (max-width:1499px){.charts{grid-template-columns:repeat(2,minmax(0,1fr))}}
 /* Too small for a page to fit: its panels stack and the page scrolls. */
@@ -893,7 +924,7 @@ tbody tr.who{cursor:pointer}
 
     var groups = live.groups.slice().sort(function (a, b) { return b.members - a.members || (a.name < b.name ? -1 : 1); });
     set("places-count", groups.length ? groups.length + (groups.length === 1 ? " group" : " groups") : "");
-    document.getElementById("places").innerHTML = groups.length ? "<table><thead><tr><th>Place</th><th>Game</th><th class=\"n\">Hunters</th></tr></thead><tbody>" +
+    document.getElementById("places").innerHTML = groups.length ? "<table class=\"fixed\">" + placesHead() + "<tbody>" +
       groups.map(function (g) {
         var cut = g.name.indexOf("/"), game = g.name.slice(0, cut), text = g.name.slice(cut + 1);
         return "<tr><td>" + esc(place(text)) + "</td><td class=\"mono\">" + esc(game) + "</td><td class=\"n\">" + g.members + "</td></tr>";
@@ -910,19 +941,59 @@ tbody tr.who{cursor:pointer}
       return v.short + " " + macs.filter(function (mac) { return v.self ? live.clients[mac].server === undefined : live.clients[mac].server === v.id; }).length;
     }).join(", ") : macs.length + (macs.length === 1 ? " player" : " players"));
     set("tab-hunters-n", String(macs.length));
-    document.getElementById("clients").innerHTML = macs.length ? "<table><thead><tr><th>Name</th>" + (many ? "<th>Server</th>" : "") + "<th>Place</th><th>Online</th><th class=\"n\" title=\"Now, and in all\">In</th><th class=\"n\" title=\"Now, and in all\">Out</th><th class=\"n\" title=\"Connections open: logins and relay sockets\">Conns</th></tr></thead><tbody>" +
+    drawRows(document.getElementById("clients"), macs.length ? "<table class=\"fixed\">" + clientsHead(many) + "<tbody>" +
       macs.map(function (mac) {
         var c = live.clients[mac], p = prev[mac];
         // Only its own server knows a player's traffic, and that may not say.
         var known = c.server === undefined || c.heardAt !== undefined, on = c.server === undefined ? me() : serverOf(c.server);
         if (c.inRate !== undefined) p = null;
         var inRate = c.inRate !== undefined ? c.inRate : p ? Math.max(c.bytesIn - p.bytesIn, 0) / secs : 0, outRate = c.outRate !== undefined ? c.outRate : p ? Math.max(c.bytesOut - p.bytesOut, 0) / secs : 0;
-        return "<tr class=\"who\" data-mac=\"" + esc(macText(mac)) + "\" title=\"Show this player's lines in the log\"><td>" + (c.name ? esc(c.name) : "<span class=\"sub\">(relay only)</span>") + character(c) + "<span class=\"mono sub\">" + esc(macText(mac)) + "</span>" + flags(c, at) + "</td>" + (many ? "<td>" + serverTag(on) + "</td>" : "") + "<td>" +
+        var logins = loginsOf(c), often = logins >= OFTEN;
+        var more = "More about this hunter" + (often ? ": " + loginsText(logins) + " logins in the last hour" : "");
+        return "<tr class=\"who" + (opened[mac] ? " open" : "") + "\" data-key=\"" + esc(mac) + "\" data-mac=\"" + esc(macText(mac)) + "\" title=\"Show this player's lines in the log\"><td>" + (c.name ? esc(c.name) : "<span class=\"sub\">(relay only)</span>") + character(c) + "<div class=\"id\"><span class=\"mono sub\">" + esc(macText(mac)) + "</span>" + flags(c, at) + "</div></td>" + (many ? "<td>" + serverTag(on) + "</td>" : "") + "<td>" +
           (c.group ? esc(place(c.group)) : "<span class=\"sub\">none</span>") + "</td><td>" + (c.since !== undefined ? duration(at - c.since) : "") + "</td>" +
           (known ? "<td class=\"n\">" + rate(inRate) + "<span class=\"sub\">" + bytes(c.bytesIn) + "</span></td><td class=\"n\">" + rate(outRate) + "<span class=\"sub\">" + bytes(c.bytesOut) + "</span></td>" :
             "<td class=\"n as\">\u2013</td><td class=\"n as\">\u2013</td>") +
-          "<td class=\"n\">" + c.conns + "</td></tr>";
-      }).join("") + "</tbody></table>" : "<div class=\"empty\">Nobody is online.</div>";
+          "<td class=\"n\">" + c.conns + "</td><td><button type=\"button\" class=\"more" + (often ? " warn" : "") + "\" data-more=\"" + esc(mac) + "\" aria-expanded=\"" + !!opened[mac] + "\" aria-label=\"" + more + "\" title=\"" + more + "\"></button></td></tr>" +
+          (opened[mac] ? "<tr data-key=\"" + esc(mac) + "-rest\"><td class=\"rest\" colspan=\"" + (many ? 8 : 7) + "\">" + about(mac, c, at) + "</td></tr>" : "");
+      }).join("") + "</tbody></table>" : "<div class=\"empty\">Nobody is online.</div>");
+  }
+
+  // Draws a table over the one that's there, changing only what differs: a press, the keyboard's place and
+  // selected text outlive the redraw each second. Its rows are told apart by their data-key.
+  function drawRows(box, html) {
+    var was = box.querySelector("tbody");
+    if (!was) { box.innerHTML = html; return; }
+    var made = document.createElement("template");
+    made.innerHTML = html;
+    var now = made.content.querySelector("tbody");
+    // Nobody left, the skeleton, or other columns: all of it anew.
+    function shell(body) { return body.parentNode.cloneNode(false).outerHTML + body.previousElementSibling.innerHTML; }
+    if (!now || shell(was) !== shell(now)) { box.innerHTML = html; return; }
+    var rows = {}, kept = {};
+    Array.from(now.children).forEach(function (tr) { kept[tr.dataset.key] = true; });
+    Array.from(was.children).forEach(function (tr) {
+      if (kept[tr.dataset.key]) rows[tr.dataset.key] = tr;
+      else tr.remove();
+    });
+    Array.from(now.children).forEach(function (tr, i) {
+      var old = rows[tr.dataset.key], there = was.children[i] || null;
+      if (!old) was.insertBefore(tr, there);
+      else {
+        if (old !== there) was.insertBefore(old, there);
+        change(old, tr);
+      }
+    });
+  }
+  // Makes one node like another, as deep as they have the same shape.
+  function change(was, now) {
+    if (was.isEqualNode(now)) return;
+    if (was.nodeName !== now.nodeName || was.childNodes.length !== now.childNodes.length) { was.replaceWith(now); return; }
+    if (was.nodeType !== 1) { was.data = now.data; return; }
+    Array.from(was.attributes).forEach(function (a) { if (!now.hasAttribute(a.name)) was.removeAttribute(a.name); });
+    Array.from(now.attributes).forEach(function (a) { if (was.getAttribute(a.name) !== a.value) was.setAttribute(a.name, a.value); });
+    var next = Array.from(now.childNodes);
+    Array.from(was.childNodes).forEach(function (n, i) { change(n, next[i]); });
   }
 
   // The tab's title, so a background tab shows how things stand: errors in the last 10 minutes first, then who's on.
@@ -960,13 +1031,36 @@ tbody tr.who{cursor:pointer}
     function flag(kind, text, title) { out.push("<span class=\"flag " + kind + "\" title=\"" + esc(title) + "\">" + esc(text) + "</span>"); }
     if (c.logins > 1) flag("crit", "Shared MAC", c.logins + " logins are open on this MAC: two PPSSPPs share it (a copied config), so only the newest is reachable, or they have just moved to another server, or an old login hasn't closed yet.");
     if (c.noRelay) flag("crit", "No relay", "In a group but no relay socket: PPSSPP's relay is off (Settings, Networking), or the relay port is blocked, so no ghost, hall or link packet reaches the server.");
-    if (c.loginsHour >= 3) flag("warn", c.loginsHour + " logins in an hour", "Logged in " + c.loginsHour + " times in the last hour: a connection that keeps dropping (Wi-Fi, a phone sending PPSSPP to the background).");
     // Not known of a player on another server that doesn't say.
     if (c.heardAt !== undefined && at - c.heardAt > 30000) flag("warn", "Quiet " + Math.round((at - c.heardAt) / 1000) + " s", "Nothing heard from this player for " + duration(at - c.heardAt) + ": PPSSPP paused or frozen, or the connection is gone and the server hasn't been told.");
-    if (c.offset) flag("info", "Offset " + c.offset, "PPSSPP adds " + c.offset + " to its ports; the server translates between players whose offsets differ.");
-    if (c.hunter) flag("good", "Linked", "Proved to be a linked hunter this session.");
     return out.length ? "<span class=\"flags\">" + out.join("") + "</span>" : "";
   }
+
+  // The rest of what's known of a player, shown on asking.
+  var opened = {};
+  // Logins an hour that mark a connection that keeps dropping, and how many the hub counts at most (hub.ts's LOGINS_KEPT).
+  var OFTEN = 3, LOGINS_KEPT = 20;
+  // Another server's player has only the logins here until it says; one with only relay sockets has none to go by.
+  function loginsOf(c) { return c.logins && (c.server === undefined || c.heardAt !== undefined) ? c.loginsHour : undefined; }
+  function loginsText(n) { return n === undefined ? "\u2013" : n + (n >= LOGINS_KEPT ? "+" : ""); }
+  function about(mac, c, at) {
+    var logins = loginsOf(c);
+    function item(name, value, title, kind) { return "<div title=\"" + esc(title) + "\"><dt>" + name + "</dt><dd" + (kind ? " class=\"" + kind + "\"" : "") + ">" + esc(value) + "</dd></div>"; }
+    return "<div class=\"about\">" + flags(c, at) + "<dl>" +
+      (c.name ? item("Name", c.name, "Their PPSSPP nickname.") : "") +
+      (c.character ? item("Hunter", c.character, "Their hunter's name in the game.") : "") +
+      item("MAC", macText(mac), "The address their PPSSPP goes by.") +
+      item("Logins in the last hour", loginsText(logins), "Many are a connection that keeps dropping (Wi-Fi, a phone sending PPSSPP to the background).", logins >= OFTEN ? "warn" : "") +
+      item("Port offset", c.offset === undefined ? "\u2013" : c.offset, "What PPSSPP adds to its ports; the server translates between players whose offsets differ.") +
+      item("Linked", c.hunter === undefined ? "\u2013" : c.hunter ? "Yes" : "No", "Whether they proved to be a linked hunter this session.") + "</dl></div>";
+  }
+
+  // The tables' headings and columns. The widths hold the longest of each: "Training School 24", "23h 59m", "999 KB/s".
+  function cols(widths) { return "<colgroup><col>" + widths.map(function (w) { return "<col style=\"width:" + w + "rem\">"; }).join("") + "</colgroup>"; }
+  function clientsHead(many) {
+    return cols((many ? [7.6] : []).concat([20.6, 9.4, 10.4, 10.4, 7, 4])) + "<thead><tr><th>Name</th>" + (many ? "<th>Server</th>" : "") + "<th>Place</th><th>Online</th><th class=\"n\" title=\"Now, and in all\">In</th><th class=\"n\" title=\"Now, and in all\">Out</th><th class=\"n\" title=\"Connections open: logins and relay sockets\">Conns</th><th></th></tr></thead>";
+  }
+  function placesHead() { return cols([9.8, 8]) + "<thead><tr><th>Place</th><th>Game</th><th class=\"n\">Hunters</th></tr></thead>"; }
 
   function setLive(live, at) {
     state.prev = state.live; state.prevAt = state.liveAt;
@@ -1035,6 +1129,14 @@ tbody tr.who{cursor:pointer}
   logBad.addEventListener("change", searchLog);
   logFollow.addEventListener("change", queueLog);
   document.getElementById("clients").addEventListener("click", function (e) {
+    var more = e.target.closest && e.target.closest(".more");
+    if (more) {
+      var mac = more.dataset.more;
+      if (opened[mac]) delete opened[mac];
+      else opened[mac] = true;
+      render();
+      return;
+    }
     var who = e.target.closest && e.target.closest(".who");
     if (!who) return;
     logQ.value = who.dataset.mac;
@@ -1124,13 +1226,13 @@ tbody tr.who{cursor:pointer}
       return "<tr><td>" + skelBar(w) + "<span class=\"mono sub\">" + skelBar("14rem") + "</span></td><td>" +
         skelBar(pw) + "</td><td>" + skelBar("5rem") + "</td><td class=\"n\">" + skelBar("6rem") +
         "<span class=\"sub\">" + skelBar("5rem") + "</span></td><td class=\"n\">" + skelBar("6rem") +
-        "<span class=\"sub\">" + skelBar("5rem") + "</span></td><td class=\"n\">" + skelBar("2rem") + "</td></tr>";
+        "<span class=\"sub\">" + skelBar("5rem") + "</span></td><td class=\"n\">" + skelBar("2rem") + "</td><td></td></tr>";
     }).join("");
-    document.getElementById("clients").innerHTML = "<table aria-hidden=\"true\"><thead><tr><th>Name</th><th>Place</th><th>Online</th><th class=\"n\">In</th><th class=\"n\">Out</th><th class=\"n\">Conns</th></tr></thead><tbody>" + clientRows + "</tbody></table>";
+    document.getElementById("clients").innerHTML = "<table class=\"fixed\" aria-hidden=\"true\">" + clientsHead(false) + "<tbody>" + clientRows + "</tbody></table>";
     var placeRows = ["11rem", "13rem", "10rem", "12rem"].map(function (w) {
       return "<tr><td>" + skelBar(w) + "</td><td class=\"mono\">" + skelBar("8rem") + "</td><td class=\"n\">" + skelBar("2rem") + "</td></tr>";
     }).join("");
-    document.getElementById("places").innerHTML = "<table aria-hidden=\"true\"><thead><tr><th>Place</th><th>Game</th><th class=\"n\">Hunters</th></tr></thead><tbody>" + placeRows + "</tbody></table>";
+    document.getElementById("places").innerHTML = "<table class=\"fixed\" aria-hidden=\"true\">" + placesHead() + "<tbody>" + placeRows + "</tbody></table>";
     logEl.innerHTML = logSkeleton();
   }
   renderConnecting();

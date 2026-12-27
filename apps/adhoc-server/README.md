@@ -169,6 +169,8 @@ can stand in for them. On top:
   segments sent again. They come from `ss -ti` on the control and relay
   ports, as neither PPSSPP nor the protocol answers anything the server
   could time. Without `ss` (macOS) a hunter online is listed without them.
+  For a hunter on another of the [linked servers](#linked-servers), the home
+  asks that server, and lists it without them if there's no answer in 3 s.
 - **Hunter marks** (with `LINK_SECRET`; `src/marks.ts`). A Discord account
   earns marks, small icons Whetstone draws on its hunters' name tags in the
   Online Gathering Hall in place of the weapon icon, and in the village
@@ -292,8 +294,9 @@ can stand in for them. On top:
   when the server caught an error in the last 10 minutes. Each player is
   flagged for what the server can see is wrong: **Shared MAC** (two logins
   open on it), **No relay** (10 s in a group, no relay socket: PPSSPP's relay is
-  off, or the port is blocked), **N logins in an hour** (a connection that keeps dropping), **Quiet**
-  (nothing heard for 30 s), their PPSSPP port **Offset**, and **Linked**.
+  off, or the port is blocked) and **Quiet** (nothing heard for 30 s). The arrow
+  at the end of a player's row opens the rest: their names and MAC whole, their logins in the last hour (from 3 the
+  arrow is yellow: a connection that keeps dropping), their PPSSPP port offset, and whether they're linked.
   With [linked servers](#linked-servers) it has each one's figures as well as everyone's.
   `src/monitor.ts` samples the server each second and folds the samples into
   minutes and hours; `src/history.ts` appends each minute to `history.jsonl`

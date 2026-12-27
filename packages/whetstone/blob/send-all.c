@@ -31,7 +31,6 @@ extern const u8 rf_help_rect[];      /* the help bar's window rect */
 /* The HUD object: the reward screen's state (0 its menu), menu row and whose items. */
 #define ROW 0x120b
 /* The help bar: shown with bit 2, its message group and message (the game's tables). */
-#define HELP_GROUP 0x5fe
 #define REWARD_HELP 6 /* the group; row k's help is message k + 4 */
 #define END_HELP 6    /* End's, when it was row 2 */
 #define NO_HELP 0xffff
@@ -149,7 +148,7 @@ static void menu(u8 *arg) {
   if (m->site != RF_MENU_QUEST * 4 + RF_MENU_DRAW || m->handled) return;
   u8 *q = (u8 *)m->args[0];
   hud = q;
-  if (!live || q[HUD_STATE] != MENU || q[HELP_GROUP] != REWARD_HELP) return;
+  if (!live || q[HUD_STATE] != MENU || q[HUD_HELP_FROM] != REWARD_HELP) return;
   const u32 row = q[ROW];
   u16 *message = (u16 *)(q + HUD_HELP_MESSAGE);
   if (row == END_ROW) *message = END_HELP;

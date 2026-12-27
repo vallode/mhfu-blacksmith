@@ -63,6 +63,8 @@ export class World {
   readonly hubs: Hub[] = [];
   readonly errors: string[] = [];
   held = false;
+  /** Whether the servers are of a release that measures a player for another. */
+  measures = true;
   private readonly ways = new Map<string, Way>();
   private readonly make: (server: number) => Hub;
 
@@ -83,6 +85,7 @@ export class World {
             : {
                 self,
                 rtt: () => undefined,
+                measures: () => this.measures,
                 send: (to, bytes) => {
                   const way = this.way(self, to);
                   if (way.up) way.frames.push({ from: self, bytes: Uint8Array.from(bytes) });

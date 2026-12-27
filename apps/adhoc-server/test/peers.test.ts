@@ -518,12 +518,14 @@ test("figures go to every server that takes them, and are made only if one does"
   let made = 0;
   home.peers.sendFigures(() => made++);
   assert.equal(made, 0);
+  assert.equal(home.peers.measures(1), false);
   await home.peers.start();
   const other = make(t, 1, [{ id: 0, host: HOST, port: home.peers.port! }], {
     figures: (id, data) => got.push([id, data]),
   });
   await other.peers.start();
   await until("linked", () => home.seen.ups.includes(1) && other.seen.ups.includes(0));
+  assert.equal(home.peers.measures(1), true);
   home.peers.sendFigures(() => ({ cpu: 0.5 }));
   await until("the figures", () => got.length > 0);
   assert.deepEqual(got, [[0, { cpu: 0.5 }]]);

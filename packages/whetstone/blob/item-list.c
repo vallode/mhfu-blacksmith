@@ -52,8 +52,8 @@ extern const u8 rf_items_head_name[], rf_items_chest_name[], rf_items_arms_name[
 #define SITE_LIST 4
 #define SITES 5
 /* Reference's, in the menu's object. */
-#define REFERENCE_OPEN 0x57e /* u8: 1 with a row open */
-#define REFERENCE_ROW 0x57f
+#define REFERENCE_OPEN HUD_PAGE /* u8: 1 with a row open */
+#define REFERENCE_ROW (HUD_PAGE + 1)
 #define OUR_ROW 3
 #define NO_MESSAGE 0xffff
 
