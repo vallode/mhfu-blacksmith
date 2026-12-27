@@ -114,3 +114,56 @@ Whetstone writes 2.4 for the plain climb, 5.0 for the quick climb up and
 5.2 down. Up's 5.0 fits its single `lui`. Getting on the wall (action 38),
 the climb over the top (27) and dropping off are the game's, but for the wait at the
 top, which [Climb by running](#climb-by-running) cuts short while the stick is held.
+
+## New gestures
+
+`hunter.gestures` (`src/patches/new-gestures.ts`, `blob/new-gestures.c`): the
+START menu's Gestures has a second page, with one gesture on it, Shrug. L and R
+turn the page, and so does the cursor going off a side. A tab on the
+window's top edge says which page it is. In the village, the hall and a quest.
+
+**The page** is the game's, for all three: hook 8 takes its cursor, its draw and
+the look-up of its names. On page two the cursor has only our names to stop at.
+
+**The choice** goes through the game's own table (EU 0x089B64FC): a byte for each
+of the 12 gestures, the action it starts, then three zero bytes. Ours are
+written there, so there's room for two more gestures. Their actions, 0x20 on,
+are ones the game has no code for. Each frame of one, the blob has the game
+run Bow, which plays its motion once and goes back to standing, and puts
+our motion in place of Bow's on the first frame.
+
+**Online**, the game sends a hunter's action as it starts: in the hall a byte, in
+a quest 7 bits. A disc with New gestures plays it. One without passes over it in
+the hall and has the hunter stand in a quest, so they see you standing.
+In the village the ghosts send the motion's number
+([Gestures](village-ghosts.md#gestures)): Shrug is 634, within what they've
+always sent, and a disc that hasn't got it shows the ghost standing.
+`hunt party new-gestures` plays it with two games, and `hunt party
+unknown-gesture` with one of them lacking it.
+
+**The motion** goes in an empty place of the game's own table of motions, 634 for
+the lower body and 734 for the upper (634 to 639 are empty on every disc). The
+table holds offsets from its start, so the motion itself stays in the blob. The
+game reads the table anew with each overlay, so the blob writes it again before
+each use.
+
+### Making one
+
+A gesture is a few poses and steps in `scripts/gestures/` (`shrug.ts`), made
+into a motion by the scripts there:
+
+1. `compile.ts` places the hands and feet by inverse kinematics, and eases
+   from pose to pose.
+2. `flow.ts` smooths it, and lets the head and arms trail and settle.
+3. `steps.ts` solves the legs on each frame, so a foot that's down stays put.
+4. `src/gestures/breathe.ts` lays the hunter's own standing idle under it, so
+   they breathe.
+
+`pnpm --filter whetstone exec tsx scripts/gestures/play.ts shrug --turn 180` plays one in the game headless, a
+picture 30 times a second, without a disc (`--wear` and `--sex` for the armor
+that's most in the way). Then add it to `NEW_GESTURES`
+(`src/gestures/motions.ts`) and its name to `names` in `blob/new-gestures.c`, and
+run `pnpm --filter whetstone exec tsx scripts/gestures/bake.ts`, which writes the first three steps' result to
+`src/gestures/drafts.ts`: they take half a second, too long for a phone. The last
+is done as a disc is made, as the idle is the game's: it's read from the player's
+own disc.

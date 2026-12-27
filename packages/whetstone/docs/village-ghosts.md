@@ -305,6 +305,9 @@ pose takes about 28,000 instructions.
 | Despair, and up | 623, 624, 207 | Shake Hd | 631    |
 | Frustrtd        | 625           | Nod Head | 632    |
 | Greet           | 640           | Call     | 633    |
+| Shrug           | 634           |          |        |
+
+Shrug is one of [ours](moving.md#new-gestures).
 
 The sounds aren't played for other hunters' gestures. `hunt party gestures`
 plays it with two games.

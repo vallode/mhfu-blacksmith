@@ -903,6 +903,14 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "hunter.gestures",
+    section: "Moving around",
+    label: "New gestures",
+    help: "Gestures in the START menu has a second page, turned to with L and R or by going past the first's edge, with a new gesture: Shrug. Online, hunters whose disc has no Shrug see you stand still.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "hunter.climbSpeed",
     section: "Moving around",
     label: "Faster climbing",

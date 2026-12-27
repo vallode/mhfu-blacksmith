@@ -14,8 +14,8 @@
  * skeleton's order. Mirrored in mhfu-extract/src/models/motion.ts.
  */
 #include "ghost-gesture.h"
+#include "new-gestures.h"
 
-#define GROUP_GESTURE 6     /* UNIT_ACTION_GROUP: a gesture's actions */
 #define VTABLE_MOTION 0x20  /* the hunter class's motion(unit, id): its record, or 0 */
 #define MOTION_MAGIC 0x80000002u
 #define MOTION_BONES 0x04
@@ -46,6 +46,7 @@ struct key {
 };
 
 static const u8 *motion_of(u8 *h, u32 id) {
+  if (rf_new_gestures_ready) rf_new_gestures_ready();
   const u8 *const *vtable = *(const u8 *const **)h;
   const u8 *m = (const u8 *)rf_call8(vtable[VTABLE_MOTION / 4], (u32)h, id, 0, 0, 0, 0, 0, 0);
   if (!m || (u32)m & 3 || *(const u32 *)m != MOTION_MAGIC) return 0;
