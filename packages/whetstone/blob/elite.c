@@ -211,6 +211,7 @@ static struct {
   u8 draws, wrote_draws;
   u8 items;
   u8 elites;
+  u8 no_room;      /* draws the table had no room for */
   u16 elite_draws; /* bit k: the main table's kth draw is one an elite added */
 } quest;
 
@@ -377,7 +378,7 @@ static void new_quest(u8 *qs) {
     }
   }
   quest.file = file;
-  quest.elites = 0;
+  quest.elites = quest.no_room = 0;
   quest.elite_draws = 0;
   if (rf_reward_elite_draws) rf_reward_elite_draws(0);
   quest.main = 0;
@@ -422,6 +423,7 @@ static void reward(void) {
    */
   if (!*(u32 *)(file + QFILE_ARENA)) {
     for (u32 k = before; k < quest.wrote_draws; k++) quest.elite_draws |= (u16)(1u << k);
+    quest.no_room = (u8)(quest.no_room + draws - quest.wrote_draws);
   }
   if (rf_reward_elite_draws) rf_reward_elite_draws(quest.elite_draws);
   if (n != 1 || !quest.items) return;
@@ -431,6 +433,18 @@ static void reward(void) {
     u32 c = quest.chances[k];
     if (c * quest.items < total) *item_chance(k) = (u16)percent_up(c, RARE_PERCENT, 0xfffe);
   }
+}
+
+/* The pact took back `n` of its draws, from the table's `at`th on (pact.c): the elites' after them move down, and those there was no room for go in. */
+void rf_elite_undrawn(u32 at, u32 n) {
+  if (!quest.main || !quest.elites) return;
+  const u32 below = (1u << at) - 1;
+  u32 bits = (quest.elite_draws & below) | ((u32)(quest.elite_draws >> n) & ~below);
+  u32 draws = quest.main[REWARDS_DRAWS];
+  for (; quest.no_room && draws < MAX_DRAWS; quest.no_room--) bits |= 1u << draws++;
+  quest.main[REWARDS_DRAWS] = quest.wrote_draws = (u8)draws;
+  quest.elite_draws = (u16)bits;
+  if (rf_reward_elite_draws) rf_reward_elite_draws(bits);
 }
 
 /*

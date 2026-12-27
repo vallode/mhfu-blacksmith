@@ -800,7 +800,7 @@ static u8 rest, hunter_seen, rest_owed;
 #define SEEN_FRAMES 3
 static u8 sealing; /* asked for by the pad hook, done on the next quest frame */
 static u8 jackpot;        /* the jackpot taken (its penalty), or 0 */
-static u8 jackpot_lost;   /* a faint (or no pay) lost it */
+static u8 jackpot_lost;   /* what lost it (RF_JACKPOT_LOST_*), or 0 */
 static u8 jackpot_timed;  /* the quest ended: the speed bonus was paid, or there was none */
 static u32 jackpot_zenny; /* the zenny it adds */
 static s32 jackpot_penalty; /* the faint's penalty without it */
@@ -808,6 +808,7 @@ static s32 jackpot_base;    /* the reward without it */
 static u32 soul_zenny;     /* what the party's Soullink added to the reward, */
 static u8 soul_draws;      /* and to the quest's draws, taken back if it isn't held (soul_unpay) */
 static u8 draws_before;    /* the main table's draws before the pacts' */
+static u8 draws_added;     /* and how many of theirs it has (undraw) */
 static s32 reward_seen;     /* the reward as of the last frame: a faint's penalty shows as a drop */
 static u8 carts;            /* the drops seen in it since the seal: the game's faint penalties taken */
 static s32 jackpot_time;  /* the clock when it was sealed */
@@ -831,6 +832,8 @@ static u8 brittle;        /* Brittle blade: every bit of wear taken twice */
 static s16 edge_seen;     /* the sharpness last frame */
 static u32 blade_due;     /* bit p: blade penalty DULL + p, sealed while the hunter couldn't be read */
 static u8 paying;  /* bit k: offer[k]'s item or equipment, until the rewards hook pays it */
+static u8 vote_lost; /* this quest's vote was: no pacts, for the server's log */
+static u8 paid;    /* bit k: it was put in the rewards */
 static u8 sealed;  /* bit k: offer[k] was sealed and holds (a blade pact on no blade doesn't) */
 static u8 counted; /* the kept pacts were counted, at the rewards */
 static u8 drawn_mask; /* bit k: offer[k] is drawn (the others are being drawn) */
@@ -1168,6 +1171,7 @@ static void follow_vote(void) {
     state = PENDING;
     return;
   }
+  vote_lost = phase == RF_VOTE_LOST;
   rf_vote_end();
   voted = 0;
   state = SKIPPED;
@@ -1213,6 +1217,7 @@ static void quest_frame(u8 *q) {
     /* Decided: what the vote took is taken here too. Lost: nothing is. */
     if (vote->phase == RF_VOTE_DECIDED || vote->phase >= RF_VOTE_NONE) {
       taken = vote->phase == RF_VOTE_DECIDED ? vote->taken : 0;
+      vote_lost = vote->phase == RF_VOTE_LOST;
       for (u32 k = 0; k < OFFERS; k++) {
         if ((taken >> k) & 1) stamp_age[k] = 0;
       }

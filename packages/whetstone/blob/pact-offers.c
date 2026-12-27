@@ -242,7 +242,7 @@ static void forget(void) {
   closing = 0;
   taken = 0;
   for (u32 k = 0; k < OFFERS; k++) stamp_age[k] = flash_age[k] = 0xff;
-  paying = 0;
+  paying = paid = vote_lost = 0;
   cursor = 0;
   card_left = 0;
   atk_up = frail = 0;
@@ -271,7 +271,7 @@ static void forget(void) {
   edge_capped = brittle = 0;
   blade_due = 0;
   sealed = counted = 0;
-  arena_draws = 0;
+  arena_draws = draws_added = 0;
   winded = down = 0;
   quota_on = quota_judged = fumble = no_combine = 0;
   jammed = jam_clip = no_shots = 0;

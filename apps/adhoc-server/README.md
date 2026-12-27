@@ -257,6 +257,10 @@ can stand in for them. On top:
   out (or a disc counts a faint of its own) counts a faint for that hunter;
   each hunter hears the health whenever it changes
   ([docs](../../packages/whetstone/docs/pact-online.md#soullink)).
+- **The quest log** (`src/quest-log.ts`). On a hall's quest, each disc's own
+  packets say how it's going, and the log keeps what helps with a player's
+  report: each faint, a lost jackpot and why, and at the end what the hunter did and what
+  their pacts paid ([the lines](#a-hunters-quests)). Nothing is answered.
 - **Leaderboards** (with `LINK_SECRET`; [docs](../../docs/leaderboards.md)).
   Once a minute, each proven hunter's day gets a minute online, in the
   village or a hall, and with each hunter in the same hall (`src/stats.ts`);
@@ -366,8 +370,43 @@ The round trips are the kernel's (`ss`, as for `/ping`), one line a player a
 minute, so there are none on macOS. They're to choose where the server should
 stand: compare the medians with those of a machine elsewhere.
 
+### A hunter's quests
+
+Ask the home (Germany): the [other servers](#linked-servers) pass these packets on to it, and
+their logs have none of these lines.
+
+```bash
+ssh <you>@<server> "curl -s '127.0.0.1:8888/log?days=2&q=<MAC>'"
+```
+
+- `pact <hall> quest <n>: decided …`: the cards taken and left, what each pays
+  (the host's word, which every hunter's cards show), who voted for what, and
+  whether the host sealed it or time ran out.
+- `quest <hall> <n> "<name>": <MAC> "<nickname>" …`, from the hunter's own disc:
+  - `out with …`: the weapon, Whetstone's version and the disc. \*
+  - `sealed …`: the cards as this hunter has them. If they differ from the
+    `decided` line's, the host's never reached them. \*
+  - `fainted 4:32 in (1 so far)`.
+  - `lost the jackpot to a faint` (or a bounce), \*
+    `kept the jackpot with Second Wind`, \*
+    `gets no pay: a pact wasn't met`, \*
+    `lost the pact vote: no pacts`, \*
+    `a pact failed the quest` (No Flash, Unseen and the like). \*
+    With `earlier:` before it, the server only heard of the quest later.
+  - `done after 7:12: …`: how it ended, the clock left, the zenny if it was cleared, what the party
+    slew, captured and broke, what the pacts paid and didn't \*; then faints, damage dealt and
+    taken, hits, healing, carves, gathers and the rest of the hunt statistics.
+
+Those marked \* need a disc from after 2026.12.27; the rest any Whetstone disc
+with hunt statistics. Quests out of a Gathering Hall (the village's, offline
+ones) send nothing, so none are here. A pact is numbered by its place in
+`packages/whetstone/blob/pact.c`, which a release can move: on a disc older or
+newer than the server's names, the name can be the wrong one. The names are those of the server's last
+deploy, so [deploy it](#deploy) after a release that adds or moves a pact. A disc's word
+isn't checked, so this is for looking into reports, not for ranking.
+
 **What is stored:** player nicknames and MACs in all three, IP addresses in the
-log's `login` lines, and the Discord names links log. The files are in
+log's `login` lines, how each hunter's hall quests went, and the Discord names links log. The files are in
 `records/` in the `StateDirectory` (`RECORDS_DIR` elsewhere; without either
 nothing is kept), readable by the service's user only:
 `log-<day>.jsonl`, `latency-<day>.jsonl` and `players-<day>.json`. A day's
@@ -422,7 +461,7 @@ Players use `adhoc.vallode.com`, which the DNS answers with the closest that's u
   hub at the other end sends it on, with its own interest and ghost version rules. PTP connections
   cross too.
 - **The home** has what there can be only one of: links to Discord and `/hunters`,
-  marks, leaderboards, pact votes, Soullink, event quests. The others pass packets
+  marks, leaderboards, pact votes, Soullink, event quests, the log of [hunters' quests](#a-hunters-quests). The others pass packets
   for the beacon on to it, but the signal bars' pings, which they answer themselves, with how many
   hunters are in the halls for the Online row's help
   (another server's hunter shows with the way between the two added). `LINK_SECRET`,

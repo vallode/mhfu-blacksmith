@@ -373,8 +373,8 @@ HUD's clock dial, the quest card), and the clock run down already shows the
 quest's end.
 
 Capture or nothing: a kill is no pay, as a missed Quota is: neither the
-quest's zenny nor any pact's reward, and no marks ("Killed, not captured: no
-pay"). A kill is one of the quest's targets seen alive while the quest was
+quest's zenny nor any pact's reward (the draws added to the main table are
+taken back too), and no marks ("Killed, not captured: no pay"). A kill is one of the quest's targets seen alive while the quest was
 under way whose health reaches 0, the kill that completes the quest
 included; a monster still alive once it's over and slain after isn't one.
 The targets are the large monsters its goals hunt, the Added monster's

@@ -1435,6 +1435,36 @@ function tellingQuest() {
   return { q, told };
 }
 
+test("no pay takes the added quest rewards back, and leaves an elite's", () => {
+  const capture = penalty(/^Capture/);
+  const paying = (o: { penalty: string; reward: string }) => capture(o) && moreDraws(o);
+  const { q } = questOffering(paying);
+  const m = q.monster(0, 3000, 1);
+  const more = amount(take(q, paying).find(paying)!);
+  assert.equal(q.cpu.u8(TABLES + 3), 3 + more);
+  q.frame();
+  q.cpu.setU8(TABLES + 3, 3 + more + 1); // an elite's
+  q.cpu.setU16(m + 0x2e4, 0);
+  assert.ok(q.frame().includes("Killed, not captured: no pay"));
+  assert.equal(q.cpu.u8(TABLES + 3), 4);
+});
+
+test("no pay on an arena quest: none of the added quest rewards are drawn", () => {
+  const capture = penalty(/^Capture/);
+  const paying = (o: { penalty: string; reward: string }) => capture(o) && moreDraws(o);
+  const q = quest();
+  let n = 1;
+  while (n < 3000 && !arenaQuest(q, n).some(paying)) n++;
+  const m = q.monster(0, 3000, 1);
+  take(q, paying);
+  q.frame();
+  q.cpu.setU16(m + 0x2e4, 0);
+  assert.ok(q.frame().includes("Killed, not captured: no pay"));
+  for (let k = 0; k < 32; k++) q.cpu.load(REWARD_BOX + k * 4, [0]);
+  q.complete();
+  assert.deepEqual(rewardBox(q), []);
+});
+
 test("the reward screen is told which of the main table's draws the pact added", () => {
   const { q, told } = tellingQuest();
   for (let n = 1; !offers(q.frame()).some(moreDraws); n++) {

@@ -468,6 +468,26 @@ test("the reward screen is told which of the main table's draws the elites added
   assert.deepEqual(told.slice(before, before + 2), [0, 1 << DRAWS]);
 });
 
+test("draws the pact takes back: the elites' move down, and one that had no room goes in", () => {
+  const q = quest(100, { rewardColors: true });
+  const told: number[] = [];
+  q.cpu.native.set(q.g.symbol("rf_reward_elite_draws"), (cpu) => (told.push(cpu.reg[4]! >>> 0), 0));
+  // The table's own 5, the pact's 3, an elite's (the ninth), and a second elite's that doesn't fit.
+  q.frame();
+  q.cpu.setU8(FILE + 0x203, DRAWS + 3);
+  q.monster(0);
+  q.frame();
+  q.monster(1);
+  q.frame();
+  assert.equal(q.draws(), 9);
+  assert.equal(told.at(-1), 1 << (DRAWS + 3));
+  // As the pact's undraw() does.
+  q.cpu.setU8(FILE + 0x203, 9 - 3);
+  q.cpu.call(q.g.symbol("rf_elite_undrawn"), [DRAWS, 3]);
+  assert.equal(q.draws(), DRAWS + 2);
+  assert.equal(told.at(-1), 0b11 << DRAWS);
+});
+
 test("an arena quest's elites mark no draws, as its roll doesn't read the byte", () => {
   const q = quest(100, { rewardColors: true });
   const told: number[] = [];

@@ -88,7 +88,7 @@ u32 rf_hunts_now(void) {
   return seconds(&now);
 }
 
-static u32 version(void) {
+u32 rf_hunts_version(void) {
   u32 n = 0;
   if (!(u32)rf_version) return 0;
   /* "2026.12.16.2": the date's eight digits. */
@@ -170,7 +170,7 @@ void rf_hunts_add(const struct hunt *h) {
   rf_zero(r, sizeof *r);
   r->number = totals->count;
   r->ended = seconds(&now);
-  r->version = version();
+  r->version = rf_hunts_version();
   r->quest = h->quest;
   r->weapon = h->weapon;
   r->weapon_class = h->weapon_class;

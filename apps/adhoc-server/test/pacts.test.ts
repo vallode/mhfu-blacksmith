@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { gameLabels } from "../src/labels.js";
 import { HEADER, LINK_MAGIC } from "../src/link.js";
 import {
   DECIDED,
@@ -593,7 +594,10 @@ test("news: how a vote opens, is decided, or gives nobody pacts, once each", () 
   assert.equal(say(B), undefined);
   assert.equal(say(C, { flags: FRESH }), `none for ${C}, who came late and can't have these`);
   assert.equal(say(C, { flags: 0 }), undefined);
-  assert.equal(say(A, { votes: SEALED | 5 }), "decided, 2 taken");
+  assert.equal(
+    say(A, { votes: SEALED | 5 }),
+    `decided by the host's seal, 2 taken (1; 3), left (2), the host didn't say what they pay; host ${A}, votes ${A} 1+3, ${B} none`,
+  );
   assert.equal(say(A, { votes: SEALED | 5 }), undefined);
   // Everyone in it: none left out. One who can't have them: nobody has.
   say(A, { quest: 2 });
@@ -602,6 +606,30 @@ test("news: how a vote opens, is decided, or gives nobody pacts, once each", () 
   say(A, { quest: 3 });
   say(B, { quest: 3, flags: 0 });
   assert.equal(say(C, { quest: 3 }), `none, as ${B} can't have pacts`);
+});
+
+test("news: the decision names the cards taken and left, and what they pay", () => {
+  let now = 0;
+  const pacts = new Pacts({ now: () => now });
+  const paying = new Uint8Array(CARDS_SIZE);
+  const view = new DataView(paying.buffer);
+  const names = gameLabels().pacts;
+  // Zenny; an item (a jackpot's, with zenny); more quest rewards.
+  view.setUint32(8, 800, true);
+  paying.set([1, 4, 0xff, 6], 12);
+  view.setUint16(16, 611, true);
+  view.setUint32(20, 4000, true);
+  paying.set([2, 1, 0, 2], 24);
+  pacts.ask(HALL, out(A, B), A, ask(), A);
+  pacts.ask(HALL, out(A, B), B, ask({ votes: 1 }), A);
+  pacts.ask(HALL, out(A, B), A, ask({ votes: 2, cards: paying }), A);
+  now = VOTE_MS;
+  assert.equal(
+    pacts.ask(HALL, out(A, B), A, ask({ votes: 2, cards: paying }), A)!.news,
+    `decided as time ran out, 1 taken (2: #1 ${names[1]} for HvnlyNargaScale x6 and 4000z), ` +
+      `left (1: #0 ${names[0]} for 800z; 3: #2 ${names[2]} for 2 more quest rewards); ` +
+      `host ${A}, votes ${A} 2, ${B} 1`,
+  );
 });
 
 const cards = (fill: number) => new Uint8Array(CARDS_SIZE).fill(fill);

@@ -460,6 +460,8 @@ export function hunt({
     page,
     row,
     over,
+    /** The rewards rolled: the quest is cleared (hook 4). */
+    rewarded: () => g.hook(4, QUEST),
     sent,
     inbox,
     loaded,
