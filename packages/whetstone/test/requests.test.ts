@@ -441,6 +441,37 @@ test("a hunt counts a slay or a capture on a quest of its rank or above", () => 
   }
 });
 
+test("a monster driven off counts as one hunt, only once the quest it was needed for is cleared", () => {
+  const TEOSTRA = 65;
+  const REPEL = 0x18004;
+  const kept = (
+    flags: number,
+    { needed = 1, slot = 0, kind = HUNT, rank = 5, slain = 0, id = TEOSTRA } = {},
+  ) => {
+    const h = boot();
+    h.setSlip(0, { kind, target: TEOSTRA, goal: 3, rank: 3 });
+    h.quest(rank);
+    h.cpu.setU8(QFILE + 0x6a, needed);
+    h.cpu.setU32(QFILE + 0x6c + slot * 8, flags);
+    h.cpu.setU16(QFILE + 0x70 + slot * 8, id);
+    h.slain(TEOSTRA, slain);
+    h.clear();
+    return h.slip(0).progress;
+  };
+  assert.equal(kept(REPEL), 1);
+  assert.equal(kept(REPEL, { needed: 2, slot: 1 }), 1, "the second of two goals");
+  assert.equal(kept(REPEL, { slain: 2 }), 2, "slain: no more than those");
+  assert.equal(kept(REPEL, { needed: 3 }), 0, "either goal clears");
+  assert.equal(kept(REPEL, { slot: 1 }), 0, "a goal not needed");
+  assert.equal(kept(REPEL, { id: 54 }), 0, "another monster");
+  assert.equal(kept(REPEL, { id: 0x7fff }), 0, "past the last species");
+  assert.equal(kept(2), 0, "an item with its number");
+  assert.equal(kept(0), 0, "no goal");
+  assert.equal(kept(REPEL, { rank: 2 }), 0, "a lower rank");
+  assert.equal(kept(REPEL, { kind: CAPTURE }), 0, "a capture request");
+  assert.equal(kept(REPEL, { kind: SMALL }), 0, "a cull");
+});
+
 test("a hunt counts nothing on a lower rank, lent gear, no quest file or another monster", () => {
   const cases: [string, (h: Harness) => void][] = [
     ["low rank", (h) => h.quest(0)],
@@ -1738,6 +1769,22 @@ test("on the quest the page adds what's been done until it's counted", () => {
   assert.ok(h.prints.includes("5/8"), "not counted twice");
   assert.ok(h.prints.includes("In progress (5/8)"));
   assert.equal(h.slip(0).progress, 5);
+});
+
+test("on the quest the page says nothing of driving a monster off until it's cleared", () => {
+  const h = boot();
+  h.setSlip(0, { kind: HUNT, target: 65, goal: 2 });
+  h.quest();
+  h.cpu.setU8(QFILE + 0x6a, 1);
+  h.cpu.setU32(QFILE + 0x6c, 0x18004);
+  h.cpu.setU16(QFILE + 0x70, 65);
+  const { run, render } = page("quest", h);
+  run();
+  render();
+  assert.ok(h.prints.includes("0/2"));
+  h.clear();
+  render();
+  assert.ok(h.prints.includes("1/2"));
 });
 
 test("the town's page waits for no one else's pad lock, and closes if not drawn", () => {
