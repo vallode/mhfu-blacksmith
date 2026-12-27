@@ -101,6 +101,7 @@ import { type HistoryFile, openHistory } from "./history.js";
 import { openStateFile } from "./state-file.js";
 import { ALIVE_EVERY, DEFAULT_LIMITS, Hub, type HubOptions, type Link } from "./hub.js";
 import { HuntLog } from "./hunts.js";
+import { MinuteDelay } from "./lag.js";
 import { LATENCY_EVERY_MS, Latency } from "./latency.js";
 import { type HunterRow, Linker, type Waiting } from "./link.js";
 import { Names } from "./names.js";
@@ -189,8 +190,6 @@ export interface ServerOptions extends Omit<HubOptions, "peers"> {
   recordsDir?: string;
   /** How often players' round trips are recorded (default LATENCY_EVERY_MS). */
   latencyMs?: number;
-  /** How often the average ping is read while a dashboard is open (default PING_EVERY_MS). */
-  pingMs?: number;
   /** For the tests: what reads the kernel's figures (ping.ts). */
   tcpInfo?: typeof readTcpInfo;
   /** A dashboard that stops reading is dropped past this many bytes waiting (default 1 MB). */
@@ -404,8 +403,12 @@ const TIMED = new Set<PartName>([
 
 /** The event loop delay histogram's resolution (ms), which every reading includes. */
 const LAG_RESOLUTION_MS = 10;
-/** How often the average ping is read while a dashboard is open, each time with `ss`; else every LATENCY_EVERY_MS. */
-const PING_EVERY_MS = 10_000;
+/**
+ * How often the average ping is read, dashboard open or not: starting `ss` holds the event loop
+ * up for some 4 ms. Longer than LATENCY_EVERY_MS, so where there's a latency log its readings,
+ * which count as these too, are the only ones after the first.
+ */
+const PING_EVERY_MS = LATENCY_EVERY_MS * 1.5;
 
 /**
  * Starts a server, or as the `heir` goes on as the one that started this
@@ -573,8 +576,6 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
   /** The players' average round trip as last read, for the dashboard, and when that reading started. */
   let average: ReturnType<typeof averagePing>;
   let pingAt = -Infinity;
-  /** The dashboards open. */
-  const watching = new Set<http.ServerResponse>();
   /** Why this end closed a socket itself, for the log. */
   const cut = new WeakMap<net.Socket, string>();
 
@@ -641,17 +642,14 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
   };
   /**
    * The average ping for a sample at `at`, read again when it's due: at once
-   * when the first hunter logs in or this process takes over. With no
-   * dashboard open, the latency log's readings do, where there is one.
+   * when the first hunter logs in or this process takes over. After that the
+   * latency log's readings do, where there is one.
    */
   const pingNow = (at: number, hunters: number): typeof average => {
     if (!hunters) {
       average = undefined;
       pingAt = -Infinity;
-    } else if (
-      at - pingAt >=
-      (watching.size ? (options.pingMs ?? PING_EVERY_MS) : LATENCY_EVERY_MS)
-    ) {
+    } else if (at - pingAt >= PING_EVERY_MS) {
       pingAt = at;
       samplePing().catch((error) => hub.failed(error, undefined, "ping"));
     }
@@ -738,6 +736,10 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     };
     const lag = monitorEventLoopDelay({ resolution: LAG_RESOLUTION_MS });
     lag.enable();
+    // Its own histogram: the other starts over each second.
+    const minuteLag = monitorEventLoopDelay({ resolution: LAG_RESOLUTION_MS });
+    minuteLag.enable();
+    const minuteDelay = new MinuteDelay(minuteLag);
     monitor = new Monitor({
       everyMs,
       seed: history?.samples,
@@ -748,6 +750,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
         const lagMeanMs = lag.count ? Math.max(lag.mean / 1e6 - LAG_RESOLUTION_MS, 0) : undefined;
         lag.reset();
         const s = hub.summary();
+        const p99 = minuteDelay.p99(s.at);
         const counts = hub.counts();
         const own = hub.counts(true);
         const inHalls = (c: typeof own) => c.halls.reduce((n, h) => n + h.hunters, 0);
@@ -775,6 +778,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
           logouts: s.totals.logouts,
           lagMs,
           lagMeanMs,
+          lagP99Ms: p99 === undefined ? undefined : Math.max(p99 / 1e6 - LAG_RESOLUTION_MS, 0),
           pingMs: ping?.ms,
           pinged: ping?.players,
         };
@@ -853,7 +857,6 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
           const others = (servers?.history() ?? []).flatMap(({ id, ...lists }) =>
             Object.entries(lists).map(([name, list]) => [`${name}:${id}`, list] as const),
           );
-          watching.add(res);
           const slow = setTimeout(() => res.destroy(), OPENING_MS);
           slow.unref();
           const stop = () => {
@@ -861,7 +864,6 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
             unsubscribe();
             unlog();
             unother?.();
-            watching.delete(res);
           };
           const opened = (sent: boolean) => {
             if (!sent) return stop();

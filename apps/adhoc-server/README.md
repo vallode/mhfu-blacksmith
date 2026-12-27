@@ -284,13 +284,13 @@ can stand in for them. On top:
   (`whetstone.vallode.com/link`). `WELCOME` changes it; empty turns it off.
 - **Dashboard.** `GET /` on the stats port is a live page: hunters online and
   where, traffic, CPU and memory, the event loop's delay (how long a packet
-  waited to be read, at worst and on average, with a line at 100 ms, about where players may notice), and logins, logouts and caught errors, charted over the
+  waited to be read: at worst, all but 1% of the time, and on average, with a line at 100 ms, about where players may notice), and logins, logouts and caught errors, charted over the
   last 10 minutes, 24 hours or 30 days, with every group and every player
   (PPSSPP nickname, their hunter's name in brackets if it differs, MAC, place,
   time online, traffic). Beside the charts is the players' average ping, now and
   over the last 10 minutes, neither charted nor saved: each player's round trip as the
-  kernel measures it, the lowest of the last few minutes (`ss`, as for `/ping`; Linux only), read every 10 s while a
-  dashboard is open and once a minute otherwise. The hunter's name is read from the game's hall packets
+  kernel measures it, the lowest of the last few minutes (`ss`, as for `/ping`; Linux only), read once a
+  minute, dashboard open or not, as starting `ss` holds the server up for some 4 ms. The hunter's name is read from the game's hall packets
   and Whetstone's village ones, so it shows once one has come. A chart groups its samples to suit
   its width (30 days always go by the viewer's local day), and logins, logouts and errors are bars of each group's total. It warns when groups hold more
   places than there are players, the mark of two PPSSPPs sharing a MAC, and
@@ -438,7 +438,7 @@ Players use `adhoc.vallode.com`, which the DNS answers with the closest that's u
   link, so the stats port stays closed. Any server's dashboard then shows all of them:
   a column a server beside one for all together, each link's state and round trip, each
   hunter's server, and graphs of all or of one. In the column for all, counts, traffic and memory are added up,
-  the CPU and the worst delay are the highest server's, and the ping is weighted by players.
+  the CPU and the worst and 99% delays are the highest server's, and the ping is weighted by players.
   A server whose link is down, or whose release doesn't send figures yet, says so and
   has no figures, rather than zeros. Its minutes are kept beside this server's, in `history-<id>.jsonl`; one not heard of
   for 7 days is no longer shown.

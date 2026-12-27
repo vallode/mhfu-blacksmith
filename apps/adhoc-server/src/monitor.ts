@@ -39,6 +39,8 @@ export interface Reading {
   lagMs?: number;
   /** Its mean delay since then, in ms. */
   lagMeanMs?: number;
+  /** The 99th percentile of the delay over this minute so far (lag.ts), in ms. */
+  lagP99Ms?: number;
   /** The players' average round trip as last read, in ms; undefined with nobody online, or not known. */
   pingMs?: number;
   /** How many players it's the average of. */
@@ -73,6 +75,11 @@ export interface Sample {
   lag: number;
   /** Its mean delay, in ms: how long one usually waits. Not there in samples from before it was kept. */
   lagMean?: number;
+  /**
+   * The 99th percentile of the delay over the minute, in ms: in a one-second sample, over its minute
+   * so far. Not there in samples from before it was kept.
+   */
+  lagP99?: number;
   /** The players' average round trip, in ms, when known. Only in one-second samples: a fold leaves it out. */
   ping?: number;
   /** How many players that's the average of. */
@@ -295,6 +302,7 @@ export class Monitor extends Samples {
       rss: now.rss,
       lag: now.lagMs ?? 0,
       ...(now.lagMeanMs === undefined ? {} : { lagMean: now.lagMeanMs }),
+      ...(now.lagP99Ms === undefined ? {} : { lagP99: now.lagP99Ms }),
       ...(now.pingMs === undefined ? {} : { ping: now.pingMs, pinged: now.pinged }),
       errors: since("errors"),
       logins: since("logins"),
@@ -315,7 +323,8 @@ type Optional = {
  * an hour) the first falls in: the most hunters and connections seen, the
  * mean rates, the longest lag and the mean one, the refusals, errors, logins
  * and logouts summed. A sample from before the health fields has them as 0,
- * and one from before the mean lag counts for nothing in it.
+ * and one from before the mean lag counts for nothing in it. The lag's 99th
+ * percentile is each minute's last, which is of all of it, and their mean.
  */
 export function fold(samples: Sample[], unit = MINUTE_MS): Sample {
   const max = (key: keyof Sample) => Math.max(...samples.map((s) => s[key] ?? 0));
@@ -326,6 +335,13 @@ export function fold(samples: Sample[], unit = MINUTE_MS): Sample {
   const most = (key: "ownHunters" | "ownVillage" | "ownHalls") =>
     Math.max(...own.map((s) => s[key] ?? 0));
   const means = samples.flatMap((s) => s.lagMean ?? []);
+  const p99s = [
+    ...new Map(
+      samples.flatMap((s) =>
+        s.lagP99 === undefined ? [] : [[Math.floor(s.at / MINUTE_MS), s.lagP99] as const],
+      ),
+    ).values(),
+  ];
   return {
     at: Math.floor(samples[0]!.at / unit) * unit,
     hunters: max("hunters"),
@@ -348,6 +364,7 @@ export function fold(samples: Sample[], unit = MINUTE_MS): Sample {
     rss: max("rss"),
     lag: max("lag"),
     ...(means.length ? { lagMean: means.reduce((n, v) => n + v, 0) / means.length } : {}),
+    ...(p99s.length ? { lagP99: p99s.reduce((n, v) => n + v, 0) / p99s.length } : {}),
     errors: sum("errors"),
     logins: sum("logins"),
     logouts: sum("logouts"),

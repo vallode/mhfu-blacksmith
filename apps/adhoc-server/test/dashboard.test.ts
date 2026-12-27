@@ -267,6 +267,7 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
     rss: 5e7,
     lag: 3,
     lagMean: 0.4,
+    lagP99: 1.2,
     ping: 120,
     errors: 0,
     logins: 1,
@@ -278,9 +279,22 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
   history({ recent: [{ ...sample, at: now - 5000, logins: 50 }] });
   source.onerror!();
   // The older sample is from before the mean delay was kept.
-  history({ recent: [{ ...sample, at: now - 60_000, logins: 0, lagMean: undefined, ping: 60 }] });
   history({
-    recent: [{ ...sample, at: now - 30_000, logins: 0, lagMean: undefined, ping: undefined }],
+    recent: [
+      { ...sample, at: now - 60_000, logins: 0, lagMean: undefined, lagP99: undefined, ping: 60 },
+    ],
+  });
+  history({
+    recent: [
+      {
+        ...sample,
+        at: now - 30_000,
+        logins: 0,
+        lagMean: undefined,
+        lagP99: undefined,
+        ping: undefined,
+      },
+    ],
   });
   history({ recent: [sample] });
   history({ log: [{ at: now, level: "info", text: "booted" }] });
@@ -370,7 +384,7 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
   const lag = charts.children[5]!;
   assert.match(
     lag.querySelector(".legend")!.innerHTML,
-    /Worst <b>3\.0 ms<\/b>.*Average <b>0\.4 ms<\/b>/,
+    /Worst <b>3\.0 ms<\/b>.*99% <b>1\.2 ms<\/b>.*Average <b>0\.4 ms<\/b>/,
   );
   assert.match(lag.querySelector(".svg")!.innerHTML, /class="guide"[\s\S]*Players may notice/);
   const row = (name: string) =>
@@ -378,14 +392,15 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
       .exec(byId.get("figures")!.innerHTML)![1]!
       .replace(/<[^>]+>/g, "|");
   assert.equal(row("Delay, worst"), "|3.0 ms|max 3.0 ms||");
+  assert.equal(row("Delay, 99%"), "|1.2 ms|avg 1.2 ms||");
   assert.equal(row("Delay, average"), "|0.4 ms|avg 0.4 ms||");
   // The sample with no ping counts for nothing in the mean.
   assert.equal(row("Average ping"), "|120 ms|avg 90 ms||");
   // One server alone: no columns to tell apart, nor servers to pick from.
   assert.doesNotMatch(byId.get("figures")!.innerHTML, /<thead>/);
   assert.doesNotMatch(byId.get("clients")!.innerHTML, /<th>Server/);
-  // Three worsts half a minute apart and one average, each a point by itself: the older samples' is a gap, not 0.
-  assert.equal(lag.querySelector(".svg")!.innerHTML.match(/class="dot"/g)?.length, 4);
+  // Three worsts half a minute apart but one 99% and one average, each a point by itself: the older samples' are gaps, not 0.
+  assert.equal(lag.querySelector(".svg")!.innerHTML.match(/class="dot"/g)?.length, 5);
 
   // Everyone gone: no ping now, though the 10 minutes still have some.
   listeners.get("sample")!({
@@ -500,7 +515,7 @@ test("linked servers: a column and a line each, all of them together, and what c
   };
   const sg = {
     ...{ ...base, ownHunters: 1, ownVillage: 0, ownHalls: 1, connections: 3, cpu: 0.2, rss: 9e7 },
-    ...{ at: now + 400, bytesIn: 500, bytesOut: 700, ping: 20, pinged: 1, errors: 2 },
+    ...{ at: now + 400, bytesIn: 500, bytesOut: 700, ping: 20, pinged: 1, errors: 2, lagP99: 2 },
   };
   const server = (id: number, short: string, name: string, more = {}) => ({
     ...{ id, short, name, connected: true, fresh: true, ...more },
@@ -557,6 +572,8 @@ test("linked servers: a column and a line each, all of them together, and what c
   assert.deepEqual(row("Hunters"), ["5", "4", "1", "1"]);
   // (3 × 100 + 1 × 20) / 4, not 60.
   assert.deepEqual(row("Average ping"), ["80 ms", "100 ms", "20 ms", "–"]);
+  // One that doesn't say its own yet leaves the other's.
+  assert.deepEqual(row("Delay, 99%"), ["2.0 ms", "–", "2.0 ms", "–"]);
   assert.deepEqual(row("Connections"), ["15", "12", "3", "–"]);
   assert.deepEqual(row("CPU"), ["20%", "4.0%", "20%", "–"]);
   assert.deepEqual(row("Traffic in"), ["1.5 KB/s", "1.0 KB/s", "500 B/s", "–"]);

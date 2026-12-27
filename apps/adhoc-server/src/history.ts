@@ -39,6 +39,7 @@ const LATER = ["lag", "errors", "logins", "logouts"] as const satisfies readonly
 /** ... and those it's without. */
 const OPTIONAL = [
   "lagMean",
+  "lagP99",
   "ownHunters",
   "ownVillage",
   "ownHalls",
@@ -101,7 +102,7 @@ export function parseSample(value: unknown, now = false): Sample | undefined {
   return sample;
 }
 
-/** A sample as a line, its rates rounded: whole bytes and messages, CPU to 0.01%, the mean lag to 0.01 ms. */
+/** A sample as a line, its rates rounded: whole bytes and messages, CPU to 0.01%, the mean and p99 lag to 0.01 ms. */
 export function formatLine(sample: Sample): string {
   const out: Record<string, number> = {};
   for (const field of [...FIELDS, ...LATER]) {
