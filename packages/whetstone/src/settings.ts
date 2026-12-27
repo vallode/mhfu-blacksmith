@@ -703,7 +703,7 @@ const OPTIONS = [
     key: "elites.chance",
     section: "Elite monsters",
     label: "Elite chance",
-    help: "Each large monster's chance of being an elite in High and G Rank. Low Rank's is 1%, and none in the Village's 1★.",
+    help: "Each large monster's chance of being an elite in High and G Rank. Low Rank's is 1%, and none in the Village's 1★ or the Training School.",
     type: { kind: "number", min: 1, max: 100, step: 1, chance: true },
     default: 12,
     enabledBy: "elites.enabled",

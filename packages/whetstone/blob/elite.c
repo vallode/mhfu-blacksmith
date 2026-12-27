@@ -4,7 +4,8 @@
  * Tempered and Sunbreak's Afflicted monsters. Each of a quest's large
  * monsters is one or isn't by a roll made from the quest, its spawn record,
  * how many of that record are left (the next of several rolls anew) and the
- * round (rarely in Low Rank, never in the Village's 1★): the same
+ * round (rarely in Low Rank, never in the Village's 1★, nor in the
+ * Training School's quests, which the patch leaves out of the table): the same
  * until the hunter sleeps or a quest ends, so the quest counters' cards
  * show it beforehand, a faint purple band behind the quest's name. An elite
  * has more health, hits harder, moves faster, pauses less between moves,
@@ -115,7 +116,8 @@ static const u8 BAND[3] = {0xb8, 0x38, 0xd8};
 /*
  * Low Rank's chance, in tenths of a percent, never above elites.chance: from
  * the Village's 2★ and the Gathering Hall's 1★ (and every other Low Rank
- * quest); the Village's 1★ has none.
+ * quest in rf_elite_quests, which leaves out the Training School's); the
+ * Village's 1★ has none.
  */
 #define LOW_RANK_PERMILLE 10
 #define VILLAGE_LEAST_STARS 2
