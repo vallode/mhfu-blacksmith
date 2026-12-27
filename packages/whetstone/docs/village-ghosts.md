@@ -52,9 +52,20 @@ The hub, the two packets and the nearest-first slots haven't been seen in
 game yet. The server translates between these and released discs' 56-byte
 `GHS1` broadcasts, so the blob speaks only these.
 
-While the row says ON, its help counts the others online (heard in the last 5
-seconds, wherever they are) and those where the local hunter is. A peer in the
-Training School still sends, so it's counted as online but not here. The goodbye's `move` is 4, which takes a peer off the
+While the row says ON, its help says how many others are in the village and
+how many hunters are in the Gathering Halls.
+
+- **In the village:** the others this game has heard in the last 5 seconds,
+  the ones it could show. A hunter whose PPSSPP has no relay isn't heard, so
+  isn't counted, though the server's own count (`/status`) has them. A peer in
+  the Training School still sends, so it's counted but not seen.
+- **In the halls:** everyone in a hall, or out on its quests, on every linked server. Only the
+  server knows: the blob sends it [Signal bars](online-hall.md#signal-bars)'
+  PING from the ghosts' socket as Online comes on and every 5 seconds, and the
+  PINGS says how many. A server from before that sends none, and the line is
+  left out.
+
+The goodbye's `move` is 4, which takes a peer off the
 count at once; a disc from before the count says goodbye without it, and
 counts for 5 seconds more.
 

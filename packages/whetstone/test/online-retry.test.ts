@@ -124,6 +124,14 @@ function ghosts() {
     cpu.setU32(arg(4), packet.data.length);
     return 0;
   });
+  /** What the disc sent the beacon. */
+  const toBeacon: Buffer[] = [];
+  cpu.native.set(ext("rf_net_pdp_send"), () => {
+    const [mac, data, bytes] = [arg(1), arg(3), arg(4)];
+    const read = (at: number, n: number) => Array.from({ length: n }, (_, k) => cpu.u8(at + k));
+    if (read(mac, 6).join() === BEACON.join()) toBeacon.push(Buffer.from(read(data, bytes)));
+    return 0;
+  });
   const settings: number[] = [];
   cpu.native.set(ADD_SETTING, () => (settings.push(arg(0)), 0));
 
@@ -211,6 +219,8 @@ function ghosts() {
     noRelay,
     set,
     alive,
+    toBeacon,
+    hears: (mac: number[], data: Buffer) => void inbox.push({ mac, data }),
     want: () => cpu.u32(box + 0x28),
   };
 }
@@ -347,7 +357,7 @@ test("on, but the server never answers: NO RELAY, with what to set, until it doe
   g.frames(SILENT);
   assert.equal(g.noRelay(), false);
   assert.deepEqual(g.row(), { on: true, value: "ON" });
-  assert.match(g.help(), /^Others online/);
+  assert.match(g.help(), /^In the village: 0\n\nHunters/);
   g.frames(1);
   assert.equal(g.noRelay(), true);
   assert.deepEqual(g.row(), { on: true, value: "NO RELAY" });
@@ -446,4 +456,83 @@ test("a save or message dialog started during NET_JOIN waits for Netconf to shut
   g.frames(2);
   assert.equal(g.callMsgStatus(), 2);
   assert.deepEqual(g.dialogInits.at(-1), { kind: "msg", param: 0x08c90688, netconfWas: 0 });
+});
+
+/** The server's PINGS: `there` is 1 when it says how many are in the halls (0 from an older one). */
+function pings(there: number, halls: number) {
+  const out = Buffer.alloc(16);
+  out.write("LNK1", 0, "latin1");
+  out[4] = 24;
+  out[13] = there;
+  out.writeUInt16LE(halls, 14);
+  return out;
+}
+
+/** A state from a peer: a GHS2 in the village. */
+function peerState() {
+  const out = Buffer.alloc(24);
+  out.write("GHS2", 0, "latin1");
+  return out;
+}
+
+test("the row's help counts the village's hunters, and the halls' once the server says", () => {
+  const g = ghosts();
+  g.server.up = true;
+  g.set(1);
+  while (g.net() !== NET_ON) g.frames(1);
+  g.alive();
+  const asks = () => g.toBeacon.filter((p) => p[4] === 23);
+  const help = () => (g.row(), g.help());
+  g.frames(1);
+  assert.equal(asks().length, 1, "asked as Online comes on");
+  assert.equal(asks()[0]!.toString("latin1", 0, 4), "LNK1");
+  assert.equal(asks()[0]!.length, 16);
+  assert.equal(asks()[0]!.readUInt16LE(12), 0xffff, "tells no round trip");
+  g.frames(149);
+  assert.equal(asks().length, 1);
+  g.frames(1);
+  assert.equal(asks().length, 2, "and every 5 seconds");
+
+  const without = "In the village: 0\n\nHunters in the school or\non a quest are hidden.";
+  assert.equal(help(), without, "nothing heard");
+  g.hears(BEACON, pings(0, 0));
+  g.frames(1);
+  assert.equal(help(), without, "a server that doesn't say");
+  g.hears(BEACON, pings(1, 5).subarray(0, 15));
+  g.frames(1);
+  assert.equal(help(), without, "cut short");
+  g.hears([2, 0, 0, 0, 0, 9], pings(1, 5));
+  g.frames(1);
+  assert.equal(help(), without, "not from the server");
+
+  for (const [halls, shown] of [
+    [0, "0"],
+    [14, "14"],
+    [105, "105"],
+    [5000, "999"],
+  ] as const) {
+    g.hears(BEACON, pings(1, halls));
+    g.frames(1);
+    assert.match(help(), new RegExp(`^In the village: 0\nIn the halls: ${shown}\n\nHunters`));
+    fits(help());
+  }
+  g.hears([2, 0, 0, 0, 0, 9], peerState());
+  g.frames(1);
+  assert.match(help(), /^In the village: 1\nIn the halls: 999\n/);
+
+  g.hears(BEACON, pings(0, 0));
+  g.frames(1);
+  assert.match(help(), /^In the village: 1\n\n/, "gone back to an older server");
+
+  // Off and on: what was said before isn't kept, and it asks again at once.
+  g.hears(BEACON, pings(1, 14));
+  g.frames(1);
+  g.set(0);
+  g.frames(3);
+  g.set(1);
+  const was = asks().length;
+  while (g.net() !== NET_ON) g.frames(1);
+  g.frames(1);
+  assert.equal(help(), without);
+  assert.equal(asks().length, was + 1);
 });
