@@ -83,7 +83,7 @@ struct hunt_class {
 struct hunt_monster {
   u32 damage;          /* the hunter's, to it */
   u16 slain, captured; /* the party's */
-  u16 hunts;           /* cleared quests it was hunted on */
+  u16 hunts;           /* cleared quests it was slain or captured on, not those it was driven off on */
   u16 fastest;         /* seconds: the fastest of them with no other large monster hunted; 0 for none */
 };
 
@@ -110,7 +110,7 @@ struct hunt_record {
   struct {
     u8 em;
     u8 count;       /* slain in the low four bits, captured in the high */
-  } monsters[HUNT_MONSTERS]; /* the large ones hunted, 0 after the last */
+  } monsters[HUNT_MONSTERS]; /* the large ones hunted, 0 after the last; a count of 0 was driven off */
   u32 damage, element, small_damage, fixed;
   u16 counts[HUNT_COUNTS]; /* S_HITS on, capped; distances in metres and times in seconds */
 };
@@ -123,6 +123,7 @@ struct hunt {
   const u32 *hurt;            /* their damage by emID */
   const u16 *slain, *captured; /* the party's, by emID */
   const u32 *large;           /* a bit an emID: those of them that are large monsters */
+  const u8 *goals;            /* GOALS large monsters its clear needs hunted, 0 for none */
   u32 party_damage, parts, small, party_faints, hunters, comrades;
   s32 zenny;
   u16 quest, weapon;

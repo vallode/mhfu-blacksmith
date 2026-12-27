@@ -43,8 +43,9 @@ HR4), late High Rank (8–9★ / HR5–6) and G Rank (HR7+). Captures start in m
 Low Rank, and elder dragons are never captures.
 
 **Large monsters** are weighted to the ones hunted least: 640 / (times slain and
-captured + 2). With Hunt Statistics on the disc, one in the last 5 hunts is
-weighted 8 times less and one in the 5 before 3 times less. The second large
+captured + 2). With Hunt Statistics on the disc, one in the last 5 hunts
+(driven off counts, as an elder dragon's quest clears) is weighted 8 times less
+and one in the 5 before 3 times less. The second large
 slip prefers another family and client than the first. Elder dragons are always
 posted by the Guild Master (from late Low Rank once the hunter has 5,000 Guild
 Points or has hunted one, at a third of normal weight and at most one per board)
