@@ -7,6 +7,7 @@ import { hitzoneBest, hitzoneTable, hitzoneZero } from "@/styles/tables";
 import type { MonsterCategory } from "@/lib/constants";
 import { useMonster, useQuests } from "@/lib/client-data";
 import { bestElement, isElementColumn } from "@/lib/hitzone-best";
+import ModelFrame from "@/components/ModelFrame";
 import ModelViewer, { type ModelAttack, type ModelCapsule } from "@/components/ModelViewer";
 import { HitzoneLegend, type HitzonePart, HitzoneSwitches } from "@/components/HitzoneControls";
 import MonsterBreaks from "@/components/MonsterBreaks";
@@ -604,7 +605,7 @@ export default function MonsterDetailClient({ category, slug }: Props) {
       </DetailCard>
       {modelOpen && (
         <ModelPopover title={name} onClose={() => setOpenModel(null)}>
-          <div className="relative h-full w-full">
+          <ModelFrame>
             <ModelViewer
               src={modelUrl}
               label={name}
@@ -645,7 +646,7 @@ export default function MonsterDetailClient({ category, slug }: Props) {
               onPin={setPinnedPart}
               onHover={setHoveredPart}
             />
-          </div>
+          </ModelFrame>
         </ModelPopover>
       )}
     </>
