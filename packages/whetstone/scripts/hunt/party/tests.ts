@@ -295,6 +295,46 @@ const dropout: PartyTest = {
   },
 };
 
+const quitter: PartyTest = {
+  name: "quitter",
+  what: "a guest quitting as the quest departs: the others go on without them",
+  hunters: 3,
+  /**
+   * Seed 1 as the host is out of the hall, when the others would wait a
+   * minute; 2 and 3 half a second later each, and 4 to 6 before it.
+   */
+  async run(party, _check, seed) {
+    const [host, ...guests] = party.members;
+    const gone = guests.at(-1)!;
+    const left = party.members.filter((m) => m !== gone);
+    await party.gather();
+    await party.each((m) => m.postQuest(), [host!]);
+    await party.each((m) => m.joinQuest(), guests);
+    await party.each((m) => m.ready(), guests);
+    const step = (seed - 1) % 6;
+    if (step < 3) {
+      await party.each((m) => m.depart(), [host!]);
+      await party.wait(step * 0.5);
+      party.quits(gone);
+    } else {
+      await party.each(
+        async (m) => (m === host ? m.depart() : (await m.wait(0.5 + step * 0.5), party.quits(m))),
+        [host!, gone],
+      );
+    }
+    const from = party.now;
+    const real = Date.now();
+    // Not the pact window: a save's hunters may be too new for pacts.
+    await party.each((m) => m.loads(left.length, 150), left);
+    const waited = party.now - from;
+    const line = `in the quest ${waited.toFixed(1)} s after (${((Date.now() - real) / 1000).toFixed(1)} real)`;
+    party.log(line);
+    console.log(`  ${line}`);
+    // The game's own wait for them is a minute.
+    if (waited > 20) throw new Error(`The others waited ${waited.toFixed(1)} s for ${gone.name}.`);
+  },
+};
+
 /** Where a unit stands: x, y and z, floats. */
 const PLACE = 0x40;
 
@@ -1033,6 +1073,7 @@ export const TESTS = [
   pact,
   pactCutscene,
   dropout,
+  quitter,
   silence,
   wideAreaShares,
   villageGone,
