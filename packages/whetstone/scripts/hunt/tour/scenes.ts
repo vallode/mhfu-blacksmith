@@ -97,6 +97,12 @@ const START_MENU: Row[] = [
   ["start-monster-list", "start-reference", "down cross:1.5"],
   ["start-monster-hitzones", "start-monster-list", "rtrigger:1.5"],
   ["start-monster-status", "start-monster-hitzones", "rtrigger:1.5"],
+  // Second Comrade owned, with the Active Roster's first two coming along.
+  [
+    "start-comrade-info",
+    "start-reference",
+    "save:2063=04 save:13580=03 save:13692=03 down*2 cross:1.5",
+  ],
   ["start-item-list", "start-reference", "down*3 cross:1.5"],
   ["start-options", "start-page-2", "down*3 cross:1.5"],
   ["start-page-3", "start-page-2", "right:0.7"],

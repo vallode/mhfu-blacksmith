@@ -97,7 +97,6 @@ void rf_release_off(void);
 void rf_release_packet(const u8 *in, u32 size);
 
 #define VILLAGE 0x6af14 /* the players table's flags word: 1 in the village */
-#define TOWN_FREE 0
 #define TOWN_START 12
 #define SAVE_RUNNING_SAVEDATA 0x970
 #define SAVE_RUNNING_MSG 0x971

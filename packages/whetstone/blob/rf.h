@@ -310,6 +310,9 @@ struct rf_save_data {
   u8 wall_transparency;
   /* Village hunters (village-ghosts.c): ghosts 0 + 1 or normal 1 + 1; 0 for the disc's default */
   u8 village_hunters;
+  /* Second Comrade (two-comrades.c): the second one's coloration in words, and its number */
+  u8 comrade_color_id;
+  u8 comrade_color[20];
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /* The Request Board's postings (requests.h names the values). */
@@ -473,6 +476,8 @@ RF_SAVE_AT(share_hunts, 3741);
 RF_SAVE_AT(hunts_shared, 3744);
 RF_SAVE_AT(wall_transparency, 3748);
 RF_SAVE_AT(village_hunters, 3749);
+RF_SAVE_AT(comrade_color_id, 3750);
+RF_SAVE_AT(comrade_color, 3751);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \

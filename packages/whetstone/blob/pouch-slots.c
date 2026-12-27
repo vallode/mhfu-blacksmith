@@ -100,7 +100,6 @@ void sceKernelDcacheWritebackAll(void);
 void sceKernelIcacheInvalidateAll(void);
 
 #define GAME_PAGES 3 /* of 8 slots */
-#define TOWN_FREE 0
 /* pouch_slot's `ori $at, $at, …` (its whole code is matched), less its offset. */
 #define ORI_AT 0x34210000
 
