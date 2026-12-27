@@ -725,3 +725,26 @@ function assertEmpty(hub: unknown, why: string) {
   ).peers.values())
     assert.deepEqual([peer.conns.size, peer.streams.size], [0, 0], why);
 }
+
+test("a server counts its own apart, and says nothing of when another's was last heard", () => {
+  const clock = new Clock();
+  const world = new World(2, clock);
+  for (const n of [0, 1, 2]) {
+    const ctl = world.open("ctl", n ? 1 : 0);
+    world.data(ctl, login(mac(n + 1), `P${n}`, "WHST00002"));
+    world.data(ctl, join(n === 1 ? "MHP2Q003" : "POKKE"));
+  }
+  const [home] = world.hubs;
+  assert.deepEqual(home!.counts(), { hunters: 3, village: 2, halls: [{ hall: 4, hunters: 1 }] });
+  assert.equal(home!.counts(true).hunters, 1);
+  assert.equal(home!.counts(true).village, 1);
+  assert.equal(
+    home!.counts(true).halls.reduce((n, h) => n + h.hunters, 0),
+    0,
+  );
+  const { clients } = home!.stats();
+  assert.equal(clients["020000000001"]!.heardAt, clock.now);
+  assert.equal(clients["020000000002"]!.server, 1);
+  assert.equal(clients["020000000002"]!.heardAt, undefined);
+  assert.deepEqual(Object.keys(home!.ownClients()), ["020000000001"]);
+});

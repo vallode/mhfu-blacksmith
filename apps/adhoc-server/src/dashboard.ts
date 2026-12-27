@@ -8,6 +8,11 @@
  * hours as the monitor does. A search of the log asks /log for the whole
  * book.
  *
+ * With linked servers (servers.ts) the figures have a column for each and one for all of them,
+ * and the charts a line for each, or one server's alone. The others' samples come as this one's do:
+ * lists of the history named with their number ("recent:1"), then an "other" event each. A server
+ * that isn't heard from has dashes, not zeros. The log is this server's alone.
+ *
  * It looks like the MHFU Blacksmith and Whetstone sites: their tokens,
  * in-game frame, font and background (look.ts, inlined in place of the LOOK
  * mark in the style), with few sprites: the panels' titles. Its text
@@ -65,7 +70,7 @@ h1,h2,h3{margin:0;font-weight:normal}
 
 /* Choices as the game's menus: the chosen one gold, after the game's cursor (which points left as drawn). */
 .tabs{display:flex;gap:.4rem 2.6rem}
-.ranges{margin-left:auto;display:flex;gap:.4rem 1.6rem;font-size:var(--text-fine)}
+.ranges{display:flex;gap:.4rem 1.6rem;font-size:var(--text-fine)}
 .tabs button,.ranges button{display:inline-flex;align-items:center;gap:.6rem;padding:.2rem 0;border:0;background:none;cursor:pointer;color:rgb(255 255 255 / .8);text-shadow:var(--shadow)}
 .tabs button{font-size:var(--text-main)}
 .tabs button::before,.ranges button::before{content:"";width:1rem;height:1.4rem;background:var(--sprite-arrow) center/contain no-repeat;image-rendering:pixelated;transform:scaleX(-1);visibility:hidden}
@@ -90,6 +95,9 @@ h1,h2,h3{margin:0;font-weight:normal}
 .page{flex:1;min-height:0;display:grid;gap:1rem;grid-template-rows:minmax(0,1fr)}
 .page[hidden]{display:none}
 #page-overview{grid-template-columns:minmax(36rem,44rem) minmax(0,1fr)}
+#page-overview.linked{grid-template-columns:minmax(46rem,56rem) minmax(0,1fr)}
+#page-overview.many{grid-template-columns:minmax(56rem,68rem) minmax(0,1fr)}
+#page-overview.linked .charts{grid-template-columns:repeat(2,minmax(0,1fr))}
 #page-hunters{grid-template-columns:minmax(0,1fr) minmax(32rem,44rem)}
 #page-log{grid-template-columns:minmax(0,1fr)}
 
@@ -102,6 +110,9 @@ h1,h2,h3{margin:0;font-weight:normal}
 .head{flex:none;display:flex;align-items:center;gap:1rem;margin:-.4rem -1rem 1rem;padding:.4rem 1.2rem;min-height:3.8rem;border-bottom:3px solid rgb(255 255 255 / .45);background:var(--color-selector)}
 .head h2{font-size:var(--text-sub);letter-spacing:.2em;text-transform:uppercase;color:var(--color-stat);text-shadow:var(--shadow)}
 .head .icon{width:2.8rem;height:2.8rem}
+.head>.ranges:first-of-type{margin-left:auto}
+.head .ranges+.ranges{margin-left:1.4rem}
+.head{flex-wrap:wrap}
 .head .aside{margin-left:auto;font-size:var(--text-fine);color:var(--dim)}
 .fill{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--color-hr) transparent}
 .sub{font-size:var(--text-fine);color:var(--dim)}
@@ -116,13 +127,23 @@ h1,h2,h3{margin:0;font-weight:normal}
 .where div{padding:.6rem 1rem;background:rgb(0 0 0 / .35);border:1px solid var(--color-line)}
 .where b{display:block;font-weight:normal;font-size:var(--text-main);line-height:1.2;font-variant-numeric:tabular-nums}
 .where span{font-size:var(--text-fine);white-space:nowrap;color:var(--dim)}
-.stats{list-style:none;margin:0;padding:0}
-.stats li{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:1rem;align-items:baseline;padding:.8rem .4rem;border-bottom:1px solid var(--rule)}
-.stats li:last-child{border-bottom:0}
-.stats .name{font-size:var(--text-small);color:#fff}
-.stats b{font-weight:normal;font-size:var(--text-sub);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-.stats .sub{grid-column:1 / -1;line-height:1.3}
-.stats li.bad b{color:var(--color-negative)}
+/* Each figure's row, a column a server. */
+.linked .top{flex:none;display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 2.4rem;align-items:end;margin-bottom:.8rem}
+.linked .top .hero{display:contents}
+.linked .hero .label,.linked .peak{grid-column:1 / -1}
+.linked .where{grid-column:2;grid-row:2;margin:0}
+.linked .peak{grid-row:3}
+.figures td,.figures th{padding:.35rem .6rem;letter-spacing:.02em;vertical-align:top;text-align:right}
+.figures td:first-child,.figures th:first-child{padding-left:.4rem;text-align:left}
+.figures th{color:#fff}
+.figures th .sub,.figures td .sub{display:block;line-height:1.2}
+.figures .good{color:var(--color-positive)}
+.figures .warn{color:var(--color-gem-yellow)}
+.figures .bad{color:var(--color-negative)}
+.figures .gone{color:rgb(255 255 255 / .4)}
+#far-links{padding:.8rem .4rem 0}
+#far-links .bad{color:var(--color-negative)}
+#links{display:contents}
 
 /* The charts. */
 .charts{flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:1.6rem 2.4rem}
@@ -182,10 +203,10 @@ tbody tr.who{cursor:pointer}
 /* Too small for a page to fit: its panels stack and the page scrolls. */
 @media (max-width:1099px),(max-height:619px){
   body{height:auto;min-height:100vh;overflow:visible}
-  #page-overview,#page-hunters{grid-template-columns:minmax(0,1fr);grid-template-rows:none}
+  #page-overview,#page-overview.linked,#page-overview.many,#page-hunters{grid-template-columns:minmax(0,1fr);grid-template-rows:none}
   .history{height:80rem}
   .hunters,.places,.logs{height:80vh}
-  .side .fill{overflow:visible}
+  .side .fill{overflow:auto visible}
 }
 @media (max-width:820px){
   .tabs{order:3;width:100%;margin-left:0}
@@ -195,8 +216,14 @@ tbody tr.who{cursor:pointer}
   .ranges button::before{display:none}
   .tabs button{font-size:var(--text-sub)}
   .tabs{gap:.4rem 1.6rem}
-  .charts{grid-template-columns:minmax(0,1fr)}
+  .charts,#page-overview.linked .charts{grid-template-columns:minmax(0,1fr)}
   .history{height:130rem}
+  /* The number over its tiles, and room for three columns before the table scrolls sideways. */
+  .linked .where{grid-column:1 / -1;grid-row:3;margin:.4rem 0}
+  .linked .peak{grid-row:4}
+  .figures td,.figures th{padding:.35rem .3rem;letter-spacing:0}
+  .figures td .sub{font-size:1.2rem}
+  .figures td:first-child{white-space:normal}
 }
 </style>
 </head>
@@ -215,12 +242,14 @@ tbody tr.who{cursor:pointer}
 </header>
 
 <div class="alerts">
-  <div class="alert crit" id="errs" role="status"><strong id="errs-title"></strong> <span>Each was a throw the server caught, and the player it came from was dropped. Their stacks are in the log.</span></div>
+  <div id="links" role="status"></div>
+  <div class="alert crit" id="errs" role="status"><strong id="errs-title"></strong> <span id="errs-text"></span></div>
   <div class="alert" id="dupes" role="status"><strong>Shared MAC address.</strong> <span id="dupes-text"></span></div>
 </div>
 
 <main class="page" id="page-overview" role="tabpanel" aria-labelledby="tab-overview">
   <section class="panel side" aria-label="Now">
+    <div class="top">
     <div class="hero">
       <div class="label">Hunters online</div>
       <div class="value" id="hunters"><span class="skel" style="width:9rem" aria-hidden="true"></span></div>
@@ -230,19 +259,10 @@ tbody tr.who{cursor:pointer}
       <div><b id="t-village"><span class="skel" style="width:3.6rem" aria-hidden="true"></span></b><span>Pokke Village</span></div>
       <div><b id="t-halls"><span class="skel" style="width:3.6rem" aria-hidden="true"></span></b><span id="t-halls-sub">Gathering Halls</span></div>
     </div>
+    </div>
     <div class="fill">
-      <ul class="stats">
-        <li><span class="name">Connections</span><b id="t-conns"><span class="skel" style="width:3.6rem" aria-hidden="true"></span></b><span class="sub" id="t-conns-sub"><span class="skel" style="width:22rem" aria-hidden="true"></span></span></li>
-        <li><span class="name">Average ping</span><b id="t-ping"><span class="skel" style="width:4.8rem" aria-hidden="true"></span></b><span class="sub" id="t-ping-sub"><span class="skel" style="width:18rem" aria-hidden="true"></span></span></li>
-        <li><span class="name">Logins, last hour</span><b id="t-logins"><span class="skel" style="width:3.6rem" aria-hidden="true"></span></b><span class="sub" id="t-logins-sub"><span class="skel" style="width:10rem" aria-hidden="true"></span></span></li>
-        <li id="row-errors"><span class="name">Errors, 24 hours</span><b id="t-errors"><span class="skel" style="width:3.6rem" aria-hidden="true"></span></b><span class="sub" id="t-errors-sub"><span class="skel" style="width:15rem" aria-hidden="true"></span></span></li>
-        <li><span class="name">CPU, of one core</span><b id="t-cpu"><span class="skel" style="width:4.8rem" aria-hidden="true"></span></b><span class="sub" id="t-cpu-sub"><span class="skel" style="width:18rem" aria-hidden="true"></span></span></li>
-        <li><span class="name">Memory</span><b id="t-mem"><span class="skel" style="width:6.4rem" aria-hidden="true"></span></b><span class="sub">resident</span></li>
-        <li><span class="name">Event loop delay</span><b id="t-lag"><span class="skel" style="width:4.8rem" aria-hidden="true"></span></b><span class="sub" id="t-lag-sub"><span class="skel" style="width:19rem" aria-hidden="true"></span></span></li>
-        <li><span class="name">Traffic in</span><b id="t-in"><span class="skel" style="width:6.8rem" aria-hidden="true"></span></b><span class="sub" id="t-in-sub"><span class="skel" style="width:16rem" aria-hidden="true"></span></span></li>
-        <li><span class="name">Traffic out</span><b id="t-out"><span class="skel" style="width:6.8rem" aria-hidden="true"></span></b><span class="sub" id="t-out-sub"><span class="skel" style="width:19rem" aria-hidden="true"></span></span></li>
-        <li><span class="name">Datagrams relayed</span><b id="t-pdp"><span class="skel" style="width:3.6rem" aria-hidden="true"></span></b><span class="sub">PDP in, per second</span></li>
-      </ul>
+      <div id="figures"><span class="skel" style="width:100%" aria-hidden="true"></span></div>
+      <div class="sub" id="far-links"></div>
     </div>
   </section>
 
@@ -250,6 +270,7 @@ tbody tr.who{cursor:pointer}
     <div class="head">
       <span class="icon" style="--icon:var(--sprite-star);--tint:var(--color-gem-yellow)" aria-hidden="true"></span>
       <h2>History</h2>
+      <div class="ranges" role="group" aria-label="Servers" id="pick"></div>
       <div class="ranges" role="group" aria-label="Time range">
         <button type="button" data-range="recent" aria-pressed="true">10 min</button>
         <button type="button" data-range="minutes" aria-pressed="false">24 hours</button>
@@ -287,7 +308,8 @@ tbody tr.who{cursor:pointer}
 (function () {
   "use strict";
   var RECENT = 600, MINUTES = 1440, HOURS = 720, MINUTE = 60000, HOUR = 3600000, DAY = 86400000;
-  var state = { step: 1000, recent: [], minutes: [], hours: [], live: null, prev: null, prevAt: 0, range: "recent", startedAt: 0, on: false };
+  // recent, minutes and hours are this server's samples; others, by number, each other server's.
+  var state = { step: 1000, recent: [], minutes: [], hours: [], others: {}, pick: "all", live: null, prev: null, prevAt: 0, range: "recent", startedAt: 0, on: false };
 
   // The tab's icon: the logomark, from the look.
   var logo = /url\(\s*["']?([^"')]+)/.exec(getComputedStyle(document.documentElement).getPropertyValue("--sprite-whetstone"));
@@ -336,10 +358,13 @@ tbody tr.who{cursor:pointer}
     function max(k) { return Math.max.apply(null, list.map(function (s) { return s[k] || 0; })); }
     function sum(k) { return list.reduce(function (n, s) { return n + (s[k] || 0); }, 0); }
     function mean(k) { return list.reduce(function (n, s) { return n + s[k]; }, 0) / list.length; }
+    var counted = list.filter(function (s) { return s.ownHunters !== undefined; });
+    function own(k) { return counted.length ? Math.max.apply(null, counted.map(function (s) { return s[k]; })) : undefined; }
     var timed = list.filter(function (s) { return s.lagMean !== undefined; });
     return {
       at: Math.floor(list[0].at / unit) * unit,
       hunters: max("hunters"), village: max("village"), halls: max("halls"), connections: max("connections"),
+      ownHunters: own("ownHunters"), ownVillage: own("ownVillage"), ownHalls: own("ownHalls"),
       msgsIn: mean("msgsIn"), bytesIn: mean("bytesIn"), bytesOut: mean("bytesOut"), pdpIn: mean("pdpIn"),
       refused: sum("refused"), cpu: mean("cpu"), rss: max("rss"),
       lag: max("lag"), lagMean: timed.length ? timed.reduce(function (n, s) { return n + s.lagMean; }, 0) / timed.length : undefined,
@@ -349,39 +374,61 @@ tbody tr.who{cursor:pointer}
   function minuteOf(t) { return Math.floor(t / MINUTE); }
   function hourOf(t) { return Math.floor(t / HOUR); }
   function day(t) { return new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short" }); }
-  function addMinute(f) {
-    var prev = state.minutes[state.minutes.length - 1];
+  function addMinute(st, f) {
+    var prev = st.minutes[st.minutes.length - 1];
     if (prev && f.at <= prev.at) return;
     if (prev && hourOf(f.at) !== hourOf(prev.at)) {
       var h = hourOf(prev.at);
-      push(state.hours, fold(state.minutes.filter(function (m) { return hourOf(m.at) === h; }), HOUR), HOURS);
+      push(st.hours, fold(st.minutes.filter(function (m) { return hourOf(m.at) === h; }), HOUR), HOURS);
     }
-    push(state.minutes, f, MINUTES);
+    push(st.minutes, f, MINUTES);
   }
   function push(list, item, max) { list.push(item); if (list.length > max) list.shift(); }
-  function currentMinute() {
-    var last = state.recent[state.recent.length - 1];
+  // A sample from before each server counted its own: everyone's, on one that's alone. With others, there's no telling.
+  function withOwn(s) {
+    if (!several() && s.ownHunters === undefined) { s.ownHunters = s.hunters; s.ownVillage = s.village; s.ownHalls = s.halls; }
+    return s;
+  }
+  function addSample(st, s) {
+    var last = st.recent[st.recent.length - 1];
+    if (last && minuteOf(last.at) !== minuteOf(s.at)) addMinute(st, fold(currentMinute(st)));
+    push(st.recent, withOwn(s), RECENT);
+  }
+  function currentMinute(st) {
+    var last = st.recent[st.recent.length - 1];
     if (!last) return [];
     var m = minuteOf(last.at);
-    return state.recent.filter(function (s) { return minuteOf(s.at) === m; });
+    return st.recent.filter(function (s) { return minuteOf(s.at) === m; });
   }
+
+  // The servers: this one alone, or all that are linked.
+  function servers() { return (state.live && state.live.servers) || [{ id: 0, short: "", name: "", self: true, connected: true, fresh: true }]; }
+  function several() { return servers().length > 1; }
+  function serverOf(id) { return servers().filter(function (v) { return v.id === id; })[0] || { id: id, short: "#" + id, name: "Server " + id }; }
+  function me() { return servers().filter(function (v) { return v.self; })[0]; }
+  function storeOf(v) { return v.self ? state : state.others[v.id] || { recent: [], minutes: [], hours: [] }; }
+  // A colour a server, by its number, so one that goes doesn't change the others'.
+  var SERVER_COLORS = ["--color-gem-cyan", "--color-gem-orange", "--color-gem-slate", "--color-gem-green", "--color-gem-pink"];
+  function serverColor(id) { return SERVER_COLORS[id % SERVER_COLORS.length]; }
+  function serverTag(v) { return "<span title=\"" + esc(v.name) + "\"><span class=\"key\" style=\"background:var(" + serverColor(v.id) + ")\"></span>" + esc(v.short) + "</span>"; }
 
   // Charts: each with its series in the sites' gem colours, and in its legend the latest values.
   var CHARTS = [
     { id: "hunters", title: "Hunters", sub: "Online, and in each place", int: true, most: true, minTop: 4, fmt: int,
-      series: [{ k: "hunters", label: "Online", c: "--color-gem-cyan" }, { k: "village", label: "Pokke", c: "--color-gem-orange" }, { k: "halls", label: "Halls", c: "--color-gem-green" }] },
-    { id: "traffic", title: "Traffic", sub: "Bytes a second, all players", minTop: 1000, fmt: rate, axis: function (n) { return bytes(n); },
+      each: "ownHunters", all: { k: "hunters", label: "All", c: "--color-gem-white" },
+      series: [{ k: "ownHunters", label: "Online", c: "--color-gem-cyan" }, { k: "ownVillage", label: "Pokke", c: "--color-gem-orange" }, { k: "ownHalls", label: "Halls", c: "--color-gem-green" }] },
+    { id: "traffic", title: "Traffic", allTitle: "Traffic, all", sub: "Bytes a second, all players", minTop: 1000, fmt: rate, axis: function (n) { return bytes(n); },
       series: [{ k: "bytesIn", label: "In", c: "--color-gem-cyan" }, { k: "bytesOut", label: "Out", c: "--color-gem-orange" }] },
-    { id: "churn", title: "Logins", sub: "Logins and errors up, logouts down. The figures are totals for the whole chart", int: true, minTop: 4, fmt: int, bars: true,
+    { id: "churn", title: "Logins", allTitle: "Logins, all", sub: "Logins and errors up, logouts down. The figures are totals for the whole chart", int: true, minTop: 4, fmt: int, bars: true,
       series: [{ k: "logins", label: "In", c: "--color-gem-cyan" }, { k: "logouts", label: "Out", c: "--color-gem-orange", down: true }, { k: "errors", label: "Errors", c: "--color-negative" }] },
     { id: "cpu", title: "CPU", sub: "Share of one core", minTop: 0.1, fmt: pct, axis: function (n) { return Math.round(n * 100) + "%"; }, area: true,
-      series: [{ k: "cpu", label: "CPU", c: "--color-gem-orange" }] },
+      each: "cpu", series: [{ k: "cpu", label: "CPU", c: "--color-gem-orange" }] },
     { id: "rss", title: "Memory", sub: "Resident set size", minTop: 1e7, fmt: bytes, axis: bytes, area: true, most: true,
-      series: [{ k: "rss", label: "Memory", c: "--color-gem-slate" }] },
+      each: "rss", series: [{ k: "rss", label: "Memory", c: "--color-gem-slate" }] },
     // The guide is an estimate: 100 ms is three of the game's frames, longer than the 67 ms between a moving
     // hunter's updates (village-ghosts.c, SEND_EVERY), and enough to cost a signal bar (signal-bars.c).
-    { id: "lag", title: "Loop delay", sub: "Event loop delay: how long a packet waited to be read, at worst and on average. Past the dashed line, players may notice", minTop: 100, guide: { at: 100, label: "Players may notice" }, fmt: ms, axis: function (n) { return Math.round(n) + " ms"; }, area: true, named: true,
-      series: [{ k: "lag", label: "Worst", c: "--color-gem-yellow" }, { k: "lagMean", label: "Average", c: "--color-gem-cyan" }] }
+    { id: "lag", title: "Loop delay", allTitle: "Loop delay, worst", sub: "Event loop delay: how long a packet waited to be read, at worst and on average. Past the dashed line, players may notice", minTop: 100, guide: { at: 100, label: "Players may notice" }, fmt: ms, axis: function (n) { return Math.round(n) + " ms"; }, area: true, named: true,
+      each: "lag", series: [{ k: "lag", label: "Worst", c: "--color-gem-yellow" }, { k: "lagMean", label: "Average", c: "--color-gem-cyan" }] }
   ];
   var root = document.getElementById("charts");
   function skelBar(w, extra) { return "<span class=\"skel\" style=\"width:" + w + (extra ? ";" + extra : "") + "\" aria-hidden=\"true\"></span>"; }
@@ -395,24 +442,56 @@ tbody tr.who{cursor:pointer}
     ch.idx = idx;
     var card = document.createElement("div");
     card.className = "chart";
-    card.innerHTML = "<div class=\"chart-head\" title=\"" + esc(ch.sub) + "\"><h3>" + ch.title + "</h3>" +
+    card.innerHTML = "<div class=\"chart-head\" title=\"" + esc(ch.sub) + "\"><h3 class=\"title\">" + ch.title + "</h3>" +
       "<div class=\"legend\">" + legendSkeleton(ch) + "</div></div><div class=\"plot\"><div class=\"svg\"></div><div class=\"tip\"></div></div>";
     root.appendChild(card);
     ch.plot = card.querySelector(".plot");
     ch.svg = card.querySelector(".svg");
     ch.tip = card.querySelector(".tip");
+    ch.name = card.querySelector(".title");
     ch.legend = card.querySelector(".legend");
     ch.mouse = null;
     ch.plot.addEventListener("mousemove", function (e) { ch.mouse = e.clientX - ch.plot.getBoundingClientRect().left; hover(ch); });
     ch.plot.addEventListener("mouseleave", function () { ch.mouse = null; hover(ch); });
   });
 
-  function data() {
-    if (state.range === "recent") return { list: state.recent, step: state.step, span: RECENT * state.step };
-    var part = currentMinute(), minutes = state.minutes.concat(part.length ? [fold(part)] : []);
+  // The servers charted: all, or the one picked. This server's own while it's the only one.
+  function charted() {
+    var picked = servers().filter(function (v) { return String(v.id) === state.pick; });
+    return picked.length ? picked : servers();
+  }
+  function seriesOf(ch, shown) {
+    if (shown.length < 2 || !ch.each) return ch.series;
+    return (ch.all ? [ch.all] : []).concat(shown.map(function (v) { return { k: ch.each + "@" + v.id, label: v.short, c: serverColor(v.id) }; }));
+  }
+  var SUMMED = ["bytesIn", "bytesOut", "logins", "logouts", "errors"];
+  // The servers' lists as one, a row for each of this server's samples: what happened is added up, and what's
+  // each server's own is named with its number. A server's nearest sample counts, up to slack off, as the
+  // servers don't sample at one moment. One with none there has nothing in that row: a gap.
+  function combine(base, shown, lists, slack) {
+    if (shown.length === 1 && shown[0].self) return base;
+    var at = lists.map(function () { return 0; });
+    return base.map(function (b) {
+      var row = { at: b.at, hunters: b.hunters };
+      shown.forEach(function (v, i) {
+        var list = lists[i];
+        while (at[i] + 1 < list.length && Math.abs(list[at[i] + 1].at - b.at) <= Math.abs(list[at[i]].at - b.at)) at[i]++;
+        var s = list[at[i]];
+        if (!s || Math.abs(s.at - b.at) > slack) return;
+        if (shown.length === 1) { for (var k in s) if (k !== "at") row[k] = s[k]; return; }
+        SUMMED.forEach(function (k) { row[k] = (row[k] || 0) + (s[k] || 0); });
+        CHARTS.forEach(function (ch) { if (ch.each) row[ch.each + "@" + v.id] = s[ch.each]; });
+      });
+      return row;
+    });
+  }
+
+  function data(st) {
+    if (state.range === "recent") return { list: st.recent, step: state.step, span: RECENT * state.step };
+    var part = currentMinute(st), minutes = st.minutes.concat(part.length ? [fold(part)] : []);
     if (state.range === "minutes") return { list: minutes, step: MINUTE, span: 86400000 };
     var last = minutes[minutes.length - 1], hour = last ? minutes.filter(function (m) { return hourOf(m.at) === hourOf(last.at); }) : [];
-    return { list: state.hours.concat(hour.length ? [fold(hour, HOUR)] : []), step: HOUR, span: 30 * 86400000 };
+    return { list: st.hours.concat(hour.length ? [fold(hour, HOUR)] : []), step: HOUR, span: 30 * 86400000 };
   }
   // Spans to group samples by, so that each point or bar gets some width: a day's 1,440 minutes on a chart
   // 250px wide would otherwise be several to a pixel.
@@ -510,9 +589,12 @@ tbody tr.who{cursor:pointer}
     ch.plot.classList.remove("loading");
     if (!w || !h) return;
     var pw = w - m.l - m.r, ph = h - m.t - m.b;
-    var d = data(), unit = groupUnit(d, pw, ch.bars ? BAR_PX : LINE_PX);
+    var d = data(state), unit = groupUnit(d, pw, ch.bars ? BAR_PX : LINE_PX);
     var grouped = !ch.bars && unit > d.step;
-    var list = ch.bars ? group(d.list, unit) : grouped ? groupLine(d.list, unit) : d.list;
+    var prepare = function (l) { return ch.bars ? group(l, unit) : grouped ? groupLine(l, unit) : l; };
+    var shown = charted(), many = shown.length > 1, series = seriesOf(ch, shown);
+    var list = combine(prepare(d.list), shown, shown.map(function (v) { return prepare(data(storeOf(v)).list); }), ch.bars ? 0 : unit * 1.5);
+    ch.name.textContent = (many && ch.allTitle) || ch.title;
     var now = list[list.length - 1], newest = now ? now.at : Date.now();
     // The oldest group of a line is cut short by where the samples start, a false dip: leave it out.
     // A bar covers its whole span, so the chart ends where the last bar does.
@@ -525,7 +607,7 @@ tbody tr.who{cursor:pointer}
     var up = 0, down = 0;
     list.forEach(function (s) {
       var sum = 0;
-      ch.series.forEach(function (se) {
+      series.forEach(function (se) {
         var n = s[se.k] || 0;
         if (se.down) down = Math.max(down, n);
         else if (ch.bars) sum += n;
@@ -540,7 +622,7 @@ tbody tr.who{cursor:pointer}
     var bottom = ch.bars ? Math.ceil(Math.max(down, 1) / step) * step : 0;
     var x = function (t) { return m.l + (t - start) / span * pw; };
     var y = function (v) { return m.t + (top - v) / (top + bottom) * ph; };
-    ch.geo = { list: list, x: x, y: y, start: start, end: end, span: span, m: m, pw: pw, unit: unit, grouped: grouped, half: ch.bars ? unit / 2 : 0 };
+    ch.geo = { list: list, x: x, y: y, start: start, end: end, span: span, m: m, pw: pw, unit: unit, grouped: grouped, half: ch.bars ? unit / 2 : 0, series: series, many: many };
     var out = [], rule = color("--rule"), sheet = color("--color-sheet");
     for (var n = Math.round(-bottom / step); n <= Math.round(top / step); n++) {
       var v = n * step;
@@ -555,7 +637,7 @@ tbody tr.who{cursor:pointer}
     });
     if (ch.bars) list.forEach(function (s) {
       var slot = unit / span * pw, left = x(s.at) + 1, width = Math.max(slot - 2, 1), base = y(0);
-      ch.series.forEach(function (se) {
+      series.forEach(function (se) {
         var n = s[se.k] || 0;
         if (!n) return;
         // At least 2px, so one error shows beside a hundred logins.
@@ -564,14 +646,14 @@ tbody tr.who{cursor:pointer}
         out.push("<rect class=\"bar\" x=\"" + left.toFixed(1) + "\" y=\"" + from.toFixed(1) + "\" width=\"" + width.toFixed(1) + "\" height=\"" + tall.toFixed(1) + "\" fill=\"" + color(se.c) + "\"/>");
       });
     });
-    else ch.series.slice().reverse().forEach(function (se) {
+    else series.slice().reverse().forEach(function (se) {
       var c = color(se.c), path = "", areaPath = "", dots = "", run = [];
       function flush() {
         if (!run.length) return;
         // A point with a gap on each side has no line to be on.
         if (run.length === 1) dots += "<rect class=\"dot\" x=\"" + (run[0][0] - 2).toFixed(1) + "\" y=\"" + (run[0][1] - 2).toFixed(1) + "\" width=\"4\" height=\"4\" fill=\"" + c + "\"/>";
         path += run.map(function (p, i) { return (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1); }).join("");
-        if (ch.area && se === ch.series[0]) areaPath += "M" + run[0][0].toFixed(1) + " " + y(0) + run.map(function (p) { return "L" + p[0].toFixed(1) + " " + p[1].toFixed(1); }).join("") + "L" + run[run.length - 1][0].toFixed(1) + " " + y(0) + "Z";
+        if (ch.area && !many && se === series[0]) areaPath += "M" + run[0][0].toFixed(1) + " " + y(0) + run.map(function (p) { return "L" + p[0].toFixed(1) + " " + p[1].toFixed(1); }).join("") + "L" + run[run.length - 1][0].toFixed(1) + " " + y(0) + "Z";
         run = [];
       }
       list.forEach(function (s, i) {
@@ -596,9 +678,9 @@ tbody tr.who{cursor:pointer}
     if (!list.length) out.push("<text x=\"" + (m.l + pw / 2) + "\" y=\"" + (m.t + ph / 2) + "\" text-anchor=\"middle\">Waiting for the first sample</text>");
     ch.svg.innerHTML = "<svg viewBox=\"0 0 " + w + " " + h + "\" role=\"img\" aria-label=\"" + ch.title + " chart\">" + out.join("") + "</svg>";
     // The legend: each series' newest point, as the marker shows it, or for bars its total.
-    ch.legend.innerHTML = ch.series.map(function (se) {
+    ch.legend.innerHTML = series.map(function (se) {
       var value = !now || (!ch.bars && now[se.k] === undefined) ? "–" : ch.fmt(ch.bars ? list.reduce(function (n, s) { return n + (s[se.k] || 0); }, 0) : now[se.k] || 0);
-      return "<span><span class=\"key\" style=\"background:var(" + se.c + ")\"></span>" + (ch.series.length > 1 ? se.label + " " : "") + "<b>" + value + "</b></span>";
+      return "<span><span class=\"key\" style=\"background:var(" + se.c + ")\"></span>" + (series.length > 1 ? esc(se.label) + " " : "") + "<b>" + value + "</b></span>";
     }).join("");
     hover(ch);
   }
@@ -614,13 +696,13 @@ tbody tr.who{cursor:pointer}
     var s = list[lo];
     if (s.at < geo.start) { g.innerHTML = ""; ch.tip.style.display = "none"; return; }
     var xx = geo.x(s.at + geo.half), sheet = color("--color-sheet"), parts = ["<line x1=\"" + xx + "\" x2=\"" + xx + "\" y1=\"" + geo.m.t + "\" y2=\"" + (ch.plot.clientHeight - geo.m.b) + "\" stroke=\"" + color("--color-parchment") + "\" stroke-dasharray=\"3 3\"/>"];
-    var rows = ch.series.map(function (se) {
+    var rows = geo.series.map(function (se) {
       var c = color(se.c);
       if (!ch.bars && s[se.k] !== undefined) parts.push("<rect x=\"" + (xx - 3.5) + "\" y=\"" + (geo.y(s[se.k] || 0) - 3.5) + "\" width=\"7\" height=\"7\" fill=\"" + c + "\" stroke=\"" + sheet + "\" stroke-width=\"1.5\"/>");
-      return "<div class=\"r\"><span class=\"sw\" style=\"background:" + c + "\"></span>" + se.label + "<b>" + (!ch.bars && s[se.k] === undefined ? "–" : ch.fmt(s[se.k] || 0)) + "</b></div>";
+      return "<div class=\"r\"><span class=\"sw\" style=\"background:" + c + "\"></span>" + esc(se.label) + "<b>" + (!ch.bars && s[se.k] === undefined ? "–" : ch.fmt(s[se.k] || 0)) + "</b></div>";
     });
     g.innerHTML = parts.join("");
-    var kind = ch.bars ? "total" : ch.most ? "most" : "mean", secs = geo.unit < MINUTE, newest = s === list[list.length - 1];
+    var kind = ch.bars ? "total" : ch.most || ch.named ? "most" : "mean", secs = geo.unit < MINUTE, newest = s === list[list.length - 1];
     var when;
     if (!ch.bars && !geo.grouped && secs) when = clock(s.at, true);
     else {
@@ -628,7 +710,7 @@ tbody tr.who{cursor:pointer}
       if (geo.grouped && newest) when = "Last " + (geo.unit >= HOUR ? geo.unit / HOUR + " h" : secs ? geo.unit / 1000 + " s" : geo.unit / MINUTE + " min");
       else if (geo.unit === DAY) when = day(s.at);
       else when = clock(s.at, secs) + "\u2013" + (newest ? "now" : clock(s.at + geo.unit, secs));
-      if (!ch.named) when += " (" + kind + ")";
+      if (!ch.named || geo.many) when += " (" + kind + ")";
     }
     ch.tip.innerHTML = "<div class=\"t\">" + when + "</div>" + rows.join("");
     ch.tip.style.display = "block";
@@ -641,6 +723,134 @@ tbody tr.who{cursor:pointer}
 
   // The side and the tables.
   function set(id, text) { document.getElementById(id).textContent = text; }
+  // A server's samples of the last 10 minutes; another's may have a gap in them.
+  function lately(st) {
+    var now = state.recent[state.recent.length - 1];
+    return st.recent.filter(function (s) { return s.at > now.at - RECENT * state.step; });
+  }
+  function sumOf(list, f) { return list.reduce(function (n, x) { return n + (f(x) || 0); }, 0); }
+  // A mean in which each x counts f(x) for w(x); undefined if none counts.
+  function weighed(list, f, w) {
+    list = list.filter(function (x) { return f(x) !== undefined; });
+    var n = sumOf(list, w);
+    return n ? sumOf(list, function (x) { return f(x) * (w(x) || 0); }) / n : undefined;
+  }
+  function one() { return 1; }
+  function pinged(s) { return s.pinged === undefined ? 1 : s.pinged; }
+  // One server's figures, now and over the last 10 minutes.
+  function figuresOf(st) {
+    var list = lately(st), s = list[list.length - 1];
+    if (!s) return null;
+    function mean(k) { return weighed(list, function (x) { return x[k]; }, one); }
+    return {
+      list: list, hunters: s.ownHunters, conns: s.connections, refused: sumOf(list, function (x) { return x.refused; }),
+      ping: s.ping, pinged: pinged(s), pingMean: weighed(list, function (x) { return x.ping; }, pinged),
+      logins: total(st, "logins", HOUR), logouts: total(st, "logouts", HOUR), errors: total(st, "errors", DAY),
+      cpu: s.cpu, cpuMean: mean("cpu"), rss: s.rss,
+      lag: s.lag || 0, lagWorst: Math.max.apply(null, list.map(function (x) { return x.lag || 0; })),
+      lagMean: s.lagMean, lagUsual: mean("lagMean"),
+      inn: s.bytesIn, innMean: mean("bytesIn"), out: s.bytesOut, outMean: mean("bytesOut"), pdp: s.pdpIn, pdpMean: mean("pdpIn")
+    };
+  }
+  // All of them: added up; for what a mean would hide, the worst; and what players feel, by player.
+  function together(all) {
+    var list = [].concat.apply([], all.map(function (f) { return f.list; })), out = { list: list };
+    ["hunters", "conns", "refused", "logins", "logouts", "errors", "rss", "inn", "innMean", "out", "outMean", "pdp", "pdpMean"].forEach(function (k) { out[k] = sumOf(all, function (f) { return f[k]; }); });
+    ["cpu", "cpuMean", "lag", "lagWorst"].forEach(function (k) { out[k] = Math.max.apply(null, all.map(function (f) { return f[k]; })); });
+    out.ping = weighed(all, function (f) { return f.ping; }, function (f) { return f.pinged; });
+    out.pingMean = weighed(list, function (s) { return s.ping; }, pinged);
+    var on = function (f) { return f.hunters; }, onThen = function (s) { return s.ownHunters; };
+    out.lagMean = weighed(all, function (f) { return f.lagMean; }, sumOf(all, on) ? on : one);
+    out.lagUsual = weighed(list, function (s) { return s.lagMean; }, sumOf(list, onThen) ? onThen : one);
+    return out;
+  }
+  function or(n, fmt) { return n === undefined ? "\u2013" : fmt(n); }
+  function mean10(n, fmt) { return n === undefined ? "" : "avg " + fmt(n); }
+  // The rows: their name, what they are (and how All has them, where it isn't the sum), the figure, what's under
+  // it (over the last 10 minutes), whether that's bad, and what's under All's instead.
+  var ROWS = [
+    ["Hunters", "Logged in now", function (f) { return int(f.hunters); }],
+    ["Average ping", "Each hunter's round trip to their own server, now and over 10 minutes. All counts each hunter once, not each server", function (f) { return or(f.ping, ms); }, function (f) { return mean10(f.pingMean, ms); }],
+    ["Connections", "Open now", function (f) { return int(f.conns); }, function (f) { return f.refused ? int(f.refused) + " refused" : ""; }],
+    ["Logins, 1 hour", "In the last hour", function (f) { return int(f.logins); }, function (f) { return int(f.logouts) + " out"; }],
+    ["Errors, 24 hours", "Caught in the last 24 hours", function (f) { return int(f.errors); }, null, function (f) { return f.errors > 0; }],
+    ["CPU", "Share of one core, now and the mean of 10 minutes. All is the highest", function (f) { return pct(f.cpu); }, function (f) { return mean10(f.cpuMean, pct); }, null, "highest"],
+    ["Memory", "Resident", function (f) { return bytes(f.rss); }],
+    ["Delay, worst", "Event loop: the longest a packet waited to be read, in the last second and in 10 minutes. All is the highest", function (f) { return ms(f.lag); }, function (f) { return "max " + ms(f.lagWorst); }, null, "highest"],
+    ["Delay, average", "Event loop: how long a packet waits to be read, now and over 10 minutes. All is by hunter", function (f) { return or(f.lagMean, ms); }, function (f) { return mean10(f.lagUsual, ms); }],
+    ["Traffic in", "Now and the mean of 10 minutes", function (f) { return rate(f.inn); }, function (f) { return mean10(f.innMean, rate); }],
+    ["Traffic out", "Now and the mean of 10 minutes", function (f) { return rate(f.out); }, function (f) { return mean10(f.outMean, rate); }],
+    ["Datagrams in", "PDP, a second", function (f) { return int(f.pdp); }, function (f) { return mean10(f.pdpMean, int); }]
+  ];
+  // How a server's link stands, for its column's head.
+  function standing(v) {
+    if (v.self) return ["", "this server"];
+    if (!v.connected) return ["bad", "no link"];
+    if (v.older) return ["warn", "older release"];
+    if (!v.fresh) return ["warn", "no figures"];
+    return ["good", v.rttMs === undefined ? "linked" : int(v.rttMs) + " ms away"];
+  }
+  function drawFigures() {
+    var all = servers(), many = all.length > 1;
+    // Hunters on a server that says nothing of itself are known all the same, while it's linked.
+    var on = {}, clients = state.live ? state.live.clients : {};
+    Object.keys(clients).forEach(function (mac) { var c = clients[mac]; if (c.server !== undefined && c.name !== undefined) on[c.server] = (on[c.server] || 0) + 1; });
+    var columns = all.map(function (v) {
+      var f = v.fresh ? figuresOf(storeOf(v)) : null;
+      return { v: v, f: f, hunters: f ? f.hunters : v.connected ? on[v.id] || 0 : undefined };
+    });
+    var told = columns.filter(function (c) { return c.f; });
+    function td(value, sub, kind) { return "<td" + (kind ? " class=\"" + kind + "\"" : "") + ">" + esc(value) + (sub ? "<span class=\"sub\">" + esc(sub) + "</span>" : "") + "</td>"; }
+    var sum = many && told.length ? together(told.map(function (c) { return c.f; })) : null;
+    if (sum) sum.hunters = state.recent[state.recent.length - 1].hunters;
+    var head = many ? "<thead><tr><th></th><th title=\"Every server that says how it is\">All<span class=\"sub" + (told.length < all.length ? " warn" : "") + "\">" + (told.length < all.length ? told.length + " of " + all.length : all.length + " servers") + "</span></th>" +
+      all.map(function (v) {
+        var st = standing(v), more = v.name + (v.release ? ", release " + v.release.slice(0, 7) : "") + (v.startedAt ? ", up " + duration(Date.now() - v.startedAt) : "");
+        return "<th title=\"" + esc(more) + "\">" + serverTag({ id: v.id, short: v.short, name: more }) + "<span class=\"sub " + st[0] + "\">" + esc(st[1]) + "</span></th>";
+      }).join("") + "</tr></thead>" : "";
+    document.getElementById("figures").innerHTML = "<table class=\"figures\">" + head + "<tbody>" + ROWS.map(function (r) {
+      return "<tr title=\"" + r[1] + "\"><td>" + r[0] + "</td>" +
+        (sum ? td(r[2](sum), r[5] || (r[3] ? r[3](sum) : ""), r[4] && r[4](sum) ? "bad" : "") : "") +
+        columns.map(function (c) {
+          if (c.f) return td(r[2](c.f), r[3] ? r[3](c.f) : "", r[4] && r[4](c.f) ? "bad" : "");
+          return r === ROWS[0] && c.hunters !== undefined ? td(int(c.hunters)) : td("\u2013", "", "gone");
+        }).join("") + "</tr>";
+    }).join("") + "</tbody></table>";
+  }
+
+  // The links that are down, as warnings: not for the moment a deploy takes. And those between two other servers.
+  var DOWN_MS = 5000;
+  function drawLinks() {
+    var links = (state.live && state.live.links) || [], self = me().id, page = document.getElementById("page-overview").classList;
+    page.toggle("linked", several());
+    page.toggle("many", servers().length > 2);
+    document.getElementById("links").innerHTML = links.filter(function (l) { return !l.connected && !(l.downMs < DOWN_MS); }).map(function (l) {
+      var a = serverOf(l.a), b = serverOf(l.b), mine = l.a === self || l.b === self, other = l.a === self ? b : a;
+      return "<div class=\"alert crit on\"><strong>No link " + (mine ? "to " + esc(other.name) : "between " + esc(a.name) + " and " + esc(b.name)) + (l.downMs === undefined ? "" : " for " + duration(l.downMs)) + ".</strong> <span>" +
+        "Hunters on one don't see those on the other" + (mine ? ", and " + esc(other.short) + "'s aren't counted here" : "") + ".</span></div>";
+    }).join("");
+    document.getElementById("far-links").innerHTML = links.filter(function (l) { return l.a !== self && l.b !== self; }).map(function (l) {
+      return "<div>" + esc(serverOf(l.a).short) + "\u2013" + esc(serverOf(l.b).short) + ": " + (l.connected ? "linked" + (l.rttMs === undefined ? "" : ", " + int(l.rttMs) + " ms") : "<span class=\"bad\">no link</span>") + "</div>";
+    }).join("");
+    // Drawn again only when it changes, so a press on a button isn't lost.
+    var pick = document.getElementById("pick"), buttons = several() ? [["all", "All", "All servers"]].concat(servers().map(function (v) { return [String(v.id), v.short, v.name]; })) : [];
+    var html = buttons.map(function (b) { return "<button type=\"button\" data-server=\"" + b[0] + "\" title=\"" + esc(b[2]) + "\" aria-pressed=\"" + (b[0] === state.pick) + "\">" + esc(b[1]) + "</button>"; }).join("");
+    if (state.picks !== html) pick.innerHTML = state.picks = html;
+  }
+  document.getElementById("pick").addEventListener("click", function (e) {
+    var b = e.target.closest("button");
+    if (!b) return;
+    state.pick = b.dataset.server;
+    drawLinks(); drawCharts();
+  });
+
+  // The servers with errors in the last 10 minutes.
+  function recentErrors() {
+    return servers().map(function (v) {
+      return { short: v.short, self: v.self, n: sumOf(lately(storeOf(v)), function (x) { return x.errors; }) };
+    }).filter(function (x) { return x.n; });
+  }
+
   function render() {
     var s = state.recent[state.recent.length - 1], live = state.live;
     if (s) {
@@ -649,42 +859,19 @@ tbody tr.who{cursor:pointer}
       state.minutes.concat(state.recent).forEach(function (x) { if (x.hunters > peak) peak = x.hunters; });
       state.hours.forEach(function (x) { if (x.hunters > peakMonth) peakMonth = x.hunters; });
       peakMonth = Math.max(peak, peakMonth);
-      set("peak", "Most at once: " + int(peak) + " in 24 h, " + int(peakMonth) + " in 30 days");
+      var away = servers().filter(function (v) { return !v.connected; }).map(function (v) { return v.short; });
+      set("peak", (away.length ? "Without " + away.join(" and ") + ": no link. " : "") + "Most at once: " + int(peak) + " in 24 h, " + int(peakMonth) + " in 30 days");
       set("t-village", int(s.village));
       set("t-halls", int(s.halls));
-      set("t-conns", int(s.connections));
-      var refused = state.recent.reduce(function (n, x) { return n + x.refused; }, 0);
-      set("t-conns-sub", refused ? int(refused) + " refused in 10 minutes" : "none refused in 10 minutes");
-      var mean = function (k) { return state.recent.reduce(function (n, x) { return n + x[k]; }, 0) / state.recent.length; };
-      // Not known with nobody online, or before the server's first reading.
-      var pings = state.recent.filter(function (x) { return x.ping !== undefined; });
-      set("t-ping", s.ping === undefined ? "\u2013" : ms(s.ping));
-      set("t-ping-sub", pings.length ? "10-minute mean " + ms(pings.reduce(function (n, x) { return n + x.ping; }, 0) / pings.length) : "no readings in 10 minutes");
-      set("t-cpu", pct(s.cpu));
-      set("t-cpu-sub", "10-minute mean " + pct(mean("cpu")));
-      set("t-mem", bytes(s.rss));
-      set("t-in", rate(s.bytesIn));
-      set("t-in-sub", int(s.msgsIn) + " reads a second");
-      set("t-out", rate(s.bytesOut));
-      set("t-out-sub", "10-minute mean " + rate(mean("bytesOut")));
-      set("t-pdp", int(s.pdpIn));
-      var worst = Math.max.apply(null, state.recent.map(function (x) { return x.lag || 0; }));
-      set("t-lag", ms(s.lag));
-      var usual = fold(state.recent).lagMean;
-      set("t-lag-sub", "10-minute worst " + ms(worst) + (usual === undefined ? "" : ", average " + ms(usual)));
-      var logins = total("logins", HOUR), logouts = total("logouts", HOUR), errors = total("errors", 86400000);
-      set("t-logins", int(logins));
-      set("t-logins-sub", int(logouts) + " logouts");
-      set("t-errors", int(errors));
-      document.getElementById("row-errors").classList.toggle("bad", errors > 0);
-      var lastErr = null;
-      logState.all.forEach(function (l) { if (l.level === "error") lastErr = l; });
-      set("t-errors-sub", errors ? (lastErr ? "latest at " + clock(lastErr.at) : "see the log") : "none in 24 hours");
-      var recentErrors = state.recent.reduce(function (n, x) { return n + (x.errors || 0); }, 0);
-      document.getElementById("errs").classList.toggle("on", recentErrors > 0);
-      set("errs-title", recentErrors === 1 ? "1 error in the last 10 minutes." : recentErrors + " errors in the last 10 minutes.");
-      set("tab-log-n", recentErrors ? String(recentErrors) : "");
+      drawFigures();
+      var broke = recentErrors(), all = broke.reduce(function (n, x) { return n + x.n; }, 0), own = broke.filter(function (x) { return x.self; })[0];
+      document.getElementById("errs").classList.toggle("on", all > 0);
+      set("errs-title", (all === 1 ? "1 error in the last 10 minutes" : all + " errors in the last 10 minutes") +
+        (several() ? ": " + broke.map(function (x) { return x.n + " on " + x.short; }).join(", ") : "") + ".");
+      set("errs-text", "Each was a throw the server caught, and the player it came from was dropped. Their stacks are in " + (several() ? "that server's log." : "the log."));
+      set("tab-log-n", own ? String(own.n) : "");
     }
+    drawLinks();
     retitle();
     if (state.startedAt) set("uptime", "up " + duration(Date.now() - state.startedAt));
     if (!live) return;
@@ -693,7 +880,7 @@ tbody tr.who{cursor:pointer}
     var members = live.groups.reduce(function (n, g) { return n + g.members; }, 0);
     document.getElementById("dupes").classList.toggle("on", members > live.users);
     if (members > live.users) {
-      set("dupes-text", members + " group places are held by " + live.users + " logged-in hunters. Two PPSSPPs share a MAC address (a copied config), so one replaces the other and nobody sees it.");
+      set("dupes-text", members + " group places are held by " + live.users + " logged-in hunters. Two PPSSPPs share a MAC address (a copied config), so one replaces the other and nobody sees it" + (several() ? ", or one is moving from one server to another." : "."));
     }
 
     var groups = live.groups.slice().sort(function (a, b) { return b.members - a.members || (a.name < b.name ? -1 : 1); });
@@ -710,15 +897,22 @@ tbody tr.who{cursor:pointer}
         (live.clients[a].character || "").localeCompare(live.clients[b].character || "", undefined, { numeric: true, sensitivity: "base" }) || (a < b ? -1 : 1);
     });
     var at = live.at || state.liveAt;
-    set("clients-count", macs.length ? macs.length + (macs.length === 1 ? " player" : " players") : "");
+    var many = several();
+    set("clients-count", !macs.length ? "" : many ? servers().map(function (v) {
+      return v.short + " " + macs.filter(function (mac) { return v.self ? live.clients[mac].server === undefined : live.clients[mac].server === v.id; }).length;
+    }).join(", ") : macs.length + (macs.length === 1 ? " player" : " players"));
     set("tab-hunters-n", String(macs.length));
-    document.getElementById("clients").innerHTML = macs.length ? "<table><thead><tr><th>Name</th><th>Place</th><th>Online</th><th class=\"n\" title=\"Now, and in all\">In</th><th class=\"n\" title=\"Now, and in all\">Out</th><th class=\"n\" title=\"Connections open: logins and relay sockets\">Conns</th></tr></thead><tbody>" +
+    document.getElementById("clients").innerHTML = macs.length ? "<table><thead><tr><th>Name</th>" + (many ? "<th>Server</th>" : "") + "<th>Place</th><th>Online</th><th class=\"n\" title=\"Now, and in all\">In</th><th class=\"n\" title=\"Now, and in all\">Out</th><th class=\"n\" title=\"Connections open: logins and relay sockets\">Conns</th></tr></thead><tbody>" +
       macs.map(function (mac) {
         var c = live.clients[mac], p = prev[mac];
-        var inRate = p ? Math.max(c.bytesIn - p.bytesIn, 0) / secs : 0, outRate = p ? Math.max(c.bytesOut - p.bytesOut, 0) / secs : 0;
-        return "<tr class=\"who\" data-mac=\"" + esc(macText(mac)) + "\" title=\"Show this player's lines in the log\"><td>" + (c.name ? esc(c.name) : "<span class=\"sub\">(relay only)</span>") + character(c) + "<span class=\"mono sub\">" + esc(macText(mac)) + "</span>" + flags(c, at) + "</td><td>" +
+        // Only its own server knows a player's traffic, and that may not say.
+        var known = c.server === undefined || c.heardAt !== undefined, on = c.server === undefined ? me() : serverOf(c.server);
+        if (c.inRate !== undefined) p = null;
+        var inRate = c.inRate !== undefined ? c.inRate : p ? Math.max(c.bytesIn - p.bytesIn, 0) / secs : 0, outRate = c.outRate !== undefined ? c.outRate : p ? Math.max(c.bytesOut - p.bytesOut, 0) / secs : 0;
+        return "<tr class=\"who\" data-mac=\"" + esc(macText(mac)) + "\" title=\"Show this player's lines in the log\"><td>" + (c.name ? esc(c.name) : "<span class=\"sub\">(relay only)</span>") + character(c) + "<span class=\"mono sub\">" + esc(macText(mac)) + "</span>" + flags(c, at) + "</td>" + (many ? "<td>" + serverTag(on) + "</td>" : "") + "<td>" +
           (c.group ? esc(place(c.group)) : "<span class=\"sub\">none</span>") + "</td><td>" + (c.since !== undefined ? duration(at - c.since) : "") + "</td>" +
-          "<td class=\"n\">" + rate(inRate) + "<span class=\"sub\">" + bytes(c.bytesIn) + "</span></td><td class=\"n\">" + rate(outRate) + "<span class=\"sub\">" + bytes(c.bytesOut) + "</span></td>" +
+          (known ? "<td class=\"n\">" + rate(inRate) + "<span class=\"sub\">" + bytes(c.bytesIn) + "</span></td><td class=\"n\">" + rate(outRate) + "<span class=\"sub\">" + bytes(c.bytesOut) + "</span></td>" :
+            "<td class=\"n as\">\u2013</td><td class=\"n as\">\u2013</td>") +
           "<td class=\"n\">" + c.conns + "</td></tr>";
       }).join("") + "</tbody></table>" : "<div class=\"empty\">Nobody is online.</div>";
   }
@@ -728,7 +922,8 @@ tbody tr.who{cursor:pointer}
     var s = state.recent[state.recent.length - 1], parts = [];
     if (!state.on) parts.push(state.startedAt ? "Reconnecting" : "Connecting");
     else if (s) {
-      var errs = state.recent.reduce(function (n, x) { return n + (x.errors || 0); }, 0);
+      if (servers().some(function (v) { return !v.connected && !(v.downMs < DOWN_MS); })) parts.push("No link");
+      var errs = sumOf(recentErrors(), function (x) { return x.n; });
       if (errs) parts.push(errs === 1 ? "1 error" : int(errs) + " errors");
       parts.push(int(s.hunters) + " online" + (s.halls ? ", " + int(s.halls) + " in halls" : ""));
     }
@@ -736,13 +931,13 @@ tbody tr.who{cursor:pointer}
     document.title = parts.join(" \u00b7 ");
   }
 
-  // What a key adds up to over the last span ms: the minutes', and the minute under way's seconds.
-  function total(k, span) {
+  // What a key of a server's adds up to over the last span ms: the minutes', and the minute under way's seconds.
+  function total(st, k, span) {
     var last = state.recent[state.recent.length - 1];
     if (!last) return 0;
     var from = last.at - span, n = 0;
-    state.minutes.forEach(function (m) { if (m.at >= from) n += m[k] || 0; });
-    currentMinute().forEach(function (x) { n += x[k] || 0; });
+    st.minutes.forEach(function (m) { if (m.at >= from) n += m[k] || 0; });
+    currentMinute(st).forEach(function (x) { if (x.at >= from) n += x[k] || 0; });
     return n;
   }
 
@@ -755,10 +950,11 @@ tbody tr.who{cursor:pointer}
   function flags(c, at) {
     var out = [];
     function flag(kind, text, title) { out.push("<span class=\"flag " + kind + "\" title=\"" + esc(title) + "\">" + esc(text) + "</span>"); }
-    if (c.logins > 1) flag("crit", "Shared MAC", c.logins + " logins are open on this MAC: two PPSSPPs share it (a copied config), so only the newest is reachable, or an old login hasn't closed yet.");
+    if (c.logins > 1) flag("crit", "Shared MAC", c.logins + " logins are open on this MAC: two PPSSPPs share it (a copied config), so only the newest is reachable, or they have just moved to another server, or an old login hasn't closed yet.");
     if (c.noRelay) flag("crit", "No relay", "In a group but no relay socket: PPSSPP's relay is off (Settings, Networking), or the relay port is blocked, so no ghost, hall or link packet reaches the server.");
     if (c.loginsHour >= 3) flag("warn", c.loginsHour + " logins in an hour", "Logged in " + c.loginsHour + " times in the last hour: a connection that keeps dropping (Wi-Fi, a phone sending PPSSPP to the background).");
-    if (at - c.heardAt > 30000) flag("warn", "Quiet " + Math.round((at - c.heardAt) / 1000) + " s", "Nothing heard from this player for " + duration(at - c.heardAt) + ": PPSSPP paused or frozen, or the connection is gone and the server hasn't been told.");
+    // Not known of a player on another server that doesn't say.
+    if (c.heardAt !== undefined && at - c.heardAt > 30000) flag("warn", "Quiet " + Math.round((at - c.heardAt) / 1000) + " s", "Nothing heard from this player for " + duration(at - c.heardAt) + ": PPSSPP paused or frozen, or the connection is gone and the server hasn't been told.");
     if (c.offset) flag("info", "Offset " + c.offset, "PPSSPP adds " + c.offset + " to its ports; the server translates between players whose offsets differ.");
     if (c.hunter) flag("good", "Linked", "Proved to be a linked hunter this session.");
     return out.length ? "<span class=\"flags\">" + out.join("") + "</span>" : "";
@@ -791,6 +987,13 @@ tbody tr.who{cursor:pointer}
       return "<div aria-hidden=\"true\"><time>" + skelBar("6.5rem") + "</time>" + skelBar(w, "max-width:calc(100% - 8rem)") + "</div>";
     }).join("");
   }
+  // Why a player's lines aren't here: they're on another server, and so is its log.
+  function elsewhere() {
+    var c = state.live && state.live.clients[logWords().join("")];
+    if (!c || c.server === undefined) return "";
+    var v = serverOf(c.server);
+    return " This hunter is on " + v.short + " (" + v.name + "), and what happens there is in that server's log.";
+  }
   function drawLog() {
     logState.queued = false;
     if (!state.startedAt && !logState.found) {
@@ -800,8 +1003,8 @@ tbody tr.who{cursor:pointer}
     var lines = logState.found || logState.all;
     logEl.innerHTML = lines.length ? lines.map(function (l) {
       return "<div class=\"" + l.level + "\"><time>" + logTime(l.at) + "</time>" + esc(l.text) + "</div>";
-    }).join("") : "<div class=\"sub\">" + (logState.found ? "No line matches." : "Nothing logged yet.") + "</div>";
-    set("log-count", (logState.found ? lines.length + " found" : lines.length + " lines") + (logState.found && lines.length >= LOG_KEEP ? ", the newest shown" : ""));
+    }).join("") : "<div class=\"sub\">" + (logState.found ? "No line matches." + esc(elsewhere()) : "Nothing logged yet.") + "</div>";
+    set("log-count", (several() ? me().short + "'s own log, " : "") + (logState.found ? lines.length + " found" : lines.length + " lines") + (logState.found && lines.length >= LOG_KEEP ? ", the newest shown" : ""));
     if (logFollow.checked) logEl.scrollTop = logEl.scrollHeight;
   }
   function queueLog() { if (!logState.queued) { logState.queued = true; requestAnimationFrame(drawLog); } }
@@ -862,42 +1065,52 @@ tbody tr.who{cursor:pointer}
   function connected(on, text) { badge.classList.toggle("off", !on); badge.lastChild.textContent = text; state.on = on; retitle(); }
   var source = new EventSource("events");
   // The history comes in pieces before the hello, kept aside till then: a reconnecting page shows what it had.
+  function otherStore(id) { return state.others[id] || (state.others[id] = { recent: [], minutes: [], hours: [] }); }
   var LISTS = ["recent", "minutes", "hours", "log"], coming = {};
   source.addEventListener("history", function (e) {
     var piece = JSON.parse(e.data);
-    LISTS.forEach(function (k) { if (piece[k]) coming[k] = (coming[k] || []).concat(piece[k]); });
+    Object.keys(piece).forEach(function (k) { if (piece[k]) coming[k] = (coming[k] || []).concat(piece[k]); });
   });
   source.addEventListener("hello", function (e) {
     var h = JSON.parse(e.data);
     LISTS.forEach(function (k) { h[k] = coming[k] || []; });
-    coming = {};
-    state.step = h.everyMs || 1000; state.recent = h.recent; state.minutes = h.minutes; state.hours = h.hours; state.startedAt = h.startedAt;
     state.prev = null; state.live = null;
     setLive(h.live, Date.now());
+    state.others = {};
+    Object.keys(coming).forEach(function (k) {
+      var of = /^(recent|minutes|hours):(\d+)$/.exec(k);
+      if (of) { otherStore(of[2])[of[1]] = coming[k].map(withOwn); }
+    });
+    coming = {};
+    state.step = h.everyMs || 1000; state.recent = h.recent.map(withOwn); state.minutes = h.minutes.map(withOwn); state.hours = h.hours.map(withOwn); state.startedAt = h.startedAt;
     logState.all = h.log.slice(-LOG_KEEP);
     if (logState.q || logState.bad) searchLog(); else queueLog();
-    set("release", h.release ? "release " + h.release.slice(0, 7) : "");
+    set("release", (several() ? me().short + ", " : "") + (h.release ? "release " + h.release.slice(0, 7) : ""));
     connected(true, "Live");
     render(); drawCharts();
   });
   source.addEventListener("sample", function (e) {
-    var msg = JSON.parse(e.data), s = msg.sample, last = state.recent[state.recent.length - 1];
-    if (last && minuteOf(last.at) !== minuteOf(s.at)) addMinute(fold(currentMinute()));
-    push(state.recent, s, RECENT);
-    setLive(msg.live, s.at);
+    var msg = JSON.parse(e.data);
+    addSample(state, msg.sample);
+    setLive(msg.live, msg.sample.at);
     render(); drawCharts();
   });
+  // Another server's: drawn with this one's next.
+  source.addEventListener("other", function (e) { var o = JSON.parse(e.data); addSample(otherStore(o.id), o.sample); });
   source.addEventListener("log", function (e) { addLine(JSON.parse(e.data)); });
   source.onerror = function () { coming = {}; connected(false, "Reconnecting"); };
 
-  document.querySelectorAll(".ranges button").forEach(function (b) {
+  document.querySelectorAll("[data-range]").forEach(function (b) {
     b.addEventListener("click", function () {
       state.range = b.dataset.range;
-      document.querySelectorAll(".ranges button").forEach(function (o) { o.setAttribute("aria-pressed", String(o === b)); });
+      document.querySelectorAll("[data-range]").forEach(function (o) { o.setAttribute("aria-pressed", String(o === b)); });
       drawCharts();
     });
   });
   function renderConnecting() {
+    document.getElementById("figures").innerHTML = "<table class=\"figures\" aria-hidden=\"true\"><tbody>" + ROWS.map(function (r) {
+      return "<tr><td>" + r[0] + "</td><td>" + skelBar("6rem") + (r[3] ? "<span class=\"sub\">" + skelBar("8rem") + "</span>" : "") + "</td></tr>";
+    }).join("") + "</tbody></table>";
     var clientRows = ["10rem", "13rem", "8rem", "12rem", "9rem"].map(function (w, i) {
       var pw = ["11rem", "9rem", "13rem", "10rem", "11rem"][i];
       return "<tr><td>" + skelBar(w) + "<span class=\"mono sub\">" + skelBar("14rem") + "</span></td><td>" +

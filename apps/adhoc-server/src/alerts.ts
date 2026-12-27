@@ -3,7 +3,7 @@
  * heard of without the dashboard open: a cold start (everyone was dropped),
  * after a crash with its stack; caught errors; the event loop running slow;
  * the server hearing nothing while hunters are on; and most of a core in use
- * for a minute. Each kind says itself at most once in its cooldown. It reads
+ * for a minute; and the link between two servers down (servers.ts), then back. Each kind says itself at most once in its cooldown. It reads
  * the monitor's second samples and the log's error lines, and sets no timers
  * of its own. What it can't see is the server down or the machine unreachable:
  * that needs a check from outside.
@@ -26,6 +26,11 @@ export const ALERT_RULES = {
   cpu: 0.85,
   /** Errors after the first are summed and said once this long has passed. */
   errorWindowMs: 10 * 60_000,
+  /**
+   * A link down for this long, then up for as long, is said. A deploy pauses one for a second or
+   * so, and a server that restarts is back within seconds.
+   */
+  linkMs: 60_000,
 };
 
 /** How long each kind keeps quiet after saying itself. */
@@ -43,7 +48,19 @@ export interface AlertOptions {
   now?: () => number;
 }
 
+/** A link between two servers, named as it's said ("EU–SG"). */
+export interface LinkState {
+  name: string;
+  connected: boolean;
+}
+
+/** The links that are down, or were and aren't said to be back: since when, up again since when, and whether it's been said. */
+export interface AlertsState {
+  links: Map<string, { downAt: number; upAt?: number; said: boolean }>;
+}
+
 export class Alerts {
+  private down: AlertsState["links"] = new Map();
   private readonly now: () => number;
   private said = new Map<keyof typeof COOLDOWN_MS, number>();
   private slowFor = 0;
@@ -77,9 +94,46 @@ export class Alerts {
     this.lastError = line.text;
   }
 
+  /**
+   * The links as they are now, each second. One that isn't among them stays as it was: the
+   * server that told of it can't be heard.
+   */
+  links(links: LinkState[]): void {
+    const now = this.now();
+    for (const { name, connected } of links) {
+      let link = this.down.get(name);
+      if (!connected) {
+        if (!link) this.down.set(name, (link = { downAt: now, said: false }));
+        link.upAt = undefined;
+        if (link.said || now - link.downAt < ALERT_RULES.linkMs) continue;
+        link.said = true;
+        this.post(
+          `no link: ${name} has been down for ${span(now - link.downAt)}. ` +
+            "Hunters on one don't see those on the other",
+        );
+      } else if (link) {
+        link.upAt ??= now;
+        if (link.said && now - link.upAt < ALERT_RULES.linkMs) continue;
+        this.down.delete(name);
+        if (link.said) this.post(`link back: ${name}, after ${span(link.upAt - link.downAt)}`);
+      }
+    }
+  }
+
+  /** For the next process, so a reload doesn't start the wait again. */
+  handOver(): AlertsState {
+    return { links: this.down };
+  }
+
+  takeOver(state: AlertsState): void {
+    this.down = state.links;
+  }
+
   /** A second's sample from the monitor. */
   sample(s: Sample): void {
     const now = this.now();
+    // This server hears only its own.
+    const on = s.ownHunters ?? s.hunters;
     if (this.errorsSince && now - this.errorSaidAt >= ALERT_RULES.errorWindowMs) {
       const n = this.errorsSince;
       this.errorSaidAt = now;
@@ -95,14 +149,14 @@ export class Alerts {
         "lag",
         `slow: the event loop was held up ${Math.round(s.lag)} ms` +
           (this.slowFor > 1 ? ` (over ${ALERT_RULES.lagMs} ms for ${this.slowFor} s)` : "") +
-          `, with ${hunters(s.hunters)} on and CPU at ${Math.round(s.cpu * 100)}%`,
+          `, with ${hunters(on)} on and CPU at ${Math.round(s.cpu * 100)}%`,
       );
 
-    this.quietFor = s.hunters > 0 && s.msgsIn === 0 ? this.quietFor + 1 : 0;
+    this.quietFor = on > 0 && s.msgsIn === 0 ? this.quietFor + 1 : 0;
     if (this.quietFor >= ALERT_RULES.quietSeconds)
       this.once(
         "quiet",
-        `quiet: ${hunters(s.hunters)} logged in, but nothing read from anyone for ${this.quietFor} s`,
+        `quiet: ${hunters(on)} logged in, but nothing read from anyone for ${this.quietFor} s`,
       );
 
     this.cpu.push(s.cpu);
@@ -111,7 +165,7 @@ export class Alerts {
     if (this.cpu.length === 60 && mean >= ALERT_RULES.cpu)
       this.once(
         "cpu",
-        `busy: ${Math.round(mean * 100)}% of a core for a minute, with ${hunters(s.hunters)} on`,
+        `busy: ${Math.round(mean * 100)}% of a core for a minute, with ${hunters(on)} on`,
       );
   }
 
@@ -126,6 +180,13 @@ export class Alerts {
   private post(text: string): void {
     this.options.post(text);
   }
+}
+
+/** "60 s", "12 min", "3 h 5 min". */
+function span(ms: number): string {
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 2) return `${Math.round(ms / 1000)} s`;
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
 /** Text as a code block, cut to fit a message. */

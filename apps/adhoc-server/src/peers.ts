@@ -15,7 +15,7 @@
 import { hkdfSync } from "node:crypto";
 import net from "node:net";
 import tls from "node:tls";
-import { PeerSession, type SessionState, type Transport } from "./peer-session.js";
+import { encodeFigures, PeerSession, type SessionState, type Transport } from "./peer-session.js";
 
 /** The home server's number. */
 export const HOME = 0;
@@ -43,9 +43,24 @@ export interface PeersOptions {
   up(id: number): void;
   down(id: number, reason: string): void;
   frame(id: number, bytes: Uint8Array): void;
+  /** What a server says of itself (servers.ts). */
+  figures?(id: number, data: unknown): void;
   /** A throw while the hub handled a frame. */
   failed(error: unknown, where: string): void;
   log?: (line: string, level?: "warn" | "error") => void;
+}
+
+/** A server and the link to it, for /stats and the dashboard. */
+export interface PeerStats {
+  id: number;
+  /** The hub has its players. */
+  linked: boolean;
+  connected: boolean;
+  rttMs?: number;
+  /** How long there has been no connection. */
+  downMs?: number;
+  /** It's connected, and of a release that says nothing of itself. */
+  older?: boolean;
 }
 
 /** The sessions, by server: for the next process (handover.ts). */
@@ -132,6 +147,7 @@ export class Peers {
    * port still another process's (the release it takes over from), at once, and tries again.
    */
   start(): Promise<void> {
+    for (const { id } of this.options.below) this.session(id);
     this.ticker = setInterval(() => this.tick(), TICK_MS);
     this.ticker.unref();
     for (const peer of this.options.below) this.dial(peer, 0);
@@ -157,13 +173,28 @@ export class Peers {
     return this.sessions.get(id)?.rtt;
   }
 
+  /** Tells every server that takes them this one's figures; `make` is asked only if one does. */
+  sendFigures(make: () => unknown): void {
+    const to = [...this.sessions.values()].filter((s) => s.readsFigures);
+    if (!to.length) return;
+    const frame = encodeFigures(make());
+    for (const session of to) session.sendFigures(frame);
+  }
+
+  /** There's such a server, though it hasn't connected: until it does, its link is down. */
+  expect(id: number): void {
+    this.session(id);
+  }
+
   /** The servers there's a session with, or a try for one, for /stats. */
-  stats(): { id: number; linked: boolean; connected: boolean; rttMs?: number }[] {
+  stats(): PeerStats[] {
     return [...this.sessions].map(([id, s]) => ({
       id,
       linked: s.isLive,
       connected: s.connected,
       rttMs: s.rtt === undefined ? undefined : Math.round(s.rtt),
+      downMs: s.downMs,
+      older: s.readsFigures === false || undefined,
     }));
   }
 
@@ -200,7 +231,7 @@ export class Peers {
   private session(id: number): PeerSession {
     let session = this.sessions.get(id);
     if (session) return session;
-    const { self, up, down, frame, failed, log } = this.options;
+    const { self, up, down, frame, figures, failed, log } = this.options;
     const guard = (what: string, fn: () => void) => {
       try {
         fn();
@@ -221,6 +252,7 @@ export class Peers {
         guard("unlinking", () => down(id, reason));
       },
       frame: (bytes) => guard("frame", () => frame(id, bytes)),
+      figures: (data) => guard("figures", () => figures?.(id, data)),
     });
     this.sessions.set(id, session);
     return session;

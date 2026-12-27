@@ -373,3 +373,53 @@ test("webhookPoster warns once on a rejected fetch until a post succeeds", async
   await tick();
   assert.deepEqual(h.warnings, ["alert not sent: boom", "alert not sent: timeout"]);
 });
+
+test("a link down for a minute is said once, and its return once it has held for one", () => {
+  const { alerts, posted, advance } = alertsAt();
+  const pass = (seconds: number, connected: boolean) => {
+    for (let k = 0; k < seconds; k++) {
+      alerts.links([{ name: "EU–SG", connected }]);
+      advance(1000);
+    }
+  };
+  // A deploy, and a server that restarts.
+  pass(5, true);
+  pass(2, false);
+  pass(5, true);
+  pass(59, false);
+  pass(1, true);
+  assert.deepEqual(posted, []);
+  pass(60, false);
+  assert.deepEqual(posted, []);
+  pass(300, false);
+  assert.equal(posted.length, 1);
+  assert.match(posted[0]!, /^no link: EU–SG has been down for 60 s/);
+  // Up for a moment isn't back.
+  pass(30, true);
+  pass(10, false);
+  assert.equal(posted.length, 1);
+  pass(120, true);
+  assert.equal(posted.length, 2);
+  assert.equal(posted[1], "link back: EU–SG, after 6 min");
+});
+
+test("a link's wait goes on in the next process, and one nobody tells of stays as it was", () => {
+  const before = alertsAt();
+  before.alerts.links([{ name: "SG–US", connected: false }]);
+  const after = alertsAt(1_000_000 + 59_000);
+  after.alerts.takeOver(structuredClone(before.alerts.handOver()));
+  after.alerts.links([{ name: "SG–US", connected: false }]);
+  after.advance(1000);
+  after.alerts.links([]);
+  assert.deepEqual(after.posted, []);
+  after.alerts.links([{ name: "SG–US", connected: false }]);
+  assert.equal(after.posted.length, 1);
+});
+
+test("quiet counts only this server's hunters: the others' aren't heard here", () => {
+  const { alerts, posted } = alertsAt();
+  for (let k = 0; k < 100; k++) alerts.sample(sample({ hunters: 12, ownHunters: 0 }));
+  assert.deepEqual(posted, []);
+  for (let k = 0; k < 60; k++) alerts.sample(sample({ hunters: 12, ownHunters: 2 }));
+  assert.match(posted[0]!, /^quiet: 2 hunters/);
+});

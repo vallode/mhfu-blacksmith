@@ -14,6 +14,8 @@
  *   HELLO  first on a connection, both ways (JSON, Hello)
  *   ACK    how many reliable frames have come (u32)
  *   PING   a time of the sender's (f64), sent back as a PONG
+ *   FIGURES  what a server says of itself for the others' dashboards (servers.ts, JSON). Sent only
+ *          to one whose HELLO says it reads them, so a release from before them never gets one
  *
  * Whether to go on is worked out by each side from the two HELLOs alone, by the same rule, so
  * they always agree. A session's name (epoch) is new with each one: a side that never heard the
@@ -27,6 +29,13 @@ const HELLO = 16;
 const ACK = 17;
 const PING = 18;
 const PONG = 19;
+const FIGURES = 20;
+/**
+ * What this release takes that not all of WIRE_VERSION do, in its HELLO: older ones pass over the
+ * field, so something new that may go unsaid needs no new version, which would part the servers
+ * during a deploy.
+ */
+const READS = ["figures"];
 
 /** A session with no connection for this long is over. Under the minute a game waits for a silent hunter. */
 export const RESUME_MS = 20_000;
@@ -58,6 +67,8 @@ export interface SessionOptions {
   down(reason: string): void;
   /** One of the other side's frames (peer-wire.ts), in order. */
   frame(bytes: Uint8Array): void;
+  /** What the other side says of itself (FIGURES). */
+  figures?(data: unknown): void;
   log?: (line: string, level?: "warn" | "error") => void;
   now?: () => number;
 }
@@ -74,6 +85,8 @@ interface Hello {
   base: number;
   /** Its name for a new session, should there be one. */
   next: string;
+  /** What it takes besides (READS); an older release says nothing. */
+  reads?: string[];
 }
 
 /** A session for the next process (handover.ts). */
@@ -85,6 +98,8 @@ export interface SessionState {
   base: number;
   kept: Uint8Array[];
   rtt?: number;
+  /** Since when there has been no connection; an older release doesn't say. */
+  downAt?: number;
 }
 
 export class PeerSession {
@@ -103,6 +118,9 @@ export class PeerSession {
   private kept: Uint8Array[] = [];
   private keptBytes = 0;
   private lostAt: number;
+  /** Since when the other side can't be heard; undefined while it can. */
+  private downAt?: number;
+  private reads: string[] = [];
   private heardAt = 0;
   private pingAt = -Infinity;
   private acked = 0;
@@ -113,7 +131,17 @@ export class PeerSession {
 
   constructor(private readonly options: SessionOptions) {
     this.now = options.now ?? Date.now;
-    this.lostAt = this.now();
+    this.lostAt = this.downAt = this.now();
+  }
+
+  /** How long there has been no connection (ms); undefined while there is. */
+  get downMs(): number | undefined {
+    return this.downAt === undefined ? undefined : this.now() - this.downAt;
+  }
+
+  /** Whether the other side takes figures; undefined while not connected. */
+  get readsFigures(): boolean | undefined {
+    return this.greeted ? this.reads.includes("figures") : undefined;
   }
 
   /** The other side can hear us now. */
@@ -145,6 +173,7 @@ export class PeerSession {
       got: this.got,
       base: this.base,
       next: randomUUID(),
+      reads: READS,
     };
     this.write(HELLO, Buffer.from(JSON.stringify(this.sent)));
   }
@@ -154,6 +183,7 @@ export class PeerSession {
     if (!this.transport || transport !== this.transport) return;
     this.transport = undefined;
     this.sent = undefined;
+    if (this.greeted) this.downAt = this.now();
     this.greeted = false;
     this.inbuf = new Uint8Array(0);
     this.lostAt = this.now();
@@ -197,6 +227,11 @@ export class PeerSession {
     if (this.greeted) this.writeFrame(frame);
   }
 
+  /** Sends figures (`encodeFigures`), if the other side takes them and isn't behind; they're never kept. */
+  sendFigures(frame: Uint8Array): void {
+    if (this.readsFigures && this.transport!.buffered() < LOOSE_MAX) this.writeFrame(frame);
+  }
+
   /** Every so often (a few times a second): pings, acks, and gives up on what's gone. */
   tick(): void {
     const now = this.now();
@@ -224,9 +259,9 @@ export class PeerSession {
   /** Everything the next process needs to go on; this one's connection ends. */
   handOver(): SessionState {
     this.detach();
-    const { live, epoch, peerEpoch, got, base, kept, rttMs: rtt } = this;
+    const { live, epoch, peerEpoch, got, base, kept, rttMs: rtt, downAt } = this;
     this.live = false; // from here on it's the next one's
-    return { live, epoch, peerEpoch, got, base, kept, rtt };
+    return { live, epoch, peerEpoch, got, base, kept, rtt, downAt };
   }
 
   takeOver(state: SessionState): void {
@@ -240,6 +275,7 @@ export class PeerSession {
     this.keptBytes = state.kept.reduce((n, frame) => n + frame.length, 0);
     this.rttMs = state.rtt;
     this.lostAt = this.now();
+    this.downAt = state.downAt ?? this.now();
   }
 
   /** Ends the session, and its connection. */
@@ -277,6 +313,9 @@ export class PeerSession {
       case PONG:
         this.rttMs = Math.max(0, this.now() - frame.readDoubleLE(1));
         return;
+      case FIGURES:
+        this.options.figures?.(JSON.parse(frame.toString("utf8", 1)));
+        return;
       default:
         // Counted first: should handling it end up handing over, it isn't sent again.
         if (isReliable(type)) this.got++;
@@ -296,6 +335,7 @@ export class PeerSession {
       this.mismatch = mismatch;
       return this.end("the servers don't match");
     }
+    this.reads = Array.isArray(theirs.reads) ? theirs.reads : [];
     // The same on both sides: see the top. Each has the other's name for the session, and still
     // keeps all the other has yet to get.
     const same =
@@ -308,7 +348,7 @@ export class PeerSession {
     if (same) {
       // Frames may have been added since our HELLO: they come after those it spoke of.
       this.letGo(theirs.got - this.base);
-      this.greeted = true;
+      this.connectedNow();
       for (const frame of this.kept) this.writeFrame(frame);
       return;
     }
@@ -318,9 +358,14 @@ export class PeerSession {
     if (transport !== this.transport) return;
     this.epoch = ours.next;
     this.peerEpoch = theirs.next;
-    this.greeted = true;
+    this.connectedNow();
     this.live = true;
     this.options.up();
+  }
+
+  private connectedNow(): void {
+    this.greeted = true;
+    this.downAt = undefined;
   }
 
   /** The other side has this many more of ours. */
@@ -346,4 +391,9 @@ export class PeerSession {
     size.writeUInt32LE(frame.length);
     this.transport!.send(Buffer.concat([size, frame]));
   }
+}
+
+/** Figures as a frame, for `sendFigures`: made once for all the servers it goes to. */
+export function encodeFigures(data: unknown): Uint8Array {
+  return Buffer.concat([Buffer.of(FIGURES), Buffer.from(JSON.stringify(data))]);
 }

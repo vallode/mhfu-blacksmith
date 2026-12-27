@@ -3077,23 +3077,28 @@ export class Hub {
 
   // Measuring.
 
-  /** Who's where, for the public status page: counts only, no names or addresses. */
-  counts() {
+  /** Who's where, for the public status page: counts only, no names or addresses. `own`: on this server alone. */
+  counts(own = false) {
+    const count = (some: Iterable<Conn>) => {
+      let n = 0;
+      for (const conn of some) if (!own || conn.server === undefined) n++;
+      return n;
+    };
     let village = 0;
     const halls = new Map<number, number>();
     for (const { key, members } of this.groups.values()) {
       const name = key.slice(key.indexOf("/") + 1);
-      if (name === "POKKE") village += members.size;
+      if (name === "POKKE") village += count(members);
       // The Gathering Hall's groups: "MHP2Q0" and the hall's number from 00. The
       // game has 24; any client may name a group, so others aren't halls.
       const hall = /^MHP2Q0(\d\d)$/.exec(name);
       if (hall && Number(hall[1]) < 24) {
         const number = Number(hall[1]) + 1;
-        halls.set(number, (halls.get(number) ?? 0) + members.size);
+        halls.set(number, (halls.get(number) ?? 0) + count(members));
       }
     }
     return {
-      hunters: this.users.size,
+      hunters: count(this.users.values()),
       village,
       halls: [...halls].sort(([a], [b]) => a - b).map(([hall, hunters]) => ({ hall, hunters })),
     };
@@ -3187,10 +3192,15 @@ export class Hub {
     return { at: this.now(), connections: this.conns.size, totals: { ...this.totals } };
   }
 
-  stats() {
+  /** The players on this server, for the others (servers.ts). */
+  ownClients(): Record<string, ClientStats> {
+    return this.clientsOf(this.conns.values());
+  }
+
+  private clientsOf(conns: Iterable<Conn>): Record<string, ClientStats> {
     const now = this.now();
     const clients: Record<string, ClientStats> = {};
-    for (const conn of this.all()) {
+    for (const conn of conns) {
       if (!conn.mac || conn.stream) continue;
       const c = (clients[conn.mac] ??= {
         msgsIn: 0,
@@ -3200,7 +3210,6 @@ export class Hub {
         conns: 0,
         logins: 0,
         relays: 0,
-        heardAt: 0,
         loginsHour: 0,
       });
       c.conns++;
@@ -3208,7 +3217,8 @@ export class Hub {
       c.bytesIn += conn.counters.bytesIn;
       c.msgsOut += conn.counters.msgsOut;
       c.bytesOut += conn.counters.bytesOut;
-      c.heardAt = Math.max(c.heardAt, conn.heardAt);
+      // Of a mirror it's only when it came: its own server hears it.
+      if (conn.server === undefined) c.heardAt = Math.max(c.heardAt ?? 0, conn.heardAt);
       if (conn.kind === "ctl") {
         c.logins++;
         // The newest login's, as the hub routes to it (Hub.users).
@@ -3230,13 +3240,17 @@ export class Hub {
         }
       } else c.relays++;
     }
+    return clients;
+  }
+
+  stats() {
     return {
       at: this.now(),
       connections: this.conns.size,
       users: this.users.size,
       groups: [...this.groups.values()].map((g) => ({ name: g.key, members: g.members.size })),
       totals: { ...this.totals },
-      clients,
+      clients: this.clientsOf(this.all()),
     };
   }
 }
@@ -3273,8 +3287,11 @@ export interface ClientStats extends Counters {
   relays: number;
   /** In a group with none for a while: PPSSPP's relay is off, or its port is blocked (NO_RELAY_MS). */
   noRelay?: boolean;
-  /** When any of them last sent anything (hub clock). */
-  heardAt: number;
+  /** When any of them last sent anything (hub clock); not known of a player on another server. */
+  heardAt?: number;
+  /** Bytes a second, as another server says of its player (servers.ts). */
+  inRate?: number;
+  outRate?: number;
   /** When the newest login opened (hub clock). */
   since?: number;
   addr?: string;

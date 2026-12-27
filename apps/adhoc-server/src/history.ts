@@ -36,6 +36,13 @@ const FIELDS = [
 ] as const satisfies readonly (keyof Sample)[];
 /** Fields added later: a line from before them has them as 0. */
 const LATER = ["lag", "errors", "logins", "logouts"] as const satisfies readonly (keyof Sample)[];
+/** ... and those it's without. */
+const OPTIONAL = [
+  "lagMean",
+  "ownHunters",
+  "ownVillage",
+  "ownHalls",
+] as const satisfies readonly (keyof Sample)[];
 
 export interface HistoryFile {
   /** What was kept, oldest first. */
@@ -66,12 +73,15 @@ export interface HistoryOptions {
 
 /** A sample from a line, or undefined if the line isn't one. */
 export function parseLine(line: string): Sample | undefined {
-  let value: unknown;
   try {
-    value = JSON.parse(line);
+    return parseSample(JSON.parse(line));
   } catch {
     return undefined;
   }
+}
+
+/** A sample read from anywhere; `now`: with what only a one-second sample has. */
+export function parseSample(value: unknown, now = false): Sample | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const record = value as Record<string, unknown>;
   const sample = {} as Sample;
@@ -84,8 +94,10 @@ export function parseLine(line: string): Sample | undefined {
     const n = record[field];
     sample[field] = typeof n === "number" && Number.isFinite(n) ? n : 0;
   }
-  const mean = record.lagMean;
-  if (typeof mean === "number" && Number.isFinite(mean)) sample.lagMean = mean;
+  for (const field of now ? ([...OPTIONAL, "ping", "pinged"] as const) : OPTIONAL) {
+    const n = record[field];
+    if (typeof n === "number" && Number.isFinite(n)) sample[field] = n;
+  }
   return sample;
 }
 
@@ -96,7 +108,8 @@ export function formatLine(sample: Sample): string {
     const n = sample[field] ?? 0;
     out[field] = field === "cpu" ? Math.round(n * 1e4) / 1e4 : Math.round(n);
   }
-  if (sample.lagMean !== undefined) out.lagMean = Math.round(sample.lagMean * 100) / 100;
+  for (const field of OPTIONAL)
+    if (sample[field] !== undefined) out[field] = Math.round(sample[field] * 100) / 100;
   return JSON.stringify(out) + "\n";
 }
 

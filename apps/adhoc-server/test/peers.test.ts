@@ -8,6 +8,7 @@ import {
   DEFAULT_PEER_PORT,
   type PeerAddress,
   type PeersOptions,
+  type PeerStats,
   type PeersState,
   Peers,
   parsePeers,
@@ -36,6 +37,7 @@ type Hooks = {
   down?: (id: number, reason: string) => void;
   frame?: (id: number, bytes: Uint8Array) => void;
   failed?: (error: unknown, where: string) => void;
+  figures?: (id: number, data: unknown) => void;
   log?: (line: string, level?: "warn" | "error") => void;
 };
 
@@ -60,6 +62,7 @@ function make(t: TestContext, self: number, below: PeerAddress[] = [], hooks: Ho
       seen.frames.push({ id, bytes: Buffer.from(bytes) });
       hooks.frame?.(id, bytes);
     },
+    figures: hooks.figures,
     failed: (error, where) => {
       seen.failed.push({ error, where });
       hooks.failed?.(error, where);
@@ -278,7 +281,11 @@ test("a wrong secret never links", async (t) => {
   assert.deepEqual(wrong.seen.ups, []);
   assert.deepEqual(home.seen.ups, [2]);
   assert.deepEqual(right.seen.ups, [0]);
-  assert.deepEqual(wrong.peers.stats(), []);
+  // It knows of the home, which it can't reach.
+  assert.deepEqual(
+    wrong.peers.stats().map((p) => [p.id, p.connected]),
+    [[0, false]],
+  );
   assert.deepEqual(home.seen.downs, []);
 });
 
@@ -330,9 +337,11 @@ test("an identity not above self is refused, as is one above SERVER_MAX or not a
   const { socket } = await knock(port, "3", 3, 2);
   assert.ok(socket, "a valid identity links");
   await until("the session", () => target.peers.stats().length === 1);
-  assert.deepEqual(target.peers.stats(), [
-    { id: 3, linked: false, connected: false, rttMs: undefined },
-  ]);
+  const [{ downMs, ...stats }] = target.peers.stats() as [PeerStats];
+  assert.equal(typeof downMs, "number");
+  assert.deepEqual(stats, {
+    ...{ id: 3, linked: false, connected: false, rttMs: undefined, older: undefined },
+  });
   socket.destroy();
 });
 
@@ -501,4 +510,30 @@ test("rtt becomes a number and stats lists the linked server", async (t) => {
   assert.equal(typeof stats[0]!.rttMs, "number");
   assert.ok(Number.isInteger(stats[0]!.rttMs));
   assert.ok(stats[0]!.rttMs! >= 0);
+});
+
+test("figures go to every server that takes them, and are made only if one does", async (t) => {
+  const got: unknown[] = [];
+  const home = make(t, 0);
+  let made = 0;
+  home.peers.sendFigures(() => made++);
+  assert.equal(made, 0);
+  await home.peers.start();
+  const other = make(t, 1, [{ id: 0, host: HOST, port: home.peers.port! }], {
+    figures: (id, data) => got.push([id, data]),
+  });
+  await other.peers.start();
+  await until("linked", () => home.seen.ups.includes(1) && other.seen.ups.includes(0));
+  home.peers.sendFigures(() => ({ cpu: 0.5 }));
+  await until("the figures", () => got.length > 0);
+  assert.deepEqual(got, [[0, { cpu: 0.5 }]]);
+  assert.equal(home.peers.stats()[0]!.downMs, undefined);
+});
+
+test("a server expected, or named in PEERS, is listed as down until it comes", async (t) => {
+  const home = make(t, 0);
+  home.peers.expect(1);
+  const [stats] = home.peers.stats();
+  assert.equal(stats!.connected, false);
+  assert.ok(stats!.downMs! >= 0);
 });

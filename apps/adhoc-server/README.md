@@ -290,6 +290,7 @@ can stand in for them. On top:
   open on it), **No relay** (10 s in a group, no relay socket: PPSSPP's relay is
   off, or the port is blocked), **N logins in an hour** (a connection that keeps dropping), **Quiet**
   (nothing heard for 30 s), their PPSSPP port **Offset**, and **Linked**.
+  With [linked servers](#linked-servers) it has each one's figures as well as everyone's.
   `src/monitor.ts` samples the server each second and folds the samples into
   minutes and hours; `src/history.ts` appends each minute to `history.jsonl`
   and reads the last 30 days back on start, so the history outlives restarts
@@ -319,8 +320,11 @@ can stand in for them. On top:
   and the next start reports and removes it); the first caught error at
   once and then a count every 10 minutes while they go on; the event loop
   held up over 250 ms for 5 s running or 2 s at once; hunters logged in but
-  nothing read for 60 s; and a mean of 85% of a core over a minute. Each
-  kind but errors says itself at most every 30 minutes (CPU every 6 hours).
+  nothing read for 60 s; a mean of 85% of a core over a minute; and the link to
+  another server down for 60 s, then once more when it has been back for as long (a deploy
+  breaks it for a second or so, which says nothing; both ends
+  post, if both have a webhook, as either may be the one that's gone). Each
+  kind but errors and links says itself at most every 30 minutes (CPU every 6 hours).
   It can't say the server is down: that needs a check from outside. Error
   lines carry MACs, so make the channel private.
 
@@ -383,12 +387,16 @@ The server can run as several, each near its own players, that share one world
 hunt together, and two on the same one play over that one alone, however far off
 the rest of their party is. Off unless `PEER_SECRET` is set.
 
-| Setting       | What                                                                                       |
-| ------------- | ------------------------------------------------------------------------------------------ |
-| `SERVER_ID`   | this server's number; 0, the default, is the home                                          |
-| `PEER_SECRET` | the key they share, the same on all of them: long and random                               |
-| `PEERS`       | where the servers with lower numbers are: `0=adhoc.example.com,1=sg.example.com:27315`     |
-| `PEER_PORT`   | where those with higher numbers connect (default 27315); open it to the other servers only |
+| Setting        | What                                                                                                                          |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `SERVER_ID`    | this server's number; 0, the default, is the home                                                                             |
+| `PEER_SECRET`  | the key they share, the same on all of them: long and random                                                                  |
+| `PEERS`        | where the servers with lower numbers are: `0=adhoc.example.com,1=sg.example.com:27315`                                        |
+| `PEER_PORT`    | where those with higher numbers connect (default 27315); open it to the other servers only                                    |
+| `SERVER_NAMES` | what the dashboard and the alerts call them, short then long: `0=EU Germany,1=SG Singapore,2=US United States` is the default |
+
+Two run: Germany, the home (`eu.adhoc.vallode.com`, also `adhoc.vallode.com`), and Singapore
+(`sg.adhoc.vallode.com`). `docs/adhoc-multi-server-plan.md` has what's next.
 
 - **Every two are linked**, over one TLS connection made with the shared key. The
   one with the higher number connects.
@@ -413,9 +421,23 @@ the rest of their party is. Off unless `PEER_SECRET` is set.
   home's goes unanswered.
 - **The same player on two servers** (moving, or two PPSSPPs that share a MAC) is as on one:
   the newest login has the MAC, by a stamp every server compares alike.
-- **Each server's own**: the log, the records, the dashboard's graphs, welcome lines and
-  rate limits. `/stats` has every player, with `server` on another's, and the links
-  under `peers`.
+- **Figures** (`src/servers.ts`). Each server sends the others its sample of every second, and every
+  5 s what only it knows of its players (traffic, connections, when each was last heard). They go over the
+  link, so the stats port stays closed. Any server's dashboard then shows all of them:
+  a column a server beside one for all together, each link's state and round trip, each
+  hunter's server, and graphs of all or of one. In the column for all, counts, traffic and memory are added up,
+  the CPU and the worst delay are the highest server's, and the ping is weighted by players.
+  A server whose link is down, or whose release doesn't send figures yet, says so and
+  has no figures, rather than zeros. Its minutes are kept beside this server's, in `history-<id>.jsonl`; one not heard of
+  for 7 days is no longer shown.
+- **Each server's own**: the log, the records, welcome lines and rate limits, so the
+  dashboard's Log is the server's it is opened on. `/stats` has every player, with `server` on
+  another's, and the links under `peers`: `rttMs`, `downMs` while one is down, and
+  `older` for a release that doesn't send figures.
+- **Releases may differ** while a deploy goes from one server to the next, as long as `WIRE_VERSION`
+  (`src/peer-wire.ts`) is the same: between two that differ in it there is no link. So
+  something new is better added beside it, as the figures are: a server names what more it can
+  read in its first message (`READS` in `src/peer-session.ts`), and is sent only that.
 
 ## Limits
 
