@@ -85,7 +85,7 @@ function world(w: World) {
   const looked: string[] = [];
   const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
-    if (url.startsWith("http://adhoc")) {
+    if (url.startsWith("http://eu.adhoc")) {
       const path = new URL(url).pathname;
       signed.push(`${path} ${new Headers(init?.headers).has("x-link-signature")}`);
       const answer = path === "/linked" ? w.accounts : w.online;
