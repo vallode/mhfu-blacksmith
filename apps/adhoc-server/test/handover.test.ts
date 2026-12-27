@@ -408,6 +408,8 @@ test("this release goes on from the state of the first of its version", (t) => {
       days: new Days({ save: () => {} }),
       latency: new Latency(),
       records: new Records({ dir: recordsDir, held: true }),
+      // Sessions with the other servers: test/peer-session.test.ts and test/peers.test.ts.
+      peers: undefined,
     }) satisfies Parts;
   if (process.env.WRITE_STATE) {
     const world = new World();
@@ -440,7 +442,7 @@ test("this release goes on from the state of the first of its version", (t) => {
     parts.releases.set("2026.12.17");
     const written: Written = {
       parts: Object.fromEntries(
-        Object.entries(parts).map(([name, part]) => [name, part.handOver()]),
+        Object.entries(parts).map(([name, part]) => [name, part?.handOver()]),
       ) as unknown as Written["parts"],
       state: { hub: world.hub.handOver().state, at: world.now },
     };
@@ -454,7 +456,7 @@ test("this release goes on from the state of the first of its version", (t) => {
   const parts = partsOf(next);
   // One the state has nothing of came later: server.ts leaves it as it starts.
   for (const [name, part] of Object.entries(parts))
-    if (from[name as keyof PartStates]) part.takeOver(from[name as keyof PartStates] as never);
+    if (from[name as keyof PartStates]) part?.takeOver(from[name as keyof PartStates] as never);
   assert.equal(parts.linker.handOver().waiting.size, 1);
   assert.equal(parts.linker.handOver().wrong.size, 2); // by player and by address
   assert.deepEqual([...parts.tracker.handOver().last], [A]);
@@ -520,7 +522,7 @@ const alive = (pid: number) => {
   }
 };
 
-async function start(t: TestContext) {
+async function start(t: TestContext, more: NodeJS.ProcessEnv = {}) {
   const files = await releases(t);
   const { root } = files;
   const [ctl, po, stats, status] = [
@@ -542,6 +544,7 @@ async function start(t: TestContext) {
     LINK_SECRET: "secret",
     MAX_PER_IP: "4000",
     RELEASES_URL: "",
+    ...more,
   };
   const path = join(root, "current", "server.mjs");
   const pid = () => Number(readFileSync(join(root, "run", "server.pid"), "utf8"));
@@ -705,6 +708,89 @@ test(
     b.ctl.destroy();
     await until("A to hear of B leaving", () => a.news === news + 5);
     for (const socket of [a.ctl, a.po, b.po, ...others]) socket.destroy();
+  },
+);
+
+test(
+  "linked servers are each handed over in the middle of a hunt, and no player hears of it",
+  { timeout: 60_000 },
+  async (t) => {
+    const peerPort = await freePort();
+    const linked = { PEER_SECRET: "shared", PEER_PORT: `${peerPort}` };
+    const home = await start(t, linked);
+    const edge = await start(t, {
+      ...linked,
+      SERVER_ID: "1",
+      PEERS: `0=127.0.0.1:${peerPort}`,
+      PEER_PORT: `${await freePort()}`,
+    });
+    for (const server of [home, edge]) {
+      for (const name of ["a1", "b2"]) server.add(name);
+      server.use("a1");
+      await server.run();
+    }
+    const [a, b] = [await player(home.ports, 1), await player(edge.ports, 2)];
+    const both = { hunters: 2, village: 2, halls: [] };
+    for (const server of [home, edge])
+      await until("both to know both", async () => (await server.status()).hunters === 2);
+    assert.deepEqual([await home.status(), await edge.status()], [both, both]);
+
+    // A PTP connection between the two, as a party on a quest has: nothing in it may be lost.
+    const socket = async (port: number, first: Uint8Array) => {
+      const s = net.connect(port, "127.0.0.1");
+      s.on("error", () => {});
+      await once(s, "connect");
+      s.write(first);
+      return s;
+    };
+    const listener = await socket(edge.ports.po, init(1, 2, 5000));
+    const near = await socket(home.ports.po, init(2, 1, 5001, 2, 5000));
+    await once(listener, "data");
+    const far = await socket(edge.ports.po, init(3, 2, 5000, 1, 5001));
+    await once(near, "data");
+    let ptp = Buffer.alloc(0);
+    far.on("data", (part: Buffer) => (ptp = Buffer.concat([ptp, part])));
+
+    let count = 0;
+    let gap = 0;
+    let last = Date.now();
+    b.po.on("data", () => {
+      gap = Math.max(gap, Date.now() - last);
+      last = Date.now();
+    });
+    const sending = setInterval(() => {
+      const number = Buffer.alloc(4);
+      number.writeUInt32LE(++count);
+      near.write(number);
+      a.po.write(pdp(mac(2), 20100, number));
+    }, 5);
+    t.after(() => clearInterval(sending));
+    await until("datagrams across", () => b.got.length > 20);
+    const news = [a.news, b.news];
+    for (const server of [home, edge]) {
+      server.use("b2");
+      const before = b.got.length;
+      const reply = await server.reload();
+      assert.deepEqual([reply.code, reply.text.trim()], [0, "handed over"]);
+      await until("datagrams again", () => b.got.length > before + 100);
+      assert.deepEqual([await home.status(), await edge.status()], [both, both]);
+    }
+    clearInterval(sending);
+    await until("all of the PTP connection's", () => ptp.length >= 10 + count * 4);
+    const numbers = Array.from({ length: count }, (_, k) => ptp.readUInt32LE(10 + k * 4));
+    assert.deepEqual(
+      numbers,
+      Array.from({ length: count }, (_, k) => k + 1),
+    );
+    assert.deepEqual([a.news, b.news], news);
+    assert.equal(a.closed + b.closed, 0);
+    t.diagnostic(`the longest pause was ${gap} ms`);
+    assert.ok(gap < 3000, `a pause of ${gap} ms`);
+
+    // And they are still linked: one leaving is news to the other.
+    b.ctl.destroy();
+    await until("A to hear of B leaving", () => a.news === news[0]! + 5);
+    for (const s of [a.ctl, a.po, b.po, listener, near, far]) s.destroy();
   },
 );
 

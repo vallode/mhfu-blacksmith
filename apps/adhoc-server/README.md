@@ -376,6 +376,46 @@ In PPSSPP 1.20 or later, Settings › Networking:
 Relay mode matters: without it PPSSPP sends the game's packets straight to
 the other players, which most home routers stop.
 
+## Linked servers
+
+The server can run as several, each near its own players, that share one world
+(`src/peers.ts`): hunters on different ones meet in the village and the halls and
+hunt together, and two on the same one play over that one alone, however far off
+the rest of their party is. Off unless `PEER_SECRET` is set.
+
+| Setting       | What                                                                                       |
+| ------------- | ------------------------------------------------------------------------------------------ |
+| `SERVER_ID`   | this server's number; 0, the default, is the home                                          |
+| `PEER_SECRET` | the key they share, the same on all of them: long and random                               |
+| `PEERS`       | where the servers with lower numbers are: `0=adhoc.example.com,1=sg.example.com:27315`     |
+| `PEER_PORT`   | where those with higher numbers connect (default 27315); open it to the other servers only |
+
+- **Every two are linked**, over one TLS connection made with the shared key. The
+  one with the higher number connects.
+- **Mirrors.** Each tells the others of its logins, relay sockets and groups, and
+  keeps a mirror of theirs, so whatever the hub looks up finds players of every server. Each server alone
+  says what becomes of its own players.
+- **A datagram crosses once a server**, however many of the group are there; the
+  hub at the other end sends it on, with its own interest and ghost version rules. PTP connections
+  cross too.
+- **The home** has what there can be only one of: links to Discord and `/hunters`,
+  marks, leaderboards, pact votes, Soullink, event quests. The others pass packets
+  for the beacon on to it, but the signal bars' pings, which they answer themselves
+  (another server's hunter shows with the way between the two added). `LINK_SECRET`,
+  `EVENT_QUESTS_DIR` and the bot's address are for the home only; `TEAM_ACCOUNTS`
+  has to be the same on all. `/status` says the same everywhere.
+- **A link that drops** isn't the end of it (`src/peer-session.ts`): what has to
+  arrive is kept and sent again on the next connection, and datagrams meanwhile are lost. After 20 s
+  without one (`RESUME_MS`) each server tells its players that the other's have left, and all of it is told again
+  once they're back. A handover goes the same way, so deploying to one drops nobody.
+- **Without the home**, the others go on: halls and hunts work, and what's the
+  home's goes unanswered.
+- **The same player on two servers** (moving, or two PPSSPPs that share a MAC) is as on one:
+  the newest login has the MAC, by a stamp every server compares alike.
+- **Each server's own**: the log, the records, the dashboard's graphs, welcome lines and
+  rate limits. `/stats` has every player, with `server` on another's, and the links
+  under `peers`.
+
 ## Limits
 
 As the stock relay's strict mode: a relay socket is only taken from a player
@@ -402,6 +442,13 @@ any more let go unread and unlogged.
   (`test/tcp-fuzz.test.ts`), and handovers (`test/handover.test.ts`): a hub
   handed over at random moments against one that never is, and real releases
   following each other under players.
+- Linked servers, there too: `test/linked.test.ts` has the same players do the same on one
+  server and spread over three, and wants the same bytes sent to each; then lets everything cross
+  on the way, links drop and servers hand over, and wants them all to agree in the end. `SEEDS=1000 SEEDS_FROM=5000`
+  tries more of it.
+- In the game: `pnpm --filter whetstone hunt party rejoin --servers 2 --apart 174` has four
+  hunters in real PPSSPPs on two linked servers of this machine's, an ocean's delay apart
+  (`packages/whetstone/docs/hunting-bugs.md`, "Parties").
 - `differential`, below, against the stock server.
 - `pnpm --filter adhoc-server soak --seconds 1800 --players 60`
   (`scripts/soak.ts`): a server started apart, under churning players who

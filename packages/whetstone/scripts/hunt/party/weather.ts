@@ -3,8 +3,12 @@
  * PPSSPP has built in, with the server behind it on others, that can hold back
  * one hunter's connections while their game plays on. To the server
  * and the game a stall is a network that goes quiet and comes back.
+ *
+ * With several servers behind it (linked: apps/adhoc-server's README), it stands in for the DNS
+ * that sends each player to the closest: the hunters take turns at them. PPSSPP's ports being
+ * built in, and macOS having one loopback address, they can't be told apart any other way.
  */
-import { createServer, connect, type Server, type Socket } from "node:net";
+import { createServer, connect, type Server, Socket } from "node:net";
 import type { AdhocPorts } from "../online-net.js";
 
 interface Pair {
@@ -20,12 +24,24 @@ export class Weather {
   private readonly pairs = new Set<Pair>();
   private readonly macs = new Map<string, string>();
   private readonly stalled = new Set<string>();
+  /** Which of the servers each hunter is on. */
+  private readonly places = new Map<string, number>();
 
-  static async open(host: string, front: AdhocPorts, back: AdhocPorts): Promise<Weather> {
+  static async open(host: string, front: AdhocPorts, backs: AdhocPorts[]): Promise<Weather> {
     const weather = new Weather();
     try {
-      await weather.listen(host, front.ctl, back.ctl, "ctl");
-      await weather.listen(host, front.relay, back.relay, "relay");
+      await weather.listen(
+        host,
+        front.ctl,
+        "ctl",
+        (mac) => backs[weather.place(mac, backs.length)]!.ctl,
+      );
+      await weather.listen(
+        host,
+        front.relay,
+        "relay",
+        (mac) => backs[weather.place(mac, backs.length)]!.relay,
+      );
     } catch (error) {
       await weather.close();
       throw error;
@@ -33,8 +49,21 @@ export class Weather {
     return weather;
   }
 
-  private listen(host: string, port: number, to: number, kind: "ctl" | "relay"): Promise<void> {
-    const server = createServer((game) => this.carry(game, connect(to, host), kind));
+  private place(mac: string, of: number): number {
+    if (!this.places.has(mac)) this.places.set(mac, this.places.size % of);
+    return this.places.get(mac)!;
+  }
+
+  private listen(
+    host: string,
+    port: number,
+    kind: "ctl" | "relay",
+    portOf: (mac: string) => number,
+  ): Promise<void> {
+    const server = createServer((game) => {
+      const back = new Socket();
+      this.carry(game, back, kind, (mac) => void back.connect(portOf(mac), host));
+    });
     this.servers.push(server);
     return new Promise((resolve, reject) => {
       server.once("error", reject);
@@ -42,7 +71,13 @@ export class Weather {
     });
   }
 
-  private carry(game: Socket, server: Socket, kind: "ctl" | "relay"): void {
+  /** Between a game and its server, connected to once it's known who the game's hunter is. */
+  private carry(
+    game: Socket,
+    server: Socket,
+    kind: "ctl" | "relay",
+    open: (mac: string) => void,
+  ): void {
     const pair: Pair = { game, server };
     this.pairs.add(pair);
     game.setNoDelay(true);
@@ -53,18 +88,18 @@ export class Weather {
         // Who it is: a login's MAC and nickname, a relay socket's own MAC.
         head = Buffer.concat([head, data]);
         const at = kind === "ctl" ? 1 : 4;
-        if (head.length >= (kind === "ctl" ? 7 + 128 : at + 6)) {
-          pair.mac = head.toString("hex", at, at + 6);
-          if (kind === "ctl") {
-            const name = head.subarray(7, 7 + 128);
-            this.macs.set(name.toString("utf8", 0, name.indexOf(0)), pair.mac);
-          }
-          if (this.stalled.has(pair.mac)) {
-            this.hold(pair);
-            pair.late = data;
-            return;
-          }
+        if (head.length < (kind === "ctl" ? 7 + 128 : at + 6)) return;
+        pair.mac = head.toString("hex", at, at + 6);
+        if (kind === "ctl") {
+          const name = head.subarray(7, 7 + 128);
+          this.macs.set(name.toString("utf8", 0, name.indexOf(0)), pair.mac);
         }
+        open(pair.mac);
+        if (this.stalled.has(pair.mac)) {
+          this.hold(pair);
+          pair.late = head;
+        } else server.write(head);
+        return;
       }
       server.write(data);
     });
@@ -121,4 +156,26 @@ export class Weather {
     for (const pair of this.pairs) this.reset(pair);
     await Promise.all(this.servers.map((s) => new Promise<void>((done) => s.close(() => done()))));
   }
+}
+
+/** A port on `host` that leads to `to`, `ms` away: an ocean between two linked servers. */
+export async function ocean(host: string, to: number, ms: number): Promise<Server> {
+  const server = createServer((near) => {
+    const far = connect(to, host);
+    for (const [from, into] of [
+      [near, far],
+      [far, near],
+    ] as const) {
+      from.setNoDelay(true);
+      from.on("data", (data) => setTimeout(() => into.writable && into.write(data), ms));
+      from.on("error", () => {});
+      from.on("close", () => setTimeout(() => into.destroy(), ms));
+    }
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, host, () => resolve());
+  });
+  server.unref();
+  return server;
 }
