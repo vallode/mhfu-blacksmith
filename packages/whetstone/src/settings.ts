@@ -483,7 +483,7 @@ const OPTIONS = [
         {
           value: "tap",
           label: "Tap",
-          help: "L turns the camera to the monster once; then it stays where it is.",
+          help: "A tap of L turns the camera to the monster once; then it stays where it is. Holding L leaves the camera alone.",
         },
         {
           value: "follow",

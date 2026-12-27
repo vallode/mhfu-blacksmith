@@ -147,18 +147,7 @@ extern const u8 rf_tree_restore[]; /* restore(hud, hunter): their equipment, put
 #define M_ATTACK 10
 #define G_ATTACK 8
 
-/* The classes (WepTypeID). */
-#define GS 0
-#define HBG 1
-#define HAMMER 2
-#define LANCE 3
-#define SNS 4
-#define LBG 5
-#define DB 6
-#define LS 7
-#define HH 8
-#define GL 9
-#define BOW 10
+/* The classes (WepTypeID, game.h). */
 #define NO_CLASS 0xff
 #define CLASSES 11
 /* The tree's classes in the site's order, and the class whose weapons improve into each. */
