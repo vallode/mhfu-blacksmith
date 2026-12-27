@@ -751,6 +751,85 @@ const gestures: PartyTest = {
   },
 };
 
+/** away.c's AWAY_AFTER, in frames. */
+const AWAY_AFTER = 5400;
+
+const awayHunters: PartyTest = {
+  name: "away",
+  what: "a hunter idle for 3 minutes shown as away in the other's game, in the village and in a hall, until they press something",
+  hunters: 2,
+  async run(party) {
+    const [anna, bobby] = party.members as [Member, Member];
+    /** Anna's last press, `left` frames short of 3 minutes ago. */
+    const idles = (left: number) => {
+      const frames = Buffer.alloc(4);
+      frames.writeUInt32LE(AWAY_AFTER - left);
+      return anna.psp.write(anna.variable("away.c idle"), frames);
+    };
+    /** Anna away, then back, in the `size` bytes Bobby's game keeps at `at`. */
+    const seen = async (where: string, at: number, size: number) => {
+      const bobbySees = (away: boolean) =>
+        party.each(
+          (m) =>
+            m.until(
+              `Anna ${away ? "away" : "back"}`,
+              async () => (await m.psp.read(at, size)).some(Boolean) === away,
+            ),
+          [bobby],
+        );
+      await idles(30);
+      await bobbySees(true);
+      await party.wait(0.5);
+      await party.pictures(`${where}-away`);
+      party.log(`ok: away in ${where}`);
+      await party.each((m) => m.press("ltrigger", 0.5), [anna]);
+      await bobbySees(false);
+      await party.wait(0.5);
+      await party.pictures(`${where}-back`);
+      party.log(`ok: back in ${where}`);
+    };
+    const boxes = new Map<Member, number>();
+    for (const m of party.members) boxes.set(m, await findBox(m.psp));
+    for (const m of party.members)
+      await m.psp.write(boxes.get(m)! + WANT, Buffer.from([1, 0, 0, 0]));
+    await party.each((m) =>
+      m.until("village", async () => (await readBox(m.psp, boxes.get(m)!)).net === NET_ON, 30),
+    );
+    await party.each(async (m) => {
+      const at = await m.psp.read((await ownUnit(m.psp)) + 0x40, 12);
+      const [x, y, z] = [0, 4, 8].map((k) => at.readFloatLE(k)) as [number, number, number];
+      await m.stand({ x: x + m.index * 110, y, z, facing: 0 });
+    });
+    await party.wait(5); // for the ghosts
+    const ghost = bobby.variable("village-ghosts.c rf_ghost_away");
+    await seen("the-village", ghost, 1);
+    // Sitting in Despair, which goes on until a press.
+    const despair = GESTURE_PICKS.find((g) => g.name === "despair")!;
+    await party.each(
+      async (m) => {
+        await m.press("start", 1);
+        for (let k = 0; k < 3; k++) await m.press("down", 0.3);
+        await m.press("cross", 0.8);
+        for (let k = 0; k < despair.right; k++) await m.press("right", 0.2);
+        for (let k = 0; k < despair.down; k++) await m.press("down", 0.2);
+        await m.press("cross", 0.4);
+        for (let k = 0; k < 2; k++) await m.press("circle", 0.5);
+      },
+      [anna],
+    );
+    await party.wait(2);
+    await seen("despair", ghost, 1);
+    const gesture = (await bobby.byte(boxes.get(bobby)! + GESTURES)) & 0x1f;
+    if (gesture !== despair.gesture) throw new Error(`Anna's gesture is ${gesture}, not Despair.`);
+    await party.each((m) => m.stick(0, -1, 0.6), [anna]);
+    await party.wait(2);
+    await party.gather();
+    await party.portrait("hall");
+    // A place heard from is taken from the last one down: `left`, after the MAC.
+    await seen("the-hall", bobby.variable("away.c heard") + 15 * 8 + 6, 2);
+  },
+};
+
 export const TESTS = [
   layeredArmor,
   names,
@@ -769,4 +848,5 @@ export const TESTS = [
   slowJoin,
   joinRace,
   gestures,
+  awayHunters,
 ];

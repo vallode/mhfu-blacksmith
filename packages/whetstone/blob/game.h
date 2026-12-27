@@ -13,6 +13,7 @@
 #define PRINTER_COLOUR 0x12e   /* u8: the current colour, the ~C code's number */
 #define PRINTER_LAYER 0x12f    /* 0 to 5: the HUD's layers 9 to 14 */
 #define PRINTER_LINE_H 0x15f
+#define PRINTER_COLOURS 0x168  /* u32 each, red first, no alpha: the colours by number, up to 47 drawn */
 
 /* The HUD object (the global rf_hud and the like; the hooks' argument). */
 #define HUD_HUNTER 0x530        /* the hunter the HUD shows */

@@ -159,6 +159,9 @@ const TAG_CALLS = {
   jp: [0x0883589c, 0x088359e0],
 } as const;
 const MOVE_NAME = 0x02603821;
+/** Before the second print: `subu $v0, $v0, $s0`, the name's x less half its width. */
+const TAG_HALF_WORD = 0x00501023;
+const TAG_HALF_BEFORE = 0x4c;
 /** The offline branch that points the tag at the own record: `addiu $s3, $v0, 0x4A0`. */
 const TAG_OWN = site(0x0883560c, 0x0883560c, 0x08835634);
 const TAG_OWN_WORD = 0x245304a0;
@@ -392,6 +395,23 @@ export function onlinePartReport(
   if (!inMenu)
     return notApplied(title, "it goes in with the START menu entry, which isn't on this disc");
   return { title, notes: [note], lines: [], summary: `${title}: on` };
+}
+
+/** The tag loop's print of a hunter's name in its colour (the second of the two), and `print`; or why not. */
+export function findTagName(game: GameData): { call: number; target: number } | string {
+  const segment = codeSegment(game.eboot);
+  if (!segment) return "the EBOOT isn't an ELF";
+  const word = wordsOf(game.eboot.subarray(segment.offset), segment.vaddr);
+  const target = PRINT[game.region];
+  const call = TAG_CALLS[game.region][1];
+  if (
+    word(call) !== jalTo(target) ||
+    word(call + 4) !== MOVE_NAME ||
+    word(call - TAG_HALF_BEFORE) !== TAG_HALF_WORD
+  ) {
+    return "the name tag's print of the name doesn't match";
+  }
+  return { call, target };
 }
 
 export const villageGhosts: LoaderFeature = {

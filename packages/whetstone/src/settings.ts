@@ -1254,6 +1254,14 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "online.away",
+    section: "Online",
+    label: "Away hunters",
+    help: "In Pokke Village and the Online Gathering Hall, a hunter whose player has pressed nothing for 3 minutes shows a dimmed name with small z's after it, until they press something. A hunter on an older Whetstone never shows as away. Only with Online on.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "quests.downloads",
     section: "Challenge quests",
     label: "Download quests",

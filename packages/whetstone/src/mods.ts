@@ -114,6 +114,7 @@ import { pouchSlots } from "./patches/pouch-slots.js";
 import { huntStats } from "./patches/hunt-stats.js";
 import { hunterMarks } from "./patches/hunter-marks.js";
 import { signalBars } from "./patches/signal-bars.js";
+import { awayHunters } from "./patches/away.js";
 import { downloadBonusesReport, patchDownloadBonuses } from "./patches/download-bonuses.js";
 import { dlcQuests } from "./patches/dlc-quests.js";
 import { eventQuests } from "./patches/event-quests.js";
@@ -438,6 +439,7 @@ export const MENU_FEATURES = {
     itemList,
     hunterMarks,
     signalBars,
+    awayHunters,
     eventQuests,
     dlcQuests,
     requestBoard,
@@ -603,6 +605,8 @@ export const CALL_ORDER = [
   dlcQuests,
   // requests.c & requests-board.c: gather, village roll, hall board open and shared town HUD draw.
   requestBoard,
+  // away.c knows its call, the village ghosts' too, by its site.
+  awayHunters,
 ] as const satisfies readonly (LoaderFeature | keyof OtherCalls)[];
 
 /**
