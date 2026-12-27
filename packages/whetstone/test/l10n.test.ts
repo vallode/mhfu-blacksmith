@@ -119,6 +119,11 @@ describe("strict line-wrapping and string limits", () => {
     assert.ok(validateLimits("Fuego", fireLimit).length > 0);
     assert.ok(validateLimits("Fue", fireLimit).length > 0);
 
+    // After a quest's name in the hall list's heading, whose line it fills.
+    const minutes = limitForBlobString("hall-marks.o", " min");
+    assert.deepEqual(validateLimits(" Min", minutes), []);
+    assert.ok(validateLimits(" minutos", minutes).length > 0);
+
     const partHdr = limitForBlobString("bestiary.o", "Part       ");
     assert.equal(partHdr.exactCols, 11);
     assert.deepEqual(validateLimits("Parte      ", partHdr), []);

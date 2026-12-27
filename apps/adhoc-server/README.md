@@ -37,7 +37,13 @@ can stand in for them. On top:
   from the hall's packets the relay passes on; a name may also come from
   Whetstone's village packets, before the hunter's first in the hall. In a hall, such a disc is told of
   the beacon as a peer, so a hunter alone still sends their packets here;
-  the beacon drops them.
+  the beacon drops them. Before all the other groups, so the first a full
+  buffer loses, it lists what each party out is on and for how long: the quest's ID is in the PACTs (`src/pacts.ts`) its discs
+  send, its name from `data/` or the event quest's own file
+  (`src/quest-names.ts`), which the home server tells the linked ones, and it
+  stays within the disc's 160 entries. The names from `data/` are the build's:
+  a change there alone doesn't deploy the server, so it shows from its next
+  deploy on.
 - **The hub.** Everyone in the village group `POKKE` is told of one more
   peer, which no player is: MAC `02:57:48:53:54:00`, nickname `Whetstone`,
   IP 10.255.255.254 (no login is given it). It is told of it first on joining

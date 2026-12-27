@@ -1274,6 +1274,14 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "online.questBoard",
+    section: "Online",
+    label: "Faster Quest Board",
+    help: "In an Online Gathering Hall, the Quest Board says Processing... for less time once you pick a posted quest, most of all an Event Quest: its file comes from the hunter who posted it many parts at a time, not one by one. Only you need it, not the hunter who posted the quest.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "monsterList.bestiary",
     section: "Monster List",
     label: "Bestiary",

@@ -4,6 +4,7 @@ import {
   CTL_HALL_IDLE_MS,
   CTL_LOADING_IDLE_MS,
   CTL_QUEST_IDLE_MS,
+  HALL_NEWS_PER_SECOND,
   Hub,
   LOADING_MS,
   PLACE_PORT,
@@ -15,12 +16,23 @@ import {
 import {
   hallOf,
   nicknameName,
+  partyEntries,
+  partyRoom,
+  PARTIES_PER_HALL,
+  QUEST_NAME_BYTES,
   readHallPacket,
   readsRoster,
   rosterEntries,
   ROSTER_MAX,
   ROSTER_PER_HALL,
+  SCAN_ROOM,
 } from "../src/hall.js";
+import { EventQuests } from "../src/events.js";
+import { identityPacket } from "../src/ghost.js";
+import { PACT, PACT_SIZE, PACT_VERSION } from "../src/pacts.js";
+import { HEADER, packet } from "../src/link.js";
+import { World, Clock } from "./linked.js";
+import { questName } from "../src/quest-names.js";
 import {
   BEACON,
   BEACON_BSSID,
@@ -34,6 +46,7 @@ import {
   OPCODE_SCAN_COMPLETE,
   gameKey,
   groupBssid,
+  HUB_MAC,
 } from "../src/protocol.js";
 
 class FakeLink implements Link {
@@ -151,7 +164,7 @@ const text = (b: Uint8Array) => new TextDecoder().decode(b).replace(/\0+$/, "");
 function roster(bytes: Uint8Array): string[] {
   const halves = new Map<string, string[]>();
   for (const [name, bssid] of scanEntries(bytes)) {
-    if (bssid[0] !== 0x06 || bssid[5] !== 0x57 || bssid[1] === 0xff) continue;
+    if (bssid[0] !== 0x06 || bssid[5] !== 0x57 || bssid[1] === 0xff || bssid[2] >= 8) continue;
     const key = `${bssid[1]}:${bssid[2]}`;
     const parts = halves.get(key) ?? ["", "", ""];
     parts[bssid[3]] = Buffer.from(name).toString("utf16le").replace(/\0+$/, "");
@@ -539,6 +552,10 @@ test("a hall packet from another login's address on a shared MAC says nothing of
   hub.data(a, pdp(BROADCAST, 20000, card("Alpha")));
   hub.data(a, pdp(BROADCAST, 20000, state(5)));
   assert.deepEqual(roster(scan(hub, "WHST00002")), ["3:Bravo:2"]);
+  // Nor does its ghost's flood use up what this one may say.
+  for (let k = 0; k < 50; k++) hub.data(a, pdp(HUB_MAC, 20100, identityPacket(`P${k % 2}`)));
+  hub.data(own, pdp(BROADCAST, 20000, state(5)));
+  assert.deepEqual(roster(scan(hub, "WHST00002")), ["3:Bravo:5"]);
 });
 
 test("places from another login's address on a shared MAC don't say this one's quest has begun", () => {
@@ -580,4 +597,263 @@ test("stats has the hunter's name from a hall packet", () => {
   const a = player(hub, 1, "MHP2Q003");
   hub.data(a.po, pdp(BROADCAST, 20000, card("Bravo")));
   assert.equal(hub.stats().clients["020000000001"]!.character, "Bravo");
+});
+
+/** The parties entries list: "hall: places, minutes, quest". */
+function parties(entries: [Uint8Array, Uint8Array][]): string[] {
+  const found = new Map<string, Uint8Array[]>();
+  for (const [name, bssid] of entries) {
+    if (bssid[0] !== 0x06 || bssid[1] === 0xff || (bssid[2]! & 0xf0) !== 0x10) continue;
+    assert.equal(bssid[5], 0x57);
+    const key = `${bssid[1]}:${bssid[2]}`;
+    const parts = found.get(key) ?? Array.from({ length: bssid[4]! }, () => new Uint8Array(0));
+    parts[bssid[3]!] = name;
+    found.set(key, parts);
+  }
+  return [...found].map(([key, parts]) => {
+    const bytes = Buffer.concat(parts);
+    const places = [...Array(8).keys()].filter((slot) => (bytes[0]! >> slot) & 1);
+    return `${key.split(":")[0]}: ${places.join("+")}, ${bytes[1]}, ${text(bytes.subarray(2))}`;
+  });
+}
+
+test("party entries: a party's places, minutes and quest over as many entries as it needs", () => {
+  const one = (hunters: number[], minutes: number, quest: string) =>
+    partyEntries([[], [{ hunters, minutes, quest }]], 5);
+  const got = one([0, 3], 12, "Reckless Bulldrome Hunter");
+  assert.equal(got.length, 4);
+  assert.deepEqual([...got[1]![1]], [0x06, 1, 0x10, 1, 4, 0x57]);
+  assert.deepEqual(parties(got), ["1: 0+3, 12, Reckless Bulldrome Hunter"]);
+  // No name, more minutes than a byte, and a clock that went back.
+  assert.deepEqual(parties(one([1], 300, "")), ["1: 1, 255, "]);
+  assert.deepEqual(parties(one([1], -1, "")), ["1: 1, 0, "]);
+  // The longest name, cut between two characters.
+  assert.equal(one([1], 1, "x".repeat(60)).length, 5);
+  assert.deepEqual(parties(one([1], 1, `${"x".repeat(QUEST_NAME_BYTES - 1)}é`)), [
+    `1: 1, 1, ${"x".repeat(QUEST_NAME_BYTES - 1)}`,
+  ]);
+  // Only hunters the roster lists, and a party of none of them isn't there.
+  assert.deepEqual(parties(one([7, 8], 1, "Q")), ["1: 7, 1, Q"]);
+  assert.deepEqual(one([8], 1, "Q"), []);
+});
+
+test("party entries: whole parties, as many as there's room for", () => {
+  const party = { hunters: [0], minutes: 1, quest: "x".repeat(20) }; // 3 entries
+  const hall = Array.from({ length: PARTIES_PER_HALL + 1 }, () => party);
+  assert.equal(partyEntries([hall], 100).length, 3 * PARTIES_PER_HALL);
+  assert.equal(partyEntries([[party, party, { ...party, quest: "" }]], 5).length, 4);
+  assert.equal(partyEntries([[party]], 2).length, 0);
+  // Full halls: the roster, the halls and the beacon still leave the disc's buffer room for it all.
+  const hunters = Array.from({ length: ROSTER_PER_HALL }, () => ({ name: padded("A"), state: 5 }));
+  const roster = rosterEntries(Array.from({ length: 24 }, () => hunters));
+  const more = partyEntries(
+    Array.from({ length: 24 }, () => hall),
+    partyRoom(roster.length, 0),
+  );
+  assert.ok(more.length);
+  // ... and the beacon and the village.
+  assert.ok(more.length + roster.length + 24 + 2 <= SCAN_ROOM);
+});
+
+/** A PACT for this quest, as a disc sends it to the beacon. */
+function pact(quest: number): Uint8Array {
+  const { out, view } = packet(PACT, PACT_SIZE);
+  view.setUint16(HEADER, quest, true);
+  out[HEADER + 3] = PACT_VERSION;
+  return pdp(BEACON_BSSID, 20109, out);
+}
+
+/** A state packet, with who took the quest. */
+function taken(value: number, taker: number): Uint8Array {
+  const p = state(value);
+  p.set(mac(taker), p.length - 8);
+  return pdp(BEACON_BSSID, 20000, p);
+}
+
+test("a scan says which quest each party is out on, and for how long", () => {
+  let now = 0;
+  const events = new EventQuests([
+    { id: 60100, version: 1, data: new Uint8Array(), source: "", name: "Ours" },
+  ]);
+  const hub = new Hub({ flushMs: 0, now: () => now, events });
+  const [a, b, c, d] = [1, 2, 3, 4].map((n) => player(hub, n, "MHP2Q001"));
+  const listed = () => parties(scanEntries(scan(hub, "WHST00002")));
+  for (const p of [a, b]) hub.data(p!.po, taken(3, 1));
+  assert.deepEqual(listed(), [], "taken, but still in the hall");
+  hub.data(a!.po, taken(5, 1));
+  now = 20_000;
+  hub.data(b!.po, taken(5, 1));
+  assert.deepEqual(listed(), ["1: 0+1, 0, "], "the quest not known yet");
+  hub.data(b!.po, pact(2));
+  // They're sent first, before the village: the end of the disc's list, which a full one loses.
+  const names = scanEntries(scan(hub, "WHST00002")).map(([, bssid]) => bssid[2]! & 0xf0);
+  assert.deepEqual([...names.slice(0, 4)], [0x10, 0x10, 0x10, 0x10]);
+  assert.equal(text(scanEntries(scan(hub, "WHST00002"))[4]![0]), "POKKE");
+  now = 61_000;
+  hub.data(c!.po, taken(5, 3));
+  hub.data(c!.po, pact(60100));
+  hub.data(d!.po, taken(5, 4));
+  hub.data(d!.po, pact(60999)); // nobody's
+  now = 125_000;
+  assert.deepEqual(listed(), [
+    "1: 0+1, 2, Reckless Bulldrome Hunter",
+    "1: 2, 1, Ours",
+    "1: 3, 1, ",
+  ]);
+  // Back in the hall, then out on another: the last quest is forgotten.
+  for (const p of [a, b]) hub.data(p!.po, taken(2, 1));
+  hub.data(a!.po, taken(5, 1));
+  assert.deepEqual(listed()[2], "1: 0, 0, ");
+  // No version 1 disc is sent any.
+  assert.deepEqual(parties(scanEntries(scan(hub, "WHST00001"))), []);
+});
+
+test("the scan's room for parties goes to those of hunters it lists, and leaves the other groups theirs", () => {
+  const hub = new Hub({ flushMs: 0 });
+  let n = 0;
+  const fill = (hall: number, count: number) =>
+    Array.from({ length: count }, () => player(hub, ++n, `MHP2Q0${String(hall).padStart(2, "0")}`));
+  const out = (p: ReturnType<typeof player>, id: number) => {
+    hub.data(p.po, taken(5, id));
+    hub.data(p.po, pact(2)); // 4 entries
+  };
+  for (let hall = 0; hall < 7; hall++) fill(hall, 8);
+  fill(7, 7);
+  // 63 in all: these 4 don't fit the roster's 64, and the last one does.
+  out(fill(8, 4)[0]!, 64);
+  out(fill(9, 1)[0]!, 68);
+  const entries = () => scanEntries(scan(hub, "WHST00002"));
+  assert.deepEqual(parties(entries()), ["9: 0, 0, Reckless Bulldrome Hunter"]);
+  assert.ok(entries().length <= SCAN_ROOM);
+  // Two Training School rooms take what the party had.
+  for (const room of ["MHP2A000", "MHP2A001"]) player(hub, ++n, room);
+  assert.deepEqual(parties(entries()), []);
+  assert.ok(entries().length <= SCAN_ROOM);
+});
+
+test("a taker back early and out again with others is another party than the first ones still out", () => {
+  let now = 0;
+  const hub = new Hub({ flushMs: 0, now: () => now });
+  const [x, b, c] = [1, 2, 3].map((n) => player(hub, n, "MHP2Q001"));
+  for (const p of [x, b]) {
+    hub.data(p!.po, taken(5, 1));
+    hub.data(p!.po, pact(2));
+    now += 5_000;
+  }
+  now = 10 * 60_000;
+  hub.data(x!.po, taken(2, 1));
+  for (const p of [x, c]) {
+    hub.data(p!.po, taken(5, 1));
+    hub.data(p!.po, pact(1));
+  }
+  now += 60_000;
+  assert.deepEqual(parties(scanEntries(scan(hub, "WHST00002"))), [
+    "1: 1, 10, Reckless Bulldrome Hunter",
+    `1: 0+2, 1, ${questName(1)}`,
+  ]);
+});
+
+test("a PACT outside a hall says nothing of its hunter's quest", () => {
+  const hub = new Hub({ flushMs: 0 });
+  const a = player(hub, 1, "POKKE");
+  hub.data(a.po, pact(2));
+  hub.data(a.ctl, Uint8Array.of(OPCODE_DISCONNECT));
+  hub.data(a.ctl, connect("MHP2Q001"));
+  hub.data(a.po, taken(5, 1));
+  assert.deepEqual(parties(scanEntries(scan(hub, "WHST00002"))), ["1: 0, 0, "]);
+});
+
+/** The parties a scan on this server lists. */
+function listedOn(world: World, server: number): string[] {
+  const scanner = world.open("ctl", server);
+  world.data(scanner, login(mac(99), "Scanner", "WHST00002"));
+  scanner.take();
+  world.data(scanner, Uint8Array.of(OPCODE_SCAN));
+  const got = parties(scanEntries(scanner.take()));
+  world.closed(scanner);
+  return got;
+}
+
+test("a linked server's parties are listed too, to one linked since as well", () => {
+  const clock = new Clock();
+  const world = new World(2, clock);
+  const ctl = world.open("ctl", 1);
+  world.data(ctl, login(mac(1), "P1", "WHST00002"));
+  world.data(ctl, connect("MHP2Q001"));
+  const po = world.open("po", 1);
+  world.data(po, init(mac(1), 20000));
+  world.data(po, taken(5, 1));
+  world.data(po, pact(2));
+  clock.now += 180_000;
+  const listed = (server: number) => listedOn(world, server);
+  const expected = ["1: 0, 3, Reckless Bulldrome Hunter"];
+  assert.deepEqual(listed(0), expected);
+  assert.deepEqual(listed(1), expected);
+  world.part(0, 1);
+  world.join(0, 1);
+  assert.deepEqual(listed(0), expected);
+});
+
+test("one of the home's own Event Quests is named on every server, as it was when the party left", () => {
+  const events = new EventQuests();
+  const own = (id: number, name: string) =>
+    events.set([{ id, version: 1, data: new Uint8Array(), source: "", name }]);
+  own(60100, "Ours");
+  const world = new World(3, new Clock(), (server) => (server === 0 ? { events } : {}));
+  /** A hunter on `server` out on 60100, in a hall of their own. */
+  const out = (n: number, server: number) => {
+    const ctl = world.open("ctl", server);
+    world.data(ctl, login(mac(n), `P${n}`, "WHST00002"));
+    world.data(ctl, connect(`MHP2Q00${n}`));
+    const po = world.open("po", server);
+    world.data(po, init(mac(n), 20000));
+    world.data(po, taken(5, n));
+    world.data(po, pact(60100));
+  };
+  const everywhere = (...expected: string[]) => {
+    for (const server of [0, 1, 2])
+      assert.deepEqual(listedOn(world, server).sort(), expected, `server ${server}`);
+  };
+  out(1, 1);
+  out(2, 0);
+  everywhere("1: 0, 0, Ours", "2: 0, 0, Ours");
+  // Another quest in the folder since, a server's next release, and a link that was down.
+  own(60101, "Newer");
+  world.restart(1);
+  world.part(1, 2);
+  world.join(1, 2);
+  everywhere("1: 0, 0, Ours", "2: 0, 0, Ours");
+  // One linked to the home later has it named then.
+  own(60100, "Again");
+  world.part(0, 1);
+  out(3, 1);
+  assert.deepEqual(listedOn(world, 2).sort(), ["1: 0, 0, Ours", "2: 0, 0, Ours", "3: 0, 0, "]);
+  world.join(0, 1);
+  everywhere("1: 0, 0, Ours", "2: 0, 0, Ours", "3: 0, 0, Again");
+});
+
+test("a player who changes state or quest without end is told of to linked servers only so often", () => {
+  const clock = new Clock();
+  const world = new World(2, clock);
+  const ctl = world.open("ctl", 0);
+  world.data(ctl, login(mac(1), "P1", "WHST00002"));
+  world.data(ctl, connect("MHP2Q001"));
+  const po = world.open("po", 0);
+  world.data(po, init(mac(1), 20000));
+  world.held = true;
+  for (let k = 0; k < 100; k++) {
+    world.data(po, taken(k % 2 ? 5 : 2, 1));
+    world.data(po, pact(1 + (k % 2)));
+    // From the village too: a ghost's name, new each time.
+    world.data(po, pdp(HUB_MAC, 20100, identityPacket(`P${k % 2}`)));
+  }
+  world.held = false;
+  let frames = 0;
+  while (world.carry()) frames++;
+  assert.ok(frames <= HALL_NEWS_PER_SECOND, `${frames} frames`);
+  // The next second's are taken again.
+  clock.now += 1000;
+  world.data(po, taken(5, 1));
+  world.data(po, pact(2));
+  assert.deepEqual(listedOn(world, 1), ["1: 0, 0, Reckless Bulldrome Hunter"]);
 });

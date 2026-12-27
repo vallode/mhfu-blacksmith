@@ -38,6 +38,7 @@ import { bootReport, patchBoot } from "./patches/boot.js";
 import { dungBombs } from "./patches/dung.js";
 import { roamAnyMap } from "./patches/roam.js";
 import { khezuScent } from "./patches/scent.js";
+import { questBoard } from "./patches/quest-board.js";
 import { loadPacing } from "./patches/load-pacing.js";
 import { frames60 } from "./patches/frames60.js";
 import { seeThrough } from "./patches/see-through.js";
@@ -446,6 +447,7 @@ export const MENU_FEATURES = {
     lastPlayed,
     emptyComrade,
     soundLevels,
+    questBoard,
   ],
 } satisfies Record<string, readonly LoaderFeature[]>;
 type MenuGroup = keyof typeof MENU_FEATURES;
@@ -603,6 +605,8 @@ export const CALL_ORDER = [
   dlcQuests,
   // requests.c & requests-board.c: gather, village roll, hall board open and shared town HUD draw.
   requestBoard,
+  // quest-board.c knows the board's and the transfer's steps by their targets, and the copy by its site.
+  questBoard,
 ] as const satisfies readonly (LoaderFeature | keyof OtherCalls)[];
 
 /**

@@ -34,6 +34,12 @@ export interface LoginRef {
   mac: string;
 }
 
+/** A quest a hunter is on: its ID, from their disc's PACT (pacts.ts), and its name if it's one of the server's own (events.ts). */
+export interface QuestOn {
+  id: number;
+  name?: string;
+}
+
 export type PeerMessage =
   /** A player logged in; the rest is for one who was before the servers linked. */
   | {
@@ -71,9 +77,17 @@ export type PeerMessage =
   | { t: "ghost"; id: number; version: 1 | 2; identity?: Uint8Array }
   /**
    * What a player's packets said of its hunter (hall.ts): a name, or a state and its quest's
-   * taker; to a server just linked, also how many ms ago it last left on a quest.
+   * taker; to a server just linked, also how many ms ago it last left on a quest. Or the
+   * quest it's on (QuestOn): its server says the ID, and the home the name of one of its own.
    */
-  | ({ t: "hall"; name?: Uint8Array; state?: number; taker?: string; outFor?: number } & LoginRef)
+  | ({
+      t: "hall";
+      name?: Uint8Array;
+      state?: number;
+      taker?: string;
+      outFor?: number;
+      quest?: QuestOn;
+    } & LoginRef)
   /** A player's game is in its quest (hub.ts, PLACES_MS), and has been for so many ms. */
   | ({ t: "hunting"; for?: number } & LoginRef)
   /** A player's round trip to its server (signal.ts). */
