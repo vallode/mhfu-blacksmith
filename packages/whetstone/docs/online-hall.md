@@ -5,7 +5,7 @@ Part of [online play](multiplayer.md#online-play) (`src/patches/hall-marks.ts`,
 server; its list of halls puts "●" and a count after each hall with hunters
 in it, and "● Hunters inside" under the list; with the cursor on such a hall,
 the list's heading says who's in it: "In the hall:" and the hunters there,
-and "On a quest:" and those out on one. Joining a hall is quicker too. In a
+then each party out on a quest, with which quest and for how long. Joining a hall is quicker too. In a
 hall and its quests, the [Wardrobe](items.md#wardrobe) says each hunter's look
 on the online features' shared socket, so a look changed there reaches the
 others.
@@ -103,6 +103,9 @@ alone) is listed by their PPSSPP nickname.
 To a disc of this version, a scan lists more, sent in this order (PPSSPP puts
 each new group in front, so the last sent is listed first):
 
+- each party out on a quest ([below](#which-quest-and-for-how-long)), as many
+  as there's room for;
+- the other groups: the village's, Group Training's, version 1's halls;
 - every hall, as if each had someone in it, with the BSSID its group has or
   would have;
 - two entries a hunter: the name's halves (4 UTF-16 characters each) as the
@@ -113,12 +116,12 @@ each new group in front, so the last sent is listed first):
   in it (halls 0-7 in the first byte), and how many hunters the roster lists;
 - the beacon, last as before.
 
-Other groups (the village's, Group Training's, version 1's halls) were sent
-first, so they're at the end of the list: a short buffer loses them before
-any of these.
+The first sent are at the end of the list, so a short buffer loses the
+parties before anything else, then the other groups.
 
 The blob takes the scan's `sceNetAdhocctlGetScanInfo` call through hook 8 and
-makes its own, with room for 160 entries (the worst case above is 154), and
+makes its own, with room for 160 entries (154 at most
+without the parties and Group Training's groups; the parties fill what's left), and
 keeps the roster: each hall's hunters, their names and states. A hunter
 counts once both halves of its name are there, and the counts are used only
 if the roster has as many hunters as the header says; otherwise every hall
@@ -134,15 +137,47 @@ the count from the roster after it ("Gathering Hall 01 ●2"); it notes the
 cursor's row by the printer's colour (2) as the draw sets it before the call,
 and prints the legend under the last row. The heading's call, the frame
 after, gets the cursor's hall's hunters: "In the hall: " and the names of
-those not out on a quest, and on a second line "On a quest: " and those out
-on one (state 5); a hunter with a quest taken but not yet gone is in the
-hall. Names go from UTF-16 to UTF-8, which the print takes. A hall nobody's
+those not out on a quest, then a line for each party out on one (state 5):
+"Reckless Bulldrome Hunter (12 min): Anna, Bobby". The heading's place takes
+two lines of 46 characters, so a longer one wraps between names, and more
+than two lines are pages, turned every 3 seconds; a hunter with a quest taken but not yet gone is in the
+hall. Names go from UTF-16 to UTF-8, which the print takes. It prints each
+line as a format, so a `%` in one is written twice. A hall nobody's
 in keeps the game's heading.
 
 The window grows 13 each way (EU, US and FUC to x 64-416; JP's list is
 narrower, x 0x70 width 0x100, and grows from that) and the columns move 8
 further apart each way; the legend sits 136 left of the window's right edge
 and 17 above its bottom.
+
+### Which quest, and for how long
+
+It all comes from the server, so a party on any Whetstone disc shows, an older
+one too; only the disc that reads the list has to be new.
+
+- **Who's together:** the hunters out whose state packets name the same taker,
+  and who left within 30 seconds of each other: a taker may be back early and
+  out again with others while the first ones still hunt.
+- **For how long:** since the first of them left (state 5), in whole minutes,
+  as of the scan: leave the list and open it again for a newer one.
+- **Which quest:** the ID in the PACT each disc sends as a quest loads, for
+  the pacts' vote ([Online quests' pacts](pact-online.md)). It's sent whether
+  or not the hunter can have pacts there, but not by a disc without the
+  Hunter's Pact. The server that hunter is on reads it and tells the linked ones.
+- **Its name:** in English, from `data/`, which is built into the server
+  (`apps/adhoc-server/src/labels.ts`), or for one of the server's own
+  Event Quests from its file. With no name (a quest file only its host has),
+  the line says "On a quest (12 min): ".
+
+A party is up to 5 scan entries: a byte with a bit for each of its hunters'
+places in the roster, a byte of minutes, and up to 35 bytes of the name, in
+UTF-8, 8 bytes an entry as the group name. The BSSID is `06`, the hall, `10` and
+which party of the hall (4 at most), which entry, how many, `57`. A disc from
+before them takes them for another group. (Seen on EU with release
+2026.12.24.3: its list says "On a quest: Anna, Bobby" as before, and joining,
+and coming home, work with all 24 halls in use and the scan full.) A party goes in whole, and only
+while the scan stays within the disc's 160 entries; the names of one left out
+show after "On a quest: ", as does everyone out with an older server.
 
 ## Hunter marks
 

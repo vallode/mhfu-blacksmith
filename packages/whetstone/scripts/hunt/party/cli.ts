@@ -41,6 +41,7 @@ async function run(
     base,
     dir,
     hunters: test.hunters ?? 4,
+    eventQuest: test.eventQuest,
     whetstone: options.whetstone,
     servers: options.servers,
     apart: options.apart,

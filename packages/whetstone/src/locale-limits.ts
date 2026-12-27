@@ -137,6 +137,14 @@ export function limitForBlobString(objectName: string, english: string): StringL
         note: "Gathering Hall server error box (max 42 cols × 4 lines).",
       };
     }
+    // After a quest's name, which is up to 35 of the line's 46 columns, and before "):".
+    if (english === " min") {
+      return {
+        maxCols: 4,
+        maxLines: 1,
+        note: "Minutes, after a number and a space (max 4 cols with the space, 1 line).",
+      };
+    }
     return {
       maxCols: 20,
       maxLines: 1,

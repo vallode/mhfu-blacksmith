@@ -1,8 +1,8 @@
 /*
  * The Online Gathering Hall (the Online setting, online.play): it opens only
  * on Whetstone's ad hoc server; its list of halls says how many hunters are
- * in each, and, for the hall under the cursor, who they are and who's out on
- * a quest; and joining a hall is quicker. src/patches/hall-marks.ts finds the
+ * in each, and, for the hall under the cursor, who they are, who's out on
+ * a quest, which one and for how long; and joining a hall is quicker. src/patches/hall-marks.ts finds the
  * addresses below and widens the list's window to make room.
  *
  * The game scans for the halls' ad hoc groups before it shows the list, and
@@ -10,7 +10,8 @@
  * anyone is in it) in its table of halls. Whetstone's server (apps/adhoc-server,
  * hall.ts) lists more to a disc of this version: every hall, as if each was
  * there, a header entry, and a roster, two entries a hunter, its name's halves
- * in the group name and its hall, place, half and state in the BSSID. The blob
+ * in the group name and its hall, place, half and state in the BSSID, and each
+ * party out on a quest, a few entries of its hunters, minutes and quest. The blob
  * reads them from its own call, and hands the game what it would get from a
  * server without them: the halls with hunters in, and the other groups. A
  * server without the header lists only the halls with hunters in, and the
@@ -75,6 +76,10 @@ extern const u8 rf_hall_legend_y[];
 #define ENTRY_END 0x57
 #define PER_HALL 8            /* hunters a hall the server lists at most */
 #define NAME_CHARS 8          /* UTF-16 */
+#define PARTY 0x10            /* a party's entry: this and which of the hall's, in the place of a hunter's place */
+#define PARTIES 4             /* a hall */
+#define PARTY_PARTS 5         /* entries a party at most: its hunters' bits, its minutes, the quest's name */
+#define PARTY_BYTES (PARTY_PARTS * 8)
 #define ON_A_QUEST 5          /* a hunter's state: out on its quest (2 in the hall, 3 with one taken) */
 
 /* A peer (SceNetAdhocctlPeerInfo): next, nickname[128], MAC, 2, flags, u64 last heard. */
@@ -104,11 +109,13 @@ static u8 count[HALLS];
 static u8 states[HALLS][PER_HALL];
 static u16 names[HALLS][PER_HALL][NAME_CHARS];
 static u8 present[HALLS][PER_HALL]; /* a bit a half seen */
+static u8 parties[HALLS][PARTIES][PARTY_BYTES + 1]; /* and a 0 */
+static u8 party_parts[HALLS][PARTIES];              /* a bit an entry still to come; NO_PARTY: none has */
+#define NO_PARTY 0xff
 static s32 cursor = -1;             /* the list's cursor, as last drawn */
 /* The blob's own scan, village-ghosts.c's too (beacon.h). */
 u8 rf_online_scan[RF_SCAN_ROOM * RF_SCAN_BYTES] __attribute__((aligned(4)));
 static u8 peers[PEER_ROOM * PEER_BYTES] __attribute__((aligned(4)));
-static char heading[2 * (16 + PER_HALL * (3 * NAME_CHARS + 2))];
 
 static u32 same(const u8 *a, const char *b, u32 n) {
   for (u32 k = 0; k < n; k++)
@@ -146,15 +153,37 @@ static void read_roster(const u8 *e) {
   present[hall][slot] |= 1 << half;
 }
 
+/* A party's entry: which of the hall's, which part of it, and how many it has. */
+static u32 is_party(const u8 *e) {
+  const u8 *b = e + RF_SCAN_BSSID;
+  return b[0] == ENTRY && b[5] == ENTRY_END && b[1] < HALLS && (b[2] & 0xf0) == PARTY && (b[2] & 15) < PARTIES &&
+         b[4] && b[4] <= PARTY_PARTS && b[3] < b[4];
+}
+
+static void read_party(const u8 *e) {
+  const u8 *b = e + RF_SCAN_BSSID;
+  const u32 hall = b[1], k = b[2] & 15, part = b[3];
+  u8 *left = &party_parts[hall][k];
+  if (*left == NO_PARTY) {
+    *left = (u8)((1 << b[4]) - 1);
+    for (u32 n = 0; n <= PARTY_BYTES; n++) parties[hall][k][n] = 0;
+  }
+  *left &= (u8)~(1 << part);
+  for (u32 n = 0; n < 8; n++) parties[hall][k][part * 8 + n] = e[RF_SCAN_NAME + n];
+}
+
+static u32 shown_for; /* frames the cursor's hall has been shown: its heading's page */
+
 /*
  * The scan's list: the blob's own call, with room for the roster, read; the
  * game gets the rest in its own buffer, but for the halls nobody's in.
  */
 static void forget(void) {
-  refused = listed = rostered = occupied = 0;
+  refused = listed = rostered = occupied = shown_for = 0;
   for (u32 h = 0; h < HALLS; h++) {
     count[h] = 0;
     for (u32 s = 0; s < PER_HALL; s++) present[h][s] = 0;
+    for (u32 k = 0; k < PARTIES; k++) party_parts[h][k] = NO_PARTY;
   }
 }
 
@@ -185,6 +214,8 @@ static void scanned(struct rf_menu *call) {
       listed_hunters = b[5];
     } else if (is_roster(e)) {
       read_roster(e);
+    } else if (is_party(e)) {
+      read_party(e);
     }
   }
   /* A hunter counts with both halves of the name; the counts only if every one the header says came. */
@@ -201,7 +232,7 @@ static void scanned(struct rf_menu *call) {
   for (s32 k = 0; k < n && (kept + 1) * RF_SCAN_BYTES <= room; k++) {
     const u8 *e = rf_online_scan + k * RF_SCAN_BYTES;
     const s32 hall = hall_of(e + RF_SCAN_NAME);
-    if (hall < 0 && (is_header(e) || is_roster(e))) continue;
+    if (hall < 0 && (is_header(e) || is_roster(e) || is_party(e))) continue;
     if (hall >= 0 && rostered && !(occupied >> hall & 1)) continue;
     u8 *to = entries + kept * RF_SCAN_BYTES;
     for (u32 b = 0; b < RF_SCAN_BYTES; b++) to[b] = e[b];
@@ -283,28 +314,126 @@ static char *put_text(char *out, const char *text) {
   return out;
 }
 
-/* One line of the heading: `label` and the names of the hall's hunters out (or not) on a quest. */
-static char *put_line(char *out, u32 hall, u32 out_on_quest, const char *label) {
-  u32 any = 0;
-  for (u32 s = 0; s < PER_HALL; s++) {
-    if (present[hall][s] != 3 || (states[hall][s] == ON_A_QUEST) != out_on_quest) continue;
-    if (!any) {
-      if (out != heading) *out++ = '\n';
-      out = put_text(out, label);
-    } else {
-      out = put_text(out, ", ");
-    }
-    any = 1;
-    out = names[hall][s][0] ? put_name(out, names[hall][s]) : put_text(out, "?");
+/*
+ * The heading's place takes LINES lines of LINE columns. What there is to say
+ * of a hall comes in parts, each from a new line and wrapped between its
+ * names. More than LINES lines are pages, turned every PAGE_FRAMES; a part
+ * that fits on one page isn't split over two.
+ */
+#define LINES 2
+#define LINE 46
+#define MAX_LINES 16
+#define PAGE_FRAMES 90 /* 3 s */
+static char said[MAX_LINES * (3 * LINE + 1)]; /* the lines, each up to a 0 */
+static struct {
+  const char *text;
+  u8 page;
+} lines[MAX_LINES];
+static char heading[LINES * (3 * LINE + 1)]; /* the page shown */
+static u32 line_count, page, page_lines; /* the last line's page, and the lines on it */
+
+/* Columns a text takes: one past the Latin, Greek and Cyrillic letters is two. */
+static u32 columns(const char *text, const char *end) {
+  u32 n = 0;
+  for (; text < end; text++) {
+    const u8 c = (u8)*text;
+    n += c >= 0xe0 ? 2 : (c & 0xc0) != 0x80;
   }
+  return n;
+}
+
+/* The lines from `from` on are a part: onto the page if they fit, or a new one. */
+static void lay_out(u32 from) {
+  const u32 n = line_count - from;
+  if (page_lines + n > LINES && page_lines && n <= LINES) page++, page_lines = 0;
+  for (u32 k = from; k < line_count; k++) {
+    if (page_lines == LINES) page++, page_lines = 0;
+    lines[k].page = (u8)page;
+    page_lines++;
+  }
+}
+
+/*
+ * A part, written at `out`: `label`, then the names of the hall's hunters in
+ * `who`, a bit a place. Returns where the next goes.
+ */
+static char *put_part(char *out, const char *label, u32 hall, u32 who) {
+  const u32 from = line_count;
+  if (from == MAX_LINES) return out;
+  char *line = out;
+  lines[line_count++].text = line;
+  out = put_text(out, label);
+  if (out > line && out[-1] == ' ') out--; /* a name puts its own, or a new line, there */
+  for (u32 s = 0; s < PER_HALL; s++) {
+    if (!(who >> s & 1)) continue;
+    who &= ~(1u << s);
+    char *name = out + 1; /* after a space, or the 0 of the line before */
+    char *end = names[hall][s][0] ? put_name(name, names[hall][s]) : put_text(name, "?");
+    if (who) *end++ = ',';
+    if (columns(line, out) + 1 + columns(name, end) > LINE && line_count < MAX_LINES) {
+      *out = 0;
+      lines[line_count++].text = line = name;
+    } else {
+      *out = ' ';
+    }
+    out = end;
+  }
+  *out++ = 0;
+  lay_out(from);
   return out;
 }
 
-/* The list's heading for the hall under the cursor: who's in, and who's out on a quest. */
+static char *put_minutes(char *out, u32 minutes) {
+  if (minutes >= 100) *out++ = (char)('0' + minutes / 100);
+  if (minutes >= 10) *out++ = (char)('0' + minutes / 10 % 10);
+  *out++ = (char)('0' + minutes % 10);
+  return put_text(out, " min");
+}
+
+/*
+ * The list's heading for the hall under the cursor: who's in, then each party
+ * out on a quest, "Reckless Bulldrome Hunter (12 min): Ana, Ben", and whoever's
+ * out that the server says no more of (an older one, or one with no room for it).
+ */
 static const char *hall_heading(void) {
+  static s32 was = -1;
+  if (was != cursor) shown_for = 0;
+  was = cursor;
   if (!rostered || cursor < 0 || cursor >= HALLS || !count[cursor]) return 0;
-  char *out = put_line(heading, (u32)cursor, 0, "In the hall: ");
-  out = put_line(out, (u32)cursor, 1, "On a quest: ");
+  const u32 hall = (u32)cursor;
+  u32 in = 0, away = 0;
+  for (u32 s = 0; s < PER_HALL; s++) {
+    if (present[hall][s] != 3) continue;
+    if (states[hall][s] == ON_A_QUEST) away |= 1u << s;
+    else in |= 1u << s;
+  }
+  line_count = page = page_lines = 0;
+  char *out = said;
+  if (in) out = put_part(out, "In the hall: ", hall, in);
+  for (u32 k = 0; k < PARTIES; k++) {
+    const u8 *party = parties[hall][k];
+    const u32 who = party[0] & away;
+    if (party_parts[hall][k] || !who) continue;
+    away &= ~who;
+    static char label[96]; /* either text at its longest (src/locale-limits.ts), 3 bytes a column */
+    char *end = put_text(label, party[2] ? (const char *)party + 2 : "On a quest");
+    end = put_text(put_minutes(put_text(end, " ("), party[1]), "):");
+    *end = 0;
+    out = put_part(out, label, hall, who);
+  }
+  if (away) put_part(out, "On a quest: ", hall, away);
+
+  const u32 now = shown_for++ / PAGE_FRAMES % (page + 1);
+  out = heading;
+  for (u32 k = 0; k < line_count; k++) {
+    if (lines[k].page != now) continue;
+    if (out != heading) *out++ = '\n';
+    /* The game prints each line as a format: a % of a name's or a quest's is written twice. */
+    for (const char *text = lines[k].text; *text; text++) {
+      if (*text == '%') *out++ = '%';
+      *out++ = *text;
+    }
+  }
   *out = 0;
   return heading;
 }

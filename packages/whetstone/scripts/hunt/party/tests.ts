@@ -10,6 +10,8 @@ import { CHARACTER, HIDE_HELMET, HUNTER_ID, LOOK_WORN, ownUnit, unitOf } from ".
 import type { DealtPact, Item, Member, Pact } from "./member.js";
 import type { Party } from "./party.js";
 import { crowd, rejoin, slowJoin } from "./crowd.js";
+import { hallQuests } from "./hall-quests.js";
+import { questBoard } from "./quest-board.js";
 import { joinRace } from "./races.js";
 
 /** With `among`, only those are to be in the hall, and in each other's games. */
@@ -20,6 +22,8 @@ export interface PartyTest {
   what: string;
   /** Hunters the test needs; 4 when left out. */
   hunters?: number;
+  /** The server hands out an Event Quest (event-quest.ts), so there's one to post whatever the save has. */
+  eventQuest?: boolean;
   /** `check` waits for the games to agree, and notes what's wrong under `when`. */
   run(party: Party, check: Check, seed: number): Promise<void>;
 }
@@ -1039,6 +1043,8 @@ export const TESTS = [
   slowJoin,
   joinRace,
   gestures,
+  questBoard,
+  hallQuests,
   newGestures,
   unknownGesture,
   awayHunters,

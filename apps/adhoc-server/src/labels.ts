@@ -72,9 +72,12 @@ const CLASSES = [
 ];
 const RANGED = new Set(["Heavy Bowgun", "Light Bowgun", "Bow"]);
 
+/** A quest of the game's by its number, if it's one: in English, as all of Whetstone's text is. */
+export const questName = (id: number): string | undefined => LABELS.quest[id];
+
 /** A quest: its number, and its name if the disc has it (not an event quest the server gave). */
 export function questLabel(id: number): string {
-  const name = LABELS.quest[id];
+  const name = questName(id);
   return name ? `${id} "${name}"` : String(id);
 }
 

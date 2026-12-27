@@ -85,7 +85,9 @@
         "This isn't Whetstone's ad hoc server.\nClose the game. In PPSSPP's or the\ngame's Networking set adhoc.vallode.com\nand packet relay to Yes.",
         "● Hunters inside",
         "In the hall: ",
-        "On a quest: "
+        "On a quest",
+        "On a quest: ",
+        " min"
       ],
       "helmet.o": [
         "Hide helmet",

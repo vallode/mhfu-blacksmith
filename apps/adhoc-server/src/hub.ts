@@ -111,6 +111,7 @@ import { MARKS_ASK_GAP_MS, askedMacs, isMarksAsk, macHex, type Marks } from "./m
 import { EVENTS_PER_SECOND, isEventsPacket, type EventQuests } from "./events.js";
 import { isReleaseAsk, type Releases } from "./releases.js";
 import { isPact, readPact, type Pacts } from "./pacts.js";
+import { questName } from "./labels.js";
 import { isQuestPacket, type QuestLog } from "./quest-log.js";
 import { isSoul, readSoul, type Souls } from "./souls.js";
 import { PINGS_PER_SECOND, isPing, pingsPacket, readPing, toldNow, type Told } from "./signal.js";
@@ -123,6 +124,17 @@ import { bridgedPort, gamePort, offsetOf, relayPort } from "./ports.js";
  * every hunter in the vote.
  */
 export const PACTS_PER_SECOND = 10;
+/**
+ * Changes of a hunter's name, state and quest in a hall, and of its ghost's identity, taken a
+ * second: a game makes one every few seconds. Each is told to every linked server, and kept for it until it has it. Past it a
+ * packet is dropped; the game says its state again.
+ */
+export const HALL_NEWS_PER_SECOND = 10;
+/**
+ * A party's hunters leave within this of the one before: their games load the quest at once. A
+ * taker back from one can't have the next loading as soon.
+ */
+const LEFT_TOGETHER_MS = 30_000;
 /** SOULs a player may send a second: a disc sends at most ten. */
 export const SOULS_PER_SECOND = 15;
 /**
@@ -142,6 +154,7 @@ import {
   HALLS,
   HALL_PORT,
   type RosterHunter,
+  type RosterParty,
   hallGroup,
   hallOf,
   isTraining,
@@ -149,6 +162,8 @@ import {
   nicknameName,
   readHallPacket,
   readsRoster,
+  partyEntries,
+  partyRoom,
   rosterEntries,
   rosterName,
 } from "./hall.js";
@@ -160,6 +175,7 @@ import {
   PTP,
   type PeerHunter,
   type PeerMessage,
+  type QuestOn,
   decodeFrame,
   encodeFrame,
 } from "./peer-wire.js";
@@ -603,6 +619,13 @@ class Conn {
   hallTaker?: string;
   /** When its hunter last went out on a quest (hub clock), by its hall packets. */
   outAt?: number;
+  /** What the linked servers were last told of its ghost (heard): its version, and which identity. */
+  ghostTold?: { version: 1 | 2; gen: number };
+  /** The quest it's out on, as it was called when it left (partiesOut). */
+  quest?: QuestOn;
+  /** The second what's new of its hunter is counted in, and how much (HALL_NEWS_PER_SECOND). */
+  hallSecond?: number;
+  hallNews?: number;
   /** Since then, its game's current run of places, and when that showed it's in the quest (PLACES_MS). */
   places?: { from: number; to: number };
   huntingAt?: number;
@@ -1103,7 +1126,9 @@ export class Hub {
   private scan(conn: Conn): void {
     conn.scanOwed = false;
     const game = gameKey(conn.product!);
-    const roster = readsRoster(conn.product!);
+    const roster = readsRoster(conn.product!) ? this.roster(game) : undefined;
+    // First, so last on the disc's list: what its buffer has no room for is these.
+    for (const [name, bssid] of roster?.parties ?? []) this.queue(conn, scanPacket(name, bssid));
     for (const group of this.groups.values()) {
       if (group.game === game && !(roster && group.hall >= 0))
         this.queue(conn, scanPacket(group.name, group.bssid));
@@ -1114,7 +1139,7 @@ export class Hub {
     const village = `${game}/${LINK_GROUP}`;
     if (WHETSTONE_PRODUCT.test(conn.product!) && !this.groups.has(village))
       this.queue(conn, scanPacket(new TextEncoder().encode(LINK_GROUP), groupBssid(village)));
-    if (roster) this.roster(conn, game);
+    for (const [name, bssid] of roster?.halls ?? []) this.queue(conn, scanPacket(name, bssid));
     // Last, so it's first in the scan's list: PPSSPP puts each new group in front.
     if (WHETSTONE_PRODUCT.test(conn.product!))
       this.queue(conn, scanPacket(new TextEncoder().encode(BEACON), BEACON_BSSID));
@@ -1356,11 +1381,12 @@ export class Hub {
 
   /**
    * A scan's hall roster (hall.ts): every hall, as if each was there, and who
-   * is in each. PPSSPP lists each new group in front, so the disc reads them
-   * in any order.
+   * is in each; and what the parties out are on. PPSSPP lists each new group
+   * in front, so the disc reads them in any order.
    */
-  private roster(conn: Conn, game: string): void {
+  private roster(game: string): Record<"halls" | "parties", [Uint8Array, Uint8Array][]> {
     const halls: RosterHunter[][] = Array.from({ length: HALLS }, () => []);
+    const parties: RosterParty[][] = [];
     const groups: (Group | undefined)[] = [];
     for (let hall = 0; hall < HALLS; hall++) {
       const group = this.groups.get(`${game}/${hallGroup(hall)}`);
@@ -1371,17 +1397,82 @@ export class Hub {
           state: member.hallState,
         });
       }
+      parties.push(this.partiesOut([...(group?.members ?? [])]));
     }
+    const roster = rosterEntries(halls);
+    // A hall the roster has no room for has nobody the disc could name.
+    const listed = new Set(roster.map(([, bssid]) => bssid[1]));
+    const others = [...this.groups.values()].filter(
+      (g) => g.game === game && g.hall < 0 && g.text !== LINK_GROUP,
+    );
     // The halls, then the roster, its header last: PPSSPP puts each new group
-    // in front, so if the disc's buffer is short it loses the other groups
-    // (queued before these) first.
-    for (let hall = 0; hall < HALLS; hall++) {
+    // in front, so if the disc's buffer is short it loses the parties first,
+    // then the other groups (both queued before these).
+    const every = groups.map((group, hall): [Uint8Array, Uint8Array] => {
       const text = hallGroup(hall);
-      const group = groups[hall];
-      const name = group?.name ?? new TextEncoder().encode(text);
-      this.queue(conn, scanPacket(name, group?.bssid ?? groupBssid(`${game}/${text}`)));
+      return [
+        group?.name ?? new TextEncoder().encode(text),
+        group?.bssid ?? groupBssid(`${game}/${text}`),
+      ];
+    });
+    return {
+      halls: [...every, ...roster],
+      parties: partyEntries(
+        parties.map((out, hall) => (listed.has(hall) ? out : [])),
+        partyRoom(roster.length, others.length),
+      ),
+    };
+  }
+
+  /**
+   * A hall's hunters out on a quest, those of one taker who left together, longest out first:
+   * which one, and for how long. A taker may be back early and out again with others while the
+   * first ones still hunt.
+   */
+  private partiesOut(members: Conn[]): RosterParty[] {
+    const parties: { taker: string; from: number; last: number; hunters: number[] }[] = [];
+    const out = members.flatMap(({ hallState, hallTaker: taker, outAt }, slot) =>
+      hallState === OUT && taker && taker !== NOBODY && outAt !== undefined
+        ? [{ taker, outAt, slot }]
+        : [],
+    );
+    for (const { taker, outAt, slot } of out.sort((a, b) => a.outAt - b.outAt)) {
+      const party = parties.find((p) => p.taker === taker && outAt - p.last < LEFT_TOGETHER_MS);
+      if (party) {
+        party.hunters.push(slot);
+        party.last = outAt;
+      } else parties.push({ taker, from: outAt, last: outAt, hunters: [slot] });
     }
-    for (const [name, bssid] of rosterEntries(halls)) this.queue(conn, scanPacket(name, bssid));
+    return parties
+      .map(({ from, hunters }) => {
+        const quest = hunters.map((slot) => members[slot].quest).find((on) => on !== undefined);
+        const name = quest === undefined ? "" : (quest.name ?? questName(quest.id) ?? "");
+        return { hunters, minutes: Math.floor((this.now() - from) / 60_000), quest: name };
+      })
+      .sort((a, b) => b.minutes - a.minutes);
+  }
+
+  /** The quest a player's PACT names, for the hall's roster: read at its own server, which tells the rest. */
+  private onQuest(conn: Conn, payload: Uint8Array): void {
+    const owner = this.users.get(conn.mac!);
+    const ask = readPact(payload);
+    if (!owner?.group || owner.group.hall < 0 || !ask || owner.quest?.id === ask.quest) return;
+    if (!speaksFor(conn, owner) || this.tooMuchNews(owner)) return;
+    owner.quest = { id: ask.quest, name: this.options.events?.nameOf(ask.quest) };
+    this.tell({ t: "hall", ...this.loginRef(owner), quest: owner.quest });
+  }
+
+  /**
+   * Counts one more thing new of a login's hunter, or of a socket that doesn't speak for its
+   * MAC's login; whether it's past HALL_NEWS_PER_SECOND.
+   */
+  private tooMuchNews(conn: Conn): boolean {
+    const second = Math.floor(this.now() / 1000);
+    if (conn.hallSecond !== second) {
+      conn.hallSecond = second;
+      conn.hallNews = 0;
+    }
+    return ++conn.hallNews! > HALL_NEWS_PER_SECOND;
   }
 
   /** What a hall packet from a player's PDP socket says of its hunter. */
@@ -1389,9 +1480,11 @@ export class Hub {
     const news = readHallPacket(payload);
     if (!news) return;
     if ("name" in news) {
-      if (!sameBytes(conn.hallName, news.name))
-        this.tell({ t: "hall", ...this.loginRef(conn), name: news.name });
+      if (sameBytes(conn.hallName, news.name)) return;
+      if (this.tooMuchNews(conn)) return;
+      this.tell({ t: "hall", ...this.loginRef(conn), name: news.name });
     } else if (news.state !== conn.hallState || news.taker !== conn.hallTaker) {
+      if (this.tooMuchNews(conn)) return;
       this.tell({ t: "hall", ...this.loginRef(conn), state: news.state, taker: news.taker });
     }
     this.inHall(conn, news);
@@ -1407,6 +1500,7 @@ export class Hub {
       if (news.state !== conn.hallState) {
         conn.places = undefined;
         conn.huntingAt = undefined;
+        if (news.state < AT_GATE) conn.quest = undefined;
       }
       conn.hallState = news.state;
       conn.hallTaker = news.taker;
@@ -1433,9 +1527,11 @@ export class Hub {
     if (group.hall >= 0 && this.users.get(conn.mac!) === conn && !cutOff)
       this.options.quests?.end(conn.mac!);
     conn.group = undefined;
+    // Out on a quest too: one whose connection drops doesn't come back to its hall or its quest.
     conn.hallState = 0;
     conn.hallTaker = undefined;
     conn.outAt = undefined;
+    conn.quest = undefined;
     conn.places = undefined;
     conn.huntingAt = undefined;
     conn.pactSocket = undefined;
@@ -1745,6 +1841,7 @@ export class Hub {
         const hall = (owner ?? this.users.get(conn.mac!))?.group?.hall ?? -1;
         if (hall >= 0 && gamePort(dport, this.offsets.get(conn.macNum) ?? 0) === HALL_PORT)
           continue;
+        if (isPact(payload)) this.onQuest(conn, payload);
         // A ping is of this server; the rest is the home's.
         if (isPing(payload)) this.ping(conn, dport, payload);
         else if (this.isHome) this.toBeacon(conn, dport, payload);
@@ -1805,7 +1902,6 @@ export class Hub {
 
   /** What a PDP socket's ghost packet says of it: its version, place and identity. */
   private heard(conn: Conn, payload: Uint8Array, kind: Kind, ghost: Ghost | undefined): void {
-    const { version } = conn;
     conn.version = kind === V1 ? 1 : 2;
     if (ghost) {
       const was = away(conn);
@@ -1822,25 +1918,27 @@ export class Hub {
       // For another server's, that server says.
       const owner = conn.server === undefined ? this.users.get(conn.mac!) : undefined;
       const name = owner && speaksFor(conn, owner) && rosterName(ghostName(payload, kind));
-      if (name) {
-        if (!sameBytes(owner.hallName, name))
-          this.tell({ t: "hall", ...this.loginRef(owner), name });
+      if (name && !sameBytes(owner.hallName, name) && !this.tooMuchNews(owner)) {
+        this.tell({ t: "hall", ...this.loginRef(owner), name });
         owner.hallName = name;
       }
     }
-    const { identityGen: gen } = conn;
     if (kind === V1) {
       if (!conn.identity || !sameV1Name(payload, conn.identity))
         this.identify(conn, v1ToIdentity(payload));
     } else if (kind === IDENTITY) this.identify(conn, payload);
     // Every server is told, not only those with a player to send it to now.
-    if (conn.server === undefined && (conn.version !== version || conn.identityGen !== gen))
-      this.tell({
-        t: "ghost",
-        id: conn.id,
-        version: conn.version,
-        identity: conn.identityGen === gen ? undefined : conn.identity,
-      });
+    const { version, identity, identityGen: gen, ghostTold } = conn;
+    if (conn.server !== undefined || (ghostTold?.version === version && ghostTold.gen === gen))
+      return;
+    // Too much: the next packet tells of this one's as well.
+    const login = this.users.get(conn.mac!);
+    if (this.tooMuchNews(login && speaksFor(conn, login) ? login : conn)) return;
+    this.tell({
+      t: "ghost",
+      ...{ id: conn.id, version, identity: ghostTold?.gen === gen ? undefined : identity },
+    });
+    conn.ghostTold = { version, gen };
   }
 
   /** A PDP socket's identity, a new one if it's not the one it had. */
@@ -2791,7 +2889,7 @@ export class Hub {
       // For how long, too: a party long in its quest isn't one just leaving for it (heldUp).
       const ago = (at?: number) => (at === undefined ? undefined : this.now() - at);
       const [ref, outFor] = [this.loginRef(conn), ago(conn.outAt)];
-      say({ t: "hall", ...ref, state, taker, outFor });
+      say({ t: "hall", ...ref, state, taker, outFor, quest: conn.quest });
       if (conn.huntingAt !== undefined) say({ t: "hunting", ...ref, for: ago(conn.huntingAt) });
     }
     for (const conn of this.conns.values())
@@ -2912,10 +3010,18 @@ export class Hub {
       }
       case "hall": {
         const conn = this.loginAt(message);
-        const { name, state, taker, outFor } = message;
+        const { name, state, taker, outFor, quest } = message;
         if (conn && name) this.inHall(conn, { name });
+        if (conn?.group && state !== undefined && taker) this.inHall(conn, { state, taker });
+        // After the state, which may be the one that forgets the last quest.
+        if (conn?.group && quest) {
+          // The ID alone, from its server, may come after the name the home gave it.
+          const name = quest.name ?? (conn.quest?.id === quest.id ? conn.quest.name : undefined);
+          conn.quest = { id: quest.id, name: name ?? this.options.events?.nameOf(quest.id) };
+          if (!name && conn.quest.name)
+            this.tell({ t: "hall", ...this.loginRef(conn), quest: conn.quest });
+        }
         if (!conn?.group || state === undefined || !taker) return;
-        this.inHall(conn, { state, taker });
         if (outFor !== undefined) conn.outAt = this.now() - outFor;
         return;
       }

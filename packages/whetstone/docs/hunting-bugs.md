@@ -88,6 +88,8 @@ menus:
     pnpm --filter whetstone hunt party hall-smithy
     pnpm --filter whetstone hunt party crowd --seed 1
     pnpm --filter whetstone hunt party rejoin
+    pnpm --filter whetstone hunt party quest-board --servers 2 --apart 174
+    pnpm --filter whetstone hunt party hall-quests
     pnpm --filter whetstone hunt party layered-armor --whetstone <folder>
 
 A test takes about four minutes. After each part it checks that all four games
@@ -123,6 +125,13 @@ with an even seed, the host's, by a proxy between the games and the server
 (`party/weather.ts`). After 45 s of it every game must still show the others
 where they stand; then the quest ends with that hunter quiet, and the rest must
 be home within 60 s.
+
+`quest-board` times the Quest Board: how long a guest waits from picking a
+posted quest until the board asks whether to join, for one of the Guild's
+quests and for an Event Quest: the save's first, or the one the test's own
+server hands out (`party/event-quest.ts`). With `--whetstone` it times another checkout the
+same way. `hall-quests` sends two hunters out on a quest, and a third reads
+which one and for how long off the list of halls.
 
 `--servers 2 --apart 174` spreads the hunters of any test over linked ad hoc
 servers (`apps/adhoc-server`'s README, "Linked servers"), in turn, with that
