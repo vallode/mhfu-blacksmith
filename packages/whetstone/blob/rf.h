@@ -526,6 +526,11 @@ __attribute__((weak)) u32 rf_light_sensitivity_on(void);
 /* frames60.c: whether 60 FPS is on, and the GE draws each of the game's lists twice. */
 __attribute__((weak)) u32 rf_frames60_on(void);
 /*
+ * frames60.c: called as a feature puts the camera or its actors somewhere else in one go, before
+ * anything is drawn there, so nothing is drawn halfway. For a cut too near to tell from a movement.
+ */
+__attribute__((weak)) void rf_frames60_cut(void);
+/*
  * hall-rebuild.c, when it's in the blob (weak: 0 otherwise): the files of the hall's second
  * hunter, noted before a call of the game's that may free them, and given back after.
  */
