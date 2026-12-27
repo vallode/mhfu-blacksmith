@@ -197,3 +197,24 @@ test("handleApi /marks: the account's marks and the one shown; `show` picks one 
   for (const show of [-1, 1.5, 256, "1", null])
     assert.equal(ask({ show }).status, 400, JSON.stringify(show));
 });
+
+test("handleApi /marks: `playtester` gives Early Tester past the cutoff, linked or not, for good", () => {
+  const { store, linker } = makeLinker();
+  const marks = new Marks({ links: store, store, earlyTesterUntil: 0 });
+  const ask = (input: Record<string, unknown>) =>
+    handleApi(linker, "/marks", json(input), undefined, marks).json;
+
+  store.put(row("aa".repeat(16)));
+  const late = { linked: true, marks: [], shown: 0 };
+  assert.deepEqual(ask({ discordId: "42" }), late, "linked after the cutoff");
+  for (const playtester of [false, "true", 1, null])
+    assert.deepEqual(ask({ discordId: "42", playtester }), late, JSON.stringify(playtester));
+
+  const given = { linked: true, marks: [EARLY_TESTER], shown: EARLY_TESTER };
+  assert.deepEqual(ask({ discordId: "42", playtester: true, show: EARLY_TESTER }), {
+    ...given,
+    changed: true,
+  });
+  assert.deepEqual(ask({ discordId: "42" }), given, "kept without the role");
+  assert.deepEqual(ask({ discordId: "43", playtester: true }), { ...given, linked: false });
+});

@@ -122,6 +122,8 @@ export function handleApi(
         !(Number.isInteger(show) && (show as number) >= 0 && (show as number) < 256)
       )
         return { status: 400, json: { error: "show" } };
+      // The bot saw the Playtester role on them: before `show`, which may pick the mark it gives.
+      if (input.playtester === true) marks.playtester(input.discordId);
       const changed = show === undefined ? undefined : marks.show(input.discordId, show as number);
       return {
         status: 200,
