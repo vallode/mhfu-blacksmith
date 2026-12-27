@@ -92,10 +92,15 @@ which in `rf_save_data` is saved with the game. The departure build
 alone and nothing needs replacing: the extension is simply never copied.
 The one place the game empties W is a quest that hands out its own pouch:
 quest start stashes P in S and clears it (0x08869904, when 0x08855410 is
-true), and quest end puts it back. The blob does the same for the extension:
-on the quest's first frame it asks the same function, and if it's true moves
-slots 24 on into a stash of its own and clears them; once the quest's
-overlay is gone it puts them back.
+true), and quest end puts it back (0x0887EB20). A Training School quest does so
+its own way: 0x08855410 is false, the School's menus (`arcade_task` 0x09A6BDF8)
+have stashed P before the quest starts, and its end puts it back by bit 4 of the
+players table's flags, save `+0x6AF14` (0x0887EA88). The blob does the same for
+the extension: on the quest's first frame it makes both tests, and if either is
+true moves slots 24 on into a stash of its own and clears them. It puts them
+back on the game's own call to either restore: the quest's end then asks to
+save with `game_task` still in, and a save without them would lose them. If
+neither call came, it does once the quest's overlay is gone.
 
 **Abandon Quest** gives the pouch back as it was at departure: its ending
 (save `+0x2E` 7) copies the hunter's 24 slots (hunter `+0x568`) to P through

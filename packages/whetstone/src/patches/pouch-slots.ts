@@ -417,6 +417,8 @@ export interface PouchSites {
   header: { call: number; target: number };
   /** The abandoned quest's ending's call that gives the departure's pouch back. */
   restore: { call: number; target: number };
+  /** A quest's end's calls that give the pouch back after a lent one: any quest's, the Training School's. */
+  unlend: { call: number; target: number }[];
 }
 
 const overlayCode = (game: GameData): Code => {
@@ -458,6 +460,15 @@ export function findPouchSites(game: GameData): PouchSites | string {
   if (restore === null || restores.length !== 1) {
     return "this game's pouch restore on Abandon Quest doesn't match";
   }
+  const unlend: PouchSites["unlend"] = [];
+  for (const fn of UNLEND) {
+    const target = leaf(eboot, fn);
+    const calls = target === null ? [] : callsOf(eboot, [target]);
+    if (target === null || calls.length !== 1) {
+      return "this game's pouch restore after a lent one doesn't match";
+    }
+    unlend.push({ call: calls[0]!, target });
+  }
   const handIns = findHandIns(gameTask, taskFound.starts);
   if (typeof handIns === "string") return handIns;
   const taskBounds = [...taskFound.bounds, ...handIns.bounds];
@@ -493,6 +504,7 @@ export function findPouchSites(game: GameData): PouchSites | string {
     combine,
     stashing,
     restore: { call: restores[0]!, target: restore },
+    unlend,
     header: {
       call: pages + (HEADER_AT - PAGE_COUNT_AT) * 4,
       target: jumpTarget(
@@ -508,6 +520,14 @@ export function findPouchSites(game: GameData): PouchSites | string {
  * pouch (`addiu $sp`): the ending of an abandoned quest (EU 0x088741D4).
  */
 const RESTORE = { first: 0x27bd, words: 17, hash: 0x890a7df9 };
+/**
+ * And its copies of the stash back to the save's pouch (`addiu $sp`), as a quest that lent one
+ * ends: any quest's (EU 0x0887EB20) and the Training School's (EU 0x0887EA88).
+ */
+const UNLEND = [
+  { first: 0x27bd, words: 24, hash: 0xaf070336 },
+  { first: 0x27bd, words: 38, hash: 0x532e6ca },
+];
 
 /**
  * The EBOOT's count(save, item), room(save, item) and has_free(save) over P: each
@@ -899,6 +919,8 @@ export function pouchSlots(slots: number): LoaderFeature {
           rf_pouch_stashing: found.stashing,
           rf_pouch_ori: found.ori,
           rf_pouch_restore: found.restore.target,
+          rf_pouch_unlend: found.unlend[0]!.target,
+          rf_pouch_unlend_school: found.unlend[1]!.target,
           rf_pouch_town: townFrame.target,
           rf_pouch_count: shop.count,
           rf_pouch_room_of: shop.room,
@@ -915,6 +937,7 @@ export function pouchSlots(slots: number): LoaderFeature {
         calls: [
           { ...found.header, site: "rf_pouch_header_site" },
           found.restore,
+          ...found.unlend,
           townFrame,
           ...shop.calls.map((c) => ({ ...c, overlay: game.lobbyTask })),
           ...shop.ebootCalls,
