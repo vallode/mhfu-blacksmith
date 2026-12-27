@@ -1,7 +1,7 @@
 /**
  * Second Comrade, a Guild perk of the Felyne island: a hunter can take two
  * Felyne Comrades on a quest. The blob code is `blob/two-comrades.c`, on
- * eleven calls of hook 8, linked with the perks (`perks.ts`); this finds them
+ * thirteen calls of hook 8, linked with the perks (`perks.ts`); this finds them
  * and the game's addresses per disc.
  *
  * What the game does (EU addresses; the other discs' code matches the
@@ -31,13 +31,23 @@
  *   and Fondness into the record. The blob runs that part again for the
  *   second record. The skills the quest's monsters teach are a call before
  *   it (EU 0x08875150, into `game_sub`).
+ * - Comrade Info (START, Reference) is `page(menu, x, y, record, 0)` (EBOOT,
+ *   EU 0x08833290), called by Reference's draw with the first Active record
+ *   coming along, at x 16 and 224 wide. The paw mark on it (EU 0x08833444) is
+ *   at an x of the screen's, not the page's. In town (the players table's
+ *   flags word is 1) it looks the names up by the record; elsewhere it prints
+ *   the save's, the last chosen Comrade's and its coloration's. Both calls
+ *   are hooked, for a second page beside the first.
  */
 import { decodeObjects } from "../blob/link.js";
 import { TWO_COMRADES_OBJECTS } from "../blob/two-comrades-object.js";
 import type { GameData, LoadedOverlay } from "../game/load.js";
 import type { LoaderCall } from "../mods.js";
+import { LIST_DRAW_CODE } from "./bestiary.js";
+import { findTownSites } from "./photo.js";
 import {
   codeSegment,
+  hiLo,
   findUnique,
   jalsTo,
   jumpTarget,
@@ -150,10 +160,26 @@ const HELP_Y_WORD = 0x2410003e;
 const ROSTER_WORD = 0x34219bec;
 const NAME_WORD = 0x3421a210;
 
+/** In Reference's draw, in bytes: its call of the Comrade Info page. */
+const INFO_CALL = 0xec;
+/** The page's size at most, in bytes. */
+const INFO_BYTES = 0x1080;
+/** `addiu $a1, $zero, 0x9A`, the paw mark's x, and from it to the `jal` that draws it. */
+const MARK_X_WORD = 0x2405009a;
+const MARK_CALL = 0xc;
+/** `ori $at, $at, 0xA224`: the save's coloration; the `jal` of town's lookup is before it. */
+const COLOR_WORD = 0x3421a224;
+const COLOR_CALL = -0x10;
+/** From that `jal`: the `lui` and `addiu` of the colorations' message IDs. */
+const COLORS_LUI = -0x18;
+const COLORS_ADDIU = -0x14;
+
 export interface TwoComrades {
   externs: Record<string, number>;
   /** Its calls of hook 8, in `blob/two-comrades.c`'s order. */
   calls: LoaderCall[];
+  /** The town's frame's call, which other features share: the blob knows it by its target. */
+  town: LoaderCall;
 }
 
 interface Code {
@@ -227,9 +253,34 @@ export function findComradeDespawn(game: Pick<GameData, "eboot" | "gameTask">): 
   return pc === null ? null : call(task, pc);
 }
 
+/** Comrade Info's page: its call, its paw mark's, and town's coloration lookup; or null. */
+function findComradeInfo(eboot: Code) {
+  const draw = find(eboot, LIST_DRAW_CODE.map(maskImmediates));
+  if (draw === null || !isJal(at(eboot, draw + INFO_CALL))) return null;
+  const page = jumpTarget(at(eboot, draw + INFO_CALL), draw + INFO_CALL);
+  const { vaddr, size } = eboot.segment;
+  if (page < vaddr || page + INFO_BYTES > vaddr + size) return null;
+  const only = (word: number): number | null => {
+    const found: number[] = [];
+    for (let k = 0; k < INFO_BYTES; k += 4) if (at(eboot, page + k) === word) found.push(page + k);
+    return found.length === 1 ? found[0]! : null;
+  };
+  const [x, color] = [only(MARK_X_WORD), only(COLOR_WORD)];
+  if (x === null || color === null) return null;
+  const [mark, lookup] = [x + MARK_CALL, color + COLOR_CALL];
+  if (!isJal(at(eboot, mark)) || !isJal(at(eboot, lookup))) return null;
+  return {
+    calls: [call(eboot, draw + INFO_CALL), call(eboot, mark)],
+    externs: {
+      rf_comrades_color_text: jumpTarget(at(eboot, lookup), lookup),
+      rf_comrades_colors: hiLo(at(eboot, lookup + COLORS_LUI), at(eboot, lookup + COLORS_ADDIU)),
+    },
+  };
+}
+
 /** The game's calls and addresses on this disc, or why not. */
 export function prepareTwoComrades(
-  game: Pick<GameData, "eboot" | "gameTask" | "gameSub">,
+  game: Pick<GameData, "eboot" | "lobbyTask" | "gameTask" | "gameSub">,
 ): TwoComrades | string {
   const segment = game.eboot && codeSegment(game.eboot);
   if (!game.eboot || !segment) return "the EBOOT wasn't loaded";
@@ -294,6 +345,14 @@ export function prepareTwoComrades(
   }
   const layouts = luiLwAddress(at(sub, draw + form.lui), at(sub, draw + form.load));
 
+  // As the list's windows, part of the perk: every disc's is known, and the blob counts its calls.
+  const info = findComradeInfo(eboot);
+  if (info === null) return "this EBOOT's Comrade Info doesn't match";
+
+  const townSites = findTownSites(game.lobbyTask);
+  if (typeof townSites === "string") return townSites;
+  const town = townSites.calls[0]!;
+
   const calls: LoaderCall[] = [
     { ...call(task, spawn + SPAWN_CALL * 4), site: "rf_comrades_site" },
     call(task, coatCall),
@@ -306,9 +365,11 @@ export function prepareTwoComrades(
     call(sub, drawCall),
     call(sub, draw + form.none),
     call(sub, draw + form.first),
+    ...info.calls,
   ];
   return {
     externs: {
+      rf_game_task: game.gameTask.ovl.loadBase,
       rf_comrades_units: luiLwAddress(
         at(task, spawn + SPAWN_UNITS_LUI * 4),
         at(task, spawn + SPAWN_UNITS_LW * 4),
@@ -317,8 +378,11 @@ export function prepareTwoComrades(
       rf_comrades_name_rows: layouts + NAME_ROWS,
       rf_comrades_list_y: layouts + LIST_Y,
       rf_comrades_help_y: help + HELP_Y,
+      ...info.externs,
+      rf_comrades_town: town.target,
     },
     calls,
+    town,
   };
 }
 

@@ -624,6 +624,7 @@ export function preparePerks(
   // Second Comrade: two Felyne Comrades on a quest. Its code is linked only when found.
   const comrades = prepareTwoComrades({
     eboot: vanillaEboot,
+    lobbyTask,
     gameTask,
     gameSub,
   });
@@ -683,6 +684,7 @@ export function preparePerks(
       callTrack("rf_perks_starter_site", typeof starter === "string" ? [] : starter.calls),
       callTrack("rf_perks_apothecary_site", typeof apothecary === "string" ? [] : apothecary.calls),
       callTrack("rf_comrades_site", typeof comrades === "string" ? [] : comrades.calls),
+      { calls: typeof comrades === "string" ? [] : [comrades.town], share: "address" },
       // felyne-fling.c knows its call by its target.
       { calls: typeof fling === "string" ? [] : fling.calls, share: "address" },
     ],
