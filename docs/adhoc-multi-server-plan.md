@@ -10,11 +10,11 @@ connects to the closest. Hunters on the same server play over it alone, at its
 low ping; when someone from another region joins, only what goes to and from
 them crosses the ocean.
 
-| Step | What                                                        | State               |
-| ---- | ----------------------------------------------------------- | ------------------- |
-| 1    | The link between servers, tested locally                    | built, not deployed |
-| 2    | Singapore, on a test address, with testers from there       | not started         |
-| 3    | The US server, then everyone sent to the closest by the DNS | not started         |
+| Step | What                                                        | State                                           |
+| ---- | ----------------------------------------------------------- | ----------------------------------------------- |
+| 1    | The link between servers, tested locally                    | live since 26 December                          |
+| 2    | Singapore, on a test address, with testers from there       | live and linked since 26 December; testers next |
+| 3    | The US server, then everyone sent to the closest by the DNS | not started                                     |
 
 ## Where the players are
 
@@ -81,11 +81,14 @@ lines that lose packets, and a server deployed over an ocean mid-hunt.
 - With the link between two servers down, their players don't see each other,
   even if a third reaches both. They come back once the link does.
 - The home being down takes what's the home's with it; halls and hunts go on.
-- Server versions have to match: a link between two that speak different
-  versions of it isn't made. A change to the link's format separates the servers
+- The link's version has to match: a link between two that speak different
+  versions of it isn't made. What can be added beside it, as the dashboard's figures were, separates nobody. A change to the link's format separates the servers
   from the first one's deploy to the last one's.
 
-## Step 2: Singapore
+## Step 2: Singapore (live)
+
+Steps 1–5 are done, but for the testers. The home's dashboard shows both servers' figures and the link between them, and
+Discord is told when the link stays down.
 
 1. Rent the server (the user). On 19 December Hetzner's smallest there was
    CPX02, €7.99 a month without VAT, with 0.5 TB of traffic; check the
@@ -99,7 +102,7 @@ lines that lose packets, and a server deployed over an ocean mid-hunt.
 5. The name `sg.adhoc.vallode.com`, and two or three testers from Discord who
    put it in PPSSPP. Everyone else stays on the home, and they all meet.
 6. A few evenings: hunts among themselves, and with players on the home. Watch
-   `/stats`' `peers`, and compare pings.
+   the dashboard, and compare pings.
 
 Going back is removing the address: the testers use the old one again.
 

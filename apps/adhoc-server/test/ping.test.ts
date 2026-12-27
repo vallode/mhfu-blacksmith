@@ -130,7 +130,10 @@ test("averagePing: each player once, by its busiest connection; those ss doesn't
   const at = (address: string, ...ports: number[]) => ({
     peers: ports.map((port) => ({ address, port })),
   });
-  assert.equal(averagePing([at("1.2.3.4", 1, 2), at("5.6.7.8", 3), at("9.9.9.9", 4)], info), 75);
+  assert.deepEqual(averagePing([at("1.2.3.4", 1, 2), at("5.6.7.8", 3), at("9.9.9.9", 4)], info), {
+    ms: 75,
+    players: 2,
+  });
   assert.equal(averagePing([at("9.9.9.9", 4)], info), undefined);
   assert.equal(averagePing([], info), undefined);
 });

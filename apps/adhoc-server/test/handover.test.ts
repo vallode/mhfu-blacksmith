@@ -410,6 +410,8 @@ test("this release goes on from the state of the first of its version", (t) => {
       records: new Records({ dir: recordsDir, held: true }),
       // Sessions with the other servers: test/peer-session.test.ts and test/peers.test.ts.
       peers: undefined,
+      servers: undefined,
+      alerts: undefined,
     }) satisfies Parts;
   if (process.env.WRITE_STATE) {
     const world = new World();
@@ -775,6 +777,20 @@ test(
       await until("datagrams again", () => b.got.length > before + 100);
       assert.deepEqual([await home.status(), await edge.status()], [both, both]);
     }
+    // Each server's figures are at the other, as they were before and with its players' own.
+    type Client = { server?: number; heardAt?: number; bytesIn: number };
+    for (const [server, far] of [
+      [home, "020000000002"],
+      [edge, "020000000001"],
+    ] as const)
+      await until("the other server's figures", async () => {
+        const { clients } = (await server.stats()) as { clients: Record<string, Client> };
+        const c = clients[far]!;
+        return c.server !== undefined && Date.now() - (c.heardAt ?? 0) < 8000 && c.bytesIn > 0;
+      });
+    const kept = readFileSync(join(home.root, "state", "history-1.jsonl"), "utf8");
+    assert.ok(kept.split("\n").every((line) => !line || JSON.parse(line).ownHunters <= 1));
+
     clearInterval(sending);
     await until("all of the PTP connection's", () => ptp.length >= 10 + count * 4);
     const numbers = Array.from({ length: count }, (_, k) => ptp.readUInt32LE(10 + k * 4));

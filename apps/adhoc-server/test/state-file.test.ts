@@ -75,6 +75,8 @@ function server(clock: { now: number }, store = new MemoryStore()) {
     days: undefined,
     latency: undefined,
     records: undefined,
+    servers: undefined,
+    alerts: undefined,
   };
   return { pacts, souls, linker, parts };
 }

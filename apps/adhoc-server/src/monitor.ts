@@ -14,9 +14,14 @@ export const HOUR_MS = 3_600_000;
 /** What the monitor reads each tick: the hub's counts and totals, and the process's. */
 export interface Reading {
   at: number;
+  /** On every linked server. */
   hunters: number;
   village: number;
   halls: number;
+  /** ... and on this one alone. */
+  ownHunters?: number;
+  ownVillage?: number;
+  ownHalls?: number;
   connections: number;
   msgsIn: number;
   bytesIn: number;
@@ -36,14 +41,23 @@ export interface Reading {
   lagMeanMs?: number;
   /** The players' average round trip as last read, in ms; undefined with nobody online, or not known. */
   pingMs?: number;
+  /** How many players it's the average of. */
+  pinged?: number;
 }
 
 export interface Sample {
   at: number;
-  /** Hunters logged in, in Pokke's group, in the Gathering Halls' groups (the most seen, in a minute sample). */
+  /**
+   * Hunters logged in, in Pokke's group, in the Gathering Halls' groups (the most seen, in a
+   * minute sample): on every linked server.
+   */
   hunters: number;
   village: number;
   halls: number;
+  /** ... and on this one alone. Not there in samples from before it was kept. Everything below is this server's. */
+  ownHunters?: number;
+  ownVillage?: number;
+  ownHalls?: number;
   connections: number;
   /** Per second, over the sample's span. */
   msgsIn: number;
@@ -61,16 +75,15 @@ export interface Sample {
   lagMean?: number;
   /** The players' average round trip, in ms, when known. Only in one-second samples: a fold leaves it out. */
   ping?: number;
+  /** How many players that's the average of. */
+  pinged?: number;
   /** Caught errors (Hub.failed), logins and logouts in the span. */
   errors: number;
   logins: number;
   logouts: number;
 }
 
-export interface MonitorOptions {
-  read: () => Reading;
-  /** Default 1000. */
-  everyMs?: number;
+export interface SamplesOptions {
   /** One-second samples kept (default 600: ten minutes). */
   recentLength?: number;
   /** Minute samples kept (default 1440: a day). */
@@ -81,6 +94,12 @@ export interface MonitorOptions {
   seed?: Sample[];
   /** Called with each minute sample as it's folded. */
   onMinute?: (sample: Sample) => void;
+}
+
+export interface MonitorOptions extends SamplesOptions {
+  read: () => Reading;
+  /** Default 1000. */
+  everyMs?: number;
   setInterval?: (fn: () => void, ms: number) => unknown;
   clearInterval?: (handle: unknown) => void;
 }
@@ -101,28 +120,31 @@ class Ring {
   }
 }
 
-/** What Monitor.handOver gives. */
-export interface MonitorState {
+/** What Samples.handOver gives. */
+export interface SamplesState {
   recent: Sample[];
   minutes: Sample[];
   hours: Sample[];
   minute: Sample[];
+}
+
+/** What Monitor.handOver gives. */
+export interface MonitorState extends SamplesState {
   last?: Reading;
 }
 
-export class Monitor {
+/** A server's samples, folded as they come: this one's (Monitor), or another's (servers.ts). */
+export class Samples {
   readonly recent: Ring;
   readonly minutes: Ring;
   readonly hours: Ring;
-  private last?: Reading;
   /** One-second samples since the last minute sample. */
   private minute: Sample[] = [];
-  private handle: unknown;
-  private listeners = new Set<(sample: Sample) => void>();
-  private readonly options: MonitorOptions;
+  private newest = -Infinity;
+  private readonly onMinute?: (sample: Sample) => void;
 
-  constructor(options: MonitorOptions) {
-    this.options = options;
+  constructor(options: SamplesOptions) {
+    this.onMinute = options.onMinute;
     this.recent = new Ring(options.recentLength ?? 600);
     this.minutes = new Ring(options.minutesLength ?? 1440);
     this.hours = new Ring(options.hoursLength ?? 720);
@@ -143,21 +165,6 @@ export class Monitor {
     for (const minute of seed.slice(-(options.minutesLength ?? 1440))) this.minutes.push(minute);
   }
 
-  start(): void {
-    // After takeOver, the first sample spans the handover.
-    this.last ??= this.options.read();
-    const every = this.options.everyMs ?? 1000;
-    const set = this.options.setInterval ?? ((fn, ms) => setInterval(fn, ms).unref());
-    this.handle = set(() => this.tick(), every);
-  }
-
-  stop(): void {
-    const clear =
-      this.options.clearInterval ?? ((h) => clearInterval(h as ReturnType<typeof setInterval>));
-    if (this.handle !== undefined) clear(this.handle);
-    this.handle = undefined;
-  }
-
   /**
    * Folds the minute under way, as far as it has got, and hands it on as if it
    * had ended: called on shutdown, so a restart loses none of it. A process
@@ -173,15 +180,82 @@ export class Monitor {
    * The samples, the minute under way too, for the process that takes over (handover.ts);
    * `takeOver`, before `start`, goes on from them.
    */
-  handOver(): MonitorState {
-    return { ...this.history(), minute: this.minute, last: this.last };
+  handOver(): SamplesState {
+    return { ...this.history(), minute: this.minute };
   }
 
-  takeOver(state: MonitorState): void {
+  takeOver(state: SamplesState): void {
     this.recent.set(state.recent);
     this.minutes.set(state.minutes);
     this.hours.set(state.hours);
     this.minute = state.minute;
+    this.newest = state.recent.at(-1)?.at ?? -Infinity;
+  }
+
+  /** Takes the next sample; false if it's no newer than the last. */
+  add(sample: Sample): boolean {
+    if (sample.at < this.newest) return false;
+    this.newest = sample.at;
+    this.recent.push(sample);
+    this.minute.push(sample);
+    if (Math.floor(sample.at / MINUTE_MS) !== Math.floor(this.minute[0]!.at / MINUTE_MS)) {
+      // The sample that crosses into a new minute starts the next one.
+      const done = this.minute.slice(0, -1);
+      this.minute = [sample];
+      if (done.length) this.addMinute(fold(done));
+    }
+    return true;
+  }
+
+  private addMinute(minute: Sample): void {
+    const minutes = this.minutes.list();
+    const previous = minutes[minutes.length - 1];
+    if (previous && minute.at <= previous.at) return;
+    if (previous && Math.floor(minute.at / HOUR_MS) !== Math.floor(previous.at / HOUR_MS)) {
+      const hour = Math.floor(previous.at / HOUR_MS);
+      const done = minutes.filter((m) => Math.floor(m.at / HOUR_MS) === hour);
+      this.hours.push(fold(done, HOUR_MS));
+    }
+    this.minutes.push(minute);
+    this.onMinute?.(minute);
+  }
+
+  history() {
+    return { recent: this.recent.list(), minutes: this.minutes.list(), hours: this.hours.list() };
+  }
+}
+
+/** Samples this server as it runs. */
+export class Monitor extends Samples {
+  private last?: Reading;
+  private handle: unknown;
+  private listeners = new Set<(sample: Sample) => void>();
+
+  constructor(private readonly options: MonitorOptions) {
+    super(options);
+  }
+
+  start(): void {
+    // After takeOver, the first sample spans the handover.
+    this.last ??= this.options.read();
+    const every = this.options.everyMs ?? 1000;
+    const set = this.options.setInterval ?? ((fn, ms) => setInterval(fn, ms).unref());
+    this.handle = set(() => this.tick(), every);
+  }
+
+  stop(): void {
+    const clear =
+      this.options.clearInterval ?? ((h) => clearInterval(h as ReturnType<typeof setInterval>));
+    if (this.handle !== undefined) clear(this.handle);
+    this.handle = undefined;
+  }
+
+  override handOver(): MonitorState {
+    return { ...super.handOver(), last: this.last };
+  }
+
+  override takeOver(state: MonitorState): void {
+    super.takeOver(state);
     this.last = state.last;
   }
 
@@ -208,6 +282,9 @@ export class Monitor {
       hunters: now.hunters,
       village: now.village,
       halls: now.halls,
+      ...(now.ownHunters === undefined
+        ? {}
+        : { ownHunters: now.ownHunters, ownVillage: now.ownVillage, ownHalls: now.ownHalls }),
       connections: now.connections,
       msgsIn: rate(last.msgsIn, now.msgsIn),
       bytesIn: rate(last.bytesIn, now.bytesIn),
@@ -218,40 +295,20 @@ export class Monitor {
       rss: now.rss,
       lag: now.lagMs ?? 0,
       ...(now.lagMeanMs === undefined ? {} : { lagMean: now.lagMeanMs }),
-      ...(now.pingMs === undefined ? {} : { ping: now.pingMs }),
+      ...(now.pingMs === undefined ? {} : { ping: now.pingMs, pinged: now.pinged }),
       errors: since("errors"),
       logins: since("logins"),
       logouts: since("logouts"),
     };
-    this.recent.push(sample);
-    this.minute.push(sample);
-    if (Math.floor(sample.at / MINUTE_MS) !== Math.floor(this.minute[0]!.at / MINUTE_MS)) {
-      // The sample that crosses into a new minute starts the next one.
-      const done = this.minute.slice(0, -1);
-      this.minute = [sample];
-      if (done.length) this.addMinute(fold(done));
-    }
+    this.add(sample);
     for (const fn of this.listeners) fn(sample);
     return sample;
   }
-
-  private addMinute(minute: Sample): void {
-    const minutes = this.minutes.list();
-    const previous = minutes[minutes.length - 1];
-    if (previous && minute.at <= previous.at) return;
-    if (previous && Math.floor(minute.at / HOUR_MS) !== Math.floor(previous.at / HOUR_MS)) {
-      const hour = Math.floor(previous.at / HOUR_MS);
-      const done = minutes.filter((m) => Math.floor(m.at / HOUR_MS) === hour);
-      this.hours.push(fold(done, HOUR_MS));
-    }
-    this.minutes.push(minute);
-    this.options.onMinute?.(minute);
-  }
-
-  history() {
-    return { recent: this.recent.list(), minutes: this.minutes.list(), hours: this.hours.list() };
-  }
 }
+
+type Optional = {
+  [K in keyof Sample]-?: undefined extends Sample[K] ? K : never;
+}[keyof Sample];
 
 /**
  * A span's samples as one, stamped with the start of the `unit` (a minute or
@@ -262,15 +319,25 @@ export class Monitor {
  */
 export function fold(samples: Sample[], unit = MINUTE_MS): Sample {
   const max = (key: keyof Sample) => Math.max(...samples.map((s) => s[key] ?? 0));
-  const mean = (key: Exclude<keyof Sample, "lagMean" | "ping">) =>
+  const mean = (key: Exclude<keyof Sample, Optional>) =>
     samples.reduce((n, s) => n + s[key], 0) / samples.length;
   const sum = (key: keyof Sample) => samples.reduce((n, s) => n + (s[key] ?? 0), 0);
+  const own = samples.filter((s) => s.ownHunters !== undefined);
+  const most = (key: "ownHunters" | "ownVillage" | "ownHalls") =>
+    Math.max(...own.map((s) => s[key] ?? 0));
   const means = samples.flatMap((s) => s.lagMean ?? []);
   return {
     at: Math.floor(samples[0]!.at / unit) * unit,
     hunters: max("hunters"),
     village: max("village"),
     halls: max("halls"),
+    ...(own.length
+      ? {
+          ownHunters: most("ownHunters"),
+          ownVillage: most("ownVillage"),
+          ownHalls: most("ownHalls"),
+        }
+      : {}),
     connections: max("connections"),
     msgsIn: mean("msgsIn"),
     bytesIn: mean("bytesIn"),

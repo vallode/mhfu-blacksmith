@@ -1,0 +1,209 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test, type TestContext } from "node:test";
+import type { ClientStats } from "../src/hub.js";
+import type { Sample } from "../src/monitor.js";
+import type { PeerStats } from "../src/peers.js";
+import {
+  DEFAULT_SERVER_NAMES,
+  FRESH_MS,
+  KNOWN_MS,
+  parseServerNames,
+  PlayerReport,
+  Servers,
+} from "../src/servers.js";
+
+const names = parseServerNames(DEFAULT_SERVER_NAMES);
+const T = Math.floor(1_800_000_000_000 / 60_000) * 60_000;
+
+function sample(at: number, more: Partial<Sample> = {}): Sample {
+  return {
+    ...{ at, hunters: 3, village: 1, halls: 2, ownHunters: 2, ownVillage: 1, ownHalls: 1 },
+    ...{ connections: 6, msgsIn: 1, bytesIn: 2, bytesOut: 3, pdpIn: 1, refused: 0, cpu: 0.1 },
+    ...{ rss: 1e8, lag: 1, errors: 0, logins: 0, logouts: 0, ping: 40, pinged: 2, ...more },
+  };
+}
+const figures = (at: number, more: object = {}) => ({
+  ...{ release: "abc", startedAt: T - 5000, sample: sample(at), links: [], ...more },
+});
+const peer = (id: number, more: Partial<PeerStats> = {}): PeerStats => ({
+  ...{ id, linked: true, connected: true, ...more },
+});
+const own = { release: "abc", startedAt: T };
+
+function dirOf(t: TestContext) {
+  const dir = mkdtempSync(join(tmpdir(), "adhoc-servers-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+test("SERVER_NAMES: a short name, and a whole one or the same", () => {
+  assert.deepEqual(
+    parseServerNames(" 0=EU Germany , ,2=US"),
+    [
+      [0, { short: "EU", name: "Germany" }],
+      [2, { short: "US", name: "US" }],
+    ].reduce((m, [k, v]) => m.set(k as number, v as never), new Map()),
+  );
+  assert.throws(() => parseServerNames("EU"), /SERVER_NAMES/);
+});
+
+test("a server is fresh, silent, older or down, and has figures only while fresh", () => {
+  let now = T;
+  const servers = new Servers({ self: 0, names, now: () => now });
+  const one = (p: PeerStats) => servers.view([p], own)[1]!;
+  assert.equal(one(peer(1)).fresh, false);
+  servers.take(1, figures(now));
+  assert.deepEqual(
+    servers.view([peer(1, { rttMs: 170 })], own).map((v) => [v.short, v.self, v.fresh, v.rttMs]),
+    [
+      ["EU", true, true, undefined],
+      ["SG", undefined, true, 170],
+    ],
+  );
+  assert.equal(one(peer(1)).release, "abc");
+  assert.equal(one(peer(1, { connected: false, downMs: 5 })).fresh, false);
+  assert.equal(one(peer(1, { connected: false, downMs: 5 })).release, undefined);
+  now += FRESH_MS;
+  assert.equal(one(peer(1)).fresh, false);
+  assert.equal(one(peer(7, { older: true })).short, "#7");
+  assert.equal(one(peer(7, { older: true })).older, true);
+  // Gone for good.
+  assert.equal(servers.view([peer(1, { connected: false, downMs: KNOWN_MS })], own).length, 1);
+});
+
+test("what isn't figures is let go", () => {
+  const servers = new Servers({ self: 0, names, now: () => T });
+  for (const bad of [undefined, null, 3, {}, { sample: { at: 1 } }, { sample: "x" }])
+    servers.take(1, bad);
+  assert.deepEqual(servers.history(), []);
+});
+
+test("links between two others are known from them, and down if either says so", () => {
+  const servers = new Servers({ self: 0, names, now: () => T });
+  const peers = [peer(1), peer(2)];
+  assert.deepEqual(
+    servers.links(peers).map((l) => servers.linkName(l)),
+    ["EU–SG", "EU–US"],
+  );
+  servers.take(1, figures(T, { links: [peer(0), peer(2, { rttMs: 210 }), peer(5)] }));
+  assert.deepEqual(servers.links(peers)[2], {
+    ...{ a: 1, b: 2, connected: true, rttMs: 210, downMs: undefined },
+  });
+  servers.take(2, figures(T, { links: [peer(1, { connected: false, downMs: 9 })] }));
+  assert.equal(servers.links(peers).length, 3);
+  assert.equal(servers.links(peers)[2]!.connected, false);
+});
+
+test("a mirrored player's own figures come from its server, and are absent without", () => {
+  let now = T;
+  const servers = new Servers({ self: 0, names, now: () => now });
+  const client = (more: Partial<ClientStats>): ClientStats => ({
+    ...{ msgsIn: 0, bytesIn: 0, msgsOut: 0, bytesOut: 0, conns: 2, logins: 1, relays: 1 },
+    ...{ loginsHour: 1, ...more },
+  });
+  const all = () => ({
+    aa: client({ since: 5, heardAt: 6 }),
+    bb: client({ since: 5, server: 1 }),
+    cc: client({ since: 5, server: 2 }),
+  });
+  let clients = all();
+  servers.complete(clients);
+  assert.deepEqual(clients.aa, all().aa);
+  assert.equal(clients.bb.since, undefined);
+
+  // The other server's own table, its clock an hour ahead.
+  const theirs = PlayerReportOf({ bb: client({ bytesIn: 1000, conns: 4, loginsHour: 2 }) });
+  servers.take(1, figures(now, { players: theirs(now + 3_600_000, { heard: 200, since: 9000 }) }));
+  now += 1000;
+  servers.take(1, figures(now)); // without players: the last ones stand
+  clients = all();
+  servers.complete(clients);
+  assert.equal(clients.bb.heardAt, T - 200);
+  assert.equal(clients.bb.since, T - 9000);
+  assert.equal(clients.bb.bytesIn, 1000);
+  assert.equal(clients.bb.conns, 4);
+  assert.equal(clients.bb.loginsHour, 3);
+  assert.equal(clients.cc.heardAt, undefined);
+
+  now += FRESH_MS;
+  clients = all();
+  servers.complete(clients);
+  assert.equal(clients.bb.heardAt, undefined);
+});
+
+/** A report of these players, last heard and online since so long before it's taken. */
+function PlayerReportOf(players: Record<string, ClientStats>) {
+  return (at: number, { heard, since }: { heard: number; since: number }) => {
+    for (const c of Object.values(players))
+      Object.assign(c, { heardAt: at - heard, since: at - since });
+    return new PlayerReport(() => players).take(at);
+  };
+}
+
+test("a report comes every 5 s, with rates since the one before", () => {
+  const c = { bytesIn: 1000, bytesOut: 50, conns: 1, loginsHour: 1 } as ClientStats;
+  const report = new PlayerReport(() => ({ aa: c }));
+  assert.equal(report.take(T)!.aa!.inRate, 0);
+  assert.equal(report.take(T + 4999), undefined);
+  Object.assign(c, { bytesIn: 6000, bytesOut: 10 });
+  const next = report.take(T + 5000)!.aa!;
+  assert.deepEqual([next.inRate, next.outRate], [1000, 0]);
+});
+
+test("another server's minutes are in a file of its own, and a cold start knows it by that", async (t) => {
+  const historyFile = join(dirOf(t), "history.jsonl");
+  let now = T;
+  const make = () => new Servers({ self: 0, names, historyFile, now: () => now });
+  const first = make();
+  const heard: number[] = [];
+  first.subscribe((id) => heard.push(id));
+  for (; now < T + 90_000; now += 1000) first.take(1, figures(now));
+  first.take(1, figures(now - 5000)); // out of order
+  assert.equal(heard.length, 90);
+  await first.stop();
+  first.take(1, figures(now + 1000));
+  const lines = readFileSync(historyFile.replace(".jsonl", "-1.jsonl"), "utf8").trim().split("\n");
+  assert.deepEqual(
+    lines.map((l) => [JSON.parse(l).at, JSON.parse(l).ownHunters, JSON.parse(l).ping]),
+    [
+      [T, 2, undefined],
+      [T + 60_000, 2, undefined],
+    ],
+  );
+  writeFileSync(historyFile, "");
+  writeFileSync(historyFile.replace(".jsonl", "-x.jsonl"), "");
+  const second = make();
+  assert.deepEqual(second.known(), [1]);
+  assert.equal(second.history()[0]!.minutes.length, 2);
+  assert.equal(second.view([peer(1)], own)[1]!.fresh, false);
+  now += KNOWN_MS;
+  assert.deepEqual(second.known(), []);
+});
+
+test("a handover goes on with the samples, and only the next process writes", async (t) => {
+  const historyFile = join(dirOf(t), "history.jsonl");
+  let now = Date.now();
+  const options = { self: 0, names, historyFile, now: () => now };
+  const old = new Servers(options);
+  old.take(1, figures(now));
+  await old.close();
+  const next = new Servers({ ...options, resume: true });
+  const state = structuredClone(old.handOver());
+  next.takeOver(state);
+  assert.equal(next.view([peer(1)], own)[1]!.fresh, true);
+  assert.deepEqual(next.known(), [1]);
+  now += 60_000;
+  old.take(1, figures(now));
+  next.take(1, figures(now));
+  await next.close();
+  assert.equal(old.history()[0]!.recent.length, 1);
+  assert.equal(next.history()[0]!.recent.length, 2);
+  assert.deepEqual(readdirSync(join(historyFile, "..")), ["history-1.jsonl"]);
+  assert.equal(
+    readFileSync(join(historyFile, "../history-1.jsonl"), "utf8").trim().split("\n").length,
+    1,
+  );
+});

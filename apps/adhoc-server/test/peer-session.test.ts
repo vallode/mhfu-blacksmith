@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  encodeFigures,
   KEPT_MAX,
   PING_MS,
   PeerSession,
@@ -839,4 +840,60 @@ test("random sends, pumps, cuts, reconnects and handovers keep reliable frames o
     assert.deepEqual(r.s0.downs, [], `seed ${seed}: side 0 downs`);
     assert.deepEqual(r.s1.downs, [], `seed ${seed}: side 1 downs`);
   }
+});
+
+test("figures cross a link, not to a release from before them, and are never kept", () => {
+  const r = new Rig();
+  const got: unknown[] = [];
+  r.s1.options.figures = (data) => got.push(data);
+  const figures = encodeFigures({ cpu: 0.5 });
+  r.s0.session.sendFigures(figures); // no connection
+  assert.equal(r.s0.session.readsFigures, undefined);
+  r.connect();
+  r.s0.session.sendFigures(figures); // no hello yet
+  r.drain();
+  assert.equal(r.s0.session.readsFigures, true);
+  r.s0.session.sendFigures(figures);
+  r.drain();
+  assert.deepEqual(got, [{ cpu: 0.5 }]);
+  // Behind: later ones say more.
+  r.connection!.ends[0].outBytes = 1 << 20;
+  r.s0.session.sendFigures(figures);
+  r.connection!.ends[0].outBytes = 0;
+  r.drain();
+  assert.equal(got.length, 1);
+
+  // The older release's hello says nothing of what it reads: it links all the same.
+  const old = new Rig();
+  old.connect();
+  old.feed(0, helloFrame());
+  assert.equal(old.s0.session.isLive, true);
+  assert.equal(old.s0.session.readsFigures, false);
+  const before = old.connection!.ends[0].sent.length;
+  old.s0.session.sendFigures(figures);
+  assert.equal(old.connection!.ends[0].sent.length, before);
+});
+
+test("how long there has been no connection goes on over failed tries and a handover", () => {
+  const r = new Rig();
+  r.advance(1000);
+  assert.equal(r.s0.session.downMs, 1000);
+  r.connect();
+  r.drain();
+  assert.equal(r.s0.session.downMs, undefined);
+  r.cut();
+  r.advance(3000);
+  // One that connects and says nothing is no connection.
+  r.connect();
+  r.cut();
+  r.advance(1000);
+  assert.equal(r.s0.session.downMs, 4000);
+  const state = r.s0.session.handOver();
+  const next = new PeerSession(r.s0.options);
+  next.takeOver(state);
+  r.advance(500);
+  assert.equal(next.downMs, 4500);
+  // An older release doesn't say since when.
+  next.takeOver({ ...state, downAt: undefined });
+  assert.equal(next.downMs, 0);
 });
