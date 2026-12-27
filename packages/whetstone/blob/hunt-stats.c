@@ -425,19 +425,12 @@ static void tally(const u8 *q) {
   quest.slain = slain, quest.captured = captured, quest.small = small, quest.parts = parts;
 }
 
-/*
- * The large monsters the quest's clear needs hunted. An elder dragon's goal is met by enough damage
- * (it's driven off), and a siege's by the fort standing, so a cleared quest needn't have slain them.
- * A quest cleared by either goal needs neither: Sinking Feeling's Tigrex may never have been met.
- */
+/* The large monsters the quest's clear needs hunted, slain or driven off. */
 static void read_goals(const u8 *header) {
-  const u32 needed = header[QFILE_GOALS_NEEDED];
   for (u32 k = 0; k < GOALS; k++) {
-    const u8 *goal = header + QFILE_GOAL + k * 8;
-    const u32 flags = *(const u32 *)goal, em = *(const u16 *)(goal + 4);
+    const u32 em = rf_needed_monster(header, k);
     quest.goals[k] = 0;
-    if (needed > GOALS || k >= needed) continue;
-    if (!flags || flags & GOAL_DELIVERY_FILE || !em || em >= EM_SPECIES || !rf_em_is_large(rf_em_chunks, em)) continue;
+    if (!em || !rf_em_is_large(rf_em_chunks, em)) continue;
     quest.goals[k] = (u8)em;
     quest.large[em >> 5] |= 1u << (em & 31);
   }

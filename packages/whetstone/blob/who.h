@@ -2,7 +2,7 @@
  * Who a hunter on screen is: the unit in a unit slot, a unit's MAC on the
  * network, and the hunter whose quest name plate is being drawn. Shared by
  * the features that show something per hunter online (hunter-marks.c,
- * signal-bars.c). Their patch spreads `findWho(game)`'s externs
+ * signal-bars.c, away.c). Their patch spreads `findWho(game)`'s externs
  * (src/patches/hunter-marks.ts) into theirs.
  *
  * A unit's player number (+0x1E6) gives the player's record (players + 0x30

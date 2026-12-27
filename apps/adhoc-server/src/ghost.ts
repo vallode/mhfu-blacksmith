@@ -10,7 +10,8 @@
  * Version 2, sent to the hub (hub.ts) instead, which fans it out:
  * - State, 24 bytes: magic 'GHS2', seq u16, flags u8 (bit 0 in_village, bit 1
  *   female, bits 2-7 the gesture it's making, 0 for none, its top bit
- *   changing at each start), stage u8, move u8, dx dz s8 (unit heading × 127), speed u8 (units
+ *   changing at each start), stage u8, move u8, dx dz s8 (unit heading × 127, or × 64
+ *   while its player is away), speed u8 (units
  *   a frame × 16), x y z f32.
  * - Identity, 96 bytes: magic 'GHI2', name u16[10] (0-ended), equipment u8[72]
  *   (the game's player record +0x30..+0x78: weapon, then five armour slots,

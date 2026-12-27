@@ -16,14 +16,21 @@ const WIDTH = 0x0b040050;
 const STACK = 0x09fff000;
 const PRINT = 0x088912bc;
 const PROJECT = 0x08814674;
+const AWAY_NOW = 0x08a90000;
+const AWAY_COLOUR = 0x08a90040;
+const AWAY_MARK = 0x08a90080;
 const SELF_Z = 0x10; // the box's magic, then seq, four bytes, x, y, z
 const [GLYPH_W, GLYPH_H, COLOUR] = [0x12c, 0x12d, 0x12e];
 const PRINTER = Buffer.from([16, 14, 9]);
 
 /** Tags a hunter `away` from the camera; its own is at `own`; `was` is the tag's last width. The camera looks along +z from 0. */
-function tag(away: number, { own = 500, name = "Bertrand", x = 240, was = 0 } = {}) {
+function tag(away: number, { own = 500, name = "Bertrand", x = 240, was = 0, idle = false } = {}) {
+  const marks: number[][] = [];
   const { cpu, symbol, arg } = bootGhosts(
     {
+      rf_away_now: AWAY_NOW,
+      rf_away_colour: AWAY_COLOUR,
+      rf_away_mark: AWAY_MARK,
       rf_net_online: 0x10,
       rf_ghost_players: PLAYERS_AT,
       rf_ghost_camera: CAMERA_AT,
@@ -45,6 +52,8 @@ function tag(away: number, { own = 500, name = "Bertrand", x = 240, was = 0 } = 
     cpu.write(arg(1), out);
     return 0;
   });
+  cpu.native.set(AWAY_COLOUR, () => arg(1) + 30);
+  cpu.native.set(AWAY_MARK, () => (marks.push([arg(1) | 0, arg(2) | 0, arg(3)]), 0));
   const prints: { x: number; y: number; w: number; h: number; colour: number }[] = [];
   cpu.native.set(PRINT, () => {
     assert.equal(arg(3), NAME);
@@ -66,9 +75,15 @@ function tag(away: number, { own = 500, name = "Bertrand", x = 240, was = 0 } = 
   cpu.write(WIDTH, Buffer.from([was]));
   cpu.reg[29] = STACK;
   cpu.setU32(STACK + 16, WIDTH); // the fifth argument
+  cpu.setU32(STACK + 20, idle ? 1 : 0);
   cpu.call(symbol("rf_ghost_tag"), [HUD, FEET, NAME, MAC]);
   assert.deepEqual(cpu.bytes(HUD + GLYPH_W, 3), PRINTER, "the printer is left as it was");
   assert.ok(GLYPH_H === GLYPH_W + 1 && COLOUR === GLYPH_W + 2);
+  assert.deepEqual(marks.length, idle && prints.length ? 1 : 0);
+  if (idle && prints[1]) {
+    const { x, y, w } = prints[1];
+    assert.deepEqual(marks[0], [x + (name.length * w) / 2, y, w], "the z's, where the name ends");
+  }
   return prints;
 }
 const size = (prints: ReturnType<typeof tag>) => prints.map((p) => [p.w, p.h]);
@@ -114,4 +129,13 @@ test("no tag behind the camera, off the screen's sides, or without a name", () =
   assert.deepEqual(tag(500, { x: -41 }), []);
   assert.deepEqual(tag(500, { x: 520 }), []);
   assert.deepEqual(tag(500, { name: "" }), []);
+});
+
+test("an away hunter's name is in the dimmed colour, its shadow as ever", () => {
+  assert.deepEqual(
+    tag(500, { idle: true }).map((p) => p.colour),
+    [1, 35],
+  );
+  assert.equal(tag(4500, { idle: true })[1]!.w, 10);
+  assert.deepEqual(tag(-100, { idle: true }), []);
 });

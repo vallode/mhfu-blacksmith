@@ -35,6 +35,8 @@ export const MANAGER = 0x09c10f20;
 /** The global holding the unit manager, its slot 1 (+0x10) the Comrade's unit, and a test unit. */
 export const UNITS = 0x08a70100;
 export const UNIT_MANAGER = 0x09c20000;
+/** The global holding the quest's cutscene object, 0 until a test sets one. */
+export const CUTSCENES = 0x08a70400;
 export const COMRADE_UNIT = 0x09c30000;
 /** The Comrade's despawn, `despawn(units)`, whose quest-end call comes through hook 8. */
 export const DESPAWN = 0x088dc8dc;
@@ -309,6 +311,7 @@ export function quest(
         pause ? PAUSE_SITES : null,
         pause && !pause.noSound ? PAUSE_SOUND : null,
       ),
+      rf_pact_cutscenes: encodeOptionalFn(CUTSCENES),
       rf_pact_online_state: encodeOnlineState({ net: 0x08a631a0, online: 0x100 }),
       ...(addedSetup && {
         rf_pact_added: addedSetup.data,

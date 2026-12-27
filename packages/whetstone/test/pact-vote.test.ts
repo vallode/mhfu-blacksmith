@@ -12,6 +12,7 @@ import { SHARED_PORT, netShareObjects } from "./game.js";
 import {
   ANY_LEVEL,
   B,
+  CUTSCENES,
   DEFAULT_DROPS,
   EQUIPMENT_BOX,
   EXTERNS,
@@ -329,6 +330,37 @@ test("online, the quest waits for the vote: a PACT for the quest, eligible and f
   assert.deepEqual(d.q.windows(), []);
   for (let k = 0; k < 30; k++) d.q.frame();
   assert.equal(d.sent.at(-1)!.flags, 1, "no longer fresh once the server's answered");
+});
+
+/** Sets the quest's cutscene object, with a cutscene playing in it or not. */
+function cutscene({ cpu }: Quest, playing: boolean) {
+  const object = 0x09d00000;
+  cpu.setU32(CUTSCENES, object);
+  cpu.setU32(object + 0x88, playing ? 1 : 0);
+}
+
+test("the vote isn't asked for while the quest's opening cutscene plays, which hides the window", () => {
+  const d = online();
+  cutscene(d.q, true);
+  begin(d);
+  for (let k = 0; k < 2000; k++) d.q.frame(); // over a minute: Lao-Shan Lung's
+  assert.equal(d.sent.length, 0);
+  cutscene(d.q, false);
+  for (let k = 0; k < 4; k++) d.q.frame();
+  assert.equal(d.sent[0]?.flags, 1 | 2, "asked as the cutscene ends, as at any quest's start");
+  d.state(Phase.Voting, { seed: 0x1234, host: 0 });
+  d.q.frame();
+  assert.equal(offers(d.q.frame()).length, 3);
+});
+
+test("offline, a cutscene doesn't hold the pacts back: their window waits for the HUD by itself", () => {
+  const d = online();
+  d.goOnline(false);
+  cutscene(d.q, true);
+  d.q.setUpQuest(90001);
+  d.q.settle();
+  assert.equal(offers(d.q.frame()).length, 3);
+  assert.equal(d.sent.length, 0);
 });
 
 test("two discs given one seed and the same kinds draw the same penalties, whatever their own seeds", () => {

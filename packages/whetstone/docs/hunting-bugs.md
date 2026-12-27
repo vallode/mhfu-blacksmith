@@ -77,10 +77,12 @@ menus:
     pnpm --filter whetstone hunt party dropout --seed 1
     pnpm --filter whetstone hunt party silence --seed 1
     pnpm --filter whetstone hunt party pact
+    pnpm --filter whetstone hunt party pact-cutscene
     pnpm --filter whetstone hunt party wide-area
     pnpm --filter whetstone hunt party village-gone
     pnpm --filter whetstone hunt party join-race
     pnpm --filter whetstone hunt party gestures
+    pnpm --filter whetstone hunt party away
     pnpm --filter whetstone hunt party hall-smithy
     pnpm --filter whetstone hunt party crowd --seed 1
     pnpm --filter whetstone hunt party rejoin

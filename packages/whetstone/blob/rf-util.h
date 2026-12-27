@@ -12,6 +12,20 @@
 
 #include "rf.h"
 
+/*
+ * The monster goal `k` (of GOALS) of a quest file names, if its clear needs that goal; else 0. An
+ * elder dragon's goal is met by enough damage (it's driven off), and a siege's by the fort standing,
+ * so a cleared quest needn't have slain it. A quest cleared by either goal needs neither: Sinking
+ * Feeling's Tigrex may never have been met.
+ */
+static inline u32 rf_needed_monster(const u8 *header, u32 k) {
+  const u32 needed = header[QFILE_GOALS_NEEDED];
+  if (needed > GOALS || k >= needed) return 0;
+  const u8 *goal = header + QFILE_GOAL + k * 8;
+  const u32 flags = *(const u32 *)goal, em = *(const u16 *)(goal + 4);
+  return flags && !(flags & GOAL_DELIVERY_FILE) && em < EM_SPECIES ? em : 0;
+}
+
 /* The HUD's text and windows (src/patches/hud-text.ts). */
 extern u8 *const rf_printer[]; /* the global holding the text printer */
 extern const u8 rf_print[];    /* print(printer, x, y, format, ...): reads ~C and ~B codes */
