@@ -12,6 +12,7 @@ import { SHARED_PORT, netShareObjects } from "./game.js";
 import {
   ANY_LEVEL,
   B,
+  CUTSCENES,
   DEFAULT_DROPS,
   EQUIPMENT_BOX,
   EXTERNS,
@@ -247,6 +248,54 @@ function begin(d: ReturnType<typeof online>, n = 1) {
 /** The card pacts' penalties, in order, once the window shows. */
 const penalties = (q: Quest) => offers(q.frame()).map((o) => o.penalty);
 
+/** In a PACT's kinds: "a faint fails this quest, so One cart is left out" (pact.c, VOTE_ONE_FAINT). */
+const ONE_FAINT = 0x100;
+
+test("online, One cart is left out where a faint fails the quest, only if every disc in the vote says so", () => {
+  /** Starts a quest that pays `reward`, less `faint` a faint; what it asked. */
+  const start = (d: ReturnType<typeof online>, n: number, reward: number, faint: number) => {
+    d.q.setUpQuest(90000 + n);
+    d.q.cpu.setU16(HEADER + 0x64, 21000 + n);
+    d.q.cpu.setU32(QUEST + 0x14, reward);
+    d.q.cpu.setU32(QUEST + 0x18, faint);
+    d.q.settle();
+    for (let k = 0; k < 4 && d.sent.length === 0; k++) d.q.frame();
+    return d.sent[0]!.kinds;
+  };
+  const dealt = (d: ReturnType<typeof online>, seed: number, kinds: number) => {
+    d.state(Phase.Voting, { seed, kinds });
+    for (let k = 0; k < 3; k++) d.q.frame();
+    return penalties(d.q);
+  };
+  let carts = 0;
+  for (let seed = 1; seed <= 40; seed++) {
+    const one = online();
+    const kinds = start(one, 1, 1000, 1000);
+    assert.ok(kinds & ONE_FAINT, "it says so");
+    const cards = dealt(one, seed * 7919, kinds);
+    assert.equal(cards.length, 3);
+    assert.ok(!cards.some((p) => /^(One cart|Hunted)/.test(p)), cards.join(", "));
+
+    // A release from before it is in the party: the bit is gone, and the cards are what that disc
+    // deals, as on a quest of three faints.
+    const three = online();
+    const plain = start(three, 1, 900, 300);
+    assert.equal(plain, kinds & ~ONE_FAINT);
+    const old = dealt(three, seed * 7919, plain);
+    const mixed = online();
+    start(mixed, 1, 1000, 1000);
+    assert.deepEqual(dealt(mixed, seed * 7919, kinds & ~ONE_FAINT), old, `seed ${seed}`);
+    if (old.some((p) => /^One cart/.test(p))) carts++;
+
+    // One whose reward is down to its last faint as the cards come deals what the others do.
+    const late = online();
+    start(late, 1, 900, 300);
+    late.q.cpu.setU32(QUEST + 0x14, 300);
+    assert.deepEqual(dealt(late, seed * 7919, plain), old, `seed ${seed}, late`);
+  }
+  assert.ok(carts > 0);
+});
+
 test("online, the quest waits for the vote: a PACT for the quest, eligible and fresh, and no window yet", () => {
   const d = online();
   begin(d);
@@ -281,6 +330,37 @@ test("online, the quest waits for the vote: a PACT for the quest, eligible and f
   assert.deepEqual(d.q.windows(), []);
   for (let k = 0; k < 30; k++) d.q.frame();
   assert.equal(d.sent.at(-1)!.flags, 1, "no longer fresh once the server's answered");
+});
+
+/** Sets the quest's cutscene object, with a cutscene playing in it or not. */
+function cutscene({ cpu }: Quest, playing: boolean) {
+  const object = 0x09d00000;
+  cpu.setU32(CUTSCENES, object);
+  cpu.setU32(object + 0x88, playing ? 1 : 0);
+}
+
+test("the vote isn't asked for while the quest's opening cutscene plays, which hides the window", () => {
+  const d = online();
+  cutscene(d.q, true);
+  begin(d);
+  for (let k = 0; k < 2000; k++) d.q.frame(); // over a minute: Lao-Shan Lung's
+  assert.equal(d.sent.length, 0);
+  cutscene(d.q, false);
+  for (let k = 0; k < 4; k++) d.q.frame();
+  assert.equal(d.sent[0]?.flags, 1 | 2, "asked as the cutscene ends, as at any quest's start");
+  d.state(Phase.Voting, { seed: 0x1234, host: 0 });
+  d.q.frame();
+  assert.equal(offers(d.q.frame()).length, 3);
+});
+
+test("offline, a cutscene doesn't hold the pacts back: their window waits for the HUD by itself", () => {
+  const d = online();
+  d.goOnline(false);
+  cutscene(d.q, true);
+  d.q.setUpQuest(90001);
+  d.q.settle();
+  assert.equal(offers(d.q.frame()).length, 3);
+  assert.equal(d.sent.length, 0);
 });
 
 test("two discs given one seed and the same kinds draw the same penalties, whatever their own seeds", () => {
@@ -535,6 +615,8 @@ test("no pacts for the party, or no word from the server: no window", () => {
   down.q.setOnline(true); // the pact still takes the quest for online; the vote's net is gone
   for (let k = 0; k < 5; k++) down.q.frame();
   assert.deepEqual(down.q.windows(), []);
+  const said = down.q.cpu.call(down.q.symbol("rf_pact_said"), []) >>> 0;
+  assert.equal(said, 2 ** 30, "the server's log hears the vote was lost");
 });
 
 test("once a state has come, the vote waits 20 s of silence for the next (a relay reopening, a server restart)", () => {

@@ -1,29 +1,8 @@
 /**
- * What each quest is called, by its ID, for the Online Gathering Hall's list
- * (hall.ts's parties): the game's own from data/, in English as all of
- * Whetstone's text is, and the server's own Event Quests' from their files
- * (events.ts).
- *
- * The bundle has the names in it (scripts/build.ts, QUEST_NAMES); from
- * source (tsx: the tests, `pnpm start`) they're read from data/.
+ * What one of the server's own Event Quests is called, from its file
+ * (events.ts), for the Online Gathering Hall's list (hall.ts's parties). The
+ * game's own quests' names are labels.ts's.
  */
-import { fileURLToPath } from "node:url";
-import { readData } from "game-data";
-
-export function dataQuestNames(): Record<string, string> {
-  const data = fileURLToPath(new URL("../../../data", import.meta.url));
-  return readData<{ quest: Record<string, string> }>(data, "strings", "en.json").quest;
-}
-
-declare const QUEST_NAMES: Record<string, string> | undefined;
-
-const NAMES: Record<string, string> =
-  typeof QUEST_NAMES === "object" ? QUEST_NAMES : dataQuestNames();
-
-/** A quest of the game's by its ID, if it's one. */
-export function questName(id: number): string | undefined {
-  return Object.hasOwn(NAMES, id) ? NAMES[id] : undefined;
-}
 
 /** A quest file's header has its text's place here: a pointer to a pointer for each of LANGUAGES. */
 const TEXT = 0x60;

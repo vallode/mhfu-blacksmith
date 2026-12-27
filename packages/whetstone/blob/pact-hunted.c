@@ -278,7 +278,7 @@ static void clean_hit(u8 *arg) {
   const u8 *h = own_large_hit((const struct rf_hit *)arg);
   if (!h || h[HUNTER_HIT_QUALITY] != QUALITY_BOUNCE) return;
   say(NOTICE_RED "A hit bounced: the jackpot is lost");
-  lose_jackpot(quest_seen);
+  lose_jackpot(quest_seen, RF_JACKPOT_LOST_BOUNCE);
 }
 
 /*

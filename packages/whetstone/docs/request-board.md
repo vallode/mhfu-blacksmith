@@ -43,8 +43,9 @@ HR4), late High Rank (8–9★ / HR5–6) and G Rank (HR7+). Captures start in m
 Low Rank, and elder dragons are never captures.
 
 **Large monsters** are weighted to the ones hunted least: 640 / (times slain and
-captured + 2). With Hunt Statistics on the disc, one in the last 5 hunts is
-weighted 8 times less and one in the 5 before 3 times less. The second large
+captured + 2). With Hunt Statistics on the disc, one in the last 5 hunts
+(driven off counts, as an elder dragon's quest clears) is weighted 8 times less
+and one in the 5 before 3 times less. The second large
 slip prefers another family and client than the first. Elder dragons are always
 posted by the Guild Master (from late Low Rank once the hunter has 5,000 Guild
 Points or has hunted one, at a third of normal weight and at most one per board)
@@ -62,7 +63,9 @@ nothing, nor does a quest that lends its gear (the Arena's and the Training
 School's). Every quest-based request requires a quest of the slip's rank or
 above.
 
-- A hunt counts monsters slain or captured, a capture only captures.
+- A hunt counts monsters slain or captured, a capture only captures. A monster
+  the quest was to hunt that was driven off instead (an elder dragon, a siege)
+  counts as one hunt once the quest is cleared.
 - A cull counts small monsters slain.
 - Fieldwork counts this hunter's own gathers of that kind on a quest in that
   area.

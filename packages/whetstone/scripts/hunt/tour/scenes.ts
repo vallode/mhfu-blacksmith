@@ -86,6 +86,7 @@ const START_MENU: Row[] = [
   ["start-items", "start", "cross:1"],
   ["start-combine", "start", "down cross:1"],
   ["start-gestures", "start", "down*3 cross:1"],
+  ["start-gestures-2", "start-gestures", "rtrigger:0.5"],
   ["start-guild-card", "start", "down*5 cross:1 cross:1.5"],
   ["start-page-2", "start", "right:0.7"],
   ["start-status", "start-page-2", "cross:1.5"],

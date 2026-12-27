@@ -42,6 +42,7 @@
  *                        discs read and check them; here they're only bytes
  */
 
+import { cardLabel, cardsIn } from "./labels.js";
 import { HEADER, LINK_MAGIC } from "./link.js";
 
 /** The port the disc sends from, on the beacon's MAC: event quests' is 20104. */
@@ -316,8 +317,7 @@ export class Pacts {
       }
     }
     if (round.phase === VOTING && this.decide(round, now)) {
-      const cards = [0, 1, 2].filter((k) => round.taken & (1 << k)).length;
-      news.push(`decided, ${cards} taken`);
+      news.push(this.decided(round));
       changed = true;
     }
     const names = new Map(members.map((m) => [m.mac, m.name]));
@@ -421,6 +421,30 @@ export class Pacts {
     return (
       `vote open after ${waited} s with ${voters.join(", ")}` +
       (missing.length ? `, without ${missing.join(", ")}` : "")
+    );
+  }
+
+  /** What was decided, for the log: the cards taken and left, what they pay, and who voted for what. */
+  private decided(round: Round): string {
+    const { cards, taken } = round;
+    const list = (mask: number) =>
+      cardsIn(mask)
+        .map((k) => (cards ? `${k + 1}: ${cardLabel(cards, k)}` : `${k + 1}`))
+        .join("; ") || "none";
+    const host = round.voters[round.host];
+    const votes = round.voters.map(
+      (v) =>
+        `${v.mac} ${
+          cardsIn(v.votes)
+            .map((k) => k + 1)
+            .join("+") || "none"
+        }`,
+    );
+    return (
+      `decided ${host && host.votes & SEALED ? "by the host's seal" : "as time ran out"}, ` +
+      `${cardsIn(taken).length} taken (${list(taken)}), left (${list(CARDS & ~taken)})` +
+      `${cards ? "" : ", the host didn't say what they pay"}; ` +
+      `host ${host?.mac ?? "none"}, votes ${votes.join(", ")}`
     );
   }
 

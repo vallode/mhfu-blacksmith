@@ -13,6 +13,7 @@
 #define PRINTER_COLOUR 0x12e   /* u8: the current colour, the ~C code's number */
 #define PRINTER_LAYER 0x12f    /* 0 to 5: the HUD's layers 9 to 14 */
 #define PRINTER_LINE_H 0x15f
+#define PRINTER_COLOURS 0x168  /* u32 each, red first, no alpha: the colours by number, up to 47 drawn */
 
 /* The HUD object (the global rf_hud and the like; the hooks' argument). */
 #define HUD_HUNTER 0x530        /* the hunter the HUD shows */
@@ -90,6 +91,9 @@
 #define QFILE_ID 0x64       /* u16: the quest's ID */
 #define QFILE_STARS 0x66
 #define QFILE_GOAL 0x6c     /* two of, as the game reads them: {u32 flags, u16 id, s16 count} */
+#define GOALS 2             /* how many: the file's and the quest object's */
+#define GOAL_DELIVERY_FILE 2 /* the file's flags for a delivery */
+#define QFILE_GOALS_NEEDED 0x6a /* u8: 1 the first, 2 both; 3 either (src/patches/alternative-goals.ts) */
 #define QFILE_TARGET 0x70   /* the first goal's ID */
 /* the arena sets (the School's own gear): an offset, 0 on a quest the hunter brings their own to */
 #define QFILE_ARENA 0x7c
@@ -165,6 +169,7 @@
  */
 #define UNIT_ACTION_GROUP 0x298
 #define GROUP_DOWN 3             /* a hunter fainted, until the cart has given the health back */
+#define GROUP_GESTURE 6          /* a hunter's Wave, Bow and the rest */
 #define UNIT_ACTION 0x299        /* u8: the action's ID */
 #define UNIT_AREA 0x29a          /* u16: its area, the stage ID: AREA_* out of a quest */
 #define UNIT_HP 0x2e4            /* s16: health */

@@ -69,17 +69,17 @@ export interface Motion {
   bones: MotionChannel[][];
 }
 
-const MOTION_MAGIC = 0x80000002;
-const BONE_FLAG = 0x80000000;
-const KEY_FORMAT = 0x8012;
-const KEY_SIZE = 8;
+export const MOTION_MAGIC = 0x80000002;
+export const BONE_FLAG = 0x80000000;
+export const KEY_FORMAT = 0x8012;
+export const KEY_SIZE = 8;
 const EMPTY = 0xffffffff;
 /** Fixed-point unit of scale and translation keys. */
 const ONE = 16;
-const PROPERTIES: MotionProperty[] = ["scale", "rotation", "translation"];
+export const PROPERTIES: MotionProperty[] = ["scale", "rotation", "translation"];
 
 /** Value of a raw key for a channel bit: scale and translation /16, rotation 0x2000 = pi. */
-function unit(bit: number): number {
+export function unit(bit: number): number {
   return bit >= 3 && bit < 6 ? Math.PI / 0x2000 : 1 / ONE;
 }
 
@@ -110,7 +110,7 @@ export function isMotionBank(buf: Buffer): boolean {
   return first !== undefined && first + 4 <= buf.length && reader.u32(first) === MOTION_MAGIC;
 }
 
-function readMotion(reader: BinaryReader, at: number): Motion {
+export function readMotion(reader: BinaryReader, at: number): Motion {
   if (reader.u32(at) !== MOTION_MAGIC) throw new Error(`No motion at 0x${at.toString(16)}`);
   const boneCount = reader.u32(at + 4);
   const end = at + reader.u32(at + 8);

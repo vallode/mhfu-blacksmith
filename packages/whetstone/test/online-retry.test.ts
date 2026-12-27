@@ -20,6 +20,7 @@ const ANY_MOTION = 0x08cad000;
 /** Where the village menu's last row, 13, has its label's ID; two bytes a row. */
 const LAST_ROW = 0x08caa01a;
 const EXT = 0x08b10000;
+const AWAY_NOW = 0x08b0fff0;
 const ADD_SETTING = 0x08b0f000;
 const SAVEDATA_INIT = 0x08b0e000;
 const SAVEDATA_STATUS = 0x08b0e040;
@@ -58,6 +59,7 @@ function ghosts() {
     rf_ghost_osk_status: OSK_STATUS,
     rf_village_menu_id: LAST_ROW,
   };
+  externs.rf_away_now = AWAY_NOW;
   const g = bootGhosts(externs, EXT, [
     { call: 0x088bfa38, target: SAVEDATA_INIT },
     { call: 0x088c009c, target: SAVEDATA_STATUS },
@@ -69,6 +71,8 @@ function ghosts() {
 
   /** The server: up (it lists the beacon), down (bring-up fails), or another one (no beacon). */
   const server = { up: false, beacon: true, slow: false };
+  let away = 0;
+  cpu.native.set(AWAY_NOW, () => away);
   let begins = 0;
   let handler = 0;
   let netconfStatus = 0;
@@ -254,6 +258,8 @@ function ghosts() {
       cpu.native.set(MOTION_OF, () => (asked.push(arg(1)), ANY_MOTION));
       return asked;
     },
+    away: (now: number) => (away = now),
+    awayOf: (slot: number) => cpu.u8(symbol("rf_ghost_away") + slot),
     gestureOf: (slot: number) => cpu.u8(box + 0x1eed + slot),
     /** Hook 8's call for a START menu, as `struct rf_menu`; gives what the blob left in it. */
     menu: (site: number, cursor: number, s2 = 0, handled = 0) => {
@@ -643,14 +649,35 @@ test("a gesture is said at once, in the state's spare flags, and isn't a run or 
   }
 });
 
+test("an away player's state has its heading at half length at once, whatever the gesture", () => {
+  const g = online();
+  g.frames(3);
+  const said = () => {
+    const p = g.toHub.filter((q) => q.readUInt32LE(0) === 0x32534847).at(-1)!;
+    return [(p[6]! >> 2) & 0x1f, Math.round(Math.hypot(p.readInt8(9), p.readInt8(10)))];
+  };
+  assert.deepEqual(said(), [0, 127]);
+  g.away(1);
+  g.frames(1);
+  assert.deepEqual(said(), [0, 64]);
+  g.acts(6, 4, 623);
+  g.frames(1);
+  assert.deepEqual(said(), [4, 64], "still sitting in Despair");
+  g.away(0);
+  g.frames(1);
+  assert.deepEqual(said(), [4, 127]);
+});
+
 /** A peer's state, standing in the village. */
-const state = (gesture: number, seq: number) => {
+const state = (gesture: number, seq: number, [dx, dz] = [0, 127]) => {
   const p = Buffer.alloc(24);
   p.write("GHS2", "latin1");
   p.writeUInt16LE(seq, 4);
   p[6] = 1 | (gesture << 2);
   p[7] = POKKE;
   p[8] = 1;
+  p.writeInt8(dx!, 9);
+  p.writeInt8(dz!, 10);
   return p;
 };
 
@@ -671,6 +698,23 @@ test("a peer's gesture is kept with its slot; one this disc doesn't know is none
     g.hears(mac, state(sent!, k));
     g.frames(1);
     assert.equal(g.gestureOf(0), kept, `gesture ${sent}`);
+  }
+});
+
+test("a peer whose heading comes at half length is away, at a gesture or not", () => {
+  const g = online();
+  const mac = [2, 0, 0, 0, 0, 7];
+  for (const [k, [gesture, dx, dz, away]] of [
+    [0, 0, 64, 1],
+    [4, -45, 45, 1],
+    [4, -90, 90, 0],
+    [0, 127, 0, 0],
+    [0, 0, -64, 1],
+    [0, 0, 0, 0],
+  ].entries()) {
+    g.hears(mac, state(gesture!, k, [dx!, dz!]));
+    g.frames(1);
+    assert.deepEqual([g.awayOf(0), g.gestureOf(0)], [away, gesture], `${dx} ${dz}`);
   }
 });
 

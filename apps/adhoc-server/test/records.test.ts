@@ -71,7 +71,7 @@ test("a line longer than a read's chunk comes whole; junk and a cut line are pas
 });
 
 test("a day's whole file is replaced, and one that isn't there is undefined", async () => {
-  const { dir, records } = open();
+  const { dir, records, errors } = open();
   records.put("players", "2026-12-23", "a");
   assert.equal(await records.day("players", "2026-12-23"), "a");
   records.put("players", "2026-12-23", "b");
@@ -81,6 +81,11 @@ test("a day's whole file is replaced, and one that isn't there is undefined", as
   assert.equal(await records.day("players", "2026-12-22"), undefined);
   assert.equal(records.dayNow("players", "2026-12-22"), undefined);
   assert.deepEqual(readdirSync(dir), ["players-2026-12-23.json"]);
+  // There, but it can't be read: not the same as none.
+  mkdirSync(join(dir, "players-2026-12-21.json"));
+  assert.deepEqual(errors, []);
+  assert.equal(await records.day("players", "2026-12-21"), "");
+  assert.match(errors.join(), /EISDIR/);
 });
 
 test("days past the window go, at the start and as a new day comes; other files stay", async () => {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fileQuestName, questName } from "../src/quest-names.js";
+import { questName } from "../src/labels.js";
+import { fileQuestName } from "../src/quest-names.js";
 import { takeQuests } from "../src/events.js";
 import { questFile } from "./quest-file.js";
 

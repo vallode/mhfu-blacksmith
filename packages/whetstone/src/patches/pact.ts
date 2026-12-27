@@ -409,6 +409,33 @@ export function encodeOnlineState(site: OnlineStateSite | null): Buffer {
 }
 
 /**
+ * How the HUD's update starts (EU 0x0883F280), after its prologue: it does
+ * nothing while a cutscene plays, `lui v1, hi; lw v1, lo(v1); lw v1, 0x88(v1);
+ * bnez v1, <its end>`. The global (EU 0x09A4F06C) holds the quest's cutscene
+ * object, whose `+0x88` is the cutscene playing, or 0 (`CUTSCENE_PLAYING` in
+ * `blob/pact-offers.c`).
+ */
+const CUTSCENE_TEST_AT = 0x10;
+const CUTSCENE_TEST = [
+  [0x3c030000, 0xffff0000], // lui v1, hi(cutscenes)
+  [0x8c630000, 0xffff0000], // lw v1, lo(cutscenes)(v1)
+  [0x8c630088, 0xffffffff], // lw v1, 0x88(v1)
+  [0x14600000, 0xffff0000], // bnez v1, end
+] as const;
+
+/** The global holding the quest's cutscene object, read from the HUD's update; null where it doesn't match. */
+export function findCutscenes(
+  vanillaEboot: Buffer,
+  { segment, hudUpdate }: Pick<HookSites, "segment" | "hudUpdate">,
+): number | null {
+  const at = segmentWords(vanillaEboot, segment);
+  const test = hudUpdate + CUTSCENE_TEST_AT;
+  if (!CUTSCENE_TEST.every(([word, mask], k) => (at(test + k * 4) & mask) >>> 0 === word))
+    return null;
+  return luiLwAddress(at(test), at(test + 4));
+}
+
+/**
  * Hunted's externs: the stage manager and stage lists, for Base Camp and how
  * many areas the map has (`perks-charts.ts`), and the capture code, where
  * found, to leave a captured monster be. `rf_pact_hunt` 1 offers no Hunted.
@@ -920,6 +947,13 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
       const onlineState =
         typeof sites === "string" ? null : findOnlineState(game.eboot!, sites.segment);
       data.rf_pact_online_state = encodeOnlineState(onlineState);
+      // A vote waits for the quest's opening cutscene, which hides the window.
+      const cutscenes = typeof sites === "string" ? null : findCutscenes(game.eboot!, sites);
+      data.rf_pact_cutscenes = encodeOptionalFn(cutscenes);
+      if (cutscenes === null)
+        reports.push(
+          notApplied("Hunter's Pact online after a cutscene", "this EBOOT's HUD doesn't match"),
+        );
       // The first urgent quests' gate; where the EBOOT's test isn't found, every quest offers pacts.
       const gates = prepareGates(game.eboot!);
       data.rf_pact_cleared_fn = encodeOptionalFn(

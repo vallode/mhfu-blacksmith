@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { parseQuest } from "mhfu-extract/src/quests/parser.js";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { HOOK } from "../src/patches/game-hooks.js";
@@ -7,9 +8,11 @@ import type { LoaderPlan } from "../src/loader-plan.js";
 import { codeSegment } from "../src/patches/mips.js";
 import { defaultWhetstoneSettings } from "../src/settings.js";
 import { PatchableImage } from "../src/disc/image.js";
-import { loadGame } from "../src/game/load.js";
+import type { Edits } from "../src/edits.js";
+import { type GameData, loadGame } from "../src/game/load.js";
 import {
   eliteObjects,
+  eliteQuests,
   encodeEliteQuests,
   findEliteCard,
   findMonsterBase,
@@ -29,6 +32,7 @@ import { rewardColorsObjects } from "../src/patches/reward-colors.js";
 import { chaseExterns } from "../src/patches/chase.js";
 import { findChaseOps } from "../src/patches/roam.js";
 import { BLOB, GAME_TASK, HUD, HUNTER, bootBlob } from "./game.js";
+import { buildQuestPayload, FIXTURE_QUESTS } from "./fixtures.js";
 import { openDisc, realDisc } from "./real-discs.js";
 
 const HUD_UPDATE = 0x0883f270;
@@ -464,6 +468,26 @@ test("the reward screen is told which of the main table's draws the elites added
   assert.deepEqual(told.slice(before, before + 2), [0, 1 << DRAWS]);
 });
 
+test("draws the pact takes back: the elites' move down, and one that had no room goes in", () => {
+  const q = quest(100, { rewardColors: true });
+  const told: number[] = [];
+  q.cpu.native.set(q.g.symbol("rf_reward_elite_draws"), (cpu) => (told.push(cpu.reg[4]! >>> 0), 0));
+  // The table's own 5, the pact's 3, an elite's (the ninth), and a second elite's that doesn't fit.
+  q.frame();
+  q.cpu.setU8(FILE + 0x203, DRAWS + 3);
+  q.monster(0);
+  q.frame();
+  q.monster(1);
+  q.frame();
+  assert.equal(q.draws(), 9);
+  assert.equal(told.at(-1), 1 << (DRAWS + 3));
+  // As the pact's undraw() does.
+  q.cpu.setU8(FILE + 0x203, 9 - 3);
+  q.cpu.call(q.g.symbol("rf_elite_undrawn"), [DRAWS, 3]);
+  assert.equal(q.draws(), DRAWS + 2);
+  assert.equal(told.at(-1), 0b11 << DRAWS);
+});
+
 test("an arena quest's elites mark no draws, as its roll doesn't read the byte", () => {
   const q = quest(100, { rewardColors: true });
   const told: number[] = [];
@@ -740,6 +764,20 @@ test("a large monster whose record isn't the quest's in the table is never an el
   const m = q.monster(0);
   q.frame();
   assert.equal(q.cpu.u16(m + 0x41e), 480);
+});
+
+test("the Training School's quests are left out of the elites' table", () => {
+  const load = (questId: number) => {
+    const payload = buildQuestPayload({ ...FIXTURE_QUESTS[0]!, questId });
+    return { payload, parsed: parseQuest(payload) };
+  };
+  const ids = [101, 10101, 20001, 21001, 22999];
+  const game = { quests: ids.map(load) } as unknown as GameData;
+  const edits = { questNow: (q: { payload: Buffer }) => q.payload } as unknown as Edits;
+  assert.deepEqual(
+    eliteQuests(game, edits).map((q) => q.id),
+    [101, 10101],
+  );
 });
 
 test("High and G Rank roll at the full chance, Village and Guild alike", () => {

@@ -50,6 +50,7 @@
 #include "beacon.h"
 #include "ghost-gear.h"
 #include "ghost-gesture.h"
+#include "away.h"
 #include "net.h"
 
 /* Found per disc. */
@@ -262,6 +263,7 @@ struct news {
   u32 seq, quiet;
 };
 static struct news news[PEERS];
+u8 rf_ghost_away[PEERS]; /* each peer's player is away (away.h). Not static for the tests. */
 /* Frames each peer still counts as online for, seen or not. */
 static u16 live[PEERS];
 
@@ -377,10 +379,18 @@ struct state {
   u32 magic; /* 'GHS2' */
   u16 seq;
   u8 flags, stage, move;
-  s8 dx, dz;  /* the heading, x 127 */
+  s8 dx, dz;  /* the heading, x 127, or x HEADING_AWAY */
   u8 speed;   /* units a frame, x 16 */
   float x, y, z;
 };
+/*
+ * The heading's length while the sender's player is away (away.h), and the
+ * least that isn't: only its direction is drawn, so a disc from before this
+ * shows an away hunter as ever, and a gesture that goes on until a press
+ * (Wave, Despair, Dance ...) is still sent.
+ */
+#define HEADING_AWAY 64
+#define HEADING_HERE 96
 struct identity {
   u32 magic;            /* 'GHI2' */
   u16 name[NAME_WORDS]; /* the sender's hunter name */
@@ -688,6 +698,8 @@ static void heard(const u8 *mac, const struct state *p) {
   peer->dz = p->dz * (1.0f / 127.0f);
   peer->speed = p->speed * (1.0f / 16.0f);
   const u32 gesture = p->flags >> GESTURE_SHIFT;
+  const s32 length2 = p->dx * p->dx + p->dz * p->dz;
+  rf_ghost_away[slot] = length2 && length2 < HEADING_HERE * HEADING_HERE; /* none at all is the server's load test's */
   rf_ghost_box.gestures[slot] = RF_GESTURE_ID(gesture) && RF_GESTURE_ID(gesture) <= RF_GESTURES ? (u8)gesture : 0;
 }
 
@@ -705,9 +717,9 @@ static void post(const void *packet, u32 bytes) {
   rf_net_send(socket, hub, NET_PORT_GHOSTS, packet, bytes);
 }
 
-/* A heading (-1 to 1) or a speed, as the state carries it. */
-static s8 heading_byte(float v) {
-  v *= 127.0f;
+/* A heading (-1 to 1) `length` long, or a speed, as the state carries it. */
+static s8 heading_byte(float v, float length) {
+  v *= length;
   v += v < 0 ? -0.5f : 0.5f;
   return (s8)(v > 127.0f ? 127.0f : v < -127.0f ? -127.0f : v);
 }
@@ -715,6 +727,8 @@ static u8 speed_byte(float v) {
   v = v * 16.0f + 0.5f;
   return (u8)(v > 255.0f ? 255.0f : v < 0.0f ? 0.0f : v);
 }
+
+static u32 own_away(void) { return rf_away_now && rf_away_now(); }
 
 /* The local hunter's self, to the hub; `here` 0 says it's gone. */
 static void send(u32 here) {
@@ -726,8 +740,9 @@ static void send(u32 here) {
               (here ? rf_ghost_box.gesture << GESTURE_SHIFT : 0);
   out.stage = self->stage;
   out.move = here ? self->move : MOVE_GONE;
-  out.dx = heading_byte(self->dx);
-  out.dz = heading_byte(self->dz);
+  const float length = own_away() ? HEADING_AWAY : 127;
+  out.dx = heading_byte(self->dx, length);
+  out.dz = heading_byte(self->dz, length);
   out.speed = speed_byte(self->speed);
   out.x = self->x;
   out.y = self->y;
@@ -801,7 +816,8 @@ static void talk(void) {
   ask_halls();
   const struct rf_ghost_self *self = &rf_ghost_box.self;
   u32 moving = self->move != MOVE_IDLE || self->speed >= IDLE_BELOW;
-  u32 state = self->move | self->stage << 8 | self->in_village << 16 | rf_ghost_box.gesture << 24;
+  u32 state = self->move | self->stage << 8 | self->in_village << 16 | own_away() << 17 |
+              (u32)rf_ghost_box.gesture << 24;
   if (++since >= (moving ? SEND_EVERY : IDLE_EVERY) || state != last_state) {
     send(1);
     since = 0;
@@ -2359,8 +2375,8 @@ static float tag_point(const float *feet, float *out) {
   rf_call8(rf_ghost_project, (u32)*rf_ghost_camera, (u32)out, (u32)in, 0, 0, 0, 0, 0);
   return out[3];
 }
-/* Prints a copy's tag and its mark, its glyphs' width kept in `width`; the printer is left as it was. Not static for the tests. */
-void rf_ghost_tag(u8 *hud, const float *feet, const u16 *name, const u8 *mac, u8 *width) {
+/* Prints a copy's tag and its mark, dimmed with z's if its player `is_away`, its glyphs' width kept in `width`; the printer is left as it was. Not static for the tests. */
+void rf_ghost_tag(u8 *hud, const float *feet, const u16 *name, const u8 *mac, u8 *width, u32 is_away) {
   static const u8 colours[9] = {5, 6, 7, 7, 2, 2, 0x18, 0x18, 0x17};
   s32 length = 0;
   while (length < NAME_CHARS && name[length]) length++;
@@ -2384,11 +2400,14 @@ void rf_ghost_tag(u8 *hud, const float *feet, const u16 *name, const u8 *mac, u8
   hud[PRINTER_GLYPH_H] = (u8)((w * TAG_GLYPH_H + TAG_GLYPH_W / 2) / TAG_GLYPH_W);
   hud[PRINTER_COLOUR] = 1;
   rf_call8(rf_ghost_print, (u32)hud, (u32)(x + 1), (u32)(y + 1), (u32)name, 0, 0, 0, 0);
-  hud[PRINTER_COLOUR] = pick < 9 ? colours[pick] : 1;
+  const u32 colour = pick < 9 ? colours[pick] : 1;
+  is_away = is_away && rf_away_colour;
+  hud[PRINTER_COLOUR] = (u8)(is_away ? rf_away_colour(hud, colour) : colour);
   rf_call8(rf_ghost_print, (u32)hud, (u32)x, (u32)y, (u32)name, 0, 0, 0, 0);
   hud[PRINTER_COLOUR] = pen;
   hud[PRINTER_GLYPH_W] = glyph_w;
   hud[PRINTER_GLYPH_H] = glyph_h;
+  if (is_away) rf_away_mark(hud, x + length * (s32)w / 2, y, w);
   if (rf_marks_tag) rf_marks_tag(HUD_LAYER_FIRST + hud[PRINTER_LAYER], mac, x, y, w);
 }
 static void copy_tags(u8 *hud) {
@@ -2397,7 +2416,7 @@ static void copy_tags(u8 *hud) {
   if (!n || !hud || !*rf_ghost_players || !*rf_ghost_camera) return;
   for (u32 i = 0; i < n; i++) {
     const u32 k = tag_peer[i];
-    if (shown[k].known) rf_ghost_tag(hud, &shown[k].x, rf_ghost_box.names[k], macs[k], &shown[k].tag_w);
+    if (shown[k].known) rf_ghost_tag(hud, &shown[k].x, rf_ghost_box.names[k], macs[k], &shown[k].tag_w, rf_ghost_away[k]);
   }
 }
 

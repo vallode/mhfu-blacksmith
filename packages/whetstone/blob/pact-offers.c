@@ -242,7 +242,7 @@ static void forget(void) {
   closing = 0;
   taken = 0;
   for (u32 k = 0; k < OFFERS; k++) stamp_age[k] = flash_age[k] = 0xff;
-  paying = 0;
+  paying = paid = vote_lost = 0;
   cursor = 0;
   card_left = 0;
   atk_up = frail = 0;
@@ -271,7 +271,7 @@ static void forget(void) {
   edge_capped = brittle = 0;
   blade_due = 0;
   sealed = counted = 0;
-  arena_draws = 0;
+  arena_draws = draws_added = 0;
   winded = down = 0;
   quota_on = quota_judged = fumble = no_combine = 0;
   jammed = jam_clip = no_shots = 0;
@@ -367,6 +367,14 @@ static int is_online(void) {
   return rf_in_ram_words(net) && (*(u32 *)(net + rf_pact_online_state[1]) & 1) != 0;
 }
 
+/* In the cutscene object: the cutscene playing, 0 for none. The game draws no HUD meanwhile. */
+#define CUTSCENE_PLAYING 0x88
+static int in_cutscene(void) {
+  if (!rf_in_ram_words((const void *)rf_pact_cutscenes[0])) return 0;
+  const u8 *cutscenes = *(u8 **)rf_pact_cutscenes[0];
+  return rf_in_ram_words(cutscenes) && *(u32 *)(cutscenes + CUTSCENE_PLAYING) != 0;
+}
+
 /*
  * Solo: a Comrade's unit is in the unit manager's slot 1, or 2 too with the
  * Second Comrade perk (slots 0 to 3 are the hunters', online). Once the game
@@ -441,6 +449,12 @@ static int has_ticket(u8 *header) {
 
 static void draw_offers(u8 *hunter);
 
+/* A faint takes the quest's whole reward, which fails it (the Training School's 21001 to 21023). */
+static int one_faint(u8 *q) {
+  const s32 reward = *(s32 *)(q + HUD_QUEST + QUEST_REWARD);
+  return reward > 0 && *(s32 *)(q + HUD_QUEST + QUEST_PENALTY) >= reward;
+}
+
 static void new_quest(u8 *q, u8 *header) {
   added.seen = 1;
   /*
@@ -511,6 +525,7 @@ static void new_quest(u8 *q, u8 *header) {
   if (find_break(q)) kinds |= NEEDS_BREAK;
   if (comrade_along()) kinds |= NEEDS_COMRADE;
   if (rf_menu_settings) kinds |= NEEDS_MENU;
+  if (!one_faint(q)) kinds |= NEEDS_FAINTS;
   /* Lost pouch, Dry and Light pack put the pouch's items in the box: on a training quest, the School's loadout. */
   if (training) kinds &= ~(needs_t)(NEEDS_POUCH | NEEDS_BAG | NEEDS_AMMO);
   rewards_main = main_table(q);
@@ -524,11 +539,12 @@ static void new_quest(u8 *q, u8 *header) {
      * (Hunted and Unseen's monsters after "you", a curse's skill drawn for
      * each, Solo's Comrade), and no redraw of a card the others see.
      */
+    const u32 faint_fails = kinds & NEEDS_FAINTS ? 0 : VOTE_ONE_FAINT;
     kinds &= ~(needs_t)ONLINE_OUT;
     if (rf_soul_begin) kinds |= NEEDS_PARTY;
     redraws = 0;
-    /* What's left fits the vote's 32 bits: the bits above are offline penalties', cleared above. */
-    vote = rf_vote_begin(*(u16 *)(header + QFILE_ID), eligible ? RF_VOTE_ELIGIBLE : 0, (u32)kinds);
+    /* What's left fits the vote's 32 bits but for NEEDS_FAINTS, which goes as its opposite. */
+    vote = rf_vote_begin(*(u16 *)(header + QFILE_ID), eligible ? RF_VOTE_ELIGIBLE : 0, (u32)kinds | faint_fails);
     deal_seen = deal_wait = deal_mine = 0;
     state = VOTING;
     return;
@@ -565,8 +581,10 @@ static u32 break_random(u32 n) {
   return break_deal % n;
 }
 
-/* Winded and Exhausted only where the stamina recovery was found. */
-static int rest_fits(u32 p) { return (p != WEARY && p != EXHAUSTED) || (u32)rf_pact_rest; }
+/* Penalty p fits the quest: what it needs is there, and Winded's and Exhausted's stamina recovery was found. */
+static int fits_quest(u32 p) {
+  return (penalty[p].needs & kinds) == penalty[p].needs && ((p != WEARY && p != EXHAUSTED) || (u32)rf_pact_rest);
+}
 
 /* The three cards, from what new_quest read of the quest and the hunter (and online, the vote's). */
 static void draw_offers(u8 *hunter) {
@@ -578,7 +596,7 @@ static void draw_offers(u8 *hunter) {
     u8 fits[JACKPOTS];
     u32 m = 0;
     for (u32 p = FIRST_JACKPOT; p < PENALTIES; p++) {
-      if ((penalty[p].needs & kinds) == penalty[p].needs && rest_fits(p)) fits[m++] = (u8)p;
+      if (fits_quest(p)) fits[m++] = (u8)p;
     }
     const u32 p = fits[deal_random(m)]; /* Glass, at least: it needs only a large monster */
     leaves_out = jackpots[p - FIRST_JACKPOT].leaves_out;
@@ -593,7 +611,7 @@ static void draw_offers(u8 *hunter) {
   u32 n = 0, used = 0, groups = 0;
   for (u32 p = 0; p < FIRST_JACKPOT; p++) {
     if (leaves_out & PBIT(p)) continue;
-    if ((penalty[p].needs & kinds) == penalty[p].needs && rest_fits(p)) can[n++] = (u8)p, fit |= PBIT(p);
+    if (fits_quest(p)) can[n++] = (u8)p, fit |= PBIT(p);
   }
   for (u32 k = 0; k < OFFERS - rare; k++) {
     /* A penalty with nothing left to pay gives way to another; with none left, one no card has. */
@@ -662,7 +680,7 @@ static int redraw(u32 k) {
     u8 fits[JACKPOTS];
     u32 m = 0;
     for (u32 p = FIRST_JACKPOT; p < PENALTIES; p++) {
-      if (p == old.penalty || (penalty[p].needs & kinds) != penalty[p].needs || !rest_fits(p)) continue;
+      if (p == old.penalty || !fits_quest(p)) continue;
       penalties_t clash = 0;
       for (u32 j = 0; j < OFFERS; j++) {
         if (j != k && ((drawn_mask >> j) & 1)) clash |= jackpots[p - FIRST_JACKPOT].leaves_out & PBIT(offer[j].penalty);
@@ -684,7 +702,7 @@ static int redraw(u32 k) {
   u32 n = 0;
   for (u32 p = 0; p < FIRST_JACKPOT; p++) {
     if (p == old.penalty || (leaves_out & PBIT(p)) || (groups & bars(p))) continue;
-    if ((penalty[p].needs & kinds) == penalty[p].needs && curse_allows(p, hunter, k)) can[n++] = (u8)p;
+    if (fits_quest(p) && curse_allows(p, hunter, k)) can[n++] = (u8)p;
   }
   roll_pieces();
   while (n) {

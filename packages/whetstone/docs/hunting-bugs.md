@@ -77,10 +77,14 @@ menus:
     pnpm --filter whetstone hunt party dropout --seed 1
     pnpm --filter whetstone hunt party silence --seed 1
     pnpm --filter whetstone hunt party pact
+    pnpm --filter whetstone hunt party pact-cutscene
     pnpm --filter whetstone hunt party wide-area
     pnpm --filter whetstone hunt party village-gone
     pnpm --filter whetstone hunt party join-race
     pnpm --filter whetstone hunt party gestures
+    pnpm --filter whetstone hunt party new-gestures
+    pnpm --filter whetstone hunt party unknown-gesture
+    pnpm --filter whetstone hunt party away
     pnpm --filter whetstone hunt party hall-smithy
     pnpm --filter whetstone hunt party crowd --seed 1
     pnpm --filter whetstone hunt party rejoin
@@ -153,7 +157,7 @@ A quest where nothing moves is most often a screen the bot is in, so `settle`
 (`bots/common.ts`) gets past the supply box and the rewards. One that hasn't
 answered it for 90 seconds is a failure: when a bot gets stuck on a new screen,
 teach `settle` that screen, and leave `frozen` as it is. `monsters` skips em 29,
-the rocks to break. A "hang" is the emulator itself giving no answer for 30
+the rocks to break, and never calls a Basarios stuck while it's disguised as one. A "hang" is the emulator itself giving no answer for 30
 seconds of real time.
 
 What they can't see: anything wrong only on screen, on a real PSP, on a disc

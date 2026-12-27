@@ -142,6 +142,12 @@ enum { PAUSE_FN, UNPAUSE_FN, NO_PAUSE_FN, SOUND, MUTE_FN, MUTE_ARG, STOP_FN, STO
  */
 extern const u32 rf_pact_online_state[];
 /*
+ * Made per disc (src/patches/pact.ts, findCutscenes): the global holding the
+ * quest's cutscene object; 0 where it wasn't found (then an online vote
+ * doesn't wait for a cutscene).
+ */
+extern const u32 rf_pact_cutscenes[];
+/*
  * The pact is offered once the hunter has cleared the Guild's first urgent
  * quest (Hunter Rank 2) or the Village's (2 star), whichever comes first.
  */
@@ -222,8 +228,6 @@ extern const u8 rf_em_chunks[] __attribute__((aligned(4)));
 #define H_GATHER_ITEMS 0x24 /* an offset an item table: { u16 chance, u16 item }, until a chance of 0xFFFF */
 #define H_MAP 0x68
 #define H_TRIGGERS 0x28 /* two of { u32 kind, u16 id, u8 count, u8 slot }: what lets something out, not the goals (QFILE_GOAL) */
-#define GOALS 2 /* the file's and the quest object's */
-#define GOAL_DELIVERY_FILE 2 /* the file's flags for a delivery */
 #define GOAL_CAPTURE 0x100 /* a goal a kill fails (quest-goals.ts) */
 #define H_TARGET_NUM 0x72
 /* u8 SupplyCond: non-zero where the game hands out (some of) the supplies later in the quest */
@@ -368,7 +372,8 @@ enum {
 /*
  * What a penalty needs of the quest to mean anything. 64 bits: a vote
  * (pact-vote.c, apps/adhoc-server) carries only the low 32, so every bit
- * from 32 up is an offline penalty's (NEEDS_OFFLINE, in ONLINE_OUT).
+ * from 32 up is an offline penalty's (NEEDS_OFFLINE, in ONLINE_OUT), but for
+ * NEEDS_FAINTS, which the vote carries as VOTE_ONE_FAINT.
  */
 typedef unsigned long long needs_t;
 #define NEEDS_LARGE 1    /* a large monster */
@@ -421,9 +426,10 @@ typedef unsigned long long needs_t;
  * more vote (apps/adhoc-server/src/pacts.ts, PARTY).
  */
 #define NEEDS_PARTY 4
-/* From here, past what a vote carries: offline penalties only, each in NEEDS_OFFLINE. */
+/* From here, past what a vote carries: offline penalties only, each in NEEDS_OFFLINE; and NEEDS_FAINTS. */
 #define NEEDS_INFEST 0x100000000 /* small monsters somewhere, the table and the spawn found (pact-infest.c) */
 #define NEEDS_OFFLINE NEEDS_INFEST
+#define NEEDS_FAINTS 0x200000000 /* the first faint doesn't fail the quest already (one_faint) */
 /*
  * The jackpot: about one window in JACKPOT_ODDS, on a quest with a large
  * monster (every jackpot needs one: a hunt, not a gathering run), its last pact is one of the jackpots, which pay far more than
@@ -448,7 +454,7 @@ static const struct {
     {"Monsters' attack +100%", 3, 1, NEEDS_LARGE},
     {"Time limit", 2, 2, NEEDS_CLOCK}, /* put_penalty() writes the minutes in: a third */
     {"Time limit", 3, 2, NEEDS_CLOCK}, /* and a fifth */
-    {"One cart: a faint fails", 3, 3, 0},
+    {"One cart: a faint fails", 3, 3, NEEDS_FAINTS},
     {"No supply box", 1, 4, NEEDS_SUPPLIES},
     {"Frail: health capped at 50", 2, 5, 0},
     {"Winded: seen, half stamina recovery", 1, 6, NEEDS_LARGE},
@@ -715,6 +721,14 @@ static int hosting(void) { return vote->me != RF_VOTE_NOBODY && vote->me == vote
 /* The penalties never offered online: about one hunter alone, or (the Added monster) one disc's quest file (new_quest). */
 #define ONLINE_OUT (NEEDS_ROAM | NEEDS_SNEAK | NEEDS_COMRADE | NEEDS_CURSE1 | NEEDS_CURSE2 | NEEDS_ADDED2 | NEEDS_ADDED3 | NEEDS_OFFLINE)
 _Static_assert((NEEDS_OFFLINE & 0xffffffffull) == 0, "an offline-only bit is one a vote can't carry: 32 and up");
+/*
+ * In a vote's kinds, not NEEDS_ROAM (which is never offered online, so its bit is free): this disc
+ * leaves One cart out, as a faint fails the quest already. The server keeps only the bits every disc
+ * sent, and one from before this never sends it: then they all deal One cart, as that disc does.
+ * So the server mustn't clear it as a penalty that's never online (apps/adhoc-server/src/pacts.ts).
+ */
+#define VOTE_ONE_FAINT NEEDS_ROAM
+_Static_assert(ONLINE_OUT & VOTE_ONE_FAINT, "the bit is an offline penalty's, free in a vote");
 
 /* What the sealed pact does every frame, and pays at the end. */
 static u8 atk_up, frail;
@@ -786,7 +800,7 @@ static u8 rest, hunter_seen, rest_owed;
 #define SEEN_FRAMES 3
 static u8 sealing; /* asked for by the pad hook, done on the next quest frame */
 static u8 jackpot;        /* the jackpot taken (its penalty), or 0 */
-static u8 jackpot_lost;   /* a faint (or no pay) lost it */
+static u8 jackpot_lost;   /* what lost it (RF_JACKPOT_LOST_*), or 0 */
 static u8 jackpot_timed;  /* the quest ended: the speed bonus was paid, or there was none */
 static u32 jackpot_zenny; /* the zenny it adds */
 static s32 jackpot_penalty; /* the faint's penalty without it */
@@ -794,6 +808,7 @@ static s32 jackpot_base;    /* the reward without it */
 static u32 soul_zenny;     /* what the party's Soullink added to the reward, */
 static u8 soul_draws;      /* and to the quest's draws, taken back if it isn't held (soul_unpay) */
 static u8 draws_before;    /* the main table's draws before the pacts' */
+static u8 draws_added;     /* and how many of theirs it has (undraw) */
 static s32 reward_seen;     /* the reward as of the last frame: a faint's penalty shows as a drop */
 static u8 carts;            /* the drops seen in it since the seal: the game's faint penalties taken */
 static s32 jackpot_time;  /* the clock when it was sealed */
@@ -817,6 +832,8 @@ static u8 brittle;        /* Brittle blade: every bit of wear taken twice */
 static s16 edge_seen;     /* the sharpness last frame */
 static u32 blade_due;     /* bit p: blade penalty DULL + p, sealed while the hunter couldn't be read */
 static u8 paying;  /* bit k: offer[k]'s item or equipment, until the rewards hook pays it */
+static u8 vote_lost; /* this quest's vote was: no pacts, for the server's log */
+static u8 paid;    /* bit k: it was put in the rewards */
 static u8 sealed;  /* bit k: offer[k] was sealed and holds (a blade pact on no blade doesn't) */
 static u8 counted; /* the kept pacts were counted, at the rewards */
 static u8 drawn_mask; /* bit k: offer[k] is drawn (the others are being drawn) */
@@ -1140,7 +1157,8 @@ static void follow_vote(void) {
       deal_wait++;
       return;
     }
-    kinds = vote->kinds;
+    kinds = vote->kinds & ~(needs_t)VOTE_ONE_FAINT;
+    if (!(vote->kinds & VOTE_ONE_FAINT)) kinds |= NEEDS_FAINTS;
     deal = vote->seed;
     ready = 0;
     /* Break's part again, from the seed: new_quest's was this hunter's own pick. */
@@ -1153,6 +1171,7 @@ static void follow_vote(void) {
     state = PENDING;
     return;
   }
+  vote_lost = phase == RF_VOTE_LOST;
   rf_vote_end();
   voted = 0;
   state = SKIPPED;
@@ -1175,7 +1194,12 @@ static void quest_frame(u8 *q) {
     state = SETTLING;
     settle = 0;
   }
-  if (state == SETTLING && rf_played(save) && ++settle >= SETTLE_MIN) {
+  /*
+   * Online, asking starts the vote, whose time the server counts: not before the quest's opening
+   * cutscene is over (Lao-Shan Lung's is a minute long), as no window shows during it.
+   */
+  const int hidden = is_online() && in_cutscene();
+  if (state == SETTLING && !hidden && rf_played(save) && ++settle >= SETTLE_MIN) {
     u8 *header = header_of(q);
     /* The hunter's pouch and blade feed the offers: wait for them, up to SETTLE_FRAMES. */
     if (header && (rf_in_ram_words(*(u8 **)(q + HUD_HUNTER)) || settle >= SETTLE_FRAMES)) new_quest(q, header);
@@ -1193,6 +1217,7 @@ static void quest_frame(u8 *q) {
     /* Decided: what the vote took is taken here too. Lost: nothing is. */
     if (vote->phase == RF_VOTE_DECIDED || vote->phase >= RF_VOTE_NONE) {
       taken = vote->phase == RF_VOTE_DECIDED ? vote->taken : 0;
+      vote_lost = vote->phase == RF_VOTE_LOST;
       for (u32 k = 0; k < OFFERS; k++) {
         if ((taken >> k) & 1) stamp_age[k] = 0;
       }

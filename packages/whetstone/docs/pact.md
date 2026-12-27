@@ -373,8 +373,8 @@ HUD's clock dial, the quest card), and the clock run down already shows the
 quest's end.
 
 Capture or nothing: a kill is no pay, as a missed Quota is: neither the
-quest's zenny nor any pact's reward, and no marks ("Killed, not captured: no
-pay"). A kill is one of the quest's targets seen alive while the quest was
+quest's zenny nor any pact's reward (the draws added to the main table are
+taken back too), and no marks ("Killed, not captured: no pay"). A kill is one of the quest's targets seen alive while the quest was
 under way whose health reaches 0, the kill that completes the quest
 included; a monster still alive once it's over and slain after isn't one.
 The targets are the large monsters its goals hunt, the Added monster's
@@ -770,6 +770,11 @@ its pacts pay only in what it's played for:
   jackpot, nor another quest.
 - Lost pouch, Dry and Light pack aren't offered: they put the pouch's items in
   the item box, and a training pouch is the School's loadout.
+- One cart isn't offered where a faint already fails the quest: 21001 to
+  21023, whose faint penalty is their whole reward. Any quest whose penalty
+  is at least its reward is treated so (`one_faint`, `NEEDS_FAINTS`). The School's other
+  quests allow three faints and keep it, and Glass stays everywhere, for its
+  1 health.
 
 More quest rewards are offered as on any quest (from its fixed 4 draws, so
 up to +5; see the rewards above), and kept pacts count their marks. The blob reads these quests as Low Rank (their rank is 0, or 4 for
@@ -862,8 +867,9 @@ What it found (EU and JP; `src/patches/pact.ts`, `pact-pool.ts` and
 `docs/code-loader.md` have the details):
 
 - The quest object (the HUD object `+0x1220`) holds the clock (ticks left),
-  the reward zenny and a faint's penalty (a third of the reward on every
-  disc quest), and the loaded quest file, whose supplies and delivery
+  the reward zenny and a faint's penalty (a third of the reward on nearly
+  every disc quest; all of it on 21001 to 21023, and under a third on some
+  Challenge quests), and the loaded quest file, whose supplies and delivery
   target the pact edits in place, and whose large monster tables and
   delivery say which penalties fit. The quest loader keeps the file when the
   same quest is taken again, so the pact clears its cache to have it read

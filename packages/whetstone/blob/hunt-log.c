@@ -88,7 +88,7 @@ u32 rf_hunts_now(void) {
   return seconds(&now);
 }
 
-static u32 version(void) {
+u32 rf_hunts_version(void) {
   u32 n = 0;
   if (!(u32)rf_version) return 0;
   /* "2026.12.16.2": the date's eight digits. */
@@ -130,6 +130,15 @@ static void add_half(u16 *to, u32 n) { *to = capped(*to + n); }
 /* A large monster's species: the quest's own answer, as its table isn't there in the town. */
 static int is_large(const struct hunt *h, u32 em) { return h->large[em >> 5] >> (em & 31) & 1; }
 
+/* Whether a cleared quest was to hunt it: if it's neither slain nor captured, it was driven off. */
+static int driven_off(const struct hunt *h, u32 em) {
+  if (h->result != HUNT_CLEARED) return 0;
+  for (u32 k = 0; k < GOALS; k++) {
+    if (h->goals[k] == em) return 1;
+  }
+  return 0;
+}
+
 static void add_up(struct hunt_class *c, const struct hunt *h, u32 slain, u32 captured, u32 zenny) {
   struct hunt_sums *sums = &c->sums;
   rf_hunts_merge(c->v, h->v);
@@ -161,7 +170,7 @@ void rf_hunts_add(const struct hunt *h) {
   rf_zero(r, sizeof *r);
   r->number = totals->count;
   r->ended = seconds(&now);
-  r->version = version();
+  r->version = rf_hunts_version();
   r->quest = h->quest;
   r->weapon = h->weapon;
   r->weapon_class = h->weapon_class;
@@ -175,7 +184,8 @@ void rf_hunts_add(const struct hunt *h) {
   r->party_faints = byte(h->party_faints);
   u32 slain = 0, captured = 0, kinds = 0;
   for (u32 em = 1; em < EM_SPECIES; em++) {
-    if (!(h->slain[em] | h->captured[em]) || !is_large(h, em)) continue;
+    if (!(h->slain[em] | h->captured[em]) && !driven_off(h, em)) continue;
+    if (!is_large(h, em)) continue;
     const u32 s = h->slain[em], c = h->captured[em];
     slain += s, captured += c;
     if (kinds < HUNT_MONSTERS) {
@@ -208,7 +218,7 @@ void rf_hunts_add(const struct hunt *h) {
     add_half(&m->captured, h->captured[em]);
     if (h->result != HUNT_CLEARED) continue;
     add_half(&m->hunts, 1);
-    if (slain + captured == 1 && is_large(h, em) && time && (!m->fastest || time < m->fastest))
+    if (kinds == 1 && slain + captured == 1 && is_large(h, em) && time && (!m->fastest || time < m->fastest))
       m->fastest = (u16)time;
   }
 }

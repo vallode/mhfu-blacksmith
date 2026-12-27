@@ -195,7 +195,7 @@ static int surveys_area(u32 p) {
 }
 /* Whether an owned Survey covers this quest map. */
 static int surveys_owned_map(u32 map) {
-  for (u32 p = 1; p < PERKS; p++) {
+  for (u32 p = track_first(SURVEY); p; p = track_next[p]) {
     if (!surveys_area(p) || !owned(p)) continue;
     const u8 *ids = surveys_maps[perks[p].gate[0].what - CT_AREA_FOREST];
     if (ids[0] == map || ids[1] == map || ids[2] == map) return 1;
@@ -205,10 +205,10 @@ static int surveys_owned_map(u32 map) {
 /* Whether an owned area Chart shows this map (so the minimap is drawn). */
 static int surveys_chart(u32 map) {
   if ((u32)rf_perks_charts != 1) return 0;
-  for (u32 p = 1; p < PERKS; p++) {
+  for (u32 p = track_first(CHART); p; p = track_next[p]) {
     const gate_t *g = &perks[p].gate[0];
     if (!owned(p) || g->kind != G_MILESTONE || g->what < CT_AREA_FOREST ||
-        g->what > CT_AREA_GREAT_FOREST || !in_track(p, CHART)) {
+        g->what > CT_AREA_GREAT_FOREST) {
       continue;
     }
     const u8 *ids = surveys_maps[g->what - CT_AREA_FOREST];

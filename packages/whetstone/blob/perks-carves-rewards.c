@@ -50,7 +50,7 @@ static int carves_rewards_built(u32 p) {
 }
 /* Whether an owned Trophy perk covers `species`. */
 static int trophy_covers(u32 species) {
-  for (u32 p = 1; p < PERKS; p++) {
+  for (u32 p = track_first(TROPHY); p; p = track_next[p]) {
     if (!trophy(p) || !owned(p)) continue;
     const u8 *row = hunt_species[perks[p].gate[0].what];
     for (u32 k = 0; k < HUNT_SPECIES; k++) {

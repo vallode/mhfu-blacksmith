@@ -32,7 +32,7 @@ import { identityPacket } from "../src/ghost.js";
 import { PACT, PACT_SIZE, PACT_VERSION } from "../src/pacts.js";
 import { HEADER, packet } from "../src/link.js";
 import { World, Clock } from "./linked.js";
-import { questName } from "../src/quest-names.js";
+import { questName } from "../src/labels.js";
 import {
   BEACON,
   BEACON_BSSID,

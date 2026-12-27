@@ -36,7 +36,6 @@ u32 rf_colour_blind(void) {
 }
 
 #define TEXT_COLOURS 32
-#define PRINTER_COLOURS 0x168 /* the printer's copy: a word each, red first, no alpha */
 
 static void apply(void) {
   const u32 c = rf_colour_blind();

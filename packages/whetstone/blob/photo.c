@@ -343,6 +343,13 @@ static void show_effects(void) {
   if (rf_in_ram_words(manager)) ((void (*)(u8 *))rf_photo_effects_update)(manager);
 }
 
+/* The camera, put back where it started: a cut for 60 FPS, which could be too near to tell. */
+static void to_start(void) {
+  for (u32 k = 0; k < 3; k++) focus[k] = start_focus[k], offset[k] = start_offset[k];
+  fov = start_fov;
+  if (rf_frames60_cut) rf_frames60_cut();
+}
+
 static void write_camera(u8 *r) {
   float *e = (float *)(r + EYE), *t = (float *)(r + TARGET);
   float *ve = (float *)(r + VIEW_EYE), *vt = (float *)(r + VIEW_TARGET);
@@ -418,6 +425,7 @@ static void begin(u8 *r, u8 *p, u32 buttons) {
 static void end(u8 *r, u8 *p) {
   on = 0;
   if (r) {
+    if (rf_frames60_cut) rf_frames60_cut();
     if (played_frames == played_at) {
       u32 *words = (u32 *)(r + EYE);
       for (u32 k = 0; k < 8; k++) words[k] = kept[k];

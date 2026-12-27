@@ -18,6 +18,7 @@ import {
 import {
   HP,
   OTHER_HUNTER,
+  PERK,
   RED,
   SMALL,
   TOP,
@@ -44,8 +45,9 @@ function hit(q: Quest, m: number, quality: number, hunter = HUNTER) {
 }
 
 /** A Blademaster's quest with the hit hook, offering Clean cuts, its monster in slot 0; sealed. */
-function clean() {
+function clean(perks = 0) {
   const q = hooked();
+  if (perks) q.perks(perks);
   q.cpu.setU8(WEAPON_KIND, 5);
   questOfferingIn(q, CLEAN);
   const m = q.monster(0, 3000, 1);
@@ -82,6 +84,21 @@ test("clean cuts pays as Bleeding does, and a bounce on a large monster loses it
   hit(q, m, 1);
   q.frame();
   assert.equal(q.cpu.u32(REWARD), 900, "the bounce lost it");
+  assert.equal(
+    (q.cpu.call(q.symbol("rf_pact_said"), []) >>> 24) & 3,
+    2,
+    "and the server's log hears so",
+  );
+});
+
+test("the server's log doesn't hear of Second Wind once a bounce has lost the jackpot", () => {
+  const { q, m } = clean(PERK.wind);
+  hit(q, m, 1);
+  q.frame();
+  q.cpu.setU16(HUNTER + 0x2e4, 0);
+  q.frame();
+  const said = q.cpu.call(q.symbol("rf_pact_said"), []) >>> 0;
+  assert.deepEqual([(said >>> 24) & 3, said >>> 31], [2, 0]);
 });
 
 test("clean cuts: only the hunter's own bounce on a living large monster while the quest is under way", () => {

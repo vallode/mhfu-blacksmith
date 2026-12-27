@@ -510,8 +510,9 @@ own: a kill or capture takes one off the record's quantity (`+0x4`), which is
 in the hash. The card's band counts only the first of them, as the quest may
 end before a later one: one of those can be an elite unannounced. The patch lists each quest's large monster records
 (`rf_elite_quests`: siege monsters left out), read from the quests on the
-disc as patched; a quest not on the disc (downloaded and server quests,
-the endless hunts) has no elites. The card's band needs the quest card hook Key quests uses
+disc as patched. The Training School's quests are left out too: they
+lend the gear and are set up for it. A quest not among the disc's own quest files
+(the Event and Challenge Quests, server quests, the endless hunts) has no elites. The card's band needs the quest card hook Key quests uses
 (`findKeyQuestSites`); without it, elites still roll, unannounced.
 
 It runs as blob code on the code loader. An
@@ -572,7 +573,8 @@ grow when the elite shows up, so they're paid on completing the quest
 whether or not the elite was the target. On the reward screen, the draws
 the elites added are tinted purple, labelled **Elite Reward** and stamped
 with a purple gem ([Reward screen categories](quests.md#reward-screen-categories));
-on an arena quest, whose roll makes a fixed number of draws, none are.
+on an arena quest, whose roll makes a fixed number of draws, none would be
+(only the Training School has those, and it has no elites).
 
 Health and attack go through the monster boosts the Hunter's Pact
 shares (`blob/monsters.c`), so the two compose, and all of it multiplies whatever

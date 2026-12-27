@@ -14,8 +14,8 @@ others.
 
 The Wardrobe's looks, [hall equipment](village.md#hall-equipment), [hunt
 statistics](hunt-stats.md), [hunter marks](#hunter-marks), [signal
-bars](#signal-bars), [event quests](#event-quests-from-the-server) and
-[pact votes](pact-online.md) share one PDP socket, port 20109 (PPSSPP adds its
+bars](#signal-bars), [event quests](#event-quests-from-the-server), [pact
+votes](pact-online.md) and [away hunters](away-hunters.md) share one PDP socket, port 20109 (PPSSPP adds its
 offset), `blob/net-share.c`. It is open while the game's ad hoc net is up
 (the hall and its quests), and in the village while the ghosts' net is up,
 as hunter marks asks for that; tried again every second if it won't open.
@@ -165,7 +165,7 @@ one too; only the disc that reads the list has to be new.
   or not the hunter can have pacts there, but not by a disc without the
   Hunter's Pact. The server that hunter is on reads it and tells the linked ones.
 - **Its name:** in English, from `data/`, which is built into the server
-  (`apps/adhoc-server/src/quest-names.ts`), or for one of the server's own
+  (`apps/adhoc-server/src/labels.ts`), or for one of the server's own
   Event Quests from its file. With no name (a quest file only its host has),
   the line says "On a quest (12 min): ".
 

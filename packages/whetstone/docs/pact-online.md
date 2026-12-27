@@ -22,6 +22,15 @@ who took the quest, as the hall's state packets say
   who isn't in the vote (one who came late and can't have what was dealt)
   plays on, and then the game isn't paused for anyone, and the clock runs;
   the others are held still while their window is open.
+- A quest that opens on a cutscene (Lao-Shan Lung's is over a minute) has its
+  vote after it: the game draws no HUD during one, so no window, and the
+  server's 20 seconds would run out behind it. The disc asks for the vote only
+  once the cutscene is over (the cutscene object's `+0x88`, its global read from
+  the HUD's update: `findCutscenes`). Online, the game skips a cutscene only
+  when every hunter on the quest has pressed SELECT. A hunter whose cutscene
+  ends later than the others' is one who asks late (below). A disc from before
+  this asks as the quest loads, so with one in the party the vote can still be
+  decided during the cutscene.
 - Taking a card is a vote. Your own vote is the crimson stamp, as offline;
   each other hunter who has taken the card leaves a small paw print in their
   colour in its top left. Under the foot strip, a legend gives each colour's
@@ -57,6 +66,11 @@ who took the quest, as the hall's state packets say
   sends the ones that fit its own hunter (the blob's `NEEDS_*` bits, the
   low 32 of its 64: the bits above are penalties never offered online,
   `NEEDS_OFFLINE`), and the server keeps those all have. Each disc then draws the same penalties.
+  Where a faint fails the quest already, a disc says it leaves One cart out
+  in a bit of its own (`VOTE_ONE_FAINT`), so it's left out only when every
+  disc in the vote as it opens knows to: with an older release among them,
+  all of them deal it. An older release that loads in after that can't have
+  what was dealt, so it plays on without pacts, as any such latecomer does.
   A penalty that has nothing left to pay a hunter pays zenny, rather than
   another being drawn, which would draw differently on each disc.
   Break's part is drawn from the seed too, so every disc names the same
