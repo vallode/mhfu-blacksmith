@@ -111,8 +111,11 @@ can stand in for them. On top:
   their first state turns everything on again, and each peer's next state
   comes with its current identity.
 - **Status.** `GET /status` is counts only, with no names or addresses:
-  `{"hunters":3,"village":1,"halls":[{"hall":1,"hunters":2}]}`. The Discord
-  bot shows it ([`apps/mossie`](../mossie/README.md)).
+  `{"hunters":4,"village":1,"halls":[{"hall":1,"hunters":2}],"training":1}`.
+  `training` is the Pokke Training School's Group Training, the game's own
+  groups `MHP2A000` to `MHP2A023`, which are only counted: nothing the server
+  does in a hall goes on there. `hunters` is everyone logged in, so also those in
+  none of the three. The Discord bot shows it ([`apps/mossie`](../mossie/README.md)).
 - **Batching.** What a player is sent within `FLUSH_MS` (10 ms) goes out in one
   write.
 - **Errors.** A throw while the server handles a connection's bytes, its
@@ -252,6 +255,7 @@ can stand in for them. On top:
 - **Leaderboards** (with `LINK_SECRET`; [docs](../../docs/leaderboards.md)).
   Once a minute, each proven hunter's day gets a minute online, in the
   village or a hall, and with each hunter in the same hall (`src/stats.ts`);
+  a minute in the Training School is only a minute online;
   games whose players turned on Share Hunt Stats report their hunts as HUNT
   link packets, kept if they hang together (the log says why one isn't) and ranked once a party member's record matches or the server saw the
   hunter in a hall with others during the quest (`src/hunts.ts`). Per-day
@@ -395,8 +399,9 @@ the rest of their party is. Off unless `PEER_SECRET` is set.
 | `PEER_PORT`    | where those with higher numbers connect (default 27315); open it to the other servers only                                    |
 | `SERVER_NAMES` | what the dashboard and the alerts call them, short then long: `0=EU Germany,1=SG Singapore,2=US United States` is the default |
 
-Two run: Germany, the home (`eu.adhoc.vallode.com`, also `adhoc.vallode.com`), and Singapore
-(`sg.adhoc.vallode.com`). `docs/adhoc-multi-server-plan.md` has what's next.
+Two run: Germany, the home (`eu.adhoc.vallode.com`), and Singapore (`sg.adhoc.vallode.com`).
+Players use `adhoc.vallode.com`, which the DNS answers with the closest that's up
+([The names](#the-names)). `docs/adhoc-multi-server-plan.md` has what's next.
 
 - **Every two are linked**, over one TLS connection made with the shared key. The
   one with the higher number connects.
@@ -516,13 +521,14 @@ counters and CPU.
 
 ## Deploy
 
-It runs on the Hetzner CX33 at `adhoc.vallode.com`, as a systemd service
-beside the machine's Dokku, which it doesn't touch. Every push to main that changes
+It runs on two Hetzner machines, as a systemd service on each: the home is the
+CX33 in Falkenstein, beside the machine's Dokku, which it doesn't touch, and Singapore
+is a CPX02 of its own ([Linked servers](#linked-servers)). Every push to main that changes
 `apps/adhoc-server` deploys itself
 (`.github/workflows/deploy.yml`; Actions › Deploy › Run workflow with
 `adhoc-server` does it on demand). The job tests the server, bundles it
 into one file (`pnpm --filter adhoc-server build`: `dist/server.mjs`, which
-needs only Node 26) and sends it over SSH to the CX33. There
+needs only Node 26) and sends it over SSH to both, a job each: one that fails leaves the other's alone. There
 `deploy/receive.sh` puts it in `/opt/adhoc-server/releases/<commit>`, points
 `current` at it, reloads the service and waits for the new release to answer;
 if it doesn't within 15 s, it switches back to the last one and the job fails
@@ -578,7 +584,7 @@ in the kernel, and nothing is lost.
    ssh-keygen -t ed25519 -N "" -C adhoc-server-deploy -f adhoc-server-deploy
    ```
 
-2. Set up the CX33 (Ubuntu 22.04 or later, or Debian 12), as root. It installs
+2. Set up the server (Ubuntu 22.04 or later, or Debian 12 or later), as root. It installs
    Node 26 from NodeSource's apt repository and curl, the users, the systemd unit and
    the key; if sshd only lets listed users in (`AllowUsers`, as on the CX33),
    it adds `deploy` to the list; and it prints the machine's host key. With
@@ -594,18 +600,19 @@ in the kernel, and nothing is lost.
    `ADHOC_SERVER_HOST` (the server's IP or name), `ADHOC_SERVER_SSH_KEY` (the
    contents of `adhoc-server-deploy`, the private half) and
    `ADHOC_SERVER_HOST_KEY` (the `ssh-ed25519 AAAA...` line setup.sh printed).
-   Then delete the private key from your machine.
+   Then delete the private key from your machine. Each server has an environment and a key
+   of its own (`adhoc-server-sg` is Singapore's), named in the workflow's `server` list.
 4. Open TCP 27312, 27313 and 27314 in the Hetzner Cloud firewall, if it has one
    (setup.sh opens them in `ufw` if that's on). Keep 8888 closed:
    `ssh -L 8888:127.0.0.1:8888 <you>@<server>` reads the stats, and opens the
    dashboard at `http://localhost:8888/`; or put it behind Cloudflare Access
    ([The dashboard from anywhere](#the-dashboard-from-anywhere)).
 5. Run the workflow once (Actions › Deploy › Run workflow, `adhoc-server`).
-6. Give it a name: `adhoc.vallode.com` has an `A` record to the server's IPv4
+6. Give it a name of its own, as `eu.adhoc.vallode.com`: an `A` record to the server's IPv4
    and an `AAAA` to its IPv6 (Hetzner's `/64` with `::1` on the end). On
    Cloudflare DNS they must be **DNS only** (grey cloud): Cloudflare's proxy
    carries HTTP, not these ports.
-7. Check from another machine: `nc -vz adhoc.vallode.com 27312` (and with
+7. Check from another machine: `nc -vz eu.adhoc.vallode.com 27312` (and with
    `-6`), then two PPSSPPs on different networks joining the village.
 
 Linking needs `LINK_SECRET` (any long random string, the bot's
@@ -665,6 +672,25 @@ entered`: a link asked for with no `enter` line never reached the server
 deploy key, shows the running release and its stats. Running setup.sh again
 is safe, and is how a changed `receive.sh` or unit, or a new key, gets there;
 it restarts the server, so do it when nobody is on.
+
+### The names
+
+| Name                                           | Where it goes                                            |
+| ---------------------------------------------- | -------------------------------------------------------- |
+| `adhoc.vallode.com`                            | the closest server that's up: what players and discs use |
+| `eu.adhoc.vallode.com`, `sg.adhoc.vallode.com` | always that server                                       |
+
+`adhoc.vallode.com` is a `CNAME` in Cloudflare, **DNS only**, to `play.geo.vallode.com`.
+`geo.vallode.com` is a zone in Route 53 (Cloudflare has `NS` records for it), where
+`play` has an `A` and an `AAAA` a server, with latency routing and each server's health
+check, which reads `/status` on 27314. The TTL is 60 s.
+
+- What has to reach one server uses its own name or address, never `adhoc.vallode.com`:
+  `PEERS`, Mossie's signed calls (`ADHOC_API_URL`, which only the home answers) and the deploys.
+- It goes by where the player's DNS resolver is, or their network if it passes that on. One
+  sent the wrong way (a VPN, say) still plays with everyone, or can set a server's own name.
+- To send everyone to the home again, replace the `CNAME` with the `A` and `AAAA` that
+  `eu.adhoc.vallode.com` has.
 
 ### The dashboard from anywhere
 
