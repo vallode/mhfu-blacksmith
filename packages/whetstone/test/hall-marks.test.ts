@@ -293,6 +293,103 @@ test("the heading names the cursor's hall's hunters: in the hall, and out on a q
   assert.equal(g.heading(30), "(game's)");
 });
 
+/** A party's entries, as the server makes them (apps/adhoc-server/src/hall.ts, partyEntries). */
+function party(h: number, k: number, slots: number[], minutes: number, quest: string): Entry[] {
+  const bytes = Buffer.concat([
+    Buffer.from([slots.reduce((bits, s) => bits | (1 << s), 0), minutes]),
+    Buffer.from(quest),
+  ]);
+  const count = Math.ceil(bytes.length / 8);
+  return Array.from({ length: count }, (_, part) => [
+    bytes.toString("latin1", part * 8, part * 8 + 8),
+    [0x06, h, 0x10 | k, part, count, 0x57],
+  ]);
+}
+
+test("the heading names each party's quest, and how long it's been out", () => {
+  const g = game();
+  const crew = (names: string[], inHall: number[] = []) =>
+    names.flatMap((name, slot) => hunter(0, slot, name, inHall.includes(slot) ? 2 : 5));
+  /** The heading's pages for hall 0, turned every 90 frames, from the cursor's coming to it. */
+  const pages = (hunters: Entry[], ...more: Entry[]) => {
+    g.list = [
+      BEACON,
+      header([0, 1], hunters.length / 2 + 1),
+      [hall(0), [2, 0, 0, 0, 0, 1]],
+      ...hunters,
+      ...hunter(1, 0, "Zed", 2),
+      ...more,
+    ];
+    // The game gets none of it.
+    assert.deepEqual(g.scan().slice(0, 2), ["WHTSTN01", "MHP2Q000"]);
+    assert.equal(g.heading(1), "In the hall: Zed");
+    const seen: string[] = [];
+    g.frame(0); // the heading follows the cursor a frame later
+    for (let frame = 0; frame < 4 * 90; frame++) {
+      const text = g.frame(0).heading;
+      if (frame % 90 === 0) seen.push(text);
+      else assert.equal(text, seen.at(-1));
+      for (const line of text.split("\n")) assert.ok(line.length <= 46, line);
+      assert.ok(text.split("\n").length <= 2, text);
+    }
+    const again = seen.indexOf(seen[0]!, 1);
+    return seen.slice(0, again);
+  };
+  const six = crew(["Ana", "Ben", "Cat", "Dan", "Eve", "Fay"], [2]);
+  const first = party(0, 0, [0, 3], 125, "Reckless Bulldrome Hunter");
+  // One page stays as it is.
+  assert.deepEqual(pages(crew(["Ana", "Ben"], [1]), ...party(0, 0, [0], 12, "Absolute Power")), [
+    "In the hall: Ben\nAbsolute Power (12 min): Ana",
+  ]);
+  assert.deepEqual(
+    // In any order, as PPSSPP lists them.
+    pages(six, ...party(0, 1, [1], 0, ""), ...[...first].reverse()),
+    [
+      "In the hall: Cat\nReckless Bulldrome Hunter (125 min): Ana, Dan",
+      "On a quest (0 min): Ben\nOn a quest: Eve, Fay",
+    ],
+  );
+  // Long names wrap, and a party that fits on a page isn't split over two.
+  const long = ["Annelies", "Bartholo", "Carlotta", "Desdemon", "Evangeli"];
+  const quest = "Magazine: Battle of the Great Birds"; // the longest
+  assert.deepEqual(pages(crew(long, [4]), ...party(0, 0, [0, 1, 2, 3], 125, quest)), [
+    "In the hall: Evangeli",
+    `${quest} (125 min):\nAnnelies, Bartholo, Carlotta, Desdemon`,
+  ]);
+  // The longest name in its first minute is a line too.
+  assert.deepEqual(pages(crew(["Ana"]), ...party(0, 0, [0], 0, quest)), [`${quest} (0 min):\nAna`]);
+  // The game prints it as a format.
+  assert.deepEqual(pages(crew(["%s%n"]), ...party(0, 0, [0], 3, "100% sure")), [
+    "100%% sure (3 min): %%s%%n",
+  ]);
+  // Eight in a hall take three lines, so two pages.
+  assert.deepEqual(pages(crew(Array(8).fill("Annelies"))), [
+    `On a quest: ${"Annelies, ".repeat(3).trim()}\n${"Annelies, ".repeat(4).trim()}`,
+    "Annelies",
+  ]);
+  // One with a part missing, or of hunters who aren't out, isn't shown.
+  const without = ["In the hall: Cat\nOn a quest: Ana, Ben, Dan, Eve, Fay"];
+  assert.deepEqual(pages(six, ...first.slice(1), ...party(0, 1, [2], 7, "Quest")), without);
+  // The next scan has none of it.
+  assert.deepEqual(pages(six), without);
+});
+
+test("the list opened again starts at the heading's first page", () => {
+  const g = game();
+  const hunters = [...Array(8).keys()].flatMap((slot) => hunter(0, slot, "Annelies", 5));
+  g.list = [BEACON, header([0], 8), [hall(0), [2, 0, 0, 0, 0, 1]], ...hunters];
+  g.scan();
+  const first = g.heading(0);
+  for (let frame = 0; frame < 100; frame++) g.frame(0);
+  assert.equal(g.frame(0).heading, "Annelies");
+  g.scan();
+  assert.equal(g.frame(0).heading, first);
+  // So does the hall the cursor comes back to, from an empty one too.
+  for (let frame = 0; frame < 100; frame++) g.frame(0);
+  assert.equal(g.heading(1), "(game's)");
+  assert.equal(g.heading(0), first);
+});
+
 test("a name the game's font can't take in one byte goes as UTF-8", () => {
   const g = game();
   g.list = [BEACON, header([0], 1), [hall(0), [2, 0, 0, 0, 0, 1]], ...hunter(0, 0, "Zoë★", 2)];
@@ -363,8 +460,20 @@ test("roster entries that aren't one are left to the game", () => {
     ["BADSLOT", [0x06, 0, 8, 0, 0, 0x57]], // hunter 8
     ["BADHALF", [0x06, 0, 0, 2, 0, 0x57]], // half 2
     ["BADEND", [0x06, 0, 0, 0, 0, 0x58]],
+    ["BADPARTY", [0x06, 0, 0x14, 0, 1, 0x57]], // party 4
+    ["BADPART", [0x06, 0, 0x10, 1, 1, 0x57]], // part 1 of 1
+    ["BADPARTS", [0x06, 0, 0x10, 0, 6, 0x57]], // 6 parts
   ];
-  assert.deepEqual(g.scan(), ["WHTSTN01", "BADHALL", "BADSLOT", "BADHALF", "BADEND"]);
+  assert.deepEqual(g.scan(), [
+    "WHTSTN01",
+    "BADHALL",
+    "BADSLOT",
+    "BADHALF",
+    "BADEND",
+    "BADPARTY",
+    "BADPART",
+    "BADPARTS",
+  ]);
   assert.equal(g.heading(0), "(game's)");
 });
 

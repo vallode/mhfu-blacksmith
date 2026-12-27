@@ -81,6 +81,8 @@ const CUTSCENE_PLAYING = 0x88;
 export interface Posted {
   up?: number;
   left?: number;
+  /** The first Event Quest. */
+  event?: boolean;
 }
 
 /** A pact card, as a game has it. */
@@ -205,7 +207,7 @@ export class Member {
     return town ? this.byte(town + offset) : -1;
   }
 
-  private async walking(): Promise<boolean> {
+  async walking(): Promise<boolean> {
     return (await this.town()) === WALKING && !!(await game.ownUnit(this.psp));
   }
 
@@ -213,10 +215,15 @@ export class Member {
     return (await this.area()) === HALL;
   }
 
-  /** From the village into the first online Gathering Hall. */
-  async joinHall(): Promise<void> {
+  /** From the village to the list of halls. It opens before the net is up. */
+  async openHalls(): Promise<void> {
     await this.stand(HALL_DOOR);
     await this.pressUntil("circle", "list of halls", async () => (await this.town()) === HALL_LIST);
+  }
+
+  /** From the village into the first online Gathering Hall. */
+  async joinHall(): Promise<void> {
+    await this.openHalls();
     // The list opens before the net is up, and takes no press until it is.
     await this.pressUntil(
       "cross",
@@ -539,18 +546,30 @@ export class Member {
     return (await this.status()) >= game.STATUS.onQuest;
   }
 
+  onQuest(): Promise<boolean> {
+    return this.hasQuest();
+  }
+
+  /** The party's clock. */
+  get now(): number {
+    return this.clock.now;
+  }
+
   /**
    * Posts a quest for four hunters: the first of the level the desk opens at,
-   * or the one `up` levels above it in the list and `left` along from its first.
+   * or the one `up` levels above it in the list and `left` along from its first; or the first Event Quest.
    */
-  async postQuest({ up = 0, left = 0 }: Posted = {}): Promise<void> {
+  async postQuest({ up = 0, left = 0, event = false }: Posted = {}): Promise<void> {
     await this.stand(DESK);
     await this.pressUntil("cross", "quest desk", async () => (await this.town()) === AT_DESK);
     await this.wait(1.5);
     // Welcome, level, "Here are", quest, fee, recruit: then the recruiting page's Confirm.
     await this.press("cross", 1.5);
     for (let k = 0; k < up; k++) await this.press("up", 0.5);
-    for (let k = 0; k < 2; k++) await this.press("cross", 1.5);
+    // Event Quest is two rows under the save's level, and the board reads the save before it lists them.
+    for (let k = 0; event && k < 2; k++) await this.press("down", 0.5);
+    await this.press("cross", event ? 5 : 1.5);
+    await this.press("cross", 1.5);
     for (let k = 0; k < left; k++) await this.press("left", 0.5);
     for (let k = 0; k < 3; k++) await this.press("cross", 1.5);
     for (let k = 0; k < 3; k++) await this.press("down", 0.2);
@@ -559,17 +578,38 @@ export class Member {
     this.log("posts a quest");
   }
 
-  /** Takes the one quest on the board. */
-  async joinQuest(): Promise<void> {
+  /** Opens the board, at its list of posted quests. */
+  async openBoard(): Promise<void> {
     await this.stand({ ...BOARD, x: BOARD.x + (this.index - 2) * 60 });
     // The board asks first: Join Posted Quest, or the Request Board.
     await this.press("square", 1.5);
     await this.pressUntil("cross", "quest board", async () => (await this.town()) === AT_BOARD, {
       every: 1.5,
     });
+  }
+
+  /** Takes the one quest on the board. */
+  async joinQuest(): Promise<void> {
+    await this.openBoard();
+    await this.takesQuest();
+  }
+
+  /** From the open board to walking about with its quest taken. */
+  async takesQuest(): Promise<void> {
     await this.pressUntil("cross", "quest joined", () => this.hasQuest(), { every: 1.5 });
     await this.pressUntil("cross", "end of the board's talk", () => this.walking());
     this.log("joins the quest");
+  }
+
+  /** Gives up the quest taken, at the desk: "cancel the quest?", Yes. */
+  async dropsQuest(): Promise<void> {
+    await this.stand(DESK);
+    await this.pressUntil("cross", "quest desk", async () => (await this.town()) === AT_DESK);
+    await this.pressUntil("cross", "quest dropped", async () => !(await this.hasQuest()), {
+      every: 1.5,
+    });
+    await this.closeMenus();
+    this.log("drops the quest");
   }
 
   /** Ready at the gate, for the host to depart. */

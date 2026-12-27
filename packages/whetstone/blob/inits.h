@@ -158,6 +158,8 @@ INIT(away_tag)
 /* Its calls (the Gestures page's and the gestures') are its own: its place doesn't matter. */
 INIT(new_gestures)
 INIT(event_quests)
+/* Its calls (the Quest Board's and its file's) are its own: its place doesn't matter. */
+INIT(quest_board)
 /* Its calls (the quest boards', by their sites) are its own: its place doesn't matter. */
 INIT(dlc_quests)
 /* Before 60 FPS, which walks the list it has added to. */

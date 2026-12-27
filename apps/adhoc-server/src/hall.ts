@@ -33,7 +33,9 @@
  * hall, even an empty one, so the disc can join one instead of looking for it
  * first (faster); a header entry that says the rest follows; and two entries a
  * hunter: the name's halves in the group name, which hall, which hunter, which
- * half and the state in the BSSID.
+ * half and the state in the BSSID. Before them all goes what each party out is
+ * on, and for how long (`partyEntries`), as far as the disc's buffer has room:
+ * the first sent are the first a full one loses.
  */
 
 import { GROUP_LEN, NICKNAME_LEN } from "./protocol.js";
@@ -170,12 +172,41 @@ export interface RosterHunter {
   state: number;
 }
 
+/** Hunters of a hall out on one quest. */
+export interface RosterParty {
+  /** Their places among the hall's hunters. */
+  hunters: number[];
+  /** Whole minutes since they left. */
+  minutes: number;
+  /** The quest's name; "" when unknown. */
+  quest: string;
+}
+
 /** A roster entry's BSSID: locally administered and unicast, then hall, hunter, half, state, and 'W'. */
 const ENTRY = 0x06;
 const HEADER_NAME = new TextEncoder().encode("WHSTHALL");
 /** At most this many hunters a hall, and in all: an entry is 28 bytes of the disc's buffer. */
 export const ROSTER_PER_HALL = 8;
 export const ROSTER_MAX = 64;
+/**
+ * Entries the disc's buffer takes (blob/beacon.h, RF_SCAN_ROOM), and those a
+ * scan needs besides the roster and the parties: the halls, the header, the
+ * beacon and the village's group (and any other, like the Training School's).
+ */
+export const SCAN_ROOM = 160;
+const SCAN_REST = HALLS + 3;
+/**
+ * A party's entries have this in the place of the hunter's place. A disc from before them takes
+ * them for other groups, which it has no use for; they're sent first, so a full buffer loses them first.
+ */
+const PARTY = 0x10;
+export const PARTIES_PER_HALL = 4;
+const PARTY_HEAD = 2;
+/**
+ * A quest's name, in UTF-8, at most: the game's longest, which with its minutes
+ * is a line of the disc's list. So a party is 5 entries at most.
+ */
+export const QUEST_NAME_BYTES = 35;
 
 /**
  * The roster's scan entries, as [group name, BSSID]: two a hunter, in hall
@@ -205,4 +236,46 @@ export function rosterEntries(halls: RosterHunter[][]): [Uint8Array, Uint8Array]
   }
   out.push([HEADER_NAME, Uint8Array.of(ENTRY, 0xff, ...occupied, count)]);
   return out;
+}
+
+/** `text` in UTF-8, cut to at most `max` bytes between two characters. */
+function utf8Within(text: string, max: number): Uint8Array {
+  const out = new Uint8Array(max);
+  const { written } = new TextEncoder().encodeInto(text, out);
+  return out.subarray(0, written);
+}
+
+/**
+ * The scan entries for the parties out on a quest, `room` at most, as
+ * [group name, BSSID]. A party is some bytes over a few entries' group
+ * names: a bit for each of its hunters' places in the roster, the minutes
+ * they've been out (255 at most), and the quest's name in UTF-8. Each entry's BSSID is
+ * ENTRY, the hall, PARTY and which party of the hall, which entry, how many
+ * the party has, and 'W'. A party goes in whole or not at all.
+ */
+export function partyEntries(halls: RosterParty[][], room: number): [Uint8Array, Uint8Array][] {
+  const out: [Uint8Array, Uint8Array][] = [];
+  halls.slice(0, HALLS).forEach((parties, hall) => {
+    parties.slice(0, PARTIES_PER_HALL).forEach(({ hunters, minutes, quest }, k) => {
+      const places = hunters.filter((slot) => slot < ROSTER_PER_HALL);
+      const name = utf8Within(quest, QUEST_NAME_BYTES);
+      const bytes = new Uint8Array(PARTY_HEAD + name.length);
+      bytes[0] = places.reduce((bits, slot) => bits | (1 << slot), 0);
+      bytes[1] = Math.min(Math.max(minutes, 0), 255);
+      bytes.set(name, PARTY_HEAD);
+      const count = Math.ceil(bytes.length / GROUP_LEN);
+      if (!places.length || out.length + count > room) return;
+      for (let part = 0; part < count; part++) {
+        const group = new Uint8Array(GROUP_LEN);
+        group.set(bytes.subarray(part * GROUP_LEN, (part + 1) * GROUP_LEN));
+        out.push([group, Uint8Array.of(ENTRY, hall, PARTY | k, part, count, 0x57)]);
+      }
+    });
+  });
+  return out;
+}
+
+/** How many party entries a scan with this roster, and these `others`' groups, has room for. */
+export function partyRoom(roster: number, others: number): number {
+  return SCAN_ROOM - SCAN_REST - (roster - 1) - others;
 }

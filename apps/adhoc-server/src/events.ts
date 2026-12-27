@@ -28,6 +28,7 @@
  * unanswered; the disc only keeps a part of the version it was listed at.
  */
 
+import { fileQuestName } from "./quest-names.js";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { HEADER, LINK_MAGIC } from "./link.js";
@@ -66,6 +67,8 @@ export interface EventQuest {
   data: Uint8Array;
   /** Where it came from, for the log. */
   source: string;
+  /** What it's called, from its own text. */
+  name?: string;
 }
 
 /** FNV-1a, 32 bits; 0 becomes 1, so a version is never 0. */
@@ -112,7 +115,10 @@ export function takeQuests(files: { name: string; data: Uint8Array }[]): Loaded 
       skipped.push({ source: name, reason: `quest ID ${id} is listed already` });
     } else if (quests.length === EVENTS_MAX) {
       skipped.push({ source: name, reason: `only ${EVENTS_MAX} quests are handed out` });
-    } else quests.push({ id, version: questVersion(data), data, source: name });
+    } else {
+      const own = { id, version: questVersion(data), data, source: name };
+      quests.push({ ...own, name: fileQuestName(data) });
+    }
   }
   return { quests, skipped };
 }
@@ -221,6 +227,11 @@ export class EventQuests {
 
   list(): readonly EventQuest[] {
     return this.quests;
+  }
+
+  /** What the quest with this ID is called, if it's one of these. */
+  nameOf(id: number): string | undefined {
+    return this.quests.find((q) => q.id === id)?.name;
   }
 
   listPacket(): Uint8Array {

@@ -1,7 +1,7 @@
 /**
  * Bundles the server into one file, dist/server.mjs, which is all a release
  * ships (deploy/receive.sh). The dashboard's look (src/look.ts) and
- * the game's names in the log (src/labels.ts) are read from the repo's files
+ * the game's names (src/labels.ts) are read from the repo's files
  * here and written in as DASHBOARD_LOOK and GAME_LABELS, so the bundle reads
  * nothing from them as it runs.
  *

@@ -32,6 +32,7 @@ import { type Armory, readArmory } from "./armory.js";
 import { Clock, TICK } from "./clock.js";
 import * as game from "./game.js";
 import { incoherent, judge } from "./judge.js";
+import { writeEventQuest } from "./event-quest.js";
 import { Member, type Posted } from "./member.js";
 import { ocean, Weather } from "./weather.js";
 
@@ -50,6 +51,8 @@ export interface PartyOptions {
   servers?: number;
   /** ... and the round trip between them, in ms. */
   apart?: number;
+  /** The servers hand out an Event Quest (event-quest.ts). */
+  eventQuest?: boolean;
 }
 
 /** A party's servers: each one's ports, and those they link at. */
@@ -181,6 +184,11 @@ export class Party {
     writeSettings(settings, this.host);
     // First, to have the ports freeHost found before another session does.
     this.weather = await Weather.open(this.host, ADHOC_PORTS, this.behind.ports);
+    if (this.options.eventQuest) {
+      const quests = path.join(dir, "event-quests");
+      await writeEventQuest(base.iso, quests);
+      for (const { env } of this.servers) env.EVENT_QUESTS_DIR = quests;
+    }
     await this.startServers();
     const games = await Promise.allSettled(
       Array.from({ length: hunters }, async (_, k) => {

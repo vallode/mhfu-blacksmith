@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { randomInt } from "node:crypto";
 import { once } from "node:events";
 import {
   mkdirSync,
@@ -514,14 +515,32 @@ async function releases(t: TestContext) {
   return { root, bundle, add, use };
 }
 
-const freePort = async () => {
-  const server = net.createServer().listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const { port } = server.address() as net.AddressInfo;
-  server.close();
-  await once(server, "close");
-  return port;
-};
+/**
+ * Ports for servers that have to know theirs before they start. Below what systems give out by
+ * themselves (from 32768 on Linux, 49152 on macOS and Windows): one of those, free when picked, can
+ * be another test's by the time the server listens, as its own or as a connection's near end.
+ */
+const PORTS = { from: 10_000, to: 32_000 };
+// Somewhere of its own, for another run of this file at the same time.
+let nextPort = randomInt(PORTS.from, PORTS.to);
+
+/** A port nothing listens on, and never the same one twice. */
+async function freePort(): Promise<number> {
+  for (let tries = 0; tries < 100; tries++) {
+    const port = nextPort++;
+    if (nextPort === PORTS.to) nextPort = PORTS.from;
+    const server = net.createServer().listen(port, "127.0.0.1");
+    try {
+      await once(server, "listening");
+    } catch {
+      continue; // Something else's.
+    }
+    server.close();
+    await once(server, "close");
+    return port;
+  }
+  throw new Error("no free port");
+}
 
 const alive = (pid: number) => {
   try {
@@ -558,8 +577,8 @@ async function start(t: TestContext, more: NodeJS.ProcessEnv = {}) {
   const path = join(root, "current", "server.mjs");
   const pid = () => Number(readFileSync(join(root, "run", "server.pid"), "utf8"));
   // A connection of its own each time: a kept one would be the server before's.
-  const get = async (port: number, what: string) => {
-    const request = http.get(`http://127.0.0.1:${port}/${what}`, { agent: false });
+  const get = async (port: number, what: string, signal?: AbortSignal) => {
+    const request = http.get(`http://127.0.0.1:${port}/${what}`, { agent: false, signal });
     const [response] = (await once(request, "response")) as [http.IncomingMessage];
     return (await json(response)) as Record<string, unknown>;
   };
@@ -574,14 +593,28 @@ async function start(t: TestContext, more: NodeJS.ProcessEnv = {}) {
     async run() {
       const first = spawn(process.execPath, [path], {
         env,
-        stdio: ["ignore", "ignore", "inherit"],
+        stdio: ["ignore", "ignore", "pipe"],
       });
-      await until("the server to start", () =>
-        get(stats, "stats").then(
+      let said = "";
+      first.stderr.on("data", (part: Buffer) => {
+        said += part;
+        process.stderr.write(part);
+      });
+      let ended: string | undefined;
+      // Whatever has the server's port may take a request and never answer it.
+      const asking = new AbortController();
+      // Not "exit": what it said last may come after that.
+      first.on("close", (code, signal) => {
+        ended = `${signal ?? code}`;
+        asking.abort();
+      });
+      await until("the server to start", () => {
+        if (ended !== undefined) throw new Error(`the server exited with ${ended}:\n${said}`);
+        return get(stats, "stats", asking.signal).then(
           () => true,
           () => false,
-        ),
-      );
+        );
+      });
       return first;
     },
     /** `systemctl reload`, asked by the release `by`: its exit code and what it said. */
