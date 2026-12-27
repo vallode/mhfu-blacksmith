@@ -332,7 +332,8 @@ can stand in for them. On top:
   breaks it for a second or so, which says nothing; both ends
   post, if both have a webhook, as either may be the one that's gone). Each
   kind but errors and links says itself at most every 30 minutes (CPU every 6 hours).
-  It can't say the server is down: that needs a check from outside. Error
+  It can't say the server is down: Mossie does, from outside
+  ([When the ad hoc server breaks](../../docs/adhoc-recovery.md)). Error
   lines carry MACs, so make the channel private.
 
 `src/hub.ts` is the protocol and routing, with no sockets in it
@@ -621,7 +622,13 @@ in the kernel, and nothing is lost.
 Linking needs `LINK_SECRET` (any long random string, the bot's
 `ADHOC_API_SECRET`) and `DISCORD_APPLICATION_ID` in `/etc/adhoc-server.env`,
 and the unit's `StateDirectory=` (`/var/lib/adhoc-server`, for `links.db`):
-run setup.sh again for that. Back `links.db` up off the machine.
+run setup.sh again for that.
+
+`links.db` is copied every hour (`src/backup.ts`): a day's copies stay in
+`/var/lib/adhoc-server/backups`, and with `BACKUP_URL` each goes to Mossie, which keeps
+them in Cloudflare R2. `deploy/restore.sh` puts one back.
+[When the ad hoc server breaks](../../docs/adhoc-recovery.md) has that, a lost
+machine and the rest.
 
 Settings such as `INTEREST_NEAREST=16` go in `/etc/adhoc-server.env` on the
 server, then `systemctl reload adhoc-server`, which drops nobody (addresses
@@ -730,8 +737,7 @@ The page shows player names and MACs, so never add the hostname without the
 Access application in front of it. When the server moves machines, run
 `tunnel.sh` with the same token on the new one and `systemctl disable --now
 cloudflared` on the old: a tunnel with two machines on it shares requests
-between them. The dashboard is dark when the server is; the alerts above say
-so for a crash, not for a machine that's down.
+between them. The dashboard is dark when the server is.
 
 ## Where it can run
 
