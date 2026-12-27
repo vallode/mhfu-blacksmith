@@ -73,23 +73,9 @@ enum { SITE_CHANGE, SITE_ARRANGE, SITE_SELL, SITE_SWAP, SITE_SORT, SITE_SORT_PRE
 #define EQUIPMENT_SET_BYTES 32
 #define EQUIPMENT_SET_PIECES 6
 
-/* The grid's flags. */
-#define EQUIPMENT 0x10
+/* More of the grid's flags. */
 #define DIMMED 0x20
 #define BEHIND 0x8 /* Arrange and Sell with the piece's info over the grid */
-#define SORTED 0x100
-
-#define COLUMNS 10
-#define CELLS 100
-#define LAYOUT_BYTES 24
-
-/* The Item Box's menu. */
-#define SUB_ROW 0x37 /* Arrange and Sell: 1 for equipment */
-#define CURSOR 0x42  /* the equipment's box slot */
-#define OPEN 0x39    /* and 1 once that's chosen */
-#define STEP 0x3a    /* 0 while a piece is being picked */
-#define SELLING 0x5c /* Sell: -1 but while it asks or answers */
-#define SORTING 0x5f /* 1 while Sort asks */
 
 #define SOUND_MARKED 0x13
 #define SOUND_CHOSEN 0x13
@@ -121,7 +107,7 @@ static u8 away;        /* pad reads since either screen was drawn */
 static u8 refused;     /* counts down from Sell refusing a favorite */
 static u16 view;       /* the cursor in the filtered list */
 static u16 listed[EQUIPMENT_SLOTS];
-static s16 cells[CELLS]; /* the box slot each cell of the drawn page shows, -1 for none */
+static s16 cells[BOX_GRID_CELLS]; /* the box slot each cell of the drawn page shows, -1 for none */
 static u32 filtered_pages; /* while a filtered page draws: the filter's pages */
 
 static int is_favorite(u32 slot) {
@@ -181,8 +167,8 @@ static void draw(u8 *hud, const part *parts, u32 count, s32 x, s32 y, u32 rgb, u
 
 /* The cells of the page `cursor` is on, from the box. */
 static void box_cells(s32 cursor) {
-  const u32 first = (u32)cursor / CELLS * CELLS;
-  for (u32 k = 0; k < CELLS; k++) cells[k] = (s16)(first + k);
+  const u32 first = (u32)cursor / BOX_GRID_CELLS * BOX_GRID_CELLS;
+  for (u32 k = 0; k < BOX_GRID_CELLS; k++) cells[k] = (s16)(first + k);
 }
 
 /* The stars and S's on the page `cells` says. */
@@ -191,7 +177,7 @@ static void marks(u32 flags, u32 layout) {
   if (!hud) return;
   u8 in_set[EQUIPMENT_SLOTS / 8];
   for (u32 k = 0; k < EQUIPMENT_SLOTS / 8; k++) in_set[k] = 0;
-  if (!(flags & SORTED)) {
+  if (!(flags & BOX_GRID_SORTED)) {
     for (u32 s = 0; s < EQUIPMENT_SET_COUNT; s++) {
       const u16 *pieces = (const u16 *)(save + EQUIPMENT_SETS + s * EQUIPMENT_SET_BYTES);
       if (pieces[0] == NONE) continue; /* an empty set */
@@ -200,16 +186,16 @@ static void marks(u32 flags, u32 layout) {
       }
     }
   }
-  const s16 *l = (const s16 *)(rf_grid_layouts + layout * LAYOUT_BYTES);
+  const s16 *l = (const s16 *)(rf_grid_layouts + layout * BOX_GRID_LAYOUT_BYTES);
   const u32 alpha = flags & (DIMMED | BEHIND) ? 0x50 : 0xff;
-  for (u32 k = 0; k < CELLS; k++) {
+  for (u32 k = 0; k < BOX_GRID_CELLS; k++) {
     const s32 slot = cells[k];
     if (slot < 0 || slot >= EQUIPMENT_SLOTS) continue;
-    const int favorite = flags & SORTED ? k < sorted_favorites : is_favorite((u32)slot);
+    const int favorite = flags & BOX_GRID_SORTED ? k < sorted_favorites : is_favorite((u32)slot);
     const int set = in_set[slot >> 3] >> (slot & 7) & 1 && *box_slot((u32)slot);
     if (!favorite && !set) continue;
-    const s32 x = l[0] + (s32)(k % COLUMNS) * l[4];
-    const s32 y = l[1] + (s32)(k / COLUMNS) * l[5];
+    const s32 x = l[0] + (s32)(k % BOX_GRID_COLUMNS) * l[4];
+    const s32 y = l[1] + (s32)(k / BOX_GRID_COLUMNS) * l[5];
     if (favorite) {
       const s32 sx = x + l[2] - 7;
       draw(hud, star_outline, COUNT(star_outline), sx, y, DARK, alpha);
@@ -225,10 +211,10 @@ static void marks(u32 flags, u32 layout) {
 
 /* Whether the menu is waiting for a piece to be picked, at one of its three grids. */
 static int picking(const u8 *menu, u32 site) {
-  if (menu[STEP] || menu[SORTING]) return 0;
+  if (menu[BOX_MENU_PICK] || menu[BOX_MENU_SORTING]) return 0;
   if (site == SITE_CHANGE) return 1;
-  if (menu[OPEN] != 1 || menu[SUB_ROW] != 1) return 0;
-  return site == SITE_ARRANGE || (s8)menu[SELLING] < 0;
+  if (menu[BOX_MENU_STEP] != 1 || menu[BOX_MENU_SUB_ROW] != 1) return 0;
+  return site == SITE_ARRANGE || (s8)menu[BOX_MENU_SELLING] < 0;
 }
 
 static void toggle(u32 slot) {
@@ -373,7 +359,7 @@ static const char *const list_title = "Show~C00";
 static void draw_choices(u32 layout) {
   u8 *hud = *rf_grid_hud;
   if (!hud) return;
-  const s16 *g = (const s16 *)(rf_grid_layouts + layout * LAYOUT_BYTES);
+  const s16 *g = (const s16 *)(rf_grid_layouts + layout * BOX_GRID_LAYOUT_BYTES);
   for (u32 k = 0; k < CHOICES; k++) rows[k] = k == filter && filter != ALL ? current_rows[k] : plain_rows[k];
   rf_list_window(hud, (u32)(g[0] + g[4] * 2), (u32)(g[1] + g[5]), RF_LIST_WIDTH(12), CHOICES, CHOICES,
                  rows, list_title, choice);
@@ -408,7 +394,7 @@ static u32 choose(u8 *menu, u32 b) {
   choosing = 0;
   filter = (u8)f;
   /* The piece under the cursor stays under it, if it's shown. */
-  const u32 at = *(const u16 *)(menu + CURSOR);
+  const u32 at = *(const u16 *)(menu + BOX_MENU_PIECE);
   view = 0;
   for (u32 k = 0; k < n; k++) {
     if (listed[k] == at) view = (u16)k;
@@ -427,9 +413,9 @@ static u32 steer(u8 *menu, u32 b) {
   const u32 to = rf_grid_step(view, n - 1, b);
   if (to != view) {
     view = (u16)to;
-    sound(SOUND_MOVED);
+    sound(b & DIRECTIONS ? SOUND_MOVED : SOUND_PAGE);
   }
-  *(u16 *)(menu + CURSOR) = listed[view];
+  *(u16 *)(menu + BOX_MENU_PIECE) = listed[view];
   return b & ~(u32)(DIRECTIONS | RF_BUTTON_L | RF_BUTTON_R);
 }
 
@@ -448,7 +434,7 @@ static void run(struct rf_menu *call, u32 site) {
       b &= ~(u32)RF_BUTTON_SELECT;
     }
     if (filter != ALL) b = steer(menu, b);
-    const u32 slot = *(const u16 *)(menu + CURSOR);
+    const u32 slot = *(const u16 *)(menu + BOX_MENU_PIECE);
     if (site == SITE_SELL && b & rf_confirm_button() && slot < EQUIPMENT_SLOTS && is_favorite(slot) &&
         *box_slot(slot)) {
       b &= ~rf_confirm_button();
@@ -466,14 +452,14 @@ static void run(struct rf_menu *call, u32 site) {
   call->handled = 1;
 }
 
-static u8 shown_page[CELLS * EQUIPMENT_BYTES];
+static u8 shown_page[BOX_GRID_CELLS * EQUIPMENT_BYTES];
 
 /* The grid's draw of the filtered page `view` is on; `cells` says what's where. */
 static s32 filtered_grid(const u32 *a, u32 n) {
   u8 *menu = (u8 *)a[0];
-  const u32 first = view / CELLS * CELLS;
+  const u32 first = view / BOX_GRID_CELLS * BOX_GRID_CELLS;
   u8 *page = box_slot(first);
-  for (u32 k = 0; k < CELLS; k++) {
+  for (u32 k = 0; k < BOX_GRID_CELLS; k++) {
     u8 *to = shown_page + k * EQUIPMENT_BYTES;
     if (first + k < n) {
       const u8 *from = box_slot(listed[first + k]);
@@ -489,22 +475,22 @@ static s32 filtered_grid(const u32 *a, u32 n) {
   for (u32 j = 0; j < EQUIPPED_PIECES; j++) {
     kept_equipped[j] = equipped[j];
     u16 moved = NONE;
-    for (u32 k = 0; k < CELLS; k++) {
+    for (u32 k = 0; k < BOX_GRID_CELLS; k++) {
       if (cells[k] >= 0 && (u32)cells[k] == equipped[j]) moved = (u16)(first + k);
     }
     equipped[j] = moved;
   }
-  for (u32 j = 0; j < CELLS * EQUIPMENT_BYTES; j++) {
+  for (u32 j = 0; j < BOX_GRID_CELLS * EQUIPMENT_BYTES; j++) {
     rf_box_page[j] = page[j];
     page[j] = shown_page[j];
   }
-  const u16 kept_cursor = *(u16 *)(menu + CURSOR);
-  *(u16 *)(menu + CURSOR) = view;
-  filtered_pages = (n + CELLS - 1) / CELLS;
+  const u16 kept_cursor = *(u16 *)(menu + BOX_MENU_PIECE);
+  *(u16 *)(menu + BOX_MENU_PIECE) = view;
+  filtered_pages = (n + BOX_GRID_CELLS - 1) / BOX_GRID_CELLS;
   const s32 result = (s32)rf_call8(rf_grid, a[0], view, a[2], a[3], 0, 0, 0, 0);
   filtered_pages = 0;
-  *(u16 *)(menu + CURSOR) = kept_cursor;
-  for (u32 j = 0; j < CELLS * EQUIPMENT_BYTES; j++) page[j] = rf_box_page[j];
+  *(u16 *)(menu + BOX_MENU_PIECE) = kept_cursor;
+  for (u32 j = 0; j < BOX_GRID_CELLS * EQUIPMENT_BYTES; j++) page[j] = rf_box_page[j];
   for (u32 j = 0; j < EQUIPPED_PIECES; j++) equipped[j] = kept_equipped[j];
   return result;
 }
@@ -516,10 +502,10 @@ static void grid(struct rf_menu *call) {
   const u32 *a = call->args;
   const u32 flags = a[2];
   const u32 site = call->site - (u32)rf_favorites_site;
-  const int filters = (site == SITE_CHANGE || site == SITE_SELL) && flags & EQUIPMENT;
+  const int filters = (site == SITE_CHANGE || site == SITE_SELL) && flags & BOX_GRID_EQUIPMENT;
   if (filters) at_screen(site);
   u32 n = 0;
-  if (filters && filter != ALL && !(flags & SORTED)) {
+  if (filters && filter != ALL && !(flags & BOX_GRID_SORTED)) {
     n = list(filter);
     if (!n) filter = ALL;
     else if (view >= n) view = (u16)(n - 1);
@@ -530,15 +516,15 @@ static void grid(struct rf_menu *call) {
                      : (s32)rf_call8(rf_grid, a[0], a[1], a[2], a[3], 0, 0, 0, 0);
     call->handled = 1;
   }
-  if (!(flags & EQUIPMENT)) return;
+  if (!(flags & BOX_GRID_EQUIPMENT)) return;
   const s32 cursor = (s16)a[1];
   forget_empty();
   if (!n) {
     if (cursor < 0 || cursor >= EQUIPMENT_SLOTS) return;
-    box_cells(flags & SORTED ? 0 : cursor);
+    box_cells(flags & BOX_GRID_SORTED ? 0 : cursor);
   }
   const u8 *menu = (const u8 *)a[0];
-  if (site <= SITE_SELL && !(flags & (SORTED | BEHIND)) && picking(menu, site)) {
+  if (site <= SITE_SELL && !(flags & (BOX_GRID_SORTED | BEHIND)) && picking(menu, site)) {
     if (tapped && !choosing) toggle((u32)cursor);
     tapped = 0;
     marks(flags, a[3]);

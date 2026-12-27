@@ -589,13 +589,17 @@ test("L and R turn the filtered list's pages", () => {
   b.frame("change", SELECT);
   b.frame("change", DOWN);
   b.frame("change", CROSS);
+  b.sounds.length = 0;
   b.frame("change", 0x200);
+  assert.deepEqual(b.sounds, [0x11], "the game's page sound");
   assert.equal(b.cpu.u16(MENU + 0x42), 600, "the 101st weapon");
   assert.equal(b.seen.at(-1)!.cursor, 100);
   assert.deepEqual(b.seen.at(-1)!.ids.slice(0, 2), [200, 201]);
   assert.equal(b.seen.at(-1)!.pages, 2, "the page number says the filter's two pages");
   b.frame("change", 0x200);
-  assert.equal(b.seen.at(-1)!.cursor, 100, "no third page");
+  assert.equal(b.seen.at(-1)!.cursor, 0, "R from the last page goes round to the first");
+  b.frame("change", 0x100);
+  assert.equal(b.seen.at(-1)!.cursor, 100, "and L back to the last");
   b.frame("change", 0x100);
   assert.equal(b.seen.at(-1)!.cursor, 0);
   b.frame("change", UP);

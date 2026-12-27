@@ -61,7 +61,6 @@ __attribute__((weak)) void rf_pouch_home(void);
 #define MOST 99
 
 /* The box's menu object, in its Combine. */
-#define BOX_STEP 0x39 /* 3: "Combine?" */
 #define BOX_ASKING 3
 #define BOX_RESULT 6 /* the result's shown */
 #define BOX_SLOT1 0x88 /* the ingredients' box slots, u16 */
@@ -302,7 +301,7 @@ static void box_menu(struct rf_menu *m, u32 call) {
     return;
   }
   u8 *box = (u8 *)m->args[0];
-  const u32 step = box[BOX_STEP];
+  const u32 step = box[BOX_MENU_STEP];
   if (call == BOX_CALL_DRAW) {
     /* Nothing but Garbage: the game gave its one by now, so this only shows the lot. */
     if (step == BOX_RESULT && box_failed && box_failed == box_tried) box[BOX_AMOUNT] = (u8)box_failed;

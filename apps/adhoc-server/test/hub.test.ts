@@ -272,32 +272,153 @@ test("a datagram split across messages still arrives whole, and unicast reaches 
   assert.deepEqual(datagrams(b.po.take()), [[1, 20100, Uint8Array.of(9, 8, 7, 6)]]);
 });
 
-test("batching sends what a connection gets in a flush as one message", () => {
+/** Two players in a group, all they were sent on the way taken, with a clock and timers by hand. */
+async function batched(flushMs: number) {
+  let now = 1000;
   const timers: (() => void)[] = [];
-  const hub = new Hub({ flushMs: 16, setTimer: (fn) => timers.push(fn), clearTimer: () => {} });
+  const waits: number[] = [];
+  const setTimer = (fn: () => void, ms: number) => {
+    waits.push(ms);
+    return timers.push(fn);
+  };
+  const hub = new Hub({ flushMs, now: () => now, setTimer, clearTimer: () => {} });
   const a = player(hub, 1);
   const b = player(hub, 2);
-  timers.splice(0).forEach((fn) => fn());
+  await Promise.resolve();
+  const fire = () => timers.splice(0).forEach((fn) => fn());
+  fire();
   b.po.take();
-  for (let k = 0; k < 3; k++) hub.data(a.po, pdp(BROADCAST, 20100, Uint8Array.of(k)));
-  assert.equal(b.po.got.length, 0);
-  timers.splice(0).forEach((fn) => fn());
+  const send = (...ks: number[]) =>
+    hub.data(a.po, Buffer.concat(ks.map((k) => pdp(mac(2), 20100, Uint8Array.of(k)))));
+  return { hub, a, b, waits, send, fire, timers, move: (ms: number) => (now += ms) };
+}
+
+test("batching: a quiet connection gets a read's datagrams at once, in one message, with no timer", async () => {
+  const { b, send, timers, move } = await batched(10);
+  move(10);
+  send(1, 2);
+  assert.equal(b.po.got.length, 0, "not before the read is through");
+  await Promise.resolve();
   assert.equal(b.po.got.length, 1);
-  assert.equal(datagrams(b.po.take()).length, 3);
+  assert.equal(datagrams(b.po.take()).length, 2);
+  assert.equal(timers.length, 0);
 });
 
-test("a flush bigger than the output buffer arrives whole and in order", () => {
-  const timers: (() => void)[] = [];
-  const hub = new Hub({ flushMs: 10, setTimer: (fn) => timers.push(fn), clearTimer: () => {} });
-  const a = player(hub, 1);
-  const b = player(hub, 2);
-  timers.splice(0).forEach((fn) => fn());
+test("batching: what follows within flushMs waits and goes together, then it's quiet again", async () => {
+  const { b, send, fire, timers, waits, move } = await batched(10);
+  move(10);
+  send(1);
+  await Promise.resolve();
   b.po.take();
+  move(9);
+  send(2);
+  send(3);
+  await Promise.resolve();
+  assert.equal(b.po.got.length, 0);
+  assert.equal(timers.length, 1);
+  assert.equal(waits.at(-1), 1, "what's left of the 10 ms since the last write");
+  fire();
+  assert.equal(b.po.got.length, 1);
+  assert.deepEqual(
+    datagrams(b.po.take()).map(([, , p]) => p[0]),
+    [2, 3],
+  );
+  // Counted from that write.
+  move(9);
+  send(4);
+  await Promise.resolve();
+  assert.equal(b.po.got.length, 0);
+  fire();
+  b.po.take();
+  move(10);
+  send(5);
+  await Promise.resolve();
+  assert.equal(b.po.got.length, 1);
+});
+
+test("batching: a timer that's late doesn't hold up or repeat what goes at once", async () => {
+  const { b, send, fire, move } = await batched(10);
+  move(10);
+  send(1);
+  await Promise.resolve();
+  b.po.take();
+  move(1);
+  send(2);
+  move(20);
+  send(3);
+  await Promise.resolve();
+  assert.deepEqual(
+    datagrams(b.po.take()).map(([, , p]) => p[0]),
+    [2, 3],
+  );
+  fire();
+  assert.equal(b.po.got.length, 0);
+});
+
+for (const how of ["at once", "by the timer"])
+  test(`batching: one connection's failure while sending ${how} doesn't keep the others' from them`, async () => {
+    const { hub, a, b, move, fire } = await batched(10);
+    const c = player(hub, 3);
+    const all = (k: number) => hub.data(a.po, pdp(BROADCAST, 20100, Uint8Array.of(k)));
+    await Promise.resolve();
+    fire();
+    move(10);
+    if (how === "by the timer") {
+      all(1);
+      await Promise.resolve();
+      move(1);
+    }
+    b.po.take();
+    c.po.take();
+    const fails = () => {
+      throw new Error("broken");
+    };
+    // Sending to b fails, and then dropping it does.
+    b.po.send = fails;
+    (hub as unknown as { reoffset: () => void }).reoffset = fails;
+    all(2);
+    await Promise.resolve();
+    fire();
+    assert.deepEqual(
+      datagrams(c.po.take()).map(([, , p]) => p[0]),
+      [2],
+    );
+  });
+
+test("batching: a clock set back doesn't make a connection wait", async () => {
+  const { b, send, move } = await batched(10);
+  move(-5000);
+  send(1);
+  await Promise.resolve();
+  assert.equal(b.po.got.length, 1);
+});
+
+test("batching: what would go at once goes before a handover, and nothing to one closed meanwhile", async () => {
+  const first = await batched(10);
+  first.move(10);
+  first.send(1);
+  first.hub.handOver();
+  assert.equal(first.b.po.got.length, 1);
+  await Promise.resolve();
+  assert.equal(first.b.po.got.length, 1, "once");
+
+  const second = await batched(10);
+  second.move(10);
+  second.send(1);
+  second.hub.closed(second.b.po, "closed by the player");
+  const { length } = second.b.po.got;
+  await Promise.resolve();
+  assert.equal(second.b.po.got.length, length);
+});
+
+test("a flush bigger than the output buffer arrives whole and in order", async () => {
+  const { a, hub, b, move } = await batched(10);
+  move(10);
   // 300 datagrams of 200 bytes in one read, past the first buffer's size.
   const parts = [];
   for (let k = 0; k < 300; k++) parts.push(pdp(mac(2), 20100, new Uint8Array(200).fill(k & 0xff)));
   hub.data(a.po, Buffer.concat(parts));
-  timers.splice(0).forEach((fn) => fn());
+  await Promise.resolve();
   assert.equal(b.po.got.length, 1);
   const got = datagrams(b.po.take());
   assert.equal(got.length, 300);

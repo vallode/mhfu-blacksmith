@@ -130,6 +130,7 @@ export const OBJECT_DOMAINS: Readonly<Record<string, LocaleDomain>> = {
   "favorites.o": "box-pouch",
   "gather.o": "box-pouch",
   "harvest.o": "box-pouch",
+  "item-filters.o": "box-pouch",
   "item-sets.o": "box-pouch",
   "pouch-slots.o": "box-pouch",
   "put-all.o": "box-pouch",

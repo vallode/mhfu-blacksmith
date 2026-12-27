@@ -407,9 +407,9 @@ test("the log, round trips and the day's players are on disk, on the stats port 
   const { statsPort, statusPort } = server;
   const json = async (path: string) => (await ask(statsPort, path)).json() as Promise<any>;
   await until("the round trips", async () => (await json("/latency")).players.length === 2);
-  assert.equal((await json("/latency?days=1")).medianMs, 120);
+  assert.equal((await json("/latency?days=1")).medianMs, 100);
   const ping = () => server.monitor!.history().recent.at(-1)?.ping;
-  await until("the dashboard's average ping", () => ping() === 120);
+  await until("the dashboard's average ping", () => ping() === 100);
   const lines = await json("/latency?q=02:00:00:00:00:01");
   assert.ok(lines.length >= 1 && lines.every((l: any) => l.mac === "020000000001"));
   assert.equal(lines[0].ip ?? lines[0].address, undefined);

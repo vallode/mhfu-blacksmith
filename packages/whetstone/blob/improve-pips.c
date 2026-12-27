@@ -59,7 +59,6 @@ extern const u8 rf_pip_listed[];  /* listed(_, type, id): a ranged weapon with a
 extern const u8 rf_tree_smithy[]; /* smithy(object): the smithy's task, every frame it's open */
 extern const u8 rf_tree_sfx[];    /* sfx(town, event) */
 
-#define EQUIPMENT 0x10
 #define WEAPONS 0x400
 #define OTHER_LIST 0x100 /* a list that isn't the box's pages */
 
@@ -68,9 +67,6 @@ extern const u8 rf_tree_sfx[];    /* sfx(town, event) */
 #define TARGETS 16 /* u16[5] */
 #define TARGET_COUNT 5
 
-#define COLUMNS 10
-#define CELLS 100
-#define LAYOUT_BYTES 24
 
 /* The pip: 3 x 3, in a dark frame, 1 in from the cell's top left corner. */
 #define PIP 3
@@ -82,10 +78,10 @@ static u8 *save;
 static u8 live;          /* counted down by the pad, up by the picker's draw */
 static s32 page = -1;    /* the box index of the first cell of what's known */
 static u32 zenny;        /* when it was worked out */
-static u8 known[CELLS];  /* 1 once a cell is worked out */
-static u8 marked[CELLS]; /* and whether it gets a pip */
-static u8 types[CELLS];  /* what was in the slot */
-static u16 ids[CELLS];
+static u8 known[BOX_GRID_CELLS];  /* 1 once a cell is worked out */
+static u8 marked[BOX_GRID_CELLS]; /* and whether it gets a pip */
+static u8 types[BOX_GRID_CELLS];  /* what was in the slot */
+static u16 ids[BOX_GRID_CELLS];
 
 /* Whether improving into `id` (a `type` weapon, its row in `table`) can be paid for now. */
 static u32 can_make(const u8 *table, u32 type, u32 id) {
@@ -118,18 +114,18 @@ static void fill(u8 *hud, s32 x, s32 y, u32 size, u32 r, u32 g, u32 b) {
 }
 
 static void pips(u32 cursor, u32 layout) {
-  const u32 first = cursor / CELLS * CELLS;
+  const u32 first = cursor / BOX_GRID_CELLS * BOX_GRID_CELLS;
   const u32 money = *(const u32 *)(save + RF_SAVE_ZENNY);
   if (!live || (s32)first != page || money != zenny) {
-    for (u32 k = 0; k < CELLS; k++) known[k] = 0;
+    for (u32 k = 0; k < BOX_GRID_CELLS; k++) known[k] = 0;
     page = (s32)first;
     zenny = money;
   }
   live = 2;
   u8 *hud = *rf_pip_hud;
-  const s16 *l = (const s16 *)(rf_pip_layouts + layout * LAYOUT_BYTES);
+  const s16 *l = (const s16 *)(rf_pip_layouts + layout * BOX_GRID_LAYOUT_BYTES);
   const u8 *slot = save + SAVE_EQUIPMENT + first * EQUIPMENT_BYTES;
-  for (u32 k = 0; k < CELLS; k++, slot += EQUIPMENT_BYTES) {
+  for (u32 k = 0; k < BOX_GRID_CELLS; k++, slot += EQUIPMENT_BYTES) {
     const u32 type = slot[0] ? slot[1] : 0xff;
     const u32 id = *(const u16 *)(slot + 2);
     if (!known[k] || types[k] != type || ids[k] != id) {
@@ -139,8 +135,8 @@ static void pips(u32 cursor, u32 layout) {
       known[k] = 1;
     }
     if (!marked[k]) continue;
-    const s32 x = l[0] + (s32)(k % COLUMNS) * l[4] + 1;
-    const s32 y = l[1] + (s32)(k / COLUMNS) * l[5] + 1;
+    const s32 x = l[0] + (s32)(k % BOX_GRID_COLUMNS) * l[4] + 1;
+    const s32 y = l[1] + (s32)(k / BOX_GRID_COLUMNS) * l[5] + 1;
     fill(hud, x - 1, y - 1, PIP + 2, 0x10, 0x10, 0x10);
     fill(hud, x, y, PIP, 0xff, 0x96, 0x28);
   }
@@ -266,11 +262,11 @@ static void task(u8 *object) {
 
 /* The filtered list's page that holds its cursor, drawn from the box: its slots hold the weapons for the draw. */
 static s32 filtered_grid(const u32 *a) {
-  const u32 first = view / CELLS * CELLS;
+  const u32 first = view / BOX_GRID_CELLS * BOX_GRID_CELLS;
   u8 *page = save + SAVE_EQUIPMENT + first * EQUIPMENT_BYTES;
-  for (u32 j = 0; j < CELLS * EQUIPMENT_BYTES; j++) rf_box_page[j] = page[j];
-  s16 cells[CELLS];
-  for (u32 k = 0; k < CELLS; k++) {
+  for (u32 j = 0; j < BOX_GRID_CELLS * EQUIPMENT_BYTES; j++) rf_box_page[j] = page[j];
+  s16 cells[BOX_GRID_CELLS];
+  for (u32 k = 0; k < BOX_GRID_CELLS; k++) {
     cells[k] = first + k < count ? (s16)listed[first + k] : -1;
     u8 *to = page + k * EQUIPMENT_BYTES;
     if (cells[k] < 0) {
@@ -279,7 +275,7 @@ static s32 filtered_grid(const u32 *a) {
     }
     /* A listed slot on this page is read from what was kept. */
     const u32 slot = (u32)cells[k];
-    const u8 *from = slot >= first && slot < first + CELLS
+    const u8 *from = slot >= first && slot < first + BOX_GRID_CELLS
                          ? rf_box_page + (slot - first) * EQUIPMENT_BYTES
                          : save + SAVE_EQUIPMENT + slot * EQUIPMENT_BYTES;
     for (u32 j = 0; j < EQUIPMENT_BYTES; j++) to[j] = from[j];
@@ -289,7 +285,7 @@ static s32 filtered_grid(const u32 *a) {
   for (u32 j = 0; j < EQUIPPED_PIECES; j++) {
     kept_equipped[j] = equipped[j];
     u16 moved = NONE;
-    for (u32 k = 0; k < CELLS; k++) {
+    for (u32 k = 0; k < BOX_GRID_CELLS; k++) {
       if (cells[k] >= 0 && (u32)cells[k] == equipped[j]) moved = (u16)(first + k);
     }
     equipped[j] = moved;
@@ -297,12 +293,12 @@ static s32 filtered_grid(const u32 *a) {
   u16 *picker = (u16 *)((u8 *)a[0] + PICKER_CURSOR);
   const u16 kept_cursor = *picker;
   *picker = view;
-  if (rf_favorites_filtered_pages) rf_favorites_filtered_pages((count + CELLS - 1u) / CELLS);
+  if (rf_favorites_filtered_pages) rf_favorites_filtered_pages((count + BOX_GRID_CELLS - 1u) / BOX_GRID_CELLS);
   const s32 result = (s32)rf_call8(rf_pip_grid, a[0], view, a[2], a[3], 0, 0, 0, 0);
   if (*rf_pip_hud) pips(view, a[3]);
   if (rf_favorites_filtered_pages) rf_favorites_filtered_pages(0);
   *picker = kept_cursor;
-  for (u32 j = 0; j < CELLS * EQUIPMENT_BYTES; j++) page[j] = rf_box_page[j];
+  for (u32 j = 0; j < BOX_GRID_CELLS * EQUIPMENT_BYTES; j++) page[j] = rf_box_page[j];
   for (u32 j = 0; j < EQUIPPED_PIECES; j++) equipped[j] = kept_equipped[j];
   return result;
 }
@@ -325,7 +321,7 @@ static void draw_filter(void) {
 static void draw_choices(u32 layout) {
   u8 *hud = *rf_pip_hud;
   if (!hud) return;
-  const s16 *g = (const s16 *)(rf_pip_layouts + layout * LAYOUT_BYTES);
+  const s16 *g = (const s16 *)(rf_pip_layouts + layout * BOX_GRID_LAYOUT_BYTES);
   const u32 n = choices();
   for (u32 k = 0; k < n; k++) rows[k] = k == filter && filter != ALL ? current_rows[k] : filter_names[k];
   rf_list_window(hud, (u32)(g[0] + g[4] * 2), (u32)(g[1] + g[5]), RF_LIST_WIDTH(12), n, n, rows,
@@ -342,7 +338,7 @@ static void grid(u8 *arg) {
   const u32 *a = call->args;
   const u32 flags = a[2];
   /* Only Improve's: with favorites on, every grid of the box comes here, which they draw. */
-  if ((flags & (EQUIPMENT | WEAPONS)) != (EQUIPMENT | WEAPONS) || (flags & OTHER_LIST)) return;
+  if ((flags & (BOX_GRID_EQUIPMENT | WEAPONS)) != (BOX_GRID_EQUIPMENT | WEAPONS) || (flags & OTHER_LIST)) return;
   call->handled = 1;
   if (smithy && filter != ALL) {
     call->result = filtered_grid(a);

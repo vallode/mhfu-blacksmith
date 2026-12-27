@@ -459,6 +459,22 @@ enum {
 #define EQUIPPED_PIECES 6
 #define ITEM_BOX_SLOTS 1000
 
+/* The Item Box's menu object (lobby_task's). */
+#define BOX_MENU_ROW 0x36     /* the menu's row: Put In 0, Take Out, Combine, Change Equipment, Arrange, Sell 5 */
+#define BOX_MENU_SUB_ROW 0x37 /* Arrange and Sell: 1 for equipment */
+#define BOX_MENU_STEP 0x39    /* the open row's step, 0 as it opens (Arrange and Sell: 1 once the above is chosen) */
+#define BOX_MENU_PICK 0x3a    /* Change, Arrange and Sell: 0 while a slot is being picked */
+#define BOX_MENU_PIECE 0x42   /* u16: the cursor's equipment box slot */
+#define BOX_MENU_SELLING 0x5c /* Sell: -1 but while it asks or answers */
+#define BOX_MENU_SORTING 0x5f /* 1 while Sort asks */
+
+/* Its grid, `grid(menu, cursor, flags, layout)`: flags, cells a row and a page, and a layout's size. */
+#define BOX_GRID_EQUIPMENT 0x10
+#define BOX_GRID_SORTED 0x100 /* the sort's buffer, not the box */
+#define BOX_GRID_COLUMNS 10
+#define BOX_GRID_CELLS 100
+#define BOX_GRID_LAYOUT_BYTES 24
+
 /* The save's pouch (SAVE_POUCH) and the hunter's copy of it in a quest: { u16 item, u16 amount } a slot. */
 #define POUCH_SLOTS 24
 
@@ -535,6 +551,7 @@ static inline int rf_em_is_large(const u8 *chunks, u32 em) {
 
 /* The game's menu sounds (rf_play_sound). */
 #define SOUND_MOVE 9          /* a list's cursor */
+#define SOUND_PAGE 0x11       /* the Item Box's page turned with L or R */
 #define SOUND_CHOOSE 0x13
 #define SOUND_BACK 0x14
 #define SOUND_REFUSED 0x15

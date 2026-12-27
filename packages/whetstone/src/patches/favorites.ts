@@ -4,7 +4,7 @@
  * the equipment box shows a star on the favorites and an "S" on the pieces in
  * an Equipment Set, the box's Sort puts the favorites first and Sell refuses
  * them; SELECT in Change Equipment and Sell filters the box. The blob code
- * is `blob/favorites.c`, on eleven calls of hook 8; this finds them and the
+ * is `blob/favorites.c`, on twelve calls of hook 8; this finds them and the
  * game's addresses per disc.
  *
  * What the game does (`lobby_task.ovl`, EU addresses; the other discs' code is
@@ -30,7 +30,9 @@
  *   for each of two unlocks), and shows no number below 2: `jal pages; lw $a0,
  *   save; seh $t1, $v0; slti $at, $t1, 2`. The blob answers the call with the
  *   filter's pages while it draws one, and the 2 becomes 1, so a filter of one
- *   page says 1/1; the box has 8 at least.
+ *   page says 1/1; the box has 8 at least. Sell's number is a function of its
+ *   own (EU 0x09AEE0D0), whose second call of `pages` (EU 0x09AEE220) is the
+ *   number's.
  * - The Item Box's update runs the open row from a jump table of six cases
  *   (`item-sets.ts`), each `run(menu, buttons)` with the buttons pressed this
  *   frame: Change Equipment's and Sell's are the fourth and sixth. Their
@@ -92,6 +94,8 @@ const SOUND = { lui: 0x10, lw: 0x14, jal: 0x30 } as const;
 const SOUND_SLOT = 0x00005821; // move $t3, $zero
 /** In the grid, after its call of `pages`: `seh $t1, $v0; slti $at, $t1, 2`. */
 const PAGES_TEST = [0x7c024e20, 0x29210002] as const;
+/** After the page number's own call of it, for the number: `lhu $a0, 0($s0); seh $t1, $v0`. */
+const NUMBERED = [0x96040000, 0x7c024e20] as const;
 const PAGES_SLTI_ONE = 0x29210001;
 const GRID_BYTES = 0x1800;
 
@@ -148,6 +152,13 @@ export interface Favorites {
   externs: Record<string, number>;
   /** Hook 8's calls, in `lobby_task`, in the order `favorites.c` knows them by. */
   calls: LoaderCall[];
+  /** Every call of the grid, the items' too, and Sell's (`item-filters.ts`). */
+  grids: number[];
+  sellGrid: number;
+  /** The page number's call of `pages`, for Sell's equipment and the items. */
+  numberCall: number;
+  /** The Item Box's six rows' `run` calls, in order. */
+  rows: number[];
   /** Its change to `lobby_task`: the grid numbers a page of one. */
   patch: (lobbyTask: Buffer) => void;
 }
@@ -241,6 +252,13 @@ export function prepareFavorites(lobbyTask: LoadedOverlay): Favorites | string {
   if (pagesCalls.length !== 1) return "this game's equipment grid doesn't match";
   const [pagesCall] = pagesCalls as [number];
   const pages = jumpTarget(at(pagesCall), pagesCall);
+  const numbered: number[] = [];
+  for (let pc = base; pc + 16 <= base + code.length; pc += 4) {
+    if (at(pc + 8) !== NUMBERED[0] || at(pc + 12) !== NUMBERED[1] || at(pc) >>> 26 !== 3) continue;
+    if (jumpTarget(at(pc), pc) === pages) numbered.push(pc);
+  }
+  if (numbered.length !== 1) return "this game's Item Box page number doesn't match";
+  const numberCall = numbered[0]!;
   const [apply, preview] = toSorted as [number, number];
   if (at(apply + 4) !== SORT_SLOT) return "this game's equipment sort doesn't match";
   const soundJal = swapJal + SOUND.jal;
@@ -275,10 +293,15 @@ export function prepareFavorites(lobbyTask: LoadedOverlay): Favorites | string {
       { call: changeCase, target: changeRun, overlay: lobbyTask },
       { call: sellCase, target: sellRun, overlay: lobbyTask },
       { call: pagesCall, target: pages, overlay: lobbyTask },
+      { call: numberCall, target: pages, overlay: lobbyTask },
       // Last: the picker's is the improve pips' too, when they're on.
       { call: pickerDimmed, target: grid, overlay: lobbyTask },
       { call: picker, target: grid, overlay: lobbyTask },
     ],
+    grids: toGrid,
+    sellGrid: sell,
+    numberCall,
+    rows: Array.from({ length: RUN_CASES }, (_, k) => runs[0]! + k * RUN_CASE_BYTES),
     patch(file) {
       file.writeUInt32LE(PAGES_SLTI_ONE, pagesCall + 12 - base);
     },
@@ -294,7 +317,8 @@ export const favorites: LoaderFeature = {
     const found = prepareFavorites(game.lobbyTask);
     if (typeof found === "string") return found;
     return {
-      ...found,
+      externs: found.externs,
+      calls: found.calls,
       objects: favoritesObjects(),
       patch: (edits) => found.patch(edits.overlay(game.lobbyTask)),
       report: {
