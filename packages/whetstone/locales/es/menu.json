@@ -83,7 +83,9 @@
       "This isn't Whetstone's ad hoc server.\nClose the game. In PPSSPP's or the\ngame's Networking set adhoc.vallode.com\nand packet relay to Yes.": "This isn't Whetstone's ad hoc server.\nClose the game. In PPSSPP's or the\ngame's Networking set adhoc.vallode.com\nand packet relay to Yes.",
       "● Hunters inside": "● Hunters inside",
       "In the hall: ": "In the hall: ",
-      "On a quest: ": "On a quest: "
+      "On a quest": "On a quest",
+      "On a quest: ": "On a quest: ",
+      " min": " min"
     },
     "helmet.o": {
       "Hide helmet": "Hide helmet",
@@ -226,6 +228,9 @@
       "OFF": "OFF",
       "ON MAP": "ON MAP",
       "ALWAYS": "ALWAYS"
+    },
+    "new-gestures.o": {
+      "Shrug": "Shrug"
     },
     "photo.o": {
       "~B09 Choose        ~B08 Move\n~B02~B01 Height    ~B03~B00 Distance\n~B07 Hide panel    ~B06 End": "~B09 Choose        ~B08 Move\n~B02~B01 Height    ~B03~B00 Distance\n~B07 Hide panel    ~B06 End",
