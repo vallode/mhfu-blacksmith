@@ -1,7 +1,7 @@
 /**
  * Online play as one instance sees it, read from the blob's rf_ghost_box
  * (blob/village-ghosts.c). Who counts as online comes from the blob's static
- * `live[]`, the same array the Online row's "Others online" counts; nothing
+ * `live[]`, the same array the Online row's "In the village" counts; nothing
  * names its address, so it's found by what it has to look like while peers
  * are being heard.
  */

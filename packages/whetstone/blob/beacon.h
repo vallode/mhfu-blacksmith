@@ -49,6 +49,14 @@ static inline void rf_link_header(u8 *out, u32 type) {
   out[5] = out[6] = out[7] = 0;
 }
 
+/*
+ * PING and its answer PINGS (apps/adhoc-server/src/signal.ts): signal-bars.c's
+ * round trips, and village-ghosts.c's count of the hunters in the halls.
+ */
+#define RF_PING 23
+#define RF_PINGS 24
+#define RF_PING_NONE 0xffff /* no round trip: none yet, or none lately */
+
 static inline u32 rf_beacon_listed(const u8 *entries, s32 length) {
   static const u8 name[8] = {'W', 'H', 'T', 'S', 'T', 'N', '0', '1'};
   static const u8 bssid[6] = RF_BEACON_BSSID;

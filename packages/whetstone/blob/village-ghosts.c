@@ -749,6 +749,28 @@ static void tell(void) {
 }
 
 /*
+ * How many hunters are in the Gathering Halls, for the row's help, or -1 till
+ * the server says: a PING as Online comes on and every HALLS_EVERY frames,
+ * whose PINGS has it. The state's port, so the answer comes with the peers'.
+ */
+#define HALLS_EVERY 150 /* 5 s */
+static s32 in_halls = -1;
+static u32 halls_frames;
+static void ask_halls(void) {
+  static u32 out[(RF_LINK_HEADER + 8) / 4];
+  if (halls_frames++ % HALLS_EVERY) return;
+  rf_link_header((u8 *)out, RF_PING);
+  out[3] = RF_PING_NONE; /* times nothing: no stamp, no round trip */
+  rf_ghost_to_beacon(out, sizeof out);
+}
+static void heard_halls(const u8 *in, u32 size) {
+  if (size < RF_LINK_HEADER + 8 || *(const u32 *)in != RF_LINK_MAGIC || in[4] != RF_PINGS) return;
+  /* A server from before the count sends 0 for the 1 that says it's there. */
+  const u8 *body = in + RF_LINK_HEADER;
+  in_halls = body[5] == 1 ? body[6] | body[7] << 8 : -1;
+}
+
+/*
  * A state every other frame while the hunter moves, and twice a second
  * while it stands (or when it stops or starts): 63 peers' are then about 32
  * a frame at most, read until there are none. Anything but a whole state or
@@ -762,6 +784,7 @@ static void talk(void) {
   }
   rf_link_frame();
   rf_release_frame();
+  ask_halls();
   const struct rf_ghost_self *self = &rf_ghost_box.self;
   u32 moving = self->move != MOVE_IDLE || self->speed >= IDLE_BELOW;
   u32 state = self->move | self->stage << 8 | self->in_village << 16;
@@ -785,6 +808,7 @@ static void talk(void) {
     if (same_mac(mac, beacon)) {
       rf_link_packet((const u8 *)inbox, (u32)length);
       rf_release_packet((const u8 *)inbox, (u32)length);
+      heard_halls((const u8 *)inbox, (u32)length);
       continue;
     }
     if (frozen || same_mac(mac, own_mac)) continue;
@@ -1111,6 +1135,8 @@ static void network(u32 town) {
       answered_now = 0;
       silent_frames = 0;
       told_since = TELL_EVERY; /* the identity goes with the first state */
+      in_halls = -1;
+      halls_frames = 0;
     } else if (joining && r == TICK_FAILED) {
       reconnect(); /* the net code shut the dialog: it fails only once it's shut */
     } else if (joining && net_frames > JOIN_WAIT) {
@@ -1169,29 +1195,28 @@ static const char *const help_wait = "Joins in the village, with\nno quest taken
 static const char *const help_quest = "Off during a quest, so\nPPSSPP can fast-forward.\nJoins again back in the\nvillage.";
 static const char *const help_failed = "Couldn't connect; retrying\nby itself. With the game\nclosed, set in PPSSPP's or\nthe game's Networking: on,\nadhoc.vallode.com and\npacket relay Yes.";
 static const char *const help_relay = "No answer by relay. Close\nthe game. In PPSSPP's (or\nthe game's) Networking set\nserver-provided packet\nrelay to Yes. If it is,\nport 27313 is blocked.";
-/* While it's on: the others online, and those where the local hunter is. */
+/* While it's on: the others heard in the village, and everyone in the halls if the server says. */
 static char help_on[192];
 static char *copy_str(char *p, const char *s) {
   while (*s) *p++ = *s++;
   return p;
 }
 static char *copy_num(char *p, u32 n) {
-  if (n >= 10) *p++ = (char)('0' + n / 10);
+  if (n > 999) n = 999;
+  if (n >= 100) *p++ = (char)('0' + n / 100);
+  if (n >= 10) *p++ = (char)('0' + n / 10 % 10);
   *p++ = (char)('0' + n % 10);
   return p;
 }
 static void count_help(void) {
-  u32 online = 0, with = 0;
-  for (u32 k = 0; k < PEERS; k++) {
-    const struct rf_ghost_peer *peer = &rf_ghost_box.peers[k];
-    if (!live[k]) continue;
-    online++;
-    if (peer->active && peer->stage == my_stage) with++;
+  u32 village = 0;
+  for (u32 k = 0; k < PEERS; k++) village += live[k] != 0;
+  char *p = copy_str(help_on, "In the village: ");
+  p = copy_num(p, village);
+  if (in_halls >= 0) {
+    p = copy_str(p, "\nIn the halls: ");
+    p = copy_num(p, (u32)in_halls);
   }
-  char *p = copy_str(help_on, "Others online: ");
-  p = copy_num(p, online);
-  p = copy_str(p, "\nHere with you: ");
-  p = copy_num(p, with);
   p = copy_str(p, "\n\nHunters in the school or\non a quest are hidden.");
   *p = 0;
 }
