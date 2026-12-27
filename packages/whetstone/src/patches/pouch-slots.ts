@@ -24,8 +24,13 @@
  * fingerprint (`FINGERPRINTS`), the same on every disc whose code differs
  * only in addresses; the START menu's item cursor's counts by the call.
  *
+ * The START menu's Combine draw (0x088172D8) names the slot under the cursor from
+ * P in town, by address: past slot 24 that's the bits after P, read as items
+ * whose names are anywhere, and the game crashed printing one. It takes
+ * `pouch_slot`'s (`COMBINE_BASE`), as in a quest and as its list does.
+ *
  * Left at 24: the loops that walk the save's pouch (P) as well as W (EU
- * 0x088172D8, 0x088292AC's tidy) and the copy of the pouch to a 24-slot stack
+ * 0x088292AC's tidy) and the copy of the pouch to a 24-slot stack
  * array (0x088197A0).
  *
  * In `game_task`, the delivery list (0x09B61A80) and the two random picks of
@@ -74,6 +79,8 @@ export const POUCH_MAX = 48;
 export const POUCH_AT = 0x666e0 + 3466;
 /** W's offset in the save, as the game has it. */
 export const POUCH_GAME_AT = 0x6aea6;
+/** P's offset in the save: 24 slots, then a bit an item. */
+const SAVE_POUCH = 0x43c8;
 
 /** `lui 7` + this reaches W from the save in the game; `lui 6` + `MOVED` in this one. */
 const GAME_LOW = POUCH_GAME_AT - 0x70000;
@@ -158,9 +165,9 @@ export const FINGERPRINTS: {
 
 /**
  * How many bounds each file has: the EBOOT's with `pouch_slot`'s clamp, the
- * Items list's pages and the cursor's counts.
+ * Items list's pages, the cursor's counts and Combine's draw's.
  */
-export const POUCH_BOUNDS = { eboot: 42, gameTask: 12 } as const;
+export const POUCH_BOUNDS = { eboot: 44, gameTask: 12 } as const;
 /** How many loads reach W by address. */
 export const POUCH_LOADS = { eboot: 2, gameTask: 17 } as const;
 
@@ -361,6 +368,40 @@ function pageCount(code: Code): number | null {
   return found;
 }
 
+/**
+ * START Combine's draw picking the pouch it names the cursor's item from (EU 0x08817358):
+ * `andi $v0, $v0, 0x200` (in a quest), `sltu $v0, $zero, $v0; bnel $v0, $v1, +n;
+ * addiu rX, $a0, 0x43C8` (P), then `jal pouch_slot; move $a1, $zero` (W).
+ */
+const COMBINE_BASE = [0x30420200, 0x0002102b, 0x54430000, 0x24800000 | SAVE_POUCH] as const;
+const COMBINE_BASE_MASK = [0xffffffff, 0xffffffff, 0xffff0000, 0xffe0ffff] as const;
+/** The branch and P's address in its delay slot: without them it's `pouch_slot`'s, always. */
+const COMBINE_BRANCH = 2;
+
+/** Where the draw of START's Combine takes P in town: its `bnel`; or null. */
+function combineBase(code: Code, slot: number): number | null {
+  const found = callsOf(code, [slot]).filter((call) => {
+    const at = call - COMBINE_BASE.length * 4;
+    return (
+      inCode(code, at) &&
+      COMBINE_BASE.every((w, k) => (wordAt(code, at + k * 4) & COMBINE_BASE_MASK[k]!) >>> 0 === w)
+    );
+  });
+  return found.length === 1 ? found[0]! - (COMBINE_BASE.length - COMBINE_BRANCH) * 4 : null;
+}
+
+/** `slti $v0, $a1, 0x18`: the bound of the draw's two searches for the result's stack. */
+const COMBINE_BOUND = 0x28a20018;
+
+/** Those bounds (EU 0x08817C40, 0x08817F8C), from `combine` to the draw's end. */
+function combineBounds(code: Code, combine: number): number[] {
+  const found: number[] = [];
+  for (let at = combine; inCode(code, at) && wordAt(code, at) !== JR_RA; at += 4) {
+    if (wordAt(code, at) === COMBINE_BOUND) found.push(at);
+  }
+  return found;
+}
+
 export interface PouchSites {
   /** `pouch_slot`'s `ori`. */
   ori: number;
@@ -368,6 +409,8 @@ export interface PouchSites {
   gameTask: { loads: WLoad[]; bounds: number[] };
   /** Words in `game_task` that hold the delivery list and the picks to 24 (`findHandIns`). */
   wide: Edit[];
+  /** The `bnel` that has START's Combine name items from P in town (`combineBase`). */
+  combine: number;
   /** The game's stash test. */
   stashing: number;
   /** The pouch list's call to print its page header. */
@@ -429,11 +472,19 @@ export function findPouchSites(game: GameData): PouchSites | string {
   const handIns = findHandIns(gameTask, taskFound.starts);
   if (typeof handIns === "string") return handIns;
   const taskBounds = [...taskFound.bounds, ...handIns.bounds];
+  const combine = combineBase(eboot, slot);
+  if (combine === null) return "this game's START Combine doesn't match";
   const pages = pageCount(eboot);
   if (pages === null) return "this game's Items list's pages don't match";
-  const allEboot = [...new Set([slot, pages, ...ebootBounds, ...cursorCounts(eboot)])].sort(
-    (a, b) => a - b,
-  );
+  const allEboot = [
+    ...new Set([
+      slot,
+      pages,
+      ...ebootBounds,
+      ...cursorCounts(eboot),
+      ...combineBounds(eboot, combine),
+    ]),
+  ].sort((a, b) => a - b);
   const allTask = [...new Set(taskBounds)].sort((a, b) => a - b);
   for (const [code, sites] of [
     [eboot, allEboot],
@@ -450,6 +501,7 @@ export function findPouchSites(game: GameData): PouchSites | string {
     eboot: { loads: ebootLoads, bounds: allEboot },
     gameTask: { loads: taskLoads, bounds: allTask },
     wide: handIns.edits,
+    combine,
     stashing,
     restore: { call: restores[0]!, target: restore },
     unlend,
@@ -797,6 +849,10 @@ export function movePouch(
   ) {
     eboot.writeUInt32LE(((ORI << 26) | (1 << 21) | (1 << 16) | (POUCH_AT & 0xffff)) >>> 0, ori);
   }
+  // START's Combine names its items from W in town too: no branch, and no P in its delay slot.
+  const combine = segmentOffset(segment)(sites.combine);
+  eboot.writeUInt32LE(0, combine);
+  eboot.writeUInt32LE(0, combine + 4);
   moveLoads(eboot, segment, sites.eboot.loads);
   moveLoads(
     gameTask,
