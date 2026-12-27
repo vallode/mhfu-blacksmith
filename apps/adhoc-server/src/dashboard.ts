@@ -399,6 +399,10 @@ tr.who.open td{border-bottom-color:transparent}
     var counted = list.filter(function (s) { return s.ownHunters !== undefined; });
     function own(k) { return counted.length ? Math.max.apply(null, counted.map(function (s) { return s[k]; })) : undefined; }
     var timed = list.filter(function (s) { return s.lagMean !== undefined; });
+    // Each minute's last is of all of it (lag.ts).
+    var p99s = {};
+    list.forEach(function (s) { if (s.lagP99 !== undefined) p99s[minuteOf(s.at)] = s.lagP99; });
+    var tails = Object.keys(p99s);
     return {
       at: Math.floor(list[0].at / unit) * unit,
       hunters: max("hunters"), village: max("village"), halls: max("halls"), connections: max("connections"),
@@ -406,6 +410,7 @@ tr.who.open td{border-bottom-color:transparent}
       msgsIn: mean("msgsIn"), bytesIn: mean("bytesIn"), bytesOut: mean("bytesOut"), pdpIn: mean("pdpIn"),
       refused: sum("refused"), cpu: mean("cpu"), rss: max("rss"),
       lag: max("lag"), lagMean: timed.length ? timed.reduce(function (n, s) { return n + s.lagMean; }, 0) / timed.length : undefined,
+      lagP99: tails.length ? tails.reduce(function (n, m) { return n + p99s[m]; }, 0) / tails.length : undefined,
       errors: sum("errors"), logins: sum("logins"), logouts: sum("logouts")
     };
   }
@@ -465,8 +470,8 @@ tr.who.open td{border-bottom-color:transparent}
       each: "rss", series: [{ k: "rss", label: "Memory", c: "--color-gem-slate" }] },
     // The guide is an estimate: 100 ms is three of the game's frames, longer than the 67 ms between a moving
     // hunter's updates (village-ghosts.c, SEND_EVERY), and enough to cost a signal bar (signal-bars.c).
-    { id: "lag", title: "Loop delay", allTitle: "Loop delay, worst", sub: "Event loop delay: how long a packet waited to be read, at worst and on average. Past the dashed line, players may notice", minTop: 100, guide: { at: 100, label: "Players may notice" }, fmt: ms, axis: function (n) { return Math.round(n) + " ms"; }, area: true, named: true,
-      each: "lag", series: [{ k: "lag", label: "Worst", c: "--color-gem-yellow" }, { k: "lagMean", label: "Average", c: "--color-gem-cyan" }] }
+    { id: "lag", title: "Loop delay", allTitle: "Loop delay, worst", sub: "Event loop delay: how long a packet waited to be read: at worst, all but 1% of the time (99%), and on average. Past the dashed line, players may notice", minTop: 100, guide: { at: 100, label: "Players may notice" }, fmt: ms, axis: function (n) { return Math.round(n) + " ms"; }, area: true, named: true,
+      each: "lag", series: [{ k: "lag", label: "Worst", c: "--color-gem-yellow" }, { k: "lagP99", label: "99%", c: "--color-gem-pink" }, { k: "lagMean", label: "Average", c: "--color-gem-cyan" }] }
   ];
   var root = document.getElementById("charts");
   function skelBar(w, extra) { return "<span class=\"skel\" style=\"width:" + w + (extra ? ";" + extra : "") + "\" aria-hidden=\"true\"></span>"; }
@@ -786,7 +791,7 @@ tr.who.open td{border-bottom-color:transparent}
       logins: total(st, "logins", HOUR), logouts: total(st, "logouts", HOUR), errors: total(st, "errors", DAY),
       cpu: s.cpu, cpuMean: mean("cpu"), rss: s.rss,
       lag: s.lag || 0, lagWorst: Math.max.apply(null, list.map(function (x) { return x.lag || 0; })),
-      lagMean: s.lagMean, lagUsual: mean("lagMean"),
+      lagP99: s.lagP99, lagP99Mean: mean("lagP99"), lagMean: s.lagMean, lagUsual: mean("lagMean"),
       inn: s.bytesIn, innMean: mean("bytesIn"), out: s.bytesOut, outMean: mean("bytesOut"), pdp: s.pdpIn, pdpMean: mean("pdpIn")
     };
   }
@@ -795,6 +800,10 @@ tr.who.open td{border-bottom-color:transparent}
     var list = [].concat.apply([], all.map(function (f) { return f.list; })), out = { list: list };
     ["hunters", "conns", "refused", "logins", "logouts", "errors", "rss", "inn", "innMean", "out", "outMean", "pdp", "pdpMean"].forEach(function (k) { out[k] = sumOf(all, function (f) { return f[k]; }); });
     ["cpu", "cpuMean", "lag", "lagWorst"].forEach(function (k) { out[k] = Math.max.apply(null, all.map(function (f) { return f[k]; })); });
+    ["lagP99", "lagP99Mean"].forEach(function (k) {
+      var known = all.map(function (f) { return f[k]; }).filter(function (n) { return n !== undefined; });
+      out[k] = known.length ? Math.max.apply(null, known) : undefined;
+    });
     out.ping = weighed(all, function (f) { return f.ping; }, function (f) { return f.pinged; });
     out.pingMean = weighed(list, function (s) { return s.ping; }, pinged);
     var on = function (f) { return f.hunters; }, onThen = function (s) { return s.ownHunters; };
@@ -815,6 +824,7 @@ tr.who.open td{border-bottom-color:transparent}
     ["CPU", "Share of one core, now and the mean of 10 minutes. All is the highest", function (f) { return pct(f.cpu); }, function (f) { return mean10(f.cpuMean, pct); }, null, "highest"],
     ["Memory", "Resident", function (f) { return bytes(f.rss); }],
     ["Delay, worst", "Event loop: the longest a packet waited to be read, in the last second and in 10 minutes. All is the highest", function (f) { return ms(f.lag); }, function (f) { return "max " + ms(f.lagWorst); }, null, "highest"],
+    ["Delay, 99%", "Event loop: a packet waited no longer than this to be read 99% of the time, over the last minute and the mean of 10. All is the highest", function (f) { return or(f.lagP99, ms); }, function (f) { return mean10(f.lagP99Mean, ms); }, null, "highest"],
     ["Delay, average", "Event loop: how long a packet waits to be read, now and over 10 minutes. All is by hunter", function (f) { return or(f.lagMean, ms); }, function (f) { return mean10(f.lagUsual, ms); }],
     ["Traffic in", "Now and the mean of 10 minutes", function (f) { return rate(f.inn); }, function (f) { return mean10(f.innMean, rate); }],
     ["Traffic out", "Now and the mean of 10 minutes", function (f) { return rate(f.out); }, function (f) { return mean10(f.outMean, rate); }],

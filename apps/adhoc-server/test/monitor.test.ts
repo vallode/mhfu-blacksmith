@@ -376,6 +376,20 @@ test("the mean lag passes through, and folds over the samples that have one", ()
   assert.equal("lagMean" in fold([minuteSample(0)]), false);
 });
 
+test("the 99th percentile lag passes through, and folds to each minute's last, then their mean", () => {
+  const monitor = scripted([reading(0), reading(1000, { lagP99Ms: 1.5 }), reading(2000)]);
+  assert.equal(monitor.tick()!.lagP99, 1.5);
+  assert.equal("lagP99" in monitor.tick()!, false);
+  const at = (ms: number, lagP99?: number) => ({
+    ...minuteSample(0),
+    at: ms,
+    ...(lagP99 === undefined ? {} : { lagP99 }),
+  });
+  assert.equal(fold([at(0, 9), at(1000, 1), at(2000)]).lagP99, 1);
+  assert.equal(fold([at(0, 9), at(59_000, 1), at(60_000, 3)], 3_600_000).lagP99, 2);
+  assert.equal("lagP99" in fold([at(0)]), false);
+});
+
 test("the average ping passes through when known, and a fold leaves it out", () => {
   const monitor = scripted([reading(0), reading(1000, { pingMs: 90 }), reading(2000)]);
   const sample = monitor.tick()!;

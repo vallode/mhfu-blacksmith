@@ -320,13 +320,13 @@ function recorded(dir: string, more: Partial<Parameters<typeof startServer>[0]> 
 }
 const ask = (port: number, path: string) => fetch(`http://127.0.0.1:${port}${path}`);
 
-test("the average ping: read at the first login, often only while a dashboard is open, gone once empty", async (t) => {
+test("the average ping: read at the first login, no oftener with a dashboard open, gone once empty", async (t) => {
   let rtt = 300;
   let reads = 0;
   let sockets: net.Socket[] = [];
   const server = await startServer({
     ...{ host: "127.0.0.1", ctlPort: 0, poPort: 0, statsHost: "127.0.0.1", statsPort: 0 },
-    ...{ flushMs: 0, sampleMs: 10, pingMs: 20 },
+    ...{ flushMs: 0, sampleMs: 10 },
     tcpInfo: async () => {
       reads++;
       const figures = { rtt, rttVar: 4, minRtt: rtt, segsOut: 10, retrans: 0 };
@@ -344,7 +344,7 @@ test("the average ping: read at the first login, often only while a dashboard is
   await samples(3);
   assert.equal(reads, 0, "nobody online, nothing read");
 
-  // Read at once, though the next reading with no dashboard is a minute off.
+  // Read at once, though the next reading is over a minute off.
   const join = async () => {
     const ctl = await connect(server.ctlPort);
     sockets = [ctl];
@@ -359,7 +359,7 @@ test("the average ping: read at the first login, often only while a dashboard is
   const first = await join();
   await until("the first reading", () => last()?.ping === 300);
   await samples(10);
-  assert.equal(reads, 1, "no dashboard open");
+  assert.equal(reads, 1, "not again so soon");
 
   // The next player in an emptied server doesn't get the last one's.
   first.destroy();
@@ -379,12 +379,10 @@ test("the average ping: read at the first login, often only while a dashboard is
   // Kept and read, or fetch lets the stream go.
   const watcher = await connect(server.statsPort);
   watcher.resume().write("GET /events HTTP/1.1\r\nHost: x\r\n\r\n");
-  await until("readings for the dashboard", () => reads >= 5);
+  await until("the dashboard's stream", () => watcher.bytesRead > 0);
+  await samples(10);
+  assert.equal(reads, 2, "a dashboard is open");
   watcher.destroy();
-  await samples(10);
-  const after = reads;
-  await samples(10);
-  assert.equal(reads, after, "the dashboard is closed");
 });
 
 test("the log, round trips and the day's players are on disk, on the stats port and not the public one", async (t) => {
