@@ -58,6 +58,29 @@ a quest 90 seconds.
   send each other all through it, and otherwise only for a moment as they
   leave.
 
+## A hunter who leaves as the quest departs
+
+Leaving on a quest, each game connects to every other of the party, and one who
+quits or drops out right then never answers. The game tries them for 60 seconds
+(EU `0x088A748C`, the session's `+0x134`) and checks nothing else, so everyone
+waited a minute on the loading screen. The disc now gives up on a hunter who
+has been off the console's list of peers for about 4 seconds (`blob/hall-marks.c`,
+`meeting`), and the party loads on without them.
+
+- The list is the console's own (`sceNetAdhocctlGetPeerList`), which the server
+  keeps up to date, so a slow hunter who is still in the hall keeps their minute.
+  One the server drops for 10 seconds of silence (above) is given up on about 4
+  seconds after that.
+- A hunter whose login breaks as the quest departs is off the list too, and is
+  given up on. They would lose the party anyway: with the others waiting the
+  whole minute, they still ended up in the quest alone.
+- With the console's own login lost the list is empty, without even the beacon,
+  and nobody is given up on. A Training School room has no beacon, so there the
+  last hunter left still waits the minute.
+- Every disc decides for itself: one without this still waits.
+- The server can't do it. Refusing the connects at once left the wait at the
+  same 63 seconds, with 1,622 tries instead of 21.
+
 ## Cost
 
 The CX33 is already rented; its 20 TB a month of traffic covers 64 players

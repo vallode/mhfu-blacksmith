@@ -49,6 +49,11 @@
  * the blob passes Whetstone's instead, so the ad hoc server keeps every
  * Whetstone disc, EU, US, JP or FUC, apart from the game's own.
  *
+ * As a quest departs, `meet(session)` (EU 0x088A748C) connects the party's
+ * hunters to each other, trying each for a minute. The blob goes before it
+ * and has the link to a hunter who has left the group fail after about 4 seconds
+ * (`docs/online-play.md`, "A hunter who leaves as the quest departs").
+ *
  * Every disc, at its own addresses (`village-ghosts.ts`'s `site`), checked by
  * EU's words with addresses masked; the globals, the window and the columns
  * are read from the disc's own words, so the list widens from its own size
@@ -61,7 +66,7 @@ import type { Edits } from "../edits.js";
 import type { LoaderFeature } from "../mods.js";
 import type { HookCall } from "./game-hooks.js";
 import { findImports } from "./code-loader.js";
-import { codeSegment, jalTo, luiLwAddress } from "./mips.js";
+import { codeSegment, hiLo, jalTo, luiLwAddress } from "./mips.js";
 import {
   NET_CODE,
   onlinePartReport,
@@ -154,6 +159,19 @@ const MESSAGE_CALLS = {
   jp: [0x09a69178, 0x09a6b144, 0x09a6ba9c, 0x09a6bcb8],
 } as const;
 const MESSAGE_ID = 0x944552f2;
+
+/**
+ * `meet(session)`, a step of the party's connects to each other as it leaves on a quest, its one
+ * call, and where it takes the links' table (EU 0x09A11EF0): `lui $s0, 0x9A1; addiu $s0, 0x1EF0`.
+ */
+const MEET = site(0x088a748c, 0x088a748c, 0x088aa310);
+const MEET_WORDS = [0x27bdffc0, 0xafbf000c, 0xafb20008, 0xafb10004, 0xafb00000] as const;
+const MEET_CALL = 0x318;
+const LINKS_LOAD = 0x3c;
+const LINKS_WORDS = [0x3c1009a1, 0x26101ef0] as const;
+/** The minute a link is tried for: `lwc1 $f2, 8($s0); lwc1 $f1, 0x134($s2)`, from its start. */
+const LINK_WAIT = 0xf4;
+const LINK_WAIT_WORDS = [0xc6020008, 0xc6410134] as const;
 
 interface Found {
   externs: Record<string, number>;
@@ -248,6 +266,16 @@ export function findHallMarks(game: GameData): Found | string {
     )
   )
     return "the hall's error message doesn't match";
+  const meet = at(MEET);
+  const meetCall = meet + MEET_CALL;
+  const links = meet + LINKS_LOAD;
+  if (
+    !sameCode(word, meet, MEET_WORDS) ||
+    !sameCode(word, links, LINKS_WORDS) ||
+    !LINK_WAIT_WORDS.every((w, k) => word(meet + LINK_WAIT + k * 4) === w) ||
+    word(meetCall) !== jalTo(meet)
+  )
+    return "the party's connects don't match";
   const heading = window + HEADING_CALL;
   if (
     lobby(heading) !== jalTo(message) ||
@@ -270,6 +298,8 @@ export function findHallMarks(game: GameData): Found | string {
       rf_hall_netconf: netconf!,
       rf_hall_net: luiLwAddress(lobby(net), lobby(net + 4)),
       rf_hall_begin: begin,
+      rf_hall_meet: meet,
+      rf_hall_links: hiLo(word(links), word(links + 4)),
       // Numbers, not addresses: the blob reads them as such.
       rf_hall_legend_x: left + wide - LEGEND_LEFT,
       rf_hall_legend_y: y + height - LEGEND_UP,
@@ -282,6 +312,7 @@ export function findHallMarks(game: GameData): Found | string {
       { call: heading, target: message, overlay: game.lobbyTask },
       ...peerListCalls.map((call) => ({ call, target: peerList! })),
       { call: netconfCalls[0]!, target: netconf! },
+      { call: meetCall, target: meet },
     ],
     widen: [
       [window, ((lobby(window) & 0xffff0000) | left) >>> 0, 4],

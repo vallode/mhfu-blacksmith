@@ -44,8 +44,13 @@
  *   product code (beacon.h) in place of the disc's;
  * and the pad hook, which forgets a refusal once the net's teardown clears
  * the failure byte.
+ *
+ * And as a party leaves on a quest, meet(session): the games' connects to
+ * each other, where one who has left the hall is given up on
+ * (docs/online-play.md, "A hunter who leaves as the quest departs").
  */
 #include "beacon.h"
+#include "soft-float.h"
 
 /* Found per disc (src/patches/hall-marks.ts). */
 extern const u8 rf_hall_name[];  /* name(hud, row, text): a row of the list's name */
@@ -58,6 +63,8 @@ extern const u8 rf_hall_netconf[];   /* sceUtilityNetconfInitStart */
 extern const u8 rf_hall_message[];   /* message(texts, id): a lobby message's text */
 extern const u16 rf_hall_heading_id[]; /* the list's heading's message id */
 extern u8 *const rf_hall_net[];      /* the net manager's global */
+extern const u8 rf_hall_meet[];      /* meet(session): a step of the party's connects; 1 once all are through */
+extern u8 rf_hall_links[];           /* its LINK_BYTES a hunter */
 extern const u8 rf_hall_begin[];     /* begin(type, product): the net's bring-up */
 extern const u8 rf_hall_legend_x[];  /* the legend's place, numbers: under the list's last row, right of its middle */
 extern const u8 rf_hall_legend_y[];
@@ -248,6 +255,63 @@ static void scanned(struct rf_menu *call) {
   *length = 0;
   u8 *net = *rf_hall_net;
   if (net) net[NET_FAILED] = 1;
+}
+
+/*
+ * The party's session: how many hunters, which is this one, and the seconds
+ * it has run, a float. And a hunter's link in it: its state, the session's
+ * seconds as its connect began, and the hunter's MAC. The game tries a link
+ * in the states between LINK_NONE and LINK_UP for 60 seconds, then has it
+ * LINK_FAILED, which closes its socket and goes on without the hunter.
+ */
+#define SESSION_HUNTERS 0x22
+#define SESSION_OWN 0x23
+#define SESSION_NOW 0x78
+#define LINK_BYTES 0x20
+#define LINK_BEGAN 8
+#define LINK_MAC 0xc
+#define LINK_NONE 0
+#define LINK_UP 6
+#define LINK_FAILED 7
+#define MEMBERS 4
+/* At least this long off the peer list, in seconds, on a clock cut to whole ones: a gap in the list isn't a leave. */
+#define GONE_AFTER 4
+
+/* Whether `mac` is one of the `n` in `peers`; but for the first byte, as PPSSPP compares them. */
+static u32 is_peer(const u8 *mac, s32 n) {
+  for (s32 k = 0; k < n; k++) {
+    u32 b = 1;
+    while (b < 6 && peers[k * PEER_BYTES + PEER_MAC + b] == mac[b]) b++;
+    if (b == 6) return 1;
+  }
+  return 0;
+}
+
+/* Before the game's step: the link to a hunter who has left the group fails now, not in a minute. */
+static void meeting(const u8 *session) {
+  static s32 since[MEMBERS]; /* the second each was first off the list */
+  const s32 now = rf_ftoi(*(const u32 *)(session + SESSION_NOW));
+  s32 bytes = sizeof peers;
+  /*
+   * No list says nothing of the others: an error, or with this console's own
+   * login lost, as PPSSPP has it, an empty one. In a hall the server always
+   * lists its beacon.
+   */
+  const s32 error =
+      (s32)rf_call8(rf_hall_peer_list, (u32)&bytes, (u32)peers, 0, 0, 0, 0, 0, 0);
+  const s32 n = (bytes < (s32)sizeof peers ? bytes : (s32)sizeof peers) / PEER_BYTES;
+  for (u32 k = 0; k < session[SESSION_HUNTERS] && k < MEMBERS; k++) {
+    u8 *link = rf_hall_links + k * LINK_BYTES;
+    u32 *state = (u32 *)link;
+    if (k == session[SESSION_OWN] || *state == LINK_NONE || *state >= LINK_UP) continue;
+    if (error < 0 || n <= 0 || is_peer(link + LINK_MAC, n)) {
+      since[k] = -1;
+      continue;
+    }
+    /* From before this quest's connects, or none yet. */
+    if (since[k] < rf_ftoi(*(u32 *)(link + LINK_BEGAN)) || since[k] > now) since[k] = now;
+    if (now - since[k] > GONE_AFTER) *state = LINK_FAILED;
+  }
 }
 
 /* The peer list without the beacon, which the server adds in a hall for its packets. */
@@ -467,6 +531,10 @@ static void hook(u8 *arg) {
   }
   if (call->game == rf_hall_peer_list) {
     peer_list(call);
+    return;
+  }
+  if (call->game == rf_hall_meet) {
+    meeting((const u8 *)call->args[0]); /* then the game's own */
     return;
   }
   if (call->game == rf_hall_netconf) {

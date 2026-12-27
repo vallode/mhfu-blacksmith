@@ -16,6 +16,8 @@ const MESSAGE = 0x09a7b790;
 const HEADING_ID = 0x09b052f6;
 const NET_GLOBAL = 0x09a0b544;
 const BEGIN = 0x088acc60;
+const MEET = 0x088a748c;
+const LINKS = 0x09a11ef0;
 const EXTERNS = {
   rf_hall_name: NAME,
   rf_hall_table: TABLE,
@@ -28,12 +30,14 @@ const EXTERNS = {
   rf_hall_heading_id: HEADING_ID,
   rf_hall_net: NET_GLOBAL,
   rf_hall_begin: BEGIN,
+  rf_hall_meet: MEET,
+  rf_hall_links: LINKS,
   /** ppsspp-setup.c's: PPSSPP's settings are written, and wait for the next start. */
   rf_setup_waits: 0x08a8f000,
   rf_hall_legend_x: 280,
   rf_hall_legend_y: 249,
 };
-const CALLS = [NAME, SCAN_INFO, PEER_LIST, NETCONF, MESSAGE, BEGIN] as const;
+const CALLS = [NAME, SCAN_INFO, PEER_LIST, NETCONF, MESSAGE, BEGIN, MEET] as const;
 
 const PRINTER = 0x08b10000;
 const COLOUR = PRINTER + 0x12e;
@@ -83,7 +87,7 @@ function game() {
     objects: decodeObjects(HALL_MARKS_OBJECTS),
     externs: EXTERNS,
     hooks: { calls: CALLS.map((target, k) => ({ call: 0x08900000 + k * 8, target })) },
-    names: { NAME, SCAN_INFO, PEER_LIST, NETCONF, MESSAGE, PRINT, BEGIN },
+    names: { NAME, SCAN_INFO, PEER_LIST, NETCONF, MESSAGE, PRINT, BEGIN, MEET },
   });
   const { cpu, arg } = g;
   let waits = 0;
@@ -553,6 +557,119 @@ test("the peer list leaves the beacon out, for the size and the list", () => {
   assert.deepEqual(g.peerList(), [0]);
   g.peers = [peer(1), peer(2), peer(3)];
   assert.deepEqual(g.peerList(), [3, 1, 2, 3]);
+});
+
+const SESSION = 0x09a50000;
+const FAILED = 7;
+/** The server's, always on the list in a hall. */
+const beacon = [...BEACON[1]];
+/** A party as it departs, this hunter its second: `at(seconds)` steps the connects, and gives the links' states. */
+function departing(states: number[], began = 10) {
+  const g = game();
+  const float = (at: number, value: number) => {
+    const raw = Buffer.alloc(4);
+    raw.writeFloatLE(value);
+    g.cpu.write(at, raw);
+  };
+  const mac = (k: number) => [2, 0, 0, 0, 0, k];
+  g.cpu.write(SESSION, Buffer.alloc(0x158));
+  g.cpu.write(LINKS, Buffer.alloc(0x80));
+  g.cpu.write(SESSION + 0x22, Buffer.from([states.length, 1]));
+  const depart = (from: number) =>
+    states.forEach((state, k) => {
+      g.cpu.setU32(LINKS + k * 0x20, state);
+      float(LINKS + k * 0x20 + 8, from);
+      g.cpu.write(LINKS + k * 0x20 + 0xc, Buffer.from(mac(k)));
+    });
+  depart(began);
+  g.peers = [beacon];
+  let steps = 0;
+  g.cpu.native.set(MEET, () => {
+    steps++;
+    return 1;
+  });
+  return {
+    g,
+    mac,
+    depart,
+    at(seconds: number) {
+      float(SESSION + 0x78, seconds);
+      const before = steps;
+      assert.equal(g.call(MEET, [SESSION]), 1, "the game's own answer");
+      assert.equal(steps, before + 1, "the game's step runs");
+      return states.map((_, k) => g.cpu.u32(LINKS + k * 0x20));
+    },
+  };
+}
+
+test("departing, a link to a hunter off the peer list for more than 4 seconds fails, and only theirs", () => {
+  for (const trying of [1, 2, 3, 4, 5]) {
+    const p = departing([trying, 6, trying]);
+    p.g.peers = [p.mac(0), beacon];
+    assert.deepEqual(p.at(10.95), [trying, 6, trying]);
+    assert.deepEqual(p.at(14.9), [trying, 6, trying]);
+    assert.deepEqual(p.at(15), [trying, 6, FAILED]);
+  }
+});
+
+test("departing, a link that's up, given up or nobody's is left alone", () => {
+  for (const state of [0, 6, 7, 8]) {
+    const p = departing([state, 6]);
+    p.at(10);
+    assert.deepEqual(p.at(30), [state, 6]);
+  }
+  // This hunter's own, in whatever state: they're never on their own list.
+  const own = departing([6, 3]);
+  own.at(10);
+  assert.deepEqual(own.at(30), [6, 3]);
+});
+
+test("departing, a hunter back on the peer list in time starts the wait again", () => {
+  const p = departing([3, 6]);
+  p.at(10);
+  p.g.peers = [p.mac(0), beacon];
+  p.at(13);
+  p.g.peers = [beacon];
+  assert.deepEqual(p.at(15), [3, 6]);
+  assert.deepEqual(p.at(19.9), [3, 6]);
+  assert.deepEqual(p.at(20), [FAILED, 6]);
+});
+
+test("departing, a MAC whose first byte differs is still the hunter's, as PPSSPP has it", () => {
+  const p = departing([3, 6]);
+  p.g.peers = [[3, ...p.mac(0).slice(1)], beacon];
+  p.at(10);
+  assert.deepEqual(p.at(30), [3, 6]);
+});
+
+test("departing with this hunter's own login lost, an error or an empty list, nobody is given up on", () => {
+  for (const [peers, error] of [
+    [[beacon], 0x80410682],
+    [[], 0],
+  ] as const) {
+    const p = departing([3, 6]);
+    p.at(10);
+    p.g.peers = [...peers];
+    p.g.peerError = error;
+    assert.deepEqual(p.at(13), [3, 6]);
+    assert.deepEqual(p.at(20), [3, 6]);
+    // Listed again: the wait starts over.
+    p.g.peers = [beacon];
+    p.g.peerError = 0;
+    assert.deepEqual(p.at(21), [3, 6]);
+    assert.deepEqual(p.at(26), [FAILED, 6]);
+  }
+});
+
+test("a wait from an earlier quest doesn't count in the next, its clock on or started over", () => {
+  for (const next of [100, 2]) {
+    const p = departing([3, 6]);
+    p.at(10); // off the list from here, and never seen again
+    p.depart(next);
+    assert.deepEqual(p.at(next + 0.5), [3, 6]);
+    assert.deepEqual(p.at(next + 4.5), [3, 6]);
+    assert.deepEqual(p.at(next + 5), [FAILED, 6]);
+  }
 });
 
 test("outside a group, the peer list is the game's own call and error", () => {

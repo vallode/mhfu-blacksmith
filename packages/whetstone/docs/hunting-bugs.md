@@ -75,6 +75,7 @@ menus:
     pnpm --filter whetstone hunt party late
     pnpm --filter whetstone hunt party bad-link
     pnpm --filter whetstone hunt party dropout --seed 1
+    pnpm --filter whetstone hunt party quitter --seed 1
     pnpm --filter whetstone hunt party silence --seed 1
     pnpm --filter whetstone hunt party pact
     pnpm --filter whetstone hunt party pact-cutscene
