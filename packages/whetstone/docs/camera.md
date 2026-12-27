@@ -389,12 +389,19 @@ targeted while it's cloaked. Whetstone keeps the game's own buttons:
 - **L** faces the target: the large monster in the hunter's area nearest
   the middle of the screen (or the one already targeted). With no large
   monster there (or all slain, captured or burrowed), L is the game's: behind the hunter.
+  In `tap` only a tap does it, by the game's own measure: L let go within 10
+  frames (a third of a second). L held (for the item bar) leaves the camera where
+  it is. L isn't a tap if □, ○, START or SELECT is pressed with it, or △ or ×
+  (ammo) by a gunner, or if the D-pad is turning the camera already, which goes on.
 - **L twice** within 0.4 s is the game's L, behind the hunter.
-- **Hold L, D-pad left or right:** the next large monster to that side.
+- **Hold L, D-pad left or right:** the next large monster to that side of the
+  target, or with none, of the one in front of the camera (within 11°) or of the
+  camera's middle.
 - **D-pad left or right** alone turns the camera as ever and lets go.
 
 `tap` turns until the camera faces the target (within 1.4°, 3 s at most),
-following it as it moves, then leaves the camera; `follow` keeps facing it
+following it as it moves, then leaves the camera (or, with L and the D-pad that
+chose it still held, once either is let go); `follow` keeps facing it
 until L twice, a D-pad turn, or the target leaves the area, falls, is
 captured (told as for [its gauge](hud.md#monster-health)) or burrows.
 
@@ -454,6 +461,10 @@ What the game does (EU; JP's code is the same words):
   hunter, D-pad left and right ±0x47E a frame, a forced view. Every path
   then meets one ease (EU 0x08887614, JP 0x08887318) that moves +0x82 a
   quarter of the way.
+- L turns the camera as it's let go, not as it goes down: `game_task` (EU
+  0x09A6ED48) asks for L in the buttons the hunter let go this frame (+0x488)
+  with fewer than 10 frames held (+0x61C), and D-pad left or right held wins over
+  it. Traced on EU: held 10 frames or more, or with the D-pad, nothing turns.
 - Monsters are in the manager's 20 slots (`*rf_monsters + 0x1220`); a
   monster's +4 bit 0 is set while it's active in the hunter's area, +0x29A
   is its area (the hunter's is at the same place), +0x1E8 its species and
@@ -467,7 +478,8 @@ game hook 8's shared stub, which the blob answers with the yaw to the
 target (or lets the game's read go on). The game then turns to the monster
 as smoothly as it turns behind the hunter, and nothing of the game's
 fights it: the recentre and the D-pad still write +0x80, and the blob
-reads the buttons the camera sees. The game's own read is two words in the
+reads the buttons the camera sees, and for `tap` the hunter's +0x488 and +0x61C
+above, which are at the same places on every disc. The game's own read is two words in the
 projection update that the field of view patch leaves unreached, so this
 always goes in with the camera's EBOOT patch.
 

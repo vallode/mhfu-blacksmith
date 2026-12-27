@@ -20,9 +20,11 @@
  * Buttons, as the camera has them (+0x84 held, +0x86 pressed this frame;
  * the game clears both in menus):
  * - L: face the target, the large monster nearest the middle of the screen
- *   unless one is targeted already. With no large monster standing in the
- *   area, L is the game's own. L twice quickly is the game's L too: behind
- *   the hunter (the newer games' double tap).
+ *   unless one is targeted already. In Tap only a tap does, as the game's L
+ *   is one: let go within 10 frames, which is when it turns behind the hunter.
+ *   L held (the item bar) leaves the camera where it is, as it does then. With no
+ *   large monster standing in the area, L is the game's own. L twice quickly is
+ *   the game's L too: behind the hunter (the newer games' double tap).
  * - L held, D-pad left or right: the next large monster to that side,
  *   which the camera turns to.
  * - D-pad left or right alone: the game's turn, and the target camera lets go.
@@ -72,6 +74,11 @@ u32 sceKernelGetSystemTimeLow(void);
 #define HELD 0x84     /* u16: the camera's buttons, held */
 #define PRESSED 0x86  /* and pressed this frame */
 
+/* The hunter, in game_task's own test of L (EU 0x09A6EDA4), which turns the camera behind them. */
+#define LET_GO 0x488      /* u32: the buttons let go this frame */
+#define L_FRAMES 0x61c    /* u32: how long L was held */
+#define TAP_FRAMES 10     /* a tap's are fewer */
+
 /* A monster. */
 #define SUNK 10.0f /* a monster with no joint this far above its place is underground */
 /*
@@ -81,8 +88,13 @@ u32 sceKernelGetSystemTimeLow(void);
 #define FIN 250.0f
 
 #define DOUBLE_TAP 400000 /* µs between L presses for the game's L */
+#define SIDES (RF_BUTTON_LEFT | RF_BUTTON_RIGHT)
+/* Pressed with L down, it's no tap: the item bar, a window. For a gunner, choosing ammo too. */
+#define OTHERS (RF_BUTTON_SQUARE | RF_BUTTON_CIRCLE | RF_BUTTON_START | RF_BUTTON_SELECT)
+#define AMMO (RF_BUTTON_TRIANGLE | RF_BUTTON_CROSS)
 #define SWING_TIME 3000000 /* µs a tap's turn lasts at most */
 #define FACING 0x100      /* a tap's turn ends this close (1.4°) */
+#define IN_FRONT 0x800    /* the camera faces a monster this close to its middle (11°) */
 #define NEAREST 40.0f     /* closer than this, the direction isn't worked out again */
 #define TURN 65536.0f / 6.2831853f
 
@@ -169,11 +181,16 @@ static u8 *monster(u32 slot, const u8 *hunter) {
 }
 
 #define NONE 0xff
+#define SPOILED 0xfe /* L is down, but isn't to turn the camera, not even as the game's own */
+#define SECOND 0xfd  /* L is down again soon after a tap: the game's own, unless it's spoiled */
 static u32 state;  /* MODE_OFF: the game's camera, else what the target's for */
 static u32 target; /* its manager slot, or NONE */
 static const u8 *targeted; /* and the monster in it */
-static u32 pressed_at;     /* µs, at the last L that turned to a target */
-static int aimed;          /* that L turned to one */
+static int current;        /* since L went down: `target` was turned to then, or chosen since */
+static u32 pressed_at;     /* µs, at the last L */
+static int aimed;          /* that L turned to a target */
+static u32 tapped;         /* Tap: the slot to turn to if L, now down, is a tap; SPOILED, SECOND or NONE */
+static s16 rest;           /* the yaw the camera turned to while L was down */
 static u32 swing_from;     /* µs, when a tap's turn began */
 static s16 want;           /* the yaw to the target */
 static u32 marked_until;   /* µs: the mark shows until then */
@@ -181,9 +198,9 @@ static u32 marked_until;   /* µs: the mark shows until then */
 
 /*
  * The large monster to turn to from yaw `from`: `side` 0 the one nearest it,
- * 1 the next one to the right (the yaw going down), -1 to the left.
+ * 1 the next one to the right (the yaw going down), -1 to the left, but `skip`.
  */
-static u32 pick(const u8 *hunter, s16 from, int side) {
+static u32 pick(const u8 *hunter, s16 from, int side, u32 skip) {
   u32 best = NONE, best_by = 0x20000;
   for (u32 slot = 0; slot < MANAGER_SLOTS; slot++) {
     const u8 *m = monster(slot, hunter);
@@ -194,7 +211,7 @@ static u32 pick(const u8 *hunter, s16 from, int side) {
     if (side == 0) {
       by = (u32)(delta < 0 ? -delta : delta);
     } else {
-      if (slot == target && m == targeted) continue;
+      if (slot == skip) continue;
       by = (u16)(side > 0 ? -delta : delta); /* how far round that way, 0 to a whole turn */
     }
     if (by < best_by) {
@@ -205,11 +222,33 @@ static u32 pick(const u8 *hunter, s16 from, int side) {
   return best;
 }
 
-static void aim(u32 slot, const u8 *hunter, u32 now, u32 how) {
+/* The buttons that make L no tap. */
+static u32 others(const u8 *hunter) {
+  const u32 class = hunter[UNIT_TYPE];
+  const int gunner = class == HBG || class == LBG || class == BOW;
+  return gunner ? OTHERS | AMMO : OTHERS;
+}
+
+/* The camera is the game's again, and nothing's left of the target or of a tap. */
+static void let_go(void) {
+  state = MODE_OFF;
+  current = 0;
+  tapped = NONE;
+}
+
+/* Turns to the monster in `slot`, if it's still there. */
+static void aim(u32 slot, const u8 *hunter, s16 has, u32 now, u32 how) {
+  const u8 *m = monster(slot, hunter);
+  if (!m) {
+    let_go();
+    return;
+  }
   target = slot;
-  targeted = monster(slot, hunter);
+  targeted = m;
   state = how;
+  current = 1;
   swing_from = now;
+  want = has; /* until yaw_to finds its own: not while it stands on the hunter */
 }
 
 static void yaw(u8 *arg) {
@@ -220,12 +259,12 @@ static void yaw(u8 *arg) {
   const u32 how = mode();
   if (!rf_in_ram_words(r) || follow != r + FOLLOW || how == MODE_OFF || how >= MODES ||
       !rf_game_task_loaded()) {
-    state = MODE_OFF;
+    let_go();
     return;
   }
   const u8 *hunter = *(u8 **)(r + CAMERA_SUBJECT);
   if (!rf_in_ram_words(hunter)) {
-    state = MODE_OFF;
+    let_go();
     return;
   }
   const u32 held = *(const u16 *)(follow + HELD), pressed = *(const u16 *)(follow + PRESSED);
@@ -236,36 +275,65 @@ static void yaw(u8 *arg) {
     if (aimed && now - pressed_at < DOUBLE_TAP) {
       /* L twice: the game's, behind the hunter. */
       aimed = 0;
-      state = MODE_OFF;
-      return;
+      let_go();
+      if (how == MODE_TAP) tapped = held & ~pressed & SIDES ? SPOILED : SECOND;
+    } else {
+      current = state != MODE_OFF && monster(target, hunter) == targeted;
+      const u32 slot = current ? target : pick(hunter, has, 0, NONE);
+      aimed = slot != NONE && how != MODE_TAP;
+      pressed_at = now;
+      /* It isn't one while the D-pad turns the camera: the player's turn goes on. */
+      tapped = how != MODE_TAP || slot == NONE ? NONE : held & ~pressed & SIDES ? SPOILED : slot;
+      if (!aimed) state = MODE_OFF;
+      else aim(slot, hunter, has, now, how);
     }
-    const u32 slot = state != MODE_OFF && monster(target, hunter) == targeted
-                         ? target
-                         : pick(hunter, has, 0);
-    aimed = slot != NONE;
-    pressed_at = now;
-    if (slot == NONE) {
-      state = MODE_OFF;
-      return;
+  }
+  if ((held & RF_BUTTON_L) && (pressed & SIDES)) {
+    /* On from the target, or else from the monster in front of the camera, if there's one. */
+    const int kept = current && monster(target, hunter) == targeted;
+    u32 faced = kept ? target : pick(hunter, has, 0, NONE);
+    s16 from = has, at;
+    if (faced != NONE && yaw_to(hunter, monster(faced, hunter), &at)) {
+      const s16 off = (s16)(at - has);
+      if (kept || (off < IN_FRONT && off > -IN_FRONT)) from = at;
+      else faced = NONE;
     }
-    aim(slot, hunter, now, how);
-  } else if ((held & RF_BUTTON_L) && (pressed & (RF_BUTTON_LEFT | RF_BUTTON_RIGHT))) {
-    const s16 from = state != MODE_OFF ? want : has;
-    const u32 slot = pick(hunter, from, pressed & RF_BUTTON_RIGHT ? 1 : -1);
-    if (slot != NONE) aim(slot, hunter, now, how);
+    u32 slot = pick(hunter, from, pressed & RF_BUTTON_RIGHT ? 1 : -1, faced);
+    if (slot == NONE) slot = faced; /* the only one */
+    if (slot != NONE) aim(slot, hunter, has, now, how);
     aimed = 0;
-  } else if (pressed & (RF_BUTTON_LEFT | RF_BUTTON_RIGHT)) {
-    state = MODE_OFF; /* the player turns the camera */
+    tapped = how == MODE_TAP && slot != NONE ? SPOILED : NONE;
+  } else if (pressed & SIDES) {
+    let_go(); /* the player turns the camera */
+  }
+  if (held & RF_BUTTON_L) {
+    if (tapped != NONE && (pressed & others(hunter))) tapped = SPOILED;
+    rest = *(const s16 *)(follow + TURN_TO);
+  } else if (tapped != NONE && (*(const u32 *)(hunter + LET_GO) & RF_BUTTON_L)) {
+    const u32 slot = tapped;
+    tapped = NONE;
+    if (slot != SECOND && *(const u32 *)(hunter + L_FRAMES) < TAP_FRAMES) {
+      /* The game has just turned to behind the hunter: to the monster, or not at all. */
+      if (slot != SPOILED) {
+        aimed = 1;
+        aim(slot, hunter, has, now, how);
+      } else if (!(held & SIDES)) {
+        *(s16 *)(follow + TURN_TO) = rest;
+        call->result = rest;
+        call->handled = 1;
+      }
+    }
   }
   if (state == MODE_OFF) return;
 
   const u8 *m = monster(target, hunter);
   if (!m || m != targeted) {
-    state = MODE_OFF;
+    let_go();
     return;
   }
   yaw_to(hunter, m, &want);
-  if (state == MODE_TAP) {
+  /* Not while L and the D-pad that chose it are still held: the game would turn on past it. */
+  if (state == MODE_TAP && !((held & RF_BUTTON_L) && (held & SIDES))) {
     const s16 left = (s16)(want - has);
     if ((left < FACING && left > -FACING) || now - swing_from > SWING_TIME) state = MODE_OFF;
   }
@@ -412,7 +480,7 @@ static const char *const names[MODES] = {"OFF", "TAP", "FOLLOW"};
 static void set(u32 c) {
   struct rf_save_data *d = rf_save_data();
   if (d && c < MODES) d->camera_target = (u8)(c + 1);
-  state = MODE_OFF;
+  let_go();
 }
 
 static const char *const mark_names[MARKS] = {"OFF", "BRACKETS", "TICKS", "DOT", "GROUND"};
@@ -434,7 +502,7 @@ static const struct rf_setting mark_setting = {
 
 static const struct rf_setting setting = {
     "Target camera",
-    "L turns the camera to the\nlarge monster nearest the\nmiddle; L twice, behind you.\nHold L, D-pad left/right:\nthe next monster. FOLLOW\nkeeps the monster in view.",
+    "Tap L: the camera turns to\nthe large monster nearest\nthe middle; twice, behind\nyou. Hold L, D-pad left or\nright: the next one. FOLLOW\nkeeps the monster in view.",
     names,
     MODES,
     mode,
@@ -445,7 +513,7 @@ static const struct rf_setting setting = {
 void rf_target_camera_init(u32 reason, u8 *save) {
   (void)reason;
   (void)save;
-  state = MODE_OFF;
+  let_go();
   target = NONE;
   targeted = 0;
   aimed = 0;

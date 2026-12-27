@@ -145,6 +145,18 @@
 #define UNIT_SLOT 0x1e4          /* u8: its slot */
 #define UNIT_TYPE 0x1e8          /* u8: a monster's emID, TYPE_COMRADE, or a hunter's weapon class */
 #define TYPE_COMRADE 12
+/* The weapon classes (WepTypeID). */
+#define GS 0
+#define HBG 1
+#define HAMMER 2
+#define LANCE 3
+#define SNS 4
+#define LBG 5
+#define DB 6
+#define LS 7
+#define HH 8
+#define GL 9
+#define BOW 10
 #define UNIT_KIND 0x1e9          /* u8: 0 for hunters and Comrades */
 #define MONSTER_STATUS_PAUSE 0x4c0 /* s8: frames until statuses build again */
 /*

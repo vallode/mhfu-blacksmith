@@ -482,7 +482,6 @@ static u32 entry_fee(u32 idx) {
  * Whether the game reads a weapon's upgrade row: of the ranged ones only a
  * bow's (weapon-tree.c's targets()). A bowgun's may hold anything.
  */
-#define BOW 10
 static u32 has_upgrade_row(u32 ranged, u32 id) {
   if (!ranged) return id < MELEE_WEAPONS;
   return id < RANGED_WEAPONS && (rf_call8(rf_tree_class, 0, EQUIPMENT_RANGED, id, 0, 0, 0, 0, 0) & 0xff) == BOW;

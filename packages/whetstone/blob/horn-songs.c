@@ -37,7 +37,6 @@ extern const u8 rf_horn_songs_mode[];
 
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 
-#define CLASS_HORN 8 /* at UNIT_TYPE */
 #define NOTE_SET 0x5f5 /* u8: the horn's note set */
 #define NOTE_SETS 20
 #define NOTES 3
@@ -194,7 +193,7 @@ static void draw(u8 *hud) {
   if (held < HOLD || mode == OFF || !*rf_printer) return;
   if ((*(const u32 *)(hud + HUD_FLAGS) & HUD_HIDDEN) || hud[HUD_MENU_OPEN] || rf_paused(save)) return;
   const u8 *hunter = *(u8 *const *)(hud + HUD_HUNTER);
-  if (!rf_in_ram_words(hunter) || hunter[UNIT_TYPE] != CLASS_HORN) return;
+  if (!rf_in_ram_words(hunter) || hunter[UNIT_TYPE] != HH) return;
   const u32 which = hunter[NOTE_SET];
   if (which >= NOTE_SETS) return;
   const u8 *set = rf_horn_note_sets + which * NOTES;

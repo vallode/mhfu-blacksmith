@@ -332,7 +332,7 @@
     },
     "target-camera.o": {
       "Target camera": "Target camera",
-      "L turns the camera to the\nlarge monster nearest the\nmiddle; L twice, behind you.\nHold L, D-pad left/right:\nthe next monster. FOLLOW\nkeeps the monster in view.": "L turns the camera to the\nlarge monster nearest the\nmiddle; L twice, behind you.\nHold L, D-pad left/right:\nthe next monster. FOLLOW\nkeeps the monster in view.",
+      "Tap L: the camera turns to\nthe large monster nearest\nthe middle; twice, behind\nyou. Hold L, D-pad left or\nright: the next one. FOLLOW\nkeeps the monster in view.": "Tap L: the camera turns to\nthe large monster nearest\nthe middle; twice, behind\nyou. Hold L, D-pad left or\nright: the next one. FOLLOW\nkeeps the monster in view.",
       "OFF": "OFF",
       "TAP": "TAP",
       "FOLLOW": "FOLLOW",

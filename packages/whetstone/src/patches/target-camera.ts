@@ -136,7 +136,7 @@ export function targetCameraReport(settings: WhetstoneSettings): Report {
   const notes = [
     mode === "off"
       ? "Target camera: off on this disc; the START menu's Whetstone entry turns it on."
-      : `Target camera: L turns the camera to a large monster${mode === "follow" ? " and keeps it in view" : ""}; hold L and press D-pad left or right for the next one, L twice for behind you.`,
+      : `Target camera: ${mode === "follow" ? "L" : "a tap of L"} turns the camera to a large monster${mode === "follow" ? " and keeps it in view" : ""}; hold L and press D-pad left or right for the next one, L twice for behind you.`,
   ];
   return { title: "Target camera", notes, lines: [], summary: notes[0]! };
 }

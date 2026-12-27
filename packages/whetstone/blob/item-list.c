@@ -216,7 +216,6 @@ static const u8 *upgrade_entry(u32 k) {
  */
 #define RANGED_RECORD_BYTES 28
 #define MODELS 553
-#define BOW 10
 static u32 has_upgrade_row(u32 k) {
   if (k < MELEE_WEAPONS) return 1;
   const u32 model = *(const u16 *)(rf_items_ranged_values + (k - MELEE_WEAPONS) * RANGED_RECORD_BYTES);
