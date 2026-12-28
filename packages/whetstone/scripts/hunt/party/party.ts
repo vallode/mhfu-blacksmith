@@ -16,16 +16,14 @@ import type { AddressInfo, Server } from "node:net";
 import path from "node:path";
 import type { Base } from "../hunt.js";
 import {
-  ADHOC_PORTS,
-  type AdhocPorts,
   AdhocServer,
   assertLocal,
   assertOnlyLoopback,
-  waitForHost,
   freePorts,
   pidOf,
   writeSettings,
 } from "../online-net.js";
+import type { AdhocPorts } from "../ports.js";
 import { type CrashInfo, crashIn, Psp } from "../psp.js";
 import { symbolsFor } from "../symbols.js";
 import { type Armory, readArmory } from "./armory.js";
@@ -61,12 +59,12 @@ interface Behind {
   peers: number[];
 }
 
-/** Ports nothing on `host` listens on, for so many servers. */
-async function behindAt(host: string, servers: number): Promise<Behind> {
+/** Ports nothing listens on, for so many servers. */
+async function behindFor(servers: number): Promise<Behind> {
   const behind: Behind = { ports: [], peers: [] };
   for (let k = 0; k < servers; k++) {
-    behind.ports.push(await freePorts(host));
-    behind.peers.push((await freePorts(host)).ctl);
+    behind.ports.push(await freePorts());
+    behind.peers.push((await freePorts()).ctl);
   }
   return behind;
 }
@@ -81,6 +79,8 @@ export class Party {
   private readonly oceans: Server[] = [];
   private weather: Weather | null = null;
   private guardAt = 0;
+  /** Real time the games have run for. */
+  private ranMs = 0;
   /** Stopped from outside: the server and the games are children that would run on. */
   private readonly stopped = () => {
     // First, and by itself: whoever stopped this may not wait for the rest.
@@ -96,7 +96,8 @@ export class Party {
 
   private constructor(
     private readonly options: PartyOptions,
-    private readonly host: string,
+    /** Where the games look for a server: the weather. */
+    private readonly front: AdhocPorts,
     /** Where the servers are, behind the weather. */
     private readonly behind: Behind,
   ) {
@@ -107,12 +108,14 @@ export class Party {
         Object.assign(env, { SERVER_ID: String(k), PEER_SECRET: secret });
         env.PEER_PORT = String(behind.peers[k]);
       }
-      return new AdhocServer(this.logOf(k), host, ports, env);
+      return new AdhocServer(this.logOf(k), ports, env);
     });
     this.clock = new Clock(async () => {
       this.guard();
+      const began = performance.now();
       // All settle before any is thrown, so none is left running on its own.
       const ran = await Promise.allSettled(this.present.map((m) => m.psp.run(TICK)));
+      this.ranMs += performance.now() - began;
       ran.forEach((r, k) => {
         if (r.status === "fulfilled") return;
         this.log(`${this.present[k]!.name}'s game is gone: ${String(r.reason)}`);
@@ -156,6 +159,11 @@ export class Party {
     return this.clock.now;
   }
 
+  /** How fast the games ran, 1 being real time: less, and this machine couldn't keep up. */
+  get pace(): number {
+    return this.ranMs ? (this.now * 1000) / this.ranMs : 1;
+  }
+
   log(line: string): void {
     const text = `${this.now.toFixed(1).padStart(7)}  ${line}\n`;
     appendFileSync(path.join(this.options.dir, "party.log"), text);
@@ -164,8 +172,7 @@ export class Party {
   static async open(options: PartyOptions): Promise<Party> {
     if (options.hunters < 2 || options.hunters > NAMES.length) throw new Error("2 to 4 hunters.");
     mkdirSync(options.dir, { recursive: true });
-    const host = await waitForHost();
-    const party = new Party(options, host, await behindAt(host, options.servers ?? 1));
+    const party = new Party(options, await freePorts(), await behindFor(options.servers ?? 1));
     process.once("SIGINT", party.stopped).once("SIGTERM", party.stopped);
     try {
       await party.start();
@@ -181,9 +188,8 @@ export class Party {
     const { variables } = await symbolsFor(path.dirname(base.iso), base.iso, whetstone, true);
     const named = new Map(variables.map((v) => [v.name, v.at]));
     const settings = path.join(dir, "network.ini");
-    writeSettings(settings, this.host);
-    // First, to have the ports freeHost found before another session does.
-    this.weather = await Weather.open(this.host, ADHOC_PORTS, this.behind.ports);
+    writeSettings(settings);
+    this.weather = await Weather.open(this.front, this.behind.ports);
     if (this.options.eventQuest) {
       const quests = path.join(dir, "event-quests");
       await writeEventQuest(base.iso, quests);
@@ -201,6 +207,7 @@ export class Party {
           state: base.state,
           dir: own,
           graphics: true,
+          adhoc: this.front,
           args: [
             // The GPU's, not the software renderer's: four games have to keep up with their packets.
             "--graphics=vulkan",
@@ -223,9 +230,9 @@ export class Party {
     for (const [k, server] of this.servers.entries()) {
       const peers: string[] = [];
       for (let to = 0; to < k; to++) {
-        const sea = await ocean(this.host, this.behind.peers[to]!, (this.options.apart ?? 0) / 2);
+        const sea = await ocean(this.behind.peers[to]!, (this.options.apart ?? 0) / 2);
         this.oceans.push(sea);
-        peers.push(`${to}=${this.host}:${(sea.address() as AddressInfo).port}`);
+        peers.push(`${to}=127.0.0.1:${(sea.address() as AddressInfo).port}`);
       }
       if (peers.length) server.env.PEERS = peers.join(",");
       await server.start();

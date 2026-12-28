@@ -11,7 +11,16 @@
  * most like it. `--wear worst,gravios --sex man,woman` plays each in each of
  * those (outfits.ts). `plcom-621` in a gesture's place plays the game's own.
  */
-import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { isAhi, readAhi } from "mhfu-extract/src/models/ahi.js";
@@ -21,7 +30,8 @@ import { readPac } from "mhfu-extract/src/models/pac.js";
 import { cachePaths } from "mhfu-extract/src/cli/paths.js";
 import { ownUnit } from "../hunt/party/game.js";
 import { Psp } from "../hunt/psp.js";
-import { buildOf, OWN, takeTurn, TOURS } from "../hunt/tour/builds.js";
+import { FLAT_OUT, takeRoom, TOURS } from "../hunt/room.js";
+import { buildOf, CHECKOUT, OWN, withPictures } from "../hunt/tour/builds.js";
 import { chosen, stateOf, tour } from "../hunt/tour/tour.js";
 import { borrowBody, idleUnder, type Source } from "../../src/gestures/breathe.js";
 import { findBodies, judge } from "./borrow.js";
@@ -77,7 +87,10 @@ const natives = positionals.filter((name) => NATIVE.test(name));
 const gestures = positionals.filter((name) => !NATIVE.test(name)).map((name) => GESTURES[name]);
 if (!positionals.length || !gestures.every((g) => !!g))
   throw new Error(`Which gesture? ${Object.keys(GESTURES).join(", ")}`);
-const out = path.resolve(process.env.INIT_CWD ?? ".", values.out ?? path.join(TOURS, "gestures"));
+const out = path.resolve(
+  process.env.INIT_CWD ?? ".",
+  values.out ?? path.join(TOURS, "gestures", CHECKOUT),
+);
 
 const files = path.join(cachePaths().unpacked, "data-bin");
 const skeleton = readPac(readFileSync(path.join(files, "player/m/reg/m_reg000.pac"))).find((e) =>
@@ -179,10 +192,19 @@ for (const name of natives) {
 }
 if (values.find) process.exit(0);
 
-await takeTurn();
-const { base, dir } = await buildOf(OWN);
-const failed = await tour({ base, dir, scenes: chosen(["village"]), jobs: 1 });
-for (const error of failed.values()) throw error;
+/** Emulators at once: each keeps a core or so busy drawing. */
+const AT_ONCE = 4;
+const { shares } = await takeRoom(FLAT_OUT, Math.min(AT_ONCE, takes.length) * FLAT_OUT);
+const build = await buildOf(OWN);
+const { base, dir } = build;
+/** The village, as it was when this began: another checkout's tour may take it again. */
+const village = path.join(mkdtempSync(path.join(tmpdir(), "gestures-")), "village.ppst");
+process.once("exit", () => rmSync(path.dirname(village), { recursive: true, force: true }));
+await withPictures(build, async () => {
+  const failed = await tour({ base, dir, scenes: chosen(["village"]), jobs: 1 });
+  for (const error of failed.values()) throw error;
+  cpSync(stateOf(dir, "village"), village);
+});
 
 async function play({ name, parts, turn, shots, outfit, sex }: Take): Promise<void> {
   const folder = path.join(out, name); // emptied first, so never `out` itself
@@ -196,7 +218,7 @@ async function play({ name, parts, turn, shots, outfit, sex }: Take): Promise<vo
   writeFileSync(offline, "[Network]\nEnableWlan = False\n");
   const psp = await Psp.launch({
     iso: base.iso,
-    state: stateOf(dir, "village"),
+    state: village,
     dir: run,
     graphics: true,
     align: 0.5,
@@ -271,12 +293,10 @@ async function play({ name, parts, turn, shots, outfit, sex }: Take): Promise<vo
   rmSync(run, { recursive: true, force: true });
 }
 
-/** Emulators at once: each keeps a core or so busy drawing. */
-const AT_ONCE = 4;
 const waiting = [...takes];
 let failures = 0;
 await Promise.all(
-  Array.from({ length: AT_ONCE }, async () => {
+  Array.from({ length: Math.floor(shares / FLAT_OUT) }, async () => {
     for (let next = waiting.shift(); next; next = waiting.shift()) {
       try {
         await play(next);
