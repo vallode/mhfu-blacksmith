@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, test } from "node:test";
 import { decodeObjects, extractObjectStrings, linkBlob } from "../src/blob/link.js";
@@ -462,5 +462,29 @@ describe("community locale files and catalog", () => {
       assert.equal(bundle.locale, locale);
       assert.equal(typeof bundle.blob, "object");
     });
+  }
+});
+
+test("every START menu setting's name is held to its row's room (MENU_SETTING_OBJECTS)", () => {
+  const blob = new URL("../blob/", import.meta.url);
+  const names = readdirSync(blob)
+    .filter((f) => f.endsWith(".c"))
+    .flatMap((file) =>
+      [
+        ...readFileSync(new URL(file, blob), "utf8").matchAll(
+          /\bstruct rf_setting \w+ = \{\s*"([^"]+)"/g,
+        ),
+      ].map((m) => [file.replace(/\.c$/, ".o"), m[1]!] as const),
+    );
+  assert.ok(names.length > 30, `found ${names.length}`);
+  for (const [object, name] of names) {
+    const limit = limitForBlobString(object, name);
+    assert.deepEqual([limit.maxCols, limit.maxBytes], [20, 23], `${object}: ${name}`);
+  }
+  for (const song of ["No Cold", "Wind Cancel"]) {
+    assert.equal(limitForBlobString("horn-songs.o", song).maxCols, 24, `horn-songs.o: ${song}`);
+  }
+  for (const value of ["Link", "Linked"]) {
+    assert.equal(limitForBlobString("link.o", value).maxCols, 9, `link.o: ${value}`);
   }
 });

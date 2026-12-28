@@ -1,7 +1,8 @@
 /**
  * Climb by running (`hunter.autoClimb`): running or dashing into a ledge, ivy
  * or a vine climbs it, without pressing ○ (`blob/auto-climb.c`; docs/moving.md,
- * "Climb by running").
+ * "Climb by running"). The START menu's Whetstone window switches it between
+ * off, a dash only, and a run too.
  *
  * What the game does (`game_task`, EU addresses; `findAutoClimb` finds the
  * code per disc):
@@ -121,23 +122,40 @@ export function findAutoClimb(
   };
 }
 
+/** The modes, in the blob's order, and their names in its window (`blob/auto-climb.c`). */
+const MODES = ["off", "dash", "run"] as const;
+const MODE_NAMES = { off: "off", dash: "dash", run: "always" } as const;
+/** What a disc starts with, for its report. */
+const STARTS = {
+  off: "Only ○ climbs, as in the game.",
+  dash: "Dashing into a ledge, ivy or a vine climbs it, as pressing ○ there does, and holding on goes up it.",
+  run: "Running or dashing into a ledge, ivy or a vine climbs it, as pressing ○ there does, and holding on goes up it.",
+} as const;
+
 export const autoClimb: LoaderFeature = {
   title: "Climb by running",
-  on: (settings) => settings["hunter.autoClimb"],
-  prepare: ({ game }) => {
+  on: (settings) => settings["hunter.autoClimb"] !== "off",
+  inGame: true,
+  prepare: ({ game, settings }) => {
+    const mode = settings["hunter.autoClimb"];
     const found = findAutoClimb(game.gameTask);
     if (typeof found === "string") return found;
     return {
       objects: autoClimbObjects(),
-      externs: { rf_auto_climb: found.climb, rf_auto_climb_ground: found.ground },
+      externs: {
+        rf_auto_climb: found.climb,
+        rf_auto_climb_ground: found.ground,
+        // The disc's mode + 1: an extern's address is never 0.
+        rf_auto_climb_mode: MODES.indexOf(mode) + 1,
+      },
       calls: found.calls,
       report: {
         title: "Climb by running",
         notes: [
-          "Running or dashing into a ledge, ivy or a vine climbs it, as pressing ○ there does, and holding on goes up it.",
+          `${STARTS[mode]} START → Whetstone → Climb by running switches it: OFF, DASH (a dash only) or ALWAYS.`,
         ],
         lines: [],
-        summary: "Climb by running: on",
+        summary: `Climb by running: ${MODE_NAMES[mode]} (switch it in game)`,
       },
     };
   },
