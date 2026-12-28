@@ -2247,7 +2247,7 @@ export class Hub {
 
   /** A ROSTER_ASK (hall.ts): who's in the halls, to a disc in one, which can't scan for it. */
   private rosterAsked(conn: Conn, port: number, payload: Uint8Array): void {
-    const ctl = conn.mac === undefined ? undefined : this.users.get(conn.mac);
+    const ctl = this.loginOf(conn);
     if (!ctl || conn.closed || (ctl.group?.hall ?? -1) < 0 || !readsRoster(ctl.product!)) return;
     const second = Math.floor(this.now() / 1000);
     if (ctl.rosterSecond !== second) {

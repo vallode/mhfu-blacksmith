@@ -1810,3 +1810,32 @@ test("a ROSTER_ASK in a hall is answered with who's in every hall, two a second;
   hub.data(a.po, pdp(BEACON_BSSID, SHARED, ask.subarray(0, ROSTER_ASK_SIZE - 1)));
   assert.equal(a.po.take().length, 0, "too short");
 });
+
+test("on a shared MAC, a ROSTER_ASK is answered for the login at its own address", () => {
+  const hub = new Hub({ flushMs: 0 });
+  const disc = (ip: string, group: string) => {
+    const link = (kind: "ctl" | "po", ...sent: Uint8Array[]) => {
+      const l = new FakeLink();
+      l.ip = ip;
+      hub.open(kind, l);
+      for (const s of sent) hub.data(l, s);
+      return l;
+    };
+    link("ctl", login(mac(1), ip, "WHST00002"), connect(group));
+    return link("po", init(INIT_PDP, mac(1), 20109));
+  };
+  const ask = pdp(BEACON_BSSID, 20109, linkPacket(ROSTER_ASK, ROSTER_ASK_SIZE));
+  const inHall = disc("10.0.0.1", hallGroup(4));
+  hub.data(inHall, ask);
+  assert.equal(datagrams(inHall.take()).length, 1);
+  // The newer login on the MAC, in the village.
+  disc("10.0.0.2", "POKKE");
+  // The newer login's socket took the port: the first player's PPSSPP opens it again.
+  const again = new FakeLink();
+  again.ip = "10.0.0.1";
+  hub.open("po", again);
+  hub.data(again, init(INIT_PDP, mac(1), 20109));
+  again.take();
+  hub.data(again, ask);
+  assert.equal(datagrams(again.take()).length, 1);
+});

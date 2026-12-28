@@ -171,7 +171,8 @@ roster over the [shared socket](#the-features-shared-socket)
   heading until the answer, about a round trip later; one from a server that doesn't
   answer (an older one) stays that way.
 - ROSTER_ASK (26) to the beacon's MAC, with a number of the disc's: as the list
-  opens, every 2 seconds until an answer, then every 3, so an open list follows
+  opens, after 2 seconds, then 4 and so on up to 10 until an answer (only one to the last ask counts, so a slow
+  network gets the time), then every 3, so an open list follows
   who comes and goes. After two with no answer it's back to no marks.
 - ROSTER (27), at once, in a hall only, to two asks a second at most: the
   number, the part, how many parts, how many entries, then each as in a
@@ -192,7 +193,8 @@ one too; only the disc that reads the list has to be new.
   and who left within 30 seconds of each other: a taker may be back early and
   out again with others while the first ones still hunt.
 - **For how long:** since the first of them left (state 5), in whole minutes,
-  as of the scan: leave the list and open it again for a newer one.
+  as of the scan: leave the list and open it again for a newer one. One opened
+  in a hall keeps up by itself.
 - **Which quest:** the ID in the PACT each disc sends as a quest loads, for
   the pacts' vote ([Online quests' pacts](pact-online.md)). It's sent whether
   or not the hunter can have pacts there, but not by a disc without the

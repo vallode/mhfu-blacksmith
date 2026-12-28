@@ -916,14 +916,16 @@ test("in a hall the list asks the server who's in, and shows nothing of the old 
   assert.equal(g.heading(6), "In the hall: Ana\nReckless Bulldrome Hunter (12 min): Ben");
 });
 
-test("an open list asks again: every 2 seconds until an answer, then every 3; one opened again asks at once", () => {
+test("an open list asks again: after 2 seconds with no answer, then every 3; one opened again asks at once", () => {
   const g = inHall();
   g.frames(61, 2);
   assert.equal(g.sent.length, 1);
   g.frames(1, 2);
   assert.equal(g.sent.length, 2);
   g.inbox.push(...answers(g.number(), NOW));
-  g.frames(61, 2);
+  g.frames(90, 2);
+  assert.equal(g.sent.length, 2);
+  g.frames(1, 2);
   assert.equal(g.sent.length, 3);
   g.inbox.push(...answers(g.number(), NOW));
   g.frames(90, 2);
@@ -946,13 +948,27 @@ test("a hall picked in another is scanned for with no list: the next list asks, 
   assert.equal(g.sent.length, asks + 1);
 });
 
+test("asks with no answer come further apart, so one that takes seconds still counts", () => {
+  const g = inHall();
+  const at: number[] = [];
+  for (let k = 0; k < 1700; k++) {
+    const asks = g.sent.length;
+    g.frames(1, 6);
+    if (g.sent.length > asks) at.push(k);
+  }
+  assert.deepEqual(
+    at.map((k, n) => (n ? k - at[n - 1]! : k)),
+    [0, 61, 121, 181, 241, 301, 301, 301],
+  );
+});
+
 test("an answer stands for two asks with none, and not past the socket", () => {
   const g = inHall();
   g.frames(1, 6);
   g.inbox.push(...answers(g.number(), NOW));
   assert.match(g.frames(2, 6).heading, /^In the hall: Ana/);
-  // The ask due from before the answer, then one 90 frames on: neither is answered.
-  g.frames(61 + 91, 6);
+  // Two asks, neither answered, and what they said until a third is due.
+  g.frames(2 * 91, 6);
   assert.match(g.frames(1, 6).heading, /^In the hall: Ana/);
   assert.equal(g.frames(91, 6).heading, "(game's)");
   g.inbox.push(...answers(g.number(), NOW));

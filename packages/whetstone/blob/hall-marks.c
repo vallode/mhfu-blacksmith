@@ -199,7 +199,8 @@ static void read_party(const u8 *e) {
 #define ROSTER_PART 72  /* entries in each part but the last */
 #define ROSTER_PARTS (RF_SCAN_ROOM / ROSTER_PART)
 #define CLOSED_AFTER 15 /* frames without the list drawn */
-#define RETRY_EVERY 60  /* frames between asks with no answer yet: 2 s */
+#define RETRY_EVERY 60  /* frames to a second ask with no answer yet: 2 s, then this much longer each time ... */
+#define RETRY_MOST 5    /* ... up to 10 s, as an answer counts only to the last ask, however slow the network */
 #define LOST_AFTER 2    /* asks with no answer before what the last one said is out of date */
 #define ASK_EVERY 90    /* ... and to keep an answer up to date: 3 s */
 enum { SCANNED, STALE, ASKED };
@@ -281,6 +282,7 @@ static void answered(const u8 *in, u32 length) {
   source = ASKED;
   unanswered = 0;
   parts_in = 0;
+  ask_in = ASK_EVERY;
 }
 
 /* Each frame: whether the list is still up, and with no scan of its own, its asks and their answers. */
@@ -314,7 +316,7 @@ static void keep_up(void) {
   out[2] = ++asked;
   parts_in = 0;
   rf_net_send(rf_net_sock, beacon, NET_PORT_SHARED, out, sizeof out);
-  ask_in = source == ASKED ? ASK_EVERY : RETRY_EVERY;
+  ask_in = source == ASKED ? ASK_EVERY : RETRY_EVERY * (unanswered < RETRY_MOST ? unanswered : RETRY_MOST);
 }
 
 /*
@@ -716,7 +718,7 @@ static void hook(u8 *arg) {
   u8 *printer = *rf_hall_printer;
   if (row == 0) {
     cursor = -1;
-    if (!open) open = 1, ask_in = shown_for = 0;
+    if (!open) open = 1, ask_in = shown_for = unanswered = 0;
     undrawn = 0;
   }
   if (printer && printer[PRINTER_COLOUR] == CURSOR) cursor = (s32)row;
