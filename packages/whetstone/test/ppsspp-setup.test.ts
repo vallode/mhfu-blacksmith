@@ -27,7 +27,8 @@ const CROSS = 0x4000;
 const SYSTEM = "ms0:/PSP/SYSTEM/";
 const OWN = `${SYSTEM}WHST00001_ppsspp.ini`;
 const NETWORK =
-  "[Network]\nEnableWlan = True\nproAdhocServer = adhoc.vallode.com\nAdhocServerRelayMode = 1\n\n";
+  "[Network]\nEnableWlan = True\nproAdhocServer = adhoc.vallode.com\nAdhocServerRelayMode = 1\n\n" +
+  "[TouchControls.Landscape]\n[TouchControls.Portrait]\n\n";
 
 function setup(files: Record<string, string>, hunter = "") {
   const g = bootBlob({
@@ -134,6 +135,7 @@ function setup(files: Record<string, string>, hunter = "") {
 
 const MAIN =
   "\ufeff[General]\r\nPath = [ControlMapping]\r\n[Network]\r\nEnableWlan = False\r\n" +
+  "AdhocServerRelayMode = 0\r\n" +
   "[PostShaderSetting]\r\nCRT1 = 0.5\r\n[PostShaderList]\r\nPostShader1 = CRT\r\n[Theme]\r\nName = A\r\n";
 const SHADERS = "[PostShaderSetting]\r\nCRT1 = 0.5\r\n[PostShaderList]\r\nPostShader1 = CRT\r\n";
 const CONTROLS = "\ufeff[ControlMapping]\r\nUp = 1-51\r\nCross = 1-38";
@@ -169,7 +171,10 @@ test("a long file is copied whole, across the reads", () => {
 
 /** The nickname the disc writes with `nick`, ppsspp.ini's lines, and the hunter's name. */
 const nickname = (nick: string, hunter: string) => {
-  const g = setup({ "ppsspp.ini": `[Network]\r\n[SystemParam]\r\n${nick}` }, hunter);
+  const g = setup(
+    { "ppsspp.ini": `[Network]\r\nAdhocServerRelayMode = 0\r\n[SystemParam]\r\n${nick}` },
+    hunter,
+  );
   g.village();
   const own = g.own()!;
   assert.ok(own.startsWith(NETWORK));
@@ -198,7 +203,7 @@ test("a nickname the player chose stays", () => {
 });
 
 test("no controls.ini and no shaders: only the settings", () => {
-  const g = setup({ "ppsspp.ini": "[General]\r\n" });
+  const g = setup({ "ppsspp.ini": "[General]\r\n[Network]\r\nAdhocServerRelayMode = 0\r\n" });
   g.village();
   assert.equal(g.own(), NETWORK);
 });
@@ -268,6 +273,27 @@ test("nothing is written where all three settings are right: something else is w
     assert.equal(g.offer(), null, main);
     assert.equal(g.state.panel, 0, main);
     assert.equal(g.open.size, 0);
+  }
+});
+
+test("nothing is written on a PPSSPP before 1.20, which has no relay setting", () => {
+  // It would put every setting the file leaves out back to its default.
+  const old = MAIN.replace("AdhocServerRelayMode = 0\r\n", "");
+  for (const main of [old, old.replace("False", "True")]) {
+    const g = setup({ "ppsspp.ini": main, "controls.ini": CONTROLS });
+    g.village();
+    assert.equal(g.offer(), null);
+    assert.equal(g.state.panel, 0);
+    assert.deepEqual(g.files(), ["controls.ini", "ppsspp.ini"]);
+    assert.equal(g.open.size, 0);
+    g.state.reads = 0;
+    g.village();
+    assert.equal(g.state.reads, 0, "and it isn't read again at every place");
+    // Updated since: its settings have it.
+    g.put("ppsspp.ini", MAIN);
+    g.loadSave();
+    g.village();
+    assert.ok(g.own());
   }
 });
 
