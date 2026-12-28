@@ -150,7 +150,7 @@ INIT(extra_hunter)
 INIT(pouch_slots)
 INIT(village_ghosts)
 INIT(hall_marks)
-/* Before Hunter marks: on a quest name plate the bars take the icon's place, and a mark only shows without them. */
+/* Before Hunter marks: on a quest name plate the bars take the icon's place, and a mark only shows with them switched off. */
 INIT(signal_bars)
 INIT(hunter_marks)
 /* After the village ghosts, which handle their templates' tags. */
