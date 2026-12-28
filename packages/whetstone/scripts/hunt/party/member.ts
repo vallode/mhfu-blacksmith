@@ -461,8 +461,6 @@ export class Member {
 
   /** From inside a hall to the list of halls, by the exit's Select Destination. */
   async openHallsInside(): Promise<void> {
-    // What an earlier list said, so hallHeading() is this one's.
-    await this.psp.write(this.variable("hall-marks.c heading"), Buffer.alloc(1));
     await this.stand(HALL_EXIT);
     await this.pressUntil(
       "triangle",
@@ -483,10 +481,15 @@ export class Member {
     this.log("in the next hall");
   }
 
-  /** What the list of halls says of the hall under its cursor (hall-marks.c), "" before it has. */
-  async hallHeading(): Promise<string> {
-    const text = await this.psp.read(this.variable("hall-marks.c heading"), 256);
-    return text.subarray(0, Math.max(text.indexOf(0), 0)).toString("utf8");
+  /** The hunters the list of halls says are in one (hall-marks.c), from what it has now; none if that's out of date. */
+  async hallHunters(hall: number): Promise<string[]> {
+    const STALE = 1;
+    if ((await this.byte(this.variable("hall-marks.c source"))) === STALE) return [];
+    const count = await this.byte(this.variable("hall-marks.c count") + hall);
+    const names = await this.psp.read(this.variable("hall-marks.c names") + hall * 128, 128);
+    return Array.from({ length: count }, (_, k) =>
+      names.toString("utf16le", k * 16, k * 16 + 16).replace(/\0.*$/s, ""),
+    );
   }
 
   /** From the hall to the village. */

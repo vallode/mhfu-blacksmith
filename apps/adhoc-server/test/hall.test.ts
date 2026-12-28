@@ -26,6 +26,7 @@ import {
   ROSTER_MAX,
   ROSTER_PER_HALL,
   SCAN_ROOM,
+  type RosterParty,
 } from "../src/hall.js";
 import { EventQuests } from "../src/events.js";
 import { identityPacket } from "../src/ghost.js";
@@ -599,7 +600,7 @@ test("stats has the hunter's name from a hall packet", () => {
   assert.equal(hub.stats().clients["020000000001"]!.character, "Bravo");
 });
 
-/** The parties entries list: "hall: places, minutes, quest". */
+/** The parties entries list: "hall: places, minutes, quest", and "(monster, stars, map, limit, poster)" if there are. */
 function parties(entries: [Uint8Array, Uint8Array][]): string[] {
   const found = new Map<string, Uint8Array[]>();
   for (const [name, bssid] of entries) {
@@ -612,8 +613,12 @@ function parties(entries: [Uint8Array, Uint8Array][]): string[] {
   }
   return [...found].map(([key, parts]) => {
     const bytes = Buffer.concat(parts);
+    const last = bytes.length - 1 - [...bytes].reverse().findIndex((b) => b);
+    const end = bytes.subarray(0, last).indexOf(0, 2);
+    const facts = [1, 2, 3, 4, 5].map((k) => bytes[end + k] ?? 0).join(", ");
+    const name = bytes.subarray(2, end < 0 ? undefined : end);
     const places = [...Array(8).keys()].filter((slot) => (bytes[0]! >> slot) & 1);
-    return `${key.split(":")[0]}: ${places.join("+")}, ${bytes[1]}, ${text(bytes.subarray(2))}`;
+    return `${key.split(":")[0]}: ${places.join("+")}, ${bytes[1]}, ${text(name)}${end < 0 ? "" : ` (${facts})`}`;
   });
 }
 
@@ -635,6 +640,58 @@ test("party entries: a party's places, minutes and quest over as many entries as
   // Only hunters the roster lists, and a party of none of them isn't there.
   assert.deepEqual(parties(one([7, 8], 1, "Q")), ["1: 7, 1, Q"]);
   assert.deepEqual(one([8], 1, "Q"), []);
+});
+
+test("party entries: what's known of the quest goes after its name, in as many entries at most", () => {
+  const one = (quest: string, facts: Partial<RosterParty> = {}) =>
+    partyEntries([[{ hunters: [0], minutes: 1, quest, ...facts }]], 5);
+  const all = { monster: 37, stars: 5, map: 11, limit: 50, poster: 0 };
+  assert.deepEqual(parties(one("Absolute Power", all)), [
+    "0: 0, 1, Absolute Power (37, 5, 11, 50, 1)",
+  ]);
+  assert.deepEqual(parties(one("Gathering", { map: 11, limit: 50 })), [
+    "0: 0, 1, Gathering (0, 0, 11, 50, 0)",
+  ]);
+  assert.deepEqual(parties(one("Gathering", { stars: 2 })), ["0: 0, 1, Gathering (0, 2, 0, 0, 0)"]);
+  assert.deepEqual(parties(one("Absolute Power")), ["0: 0, 1, Absolute Power"]);
+  assert.deepEqual(parties(one("Absolute Power", { monster: 0 })), ["0: 0, 1, Absolute Power"]);
+  assert.deepEqual(parties(one("", { poster: 0 })), ["0: 0, 1,  (0, 0, 0, 0, 1)"], "no name");
+  // One who isn't out with them, or on the roster.
+  for (const poster of [1, 8])
+    assert.deepEqual(parties(one("Quest", { poster })), ["0: 0, 1, Quest"]);
+  // The most a disc takes is five entries: past 32 bytes of name, the last of it stays out.
+  const name = (bytes: number) => "x".repeat(bytes);
+  for (const [bytes, facts] of [
+    [32, "37, 5, 11, 50, 1"],
+    [33, "37, 5, 11, 50, 0"],
+    [QUEST_NAME_BYTES, "37, 5, 0, 0, 0"],
+  ] as const) {
+    assert.equal(one(name(bytes), all).length, 5);
+    assert.deepEqual(parties(one(name(bytes), all)), [`0: 0, 1, ${name(bytes)} (${facts})`]);
+  }
+  // With nothing else known, there's nothing to send without them.
+  assert.deepEqual(parties(one(name(35), { map: 11, limit: 50 })), [`0: 0, 1, ${name(35)}`]);
+});
+
+test("party entries: short of room, the parties' names go before what's known of any quest", () => {
+  const known = { monster: 37, stars: 5, map: 11, limit: 50, poster: 0 };
+  const party = { hunters: [0], minutes: 1, quest: "Reckless Bulldrome Hunter", ...known }; // 4, or 5
+  const quest = "Reckless Bulldrome Hunter";
+  const listed = (room: number) => {
+    const got = partyEntries([[party, party]], room);
+    assert.ok(got.length <= room);
+    return parties(got).map((line) => line.slice(3));
+  };
+  assert.deepEqual(listed(10), Array(2).fill(`0, 1, ${quest} (37, 5, 11, 50, 1)`));
+  assert.deepEqual(listed(9), [
+    `0, 1, ${quest} (37, 5, 11, 50, 1)`,
+    `0, 1, ${quest} (37, 5, 11, 50, 0)`,
+  ]);
+  assert.deepEqual(listed(4), [`0, 1, ${quest} (37, 5, 11, 50, 0)`]);
+  assert.deepEqual(listed(3), []);
+  // A name that fills its entries leaves no room for any of it.
+  const full = { ...party, quest: "x".repeat(14) }; // 2 entries
+  assert.deepEqual(parties(partyEntries([[full]], 2)), [`0: 0, 1, ${full.quest}`]);
 });
 
 test("party entries: whole parties, as many as there's room for", () => {
@@ -683,12 +740,12 @@ test("a scan says which quest each party is out on, and for how long", () => {
   hub.data(a!.po, taken(5, 1));
   now = 20_000;
   hub.data(b!.po, taken(5, 1));
-  assert.deepEqual(listed(), ["1: 0+1, 0, "], "the quest not known yet");
+  assert.deepEqual(listed(), ["1: 0+1, 0,  (0, 0, 0, 0, 1)"], "the quest not known yet");
   hub.data(b!.po, pact(2));
   // They're sent first, before the village: the end of the disc's list, which a full one loses.
   const names = scanEntries(scan(hub, "WHST00002")).map(([, bssid]) => bssid[2]! & 0xf0);
-  assert.deepEqual([...names.slice(0, 4)], [0x10, 0x10, 0x10, 0x10]);
-  assert.equal(text(scanEntries(scan(hub, "WHST00002"))[4]![0]), "POKKE");
+  assert.deepEqual([...names.slice(0, 5)], [0x10, 0x10, 0x10, 0x10, 0x10]);
+  assert.equal(text(scanEntries(scan(hub, "WHST00002"))[5]![0]), "POKKE");
   now = 61_000;
   hub.data(c!.po, taken(5, 3));
   hub.data(c!.po, pact(60100));
@@ -696,14 +753,14 @@ test("a scan says which quest each party is out on, and for how long", () => {
   hub.data(d!.po, pact(60999)); // nobody's
   now = 125_000;
   assert.deepEqual(listed(), [
-    "1: 0+1, 2, Reckless Bulldrome Hunter",
-    "1: 2, 1, Ours",
-    "1: 3, 1, ",
+    "1: 0+1, 2, Reckless Bulldrome Hunter (68, 1, 21, 50, 1)",
+    "1: 2, 1, Ours (0, 0, 0, 0, 3)",
+    "1: 3, 1,  (0, 0, 0, 0, 4)",
   ]);
   // Back in the hall, then out on another: the last quest is forgotten.
   for (const p of [a, b]) hub.data(p!.po, taken(2, 1));
   hub.data(a!.po, taken(5, 1));
-  assert.deepEqual(listed()[2], "1: 0, 0, ");
+  assert.deepEqual(listed()[2], "1: 0, 0,  (0, 0, 0, 0, 1)");
   // No version 1 disc is sent any.
   assert.deepEqual(parties(scanEntries(scan(hub, "WHST00001"))), []);
 });
@@ -715,7 +772,7 @@ test("the scan's room for parties goes to those of hunters it lists, and leaves 
     Array.from({ length: count }, () => player(hub, ++n, `MHP2Q0${String(hall).padStart(2, "0")}`));
   const out = (p: ReturnType<typeof player>, id: number) => {
     hub.data(p.po, taken(5, id));
-    hub.data(p.po, pact(2)); // 4 entries
+    hub.data(p.po, pact(2)); // 5 entries
   };
   for (let hall = 0; hall < 7; hall++) fill(hall, 8);
   fill(7, 7);
@@ -723,7 +780,7 @@ test("the scan's room for parties goes to those of hunters it lists, and leaves 
   out(fill(8, 4)[0]!, 64);
   out(fill(9, 1)[0]!, 68);
   const entries = () => scanEntries(scan(hub, "WHST00002"));
-  assert.deepEqual(parties(entries()), ["9: 0, 0, Reckless Bulldrome Hunter"]);
+  assert.deepEqual(parties(entries()), ["9: 0, 0, Reckless Bulldrome Hunter (68, 1, 21, 50, 1)"]);
   assert.ok(entries().length <= SCAN_ROOM);
   // Two Training School rooms take what the party had.
   for (const room of ["MHP2A000", "MHP2A001"]) player(hub, ++n, room);
@@ -748,8 +805,8 @@ test("a taker back early and out again with others is another party than the fir
   }
   now += 60_000;
   assert.deepEqual(parties(scanEntries(scan(hub, "WHST00002"))), [
-    "1: 1, 10, Reckless Bulldrome Hunter",
-    `1: 0+2, 1, ${questName(1)}`,
+    "1: 1, 10, Reckless Bulldrome Hunter (68, 1, 21, 50, 0)",
+    `1: 0+2, 1, ${questName(1)} (77, 1, 11, 50, 1)`,
   ]);
 });
 
@@ -760,7 +817,7 @@ test("a PACT outside a hall says nothing of its hunter's quest", () => {
   hub.data(a.ctl, Uint8Array.of(OPCODE_DISCONNECT));
   hub.data(a.ctl, connect("MHP2Q001"));
   hub.data(a.po, taken(5, 1));
-  assert.deepEqual(parties(scanEntries(scan(hub, "WHST00002"))), ["1: 0, 0, "]);
+  assert.deepEqual(parties(scanEntries(scan(hub, "WHST00002"))), ["1: 0, 0,  (0, 0, 0, 0, 1)"]);
 });
 
 /** The parties a scan on this server lists. */
@@ -786,7 +843,7 @@ test("a linked server's parties are listed too, to one linked since as well", ()
   world.data(po, pact(2));
   clock.now += 180_000;
   const listed = (server: number) => listedOn(world, server);
-  const expected = ["1: 0, 3, Reckless Bulldrome Hunter"];
+  const expected = ["1: 0, 3, Reckless Bulldrome Hunter (68, 1, 21, 50, 1)"];
   assert.deepEqual(listed(0), expected);
   assert.deepEqual(listed(1), expected);
   world.part(0, 1);
@@ -816,20 +873,28 @@ test("one of the home's own Event Quests is named on every server, as it was whe
   };
   out(1, 1);
   out(2, 0);
-  everywhere("1: 0, 0, Ours", "2: 0, 0, Ours");
+  everywhere("1: 0, 0, Ours (0, 0, 0, 0, 1)", "2: 0, 0, Ours (0, 0, 0, 0, 1)");
   // Another quest in the folder since, a server's next release, and a link that was down.
   own(60101, "Newer");
   world.restart(1);
   world.part(1, 2);
   world.join(1, 2);
-  everywhere("1: 0, 0, Ours", "2: 0, 0, Ours");
+  everywhere("1: 0, 0, Ours (0, 0, 0, 0, 1)", "2: 0, 0, Ours (0, 0, 0, 0, 1)");
   // One linked to the home later has it named then.
   own(60100, "Again");
   world.part(0, 1);
   out(3, 1);
-  assert.deepEqual(listedOn(world, 2).sort(), ["1: 0, 0, Ours", "2: 0, 0, Ours", "3: 0, 0, "]);
+  assert.deepEqual(listedOn(world, 2).sort(), [
+    "1: 0, 0, Ours (0, 0, 0, 0, 1)",
+    "2: 0, 0, Ours (0, 0, 0, 0, 1)",
+    "3: 0, 0,  (0, 0, 0, 0, 1)",
+  ]);
   world.join(0, 1);
-  everywhere("1: 0, 0, Ours", "2: 0, 0, Ours", "3: 0, 0, Again");
+  everywhere(
+    "1: 0, 0, Ours (0, 0, 0, 0, 1)",
+    "2: 0, 0, Ours (0, 0, 0, 0, 1)",
+    "3: 0, 0, Again (0, 0, 0, 0, 1)",
+  );
 });
 
 test("a player who changes state or quest without end is told of to linked servers only so often", () => {
@@ -855,5 +920,5 @@ test("a player who changes state or quest without end is told of to linked serve
   clock.now += 1000;
   world.data(po, taken(5, 1));
   world.data(po, pact(2));
-  assert.deepEqual(listedOn(world, 1), ["1: 0, 0, Reckless Bulldrome Hunter"]);
+  assert.deepEqual(listedOn(world, 1), ["1: 0, 0, Reckless Bulldrome Hunter (68, 1, 21, 50, 1)"]);
 });

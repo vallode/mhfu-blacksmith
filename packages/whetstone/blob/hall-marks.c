@@ -1,9 +1,9 @@
 /*
  * The Online Gathering Hall (the Online setting, online.play): it opens only
- * on Whetstone's ad hoc server; its list of halls says how many hunters are
- * in each, and, for the hall under the cursor, who they are, who's out on
- * a quest, which one and for how long; and joining a hall is quicker. src/patches/hall-marks.ts finds the
- * addresses below and widens the list's window to make room.
+ * on Whetstone's ad hoc server; its list of halls is Whetstone's own, with a
+ * dot for each hunter in each, those out on a quest too, and beside it who's in the hall under the cursor, who's out on a quest, which
+ * one and for how long; it can scan again while it's up; and joining a hall is
+ * quicker. src/patches/hall-marks.ts finds the addresses below.
  *
  * The game scans for the halls' ad hoc groups before it shows the list, and
  * marks each of its 24 halls whose group the scan found (a group exists while
@@ -40,17 +40,16 @@
  * the join, 0.5 s; in older PPSSPPs both are near instant, CONNECT 1 s).
  *
  * Hooks: the menu hook's calls of
- * - name(hud, row, text), which writes a row's name ("Gathering Hall 01")
- *   into the list's 32-byte buffer just before the list prints it;
+ * - draw(object, cursor), the list, drawn by the blob instead. The game still
+ *   moves its cursor and takes its buttons;
  * - sceNetAdhocctlGetScanInfo(&length, entries), at the scan's end;
  * - sceNetAdhocctlGetPeerList(&length, entries), both of the game's;
  * - sceUtilityNetconfInitStart(params), the connect's dialog;
- * - message(texts, id): the communication error's text, and the list's
- *   heading;
+ * - message(texts, id): the communication error's text;
  * - begin(1, product), the net's ad hoc bring-up, which gets Whetstone's
  *   product code (beacon.h) in place of the disc's;
  * and the pad hook, which forgets a refusal once the net's teardown clears
- * the failure byte.
+ * the failure byte, and takes SELECT, which scans again.
  *
  * And as a party leaves on a quest, meet(session): the games' connects to
  * each other, where one who has left the hall is given up on
@@ -59,32 +58,37 @@
 #include "beacon.h"
 #include "game.h"
 #include "net.h"
+#include "rf-util.h"
 #include "soft-float.h"
 
 /* Found per disc (src/patches/hall-marks.ts). */
-extern const u8 rf_hall_name[];  /* name(hud, row, text): a row of the list's name */
-extern const u8 rf_hall_table[]; /* the halls: 16 bytes each, its group's name, then FOUND */
-extern const u8 rf_hall_print[]; /* print(printer, x, y, format, ...) */
-extern u8 *const rf_hall_printer[]; /* the global holding the printer the list prints with */
+extern const u8 rf_hall_draw[];      /* draw(object, cursor): the list, each frame it's up */
+extern const u8 rf_hall_list_site[]; /* a number: the site of the hall's own call of it */
+extern const u8 rf_hall_table[];     /* the halls: 16 bytes each, its group's name, then FOUND */
+extern const u8 rf_hall_frame[];     /* frame(hud, x, y, w, h, alpha): a window */
+extern const u8 rf_hall_title_bar[]; /* title_bar(hud, x, y, w, h, alpha) */
+extern const u8 rf_hall_net_reset[]; /* reset(net): before a scan */
+extern const u8 rf_hall_net_scan[];  /* scan(net, 0): starts one, for the halls' groups */
+/* The HUD's sprites and each monster's icon on them (requests-board.c's); without them there's no icon. */
+__attribute__((weak)) extern const u8 rf_hud_sprite[];
+__attribute__((weak)) extern const u8 rf_hud_sprites[];
+__attribute__((weak)) extern const u8 rf_req_disc_table[];
 extern const u8 rf_hall_scan_info[]; /* sceNetAdhocctlGetScanInfo */
 extern const u8 rf_hall_peer_list[]; /* sceNetAdhocctlGetPeerList */
 extern const u8 rf_hall_netconf[];   /* sceUtilityNetconfInitStart */
 extern const u8 rf_hall_message[];   /* message(texts, id): a lobby message's text */
 extern const u16 rf_hall_full_id[];    /* "the room is full"'s message id */
-extern const u16 rf_hall_heading_id[]; /* the list's heading's message id */
 extern u8 *const rf_hall_net[];      /* the net manager's global */
 extern const u8 rf_hall_meet[];      /* meet(session): a step of the party's connects; 1 once all are through */
 extern u8 rf_hall_links[];           /* its LINK_BYTES a hunter */
 extern const u8 rf_hall_begin[];     /* begin(type, product): the net's bring-up */
-extern const u8 rf_hall_legend_x[];  /* the legend's place, numbers: under the list's last row, right of its middle */
-extern const u8 rf_hall_legend_y[];
 
 #define HALLS 24
 #define HALL_BYTES 16
 #define FOUND 0xc     /* u8: the last scan found the hall's group */
-#define TEXT_BYTES 32 /* the list's buffer for a row's name */
-#define PLAIN 0       /* the list's colour for a row the cursor isn't on */
-#define CURSOR 2      /* ... and for the cursor's row, set just before its name call */
+
+#define LIST_STATE 0x1c   /* u32 of the list's object: what the hall's at */
+#define LIST_UP 5         /* ... the list, waiting for a button */
 
 /* The roster's scan entries (apps/adhoc-server/src/hall.ts). */
 #define ENTRY 0x06            /* a roster BSSID's first byte, and 'W' its last */
@@ -93,16 +97,14 @@ extern const u8 rf_hall_legend_y[];
 #define NAME_CHARS 8          /* UTF-16 */
 #define PARTY 0x10            /* a party's entry: this and which of the hall's, in the place of a hunter's place */
 #define PARTIES 4             /* a hall */
-#define PARTY_PARTS 5         /* entries a party at most: its hunters' bits, its minutes, the quest's name */
+#define PARTY_PARTS 5         /* entries a party at most: its hunters' bits, its minutes, the quest's name, a 0, its monster, stars, map, time limit and who posted it */
 #define PARTY_BYTES (PARTY_PARTS * 8)
+#define PARTY_ROOM (PARTY_BYTES + 6) /* and 0s: a name ends in one, and what the server didn't send after it is 0 */
+#define G_RANK 0x10           /* with its stars: G-rank's */
 #define ON_A_QUEST 5          /* a hunter's state: out on its quest (2 in the hall, 3 with one taken) */
 
 #define PEER_ROOM 20 /* the game's room is 18 (0xAB0 bytes), the beacon one more */
 
-#define MARK " \xe2\x97\x8f" /* " ●" */
-static const char *const legend = "\xe2\x97\x8f Hunters inside";
-#define LEGEND_X ((u32)rf_hall_legend_x) /* EU 280 */
-#define LEGEND_Y ((u32)rf_hall_legend_y) /* EU 249 */
 #define AD_HOC 1
 static const char product[] = RF_ONLINE_PRODUCT;
 
@@ -113,7 +115,13 @@ static const char *const restart =
 __attribute__((weak)) u32 rf_setup_waits(void); /* ppsspp-setup.c's */
 __attribute__((weak)) u32 rf_hall_join(u8 *params, const u8 *entry, u32 room); /* hall-entry.c's, in the town bank */
 __attribute__((weak)) u32 rf_hall_filled(void);                                /* and this */
+__attribute__((weak)) u32 rf_hall_scan_on(void);                               /* and this */
+__attribute__((weak)) const char *rf_hall_map_name(u32 map);                   /* and this */
 static u32 refused; /* this try's scan didn't list the beacon, and its error hasn't been shown */
+
+static u32 wanted;   /* SELECT was pressed: scan at the list's next draw */
+static u32 scanning; /* frames since that scan began, or 0 */
+static u32 unseen;   /* pad reads since the list was last drawn */
 
 /* What the last scan said. */
 static u32 listed;   /* a bit a hall: its group was in the scan */
@@ -124,10 +132,9 @@ static u8 count[HALLS];
 static u8 states[HALLS][PER_HALL];
 static u16 names[HALLS][PER_HALL][NAME_CHARS];
 static u8 present[HALLS][PER_HALL]; /* a bit a half seen */
-static u8 parties[HALLS][PARTIES][PARTY_BYTES + 1]; /* and a 0 */
+static u8 parties[HALLS][PARTIES][PARTY_ROOM];
 static u8 party_parts[HALLS][PARTIES];              /* a bit an entry still to come; NO_PARTY: none has */
 #define NO_PARTY 0xff
-static s32 cursor = -1;             /* the list's cursor, as last drawn */
 /* The blob's own scan, village-ghosts.c's too (beacon.h). */
 u8 rf_online_scan[RF_SCAN_ROOM * RF_SCAN_BYTES] __attribute__((aligned(4)));
 static u8 peers[PEER_ROOM * PEER_BYTES] __attribute__((aligned(4)));
@@ -184,7 +191,7 @@ static void read_party(const u8 *e) {
   u8 *left = &party_parts[hall][k];
   if (*left == NO_PARTY) {
     *left = (u8)((1 << b[4]) - 1);
-    for (u32 n = 0; n <= PARTY_BYTES; n++) parties[hall][k][n] = 0;
+    for (u32 n = 0; n < PARTY_ROOM; n++) parties[hall][k][n] = 0;
   }
   *left &= (u8)~(1 << part);
   for (u32 n = 0; n < 8; n++) parties[hall][k][part * 8 + n] = e[RF_SCAN_NAME + n];
@@ -220,8 +227,6 @@ static u8 asked;           /* the last ask's number */
 static u8 parts_in;        /* a bit a part of its answer */
 static u32 unanswered;     /* asks since the last answer */
 
-static u32 shown_for; /* frames the cursor's hall has been shown: its heading's page */
-
 /* Who's in the halls; not which halls the scan listed, whose entries are still there to join by. */
 static void forget_roster(void) {
   rostered = counted = occupied = 0;
@@ -233,7 +238,7 @@ static void forget_roster(void) {
 }
 
 static void forget(void) {
-  refused = listed = shown_for = 0;
+  refused = listed = 0;
   forget_roster();
 }
 
@@ -344,7 +349,8 @@ static void scanned(struct rf_menu *call) {
   call->handled = 1;
   call->result = (s32)rf_call8(call->game, (u32)&got, (u32)rf_online_scan, 0, 0, 0, 0, 0, 0);
   if (call->result < 0) {
-    /* The game's own call, and its own error. */
+    /* The game's own call, and its own error; the list says nothing of who's in. */
+    source = STALE;
     call->result = (s32)rf_call8(call->game, (u32)length, (u32)entries, 0, 0, 0, 0, 0, 0);
     return;
   }
@@ -376,9 +382,10 @@ static void scanned(struct rf_menu *call) {
 /*
  * For hall-entry.c, while the game waits for the scan's end: whether its
  * list, Whetstone's beacon in it, is there already. The game reads it next
- * (scanned).
+ * (scanned). Not for SELECT's: until the answer, PPSSPP has the list before.
  */
 u32 rf_hall_listed(void) {
+  if (scanning) return 0;
   s32 got = sizeof rf_online_scan;
   if ((s32)rf_call8(rf_hall_scan_info, (u32)&got, (u32)rf_online_scan, 0, 0, 0, 0, 0, 0) < 0) return 0;
   return rf_beacon_listed(rf_online_scan, got < (s32)sizeof rf_online_scan ? got : (s32)sizeof rf_online_scan);
@@ -532,133 +539,419 @@ static char *put_name(char *out, const u16 *name) {
   return out;
 }
 
-static char *put_text(char *out, const char *text) {
-  while (*text) *out++ = *text++;
-  return out;
+/*
+ * SELECT scans again with the list up. The game's scan only touches the net
+ * manager, whose busy bit it clears at its end, by when `scanned` has read
+ * what it found; so the list needn't close for it. Until then the buttons that
+ * join and leave are kept from the game: both start the net on something else.
+ */
+#define AWAY 4            /* this many: it's closed */
+#define SCAN_FRAMES 300   /* a scan that never ends lets the hunter leave after this */
+
+static void refresh(const u8 *object) {
+  unseen = 0;
+  u8 *net = *rf_hall_net;
+  if (scanning) {
+    if (!net || !(*(const u32 *)(net + NET_BUSY) & 1)) scanning = 0;
+    return;
+  }
+  /* The list opens before its own scan is over: SELECT's waits for that. */
+  if (!wanted || (rf_hall_scan_on && rf_town_ready() && rf_hall_scan_on())) return;
+  wanted = 0;
+  /* Not in the frame a hall was chosen, or the list left. */
+  if (!net || net[NET_FAILED] || *(const u32 *)(object + LIST_STATE) != LIST_UP) return;
+  rf_call8(rf_hall_net_reset, (u32)net, 0, 0, 0, 0, 0, 0, 0);
+  rf_call8(rf_hall_net_scan, (u32)net, 0, 0, 0, 0, 0, 0, 0);
+  scanning = 1;
+  rf_play_sound(SOUND_CHOOSE);
+}
+
+static void refresh_pad(u32 *buttons) {
+  static u32 held, kept;
+  const u32 now = *buttons & RF_BUTTON_SELECT, pressed = now & ~held;
+  held = now;
+  if (unseen < AWAY) unseen++;
+  if (unseen >= AWAY) {
+    wanted = scanning = kept = 0;
+    return;
+  }
+  if (pressed && !scanning) wanted = 1;
+  if (scanning) scanning++;
+  /* One still held as the scan ends stays kept until it's let go: the game would take it for a new press. */
+  if (wanted || scanning) kept = rf_confirm_button() | (scanning < SCAN_FRAMES ? rf_back_button() : 0);
+  kept &= *buttons;
+  *buttons &= ~kept;
 }
 
 /*
- * The heading's place takes LINES lines of LINE columns. What there is to say
- * of a hall comes in parts, each from a new line and wrapped between its
- * names. More than LINES lines are pages, turned every PAGE_FRAMES; a part
- * that fits on one page isn't split over two.
+ * The list: a window of the 24 halls in the game's two columns, one of the
+ * hall under the cursor, and the buttons under them.
  */
-#define LINES 2
-#define LINE 46
-#define MAX_LINES 16
-#define PAGE_FRAMES 90 /* 3 s */
-static char said[MAX_LINES * (3 * LINE + 1)]; /* the lines, each up to a 0 */
-static struct {
-  const char *text;
-  u8 page;
-} lines[MAX_LINES];
-static char heading[LINES * (3 * LINE + 1)]; /* the page shown */
-static u32 line_count, page, page_lines; /* the last line's page, and the lines on it */
+#define LAYER 13     /* over the village's name tags, as weapon-tree.c's */
+#define TEXT_LAYER 4
+#define ALPHA 0xff
+#define WHITE 0
+#define YELLOW 5
+#define GREY 10
+#define GLYPH 14
+#define COLUMN 7     /* half a glyph: a Latin letter's */
+#define DOT 10       /* the dots' glyph, and how far apart they are */
+#define TITLE_W 176
+#define TITLE_H 22
+#define LIST_X 4
+#define TOP_Y 24
+#define LIST_W 228
+#define WINDOW_H 226
+#define SHOWN_X (LIST_X + LIST_W)
+#define SHOWN_W 244
+#define ROWS 12
+#define ROW_H 17
+#define ROWS_Y (TOP_Y + 11)
+#define HALL_X (LIST_X + 18) /* the cursor's arrow is left of it */
+#define ARROW_W 6
+#define ARROW_X 10    /* to the left of the name */
+#define ARROW_YELLOW 0xffff50 /* YELLOW's */
+#define HALL_W 108   /* from a column to the next */
+#define DOTS_X 54    /* from the hall's name */
+#define MOST_DOTS 4  /* a hall is full with 4 */
+#define IN_X (SHOWN_X + 12)
+#define IN_RIGHT (SHOWN_X + SHOWN_W - 12)
+#define ICON 36
+#define ICON_GAP 10
+#define LINE_H 15
+#define HUNTERS_Y (ROWS_Y + 23)
+#define HEADING_H 18
+#define RULE_H 11
+#define SHORT_GAP 3
+#define BOTTOM (TOP_Y + WINDOW_H - 10)
+#define KEYS_Y (TOP_Y + WINDOW_H)
+#define KEYS_H 19
+
+static u8 *hud, *printer;
+static char text[PER_HALL * (3 * NAME_CHARS + 2) + 2]; /* a hall's names, the longest of what's printed */
+
+static void fill(s32 x, s32 y, s32 w, s32 h, u32 rgb, u32 alpha) {
+  rf_call9(rf_fill, (u32)hud, (u32)x, (u32)y, (u32)w, (u32)h, rgb >> 16, rgb >> 8 & 0xff, rgb & 0xff, alpha);
+}
+
+static void print_sized(s32 x, s32 y, const char *what, u32 colour, u32 size) {
+  printer[PRINTER_GLYPH_W] = printer[PRINTER_GLYPH_H] = (u8)size;
+  printer[PRINTER_COLOUR] = (u8)colour;
+  rf_call8(rf_print, (u32)printer, (u32)x, (u32)y, (u32)"%s", (u32)what, 0, 0, 0);
+}
+static void print(s32 x, s32 y, const char *what, u32 colour) { print_sized(x, y, what, colour, GLYPH); }
 
 /* Columns a text takes: one past the Latin, Greek and Cyrillic letters is two. */
-static u32 columns(const char *text, const char *end) {
-  u32 n = 0;
-  for (; text < end; text++) {
-    const u8 c = (u8)*text;
+static s32 columns(const char *from, const char *end) {
+  s32 n = 0;
+  for (; from < end; from++) {
+    const u8 c = (u8)*from;
     n += c >= 0xe0 ? 2 : (c & 0xc0) != 0x80;
   }
   return n;
 }
 
-/* The lines from `from` on are a part: onto the page if they fit, or a new one. */
-static void lay_out(u32 from) {
-  const u32 n = line_count - from;
-  if (page_lines + n > LINES && page_lines && n <= LINES) page++, page_lines = 0;
-  for (u32 k = from; k < line_count; k++) {
-    if (page_lines == LINES) page++, page_lines = 0;
-    lines[k].page = (u8)page;
-    page_lines++;
-  }
+static u32 measuring; /* only how far down it goes */
+
+/* In the window beside the list, while there's room. */
+static void put(s32 x, s32 y, const char *what, u32 colour) {
+  if (!measuring && y + LINE_H <= BOTTOM) print(x, y, what, colour);
 }
 
 /*
- * A part, written at `out`: `label`, then the names of the hall's hunters in
- * `who`, a bit a place. Returns where the next goes.
+ * Prints `text` over as many lines as it takes, none wider than `room`, the
+ * first `indent` further in: broken at spaces, or a word too long for a line
+ * (Japanese has no spaces) between two characters. Returns the y under them. A
+ * ~ would start one of the print's codes, so a name's or a quest's is a -.
  */
-static char *put_part(char *out, const char *label, u32 hall, u32 who) {
-  const u32 from = line_count;
-  if (from == MAX_LINES) return out;
-  char *line = out;
-  lines[line_count++].text = line;
-  out = put_text(out, label);
-  if (out > line && out[-1] == ' ') out--; /* a name puts its own, or a new line, there */
+static s32 print_wrapped(s32 x, s32 y, s32 room, s32 indent, u32 colour) {
+  char *line = text, *space = 0, *last = text; /* the last character's start */
+  for (char *c = text;; c++) {
+    if ((*c & 0xc0) == 0x80) continue;
+    if (*c == '~') *c = '-';
+    if (indent + columns(line, c) * COLUMN > room && (space || last > line)) {
+      char *const end = space ? space : last;
+      const char was = *end;
+      *end = 0;
+      put(x + indent, y, line, colour);
+      *end = was;
+      indent = 0;
+      y += LINE_H;
+      line = space ? space + 1 : last;
+      space = 0;
+    }
+    if (!*c) break;
+    if (*c == ' ') space = c;
+    last = c;
+  }
+  put(x + indent, y, line, colour);
+  return y + LINE_H;
+}
+
+/* "Hall 01", into `text`. */
+static void put_hall(u32 hall) {
+  char *out = rf_copy(text, "Hall ");
+  *out++ = (char)('0' + (hall + 1) / 10);
+  *out++ = (char)('0' + (hall + 1) % 10);
+  *out = 0;
+}
+
+/* The names of the hall's hunters in `who`, a bit a place, into `text`, after another's with `more`. */
+static void put_names(u32 hall, u32 who, u32 more) {
+  char *out = rf_copy(text, more ? "," : "");
   for (u32 s = 0; s < PER_HALL; s++) {
     if (!(who >> s & 1)) continue;
-    who &= ~(1u << s);
-    char *name = out + 1; /* after a space, or the 0 of the line before */
-    char *end = names[hall][s][0] ? put_name(name, names[hall][s]) : put_text(name, "?");
-    if (who) *end++ = ',';
-    if (columns(line, out) + 1 + columns(name, end) > LINE && line_count < MAX_LINES) {
-      *out = 0;
-      lines[line_count++].text = line = name;
-    } else {
-      *out = ' ';
-    }
-    out = end;
+    if (out + 3 * NAME_CHARS + 3 > text + sizeof text) break;
+    if (out != text) out = rf_copy(out, more ? " " : ", ");
+    more = 0;
+    out = names[hall][s][0] ? put_name(out, names[hall][s]) : rf_copy(out, "?");
   }
-  *out++ = 0;
-  lay_out(from);
-  return out;
+  *out = 0;
 }
 
-static char *put_minutes(char *out, u32 minutes) {
-  if (minutes >= 100) *out++ = (char)('0' + minutes / 100);
-  if (minutes >= 10) *out++ = (char)('0' + minutes / 10 % 10);
-  *out++ = (char)('0' + minutes % 10);
-  return put_text(out, " min");
+/* The hall's hunters: those in it, and those out on a quest. */
+static u32 who_is(u32 hall, u32 *away) {
+  u32 in = 0;
+  *away = 0;
+  if (source == STALE || !count[hall]) return 0;
+  for (u32 s = 0; s < PER_HALL; s++) {
+    if (present[hall][s] != 3) continue;
+    if (states[hall][s] == ON_A_QUEST) *away |= 1u << s;
+    else in |= 1u << s;
+  }
+  return in;
+}
+
+static u32 bits(u32 of) {
+  u32 n = 0;
+  for (; of; of &= of - 1) n++;
+  return n;
 }
 
 /*
- * The list's heading for the hall under the cursor: who's in, then each party
- * out on a quest, "Reckless Bulldrome Hunter (12 min): Ana, Ben", and whoever's
- * out that the server says no more of (an older one, or one with no room for it).
+ * Whether anyone's in a hall, as the server's header says, or from a server
+ * without one the game's table, which in a hall is as old as its scan.
  */
-static const char *hall_heading(void) {
-  static s32 was = -1;
-  if (was != cursor) shown_for = 0;
-  was = cursor;
-  if (source == STALE || !rostered || cursor < 0 || cursor >= HALLS || !count[cursor]) return 0;
-  const u32 hall = (u32)cursor;
-  u32 in = 0, away = 0;
-  for (u32 s = 0; s < PER_HALL; s++) {
-    if (present[hall][s] != 3) continue;
-    if (states[hall][s] == ON_A_QUEST) away |= 1u << s;
-    else in |= 1u << s;
-  }
-  line_count = page = page_lines = 0;
-  char *out = said;
-  if (in) out = put_part(out, "In the hall: ", hall, in);
-  for (u32 k = 0; k < PARTIES; k++) {
-    const u8 *party = parties[hall][k];
-    const u32 who = party[0] & away;
-    if (party_parts[hall][k] || !who) continue;
-    away &= ~who;
-    static char label[96]; /* either text at its longest (src/locale-limits.ts), 3 bytes a column */
-    char *end = put_text(label, party[2] ? (const char *)party + 2 : "On a quest");
-    end = put_text(put_minutes(put_text(end, " ("), party[1]), "):");
-    *end = 0;
-    out = put_part(out, label, hall, who);
-  }
-  if (away) put_part(out, "On a quest: ", hall, away);
+static u32 in_use(u32 hall) {
+  if (source == STALE) return 0;
+  return rostered ? occupied >> hall & 1 : rf_hall_table[hall * HALL_BYTES + FOUND];
+}
 
-  const u32 now = shown_for++ / PAGE_FRAMES % (page + 1);
-  out = heading;
-  for (u32 k = 0; k < line_count; k++) {
-    if (lines[k].page != now) continue;
-    if (out != heading) *out++ = '\n';
-    /* The game prints each line as a format: a % of a name's or a quest's is written twice. */
-    for (const char *text = lines[k].text; *text; text++) {
-      if (*text == '%') *out++ = '%';
-      *out++ = *text;
+/* `n` dots, in a string. */
+static void dots(s32 x, s32 y, u32 n) {
+  if (!n) return;
+  char *out = text;
+  for (u32 k = 0; k < n; k++) out = rf_copy(out, "\xe2\x97\x8f");
+  *out = 0;
+  print_sized(x, y + 2, text, WHITE, DOT);
+}
+
+static void draw_halls(u32 cursor) {
+  rf_call8(rf_hall_frame, (u32)hud, LIST_X, TOP_Y, LIST_W, WINDOW_H, ALPHA, 0, 0);
+  for (u32 hall = 0; hall < HALLS; hall++) {
+    const s32 x = HALL_X + (s32)(hall / ROWS) * HALL_W, y = ROWS_Y + (s32)(hall % ROWS) * ROW_H;
+    if (hall == cursor) {
+      /* The arrow, drawn: a "▶" is tiny in FUComplete's font. */
+      for (s32 k = 0; k < ARROW_W; k++)
+        fill(x - ARROW_X + k, y + 1 + k, 1, 2 * (ARROW_W - k) - 1, ARROW_YELLOW, ALPHA);
+    }
+    put_hall(hall);
+    const u32 used = in_use(hall);
+    print(x, y, text, hall == cursor ? YELLOW : used || source == STALE ? WHITE : GREY);
+    u32 away, n = bits(who_is(hall, &away));
+    n += bits(away);
+    if (used && !n) n = 1; /* someone, but not who or how many */
+    dots(x + DOTS_X, y, n < MOST_DOTS ? n : MOST_DOTS);
+  }
+}
+
+/* The monster's 36x36 icon, or 0 without one. */
+static u32 monster_icon(u32 em, s32 x, s32 y) {
+  static struct {
+    s16 u, v, w, h;
+    u16 texture, set;
+  } sprite __attribute__((aligned(4))) = {0, 0, ICON, ICON, 0x8002, 11};
+  if (!rf_req_disc_table || !rf_hud_sprite || !rf_hud_sprites || !em || em >= EM_SPECIES) return 0;
+  const u8 *icon = rf_req_disc_table + em * 8 + 4; /* its u, v, and whether it has one */
+  if (!icon[2]) return 0;
+  if (measuring || y + ICON > BOTTOM) return 1;
+  sprite.u = icon[0];
+  sprite.v = icon[1];
+  const u32 index = (((u32)&sprite - (u32)rf_hud_sprites) >> 2) * 0xaaaaaaabu;
+  rf_call8(rf_hud_sprite, (u32)hud, (u32)x, (u32)y, ICON, ICON, index, 0, 0);
+  return 1;
+}
+
+/* How much of each party the window has room for. */
+enum { WHOLE, NO_MAP, SHORT, CUT };
+
+/* A party's minutes, "6/50 min", at the right of its first line; returns the columns they take. */
+static s32 draw_minutes(const u8 *party, u32 limit, s32 y) {
+  const u32 minutes = party[1];
+  /* They run on while a hunter's rewards do; the quest is over by then. */
+  char *out = rf_number(text, limit && minutes > limit ? limit : minutes);
+  if (limit) {
+    *out++ = '/';
+    out = rf_number(out, limit);
+  }
+  out = rf_copy(out, " min");
+  *out = 0;
+  const s32 n = columns(text, out);
+  put(IN_RIGHT - n * COLUMN, y, text, WHITE);
+  return n;
+}
+
+/* Cuts `text` to `room` pixels, with a "..." for the rest. */
+static void cut(s32 room) {
+  char *end = text;
+  while (*end) end++;
+  if (columns(text, end) * COLUMN <= room) return;
+  while (end > text && ((*end & 0xc0) == 0x80 || end[-1] == ' ' || (columns(text, end) + 3) * COLUMN > room)) end--;
+  *rf_copy(end, "...") = 0;
+}
+
+/*
+ * The hunters in `who` and their quest; with no `party`, those the server says
+ * no more of. SHORT has no heading, icon or map, and CUT
+ * a quest's name on one line too. Returns the y under them.
+ */
+static s32 draw_party(u32 hall, u32 who, const u8 *party, u32 how, s32 y) {
+  const u8 *after = party + 2; /* the quest's monster, stars, map and time limit, and its poster's place from 1 */
+  while (party && *after++);
+  s32 x = IN_X, under = y, room = IN_RIGHT - IN_X;
+  if (how < SHORT) {
+    put(IN_X, y, "Out on a quest", YELLOW);
+    if (party) draw_minutes(party, after[3], y);
+    y += HEADING_H;
+  } else if (party) {
+    room -= (draw_minutes(party, after[3], y) + 1) * COLUMN;
+  }
+  if (party && party[2]) {
+    if (how < SHORT && monster_icon(after[0], IN_X, y)) {
+      x += ICON + ICON_GAP;
+      room -= ICON + ICON_GAP;
+      under = y + ICON;
+    }
+    s32 indent = 0;
+    if (after[1]) {
+      char *out = rf_copy(rf_copy(text, after[1] & G_RANK ? "G" : ""), "\xe2\x98\x85");
+      out = rf_number(out, after[1] & 15);
+      *out = 0;
+      put(x, y, text, YELLOW);
+      indent = (columns(text, out) + 1) * COLUMN;
+    }
+    *rf_copy(text, (const char *)party + 2) = 0;
+    if (how == CUT) cut(room - indent);
+    y = print_wrapped(x, y, room, indent, WHITE);
+    const char *map = how == WHOLE && rf_hall_map_name && rf_town_ready() ? rf_hall_map_name(after[2]) : 0;
+    if (map) {
+      put(x, y, map, WHITE);
+      y += LINE_H;
     }
   }
+  /* Who posted it comes first, in yellow. */
+  s32 indent = 0;
+  const u32 poster = party && after[4] && after[4] <= PER_HALL ? who & 1u << (after[4] - 1) : 0;
+  if (poster) {
+    put_names(hall, poster, 0);
+    const char *end = text;
+    while (*end) end++;
+    indent = columns(text, end) * COLUMN;
+    const s32 under_name = print_wrapped(x, y, room, 0, YELLOW);
+    if (who == poster) return under_name > under ? under_name : under;
+  }
+  put_names(hall, who & ~poster, poster);
+  y = print_wrapped(x, y, room, indent, WHITE);
+  return y > under ? y : under;
+}
+
+static s32 rule(s32 y) {
+  if (!measuring && y + RULE_H < BOTTOM) fill(IN_X, y + 4, IN_RIGHT - IN_X, 1, 0x5d5f54, ALPHA);
+  return y + RULE_H;
+}
+
+/* The hall's hunters, those in it and each party out. Returns the y under them. */
+static s32 draw_hunters(u32 hall, u32 in, u32 away, u32 how) {
+  s32 y = HUNTERS_Y;
+  if (in) {
+    put(IN_X, y, "In the hall", YELLOW);
+    put_names(hall, in, 0);
+    y = print_wrapped(IN_X, y + HEADING_H - 1, IN_RIGHT - IN_X, 0, WHITE);
+  }
+  if (how >= SHORT && away) {
+    if (in) y = rule(y);
+    put(IN_X, y, "Out on a quest", YELLOW);
+    y += HEADING_H;
+  }
+  for (u32 k = 0; k <= PARTIES && away; k++) {
+    const u8 *party = k < PARTIES ? parties[hall][k] : 0;
+    const u32 who = party ? party[0] & away : away;
+    if (!who || (party && party_parts[hall][k])) continue;
+    away &= ~who;
+    if (how < SHORT && y > HUNTERS_Y) y = rule(y);
+    y = draw_party(hall, who, party, how, y);
+    if (how >= SHORT) y += SHORT_GAP;
+  }
+  return y;
+}
+
+static void draw_hall(u32 hall) {
+  rf_call8(rf_hall_frame, (u32)hud, SHOWN_X, TOP_Y, SHOWN_W, WINDOW_H, ALPHA, 0, 0);
+  put_hall(hall);
+  print(IN_X, ROWS_Y, text, WHITE);
+  if (source == STALE) return; /* nobody has said */
+  u32 away;
+  const u32 in = who_is(hall, &away);
+  if (!in && !away) {
+    print(IN_X, HUNTERS_Y, in_use(hall) ? "Hunters inside" : "Empty", GREY);
+    return;
+  }
+  u32 how = WHOLE;
+  measuring = 1;
+  while (how < CUT && draw_hunters(hall, in, away, how) > BOTTOM) how++;
+  measuring = 0;
+  draw_hunters(hall, in, away, how);
+}
+
+static void draw_keys(u32 can_refresh) {
+  fill(LIST_X, KEYS_Y, LIST_W + SHOWN_W, KEYS_H, 0x253912, 0xec);
+  const u32 cross = rf_confirm_is_cross();
+  char *out;
+  if (scanning >= SCAN_FRAMES) { /* only the way out is left (refresh_pad) */
+    out = rf_copy(text, cross ? "~B00 Back" : "~B01 Back");
+    can_refresh = 0;
+  } else {
+    out = rf_copy(text, cross ? "~B01 Join" : "~B00 Join");
+  }
+  if (can_refresh) out = rf_copy(out, wanted || scanning ? "   ~B07 Refreshing..." : "   ~B07 Refresh");
   *out = 0;
-  return heading;
+  print(LIST_X + 8, KEYS_Y + 3, text, WHITE);
+}
+
+static void side(s32 to) {
+  if (rf_ratio_side) rf_ratio_side(to);
+}
+
+static void draw_list(s32 cursor, u32 can_refresh) {
+  if (cursor < 0 || cursor >= HALLS) cursor = 0;
+  hud = *rf_town_hud;
+  printer = *rf_printer;
+  const u8 gw = printer[PRINTER_GLYPH_W], gh = printer[PRINTER_GLYPH_H], colour = printer[PRINTER_COLOUR];
+  const u8 hud_layer = hud[HUD_LAYER], text_layer = printer[PRINTER_LAYER];
+  hud[HUD_LAYER] = LAYER;
+  printer[PRINTER_LAYER] = TEXT_LAYER;
+  side(0);
+  char *const end = rf_copy(text, "Online Gathering Hall");
+  *end = 0;
+  rf_call8(rf_hall_title_bar, (u32)hud, (480 - TITLE_W) / 2, 0, TITLE_W, TITLE_H, ALPHA, 0, 0);
+  print((480 - columns(text, end) * COLUMN) / 2, 4, text, WHITE);
+  draw_halls((u32)cursor);
+  draw_hall((u32)cursor);
+  draw_keys(can_refresh);
+  side(RF_RATIO_AUTO);
+  printer[PRINTER_GLYPH_W] = gw, printer[PRINTER_GLYPH_H] = gh, printer[PRINTER_COLOUR] = colour;
+  hud[HUD_LAYER] = hud_layer;
+  printer[PRINTER_LAYER] = text_layer;
 }
 
 /*
@@ -669,10 +962,10 @@ static const char *hall_heading(void) {
  * whose text isn't one of these, never shows a stale one.
  */
 static void pad(u8 *ctrl) {
-  (void)ctrl;
   const u8 *net = *rf_hall_net;
   if (refused && (!net || !net[NET_FAILED])) refused = 0;
   keep_up();
+  refresh_pad((u32 *)(ctrl + CTRL_BUTTONS));
 }
 
 static void hook(u8 *arg) {
@@ -702,13 +995,6 @@ static void hook(u8 *arg) {
     return;
   }
   if (call->game == rf_hall_message) {
-    if (call->args[1] == *rf_hall_heading_id) {
-      const char *text = hall_heading();
-      if (!text) return;
-      call->handled = 1;
-      call->result = (s32)text;
-      return;
-    }
     if (rf_hall_filled && rf_town_ready() && rf_hall_filled()) {
       call->handled = 1;
       call->result = (s32)rf_call8(call->game, call->args[0], *rf_hall_full_id, 0, 0, 0, 0, 0, 0);
@@ -720,38 +1006,12 @@ static void hook(u8 *arg) {
     call->result = (s32)(rf_setup_waits && rf_setup_waits() ? restart : refusal);
     return;
   }
-  if (call->game != rf_hall_name) return;
-  const u32 row = call->args[1];
-  char *text = (char *)call->args[2];
-  u8 *printer = *rf_hall_printer;
-  if (row == 0) {
-    cursor = -1;
-    if (!open) open = 1, ask_in = shown_for = unanswered = 0;
-    undrawn = 0;
-  }
-  if (printer && printer[PRINTER_COLOUR] == CURSOR) cursor = (s32)row;
+  if (call->game != rf_hall_draw || !*rf_printer || !*rf_town_hud) return;
+  if (call->site == (u32)rf_hall_list_site) refresh((const u8 *)call->args[0]);
+  if (!open) open = 1, ask_in = unanswered = 0;
+  undrawn = 0;
+  draw_list((s32)call->args[1], call->site == (u32)rf_hall_list_site);
   call->handled = 1;
-  call->result = (s32)rf_call8(call->game, call->args[0], row, (u32)text, 0, 0, 0, 0, 0);
-  if (row == 0 && printer) {
-    /* Once a frame, in the list's colour for plain rows. */
-    const u8 pen = printer[PRINTER_COLOUR];
-    printer[PRINTER_COLOUR] = PLAIN;
-    rf_call8(rf_hall_print, (u32)printer, LEGEND_X, LEGEND_Y, (u32)legend, 0, 0, 0, 0);
-    printer[PRINTER_COLOUR] = pen;
-  }
-  /* In a hall the game's table is as old as its scan: the server's answer says who's in. */
-  if (row >= HALLS || source == STALE) return;
-  if (source == ASKED ? !(occupied >> row & 1) : !rf_hall_table[row * HALL_BYTES + FOUND]) return;
-  u32 length = 0;
-  while (length < TEXT_BYTES && text[length]) length++;
-  /* The mark, then how many are in, from the roster. */
-  const u32 n = rostered ? count[row] : 0;
-  if (length + sizeof MARK + (n ? 1 : 0) > TEXT_BYTES) return;
-  for (u32 k = 0; k < sizeof MARK; k++) text[length + k] = MARK[k];
-  if (n) {
-    text[length + sizeof MARK - 1] = (char)('0' + (n > 9 ? 9 : n));
-    text[length + sizeof MARK] = 0;
-  }
 }
 
 void rf_hall_marks_init(u32 reason, u8 *save) {
@@ -760,7 +1020,8 @@ void rf_hall_marks_init(u32 reason, u8 *save) {
   forget();
   source = STALE;
   open = 0;
-  cursor = -1;
+  scanning = wanted = 0;
+  unseen = AWAY;
   rf_on(RF_HOOK_MENU, hook);
   rf_on(RF_HOOK_PAD, pad);
 }

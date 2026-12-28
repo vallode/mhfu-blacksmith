@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { readData } from "game-data";
 import { PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
 import type { FeatureContext } from "../src/mods.js";
@@ -126,6 +128,21 @@ test("the others' answers are waited for until each has come", () => {
   assert.equal(left(MEET, [BEACON], []), 80, "this hunter isn't in the session yet");
   const one = [hunter(1), hunter(2)];
   assert.equal(left(MEET, [hunter(3), BEACON], one), 80, "one left as another joined");
+});
+
+test("the maps' names are the game's", () => {
+  const g = bootBlob({ objects: hallEntryObjects(), externs: EXTERNS });
+  const name = (map: number) => {
+    const at = g.cpu.call(g.blob.symbols.get("rf_hall_map_name")!, [map]) >>> 0;
+    return at ? g.cpu.bytes(at, 32).toString("latin1").split("\0")[0] : undefined;
+  };
+  const maps = readData<{ map: Record<string, string> }>(
+    fileURLToPath(new URL("../../../data", import.meta.url)),
+    "strings",
+    "en.json",
+  ).map;
+  for (let map = 0; map < 40; map++) assert.equal(name(map), maps[map], String(map));
+  assert.equal(name(255), undefined);
 });
 
 test("another call, or one that's been handled, is left alone", () => {

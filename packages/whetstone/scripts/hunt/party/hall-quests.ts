@@ -1,17 +1,32 @@
 /**
- * What the list of halls says (`blob/hall-marks.c`): of a party out on a quest,
- * which quest, for how long, and who, read from the village by a third hunter;
- * and of who's in, read from inside a hall.
+ * What the list of halls says of a hall (`blob/hall-marks.c`): who's in it, and
+ * once SELECT has scanned again, which quest a party is out on, for how long
+ * and its monster. Two hunters go out; the third has the list up all along,
+ * and then still joins the hall from it. And who's in, read from inside a hall.
  */
+import type { Member } from "./member.js";
 import type { PartyTest } from "./tests.js";
 
-/** The game's memory, where the list's heading is looked for. */
-const MEMORY = 0x08800000;
-const MEMORY_BYTES = 0x01800000;
+/** The first hall's first party, as the server lists it: a bit a hunter, minutes, the quest's name, 0, its monster, stars, map, time limit and who posted it. */
+async function firstParty(m: Member) {
+  const bytes = await m.psp.read(m.variable("hall-marks.c parties"), 46);
+  const end = bytes.indexOf(0, 2);
+  return {
+    hunters: bytes[0]!,
+    minutes: bytes[1]!,
+    quest: bytes.toString("utf8", 2, end),
+    monster: bytes[end + 1] ?? 0,
+    stars: bytes[end + 2] ?? 0,
+    map: bytes[end + 3] ?? 0,
+    limit: bytes[end + 4] ?? 0,
+    poster: bytes[end + 5] ?? 0,
+    whole: (await m.byte(m.variable("hall-marks.c party_parts"))) === 0,
+  };
+}
 
 export const hallQuests: PartyTest = {
   name: "hall-quests",
-  what: "the list of halls naming the quest a party is out on, and for how long",
+  what: "the list of halls: who's in one, and after SELECT the quest they're out on",
   hunters: 3,
   async run(party) {
     const [host, guest, reader] = party.members;
@@ -19,33 +34,76 @@ export const hallQuests: PartyTest = {
     await party.each((m) => m.joinHall(), [host!]);
     await party.each((m) => m.joinHall(), [guest!]);
     await party.each((m) => m.seesAll(2), out);
+    const inFirst = (m: Member) => m.byte(m.variable("hall-marks.c count"));
+    await party.each(
+      async (m) => {
+        await m.openHalls();
+        await m.until("two hunters in Hall 01", async () => (await inFirst(m)) === 2, 40);
+        await m.wait(1);
+        if ((await firstParty(m)).whole) throw new Error("the list has a party before any left");
+      },
+      [reader!],
+    );
+    await party.pictures("in-the-hall");
     await party.each((m) => m.postQuest(), [host!]);
     await party.each((m) => m.joinQuest(), [guest!]);
     await party.each((m) => (m === host ? m.depart() : m.ready()), out);
     await party.each((m) => m.arrives(2), out);
-    // Each name after a space, or on a line of its own: the disc's lines end in a 0.
-    const [a, b] = out.map((m) => `[ \\0]${m!.name}`);
-    const line = new RegExp(`[^\\0\\n]{3,38} \\(\\d+ min\\):(?:${a},${b}|${b},${a})\\0`);
     await party.each(
       async (m) => {
-        await m.openHalls();
-        await m.until(
-          "the list's heading",
+        await m.pressUntil(
+          "select",
+          "quest on the list",
           async () => {
-            const said = line.exec(
-              (await m.psp.read(MEMORY, MEMORY_BYTES)).toString("latin1"),
-            )?.[0];
-            if (!said || said.startsWith("On a quest")) return false;
-            party.log(`the list says "${said.slice(0, -1).replaceAll("\0", " ")}"`);
+            const { hunters, minutes, quest, monster, stars, map, limit, poster, whole } =
+              await firstParty(m);
+            if (
+              !whole ||
+              hunters !== 3 ||
+              !quest ||
+              !monster ||
+              !stars ||
+              !map ||
+              !limit ||
+              poster !== 1
+            )
+              return false;
+            party.log(
+              `the list says "${quest}", ${stars & 0x10 ? "G" : ""}${stars & 15} stars, monster ${monster}, map ${map}, ${minutes}/${limit} min, posted by hunter ${poster}`,
+            );
             return true;
           },
-          30,
+          { seconds: 40, every: 8 },
+        );
+        await m.until(
+          "end of the scan",
+          async () => !(await m.byte(m.variable("hall-marks.c scanning"))),
         );
         await m.wait(1);
       },
       [reader!],
     );
     await party.pictures("list");
+    await party.each(
+      async (m) => {
+        await m.press("down");
+        await m.wait(0.5);
+      },
+      [reader!],
+    );
+    await party.pictures("empty");
+    // The list still takes its buttons: up, and into the hall.
+    await party.each(
+      async (m) => {
+        await m.press("up");
+        await m.pressUntil("cross", "hall", async () => (await m.inHall()) && (await m.walking()), {
+          seconds: 40,
+          every: 5,
+        });
+        m.log("in the hall, from the refreshed list");
+      },
+      [reader!],
+    );
   },
 };
 
@@ -59,12 +117,12 @@ export const hallList: PartyTest = {
     await party.each((m) => m.joinHall(), [guest!]);
     await party.each((m) => m.seesAll(2));
     // Its own scan was before either was in, and it can't scan again from inside.
-    const says = (names: string[]) =>
+    const says = (names: string[], hall = 0) =>
       party.each(
         (m) =>
           m.until(
             `${names.join(" and ")} on the list`,
-            async () => (await m.hallHeading()) === `In the hall: ${names.join(", ")}`,
+            async () => (await m.hallHunters(hall)).join() === names.join(),
             10,
           ),
         [host!],
@@ -79,7 +137,7 @@ export const hallList: PartyTest = {
     // The next hall's list isn't what the scan on the way there said: nobody was in it yet.
     await party.each((m) => m.toNextHall(), [host!]);
     await party.each((m) => m.openHallsInside(), [host!]);
-    await says([host!.name]);
+    await says([host!.name], 1);
     await party.pictures("next");
   },
 };
