@@ -10,6 +10,8 @@
  *   ... --groups 5      spread the clients over POKKE0..POKKE4
  *   ... --host 127.0.0.1 --stats-port 8888
  *   ... --stats-host 127.0.0.1 --stats-port 18888   the stats through an SSH tunnel
+ *   ... --game WHST00001   the product; not WHST00002, which POKKE doesn't tell of
+ *                       everyone, so its clients would send to only some
  *   ... --batched       a client's copies for a tick in one write
  *
  * Each datagram goes out in its own write, with Nagle off, as PPSSPP sends
@@ -20,6 +22,8 @@
 import net from "node:net";
 import { parseArgs } from "node:util";
 import { ghostPacket } from "../src/ghost.js";
+import { readsRoster } from "../src/hall.js";
+import { HUB_GROUP } from "../src/protocol.js";
 
 const { values } = parseArgs({
   options: {
@@ -39,6 +43,11 @@ const { values } = parseArgs({
     json: { type: "boolean", default: false },
   },
 });
+
+if (readsRoster(values.game!) && values.group === HUB_GROUP && Number(values.groups) <= 1) {
+  console.error(`${values.game} isn't told of everyone in ${HUB_GROUP}: use another --game`);
+  process.exit(1);
+}
 
 const N = Number(values.clients);
 const SECONDS = Number(values.seconds);
