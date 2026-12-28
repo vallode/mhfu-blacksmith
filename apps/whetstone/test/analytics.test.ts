@@ -109,6 +109,7 @@ test("the disc check's outcome in one word", () => {
     previous: null,
     undoProblem: null,
     fuc: false,
+    saveFolderMoved: false,
   };
   const current = "2026.12.22";
   const made = (version: string) => ({ patched: true, previous: { version, settings: "WSx" } });

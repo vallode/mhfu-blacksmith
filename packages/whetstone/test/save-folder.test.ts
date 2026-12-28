@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   patchSaveFolder,
+  saveFolderMoved,
   saveFolderReport,
   whetstoneSaveFolder,
 } from "../src/patches/save-folder.js";
@@ -23,9 +24,12 @@ const strings = (id: string) => `${id}\0\0\0<>\0\0MHP2NDG.BIN\0${id}DAT\0MHP2Q0\
 const loadOf = (address: number) => [0x3c050000 | hi(address), 0, 0x24a50000 | (address & 0xffff)];
 
 type Part = [number, readonly number[] | Buffer];
-type Shape = { fuc?: boolean; pad?: number; saveNames?: boolean; shared?: number };
+type Shape = { fuc?: boolean; loader?: string; pad?: number; saveNames?: boolean; shared?: number };
 /** `shared`: a load whose `lui` a second instruction uses too. */
-function eboot(id: string, { fuc = false, pad = 4, saveNames = true, shared }: Shape = {}): Buffer {
+function eboot(
+  id: string,
+  { fuc = false, loader = "PRELOAD.BIN", pad = 4, saveNames = true, shared }: Shape = {},
+): Buffer {
   const parts: Part[] = [
     [VADDR + 0x14, [0x03e00008]], // jr ra
     [VADDR + 0x18, [0x27bd0010]], // delay slot
@@ -38,7 +42,7 @@ function eboot(id: string, { fuc = false, pad = 4, saveNames = true, shared }: S
     if (saveNames) parts.push([VADDR + site + 0x10, loadOf(NONE_ADDRESS)]);
   }
   if (shared) parts.push([VADDR + shared + 4, [0x8ca20000]]); // lw v0, 0(a1)
-  if (fuc) parts.push([VADDR + 0x500, Buffer.from("disc0:/FUC/PRELOAD.BIN\0")]);
+  if (fuc) parts.push([VADDR + 0x500, Buffer.from(`disc0:/FUC/${loader}\0`)]);
   return elfWith(parts, { size: 0x600 });
 }
 
@@ -63,14 +67,14 @@ const DISCS = [
 ] as const;
 
 test("each disc gets its own folder", () => {
-  const names = DISCS.map(([id, fuc]) => whetstoneSaveFolder(id, fuc));
+  const names = DISCS.map(([id, fuc]) => whetstoneSaveFolder(id, eboot(id, { fuc })));
   assert.deepEqual(names, ["WHSTONE_EU", "WHSTONE_US", "WHSTONE_JP", "WHSTONE_FUC"]);
 });
 
 test("the folder is asked for as a game's and a save's name a PSP takes", () => {
   for (const [id, fuc] of DISCS) {
     const { result, copy } = patched(eboot(id, { fuc }), id);
-    const to = whetstoneSaveFolder(id, fuc);
+    const to = whetstoneSaveFolder(id, eboot(id, { fuc }));
     assert.deepEqual(result, { from: id, to, where: fuc ? "padding" : "in place" });
     for (const site of SITES) {
       const game = loaded(copy, site);
@@ -94,9 +98,44 @@ test("only the save's copy of the ID is renamed", () => {
 });
 
 test("FUComplete's names go in padding, as its loader overwrites the ID at boot", () => {
-  const { copy } = patched(eboot("ULJM05500", { fuc: true }), "ULJM05500");
+  const { result, copy } = patched(eboot("ULJM05500", { fuc: true }), "ULJM05500");
   assert.equal(copy.toString("latin1", at(PAD_ADDRESS), at(PAD_ADDRESS) + 13), "WHSTONE\0_FUC\0");
   assert.equal(copy.toString("latin1", at(ID_ADDRESS), at(ID_ADDRESS) + 9), "ULJM05500");
+  assert.match(saveFolderReport(result).notes[0]!, /, not ULUS10391 or ULES01213, /);
+});
+
+test("a FUComplete disc saves in WHSTONE_FUC once its loader has put its ID over the game's", () => {
+  // 1.4.0's loader, then 1.3's.
+  for (const loader of ["PRELOAD.BIN", "loader.bin"]) {
+    for (const region of ["ULUS10391", "ULES01213"]) {
+      const { copy } = patched(eboot("ULJM05500", { fuc: true, loader }), "ULJM05500");
+      copy.write(`${region}\0`, at(ID_ADDRESS), "latin1");
+      for (const site of SITES) {
+        assert.equal(loaded(copy, site) + loaded(copy, site + 0x10), "WHSTONE_FUC", loader);
+      }
+    }
+  }
+});
+
+test("FUComplete 1.2, a JP disc with the US or EU ID in its EBOOT, saves in WHSTONE_FUC too", () => {
+  for (const id of ["ULUS10391", "ULES01213"]) {
+    const { result, copy } = patched(eboot(id), "ULJM05500");
+    assert.deepEqual(result, { from: id, to: "WHSTONE_FUC", where: "padding" });
+    assert.match(saveFolderReport(result).notes[0]!, new RegExp(`, not ${id}, `));
+    for (const site of SITES) {
+      assert.equal(loaded(copy, site) + loaded(copy, site + 0x10), "WHSTONE_FUC");
+    }
+  }
+});
+
+test("only FUComplete before 1.4.0 saved elsewhere on earlier discs", () => {
+  const moved = (id: string, shape: Shape = {}, discId = "ULJM05500") =>
+    saveFolderMoved(discId, eboot(id, shape));
+  assert.equal(moved("ULJM05500", { fuc: true, loader: "loader.bin" }), true);
+  assert.equal(moved("ULUS10391"), true);
+  assert.equal(moved("ULJM05500", { fuc: true }), false);
+  assert.equal(moved("ULJM05500"), false);
+  assert.equal(moved("ULUS10391", {}, "ULUS10391"), false);
 });
 
 test("an EBOOT it can't patch is reported, not changed", () => {

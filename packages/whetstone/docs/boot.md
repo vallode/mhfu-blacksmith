@@ -164,15 +164,36 @@ made in PPSSPP carry on. Checked by running the code of firmware 6.61's
 error, on what each of the four discs' code fills in: every request was
 refused before and is taken now. Not yet seen on hardware.
 
-FUComplete is told apart from JP, which shares `ULJM05500`, by the
-`disc0:/FUC/PRELOAD.BIN` in its EBOOT. Its `PRELOAD.BIN` (installed in
-`SAVEDATA/FUCDAT` on the memory stick) runs at boot and copies `ULUS10391`
+FUComplete is told apart from JP, which shares `ULJM05500`, by the loader its
+EBOOT reads: `disc0:/FUC/PRELOAD.BIN` (1.4.0) or `disc0:/FUC/loader.bin` (1.3.0
+to 1.3.1). That loader (1.4.0's is installed in `SAVEDATA/FUCDAT` on the memory
+stick) runs at boot and copies `ULUS10391`
 (or `ULES01213`) over the game's three copies of the ID, so a name written
 there is lost, and a FUC hunter shares the US save's folder. On FUC the
 names go in four words of padding after a function's return (0x0880CE70:
 nothing jumps, branches or points to it), and the `lui`/`addiu` pairs that
 load the ID point there too. The patch finds the padding and the pairs
-itself; the ID's string is left for `PRELOAD.BIN` to overwrite.
+itself; the ID's string is left for the loader to overwrite.
+
+FUComplete 1.2 and older have no loader: `ULUS10391` (or `ULES01213`) stands in
+the ID's place in the EBOOT of a disc that says `ULJM05500`, which is how the
+patch knows them. Only the save folder does; elsewhere they're taken for JP. So is
+their Japanese build, which keeps the ID: it saves in `WHSTONE_JP`, as before.
+
+Discs up to 2026.12.24.3 knew only FUComplete 1.4.0, so a hunter from an older
+one is elsewhere, and its files need copying into `WHSTONE_FUC`:
+
+- 1.3: Whetstone's names went over the ID, and the loader put `ULUS10391` over
+  them. From 2026.12.23, when the name became two, the save's name starts at the
+  ID's ninth character, its last digit: `ULUS103911` (`ULES012133` with
+  FUComplete set to EU saves). Before that, `ULUS10391` or `ULES01213` itself.
+- 1.3 set to JP saves, which leaves the ID alone: `WHSTONE_JP`.
+- 1.2 and older in English, where no ID was found: `ULUS10391` or `ULES01213`.
+
+The hunt history (`HUNTS_<ID>.BIN`) of a 1.3 disc was in `WHSTONE_JP` whatever its
+saves, if that folder was there.
+
+The site's disc check says so when such a disc is updated (`saveFolderMoved`).
 
 ## A save file changed since
 

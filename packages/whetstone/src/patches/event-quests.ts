@@ -28,7 +28,7 @@ import {
   masked,
   maskImmediates,
 } from "./mips.js";
-import { isFuComplete } from "./fucomplete.js";
+import { isFuComplete, isFuComplete13 } from "./fucomplete.js";
 import { findGhostNet, netExterns, netShareObjects, wordsOf } from "./village-ghosts.js";
 
 const TITLE = "Event quests from the server";
@@ -38,6 +38,13 @@ const TITLE = "Event quests from the server";
  * the disc: the blob checks its words before it changes any (`fuc_board`).
  */
 export const FUC_SLOT_STUB = 0x08a35ff0;
+
+/**
+ * The slots FUComplete 1.3's loader makes of the save's download area at boot:
+ * the disc still has the vanilla count and stride (`QuestBlockDecryptFix`,
+ * `modloader/preloader.asm`). 1.4.0's disc has these already.
+ */
+const FUC_13_SLOTS = { slots: 18, stride: 0x22b0 };
 
 /** The slot loop in `load`, from its read of the image (EU 0x088C031C) to the stride's `addiu`. */
 export const SLOT_LOOP = [
@@ -84,18 +91,26 @@ export function findDownloadSlots(game: GameData): DownloadSlots | string {
     title: jumpTarget(word(loop + TITLE_CALL), loop + TITLE_CALL),
     slots: count & 0xffff,
     stride: stride & 0xffff,
+    ...(isFuComplete13(game.eboot) ? FUC_13_SLOTS : {}),
   };
 }
 
-const report = (applied: boolean, why?: string): Report => ({
+/** What FUComplete before 1.4.0 leaves of it: 1.3's board can be switched to the slots, 1.2's can't. */
+const OLD_FUC_NOTES = {
+  "1.3":
+    "Online, the Event Quest board lists the quests Whetstone's server hands out only while FUComplete 1.3 is set to list downloaded quests, not its own.",
+  "1.2": "FUComplete 1.2's Event Quest board lists only its own quests, not Whetstone's server's.",
+};
+
+const report = (oldFuc?: keyof typeof OLD_FUC_NOTES): Report => ({
   title: TITLE,
   notes: [
-    applied
-      ? "Online, the Event Quest board in the Gathering Hall also lists the quests Whetstone's server hands out."
-      : `Not on this disc: ${why ?? "the code loader isn't on it"}.`,
+    oldFuc
+      ? OLD_FUC_NOTES[oldFuc]
+      : "Online, the Event Quest board in the Gathering Hall also lists the quests Whetstone's server hands out.",
   ],
   lines: [],
-  summary: applied ? "Event quests from the server" : "Event quests from the server: not applied",
+  summary: "Event quests from the server",
 });
 
 export const eventQuests: LoaderFeature = {
@@ -106,17 +121,20 @@ export const eventQuests: LoaderFeature = {
     if (typeof slots === "string") return slots;
     const net = findGhostNet(game);
     if (typeof net === "string") return net;
+    const fuc13 = isFuComplete13(game.eboot);
+    // FUComplete 1.2 is taken for JP, but its EBOOT has FUComplete's slots.
+    const fuc12 = slots.slots === FUC_13_SLOTS.slots && !isFuComplete(game.eboot);
     return {
       objects: [...decodeObjects(EVENT_QUESTS_OBJECTS), ...netShareObjects()],
       externs: {
         rf_events_title: slots.title,
         rf_events_slots: slots.slots,
         rf_events_stride: slots.stride,
-        rf_events_fuc_stub: isFuComplete(game.eboot) ? FUC_SLOT_STUB : 0,
+        rf_events_fuc_stub: isFuComplete(game.eboot) && !fuc13 ? FUC_SLOT_STUB : 0,
         ...netExterns(net),
       },
       calls: [{ call: slots.call, target: slots.load, site: "rf_events_site" }],
-      finish: (applied) => report(applied),
+      report: report(fuc13 ? "1.3" : fuc12 ? "1.2" : undefined),
     };
   },
 };

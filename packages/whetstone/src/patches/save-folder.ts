@@ -23,21 +23,27 @@
  * `lui`/`addiu` pair that loads the `<>` after each load of the ID points at
  * the second. Other places use the `<>` too, so it stays.
  *
- * FUComplete is a JP disc, `ULJM05500` too: it's told apart by the
- * `disc0:/FUC/PRELOAD.BIN` its EBOOT loads. Its `PRELOAD.BIN` (installed in
- * `SAVEDATA/FUCDAT` on the memory stick, not on the disc) runs at boot and
+ * FUComplete is a JP disc, `ULJM05500` too: it's told apart by the loader
+ * its EBOOT reads (`isFuComplete`). That loader (1.4.0's `PRELOAD.BIN`,
+ * installed in `SAVEDATA/FUCDAT` on the memory stick) runs at boot and
  * copies `ULUS10391` or `ULES01213` over the game's three copies of the ID
  * (FUC 0x089AE784, +0x1180 and +0x17D4, the last the save's), so a name
- * written there is lost. FUC's names go elsewhere in the EBOOT instead: four
+ * written there is lost: with `WHSTONE` and `_JP` there, the save's name
+ * starts at the ID's last digit, and the folder is `ULUS103911`. FUC's names go elsewhere in the EBOOT instead: four
  * words of padding after a function's return (FUC 0x0880CE70, which nothing
  * refers to), and the pairs that load the ID point there too.
+ *
+ * FUComplete 1.2 and older have no loader: their EBOOT has `ULUS10391` or
+ * `ULES01213` in the ID's place on a disc that says `ULJM05500`, which tells
+ * them apart here. The rest of Whetstone takes them for JP, as this does
+ * their Japanese build, which keeps the ID and saves in `WHSTONE_JP`.
  *
  * The patch finds the string by its surroundings (the ID, then `MHP2NDG.BIN`
  * within 16 bytes), so it doesn't depend on the region's address.
  */
 import type { Edits } from "../edits.js";
 import type { Report } from "../report.js";
-import { isFuComplete } from "./fucomplete.js";
+import { isFuComplete, isFuComplete13 } from "./fucomplete.js";
 import { ADDIU, LUI, codeSegment, hi16, type Segment, JR_RA } from "./mips.js";
 
 const SAVE_FILE = Buffer.from("MHP2NDG.BIN\0", "latin1");
@@ -145,9 +151,27 @@ function findPadding(elf: Buffer, seg: Segment): number | null {
   return null;
 }
 
+/** Where the EBOOT has `id` as the save's: followed (after its padding) by the save's file name. */
+function findSaveId(eboot: Buffer, id: string): number[] {
+  const name = Buffer.from(`${id}\0`, "latin1");
+  const found: number[] = [];
+  for (let at = eboot.indexOf(name); at !== -1; at = eboot.indexOf(name, at + 1)) {
+    const next = eboot.indexOf(SAVE_FILE, at);
+    if (next !== -1 && next - at <= 16) found.push(at);
+  }
+  return found;
+}
+
+/** The ID the unmodified disc saves under: its own, or the one FUComplete 1.2 and older put there. */
+function savedId(eboot: Buffer, discId: string): string {
+  if (discId !== "ULJM05500") return discId;
+  return ["ULUS10391", "ULES01213"].find((id) => findSaveId(eboot, id).length > 0) ?? discId;
+}
+
 /** The folder a disc's Whetstone save goes in. */
-export function whetstoneSaveFolder(discId: string, fuc: boolean): string | null {
-  if (fuc) return `${GAME_NAME}_FUC`;
+export function whetstoneSaveFolder(discId: string, vanillaEboot: Buffer): string | null {
+  if (isFuComplete(vanillaEboot) || savedId(vanillaEboot, discId) !== discId)
+    return `${GAME_NAME}_FUC`;
   switch (discId) {
     case "ULES01213":
       return `${GAME_NAME}_EU`;
@@ -159,6 +183,10 @@ export function whetstoneSaveFolder(discId: string, fuc: boolean): string | null
       return null;
   }
 }
+
+/** Whether discs up to 2026.12.24.3 made from this one saved elsewhere (docs/boot.md). */
+export const saveFolderMoved = (discId: string, vanillaEboot: Buffer): boolean =>
+  isFuComplete13(vanillaEboot) || savedId(vanillaEboot, discId) !== discId;
 
 /** Where the code loads the ID, and the `<>` after each: what the patch points elsewhere, or why it can't. */
 function findNameLoads(elf: Buffer, seg: Segment, idAt: number) {
@@ -184,21 +212,15 @@ export function patchSaveFolder(
   discId: string,
   edits: Edits,
 ): SaveFolderResult | string {
-  const fuc = isFuComplete(vanillaEboot);
-  const folder = whetstoneSaveFolder(discId, fuc);
+  const folder = whetstoneSaveFolder(discId, vanillaEboot);
   if (folder === null) return `no folder is set for ${discId}`;
+  const fuc = folder === `${GAME_NAME}_FUC`;
+  const from = savedId(vanillaEboot, discId);
   const names = Buffer.from(`${GAME_NAME}\0${folder.slice(GAME_NAME.length)}\0`, "latin1");
   if (names.length > (fuc ? PAD_WORDS * 4 : ID_ROOM)) {
     throw new Error(`${folder} is too long for its place`);
   }
-  const id = Buffer.from(`${discId}\0`, "latin1");
-
-  // The ID followed (after its padding) by the save's file name.
-  const found: number[] = [];
-  for (let at = vanillaEboot.indexOf(id); at !== -1; at = vanillaEboot.indexOf(id, at + 1)) {
-    const next = vanillaEboot.indexOf(SAVE_FILE, at);
-    if (next !== -1 && next - at <= 16) found.push(at);
-  }
+  const found = findSaveId(vanillaEboot, from);
   if (found.length !== 1) {
     return `the save folder's name was found ${found.length} times in the EBOOT, not once`;
   }
@@ -217,7 +239,7 @@ export function patchSaveFolder(
     const eboot = edits.eboot();
     eboot.fill(0, idAt, idAt + ID_ROOM);
     eboot.write(folder, idAt, "latin1");
-    return { from: discId, to: folder, where: "in place", whole: problem! };
+    return { from, to: folder, where: "in place", whole: problem! };
   }
 
   const at = fuc ? findPadding(vanillaEboot, seg) : idAt;
@@ -231,7 +253,7 @@ export function patchSaveFolder(
   };
   if (fuc) for (const load of loads.ids) point(load, address);
   for (const load of loads.saves) point(load, address + GAME_NAME.length + 1);
-  return { from: discId, to: folder, where: fuc ? "padding" : "in place" };
+  return { from, to: folder, where: fuc ? "padding" : "in place" };
 }
 
 /** Its notes word a part left out as "isn't in this image", which `pnpm check:discs` looks for. */
@@ -244,10 +266,15 @@ export function saveFolderReport(result: SaveFolderResult | string): Report {
       summary: `Save folder: not separated (${result})`,
     };
   }
+  // What FUComplete's loader makes of the ID at boot, by its save setting.
+  const from =
+    result.where === "padding" && result.from === "ULJM05500"
+      ? "ULUS10391 or ULES01213"
+      : result.from;
   return {
     title: "Save folder",
     notes: [
-      `The hunter is saved in SAVEDATA/${result.to}, not ${result.from}, so a vanilla save is never read or overwritten. To carry one over, copy the folder's files into the new one.`,
+      `The hunter is saved in SAVEDATA/${result.to}, not ${from}, so a vanilla save is never read or overwritten. To carry one over, copy the folder's files into the new one.`,
       ...(result.whole
         ? [
             `Saving on a PSP or a PS Vita isn't in this image: ${result.whole}. PPSSPP saves as usual.`,

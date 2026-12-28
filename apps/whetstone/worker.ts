@@ -9,8 +9,9 @@ import { Iso9660Reader } from "mhfu-extract/src/container/iso9660.js";
 import type { RandomAccessSource } from "mhfu-extract/src/container/source.js";
 import { DataBin } from "whetstone/src/disc/databin.js";
 import { UndoError } from "whetstone/src/disc/undo.js";
-import { DATA_BIN_PATH, checkDisc } from "whetstone/src/game/load.js";
+import { DATA_BIN_PATH, EBOOT_PATH, checkDisc } from "whetstone/src/game/load.js";
 import type { Locale, LocaleBundle } from "whetstone/src/locale.js";
+import { saveFolderMoved } from "whetstone/src/patches/save-folder.js";
 import { openDisc, runWhetstone } from "whetstone/src/run.js";
 import { applyWhetstoneSettings, defaultWhetstoneSettings } from "whetstone/src/settings.js";
 import { BlockCache } from "./block-cache.js";
@@ -109,16 +110,19 @@ async function check(iso: File): Promise<Response> {
   }
   // FUComplete is the JP disc with its DATA.BIN stored without the cipher.
   let fuc = false;
+  let moved = false;
   if (disc.region === "jp") {
     try {
       const entry = reader.stat(DATA_BIN_PATH);
       const base = entry.lba * 2048;
       fuc = !new DataBin((o, n) => original.read(base + o, n), entry.size, "jp").encrypted;
+      // FUComplete's EBOOT isn't encrypted.
+      if (fuc && disc.discId) moved = saveFolderMoved(disc.discId, reader.readFile(EBOOT_PATH));
     } catch {
       // Left for the run to report: the check only names the disc.
     }
   }
-  return { type: "checked", ...disc, previous, undoProblem, fuc };
+  return { type: "checked", ...disc, previous, undoProblem, fuc, saveFolderMoved: moved };
 }
 
 /** Fetches a file of the build, for the shared code to read as a file. */
