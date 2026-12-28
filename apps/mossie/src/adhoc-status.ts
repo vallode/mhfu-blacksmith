@@ -17,6 +17,8 @@ export interface Counts {
   halls: { hall: number; hunters: number }[];
   /** In the Training School's Group Training; an older server doesn't say. */
   training?: number;
+  /** The hunters' average ping, each to their own server; not there when too few are measured. */
+  pingMs?: number;
 }
 
 /** The game has 24 halls. */
@@ -45,7 +47,8 @@ export async function fetchCounts(
         isCount(c.village) &&
         Array.isArray(c.halls) &&
         c.halls.every((h) => isCount(h.hall) && isCount(h.hunters)) &&
-        (c.training === undefined || isCount(c.training))
+        (c.training === undefined || isCount(c.training)) &&
+        (c.pingMs === undefined || isCount(c.pingMs))
       )
         return c;
     } catch {
@@ -90,6 +93,7 @@ export function statusEmbed(counts: Counts | undefined, now = Date.now()): Embed
       `🏘️ Pokke Village: **${counts.village}**`,
       `🏛️ Gathering Halls: **${inHalls}**`,
       ...(counts.training === undefined ? [] : [`🎓 Training School: **${counts.training}**`]),
+      ...(counts.pingMs === undefined ? [] : [`📶 Average ping: **${counts.pingMs} ms**`]),
     ].join("\n"),
     fields: [...columns, { name: "\u200b", value: checked }],
   };

@@ -15,6 +15,7 @@ import { type HistoryFile, openHistory, parseSample } from "./history.js";
 import type { ClientStats } from "./hub.js";
 import { type Sample, Samples, type SamplesState } from "./monitor.js";
 import type { PeerStats } from "./peers.js";
+import type { AveragePing } from "./ping.js";
 import { KEEP_DAYS, lastDays } from "./records.js";
 import type { PlayersOf } from "./unique.js";
 
@@ -233,6 +234,15 @@ export class Servers {
   private freshOf(id: number): Other | undefined {
     const other = this.others.get(id);
     return other?.figures && this.now() - other.at < FRESH_MS ? other : undefined;
+  }
+
+  /** The linked servers' average pings, each of its own players: an unlinked one's aren't counted here any more. */
+  pings(peers: PeerStats[]): AveragePing[] {
+    return peers.flatMap(({ id, linked }) => {
+      if (!linked) return [];
+      const { ping, pinged } = this.freshOf(id)?.figures?.sample ?? {};
+      return ping === undefined || pinged === undefined ? [] : [{ ms: ping, players: pinged }];
+    });
   }
 
   private nameOf(id: number): ServerName {
