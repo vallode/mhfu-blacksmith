@@ -37,6 +37,9 @@
 #define HUD_FLAGS 0x1194
 #define HUD_STATE 0x120a        /* the reward screen's state */
 #define HUD_CURSOR 0x120c       /* the reward screen's cursor */
+/* u8: how Quest Info lists the goals; bit 0: one number, of no goal's (a Paw Pass hunt's) */
+#define HUD_INFO_FLAGS 0x5e6
+#define INFO_ONE_NUMBER 1
 #define HUD_COMRADE 0x1218      /* the reward screen's Comrade */
 #define HUD_QUEST 0x1220        /* the quest object, QUEST_* */
 
@@ -62,6 +65,8 @@
 /* {u32 1, u32 0, u32 small records, u32 large records}, offsets from the file; to +8 == 0 */
 #define QUEST_LOAD_LIST 0x71c
 #define QUEST_GOALS 0x728      /* four: left, then as set; {u32 flags, u16 id, s16 count} */
+#define QUEST_GOALS_SET 0x738  /* the two as set */
+#define QUEST_GOALS_NEEDED 0x67c /* u8: the file's QFILE_GOALS_NEEDED */
 #define QUEST_TRACK 0x768      /* track 0: its record pointers first */
 
 /* A reward table (QUEST_REWARDS): REWARDS_BYTES each. */
@@ -92,6 +97,7 @@
 #define QFILE_STARS 0x66
 #define QFILE_GOAL 0x6c     /* two of, as the game reads them: {u32 flags, u16 id, s16 count} */
 #define GOALS 2             /* how many: the file's and the quest object's */
+#define GOAL_HUNT 1          /* a goal's flags: a monster's, by kill or capture */
 #define GOAL_DELIVERY_FILE 2 /* the file's flags for a delivery */
 #define QFILE_GOALS_NEEDED 0x6a /* u8: 1 the first, 2 both; 3 either (src/patches/alternative-goals.ts) */
 #define QFILE_TARGET 0x70   /* the first goal's ID */
@@ -490,6 +496,12 @@ enum {
 #define EQUIPPED_PIECES 6
 #define ITEM_BOX_SLOTS 1000
 
+/* The EBOOT's item table: a record an ID. */
+#define ITEM_IDS 1280      /* its 1,261 IDs, rounded up */
+#define ITEM_RECORD 24
+#define ITEM_CARRY 3       /* u8 in it: the most the pouch takes */
+#define ITEM_NO_LIMIT 0xff /* no limit */
+
 /* The Item Box's menu object (lobby_task's). */
 #define BOX_MENU_ROW 0x36     /* the menu's row: Put In 0, Take Out, Combine, Change Equipment, Arrange, Sell 5 */
 #define BOX_MENU_SUB_ROW 0x37 /* Arrange and Sell: 1 for equipment */
@@ -515,6 +527,13 @@ enum {
 #define EM_RED_KHEZU 45
 /* Great Thunderbug: its species has a stat set, as large monsters' do (base HP 40), but it is a small monster. */
 #define EM_GREAT_THUNDERBUG 56
+/*
+ * The NPCs met on hunts, neither large nor small monsters, though attacks land on them. The miner Wyverian's
+ * species has a stat set too (base HP 3000); the Veggie Elder's has none.
+ */
+#define EM_VEGGIE_ELDER 10
+#define EM_MINER 74
+static inline int rf_em_is_npc(u32 em) { return em == EM_VEGGIE_ELDER || em == EM_MINER; }
 
 /* Gives hunter `h` motion `m` from frame `start`, blended over `blend` frames, as the motion call does. */
 static inline void rf_set_motion(u8 *h, u16 m, u16 start, u16 blend) {
@@ -528,9 +547,9 @@ static inline void rf_set_motion(u8 *h, u16 m, u16 start, u16 blend) {
   *(u32 *)(h + UNIT_MOTION_FLAGS) &= ~(u32)UNIT_MOTION_LOAD;
 }
 
-/* A large monster's species: one with a stat set in game_task's species table (`chunks`), but Great Thunderbug. */
+/* A large monster's species: one with a stat set in game_task's species table (`chunks`), but Great Thunderbug and NPCs. */
 static inline int rf_em_is_large(const u8 *chunks, u32 em) {
-  return em > 0 && em < EM_SPECIES && em != EM_GREAT_THUNDERBUG &&
+  return em > 0 && em < EM_SPECIES && em != EM_GREAT_THUNDERBUG && !rf_em_is_npc(em) &&
          (s8)chunks[em * EM_CHUNK_BYTES + EM_CHUNK_SET] > 0;
 }
 

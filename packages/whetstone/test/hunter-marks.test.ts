@@ -6,7 +6,7 @@ import { decodeObjects } from "../src/blob/link.js";
 import { HUNTER_MARKS_OBJECTS } from "../src/blob/hunter-marks-object.js";
 import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import { findIconCall, findPlateIcon } from "../src/patches/hunter-marks.js";
-import { FILL_SIGNATURE } from "../src/patches/hud-text.js";
+import { FILL_SIGNATURE, findTextDraw } from "../src/patches/hud-text.js";
 import { codeSegment } from "../src/patches/mips.js";
 import { HUD, SAVE, NET_EXTERNS_AT, bootBlob, netShareObjects } from "./game.js";
 import { openDisc, realDisc, type Region } from "./real-discs.js";
@@ -38,6 +38,26 @@ for (const region of Object.keys(EXPECTED) as Region[]) {
       assert.deepEqual(findIconCall(game), EXPECTED[region]);
       assert.deepEqual(findPlateIcon(game, EXPECTED[region].table), PLATE_EXPECTED[region]);
       assert.equal(typeof findPlateIcon(game, 0x08900000), "string", "another table is refused");
+    },
+  );
+}
+
+/** The printer's draw of a layer's text on each disc (`blob/text-now.h`). */
+const TEXT_DRAW: Record<Region, number> = {
+  EU: 0x08891a28,
+  US: 0x08891a28,
+  JP: 0x088914e8,
+  FUC: 0x088914e8,
+};
+for (const region of Object.keys(TEXT_DRAW) as Region[]) {
+  const disc = realDisc(region);
+  test(
+    `the draw of a layer's text is found on the ${region} disc`,
+    { skip: disc.skip },
+    async () => {
+      const source = openDisc(disc.path);
+      const { eboot } = await loadGame(source, new PatchableImage(source).iso);
+      assert.equal(findTextDraw(eboot, codeSegment(eboot)!), TEXT_DRAW[region]);
     },
   );
 }
@@ -115,7 +135,11 @@ const NET = {
   ...NET_EXTERNS_AT,
   /* village-ghosts.c's, a native here: its net is up. */
   rf_ghost_online_now: 0x08a80000,
+  rf_ghost_tags: 0x08a80040,
+  rf_printer: 0x08a7010c,
+  rf_text_draw: 0x08a80080,
 };
+const PRINTER = 0x09a49000;
 const STATE = 0x09a30000;
 const PLAYERS = 0x09a50000;
 const UNITS = 0x09a4f07c;
@@ -208,10 +232,26 @@ function marksBlob({ village = false } = {}) {
     cpu.setU32(cpu.reg[8]! >>> 0, next.length);
     return 0;
   });
+  // The names queued in the printer's layer 2, and what's drawn, in order.
+  cpu.setU32(NET.rf_printer, PRINTER);
+  cpu.setU8(PRINTER + 0x12f, 2);
+  const order: string[] = [];
+  const queued = () => cpu.u8(PRINTER + 0x136);
+  cpu.native.set(NET.rf_text_draw, () => {
+    assert.deepEqual([arg(0), arg(1)], [PRINTER, 2]);
+    order.push(`${queued()} names`);
+    return 0;
+  });
+  cpu.native.set(NET.rf_ghost_tags, () => {
+    assert.equal(arg(0), PRINTER);
+    order.push("ghosts");
+    cpu.setU8(PRINTER + 0x136, queued() + 2);
+    return 0;
+  });
   let fills = 0;
   const fillAt: { layer: number; x: number; y: number; w: number; h: number; red: number }[] = [];
   cpu.native.set(NET.rf_fill, () => {
-    fills++;
+    if (!fills++) order.push("mark");
     // The fill reads only its HUD's layer byte.
     fillAt.push({
       layer: cpu.bytes(arg(0) + 0x534, 1)[0]!,
@@ -224,12 +264,15 @@ function marksBlob({ village = false } = {}) {
     return 0;
   });
   const caps: number[] = [];
-  cpu.native.set(CAP, () => (caps.push(arg(3)), 0));
+  cpu.native.set(CAP, () => (caps.push(arg(3)), order.push("icon"), 0));
   cpu.native.set(SPRITE, () => (caps.push(cpu.reg[10]! >>> 0), 0));
   return {
     cpu,
     sent,
     inbox,
+    order,
+    queue: (names: number) => cpu.setU8(PRINTER + 0x136, names),
+    queued,
     frames: (n: number) => {
       for (let k = 0; k < n; k++) cpu.call(hooks.stubs[0]!, [CTRL]);
     },
@@ -600,4 +643,64 @@ test("a quest name plate keeps its icon when the game isn't online", () => {
   b.inbox.push(marksAnswer([[THEIR_MAC, 1]]));
   b.frames(1);
   assert.equal(b.plate(1).what, "icon");
+});
+
+test("in the hall, a tag's icon or mark is drawn over the names of the tags before it", () => {
+  const b = marksBlob();
+  b.frames(30);
+  b.inbox.push(marksAnswer([[THEIR_MAC, 1]]));
+  b.frames(1);
+  b.order.length = 0;
+  b.tag(0);
+  assert.deepEqual(b.order, ["icon"], "nothing queued: nothing to draw first");
+  b.queue(2);
+  b.order.length = 0;
+  b.tag(1);
+  assert.deepEqual(b.order, ["2 names", "mark"]);
+  assert.equal(b.queued(), 0, "not drawn again at the frame's end");
+  b.queue(2);
+  b.order.length = 0;
+  b.tag(0);
+  assert.deepEqual(b.order, ["2 names", "icon"]);
+  b.queue(2);
+  b.order.length = 0;
+  b.tag(0, 1);
+  assert.deepEqual(b.order, ["icon"], "another call to cap");
+});
+
+test("in the village, the local hunter's tag goes over the ghosts', and a ghost's mark over the names before it", () => {
+  const b = marksBlob({ village: true });
+  b.frames(1);
+  b.ghostTag(THEIR_MAC);
+  b.tag(0);
+  b.frames(40);
+  b.inbox.push(
+    marksAnswer([
+      [THEIR_MAC, 1],
+      [OWN_MAC, 3],
+    ]),
+  );
+  b.frames(1);
+  b.queue(0);
+  b.order.length = 0;
+  b.tag(0);
+  assert.deepEqual(b.order, ["ghosts", "2 names", "mark"]);
+  b.queue(4);
+  b.order.length = 0;
+  b.ghostTag(THEIR_MAC);
+  assert.equal(b.order[0], "4 names");
+  b.queue(4);
+  b.order.length = 0;
+  b.ghostTag([0, 2, 7, 7, 7, 7]);
+  assert.deepEqual(b.order, [], "no mark: its name just joins the queue");
+  assert.equal(b.queued(), 4);
+});
+
+test("offline, the tag loop draws as the game does", () => {
+  const b = marksBlob({ village: true });
+  b.toHall();
+  b.cpu.setU8(NET.rf_net_link + 5, 0);
+  b.queue(2);
+  b.tag(0);
+  assert.deepEqual(b.order, ["icon"]);
 });

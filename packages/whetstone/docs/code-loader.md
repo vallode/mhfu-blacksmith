@@ -167,7 +167,7 @@ on one with bytes, and its per-disc tables in `LoaderPart.town` instead of
 
 `TOWN_OBJECTS` (`src/patches/town-bank.ts`) lists the objects that go in the
 bank whole, code, data and all, with no change to their C: the weapon tree,
-the cook-off, item sets, favorites, hall entry and the like, 21 of them, 206 KB. That's
+the cook-off, item sets, favorites, hall entry and the like, 22 of them, 217 KB. That's
 the place for a new feature that does nothing outside the town. To add one,
 put its object in the list and, if it has them, its per-disc tables in
 `LoaderPart.town`. What must hold:
@@ -1168,7 +1168,7 @@ as it always was), the pact's and a randomizer's by address and file.
 `menu.c` gives the label "Whetstone" only when a feature has added a
 setting. While the list's cursor is on it and the help bar shows (`+0x5E8`
 bit 2), whose text for the placeholder is empty, the draw prints a
-description in it, at (224, 213), where the bar's rect (EU 0x08938654) puts
+description in it, where the bar's rect (EU 0x0893B16C) puts
 text. It takes the entry (clearing the bar's bit, and setting it back on
 the way back to the list), moves its cursor, changes settings and turns
 its tabs (a setting's `group`, `RF_GROUP_*`, with L and R; a tab's pages of 11

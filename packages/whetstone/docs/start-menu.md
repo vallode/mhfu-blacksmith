@@ -12,13 +12,13 @@ field of view (Normal, Wide, Wider, Widest), camera distance (Normal, Far,
 Farther, Farthest), camera tilt (Steps, Slow, Smooth, Fast), the target
 camera (Off, Tap, Follow), its mark (Off, On), photo mode (Off, On), the
 helmet (Shown, Hidden), the hunter silhouette (Off, White, Blue, Green, Gold,
-Red), the true raw and element (Off, On), the area exit glow (Off, On) and the sharpness edge (Off, On). The disc's Whetstone version is at the right end of its title bar.
+Red), the true raw and element (Off, On), the area exit glow (Off, On), the sharpness edge (Off, On) and climb by running (Off, Dash, Always). The disc's Whetstone version is at the right end of its title bar.
 The settings are in seven tabs: HUD (HUD size, minimap size, HUD at edges,
 area exit glow, sharpness edge), Numbers (monster health, damage, status and Comrade
 numbers, attack hitboxes, true raw and element), Camera (screen ratio, field
 of view, camera distance and tilt, starting tilt, through walls, target camera
 and its mark, photo mode),
-Hunter (helmet, silhouette, left-handed), Sound (music and effects volume),
+Hunter (helmet, silhouette, left-handed, climb by running), Sound (music and effects volume),
 Accessibility (light sensitivity,
 color-blind mode, button icons, Nighttime) and Online (Online, Link to Discord, Share Hunt Stats,
 Village hunters, Signal bars). The
@@ -39,7 +39,7 @@ too (`monster_hp`, `damage_numbers`, `hitboxes`, `camera_aspect`,
 `camera_fov`, `camera_distance`, `camera_tilt`, `camera_start`,
 `camera_target`, `camera_mark`, `photo_mode`, `helmet`, `silhouette`,
 `left_handed`, `true_values`, `area_exits`, `sharpness_edge`, `button_icons`,
-`share_hunts`, `village_hunters` and `signal_bars` in `struct rf_save_data`).
+`share_hunts`, `village_hunters`, `signal_bars` and `auto_climb` in `struct rf_save_data`).
 Other Modifications can add their settings to the same window
 (`rf_add_setting`, `blob/menu.c`).
 
@@ -83,14 +83,18 @@ goes down with the level now, and at 7 nothing changes.
 
 ## START menu pages
 
-Both START menus have a third page of entries features add (`rf_add_entry`,
-`blob/menu.c`), past the game's two: **Save game** on the village's
-([Save anywhere](village.md#save-anywhere)), and **Photo mode** on both
-(it starts [photo mode](camera.md) without the L+R+START chord, once the menu
-has closed). Choosing one closes the menu and runs it. Left and right turn
-the three pages and up and down go round the third's rows. The pages are
-there when a feature has an entry for the menu: a disc without Save anywhere
-has Photo mode alone on the village's, and the quest's third page is always on.
+Both START menus are longer than the game's: a page has room for 12 rows in
+the village and 10 in a quest, down the right side of the screen, and the help
+bar is in the bottom left corner while the list shows. The entries features
+add (`rf_add_entry`, `blob/menu.c`) are under the game's on the first page:
+**Save game** ([Save anywhere](village.md#save-anywhere)), **Wishlist**,
+**Hunt Statistics**, **Requests** and **Photo mode** in the village, and all
+but Save game in a quest (Photo mode starts [photo mode](camera.md) without the
+L+R+START chord, once the menu has closed). Past the first page's room, they go
+under the second's. Choosing one closes the menu and runs it. Left and right
+turn the two pages, and up and down go round a page's rows. The game's entries
+keep their pages and rows, so the windows it opens beside a row (Reference's)
+still meet it. The quest's hint ("□ Map Zoom In") is under the longer list.
 
 What it found (`src/patches/menu-pages.ts`, EU addresses, the same code on
 every disc):
@@ -98,18 +102,29 @@ every disc):
 - The menus are two pages of the same size, the quest's 12 entries in pages
   of 6 and the village's 14 in pages of 7, and the cursor moves in
   `nav(list, &cursor, buttons, count)` (EU 0x0881BF80), called from each
-  menu's input (EU 0x08848E3C, 0x08834B64): it treats half of `count` as the
-  page size, so it can't have three pages. Hook 8 takes the call: the cursor
-  moves on the first two pages are the game's, the rest are the blob's, with
-  its page-change sound (`sound(object, 0, 0x11, ...)`, EU 0x08883988).
-- The list's draw gets its page count as a literal, `li $a3, 2`, before the
-  page counter's call (EU 0x08818DA4, 0x0883496C): the loader writes 3
-  there. Its rows' labels come from the label call hook 8 already has: on the
-  third page the blob names each row by its place in the draw, and the
-  unused rows have none.
+  menu's input (EU 0x08848E3C, 0x08834B64), which goes round half of `count`
+  rows. Hook 8 takes the call, and with entries added the moves are the
+  blob's, with the game's cursor and page-change sounds
+  (`sound(object, 0, 0x11, ...)`, EU 0x08883988). An added entry's cursor is
+  past the game's last: 12 or 14 and its place in the order they were added.
+- The list's draw (EU 0x08818C94, 0x0883488C) works out its page, its title's
+  page count and its rows' greys from the cursor, so on an added entry the
+  blob has it draw with the page's first in the cursor's place, and puts the
+  cursor's bar right in the list's `box()` call (EU 0x08818D8C, 0x08834954),
+  which hook 8 takes. There it also makes the frame as tall as a page has room
+  for.
+- The rows' labels are a loop of the page's rows (`slti`, EU 0x08818F40,
+  0x08834AE0), which the loader makes 10 and 12. The label call is hook 8's
+  already: past the game's rows the blob gives each its entry's name, or none.
 - The help bar shows the message at the HUD's `+0x5FC`, which the cursor's
-  move sets to the cursor: on the third page the blob sets it to the
+  move sets to the cursor: on an added entry the blob sets it to the
   placeholder's, which is empty, and prints the entry's own help in the bar.
+- The bar's window is a rect in the EBOOT (EU 0x0893B16C: 216, 200, 256 by
+  64). The blob moves it left as the list is drawn and back after the menu's
+  draw, so the screens that show the bar without the list (Gestures) have it
+  where the game does.
+- The hint under the quest's list is a function of its own (EU 0x08818F74),
+  whose three `li $a2, y` the loader moves down 64.
 - Choosing an entry (`select` 0) and running it (`run` returns 8 to close the
   menu) never reach the game's jump tables, which stop at 12 and 13 entries;
   the layer draws' tables are bounded too.

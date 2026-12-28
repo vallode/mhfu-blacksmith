@@ -26,9 +26,6 @@ const CHARACTER = SAVE + 0x4a0;
 const MELEE = TABLES + 5 * 0x8000;
 const RANGED = MELEE + 1150 * 24;
 const MODEL_TYPE = TABLES + 7 * 0x8000;
-/** Where the house's weapon change's two calls of the kind getter return. */
-const CHANGE_TEST = 0x09a7e52c;
-const CHANGE_LOAD = 0x09a7e580;
 /** Weapons, as a look keeps them (kind << 12 | ID): their models, and those models' types. */
 const W = (kind: number, id: number) => (kind << 12) | id;
 const WEAPONS: Record<number, [model: number, type: number, name: string]> = {
@@ -64,8 +61,6 @@ const EXTERNS = {
   rf_wardrobe_model_type: MODEL_TYPE,
   rf_wardrobe_melee_name: 0x08851700,
   rf_wardrobe_ranged_name: 0x0885170c,
-  rf_wardrobe_change_test: CHANGE_TEST,
-  rf_wardrobe_change_load: CHANGE_LOAD,
   rf_item_sets_names: 0x09b05058,
   rf_item_sets_farm_names: 0x09b05068,
   rf_box_confirm: 0x4000,
@@ -320,10 +315,10 @@ function wardrobeBox(
       g.hook(n, REGS);
       return cpu.u32(REGS);
     },
-    /** rf_hook`n` with $a0-$a2 and $ra; the $a0-$a2 it leaves. */
-    hookRegs: (n: number, a: readonly number[], ra = 0) => {
+    /** rf_hook`n` with $a0-$a2; the $a0-$a2 it leaves. */
+    hookRegs: (n: number, a: readonly number[]) => {
       [0, 1, 2].forEach((k) => cpu.setU32(REGS + k * 4, a[k] ?? 0));
-      cpu.setU32(REGS + 20, ra);
+      cpu.setU32(REGS + 20, 0);
       g.hook(n, REGS);
       return [0, 1, 2].map((k) => cpu.u32(REGS + k * 4));
     },
@@ -732,22 +727,6 @@ test("the town's rebuild asks the slot getter with the character's weapon: it ge
   assert.equal(b.hookRegs(15, [SAVE, slot])[1], slot, "no weapon held");
 });
 
-test("the house's weapon change gets the look's weapon from its two calls only", () => {
-  const b = wardrobeBox();
-  b.setWeapon(0, BUSTER_SWORD);
-  const ask = (w: number, ra: number) => {
-    const [, kind, id] = b.hookRegs(15, [SAVE, w >> 12, w & 0xfff], ra);
-    return W(kind!, id!);
-  };
-  assert.equal(ask(IRON_SWORD, CHANGE_LOAD), IRON_SWORD, "no look worn");
-  b.cpu.setU8(saved("wardrobe_worn"), 1);
-  assert.equal(ask(IRON_SWORD, CHANGE_TEST), BUSTER_SWORD);
-  assert.equal(ask(IRON_SWORD, CHANGE_LOAD), BUSTER_SWORD);
-  assert.equal(ask(IRON_SWORD, 0x09a85918), IRON_SWORD, "another caller (the smithy's viewer)");
-  assert.equal(ask(IRON_KATANA, CHANGE_LOAD), IRON_KATANA, "another type");
-  assert.equal(ask(BOW, CHANGE_LOAD), BOW, "another class");
-});
-
 test("the village's ghosts are sent the equipment dressed in the look worn", () => {
   const b = wardrobeBox();
   const dress = (sex: number, gear: number[]) => {
@@ -957,20 +936,17 @@ const FOUND: Partial<Record<Region, Record<string, number>>> = {
     rf_wardrobe_melee: 0x08959fcc,
     rf_wardrobe_ranged: 0x08960b9c,
     rf_wardrobe_model_type: 0x08978488,
-    rf_wardrobe_change_test: 0x09a7e52c,
-    rf_wardrobe_change_load: 0x09a7e580,
     rf_dye_pieces: 0x08a62c5c,
   },
 };
 const HOOKED: Partial<Record<Region, number[]>> = {
-  // The armour's six, then the weapon's model by record, by slot and by kind.
+  // The armour's six, then the hunter's weapon's model by record and by slot. The getter by kind and
+  // ID (EU 0x08851ec8) stays the game's: the smithy's and shop's previews load through it.
   EU: [
     0x0885187c, 0x08851c3c, 0x08851dbc, 0x08851a68, 0x08851cc8, 0x08851e54, 0x08851f20, 0x08851f94,
-    0x08851ec8,
   ],
   JP: [
     0x088517a8, 0x08851b68, 0x08851ce8, 0x08851994, 0x08851bf4, 0x08851d80, 0x08851e4c, 0x08851ec0,
-    0x08851df4,
   ],
 };
 for (const name of ["EU", "US", "JP", "FUC"] as const) {
@@ -981,7 +957,7 @@ for (const name of ["EU", "US", "JP", "FUC"] as const) {
     const found = findWardrobeLook(game);
     assert.notEqual(typeof found, "string", String(found));
     const { hooks, externs } = found as Exclude<typeof found, string>;
-    assert.equal(hooks.length, 9);
+    assert.equal(hooks.length, 8);
     if (HOOKED[name])
       assert.deepEqual(
         hooks.map((h) => h.site),

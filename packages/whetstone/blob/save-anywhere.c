@@ -1,6 +1,6 @@
 /*
- * Save anywhere in the village: "Save game" on the village START menu's
- * third page (menu.c). It closes the menu and runs the game's own save dialog,
+ * Save anywhere in the village: "Save game" on the village START menu
+ * (menu.c). It closes the menu and runs the game's own save dialog,
  * the one the House's bed shows: the save prompt, then the Exit game question
  * the game asks once it's answered, whose Yes leaves the game as the bed's
  * does. See src/patches/save-anywhere.ts, which finds them on each disc.

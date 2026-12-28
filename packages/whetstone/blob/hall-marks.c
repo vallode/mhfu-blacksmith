@@ -99,9 +99,9 @@ static const char *const legend = "\xe2\x97\x8f Hunters inside";
 static const char product[] = RF_ONLINE_PRODUCT;
 
 static const char *const refusal =
-    "This isn't Whetstone's ad hoc server.\nClose the game. In PPSSPP's or the\ngame's Networking set adhoc.vallode.com\nand packet relay to Yes.";
+    "This isn't Whetstone's ad hoc server.\nClose the game. In PPSSPP's or the\ngame's Networking set adhoc.vallode.com\nand packet relay (1.20+) to Yes.";
 static const char *const restart =
-    "PPSSPP is set up for online play, from\nthe next start on. Save, close the\ngame and start it again.";
+    "PPSSPP is set up for online play, from\nthe next start on. Save, close the\ngame and start it again, in PPSSPP\n1.20 or later.";
 __attribute__((weak)) u32 rf_setup_waits(void); /* ppsspp-setup.c's */
 __attribute__((weak)) u32 rf_hall_join(u8 *params, const u8 *entry, u32 room); /* hall-entry.c's, in the town bank */
 __attribute__((weak)) u32 rf_hall_filled(void);                                /* and this */

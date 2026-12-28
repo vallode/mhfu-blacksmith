@@ -510,6 +510,22 @@ and FUC, whose code differs: JP's makes the digits full width):
   `time` again with the quest's clock set to the limit less what's left for
   that call, so the value is in the game's own digits on every disc.
 
+### Goals the screen leaves out
+
+The same blob code shows a monster the quest needs hunted besides, which the
+pact [Added monster](pact-monsters.md) asks for as a second goal, where the
+game's screen has no line for it. The screen lists one kind of goal by the
+quest's type (HUD `+0x584`, set at EU 0x08829674): a delivery its items, an
+elder dragon's quest the dragon (HUD `+0x5E6` bit 1), and a quest to hunt every
+monster its own, one by one (bit 2). On those the goal goes under what's
+listed, with the screen's own "Monsters Hunted:" heading (but on the last,
+which has it already), name and count, so in the game's language. Other hunts
+and slays list both goals themselves. The rest have no list to add to, and are
+never offered the Added monster: the Paw Pass hunts (bit 0, one number), the
+sieges (layouts 3, 4 and 6; no quest on their maps has two large monsters out,
+so there's no room for another) and the Training School's. A goal that isn't needed, as Sinking Feeling's
+Tigrex ([Alternative goals](#alternative-goals)), isn't shown.
+
 ## Skip empty Comrade's items
 
 `rewards.skipEmptyComrade`: after a quest the game shows a Felyne Comrade's

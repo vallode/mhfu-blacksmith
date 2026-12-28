@@ -26,8 +26,12 @@ const CROSS = 0x4000;
 
 const SYSTEM = "ms0:/PSP/SYSTEM/";
 const OWN = `${SYSTEM}WHST00001_ppsspp.ini`;
-const NETWORK =
-  "[Network]\nEnableWlan = True\nproAdhocServer = adhoc.vallode.com\nAdhocServerRelayMode = 1\n\n";
+const OURS_FIRST =
+  "[Network]\nEnableWlan = True\nproAdhocServer = adhoc.vallode.com\nAdhocServerRelayMode = 1\n";
+const KEPT_SECTIONS =
+  "\n[TouchControls.Landscape]\n[TouchControls.Portrait]\n[DisplayLayout.Landscape]\n" +
+  "[DisplayLayout.Portrait]\n[GestureControls.Left]\n[GestureControls.Right]\n\n";
+const NETWORK = OURS_FIRST + KEPT_SECTIONS;
 
 function setup(files: Record<string, string>, hunter = "") {
   const g = bootBlob({
@@ -134,6 +138,7 @@ function setup(files: Record<string, string>, hunter = "") {
 
 const MAIN =
   "\ufeff[General]\r\nPath = [ControlMapping]\r\n[Network]\r\nEnableWlan = False\r\n" +
+  "AdhocServerRelayMode = 0\r\n" +
   "[PostShaderSetting]\r\nCRT1 = 0.5\r\n[PostShaderList]\r\nPostShader1 = CRT\r\n[Theme]\r\nName = A\r\n";
 const SHADERS = "[PostShaderSetting]\r\nCRT1 = 0.5\r\n[PostShaderList]\r\nPostShader1 = CRT\r\n";
 const CONTROLS = "\ufeff[ControlMapping]\r\nUp = 1-51\r\nCross = 1-38";
@@ -169,7 +174,10 @@ test("a long file is copied whole, across the reads", () => {
 
 /** The nickname the disc writes with `nick`, ppsspp.ini's lines, and the hunter's name. */
 const nickname = (nick: string, hunter: string) => {
-  const g = setup({ "ppsspp.ini": `[Network]\r\n[SystemParam]\r\n${nick}` }, hunter);
+  const g = setup(
+    { "ppsspp.ini": `[Network]\r\nAdhocServerRelayMode = 0\r\n[SystemParam]\r\n${nick}` },
+    hunter,
+  );
   g.village();
   const own = g.own()!;
   assert.ok(own.startsWith(NETWORK));
@@ -198,7 +206,7 @@ test("a nickname the player chose stays", () => {
 });
 
 test("no controls.ini and no shaders: only the settings", () => {
-  const g = setup({ "ppsspp.ini": "[General]\r\n" });
+  const g = setup({ "ppsspp.ini": "[General]\r\n[Network]\r\nAdhocServerRelayMode = 0\r\n" });
   g.village();
   assert.equal(g.own(), NETWORK);
 });
@@ -269,6 +277,131 @@ test("nothing is written where all three settings are right: something else is w
     assert.equal(g.state.panel, 0, main);
     assert.equal(g.open.size, 0);
   }
+});
+
+/** What a PPSSPP before 1.20 saves, or what's there until one updated since saves its own. */
+const OLD =
+  "\ufeff[General]\r\nFirstRun = False\r\n[Recent]\r\nFileName0 = a.iso\r\n[CPU]\r\nCPUSpeed = 0\r\n" +
+  "[Graphics]\r\nFrameSkip = 2\r\n[Sound]\r\nEnable = True\r\n[Control]\r\nDPadX = 0.3\r\n" +
+  "[SystemParam]\r\nNickName = PPSSPP\r\nLanguage = 1\r\n[Network]\r\nEnableWlan = False\r\n" +
+  "ForcedFirstConnect = True\r\n[PostShaderList]\r\nPostShader1 = CRT\r\n[Log]\r\nX = 1\r\n" +
+  "[VR]\r\nV = 1\r\n[Achievements]\r\nA = 1\r\n";
+/** An ini as PPSSPP reads it: the first of a section, and of a setting in it, counts. */
+const read = (text: string) => {
+  const sections = new Map<string, Map<string, string>>();
+  let at = new Map<string, string>();
+  for (const line of text.replace("\ufeff", "").split(/\r?\n/)) {
+    const name = /^\[(.*)\]/.exec(line)?.[1];
+    if (name !== undefined) {
+      at = new Map();
+      if (!sections.has(name)) sections.set(name, at);
+    } else if (line.includes(" = ")) {
+      const [key, value] = line.split(" = ") as [string, string];
+      if (!at.has(key)) at.set(key, value);
+    }
+  }
+  return Object.fromEntries([...sections].map(([k, v]) => [k, Object.fromEntries(v)]));
+};
+const EMPTY = {
+  "TouchControls.Landscape": {},
+  "TouchControls.Portrait": {},
+  "DisplayLayout.Landscape": {},
+  "DisplayLayout.Portrait": {},
+  "GestureControls.Left": {},
+  "GestureControls.Right": {},
+};
+const COPIED = {
+  ...EMPTY,
+  Network: {
+    EnableWlan: "True",
+    proAdhocServer: "adhoc.vallode.com",
+    AdhocServerRelayMode: "1",
+    ForcedFirstConnect: "True",
+  },
+  General: { FirstRun: "False" },
+  CPU: { CPUSpeed: "0" },
+  Graphics: { FrameSkip: "2" },
+  Sound: { Enable: "True" },
+  Control: { DPadX: "0.3" },
+  PostShaderList: { PostShader1: "CRT" },
+  VR: { V: "1" },
+  Achievements: { A: "1" },
+};
+
+test("with no relay setting in ppsspp.ini, the player's other settings are copied too", () => {
+  // PPSSPP before 1.20 puts every setting the file leaves out back to its default.
+  for (const [main, hunter, system] of [
+    [OLD, "Hunter", { NickName: "Hunter", Language: "1" }],
+    [OLD, "", { NickName: "PPSSPP", Language: "1" }],
+    [OLD.replace("= PPSSPP", "= Val"), "Hunter", { NickName: "Val", Language: "1" }],
+  ] as const) {
+    const g = setup({ "ppsspp.ini": main, "controls.ini": CONTROLS }, hunter);
+    g.village();
+    assert.match(g.offer()!, /start\nit again/, "a PPSSPP updated since can go online");
+    assert.match(g.draw(), /PPSSPP 1\.20 or later/);
+    assert.deepEqual(read(g.own()!), {
+      ...COPIED,
+      SystemParam: system,
+      ControlMapping: { Up: "1-51", Cross: "1-38" },
+    });
+    for (const key of ["EnableWlan", "NickName"])
+      assert.equal(g.own()!.split(`${key} =`).length, 2, `${key} is there once`);
+    assert.equal(g.open.size, 0);
+  }
+});
+
+test("with the relay setting there, only ours: the rest stays the player's in PPSSPP", () => {
+  const g = setup({ "ppsspp.ini": OLD.replace("ForcedFirst", "AdhocServerRelayMode = 0\r\nX") });
+  g.village();
+  assert.equal(g.own(), `${NETWORK}[PostShaderList]\r\nPostShader1 = CRT\r\n`);
+});
+
+test("PPSSPP before 1.20 used for the first time: its settings are copied once they're saved", () => {
+  const g = setup({});
+  g.village();
+  assert.equal(g.own(), NETWORK);
+  g.put("ppsspp.ini", OLD);
+  g.village();
+  assert.equal(read(g.own()!).Graphics!.FrameSkip, "2");
+});
+
+test("a file in use that the player added to is left alone", () => {
+  const added = "[Graphics]\nInternalResolution = 4\n";
+  for (const main of [OLD, MAIN]) {
+    for (const before of [`${OURS_FIRST}\n`, NETWORK]) {
+      const g = setup({ "ppsspp.ini": main, "WHST00001_ppsspp.ini": before + added });
+      g.state.network = true;
+      g.village();
+      g.offer();
+      assert.equal(g.own(), before + added);
+    }
+  }
+});
+
+test("an old ppsspp.ini beside a file PPSSPP has written: that's left alone", () => {
+  const theirs = "\ufeff[Network]\nEnableWlan = True\n";
+  const g = setup({ "ppsspp.ini": OLD, "WHST00001_ppsspp.ini": theirs });
+  g.village();
+  assert.equal(g.own(), theirs);
+});
+
+test("PPSSPP updated, and its settings saved since: the copies go", () => {
+  const g = setup({ "ppsspp.ini": OLD });
+  g.offer();
+  g.put("ppsspp.ini", MAIN);
+  g.village();
+  assert.equal(g.own(), NETWORK + SHADERS);
+});
+
+test("copying a thousand lines is done within a frame", () => {
+  const long = Array.from({ length: 1100 }, (_, k) => `SomeSetting${k} = ${k}\r\n`).join("");
+  const g = setup({ "ppsspp.ini": OLD + long, "controls.ini": CONTROLS });
+  g.offer();
+  assert.ok(g.own());
+  g.state.reads = 0;
+  const steps = g.villageSteps();
+  assert.ok(steps < 7_400_000, `${steps} instructions`);
+  assert.ok(g.state.reads < 60, `${g.state.reads} reads`);
 });
 
 test("they're written where any one of them isn't", () => {

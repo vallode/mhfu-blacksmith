@@ -4,7 +4,7 @@
  * throws `Stuck` naming it when it doesn't come, so a script fails at the step
  * that went wrong.
  */
-import { AT } from "../layout.js";
+import { AT, GAME } from "../layout.js";
 import type { Button, Psp } from "../psp.js";
 import { isPointer } from "../world.js";
 import { type Clock, TICK } from "./clock.js";
@@ -27,7 +27,7 @@ const YAWS = [0x1f4, 0x320];
 /** The village's door to the hall, the hall's Item Box and its desks. */
 const HALL_DOOR = { x: 9126, y: -700, z: 9130 };
 const ITEM_BOX = { x: 5150, y: 5, z: 4620 };
-/** The Low and High Rank desks; the hall opens at the level last looked at. */
+/** The Low Rank desk. */
 const DESK = { x: 4110, y: 4, z: 5555, facing: 270 };
 const BOARD = { x: 4546, y: 0, z: 4600, facing: 180 };
 const GATE = { x: 5380, y: 5, z: 4520 };
@@ -41,6 +41,12 @@ const NOWHERE = 0xffff;
 const WALKING = 0;
 const AT_BOARD = 1;
 const AT_DESK = 2;
+/**
+ * The row the desk's list is on: from 0 at 1★ to 4 at 5★, Urgent Quest and
+ * Event Quest. It has them all from the start, greyed until they're reached.
+ */
+const DESK_LEVEL = 0x9ebe;
+const EVENT_QUEST = 6;
 const HALL_LIST = 38;
 const AT_SMITHY = 11;
 /** The smithy's object in it (blob/game.h): its step, its menus' rows, and its viewer's state. */
@@ -77,13 +83,20 @@ const VOTE_LEFT = 6;
 /** The cutscene playing, in the quest's cutscene object; 0 for none. */
 const CUTSCENE_PLAYING = 0x88;
 
-/** Where a quest is in the desk's lists, by presses from where they open. */
-export interface Posted {
-  up?: number;
-  left?: number;
-  /** The first Event Quest. */
-  event?: boolean;
-}
+/**
+ * Where a quest is in the desk's lists: its level, named as the desk opens at
+ * the one the save last looked at, and the presses left from that level's
+ * first quest (0), round to its last. Or the first Event Quest.
+ */
+export type Posted = { stars: number; left?: number } | { event: true };
+
+/**
+ * The hunt posted when a test names none: Tigrex on EU, and on FUComplete's
+ * save, which JP borrows and which has no 5★ yet, 3★'s last. Not a level's
+ * first by itself: most start with a gathering run, which has no pacts and is
+ * cleared, two minutes later, when its time runs out.
+ */
+const HUNT: Posted = GAME === "eu" ? { stars: 5 } : { stars: 3, left: 1 };
 
 /** A pact card, as a game has it. */
 export interface Pact {
@@ -600,18 +613,25 @@ export class Member {
   }
 
   /**
-   * Posts a quest for four hunters: the first of the level the desk opens at,
-   * or the one `up` levels above it in the list and `left` along from its first; or the first Event Quest.
+   * Posts a quest for four hunters: `HUNT`, the one given, or the first Event Quest.
    */
-  async postQuest({ up = 0, left = 0, event = false }: Posted = {}): Promise<void> {
+  async postQuest(quest: Posted = HUNT): Promise<void> {
+    const event = "event" in quest;
+    const row = event ? EVENT_QUEST : quest.stars - 1;
+    const left = event ? 0 : (quest.left ?? 0);
     await this.stand(DESK);
     await this.pressUntil("cross", "quest desk", async () => (await this.town()) === AT_DESK);
     await this.wait(1.5);
     // Welcome, level, "Here are", quest, fee, recruit: then the recruiting page's Confirm.
     await this.press("cross", 1.5);
-    for (let k = 0; k < up; k++) await this.press("up", 0.5);
-    // Event Quest is two rows under the save's level, and the board reads the save before it lists them.
-    for (let k = 0; event && k < 2; k++) await this.press("down", 0.5);
+    await this.steer(
+      "the desk's level",
+      row,
+      () => this.town(DESK_LEVEL),
+      (from) => (from < row ? "down" : "up"),
+    );
+    await this.wait(0.5);
+    // The board reads the save before it lists Event Quests.
     await this.press("cross", event ? 5 : 1.5);
     await this.press("cross", 1.5);
     for (let k = 0; k < left; k++) await this.press("left", 0.5);

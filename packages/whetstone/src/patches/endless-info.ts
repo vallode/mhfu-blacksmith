@@ -22,7 +22,7 @@ import type { LoaderCall } from "../mods.js";
 import { jumpTarget, maskImmediates, type Segment, segmentWords, JR_RA } from "./mips.js";
 
 /** EU 0x0884A1B8: from `goal_id` to the `count` call and its delay slot. */
-const GOAL_SIGNATURE = [
+export const GOAL_SIGNATURE = [
   0x3c0208a6, 0x8c442c7c, 0x0e21cb71, 0x02402821, 0x3055ffff, 0x3c0209a4, 0x8c444c5c, 0x3c02089b,
   0x0e698c66, 0x94455592, 0x32a3ffff, 0x0040a821, 0x3c02089b, 0x00031840, 0x2442c710, 0x00431021,
   0x94450000, 0x3c02089d, 0x0e214547, 0x8c44c438, 0x00404021, 0x3c0208a6, 0x8c4431a8, 0x02a03821,
@@ -41,15 +41,22 @@ const LOAD_TO_CALL = 4;
 
 const isJal = (w: number) => w >>> 26 === 0x03;
 
-export function findQuestInfo(eboot: Buffer, segment: Segment): LoaderCall[] | string {
+/** Where the goal line's code starts (`GOAL_SIGNATURE`); null where it isn't there once. */
+export function findGoalLine(eboot: Buffer, segment: Segment): number | null {
   const at = segmentWords(eboot, segment);
   const end = segment.vaddr + segment.size;
   const hits: number[] = [];
   for (let pc = segment.vaddr; pc + GOAL_SIGNATURE.length * 4 <= end; pc += 4) {
     if (GOAL_SIGNATURE.every((w, k) => maskImmediates(at(pc + k * 4)) === w)) hits.push(pc);
   }
-  if (hits.length !== 1) return "this EBOOT's quest info goal line doesn't match";
-  const goal = hits[0]!;
+  return hits.length === 1 ? hits[0]! : null;
+}
+
+export function findQuestInfo(eboot: Buffer, segment: Segment): LoaderCall[] | string {
+  const at = segmentWords(eboot, segment);
+  const end = segment.vaddr + segment.size;
+  const goal = findGoalLine(eboot, segment);
+  if (goal === null) return "this EBOOT's quest info goal line doesn't match";
   const call = (pc: number, site: string): LoaderCall => ({
     call: pc,
     target: jumpTarget(at(pc), pc),

@@ -1,6 +1,7 @@
 // Village ghosts' Online (blob/village-ghosts.c): a failure to get online
 // tries again by itself, waiting longer each time; only REFUSED waits for the
 // player. And what it says of the hunter once it is: its gesture.
+import { KEPT } from "./game.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bootGhosts } from "./ghosts-boot.js";
@@ -229,6 +230,12 @@ function ghosts() {
     dialogInits,
     server,
     fail: () => cpu.setU8(link, NET_PHASE_DOWN),
+    /** PPSSPP's networking is on, and ppsspp-setup.c has written its settings for the next start. */
+    settingsWait: () => {
+      cpu.native.set(ext("rf_setup_wlan"), () => 1);
+      cpu.native.set(symbol("rf_town_ready"), () => 1);
+      cpu.setU32(KEPT, 1);
+    },
     net,
     frames,
     untilBegin,
@@ -309,7 +316,17 @@ test("a failure keeps Online on and tries again, waiting twice as long each time
   assert.equal(g.want(), 1);
   assert.deepEqual(g.row(), { on: true, value: "RETRYING" });
   fits(g.help());
-  assert.match(g.help(), /game\nclosed[^]*packet relay Yes/);
+  assert.match(g.help(), /game\nclosed[^]*packet relay \(1\.20\+\) Yes/);
+});
+
+test("a failure with PPSSPP's settings written for the next start says to restart, not RETRYING", () => {
+  const g = ghosts();
+  g.set(1);
+  g.untilBegin();
+  g.untilBegin();
+  assert.deepEqual(g.row(), { on: true, value: "RETRYING" });
+  g.settingsWait();
+  assert.deepEqual(g.row(), { on: true, value: "RESTART" });
 });
 
 test("the server back, it's on; a failure after that waits the first wait again", () => {
@@ -343,7 +360,7 @@ test("another ad hoc server (no beacon) is REFUSED, and waits for the player", (
   assert.equal(g.net(), NET_OFF);
   assert.deepEqual(g.row(), { on: true, value: "REFUSED" });
   fits(g.help());
-  assert.match(g.help(), /Close\nthe game[^]*packet relay to Yes/);
+  assert.match(g.help(), /Close\nthe game[^]*packet relay \(1\.20\+\) Yes/);
   assert.equal(g.untilBegin(4 * RETRY_MOST), Infinity, "never tries again by itself");
 });
 

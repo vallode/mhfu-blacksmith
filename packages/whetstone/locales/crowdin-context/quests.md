@@ -9,11 +9,11 @@ Strict PSP HUD rules (enforced automatically on every PR):
 
 ## Object limits in this file
 
-- **`bestiary.o`** (37 strings): Bestiary label (max 45 cols, 1 line). · Bestiary label (max 29 cols, 1 line). · Bestiary label (max 24 cols, 1 line). · Bestiary page tab title (max 14 cols, 1 line).
-- **`endless.o`** (9 strings): Single-line UI text in endless.o (max 15 cols, 1 line). · In-game help bar / confirmation prompt (max 32 cols × 3 lines). · Single-line UI text in endless.o (max 19 cols, 1 line). · In-game help bar / confirmation prompt (max 32 cols × 4 lines).
+- **`bestiary.o`** (37 strings): Bestiary label (max 45 cols, 1 line). · Bestiary label (max 29 cols, 1 line). · Bestiary label (max 24 cols, 1 line). · Bestiary page tab title (max 14 cols, 1 line). · Bestiary label (max 37 cols, 1 line).
+- **`endless.o`** (9 strings): Single-line UI text in endless.o (max 15 cols, 1 line). · In-game help bar / confirmation prompt (max 32 cols × 3 lines). · Single-line UI text in endless.o (max 19 cols, 1 line). · In-game help bar / confirmation prompt (max 32 cols × 4 lines). · Single-line UI text in endless.o (max 50 cols, 1 line).
 - **`hunt-share.o`** (4 strings): START → Whetstone setting label (NAME_ROOM=24: max 20 cols, 23 UTF-8 bytes). · START → Whetstone help box (max 28 cols × 6 lines). · Whetstone setting value between ◀ ▶ arrows (max 9 cols, 1 line).
-- **`hunt-stats.o`** (86 strings): Single-line UI text in hunt-stats.o (max 16 cols, 1 line). · Single-line UI text in hunt-stats.o (max 15 cols, 1 line). · Single-line UI text in hunt-stats.o (max 11 cols, 1 line). · Single-line UI text in hunt-stats.o (max 12 cols, 1 line).
-- **`item-list.o`** (33 strings): Single-line UI text in item-list.o (max 45 cols, 1 line). · Single-line UI text in item-list.o (max 15 cols, 1 line). · Single-line UI text in item-list.o (max 14 cols, 1 line). · Single-line UI text in item-list.o (max 10 cols, 1 line).
+- **`hunt-stats.o`** (86 strings): Single-line UI text in hunt-stats.o (max 16 cols, 1 line). · Single-line UI text in hunt-stats.o (max 15 cols, 1 line). · Single-line UI text in hunt-stats.o (max 11 cols, 1 line). · Single-line UI text in hunt-stats.o (max 12 cols, 1 line). · Single-line UI text in hunt-stats.o (max 13 cols, 1 line).
+- **`item-list.o`** (33 strings): Single-line UI text in item-list.o (max 45 cols, 1 line). · Single-line UI text in item-list.o (max 15 cols, 1 line). · Single-line UI text in item-list.o (max 14 cols, 1 line). · Single-line UI text in item-list.o (max 10 cols, 1 line). · Single-line UI text in item-list.o (max 12 cols, 1 line).
 - **`quest-end.o`** (7 strings): Single-line UI text in quest-end.o (max 18 cols, 1 line). · Single-line UI text in quest-end.o (max 15 cols, 1 line). · In-game help bar / confirmation prompt (max 32 cols × 3 lines).
 - **`quest-time.o`** (1 strings): Single-line UI text in quest-time.o (max 16 cols, 1 line).
 - **`reward-colors.o`** (6 strings): Single-line UI text in reward-colors.o (max 18 cols, 1 line). · Single-line UI text in reward-colors.o (max 20 cols, 1 line). · Single-line UI text in reward-colors.o (max 17 cols, 1 line).

@@ -1,6 +1,6 @@
 /**
  * Wishlist (`smithy.wishlist`): Smithy START pinning, wishlist-first list
- * sorting, Smithy 4th bar + START menu Page 3 full UI (Items & Materials tabs),
+ * sorting, Smithy 4th bar + START menu full UI (Items & Materials tabs),
  * Weapon Tree SELECT wishlist filter & auto-clear, mid-hunt pickup toast, and
  * Quest Reward screen gold star pips.
  */

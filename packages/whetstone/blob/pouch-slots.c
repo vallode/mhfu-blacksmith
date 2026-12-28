@@ -525,6 +525,18 @@ static void frame(u8 *hud) {
   else rf_pouch_keep();
 }
 
+/*
+ * A count of the pouch, for runtime.c ahead of hook 8's callbacks: every slot's in town, and the
+ * game's own with 24 slots or in a quest. Whether the call was one.
+ */
+int rf_pouch_counted(struct rf_menu *m) {
+  if (m->game != rf_pouch_count) return 0;
+  if (!save_at || slots() == POUCH_SLOTS || quest_in()) return 1;
+  m->result = (s32)total(m->args[1] & 0xffff);
+  m->handled = 1;
+  return 1;
+}
+
 /* The pouch list's page header: notes its page, and counts the window's in. */
 static void header(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
@@ -532,12 +544,6 @@ static void header(u8 *arg) {
     in_menu = 1;
   }
   if (m->handled) return;
-  if (m->game == rf_pouch_count) {
-    if (slots() == POUCH_SLOTS || quest_in()) return;
-    m->result = (s32)total(m->args[1] & 0xffff);
-    m->handled = 1;
-    return;
-  }
   if (m->game == rf_pouch_spend) {
     if (slots() == POUCH_SLOTS || quest_in()) return;
     m->args[2] = spend(m->args[1] & 0xffff, (u32)(s16)m->args[2]);

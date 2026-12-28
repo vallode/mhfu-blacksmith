@@ -65,6 +65,8 @@ export interface LoaderPlan {
   hookSites: HookSites | PadSites | string;
   pause: PauseSites | string;
   isOn(feature: LoaderFeature): boolean;
+  /** Called as each feature is looked for, for `ModsOptions.progress`. */
+  reached(): void;
   prepared: Set<LoaderFeature>;
   standaloneParts: Map<LoaderFeature, LoaderPart>;
   fixedParts: Map<LoaderFeature, LoaderPart>;

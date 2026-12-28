@@ -41,7 +41,7 @@ extern const u8 rf_box_back[];
  */
 extern const u8 rf_box_exit[];
 extern const u8 rf_item_name[];      /* name(save, item): its name, in the game's text */
-extern const u8 rf_item_limits[];    /* item 0's stack limit, then every ITEM_ROW bytes */
+extern const u8 rf_item_limits[];    /* item 0's stack limit, then every ITEM_RECORD bytes */
 /*
  * An item's icon, as the game's icon(hud, item, x, y, w, h, 0) draws it
  * but without its check of whether the item can be used, which reads quest
@@ -59,8 +59,6 @@ extern const u8 rf_sprite_draw[];
 /* The HUD's help bar under the box (bit 2), which the game shows for an open row. */
 #define HELP_BAR 4
 
-#define ITEM_ROW 24
-#define ITEM_IDS 1280 /* the item table's 1261 IDs, rounded up */
 /* From the stack limit in an item's row: its icon's shape and colour. */
 #define ITEM_SHAPE 2
 #define ITEM_COLOUR 3
@@ -117,7 +115,7 @@ static void set_slots(u32 set, u16 *items, u8 *amounts) {
   }
 }
 
-static u32 limit(u32 item) { return item < ITEM_IDS ? rf_item_limits[item * ITEM_ROW] : 0; }
+static u32 limit(u32 item) { return item < ITEM_IDS ? rf_item_limits[item * ITEM_RECORD] : 0; }
 
 static u32 count(u32 set) {
   u32 n = 0;
@@ -640,7 +638,7 @@ static const char *cut(const char *s, u32 columns) {
 
 static void icon(u8 *hud, u32 item, u32 x, u32 y) {
   if (item >= ITEM_IDS) return;
-  const u8 *row = &rf_item_limits[item * ITEM_ROW];
+  const u8 *row = &rf_item_limits[item * ITEM_RECORD];
   if (row[ITEM_SHAPE] == NO_ICON) return;
   const u32 sprite = ((u32(*)(u8 *, u32, u32))rf_item_sprite)(hud, row[ITEM_SHAPE], 1) & 0xffff;
   const u8 *c = &rf_item_colours[row[ITEM_COLOUR] * 4];

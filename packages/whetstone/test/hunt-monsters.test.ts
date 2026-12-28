@@ -404,6 +404,14 @@ test("rocks to break (em 29) never move and are left alone, a monster beside the
   assert.match(check.look(world(421, [rocks, garbled, stuck]))!, /em 15 .*stuck/);
 });
 
+test("the Veggie Elder and the miner Wyverian stand still and are left alone", () => {
+  const check = monsters();
+  const elder = unit({ kind: 10, maxHealth: 10000, health: 10000 });
+  const miner = unit({ kind: 74, maxHealth: 3000, health: 3000, address: 0x09002000 });
+  for (let i = 0; i <= 300; i++)
+    assert.equal(check.look(world(i, [elder, miner])), null, `at ${i}`);
+});
+
 test("a Basarios disguised as a rock isn't stuck, and its time starts once it wakes", () => {
   const check = monsters();
   const hidden = unit({ kind: 22, action: 22, step: 1 });

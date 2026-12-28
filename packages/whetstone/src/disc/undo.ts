@@ -83,6 +83,9 @@ export class UndoError extends Error {
   override name = "UndoError";
 }
 
+/** The record is in a format from a Whetstone newer than this one. */
+export class NewerUndoError extends UndoError {}
+
 /** Which Whetstone made a disc, from its undo record. */
 export interface UndoMeta {
   version: string;
@@ -164,9 +167,10 @@ export function decodeUndo(bytes: Buffer): UndoRecord {
     throw new UndoError("not a Whetstone undo record");
   }
   const format = bytes.readUInt32LE(0x08);
-  if (format < 1 || format > FORMAT) {
-    throw new UndoError(`undo record format ${format} is newer than this Whetstone reads`);
+  if (format > FORMAT) {
+    throw new NewerUndoError(`undo record format ${format} is newer than this Whetstone reads`);
   }
+  if (format < 1) throw new UndoError("not a Whetstone undo record");
   if (fnv1a(bytes.subarray(HEADER_SIZE)) !== bytes.readUInt32LE(0x18)) {
     throw new UndoError("the undo record is damaged");
   }
@@ -386,6 +390,11 @@ export class RestoredSource implements RandomAccessSource {
       data.copy(out, part.offset - offset);
     }
     return out;
+  }
+
+  /** Whether the patched disc has DATA.BIN stored plain, off the cipher the original has it on. */
+  get storedPlain(): boolean {
+    return this.encrypted !== null;
   }
 
   /**

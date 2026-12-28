@@ -26,6 +26,7 @@
 #include "away.h"
 #include "net.h"
 #include "rf-util.h"
+#include "text-now.h"
 #include "who.h"
 
 /* Found per disc. */
@@ -140,7 +141,8 @@ static void letter(u32 hud, s32 x, s32 y, s32 size, u32 grey) {
   rf_call9(rf_fill, hud, (u32)x, (u32)(y + size - 1), (u32)size, 1, grey, grey, grey, 0xff);
 }
 
-void rf_away_mark(const u8 *printer, s32 x, s32 y, u32 glyph_w) {
+void rf_away_mark(u8 *printer, s32 x, s32 y, u32 glyph_w) {
+  rf_text_now(printer); /* over the names of the hunters behind */
   /* The fill reads nothing of its HUD but the layer byte (test/hunter-marks.test.ts checks each disc's). */
   static u8 layer;
   layer = (u8)(HUD_LAYER_FIRST + printer[PRINTER_LAYER]);

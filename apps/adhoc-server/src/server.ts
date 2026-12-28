@@ -75,6 +75,7 @@ import {
   averagePing,
   handlePing,
   PING_PATH,
+  publicPing,
   readTcpInfo,
   summarise,
   type PingParts,
@@ -582,7 +583,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
   const socketOf = new Map<Link, net.Socket>();
   let sweepTimer: ReturnType<typeof setInterval> | undefined;
   let latencyTimer: ReturnType<typeof setInterval> | undefined;
-  /** The players' average round trip as last read, for the dashboard, and when that reading started. */
+  /** The players' average round trip as last read, for the dashboard and /status, and when that reading started. */
   let average: ReturnType<typeof averagePing>;
   let pingAt = -Infinity;
   /** Why this end closed a socket itself, for the log. */
@@ -650,9 +651,10 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     average = averagePing(playerPeers(), info);
   };
   /**
-   * The average ping for a sample at `at`, read again when it's due: at once
-   * when the first hunter logs in or this process takes over. After that the
-   * latency log's readings do, where there is one.
+   * The average ping of this server's players for a sample or /status at
+   * `at`, read again when it's due: at once when the first hunter logs in or
+   * this process takes over. After that the latency log's readings do, where
+   * there is one.
    */
   const pingNow = (at: number, hunters: number): typeof average => {
     if (!hunters) {
@@ -988,7 +990,11 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
           return;
         }
         res.setHeader("Content-Type", "application/json");
-        res.end(JSON.stringify(hub.counts()));
+        const own = pingNow(Date.now(), hub.counts(true).hunters);
+        const others = servers?.pings(peers!.stats()) ?? [];
+        const counts = hub.counts();
+        const pingMs = publicPing([...(own ? [own] : []), ...others], counts.hunters);
+        res.end(JSON.stringify({ ...counts, pingMs }));
       }),
     );
     status.maxConnections = 64;

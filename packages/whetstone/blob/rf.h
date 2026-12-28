@@ -313,6 +313,8 @@ struct rf_save_data {
   /* Second Comrade (two-comrades.c): the second one's coloration in words, and its number */
   u8 comrade_color_id;
   u8 comrade_color[20];
+  /* Climb by running (auto-climb.c): off 0, dash 1 or run and dash 2, + 1; 0 for the disc's default */
+  u8 auto_climb;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /* The Request Board's postings (requests.h names the values). */
@@ -480,6 +482,7 @@ RF_SAVE_AT(wall_transparency, 3748);
 RF_SAVE_AT(village_hunters, 3749);
 RF_SAVE_AT(comrade_color_id, 3750);
 RF_SAVE_AT(comrade_color, 3751);
+RF_SAVE_AT(auto_climb, 3771);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \
@@ -1194,9 +1197,10 @@ struct rf_setting {
 void rf_add_setting(const struct rf_setting *setting);
 
 /*
- * An entry on the third page of a START menu (menu.c): the quest's has up to
- * 6, the village's up to 7. Choosing it closes the menu and calls `run`.
- * `help` is two lines of up to 38 columns, split by '\n', in the menu's help
+ * An entry added to a START menu (menu.c), under the game's on the first page
+ * while it has room (4 in the quest's, 5 in the village's), then on the
+ * second; up to 8 a menu. Choosing it closes the menu and calls `run`.
+ * `help` is two lines of up to 34 columns, split by '\n', in the menu's help
  * bar while the cursor's on it. A feature adds its entries from its init;
  * menu.c is only linked in when a disc has the menu hook, so call it through
  * a weak declaration and check it. `menu` is RF_MENU_QUEST or RF_MENU_VILLAGE.

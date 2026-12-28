@@ -52,7 +52,7 @@ import { parseQuest } from "mhfu-extract/src/quests/parser.js";
 import type { Edits } from "../edits.js";
 import type { GameData, LoadedOverlay } from "../game/load.js";
 import { overlayOf } from "../game/monster-families.js";
-import { GREAT_THUNDERBUG, KING_SHAKALAKA, VESPOID_QUEEN } from "../game/species.js";
+import { isLargeSpecies, KING_SHAKALAKA, VESPOID_QUEEN } from "../game/species.js";
 import { START_POSITION_OFFSET, START_STAGE_OFFSET } from "../game/spawns.js";
 import { questTier } from "../game/tiers.js";
 import type { LoaderCall } from "../mods.js";
@@ -311,7 +311,7 @@ export function addedTables(
     em > 0 &&
     em < SPECIES &&
     !SIEGE.has(em) &&
-    em !== GREAT_THUNDERBUG &&
+    isLargeSpecies(em, setOf(em)) &&
     setOf(em) === LARGE_SET &&
     sizes[em]!.model !== UNKNOWN &&
     sizes[em]!.sound !== UNKNOWN;

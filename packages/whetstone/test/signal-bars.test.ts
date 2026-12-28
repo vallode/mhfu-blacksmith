@@ -34,6 +34,8 @@ const EXTERNS = {
 };
 /** Hunter marks' own, for the two together. */
 const MARKS_EXTERNS = {
+  rf_printer: 0x08a7f000,
+  rf_text_draw: 0x08a7f040,
   rf_marks_cap: CAP,
   rf_marks_site: FIRST_CALL_SITE + 1,
   rf_marks_plate_site: FIRST_CALL_SITE,
@@ -74,6 +76,17 @@ function pingsAnswer(
     Buffer.from(mac).copy(out, 16 + k * 8);
     out.writeUInt16LE(ms, 16 + k * 8 + 6);
   });
+  return out;
+}
+
+/** MARKS: one hunter's mark. */
+function marksAnswer(mac: number[], mark: number) {
+  const out = Buffer.alloc(8 + 4 + 8);
+  out.writeUInt32LE(LNK1, 0);
+  out[4] = 12;
+  out[8] = 1;
+  Buffer.from(mac).copy(out, 12);
+  out[18] = mark;
   return out;
 }
 
@@ -412,33 +425,49 @@ test("offline there's no socket and no bars; going offline closes it, and a fail
   assert.deepEqual(b.sockets(), { opened: 2, deleted: 2 });
 });
 
-test("with Hunter marks taking the plate's call too, the bars win, and a mark shows only without them", () => {
+test("with Hunter marks taking the plate's call too, a mark shows only with the bars switched off", () => {
   const b = signalBlob({ marks: true });
   b.frames(1);
   assert.equal(b.marksSent[0]?.[4], 11, "Hunter marks asks on the same socket");
   assert.deepEqual(b.sockets(), { opened: 1, deleted: 0 }, "one socket for both");
   b.answer(pingsAnswer(b.lastPing().stamp, [[THEIR_MAC, 60]]));
   // MARKS: the member has mark 1.
-  const marks = Buffer.alloc(8 + 4 + 8);
-  marks.writeUInt32LE(LNK1, 0);
-  marks[4] = 12;
-  marks[8] = 1;
-  Buffer.from(THEIR_MAC).copy(marks, 12);
-  marks[18] = 1;
-  b.answer(marks);
+  b.answer(marksAnswer(THEIR_MAC, 1));
   b.frames(1);
   const p = b.plate(1);
   assert.equal(p.icon, false);
   assert.equal(p.others, 0, "no mark under or over the bars");
   assert.deepEqual(p.bars?.lit, [GREEN, GREEN, GREEN]);
-  // The next answer leaves the member out (an older Whetstone): its mark is drawn.
+  // The next answer leaves the member out (an older Whetstone): the weapon icon, not its mark.
   b.frames(29);
   b.answer(pingsAnswer(b.lastPing().stamp, []));
   b.frames(1);
   const unlisted = b.plate(1);
   assert.equal(unlisted.bars, undefined);
-  assert.equal(unlisted.icon, false, "the mark in the icon's place");
-  assert.ok(unlisted.others > 0, "the mark drawn");
+  assert.equal(unlisted.icon, true, "the weapon icon");
+  assert.equal(unlisted.others, 0, "no mark among the others' bars");
+  b.choose(1);
+  const off = b.plate(1);
+  assert.equal(off.bars, undefined);
+  assert.equal(off.icon, false, "the mark in the icon's place");
+  assert.ok(off.others > 0, "the mark drawn");
+});
+
+test("a mark on a plate goes by the disc's choice of bars until the START menu has one", () => {
+  for (const [options, marked] of [
+    [{ mode: 1 }, true],
+    [{ mode: 2 }, false],
+    [{ mode: 1, chosen: 2 }, false],
+    [{ mode: 2, chosen: 1 }, true],
+  ] as const) {
+    const b = signalBlob({ marks: true, ...options });
+    b.frames(1);
+    b.answer(marksAnswer(THEIR_MAC, 1));
+    b.frames(1);
+    const p = b.plate(1); // not listed: no bars either way
+    assert.equal(p.others > 0, marked, JSON.stringify(options));
+    assert.equal(p.icon, !marked, "or the weapon icon");
+  }
 });
 
 test("an answer is taken only while a PING is unanswered", () => {
@@ -457,46 +486,45 @@ test("an answer is taken only while a PING is unanswered", () => {
   assert.equal(b.lastPing().ms, 40, "the next PING tells the first answer's");
 });
 
-test("switched off in game, or off on the disc until chosen, it sends nothing and draws no bars", () => {
+test("switched off in game, or off on the disc until chosen, it draws no bars but still tells its round trip", () => {
   for (const options of [{ chosen: 1 }, { mode: 1 }, { mode: 2, chosen: 1 }]) {
     const b = signalBlob(options);
-    b.frames(60);
-    assert.deepEqual(
-      b.sockets(),
-      { opened: 1, deleted: 0 },
-      "the shared socket, open for the others",
-    );
-    assert.equal(b.sent.length, 0, JSON.stringify(options));
-    assert.equal(b.plate(0).bars, undefined);
+    b.frames(1);
+    b.tick(40);
+    b.answer(pingsAnswer(b.lastPing().stamp, [[THEIR_MAC, 60]]));
+    b.frames(30);
+    assert.equal(b.sent.length, 2, JSON.stringify(options));
+    assert.equal(b.lastPing().ms, 40, "for the others' screens");
+    for (const n of [0, 1]) {
+      assert.equal(b.plate(n).bars, undefined);
+      assert.equal(b.plate(n).icon, true, "the weapon icon");
+    }
   }
 });
 
 test("the START menu's choice wins over the disc's, either way", () => {
   const on = signalBlob({ mode: 1, chosen: 2 });
   on.frames(30);
-  assert.equal(on.sent.length, 1);
   assert.notEqual(on.plate(0).bars, undefined);
   const off = signalBlob({ mode: 2, chosen: 1 });
   off.frames(30);
-  assert.equal(off.sent.length, 0);
+  assert.equal(off.plate(0).bars, undefined);
 });
 
-test("turned off while online, it stops its PINGs and the plate has no bars; on again, it PINGs at once", () => {
+test("turned off while online, the plates have no bars but its PINGs go on; on again, the bars are there at once", () => {
   const b = signalBlob();
   b.frames(30);
   const sent = b.sent.length;
   b.choose(1);
   b.frames(90);
-  assert.equal(b.sent.length, sent, "no PING while off");
-  assert.deepEqual(
-    b.sockets(),
-    { opened: 1, deleted: 0 },
-    "the shared socket stays open for the others",
-  );
-  assert.equal(b.plate(0).bars, undefined);
-  b.choose(2);
+  assert.equal(b.sent.length, sent + 3, "a PING a second while off");
+  b.answer(pingsAnswer(b.lastPing().stamp, [[THEIR_MAC, 60]]));
   b.frames(1);
-  assert.equal(b.sent.length, sent + 1, "a PING at once");
+  assert.equal(b.plate(0).bars, undefined);
+  assert.equal(b.plate(1).bars, undefined);
+  b.choose(2);
+  assert.deepEqual(b.plate(0).bars?.lit, [GREEN, GREEN, GREEN]);
+  assert.deepEqual(b.plate(1).bars?.lit, [GREEN, GREEN, GREEN]);
 });
 
 test("it adds one setting, OFF and ON on the Online tab, that reads and writes its save byte", () => {

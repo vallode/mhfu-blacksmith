@@ -22,7 +22,18 @@ test("runWhetstone leaves the disc alone, returns the finished image and logs wh
     "camera.fov": "wide",
   });
   const lines: string[] = [];
-  const result = await runWhetstone(memorySource(disc), settings, {}, (line) => lines.push(line));
+  const progress: number[] = [];
+  const result = await runWhetstone(
+    memorySource(disc),
+    settings,
+    {},
+    (line) => lines.push(line),
+    (done) => progress.push(done),
+  );
+  // Loaded, mods in, written and finished, and the features looked for in between.
+  assert.ok(progress.length > 4, `told ${progress.length} times`);
+  assert.equal(progress.at(-1), 1, "nothing left to take off its cipher");
+  assert.ok(progress.every((done, k) => done > (progress[k - 1] ?? 0)));
   assert.ok(disc.equals(original), "the input is never written to");
   assert.ok(lines.some((line) => /Read-back check passed/.test(line)));
   assert.match(result.report, /^Whetstone log/);

@@ -102,18 +102,26 @@ the village, if the game has no settings of its own in PPSSPP and `ppsspp.ini`
 lacks any of the three, it writes them to `ms0:/PSP/SYSTEM/WHST00001_ppsspp.ini`, PPSSPP's
 settings for this game alone, without asking. PPSSPP reads that as the game
 next starts, so from then on Online works by itself. Turned on before that
-start, with PPSSPP's networking off, on another server (REFUSED) or with no
-relay (NO RELAY), Online opens a window that says to start the game again, and
+start, with PPSSPP's networking off, on another server (REFUSED), with no
+relay (NO RELAY) or with no connection (RETRYING), Online opens a window that says to start the game again, and
 the row says RESTART until then. The Online Gathering Hall's refusal and
 Link to Discord say so too. If the settings couldn't be written, turning
 Online on tries again, and the window says how to set them by hand.
 Networking is read from the PSP's wireless switch, which PPSSPP answers with
-its setting. A server that's down isn't a missing setting: that stays RETRYING.
+its setting. A server that's down isn't a missing setting: with no restart due, that stays
+RETRYING.
 
 - PPSSPP takes a game's buttons and post-processing shaders from its own file
   alone once it has one, defaults and none if they aren't in it. So the disc
   copies `[ControlMapping]` from `controls.ini`, and `[PostShaderSetting]` and
   `[PostShaderList]` from `ppsspp.ini`.
+- The on-screen buttons' places and the custom buttons go to their defaults if
+  the file has no section for them, though a setting missing from a section
+  stays the player's (`ConfigSetting::ReadFromIniSection`, 1.20 to 2.0.2). So
+  the file has `[TouchControls.Landscape]` and `[TouchControls.Portrait]`,
+  empty. Discs of 2026.12.27 left them out. It has `[DisplayLayout.*]` and
+  `[GestureControls.*]` empty too: without them PPSSPP looks in `[Graphics]` and
+  `[General]`, which may have an older PPSSPP's.
 - PPSSPP's nickname is per game too. Where the player never chose one
   (`ppsspp.ini` has PPSSPP's default, `PPSSPP`, or none), the file gives the
   hunter's name, as it is before the restart: Change Name doesn't change it
@@ -127,10 +135,32 @@ its setting. A server that's down isn't a missing setting: that stays RETRYING.
   only an emulator has, whether it's on one. So a player with a file of their own sets the
   three in Game Settings, and one who deletes the disc's gets it again unless
   the main settings have the three.
-- Until the restart, buttons and shaders changed in PPSSPP still go to the main
-  files, so the disc copies them again, on entering a place in the village and
-  as a save dialog opens, unless PPSSPP has written the game's file meanwhile.
-  A change made after the last of those is lost to the game.
+- A PPSSPP before 1.20 reads a game's file differently: every per-game setting
+  the file leaves out goes to PPSSPP's default (`Config::loadGameConfig` up to
+  1.19.3), where 1.20 and later keep the player's. A game can't tell which PPSSPP
+  it runs on. A `ppsspp.ini` with no `AdhocServerRelayMode` was saved by one
+  before 1.20, but PPSSPP may have been updated since: it saves its settings only
+  as they're closed or it is, and not where a phone kills it. So with no such
+  line the disc writes the file with every
+  section that has per-game settings copied from `ppsspp.ini`, under its own
+  lines where it has some. PPSSPP takes the first of a section that's there twice.
+- The line doesn't prove 1.20: an older PPSSPP keeps the lines it doesn't know, so
+  after going back to one, or on a memory stick two versions share, the settings
+  still go to their defaults. Copying them always would undo, on every newer
+  PPSSPP, what the player changes in the main settings before the restart.
+  Where there's no `ppsspp.ini` yet either, the file is written, and gets the
+  settings once there is one.
+- PPSSPP before 1.20 has no packet relay, so Online ends at NO RELAY there, and
+  the row's help says it needs 1.20 or later.
+- Discs of 2026.12.27 copied only buttons and shaders, which undid the player's
+  frameskip, resolution, skip buffer effects and the rest before 1.20, and the
+  on-screen buttons since. Where PPSSPP has written those defaults into the file,
+  the player has to delete the game's settings, or set them again there. The
+  disc can't: PPSSPP has the defaults loaded, and saves them as it closes.
+- Until the restart, what's changed in PPSSPP still goes to the main files, so the
+  disc copies it again, on entering a place in the village and as a save dialog
+  opens, unless PPSSPP has written the game's file meanwhile. A change to
+  something it copies made after the last of those is lost to the game.
 - A savestate brings back whether a restart is due, as it was, so the disc
   tells it anew on entering a place in the village, as a save dialog opens and
   as Online is turned on: the file is in use if networking is on with
@@ -139,7 +169,7 @@ its setting. A server that's down isn't a missing setting: that stays RETRYING.
   `ppsspp.ini`: RetroArch's PPSSPP has none and never reads the game's file, so
   it would be asked to restart for good). Where `ppsspp.ini` has networking on, neither can
   be told: a savestate from the first session can still say RESTART in the
-  second, and one from before the settings were written doesn't say it in the
+  second, also while the server is down, and one from before the settings were written doesn't say it in the
   first. Closing the game and starting it again puts either right.
 - That they're written is kept in the loader's `kept` word
   ([Reading the file](code-loader.md#reading-the-file)), so RESTART lasts when

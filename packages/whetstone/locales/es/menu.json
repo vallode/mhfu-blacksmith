@@ -6,6 +6,13 @@
       "OFF": "",
       "ON": ""
     },
+    "auto-climb.o": {
+      "Climb by running": "",
+      "Climb ledges, ivy and vines\nby running into them, with\nno button. DASH: only when\nyou dash into them.": "",
+      "OFF": "",
+      "DASH": "",
+      "ALWAYS": ""
+    },
     "buff-timers.o": {
       "Buff timers": "",
       "By your name in a quest,\na buff's icon drains as\nits time runs out, then\nflashes. Hold L to see\nevery buff at once.": "",
@@ -79,11 +86,13 @@
       "ON": ""
     },
     "hall-marks.o": {
-      "PPSSPP is set up for online play, from\nthe next start on. Save, close the\ngame and start it again.": "",
-      "This isn't Whetstone's ad hoc server.\nClose the game. In PPSSPP's or the\ngame's Networking set adhoc.vallode.com\nand packet relay to Yes.": "",
+      "PPSSPP is set up for online play, from\nthe next start on. Save, close the\ngame and start it again, in PPSSPP\n1.20 or later.": "",
+      "This isn't Whetstone's ad hoc server.\nClose the game. In PPSSPP's or the\ngame's Networking set adhoc.vallode.com\nand packet relay (1.20+) to Yes.": "",
       "● Hunters inside": "",
       "In the hall: ": "",
-      "On a quest: ": ""
+      "On a quest": "",
+      "On a quest: ": "",
+      " min": ""
     },
     "helmet.o": {
       "Hide helmet": "",
@@ -181,7 +190,7 @@
       "\n\nTo move it to another\naccount, use /link there\nand press ": "",
       " here.": "",
       "Link this hunter to your\nDiscord account. Turn\nOnline on first, then use\n/link in Whetstone's\nDiscord, at\nwhetstone.vallode.com/link": "",
-      "Linking needs PPSSPP's\nrelay, which is off or\nblocked. Online's help\nsays how to turn it on.": "",
+      "Linking needs PPSSPP's\nrelay: it's off, blocked\nor PPSSPP is before 1.20.\nSee Online's help.": "",
       "Run /link in Whetstone's\nDiscord, then press ": "",
       " here\nand enter the buttons it\nshows you.\n\nwhetstone.vallode.com/link": "",
       "~C05Link to Discord~C00\n\n": "",
@@ -195,8 +204,8 @@
       ".~C00\nSave your game to keep the link.\n": "",
       "Too many tries. Try again in 10 minutes.\n\n": "",
       "No answer from the server. Try again.\n\n": "",
-      "PPSSPP is set up, from the next start on. Save,\nclose the game and start it again.\n": "",
-      "PPSSPP's relay is off or blocked. Close the game,\nthen in Networking, set packet relay to Yes.\n": "",
+      "PPSSPP is set up, from the next start on. Save,\nclose the game, start it again in 1.20 or later.\n": "",
+      "Relay off or blocked, or PPSSPP older than 1.20.\nSee Online's help in the Whetstone window.\n": "",
       "Online went off. Turn it on and try again.\n\n": "",
       " Close": ""
     },
@@ -360,9 +369,9 @@
       "PAUSED": "",
       "JOINING": "",
       "RESTART": "",
-      "PPSSPP's ad hoc server\nisn't Whetstone's. Close\nthe game. In PPSSPP's (or\nthe game's) Networking set\nadhoc.vallode.com and\npacket relay to Yes.": "",
-      "Couldn't connect; retrying\nby itself. With the game\nclosed, set in PPSSPP's or\nthe game's Networking: on,\nadhoc.vallode.com and\npacket relay Yes.": "",
-      "No answer by relay. Close\nthe game. In PPSSPP's (or\nthe game's) Networking set\nserver-provided packet\nrelay to Yes. If it is,\nport 27313 is blocked.": "",
+      "PPSSPP's ad hoc server\nisn't Whetstone's. Close\nthe game. In PPSSPP's (or\nthe game's) Networking set\nadhoc.vallode.com, and\npacket relay (1.20+) Yes.": "",
+      "Couldn't connect; retrying\nby itself. With the game\nclosed, set in PPSSPP's or\nthe game's Networking: on,\nadhoc.vallode.com, and\npacket relay (1.20+) Yes.": "",
+      "Online needs PPSSPP 1.20\nor later. Close the game.\nIn its or the game's\nNetworking set packet\nrelay to Yes. If it is,\nport 27313 is blocked.": "",
       "Off during a quest, so\nPPSSPP can fast-forward.\nJoins again back in the\nvillage.": "",
       "Joins in the village, with\nno quest taken.": "",
       "In the village: ": "",
