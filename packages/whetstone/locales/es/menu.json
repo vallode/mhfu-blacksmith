@@ -6,6 +6,13 @@
       "OFF": "NO",
       "ON": "SI"
     },
+    "auto-climb.o": {
+      "Climb by running": "Climb by running",
+      "Climb ledges, ivy and vines\nby running into them, with\nno button. DASH: only when\nyou dash into them.": "Climb ledges, ivy and vines\nby running into them, with\nno button. DASH: only when\nyou dash into them.",
+      "OFF": "OFF",
+      "DASH": "DASH",
+      "ALWAYS": "ALWAYS"
+    },
     "buff-timers.o": {
       "Buff timers": "Temporizador de potenciadores",
       "By your name in a quest,\na buff's icon drains as\nits time runs out, then\nflashes. Hold L to see\nevery buff at once.": "Debajo de tu nombre en misión, el icono de bufo se vacía en cuanto acaba su duración, mantén L para verlos todos.",
