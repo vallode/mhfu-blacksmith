@@ -187,10 +187,10 @@ test("with PPSSPP's relay off the window says so up front, and takes and sends n
   w.frame();
   assert.match(w.help(), /^Run \/link/);
   w.setRelay(false);
-  assert.match(w.help(), /relay, which is off/);
+  assert.match(w.help(), /relay: it's off, blocked/);
   for (const line of w.help().split("\n")) assert.ok(line.length <= 26, line);
   w.enter();
-  assert.match(w.text(), /PPSSPP's relay is off or blocked/);
+  assert.match(w.text(), /Relay off or blocked, or PPSSPP older than 1\.20/);
   assert.doesNotMatch(w.text(), /Press the six buttons|No answer/);
   assert.equal(w.sent.length, 0);
   assert.equal(w.closesOnStart(), true);
@@ -219,7 +219,7 @@ test("buttons entered before the relay is known to be off end on the same words,
   for (let k = 0; k <= ANSWER_WAIT; k++) w.frame();
   assert.match(w.text(), /No answer from the server/);
   w.setRelay(false);
-  assert.match(w.text(), /PPSSPP's relay is off or blocked/);
+  assert.match(w.text(), /Relay off or blocked, or PPSSPP older than 1\.20/);
 });
 
 test("linked, the window names the account; without hunt statistics it points to no Share Hunt Stats", () => {

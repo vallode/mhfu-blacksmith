@@ -1220,11 +1220,11 @@ static void network(u32 town) {
 static const char *values[] = {"OFF", "ON"};
 #define HELP_OFF "Other Whetstone hunters\nrun around the village.\nNeeds PPSSPP's ad hoc\nserver adhoc.vallode.com.\nFind hunters on Discord:\nwhetstone.vallode.com/link"
 static const char *const help_off = HELP_OFF;
-static const char *const help_bad = "PPSSPP's ad hoc server\nisn't Whetstone's. Close\nthe game. In PPSSPP's (or\nthe game's) Networking set\nadhoc.vallode.com and\npacket relay to Yes.";
+static const char *const help_bad = "PPSSPP's ad hoc server\nisn't Whetstone's. Close\nthe game. In PPSSPP's (or\nthe game's) Networking set\nadhoc.vallode.com, and\npacket relay (1.20+) Yes.";
 static const char *const help_wait = "Joins in the village, with\nno quest taken.";
 static const char *const help_quest = "Off during a quest, so\nPPSSPP can fast-forward.\nJoins again back in the\nvillage.";
-static const char *const help_failed = "Couldn't connect; retrying\nby itself. With the game\nclosed, set in PPSSPP's or\nthe game's Networking: on,\nadhoc.vallode.com and\npacket relay Yes.";
-static const char *const help_relay = "No answer by relay. Close\nthe game. In PPSSPP's (or\nthe game's) Networking set\nserver-provided packet\nrelay to Yes. If it is,\nport 27313 is blocked.";
+static const char *const help_failed = "Couldn't connect; retrying\nby itself. With the game\nclosed, set in PPSSPP's or\nthe game's Networking: on,\nadhoc.vallode.com, and\npacket relay (1.20+) Yes.";
+static const char *const help_relay = "Online needs PPSSPP 1.20\nor later. Close the game.\nIn its or the game's\nNetworking set packet\nrelay to Yes. If it is,\nport 27313 is blocked.";
 /* While it's on: the others heard in the village, and everyone in the halls if the server says. */
 static char help_on[192];
 static char *copy_str(char *p, const char *s) {
@@ -1255,6 +1255,7 @@ u32 rf_setup_no_network(void);
 const char *rf_setup_offer(void);
 void rf_setup_again(void);
 void rf_setup_village(void);
+u32 rf_setup_waits(void);
 void rf_setup_init(void);
 static u32 get_on(void);
 static void set_on(u32 choice) {
@@ -1281,8 +1282,8 @@ static u32 get_on(void) {
               : departed             ? "PAUSED"
                                     : "JOINING";
   if (net == NET_ON) count_help();
-  /* A setting of PPSSPP's is missing: no server's own failure, which passes. */
-  const u32 setup = trouble == BAD_SERVER || (rf_ghost_box.want && (no_relay || rf_setup_no_network()));
+  /* A setting of PPSSPP's is missing: no server's own failure, which passes, unless they wait for a restart. */
+  const u32 setup = trouble == BAD_SERVER || (trouble == FAILED && rf_setup_waits()) || (rf_ghost_box.want && (no_relay || rf_setup_no_network()));
   const char *restart = setup ? rf_setup_offer() : 0;
   if (restart) {
     values[1] = "RESTART";
