@@ -2,10 +2,10 @@
 
 Part of [online play](multiplayer.md#online-play) (`src/patches/hall-marks.ts`,
 `blob/hall-marks.c`): the Online Gathering Hall opens only on Whetstone's
-server; its list of halls puts "●" and a count after each hall with hunters
-in it, and "● Hunters inside" under the list; with the cursor on such a hall,
-the list's heading says who's in it: "In the hall:" and the hunters there,
-then each party out on a quest, with which quest and for how long. Joining a hall is quicker too. In a
+server; its list of halls is Whetstone's own, with a dot for each hunter in
+each hall, out on a quest or not; beside it, who's in the
+hall under the cursor, and each party out on a quest, with which quest, its
+monster and for how long. SELECT scans again. Joining a hall is quicker too. In a
 hall and its quests, the [Wardrobe](items.md#wardrobe) says each hunter's look
 on the online features' shared socket, so a look changed there reaches the
 others.
@@ -57,15 +57,14 @@ EU addresses:
   and fills the table of the 24 halls (EU 0x09A28950, 16 bytes each): the
   group's name, "MHP2Q0" and the hall's number from 00, then `+0xC` set for
   each group the scan listed. A group exists while anyone is in it.
-- The list's draw (EU 0x09A78F30, the cursor in `$a1`) puts its window up (x
-  0x4D, width 0x146), prints its heading, `message(texts, id)` (EU
-  0x09A7B790, called at EU 0x09A78FD4 with the id at EU 0x09B052F6) by a
-  centred two-line print (EU 0x08827918), then for each row sets the
-  printer's colour (2 for the cursor's row, 0 for the others), gets its name
-  with `name(hud, row, text)` (EU 0x08832884, "%s %s" of the label and the
-  number) into a 32-byte buffer and prints it (EU 0x08891474). The columns'
-  x (halfwords at EU 0x09B03E74-0x09B03E7E, read only by this draw) leave no
-  room after a left-column name before the right column's cursor arrow.
+- In state 5 `lobby_task` moves the cursor, takes × and ○, then draws the list:
+  `draw(object, cursor)` (EU 0x09A78F30, called at EU 0x09A70DC4; two more
+  calls, EU 0x09A63530 and 0x09A7070C, draw the same list). It's all the draw
+  does, so the blob can draw another in its place.
+- State 3 starts the scan: `reset(net)` (EU 0x088988EC, called at EU
+  0x09A709EC), which clears the net manager's bits and its failure byte, then
+  `scan(net, 0)` (EU 0x08899874, at 0x09A709FC). State 4 waits for the
+  manager's busy bit (`+0x12C0`, bit 0) to clear.
 - Joining, the game counts the group's other members with
   `sceNetAdhocctlGetPeerList` (EU 0x088B0628 for the size, 0x088B0674 for the
   list, 18 at most) and, with four there already, says the room is full
@@ -134,30 +133,44 @@ without the parties and Group Training's groups; the parties fill what's left), 
 keeps the roster: each hall's hunters, their names and states. A hunter
 counts once both halves of its name are there, and the counts are used only
 if the roster has as many hunters as the header says; otherwise every hall
-in use gets a plain "●", as it does when the server left it out. The game
+in use gets one dot and says "Hunters inside", as it does when the server left it out. The game
 gets the rest in its own buffer, as a server without a roster would list it:
 the beacon, the other groups, and only the halls the header says are in use,
 so the game's table marks those. From a server without the header (an older
-one), the halls it lists are the ones with hunters in, and the marks are all
-there is. A scan whose call fails forgets the last one's halls and roster.
+one), the halls it lists are the ones with hunters in, with one dot each. A scan whose call fails forgets the last one's halls and roster, and the list says nothing of who's in.
 
-The name call adds " ●" to the name of a hall the game's table marks, and
-the count from the roster after it ("Gathering Hall 01 ●2"); it notes the
-cursor's row by the printer's colour (2) as the draw sets it before the call,
-and prints the legend under the last row. The heading's call, the frame
-after, gets the cursor's hall's hunters: "In the hall: " and the names of
-those not out on a quest, then a line for each party out on one (state 5):
-"Reckless Bulldrome Hunter (12 min): Anna, Bobby". The heading's place takes
-two lines of 46 characters, so a longer one wraps between names, and more
-than two lines are pages, turned every 3 seconds; a hunter with a quest taken but not yet gone is in the
-hall. Names go from UTF-16 to UTF-8, which the print takes. It prints each
-line as a format, so a `%` in one is written twice. A hall nobody's
-in keeps the game's heading.
+## The list
 
-The window grows 13 each way (EU, US and FUC to x 64-416; JP's list is
-narrower, x 0x70 width 0x100, and grows from that) and the columns move 8
-further apart each way; the legend sits 136 left of the window's right edge
-and 17 above its bottom.
+The blob takes the list's draw through hook 8 and draws its own, the same on
+every disc, with the [Weapon Tree](smithy.md#weapon-tree)'s frame and title
+bar:
+
+- **Left, the halls:** all 24, in the game's order and its two columns, so the
+  D-pad moves as it did. A hall in use is white, an empty one grey, and after
+  its name is a "●" for each hunter, those out on a quest (state 5) too. At most four dots.
+  The cursor is a drawn arrow (FUComplete's font has a tiny "▶") and its hall's name in yellow.
+- **Right, the hall under the cursor:** "In the hall" and the names of those in
+  it, then "Out on a quest" for each party: its minutes and the quest's time
+  limit ("6/50 min"), its monster's icon, the Request Board's, then the
+  quest's stars and name, the map and the hunters, the one who posted it first and in yellow. A heading with nobody
+  under it isn't there. Those out who are in no party the server told of come
+  last. What doesn't fit whole is drawn without the maps, and if that's still
+  too much, as three parties or more often are, under one "Out on a quest"
+  with only each party's quest, minutes and hunters, a long quest name cut with "..." if even that doesn't fit. An empty hall says "Empty".
+- **Under them, the buttons,** as on the game's own screens.
+
+Names go from UTF-16 to UTF-8, which the print takes; a `~` in one, which
+starts the print's codes, is a "-".
+
+**SELECT** scans again: the blob makes state 3's two calls itself, in state 5,
+from the list's draw, so the list stays up and the cursor where it is. The scan
+ends in the same `sceNetAdhocctlGetScanInfo` call, which refills the roster.
+A list opened in a hall has no SELECT, as it keeps up by itself. [Faster hall
+entry](hall-entry.md) opens the list before its own scan is over, so SELECT's
+waits for that, and it doesn't cut SELECT's short: until the server's answer
+PPSSPP still has the list from before. Until the busy bit clears, × and ○ are kept from the game, as both start the
+net on something else; after ten seconds ○ is given back (× and ○ the other way
+round where ○ confirms). One still held at the end stays kept until it's let go.
 
 ### From inside a hall
 
@@ -167,25 +180,24 @@ roster over the [shared socket](#the-features-shared-socket)
 (`apps/adhoc-server/src/hall.ts`):
 
 - What a scan said is forgotten once its list hasn't been drawn for half a
-  second, or never was: a hall picked in another is scanned for with no list. A list drawn with no scan of its own shows no marks and the game's
-  heading until the answer, about a round trip later; one from a server that doesn't
+  second, or never was: a hall picked in another is scanned for with no list. A list drawn with no scan of its own shows no dots or hunters until the answer, about a round trip later; one from a server that doesn't
   answer (an older one) stays that way.
 - ROSTER_ASK (26) to the beacon's MAC, with a number of the disc's: as the list
   opens, again after 2 seconds with no answer, and 3 seconds after each answer,
   so an open list follows who comes and goes. Only an answer to the last ask counts,
   so each one missed makes the next wait longer, up to five times. After two asks with no
-  answer it's back to no marks.
+  answer it's back to none.
 - ROSTER (27), at once, in a hall only, to two asks a second at most: the
   number, the part, how many parts, how many entries, then each as in a
   scan, the group name and BSSID (14 bytes). They're the hunters', the header
   and the parties', at most 72 a packet, so two packets for a busy server. The
   blob reads them as it does a scan's once every part of its last ask is in, but
-  keeps them apart: the hall picked is joined by its entry in the scan. The marks then come from the header's halls in use,
+  keeps them apart: the hall picked is joined by its entry in the scan. The dots then come from the header's halls in use,
   not the game's table.
 
 `hunt party hall-list` checks it with two hunters.
 
-### Which quest, and for how long
+## Which quest, and for how long
 
 It all comes from the server, so a party on any Whetstone disc shows, an older
 one too; only the disc that reads the list has to be new.
@@ -194,8 +206,7 @@ one too; only the disc that reads the list has to be new.
   and who left within 30 seconds of each other: a taker may be back early and
   out again with others while the first ones still hunt.
 - **For how long:** since the first of them left (state 5), in whole minutes,
-  as of the scan: leave the list and open it again for a newer one. One opened
-  in a hall keeps up by itself.
+  as of the scan: SELECT for a newer one. A list opened in a hall keeps up by itself.
 - **Which quest:** the ID in the PACT each disc sends as a quest loads, for
   the pacts' vote ([Online quests' pacts](pact-online.md)). It's sent whether
   or not the hunter can have pacts there, but not by a disc without the
@@ -203,17 +214,27 @@ one too; only the disc that reads the list has to be new.
 - **Its name:** in English, from `data/`, which is built into the server
   (`apps/adhoc-server/src/labels.ts`), or for one of the server's own
   Event Quests from its file. With no name (a quest file only its host has),
-  the line says "On a quest (12 min): ".
+  only the minutes and the hunters show.
+- **Its monster:** also from `data/`: the quest's target, or with another goal
+  the first large monster in it. Not for a quest from a file.
+- **Its stars:** from `data/` too, in yellow before its name, as "★5", or
+  "G★2" in G-rank, whose ranks 1 to 3 the game keeps as 9 to 11 stars.
+- **Its map and time limit:** from `data/` too, the map as its number, whose
+  name is the disc's own (`blob/hall-entry.c`). The minutes stop at the limit.
+- **Who posted it:** the taker the state packets name, while they're out on it
+  too: with one back early or gone, nobody is marked.
 
 A party is up to 5 scan entries: a byte with a bit for each of its hunters'
-places in the roster, a byte of minutes, and up to 35 bytes of the name, in
-UTF-8, 8 bytes an entry as the group name. The BSSID is `06`, the hall, `10` and
+places in the roster, a byte of minutes, up to 35 bytes of the name, in
+UTF-8, and after a 0 the monster's ID, the stars, G-rank's with `10`, the map's ID, the time
+limit and the place, from 1, of the hunter who posted it (a disc from before them reads the name up to the 0). A disc takes five entries a
+party at most, so a name past 32 bytes, only the game's longest, goes without the last ones. That's 8 bytes an entry as the group name. The BSSID is `06`, the hall, `10` and
 which party of the hall (4 at most), which entry, how many, `57`. A disc from
 before them takes them for another group. (Seen on EU with release
 2026.12.24.3: its list says "On a quest: Anna, Bobby" as before, and joining,
-and coming home, work with all 24 halls in use and the scan full.) A party goes in whole, and only
+and coming home, work with all 24 halls in use and the scan full.) A party's name goes in whole, what's known of its quest after every party's name, and only
 while the scan stays within the disc's 160 entries; the names of one left out
-show after "On a quest: ", as does everyone out with an older server.
+show under a plain "Out on a quest", as does everyone out with an older server.
 
 ## Hunter marks
 
@@ -716,14 +737,13 @@ takes `\n` line breaks.
 
 On EU headless, PPSSPP master, a local Whetstone server:
 
-- One hunter in Hall 01: another's list showed "Gathering Hall 01 ●1" and,
-  with the cursor on it, "In the hall: ellis"; on Hall 02 the game's heading.
-- That hunter took a quest alone and went out on it: the list said "On a
-  quest: ellis", and the other could still join the hall, where the
+- Two hunters in Hall 01, seen from another's list (`hunt party hall-quests`,
+  on FUComplete too): two white dots, and their names beside the list. They
+  went out on a quest with the list still up: after SELECT the quest, its minutes and its monster were beside it. × then joined the hall.
+- A hunter out on a quest alone: the other could still join the hall, where the
   hunters' window showed the first greyed, as the game does.
 - Four hunters joined Hall 01 one after the other, all four in each one's
   hunters' window: the beacon doesn't fill the hall.
-- A heading of three names: "In the hall: ellis, ellis, ellis".
 
 Earlier, on version 1 (no roster), three instances: with hunters in Halls 01
 and 02 the third's list marked both; after the one in Hall 02 left, reopening

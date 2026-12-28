@@ -111,7 +111,7 @@ import { MARKS_ASK_GAP_MS, askedMacs, isMarksAsk, macHex, type Marks } from "./m
 import { EVENTS_PER_SECOND, isEventsPacket, type EventQuests } from "./events.js";
 import { isReleaseAsk, type Releases } from "./releases.js";
 import { isPact, readPact, type Pacts } from "./pacts.js";
-import { questName } from "./labels.js";
+import { questMonster, questName, questPlace, questStars } from "./labels.js";
 import { isQuestPacket, type QuestLog } from "./quest-log.js";
 import { isSoul, readSoul, type Souls } from "./souls.js";
 import { PINGS_PER_SECOND, isPing, pingsPacket, readPing, toldNow, type Told } from "./signal.js";
@@ -1462,10 +1462,18 @@ export class Hub {
       } else parties.push({ taker, from: outAt, last: outAt, hunters: [slot] });
     }
     return parties
-      .map(({ from, hunters }) => {
+      .map(({ taker, from, hunters }) => {
         const quest = hunters.map((slot) => members[slot].quest).find((on) => on !== undefined);
         const name = quest === undefined ? "" : (quest.name ?? questName(quest.id) ?? "");
-        return { hunters, minutes: Math.floor((this.now() - from) / 60_000), quest: name };
+        // A quest from a file is another hunt than the game's with its number.
+        const own = quest?.name === undefined ? quest?.id : undefined;
+        const monster = own === undefined ? undefined : questMonster(own);
+        const stars = own === undefined ? undefined : questStars(own);
+        const [map, limit] = (own === undefined ? undefined : questPlace(own)) ?? [];
+        const minutes = Math.floor((this.now() - from) / 60_000);
+        // The taker may be back early, or gone.
+        const poster = hunters.find((slot) => members[slot].mac === taker);
+        return { hunters, minutes, quest: name, monster, stars, map, limit, poster };
       })
       .sort((a, b) => b.minutes - a.minutes);
   }

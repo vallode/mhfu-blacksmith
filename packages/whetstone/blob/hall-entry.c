@@ -183,6 +183,21 @@ u32 rf_hall_join(u8 *params, const u8 *entry, u32 room) {
   return 1;
 }
 
+/* For hall-marks.c, whose own scan has to wait for it: whether the list's is still under way. */
+u32 rf_hall_scan_on(void) { return scanning(); }
+
+/* For the list: a map's name, by the game's number (data/strings/en.json), or 0. */
+const char *rf_hall_map_name(u32 map) {
+  static const char *const names[] = {
+      0, "Fortress", "Forest and Hills (Day)", "Desert (Day)", "Swamp (Day)", "Volcano (Day)", "Jungle (Day)",
+      "Castle Schrade", "Battleground", "Arena (Large)", "Arena (Small)", "Snowy Mountains (Day)", "Town", "Tower 3",
+      "Tower 2", "Tower 1", "Forest and Hills (Night)", "Desert (Night)", "Swamp (Night)", "Volcano (Night)",
+      "Jungle (Night)", "Snowy Mountains (Night)", "Moat Arena", "Snowy Mountains Peak", 0, 0, "Old Jungle",
+      "Old Desert", "Old Swamp", "Old Volcano", "Great Forest (Day)", "Great Forest (Night)",
+  };
+  return map < sizeof names / sizeof *names ? names[map] : 0;
+}
+
 /* For hall-marks.c, as the hall asks for its error's text: whether it is that the hall filled up meanwhile. */
 u32 rf_hall_filled(void) {
   const u32 was = filled;

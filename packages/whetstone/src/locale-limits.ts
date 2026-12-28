@@ -128,6 +128,10 @@ export function limitForBlobString(objectName: string, english: string): StringL
     };
   }
 
+  // The maps in the Online Gathering Hall's list, beside the monster's icon (`hall-entry.c`)
+  if (objectName === "hall-entry.o") {
+    return { maxCols: 24, maxLines: 1, note: "A map's name (max 24 cols, 1 line)." };
+  }
   // Gathering Hall markers & server error box (`hall-marks.c`)
   if (objectName === "hall-marks.o") {
     if (enLines > 1) {
@@ -138,18 +142,41 @@ export function limitForBlobString(objectName: string, english: string): StringL
         note: "Gathering Hall server error box (max 42 cols × 4 lines).",
       };
     }
-    // After a quest's name, which is up to 35 of the line's 46 columns, and before "):".
+    // On the line of "Out on a quest", 31 columns with "50/50" and a space between, or of the quest's name.
     if (english === " min") {
       return {
-        maxCols: 4,
+        maxCols: 6,
         maxLines: 1,
-        note: "Minutes, after a number and a space (max 4 cols with the space, 1 line).",
+        note: "Minutes, after a number (max 6 cols with the space, 1 line).",
+      };
+    }
+    if (english === "Out on a quest") {
+      return {
+        maxCols: 19,
+        maxLines: 1,
+        note: "Online Gathering Hall heading, before the minutes (max 19 cols, 1 line).",
+      };
+    }
+    // Its title, centered on a bar 176 wide.
+    if (english === "Online Gathering Hall") {
+      return {
+        maxCols: 23,
+        maxLines: 1,
+        note: "Online Gathering Hall's title bar (max 23 cols, 1 line).",
+      };
+    }
+    // "Hall 24", its dots 8 columns from its start.
+    if (english === "Hall ") {
+      return {
+        maxCols: 5,
+        maxLines: 1,
+        note: "A hall in the Online Gathering Hall's list, before its number (max 5 cols with the space, 1 line).",
       };
     }
     return {
       maxCols: 20,
       maxLines: 1,
-      note: "Gathering Hall player counter label (max 20 cols, 1 line).",
+      note: "Online Gathering Hall text (max 20 cols, 1 line).",
     };
   }
 

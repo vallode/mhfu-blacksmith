@@ -204,6 +204,15 @@ export interface RosterParty {
   minutes: number;
   /** The quest's name; "" when unknown. */
   quest: string;
+  /** The monster it's for, for the icon beside its name. */
+  monster?: number;
+  /** Its rank as the disc shows it (labels.ts's questStars): 1-9, or G_RANK and 1-3. */
+  stars?: number;
+  /** The map it's on, and its time limit in minutes. */
+  map?: number;
+  limit?: number;
+  /** The place of the hunter who posted it, if they're out on it too. */
+  poster?: number;
 }
 
 /** A roster entry's BSSID: locally administered and unicast, then hall, hunter, half, state, and 'W'. */
@@ -227,10 +236,11 @@ const PARTY = 0x10;
 export const PARTIES_PER_HALL = 4;
 const PARTY_HEAD = 2;
 /**
- * A quest's name, in UTF-8, at most: the game's longest, which with its minutes
- * is a line of the disc's list. So a party is 5 entries at most.
+ * A quest's name, in UTF-8, at most: the game's longest. So a party is
+ * PARTY_PARTS entries at most, with its monster and stars; a disc skips one of more.
  */
 export const QUEST_NAME_BYTES = 35;
+const PARTY_PARTS = 5;
 
 /**
  * The roster's scan entries, as [group name, BSSID]: two a hunter, in hall
@@ -273,30 +283,50 @@ function utf8Within(text: string, max: number): Uint8Array {
  * The scan entries for the parties out on a quest, `room` at most, as
  * [group name, BSSID]. A party is some bytes over a few entries' group
  * names: a bit for each of its hunters' places in the roster, the minutes
- * they've been out (255 at most), and the quest's name in UTF-8. Each entry's BSSID is
+ * they've been out (255 at most), the quest's name in UTF-8, and after a 0 its
+ * monster, its stars, its map, its time limit and the place of the hunter who posted it, from 1 (a
+ * disc from before them reads the name up to the 0), as many as there's room for: all but after a name
+ * past 32 bytes, only the game's longest. Each entry's BSSID is
  * ENTRY, the hall, PARTY and which party of the hall, which entry, how many
- * the party has, and 'W'. A party goes in whole or not at all.
+ * the party has, and 'W'. A party's name goes in whole or not at all.
  */
 export function partyEntries(halls: RosterParty[][], room: number): [Uint8Array, Uint8Array][] {
-  const out: [Uint8Array, Uint8Array][] = [];
-  halls.slice(0, HALLS).forEach((parties, hall) => {
-    parties.slice(0, PARTIES_PER_HALL).forEach(({ hunters, minutes, quest }, k) => {
-      const places = hunters.filter((slot) => slot < ROSTER_PER_HALL);
-      const name = utf8Within(quest, QUEST_NAME_BYTES);
-      const bytes = new Uint8Array(PARTY_HEAD + name.length);
-      bytes[0] = places.reduce((bits, slot) => bits | (1 << slot), 0);
-      bytes[1] = Math.min(Math.max(minutes, 0), 255);
-      bytes.set(name, PARTY_HEAD);
-      const count = Math.ceil(bytes.length / GROUP_LEN);
-      if (!places.length || out.length + count > room) return;
-      for (let part = 0; part < count; part++) {
-        const group = new Uint8Array(GROUP_LEN);
-        group.set(bytes.subarray(part * GROUP_LEN, (part + 1) * GROUP_LEN));
-        out.push([group, Uint8Array.of(ENTRY, hall, PARTY | k, part, count, 0x57)]);
-      }
+  const entries = (bytes: number) => Math.ceil(bytes / GROUP_LEN);
+  let spare = room;
+  // Every party's name before any's facts: those only take what's left.
+  const listed = halls.slice(0, HALLS).flatMap((parties, hall) =>
+    parties.slice(0, PARTIES_PER_HALL).flatMap((party, k) => {
+      const places = party.hunters.filter((slot) => slot < ROSTER_PER_HALL);
+      const name = utf8Within(party.quest, QUEST_NAME_BYTES);
+      const least = entries(PARTY_HEAD + name.length);
+      if (!places.length || least > spare) return [];
+      spare -= least;
+      return [{ ...party, hall, k, places, name, least }];
+    }),
+  );
+  return listed.flatMap(({ hall, k, places, name, least, minutes, ...quest }) => {
+    const { monster, stars, map, limit, poster } = quest;
+    const by = poster !== undefined && places.includes(poster) ? poster + 1 : 0;
+    const most = Math.min(PARTY_PARTS, least + spare) * GROUP_LEN;
+    const after = [0, monster ?? 0, stars ?? 0, map ?? 0, limit ?? 0, by].slice(
+      0,
+      most - PARTY_HEAD - name.length,
+    );
+    if (!after.some((byte) => byte)) after.length = 0;
+    const bytes = Uint8Array.of(
+      places.reduce((bits, slot) => bits | (1 << slot), 0),
+      Math.min(Math.max(minutes, 0), 255),
+      ...name,
+      ...after,
+    );
+    const count = entries(bytes.length);
+    spare -= count - least;
+    return Array.from({ length: count }, (_, part): [Uint8Array, Uint8Array] => {
+      const group = new Uint8Array(GROUP_LEN);
+      group.set(bytes.subarray(part * GROUP_LEN, (part + 1) * GROUP_LEN));
+      return [group, Uint8Array.of(ENTRY, hall, PARTY | k, part, count, 0x57)];
     });
   });
-  return out;
 }
 
 export const ROSTER_ASK = 26;
