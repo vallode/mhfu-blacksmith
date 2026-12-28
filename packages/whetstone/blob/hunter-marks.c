@@ -33,7 +33,8 @@
  *
  * A quest's name plates draw the icon with a coloured sprite routine, whose
  * hunter who.h finds from `$s0`; when it can't be told, the game's icon
- * stays.
+ * stays. While Signal bars is switched on the plates are its own, and none
+ * shows a mark, not even a hunter's with no bars.
  */
 #include "beacon.h"
 #include "net.h"
@@ -47,6 +48,8 @@ extern const u8 rf_marks_site[];     /* hook 8's site for the tag's call to it *
 extern const u8 rf_marks_plate_site[]; /* hook 8's site for a quest name plate's icon */
 /* village-ghosts.c's (weak: not in the blob, no village marks): its net is up, with its socket. */
 __attribute__((weak)) u32 rf_ghost_online_now(void);
+/* signal-bars.c's (weak: not in the blob, no bars): the bars are switched on. */
+__attribute__((weak)) u32 rf_signal_on(void);
 
 /* The marks' icons, as fills (scripts/mark-icons.mjs, from assets/marks/). */
 #include "mark-icons.h"
@@ -300,6 +303,7 @@ static void draw(u32 hud, u32 n, s32 x, s32 y, s32 size) {
 
 /* A quest name plate's icon: `sprite(hud, x, y, r, g, b, sprite, 0)`, the mark in its place. */
 static void plate(struct rf_menu *m) {
+  if (rf_signal_on && rf_signal_on()) return; /* the bars, or the weapon icon without them */
   const u32 mark = known ? mark_by_mac(rf_who_mac(rf_who_plate_unit((u32)m->s0), rf_net_own_mac)) : 0;
   if (!mark) return; /* the game draws the weapon icon */
   const s32 x = (s16)m->args[1], y = (s16)m->args[2];

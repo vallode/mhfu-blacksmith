@@ -145,7 +145,7 @@ const report = (applied: boolean, why?: string): Report => ({
   title: TITLE,
   notes: [
     applied
-      ? "In the Online Gathering Hall, a hunter whose Discord account has a mark shows it on their name tag in place of the weapon icon, and on their name plate in a quest; online in Pokke Village, your own tag shows it in place of the weapon icon too, and the others' left of the name."
+      ? "In the Online Gathering Hall, a hunter whose Discord account has a mark shows it on their name tag in place of the weapon icon, and on their name plate in a quest while Signal bars is off; online in Pokke Village, your own tag shows it in place of the weapon icon too, and the others' left of the name."
       : `Not on this disc: ${why ?? "the code loader isn't on it"}.`,
   ],
   lines: [],
