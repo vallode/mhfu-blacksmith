@@ -41,6 +41,13 @@
         <div class="progress" id="progress" aria-hidden="true"></div>
       </div>
 
+      <!-- Shown by old-browser.js, in place of the rest, if patching can't work. -->
+      <p class="status err" id="old-browser" hidden>
+        The patcher couldn't start. Reload the page. If that doesn't help, this browser may be too
+        old: on an iPhone or iPad, it needs iOS 15.4 or later. You can also patch your game on a
+        computer or an Android phone, then copy it to this device.
+      </p>
+
       <!-- 1. The disc -->
       <section class="panel" data-step="game" hidden>
         <p class="intro">
@@ -211,5 +218,6 @@
     </footer>
 
     <script src="app.js"></script>
+    <script src="old-browser.js"></script>
   </body>
 </html>

@@ -26,7 +26,7 @@
  * It imports TypeScript (whetstone), so it runs under tsx:
  * `node --import tsx build.mjs`.
  */
-import { build } from "esbuild";
+import { build, transform } from "esbuild";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import postcss from "postcss";
@@ -135,7 +135,12 @@ const siteUrl = (process.env.SITE_URL || "https://whetstone.vallode.com").replac
  */
 const production = siteUrl === "https://whetstone.vallode.com";
 
-const style = readFileSync(path.join(web, "style.css"), "utf8");
+// Nested rules are written out flat: Safari before 16.5 doesn't know nesting, and an iPhone 7
+// stops at iOS 15.
+const { code: style } = await transform(readFileSync(path.join(web, "style.css"), "utf8"), {
+  loader: "css",
+  target: "safari15",
+});
 const head = readFileSync(path.join(web, "head.html"), "utf8");
 const masthead = readFileSync(path.join(web, "masthead.html"), "utf8");
 /** A partial without the comment it opens with. */
@@ -367,6 +372,8 @@ writeFileSync(
     releases: RELEASES.map((release) => release.version),
   }),
 );
+// Says so when a browser is too old for app.js; not bundled, as it has to stay ES5.
+copyFileSync(path.join(web, "old-browser.js"), path.join(dist, "old-browser.js"));
 // Response headers and redirects for Cloudflare (see the files).
 copyFileSync(path.join(web, "_headers"), path.join(dist, "_headers"));
 copyFileSync(path.join(web, "_redirects"), path.join(dist, "_redirects"));
