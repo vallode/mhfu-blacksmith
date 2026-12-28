@@ -19,6 +19,7 @@ const PROJECT = 0x08814674;
 const AWAY_NOW = 0x08a90000;
 const AWAY_COLOUR = 0x08a90040;
 const AWAY_MARK = 0x08a90080;
+const MARK = 0x08a900c0;
 const SELF_Z = 0x10; // the box's magic, then seq, four bytes, x, y, z
 const [GLYPH_W, GLYPH_H, COLOUR] = [0x12c, 0x12d, 0x12e];
 const PRINTER = Buffer.from([16, 14, 9]);
@@ -31,6 +32,7 @@ function tag(away: number, { own = 500, name = "Bertrand", x = 240, was = 0, idl
       rf_away_now: AWAY_NOW,
       rf_away_colour: AWAY_COLOUR,
       rf_away_mark: AWAY_MARK,
+      rf_marks_tag: MARK,
       rf_net_online: 0x10,
       rf_ghost_players: PLAYERS_AT,
       rf_ghost_camera: CAMERA_AT,
@@ -53,7 +55,11 @@ function tag(away: number, { own = 500, name = "Bertrand", x = 240, was = 0, idl
     return 0;
   });
   cpu.native.set(AWAY_COLOUR, () => arg(1) + 30);
-  cpu.native.set(AWAY_MARK, () => (marks.push([arg(1) | 0, arg(2) | 0, arg(3)]), 0));
+  cpu.native.set(AWAY_MARK, () => (marks.push([arg(1) | 0, arg(2) | 0, arg(3)]), prints.length));
+  cpu.native.set(MARK, () => {
+    assert.equal(prints.length, 0, "the mark, then the name over it");
+    return 0;
+  });
   const prints: { x: number; y: number; w: number; h: number; colour: number }[] = [];
   cpu.native.set(PRINT, () => {
     assert.equal(arg(3), NAME);

@@ -32,7 +32,7 @@ import type { LoaderFeature } from "../mods.js";
 import type { Report } from "../report.js";
 import { codeSegment, findUnique, hiLo, jumpTarget, masked, maskImmediates } from "./mips.js";
 import { PLATE_SIGNATURE } from "./two-comrades.js";
-import { findTextExterns } from "./hud-text.js";
+import { findTextDraw, findTextExterns } from "./hud-text.js";
 import { findExtraHunter } from "./extra-hunter.js";
 import { findNetManager } from "./hall-marks.js";
 import { findGhostNet, netExterns, netShareObjects, wordsOf } from "./village-ghosts.js";
@@ -162,6 +162,8 @@ export const hunterMarks: LoaderFeature = {
     const { icon, plate } = who;
     const text = findTextExterns(game.eboot, sites);
     if (typeof text === "string") return text;
+    const draw = findTextDraw(game.eboot, sites.segment);
+    if (typeof draw === "string") return draw;
     const net = findGhostNet(game);
     if (typeof net === "string") return net;
     return {
@@ -169,6 +171,8 @@ export const hunterMarks: LoaderFeature = {
       externs: {
         rf_marks_cap: icon.cap,
         rf_fill: text.rf_fill!,
+        rf_printer: text.rf_printer!,
+        rf_text_draw: draw,
         ...netExterns(net),
         ...who.externs,
       },

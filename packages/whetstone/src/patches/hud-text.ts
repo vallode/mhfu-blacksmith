@@ -5,7 +5,15 @@
  * randomfu describes what each does in the game.
  */
 import type { HookSites } from "./game-hooks.js";
-import { findUnique, hiLo, jumpTarget, maskWord, segmentWords } from "./mips.js";
+import {
+  type Segment,
+  findUnique,
+  hiLo,
+  jumpTarget,
+  maskCall,
+  maskWord,
+  segmentWords,
+} from "./mips.js";
 
 /**
  * The printer's setters, exact: position (`+0x120`, `+0x122`), layer
@@ -96,6 +104,26 @@ export function findPrinter(
   const lw = at(pad + 16);
   if (lui >>> 26 !== 0x0f || lw >>> 26 !== 0x23 || at(pad + 12) >>> 26 !== 0x03) return null;
   return hiLo(lui, lw);
+}
+
+/**
+ * The printer's draw of one layer's queued text, `draw(printer, layer)` (EU
+ * 0x08891A28, JP and FUC 0x088914E8), which the game calls for each of the six at the
+ * frame's end. Its loads of the layer's two counts say the struct is the one
+ * `blob/text-now.h` knows.
+ */
+const TEXT_DRAW_SIGNATURE = [
+  0x27bdffe0, 0xafbf001c, 0xafb40018, 0xafb30014, 0xafb20010, 0xafb1000c, 0xafb00008, 0x7c058420,
+  0x0600002a, 0x00808821, 0x2a010006, 0x50200028, 0x8fbf001c, 0x02111821, 0x90720134, 0x52400011,
+  0x02111821, 0x0c000000, 0xa225015d, 0x00101880, 0x00711821, 0x8c740140, 0x325200ff, 0x1a400008,
+  0x00009821, 0x02202021, 0x0c000000, 0x02802821, 0x26730001, 0x0272182a, 0x1460fffa, 0x2694000c,
+  0x02111821, 0x9072013a,
+] as const;
+
+/** Where that is (`rf_text_draw`), or why not. */
+export function findTextDraw(vanillaEboot: Buffer, segment: Segment): number | string {
+  const [draw] = findUnique(vanillaEboot, segment, [TEXT_DRAW_SIGNATURE], maskCall);
+  return draw ?? "this EBOOT's text drawing doesn't match";
 }
 
 /** The text externs, or why they can't be found. */
