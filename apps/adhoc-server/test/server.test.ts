@@ -140,6 +140,37 @@ test("the status page counts hunters by place, and says nothing else", async () 
   await server.close();
 });
 
+test("the status page gives the average ping of three players, not of two", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "adhoc-status-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const sockets: net.Socket[] = [];
+  const server = await startServer({
+    ...{ host: "127.0.0.1", ctlPort: 0, poPort: 0, statsHost: "127.0.0.1", statsPort: 0 },
+    ...{ statusPort: 0, flushMs: 0, sampleMs: 10, latencyMs: 20 },
+    recordsDir: dir,
+    tcpInfo: async () =>
+      new Map(
+        sockets.map((s, i) => {
+          const ms = 10 * (i + 1);
+          const figures = { rtt: ms, rttVar: 1, minRtt: ms, segsOut: 10, retrans: 0 };
+          return [peerKey(s.localAddress!, s.localPort!), figures];
+        }),
+      ),
+  });
+  t.after(() => server.close());
+  const status = async () =>
+    (await fetch(`http://127.0.0.1:${server.statusPort}/status`)).json() as Promise<any>;
+  const pinged = () => server.monitor!.history().recent.at(-1)?.pinged;
+  for (const n of [1, 2, 3]) {
+    sockets.push((await player(server, n)).ctl);
+    await until(`${n} measured`, () => pinged() === n);
+    assert.equal((await status()).pingMs, n < 3 ? undefined : 20);
+  }
+  for (const s of sockets) s.destroy();
+  await until("the logouts", async () => (await status()).hunters === 0);
+  assert.equal((await status()).pingMs, undefined);
+});
+
 test("the leaderboards' API answers only signed, fresh requests, beside /status", async () => {
   const secret = "board secret";
   const server = await startServer({

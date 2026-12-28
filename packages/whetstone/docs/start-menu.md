@@ -12,13 +12,13 @@ field of view (Normal, Wide, Wider, Widest), camera distance (Normal, Far,
 Farther, Farthest), camera tilt (Steps, Slow, Smooth, Fast), the target
 camera (Off, Tap, Follow), its mark (Off, On), photo mode (Off, On), the
 helmet (Shown, Hidden), the hunter silhouette (Off, White, Blue, Green, Gold,
-Red), the true raw and element (Off, On), the area exit glow (Off, On) and the sharpness edge (Off, On). The disc's Whetstone version is at the right end of its title bar.
+Red), the true raw and element (Off, On), the area exit glow (Off, On), the sharpness edge (Off, On) and climb by running (Off, Dash, Always). The disc's Whetstone version is at the right end of its title bar.
 The settings are in seven tabs: HUD (HUD size, minimap size, HUD at edges,
 area exit glow, sharpness edge), Numbers (monster health, damage, status and Comrade
 numbers, attack hitboxes, true raw and element), Camera (screen ratio, field
 of view, camera distance and tilt, starting tilt, through walls, target camera
 and its mark, photo mode),
-Hunter (helmet, silhouette, left-handed), Sound (music and effects volume),
+Hunter (helmet, silhouette, left-handed, climb by running), Sound (music and effects volume),
 Accessibility (light sensitivity,
 color-blind mode, button icons, Nighttime) and Online (Online, Link to Discord, Share Hunt Stats,
 Village hunters, Signal bars). The
@@ -39,7 +39,7 @@ too (`monster_hp`, `damage_numbers`, `hitboxes`, `camera_aspect`,
 `camera_fov`, `camera_distance`, `camera_tilt`, `camera_start`,
 `camera_target`, `camera_mark`, `photo_mode`, `helmet`, `silhouette`,
 `left_handed`, `true_values`, `area_exits`, `sharpness_edge`, `button_icons`,
-`share_hunts`, `village_hunters` and `signal_bars` in `struct rf_save_data`).
+`share_hunts`, `village_hunters`, `signal_bars` and `auto_climb` in `struct rf_save_data`).
 Other Modifications can add their settings to the same window
 (`rf_add_setting`, `blob/menu.c`).
 

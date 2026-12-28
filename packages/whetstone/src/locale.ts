@@ -75,6 +75,7 @@ export type LocaleDomain = (typeof LOCALE_DOMAINS)[number];
 export const OBJECT_DOMAINS: Readonly<Record<string, LocaleDomain>> = {
   // START menu, welcome window, settings, HUD, camera, audio, accessibility, online
   "area-exits.o": "menu",
+  "auto-climb.o": "menu",
   "buff-timers.o": "menu",
   "button-icons.o": "menu",
   "camera.o": "menu",

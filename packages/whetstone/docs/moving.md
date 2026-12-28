@@ -2,11 +2,19 @@
 
 ## Climb by running
 
-`hunter.autoClimb` (on by default): running or dashing into a ledge, ivy or a
+`hunter.autoClimb` (`run` by default): running or dashing into a ledge, ivy or a
 vine with the weapon away climbs it, as pressing ○ there does. Running along a
 wall of ivy doesn't: it has to be in front of the hunter. Whichever way
 on the screen the hunter ran in, holding the stick that way goes on up the ivy
 and over the top, until it's let go; from then on up and down on the screen climb, as in the game.
+
+START → Whetstone → Climb by running, on the Hunter tab, sets it in game:
+**OFF** (`off`), **DASH** (`dash`: only a dash climbs, whatever the dash has
+turned into: tired, or from a monster) or **ALWAYS** (`run`: a run too). It's kept in
+Whetstone's save data (`auto_climb`) and holds over the disc's. OFF is the
+game's own climbing in full: a climb ○ starts then doesn't take the way the
+stick is held as up either, as it does with the other two. A disc whose
+settings have it off carries the code too, for the window to turn on.
 
 It's blob code (`blob/auto-climb.c`) on one of hook 8's calls, which the pad's
 code makes every frame the hunter is free to act. A hunter running or dashing the way they face is

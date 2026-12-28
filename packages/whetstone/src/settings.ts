@@ -899,8 +899,17 @@ const OPTIONS = [
     section: "Moving around",
     label: "Climb by running",
     help: "Running or dashing into a ledge, ivy or a vine with the weapon away climbs it, without pressing ○. Keep holding that way to go up ivy.",
-    type: { kind: "boolean" },
-    default: true,
+    inGame: true,
+    type: {
+      kind: "choice",
+      choices: [
+        { value: "off", label: "Off", help: "The game's own: ○ climbs." },
+        { value: "dash", label: "Dash", help: "A dash climbs; a plain run doesn't." },
+        { value: "run", label: "Always", help: "A run climbs too." },
+      ],
+    },
+    default: "run",
+    wasSwitch: "run",
   },
   {
     key: "hunter.gestures",

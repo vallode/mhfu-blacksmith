@@ -42,6 +42,7 @@ export interface StringLimit {
  */
 const MENU_SETTING_OBJECTS = new Set([
   "area-exits.o",
+  "auto-climb.o",
   "buff-timers.o",
   "button-icons.o",
   "camera.o",
@@ -217,8 +218,11 @@ export function limitForBlobString(objectName: string, english: string): StringL
     };
   }
 
+  // Its row there, in the same window; the rest of `link.o` is its own window's (below).
+  const linkValue = objectName === "link.o" && (english === "Link" || english === "Linked");
+  const linkRow = linkValue || (objectName === "link.o" && english === "Link to Discord");
   // START menu settings (`menu.c` window: names 20 cols / 23 bytes, values 9 cols, help 28 cols × 6 lines)
-  if (MENU_SETTING_OBJECTS.has(objectName)) {
+  if (MENU_SETTING_OBJECTS.has(objectName) || linkRow) {
     // `ratio.c` HUD width preview panel (`WINDOW_W = 256` -> 34 cols inside, `width_text[128]`).
     if (
       objectName === "ratio.o" &&
@@ -244,14 +248,19 @@ export function limitForBlobString(objectName: string, english: string): StringL
         note: `START → Whetstone help box (max ${maxCols} cols × ${maxLines} lines).`,
       };
     }
-    if (objectName === "horn-songs.o" && maxEnLineCols >= 10 && !UPPERCASE_CHOICE.test(english)) {
+    if (
+      objectName === "horn-songs.o" &&
+      english !== "Horn songs" && // the row's name
+      !(english.startsWith("~C") && maxEnLineCols < 10) &&
+      !UPPERCASE_CHOICE.test(english)
+    ) {
       return {
         maxCols: 24,
         maxLines: 1,
         note: "Hunting Horn song name in HUD overlay (max 24 cols, 1 line).",
       };
     }
-    if (UPPERCASE_CHOICE.test(english) && english !== "60 FPS") {
+    if (linkValue || (UPPERCASE_CHOICE.test(english) && english !== "60 FPS")) {
       return {
         maxCols: 9,
         maxLines: 1,
