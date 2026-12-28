@@ -93,11 +93,27 @@
       "~C03Worn~C00": "~C03Worn~C00",
       " ~C03(Worn)": " ~C03(Worn)",
       "Weapon": "Weapon",
-      "Legs": "Legs",
+      "~C05Trim:~C00 ": "~C05Trim:~C00 ",
+      "~C05Body:~C00 ": "~C05Body:~C00 ",
+      "Mixed": "Mixed",
+      "\n~B04~B05Turn": "\n~B04~B05Turn",
+      "Everything": "Everything",
       "Head": "Head",
       "Chest": "Chest",
       "Arms": "Arms",
-      "Waist": "Waist"
+      "Waist": "Waist",
+      "Legs": "Legs",
+      "Original": "Original",
+      "Red": "Red",
+      "Orange": "Orange",
+      "Yellow": "Yellow",
+      "Green": "Green",
+      "Teal": "Teal",
+      "Blue": "Blue",
+      "Purple": "Purple",
+      "Pink": "Pink",
+      "White": "White",
+      "Black": "Black"
     }
   }
 }
