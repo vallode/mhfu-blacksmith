@@ -30,6 +30,7 @@ const LIVE = 0xff84ff;
 const EXTERNS = {
   rf_away_site: FIRST_CALL_SITE + 1,
   rf_fill: 0x0882e000,
+  rf_text_draw: 0x08a80040,
   rf_ghost_online_now: 0x08a80000,
   rf_who_plate_colours: 0x0893abac,
   rf_who_players: 0x08a70100,
@@ -115,6 +116,12 @@ function boot() {
     });
     return 0;
   });
+  const drawn: number[] = []; // the fills there were as the queued text was drawn
+  cpu.native.set(EXTERNS.rf_text_draw, () => {
+    assert.deepEqual([arg(0), arg(1)], [PRINTER, 2]);
+    drawn.push(fills.length);
+    return 0;
+  });
   let colour = -1;
   cpu.native.set(PRINT, () => ((colour = cpu.u8(PRINTER + 0x12e)), 0));
   const pad = (buttons = 0, x = 128, y = 128) => {
@@ -134,8 +141,9 @@ function boot() {
     },
     hear: (from: Buffer, data: Buffer) => inbox.push({ from, data }),
     /** The print of slot `n`'s name, 4 characters at (100, 60): the colour it's in, and the fills. */
-    tag: (n: number, { call = 1, glyph = 16 } = {}) => {
-      fills.length = 0;
+    tag: (n: number, { call = 1, glyph = 16, queued = 0 } = {}) => {
+      fills.length = drawn.length = 0;
+      cpu.setU8(PRINTER + 0x136, queued);
       cpu.setU8(PRINTER + 0x12c, glyph);
       cpu.setU8(PRINTER + 0x12e, PURPLE);
       cpu.setU8(PRINTER + 0x12f, 2);
@@ -143,7 +151,12 @@ function boot() {
       cpu.reg[18] = n;
       cpu.reg[16] = 16;
       cpu.call(hooks.calls[call]!, [PRINTER, 100, 60, 0]);
-      return { away: colour !== PURPLE, rgb: cpu.u32(COLOURS + colour * 4), fills: [...fills] };
+      return {
+        away: colour !== PURPLE,
+        rgb: cpu.u32(COLOURS + colour * 4),
+        fills: [...fills],
+        drawn: [...drawn],
+      };
     },
   };
 }
@@ -201,6 +214,15 @@ test("two z's start past the name's end, in the printer's layer; a small tag has
     ],
   );
   assert.equal(light(g.tag(0, { glyph: 10 }).fills).length, 2);
+});
+
+test("the z's go over the names already queued", () => {
+  const g = boot();
+  g.frames(MINUTES_3);
+  assert.deepEqual(g.tag(0).drawn, [], "none queued");
+  assert.deepEqual(g.tag(0, { queued: 3 }).drawn, [0], "drawn before the first fill");
+  assert.equal(g.cpu.u8(PRINTER + 0x136), 0);
+  assert.deepEqual(g.tag(1, { queued: 3 }).drawn, [], "not away: left queued");
 });
 
 test("the hall is told three times on a change, then every 3 seconds while away", () => {

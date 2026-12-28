@@ -199,6 +199,14 @@ server's `TEAM_ACCOUNTS`: a hunter with a team member's name and no Team mark
 may be someone else. Marks are the server's
 and, but for Team, permanent; `/mark` in Discord picks which one shows, or none.
 
+- **Over the names behind.** The printer draws a layer's text at the frame's
+  end, over all of the layer's fills and sprites, so a name was over every
+  mark and icon. Before drawing one, the blob draws the names queued so far
+  with the game's own `draw(printer, layer)` (EU 0x08891A28, JP and FUC
+  0x088914E8) and clears the layer's counts (`blob/text-now.h`), so each tag
+  goes whole over those before it: in the village the furthest hunter's first
+  and the local one's last, in the hall in the loop's order. Away hunters'
+  z's do the same.
 - **The tag.** The name tags' loop draws each hunter's icon with `cap(hud, x,
 y, sprite)` (EU 0x0882A9DC, JP and FUC 0x0882B078), called from EU
   0x088357C8 (JP and FUC 0x088357F0); hook 8 takes that call, and the blob

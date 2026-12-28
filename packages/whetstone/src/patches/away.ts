@@ -12,7 +12,7 @@ import { decodeObjects } from "../blob/link.js";
 import { AWAY_OBJECTS } from "../blob/away-object.js";
 import type { LoaderFeature } from "../mods.js";
 import type { Report } from "../report.js";
-import { findTextExterns } from "./hud-text.js";
+import { findTextDraw, findTextExterns } from "./hud-text.js";
 import { findWho } from "./hunter-marks.js";
 import { findGhostNet, findTagName, netExterns, netShareObjects } from "./village-ghosts.js";
 
@@ -40,11 +40,13 @@ export const awayHunters: LoaderFeature = {
     if (typeof who === "string") return who;
     const text = findTextExterns(game.eboot, sites);
     if (typeof text === "string") return text;
+    const draw = findTextDraw(game.eboot, sites.segment);
+    if (typeof draw === "string") return draw;
     const net = findGhostNet(game);
     if (typeof net === "string") return net;
     return {
       objects: [...decodeObjects(AWAY_OBJECTS), ...netShareObjects()],
-      externs: { rf_fill: text.rf_fill!, ...netExterns(net), ...who.externs },
+      externs: { rf_fill: text.rf_fill!, rf_text_draw: draw, ...netExterns(net), ...who.externs },
       calls: [{ ...tag, site: "rf_away_site" }],
       finish: report,
     };
