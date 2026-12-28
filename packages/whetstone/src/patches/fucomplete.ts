@@ -2,11 +2,13 @@
  * FUComplete's code that rewrites the game's overlays as they load.
  *
  * A FUComplete disc is a JP disc whose EBOOT loads `disc0:/FUC/PRELOAD.BIN`
- * (`save-folder.ts`). That loader writes over words of some DATA.BIN overlays
- * each time one is read into memory, at fixed addresses, expecting the
- * game's own words around them (FUComplete/Patch, `modloader/fileops.asm`:
- * MLFP0046, MLFP0050, MLFP0051, MLFP0053, by DATA.BIN index). Some are gated
- * by its settings, which a disc doesn't tell, so all of them count.
+ * (1.4.0) or `disc0:/FUC/loader.bin` (1.3.0 to 1.3.1). That loader writes
+ * over words of some DATA.BIN overlays each time one is read into memory, at
+ * fixed addresses, expecting the game's own words around them (FUComplete/Patch,
+ * `modloader/fileops.asm`: MLFP0046, MLFP0050, MLFP0051, MLFP0053, by DATA.BIN
+ * index). Some are gated
+ * by its settings, which a disc doesn't tell, so all of them count. The
+ * addresses are 1.4.0's, which include every one 1.3's loader writes.
  *
  * Whetstone mustn't change those words: whatever it writes there is replaced
  * as the overlay loads, and the code around FUComplete's jumps no longer is
@@ -22,10 +24,17 @@ import type { Edits } from "../edits.js";
 import type { GameData } from "../game/load.js";
 import type { Report } from "../report.js";
 
-const FUC_MARKER = Buffer.from("disc0:/FUC/PRELOAD.BIN\0", "latin1");
+/** The loader FUComplete's EBOOT reads from the disc: 1.4.0's, and 1.3's. */
+const FUC_14_LOADER = Buffer.from("disc0:/FUC/PRELOAD.BIN\0", "latin1");
+const FUC_13_LOADER = Buffer.from("disc0:/FUC/loader.bin\0", "latin1");
 
-/** Whether `vanillaEboot` is FUComplete's: it loads FUComplete's `PRELOAD.BIN`. */
-export const isFuComplete = (vanillaEboot: Buffer): boolean => vanillaEboot.includes(FUC_MARKER);
+/** Whether `vanillaEboot` is FUComplete's (1.3.0 or later): it loads FUComplete's loader. */
+export const isFuComplete = (vanillaEboot: Buffer): boolean =>
+  vanillaEboot.includes(FUC_14_LOADER) || isFuComplete13(vanillaEboot);
+
+/** Whether it's FUComplete 1.3's, whose loader keeps its code elsewhere than 1.4.0's. */
+export const isFuComplete13 = (vanillaEboot: Buffer): boolean =>
+  vanillaEboot.includes(FUC_13_LOADER);
 
 /** The words at `at` + each of `bytes` (byte offsets; a byte's word counts). */
 const words = (at: number, ...bytes: number[]) => bytes.map((b) => (at + b) & ~3);

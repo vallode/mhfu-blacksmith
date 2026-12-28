@@ -12,6 +12,16 @@ type Checked = Extract<Response, { type: "checked" }>;
 const OLD_PATCHED_DISC =
   "That disc was patched by an older Whetstone or by randomfu, which can't be updated. Choose your original, unpatched disc image instead.";
 
+/** The last release that saved elsewhere on FUComplete 1.3 and older (`saveFolderMoved`). */
+const LAST_BEFORE_MOVE = "2026.12.24.3";
+
+/**
+ * For a disc whose save folder moved. "Yet", as the hunter may be there
+ * already: builds since the move keep the last release's version until the next.
+ */
+const MOVED =
+  " Your hunter is now kept in WHSTONE_FUC. If you've played Whetstone and yours isn't there yet, the FAQ says how to copy it.";
+
 /** The checked disc as players know it: "FUComplete (ULJM05500)", "ULES01213 (EU)". */
 export function discName(d: Checked): string {
   if (d.fuc) return `FUComplete (${d.discId})`;
@@ -55,11 +65,13 @@ export function checkedMessage(
   if (r.patched && r.previous) {
     if (!r.supported) return unsupported;
     const made = formatWhetstoneVersion(r.previous.version);
+    const moved =
+      r.saveFolderMoved && compareVersions(r.previous.version, LAST_BEFORE_MOVE) <= 0 ? MOVED : "";
     // Between releases a build keeps the last release's version, so the same
     // version can still mean newer patches: "made again with this page's".
     if (r.previous.version === current) {
       return {
-        text: `${discName(r)} was made by Whetstone ${made}. It'll be made again with this page's Whetstone.`,
+        text: `${discName(r)} was made by Whetstone ${made}. It'll be made again with this page's Whetstone.${moved}`,
         tone: "ok",
       };
     }
@@ -77,8 +89,8 @@ export function checkedMessage(
     const saves = lost
       ? " Saves from it won't carry over: start a new one."
       : since.length
-        ? " Your save is safe and carries over."
-        : "";
+        ? moved || " Your save is safe and carries over."
+        : moved;
     return {
       text:
         `${discName(r)} was made by Whetstone ${made}. It'll be updated to ` +
@@ -95,7 +107,8 @@ export function checkedMessage(
   }
   if (r.patched) return { text: OLD_PATCHED_DISC, tone: "err" };
   if (r.supported) {
-    return { text: `${discName(r)} is supported. Ready when you are!`, tone: "ok" };
+    const moved = r.saveFolderMoved ? MOVED : "";
+    return { text: `${discName(r)} is supported. Ready when you are!${moved}`, tone: "ok" };
   }
   return unsupported;
 }

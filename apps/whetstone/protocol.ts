@@ -26,6 +26,8 @@ export type Response =
       undoProblem: string | null;
       /** A JP disc patched by FUComplete. */
       fuc: boolean;
+      /** Whetstone up to 2026.12.24.3 saved in another folder on this disc (`save-folder.ts`). */
+      saveFolderMoved: boolean;
     }
   | { type: "log"; line: string }
   | { type: "done"; report: string; segments: Segment[] | null }

@@ -7,10 +7,19 @@ import { EVENT_QUESTS_OBJECTS } from "../src/blob/event-quests-object.js";
 import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import {
   FUC_SLOT_STUB,
+  SLOT_LOOP,
   findDownloadSlots,
   type DownloadSlots,
 } from "../src/patches/event-quests.js";
-import { SAVE, NET_EXTERNS_AT, SHARED_PORT, bootBlob, netShareObjects } from "./game.js";
+import {
+  SAVE,
+  VADDR,
+  NET_EXTERNS_AT,
+  SHARED_PORT,
+  bootBlob,
+  elfWith,
+  netShareObjects,
+} from "./game.js";
 import { openDisc, realDisc, type Region } from "./real-discs.js";
 
 /** `load`, its call, `title` and the slots on each disc (`blob/event-quests.c`). */
@@ -33,6 +42,21 @@ for (const region of Object.keys(EXPECTED) as Region[]) {
     },
   );
 }
+
+test("FUComplete 1.3's slots are the ones its loader makes at boot, not the disc's", () => {
+  const slotsWith = (path: string) => {
+    const eboot = elfWith([
+      [VADDR + 0x100, [0x27bdffe0, ...SLOT_LOOP]], // load
+      [VADDR + 0x400, [(0x0c000000 | ((VADDR + 0x100) >>> 2)) >>> 0, 0]], // its one call
+      [VADDR + 0x500, Buffer.from(`${path}\0`)],
+    ]);
+    const found = findDownloadSlots({ eboot } as never);
+    assert.ok(typeof found !== "string", String(found));
+    return [found.slots, found.stride];
+  };
+  assert.deepEqual(slotsWith("disc0:/FUC/loader.bin"), [18, 0x22b0]);
+  assert.deepEqual(slotsWith("disc0:/FUC/PRELOAD.BIN"), [6, 0x6810]);
+});
 
 /* --- The blob (blob/event-quests.c) on the CPU. --- */
 

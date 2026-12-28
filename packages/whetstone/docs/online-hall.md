@@ -349,7 +349,9 @@ noCopy)` (EU 0x088C022C, called once, from EU 0x088C3028; JP and FUC
   one half way: a quest goes into an empty place whole, its first word
   last (a first word of 0 the lobby skips), and a new version, or a quest
   the server drops, changes the board only in `load`, as the save is read
-  again for it.
+  again for it. FUComplete 1.3's stub is laid out differently and stays as it
+  is, so there the server's quests show only with the byte set, in the 18 slots
+  its loader makes at boot (`FUC_13_SLOTS`; its disc still says 6).
 - **Packets.** The [shared socket](#the-features-shared-socket), port 20109 (PPSSPP adds its offset),
   to the beacon's MAC, with linking's 8-byte header
   (`apps/adhoc-server/src/events.ts`): EVENTS_ASK (13) every 5 seconds until
