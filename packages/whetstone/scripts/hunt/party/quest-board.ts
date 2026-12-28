@@ -65,7 +65,7 @@ export const questBoard: PartyTest = {
     await party.gather();
     for (const event of [false, true]) {
       const kind = event ? "Event Quest" : "Guild quest";
-      await party.each((m) => m.postQuest({ event }), [host!]);
+      await party.each((m) => m.postQuest(event ? { event: true } : undefined), [host!]);
       await party.each(
         async (m) => {
           const { seconds, steps, quest } = await picks(m);

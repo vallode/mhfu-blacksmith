@@ -14,7 +14,8 @@ otherwise bots take random ones from the Village Chief (1 to 6★) and Nekoht (7
 9★). `--keep` leaves clean hunts' inputs too, to replay them.
 
 `run` builds the disc and a savestate in the village the first time (about 20
-seconds and 0.9 GB, in `~/.config/mhfu/hunts/<checkout>-<commit>/`). `prepare --whetstone
+seconds and 0.9 GB, in `~/.config/mhfu/hunts/<checkout>-<commit>/`, with a code
+after the commit for another game, disc or save). `prepare --whetstone
 <folder>` does that for another checkout, to see whether a bug is old.
 
 It needs PPSSPP 2.0's `PPSSPPHeadless` (`HUNT_PPSSPP`), the EU disc
@@ -25,6 +26,11 @@ save folder; `layout.ts` has its addresses. JP borrows FUComplete's save when
 there's no `WHSTONE_JP`. Parties run on both:
 
     HUNT_GAME=fuc pnpm --filter whetstone hunt party crowd
+
+A party posts Guild quests, so its save needs their level: 5★ on EU, and 3★, which
+every save has, on JP and FUComplete. `pact-cutscene` (4★) and `endless` (5★) don't
+run on FUComplete's save yet, which hasn't got that far, nor `quest-board` on
+FUComplete: its own first Event Quest takes no one in armor.
 
 ## How a hunt runs
 
@@ -130,7 +136,7 @@ be home within 60 s.
 
 `quest-board` times the Quest Board: how long a guest waits from picking a
 posted quest until the board asks whether to join, for one of the Guild's
-quests and for an Event Quest: the save's first, or the one the test's own
+quests and for an Event Quest: the board's first, or the one the test's own
 server hands out (`party/event-quest.ts`). With `--whetstone` it times another checkout the
 same way. `hall-quests` sends two hunters out on a quest, and a third reads
 which one and for how long off the list of halls.
@@ -161,7 +167,8 @@ nothing one does reaches another:
   doesn't say it's loaded is stopped before it goes online: `HUNT_PPSSPP` has
   to name the program itself, as macOS doesn't load it through a script.
 - **Builds.** `party`, `tour`, `shot`, `compare` and the gestures' `play.ts` share
-  `~/.config/mhfu/tour/builds/`, a folder for each source. One run makes a build while others
+  `~/.config/mhfu/tour/builds/`, a folder for each source, game, `HUNT_DISC` and `HUNT_SAVE`. The game's own save is
+  copied as a build is made: delete the build's folder to play it as it is now. One run makes a build while others
   that want the same one wait for it. The last four are kept, fewer when under
   2 GB of the disk is free, and never is one deleted that a run is using
   (`tour/keep.ts`).
