@@ -36,8 +36,20 @@
  * half and the state in the BSSID. Before them all goes what each party out is
  * on, and for how long (`partyEntries`), as far as the disc's buffer has room:
  * the first sent are the first a full one loses.
+ *
+ * In a hall, Select Destination opens the same list, and a disc can't scan
+ * while it's in a group. So it asks for the same entries over the features'
+ * shared socket, from when the list opens until it closes, with link.ts's header:
+ *
+ *   ROSTER_ASK  game    a number of the disc's u8, 0 [3]
+ *   ROSTER      server  that number u8, which part u8, how many parts u8,
+ *                       entries u8, then each entry: group name [8], BSSID [6]
+ *
+ * It's answered only in a hall, at once. An older disc never asks, and an
+ * older server doesn't answer.
  */
 
+import { HEADER as LINK_HEADER, LINK_MAGIC, packet } from "./link.js";
 import { GROUP_LEN, NICKNAME_LEN } from "./protocol.js";
 
 /** The halls' groups: "MHP2Q0" and the hall's number from 00. */
@@ -273,6 +285,43 @@ export function partyEntries(halls: RosterParty[][], room: number): [Uint8Array,
     });
   });
   return out;
+}
+
+export const ROSTER_ASK = 26;
+export const ROSTER = 27;
+export const ROSTER_ASK_SIZE = LINK_HEADER + 4;
+/** ROSTER_ASKs a login may send a second; more aren't answered. */
+export const ROSTER_ASKS_PER_SECOND = 2;
+/** Entries a ROSTER carries: a packet the disc's shared socket takes (blob/net-share.c, LONGEST). */
+export const ROSTER_PART = 72;
+const ROSTER_ENTRY = GROUP_LEN + 6;
+
+/** Whether a beacon packet is a ROSTER_ASK. */
+export function isRosterAsk(payload: Uint8Array): boolean {
+  return (
+    payload.length >= ROSTER_ASK_SIZE &&
+    payload[4] === ROSTER_ASK &&
+    new DataView(payload.buffer, payload.byteOffset, 4).getUint32(0, true) === LINK_MAGIC
+  );
+}
+
+/** The ROSTERs answering a ROSTER_ASK, with these scan entries: all full but the last. */
+export function rosterPackets(
+  ask: Uint8Array,
+  entries: readonly [Uint8Array, Uint8Array][],
+): Uint8Array[] {
+  const parts = Math.ceil(entries.length / ROSTER_PART);
+  return Array.from({ length: parts }, (_, part) => {
+    const some = entries.slice(part * ROSTER_PART, (part + 1) * ROSTER_PART);
+    const { out } = packet(ROSTER, LINK_HEADER + 4 + some.length * ROSTER_ENTRY);
+    out.set([ask[LINK_HEADER], part, parts, some.length], LINK_HEADER);
+    some.forEach(([name, bssid], k) => {
+      const at = LINK_HEADER + 4 + k * ROSTER_ENTRY;
+      out.set(name, at);
+      out.set(bssid, at + GROUP_LEN);
+    });
+    return out;
+  });
 }
 
 /** How many party entries a scan with this roster, and these `others`' groups, has room for. */

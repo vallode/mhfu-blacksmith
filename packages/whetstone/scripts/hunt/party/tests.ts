@@ -20,7 +20,7 @@ import type { DealtPact, Item, Member, Pact } from "./member.js";
 import type { Party } from "./party.js";
 import { crowd, rejoin, slowJoin } from "./crowd.js";
 import { hallEntry } from "./hall-entry.js";
-import { hallQuests } from "./hall-quests.js";
+import { hallList, hallQuests } from "./hall-quests.js";
 import { questBoard } from "./quest-board.js";
 import { endless } from "./endless.js";
 import { joinRace } from "./races.js";
@@ -1159,6 +1159,7 @@ export const TESTS = [
   questBoard,
   hallEntry,
   hallQuests,
+  hallList,
   newGestures,
   unknownGesture,
   awayHunters,

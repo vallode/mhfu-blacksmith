@@ -46,6 +46,11 @@ EU addresses:
   and only when that's done the list (state 5; [Faster hall
   entry](hall-entry.md) opens it before the scan's end). The game doesn't scan again
   while the list is up.
+- In an online hall, Select Destination at the exit draws the same list (its
+  own caller, EU 0x09A63530) with no scan at all: the game leaves the group,
+  brings the net up again and scans (EU 0x09A6FDB8) only once a hall is
+  picked. The table of halls is then still the one from before the hunter came
+  in. From the Kitchen it's the first state machine, with its scan.
 - The scan's end (EU 0x088B0724) reads the scan with
   `sceNetAdhocctlGetScanInfo` (EU 0x088B07F8, 812 bytes of room: 29 entries)
   and fills the table of the 24 halls (EU 0x09A28950, 16 bytes each): the
@@ -152,6 +157,30 @@ The window grows 13 each way (EU, US and FUC to x 64-416; JP's list is
 narrower, x 0x70 width 0x100, and grows from that) and the columns move 8
 further apart each way; the legend sits 136 left of the window's right edge
 and 17 above its bottom.
+
+### From inside a hall
+
+A disc can't scan while it's in a group (the server ends the login of one that
+does), so the list Select Destination opens in a hall asks the server for the
+roster over the [shared socket](#the-features-shared-socket)
+(`apps/adhoc-server/src/hall.ts`):
+
+- What a scan said is forgotten once its list hasn't been drawn for half a
+  second. A list drawn with no scan of its own shows no marks and the game's
+  heading until the answer, about a round trip later; one from a server that doesn't
+  answer (an older one) stays that way.
+- ROSTER_ASK (26) to the beacon's MAC, with a number of the disc's: as the list
+  opens, every 2 seconds until an answer, then every 3, so an open list follows
+  who comes and goes.
+- ROSTER (27), at once, in a hall only, to two asks a second at most: the
+  number, the part, how many parts, how many entries, then each as in a
+  scan, the group name and BSSID (14 bytes). They're the hunters', the header
+  and the parties', at most 72 a packet, so two packets for a busy server. The
+  blob reads them as it does a scan's once every part of its last ask is in, but
+  keeps them apart: the hall picked is joined by its entry in the scan. The marks then come from the header's halls in use,
+  not the game's table.
+
+`hunt party hall-list` checks it with two hunters.
 
 ### Which quest, and for how long
 

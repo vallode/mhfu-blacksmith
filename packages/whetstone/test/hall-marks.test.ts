@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decodeObjects } from "../src/blob/link.js";
 import { HALL_MARKS_OBJECTS } from "../src/blob/hall-marks-object.js";
-import { bootBlob, SAVE } from "./game.js";
+import { bootBlob, NET_EXTERNS_AT, netShareObjects, SAVE, SHARED_PORT } from "./game.js";
 
 // The EU disc's, as src/patches/hall-marks.ts finds them.
 const NAME = 0x08832884;
@@ -40,7 +40,10 @@ const EXTERNS = {
   rf_hall_full_id: 0x09b0555c,
   rf_hall_legend_x: 280,
   rf_hall_legend_y: 249,
+  ...NET_EXTERNS_AT,
 };
+const NET_STATE = 0x09a50000;
+const SOCKET = 7;
 const CALLS = [NAME, SCAN_INFO, PEER_LIST, NETCONF, MESSAGE, BEGIN, MEET] as const;
 
 const PRINTER = 0x08b10000;
@@ -92,7 +95,7 @@ const HALL_PICKED = SAVE + 0x6ade3;
 
 function game() {
   const g = bootBlob({
-    objects: decodeObjects(HALL_MARKS_OBJECTS),
+    objects: [...decodeObjects(HALL_MARKS_OBJECTS), ...netShareObjects()],
     externs: EXTERNS,
     hooks: { calls: CALLS.map((target, k) => ({ call: 0x08900000 + k * 8, target })) },
     names: { NAME, SCAN_INFO, PEER_LIST, NETCONF, MESSAGE, PRINT, BEGIN, MEET },
@@ -176,6 +179,32 @@ function game() {
   cpu.native.set(PRINT, () => (printed.push(utf8(cpu, arg(3))), 0));
   cpu.native.set(NETCONF, () => (actions.push(cpu.u32(PARAMS + 0x30)), 0));
   cpu.native.set(BEGIN, () => 0);
+  /** The features' shared socket: what the disc sends the server, and what comes. */
+  const sent: Buffer[] = [];
+  const inbox: { from: readonly number[]; data: Buffer }[] = [];
+  cpu.native.set(NET_EXTERNS_AT.rf_net_ether, () => 0);
+  cpu.native.set(NET_EXTERNS_AT.rf_net_pdp_create, () => SOCKET);
+  cpu.native.set(NET_EXTERNS_AT.rf_net_pdp_delete, () => 0);
+  cpu.native.set(NET_EXTERNS_AT.rf_net_pdp_send, () => {
+    assert.deepEqual([...cpu.bytes(arg(1), 6)], BEACON[1]);
+    assert.equal(arg(2), SHARED_PORT);
+    sent.push(Buffer.from(cpu.bytes(arg(3), cpu.reg[8]!)));
+    return 0;
+  });
+  cpu.native.set(NET_EXTERNS_AT.rf_net_pdp_recv, () => {
+    const next = inbox[0];
+    if (!next) return 0x80410709;
+    // As PPSSPP: one longer than the room stays first in the queue.
+    if (next.data.length > cpu.u32(cpu.reg[8]! >>> 0)) return 0x80400706;
+    inbox.shift();
+    cpu.write(arg(1), Buffer.from(next.from));
+    cpu.write(arg(3), next.data);
+    cpu.setU32(cpu.reg[8]! >>> 0, next.data.length);
+    return 0;
+  });
+  cpu.setU32(NET_EXTERNS_AT.rf_net_state, NET_STATE);
+  cpu.setU8(NET_EXTERNS_AT.rf_net_link, 1);
+  cpu.setU8(NET_EXTERNS_AT.rf_net_link + 5, 4);
   cpu.setU32(PRINTER_GLOBAL, PRINTER);
   cpu.setU32(NET_GLOBAL, NET);
   cpu.setU16(HEADING_ID, HEADING);
@@ -191,6 +220,10 @@ function game() {
     actions,
     scanCalls,
     entry,
+    sent,
+    inbox,
+    /** The game's own net: up in a hall. */
+    online: () => cpu.setU32(NET_STATE + NET_EXTERNS_AT.rf_net_online, 1),
     set waits(value: number) {
       waits = value;
     },
@@ -799,4 +832,160 @@ test("the hall's bring-up gets Whetstone's product code", () => {
   g.cpu.write(0x089b2840, Buffer.from("ULES01213\0"));
   g.call(BEGIN, [1, 0x089b2840]);
   assert.equal(product, "WHST00002");
+});
+
+/** The server's ROSTERs to ask `number` (apps/adhoc-server/src/hall.ts, rosterPackets). */
+function answers(number: number, entries: Entry[], from: readonly number[] = BEACON[1]) {
+  const parts = Math.ceil(entries.length / 72);
+  return Array.from({ length: parts }, (_, part) => {
+    const some = entries.slice(part * 72, (part + 1) * 72);
+    const data = Buffer.alloc(12 + some.length * 14);
+    data.write("LNK1");
+    data[4] = 27;
+    data.set([number, part, parts, some.length], 8);
+    some.forEach(([name, bssid], k) => {
+      if (typeof name === "string") data.write(name, 12 + k * 14, "latin1");
+      else name.copy(data, 12 + k * 14);
+      data.set(bssid, 12 + k * 14 + 8);
+    });
+    return { from, data };
+  });
+}
+
+/** A game that scanned, joined a hall and is in it, its list of halls closed. */
+function inHall() {
+  const g = game();
+  g.list = ROSTERED;
+  g.scan();
+  g.frame(2);
+  g.online();
+  for (let k = 0; k < 20; k++) g.pad();
+  assert.equal(g.sent.length, 0, "a closed list asks nothing");
+  return {
+    ...g,
+    /** `n` frames of the list, the pad read first. */
+    frames(n: number, cursor: number) {
+      let last = g.frame(cursor);
+      for (let k = 0; k < n; k++) {
+        g.pad();
+        last = g.frame(cursor);
+      }
+      return last;
+    },
+    number: () => g.sent.at(-1)![8]!,
+  };
+}
+const NOW = [
+  header([2, 6], 3),
+  ...hunter(2, 0, "Me", 2),
+  ...hunter(6, 0, "Ana", 2),
+  ...hunter(6, 1, "Ben", 5),
+];
+
+test("a list with a scan of its own asks the server nothing, even online", () => {
+  const g = game();
+  g.list = ROSTERED;
+  g.scan();
+  g.online();
+  for (let k = 0; k < 200; k++) {
+    g.frame(2);
+    g.pad();
+  }
+  assert.equal(g.sent.length, 0);
+  assert.equal(g.heading(2), "In the hall: Bravo, Carlotta");
+});
+
+test("in a hall the list asks the server who's in, and shows nothing of the old scan before it answers", () => {
+  const g = inHall();
+  const before = g.frames(1, 2);
+  assert.equal(before.heading, "(game's)");
+  assert.ok(before.rows.every((row) => !row.includes("●")));
+  assert.equal(g.sent.length, 1);
+  assert.deepEqual([...g.sent[0]!], [...Buffer.from("LNK1"), 26, 0, 0, 0, g.number(), 0, 0, 0]);
+
+  g.inbox.push(
+    ...answers(g.number(), [...NOW, ...party(6, 0, [1], 12, "Reckless Bulldrome Hunter")]),
+  );
+  const { rows } = g.frames(1, 6);
+  assert.equal(rows[0], "Gathering Hall 01", "the scan had one in");
+  assert.equal(rows[2], "Gathering Hall 03 ●1");
+  assert.equal(rows[6], "Gathering Hall 07 ●2");
+  assert.equal(g.connect(hall(3)), 5, "the halls the scan listed are still there to join");
+  assert.equal(g.entry.joins.at(-1)!.hall, hall(3), "by their entries in it");
+  assert.equal(g.heading(6), "In the hall: Ana\nReckless Bulldrome Hunter (12 min): Ben");
+});
+
+test("an open list asks again: every 2 seconds until an answer, then every 3; one opened again asks at once", () => {
+  const g = inHall();
+  g.frames(61, 2);
+  assert.equal(g.sent.length, 1);
+  g.frames(1, 2);
+  assert.equal(g.sent.length, 2);
+  g.inbox.push(...answers(g.number(), NOW));
+  g.frames(61, 2);
+  assert.equal(g.sent.length, 3);
+  g.inbox.push(...answers(g.number(), NOW));
+  g.frames(90, 2);
+  assert.equal(g.sent.length, 3);
+  g.frames(1, 2);
+  assert.equal(g.sent.length, 4);
+  for (let k = 0; k < 200; k++) g.pad();
+  assert.equal(g.sent.length, 4, "closed");
+  assert.equal(g.frames(1, 6).heading, "(game's)", "what it said is old now");
+  assert.equal(g.sent.length, 5);
+});
+
+test("an answer to another ask, in part, malformed or not the server's changes nothing", () => {
+  const g = inHall();
+  g.frames(1, 6);
+  const n = g.number();
+  const full = [
+    header([0, 1, 2, 3, 4, 5, 6, 7], 64),
+    ...Array.from({ length: 8 }, (_, h) =>
+      Array.from({ length: 8 }, (_, s) => hunter(h, s, `H${h}${s}`, 2)).flat(),
+    ).flat(),
+  ];
+  const [first, second] = answers(n, full);
+  const bad = (at: number, value: number) => {
+    const data = Buffer.from(first!.data);
+    data[at] = value;
+    return { from: BEACON[1], data };
+  };
+  g.inbox.push(
+    ...answers(n + 1, NOW),
+    ...answers(n, NOW, [2, 2, 2, 2, 2, 2]),
+    bad(9, 2),
+    bad(10, 0),
+    bad(10, 3),
+    bad(11, 71),
+    bad(11, 73),
+    { from: BEACON[1], data: first!.data.subarray(0, 900) },
+    { from: BEACON[1], data: first!.data.subarray(0, 10) },
+    second!,
+  );
+  for (let k = 0; k < 8; k++) assert.equal(g.frames(1, 6).heading, "(game's)");
+  assert.equal(g.inbox.length, 0);
+  // The rest of it, the parts out of order.
+  g.inbox.push(first!);
+  const { rows } = g.frames(1, 6);
+  assert.equal(rows[7], "Gathering Hall 08 ●8");
+  assert.match(g.heading(7), /^In the hall: H70, H71/);
+});
+
+test("the heading's pages go on turning as answers come", () => {
+  const g = inHall();
+  const crowd = [
+    header([0], 8),
+    ...Array.from({ length: 8 }, (_, s) => hunter(0, s, `Hunter-${s}`, s < 4 ? 2 : 5)).flat(),
+  ];
+  const seen = new Set<string>();
+  for (let k = 0; k < 400; k++) {
+    const asks = g.sent.length;
+    seen.add(g.frames(1, 0).heading);
+    if (g.sent.length > asks) g.inbox.push(...answers(g.number(), crowd));
+  }
+  assert.ok(
+    [...seen].some((h) => h.startsWith("On a quest")),
+    [...seen].join(" | "),
+  );
 });

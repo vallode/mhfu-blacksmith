@@ -48,6 +48,8 @@ const AT_DESK = 2;
 const DESK_LEVEL = 0x9ebe;
 const EVENT_QUEST = 6;
 const HALL_LIST = 38;
+/** Select Destination, and the list of halls opened from it in a hall. */
+const DESTINATIONS = 56;
 const AT_SMITHY = 11;
 /** The smithy's object in it (blob/game.h): its step, its menus' rows, and its viewer's state. */
 const SMITHY = 0x40;
@@ -455,6 +457,26 @@ export class Member {
   /** Whether the hunter of unit `n` is on their way here. */
   arriving(n: number): Promise<boolean> {
     return game.arriving(this.psp, n);
+  }
+
+  /** From inside a hall to the list of halls, by the exit's Select Destination. */
+  async openHallsInside(): Promise<void> {
+    await this.stand(HALL_EXIT);
+    await this.pressUntil(
+      "triangle",
+      "Select Destination",
+      async () => (await this.town()) === DESTINATIONS,
+    );
+    await this.wait(0.5);
+    // Home, the Farm, the Kitchen, the Offline Gathering Hall, then the Online one.
+    for (let k = 0; k < 4; k++) await this.press("down");
+    await this.press("cross");
+  }
+
+  /** What the list of halls says of the hall under its cursor (hall-marks.c), "" before it has. */
+  async hallHeading(): Promise<string> {
+    const text = await this.psp.read(this.variable("hall-marks.c heading"), 256);
+    return text.subarray(0, Math.max(text.indexOf(0), 0)).toString("utf8");
   }
 
   /** From the hall to the village. */
