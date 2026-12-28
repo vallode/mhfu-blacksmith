@@ -1744,6 +1744,18 @@ test("a player's link packets past LINKS_PER_SECOND get no answer and no line in
   assert.equal(datagrams(a.po.take()).length, 1, "the next second is a new one");
 });
 
+test("where a hunter in a hall walks (MOV1) doesn't use up their link packets", () => {
+  const linker = new Linker({ store: new MemoryStore(), now: () => 1000 });
+  const hub = new Hub({ flushMs: 0, linker, now: () => 1000 });
+  const a = player(hub, 1);
+  const move = new Uint8Array(20);
+  move.set(new TextEncoder().encode("MOV1"));
+  for (let k = 0; k < 15; k++) hub.data(a.po, pdp(BEACON_BSSID, SHARED_PORT, move));
+  assert.equal(a.po.take().length, 0);
+  hub.data(a.po, pdp(BEACON_BSSID, LINK_PORT, hello(new Uint8Array(ID_LEN).fill(9))));
+  assert.equal(datagrams(a.po.take()).length, 1);
+});
+
 test("HUNTs have a count of their own, HUNTS_PER_SECOND, which other link packets don't use up", () => {
   const { store, linker } = wired();
   const hunter = "a1".repeat(16);

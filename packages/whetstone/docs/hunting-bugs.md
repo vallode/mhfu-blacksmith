@@ -99,6 +99,7 @@ menus:
     pnpm --filter whetstone hunt party hall-entry
     pnpm --filter whetstone hunt party hall-quests
     pnpm --filter whetstone hunt party hall-list
+    pnpm --filter whetstone hunt party hall-moves --others <folder>
     pnpm --filter whetstone hunt party endless
     pnpm --filter whetstone hunt party layered-armor --whetstone <folder>
 
@@ -146,6 +147,12 @@ same way. `hall-entry` times the list of halls and entering one, empty and not, 
 seconds, and has hunters leave as soon as they're in and come back. `hall-quests` sends two hunters out on a quest, and a third reads
 which one and for how long off the list of halls. `hall-list` opens the list from
 inside a hall, and has it follow as the other hunter leaves.
+
+`hall-moves` times how late the others in the hall see a hunter start, walk
+and stop, on the wall clock with the games running freely, and says how evenly
+they saw it walk; `--seed` says who walks. With `--others` the hunters past the
+first two, in any test, play another checkout's disc: how an update looks next
+to players who haven't got it. Tests with two hunters are left out.
 
 `--servers 2 --apart 174` spreads the hunters of any test over linked ad hoc
 servers (`apps/adhoc-server`'s README, "Linked servers"), in turn, with that

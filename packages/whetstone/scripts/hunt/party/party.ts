@@ -45,6 +45,8 @@ export interface PartyOptions {
   hunters: number;
   /** The Whetstone the base's disc was built from. */
   whetstone: string;
+  /** Another build and its Whetstone, which the hunters past the first two play: older discs in the same hall. */
+  others?: { base: Base; whetstone: string };
   /** How many linked ad hoc servers the hunters are spread over, in turn (default 1) ... */
   servers?: number;
   /** ... and the round trip between them, in ms. */
@@ -95,7 +97,7 @@ export class Party {
   };
 
   private constructor(
-    private readonly options: PartyOptions,
+    readonly options: PartyOptions,
     /** Where the games look for a server: the weather. */
     private readonly front: AdhocPorts,
     /** Where the servers are, behind the weather. */
@@ -185,8 +187,14 @@ export class Party {
 
   private async start(): Promise<void> {
     const { base, dir, hunters, whetstone } = this.options;
-    const { variables } = await symbolsFor(path.dirname(base.iso), base.iso, whetstone, true);
-    const named = new Map(variables.map((v) => [v.name, v.at]));
+    const { others } = this.options;
+    const playing = async (its: { base: Base; whetstone: string }) => {
+      const { iso } = its.base;
+      const { variables } = await symbolsFor(path.dirname(iso), iso, its.whetstone, true);
+      return { base: its.base, named: new Map(variables.map((v) => [v.name, v.at])) };
+    };
+    const ours = await playing({ base, whetstone });
+    const theirs = others ? await playing(others) : ours;
     const settings = path.join(dir, "network.ini");
     writeSettings(settings);
     this.weather = await Weather.open(this.front, this.behind.ports);
@@ -199,6 +207,7 @@ export class Party {
     const games = await Promise.allSettled(
       Array.from({ length: hunters }, async (_, k) => {
         const own = this.dirOf(k);
+        const { base, named } = k < 2 ? ours : theirs;
         const save = path.join("memstick/PSP/SAVEDATA", path.basename(base.save));
         cpSync(base.save, path.join(own, save), { recursive: true });
         assertLocal(settings, path.join(own, "memstick"));
@@ -345,6 +354,29 @@ export class Party {
 
   wait(seconds: number): Promise<void> {
     return this.clock.together([() => this.clock.wait(seconds)]);
+  }
+
+  /**
+   * Runs every game for `seconds` on end, not in ticks, while `during` watches
+   * and presses: for what has to be timed on the wall clock, as packets are.
+   */
+  async freely(seconds: number, during: () => Promise<void>): Promise<void> {
+    this.guard();
+    const began = performance.now();
+    const games = this.present;
+    // All settle before any is thrown, as the clock's.
+    const [watched, ...ran] = await Promise.allSettled([
+      during(),
+      ...games.map((m) => m.psp.run(seconds)),
+    ]);
+    this.ranMs += performance.now() - began;
+    this.clock.now += seconds;
+    ran.forEach((r, k) => {
+      if (r.status === "fulfilled") return;
+      this.log(`${games[k]!.name}'s game is gone: ${String(r.reason)}`);
+      throw r.reason;
+    });
+    if (watched.status === "rejected") throw watched.reason;
   }
 
   views(): Promise<game.GameView[]> {
