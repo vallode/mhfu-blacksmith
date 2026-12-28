@@ -442,7 +442,7 @@ test("in the village, the asks name only the tags drawn lately, and repeat every
   assert.equal(b.sent.length, 2, "nothing drawn: nothing asked");
 });
 
-test("in the village, a linked save sends no HELLO (link.c proved it), and the hall's tags aren't taken", () => {
+test("in the village, a linked save sends no HELLO (link.c proved it), and a tag that isn't the local hunter's keeps its icon", () => {
   const b = marksBlob({ village: true });
   b.link();
   b.frames(30);
@@ -451,7 +451,39 @@ test("in the village, a linked save sends no HELLO (link.c proved it), and the h
   b.inbox.push(marksAnswer([[THEIR_MAC, 1]]));
   b.frames(300);
   assert.ok(!b.types().includes(1), "no HELLO");
-  assert.equal(b.tag(1), "icon", "the tag loop's own icon is the game's in the village");
+  assert.equal(b.tag(1), "icon", "a template's tag, whoever it's numbered as");
+});
+
+test("in the village, the local hunter's own tag is asked about, and its mark replaces the weapon icon", () => {
+  const b = marksBlob({ village: true });
+  b.frames(1);
+  assert.equal(b.tag(0), "icon", "no mark known yet");
+  assert.equal(b.tag(0, 1), "icon", "another call to cap");
+  b.frames(40);
+  assert.deepEqual(b.sent.map(asked), [[OWN_MAC]]);
+  b.inbox.push(marksAnswer([[OWN_MAC, 3]]));
+  b.frames(1);
+  assert.equal(b.tag(0), "mark");
+  assert.equal(b.tag(0, 1), "icon", "another call to cap stays the game's");
+  assert.equal(b.tag(1), "icon", "only the local hunter's");
+  for (let k = 0; k < 90; k++) {
+    b.tag(0);
+    b.frames(1);
+  }
+  assert.deepEqual(b.sent.map(asked).at(-1), [OWN_MAC], "asked again while it's drawn");
+  b.inbox.push(marksAnswer([])); // hidden with /mark
+  b.frames(1);
+  assert.equal(b.tag(0), "icon");
+});
+
+test("offline in the village, the local hunter's tag keeps its icon and nothing is asked", () => {
+  const b = marksBlob({ village: true });
+  b.toHall();
+  b.cpu.setU8(NET.rf_net_link + 5, 0); // neither net up
+  assert.equal(b.tag(0), "icon");
+  b.frames(120);
+  assert.equal(b.tag(0), "icon");
+  assert.deepEqual(b.sent, []);
 });
 
 test("going from the village to the hall opens a new socket, and the hall's marks replace the village's", () => {
