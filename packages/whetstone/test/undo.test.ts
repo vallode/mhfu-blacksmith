@@ -9,6 +9,7 @@ import {
   openForPatching,
   readUndo,
   RestoredSource,
+  NewerUndoError,
   UndoError,
   UNDO_ISO_PATH,
   writeUndo,
@@ -149,6 +150,7 @@ test("decodeUndo refuses a format it doesn't read, with the hash kept good", () 
   newer.writeUInt32LE(3, 0x08);
   fixHash(newer);
   assert.throws(() => decodeUndo(newer), undoError(/format 3 is newer/));
+  assert.throws(() => decodeUndo(newer), NewerUndoError);
 });
 
 test("decodeUndo refuses a record damaged after its header", () => {

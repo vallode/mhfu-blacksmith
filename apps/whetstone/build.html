@@ -2,17 +2,17 @@
 <html lang="en">
   <head>
     <!--HEAD-->
-    <title>Patch your disc — Whetstone</title>
+    <title>Patch your game — Whetstone</title>
     <meta
       name="description"
-      content="Pick your mods and patch them into your own Monster Hunter Freedom Unite disc image, in your browser. Nothing is uploaded."
+      content="Add Whetstone's mods to your own copy of Monster Hunter Freedom Unite, right in your browser. Nothing is uploaded."
     />
     <link rel="canonical" href="%SITE_URL%/build" />
     <meta property="og:url" content="%SITE_URL%/build" />
-    <meta property="og:title" content="Patch your disc — Whetstone" />
+    <meta property="og:title" content="Patch your game — Whetstone" />
     <meta
       property="og:description"
-      content="Pick your mods and patch them into your own Monster Hunter Freedom Unite disc image, in your browser. Nothing is uploaded."
+      content="Add Whetstone's mods to your own copy of Monster Hunter Freedom Unite, right in your browser. Nothing is uploaded."
     />
   </head>
   <body>
@@ -44,31 +44,32 @@
       <!-- 1. The disc -->
       <section class="panel" data-step="game" hidden>
         <p class="intro">
-          Choose a disc image of <b>Monster Hunter Freedom Unite</b> (EU or US),
-          <b>Monster Hunter Portable 2nd G</b> (JP) or FUC, dumped from your own disc. It stays on
-          your computer. We patch it on this page and never upload your files anywhere.
-        </p>
-        <p class="note">
-          Updating to a new version of Whetstone is safe for your save: save in game, not with a
-          savestate, before you switch. Always keep a backup, however.
-          <a href="faq.html#updates">See the FAQ for more info.</a>
+          Choose your own copy of <b>Monster Hunter Freedom Unite</b>. European, American and
+          Japanese versions all work, and so does FUComplete. Already have a Whetstone ISO? Choose
+          it here to update it. Your game never leaves your device.
         </p>
         <label class="drop" id="iso-drop">
-          <span class="drop-icon icon" style="--icon: url(images/binoculars.png)"></span>
+          <span class="drop-cover" aria-hidden="true"></span>
           <span class="drop-text">
-            <span class="drop-title" id="iso-name">Choose your disc image (.iso)</span>
-            <span class="drop-hint">or drop it here</span>
+            <span class="drop-title" id="iso-name">Choose your game</span>
+            <span class="drop-hint" id="iso-empty"
+              >.iso file<span class="drop-here">, or drop it here</span></span
+            >
+            <span class="drop-hint" id="iso-hint"></span>
           </span>
           <span class="drop-mark" id="iso-mark" aria-hidden="true"></span>
           <input type="file" id="iso" accept=".iso" class="visually-hidden" />
         </label>
-        <p class="status" id="check-status" role="status"></p>
+        <p class="status visually-hidden" id="check-status" role="status"></p>
+        <p class="note">
+          Updating Whetstone? Save in the game first, not with a PPSSPP save state, and keep a
+          backup of your save. <a href="faq.html#updates">More about saves</a>
+        </p>
         <label class="field" for="language">
           <span class="label">In-game language</span>
           <select id="language" class="text-input"></select>
           <span class="note">
-            Language baked into Whetstone's menus, windows and custom quests. Community translations
-            fall back to English for untranslated lines.
+            For the menus and quests Whetstone adds. Anything not translated yet is in English.
           </span>
         </label>
       </section>
@@ -108,7 +109,7 @@
           <button type="button" class="button" id="download">Download ▶</button>
           <button type="button" class="button" id="customize">Customize ▶</button>
           <span class="note grow"
-            >Happy with these? Patch your disc now, or go through the mods.</span
+            >Happy with these? Patch your game now, or go through the mods.</span
           >
         </div>
       </section>
@@ -118,7 +119,7 @@
 
       <!-- Review, share and run -->
       <section class="panel" data-step="review" hidden>
-        <p class="intro">Check your choices, then patch. Select a step to change it.</p>
+        <p class="intro">Ready? This makes a new copy of your game with Whetstone added.</p>
         <dl class="summary" id="summary"></dl>
 
         <div id="share-block">
@@ -140,7 +141,7 @@
         <div class="go">
           <button type="button" class="button primary" id="run">
             <span class="icon" style="--icon: url(images/max.png)" aria-hidden="true"></span>
-            Patch my disc
+            Patch my game
           </button>
         </div>
       </section>
@@ -149,8 +150,7 @@
       <section class="panel" data-step="run" hidden>
         <p class="status big" id="run-status" role="status"></p>
         <p class="status err" id="stale" hidden>
-          Your settings or disc changed since this run. Go back to the review and patch again to use
-          them.
+          You've changed something since this was made. Go back and patch again to use it.
         </p>
         <div class="downloads" id="downloads"></div>
         <div class="play-online" id="play-online" hidden>

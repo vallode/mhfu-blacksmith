@@ -23,7 +23,7 @@ export const EVENTS = [
   "builder",
   /** A builder step was shown for the first time this visit. `detail` = step id. */
   "step",
-  /** The disc was checked. `region`, `discId`, `from`, `ok` = accepted, `detail` = DiscOutcome. */
+  /** The disc was checked. `region`, `discId`, `from`, `ok` = accepted, `detail` = DiscOutcome, `error` = why it can't be undone. */
   "disc",
   /** The disc couldn't be read. `error`. */
   "disc_error",
