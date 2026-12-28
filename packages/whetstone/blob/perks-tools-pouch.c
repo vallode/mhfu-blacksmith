@@ -52,9 +52,6 @@ int kits_roll(struct rf_menu *m);            /* perks-kits.c: a Mega kit never b
 /* The tool a mine or net action used (u16), and the break roll's tools. */
 static int pickaxe(u32 tool) { return tool == 0x90 || tool == 0x91 || tool == 0x92 || tool == 0x4c9; }
 static int bugnet(u32 tool) { return tool == 0x94 || tool == 0x95 || tool == 0x96 || tool == 0x4ca; }
-/* The item record's carry limit. */
-#define ITEM_RECORD 24
-#define ITEM_CARRY 3
 
 enum {
   TP_FIELD,

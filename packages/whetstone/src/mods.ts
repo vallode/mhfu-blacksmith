@@ -140,6 +140,7 @@ import { keyQuests } from "./patches/key-quests.js";
 import { weaponTree } from "./patches/weapon-tree.js";
 import { wishlist } from "./patches/wishlist.js";
 import { newGear } from "./patches/new-gear.js";
+import { smithyFill } from "./patches/smithy-fill.js";
 import { decorationNames } from "./patches/decoration-names.js";
 import { menuObjects, prepareMenu } from "./patches/menu.js";
 import { keepMonstersInReach, makeMonstersAggressive, readScripts } from "./patches/monster-ai.js";
@@ -381,6 +382,7 @@ export const MENU_FEATURES = {
     weaponTree,
     wishlist,
     newGear,
+    smithyFill,
     decorationNames,
     improvePips,
     favorites,
@@ -509,6 +511,8 @@ export const CALL_ORDER = [
   wishlist,
   // new-gear.c takes the weapon tree's calls, before weapon-tree.c (its init is first).
   newGear,
+  // smithy-fill.c knows its calls by their targets; runtime.c gives it them ahead of the callbacks.
+  smithyFill,
   // decoration-names.c takes the weapon tree's calls too, likewise.
   decorationNames,
   itemSets,

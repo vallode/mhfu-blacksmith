@@ -483,6 +483,12 @@ enum {
 #define EQUIPPED_PIECES 6
 #define ITEM_BOX_SLOTS 1000
 
+/* The EBOOT's item table: a record an ID. */
+#define ITEM_IDS 1280      /* its 1,261 IDs, rounded up */
+#define ITEM_RECORD 24
+#define ITEM_CARRY 3       /* u8 in it: the most the pouch takes */
+#define ITEM_NO_LIMIT 0xff /* no limit */
+
 /* The Item Box's menu object (lobby_task's). */
 #define BOX_MENU_ROW 0x36     /* the menu's row: Put In 0, Take Out, Combine, Change Equipment, Arrange, Sell 5 */
 #define BOX_MENU_SUB_ROW 0x37 /* Arrange and Sell: 1 for equipment */
