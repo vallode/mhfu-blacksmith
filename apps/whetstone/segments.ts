@@ -16,9 +16,16 @@ export const TRANSFORM_CHUNK = 8 << 20;
 export function toSegments(
   segments: ImageSegment[],
   source: RandomAccessSource,
+  /** Told how much of the transformed ranges is made, 0 to 1, after each chunk. */
+  progress: (done: number) => void = () => {},
 ): { segments: Segment[]; transfer: ArrayBuffer[] } {
   const seenBuffers = new Set<ArrayBufferLike>();
   const out: Segment[] = [];
+  const toTransform = segments.reduce(
+    (sum, s) => sum + (s.kind === "transformed" ? segmentLength(s) : 0),
+    0,
+  );
+  let transformed = 0;
   for (const s of segments) {
     if (s.kind === "original") {
       out.push({ start: s.start, end: s.end });
@@ -28,6 +35,8 @@ export function toSegments(
         const bytes = readSegment(s, source, from, Math.min(TRANSFORM_CHUNK, length - from));
         const part = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) as BlobPart;
         out.push({ blob: new Blob([part]) });
+        transformed += bytes.byteLength;
+        progress(transformed / toTransform);
       }
     } else {
       const ownBuffer =

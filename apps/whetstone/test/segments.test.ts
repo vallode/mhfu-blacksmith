@@ -17,7 +17,13 @@ test("toSegments sends ranges as they are, and a transformed range as Blobs a ch
     { kind: "transformed", start: 2048, end: 2048 + size, transform: flip },
     { kind: "data", data: shared },
   ];
-  const { segments: out, transfer } = toSegments(segments, memorySource(file));
+  const progress: number[] = [];
+  const { segments: out, transfer } = toSegments(segments, memorySource(file), (done) =>
+    progress.push(done),
+  );
+  assert.equal(progress.length, 3, "after each chunk");
+  assert.ok(progress[0]! > 0 && progress[0]! < progress[1]! && progress[1]! < 1);
+  assert.equal(progress[2], 1);
   assert.deepEqual(out[0], { start: 0, end: 2048 });
   assert.ok("data" in out[1]! && Buffer.from(out[1].data).equals(own));
   const blobs = out.slice(2, -1);

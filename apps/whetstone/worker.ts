@@ -199,11 +199,17 @@ async function run(
   const settings = applyWhetstoneSettings(defaultWhetstoneSettings(), { ...request.settings });
   await loadAssets();
   const localeBundle = await loadLocale(settings["mods.language"]);
+  let done = 0;
+  const progress = (now: number) => {
+    done = now;
+    if (request.progress) post({ type: "progress", done });
+  };
   const result = await runWhetstone(
     source,
     settings,
     { ...request.options, ...(localeBundle && { localeBundle }) },
     (line) => post({ type: "log", line }),
+    progress,
   );
   if (!result.segments) {
     return { response: { type: "done", report: result.report, segments: null }, transfer: [] };
@@ -211,7 +217,11 @@ async function run(
   if (result.segments.some((s) => s.kind === "transformed")) {
     post({ type: "log", line: "Writing DATA.BIN without its cipher..." });
   }
-  const { segments, transfer } = toSegments(result.segments, source);
+  // What the run left of the bar is DATA.BIN's.
+  const before = done;
+  const { segments, transfer } = toSegments(result.segments, source, (part) =>
+    progress(before + (1 - before) * part),
+  );
   return { response: { type: "done", report: result.report, segments }, transfer };
 }
 

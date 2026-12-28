@@ -91,6 +91,7 @@ const urls: string[] = [];
 let worker: Worker | null = null;
 let pending: ((response: Response) => void) | null = null;
 let onLog: (line: string) => void = () => {};
+let onProgress: (done: number) => void = () => {};
 
 function failPending(message: string): void {
   const resolve = pending;
@@ -107,6 +108,7 @@ function getWorker(): Worker {
     worker = new Worker("worker.js");
     worker.onmessage = (event: MessageEvent<Response>) => {
       if (event.data.type === "log") return onLog(event.data.line);
+      if (event.data.type === "progress") return onProgress(event.data.done);
       const resolve = pending;
       pending = null;
       resolve?.(event.data);
@@ -799,6 +801,14 @@ function showPlayOnline(): void {
     .catch(() => {});
 }
 
+/** Fills the run's bar to `done`, 0 to 1. */
+function showProgress(done: number): void {
+  const percent = Math.floor(done * 100);
+  $("run-bar").setAttribute("aria-valuenow", String(percent));
+  $("run-bar-fill").style.width = `${percent}%`;
+  $("run-percent").textContent = `${percent}%`;
+}
+
 async function run(): Promise<void> {
   if (busy) return;
   const reason = blocker("game");
@@ -816,6 +826,9 @@ async function run(): Promise<void> {
   $("report-wrap").hidden = true;
   go("run");
   say($("run-status"), "Patching your game… this takes a moment.", "busy");
+  showProgress(0);
+  $("run-progress").hidden = false;
+  onProgress = showProgress;
   onLog = (line) => {
     const log = $("log");
     log.textContent += `${line}\n`;
@@ -826,7 +839,7 @@ async function run(): Promise<void> {
   const ms = () => Math.round(performance.now() - started);
   track("run_start", facts);
   try {
-    const r = await ask({ type: "run", iso: file, settings, options: testing });
+    const r = await ask({ type: "run", iso: file, settings, options: testing, progress: true });
     if (r.type === "error") throw new Error(r.message, { cause: r.detail });
     if (r.type !== "done")
       throw new Error("Patching stopped before it finished. Please try again.");
@@ -871,6 +884,7 @@ async function run(): Promise<void> {
       checked(message, "err");
     }
   } finally {
+    $("run-progress").hidden = true;
     busy = false;
     $<HTMLButtonElement>("run").disabled = false;
     renderSteps();

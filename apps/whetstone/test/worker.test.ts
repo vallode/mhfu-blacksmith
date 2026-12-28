@@ -55,6 +55,8 @@ async function answer(
   request: (iso: File) => Request,
   readable = disc.length,
   failure: Error = new DOMException("gone", "NotReadableError"),
+  /** Filled with the progress it's sent. */
+  progress: number[] = [],
 ): Promise<Response> {
   const code = await bundled("worker.ts");
   const iso = {
@@ -67,7 +69,8 @@ async function answer(
   const self = {
     onmessage: null as ((event: { data: Request }) => void) | null,
     postMessage: (response: Response) => {
-      if (response.type !== "log") reply(response);
+      if (response.type === "progress") progress.push(response.done);
+      else if (response.type !== "log") reply(response);
     },
   };
   vm.runInNewContext(code, {
@@ -102,17 +105,34 @@ async function answer(
 // Catches what only the browser build can get wrong as it loads or runs. The fixture disc has
 // none of the game's code, so Whetstone skips most mods on it.
 test("the built worker loads and patches a disc without Node", async () => {
-  const response = await answer(buildFixtureDisc(), (iso) => ({
-    type: "run",
-    iso,
-    settings: defaultWhetstoneSettings(),
-    options: {},
-  }));
+  const run = async (asks: { progress?: boolean }) => {
+    const progress: number[] = [];
+    const response = await answer(
+      buildFixtureDisc(),
+      (iso) => ({
+        type: "run",
+        iso,
+        settings: defaultWhetstoneSettings(),
+        options: {},
+        ...asks,
+      }),
+      undefined,
+      undefined,
+      progress,
+    );
+    return { response, progress };
+  };
+  const { response, progress } = await run({ progress: true });
   assert.equal(response.type, "done", response.type === "error" ? response.message : "");
   assert.ok(
     response.type === "done" && response.segments?.some((segment) => "data" in segment),
     "the disc wasn't changed",
   );
+  assert.equal(progress.at(-1), 1, "the bar ends full");
+
+  const old = await run({});
+  assert.equal(old.response.type, "done");
+  assert.deepEqual(old.progress, [], "a page from before the bar is sent none");
 });
 
 test("the check tells a game it can't read or that's cut short from a file that isn't one", async () => {
