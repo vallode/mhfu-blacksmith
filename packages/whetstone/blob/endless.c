@@ -21,7 +21,8 @@
  * the kill, as a body stays a minute or more), with the clock stopped,
  * supplies delivered and a short pop-up saying what's next; after it, and once the
  * body is gone (the game then moves the track on to wave 1), the next wave is
- * let go, arrives in under a second, and is marked on the map. Then the waves
+ * let go, arrives in under a second, and is marked on the map. A body that's
+ * still there then is taken away (clear_body). Then the waves
  * swap places, and the next monster is queued at 1. The goals can't be met,
  * so the quest runs until it's ended here: the START menu's Abandon Quest
  * row (End Quest between hunts), the third faint, or the clock running out.
@@ -30,6 +31,11 @@
  * is the game's own failure: its Abandon Quest, Time Over, or the third faint
  * (the zenny is left at one faint's cost before it, so the game's own count
  * runs out).
+ *
+ * Online every game runs this by itself, and has to come to the same
+ * monsters: they're drawn from one number (`party`) and the hunt's own, never
+ * from `rnd`, and online that number is made from the seed the game gives
+ * everyone on the quest as it departs.
  *
  * The rewards. The game counts no faints: each takes a third of the quest's
  * zenny reward, and none left fails the quest. So the zenny is kept high and
@@ -49,6 +55,9 @@ extern u16 *rf_endless_lists[];   /* the boards' list pointer table */
 extern u8 rf_endless_default_buf[]; /* where the loader decrypts with buf 0 */
 extern const u8 rf_endless_roll[]; /* roll(quest): the quest's rewards into the reward box */
 extern const u8 rf_endless_test[]; /* 2: testing: first on the Village Chief's board, rewards x4 */
+extern u8 *const rf_endless_net[];       /* the global holding the network state */
+extern const u8 rf_endless_net_online[]; /* its online word's offset, a number */
+extern const u8 rf_endless_net_seed[];   /* the seed everyone on an online quest has: SEED_BYTES */
 extern const u8 rf_pouch_slot[]; /* slot(save, k): the pouch's slot k, {u16 item, s16 amount} */
 /* pouch-slots.c's, where it's linked: the live pouch and its slots, 24 to 48. */
 __attribute__((weak)) u16 *rf_pouch_live(void);
@@ -57,6 +66,7 @@ extern u8 *const rf_save_object[];
 u32 sceKernelGetSystemTimeLow(void);
 
 #define NO_FILE 0xffff
+#define SEED_BYTES 15
 
 /* The quest object (HUD + 0x1220, `q`). */
 #define Q_WARNINGS 0x83 /* the time warnings left (at 10 and 5 minutes) */
@@ -81,6 +91,10 @@ u32 sceKernelGetSystemTimeLow(void);
 #define R_STAGE 0x8
 #define R_SMALL 0x35
 #define RECORD 60
+
+/* A unit's life: set to UNIT_GONE, as its own death does at its end, the game takes it away. */
+#define U_LIFE 0x1d4
+#define UNIT_GONE 3
 
 /* A unit's paint, in frames. */
 #define PAINT_TIME 18000
@@ -175,7 +189,8 @@ struct hunt {
 };
 
 static u8 *save;
-static u32 seed;
+static u32 seed;  /* this game's own rolls */
+static u32 party; /* the monsters', the same for everyone on the quest */
 static u16 lists[MAX_QUESTS][82];
 static struct {
   u8 phase;
@@ -214,6 +229,16 @@ static u32 rnd(u32 n) {
   return n ? seed % n : 0;
 }
 
+/* A roll about hunt n's monster, the same in every game on the quest whenever it's made. */
+enum { ROLL_SPECIES = 1, ROLL_START };
+static u32 roll(u32 hunt, u32 what, u32 n) {
+  u32 x = party ^ hunt * 0x9e3779b9u ^ what * 0x85ebca6bu;
+  x = (x ^ x >> 16) * 0x7feb352du;
+  x = (x ^ x >> 15) * 0x846ca68bu;
+  x ^= x >> 16;
+  return n ? x % n : 0;
+}
+
 static void put16(u8 *at, u32 v) {
   at[0] = (u8)v;
   at[1] = (u8)(v >> 8);
@@ -240,31 +265,50 @@ static const u8 *next_string(const u8 *s) {
 }
 static const char *name_of(u32 k) { return (const char *)(rf_endless_data + species(k)->name_off); }
 
-/* A species to come: not the one just met, if there's another. */
-static u32 pick(u32 not) {
+/* The species of hunt n: not the one just met, if there's another. */
+static u32 pick(u32 not, u32 hunt) {
   const u32 n = data()->species;
   if (n < 2) return 0;
-  u32 k = rnd(n - 1);
+  u32 k = roll(hunt, ROLL_SPECIES, n - 1);
   return k >= not ? k + 1 : k;
+}
+
+/* The first two monsters, from `party`. */
+static void pick_first(void) {
+  run.first = (u8)roll(1, ROLL_SPECIES, data()->species);
+  run.next = (u8)pick(run.first, 2);
+}
+
+/*
+ * Online, `party` from the seed the quest departs with: the game waits for it
+ * before it loads the quest, and seeds the quest's own generator (its monsters'
+ * sizes and difficulty rows) from it as soon as the load is done.
+ */
+static void share_party(void) {
+  const u8 *net = *rf_endless_net;
+  if (!net || !(*(const u32 *)(net + (u32)rf_endless_net_online) & 1)) return;
+  party = 0x811c9dc5u;
+  for (u32 k = 0; k < SEED_BYTES; k++) party = (party ^ rf_endless_net_seed[k]) * 0x01000193u;
+  pick_first();
 }
 
 /* --- The quest file. --- */
 
-/* A record for species k, as the file has it: at one of its start points. */
-static void place(u8 *rec, u32 k) {
+/* A record for hunt n's species k, as the file has it: at one of its start points. */
+static void place(u8 *rec, u32 k, u32 hunt) {
   const struct species *s = species(k);
   rec[SPAWN_LEFT] = 1;
   put16(rec + R_EM, s->em);
   rec[R_LEVEL] = s->level;
-  const u8 *start = rf_endless_data + s->starts_off + rnd(s->starts) * START_BYTES;
+  const u8 *start = rf_endless_data + s->starts_off + roll(hunt, ROLL_START, s->starts) * START_BYTES;
   put16(rec + R_STAGE, get16(start));
   for (u32 b = 0; b < 16; b += 4) put32(rec + SPAWN_PLACE + b, get32(start + 4 + b));
 }
 
 /* And as the game sets it up once the quest is loaded: one to come. */
-static void stamp(u8 *rec, u32 k) {
+static void stamp(u8 *rec, u32 k, u32 hunt) {
   const struct species *s = species(k);
-  place(rec, k);
+  place(rec, k, hunt);
   put16(rec + SPAWN_STATE, 2);
   put16(rec + SPAWN_HP, 0xffff);
   rec[SPAWN_SLOT] = 0xff;
@@ -329,7 +373,7 @@ static void patch(u8 *quest) {
     const u8 *from = rf_endless_data + d->record_off;
     for (u32 b = 0; b < RECORD; b++) rec[b] = from[b];
     put16(rec + 0x2c, w); /* each record's index */
-    place(rec, wave[w]);
+    place(rec, wave[w], w + 1);
     put32(rec + RECORD, 0xffff);
   }
   for (u32 b = 0; b < 16; b++) quest[tables + WAVES * 16 + b] = 0;
@@ -340,6 +384,7 @@ static void on_load(u8 *arg) {
   struct rf_load *l = (struct rf_load *)arg;
   if (l->phase == RF_LOAD_AFTER) {
     if (run.pending && (l->result & 0xff) == 1) {
+      if (run.depart) share_party();
       patch(l->buf ? l->buf : rf_endless_default_buf);
       run.pending = 0;
       if (run.depart) {
@@ -361,8 +406,8 @@ static void on_load(u8 *arg) {
     /* Accepting picks the first monster; departing loads it again. */
     if (l->phase == RF_LOAD_ACCEPT || !run.rolled) {
       seed = sceKernelGetSystemTimeLow() | 1;
-      run.first = (u8)rnd(d->species);
-      run.next = (u8)pick(run.first);
+      party = seed;
+      pick_first();
       run.rolled = 1;
     }
     run.depart = l->phase == RF_LOAD_DEPART;
@@ -467,10 +512,10 @@ static s32 hunt_played(u8 *q) {
   return from > left ? from - left : 0;
 }
 
-/* Wave 1: species k, held until it's let go. */
+/* Wave 1: species k, the hunt after this one, held until it's let go. */
 static void queue(u8 *rec, u32 k) {
   u8 *t = track();
-  stamp(rec, k);
+  stamp(rec, k, run.hunts + 1u);
   *(u8 **)(t + T_RECORD + 4) = rec;
   t[T_EM + 1] = species(k)->em;
   t[T_QUANTITY + 1] = 1;
@@ -657,11 +702,21 @@ static void arrived(u8 *q, u8 *u) {
   t[T_CURRENT] = 0;
   run.current = run.next;
   run.hunts++;
-  queue(old, pick(run.current));
+  queue(old, pick(run.current, run.hunts + 1u));
   start_clock(q, run.hunts);
   u[MONSTER_PAINTED] = 1;
   *(s16 *)(u + MONSTER_PAINT_TIME) = PAINT_TIME;
   run.phase = FIGHT;
+}
+
+/*
+ * A body that outlasts the break. One killed in the air falls until it
+ * touches the ground, and only then counts down to its end; with no ground
+ * under it, it falls for good, and the next monster would never come. It goes
+ * as any body does at its end: the game counts the wave done and frees it.
+ */
+static void clear_body(u8 *u) {
+  if (track()[T_CURRENT] == 0) u[U_LIFE] = UNIT_GONE;
 }
 
 static void quest_frame(u8 *hud) {
@@ -727,7 +782,10 @@ static void quest_frame(u8 *hud) {
   set_clock(q, run.held);
   if (run.phase == BREAK) {
     if (run.frames < BREAK_FRAMES) run.frames++;
-    if (run.frames >= BREAK_FRAMES && !u && t[T_CURRENT] == 1) {
+    if (run.frames < BREAK_FRAMES) return;
+    if (u) {
+      clear_body(u);
+    } else if (t[T_CURRENT] == 1) {
       note_breaks(q);
       t[T_REQUESTED + 1] = 0;
       run.phase = LOAD;

@@ -91,6 +91,7 @@ menus:
     pnpm --filter whetstone hunt party rejoin
     pnpm --filter whetstone hunt party quest-board --servers 2 --apart 174
     pnpm --filter whetstone hunt party hall-quests
+    pnpm --filter whetstone hunt party endless
     pnpm --filter whetstone hunt party layered-armor --whetstone <folder>
 
 A test takes about four minutes. After each part it checks that all four games

@@ -37,6 +37,12 @@ const FUNCTIONS = [
   "sceKernelIcacheInvalidateAll",
 ];
 
+/** The global holding the network state, that state, and the seed an online quest departs with. */
+const NET = 0x09400040;
+const NET_STATE = 0x08a80000;
+const NET_SEED = 0x09400050;
+const ONLINE = NET_STATE + 0xf7a57c;
+
 /** The pouch: the game's `rf_pouch_slot`, and pouch-slots.c's live pouch past its 24 slots. */
 const POUCH_AT = 0x09460000;
 const LIVE_AT = 0x09470000;
@@ -144,6 +150,9 @@ function harness(
     rf_sound_object: 0x09400030,
     rf_endless_test: testMode ? 2 : 1,
     rf_endless_grid_fn: 0x08825000,
+    rf_endless_net: NET,
+    rf_endless_net_online: 0xf7a57c,
+    rf_endless_net_seed: NET_SEED,
     rf_endless_prices: 0x09410000,
     rf_endless_time_site: 0x7f,
     rf_endless_label_site: 0x7e,
@@ -454,9 +463,10 @@ test("rewards added after the roll fill the box, and past 32 kinds go on the big
 });
 
 /** An endless run under way: the quest's frames, its track and its one large monster. */
-function run(pouch: PouchHarness | null = null) {
+function run(pouch: PouchHarness | null = null, before?: (cpu: Cpu, time: number) => void) {
   const h = harness(false, true, QUESTS, pouch);
   const { cpu, t, load, symbol } = h;
+  before?.(cpu, h.externs.sceKernelGetSystemTimeLow!);
   const HUD = QUEST - 0x1220;
   const TRACK = QUEST + 0x768;
   const RECS = [0x09370000, 0x09370100];
@@ -497,8 +507,67 @@ function run(pouch: PouchHarness | null = null) {
     cpu.setU32(QUEST + 0x14, zenny() - 3000);
     frame();
   };
-  return { ...h, frame, zenny, row, choose, cleared, kill, faint };
+  /** The monster under way and the next, each with where it starts. */
+  const monsters = () =>
+    [0, 1].map((k) => {
+      const record = cpu.u32(TRACK + k * 4);
+      return [cpu.u16(record), cpu.u32(record + 0x20)];
+    });
+  return { ...h, frame, zenny, row, choose, cleared, kill, faint, monsters, TRACK, MONSTERS, UNIT };
 }
+
+/** The next monsters of eight hunts in a game whose own clock says `time`; `seed` null offline. */
+function hunts(time: number, seed: number | null, behind = 0) {
+  const r = run(null, (cpu, clock) => {
+    let now = time;
+    cpu.native.set(clock, () => (now += 7919));
+    cpu.setU32(NET, NET_STATE);
+    cpu.setU32(ONLINE, seed === null ? 0 : 1);
+    for (let k = 0; k < 15; k++) cpu.setU8(NET_SEED + k, ((seed ?? 0) * 31 + k * 7) & 0xff);
+  });
+  const met: unknown[] = [r.cpu.u16(r.cpu.u32(BUF + r.cpu.u32(BUF + 20) + 12) + BUF)];
+  for (let k = 0; k < 8; k++) {
+    met.push(r.monsters()[1]);
+    // One game sees the kill later, and makes other rolls of its own meanwhile.
+    for (let f = 0; f < behind; f++) r.frame();
+    r.kill();
+  }
+  return met;
+}
+
+test("online, every game on the quest has the same monsters, whatever its clock", () => {
+  assert.deepEqual(hunts(1, 5), hunts(99991, 5, 40));
+  const others = [6, 7, 8, 9].map((seed) => JSON.stringify(hunts(1, seed)));
+  assert.ok(new Set(others).size > 1, "another departure has others");
+});
+
+test("offline the monsters are the game's own clock's, not a seed left from online", () => {
+  const met = [1, 1001, 50021, 99991].map((time) => JSON.stringify(hunts(time, null)));
+  assert.ok(new Set(met).size > 1);
+});
+
+test("a body still there after the break is taken away, once, and the next monster comes", () => {
+  const { cpu, frame, TRACK, MONSTERS, UNIT } = run();
+  const LIFE = UNIT + 0x1d4;
+  cpu.setU32(0x09400000, MONSTERS);
+  cpu.setU32(MONSTERS + 0x1220, UNIT);
+  cpu.setU8(LIFE, 1);
+  cpu.setU16(cpu.u32(TRACK) + 0x2e, 1); // killed
+  frame();
+  for (let f = 1; f < 120 * 30; f++) frame();
+  assert.equal(cpu.u8(LIFE), 1, "left alone through the break");
+  frame();
+  assert.equal(cpu.u8(LIFE), 3, "then gone, as at its own end");
+  // The game counts the wave done before it frees the unit.
+  cpu.setU8(TRACK + 0x1f, 1);
+  cpu.setU8(LIFE, 1);
+  frame();
+  assert.equal(cpu.u8(LIFE), 1, "not a second time");
+  assert.equal(cpu.u8(TRACK + 0x26), 1, "the next still held");
+  cpu.setU32(MONSTERS + 0x1220, 0);
+  frame();
+  assert.equal(cpu.u8(TRACK + 0x26), 0, "and let go");
+});
 
 test("with nothing hunted, Abandon Quest is the game's own", () => {
   const r = run();
