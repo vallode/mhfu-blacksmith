@@ -125,8 +125,8 @@ void rf_release_packet(const u8 *in, u32 size);
  * taken by hook 8 (src/patches/village-ghosts.ts): a ghost's gets its
  * peer's name instead.
  *
- * The crowd's copies get tags too (copy_tags, below), queued in the tag
- * loop's first print call each frame.
+ * The crowd's copies get tags too (rf_ghost_tags, below), once a frame,
+ * before the tag loop's first.
  */
 #define NAME_CHARS 8
 #define NAME_WORDS 10 /* u16s a name takes in the box and the packet, the end and a pad included */
@@ -1462,7 +1462,7 @@ RF_TOWN_END
 static u32 crowd; /* the crowd is drawn this frame */
 /* Where the crowd's commands start in the local hunter's draw (photo mode hides the hunter's own). */
 u32 *rf_ghost_crowd_at;
-static u32 ntags; /* the nearest copies drawn this frame, for copy_tags to name */
+static u32 ntags; /* the nearest copies drawn this frame, for rf_ghost_tags to name */
 static u8 tag_peer[TAGS];
 static u32 own_slot;
 
@@ -2395,26 +2395,32 @@ void rf_ghost_tag(u8 *hud, const float *feet, const u16 *name, const u8 *mac, u8
   const u32 w = *width;
   const s32 x = (s32)out[0] - length * (s32)w / 4, y = (s32)out[1];
   const u32 pick = (*rf_ghost_players)[TAG_COLOUR];
+  is_away = is_away && rf_away_colour;
+  /* Before the name: they put the names so far under them, and this one goes over. */
+  if (is_away) rf_away_mark(hud, x + length * (s32)w / 2, y, w);
+  if (rf_marks_tag) rf_marks_tag(HUD_LAYER_FIRST + hud[PRINTER_LAYER], mac, x, y, w);
   const u8 pen = hud[PRINTER_COLOUR], glyph_w = hud[PRINTER_GLYPH_W], glyph_h = hud[PRINTER_GLYPH_H];
   hud[PRINTER_GLYPH_W] = (u8)w;
   hud[PRINTER_GLYPH_H] = (u8)((w * TAG_GLYPH_H + TAG_GLYPH_W / 2) / TAG_GLYPH_W);
   hud[PRINTER_COLOUR] = 1;
   rf_call8(rf_ghost_print, (u32)hud, (u32)(x + 1), (u32)(y + 1), (u32)name, 0, 0, 0, 0);
   const u32 colour = pick < 9 ? colours[pick] : 1;
-  is_away = is_away && rf_away_colour;
   hud[PRINTER_COLOUR] = (u8)(is_away ? rf_away_colour(hud, colour) : colour);
   rf_call8(rf_ghost_print, (u32)hud, (u32)x, (u32)y, (u32)name, 0, 0, 0, 0);
   hud[PRINTER_COLOUR] = pen;
   hud[PRINTER_GLYPH_W] = glyph_w;
   hud[PRINTER_GLYPH_H] = glyph_h;
-  if (is_away) rf_away_mark(hud, x + length * (s32)w / 2, y, w);
-  if (rf_marks_tag) rf_marks_tag(HUD_LAYER_FIRST + hud[PRINTER_LAYER], mac, x, y, w);
 }
-static void copy_tags(u8 *hud) {
+/*
+ * The copies' tags, the furthest first, so that a nearer one goes over it.
+ * hunter-marks.c calls this at the tag loop's first icon, the local hunter's,
+ * so its own tag goes over them all; with no marks it's at the first name.
+ */
+void rf_ghost_tags(u8 *hud) {
   const u32 n = ntags;
   ntags = 0; /* once a frame: draw_crowd makes the next list */
   if (!n || !hud || !*rf_ghost_players || !*rf_ghost_camera) return;
-  for (u32 i = 0; i < n; i++) {
+  for (u32 i = n; i--;) {
     const u32 k = tag_peer[i];
     if (shown[k].known) rf_ghost_tag(hud, &shown[k].x, rf_ghost_box.names[k], macs[k], &shown[k].tag_w, rf_ghost_away[k]);
   }
@@ -2478,7 +2484,7 @@ static void tag(u8 *arg) {
     return;
   }
   if (m->game != rf_ghost_print) return;
-  copy_tags((u8 *)m->args[0]);
+  rf_ghost_tags((u8 *)m->args[0]);
   u8 *table = *rf_ghost_players;
   const u32 p = m->s2; /* the tag loop's unit slot, $s2 */
   if (!table || m->args[3] != (u32)(table + SAVE_FILE) || p < 1 || p > TEMPLATES) return;

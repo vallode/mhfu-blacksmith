@@ -25,7 +25,7 @@
  * game's own online state is off there), and link.c has proven the login on
  * the ghosts' socket already. The village holds far more hunters than a
  * MARKS lists, so its asks name the MACs of the tags drawn lately:
- * village-ghosts.c's copy_tags hands each tag to rf_marks_tag, which notes
+ * village-ghosts.c's rf_ghost_tags hands each tag to rf_marks_tag, which notes
  * its MAC and draws its mark, left of the name where the hall's icon would
  * be. The local hunter's own tag is the game's, with the weapon icon, so its
  * mark takes the icon's place as in the hall. The answers go into a cache by MAC, so a tag that leaves the screen
@@ -41,6 +41,7 @@
 #include "who.h"
 #include "rf-util.h"
 #include "siphash.h"
+#include "text-now.h"
 
 /* Found per disc. */
 extern const u8 rf_marks_cap[];      /* cap(hud, x, y, sprite): the tag's weapon icon */
@@ -48,6 +49,9 @@ extern const u8 rf_marks_site[];     /* hook 8's site for the tag's call to it *
 extern const u8 rf_marks_plate_site[]; /* hook 8's site for a quest name plate's icon */
 /* village-ghosts.c's (weak: not in the blob, no village marks): its net is up, with its socket. */
 __attribute__((weak)) u32 rf_ghost_online_now(void);
+/* ... and it prints the other hunters' tags. */
+__attribute__((weak)) void rf_ghost_tags(u8 *printer);
+extern u8 *const rf_printer[]; /* the text printer's global */
 /* signal-bars.c's (weak: not in the blob, no bars): the bars are switched on. */
 __attribute__((weak)) u32 rf_signal_on(void);
 
@@ -349,6 +353,9 @@ static void tag(u8 *arg) {
   }
   /* Its own call only: cap draws much of the HUD, and other features may take its other calls. */
   if (m->site != (u32)rf_marks_site) return;
+  /* A tag goes over the ones before it whole, its icon too, and the local hunter's over the village's. */
+  if (mode == VILLAGE && rf_ghost_tags) rf_ghost_tags(*rf_printer);
+  rf_text_now(*rf_printer);
   const u8 *mac = rf_who_mac(rf_who_unit(m->s2), rf_net_own_mac);
   /* In the village the game's own tags are the local hunter's and the ghosts' templates', which are nobody's. */
   if (mode == VILLAGE && mac != rf_net_own_mac) return;
@@ -361,7 +368,7 @@ static void tag(u8 *arg) {
 }
 
 /*
- * A ghost's name tag in the village (village-ghosts.c's copy_tags), its name
+ * A ghost's name tag in the village (village-ghosts.c's rf_ghost_tag, before it prints the name), its name
  * at (x, y) in the HUD layer `layer` (9 to 14), its glyphs `glyph_w` wide (16,
  * or less for a hunter far away; the mark shrinks with it): its MAC is asked about, and
  * its mark drawn where the hall's icon would be. The fill reads nothing of
@@ -373,6 +380,7 @@ void rf_marks_tag(u32 layer, const u8 *mac, s32 x, s32 y, u32 glyph_w) {
   if (mode != VILLAGE) return;
   const u32 mark = village_mark(mac);
   if (!mark) return;
+  rf_text_now(*rf_printer); /* over the names of the hunters behind */
   static u8 hud_layer;
   hud_layer = (u8)layer;
   draw((u32)&hud_layer - HUD_LAYER, mark, x + ((-ICON_LEFT + (ICON_W - MARK_SIZE) / 2) * size >> 4), /* to the left and up, not to 0 */

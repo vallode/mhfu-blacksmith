@@ -34,6 +34,8 @@ const EXTERNS = {
 };
 /** Hunter marks' own, for the two together. */
 const MARKS_EXTERNS = {
+  rf_printer: 0x08a7f000,
+  rf_text_draw: 0x08a7f040,
   rf_marks_cap: CAP,
   rf_marks_site: FIRST_CALL_SITE + 1,
   rf_marks_plate_site: FIRST_CALL_SITE,

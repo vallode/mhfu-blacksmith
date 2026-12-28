@@ -98,11 +98,8 @@ static const char *const tab_names[TABS] = {"Monsters", "Quests", "Gather",  "Sh
 static const u8 detail_at[TABS] = {21, 28, 24, 22, 28, 20, 20, 20};
 
 /* --- The game's records. --- */
-#define ITEM_BYTES 24
 #define ITEM_RARITY 2 /* from 0 */
-#define ITEM_CARRY 3  /* 255: no limit */
 #define ITEM_PRICE 12
-#define NO_CARRY_LIMIT 255
 #define CREATE_BYTES 26
 #define CREATE_KIND 0
 #define CREATE_ID 2
@@ -601,7 +598,7 @@ static void draw_about(s32 x, s32 y) {
 static void draw_header(void) {
   const int spr = has_sprites();
   const u32 label = spr ? PEACH : TAUPE;
-  const u8 *v = rf_items_values + item * ITEM_BYTES;
+  const u8 *v = rf_items_values + item * ITEM_RECORD;
   s32 y = PAGE_Y + 23;
   /* Its icon, on the dark hide the Bestiary's monsters have. */
   if (spr) hud_sprite(PAGE_IN, y + 1, 34, 34, &spr_hide);
@@ -617,7 +614,7 @@ static void draw_header(void) {
   draw_about(x, y + 16);
 
   y = ROWS_TOP - 17;
-  if (v[ITEM_CARRY] != NO_CARRY_LIMIT) {
+  if (v[ITEM_CARRY] != ITEM_NO_LIMIT) {
     put("Carry ");
     number(v[ITEM_CARRY]);
     put("   ");

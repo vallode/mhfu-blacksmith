@@ -5,6 +5,7 @@ import {
   handlePing,
   parseSs,
   peerKey,
+  publicPing,
   summarise,
   type HunterPeers,
   type PingParts,
@@ -212,4 +213,16 @@ test("handlePing: a hunter who plays over another server has that server's figur
     ],
   });
   assert.equal(calls.tcpInfo, 0, "nobody here to measure");
+});
+
+test("the public average weighs each server by its players, and needs three of them", () => {
+  assert.equal(publicPing([], 9), undefined);
+  assert.equal(publicPing([{ ms: 20, players: 2 }], 9), undefined);
+  assert.equal(publicPing([{ ms: 20, players: 3 }], 3), 20);
+  assert.equal(publicPing([{ ms: 20, players: 3 }], 2), undefined, "one has left since");
+  const two = [
+    { ms: 20.4, players: 1 },
+    { ms: 50, players: 2 },
+  ];
+  assert.equal(publicPing(two, 3), 40);
 });

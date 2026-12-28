@@ -22,6 +22,8 @@ u32 sceKernelGetSystemTimeLow(void);
 #define POLL_US 500
 #define MAX_TURNS 256
 
+static u8 *loads;  /* the load object, where the main loop steps it */
+static u8 *seen;   /* ... in this frame */
 static u32 frame_start;
 static u32 started; /* whether the pad hook has given a frame's start yet */
 
@@ -43,6 +45,38 @@ static void pad(u8 *p) {
   (void)p;
   frame_start = sceKernelGetSystemTimeLow();
   started = 1;
+  loads = seen;
+  seen = 0;
+}
+
+static u32 time_left(void) { return started && sceKernelGetSystemTimeLow() - frame_start < BUDGET_US; }
+
+/* Takes the stage's steps as its files come, for as long as the frame has time. */
+static void follow(u8 *o, u32 a1, u32 a2, u32 a3) {
+  volatile s32 *stage = (volatile s32 *)(o + STAGE);
+  volatile s32 *step = (volatile s32 *)(o + STEP);
+  for (u32 turn = 0; turn < MAX_TURNS; turn++) {
+    s32 was = *stage;
+    if (was == 0) return; /* done: the task that asked sees it next frame, as ever */
+    if (waiting(was)) {
+      if (!time_left()) return;
+      sceKernelDelayThread(POLL_US);
+      continue;
+    }
+    s32 at = *step;
+    rf_call8(rf_load_step, (u32)o, a1, a2, a3, 0, 0, 0, 0);
+    if (*stage == was && *step == at) return; /* waiting on something else */
+  }
+}
+
+/*
+ * For a task that loads its files one at a time (hall-entry.c): runs the load
+ * it just asked for. 1 if it's done and the frame has time for the next.
+ */
+u32 rf_load_now(void) {
+  if (!loads) return 0;
+  follow(loads, 0, 0, 0);
+  return !*(s32 *)(loads + STAGE) && !loader_busy(BUSY, 0) && time_left();
 }
 
 static void call(u8 *arg) {
@@ -50,21 +84,9 @@ static void call(u8 *arg) {
   if (c->game != rf_load_step) return;
   c->handled = 1;
   u8 *o = (u8 *)c->args[0];
-  volatile s32 *stage = (volatile s32 *)(o + STAGE);
-  volatile s32 *step = (volatile s32 *)(o + STEP);
+  seen = o;
   rf_forward(c, c->args[0], c->args[1], c->args[2], c->args[3]);
-  for (u32 turn = 0; turn < MAX_TURNS; turn++) {
-    s32 was = *stage;
-    if (was == 0) return; /* done: the task that asked sees it next frame, as ever */
-    if (waiting(was)) {
-      if (!started || sceKernelGetSystemTimeLow() - frame_start >= BUDGET_US) return;
-      sceKernelDelayThread(POLL_US);
-      continue;
-    }
-    s32 at = *step;
-    rf_forward(c, c->args[0], c->args[1], c->args[2], c->args[3]);
-    if (*stage == was && *step == at) return; /* waiting on something else */
-  }
+  follow(o, c->args[1], c->args[2], c->args[3]);
 }
 
 void rf_load_pacing_init(u32 reason, u8 *save) {

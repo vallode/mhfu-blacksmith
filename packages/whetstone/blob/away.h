@@ -14,6 +14,6 @@ u32 rf_away_now(void) __attribute__((weak));
 /* The colour of the printer's that is `colour` at half brightness. */
 u32 rf_away_colour(u8 *printer, u32 colour) __attribute__((weak));
 /* The z's after a name that ends at `x`, its top at `y`, its glyphs `glyph_w` wide, in the printer's layer. */
-void rf_away_mark(const u8 *printer, s32 x, s32 y, u32 glyph_w) __attribute__((weak));
+void rf_away_mark(u8 *printer, s32 x, s32 y, u32 glyph_w) __attribute__((weak));
 
 #endif

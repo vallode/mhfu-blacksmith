@@ -117,6 +117,8 @@ INIT(button_icons)
 INIT(wishlist)
 /* Before the weapon tree, whose callbacks take the smithy's calls. */
 INIT(new_gear)
+/* No callbacks: runtime.c asks it first. */
+INIT(smithy_fill)
 /* Before the weapon tree too, for the same reason. */
 INIT(decoration_names)
 /* Before the weapon tree, which takes every call of the smithy's task. */
@@ -162,6 +164,7 @@ INIT(event_quests)
 INIT(quest_board)
 /* Its call (another hunter's follow code, by its target) is its own: its place doesn't matter. */
 INIT(hall_moves)
+INIT(hall_entry)
 /* Its calls (the quest boards', by their sites) are its own: its place doesn't matter. */
 INIT(dlc_quests)
 /* Before 60 FPS, which walks the list it has added to. */

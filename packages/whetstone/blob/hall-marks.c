@@ -50,6 +50,7 @@
  * (docs/online-play.md, "A hunter who leaves as the quest departs").
  */
 #include "beacon.h"
+#include "game.h"
 #include "soft-float.h"
 
 /* Found per disc (src/patches/hall-marks.ts). */
@@ -61,6 +62,7 @@ extern const u8 rf_hall_scan_info[]; /* sceNetAdhocctlGetScanInfo */
 extern const u8 rf_hall_peer_list[]; /* sceNetAdhocctlGetPeerList */
 extern const u8 rf_hall_netconf[];   /* sceUtilityNetconfInitStart */
 extern const u8 rf_hall_message[];   /* message(texts, id): a lobby message's text */
+extern const u16 rf_hall_full_id[];    /* "the room is full"'s message id */
 extern const u16 rf_hall_heading_id[]; /* the list's heading's message id */
 extern u8 *const rf_hall_net[];      /* the net manager's global */
 extern const u8 rf_hall_meet[];      /* meet(session): a step of the party's connects; 1 once all are through */
@@ -76,8 +78,6 @@ extern const u8 rf_hall_legend_y[];
 #define PLAIN 0       /* the list's colour for a row the cursor isn't on */
 #define CURSOR 2      /* ... and for the cursor's row, set just before its name call */
 
-#define NET_FAILED 0x1afc /* the net manager's byte: the hall says so and walks the hunter out */
-
 /* The roster's scan entries (apps/adhoc-server/src/hall.ts). */
 #define ENTRY 0x06            /* a roster BSSID's first byte, and 'W' its last */
 #define ENTRY_END 0x57
@@ -89,9 +89,6 @@ extern const u8 rf_hall_legend_y[];
 #define PARTY_BYTES (PARTY_PARTS * 8)
 #define ON_A_QUEST 5          /* a hunter's state: out on its quest (2 in the hall, 3 with one taken) */
 
-/* A peer (SceNetAdhocctlPeerInfo): next, nickname[128], MAC, 2, flags, u64 last heard. */
-#define PEER_BYTES 152
-#define PEER_MAC 132
 #define PEER_ROOM 20 /* the game's room is 18 (0xAB0 bytes), the beacon one more */
 
 #define MARK " \xe2\x97\x8f" /* " ●" */
@@ -106,12 +103,15 @@ static const char *const refusal =
 static const char *const restart =
     "PPSSPP is set up for online play, from\nthe next start on. Save, close the\ngame and start it again, in PPSSPP\n1.20 or later.";
 __attribute__((weak)) u32 rf_setup_waits(void); /* ppsspp-setup.c's */
+__attribute__((weak)) u32 rf_hall_join(u8 *params, const u8 *entry, u32 room); /* hall-entry.c's, in the town bank */
+__attribute__((weak)) u32 rf_hall_filled(void);                                /* and this */
 static u32 refused; /* this try's scan didn't list the beacon, and its error hasn't been shown */
 
 /* What the last scan said. */
 static u32 listed;   /* a bit a hall: its group was in the scan */
 static u32 rostered; /* the server sent a roster's header: `occupied` is which halls are in use */
 static u32 occupied; /* a bit a hall with anyone in it, from the header */
+static u32 counted;  /* ... and all of its hunters: `count` is how many are in each */
 static u8 count[HALLS];
 static u8 states[HALLS][PER_HALL];
 static u16 names[HALLS][PER_HALL][NAME_CHARS];
@@ -186,7 +186,7 @@ static u32 shown_for; /* frames the cursor's hall has been shown: its heading's 
  * game gets the rest in its own buffer, but for the halls nobody's in.
  */
 static void forget(void) {
-  refused = listed = rostered = occupied = shown_for = 0;
+  refused = listed = rostered = counted = occupied = shown_for = 0;
   for (u32 h = 0; h < HALLS; h++) {
     count[h] = 0;
     for (u32 s = 0; s < PER_HALL; s++) present[h][s] = 0;
@@ -231,6 +231,7 @@ static void scanned(struct rf_menu *call) {
     for (u32 s = 0; s < PER_HALL; s++) count[h] += present[h][s] == 3;
     whole += count[h];
   }
+  counted = rostered && whole == listed_hunters;
   if (whole != listed_hunters) {
     for (u32 h = 0; h < HALLS; h++) count[h] = 0;
   }
@@ -255,6 +256,17 @@ static void scanned(struct rf_menu *call) {
   *length = 0;
   u8 *net = *rf_hall_net;
   if (net) net[NET_FAILED] = 1;
+}
+
+/*
+ * For hall-entry.c, while the game waits for the scan's end: whether its
+ * list, Whetstone's beacon in it, is there already. The game reads it next
+ * (scanned).
+ */
+u32 rf_hall_listed(void) {
+  s32 got = sizeof rf_online_scan;
+  if ((s32)rf_call8(rf_hall_scan_info, (u32)&got, (u32)rf_online_scan, 0, 0, 0, 0, 0, 0) < 0) return 0;
+  return rf_beacon_listed(rf_online_scan, got < (s32)sizeof rf_online_scan ? got : (s32)sizeof rf_online_scan);
 }
 
 /*
@@ -345,14 +357,46 @@ static void peer_list(struct rf_menu *call) {
   *length = kept * PEER_BYTES;
 }
 
-/* A hall the scan listed is there to join: NETCONF_JOIN, which doesn't look for it first. */
+/* The scan's entry of a hall's group. */
+static const u8 *entry_of(s32 hall) {
+  for (u32 k = 0; k < RF_SCAN_ROOM; k++) {
+    const u8 *e = rf_online_scan + k * RF_SCAN_BYTES;
+    if (hall_of(e + RF_SCAN_NAME) == hall) return e;
+  }
+  return 0;
+}
+
+/* Whether the roster says a hall has a place. It leaves out halls past the hunters it takes. */
+static u32 has_place(u32 hall) {
+  return counted && (count[hall] ? count[hall] < MEMBERS : !(occupied >> hall & 1));
+}
+
+/*
+ * An option of the game's: 0, it picks the hall, the first with a place. It
+ * tries the next if a connect finds one full, so it has to hear that from the
+ * connect, not from a hall that's loading.
+ */
+#define SAVE_HALL_PICKED 0x6ade3
+static const u8 *saved;
+
+/*
+ * A hall the scan listed is there to join: straight from the scan
+ * (hall-entry.c), or by NETCONF_JOIN, which doesn't look for it first.
+ */
 static void connecting(struct rf_menu *call) {
   u8 *params = (u8 *)call->args[0];
   if (!params || *(u32 *)(params + NETCONF_ACTION) != NETCONF_CONNECT) return;
   const u8 *group = *(const u8 **)(params + NETCONF_ADHOC);
   if (!group) return;
   const s32 hall = hall_of(group);
-  if (hall >= 0 && listed >> hall & 1) *(u32 *)(params + NETCONF_ACTION) = NETCONF_JOIN;
+  const u8 *entry = 0;
+  if (hall >= 0 && listed >> hall & 1) {
+    *(u32 *)(params + NETCONF_ACTION) = NETCONF_JOIN;
+    entry = entry_of(hall);
+  }
+  if (!rf_hall_join || !rf_town_ready() || !rf_hall_join(params, entry, entry && saved[SAVE_HALL_PICKED] && has_place((u32)hall))) return;
+  call->handled = 1;
+  call->result = 0;
 }
 
 /* `name` (UTF-16) onto `out` as UTF-8, which the game prints; returns the end. */
@@ -549,6 +593,11 @@ static void hook(u8 *arg) {
       call->result = (s32)text;
       return;
     }
+    if (rf_hall_filled && rf_town_ready() && rf_hall_filled()) {
+      call->handled = 1;
+      call->result = (s32)rf_call8(call->game, call->args[0], *rf_hall_full_id, 0, 0, 0, 0, 0, 0);
+      return;
+    }
     if (!refused) return;
     refused = 0; /* shown once */
     call->handled = 1;
@@ -585,7 +634,7 @@ static void hook(u8 *arg) {
 
 void rf_hall_marks_init(u32 reason, u8 *save) {
   (void)reason;
-  (void)save;
+  saved = save;
   forget();
   cursor = -1;
   rf_on(RF_HOOK_MENU, hook);

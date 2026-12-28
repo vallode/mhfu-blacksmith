@@ -5,7 +5,7 @@
  */
 import { AT } from "../layout.js";
 import { seeded } from "../player.js";
-import { MEMBER } from "./game.js";
+import { connectingToHall, MEMBER } from "./game.js";
 import type { Member } from "./member.js";
 import type { Party } from "./party.js";
 import type { PartyTest } from "./tests.js";
@@ -58,9 +58,6 @@ export const rejoin: PartyTest = {
   },
 };
 
-/** The net manager's requests under way, and the one of a hall being joined. */
-const NET_BUSY = 0x12c0;
-const JOINING = 8;
 /** How long the network of who's joining stalls for, by round: the game lists who's there after about 3 s. */
 const STALLS = [1.5, 4, 4, 6, 6];
 
@@ -93,12 +90,9 @@ export const slowJoin: PartyTest = {
           await m.joinHall();
         } else if (m === watcher) {
           await m.until("way out", async () => !(await who.inHall()), 30);
-          await m.until(
-            "join",
-            async () =>
-              ((await who.psp.u32((await who.psp.u32(AT.net)) + NET_BUSY)) & JOINING) !== 0,
-            60,
-          );
+          // Connected, and about to meet the others: that's over in a moment (docs/hall-entry.md).
+          await m.until("connecting", () => connectingToHall(who.psp), 60);
+          await m.until("connected", async () => !(await connectingToHall(who.psp)), 60);
           party.stalls(who);
           party.log(`${who.name} has met ${await others()} as it stalls`);
           await m.wait(seconds);

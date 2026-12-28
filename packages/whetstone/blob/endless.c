@@ -1258,8 +1258,6 @@ static void draw_border(const u8 *sprites) {
  * one-number style (HUD +0x5E6 bit 0, as for treasure points), and both
  * money lines what the run pays so far.
  */
-#define INFO_FLAGS 0x5e6
-#define INFO_ONE_NUMBER 1
 static int is_site(const u8 *site, const struct rf_menu *m) { return site && m->site == (u32)site; }
 
 static int info_call(struct rf_menu *m) {
@@ -1268,10 +1266,10 @@ static int info_call(struct rf_menu *m) {
     m->result = (s32)(u32) "Large Monsters";
   } else if (is_site(rf_endless_info_count_site, m)) {
     u8 *hud = (u8 *)m->args[0];
-    const u8 was = hud[INFO_FLAGS];
-    hud[INFO_FLAGS] = (u8)(was | INFO_ONE_NUMBER);
+    const u8 was = hud[HUD_INFO_FLAGS];
+    hud[HUD_INFO_FLAGS] = (u8)(was | INFO_ONE_NUMBER);
     m->result = (s32)rf_forward(m, m->args[0], logged, 0, m->args[3]);
-    hud[INFO_FLAGS] = was;
+    hud[HUD_INFO_FLAGS] = was;
   } else if (is_site(rf_endless_info_total_site, m) || is_site(rf_endless_info_left_site, m)) {
     m->result = (s32)rf_forward(m, m->args[0], m->args[1], m->args[2], pay());
   } else {

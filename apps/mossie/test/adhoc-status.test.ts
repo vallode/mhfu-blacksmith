@@ -176,6 +176,7 @@ test("a server that doesn't answer, or answers nonsense, is down", async () => {
     { ...counts, village: -1 },
     { ...counts, halls: [{ hall: 1 }] },
     { ...counts, training: -1 },
+    { ...counts, pingMs: "42" },
   ])
     assert.equal(await fetchCounts("http://x/status", world({ status }).fetcher), undefined);
   const error = (async () => new Response("", { status: 500 })) as typeof fetch;
@@ -218,6 +219,14 @@ test("the Training School is shown when the server counts it, empty or not", asy
   // A server from before it was counted.
   const old = await fetchCounts("http://x/status", world().fetcher);
   assert.doesNotMatch(statusEmbed(old).description!, /Training/);
+});
+
+test("the average ping is shown when the server gives one", async () => {
+  const { fetcher } = world({ status: { ...counts, training: 0, pingMs: 42 } });
+  const got = await fetchCounts("http://x/status", fetcher);
+  assert.match(statusEmbed(got).description!, /\*\*0\*\*\n📶 Average ping: \*\*42 ms\*\*$/);
+  const without = await fetchCounts("http://x/status", world().fetcher);
+  assert.doesNotMatch(statusEmbed(without).description!, /ping/);
 });
 
 test("/online defers, then answers with the embed", async () => {

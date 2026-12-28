@@ -7,9 +7,9 @@
   "type": "module",
   "scripts": {
     "build": "node --import tsx build.mjs",
-    "build:watch": "pnpx chokidar-cli \"*.html\" \"*.ts\" \"*.mts\" \"*.css\" \"build.mjs\" \"shims/**/*\" \"cloudflare/**/*\" -i \"(dist|node_modules|test)\" --initial -c \"pnpm build\"",
-    "serve": "pnpx live-server dist --wait=200 --quiet",
-    "dev": "pnpx concurrently -n build,serve -c cyan,green \"pnpm build:watch\" \"pnpm serve\"",
+    "build:watch": "pnpx chokidar-cli@3.0.0 \"*.html\" \"*.ts\" \"*.mts\" \"*.css\" \"build.mjs\" \"old-browser.js\" \"shims/**/*\" \"cloudflare/**/*\" -i \"(dist|node_modules|test)\" --initial -c \"pnpm build\"",
+    "serve": "pnpx live-server@1.2.2 dist --wait=200 --quiet",
+    "dev": "pnpx concurrently@10.1.0 -n build,serve -c cyan,green \"pnpm build:watch\" \"pnpm serve\"",
     "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc --noEmit -p .",
     "test": "tsx --test test/**/*.test.ts",

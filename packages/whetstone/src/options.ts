@@ -53,6 +53,11 @@ export interface OptionDef<K extends string = string> {
    * keeps that choice: the option only picks how a disc starts.
    */
   inGame?: true;
+  /**
+   * For a choice that was a switch before: the choice an old "on" is. An old
+   * "off" is its choice "off".
+   */
+  wasSwitch?: string;
   /** The discs it works on, when that isn't all of them ("EU", "EU and JP"). */
   discs?: string;
 }
@@ -102,6 +107,10 @@ export function coerceOption(
       throw new SettingsError(`${key} must be a number from ${type.min} to ${type.max}`);
     }
     return type.step >= 1 ? Math.round(n) : n;
+  }
+  if (option.wasSwitch !== undefined) {
+    if (value === true || value === "true" || value === "on") return option.wasSwitch;
+    if (value === false || value === "false") return "off";
   }
   if (typeof value !== "string" || !type.choices.some((c) => c.value === value)) {
     throw new SettingsError(`${key} must be one of ${type.choices.map((c) => c.value).join(", ")}`);

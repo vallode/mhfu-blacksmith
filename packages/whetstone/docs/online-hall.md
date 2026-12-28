@@ -43,7 +43,8 @@ EU addresses:
 - Choosing Online Gathering Hall runs a state machine (`lobby_task`, EU
   0x09A70730, state at `+0x1C`): the net's bring-up, a scan
   (`sceNetAdhocctlScan`, an op of the net manager started by EU 0x08899874),
-  and only when that's done the list (state 5). The game doesn't scan again
+  and only when that's done the list (state 5; [Faster hall
+  entry](hall-entry.md) opens it before the scan's end). The game doesn't scan again
   while the list is up.
 - The scan's end (EU 0x088B0724) reads the scan with
   `sceNetAdhocctlGetScanInfo` (EU 0x088B07F8, 812 bytes of room: 29 entries)
@@ -70,7 +71,8 @@ EU addresses:
   change, it takes 3.5 s to join a group and 4 s to make one. JOIN_ADHOC (5)
   takes a scan (1 s) and the join (0.53 s). PPSSPP's dialog scans until the
   group is listed, so it needs one that's there. Older PPSSPPs (1.20)
-  connect in 1 s and join at once.
+  connect in 1 s and join at once. With [Faster hall
+  entry](hall-entry.md) there's no dialog: the group is joined from the scan.
 - The hall's packets are PDP datagrams on port 20000, each with a 24-byte
   header (`+5` 0x10, `+6` the type, `+8` the rest's length, big endian,
   `+14` the MAC it's for), sent as broadcasts: PPSSPP's relay sends one to
@@ -199,6 +201,14 @@ server's `TEAM_ACCOUNTS`: a hunter with a team member's name and no Team mark
 may be someone else. Marks are the server's
 and, but for Team, permanent; `/mark` in Discord picks which one shows, or none.
 
+- **Over the names behind.** The printer draws a layer's text at the frame's
+  end, over all of the layer's fills and sprites, so a name was over every
+  mark and icon. Before drawing one, the blob draws the names queued so far
+  with the game's own `draw(printer, layer)` (EU 0x08891A28, JP and FUC
+  0x088914E8) and clears the layer's counts (`blob/text-now.h`), so each tag
+  goes whole over those before it: in the village the furthest hunter's first
+  and the local one's last, in the hall in the loop's order. Away hunters'
+  z's do the same.
 - **The tag.** The name tags' loop draws each hunter's icon with `cap(hud, x,
 y, sprite)` (EU 0x0882A9DC, JP and FUC 0x0882B078), called from EU
   0x088357C8 (JP and FUC 0x088357F0); hook 8 takes that call, and the blob

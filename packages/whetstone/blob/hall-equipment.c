@@ -380,15 +380,15 @@ static void redraw(void) {
 
 /*
  * Hunters the hall's list never got. The game copies the session's members
- * into it once, about 3 seconds after joining (EU 0x0889A3D8), and from then
- * on adds only who joins later. With the connection stalled for those seconds
+ * into it once, about 3 seconds after joining (EU 0x0889A3D8; with
+ * hall-entry.c as the hunter walks in, and again once the others have
+ * answered), and from then on adds only who joins later. With the connection stalled for those seconds
  * the session knows only the local hunter yet, so the hall looked empty until
  * they left and came back. The session does learn of the others once the
  * connection is back, so one it has had for LATE frames that the list still
  * hasn't is added as the game adds who joins. An arrival or a leave is in one
  * a moment before the other, hence the wait.
  */
-#define NET_BUSY 0x12c0 /* the net manager's word: requests under way, joining among them */
 #define HALL_LIST 0x57c /* the first of NET_MEMBER_LISTS */
 #define LATE 60
 static u8 late;

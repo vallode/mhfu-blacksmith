@@ -25,6 +25,12 @@
   src: url("fonts/biz-udgothic-latin-400-normal.woff2") format("woff2");
 }
 
+/* The site's --color-hover-glow, apart from its alpha of 0.84: no color-mix(), which Safari has
+   only since 16.2. */
+:root {
+  --glow-rgb: 3 119 3;
+}
+
 @property --glow-alpha {
   syntax: "<number>";
   inherits: false;
@@ -268,7 +274,7 @@ code {
       background: linear-gradient(
         0.25turn,
         transparent,
-        color-mix(in srgb, var(--color-hover-glow) calc(var(--glow-alpha) * 100%), transparent),
+        rgb(var(--glow-rgb) / calc(0.84 * var(--glow-alpha, 1))),
         transparent
       );
       animation: var(--animate-hover-glow);
@@ -379,7 +385,7 @@ code {
       background: linear-gradient(
         0.25turn,
         transparent,
-        color-mix(in srgb, var(--color-hover-glow) calc(var(--glow-alpha) * 100%), transparent),
+        rgb(var(--glow-rgb) / calc(0.84 * var(--glow-alpha, 1))),
         transparent
       );
       animation: var(--animate-hover-glow);
@@ -569,7 +575,7 @@ code {
       background: linear-gradient(
         0.25turn,
         transparent,
-        color-mix(in srgb, var(--color-hover-glow) calc(var(--glow-alpha) * 100%), transparent),
+        rgb(var(--glow-rgb) / calc(0.84 * var(--glow-alpha, 1))),
         transparent
       );
       animation: var(--animate-hover-glow);
@@ -684,7 +690,7 @@ textarea.text-input {
     background: linear-gradient(
       0.25turn,
       transparent,
-      color-mix(in srgb, var(--color-hover-glow) calc(var(--glow-alpha) * 100%), transparent),
+      rgb(var(--glow-rgb) / calc(0.84 * var(--glow-alpha, 1))),
       transparent
     );
     animation: var(--animate-hover-glow);
@@ -886,7 +892,7 @@ textarea.text-input {
       background: linear-gradient(
         0.25turn,
         transparent,
-        color-mix(in srgb, var(--color-hover-glow) calc(var(--glow-alpha) * 100%), transparent),
+        rgb(var(--glow-rgb) / calc(0.84 * var(--glow-alpha, 1))),
         transparent
       );
       animation: var(--animate-hover-glow);
@@ -1924,7 +1930,7 @@ a.button {
       background: linear-gradient(
         0.25turn,
         transparent,
-        color-mix(in srgb, var(--color-hover-glow) calc(var(--glow-alpha) * 100%), transparent),
+        rgb(var(--glow-rgb) / calc(0.84 * var(--glow-alpha, 1))),
         transparent
       );
       animation: var(--animate-hover-glow);
@@ -2117,7 +2123,7 @@ ul.answer {
   margin: 1.4rem 0 0.2rem;
   padding: 1rem 1.4rem;
   border-left: 4px solid var(--color-negative);
-  background: color-mix(in srgb, var(--color-negative) 16%, rgb(0 0 0 / 0.3));
+  background: rgb(97 27 36 / 0.41);
   font-size: var(--text-small);
   line-height: 1.5;
   color: rgb(255 255 255 / 0.9);

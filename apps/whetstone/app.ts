@@ -982,6 +982,8 @@ function init(): void {
   });
 
   $("run").addEventListener("click", () => void run());
+  // For old-browser.js, which runs next.
+  document.documentElement.dataset.started = "true";
 }
 
 init();

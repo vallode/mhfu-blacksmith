@@ -209,7 +209,8 @@ count after it (lobby_task's 8 item panels, and 4 in the EBOOT: the
 smithy's `creatable`, EU 0x0885DFA0, twice, a material line's "pouch
 (box)" and a count over a list of items) comes through hook 8 too, and in
 town is answered with what every slot holds, P for the window's; the window
-stays where it is.
+stays where it is. The runtime answers these ahead of the hook's callbacks
+([Lists without the freeze](smithy.md#lists-without-the-freeze)).
 
 **The smithy** checks its materials with those counts (Improve's check,
 lobby_task EU 0x09AA48F8, is one of the item panels), and takes them with

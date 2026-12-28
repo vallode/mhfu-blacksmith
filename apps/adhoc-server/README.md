@@ -10,7 +10,7 @@ is the short version.
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | TCP 27312      | PRO ad hoc control: log in, join a group, hear who's in it                                                                         |
 | TCP 27313      | aemu_postoffice relay: one connection per PDP socket, PTP listener or PTP link                                                     |
-| TCP 27314      | `GET /status`: how many hunters are online and where, for anyone                                                                   |
+| TCP 27314      | `GET /status`: how many hunters are online and where, and their average ping, for anyone                                           |
 | 127.0.0.1:8888 | `GET /`: the live dashboard; `/stats`: its counters as JSON; `/log`, `/latency`, `/days`: [the records](#the-records) (local only) |
 
 The protocols are the stock servers' byte for byte (`src/protocol.ts`), so it
@@ -124,12 +124,16 @@ can stand in for them. On top:
   one for 10 s after its last state); no identities. Back in the village,
   their first state turns everything on again, and each peer's next state
   comes with its current identity.
-- **Status.** `GET /status` is counts only, with no names or addresses:
-  `{"hunters":4,"village":1,"halls":[{"hall":1,"hunters":2}],"training":1}`.
+- **Status.** `GET /status` is counts and an average, with no names or addresses:
+  `{"hunters":4,"village":1,"halls":[{"hall":1,"hunters":2}],"training":1,"pingMs":42}`.
   `training` is the Pokke Training School's Group Training, the game's own
   groups `MHP2A000` to `MHP2A023`, which are only counted: nothing the server
   does in a hall goes on there. `hunters` is everyone logged in, so also those in
-  none of the three. The Discord bot shows it ([`apps/mossie`](../mossie/README.md)).
+  none of the three. `pingMs` is the average ping of every linked server's
+  hunters, each to their own server. It's read about once a minute, so it can lag
+  the counts, and it's left out while fewer than three are online or could be
+  measured, as it would be about those few's own connections. The Discord bot
+  shows it ([`apps/mossie`](../mossie/README.md)).
 - **Batching.** A connection that was sent nothing for `FLUSH_MS` (3 ms) gets what
   comes at once; what follows within that time goes out in one write.
 - **Errors.** A throw while the server handles a connection's bytes, its

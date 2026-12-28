@@ -23,6 +23,14 @@ const SENDER = PACKET - 0x3c;
 const HOST = Buffer.from([2, 0, 0, 0, 0, 1]);
 const BOARD = 0x09220000;
 const ARG = 0x09900000;
+const HALL_ASK = 0x088b4184;
+const HALL_WAIT = 0x088b41b4;
+const SENDER_OF = 0x088aef64;
+const SESSION = 0x09a1fe98;
+const MEMBER_BYTES = 0xc8;
+const REQUEST = 0x09230000;
+const PEER_LIST = 0x0890e4c0;
+const BEACON = Buffer.from([0x3e, 0x5d, 0x1a, 0xbe, 0x7b, 0xd8]);
 
 const AT = {
   active: 0,
@@ -50,6 +58,12 @@ function world() {
       rf_board_send: SEND,
       rf_board_net: NET_GLOBAL,
       rf_board_part_site: FIRST_CALL_SITE + 2,
+      rf_board_ask: HALL_ASK,
+      rf_board_wait: HALL_WAIT,
+      rf_board_answer_site: FIRST_CALL_SITE + 5,
+      rf_board_sender: SENDER_OF,
+      rf_group_session: SESSION,
+      rf_group_peer_list: PEER_LIST,
     },
   });
   const { cpu, blob } = g;
@@ -236,6 +250,128 @@ test("Processing... is held one frame in the steps that only wait, and as long a
   }
 });
 
+const hunter = (n: number) => Buffer.from([2, 0, 0, 0, 0, n]);
+
+/** The hall's ask, over the members named: this hunter is 1. */
+function hall(...members: (number | null)[]) {
+  const w = world();
+  const place = (slot: number, n: number | null) =>
+    w.cpu.write(SESSION + slot * MEMBER_BYTES, n === null ? Buffer.alloc(6) : hunter(n));
+  members.forEach((n, slot) => place(slot, n));
+  let from = hunter(0);
+  w.cpu.native.set(SENDER_OF, (c) => {
+    c.write(c.reg[4]!, Buffer.concat([from, Buffer.alloc(2)]));
+    return 0;
+  });
+  /** The network's list; without one it fails. */
+  let peers: Buffer[] | undefined;
+  w.cpu.native.set(PEER_LIST, (c) => {
+    if (!peers) return -1;
+    peers.forEach((mac, k) => c.write(c.reg[5]! + k * 152 + 132, mac));
+    c.setU32(c.reg[4]!, peers.length * 152);
+    return 0;
+  });
+  const wait = () => w.cpu.u32(REQUEST + 0xc);
+  return {
+    place,
+    lists: (...macs: Buffer[]) => (peers = macs),
+    ask() {
+      assert.ok(!w.call(HALL_ASK, 0, REQUEST), "the game asks");
+      w.cpu.setU32(REQUEST + 0xc, 90);
+    },
+    answer(n: number) {
+      from = hunter(n);
+      assert.ok(!w.call(0x088afe84, FIRST_CALL_SITE + 5), "the game reads it");
+    },
+    /** Whether the wait is over: the game's step runs after, and ends at 0. */
+    over() {
+      assert.ok(!w.call(HALL_WAIT, 0, REQUEST), "the game waits");
+      assert.ok(wait() === 90 || wait() === 0);
+      return wait() === 0;
+    },
+  };
+}
+
+test("the board stops waiting for the hall once every other hunter has answered", () => {
+  const h = hall(1, 2, null, 3);
+  h.ask();
+  assert.ok(!h.over());
+  h.answer(2);
+  h.answer(2); // twice is still one
+  assert.ok(!h.over());
+  h.answer(9); // nobody here
+  assert.ok(!h.over());
+  h.answer(3);
+  assert.ok(h.over());
+  h.ask();
+  assert.ok(!h.over(), "each ask starts over");
+});
+
+test("this hunter's place in the hall doesn't matter, and one who leaves isn't waited for", () => {
+  const h = hall(3, 2, 1, null);
+  h.ask();
+  h.answer(3);
+  assert.ok(!h.over());
+  h.place(1, null);
+  assert.ok(h.over());
+});
+
+test("an empty hall isn't waited for, if the network's list has the beacon and nobody else", () => {
+  const h = hall(1, null, null, null);
+  h.lists(BEACON);
+  h.ask();
+  assert.ok(h.over());
+  h.lists(); // as with the connection lost
+  h.ask();
+  assert.ok(!h.over());
+  h.lists(hunter(2)); // no beacon
+  assert.ok(!h.over());
+});
+
+test("a hunter the network lists is waited for before the session knows them", () => {
+  const h = hall(1, null, null, null);
+  h.lists(hunter(2), BEACON);
+  h.ask();
+  assert.ok(!h.over());
+  h.place(1, 2);
+  assert.ok(!h.over());
+  h.answer(2);
+  assert.ok(h.over());
+  h.lists(hunter(2), hunter(3), BEACON);
+  h.ask();
+  h.answer(2);
+  assert.ok(!h.over());
+});
+
+test("a hunter who joins as another leaves is waited for", () => {
+  const h = hall(1, 2, null, null);
+  h.lists(hunter(3), BEACON);
+  h.ask();
+  h.answer(2);
+  assert.ok(!h.over());
+  h.place(1, 3);
+  assert.ok(!h.over(), "the one before had answered");
+  h.answer(3);
+  assert.ok(h.over());
+});
+
+test("without the network's list, those the session knows are waited for", () => {
+  const h = hall(1, 2, null, null);
+  h.ask();
+  assert.ok(!h.over());
+  h.answer(2);
+  assert.ok(h.over());
+});
+
+test("with nobody else known in the hall and no list, the game's own wait stands", () => {
+  const alone = hall(1, null, null, null);
+  alone.ask();
+  assert.ok(!alone.over());
+  const unknown = hall(null, null, null, null);
+  unknown.ask();
+  assert.ok(!unknown.over());
+});
+
 test("it's only for a disc with online play", () => {
   const on = (play: boolean, board: boolean) =>
     questBoard.on!({
@@ -252,13 +388,18 @@ for (const region of ["EU", "US", "JP", "FUC"] as const) {
     const source = openDisc(disc.path);
     const found = findQuestBoard(await loadGame(source, new PatchableImage(source).iso));
     if (typeof found === "string") return assert.fail(found);
-    assert.equal(found.calls.length, 3);
+    assert.equal(found.calls.length, 6);
     if (region !== "EU") return;
     assert.deepEqual(found.externs, {
       rf_board_step: BOARD_STEP,
       rf_board_file: FILE_STEP,
       rf_board_send: SEND,
       rf_board_net: NET_GLOBAL,
+      rf_board_ask: HALL_ASK,
+      rf_board_wait: HALL_WAIT,
+      rf_board_sender: SENDER_OF,
+      rf_group_session: SESSION,
+      rf_group_peer_list: PEER_LIST,
     });
     assert.equal(found.asked, 0x0889b53c);
   });

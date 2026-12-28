@@ -12,7 +12,7 @@
  * nearly every feature takes: test/blob-link.test.ts checks the features'
  * rf_on calls fit.
  */
-#define PER_HOOK 64
+#define PER_HOOK 68
 #define PER_MENU 112
 #define HOOK_SLOTS ((RF_HOOKS - 1) * PER_HOOK + PER_MENU)
 _Static_assert(RF_HOOK_MENU == RF_HOOKS - 1, "hook 8's room is the pool's last");
@@ -158,7 +158,17 @@ void rf_hook16(u8 *arg) {
   h->added = rf_wound_added ? rf_wound_added(h) : 0;
   for (u32 k = 0; k < HIT_TAKEN && hit_elsewhere[k]; k++) hit_elsewhere[k]((u8 *)h);
 }
+/*
+ * Counts of what the hunter has, answered ahead of the callbacks, which none of them needs: the
+ * smithy asks for thousands at once, and each took longer to go through them all than to count.
+ * Each says whether the call was its own. pouch-slots.c's, and smithy-fill.c's.
+ */
+__attribute__((weak)) int rf_pouch_counted(struct rf_menu *m);
+__attribute__((weak)) int rf_smithy_fill(struct rf_menu *m);
 void rf_hook8(u8 *arg) {
+  struct rf_menu *m = (struct rf_menu *)arg;
+  if (rf_pouch_counted && rf_pouch_counted(m)) return;
+  if (rf_smithy_fill && rf_town_ready() && rf_smithy_fill(m)) return; /* in the town bank */
   if (blob_header && (u32)rf_town_bytes) town_call(arg);
   run(RF_HOOK_MENU, arg);
 }

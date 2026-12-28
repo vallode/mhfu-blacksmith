@@ -11,13 +11,16 @@ import {
   GROUND_LW,
   INPUT_CHECK,
   LOOK_CALL,
+  autoClimb,
   autoClimbObjects,
   findAutoClimb,
 } from "../src/patches/auto-climb.js";
 import { FIRST_CALL_SITE } from "../src/patches/game-hooks.js";
 import { floatBits } from "../src/patches/mips.js";
-import { GAME_TASK, bootBlob, overlayOf } from "./game.js";
+import { GAME_TASK, SAVE, bootBlob, overlayOf } from "./game.js";
+import { applyWhetstoneSettings, defaultWhetstoneSettings } from "../src/settings.js";
 import { openDisc, realDisc } from "./real-discs.js";
+import { saved } from "./save-data.js";
 
 const HUNTER = 0x09b30000;
 /** The quest frame's argument, which has the console's own hunter. */
@@ -33,6 +36,9 @@ const ROUTINE = 0x09aa83d8;
 /** Ivy's input check and its calls. */
 const INPUT = 0x09aa99b0;
 const INPUT_AT = [0x09a9ecc0, 0x09a9ee28, 0x09a9f048];
+
+/** `rf_add_setting`, stubbed. */
+const ADD_SETTING = 0x08a80020;
 
 /** Fields (blob/game.h, blob/auto-climb.c). */
 const X = 0x200;
@@ -75,7 +81,7 @@ const STUCK = 8;
 const WALL = 4;
 
 /** A hunter running with the stick right over; the climb starts a leap where `ledge` is set. */
-function world({ before = 0 } = {}) {
+function world({ before = 0, mode = 2, menu = false } = {}) {
   const g = bootBlob({
     objects: autoClimbObjects(),
     externs: {
@@ -83,6 +89,8 @@ function world({ before = 0 } = {}) {
       rf_auto_climb_input: FIRST_CALL_SITE + before + 1,
       rf_auto_climb: CLIMB,
       rf_auto_climb_ground: GROUND,
+      rf_auto_climb_mode: mode + 1,
+      ...(menu && { rf_add_setting: ADD_SETTING }),
     },
     hooks: {
       calls: [
@@ -96,6 +104,9 @@ function world({ before = 0 } = {}) {
     },
   });
   const { cpu } = g;
+  /** The `rf_setting`s it added, with `menu`. */
+  const added: number[] = [];
+  cpu.native.set(ADD_SETTING, (c) => (added.push(c.reg[4]! >>> 0), 0));
   const state = {
     ledge: true,
     action: LEAP,
@@ -146,7 +157,7 @@ function world({ before = 0 } = {}) {
     for (let k = 0; k < n; k++) frame(by);
   };
   frame(15); // from nowhere, so it counts as having moved
-  return { cpu, state, at, input, away, frame, frames };
+  return { cpu, added, state, at, input, away, frame, frames };
 }
 
 test("a hunter who runs and gets nowhere for eight frames climbs", () => {
@@ -606,6 +617,151 @@ test("another call of hook 8, or one with no hunter, is left alone", () => {
   assert.equal(w.state.climbs.length, 1);
 });
 
+/** The modes, and one as chosen in game, where a save has it. */
+const [OFF, DASH_ONLY, RUN_TOO] = [0, 1, 2];
+const choose = (w: ReturnType<typeof world>, mode: number) =>
+  w.cpu.setU8(saved("auto_climb", SAVE), mode + 1);
+
+test("dash only: every dash climbs, a run doesn't", () => {
+  for (const action of [RUN, RUN_ON, ...DASHES]) {
+    const w = world({ mode: DASH_ONLY });
+    w.cpu.setU8(HUNTER + ACTION, action);
+    w.frames(STUCK * 2);
+    assert.equal(w.state.climbs.length, DASHES.includes(action) ? 1 : 0, `action ${action}`);
+  }
+});
+
+test("dash only: a run that turns into a dash at the wall counts from the dash", () => {
+  const w = world({ mode: DASH_ONLY });
+  w.frames(STUCK * 2);
+  w.cpu.setU8(HUNTER + ACTION, DASH);
+  w.frames(STUCK - 1);
+  assert.deepEqual(w.state.climbs, []);
+  w.frame();
+  assert.equal(w.state.climbs.length, 1);
+});
+
+test("the START menu's row: its choices, on the Hunter tab, and what each climbs", () => {
+  const w = world({ mode: OFF, menu: true });
+  const [at, ...more] = w.added;
+  assert.ok(at !== undefined && !more.length);
+  const word = (offset: number) => w.cpu.u32(at + offset) >>> 0;
+  const names = Array.from({ length: word(12) }, (_, k) =>
+    w.cpu.string(w.cpu.u32(word(8) + k * 4)),
+  );
+  assert.deepEqual(
+    [w.cpu.string(word(0)), ...names],
+    ["Climb by running", "OFF", "DASH", "ALWAYS"],
+  );
+  assert.equal(word(24), 3, "RF_GROUP_HUNTER");
+  const get = () => w.cpu.call(word(16), []) >>> 0;
+  const set = (choice: number) => w.cpu.call(word(20), [choice]);
+  assert.equal(get(), OFF, "the disc's");
+  w.state.ledge = false;
+  const climbs = (action: number) => {
+    const before = w.state.climbs.length;
+    w.cpu.setU8(HUNTER + ACTION, action);
+    w.frame(15);
+    w.frames(STUCK);
+    return w.state.climbs.length > before;
+  };
+  for (const [choice, run, dash] of [
+    [RUN_TOO, true, true],
+    [DASH_ONLY, false, true],
+    [OFF, false, false],
+  ] as const) {
+    set(choice);
+    assert.equal(w.cpu.u8(saved("auto_climb", SAVE)), choice + 1);
+    assert.equal(get(), choice);
+    assert.equal(climbs(RUN), run, `${names[choice]}: a run`);
+    assert.equal(climbs(DASH), dash, `${names[choice]}: a dash`);
+  }
+  set(3);
+  assert.equal(get(), OFF, "no fourth choice");
+});
+
+test("off: neither climbs, and the game's own call still runs", () => {
+  for (const action of [RUN, ...DASHES]) {
+    const w = world({ mode: OFF });
+    w.cpu.setU8(HUNTER + ACTION, action);
+    w.frames(STUCK * 2);
+    assert.deepEqual(w.state.climbs, [], `action ${action}`);
+    assert.equal(w.state.routine, STUCK * 2 + 1);
+  }
+});
+
+test("the choice made in game holds over the disc's, and one that isn't a mode doesn't", () => {
+  const climbs = (disc: number, chosen: number, action: number) => {
+    const w = world({ mode: disc });
+    choose(w, chosen);
+    w.cpu.setU8(HUNTER + ACTION, action);
+    w.frames(STUCK);
+    return w.state.climbs.length;
+  };
+  assert.equal(climbs(RUN_TOO, OFF, DASH), 0);
+  assert.equal(climbs(RUN_TOO, DASH_ONLY, RUN), 0);
+  assert.equal(climbs(OFF, DASH_ONLY, DASH), 1);
+  assert.equal(climbs(OFF, RUN_TOO, RUN), 1);
+  assert.equal(climbs(RUN_TOO, 3, RUN), 1);
+  assert.equal(climbs(OFF, 3, RUN), 0);
+});
+
+/** ○ takes hold of ivy with the stick held to the right; then what ivy's input check sees. */
+function ivyByButton(mode: number) {
+  const w = world({ mode });
+  stick(w.cpu, 90);
+  w.cpu.setU8(HUNTER + ACTION, IVY);
+  w.frame();
+  return w;
+}
+const upSeen = (w: ReturnType<typeof world>) => {
+  w.input(0, HUNTER);
+  return (w.state.asked.at(-1)! & UP) !== 0;
+};
+
+test("a climb ○ starts has the way held as up, but not with it off", () => {
+  assert.equal(upSeen(ivyByButton(RUN_TOO)), true);
+  assert.equal(upSeen(ivyByButton(DASH_ONLY)), true);
+  assert.equal(upSeen(ivyByButton(OFF)), false);
+});
+
+test("switched off on the ivy, up is the game's again, and stays so once it's back on", () => {
+  const w = ivyByButton(RUN_TOO);
+  choose(w, OFF);
+  w.frame();
+  assert.equal(upSeen(w), false);
+  choose(w, RUN_TOO);
+  w.frame();
+  assert.equal(upSeen(w), false, "that climb isn't a new one");
+});
+
+test("switched off on the ivy where the pad's call isn't made, up is the game's again too", () => {
+  const w = ivyByButton(RUN_TOO);
+  choose(w, OFF);
+  w.away();
+  assert.equal(upSeen(w), false);
+});
+
+test("settings from when it was a switch, or a choice, still load", () => {
+  const read = (key: string, value: unknown) =>
+    applyWhetstoneSettings(defaultWhetstoneSettings(), { [key]: value });
+  for (const [value, mode] of [
+    [true, "run"],
+    ["true", "run"],
+    ["on", "run"],
+    [false, "off"],
+    ["false", "off"],
+    ["off", "off"],
+    ["dash", "dash"],
+    ["run", "run"],
+  ] as const) {
+    assert.equal(read("hunter.autoClimb", value)["hunter.autoClimb"], mode, String(value));
+  }
+  assert.throws(() => read("hunter.autoClimb", "walk"), /must be one of off, dash, run/);
+  assert.throws(() => read("camera.target", true), /must be one of/, "never a switch");
+  assert.throws(() => read("camera.target", false), /must be one of/, "never a switch");
+});
+
 const AT = 0x400;
 const CHECK = 0xa00;
 /** The climb, its look for a ledge, and that look's collision global. */
@@ -664,6 +820,22 @@ test("the climb and the call after it are found, or why not is said", () => {
     assert.equal(find(file), "this game's climbing code doesn't match", what);
   }
   assert.equal(typeof find(gameTask().subarray(0, AT + AFTER_CALL)), "string", "cut short");
+});
+
+test("the disc's mode goes to the blob, and the report says only what it starts with", () => {
+  for (const [mode, value, starts] of [
+    ["off", 1, /^Only ○ climbs/],
+    ["dash", 2, /^Dashing into/],
+    ["run", 3, /^Running or dashing into/],
+  ] as const) {
+    const part = autoClimb.prepare({
+      game: { gameTask: overlayOf(gameTask(), GAME_TASK) },
+      settings: { ...defaultWhetstoneSettings(), "hunter.autoClimb": mode },
+    } as unknown as Parameters<typeof autoClimb.prepare>[0]);
+    assert.ok(typeof part !== "string");
+    assert.equal(part.externs.rf_auto_climb_mode, value);
+    assert.match(part.report!.notes[0]!, starts);
+  }
 });
 
 for (const region of ["EU", "US", "JP", "FUC"] as const) {

@@ -71,8 +71,7 @@ static const u8 *create(u32 entry) { return rf_new_armor_create + entry * CREATE
 
 /* --- What the hunter has, for the entries listed only once they can be made. --- */
 #define EQUIPMENT_DECORATIONS 0
-#define MAX_ITEMS 1280
-static u8 counts[MAX_ITEMS];
+static u8 counts[ITEM_IDS];
 /*
  * More pouch slots (pouch-slots.c, where linked): the live pouch, whose slots from 24 on are
  * the pouch's past the save's 24, with the town's window at 0 so the save's are its first 24.
@@ -84,13 +83,13 @@ static void count_slots(const u16 *slot, u32 n) {
   for (; n--; slot += 2) {
     const u32 item = slot[0];
     const s32 amount = (s16)slot[1];
-    if (!item || item >= MAX_ITEMS || amount <= 0) continue;
+    if (!item || item >= ITEM_IDS || amount <= 0) continue;
     const u32 sum = counts[item] + (u32)amount;
     counts[item] = (u8)(sum < 0xff ? sum : 0xff);
   }
 }
 static void count_items(void) {
-  for (u32 k = 0; k < MAX_ITEMS; k++) counts[k] = 0;
+  for (u32 k = 0; k < ITEM_IDS; k++) counts[k] = 0;
   count_slots((const u16 *)(save + SAVE_ITEM_BOX), ITEM_BOX_SLOTS);
   count_slots((const u16 *)(save + SAVE_POUCH), POUCH_SLOTS);
   /* The pouch's slots past the save's 24, with the town's window at 0 (the smithy counts them too). */
@@ -103,7 +102,7 @@ static void count_items(void) {
 static u32 enough(u32 entry) {
   const u16 *m = (const u16 *)(create(entry) + 4);
   for (u32 k = 0; k < 4; k++) {
-    if (m[k * 2] && (m[k * 2] >= MAX_ITEMS || counts[m[k * 2]] < m[k * 2 + 1])) return 0;
+    if (m[k * 2] && (m[k * 2] >= ITEM_IDS || counts[m[k * 2]] < m[k * 2 + 1])) return 0;
   }
   return 1;
 }
