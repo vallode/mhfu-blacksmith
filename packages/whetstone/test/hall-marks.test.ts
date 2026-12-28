@@ -106,11 +106,12 @@ function game() {
   const hooks = g.hooks!;
   const stub = (target: number) => hooks.calls[CALLS.indexOf(target as (typeof CALLS)[number])]!;
   /** hall-entry.c's: whether it takes a join, those it was offered, and whether the hall filled up. */
-  const entry = { takes: 0, filled: 0, joins: [] as { hall: string; room: number }[] };
+  const entry = { takes: 0, filled: 0, joins: [] as { hall: string; room: number }[], bssid: 0 };
   cpu.native.set(EXTERNS.rf_hall_join, () => {
     assert.equal(arg(0), PARAMS);
     const at = arg(1);
     const name = Buffer.from(at ? [...Array(8).keys()].map((k) => cpu.u8(at + 8 + k)) : "none");
+    entry.bssid = at ? cpu.u8(at + 16) : 0;
     entry.joins.push({ hall: name.toString("latin1").replace(/\0+$/, ""), room: arg(2) });
     return entry.takes;
   });
@@ -962,6 +963,38 @@ test("asks with no answer come further apart, so one that takes seconds still co
   );
 });
 
+test("answers that take longer than the asks are apart keep the list up", () => {
+  const g = inHall();
+  const due: { at: number; number: number }[] = [];
+  let filled = 0;
+  for (let k = 0; k < 3000; k++) {
+    const asks = g.sent.length;
+    const { heading } = g.frames(1, 6);
+    if (g.sent.length > asks) due.push({ at: k + 105, number: g.number() });
+    if (due[0]?.at === k) g.inbox.push(...answers(due.shift()!.number, NOW));
+    if (heading.startsWith("In the hall")) filled = filled || k;
+    else assert.equal(filled, 0, `gone again after ${k - filled} frames`);
+  }
+  assert.ok(filled);
+});
+
+test("a hunter named as a hall's group is a hunter, and the hall is joined by its own entry", () => {
+  const g = game();
+  // Half of the name, as UTF-16, is the bytes "MHP2Q005".
+  const forged = Buffer.concat([Buffer.from("MHP2Q005"), Buffer.alloc(8)]).toString("utf16le");
+  g.list = [
+    header([2], 2),
+    ...hunter(2, 0, forged, 2),
+    ...hunter(2, 1, "Bravo", 2),
+    ...ROSTERED.slice(0, 26),
+  ];
+  assert.deepEqual(g.scan(), ["WHTSTN01", "MHP2Q002", "POKKE"]);
+  assert.match(g.heading(2), /, Bravo$/);
+  assert.equal(g.frame(2).rows[2], "Gathering Hall 03 ●2");
+  assert.equal(g.connect(hall(5)), 5);
+  assert.equal(g.entry.bssid, 0x02, "not the hunter's");
+});
+
 test("an answer stands for two asks with none, and not past the socket", () => {
   const g = inHall();
   g.frames(1, 6);
@@ -970,7 +1003,7 @@ test("an answer stands for two asks with none, and not past the socket", () => {
   // Two asks, neither answered, and what they said until a third is due.
   g.frames(2 * 91, 6);
   assert.match(g.frames(1, 6).heading, /^In the hall: Ana/);
-  assert.equal(g.frames(91, 6).heading, "(game's)");
+  assert.equal(g.frames(181, 6).heading, "(game's)");
   g.inbox.push(...answers(g.number(), NOW));
   assert.match(g.frames(2, 6).heading, /^In the hall: Ana/);
   g.offline();

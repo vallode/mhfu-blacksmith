@@ -171,9 +171,10 @@ roster over the [shared socket](#the-features-shared-socket)
   heading until the answer, about a round trip later; one from a server that doesn't
   answer (an older one) stays that way.
 - ROSTER_ASK (26) to the beacon's MAC, with a number of the disc's: as the list
-  opens, after 2 seconds, then 4 and so on up to 10 until an answer (only one to the last ask counts, so a slow
-  network gets the time), then every 3, so an open list follows
-  who comes and goes. After two with no answer it's back to no marks.
+  opens, again after 2 seconds with no answer, and 3 seconds after each answer,
+  so an open list follows who comes and goes. Only an answer to the last ask counts,
+  so each one missed makes the next wait longer, up to five times. After two asks with no
+  answer it's back to no marks.
 - ROSTER (27), at once, in a hall only, to two asks a second at most: the
   number, the part, how many parts, how many entries, then each as in a
   scan, the group name and BSSID (14 bytes). They're the hunters', the header

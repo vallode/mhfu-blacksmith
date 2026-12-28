@@ -147,6 +147,9 @@ static s32 hall_of(const u8 *name) {
   return hall < HALLS ? (s32)hall : -1;
 }
 
+/* The hall a scan entry is the group of, or -1. By its BSSID a roster entry is none: its name is whatever a player's is. */
+static s32 hall_entry(const u8 *e) { return rf_scan_roster_like(e) ? -1 : hall_of(e + RF_SCAN_NAME); }
+
 /* The roster's header: its BSSID is ENTRY, 0xFF, a bit a hall in use (3 bytes), and how many hunters it lists. */
 static u32 is_header(const u8 *e) {
   const u8 *b = e + RF_SCAN_BSSID;
@@ -199,10 +202,15 @@ static void read_party(const u8 *e) {
 #define ROSTER_PART 72  /* entries in each part but the last */
 #define ROSTER_PARTS (RF_SCAN_ROOM / ROSTER_PART)
 #define CLOSED_AFTER 15 /* frames without the list drawn */
-#define RETRY_EVERY 60  /* frames to a second ask with no answer yet: 2 s, then this much longer each time ... */
-#define RETRY_MOST 5    /* ... up to 10 s, as an answer counts only to the last ask, however slow the network */
-#define LOST_AFTER 2    /* asks with no answer before what the last one said is out of date */
-#define ASK_EVERY 90    /* ... and to keep an answer up to date: 3 s */
+/*
+ * Frames to the next ask: before the first answer 2 s, after one 3 s. Each
+ * unanswered one makes the wait that much longer again, up to WAITS_MOST times
+ * it: an answer counts only to the last ask, however slow the network.
+ */
+#define RETRY_EVERY 60
+#define ASK_EVERY 90
+#define WAITS_MOST 5
+#define LOST_AFTER 2 /* asks with no answer before what the last one said is out of date */
 enum { SCANNED, STALE, ASKED };
 static u32 source = STALE; /* the roster is a scan's, out of date, or an answer's */
 static u32 open;           /* the list is up */
@@ -233,7 +241,7 @@ static void forget(void) {
 static void read_entries(const u8 *e, s32 n, u32 bytes) {
   u32 listed_hunters = 0;
   for (s32 k = 0; k < n; k++, e += bytes) {
-    const s32 hall = hall_of(e + RF_SCAN_NAME);
+    const s32 hall = hall_entry(e);
     if (hall >= 0) {
       listed |= 1u << hall;
     } else if (is_header(e)) {
@@ -316,7 +324,7 @@ static void keep_up(void) {
   out[2] = ++asked;
   parts_in = 0;
   rf_net_send(rf_net_sock, beacon, NET_PORT_SHARED, out, sizeof out);
-  ask_in = source == ASKED ? ASK_EVERY : RETRY_EVERY * (unanswered < RETRY_MOST ? unanswered : RETRY_MOST);
+  ask_in = (source == ASKED ? ASK_EVERY : RETRY_EVERY) * (unanswered < WAITS_MOST ? unanswered : WAITS_MOST);
 }
 
 /*
@@ -346,7 +354,7 @@ static void scanned(struct rf_menu *call) {
   s32 kept = 0;
   for (s32 k = 0; k < n && (kept + 1) * RF_SCAN_BYTES <= room; k++) {
     const u8 *e = rf_online_scan + k * RF_SCAN_BYTES;
-    const s32 hall = hall_of(e + RF_SCAN_NAME);
+    const s32 hall = hall_entry(e);
     if (hall < 0 && (is_header(e) || is_roster(e) || is_party(e))) continue;
     if (hall >= 0 && rostered && !(occupied >> hall & 1)) continue;
     u8 *to = entries + kept * RF_SCAN_BYTES;
@@ -468,7 +476,7 @@ static void peer_list(struct rf_menu *call) {
 static const u8 *entry_of(s32 hall) {
   for (u32 k = 0; k < RF_SCAN_ROOM; k++) {
     const u8 *e = rf_online_scan + k * RF_SCAN_BYTES;
-    if (hall_of(e + RF_SCAN_NAME) == hall) return e;
+    if (hall_entry(e) == hall) return e;
   }
   return 0;
 }
