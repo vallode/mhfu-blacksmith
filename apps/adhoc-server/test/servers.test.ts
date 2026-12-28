@@ -76,6 +76,20 @@ test("a server is fresh, silent, older or down, and has figures only while fresh
   assert.equal(servers.view([peer(1, { connected: false, downMs: KNOWN_MS })], own).length, 1);
 });
 
+test("the other servers' average pings, while they're linked, known and fresh", () => {
+  let now = T;
+  const servers = new Servers({ self: 0, names, now: () => now });
+  const peers = [peer(1), peer(2), peer(3), peer(4)];
+  assert.deepEqual(servers.pings(peers), []);
+  servers.take(1, figures(now));
+  servers.take(2, figures(now, { sample: sample(now, { ping: undefined, pinged: undefined }) }));
+  servers.take(3, figures(now, { sample: sample(now, { pinged: undefined }) }));
+  assert.deepEqual(servers.pings(peers), [{ ms: 40, players: 2 }]);
+  assert.deepEqual(servers.pings([peer(1, { linked: false })]), []);
+  now += FRESH_MS;
+  assert.deepEqual(servers.pings(peers), []);
+});
+
 test("what isn't figures is let go", () => {
   const servers = new Servers({ self: 0, names, now: () => T });
   for (const bad of [undefined, null, 3, {}, { sample: { at: 1 } }, { sample: "x" }])

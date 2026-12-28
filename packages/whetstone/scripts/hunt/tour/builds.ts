@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync } from "node:fs";
 import path from "node:path";
 import type { Base } from "../hunt.js";
-import { GAME } from "../layout.js";
+import { variant } from "../layout.js";
 import { locked, tryLock } from "../locks.js";
 import { prepare } from "../prepare.js";
 import { TOURS } from "../room.js";
@@ -38,8 +38,8 @@ function keyOf(whetstone: string): string {
     const full = path.join(packages, file);
     if (existsSync(full)) hash.update(`${file}\0`).update(readFileSync(full));
   }
-  // The same source makes another disc of each game.
-  if (GAME !== "eu") hash.update(GAME);
+  // The same source makes another disc of each game, and another savestate of each save.
+  hash.update(variant());
   return hash.digest("hex").slice(0, 12);
 }
 
