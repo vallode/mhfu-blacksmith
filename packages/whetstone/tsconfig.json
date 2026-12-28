@@ -15,5 +15,13 @@
   },
   "include": ["src/**/*.ts", "scripts/**/*.ts", "test/**/*.ts"],
   // tsconfig.site.json's
-  "exclude": ["scripts/item-reference-data.ts", "test/item-reference-data.test.ts"]
+  "exclude": [
+    "scripts/item-reference-data.ts",
+    "scripts/dyes/armor.ts",
+    "scripts/dyes/cli.ts",
+    "scripts/dyes/data.ts",
+    "scripts/dyes/page.ts",
+    "scripts/dyes/page/app.ts",
+    "test/item-reference-data.test.ts"
+  ]
 }

@@ -41,6 +41,11 @@ export default tseslint.config(
           // Checked under Whetstone's tsconfig.site.json, not its tsconfig.json.
           allowDefaultProject: [
             "packages/whetstone/scripts/item-reference-data.ts",
+            "packages/whetstone/scripts/dyes/armor.ts",
+            "packages/whetstone/scripts/dyes/cli.ts",
+            "packages/whetstone/scripts/dyes/data.ts",
+            "packages/whetstone/scripts/dyes/page.ts",
+            "packages/whetstone/scripts/dyes/page/app.ts",
             "packages/whetstone/test/item-reference-data.test.ts",
           ],
         },

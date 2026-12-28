@@ -349,7 +349,8 @@ Where the equipment comes from:
   (u16) and the decorations. The slots are legs, head, chest, arms and waist,
   whose kinds are 0 to 4 in that order; a weapon's is 5 for a Blademaster's
   and 6 for a Gunner's. A weapon that is
-  present says the identity has come: every hunter has one.
+  present says the identity has come: every hunter has one. A piece under a
+  [dyed](dyes.md) look has its dye in its first decoration's place.
 - A slot that is empty, or whose piece has no model on the disc, is drawn as
   the bare hunter's clothes: the hairstyle for a missing helmet, and the
   inner wear for the rest.

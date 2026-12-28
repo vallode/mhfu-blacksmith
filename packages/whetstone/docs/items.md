@@ -553,7 +553,10 @@ town, in quests and in the Gathering Hall, and other players see it
 online: it goes with your hunter when you join a Gathering Hall, and a look
 worn or taken off in a hall shows to the others within moments, and on the
 quests you go on from it. [Hide helmet](hunter.md#hide-helmet)
-still hides the helmet under a look. The looks are in Whetstone's save
+still hides the helmet under a look. R wears the highlighted look and opens
+its [dyes](dyes.md): one of ten colors for the body and one for the trim of
+each piece, or of every piece at once, seen on the hunter as they're picked.
+The looks are in Whetstone's save
 data, the first 8 in `rf_save_data` and the rest, added later, in
 `rf_save_more`. It's blob code (`blob/wardrobe.c`) on the START menu's hook, so it
 goes in with the START menu entry.

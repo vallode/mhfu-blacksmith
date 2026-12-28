@@ -40,6 +40,8 @@ const EU = {
   modelTypes: 0x08978488,
   /** The first weapon model's file in DATA.BIN. */
   weaponFile: 3408,
+  /** How many files more than the JP disc's its DATA.BIN has before the armor's. */
+  armorFiles: 20,
 };
 
 const SAVED = 0x42c0;
@@ -72,6 +74,7 @@ const JP: typeof EU = {
   ranged: EU.ranged - TABLES,
   modelTypes: EU.modelTypes - TABLES,
   weaponFile: 3388,
+  armorFiles: 0,
 };
 
 const DISCS = "/Applications/Games/PSP";
