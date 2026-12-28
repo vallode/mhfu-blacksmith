@@ -497,6 +497,32 @@ test("a party long in its quest isn't one leaving for it to servers that lost ea
   for (const { ctl } of hunters) assert.equal(ctl.closedWith, undefined);
 });
 
+test("servers that find each other again don't have the village's players join it anew", () => {
+  const clock = new Clock();
+  const world = new World(2, clock, options(clock));
+  const enter = (n: number, server: number, group: string, product = "WHST00002") => {
+    const ctl = world.open("ctl", server, `10.9.0.${n}`);
+    world.data(ctl, login(mac(n), `P${n}`, product));
+    world.data(ctl, join(group));
+    return ctl;
+  };
+  const told = (ctl: Sink) =>
+    readControl(ctl.take(), new Map()).filter((line) => line.startsWith("connect")).length;
+  const here = enter(1, 0, "POKKE");
+  const old = enter(2, 0, "POKKE", "WHST00001");
+  const hall = enter(3, 0, "MHP2Q000");
+  enter(4, 1, "POKKE");
+  enter(5, 1, "MHP2Q000");
+  for (const ctl of [here, old, hall]) told(ctl);
+  world.part(0, 1);
+  world.join(0, 1);
+  // The older disc sends to each peer, and in a hall the game needs them.
+  assert.deepEqual([here, old, hall].map(told), [0, 1, 1]);
+  // One who comes after is news.
+  enter(6, 1, "POKKE");
+  assert.deepEqual([here, old, hall].map(told), [1, 1, 0]);
+});
+
 test("a login gone quiet isn't dropped while its relay socket speaks to another server", () => {
   const { world, hunters } = questParty(0, 1);
   const { ctl, po } = hunters[1]!;

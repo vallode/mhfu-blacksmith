@@ -55,7 +55,8 @@ export type PeerMessage =
       hallName?: Uint8Array;
     }
   | { t: "logout"; id: number }
-  | { t: "join"; id: number; group: string }
+  /** Into a group; `already` for one who was in it before the servers linked, or linked again. */
+  | { t: "join"; id: number; group: string; already?: boolean }
   | { t: "leave"; id: number }
   /** A PDP socket or PTP listener opened, with what its ghost packets have said so far. */
   | {

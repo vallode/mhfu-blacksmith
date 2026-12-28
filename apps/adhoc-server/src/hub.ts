@@ -1338,7 +1338,8 @@ export class Hub {
     this.say(conn, chatText(text));
   }
 
-  private join(conn: Conn, text: string): void {
+  /** Puts a login in a group; `already` if it was there before its server linked with this one. */
+  private join(conn: Conn, text: string, already = false): void {
     const game = gameKey(conn.product!);
     const key = `${game}/${text}`;
     let group = this.groups.get(key);
@@ -1356,11 +1357,17 @@ export class Hub {
       };
       this.groups.set(key, group);
     }
+    const village = group.text === HUB_GROUP;
     // The hub first, as if it was there before anyone; it never leaves.
-    if (group.text === HUB_GROUP) this.queue(conn, connectPacket(HUB_NAME, HUB_MAC, HUB_IP));
+    if (village) this.queue(conn, connectPacket(HUB_NAME, HUB_MAC, HUB_IP));
+    // PPSSPP's chat says "<name> Joined" for each peer it's told of, so in the village nobody is
+    // told of those already there. A disc that reads the roster sends only to the hub and the
+    // beacon there, and PPSSPP's relay mode takes datagrams from anyone. An older disc sends to each peer.
+    const quiet = (to: Conn) => village && readsRoster(to.product!);
     for (const peer of group.members) {
-      this.queue(peer, connectPacket(this.nickname(conn), conn.macRaw!, conn.ip));
-      this.queue(conn, connectPacket(this.nickname(peer), peer.macRaw!, peer.ip));
+      if (!already || !quiet(peer))
+        this.queue(peer, connectPacket(this.nickname(conn), conn.macRaw!, conn.ip));
+      if (!quiet(conn)) this.queue(conn, connectPacket(this.nickname(peer), peer.macRaw!, peer.ip));
     }
     // The beacon, for any packet to it (link.ts, releases.ts and the rest) to reach it.
     if (text === LINK_GROUP && WHETSTONE_PRODUCT.test(conn.product!))
@@ -2883,7 +2890,7 @@ export class Hub {
     const logins = [...this.conns.values()].filter((c) => c.kind === "ctl" && c.mac);
     for (const conn of logins) {
       say({ t: "login", ...this.loginOfConn(conn) });
-      if (conn.group) say({ t: "join", id: conn.id, group: conn.group.text });
+      if (conn.group) say({ t: "join", id: conn.id, group: conn.group.text, already: true });
       const { hallState: state, hallTaker: taker } = conn;
       if (!conn.group || !state || !taker) continue;
       // For how long, too: a party long in its quest isn't one just leaving for it (heldUp).
@@ -2984,7 +2991,7 @@ export class Hub {
       }
       case "join": {
         const conn = peer.conns.get(message.id);
-        if (conn?.kind === "ctl" && !conn.group) this.join(conn, message.group);
+        if (conn?.kind === "ctl" && !conn.group) this.join(conn, message.group, message.already);
         return;
       }
       case "leave": {
