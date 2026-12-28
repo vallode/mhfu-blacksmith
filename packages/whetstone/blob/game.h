@@ -508,6 +508,13 @@ enum {
 #define EM_RED_KHEZU 45
 /* Great Thunderbug: its species has a stat set, as large monsters' do (base HP 40), but it is a small monster. */
 #define EM_GREAT_THUNDERBUG 56
+/*
+ * The NPCs met on hunts, neither large nor small monsters, though attacks land on them. The miner Wyverian's
+ * species has a stat set too (base HP 3000); the Veggie Elder's has none.
+ */
+#define EM_VEGGIE_ELDER 10
+#define EM_MINER 74
+static inline int rf_em_is_npc(u32 em) { return em == EM_VEGGIE_ELDER || em == EM_MINER; }
 
 /* Gives hunter `h` motion `m` from frame `start`, blended over `blend` frames, as the motion call does. */
 static inline void rf_set_motion(u8 *h, u16 m, u16 start, u16 blend) {
@@ -521,9 +528,9 @@ static inline void rf_set_motion(u8 *h, u16 m, u16 start, u16 blend) {
   *(u32 *)(h + UNIT_MOTION_FLAGS) &= ~(u32)UNIT_MOTION_LOAD;
 }
 
-/* A large monster's species: one with a stat set in game_task's species table (`chunks`), but Great Thunderbug. */
+/* A large monster's species: one with a stat set in game_task's species table (`chunks`), but Great Thunderbug and NPCs. */
 static inline int rf_em_is_large(const u8 *chunks, u32 em) {
-  return em > 0 && em < EM_SPECIES && em != EM_GREAT_THUNDERBUG &&
+  return em > 0 && em < EM_SPECIES && em != EM_GREAT_THUNDERBUG && !rf_em_is_npc(em) &&
          (s8)chunks[em * EM_CHUNK_BYTES + EM_CHUNK_SET] > 0;
 }
 
