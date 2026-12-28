@@ -50,7 +50,6 @@ extern const u8 rf_quick_confirm[];
 #define STEP 0x420
 #define STEPS 24
 /* Change Equipment's menu object. */
-#define GRID_STEP 0x3a /* 0 the grid, 1 its confirmation, 2 equipping */
 #define GRID 0
 #define CONFIRMING 1
 #define EQUIPPING 2
@@ -96,41 +95,41 @@ static const u8 *loading;
  * them first). Weak in favorites.c: it's there only when this feature is.
  */
 int rf_quick_equip_loading(const u8 *menu) {
-  return menu == loading && menu[GRID_STEP] == EQUIPPING;
+  return menu == loading && menu[BOX_MENU_PICK] == EQUIPPING;
 }
 
 static void change(struct rf_menu *m) {
   u8 *q = (u8 *)m->args[0];
   const u32 buttons = m->args[1];
   m->handled = 1;
-  if (q[GRID_STEP] == EQUIPPING) {
+  if (q[BOX_MENU_PICK] == EQUIPPING) {
     /* The game's wait: done when the queue is idle (the stats worked out, then back to the grid). */
     m->result = (s32)grid(m, buttons);
-    if (q[GRID_STEP] == EQUIPPING && q[EQUIP_STEP] == STATS_DONE) grid(m, buttons);
+    if (q[BOX_MENU_PICK] == EQUIPPING && q[EQUIP_STEP] == STATS_DONE) grid(m, buttons);
     /*
      * The grid, for the cursor only: what else is pressed waits for the
      * piece, this frame too, as favorites.c, which ran before, kept SELECT
      * and its filter's cursor to itself only while the grid was picking.
      */
-    if (q[GRID_STEP] == EQUIPPING) {
+    if (q[BOX_MENU_PICK] == EQUIPPING) {
       const u8 waited = q[EQUIP_STEP];
-      q[GRID_STEP] = GRID;
+      q[BOX_MENU_PICK] = GRID;
       grid(m, buttons & NAVIGATION);
       /* The wait goes on whatever the grid did, so its stats step still runs. */
-      q[GRID_STEP] = EQUIPPING;
+      q[BOX_MENU_PICK] = EQUIPPING;
       q[EQUIP_STEP] = waited;
-    } else if (q[GRID_STEP] == GRID) {
+    } else if (q[BOX_MENU_PICK] == GRID) {
       grid(m, buttons & NAVIGATION);
     }
-    loading = q[GRID_STEP] == EQUIPPING ? q : 0;
+    loading = q[BOX_MENU_PICK] == EQUIPPING ? q : 0;
     return;
   }
-  const u8 was = q[GRID_STEP];
+  const u8 was = q[BOX_MENU_PICK];
   m->result = (s32)grid(m, buttons);
-  if (was == GRID && q[GRID_STEP] == CONFIRMING && *(const u32 *)(q + PIECE) &&
+  if (was == GRID && q[BOX_MENU_PICK] == CONFIRMING && *(const u32 *)(q + PIECE) &&
       q[KIND] != OTHER_KIND)
     m->result = (s32)grid(m, rf_swap_mask((u32)rf_quick_confirm));
-  loading = q[GRID_STEP] == EQUIPPING ? q : 0;
+  loading = q[BOX_MENU_PICK] == EQUIPPING ? q : 0;
 }
 
 static void call(u8 *arg) {

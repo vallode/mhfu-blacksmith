@@ -49,6 +49,11 @@ export const STACK_FIELD = 3;
  */
 export const FLAGS_FIELD = 4;
 export const ACCOUNT_ITEM_BIT = 0x2;
+/** The items whose description ends "(Account Item)": the same IDs on every disc. */
+export const ACCOUNT_ITEMS: readonly number[] = [
+  173, 175, 176, 192, 197, 212, 213, 214, 241, 242, 261, 262, 303, 304, 305, 306, 307, 308, 309,
+  310, 311, 312, 313, 314, 315, 316, 317, 318, 876, 877, 878, 879, 880, 881, 882, 883,
+];
 
 /**
  * Finds the item table and its buy-price field: the one u32 field that

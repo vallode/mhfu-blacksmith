@@ -73,7 +73,7 @@ gives back the Guild Points, not the deposit. A secret perk shows as a
 locked seal with a question mark, its name and effect hidden until its
 conditions are met.
 
-The tree holds 281 perks past the Guild Hall, 293 with the Hunter's Pact, three of them [uncharted](guild-perks-uncharted.md). Perks change how a hunt goes rather than add to
+The tree holds 282 perks past the Guild Hall, 294 with the Hunter's Pact, three of them [uncharted](guild-perks-uncharted.md). Perks change how a hunt goes rather than add to
 a stat:
 
 - The Bestiary (north): an island for each monster, no two the same shape,
@@ -123,7 +123,7 @@ a stat:
 - The Pact island (south-east, past Poogie's Pen), only on a disc with Hunter's
   Pact on: the pact's rewards, gated by pact marks and jackpots kept.
 - The starter perks (on the Guild Hall's island; Connections and Victory
-  Spoils on the quest rewards' island north-east of it): nine small perks
+  Spoils on the quest rewards' island north-east of it): ten small perks
   for a new hunter, 300 to 1,500, each bought straight from the Guild Hall
   but Resilience, which comes after Iron Skull.
   [Iron Skull and Wyvern Skull](guild-perks-starter.md#iron-skull-and-wyvern-skull)
@@ -586,6 +586,8 @@ progress, kind, flag)` (EU 0x0883095C): 22 columns a line, `~C` colours
   capture and break filler calls the picker itself (EU 0x088725F4). Fortune
   doubles the list's rarest chances (the least and any within 1.25 times it,
   while the least is 20% or less) for the game's roll, then puts them back.
+  An Account Item (Carapaceon Brains, Piscine Liver) counts as neither: it's
+  the Guild's for Pokke Points, and rarer than the parts on some bodies.
   For the quest's rewards, the quest frame doubles them in each of the
   quest's reward lists once a covered monster is slain or captured, so the
   game's roll (or Poogie's picker) sees them, and the rewards hook puts them
@@ -781,7 +783,8 @@ box previews it, and its inspector sets each region's reveal.
 Owning it, two Felyne Comrades come on a quest. Choose one in the Comrade
 list, then another from the Active Roster; a third takes the older one's
 place, and No Comrade sends both home. The box over the list names both, and
-the windows under it sit a line lower. Both fight, and both gain XP,
+the windows under it sit a line lower. Comrade Info (START, Reference) has a
+page for each, side by side. Both fight, and both gain XP,
 points, Fondness and the skills the quest's monsters teach. The items a
 Comrade brings back are the first one's (the one higher in the roster), as
 is anything else that reads "the Comrade", such as Rob 'em Blind (Watchful
@@ -803,6 +806,19 @@ for the list's draw; `src/patches/two-comrades.ts` has the details):
 - The save holds one Comrade name, the last chosen one's; the names come
   from town's message files, which a quest doesn't have loaded. The blob
   keeps each chosen Comrade's name in Whetstone's save data.
+- Comrade Info is one EBOOT function, `page(menu, x, y, record, 0)` (EU
+  0x08833290, JP and FUC 0x088333C4), 224 of the screen's 480 wide, so the
+  blob draws it again 224 to the right; its paw mark's x is the screen's, not
+  the page's, so that call is hooked too. In town it looks the name and the
+  coloration up by the record. In a quest it prints the save's one name and
+  one coloration, the last chosen Comrade's, so the blob makes those the first
+  one's, keeps the second's, and puts them in the save as its page is drawn.
+  It reads the colorations' words once the hunter is free in town (the town's
+  frame, `tick(town)`): the game registers town's text before it's read in.
+  Its attack and defense are the unit's in slot 1, or the record's with none
+  there: the second's unit stands in for its page, and in town the slot is
+  emptied, as a hunter online can be in it (Village hunters), unless it's the
+  player's own.
 - Two Comrades with the same hunter to follow walk in the very same spot,
   so the blob pushes the second off the first when they overlap. The
   position is at the unit's `+0x200` (`+0x40` is drawn from it). The game

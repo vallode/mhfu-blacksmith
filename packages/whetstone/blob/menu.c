@@ -73,7 +73,7 @@ void rf_menu_panel(const struct rf_panel *p) {
   if (hud) panel = p;
 }
 
-static const char label[] = "Whetstone";
+static const char *const label = "Whetstone";
 
 /* Whether the menu still has the entry open (the game can close it under us). */
 static int showing(const u8 *q) {
@@ -294,7 +294,7 @@ static const rf_rect help_rect = {8, LIST_Y, 216, 112, GLYPH, GLYPH, 0, 0, 16, L
 /* Names copied 4-aligned: box() stops at a u16 0xFFFF in the pointer array. */
 static char names[PAGE_ROWS + 1][NAME_ROOM] __attribute__((aligned(4)));
 static const char *name_list[PAGE_ROWS + 1];
-static const char title[] = " Whetstone~C00";
+static const char *const title = " Whetstone~C00";
 static const char value_format[] = "~C05%s~C00";
 static const char version_format[] = "%s"; /* and the tab row's buttons */
 static const char tab_format[] = "~C05%s~C00  %d/%d"; /* the tab's name, and which of how many */
@@ -419,7 +419,7 @@ static void draw(u8 *q) {
   }
   const char *tab_name = tab_names[tab];
   const u32 tab_x =
-      l.x + l.w / 2 - (rf_length(tab_name) + (tabs > 1 ? TAB_EXTRA : 0)) * GLYPH_ADVANCE / 2;
+      l.x + l.w / 2 - (rf_columns(tab_name) + (tabs > 1 ? TAB_EXTRA : 0)) * GLYPH_ADVANCE / 2;
   rf_call8(rf_print, (u32)printer, tab_x, (u32)l.text_y,
            (u32)(tabs > 1 ? tab_format : value_format), (u32)tab_name, place, tabs, 0);
 
@@ -428,7 +428,7 @@ static void draw(u8 *q) {
     u32 choice = s->get();
     if (choice >= s->count) choice = 0;
     const char *value = s->choices[choice];
-    const u32 x = l.x + VALUE_X - rf_length(value) * GLYPH_ADVANCE / 2;
+    const u32 x = l.x + VALUE_X - rf_columns(value) * GLYPH_ADVANCE / 2;
     rf_call8(rf_print, (u32)printer, x, (u32)(l.text_y + (k + 1) * line), (u32)value_format,
              (u32)value, 0, 0, 0);
   }

@@ -17,6 +17,7 @@
  *   weaken           leaves every monster one point of health
  *   until:quest      waits for the hunter to stand in `town` or a `quest`
  */
+import { AT } from "../layout.js";
 import type { Player } from "../player.js";
 import { exits, leave } from "../exits.js";
 import type { Button } from "../psp.js";
@@ -37,7 +38,7 @@ const BUTTONS = new Set<string>([
   "rtrigger",
 ]);
 /** rf_save_data in the game's memory (EU): RF_SAVE_DATA in blob/rf.h. */
-const SAVE_DATA = 0x09999c60 + 0x666e0;
+const SAVE_DATA = AT.save + 0x666e0;
 const YAW = 0x1f4;
 const HEALTH = 0x2e4;
 /** A large monster has at least this much health at most. */

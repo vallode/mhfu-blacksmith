@@ -3,19 +3,36 @@
  * nothing, and the pact's share of the monster boosts.
  */
 
+static u32 area_pair(const u8 *m, u16 goal) {
+  return (u32)*(const u16 *)(m + UNIT_AREA) << 16 | goal;
+}
+
+/* Hunted's monster decides afresh, once for each pair of areas it and the hunter are in. */
+static void decide_afresh(u8 *m, u32 slot, u16 goal) {
+  const u32 key = area_pair(m, goal);
+  if (rf_chase_found() && decided[slot] != key && rf_chase_decide(m, goal)) decided[slot] = key;
+}
+
 /*
  * Hunted: the monster always knows where the hunter is. It's kept aware and
  * engaged, as the game leaves one that has seen them; in another area, its
  * area time is run out so it leaves, and where its script then names an area
- * to walk to (route mode 3) the hunter's is named (as elite.c's chase does); once
- * with them, its area time is held up so it stays. The game's calls to move
- * on (MONSTER_MOVE_CALL) are held off all the while, or a monster in an area its
- * species doesn't fight in (Bulldrome, out of its three), or limping, walks
- * off as soon as it arrives, is sent back, and walks off again. Base Camp is
- * safe: no monster is sent there. One that hasn't got to them in
- * HUNT_GIVE_UP frames (an area its species can't enter) is left to itself
- * until they move. Returns 0 where the calls to move on are to be given
- * back.
+ * to walk to (route mode 3) or an exit to take (op 3F, hunted_exit) it's the
+ * hunter's, or the way there (chase.c); once with them, its area time is held
+ * up so it stays, and it's turned back if it was on its way out
+ * (rf_chase_recall). Its script would first finish what it was at, roaming or
+ * on its way elsewhere, so it's made to decide afresh (decide_afresh).
+ *
+ * The game's own calls to move on (MONSTER_MOVE_CALL) are held off all the
+ * while, or a monster in an area its species doesn't fight in (Bulldrome, out
+ * of its three), or limping, walks off as soon as it arrives, is sent back,
+ * and walks off again. Some species leave an area only when called, so those
+ * are called from here while they're apart (rf_chase_call_reason).
+ *
+ * Base Camp is safe: no monster is sent there. One whose species has no way
+ * to the hunter's area, or that hasn't got to them in HUNT_GIVE_UP frames, is
+ * left to itself until they move. Returns 0 where the calls to move on are to
+ * be given back. Yama Tsukami's script waits on its quest, so it's left alone.
  */
 static int pursue(u8 *m, u32 slot) {
   if (slot >= MANAGER_SLOTS) return 0;
@@ -23,34 +40,57 @@ static int pursue(u8 *m, u32 slot) {
   if (rf_monster_is_new(slot)) {
     sought[slot] = 0xffff;
     apart[slot] = 0;
+    decided[slot] = 0;
   }
   u8 *h = *(u8 **)(quest_seen + HUD_HUNTER);
-  if (!rf_in_ram_words(h) || *(s16 *)(m + UNIT_HP) <= 0 || rf_monster_is_siege(m) || captured(m)) return 0;
+  if (!rf_in_ram_words(h) || *(s16 *)(m + UNIT_HP) <= 0 || rf_monster_is_siege(m) ||
+      m[UNIT_TYPE] == EM_YAMA_TSUKAMI || captured(m))
+    return 0;
+  rf_chase_aim(m);
   const u16 goal = *(u16 *)(h + UNIT_AREA);
   /* The hunter between areas: as it was, held or not, until they're in the next. */
   if (goal >= MAX_AREA) return 1;
   u16 camp;
-  if (!map_areas(&camp) || goal == camp) return 0;
+  if (!map_areas(&camp) || goal == camp) {
+    sought[slot] = 0xffff; /* back out, even to the same area, is a change of area */
+    return 0;
+  }
   if (sought[slot] != goal || *(u16 *)(m + UNIT_AREA) == goal) {
     sought[slot] = goal;
     apart[slot] = 0;
   }
   if (apart[slot] >= HUNT_GIVE_UP) return 0;
-  m[MONSTER_MOVE_CALL] = 0;
-  m[MONSTER_MOVE_REASON] = 0;
-  m[MONSTER_MOVE_PRIORITY] = MOVE_HELD;
-  if (*(u16 *)(m + UNIT_AREA) != goal) apart[slot]++;
   const u32 hi = *(u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1);
-  const u8 *chunk = rf_em_chunks + m[UNIT_TYPE] * EM_CHUNK_BYTES;
-  if (m[MONSTER_AWARE] != 1) {
-    *(s16 *)(m + AWARE_TIMER) = *(const s16 *)(chunk + CHUNK_AWARE);
-    m[MONSTER_AWARE] = 1;
-    m[MONSTER_RESUME_FLAGS] &= 0xc0;
+  const int away = *(u16 *)(m + UNIT_AREA) != goal;
+  /* Online, one console runs it and the others play it back: only that one sends it anywhere. */
+  const int runs = m[MONSTER_CONTROLLED];
+  u8 called = 0;
+  if (away && rf_chase_found()) {
+    const u16 area = *(u16 *)(m + UNIT_AREA);
+    /* A species that leaves only by exits has no paths to the areas its table lacks. */
+    if ((rf_chase_exits_only(m) || rf_chase_has_exits(m, area)) &&
+        !rf_chase_reachable(m, area, goal))
+      return 0;
+    if (runs) called = rf_chase_call_reason(m);
   }
-  m[MONSTER_ENGAGED] |= (u8)(1u << hi);
-  *(s16 *)(m + MONSTER_ENGAGE_TIMER + hi * 2) = *(const s16 *)(chunk + EM_CHUNK_ENGAGE);
+  m[MONSTER_MOVE_CALL] = called != 0;
+  m[MONSTER_MOVE_REASON] = called;
+  m[MONSTER_MOVE_PRIORITY] = MOVE_HELD;
+  if (called) *(s16 *)(m + MONSTER_CALL_WAIT) = 0;
+  if (away) apart[slot]++;
+  rf_chase_notice(m, hi);
+  /* Not back into the fight while a Dung Bomb drives it out. */
+  if (runs && (away || !rf_chase_driven(m))) decide_afresh(m, slot, goal);
   s16 *stay = (s16 *)(m + MONSTER_AREA_TIMER);
   if (*(u16 *)(m + UNIT_AREA) == goal) {
+    /*
+     * The hunter came back as it was leaving after them. Each time, as it
+     * won't leave them by itself, limping or not: its area time and calls are
+     * held.
+     */
+    if (rf_chase_found() && rf_chase_recall(m, goal) &&
+        !*(u16 *)(m + MONSTER_ROUTE_MODE))
+      decided[slot] = area_pair(m, goal); /* on foot, it has decided afresh by that */
     if (*stay < HUNT_STAY) *stay = HUNT_STAY;
     rf_monster_to_floor(m, h);
     return 1;
@@ -59,27 +99,47 @@ static int pursue(u8 *m, u32 slot) {
   const u16 mode = *(u16 *)(m + MONSTER_ROUTE_MODE);
   const u8 group = m[UNIT_ACTION_GROUP];
   /* Only on the way: moves with a speed of their own (attacks, flinches) keep it. */
-  if ((mode == MODE_STEP || mode == MODE_AREA) && (group == 1 || group == 2) &&
+  if ((mode == MODE_STEP || mode == MODE_AREA || mode == MODE_MOVE) && (group == 1 || group == 2) &&
       m[MONSTER_SPEED_BONUS] < HUNT_SPEED) {
     m[MONSTER_SPEED_BONUS] = HUNT_SPEED;
   }
-  if (mode == MODE_AREA && *(u16 *)(m + MONSTER_ROUTE_AREA) != goal) {
-    *(u16 *)(m + MONSTER_ROUTE_AREA) = goal;
-    *(u16 *)(m + MONSTER_ROUTE_AREA2) = goal;
-    *(u16 *)(m + MONSTER_DEST_AREA) = goal;
-    *(u16 *)(m + MONSTER_ROUTE_GOAL) = 0xffff;
+  if (runs && mode == MODE_AREA && *(u16 *)(m + MONSTER_ROUTE_AREA) != goal) {
+    rf_chase_route(m, goal);
   }
   return 1;
 }
 
-/* The calls to move on given back to the game (its own never reach MOVE_HELD). */
-static void let_go(u8 *m) {
-  if (m[MONSTER_MOVE_PRIORITY] == MOVE_HELD) m[MONSTER_MOVE_PRIORITY] = 0;
+/*
+ * Where op 3F is to take a Hunted monster (chase.h); op 06's areas are
+ * pursue()'s to change. Told by the mark, as a script that answers a call
+ * clears it, priority and all, before it takes an exit.
+ */
+static int hunted_exit(u8 *m, int is_move, u16 *goal) {
+  if (!is_move || !hunted || m[MONSTER_FOLLOWS] != FOLLOWS || !quest_seen) return 0;
+  const u8 *h = *(u8 **)(quest_seen + HUD_HUNTER);
+  if (!rf_in_ram_words(h)) return 0;
+  *goal = *(const u16 *)(h + UNIT_AREA);
+  /* The mark is a frame old: the hunter may have just stepped into Base Camp. */
+  u16 camp;
+  return *goal < MAX_AREA && map_areas(&camp) && *goal != camp;
+}
+
+/*
+ * The calls to move on given back to the game (its own never reach MOVE_HELD),
+ * with none of ours standing. It decides afresh when it's next after them.
+ */
+static void let_go(u8 *m, u32 slot) {
+  if (slot < MANAGER_SLOTS) decided[slot] = 0;
+  if (m[MONSTER_MOVE_PRIORITY] != MOVE_HELD) return;
+  m[MONSTER_MOVE_CALL] = 0;
+  m[MONSTER_MOVE_REASON] = 0;
+  m[MONSTER_MOVE_PRIORITY] = 0;
 }
 
 /* Hunted, each frame: after the hunter, or the calls to move on given back. */
 static void hunt(u8 *m, u32 slot) {
-  if (!pursue(m, slot)) let_go(m);
+  if (pursue(m, slot)) m[MONSTER_FOLLOWS] = FOLLOWS;
+  else let_go(m, slot);
 }
 
 /*
@@ -230,23 +290,23 @@ static void clean_hit(u8 *arg) {
   const u8 *h = own_large_hit((const struct rf_hit *)arg);
   if (!h || h[HUNTER_HIT_QUALITY] != QUALITY_BOUNCE) return;
   say(NOTICE_RED "A hit bounced: the jackpot is lost");
-  lose_jackpot(quest_seen);
+  lose_jackpot(quest_seen, RF_JACKPOT_LOST_BOUNCE);
 }
 
 /*
- * No Flash and No Traps: one fewer of them in the hunter's pouch than the
+ * No Flash and No Traps: one fewer of them in the live pouch than the
  * frame before is one thrown or set, and ends the quest as Unseen does.
+ * Every use takes the hunter's item in use (HUNTER_TOOL) from the pouch
+ * (EU 0x09AA2074 and its like); a Melynx's steal, one thrown away for a
+ * find and one handed over take another way and don't count.
  */
-static void watch_items(u8 *q, u8 *hunter) {
-  /* The game uses up the hunter's copy alone: it matches the save's only until the first item goes. */
-  const u16 *live = item_seen[0] < 0 ? live_pouch(hunter) : (const u16 *)(hunter + HUNTER_POUCH);
-  if (!live) return;
+static void watch_items(const u8 *hunter) {
   int flashed = 0, trapped = 0;
   for (u32 k = 0; k < FLASH_ITEMS + TRAP_ITEMS; k++) {
     const u32 id = k < FLASH_ITEMS ? flash_items[k] : trap_items[k - FLASH_ITEMS];
-    const s32 now = (s32)held_in(live, id);
+    const s32 now = (s32)held_in(live_pouch(), pouch_slots(), id);
     /* Each item on its own: one gained the same frame doesn't hide one used. */
-    if (item_seen[k] >= 0 && now < item_seen[k]) {
+    if (item_seen[k] >= 0 && now < item_seen[k] && *(const u16 *)(hunter + HUNTER_TOOL) == id) {
       if (k < FLASH_ITEMS) flashed = no_flash;
       else trapped = no_traps;
     }
@@ -285,7 +345,7 @@ static void boost(u8 *m, u32 slot, rf_boost *b) {
   /* Sealed, and the quest under way. */
   const int live = state == SEALED && quest_seen && !quest_seen[HUD_QUEST + QUEST_STATE];
   if (hunted && live) hunt(m, slot);
-  else let_go(m); /* the quest over, or no Hunted: none held */
+  else let_go(m, slot); /* the quest over, or no Hunted: none held */
   if (frenzy_needs && live) frenzy(m, slot);
   /* Not while the sealing shows: the clock is held then, and would be put back. */
   if (unseen && live && !closing) watch(m);

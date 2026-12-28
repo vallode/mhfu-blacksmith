@@ -12,6 +12,7 @@ import { readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readData, readRawData } from "game-data";
+import { ACCOUNT_ITEMS } from "../src/game/item-table.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const data = path.resolve(here, "../../../data");
@@ -119,6 +120,9 @@ const common = new Set([
   ).combinations.map((c) => c.result),
 ]);
 
+/** Never found: Account Items (brains, livers, dung) are the Guild's, turned in for Pokke Points. */
+const account = new Set(ACCOUNT_ITEMS);
+
 const FIND_RANKS = 3; /* low, high, G */
 const FIND_PICKS = 4;
 /** The most species a part is shared by and still a monster's own. */
@@ -152,9 +156,10 @@ for (const m of large)
       for (const { item } of list) species.set(item, (species.get(item) ?? new Set()).add(m.id));
 
 /**
- * A monster's parts a win can find, by rank: its own (OWN_SPECIES), not common, each at its best
- * chance in the rank's tables; the FIND_PICKS rarest, rarest first. A rank with
- * none borrows the nearest one's (high, then G, for low; G, then low, for high; high, then low, for G).
+ * A monster's parts a win can find, by rank: its own (OWN_SPECIES), not common nor an
+ * Account Item, each at its best chance in the rank's tables; the FIND_PICKS rarest, rarest first.
+ * A rank with none borrows the nearest one's (high, then G, for low; G, then low, for high; high,
+ * then low, for G).
  */
 function findsOf(m: Monster): number[][] {
   const best = Array.from({ length: FIND_RANKS + 1 }, () => new Map<number, number>());
@@ -163,7 +168,8 @@ function findsOf(m: Monster): number[][] {
     if (!into) continue;
     for (const list of Object.values(tables))
       for (const { item, chance } of list) {
-        if (common.has(item) || (species.get(item)?.size ?? 0) > OWN_SPECIES) continue;
+        if (common.has(item) || account.has(item)) continue;
+        if ((species.get(item)?.size ?? 0) > OWN_SPECIES) continue;
         into.set(item, Math.max(into.get(item) ?? 0, percent(chance)));
       }
   }
@@ -232,9 +238,9 @@ ${meals.map((row) => `    {${row.join(", ")}}`).join(",\n")}};
 
 /*
  * What's this? The parts a win can find in the dish: each large monster's own (dropped by at most
- * ${OWN_SPECIES} species, never gathered, sold or combined), its ${FIND_PICKS} rarest, rarest first, by rank
- * (low, high, G; a rank without any has the nearest one's), 0 after the last. Each list once, in
- * duel_find_rows (the first empty), and each monster's by rank as its place there.
+ * ${OWN_SPECIES} species, never gathered, sold or combined, nor an Account Item), its ${FIND_PICKS} rarest,
+ * rarest first, by rank (low, high, G; a rank without any has the nearest one's), 0 after the last.
+ * Each list once, in duel_find_rows (the first empty), and each monster's by rank as its place there.
  */
 #define DUEL_FIND_MONSTERS ${finds.length}
 #define DUEL_FIND_RANKS ${FIND_RANKS}

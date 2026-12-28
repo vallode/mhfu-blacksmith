@@ -262,7 +262,7 @@ static void draw_tabs(const char *const *names, u32 count, u32 tab, s32 x, s32 g
   const int spr = has_sprites();
   const s32 pad = gap < 12 ? gap / 2 : 6;
   for (u32 p = 0; p < count; p++) {
-    const s32 w = (s32)rf_length(names[p]) * COL;
+    const s32 w = (s32)rf_columns(names[p]) * COL;
     if (p == tab) {
       if (spr) {
         fill(x - pad, PAGE_Y + 3, w + 2 * pad, 15, 0x261a10, 0xa8);

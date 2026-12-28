@@ -22,6 +22,7 @@
  */
 import type { Edits } from "./edits.js";
 import { loadEmOverlays, type GameData } from "./game/load.js";
+import { makeBlobStrings, type LocaleBundle } from "./locale.js";
 import { monsterNames } from "./names.js";
 import { type BlobTable, decodeObjects, hasTownSections } from "./blob/link.js";
 import { RUNTIME_OBJECTS } from "./blob/runtime-object.js";
@@ -37,6 +38,7 @@ import { bootReport, patchBoot } from "./patches/boot.js";
 import { dungBombs } from "./patches/dung.js";
 import { roamAnyMap } from "./patches/roam.js";
 import { khezuScent } from "./patches/scent.js";
+import { questBoard } from "./patches/quest-board.js";
 import { loadPacing } from "./patches/load-pacing.js";
 import { frames60 } from "./patches/frames60.js";
 import { seeThrough } from "./patches/see-through.js";
@@ -57,6 +59,8 @@ import {
 } from "./patches/ratio.js";
 import { addCodeLoader, type CodeLoaderOptions } from "./patches/code-loader.js";
 import { dataInstallReport, patchDataInstall } from "./patches/data-install.js";
+import { equipmentPreviewsReport, patchEquipmentPreviews } from "./patches/equipment-previews.js";
+import { patchSpareCpu } from "./patches/spare-cpu.js";
 import { findTownSites, TOWN_OBJECTS } from "./patches/town-bank.js";
 import { bulkCombine } from "./patches/combine.js";
 import { itemSets } from "./patches/item-sets.js";
@@ -65,11 +69,13 @@ import { felyneRename } from "./patches/felyne-rename.js";
 import { quickEquip } from "./patches/quick-equip.js";
 import { faceGender } from "./patches/face-gender.js";
 import { favorites } from "./patches/favorites.js";
+import { itemFilters } from "./patches/item-filters.js";
 import { hideHelmet } from "./patches/helmet.js";
 import { easyGathering } from "./patches/gather.js";
 import { damageNumbers } from "./patches/damage.js";
 import { patchElementMotion } from "./patches/element-motion.js";
-import { findMonsterBase, prepareElites } from "./patches/elite.js";
+import { findChase, patchHold } from "./patches/chase.js";
+import { CHASE_PROBLEM, findMonsterBase, prepareElites } from "./patches/elite.js";
 import { findSightGate } from "./patches/monster-sight.js";
 import {
   type CallGroup,
@@ -91,6 +97,7 @@ import { farmUpgrades } from "./patches/farm-upgrades.js";
 import { CARVE_RESCUE, perksReport, prepareGuildPerks } from "./patches/perks.js";
 import { hallMeals } from "./patches/hall-meals.js";
 import { hallSmithy } from "./patches/hall-smithy.js";
+import { requestBoard } from "./patches/requests-board.js";
 import { menuPages } from "./patches/menu-pages.js";
 import { saveAnywhere } from "./patches/save-anywhere.js";
 import { contractFee } from "./patches/contract-fee.js";
@@ -108,6 +115,8 @@ import { pouchSlots } from "./patches/pouch-slots.js";
 import { huntStats } from "./patches/hunt-stats.js";
 import { hunterMarks } from "./patches/hunter-marks.js";
 import { signalBars } from "./patches/signal-bars.js";
+import { awayHunters } from "./patches/away.js";
+import { newGestures } from "./patches/new-gestures.js";
 import { downloadBonusesReport, patchDownloadBonuses } from "./patches/download-bonuses.js";
 import { dlcQuests } from "./patches/dlc-quests.js";
 import { eventQuests } from "./patches/event-quests.js";
@@ -115,6 +124,7 @@ import { swarm } from "./patches/swarm.js";
 import { wardrobe } from "./patches/wardrobe.js";
 import { putAll } from "./patches/put-all.js";
 import { fluteCalls } from "./patches/flute.js";
+import { wideArea } from "./patches/wide-area.js";
 import { weaponHistory } from "./patches/weapon-history.js";
 import { applySixHunters } from "./patches/six-hunters.js";
 import { attackHitboxes } from "./patches/hitboxes.js";
@@ -158,6 +168,7 @@ import {
 import { villageNight } from "./patches/village-night.js";
 import { villageBird } from "./patches/village-bird.js";
 import { disableOnline, offlineReport } from "./patches/no-online.js";
+import { netPatienceReport, patchNetPatience } from "./patches/net-patience.js";
 import { onlineReport, prepareOnlinePlay } from "./patches/online.js";
 import { patchCoverArt } from "./patches/icon.js";
 import { discIdReport, patchDiscId } from "./patches/disc-id.js";
@@ -195,7 +206,7 @@ import { patchSiegeCap, siegeCapReport } from "./patches/siege-cap.js";
 import { siegeMarch } from "./patches/siege-march.js";
 import { smallHits } from "./patches/small-hits.js";
 import { soundLevels } from "./patches/sound-levels.js";
-import { sprint } from "./patches/sprint.js";
+import { autoClimb } from "./patches/auto-climb.js";
 import { sharpenStrokes } from "./patches/sharpen-strokes.js";
 import { huntingHorn } from "./patches/horn.js";
 import { silhouette } from "./patches/silhouette.js";
@@ -373,6 +384,7 @@ export const MENU_FEATURES = {
     decorationNames,
     improvePips,
     favorites,
+    itemFilters,
     weaponHistory,
     harvestAll,
     farmUpgrades,
@@ -397,7 +409,8 @@ export const MENU_FEATURES = {
     sleepGrace,
     huntingHorn,
     fluteCalls,
-    sprint,
+    wideArea,
+    autoClimb,
     sharpenStrokes,
     easyGathering,
     sharpnessEdge,
@@ -428,13 +441,17 @@ export const MENU_FEATURES = {
     itemList,
     hunterMarks,
     signalBars,
+    awayHunters,
+    newGestures,
     eventQuests,
     dlcQuests,
+    requestBoard,
     swarm,
     buttonIconsFeature,
     lastPlayed,
     emptyComrade,
     soundLevels,
+    questBoard,
   ],
 } satisfies Record<string, readonly LoaderFeature[]>;
 type MenuGroup = keyof typeof MENU_FEATURES;
@@ -533,8 +550,10 @@ export const CALL_ORDER = [
   huntingHorn,
   // flute.c knows its call by its site.
   fluteCalls,
-  // sprint.c knows its call by its site.
-  sprint,
+  // wide-area.c knows its call by its site.
+  wideArea,
+  // auto-climb.c knows its call by its site.
+  autoClimb,
   // sharpen-strokes.c knows its calls by their sites.
   sharpenStrokes,
   easyGathering,
@@ -545,6 +564,8 @@ export const CALL_ORDER = [
   // horn-songs.c draws on the HUD hook: no calls.
   hornSongs,
   favorites,
+  // item-filters.c knows its calls by their targets: Bulk combine's and favorites' are among them.
+  itemFilters,
   // Weapon names take favorites' swap and sort and the tree's smithy calls, known by their targets.
   weaponHistory,
   intro,
@@ -586,6 +607,14 @@ export const CALL_ORDER = [
   buffTimers,
   // dlc-quests.c knows its calls by their sites.
   dlcQuests,
+  // requests.c & requests-board.c: gather, village roll, hall board open and shared town HUD draw.
+  requestBoard,
+  // quest-board.c knows the board's and the transfer's steps by their targets, and the copy by its site.
+  questBoard,
+  // away.c knows its call, the village ghosts' too, by its site.
+  awayHunters,
+  // new-gestures.c knows its calls by their targets, the look-up of a name by its site.
+  newGestures,
 ] as const satisfies readonly (LoaderFeature | keyof OtherCalls)[];
 
 /**
@@ -663,6 +692,8 @@ export interface ModsOptions {
   online?: boolean;
   /** For testing: up to six hunters in a Gathering Hall room (`src/patches/six-hunters.ts`); implies `online`. */
   sixHunters?: boolean;
+  /** Localized strings baked into the disc when `mods.language` isn't `"en"`. */
+  localeBundle?: LocaleBundle;
   /** A randomizer's own late patches (randomfu's guides), run before the area map, paint, Monster List and button icons. */
   late?: () => Report[];
 }
@@ -776,6 +807,14 @@ const EARLY_MODS: readonly StaticMod[] = [
 
 /** The patches every disc gets, after the code loader. */
 const DISC_MODS: readonly StaticMod<LateContext>[] = [
+  // The smithy and shop load their previews by themselves, as the game does with an install.
+  {
+    apply: ({ game, edits }) => equipmentPreviewsReport(patchEquipmentPreviews(game, edits)),
+  },
+  // The EBOOT's busy wait for the graphics chip and its slow search for a quest's ID.
+  {
+    apply: ({ game, edits }) => patchSpareCpu(game.eboot, edits),
+  },
   {
     on: ({ options }) => !!options.sixHunters,
     apply: ({ game, edits }) => applySixHunters(game, edits),
@@ -804,6 +843,14 @@ const DISC_MODS: readonly StaticMod<LateContext>[] = [
           : "the EBOOT wasn't loaded",
       );
     },
+  },
+  // With online play, a hunter whose connection goes quiet stays in the party longer.
+  {
+    on: ({ blob }) => blob.onlineIn,
+    apply: ({ game, edits }) =>
+      netPatienceReport(
+        game.eboot ? patchNetPatience(game.eboot, edits) : "the EBOOT wasn't loaded",
+      ),
   },
   // Every disc's siege monsters can be slain before the Fortress's last area.
   { apply: ({ game, edits }) => siegeCapReport(patchSiegeCap(game.gameTask, edits)) },
@@ -1033,6 +1080,7 @@ function prepareLoader(
   const eliteTails = prepareElites(plan, base);
   const aggressionTails = prepareAggressionPauses(plan, base);
   prepareSightGate(plan);
+  prepareChase(plan);
   addFixed(plan, "monsters");
   prepareCalmSmalls(plan, ai.calmChoices, cephalos);
   if (eliteTails || aggressionTails) plan.data.rf_motion_tails = encodeMotionTails();
@@ -1064,6 +1112,27 @@ function prepareSightGate(plan: LoaderPlan) {
   }
   Object.assign(plan.externs, found.externs);
   plan.sightCalls = [found.call];
+}
+
+/** Elites and the pact's Hunted following the hunter into other areas (`chase.ts`). */
+function prepareChase(plan: LoaderPlan) {
+  if (!plan.objects.some((o) => o.name === "chase.o")) return;
+  const { game, edits } = plan.context;
+  const found =
+    typeof plan.sites === "string"
+      ? plan.sites
+      : findChase(game.eboot!, plan.sites.segment, game.gameTask);
+  const missing = typeof found === "string";
+  if (plan.elites && (missing || plan.externs.rf_elite_chase !== 2)) {
+    plan.reports.push(notApplied("Elite monsters following you", CHASE_PROBLEM));
+  }
+  if (missing && plan.objects.some((o) => o.name === "pact.o")) {
+    plan.reports.push(notApplied("Hunted monsters following you", CHASE_PROBLEM));
+  }
+  if (typeof found === "string") return;
+  Object.assign(plan.externs, found.externs);
+  plan.chaseCalls = found.calls;
+  patchHold(edits.overlay(game.gameTask), game.gameTask, found.hold);
 }
 
 /** An empty plan: the runtime's objects, and the game's sites the features run on. */
@@ -1103,7 +1172,7 @@ function newLoaderPlan(context: StaticContext, reports: Report[]): LoaderPlan {
     ratioWanted: aspectFactor(settings["camera.aspect"]) !== 1 || hudSizes.length > 0,
     hudSizes,
     elites: false,
-    eliteCalls: [],
+    chaseCalls: [],
     sightCalls: [],
     aggressionIdle: false,
     calmSites: null,
@@ -1332,6 +1401,7 @@ function loaderOptions(
       ...bank?.externs,
     },
     data: bank ? data : { ...data, ...town },
+    strings: makeBlobStrings(plan.context.options.localeBundle),
     clock: plan.standaloneParts.has(frames60),
     ...(bank && { town: { lobbyTask: game.lobbyTask, tables: town } }),
   };
@@ -1399,7 +1469,7 @@ function hitSite({ pactPart }: LoaderPlan, cut: LoaderCut): HitSite | undefined 
 
 /** Hook 8's calls in the order they're numbered, which is part of the disc. */
 function hookEightCalls(
-  { fixedParts, calmSites, eliteCalls, sightCalls, onlineParts, parts, rewardColors }: LoaderPlan,
+  { fixedParts, calmSites, chaseCalls, sightCalls, onlineParts, parts, rewardColors }: LoaderPlan,
   menuCalls: readonly CallGroup[],
   cut: LoaderCut,
   town: LoaderCall | null,
@@ -1418,9 +1488,9 @@ function hookEightCalls(
     { calls: (scent ?? dung)?.calls ?? [] },
     // calm-smalls.c knows its call by its target.
     { calls: calmSites?.calls ?? [] },
-    // roam.c knows its calls by their targets; elite.c shares op 06 and op 3F with it.
+    // roam.c knows its calls by their targets; chase.c shares op 06 and op 3F with it.
     { calls: roam?.calls ?? [] },
-    { calls: eliteCalls, share: "file" },
+    { calls: chaseCalls, share: "file" },
     // load-pacing.c knows its call by its target.
     { calls: loads?.calls ?? [] },
     // monsters.c knows its call by its target.

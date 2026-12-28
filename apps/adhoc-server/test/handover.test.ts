@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { randomInt } from "node:crypto";
 import { once } from "node:events";
 import {
   mkdirSync,
@@ -31,6 +32,7 @@ import { BEACON_BSSID, HUB_MAC } from "../src/protocol.js";
 import { Records } from "../src/records.js";
 import { Releases } from "../src/releases.js";
 import { LogBook } from "../src/logbook.js";
+import { QuestLog } from "../src/quest-log.js";
 import { SOUL, SOUL_SIZE, SOUL_VERSION, Souls } from "../src/souls.js";
 import { StatsStore, Tracker } from "../src/stats.js";
 import { until } from "./until.js";
@@ -393,6 +395,7 @@ test("this release goes on from the state of the first of its version", (t) => {
     ({
       pacts: world.pacts,
       souls: world.souls,
+      quests: new QuestLog(),
       linker: new Linker({ store: new MemoryStore(), now: () => world.now }),
       tracker: new Tracker(stats, () => world.now),
       monitor: new Monitor({
@@ -408,6 +411,10 @@ test("this release goes on from the state of the first of its version", (t) => {
       days: new Days({ save: () => {} }),
       latency: new Latency(),
       records: new Records({ dir: recordsDir, held: true }),
+      // Sessions with the other servers: test/peer-session.test.ts and test/peers.test.ts.
+      peers: undefined,
+      servers: undefined,
+      alerts: undefined,
     }) satisfies Parts;
   if (process.env.WRITE_STATE) {
     const world = new World();
@@ -440,7 +447,7 @@ test("this release goes on from the state of the first of its version", (t) => {
     parts.releases.set("2026.12.17");
     const written: Written = {
       parts: Object.fromEntries(
-        Object.entries(parts).map(([name, part]) => [name, part.handOver()]),
+        Object.entries(parts).map(([name, part]) => [name, part?.handOver()]),
       ) as unknown as Written["parts"],
       state: { hub: world.hub.handOver().state, at: world.now },
     };
@@ -454,7 +461,7 @@ test("this release goes on from the state of the first of its version", (t) => {
   const parts = partsOf(next);
   // One the state has nothing of came later: server.ts leaves it as it starts.
   for (const [name, part] of Object.entries(parts))
-    if (from[name as keyof PartStates]) part.takeOver(from[name as keyof PartStates] as never);
+    if (from[name as keyof PartStates]) part?.takeOver(from[name as keyof PartStates] as never);
   assert.equal(parts.linker.handOver().waiting.size, 1);
   assert.equal(parts.linker.handOver().wrong.size, 2); // by player and by address
   assert.deepEqual([...parts.tracker.handOver().last], [A]);
@@ -462,7 +469,12 @@ test("this release goes on from the state of the first of its version", (t) => {
   assert.equal(parts.monitor.history().recent.length, 90);
   assert.equal(parts.monitor.history().minutes.length, 2);
   assert.equal(parts.releases.newest, "2026.12.17");
-  assert.deepEqual(next.hub.counts(), { hunters: 2, village: 0, halls: [{ hall: 4, hunters: 2 }] });
+  assert.deepEqual(next.hub.counts(), {
+    hunters: 2,
+    village: 0,
+    halls: [{ hall: 4, hunters: 2 }],
+    training: 0,
+  });
   next.pass(1000);
   const po = links[state.hub.conns.findIndex((c) => c.kind === "po")]!;
   next.hub.data(po, pdp(mac(2), 20100, Uint8Array.of(1, 2, 3)));
@@ -503,14 +515,32 @@ async function releases(t: TestContext) {
   return { root, bundle, add, use };
 }
 
-const freePort = async () => {
-  const server = net.createServer().listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const { port } = server.address() as net.AddressInfo;
-  server.close();
-  await once(server, "close");
-  return port;
-};
+/**
+ * Ports for servers that have to know theirs before they start. Below what systems give out by
+ * themselves (from 32768 on Linux, 49152 on macOS and Windows): one of those, free when picked, can
+ * be another test's by the time the server listens, as its own or as a connection's near end.
+ */
+const PORTS = { from: 10_000, to: 32_000 };
+// Somewhere of its own, for another run of this file at the same time.
+let nextPort = randomInt(PORTS.from, PORTS.to);
+
+/** A port nothing listens on, and never the same one twice. */
+async function freePort(): Promise<number> {
+  for (let tries = 0; tries < 100; tries++) {
+    const port = nextPort++;
+    if (nextPort === PORTS.to) nextPort = PORTS.from;
+    const server = net.createServer().listen(port, "127.0.0.1");
+    try {
+      await once(server, "listening");
+    } catch {
+      continue; // Something else's.
+    }
+    server.close();
+    await once(server, "close");
+    return port;
+  }
+  throw new Error("no free port");
+}
 
 const alive = (pid: number) => {
   try {
@@ -520,7 +550,7 @@ const alive = (pid: number) => {
   }
 };
 
-async function start(t: TestContext) {
+async function start(t: TestContext, more: NodeJS.ProcessEnv = {}) {
   const files = await releases(t);
   const { root } = files;
   const [ctl, po, stats, status] = [
@@ -542,12 +572,13 @@ async function start(t: TestContext) {
     LINK_SECRET: "secret",
     MAX_PER_IP: "4000",
     RELEASES_URL: "",
+    ...more,
   };
   const path = join(root, "current", "server.mjs");
   const pid = () => Number(readFileSync(join(root, "run", "server.pid"), "utf8"));
   // A connection of its own each time: a kept one would be the server before's.
-  const get = async (port: number, what: string) => {
-    const request = http.get(`http://127.0.0.1:${port}/${what}`, { agent: false });
+  const get = async (port: number, what: string, signal?: AbortSignal) => {
+    const request = http.get(`http://127.0.0.1:${port}/${what}`, { agent: false, signal });
     const [response] = (await once(request, "response")) as [http.IncomingMessage];
     return (await json(response)) as Record<string, unknown>;
   };
@@ -562,14 +593,28 @@ async function start(t: TestContext) {
     async run() {
       const first = spawn(process.execPath, [path], {
         env,
-        stdio: ["ignore", "ignore", "inherit"],
+        stdio: ["ignore", "ignore", "pipe"],
       });
-      await until("the server to start", () =>
-        get(stats, "stats").then(
+      let said = "";
+      first.stderr.on("data", (part: Buffer) => {
+        said += part;
+        process.stderr.write(part);
+      });
+      let ended: string | undefined;
+      // Whatever has the server's port may take a request and never answer it.
+      const asking = new AbortController();
+      // Not "exit": what it said last may come after that.
+      first.on("close", (code, signal) => {
+        ended = `${signal ?? code}`;
+        asking.abort();
+      });
+      await until("the server to start", () => {
+        if (ended !== undefined) throw new Error(`the server exited with ${ended}:\n${said}`);
+        return get(stats, "stats", asking.signal).then(
           () => true,
           () => false,
-        ),
-      );
+        );
+      });
       return first;
     },
     /** `systemctl reload`, asked by the release `by`: its exit code and what it said. */
@@ -690,7 +735,7 @@ test(
     assert.equal(refused, undefined);
     assert.equal(others.filter((s) => s.destroyed).length, 0);
     assert.equal(a.closed + b.closed, 0);
-    assert.deepEqual(await server.status(), { hunters: 2, village: 2, halls: [] });
+    assert.deepEqual(await server.status(), { hunters: 2, village: 2, halls: [], training: 0 });
 
     // One log, whole: each release's lines, and each player's one login.
     const log = (await server.records("log?days=2&format=json")) as unknown as { text: string }[];
@@ -705,6 +750,103 @@ test(
     b.ctl.destroy();
     await until("A to hear of B leaving", () => a.news === news + 5);
     for (const socket of [a.ctl, a.po, b.po, ...others]) socket.destroy();
+  },
+);
+
+test(
+  "linked servers are each handed over in the middle of a hunt, and no player hears of it",
+  { timeout: 60_000 },
+  async (t) => {
+    const peerPort = await freePort();
+    const linked = { PEER_SECRET: "shared", PEER_PORT: `${peerPort}` };
+    const home = await start(t, linked);
+    const edge = await start(t, {
+      ...linked,
+      SERVER_ID: "1",
+      PEERS: `0=127.0.0.1:${peerPort}`,
+      PEER_PORT: `${await freePort()}`,
+    });
+    for (const server of [home, edge]) {
+      for (const name of ["a1", "b2"]) server.add(name);
+      server.use("a1");
+      await server.run();
+    }
+    const [a, b] = [await player(home.ports, 1), await player(edge.ports, 2)];
+    const both = { hunters: 2, village: 2, halls: [], training: 0 };
+    for (const server of [home, edge])
+      await until("both to know both", async () => (await server.status()).hunters === 2);
+    assert.deepEqual([await home.status(), await edge.status()], [both, both]);
+
+    // A PTP connection between the two, as a party on a quest has: nothing in it may be lost.
+    const socket = async (port: number, first: Uint8Array) => {
+      const s = net.connect(port, "127.0.0.1");
+      s.on("error", () => {});
+      await once(s, "connect");
+      s.write(first);
+      return s;
+    };
+    const listener = await socket(edge.ports.po, init(1, 2, 5000));
+    const near = await socket(home.ports.po, init(2, 1, 5001, 2, 5000));
+    await once(listener, "data");
+    const far = await socket(edge.ports.po, init(3, 2, 5000, 1, 5001));
+    await once(near, "data");
+    let ptp = Buffer.alloc(0);
+    far.on("data", (part: Buffer) => (ptp = Buffer.concat([ptp, part])));
+
+    let count = 0;
+    let gap = 0;
+    let last = Date.now();
+    b.po.on("data", () => {
+      gap = Math.max(gap, Date.now() - last);
+      last = Date.now();
+    });
+    const sending = setInterval(() => {
+      const number = Buffer.alloc(4);
+      number.writeUInt32LE(++count);
+      near.write(number);
+      a.po.write(pdp(mac(2), 20100, number));
+    }, 5);
+    t.after(() => clearInterval(sending));
+    await until("datagrams across", () => b.got.length > 20);
+    const news = [a.news, b.news];
+    for (const server of [home, edge]) {
+      server.use("b2");
+      const before = b.got.length;
+      const reply = await server.reload();
+      assert.deepEqual([reply.code, reply.text.trim()], [0, "handed over"]);
+      await until("datagrams again", () => b.got.length > before + 100);
+      assert.deepEqual([await home.status(), await edge.status()], [both, both]);
+    }
+    // Each server's figures are at the other, as they were before and with its players' own.
+    type Client = { server?: number; heardAt?: number; bytesIn: number };
+    for (const [server, far] of [
+      [home, "020000000002"],
+      [edge, "020000000001"],
+    ] as const)
+      await until("the other server's figures", async () => {
+        const { clients } = (await server.stats()) as { clients: Record<string, Client> };
+        const c = clients[far]!;
+        return c.server !== undefined && Date.now() - (c.heardAt ?? 0) < 8000 && c.bytesIn > 0;
+      });
+    const kept = readFileSync(join(home.root, "state", "history-1.jsonl"), "utf8");
+    assert.ok(kept.split("\n").every((line) => !line || JSON.parse(line).ownHunters <= 1));
+
+    clearInterval(sending);
+    await until("all of the PTP connection's", () => ptp.length >= 10 + count * 4);
+    const numbers = Array.from({ length: count }, (_, k) => ptp.readUInt32LE(10 + k * 4));
+    assert.deepEqual(
+      numbers,
+      Array.from({ length: count }, (_, k) => k + 1),
+    );
+    assert.deepEqual([a.news, b.news], news);
+    assert.equal(a.closed + b.closed, 0);
+    t.diagnostic(`the longest pause was ${gap} ms`);
+    assert.ok(gap < 3000, `a pause of ${gap} ms`);
+
+    // And they are still linked: one leaving is news to the other.
+    b.ctl.destroy();
+    await until("A to hear of B leaving", () => a.news === news[0]! + 5);
+    for (const s of [a.ctl, a.po, b.po, listener, near, far]) s.destroy();
   },
 );
 

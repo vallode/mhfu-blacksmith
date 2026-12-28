@@ -48,6 +48,8 @@ const SYNC = {
   rf_hall_sync_lobby_draw: 0x089baf48,
   rf_hall_sync_net: 0x09a0b544,
   rf_hall_sync_queue: 0x09b23690,
+  rf_hall_sync_session: 0x09a1fe98,
+  rf_hall_sync_add: 0x0889c914,
 };
 const PLAYERS = 0x09a20000;
 const PAD_READ = 0x08868f50;
@@ -336,8 +338,11 @@ const packet = (id: number[], g: Buffer, magic = MAGIC) => {
   return out;
 };
 
-/** The hall online: the local hunter is player 1, with player 2; each a member of two lists. */
-function hall({ theirId = THEIR_ID } = {}) {
+/**
+ * The hall online: the local hunter is player 1, with player 2; each a member of two lists.
+ * The console has no MAC to give the first `noMac` times it's asked: its group isn't joined yet.
+ */
+function hall({ theirId = THEIR_ID, noMac = 0 } = {}) {
   const t = town({
     quest: true,
     externs: { ...EXTERNS, ...SYNC, rf_hall_quest_site: FIRST_CALL_SITE + 1 },
@@ -382,7 +387,11 @@ function hall({ theirId = THEIR_ID } = {}) {
   OWN_ID.forEach((v, k) => cpu.setU8(JOINED_WITH + 0x81 + k, v));
   cpu.write(JOINED_WITH + GEAR, OLD);
   const created: number[][] = [];
-  cpu.native.set(SYNC.rf_net_ether, () => (cpu.write(arg(0), Buffer.from(OWN_MAC)), 0));
+  cpu.native.set(SYNC.rf_net_ether, () => {
+    if (noMac-- > 0) return 0x80410180;
+    cpu.write(arg(0), Buffer.from(OWN_MAC));
+    return 0;
+  });
   cpu.native.set(SYNC.rf_net_pdp_create, () => {
     created.push([...cpu.bytes(arg(0), 6)], [arg(1), arg(2)]);
     return SOCKET;
@@ -844,9 +853,9 @@ test("hall sync: a quest's members the hall didn't draw, or drew as another hunt
     h.depart([
       { mac: THEIR_MAC, id: other, gear: NEW }, // rejoined as another hunter
       { mac: [0, 7, 7, 7, 7, 7], id: THEIR_ID, gear: NEW }, // not in the town
-      ME(NEW), // the own, which the save fills
+      ME(NEW), // the own: the save's
     ]),
-    [NEW, NEW, NEW],
+    [NEW, NEW, OLD],
   );
   assert.deepEqual(hall().depart([THEM(NEW)], 0), [NEW], "past the quest's count");
   // Their record is empty: nothing is known of them.
@@ -928,6 +937,50 @@ test("hall sync: a receive error closes the socket, opened again later", () => {
   assert.equal(h.created.length, 4);
 });
 
+test("hall sync: with no socket, the own change still reaches the own record and members", () => {
+  const h = hall();
+  h.cpu.native.set(SYNC.rf_net_pdp_create, () => 0x80410715); // the port is taken: it never opens
+  h.inbox.push(0x80410001);
+  h.frames(1);
+  assert.deepEqual(h.deleted, [SOCKET]);
+  h.cpu.write(CHARACTER_GEAR, NEW);
+  h.frames(40);
+  assert.deepEqual(h.gearAt(RECORD(1)), NEW);
+  assert.deepEqual([h.member(0x57c, 0), h.member(0x89c, 0)], [NEW, NEW]);
+  assert.deepEqual([h.member(0x57c, 1), h.gearAt(RECORD(2))], [OLD, OLD], "the other's are theirs");
+  assert.equal(h.sent.length, 0, "nothing to say it on");
+  h.cpu.native.set(SYNC.rf_net_pdp_create, () => SOCKET);
+  h.frames(30);
+  assert.ok(h.sent.length >= 5, "said once it opens");
+  assert.deepEqual(h.sent[0]!.data, packet(OWN_ID, NEW));
+});
+
+test("hall sync: the net up before its group is joined, the own members still take a change", () => {
+  const h = hall({ noMac: 10 });
+  h.cpu.write(CHARACTER_GEAR, NEW);
+  h.frames(1);
+  assert.deepEqual([h.member(0x57c, 0), h.member(0x89c, 0)], [NEW, NEW]);
+  assert.deepEqual(h.sent[0]?.data, packet(OWN_ID, NEW));
+});
+
+test("hall sync: a quest takes the own equipment from the save, whatever the member lists have", () => {
+  // The net was down from the change to the departure: nothing went into the lists.
+  const h = hall();
+  h.setLink(2, 4);
+  h.cpu.write(CHARACTER_GEAR, NEW);
+  h.frames(3);
+  assert.deepEqual(h.member(0x57c, 0), OLD);
+  assert.deepEqual(h.depart([THEM(OLD), ME(OLD)]), [OLD, NEW]);
+});
+
+test("hall sync: another hunter with the local MAC doesn't leave with the local equipment", () => {
+  const h = hall();
+  h.cpu.write(CHARACTER_GEAR, NEW);
+  h.frames(1);
+  const twin = { mac: OWN_MAC, id: THEIR_ID, gear: OLD };
+  assert.deepEqual(h.depart([twin, ME(OLD)]), [OLD, NEW]);
+});
+
 test("hall sync: with online play off, its externs are all 0 and the game isn't searched", () => {
   const off = hallSyncExterns({} as never, false);
   assert.equal(off.why, "online play is off");
@@ -939,12 +992,83 @@ test("hall sync: with online play off, its externs are all 0 and the game isn't 
   assert.match(hallEquipmentReport().notes[1]!, /reaches the hunter's quests/);
 });
 
+/** hall(), with the session's own members to fill and the game's add recorded. */
+function session() {
+  const h = hall();
+  const { cpu } = h;
+  const added: number[][] = [];
+  cpu.native.set(SYNC.rf_hall_sync_add, (c) => {
+    assert.equal(c.reg[4]! >>> 0, NET);
+    const member = c.reg[5]! >>> 0;
+    added.push([...cpu.bytes(member, 6)]);
+    cpu.write(MEMBER(0x57c, 2 + ((added.length - 1) % 2)), cpu.bytes(member, 0xc8));
+    return 0;
+  });
+  const has = (m: number, mac: number[], id = [7]) => {
+    cpu.write(SYNC.rf_hall_sync_session + m * 0xc8, Buffer.from(mac));
+    cpu.write(SYNC.rf_hall_sync_session + m * 0xc8 + 0x10 + 0x81, Buffer.from(id));
+  };
+  has(0, OWN_MAC);
+  has(1, THEIR_MAC);
+  return { ...h, added, has };
+}
+const LATE_MACS = [
+  [0, 7, 7, 7, 7, 7],
+  [0, 8, 8, 8, 8, 8],
+];
+
+test("hall list: hunters the session has had for two seconds are added, once", () => {
+  const h = session();
+  h.frames(200);
+  assert.deepEqual(h.added, [], "everyone's in the list");
+  LATE_MACS.forEach((mac, k) => h.has(2 + k, mac));
+  h.frames(59);
+  assert.deepEqual(h.added, []);
+  h.frames(1);
+  assert.deepEqual(h.added, LATE_MACS);
+  h.frames(200);
+  assert.equal(h.added.length, 2);
+});
+
+test("hall list: an arrival or a leave under way isn't a hunter left out", () => {
+  const h = session();
+  h.has(2, LATE_MACS[0]!);
+  h.frames(59);
+  h.has(2, [0, 0, 0, 0, 0, 0], [0]); // gone from the session too
+  h.frames(1);
+  h.has(2, LATE_MACS[0]!);
+  h.frames(59);
+  assert.deepEqual(h.added, [], "counted from the start again");
+});
+
+test("hall list: nobody is added while joining, without a record, out of the hall or offline", () => {
+  const h = session();
+  h.has(2, LATE_MACS[0]!, [0]); // no hunter ID yet
+  h.frames(100);
+  h.has(2, LATE_MACS[0]!);
+  h.cpu.setU32(NET + 0x12c0, 8); // joining
+  h.frames(100);
+  h.cpu.setU32(NET + 0x12c0, 0);
+  h.setUnit(1, QUEST_CLASS);
+  h.frames(100);
+  h.setUnit(1, LOBBY_CLASS);
+  h.setOnline(false);
+  h.frames(100);
+  h.setOnline(true);
+  h.cpu.setU32(SYNC.rf_hall_sync_net, 0);
+  h.frames(100);
+  assert.deepEqual(h.added, []);
+  h.cpu.setU32(SYNC.rf_hall_sync_net, NET);
+  h.frames(60);
+  assert.deepEqual(h.added, [LATE_MACS[0]]);
+});
+
 for (const name of ["EU", "US", "JP", "FUC"] as const) {
   const disc = realDisc(name);
   test(
     `${name}: with online play on, the hall sync's externs are found`,
     { skip: disc.skip },
-    async () => {
+    async (t) => {
       const source = openDisc(disc.path);
       const game = await loadGame(source, new PatchableImage(source).iso);
       const { externs, calls, why } = hallSyncExterns(game, true);
@@ -954,6 +1078,7 @@ for (const name of ["EU", "US", "JP", "FUC"] as const) {
       assert.equal(quest!.site, "rf_hall_quest_site");
       if (name === "EU") assert.deepEqual([quest!.call, quest!.target], [0x09a787a8, 0x09a79338]);
       for (const [k, v] of Object.entries(externs)) assert.notEqual(v, 0, k);
+      t.diagnostic(externs.rf_hall_sync_session!.toString(16));
       if (name === "EU") assert.deepEqual(externs, { ...SYNC, rf_net_online: 0xf7a57c });
     },
   );

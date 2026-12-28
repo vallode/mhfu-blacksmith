@@ -13,11 +13,11 @@ the response as the reply, so there's no gateway process to keep running.
 | `/quest name:`                 | The quest's goal, map, time, zenny, monsters with their HP there, main rewards, unlock                                                                                        |
 | `/settings string:`            | A RandomFU settings string's seed, preset and every option it changes                                                                                                         |
 | `/color color:`                | Gives your name a color, in place of the one it has, or takes it back                                                                                                         |
-| `/online`                      | How many hunters are on Whetstone's online server, in the village and each hall                                                                                               |
+| `/online`                      | How many hunters are on Whetstone's online server, in the village, each hall and the Training School                                                                          |
 | `/ping`                        | Your linked hunter's round trip to Whetstone's online server while it's online, as the server measures it on your PPSSPP's connection (only to you)                           |
 | `/liveroles show:`             | Turns your Online: In-game role on or off; with no choice, says whether it's on                                                                                               |
 | `/pings announcements: polls:` | Turns announcement and poll pings on or off; with neither, says which you get (only to you)                                                                                   |
-| `/mark [show:]`                | Your hunter marks, the icons your linked hunters show in the Online Gathering Hall; `show` picks which one, or none (only to you)                                             |
+| `/mark [show:]`                | Your hunter marks, the icons your linked hunters show in the Online Gathering Hall; `show` picks which one, or none (only to you); playtesters get Early Tester               |
 | `/leaderboard stat:`           | Linked hunters' top 10 by time online, in halls, hunts and more, over 7 days, 30 days or all time ([docs](../../docs/leaderboards.md))                                        |
 | `/stats [user:]`               | Your linked hunters' numbers (only to you), with a button to hide your name on leaderboards; someone else's unless they hid theirs                                            |
 | `/bug`                         | Opens a bug report form (Whetstone, randomfu, website or bot; sets the forum tag) and posts it to the bug channel and/or GitHub Issues                                        |
@@ -177,6 +177,19 @@ pnpx wrangler@4.152.0 secret put ADHOC_API_SECRET
 
 `LINK_LIMITER` allows each user 5 of these a minute.
 
+## Watching the ad hoc servers, and their backups
+
+With the `ALERT_WEBHOOK` secret (the Discord webhook the servers' own alerts go to),
+the cron asks each server in `ADHOC_WATCH` for its status every minute, and posts when one
+hasn't answered 3 checks in a row and when it's back (`src/watch.ts`). Once an hour it does the same for
+the home's backups, if the newest is over 3 hours old.
+
+The home sends those to `PUT /backup/<name>`, signed with `ADHOC_API_SECRET`, and they're
+kept in the R2 bucket `adhoc-backups`: every hour's for 2 days, then one a day for 30
+(`src/backups.ts`). The Worker never gives one out. The bucket has to exist, or the Worker
+doesn't deploy. Setup, and how to put a backup back, are in
+[When the ad hoc server breaks](../../docs/adhoc-recovery.md).
+
 ## Live roles
 
 The cron gives linked players roles (`src/live-roles.ts`), both optional:
@@ -204,9 +217,11 @@ account; unlinking the account's last hunter forgets it, and a relink keeps
 it.
 
 The cron doesn't watch the roles for changes made by hand: a moderator who
-takes one off isn't overruled until the player's state changes, and a player
-who leaves the server and comes back gets their roles back at their next
-change.
+takes one off isn't overruled until the player's state changes. Discord takes
+all roles off a player who leaves the server, so each run also looks up five of
+the accounts with roles, in turn: one who came back since is given their roles
+again, and one who's gone is tried again every hour. An account looked up for
+the first time without Linked Hunter is given it again too.
 
 To set them up:
 
@@ -216,8 +231,10 @@ To set them up:
    Copy Role ID).
 2. Move the bot's own role above all of them, and make sure it has Manage
    Roles (the same as for `/color`).
-3. Set the IDs in `wrangler.jsonc`'s `vars`, beside `LIVE_ROLES_GUILD_ID`
-   (the server's ID), or leave out a role you don't want. The bot token
+3. Set the IDs as secrets (`pnpx wrangler@4.152.0 secret put LINKED_ROLE_ID`),
+   with `LIVE_ROLES_GUILD_ID` (the server's ID), or leave out a role you don't
+   want. They're secrets on the live Worker, so don't put them in
+   `wrangler.jsonc`'s `vars` too: a deploy fails on a name that's both. The bot token
    (`DISCORD_BOT_TOKEN`) and `ADHOC_API_SECRET` must be set.
 4. Deploy, and register the commands again for `/liveroles`.
 

@@ -35,6 +35,8 @@ export const MANAGER = 0x09c10f20;
 /** The global holding the unit manager, its slot 1 (+0x10) the Comrade's unit, and a test unit. */
 export const UNITS = 0x08a70100;
 export const UNIT_MANAGER = 0x09c20000;
+/** The global holding the quest's cutscene object, 0 until a test sets one. */
+export const CUTSCENES = 0x08a70400;
 export const COMRADE_UNIT = 0x09c30000;
 /** The Comrade's despawn, `despawn(units)`, whose quest-end call comes through hook 8. */
 export const DESPAWN = 0x088dc8dc;
@@ -309,6 +311,7 @@ export function quest(
         pause ? PAUSE_SITES : null,
         pause && !pause.noSound ? PAUSE_SOUND : null,
       ),
+      rf_pact_cutscenes: encodeOptionalFn(CUTSCENES),
       rf_pact_online_state: encodeOnlineState({ net: 0x08a631a0, online: 0x100 }),
       ...(addedSetup && {
         rf_pact_added: addedSetup.data,
@@ -365,6 +368,13 @@ export function quest(
   // pouch-slots.c's live pouch, where a test links it: none until the test stubs it (the first quest settles before).
   const live = (externs as Record<string, number>).rf_pouch_live;
   if (live) cpu.native.set(live, () => 0);
+  // And what it says of the slots past 24: as they left, until a test says otherwise.
+  const { rf_pouch_unchanged: unchangedFn, rf_pouch_keep: keepFn } = externs as Record<
+    string,
+    number
+  >;
+  if (unchangedFn) cpu.native.set(unchangedFn, () => 1);
+  if (keepFn) cpu.native.set(keepFn, () => 0);
   cpu.native.set(GAUGES, () => 0);
   cpu.native.set(REWARD_ROLL, () => 0);
   // The game's pause: noPause(save, 0), pause(save) (the byte 1; online it leaves 0), unpause(save)
@@ -523,9 +533,10 @@ export function quest(
   // Full sharpness, white on the test curve; the weapon's kind (+0x4E9) is a gunner's until a test says.
   cpu.setU16(HUNTER + 0x60c, 300);
   cpu.setU16(HUNTER + 0x10f2, 300);
-  // The pouch, and the hunter's copy of it: 10 Potions (item 1).
+  // The pouch, the hunter's copy of it and the live one: 10 Potions (item 1).
   cpu.load(POUCH, [0x000a_0001]);
   cpu.load(HUNTER_POUCH, [0x000a_0001]);
+  cpu.load(LIVE_POUCH, [0x000a_0001]);
   cpu.load(RAPID_FIRE, RAPID_TABLE);
 
   /**
@@ -590,6 +601,7 @@ export function quest(
     cpu.setU32(MANAGER + 0x1220 + slot * 4, at);
     cpu.setU32(at + 4, 3);
     cpu.setU8(at + 0x1e8, LARGE);
+    cpu.setU8(at + 0x6db, 1); // this console runs it
     cpu.setU16(at + 0x2e4, hp);
     cpu.setU16(at + 0x41e, hp);
     const f = Buffer.alloc(4);

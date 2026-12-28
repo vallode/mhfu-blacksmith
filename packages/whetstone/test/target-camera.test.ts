@@ -45,11 +45,18 @@ const LEFT = BUTTON.left;
 const RATHALOS = 11;
 const VELOCIDROME = 23;
 const FRAME_US = 33333;
+/** Where the game's L turns to. */
+const BEHIND = 0x0800;
 const S4 = 20;
 
 /** The yaw that looks at a monster at (mx, mz) past the hunter at (hx, hz), as the game keeps it. */
 const yawTo = (hx: number, hz: number, mx: number, mz: number) =>
   ((Math.round((Math.atan2(hx - mx, hz - mz) * 65536) / (2 * Math.PI)) << 16) >> 16) & 0xffff;
+/** A place the camera looks at, past the hunter at 0, 0, from this yaw. */
+const at = (yaw: number) => {
+  const a = (yaw / 65536) * 2 * Math.PI;
+  return [-Math.sin(a) * 1000, -Math.cos(a) * 1000] as const;
+};
 const near = (got: number, want: number, message?: string) => {
   const d = (((got - want) << 16) >> 16) as number;
   assert.ok(Math.abs(d) <= 0x30, `${message ?? ""} ${got.toString(16)} vs ${want.toString(16)}`);
@@ -146,18 +153,36 @@ function camera(mode: number, o: { loaded?: boolean; captureCode?: boolean } = {
     cpu.call(hooks.stubs[1]!, [HUD]);
     return [...fills];
   };
-  /** Whatever the game set the yaw to turn to this frame, and the camera's buttons. */
+  /**
+   * The camera's buttons this frame, and what the game set the yaw to turn to: `game`, or as it was,
+   * but for L let go within 10 frames, which turns it behind the hunter (unless the D-pad turns it).
+   */
   const frame = (o: { game?: number; held?: number; pressed?: number } = {}) => {
     clock.now += FRAME_US;
-    cpu.setU16(FOLLOW + 0x80, o.game ?? cpu.u16(FOLLOW + 0x80));
-    cpu.setU16(FOLLOW + 0x84, (o.held ?? 0) | (o.pressed ?? 0));
+    const held = (o.held ?? 0) | (o.pressed ?? 0);
+    const letGo = down & ~held;
+    if (o.pressed! & L) lFrames = 0;
+    else if (held & L) lFrames++;
+    down = held;
+    cpu.setU32(HUNTER + 0x488, letGo);
+    cpu.setU32(HUNTER + 0x61c, lFrames);
+    const tapped = letGo & L && lFrames < 10 && !(held & (LEFT | RIGHT));
+    cpu.setU16(FOLLOW + 0x80, o.game ?? (tapped ? BEHIND : cpu.u16(FOLLOW + 0x80)));
+    cpu.setU16(FOLLOW + 0x84, held);
     cpu.setU16(FOLLOW + 0x86, o.pressed ?? 0);
     cpu.reg[S4] = FOLLOW;
     cpu.call(EASE - 8);
     return { to: cpu.u16(FOLLOW + 0x80), has: cpu.u16(FOLLOW + 0x82) };
   };
+  /** The camera at rest, at this yaw. */
+  const look = (yaw: number) => {
+    cpu.setU16(FOLLOW + 0x80, yaw & 0xffff);
+    cpu.setU16(FOLLOW + 0x82, yaw & 0xffff);
+  };
+  let down = 0;
+  let lFrames = 0;
   if (o.loaded !== false) g.init();
-  return { cpu, clock, frame, monster, place, monsters, joints, hud, record };
+  return { cpu, clock, frame, look, monster, place, monsters, joints, hud, record };
 }
 
 const f32 = (v: number) => {
@@ -188,9 +213,13 @@ test("Tap: L turns the camera to the large monster, behind the hunter, then lets
   c.monster(0, 600, 800);
   c.monster(1, -50, -900, VELOCIDROME); // small: never a target
   const want = yawTo(0, 0, 600, 800);
-  // L: the game asks for behind the hunter (0x8000 from its facing); the camera turns to the monster.
-  let got = c.frame({ game: 0x0000, pressed: L });
-  near(got.to, want);
+  c.look(0x3000);
+  let got = c.frame({ pressed: L });
+  assert.deepEqual(got, { to: 0x3000, has: 0x3000 }, "still while L is down");
+  got = c.frame({ held: L });
+  assert.deepEqual(got, { to: 0x3000, has: 0x3000 });
+  got = c.frame();
+  near(got.to, want, "as it's let go, when the game would turn behind the hunter");
   for (let k = 0; k < 40; k++) got = c.frame({ game: got.to });
   near(got.has, want, "faces the monster");
   // Let go: the game's own yaw again (D-pad turning, say).
@@ -201,16 +230,283 @@ test("Tap: L turns the camera to the large monster, behind the hunter, then lets
 test("Tap: the camera follows the monster while it turns; L twice is the game's L", () => {
   const c = camera(1);
   const m = c.monster(0, 0, 1000);
-  let got = c.frame({ game: 0, pressed: L });
+  c.frame({ pressed: L });
+  let got = c.frame();
   near(got.to, yawTo(0, 0, 0, 1000));
   c.place(m, 1000, 0);
   got = c.frame({ game: 0 });
   near(got.to, yawTo(0, 0, 1000, 0), "where it is now");
-  got = c.frame({ game: 0x4444, pressed: L });
-  assert.equal(got.to, 0x4444, "a second L soon after: the game's");
+  c.frame({ pressed: L });
+  assert.equal(c.frame().to, BEHIND, "a second L soon after: the game's");
   c.clock.now += 1_000_000;
-  got = c.frame({ game: 0x4444, pressed: L });
+  c.frame({ pressed: L });
+  got = c.frame();
   near(got.to, yawTo(0, 0, 1000, 0), "an L later: the monster again");
+});
+
+/** Holds L for `frames` from yaw 0x3000, the monster moving; the camera must not turn. */
+function holdStill(c: ReturnType<typeof camera>, m: number, frames: number) {
+  c.look(0x3000);
+  let got = c.frame({ pressed: L });
+  for (let k = 0; k < frames; k++) {
+    c.place(m, k * 50, 1000);
+    got = c.frame({ held: L });
+    assert.deepEqual(got, { to: 0x3000, has: 0x3000 }, `frame ${k}`);
+  }
+}
+
+test("Tap: L held neither turns to the monster nor follows it, nor does letting go", () => {
+  const c = camera(1);
+  const m = c.monster(0, 0, 1000);
+  holdStill(c, m, 120);
+  for (let k = 0; k < 5; k++) assert.equal(c.frame().to, 0x3000, "let go");
+  assert.deepEqual(c.hud(), [], "never marked");
+  // The D-pad with L held is still the next monster.
+  c.monster(1, 1000, 0);
+  holdStill(c, m, 20);
+  c.place(m, 0, 1000);
+  const { to } = c.frame({ held: L, pressed: RIGHT });
+  assert.ok(to !== 0x3000, "turned to one");
+});
+
+test("Tap: L held stops the turn an earlier tap began", () => {
+  const c = camera(1);
+  const m = c.monster(0, 0, 1000);
+  c.frame({ pressed: L });
+  const { to } = c.frame();
+  near(to, yawTo(0, 0, 0, 1000));
+  c.clock.now += 500_000;
+  c.frame({ pressed: L });
+  for (let k = 0; k < 60; k++) {
+    c.place(m, k * 50, 1000);
+    assert.equal(c.frame({ held: L }).to, to, "not after it as it moves");
+  }
+});
+
+for (const [name, button, weapon = 0] of [
+  ["□", BUTTON.square],
+  ["○", BUTTON.circle],
+  ["START", BUTTON.start],
+  ["SELECT", BUTTON.select],
+  ["△ with a heavy bowgun", BUTTON.triangle, 1],
+  ["× with a light bowgun", BUTTON.cross, 5],
+  ["△ with a bow", BUTTON.triangle, 10],
+] as [string, number, number?][]) {
+  test(`Tap: L with ${name} isn't a tap: the camera stays`, () => {
+    for (const together of [false, true]) {
+      const c = camera(1);
+      c.cpu.setU8(HUNTER + 0x1e8, weapon);
+      c.monster(0, 0, 1000);
+      c.look(0x3000);
+      if (!together) c.frame({ pressed: L });
+      const got = c.frame({ held: L, pressed: button | (together ? L : 0) });
+      assert.equal(got.to, 0x3000);
+      assert.equal(c.frame().to, 0x3000, "let go at once");
+    }
+  });
+}
+
+test("Tap: the monster gone before L is let go, L is the game's", () => {
+  const c = camera(1);
+  const m = c.monster(0, 0, 1000);
+  c.look(0x3000);
+  c.frame({ pressed: L });
+  c.cpu.setU8(m + 4, 0);
+  assert.equal(c.frame().to, BEHIND);
+});
+
+test("Tap: the game's 10 frames tell a tap from L held", () => {
+  for (const [frames, tap] of [
+    [9, true],
+    [10, false],
+  ] as const) {
+    const c = camera(1);
+    c.monster(0, 0, 1000);
+    c.look(0x3000);
+    c.frame({ pressed: L });
+    for (let k = 0; k < frames; k++) c.frame({ held: L });
+    near(c.frame().to, tap ? yawTo(0, 0, 0, 1000) : 0x3000, `${frames}`);
+  }
+});
+
+test("Tap: L held and the D-pad: the monster tapped before, but not the one in front", () => {
+  const c = camera(1);
+  const south = yawTo(0, 0, 0, 1000);
+  c.monster(0, 0, 1000);
+  c.frame({ pressed: L });
+  for (let k = 0; k < 40; k++) c.frame();
+  // The player turns away, then asks for it again.
+  c.look(0x3000);
+  c.clock.now += 1_000_000;
+  c.frame({ pressed: L });
+  near(c.frame({ held: L, pressed: RIGHT }).to, south, "the only one there is");
+  // In front of the camera, just to the right of its middle: the next is the other one.
+  for (const off of [-0x100, 0x100]) {
+    const d = camera(1);
+    d.monster(0, 0, 1000);
+    d.monster(1, 1000, 0);
+    d.look((south + off) & 0xffff);
+    d.frame({ pressed: L });
+    near(d.frame({ held: L, pressed: RIGHT }).to, yawTo(0, 0, 1000, 0));
+  }
+});
+
+test("Tap: a Blademaster's △ or ×, or a button as L comes up, is still a tap", () => {
+  for (const button of [BUTTON.triangle, BUTTON.cross]) {
+    const c = camera(1);
+    c.monster(0, 0, 1000);
+    c.frame({ game: 0, pressed: L });
+    c.frame({ held: L, pressed: button });
+    near(c.frame().to, yawTo(0, 0, 0, 1000));
+  }
+  const c = camera(1);
+  c.monster(0, 0, 1000);
+  c.frame({ game: 0, pressed: L });
+  near(c.frame({ pressed: BUTTON.square }).to, yawTo(0, 0, 0, 1000));
+});
+
+test("Tap: L while the D-pad turns the camera, or the D-pad as L comes up: the player's turn", () => {
+  // The game's L does nothing while the D-pad turns (seen on EU).
+  const c = camera(1);
+  c.monster(0, 0, 1000);
+  assert.equal(c.frame({ game: 0x3400, held: RIGHT, pressed: L }).to, 0x3400);
+  assert.equal(c.frame({ game: 0x3800, held: L | RIGHT }).to, 0x3800);
+  assert.equal(c.frame({ held: L }).to, 0x3800);
+  assert.equal(c.frame().to, 0x3800, "nor behind the hunter, L let go last");
+  const d = camera(1);
+  d.monster(0, 0, 1000);
+  d.frame({ game: 0, pressed: L });
+  assert.equal(d.frame({ game: 0x3400, pressed: RIGHT }).to, 0x3400);
+  assert.equal(d.frame({ game: 0x3800, held: RIGHT }).to, 0x3800);
+});
+
+test("Tap: the D-pad held on after choosing a monster doesn't turn the camera past it", () => {
+  const c = camera(1);
+  c.monster(0, 1000, 0);
+  const there = yawTo(0, 0, 1000, 0);
+  c.frame({ game: 0, pressed: L });
+  c.frame({ held: L, pressed: RIGHT });
+  for (let k = 0; k < 40; k++) near(c.frame({ game: 0x1111, held: L | RIGHT }).to, there);
+  c.frame({ held: RIGHT });
+  assert.equal(c.frame({ game: 0x1111, held: RIGHT }).to, 0x1111, "L let go: the player's turn");
+});
+
+test("Tap: L and the D-pad again, before the camera gets there, goes on from the one chosen", () => {
+  const c = camera(1);
+  c.monster(0, ...at(0x8000));
+  c.monster(1, ...at(0xe000));
+  c.monster(2, ...at(0x2000));
+  c.look(0x8000);
+  c.frame({ pressed: L });
+  near(c.frame({ held: L, pressed: RIGHT }).to, 0x2000);
+  for (let k = 0; k < 3; k++) c.frame();
+  c.frame({ pressed: L });
+  near(c.frame({ held: L, pressed: RIGHT }).to, 0xe000);
+});
+
+test("Tap: the monster gone as L comes up, then L and the D-pad: nothing to turn to", () => {
+  const c = camera(1);
+  const m = c.monster(0, 0, 1000);
+  c.look(0x3000);
+  c.frame({ pressed: L });
+  c.cpu.setU8(m + 4, 0);
+  c.frame();
+  c.frame({ game: 0x3000, pressed: L });
+  assert.equal(c.frame({ game: 0x3400, held: L, pressed: RIGHT }).to, 0x3400);
+});
+
+test("Tap: after L twice, L held and the D-pad go on from where the camera is", () => {
+  const c = camera(1);
+  c.monster(0, ...at(0x4000));
+  c.monster(1, ...at(0xf000));
+  c.monster(2, ...at(0x2000));
+  c.look(0x4000);
+  c.frame({ pressed: L });
+  c.frame();
+  c.frame({ pressed: L });
+  c.look(0); // behind the hunter by now
+  near(c.frame({ held: L, pressed: RIGHT }).to, 0xf000);
+});
+
+test("Tap: a monster on top of the hunter as L comes up doesn't turn the camera", () => {
+  const c = camera(1);
+  const m = c.monster(0, 0, 45);
+  c.look(0x3000);
+  c.frame({ pressed: L });
+  c.place(m, 0, 30);
+  assert.equal(c.frame().to, 0x3000);
+});
+
+test("Tap: L and the D-pad on one frame choose a monster too", () => {
+  const c = camera(1);
+  c.look(0x3000);
+  c.monster(0, 0, 1000);
+  near(c.frame({ game: 0x3400, pressed: L | RIGHT }).to, yawTo(0, 0, 0, 1000));
+});
+
+test("Tap: L let go at once after choosing the monster in front doesn't turn behind the hunter", () => {
+  const c = camera(1);
+  c.monster(0, 0, 1000);
+  c.look(yawTo(0, 0, 0, 1000));
+  c.frame({ pressed: L });
+  c.frame({ held: L, pressed: RIGHT });
+  c.frame({ held: L });
+  near(c.frame().to, yawTo(0, 0, 0, 1000));
+});
+
+test("L held and the D-pad finds the only monster, in front of the camera already", () => {
+  for (const mode of [1, 2]) {
+    const c = camera(mode);
+    const m = c.monster(0, 0, 1000);
+    c.cpu.setU8(m + 4, 0);
+    c.look(yawTo(0, 0, 0, 1000) + 0x600);
+    c.frame({ pressed: L });
+    c.cpu.setU8(m + 4, 3);
+    near(c.frame({ held: L, pressed: RIGHT }).to, yawTo(0, 0, 0, 1000));
+  }
+});
+
+test("Tap: L held through an interruption: the camera is the game's after it", () => {
+  const c = camera(1);
+  c.monster(0, 0, 1000);
+  c.look(0x3000);
+  c.frame({ pressed: L });
+  c.cpu.setU32(RENDERER + 0xa84, 0);
+  c.frame({ game: 0x9000, held: L });
+  c.cpu.setU32(RENDERER + 0xa84, HUNTER);
+  assert.equal(c.frame({ held: L }).to, 0x9000);
+  assert.equal(c.frame().to, BEHIND);
+});
+
+test("Tap: a second L soon after is no tap either with □, but is the game's alone", () => {
+  for (const [pressed, want] of [
+    [BUTTON.square, null],
+    [0, BEHIND],
+  ] as const) {
+    const c = camera(1);
+    c.monster(0, 0, 1000);
+    c.look(0x3000);
+    c.frame({ pressed: L });
+    c.frame();
+    const { to } = c.frame({ pressed: L });
+    c.frame({ held: L, pressed });
+    assert.equal(c.frame().to, want ?? to);
+  }
+});
+
+test("Tap: with no large monster, L brushing the D-pad is still the game's", () => {
+  const c = camera(1);
+  c.look(0x3000);
+  c.frame({ pressed: L });
+  c.frame({ held: L, pressed: RIGHT });
+  c.frame({ held: L });
+  assert.equal(c.frame().to, BEHIND);
+});
+
+test("Tap: with no large monster, L is the game's", () => {
+  const c = camera(1);
+  c.frame({ pressed: L });
+  assert.equal(c.frame().to, BEHIND);
 });
 
 test("with no large monster in the area, L is the game's", () => {
@@ -226,7 +522,7 @@ test("with no large monster in the area, L is the game's", () => {
 test("the target is the monster nearest the middle; L and D-pad right or left goes to the next", () => {
   const c = camera(2);
   // The camera looks down -z (its yaw 0: the eye at +z): ahead is -z.
-  c.cpu.setU16(FOLLOW + 0x82, 0);
+  c.look(0);
   c.monster(0, 0, -1000); // ahead
   c.monster(3, 1000, 0); // to one side
   c.monster(5, -1000, 0); // to the other
@@ -476,12 +772,29 @@ const CAPTURE: Record<Region, [number, number]> = {
 };
 for (const [region, want] of Object.entries(CAPTURE) as [Region, [number, number]][]) {
   const disc = realDisc(region);
-  test(`${region}: the capture code is found`, { skip: disc.skip }, async () => {
-    const source = openDisc(disc.path);
-    const game = await loadGame(source, new PatchableImage(source).iso);
-    const { ovl } = game.gameTask;
-    const found = prepareTargetCamera(game.eboot!, ovl.reader.buf, ovl, defaultWhetstoneSettings());
-    assert.ok(typeof found !== "string", String(found));
-    assert.deepEqual([found.externs.rf_quest, found.externs.rf_spawn_record], want);
-  });
+  test(
+    `${region}: the capture code and the game's tap of L are found`,
+    { skip: disc.skip },
+    async () => {
+      const source = openDisc(disc.path);
+      const game = await loadGame(source, new PatchableImage(source).iso);
+      const { ovl } = game.gameTask;
+      const found = prepareTargetCamera(
+        game.eboot!,
+        ovl.reader.buf,
+        ovl,
+        defaultWhetstoneSettings(),
+      );
+      assert.ok(typeof found !== "string", String(found));
+      assert.deepEqual([found.externs.rf_quest, found.externs.rf_spawn_record], want);
+      // lw v0, 0x61c(s0); slti at, v0, 10; beqzl; move; lw v0, 0x488(s0); andi v0, v0, 0x100
+      const tap = Buffer.alloc(8);
+      [0x8e02061c, 0x2841000a].forEach((w, k) => tap.writeUInt32LE(w, k * 4));
+      const at = ovl.reader.buf.indexOf(tap);
+      assert.ok(
+        at > 0 && ovl.reader.buf.readUInt32LE(at + 16) === 0x8e020488,
+        "the game's tap of L",
+      );
+    },
+  );
 }

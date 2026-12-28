@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ALIVE_PACKET, Hub, type Link, withoutDatagrams } from "../src/hub.js";
+import {
+  ALIVE_PACKET,
+  Hub,
+  type Link,
+  withoutDatagrams,
+  LOGIN_LIMIT_MS,
+  SCANS_PER_SECOND,
+} from "../src/hub.js";
 import {
   ghostPacket,
   identityPacket,
@@ -186,6 +193,49 @@ test("a Whetstone disc's scan ends with the beacon, and nobody can join it", () 
   assert.equal(ctl.closedWith, "the beacon isn't a group");
 });
 
+test("a Whetstone disc's scan lists the village's group once, with nobody in it too, and joining makes it", () => {
+  const hub = new Hub({ flushMs: 0 });
+  /** What a scan lists: each group's name, and its BSSID. */
+  const scan = (link: FakeLink) => {
+    link.take();
+    hub.data(link, Uint8Array.of(OPCODE_SCAN));
+    const got = link.take();
+    const listed: [string, Uint8Array][] = [];
+    for (let at = 0; got[at] === OPCODE_SCAN; at += 15)
+      listed.push([
+        new TextDecoder().decode(got.subarray(at + 1, at + 9)).replace(/\0+$/, ""),
+        got.slice(at + 9, at + 15),
+      ]);
+    return listed;
+  };
+  const names = (link: FakeLink) => scan(link).map(([name]) => name);
+  const ctl = new FakeLink();
+  hub.open("ctl", ctl);
+  hub.data(ctl, login(mac(9), "Scanner", "WHST00002"));
+  const village = scan(ctl).filter(([name]) => name === "POKKE");
+  assert.equal(village.length, 1);
+  assert.equal(hub.stats().groups.length, 0, "listed, not made");
+
+  // Someone in it: still once, and the same group.
+  const other = player(hub, 1, "POKKE", 20100, "WHST00002");
+  assert.deepEqual(
+    scan(ctl).filter(([name]) => name === "POKKE"),
+    village,
+  );
+  // Its last hunter leaves between the scan and the join: a rescan lists it still, and the join makes it.
+  hub.data(other.ctl, Uint8Array.of(OPCODE_DISCONNECT));
+  assert.equal(names(ctl).filter((name) => name === "POKKE").length, 1);
+  hub.data(ctl, connect("POKKE"));
+  assert.equal(ctl.closedWith, undefined);
+  assert.deepEqual(ctl.take().slice(-6), village[0]![1], "the BSSID the scan gave");
+
+  // Another game's scan has no village.
+  const stock = new FakeLink();
+  hub.open("ctl", stock);
+  hub.data(stock, login(mac(8), "Stock", "ULES01213"));
+  assert.deepEqual(names(stock), []);
+});
+
 test("a group of the same name in another game is another group", () => {
   const hub = new Hub({ flushMs: 0 });
   const a = player(hub, 1, "HALL01");
@@ -222,32 +272,153 @@ test("a datagram split across messages still arrives whole, and unicast reaches 
   assert.deepEqual(datagrams(b.po.take()), [[1, 20100, Uint8Array.of(9, 8, 7, 6)]]);
 });
 
-test("batching sends what a connection gets in a flush as one message", () => {
+/** Two players in a group, all they were sent on the way taken, with a clock and timers by hand. */
+async function batched(flushMs: number) {
+  let now = 1000;
   const timers: (() => void)[] = [];
-  const hub = new Hub({ flushMs: 16, setTimer: (fn) => timers.push(fn), clearTimer: () => {} });
+  const waits: number[] = [];
+  const setTimer = (fn: () => void, ms: number) => {
+    waits.push(ms);
+    return timers.push(fn);
+  };
+  const hub = new Hub({ flushMs, now: () => now, setTimer, clearTimer: () => {} });
   const a = player(hub, 1);
   const b = player(hub, 2);
-  timers.splice(0).forEach((fn) => fn());
+  await Promise.resolve();
+  const fire = () => timers.splice(0).forEach((fn) => fn());
+  fire();
   b.po.take();
-  for (let k = 0; k < 3; k++) hub.data(a.po, pdp(BROADCAST, 20100, Uint8Array.of(k)));
-  assert.equal(b.po.got.length, 0);
-  timers.splice(0).forEach((fn) => fn());
+  const send = (...ks: number[]) =>
+    hub.data(a.po, Buffer.concat(ks.map((k) => pdp(mac(2), 20100, Uint8Array.of(k)))));
+  return { hub, a, b, waits, send, fire, timers, move: (ms: number) => (now += ms) };
+}
+
+test("batching: a quiet connection gets a read's datagrams at once, in one message, with no timer", async () => {
+  const { b, send, timers, move } = await batched(10);
+  move(10);
+  send(1, 2);
+  assert.equal(b.po.got.length, 0, "not before the read is through");
+  await Promise.resolve();
   assert.equal(b.po.got.length, 1);
-  assert.equal(datagrams(b.po.take()).length, 3);
+  assert.equal(datagrams(b.po.take()).length, 2);
+  assert.equal(timers.length, 0);
 });
 
-test("a flush bigger than the output buffer arrives whole and in order", () => {
-  const timers: (() => void)[] = [];
-  const hub = new Hub({ flushMs: 10, setTimer: (fn) => timers.push(fn), clearTimer: () => {} });
-  const a = player(hub, 1);
-  const b = player(hub, 2);
-  timers.splice(0).forEach((fn) => fn());
+test("batching: what follows within flushMs waits and goes together, then it's quiet again", async () => {
+  const { b, send, fire, timers, waits, move } = await batched(10);
+  move(10);
+  send(1);
+  await Promise.resolve();
   b.po.take();
+  move(9);
+  send(2);
+  send(3);
+  await Promise.resolve();
+  assert.equal(b.po.got.length, 0);
+  assert.equal(timers.length, 1);
+  assert.equal(waits.at(-1), 1, "what's left of the 10 ms since the last write");
+  fire();
+  assert.equal(b.po.got.length, 1);
+  assert.deepEqual(
+    datagrams(b.po.take()).map(([, , p]) => p[0]),
+    [2, 3],
+  );
+  // Counted from that write.
+  move(9);
+  send(4);
+  await Promise.resolve();
+  assert.equal(b.po.got.length, 0);
+  fire();
+  b.po.take();
+  move(10);
+  send(5);
+  await Promise.resolve();
+  assert.equal(b.po.got.length, 1);
+});
+
+test("batching: a timer that's late doesn't hold up or repeat what goes at once", async () => {
+  const { b, send, fire, move } = await batched(10);
+  move(10);
+  send(1);
+  await Promise.resolve();
+  b.po.take();
+  move(1);
+  send(2);
+  move(20);
+  send(3);
+  await Promise.resolve();
+  assert.deepEqual(
+    datagrams(b.po.take()).map(([, , p]) => p[0]),
+    [2, 3],
+  );
+  fire();
+  assert.equal(b.po.got.length, 0);
+});
+
+for (const how of ["at once", "by the timer"])
+  test(`batching: one connection's failure while sending ${how} doesn't keep the others' from them`, async () => {
+    const { hub, a, b, move, fire } = await batched(10);
+    const c = player(hub, 3);
+    const all = (k: number) => hub.data(a.po, pdp(BROADCAST, 20100, Uint8Array.of(k)));
+    await Promise.resolve();
+    fire();
+    move(10);
+    if (how === "by the timer") {
+      all(1);
+      await Promise.resolve();
+      move(1);
+    }
+    b.po.take();
+    c.po.take();
+    const fails = () => {
+      throw new Error("broken");
+    };
+    // Sending to b fails, and then dropping it does.
+    b.po.send = fails;
+    (hub as unknown as { reoffset: () => void }).reoffset = fails;
+    all(2);
+    await Promise.resolve();
+    fire();
+    assert.deepEqual(
+      datagrams(c.po.take()).map(([, , p]) => p[0]),
+      [2],
+    );
+  });
+
+test("batching: a clock set back doesn't make a connection wait", async () => {
+  const { b, send, move } = await batched(10);
+  move(-5000);
+  send(1);
+  await Promise.resolve();
+  assert.equal(b.po.got.length, 1);
+});
+
+test("batching: what would go at once goes before a handover, and nothing to one closed meanwhile", async () => {
+  const first = await batched(10);
+  first.move(10);
+  first.send(1);
+  first.hub.handOver();
+  assert.equal(first.b.po.got.length, 1);
+  await Promise.resolve();
+  assert.equal(first.b.po.got.length, 1, "once");
+
+  const second = await batched(10);
+  second.move(10);
+  second.send(1);
+  second.hub.closed(second.b.po, "closed by the player");
+  const { length } = second.b.po.got;
+  await Promise.resolve();
+  assert.equal(second.b.po.got.length, length);
+});
+
+test("a flush bigger than the output buffer arrives whole and in order", async () => {
+  const { a, hub, b, move } = await batched(10);
+  move(10);
   // 300 datagrams of 200 bytes in one read, past the first buffer's size.
   const parts = [];
   for (let k = 0; k < 300; k++) parts.push(pdp(mac(2), 20100, new Uint8Array(200).fill(k & 0xff)));
   hub.data(a.po, Buffer.concat(parts));
-  timers.splice(0).forEach((fn) => fn());
+  await Promise.resolve();
   assert.equal(b.po.got.length, 1);
   const got = datagrams(b.po.take());
   assert.equal(got.length, 300);
@@ -760,6 +931,31 @@ test("a shared MAC handed back leaves the other player's relay sockets behind", 
   assert.equal(a.closedWith, undefined);
 });
 
+test("on a shared MAC, each player's packets name only their own login", () => {
+  const hub = new Hub({ flushMs: 0 });
+  const client = () => hub.stats().clients["020000000001"]!;
+  const says = (link: FakeLink, name: string) =>
+    hub.data(link, pdp(HUB_MAC, 20100, identityPacket(name)));
+  from(hub, "ctl", "10.0.0.1", login(mac(1), "A"));
+  const a = from(hub, "po", "10.0.0.1", init(INIT_PDP, mac(1), 20100));
+  says(a, "Ann");
+  assert.equal(client().character, "Ann");
+  const b = from(hub, "ctl", "10.0.0.2", login(mac(1), "B"));
+  says(a, "Ann");
+  assert.equal(client().name, "B");
+  assert.equal(client().character, undefined);
+  // From B's address, or one no login has (a carrier's): B's.
+  says(from(hub, "po", "10.0.0.2", init(INIT_PDP, mac(1), 20101)), "Bo");
+  assert.equal(client().character, "Bo");
+  says(from(hub, "po", "10.0.0.3", init(INIT_PDP, mac(1), 20102)), "Bob");
+  assert.equal(client().character, "Bob");
+  // B gone, A has the MAC back, and its packets count again.
+  hub.closed(b);
+  says(a, "Anna");
+  assert.equal(client().name, "A");
+  assert.equal(client().character, "Anna");
+});
+
 test("relay sockets that may be the ended login's, from the same address, go once silent 3 minutes", () => {
   let now = 0;
   const hub = new Hub({ flushMs: 0, now: () => now });
@@ -897,7 +1093,7 @@ test("a socket that replaces one of the player's own needs no room at the cap", 
   assert.equal(listener.closedWith, "too many sockets for one player"); // a new one still needs room
 });
 
-test("counts: the village and each hall, by number, across disc versions", () => {
+test("counts: the village, each hall by number and the Training School, across disc versions", () => {
   const hub = new Hub({ flushMs: 0 });
   player(hub, 1);
   player(hub, 2, "MHP2Q000");
@@ -905,13 +1101,17 @@ test("counts: the village and each hall, by number, across disc versions", () =>
   player(hub, 4, "MHP2Q002", 20100, "WHST00001");
   player(hub, 5, "ELSEWHER");
   player(hub, 6, "MHP2Q024"); // past the last hall
+  player(hub, 7, "MHP2A000");
+  player(hub, 8, "MHP2A023", 20100, "WHST00001");
+  player(hub, 9, "MHP2A024"); // past the last training room
   assert.deepEqual(hub.counts(), {
-    hunters: 6,
+    hunters: 9,
     village: 1,
     halls: [
       { hall: 1, hunters: 2 },
       { hall: 3, hunters: 1 },
     ],
+    training: 2,
   });
 });
 
@@ -975,6 +1175,28 @@ test("the hub is announced in POKKE, first, to the first joiner and later ones, 
   assert.deepEqual(connects(other.ctl.take()), ["hub", 0xd8]);
   const near = player(hub, 6, "POKKEX");
   assert.deepEqual(connects(near.ctl.take()), []);
+});
+
+test("a disc that sends to the hub isn't told who was in the village first, only who comes after", () => {
+  const hub = new Hub({ flushMs: 0 });
+  const [v1, v2] = ["WHST00001", "WHST00002"];
+  const a = player(hub, 1, "POKKE", 20100, v2);
+  const b = player(hub, 2, "POKKE", 20100, v2);
+  assert.deepEqual(connects(b.ctl.take()), ["hub", 0xd8]);
+  assert.deepEqual(connects(a.ctl.take()), ["hub", 0xd8, 2]);
+  // What each sends to the hub still reaches the other.
+  hub.data(a.po, pdp(HUB_MAC, 20100, Uint8Array.of(1)));
+  hub.data(b.po, pdp(HUB_MAC, 20100, Uint8Array.of(2)));
+  assert.deepEqual(datagrams(b.po.take()), [[1, 20100, Uint8Array.of(1)]]);
+  assert.deepEqual(datagrams(a.po.take()), [[2, 20100, Uint8Array.of(2)]]);
+  // An older disc sends to each peer, so it's told of them all.
+  const old = player(hub, 3, "POKKE", 20100, v1);
+  assert.deepEqual(connects(old.ctl.take()), ["hub", 1, 2, 0xd8]);
+  assert.deepEqual(connects(b.ctl.take()), [3]);
+  // In a hall the game itself needs its peers.
+  player(hub, 4, "MHP2Q000", 20100, v2);
+  const d = player(hub, 5, "MHP2Q000", 20100, v2);
+  assert.deepEqual(connects(d.ctl.take()), [4, 0xd8]);
 });
 
 test("nobody can log in as the hub, and a PTP connect to it fails at once", () => {
@@ -1680,6 +1902,45 @@ test("log: a logout says its group, relay sockets, hunter and the reason given",
   );
 });
 
+test("log: a logout says how long nothing had been heard, unless that's its reason", () => {
+  const ends = (heard: { ctl?: number; po?: number }, reason: string) => {
+    const lines: string[] = [];
+    let now = 0;
+    const hub = new Hub({ flushMs: 0, now: () => now, log: (l) => lines.push(l) });
+    const p = player(hub, 1, "HALL01");
+    for (const [link, at] of [[p.ctl, heard.ctl] as const, [p.po, heard.po] as const])
+      if (at !== undefined) {
+        now = at;
+        hub.data(link, link === p.ctl ? Uint8Array.of(OPCODE_PING) : new Uint8Array(0));
+      }
+    now = 60_000;
+    hub.closed(p.ctl, reason);
+    return /after 60 s: (.*?);/.exec(lines.find((l) => l.startsWith("logout"))!)![1];
+  };
+  assert.equal(ends({}, "reset"), "reset (nothing heard for 60 s)");
+  assert.equal(ends({ ctl: 40_000 }, "reset"), "reset (nothing heard for 20 s)");
+  assert.equal(ends({ ctl: 40_000, po: 50_000 }, "reset"), "reset (nothing heard for 10 s)");
+  assert.equal(ends({ ctl: 55_000 }, "reset"), "reset (nothing heard for 5 s)");
+  assert.equal(ends({ ctl: 55_001 }, "reset"), "reset");
+  assert.equal(ends({}, "silent for 60 s"), "silent for 60 s");
+});
+
+test("log: a relay socket opened since a player was last heard isn't them heard", () => {
+  const lines: string[] = [];
+  let now = 0;
+  const hub = new Hub({ flushMs: 0, now: () => now, log: (l) => lines.push(l) });
+  const p = player(hub, 1, "HALL01");
+  now = 50_000;
+  const po = new FakeLink();
+  hub.open("po", po);
+  hub.data(po, init(INIT_PDP, mac(1), 20101));
+  hub.closed(p.ctl, "logged in again");
+  assert.match(
+    lines.find((l) => l.startsWith("logout"))!,
+    /logged in again \(nothing heard for 50 s\)/,
+  );
+});
+
 test("log: a hub with no log runs every logged path all the same", () => {
   const hub = new Hub({ flushMs: 0, limits: { conns: 3, perIp: 100, perMac: 20 } });
   const p = player(hub, 1);
@@ -2014,6 +2275,30 @@ test("stats: two open logins on one MAC show as two, the newest's name and place
   assert.equal(one.group, "POKKE");
 });
 
+test("stats: the hunter's name, from village packets, and again after a new login", () => {
+  const hub = new Hub({ flushMs: 0 });
+  const a = player(hub, 1);
+  const character = () => hub.stats().clients["020000000001"]!.character;
+  assert.equal(character(), undefined);
+  hub.data(a.po, pdp(HUB_MAC, 20100, identityPacket("Ellis")));
+  assert.equal(character(), "Ellis");
+  // No name in it, or none at all: the last stands.
+  hub.data(a.po, pdp(HUB_MAC, 20100, identityPacket("")));
+  hub.data(a.po, pdp(HUB_MAC, 20100, statePacket(1, 0x8b, 1, 0, 0)));
+  assert.equal(character(), "Ellis");
+  // The same socket says the same name after a new login.
+  hub.data(a.po, pdp(HUB_MAC, 20100, identityPacket("Ellis")));
+  const ctl = new FakeLink();
+  hub.open("ctl", ctl);
+  hub.data(ctl, login(mac(1), "Second"));
+  assert.equal(character(), undefined);
+  hub.data(a.po, pdp(HUB_MAC, 20100, identityPacket("Ellis")));
+  assert.equal(character(), "Ellis");
+  // A released disc's packet, another character.
+  hub.data(a.po, pdp(BROADCAST, 20100, ghostPacket(1, 0x8b, 1, 0, 0, "Bo")));
+  assert.equal(character(), "Bo");
+});
+
 test("a caught error is logged at level error", () => {
   const lines: [string, string | undefined][] = [];
   const hub = new Hub({ flushMs: 0, log: (l, level) => lines.push([l, level]) });
@@ -2240,4 +2525,131 @@ test("each login is counted for the day, by MAC and nickname", () => {
     ["020000000001", "P1"],
     ["020000000002", "P2"],
   ]);
+});
+
+/** How many scans' ends are in what a control link got: groups and names have no byte 5 here. */
+const scansDone = (link: FakeLink) => link.take().filter((b) => b === OPCODE_SCAN_COMPLETE).length;
+
+test("scans past SCANS_PER_SECOND are answered once between them, at the next sweep", () => {
+  let now = 1000;
+  const hub = new Hub({ flushMs: 0, now: () => now });
+  const [ctl] = logIn(hub, 1);
+  hub.data(ctl, new Uint8Array(1000).fill(OPCODE_SCAN));
+  assert.equal(scansDone(ctl), SCANS_PER_SECOND);
+  assert.equal(ctl.closedWith, undefined);
+  hub.sweep();
+  assert.equal(scansDone(ctl), 1, "the one owed");
+  hub.sweep();
+  assert.equal(scansDone(ctl), 0, "only once");
+  // The next second is its own, and another player's scans never count.
+  now = 2000;
+  hub.data(ctl, Uint8Array.of(OPCODE_SCAN));
+  assert.equal(scansDone(ctl), 1);
+  hub.sweep();
+  assert.equal(scansDone(ctl), 0, "within the limit: none owed");
+  hub.data(ctl, new Uint8Array(10).fill(OPCODE_SCAN));
+  const [other] = logIn(hub, 2);
+  hub.data(other, Uint8Array.of(OPCODE_SCAN));
+  assert.equal(scansDone(other), 1);
+});
+
+test("a scan owed is let go once its player joins a group", () => {
+  const hub = new Hub({ flushMs: 0, now: () => 1000 });
+  const [ctl] = logIn(hub, 1);
+  hub.data(ctl, new Uint8Array(SCANS_PER_SECOND + 1).fill(OPCODE_SCAN));
+  hub.data(ctl, connect("HALL01"));
+  ctl.take();
+  hub.sweep();
+  assert.equal(ctl.take().length, 0);
+});
+
+test("a scan owed is answered by the process that takes over", () => {
+  const now = () => 1000;
+  const old = new Hub({ flushMs: 0, now });
+  const [ctl] = logIn(old, 1);
+  old.data(ctl, new Uint8Array(SCANS_PER_SECOND + 1).fill(OPCODE_SCAN));
+  ctl.take();
+  const { state, links } = old.handOver();
+  const next = new Hub({ flushMs: 0, now });
+  next.takeOver(structuredClone(state), links);
+  next.sweep();
+  assert.equal(scansDone(ctl), 1);
+});
+
+test("sweep: a control connection that doesn't log in goes after LOGIN_LIMIT_MS, whatever it sends", () => {
+  let now = 0;
+  const hub = new Hub({ flushMs: 0, now: () => now });
+  const open = () => {
+    const link = new FakeLink();
+    hub.open("ctl", link);
+    return link;
+  };
+  const silent = open();
+  const slow = open();
+  const player = open();
+  const packet = login(mac(1), "P1");
+  now = LOGIN_LIMIT_MS - 1;
+  hub.data(slow, packet.subarray(0, 50)); // the start of a login: still no login
+  hub.data(player, packet);
+  hub.sweep();
+  assert.ok([silent, slow, player].every((l) => l.closedWith === undefined));
+  now = LOGIN_LIMIT_MS;
+  hub.sweep();
+  assert.equal(silent.closedWith, "no login");
+  assert.equal(slow.closedWith, "no login");
+  assert.equal(player.closedWith, undefined);
+});
+
+test("an IPv6 /64 is one address to the connection limit, across a handover too", () => {
+  const limits = { conns: 100, perIp: 2, perMac: 20 };
+  const at = (hub: Hub, ip: string) => {
+    const link = new FakeLink();
+    link.ip = ip;
+    hub.open("ctl", link);
+    return link;
+  };
+  const refused = (link: FakeLink) => link.closedWith === "too many connections";
+  const hub = new Hub({ flushMs: 0, limits });
+  const first = at(hub, "2001:db8:1:2::1");
+  assert.equal(refused(at(hub, "2001:db8:1:2:aaaa:bbbb:cccc:dddd")), false);
+  assert.equal(refused(at(hub, "2001:db8:1:2::3")), true);
+  assert.equal(refused(at(hub, "2001:db8:1:3::1")), false, "another /64");
+  hub.closed(first);
+  assert.equal(refused(at(hub, "2001:db8:1:2::4")), false, "a closed one frees its place");
+  // IPv4 on a dual-stack socket is told apart by its whole address.
+  for (const ip of ["::ffff:1.1.1.1", "::ffff:1.1.1.1", "::ffff:1.1.1.2"])
+    assert.equal(refused(at(hub, ip)), false);
+  assert.equal(refused(at(hub, "::ffff:1.1.1.1")), true);
+
+  const { state, links } = hub.handOver();
+  const next = new Hub({ flushMs: 0, limits });
+  next.takeOver(structuredClone(state), links);
+  assert.equal(refused(at(next, "2001:db8:1:2::5")), true);
+  next.closed(links[0]!); // one of its two
+  assert.equal(refused(at(next, "2001:db8:1:2::5")), false);
+});
+
+test("an IPv6 /64 is one address to the limit on held sockets, across a handover too", () => {
+  const timers: (() => void)[] = [];
+  const setTimer = (fn: () => void) => timers.push(fn);
+  const make = () => new Hub({ flushMs: 0, now: () => 0, setTimer, clearTimer() {} });
+  const hub = make();
+  /** A relay socket with no login, past its init limit: held, or dropped. */
+  const hold = (on: Hub, n: number, ip: string) => {
+    const link = from(on, "po", ip, init(INIT_PDP, mac(n), 20100));
+    timers.pop()!();
+    return link;
+  };
+  const first = hold(hub, 1, "2001:db8:1:2::1");
+  for (let n = 2; n <= 64; n++)
+    assert.equal(hold(hub, n, `2001:db8:1:2::${n.toString(16)}`).closedWith, undefined);
+  assert.equal(hold(hub, 65, "2001:db8:1:2::ffff").closedWith, "not logged in");
+  assert.equal(hold(hub, 66, "2001:db8:1:3::1").closedWith, undefined, "another /64");
+  hub.closed(first);
+  assert.equal(hold(hub, 67, "2001:db8:1:2::ffff").closedWith, undefined);
+
+  const { state, links } = hub.handOver();
+  const next = make();
+  next.takeOver(structuredClone(state), links);
+  assert.equal(hold(next, 68, "2001:db8:1:2::ffff").closedWith, "not logged in");
 });

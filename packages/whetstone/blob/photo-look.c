@@ -302,6 +302,7 @@ static int any_look(void) { return toned() || looks.vignette || looks.grain || l
 
 /* Whether a look is being drawn over the frame: 60 FPS (frames60.c) draws no frames in between then,
  * since a tone is the frame buffer drawn over itself, and that's the buffer the game's own frames use. */
+u32 rf_photo_hides_hunter(void) { return on && looks.hunter_hidden; }
 u32 rf_photo_looking(void) { return on && any_look(); }
 /* frames60.c: it has left the game drawing each buffer's list into the other's frame buffer. */
 __attribute__((weak)) u32 rf_frames60_flip(void);

@@ -2,6 +2,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { failureOf, runHunt, type Base, type HuntResult } from "./hunt.js";
+import { FLAT_OUT, takeRoom } from "./room.js";
 import { nameAddress, type Symbols } from "./symbols.js";
 import type { Bot, Check, Failure } from "./types.js";
 
@@ -91,7 +92,9 @@ export async function runBatch(options: BatchOptions): Promise<HuntResult[]> {
     while (next < queue.length && Date.now() < (options.until ?? Infinity)) {
       const at = next++;
       const { bot, seed } = queue[at]!;
-      const result = await hunt(options, bot, seed);
+      // A hunt at a time, so that a long batch lets others in between.
+      const room = await takeRoom(FLAT_OUT);
+      const result = await hunt(options, bot, seed).finally(room.release);
       results[at] = result;
       options.onResult?.(result, huntFolder(options.dir, bot, seed));
     }

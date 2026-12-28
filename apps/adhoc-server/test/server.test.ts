@@ -4,10 +4,11 @@ import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { isDeepStrictEqual } from "node:util";
 import { deserialize, serialize } from "node:v8";
 import { sign } from "../src/api.js";
 import { EventQuests } from "../src/events.js";
-import type { HubOptions } from "../src/hub.js";
+import { CTL_IDLE_MS, type HubOptions } from "../src/hub.js";
 import { STATE_VERSION } from "../src/handover.js";
 import { ELIGIBLE, Pacts } from "../src/pacts.js";
 import type { TcpInfo } from "../src/ping.js";
@@ -16,6 +17,7 @@ import {
   DEFAULT_RELAY_HELP,
   DEFAULT_WELCOME,
   endReason,
+  KEEP_ALIVE,
   startServer,
   type Server,
 } from "../src/server.js";
@@ -128,7 +130,7 @@ test("the status page counts hunters by place, and says nothing else", async () 
   const players = [await player(server, 1), await player(server, 2)];
   const url = `http://127.0.0.1:${server.statusPort}`;
   const res = await fetch(`${url}/status`);
-  assert.deepEqual(await res.json(), { hunters: 2, village: 2, halls: [] });
+  assert.deepEqual(await res.json(), { hunters: 2, village: 2, halls: [], training: 0 });
   assert.equal((await fetch(`${url}/stats`)).status, 404);
   assert.equal((await fetch(`${url}/status`, { method: "POST" })).status, 404);
   for (const p of players) {
@@ -319,6 +321,71 @@ function recorded(dir: string, more: Partial<Parameters<typeof startServer>[0]> 
 }
 const ask = (port: number, path: string) => fetch(`http://127.0.0.1:${port}${path}`);
 
+test("the average ping: read at the first login, no oftener with a dashboard open, gone once empty", async (t) => {
+  let rtt = 300;
+  let reads = 0;
+  let sockets: net.Socket[] = [];
+  const server = await startServer({
+    ...{ host: "127.0.0.1", ctlPort: 0, poPort: 0, statsHost: "127.0.0.1", statsPort: 0 },
+    ...{ flushMs: 0, sampleMs: 10 },
+    tcpInfo: async () => {
+      reads++;
+      const figures = { rtt, rttVar: 4, minRtt: rtt, segsOut: 10, retrans: 0 };
+      return new Map(sockets.map((s) => [peerKey(s.localAddress!, s.localPort!), figures]));
+    },
+  });
+  t.after(() => server.close());
+  const recent = () => server.monitor!.history().recent;
+  const last = () => recent().at(-1);
+  /** Waits for `n` more samples. */
+  const samples = async (n: number) => {
+    const { length } = recent();
+    await until("samples", () => recent().length >= length + n);
+  };
+  await samples(3);
+  assert.equal(reads, 0, "nobody online, nothing read");
+
+  // Read at once, though the next reading is over a minute off.
+  const join = async () => {
+    const ctl = await connect(server.ctlPort);
+    sockets = [ctl];
+    const login = Buffer.alloc(144);
+    login[0] = 1;
+    mac(1).copy(login, 1);
+    login.write("P1", 7);
+    login.write("ULES01213", 135);
+    ctl.write(login);
+    return ctl;
+  };
+  const first = await join();
+  await until("the first reading", () => last()?.ping === 300);
+  await samples(10);
+  assert.equal(reads, 1, "not again so soon");
+
+  // The next player in an emptied server doesn't get the last one's.
+  first.destroy();
+  await until("the logout", () => last()?.hunters === 0);
+  assert.equal(last()!.ping, undefined);
+  rtt = 20;
+  const from = recent().length;
+  await join();
+  await until("the second reading", () => last()?.ping === 20);
+  assert.ok(
+    recent()
+      .slice(from)
+      .every((s) => s.ping === undefined || s.ping === 20),
+  );
+  assert.equal(reads, 2);
+
+  // Kept and read, or fetch lets the stream go.
+  const watcher = await connect(server.statsPort);
+  watcher.resume().write("GET /events HTTP/1.1\r\nHost: x\r\n\r\n");
+  await until("the dashboard's stream", () => watcher.bytesRead > 0);
+  await samples(10);
+  assert.equal(reads, 2, "a dashboard is open");
+  watcher.destroy();
+});
+
 test("the log, round trips and the day's players are on disk, on the stats port and not the public one", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "adhoc-records-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -332,14 +399,16 @@ test("the log, round trips and the day's players are on disk, on the stats port 
         });
     return info;
   };
-  let server = await recorded(dir, { tcpInfo, latencyMs: 20 });
+  let server = await recorded(dir, { tcpInfo, latencyMs: 20, sampleMs: 20 });
   const p1 = await player(server, 1);
   const p2 = await player(server, 2);
   sockets.push(p1.ctl, p1.po, p2.ctl, p2.po);
   const { statsPort, statusPort } = server;
   const json = async (path: string) => (await ask(statsPort, path)).json() as Promise<any>;
   await until("the round trips", async () => (await json("/latency")).players.length === 2);
-  assert.equal((await json("/latency?days=1")).medianMs, 120);
+  assert.equal((await json("/latency?days=1")).medianMs, 100);
+  const ping = () => server.monitor!.history().recent.at(-1)?.ping;
+  await until("the dashboard's average ping", () => ping() === 100);
   const lines = await json("/latency?q=02:00:00:00:00:01");
   assert.ok(lines.length >= 1 && lines.every((l: any) => l.mac === "020000000001"));
   assert.equal(lines[0].ip ?? lines[0].address, undefined);
@@ -380,10 +449,63 @@ test("the log, round trips and the day's players are on disk, on the stats port 
     const again = (await (await ask(server.statsPort, `/days?day=${day}`)).json()) as any;
     assert.equal(again.logins, 2);
     assert.equal(again.who["020000000001"].name, "P1");
+    // A day that can't be read is left out, and doesn't fail the rest.
+    const before = new Date(Date.parse(day) - 86_400_000).toISOString().slice(0, 10);
+    mkdirSync(join(dir, `players-${before}.json`));
+    const all = (await (await ask(server.statsPort, "/days")).json()) as any[];
+    assert.deepEqual(
+      all.map((d) => d.day),
+      [day],
+    );
     const log = await (await ask(server.statsPort, "/log?days=2&q=login")).text();
     assert.equal(log.trim().split("\n").length, 2);
   } finally {
     await server.close();
+  }
+});
+
+test("linked servers count a player of both, or of several days, once", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "adhoc-unique-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const saved = (name: string, ago: number, ...macs: string[]) => {
+    const dir = join(root, name);
+    const day = new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
+    const players = Object.fromEntries(macs.map((m) => [m, {}]));
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `players-${day}.json`), JSON.stringify({ day, peak: 1, players }));
+    return dir;
+  };
+  saved("home", 3, "aa", "bb");
+  const home = await recorded(saved("home", 20, "aa", "cc"), {
+    ...{ sampleMs: 20, linked: { self: 0, secret: "s", below: [], port: 0 } },
+  });
+  t.after(() => home.close());
+  const below = [{ id: 0, host: "127.0.0.1", port: home.peers!.port! }];
+  const edge = await recorded(saved("edge", 3, "bb", "dd"), {
+    ...{ sampleMs: 20, linked: { self: 1, secret: "s", below, port: 0 } },
+  });
+  t.after(() => edge.close());
+  const unique = async (server: Server) => {
+    const stop = new AbortController();
+    const res = await fetch(`http://127.0.0.1:${server.statsPort}/events`, { signal: stop.signal });
+    let text = "";
+    for await (const part of res.body!.pipeThrough(new TextDecoderStream())) {
+      text += part;
+      const hello = /event: hello\ndata: (.*)\n\n/.exec(text);
+      if (!hello) continue;
+      stop.abort();
+      return JSON.parse(hello[1]!).live.unique;
+    }
+  };
+  const counted = { all: [0, 3, 4], servers: { 0: [0, 2, 3], 1: [0, 2, 2] } };
+  for (const server of [home, edge]) {
+    let last: unknown;
+    const deadline = Date.now() + 15_000;
+    while (!isDeepStrictEqual(last, counted) && Date.now() < deadline) {
+      last = await unique(server);
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.deepEqual(last, counted);
   }
 });
 
@@ -465,6 +587,26 @@ test("a failure reading the records fails the request alone", async (t) => {
     assert.equal(server.hub.totals.errors, 1);
     assert.equal((await ask(server.statsPort, "/stats")).status, 200);
   } finally {
+    await server.close();
+  }
+});
+
+test("the kernel's keepalive outlasts the hub's patience, and is set on every connection", async (t) => {
+  const { initialDelay, interval, count } = KEEP_ALIVE;
+  assert.ok(initialDelay + interval * count > CTL_IDLE_MS);
+  const set = t.mock.method(net.Socket.prototype, "setKeepAlive");
+  const server = await startServer({
+    ...{ host: "127.0.0.1", ctlPort: 0, poPort: 0, statsHost: "127.0.0.1", flushMs: 0 },
+  });
+  const p = await player(server, 1);
+  try {
+    await until("both connections", () => set.mock.callCount() >= 2);
+    assert.deepEqual(
+      set.mock.calls.map((c) => c.arguments),
+      Array(2).fill([true, initialDelay, interval, count]),
+    );
+  } finally {
+    for (const s of [p.ctl, p.po]) s.destroy();
     await server.close();
   }
 });

@@ -1,6 +1,6 @@
 // Whetstone's web app on Cloudflare: a Worker serving the static assets in
-// dist/, with a script only for the builder's invite gate, its events and the online
-// count (`invite/worker.ts`).
+// dist/, with a script only for the builder's events and the online count
+// (`cloudflare/worker.ts`).
 // Deployed by the "Deploy" workflow
 // (.github/workflows/deploy.yml) after `pnpm build` has written
 // dist/. Response headers for static assets are in _headers, which build.mjs
@@ -8,51 +8,33 @@
 {
   "name": "mhfu-whetstone",
   "compatibility_date": "2026-10-22",
-  // Only runs for the builder page, its scripts, `/invite` and `/online.json`
-  // (run_worker_first below). About, FAQ, images and fonts stay free static requests.
-  "main": "invite/worker.ts",
+  // Only runs for `/online.json` and `/e` (run_worker_first below), and addresses
+  // no asset answers. Pages, scripts, images and fonts are free static requests.
+  "main": "cloudflare/worker.ts",
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    // Gated routes count as Worker requests; every other existing static asset
-    // (index.html, faq.html, images, fonts) never runs the script.
-    "run_worker_first": [
-      "/build",
-      "/build/*",
-      "/build.html",
-      "/app.js",
-      "/app.js.map",
-      "/worker.js",
-      "/worker.js.map",
-      "/invite",
-      "/invite/*",
-      "/invite.html",
-      "/online.json",
-      "/e",
-    ],
+    // These count as Worker requests; static assets never run the script.
+    "run_worker_first": ["/online.json", "/e"],
   },
-  // Invite attempts per minute from one address, per Cloudflare location
-  // (approximate): stops brute-forcing codes while allowing typos and shared
-  // addresses. The namespace_id must be unique on the account (randomfu uses
-  // 417001, Mossie uses 417002).
-  // EVENT_LIMITER: events per minute from one address (analytics/worker.ts).
+  // EVENT_LIMITER: events per minute from one address, per Cloudflare location
+  // (approximate; analytics/worker.ts). The namespace_id must be unique on the
+  // account. Every Worker's: 417001 randomfu, 417002 and 417006 Mossie, 417004
+  // and 417005 blacksmith, 417007 here. 417003 was the invite gate's.
   "ratelimits": [
-    { "name": "LIMITER", "namespace_id": "417003", "simple": { "limit": 20, "period": 60 } },
     { "name": "EVENT_LIMITER", "namespace_id": "417007", "simple": { "limit": 600, "period": 60 } },
   ],
-  // How patching goes: the builder's and the invite gate's events (analytics/events.ts).
+  // How patching goes: the builder's events (analytics/events.ts).
   "analytics_engine_datasets": [{ "binding": "EVENTS", "dataset": "whetstone_events" }],
-  // The ad hoc server's counts, for `/online.json` (invite/online.ts).
+  // The ad hoc server's counts, for `/online.json` (cloudflare/online.ts).
   "vars": { "ADHOC_STATUS_URL": "http://adhoc.vallode.com:27314/status" },
   // Workers Logs and traces (Workers & Pages > mhfu-whetstone > Observability), from
   // the plan's observability allowance: Paid includes 50 GB of ingestion a
   // billing cycle, shared by every Worker on the account, kept 7 days. Every
-  // request is kept (head sampling 1): only the builder, its invite
-  // gate and /online.json run the script, far below that allowance.
+  // request is kept (head sampling 1): only /online.json, the
+  // builder's events and addresses no asset answers run the script, far below that allowance.
   // Issues groups the script's errors.
   "observability": {
-    // Invite links carry their code in ?invite=, so query strings stay out of the logs.
-    "redact_query_string": true,
     "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": true },
     "traces": { "enabled": true, "head_sampling_rate": 1 },
     "issues": { "enabled": true },

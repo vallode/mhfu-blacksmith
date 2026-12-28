@@ -451,34 +451,8 @@ runners, burrowers and leapers (the dromes, Diablos, Gravios, Hermitaur,
 Ceanataur, Cephadrome, Plesioth, Kirin, Rajang, Bulldrome, and partially
 Blangonga and Congalala) use op `3F` (mode 9, `+0x4FC` saving the resume
 pc) over the 1-hop exit table at species data `+0x18` (`emChunk` `+0x158`).
-Elites hook both ops directly (`chase` and `op_call` in `blob/elite.c`): a
-BFS over `walks` or `moves` checks whether the hunter's area is reachable
-for that species and finds the shortest first hop. For op `3F`, the operand
-is rewritten to that 1-hop neighbour (even when the script passes `0xFFFF`
-for nearest exit, as the dromes and Kirin do); for op `06` mode 3,
-`+0x53E` (`CAME_FROM`) is cleared and the hunter's area is passed directly,
-with `+0x540` (`ROUTE_GOAL`) updated mid-flight if the hunter moves to
-another reachable area so a flyer lands there instead of flying past.
-Unreachable areas (Base Camp, caves, or areas outside the species' movement
-graph) aren't chased into and don't cut `+0x550`, keeping the elite engaged
-until the hunter returns to a reachable area.
-
-While they're together and engaged, an elite's `+0x550` is held at 90 or
-more, so its area time never runs out mid-fight; one the game set to 0 is
-left to go. One actively on its way out when they meet (an in-progress op
-`3F` path with mode 9 and `+0x4FC` non-zero, or op `06` mode 3 with a
-valid `+0x2E0` other than its own area — never a stale `0xFFFF` left by
-`3F FF FF`) is called back, once a meeting, by resetting its AI to state 0
-(matching the game's own reset at 0x09AC8A78, clearing `+0x4C1`, `+0x520`,
-`+0x4FC`, `+0x506`, `+0x50A`, `+0x540` and setting `+0x2E0` to its own
-area and `+0x550` to 90). State 0 is every species' root dispatcher; state
-2 is unaware roaming on the dromes (which walks to the middle of the arena
-and runs `3F` out) and empty on Bulldrome. One that walked off from the
-hunter, who stayed in the area they fought in, waits 10 s there (not 2)
-before going back for them. A limping monster (`+0x546`) is left to the
-game, held and followed neither, and a nest-limping species (`emChunk`
-`+0x1A8` non-null) that has limped into its nest stays there while still at
-or below its limp HP so it isn't lured out only to limp straight back.
+How elites and Hunted monsters are made to follow is in
+[Monsters following the hunter](monster-chase.md).
 
 ### Off the floor
 
@@ -490,7 +464,37 @@ doesn't go, the place it arrives at can be off the floor (seen on FUC in
 Forest and Hills, 750 above the hunter's ground), and it did that on the
 spot over and over. While a chased monster is in the air with its hunter's
 area and no floor, it's slid towards the hunter (`rf_monster_to_floor` in
-`blob/monsters.c`), for elites and the Hunted pact.
+`blob/monsters.c`), for elites and the Hunted pact. It isn't while it flies
+by a route (mode 3), which may be out to turn; one that takes to the fight
+instead is, or it circles off the map for twice as long as usual.
+
+Online, each console with its hunter engaged slides its own copy, or they come
+apart, and towards the same hunter: the party's first in the area. The area it
+was last bound for isn't asked for: a copy's can be out of date (seen on
+Gravios, taking off).
+
+### Where a flight is headed
+
+`+0x5D0` (f32 x, y, z) is what a move steers for. As an action starts
+(0x09AC89B0), the console that runs the monster works it out from its route
+(`+0x506`/`+0x508`/`+0x504`, by 0x09AB9070) and the packet takes those three
+along; the others put them in `+0x50A`/`+0x50C`/`+0x50E` and work it out from
+there (0x09AD10A0), which in mode 3 sets `+0x540` and `+0x2E0` too. In mode 2
+they are a list of places in the area and an index, not areas. A flight to
+another area (action 2/8) steers for the map's edge towards `+0x2E0`, worked
+out on each console as it starts. So the two draw it apart, by thousands of
+units until the next action, when:
+
+- the route changes only after the action was sent. `rf_chase_recall` turns
+  one whose stored route names another area as well as one whose destination
+  does, before it flies out, and gives other consoles' copies the hunter's area
+  to come in at. An elite is called back once a meeting, on
+  each console by the first flight out it sees. Hunted isn't offered online.
+- the species' code picks a place itself. Rathalos's attack flight (3/21)
+  takes one from its list for the area (AI root `+8`); in an area it isn't
+  meant to fight in there's none, and it steers for (1000, 1000), which isn't
+  sent. `rf_chase_aim` has it go on to the last place it had in the area, as
+  the others do.
 
 ### Out of its areas
 

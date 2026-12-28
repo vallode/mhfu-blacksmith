@@ -47,7 +47,9 @@
  * to the game: `players` is the save, its `+0x28` the local hunter's index;
  * model() is asked for hunter n, and the equipped getter (EU 0x08851C3C) has
  * hunter n's record (`players + 0x30 + n × 0x8C`) in `$s0` when it calls
- * has_model(). The saved getter's is always the save's own hunter.
+ * has_model(). With a look worn (`wardrobe.ts`) that `players` is a stand-in
+ * that only reaches a copy of the record, so the index comes from the
+ * global the loader's call reads. The saved getter's is always the save's own hunter.
  *
  * Answering the ID alone isn't enough: the game would still load it from
  * the armor's files, which shows another helmet. Nor is hooking only the call
@@ -266,6 +268,7 @@ export function prepareHelmet(
 
   return {
     externs: {
+      rf_helmet_players: luiLwAddress(ebootAt(calls[0]!), ebootAt(calls[0]! + 4)),
       rf_helmet_reload: town.reload,
       rf_helmet_queue: town.queue,
       // Shown or hidden, + 1: an extern's address is never 0 (`blob/helmet.c`).

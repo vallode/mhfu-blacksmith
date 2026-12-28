@@ -479,6 +479,16 @@ test("runBuildData rewrites data/ in the committed layout and copies quests", as
   }
 });
 
+test("a full build skips combinations extract didn't find", async () => {
+  const { root, data, extracted } = await fixture();
+  try {
+    const { skipped } = await copyTargets(["combinations"], { extracted, data });
+    assert.deepEqual(skipped, ["combinations.json"]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("a full build skips Veggie Elder trades that extract didn't find; named, they're copied or an error", async () => {
   const { root, data, extracted } = await fixture();
   try {

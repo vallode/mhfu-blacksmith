@@ -45,11 +45,11 @@ void rf_add_booster(rf_booster fn);
 /*
  * During a booster call: whether this is the first frame the helper sees
  * the monster in `slot`. A monster is new when the slot's pointer or
- * species changed, when it's alive and was last seen dead, when its max HP
- * isn't what the helper last left it at (new memory in the same place), or
- * on a quest's first frame: game_task was gone since the last quest frame
- * (the village loads lobby_task in its place), or the clock went up. 0
- * outside a booster.
+ * species changed, when it's alive and was last seen dead or captured (the
+ * next of its spawn record, in the same body), when its max HP isn't what
+ * the helper last left it at (new memory in the same place), or on a quest's
+ * first frame: game_task was gone since the last quest frame (the village
+ * loads lobby_task in its place), or the clock went up. 0 outside a booster.
  */
 int rf_monster_is_new(u32 slot);
 
@@ -85,6 +85,8 @@ static inline int rf_monster_is_siege(const u8 *monster) { return rf_em_is_siege
  * once a frame: in the air over no floor, it's slid towards the hunter until
  * it's over some. Where its species doesn't go, the place it arrives at can
  * be off the floor, and the game then flies it up and down on that spot.
+ * Online, each console slides its own copy, towards the party's first hunter
+ * there.
  */
 void rf_monster_to_floor(u8 *monster, const u8 *hunter);
 /* A positive float's bits times (100 + percent) / 100, without an FPU. */

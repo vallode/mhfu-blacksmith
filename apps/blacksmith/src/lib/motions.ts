@@ -150,11 +150,18 @@ export async function fetchTurns(
   url: string,
   signal?: AbortSignal,
 ): Promise<Map<number, MotionTurn>> {
+  const kept = turnsFiles.get(url);
+  if (kept) return kept;
   const res = await fetch(url, { signal });
   if (!res.ok) return new Map();
   const file = (await res.json()) as { turns?: MotionTurn[] };
-  return new Map((file.turns ?? []).map((turn) => [turn.slot, turn]));
+  const turns = new Map((file.turns ?? []).map((turn) => [turn.slot, turn]));
+  turnsFiles.set(url, turns);
+  return turns;
 }
+
+/** The turns files read this visit, by URL, so opening a viewer again doesn't wait for one. */
+const turnsFiles = new Map<string, Map<number, MotionTurn>>();
 
 /** A monster's root bone: it only translates, carrying its walks, charges and steps. */
 export const ROOT_BONE = 1;

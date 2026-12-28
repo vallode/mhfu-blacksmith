@@ -15,6 +15,8 @@ export interface Counts {
   hunters: number;
   village: number;
   halls: { hall: number; hunters: number }[];
+  /** In the Training School's Group Training; an older server doesn't say. */
+  training?: number;
 }
 
 /** The game has 24 halls. */
@@ -42,7 +44,8 @@ export async function fetchCounts(
         isCount(c.hunters) &&
         isCount(c.village) &&
         Array.isArray(c.halls) &&
-        c.halls.every((h) => isCount(h.hall) && isCount(h.hunters))
+        c.halls.every((h) => isCount(h.hall) && isCount(h.hunters)) &&
+        (c.training === undefined || isCount(c.training))
       )
         return c;
     } catch {
@@ -83,7 +86,11 @@ export function statusEmbed(counts: Counts | undefined, now = Date.now()): Embed
   return {
     color: ONLINE_COLOR,
     title: `${counts.hunters || "No"} ${counts.hunters === 1 ? "hunter" : "hunters"} online`,
-    description: `🏘️ Pokke Village: **${counts.village}**\n🏛️ Gathering Halls: **${inHalls}**`,
+    description: [
+      `🏘️ Pokke Village: **${counts.village}**`,
+      `🏛️ Gathering Halls: **${inHalls}**`,
+      ...(counts.training === undefined ? [] : [`🎓 Training School: **${counts.training}**`]),
+    ].join("\n"),
     fields: [...columns, { name: "\u200b", value: checked }],
   };
 }

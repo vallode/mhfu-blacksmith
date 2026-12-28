@@ -2,3 +2,7 @@
 # /link is printed in Whetstone discs (the welcome window, the Online row's
 # help), so it must keep working. It may become a page of its own one day.
 /link https://discord.gg/jqZZsDK4mz 302
+# Patching took an invite code until December 2026; its page's links go to the builder.
+/invite /build 302
+/invite.html /build 302
+/invite/ /build 302

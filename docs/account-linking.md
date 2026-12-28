@@ -87,8 +87,8 @@ Nothing here needs the linking work, so this can go out first.
 - **Redirect:** add `apps/whetstone/_redirects` with
   `/link https://discord.gg/jqZZsDK4mz 302`. Copy it into `dist/` in
   `build.mjs` beside `_headers` (line 270). `/link` isn't in
-  `run_worker_first`, so the static assets serve it without the invite gate's
-  Worker running. Don't use `/invite`: that's the builder's invite gate.
+  `run_worker_first`, so the static assets serve it without the Worker
+  running. Don't use `/invite`: old builder links go there.
 - **Whetstone site:** a "Play online" section on the patcher page after the
   download step: PPSSPP's relay setup (from `apps/adhoc-server/README.md`),
   the Discord link, and a live "N hunters online now" from `/status`. `/status`
@@ -301,11 +301,13 @@ Each of these is its own PR once linking ships.
 - The server stores a random hunter ID, its key, a Discord user ID, the save's
   hunter name and the day it was last seen. Nothing else.
 - `/unlink` deletes the row. Unlinking the last hunter forgets the account,
-  its live roles choice included.
+  its live roles choice included. Hourly backups, on the server and in the
+  project's own Cloudflare storage, keep the row for up to 30 days more
+  ([docs](adhoc-recovery.md#whats-backed-up)).
 - Linking gives the account a visible Linked Hunter role in the Discord
   server; it names no hunter and says nothing about when they play.
 - Nothing named leaves the server unless the player turned that feature on,
-  except Online: In-game, which is on by default for now: a linked
+  except those backups, which only whoever runs the server can read, and Online: In-game, which is on by default for now: a linked
   player is shown online until they turn it off with `/liveroles show:off`.
 - The `/link` page, once it's a page, says all of this.
 

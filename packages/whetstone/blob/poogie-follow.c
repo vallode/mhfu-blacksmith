@@ -83,7 +83,6 @@ extern u8 *const rf_poogie_players[]; /* the global holding the players */
 #define PET_TRACKS 3
 #define PET_TRACK 6 /* the first of them in the village's list */
 
-#define HUNTER_YAW 0x1f4 /* u32: the way it faces, 0x10000 a turn */
 
 /* Poogie's action: lies there, then gets up and follows once the hunter is off. */
 #define RESTS 0x86
@@ -189,7 +188,7 @@ static void start_beside_hunter(void) {
   const u8 *hunter = ((u8 * (*)(u8 *, u32)) rf_poogie_at)(*rf_poogie_players, save[SAVE_HUNTER]);
   if (!hunter) return;
   /* A quarter turn from where they face. */
-  const float *side = sides[(*(const u32 *)(hunter + HUNTER_YAW) + 0x2000) >> 14 & 3];
+  const float *side = sides[(*(const u32 *)(hunter + UNIT_FACING) + 0x2000) >> 14 & 3];
   float *at = (float *)script;
   at[0] = *(const float *)(hunter + UNIT_X) + side[0];
   at[1] = *(const float *)(hunter + UNIT_Y);

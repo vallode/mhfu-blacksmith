@@ -21,6 +21,7 @@ const BUNDLES = [
     "ppsspp-setup.c",
     "release-notice.c",
     "ghost-gear.c",
+    "ghost-gesture.c",
   ],
 ];
 

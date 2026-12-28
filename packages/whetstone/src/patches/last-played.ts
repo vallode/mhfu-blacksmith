@@ -13,7 +13,11 @@
  *   save (EU 0x088BB3E0) and a new character's first (EU 0x088BC4BC) set it;
  *   Load Game puts its cursor there.
  * - A used slot's name goes through one call of the plain print, `print(printer,
- *   x, y, name)` (EU 0x088C0AEC), after its card's window. Hook 8 takes it.
+ *   x, y, name)` (EU 0x088C0AEC), after its card's window.
+ * - After the three cards, the routine draws the selection highlight over the
+ *   chosen one (the call at EU 0x088C0B88).
+ *
+ * Hook 8 takes both calls.
  */
 import { decodeObjects } from "../blob/link.js";
 import { LAST_PLAYED_OBJECTS } from "../blob/last-played-object.js";
@@ -63,17 +67,22 @@ export const CARD_NAME = [
   0x0282a021, // addu $s4, $s4, $v0
 ];
 const NAME_CALL = 22;
+/** The highlight's call, past the cards' loop, in instructions from the pattern's start. */
+const CURSOR_CALL = 61;
+/** The words two before it and after it: `addiu $t2, $zero, 128` and `move $t3, $zero`. */
+const CURSOR_BEFORE = 0x240a0080;
+const CURSOR_DELAY = 0x00005821;
 /** `cardWindow` (EU 0x088BA5BC) loads the HUD's global (`lui $v0; lw $s0`) this far into it. */
 const WINDOW_HUD = 0x1c;
 
 const LUI_V0 = 0x3c02;
 const LW_S0_V0 = 0x8c50;
 
-/** The name's print, as hook 8's call, and the HUD the cards draw with, or why they can't be found. */
+/** The name's print and the highlight's draw, as hook 8's calls, and the HUD the cards draw with, or why they can't be found. */
 export function findCards(
   eboot: Buffer,
   { segment }: Pick<HookSites, "segment">,
-): { call: LoaderCall; hud: number } | string {
+): { calls: LoaderCall[]; hud: number } | string {
   const why = "this game's character select screen doesn't match";
   const [at] = findUnique(eboot, segment, [CARD_NAME.map(maskWord)], maskWord);
   if (at == null) return why;
@@ -81,8 +90,21 @@ export function findCards(
   const call = at + NAME_CALL * 4;
   const hud = jumpTarget(word(at), at) + WINDOW_HUD;
   if (word(hud) >>> 16 !== LUI_V0 || word(hud + 4) >>> 16 !== LW_S0_V0) return why;
+  const cursor = at + CURSOR_CALL * 4;
+  if (
+    word(cursor) >>> 26 !== 3 ||
+    word(cursor - 8) !== CURSOR_BEFORE ||
+    word(cursor + 4) !== CURSOR_DELAY
+  ) {
+    return why;
+  }
+  const hooked = (at: number, site: string) => ({
+    call: at,
+    target: jumpTarget(word(at), at),
+    site,
+  });
   return {
-    call: { call, target: jumpTarget(word(call), call), site: "rf_last_played_site" },
+    calls: [hooked(call, "rf_last_played_site"), hooked(cursor, "rf_last_played_cursor_site")],
     hud: hiLo(word(hud), word(hud + 4)),
   };
 }
@@ -115,7 +137,7 @@ export const lastPlayed: LoaderFeature = {
         rf_fill: text.rf_fill!,
         rf_town_hud: cards.hud,
       },
-      calls: [cards.call],
+      calls: cards.calls,
       report,
     };
   },

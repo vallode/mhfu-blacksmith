@@ -62,6 +62,7 @@ extern u8 *const rf_rebuild_heap[];      /* the heap the pool comes from */
 #define POOL 1    /* a slot config's pool: the resource pool */
 #define LOADING_FIRST 1
 #define LOADING_LAST 2
+#define LOADED 3
 #define NO_FILE 0xffff
 
 /* The block's tag in the heap: the game's own are below 0x20. */
@@ -228,12 +229,81 @@ static void exchange(u32 g) {
   swap_bytes(t + RES_FILE + a * 2, t + RES_FILE + b * 2, GROUP_SLOTS * 2);
 }
 
+/*
+ * Around code of the game's that frees group 1 while it's a hunter's (the
+ * hall's smithy, putting its viewer away): the slots it freed are given back,
+ * as the hunter's model draws from their buffers. The caller says when: a
+ * hunter on their way has files there before unit 1 is made. A slot still
+ * loading is given back as it was, since only the queue's frame moves it on.
+ */
+static struct {
+  u32 config[GROUP_SLOTS * 2], buffer[GROUP_SLOTS], size[GROUP_SLOTS], freed;
+  u16 file[GROUP_SLOTS];
+  u8 state[GROUP_SLOTS], held;
+} kept;
+
+void rf_hall_rebuild_keep(void) {
+  const u8 *t = *rf_rebuild_res;
+  kept.held = t && *rf_rebuild_units;
+  if (!kept.held) return;
+  t += RES_TABLES;
+  for (u32 k = 0; k < GROUP_SLOTS; k++) {
+    const u32 s = SCRATCH * GROUP_SLOTS + k;
+    kept.config[k * 2] = ((const u32 *)(t + RES_CONFIG))[s * 2];
+    kept.config[k * 2 + 1] = slot_size(t, s);
+    kept.buffer[k] = ((const u32 *)(t + RES_BUFFER))[s];
+    kept.size[k] = ((const u32 *)(t + RES_SIZE))[s];
+    kept.state[k] = t[RES_STATE + s];
+    kept.file[k] = ((const u16 *)(t + RES_FILE))[s];
+  }
+  kept.freed = ((const u32 *)(*rf_rebuild_units + UNITS_FREED))[SCRATCH];
+}
+
+void rf_hall_rebuild_give_back(void) {
+  if (!kept.held) return;
+  kept.held = 0;
+  u8 *t = *rf_rebuild_res + RES_TABLES;
+  for (u32 k = 0; k < GROUP_SLOTS; k++) {
+    const u32 s = SCRATCH * GROUP_SLOTS + k;
+    if (!kept.state[k] || t[RES_STATE + s]) continue; /* it was empty, or it's still loaded */
+    ((u32 *)(t + RES_CONFIG))[s * 2] = kept.config[k * 2];
+    ((u32 *)(t + RES_CONFIG))[s * 2 + 1] = kept.config[k * 2 + 1];
+    ((u32 *)(t + RES_BUFFER))[s] = kept.buffer[k];
+    ((u32 *)(t + RES_SIZE))[s] = kept.size[k];
+    t[RES_STATE + s] = kept.state[k];
+    ((u16 *)(t + RES_FILE))[s] = kept.file[k];
+  }
+  ((u32 *)(*rf_rebuild_units + UNITS_FREED))[SCRATCH] = kept.freed;
+}
+
+/*
+ * As a hunter's spawn into unit 1 begins: what a preview left in group 1 goes.
+ * The game's load takes a slot that's loaded as done, whichever file it has,
+ * so the hunter would be drawn with the previewed piece (a Great Sword held as
+ * Dual Blades: a crash). With a unit there already, the game frees it itself.
+ */
+static void clear_for_spawn(const u8 *queue) {
+  if (*(const u32 *)(queue + LOBBY_QUEUE_TYPE) != LOBBY_SPAWN ||
+      *(const u32 *)(queue + LOBBY_QUEUE_PLAYER) != SCRATCH ||
+      *(const u32 *)(queue + LOBBY_QUEUE_STATE) || unit(SCRATCH))
+    return;
+  u8 *t = *rf_rebuild_res;
+  if (!t) return;
+  t += RES_TABLES;
+  for (u32 s = SCRATCH * GROUP_SLOTS; s < (SCRATCH + 1) * GROUP_SLOTS; s++) {
+    if (t[RES_STATE + s] != LOADED) continue;
+    t[RES_STATE + s] = 0;
+    ((u16 *)(t + RES_FILE))[s] = NO_FILE;
+  }
+}
+
 static void menu(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   if (m->handled || m->game != rf_rebuild_frame) return;
   u8 *queue = (u8 *)m->args[0];
   if (!queue || !loads_group1(queue)) {
     release();
+    if (queue) clear_for_spawn(queue);
     return; /* the game's call */
   }
   if (!unit(SCRATCH)) return;

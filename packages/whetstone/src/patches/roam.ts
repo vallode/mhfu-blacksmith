@@ -64,8 +64,8 @@ export interface RoamSites {
   externs: Record<string, number>;
 }
 
-/** The AI ops and stage twin table an elite's chase hooks (`blob/elite.c`). */
-export interface EliteChaseOps {
+/** The AI ops and stage twin table a chasing monster's way is changed by (`blob/chase.c`). */
+export interface ChaseOps {
   calls: HookCall[];
   opRoute: number;
   opMove: number;
@@ -230,8 +230,8 @@ export function nativeMaps(
   return Buffer.from(masks.buffer);
 }
 
-/** The AI ops (`06` route, `3F` exit path) and stage twin table an elite's chase needs. */
-export function findEliteChaseOps(gameTask: LoadedOverlay): EliteChaseOps | string {
+/** The AI ops (`06` route, `3F` exit path) and stage twin table a chase needs (`chase.ts`). */
+export function findChaseOps(gameTask: LoadedOverlay): ChaseOps | string {
   const { ovl } = gameTask;
   const task = ovl.reader.buf;
   const code = taskCode(gameTask);

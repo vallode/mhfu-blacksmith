@@ -39,6 +39,7 @@ import { PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
 import {
   ACCOUNT_ITEM_BIT,
+  ACCOUNT_ITEMS,
   FLAGS_FIELD,
   STACK_FIELD,
   findItemTable,
@@ -1826,12 +1827,6 @@ test("an Account Item is never in the pool, at any grade, so no reward or jackpo
   assert.ok(items.includes(262), "the other item is drawn");
   assert.ok(!items.includes(261), "the Account Item isn't");
 });
-
-/** The items whose description ends "(Account Item)": the same IDs on every disc. */
-const ACCOUNT_ITEMS = [
-  173, 175, 176, 192, 197, 212, 213, 214, 241, 242, 261, 262, 303, 304, 305, 306, 307, 308, 309,
-  310, 311, 312, 313, 314, 315, 316, 317, 318, 876, 877, 878, 879, 880, 881, 882, 883,
-];
 
 for (const region of ["EU", "US", "JP", "FUC"] as const) {
   const disc = realDisc(region);

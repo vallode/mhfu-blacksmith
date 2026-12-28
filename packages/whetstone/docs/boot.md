@@ -114,10 +114,15 @@ on EU, US, JP and FUC):
   124 and 192), its text, then a used slot's name with the plain print (the
   call at EU 0x088C0AEC, JP 0x088C3440).
 
-Hook 8 takes that last call. When the name it's given is the last saved slot's,
-the blob has the game print it, then draws the tab with two fills (the frame's
-orange round a dark one) and the text over the card's edge. It isn't
-on the name's row because 8 full-width characters on JP fill that. The screen
+After the three cards the same routine draws the selection highlight over the
+chosen one (the call at EU 0x088C0B88), which would tint a tab drawn before
+it.
+
+Hook 8 takes both calls. At the last saved slot's name the blob notes where the
+name goes, and at the highlight's call it has the game draw the highlight,
+then draws the tab with two fills (the frame's orange round a dark one) and the
+text over the card's edge. It isn't on the name's row because 8 full-width
+characters on JP fill that. The screen
 comes before any save is loaded, so `rf_init` registers this callback at boot
 too ([Load moment](code-loader.md#load-moment)).
 
@@ -159,15 +164,36 @@ made in PPSSPP carry on. Checked by running the code of firmware 6.61's
 error, on what each of the four discs' code fills in: every request was
 refused before and is taken now. Not yet seen on hardware.
 
-FUComplete is told apart from JP, which shares `ULJM05500`, by the
-`disc0:/FUC/PRELOAD.BIN` in its EBOOT. Its `PRELOAD.BIN` (installed in
-`SAVEDATA/FUCDAT` on the memory stick) runs at boot and copies `ULUS10391`
+FUComplete is told apart from JP, which shares `ULJM05500`, by the loader its
+EBOOT reads: `disc0:/FUC/PRELOAD.BIN` (1.4.0) or `disc0:/FUC/loader.bin` (1.3.0
+to 1.3.1). That loader (1.4.0's is installed in `SAVEDATA/FUCDAT` on the memory
+stick) runs at boot and copies `ULUS10391`
 (or `ULES01213`) over the game's three copies of the ID, so a name written
 there is lost, and a FUC hunter shares the US save's folder. On FUC the
 names go in four words of padding after a function's return (0x0880CE70:
 nothing jumps, branches or points to it), and the `lui`/`addiu` pairs that
 load the ID point there too. The patch finds the padding and the pairs
-itself; the ID's string is left for `PRELOAD.BIN` to overwrite.
+itself; the ID's string is left for the loader to overwrite.
+
+FUComplete 1.2 and older have no loader: `ULUS10391` (or `ULES01213`) stands in
+the ID's place in the EBOOT of a disc that says `ULJM05500`, which is how the
+patch knows them. Only the save folder does; elsewhere they're taken for JP. So is
+their Japanese build, which keeps the ID: it saves in `WHSTONE_JP`, as before.
+
+Discs up to 2026.12.24.3 knew only FUComplete 1.4.0, so a hunter from an older
+one is elsewhere, and its files need copying into `WHSTONE_FUC`:
+
+- 1.3: Whetstone's names went over the ID, and the loader put `ULUS10391` over
+  them. From 2026.12.23, when the name became two, the save's name starts at the
+  ID's ninth character, its last digit: `ULUS103911` (`ULES012133` with
+  FUComplete set to EU saves). Before that, `ULUS10391` or `ULES01213` itself.
+- 1.3 set to JP saves, which leaves the ID alone: `WHSTONE_JP`.
+- 1.2 and older in English, where no ID was found: `ULUS10391` or `ULES01213`.
+
+The hunt history (`HUNTS_<ID>.BIN`) of a 1.3 disc was in `WHSTONE_JP` whatever its
+saves, if that folder was there.
+
+The site's disc check says so when such a disc is updated (`saveFolderMoved`).
 
 ## A save file changed since
 
@@ -179,10 +205,10 @@ from outside this session does it: a savestate loaded after a later save, a
 second PPSSPP on the same memory stick, a folder that was synced or put back.
 
 So every Whetstone disc with the START menu entry saves anyway when the
-hunter's slot of the file still holds the same hunter: the same name, and the
-same 8-byte ID, which the game makes with each hunter for their Guild Card
-(save `+0x679A0`), so one remade under an old name isn't replaced (not an
-option; `blob/save-check.c`, `src/patches/save-check.ts`). The game copies the
+hunter's slot of the file still holds the same hunter: the same 8-byte ID,
+which the game makes with each hunter for their Guild Card (save `+0x679A0`),
+so one remade under an old name isn't replaced, and one renamed since
+([Change Name](hunter.md#changing-the-name)) still is (not an option; `blob/save-check.c`, `src/patches/save-check.ts`). The game copies the
 hunter over its own slot of the file it has just read, so the other two slots
 keep what the file has. So do the five words of flags the three hunters share
 (file `+0x10`, save `+0x6ADE8`): the blob adds the file's to the save's first,

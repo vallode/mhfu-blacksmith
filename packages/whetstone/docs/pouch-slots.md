@@ -92,10 +92,25 @@ which in `rf_save_data` is saved with the game. The departure build
 alone and nothing needs replacing: the extension is simply never copied.
 The one place the game empties W is a quest that hands out its own pouch:
 quest start stashes P in S and clears it (0x08869904, when 0x08855410 is
-true), and quest end puts it back. The blob does the same for the extension:
-on the quest's first frame it asks the same function, and if it's true moves
-slots 24 on into a stash of its own and clears them; once the quest's
-overlay is gone it puts them back.
+true), and quest end puts it back (0x0887EB20). A Training School quest does so
+its own way: 0x08855410 is false, the School's menus (`arcade_task` 0x09A6BDF8)
+have stashed P before the quest starts, and its end puts it back by bit 4 of the
+players table's flags, save `+0x6AF14` (0x0887EA88). The blob does the same for
+the extension: on the quest's first frame it makes both tests, and if either is
+true moves slots 24 on into a stash of its own and clears them. It puts them
+back on the game's own call to either restore: the quest's end then asks to
+save with `game_task` still in, and a save without them would lose them. If
+neither call came, it does once the quest's overlay is gone.
+
+**Abandon Quest** gives the pouch back as it was at departure: its ending
+(save `+0x2E` 7) copies the hunter's 24 slots (hunter `+0x568`) to P through
+EU 0x088741D4, its one call (not for a quest with its own pouch). A quest
+that's completed or timed out keeps the pouch instead, less the supply items
+(the loop at 0x08879198, bounded as above). The hunter's copy has no slot
+past 24, so the blob keeps those from the quest's first frame and writes them
+back on that call. A pouch penalty needs the whole pouch as it left
+(`rf_pouch_unchanged` past 24), and the blob keeps what it leaves
+(`rf_pouch_keep`).
 
 **The bounds of loops over W** are listed per disc by a finder (as
 `perks-stun.ts` does) and written by the blob, which knows N from the perks
@@ -171,6 +186,15 @@ with 0x08857558 and asks 0x088569F8 for room for the result), so any two
 slots combine and the result stacks or lands anywhere in the pouch; P is
 synced from the first 24 when the entry closes.
 
+Its draw (EU 0x088172D8) is the exception: out of a quest it names the item
+under the cursor from P by address, whose slots past 24 are the bits after it.
+Read as an item, those have names anywhere in memory, and the game crashed
+printing one with the cursor on slot 25 or past it. Its branch to P
+(0x08817360) is taken out on the disc, which leaves the `pouch_slot` call it
+makes in a quest. Its two searches for the result's stack (0x08817C40,
+0x08817F8C), whose count turns another colour when it's full, then only walk
+W, and are among the bounds.
+
 **Buying, and what the town gives,** goes where the pouch has the item or
 room, past the window too. The shops reach P through three of the EBOOT's
 functions, each over 24 slots: `count(save, item)` (EU 0x0885AED0, the
@@ -178,9 +202,9 @@ functions, each over 24 slots: `count(save, item)` (EU 0x0885AED0, the
 "How many?" allows, or a gift) and `has_free(save)` (0x08852DF8, whose 0 is
 the Buy list's "Item Bag is full"). lobby_task's calls to room and has_free
 (3 and 2) go through hook 8, which first moves the
-window to the item's slot, or else to a window with a free slot (has_free
-asks for that alone); the game's call, and its buy after, then find it in
-P. The window goes back to 0 once the shop closes. A count with the box's
+window to the pouch's first slot with the item, or else to its first free
+one (has_free asks for that alone); the game's call, and its buy after,
+then find it in P. The window goes back to 0 once the shop closes. A count with the box's
 count after it (lobby_task's 8 item panels, and 4 in the EBOOT: the
 smithy's `creatable`, EU 0x0885DFA0, twice, a material line's "pouch
 (box)" and a count over a list of items) comes through hook 8 too, and in
@@ -195,9 +219,13 @@ add with minus that), the rest from the box (EU 0x0885B9E0). Hook 8 takes
 its calls: in town, what that first stack lacks comes out of the pouch's
 other slots first, and the game's call takes the rest. The weapon tree and
 New gear count the pouch's slots past 24 as well. The Item Box's Take Out asks
-`0x09AE7E30(menu, box slot)` whether the pouch has the item or room before
-it takes one (2 calls, through hook 8 too), so the window moves to the
-box item's slot, or a free one, first. Buy (to Box) doesn't touch the
+`0x09AE7E30(menu, box slot)` whether the box slot holds an item before it takes
+one (2 calls, through hook 8 too): the item's record in the EBOOT's table has
+the icon's shape at byte 5, 0xff for none. The take itself stacks onto P's
+first slot with the item, or fills P's first free one, each searched from slot
+0 (EU 0x09ADDA58 and 0x09ADDC84) — the window, in town — so hook 8 moves the
+window to the pouch's first slot with the item, or its first free one, first:
+the take lands where a quest's does. Buy (to Box) doesn't touch the
 pouch.
 
 **Sorting** (SELECT on a list of the pouch) sorts every slot. The game's
@@ -223,7 +251,7 @@ and FUComplete:
 - `pouch_slot`'s address and the 2 EBOOT and 17 game_task loads of W, which
   it moves into `rf_save_data` on the disc (W's place is fixed, so this
   doesn't wait for N);
-- 42 EBOOT and 12 game_task bounds, which the blob writes from N: `0x18` → N,
+- 44 EBOOT and 12 game_task bounds, which the blob writes from N: `0x18` → N,
   `0x17` → N − 1, `0x19` → N + 1, and the pouch lists' 3 pages → N / 8. The
   EBOOT's are N in a quest and 24 in town (the pages always N / 8);
   game_task's are written on each quest load and frame, only while each site
@@ -238,9 +266,8 @@ and FUComplete:
 
 Left at 24 for now:
 
-- loops that walk P or W chosen by a flag (0x08817C40, 0x08817F8C, and the
-  sort's tidy at 0x08829350 and 0x088293FC, which the blob's sort of every
-  slot leaves with nothing to do);
+- loops that walk P or W chosen by a flag (the sort's tidy at 0x08829350 and
+  0x088293FC, which the blob's sort of every slot leaves with nothing to do);
 - the stack copy of 24 in 0x08819810;
 - in Whetstone's own code, what decides which pacts are offered (the
   first 24, the hunter's copy).

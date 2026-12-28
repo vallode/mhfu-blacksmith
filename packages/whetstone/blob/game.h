@@ -13,6 +13,7 @@
 #define PRINTER_COLOUR 0x12e   /* u8: the current colour, the ~C code's number */
 #define PRINTER_LAYER 0x12f    /* 0 to 5: the HUD's layers 9 to 14 */
 #define PRINTER_LINE_H 0x15f
+#define PRINTER_COLOURS 0x168  /* u32 each, red first, no alpha: the colours by number, up to 47 drawn */
 
 /* The HUD object (the global rf_hud and the like; the hooks' argument). */
 #define HUD_HUNTER 0x530        /* the hunter the HUD shows */
@@ -29,6 +30,9 @@
 #define HUD_OFF_NOW 0x5db
 #define HUD_HELP 0x5e8          /* bit 2: the help bar under the menu shows */
 #define HUD_HELP_MESSAGE 0x5fc  /* the help bar's message: the game sets it to the cursor's */
+#define HUD_HELP_FROM 0x5fe     /* u8: whose messages the help bar's are */
+/* The page a START menu entry opened: three bytes, each page's own (whether a row is open, its cursor ...). */
+#define HUD_PAGE 0x57e
 /* u32: 2 hides the gauges (the gauge routine checks it too), 0x10 the sharpness */
 #define HUD_FLAGS 0x1194
 #define HUD_STATE 0x120a        /* the reward screen's state */
@@ -87,9 +91,13 @@
 #define QFILE_ID 0x64       /* u16: the quest's ID */
 #define QFILE_STARS 0x66
 #define QFILE_GOAL 0x6c     /* two of, as the game reads them: {u32 flags, u16 id, s16 count} */
+#define GOALS 2             /* how many: the file's and the quest object's */
+#define GOAL_DELIVERY_FILE 2 /* the file's flags for a delivery */
+#define QFILE_GOALS_NEEDED 0x6a /* u8: 1 the first, 2 both; 3 either (src/patches/alternative-goals.ts) */
 #define QFILE_TARGET 0x70   /* the first goal's ID */
 /* the arena sets (the School's own gear): an offset, 0 on a quest the hunter brings their own to */
 #define QFILE_ARENA 0x7c
+#define SPAWN_LEFT 0x4    /* s8: how many of it are to come, the one out included: a kill or capture takes one */
 #define SPAWN_PLACE 0x1c  /* rotation, then x, y, z */
 #define SPAWN_STATE 0x2e  /* s16: 2 to come, 1 or 4 slain, SPAWN_CAPTURED */
 #define SPAWN_CAPTURED 8  /* set by a capture */
@@ -118,6 +126,9 @@
  */
 #define MAX_AREA 268
 
+/* The town object's state, an s32 at its start, with the hunter free (12: its START menu). */
+#define TOWN_FREE 0
+
 /* The unit manager. */
 #define UNITS_SLOTS 0xc  /* 6 unit pointers, the hunter's first */
 
@@ -130,9 +141,23 @@
 #define UNIT_X 0x200             /* f32 */
 #define UNIT_Y 0x204             /* f32 */
 #define UNIT_Z 0x208             /* f32 */
+#define UNIT_FACING 0x1f4        /* u32: 0x10000 a turn, 0 along +z, 0x4000 +x; its low half is the angle */
+#define HUNTER_HEADING 0x320     /* u16, a hunter's: the way the stick sends them, which UNIT_FACING turns to */
 #define UNIT_SLOT 0x1e4          /* u8: its slot */
 #define UNIT_TYPE 0x1e8          /* u8: a monster's emID, TYPE_COMRADE, or a hunter's weapon class */
 #define TYPE_COMRADE 12
+/* The weapon classes (WepTypeID). */
+#define GS 0
+#define HBG 1
+#define HAMMER 2
+#define LANCE 3
+#define SNS 4
+#define LBG 5
+#define DB 6
+#define LS 7
+#define HH 8
+#define GL 9
+#define BOW 10
 #define UNIT_KIND 0x1e9          /* u8: 0 for hunters and Comrades */
 #define MONSTER_STATUS_PAUSE 0x4c0 /* s8: frames until statuses build again */
 /*
@@ -156,9 +181,14 @@
  * posture (take-off, landing)
  */
 #define UNIT_ACTION_GROUP 0x298
+#define GROUP_FLIGHT 2           /* a monster's moves in the air, taking off and landing among them */
+#define GROUP_DOWN 3             /* a hunter fainted, until the cart has given the health back */
+#define GROUP_GESTURE 6          /* a hunter's Wave, Bow and the rest */
 #define UNIT_ACTION 0x299        /* u8: the action's ID */
 #define UNIT_AREA 0x29a          /* u16: its area, the stage ID: AREA_* out of a quest */
 #define UNIT_HP 0x2e4            /* s16: health */
+#define UNIT_ROLL 0x322          /* u16: its action's or move's random number, sent with it online */
+#define UNIT_MOTION_FRAME 0x90   /* f32: its first animation channel's frame, two a game frame as a rule */
 /* u16: the motion record + 1000; a hunter's lower body, then upper */
 #define UNIT_MOTION 0x324
 /* A hunter's motion, as the game's motion call (EU 0x088D5C34) sets it: the upper body's ID is
@@ -169,11 +199,13 @@
 #define UNIT_MOTION_BLEND 0x334
 #define UNIT_MOTION_FLAGS 0x614
 #define UNIT_MOTION_LOAD 0x180
+#define ITEM_BARRED 1 /* one of a hunter's: L held to pick an item, when only the stick and R get through */
 /* f32: the animator step (EU 0x088D5C7C) multiplies most motions' 2.0 rate by it; the action
  * change sets it back to 1.0. */
 #define HUNTER_MOTION_SPEED 0x69c
 #define UNIT_HP_RED 0x41c        /* s16: the red bar, which a heal raises with the health */
 #define UNIT_HP_MAX 0x41e        /* s16: the most health */
+#define PERSON_FLAGS 0x111c      /* u32, a hunter's and a Comrade's (not UNIT_FLAGS) */
 
 /*
  * A Felyne Comrade's unit. The moves it has learned are bits of a u32, set as it spawns (game_task
@@ -191,6 +223,9 @@ enum {
   CS_ELEMENT_UP, CS_STATUS_UP, CS_BIG_HEAL_HORN, CS_HEALTH_UP, CS_AFFINITY = 24, CS_BOMB_UP = 25
 };
 
+/* A carve spot's record: the carves left (u16; 0xFF never runs out). */
+#define CARVE_SPOT_COUNT 0x12
+
 /* A hunter unit. */
 #define MAX_HUNTERS 4               /* in a quest */
 #define HUNTER_STEP 0x1d5
@@ -200,6 +235,8 @@ enum {
 #define HUNTER_TIMER 0x414          /* u32 */
 #define HUNTER_STATE 0x48c          /* u32: with HUNTER_NO_GATHER, ○ neither gathers by hand nor carves */
 #define HUNTER_NO_GATHER 0x100
+#define HUNTER_PRESSED 0x484        /* u32: the buttons pressed this frame */
+#define HUNTER_STICK 0x49e          /* u16: how far the stick is tilted, which a run needs */
 /* u8: the equipped weapon's box type, EQUIPMENT_MELEE or EQUIPMENT_RANGED */
 #define HUNTER_WEAPON_KIND 0x4e9
 #define HUNTER_WEAPON_ID 0x4ea      /* u16: the equipped weapon's ID in its class */
@@ -210,6 +247,11 @@ enum {
 #define HUNTER_STAMINA_MAX 0x62e    /* s16 */
 #define HUNTER_POUCH_SLOT 0x648     /* u16: the pouch slot in hand */
 #define HUNTER_TOOL 0x694           /* u16: the item in use */
+/* u16, quest frames left of each drink */
+#define HUNTER_COOL_TIME 0x624
+#define HUNTER_HOT_TIME 0x626
+#define HUNTER_IMMUNIZER_TIME 0x628
+#define HUNTER_DEFENSE_DOWN 0x110e  /* s16: its frames left */
 /* s16: what's left; a hit's wear takes some off (game_task's sharpen) */
 #define HUNTER_SHARPNESS 0x10f2
 
@@ -238,7 +280,9 @@ enum {
  * don't build, no hit wakes it or gets a reaction, and it can't be killed
  */
 #define MONSTER_STATUS_PAUSE 0x4c0
+#define MONSTER_THINK 0x4b5         /* u8: the AI picks its next move the next frame */
 #define MONSTER_AWARE 0x4b9         /* u8: 1 once it has noticed hunters */
+#define MONSTER_AWARE_TIMER 0x4be   /* s16: frames it stays aware once it isn't engaged */
 #define MONSTER_RESUME_FLAGS 0x4c1  /* u8: a change of awareness keeps its two high bits */
 #define MONSTER_RATE 0x4b0          /* f32: its animations' speed, 1.0 as made; rage raises it */
 #define MONSTER_AI_ROOT 0x4c8
@@ -262,6 +306,8 @@ enum {
 #define AILMENT_ASLEEP 2            /* 1 is tranquilized */
 #define AILMENT_PARALYSED 4
 #define AILMENT_OUT 5
+/* s16: frames in an area before it answers a call to move on (op 29) */
+#define MONSTER_CALL_WAIT 0x54e
 /* s16: frames it stays in this area while aware; at 0 it leaves */
 #define MONSTER_AREA_TIMER 0x550
 /* s32 by hunter: at 9000 it stays engaged */
@@ -280,14 +326,25 @@ enum {
 #define MONSTER_ENRAGED 0x20
 #define MONSTER_SUSPICION 0x688     /* s32 by hunter: a hunter near it, while unaware */
 #define MONSTER_NEAR 0x6d8          /* u8: a bit per hunter */
+/*
+ * u8: Whetstone's own, no code of the game reads or writes it: FOLLOWS while it follows a hunter
+ * into another area, so the game doesn't pin it where it stands (src/patches/chase.ts, chase.h).
+ * FOLLOWS_NONE lifts that alone: aware of a hunter it can't follow, it goes about its own business.
+ */
+#define MONSTER_FOLLOWS 0x747
+#define FOLLOWS 2 /* neither is 1: the patched test compares it with MONSTER_AWARE ^ 1 */
+#define FOLLOWS_NONE 3
 #define MONSTER_SPEED_BONUS 0x769   /* u8: % added to its animation speed; moves set and clear it */
 
 /* game_task's species table (rf_em_chunks): EM_CHUNK_BYTES a species, by emID. */
 #define EM_CHUNK_BYTES 0x1d0
 #define EM_CHUNK_ZONES 0x10c   /* its hitzone tables */
 #define EM_CHUNK_ENGAGE 0x146  /* s16: frames it stays engaged without seeing the hunter */
+#define EM_CHUNK_AWARE 0x148   /* s16: frames it stays aware once it isn't engaged */
 #define EM_CHUNK_SET 0x14f     /* the species' stat set: 0 for small monsters */
 #define EM_CHUNK_DATA 0x158    /* the species' data in its overlay (movement table at +0x18) */
+/* In the species' data: op 3F's movement table, {s16 area, s16 count, entries} each, 0xFFFF last. */
+#define DATA_MOVES 0x18
 #define EM_CHUNK_WALKS 0x15c   /* its walks between areas, per map; 0 for one that only uses op 3F */
 #define EM_CHUNK_RAGE 0x1ac    /* the species' rage parameters, or 0: s16 threshold first */
 
@@ -360,6 +417,9 @@ enum {
 
 /* The town, and the smithy's object in it. */
 #define TOWN_SMITHY 0x40
+#define S_VIEWER 0x2b    /* the viewer's state: 0 while its model shows, 1 while it's hidden */
+#define S_LOADING 0x2c   /* and 0, or while its model loads: 1 to ask for it, 2 until it's there */
+#define S_ASKED 0x9e1a   /* u8: a list has asked for the model of what its cursor is on */
 #define TOWN_QUEST_TAKEN 0x12d91  /* u8: a quest is taken */
 #define SMITHY_LIST 0x10       /* the list shown: 16 bytes a weapon */
 #define SMITHY_SLIDE 0x18      /* the list's windows' slide, in frames: 6 when they're in */
@@ -402,11 +462,17 @@ enum {
 /* u16 by emID: the Guild Card's record sizes, in percent (0 for none) */
 #define SAVE_LARGEST 0x4580
 #define SAVE_SMALLEST 0x4634
+/* u8[8]: the hunter's Guild Card ID: made with the hunter, from the console, the time and a count. */
+#define SAVE_HUNTER_ID 0x679a0
+#define HUNTER_ID_BYTES 8
+#define SAVE_CARD_NAME 0x67758     /* their Guild Card's copy of the name at SAVE_FILE, UTF-16, 9 with its 0 */
 #define SAVE_CHEFS 0x696fc         /* the Felyne Kitchen's five chefs, FELYNE_BYTES each */
 #define SAVE_COMRADES 0x69bec      /* the Felyne Comrades' records, FELYNE_BYTES each */
 #define SAVE_COMRADE_NAME 0x6a210  /* the last chosen Comrade's name */
 #define SAVE_STAGE 0x6af0e         /* u16: the area the hunter is in */
 #define SAVE_MAP 0x6af10           /* u8: the quest's map */
+#define SAVE_PLAYERS 0x6af14       /* u32: the players table's flags: 1 in the village, IN_SCHOOL */
+#define IN_SCHOOL 4                /* in the Training School and its quests */
 #define FELYNE_BYTES 0x70          /* a chef's or a Comrade's record */
 
 /* The equipment box (SAVE_EQUIPMENT); a slot's type is 0 to 4 for armor by part, then the weapons. */
@@ -416,6 +482,22 @@ enum {
 #define EQUIPMENT_RANGED 6
 #define EQUIPPED_PIECES 6
 #define ITEM_BOX_SLOTS 1000
+
+/* The Item Box's menu object (lobby_task's). */
+#define BOX_MENU_ROW 0x36     /* the menu's row: Put In 0, Take Out, Combine, Change Equipment, Arrange, Sell 5 */
+#define BOX_MENU_SUB_ROW 0x37 /* Arrange and Sell: 1 for equipment */
+#define BOX_MENU_STEP 0x39    /* the open row's step, 0 as it opens (Arrange and Sell: 1 once the above is chosen) */
+#define BOX_MENU_PICK 0x3a    /* Change, Arrange and Sell: 0 while a slot is being picked */
+#define BOX_MENU_PIECE 0x42   /* u16: the cursor's equipment box slot */
+#define BOX_MENU_SELLING 0x5c /* Sell: -1 but while it asks or answers */
+#define BOX_MENU_SORTING 0x5f /* 1 while Sort asks */
+
+/* Its grid, `grid(menu, cursor, flags, layout)`: flags, cells a row and a page, and a layout's size. */
+#define BOX_GRID_EQUIPMENT 0x10
+#define BOX_GRID_SORTED 0x100 /* the sort's buffer, not the box */
+#define BOX_GRID_COLUMNS 10
+#define BOX_GRID_CELLS 100
+#define BOX_GRID_LAYOUT_BYTES 24
 
 /* The save's pouch (SAVE_POUCH) and the hunter's copy of it in a quest: { u16 item, u16 amount } a slot. */
 #define POUCH_SLOTS 24
@@ -493,6 +575,7 @@ static inline int rf_em_is_large(const u8 *chunks, u32 em) {
 
 /* The game's menu sounds (rf_play_sound). */
 #define SOUND_MOVE 9          /* a list's cursor */
+#define SOUND_PAGE 0x11       /* the Item Box's page turned with L or R */
 #define SOUND_CHOOSE 0x13
 #define SOUND_BACK 0x14
 #define SOUND_REFUSED 0x15

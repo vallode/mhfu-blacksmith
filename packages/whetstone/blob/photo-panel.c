@@ -69,8 +69,7 @@ static void change(u32 row, s32 by) {
     case SPEED: speed = (u8)step_in((s8)speed, by, 0, 2); break;
     case HUNTER: looks.hunter_hidden = by > 0; break;
     case RESET:
-      for (u32 k = 0; k < 3; k++) focus[k] = start_focus[k], offset[k] = start_offset[k];
-      fov = start_fov;
+      to_start();
       roll = 0;
       break;
     case TIME: rate = (u8)step_in((s8)rate, by, 0, 4); break;
@@ -125,8 +124,7 @@ static void fly(u8 *ctrl, u32 buttons) {
       panel = !panel;
     } else {
       /* No panel on this disc: SELECT puts the camera back. */
-      for (u32 k = 0; k < 3; k++) focus[k] = start_focus[k], offset[k] = start_offset[k];
-      fov = start_fov;
+      to_start();
     }
   }
   if (panel) panel_buttons(b, pressed);
@@ -215,9 +213,9 @@ static char value[16];
 static const char value_format[] = "~C05%s~C00";
 static const char pages_format[] = "~B04%d/%d~B05";
 /* The HUD draws 10 button icons a frame, the title's two among them: the help keeps to 8. */
-static const char help[] = "~B09 Choose        ~B08 Move\n~B02~B01 Height    ~B03~B00 Distance\n~B07 Hide panel    ~B06 End";
+static const char *const help = "~B09 Choose        ~B08 Move\n~B02~B01 Height    ~B03~B00 Distance\n~B07 Hide panel    ~B06 End";
 /* The same while Swap × and ○ is on: the buttons stay, and ~B00 and ~B01 draw each other. */
-static const char help_swapped[] =
+static const char *const help_swapped =
     "~B09 Choose        ~B08 Move\n~B02~B00 Height    ~B03~B01 Distance\n~B07 Hide panel    ~B06 End";
 
 /* `n` as text, with its sign if `sign`. */
@@ -290,7 +288,7 @@ static void draw_panel(u8 *q) {
            (u32)pages_format, tab + 1, pages(), 0, 0);
   for (u32 k = 0; k < n; k++) {
     const char *v = value_of(rows[k]);
-    const u32 x = l.x + VALUE_X - rf_length(v) * ADVANCE / 2;
+    const u32 x = l.x + VALUE_X - rf_columns(v) * ADVANCE / 2;
     rf_call8(rf_print, (u32)printer, x, (u32)(l.text_y + k * LINE), (u32)value_format, (u32)v, 0, 0, 0);
   }
   rf_call8(rf_arrows, (u32)q, (u32)(l.text_x + ARROWS_X), (u32)(l.text_y + row_at[tab] * LINE), ARROWS_W,

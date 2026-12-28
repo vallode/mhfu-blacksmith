@@ -186,7 +186,6 @@ game works this out on every draw and keeps no pointer to the pixels. Once a
 frame (the pad hook) the blob compares two words of the icons with the
 chosen set's and writes the 8 icon cells when they differ; the START menu
 and Swap × and ○ write them at once.
-Not yet seen in game.
 
 ## Faster held D-pad
 

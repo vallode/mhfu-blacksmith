@@ -35,6 +35,353 @@ export interface Release {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.27",
+    savesCarryOver: true,
+    changes: [
+      {
+        kind: "feature",
+        text: "Climbing: running into a ledge, ivy or a vine now climbs it, without pressing a button.",
+      },
+      {
+        kind: "feature",
+        text: "AFK Hunters: a hunter idle for 3 minutes online shows a dimmed name with small z's.",
+      },
+      { kind: "feature", text: "Change Name: rename your hunter in the house." },
+      {
+        kind: "feature",
+        text: "Smithy and gear shop: weapons and armor previews now show without pressing SELECT.",
+      },
+      {
+        kind: "feature",
+        text: "Gathering Hall: now says which quest each party is out on, and for how many minutes.",
+      },
+      {
+        kind: "feature",
+        text: "Easier gathering: holding ○ on a carcass now keeps carving until nothing is left, as it does at gathering points.",
+      },
+      {
+        kind: "feature",
+        text: "Item Box: SELECT in Take Out, Combine and Sell Item now allows filtering.",
+      },
+      {
+        kind: "feature",
+        text: "In-game language: Whetstone now supports community-driven in-game localization baked into the patched disc, starting with Spanish. WIP.",
+      },
+      { kind: "feature", text: "Gestures: a second page, with a new gesture, Shrug." },
+      { kind: "feature", text: "Gestures: now work in Pokke Village." },
+      { kind: "feature", text: "Online: other players in the village now see your Gestures." },
+      {
+        kind: "feature",
+        text: "Online: sets PPSSPP up by itself the first time you reach the village, ready from the next start.",
+      },
+      {
+        kind: "feature",
+        text: 'Quest Board: "Processing..." is now shorter in an Online Gathering Hall, MUCH shorter for Event Quests.',
+      },
+      {
+        kind: "feature",
+        text: "Request Board: the Gathering Hall's quest board posts optional village requests.",
+      },
+      {
+        kind: "feature",
+        text: "Wardrobe: Dyes your armor, the body and the trim of each piece in ten colors.",
+      },
+      {
+        kind: "feature",
+        text: "Wide Area: also shares Mega Potion, First-Aid Med, Herbal Medicine, Antidote Herb, Immunizer, Cool Drink and Hot Drink, and at +2 Demondrug and Armorskin.",
+      },
+      {
+        kind: "change",
+        text: "Item Box: L and R in a filtered list now go round from the last page to the first.",
+      },
+      {
+        kind: "change",
+        text: "Improve Weapon: L and R in a filtered list now go round from the last page to the first.",
+      },
+      { kind: "change", text: "PPSSPP: the game now uses less processor time and battery." },
+      {
+        kind: "change",
+        text: "Online: the START menu's help now counts the hunters in the village and in the Gathering Halls.",
+      },
+      {
+        kind: "change",
+        text: "Online: more forgiving with weaker connections, timeout increased from 20 to 60 seconds.",
+      },
+      {
+        kind: "change",
+        text: "Pact: Exhausted now reads that it cuts stamina regen, not stamina.",
+      },
+      {
+        kind: "change",
+        text: "Pact: Winded now reads that it halves stamina recovery, not stamina.",
+      },
+      {
+        kind: "change",
+        text: "Pact: Soullink: a Comrade resting underground no longer heals you.",
+      },
+      {
+        kind: "change",
+        text: "Pact: Soullink: a resting Comrade stays away until your shared health is high enough for it to fight.",
+      },
+      {
+        kind: "change",
+        text: "Guild perk: Second Comrade now shows both comrades in Comrade Info, side by side.",
+      },
+      {
+        kind: "change",
+        text: "Guild perk: Sprint: sprinting on R while no large monster has spotted you is now a Guild Hall starter perk (1,000 GP).",
+      },
+      {
+        kind: "change",
+        text: "Weapon Tree: □ now shows the weapon itself first, and SELECT its stats.",
+      },
+      {
+        kind: "fix",
+        text: "More pouch slots: Abandon Quest now gives back slots 25 and up as you left with them.",
+      },
+      {
+        kind: "fix",
+        text: "More pouch slots: START's Combine no longer crashes the game in the village or a hall with the cursor on slot 25 or past it.",
+      },
+      {
+        kind: "fix",
+        text: "More pouch slots: START's Combine shows a full stack in slot 25 or past it as full.",
+      },
+      {
+        kind: "fix",
+        text: "More pouch slots: Training School quests no longer show your own items on the last pages.",
+      },
+      {
+        kind: "fix",
+        text: "More pouch slots: saving as a Training School or Challenge quest ends now keeps slots 25 and up.",
+      },
+      {
+        kind: "fix",
+        text: "Pact: Added monster: Vespoid Queen no longer waits for Vespoids to be slain.",
+      },
+      {
+        kind: "fix",
+        text: "Pact: Hunted monsters now set off after you as soon as you leave Base Camp.",
+      },
+      { kind: "fix", text: "Pact: Hunted monsters now follow you into every area they can reach." },
+      {
+        kind: "fix",
+        text: "Pact: Hunted: a monster on its way out after you turns back when you return to its area.",
+      },
+      { kind: "fix", text: "Pact: No Flash now fails the quest when a flash bomb is thrown." },
+      { kind: "fix", text: "Pact: No Traps now fails the quest when a trap is set." },
+      { kind: "fix", text: "Pact: No Flash is no longer offered on horde quests." },
+      { kind: "fix", text: "Pact: No Traps is no longer offered on horde quests." },
+      { kind: "fix", text: "Pact: Butterfingers now drops finds from anywhere in the pouch." },
+      { kind: "fix", text: "Pact: Lost pouch now empties a pouch of one or two stacks too." },
+      {
+        kind: "fix",
+        text: "Pact: Light pack now takes the shots from a pouch of one or two stacks too.",
+      },
+      {
+        kind: "fix",
+        text: "Pact: No rapid fire now takes the shots from a pouch of one or two stacks too.",
+      },
+      {
+        kind: "fix",
+        text: "Pact: Time limit is no longer cut twice in online quests when a hunter loads in late.",
+      },
+      {
+        kind: "fix",
+        text: "Pact: Soullink no longer pays zenny or quest rewards when its connection is lost.",
+      },
+      {
+        kind: "fix",
+        text: "Pact: with a pact that pays zenny, the third faint now always takes the last of the reward, so the quest fails.",
+      },
+      { kind: "fix", text: "Pact: Soullink: running out of health now always makes you faint." },
+      {
+        kind: "fix",
+        text: "Pact: One cart is no longer offered on Training School quests that fail on the first faint.",
+      },
+      {
+        kind: "fix",
+        text: "Cook-off: the chef no longer finds Account Items, such as Carapaceon Brains, in the dish.",
+      },
+      {
+        kind: "fix",
+        text: "Cook-off: the chef can now find parts of elder dragons and siege monsters you drove off instead of slaying, such as Teostra and Shen Gaoren.",
+      },
+      {
+        kind: "fix",
+        text: "Cook-off: a win finds a monster's part one time in four, as intended, instead of every time. The Cook-off row also stays locked until you clear the Village's 3★ urgent quest, as its help says.",
+      },
+      {
+        kind: "fix",
+        text: "Cook-off: with 60 FPS on, the picture no longer flickers as the camera cuts between chefs.",
+      },
+      {
+        kind: "fix",
+        text: "Cook-off: the loser now grumbles once when a part turns up in the dish.",
+      },
+      {
+        kind: "fix",
+        text: "Online quests: a hunter who leaves as the quest departs no longer holds the party on the loading screen for a minute.",
+      },
+      {
+        kind: "fix",
+        text: "Elite monsters: in quests where a monster keeps coming back, each one now rolls to be an elite on its own. The quest card's purple band tells of the first one only.",
+      },
+      {
+        kind: "fix",
+        text: "Elite monsters: an elite's purple no longer deepens, or stays on the next monster, in quests where a monster keeps coming back.",
+      },
+      {
+        kind: "fix",
+        text: "Elite monsters: ones that walk, like Blangonga, now follow you into the next area.",
+      },
+      {
+        kind: "fix",
+        text: "Elite monsters: an elite flying or walking off after you turns back when you return to its area.",
+      },
+      {
+        kind: "fix",
+        text: "Elite monsters: online, a flying elite now keeps to much the same place on every hunter's screen.",
+      },
+      { kind: "fix", text: "Elite monsters: Training School quests no longer have elites." },
+      { kind: "fix", text: "Endless hunts: every hunter online now meets the same monsters." },
+      {
+        kind: "fix",
+        text: "Endless hunts: the next monster now comes even if the last one's body never lands.",
+      },
+      {
+        kind: "fix",
+        text: "Equipment box: improve pips and favorite stars now stay on their weapons with any HUD width.",
+      },
+      {
+        kind: "fix",
+        text: "Gathering Hall: hunters who arrive or leave while you browse its smithy now show up and go.",
+      },
+      {
+        kind: "fix",
+        text: "Gathering Hall: using its smithy online no longer risks a freeze with another hunter there.",
+      },
+      {
+        kind: "fix",
+        text: "Gathering Hall: a hunter arriving while you view a weapon no longer crashes the game.",
+      },
+      {
+        kind: "fix",
+        text: "Gathering Hall: a hunter arriving while you view a weapon now holds their own.",
+      },
+      {
+        kind: "fix",
+        text: "Create Armor: △ now changes the armor shown when you're on the first row.",
+      },
+      {
+        kind: "fix",
+        text: "60 FPS: the picture no longer drops to 30 while Furious Rajang spins.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perk: Fortune now doubles a monster's own rarest carves, never an Account Item such as Carapaceon Brains.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perk: Guild Insurance no longer pays back zenny a lost pact or jackpot took.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perk: Second Comrade now shows the right coloration for each comrade during a quest.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perk: Victory Spoils no longer pays Account Items, such as Carapaceon Brains.",
+      },
+      {
+        kind: "fix",
+        text: "FUComplete 1.3 and older in English: now saves in WHSTONE_FUC, never over your original save.",
+      },
+      {
+        kind: "fix",
+        text: "Online: joining a Gathering Hall on a poor connection no longer shows it empty.",
+      },
+      {
+        kind: "fix",
+        text: "Online: a weapon changed in the Gathering Hall is never used as the one before it on a quest, on a poor connection too.",
+      },
+      { kind: "fix", text: "Online: turning it off while it connects now keeps it off." },
+      {
+        kind: "fix",
+        text: "Online: hunters' names in Pokke Village now get smaller the further away they are.",
+      },
+      {
+        kind: "fix",
+        text: "Hide helmet: your face shows again in online quests when a Wardrobe look is worn.",
+      },
+      {
+        kind: "fix",
+        text: "Easier gathering: with a full pouch, ○ works right away in the window that asks what to throw away.",
+      },
+      {
+        kind: "fix",
+        text: "Favorite equipment: a filter in Sell Equipment now shows its own number of pages.",
+      },
+      { kind: "fix", text: "Last played: the selected card's highlight no longer covers the tab." },
+      {
+        kind: "fix",
+        text: "Pokke Village at night: HD texture packs no longer turn the scenery back to day.",
+      },
+      {
+        kind: "fix",
+        text: "Hunter's Pact: online, on quests that open on a cutscene, the vote now starts after it.",
+      },
+      {
+        kind: "fix",
+        text: "Hunter's Pact: a quest with no pay no longer gives the extra quest rewards either.",
+      },
+      {
+        kind: "fix",
+        text: "Harvest all: fertilizer you take back by discarding at the field is no longer remembered.",
+      },
+      {
+        kind: "fix",
+        text: "Photo mode: Through walls now follows the photo camera, so walls clear as you fly it.",
+      },
+      {
+        kind: "fix",
+        text: "Comrade Info: attack and defense are no longer another hunter's with Village hunters around.",
+      },
+      {
+        kind: "fix",
+        text: "Sleeping monsters: a killing hit at the moment one wakes no longer leaves it at 1 health.",
+      },
+      { kind: "fix", text: "Out-of-reach carves: no longer pay Account Items." },
+      { kind: "fix", text: "Item Box: Take Out no longer skips the pouch's first page with room." },
+      {
+        kind: "fix",
+        text: "Shops and gifts: items go to the pouch's first free slot, not one on a later page.",
+      },
+      {
+        kind: "fix",
+        text: "Target camera: on TAP, holding L no longer turns the camera to the monster or follows it; only a tap does.",
+      },
+      {
+        kind: "fix",
+        text: "Target camera: on TAP, holding L and D-pad left or right no longer turns the camera on past the monster.",
+      },
+      {
+        kind: "fix",
+        text: "Village hunters: other hunters in Pokke Village now wear the armor they have on, not other pieces.",
+      },
+      { kind: "fix", text: "Wishlist: opening it during a quest no longer crashes the game." },
+      {
+        kind: "fix",
+        text: "Monster wounds: online, every hunter's hits now get the bonus damage, whoever's game runs the monster.",
+      },
+      {
+        kind: "misc",
+        text: "FUComplete 1.3 and older in English: a hunter from an earlier Whetstone has to be copied to WHSTONE_FUC.",
+      },
+      { kind: "misc", text: "Online: the server now also hears how each quest goes and ends." },
+    ],
+  },
+  {
     version: "2026.12.24.3",
     savesCarryOver: true,
     changes: [

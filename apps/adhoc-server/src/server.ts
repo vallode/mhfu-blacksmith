@@ -25,7 +25,7 @@
  *                     restart (state-file.ts; default $STATE_DIRECTORY/state.bin; none without either)
  *   RECORDS_DIR       where the log, players' round trips and each day's players are kept for
  *                     30 days (records.ts; default $STATE_DIRECTORY/records; none without either)
- *   FLUSH_MS          batch what a connection is sent for this many ms (default 10; 0: each at once)
+ *   FLUSH_MS          batch what a connection is sent within this many ms of the last (default 3; 0: each at once)
  *   INTEREST_NEAREST  village ghost interest: full rate from the nearest N peers (default 0: off)
  *   INTEREST_FAR_MS   ... and a packet every this many ms from the others (default 500)
  *   INTEREST_MAX      ... and nothing from those past the nearest N in the same place (default 0: no cap;
@@ -41,10 +41,18 @@
  *   LINK_DB           the links' SQLite file (default $STATE_DIRECTORY/links.db,
  *                     which systemd's StateDirectory sets, else links.db), which
  *                     holds the leaderboards' tables too (stats.ts)
+ *   BACKUP_URL        where the hourly copy of LINK_DB (backup.ts, in $STATE_DIRECTORY/backups) is
+ *                     sent too: Mossie's https://<worker>/backup (none without it)
  *   DISCORD_APPLICATION_ID  the bot's application, to edit its reply once a
  *                     link is made (none without it)
  *   RUNTIME_DIRECTORY where the PID file and control socket go, which systemd sets;
  *                     without it the server can't hand over (handover.ts)
+ *   SERVER_ID         this server's number among linked ones (peers.ts): 0, the default, is the home
+ *   PEER_SECRET       the linked servers' shared key; without it there's only this server
+ *   PEERS             where the servers with lower numbers are: 0=host,1=host:port
+ *   PEER_PORT         where those with higher ones connect, on HOST (default 27315)
+ *   SERVER_NAMES      what the dashboard and alerts call the servers (default
+ *                     "0=EU Germany,1=SG Singapore,2=US United States": short, then whole)
  *   ALERT_WEBHOOK     a Discord webhook to post alerts to (alerts.ts); none without it
  *   CRASH_FILE        where a crash leaves its stack for the next start to report
  *                     (default $STATE_DIRECTORY/crash.txt; none without either)
@@ -62,7 +70,15 @@ import { monitorEventLoopDelay } from "node:perf_hooks";
 import { pathToFileURL } from "node:url";
 import { Alerts, webhookPoster } from "./alerts.js";
 import { API_PATHS, MAX_BODY, SIGNATURE_HEADER, handleApi, verify, type ApiReply } from "./api.js";
-import { handlePing, PING_PATH, readTcpInfo, type PingParts } from "./ping.js";
+import { BACKUP_CHECK_MS, Backups } from "./backup.js";
+import {
+  averagePing,
+  handlePing,
+  PING_PATH,
+  readTcpInfo,
+  summarise,
+  type PingParts,
+} from "./ping.js";
 import { BOARD_PATHS, handleBoards } from "./boards.js";
 import { DASHBOARD_HTML } from "./dashboard.js";
 import { Days } from "./days.js";
@@ -85,22 +101,53 @@ import { type HistoryFile, openHistory } from "./history.js";
 import { openStateFile } from "./state-file.js";
 import { ALIVE_EVERY, DEFAULT_LIMITS, Hub, type HubOptions, type Link } from "./hub.js";
 import { HuntLog } from "./hunts.js";
+import { MinuteDelay } from "./lag.js";
 import { LATENCY_EVERY_MS, Latency } from "./latency.js";
 import { type HunterRow, Linker, type Waiting } from "./link.js";
-import { DEFAULT_EARLY_TESTER_UNTIL, Marks, parseCutoff } from "./marks.js";
+import { Names } from "./names.js";
+import {
+  DEFAULT_EARLY_TESTER_UNTIL,
+  Marks,
+  parseCutoff,
+  parseTeam,
+  type TeamEntry,
+} from "./marks.js";
 import { EventQuests, questDirReader } from "./events.js";
 import { DEFAULT_RELEASES_URL, RELEASES_EVERY_MS, Releases, releasesReader } from "./releases.js";
 import { Pacts } from "./pacts.js";
+import { QuestLog } from "./quest-log.js";
 import { Souls } from "./souls.js";
 import { Live } from "./live.js";
 import { type Level, LogBook } from "./logbook.js";
 import { Monitor } from "./monitor.js";
+import {
+  DEFAULT_PEER_PORT,
+  HOME,
+  type PeerAddress,
+  Peers,
+  parsePeers,
+  parseServerId,
+  type PeerStats,
+} from "./peers.js";
 import { Records } from "./records.js";
 import { handleRecords, RECORDS_PATHS } from "./records-api.js";
 import { type Presence, SAMPLE_MS, StatsStore, Tracker } from "./stats.js";
 import { SqliteStore } from "./store.js";
+import {
+  DEFAULT_SERVER_NAMES,
+  PlayerReport,
+  parseServerNames,
+  SeenReport,
+  type ServerName,
+  Servers,
+} from "./servers.js";
+import { type PlayersOf, type UniqueView, uniqueView } from "./unique.js";
 
-export interface ServerOptions extends HubOptions {
+export interface ServerOptions extends Omit<HubOptions, "peers"> {
+  /** Linked servers (peers.ts); undefined: this is the only one. */
+  linked?: { self: number; secret: string; below: PeerAddress[]; port: number };
+  /** What the servers are called (servers.ts). */
+  serverNames?: Map<number, ServerName>;
   host: string;
   ctlPort: number;
   poPort: number;
@@ -115,10 +162,16 @@ export interface ServerOptions extends HubOptions {
   linkSecret?: string;
   /** The links' SQLite file; ":memory:" for none (the default). */
   linkDb?: string;
+  /** Where hourly copies of `linkDb` are kept (backup.ts); undefined: none are made. */
+  backupDir?: string;
+  /** Where each copy is sent too; undefined: nowhere. */
+  backupUrl?: string;
   /** The bot's application ID, to edit its reply once a link is made. */
   discordAppId?: string;
   /** Accounts that first linked before this (ms) are Early Testers (marks.ts); undefined: all are. */
   earlyTesterUntil?: number;
+  /** The team's accounts, for the Team mark (marks.ts) and their names (names.ts). */
+  team?: TeamEntry[];
   /** The folder of event quests to hand out (events.ts), read again every minute; none: no event quests. */
   eventQuestsDir?: string;
   /**
@@ -163,6 +216,8 @@ export interface Server {
   poPort: number;
   statsPort: number;
   statusPort: number;
+  /** The link to the other servers, if there are any. */
+  peers?: Peers;
   /**
    * Hands every connection, listening socket and all it knows to `to`, which
    * has them once this resolves. Throws if that fails, with nothing left to go on with.
@@ -234,6 +289,23 @@ function readBody(req: http.IncomingMessage, max: number): Promise<string | unde
 
 /** A connection that won't read what it's sent is dropped past this much. */
 const OUT_LIMIT = 1 << 20;
+/**
+ * How the kernel looks after a connection that says nothing: a probe each
+ * `initialDelay`, which also keeps a home router's entry for an idle relay
+ * socket, and once one goes unanswered, one each `interval` until `count` have.
+ * That has to outlast the hub's own patience (hub.ts, CTL_IDLE_MS), which is
+ * what ends a silent player's session: by default Node sends ten a second
+ * apart, which cut a hunter whose network stalled off after 40 s.
+ */
+export const KEEP_ALIVE = { initialDelay: 30_000, interval: 15_000, count: 14 };
+
+/** `KEEP_ALIVE` on a socket. An older Node, and @types/node, know only the first two. */
+function keepAlive(socket: net.Socket): void {
+  const { initialDelay, interval, count } = KEEP_ALIVE;
+  const all = [true, initialDelay, interval, count] as unknown as [boolean, number];
+  socket.setKeepAlive(...all);
+}
+
 /**
  * A handover waits this long for what connections were sent to leave this
  * process: at once, but for one that has stopped reading, which is dropped.
@@ -327,10 +399,23 @@ export function onLinked(
 }
 
 /** The parts only the server's timers feed: with those stopped, they're handed on before the players' pause. */
-const TIMED = new Set<PartName>(["tracker", "monitor", "releases", "log"]);
+const TIMED = new Set<PartName>([
+  ...(["tracker", "monitor", "releases", "log", "alerts"] as const),
+  // The other servers' figures, too: what comes of them after that is let go.
+  "servers",
+]);
 
 /** The event loop delay histogram's resolution (ms), which every reading includes. */
 const LAG_RESOLUTION_MS = 10;
+/**
+ * How often the average ping is read, dashboard open or not: starting `ss` holds the event loop
+ * up for some 4 ms. Longer than LATENCY_EVERY_MS, so where there's a latency log its readings,
+ * which count as these too, are the only ones after the first.
+ */
+const PING_EVERY_MS = LATENCY_EVERY_MS * 1.5;
+
+/** How often the players of the kept days are counted for an open dashboard. */
+const UNIQUE_EVERY_MS = 5000;
 
 /**
  * Starts a server, or as the `heir` goes on as the one that started this
@@ -398,11 +483,25 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
       links,
       store,
       earlyTesterUntil: options.earlyTesterUntil,
+      team: new Set(options.team?.map((t) => t.discordId)),
       hallSeconds: (hunter) => stats.hallSeconds(hunter),
     });
     // Accounts from before marks that never asked for theirs: a relink would stamp them late.
     for (const { discordId, since } of store.accounts()) marks.linked(discordId, since);
   }
+  const backups =
+    options.linkSecret && options.linkDb && options.linkDb !== ":memory:" && options.backupDir
+      ? new Backups({
+          db: options.linkDb,
+          dir: options.backupDir,
+          remote: options.backupUrl
+            ? { url: options.backupUrl, secret: options.linkSecret }
+            : undefined,
+          log,
+          fetcher: options.fetcher,
+        })
+      : undefined;
+  let backupTimer: ReturnType<typeof setInterval> | undefined;
   let events: EventQuests | undefined;
   let eventsTimer: ReturnType<typeof setInterval> | undefined;
   if (options.eventQuestsDir) {
@@ -424,14 +523,53 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
   }
   const pacts = new Pacts();
   const souls = new Souls();
+  const quests = new QuestLog({ log });
+  const { linked } = options;
+  let historyError = "";
+  const onHistoryError = (error: unknown) => {
+    // Said once, not every minute; the server goes on without it.
+    const text = String(error);
+    if (text !== historyError) log(`history ${options.historyFile}: ${text}`, "error");
+    historyError = text;
+  };
+  const servers = linked
+    ? new Servers({
+        self: linked.self,
+        names: options.serverNames ?? parseServerNames(DEFAULT_SERVER_NAMES),
+        historyFile: options.historyFile,
+        resume: heir,
+        onError: onHistoryError,
+      })
+    : undefined;
+  const peers = linked
+    ? new Peers({
+        ...linked,
+        host: options.host,
+        up: (id) => hub.peerUp(id),
+        down: (id) => hub.peerDown(id),
+        frame: (id, bytes) => hub.peerFrame(id, bytes),
+        figures: (id, data) => servers!.take(id, data),
+        failed: (error, where) => hub.failed(error, undefined, where),
+        log,
+      })
+    : undefined;
   const hub = new Hub({
     ...options,
+    peers: linked && {
+      self: linked.self,
+      send: (id, frame) => peers!.send(id, frame),
+      rtt: (id) => peers!.rtt(id),
+      measures: (id) => peers!.measures(id),
+    },
+    measure: async (links) => summarise(peersOf(links), await tcpInfo()),
     linker,
     marks,
+    names: new Names(options.team),
     events: events ?? options.events,
     releases: releases ?? options.releases,
     pacts,
     souls,
+    quests,
     days: kept?.days,
   });
   const live = store && new Live(store, () => hub.linkedOnline());
@@ -444,6 +582,9 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
   const socketOf = new Map<Link, net.Socket>();
   let sweepTimer: ReturnType<typeof setInterval> | undefined;
   let latencyTimer: ReturnType<typeof setInterval> | undefined;
+  /** The players' average round trip as last read, for the dashboard, and when that reading started. */
+  let average: ReturnType<typeof averagePing>;
+  let pingAt = -Infinity;
   /** Why this end closed a socket itself, for the log. */
   const cut = new WeakMap<net.Socket, string>();
 
@@ -470,6 +611,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
   };
   /** Feeds the hub what a connection it knows as `link` reads. */
   const wire = (socket: net.Socket, link: Link) => {
+    keepAlive(socket); // one handed over too: an older release may have set it otherwise
     socket.on("data", (chunk) => hub.data(link, chunk));
     let error: NodeJS.ErrnoException | undefined;
     socket.on("error", (e) => (error ??= e));
@@ -480,7 +622,6 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
   };
   const accept = (kind: "ctl" | "po") => (socket: net.Socket) => {
     socket.setNoDelay(true);
-    socket.setKeepAlive(true, 30_000);
     const link = linkOf(socket);
     hub.open(kind, link);
     wire(socket, link);
@@ -497,15 +638,38 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
         ? [{ address: socket.remoteAddress, port: socket.remotePort }]
         : [];
     });
-  /** The kernel's view of the players' connections, on both ports. */
+  let reading: ReturnType<typeof readTcpInfo> | undefined;
+  /** The kernel's view of the players' connections, on both ports; asked for again meanwhile, the same reading. */
   const tcpInfo = () =>
-    (options.tcpInfo ?? readTcpInfo)(
+    (reading ??= (options.tcpInfo ?? readTcpInfo)(
       [ctl, po].map((server) => (server.address() as net.AddressInfo).port),
-    );
-  const sampleLatency = async ({ latency, records }: NonNullable<typeof kept>) => {
-    if (!hub.counts().hunters) return;
+    ).finally(() => (reading = undefined)));
+  const playerPeers = () => hub.playerLinks().map((p) => ({ ...p, peers: peersOf(p.links) }));
+  const samplePing = async () => {
     const info = await tcpInfo();
-    const players = hub.playerLinks().map((p) => ({ ...p, peers: peersOf(p.links) }));
+    average = averagePing(playerPeers(), info);
+  };
+  /**
+   * The average ping for a sample at `at`, read again when it's due: at once
+   * when the first hunter logs in or this process takes over. After that the
+   * latency log's readings do, where there is one.
+   */
+  const pingNow = (at: number, hunters: number): typeof average => {
+    if (!hunters) {
+      average = undefined;
+      pingAt = -Infinity;
+    } else if (at - pingAt >= PING_EVERY_MS) {
+      pingAt = at;
+      samplePing().catch((error) => hub.failed(error, undefined, "ping"));
+    }
+    return average;
+  };
+  const sampleLatency = async ({ latency, records }: NonNullable<typeof kept>) => {
+    if (!hub.counts(true).hunters) return;
+    pingAt = Date.now();
+    const info = await tcpInfo();
+    const players = playerPeers();
+    average = averagePing(players, info);
     const at = Date.now();
     for (const line of latency.sample(at, players, info)) records.add("latency", at, line);
   };
@@ -532,24 +696,25 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
   let history: HistoryFile | undefined;
   if (options.statsPort !== undefined) {
     const startedAt = Date.now() - process.uptime() * 1000;
+    /** With what the other servers say of their players. */
+    const hubStats = () => {
+      const s = hub.stats();
+      servers?.complete(s.clients);
+      return s;
+    };
     const statsJson = () => ({
       release: options.release,
-      ...hub.stats(),
+      ...hubStats(),
+      peers: peers?.stats(),
       cpu: process.cpuUsage(),
       rss: process.memoryUsage.rss(),
     });
     const everyMs = options.sampleMs ?? 1000;
-    let lastError = "";
     if (options.historyFile)
       history = openHistory({
         path: options.historyFile,
         resume: heir,
-        onError(error) {
-          // Said once, not every minute; the server goes on without it.
-          const text = String(error);
-          if (text !== lastError) log(`history ${options.historyFile}: ${text}`, "error");
-          lastError = text;
-        },
+        onError: onHistoryError,
       });
     // The sample reads only totals and counts. The player table walks every
     // connection, so it's built only for an open dashboard, once a sample.
@@ -557,7 +722,8 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     let liveFor = -1;
     let liveCache: ReturnType<typeof readLive> | undefined;
     const readLive = () => {
-      const s = hub.stats();
+      const s = hubStats();
+      const links = peers?.stats() ?? [];
       return {
         at: s.at,
         users: s.users,
@@ -566,7 +732,21 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
         halls,
         totals: s.totals,
         clients: s.clients,
+        servers: servers?.view(links, { release: options.release, startedAt }),
+        links: servers?.links(links),
+        unique: uniqueNow(links),
       };
+    };
+    const playersOf: PlayersOf = (day) => kept?.days.playersOf(day);
+    // It changes slowly, and goes over every player of 30 days: not each second.
+    let unique: { at: number; view: UniqueView } | undefined;
+    const uniqueNow = (links: PeerStats[]) => {
+      const now = Date.now();
+      if (!unique || now - unique.at >= UNIQUE_EVERY_MS) {
+        const all = servers?.playersOf(links, playersOf) ?? new Map([[HOME, playersOf]]);
+        unique = { at: now, view: uniqueView(all, now) };
+      }
+      return unique.view;
     };
     const live = (at: number) => {
       if (at !== liveFor || !liveCache) {
@@ -577,6 +757,10 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     };
     const lag = monitorEventLoopDelay({ resolution: LAG_RESOLUTION_MS });
     lag.enable();
+    // Its own histogram: the other starts over each second.
+    const minuteLag = monitorEventLoopDelay({ resolution: LAG_RESOLUTION_MS });
+    minuteLag.enable();
+    const minuteDelay = new MinuteDelay(minuteLag);
     monitor = new Monitor({
       everyMs,
       seed: history?.samples,
@@ -587,14 +771,21 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
         const lagMeanMs = lag.count ? Math.max(lag.mean / 1e6 - LAG_RESOLUTION_MS, 0) : undefined;
         lag.reset();
         const s = hub.summary();
+        const p99 = minuteDelay.p99(s.at);
         const counts = hub.counts();
+        const own = hub.counts(true);
+        const inHalls = (c: typeof own) => c.halls.reduce((n, h) => n + h.hunters, 0);
+        const ping = pingNow(s.at, own.hunters);
         halls = counts.halls;
         const cpu = process.cpuUsage();
         return {
           at: s.at,
           hunters: counts.hunters,
           village: counts.village,
-          halls: counts.halls.reduce((n, h) => n + h.hunters, 0),
+          halls: inHalls(counts),
+          ownHunters: own.hunters,
+          ownVillage: own.village,
+          ownHalls: inHalls(own),
           connections: s.connections,
           msgsIn: s.totals.msgsIn,
           bytesIn: s.totals.bytesIn,
@@ -608,10 +799,33 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
           logouts: s.totals.logouts,
           lagMs,
           lagMeanMs,
+          lagP99Ms: p99 === undefined ? undefined : Math.max(p99 / 1e6 - LAG_RESOLUTION_MS, 0),
+          pingMs: ping?.ms,
+          pinged: ping?.players,
         };
       },
     });
-    if (alerts) monitor.subscribe((sample) => alerts.sample(sample));
+    if (alerts)
+      monitor.subscribe((sample) => {
+        alerts.sample(sample);
+        if (!servers) return;
+        const links = servers.links(peers!.stats());
+        alerts.links(links.map((l) => ({ name: servers.linkName(l), connected: l.connected })));
+      });
+    if (peers) {
+      const report = new PlayerReport(() => hub.ownClients());
+      const seen = new SeenReport(playersOf);
+      monitor.subscribe((sample) =>
+        peers.sendFigures(() => ({
+          release: options.release,
+          startedAt,
+          sample,
+          links: peers.stats(),
+          players: report.take(sample.at),
+          seen: seen.take(sample.at),
+        })),
+      );
+    }
 
     stats = http.createServer(
       guarded((req, res) => {
@@ -661,12 +875,18 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
             pass("sample", { sample, live: live(sample.at) }),
           );
           const unlog = book.subscribe((line) => pass("log", line));
+          // An older page passes over the others' samples, here and in the history.
+          const unother = servers?.subscribe((id, sample) => pass("other", { id, sample }));
+          const others = (servers?.history() ?? []).flatMap(({ id, ...lists }) =>
+            Object.entries(lists).map(([name, list]) => [`${name}:${id}`, list] as const),
+          );
           const slow = setTimeout(() => res.destroy(), OPENING_MS);
           slow.unref();
           const stop = () => {
             clearTimeout(slow);
             unsubscribe();
             unlog();
+            unother?.();
           };
           const opened = (sent: boolean) => {
             if (!sent) return stop();
@@ -687,7 +907,10 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
             });
             for (const [event, data] of held) pass(event, data);
           };
-          sendHistory(res, send, { recent, minutes, hours, log: lines })
+          sendHistory(res, send, {
+            ...{ recent, minutes, hours, log: lines },
+            ...Object.fromEntries(others),
+          })
             .then(opened)
             .catch((error) => {
               hub.failed(error, undefined, "http /events");
@@ -708,12 +931,12 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     const pingParts: PingParts = {
       hunters: (discordId) => linker!.hunters(discordId),
       online: (hunters) =>
-        hub.linkedLinks(hunters).map(({ hunter, group, links }) => ({
-          hunter,
-          group,
+        hub.linkedLinks(hunters).map(({ links, ...login }) => ({
+          ...login,
           peers: peersOf(links),
         })),
       tcpInfo,
+      measureFar: (player) => hub.measureFar(player),
     };
     status = http.createServer(
       guarded((req, res) => {
@@ -777,10 +1000,14 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     sweepTimer = setInterval(() => {
       hub.sweep();
       pacts.sweep();
+      quests.sweep();
       kept?.days.tick(hub.online());
     }, 1000);
     sweepTimer.unref();
     if (kept) {
+      kept.days
+        .readPast((day) => kept.records.day("players", day))
+        .catch((error) => hub.failed(error, undefined, "unique players"));
       latencyTimer = setInterval(() => {
         sampleLatency(kept).catch((error) => hub.failed(error, undefined, "latency"));
       }, options.latencyMs ?? LATENCY_EVERY_MS);
@@ -789,11 +1016,23 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     monitor?.start();
     if (tracker) boardTimer = sampleBoards(tracker, () => hub.linkedPresence());
     saved?.start();
+    if (backups) {
+      void backups.tick();
+      backupTimer = setInterval(() => void backups.tick(), BACKUP_CHECK_MS);
+      backupTimer.unref();
+    }
   };
   const stopTimers = () => {
     monitor?.stop();
     saved?.stop();
-    for (const timer of [sweepTimer, latencyTimer, boardTimer, eventsTimer, releasesTimer])
+    for (const timer of [
+      sweepTimer,
+      latencyTimer,
+      boardTimer,
+      eventsTimer,
+      releasesTimer,
+      backupTimer,
+    ])
       clearInterval(timer);
   };
 
@@ -806,6 +1045,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
   const parts: Parts = {
     pacts,
     souls,
+    quests,
     linker,
     tracker,
     monitor,
@@ -814,6 +1054,9 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     days: kept?.days,
     latency: kept?.latency,
     records: kept?.records,
+    peers,
+    servers,
+    alerts,
   };
   const partNames = Object.keys(parts) as PartName[];
   // An heir has the parts' states handed to it, and writes the file once it goes on with them.
@@ -825,9 +1068,12 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     const goOn: Heir = {
       restore(state, partStates, handed) {
         const links = handed.map((socket) => (socket ? linkOf(socket) : { send() {}, close() {} }));
+        // First, for what the hub may say to the others as it goes on.
+        if (partStates.peers) peers?.takeOver(partStates.peers);
         hub.takeOver(state.hub, links);
         for (const name of partNames)
-          if (partStates[name]) parts[name]?.takeOver(partStates[name] as never);
+          if (name !== "peers" && partStates[name])
+            parts[name]?.takeOver(partStates[name] as never);
         handed.forEach((socket, k) => {
           if (socket && !socket.destroyed) wire(socket, links[k]!);
           else hub.closed(links[k]!, "lost in the handover");
@@ -878,6 +1124,9 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
   const poPort = await open(po, options.poPort, options.host);
   const statsPort = await open(stats, options.statsPort, options.statsHost);
   const statusPort = await open(status, options.statusPort, options.host);
+  // Those heard from before a cold start, so one that doesn't come back is seen to be missing.
+  for (const id of servers?.known() ?? []) peers!.expect(id);
+  await peers?.start();
 
   return {
     hub,
@@ -888,6 +1137,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     poPort,
     statsPort,
     statusPort,
+    peers,
     async handOver(to) {
       const sendParts = (timed: boolean) =>
         partNames.flatMap((name) => {
@@ -897,7 +1147,9 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
       // What can go first does, with the game still going on.
       stopTimers();
       await history?.close();
+      await servers?.close();
       await kept?.records.hold();
+      await backups?.settled();
       await Promise.all(sendParts(true));
       const open = Object.entries(listeners).filter(([, server]) => server);
       await Promise.all(
@@ -913,6 +1165,8 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
 
       // Now everyone's pause begins: nothing more is read, and what they were sent goes out.
       const at = Date.now();
+      // What the other servers still have to say, they say to the next one.
+      peers?.stop();
       for (const [link, socket] of socketOf) {
         const rest = stopReading(socket);
         if (rest) hub.data(link, rest);
@@ -944,6 +1198,8 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
       // First, while the groups are whole: their sockets' ends empty them, and their rounds go.
       pacts.sweep();
       saved?.save();
+      // The others wait for this server a while: it may be back (a restart).
+      peers?.stop();
       for (const socket of socketOf.values()) socket.destroy();
       // Now, not as each socket says so, which may be after the log's last line is written.
       for (const link of [...socketOf.keys()]) hub.closed(link, "the server stopped");
@@ -951,6 +1207,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
       monitor?.flush();
       stopTimers();
       await history?.close();
+      await servers?.stop();
       stats?.closeAllConnections();
       status?.closeAllConnections();
       await Promise.all(
@@ -961,6 +1218,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
       // Everyone's logout is in the log by now.
       kept?.days.save();
       await kept?.records.close();
+      await backups?.settled();
       store?.close();
       statsStore?.close();
     },
@@ -990,6 +1248,8 @@ function fromEnv(): ServerOptions {
   const stateDir = systemdDir("STATE");
   const max = Number(env.INTEREST_MAX ?? 0);
   const nearest = Number(env.INTEREST_NEAREST ?? 0) || max;
+  const self = parseServerId(env.SERVER_ID);
+  if (self !== HOME && !env.PEER_SECRET) throw new Error("SERVER_ID needs PEER_SECRET");
   return {
     host: env.HOST ?? "::",
     ctlPort: Number(env.CTL_PORT ?? 27312),
@@ -1004,7 +1264,7 @@ function fromEnv(): ServerOptions {
     recordsDir: env.RECORDS_DIR ?? (stateDir ? join(stateDir, "records") : undefined),
     // deploy/receive.sh puts each release in a directory named after its commit.
     release: basename(dirname(realpathSync(process.argv[1]!))),
-    flushMs: Number(env.FLUSH_MS ?? 10),
+    flushMs: Number(env.FLUSH_MS ?? 3),
     aliveEvery: ALIVE_EVERY,
     limits: {
       conns: Number(env.MAX_CONNS ?? DEFAULT_LIMITS.conns),
@@ -1021,11 +1281,24 @@ function fromEnv(): ServerOptions {
         : undefined,
     welcome: (env.WELCOME ?? DEFAULT_WELCOME) || undefined,
     relayHelp: (env.RELAY_HELP ?? DEFAULT_RELAY_HELP) || undefined,
-    linkSecret: env.LINK_SECRET || undefined,
+    linked: env.PEER_SECRET
+      ? {
+          self,
+          secret: env.PEER_SECRET,
+          below: parsePeers(env.PEERS, self),
+          port: Number(env.PEER_PORT ?? DEFAULT_PEER_PORT),
+        }
+      : undefined,
+    serverNames: parseServerNames(env.SERVER_NAMES ?? DEFAULT_SERVER_NAMES),
+    // The home's alone: the others pass on what's for it.
+    linkSecret: (self === HOME && env.LINK_SECRET) || undefined,
     linkDb: env.LINK_DB ?? (stateDir ? join(stateDir, "links.db") : "links.db"),
+    backupDir: stateDir ? join(stateDir, "backups") : undefined,
+    backupUrl: env.BACKUP_URL || undefined,
     discordAppId: env.DISCORD_APPLICATION_ID || undefined,
     earlyTesterUntil: parseCutoff(env.EARLY_TESTER_UNTIL ?? DEFAULT_EARLY_TESTER_UNTIL),
-    eventQuestsDir: env.EVENT_QUESTS_DIR || undefined,
+    team: parseTeam(env.TEAM_ACCOUNTS),
+    eventQuestsDir: (self === HOME && env.EVENT_QUESTS_DIR) || undefined,
     // Empty: no release notices.
     releasesUrl: (env.RELEASES_URL ?? DEFAULT_RELEASES_URL) || undefined,
   };

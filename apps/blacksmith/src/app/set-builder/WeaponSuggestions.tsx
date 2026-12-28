@@ -94,7 +94,14 @@ export default function WeaponSuggestions({
           >
             {game.name("weapon", current.name)}
           </Link>
-          <button type="button" className={ui.buttonSecondary} onClick={() => onPick(null, type)}>
+          <button
+            type="button"
+            className={ui.buttonSecondary}
+            onClick={() => {
+              setQuery("");
+              onPick(null, type);
+            }}
+          >
             {t.setBuilder.weapons.remove}
           </button>
         </div>

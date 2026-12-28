@@ -20,7 +20,8 @@
  * the monster, and only what lands there counts. So that disc counts every
  * hunter's on it and tells them (struct credits), and each adds what it's told
  * to its own. Where the disc that runs it doesn't tell, a hunter's own disc
- * counts the hits it saw (rf_on_hit_elsewhere).
+ * counts the hits it saw (rf_on_hit_elsewhere). The server's log also hears how
+ * the quest and the hunter's pacts are going (struct report).
  *
  * Showing. Over the reward screen with SELECT, as a box on its menu says: it
  * never opens by itself; and from the START menu, in a quest (so far) and in
@@ -29,6 +30,7 @@
  * menus' buttons, keeps every button from the game until the page is closed
  * and they're all up. Nothing stops for it.
  */
+#include "beacon.h"
 #include "hunt-log.h" /* S_*: what's counted */
 #include "net.h"
 #include "pad-lock.h"
@@ -46,6 +48,7 @@ extern u8 *const rf_stats_quest[];      /* the global holding the quest object t
 extern u8 *const rf_stats_units[];      /* the unit manager's global */
 extern const u8 rf_em_chunks[];         /* game_task's species table */
 extern const u8 rf_stats_sync_on[] __attribute__((weak)); /* 0: nothing said or heard */
+extern const char rf_hunts_folder[];    /* the save's folder, "WHSTONE_EU" (hunt-log.c); empty for no file */
 extern const u8 rf_stats_save_copy[];   /* memcpy, whose copies of the save into its file are on hook 8 (hunt-log.ts) */
 
 /* elite.c's, where elites are on. */
@@ -77,6 +80,9 @@ struct watch {
 static struct watch watches[COLUMNS];
 static u8 last_group, last_action; /* the local hunter's, last frame */
 
+#define QUEST_FAILED 6    /* u8: why the quest has failed */
+#define FAILED_FAINTS 6
+
 /* The quest's own, for its tab. */
 static struct {
   s32 start, left;
@@ -87,9 +93,11 @@ static struct {
   u8 counted;   /* a frame of it has been */
   u8 cleared;   /* its rewards have been rolled */
   u8 fainted;   /* the party's third faint ended it */
+  u8 reported;  /* the server has been told of it (tell_server) */
   u8 kept;      /* it's in the hunts kept (hunt-log.c) */
   u8 lent;      /* it lends the gear, as the Training School's and the Challenges do */
   u8 rank;      /* 1 low, 2 high, 3 G */
+  u8 goals[GOALS]; /* the large monsters its clear needs hunted, by emID; 0 for none */
   u32 hunters;
   u32 large[(EM_SPECIES + 31) / 32];       /* a bit an emID: the large ones among those below */
   u16 killed[EM_SPECIES], caught[EM_SPECIES]; /* the party's */
@@ -417,6 +425,17 @@ static void tally(const u8 *q) {
   quest.slain = slain, quest.captured = captured, quest.small = small, quest.parts = parts;
 }
 
+/* The large monsters the quest's clear needs hunted, slain or driven off. */
+static void read_goals(const u8 *header) {
+  for (u32 k = 0; k < GOALS; k++) {
+    const u32 em = rf_needed_monster(header, k);
+    quest.goals[k] = 0;
+    if (!em || !rf_em_is_large(rf_em_chunks, em)) continue;
+    quest.goals[k] = (u8)em;
+    quest.large[em >> 5] |= 1u << (em & 31);
+  }
+}
+
 static void take_name(u16 *to, const u16 *from) {
   for (u32 k = 0; k < NAME; k++) to[k] = from[k];
 }
@@ -436,6 +455,13 @@ static u32 party_size(void) {
   u32 n = 0;
   for (u32 k = 0; k < COLUMNS; k++) n += record(k)[0] != 0;
   return n ? n : 1;
+}
+
+/* How the quest ended (HUNT_*), once it has: before that, abandoned. */
+static u32 ended(void) {
+  return quest.cleared                      ? HUNT_CLEARED
+         : quest.fainted || quest.left <= 0 ? HUNT_FAILED
+                                            : HUNT_ABANDONED;
 }
 
 /*
@@ -458,6 +484,7 @@ static void keep(void) {
       .slain = quest.killed,
       .captured = quest.caught,
       .large = quest.large,
+      .goals = quest.goals,
       .party_damage = party(S_DAMAGE),
       .parts = quest.parts,
       .small = quest.small,
@@ -468,9 +495,7 @@ static void keep(void) {
       .quest = quest.id,
       .weapon = quest.weapon,
       .weapon_class = quest.weapon_class,
-      .result = quest.cleared                      ? HUNT_CLEARED
-                : quest.fainted || quest.left <= 0 ? HUNT_FAILED
-                                                   : HUNT_ABANDONED,
+      .result = (u8)ended(),
       .lent = quest.lent,
       .rank = quest.rank,
   };
@@ -482,9 +507,6 @@ static void rewards(u8 *q) {
   (void)q;
   quest.cleared = 1;
 }
-
-#define QUEST_FAILED 6    /* u8: why the quest has failed */
-#define FAILED_FAINTS 6
 
 static void frame(u8 *q) {
   if (!rf_game_task_loaded()) return;
@@ -510,6 +532,7 @@ static void frame(u8 *q) {
     quest.id = *(const u16 *)(header + QFILE_ID);
     quest.lent = *(const u32 *)(header + QFILE_ARENA) != 0;
     quest.rank = header[QFILE_RANK] == 5 ? 3 : header[QFILE_RANK] == 2 ? 2 : 1;
+    read_goals(header);
   }
   quest.endless = rf_endless_on && rf_endless_on();
   if (under_way) quest.left = *(const s32 *)(quest_now + QUEST_TIME);
@@ -577,6 +600,30 @@ struct credits {
   u32 nth;                   /* rises with each one said */
   struct credit to[COLUMNS]; /* `given` */
 };
+
+/*
+ * REPORT, after the link header: how the hunter's quest and its pacts are going, for the server's log
+ * only (apps/adhoc-server/src/quest-log.ts, which has the layout).
+ */
+#define REPORT 25 /* signal-bars.c's are 23 and 24 */
+#define REPORT_VERSION 1
+#define DISC 4
+struct report {
+  u8 header[RF_LINK_HEADER];
+  u16 quest;
+  u8 version, result;
+  s32 left, zenny;
+  u16 weapon;
+  u8 weapon_class, rank;
+  u8 slain, captured, parts, hunters;
+  u8 state, failed, lent, zero;
+  u32 whetstone;
+  char disc[DISC];
+  u32 pacts; /* rf_pact_said's */
+  u32 perks;
+  struct rf_vote_card cards[RF_VOTE_CARDS];
+};
+_Static_assert(sizeof(struct report) == 84, "the server reads it by its offsets");
 
 static u32 seen; /* rf_net_ready's */
 
@@ -649,6 +696,44 @@ static void address(struct head *to, u32 magic) {
   to->slot = (u16)me;
 }
 
+static u8 byte(u32 n) { return (u8)(n > 0xff ? 0xff : n); }
+
+/*
+ * To the server, once a second, and at once when the pacts or how the quest ended change. Not at once for a
+ * quest's first, which goes after its first statistics: by their time the server tells the same quest taken again.
+ */
+static void tell_server(void) {
+  static struct report out;
+  static const u8 beacon[MAC_BYTES] = RF_BEACON_BSSID;
+  const u8 *q = hud + HUD_QUEST;
+  const u32 pacts = rf_pact_said ? rf_pact_said() : 0;
+  const u8 result = (u8)ended(), state = q[QUEST_STATE], failed = q[QUEST_FAILED];
+  if (!quest.counted) return;
+  if (frames % SECOND && (!quest.reported || (out.pacts == pacts && out.result == result && out.state == state &&
+                                              out.failed == failed)))
+    return;
+  quest.reported = 1;
+  rf_link_header(out.header, REPORT);
+  out.quest = quest.id;
+  out.version = REPORT_VERSION;
+  out.result = result;
+  out.left = quest.left;
+  out.zenny = *(const s32 *)(q + QUEST_REWARD);
+  out.weapon = quest.weapon;
+  out.weapon_class = quest.weapon_class;
+  out.rank = quest.rank;
+  out.slain = byte(quest.slain), out.captured = byte(quest.captured), out.parts = byte(quest.parts);
+  out.hunters = byte(quest.hunters);
+  out.state = state, out.failed = failed, out.lent = quest.lent;
+  out.whetstone = rf_hunts_version();
+  const char *disc = rf_hunts_folder;
+  if (*disc) disc += sizeof "WHSTONE_" - 1;
+  for (u32 k = 0; k < DISC; k++) out.disc[k] = *disc ? *disc++ : 0;
+  out.pacts = pacts;
+  if (rf_pact_cards_said) out.perks = rf_pact_cards_said(out.cards);
+  rf_net_send(rf_net_sock, beacon, NET_PORT_SHARED, &out, sizeof out);
+}
+
 /* Once a second on a quest and its reward screen, and everything heard. */
 static void net(void) {
   if (!rf_net_up() || fresh || !rf_net_ready(&seen)) return;
@@ -674,6 +759,7 @@ static void net(void) {
     for (u32 k = 0; k < COLUMNS; k++) copy_credit(&also.to[k], &given[k]);
     rf_net_send(rf_net_sock, everyone, NET_PORT_SHARED, &also, sizeof also);
   }
+  tell_server();
   for (const struct rf_net_packet *p = rf_net_next(0); p; p = rf_net_next(p)) {
     const struct head *in = (const struct head *)p->data;
     if (p->length < sizeof *in || in->quest != quest.id || rf_same(p->mac, rf_net_own_mac, MAC_BYTES)) continue;

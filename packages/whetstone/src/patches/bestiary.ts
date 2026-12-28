@@ -63,7 +63,14 @@ import { BESTIARY_ART, BESTIARY_FAMILIES } from "../bestiary-art.js";
 import { BESTIARY_TEXT } from "../bestiary-text.js";
 import { BESTIARY_OBJECTS } from "../blob/bestiary-object.js";
 import { decodeObjects } from "../blob/link.js";
-import type { GameData } from "../game/load.js";
+import { readDiscMonsterNames, type GameData } from "../game/load.js";
+import {
+  DEFAULT_LOCALE,
+  displayColumns,
+  LOCALE_INFO,
+  type Locale,
+  type LocaleBundle,
+} from "../locale.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
 import { monsterNames } from "../names.js";
 import { codeSegment, findUnique, hiLo, jumpTarget, maskImmediates, segmentWords } from "./mips.js";
@@ -173,9 +180,8 @@ export function partName(part: string): string {
   return out.length > PART_NAME_COLUMNS ? out.slice(0, PART_NAME_COLUMNS) : out;
 }
 
-/** Columns `text` takes: ASCII one, anything else (a symbol, accented letters) two. */
-const columns = (text: string) =>
-  [...text].reduce((n, c) => n + (c.charCodeAt(0) < 0x80 ? 1 : 2), 0);
+/** Columns `text` takes, matching `rf_columns` in `blob/rf-util.h`. */
+const columns = (text: string) => displayColumns(text);
 
 /** Words wrapped to `width` columns, at most `lines` lines (the last ends in "..." if cut). */
 export function wrap(
@@ -204,20 +210,30 @@ export function wrap(
   return out;
 }
 
-/** The game's descriptions (EU's English message file 19), or null where they can't be read (JP discs: `BESTIARY_TEXT` stands in). */
-function readDescriptions(game: GameData): BestiaryEntry[] | null {
-  if (game.region === "jp" || !game.eboot || MONSTER_NAME_FILE >= game.dataBin.fileCount)
-    return null;
-  try {
-    const table = readMessageFile(game.dataBin.read(MONSTER_NAME_FILE))?.[BESTIARY_MESSAGE_TABLE];
-    if (!table) return null;
-    // The US EBOOT's tables are EU's, 0x120 later (as its monster names').
-    const shift = game.region === "us" ? MONSTER_NAME_INDEXES_US - MONSTER_NAME_INDEXES : 0;
-    return readBestiary(new BinaryReader(game.eboot), JP_BASE_ADDRESS, table, shift);
-  } catch (error) {
-    if (error instanceof BestiaryError || error instanceof RangeError) return null;
-    throw error;
+/**
+ * The game's descriptions (EU's message file for `locale`, else English file 19),
+ * or null where they can't be read (JP discs: `BESTIARY_TEXT` stands in).
+ */
+function readDescriptions(game: GameData, locale: Locale = DEFAULT_LOCALE): BestiaryEntry[] | null {
+  if (game.region === "jp" || !game.eboot) return null;
+  const euFile = game.region === "eu" ? LOCALE_INFO[locale].euMessageFile : undefined;
+  const candidates =
+    euFile && euFile !== MONSTER_NAME_FILE ? [euFile, MONSTER_NAME_FILE] : [MONSTER_NAME_FILE];
+  for (const fileIndex of candidates) {
+    if (fileIndex >= game.dataBin.fileCount) continue;
+    try {
+      const table = readMessageFile(game.dataBin.read(fileIndex))?.[BESTIARY_MESSAGE_TABLE];
+      if (!table) continue;
+      // The US EBOOT's tables are EU's, 0x120 later (as its monster names').
+      const shift = game.region === "us" ? MONSTER_NAME_INDEXES_US - MONSTER_NAME_INDEXES : 0;
+      const entries = readBestiary(new BinaryReader(game.eboot), JP_BASE_ADDRESS, table, shift);
+      if (entries) return entries;
+    } catch (error) {
+      if (error instanceof BestiaryError || error instanceof RangeError) continue;
+      throw error;
+    }
   }
+  return null;
 }
 
 /** The text the blob prints: no '~' (the printer's codes) and no control characters but line breaks. */
@@ -328,17 +344,35 @@ function readMonsterIconUvs(eboot: Buffer): Map<number, readonly [number, number
 }
 
 /** Builds `rf_bestiary` from the disc, or says why it can't. */
-export function prepareBestiary(game: GameData): Bestiary | string {
+export function prepareBestiary(
+  game: GameData,
+  locale: Locale = DEFAULT_LOCALE,
+  bundle?: LocaleBundle,
+): Bestiary | string {
   const calls = findMonsterListCalls(game.eboot);
   if (typeof calls === "string") return calls;
   const ovl = game.gameTask.ovl;
   const located = locateMonsterChunks(ovl);
   if (!located) return "this disc's game_task has no monster table";
   const chunks = readMonsterChunks(ovl, located.offset);
-  const names = monsterNames(game);
-  const descriptions = readDescriptions(game);
+  const euFile = game.region === "eu" ? LOCALE_INFO[locale].euMessageFile : undefined;
+  const localizedNames =
+    euFile && euFile !== MONSTER_NAME_FILE && game.eboot
+      ? readDiscMonsterNames(game.dataBin, game.eboot, MONSTER_NAME_INDEXES, euFile).names
+      : null;
+  const fallbackNames = monsterNames(game);
+  const names = localizedNames
+    ? (emId: number) => localizedNames[emId] ?? fallbackNames(emId)
+    : fallbackNames;
+  const descriptions = readDescriptions(game, locale);
   const iconUvs = readMonsterIconUvs(game.eboot);
   const overlay = new Map(MONSTER_OVERLAY.map((m) => [m.id, m]));
+  const familyName = (f: string) => bundle?.bestiary?.families?.[f] || f;
+  const localizedPartName = (part: string) => {
+    const en = partName(part);
+    const tr = bundle?.bestiary?.parts?.[en] || en;
+    return displayColumns(tr) > PART_NAME_COLUMNS ? tr.slice(0, PART_NAME_COLUMNS) : tr;
+  };
 
   type Monster = { id: number; family: number; art: Buffer; chunk: MonsterChunk };
   const monsters: Monster[] = [];
@@ -367,7 +401,7 @@ export function prepareBestiary(game: GameData): Bestiary | string {
   const head = Buffer.alloc(header);
   head.writeUInt16LE(monsters.length, 0);
   head.writeUInt16LE(BESTIARY_FAMILIES.length, 2);
-  BESTIARY_FAMILIES.forEach((f, k) => head.writeUInt32LE(text(f), 4 + 4 * k));
+  BESTIARY_FAMILIES.forEach((f, k) => head.writeUInt32LE(text(familyName(f)), 4 + 4 * k));
 
   const entries = Buffer.alloc(monsters.length * ENTRY_SIZE);
   let described = 0;
@@ -389,7 +423,7 @@ export function prepareBestiary(game: GameData): Bestiary | string {
       .slice(0, MAX_PARTS);
     // Without names for its parts, the table lists its rows.
     const parts: [string, number, number][] = slots.length
-      ? slots.map(([p, [t, r]]) => [partName(p), t, r])
+      ? slots.map(([p, [t, r]]) => [localizedPartName(p), t, r])
       : tables[0]!.slice(0, MAX_PARTS).map((_, r) => [`Part ${r + 1}`, 0, r]);
     e.writeUInt8(parts.length, 14);
     e.writeUInt8(Math.min(tables[0]!.length, ZONE_ROWS), 15);
@@ -434,8 +468,8 @@ export const bestiaryObjects = () => decodeObjects(BESTIARY_OBJECTS);
 export const bestiary: LoaderFeature = {
   title: "Bestiary",
   on: (settings) => settings["monsterList.bestiary"],
-  prepare: ({ game, sites }) => {
-    const found = prepareBestiary(game);
+  prepare: ({ game, settings, sites, options }) => {
+    const found = prepareBestiary(game, settings["mods.language"], options.localeBundle);
     if (typeof found === "string") return found;
     const { data, calls, monsters, described } = found;
     const sprites =

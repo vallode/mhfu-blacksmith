@@ -634,6 +634,81 @@ test("online, a console that starts over with only statuses credited counts on f
   assert.deepEqual(guest.row(guest.press(BUTTON.r), "Sleep"), ["0", "80"]);
 });
 
+/** The REPORTs a disc sent the server (apps/adhoc-server/src/quest-log.ts), past their header. */
+const reports = (sent: Buffer[]) =>
+  sent.filter((b) => magic(b) === "LNK1" && b[4] === 25).map((b) => b.subarray(8));
+
+test("online, the server is told how the quest goes once a second, and at once as it ends", () => {
+  const t = hunt({ online: true });
+  t.cpu.setU16(QUEST + 0x29c + KUT_KU * 2, 1); // slain
+  t.cpu.setU8(HUNTER + 0x1e8, 7);
+  t.frames(60);
+  const said = reports(t.sent);
+  assert.ok(said.length >= 2 && said.length <= 4, `${said.length} in two seconds`);
+  const last = said.at(-1)!;
+  assert.equal(last.length, 76);
+  assert.equal(last.readUInt16LE(0), QUEST_ID);
+  assert.deepEqual([...last.subarray(2, 4)], [1, 3], "its version; abandoned, if it's over");
+  assert.ok(last.readInt32LE(4) < 90_000 && last.readInt32LE(4) > 89_900, "the clock");
+  assert.equal(last.readInt32LE(8), 1500, "the zenny");
+  assert.equal(last[14], 7, "the weapon's class");
+  assert.deepEqual([...last.subarray(16, 20)], [1, 0, 0, 2], "slain, captured, parts, hunters");
+  assert.deepEqual([...last.subarray(20, 23)], [0, 0, 0], "under way, not failed, own gear");
+  assert.equal(last.readUInt32LE(24), 20261217);
+  assert.equal(last.toString("latin1", 28, 32), "EU\0\0");
+  assert.deepEqual([...last.subarray(32)], Array(44).fill(0), "no pacts on this disc");
+  // The rest between two seconds: nothing, until something changes.
+  while (reports(t.sent).length) {
+    t.sent.length = 0;
+    t.frames();
+  }
+  t.sent.length = 0;
+  t.cpu.setU8(QUEST, 1);
+  t.frames();
+  assert.deepEqual(
+    reports(t.sent).map((r) => [r[3], r[20]]),
+    [[3, 1]],
+    "over",
+  );
+  t.sent.length = 0;
+  t.cpu.setU8(QUEST, 2);
+  t.over();
+  t.rewarded();
+  t.pad();
+  assert.deepEqual(
+    reports(t.sent).map((r) => [r[3], r[20]]),
+    [[1, 2]],
+    "cleared",
+  );
+});
+
+test("the server hears of the same quest taken again by its statistics first", () => {
+  const t = hunt({ online: true });
+  for (let after = 0; after < 30; after += 7) {
+    t.frames(40 + after);
+    t.over();
+    t.rewarded();
+    t.pad(); // it says so
+    t.home(false);
+    t.sent.length = 0;
+    t.depart(40);
+    const kinds = t.sent
+      .filter((b) => magic(b) === "HST2" || (magic(b) === "LNK1" && b[4] === 25))
+      .map(magic);
+    assert.deepEqual(kinds.slice(0, 2), ["HST2", "LNK1"], `${after}`);
+  }
+});
+
+test("the server is told of a quest failed on faints", () => {
+  const t = hunt({ online: true });
+  t.frames(31);
+  t.sent.length = 0;
+  t.cpu.setU8(QUEST + 6, 6); // its state stays 0
+  t.frames(2);
+  const last = reports(t.sent).at(-1)!;
+  assert.deepEqual([last[3], last[20], last[21]], [2, 0, 6]);
+});
+
 test("offline nothing is sent, nor while the network isn't up", () => {
   const t = hunt();
   t.frames(70);

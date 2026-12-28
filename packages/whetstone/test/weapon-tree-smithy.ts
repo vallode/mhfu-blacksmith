@@ -226,6 +226,7 @@ const POUCH_EXTERNS = {
   rf_pouch_home: 0x09b64020,
 };
 const POUCH_LIVE = 0x09f60000;
+const HALL_HELD = 0x09b64030;
 
 export function smithy(
   options: {
@@ -254,6 +255,8 @@ export function smithy(
     gate?: boolean;
     /** More pouch slots (pouch-slots.c) linked, 32 slots: what slots 24 on hold. */
     tail?: [number, number][];
+    /** The hall's smithy in the blob: whether its previews wait for another hunter. */
+    held?: () => boolean;
   } = {},
 ) {
   const MELEE_TABLE = options.melee ?? MELEE;
@@ -272,6 +275,7 @@ export function smithy(
       ...(options.colourBlind == null ? {} : { rf_colour_blind: COLOUR_BLIND }),
       ...(options.newGear ? NEW_GEAR_EXTERNS : {}),
       ...(options.tail ? POUCH_EXTERNS : {}),
+      ...(options.held ? { rf_hall_smithy_held: HALL_HELD } : {}),
     },
     hooks: { calls },
   });
@@ -287,6 +291,7 @@ export function smithy(
   }
   const hooks = g.hooks!;
   cpu.native.set(COLOUR_BLIND, () => options.colourBlind!);
+  cpu.native.set(HALL_HELD, () => (options.held!() ? 1 : 0));
   cpu.setU32(EXTERNS.rf_printer, PRINTER);
   cpu.setU32(EXTERNS.rf_tree_hud, HUD);
   cpu.setU32(EXTERNS.rf_tree_pad, PAD);

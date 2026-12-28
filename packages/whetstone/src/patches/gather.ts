@@ -1,7 +1,7 @@
 /**
  * Easier gathering (`pouch.easyGathering`): ○ mines and nets without the tool
  * selected, best tool first, and holding the gather button keeps
- * gathering. The blob code is `blob/gather.c`; this finds what it needs per
+ * gathering, or carving. The blob code is `blob/gather.c`; this finds what it needs per
  * disc.
  *
  * What the game does (EU; the JP (FUC) disc has the same code lower down;
@@ -24,6 +24,9 @@
  * - After the point, every call but mode 2's carves when a carve is in reach
  *   (`src/patches/carve.ts`), so in the game ○ carves first. The blob leaves ○
  *   to the game then; without the carve test it still goes in, with a note.
+ * - Holding ○ through a carve carves again while the spot in reach, from the
+ *   EBOOT's `find_spot` (EU 0x0886CEA8), has carves left. Without it the rest
+ *   goes in, with a note.
  */
 import { decodeObjects } from "../blob/link.js";
 import { GATHER_OBJECTS } from "../blob/gather-object.js";
@@ -31,6 +34,7 @@ import type { LoadedOverlay } from "../game/load.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
 import { findCarveTest } from "./carve.js";
 import { codeSegment, findUnique, hiLo, jumpTarget, maskImmediates } from "./mips.js";
+import { FIND_SPOT_SIGNATURE } from "./perks-fortune.js";
 import {
   HAND_GATHER_SIGNATURE,
   ZONE_TEST_SIGNATURE,
@@ -109,6 +113,8 @@ export function prepareGather(vanillaEboot: Buffer, gameTask: LoadedOverlay): Ga
   if (use == null || other !== undefined) return mismatch;
   // Only the carve check needs it: without it, ○ gathers even where it would carve.
   const carves = findCarveTest(gameTask);
+  // Only hold to carve needs this one.
+  const [carveSpot] = findUnique(vanillaEboot, segment, [FIND_SPOT_SIGNATURE], maskImmediates);
 
   return {
     externs: {
@@ -123,11 +129,16 @@ export function prepareGather(vanillaEboot: Buffer, gameTask: LoadedOverlay): Ga
       rf_gather_nodes: nodes,
       rf_gather_quest: quest,
       ...(typeof carves !== "string" && carves),
+      ...(carveSpot != null && { rf_gather_spot: carveSpot }),
     },
-    notes:
+    notes: [
       typeof carves === "string"
-        ? [`Carving first isn't in: ${carves}.`]
-        : ["A carve in reach comes first, as in the game."],
+        ? `Carving first isn't in: ${carves}.`
+        : "A carve in reach comes first, as in the game.",
+      carveSpot == null
+        ? "Holding ○ to keep carving isn't in: this EBOOT's carve spot lookup doesn't match."
+        : "Holding ○ keeps carving until the body has no carves left.",
+    ],
     calls: found.map(({ call }, k) => ({
       call,
       target: spot,
@@ -156,7 +167,8 @@ export const easyGathering: LoaderFeature = {
           ...notes,
         ],
         lines: [],
-        summary: "Easier gathering: ○ mines, nets and fishes, and holding it keeps gathering",
+        summary:
+          "Easier gathering: ○ mines, nets and fishes, and holding it keeps gathering and carving",
       },
     };
   },

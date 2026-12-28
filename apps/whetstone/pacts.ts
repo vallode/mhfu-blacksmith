@@ -36,6 +36,7 @@ const PENALTY_NAMES: Record<string, string> = {
 const WHEN: Record<string, string> = {
   NEEDS_LARGE: "A large monster",
   NEEDS_DELIVERY: "A delivery",
+  NEEDS_FAINTS: "A quest that allows more than one faint",
   NEEDS_PARTY: "Online, with two hunters or more",
   NEEDS_CAPTURE: "Every target can be captured",
   NEEDS_BLADE: "Blademasters",
@@ -51,8 +52,8 @@ const WHEN: Record<string, string> = {
   NEEDS_QUOTA: "Gathering points",
   NEEDS_RAGE: "A monster that enrages",
   NEEDS_BAG: "Healing items to be had",
-  NEEDS_FLASH: "A Flash Bomb in your pouch",
-  NEEDS_TRAPS: "A trap in your pouch",
+  NEEDS_FLASH: "A Flash Bomb in your pouch, and a time limit; not a siege",
+  NEEDS_TRAPS: "A trap in your pouch, and a time limit; not a siege",
   NEEDS_CLIP: "Gunners",
   NEEDS_AMMO: "Gunners",
   NEEDS_SHOTS: "Gunners with rapid fire, Crag or Clust",

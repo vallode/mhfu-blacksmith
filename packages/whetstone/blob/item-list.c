@@ -52,8 +52,8 @@ extern const u8 rf_items_head_name[], rf_items_chest_name[], rf_items_arms_name[
 #define SITE_LIST 4
 #define SITES 5
 /* Reference's, in the menu's object. */
-#define REFERENCE_OPEN 0x57e /* u8: 1 with a row open */
-#define REFERENCE_ROW 0x57f
+#define REFERENCE_OPEN HUD_PAGE /* u8: 1 with a row open */
+#define REFERENCE_ROW (HUD_PAGE + 1)
 #define OUR_ROW 3
 #define NO_MESSAGE 0xffff
 
@@ -216,7 +216,6 @@ static const u8 *upgrade_entry(u32 k) {
  */
 #define RANGED_RECORD_BYTES 28
 #define MODELS 553
-#define BOW 10
 static u32 has_upgrade_row(u32 k) {
   if (k < MELEE_WEAPONS) return 1;
   const u32 model = *(const u16 *)(rf_items_ranged_values + (k - MELEE_WEAPONS) * RANGED_RECORD_BYTES);
@@ -536,7 +535,7 @@ static void draw_items(void) {
   put(">");
   print(LIST_X + LIST_W - 18, CATEGORY_Y, reading ? GREY : YELLOW);
   put(name);
-  print(LIST_X + (LIST_W - 2 - (s32)rf_length(name) * COL) / 2, CATEGORY_Y, PEACH);
+  print(LIST_X + (LIST_W - 2 - (s32)rf_columns(name) * COL) / 2, CATEGORY_Y, PEACH);
 
   if (at < list_top) list_top = at;
   if (at >= list_top + ITEM_ROWS) list_top = at - ITEM_ROWS + 1;
@@ -802,7 +801,7 @@ static void draw_page_tabs(void) {
   u32 from = 0, count = 0;
   for (;; from++) {
     for (width = 0, count = 0; from + count < tab_count; count++) {
-      const s32 w = (s32)rf_length(names[from + count]) * COL;
+      const s32 w = (s32)rf_columns(names[from + count]) * COL;
       if (width + w + (s32)count * TAB_GAP > TABS_W) break;
       width += w;
     }
@@ -854,7 +853,7 @@ static void draw_list(struct rf_menu *m) {
   printer[PRINTER_GLYPH_W] = gw, printer[PRINTER_GLYPH_H] = gh, printer[PRINTER_COLOUR] = colour;
 }
 
-static const char help[] = "Every item, and where to find it.";
+static const char *const help = "Every item, and where to find it.";
 
 static void menu(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;

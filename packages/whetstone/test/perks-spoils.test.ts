@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
+import { ACCOUNT_ITEMS } from "../src/game/item-table.js";
+import { accountItems } from "../src/patches/perks-carves-rewards.js";
 import { carveRescue, carveRescueMissing, perksObjects } from "../src/patches/perks.js";
 import { HUD, HUNTER, QUEST, SAVE, bootBlob } from "./game.js";
 import { PERKS_OFF } from "./perks-externs.js";
+import { perkIndex, perkSaveBit } from "./perks-route.js";
 import { saved } from "./save-data.js";
 
 const PICKER = 0x08910100;
@@ -52,7 +55,11 @@ function harness({ owned = true, spots = SPOTS_GLOBAL, rescue = 0 } = {}) {
       rf_perks_spoils_spots: spots,
       rf_perks_spoils_rescue: rescue,
     },
-    data: { rf_perks_fortune_carve_species: species, rf_perks_spoils_species: species },
+    data: {
+      rf_perks_fortune_carve_species: species,
+      rf_perks_spoils_species: species,
+      rf_perks_spoils_account: accountItems(),
+    },
     hooks: {
       originals: [
         { hook: HOOK.rewards, target: REWARD_ROLL },
@@ -137,6 +144,89 @@ test("the carves left on a large monster's body are rolled into the rewards", ()
       .sort(),
     [7, 8],
   );
+});
+
+/** Low rank Daimyo Hermitaur's body: its rarest entry is Carapaceon Brains, an Account Item. */
+const BRAINS = 306;
+const DAIMYO_BODY: [number, number][] = [
+  [60, 11],
+  [19, 12],
+  [10, 13],
+  [10, 14],
+  [1, BRAINS],
+];
+/**
+ * A harness whose carve list is `entries`, rolled as the game's picker does (a roll modulo the
+ * chances' sum, each roll in turn), with the chances each roll saw.
+ */
+function rolled(entries: [number, number][], options: Parameters<typeof harness>[0]) {
+  const h = harness(options);
+  const { cpu } = h;
+  const chances = () => entries.map((_, k) => cpu.u16(CARVE_LIST + k * 4));
+  entries.forEach(([chance, item], k) => {
+    cpu.setU16(CARVE_LIST + k * 4, chance);
+    cpu.setU16(CARVE_LIST + k * 4 + 2, item);
+  });
+  cpu.setU16(CARVE_LIST + entries.length * 4, FREE);
+  const seen: number[][] = [];
+  cpu.native.set(PICKER, () => {
+    const now = chances();
+    const total = now.reduce((a, b) => a + b, 0);
+    assert.ok(total > 0, "the picker divides by the chances' sum");
+    let roll = seen.push(now) % total;
+    return entries[now.findIndex((c) => (roll -= c) < 0)]![1];
+  });
+  return { ...h, seen, chances };
+}
+
+for (const [how, options] of [
+  ["Victory Spoils", { owned: true }],
+  ["Out-of-reach carves", { owned: false, rescue: 1 }],
+] as const) {
+  test(`${how}: an Account Item is never rolled, and the list is put back`, () => {
+    const h = rolled(DAIMYO_BODY, options);
+    h.spot(0, 100, 99); // each of the 99 rolls there are without the brains
+    h.frame();
+    h.rewards();
+    assert.deepEqual(
+      h.box().sort(([a], [b]) => a! - b!),
+      [
+        [11, 60],
+        [12, 19],
+        [13, 10],
+        [14, 10],
+      ],
+    );
+    assert.deepEqual(h.chances(), [60, 19, 10, 10, 1]);
+  });
+
+  test(`${how}: Fortune doubles the rarest parts, not an Account Item rarer than them`, () => {
+    const h = rolled(DAIMYO_BODY, options);
+    const fortune = perkSaveBit(perkIndex("Rathalos Fortune")); // the harness's body is Rathalos's
+    h.cpu.setU32(fortune.at, (h.cpu.u32(fortune.at) | fortune.mask) >>> 0);
+    h.spot(0, 100, 2);
+    h.frame();
+    h.rewards();
+    assert.deepEqual(h.seen, [
+      [60, 19, 20, 20, 0],
+      [60, 19, 20, 20, 0],
+    ]);
+    assert.deepEqual(h.chances(), [60, 19, 10, 10, 1]);
+  });
+
+  test(`${how}: a list of Account Items alone is never rolled, and pays nothing`, () => {
+    const h = rolled([[100, BRAINS]], options);
+    h.spot(0, 100, 3);
+    h.frame();
+    h.rewards();
+    assert.deepEqual([h.box(), h.seen, h.chances()], [[], [], [100]]);
+  });
+}
+
+test("every Account Item is on the list the blob leaves out, ended by 0", () => {
+  const list = accountItems();
+  const ids = Array.from({ length: list.length / 2 }, (_, k) => list.readUInt16LE(k * 2));
+  assert.deepEqual(ids, [...ACCOUNT_ITEMS, 0]);
 });
 
 test("a body that's gone, or whose slot went to a bigger one, is remembered", () => {

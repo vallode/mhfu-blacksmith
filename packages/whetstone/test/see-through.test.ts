@@ -2,8 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
+import { codeSegment } from "../src/patches/mips.js";
 import { cameraObjects } from "../src/patches/camera.js";
-import { seeThrough, seeThroughObjects, wallTransparencyStep } from "../src/patches/see-through.js";
+import {
+  findSweepStage,
+  seeThrough,
+  seeThroughObjects,
+  wallTransparencyStep,
+} from "../src/patches/see-through.js";
 import { defaultWhetstoneSettings } from "../src/settings.js";
 import { bootBlob, SAVE } from "./game.js";
 import { saved } from "./save-data.js";
@@ -19,6 +25,12 @@ const ARG = 0x09900000;
 const TRANSPARENCY = saved("wall_transparency");
 const EYE = RENDERER + 0x150;
 const HUNTER = RENDERER + 0x1a0;
+/** Photo mode's camera, and what it looks at. */
+const VIEW = RENDERER + 0xb40;
+const STAGE_GLOBAL = 0x09d1a060;
+const STAGE_OBJECT = 0x09d19780;
+const PHOTO_ON = 0x08871000;
+const PHOTO_HIDES = 0x08871100;
 /** The buffer being built, and where its list and the stage's commands are. */
 const BUFFER = 1;
 const LISTS = GFX + 0x198 + BUFFER * 0x40000;
@@ -33,7 +45,7 @@ const BLEND = [0x21000001, 0xdf000032, 0xe0ffffff, 0xe1ffffff, 0xe7000000];
 const jumpTo = (to: number) => [0x10000000 | ((to >>> 8) & 0xff0000), 0x08000000 | (to & 0xffffff)];
 const floatBits = (v: number) => Buffer.from(Float32Array.of(v).buffer).readUInt32LE(0);
 
-function world(transparency = 70) {
+function world(transparency = 70, extra: Record<string, number> = {}) {
   const g = bootBlob({
     objects: seeThroughObjects(),
     externs: {
@@ -42,13 +54,16 @@ function world(transparency = 70) {
       rf_see_stage_sweep: SWEEP,
       rf_see_transparency: wallTransparencyStep(transparency) + 1,
       sceKernelDcacheWritebackAll: FLUSH,
+      ...extra,
     },
   });
   const { cpu, blob } = g;
   cpu.native.set(FLUSH, () => 0);
   // The sweep past its two first words: what it hits.
   let hit = 1;
+  const asked: number[][] = [];
   cpu.native.set(SWEEP + 8, (c) => {
+    asked.push([4, 5, 6, 8].map((r) => c.reg[r]! >>> 0));
     c.reg[29] = (c.reg[29]! + 0x80) | 0;
     c.reg[31] = cpu.u32(c.reg[29]! - 0x80 + 0x3c) | 0;
     return hit;
@@ -134,6 +149,7 @@ function world(transparency = 70) {
     follow,
     through,
     vector,
+    asked,
     setHit: (v: number) => (hit = v),
   };
 }
@@ -274,6 +290,81 @@ test("with no new sweep, the wall is kept while the camera stays, and dropped on
   untouched(g);
 });
 
+/** Photo mode on or off, its camera 1000 from the hunter on the other side. */
+function photo(stage = true) {
+  let on = 1;
+  let hides = 0;
+  const g = world(70, {
+    rf_photo_on: PHOTO_ON,
+    rf_photo_hides_hunter: PHOTO_HIDES,
+    ...(stage ? { rf_see_stage: STAGE_GLOBAL } : {}),
+  });
+  g.cpu.native.set(PHOTO_ON, () => on);
+  g.cpu.native.set(PHOTO_HIDES, () => hides);
+  g.cpu.setU32(STAGE_GLOBAL, STAGE_OBJECT);
+  g.vector(VIEW, [0, 0, 1500]);
+  g.vector(VIEW + 0x10, [0, 0, 400]);
+  return { ...g, setPhoto: (v: number) => (on = v), setHides: (v: number) => (hides = v) };
+}
+
+test("in photo mode the walls clear for the photo's camera", () => {
+  const g = photo();
+  // The follow camera had nothing in the way.
+  g.setHit(0);
+  g.sweep(HUNTER);
+  g.asked.length = 0;
+  g.setHit(1);
+  g.swap();
+  assert.deepEqual(g.asked, [[STAGE_OBJECT, HUNTER, VIEW, 0x8009]], "hunter to the photo's eye");
+  // 955 units from the photo's eye.
+  const split = Math.floor(65535 - (32767.5 * 60) / 955);
+  assert.ok(g.follow(4).words.includes(0xd6000000 + split));
+  assert.ok(g.follow(8).words.includes(0xd7000000 + split));
+});
+
+test("in photo mode a wall only the follow camera is behind stays solid, until it's over", () => {
+  const g = photo();
+  g.sweep(HUNTER);
+  g.setPhoto(0);
+  g.swap();
+  g.setPhoto(1);
+  g.setHit(0);
+  g.list();
+  untouched(g);
+  // Looking away from the hunter there's no depth to split at.
+  g.setHit(1);
+  g.vector(VIEW + 0x10, [0, 0, 2000]);
+  untouched(g);
+  // The photo's over: the follow camera hasn't moved, and nor has its wall.
+  g.setPhoto(0);
+  const before = g.heads();
+  g.swap();
+  assert.notDeepEqual(g.heads(), before);
+});
+
+test("in photo mode the walls stay solid while the hunter is hidden", () => {
+  const g = photo();
+  g.setHides(1);
+  untouched(g);
+  g.setHides(0);
+  const before = g.heads();
+  g.swap();
+  assert.notDeepEqual(g.heads(), before);
+});
+
+test("in photo mode nothing is asked with Through walls off, or with no stage", () => {
+  const g = photo();
+  g.through(false);
+  g.asked.length = 0;
+  untouched(g);
+  g.through(true);
+  g.cpu.setU32(STAGE_GLOBAL, 0);
+  untouched(g);
+  const unknown = photo(false);
+  untouched(unknown);
+  assert.deepEqual([...g.asked, ...unknown.asked], []);
+});
+
 test("the blend state is left as the scene had it", () => {
   const g = world();
   // The last the scene sets, in an effect's layer.
@@ -371,6 +462,11 @@ for (const region of ["EU", "US", "JP", "FUC"] as Region[]) {
     assert.ok(typeof found !== "string", String(found));
     assert.equal(found.calls!.length, 1);
     assert.equal(found.externs!.rf_see_transparency, 8, "70%");
+    const stage = found.externs!.rf_see_stage;
+    assert.ok(stage, "the sweep's stage");
+    if (region === "EU") assert.equal(stage, STAGE_GLOBAL);
+    const segment = codeSegment(game.eboot!)!;
+    assert.equal(findSweepStage(game.eboot!, segment, 0x08804000), null, "not a sweep");
     // Off the option's step: the report says what the disc has.
     const settings = { ...defaultWhetstoneSettings(), "camera.wallTransparency": 75 };
     const off = seeThrough.prepare({ game, settings } as Parameters<typeof seeThrough.prepare>[0]);

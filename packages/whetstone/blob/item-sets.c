@@ -54,9 +54,7 @@ extern const u8 rf_item_colours[];
 extern const u8 rf_sprite_draw[];
 
 /* The Item Box menu's object: its cursor, state (1 a row open) and the row's step. */
-#define CURSOR 0x36
 #define STATE 0x38
-#define STEP 0x39 /* 0 when the row opens: the game clears it */
 #define ROW 6     /* the new row's: after Sell Item */
 /* The HUD's help bar under the box (bit 2), which the game shows for an open row. */
 #define HELP_BAR 4
@@ -468,8 +466,8 @@ static void check(void) {
 static u32 run(u8 *q, u32 b) {
   u8 *hud = *rf_town_hud;
   if (hud) *(u32 *)(hud + HUD_HELP) &= ~(u32)HELP_BAR; /* the help is ours */
-  if (!q[STEP]) {
-    q[STEP] = 1;
+  if (!q[BOX_MENU_STEP]) {
+    q[BOX_MENU_STEP] = 1;
     /* The save's 24 slots are the live pouch's first 24 (pouch_slots). */
     if (rf_pouch_home) rf_pouch_home();
     items_page = 0;
@@ -624,7 +622,7 @@ static void swap_icons(char *s) {
     else if (s[3] == BACK_ICON) s[3] = CONFIRM_ICON;
   }
 }
-static const char empty_set[] = "~C10Empty~C00";
+static const char *const empty_set = "~C10Empty~C00";
 static const char text_format[] = "%s";
 
 /* `s`, cut to `columns` (a UTF-8 character a column), into `name`. */
@@ -677,7 +675,7 @@ static void draw(u8 *q) {
   rf_list_window(hud, LIST_X, top, LIST_W, PAGE, PAGE, page_names, title, cursor % PAGE);
   for (u32 k = 0; k < PAGE; k++) {
     if (count(page * PAGE + k)) continue;
-    print(printer, LIST_X + LIST_W - 8 - 5 * ADVANCE, (top + 0x19 + k * LINE), empty_set, 0);
+    print(printer, LIST_X + LIST_W - 8 - rf_columns(empty_set) * ADVANCE, (top + 0x19 + k * LINE), empty_set, 0);
   }
 
   /*
@@ -724,7 +722,7 @@ static void draw(u8 *q) {
   rf_draw_window(hud, &help_rect, text, ALPHA);
 }
 
-static const char label[] = "Item Sets";
+static const char *const label = "Item Sets";
 
 static void menu(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
@@ -741,7 +739,7 @@ static void menu(u8 *arg) {
   }
   if (m->site != (u32)rf_item_sets_run_site && m->site != (u32)rf_item_sets_draw_site) return;
   u8 *q = (u8 *)m->args[0];
-  if (q[STATE] != 1 || q[CURSOR] != ROW) return; /* Sell's */
+  if (q[STATE] != 1 || q[BOX_MENU_ROW] != ROW) return; /* Sell's */
   if (m->site == (u32)rf_item_sets_run_site) {
     m->result = (s32)run(q, m->args[1] & 0xffff);
   } else {

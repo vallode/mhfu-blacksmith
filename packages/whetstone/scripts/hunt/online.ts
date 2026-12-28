@@ -41,16 +41,30 @@ import {
   AdhocServer,
   assertLocal,
   assertOnlyLoopback,
+  freePorts,
   pidOf,
   writeSettings,
 } from "./online-net.js";
-import { judge, plan, SETTLE, SETTLE_SERVER, type Event, type Seen } from "./online-plan.js";
+import {
+  judge,
+  netState,
+  plan,
+  SETTLE,
+  SETTLE_SERVER,
+  type Event,
+  type Seen,
+} from "./online-plan.js";
+import { SAVE } from "./party/game.js";
 import { Found, Player, seeded, type Recorded } from "./player.js";
 import { prepare } from "./prepare.js";
+import type { AdhocPorts } from "./ports.js";
 import { findCrash, Psp } from "./psp.js";
+import { REAL_TIME, takeRoom } from "./room.js";
 import type { Check, Failure } from "./types.js";
 
 const TICK = 0.1;
+/** Emulated seconds between looks at every process's open sockets, which take real time. */
+const GUARD_EVERY = 5;
 /** A problem the hunt's own looks found: no one instance's world goes with it. */
 class Wrong extends Error {
   constructor(
@@ -143,7 +157,7 @@ class Hunter {
     return !!this.psp && this.want && !this.stalled;
   }
 
-  async launch(settings: string): Promise<void> {
+  async launch(settings: string, adhoc: AdhocPorts): Promise<void> {
     const logFile = path.join(this.dir, "ppsspp.log");
     if (existsSync(logFile))
       renameSync(logFile, path.join(this.dir, `ppsspp-${this.launches}.log`));
@@ -154,6 +168,7 @@ class Hunter {
       iso,
       state,
       dir: this.dir,
+      adhoc,
       // The instance number gives the MAC: the same hunter keeps the same one.
       args: [
         `--appendconfig=${settings}`,
@@ -173,6 +188,9 @@ class Hunter {
     const name = Buffer.alloc(18);
     name.write(this.name, "utf16le");
     await this.player.poke(NAME_AT, name);
+    // Village hunters (rf_save_data's village_hunters, blob/rf.h): ghosts for one, solid for the next.
+    const look = 1 + ((this.options.seed + this.index) % 2);
+    await this.player.poke(SAVE + 0x666e0 + 3749, Buffer.from([look]));
     this.box = await findBox(this.psp);
     this.heard = [];
     this.stick = [0, 0];
@@ -228,6 +246,7 @@ export async function runOnlineHunt(options: OnlineOptions): Promise<HuntResult>
   const { base, dir, seed, seconds } = options;
   if (options.hunters < 2 || options.hunters > 3) throw new Error("Two or three hunters.");
   if (existsSync(path.join(dir, "hunt.json"))) throw new Error(`${dir} already holds a hunt.`);
+  const ports = await freePorts();
   mkdirSync(dir, { recursive: true });
   const result: HuntResult = {
     bot: "online",
@@ -243,17 +262,32 @@ export async function runOnlineHunt(options: OnlineOptions): Promise<HuntResult>
   writeFileSync(path.join(dir, "events.json"), `${JSON.stringify(events, null, 1)}\n`);
   const settings = path.join(dir, "network.ini");
   writeSettings(settings);
-  const server = new AdhocServer(path.join(dir, "server.log"));
+  const server = new AdhocServer(path.join(dir, "server.log"), ports);
   const finder = new LiveFinder();
   const hunters = Array.from({ length: options.hunters }, (_, i) => new Hunter(i, options));
   let now = 0;
   // When anything last changed, and when the server last came back.
   let changed = 0;
   let served = -Infinity;
+  // When the socket guard is next due.
+  let guardAt = 0;
   let settledLooks = 0;
   const lasting = new Map<string, number>();
   const log = (line: string) => {
     appendFileSync(path.join(dir, "hunt.log"), `${now.toFixed(1).padStart(7)}  ${line}\n`);
+  };
+
+  /**
+   * The socket guard: pgrep and lsof for the server and every game, one after
+   * another. Both cost real time the games stand still for, so between starts
+   * it runs only every GUARD_EVERY seconds; a start runs it at once.
+   */
+  const guard = (force = false) => {
+    if (!force && now < guardAt) return;
+    guardAt = now + GUARD_EVERY;
+    for (const pid of [server.pid, ...hunters.map((h) => pidOf(`${h.dir}/memstick`))]) {
+      if (pid) assertOnlyLoopback(pid);
+    }
   };
 
   const apply = async (event: Event) => {
@@ -262,8 +296,11 @@ export async function runOnlineHunt(options: OnlineOptions): Promise<HuntResult>
       if (event.do === "server-stop") {
         log("server stops");
         await server.stop();
+        // Both ports stay held while it's down, so nothing else takes them.
+        await server.reserve();
       } else {
         await server.start();
+        guard(true);
         served = now;
         log("server is back");
       }
@@ -275,17 +312,18 @@ export async function runOnlineHunt(options: OnlineOptions): Promise<HuntResult>
     if (event.do === "online" || event.do === "offline")
       await hunter.setOnline(event.do === "online");
     else if (event.do === "drop") await hunter.close();
-    else if (event.do === "relaunch") await hunter.launch(settings);
-    else hunter.stalled = event.do === "stall";
+    else if (event.do === "relaunch") {
+      await hunter.launch(settings, ports);
+      // A process of its own has started: guard it at once.
+      guard(true);
+    } else hunter.stalled = event.do === "stall";
     if (event.do === "resume" || event.do === "relaunch") hunter.backAt = now;
     if (hunter.joined) hunter.goneSince = null;
     else if (was) hunter.goneSince = now;
   };
 
   const look = async () => {
-    for (const pid of [server.pid, ...hunters.map((h) => pidOf(`${h.dir}/memstick`))]) {
-      if (pid) assertOnlyLoopback(pid);
-    }
+    guard();
     if (server.died) throw new Wrong("server-died", "the ad hoc server exited");
     const seen: Seen[] = [];
     for (const hunter of hunters) {
@@ -303,13 +341,19 @@ export async function runOnlineHunt(options: OnlineOptions): Promise<HuntResult>
         .filter((g) => g.name.endsWith("/POKKE"))
         .reduce((sum, g) => sum + g.members, 0);
       const joined = seen.filter((s) => s.joined).length;
-      if (members !== joined) {
+      // Asleep, a hunter's connection is open still, and the server keeps it for minutes (CTL_IDLE_MS).
+      const asleep = hunters.filter((h) => h.stalled).length;
+      if (members < joined || members > joined + asleep) {
         wrong.push(["server-members", `the server has ${members} in POKKE, ${joined} are online`]);
       }
     }
     log(
       `${settled ? "settled " : ""}${seen
-        .map((s) => `${s.name}${s.joined ? "" : " (off)"}:${s.view ? `[${s.view.names}]` : "-"}`)
+        .map((s) => {
+          // The net's state by name, then who it counts; "-" when it can't be asked.
+          const view = s.view ? `${netState(s.view.net)}[${s.view.names}]` : "-";
+          return `${s.name}${s.joined ? "" : " (off)"}:${view}`;
+        })
         .join(" ")}`,
     );
     for (const key of lasting.keys()) {
@@ -334,11 +378,20 @@ export async function runOnlineHunt(options: OnlineOptions): Promise<HuntResult>
   };
   process.once("SIGINT", stopped).once("SIGTERM", stopped);
 
+  // The hunt's own speed, first tick to last: the games run at real time, so
+  // what's over that is what its looks and checks cost.
+  let firstTick = 0;
+  let lastTick = 0;
   try {
     await server.start();
-    for (const hunter of hunters) await hunter.launch(settings);
+    guard(true);
+    for (const hunter of hunters) {
+      await hunter.launch(settings, ports);
+      guard(true);
+    }
     let next = 0;
     for (let tick = 0; now < seconds; tick++) {
+      if (tick === 0) firstTick = performance.now();
       now = tick * TICK;
       while (next < events.length && events[next]!.at <= now) await apply(events[next++]!);
       // All settle before any is thrown, so none is left running on its own.
@@ -354,6 +407,7 @@ export async function runOnlineHunt(options: OnlineOptions): Promise<HuntResult>
       });
       result.played = now;
       if (tick % 10 === 9) await look();
+      lastTick = performance.now();
     }
   } catch (error) {
     const failure: Failure | null =
@@ -372,6 +426,12 @@ export async function runOnlineHunt(options: OnlineOptions): Promise<HuntResult>
     `${settledLooks} settled looks; live[] ` +
       (finder.address === null ? "not found" : `at ${finder.address.toString(16)}`),
   );
+  if (firstTick && lastTick) {
+    log(
+      `played ${now.toFixed(1)} s emulated in ${((lastTick - firstTick) / 1000).toFixed(1)} s real` +
+        ", first tick to last",
+    );
+  }
   // A hunt that never got to check anything found nothing for the wrong reason.
   if (!result.failure && !result.botError && (!settledLooks || finder.address === null)) {
     result.botError = "Nothing was checked: see hunt.log.";
@@ -391,7 +451,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const [base, seed = "1", seconds = "300", hunters = "2"] = process.argv.slice(2);
   if (!base)
     throw new Error("tsx scripts/hunt/online.ts <prepared dir> <seed> [seconds] [hunters]");
-  const dir = path.resolve(base, "..", "online", `seed-${seed}-${hunters}`);
+  await takeRoom(Number(hunters) * REAL_TIME);
+  const dir = path.resolve(base, "online", `seed-${seed}-${hunters}`);
   const result = await runOnlineHunt({
     dir,
     base: await prepare(path.resolve(base)),

@@ -250,6 +250,17 @@ and the others go in.
   whether supplies came; the next monster comes painted on the map. In the
   break the START menu's Abandon Quest row is End Quest, which ends the hunt
   and keeps every reward; mid-fight it stays Abandon Quest and keeps a third.
+  A body still there when the two minutes are up is taken away, as the game
+  does at a body's own end (the unit's `+0x1D4` set to 3). A monster killed
+  in the air falls until it touches the ground, and only then starts to count
+  down; one that never lands stayed for good, and the next never came.
+- Online, each game runs the hunt by itself, and all of them have to come to
+  the same monsters, as the game keeps monsters in step by their slot alone.
+  So the monsters and where they start are drawn from one number and the
+  hunt's own. That number comes from the 15 bytes the game shares as an online
+  quest departs (EU 0x08A62C8C), which it waits for before it loads the quest
+  and seeds the quest's own rolls from (EU 0x0886993C). Offline it's the
+  clock's. `hunt party endless` plays five hunts with two hunters.
 - The longer the run, the more it pays: each hunt rolls its rewards once for
   monsters 1 and 2, twice for 3 and 4, three times for 5 and 6, four times
   from the 7th. The money is paid in full from the 3rd monster: a run ended
@@ -563,8 +574,8 @@ carve it: past an area's edge, in lava or water, or out of bounds. When a
 quest is cleared, the body and severed tail carves left on any large monster
 the hunter never came close enough to carve are rolled with the game's picker
 on the monster's own list and added to the rewards, tagged as bonus rewards,
-as [Victory Spoils](guild-perks-starter.md#victory-spoils) does. Bodies gone
-before the quest ended count too.
+as [Victory Spoils](guild-perks-starter.md#victory-spoils) does, never an
+Account Item. Bodies gone before the quest ended count too.
 
 The rule is whether the hunter ever came close enough, not whether they could
 have: telling the two apart would mean knowing which floor the hunter can

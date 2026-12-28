@@ -27,7 +27,8 @@
  * MARKS lists, so its asks name the MACs of the tags drawn lately:
  * village-ghosts.c's copy_tags hands each tag to rf_marks_tag, which notes
  * its MAC and draws its mark, left of the name where the hall's icon would
- * be. Its answers go into a cache by MAC, so a tag that leaves the screen
+ * be. The local hunter's own tag is the game's, with the weapon icon, so its
+ * mark takes the icon's place as in the hall. The answers go into a cache by MAC, so a tag that leaves the screen
  * and comes back has its mark at once.
  *
  * A quest's name plates draw the icon with a coloured sprite routine, whose
@@ -271,12 +272,29 @@ static u32 mark_by_mac(const u8 *mac) {
   return 0;
 }
 
-/* Mark n (from 1) with its top left at (x, y). */
-static void draw(u32 hud, u32 n, s32 x, s32 y) {
-  for (u32 k = mark_starts[n - 1]; k < mark_starts[n]; k++) {
-    const struct mark_rect *q = &mark_rects[k];
-    rf_call9(rf_fill, hud, (u32)(x + q->x), (u32)(y + q->y), q->w, q->h, q->rgb >> 16,
-             (q->rgb >> 8) & 0xff, q->rgb & 0xff, 0xff);
+/*
+ * Mark n (from 1) with its top left at (x, y), `size` sixteenths of its own
+ * size. A smaller one's pixels are picked from the whole one's with both ends
+ * kept, and its outline goes on last, a pixel at least, so none of it is lost.
+ */
+#define WHOLE 16
+#define OUTLINE 0x141414
+/* The first of `span` + 1 pixels that shows the whole mark's pixel `at` or one past it. */
+static s32 shrunk(s32 at, s32 span) { return (at * span - span / 2 + MARK_SIZE - 2) / (MARK_SIZE - 1); }
+static void draw(u32 hud, u32 n, s32 x, s32 y, s32 size) {
+  const s32 span = (MARK_SIZE * size + WHOLE / 2) / WHOLE - 1;
+  for (u32 outline = 0; outline < 2; outline++) {
+    for (u32 k = mark_starts[n - 1]; k < mark_starts[n]; k++) {
+      const struct mark_rect *q = &mark_rects[k];
+      if ((q->rgb == OUTLINE) != outline) continue;
+      const s32 left = shrunk(q->x, span), top = shrunk(q->y, span);
+      s32 w = shrunk(q->x + q->w, span) - left, h = shrunk(q->y + q->h, span) - top;
+      if (outline && !w) w = 1;
+      if (outline && !h) h = 1;
+      if (!w || !h) continue;
+      rf_call9(rf_fill, hud, (u32)(x + left), (u32)(y + top), (u32)w, (u32)h, q->rgb >> 16,
+               (q->rgb >> 8) & 0xff, q->rgb & 0xff, 0xff);
+    }
   }
 }
 
@@ -285,37 +303,13 @@ static void plate(struct rf_menu *m) {
   const u32 mark = known ? mark_by_mac(rf_who_mac(rf_who_plate_unit((u32)m->s0), rf_net_own_mac)) : 0;
   if (!mark) return; /* the game draws the weapon icon */
   const s32 x = (s16)m->args[1], y = (s16)m->args[2];
-  draw(m->args[0], mark, x + (ICON_W - MARK_SIZE) / 2, y + (ICON_H - MARK_SIZE) / 2);
+  draw(m->args[0], mark, x + (ICON_W - MARK_SIZE) / 2, y + (ICON_H - MARK_SIZE) / 2, WHOLE);
   m->handled = 1;
   m->result = 0;
 }
 
-static void tag(u8 *arg) {
-  struct rf_menu *m = (struct rf_menu *)arg;
-  if (m->handled || mode != HALL) return;
-  if (m->site == (u32)rf_marks_plate_site) {
-    plate(m);
-    return;
-  }
-  /* Its own call only: cap draws much of the HUD, and other features may take its other calls. */
-  if (m->site != (u32)rf_marks_site) return;
-  const u32 mark = known ? mark_by_mac(rf_who_mac(rf_who_unit(m->s2), rf_net_own_mac)) : 0;
-  if (!mark) return; /* the game draws the weapon icon */
-  const s32 x = (s16)m->args[1], y = (s16)m->args[2];
-  draw(m->args[0], mark, x + (ICON_W - MARK_SIZE) / 2, y + (ICON_H - MARK_SIZE) / 2);
-  m->handled = 1;
-  m->result = 0;
-}
-
-/*
- * A ghost's name tag in the village (village-ghosts.c's copy_tags), its name
- * at (x, y) in the HUD layer `layer` (9 to 14): its MAC is asked about, and
- * its mark drawn where the hall's icon would be. The fill reads nothing of
- * its HUD but the layer byte (test/hunter-marks.test.ts checks each disc's),
- * so it's given one of its own.
- */
-void rf_marks_tag(u32 layer, const u8 *mac, s32 x, s32 y) {
-  if (mode != VILLAGE) return;
+/* A tag drawn in the village: its MAC is one the asks name. */
+static void want(const u8 *mac) {
   u32 k = 0;
   while (k < nwanted && !rf_same(wanted[k].mac, mac, 6)) k++;
   if (k == nwanted) {
@@ -326,25 +320,59 @@ void rf_marks_tag(u32 layer, const u8 *mac, s32 x, s32 y) {
       k = 0;
       for (u32 j = 1; j < MARKS_MAX; j++)
         if (wanted[j].seen < wanted[k].seen) k = j;
-      if (frames - wanted[k].seen <= ASK_EVERY) k = MARKS_MAX;
+      if (frames - wanted[k].seen <= ASK_EVERY) return;
     }
-    if (k < MARKS_MAX) {
-      for (u32 b = 0; b < 6; b++) wanted[k].mac[b] = mac[b];
-      fresh = 1;
-    }
+    for (u32 b = 0; b < 6; b++) wanted[k].mac[b] = mac[b];
+    fresh = 1;
   }
-  if (k < MARKS_MAX) wanted[k].seen = frames;
-  u32 mark = 0;
-  for (u32 j = 0; j < known; j++) {
-    if (!rf_same(marks[j].mac, mac, 6)) continue;
-    marks[j].used = frames; /* on screen: kept in the cache */
-    mark = marks[j].mark <= MARKS ? marks[j].mark : 0;
+  wanted[k].seen = frames;
+}
+
+/* A village tag's mark, 0 for none: asked about, and kept in the cache while it's on screen. */
+static u32 village_mark(const u8 *mac) {
+  want(mac);
+  for (u32 k = 0; k < known; k++)
+    if (rf_same(marks[k].mac, mac, 6)) marks[k].used = frames;
+  return mark_by_mac(mac);
+}
+
+static void tag(u8 *arg) {
+  struct rf_menu *m = (struct rf_menu *)arg;
+  if (m->handled || mode == NOWHERE) return;
+  if (m->site == (u32)rf_marks_plate_site) {
+    if (mode == HALL) plate(m);
+    return;
   }
+  /* Its own call only: cap draws much of the HUD, and other features may take its other calls. */
+  if (m->site != (u32)rf_marks_site) return;
+  const u8 *mac = rf_who_mac(rf_who_unit(m->s2), rf_net_own_mac);
+  /* In the village the game's own tags are the local hunter's and the ghosts' templates', which are nobody's. */
+  if (mode == VILLAGE && mac != rf_net_own_mac) return;
+  const u32 mark = mode == VILLAGE ? village_mark(mac) : mark_by_mac(mac);
+  if (!mark) return; /* the game draws the weapon icon */
+  const s32 x = (s16)m->args[1], y = (s16)m->args[2];
+  draw(m->args[0], mark, x + (ICON_W - MARK_SIZE) / 2, y + (ICON_H - MARK_SIZE) / 2, WHOLE);
+  m->handled = 1;
+  m->result = 0;
+}
+
+/*
+ * A ghost's name tag in the village (village-ghosts.c's copy_tags), its name
+ * at (x, y) in the HUD layer `layer` (9 to 14), its glyphs `glyph_w` wide (16,
+ * or less for a hunter far away; the mark shrinks with it): its MAC is asked about, and
+ * its mark drawn where the hall's icon would be. The fill reads nothing of
+ * its HUD but the layer byte (test/hunter-marks.test.ts checks each disc's),
+ * so it's given one of its own.
+ */
+void rf_marks_tag(u32 layer, const u8 *mac, s32 x, s32 y, u32 glyph_w) {
+  const s32 size = (s32)glyph_w; /* a full-size name's glyphs are WHOLE wide */
+  if (mode != VILLAGE) return;
+  const u32 mark = village_mark(mac);
   if (!mark) return;
   static u8 hud_layer;
   hud_layer = (u8)layer;
-  draw((u32)&hud_layer - HUD_LAYER, mark, x - ICON_LEFT + (ICON_W - MARK_SIZE) / 2,
-       y - ICON_UP + (ICON_H - MARK_SIZE) / 2);
+  draw((u32)&hud_layer - HUD_LAYER, mark, x + ((-ICON_LEFT + (ICON_W - MARK_SIZE) / 2) * size >> 4), /* to the left and up, not to 0 */
+       y + ((-ICON_UP + (ICON_H - MARK_SIZE) / 2) * size >> 4), size);
 }
 
 void rf_hunter_marks_init(u32 reason, u8 *save) {

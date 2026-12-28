@@ -299,12 +299,17 @@ hunter carries in both hands (Sootstone Ore, Powderstone, an egg), which the
 game then takes the hunter into the carry with. Once a point runs out, the
 last tool breaks, the pouch is full or a carried item came, the game doesn't see the gather's buttons (○, and □ for
 a tool) until they're let go, so the hunter gets up and doesn't get down
-again. On a FUComplete disc that also stops FUComplete's own hold to gather,
-which would otherwise go on at an empty point. It's blob code
-(`blob/gather.c`) with calls of the START menu's hook, so it goes in with the
-START menu entry; with a Guild perks kit and no tool carried, ○ uses the kit.
+again; a ○ pressed once the item has come still answers the pouch-full window,
+as a tap however long it's held. On a FUComplete disc that also stops
+FUComplete's own hold to gather, which would otherwise go on at an empty point.
+It's blob code (`blob/gather.c`) with calls of the START menu's hook, so it goes
+in with the START menu entry; with a Guild perks kit and no tool carried, ○ uses
+the kit.
 A carve in reach comes first, as in the game: there ○ carves, and a held
-gather stops once a carve comes into reach.
+gather stops once a carve comes into reach. Holding ○ through a carve carves
+again, from the first cut and without getting up, until that body has none left;
+a full pouch or an item carried in both hands stops it as it does a gather. It
+works crouched too.
 
 What it found (EU; `src/patches/gather.ts` and `blob/gather.c` have the
 details):
@@ -325,6 +330,14 @@ details):
   0x09A630C0) and turns the hand gather's end into another (0x09A9CBA4). It
   never asks the point, so it gathers on at an empty one. Hiding the button
   at the pad read once Whetstone's hold stops ends both.
+- A carve is action 74 standing, in the gather's update, or 96 crouched, in
+  one of its own (EU 0x09AA14C0), both with motion 0x1A3: 344 frames, cutting
+  from 68 and getting up from 294, at 2 a game frame standing (2.2 crouched),
+  the item 60 game frames in. High Speed Gathering skips a standing carve from
+  frame 100 to 224, and there a repeat's item comes after 40, before the hunter
+  gets up. Spots that aren't a monster's body or tail are actions 124 and 125,
+  with the hand gather's motion. What's left is the u16 at `+0x12` of the spot
+  that `find_spot` (EBOOT 0x0886CEA8) gives, 0xFF for one that never runs out.
 - With the pouch full, the item arrives in the game's swap window, not the
   pouch, and the gather's motion plays on behind it. A repeat then would
   start a gather while the window waits for ○, and its item would be lost.
@@ -409,7 +422,8 @@ SELECT in Change Equipment and Sell Equipment opens a list in the game's own
 window: Sort, which asks how to sort as SELECT did and is where the cursor
 starts (and what clears a filter), then Weapons, Armor and Favorites. A filter shows only those pieces, packed from the first cell in box
 order, with the game's own colours for what's worn and its own cursor and
-names; the d-pad moves through them and L and R turn their pages, which the
+names; the d-pad moves through them and L and R turn their pages, round from
+the last to the first as in the game's grid, which the
 page number counts (1/1 for a filter of one page). The filter
 shows under the hint in Sell and in the lower card's corner in Change
 Equipment, and it goes when the screen is left. A filter with nothing in it is
@@ -442,7 +456,9 @@ addresses; `src/patches/favorites.ts` has the details):
   page number (from the menu's `+0x42`) are read as the grid draws. The number
   is `page/pages`, with the box's pages from `pages(save)` (EU 0x08850E58: 8,
   and one more for each of two unlocks), and isn't shown below 2 pages
-  (`slti $at, $t1, 2`, which Whetstone makes 1; the box has 8 at least).
+  (`slti $at, $t1, 2`, which Whetstone makes 1; the box has 8 at least). Sell's
+  number is a function of its own ([Item filters](item-box.md#item-filters)),
+  whose call for the number the blob answers too.
 - The Item Box's update runs the open row from a jump table ([Item sets](#item-sets)),
   `run(menu, buttons)`; Change Equipment's and Sell's move their cursors
   (`+0x42`) by the d-pad, and L and R (with △ in Change Equipment) for the
@@ -537,7 +553,10 @@ town, in quests and in the Gathering Hall, and other players see it
 online: it goes with your hunter when you join a Gathering Hall, and a look
 worn or taken off in a hall shows to the others within moments, and on the
 quests you go on from it. [Hide helmet](hunter.md#hide-helmet)
-still hides the helmet under a look. The looks are in Whetstone's save
+still hides the helmet under a look. R wears the highlighted look and opens
+its [dyes](dyes.md): one of ten colors for the body and one for the trim of
+each piece, or of every piece at once, seen on the hunter as they're picked.
+The looks are in Whetstone's save
 data, the first 8 in `rf_save_data` and the rest, added later, in
 `rf_save_more`. It's blob code (`blob/wardrobe.c`) on the START menu's hook, so it
 goes in with the START menu entry.

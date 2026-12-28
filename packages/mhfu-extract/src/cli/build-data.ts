@@ -71,6 +71,7 @@ const COPIED_TARGETS: CopiedTarget[] = [
  * failing.
  */
 const OPTIONAL_TARGETS: CopiedTarget[] = [
+  "combinations",
   "veggie-trades",
   "farm",
   "awards",

@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Armor dyes: body or trim?</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: light-dark(#f1f0ec, #1b1c1e);
+      --card: light-dark(#fbfaf7, #26282b);
+      --stage: light-dark(#d9d8d2, #33363a);
+      --ink: light-dark(#22211e, #ecebe6);
+      --dim: light-dark(#5d5b54, #a9a8a1);
+      --line: light-dark(#c9c7bf, #44474c);
+      --on: light-dark(#a3328a, #f08ad6);
+    }
+    * {
+      box-sizing: border-box;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font:
+        16px/1.45 system-ui,
+        sans-serif;
+    }
+    button,
+    select,
+    .file {
+      font: inherit;
+      color: inherit;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      min-height: 44px;
+      padding: 0 14px;
+      cursor: pointer;
+    }
+    button:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+    button[aria-pressed="true"] {
+      border-color: var(--on);
+      box-shadow: inset 0 0 0 1px var(--on);
+    }
+    :focus-visible {
+      outline: 3px solid var(--on);
+      outline-offset: 2px;
+    }
+    .bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 12px;
+      align-items: center;
+    }
+    header,
+    main,
+    footer {
+      padding: 12px 20px;
+      max-width: 1500px;
+      margin: auto;
+    }
+    header {
+      border-bottom: 1px solid var(--line);
+    }
+    progress {
+      accent-color: var(--on);
+      width: 150px;
+    }
+    h1 {
+      font-size: 1.5rem;
+      line-height: 1.2;
+      margin: 0;
+    }
+    h2 {
+      font-size: 1.05rem;
+      margin: 0 0 4px;
+    }
+    p {
+      margin: 4px 0;
+      color: var(--dim);
+      max-width: 75ch;
+    }
+    .grow {
+      flex: 1;
+    }
+    .file {
+      display: inline-flex;
+      align-items: center;
+      position: relative;
+    }
+    .file input {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      cursor: pointer;
+      width: 100%;
+    }
+    .file:focus-within {
+      outline: 3px solid var(--on);
+    }
+    .dyes {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 24px;
+      margin: 12px 0;
+      align-items: center;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .row > span {
+      min-width: 3.2em;
+    }
+    .sws {
+      display: flex;
+      flex-wrap: wrap;
+    }
+    .sw {
+      width: 44px;
+      min-width: 0;
+      padding: 7px;
+      background: none;
+      border-color: transparent;
+      display: inline-flex;
+    }
+    .sw i {
+      width: 100%;
+      height: 28px;
+      border-radius: 4px;
+      border: 1px solid var(--line);
+    }
+    .sw i.orig {
+      background: linear-gradient(135deg, transparent 47%, var(--ink) 47% 53%, transparent 53%);
+    }
+    #grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
+      gap: 12px;
+      margin: 12px 0;
+    }
+    .tile {
+      padding: 0;
+      background: var(--stage);
+      border: 1px solid transparent;
+      border-radius: 8px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      text-align: left;
+    }
+    .tile canvas {
+      width: 100%;
+      aspect-ratio: 1;
+      display: block;
+      touch-action: pan-y;
+      cursor: grab;
+    }
+    button.tile:hover {
+      border-color: var(--ink);
+    }
+    button.tile[aria-pressed="true"] {
+      border-color: var(--on);
+      box-shadow: 0 0 0 2px var(--on);
+    }
+    .cap {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      padding: 8px 12px;
+      background: var(--card);
+      min-height: 42px;
+    }
+    .on {
+      margin-left: auto;
+      color: var(--on);
+      font-weight: 600;
+    }
+    kbd {
+      font: inherit;
+      font-size: 0.85em;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      padding: 0 6px;
+    }
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 6px 0;
+      max-height: 154px;
+      overflow: auto;
+      padding: 3px;
+    }
+    #hand {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 20px;
+      border-top: 1px solid var(--line);
+      padding-top: 16px;
+      margin-top: 20px;
+    }
+    #flat {
+      width: 256px;
+      height: 256px;
+      image-rendering: pixelated;
+      cursor: pointer;
+      border-radius: 4px;
+    }
+    #groups {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 10px 0;
+      max-width: 560px;
+    }
+    .group {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      min-width: 126px;
+    }
+    .group i {
+      width: 24px;
+      height: 24px;
+      border-radius: 4px;
+      border: 1px solid var(--line);
+    }
+    .group small {
+      margin-left: auto;
+      color: var(--dim);
+    }
+    .warn {
+      color: var(--on);
+    }
+    @media (max-width: 560px) {
+      header,
+      main,
+      footer {
+        padding: 12px;
+      }
+      #grid {
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+    }
+  </style>
+  <main id="load">Loading the armor…</main>
+  <div id="app" hidden>
+    <header class="bar">
+      <progress id="prog" aria-labelledby="progt"></progress
+      ><span id="progt" aria-live="polite"></span>
+      <label
+        >Show
+        <select id="fwhat">
+          <option value="all">everything</option>
+          <option value="todo">not decided</option>
+          <option value="done">decided</option>
+          <option value="none">none right</option>
+          <option value="splotchy">splotchy</option>
+          <option value="almost no trim">almost no trim</option>
+          <option value="little body">little body</option>
+          <option value="unlike its set">unlike its set</option>
+          <option value="asked for">asked for</option>
+        </select></label
+      >
+      <select id="fslot" aria-label="Armor slot">
+        <option value="">all slots</option>
+        <option>helmet</option>
+        <option>plate</option>
+        <option>gauntlets</option>
+        <option>waist</option>
+        <option>leggings</option></select
+      ><span class="grow"></span>
+      <label class="file"
+        >Load picks<input id="up" type="file" accept=".json,application/json" /></label
+      ><button id="down">Download picks</button>
+    </header>
+    <main>
+      <p id="nosave" class="warn" hidden>
+        This browser isn't keeping your picks. Download them before you close the page.
+      </p>
+      <p id="msg" class="warn" role="status"></p>
+      <p id="empty" hidden>Nothing here matches. Choose something else under Show.</p>
+      <div id="ask">
+        <div class="bar">
+          <h1 id="name"></h1>
+          <span id="pos"></span><span class="grow"></span><button id="prev">Previous</button
+          ><button id="next">Next</button>
+        </div>
+        <p id="sub"></p>
+        <div class="dyes">
+          <div class="row">
+            <span>Body</span>
+            <div class="sws" id="body"></div>
+          </div>
+          <div class="row">
+            <span>Trim</span>
+            <div class="sws" id="trim"></div>
+          </div>
+          <div class="bar">
+            <button id="split" aria-pressed="false">Show body in pink</button
+            ><button id="outfit" aria-pressed="false">Whole outfit</button>
+          </div>
+        </div>
+        <p>Pick the one where the dye lands on the right parts. Drag to turn them all.</p>
+        <div id="grid"></div>
+        <div class="bar">
+          <button id="none" aria-pressed="false">None of these is right</button
+          ><button id="clear">Clear my pick</button
+          ><label class="bar"
+            ><input type="checkbox" id="auto" checked /> Go to the next one after a pick</label
+          >
+        </div>
+        <div id="also"></div>
+        <section id="hand">
+          <canvas
+            id="flat"
+            width="64"
+            height="64"
+            aria-label="The texture, body in pink. Select a spot to switch its color between body and trim."
+          ></canvas>
+          <div>
+            <h2>Or split it by hand</h2>
+            <p>
+              Select a color, or a spot on the texture, to switch it between body and trim. The
+              result shows up above as Yours.
+            </p>
+            <div id="groups"></div>
+            <button id="usehand" disabled>Use my split</button>
+          </div>
+        </section>
+      </div>
+    </main>
+    <footer>
+      <p>
+        Keys: 1–9 pick, 0 none is right, ← → move, S pink, O outfit, B and T change the body and
+        trim dye. Ctrl or ⌘ with the wheel zooms.
+      </p>
+    </footer>
+  </div>
+  <script type="application/octet-stream" id="data">
+    @@DATA@@
+  </script>
+  <script>
+    @@JS@@
+  </script>
+</html>

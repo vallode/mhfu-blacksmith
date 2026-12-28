@@ -272,12 +272,12 @@ EU, US, JP and FUC):
   a literal `0` (`~C%02d%3d0`): the ten times is text. The blob makes the call
   and takes that `0` off the buffer.
 
-## Face, gender and voice
+## Face, gender, voice and name
 
-`house.look`: the house's Hair & Clothes menu gets Change Face,
-Change Gender and Change Voice rows after Change Hairstyle and Change
-Clothing, so the face, gender and voice picked when the hunter was made
-can be changed later. Change Face lists the creator's 32 faces and Change
+`house.look`: the house's Hair & Clothes menu gets Change Face, Change
+Gender, Change Voice and Change Name rows after Change Hairstyle and Change
+Clothing, so the face, gender, voice and name picked when the hunter was made
+can be changed later ([the name](#changing-the-name) is below). Change Face lists the creator's 32 faces and Change
 Voice its 17 voices, 8 a page (left and right turn the page); Change
 Gender lists Male and Female. Each list opens on the hunter's own choice,
 in `~C05`. The confirm button applies the highlighted one and the hunter
@@ -328,13 +328,50 @@ details):
   then the rows: a title that doesn't end with `~C00` leaves the rows in
   the title's colour.
 
-In `lobby_task`, the page's rows and the template's become 5, the list's
+In `lobby_task`, the page's rows and the template's become 6, the list's
 third and fourth IDs are Change Hairstyle's and Change Clothing's (its
-fifth is the next list's first), and the confirm sends rows 2 to 4 to
+fifth and sixth are the next list's first two), and the confirm sends rows 2 to 5 to
 Change Clothing's case. Hook 8 takes box()'s message lookup (the new rows'
 names), the caption's lookup (their help), and Change Clothing's run and
 draw calls (the blob runs the new rows when they're open and calls the
-game's otherwise). The finder matches the EU, US and FUC discs.
+game's otherwise). The finder matches the EU, US, JP and FUC discs.
+
+### Changing the name
+
+Change Name opens the game's keyboard on the hunter's name, for up to 8
+characters as in character creation. It's refused, as there, if it's only
+spaces or has a word of the game's own lists (`banned(save, name, 0)`, EU
+0x088530C4). Cancelling, or the same name, changes nothing.
+
+The name is first in the save's character (`+0x4A0`, 8 UTF-16 characters and
+a 0), where name plates, the save's title and the online features read it. The
+save also has copies, which the blob writes with it:
+
+- the hunter's Guild Card's (`+0x67758`), which the game only writes as the
+  hunter is made (EU 0x08853C88);
+- each Felyne's made for the hunter, Comrades (13 records at `+0x69BEC`),
+  chefs (5 at `+0x696FC`) and those waiting to be hired (6 at `+0x69948`): the
+  record's `+0x4E`, with the hunter's Guild Card
+  ID at `+0x60`. The game tells your own Comrades by it, for an award among
+  others (EU 0x08900B60, 0x09A9EB80, 0x09C1F9F4). Records with another
+  hunter's ID keep theirs;
+- the card's own list of Comrades (13 of 0x40 bytes at `+0x682F0`, the name at
+  `+0x10`, the ID at `+0x22`), which the game also fills in again as the card is
+  opened;
+- the card's best trained Felynes (5 of 0x1C bytes at `+0x68740`: name ID,
+  level, date, and the trainer's name at `+0x8`). They have no ID, and the game
+  finds a Felyne's row by the trainer's name (EU 0x09C267D0), so the blob
+  changes those with the old name; left alone, the same Felyne would get a
+  second row.
+
+The hunts file's header ([Hunt statistics](hunt-stats.md)) gets the new name
+at the next save.
+
+Guild Cards already given out, and Comrades already sent, keep the old name on
+other players' saves. The game knows a card by its name and its ID (EU
+0x08854320), so a new one sent to them goes in beside the old. [Saving after a
+savestate](boot.md#a-save-file-changed-since) goes by the ID alone, so a
+rename doesn't stop it.
 
 ## Hide helmet
 
@@ -391,7 +428,9 @@ addresses, `src/patches/helmet.ts` has the details):
   isn't told which hunter: the equipped piece's getter (EU 0x08851C3C) has
   hunter n's record (`players + 0x30 + n × 0x8C`) in `$s0` as it calls it,
   which hook 8 passes on, and the finder checks the getter's
-  `addiu $s0, $v0, 0x30`. The saved piece's getter (EU 0x08851CC8) is always
+  `addiu $s0, $v0, 0x30`. With a [look](items.md#wardrobe) worn, the
+  getter's `players` only reaches a copy of that one record, so the local
+  hunter's index is read from the game's own table (EU `*0x089CC438`). The saved piece's getter (EU 0x08851CC8) is always
   the save's own hunter, as saved_model() is. Each hunter's two answers agree:
   hiding only one of them would give another hunter a hairstyle's ID with a
   helmet's file, or the reverse.
@@ -457,7 +496,8 @@ What it found (EU, JP the same code at other addresses;
   a sword swing every weapon bone's x in the model's space changes sign.
 - A mirror turns triangles inside out, so the blob sets the GE's front face
   (`0x9B`, 1) before the hunter's draw and puts it back (0) after, and the same
-  round the silhouette's copies. The game never sets it, so 0 is its own.
+  round the silhouette's copies. Each mesh's own list sets
+  0 again, which doesn't matter: the game draws hunters with culling off (`0x1D`).
   Textures and the game's lighting hold.
 - Rolls and evades turn the hunter to the stick and roll forward (action 28,
   motion 28, with a sword or a bowgun out or sheathed), so they look right
@@ -475,101 +515,3 @@ What it found (EU, JP the same code at other addresses;
   lets go of the hunter four scene draws after the quest's last frame.
 - Without the skeleton update (an EBOOT where it doesn't match), the
   silhouette still goes in, and the START menu has no Left-handed row.
-
-## Sprint
-
-`hunter.sprint` (on by default): in a quest, holding R with the weapon away
-while no large monster has spotted you is a sprint, so there's less reason
-to fast-forward the emulator to the monster. It's the game's own dash,
-played faster: the same lean-forward run, its rate raised from 2.5 to 3.25
-(the motion 1.625 times as fast as the run's), so the legs keep pace with
-the ground it covers. That's about 1.25 times the dash and 1.9 times the run
-(EU, the first area of a quest, once up to speed: 29.2 a frame, against the
-dash's 23.7 and the run's 15.3). The moment a living, uncaptured large
-monster in your area is engaged with you, or a siege monster is there, the
-dash is the game's again, from the next frame. It costs stamina as the dash
-does, about 16 a second. Running without R is the game's run. Town has no
-dash, so it's left as it is. With the Guild perk Sprinter
-([Guild perks](guild-perks.md)) the dash's 3.125 sprints at 4.0625: each
-1.3 times as fast.
-
-It's blob code (`blob/sprint.c`) on one of hook 8's calls, the dash's, in a
-quest only; the window doesn't switch it. Every hunter's dash makes the
-call and is judged by their own engagement bit (`MONSTER_ENGAGED`), so each
-console moves the others as they move themselves online. Not yet seen with
-two consoles.
-
-What it found (the EBOOT and `game_task.ovl`, EU; the patch finds the dash
-on each disc with Sprinter's finder):
-
-- The stick alone runs: group 0's action 1 (also 36, the run straight after
-  sheathing) playing `plcom_tbl`'s motion 3 (78 frames, its loop from frame 30) at the rate 2.0. R held is the dash, action 31 (EU 0x09A9E188): the
-  same motion, its rate set to 2.5 every frame by four `lui $v0, 0x4020`
-  (`+0x3C`, `+0x80`, `+0xAC`, `+0xD8`) and stored at `+0x94` and `+0xD4`,
-  and a constant step of 5.0 a frame along the hunter's facing from two
-  `lui $v1, 0x40A0` (`+0x1EC`, `+0x22C`). The hunter is in `$s1` throughout.
-- Every frame after its first, right after storing its rates, the dash calls
-  EU 0x09A6A380 with the hunter in `$a0` and -1 in `$a1` (`+0xE8`), before
-  the animator reads them. Rates raised there hold: headless, with that call
-  going through a stub that stores 3.25 first, the dash covered 29.2 a
-  frame, as with the code's own constant at 3.25.
-- A quest run covers ground with the motion's rate: each 0.5 of rate added
-  to the dash is about 3.3 a frame (3.0 gives 27.0, 3.25 29.2, 3.5 31.6),
-  with the legs keeping pace; the step is a slide on top, left at 5.0.
-- The dash takes stamina (`+0x55A`) as it goes, about 11 in 0.7 seconds.
-- In the `eu-quest-monster` savestate the Kut-Ku in the hunter's area has
-  the hunter's bit in `+0x503`: the dash there is the game's.
-- `plcom_tbl` has one other run: motion 38 (32 frames, upright with the arms
-  pumping), which the game never plays. Sprint used it once, on the stick
-  run out of a fight; it looks like running away, so it isn't used. The bank's
-  other looping motions of group 0 (5, 10, 37, 39, 49, 52, 53, 59) are
-  walks, carries and crouches; 34 and 35 are the climb
-  ([Faster climbing](#faster-climbing)).
-- Town has nothing to use: the local hunter only walks (action 1, motion
-  0x40 in the village, 2 in the Gathering Hall), and town's motion 0x27,
-  which the follow code plays for remote hunters (`lobby_task` EU
-  0x09AAE308), is a tired stagger, not a run.
-
-## Faster climbing
-
-`hunter.climbSpeed` (on by default): climbing ivy and vines, up or down, is
-1.5 times as fast. Holding R while climbing is the game's own quick climb,
-and that is twice as fast as it was: about three times the game's plain
-climb. The quick climb costs stamina for the height climbed, as it does in
-the game, so a wall takes the same stamina, only less time. It's a patch of
-the climb's code words in `game_task` (`src/patches/climb.ts`), on every
-disc where its words match. Online, each console runs the other hunters'
-climbs with its own code, so they climb as fast there too.
-
-What it found (`game_task.ovl`, EU; the patch finds both routines by their
-words on each disc):
-
-- On a wall the hunter is in group 0's climbing actions: 39 holding on, 40
-  climbing up (EU 0x09A9ECD8) and 41 down (EU 0x09A9EEF8). They play
-  `plcom_tbl`'s motions 34 and 35 in turn, each handing over at a matching
-  frame (46, 90 or 44) so the hands stay in step.
-- The climb's input check (EU 0x09AA99B0), from actions 39 and 40, reads the
-  hunter's copy of the pad (`+0x480`): up (bit `0x100000`) starts 40 and
-  down (`0x400000`) 41, or, with R (`0x200`) held and `+0x410` bit 3 clear,
-  119 and 120, which run the same two routines with `$a1` 1. Pressing × (`0x4000`
-  in `+0x484`) lets go (action 48), as stamina (`+0x55A`) running out does.
-- Each routine stores the animator's rates (`+0x94` and `+0xD4`) every
-  frame, before anything else: `lui`/`ori` 1.6 for the plain climb, and for
-  the quick one 2.5 up (a `lui` alone) and 2.6 down (`lui` and `ori`). The
-  animator leaves motions 34 and 35 at the rate the action set (as it does
-  the dash's), and the hunter rises or drops as the motion plays, so the
-  rate is the climb's speed. A routine also pushes the hunter 3 a frame
-  towards the wall (EU 0x09AA9810).
-- Nothing else climbs: in a quest's memory (the EBOOT and `game_task`) only
-  these routines and holding on start motions 34 and 35, and only the two
-  rewritten words store 1.6 to `+0x94`. Each action change (EU 0x09A67530)
-  sets the rates afresh, so holding on after a quick climb doesn't keep its
-  rate: headless, the hold sat at 2.0 on a paused frame and didn't move.
-- Headless (`eu-quest`, the hunter put into action 39 with the input check
-  made to read up, and R for the quick climb), 4.2 seconds: the plain climb
-  rose 298 at the game's 1.6 and 429 at 2.4; the quick climb 433 for 120
-  stamina (of 300) at 2.5, and 870 for 225 at 5.0.
-
-Whetstone writes 2.4 for the plain climb, 5.0 for the quick climb up and
-5.2 down. Up's 5.0 fits its single `lui`. Getting on the wall (action 38),
-the climb over the top (27) and dropping off are the game's.

@@ -19,15 +19,19 @@
  * layer. The first has the hunter draw themselves, when and as they always
  * do, and keeps where the GE commands that made are in the frame's list.
  *
+ * No part of them in plain view may be tinted, whatever part of theirs is
+ * behind it, so the stencil, which the game clears to 0 each frame and leaves
+ * alone, keeps where they show: their own draw marks it, and whatever is
+ * drawn over them after that takes the mark off again. What's see-through
+ * takes it off too, though they still show: a cloaked monster (pact-cloak.c)
+ * or a particle, which write no depth. When there's any, the hunter is drawn
+ * into the stencil alone once more, by the finished depth buffer.
+ *
  * The last, with all the solid things in the depth buffer, copies those
- * commands twice, without what they set of light, colour and blending:
- *   1. Where the hunter shows, by the game's own depth test: only the stencil
- *      is written, so no part of them in plain view is tinted, whatever part
- *      of theirs is behind it.
- *   2. Where they lie behind what's there (the depth test turned round), in
- *      one flat colour, blended. The stencil, which the game clears to 0 each
- *      frame and leaves alone, has each pixel blended once, however many
- *      meshes cross it.
+ * commands once more, without what they set of light, colour and blending:
+ * where they lie behind what's there (the depth test turned round) and
+ * aren't marked, in one flat colour, blended. That marks too, so each pixel
+ * is blended once, however many meshes cross it.
  *
  * Built with the FPU (single precision only), like hitboxes.c.
  */
@@ -80,6 +84,7 @@ struct node {
 #define JUMP 0x08
 #define LIGHTING 0x17000000 /* the lights' own switches follow it, and aren't touched */
 #define FOG 0x1f000000
+#define DEPTH_TESTED 0x23000000
 #define BLEND 0x21000000
 #define STENCIL 0x24000000
 #define PROJECTION_NUMBER 0x3e000000
@@ -110,6 +115,7 @@ struct node {
 #define ALWAYS 0x80ff01
 #define NOT_SET 0x80ff03
 #define SET 0x020000
+#define CLEAR 0x010000
 
 /* A hunter's commands are some 2500 words. */
 #define MAX_WORDS 0x2000
@@ -147,7 +153,7 @@ static int ours(u32 command) {
     case 0x1b:
     case FOG >> 24:
     case BLEND >> 24:
-    case 0x23: /* the depth test */
+    case DEPTH_TESTED >> 24:
     case STENCIL >> 24:
     case TEXTURE_FUNCTION >> 24:
     case TEXTURE_COLOUR >> 24:
@@ -217,7 +223,9 @@ static u32 *copy(u32 *out) {
  * it: the whole hunter is mirrored about their own middle. Everything after
  * reads these bones: the draw, the weapon (which hangs from a hand's or the
  * back's), where its hits land and its trail. A mirror turns triangles inside
- * out, so the hunter's draw has the front face the other way round.
+ * out, so the hunter's draw has the front face the other way round. It's a
+ * precaution: a quest's lists have culling off (0x1D) throughout, and each
+ * mesh's own list sets the front face back.
  */
 struct bone {
   const void *vtable;
@@ -286,6 +294,8 @@ static void skeleton(struct rf_menu *m) {
 
 /* Whether the hunter just drawn was mirrored, so the silhouette's copies are too. */
 static u32 mirrored;
+/* Whether the stencil is on, from the hunter's draw to the silhouette's. */
+static u32 marking;
 
 static void draw_hunter(void) {
   struct node *h = hunter;
@@ -295,9 +305,22 @@ static void draw_hunter(void) {
     *out++ = FRONT_FACE | 1;
     *rf_silhouette_list = out;
   }
+  marking = in_quest && outlined && h->depth > CLEARANCE * 2.0f;
+  if (marking) {
+    u32 *out = *rf_silhouette_list;
+    *out++ = STENCIL_TEST | ALWAYS;
+    *out++ = STENCIL_OP | SET;
+    *out++ = STENCIL | 1;
+    *rf_silhouette_list = out;
+  }
   commands = *rf_silhouette_list;
   ((void (*)(struct node *))h->vtable[DRAW])(h);
   commands_end = *rf_silhouette_list;
+  if (marking) {
+    u32 *out = *rf_silhouette_list;
+    *out++ = STENCIL_OP | CLEAR; /* what's drawn over them from here on */
+    *rf_silhouette_list = out;
+  }
   if (mirrored) {
     u32 *out = *rf_silhouette_list;
     *out++ = FRONT_FACE;
@@ -305,21 +328,37 @@ static void draw_hunter(void) {
   }
 }
 
-static void draw_silhouette(void) {
-  const float depth = hunter->depth;
-  if (!commands || (u32)(commands_end - commands) > MAX_WORDS || depth <= CLEARANCE * 2.0f) return;
+/* Whether anything drawn from the hunter to `end` may have unmarked them without covering them: it wrote no depth. */
+static int seen_through(const u32 *end) {
+  for (const u32 *c = commands_end; c < end; c++) {
+    const u32 command = *c >> 24;
+    if (command == JUMP || *c == DEPTH_TESTED) return 1;
+    if (command == DEPTH_KEEP >> 24 && *c != DEPTH_KEEP) return 1;
+  }
+  return 0;
+}
+
+/* The hunter's commands once more, over where they're hidden: `out` as it was if they can't be copied. */
+static u32 *silhouette_of(u32 *out) {
+  if ((u32)(commands_end - commands) > MAX_WORDS) return out;
   for (u32 k = 0; k < USUAL; k++) left[usual[k] >> 24] = usual[k];
   for (const u32 *c = commands; c < commands_end; c++) {
     const u32 command = *c >> 24;
     /* A jump or the list's end among them isn't what the game makes: leave it be. */
-    if (command == JUMP || (command >= 0x0b && command <= 0x0f)) return;
+    if (command == JUMP || (command >= 0x0b && command <= 0x0f)) return out;
     left[command] = *c;
   }
 
-  if (!in_quest || !outlined) return; /* town, only the hand, or a photo: nothing to tint */
+  /*
+   * With 60 FPS on, a frame with one copy more than the last has nothing to
+   * pair it with (frames60.c), so the tint is half a frame off in the one
+   * in-between frame before it. It's a sixtieth of a second and faint, and
+   * pairing it would take room for a copy of every matrix.
+   */
+  const int again = seen_through(out);
   const u32 colour = colours[chosen()];
+  const float depth = hunter->depth;
   const float term = *(const float *)(*rf_silhouette_camera + PROJECTION_DEPTH);
-  u32 *out = *rf_silhouette_list;
   if (mirrored) *out++ = FRONT_FACE | 1;
   /* One colour: what the material gives off, with nothing of the lights or the vertices. */
   *out++ = LIGHTING | 1;
@@ -333,16 +372,14 @@ static void draw_silhouette(void) {
   *out++ = DEPTH_KEEP | 1;
   *out++ = STENCIL | 1;
   *out++ = STENCIL_OP | SET;
-
-  /* Where they show. */
-  *out++ = BLEND;
-  *out++ = COLOUR_KEEP | 0xffffff;
-  *out++ = STENCIL_TEST | ALWAYS;
-  *out++ = DEPTH_TEST | NEARER_OR_EQUAL;
-  out = copy(out);
-
-  /* Where they're hidden. */
-  *out++ = COLOUR_KEEP;
+  if (again) {
+    *out++ = BLEND;
+    *out++ = COLOUR_KEEP | 0xffffff;
+    *out++ = STENCIL_TEST | ALWAYS;
+    *out++ = DEPTH_TEST | NEARER_OR_EQUAL;
+    out = copy(out);
+    *out++ = COLOUR_KEEP;
+  }
   *out++ = STENCIL_TEST | NOT_SET;
   *out++ = DEPTH_TEST | FARTHER;
   *out++ = BLEND | 1;
@@ -357,9 +394,16 @@ static void draw_silhouette(void) {
   /* As the hunter's own commands leave it. */
   *out++ = PROJECTION_NUMBER | 14;
   *out++ = depth_term(term);
-  *out++ = STENCIL;
   if (mirrored) *out++ = FRONT_FACE;
   for (u32 k = 0; k < USUAL; k++) *out++ = left[usual[k] >> 24];
+  return out;
+}
+
+static void draw_silhouette(void) {
+  if (!marking) return; /* town, only the hand, a photo or a hunter at the camera: nothing to tint */
+  marking = 0;
+  u32 *out = silhouette_of(*rf_silhouette_list);
+  *out++ = STENCIL;
   *rf_silhouette_list = out;
 }
 
@@ -408,7 +452,7 @@ static void scene(u8 *arg) {
     for (struct node **at = &buckets[k]; *at && count; at = &(*at)->next, count--) {
       if (*at != h) continue;
       hunter = h;
-      commands = 0;
+      marking = 0;
       first.flags = h->flags;
       first.next = h->next;
       first.depth = h->depth;

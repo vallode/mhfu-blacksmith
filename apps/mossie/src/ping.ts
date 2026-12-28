@@ -3,8 +3,10 @@
  * runs on Cloudflare, so it can't time the caller's own connection; the ad
  * hoc server can, as the kernel times every packet it sends a player. It
  * answers `/ping` (apps/adhoc-server/src/ping.ts) with each of the
- * account's linked hunters that is online now: where it is, its round trip,
- * the lowest lately, how much it varies and the share of packets sent again.
+ * account's linked hunters that is online now: where it is, its lowest round
+ * trip lately, how long confirmations take, how much that varies and the share
+ * of packets sent again. The lowest is given as the ping: many systems hold
+ * confirmations back up to 40 ms, and the game's packets don't wait for them.
  * So it needs a linked hunter, online.
  */
 import {
@@ -25,6 +27,8 @@ export interface PingHunter {
   name: string;
   village: boolean;
   hall?: number;
+  /** In the Training School's Group Training; an older server doesn't say. */
+  training?: boolean;
   ms?: number;
   jitterMs?: number;
   lowMs?: number;
@@ -46,8 +50,11 @@ export const ms = (n: number) => `${n >= 10 ? Math.round(n) : Math.round(n * 10)
 
 const percent = (share: number) => `${Math.round(share * 1000) / 10}%`;
 
-const placeOf = (h: PingHunter) =>
-  h.village ? "Pokke Village" : h.hall !== undefined ? `Gathering Hall ${h.hall}` : undefined;
+function placeOf(h: PingHunter): string | undefined {
+  if (h.village) return "Pokke Village";
+  if (h.hall !== undefined) return `Gathering Hall ${h.hall}`;
+  return h.training ? "Training School" : undefined;
+}
 
 /** One hunter's line. */
 function hunterLine(h: PingHunter): string {
@@ -55,11 +62,11 @@ function hunterLine(h: PingHunter): string {
   const who = `**${h.name || "Your hunter"}**${place ? ` (${place})` : ""}`;
   if (h.ms === undefined) return `${who} is online, but the server couldn't measure it just now.`;
   const details = [
-    h.lowMs !== undefined && `lowest lately ${ms(h.lowMs)}`,
+    h.lowMs !== undefined && `confirmed in ${ms(h.ms)} on average`,
     h.jitterMs !== undefined && `varies by ±${ms(h.jitterMs)}`,
     h.resent !== undefined && `${percent(h.resent)} of packets sent again`,
   ].filter(Boolean);
-  return `${who}: **${ms(h.ms)}** round trip${details.length ? ` (${details.join(", ")})` : ""}.`;
+  return `${who}: **${ms(h.lowMs ?? h.ms)}** round trip${details.length ? ` (${details.join(", ")})` : ""}.`;
 }
 
 /** What /ping says, from the server's answer. */
@@ -75,10 +82,12 @@ export function pingMessage(r: PingAnswer): string {
       "again: I measure the connection your PPSSPP has open to the server."
     );
   const lines = r.hunters.map(hunterLine);
-  const measured = r.hunters.some((h) => h.ms !== undefined);
-  return measured
-    ? `${lines.join("\n")}\nFrom Whetstone's server to your PPSSPP and back, as the server measures it.`
-    : lines.join("\n");
+  const measured = r.hunters.filter((h) => h.ms !== undefined);
+  if (!measured.length) return lines.join("\n");
+  const how = measured.every((h) => h.lowMs !== undefined)
+    ? "the lowest of the last few minutes. Your system may confirm packets later than that; the game doesn't wait for it."
+    : "as the server measures it.";
+  return `${lines.join("\n")}\nFrom Whetstone's server to your PPSSPP and back, ${how}`;
 }
 
 /** /ping: the caller's linked hunters' round trips to the server. Undefined for anything else. */

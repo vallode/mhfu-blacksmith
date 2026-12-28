@@ -15,13 +15,11 @@
     "SITE_URL": "https://mhfu.vallode.com",
     // The ad hoc server's counts, for /online and the status message.
     "ADHOC_STATUS_URL": "http://adhoc.vallode.com:27314/status",
-    // Its linking API (src/link.ts), signed with the ADHOC_API_SECRET secret.
-    "ADHOC_API_URL": "http://adhoc.vallode.com:27314",
-    // Live roles (src/live-roles.ts, README.md): the server and the roles' IDs,
-    // each optional. Uncomment once the roles exist in Discord.
-    // "LIVE_ROLES_GUILD_ID": "",
-    // "LINKED_ROLE_ID": "",
-    // "ONLINE_ROLE_ID": "",
+    // Its linking API (src/link.ts), signed with the ADHOC_API_SECRET secret. On
+    // the home server only, so by the name that is always that one.
+    "ADHOC_API_URL": "http://eu.adhoc.vallode.com:27314",
+    // The servers the cron watches (src/watch.ts), each by the name that is always it.
+    "ADHOC_WATCH": "EU Germany=http://eu.adhoc.vallode.com:27314/status,SG Singapore=http://sg.adhoc.vallode.com:27314/status",
     // Ping roles (src/pings.ts): the roles /pings gives for announcement and
     // poll pings, each optional.
     "ANNOUNCEMENT_ROLE_ID": "1585369916070957117",
@@ -31,14 +29,21 @@
   // DISCORD_BOT_TOKEN for
   // /color and /bug (with BUG_REPORT_CHANNEL_ID); GITHUB_TOKEN
   // lets /bug open GitHub issues too. ADHOC_API_SECRET (the ad hoc server's
-  // LINK_SECRET) turns on /link and /unlink.
+  // LINK_SECRET) turns on /link and /unlink. Live roles' IDs
+  // (src/live-roles.ts) are set there too: LIVE_ROLES_GUILD_ID, LINKED_ROLE_ID
+  // and ONLINE_ROLE_ID, and ALERT_WEBHOOK, the servers' alerts' Discord webhook,
+  // which turns on watching them. Don't add them to vars as well: a deploy fails on a
+  // name that's both.
   //
   // A namespace_id must be unique on the account.
   "ratelimits": [
     // /link, /unlink, the Link my hunter button and /pings, per Discord user
-    // (417006: 417001 to 417005 are other limiters, or were).
+    // (apps/whetstone/wrangler.jsonc lists them all).
     { "name": "LINK_LIMITER", "namespace_id": "417006", "simple": { "limit": 5, "period": 60 } },
   ],
+  // The ad hoc server's backups (src/backups.ts). The bucket has to exist, or a
+  // deploy fails: `pnpx wrangler@4.152.0 r2 bucket create adhoc-backups`.
+  "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "adhoc-backups" }],
   // /color changes per Discord user (src/color-limit.ts): a rate limiter
   // counts over a minute at most, and these are over an hour.
   // STATUS_MESSAGE remembers the status message the cron edits (src/adhoc-status.ts),
@@ -54,7 +59,7 @@
     { "tag": "v2", "new_sqlite_classes": ["StatusMessage"] },
   ],
   // The status message and live roles, every minute: the status message needs
-  // the STATUS_CHANNEL_ID secret, live roles the vars above.
+  // the STATUS_CHANNEL_ID secret, live roles their IDs' secrets.
   "triggers": { "crons": ["* * * * *"] },
   // Workers Logs and traces (Workers & Pages > mhfu-discord-bot > Observability), from
   // the plan's observability allowance: Paid includes 50 GB of ingestion a

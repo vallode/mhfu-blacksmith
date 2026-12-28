@@ -11,23 +11,28 @@
  */
 import { appendFileSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import type { AddressInfo, Server } from "node:net";
 import path from "node:path";
 import type { Base } from "../hunt.js";
 import {
   AdhocServer,
   assertLocal,
   assertOnlyLoopback,
-  freeHost,
+  freePorts,
   pidOf,
   writeSettings,
 } from "../online-net.js";
+import type { AdhocPorts } from "../ports.js";
 import { type CrashInfo, crashIn, Psp } from "../psp.js";
 import { symbolsFor } from "../symbols.js";
 import { type Armory, readArmory } from "./armory.js";
 import { Clock, TICK } from "./clock.js";
 import * as game from "./game.js";
-import { judge } from "./judge.js";
-import { Member } from "./member.js";
+import { incoherent, judge } from "./judge.js";
+import { writeEventQuest } from "./event-quest.js";
+import { Member, type Posted } from "./member.js";
+import { ocean, Weather } from "./weather.js";
 
 /** Emulated seconds between looks at the open sockets, which take real time. */
 const GUARD_EVERY = 5;
@@ -40,16 +45,42 @@ export interface PartyOptions {
   hunters: number;
   /** The Whetstone the base's disc was built from. */
   whetstone: string;
+  /** How many linked ad hoc servers the hunters are spread over, in turn (default 1) ... */
+  servers?: number;
+  /** ... and the round trip between them, in ms. */
+  apart?: number;
+  /** The servers hand out an Event Quest (event-quest.ts). */
+  eventQuest?: boolean;
+}
+
+/** A party's servers: each one's ports, and those they link at. */
+interface Behind {
+  ports: AdhocPorts[];
+  peers: number[];
+}
+
+/** Ports nothing listens on, for so many servers. */
+async function behindFor(servers: number): Promise<Behind> {
+  const behind: Behind = { ports: [], peers: [] };
+  for (let k = 0; k < servers; k++) {
+    behind.ports.push(await freePorts());
+    behind.peers.push((await freePorts()).ctl);
+  }
+  return behind;
 }
 
 export class Party {
   readonly members: Member[] = [];
-  /** Those whose games `freeze` stopped. */
+  /** Those whose games `freeze` or `quits` stopped. */
   private readonly frozen = new Set<Member>();
   private armory: Armory | null = null;
   private readonly clock: Clock;
-  private readonly server: AdhocServer;
+  private readonly servers: AdhocServer[];
+  private readonly oceans: Server[] = [];
+  private weather: Weather | null = null;
   private guardAt = 0;
+  /** Real time the games have run for. */
+  private ranMs = 0;
   /** Stopped from outside: the server and the games are children that would run on. */
   private readonly stopped = () => {
     // First, and by itself: whoever stopped this may not wait for the rest.
@@ -65,13 +96,26 @@ export class Party {
 
   private constructor(
     private readonly options: PartyOptions,
-    private readonly host: string,
+    /** Where the games look for a server: the weather. */
+    private readonly front: AdhocPorts,
+    /** Where the servers are, behind the weather. */
+    private readonly behind: Behind,
   ) {
-    this.server = new AdhocServer(path.join(options.dir, "server.log"), host);
+    const secret = randomBytes(24).toString("hex");
+    this.servers = behind.ports.map((ports, k) => {
+      const env: Record<string, string> = {};
+      if (behind.ports.length > 1) {
+        Object.assign(env, { SERVER_ID: String(k), PEER_SECRET: secret });
+        env.PEER_PORT = String(behind.peers[k]);
+      }
+      return new AdhocServer(this.logOf(k), ports, env);
+    });
     this.clock = new Clock(async () => {
       this.guard();
+      const began = performance.now();
       // All settle before any is thrown, so none is left running on its own.
       const ran = await Promise.allSettled(this.present.map((m) => m.psp.run(TICK)));
+      this.ranMs += performance.now() - began;
       ran.forEach((r, k) => {
         if (r.status === "fulfilled") return;
         this.log(`${this.present[k]!.name}'s game is gone: ${String(r.reason)}`);
@@ -82,7 +126,7 @@ export class Party {
 
   /** The server's process, then the games'. */
   private *pids(): Generator<number> {
-    if (this.server.pid) yield this.server.pid;
+    for (const { pid } of this.servers) if (pid) yield pid;
     for (let k = 0; k < this.options.hunters; k++) {
       const pid = pidOf(`${this.dirOf(k)}/memstick`);
       if (pid) yield pid;
@@ -91,10 +135,20 @@ export class Party {
 
   /** Throws once the server has died or anything talks to another machine. */
   private guard(): void {
-    if (this.server.died) throw new Error("The ad hoc server exited; see server.log.");
+    if (this.servers.some((s) => s.died))
+      throw new Error("The ad hoc server exited; see server.log.");
     if (this.now < this.guardAt) return;
     this.guardAt = this.now + GUARD_EVERY;
     for (const pid of this.pids()) assertOnlyLoopback(pid);
+  }
+
+  private logOf(server: number): string {
+    return path.join(this.options.dir, server ? `server-${server + 1}.log` : "server.log");
+  }
+
+  /** What every server logged, one after the other. */
+  private serverLogs(): string {
+    return this.servers.map((_, k) => readFileSync(this.logOf(k), "utf8")).join("\n");
   }
 
   private dirOf(k: number): string {
@@ -105,6 +159,11 @@ export class Party {
     return this.clock.now;
   }
 
+  /** How fast the games ran, 1 being real time: less, and this machine couldn't keep up. */
+  get pace(): number {
+    return this.ranMs ? (this.now * 1000) / this.ranMs : 1;
+  }
+
   log(line: string): void {
     const text = `${this.now.toFixed(1).padStart(7)}  ${line}\n`;
     appendFileSync(path.join(this.options.dir, "party.log"), text);
@@ -113,7 +172,7 @@ export class Party {
   static async open(options: PartyOptions): Promise<Party> {
     if (options.hunters < 2 || options.hunters > NAMES.length) throw new Error("2 to 4 hunters.");
     mkdirSync(options.dir, { recursive: true });
-    const party = new Party(options, await freeHost());
+    const party = new Party(options, await freePorts(), await behindFor(options.servers ?? 1));
     process.once("SIGINT", party.stopped).once("SIGTERM", party.stopped);
     try {
       await party.start();
@@ -129,8 +188,14 @@ export class Party {
     const { variables } = await symbolsFor(path.dirname(base.iso), base.iso, whetstone, true);
     const named = new Map(variables.map((v) => [v.name, v.at]));
     const settings = path.join(dir, "network.ini");
-    writeSettings(settings, this.host);
-    await this.server.start();
+    writeSettings(settings);
+    this.weather = await Weather.open(this.front, this.behind.ports);
+    if (this.options.eventQuest) {
+      const quests = path.join(dir, "event-quests");
+      await writeEventQuest(base.iso, quests);
+      for (const { env } of this.servers) env.EVENT_QUESTS_DIR = quests;
+    }
+    await this.startServers();
     const games = await Promise.allSettled(
       Array.from({ length: hunters }, async (_, k) => {
         const own = this.dirOf(k);
@@ -142,6 +207,7 @@ export class Party {
           state: base.state,
           dir: own,
           graphics: true,
+          adhoc: this.front,
           args: [
             // The GPU's, not the software renderer's: four games have to keep up with their packets.
             "--graphics=vulkan",
@@ -157,6 +223,20 @@ export class Party {
     for (const g of games) if (g.status === "fulfilled") this.members.push(g.value);
     for (const g of games) if (g.status === "rejected") throw g.reason;
     for (const m of this.members) await this.identify(m);
+  }
+
+  /** From the first, as each links to those before it: over an ocean, if they're to be apart. */
+  private async startServers(): Promise<void> {
+    for (const [k, server] of this.servers.entries()) {
+      const peers: string[] = [];
+      for (let to = 0; to < k; to++) {
+        const sea = await ocean(this.behind.peers[to]!, (this.options.apart ?? 0) / 2);
+        this.oceans.push(sea);
+        peers.push(`${to}=127.0.0.1:${(sea.address() as AddressInfo).port}`);
+      }
+      if (peers.length) server.env.PEERS = peers.join(",");
+      await server.start();
+    }
   }
 
   /** They all play one save: a name and a hunter ID of its own tell each from the others. */
@@ -189,6 +269,26 @@ export class Party {
     this.log(`${m.name}'s network goes`);
   }
 
+  /** Closes a hunter's game for good, and its connections with it: a player who quits. */
+  quits(m: Member): void {
+    const pid = pidOf(`${this.dirOf(m.index)}/memstick`);
+    if (!pid) throw new Error(`${m.name}'s game isn't running.`);
+    this.frozen.add(m);
+    process.kill(pid, "SIGKILL");
+    this.log(`${m.name} quits`);
+  }
+
+  /** Nothing gets through to or from a hunter's game, which plays on, until `clears`. */
+  stalls(m: Member): void {
+    this.weather!.stall(m.name);
+    this.log(`${m.name}'s network stalls`);
+  }
+
+  clears(m: Member): void {
+    this.weather!.clear(m.name);
+    this.log(`${m.name}'s network is back`);
+  }
+
   /** Runs `script` for each hunter (or those given), all at once. */
   each(script: (m: Member) => Promise<void>, members = this.present): Promise<void> {
     return this.clock.together(members.map((m) => () => script(m)));
@@ -214,9 +314,9 @@ export class Party {
   }
 
   /** Everyone out on a quest the first hunter posts, still loading. */
-  async departs(): Promise<void> {
+  async departs(quest?: Posted): Promise<void> {
     const [host, ...others] = this.members;
-    await this.each((m) => m.postQuest(), [host!]);
+    await this.each((m) => m.postQuest(quest), [host!]);
     await this.each((m) => m.joinQuest(), others);
     await this.each(async (m) => (m === host ? m.depart() : m.ready()));
   }
@@ -253,19 +353,34 @@ export class Party {
 
   /**
    * Waits for the games to agree on everyone (judge.ts), and stay so for a
-   * second; after `seconds` gives what's still wrong.
+   * second; after `seconds` gives what's still wrong. `among`: those who are
+   * together, whom only each other's games may have.
    */
-  async settle(seconds = 15): Promise<string[]> {
+  async settle(seconds = 15, among = this.present): Promise<string[]> {
     this.armory ??= await readArmory(this.members[0]!.psp);
     const end = this.now + seconds;
     let calm = 0;
     for (;;) {
-      const wrong = judge(await this.views(), this.armory);
+      const views = await Promise.all(among.map((m) => m.view()));
+      const wrong = judge(views, this.armory);
       calm = wrong.length ? 0 : calm + 1;
       if (calm > 2) return [];
       if (this.now >= end) return wrong;
       await this.wait(0.5);
     }
+  }
+
+  /**
+   * For games that couldn't tell each other everything, or not in time: throws
+   * if one has a weapon used as another type, whichever weapon it is, or its
+   * own hunter without their save's (judge.ts).
+   */
+  async coherent(when: string): Promise<void> {
+    await this.wait(5);
+    this.armory ??= await readArmory(this.members[0]!.psp);
+    const wrong = incoherent(await this.views(), this.armory);
+    if (wrong.length) throw new Error(`${when}:\n    ${wrong.join("\n    ")}`);
+    this.log(`ok: ${when}, every weapon used as what it is`);
   }
 
   /** Each game's screen, as `name-1.png` and on; gives the files. */
@@ -287,14 +402,24 @@ export class Party {
       if (pid) process.kill(pid, "SIGKILL");
     }
     for (const { psp } of this.members) await psp.close();
-    await this.server.stop();
+    await this.weather?.close();
+    for (const server of this.servers) await server.stop();
+    for (const sea of this.oceans) sea.close();
   }
 
   /** Hunters not of this party who logged in to its server, from the server's log. */
   strangers(): string[] {
-    const log = readFileSync(path.join(this.options.dir, "server.log"), "utf8");
+    const log = this.serverLogs();
     const names = [...log.matchAll(/^login \S+ "(.*?)"/gm)].map((m) => m[1]!);
     return [...new Set(names)].filter((name) => !NAMES.includes(name));
+  }
+
+  /** How many were in `group` each time `name` joined it, themself included, from the server's log. */
+  joins(name: string, group: string): number[] {
+    const log = this.serverLogs();
+    return [...log.matchAll(/^join \S+ "(.*?)" (\S+) \((\d+) in it\)/gm)]
+      .filter((m) => m[1] === name && m[2] === group)
+      .map((m) => Number(m[3]));
   }
 
   /** Crashes PPSSPP logged, survived or not, by hunter. */

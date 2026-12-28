@@ -22,6 +22,7 @@ const disc = (over: Partial<Checked> = {}): Checked => ({
   previous: null,
   undoProblem: null,
   fuc: false,
+  saveFolderMoved: false,
   ...over,
 });
 
@@ -88,6 +89,26 @@ test("an update whose saves don't carry over says to start a new save", () => {
       "Saves from it won't carry over: start a new one.",
     tone: "ok",
   });
+});
+
+test("a disc whose save folder has moved since says to copy the save", () => {
+  const says = (version: string, saveFolderMoved: boolean, now = "2026.12.28") => {
+    const list = [release("2026.12.28"), release("2026.12.24.3"), release("2026.12.24")];
+    const r = disc({ patched: true, previous: { version, settings: "WSx" }, saveFolderMoved });
+    const { text, tone } = checkedMessage(r, now, list);
+    assert.equal(tone, "ok");
+    return [/kept in WHSTONE_FUC/.test(text), /carries over/.test(text)];
+  };
+  assert.deepEqual(says("2026.12.24.3", true), [true, false]);
+  assert.deepEqual(says("2026.12.24", true), [true, false]);
+  // Not in the list, and made again before the next release.
+  assert.deepEqual(says("2026.12.05", true), [true, false]);
+  assert.deepEqual(says("2026.12.24.3", true, "2026.12.24.3"), [true, false]);
+  assert.deepEqual(says("2026.12.24.3", false), [false, true]);
+  assert.deepEqual(says("2026.12.28", true), [false, false]);
+  // The original disc, patched again.
+  const original = checkedMessage(disc({ saveFolderMoved: true }), current, releases);
+  assert.match(original.text, /Ready when you are! .*kept in WHSTONE_FUC/);
 });
 
 test("a Whetstone disc whose undo record is damaged says why it can't be updated", () => {

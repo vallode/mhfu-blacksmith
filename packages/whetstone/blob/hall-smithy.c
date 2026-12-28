@@ -34,6 +34,14 @@
  *   which the hall's smithy skips (with none taken, the game crashes);
  * - the town's sound events, sfx(town, event): in the smithy the cursor's
  *   makes the Item Box menu's sound.
+ *
+ * Online, no weapon or armor is shown while the hall's second hunter (unit 1)
+ * is there or on the way: the viewer builds its model from group 1's files,
+ * which are that hunter's (hall-rebuild.c loads the previews elsewhere, so it
+ * would show their gear, or draw from files going away). Each frame, ahead of
+ * the lists, the viewer is hidden and what they asked for taken back; once the
+ * hunter is gone they ask again. Putting the viewer away and leaving the smithy
+ * free group 1 too, so its frame is run with that hunter's files kept.
  */
 /* @fpu */
 #include "rf.h"
@@ -45,8 +53,9 @@ extern const u8 rf_smithy_talk[];           /* talk(town, npc): the NPC talk's b
 extern const u8 rf_smithy_camera[];         /* the exit's call that takes the camera back */
 extern const u8 rf_smithy_sfx[];            /* sfx(town, event): the town's NPC sounds */
 extern const u8 rf_smithy_hunter[];         /* hunter(object, index): a hunter by its index */
-extern u8 *const rf_smithy_hunter_object[]; /* the global holding that object */
+extern u8 *const rf_smithy_hunter_object[]; /* the global holding that object, the unit manager */
 extern u8 *const rf_smithy_save[];          /* the global holding the save */
+extern u8 *const rf_smithy_queue[];         /* the global holding the lobby's queue of hunters to draw */
 extern const u8 rf_smithy_sound[];          /* sound(object, 0, id, 0, 0, 0, 0, 0, [sp] 0) */
 extern u8 *const rf_smithy_sound_object[];  /* the global holding its object */
 
@@ -69,6 +78,7 @@ extern u8 *const rf_smithy_sound_object[];  /* the global holding its object */
 static u8 point[24] __attribute__((aligned(4)));
 
 static u8 mode; /* 1 while the hall's smithy runs */
+static u8 held; /* 1 while its previews wait for the hall's second hunter to go */
 static u8 *hunter; /* the local hunter, its talk target the smithy's */
 
 typedef u8 *(*hunter_fn)(u8 *, u32);
@@ -99,13 +109,35 @@ static void open_smithy(u8 *town) {
   mode = 1;
 }
 
+u32 rf_hall_smithy_held(void) {
+  return held;
+}
+
+/* Whether unit 1 has a hunter, or one is on their way to it (whose files may be going into its group). */
+static u8 second_hunter(void) {
+  const u8 *units = *rf_smithy_hunter_object, *queue = *rf_smithy_queue;
+  return (units && ((const u32 *)(units + UNITS_SLOTS))[1]) ||
+         (queue && *(const u32 *)(queue + LOBBY_QUEUE_TYPE) == LOBBY_SPAWN &&
+          *(const u32 *)(queue + LOBBY_QUEUE_PLAYER) == 1);
+}
+
+static void hold_previews(u8 *object) {
+  const u8 was = held;
+  held = second_hunter();
+  if (!held && !was) return;
+  object[S_VIEWER] = 1;
+  object[S_LOADING] = 0;
+  object[S_ASKED] = held;
+}
+
 static void smithy_frame(u8 *town) {
   u8 *object = town + TOWN_SMITHY;
   if (*(s32 *)town != SMITHY_STATE) {
     /* Done: the game's own exit has run. */
-    mode = 0;
+    mode = held = 0;
     return;
   }
+  hold_previews(object);
   if (object[SMITHY_TASK] == 1) {
     /* The greeting waits for a message and a button: on to the running task. */
     object[SMITHY_TASK] = 2;
@@ -166,6 +198,11 @@ static void hook(u8 *arg) {
   if (!town) return;
   if (mode) {
     smithy_frame(town);
+    if (!held || call->handled || !rf_hall_rebuild_keep) return;
+    rf_hall_rebuild_keep();
+    call->result = (s32)rf_forward(call, call->args[0], call->args[1], call->args[2], call->args[3]);
+    rf_hall_rebuild_give_back();
+    call->handled = 1;
     return;
   }
   /* The box's case has just opened the box for the crate's point: the smithy instead. */
@@ -178,7 +215,7 @@ static void hook(u8 *arg) {
 void rf_hall_smithy_init(u32 reason, u8 *s) {
   (void)reason;
   (void)s;
-  mode = 0;
+  mode = held = 0;
   hunter = 0;
   *(u16 *)(point + 0) = 1;
   *(u16 *)(point + 2) = POINT_BOX;

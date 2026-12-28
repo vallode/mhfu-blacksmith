@@ -40,7 +40,7 @@ export async function shoot(options: Shoot): Promise<void> {
   cpSync(base.save, path.join(dir, "memstick/PSP/SAVEDATA", path.basename(base.save)), {
     recursive: true,
   });
-  // PPSSPP as it comes, its networking off (headless turns it on): what Online offers to set up.
+  // PPSSPP as it comes, its networking off (headless turns it on): what the disc sets up.
   const system = path.join(dir, "memstick/PSP/SYSTEM");
   mkdirSync(system, { recursive: true });
   writeFileSync(path.join(system, "ppsspp.ini"), "[Network]\nEnableWlan = False\n");

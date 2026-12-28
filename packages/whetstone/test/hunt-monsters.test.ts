@@ -403,3 +403,32 @@ test("rocks to break (em 29) never move and are left alone, a monster beside the
   }
   assert.match(check.look(world(421, [rocks, garbled, stuck]))!, /em 15 .*stuck/);
 });
+
+test("a Basarios disguised as a rock isn't stuck, and its time starts once it wakes", () => {
+  const check = monsters();
+  const hidden = unit({ kind: 22, action: 22, step: 1 });
+  for (let i = 0; i <= 300; i++) assert.equal(check.look(world(i, [hidden])), null, `at ${i}`);
+  const awake = { ...hidden, action: 12 };
+  for (let i = 301; i < 421; i++) assert.equal(check.look(world(i, [awake])), null, `at ${i}`);
+  assert.match(check.look(world(421, [awake]))!, /em 22 .*stuck/);
+});
+
+test("only Basarios's own disguise is let off being still", () => {
+  for (const other of [
+    { kind: 17, group: 0, action: 22 },
+    { kind: 22, group: 1, action: 22 },
+    { kind: 22, group: 0, action: 21 },
+  ]) {
+    const check = monsters();
+    assert.equal(check.look(world(0, [unit(other)])), null);
+    assert.match(check.look(world(120, [unit(other)]))!, /stuck/, JSON.stringify(other));
+  }
+});
+
+test("a disguised Basarios that falls out of the map is still reported", () => {
+  const check = monsters();
+  const hidden = { kind: 22, action: 22 };
+  assert.equal(check.look(world(0, [unit(hidden)])), null);
+  assert.equal(check.look(world(1, [unit({ ...hidden, y: -7000 })])), null);
+  assert.match(check.look(world(4, [unit({ ...hidden, y: -7000 })]))!, /fell/);
+});

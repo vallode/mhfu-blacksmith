@@ -20,6 +20,10 @@ import {
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import path from "node:path";
+import { CIRCLE_CONFIRMS } from "./layout.js";
+import { endWithUs } from "./orphans.js";
+import { type AdhocPorts, goesTo, through } from "./ports.js";
+import { keepBuild } from "./tour/keep.js";
 
 export const HEADLESS =
   process.env.HUNT_PPSSPP ??
@@ -53,6 +57,8 @@ export type Button =
   | "ltrigger"
   | "rtrigger";
 
+const swapped = (b: Button): Button => (b === "cross" ? "circle" : b === "circle" ? "cross" : b);
+
 /** The longest the game runs in one go, so a slow step is never taken for a hang. */
 const CHUNK_US = 1_000_000;
 /** Real time one chunk may take before the emulator counts as hung. */
@@ -85,6 +91,8 @@ export interface PspOptions {
   graphics?: boolean;
   /** Start at a whole multiple of this many emulated seconds: at least one passes first. */
   align?: number;
+  /** Where the ad hoc server is that it goes online on. */
+  adhoc?: AdhocPorts;
   /** More PPSSPPHeadless arguments. */
   args?: string[];
 }
@@ -200,12 +208,14 @@ export class Psp {
 
   static async launch(options: PspOptions): Promise<Psp> {
     if (!existsSync(HEADLESS)) throw new Error(`No PPSSPPHeadless at ${HEADLESS}.`);
+    await keepBuild(path.dirname(options.iso));
     const memstick = path.join(options.dir, "memstick");
     mkdirSync(memstick, { recursive: true });
     const logFile = path.join(options.dir, "ppsspp.log");
     const out = openSync(logFile, "w");
     const port = await freePort();
-    const [command, ...rest] = [...LOCAL_ONLY, HEADLESS];
+    const { adhoc } = options;
+    const [command, ...rest] = [...LOCAL_ONLY, ...(adhoc ? through(adhoc) : []), HEADLESS];
     const child = spawn(
       command!,
       [
@@ -223,10 +233,14 @@ export class Psp {
       { stdio: ["ignore", out, out] },
     );
     closeSync(out);
+    endWithUs(child);
     try {
       const psp = new Psp(child, await connect(port, child), logFile);
       if (options.state) await psp.loaded();
       await psp.halt();
+      // Before it goes online: the ports it has built in may be another hunt's server.
+      if (adhoc && !goesTo(readFileSync(logFile, "utf8"), adhoc))
+        throw new Error(`${HEADLESS} didn't load ports.c: is it a script? See ${logFile}.`);
       // The stop above lands at a moment real time chose. A whole number of
       // seconds later is the same emulated instant every time.
       const align = (options.align ?? 4) * 1e6;
@@ -352,9 +366,12 @@ export class Psp {
     this.us = target;
   }
 
-  /** The buttons held from now on; those not named are let go. */
+  /**
+   * The buttons held from now on; those not named are let go. They're named as
+   * EU has them: "cross" is ○ on a disc that confirms with it.
+   */
   async hold(...buttons: Button[]): Promise<void> {
-    const next = new Set(buttons);
+    const next = new Set(CIRCLE_CONFIRMS ? buttons.map(swapped) : buttons);
     const changed: Record<string, boolean> = {};
     for (const b of next) if (!this.held.has(b)) changed[b] = true;
     for (const b of this.held) if (!next.has(b)) changed[b] = false;

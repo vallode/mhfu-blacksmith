@@ -325,7 +325,8 @@ export function encodeQuestBundle({
       }
     };
     for (const m of q.large_monsters) {
-      for (const p of m.spawns ?? []) add(m.monster, 0, p.area, p.x, p.y, m.quantity ?? 1, false);
+      for (const p of m.spawns ?? [])
+        add(m.monster, 0, p.area, p.x, p.y, Math.max(1, m.quantity ?? 1), false);
     }
     for (const m of q.small_monsters) {
       if (QUEST_NON_MONSTERS.has(m.monster)) continue;

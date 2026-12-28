@@ -15,6 +15,9 @@ function differ(a: readonly string[], b: readonly string[]): string {
   return at.map((k) => `${PIECES[k]} ${a[k]}, not ${b[k]}`).join("; ");
 }
 
+/** A dye byte: the trim's, then the body's. */
+const hex = (dye: number) => dye.toString(16).padStart(2, "0");
+
 /** One hunter as `there` draws them, against what `owner`'s save says. */
 function drawn(owner: GameView, sight: Sight, there: string, armory: Armory): string[] {
   const wrong: string[] = [];
@@ -24,13 +27,19 @@ function drawn(owner: GameView, sight: Sight, there: string, armory: Armory): st
   PARTS.forEach((part, p) => {
     const worn = owner.worn[p + 1]!;
     const file = sight.files[FILES.indexOf(part)]!;
-    const expected = expectedFile(armory, part, {
+    const hidden = part === "head" && sight.own && owner.hidesHelmet;
+    const shown = expectedFile(armory, part, {
       worn: worn === "-" ? 0 : Number(worn.split(":")[1]),
       look: owner.look?.[p] ?? 0,
       sex: owner.sex,
     });
+    const expected = hidden ? null : shown;
     const ids = piecesOf(armory, part, file, owner.sex);
-    if (expected === null ? !ids.length : file === expected) return;
+    if (expected === null ? !ids.length : file === expected) {
+      const [is, dye] = [sight.dyes[FILES.indexOf(part)]!, expected === null ? 0 : owner.dyes[p]!];
+      if (is !== dye) wrong.push(`${whose}: ${part} dyed ${hex(is)}; expected ${hex(dye)}`);
+      return;
+    }
     wrong.push(
       `${whose}: ${part} drawn as ${ids.length ? `armor ${ids.join("/")}` : `file ${file}`}` +
         (expected === null
@@ -60,6 +69,11 @@ function drawn(owner: GameView, sight: Sight, there: string, armory: Armory): st
 /** Every game's idea of every hunter, against that hunter's own save. */
 export function judge(views: readonly GameView[], armory: Armory): string[] {
   const wrong: string[] = [];
+  const here = new Set(views.flatMap((v) => v.hunters.filter((h) => h.own).map((h) => h.id)));
+  for (const { name, hunters } of views) {
+    const gone = hunters.filter((h) => h.unit && !here.has(h.id));
+    if (gone.length) wrong.push(`${name}'s game still draws ${gone.length} who left`);
+  }
   for (const owner of views) {
     const own = owner.hunters.find((h) => h.own);
     if (!own) {
@@ -90,6 +104,47 @@ export function judge(views: readonly GameView[], armory: Armory): string[] {
       }
       say("hunter", sight.unit);
       wrong.push(...drawn(owner, sight, there, armory));
+    }
+  }
+  return wrong;
+}
+
+/**
+ * What's wrong even for games that couldn't tell each other everything: a
+ * weapon held, moved and hit with as another type than its model's, whichever
+ * it is, and a hunter without their save's weapon in their own game.
+ */
+export function incoherent(views: readonly GameView[], armory: Armory): string[] {
+  const wrong: string[] = [];
+  for (const owner of views) {
+    const own = owner.hunters.find((h) => h.own);
+    if (!own) {
+      wrong.push(`${owner.name}: no hunter of its own`);
+      continue;
+    }
+    for (const view of views) {
+      const there = `${view.name}'s game`;
+      const whose = `${owner.name} in ${there}`;
+      const sight = view.hunters.find((h) => h.id === own.id);
+      if (!sight) {
+        wrong.push(`${owner.name} isn't in ${there}`);
+        continue;
+      }
+      if (!sight.unit) {
+        wrong.push(`${whose}: not drawn at all`);
+        continue;
+      }
+      if (view === owner && sight.unit[0] !== owner.worn[0])
+        wrong.push(`${whose}: the hunter has weapon ${sight.unit[0]}, not ${owner.worn[0]}`);
+      const file = sight.files[FILES.indexOf("weapon")] ?? null;
+      if (file === null) {
+        wrong.push(`${whose}: weapon not loaded`);
+        continue;
+      }
+      const type = typeOfFile(armory, file);
+      if (type === sight.weaponClass) continue;
+      const drawn = type === undefined ? `weapon (file ${file})` : typeName(type);
+      wrong.push(`${whose}: a ${drawn} used as a ${typeName(sight.weaponClass)}`);
     }
   }
   return wrong;

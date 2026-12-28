@@ -18,7 +18,7 @@ import type {
 } from "@/lib/model-viewer/types";
 import { useT } from "@/context/LanguageContext";
 import { cn } from "@/lib/cn";
-import { modelPanel } from "@/styles/model";
+import { modelOverlay, modelPanel } from "@/styles/model";
 import type { Messages } from "@/lib/i18n/messages";
 
 export type { CapsuleStyle, ModelAttack, ModelCapsule } from "@/lib/model-viewer/types";
@@ -260,7 +260,10 @@ export default function ModelViewer({
       style: capsuleStyle,
       resolveColor: (color) => resolveColor(container, color),
       onHit: setHit,
-      pause: () => playerRef.current?.setPlaying(false),
+      // Shown bare (ModelFrame), nothing would say why it stopped: play on.
+      pause: () => {
+        if (!container.closest("[data-bare]")) playerRef.current?.setPlaying(false);
+      },
     });
     return () => {
       stop();
@@ -295,10 +298,13 @@ export default function ModelViewer({
   return (
     <div className="relative h-full min-h-48 w-full">
       <div ref={containerRef} className="absolute inset-0" role="img" aria-label={m.label(label)} />
-      {/* Always there, so screen readers hear it fill. */}
+      {/* Always there, so screen readers hear it fill. Under ModelFrame's buttons. */}
       <p
         role="status"
-        className="pointer-events-none absolute inset-x-14 top-2 z-10 flex justify-center text-center"
+        className={cn(
+          modelOverlay,
+          "pointer-events-none absolute inset-x-14 top-[5.6rem] z-10 flex justify-center text-center",
+        )}
       >
         {hit && (
           <span
@@ -323,7 +329,12 @@ export default function ModelViewer({
         `controls` wraps onto a line above, still at the left. Wrapped in
         reverse, a line's start is its bottom (so `items-start`).
       */}
-      <div className="pointer-events-none absolute inset-x-2 bottom-2 z-10 flex flex-row-reverse flex-wrap-reverse items-start gap-2 *:pointer-events-auto">
+      <div
+        className={cn(
+          modelOverlay,
+          "pointer-events-none absolute inset-x-2 bottom-2 z-10 flex flex-row-reverse flex-wrap-reverse items-start gap-2 *:pointer-events-auto",
+        )}
+      >
         {motion && !awaitAttacks && (
           <MotionControls
             lists={lists}

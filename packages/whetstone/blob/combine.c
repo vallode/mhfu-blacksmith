@@ -61,7 +61,6 @@ __attribute__((weak)) void rf_pouch_home(void);
 #define MOST 99
 
 /* The box's menu object, in its Combine. */
-#define BOX_STEP 0x39 /* 3: "Combine?" */
 #define BOX_ASKING 3
 #define BOX_RESULT 6 /* the result's shown */
 #define BOX_SLOT1 0x88 /* the ingredients' box slots, u16 */
@@ -302,7 +301,7 @@ static void box_menu(struct rf_menu *m, u32 call) {
     return;
   }
   u8 *box = (u8 *)m->args[0];
-  const u32 step = box[BOX_STEP];
+  const u32 step = box[BOX_MENU_STEP];
   if (call == BOX_CALL_DRAW) {
     /* Nothing but Garbage: the game gave its one by now, so this only shows the lot. */
     if (step == BOX_RESULT && box_failed && box_failed == box_tried) box[BOX_AMOUNT] = (u8)box_failed;
@@ -373,9 +372,9 @@ static void menu(u8 *arg) {
 #define ARROWS_ALPHA 0xf0
 #define GLYPH_ADVANCE 7
 
-static const char title[] = "How many?";
+static const char *const title = "How many?";
 static const char value_format[] = "~C05%s~C00";
-static const char failed_title[] = "Failed:";
+static const char *const failed_title = "Failed:";
 static char value[12];
 
 /* A window at x, y of a title and, under it in the middle, `value`, `columns` wide. */

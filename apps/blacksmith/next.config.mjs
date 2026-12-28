@@ -235,11 +235,14 @@ export default withPWA({
         },
       },
       {
-        // Save parser worker scripts
+        // Save parser worker scripts, changed in place by a deploy: a cached
+        // old one would read a save into a shape the new pages don't know.
         urlPattern: /\/javascript\/.+\.js$/,
-        handler: "StaleWhileRevalidate",
+        handler: "NetworkFirst",
         options: {
           cacheName: "worker-scripts",
+          networkTimeoutSeconds: PAGE_NETWORK_TIMEOUT,
+          fetchOptions: { cache: "no-cache" },
           expiration: { maxEntries: 10, maxAgeSeconds: 30 * 24 * 60 * 60 },
         },
       },

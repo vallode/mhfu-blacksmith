@@ -16,6 +16,8 @@ const MESSAGE = 0x09a7b790;
 const HEADING_ID = 0x09b052f6;
 const NET_GLOBAL = 0x09a0b544;
 const BEGIN = 0x088acc60;
+const MEET = 0x088a748c;
+const LINKS = 0x09a11ef0;
 const EXTERNS = {
   rf_hall_name: NAME,
   rf_hall_table: TABLE,
@@ -28,10 +30,14 @@ const EXTERNS = {
   rf_hall_heading_id: HEADING_ID,
   rf_hall_net: NET_GLOBAL,
   rf_hall_begin: BEGIN,
+  rf_hall_meet: MEET,
+  rf_hall_links: LINKS,
+  /** ppsspp-setup.c's: PPSSPP's settings are written, and wait for the next start. */
+  rf_setup_waits: 0x08a8f000,
   rf_hall_legend_x: 280,
   rf_hall_legend_y: 249,
 };
-const CALLS = [NAME, SCAN_INFO, PEER_LIST, NETCONF, MESSAGE, BEGIN] as const;
+const CALLS = [NAME, SCAN_INFO, PEER_LIST, NETCONF, MESSAGE, BEGIN, MEET] as const;
 
 const PRINTER = 0x08b10000;
 const COLOUR = PRINTER + 0x12e;
@@ -81,9 +87,11 @@ function game() {
     objects: decodeObjects(HALL_MARKS_OBJECTS),
     externs: EXTERNS,
     hooks: { calls: CALLS.map((target, k) => ({ call: 0x08900000 + k * 8, target })) },
-    names: { NAME, SCAN_INFO, PEER_LIST, NETCONF, MESSAGE, PRINT, BEGIN },
+    names: { NAME, SCAN_INFO, PEER_LIST, NETCONF, MESSAGE, PRINT, BEGIN, MEET },
   });
   const { cpu, arg } = g;
+  let waits = 0;
+  cpu.native.set(EXTERNS.rf_setup_waits, () => waits);
   const hooks = g.hooks!;
   const stub = (target: number) => hooks.calls[CALLS.indexOf(target as (typeof CALLS)[number])]!;
   let list: Entry[] = [];
@@ -155,6 +163,9 @@ function game() {
     printed,
     actions,
     scanCalls,
+    set waits(value: number) {
+      waits = value;
+    },
     set list(entries: Entry[]) {
       list = entries;
     },
@@ -286,6 +297,103 @@ test("the heading names the cursor's hall's hunters: in the hall, and out on a q
   assert.equal(g.heading(30), "(game's)");
 });
 
+/** A party's entries, as the server makes them (apps/adhoc-server/src/hall.ts, partyEntries). */
+function party(h: number, k: number, slots: number[], minutes: number, quest: string): Entry[] {
+  const bytes = Buffer.concat([
+    Buffer.from([slots.reduce((bits, s) => bits | (1 << s), 0), minutes]),
+    Buffer.from(quest),
+  ]);
+  const count = Math.ceil(bytes.length / 8);
+  return Array.from({ length: count }, (_, part) => [
+    bytes.toString("latin1", part * 8, part * 8 + 8),
+    [0x06, h, 0x10 | k, part, count, 0x57],
+  ]);
+}
+
+test("the heading names each party's quest, and how long it's been out", () => {
+  const g = game();
+  const crew = (names: string[], inHall: number[] = []) =>
+    names.flatMap((name, slot) => hunter(0, slot, name, inHall.includes(slot) ? 2 : 5));
+  /** The heading's pages for hall 0, turned every 90 frames, from the cursor's coming to it. */
+  const pages = (hunters: Entry[], ...more: Entry[]) => {
+    g.list = [
+      BEACON,
+      header([0, 1], hunters.length / 2 + 1),
+      [hall(0), [2, 0, 0, 0, 0, 1]],
+      ...hunters,
+      ...hunter(1, 0, "Zed", 2),
+      ...more,
+    ];
+    // The game gets none of it.
+    assert.deepEqual(g.scan().slice(0, 2), ["WHTSTN01", "MHP2Q000"]);
+    assert.equal(g.heading(1), "In the hall: Zed");
+    const seen: string[] = [];
+    g.frame(0); // the heading follows the cursor a frame later
+    for (let frame = 0; frame < 4 * 90; frame++) {
+      const text = g.frame(0).heading;
+      if (frame % 90 === 0) seen.push(text);
+      else assert.equal(text, seen.at(-1));
+      for (const line of text.split("\n")) assert.ok(line.length <= 46, line);
+      assert.ok(text.split("\n").length <= 2, text);
+    }
+    const again = seen.indexOf(seen[0]!, 1);
+    return seen.slice(0, again);
+  };
+  const six = crew(["Ana", "Ben", "Cat", "Dan", "Eve", "Fay"], [2]);
+  const first = party(0, 0, [0, 3], 125, "Reckless Bulldrome Hunter");
+  // One page stays as it is.
+  assert.deepEqual(pages(crew(["Ana", "Ben"], [1]), ...party(0, 0, [0], 12, "Absolute Power")), [
+    "In the hall: Ben\nAbsolute Power (12 min): Ana",
+  ]);
+  assert.deepEqual(
+    // In any order, as PPSSPP lists them.
+    pages(six, ...party(0, 1, [1], 0, ""), ...[...first].reverse()),
+    [
+      "In the hall: Cat\nReckless Bulldrome Hunter (125 min): Ana, Dan",
+      "On a quest (0 min): Ben\nOn a quest: Eve, Fay",
+    ],
+  );
+  // Long names wrap, and a party that fits on a page isn't split over two.
+  const long = ["Annelies", "Bartholo", "Carlotta", "Desdemon", "Evangeli"];
+  const quest = "Magazine: Battle of the Great Birds"; // the longest
+  assert.deepEqual(pages(crew(long, [4]), ...party(0, 0, [0, 1, 2, 3], 125, quest)), [
+    "In the hall: Evangeli",
+    `${quest} (125 min):\nAnnelies, Bartholo, Carlotta, Desdemon`,
+  ]);
+  // The longest name in its first minute is a line too.
+  assert.deepEqual(pages(crew(["Ana"]), ...party(0, 0, [0], 0, quest)), [`${quest} (0 min):\nAna`]);
+  // The game prints it as a format.
+  assert.deepEqual(pages(crew(["%s%n"]), ...party(0, 0, [0], 3, "100% sure")), [
+    "100%% sure (3 min): %%s%%n",
+  ]);
+  // Eight in a hall take three lines, so two pages.
+  assert.deepEqual(pages(crew(Array(8).fill("Annelies"))), [
+    `On a quest: ${"Annelies, ".repeat(3).trim()}\n${"Annelies, ".repeat(4).trim()}`,
+    "Annelies",
+  ]);
+  // One with a part missing, or of hunters who aren't out, isn't shown.
+  const without = ["In the hall: Cat\nOn a quest: Ana, Ben, Dan, Eve, Fay"];
+  assert.deepEqual(pages(six, ...first.slice(1), ...party(0, 1, [2], 7, "Quest")), without);
+  // The next scan has none of it.
+  assert.deepEqual(pages(six), without);
+});
+
+test("the list opened again starts at the heading's first page", () => {
+  const g = game();
+  const hunters = [...Array(8).keys()].flatMap((slot) => hunter(0, slot, "Annelies", 5));
+  g.list = [BEACON, header([0], 8), [hall(0), [2, 0, 0, 0, 0, 1]], ...hunters];
+  g.scan();
+  const first = g.heading(0);
+  for (let frame = 0; frame < 100; frame++) g.frame(0);
+  assert.equal(g.frame(0).heading, "Annelies");
+  g.scan();
+  assert.equal(g.frame(0).heading, first);
+  // So does the hall the cursor comes back to, from an empty one too.
+  for (let frame = 0; frame < 100; frame++) g.frame(0);
+  assert.equal(g.heading(1), "(game's)");
+  assert.equal(g.heading(0), first);
+});
+
 test("a name the game's font can't take in one byte goes as UTF-8", () => {
   const g = game();
   g.list = [BEACON, header([0], 1), [hall(0), [2, 0, 0, 0, 0, 1]], ...hunter(0, 0, "Zoë★", 2)];
@@ -356,8 +464,20 @@ test("roster entries that aren't one are left to the game", () => {
     ["BADSLOT", [0x06, 0, 8, 0, 0, 0x57]], // hunter 8
     ["BADHALF", [0x06, 0, 0, 2, 0, 0x57]], // half 2
     ["BADEND", [0x06, 0, 0, 0, 0, 0x58]],
+    ["BADPARTY", [0x06, 0, 0x14, 0, 1, 0x57]], // party 4
+    ["BADPART", [0x06, 0, 0x10, 1, 1, 0x57]], // part 1 of 1
+    ["BADPARTS", [0x06, 0, 0x10, 0, 6, 0x57]], // 6 parts
   ];
-  assert.deepEqual(g.scan(), ["WHTSTN01", "BADHALL", "BADSLOT", "BADHALF", "BADEND"]);
+  assert.deepEqual(g.scan(), [
+    "WHTSTN01",
+    "BADHALL",
+    "BADSLOT",
+    "BADHALF",
+    "BADEND",
+    "BADPARTY",
+    "BADPART",
+    "BADPARTS",
+  ]);
   assert.equal(g.heading(0), "(game's)");
 });
 
@@ -379,6 +499,14 @@ test("a scan without the beacon refuses, once", () => {
   // Nothing is joined as listed, and nothing is shown.
   assert.equal(g.connect(hall(0)), 2);
   assert.equal(g.heading(0), "(game's)");
+});
+
+test("refused while PPSSPP's settings wait for the next start, it says to start again", () => {
+  const g = game();
+  g.waits = 1;
+  g.list = [];
+  g.scan();
+  assert.match(g.errorText(), /^PPSSPP is set up[^]*start it again\.$/);
 });
 
 test("a scan that fails is the game's own call, with its own error", () => {
@@ -429,6 +557,119 @@ test("the peer list leaves the beacon out, for the size and the list", () => {
   assert.deepEqual(g.peerList(), [0]);
   g.peers = [peer(1), peer(2), peer(3)];
   assert.deepEqual(g.peerList(), [3, 1, 2, 3]);
+});
+
+const SESSION = 0x09a50000;
+const FAILED = 7;
+/** The server's, always on the list in a hall. */
+const beacon = [...BEACON[1]];
+/** A party as it departs, this hunter its second: `at(seconds)` steps the connects, and gives the links' states. */
+function departing(states: number[], began = 10) {
+  const g = game();
+  const float = (at: number, value: number) => {
+    const raw = Buffer.alloc(4);
+    raw.writeFloatLE(value);
+    g.cpu.write(at, raw);
+  };
+  const mac = (k: number) => [2, 0, 0, 0, 0, k];
+  g.cpu.write(SESSION, Buffer.alloc(0x158));
+  g.cpu.write(LINKS, Buffer.alloc(0x80));
+  g.cpu.write(SESSION + 0x22, Buffer.from([states.length, 1]));
+  const depart = (from: number) =>
+    states.forEach((state, k) => {
+      g.cpu.setU32(LINKS + k * 0x20, state);
+      float(LINKS + k * 0x20 + 8, from);
+      g.cpu.write(LINKS + k * 0x20 + 0xc, Buffer.from(mac(k)));
+    });
+  depart(began);
+  g.peers = [beacon];
+  let steps = 0;
+  g.cpu.native.set(MEET, () => {
+    steps++;
+    return 1;
+  });
+  return {
+    g,
+    mac,
+    depart,
+    at(seconds: number) {
+      float(SESSION + 0x78, seconds);
+      const before = steps;
+      assert.equal(g.call(MEET, [SESSION]), 1, "the game's own answer");
+      assert.equal(steps, before + 1, "the game's step runs");
+      return states.map((_, k) => g.cpu.u32(LINKS + k * 0x20));
+    },
+  };
+}
+
+test("departing, a link to a hunter off the peer list for more than 4 seconds fails, and only theirs", () => {
+  for (const trying of [1, 2, 3, 4, 5]) {
+    const p = departing([trying, 6, trying]);
+    p.g.peers = [p.mac(0), beacon];
+    assert.deepEqual(p.at(10.95), [trying, 6, trying]);
+    assert.deepEqual(p.at(14.9), [trying, 6, trying]);
+    assert.deepEqual(p.at(15), [trying, 6, FAILED]);
+  }
+});
+
+test("departing, a link that's up, given up or nobody's is left alone", () => {
+  for (const state of [0, 6, 7, 8]) {
+    const p = departing([state, 6]);
+    p.at(10);
+    assert.deepEqual(p.at(30), [state, 6]);
+  }
+  // This hunter's own, in whatever state: they're never on their own list.
+  const own = departing([6, 3]);
+  own.at(10);
+  assert.deepEqual(own.at(30), [6, 3]);
+});
+
+test("departing, a hunter back on the peer list in time starts the wait again", () => {
+  const p = departing([3, 6]);
+  p.at(10);
+  p.g.peers = [p.mac(0), beacon];
+  p.at(13);
+  p.g.peers = [beacon];
+  assert.deepEqual(p.at(15), [3, 6]);
+  assert.deepEqual(p.at(19.9), [3, 6]);
+  assert.deepEqual(p.at(20), [FAILED, 6]);
+});
+
+test("departing, a MAC whose first byte differs is still the hunter's, as PPSSPP has it", () => {
+  const p = departing([3, 6]);
+  p.g.peers = [[3, ...p.mac(0).slice(1)], beacon];
+  p.at(10);
+  assert.deepEqual(p.at(30), [3, 6]);
+});
+
+test("departing with this hunter's own login lost, an error or an empty list, nobody is given up on", () => {
+  for (const [peers, error] of [
+    [[beacon], 0x80410682],
+    [[], 0],
+  ] as const) {
+    const p = departing([3, 6]);
+    p.at(10);
+    p.g.peers = [...peers];
+    p.g.peerError = error;
+    assert.deepEqual(p.at(13), [3, 6]);
+    assert.deepEqual(p.at(20), [3, 6]);
+    // Listed again: the wait starts over.
+    p.g.peers = [beacon];
+    p.g.peerError = 0;
+    assert.deepEqual(p.at(21), [3, 6]);
+    assert.deepEqual(p.at(26), [FAILED, 6]);
+  }
+});
+
+test("a wait from an earlier quest doesn't count in the next, its clock on or started over", () => {
+  for (const next of [100, 2]) {
+    const p = departing([3, 6]);
+    p.at(10); // off the list from here, and never seen again
+    p.depart(next);
+    assert.deepEqual(p.at(next + 0.5), [3, 6]);
+    assert.deepEqual(p.at(next + 4.5), [3, 6]);
+    assert.deepEqual(p.at(next + 5), [FAILED, 6]);
+  }
 });
 
 test("outside a group, the peer list is the game's own call and error", () => {

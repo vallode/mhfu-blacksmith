@@ -121,8 +121,8 @@ static void quest_frame(u8 *q) {
 
 /* --- The START menu's row. --- */
 
-static const char label[] = "End Quest";
-static const char help[] = "Finish the quest now and\ngo on to the rewards.";
+static const char *const label = "End Quest";
+static const char *const help = "Finish the quest now and\ngo on to the rewards.";
 
 #define GLYPH 14
 #define COLUMN 7
@@ -141,7 +141,7 @@ static const rf_rect ask_rect = {
     .x = ASK_X, .y = ASK_Y, .w = ASK_W, .h = ASK_H, .glyph_w = GLYPH, .glyph_h = GLYPH,
     .text_x = ASK_X + 8, .text_y = ASK_Y + 10 + 2 * ASK_LINE, .line_height = ASK_LINE,
 };
-static const char ask[] = "Go on to the rewards now?\nAnything not carved or\ngathered yet is left behind.";
+static const char *const ask = "Go on to the rewards now?\nAnything not carved or\ngathered yet is left behind.";
 
 static void centred(s32 y, const char *s, s32 columns) {
   print(ASK_X + (ASK_W - columns * COLUMN) / 2, y, s);

@@ -11,6 +11,7 @@
 import { track, watchErrors, type Props } from "./analytics/client.js";
 import type { DiscOutcome } from "./analytics/events.js";
 import { formatOption, type OptionDef } from "whetstone/src/options.js";
+import { LOCALE_INFO, LOCALES, isLocale } from "whetstone/src/locale.js";
 import { RELEASES } from "whetstone/src/releases.js";
 import {
   WHETSTONE_OPTIONS,
@@ -200,6 +201,17 @@ function restore(): void {
   settings = presetSettings(PRESETS[0]!);
   if (!SHOW_OPTIONS) {
     settings = EVERYTHING_ON;
+    try {
+      const stored = JSON.parse(localStorage.getItem(STORE) ?? "{}") as {
+        settings?: Record<string, unknown>;
+      };
+      const lang = stored.settings?.["mods.language"];
+      if (isLocale(lang)) {
+        settings = applyWhetstoneSettings(settings, { "mods.language": lang });
+      }
+    } catch {
+      // Damaged: keep English.
+    }
     return;
   }
   try {
@@ -295,6 +307,7 @@ function renderOption(option: OptionDef<WhetstoneKey>): HTMLElement {
     input.addEventListener("input", () => {
       settings = applyWhetstoneSettings(settings, { [option.key]: Number(input.value) });
       out.textContent = formatOption(option, settings[option.key]);
+      $<HTMLSelectElement>("language").value = settings["mods.language"];
       $<HTMLTextAreaElement>("share").value = encodeWhetstoneSettings(settings);
     });
     input.addEventListener("change", () => update(option.key, Number(input.value)));
@@ -433,6 +446,7 @@ function render(): void {
     ? "A preset replaces every option. You can change anything in the next steps."
     : "Your settings don't match a preset. Picking one replaces every option.";
 
+  $<HTMLSelectElement>("language").value = settings["mods.language"];
   $<HTMLTextAreaElement>("share").value = encodeWhetstoneSettings(settings);
   renderSteps();
   if (current === "review") renderSummary(preset);
@@ -524,6 +538,7 @@ function renderSummary(preset: Preset | undefined): void {
       text: iso ? `${iso.name}${disc?.discId ? ` · ${discName(disc)}` : ""}` : "No disc image yet",
       off: !iso,
     },
+    { text: `Language: ${LOCALE_INFO[settings["mods.language"]].nativeName}` },
   ]);
   if (!SHOW_OPTIONS) {
     $("summary").replaceChildren(...groups);
@@ -744,6 +759,13 @@ function droppable(): void {
  * milestones and Guild Points high. None is for play.
  */
 const params = new URLSearchParams(location.search);
+// Patching took an invite code until December 2026: an old link's leaves the
+// address bar, so it isn't shared again.
+if (params.has("invite")) {
+  const url = new URL(location.href);
+  url.searchParams.delete("invite");
+  history.replaceState(history.state, "", url);
+}
 const testing = {
   poogieTest: params.has("poogie-test"),
   perksBoard: params.has("perks-board"),
@@ -839,11 +861,22 @@ async function run(): Promise<void> {
 
 // ---------------------------------------------------------------- start
 
+function buildLanguagePicker(): void {
+  const select = $<HTMLSelectElement>("language");
+  select.replaceChildren(
+    ...LOCALES.map((code) => el("option", { value: code }, LOCALE_INFO[code].nativeName)),
+  );
+  select.addEventListener("change", () => {
+    if (isLocale(select.value)) update("mods.language", select.value);
+  });
+}
+
 function init(): void {
   watchErrors();
   track("builder");
   restore();
   if (!SHOW_OPTIONS) $("share-block").hidden = true;
+  buildLanguagePicker();
   buildOptionPanels();
   buildPresets();
   droppable();

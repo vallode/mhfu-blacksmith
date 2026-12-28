@@ -62,8 +62,8 @@ const SMITHY: Row[] = [
   ["smithy-weapon-tree", "smithy-weapons", "cross:1.5"],
   ["smithy-weapon-tree-bow", "smithy-weapon-tree", "ltrigger:1"],
   ["smithy-weapon-make", "smithy-weapon-tree", "down*2 cross:1.5"],
-  ["smithy-weapon-info", "smithy-weapon-tree", "square:1.5"],
-  ["smithy-weapon-info-view", "smithy-weapon-info", "select:3"],
+  ["smithy-weapon-info", "smithy-weapon-tree", "square:3"],
+  ["smithy-weapon-info-stats", "smithy-weapon-info", "select:1.5"],
   ["smithy-weapon-improve", "smithy-weapons", "down cross:1.5"],
   ["smithy-weapon-improve-pick", "smithy-weapon-improve", "right*7:0.2 cross:1.5"],
   ["smithy-armor", "smithy", "down cross:1.5"],
@@ -85,6 +85,8 @@ const START_MENU: Row[] = [
   ["start", "village", "start:1"],
   ["start-items", "start", "cross:1"],
   ["start-combine", "start", "down cross:1"],
+  ["start-gestures", "start", "down*3 cross:1"],
+  ["start-gestures-2", "start-gestures", "rtrigger:0.5"],
   ["start-guild-card", "start", "down*5 cross:1 cross:1.5"],
   ["start-page-2", "start", "right:0.7"],
   ["start-status", "start-page-2", "cross:1.5"],
@@ -96,6 +98,12 @@ const START_MENU: Row[] = [
   ["start-monster-list", "start-reference", "down cross:1.5"],
   ["start-monster-hitzones", "start-monster-list", "rtrigger:1.5"],
   ["start-monster-status", "start-monster-hitzones", "rtrigger:1.5"],
+  // Second Comrade owned, with the Active Roster's first two coming along.
+  [
+    "start-comrade-info",
+    "start-reference",
+    "save:2063=04 save:13580=03 save:13692=03 down*2 cross:1.5",
+  ],
   ["start-item-list", "start-reference", "down*3 cross:1.5"],
   ["start-options", "start-page-2", "down*3 cross:1.5"],
   ["start-page-3", "start-page-2", "right:0.7"],
@@ -103,7 +111,8 @@ const START_MENU: Row[] = [
   ["start-hunt-statistics", "start-page-3", "down*2 cross:1.5"],
   ["start-hunt-statistics-monsters", "start-hunt-statistics", "ltrigger:1"],
   ["start-hunt-statistics-quest", "start-hunt-statistics-monsters", "ltrigger:1"],
-  ["start-photo-mode", "start-page-3", "down*3 cross:2"],
+  ["start-requests", "start-page-3", "down*3 cross:1.5"],
+  ["start-photo-mode", "start-page-3", "down*4 cross:2"],
   ["whetstone-hud", "start-page-2", "down*6 cross:1.5"],
   ["whetstone-numbers", "whetstone-hud", "rtrigger:0.7"],
   ["whetstone-camera", "whetstone-numbers", "rtrigger:0.7"],
@@ -112,14 +121,17 @@ const START_MENU: Row[] = [
   ["whetstone-accessibility", "whetstone-sound", "rtrigger:0.7"],
   ["whetstone-online", "whetstone-accessibility", "rtrigger:0.7"],
   ["whetstone-online-setup", "whetstone-online", "cross:1.5"],
-  ["whetstone-online-set-up", "whetstone-online-setup", "cross:1.5"],
 ];
 
 const BOX: Row[] = [
   ["box", "village", "tp:10120,-704,9100,90 square:1.5"],
   ["box-put", "box", "cross:1"],
   ["box-take", "box", "down cross:1"],
+  ["box-take-filters", "box-take", "select:1"],
+  ["box-take-plants", "box-take-filters", "down*4 cross:1"],
   ["box-combine", "box", "down*2 cross:1.5"],
+  ["box-combine-plants", "box-combine", "select:1 down*4 cross:1"],
+  ["box-sell-parts", "box", "down*5 cross:1.5 cross:1 select:1 down*7 cross:1"],
   ["box-equipment", "box", "down*3 cross:1.5"],
   ["box-change-equipment", "box-equipment", "cross:1.5"],
   ["box-skill-info", "box-change-equipment", "square:1.5"],
@@ -127,12 +139,21 @@ const BOX: Row[] = [
   ["box-sort", "box-change-equipment", "select:1.5"],
   ["box-item-sets", "box", "down*6 cross:1"],
   ["box-layered-armor", "box", "down*7 cross:1.5"],
+  // A Tigrex look, dyed blue with yellow trim, the hunter turned to face the camera.
+  [
+    "box-layered-armor-dyes",
+    "box-layered-armor",
+    "save:3064=0d011d010f010a010801 rtrigger:4 rtrigger*3:0.4 save:-5752=3636363636 wait:0.5",
+  ],
 ];
 
 const HOUSE: Row[] = [
   ["house", "village", "tp:10270,-200,11420 square:5 until:town wait:2"],
   ["house-bed", "house", "tp:2340,0,640 square:2"],
   ["house-box", "house", "tp:2150,0,1300,300 square:1.5"],
+  ["house-bookshelf", "house", "tp:1900,0,800 wait:0.5 square:2"],
+  ["house-hair-clothes", "house-bookshelf", "down:0.7 cross:3"],
+  ["house-change-name", "house-hair-clothes", "up:0.7 cross:2.5"],
   ["kitchen", "house", "tp:1790,0,965 square:5 until:town wait:2"],
   ["kitchen-order", "kitchen", "tp:5038,0,5274,180 square:2 cross:1.5"],
   ["kitchen-order-second", "kitchen-order", "cross:1.5"],
@@ -152,6 +173,10 @@ const HALL: Row[] = [
   ["hall-perks", "hall", talk("5378,4,5322,180") + " cross:3"],
   ["hall-perks-zoomed-out", "hall-perks", "ltrigger:1.5"],
   ["hall-perks-islands", "hall-perks", "select:3"],
+  ["hall-requests", "hall", "tp:4546,-20,4496 wait:0.5 square:1.5"],
+  ["hall-requests-deliver", "hall-requests", "down*2 wait:0.5"],
+  ["hall-requests-done", "hall-requests", "save:-5809=05 save:-5805=01 wait:0.5"],
+  ["hall-requests-claimed", "hall-requests-done", "cross:1.5"],
 ];
 
 const FARM: Row[] = [
@@ -175,6 +200,13 @@ const QUEST: Row[] = [
   ["quest-start", "quest-camp", "start:1"],
   ["quest-start-page-2", "quest-start", "right:0.7"],
   ["quest-start-page-3", "quest-start-page-2", "right:0.7"],
+  // The town's overlay is away here: a routine that calls into it crashes in these.
+  ["quest-wishlist-empty", "quest-start-page-3", "down cross:1.5"],
+  ["quest-wishlist", "quest-start-page-3", `${WISHES} down cross:1.5`],
+  ["quest-wishlist-page-2", "quest-wishlist", "right:0.7"],
+  ["quest-wishlist-remove", "quest-wishlist", "select:0.7"],
+  ["quest-wishlist-materials", "quest-wishlist", "rtrigger:0.7"],
+  ["quest-requests", "quest-start-page-3", "down*3 cross:1.5"],
   ["quest-info", "quest-start", "down*2 cross:1.5"],
   ["quest-area", "quest-camp", "area:111 wait:1"],
   // Akantor's one arena: a large monster at once.
@@ -192,6 +224,7 @@ const QUEST: Row[] = [
   ["fight-carving", "fight-end", "wait:12"],
   ["quest-end", "fight-carving", "start:1"],
   ["quest-end-ask", "quest-end", "cross:1"],
+  ["quest-end-wishlist", "fight-carving", `${WISHES} start:1 right:0.7 up cross:1.5`],
   ["results", "quest-end-ask", "left cross:20"],
   ["results-rewards", "results", "cross:1"],
   ["results-statistics", "results", "select:1.5"],

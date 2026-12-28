@@ -7,6 +7,7 @@ import { chefDuelObjects } from "../src/patches/chef-duel.js";
 import { lightSensitivityObjects } from "../src/patches/light-sensitivity.js";
 import { stayInBedObjects } from "../src/patches/stay-in-bed.js";
 import { defaultWhetstoneSettings } from "../src/settings.js";
+import { ACCOUNT_ITEMS } from "../src/game/item-table.js";
 import { floatBits } from "../src/patches/mips.js";
 import { BUTTON, GAME_TASK, HUD, HUNTER, SAVE, bootBlob } from "./game.js";
 import { saved } from "./save-data.js";
@@ -14,6 +15,16 @@ import { saved } from "./save-data.js";
 test("chef cook-off: the blob's tables are the game data's", () => {
   const header = readFileSync(new URL("../blob/chef-duel-data.h", import.meta.url), "utf8");
   assert.equal(header, chefDuelHeader(), "run scripts/chef-duel-data.ts");
+});
+
+test("chef cook-off: no part a win can find is an Account Item", () => {
+  const rows = /duel_find_rows\[.*?= \{\n(.*?)\};/s.exec(chefDuelHeader())![1]!;
+  const parts = [...rows.matchAll(/\d+/g)].map(([id]) => Number(id));
+  assert.ok(parts.includes(RATHALOS_G[0]!));
+  assert.deepEqual(
+    parts.filter((id) => ACCOUNT_ITEMS.includes(id)),
+    [],
+  );
 });
 
 test("chef cook-off: the cards' pan is drawn by its fills as it's drawn in the script", () => {
@@ -124,6 +135,8 @@ function cookOff({
   box = {},
   full = [],
   boxFound = true,
+  duelTest = 2,
+  story = 0,
 }: {
   tip?: number;
   seed?: number;
@@ -133,6 +146,10 @@ function cookOff({
   full?: readonly number[];
   /** Whether the disc's Item Box calls were found: all of them, or none. */
   boxFound?: boolean;
+  /** The testing extern: 2 starts a cook-off once the kitchen's chefs are known; 0 is what players get. */
+  duelTest?: number;
+  /** Whether the story is as far as the Cook-off row needs. */
+  story?: number;
 } = {}) {
   const natives = [
     "rf_duel_xp",
@@ -163,6 +180,7 @@ function cookOff({
     "rf_item_seen",
     "rf_item_name",
     "rf_box_count",
+    "rf_frames60_cut",
   ];
   const globals = [
     "rf_duel_kitchen",
@@ -212,8 +230,7 @@ function cookOff({
       rf_duel_box_open: 0x50,
       rf_duel_title: 0x77,
       rf_duel_cooking: 0x19f4,
-      // Starts one once the kitchen's chefs are known.
-      rf_duel_test: 2,
+      rf_duel_test: duelTest,
       rf_game_task: GAME_TASK,
       // The bed: up at once, the village left as it is.
       rf_bed_stay: 1,
@@ -253,6 +270,8 @@ function cookOff({
     cpu.setU32(actor + 0x200, JOB.x);
   }
   cpu.setU32(FELYNE_CALLS + 0x28, at.play_motion!);
+
+  cpu.native.set(at.rf_duel_story!, () => story);
 
   let screen = nothing();
   let letters = "";
@@ -360,6 +379,25 @@ function cookOff({
     cpu.write(NAMES, Buffer.from(`Part ${c.reg[5]! >>> 0}\0`, "latin1"));
     return NAMES;
   });
+  // 60 FPS is told of every cut from shot to shot, of everyone going home at the end, and of
+  // nothing else, such as a slam's shake (25 units; the nearest shots are 54 apart).
+  let away = false;
+  let cuts = 0;
+  cpu.native.set(at.rf_frames60_cut!, () => (cuts++, 0));
+  let eyeWas = [NaN, NaN, NaN];
+  const seeCuts = () => {
+    const eye = [0, 4, 8].map((k) =>
+      Buffer.from(Uint32Array.of(cpu.u32(RENDERER + 0xb40 + k)).buffer).readFloatLE(),
+    );
+    if (!eye[0]) return; // no duel yet
+    const moved = !(Math.hypot(...eye.map((v, k) => v - eyeWas[k]!)) < 40);
+    const wasAway = away;
+    away = cpu.u32(ACTORS + 0x200) !== JOB.x;
+    if (cuts !== (moved || (wasAway && !away) ? 1 : 0))
+      assert.fail(`the eye went from ${eyeWas} to ${eye}: ${cuts} cuts`);
+    cuts = 0;
+    eyeWas = eye;
+  };
   g.init();
   cpu.setU8(saved("cook_off_tip"), tip);
 
@@ -381,6 +419,7 @@ function cookOff({
     cpu.call(g.hooks!.calls[1]!, [HUD]);
     assert.equal(glyph() & 0xff, 22, "the game's own size back after");
     cpu.call(g.hooks!.calls[2]!, [RENDERER]);
+    seeCuts();
     return {
       ...screen,
       shout: letters,
@@ -589,6 +628,7 @@ function play(
       const next = d.watch(LINE);
       if (!next.lines) break;
       assert.ok(after.length < 2, "two lines at most after the result");
+      assert.ok(!next.voices.includes(2), "the loser grumbles once");
       after.push({ lines: next.lines, shouts: [...next.shouts] });
     }
     return { won, seen, after };
@@ -755,7 +795,7 @@ test("chef cook-off: a win finds a rare part of a recent hunt's monster in the d
   assert.match(
     after[0]!.lines,
     new RegExp(
-      `Something crunched in my dish, nya\\.\\.\\.\nA Part ${RARE}\\? From one of your hunts!`,
+      `Something crunched in my dish, nya\\.\\.\\.\nPart ${RARE}\\? From one of your hunts!`,
     ),
   );
   assert.match(after[1]!.lines, new RegExp(`Part ${RARE} sent to the Item Box!`));
@@ -820,4 +860,28 @@ test("chef cook-off: the part is from one of the last five hunts only", () => {
   const training = { rank: 1, lent: true, monsters: [RATHALOS] };
   const { sent } = won({ hunts: [training, training, training, training, training, old] });
   assert.deepEqual(sent, []);
+});
+
+test("chef cook-off: the row stays locked until the story is far enough", () => {
+  const early = cookOff({ duelTest: 0 }).row();
+  assert.deepEqual([early.grey, early.opened], [true, false]);
+  const later = cookOff({ duelTest: 0, story: 1 }).row();
+  assert.deepEqual([later.grey, later.opened], [false, true]);
+});
+
+test("chef cook-off: about one win in four finds a part, not every one", () => {
+  let wins = 0;
+  let finds = 0;
+  for (let seed = 0; seed < 40; seed++) {
+    const hunts = [{ rank: G, monsters: [RATHALOS] }];
+    const d = cookOff({ tip: 1, seed, hunts, duelTest: 0, story: 1 });
+    assert.ok(d.row().opened);
+    d.call(BUTTON.cross); // the first chef on the list
+    enter(d, false);
+    if (!play(d, winning).won) continue;
+    wins++;
+    finds += d.sent.length;
+  }
+  assert.ok(wins >= 30, `${wins} wins`);
+  assert.ok(finds > 0 && finds < wins / 2, `${finds} finds in ${wins} wins`);
 });

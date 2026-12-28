@@ -181,6 +181,18 @@ test("every feature's menu entries fit each START menu, with all of them linked"
   for (const [menu, count] of perMenu) assert.ok(count <= room, `${menu}: ${count} of ${room}`);
 });
 
+test("every feature's chasers fit, with all of them linked", () => {
+  const blob = new URL("../blob/", import.meta.url);
+  const read = (file: string) => readFileSync(new URL(file, blob), "utf8");
+  const room = Number(/#define CHASERS (\d+)/.exec(read("chase.c"))![1]);
+  const count = readdirSync(blob)
+    .filter((f) => f.endsWith(".c") && f !== "chase.c")
+    .reduce((n, f) => n + (read(f).match(/rf_add_chaser\(\w/g)?.length ?? 0), 0);
+  assert.ok(count > 0);
+  // rf_add_chaser drops one past the room without a word.
+  assert.ok(count <= room, `chasers: ${count} of ${room}`);
+});
+
 test("every feature's monster boosters fit, with all of them linked", () => {
   const room = Number(
     /#define BOOSTERS (\d+)/.exec(

@@ -66,14 +66,18 @@ function server(clock: { now: number }, store = new MemoryStore()) {
   const parts: Parts = {
     pacts,
     souls,
+    quests: undefined,
     linker,
     log: undefined,
+    peers: undefined,
     tracker: undefined,
     monitor: undefined,
     releases: undefined,
     days: undefined,
     latency: undefined,
     records: undefined,
+    servers: undefined,
+    alerts: undefined,
   };
   return { pacts, souls, linker, parts };
 }

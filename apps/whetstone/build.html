@@ -63,6 +63,14 @@
           <input type="file" id="iso" accept=".iso" class="visually-hidden" />
         </label>
         <p class="status" id="check-status" role="status"></p>
+        <label class="field" for="language">
+          <span class="label">In-game language</span>
+          <select id="language" class="text-input"></select>
+          <span class="note">
+            Language baked into Whetstone's menus, windows and custom quests. Community translations
+            fall back to English for untranslated lines.
+          </span>
+        </label>
       </section>
 
       <!-- 2. Presets and shared settings -->
@@ -148,11 +156,12 @@
         <div class="play-online" id="play-online" hidden>
           <h3 class="subheading">Play online</h3>
           <p class="note">
-            Hunt with other Whetstone players in PPSSPP 1.20 or later. With the game closed, in
-            Settings › Networking, turn networking on, set the ad hoc server to
-            <b>adhoc.vallode.com</b> and set <b>Try to use server-provided packet relay</b> to
-            <b>Yes</b>. In game, turn <b>Online</b> on in the START menu's Whetstone window.
-            <a href="faq.html#relay" target="_blank" rel="noopener">Relay setting greyed out?</a>
+            Hunt with other Whetstone players in PPSSPP 1.20 or later. Whetstone sets PPSSPP up by
+            itself the first time you reach the village: save, close the game and start it again.
+            Then turn <b>Online</b> on in the START menu's Whetstone window.
+            <a href="faq.html#ppsspp-settings" target="_blank" rel="noopener"
+              >What does it change in PPSSPP?</a
+            >
           </p>
           <p class="note">
             Find people to hunt with on the

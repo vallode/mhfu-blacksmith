@@ -131,21 +131,21 @@ export function readDiscMonsterNames(
   dataBin: Pick<DataBin, "fileCount" | "read">,
   eboot: Buffer,
   indexes = MONSTER_NAME_INDEXES,
+  fileIndex = MONSTER_NAME_FILE,
 ): { names: (string | null)[] | null; problem?: string } {
   const unread = (why: string) => ({
     names: null,
     problem: `${why}; monsters take the built-in names.`,
   });
-  if (MONSTER_NAME_FILE >= dataBin.fileCount)
-    return unread(`DATA.BIN has no file ${MONSTER_NAME_FILE}`);
+  if (fileIndex >= dataBin.fileCount) return unread(`DATA.BIN has no file ${fileIndex}`);
   try {
     const names = discMonsterNames(
       new BinaryReader(eboot),
-      readMessageFile(dataBin.read(MONSTER_NAME_FILE)),
+      readMessageFile(dataBin.read(fileIndex)),
       undefined,
       indexes,
     );
-    return names ? { names } : unread(`DATA.BIN file ${MONSTER_NAME_FILE} has no monster names`);
+    return names ? { names } : unread(`DATA.BIN file ${fileIndex} has no monster names`);
   } catch (error) {
     if (error instanceof MonsterNameError) return unread(error.message);
     throw error;

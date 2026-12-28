@@ -339,7 +339,7 @@ staggered and tripped" by wounds bursting.
   hits never open one, and a monster has one wound at a time: another part's
   flinches meanwhile still count towards its own. None opens while a burst
   still bleeds (18 frames): the next flinch after opens it.
-- **While it's open** the hunter's hits on that part do 15% more. Like the
+- **While it's open** hunters' hits on that part do 15% more. Like the
   burst, that extra brings no flinch closer.
 - **It bursts** at the wounded part's next flinch: the monster takes that
   part's flinch threshold more. The burst adds no flinch, trip or
@@ -365,10 +365,11 @@ staggered and tripped" by wounds bursting.
 - Only large monsters with a flinch counter for each part (mode 8 or 9
   below), parts 0 to 7. Monsters with one counter for the whole body (small
   monsters, some large ones) aren't wounded.
-- With other hunters, only the hunter whose hit was the last on the part
-  adds the burst's damage, so it isn't counted once per player. Only another
-  hunter's hit takes the last hit from this one: a Felyne Comrade's, a
-  monster's or one with no attacker leaves it as it was. Hunters and
+- With other hunters, the console that runs the monster adds the burst and
+  the open wound's extra, for every hunter's hits: it's the only one whose
+  hits reach the monster's health ([The code
+  loader](code-loader.md), "A hit on a monster another console runs"). A
+  part only Felyne Comrades or monsters have hit bursts for nothing. Hunters and
   Comrades are told apart as Cat Overboard does (the unit's kind `+0x1E9` 0,
   and its type `+0x1E8` 12 for a Comrade).
 
@@ -391,11 +392,10 @@ What it reads (EU addresses; `mhfu-extract`'s `src/monsters/hitzones.ts` describ
   between. That's the threshold, so it scales as the thresholds do (G
   rank's multiplier, the species' marked parts); the heal time is read from
   it too, as the wound opens.
-- Whose hit was last on a part, where its hunter stood, and the open
-  wound's extra come from the hit hook (hook 7, the same site damage
+- Whether a hunter hit a part, where they stood, and the open wound's
+  extra come from the hit hook (hook 7, the same site damage
   numbers use: `mods.ts` installs it for either). The extra is 15% of the
-  hit's damage before defense (the hook's `damage`), only for this game's
-  own hunter: each player's game adds their own.
+  hit's damage before defense (the hook's `damage`).
 
 **The marks.** A wound is drawn into the monster's hide. It isn't text, an
 icon or a glow.
@@ -501,15 +501,18 @@ Village quest is one numbered 10000 to 11999.
 Which monsters are elites is settled before the quest, so the quest card
 can tell: a quest with an elite in it has a faint purple band behind its
 name on the quest counter's card, on each of its pages. The roll is a hash
-of the quest, the monster's record in the quest file and a round kept in
-the save (`elite_round`), which moves on when a quest ends (game_task
+of the quest, the monster's record in the quest file, how many of that
+record are left and a round kept in the save (`elite_round`), which moves on when a quest ends (game_task
 unloads) or the hunter sleeps, so the board rolls anew after each quest
-and each night, and a retried quest rolls again. A monster that comes back
-on the same record (an endless quest's next one) gets the same answer in
-the same quest. The patch lists each quest's large monster records
+and each night, and a retried quest rolls again. In a quest whose monster
+comes back after each kill (10 Blangonga, on one record), each rolls on its
+own: a kill or capture takes one off the record's quantity (`+0x4`), which is
+in the hash. The card's band counts only the first of them, as the quest may
+end before a later one: one of those can be an elite unannounced. The patch lists each quest's large monster records
 (`rf_elite_quests`: siege monsters left out), read from the quests on the
-disc as patched; a quest not on the disc (downloaded and server quests)
-has no elites. The card's band needs the quest card hook Key quests uses
+disc as patched. The Training School's quests are left out too: they
+lend the gear and are set up for it. A quest not among the disc's own quest files
+(the Event and Challenge Quests, server quests, the endless hunts) has no elites. The card's band needs the quest card hook Key quests uses
 (`findKeyQuestSites`); without it, elites still roll, unannounced.
 
 It runs as blob code on the code loader. An
@@ -535,9 +538,9 @@ elite:
   destination mid-flight if you move to another area they can reach. If it's
   the one that walked off, leaving you in the area you fought in, it waits
   ten seconds instead, as you're likely on your way after it. If you walk
-  into an area it's waiting in, it stays there with you, and one actively
-  on its way out is called back to fight cleanly through its AI's root
-  state. It stays after you for a minute after each change of area, however
+  into an area it's waiting in, it stays there with you, and one on its way
+  out turns back ([Turned back](monster-chase.md#turned-back)): at once on
+  foot, by coming in again and landing if it's flying. It stays after you for a minute after each change of area, however
   long it takes to get to you, and then for as long as its species keeps
   after a hunter it has lost (a minute for most). Base Camp and areas its
   species cannot enter are safe: it won't chase you there or leave its own
@@ -552,7 +555,13 @@ elite:
 - has a faint purple pulse, like World's tempered monsters: its hide turns
   a little redder and bluer and darker in green every five seconds or so,
   and back. Other monsters of its species keep
-  their colours.
+  their colours, the next of a quest with several too: the game sets it up in
+  the same body with the materials and the damage it takes to enrage as they
+  were, so an elite's are taken off it first.
+
+The game itself makes each monster that comes back in such a quest stronger
+than the last: 5% bigger, up to its species' largest (EU 0x0886A8AC), and a
+step up in health and attack. That goes for elites and others alike.
 
 Each elite in a quest adds a draw to the main reward (on top of what's
 there, so the Hunter's Pact's extra draws stay: the pact offers only draws
@@ -564,7 +573,8 @@ grow when the elite shows up, so they're paid on completing the quest
 whether or not the elite was the target. On the reward screen, the draws
 the elites added are tinted purple, labelled **Elite Reward** and stamped
 with a purple gem ([Reward screen categories](quests.md#reward-screen-categories));
-on an arena quest, whose roll makes a fixed number of draws, none are.
+on an arena quest, whose roll makes a fixed number of draws, none would be
+(only the Training School has those, and it has no elites).
 
 Health and attack go through the monster boosts the Hunter's Pact
 shares (`blob/monsters.c`), so the two compose, and all of it multiplies whatever

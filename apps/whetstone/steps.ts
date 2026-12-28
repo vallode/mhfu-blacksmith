@@ -60,7 +60,7 @@ const optionSteps: Step[] = [
       "Monster List",
     ],
     intro:
-      "A sprint on R until a monster spots you, quicker climbing, endless hunts and a pack of Velocidromes on the Guild's boards, rewards sent home in one press, a ★ on the key quests, the Bestiary and the Item List.",
+      "Quicker climbing, endless hunts and a pack of Velocidromes on the Guild's boards, rewards sent home in one press, a ★ on the key quests, the Bestiary and the Item List.",
   },
   {
     id: "village",
@@ -102,9 +102,9 @@ const optionSteps: Step[] = [
     title: "Boot & buttons",
     icon: "note",
     tint: "var(--color-gem-slate)",
-    sections: ["Boot", "Buttons", "Accessibility"],
+    sections: ["Language", "Boot", "Buttons", "Accessibility"],
     intro:
-      "A faster start, the buttons the game draws, and light sensitivity and color-blind modes.",
+      "In-game language, a faster start, the buttons the game draws, and light sensitivity and color-blind modes.",
   },
 ];
 
@@ -138,6 +138,7 @@ export const SECTION_ICONS: Record<string, Sprite> = {
   "Elite monsters": { icon: "monsters/elder-dragon", tint: "var(--color-gem-slate)" },
   "Hunter's Pact": { icon: "scale", tint: "var(--color-gem-slate)" },
   Weapons: { icon: "fire" },
+  Language: { icon: "scroll", tint: "var(--color-gem-cyan)" },
   Boot: { icon: "note", tint: "var(--color-gem-slate)" },
   Buttons: { icon: "ticket", tint: "var(--color-gem-yellow)" },
   Accessibility: { icon: "binoculars", tint: "var(--color-gem-cyan)" },

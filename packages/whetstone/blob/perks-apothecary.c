@@ -130,9 +130,7 @@ static u32 ap_stage(u32 item) {
 /* The hunter's fields. */
 #define AP_FLEX 0x75
 #define AP_FLEX_TIMER 0x3f4 /* cleared by the flex before it ends */
-#define AP_PRESSED 0x484    /* u32: the buttons pressed this frame */
-#define AP_RUN 0x49e        /* u16: the run held, by the × branch's reckoning */
-#define AP_RUN_HELD 0x55
+#define AP_RUN_HELD 0x55    /* HUNTER_STICK at a run, by the × branch's reckoning */
 #define AP_ROLL_STAMINA 75
 /* The flex's rates: the game's, without and with Quick Eating, and half as fast again. */
 #define AP_RATE 0x40000000       /* 2.0f */
@@ -231,8 +229,8 @@ static void ap_rate(struct rf_menu *m) {
   const u32 stage = h[UNIT_ACTION_GROUP] == 0 && h[UNIT_ACTION] == AP_FLEX ? ap_stage(*(const u16 *)(h + HUNTER_TOOL)) : 0;
   m->result = (s32)(stage ? (eating ? AP_RATE_QUICK_EATING : AP_RATE_QUICK)
                           : (eating ? AP_RATE_EATING : AP_RATE));
-  if (stage < 2 || !(*(const u32 *)(h + AP_PRESSED) & RF_BUTTON_CROSS) || !ap_rewritten()) return;
-  if (*(const u16 *)(h + AP_RUN) >= AP_RUN_HELD) {
+  if (stage < 2 || !(*(const u32 *)(h + HUNTER_PRESSED) & RF_BUTTON_CROSS) || !ap_rewritten()) return;
+  if (*(const u16 *)(h + HUNTER_STICK) >= AP_RUN_HELD) {
     if (*(const s16 *)(h + HUNTER_STAMINA) < AP_ROLL_STAMINA) return;
     rf_call8(rf_perks_apothecary_state, (u32)h, 0, 0x1c, 4, 0, 0, 0, 0);
   } else {

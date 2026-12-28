@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Hub, PACTS_PER_SECOND, SOULS_PER_SECOND, questTaker, type Link } from "../src/hub.js";
+import {
+  HUNTS_PER_SECOND,
+  Hub,
+  LINKS_PER_SECOND,
+  PACTS_PER_SECOND,
+  SOULS_PER_SECOND,
+  questTaker,
+  type Link,
+} from "../src/hub.js";
 import { NONE, PING, PINGS, PINGS_PER_SECOND, PING_SIZE, STALE_MS } from "../src/signal.js";
 import { FULL, SOUL, SOUL_SIZE, SOUL_STATE, SOUL_VERSION, Souls } from "../src/souls.js";
 import {
@@ -17,6 +25,8 @@ import { siphash24 } from "../src/siphash.js";
 import { HUNT_ACK, HuntLog, huntPacket } from "../src/hunts.js";
 import { StatsStore } from "../src/stats.js";
 import { hallGroup } from "../src/hall.js";
+import { identityPacket, statePacket } from "../src/ghost.js";
+import { Names } from "../src/names.js";
 import {
   EVENTS_ASK,
   EVENTS_GET,
@@ -64,6 +74,7 @@ import {
   NAME_CHARS,
   type HunterRow,
 } from "../src/link.js";
+import { SHARED_PORT } from "../src/ports.js";
 import { huntRecord } from "./hunt-record.js";
 
 class FakeLink implements Link {
@@ -1211,6 +1222,35 @@ test("a PING in the village is echoed with nobody listed; one with no login goes
   assert.equal(v.po.take().length, 0, "logged out");
 });
 
+test("a PINGS says how many hunters the asker's game has in the halls, in the village or a hall", () => {
+  const hub = new Hub({ flushMs: 0 });
+  const inHalls = (p: { po: FakeLink }) => {
+    p.po.take();
+    hub.data(p.po, pdp(BEACON_BSSID, 20100, pingPacket(1)));
+    const [{ payload }] = datagrams(p.po.take()) as [Datagram];
+    assert.equal(payload[HEADER + 5], 1, "the number is there");
+    return new DataView(payload.buffer, payload.byteOffset).getUint16(HEADER + 6, true);
+  };
+  const v = player(hub, 1, "POKKE", 20100);
+  player(hub, 2, "POKKE", 20100);
+  assert.equal(inHalls(v), 0, "the village's aren't in a hall");
+  const h = player(hub, 3, hallGroup(0), 20100);
+  player(hub, 4, hallGroup(0), 20100);
+  const last = player(hub, 5, hallGroup(23), 20100);
+  player(hub, 6, "MHP2Q024", 20100); // no such hall
+  assert.equal(inHalls(v), 3);
+  assert.equal(inHalls(h), 3, "itself too");
+  hub.closed(last.ctl);
+  assert.equal(inHalls(v), 2);
+
+  // Another game's halls are its own.
+  const other = new FakeLink();
+  hub.open("ctl", other);
+  hub.data(other, login(mac(7), "P7", "WHST00002"));
+  hub.data(other, connect(hallGroup(1)));
+  assert.equal(inHalls(v), 2);
+});
+
 test("at most PINGS_PER_SECOND PINGs a login are answered a second", () => {
   let clock = 3000;
   const hub = new Hub({ flushMs: 0, now: () => clock });
@@ -1423,4 +1463,303 @@ test("chat: fallback Discord name is not shown in brackets, and long UTF-8 messa
   assert.equal(sender, "P3");
   assert.equal(text, "[Alice] " + "A".repeat(54));
   assert.ok(!text.includes("\ufffd"));
+});
+
+/** The names' tests: a hub that knows Vallode as account 1's, and a hunter of theirs, h1. */
+function namedHub(clock = { at: 1_000_000 }) {
+  const { store, linker } = makeLinker();
+  const h1 = "a1".repeat(16);
+  const key1 = Uint8Array.from({ length: 16 }, (_, k) => k + 1);
+  store.put({ ...row(h1, key1, "Vallode"), discordId: "1" });
+  const h2 = "b2".repeat(16);
+  const key2 = Uint8Array.from({ length: 16 }, (_, k) => k + 50);
+  // Someone else who called themselves Vallode on Discord before linking.
+  store.put({ ...row(h2, key2, "Vallode"), discordId: "2" });
+  const names = new Names([{ name: "Vallode", discordId: "1" }]);
+  const hub = new Hub({ flushMs: 0, linker, names, now: () => clock.at });
+  return { hub, clock, h1, key1, h2, key2 };
+}
+
+/** The names in the village identities and hall cards a PDP socket was sent. */
+function namesSent(bytes: Uint8Array): string[] {
+  const at = (p: Uint8Array) => (p.length === 96 ? 4 : p[5] === 0x10 && p[6] === 0x64 ? 26 : -1);
+  return datagrams(bytes)
+    .filter((d) => at(d.payload) >= 0)
+    .map((d) =>
+      Buffer.from(d.payload.slice(at(d.payload), at(d.payload) + 16))
+        .toString("utf16le")
+        .replace(/\0+$/, ""),
+    );
+}
+
+/** A hall card (0x64) with a hunter's name. */
+function hallCard(name: string): Uint8Array {
+  const out = new Uint8Array(74);
+  out.set([0, 0, 0, 0, 1, 0x10, 0x64, 2, 0, 50]);
+  out[25] = 0x12;
+  out.set(new Uint8Array(Buffer.from(name, "utf16le")), 26);
+  return out;
+}
+
+const ALL_OF_THEM = new Uint8Array(6).fill(0xff);
+
+/** A player from address `ip`, in `group`. */
+function from(hub: Hub, n: number, group: string, ip: string, nick: string, port = LINK_PORT) {
+  const ctl = new FakeLink();
+  ctl.ip = ip;
+  hub.open("ctl", ctl);
+  hub.data(ctl, login(mac(n), nick));
+  hub.data(ctl, connect(group));
+  const po = new FakeLink();
+  po.ip = ip;
+  hub.open("po", po);
+  hub.data(po, init(INIT_PDP, mac(n), port));
+  return { ctl, po };
+}
+
+test("names: in the village, a protected name shows as Hunter until its owner proves it", () => {
+  const { hub, h1, key1, h2, key2 } = namedHub();
+  const a = player(hub, 1);
+  const b = player(hub, 2);
+  hub.data(b.po, pdp(ALL_OF_THEM, LINK_PORT, statePacket(1, 1, 1, 0, 0)));
+  const identity = () => {
+    hub.data(a.po, pdp(ALL_OF_THEM, LINK_PORT, identityPacket("VaIlode")));
+    return namesSent(b.po.take());
+  };
+  a.po.take();
+  b.po.take();
+  assert.deepEqual(identity(), ["Hunter"]);
+  prove(hub, a.po, mac(1), h2, key2);
+  assert.deepEqual(identity(), [], "another account's hunter changes nothing");
+  prove(hub, a.po, mac(1), h1, key1);
+  assert.deepEqual(identity(), ["VaIlode"], "their own, sent at once as it changed");
+});
+
+test("names: a hall's cards are renamed, and an owner just proven at the address is known at once", () => {
+  const { hub, h1, key1 } = namedHub();
+  const b = from(hub, 2, "MHP2Q000", "9.9.9.9", "B");
+  const card = (po: FakeLink) => {
+    b.po.take();
+    hub.data(po, pdp(ALL_OF_THEM, LINK_PORT, hallCard("Vallode")));
+    return namesSent(b.po.take());
+  };
+  const village = from(hub, 1, "POKKE", "1.1.1.1", "A");
+  prove(hub, village.po, mac(1), h1, key1);
+  hub.closed(village.po);
+  hub.closed(village.ctl);
+  // The hall is a new login, which gives its name before it can prove itself.
+  const hall = from(hub, 1, "MHP2Q000", "1.1.1.1", "A");
+  assert.deepEqual(card(hall.po), ["Vallode"]);
+  hub.closed(hall.po);
+  hub.closed(hall.ctl);
+  // Another address with the owner's MAC has no such credit.
+  const copy = from(hub, 1, "MHP2Q000", "6.6.6.6", "A");
+  assert.deepEqual(card(copy.po), ["Hunter"]);
+});
+
+test("names: a quest's host passes on the real owner's name, and nobody else's", () => {
+  const { hub, h1, key1 } = namedHub();
+  const host = from(hub, 1, "MHP2Q000", "1.1.1.1", "A");
+  const owner = from(hub, 2, "MHP2Q000", "2.2.2.2", "B");
+  from(hub, 3, "MHP2Q000", "3.3.3.3", "C");
+  from(hub, 4, "MHP2Q001", "4.4.4.4", "D");
+  const told = (of: number) => {
+    const p = new Uint8Array(58);
+    p.set([0, 0, 0, 0, 1, 0x10, 0x66, 8, 0, 34]);
+    p.set(mac(of), 26);
+    p[35] = 0x12;
+    p.set(new Uint8Array(Buffer.from("Vallode", "utf16le")), 36);
+    owner.po.take();
+    hub.data(host.po, pdp(ALL_OF_THEM, LINK_PORT, p));
+    const got = datagrams(owner.po.take())[0]!.payload;
+    return Buffer.from(got.slice(36, 56)).toString("utf16le").replace(/\0+$/, "");
+  };
+  assert.equal(told(2), "Hunter", "not proven yet");
+  prove(hub, owner.po, mac(2), h1, key1);
+  assert.equal(told(2), "Vallode");
+  assert.equal(told(3), "Hunter");
+  assert.equal(told(1), "Hunter", "the host's own");
+  assert.equal(told(4), "Hunter", "someone in another hall");
+  assert.equal(told(9), "Hunter", "nobody online");
+});
+
+test("names: on a shared MAC, the name is only its owner's, whichever of them logged in last", () => {
+  for (const ownerFirst of [true, false]) {
+    const { hub, h1, key1 } = namedHub();
+    const b = from(hub, 2, "MHP2Q000", "9.9.9.9", "B");
+    // A port each, or the second's socket would take the place of the first's.
+    const join = (ip: string, port: number) => from(hub, 1, "MHP2Q000", ip, "A", port);
+    const first = join(ownerFirst ? "1.1.1.1" : "6.6.6.6", LINK_PORT);
+    const second = join(ownerFirst ? "6.6.6.6" : "1.1.1.1", SHARED_PORT);
+    const [owner, other] = ownerFirst ? [first, second] : [second, first];
+    prove(hub, owner.po, mac(1), h1, key1);
+    const card = (po: FakeLink) => {
+      b.po.take();
+      hub.data(po, pdp(ALL_OF_THEM, LINK_PORT, hallCard("Vallode")));
+      return namesSent(b.po.take());
+    };
+    assert.deepEqual(card(owner.po), ["Vallode"], `owner first: ${ownerFirst}`);
+    assert.deepEqual(card(other.po), ["Hunter"], `owner first: ${ownerFirst}`);
+  }
+});
+
+test("names: that credit ends: after VOUCH_MS, and once the hunter is unlinked", () => {
+  for (const end of ["time", "unlink"]) {
+    const { hub, clock, h1, key1 } = namedHub();
+    const b = from(hub, 2, "MHP2Q000", "9.9.9.9", "B");
+    const village = from(hub, 1, "POKKE", "1.1.1.1", "A");
+    prove(hub, village.po, mac(1), h1, key1);
+    hub.closed(village.po);
+    hub.closed(village.ctl);
+    if (end === "time") clock.at += 6 * 60 * 60 * 1000;
+    else (hub as unknown as { options: { linker: Linker } }).options.linker.unlink("1", h1);
+    const hall = from(hub, 1, "MHP2Q000", "1.1.1.1", "A");
+    b.po.take();
+    hub.data(hall.po, pdp(ALL_OF_THEM, LINK_PORT, hallCard("Vallode")));
+    assert.deepEqual(namesSent(b.po.take()), ["Hunter"], end);
+  }
+});
+
+test("names: chat has no protected nickname, tag or typed tag but the owner's", () => {
+  const { hub, h1, key1, h2, key2 } = namedHub();
+  const b = player(hub, 2, "POKKE");
+  const fake = from(hub, 3, "POKKE", "3.3.3.3", "Server");
+  const owner = from(hub, 1, "POKKE", "1.1.1.1", "Vallode");
+  const said = (who: { ctl: FakeLink }, words: string) => {
+    b.ctl.take();
+    hub.data(who.ctl, chatIn(words));
+    return chatTextOf(b.ctl.take());
+  };
+  assert.deepEqual(said(fake, "[Vallode] hi"), { sender: "Hunter", text: "(Vallode) hi" });
+  prove(hub, fake.po, mac(3), h2, key2);
+  assert.deepEqual(said(fake, "hi"), { sender: "Hunter", text: "hi" }, "no [Vallode] tag");
+  assert.deepEqual(said(owner, "hi"), { sender: "Hunter", text: "hi" }, "not proven yet");
+  prove(hub, owner.po, mac(1), h1, key1);
+  assert.deepEqual(said(owner, "hi"), { sender: "Vallode", text: "[Vallode] hi" });
+});
+
+test("names: a player shown as Hunter is told so, once, after an owner would have proven it", () => {
+  const { hub, clock } = namedHub();
+  const a = player(hub, 1);
+  const told = () => {
+    a.ctl.take();
+    hub.data(a.po, pdp(ALL_OF_THEM, LINK_PORT, identityPacket("Vallode")));
+    return a.ctl.take().length > 0;
+  };
+  assert.equal(told(), false);
+  clock.at += 30_000;
+  assert.equal(told(), true);
+  clock.at += 1000;
+  assert.equal(told(), false);
+});
+
+/** A MAC two players share, each at an address and with a linked hunter of their own. */
+function sharing() {
+  const { store, linker } = makeLinker();
+  const people = {
+    alice: { ip: "10.0.0.1", hunter: "a1".repeat(16), key: new Uint8Array(16).fill(1) },
+    bob: { ip: "10.0.0.2", hunter: "b2".repeat(16), key: new Uint8Array(16).fill(2) },
+  };
+  store.put(row(people.alice.hunter, people.alice.key, "Alice"));
+  store.put(row(people.bob.hunter, people.bob.key, "Bob"));
+  const hub = new Hub({ flushMs: 0, linker });
+  const open = (kind: "ctl" | "po", ip: string, first: Uint8Array) => {
+    const link = new FakeLink();
+    link.ip = ip;
+    hub.open(kind, link);
+    hub.data(link, first);
+    return link;
+  };
+  const logIn = (who: keyof typeof people, group: string) => {
+    const ctl = open("ctl", people[who].ip, login(mac(1), who));
+    hub.data(ctl, connect(group));
+    return ctl;
+  };
+  return { hub, people, open, logIn };
+}
+
+test("on a shared MAC, a hunter proven from the older login's address is that login's, not the newer's", () => {
+  const { hub, people, open, logIn } = sharing();
+  const { alice, bob } = people;
+  logIn("bob", "POKKE");
+  const his = open("po", bob.ip, init(INIT_PDP, mac(1), LINK_PORT));
+  const hers = logIn("alice", hallGroup(0));
+  assert.equal(prove(hub, his, mac(1), bob.hunter, bob.key).length, 1, "still answered");
+  assert.deepEqual(hub.linkedOnline(), [], "Alice isn't Bob");
+  // Alice proves her own; Bob again after her changes nothing of hers.
+  const socket = open("po", alice.ip, init(INIT_PDP, mac(1), SHARED_PORT));
+  prove(hub, socket, mac(1), alice.hunter, alice.key);
+  prove(hub, his, mac(1), bob.hunter, bob.key);
+  assert.deepEqual(hub.linkedOnline(), [{ hunter: alice.hunter, group: hallGroup(0) }]);
+  // Alice gone, Bob has the MAC back, and is who he proved to be.
+  hub.closed(hers);
+  assert.deepEqual(hub.linkedOnline(), [{ hunter: bob.hunter, group: "POKKE" }]);
+});
+
+test("on a shared MAC, both hear of it whichever of them proves their hunter last", () => {
+  const { hub, people, open, logIn } = sharing();
+  const { alice, bob } = people;
+  const his = logIn("bob", "POKKE");
+  const hisSocket = open("po", bob.ip, init(INIT_PDP, mac(1), LINK_PORT));
+  const hers = logIn("alice", "HALL01");
+  const herSocket = open("po", alice.ip, init(INIT_PDP, mac(1), SHARED_PORT));
+  prove(hub, herSocket, mac(1), alice.hunter, alice.key);
+  his.take();
+  hers.take();
+  prove(hub, hisSocket, mac(1), bob.hunter, bob.key);
+  for (const ctl of [his, hers]) assert.equal(ctl.take()[0], OPCODE_CHAT);
+});
+
+test("on a shared MAC, a socket from an address no login has proves the newest login's hunter", () => {
+  // A carrier may give each connection an address of its own.
+  const { hub, people, open, logIn } = sharing();
+  logIn("bob", "POKKE");
+  logIn("alice", hallGroup(0));
+  const socket = open("po", "10.0.0.3", init(INIT_PDP, mac(1), LINK_PORT));
+  prove(hub, socket, mac(1), people.alice.hunter, people.alice.key);
+  assert.deepEqual(hub.linkedOnline(), [{ hunter: people.alice.hunter, group: hallGroup(0) }]);
+});
+
+test("a player's link packets past LINKS_PER_SECOND get no answer and no line in the log", () => {
+  let now = 1000;
+  const lines: string[] = [];
+  const log = (line: string) => lines.push(line);
+  const linker = new Linker({ store: new MemoryStore(), now: () => now, log });
+  const hub = new Hub({ flushMs: 0, linker, now: () => now });
+  const a = player(hub, 1);
+  const b = player(hub, 2);
+  // A second socket of A's shares its count.
+  const more = new FakeLink();
+  hub.open("po", more);
+  hub.data(more, init(INIT_PDP, mac(1), LINK_PORT + 1));
+  const packet = pdp(BEACON_BSSID, LINK_PORT, hello(new Uint8Array(ID_LEN).fill(9)));
+  for (let k = 0; k < 50; k++) for (const po of [a.po, more]) hub.data(po, packet);
+  assert.equal(datagrams(a.po.take()).length + datagrams(more.take()).length, LINKS_PER_SECOND);
+  assert.equal(lines.length, LINKS_PER_SECOND);
+  assert.equal(a.po.closedWith, undefined);
+  hub.data(b.po, packet);
+  assert.equal(datagrams(b.po.take()).length, 1, "another player has their own");
+  now += 1000;
+  hub.data(a.po, packet);
+  assert.equal(datagrams(a.po.take()).length, 1, "the next second is a new one");
+});
+
+test("HUNTs have a count of their own, HUNTS_PER_SECOND, which other link packets don't use up", () => {
+  const { store, linker } = wired();
+  const hunter = "a1".repeat(16);
+  const key = new Uint8Array(16).fill(1);
+  store.put(row(hunter, key, "Alice"));
+  const hub = new Hub({ flushMs: 0, linker, now: () => 1000 });
+  const a = player(hub, 1);
+  prove(hub, a.po, mac(1), hunter, key);
+  const hi = pdp(BEACON_BSSID, LINK_PORT, hello(bytesOf(hunter)));
+  for (let k = 0; k < LINKS_PER_SECOND; k++) hub.data(a.po, hi);
+  a.po.take();
+  hub.data(a.po, hi);
+  assert.equal(a.po.take().length, 0, "past its limit");
+  for (let k = 0; k < HUNTS_PER_SECOND + 5; k++)
+    hub.data(a.po, pdp(BEACON_BSSID, LINK_PORT, huntOf(hunter, k + 1)));
+  const acks = datagrams(a.po.take());
+  assert.equal(acks.length, HUNTS_PER_SECOND);
+  assert.ok(acks.every((d) => d.payload[4] === HUNT_ACK));
 });

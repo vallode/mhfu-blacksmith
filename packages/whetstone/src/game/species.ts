@@ -4,3 +4,7 @@
  * but it is a small monster. The blob's `EM_GREAT_THUNDERBUG` (`blob/game.h`).
  */
 export const GREAT_THUNDERBUG = 56;
+
+/** King Shakalaka's and Vespoid Queen's emIDs. */
+export const KING_SHAKALAKA = 79;
+export const VESPOID_QUEEN = 80;

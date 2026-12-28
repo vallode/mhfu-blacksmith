@@ -106,7 +106,7 @@ function game() {
     cpu.setU8(STATE, 1);
     frame();
   };
-  return { cpu, own, call, depart, frame, faint, end, hook };
+  return { cpu, own, call, depart, frame, faint, end, hook, symbol: g.symbol };
 }
 
 test("Pack Mule skips one of every five carry drain calls; the game's own without it", () => {
@@ -205,6 +205,31 @@ test("Guild Insurance: the first faint's cut comes back on a cleared quest; thre
   g.faint();
   g.end();
   assert.equal(g.cpu.u32(REWARD), 900);
+  // What a pact takes back itself isn't one either, however little of it the penalty was.
+  const lost = (reward: number, penalty: number) => {
+    const took = [g.cpu.u32(REWARD) - reward, g.cpu.u32(PENALTY) - penalty];
+    g.cpu.setU32(REWARD, reward);
+    g.cpu.setU32(PENALTY, penalty);
+    g.cpu.call(g.symbol("rf_perks_zenny_cut"), took);
+  };
+  g.depart({ reward: 1200, penalty: 400 });
+  lost(900, 300);
+  g.frame();
+  g.end();
+  assert.equal(g.cpu.u32(REWARD), 900, "nothing to give back");
+  g.depart({ reward: 1200, penalty: 400 });
+  g.faint();
+  g.frame();
+  lost(600, 300);
+  g.frame();
+  g.end();
+  assert.equal(g.cpu.u32(REWARD), 900, "the faint back, without the lost pact's part of it");
+  // A pact sealed raising the penalty to the whole reward isn't a faint.
+  g.depart({ reward: 1200, penalty: 400 });
+  g.cpu.setU32(PENALTY, 1200);
+  g.frame();
+  g.end();
+  assert.equal(g.cpu.u32(REWARD), 1200, "One cart, cleared without a faint");
   // Not owned: the game's own.
   g.own();
   g.depart({ reward: 1200, penalty: 400 });

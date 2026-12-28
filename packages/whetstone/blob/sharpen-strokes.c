@@ -37,7 +37,6 @@ extern const u8 rf_sharpen_fn[];          /* sharpen(hunter, amount, flag) */
 #define SHARPENING_HALF 0x27
 #define MOTION 0x324           /* u16: the motion playing */
 #define MOTION_SHARPEN 413
-#define MOTION_FRAME 0x90      /* f32: its frame */
 
 /* The items and their amounts, as the game has them (sharpen-strokes.ts checks them). */
 #define MINI_WHETSTONE 0x363
@@ -109,7 +108,7 @@ static void stroke(struct rf_menu *m, u8 *h) {
   const u32 speed = (u8)rf_forward(m, m->args[0], m->args[1], m->args[2], m->args[3]);
   m->handled = 1;
   m->result = (s32)speed;
-  const u32 frame = *(u32 *)(h + MOTION_FRAME);
+  const u32 frame = *(u32 *)(h + UNIT_MOTION_FRAME);
   const u32 *at = stroke_at[speed == 1];
   /*
    * A new sharpening starts before the first stroke. Past it, one not seen from its start (or

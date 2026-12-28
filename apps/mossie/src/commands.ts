@@ -43,7 +43,7 @@ export const COMMANDS = [
   {
     name: "item",
     description: "An item's rarity and price, with its page on the Blacksmith",
-    options: [nameOption("Item name (English or Japanese)")],
+    options: [nameOption("Item name")],
   },
   {
     name: "weapon",

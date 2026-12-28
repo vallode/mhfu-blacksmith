@@ -51,7 +51,7 @@ const PRINTER = 0x09a20000;
 const PAD = 0x09a30000;
 export const CTRL = 0x09a31000;
 export const UNITS = 0x09a32000;
-const CHUNKS = 0x09b00000;
+export const CHUNKS = 0x09b00000;
 export const HEADER = 0x09a40000;
 export const NODE_LIST = 0x09a41000;
 const HIT = 0x09a42000;
@@ -460,6 +460,8 @@ export function hunt({
     page,
     row,
     over,
+    /** The rewards rolled: the quest is cleared (hook 4). */
+    rewarded: () => g.hook(4, QUEST),
     sent,
     inbox,
     loaded,

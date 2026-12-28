@@ -37,6 +37,7 @@ import {
   locateRewardTables,
 } from "mhfu-extract/src/monsters/rewards.js";
 import type { OvlFile } from "mhfu-extract/src/container/ovl.js";
+import { ACCOUNT_ITEMS } from "../game/item-table.js";
 import type { LoadedOverlay } from "../game/load.js";
 import type { HookCall } from "./game-hooks.js";
 import { findUnique, hiLo, jalsTo, masked, maskImmediates, type Segment, word } from "./mips.js";
@@ -126,6 +127,10 @@ function spoilsTable(ovl: OvlFile): Buffer | string {
   return table;
 }
 
+/** The Account Items' IDs, u16 each, then 0: what `blob/perks-spoils.c` never pays. */
+export const accountItems = (): Buffer =>
+  Buffer.from(new Uint16Array([...ACCOUNT_ITEMS, 0]).buffer);
+
 /** The `jal register_spot` calls in one loaded overlay, as absolute addresses. */
 function spotCalls(overlay: LoadedOverlay, registerSpot: number): number[] {
   const buf = overlay.ovl.reader.buf;
@@ -172,6 +177,10 @@ export function prepareCarvesRewards(
   return {
     calls,
     externs: { rf_perks_spoils_spots: spots },
-    data: { rf_perks_carves_species: table, rf_perks_spoils_species: spoils },
+    data: {
+      rf_perks_carves_species: table,
+      rf_perks_spoils_species: spoils,
+      rf_perks_spoils_account: accountItems(),
+    },
   };
 }

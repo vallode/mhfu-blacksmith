@@ -113,6 +113,11 @@ __attribute__((weak)) u32 rf_photo_looking(void);
  */
 #define EXACT 2.0f
 #define EXACT_PER_UNIT (1.0f / 4096.0f)
+/* The most one movement turns, as its cosine squared (45 degrees), and the furthest it goes for certain, squared (300 units). */
+#define TURNED_SQUARED 0.5f
+#define WENT_SQUARED 90000.0f
+/* How far ahead of the camera what it looks at is, near enough: a quest's sits 490 back from the hunter, 735 at most. */
+#define LOOKED_AT 500.0f
 /* What a turn counts for beside a distance, in telling models apart: units a radian, near enough. */
 #define TURN 20.0f
 /* Over what `apart`'s turns can round to below none: three axes of a few float steps each, times TURN squared. */
@@ -124,7 +129,7 @@ __attribute__((weak)) u32 rf_photo_looking(void);
 /* The jumps of one list: its layers, with room. */
 #define JUMPS 1024
 /* The matrices blended in a frame, to put back. */
-#define BLENDS MATRICES
+#define BLENDS (MATRICES + MODELS) /* a tagged model's world matrix is beside the matrices kept */
 
 /* A draw: what tells it from another, and the bone and world matrices set before it. */
 struct draw {
@@ -183,9 +188,20 @@ static u8 between;   /* an in-between frame waits for its vblank */
 static u8 asked;     /* the game has shown its frame since the last swap */
 static u32 entry[4]; /* `world`'s first two instructions and a jump to its third */
 static float view[12]; /* the view matrix of the list being built, at its first model */
+static u8 cut;         /* the camera was cut since the last list's first model */
+static u8 cutting;     /* and the list being built is the first from there */
 static u8 viewed;      /* `view` is read: 1, or 2 when a later model had another, a second camera */
 static float back_turn[9], back_shift[3]; /* from L's view space to P's */
 static u8 backed;                         /* those are known */
+/*
+ * By model of L: its world matrix as the game wrote it, hashed, which every
+ * model of one body has alike; its bones' blends, first and how many; and how
+ * many of its bones there are and jumped.
+ */
+static struct bones {
+  u32 body;
+  u16 first, moved, all, jumped;
+} bones[MODELS];
 static u32 spare[SPARE][12];              /* the matrices made for L's models that P has none for */
 static u32 spared;
 static u32 lens[16]; /* L's projection matrix as the game wrote it, while it's halfway */
@@ -410,6 +426,13 @@ static float sqrt_f(float x) {
   return r;
 }
 
+/* Whether going from a to b, both from the camera, can be one movement: half the distance and 300 units. */
+static inline __attribute__((always_inline)) u32 near_enough(const float *a, const float *b) {
+  const float t[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
+  const float from = dot(a, a), to = dot(b, b);
+  return dot(t, t) <= 0.25f * (from > to ? from : to) + WENT_SQUARED;
+}
+
 /*
  * One 3x4 matrix of P and L, twelve words in a row in each. L's go halfway
  * to P's and P's take L's own, to put back afterwards, unless the two are too
@@ -435,11 +458,9 @@ static u32 matrix(u32 *p, u32 *l) {
     u32 ok;
     if (r < 9) {
       const float d = dot(a, b);
-      ok = d >= 0.0f && d * d >= 0.5f * dot(a, a) * dot(b, b);
+      ok = d >= 0.0f && d * d >= TURNED_SQUARED * dot(a, a) * dot(b, b);
     } else {
-      const float t[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
-      const float from = dot(a, a), to = dot(b, b);
-      ok = dot(t, t) <= 0.25f * (from > to ? from : to) + 90000.0f;
+      ok = near_enough(a, b);
     }
     if (!ok) {
       jumped++;
@@ -494,6 +515,24 @@ static void camera(const struct walked *p, const struct walked *l) {
   turned(back_turn, undo, p->view);
   along(moved_back, l->view + 9, back_turn);
   for (u32 j = 0; j < 3; j++) back_shift[j] = p->view[9 + j] - moved_back[j];
+}
+
+/*
+ * Whether the camera cut between P and L, from the two view matrices: it
+ * turned further than one movement does, each axis's turn being on the
+ * diagonal, or what it looks at would have gone too far, had it stood still.
+ * Not how far the camera itself went: behind the hunter it swings round them,
+ * and a turn well inside one movement takes it 500 units.
+ */
+static u32 camera_cut(void) {
+  const float ahead[3] = {0.0f, 0.0f, -LOOKED_AT};
+  float was[3];
+  for (u32 k = 0; k < 9; k += 4) {
+    if (back_turn[k] < 0.0f || back_turn[k] * back_turn[k] < TURNED_SQUARED) return 1;
+  }
+  along(was, ahead, back_turn);
+  for (u32 j = 0; j < 3; j++) was[j] += back_shift[j];
+  return !near_enough(was, ahead);
 }
 
 /* Where a model of L was in P, if it stood still. */
@@ -575,12 +614,18 @@ static struct model *partner(struct walked *p, const struct walked *l, const str
 
 /* A tagged model of L and its model of P, or none: its world matrix and its draws, among that model's alone. */
 static void pair_model(struct walked *p, const struct walked *l, const struct model *mine, struct model *was) {
+  struct bones *b = &bones[mine - l->models];
+  b->body = 0;
+  for (u32 k = 0; k < 12; k++) b->body = b->body * 33 + mine->world[k];
+  b->moved = b->all = b->jumped = 0;
   if (!was) {
     still(mine);
     return;
   }
   was->taken = 1;
   if (!matrix(was->world, mine->world)) still(mine);
+  const u32 all = total, bad = jumped;
+  b->first = (u16)moved;
   u32 j = was->first;
   const u32 end = j + was->count;
   for (u32 k = 0; k < mine->count; k++) {
@@ -596,6 +641,46 @@ static void pair_model(struct walked *p, const struct walked *l, const struct mo
     if (from == end) continue;
     pair(p, &p->draws[from], l, d);
     j = from + 1;
+  }
+  b->moved = (u16)(moved - b->first);
+  b->all = (u16)(total - all);
+  b->jumped = (u16)(jumped - bad);
+}
+
+/* `count` of the blended matrices, from `from`, as the game wrote them: P's hold L's own words. */
+static void unblend(u32 from, u32 count) {
+  for (u32 i = from; i < from + count; i++) {
+#pragma clang loop unroll(full)
+    for (u32 k = 0; k < 12; k++) blends[i].l[k] = blends[i].p[k];
+  }
+}
+
+/*
+ * A body with more than a quarter of its bones turning too fast to go halfway
+ * keeps the later frame's pose, whole: Furious Rajang spins nearly all of its 236 by 50 to 80
+ * degrees a frame, and some of them halfway beside the rest would pull its
+ * skin apart. It still goes halfway as one, by its world matrix.
+ *
+ * A body is every model with the same world matrix: a hunter is seven, and a
+ * wound (wounds.c) draws its monster's mesh again, where it has to be in the
+ * very same pose to show. Not every model with its tag: a wound has its own,
+ * and models written from a matrix on the stack share one, however far apart.
+ */
+static void whole_poses(const struct walked *l) {
+  for (u32 r = 0; r < l->tagged; r++) {
+    if (!bones[r].jumped) continue;
+    const u32 body = bones[r].body;
+    u32 all = 0, bad = 0;
+    for (u32 q = 0; q < l->tagged; q++) {
+      if (bones[q].body != body) continue;
+      all += bones[q].all;
+      bad += bones[q].jumped;
+      bones[q].jumped = 0; /* its body is judged once */
+    }
+    if (bad * 4 <= all) continue;
+    for (u32 q = 0; q < l->tagged; q++) {
+      if (bones[q].body == body) unblend(bones[q].first, bones[q].moved);
+    }
   }
 }
 
@@ -634,13 +719,22 @@ static u32 scenery(const struct walked *l, const struct model *mine, const u8 *s
  * The loose draws go in turn: one that isn't P's next is looked for further
  * on in P (what P drew in between is gone from L), and one that isn't found
  * is new, and stays as it is.
+ *
+ * Whether there's anything halfway: a cut has nothing. It's the camera that
+ * cuts, so its view matrices tell. It was told by how many matrices jumped,
+ * and still is without those; but one monster's spin or a hunter thrown about
+ * can be half of a fight's, and the whole picture went without. A cut to a
+ * shot from nearly the same place can't be told from a movement: none of the
+ * game's was seen to be one (docs/frame-rate.md), and ours say so themselves
+ * (`rf_frames60_cut`).
  */
-static void blend(struct walked *p, const struct walked *l) {
+static u32 blend(struct walked *p, const struct walked *l) {
   u16 later[MODELS];
   u8 settled[MODELS];
   u32 waiting = 0;
   total = jumped = moved = spared = 0;
   camera(p, l);
+  if (backed && camera_cut()) return 0;
   for (u32 r = 0; r < l->tagged; r++) {
     const struct model *mine = &l->models[r];
     float at[12], place = 0.0f;
@@ -663,6 +757,7 @@ static void blend(struct walked *p, const struct walked *l) {
     before(at, mine->world);
     pair_model(p, l, mine, scenery(l, mine, settled) ? 0 : partner(p, l, mine, at, &place));
   }
+  whole_poses(l);
   u32 i = 0;
   for (u32 k = 0; k < l->free; k++) {
     const struct draw *d = &l->draws[l->loose[k]];
@@ -673,6 +768,7 @@ static void blend(struct walked *p, const struct walked *l) {
     pair(p, &p->draws[p->loose[j]], l, d);
     i = j + 1;
   }
+  return backed || jumped * 4 <= total;
 }
 
 /*
@@ -700,10 +796,7 @@ static void restore(void) {
     for (u32 k = 0; k < 16; k++) zoomed[k] = lens[k];
     zoomed = 0;
   }
-  for (u32 i = 0; i < moved; i++) {
-#pragma clang loop unroll(full)
-    for (u32 k = 0; k < 12; k++) blends[i].l[k] = blends[i].p[k];
-  }
+  unblend(0, moved);
   moved = 0;
 }
 
@@ -735,6 +828,8 @@ static void tagged_world(u32 a, const u8 *from) {
   if (!viewed) {
     for (u32 k = 0; k < 12; k++) mine[k] = m[k + k / 3];
     viewed = 1;
+    cutting = cut;
+    cut = 0;
   } else if (viewed == 1) {
     /* A model seen by another camera: the frame has no one view to tell where its models were. */
     for (u32 k = 0; k < 12; k++) {
@@ -865,8 +960,8 @@ static void on_swap(struct rf_menu *c) {
   between = 0;
   frame++;
   /* The list just built has the view matrix read while it was; the next reads its own. */
-  const u32 seen = viewed;
-  viewed = 0;
+  const u32 seen = viewed, cutaway = cutting;
+  viewed = cutting = 0;
   const u32 index = (*(u32 *)(gfx + GFX_INDEX) & 1) ^ 1; /* P's buffer, and the next list's */
   clock(setting());
   if (!setting() || !known || movie || dialog() || (rf_photo_looking && rf_photo_looking())) {
@@ -884,12 +979,10 @@ static void on_swap(struct rf_menu *c) {
   u8 *list = gfx + GFX_HEADS + (index ^ 1) * GFX_HEAD_BYTES;
   walk((u32 *)list, l, seen);
   total = jumped = moved = 0;
-  if (p->frame + 1 == frame && !p->over && !l->over && !p->own && !l->own) {
-    blend(p, l);
-    zoom(p, l);
+  if (!cutaway && p->frame + 1 == frame && !p->over && !l->over && !p->own && !l->own) {
+    if (blend(p, l)) zoom(p, l);
+    else restore();
   }
-  /* Too much jumped: a cut, which has nothing halfway. */
-  if (jumped * 4 > total) restore();
   /*
    * With nothing halfway (a cut, a still screen, a list past what's kept),
    * the frame added is L itself, a vblank early. It's still added: an
@@ -918,6 +1011,9 @@ static void on_swap(struct rf_menu *c) {
   written(0);
   engaged = 1;
 }
+
+/* rf.h: the next list drawn from here is the first after a cut of the camera. */
+void rf_frames60_cut(void) { cut = 1; }
 
 /* photo-look.c: whether the game's buffers and their framebuffers have changed about. */
 u32 rf_frames60_flip(void) { return flip; }

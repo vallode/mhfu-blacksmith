@@ -798,7 +798,7 @@ export const weaponTree: LoaderFeature = {
       report: {
         title: "Weapon tree",
         notes: [
-          `The smithy's Create Weapon opens a tree, like the Blacksmith site's and drawn as the game's Create screen: every weapon of a class under the one it improves from, with its rarity, attack, element, slots and sharpness, what creating or improving it takes, and which you own or can make now. L and R change the class, □ shows a weapon's info (notes, shots, coatings) and what it takes by name, with SELECT there for the weapon itself, ${confirm} on a weapon you can make goes to the smithy's own question to create or improve it, then back to the tree. △ changes how a weapon's made, when there's more than one way. Ancient and Rusted shards are polished at the end of their class's tree.`,
+          `The smithy's Create Weapon opens a tree, like the Blacksmith site's and drawn as the game's Create screen: every weapon of a class under the one it improves from, with its rarity, attack, element, slots and sharpness, what creating or improving it takes, and which you own or can make now. L and R change the class, □ shows the weapon itself, with SELECT there for its info (notes, shots, coatings) and what it takes by name, ${confirm} on a weapon you can make goes to the smithy's own question to create or improve it, then back to the tree. △ changes how a weapon's made, when there's more than one way. Ancient and Rusted shards are polished at the end of their class's tree.`,
         ],
         lines: [],
         summary: "Weapon tree: in the smithy's Weaponcraft",

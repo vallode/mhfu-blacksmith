@@ -3,6 +3,7 @@
  * each step and each input written down, so a hunt can be played back
  * without the bot that made it.
  */
+import { AT } from "./layout.js";
 import type { Button, Psp } from "./psp.js";
 import type { Check } from "./types.js";
 import { isPointer, look, pose, type Position, type World } from "./world.js";
@@ -10,8 +11,8 @@ import { isPointer, look, pose, type Position, type World } from "./world.js";
 /** The longest step between two looks at the world, in seconds. */
 const STEP = 0.1;
 
-/** The EBOOT's pointer to the renderer, and in it the yaw the follow camera has (EU). */
-const RENDERER = 0x089cbbe4;
+/** The EBOOT's pointer to the renderer, and in it the yaw the follow camera has. */
+const RENDERER = AT.renderer;
 const CAMERA_YAW = 0x150 + 0x82;
 
 export type Recorded =

@@ -13,7 +13,7 @@
  * rf_on calls fit.
  */
 #define PER_HOOK 56
-#define PER_MENU 96
+#define PER_MENU 112
 #define HOOK_SLOTS ((RF_HOOKS - 1) * PER_HOOK + PER_MENU)
 _Static_assert(RF_HOOK_MENU == RF_HOOKS - 1, "hook 8's room is the pool's last");
 
@@ -147,13 +147,15 @@ void rf_hook7(u8 *arg) {
   h->added = part_damage(h->monster) - before;
   for (u32 k = 0; k < HIT_TAKEN && hit_taken[k]; k++) hit_taken[k](arg);
 }
+/* wounds.c's: the open wound's extra on a hit, before defense. */
+__attribute__((weak)) s32 rf_wound_added(const struct rf_hit *h);
 /* Online, a hit on a monster another console runs: its readers, with the damage the hit function stops short of. */
 void rf_hook16(u8 *arg) {
   struct rf_hit_elsewhere *e = (struct rf_hit_elsewhere *)arg;
   struct rf_hit *h = &e->hit;
   if (!h->monster || !h->attack || (e->spent & 0xff)) return;
   h->damage = rf_damage_elsewhere(e);
-  h->added = 0;
+  h->added = rf_wound_added ? rf_wound_added(h) : 0;
   for (u32 k = 0; k < HIT_TAKEN && hit_elsewhere[k]; k++) hit_elsewhere[k]((u8 *)h);
 }
 void rf_hook8(u8 *arg) {
@@ -468,7 +470,8 @@ void rf_button_hint(u8 *printer, u32 x, u32 y, const char *icon, u32 text_x, con
 /*
  * A box grid's cursor after a press, in a list of `last` + 1 cells, 10 a row
  * and 100 a page: → and ← wrap through the list, ↓ and ↑ go a row (to the
- * last cell, or round to the first row's column), L and R a page.
+ * last cell, or round to the first row's column), L and R a page, round too, as
+ * in the game's.
  */
 u32 rf_grid_step(u32 view, u32 last, u32 b) {
   const u32 col = view % 10;
@@ -482,10 +485,13 @@ u32 rf_grid_step(u32 view, u32 last, u32 b) {
     if (view >= 10) return view - 10;
     return last / 10 * 10 + col <= last ? last / 10 * 10 + col : last;
   }
-  if (b & RF_BUTTON_L) return view >= 100 ? view - 100 : view;
+  if (b & RF_BUTTON_L) {
+    if (view >= 100) return view - 100;
+    return last / 100 * 100 + view <= last ? last / 100 * 100 + view : last;
+  }
   if (b & RF_BUTTON_R) {
     if (view + 100 <= last) return view + 100;
-    if (view / 100 < last / 100) return last;
+    return view / 100 < last / 100 ? last : view % 100;
   }
   return view;
 }

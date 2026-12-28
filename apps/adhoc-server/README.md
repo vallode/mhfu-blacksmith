@@ -24,13 +24,26 @@ can stand in for them. On top:
 - **The beacon.** A scan by a `WHST` disc ends with the group `WHTSTN01`
   (`BEACON`), which nobody can join: Whetstone's village ghosts and Online
   Gathering Hall go online only where a scan lists it, so only here.
+- **The village, always listed.** A scan by a `WHST` disc lists the village
+  group `POKKE` with nobody in it too, with the BSSID it would have. A disc
+  that sees it listed joins it with PPSSPP's JOIN_ADHOC dialog, which rescans
+  until the group is listed and never closes by itself: when the last hunter
+  left between the disc's scan and the dialog's, it stayed on "An internal
+  error has occurred" until the player pressed Back. Joining makes the group.
 - **The hall roster** (`src/hall.ts`). To a version 2 disc a scan also lists
   all 24 halls, two entries a hunter (the name in the group name, the hall,
   place and quest state in the BSSID; whole halls, 64 hunters at most) and a
   `WHSTHALL` header (the halls in use and how many hunters are listed), read
-  from the hall's packets the relay passes on. In a hall, such a disc is told of
+  from the hall's packets the relay passes on; a name may also come from
+  Whetstone's village packets, before the hunter's first in the hall. In a hall, such a disc is told of
   the beacon as a peer, so a hunter alone still sends their packets here;
-  the beacon drops them.
+  the beacon drops them. Before all the other groups, so the first a full
+  buffer loses, it lists what each party out is on and for how long: the quest's ID is in the PACTs (`src/pacts.ts`) its discs
+  send, its name from `data/` (`src/labels.ts`) or the event quest's own file
+  (`src/quest-names.ts`), which the home server tells the linked ones, and it
+  stays within the disc's 160 entries. The names from `data/` are the build's:
+  a change there alone doesn't deploy the server, so it shows from its next
+  deploy on.
 - **The hub.** Everyone in the village group `POKKE` is told of one more
   peer, which no player is: MAC `02:57:48:53:54:00`, nickname `Whetstone`,
   IP 10.255.255.254 (no login is given it). It is told of it first on joining
@@ -41,17 +54,32 @@ can stand in for them. On top:
   sends the hub a copy too, which is dropped (the others got theirs). The
   hub is not a user in `/stats` or `/status`, can't be logged in as, and a
   PTP connect to it fails at once.
+- **Quiet joins.** PPSSPP's chat says "<name> Joined" for every peer it's told
+  of, so a `WHST00002` disc joining `POKKE` is told of the hub and the beacon
+  but not of who is already there; they're told of it, and it of whoever comes
+  later. Nor is it told again of a linked server's players when the link
+  comes back, those who came while it was down included. The disc sends only to the hub and the beacon there, and PPSSPP's
+  relay mode takes datagrams from a peer it wasn't told of. `WHST00001` discs may
+  send to each peer, and in a hall the game needs its peers, so both are told
+  of everyone.
 - **Alive.** Every 4th `GHS2` state a relay socket sends to the hub (the
   first at once) is answered from the hub, on the port it went to, with the
   4 bytes `GHA2` (`ALIVE_PACKET`): counted in states, so it keeps pace with
   the disc at any emulation speed. A disc that has had one and then has
   none for 8 s takes its session for lost and joins again (in the
   village with no quest taken). A control connection is dropped after 3
-  minutes with nothing from it (1 minute in a Gathering Hall's group; 10
-  seconds, with its relay sockets silent too, in the first minute after its
-  party goes out on a quest, as the others' games wait on the loading screen
+  minutes with nothing from it (1 minute in a Gathering Hall's group, 90
+  seconds while it's out on a quest, as discs keep a silent hunter in the
+  party for 60 (`net-patience.ts`); 10
+  seconds, with its relay sockets silent too, for the first minute after its
+  party goes out on a quest, or until one of its games has sent its hunter's
+  place for 3 seconds on end if that's sooner, which is the quest begun, as the others' games wait on the loading screen
   for a hunter who's gone until the server says so),
-  counting only what comes in: PPSSPP pings every 2 s even with the game
+  counting only what comes in. The kernel's keepalive (`KEEP_ALIVE`) waits
+  4 minutes, past them all. A dead relay socket whose player is still logged
+  in has no limit in the hub: the keepalive ends it, or TCP's own retries if
+  something was being sent to it.
+  PPSSPP pings every 2 s even with the game
   paused, but Android freezes the app soon after it leaves the screen; a
   frozen player's ghost goes from the others' villages after 4 s without
   states all the same. A login on a MAC whose older login has said nothing
@@ -97,10 +125,13 @@ can stand in for them. On top:
   their first state turns everything on again, and each peer's next state
   comes with its current identity.
 - **Status.** `GET /status` is counts only, with no names or addresses:
-  `{"hunters":3,"village":1,"halls":[{"hall":1,"hunters":2}]}`. The Discord
-  bot shows it ([`apps/mossie`](../mossie/README.md)).
-- **Batching.** What a player is sent within `FLUSH_MS` (10 ms) goes out in one
-  write.
+  `{"hunters":4,"village":1,"halls":[{"hall":1,"hunters":2}],"training":1}`.
+  `training` is the Pokke Training School's Group Training, the game's own
+  groups `MHP2A000` to `MHP2A023`, which are only counted: nothing the server
+  does in a hall goes on there. `hunters` is everyone logged in, so also those in
+  none of the three. The Discord bot shows it ([`apps/mossie`](../mossie/README.md)).
+- **Batching.** A connection that was sent nothing for `FLUSH_MS` (3 ms) gets what
+  comes at once; what follows within that time goes out in one write.
 - **Errors.** A throw while the server handles a connection's bytes, its
   close, the idle sweep, a timer or a bot's API call (a bug, a SQLite write
   that fails) would end the process and every player's session with it. It's
@@ -122,7 +153,9 @@ can stand in for them. On top:
   challenge, and a proof for an older one, or one the server never sent
   (a restart lost it), gets no answer, so the next HELLO tries again. When two
   logins on one MAC prove different hunters, both hear that their PPSSPPs
-  share a MAC. In PPSSPP's network chat, a proven hunter's messages carry
+  share a MAC. Each is only ever its own login's hunter, told apart by the
+  address its relay socket comes from; with both at one address there's no
+  telling, and it's the newer login's. In PPSSPP's network chat, a proven hunter's messages carry
   their Discord name in brackets (`[<discord>] <message>`, since PPSSPP cuts
   the chat nickname to 8 bytes). A game sends its entered buttons again every 2 s until it's
   answered: the same player entering a sequence that linked it, while the
@@ -147,13 +180,18 @@ can stand in for them. On top:
   hunters online now, where it is, and its round trip to the server: the
   kernel's smoothed RTT on its busiest connection (control or relay), how
   much that varies, the lowest of any lately (`minrtt`) and the share of
-  segments sent again. They come from `ss -ti` on the control and relay
+  segments sent again. The lowest is the one the bot shows as the ping, and the one the
+  dashboard and `/latency` go by: the smoothed RTT also counts how long the player's
+  system holds its acknowledgements back, often 40 ms, which no packet of the game's waits
+  for. They come from `ss -ti` on the control and relay
   ports, as neither PPSSPP nor the protocol answers anything the server
   could time. Without `ss` (macOS) a hunter online is listed without them.
+  For a hunter on another of the [linked servers](#linked-servers), the home
+  asks that server, and lists it without them if there's no answer in 3 s.
 - **Hunter marks** (with `LINK_SECRET`; `src/marks.ts`). A Discord account
   earns marks, small icons Whetstone draws on its hunters' name tags in the
   Online Gathering Hall in place of the weapon icon, and in the village
-  beside the name. They are the account's
+  beside the name. All but Team are the account's
   for good, kept in the links file's `marks` table even when it unlinks every
   hunter. Early Tester goes to every account that links a hunter before
   `EARLY_TESTER_UNTIL` (a date, `2027-01-31`; by default the end of 22
@@ -161,17 +199,34 @@ can stand in for them. On top:
   linking again later doesn't lose it (accounts linked before marks existed
   get it as the server starts, by when they first linked). Set empty, every
   link gets it. A mark given stays given, so a later date only adds
-  accounts and an earlier one takes none away. Hall Regular goes to
+  accounts and an earlier one takes none away. A playtester who linked later,
+  or hasn't yet, gets it by running the bot's `/mark`, which sends
+  `playtester` for anyone with the Discord server's Playtester role. Hall Regular goes to
   an account whose linked hunters have spent 12 hours in the halls between
-  them (the leaderboards' hall time), on its first ask after that. An account shows the mark it picks with the
+  them (the leaderboards' hall time), on its first ask after that. Team goes
+  to the accounts in `TEAM_ACCOUNTS` (Discord IDs, with commas between; a
+  reload reads it again), so players can tell the real ones from someone
+  using their name; unlike the others it's gone once the account is off the
+  list. An account shows the mark it picks with the
   bot's `/mark` (`POST /marks`, signed as the linking API), or none; until it
-  picks, its lowest. In a hall, a disc asks the beacon every few
+  picks, Team if it has it, else its lowest. In a hall, a disc asks the beacon every few
   seconds (`MARKS_ASK`, a link packet, from its port 20103, or 20109), and is answered
   with the mark of each hunter in the hall who has one, by MAC. In the
   village (`POKKE`) the ask names the MACs whose tags the disc draws, and is
   answered for those in the village; an ask there that names none isn't. At
   most once a second a connection (`MARKS_ASK_GAP_MS`), as each answer looks its
   hunters up.
+- **Protected names** (`src/names.ts`). An entry in `TEAM_ACCOUNTS` may be
+  `name=id`, as `Vallode=123,Arxx=456` (one account may have several): only
+  a hunter proven to be linked to that account may go by the name, and
+  anyone else using it shows as "Hunter" to the others, and is told so in
+  chat after half a minute. "Server", "Whetstone" and "Mossie" are nobody's.
+  It covers the PPSSPP nickname, the hunter's name in the village's, quest's and
+  hall's packets, and the Discord name tagged onto chat, which people pick
+  freely; a line typed to look tagged gets round brackets. Names match
+  whole, in any case and with lookalike letters. A login in the hall gives
+  its name before it can prove itself, so for six hours after a proof the
+  same MAC at the same address keeps its name (not its mark).
 - **Event quests** (with `EVENT_QUESTS_DIR`; `src/events.ts`). The plain
   quest files (`.mib`, QuestCipher off) in that folder, the first six by
   name, go to every Whetstone disc that asks, linked or not, and its Event
@@ -218,9 +273,14 @@ can stand in for them. On top:
   out (or a disc counts a faint of its own) counts a faint for that hunter;
   each hunter hears the health whenever it changes
   ([docs](../../packages/whetstone/docs/pact-online.md#soullink)).
+- **The quest log** (`src/quest-log.ts`). On a hall's quest, each disc's own
+  packets say how it's going, and the log keeps what helps with a player's
+  report: each faint, a lost jackpot and why, and at the end what the hunter did and what
+  their pacts paid ([the lines](#a-hunters-quests)). Nothing is answered.
 - **Leaderboards** (with `LINK_SECRET`; [docs](../../docs/leaderboards.md)).
   Once a minute, each proven hunter's day gets a minute online, in the
   village or a hall, and with each hunter in the same hall (`src/stats.ts`);
+  a minute in the Training School is only a minute online;
   games whose players turned on Share Hunt Stats report their hunts as HUNT
   link packets, kept if they hang together (the log says why one isn't) and ranked once a party member's record matches or the server saw the
   hunter in a hall with others during the quest (`src/hunts.ts`). Per-day
@@ -244,16 +304,25 @@ can stand in for them. On top:
   (`whetstone.vallode.com/link`). `WELCOME` changes it; empty turns it off.
 - **Dashboard.** `GET /` on the stats port is a live page: hunters online and
   where, traffic, CPU and memory, the event loop's delay (how long a packet
-  waited to be read, at worst and on average, with a line at 100 ms, about where players may notice), and logins, logouts and caught errors, charted over the
+  waited to be read: at worst, all but 1% of the time, and on average, with a line at 100 ms, about where players may notice), and logins, logouts and caught errors, charted over the
   last 10 minutes, 24 hours or 30 days, with every group and every player
-  (name, MAC, place, time online, traffic). A chart groups its samples to suit
+  (PPSSPP nickname, their hunter's name in brackets if it differs, MAC, place,
+  time online, traffic). Beside the charts is the players' average ping, now and
+  over the last 10 minutes, neither charted nor saved: each player's round trip as the
+  kernel measures it, the lowest of the last few minutes (`ss`, as for `/ping`; Linux only), read once a
+  minute, dashboard open or not, as starting `ss` holds the server up for some 4 ms. There too is how many different
+  players there were today, in 7 days and in 30 (`src/unique.ts`): by MAC, over whole UTC days, from [the records](#the-records), so
+  dashes without them. The hunter's name is read from the game's hall packets
+  and Whetstone's village ones, so it shows once one has come. A chart groups its samples to suit
   its width (30 days always go by the viewer's local day), and logins, logouts and errors are bars of each group's total. It warns when groups hold more
   places than there are players, the mark of two PPSSPPs sharing a MAC, and
   when the server caught an error in the last 10 minutes. Each player is
   flagged for what the server can see is wrong: **Shared MAC** (two logins
   open on it), **No relay** (10 s in a group, no relay socket: PPSSPP's relay is
-  off, or the port is blocked), **N logins in an hour** (a connection that keeps dropping), **Quiet**
-  (nothing heard for 30 s), their PPSSPP port **Offset**, and **Linked**.
+  off, or the port is blocked) and **Quiet** (nothing heard for 30 s). The arrow
+  at the end of a player's row opens the rest: their names and MAC whole, their logins in the last hour (from 3 the
+  arrow is yellow: a connection that keeps dropping), their PPSSPP port offset, and whether they're linked.
+  With [linked servers](#linked-servers) it has each one's figures as well as everyone's.
   `src/monitor.ts` samples the server each second and folds the samples into
   minutes and hours; `src/history.ts` appends each minute to `history.jsonl`
   and reads the last 30 days back on start, so the history outlives restarts
@@ -283,9 +352,13 @@ can stand in for them. On top:
   and the next start reports and removes it); the first caught error at
   once and then a count every 10 minutes while they go on; the event loop
   held up over 250 ms for 5 s running or 2 s at once; hunters logged in but
-  nothing read for 60 s; and a mean of 85% of a core over a minute. Each
-  kind but errors says itself at most every 30 minutes (CPU every 6 hours).
-  It can't say the server is down: that needs a check from outside. Error
+  nothing read for 60 s; a mean of 85% of a core over a minute; and the link to
+  another server down for 60 s, then once more when it has been back for as long (a deploy
+  breaks it for a second or so, which says nothing; both ends
+  post, if both have a webhook, as either may be the one that's gone). Each
+  kind but errors and links says itself at most every 30 minutes (CPU every 6 hours).
+  It can't say the server is down: Mossie does, from outside
+  ([When the ad hoc server breaks](../../docs/adhoc-recovery.md)). Error
   lines carry MACs, so make the channel private.
 
 `src/hub.ts` is the protocol and routing, with no sockets in it
@@ -301,7 +374,7 @@ sudo (`src/records.ts`):
 | Read                           | What                                                                                                                                                   |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `/log?days=7&q=<MAC>`          | the log's lines, oldest first; also `day=2026-12-23`, `level`, `limit`, `format=json`                                                                  |
-| `/latency?days=30`, `&q=<MAC>` | each player's median round trip, how much it varies and the share sent again, and the median over players                                              |
+| `/latency?days=30`, `&q=<MAC>` | each player's median ping and time to a confirmation, lowest ping and share sent again, and the median ping over players                               |
 | `/days?days=30`                | each day (UTC): players, logins, hours played, most hunters at once, how many had no relay (`relayOff`) and how many of those got it on (`relayFixed`) |
 | `/days?day=2026-12-23`         | one day, with its players (`who`)                                                                                                                      |
 
@@ -313,13 +386,49 @@ The round trips are the kernel's (`ss`, as for `/ping`), one line a player a
 minute, so there are none on macOS. They're to choose where the server should
 stand: compare the medians with those of a machine elsewhere.
 
+### A hunter's quests
+
+Ask the home (Germany): the [other servers](#linked-servers) pass these packets on to it, and
+their logs have none of these lines.
+
+```bash
+ssh <you>@<server> "curl -s '127.0.0.1:8888/log?days=2&q=<MAC>'"
+```
+
+- `pact <hall> quest <n>: decided …`: the cards taken and left, what each pays
+  (the host's word, which every hunter's cards show), who voted for what, and
+  whether the host sealed it or time ran out.
+- `quest <hall> <n> "<name>": <MAC> "<nickname>" …`, from the hunter's own disc:
+  - `out with …`: the weapon, Whetstone's version and the disc. \*
+  - `sealed …`: the cards as this hunter has them. If they differ from the
+    `decided` line's, the host's never reached them. \*
+  - `fainted 4:32 in (1 so far)`.
+  - `lost the jackpot to a faint` (or a bounce), \*
+    `kept the jackpot with Second Wind`, \*
+    `gets no pay: a pact wasn't met`, \*
+    `lost the pact vote: no pacts`, \*
+    `a pact failed the quest` (No Flash, Unseen and the like). \*
+    With `earlier:` before it, the server only heard of the quest later.
+  - `done after 7:12: …`: how it ended, the clock left, the zenny if it was cleared, what the party
+    slew, captured and broke, what the pacts paid and didn't \*; then faints, damage dealt and
+    taken, hits, healing, carves, gathers and the rest of the hunt statistics.
+
+Those marked \* need a disc from after 2026.12.27; the rest any Whetstone disc
+with hunt statistics. Quests out of a Gathering Hall (the village's, offline
+ones) send nothing, so none are here. A pact is numbered by its place in
+`packages/whetstone/blob/pact.c`, which a release can move: on a disc older or
+newer than the server's names, the name can be the wrong one. The names are those of the server's last
+deploy, so [deploy it](#deploy) after a release that adds or moves a pact. A disc's word
+isn't checked, so this is for looking into reports, not for ranking.
+
 **What is stored:** player nicknames and MACs in all three, IP addresses in the
-log's `login` lines, and the Discord names links log. The files are in
+log's `login` lines, how each hunter's hall quests went, and the Discord names links log. The files are in
 `records/` in the `StateDirectory` (`RECORDS_DIR` elsewhere; without either
 nothing is kept), readable by the service's user only:
 `log-<day>.jsonl`, `latency-<day>.jsonl` and `players-<day>.json`. A day's
 files are deleted after 30 days (`KEEP_DAYS`), and one stops growing at 32 MB.
-None of it is on the public status port. The dashboard's hostname carries the
+None of it is on the public status port. [Linked servers](#linked-servers) send each other the MACs of each day's
+players, over their encrypted link, and keep them in memory only. The dashboard's hostname carries the
 stats port, so whoever Cloudflare Access lets in can read it all.
 
 Across a deploy one process writes at a time: the old release stops writing and
@@ -340,6 +449,69 @@ In PPSSPP 1.20 or later, Settings › Networking:
 Relay mode matters: without it PPSSPP sends the game's packets straight to
 the other players, which most home routers stop.
 
+## Linked servers
+
+The server can run as several, each near its own players, that share one world
+(`src/peers.ts`): hunters on different ones meet in the village and the halls and
+hunt together, and two on the same one play over that one alone, however far off
+the rest of their party is. Off unless `PEER_SECRET` is set.
+
+| Setting        | What                                                                                                                          |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `SERVER_ID`    | this server's number; 0, the default, is the home                                                                             |
+| `PEER_SECRET`  | the key they share, the same on all of them: long and random                                                                  |
+| `PEERS`        | where the servers with lower numbers are: `0=adhoc.example.com,1=sg.example.com:27315`                                        |
+| `PEER_PORT`    | where those with higher numbers connect (default 27315); open it to the other servers only                                    |
+| `SERVER_NAMES` | what the dashboard and the alerts call them, short then long: `0=EU Germany,1=SG Singapore,2=US United States` is the default |
+
+Two run: Germany, the home (`eu.adhoc.vallode.com`), and Singapore (`sg.adhoc.vallode.com`).
+Players use `adhoc.vallode.com`, which the DNS answers with the closest that's up
+([The names](#the-names)). `docs/adhoc-multi-server-plan.md` has what's next.
+
+- **Every two are linked**, over one TLS connection made with the shared key. The
+  one with the higher number connects.
+- **Mirrors.** Each tells the others of its logins, relay sockets and groups, and
+  keeps a mirror of theirs, so whatever the hub looks up finds players of every server. Each server alone
+  says what becomes of its own players.
+- **A datagram crosses once a server**, however many of the group are there; the
+  hub at the other end sends it on, with its own interest and ghost version rules. PTP connections
+  cross too.
+- **The home** has what there can be only one of: links to Discord and `/hunters`,
+  marks, leaderboards, pact votes, Soullink, event quests, the log of [hunters' quests](#a-hunters-quests). The others pass packets
+  for the beacon on to it, but the signal bars' pings, which they answer themselves, with how many
+  hunters are in the halls for the Online row's help
+  (another server's hunter shows with the way between the two added). `LINK_SECRET`,
+  `EVENT_QUESTS_DIR` and the bot's address are for the home only; `TEAM_ACCOUNTS`
+  has to be the same on all. `/status` says the same everywhere.
+- **A link that drops** isn't the end of it (`src/peer-session.ts`): what has to
+  arrive is kept and sent again on the next connection, and datagrams meanwhile are lost. After 20 s
+  without one (`RESUME_MS`) each server tells its players that the other's have left, and all of it is told again
+  once they're back. A handover goes the same way, so deploying to one drops nobody.
+- **Without the home**, the others go on: halls and hunts work, and what's the
+  home's goes unanswered.
+- **The same player on two servers** (moving, or two PPSSPPs that share a MAC) is as on one:
+  the newest login has the MAC, by a stamp every server compares alike.
+- **Figures** (`src/servers.ts`). Each server sends the others its sample of every second, and every
+  5 s what only it knows of its players (traffic, connections, when each was last heard). They go over the
+  link, so the stats port stays closed. Any server's dashboard then shows all of them:
+  a column a server beside one for all together, each link's state and round trip, each
+  hunter's server, and graphs of all or of one. In the column for all, counts, traffic and memory are added up,
+  the CPU and the worst and 99% delays are the highest server's, and the ping is weighted by players.
+  The unique players of several servers can't be added up, as some play on more than one, so each server also sends who was on
+  each of its last 30 days, a day a second (today every other time), and those are put together; a time has a dash, for all too, until every server has said each
+  of its days (a minute after one starts anew, and seconds after midnight UTC), once its link has been down for 4 minutes, or while one of them had over 1,000 players, which are made-up MACs, or can't be read.
+  A server whose link is down, or whose release doesn't send figures yet, says so and
+  has no figures, rather than zeros. Its minutes are kept beside this server's, in `history-<id>.jsonl`; one not heard of
+  for 7 days is no longer shown.
+- **Each server's own**: the log, the records, welcome lines and rate limits, so the
+  dashboard's Log is the server's it is opened on. `/stats` has every player, with `server` on
+  another's, and the links under `peers`: `rttMs`, `downMs` while one is down, and
+  `older` for a release that doesn't send figures.
+- **Releases may differ** while a deploy goes from one server to the next, as long as `WIRE_VERSION`
+  (`src/peer-wire.ts`) is the same: between two that differ in it there is no link. So
+  something new is better added beside it, as the figures are: a server names what more it can
+  read in its first message (`READS` in `src/peer-session.ts`), and is sent only that.
+
 ## Limits
 
 As the stock relay's strict mode: a relay socket is only taken from a player
@@ -347,10 +519,17 @@ the control port has logged in (one that opens first waits for its login, as
 stock does, and is dropped after 5 s), and a relay socket has 5 s to send its
 init.
 Connections are limited in all (`MAX_CONNS`, 4000), per address
-(`MAX_PER_IP`, 256: a LAN or a carrier NAT shares one) and relay sockets per
+(`MAX_PER_IP`, 256: a LAN or a carrier NAT shares one; an IPv6 address counts
+as its /64, which one subscriber holds) and relay sockets per
 player (`MAX_PER_MAC`, 20); the extra ones are closed and counted as
 `refused` in `/stats`. A PTP connect has 5 s to find a listener and be
 accepted, and a socket that stops reading is dropped past 1 MB of output.
+
+A control connection has 15 s to log in. Of its scans, 5 a second are answered at
+once (`SCANS_PER_SECOND`), and any more by a single answer within a second, as a
+scan is one byte in and every group and hall out. A player's link packets are
+answered 5 a second (`LINKS_PER_SECOND`), their hunts 60 (`HUNTS_PER_SECOND`), and
+any more let go unread and unlogged.
 
 ## Testing
 
@@ -359,6 +538,13 @@ accepted, and a socket that stops reading is dropped past 1 MB of output.
   (`test/tcp-fuzz.test.ts`), and handovers (`test/handover.test.ts`): a hub
   handed over at random moments against one that never is, and real releases
   following each other under players.
+- Linked servers, there too: `test/linked.test.ts` has the same players do the same on one
+  server and spread over three, and wants the same bytes sent to each; then lets everything cross
+  on the way, links drop and servers hand over, and wants them all to agree in the end. `SEEDS=1000 SEEDS_FROM=5000`
+  tries more of it.
+- In the game: `pnpm --filter whetstone hunt party rejoin --servers 2 --apart 174` has four
+  hunters in real PPSSPPs on two linked servers of this machine's, an ocean's delay apart
+  (`packages/whetstone/docs/hunting-bugs.md`, "Parties").
 - `differential`, below, against the stock server.
 - `pnpm --filter adhoc-server soak --seconds 1800 --players 60`
   (`scripts/soak.ts`): a server started apart, under churning players who
@@ -403,13 +589,14 @@ counters and CPU.
 
 ## Deploy
 
-It runs on the Hetzner CX33 at `adhoc.vallode.com`, as a systemd service
-beside the machine's Dokku, which it doesn't touch. Every push to main that changes
+It runs on two Hetzner machines, as a systemd service on each: the home is the
+CX33 in Falkenstein, beside the machine's Dokku, which it doesn't touch, and Singapore
+is a CPX02 of its own ([Linked servers](#linked-servers)). Every push to main that changes
 `apps/adhoc-server` deploys itself
 (`.github/workflows/deploy.yml`; Actions › Deploy › Run workflow with
 `adhoc-server` does it on demand). The job tests the server, bundles it
 into one file (`pnpm --filter adhoc-server build`: `dist/server.mjs`, which
-needs only Node 26) and sends it over SSH to the CX33. There
+needs only Node 26) and sends it over SSH to both, a job each: one that fails leaves the other's alone. There
 `deploy/receive.sh` puts it in `/opt/adhoc-server/releases/<commit>`, points
 `current` at it, reloads the service and waits for the new release to answer;
 if it doesn't within 15 s, it switches back to the last one and the job fails
@@ -465,7 +652,7 @@ in the kernel, and nothing is lost.
    ssh-keygen -t ed25519 -N "" -C adhoc-server-deploy -f adhoc-server-deploy
    ```
 
-2. Set up the CX33 (Ubuntu 22.04 or later, or Debian 12), as root. It installs
+2. Set up the server (Ubuntu 22.04 or later, or Debian 12 or later), as root. It installs
    Node 26 from NodeSource's apt repository and curl, the users, the systemd unit and
    the key; if sshd only lets listed users in (`AllowUsers`, as on the CX33),
    it adds `deploy` to the list; and it prints the machine's host key. With
@@ -481,24 +668,31 @@ in the kernel, and nothing is lost.
    `ADHOC_SERVER_HOST` (the server's IP or name), `ADHOC_SERVER_SSH_KEY` (the
    contents of `adhoc-server-deploy`, the private half) and
    `ADHOC_SERVER_HOST_KEY` (the `ssh-ed25519 AAAA...` line setup.sh printed).
-   Then delete the private key from your machine.
+   Then delete the private key from your machine. Each server has an environment and a key
+   of its own (`adhoc-server-sg` is Singapore's), named in the workflow's `server` list.
 4. Open TCP 27312, 27313 and 27314 in the Hetzner Cloud firewall, if it has one
    (setup.sh opens them in `ufw` if that's on). Keep 8888 closed:
    `ssh -L 8888:127.0.0.1:8888 <you>@<server>` reads the stats, and opens the
    dashboard at `http://localhost:8888/`; or put it behind Cloudflare Access
    ([The dashboard from anywhere](#the-dashboard-from-anywhere)).
 5. Run the workflow once (Actions › Deploy › Run workflow, `adhoc-server`).
-6. Give it a name: `adhoc.vallode.com` has an `A` record to the server's IPv4
+6. Give it a name of its own, as `eu.adhoc.vallode.com`: an `A` record to the server's IPv4
    and an `AAAA` to its IPv6 (Hetzner's `/64` with `::1` on the end). On
    Cloudflare DNS they must be **DNS only** (grey cloud): Cloudflare's proxy
    carries HTTP, not these ports.
-7. Check from another machine: `nc -vz adhoc.vallode.com 27312` (and with
+7. Check from another machine: `nc -vz eu.adhoc.vallode.com 27312` (and with
    `-6`), then two PPSSPPs on different networks joining the village.
 
 Linking needs `LINK_SECRET` (any long random string, the bot's
 `ADHOC_API_SECRET`) and `DISCORD_APPLICATION_ID` in `/etc/adhoc-server.env`,
 and the unit's `StateDirectory=` (`/var/lib/adhoc-server`, for `links.db`):
-run setup.sh again for that. Back `links.db` up off the machine.
+run setup.sh again for that.
+
+`links.db` is copied every hour (`src/backup.ts`): a day's copies stay in
+`/var/lib/adhoc-server/backups`, and with `BACKUP_URL` each goes to Mossie, which keeps
+them in Cloudflare R2. `deploy/restore.sh` puts one back.
+[When the ad hoc server breaks](../../docs/adhoc-recovery.md) has that, a lost
+machine and the rest.
 
 Settings such as `INTEREST_NEAREST=16` go in `/etc/adhoc-server.env` on the
 server, then `systemctl reload adhoc-server`, which drops nobody (addresses
@@ -553,6 +747,25 @@ deploy key, shows the running release and its stats. Running setup.sh again
 is safe, and is how a changed `receive.sh` or unit, or a new key, gets there;
 it restarts the server, so do it when nobody is on.
 
+### The names
+
+| Name                                           | Where it goes                                            |
+| ---------------------------------------------- | -------------------------------------------------------- |
+| `adhoc.vallode.com`                            | the closest server that's up: what players and discs use |
+| `eu.adhoc.vallode.com`, `sg.adhoc.vallode.com` | always that server                                       |
+
+`adhoc.vallode.com` is a `CNAME` in Cloudflare, **DNS only**, to `play.geo.vallode.com`.
+`geo.vallode.com` is a zone in Route 53 (Cloudflare has `NS` records for it), where
+`play` has an `A` and an `AAAA` a server, with latency routing and each server's health
+check, which reads `/status` on 27314. The TTL is 60 s.
+
+- What has to reach one server uses its own name or address, never `adhoc.vallode.com`:
+  `PEERS`, Mossie's signed calls (`ADHOC_API_URL`, which only the home answers) and the deploys.
+- It goes by where the player's DNS resolver is, or their network if it passes that on. One
+  sent the wrong way (a VPN, say) still plays with everyone, or can set a server's own name.
+- To send everyone to the home again, replace the `CNAME` with the `A` and `AAAA` that
+  `eu.adhoc.vallode.com` has.
+
 ### The dashboard from anywhere
 
 A Cloudflare Tunnel puts the dashboard at `https://adhoc-dash.vallode.com`
@@ -588,8 +801,7 @@ The page shows player names and MACs, so never add the hostname without the
 Access application in front of it. When the server moves machines, run
 `tunnel.sh` with the same token on the new one and `systemctl disable --now
 cloudflared` on the old: a tunnel with two machines on it shares requests
-between them. The dashboard is dark when the server is; the alerts above say
-so for a crash, not for a machine that's down.
+between them. The dashboard is dark when the server is.
 
 ## Where it can run
 
@@ -659,19 +871,24 @@ of one core (0.03% idle), 77 MB.
 datagram in its own write as PPSSPP sends them, everyone moving, one village).
 CPU is a share of one core; the server is one Node thread. Per datagram the
 cost is mostly reading and writing sockets, so the server batches its writes
-(`FLUSH_MS`, 10 ms) and does as little else as it can per datagram.
+(`FLUSH_MS`, 10 ms in this table) and does as little else as it can per datagram.
 
 | Where                                  | Players | Datagrams in/s | Reads/s | Writes/s | CPU   | Per datagram | Delay p50 / p99 |
 | -------------------------------------- | ------- | -------------- | ------- | -------- | ----- | ------------ | --------------- |
 | CX33, load on the same machine, before | 32      | 15,030         | 2,104   | 7,389    | 27.1% | 18.1 µs      | 3 / 5 ms        |
-| CX33, load on the same machine, now    | 32      | 15,024         | 5,278   | 2,456    | 21.6% | 14.4 µs      | 7 / 13 ms       |
+| CX33, load on the same machine, 10 ms  | 32      | 15,024         | 5,278   | 2,456    | 21.6% | 14.4 µs      | 7 / 13 ms       |
 | CX33, load on the same machine, before | 64      | 60,486         | 7,416   | 22,286   | 73.4% | 12.1 µs      | 3 / 10 ms       |
-| CX33, load on the same machine, now    | 64      | 60,802         | 24,228  | 5,869    | 52.7% | 8.7 µs       | 8 / 14 ms       |
+| CX33, load on the same machine, 10 ms  | 64      | 60,802         | 24,228  | 5,869    | 52.7% | 8.7 µs       | 8 / 14 ms       |
 | CX33 from this Mac, before             | 48      | 35,225         | 2,405   | 9,723    | 56.2% | 15.9 µs      | 186 / 279 ms    |
-| This Mac, now                          | 64      | 60,348         | 12,495  | 2,983    | 14.5% | 2.4 µs       | 8 / 13 ms       |
+| This Mac, 10 ms                        | 64      | 60,348         | 12,495  | 2,983    | 14.5% | 2.4 µs       | 8 / 13 ms       |
+
+Since 2026-12-27 only what follows a write within `FLUSH_MS` waits, and that is
+3 ms. In a Linux container on this Mac (8 cores), 64 moving players: p50 from 10 to
+5 ms, CPU from 20-25% to 27% of a core, writes from about 4,000 to 11,600 a second. Four
+players sending at random times, on macOS: 9.7 ms on average before, 0.6 now.
 
 "Before" is the first release (2 ms batches, a header allocated and a hex MAC
-key built per datagram). Writes fell to a quarter; what's left is mostly
+key built per datagram). With 10 ms, writes fell to a quarter; what's left is mostly
 Node's cost per read, and reads go up as the server gets less busy (it reads
 sooner, so each read holds fewer datagrams). The delay over the internet is
 the round trip between this Mac and Falkenstein. With interest on (16 near),
@@ -679,7 +896,8 @@ each player's download at 64 fell from 65 to 23 KB/s. Memory stayed under
 140 MB.
 
 **Estimated:** one core of the CX33 carries one village of 64 moving players
-at about half its time; players on many networks send reads less merged than
+at about half its time with 10 ms batches (3 ms ones cost more, but
+weren't measured on it; the first release's 2 ms took 73%); players on many networks send reads less merged than
 one load generator does, so leave room. Past that, groups can run in a
 process each; one village past about 90 moving players would need a relay
 that costs less per read than Node does.

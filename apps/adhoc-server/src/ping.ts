@@ -2,7 +2,7 @@
  * Mossie's /ping: how far a linked player's PPSSPP is from this server, as
  * the kernel measures it on that player's own connections.
  *
- *   POST /ping {discordId} → {linked, hunters: [{name, village, hall?, ms?, lowMs?, jitterMs?, resent?}]}
+ *   POST /ping {discordId} → {linked, hunters: [{name, village, hall?, training?, ms?, lowMs?, jitterMs?, resent?}]}
  *
  * Neither PPSSPP nor the PRO protocol answer anything the server could time
  * (PPSSPP's pings only go one way), but TCP times every segment the server
@@ -16,14 +16,22 @@
  * Each hunter's figures come from its login's control connection and its
  * relay sockets: `ms` and `jitterMs` from the busiest (most segments sent,
  * so the most samples), `lowMs` the lowest of any, `resent` the share of all
- * their segments that were sent again. A typical round trip above the
- * lowest is queueing on the way or the far end acknowledging late. A hunter
+ * their segments that were sent again. `lowMs` is the one to show as a
+ * player's ping: `ms` is how long acknowledgements take, and many systems hold
+ * those back, up to 40 ms and more, while the game's packets don't wait for them.
+ * `ms` far above that is queueing on the way. A hunter
  * online whose connections `ss` doesn't know (no `ss`, or it failed) is
  * listed without figures.
+ *
+ * With linked servers (peers.ts) only the one a hunter plays over has those
+ * connections, so if that's another it is asked (hub.ts's measureFar). Without
+ * its answer there are no figures, even if some other connection of the
+ * hunter's is here: they'd be of a path its game doesn't take.
  */
 
 import { execFile } from "node:child_process";
 import type { ApiReply } from "./api.js";
+import { isTraining } from "./hall.js";
 import { hallOf, VILLAGE_GROUP } from "./live.js";
 
 /** What the kernel knows of one connection, in ms. */
@@ -108,28 +116,39 @@ export interface HunterPeers {
   hunter: string;
   group?: string;
   peers: Peer[];
+  /** Of a player who plays over another server: that server, and the player there. */
+  far?: FarPlayer;
 }
 
-export interface PingHunter {
+export interface FarPlayer {
+  server: number;
+  mac: string;
+}
+
+/** One login's figures. */
+export interface PingFigures {
+  /** The busiest connection's smoothed round trip, the wait for acknowledgements included, and how much it varies. */
+  ms: number;
+  jitterMs: number;
+  /** The lowest round trip of any of its connections lately: the player's ping. */
+  lowMs: number;
+  /** The share of its segments sent again, 0 to 1. */
+  resent: number;
+}
+
+/** The figures are left out when they can't be told. */
+export interface PingHunter extends Partial<PingFigures> {
   name: string;
   village: boolean;
   hall?: number;
-  /** The busiest connection's smoothed round trip, and how much it varies; left out when `ss` can't tell. */
-  ms?: number;
-  jitterMs?: number;
-  /** The lowest round trip of any of its connections lately. */
-  lowMs?: number;
-  /** The share of its segments sent again, 0 to 1. */
-  resent?: number;
+  /** In the Training School's Group Training; left out when it isn't. */
+  training?: true;
 }
 
 const round = (ms: number) => Math.round(ms * 10) / 10;
 
 /** One login's figures from its connections' kernel info; undefined when none of them is known. */
-export function summarise(
-  peers: Peer[],
-  info: Map<string, TcpInfo>,
-): Required<Omit<PingHunter, "name" | "village" | "hall">> | undefined {
+export function summarise(peers: Peer[], info: Map<string, TcpInfo>): PingFigures | undefined {
   const known = peers.flatMap((p) => info.get(peerKey(p.address, p.port)) ?? []);
   if (!known.length) return undefined;
   const busiest = known.reduce((a, b) => (b.segsOut > a.segsOut ? b : a));
@@ -148,6 +167,17 @@ export function summarise(
 export const resentShare = (again: number, sent: number) =>
   sent ? Math.round((again / sent) * 10_000) / 10_000 : 0;
 
+/** The mean ping (lowMs) of these players, each counting once, and of how many it is; undefined when none of them is known. */
+export function averagePing(
+  players: readonly { peers: Peer[] }[],
+  info: Map<string, TcpInfo>,
+): { ms: number; players: number } | undefined {
+  const known = players.flatMap(({ peers }) => summarise(peers, info)?.lowMs ?? []);
+  return known.length
+    ? { ms: round(known.reduce((n, ms) => n + ms, 0) / known.length), players: known.length }
+    : undefined;
+}
+
 export interface PingParts {
   /** The account's linked hunters (link.ts's Linker.hunters). */
   hunters(discordId: string): { id: string; saveName: string }[];
@@ -155,6 +185,8 @@ export interface PingParts {
   online(hunters: ReadonlySet<string>): HunterPeers[];
   /** The kernel's view of the server's connections (readTcpInfo). */
   tcpInfo(): Promise<Map<string, TcpInfo>>;
+  /** What another server measures of a player; undefined when it can't, or doesn't answer. */
+  measureFar(player: FarPlayer): Promise<PingFigures | undefined>;
 }
 
 export const PING_PATH = "/ping";
@@ -174,15 +206,21 @@ export async function handlePing(parts: PingParts, body: string): Promise<ApiRep
   const rows = parts.hunters(input.discordId);
   const names = new Map(rows.map((r) => [r.id, r.saveName]));
   const logins = rows.length ? parts.online(new Set(names.keys())) : [];
-  const info = logins.length ? await parts.tcpInfo() : new Map<string, TcpInfo>();
+  const info = logins.some((l) => !l.far) ? parts.tcpInfo() : new Map<string, TcpInfo>();
+  const figures = await Promise.all(
+    logins.map(async ({ far, peers }) =>
+      far ? parts.measureFar(far) : summarise(peers, await info),
+    ),
+  );
   const hunters: PingHunter[] = [];
-  for (const login of logins) {
+  for (const [k, login] of logins.entries()) {
     const hall = hallOf(login.group);
     hunters.push({
       name: names.get(login.hunter) ?? "",
       village: login.group === VILLAGE_GROUP,
       ...(hall === undefined ? {} : { hall }),
-      ...summarise(login.peers, info),
+      ...(isTraining(login.group) ? { training: true } : {}),
+      ...figures[k],
     });
   }
   return { status: 200, json: { linked: rows.length > 0, hunters } };

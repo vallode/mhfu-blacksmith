@@ -85,13 +85,6 @@ static int gathering_same(const char *a, const char *b) {
   while (*a && *a == *b) a++, b++;
   return *a == *b;
 }
-/* Whether a perk in the chart, by name, is owned. */
-static int gathering_owned(const char *name) {
-  for (u32 p = 1; p < PERKS; p++) {
-    if (gathering_same(perks[p].name, name)) return owned(p);
-  }
-  return 0;
-}
 static int in_list(u16 item, const u16 *list, u32 n) {
   for (u32 k = 0; k < n; k++) {
     if (list[k] == item) return 1;
@@ -123,15 +116,15 @@ static u16 likeliest(const u16 *table) {
 /* Whether this hand point gives one more gather for an owned Forager perk, or Truffle Snout. */
 static int extra_gather(u8 *quest, u8 *node) {
   if (*(u16 *)(node + NODE_KIND) != NODE_HAND) return 0;
-  if (gathering_owned("Green Thumb")) return 1;
-  const int truffle = gathering_owned("Truffle Snout");
-  if (!gathering_owned("Bone Picker") && !gathering_owned("Honey Hands") && !truffle) return 0;
+  if (OWNED("Green Thumb")) return 1;
+  const int truffle = OWNED("Truffle Snout");
+  if (!OWNED("Bone Picker") && !OWNED("Honey Hands") && !truffle) return 0;
   u16 *table = node_table(quest, node);
   if (truffle && in_list(likeliest(table), mushroom_items, sizeof mushroom_items / 2)) return 1;
-  if (gathering_owned("Bone Picker") && table_has(table, bone_items, sizeof bone_items / 2)) {
+  if (OWNED("Bone Picker") && table_has(table, bone_items, sizeof bone_items / 2)) {
     return 1;
   }
-  if (gathering_owned("Honey Hands") && table_has(table, berry_items, sizeof berry_items / 2)) {
+  if (OWNED("Honey Hands") && table_has(table, berry_items, sizeof berry_items / 2)) {
     return 1;
   }
   return 0;
@@ -161,7 +154,7 @@ static void gather_frame(u8 *hud) {
   if (!hunter || !quest) return;
   u8 *node = ((u8 * (*)(u8 *, u32)) rf_gathering_nodes)(quest, *(u16 *)(hunter + UNIT_AREA));
   if (!node) return;
-  const int master = gathering_owned("Master Surveyor");
+  const int master = OWNED("Master Surveyor");
   for (; *(u32 *)node != NODE_END; node += NODE_BYTES) {
     track_t *t = tracked_node(node);
     if (!t) continue;
@@ -195,8 +188,8 @@ int gathering_call(u8 *arg) {
   if (!(u32)rf_perks_gathering) return 0;
   if ((u32)rf_perks_gathering_site == 0xffff || m->site != (u32)rf_perks_gathering_site) return 0;
   kits_gathered();
-  const int luck = gathering_owned("Forager's Luck");
-  const int keen = gathering_owned("Keen Eye");
+  const int luck = OWNED("Forager's Luck");
+  const int keen = OWNED("Keen Eye");
   if (!luck && !keen) return 0;
 
   u8 *quest = (u8 *)m->args[0];

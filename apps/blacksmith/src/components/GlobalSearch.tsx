@@ -169,6 +169,8 @@ export default function GlobalSearch() {
 
   // Never rejects: loadIndex warns about a failed load itself.
   const open = useCallback(async () => {
+    // The dialog would open unseen behind a fullscreen 3D model.
+    if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
     await loadIndex();
     setIsOpen(true);
   }, [loadIndex]);

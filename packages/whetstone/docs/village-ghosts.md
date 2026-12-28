@@ -12,9 +12,11 @@ scanning state only with that event, about a second in, and a connect before
 it is refused as busy; then `sceNetAdhocctlGetScanInfo`, up to 10 seconds), then joins an ad hoc group of its own, `POKKE` (the
 system's connect dialog: JOIN_ADHOC when the scan listed `POKKE`, as the
 [Online Gathering Hall](online-hall.md) joins a listed hall, else
-CONNECT_ADHOC, which looks for the group first and makes it; a JOIN_ADHOC
-that fails or takes over 10 seconds, the group gone since the scan, goes
-down and up again to connect), opens a PDP socket on port 20100
+CONNECT_ADHOC, which looks for the group first and makes it. PPSSPP's
+JOIN_ADHOC rescans until the group is listed, and doesn't end without the
+player if it never is, so the server lists `POKKE` with nobody in it too; a
+JOIN_ADHOC that fails, or that the player cancels past 20 seconds, goes down
+and up again to connect), opens a PDP socket on port 20100
 and sends the hunter's state to the server's hub, a peer of the server's own
 (MAC `02:57:48:53:54:00`), which passes it on to everyone else in the group.
 A broadcast was a send per peer from each client (PPSSPP's relay mode sends
@@ -22,12 +24,13 @@ it to each peer in turn), so a client's upload grew with the crowd; to the
 hub it's one. Two packets, little endian:
 
 - A state, 24 bytes, `GHS2`: `+4` a sequence number (u16), `+6` flags (bit 0
-  in a place ghosts show in, bit 1 female), `+7` the place, `+8` what it's
+  in a place ghosts show in, bit 1 female, bits 2 to 6 its [gesture](#gestures),
+  0 for none, bit 7 the gesture's turn), `+7` the place, `+8` what it's
   doing (0 unknown, 1 idle, 2 walk, 3 run, 4 gone), `+9` and `+10` its
-  heading's x and z × 127 (s8), `+11` its speed, units a frame × 16 (u8, up
+  heading's x and z × 127 (s8), or × 64 while its player is [away](away-hunters.md), `+11` its speed, units a frame × 16 (u8, up
   to 255), `+12` x, y and z (floats). Every other frame while it moves, twice
-  a second while it stands, and at once when it starts, stops or changes
-  place.
+  a second while it stands, and at once when it starts, stops, changes
+  place or makes a gesture.
 - An identity, 96 bytes, `GHI2`: `+4` the hunter's name (10 u16s, ended by a
   0), `+24` its equipment: its players-table record's bytes `+0x30` to
   `+0x78`, the weapon and the five armour slots. Every 4 seconds, at once
@@ -50,9 +53,20 @@ The hub, the two packets and the nearest-first slots haven't been seen in
 game yet. The server translates between these and released discs' 56-byte
 `GHS1` broadcasts, so the blob speaks only these.
 
-While the row says ON, its help counts the others online (heard in the last 5
-seconds, wherever they are) and those where the local hunter is. A peer in the
-Training School still sends, so it's counted as online but not here. The goodbye's `move` is 4, which takes a peer off the
+While the row says ON, its help says how many others are in the village and
+how many hunters are in the Gathering Halls.
+
+- **In the village:** the others this game has heard in the last 5 seconds,
+  the ones it could show. A hunter whose PPSSPP has no relay isn't heard, so
+  isn't counted, though the server's own count (`/status`) has them. A peer in
+  the Training School still sends, so it's counted but not seen.
+- **In the halls:** everyone in a hall, or out on its quests, on every linked server. Only the
+  server knows: the blob sends it [Signal bars](online-hall.md#signal-bars)'
+  PING from the ghosts' socket as Online comes on and every 5 seconds, and the
+  PINGS says how many. A server from before that sends none, and the line is
+  left out.
+
+The goodbye's `move` is 4, which takes a peer off the
 count at once; a disc from before the count says goodbye without it, and
 counts for 5 seconds more.
 
@@ -177,8 +191,11 @@ is a world matrix and a call.
   print call each frame (hook 8), each one's head (190 above its feet) is put
   on the screen with the camera's own projection (EU 0x08814674, which
   `camera.aspect` adjusts), and its name printed with the game's printer (EU
-  0x088912BC) with a shadow, in the colour the loop picks. A tag is 2 of the
-  printer's 128 runs a layer. Close-packed copies' tags overlap.
+  0x088912BC) with a shadow, in the colour the loop picks. Up to 600 from the
+  camera, or 1.2 times as far as the local hunter's own tag (500 away, more
+  with `camera.distance`), a tag is the game's size, 16 by 14 a glyph; past that it shrinks with the distance, as its hunter does, to 10 by 9
+  from about 1.5 times that on, and its mark with it. A tag is 2 of the printer's 128
+  runs a layer. Close-packed copies' tags overlap.
 - The meshes come from the player's own disc when it's patched
   (`src/patches/ghost-mesh.ts`): each sex's bare hunter (1641 and 1727
   vertices, 2289 and 2509 triangles), its weights, normals and inverse binds,
@@ -244,6 +261,57 @@ game's online flag on, which hands the network back to the game. Seen with
 five instances: a player who went into the school was gone from another's
 village, and back when they left it.
 
+## Gestures
+
+The village's START menu has the game's own Gestures (Wave, Bow, Dance ...),
+which the hunter can make there as in the hall, but the game greys the row and
+refuses it unless its online flag is on. The blob opens it (hook 8), with Online
+on or off, and does nothing more: the page and the gesture are the
+game's. The others see it made by that hunter's ghost.
+
+**What's sent** is which gesture, in the state's flags: the hunter's lower body
+motion (`+0x324`), 620 to 640, less 619, while its action group (`+0x298`) is 6;
+22 is motion 207, a roll's, which ends getting up from Despair: the game plays
+it from frame 60, the roll done.
+The turn changes each time a gesture starts: the game stops one for only a frame
+or two before the next, so two bows could otherwise be heard as one long one.
+A disc or server from before gestures ignores those bits. The group matters to
+the walk too: a gesture's action is a number a walk or a run also has (Wave is
+2, a run), so before gestures were sent a wave would have gone out as a run.
+
+**How a ghost makes it** (`blob/ghost-gesture.c`): the game's animator only
+poses a unit, and all ghosts share three, so the blob samples the motion itself.
+The hunter class's virtual at `+0x20` (EU 0x088D6108) finds a motion's record,
+which the village always has in memory; the upper body's is the one 100 after.
+Each gesturing ghost runs its motion from when it heard of it (one already at it
+as it comes into sight goes on from the loop frame), two of the
+motion's frames in one of the game's, back to the record's loop frame at the end,
+or held there if it doesn't loop. It's blended in and out over 5 frames, and one
+gesture goes straight over to the next (Despair, 623, to getting up, 624 then 207).
+
+A ghost in its equipment takes the 21 joints as they are. A bare one is drawn
+from its pose's shared vertex buffer, so a gesturing one is lent the buffer of a
+walking or running pose nobody of its sex is in, up to four a sex, and keeps it
+until its gesture ends or somebody walks or runs in that pose
+(`rf_gesture_buffers`). With none left it stands. A PSP may still be drawing the
+last frame from a buffer, so one rests a frame before it holds another pose. A
+pose takes about 28,000 instructions.
+
+| Gesture         | Motion        | Gesture  | Motion |
+| --------------- | ------------- | -------- | ------ |
+| Wave            | 620           | Praise   | 627    |
+| Bow             | 621           | Taunt    | 628    |
+| Cheer           | 622           | Dance    | 630    |
+| Despair, and up | 623, 624, 207 | Shake Hd | 631    |
+| Frustrtd        | 625           | Nod Head | 632    |
+| Greet           | 640           | Call     | 633    |
+| Shrug           | 634           |          |        |
+
+Shrug is one of [ours](moving.md#new-gestures).
+
+The sounds aren't played for other hunters' gestures. `hunt party gestures`
+plays it with two games.
+
 ## Village hunters
 
 `online.villageHunters` (`ghosts`; START → Whetstone → Village hunters, on the
@@ -278,9 +346,11 @@ Where the equipment comes from:
 
 - The identity's equipment is kept in `rf_ghost_box.gear`, 72 bytes a peer: the
   weapon, then the five armor slots, 12 bytes each: present (1), kind, id
-  (u16) and the decorations. The kinds are 0 plate, 1 gauntlets, 2 waist, 3
-  leggings, 4 helmet, 5 a Blademaster's weapon and 6 a Gunner's. A weapon that is
-  present says the identity has come: every hunter has one.
+  (u16) and the decorations. The slots are legs, head, chest, arms and waist,
+  whose kinds are 0 to 4 in that order; a weapon's is 5 for a Blademaster's
+  and 6 for a Gunner's. A weapon that is
+  present says the identity has come: every hunter has one. A piece under a
+  [dyed](dyes.md) look has its dye in its first decoration's place.
 - A slot that is empty, or whose piece has no model on the disc, is drawn as
   the bare hunter's clothes: the hairstyle for a missing helmet, and the
   inner wear for the rest.
@@ -293,7 +363,8 @@ Where the equipment comes from:
   - from byte 8, a sex (male, female), 8 u16 file numbers: the hairstyle a
     hunter without a helmet has, the face, the skin's textures, and the
     clothes in place of a missing plate, gauntlets, waist and leggings;
-  - from byte 40, a kind (0 to 6), two words: how many pieces it has, and
+  - from byte 40, a kind of the table's own (0 plate, 1 gauntlets, 2 waist,
+    3 leggings, 4 helmet, then the weapons' 5 and 6), two words: how many pieces it has, and
     the offset of their files, four bytes a piece: for armor a u16 pair
     (male, female), for weapons a u16 and the weapon's type as a byte (the
     game's own number, 0 great sword to 10 bow);

@@ -364,6 +364,25 @@ test("a window our features keep in the middle stays there", () => {
   close(read(), middled([8, 224]), "kept");
 });
 
+/** Stands in for one of the printer's glyphs: a piece whose commands name a texture, which tells it from a fill. */
+function glyphPiece(
+  g: ReturnType<typeof game>,
+  n: number,
+  corners: [number, number][],
+  layer = 10,
+) {
+  const b = block(
+    g.cpu,
+    corners,
+    [0x12000002], // the block's own vertex type follows; the texture is what's looked for
+    BUFFER + 0x1000 + n * 0x40,
+    layer,
+    BUFFER + 0x4000 + n * 0x40,
+  );
+  b.link();
+  return () => b.read().map((p) => p[0]!);
+}
+
 /** A string queued on the printer's first layer at (x, y): "AB", 14-pixel glyphs. */
 function queue(g: ReturnType<typeof game>, x: number, y: number) {
   const list = 0x09270000;
@@ -385,7 +404,7 @@ test("a glyph goes with the window round its string, or by its string's own midd
   ]);
   queue(g, 360, 60);
   // Its second glyph alone sits left of its window's middle: it goes with the string.
-  const glyph = piece(g, 1, [
+  const glyph = glyphPiece(g, 1, [
     [367, 60],
     [374, 74],
   ]);
@@ -396,7 +415,7 @@ test("a glyph goes with the window round its string, or by its string's own midd
   );
   const h = on("32:9", 10);
   queue(h, 230, 120);
-  const across = piece(h, 0, [
+  const across = glyphPiece(h, 0, [
     [237, 120],
     [244, 134],
   ]);
@@ -410,7 +429,7 @@ test("text a pinned HUD call placed isn't moved again with a window", () => {
     [100, 200],
     [470, 270],
   ]); // a window round it, on the right
-  const glyph = piece(g, 1, [
+  const glyph = glyphPiece(g, 1, [
     [at[0]! + 1, at[1]!],
     [at[0]! + 8, at[1]! + 14],
   ]);
@@ -463,7 +482,7 @@ test("a screen of ours says which side its touching windows go to, until it goes
   close(across(), middled([100, 380]), "found");
   // Text in a window it placed goes with it.
   queue(g, 230, 60);
-  const glyph = piece(
+  const glyph = glyphPiece(
     g,
     3,
     [
@@ -679,4 +698,141 @@ test("two columns that fill the screen between them stay in the middle, however 
     [230, 250],
   ]);
   close(title(), middled([220, 470]), "with the screen");
+});
+
+test("marks drawn over a window's cells go back to the middle with it, 900 of them", () => {
+  // The smithy's Improve (EU): the box, the pips over its cells, then the window beside it.
+  const g = on("32:9", 10);
+  piece(g, 0, [
+    [234, 26],
+    [470, 256],
+  ]);
+  piece(g, 1, [
+    [264, 2],
+    [390, 20],
+  ]); // the box's pages, another window: the box is done
+  const xs = (n: number) => [246 + (n % 10) * 22, 249 + (n % 10) * 22];
+  const marks = Array.from({ length: 900 }, (_, n) => {
+    const y = 34 + (Math.floor(n / 10) % 10) * 20;
+    const [left, right] = xs(n) as [number, number];
+    const b = block(
+      g.cpu,
+      [
+        [left, y],
+        [right, y + 3],
+      ],
+      [],
+      BUFFER + 0x8000 + n * 0x40,
+      10,
+      BUFFER + 0x8020 + n * 0x40,
+    );
+    b.link();
+    return () => b.read().map((p) => p[0]!);
+  });
+  close(
+    marks[0]!(),
+    middled(xs(0)).map((x) => x + SLIDE),
+    "the box alone is on the right",
+  );
+  piece(g, 2, [
+    [8, 26],
+    [232, 102],
+  ]);
+  marks.forEach((read, n) => close(read(), middled(xs(n)), `mark ${n}`));
+});
+
+/** A 3 x 3 fill at (x, y), its block at `at` in the buffer and `pad` commands longer than the least. */
+function fillAt(g: ReturnType<typeof game>, at: number, x: number, y: number, pad: number) {
+  const b = block(
+    g.cpu,
+    [
+      [x, y],
+      [x + 3, y + 3],
+    ],
+    Array.from({ length: pad }, () => 0),
+    BUFFER + at,
+    10,
+    BUFFER + at + 0x20,
+  );
+  b.link();
+  return () => b.read().map((p) => p[0]!);
+}
+
+/** The smithy's Improve box on the right, done, then the window beside it, which centres both. */
+const box = (g: ReturnType<typeof game>) => {
+  const read = piece(g, 0, [
+    [234, 26],
+    [470, 256],
+  ]);
+  piece(g, 1, [
+    [264, 2],
+    [390, 20],
+  ]);
+  return read;
+};
+const besideBox = (g: ReturnType<typeof game>) =>
+  piece(g, 2, [
+    [8, 26],
+    [232, 102],
+  ]);
+
+/** Places for `n` blocks at uneven gaps: an entry holds two or three, so 700 fill the marks' share. */
+const uneven = (n: number) => {
+  let at = 0x8000;
+  return Array.from({ length: n }, (_, k) => (at += 0x40 + ((k * k) % 61) * 4));
+};
+
+test("four kinds of mark taking turns over the cells each go back with the window", () => {
+  const g = on("32:9", 10);
+  box(g);
+  const marks = Array.from({ length: 800 }, (_, n) => {
+    const x = 246 + (n % 10) * 22;
+    return { x, read: fillAt(g, 0x8000 + n * 0x60, x, 40 + (n % 9) * 20, (n % 4) * 2) };
+  });
+  besideBox(g);
+  marks.forEach(({ x, read }, n) => close(read(), middled([x, x + 3]), `mark ${n}`));
+});
+
+test("marks that fill their share of the table leave the windows' own pieces room", () => {
+  const g = on("32:9", 10);
+  const own = box(g);
+  const marks = uneven(700).map((at, n) => fillAt(g, at, 246 + (n % 10) * 22, 40, 0));
+  // A window that starts on the left and turns out to be centred: its first piece moves back.
+  const corner = piece(g, 3, [
+    [40, 262],
+    [56, 266],
+  ]);
+  close(
+    corner(),
+    middled([40, 56]).map((x) => x - SLIDE),
+    "alone, it's on the left",
+  );
+  piece(g, 4, [
+    [56, 262],
+    [440, 266],
+  ]);
+  close(corner(), middled([40, 56]), "the corner, once its window is in");
+  besideBox(g);
+  close(own(), middled([234, 470]), "the box");
+  close(marks[0]!(), middled([246, 249]), "a mark that got an entry");
+});
+
+test("a mark over a cell that has text queued on it goes with the window, not the text", () => {
+  const g = on("32:9", 10);
+  box(g);
+  queue(g, 250, 60);
+  const mark = fillAt(g, 0x8000, 252, 62, 0);
+  besideBox(g);
+  close(mark(), middled([252, 255]), "the mark");
+});
+
+test("blocks of state alone, with nothing drawn, take no room from the marks", () => {
+  const g = on("32:9", 10);
+  box(g);
+  for (const at of uneven(700)) {
+    block(g.cpu, [], [], BUFFER + at, 10, BUFFER + at + 0x20).link();
+  }
+  const mark = fillAt(g, 0x7000, 252, 62, 0);
+  besideBox(g);
+  close(mark(), middled([252, 255]), "a mark after them");
 });

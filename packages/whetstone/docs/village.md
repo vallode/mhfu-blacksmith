@@ -175,9 +175,18 @@ sees the save's change. Going by the record, a change made in the menu was
 never put into the members or said, so a hunter who swapped a hammer for a
 bow left on the quest with the bow's model and the hammer's moves.
 
-The game asks for the whole member list only as it joins (the lobby's and
+The game takes the whole member list only as it joins (the lobby's and
 the arcade's joins call EU 0x08899BB0), so a hunter who leaves the hall and
-comes back gets everyone's again. That list has their equipment as it is, not
+comes back gets everyone's again. Nothing is asked of the others: it's a copy
+of the members the network session knows by then (EU 0x09A1FE98, four of 0xC8
+bytes), about 3 seconds after joining. From then on only a hunter who joins
+later is added (EU 0x0889C914). With the connection stalled for those seconds,
+the session knew only the hunter themselves, and the hall looked empty until
+they left and came back, though the session had everyone once the connection
+was back. So the blob gives the game's add any member the session has had for
+60 frames that the list hasn't, while no request of the net manager's is under
+way (`+0x12C0`). `hunt party slow-join` stalls a joining hunter's connection to
+test it. That list has their equipment as it is, not
 as they joined: once a second each game sends the record in its own member
 again (EU 0x0889D6EC), which the blob keeps up to date. Seen with two EU
 consoles: old equipment written into the other's lists was put right within
@@ -231,6 +240,15 @@ hunter's member in the quest's list whose weapon or armour is of another kind
 than their model's takes the piece their model was loaded with. The quest has
 them in what they were last seen wearing. The new equipment is drawn back in
 the hall.
+
+The local hunter's member takes the save's equipment there. Their model is
+always the save's by then: the hall closes only once its rebuild queue is empty
+(EU 0x09A78600 to 0x09A78630). Nor does putting a change into the own record and
+members wait for the shared socket, as it did up to 2026.12.24.3; only the
+telling does. With no socket, a hunter who changed weapons in the hall left on
+the quest with the new weapon's model and the old one's moves, in their own game
+too: a Great Sword held as a Sword & Shield. `hunt party bad-link` takes one
+hunter's socket away, and has the host never hear another's change.
 
 Members are told apart by their MAC (the member's `+0`, the packet's
 sender) as well as the hunter ID, which two players share when they play
@@ -734,6 +752,14 @@ after saving in bed or finishing a quest and returning to town, with zero
     shadows and what goes black are left: their few dark steps or faint
     alpha would not survive 5 bits or a 1-bit alpha. An entry is written
     back to its nearest step, so it isn't darkened by the rounding.
+  - A graded texture's first pixel also moves to its palette's nearest
+    other colour (`unlike_day`), the Training School's pictures' too. PPSSPP
+    names what an HD texture pack replaces by a hash of the pixels, and most
+    packs' entries ignore the palette, so a pack's daytime art covered the
+    night. With one pixel changed the entry no longer matches, and the
+    night's own art shows, at the game's resolution; what the night keeps as
+    by day (fires, interiors) keeps the pack's. The change is the same every
+    time, so a pack can name the night's textures and replace them too.
   - The Gathering Hall is torchlit by day already, so its fog and lights
     stay. What goes dark is the daylight: the mountains past its doorways
     (`tex[1]`, static `mesh[0]`), the snow outside (`tex[20]`), the light
@@ -968,7 +994,7 @@ What it found (`lobby_task.ovl`, EU addresses; the same finder as
 
 ## Resting moves the village on
 
-`house.bedCycle` (off by default): resting in the House's bed rolls the
+`house.bedCycle` (on by default): resting in the House's bed rolls the
 village as clearing a quest does, so the Peddling Granny's stock, who is
 about in town and the farm's spots change without a gathering quest and its
 ticket

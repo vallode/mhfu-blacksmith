@@ -127,3 +127,51 @@ test("parseDay takes a saved day and refuses anything else", () => {
   for (const more of [{ day: 1 }, { peak: "1" }, { players: 3 }, { players: null }])
     assert.equal(parseDay(JSON.stringify({ ...day, ...more })), undefined);
 });
+
+test("who was on each kept day: today's at once, the days' before from their files", async () => {
+  const saved = (day: string, ...macs: string[]) =>
+    JSON.stringify({ day, peak: 1, players: Object.fromEntries(macs.map((m) => [m, {}])) });
+  const many = (n: number) => Array.from({ length: n }, (_, k) => `m${k}`);
+  const files: Record<string, string> = {
+    "2026-11-24": saved("2026-11-24", "a", "b"),
+    "2026-12-19": saved("2026-12-19", ...many(1000)),
+    "2026-12-20": saved("2026-12-20", ...many(1001)),
+    "2026-12-21": "{cut",
+    "2026-12-18": "", // unreadable (records.ts)
+  };
+  const { days, clock } = make(files);
+  days.login("c", "C");
+  assert.deepEqual(days.playersOf("2026-12-23"), ["c"]);
+  assert.equal(days.playersOf("2026-11-24"), undefined, "not before it's read");
+  const read: string[] = [];
+  await days.readPast(async (day) => (read.push(day), files[day]));
+  assert.deepEqual([read.length, read[0], read.at(-1)], [29, "2026-11-24", "2026-12-22"]);
+  assert.deepEqual(days.playersOf("2026-11-24"), ["a", "b"]);
+  assert.equal(days.playersOf("2026-12-19")!.length, 1000);
+  assert.equal(days.playersOf("2026-12-20"), undefined, "too many");
+  assert.equal(days.playersOf("2026-12-21"), undefined, "not a day's players");
+  assert.equal(days.playersOf("2026-12-18"), undefined, "unreadable");
+  assert.deepEqual(days.playersOf("2026-12-22"), [], "no file: nobody");
+  // The day turns with nobody on.
+  clock.now += 3_600_000;
+  assert.deepEqual(days.playersOf("2026-12-24"), []);
+  assert.deepEqual(days.playersOf("2026-12-23"), ["c"]);
+  for (let k = 0; k <= 1000; k++) days.login(`x${k}`, "");
+  assert.equal(days.playersOf("2026-12-24"), undefined, "too many today");
+});
+
+test("a day that ends while the files are read is kept whole", async () => {
+  const { days, clock } = make();
+  days.login("a", "A");
+  days.login("b", "B");
+  // Handed over just after midnight: the file is from a minute before.
+  const next = make();
+  next.days.takeOver(structuredClone(days.handOver()));
+  next.clock.now = clock.now + 3_600_000;
+  const old = JSON.stringify({ day: "2026-12-23", peak: 1, players: { a: {} } });
+  await next.days.readPast(async (day) => {
+    void next.days.today;
+    return day === "2026-12-23" ? old : undefined;
+  });
+  assert.deepEqual(next.days.playersOf("2026-12-23"), ["a", "b"]);
+});

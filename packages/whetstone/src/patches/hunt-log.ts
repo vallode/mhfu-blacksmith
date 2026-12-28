@@ -20,7 +20,6 @@ import type { GameData } from "../game/load.js";
 import { findTitleGlobals } from "./boot.js";
 import { findImports } from "./code-loader.js";
 import { findSaveCopies } from "./contract-fee.js";
-import { isFuComplete } from "./fucomplete.js";
 import type { HookCall } from "./game-hooks.js";
 import { codeSegment } from "./mips.js";
 import { whetstoneSaveFolder } from "./save-folder.js";
@@ -50,7 +49,7 @@ export function prepareHuntLog(
     if (stub === undefined) return "this EBOOT doesn't import the calls to write a file";
     externs[name] = stub;
   }
-  const folder = whetstoneSaveFolder(game.discId, isFuComplete(game.eboot)) ?? "";
+  const folder = whetstoneSaveFolder(game.discId, game.eboot) ?? "";
   return {
     externs,
     data: { rf_hunts_folder: Buffer.from(`${folder}\0`, "latin1") },

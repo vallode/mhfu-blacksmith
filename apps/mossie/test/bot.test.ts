@@ -174,6 +174,16 @@ describe("/monster, /item, /weapon", () => {
     ]);
   });
 
+  it("cuts a long name it quotes, as Discord refuses a long message", async () => {
+    const data = {
+      type: 1,
+      name: "item",
+      options: [{ name: "name", type: 3, value: "x".repeat(3000) }],
+    };
+    const reply = await call({ type: 2, id: "1", token: "t", data } as never);
+    assert.ok(((reply as { data: { content: string } }).data.content ?? "").length < 200);
+  });
+
   it("tells only the asker when nothing matches", async () => {
     const m = messageOf(await call(command("monster", "name", "zzzzqqq")));
     assert.equal(m.flags, 1 << 6);

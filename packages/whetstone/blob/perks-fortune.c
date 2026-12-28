@@ -32,7 +32,9 @@
  * - "Rare" is the rare-drop-pity rule: a list's least chance entry and any
  *   within 1.25x of it, and only while that least chance is 20 or less.
  *   A one-entry list, or one whose cheapest reward is commoner, is left
- *   alone.
+ *   alone. Account Items don't count: they're the Guild's, turned in for
+ *   Pokke Points, and on some bodies (Low Rank Daimyo Hermitaur's
+ *   Carapaceon Brains) they'd take the perk from the monster's own parts.
  *
  * - The quest's rewards: once a monster an owned Fortune covers has been
  *   slain or captured in the quest, the quest frame doubles the rare
@@ -60,6 +62,8 @@ extern const u8 rf_perks_fortune_cap_index[] __attribute__((weak)); /* the cap/b
 extern const u8 rf_perks_fortune_picker[];          /* the game's weighted picker */
 extern u8 *const rf_perks_fortune_quest[] __attribute__((weak)); /* the global holding the quest object */
 
+extern const u16 rf_perks_spoils_account[] __attribute__((weak)); /* the Account Items' IDs, then 0 */
+
 /* A list entry's chance at or below this can be rare; the rare ones are within 1.25x of the least. */
 #define FORTUNE_RARE_MAX 20
 /* The longest list the rewards' tables have. */
@@ -69,7 +73,6 @@ extern u8 *const rf_perks_fortune_quest[] __attribute__((weak)); /* the global h
 
 /* A carve spot record. */
 #define FORTUNE_SPOT_POINTER 0x10
-#define FORTUNE_SPOT_COUNT 0x12
 #define FORTUNE_SPOT_KIND 0x14
 #define FORTUNE_CARVE_SPOT 2
 #define FORTUNE_CARVE_POINTERS 1088
@@ -110,7 +113,7 @@ static int fortune_is_hoard(u32 p) {
 }
 /* Whether an owned Fortune perk covers `species` (its subspecies too). */
 static int fortune_covers(u32 species) {
-  for (u32 p = 1; p < PERKS; p++) {
+  for (u32 p = track_first(FORTUNE); p; p = track_next[p]) {
     if (!fortune_is_fortune(p) || !owned(p)) continue;
     const u8 *row = hunt_species[perks[p].gate[0].what];
     for (u32 k = 0; k < HUNT_SPECIES; k++) {
@@ -120,21 +123,30 @@ static int fortune_covers(u32 species) {
   return 0;
 }
 
+/* An Account Item: the Guild's, never the monster's rare part. */
+static int fortune_account(u32 item) {
+  const u16 *a = rf_perks_spoils_account;
+  if (!(u32)a) return 0;
+  while (*a && *a != item) a++;
+  return *a != 0;
+}
+
 /*
  * The list's rarest entries, their chances doubled in place: the least
- * chance and any within 1.25x of it, if that least is 20 or less.
+ * chance and any within 1.25x of it, if that least is 20 or less. An Account
+ * Item is neither the rarest nor doubled.
  */
 static void fortune_bias(u16 *table, u32 stride, fortune_bias_t *b) {
   u32 least = FORTUNE_LIST_END;
   b->n = 0;
   for (u32 e = 0; e < FORTUNE_MAX_LIST && table[e * stride] != FORTUNE_LIST_END; e++) {
     const u32 chance = table[e * stride];
-    if (chance && chance < least) least = chance;
+    if (chance && chance < least && !fortune_account(table[e * stride + 1])) least = chance;
   }
   if (least == FORTUNE_LIST_END || least > FORTUNE_RARE_MAX) return;
   for (u32 e = 0; e < FORTUNE_MAX_LIST && table[e * stride] != FORTUNE_LIST_END; e++) {
     const u32 chance = table[e * stride];
-    if (!chance || chance * 4 > least * 5) continue;
+    if (!chance || chance * 4 > least * 5 || fortune_account(table[e * stride + 1])) continue;
     b->at[b->n] = (u16)e;
     b->was[b->n] = (u16)chance;
     b->n++;
@@ -216,7 +228,7 @@ static u8 fortune_quest_on;
 
 /* Whether a monster an owned Fortune covers was slain or captured in the quest. */
 static int fortune_quest_hunted(u8 *quest) {
-  for (u32 p = 1; p < PERKS; p++) {
+  for (u32 p = track_first(FORTUNE); p; p = track_next[p]) {
     if (fortune_is_fortune(p) && owned(p) &&
         fortune_was_hunted(quest, hunt_species[perks[p].gate[0].what]))
       return 1;
@@ -281,7 +293,7 @@ static void fortune_rewards(u8 *arg) {
 static void fortune_hoard(u8 *arg) {
   u16 *list = fortune_main_list(arg);
   if (!list) return;
-  for (u32 p = 1; p < PERKS; p++) {
+  for (u32 p = track_first(HOARD); p; p = track_next[p]) {
     if (!fortune_is_hoard(p) || !owned(p)) continue;
     const u8 *row = hunt_species[perks[p].gate[0].what];
     if (!fortune_was_hunted(arg, row)) continue;
@@ -316,7 +328,7 @@ static int fortune_call(struct rf_menu *m) {
     if (quest && hunter) {
       u8 *spot = ((u8 * (*)(u8 *, u8 *)) rf_perks_fortune_find_spot)(quest, hunter);
       if (spot && *(const u16 *)(spot + FORTUNE_SPOT_KIND) == FORTUNE_CARVE_SPOT &&
-          *(const u16 *)(spot + FORTUNE_SPOT_COUNT)) {
+          *(const u16 *)(spot + CARVE_SPOT_COUNT)) {
         const u32 pointer = *(const u16 *)(spot + FORTUNE_SPOT_POINTER) & 0x7fff;
         const u8 species = pointer < FORTUNE_CARVE_POINTERS ? rf_perks_fortune_carve_species[pointer] : 0;
         u16 *list = fortune_carve_list(pointer);

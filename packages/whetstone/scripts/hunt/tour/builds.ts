@@ -1,31 +1,26 @@
 /**
  * The builds a tour is taken of, each in a folder named for its own source, so
- * a change is always built anew and the same source never twice.
+ * a change is always built anew and the same source never twice. Every checkout
+ * on the machine shares them, side by side: locks.ts keeps them apart.
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  utimesSync,
-  writeFileSync,
-} from "node:fs";
-import { homedir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync } from "node:fs";
 import path from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 import type { Base } from "../hunt.js";
+import { GAME } from "../layout.js";
+import { locked, tryLock } from "../locks.js";
 import { prepare } from "../prepare.js";
+import { TOURS } from "../room.js";
+import { BUILDS, keepBuild, prune } from "./keep.js";
 
-export const TOURS = path.join(homedir(), ".config/mhfu/tour");
 export const OWN = path.resolve(import.meta.dirname, "../../..");
+/** This checkout's name among the others: its folder's. */
+export const CHECKOUT = path.basename(path.resolve(OWN, "../.."));
+/** The lock in an output folder, held by the run that writes there. */
+const RUNNING = "running.lock";
 /** What a disc is made of, from a checkout's packages folder. */
 const SOURCES = ["whetstone/src", "mhfu-extract/src"];
-/** Builds kept, the last used first: each takes a disc's changes and its savestates. */
-const KEEP = 4;
 
 export interface Build {
   dir: string;
@@ -43,56 +38,52 @@ function keyOf(whetstone: string): string {
     const full = path.join(packages, file);
     if (existsSync(full)) hash.update(`${file}\0`).update(readFileSync(full));
   }
+  // The same source makes another disc of each game.
+  if (GAME !== "eu") hash.update(GAME);
   return hash.digest("hex").slice(0, 12);
-}
-
-function prune(): void {
-  const builds = readdirSync(TOURS)
-    .filter((name) => /^[0-9a-f]{12}$/.test(name))
-    .map((name) => ({
-      dir: path.join(TOURS, name),
-      used: statSync(path.join(TOURS, name)).mtimeMs,
-    }))
-    .sort((a, b) => b.used - a.used);
-  for (const { dir } of builds.slice(KEEP)) rmSync(dir, { recursive: true, force: true });
 }
 
 /** The build of the checkout whose packages/whetstone this is, made if need be. */
 export async function buildOf(whetstone: string): Promise<Build> {
-  const dir = path.join(TOURS, keyOf(whetstone));
+  const dir = path.join(BUILDS, keyOf(whetstone));
+  await keepBuild(dir);
   mkdirSync(dir, { recursive: true });
   utimesSync(dir, new Date(), new Date());
   prune();
   return { dir, base: await prepare(dir, whetstone) };
 }
 
+/** The build of a commit, from the one checkout kept for that. */
+export async function buildAt(ref: string): Promise<Build> {
+  return locked(
+    path.join(BUILDS, "checkout.lock"),
+    'Waiting: another hunt is building its "before".',
+    () => buildOf(checkoutOf(ref)),
+  );
+}
+
+/** Runs `work` while no other run takes pictures of the build: they're kept in its folder. */
+export function withPictures<T>({ dir }: Build, work: () => Promise<T>): Promise<T> {
+  return locked(
+    path.join(dir, "pictures.lock"),
+    "Waiting: another hunt is taking pictures of the same build.",
+    work,
+  );
+}
+
 /**
- * Waits until no other `hunt` on this machine takes pictures: they'd move the
- * one checkout and write the same builds. Held until this process ends.
+ * A folder for what a run leaves, emptied, in this checkout's own part of
+ * TOURS: `name`, or `name-2` while another run of this checkout is in that.
  */
-export async function takeTurn(): Promise<void> {
-  const lock = path.join(TOURS, "lock");
-  mkdirSync(TOURS, { recursive: true });
-  for (let told = false; ; await sleep(1000)) {
-    try {
-      writeFileSync(lock, `${process.pid}`, { flag: "wx" });
-      break;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    }
-    let holder = 0;
-    try {
-      holder = Number(readFileSync(lock, "utf8"));
-      if (holder) process.kill(holder, 0);
-    } catch {
-      // Let go of meanwhile, or by a process that was killed.
-      rmSync(lock, { force: true });
-      continue;
-    }
-    if (!told) console.log(`Waiting for another hunt's pictures (process ${holder}).`);
-    told = true;
+export function outputFolder(kind: string, name: string, home = TOURS): string {
+  for (let k = 1; ; k++) {
+    const dir = path.join(home, kind, CHECKOUT, k > 1 ? `${name}-${k}` : name);
+    // For as long as this process runs.
+    if (!tryLock(path.join(dir, RUNNING))) continue;
+    for (const old of readdirSync(dir))
+      if (old !== RUNNING) rmSync(path.join(dir, old), { recursive: true, force: true });
+    return dir;
   }
-  process.once("exit", () => rmSync(lock, { force: true }));
 }
 
 /** The commit this branch left main at. */
@@ -104,9 +95,9 @@ export function branchPoint(): string {
  * A checkout of `ref` to build "before" from, its packages installed: one
  * worktree, moved from commit to commit. Gives its packages/whetstone.
  */
-export function checkoutOf(ref: string): string {
+function checkoutOf(ref: string): string {
   const commit = git(OWN, "rev-parse", "--verify", `${ref}^{commit}`);
-  const checkout = path.join(TOURS, "checkout");
+  const checkout = path.join(BUILDS, "checkout");
   const whetstone = path.join(checkout, "packages/whetstone");
   if (existsSync(path.join(checkout, ".git"))) {
     if (git(checkout, "rev-parse", "HEAD") === commit) return whetstone;

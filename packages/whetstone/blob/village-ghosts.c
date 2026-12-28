@@ -49,6 +49,8 @@
 /* @fpu */
 #include "beacon.h"
 #include "ghost-gear.h"
+#include "ghost-gesture.h"
+#include "away.h"
 #include "net.h"
 
 /* Found per disc. */
@@ -81,9 +83,10 @@ extern u8 *const rf_ghost_town[];          /* the global holding the town object
 extern const u8 rf_ghost_solid[];          /* the disc's Village hunters, + 1: 1 ghosts, 2 normal */
 extern const u8 rf_ghost_print[];      /* print(hud, x, y, string): queues a UTF-16 string; the name tags' calls */
 extern const u8 rf_ghost_project[];    /* project(camera, float out[4], const float in[4]): a world point to the screen */
+extern const u8 rf_village_menu_id[] __attribute__((weak)); /* menu.c's: where the village menu's last row's label ID is */
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
-/* hunter-marks.c's (weak: online.marks off): a copy's tag, its name at (x, y), gets its mark. */
-__attribute__((weak)) void rf_marks_tag(u32 layer, const u8 *mac, s32 x, s32 y);
+/* hunter-marks.c's (weak: online.marks off): a copy's tag, its name at (x, y) in glyphs glyph_w wide, gets its mark. */
+__attribute__((weak)) void rf_marks_tag(u32 layer, const u8 *mac, s32 x, s32 y, u32 glyph_w);
 /* link.c's. */
 void rf_link_init(void);
 void rf_link_frame(void);
@@ -94,8 +97,6 @@ void rf_release_frame(void);
 void rf_release_off(void);
 void rf_release_packet(const u8 *in, u32 size);
 
-#define VILLAGE 0x6af14 /* the players table's flags word: 1 in the village */
-#define TOWN_FREE 0
 #define TOWN_START 12
 #define SAVE_RUNNING_SAVEDATA 0x970
 #define SAVE_RUNNING_MSG 0x971
@@ -221,6 +222,8 @@ struct rf_ghost_box {
   u32 worn;                     /* last frame: copies drawn in their equipment (+0x1ECC) */
   struct rf_gear_stats cache;   /* the equipment's cache (ghost-gear.h) */
   u32 cache_cap;                /* a debugger's: the cache takes this many bytes at most; 1 for none */
+  u8 gesture;                   /* the local hunter's, with its turn (ghost-gesture.h), 0 for none */
+  u8 gestures[PEERS];           /* each peer's (+0x1EED) */
 };
 _Static_assert(sizeof(struct rf_ghost_peer) == 0x20, "peer");
 _Static_assert(sizeof(struct rf_ghost_self) == 0x20, "self");
@@ -260,6 +263,7 @@ struct news {
   u32 seq, quiet;
 };
 static struct news news[PEERS];
+u8 rf_ghost_away[PEERS]; /* each peer's player is away (away.h). Not static for the tests. */
 /* Frames each peer still counts as online for, seen or not. */
 static u16 live[PEERS];
 
@@ -369,14 +373,24 @@ typedef s32 (*handler_fn)(s32);
  */
 #define IN_VILLAGE 1 /* a state's flags */
 #define FEMALE 2
+#define GESTURE_SHIFT 2 /* the rest of the flags: its gesture (ghost-gesture.h). A disc from before gestures ignores it. */
+_Static_assert(RF_GESTURE_TURN << GESTURE_SHIFT == 0x80, "a gesture and its turn fit the flags");
 struct state {
   u32 magic; /* 'GHS2' */
   u16 seq;
   u8 flags, stage, move;
-  s8 dx, dz;  /* the heading, x 127 */
+  s8 dx, dz;  /* the heading, x 127, or x HEADING_AWAY */
   u8 speed;   /* units a frame, x 16 */
   float x, y, z;
 };
+/*
+ * The heading's length while the sender's player is away (away.h), and the
+ * least that isn't: only its direction is drawn, so a disc from before this
+ * shows an away hunter as ever, and a gesture that goes on until a press
+ * (Wave, Despair, Dance ...) is still sent.
+ */
+#define HEADING_AWAY 64
+#define HEADING_HERE 96
 struct identity {
   u32 magic;            /* 'GHI2' */
   u16 name[NAME_WORDS]; /* the sender's hunter name */
@@ -416,7 +430,7 @@ static u32 after_hall; /* frames left for the game's net to go down after the ha
 static u32 town_now;
 /* Left on a quest (game_task's loader call), until back in the village with none taken: the net stays down. */
 static u32 departed;
-/* The scan listed GROUP: someone's in it, so the join is NETCONF_JOIN. */
+/* The scan listed GROUP, so the join is NETCONF_JOIN. It says nothing of who's in it: Whetstone's server lists it empty too. */
 static u32 group_listed;
 /* This try's join is NETCONF_JOIN; should it fail (the group gone meanwhile), the next try connects. */
 static u32 joining;
@@ -467,7 +481,7 @@ static u32 lobby_place(u32 stage) {
 static u32 in_village(u8 *table) {
   const u8 *state = *rf_net_state;
   if (!*rf_ghost_queue || !state || NET_ONLINE(state)) return 0; /* online, the hall's are real */
-  return *(u32 *)(table + VILLAGE) == 1;
+  return *(u32 *)(table + SAVE_PLAYERS) == 1;
 }
 
 /* The queue's head is free: nothing is being spawned or despawned. */
@@ -518,6 +532,8 @@ static void hold(u8 *g, u32 kind, const float *at) {
   target[2] = at[2];
 }
 
+static u32 gesture_turn; /* RF_GESTURE_TURN or 0: the last gesture's */
+
 /* The local hunter's state, into rf_ghost_self. */
 static void publish(u8 *table, u32 village) {
   struct rf_ghost_self *self = &rf_ghost_box.self;
@@ -525,6 +541,9 @@ static void publish(u8 *table, u32 village) {
   u8 *h = village ? unit(own) : 0;
   if (h && !lobby_place(*(const u16 *)(h + UNIT_AREA) & 0xff)) h = 0; /* a quest's: not shared */
   self->in_village = h != 0;
+  const u32 gesture = h ? rf_gesture_of(h) : 0;
+  if (gesture && !rf_ghost_box.gesture) gesture_turn ^= RF_GESTURE_TURN;
+  rf_ghost_box.gesture = gesture ? (u8)(gesture | gesture_turn) : 0;
   if (h) {
     self->stage = (u8)*(const u16 *)(h + UNIT_AREA);
     const float *at = (const float *)(h + UNIT_POSITION);
@@ -539,7 +558,9 @@ static void publish(u8 *table, u32 village) {
     last_x = at[0];
     last_z = at[2];
     self->sex = record(table, own)[SEX];
-    self->move = h[UNIT_ACTION] == ACT_WALK ? MOVE_WALK : h[UNIT_ACTION] == ACT_RUN ? MOVE_RUN : MOVE_IDLE;
+    /* In another group the action's ID says something else: Wave is 2 among the gestures. */
+    const u32 action = h[UNIT_ACTION_GROUP] ? 0 : h[UNIT_ACTION];
+    self->move = action == ACT_WALK ? MOVE_WALK : action == ACT_RUN ? MOVE_RUN : MOVE_IDLE;
     self->x = at[0];
     self->y = at[1];
     self->z = at[2];
@@ -676,6 +697,10 @@ static void heard(const u8 *mac, const struct state *p) {
   peer->dx = p->dx * (1.0f / 127.0f);
   peer->dz = p->dz * (1.0f / 127.0f);
   peer->speed = p->speed * (1.0f / 16.0f);
+  const u32 gesture = p->flags >> GESTURE_SHIFT;
+  const s32 length2 = p->dx * p->dx + p->dz * p->dz;
+  rf_ghost_away[slot] = length2 && length2 < HEADING_HERE * HEADING_HERE; /* none at all is the server's load test's */
+  rf_ghost_box.gestures[slot] = RF_GESTURE_ID(gesture) && RF_GESTURE_ID(gesture) <= RF_GESTURES ? (u8)gesture : 0;
 }
 
 /* A peer's identity: its name and equipment, if it holds a slot (if not, the next one comes soon). */
@@ -692,9 +717,9 @@ static void post(const void *packet, u32 bytes) {
   rf_net_send(socket, hub, NET_PORT_GHOSTS, packet, bytes);
 }
 
-/* A heading (-1 to 1) or a speed, as the state carries it. */
-static s8 heading_byte(float v) {
-  v *= 127.0f;
+/* A heading (-1 to 1) `length` long, or a speed, as the state carries it. */
+static s8 heading_byte(float v, float length) {
+  v *= length;
   v += v < 0 ? -0.5f : 0.5f;
   return (s8)(v > 127.0f ? 127.0f : v < -127.0f ? -127.0f : v);
 }
@@ -703,17 +728,21 @@ static u8 speed_byte(float v) {
   return (u8)(v > 255.0f ? 255.0f : v < 0.0f ? 0.0f : v);
 }
 
+static u32 own_away(void) { return rf_away_now && rf_away_now(); }
+
 /* The local hunter's self, to the hub; `here` 0 says it's gone. */
 static void send(u32 here) {
   const struct rf_ghost_self *self = &rf_ghost_box.self;
   struct state out;
   out.magic = STATE_MAGIC;
   out.seq = (u16)self->seq;
-  out.flags = (here && self->in_village ? IN_VILLAGE : 0) | (self->sex ? FEMALE : 0);
+  out.flags = (here && self->in_village ? IN_VILLAGE : 0) | (self->sex ? FEMALE : 0) |
+              (here ? rf_ghost_box.gesture << GESTURE_SHIFT : 0);
   out.stage = self->stage;
   out.move = here ? self->move : MOVE_GONE;
-  out.dx = heading_byte(self->dx);
-  out.dz = heading_byte(self->dz);
+  const float length = own_away() ? HEADING_AWAY : 127;
+  out.dx = heading_byte(self->dx, length);
+  out.dz = heading_byte(self->dz, length);
   out.speed = speed_byte(self->speed);
   out.x = self->x;
   out.y = self->y;
@@ -749,6 +778,28 @@ static void tell(void) {
 }
 
 /*
+ * How many hunters are in the Gathering Halls, for the row's help, or -1 till
+ * the server says: a PING as Online comes on and every HALLS_EVERY frames,
+ * whose PINGS has it. The state's port, so the answer comes with the peers'.
+ */
+#define HALLS_EVERY 150 /* 5 s */
+static s32 in_halls = -1;
+static u32 halls_frames;
+static void ask_halls(void) {
+  static u32 out[(RF_LINK_HEADER + 8) / 4];
+  if (halls_frames++ % HALLS_EVERY) return;
+  rf_link_header((u8 *)out, RF_PING);
+  out[3] = RF_PING_NONE; /* times nothing: no stamp, no round trip */
+  rf_ghost_to_beacon(out, sizeof out);
+}
+static void heard_halls(const u8 *in, u32 size) {
+  if (size < RF_LINK_HEADER + 8 || *(const u32 *)in != RF_LINK_MAGIC || in[4] != RF_PINGS) return;
+  /* A server from before the count sends 0 for the 1 that says it's there. */
+  const u8 *body = in + RF_LINK_HEADER;
+  in_halls = body[5] == 1 ? body[6] | body[7] << 8 : -1;
+}
+
+/*
  * A state every other frame while the hunter moves, and twice a second
  * while it stands (or when it stops or starts): 63 peers' are then about 32
  * a frame at most, read until there are none. Anything but a whole state or
@@ -762,9 +813,11 @@ static void talk(void) {
   }
   rf_link_frame();
   rf_release_frame();
+  ask_halls();
   const struct rf_ghost_self *self = &rf_ghost_box.self;
   u32 moving = self->move != MOVE_IDLE || self->speed >= IDLE_BELOW;
-  u32 state = self->move | self->stage << 8 | self->in_village << 16;
+  u32 state = self->move | self->stage << 8 | self->in_village << 16 | own_away() << 17 |
+              (u32)rf_ghost_box.gesture << 24;
   if (++since >= (moving ? SEND_EVERY : IDLE_EVERY) || state != last_state) {
     send(1);
     since = 0;
@@ -785,6 +838,7 @@ static void talk(void) {
     if (same_mac(mac, beacon)) {
       rf_link_packet((const u8 *)inbox, (u32)length);
       rf_release_packet((const u8 *)inbox, (u32)length);
+      heard_halls((const u8 *)inbox, (u32)length);
       continue;
     }
     if (frozen || same_mac(mac, own_mac)) continue;
@@ -846,8 +900,11 @@ static u32 beacon_listed(void) {
  * join's dialog: NETCONF_CONNECT looks for the group first (on a PSP, and in
  * PPSSPP since late 2026, 3.5 s to 4 s); a group the blob's scan listed takes
  * NETCONF_JOIN instead (the dialog's own scan, 1 s, and the join, 0.5 s; in
- * older PPSSPPs near instant, against CONNECT's 1 s). An unlisted group keeps
- * CONNECT, which makes it: NETCONF_JOIN waits for a group that's there.
+ * older PPSSPPs near instant, against CONNECT's 1 s). NETCONF_JOIN waits until
+ * the group is listed, for good if it never is, so Whetstone's server lists
+ * GROUP with nobody in it too, and the join makes it. CONNECT, which makes it
+ * as well, is left for one not listed (an older server, a scan past its room)
+ * and for the try after a NETCONF_JOIN that failed.
  */
 static void connecting(struct rf_menu *m) {
   u8 *params = (u8 *)m->args[0];
@@ -901,6 +958,10 @@ static void go_down(u32 why) {
 
 /* The net goes down by itself: REFUSED waits for the player, FAILED tries again later. */
 static void give_up(u32 why) {
+  if (!rf_ghost_box.want) {
+    go_down(FINE); /* turned off meanwhile: nothing to try again */
+    return;
+  }
   go_down(why);
   if (why == BAD_SERVER) {
     rf_ghost_box.want = 0; /* set again while it goes down, it comes up again once down */
@@ -917,11 +978,10 @@ static void retry_now(void) {
   retry_after = RETRY_FIRST;
 }
 
-/* Back up again at once, connecting: the group went between the scan and the join. */
+/* Back up again at once, connecting (if it's still on): the group went between the scan and the join. */
 static void reconnect(void) {
   go_down(FINE);
   connect_next = 1;
-  rf_ghost_box.want = 1;
 }
 
 static void join_over(u32 then) {
@@ -1014,7 +1074,7 @@ static void shut_dialog(void) {
 
 /* Whether join's dialog may start: in the village (not on a quest, nor in the school) with no quest taken, not at a bed/menu (START aside) or saving. */
 static u32 may_join(u8 *table) {
-  if (*(u32 *)(table + VILLAGE) != 1) return 0;
+  if (*(u32 *)(table + SAVE_PLAYERS) != 1) return 0;
   const u8 *town = *rf_ghost_town;
   if (town && (town[TOWN_QUEST_TAKEN] || (*(const u32 *)town != TOWN_FREE && *(const u32 *)town != TOWN_START)))
     return 0;
@@ -1105,6 +1165,8 @@ static void network(u32 town) {
       answered_now = 0;
       silent_frames = 0;
       told_since = TELL_EVERY; /* the identity goes with the first state */
+      in_halls = -1;
+      halls_frames = 0;
     } else if (joining && r == TICK_FAILED) {
       reconnect(); /* the net code shut the dialog: it fails only once it's shut */
     } else if (joining && net_frames > JOIN_WAIT) {
@@ -1156,35 +1218,43 @@ static void network(u32 town) {
  * server; with help saying what to do.
  */
 static const char *values[] = {"OFF", "ON"};
-static const char help_off[] = "Other Whetstone hunters\nrun around the village.\nNeeds PPSSPP's ad hoc\nserver adhoc.vallode.com.\nFind hunters on Discord:\nwhetstone.vallode.com/link";
-static const char help_bad[] = "PPSSPP's ad hoc server\nisn't Whetstone's. Close\nthe game, then in PPSSPP's\nNetworking settings set it\nto adhoc.vallode.com and\npacket relay to Yes.";
-static const char help_wait[] = "Joins in the village, with\nno quest taken.";
-static const char help_quest[] = "Off during a quest, so\nPPSSPP can fast-forward.\nJoins again back in the\nvillage.";
-static const char help_failed[] = "Couldn't connect; retrying\nby itself. In PPSSPP, turn\nnetworking on and set the\nserver: adhoc.vallode.com.\nWith the game closed, set\npacket relay to Yes.";
-static const char help_relay[] = "No answer by relay. Close\nthe game, then in PPSSPP's\nNetworking settings set\nserver-provided packet\nrelay to Yes. If it is,\nport 27313 is blocked.";
-/* While it's on: the others online, and those where the local hunter is. */
-static char help_on[] = "Others online: 00\nHere with you: 00\n\nHunters in the school or\non a quest are hidden.";
-#define ONLINE_AT 15 /* the counts' places in help_on */
-#define HERE_AT 33
-static void put_count(char *to, u32 n) {
-  to[0] = n < 10 ? (char)('0' + n) : (char)('0' + n / 10);
-  to[1] = n < 10 ? ' ' : (char)('0' + n % 10);
+#define HELP_OFF "Other Whetstone hunters\nrun around the village.\nNeeds PPSSPP's ad hoc\nserver adhoc.vallode.com.\nFind hunters on Discord:\nwhetstone.vallode.com/link"
+static const char *const help_off = HELP_OFF;
+static const char *const help_bad = "PPSSPP's ad hoc server\nisn't Whetstone's. Close\nthe game. In PPSSPP's (or\nthe game's) Networking set\nadhoc.vallode.com and\npacket relay to Yes.";
+static const char *const help_wait = "Joins in the village, with\nno quest taken.";
+static const char *const help_quest = "Off during a quest, so\nPPSSPP can fast-forward.\nJoins again back in the\nvillage.";
+static const char *const help_failed = "Couldn't connect; retrying\nby itself. With the game\nclosed, set in PPSSPP's or\nthe game's Networking: on,\nadhoc.vallode.com and\npacket relay Yes.";
+static const char *const help_relay = "No answer by relay. Close\nthe game. In PPSSPP's (or\nthe game's) Networking set\nserver-provided packet\nrelay to Yes. If it is,\nport 27313 is blocked.";
+/* While it's on: the others heard in the village, and everyone in the halls if the server says. */
+static char help_on[192];
+static char *copy_str(char *p, const char *s) {
+  while (*s) *p++ = *s++;
+  return p;
+}
+static char *copy_num(char *p, u32 n) {
+  if (n > 999) n = 999;
+  if (n >= 100) *p++ = (char)('0' + n / 100);
+  if (n >= 10) *p++ = (char)('0' + n / 10 % 10);
+  *p++ = (char)('0' + n % 10);
+  return p;
 }
 static void count_help(void) {
-  u32 online = 0, with = 0;
-  for (u32 k = 0; k < PEERS; k++) {
-    const struct rf_ghost_peer *peer = &rf_ghost_box.peers[k];
-    if (!live[k]) continue;
-    online++;
-    if (peer->active && peer->stage == my_stage) with++;
+  u32 village = 0;
+  for (u32 k = 0; k < PEERS; k++) village += live[k] != 0;
+  char *p = copy_str(help_on, "In the village: ");
+  p = copy_num(p, village);
+  if (in_halls >= 0) {
+    p = copy_str(p, "\nIn the halls: ");
+    p = copy_num(p, (u32)in_halls);
   }
-  put_count(help_on + ONLINE_AT, online);
-  put_count(help_on + HERE_AT, with);
+  p = copy_str(p, "\n\nHunters in the school or\non a quest are hidden.");
+  *p = 0;
 }
-/* ppsspp-setup.c's: PPSSPP's settings, which it offers to write. */
+/* ppsspp-setup.c's: PPSSPP's settings, which it writes. */
 u32 rf_setup_no_network(void);
 const char *rf_setup_offer(void);
 void rf_setup_again(void);
+void rf_setup_village(void);
 void rf_setup_init(void);
 static u32 get_on(void);
 static void set_on(u32 choice) {
@@ -1194,7 +1264,7 @@ static void set_on(u32 choice) {
 }
 static struct rf_setting setting = {
     "Online",
-    help_off,
+    HELP_OFF,
     (const char *const *)values,
     2,
     get_on,
@@ -1385,6 +1455,7 @@ struct look {
 };
 static struct look looks[SEXES];
 static u32 calls[SEXES][(MAX_STRIPS + MAX_LOD_STRIPS) * 2 + 2];
+_Static_assert(SEXES * POSES == RF_BUFFERS, "a buffer a pose of each sex");
 static u8 buffers[SEXES][POSES][MAX_VERTS * VERTEX_BYTES] __attribute__((aligned(16)));
 static u32 looks_made;
 RF_TOWN_END
@@ -1399,6 +1470,7 @@ static u32 own_slot;
 struct shown {
   float x, y, z, hx, hz;
   u8 known;
+  u8 tag_w; /* its tag's glyphs' width, 0 before its first */
 };
 static struct shown shown[PEERS];
 
@@ -1494,12 +1566,11 @@ static float (*joints_of(const struct pose *pose))[12] {
 }
 
 /*
- * A pose's skinning matrices: each joint's inverse bind, then its pose (row
+ * The skinning matrices of the joints `W`: each joint's inverse bind, then its pose (row
  * vectors). The templates are the local hunter's sex; the two sexes'
  * skeletons are the same to 2 units (the arms), so either mesh takes them.
  */
-static void skinning(const struct mesh *m, const struct pose *pose, float S[JOINTS][12]) {
-  float(*W)[12] = joints_of(pose);
+static void skinning(const struct mesh *m, const float (*W)[12], float S[JOINTS][12]) {
   const float *inv = (const float *)(rf_ghost_meshes + m->inv);
   for (u32 j = 0; j < JOINTS; j++) {
     const float *a = inv + j * 16;
@@ -1534,9 +1605,9 @@ static s16 to_s16(float v) {
  * A mesh's first `nv` vertices in a pose, into a vertex buffer. Most vertices
  * follow one joint; every joint is one the skeleton has (make_looks saw to it).
  */
-static void skin(const struct mesh *m, const struct pose *pose, u32 nv, u8 *vb) {
+static void skin(const struct mesh *m, const float (*W)[12], u32 nv, u8 *vb) {
   float S[JOINTS][12];
-  skinning(m, pose, S);
+  skinning(m, W, S);
   const u8 *rec = rf_ghost_meshes + m->verts;
   u8 *o = vb;
   for (u32 i = 0; i < nv; i++, rec += RECORD_BYTES, o += VERTEX_BYTES) {
@@ -1587,14 +1658,63 @@ static u32 pose_of(u32 k) {
   return (move == MOVE_WALK ? 1 : 3) + (k & 1);
 }
 
+/*
+ * A peer's gesture as it's drawn: the motion runs here, from when the gesture
+ * was heard, so nothing but which one it is is sent. It's blended in from what
+ * the peer did before, and out again, over FADE frames, as the game's own is
+ * over about as many. One gesture after another (Despair, then getting up)
+ * goes straight over.
+ */
+#define FADE 5
+#define FRAME_STEP 2 /* the motion's frames in one of the game's */
+struct acting {
+  struct rf_gesture_run run;
+  u16 frame;
+  u8 gesture, weight; /* 0 to FADE */
+  u8 heard;           /* what was heard last, with its turn: the same gesture in another starts over */
+  u8 pose;            /* what it was in before, to blend from */
+};
+static struct acting acting[PEERS];
+
+static void act(u32 k) {
+  struct acting *a = &acting[k];
+  const u32 now = rf_ghost_box.gestures[k];
+  if (now && now != a->heard) {
+    u8 *own = unit(own_slot);
+    a->gesture = 0;
+    if (own && rf_gesture_find(own, RF_GESTURE_ID(now), &a->run)) {
+      a->gesture = (u8)RF_GESTURE_ID(now);
+      a->frame = a->run.from;
+      if (!shown[k].known && a->run.loop != RF_GESTURE_ONCE) {
+        /* It was at it before it was seen here: on with it, not from its start. */
+        a->frame = a->run.loop;
+        a->weight = FADE - 1;
+      }
+    }
+  } else if (a->gesture) {
+    a->frame += FRAME_STEP;
+    if (a->frame > a->run.end) a->frame = a->run.loop == RF_GESTURE_ONCE ? a->run.end : a->run.loop;
+  }
+  a->heard = (u8)now;
+  if (!now) a->pose = (u8)pose_of(k);
+  if (now && a->gesture) {
+    if (a->weight < FADE) a->weight++;
+  } else if (!a->weight || !--a->weight) {
+    a->gesture = 0;
+    a->weight = 0;
+  }
+}
+
 /* Each peer here, eased towards where it is by now: on its way since its last packet. */
 static void ease(void) {
   for (u32 k = 0; k < PEERS; k++) {
     struct shown *s = &shown[k];
     if (!here(k)) {
       s->known = 0;
+      acting[k].gesture = acting[k].weight = acting[k].heard = acting[k].pose = 0;
       continue;
     }
+    act(k);
     const struct rf_ghost_peer *peer = &rf_ghost_box.peers[k];
     float on = peer->speed * (float)(news[k].quiet < AHEAD_FRAMES ? news[k].quiet : AHEAD_FRAMES);
     float x = peer->x + peer->dx * on, z = peer->z + peer->dz * on;
@@ -1621,9 +1741,21 @@ struct copy {
   float t[3], ahead;
   u8 peer, sex, pose, far;
   u8 worn; /* drawn in its equipment: its place in `sets`, from 1 */
+  u8 buffer; /* bare: the vertex buffer it's drawn from, its pose's or one lent (rf_gesture_buffers) */
   u16 apart; /* how far it is from the local hunter */
 };
 static struct copy copies[PEERS];
+
+/* The joints copy `c` is drawn in: its pose's, or its gesture's, which go in `room`. */
+static const float (*posed(const struct copy *c, float (*room)[12]))[12] {
+  const struct acting *a = &acting[c->peer];
+  /* In from what it did before, out to what it does now. */
+  const float(*base)[12] = (const float(*)[12])joints_of(&poses[a->heard ? a->pose : c->pose]);
+  u8 *own = unit(own_slot);
+  if (!a->weight || !own) return base;
+  if (!rf_gesture_pose(own, a->gesture, (float)a->frame, (float)a->weight * (1.0f / FADE), base, room)) return base;
+  return (const float(*)[12])room;
+}
 /*
  * The copies nearest the local hunter wear their players' equipment (ghost-gear.c) when its
  * pieces are in the cache; a set is about 4,300 indices, a little more than
@@ -1702,7 +1834,7 @@ static u32 *lights_out(u32 *o, const struct copy *c) {
 static u32 *copy_out(u32 *o, const struct copy *c, const float *V) {
   o = world_out(o, c, V, FROM_S16);
   const struct look *look = &looks[c->sex];
-  *o++ = cmd(0x01, (u32)buffers[c->sex][c->pose]);          /* VADDR */
+  *o++ = cmd(0x01, (u32)buffers[c->sex][c->buffer]);        /* VADDR */
   *o++ = cmd(0x0a, (u32)(c->far ? look->far : look->full)); /* CALL */
   return o;
 }
@@ -1823,8 +1955,30 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
     if (indices + cost > budget) break;
     indices += cost;
     fars += c->far;
-    used |= 1u << (c->sex * POSES + c->pose);
-    if (!c->far) whole |= 1u << (c->sex * POSES + c->pose);
+  }
+  struct rf_buffer_ask asks[PEERS];
+  u32 bare = 0;
+  for (u32 i = 0; i < drawn; i++) {
+    const struct copy *c = &copies[order[i]];
+    if (c->worn) continue;
+    struct rf_buffer_ask *a = &asks[bare++];
+    a->who = c->peer;
+    a->idle = (u8)(c->sex * POSES);
+    a->pose = c->pose;
+    a->own = acting[c->peer].weight != 0;
+  }
+  rf_gesture_buffers(asks, bare, POSES);
+  const struct copy *lent_to[SEXES * POSES]; /* the copy whose gesture a buffer takes, or 0 */
+  for (u32 b = 0; b < SEXES * POSES; b++) lent_to[b] = 0;
+  bare = 0;
+  for (u32 i = 0; i < drawn; i++) {
+    struct copy *c = &copies[order[i]];
+    if (c->worn) continue;
+    c->buffer = asks[bare++].buffer;
+    const u32 b = c->sex * POSES + c->buffer;
+    if (acting[c->peer].weight && c->buffer) lent_to[b] = c;
+    used |= 1u << b;
+    if (!c->far) whole |= 1u << b;
   }
   rf_ghost_box.worn = worn;
   rf_ghost_box.seen = seen;
@@ -1846,11 +2000,14 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
    * later) and skinning then cost PPSSPP a third of its frames with 63
    * copies, and a second set of buffers doesn't fit the blob's room.
    */
+  float room_for[JOINTS][12]; /* a gesture's joints */
   for (u32 b = 0; b < SEXES * POSES; b++) {
     if (!(used & 1u << b)) continue;
     const struct look *l = &looks[b / POSES];
     u32 nv = whole & 1u << b ? l->mesh->nv : l->far_verts;
-    skin(l->mesh, &poses[b % POSES], nv, buffers[b / POSES][b % POSES]);
+    const float(*W)[12] = lent_to[b] ? posed(lent_to[b], room_for)
+                                       : (const float(*)[12])joints_of(&poses[b % POSES]);
+    skin(l->mesh, W, nv, buffers[b / POSES][b % POSES]);
   }
   for (u32 k = 0; k < first; k++) *o++ = seg[k]; /* its lights and the rest */
   *o++ = base_of((u32)buffers);
@@ -1918,7 +2075,7 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
       if (!c->worn) continue;
       if (opaque) o = lights_out(o, c);
       o = world_out(o, c, V, 1.0f);
-      o = rf_gear_draw(o, &sets[c->worn - 1], joints_of(&poses[c->pose]));
+      o = rf_gear_draw(o, &sets[c->worn - 1], posed(c, room_for));
     }
     *o++ = cmd(0x1d, 0);
     *o++ = fcmd(0x48, 1.0f);
@@ -2170,7 +2327,7 @@ static void town(u8 *table) {
     settle = SETTLE;
   }
   if (settle) {
-    settle--;
+    if (!--settle) rf_setup_village();
     return;
   }
   for (u32 k = 0; k < PEERS && !frozen; k++) {
@@ -2189,60 +2346,116 @@ static void town(u8 *table) {
 /*
  * The nearest copies' name tags, as the game's own: a shadow a pixel down
  * and right, then the name in the colour the tag loop picks (offline, the
- * same for every hunter), centred (a character is 8 wide) on the screen
- * point of the head, 190 above the feet, where the game's `project` puts it.
- * `hud` is the printer, as the tag loop's call has it: its layer, font and
- * size are the tag layer's. The loop skips what's behind the camera or past
+ * same for every hunter), centred (a character is half a glyph wide) on the
+ * screen point of the head, 190 above the feet, where the game's `project`
+ * puts it. `hud` is the printer, as the tag loop's call has it: its layer and
+ * font are the tag layer's, and its glyphs' size (16 by 14) up to TAG_FULL
+ * from the camera, or a little past the local hunter where Camera distance
+ * puts that further (it's 500 by default); then a tag shrinks with the
+ * distance, as its hunter does, to TAG_LEAST wide, the smallest that can be read. The loop skips what's behind the camera or past
  * -368..1168, -72..624; a copy's is skipped past the screen's own edge.
  */
 #define TAG_FROM_X -40.0f
 #define TAG_TO_X 520.0f
 #define TAG_FROM_Y -16.0f
 #define TAG_TO_Y 288.0f
+#define TAG_FULL 600.0f
+#define TAG_BESIDE 1.2f
+#define TAG_GLYPH_W 16
+#define TAG_GLYPH_H 14
+#define TAG_LEAST 10
+#define TAG_STAY 1.4f /* how far a width is kept from the exact one: past half a step, so none flickers at a step's edge */
+/* The screen point of the head over `feet`, in out[0] and out[1]; its distance from the camera, 0 or less behind it. */
+static float tag_point(const float *feet, float *out) {
+  float in[4] __attribute__((aligned(16)));
+  in[0] = feet[0];
+  in[1] = feet[1] + TAG_HEAD;
+  in[2] = feet[2];
+  in[3] = 1.0f;
+  rf_call8(rf_ghost_project, (u32)*rf_ghost_camera, (u32)out, (u32)in, 0, 0, 0, 0, 0);
+  return out[3];
+}
+/* Prints a copy's tag and its mark, dimmed with z's if its player `is_away`, its glyphs' width kept in `width`; the printer is left as it was. Not static for the tests. */
+void rf_ghost_tag(u8 *hud, const float *feet, const u16 *name, const u8 *mac, u8 *width, u32 is_away) {
+  static const u8 colours[9] = {5, 6, 7, 7, 2, 2, 0x18, 0x18, 0x17};
+  s32 length = 0;
+  while (length < NAME_CHARS && name[length]) length++;
+  if (!length) return;
+  float out[4] __attribute__((aligned(16)));
+  float full = tag_point(&rf_ghost_box.self.x, out) * TAG_BESIDE;
+  if (!(full > TAG_FULL)) full = TAG_FULL;
+  const float away = tag_point(feet, out);
+  if (!(away > 0.0f) || out[0] < TAG_FROM_X || out[0] >= TAG_TO_X || out[1] < TAG_FROM_Y ||
+      out[1] >= TAG_TO_Y)
+    return; /* behind the camera, or off the screen */
+  float exact = away <= full ? TAG_GLYPH_W : TAG_GLYPH_W * full / away;
+  if (exact < TAG_LEAST) exact = TAG_LEAST;
+  const float off = exact - *width;
+  if (off > TAG_STAY || off < -TAG_STAY) *width = (u8)((u32)(exact / 2 + 0.5f) * 2); /* even: a character is half of it */
+  const u32 w = *width;
+  const s32 x = (s32)out[0] - length * (s32)w / 4, y = (s32)out[1];
+  const u32 pick = (*rf_ghost_players)[TAG_COLOUR];
+  const u8 pen = hud[PRINTER_COLOUR], glyph_w = hud[PRINTER_GLYPH_W], glyph_h = hud[PRINTER_GLYPH_H];
+  hud[PRINTER_GLYPH_W] = (u8)w;
+  hud[PRINTER_GLYPH_H] = (u8)((w * TAG_GLYPH_H + TAG_GLYPH_W / 2) / TAG_GLYPH_W);
+  hud[PRINTER_COLOUR] = 1;
+  rf_call8(rf_ghost_print, (u32)hud, (u32)(x + 1), (u32)(y + 1), (u32)name, 0, 0, 0, 0);
+  const u32 colour = pick < 9 ? colours[pick] : 1;
+  is_away = is_away && rf_away_colour;
+  hud[PRINTER_COLOUR] = (u8)(is_away ? rf_away_colour(hud, colour) : colour);
+  rf_call8(rf_ghost_print, (u32)hud, (u32)x, (u32)y, (u32)name, 0, 0, 0, 0);
+  hud[PRINTER_COLOUR] = pen;
+  hud[PRINTER_GLYPH_W] = glyph_w;
+  hud[PRINTER_GLYPH_H] = glyph_h;
+  if (is_away) rf_away_mark(hud, x + length * (s32)w / 2, y, w);
+  if (rf_marks_tag) rf_marks_tag(HUD_LAYER_FIRST + hud[PRINTER_LAYER], mac, x, y, w);
+}
 static void copy_tags(u8 *hud) {
   const u32 n = ntags;
   ntags = 0; /* once a frame: draw_crowd makes the next list */
-  const u8 *table = *rf_ghost_players;
-  u8 *const camera = *rf_ghost_camera;
-  if (!n || !hud || !table || !camera) return;
-  static const u8 colours[9] = {5, 6, 7, 7, 2, 2, 0x18, 0x18, 0x17};
-  const u32 pick = table[TAG_COLOUR];
-  const u8 colour = pick < 9 ? colours[pick] : 1;
-  const u8 pen = hud[PRINTER_COLOUR];
-  float in[4] __attribute__((aligned(16)));
-  float out[4] __attribute__((aligned(16)));
+  if (!n || !hud || !*rf_ghost_players || !*rf_ghost_camera) return;
   for (u32 i = 0; i < n; i++) {
     const u32 k = tag_peer[i];
-    const u16 *name = rf_ghost_box.names[k];
-    s32 length = 0;
-    while (length < NAME_CHARS && name[length]) length++;
-    if (!length || !shown[k].known) continue;
-    in[0] = shown[k].x;
-    in[1] = shown[k].y + TAG_HEAD;
-    in[2] = shown[k].z;
-    in[3] = 1.0f;
-    rf_call8(rf_ghost_project, (u32)camera, (u32)out, (u32)in, 0, 0, 0, 0, 0);
-    if (!(out[3] > 0.0f) || out[0] < TAG_FROM_X || out[0] >= TAG_TO_X || out[1] < TAG_FROM_Y ||
-        out[1] >= TAG_TO_Y)
-      continue; /* behind the camera, or off the screen */
-    const s32 x = (s32)out[0] - length * 4, y = (s32)out[1];
-    hud[PRINTER_COLOUR] = 1;
-    rf_call8(rf_ghost_print, (u32)hud, (u32)(x + 1), (u32)(y + 1), (u32)name, 0, 0, 0, 0);
-    hud[PRINTER_COLOUR] = colour;
-    rf_call8(rf_ghost_print, (u32)hud, (u32)x, (u32)y, (u32)name, 0, 0, 0, 0);
-    if (rf_marks_tag) rf_marks_tag(HUD_LAYER_FIRST + hud[PRINTER_LAYER], macs[k], x, y);
+    if (shown[k].known) rf_ghost_tag(hud, &shown[k].x, rf_ghost_box.names[k], macs[k], &shown[k].tag_w, rf_ghost_away[k]);
   }
-  hud[PRINTER_COLOUR] = pen;
+}
+
+/*
+ * The village's START menu has the game's Gestures, which the hunter can make
+ * there as in the hall, but greys it and refuses it (EU 0x08835014) unless the
+ * game is online. It's opened as the game opens it, whether Online is on or not:
+ * nothing in the page or the gestures needs the net.
+ */
+#define GESTURES_ROW 3
+#define LAST_ROW 13
+#define HELP_GESTURES 12
+static void gestures_row(struct rf_menu *m) {
+  if (m->handled || !rf_village_menu_id) return;
+  if (m->site == RF_MENU_VILLAGE * 4 + RF_MENU_LABEL) {
+    if (m->s2 == (u32)rf_village_menu_id - (LAST_ROW - GESTURES_ROW) * 2) *m->s0 = 0; /* not greyed */
+  } else if (m->site == RF_MENU_VILLAGE * 4 + RF_MENU_SELECT && (m->args[1] & 0xff) == GESTURES_ROW) {
+    u8 *hud = (u8 *)m->args[0];
+    for (u32 k = 0; k < 3; k++) hud[HUD_PAGE + k] = 0;
+    hud[HUD_HELP_FROM] = 0;
+    *(u16 *)(hud + HUD_HELP_MESSAGE) = HELP_GESTURES;
+    m->handled = 1;
+    m->result = 0; /* open */
+  }
 }
 
 /* Hook 8: the copies get name tags, and the templates' tags aren't printed; and join's dialog, and save dialog deferral. */
 static void tag(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
+  if (m->site >> 2 == RF_MENU_VILLAGE) {
+    gestures_row(m);
+    return;
+  }
   if (m->game == rf_ghost_netconf) {
     connecting(m);
     return;
   }
   if (m->game == rf_ghost_savedata_init) {
+    rf_setup_village();
     if (defer_dialog(m->args[0], &pending_savedata)) {
       m->handled = 1;
       m->result = 0;
@@ -2289,7 +2502,10 @@ static void load(u8 *arg) {
 }
 
 /* A slot taken by a new peer: it's drawn first where its own state says, not eased from the last one's. */
-static void unshow(u32 k) { shown[k].known = 0; }
+static void unshow(u32 k) {
+  shown[k].known = shown[k].tag_w = 0;
+  acting[k].gesture = acting[k].weight = acting[k].heard = acting[k].pose = 0;
+}
 
 void rf_village_ghosts_init(u32 reason, u8 *save) {
   (void)reason;

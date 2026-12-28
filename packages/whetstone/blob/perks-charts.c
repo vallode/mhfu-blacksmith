@@ -57,21 +57,19 @@ static int charts_call(struct rf_menu *m, u32 site) {
   if (m->site != site + 1) return 0;
   if ((u32)rf_perks_charts == 1) {
     const u32 map = rf_quest_map(rf_chart_stage_manager);
-    for (u32 p = 1; p < PERKS && !m->handled; p++) {
-      if (!owned(p)) continue;
-      if (chart_area(p)) {
-        const u32 row = perks[p].gate[0].what - CT_AREA_FOREST;
-        const u8 *ids = chart_maps[row];
-        if (map && (ids[0] == map || ids[1] == map || ids[2] == map)) {
-          m->result = 1;
-          m->handled = 1;
-        }
-      } else if (chart_room(p) && m->args[1]) {
-        const u16 stage = *(u16 *)((u8 *)m->args[1] + UNIT_AREA);
-        if (stage == map_camp(map)) {
-          m->result = 1;
-          m->handled = 1;
-        }
+    for (u32 p = track_first(CHART); map && p && !m->handled; p = track_next[p]) {
+      if (!owned(p) || !chart_area(p)) continue;
+      const u8 *ids = chart_maps[perks[p].gate[0].what - CT_AREA_FOREST];
+      if (ids[0] == map || ids[1] == map || ids[2] == map) {
+        m->result = 1;
+        m->handled = 1;
+      }
+    }
+    if (!m->handled && m->args[1] && OWNED("Chart Room")) {
+      const u16 stage = *(u16 *)((u8 *)m->args[1] + UNIT_AREA);
+      if (stage == map_camp(map)) {
+        m->result = 1;
+        m->handled = 1;
       }
     }
   }

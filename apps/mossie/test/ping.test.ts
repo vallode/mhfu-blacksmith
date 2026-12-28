@@ -95,7 +95,7 @@ describe("/ping", () => {
       data: { flags: EPHEMERAL },
     });
     assert.deepEqual(sent, [{ discordId: "42" }]);
-    assert.match(edited, /\*\*Alice\*\* \(Pokke Village\): \*\*172 ms\*\* round trip/);
+    assert.match(edited, /\*\*Alice\*\* \(Pokke Village\): \*\*165 ms\*\* round trip/);
   });
 
   it("says the server isn't answering when it isn't", async () => {
@@ -116,17 +116,25 @@ describe("pingMessage", () => {
     );
   });
 
-  it("gives each online hunter's round trip, lowest, variation and resends, and where it is", () => {
+  it("gives each online hunter's lowest round trip, confirmation time, variation and resends, and where it is", () => {
     const text = pingMessage({
       linked: true,
-      hunters: [ALICE, { ...ALICE, name: "Bob", village: false, hall: 4, ms: 9.04, resent: 0 }],
+      hunters: [
+        ALICE,
+        { ...ALICE, name: "Bob", village: false, hall: 4, ms: 9.04, lowMs: 8.5, resent: 0 },
+      ],
     });
     assert.equal(
       text,
-      "**Alice** (Pokke Village): **172 ms** round trip (lowest lately 165 ms, varies by ±8.8 ms, 0.4% of packets sent again).\n" +
-        "**Bob** (Gathering Hall 4): **9 ms** round trip (lowest lately 165 ms, varies by ±8.8 ms, 0% of packets sent again).\n" +
-        "From Whetstone's server to your PPSSPP and back, as the server measures it.",
+      "**Alice** (Pokke Village): **165 ms** round trip (confirmed in 172 ms on average, varies by ±8.8 ms, 0.4% of packets sent again).\n" +
+        "**Bob** (Gathering Hall 4): **8.5 ms** round trip (confirmed in 9 ms on average, varies by ±8.8 ms, 0% of packets sent again).\n" +
+        "From Whetstone's server to your PPSSPP and back, the lowest of the last few minutes. Your system may confirm packets later than that; the game doesn't wait for it.",
     );
+  });
+
+  it("names the Training School", () => {
+    const hunters = [{ name: "Alice", village: false, training: true, ms: 50 }];
+    assert.match(pingMessage({ linked: true, hunters }), /^\*\*Alice\*\* \(Training School\): /);
   });
 
   it("leaves out the details the server didn't send, and a place it isn't in", () => {

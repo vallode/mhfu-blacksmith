@@ -207,6 +207,8 @@ static char *number(char *p, u32 n) {
 #define LINES 9
 #define ROW 16
 
+__attribute__((weak)) u32 rf_setup_waits(void); /* ppsspp-setup.c's */
+
 /* The window with its text, in the middle of the screen; ppsspp-setup.c's too. */
 void rf_link_window(u8 *hud, const char *shown) {
   /* Field by field: an initializer with these sums would be a memcpy, which the blob hasn't. */
@@ -270,8 +272,13 @@ static void draw(u8 *hud, u8 *printer) {
     p = put(p, "No answer from the server. Try again.\n\n");
     break;
   case NO_RELAY:
+    if (rf_setup_waits && rf_setup_waits()) {
+      p = put(p, "PPSSPP is set up, from the next start on. Save,\n"
+                 "close the game and start it again.\n");
+      break;
+    }
     p = put(p, "PPSSPP's relay is off or blocked. Close the game,\n"
-               "then set packet relay to Yes under Networking.\n");
+               "then in Networking, set packet relay to Yes.\n");
     break;
   default:
     p = put(p, "Online went off. Turn it on and try again.\n\n");

@@ -1,8 +1,8 @@
 /**
  * The network side of an online hunt: the local ad hoc server, the emulators'
  * settings for it, and the guard that nothing talks to any other machine.
- * adhoc.vallode.com has real players on it, so the host can only be one of this
- * machine's own loopback addresses: it's written into each instance's settings
+ * adhoc.vallode.com has real players on it, so the host can only be this
+ * machine's own loopback address: it's written into each instance's settings
  * and checked before each launch; the server and every emulator run in a macOS
  * sandbox that allows no connection off this machine; and their open sockets
  * are checked as they run.
@@ -11,62 +11,66 @@
  */
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
-import { networkInterfaces } from "node:os";
+import { createServer, type Server } from "node:net";
 import path from "node:path";
+import { endWithUs } from "./orphans.js";
+import type { AdhocPorts } from "./ports.js";
 import { LOCAL_ONLY } from "./psp.js";
 
 const HOST = "127.0.0.1";
 const LOOPBACK = /^127\.\d+\.\d+\.\d+$/;
-/** PPSSPP has these two built in, so a second server needs another address, not other ports. */
-const CTL_PORT = 27312;
-const RELAY_PORT = 27313;
 const SERVER_DIR = path.resolve(import.meta.dirname, "../../../../apps/adhoc-server");
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** Listens and closes: the port given, or a free one for 0. */
-function listen(port: number, host = HOST): Promise<number> {
+function listen(port: number): Promise<number> {
   return new Promise((resolve, reject) => {
     const server = createServer();
-    server.once("error", () => reject(new Error(`Port ${port} on ${host} is taken.`)));
-    server.listen(port, host, () => {
+    server.once("error", () => reject(new Error(`Port ${port} is taken.`)));
+    server.listen(port, HOST, () => {
       const bound = (server.address() as { port: number }).port;
       server.close(() => resolve(bound));
     });
   });
 }
 
+/** Two ports nothing listens on: each hunt's server has its own. */
+export async function freePorts(): Promise<AdhocPorts> {
+  const ctl = await listen(0);
+  let relay = ctl;
+  while (relay === ctl) relay = await listen(0);
+  return { ctl, relay };
+}
+
 /**
- * A loopback address no ad hoc server is on: another session may be testing
- * on 127.0.0.1. macOS has only that one until `sudo ifconfig lo0 alias` adds more.
+ * Listens, holding the port, and resets every connection at once: to a game, a
+ * server that's down, and to another session, a port that isn't theirs to take.
  */
-export async function freeHost(): Promise<string> {
-  const own = Object.values(networkInterfaces())
-    .flatMap((list) => list ?? [])
-    .map(({ address }) => address)
-    .filter((address) => LOOPBACK.test(address));
-  for (const host of own) {
-    const free = await Promise.all([listen(CTL_PORT, host), listen(RELAY_PORT, host)]).catch(
-      () => null,
-    );
-    if (free) return host;
-  }
-  throw new Error(
-    `Another ad hoc server has every loopback address (${own.join(", ")}). Wait for it, or add ` +
-      "another: sudo ifconfig lo0 alias 127.7.7.7 up",
-  );
+function hold(port: number): Promise<Server> {
+  return new Promise((resolve, reject) => {
+    const server = createServer((socket) => {
+      socket.unref();
+      socket.resetAndDestroy();
+    });
+    server.once("error", () => reject(new Error(`Port ${port} is taken.`)));
+    server.listen(port, HOST, () => {
+      // Not ref'd: a held port must not keep the process alive.
+      server.unref();
+      resolve(server);
+    });
+  });
 }
 
 /** Writes the settings every instance gets on top of headless's own. */
-export function writeSettings(file: string, host = HOST): void {
+export function writeSettings(file: string): void {
   writeFileSync(
     file,
     [
       "[Network]",
       "EnableWlan = True",
       "EnableAdhocServer = False",
-      `proAdhocServer = ${host}`,
+      `proAdhocServer = ${HOST}`,
       "AdhocServerRelayMode = 1",
       // Not to be fetched: the sandbox would refuse, and the game would wait on it.
       "AdhocServerListUrl = none",
@@ -120,15 +124,19 @@ export interface ServerStats {
   clients: Record<string, { name: string; group?: string }>;
 }
 
-/** apps/adhoc-server on a loopback address, which can be killed and started again. */
+/** apps/adhoc-server on this machine alone, which can be killed and started again. */
 export class AdhocServer {
   private child: ChildProcess | null = null;
+  /** Placeholders holding both ports while the server is down for a restart. */
+  private holders: Server[] = [];
   private statsPort = 0;
   private readonly kill = () => void this.child?.kill("SIGKILL");
 
   constructor(
     private readonly logFile: string,
-    private readonly host = HOST,
+    private readonly ports: AdhocPorts,
+    /** More of its settings: what links it to others. */
+    readonly env: Record<string, string> = {},
   ) {}
 
   get up(): boolean {
@@ -140,9 +148,11 @@ export class AdhocServer {
   }
 
   async start(): Promise<void> {
-    await listen(CTL_PORT, this.host);
-    await listen(RELAY_PORT, this.host);
-    this.statsPort = await listen(0, this.host);
+    // The placeholders go first: the server takes the ports they were holding.
+    await this.release();
+    await listen(this.ports.ctl);
+    await listen(this.ports.relay);
+    this.statsPort = await listen(0);
     const log = openSync(this.logFile, "a");
     // A clean environment: no alert webhook or state folder of the user's, and
     // no releases list, which the server would fetch from the Whetstone site.
@@ -152,20 +162,22 @@ export class AdhocServer {
       stdio: ["ignore", log, log],
       env: {
         PATH: process.env.PATH,
-        HOST: this.host,
-        STATS_HOST: this.host,
-        CTL_PORT: String(CTL_PORT),
-        PO_PORT: String(RELAY_PORT),
+        HOST,
+        STATS_HOST: HOST,
+        CTL_PORT: String(this.ports.ctl),
+        PO_PORT: String(this.ports.relay),
         STATS_PORT: String(this.statsPort),
         STATUS_PORT: "0",
         RELEASES_URL: "",
         WELCOME: "",
         LINK_DB: ":memory:",
+        ...this.env,
       },
     });
     closeSync(log);
     this.child = child;
     process.once("exit", this.kill);
+    endWithUs(child);
     for (let tries = 0; tries < 200 && child.exitCode === null; tries++) {
       if (await this.stats().catch(() => null)) return;
       await sleep(50);
@@ -180,14 +192,43 @@ export class AdhocServer {
   }
 
   async stats(): Promise<ServerStats> {
-    const response = await fetch(`http://${this.host}:${this.statsPort}/stats`, {
+    const response = await fetch(`http://${HOST}:${this.statsPort}/stats`, {
       signal: AbortSignal.timeout(2000),
     });
     return (await response.json()) as ServerStats;
   }
 
-  /** Kills it, as a crash or a power cut would. */
+  /**
+   * Holds both ports while the server is down for a planned restart, so nothing
+   * else can take those this hunt's games know. `start` and
+   * `stop` let go of them.
+   */
+  async reserve(): Promise<void> {
+    await this.release();
+    const holders: Server[] = [];
+    try {
+      for (const port of [this.ports.ctl, this.ports.relay]) holders.push(await hold(port));
+    } catch (error) {
+      // All or nothing: whatever was held before the failure is let go of.
+      for (const holder of holders) holder.close();
+      throw new Error(`Can't hold the ports for a restart: ${(error as Error).message}`);
+    }
+    this.holders = holders;
+  }
+
+  /** Closes the placeholders, so nothing this class holds is left listening. */
+  private async release(): Promise<void> {
+    const holders = this.holders;
+    this.holders = [];
+    // Every connection was reset at once, so no close is left waiting on one.
+    await Promise.all(
+      holders.map((holder) => new Promise<void>((done) => holder.close(() => done()))),
+    );
+  }
+
+  /** Kills it, as a crash or a power cut would, and lets go of any ports held for it. */
   async stop(): Promise<void> {
+    await this.release();
     const child = this.child;
     if (!child) return;
     this.child = null;

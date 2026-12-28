@@ -58,6 +58,8 @@ function useStoredQuest(id: number | null): { quest: Quest | null; missing: bool
   const [quests, setQuests] = useState<Quest[] | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
+    // Each quest picked tries again: an earlier failure isn't this one's.
+    setFailed(false);
     if (id === null || quests) return;
     let cancelled = false;
     getQuests().then(

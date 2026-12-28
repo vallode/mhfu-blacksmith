@@ -5,7 +5,7 @@ Part of [online play](multiplayer.md#online-play) (`src/patches/hall-marks.ts`,
 server; its list of halls puts "●" and a count after each hall with hunters
 in it, and "● Hunters inside" under the list; with the cursor on such a hall,
 the list's heading says who's in it: "In the hall:" and the hunters there,
-and "On a quest:" and those out on one. Joining a hall is quicker too. In a
+then each party out on a quest, with which quest and for how long. Joining a hall is quicker too. In a
 hall and its quests, the [Wardrobe](items.md#wardrobe) says each hunter's look
 on the online features' shared socket, so a look changed there reaches the
 others.
@@ -14,8 +14,8 @@ others.
 
 The Wardrobe's looks, [hall equipment](village.md#hall-equipment), [hunt
 statistics](hunt-stats.md), [hunter marks](#hunter-marks), [signal
-bars](#signal-bars), [event quests](#event-quests-from-the-server) and
-[pact votes](pact-online.md) share one PDP socket, port 20109 (PPSSPP adds its
+bars](#signal-bars), [event quests](#event-quests-from-the-server), [pact
+votes](pact-online.md) and [away hunters](away-hunters.md) share one PDP socket, port 20109 (PPSSPP adds its
 offset), `blob/net-share.c`. It is open while the game's ad hoc net is up
 (the hall and its quests), and in the village while the ghosts' net is up,
 as hunter marks asks for that; tried again every second if it won't open.
@@ -32,7 +32,8 @@ The server keeps the older ports: what players send each other (`WRD1`,
 `HEQ1`, `HEQA`, `HST1`) goes to the receiver's socket on the port it was sent
 to, or, with none there, from a feature's own port to the shared one and back
 by that first word (`bridgedPort`, `apps/adhoc-server/src/ports.ts`), so
-older and newer discs still see each other. What goes to the server it tells
+older and newer discs still see each other. `WRD2` (a look's [dyes](dyes.md)) has
+no older port, so it goes between shared sockets only. What goes to the server it tells
 apart by what it holds, not the port.
 
 ## What the game does
@@ -103,6 +104,9 @@ alone) is listed by their PPSSPP nickname.
 To a disc of this version, a scan lists more, sent in this order (PPSSPP puts
 each new group in front, so the last sent is listed first):
 
+- each party out on a quest ([below](#which-quest-and-for-how-long)), as many
+  as there's room for;
+- the other groups: the village's, Group Training's, version 1's halls;
 - every hall, as if each had someone in it, with the BSSID its group has or
   would have;
 - two entries a hunter: the name's halves (4 UTF-16 characters each) as the
@@ -113,12 +117,12 @@ each new group in front, so the last sent is listed first):
   in it (halls 0-7 in the first byte), and how many hunters the roster lists;
 - the beacon, last as before.
 
-Other groups (the village's, Group Training's, version 1's halls) were sent
-first, so they're at the end of the list: a short buffer loses them before
-any of these.
+The first sent are at the end of the list, so a short buffer loses the
+parties before anything else, then the other groups.
 
 The blob takes the scan's `sceNetAdhocctlGetScanInfo` call through hook 8 and
-makes its own, with room for 160 entries (the worst case above is 154), and
+makes its own, with room for 160 entries (154 at most
+without the parties and Group Training's groups; the parties fill what's left), and
 keeps the roster: each hall's hunters, their names and states. A hunter
 counts once both halves of its name are there, and the counts are used only
 if the roster has as many hunters as the header says; otherwise every hall
@@ -134,15 +138,47 @@ the count from the roster after it ("Gathering Hall 01 ●2"); it notes the
 cursor's row by the printer's colour (2) as the draw sets it before the call,
 and prints the legend under the last row. The heading's call, the frame
 after, gets the cursor's hall's hunters: "In the hall: " and the names of
-those not out on a quest, and on a second line "On a quest: " and those out
-on one (state 5); a hunter with a quest taken but not yet gone is in the
-hall. Names go from UTF-16 to UTF-8, which the print takes. A hall nobody's
+those not out on a quest, then a line for each party out on one (state 5):
+"Reckless Bulldrome Hunter (12 min): Anna, Bobby". The heading's place takes
+two lines of 46 characters, so a longer one wraps between names, and more
+than two lines are pages, turned every 3 seconds; a hunter with a quest taken but not yet gone is in the
+hall. Names go from UTF-16 to UTF-8, which the print takes. It prints each
+line as a format, so a `%` in one is written twice. A hall nobody's
 in keeps the game's heading.
 
 The window grows 13 each way (EU, US and FUC to x 64-416; JP's list is
 narrower, x 0x70 width 0x100, and grows from that) and the columns move 8
 further apart each way; the legend sits 136 left of the window's right edge
 and 17 above its bottom.
+
+### Which quest, and for how long
+
+It all comes from the server, so a party on any Whetstone disc shows, an older
+one too; only the disc that reads the list has to be new.
+
+- **Who's together:** the hunters out whose state packets name the same taker,
+  and who left within 30 seconds of each other: a taker may be back early and
+  out again with others while the first ones still hunt.
+- **For how long:** since the first of them left (state 5), in whole minutes,
+  as of the scan: leave the list and open it again for a newer one.
+- **Which quest:** the ID in the PACT each disc sends as a quest loads, for
+  the pacts' vote ([Online quests' pacts](pact-online.md)). It's sent whether
+  or not the hunter can have pacts there, but not by a disc without the
+  Hunter's Pact. The server that hunter is on reads it and tells the linked ones.
+- **Its name:** in English, from `data/`, which is built into the server
+  (`apps/adhoc-server/src/labels.ts`), or for one of the server's own
+  Event Quests from its file. With no name (a quest file only its host has),
+  the line says "On a quest (12 min): ".
+
+A party is up to 5 scan entries: a byte with a bit for each of its hunters'
+places in the roster, a byte of minutes, and up to 35 bytes of the name, in
+UTF-8, 8 bytes an entry as the group name. The BSSID is `06`, the hall, `10` and
+which party of the hall (4 at most), which entry, how many, `57`. A disc from
+before them takes them for another group. (Seen on EU with release
+2026.12.24.3: its list says "On a quest: Anna, Bobby" as before, and joining,
+and coming home, work with all 24 halls in use and the scan full.) A party goes in whole, and only
+while the scan stays within the disc's 160 entries; the names of one left out
+show after "On a quest: ", as does everyone out with an older server.
 
 ## Hunter marks
 
@@ -153,13 +189,15 @@ and likewise on their name plate on the left in an online quest, unless
 [Signal bars](#signal-bars) are there; a hunter with no mark, or not linked,
 keeps the icon. Online in Pokke Village, the
 [ghosts'](multiplayer.md#online-play) tags, which have no icon, show it left
-of the name. The marks
+of the name, and the local hunter's own tag shows it in place of its icon. The marks
 (`assets/marks/`, credited in its `README.md`) are Early Tester, a scroll,
 given to every account that linked a hunter before the server's
 `EARLY_TESTER_UNTIL` (the end of 22 December 2026), and Hall Regular, a
 tankard, given to an account whose hunters have spent 12 hours in the Online
-Gathering Halls. Marks are the server's
-and permanent; `/mark` in Discord picks which one shows, or none.
+Gathering Halls, and Team, Whetstone's own logo, for the accounts in the
+server's `TEAM_ACCOUNTS`: a hunter with a team member's name and no Team mark
+may be someone else. Marks are the server's
+and, but for Team, permanent; `/mark` in Discord picks which one shows, or none.
 
 - **The tag.** The name tags' loop draws each hunter's icon with `cap(hud, x,
 y, sprite)` (EU 0x0882A9DC, JP and FUC 0x0882B078), called from EU
@@ -193,18 +231,22 @@ y, sprite)` (EU 0x0882A9DC, JP and FUC 0x0882B078), called from EU
   opens while the ghosts' net is up (`rf_ghost_online_now`); it closes, and a
   new one opens, when the game goes online for the hall. The village holds far
   more hunters than a MARKS lists, so its MARKS_ASK has a body: a count, 3
-  zero bytes, then the MACs (6 bytes each, at most 16) of the ghosts' tags
-  drawn in the last 3 seconds. `copy_tags` in `blob/village-ghosts.c` hands
+  zero bytes, then the MACs (6 bytes each, at most 16) of the ghosts' tags,
+  and the local hunter's own, drawn in the last 3 seconds. `copy_tags` in `blob/village-ghosts.c` hands
   each tag it prints to `rf_marks_tag`, which notes its MAC (asked about 40
   frames after a new one, past the server's second between answers; when 16
   are noted, a new one waits for one not drawn in 3 seconds) and draws its
   mark where the hall's icon would be:
-  14 left of the name and 2 up, in the name's HUD layer (the printer's layer +
+  14 left of the name and 2 up, both smaller with the mark where the name is
+  ([far away](village-ghosts.md#the-crowd)), in the name's HUD layer (the printer's layer +
   9; the fill reads only its HUD's layer byte, +0x534, so it's given one of
   its own; `test/hunter-marks.test.ts` checks each disc's fill). The answers
   go into a cache of 32 MACs, so a tag back on screen has its mark at once.
   The server answers for the MACs named that are in the asker's village
-  group, and not an ask there that names none. link.c has proven the
+  group, and not an ask there that names none. The local hunter's tag there is
+  the game's own, from the tag loop: its MAC is noted the same way, and its mark
+  takes the icon's place as in the hall. The loop's other tags in the village are the
+  ghosts' templates', which are left alone. link.c has proven the
   village login on the ghosts' socket, so no HELLO goes out on this one.
 - **Proof.** The hall is a server login of its own, after the village's, and
   the server knows whose mark is whose by the linked hunter a login has
@@ -239,8 +281,9 @@ Comrade's state, go there.
   (the hall and its quests): PING (23) to the beacon's MAC every 30 frames,
   with `sceKernelGetSystemTimeLow`'s stamp and the disc's last round trip in
   ms (0xFFFF before the first). The server answers at once, not with its
-  next write batch, with PINGS (24): the stamp back, a count, 3 zero bytes,
-  then 8 bytes a member of the asker's hall group, its MAC and the round trip
+  next write batch, with PINGS (24): the stamp back, a count, the hunters in
+  all the halls (a 1, then u16; the village's
+  [Online row](village-ghosts.md#village-ghosts) shows them), then 8 bytes a member of the asker's hall group, its MAC and the round trip
   it last told, 0xFFFF once 5 seconds old (`apps/adhoc-server/src/signal.ts`).
   The disc reads its socket once a frame while a PING is unanswered, so its
   round trip is the server's and PPSSPP's relay's, plus up to a frame
@@ -309,7 +352,9 @@ noCopy)` (EU 0x088C022C, called once, from EU 0x088C3028; JP and FUC
   one half way: a quest goes into an empty place whole, its first word
   last (a first word of 0 the lobby skips), and a new version, or a quest
   the server drops, changes the board only in `load`, as the save is read
-  again for it.
+  again for it. FUComplete 1.3's stub is laid out differently and stays as it
+  is, so there the server's quests show only with the byte set, in the 18 slots
+  its loader makes at boot (`FUC_13_SLOTS`; its disc still says 6).
 - **Packets.** The [shared socket](#the-features-shared-socket), port 20109 (PPSSPP adds its offset),
   to the beacon's MAC, with linking's 8-byte header
   (`apps/adhoc-server/src/events.ts`): EVENTS_ASK (13) every 5 seconds until
@@ -449,6 +494,8 @@ the map's parts:
   `power` is its stat row (0-31; by default the one the disc's quests at
   this rank give it, or its kin, in the quest's stat table), `area` the
   area it starts in, `quantity` how many come one after another (1-5).
+  Vespoid Queen is out as any other is, with no Vespoids to slay first, and
+  on the ground (`docs/pact-monsters.md`, "Added monster").
 - `goals`: up to two `{ "kind", "monster", "count" }`, `kind` being `hunt`,
   `slay` or `capture`, all of which must be met. By default each kind of
   monster in the quest is one (so at most two kinds): hunted if the disc's
@@ -593,8 +640,10 @@ more) before the heap ran out.
 The blob takes `sceUtilityNetconfInitStart` too: a CONNECT_ADHOC to a hall the
 last scan listed becomes JOIN_ADHOC, which doesn't look for the group first.
 On Whetstone's server every hall is listed, so every join is one; from an
-older server only the halls with hunters in. Anything else (the village's
-group, Group Training's) connects as before. Seen on EU headless, PPSSPP
+older server only the halls with hunters in. The village's group is joined
+the same way, by the village's own code
+([Village ghosts](village-ghosts.md)). Anything else (Group Training's)
+connects as before. Seen on EU headless, PPSSPP
 master: the dialog was up 1.5-2 s, where the connect took 3.5-4 s, into an
 empty hall and into one with a hunter in it.
 
@@ -602,7 +651,10 @@ empty hall and into one with a hunter in it.
 
 The blob checks the scan's list for the beacon: a list without it becomes an
 empty one and sets the failure byte, and the error's text at the four calls
-becomes "This isn't Whetstone's ad hoc server", with where to set it (only
+becomes "This isn't Whetstone's ad hoc server", with where to set it, or, while
+the settings the disc wrote wait for the next start
+([The disc's own setup](online-play.md#the-discs-own-setup)), "PPSSPP is set up
+for online play", with how to start again (only
 after a scan that came back without the beacon: a failed call leaves the
 game's own error and text). A refusal lasts only for its own try: the hall
 asks for the text once, about 27 ms after the scan, and the blob forgets the

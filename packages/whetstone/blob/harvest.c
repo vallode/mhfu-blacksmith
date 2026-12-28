@@ -210,11 +210,11 @@ static u32 frames, last_frame;  /* the pad hook's count, and the last frame the 
 /* The game's print queues its text and draws it later, so each line keeps its own buffer. */
 static char names[SHOWN][56], counts[SHOWN][16], more_line[32], full_line[48];
 
-static const char prompt[] = "Harvest All to Item Box";
-static const char card_title[] = "Harvested";
+static const char *const prompt = "Harvest All to Item Box";
+static const char *const card_title = "Harvested";
 static const char text_format[] = "%s";
-static const char close_text[] = "~B01 :Close";
-static const char none_text[] = "Nothing fit in the Item Box.";
+static const char *const close_text = "~B01 :Close";
+static const char *const none_text = "Nothing fit in the Item Box.";
 
 /* `s` up to `n` columns and what fits `out`, in whole UTF-8 characters. */
 static const char *cut(char *out, u32 size, const char *s, u32 n) {
@@ -293,19 +293,34 @@ static void box_take(u32 item, u32 amount, u32 slot) {
   ((u32(*)(u32, u32, u32, u32))rf_box_take)(0, item, amount, slot);
 }
 
-static void record_seeds(void) {
-  u8 *farm = save + (u32)rf_farm;
-  struct rf_save_data *data = rf_save_data();
-  const u32 last = at_most(farm[FIELD_LEVEL], PLOTS);
-  for (u32 k = 0; k <= last; k++) {
-    const u8 *plot = farm + FIELD + k * PLOT_BYTES;
-    const u16 seed = *(const u16 *)plot;
-    if (!seed) {
-      data->farm_held &= ~(1u << k); /* the next planting's level is its own */
-      continue;
-    }
-    data->farm_seeds[k] = seed;
-    if (!(data->farm_held & 1u << k)) data->farm_levels[k] = *(const u16 *)(plot + PLOT_FERTILISER);
+/*
+ * What each plot remembered at each level below the most before the field
+ * screen's fertilisers raised it, a bit each in `undo`: backing out of the
+ * screen and discarding gives them back, and the level with them, which
+ * takes this back too (undo_discarded).
+ */
+static u32 undo;
+#define UNDO(k, level) (1u << ((k) * FERTILISED + (level)))
+static struct {
+  u16 seed;
+  u8 level, fert, held;
+} undo_plots[PLOTS][FERTILISED];
+
+static u32 level_of(u32 k) {
+  return *(const u16 *)(save + (u32)rf_farm + FIELD + k * PLOT_BYTES + PLOT_FERTILISER);
+}
+
+static u32 seed_of(u32 k) { return *(const u16 *)(save + (u32)rf_farm + FIELD + k * PLOT_BYTES); }
+
+static void undo_discarded(struct rf_save_data *data) {
+  for (u32 k = 0; undo && k < PLOTS; k++) {
+    const u32 level = level_of(k);
+    if (level >= FERTILISED || !(undo & UNDO(k, level))) continue;
+    for (u32 j = level; j < FERTILISED; j++) undo &= ~UNDO(k, j);
+    if (seed_of(k) != undo_plots[k][level].seed) continue; /* another planting */
+    data->farm_fert[k] = undo_plots[k][level].fert;
+    data->farm_levels[k] = undo_plots[k][level].level;
+    data->farm_held = (data->farm_held & ~(1u << k)) | (u32)undo_plots[k][level].held << k;
   }
 }
 
@@ -318,6 +333,65 @@ static u32 plot_empty(const u8 *plot) {
   return 1;
 }
 
+/*
+ * The seed and fertiliser each plot remembered while it was last empty. A
+ * plot sown at the field and discarded is empty again before anything grew,
+ * which nothing else does to one, and remembers these again.
+ */
+static u32 was_empty, sown, grown; /* a bit a plot: empty last frame; sown since, and not grown yet; grown last frame */
+static struct {
+  u16 seed;
+  u8 level, fert;
+} unsown[PLOTS];
+
+static void unsow_discarded(struct rf_save_data *data) {
+  for (u32 k = 0; k < PLOTS; k++) {
+    const u32 bit = 1u << k;
+    if (seed_of(k)) {
+      if (was_empty & bit) sown |= bit;
+      if (plot_empty(save + (u32)rf_farm + FIELD + k * PLOT_BYTES)) {
+        grown &= ~bit;
+      } else {
+        /* Grown since: a quest later, there's nothing left to discard. */
+        if (!(grown & bit)) undo &= ~(((1u << FERTILISED) - 1) << (k * FERTILISED));
+        sown &= ~bit;
+        grown |= bit;
+      }
+      was_empty &= ~bit;
+      continue;
+    }
+    if (sown & bit) {
+      data->farm_seeds[k] = unsown[k].seed;
+      data->farm_levels[k] = unsown[k].level;
+      data->farm_fert[k] = unsown[k].fert;
+    }
+    sown &= ~bit;
+    grown &= ~bit;
+    was_empty |= bit;
+    unsown[k].seed = data->farm_seeds[k];
+    unsown[k].level = data->farm_levels[k];
+    unsown[k].fert = data->farm_fert[k];
+  }
+}
+
+static void record_seeds(void) {
+  u8 *farm = save + (u32)rf_farm;
+  struct rf_save_data *data = rf_save_data();
+  const u32 last = at_most(farm[FIELD_LEVEL], PLOTS);
+  unsow_discarded(data);
+  undo_discarded(data);
+  for (u32 k = 0; k <= last; k++) {
+    const u8 *plot = farm + FIELD + k * PLOT_BYTES;
+    const u16 seed = *(const u16 *)plot;
+    if (!seed) {
+      data->farm_held &= ~(1u << k); /* the next planting's level is its own */
+      continue;
+    }
+    data->farm_seeds[k] = seed;
+    if (!(data->farm_held & 1u << k)) data->farm_levels[k] = *(const u16 *)(plot + PLOT_FERTILISER);
+  }
+}
+
 static u32 spend(u32 item) {
   if (!boxed(item)) return 0;
   box_take(item, 1, ANY_SLOT);
@@ -327,10 +401,6 @@ static u32 spend(u32 item) {
 /* A shed (farm-upgrades.c) is built, or the disc has none and Harvest all replants without. */
 static u32 shed(u32 bit) {
   return !(u32)rf_farm_sheds || (save[(u32)rf_farm + FACILITIES] & bit);
-}
-
-static u32 level_of(u32 k) {
-  return *(const u16 *)(save + (u32)rf_farm + FIELD + k * PLOT_BYTES + PLOT_FERTILISER);
 }
 
 static void raise(u8 *plot, u32 by) {
@@ -354,6 +424,11 @@ static void screen_fertilises(struct rf_menu *m) {
   struct rf_save_data *data = rf_save_data();
   for (u32 k = 0; k < PLOTS; k++) {
     if (level_of(k) <= before[k]) continue;
+    undo |= UNDO(k, before[k]);
+    undo_plots[k][before[k]].seed = seed_of(k);
+    undo_plots[k][before[k]].fert = data->farm_fert[k];
+    undo_plots[k][before[k]].level = data->farm_levels[k];
+    undo_plots[k][before[k]].held = data->farm_held >> k & 1;
     data->farm_fert[k] = item;
     data->farm_held &= ~(1u << k);
   }
@@ -538,11 +613,13 @@ static void fish(void) {
 void rf_harvest_restock(void) {
   if (!save || !(u32)rf_farm_sheds) return;
   record_seeds();
+  undo = 0; /* a replanted plot's level falls too */
   replant();
 }
 
 static void harvest(void) {
   record_seeds();
+  undo = 0; /* a replanted plot's level falls too */
   kinds = sent = left = 0;
   each(take, take_plot);
   /* With the sheds on the disc the restock replants (above), just before it grows a row:
@@ -607,6 +684,7 @@ static void pad(u8 *arg) {
 void rf_harvest_init(u32 reason, u8 *s) {
   (void)reason;
   save = s;
+  undo = was_empty = sown = grown = 0;
   rf_on(RF_HOOK_MENU, menu);
   rf_on(RF_HOOK_PAD, pad);
 }

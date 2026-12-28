@@ -23,7 +23,9 @@
  * Only the local hunter's helmet is hidden: players is the save, whose
  * SAVE_HUNTER byte is that hunter's index. model() is asked for hunter n;
  * has_model() isn't told, but the equipped piece's getter keeps hunter n's
- * record in $s0 when it asks (m->s0). The saved piece is always the save's
+ * record in $s0 when it asks (m->s0). Under a look (wardrobe.c) both are of a
+ * copy of that record alone, so the index is read from the game's players, never
+ * from has_model()'s. The saved piece is always the save's
  * own hunter, as is saved_model()'s.
  *
  * A change in the window takes effect when town next builds the hunter. Until
@@ -40,6 +42,7 @@ extern const u8 rf_helmet_site[];    /* hook 8's site of the part loader's model
 extern const u8 rf_helmet_models[];  /* a count: the model() calls */
 extern const u8 rf_helmet_calls[];   /* a count: those and the town builder's saved_model() calls after them */
 /* has_model()'s HAS_MODEL_CALLS calls come after those: the equipped piece's getter's, then the saved one's. */
+extern u8 *const rf_helmet_players[]; /* the players table's global (the save) */
 extern const u8 rf_helmet_reload[];  /* reload(queue): rebuild the hunter from the save */
 extern u8 *const rf_helmet_queue[];  /* 8 requests of 0x84 bytes, each 0 while free */
 /* A constant, not an address: the disc's default, shown 0 or hidden 1, + 1 (an extern's address is never 0). */
@@ -85,15 +88,21 @@ static void call(u8 *arg) {
     if (!model && k < (u32)rf_helmet_calls) built = 0; /* town is building the hunter */
     if (part != HEAD || !drawn()) return;
     const u8 *from = (const u8 *)m->args[0];
-    const u32 own = from[SAVE_HUNTER];
     if (model) {
+      const u32 own = from[SAVE_HUNTER];
       if (m->args[1] != own) return; /* another hunter's: the game's */
       m->result = from[own * PLAYER_BYTES + PLAYER_HAIR];
     } else if (k < (u32)rf_helmet_calls) {
       m->result = from[SAVED_HAIR];
     } else {
-      /* The equipped piece's getter: its $s0 is the hunter's record. */
-      if (k == (u32)rf_helmet_calls && m->s0 != from + PLAYERS_FIRST + own * PLAYER_BYTES) return;
+      /*
+       * The equipped piece's getter: its $s0 is the hunter's record. With a look
+       * worn, `from` is only good for reaching that record's copy.
+       */
+      if (k == (u32)rf_helmet_calls) {
+        const u8 *players = *rf_helmet_players;
+        if (!players || m->s0 != from + PLAYERS_FIRST + players[SAVE_HUNTER] * PLAYER_BYTES) return;
+      }
       m->result = 0;
     }
     m->handled = 1;

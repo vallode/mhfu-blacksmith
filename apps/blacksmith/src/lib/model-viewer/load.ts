@@ -273,13 +273,14 @@ export async function showModel(
     source.kind === "monster"
       ? fetchTurns(source.turns, signal).catch(() => new Map<number, MotionTurn>())
       : Promise.resolve(undefined);
+  const extras = Promise.all([motions, idle, turns]);
   const early = await Promise.race([
-    motions,
+    extras,
     new Promise<null>((resolve) => setTimeout(() => resolve(null), MOTIONS_WAIT_MS)),
   ]);
   if (signal.aborted) return;
   if (early === null) show();
-  const [loaded, standInIdle, monsterTurns] = await Promise.all([early ?? motions, idle, turns]);
+  const [loaded, standInIdle, monsterTurns] = early ?? (await extras);
   if (signal.aborted) return;
   if (standIn && standInIdle.length > 0) idleStandIn(stage, standIn, standInIdle);
 

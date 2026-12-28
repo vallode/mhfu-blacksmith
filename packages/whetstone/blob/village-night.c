@@ -1013,6 +1013,37 @@ static void write_entry(u8 *pal, u32 fmt, u32 c, const u8 in[4]) {
     put_u16(pal + c * 2u, (u16)v);
 }
 
+/*
+ * An HD texture pack for PPSSPP names what it replaces by a hash of the
+ * texture's pixels, most of them whatever the palette, so its daytime art
+ * would cover a texture whose palette alone is graded. So a graded texture's
+ * first pixel moves to the palette's nearest other colour: the hash is no
+ * longer the pack's, and the night's own art shows. It's always the same
+ * pixel and colour, so a pack can name the night's textures too. `pix` is the
+ * texture's pixel header: its format at 8 (4: 4 bits a pixel, 5: 8), the pixels at 16.
+ */
+static void unlike_day(u8 *pix, const u8 *pal, u32 fmt, u32 entries) {
+  u32 mask = get_u32(pix + 8u) == 4u ? 0xfu : get_u32(pix + 8u) == 5u ? 0xffu : 0u;
+  u32 now = pix[16] & mask;
+  if (!mask || now >= entries) return;
+  u8 a[4], b[4];
+  read_entry(pal, fmt, now, a);
+  u32 best = now, least = 0xffffffffu;
+  for (u32 c = 0; c < entries && c <= mask; c++) {
+    if (c == now) continue;
+    read_entry(pal, fmt, c, b);
+    u32 far = 0;
+    for (u32 k = 0; k < 4u; k++) {
+      s32 d = (s32)a[k] - (s32)b[k];
+      far += (u32)(d * d);
+    }
+    if (far >= least) continue;
+    least = far;
+    best = c;
+  }
+  pix[16] = (u8)((pix[16] & ~mask) | best);
+}
+
 static void apply_night_palettes(u8 *tmh, u32 tmh_len, u32 stage) {
   u32 count = get_u32(tmh + 8u);
   u32 pos = 16u;
@@ -1097,6 +1128,7 @@ static void apply_night_palettes(u8 *tmh, u32 tmh_len, u32 stage) {
       }
       write_entry(pal, fmt, c, p);
     }
+    unlike_day(tmh + pix_off, pal, fmt, entries);
   }
 }
 
@@ -2217,6 +2249,7 @@ static void grade_school_pictures(u8 *tmh) {
     if (entries > 256u || pal_at + 16u + entries * 4u > pos + total) return;
     float gain = (i == 2u || i == 4u) ? 1.25f : 1.9f; /* the front and the path are outdoors; the file is the same on every disc */
     for (u32 c = 0; c < entries; c++) night_grade(tmh + pal_at + 16u + c * 4u, gain);
+    unlike_day(tmh + pos + 16u, tmh + pal_at + 16u, 3u, entries);
     pos += total;
   }
 }

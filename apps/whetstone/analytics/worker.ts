@@ -1,11 +1,10 @@
 /**
  * The Worker's side of the builder's events: takes the page's (client.ts) at
- * EVENT_PATH and writes them, and the invite gate's, to the EVENTS Analytics
- * Engine dataset. Without the binding (a local run, a preview) they're
- * accepted and dropped. `pnpm analytics` reads them back (report.mts). Each
- * address may send 600 events a minute (EVENT_LIMITER), the page's and the
- * gate's together, a coarse flood guard; a script can still send plausible
- * events slowly.
+ * EVENT_PATH and writes them to the EVENTS Analytics Engine dataset. Without
+ * the binding (a local run, a preview) they're accepted and dropped.
+ * `pnpm analytics` reads them back (report.mts). Each address may send 600
+ * events a minute (EVENT_LIMITER), a coarse flood guard; a script can still
+ * send plausible events slowly.
  */
 import { toDataPoint, type Dataset } from "./collect.js";
 import type { EventBody } from "./events.js";
@@ -22,7 +21,7 @@ export const MAX_EVENT_BODY = 4096;
 const empty = (status: number) => new Response(null, { status });
 
 /** Writes one event, with what the request says about its sender. Never throws. */
-export function record(request: Request, env: EventEnv, body: EventBody | unknown): void {
+function record(request: Request, env: EventEnv, body: EventBody | unknown): void {
   try {
     const cf = (request as Request & { cf?: { country?: string } }).cf;
     const point = toDataPoint(body, {
@@ -37,7 +36,7 @@ export function record(request: Request, env: EventEnv, body: EventBody | unknow
 }
 
 /** Whether this request's address may still write events; a failing limiter lets them through. */
-export async function allowEvent(request: Request, env: EventEnv): Promise<boolean> {
+async function allowEvent(request: Request, env: EventEnv): Promise<boolean> {
   const address = request.headers.get("cf-connecting-ip");
   if (!address || !env.EVENT_LIMITER) return true;
   try {
@@ -85,8 +84,6 @@ export async function handleEvent(request: Request, env: EventEnv): Promise<Resp
   } catch {
     return empty(400);
   }
-  // The invite gate's own event: the page can't send it.
-  if ((body as { event?: unknown } | null)?.event === "invite") return empty(400);
   record(request, env, body);
   return empty(204);
 }

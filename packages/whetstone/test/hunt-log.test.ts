@@ -6,7 +6,8 @@ import { CARDS, CARD_BYTES, KEPT_CARDS } from "../src/patches/guild-card-space.j
 import { prepareHuntLog } from "../src/patches/hunt-log.js";
 import { MONSTER_NAME_BYTES, largeMonsterNames } from "../src/patches/hunt-stats.js";
 import { BUTTON, HUNTER, QUEST, SAVE } from "./game.js";
-import { HEADER, KUT_KU, QUEST_ID, SMALL, hunt } from "./hunt-stats-harness.js";
+import { MONSTER_CHUNK_SIZE, MULTIPLIER_SET_OFFSET } from "mhfu-extract/src/monsters/hitzones.js";
+import { CHUNKS, HEADER, KUT_KU, QUEST_ID, SMALL, hunt } from "./hunt-stats-harness.js";
 import { realDisc, type Region } from "./real-discs.js";
 
 const TOTALS = SAVE + CARDS + KEPT_CARDS * CARD_BYTES;
@@ -75,6 +76,43 @@ test("a saved hunt is in the file beside the save: what, when, with what and how
   assert.equal(r.readUInt32LE(60), 200, "to small ones");
   assert.equal(r.readUInt16LE(68), 2, "hits");
   assert.equal(r.readUInt16LE(68 + 28 * 2), 3, "seconds on the quest");
+});
+
+test("a cleared quest's monster that was driven off is listed, with none slain or captured", () => {
+  const monsters = (r: Buffer) => [...r.subarray(0x24, 0x28)];
+  const REPEL = 0x18004;
+  const SLAY = 0x201;
+  const DELIVER = 2;
+  const kept = (
+    flags: number,
+    id: number,
+    { cleared = true, slain = 0, slot = 0, needed = 0 } = {},
+  ) => {
+    const t = hunt({ files: stickWithSave() });
+    t.cpu.setU32(HEADER + 0x6c + slot * 8, flags);
+    t.cpu.setU16(HEADER + 0x70 + slot * 8, id);
+    t.cpu.setU8(HEADER + 0x6a, needed || slot + 1);
+    if (slain) bag(t, id, slain);
+    t.frames();
+    t.home(cleared);
+    t.save();
+    const r = history(t.files).records[0]!;
+    assert.equal(r[0x1c], slain, "large monsters slain");
+    return monsters(r);
+  };
+  assert.deepEqual(kept(REPEL, KUT_KU), [KUT_KU, 0, 0, 0]);
+  assert.deepEqual(kept(SLAY, KUT_KU), [KUT_KU, 0, 0, 0], "a siege the fort stood through");
+  assert.deepEqual(kept(REPEL, KUT_KU, { slot: 1 }), [KUT_KU, 0, 0, 0], "the second goal");
+  assert.deepEqual(kept(REPEL, KUT_KU, { slain: 1 }), [KUT_KU, 1, 0, 0], "slain: listed once");
+  assert.deepEqual(kept(REPEL, KUT_KU, { cleared: false }), [0, 0, 0, 0], "not cleared");
+  for (const slot of [0, 1])
+    assert.deepEqual(kept(SLAY, KUT_KU, { slot, needed: 3 }), [0, 0, 0, 0], "either goal clears");
+  assert.deepEqual(kept(SLAY, KUT_KU, { slot: 1, needed: 1 }), [0, 0, 0, 0], "a goal not needed");
+  assert.deepEqual(kept(DELIVER, KUT_KU), [0, 0, 0, 0], "an item with its number");
+  assert.deepEqual(kept(SLAY, SMALL), [0, 0, 0, 0], "a small monster");
+  assert.deepEqual(kept(REPEL, 0), [0, 0, 0, 0], "no monster");
+  assert.deepEqual(kept(REPEL, 0x7fff), [0, 0, 0, 0], "past the last species");
+  assert.deepEqual(kept(0, KUT_KU), [0, 0, 0, 0], "no goal");
 });
 
 test("a quest ends cleared, failed or abandoned, and only a cleared one pays", () => {
@@ -360,6 +398,21 @@ test("the Monsters tab has the large ones hunted, with the fastest hunt of one a
   assert.deepEqual(t.row(shown, "Yian Kut-Ku"), ["1", "0:03"]);
 });
 
+test("a monster hunted while the quest's own was driven off has no fastest hunt alone", () => {
+  const t = hunt();
+  const RATHALOS = 11;
+  t.cpu.setU8(CHUNKS + RATHALOS * MONSTER_CHUNK_SIZE + MULTIPLIER_SET_OFFSET, 1);
+  t.cpu.setU8(HEADER + 0x6a, 1);
+  t.cpu.setU32(HEADER + 0x6c, 0x18004);
+  t.cpu.setU16(HEADER + 0x70, RATHALOS);
+  t.frames(90);
+  bag(t, KUT_KU, 1);
+  t.frames();
+  t.home();
+  t.reload();
+  assert.deepEqual(t.row(monsters(t), "Yian Kut-Ku"), ["1", "-"]);
+});
+
 test("the Monsters tab puts the most hunted first, with a bar of the slain and the captured", () => {
   const t = hunt();
   hunted(t, 11, 10, 30);
@@ -445,3 +498,24 @@ for (const region of ["EU", "US", "JP", "FUC"] as Region[]) {
     ]);
   });
 }
+
+test("a save after Change Name puts the new name in the file, with no new hunt", () => {
+  const t = hunt({ files: stickWithSave() });
+  t.frames();
+  t.home();
+  t.save();
+  const before = Buffer.from(history(t.files).file);
+  t.cpu.write(SAVE + 0x4a0, Buffer.from("Sam\0\0\0\0\0", "utf16le"));
+  t.save();
+  const { file, numbers } = history(t.files);
+  assert.equal(
+    file.toString("utf16le", 20, 40),
+    "Sam" + "\0".repeat(7),
+    "none of the old one left",
+  );
+  assert.deepEqual(numbers, [1]);
+  assert.deepEqual(file.subarray(40), before.subarray(40), "the rest is as it was");
+  const { writes } = t.stick;
+  t.save();
+  assert.equal(t.stick.writes, writes, "written once");
+});

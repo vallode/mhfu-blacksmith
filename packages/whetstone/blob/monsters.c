@@ -5,6 +5,8 @@
  * fighting over the same fields. See monsters.h.
  */
 /* @fpu: a chased monster is slid back over the floor */
+#include "captured.h"
+#include "chase.h"
 #include "monsters.h"
 #include "rf-util.h"
 
@@ -17,6 +19,9 @@ extern const u8 rf_em_chunks[]; /* game_task's per-species table */
  * feature speeds monsters up.
  */
 extern const u8 rf_motion_tails[] __attribute__((weak));
+/* The party (src/patches/monster-hp.ts), 0 where it isn't found: unit(players, place), a place's hunter or 0. */
+extern u8 *const rf_party_players[] __attribute__((weak));
+extern const u8 rf_party_unit[] __attribute__((weak));
 
 /* Three copies of its position (f32 x, y, z), moved together. */
 #define LAST_POSITION 0x210
@@ -26,11 +31,8 @@ extern const u8 rf_motion_tails[] __attribute__((weak));
 /* How far it's slid a frame (a Yian Kut-Ku stranded in Forest and Hills was 1600 from the hunter). */
 #define SLIDE 40
 #define ATTACK 0x380  /* f32, rewritten at spawn and at rage start and end */
-/* What it's doing: its move's group, its body's motion, and its AI's "think now" flag. */
+/* Its body's motion. */
 #define IDLE_MOTION 1001   /* record 1: every species' looping idle (except siege) */
-#define THINK 0x4b5        /* u8: the AI picks its next move the next frame */
-/* Its body's first animation channel: the frame it's at (f32, two a game frame). */
-#define MOTION_FRAME 0x90
 /* u8: % added to its animation speed, read each frame; moves set and clear it. */
 /* The HUD object hook 0 passes: its quest's clock, ticks left. */
 
@@ -45,6 +47,7 @@ static u8 *save;
  */
 static u8 *scaled[MANAGER_SLOTS];
 static u8 species[MANAGER_SLOTS], alive[MANAGER_SLOTS], fresh[MANAGER_SLOTS];
+static u8 followed[MANAGER_SLOTS]; /* it has followed a hunter, and is still aware */
 static s32 last_time;
 static u8 quest_over;
 static s16 scaled_max[MANAGER_SLOTS];
@@ -142,7 +145,7 @@ static void cut_idle(u8 *m, u32 slot, u32 cap, int advancing) {
   if (!advancing) return;
   if (++idled[slot] < cap) return;
   idled[slot] = 0;
-  m[THINK] = 1;
+  m[MONSTER_THINK] = 1;
 }
 
 /* A non-negative float's whole part, without an FPU. */
@@ -180,7 +183,7 @@ static int in_tail(const u8 *m, u32 bonus) {
     u32 start = (u32)(entries[k] >> 8) * 4;
     if (start == 0) return 2;
     u32 rage = speed_pct(*(const u32 *)(m + MONSTER_RATE));
-    return whole(*(const u32 *)(m + MOTION_FRAME)) * 10000 >= start * (100 + bonus) * rage ? 1 : 0;
+    return whole(*(const u32 *)(m + UNIT_MOTION_FRAME)) * 10000 >= start * (100 + bonus) * rage ? 1 : 0;
   }
   return 0;
 }
@@ -236,7 +239,11 @@ static void frame(u8 *hud) {
     u8 *m = *(u8 **)(manager + MANAGER_MONSTERS + slot * 4);
     if (!m || !(m[UNIT_FLAGS] & 1) || !rf_monster_is_large(m)) continue;
     s16 max = *(s16 *)(m + UNIT_HP_MAX);
-    int living = *(s16 *)(m + UNIT_HP) > 0;
+    /*
+     * A captured one keeps its health until it's gone. The game sets the next of a quest with
+     * several up in the same body, often as healthy, so only this tells the two apart.
+     */
+    int living = *(s16 *)(m + UNIT_HP) > 0 && !captured(m);
     if (scaled[slot] != m || species[slot] != m[UNIT_TYPE] || scaled_max[slot] != max ||
         (living && !alive[slot])) {
       /* A monster not seen yet, or a new one in the same place. */
@@ -246,11 +253,20 @@ static void frame(u8 *hud) {
       written[slot][0] = written[slot][1] = 0;
       idled[slot] = 0;
       sped[slot] = 0;
+      followed[slot] = 0;
       fresh[slot] = 1;
     }
     alive[slot] = living;
     rf_boost b = {0, 0, 0, 0, 0, 0};
+    m[MONSTER_FOLLOWS] = 0; /* a chase's booster says so again */
     for (u32 k = 0; k < BOOSTERS && boosters[k]; k++) boosters[k](m, slot, &b);
+    /*
+     * One that followed, and doesn't now, isn't pinned until it's no longer aware
+     * of the hunter, or it would walk on the spot for as long as that takes.
+     */
+    if (m[MONSTER_FOLLOWS]) followed[slot] = 1;
+    else if (m[MONSTER_AWARE] != 1) followed[slot] = 0;
+    else if (followed[slot]) m[MONSTER_FOLLOWS] = FOLLOWS_NONE;
     fresh[slot] = 0;
     const s16 total = (s16)((100 + b.hp) * (100 - b.less) / 100 - 100);
     if (total != hp_percent[slot] && max > 0 && *(s16 *)(m + UNIT_HP) > 0) {
@@ -268,12 +284,36 @@ static void frame(u8 *hud) {
   }
 }
 
+/* The first of the party in `area`, the same one on every console; `own` where the party isn't known. */
+static const u8 *first_in(u16 area, const u8 *own) {
+  if (!rf_party_players || !rf_party_unit) return own;
+  u8 *players = *rf_party_players;
+  if (!rf_in_ram_words(players)) return own;
+  for (u32 k = 0; k < MAX_HUNTERS; k++) {
+    const u8 *h = (const u8 *)rf_call8(rf_party_unit, (u32)players, k, 0, 0, 0, 0, 0, 0);
+    if (rf_in_ram_words(h) && (h[UNIT_FLAGS] & 1) && *(const u16 *)(h + UNIT_AREA) == area) return h;
+  }
+  return own;
+}
+
 void rf_monster_to_floor(u8 *m, const u8 *hunter) {
   const u16 floor = *(const u16 *)(m + FLOOR);
   if (m[MONSTER_POSTURE] != POSTURE_AIR || (floor && !(floor & NO_FLOOR))) return;
   const u16 area = *(const u16 *)(m + UNIT_AREA);
-  /* Not on its way out of the area. */
-  if (area != *(const u16 *)(hunter + UNIT_AREA) || area != *(const u16 *)(m + MONSTER_DEST_AREA)) return;
+  /*
+   * Not while it flies by its route: on its way out of the area, or out to
+   * turn. One that takes to the fight instead is slid, though it keeps the
+   * goal of a turn (rf_chase_turning): it circled far off the map. One that
+   * has come in by its route is in another mode from its first frame here.
+   */
+  const u16 mode = *(const u16 *)(m + MONSTER_ROUTE_MODE);
+  if (mode == MODE_AREA || mode == MODE_MOVE) return;
+  /*
+   * Whatever area it was last bound for, which another console's copy may not
+   * have been told.
+   */
+  if (area != *(const u16 *)(hunter + UNIT_AREA)) return;
+  hunter = first_in(area, hunter);
   const float *at = (const float *)(m + UNIT_POSITION), *to = (const float *)(hunter + UNIT_POSITION);
   const float x = to[0] - at[0], z = to[2] - at[2];
   const float ax = x < 0 ? -x : x, az = z < 0 ? -z : z;

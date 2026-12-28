@@ -64,7 +64,9 @@ extern const u8 rf_duel_row_print_site[]; /* print(printer, x, y, colour, text):
 extern const u8 rf_duel_help_site[];
 extern const u8 rf_duel_help_text_site[];
 extern const u8 rf_duel_buzz_site[];
-extern const u8 rf_duel_test[];       /* its value: 1 opens the row from the start, 2 also starts a cook-off on entering the kitchen (testing) */
+/* Its value: 0 in what players get; for testing, 1 opens the row from the start and every win finds a
+   part, 2 also starts a cook-off on entering the kitchen. Weak, or its tests for 0 are dropped. */
+extern const u8 rf_duel_test[] __attribute__((weak));
 /* The music (channel 0 the town's, 1 the kitchen's own): the kitchen's calls of it. */
 extern u8 *const rf_duel_music[];      /* the global holding the music object */
 extern const u8 rf_duel_music_play[];  /* play(music, channel, track, 0x7f): at the music's own volume */
@@ -110,7 +112,6 @@ extern const struct hunt_record *rf_hunts_recent(u32 back) __attribute__((weak))
 /* An actor (the hunter, a chef): position (three copies), facing, motion. */
 #define POS_A 0x40
 #define POS_C 0x210
-#define FACING 0x1f4    /* u16: 0 faces +z, 0x4000 +x */
 #define PLAY_MOTION 0x28       /* a town Felyne's vtable: its blended motion call */
 /* A motion track, the first of an actor's: */
 #define TRACK_FRAME 0x90  /* float: where it is */
@@ -315,6 +316,8 @@ static u32 line_frames;      /* hook calls the line has shown */
 static u32 revealed;         /* its characters shown so far */
 static char shown_text[LINE_BYTES];
 static u8 shot = SHOT_WIDE;
+#define NO_SHOT 0xff
+static u8 seen_shot = NO_SHOT; /* the shot the camera is at: none outside a duel */
 static u8 shaking, flashing;
 
 /* Where someone was, and the motion they played. */
@@ -910,9 +913,8 @@ static void result(void) {
   const u32 part = won && ((u32)rf_duel_test || !rnd(FIND_CHANCE)) ? find_part() : 0;
   if (part) {
     l = line(ME, "WHAT'S THIS?");
-    l->motion[ME] = MO_ANSWER;
     l->voice = MEOW, l->volume = VOICE_VOLUME;
-    add(l, "Something crunched in my dish, nya...\nA ");
+    add(l, "Something crunched in my dish, nya...\n");
     add_part(l, part);
     add(l, "? From one of your hunts!");
     l = line(KITCHEN, 0);
@@ -972,14 +974,14 @@ static void place(u8 *a, float x, float y, float z, u16 facing) {
     float *p = (float *)(a + at[k]);
     p[0] = x, p[1] = y, p[2] = z;
   }
-  *(u16 *)(a + FACING) = facing;
+  *(u16 *)(a + UNIT_FACING) = facing;
 }
 
 static void remember(spot_t *s, u8 *a) {
   const float *p = (const float *)(a + UNIT_POSITION);
   s->actor = a;
   s->at[0] = p[0], s->at[1] = p[1], s->at[2] = p[2];
-  s->facing = *(u16 *)(a + FACING);
+  s->facing = *(u16 *)(a + UNIT_FACING);
   s->motion = *(u16 *)(a + UNIT_MOTION);
 }
 static void put_back(const spot_t *s) { place(s->actor, s->at[0], s->at[1], s->at[2], s->facing); }
@@ -1170,6 +1172,8 @@ static void set3(float *v, float x, float y, float z) { v[0] = x, v[1] = y, v[2]
 
 static void camera(u8 *renderer) {
   float eye[3], at[3];
+  if (seen_shot != shot && rf_frames60_cut) rf_frames60_cut();
+  seen_shot = shot;
   switch (shot) {
   case SHOT_LEFT: /* each chef from the front, a little above */
     set3(eye, SET_X - APART + 45.0f, COUNTER + 62.0f, SET_Z + 205.0f);
@@ -1305,6 +1309,7 @@ static void end(u8 *hud) {
   music_off();
   victor = -1;
   state = IDLE;
+  if (rf_frames60_cut) rf_frames60_cut(); /* everyone's home at once */
 }
 
 /* ---- drawing ---- */
@@ -1610,8 +1615,8 @@ static void read_line(void) {
   if (line_frames == l->delay) slam(l);
   line_frames++;
   if (line_frames <= l->delay) return;
-  /* The loser's grumble, as the result is read out. */
-  if (victor >= 0 && l->speaker == KITCHEN && line_frames == 20) {
+  /* The loser's grumble, as the result is read out (not at the line of a part found after it). */
+  if (victor >= 0 && l->speaker == KITCHEN && l->motion[loser] && line_frames == 20) {
     voice(GRUMBLE, VOICE_VOLUME, chefs[loser].actor);
   }
   const u32 wait = l->delay + (l->shout ? SHOUT_CALLS : 0);
@@ -1690,12 +1695,12 @@ static u32 board_row(u32 row) {
   return row < COOK_OFF_SHOWN ? row : row == COOK_OFF_SHOWN ? COOK_OFF_ROW : row - 1;
 }
 
-static const char label[] = "Cook-off";
+static const char *const label = "Cook-off";
 #define GREY 10 /* the list's colour for a row that can't open */
-static const char help_open[] = "Pit one of your Chefs against\na rival chef in a cook-off.\nYour Chef earns experience.";
-static const char help_locked[] = "Opens once you clear the\nVillage's 3-star urgent quest.";
-static const char help_chefs[] = "A cook-off needs two Chefs in\nthe kitchen: yours, and one to\nplay the rival.";
-static const char help_cooked[] = "Your Chefs need a break. Sleep\nin your House or end a quest\nfor another cook-off.";
+static const char *const help_open = "Pit one of your Chefs against\na rival chef in a cook-off.\nYour Chef earns experience.";
+static const char *const help_locked = "Opens once you clear the\nVillage's 3-star urgent quest.";
+static const char *const help_chefs = "A cook-off needs two Chefs in\nthe kitchen: yours, and one to\nplay the rival.";
+static const char *const help_cooked = "Your Chefs need a break. Sleep\nin your House or end a quest\nfor another cook-off.";
 /* Why the Cook-off row is shut, its help then; 0 when it opens. */
 static const char *shut(void) {
   return !unlocked() ? help_locked : !ready() ? help_chefs : cooked ? help_cooked : 0;
@@ -1923,6 +1928,7 @@ static void hook(u8 *arg) {
     town(m);
   } else if (m->game == rf_duel_look) {
     if (state == RUNNING && valid((void *)m->args[0])) camera((u8 *)m->args[0]);
+    else seen_shot = NO_SHOT;
   } else if (m->game == rf_duel_names || m->game == rf_duel_labels) {
     if (state == RUNNING && !m->handled) {
       m->handled = 1;

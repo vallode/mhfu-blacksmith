@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import ModelFrame from "@/components/ModelFrame";
 import ModelViewer from "@/components/ModelViewer";
 import { cn } from "@/lib/cn";
 import { HUNTER_BARE_FEMALE_MODEL, HUNTER_BARE_MODEL } from "@/lib/hunter";
@@ -18,7 +19,7 @@ import {
   type PickedLooks,
 } from "@/lib/hunter-look";
 import { armorModelSlot, type ArmorModelUrls, type ArmorSetModelUrls } from "@/lib/models";
-import { modelPanel, modelPanelButton } from "@/styles/model";
+import { modelOverlay, modelPanel, modelPanelButton, modelTopLeft } from "@/styles/model";
 import { useT } from "@/context/LanguageContext";
 import { useSave } from "@/context/SaveContext";
 
@@ -153,7 +154,7 @@ function Switch<T extends string>({
   onChange: (value: T) => void;
 }) {
   return (
-    <div className="flex gap-4" role="group" aria-label={label}>
+    <div className="flex gap-4 whitespace-nowrap compact:gap-2" role="group" aria-label={label}>
       {options.map((option) => (
         <button
           key={option.value}
@@ -349,7 +350,7 @@ export default function ArmorModelViewer({
     ) : undefined;
 
   return (
-    <div className="relative h-full w-full">
+    <ModelFrame>
       {/* Shown once it's known whether it can be worn, so it loads once. */}
       {!(onHunter && canWear === undefined) && (
         <ModelViewer
@@ -365,7 +366,9 @@ export default function ArmorModelViewer({
         <div
           className={cn(
             modelPanel,
-            "absolute top-2 left-2 z-10 flex flex-wrap gap-x-[3.2rem] gap-y-[0.4rem]",
+            modelOverlay,
+            modelTopLeft,
+            "flex flex-wrap gap-x-[3.2rem] gap-y-[0.4rem]",
           )}
         >
           {canShowSet && hasPiece && (
@@ -392,6 +395,6 @@ export default function ArmorModelViewer({
           )}
         </div>
       )}
-    </div>
+    </ModelFrame>
   );
 }

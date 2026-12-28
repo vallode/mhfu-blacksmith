@@ -84,3 +84,18 @@ static void take_hosts(void) {
     *o = n;
   }
 }
+
+/* --- For the server's log (rf.h). --- */
+
+u32 rf_pact_said(void) {
+  if (state == IDLE) return 0;
+  if (vote_lost) return RF_PACT_SAID_NO_VOTE;
+  if (state != SEALED) return 0;
+  return taken | (u32)(sealed & taken) << 8 | (u32)paid << 16 | (u32)jackpot_lost << RF_PACT_SAID_LOST |
+         (failed_spent >= 0 ? RF_PACT_SAID_FAILED : 0) | (winded ? RF_PACT_SAID_WIND : 0);
+}
+
+u32 rf_pact_cards_said(struct rf_vote_card *cards) {
+  for (u32 k = 0; k < OFFERS; k++) cards[k] = card_of(&offer[k]);
+  return perked;
+}

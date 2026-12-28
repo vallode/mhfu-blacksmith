@@ -10,6 +10,8 @@
  */
 /* First of the pad callbacks: it reads the frame's packets, which the online features' go through. */
 INIT(net_share)
+/* Before every feature that keeps the pad's buttons from the rest: it times the player's last press. */
+INIT(away)
 /* Its pad callback rewrites the game's code, not the buttons: its place among them doesn't matter. */
 INIT(swap_confirm)
 /*
@@ -17,6 +19,8 @@ INIT(swap_confirm)
  * and before contract_fee, which makes the copy of the save that the last hunt has to be in.
  */
 INIT(hunt_stats)
+/* Before photo, perks, horn_songs and other pad readers: its START page keeps buttons from them. */
+INIT(requests)
 /* Before the menu, whose draw they make the game's call ahead of. */
 INIT(send_all)
 INIT(quest_end)
@@ -37,6 +41,8 @@ INIT(monster_hp)
 INIT(pact)
 INIT(pact_vote)
 INIT(monsters)
+/* Where elite's calls of the AI's area ops were: before roam, which hooks them too. */
+INIT(chase)
 INIT(elite)
 INIT(aggression)
 INIT(calm_smalls)
@@ -64,6 +70,8 @@ INIT(improve_pips)
 INIT(harvest)
 INIT(farm_upgrades)
 INIT(perks)
+/* Before combine and favorites, which make the calls it changes the buttons of. */
+INIT(item_filters)
 /* After send-all and the menu, which make the menus' draw call first. */
 INIT(combine)
 INIT(supply_mark)
@@ -76,6 +84,8 @@ INIT(face_gender)
 INIT(gather)
 /* After the Guild perks, so a monster the Flute calls goes for its hunter over Provoker's. */
 INIT(flute)
+/* Its call, the receiver's item effect, is its own. */
+INIT(wide_area)
 INIT(hall_meals)
 INIT(hall_smithy)
 INIT(hall_equipment)
@@ -143,15 +153,21 @@ INIT(hall_marks)
 /* Before Hunter marks: on a quest name plate the bars take the icon's place, and a mark only shows without them. */
 INIT(signal_bars)
 INIT(hunter_marks)
+/* After the village ghosts, which handle their templates' tags. */
+INIT(away_tag)
+/* Its calls (the Gestures page's and the gestures') are its own: its place doesn't matter. */
+INIT(new_gestures)
 INIT(event_quests)
+/* Its calls (the Quest Board's and its file's) are its own: its place doesn't matter. */
+INIT(quest_board)
 /* Its calls (the quest boards', by their sites) are its own: its place doesn't matter. */
 INIT(dlc_quests)
 /* Before 60 FPS, which walks the list it has added to. */
 INIT(see_through)
 /* 60 FPS takes the frame start's swap and show calls alone, so its place is free. */
 INIT(frames60)
-/* Its call (the dash's, by its site) is its own: its place doesn't matter. */
-INIT(sprint)
+/* Its call (the one after ○'s part, by its site) is its own: its place doesn't matter. */
+INIT(auto_climb)
 /* Its calls (the whetstone action's, by their sites) are its own: its place doesn't matter. */
 INIT(sharpen_strokes)
 /* Its call (a character card's name, by its site) is its own: its place doesn't matter. */
@@ -160,3 +176,7 @@ INIT(last_played)
 INIT(empty_comrade)
 /* Its pad callback only touches the music's level: its place is its settings' in their tab. */
 INIT(sound_levels)
+/* After menu, hunt_stats_hits and wishlist: adds its START page 3 entry. */
+INIT(requests_menu)
+/* After requests, whose resident helpers and save state it builds on. */
+INIT(requests_board)

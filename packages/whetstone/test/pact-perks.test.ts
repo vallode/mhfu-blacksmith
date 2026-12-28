@@ -121,6 +121,58 @@ test("Second Wind: the jackpot outlasts the first faint, but not its speed bonus
   assert.equal(again.cpu.u32(QUEST + 0x14), 900, "the second faint loses it");
 });
 
+/** What the pact tells the server's log (rf.h, rf_pact_said), read. */
+function saidOf(q: Quest) {
+  const v = q.cpu.call(q.symbol("rf_pact_said"), []) >>> 0;
+  return {
+    taken: v & 7,
+    holding: (v >>> 8) & 7,
+    paid: (v >>> 16) & 7,
+    lost: (v >>> 24) & 3,
+    wind: v >>> 31 === 1,
+  };
+}
+
+test("the server's log hears a jackpot's faint, Second Wind, and what was put in the rewards", () => {
+  const start = () => {
+    const { q } = questOffering(glass, 1, "hunt", perked(PERK.wind | PERK.fate));
+    assert.equal(saidOf(q).taken, 0, "nothing before the seal");
+    take(q, glass);
+    return q;
+  };
+  const faint = (q: Quest) => {
+    q.cpu.setU16(HUNTER + 0x2e4, 0);
+    q.frame();
+    q.cpu.setU16(HUNTER + 0x2e4, 1);
+    q.frame();
+  };
+  const jackpotOnly = { taken: 4, holding: 4, paid: 0, lost: 0, wind: false };
+  const q = start();
+  assert.deepEqual(saidOf(q), jackpotOnly);
+  // Its cards, as the server reads them: the jackpot's item (204) and how many, and its zenny.
+  const CARDS = 0x09a12300;
+  q.cpu.call(q.symbol("rf_pact_cards_said"), [CARDS]);
+  assert.deepEqual([q.cpu.u8(CARDS + 25), q.cpu.u8(CARDS + 26)], [4, 0xff], "a jackpot, an item");
+  assert.equal(q.cpu.u16(CARDS + 28), 204);
+  assert.equal(q.cpu.u32(CARDS + 32), 8000);
+  const promised = q.cpu.u8(CARDS + 27);
+  faint(q);
+  assert.deepEqual(saidOf(q), { ...jackpotOnly, wind: true });
+  q.cpu.setU8(QUEST, 1);
+  q.frame();
+  q.complete();
+  assert.deepEqual(saidOf(q), { ...jackpotOnly, wind: true, paid: 4 });
+  assert.equal(q.cpu.u16(REWARD_BOX + 2), promised, "as many as the card said");
+
+  const lost = start();
+  faint(lost);
+  faint(lost);
+  lost.cpu.setU8(QUEST, 1);
+  lost.frame();
+  lost.complete();
+  assert.deepEqual(saidOf(lost), { ...jackpotOnly, wind: true, lost: 1 });
+});
+
 test("Heavy Haul: an item pact and a jackpot give one more", () => {
   const q = perked(PERK.haul);
   const seen = new Set<string>();
@@ -344,9 +396,18 @@ function trainingQuest(mask: number) {
 /**
  * The test hunt, a Training School quest (`id`) or not (0), whose reward
  * table gives Kut-Ku Coins and Blackbelt Tickets; with `ticket` false, coins alone.
+ * It pays `reward`, less `faint` for each faint.
  */
-function training(q: Quest, n: number, id = 21001, ticket = true) {
+function training(
+  q: Quest,
+  n: number,
+  id = 21001,
+  ticket = true,
+  [reward, faint] = [900, 300] as readonly [number, number],
+) {
   q.setUpQuest(90000 + n);
+  q.cpu.setU32(QUEST + 0x14, reward);
+  q.cpu.setU32(QUEST + 0x18, faint);
   q.cpu.setU16(HEADER + 0x64, id);
   q.cpu.setU32(HEADER + 0x0c, 0x680);
   q.cpu.load(HEADER + 0x680, [0x0003_8000, 0x6a0, 0x0000_ffff]);
@@ -404,6 +465,37 @@ test("a training quest's pacts pay its own zenny and rewards, no pieces or monst
   );
   assert.ok(rewards.has("Bone Kris"));
   assert.ok(![...rewards].some((r) => /Ticket/.test(r)), [...rewards].join(", "));
+});
+
+test("One cart isn't offered where a faint already takes the whole reward, nor by Second Look", () => {
+  const q = trainingQuest(PERK.look);
+  let n = 0;
+  const carts = (reward: number, faint: number) => {
+    let dealt = 0;
+    let redrawn = 0;
+    for (let k = 1; k < 300; k++) {
+      const list = training(q, ++n, 21001, true, [reward, faint]);
+      assert.equal(list.length, 3);
+      if (list.some(penalty(/^One cart/))) {
+        dealt++;
+        continue;
+      }
+      q.frame(B.square);
+      if (offers(q.frame()).some(penalty(/^One cart/))) redrawn++;
+    }
+    return { dealt, redrawn };
+  };
+  assert.deepEqual(carts(1000, 1000), { dealt: 0, redrawn: 0 });
+  assert.deepEqual(carts(1000, 1100), { dealt: 0, redrawn: 0 });
+  // Three faints, two, and a quest that pays nothing (no faint takes all of nothing).
+  for (const [reward, faint] of [
+    [900, 300],
+    [1000, 999],
+    [0, 0],
+  ] as const) {
+    const { dealt, redrawn } = carts(reward, faint);
+    assert.ok(dealt > 0 && redrawn > 0, `${reward}z, ${faint}z a faint: ${dealt}, ${redrawn}`);
+  }
 });
 
 test("a training quest's jackpots pay its tickets and its own zenny; Lost pouch isn't one", () => {
@@ -578,6 +670,21 @@ test("Hunted is only offered where a monster can follow", () => {
   const arena = quest();
   arena.roam(2);
   never(arena);
+  // Yama Tsukami's script waits on its quest.
+  const offered = (em: number) => {
+    const q = quest();
+    q.roam();
+    q.cpu.setU8(EXTERNS.rf_em_chunks + em * 0x1d0 + 0x14f, 1);
+    for (let n = 1; n < 400; n++) {
+      q.setUpQuest(90000 + n, 1, "hunt", 50);
+      q.cpu.setU16(HEADER + 0x640, em);
+      q.settle();
+      if (offers(q.frame()).some(penalty(HUNTED))) return true;
+    }
+    return false;
+  };
+  assert.ok(!offered(58));
+  assert.ok(offered(LARGE), "but another in its place");
 });
 
 test("Hunted keeps a monster on the hunter, and out of Base Camp", () => {
@@ -715,6 +822,7 @@ test("Unseen fails the quest once a large monster is engaged with the hunter", (
   const lines = q.frame();
   assert.equal(q.cpu.u32(QUEST + 0x10), 1);
   assert.ok(lines.some((l) => /You were noticed/.test(l)));
+  assert.equal((q.cpu.call(q.symbol("rf_pact_said"), []) >>> 29) & 1, 1, "the server's log hears");
 });
 
 const FRENZY_RAGE = HEADER + 0x700;

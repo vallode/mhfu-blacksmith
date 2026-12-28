@@ -1,0 +1,174 @@
+# When the ad hoc server breaks
+
+What's in place for Whetstone's online play, and what to do when it isn't enough.
+It's sized for what there is: two servers, about 100 players a day and at most 17 at
+once (**measured**, 23–27 December 2026), and one person to fix things.
+
+## What happens by itself
+
+| What breaks                     | What players see                                                | What fixes it                                                                                              |
+| ------------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| The server process crashes      | Everyone on that server is dropped; discs in the village rejoin | systemd starts it again after 2 s, however often it crashes                                                |
+| A release doesn't start         | Nothing                                                         | The deploy goes back to the last one (`deploy/receive.sh`)                                                 |
+| Singapore is down               | Its players are dropped, then reach Germany at a higher ping    | Route 53's health check takes it out of `adhoc.vallode.com`. Not tried yet: a minute or two, **estimated** |
+| Germany, the home, is down      | The same, to Singapore. Villages, halls and hunts work          | The same. Linking, marks, leaderboards, pact votes, Soullink and event quests wait for the home            |
+| The link between the two breaks | Players on one don't see those on the other                     | It reconnects by itself                                                                                    |
+
+## Who says so
+
+In the alerts' Discord channel:
+
+- **The servers** post their own trouble: a crash, errors, slowness, the link down
+  (`ALERT_WEBHOOK` in `/etc/adhoc-server.env`).
+- **Mossie** posts what they can't, from Cloudflare (`apps/mossie/src/watch.ts`): a server
+  that hasn't answered 3 checks in a row, a minute apart, and no new backup for 3 hours; then once more when
+  it's over. It asks each server by its own name (`eu.`, `sg.`), as `adhoc.vallode.com` goes to
+  whichever is up.
+
+If Mossie or Discord is down, nobody says anything. That's accepted.
+
+## What's backed up
+
+`links.db` on the home: linked hunters and their keys, marks, leaderboards. Every hour the
+home copies it (`apps/adhoc-server/src/backup.ts`):
+
+| Where                                        | Kept                                         | For                                  |
+| -------------------------------------------- | -------------------------------------------- | ------------------------------------ |
+| `/var/lib/adhoc-server/backups` on the home  | 24 hours                                     | a mistake, a bad release             |
+| the R2 bucket `adhoc-backups`, on Cloudflare | every hour for 2 days, then one a day for 30 | the machine, or all of Hetzner, gone |
+
+So at most an hour of links and leaderboard time is lost, or more if Mossie or R2 was down too: then
+only the newest copy is sent once they're back. A hunter unlinked since the
+backup is linked again when it's put back; one unlinked is gone from every backup after 30 days (if new ones stop coming, the last is kept longer).
+
+**Not backed up**, because it can be made again or isn't worth keeping:
+
+- `/etc/adhoc-server.env`, which holds the secrets: keep a copy in your password manager.
+- Event quests (`/var/lib/adhoc-server/event-quests`): made again with Whetstone's
+  `event-quest` script.
+- The dashboard's history and the 30 days of records.
+- The server itself is in git, and Singapore holds nothing of its own.
+
+## Setting it up, once
+
+1. In the Cloudflare dashboard, open R2 and turn it on (it asks for a card; 10 GB is free and this
+   takes a few MB). Then make the bucket, **before** Mossie is deployed with it:
+
+   ```bash
+   pnpx wrangler@4.152.0 r2 bucket create adhoc-backups
+   ```
+
+2. Give Mossie the alerts' webhook, the same URL as `ALERT_WEBHOOK` on the home:
+
+   ```bash
+   cd apps/mossie && pnpx wrangler@4.152.0 secret put ALERT_WEBHOOK
+   ```
+
+3. Deploy Mossie, if it hasn't been since the bucket was made (its README, "Setting it up").
+
+4. On the home, add Mossie's address to `/etc/adhoc-server.env`, then
+   `sudo systemctl reload adhoc-server`, which drops nobody:
+
+   ```
+   BACKUP_URL=https://mhfu-discord-bot.<account>.workers.dev/backup
+   ```
+
+5. The settings hold secrets: `sudo chmod 600 /etc/adhoc-server.env` on both servers.
+6. Check one arrived, and that it can be read (below, "Getting a backup", then
+   `sh restore.sh --check`). Do this again every few months: a backup nobody has opened is a hope.
+
+## Getting a backup
+
+From R2: the dashboard (R2 › `adhoc-backups`) lists and downloads them. Or, with a name from
+that list:
+
+```bash
+pnpx wrangler@4.152.0 r2 object get --remote adhoc-backups/links-2026-12-27T0800Z.db.gz --file links.db.gz
+```
+
+From the home: `sudo ls /var/lib/adhoc-server/backups`.
+
+See what's in one, on any machine with Node 26, changing nothing:
+
+```bash
+sh apps/adhoc-server/deploy/restore.sh --check links.db.gz
+```
+
+It holds players' keys and Discord accounts: delete the copy when done.
+
+## Links, marks or leaderboards are wrong or damaged
+
+Put back the last good copy, on the home. It drops everyone on that server for a few seconds:
+
+```bash
+scp apps/adhoc-server/deploy/restore.sh links.db.gz <you>@eu.adhoc.vallode.com:
+ssh -t <you>@eu.adhoc.vallode.com "sudo sh restore.sh links.db.gz"
+```
+
+What was there is kept beside it as `links.db.before-<time>`. To undo, as root on the server. The
+`rm` matters: SQLite would write a `-wal` left by the restored database into the old one.
+
+```bash
+cd /var/lib/adhoc-server
+systemctl stop adhoc-server
+rm -f links.db links.db-wal links.db-shm
+mv links.db.before-<time> links.db
+[ ! -e links.db.before-<time>-wal ] || mv links.db.before-<time>-wal links.db-wal
+systemctl start adhoc-server
+```
+
+Once all is well, delete it (`sudo sh -c 'rm /var/lib/adhoc-server/links.db.before-*'`): nothing
+else does, and it holds the keys and accounts of players who unlink later.
+
+## A release broke something
+
+Revert its commit on main: that deploys to both servers, dropping nobody. If the server can't be
+kept up long enough for that, on each machine (the last five releases are there):
+
+```bash
+sudo ls -t /opt/adhoc-server/releases
+sudo ln -sfn /opt/adhoc-server/releases/<commit> /opt/adhoc-server/current
+sudo systemctl restart adhoc-server
+```
+
+## The home's machine is gone
+
+First look at Hetzner's console and status page: a machine that will be back within hours is best
+waited for, as everyone can play on Singapore meanwhile. If it's gone, make a new one, at Hetzner or
+anywhere else:
+
+1. A machine with Debian 13 and a public IPv4 and IPv6. TCP 27312–27314 open to all, 27315 to
+   Singapore's address only.
+2. A new deploy key and `setup.sh` (the server's README, "Setting it up, once", 1 and 2).
+3. `/etc/adhoc-server.env` from your password manager, then `chmod 600` it. Without a copy:
+   - `PEER_SECRET`: it's in Singapore's `/etc/adhoc-server.env`.
+   - `LINK_SECRET`: make a new one (`openssl rand -hex 32`) and give it to Mossie too:
+     `cd apps/mossie && pnpx wrangler@4.152.0 secret put ADHOC_API_SECRET`. Players' links don't depend on it.
+   - `DISCORD_APPLICATION_ID`: the Developer Portal. `ALERT_WEBHOOK`: the Discord channel's
+     Integrations. `BACKUP_URL`: above. `EVENT_QUESTS_DIR=/var/lib/adhoc-server/event-quests`. `TEAM_ACCOUNTS`, if it was set (the
+     server's README, "Protected names"): the same as Singapore's.
+4. The newest backup from R2, put back with `restore.sh` (it doesn't need a release yet).
+5. The GitHub environment `adhoc-server`: its three secrets, from the new machine. Then Actions ›
+   Deploy › Run workflow, `adhoc-server`.
+6. `eu.adhoc.vallode.com`'s `A` and `AAAA` in Cloudflare to the new addresses. Singapore and Mossie
+   find it by that name.
+7. In Route 53, the home's two records and its health check to the new addresses.
+8. The dashboard's tunnel: `tunnel.sh` with the same token.
+9. Check: `curl http://eu.adhoc.vallode.com:27314/status`, `/link` on Discord, and that Mossie says it's back.
+
+If the old machine comes back after that, stop its server (`systemctl disable --now
+adhoc-server`) before anything else: two homes would each keep their own links.
+
+That's about an hour's work, **estimated**; it hasn't been rehearsed as a whole.
+
+## Singapore's machine is gone
+
+Nothing is lost. Its players use Germany until there's a new one: steps 1, 2, 5, 6 and 7 with
+its own names (`adhoc-server-sg`, `sg.`), and `SERVER_ID=1`, `PEERS=0=eu.adhoc.vallode.com` and the home's
+`PEER_SECRET` as its settings, with the home's `TEAM_ACCOUNTS` if it has any. Open 27315 on the home to the new address.
+
+## The DNS is broken
+
+`adhoc.vallode.com` needs both Cloudflare and Route 53. If Route 53 is the one down, replace its
+`CNAME` in Cloudflare with the home's `A` and `AAAA` (the server's README, "The names"). If
+Cloudflare is, players can type a server's address in PPSSPP as the ad hoc server; tell them on Discord.

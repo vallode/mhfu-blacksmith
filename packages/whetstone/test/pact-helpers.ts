@@ -157,7 +157,7 @@ export function questText(q: Quest) {
 
 export const glass = penalty(/^Glass: 1 health, a faint fails$/);
 export const JACKPOT =
-  /^(Glass: 1 health, a faint fails|Exhausted: seen, 80% less stamina|Bleeding: health drains to 1|Lost pouch: items to the box|Lost pouch: all but your shots|Clean cuts: a bounce loses it|Brawl: stay close or bleed)$/;
+  /^(Glass: 1 health, a faint fails|Exhausted: seen, -80% stamina regen|Bleeding: health drains to 1|Lost pouch: items to the box|Lost pouch: all but your shots|Clean cuts: a bounce loses it|Brawl: stay close or bleed)$/;
 export const jackpot = penalty(JACKPOT);
 /** Each jackpot's reward on the Low Rank test quest (900z): its share of the rank pay (1000z at 0 stars: Glass 8×, Lost pouch 6.5×, Bleeding and Brawl 5.5×, Exhausted 4×), its amount of Dragonite Ore (2 a hard pact). */
 export const JACKPOT_REWARDS: Record<string, string> = {

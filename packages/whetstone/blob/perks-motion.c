@@ -76,10 +76,9 @@ void sceKernelIcacheInvalidateAll(void);
 /* The calls: the two carve motion starts, then High Speed Gathering's check. */
 #define MOTION_CALLS 3
 
-/* The hunter's action (a byte), its animator rates, item timer and motion bit. */
+/* The hunter's action (a byte), its animator rates and item timer. */
 #define MOTION_RATE_A 0x94
 #define MOTION_RATE_B 0xd4
-#define MOTION_RUNNING 0xbc /* bit 0: the animator is playing a motion */
 
 /* The actions: hand gather, carves (subtypes 3 and 7), running and sheathing. */
 #define MOTION_GATHER 71
@@ -146,13 +145,12 @@ static int motion_row_has(const u8 *row, u32 species) {
 /* The speedup owned Lores give a species, or 0. */
 static u32 motion_cover(u32 species) {
   u32 speedup = 0;
-  for (u32 p = 1; p < PERKS; p++) {
+  for (u32 p = track_first(LORE); p; p = track_next[p]) {
     if (!owned(p)) continue;
     const gate_t *g = &perks[p].gate[0];
     if (g->kind != G_MILESTONE || g->what < CT_HUNT_BULLDROME || g->what > CT_HUNT_UKANLOS)
       continue;
-    if (in_track(p, LORE) && motion_row_has(hunt_species[g->what], species) &&
-        speedup < MOTION_LORE)
+    if (motion_row_has(hunt_species[g->what], species) && speedup < MOTION_LORE)
       speedup = MOTION_LORE;
   }
   return speedup;
@@ -207,12 +205,6 @@ static u8 *motion_local_hunter(void) {
   u8 *h = *(u8 **)(r + (u32)rf_perks_motion_hunter);
   return rf_in_ram_words(h) ? h : 0;
 }
-static int motion_owned(const char *name) {
-  for (u32 p = 1; p < PERKS; p++) {
-    if (motion_same(perks[p].name, name)) return owned(p);
-  }
-  return 0;
-}
 /* Both playback rates, never lowering a faster one the game set. */
 static void motion_raise_rates(u8 *h, u32 rate) {
   u32 *a = (u32 *)(h + MOTION_RATE_A);
@@ -230,7 +222,7 @@ static void motion_sprinter_code(void) {
   u32 *run = (u32 *)rf_perks_motion_run;
   if (!rf_in_ram_words(run) || !rf_in_ram_words(run + motion_run_at[MOTION_RUN_WORDS - 1] / 4))
     return;
-  const u8 want = motion_owned("Sprinter") ? RUN_FAST : RUN_GAME;
+  const u8 want = OWNED("Sprinter") ? RUN_FAST : RUN_GAME;
   if (motion_run_words == want) return;
   const u32 *words = want == RUN_FAST ? motion_run_fast : motion_run_game;
   for (u32 k = 0; k < MOTION_RUN_WORDS; k++) run[motion_run_at[k] / 4] = words[k];
@@ -256,11 +248,11 @@ static void motion_quest_frame(u8 *hud) {
     if (motion_hunter != h || action != motion_action) motion_clear();
     else if (motion_speedup > MOTION_HUNDRED) motion_raise_rates(h, MOTION_RATE_LORE);
   }
-  if (base && action == MOTION_SHEATHE && motion_owned("Quick Sheathe")) {
+  if (base && action == MOTION_SHEATHE && OWNED("Quick Sheathe")) {
     u32 *speed = (u32 *)(h + HUNTER_MOTION_SPEED);
     if (*speed < MOTION_SPEED_SHEATHE) *speed = MOTION_SPEED_SHEATHE;
   }
-  if (base && action == MOTION_SHARPEN && motion_owned("Field Sharpening"))
+  if (base && action == MOTION_SHARPEN && OWNED("Field Sharpening"))
     motion_raise_rates(h, MOTION_RATE_SHARPEN);
 }
 
@@ -282,7 +274,7 @@ static int motion_call(struct rf_menu *m) {
   }
   /* A has_skill(hunter, 0x8B) call for a hand gather: 1 is the skill. */
   u8 *h = (u8 *)m->args[0];
-  if (h && h[UNIT_ACTION] == MOTION_GATHER && motion_owned("Forager")) {
+  if (h && h[UNIT_ACTION] == MOTION_GATHER && OWNED("Forager")) {
     m->result = 1;
     m->handled = 1;
   }

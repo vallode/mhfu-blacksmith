@@ -62,6 +62,7 @@ import type { Report } from "../report.js";
 import { decodeObjects } from "../blob/link.js";
 import { HALL_SMITHY_OBJECTS } from "../blob/hall-smithy-object.js";
 import type { HookCall } from "./game-hooks.js";
+import { findTownReload } from "./helmet.js";
 import { jumpTarget, luiLwAddress, maskImmediates, signed16, move, li, R } from "./mips.js";
 
 /** The hunter's talk target. */
@@ -228,6 +229,10 @@ export function prepareHallSmithy(lobbyTask: LoadedOverlay): HallSmithy | string
   }
   if (cursorSites.length !== 2) return "this game's town sounds don't match";
 
+  // The lobby's queue of hunters to draw: one on their way holds the previews.
+  const town = findTownReload(lobbyTask);
+  if (typeof town === "string") return town;
+
   // The Item Box menu's sound, `sound(object, 0, id, ...)`, and the object it plays on.
   const sound = findSound(at, base, code.length);
   if (!sound) return "this game's Item Box menu doesn't match";
@@ -264,6 +269,7 @@ export function prepareHallSmithy(lobbyTask: LoadedOverlay): HallSmithy | string
       rf_smithy_hunter: hunterFn,
       rf_smithy_hunter_object: hunterObject,
       rf_smithy_save: saveGlobal,
+      rf_smithy_queue: town.queue,
       rf_smithy_sound: sound.fn,
       rf_smithy_sound_object: sound.object,
     },

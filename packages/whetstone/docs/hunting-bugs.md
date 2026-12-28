@@ -14,11 +14,17 @@ otherwise bots take random ones from the Village Chief (1 to 6★) and Nekoht (7
 9★). `--keep` leaves clean hunts' inputs too, to replay them.
 
 `run` builds the disc and a savestate in the village the first time (about 20
-seconds and 0.9 GB, in `~/.config/mhfu/hunts/<commit>/`). `prepare --whetstone
+seconds and 0.9 GB, in `~/.config/mhfu/hunts/<checkout>-<commit>/`). `prepare --whetstone
 <folder>` does that for another checkout, to see whether a bug is old.
 
 It needs PPSSPP 2.0's `PPSSPPHeadless` (`HUNT_PPSSPP`), the EU disc
 (`HUNT_DISC`) and a `WHSTONE_EU` save (`HUNT_SAVE`), which is only copied.
+
+`HUNT_GAME=jp` or `fuc` before a command plays that disc instead, with its own
+save folder; `layout.ts` has its addresses. JP borrows FUComplete's save when
+there's no `WHSTONE_JP`. Parties run on both:
+
+    HUNT_GAME=fuc pnpm --filter whetstone hunt party crowd
 
 ## How a hunt runs
 
@@ -48,7 +54,13 @@ server going online, offline and dropping.
     pnpm --filter whetstone exec tsx scripts/hunt/online.ts <prepared folder> <seed> [seconds] [hunters]
 
 It never leaves 127.0.0.1, and packets keep the wall clock's time, so its
-failures can't be replayed exactly.
+failures can't be replayed exactly. Nothing may talk to another machine either:
+every process's sockets are checked every 5 emulated seconds, and at once after
+each launch or server start, those checks being real time the games stand still
+for. The hunt's log ends by saying how many real seconds its emulated ones took.
+
+Its server has ports of its own, which it holds while the server is down on
+purpose, so it runs beside other sessions ([Side by side](#side-by-side)).
 
 ## Parties
 
@@ -57,9 +69,29 @@ server and do what a test in `party/tests.ts` says, through the game's own
 menus:
 
     pnpm --filter whetstone hunt party layered-armor
+    pnpm --filter whetstone hunt party names
     pnpm --filter whetstone hunt party gear --seed 2
+    pnpm --filter whetstone hunt party late
+    pnpm --filter whetstone hunt party bad-link
     pnpm --filter whetstone hunt party dropout --seed 1
+    pnpm --filter whetstone hunt party quitter --seed 1
+    pnpm --filter whetstone hunt party silence --seed 1
     pnpm --filter whetstone hunt party pact
+    pnpm --filter whetstone hunt party pact-cutscene
+    pnpm --filter whetstone hunt party wide-area
+    pnpm --filter whetstone hunt party village-gone
+    pnpm --filter whetstone hunt party join-race
+    pnpm --filter whetstone hunt party gestures
+    pnpm --filter whetstone hunt party new-gestures
+    pnpm --filter whetstone hunt party unknown-gesture
+    pnpm --filter whetstone hunt party village-dyes
+    pnpm --filter whetstone hunt party away
+    pnpm --filter whetstone hunt party hall-smithy
+    pnpm --filter whetstone hunt party crowd --seed 1
+    pnpm --filter whetstone hunt party rejoin
+    pnpm --filter whetstone hunt party quest-board --servers 2 --apart 174
+    pnpm --filter whetstone hunt party hall-quests
+    pnpm --filter whetstone hunt party endless
     pnpm --filter whetstone hunt party layered-armor --whetstone <folder>
 
 A test takes about four minutes. After each part it checks that all four games
@@ -75,8 +107,92 @@ stops the test by name when it never does. Two shortcuts skip what isn't being
 tested: hunters are put in front of desks, and the box and the looks are written
 into the save before the hall.
 
+`crowd` is a busy hall: each round, everyone comes, goes, comes straight back,
+changes gear or browses the smithy, at once and at random. Only those inside
+are checked, and nobody who left may still be drawn. `rejoin` is only the coming and going, and `slow-join` a hunter coming back while their own
+connection stalls.
+
+`join-race` needs only the two hunters its `hunters` says and never enters a
+hall: it forces a timing a random hunt found only by luck, one hunter leaving
+the group exactly as another joins it in the village. Each case waits for the
+join to reach a state — scanning, or in its connect dialog — then takes the
+only other hunter offline for 30 s, or offline and back on; the join must
+still come up, both reach net 4 and count each other by their ghost boxes'
+peer slots. A failed case doesn't stop the rest: circle clears whatever dialog
+it left, both go offline for the next, and one error at the end names every
+failed case with the net states seen.
+
+`silence` holds back one hunter's connections in a quest, the last guest's or,
+with an even seed, the host's, by a proxy between the games and the server
+(`party/weather.ts`). After 45 s of it every game must still show the others
+where they stand; then the quest ends with that hunter quiet, and the rest must
+be home within 60 s.
+
+`quest-board` times the Quest Board: how long a guest waits from picking a
+posted quest until the board asks whether to join, for one of the Guild's
+quests and for an Event Quest: the save's first, or the one the test's own
+server hands out (`party/event-quest.ts`). With `--whetstone` it times another checkout the
+same way. `hall-quests` sends two hunters out on a quest, and a third reads
+which one and for how long off the list of halls.
+
+`--servers 2 --apart 174` spreads the hunters of any test over linked ad hoc
+servers (`apps/adhoc-server`'s README, "Linked servers"), in turn, with that
+round trip in ms between the servers: 174 is Germany to Singapore. The same
+proxy sends each hunter to theirs, as all of them connect to one address.
+
+A run's logs and pictures are in
+`~/.config/mhfu/tour/party/<checkout>/<build>-<test>-<seed>/`, which the next run
+of the same test empties. Its last line says how fast the games ran: well under
+100% of real time, and a network test may have failed only because the Mac was
+too busy, so run it again.
+
 The judge can't see a model drawn badly from the right file, nor a missing one
 whose files are loaded; look at the pictures for those.
+
+## Side by side
+
+Runs from several checkouts, and several from one, go at the same time, and
+nothing one does reaches another:
+
+- **Ports.** PPSSPP has an ad hoc server's two ports built in, and macOS has one
+  loopback address unless `sudo` adds more. So `ports.c`, compiled the first time
+  and loaded into each PPSSPP as it starts, sends it to the run's own ports
+  instead (`ports.ts`). The PPSSPP on disk isn't changed. A game whose log
+  doesn't say it's loaded is stopped before it goes online: `HUNT_PPSSPP` has
+  to name the program itself, as macOS doesn't load it through a script.
+- **Builds.** `party`, `tour`, `shot`, `compare` and the gestures' `play.ts` share
+  `~/.config/mhfu/tour/builds/`, a folder for each source. One run makes a build while others
+  that want the same one wait for it. The last four are kept, fewer when under
+  2 GB of the disk is free, and never is one deleted that a run is using
+  (`tour/keep.ts`).
+- **Output** goes in a folder named for the checkout. The same test twice from one
+  checkout gets a second folder, ending in `-2`.
+- **The machine.** A run takes shares of the Mac's 16 (`room.ts`) and waits,
+  saying so, until they're free: one for a game in real time, two for one going
+  flat out. That's four parties of four. A tour takes what's free, up to
+  `--jobs`. `party` with several tests and `run` with several hunts take theirs for one
+  at a time, so others get in between.
+
+The locks (`locks.ts`) are the system's own and go with the process, so a run
+that's killed leaves none behind, whatever files are there; the emulators and the
+server it started are killed with it (`orphans.ts`). `lsof <file>` says who has
+one. Never delete a `.lock` or a file in `shares/` while hunts run: the
+next run would make a new one, and hold it beside whoever has the old.
+
+A checkout from before 2026-12-28 still takes its one lock,
+`~/.config/mhfu/tour/lock`, for its whole run, and only waits for others of its
+age. It keeps its builds and its server elsewhere, and four shares are left
+free while it runs.
+
+The 16 were measured on an M3 Pro (11 cores, 18 GB), on 2026-12-27, with the
+`pact` test and other sessions' hunts running too:
+
+| At once                                    | CPU idle | Games' speed        |
+| ------------------------------------------ | -------- | ------------------- |
+| 3 parties                                  | 56–67%   | 100–101%            |
+| 5 parties, 26 games with the others'       | 37–68%   | 97–100%, all passed |
+| 3 parties and 6 bots' hunts                | 49–56%   | 101%                |
+| 3 parties and a tour, 8 emulators flat out | 0.4–3%   | 100–101%            |
 
 ## Checks
 
@@ -94,7 +210,7 @@ A quest where nothing moves is most often a screen the bot is in, so `settle`
 (`bots/common.ts`) gets past the supply box and the rewards. One that hasn't
 answered it for 90 seconds is a failure: when a bot gets stuck on a new screen,
 teach `settle` that screen, and leave `frozen` as it is. `monsters` skips em 29,
-the rocks to break. A "hang" is the emulator itself giving no answer for 30
+the rocks to break, and never calls a Basarios stuck while it's disguised as one. A "hang" is the emulator itself giving no answer for 30
 seconds of real time.
 
 What they can't see: anything wrong only on screen, on a real PSP, on a disc
@@ -116,6 +232,9 @@ fight on a village quest, with sixteen damage numbers up or none. Finding a
 quest's monster takes about a minute the first time and is kept as a savestate
 in the prepared folder. Compare two builds by preparing each. What it found is
 in [Frame rate](frame-rate.md#what-a-frame-costs).
+
+Waiting for the graphics chip counts as idle; builds from before "Less CPU use"
+show it as `GE wait`.
 
 It measures the PSP PPSSPP makes: below 30 game frames a second every device
 slows down. It can't tell what a frame costs the device itself; the draw

@@ -104,14 +104,11 @@ test("save check: a file as the game left it passes, whoever is in it", () => {
 
 test("save check: a changed file passes with the same hunter in the slot", () => {
   assert.equal(check(), 1);
-  assert.equal(check({ kept: "NineChars", playing: "NineChars" }), 1, "a name with no end");
+  assert.equal(check({ kept: "Other" }), 1, "under the name they had before Change Name");
 });
 
 test("save check: a changed file is refused without that hunter in the slot", () => {
-  assert.equal(check({ kept: "Other" }), 0);
-  assert.equal(check({ kept: "Hunter2" }), 0, "a longer name");
-  assert.equal(check({ kept: "Hunt" }), 0, "a shorter one");
-  assert.equal(check({ kept: "", playing: "" }), 0, "no name");
+  assert.equal(check({ kept: "Other", id: 9 }), 0);
   assert.equal(check({ used: 0 }), 0, "an empty slot");
   assert.equal(check({ slot: 0 }), 0, "another slot");
 });
@@ -130,5 +127,5 @@ test("save check: another hunter of the same name isn't replaced", () => {
 test("save check: the flags the hunters share are kept from a changed file only", () => {
   assert.deepEqual(run().flags, BOTH_FLAGS);
   assert.deepEqual(run({ stamp: [7, 8] }).flags, SAVE_FLAGS, "the game's own file");
-  assert.deepEqual(run({ kept: "Other" }).flags, SAVE_FLAGS, "a save refused");
+  assert.deepEqual(run({ id: 9 }).flags, SAVE_FLAGS, "a save refused");
 });

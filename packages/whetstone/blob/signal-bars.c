@@ -30,9 +30,7 @@ extern const u8 rf_signal_site[]; /* hook 8's site for a quest name plate's icon
 extern const u8 rf_signal_mode[]; /* the disc's choice, + 1: 1 off, 2 on */
 u32 sceKernelGetSystemTimeLow(void);
 
-#define PING 23
-#define PINGS 24
-#define NONE 0xffff /* no round trip: none yet, or none lately */
+#define NONE RF_PING_NONE
 #define MEMBERS_MAX 15
 #define ENTRY 8
 #define PING_EVERY 30  /* frames (30 a second) between PINGs: 1 s */
@@ -76,7 +74,7 @@ static void forget(void) {
 
 static void ping(void) {
   static u32 out[(RF_LINK_HEADER + 8) / 4]; /* static: the pad hook's stack is the game's */
-  rf_link_header((u8 *)out, PING);
+  rf_link_header((u8 *)out, RF_PING);
   out[2] = sceKernelGetSystemTimeLow();
   out[3] = rtt; /* and two zero bytes */
   rf_net_send(rf_net_sock, beacon, NET_PORT_SHARED, out, sizeof out);
@@ -119,7 +117,7 @@ static void tick(u8 *ctrl) {
   for (const struct rf_net_packet *p = rf_net_next(0); p; p = rf_net_next(p)) {
     const u8 *in = (const u8 *)p->data;
     if (!rf_same(p->mac, beacon, 6) || p->length < RF_LINK_HEADER + 8 || p->data[0] != RF_LINK_MAGIC ||
-        in[4] != PINGS)
+        in[4] != RF_PINGS)
       continue;
     answered(in, p->length);
   }

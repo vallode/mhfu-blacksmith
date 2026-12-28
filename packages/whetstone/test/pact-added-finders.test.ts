@@ -5,7 +5,9 @@ import { parseOvl } from "mhfu-extract/src/container/ovl.js";
 import { PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
 import { codeSegment, jalTo } from "../src/patches/mips.js";
+import { findSoundTable } from "../src/patches/endless.js";
 import {
+  addedTables,
   findStartSpawnCall,
   findTrackCall,
   START_SPAWN_SIGNATURE,
@@ -69,7 +71,7 @@ const CALLS = {
 for (const name of Object.keys(CALLS) as Region[]) {
   const disc = realDisc(name);
   test(
-    `${name}: the track call and the quest start's spawn are found`,
+    `${name}: the track call and the quest start's spawn are found, and no monster waits for kills`,
     { skip: disc.skip },
     async () => {
       const source = openDisc(disc.path);
@@ -85,6 +87,30 @@ for (const name of Object.keys(CALLS) as Region[]) {
       };
       assert.deepEqual(at(track), [...CALLS[name].track]);
       assert.deepEqual(at(start), [...CALLS[name].start]);
+      const tables = addedTables(
+        game,
+        { questNow: (q) => q.file.payload },
+        findSoundTable(game.eboot!, segment) as number,
+      );
+      if (typeof tables === "string") assert.fail(tables);
+      const waiting = [...tables.maps].flatMap(([map, m]) =>
+        m.monsters
+          .filter((x) => x.em === 79 || x.em === 80)
+          .map((x) => [map, x.em, x.record[6], Math.round(x.record.readFloatLE(0x24))]),
+      );
+      // [map, emID, kills to wait for, start height], Vespoid Queen (80) on the ground.
+      assert.deepEqual(
+        waiting.sort((a, b) => a[1]! - b[1]! || a[0]! - b[0]!),
+        [
+          [10, 79, 0, 0],
+          [16, 79, 0, 0],
+          [30, 79, 0, 61],
+          [31, 79, 0, 61],
+          [6, 80, 0, 37],
+          [20, 80, 0, 37],
+          [26, 80, 0, 38],
+        ],
+      );
     },
   );
 }

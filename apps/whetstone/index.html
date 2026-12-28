@@ -44,7 +44,6 @@
         <p>Whetstone patches every mod into your own disc image, ready to play.</p>
         <p>
           We're in <b>beta</b> over the holidays: expect rough edges, and things that still change.
-          Patching takes an invite code, which you can get on the <a href="link">Discord server</a>.
         </p>
       </div>
 
@@ -93,7 +92,7 @@
           </li>
           <li class="feature-item" data-options="camera.target">
             <span class="feature-name">Target camera</span>
-            <span class="feature-desc">L turns to the monster, once or to follow it</span>
+            <span class="feature-desc">A tap of L turns to the monster, or L follows it</span>
           </li>
           <li class="feature-item opt-in" data-options="camera.photoMode">
             <span class="feature-name">Photo mode</span>
@@ -418,6 +417,10 @@
             <span class="feature-name">Favorite equipment</span>
             <span class="feature-desc">Star weapons and armor</span>
           </li>
+          <li class="feature-item" data-options="box.itemFilters">
+            <span class="feature-name">Item filters</span>
+            <span class="feature-desc">SELECT shows one kind of item</span>
+          </li>
           <li class="feature-item" data-options="box.quickEquip">
             <span class="feature-name">Quick equipment change</span>
             <span class="feature-desc">No asking, and your new look in a few frames</span>
@@ -432,7 +435,7 @@
           </li>
           <li class="feature-item" data-options="pouch.easyGathering">
             <span class="feature-name">Easier gathering</span>
-            <span class="feature-desc">Your best pickaxe or net, and hold ○ to keep at it</span>
+            <span class="feature-desc">Best tool used; hold ○ to keep gathering or carving</span>
           </li>
           <li class="feature-item" data-options="pouch.supplyMark">
             <span class="feature-name">Supply marks</span>
@@ -460,16 +463,20 @@
             <span class="feature-desc">32 looks of layered armor, over what you wear</span>
           </li>
           <li class="feature-item" data-options="house.look">
-            <span class="feature-name">Face, gender and voice</span>
+            <span class="feature-name">Face, gender, voice and name</span>
             <span class="feature-desc">Change them later in Hair &amp; Clothes</span>
           </li>
-          <li class="feature-item" data-options="hunter.sprint">
-            <span class="feature-name">Sprint</span>
-            <span class="feature-desc">Hold R to sprint while no monster has spotted you</span>
+          <li class="feature-item" data-options="hunter.autoClimb">
+            <span class="feature-name">Climb by running</span>
+            <span class="feature-desc">Run into a ledge, ivy or a vine to climb it</span>
           </li>
           <li class="feature-item" data-options="hunter.climbSpeed">
             <span class="feature-name">Faster climbing</span>
             <span class="feature-desc">Climb ivy faster, and much faster holding R</span>
+          </li>
+          <li class="feature-item" data-options="hunter.gestures">
+            <span class="feature-name">New gestures</span>
+            <span class="feature-desc">A second page of Gestures, with a shrug</span>
           </li>
           <li class="feature-item opt-in" data-options="hunter.hideHelmet">
             <span class="feature-name">Hide helmet</span>
@@ -581,6 +588,14 @@
             <span class="feature-name">Server event quests</span>
             <span class="feature-desc">Weekly challenges on the Event Quest board</span>
           </li>
+          <li class="feature-item" data-options="online.questBoard">
+            <span class="feature-name">Faster Quest Board</span>
+            <span class="feature-desc">A shorter "Processing..." as you join a posted quest</span>
+          </li>
+          <li class="feature-item" data-options="hunter.wideArea">
+            <span class="feature-name">Wide Area</span>
+            <span class="feature-desc">Shares Mega Potions, drinks and more with your party</span>
+          </li>
           <li class="feature-item" data-options="online.marks">
             <span class="feature-name">Hunter marks</span>
             <span class="feature-desc">A mark such as Early Tester on your name</span>
@@ -588,6 +603,10 @@
           <li class="feature-item" data-options="online.signal">
             <span class="feature-name">Signal bars</span>
             <span class="feature-desc">Each hunter's connection, in bars on their quest plate</span>
+          </li>
+          <li class="feature-item" data-options="online.away">
+            <span class="feature-name">Away hunters</span>
+            <span class="feature-desc">Idle for 3 minutes, a hunter's name dims, with z's</span>
           </li>
           <li class="feature-item" data-options="hall.meals">
             <span class="feature-name">Hall meals</span>
@@ -600,6 +619,12 @@
           <li class="feature-item" data-options="hall.smithy">
             <span class="feature-name">Smithy in the hall</span>
             <span class="feature-desc">The hall's front crate opens the smithy</span>
+          </li>
+          <li class="feature-item" data-options="hall.requests">
+            <span class="feature-name">Request Board</span>
+            <span class="feature-desc"
+              >Rotating hunting, fieldwork and delivery requests at the hall's quest board</span
+            >
           </li>
         </ul>
       </section>
@@ -629,6 +654,13 @@
           <li class="feature-item" data-options="boot.fastLoads boot.loadPacing">
             <span class="feature-name">Faster loading</span>
             <span class="feature-desc">Quests, areas and the village load sooner</span>
+          </li>
+          <li class="feature-item" data-options="mods.language">
+            <span class="feature-name">In-game language</span>
+            <span class="feature-desc"
+              >Community translations baked into your disc (Spanish first; untranslated lines fall
+              back to English)</span
+            >
           </li>
           <li class="feature-item opt-in" data-options="mods.buttonIcons">
             <span class="feature-name">Button icons</span>

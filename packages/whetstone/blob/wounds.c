@@ -92,7 +92,7 @@ static struct wound {
   u8 part;          /* the wounded part, or NONE */
   u8 flash_part;    /* the part a burst flashes on, or NONE */
   u8 flash;         /* frames of it left */
-  u8 local;         /* a bit a part: this hunter's hit was the last on it */
+  u8 hunted;        /* a bit a part: a hunter's hit landed on it, on the console that runs the monster */
   u8 shell;         /* the wound is a crack, not rakes */
   u8 aimed;         /* facing is set */
   u8 slain;         /* the monster died: its wound stays, healing no more */
@@ -108,7 +108,6 @@ static struct wound {
   vec3 from[PARTS]; /* where each part's last hit came from */
 } wounds[MANAGER_SLOTS];
 
-static u8 *local_hunter; /* the hunter the HUD shows: the one playing here */
 static u32 ticks;
 static u8 *save;
 static u8 stopped; /* the game didn't play this frame: wounds neither heal nor drip */
@@ -176,7 +175,7 @@ static void track(struct wound *w, u8 *m) {
       w->since[p] = 0;
     }
     w->part = w->flash_part = NONE;
-    w->flash = w->local = 0;
+    w->flash = w->hunted = 0;
     w->age = 0;
     w->from_set = 0;
     w->slain = 0;
@@ -194,7 +193,8 @@ static void track(struct wound *w, u8 *m) {
       if (!more || more > 15) continue; /* 15: the game's most; anything else isn't a flinch */
       if (w->part == p) {
         if (!dead) {
-          if (w->local & (1 << p)) burst(m, p);
+          /* Only where the monster runs: its health is the others' too. */
+          if ((w->hunted & (1 << p)) && m[MONSTER_CONTROLLED]) burst(m, p);
           w->part = NONE;
         }
         w->flash_part = (u8)p;
@@ -235,7 +235,7 @@ static void track(struct wound *w, u8 *m) {
 
 /* Every frame of a quest. */
 static void frame(u8 *hud) {
-  local_hunter = *(u8 **)(hud + HUD_HUNTER);
+  (void)hud;
   if (!rf_game_task_loaded()) {
     forget();
     return;
@@ -253,11 +253,35 @@ static void frame(u8 *hud) {
 }
 
 /* A hunter's unit, not a Comrade's or a monster's (as felyne-fling.c tells them). */
-static int another_hunter(const u8 *unit) {
+static int is_hunter(const u8 *unit) {
   return unit && rf_in_ram_words(unit) && unit[UNIT_KIND] == 0 && unit[UNIT_TYPE] != TYPE_COMRADE;
 }
 
-/* Each hit on a monster: whose it was, on which part. */
+/* What the open wound adds to a hunter's hit on it, after defense; 0 for any other hit. */
+static s32 wound_extra(const struct wound *w, const struct rf_hit *h, u32 part) {
+  if (w->part != part || !is_hunter(h->hunter) || !wounding(h->monster) || h->damage <= 0) return 0;
+  const float defense = *(const float *)(h->monster + MONSTER_DEFENSE);
+  return (s32)((float)h->damage * defense * WOUNDED_EXTRA / 100.0f + 0.5f);
+}
+
+/* The same before defense, for the runtime: on a hit whose monster another console runs, which adds it there. */
+s32 rf_wound_added(const struct rf_hit *h);
+s32 rf_wound_added(const struct rf_hit *h) {
+  const u32 part = h->hitbox ? *(const u16 *)(h->hitbox + RF_HITBOX_PART) : PARTS;
+  const float defense = *(const float *)(h->monster + MONSTER_DEFENSE);
+  if (part >= PARTS || !(defense > 0.0f)) return 0;
+  for (u32 k = 0; k < MANAGER_SLOTS; k++) {
+    if (wounds[k].monster == h->monster) return (s32)((float)wound_extra(&wounds[k], h, part) / defense + 0.5f);
+  }
+  return 0;
+}
+
+/*
+ * Each hit on a monster, on which part. Online the hook runs only on the
+ * console that runs the monster, for every hunter's hits (docs/code-loader.md,
+ * "A hit on a monster another console runs"): it adds the extra and the
+ * burst for them all.
+ */
 static void hit(u8 *arg) {
   const struct rf_hit *h = (const struct rf_hit *)arg;
   u8 *manager = *rf_monsters;
@@ -268,15 +292,10 @@ static void hit(u8 *arg) {
     if (*(u8 **)(manager + MANAGER_MONSTERS + k * 4) != h->monster) continue;
     struct wound *w = &wounds[k];
     if (w->monster != h->monster) return;
-    if (h->hunter && h->hunter == local_hunter) {
-      w->local |= (u8)(1 << part);
-      /* The open wound: this hunter's hits on it do more (each player's own game adds their own). */
-      if (w->part == part && wounding(h->monster) && h->damage > 0) {
-        const float defense = *(const float *)(h->monster + MONSTER_DEFENSE);
-        extra(h->monster, part, (s32)((float)h->damage * defense * WOUNDED_EXTRA / 100.0f + 0.5f));
-      }
-    } else if (another_hunter(h->hunter)) {
-      w->local &= (u8)~(1 << part);
+    if (is_hunter(h->hunter)) {
+      w->hunted |= (u8)(1 << part);
+      /* The open wound: a hunter's hits on it do more. */
+      extra(h->monster, part, wound_extra(w, h, part));
     }
     if (h->hunter && rf_in_ram_words(h->hunter)) {
       const float *at = (const float *)(h->hunter + UNIT_PLACE);

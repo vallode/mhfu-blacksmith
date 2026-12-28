@@ -49,6 +49,8 @@ export const PERKS_OFF: Record<string, number> = {
   rf_perks_motion_run: 0,
   rf_perks_motion_camera: 0,
   rf_perks_motion_hunter: 0,
+  rf_perks_sprint: 0,
+  rf_perks_sprint_site: NO_SITE,
   rf_perks_starter: 0,
   rf_perks_starter_site: NO_SITE,
   rf_perks_apothecary: 0,

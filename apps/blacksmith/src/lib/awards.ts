@@ -209,7 +209,7 @@ const WEAPON_SETS = 5;
 function trainingSets(from: number, to: number): AwardRule {
   return records((save, ctx) => {
     if (!save.trainingSets) return null;
-    if (!ctx.quests) return "loading";
+    if (!ctx.quests) return ctx.questsFailed ? null : "loading";
     const bits = new Set(save.trainingSets);
     const ids = range(from, to);
     const allSets = (id: number) => {
@@ -446,7 +446,7 @@ export const AWARDS: readonly Award[] = [
     group: "collection",
     rule: records(({ goldTreasures, treasureScores: scores }, ctx) => {
       if (goldTreasures === undefined || !scores) return null;
-      if (!ctx.quests) return "loading";
+      if (!ctx.quests) return ctx.questsFailed ? null : "loading";
       const short = TREASURE_MARKS.flatMap((mark, i) =>
         (scores[i] ?? 0) >= mark ? [] : [4001 + i],
       );
@@ -539,8 +539,12 @@ export interface AwardContext {
   save: SaveData | null;
   /** All quests (lib/quests), or null while they load. */
   quests: Quest[] | null;
+  /** The quests couldn't be fetched, so the awards that need them can't be followed. */
+  questsFailed?: boolean;
   /** All monsters, or null while they load. */
   monsters: CrownMonster[] | null;
+  /** The monsters couldn't be fetched, likewise. */
+  monstersFailed?: boolean;
   /** The equipment ID table (equipment-ids.json), for armor rarity; null or missing while it loads. */
   equipmentIds?: EquipmentIds | null;
   /** The equipment ID table couldn't be fetched, so the awards that need it can't be followed. */
@@ -646,7 +650,7 @@ function ruleProgress(award: Award, ctx: AwardContext): AwardProgress {
       return { status: "untracked" };
     case "quests": {
       if (!save?.clearedQuests) return { status: "untracked" };
-      if (!ctx.quests) return { status: "loading" };
+      if (!ctx.quests) return { status: ctx.questsFailed ? "untracked" : "loading" };
       const cleared = new Set(save.clearedQuests);
       const all = selectQuests(ctx.quests, rule.select);
       const left = all.filter((q) => !cleared.has(q.id));
@@ -674,7 +678,7 @@ function ruleProgress(award: Award, ctx: AwardContext): AwardProgress {
     }
     case "crowns": {
       if (!save?.monsters) return { status: "untracked" };
-      if (!ctx.monsters) return { status: "loading" };
+      if (!ctx.monsters) return { status: ctx.monstersFailed ? "untracked" : "loading" };
       const sizes = new Map(ctx.monsters.map((m) => [m.name, m.crowns]));
       let total = 0;
       const left: string[] = [];

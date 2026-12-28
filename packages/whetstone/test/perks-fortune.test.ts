@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { PERKS_OFF } from "./perks-externs.js";
 import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
+import { accountItems } from "../src/patches/perks-carves-rewards.js";
 import { perksObjects } from "../src/patches/perks.js";
 import { SAVE, bootBlob } from "./game.js";
 import { Cpu } from "./mips-cpu.js";
@@ -117,7 +118,10 @@ function fortune({
       rf_perks_fortune_cap_index: capIndex,
       rf_perks_fortune_quest: questGlobal,
     },
-    data: { rf_perks_fortune_carve_species: speciesTable() },
+    data: {
+      rf_perks_fortune_carve_species: speciesTable(),
+      rf_perks_spoils_account: accountItems(),
+    },
     hooks: {
       originals: [
         { hook: HOOK.rewards, target: REWARD_ROLL },
@@ -276,6 +280,35 @@ test("Fortune doubles every entry tied for the least chance", () => {
   ]);
   f.carve();
   assert.deepEqual(f.carveSeen().slice(0, 3), [20, 20, 40]);
+});
+
+test("Fortune doubles the rarest parts of a carve, not an Account Item rarer than them", () => {
+  const f = fortune();
+  f.own("Rathalos Fortune");
+  // Low Rank Daimyo Hermitaur's body: Carapaceon Brains (306) at 1%.
+  const body: [number, number][] = [
+    [60, 11],
+    [19, 12],
+    [10, 13],
+    [10, 14],
+    [1, 306],
+  ];
+  list2(f.cpu, CARVE_LIST, body);
+  f.carve();
+  assert.deepEqual(f.carveSeen(), [60, 19, 20, 20, 1], "the brains can still be carved, as rarely");
+  assert.deepEqual(
+    body.map((_, k) => f.cpu.u16(CARVE_LIST + k * 4)),
+    [60, 19, 10, 10, 1],
+    "the list is put back",
+  );
+  // As rare as the rarest part: the part alone is doubled.
+  list2(f.cpu, CARVE_LIST, [
+    [80, 11],
+    [10, 12],
+    [10, 306],
+  ]);
+  f.carve();
+  assert.deepEqual(f.carveSeen().slice(0, 3), [80, 20, 10]);
 });
 
 test("Fortune doubles its monster's rarest capture/break reward", () => {

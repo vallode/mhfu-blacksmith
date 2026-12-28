@@ -71,7 +71,14 @@ static u8 *save; /* from rf_init, which registers the hook once a save is loaded
  * for its respawn, and a disc from before 2026.12.23 can say a change its own
  * members don't have, whose game sends that old member again every second. So
  * the equipment each hunter's model was loaded with is kept (drawn), and as
- * the hall closes the quest's members take it (depart()).
+ * the hall closes the quest's members take it (depart()). The local hunter's
+ * takes the save's, which the game has finished drawing by then: it closes the
+ * hall only once its rebuild queue is empty.
+ *
+ * None of what's done to the own records and members needs the shared socket,
+ * only the telling: with no socket (it can't be opened, or was just lost) a
+ * change still has to reach the hunter's own quest, or they'd use a Great
+ * Sword as the Sword & Shield they joined with.
  *
  * Members are told apart by MAC as well as hunter ID: two players from
  * copies of one save share an ID. The local hunter's members are those with
@@ -84,6 +91,8 @@ extern u8 *const rf_hall_sync_units[]; /* the unit manager's global */
 extern const u8 rf_hall_sync_lobby_draw[]; /* the lobby hunter class's draw, in its vtable (+0xC) */
 extern u8 *const rf_hall_sync_net[];   /* the net manager's global */
 extern u8 *const rf_hall_sync_queue[]; /* the lobby's spawn queue: 8 requests of 0x84 bytes */
+extern const u8 rf_hall_sync_session[]; /* the network session's own members, NET_MEMBERS as in the lists */
+extern void rf_hall_sync_add(u8 *net, const u8 *member); /* the game's: into the hall's list, if it isn't there */
 
 #define CHARACTER_GEAR 0x1c
 #define GEAR 0x2c     /* a record's equipment: a word, then the weapon and the armour, 12 bytes each */
@@ -136,7 +145,13 @@ struct gear_packet {
   u8 gear[GEAR_BYTES];
 };
 
-static u32 seen; /* rf_net_ready's */
+/*
+ * This console's MAC: rf_net_own_mac is the socket's, from its opening. The
+ * game's net is up a little before a hall's group is joined, and until then
+ * the console has none to give (0x80410180), so it's asked for until it does.
+ */
+static u8 own_mac[MAC_BYTES];
+static u8 have_mac; /* own_mac is this net's */
 static u32 gear_frames;
 static u8 burst;   /* frames left of saying a change in a row */
 /* The hunter ID that answered for the own equipment as it is, by record; zero for none. */
@@ -223,7 +238,8 @@ static void redress(u8 *piece, const u8 *was) {
  * The hall closes for an online quest (`town` is its object): the hunters'
  * models go into the quest's order, and its hunters are then built from its
  * list. Each other hunter's member there takes the equipment their model was
- * loaded with. The game finds a member's model by MAC, and so does this.
+ * loaded with, and the local hunter's the save's. The game finds a member's
+ * model by MAC, and so does this.
  */
 static void depart(const u8 *town) {
   u8 *net = *rf_hall_sync_net;
@@ -234,9 +250,13 @@ static void depart(const u8 *town) {
     u8 *record = member + NET_MEMBER_RECORD;
     u32 n = 0;
     while (n < TOWN_HUNTERS && !rf_same(town + TOWN_MACS + n * TOWN_MAC_BYTES, member, MAC_BYTES)) n++;
-    if (n == TOWN_HUNTERS || n == own || !drawn[n].on ||
-        !rf_same(record + PLAYER_ID, drawn[n].id, PLAYER_ID_BYTES))
+    /* By hunter ID too: consoles sharing a MAC are all found as the first of them. */
+    if (n == TOWN_HUNTERS || !drawn[n].on || !rf_same(record + PLAYER_ID, drawn[n].id, PLAYER_ID_BYTES))
       continue;
+    if (n == own) {
+      put(record + GEAR, save + SAVE_FILE + CHARACTER_GEAR, GEAR_BYTES);
+      continue;
+    }
     redress(record + GEAR + G_WEAPON, drawn[n].gear + G_WEAPON);
     for (u32 p = 0; p < PARTS; p++) {
       const u32 at = G_ARMOUR + p * EQUIPMENT_BYTES;
@@ -269,7 +289,7 @@ static u32 into_members(const u8 *mac, const u8 *id, const u8 *gear, int *change
 static int into_own(u8 *record, const u8 *gear) {
   u8 *net = *rf_hall_sync_net;
   int changed = put(record + GEAR, gear, GEAR_BYTES);
-  into_members(rf_net_own_mac, record + PLAYER_ID, gear, &changed);
+  into_members(own_mac, record + PLAYER_ID, gear, &changed);
   if (net && rf_same(net + NET_JOIN_RECORD + PLAYER_ID, record + PLAYER_ID, PLAYER_ID_BYTES))
     changed |= put(net + NET_JOIN_RECORD + GEAR, gear, GEAR_BYTES);
   return changed;
@@ -358,26 +378,66 @@ static void redraw(void) {
   }
 }
 
+/*
+ * Hunters the hall's list never got. The game copies the session's members
+ * into it once, about 3 seconds after joining (EU 0x0889A3D8), and from then
+ * on adds only who joins later. With the connection stalled for those seconds
+ * the session knows only the local hunter yet, so the hall looked empty until
+ * they left and came back. The session does learn of the others once the
+ * connection is back, so one it has had for LATE frames that the list still
+ * hasn't is added as the game adds who joins. An arrival or a leave is in one
+ * a moment before the other, hence the wait.
+ */
+#define NET_BUSY 0x12c0 /* the net manager's word: requests under way, joining among them */
+#define HALL_LIST 0x57c /* the first of NET_MEMBER_LISTS */
+#define LATE 60
+static u8 late;
+
+static int unlisted(const u8 *net, const u8 *member) {
+  u32 known = 0;
+  for (u32 k = 0; k < PLAYER_ID_BYTES; k++) known |= member[NET_MEMBER_RECORD + PLAYER_ID + k];
+  if (!known) return 0; /* nobody, or their record isn't here yet */
+  for (u32 m = 0; m < NET_MEMBERS; m++)
+    if (rf_same(net + HALL_LIST + m * NET_MEMBER_BYTES, member, MAC_BYTES)) return 0;
+  return 1;
+}
+
+static void list_everyone(void) {
+  u8 *net = *rf_hall_sync_net;
+  u32 missing = 0; /* bit m */
+  for (u32 m = 0; net && !*(u32 *)(net + NET_BUSY) && m < NET_MEMBERS; m++)
+    missing |= unlisted(net, rf_hall_sync_session + m * NET_MEMBER_BYTES) << m;
+  if (!missing) late = 0;
+  else if (++late >= LATE) {
+    late = 0;
+    for (u32 m = 0; m < NET_MEMBERS; m++)
+      if (missing >> m & 1) rf_hall_sync_add(net, rf_hall_sync_session + m * NET_MEMBER_BYTES);
+  }
+}
+
 static void gear_online(u8 *ctrl) {
   (void)ctrl;
   if (!save) return;
   look();
-  if (!rf_net_up() || !rf_net_ready(&seen)) {
-    burst = 0; /* off line, or the socket opens again: a respawn still waits */
+  if (!rf_net_up()) {
+    have_mac = burst = 0; /* off line: a respawn still waits */
     return;
   }
+  if (!have_mac) have_mac = ((s32(*)(u8 *))rf_net_ether)(own_mac) >= 0;
   gear_frames++;
   const u32 own = save[SAVE_HUNTER];
   u8 *record = save + PLAYERS_FIRST + own * PLAYER_BYTES;
   u32 known = 0;
   for (u32 k = 0; k < PLAYER_ID_BYTES; k++) known |= record[PLAYER_ID + k];
   if (known && in_lobby(unit(own))) {
+    list_everyone();
     const u8 *gear = save + SAVE_FILE + CHARACTER_GEAR;
     if (into_own(record, gear)) {
       rf_zero(answered, sizeof answered);
       burst = BURST;
     }
-    if (burst || (!(gear_frames % RETRY_EVERY) && unanswered(own))) {
+    /* With no socket, said once it opens. */
+    if (rf_net_sock >= 0 && (burst || (!(gear_frames % RETRY_EVERY) && unanswered(own)))) {
       if (burst) burst--;
       static struct gear_packet out; /* static: the pad hook runs on the game's stack */
       out.magic = GEAR_MAGIC;

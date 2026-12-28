@@ -55,9 +55,9 @@ A blob over `BLOB_ROOM`, or a loader past the Guild Card cave's free words
 app shows it. Nothing is left out to make it fit. Two checks catch it first:
 
 - `test/blob-room.test.ts` (in CI) adds up every committed object and
-  requires 305 KB to be left for the tables and hook code built per disc (304.3 KB
-  with the defaults on 2026-12-23, the Bestiary 84 KB of it and the [Item
-  List](item-list.md)'s 90 KB). The first was 430 KB
+  requires 404 KB to be left for the tables and hook code built per disc (403.4 KB
+  with the defaults on 2026-12-27, the Bestiary 84 KB of it, the [Item
+  List](item-list.md)'s 90 KB and the [dyes](dyes.md)' 90 KB). The first was 430 KB
   until the village ghosts' meshes (198 KB) and equipment went to [the town
   bank](#the-town-bank), which the test holds to its own room, and 404 KB
   before that, which let an overflow through. It can't see a per-disc table
@@ -167,7 +167,7 @@ on one with bytes, and its per-disc tables in `LoaderPart.town` instead of
 
 `TOWN_OBJECTS` (`src/patches/town-bank.ts`) lists the objects that go in the
 bank whole, code, data and all, with no change to their C: the weapon tree,
-the cook-off, item sets, favorites and the like, 18 of them, 172 KB. That's
+the cook-off, item sets, favorites and the like, 20 of them, 202 KB. That's
 the place for a new feature that does nothing outside the town. To add one,
 put its object in the list and, if it has them, its per-disc tables in
 `LoaderPart.town`. What must hold:
@@ -607,25 +607,33 @@ draw (`draw(scene)`), and a setting in the START menu's Whetstone entry. The
 scene is 20 layers of buckets of objects, farthest bucket first, and layer 5
 has the solid things that move. Before the draw, an object of the blob's takes
 the player's hunter's place in their bucket, and another goes last in the
-layer. The first only calls the hunter's own draw and keeps where the GE
+layer. The first calls the hunter's own draw and keeps where the GE
 commands it wrote are, so the hunter is drawn when and as they always are
 (what's see-through in front of them still blends over them). The last, with
 every monster in the depth buffer, writes the silhouette: the hunter's
-commands copied twice, without what sets light, fog, colour, blend, depth test
+commands copied once, without what sets light, fog, colour, blend, depth test
 and stencil.
 
-- The first copy marks where the hunter shows: the game's own depth test, no
-  colour or depth written, only the stencil (one bit; the game clears it each
-  frame and doesn't use it). Nothing is tinted there, even with another part
-  of the hunter far behind.
-- The second passes what's farther than the depth buffer and not marked, and
+- The hunter's own draw also marks where they show in the stencil (one bit;
+  the game clears it each frame and doesn't use it). From then to the end of
+  the layer the stencil clears the mark, so what's drawn over the hunter takes
+  it off. Nothing is tinted where they show, even with another part of the
+  hunter far behind.
+- What's see-through takes the mark off too, and doesn't cover them: a cloaked
+  monster, or a particle in that layer. When the commands between turn off
+  depth writes or the depth test, the hunter's are copied one more time first,
+  into the stencil alone, by the finished depth buffer.
+- The copy passes what's farther than the depth buffer and not marked, and
   marks it, so each pixel is blended once, however many of the hunter's
-  meshes cross it. It's blended by fixed amounts.
-- Both are one colour: the material's emissive colour is the silhouette's and
+  meshes cross it. It's blended by fixed amounts. Then the stencil goes off.
+- It's one colour: the material's emissive colour is the silhouette's and
   its others are black, with the update from vertex colours off, so no light
   or vertex colour comes into it. The texture function is BLEND with the same
   colour, so the texture only gives its alpha.
-- In the second the projection's depth term is scaled by
+- There's no test for whether anything hides the hunter, to skip the copy:
+  with the game's camera no wall with collision comes between it and them,
+  and what does (leaves, ledges, monsters) can't be told cheaply.
+- In the copy the projection's depth term is scaled by
   `depth / (depth - 60)`, which brings the hunter 60 units nearer for the test.
 - Then what it set goes back to the last the hunter's commands set it to, or
   the game's usual value.
@@ -788,13 +796,13 @@ health's manager and species table:
 | `rf_elite_chance` | the chance in percent (a constant)               |            |            | the setting                          |
 
 A monster rolls the first frame the shared boosts see it set up and alive
-(xorshift, stirred with the game's two first random streams, which it
-only reads, the frame count and the monster's address); a new monster in
+([Elite monsters](monsters.md#elite-monsters) has what the roll is made
+from; the random streams only start a save's first round); a new monster in
 its slot, or a new quest, rolls again. For an elite the booster adds 50%
 HP and 30% attack, and writes the rest whenever the game has written it
 anew: the speed bonus (`+0x769`) when it's 0; the rage threshold (`+0x570`)
 when it equals the species' (`+0x1AC` of its table entry, then `+0`); the
-rage time left (`+0x56C`) on the frame rage starts; the size (`+0x274`),
+rage time left (`+0x56C`) on the frame rage starts; the base scale (`+0x270`),
 after which it calls `rf_apply_size`; and the tint.
 
 The tint is in the monster's own materials. The EBOOT's model renderer

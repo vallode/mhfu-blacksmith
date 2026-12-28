@@ -71,7 +71,8 @@ relinked (a new ID for the same save, or moved to another account) keeps its
 numbers under the new ID.
 
 Nothing is pruned: the data is kept for as long as the hunter stays linked,
-so all time is exact.
+so all time is exact. Backups of the database keep an unlinked hunter's rows for
+up to 30 days more ([docs](adhoc-recovery.md#whats-backed-up)).
 
 ## Hunt records
 
@@ -81,6 +82,10 @@ so all time is exact.
 ([its docs](../packages/whetstone/docs/hunt-stats.md#sharing-hunts)), is off
 until the player turns it on, in each save. Only a hunter linked to Discord can.
 Only hunts finished while it's on are sent, never earlier ones.
+
+The server's private log is apart from this: for 30 days it has how every hunter's Gathering Hall
+quests went ([what](../apps/adhoc-server/README.md#a-hunters-quests)), sharing or not, and
+`/unlink` doesn't delete that. None of it reaches the leaderboards.
 
 Turning it off stops it, and what was sent stays. `/unlink` deletes the hunter's
 hunts from the server, and its game turns sharing off the next time it's online.

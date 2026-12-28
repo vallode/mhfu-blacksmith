@@ -90,13 +90,6 @@ static int tactician_gear_named(u32 p, const char *name) {
   return *s == 0 && *name == 0;
 }
 
-static int tactician_gear_owned(const char *name) {
-  for (u32 p = 1; p < PERKS; p++) {
-    if (owned(p) && tactician_gear_named(p, name)) return 1;
-  }
-  return 0;
-}
-
 static int tactician_gear_built(u32 p) {
   if ((u32)rf_perks_tactician_gear != 1) return 0;
   if (tactician_gear_named(p, "Weighted Knives")) return (u32)rf_perks_tactician_gear_knives != 0;
@@ -116,7 +109,7 @@ static int tactician_gear_call(struct rf_menu *m) {
   const u32 at = m->site - (u32)rf_perks_tactician_gear_site;
   if (at >= (u32)rf_perks_tactician_gear_calls) return 0;
   u8 *h = (u8 *)m->args[0];
-  if (!tactician_gear_owned("Quick Trapper") || !h) return 0;
+  if (!OWNED("Quick Trapper") || !h) return 0;
   if (!tactician_gear_trap(*(const u16 *)(h + HUNTER_TOOL))) return 0;
   /* 1 is Trap Master: the game's own faster-trap code runs. */
   m->result = 1;
@@ -145,7 +138,7 @@ static void tactician_gear_status(u8 *m, const u8 *attack, u32 value) {
 static void tactician_gear_hit(u8 *arg) {
   const struct rf_hit *h = (const struct rf_hit *)arg;
   if ((u32)rf_perks_tactician_gear != 1 || (u32)rf_perks_tactician_gear_knives != 1) return;
-  if (!tactician_gear_owned("Weighted Knives")) return;
+  if (!OWNED("Weighted Knives")) return;
   u8 *attack = h->attack;
   u8 *m = h->monster;
   if (!attack || !m) return;
@@ -213,7 +206,7 @@ static void tactician_gear_pad(u8 *ctrl) {
     *buttons = now | RF_BUTTON_SELECT;
     return;
   }
-  const int on = (u32)rf_perks_tactician_gear_bombs == 1 && tactician_gear_owned("Remote Detonation");
+  const int on = (u32)rf_perks_tactician_gear_bombs == 1 && OWNED("Remote Detonation");
   const u32 since = tactician_gear_frame - tactician_gear_first;
   if (tactician_gear_first && (since > TACTICIAN_GEAR_DOUBLE || !on || !tactician_gear_bombs(0))) {
     /* The window passed, or the bombs went: the press was a kick. */

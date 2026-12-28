@@ -48,8 +48,12 @@ import type { LinkerState } from "./link.js";
 import type { LogState } from "./logbook.js";
 import type { MonitorState } from "./monitor.js";
 import type { PactsState } from "./pacts.js";
+import type { AlertsState } from "./alerts.js";
+import type { PeersState } from "./peers.js";
 import type { RecordsState } from "./records.js";
 import type { ReleasesState } from "./releases.js";
+import type { ServersState } from "./servers.js";
+import type { QuestLogState } from "./quest-log.js";
 import type { SoulsState } from "./souls.js";
 import type { TrackerState } from "./stats.js";
 
@@ -75,6 +79,7 @@ export function canRead(version: unknown): boolean {
 export interface PartStates {
   pacts: PactsState;
   souls: SoulsState;
+  quests: QuestLogState;
   linker: LinkerState;
   tracker: TrackerState;
   monitor: MonitorState;
@@ -83,6 +88,9 @@ export interface PartStates {
   days: DaysState;
   latency: LatencyState;
   records: RecordsState;
+  peers: PeersState;
+  servers: ServersState;
+  alerts: AlertsState;
 }
 export type PartName = keyof PartStates;
 /**

@@ -43,6 +43,7 @@ static struct grace {
   u8 *monster; /* the sleeper; 0 while it isn't asleep */
   s32 left;    /* the damage it still sleeps through; 0 or less, its grace is over */
   u32 quiet;   /* frames since the last hit */
+  u8 slept;    /* a hit this frame was slept through: the one that uses the grace up is too */
 } graces[MANAGER_SLOTS];
 static u8 *save;
 
@@ -63,6 +64,7 @@ static void frame(u8 *hud) {
       continue;
     }
     s8 *pause = (s8 *)(m + MONSTER_STATUS_PAUSE);
+    g->slept = 0;
     if (g->monster != m) {
       g->monster = m;
       g->quiet = 0;
@@ -107,7 +109,7 @@ static s32 taken(const u8 *m) {
 int rf_sleeps_through(const u8 *m);
 int rf_sleeps_through(const u8 *m) {
   for (u32 k = 0; k < MANAGER_SLOTS; k++)
-    if (graces[k].monster == m) return graces[k].left > 0 && !m[MONSTER_CONTROLLED];
+    if (graces[k].monster == m) return (graces[k].left > 0 || graces[k].slept) && !m[MONSTER_CONTROLLED];
   return 0;
 }
 
@@ -118,8 +120,10 @@ static void hit(u8 *arg) {
   struct grace *g = 0;
   for (u32 k = 0; k < MANAGER_SLOTS && !g; k++)
     if (m && graces[k].monster == m) g = &graces[k];
-  if (!g || g->left <= 0) return;
+  if (!g) return;
   s8 *pause = (s8 *)(m + MONSTER_STATUS_PAUSE);
+  /* Used up or run out, but still under the count for the frames it takes to run down: as during it. */
+  if (g->left <= 0 && !g->slept && *pause <= 0) return;
   const int own = *pause > HOLD; /* the game's own 30 frames still run: they're left as they are */
   const u8 *attack = rf_in_ram_words(h->attack) ? h->attack : 0;
   const u32 trap = attack ? trap_reaction(attack) : 0;
@@ -130,15 +134,16 @@ static void hit(u8 *arg) {
      * one that would do something, and the game answers it. A trap that
      * wouldn't catch it (it's immune, or in one already) isn't a hunter's hit.
      */
-    if (!own && (tranquilizer || catches(m, trap))) g->left = *pause = 0;
+    if (!own && (tranquilizer || catches(m, trap))) g->left = *pause = g->slept = 0;
     return;
   }
   /* The game leaves a monster under the count at 1 health: a killing hit kills. */
   if (!own && taken(m) >= *(const s16 *)(m + UNIT_HP)) {
-    g->left = *pause = 0;
+    g->left = *pause = g->slept = 0;
     return;
   }
   g->quiet = 0;
+  g->slept = 1;
   const s32 damage = (s32)((float)(h->damage + h->added) * *(const float *)(m + MONSTER_DEFENSE));
   /* The hit that uses it up is slept through too; the next one wakes it. */
   if (damage > 0) g->left -= damage;

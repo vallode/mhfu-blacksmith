@@ -84,6 +84,7 @@ import { notApplied, type Report } from "../report.js";
 import { findImports, SYSTEM_TIME_LOW_NID } from "./code-loader.js";
 import type { HookSites } from "./game-hooks.js";
 import { findRendererGlobal } from "./hitboxes.js";
+import { hudWidthStep } from "./ratio.js";
 import {
   codeSegment,
   findUnique,
@@ -394,7 +395,7 @@ export function cameraReport(
     }
     if (hud === null && settings["camera.hudWidth"] > 0 && aspectFactor(ratio) > 1) {
       notes.push(
-        `In a quest, the HUD sits ${settings["camera.hudWidth"]}% of the way out from 16:9's sides to the screen's.`,
+        `In a quest, the HUD sits ${hudWidthStep(settings["camera.hudWidth"]) * 10}% of the way out from 16:9's sides to the screen's.`,
       );
     }
   }

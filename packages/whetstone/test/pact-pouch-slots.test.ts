@@ -8,7 +8,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   HEADER,
-  HUD,
   HUNTER,
   POUCH,
   ITEM_BOX,
@@ -31,6 +30,8 @@ import { questOffering, penalty } from "./pact-helpers.js";
 
 const LIVE_FN = 0x09b60000;
 const SIZE_FN = 0x09b60010;
+const UNCHANGED_FN = 0x09b60020;
+const KEEP_FN = 0x09b60030;
 /** The live pouch in Whetstone's save data, rf_save_data's `pouch`. */
 const MOVED = 0x09f40000;
 /** The game's 24 slots. */
@@ -42,17 +43,26 @@ const CRAG_S1 = 105;
 const CLUST_S3 = 110;
 
 /** A quest with pouch-slots linked: rf_pouch_live and rf_pouch_size as native stubs, W at `MOVED` and `slots` long. */
-function pouchQuest(slots: number) {
+function pouchQuest(slots: number, unchanged = 1) {
   const q = quest(POOL, [LARGE], ANY_LEVEL, DEFAULT_DROPS, LEVEL_FN, 800, FREE_SLOT_FN, {
     ...EXTERNS,
     rf_pouch_live: LIVE_FN,
     rf_pouch_size: SIZE_FN,
+    rf_pouch_unchanged: UNCHANGED_FN,
+    rf_pouch_keep: KEEP_FN,
   } as typeof EXTERNS);
   q.cpu.native.set(LIVE_FN, () => MOVED);
   q.cpu.native.set(SIZE_FN, () => slots);
+  q.cpu.native.set(UNCHANGED_FN, () => unchanged);
+  /** Slot 25 each time the pact had the pouch kept as it then was. */
+  const kept: number[] = [];
+  q.cpu.native.set(KEEP_FN, () => {
+    kept.push(q.cpu.u32(MOVED + 25 * 4));
+    return 0;
+  });
   // pouch_slot reaches W where pouch-slots.c moved it, to the bound it wrote.
   q.setLivePouch(MOVED, slots);
-  return q;
+  return Object.assign(q, { kept });
 }
 
 /** `pouch` in the save's, the hunter's and the live copy's first 24, and `extra` in W past slot 24. */
@@ -180,10 +190,9 @@ test("without pouch-slots Butterfingers sees only the first 24", () => {
   const fumble = penalty(/^Butterfingers/);
   const q = quest();
   const pouch = [0x000a_0001];
-  for (const at of [POUCH, HUNTER_POUCH]) q.cpu.load(at, pouch);
-  // The old HUD's copy of the pouch, where W lived: a find at its slot 25 must be left alone.
-  q.cpu.load(HUD - 0x9a, pouch);
-  const probe = HUD - 0x9a + 25 * 4;
+  for (const at of [POUCH, HUNTER_POUCH, LIVE_POUCH]) q.cpu.load(at, pouch);
+  // Past the game's 24 slots there: what looks like a find at slot 25 must be left alone.
+  const probe = LIVE_POUCH + 25 * 4;
   q.cpu.setU32(probe, 0x0005_012c);
   gatheringOffering(q, fumble);
   take(q, fumble);
@@ -206,6 +215,7 @@ test("Light pack halves a shot stack in the live pouch's slot past 24, into the 
     [NORMAL_S, 10],
     "both lower halves are in the box",
   );
+  assert.deepEqual(q.kept, [0x0005_0060], "kept with slot 25 halved");
 });
 
 test("Light pack keeps what the item box has no room for, past 24 too", () => {
@@ -260,6 +270,19 @@ test("Lost pouch leaves a bowgunner's shots in the live pouch's slot past 24", (
     [1, 13],
     [3, 2],
   ]);
+  assert.equal(q.kept.length, 1, "kept without what went");
+});
+
+test("no pouch penalty is offered once a slot past 24 has changed", () => {
+  const lost = penalty(/^Lost pouch/);
+  const offered = (unchanged: number) => {
+    const q = pouchQuest(32, unchanged);
+    loadPouch(q, [0x000a_0001], [[25, 0x000a_0001]]);
+    for (let n = 1; n < 100; n++) if (next(q, n).some(lost)) return true;
+    return false;
+  };
+  assert.ok(offered(1));
+  assert.ok(!offered(0));
 });
 
 /** The item box's first `n` slots, as [item, amount]. */
@@ -304,10 +327,25 @@ test("No rapid fire, Crag or Clust takes Crag and Clust S from a slot past 24", 
   const box = Array.from({ length: 8 }, (_, k) => q.cpu.u32(ITEM_BOX + k * 4));
   assert.ok(box.includes(clust), `the Clust S in the box: ${box.map((w) => w.toString(16))}`);
   assert.ok(box.includes(crag), "and the first 24's Crag S");
+  assert.deepEqual(q.kept, [0], "kept without slot 25's Clust S");
   // What's picked up later is dropped, past 24 too.
   q.cpu.setU32(MOVED + 26 * 4, (3 << 16) | CRAG_S1);
   q.frame();
   assert.equal(q.cpu.u32(MOVED + 26 * 4), 0);
+});
+
+test("No rapid fire, Crag or Clust keeps nothing past 24 that the item box had no room for", () => {
+  const noShots = penalty(/^No rapid fire, Crag or Clust$/);
+  const q = pouchQuest(32);
+  q.cpu.setU8(HUNTER + 0x4e9, BOWGUN);
+  loadPouch(q, [(5 << 16) | CRAG_S1], [[25, (5 << 16) | CLUST_S3]]);
+  q.cpu.load(
+    ITEM_BOX,
+    Array.from({ length: 1000 }, () => 0x0063_0002),
+  );
+  questOffering(noShots, 1, "hunt", q);
+  take(q, noShots);
+  assert.deepEqual(q.kept, [0]);
 });
 
 test("with 24 slots No rapid fire, Crag or Clust leaves a stack past 24", () => {

@@ -7,6 +7,7 @@ import {
   V1,
   ghostKind,
   ghostPacket,
+  ghostSignature,
   identityPacket,
   readGhost,
   sameV1Name,
@@ -83,6 +84,7 @@ test("readGhost reads both versions' state, and nothing else", () => {
     inVillage: false,
     stage: 0x2e,
     move: 3,
+    gesture: 0,
     x: 1.5,
     z: -4,
   });
@@ -90,6 +92,7 @@ test("readGhost reads both versions' state, and nothing else", () => {
     inVillage: true,
     stage: 0x55,
     move: 2,
+    gesture: 0,
     x: 8,
     z: 9.5,
   });
@@ -105,6 +108,15 @@ test("readGhost reads both versions' state, and nothing else", () => {
   const big = new Uint8Array(100);
   big.set(statePacket(1, 0x8b, 1, 3, 4), 10);
   assert.equal(readGhost(big.subarray(10, 34))!.z, 4);
+});
+
+test("a gesture is read from the flags, changes the signature, and isn't in a v1 packet", () => {
+  const still = statePacket(1, 0x8b, 1, 0, 0, { female: true });
+  const waving = statePacket(1, 0x8b, 1, 0, 0, { female: true, gesture: 21 });
+  assert.equal(readGhost(waving)!.gesture, 21);
+  assert.equal(readGhost(waving)!.inVillage, true);
+  assert.notEqual(ghostSignature(readGhost(waving)!), ghostSignature(readGhost(still)!));
+  assert.deepEqual(stateToV1(waving), stateToV1(still));
 });
 
 test("v1 to v2 state, byte for byte", () => {

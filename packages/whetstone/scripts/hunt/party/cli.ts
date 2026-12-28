@@ -1,9 +1,10 @@
 /** `hunt party`: runs the party tests on this checkout's Whetstone, or another's. */
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { PspGone, PspHung } from "../psp.js";
-import { buildOf, OWN, takeTurn, TOURS } from "../tour/builds.js";
+import { REAL_TIME, takeRoom } from "../room.js";
+import { buildOf, OWN, outputFolder } from "../tour/builds.js";
 import { sheet } from "../tour/compare.js";
 import { badOption, typed, Usage } from "../usage.js";
 import { summary } from "./judge.js";
@@ -25,15 +26,24 @@ const late = (ms: number) =>
 
 async function run(
   test: PartyTest,
-  options: { whetstone: string; seed: number; pictures: boolean },
+  options: { whetstone: string; seed: number; pictures: boolean; servers: number; apart: number },
 ): Promise<boolean> {
   const { dir: build, base } = await buildOf(options.whetstone);
-  const dir = path.join(TOURS, "party", `${path.basename(build)}-${test.name}-${options.seed}`);
-  rmSync(dir, { recursive: true, force: true });
-  mkdirSync(dir, { recursive: true });
+  const dir = outputFolder(
+    "party",
+    `${path.basename(build)}-${test.name}-${options.seed}${options.servers > 1 ? `-${options.servers}x${options.apart}` : ""}`,
+  );
   console.log(`${test.name}: ${test.what}\n  ${dir}`);
   const began = Date.now();
-  const party = await Party.open({ base, dir, hunters: 4, whetstone: options.whetstone });
+  const party = await Party.open({
+    base,
+    dir,
+    hunters: test.hunters ?? 4,
+    eventQuest: test.eventQuest,
+    whetstone: options.whetstone,
+    servers: options.servers,
+    apart: options.apart,
+  });
   let failed = 0;
   let checks = 0;
   const show = async (name: string, files: string[]) => {
@@ -47,9 +57,9 @@ async function run(
   try {
     await test.run(
       party,
-      async (when) => {
+      async (when, among) => {
         checks++;
-        const wrong = summary(await party.settle(), party.members.length);
+        const wrong = summary(await party.settle(15, among), (among ?? party.members).length);
         party.log(`${wrong.length ? "WRONG" : "ok"}: ${when}`);
         for (const line of wrong) party.log(`  ${line}`);
         console.log(`  ${wrong.length ? "WRONG" : "ok   "} ${when}`);
@@ -90,7 +100,8 @@ async function run(
   // Passed: only its log and pictures are worth keeping.
   party.tidy(!failed);
   const took = `${Math.round((Date.now() - began) / 1000)} s`;
-  console.log(`${failed ? "FAILED" : "PASSED"} ${test.name}: ${checks} checks in ${took}`);
+  const pace = `${Math.round(party.pace * 100)}% of real time`;
+  console.log(`${failed ? "FAILED" : "PASSED"} ${test.name}: ${checks} checks in ${took}, ${pace}`);
   return !failed;
 }
 
@@ -103,6 +114,8 @@ function parse(argv: string[]) {
         seed: { type: "string", default: "1" },
         whetstone: { type: "string" },
         pictures: { type: "boolean", default: false },
+        servers: { type: "string", default: "1" },
+        apart: { type: "string", default: "0" },
       },
     });
   } catch (error) {
@@ -120,13 +133,20 @@ export async function partyMain(argv: string[]): Promise<number> {
   }
   if (!/^\d+$/.test(values.seed)) throw new Usage("--seed takes a whole number.");
   const seed = Number(values.seed);
+  if (!/^[1-4]$/.test(values.servers)) throw new Usage("--servers takes 1 to 4.");
+  if (!/^\d{1,4}$/.test(values.apart)) throw new Usage("--apart takes a number of ms.");
+  const [servers, apart] = [Number(values.servers), Number(values.apart)];
   const whetstone = values.whetstone ? typed(values.whetstone) : OWN;
   if (!existsSync(path.join(whetstone, "src/run.ts"))) {
     throw new Usage(`${whetstone} isn't a packages/whetstone folder.`);
   }
-  await takeTurn();
   let passed = true;
-  for (const test of names.length ? TESTS.filter((t) => names.includes(t.name)) : TESTS)
-    passed = (await run(test, { whetstone, seed, pictures: values.pictures })) && passed;
+  for (const test of names.length ? TESTS.filter((t) => names.includes(t.name)) : TESTS) {
+    // A test at a time: between two of them, whoever waits gets a turn.
+    const room = await takeRoom((test.hunters ?? 4) * REAL_TIME);
+    const options = { whetstone, seed, pictures: values.pictures, servers, apart };
+    passed = (await run(test, options)) && passed;
+    room.release();
+  }
   return passed ? 0 : 1;
 }

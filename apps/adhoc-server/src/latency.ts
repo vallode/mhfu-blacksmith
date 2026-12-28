@@ -21,7 +21,10 @@ export interface LatencyLine {
   at: number;
   mac: string;
   name: string;
-  /** The busiest connection's smoothed round trip, how much it varies, and the lowest of any lately. */
+  /**
+   * The busiest connection's smoothed round trip, how much it varies, and the lowest of any
+   * lately, which is the player's ping (ping.ts).
+   */
   ms: number;
   jitterMs: number;
   lowMs: number;
@@ -89,25 +92,35 @@ function median(tally: Tally): number {
 interface PlayerSum {
   name: string;
   minutes: number;
-  ms: Tally;
+  pings: Tally;
+  confirmed: Tally;
   lowMs: number;
   sent: number;
   again: number;
 }
 
-/** Lines added up: each player's typical round trip, and everyone's, each player counting once. */
+/** Lines added up: each player's typical ping (the median of its lines' lowMs), and everyone's, each player counting once. */
 export class LatencySummary {
   private players = new Map<string, PlayerSum>();
 
   add(line: LatencyLine): void {
     let p = this.players.get(line.mac);
     if (!p) {
-      p = { name: "", minutes: 0, ms: new Map(), lowMs: Infinity, sent: 0, again: 0 };
+      p = {
+        name: "",
+        minutes: 0,
+        pings: new Map(),
+        confirmed: new Map(),
+        lowMs: Infinity,
+        sent: 0,
+        again: 0,
+      };
       this.players.set(line.mac, p);
     }
     p.name = line.name;
     p.minutes++;
-    count(p.ms, line.ms);
+    count(p.pings, line.lowMs);
+    count(p.confirmed, line.ms);
     p.lowMs = Math.min(p.lowMs, line.lowMs);
     p.sent += line.sent;
     p.again += line.again;
@@ -116,10 +129,13 @@ export class LatencySummary {
   result() {
     const medians: Tally = new Map();
     const players = [...this.players]
-      .map(([mac, { name, minutes, ms, lowMs, sent, again }]) => {
-        const medianMs = median(ms);
+      .map(([mac, { name, minutes, pings, confirmed, lowMs, sent, again }]) => {
+        const medianMs = median(pings);
         count(medians, medianMs);
-        return { mac, name, minutes, medianMs, lowMs, resent: resentShare(again, sent) };
+        // Far above the ping: queueing on the way, which the lowest hides.
+        const confirmedMs = median(confirmed);
+        const resent = resentShare(again, sent);
+        return { mac, name, minutes, medianMs, confirmedMs, lowMs, resent };
       })
       .sort((a, b) => b.minutes - a.minutes);
     return { medianMs: median(medians), players };

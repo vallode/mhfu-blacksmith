@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  averagePing,
   handlePing,
   parseSs,
   peerKey,
@@ -116,9 +117,28 @@ function parts(online: HunterPeers[], info = new Map<string, TcpInfo>()) {
       calls.tcpInfo++;
       return info;
     },
+    measureFar: async ({ server, mac }) =>
+      server === 1 && mac === "a" ? { ms: 30, jitterMs: 2, lowMs: 3, resent: 0 } : undefined,
   };
   return { p, calls };
 }
+
+test("averagePing: each player once, by its lowest round trip; those ss doesn't know left out", () => {
+  const info = new Map([
+    [peerKey("1.2.3.4", 1), tcp(500, 10)],
+    [peerKey("1.2.3.4", 2), tcp(100, 90, { minRtt: 60 })],
+    [peerKey("5.6.7.8", 3), tcp(50, 1)],
+  ]);
+  const at = (address: string, ...ports: number[]) => ({
+    peers: ports.map((port) => ({ address, port })),
+  });
+  assert.deepEqual(averagePing([at("1.2.3.4", 1, 2), at("5.6.7.8", 3), at("9.9.9.9", 4)], info), {
+    ms: 55,
+    players: 2,
+  });
+  assert.equal(averagePing([at("9.9.9.9", 4)], info), undefined);
+  assert.equal(averagePing([], info), undefined);
+});
 
 test("handlePing: refuses a body that isn't a JSON object, and a bad discordId", async () => {
   const { p } = parts([]);
@@ -156,6 +176,8 @@ test("handlePing: each online login with where it is and its figures, or none wh
     [
       { hunter: ALICE, group: "MHP2Q003", peers: [{ address: "1.2.3.4", port: 5 }] },
       { hunter: BOB, group: "POKKE", peers: [{ address: "5.6.7.8", port: 9 }] },
+      { hunter: BOB, group: "MHP2A005", peers: [] },
+      { hunter: BOB, group: "MHP2A024", peers: [] }, // past the last training room
       { hunter: BOB, peers: [] }, // logged in, in no group
     ],
     info,
@@ -167,9 +189,27 @@ test("handlePing: each online login with where it is and its figures, or none wh
       hunters: [
         { name: "Alice", village: false, hall: 4, ms: 170, jitterMs: 17, lowMs: 160, resent: 0 },
         { name: "Bob", village: true },
+        { name: "Bob", village: false, training: true },
+        { name: "Bob", village: false },
         { name: "Bob", village: false },
       ],
     },
   });
   assert.equal(calls.tcpInfo, 1);
+});
+
+test("handlePing: a hunter who plays over another server has that server's figures, or none without its answer", async () => {
+  const { p, calls } = parts([
+    { hunter: ALICE, group: "POKKE", peers: [], far: { server: 1, mac: "a" } },
+    { hunter: BOB, group: "POKKE", peers: [], far: { server: 2, mac: "b" } },
+  ]);
+  const { json } = await handlePing(p, JSON.stringify({ discordId: "42" }));
+  assert.deepEqual(json, {
+    linked: true,
+    hunters: [
+      { name: "Alice", village: true, ms: 30, jitterMs: 2, lowMs: 3, resent: 0 },
+      { name: "Bob", village: true },
+    ],
+  });
+  assert.equal(calls.tcpInfo, 0, "nobody here to measure");
 });

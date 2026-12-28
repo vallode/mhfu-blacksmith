@@ -10,7 +10,9 @@
  * line from the hunter to where the eye wants to be, then tells the camera that
  * it hit nothing. That answer holds only while the sweep is still the jump here
  * (Through walls on), and, once the camera stops sweeping (a pause), only while
- * it hasn't moved.
+ * it hasn't moved. Photo mode (photo.c) flies a camera of its own, which the
+ * game doesn't sweep for: under it this asks the sweep itself, of the line from
+ * the hunter to the photo's eye.
  *
  * The drawing is done to the frame's finished list, at the frame start's swap,
  * with copies of the stage's layer written past the list's end. A split depth
@@ -36,6 +38,8 @@
 extern u8 rf_see_swap[];       /* the frame start's swap: hook 8's `game` */
 extern u8 *const rf_see_renderer[];
 extern u8 rf_see_stage_sweep[]; /* game_sub's sweep against the stage */
+/* The global holding the stage the sweep is against; not there where it wasn't found. */
+__attribute__((weak)) extern u8 *const rf_see_stage[];
 /* Constant: the disc's wall transparency, its step + 1 (an extern's address is never 0). */
 extern const u8 rf_see_transparency[];
 void sceKernelDcacheWritebackAll(void);
@@ -45,6 +49,9 @@ void sceKernelDcacheWritebackAll(void);
 #define LOOK 0x160
 #define CAMERA_HUNTER 0x1a0
 #define PROJECTION_DEPTH 0xc38
+/* The copies the view is built from: the camera shown, photo mode's too. */
+#define VIEW_EYE 0xb40
+#define VIEW_LOOK 0xb50
 
 /* The scene's layers in the list, each a head of two words: BASE, JUMP. */
 #define STAGE_LAYER 3 /* the stage: sky, ground, walls */
@@ -148,17 +155,38 @@ __asm__(".text\n"
         "  lw $ra, 16($sp)\n"
         "  jr $ra\n"
         "  addiu $sp, $sp, 32\n"
+        /* As the follow camera asks of the hunter's line: a radius of 28, flags 0x8009. */
+        "rf_see_ask:\n"
+        "  lui $8, 0x41e0\n"
+        "  mtc1 $8, $f12\n"
+        "  j rf_see_original\n"
+        "  ori $8, $zero, 0x8009\n"
         ".set pop\n");
 
 /* --- The drawing. --- */
 
 void rf_see_sweep(void);
+/* The game's sweep from one point to another (vec4s); `out` gets where it hit. */
+u32 rf_see_ask(const u8 *stage, const u8 *from, const u8 *to, float *out);
+
+static int in_photo(void) { return rf_photo_on && rf_photo_on(); }
+
+/* Whether the stage is between the hunter, when they're in the photo, and its camera. */
+static int photo_walled(const u8 *r) {
+  if (rf_photo_hides_hunter && rf_photo_hides_hunter()) return 0;
+  if (!rf_see_stage || !rf_in_ram_words(*rf_see_stage)) return 0;
+  float hit[4] __attribute__((aligned(16)));
+  return (rf_see_ask(*rf_see_stage, r + CAMERA_HUNTER, r + VIEW_EYE, hit) & 0xff) != 0;
+}
 
 /* Whether there's still something in the way: see the top of the file. */
 static int in_the_way(void) {
   const u8 *r = *rf_see_renderer;
   const u32 jump = 0x08000000u | (((u32)rf_see_sweep & 0x0fffffffu) >> 2);
-  if (!r || !rf_in_ram_words(r) || *(const volatile u32 *)rf_see_stage_sweep != jump) walled = 0;
+  const int through = r && rf_in_ram_words(r) && *(const volatile u32 *)rf_see_stage_sweep == jump;
+  if (!through) walled = 0;
+  /* The follow camera's own answer is kept for when the photo ends: it hasn't moved. */
+  if (through && in_photo()) return photo_walled(r);
   if (!walled) return 0;
   static const u16 at[3] = {EYE, LOOK, CAMERA_HUNTER};
   for (u32 k = 0; k < POSE_WORDS; k++) {
@@ -248,7 +276,9 @@ static float root(float x) {
 static u32 split_depth(void) {
   const u8 *r = *rf_see_renderer;
   if (!r || !rf_in_ram_words(r)) return 0;
-  const float *eye = (const float *)(r + EYE), *look = (const float *)(r + LOOK),
+  const int photo = in_photo();
+  const float *eye = (const float *)(r + (photo ? VIEW_EYE : EYE)),
+              *look = (const float *)(r + (photo ? VIEW_LOOK : LOOK)),
               *hunter = (const float *)(r + CAMERA_HUNTER);
   float along = 0, length = 0;
   for (u32 k = 0; k < 3; k++) {

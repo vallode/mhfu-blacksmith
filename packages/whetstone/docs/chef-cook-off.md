@@ -61,7 +61,8 @@ save's first cook-off has a short tip (`cook_off_tip` in the save data).
 The parts are in `blob/chef-duel-data.h`, written by
 `scripts/chef-duel-data.ts` from the game data: for each large monster and
 rank (low, high, G), its parts dropped by at most four large species, never
-gathered, sold or made by combining, at the best chance its tables at that
+gathered, sold or made by combining, nor an Account Item (Carapaceon Brains,
+Piscine Liver: the Guild's, for Pokke Points), at the best chance its tables at that
 rank give them: its four rarest, rarest first. A rank with none borrows the
 nearest one's (high, then G, for low; G, then low, for high; high, then low,
 for G), and the Village's 1–2★ tables stand in for low rank where a monster
@@ -69,7 +70,8 @@ has no low rank ones. Each distinct list is kept once (`duel_find_rows`). A
 hunt's rank is the one its record keeps, from the quest file's rank byte as
 the quest ended (`HUNT_RANK`, [Hunt statistics](hunt-stats.md)), so any quest
 has one, Server Quests too; hunts kept by older versions have none and find
-nothing.
+nothing. A quest cleared by driving its monster off (an elder dragon's, a siege)
+counts as a hunt of it.
 
 The hunts come from `blob/hunt-log.c` (`rf_hunts_recent`), so without Hunt
 Statistics (`quests.huntStats`) no part is found. The box calls are Send All's

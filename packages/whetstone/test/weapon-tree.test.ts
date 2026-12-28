@@ -289,7 +289,7 @@ const refusedOn = (melee: Weapon[], info: boolean) => {
   const s = smithy({ melee, seen: [4] });
   s.frame(CROSS);
   s.frame(B.down);
-  if (info) s.frame(SQUARE);
+  if (info) (s.frame(SQUARE), s.frame(SELECT));
   const f = s.frame(CROSS);
   assert.deepEqual(f.sounds, [7], "refused");
   return f;
@@ -339,13 +339,12 @@ test("the info names the whole weapon a refused one needs, in place of its zenny
   assert.equal(f.placed.filter((p) => p.y === note.y && p.x < 230).length, 1);
 });
 
-test("SELECT in the info shows the weapon itself, in the smithy's own viewer", () => {
+test("□ shows the weapon itself with no SELECT, in the smithy's own viewer", () => {
   const s = smithy();
   s.frame(CROSS);
   s.frame(B.down);
-  s.frame(SQUARE); // Buster Sword
   const menu = s.menu();
-  let f = s.frame(SELECT);
+  let f = s.frame(SQUARE); // Buster Sword
   assert.deepEqual(f.sounds, [0]);
   const frames = () =>
     f.drawn.filter((d) => d.name === "rf_tree_frame").map((d) => d.args.slice(0, 4));
@@ -389,17 +388,22 @@ test("SELECT in the info shows the weapon itself, in the smithy's own viewer", (
 
   // Leaving it while it loads: SELECT and □ don't wait, ○ out of the tree does.
   f = s.frame(SELECT);
-  assert.deepEqual(f.sounds, [3]);
+  assert.deepEqual(f.sounds, [0]);
   assert.ok(f.drawn.some((d) => d.name === "rf_tree_card"));
+  s.frame(SQUARE);
+  f = s.frame(SQUARE);
+  assert.ok(
+    f.drawn.some((d) => d.name === "rf_tree_card"),
+    "the one last shown",
+  );
   s.frame(SQUARE);
   s.frame(CIRCLE);
   until(() => s.frame().ran);
   assert.equal(s.viewer.away, away + 1);
 
-  // Back to a weapon it has shown: loaded again.
+  // Back to a weapon it has shown: loaded again, the tree opened anew on the weapon itself.
   s.frame(CROSS);
   s.frame(SQUARE);
-  s.frame(SELECT);
   shown = s.viewer.shown;
   until(() => s.viewer.shown > shown);
   s.frame(SELECT);
@@ -429,7 +433,6 @@ test("the viewer left loading by something else doesn't keep the tree's buttons"
     s.frame(CROSS);
     s.cpu.setU8(OBJECT + 0x2c, loading);
     s.frame(SQUARE);
-    s.frame(SELECT);
     for (let k = 0; k < 30 && !s.viewer.shown; k++) s.frame();
     assert.equal(s.viewer.loaded.length, 1);
     assert.ok(s.viewer.shown);
@@ -442,12 +445,14 @@ test("a shard has no preview: what it makes is drawn by lot", () => {
   });
   s.frame(CROSS);
   s.frame(B.up);
-  s.frame(SQUARE);
-  let f = s.frame(SELECT);
+  let f = s.frame(SQUARE);
   for (let k = 0; k < 20; k++) f = s.frame();
-  assert.ok(f.prints.includes("No preview"));
   assert.deepEqual(s.viewer.loaded, []);
   assert.equal(s.viewer.shown, 0);
+  // Its info instead, what it takes by name, with no SELECT to press.
+  assert.equal(f.drawn.filter((d) => d.name === "rf_tree_material").length, 1);
+  assert.ok(!f.prints.some((p) => p.includes("~B07")));
+  assert.deepEqual(s.frame(SELECT).sounds, []);
 });
 
 test("the weapon card's rarity colour, slots and sharpness gauge, and the list inside its window", () => {
@@ -679,7 +684,8 @@ test("shards are polished from the end of their class's tree", () => {
   assert.ok(f.prints.includes("???") && f.prints.includes("1000z"));
   assert.ok(!f.drawn.some((d) => d.name === "rf_tree_slots" || d.name === "rf_tree_gauge"));
   assert.deepEqual(s.frame(CROSS).sounds, [7], "no shard");
-  f = s.frame(SQUARE);
+  s.frame(SQUARE);
+  f = s.frame(SELECT);
   assert.ok(!f.drawn.some((d) => d.name === "rf_tree_card"), "the game has no info on it");
   assert.equal(f.drawn.find((d) => d.name === "rf_tree_material")!.args[2], 820);
   assert.ok(f.prints.at(-1)!.startsWith("~B09 Weapon "), "no pages to turn");
@@ -914,6 +920,69 @@ test("× on a bowgun in the box runs the smithy's own Improve for it, and the tr
   assert.ok(s.frame().ran);
 });
 
+test("the model the smithy's own list showed isn't drawn as the tree's after it", () => {
+  const s = smithy();
+  s.cpu.setU8(SAVE + 0x548 + 12, 1);
+  s.cpu.setU8(SAVE + 0x548 + 12 + 1, KIND_RANGED);
+  s.cpu.setU16(SAVE + 0x548 + 12 + 2, 1);
+  s.frame(CROSS);
+  s.frame(B.l);
+  s.frame(B.l);
+  s.frame(B.l);
+  s.frame(SQUARE);
+  for (let k = 0; k < 30 && !s.viewer.shown; k++) s.frame();
+  s.frame(CROSS);
+  s.frame();
+  s.cpu.setU8(OBJECT + 0x2b, 0); // the list loads a model by itself
+  s.cpu.setU8(OBJECT + 0x2c, 0);
+  const shown = s.viewer.shown;
+  const f = s.frame(CIRCLE);
+  assert.ok(f.prints.includes("Cross Bowgun"), "back in the tree");
+  assert.equal(s.viewer.shown, shown);
+});
+
+test("no model loads while the hall's second hunter is there, and it does once they've gone", () => {
+  let held = true;
+  const s = smithy({ held: () => held });
+  s.frame(CROSS);
+  s.frame(SQUARE);
+  let f = s.frame();
+  for (let k = 0; k < 30; k++) f = s.frame();
+  assert.equal(s.viewer.shown, 0);
+  assert.equal(s.cpu.u8(OBJECT + 0x2c), 0, "none asked for");
+  // Its stats instead, with SELECT left out.
+  const cards = () => f.drawn.filter((d) => d.name === "rf_tree_card").length;
+  assert.equal(cards(), 1);
+  assert.ok(!f.prints.some((p) => p.includes("~B07")));
+  f = s.frame(SELECT);
+  assert.deepEqual(f.sounds, []);
+  held = false;
+  for (let k = 0; k < 30 && !s.viewer.shown; k++) f = s.frame();
+  assert.ok(s.viewer.shown);
+  assert.equal(cards(), 0);
+  // On the stats by choice as another arrives: SELECT waits too, and the choice stays.
+  s.frame(SELECT);
+  held = true;
+  f = s.frame(SELECT);
+  assert.deepEqual(f.sounds, []);
+  assert.ok(!f.prints.some((p) => p.includes("~B07")));
+  held = false;
+  f = s.frame();
+  assert.equal(cards(), 1);
+  assert.ok(f.prints.some((p) => p.includes("~B07 View")));
+});
+
+test("the help names what □ opens on: the weapon itself, or its stats if they were last", () => {
+  const s = smithy();
+  const help = () => s.frame().prints.at(-1)!;
+  s.frame(CROSS);
+  assert.match(help(), /~B03 View$/);
+  s.frame(SQUARE);
+  s.frame(SELECT);
+  s.frame(SQUARE);
+  assert.match(help(), /~B03 Stats$/);
+});
+
 test("× on a bowgun in the box that can be made again makes another; △ goes to its Improve list", () => {
   const s = smithy();
   s.cpu.setU8(SAVE + 0x548 + 12, 1);
@@ -938,11 +1007,12 @@ test("× on a bowgun in the box that can be made again makes another; △ goes t
   assert.equal(s.cpu.u8(OBJECT + 0x25), 1);
 });
 
-test("□ shows the weapon's info beside the tree: its pages, and what it takes by name", () => {
+test("SELECT after □ shows the weapon's info beside the tree: its pages, and what it takes by name", () => {
   const s = smithy();
   s.frame(CROSS);
   s.frame(B.down);
-  let f = s.frame(SQUARE); // Buster Sword, improved from Iron Sword
+  s.frame(SQUARE); // Buster Sword, improved from Iron Sword
+  let f = s.frame(SELECT);
   assert.deepEqual(f.sounds, [0]);
   const part = (name: string) => f.drawn.filter((d) => d.name === name).map((d) => d.args);
   /** The weapon the info window's on, and its page. */
@@ -990,7 +1060,7 @@ test("□ shows the weapon's info beside the tree: its pages, and what it takes 
     assert.ok(f.prints.includes("Attack:"));
     assert.equal(part("rf_box")[0]![2], 2);
     f = s.frame(SQUARE);
-    assert.deepEqual(card(), [5, 0], "from the first page");
+    assert.deepEqual(card(), [5, 0], "the info again, from the first page");
   }
 
   // × makes the weapon from here, and the info's back after.
