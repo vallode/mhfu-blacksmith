@@ -54,10 +54,11 @@ Hunted one each time, an elite once a meeting:
   down by, so its script is left alone and the route's areas (`+0x504`,
   `+0x508`, `+0x2E0`, `+0x540`) become its own. It flies on to the map's edge,
   comes in again and lands: 4 to 28 s, watched live. The game clears `+0x540`
-  as it comes in, so until then it tells the flight is a turned one: the slide
-  back over a floor (`rf_monster_to_floor`) waits, and an elite whose hunter
-  has gone again is sent straight on after them. One brought down before it had
-  turned decides afresh.
+  as it comes in, so until then it tells the flight is a turned one, and an
+  elite whose hunter has gone again is sent straight on after them. One brought
+  down before it had turned decides afresh. The slide back over a floor
+  (`rf_monster_to_floor`) waits for as long as it flies by op `06` mode 3.
+  Online, see [where a flight is headed](monster-ai.md#where-a-flight-is-headed).
 
 One a Dung Bomb is driving out isn't turned back, nor made to decide afresh in
 the hunter's area (`rf_dung_drives`, `blob/dung.c`), even by a hunter who has

@@ -80,7 +80,14 @@ function walksTo(q: Quest) {
 }
 
 /** A quest with Hunted taken, its monster roaming in HOME and the hunter in `goal`. */
-function hunted({ goal = NEAR, set = 4, walks = false, found = true, far = true } = {}) {
+function hunted({
+  goal = NEAR,
+  set = 4,
+  walks = false,
+  found = true,
+  far = true,
+  party = {},
+} = {}) {
   const chase = {
     rf_chase_op_route: OP_ROUTE,
     rf_chase_op_move: OP_MOVE,
@@ -88,6 +95,7 @@ function hunted({ goal = NEAR, set = 4, walks = false, found = true, far = true 
     rf_chase_stage_manager: EXTERNS.rf_pact_stage_manager,
     rf_chase_stage_lists: EXTERNS.rf_pact_stage_lists,
     rf_dung_drives: DUNG,
+    ...party,
   };
   const none = undefined;
   const externs = found ? { ...EXTERNS, ...chase } : EXTERNS;
@@ -218,8 +226,12 @@ test("Hunted leaves a monster already on its way to the hunter be", () => {
 });
 
 /** With the hunter in its area again, on its way out by `mode`; `change` made last. */
-function comesBack(mode: number, change: (q: Quest, m: number) => void = () => {}) {
-  const h = hunted();
+function comesBack(
+  mode: number,
+  change: (q: Quest, m: number) => void = () => {},
+  party: Record<string, number> = {},
+) {
+  const h = hunted({ party });
   const { q, m, roaming, go } = h;
   q.cpu.setU16(HUNTER + AREA, HOME);
   go(); // decided for the two of them here: only being turned back is left
@@ -278,9 +290,59 @@ test("Hunted doesn't slide a monster it has turned back to the hunter before it 
   leave();
   q.frame();
   assert.equal(q.cpu.u32(m + X), 0, "flying out");
-  q.cpu.setU16(m + 0x540, 0xffff);
-  q.frame();
-  assert.notEqual(q.cpu.u32(m + X), 0, "come in, over no floor");
+  const moves = (mode: number, goal: number, runs = 1) => {
+    const at = q.cpu.u32(m + X);
+    q.cpu.setU8(m + RUNS, runs);
+    q.cpu.setU16(m + MODE, mode);
+    q.cpu.setU16(m + 0x540, goal);
+    q.frame();
+    return q.cpu.u32(m + X) !== at;
+  };
+  assert.ok(moves(2, 0xffff), "come in, over no floor");
+  assert.ok(moves(2, HOME), "taken to the fight on the way, its goal kept");
+  assert.ok(!moves(3, 0xffff, 0), "another console's, flying by its route");
+  assert.ok(moves(2, 0xffff, 0), "another console's, come in");
+  for (const runs of [0, 1]) {
+    q.cpu.setU16(m + DEST, NEAR);
+    assert.ok(moves(0, 0xffff, runs), `last bound for another area, runs ${runs}`);
+    assert.ok(!moves(9, 0xffff, runs), `leaping to an exit, runs ${runs}`);
+  }
+});
+
+test("Hunted slides a monster towards the same hunter on every console", () => {
+  const [PLAYERS, UNIT, party] = [DATA + 0x1600, DATA + 0x1610, DATA + 0x1700];
+  const { q, m } = comesBack(
+    2,
+    (c, at) => {
+      c.cpu.setU8(at + POSTURE, 2);
+      c.cpu.setU16(at + FLOOR, NO_FLOOR);
+    },
+    { rf_party_players: PLAYERS, rf_party_unit: UNIT },
+  );
+  const f32 = (x: number) => new Uint32Array(new Float32Array([x]).buffer)[0]!;
+  const float = (x: number) => new Float32Array(new Uint32Array([x]).buffer)[0]!;
+  q.cpu.setU32(PLAYERS, party);
+  let units = [0, party, HUNTER];
+  q.cpu.native.set(UNIT, (cpu) => units[cpu.reg[5]!] ?? 0);
+  q.cpu.setU32(HUNTER + X, f32(5000));
+  q.cpu.setU32(party + X, f32(-5000));
+  q.cpu.setU8(party + 4, 1);
+  q.cpu.setU8(HUNTER + 4, 1);
+  const slid = (area: number) => {
+    q.cpu.setU16(party + AREA, area);
+    q.cpu.setU16(m + DEST, HOME);
+    q.cpu.setU32(m + X, 0);
+    q.frame();
+    return Math.sign(float(q.cpu.u32(m + X)));
+  };
+  assert.equal(slid(HOME), -1, "the first hunter's");
+  assert.equal(slid(NEAR), 1, "who is elsewhere: the next one's");
+  q.cpu.setU8(party + 4, 0);
+  assert.equal(slid(HOME), 1, "who isn't in play");
+  units = [];
+  assert.equal(slid(HOME), 1, "nobody found: this console's");
+  q.cpu.setU32(PLAYERS, 0);
+  assert.equal(slid(HOME), 1, "no party");
 });
 
 test("Hunted lets a Dung Bomb drive a monster off", () => {
@@ -337,10 +399,86 @@ test("Hunted doesn't turn back a monster that can't be, or that another console 
     assert.ok(stays(mode, AILMENT, 1), "asleep or paralysed");
     assert.ok(stays(mode, 0x5f0, 1), "in a pit");
     assert.ok(stays(mode, 0x5f2, 1), "in a shock trap");
-    assert.ok(stays(mode, RUNS, 0), "another console's");
   }
+  assert.ok(stays(9, RUNS, 0), "another console's");
   assert.ok(stays(9, POSTURE, 2), "leaping to an exit");
   assert.ok(stays(9, RESUME_FLAGS, 0xff), "in a reaction");
+});
+
+test("Hunted gives another console's flying monster this area to fly to, without turning it", () => {
+  const copy = (mode: number, change: (q: Quest, m: number) => void = () => {}) => {
+    const { q, m, afresh } = comesBack(mode, (c, unit) => {
+      c.cpu.setU8(unit + RUNS, 0);
+      c.cpu.setU8(unit + POSTURE, 2);
+      change(c, unit);
+    });
+    assert.ok(!afresh(), "its AI is the other console's");
+    return [q.cpu.u16(m + DEST), q.cpu.u16(m + 0x540)];
+  };
+  assert.deepEqual(copy(3), [HOME, 0xffff], "by its route");
+  const left = [NEAR, NEAR];
+  assert.deepEqual(copy(2), left, "in the fight");
+  assert.deepEqual(copy(1), left, "at neither");
+  assert.deepEqual(
+    copy(3, (c, m) => c.cpu.setU8(m + AILMENT, 1)),
+    left,
+    "held down",
+  );
+  assert.deepEqual(
+    copy(3, (c) => c.cpu.native.set(DUNG, () => 1)),
+    left,
+    "driven off",
+  );
+  const walks = copy(3, (c, m) => {
+    c.cpu.setU8(m + POSTURE, 0);
+    c.cpu.setU8(m + GROUP, 1);
+  });
+  assert.deepEqual(walks, left, "on foot");
+  const nowhere = copy(3, (c, m) => c.cpu.setU16(m + DEST, 0xffff));
+  assert.deepEqual(nowhere, [0xffff, NEAR], "bound nowhere");
+});
+
+test("Hunted turns back a flight whose stored route alone leads away, as after a handover", () => {
+  const { q, m, go } = comesBack(3, (c, unit) => {
+    c.cpu.setU8(unit + POSTURE, 2);
+    c.cpu.setU16(unit + DEST, HOME);
+    c.cpu.setU16(unit + 0x540, 0xffff);
+  });
+  const route = () => [0x504, 0x508, DEST, 0x540].map((at) => q.cpu.u16(m + at));
+  assert.deepEqual(route(), [HOME, HOME, HOME, HOME]);
+  // Not a place in this area, by the same field.
+  q.cpu.setU16(m + MODE, 2);
+  q.cpu.setU16(m + 0x504, 3);
+  q.cpu.setU16(m + 0x540, 0xffff);
+  go();
+  assert.deepEqual(route(), [3, HOME, HOME, 0xffff]);
+});
+
+test("Hunted has a monster with no place to fly to in an area go on to the last one", () => {
+  const { q, m } = hunted({ goal: HOME });
+  const aim = (at?: number[]) => {
+    if (at) at.forEach((x, k) => q.cpu.setU32(m + 0x5d0 + k * 4, bits(x)));
+    q.frame();
+    return [0, 4, 8].map((k) => q.cpu.u32(m + 0x5d0 + k));
+  };
+  const bits = (x: number) => new Uint32Array(new Float32Array([x]).buffer)[0]!;
+  const place = [16000, 3000, 4000];
+  const corner = [1000, 0, 1000];
+  assert.deepEqual(aim(place), place.map(bits));
+  assert.deepEqual(aim(corner), place.map(bits), "the last");
+  assert.deepEqual(aim(), place.map(bits), "and it stays");
+  assert.deepEqual(aim([1000, 0, 4000]), [1000, 0, 4000].map(bits), "one that is a place");
+  aim(place);
+  q.cpu.setU16(m + AREA, NEAR);
+  q.cpu.setU16(HUNTER + AREA, NEAR);
+  assert.deepEqual(aim(), place.map(bits), "walked in");
+  assert.deepEqual(aim(corner), corner.map(bits), "with only another area's");
+  aim(place);
+  q.cpu.setU16(m + AREA, HOME);
+  q.cpu.setU16(HUNTER + AREA, HOME);
+  const there = [4000, 2000, 4000];
+  assert.deepEqual(aim(there), there.map(bits));
+  assert.deepEqual(aim(corner), there.map(bits), "the one it flew in by");
 });
 
 test("Hunted calls a monster that only leaves when called", () => {

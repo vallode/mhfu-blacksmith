@@ -40,6 +40,7 @@ extern const u8 rf_chase_stage_lists[] __attribute__((weak));
 extern const u8 rf_em_chunks[] __attribute__((aligned(4)));
 
 #define MONSTER_ROUTE_MODE2 0x50a
+#define MONSTER_AIM 0x5d0 /* f32 x, y, z: where its move is headed */
 #define MONSTER_SUBSCRIPT_DEPTH 0x520
 #define MONSTER_ROUTE_VARIANT 0x5f3
 #define MOVE_ENTRY_BYTES 24 /* {u16 to, u16 npoints, ...} */
@@ -342,10 +343,35 @@ void rf_chase_route(u8 *m, u16 goal) {
  * that's changed to this area: it turns at the map's edge and lands here.
  * Until it has turned, its goal says so (rf_chase_turning), and one brought
  * down before then decides afresh.
+ *
+ * Online, only the console that runs it turns it, and each action it starts
+ * takes its route along. The others' copies are given this area to arrive in,
+ * with no goal, as the game leaves one, or they would come in elsewhere.
  */
 int rf_chase_recall(u8 *m, u16 area) {
+  const u16 mode = *(const u16 *)(m + MONSTER_ROUTE_MODE);
+  if (!m[MONSTER_CONTROLLED]) {
+    const u16 dest = *(const u16 *)(m + MONSTER_DEST_AREA);
+    if (mode != MODE_AREA || !rf_chase_flying(m) || held_down(m) || rf_chase_driven(m) ||
+        dest >= MAX_AREA || rf_chase_same_stage(dest, area))
+      return 0;
+    rf_chase_route(m, area);
+    return 1;
+  }
+  /*
+   * One flying by its route to here has been turned, as one that comes in is in
+   * another mode from its first frame here. Just handed over, it may have only
+   * its destination changed, as above, and not the mark.
+   */
+  if (mode == MODE_AREA && rf_chase_flying(m) && !held_down(m) && !rf_chase_driven(m) &&
+      *(const u16 *)(m + MONSTER_ROUTE_GOAL) == 0xffff &&
+      rf_chase_same_stage(*(const u16 *)(m + MONSTER_DEST_AREA), area)) {
+    rf_chase_route(m, area);
+    *(u16 *)(m + MONSTER_ROUTE_GOAL) = area;
+    return 1;
+  }
   if (!(rf_chase_leaving(m, area) || rf_chase_downed(m)) || rf_chase_driven(m)) return 0;
-  if (*(const u16 *)(m + MONSTER_ROUTE_MODE) == MODE_AREA) {
+  if (mode == MODE_AREA) {
     if (!rf_chase_busy(m)) return rf_chase_restart(m, area);
     if (held_down(m)) return 0;
     rf_chase_route(m, area);
@@ -354,6 +380,38 @@ int rf_chase_recall(u8 *m, u16 area) {
   }
   if (held_down(m) || m[MONSTER_POSTURE] == POSTURE_AIR) return 0;
   return rf_chase_restart(m, area);
+}
+
+/*
+ * Some moves in the air fly between places their species has listed for the
+ * area it's in. A chase takes it to areas it has none for, where the game
+ * gives them a corner of the map (EU em01 0x09D2E614) and tells no other
+ * console: there they flew on to the last place. So does it here.
+ */
+#define NO_PLACE 0x447a0000 /* 1000.0f, both ways */
+static struct {
+  u32 at[3];
+  u16 area;
+  u8 type;
+  u8 known; /* `at` is of this area, not left from the one before */
+} aims[MANAGER_SLOTS];
+
+void rf_chase_aim(u8 *m) {
+  const u32 slot = m[UNIT_SLOT];
+  if (slot >= MANAGER_SLOTS) return;
+  u32 *at = (u32 *)(m + MONSTER_AIM);
+  const u16 area = *(const u16 *)(m + UNIT_AREA);
+  const int other = rf_monster_is_new(slot) || aims[slot].type != m[UNIT_TYPE];
+  if (other || aims[slot].area != area) aims[slot].known = 0;
+  aims[slot].area = area;
+  aims[slot].type = m[UNIT_TYPE];
+  const int none = at[0] == NO_PLACE && at[2] == NO_PLACE;
+  for (u32 k = 0; k < 3; k++) {
+    if (none && aims[slot].known) at[k] = aims[slot].at[k];
+    if (at[k] == aims[slot].at[k]) continue;
+    aims[slot].at[k] = at[k];
+    if (!none && !other) aims[slot].known = 1;
+  }
 }
 
 /*

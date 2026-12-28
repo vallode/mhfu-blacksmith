@@ -82,6 +82,7 @@ for (const region of ["EU", "US", "JP", "FUC"] as const) {
       const found = findChase(game.eboot!, pad.segment, game.gameTask);
       assert.ok(typeof found !== "string", String(found));
       assert.equal(found.calls.length, 2);
+      assert.ok(found.externs.rf_party_players && found.externs.rf_party_unit);
       const { ovl } = game.gameTask;
       const buf = ovl.reader.buf;
       const chunks = locateMonsterChunks(ovl)!;

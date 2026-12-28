@@ -46,6 +46,7 @@ static int pursue(u8 *m, u32 slot) {
   if (!rf_in_ram_words(h) || *(s16 *)(m + UNIT_HP) <= 0 || rf_monster_is_siege(m) ||
       m[UNIT_TYPE] == EM_YAMA_TSUKAMI || captured(m))
     return 0;
+  rf_chase_aim(m);
   const u16 goal = *(u16 *)(h + UNIT_AREA);
   /* The hunter between areas: as it was, held or not, until they're in the next. */
   if (goal >= MAX_AREA) return 1;
@@ -87,7 +88,7 @@ static int pursue(u8 *m, u32 slot) {
      * won't leave them by itself, limping or not: its area time and calls are
      * held.
      */
-    if (runs && rf_chase_found() && rf_chase_recall(m, goal) &&
+    if (rf_chase_found() && rf_chase_recall(m, goal) &&
         !*(u16 *)(m + MONSTER_ROUTE_MODE))
       decided[slot] = area_pair(m, goal); /* on foot, it has decided afresh by that */
     if (*stay < HUNT_STAY) *stay = HUNT_STAY;

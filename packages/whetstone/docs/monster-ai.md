@@ -464,7 +464,37 @@ doesn't go, the place it arrives at can be off the floor (seen on FUC in
 Forest and Hills, 750 above the hunter's ground), and it did that on the
 spot over and over. While a chased monster is in the air with its hunter's
 area and no floor, it's slid towards the hunter (`rf_monster_to_floor` in
-`blob/monsters.c`), for elites and the Hunted pact.
+`blob/monsters.c`), for elites and the Hunted pact. It isn't while it flies
+by a route (mode 3), which may be out to turn; one that takes to the fight
+instead is, or it circles off the map for twice as long as usual.
+
+Online, each console with its hunter engaged slides its own copy, or they come
+apart, and towards the same hunter: the party's first in the area. The area it
+was last bound for isn't asked for: a copy's can be out of date (seen on
+Gravios, taking off).
+
+### Where a flight is headed
+
+`+0x5D0` (f32 x, y, z) is what a move steers for. As an action starts
+(0x09AC89B0), the console that runs the monster works it out from its route
+(`+0x506`/`+0x508`/`+0x504`, by 0x09AB9070) and the packet takes those three
+along; the others put them in `+0x50A`/`+0x50C`/`+0x50E` and work it out from
+there (0x09AD10A0), which in mode 3 sets `+0x540` and `+0x2E0` too. In mode 2
+they are a list of places in the area and an index, not areas. A flight to
+another area (action 2/8) steers for the map's edge towards `+0x2E0`, worked
+out on each console as it starts. So the two draw it apart, by thousands of
+units until the next action, when:
+
+- the route changes only after the action was sent. `rf_chase_recall` turns
+  one whose stored route names another area as well as one whose destination
+  does, before it flies out, and gives other consoles' copies the hunter's area
+  to come in at. An elite is called back once a meeting, on
+  each console by the first flight out it sees. Hunted isn't offered online.
+- the species' code picks a place itself. Rathalos's attack flight (3/21)
+  takes one from its list for the area (AI root `+8`); in an area it isn't
+  meant to fight in there's none, and it steers for (1000, 1000), which isn't
+  sent. `rf_chase_aim` has it go on to the last place it had in the area, as
+  the others do.
 
 ### Out of its areas
 
