@@ -41,7 +41,6 @@ extern const u8 rf_auto_climb_input[]; /* the first of the input check's calls: 
 extern const u8 rf_auto_climb[];      /* climb(hunter): ○'s, ivy first, then a ledge ahead */
 extern const u8 *const rf_auto_climb_ground[]; /* the global holding the area's collision */
 
-#define HUNTER_HEADING 0x320 /* u16: the way the stick sends them, which they turn to */
 #define HUNTER_CONTACT 0x278 /* u32: a bit for each 32nd of a turn a wall is touched on */
 #define HUNTER_CONTROL 0x410 /* u32 */
 #define CONTROL_TAKEN 0x4    /* the pad's code started an action this frame (by EU 0x09A67778: not every one) */

@@ -1,6 +1,6 @@
 {
   // What reads the site's own modules (the item reference's generator and its
-  // test), which are written without noUncheckedIndexedAccess and import each
+  // test, the armor dyes' tools), which are written without noUncheckedIndexedAccess and import each
   // other's types through the site's alias.
   "extends": "./tsconfig.json",
   "compilerOptions": {
@@ -8,6 +8,14 @@
     "noUncheckedIndexedAccess": false,
     "paths": { "@/*": ["../../apps/blacksmith/src/*"] }
   },
-  "include": ["scripts/item-reference-data.ts", "test/item-reference-data.test.ts"],
+  "include": [
+    "scripts/item-reference-data.ts",
+    "scripts/dyes/armor.ts",
+    "scripts/dyes/cli.ts",
+    "scripts/dyes/data.ts",
+    "scripts/dyes/page.ts",
+    "scripts/dyes/page/app.ts",
+    "test/item-reference-data.test.ts"
+  ],
   "exclude": []
 }

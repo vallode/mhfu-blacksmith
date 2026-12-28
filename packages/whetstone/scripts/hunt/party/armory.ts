@@ -20,11 +20,11 @@ const TABLES: Record<Part, { at: number; rows: number }> = {
 };
 /** A model's file is this plus its number: men's, then women's. */
 const FILE_BASE: Record<Part, [number, number]> = {
-  legs: [1715, 82],
-  head: [2059, 426],
-  chest: [2400, 766],
-  arms: [2742, 1106],
-  waist: [3080, 1439],
+  legs: [1715 + AT.armorFiles, 62 + AT.armorFiles],
+  head: [2059 + AT.armorFiles, 406 + AT.armorFiles],
+  chest: [2400 + AT.armorFiles, 746 + AT.armorFiles],
+  arms: [2742 + AT.armorFiles, 1086 + AT.armorFiles],
+  waist: [3080 + AT.armorFiles, 1419 + AT.armorFiles],
 };
 const RANGED = 6;
 

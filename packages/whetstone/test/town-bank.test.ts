@@ -606,6 +606,9 @@ function setUpHeap(cpu: { setU32(at: number, value: number): void }) {
 const HEAP_CALL = { call: 0x088986f0, target: 0x08859b44 };
 
 /** The ghosts booted with the bank's file served and an arena to give; `arrive` loads the town. */
+/** The Wardrobe's dyes are on the disc: a piece in each dye is one of its own. */
+const DYE_PALETTE = 0x08800f00;
+
 function bankedGhosts(more: Record<string, number> = {}) {
   const externs: Record<string, number> = {
     ...more,
@@ -925,7 +928,7 @@ test("a ghost none of whose own pieces can be drawn is drawn bare, not as a name
 });
 
 test("a ghost's armor is each slot's own piece: legs, head, chest, arms, waist, as the game's record has them", () => {
-  const { g, externs, arrive } = bankedGhosts();
+  const { g, externs, arrive } = bankedGhosts({ rf_dye_palette: DYE_PALETTE });
   const { cpu, symbol } = g;
   g.init();
   arrive();
@@ -968,6 +971,24 @@ test("a ghost's armor is each slot's own piece: legs, head, chest, arms, waist, 
   assert.deepEqual(files(3, 3), [101], "arms");
   // A look worn over an empty waist, from a disc that numbered the slots another way.
   assert.deepEqual(files(4, 2), [102], "waist");
+
+  // Under a dyed look (rf_wardrobe_dress), a piece in each dye is one of its own; decorations are no dye.
+  const chest = (...decoration: number[]) => {
+    cpu.write(record + 12 * 3 + 4, Buffer.from(decoration));
+    read.length = 0;
+    for (let frame = 1; frame < 12; frame++) {
+      cpu.call(symbol("rf_gear_frame"), [1, 0]);
+      cpu.call(symbol("rf_gear_begin"), [frame]);
+      cpu.call(symbol("rf_gear_resolve"), [record, 0, 0, G.list + 0x100]);
+    }
+    return [...read];
+  };
+  files(2, 2);
+  assert.deepEqual(chest(0x06, 0xde), [100], "blue");
+  assert.deepEqual(chest(0x16, 0xde), [100], "blue with a red trim");
+  assert.deepEqual(chest(0x06, 0xde), [], "blue again: in the cache");
+  assert.deepEqual(chest(0x06, 0x00), [], "a decoration: the piece as it is, in the cache");
+  assert.deepEqual(chest(0xff, 0xde), [], "dyes this disc doesn't have: as it is");
 });
 
 test("the GE is done with every list before a cached piece moves, and before the memory goes back", () => {

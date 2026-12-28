@@ -27,16 +27,19 @@
  *   (Hide helmet's reload queue). Only with online play on: without it, or
  *   where that code isn't found, they're 0 and a look changes for the others
  *   at the next join.
+ * - For the dyes (`dyes.ts`), where the hunters' loaded pieces are.
  * - The armour names: the text getter's groups 7, 9, 11, 13 and 15 (head,
  *   chest, arms, waist, legs), stubs after `TEXT_GROUPS`' items.
  */
 import { decodeObjects } from "../blob/link.js";
 import { WARDROBE_OBJECTS } from "../blob/wardrobe-object.js";
 import type { FeatureContext, LoaderFeature } from "../mods.js";
+import { dyeData, dyesObjects, findDyePieces } from "./dyes.js";
 import { HOOK, type EntryHook } from "./game-hooks.js";
 import { TEXT_GROUPS } from "./game-sites.js";
 import { findNetManager } from "./hall-marks.js";
 import { prepareHelmet } from "./helmet.js";
+import { findTextExterns } from "./hud-text.js";
 import { prepareItemSets } from "./item-sets.js";
 import { findExtraHunter } from "./extra-hunter.js";
 import { findGhostNet, findLobbyDrawSlot, netExterns, netShareObjects } from "./village-ghosts.js";
@@ -180,6 +183,8 @@ export function findWardrobeLook(
     return "this EBOOT's players table doesn't match";
   const net = findNetManager(game);
   if (typeof net === "string") return net;
+  const pieces = findDyePieces(at, loader);
+  if (typeof pieces === "string") return pieces;
   const weapon = findWardrobeWeapon(game, at, loader);
   if (typeof weapon === "string") return weapon;
   for (const f of [weapon.getters.record, weapon.getters.slot, weapon.getters.kind])
@@ -195,6 +200,7 @@ export function findWardrobeLook(
     ],
     externs: {
       ...weapon.externs,
+      rf_dye_pieces: pieces,
       rf_wardrobe_players: luiLwAddress(playersHi, playersLo),
       rf_wardrobe_net: net,
       rf_wardrobe_reload: helmet.externs.rf_helmet_reload!,
@@ -307,7 +313,11 @@ function findWardrobeWeapon(
   };
 }
 
-export const wardrobeObjects = () => [...decodeObjects(WARDROBE_OBJECTS), ...netShareObjects()];
+export const wardrobeObjects = () => [
+  ...decodeObjects(WARDROBE_OBJECTS),
+  ...dyesObjects(),
+  ...netShareObjects(),
+];
 
 /** lobbyNetExterns' why when online play is off. */
 export const ONLINE_OFF = "online play is off";
@@ -377,11 +387,14 @@ export const wardrobeNetExterns = (game: FeatureContext["game"], online: boolean
 export const wardrobe: LoaderFeature = {
   title: "Wardrobe",
   on: (settings) => settings["box.wardrobe"],
-  prepare: ({ game, box, settings }) => {
+  prepare: ({ game, box, settings, sites }) => {
+    if (typeof sites === "string") return sites;
     const look = findWardrobeLook(game);
     if (typeof look === "string") return look;
     const sets = prepareItemSets(game.eboot!, game.lobbyTask, box);
     if (typeof sets === "string") return sets;
+    const text = findTextExterns(game.eboot!, sites);
+    if (typeof text === "string") return text;
     // For the report: Item Sets goes in with the same finder, so it's in when it's on.
     const after = settings["pouch.itemSets"] ? "Item Sets" : "Sell Item";
     const [label, run, draw] = sets.calls;
@@ -392,10 +405,12 @@ export const wardrobe: LoaderFeature = {
         ...sets.externs,
         ...look.externs,
         ...net.externs,
+        rf_fill: text.rf_fill!,
         rf_wardrobe_label: label!.target,
         rf_wardrobe_run: run!.target,
         rf_wardrobe_draw: draw!.target,
       },
+      data: dyeData(game.region),
       // Item Sets' calls, which the loader hooks once when both rows are in.
       calls: sets.calls.map(({ site: _, ...call }) => call),
       entryHooks: look.hooks,
@@ -404,7 +419,7 @@ export const wardrobe: LoaderFeature = {
       report: {
         title: "Wardrobe",
         notes: [
-          `The Item Box's menu has a Wardrobe row after ${after}: 32 looks of layered armour, 8 a page. The confirm button wears a look (the hunter is drawn in it; the real armour stays on, with its defense and skills), △ registers the armour worn and the weapon held as the look, □ deletes it and SELECT names it. A piece the hunter's sex can't wear shows the real one, and the look's weapon shows only over a weapon of the same type.`,
+          `The Item Box's menu has a Wardrobe row after ${after}: 32 looks of layered armour, 8 a page. The confirm button wears a look (the hunter is drawn in it; the real armour stays on, with its defense and skills), △ registers the armour worn and the weapon held as the look, □ deletes it, SELECT names it and R dyes it: a color for each piece's body and one for its trim. A piece the hunter's sex can't wear shows the real one, and the look's weapon shows only over a weapon of the same type.`,
           net.why === undefined
             ? "Other hunters online see the look, also when it changes in the Gathering Hall."
             : `Other hunters online see the look worn when the hunter joined the Gathering Hall (a change there reaches them when they join again: ${net.why}).`,

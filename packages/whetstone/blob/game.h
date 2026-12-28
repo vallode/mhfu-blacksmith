@@ -142,6 +142,7 @@
 #define UNIT_Y 0x204             /* f32 */
 #define UNIT_Z 0x208             /* f32 */
 #define UNIT_FACING 0x1f4        /* u32: 0x10000 a turn, 0 along +z, 0x4000 +x; its low half is the angle */
+#define HUNTER_HEADING 0x320     /* u16, a hunter's: the way the stick sends them, which UNIT_FACING turns to */
 #define UNIT_SLOT 0x1e4          /* u8: its slot */
 #define UNIT_TYPE 0x1e8          /* u8: a monster's emID, TYPE_COMRADE, or a hunter's weapon class */
 #define TYPE_COMRADE 12
