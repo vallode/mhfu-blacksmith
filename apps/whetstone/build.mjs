@@ -310,6 +310,7 @@ for (const asset of assets) {
 for (const image of [
   "whetstone.png",
   "whetstone-icon.png",
+  "umd.png",
   "whetstone-favicon.png",
   "whetstone-apple-touch-icon.png",
 ]) {

@@ -54,6 +54,14 @@ can stand in for them. On top:
   sends the hub a copy too, which is dropped (the others got theirs). The
   hub is not a user in `/stats` or `/status`, can't be logged in as, and a
   PTP connect to it fails at once.
+- **Quiet joins.** PPSSPP's chat says "<name> Joined" for every peer it's told
+  of, so a `WHST00002` disc joining `POKKE` is told of the hub and the beacon
+  but not of who is already there; they're told of it, and it of whoever comes
+  later. Nor is it told again of a linked server's players when the link
+  comes back, those who came while it was down included. The disc sends only to the hub and the beacon there, and PPSSPP's
+  relay mode takes datagrams from a peer it wasn't told of. `WHST00001` discs may
+  send to each peer, and in a hall the game needs its peers, so both are told
+  of everyone.
 - **Alive.** Every 4th `GHS2` state a relay socket sends to the hub (the
   first at once) is answered from the hub, on the port it went to, with the
   4 bytes `GHA2` (`ALIVE_PACKET`): counted in states, so it keeps pace with

@@ -119,6 +119,13 @@ test("the disc check's outcome in one word", () => {
   assert.equal(outcome(made("2026.12.30")), "newer");
   assert.equal(outcome({ supported: false }), "unsupported");
   assert.equal(outcome({ ...made("2026.12.01"), supported: false }), "unsupported");
-  assert.equal(outcome({ patched: true, undoProblem: "bad record" }), "cant-undo");
+  assert.equal(
+    outcome({ patched: true, undoProblem: { newer: false, reason: "damaged" } }),
+    "cant-undo",
+  );
+  assert.equal(
+    outcome({ patched: true, undoProblem: { newer: true, reason: "format 9" } }),
+    "newer",
+  );
   assert.equal(outcome({ patched: true }), "old-patch");
 });

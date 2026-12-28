@@ -505,6 +505,11 @@ code {
     color: var(--color-negative);
   }
 
+  /* A pass with something to know first: gold, not a pass's green. */
+  &.notice {
+    color: var(--color-gold);
+  }
+
   &.big {
     font-size: var(--text-sub);
   }
@@ -648,22 +653,34 @@ textarea.text-input {
   --trail: 0.04em;
 }
 
-/* A file picker drawn as the site's standard card frame, glowing on hover
-   and while a file is dragged over it. */
+/* The disc picker: a drop zone in chunky pixel dashes, glowing on hover and
+   while a file is dragged over it. Empty, it's a PSP disc over its label;
+   with a file, a row, whose case fills with Whetstone's cover art once the
+   disc's check passes. */
 .drop {
+  --dash: rgb(255 255 255 / 0.45);
+  --dash-x: linear-gradient(90deg, transparent 4px, var(--dash) 4px 16px, transparent 16px);
+  --dash-y: linear-gradient(transparent 4px, var(--dash) 4px 16px, transparent 16px);
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 2rem;
-  padding: 2.4rem 2.6rem;
-  border-style: solid;
-  border-image: var(--image-card-frame) 24 32 fill / 18px 24px round;
+  gap: 1.2rem;
+  padding: 2.8rem 2rem;
+  /* A whole number of dashes a side, so the corners match. */
+  background:
+    var(--dash-x) top / 20px 4px round no-repeat,
+    var(--dash-x) bottom / 20px 4px round no-repeat,
+    var(--dash-y) left / 4px 20px no-repeat round,
+    var(--dash-y) right / 4px 20px no-repeat round,
+    rgb(0 0 0 / 0.3);
+  text-align: center;
   cursor: pointer;
   position: relative;
 
   &::after {
     content: "";
     position: absolute;
-    inset: 0.8rem 1rem;
+    inset: 0.8rem;
     background: linear-gradient(
       0.25turn,
       transparent,
@@ -675,8 +692,28 @@ textarea.text-input {
     pointer-events: none;
   }
 
+  &.chosen {
+    flex-direction: row;
+    gap: 2rem;
+    padding: 2rem 2.4rem;
+    text-align: left;
+  }
+
+  &[data-state="ok"] {
+    --dash: var(--color-positive);
+  }
+
+  &[data-state="err"] {
+    --dash: var(--color-negative);
+  }
+
+  &.dragging,
+  &:has(:focus-visible) {
+    --dash: white;
+  }
+
   &.dragging::after,
-  &:focus-within::after {
+  &:has(:focus-visible)::after {
     visibility: visible;
   }
 
@@ -686,13 +723,41 @@ textarea.text-input {
     }
   }
 
-  & .icon {
-    width: 4.8rem;
-    height: 4.8rem;
-  }
-
   &.chosen .drop-title {
     color: var(--color-gold);
+  }
+
+  &:not(.chosen) .drop-mark {
+    display: none;
+  }
+}
+
+/* A PSP disc, in a case the shape of the PSP's game icons (144 × 80) once a
+   file is chosen, then the cover art the patched game shows there. */
+.drop-cover {
+  flex: none;
+  position: relative;
+  z-index: 1;
+  width: 4.8rem;
+  height: 4.8rem;
+  background: url("images/umd.png") center / 4.8rem no-repeat;
+  image-rendering: pixelated;
+
+  .chosen & {
+    width: 14.4rem;
+    height: 8rem;
+    background-color: rgb(0 0 0 / 0.5);
+    box-shadow:
+      0 0 0 2px black,
+      0 0 0 4px rgb(255 255 255 / 0.35);
+  }
+
+  [data-state="ok"] & {
+    background: url("images/ICON0.PNG") center / 100% 100% no-repeat;
+    image-rendering: auto;
+    box-shadow:
+      0 0 0 2px black,
+      0 0 0 4px var(--color-gold);
   }
 }
 
@@ -707,12 +772,24 @@ textarea.text-input {
 
 .drop-title {
   font-size: var(--text-main);
+  line-height: 1.3;
   overflow-wrap: anywhere;
 }
 
 .drop-hint {
   font-size: var(--text-fine);
   color: rgb(255 255 255 / 0.6);
+
+  &:empty {
+    display: none;
+  }
+}
+
+/* Nothing to drag a file with on a touch screen. */
+@media (hover: none) {
+  .drop-here {
+    display: none;
+  }
 }
 
 /* How the chosen file's check went: the site's loading animation while it
@@ -2028,7 +2105,7 @@ ul.answer {
   border-left: 3px solid var(--kind);
   background: rgb(0 0 0 / 0.4);
   font-size: var(--text-fine);
-  line-height: 1.6;
+  line-height: 2.2rem;
   color: var(--kind);
 }
 
@@ -2060,7 +2137,7 @@ ul.answer {
 .release-intro {
   margin: 1.4rem 0.8rem 0;
   font-size: var(--text-small);
-  line-height: 1.6;
+  line-height: 2.6rem;
   color: rgb(255 255 255 / 0.85);
 
   & + .release-intro {
@@ -2108,18 +2185,20 @@ ul.answer {
   list-style: none;
 }
 
-/* Each note after a small box in its kind's colour, as an option's points. */
+/* Each note after a small box in its kind's colour, as an option's points.
+   Line heights here, and above it in a release, are whole pixels: on a
+   fraction, the text and its box round apart, differently on each line. */
 .release-note {
   position: relative;
   padding-left: 2.2rem;
   font-size: var(--text-small);
-  line-height: 1.6;
+  line-height: 2.6rem;
   color: rgb(255 255 255 / 0.85);
 
   &::before {
     content: "";
     position: absolute;
-    top: 0.55em;
+    top: 0.9rem;
     left: 0.2rem;
     width: 0.8rem;
     height: 0.8rem;
@@ -2594,9 +2673,30 @@ ul.answer {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .drop {
-    gap: 1.4rem;
-    padding: 2rem;
+  /* The cover and the check's mark, then the file's name across the full width. */
+  .drop.chosen {
+    flex-wrap: wrap;
+    gap: 1.2rem;
+    padding: 1.6rem;
+
+    & .drop-text {
+      order: 1;
+      flex-basis: 100%;
+    }
+
+    & .drop-title {
+      font-size: var(--text-sub);
+    }
+  }
+
+  .chosen .drop-cover {
+    width: 10.8rem;
+    height: 6rem;
+    background-size: 3.2rem;
+  }
+
+  [data-state="ok"] .drop-cover {
+    background-size: 100% 100%;
   }
 
   /* At three times its size, to stay in step with the shrunk wordmark. */
@@ -2641,6 +2741,24 @@ ul.answer {
 
   .amount input[type="range"] {
     width: 11rem;
+  }
+
+  /* A message takes the full width over Back / Next, not what's left between them. */
+  .nav {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    row-gap: 0;
+  }
+
+  .nav-status {
+    order: -1;
+    flex-basis: 100%;
+
+    /* Empty, it takes no room but stays rendered: screen readers skip a
+       message whose live region appears with it. */
+    &:not(:empty) {
+      margin-bottom: 0.8rem;
+    }
   }
 
   .nav-button {

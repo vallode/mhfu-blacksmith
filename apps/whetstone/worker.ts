@@ -8,13 +8,13 @@ import { Buffer } from "buffer";
 import { Iso9660Reader } from "mhfu-extract/src/container/iso9660.js";
 import type { RandomAccessSource } from "mhfu-extract/src/container/source.js";
 import { DataBin } from "whetstone/src/disc/databin.js";
-import { UndoError } from "whetstone/src/disc/undo.js";
+import { NewerUndoError, UndoError } from "whetstone/src/disc/undo.js";
 import { DATA_BIN_PATH, EBOOT_PATH, checkDisc } from "whetstone/src/game/load.js";
 import type { Locale, LocaleBundle } from "whetstone/src/locale.js";
 import { saveFolderMoved } from "whetstone/src/patches/save-folder.js";
 import { openDisc, runWhetstone } from "whetstone/src/run.js";
 import { applyWhetstoneSettings, defaultWhetstoneSettings } from "whetstone/src/settings.js";
-import { BlockCache } from "./block-cache.js";
+import { BlockCache, PastEndError } from "./block-cache.js";
 import { provideFile } from "./shims/fs.js";
 import type { Request, Response } from "./protocol.js";
 import { toSegments } from "./segments.js";
@@ -27,16 +27,38 @@ const scope = self as unknown as WorkerScope;
 const post = (message: Response, transfer: Transferable[] = []) =>
   scope.postMessage(message, transfer);
 
+const UNREADABLE =
+  "Your game couldn't be read, or part of it is missing. Copy it to this device again, then choose it.";
+
+/** The browser couldn't read the user's file: it moved, or it's online only, say. */
+class FileReadError extends Error {
+  /** What the browser said, for the log and the events. */
+  readonly detail: string;
+
+  constructor(reason: unknown) {
+    super(UNREADABLE);
+    this.detail = `Couldn't read the file: ${String(reason)}`;
+  }
+}
+
 /** The user's file, read in whole blocks (`BlockCache`) as the shared code asks for pieces. */
 class BlobSource implements RandomAccessSource {
   private readonly reader = new FileReaderSync();
   private readonly cache: BlockCache;
+  /** The first read that failed, which the shared code may have caught and called something else. */
+  failure: Error | null = null;
 
   constructor(private readonly blob: Blob) {
-    this.cache = new BlockCache(
-      blob.size,
-      (start, end) => new Uint8Array(this.reader.readAsArrayBuffer(this.blob.slice(start, end))),
-    );
+    this.cache = new BlockCache(blob.size, (start, end) => {
+      try {
+        return new Uint8Array(this.reader.readAsArrayBuffer(this.blob.slice(start, end)));
+      } catch (error) {
+        // Anything else is the browser out of memory, which a new copy wouldn't help.
+        this.failure ??=
+          error instanceof DOMException ? new FileReadError(error) : (error as Error);
+        throw this.failure;
+      }
+    });
   }
 
   get totalBytes(): number {
@@ -51,46 +73,67 @@ class BlobSource implements RandomAccessSource {
   close(): void {}
 }
 
+/** What `use` makes of the user's file, or why it couldn't be read if a read failed. */
+async function reading<T>(iso: File, use: (source: BlobSource) => Promise<T>): Promise<T> {
+  const source = new BlobSource(iso);
+  try {
+    const result = await use(source);
+    if (!source.failure) return result;
+  } catch (error) {
+    if (!source.failure) throw error;
+  }
+  throw source.failure;
+}
+
 function checkFormat(source: BlobSource): void {
   if (source.totalBytes < 8) {
-    throw new Error("This file is too small to be a PSP disc image (.iso).");
+    throw new Error("This file is empty or incomplete. Choose your game's .iso file.");
   }
   const head = source.read(0, 8);
   const ascii4 = head.subarray(0, 4).toString("latin1");
   if (ascii4 === "CISO") {
-    throw new Error("This is a compressed CSO image. Decompress it to an .iso file first.");
+    throw new Error("This is a .cso file. Convert it to an .iso file first.");
   }
   if (head.subarray(0, 8).toString("latin1") === "MComprHD") {
-    throw new Error("CHD images aren't supported. Convert it to an .iso file first.");
+    throw new Error("This is a .chd file. Convert it to an .iso file first.");
   }
   if (
     (head[0] === 0x50 && head[1] === 0x4b && head[2] === 0x03 && head[3] === 0x04) ||
     (head[0] === 0x37 && head[1] === 0x7a && head[2] === 0xbc && head[3] === 0xaf) ||
     ascii4 === "Rar!"
   ) {
-    throw new Error("This is an archive. Extract the .iso file inside it first.");
+    throw new Error("This is a zipped file. Unzip it, then choose the .iso file inside.");
   }
 }
 
 const NOT_A_PSP_DISC =
-  "This isn't a PSP disc image. Choose the .iso file of your Monster Hunter Freedom Unite disc.";
+  "This isn't a PSP game. Choose the .iso file of your Monster Hunter Freedom Unite.";
 
-async function check(iso: File): Promise<Response> {
-  const source = new BlobSource(iso);
+/** Whether the file ends before DATA.BIN does, by far the largest file on the disc. */
+function cutShort(source: BlobSource, reader: Iso9660Reader): boolean {
+  if (!reader.exists(DATA_BIN_PATH)) return false;
+  const { lba, size } = reader.stat(DATA_BIN_PATH);
+  return lba * 2048 + size > source.totalBytes;
+}
+
+async function check(source: BlobSource): Promise<Response> {
   checkFormat(source);
-  let reader: Iso9660Reader;
+  let reader: Iso9660Reader | undefined;
   let disc: ReturnType<typeof checkDisc>;
   try {
     reader = new Iso9660Reader(source);
     disc = checkDisc(reader);
-  } catch {
+    if (disc.supported && cutShort(source, reader)) throw new PastEndError("DATA.BIN is cut short");
+  } catch (error) {
+    // A disc whose files lie past its end: a copy or download that was cut short.
+    if (reader && error instanceof PastEndError) throw new Error(UNREADABLE);
     // Not ISO 9660, or no PARAM.SFO: some other kind of file or disc.
     throw new Error(NOT_A_PSP_DISC);
   }
   // A disc Whetstone made can be made again from its undo record, and is
   // named by the disc it was made from.
   let previous: { version: string; settings: string } | null = null;
-  let undoProblem: string | null = null;
+  let undoProblem: { newer: boolean; reason: string } | null = null;
   let original: RandomAccessSource = source;
   if (disc.patched) {
     // The same test the run makes (`openDisc`), so the picker and the run agree.
@@ -104,8 +147,8 @@ async function check(iso: File): Promise<Response> {
         previous = opened.previous;
       }
     } catch (error) {
-      if (error instanceof UndoError) undoProblem = error.message;
-      else throw error;
+      if (!(error instanceof UndoError)) throw error;
+      undoProblem = { newer: error instanceof NewerUndoError, reason: error.message };
     }
   }
   // FUComplete is the JP disc with its DATA.BIN stored without the cipher.
@@ -151,12 +194,11 @@ async function loadLocale(locale: Locale): Promise<LocaleBundle | undefined> {
 
 async function run(
   request: Extract<Request, { type: "run" }>,
+  source: BlobSource,
 ): Promise<{ response: Response; transfer: ArrayBuffer[] }> {
   const settings = applyWhetstoneSettings(defaultWhetstoneSettings(), { ...request.settings });
   await loadAssets();
   const localeBundle = await loadLocale(settings["mods.language"]);
-  // Kept for DATA.BIN's chunks, which are read from it as they're made.
-  const source = new BlobSource(request.iso);
   let done = 0;
   const progress = (now: number) => {
     done = now;
@@ -189,11 +231,15 @@ scope.onmessage = (event) => {
     try {
       const { response, transfer } =
         request.type === "check"
-          ? { response: await check(request.iso), transfer: [] }
-          : await run(request);
+          ? { response: await reading(request.iso, check), transfer: [] }
+          : await reading(request.iso, (source) => run(request, source));
       post(response, transfer);
     } catch (error) {
-      post({ type: "error", message: error instanceof Error ? error.message : String(error) });
+      post({
+        type: "error",
+        message: error instanceof Error ? error.message : String(error),
+        ...(error instanceof FileReadError && { detail: error.detail }),
+      });
     }
   })();
 };

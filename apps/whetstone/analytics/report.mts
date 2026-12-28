@@ -105,6 +105,11 @@ await table("Discs checked", () =>
     `SELECT ${c("region")} AS region, ${c("discId")} AS disc, ${c("detail")} AS outcome, ${sessions} AS sessions ${from(["disc"])} GROUP BY region, disc, outcome ORDER BY sessions DESC`,
   ),
 );
+await table("Discs that can't be updated", () =>
+  sql(
+    `SELECT ${c("error")} AS reason, ${sessions} AS sessions ${from(["disc"], `${c("error")} != ''`)} GROUP BY reason ORDER BY sessions DESC`,
+  ),
+);
 await table("Updated from", () =>
   sql(
     `SELECT ${c("from")} AS version, ${sessions} AS sessions ${from(["disc"], `${c("from")} != ''`)} GROUP BY version ORDER BY sessions DESC`,

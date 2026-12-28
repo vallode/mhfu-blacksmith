@@ -265,7 +265,8 @@ changes what a large monster's attack does to a small monster it lands on:
   Shakalakas and the Great Thunderbug have no script that answers it, and
   only take the damage.
 
-Large monsters' hits on each other are left as the game has them.
+Large monsters' hits on each other, and on the Veggie Elder and the miner
+Wyverian, are left as the game has them.
 
 What the game does (EU `game_sub` and `game_task`, read statically; the
 call to move on checked headless on Melynx beside a Yian Kut-Ku):

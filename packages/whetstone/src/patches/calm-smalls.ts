@@ -35,7 +35,7 @@ import {
 import type { AttackData } from "./monster-attacks.js";
 import { MONSTER_REACH } from "./monster-reach.js";
 import { findMonsterExterns } from "./monster-hp.js";
-import { GREAT_THUNDERBUG } from "../game/species.js";
+import { isLargeSpecies } from "../game/species.js";
 
 /**
  * The weighted choice's roll (EU 0x09AB8AB8), as `findUnique` masks it: `lhu v0,0x322(s4); move s2,zero;
@@ -138,7 +138,7 @@ export function calmChoiceTable(
   const scripts = files.find((f) => f.file === gameTask);
   if (!scripts) return null;
   const small = (emId: number) =>
-    emId === GREAT_THUNDERBUG || raised.readInt8(tableAt + emId * MONSTER_CHUNK_SIZE + 0x14f) <= 0;
+    !isLargeSpecies(emId, raised.readInt8(tableAt + emId * MONSTER_CHUNK_SIZE + 0x14f));
   const choices = new Map<number, Choice>();
   for (const emId of scripts.emIds.filter(small)) {
     for (const c of findChoices(gameTask.ovl, scripts.rootsBy.get(emId) ?? [])) {

@@ -1177,6 +1177,28 @@ test("the hub is announced in POKKE, first, to the first joiner and later ones, 
   assert.deepEqual(connects(near.ctl.take()), []);
 });
 
+test("a disc that sends to the hub isn't told who was in the village first, only who comes after", () => {
+  const hub = new Hub({ flushMs: 0 });
+  const [v1, v2] = ["WHST00001", "WHST00002"];
+  const a = player(hub, 1, "POKKE", 20100, v2);
+  const b = player(hub, 2, "POKKE", 20100, v2);
+  assert.deepEqual(connects(b.ctl.take()), ["hub", 0xd8]);
+  assert.deepEqual(connects(a.ctl.take()), ["hub", 0xd8, 2]);
+  // What each sends to the hub still reaches the other.
+  hub.data(a.po, pdp(HUB_MAC, 20100, Uint8Array.of(1)));
+  hub.data(b.po, pdp(HUB_MAC, 20100, Uint8Array.of(2)));
+  assert.deepEqual(datagrams(b.po.take()), [[1, 20100, Uint8Array.of(1)]]);
+  assert.deepEqual(datagrams(a.po.take()), [[2, 20100, Uint8Array.of(2)]]);
+  // An older disc sends to each peer, so it's told of them all.
+  const old = player(hub, 3, "POKKE", 20100, v1);
+  assert.deepEqual(connects(old.ctl.take()), ["hub", 1, 2, 0xd8]);
+  assert.deepEqual(connects(b.ctl.take()), [3]);
+  // In a hall the game itself needs its peers.
+  player(hub, 4, "MHP2Q000", 20100, v2);
+  const d = player(hub, 5, "MHP2Q000", 20100, v2);
+  assert.deepEqual(connects(d.ctl.take()), [4, 0xd8]);
+});
+
 test("nobody can log in as the hub, and a PTP connect to it fails at once", () => {
   const hub = new Hub({ flushMs: 0, setTimer: () => 0, clearTimer: () => {} });
   const ctl = new FakeLink();

@@ -11,6 +11,9 @@ export const BLOCKS_KEPT = 32;
 /** Reads longer than this go to the file as they are, past the blocks. */
 const DIRECT_READ = 4 * BLOCK_SIZE;
 
+/** A read past the file's end: of a disc, most often a copy or download that was cut short. */
+export class PastEndError extends RangeError {}
+
 export class BlockCache {
   /** Oldest use first: a Map keeps the order its keys were set in. */
   private readonly blocks = new Map<number, Uint8Array>();
@@ -29,7 +32,7 @@ export class BlockCache {
       length < 0 ||
       offset + length > this.totalBytes
     ) {
-      throw new RangeError(`read past the end of the file at 0x${offset.toString(16)}`);
+      throw new PastEndError(`read past the end of the file at 0x${offset.toString(16)}`);
     }
     if (length > DIRECT_READ) return this.readRange(offset, offset + length);
     const out = new Uint8Array(length);

@@ -53,7 +53,7 @@ const STORE = "whetstone.web.v1";
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
 const STEPS: Step[] = [
-  { id: "game", title: "Your game", icon: "binoculars" },
+  { id: "game", title: "Your game", icon: "umd" },
   ...(SHOW_OPTIONS
     ? [
         { id: "start", title: "Preset", icon: "star", tint: "var(--color-gem-yellow)" },
@@ -537,7 +537,7 @@ function renderSummary(preset: Preset | undefined): void {
 
   group(byId("game"), [
     {
-      text: iso ? `${iso.name}${disc?.discId ? ` · ${discName(disc)}` : ""}` : "No disc image yet",
+      text: iso ? `${iso.name}${disc ? ` · ${discName(disc)}` : ""}` : "No game chosen yet",
       off: !iso,
     },
     { text: `Language: ${LOCALE_INFO[settings["mods.language"]].nativeName}` },
@@ -547,7 +547,7 @@ function renderSummary(preset: Preset | undefined): void {
     const all = el(
       "dd",
       {},
-      "Every mod is on. Camera, HUD and accessibility are switched in game.",
+      "Every mod is on. You can change the camera, HUD and accessibility settings while you play.",
     );
     $("summary").append(el("div", { class: "summary-group" }, all));
     return;
@@ -574,10 +574,10 @@ function renderSummary(preset: Preset | undefined): void {
 /** Why the player can't leave a step yet, or null if they can. */
 function blocker(step: string): string | null {
   if (step === "game") {
-    if (!iso) return "Choose your disc image first.";
-    if (checking) return "Still checking your disc…";
+    if (!iso) return "Choose your game first.";
+    if (checking) return "Still checking your game…";
     if (checkError) return checkError;
-    if (!disc) return "Choose your disc image again: it wasn't checked.";
+    if (!disc) return "Something went wrong. Choose your game again.";
     if (!discUsable(disc, WHETSTONE_VERSION, RELEASES)) {
       return checkedMessage(disc, WHETSTONE_VERSION, RELEASES).text;
     }
@@ -669,26 +669,29 @@ function discFacts(): Props {
 function setFile(file: File | null): void {
   iso = file;
   $("iso-drop").classList.toggle("chosen", file !== null);
-  $("iso-name").textContent = file
-    ? `${file.name} (${megabytes(file)})`
-    : "Choose your disc image (.iso)";
+  $("iso-name").textContent = file ? file.name : "Choose your game";
+  $("iso-empty").hidden = file !== null;
   void checkFiles();
 }
 
 /**
  * Shows how the disc's check went on its picker: a spinner while it runs, a
- * green tick once it passes, a red cross if it fails. A failure's reason is
+ * green tick and Whetstone's cover art once it passes, a red cross if it fails. A failure's reason is
  * spelled out under the picker; a pass's sentence is only read out to screen
- * readers, as the tick says it all.
+ * readers, as the tick says it all, unless it's a `notice` about the save.
  */
-function checked(text: string, state?: "ok" | "err" | "busy"): void {
+function checked(text: string, state?: "ok" | "err" | "busy", notice = false): void {
+  $("iso-drop").dataset.state = state ?? "";
+  const size = iso ? megabytes(iso) : "";
+  $("iso-hint").textContent = state === "ok" && disc ? `${discName(disc)} · ${size}` : size;
   const mark = $("iso-mark");
   mark.className = `drop-mark${state ? ` ${state}` : ""}`;
   mark.textContent = state === "ok" ? "✓" : state === "err" ? "✗" : "";
   mark.title = state === "busy" ? "" : text;
   const status = $("check-status");
   say(status, text, state === "busy" ? undefined : state);
-  status.classList.toggle("visually-hidden", state === "ok" || state === "busy");
+  status.classList.toggle("notice", notice);
+  status.classList.toggle("visually-hidden", state !== "err" && !notice);
 }
 
 let checkToken = 0;
@@ -701,9 +704,10 @@ async function checkFiles(): Promise<void> {
     checked("");
     return;
   }
+  disc = null;
   checking = true;
   checkError = null;
-  checked("Checking your disc…", "busy");
+  checked("Checking your game…", "busy");
   const sizeMb = Math.round(iso.size / 1024 / 1024);
   const started = performance.now();
   const r = await ask({ type: "check", iso });
@@ -714,7 +718,7 @@ async function checkFiles(): Promise<void> {
   if (r.type === "error") {
     disc = null;
     checkError = r.message;
-    track("disc_error", { error: r.message, ms, sizeMb });
+    track("disc_error", { error: r.detail ?? r.message, ms, sizeMb });
     checked(r.message, "err");
     return render();
   }
@@ -724,11 +728,12 @@ async function checkFiles(): Promise<void> {
   track("disc", {
     ...discFacts(),
     detail: outcome,
+    ...(r.undoProblem && { error: r.undoProblem.reason }),
     ok: discUsable(r, WHETSTONE_VERSION, RELEASES),
     ms,
   });
-  const { text, tone } = checkedMessage(r, WHETSTONE_VERSION, RELEASES);
-  checked(text, tone);
+  const { text, tone, notice } = checkedMessage(r, WHETSTONE_VERSION, RELEASES);
+  checked(text, tone, notice);
   render();
 }
 
@@ -736,6 +741,9 @@ async function checkFiles(): Promise<void> {
 function droppable(): void {
   const drop = $("iso-drop");
   const input = $<HTMLInputElement>("iso");
+  // Picking the same file again, say one copied afresh, fires no change unless
+  // the last pick is cleared first. Cancelling then keeps the game chosen.
+  input.addEventListener("click", () => (input.value = ""));
   input.addEventListener("change", () => setFile(input.files?.[0] ?? null));
   drop.addEventListener("dragover", (event) => {
     event.preventDefault();
@@ -804,7 +812,7 @@ function showProgress(done: number): void {
 async function run(): Promise<void> {
   if (busy) return;
   const reason = blocker("game");
-  if (reason || !iso) return say($("nav-status"), reason ?? "Choose your disc image first.", "err");
+  if (reason || !iso) return say($("nav-status"), reason ?? "Choose your game first.", "err");
   const file = iso;
   ranWith = { settings: encodeWhetstoneSettings(settings), iso: file };
   busy = true;
@@ -817,7 +825,7 @@ async function run(): Promise<void> {
   $<HTMLDetailsElement>("log-wrap").open = false;
   $("report-wrap").hidden = true;
   go("run");
-  say($("run-status"), "Patching… this takes a moment.", "busy");
+  say($("run-status"), "Patching your game… this takes a moment.", "busy");
   showProgress(0);
   $("run-progress").hidden = false;
   onProgress = showProgress;
@@ -832,8 +840,9 @@ async function run(): Promise<void> {
   track("run_start", facts);
   try {
     const r = await ask({ type: "run", iso: file, settings, options: testing, progress: true });
-    if (r.type === "error") throw new Error(r.message);
-    if (r.type !== "done") throw new Error("The run stopped without finishing.");
+    if (r.type === "error") throw new Error(r.message, { cause: r.detail });
+    if (r.type !== "done")
+      throw new Error("Patching stopped before it finished. Please try again.");
     $("report").textContent = r.report;
     $("report-wrap").hidden = false;
     const links: HTMLElement[] = [];
@@ -842,7 +851,7 @@ async function run(): Promise<void> {
         "data" in s ? s.data : "blob" in s ? s.blob : file.slice(s.start, s.end),
       );
       const blob = new Blob(parts as BlobPart[], { type: "application/octet-stream" });
-      const link = download(outputName(file), blob, "Download patched ISO");
+      const link = download(outputName(file), blob, "Download your game");
       link.prepend(icon({ icon: "max" }));
       link.addEventListener("click", () => track("download", { ...facts, detail: "iso" }));
       links.push(link);
@@ -856,14 +865,24 @@ async function run(): Promise<void> {
     logLink.addEventListener("click", () => track("download", { ...facts, detail: "log" }));
     links.push(logLink);
     $("downloads").replaceChildren(...links);
-    say($("run-status"), "Done! Download your ISO and good hunting.", "ok");
+    say($("run-status"), "Done! Download your game, and good hunting.", "ok");
     track("run_done", { ...facts, ms: ms(), ok: r.segments !== null });
     if (r.segments) showPlayOnline();
   } catch (error) {
-    track("run_error", { ...facts, ms: ms(), error: (error as Error).message });
-    $("log").textContent += `\nError: ${(error as Error).message}\n`;
+    const { message, cause } = error as Error;
+    // Only a file that couldn't be read has a cause.
+    const unread = typeof cause === "string";
+    const reason = unread ? cause : message;
+    track("run_error", { ...facts, ms: ms(), error: reason });
+    $("log").textContent += `\nError: ${reason}\n`;
     $<HTMLDetailsElement>("log-wrap").open = true;
-    say($("run-status"), (error as Error).message, "err");
+    say($("run-status"), message, "err");
+    // The game step's tick no longer holds.
+    if (unread && iso === file) {
+      disc = null;
+      checkError = message;
+      checked(message, "err");
+    }
   } finally {
     $("run-progress").hidden = true;
     busy = false;

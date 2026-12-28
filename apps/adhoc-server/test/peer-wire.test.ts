@@ -55,6 +55,7 @@ const messages: PeerMessage[] = [
   },
   { t: "logout", id: 7 },
   { t: "join", id: 7, group: "ホール" },
+  { t: "join", id: 7, group: "ホール", already: true },
   { t: "leave", id: 7 },
   {
     t: "socket",
