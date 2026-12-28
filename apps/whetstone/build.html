@@ -148,6 +148,19 @@
       <!-- The run -->
       <section class="panel" data-step="run" hidden>
         <p class="status big" id="run-status" role="status"></p>
+        <div class="run-progress" id="run-progress" hidden>
+          <div
+            class="run-bar"
+            id="run-bar"
+            role="progressbar"
+            aria-label="Patching"
+            aria-valuemin="0"
+            aria-valuemax="100"
+          >
+            <div class="run-bar-fill" id="run-bar-fill"></div>
+          </div>
+          <span class="run-percent" id="run-percent" aria-hidden="true"></span>
+        </div>
         <p class="status err" id="stale" hidden>
           Your settings or disc changed since this run. Go back to the review and patch again to use
           them.
@@ -171,7 +184,7 @@
           </p>
         </div>
         <details class="log-wrap" id="log-wrap">
-          <summary class="subheading">Progress</summary>
+          <summary class="subheading">Details</summary>
           <pre class="log" id="log" aria-live="polite"></pre>
         </details>
         <div id="report-wrap" hidden>

@@ -4,7 +4,17 @@ import type { WhetstoneSettings } from "whetstone/src/settings.js";
 
 export type Request =
   | { type: "check"; iso: File }
-  | { type: "run"; iso: File; settings: WhetstoneSettings; options: RunOptions };
+  | {
+      type: "run";
+      iso: File;
+      settings: WhetstoneSettings;
+      options: RunOptions;
+      /**
+       * Whether the page takes `progress` messages. A page left open since before
+       * there were any can load this worker, and would take one for the run's answer.
+       */
+      progress?: boolean;
+    };
 
 /**
  * A piece of the finished image: a range of the user's own file, new bytes,
@@ -30,5 +40,7 @@ export type Response =
       saveFolderMoved: boolean;
     }
   | { type: "log"; line: string }
+  /** How much of the run is done, 0 to 1. Only sent to a page that asks (`Request`). */
+  | { type: "progress"; done: number }
   | { type: "done"; report: string; segments: Segment[] | null }
   | { type: "error"; message: string };

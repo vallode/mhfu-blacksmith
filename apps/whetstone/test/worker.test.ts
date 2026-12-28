@@ -56,11 +56,12 @@ test("the built worker loads and patches a disc without Node", async () => {
   } as unknown as File;
 
   let reply: (response: Response) => void;
-  const replied = new Promise<Response>((resolve) => (reply = resolve));
+  const progress: number[] = [];
   const self = {
     onmessage: null as ((event: { data: Request }) => void) | null,
     postMessage: (response: Response) => {
-      if (response.type !== "log") reply(response);
+      if (response.type === "progress") progress.push(response.done);
+      else if (response.type !== "log") reply(response);
     },
   };
   // A bare context: none of Node's globals, only these of a browser worker's.
@@ -86,13 +87,22 @@ test("the built worker loads and patches a disc without Node", async () => {
     clearTimeout,
   });
 
-  self.onmessage!({
-    data: { type: "run", iso, settings: defaultWhetstoneSettings(), options: {} },
-  });
-  const response = await replied;
+  const run = (asks: { progress?: boolean }) => {
+    const replied = new Promise<Response>((resolve) => (reply = resolve));
+    self.onmessage!({
+      data: { type: "run", iso, settings: defaultWhetstoneSettings(), options: {}, ...asks },
+    });
+    return replied;
+  };
+  const response = await run({ progress: true });
   assert.equal(response.type, "done", response.type === "error" ? response.message : "");
   assert.ok(
     response.type === "done" && response.segments?.some((segment) => "data" in segment),
     "the disc wasn't changed",
   );
+  assert.equal(progress.at(-1), 1, "the bar ends full");
+
+  progress.length = 0;
+  assert.equal((await run({})).type, "done");
+  assert.deepEqual(progress, [], "a page from before the bar is sent none");
 });

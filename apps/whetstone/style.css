@@ -1283,6 +1283,36 @@ input[type="range"] {
   }
 }
 
+/* How far the run is, in the step bar's colours. */
+.run-progress {
+  display: flex;
+  align-items: center;
+  gap: 1.2rem;
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+.run-bar {
+  flex: 1;
+  height: 1.2rem;
+  background: rgb(255 255 255 / 0.15);
+  box-shadow: 0.15rem 0.15rem 0 black;
+}
+
+.run-bar-fill {
+  width: 0;
+  height: 100%;
+  background: var(--color-stat);
+}
+
+.run-percent {
+  min-width: 4ch;
+  font-size: var(--text-small);
+  text-align: right;
+}
+
 .log-wrap summary {
   margin-bottom: 0.8rem;
 }
@@ -1325,7 +1355,9 @@ input[type="range"] {
   gap: 1.6rem;
   margin-top: 2.4rem;
   margin-bottom: calc(-1 * (var(--frame-pad-bottom) + 3px));
-  padding-block: 1.4rem var(--frame-pad-bottom);
+  /* The same gap under the buttons as above them: the frame's 18px band covers
+     15px of the padding below, past the 3px border, and the rule 3px of it above. */
+  padding-block: 1.4rem calc(1.4rem - 3px + 15px);
   border-top: 0;
   border-image: var(--image-card-frame-teal) 24 / 0 18px 18px round;
 

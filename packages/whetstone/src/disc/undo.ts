@@ -388,6 +388,11 @@ export class RestoredSource implements RandomAccessSource {
     return out;
   }
 
+  /** Whether the patched disc has DATA.BIN stored plain, off the cipher the original has it on. */
+  get storedPlain(): boolean {
+    return this.encrypted !== null;
+  }
+
   /**
    * A range of the original as pieces: ranges of the patched file where it
    * still has the original's bytes, the record's bytes where it doesn't,
