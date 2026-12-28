@@ -13,7 +13,7 @@ judges the pictures; nothing here passes or fails on them.
 
 It needs what the bots need ([Hunting bugs](hunting-bugs.md)). The first run on
 a build makes its disc (about 20 seconds). A scene takes about 3 seconds after
-that and is kept, and eight are taken at once.
+that and is kept, and up to eight are taken at once, fewer while other hunts run.
 
 ## Before and after
 
@@ -46,17 +46,20 @@ a screen a second or two to open (`cross:1.5`), or the picture is of it fading i
 
 ## Safe states
 
-Each scene's `.ppst` in `~/.config/mhfu/tour/<build>/scenes/` loads in PPSSPP
+Each scene's `.ppst` in `~/.config/mhfu/tour/builds/<build>/scenes/` loads in PPSSPP
 2.0 or `PPSSPPHeadless --state=`, with the `whetstone.iso` one folder up:
 a way into a screen without asking the user for a savestate. They carry
 that build's blob.
 
 ## What it keeps
 
-`~/.config/mhfu/tour/` holds the last four builds (about 0.9 GB each, and 1.3
-with the whole tour), one checkout that "before" is built from, and `compare/`.
-All of it can be deleted; `git worktree prune` afterwards forgets the checkout.
-One run at a time on the machine; another, from any worktree, waits for it.
+`~/.config/mhfu/tour/` holds the last four builds (`builds/`, about 0.9 GB each,
+and 1.3 with the whole tour), one checkout that "before" is built from
+(`builds/checkout`), and `compare/` and `shot/`, with a folder for each worktree.
+All of it can be deleted while no hunt runs; `git worktree prune` afterwards
+forgets the checkout. Runs from several worktrees go at once
+([Side by side](hunting-bugs.md#side-by-side)); only two that want pictures of the
+same build take turns.
 
 **The pictures are the game's, and the save's own hunter is in them.** Show them
 in the thread only: the repo and everything on GitHub is public.

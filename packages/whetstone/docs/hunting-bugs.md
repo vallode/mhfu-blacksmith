@@ -14,7 +14,7 @@ otherwise bots take random ones from the Village Chief (1 to 6★) and Nekoht (7
 9★). `--keep` leaves clean hunts' inputs too, to replay them.
 
 `run` builds the disc and a savestate in the village the first time (about 20
-seconds and 0.9 GB, in `~/.config/mhfu/hunts/<commit>/`). `prepare --whetstone
+seconds and 0.9 GB, in `~/.config/mhfu/hunts/<checkout>-<commit>/`). `prepare --whetstone
 <folder>` does that for another checkout, to see whether a bug is old.
 
 It needs PPSSPP 2.0's `PPSSPPHeadless` (`HUNT_PPSSPP`), the EU disc
@@ -59,9 +59,8 @@ every process's sockets are checked every 5 emulated seconds, and at once after
 each launch or server start, those checks being real time the games stand still
 for. The hunt's log ends by saying how many real seconds its emulated ones took.
 
-It takes the hunt lock first, picks a loopback address nothing else serves on
-(waiting while none is free), and holds its ports while the server is down on
-purpose, so it runs beside other sessions.
+Its server has ports of its own, which it holds while the server is down on
+purpose, so it runs beside other sessions ([Side by side](#side-by-side)).
 
 ## Parties
 
@@ -138,10 +137,61 @@ which one and for how long off the list of halls.
 `--servers 2 --apart 174` spreads the hunters of any test over linked ad hoc
 servers (`apps/adhoc-server`'s README, "Linked servers"), in turn, with that
 round trip in ms between the servers: 174 is Germany to Singapore. The same
-proxy sends each hunter to theirs, as all of them connect to 127.0.0.1.
+proxy sends each hunter to theirs, as all of them connect to one address.
+
+A run's logs and pictures are in
+`~/.config/mhfu/tour/party/<checkout>/<build>-<test>-<seed>/`, which the next run
+of the same test empties. Its last line says how fast the games ran: well under
+100% of real time, and a network test may have failed only because the Mac was
+too busy, so run it again.
 
 The judge can't see a model drawn badly from the right file, nor a missing one
 whose files are loaded; look at the pictures for those.
+
+## Side by side
+
+Runs from several checkouts, and several from one, go at the same time, and
+nothing one does reaches another:
+
+- **Ports.** PPSSPP has an ad hoc server's two ports built in, and macOS has one
+  loopback address unless `sudo` adds more. So `ports.c`, compiled the first time
+  and loaded into each PPSSPP as it starts, sends it to the run's own ports
+  instead (`ports.ts`). The PPSSPP on disk isn't changed. A game whose log
+  doesn't say it's loaded is stopped before it goes online: `HUNT_PPSSPP` has
+  to name the program itself, as macOS doesn't load it through a script.
+- **Builds.** `party`, `tour`, `shot`, `compare` and the gestures' `play.ts` share
+  `~/.config/mhfu/tour/builds/`, a folder for each source. One run makes a build while others
+  that want the same one wait for it. The last four are kept, fewer when under
+  2 GB of the disk is free, and never is one deleted that a run is using
+  (`tour/keep.ts`).
+- **Output** goes in a folder named for the checkout. The same test twice from one
+  checkout gets a second folder, ending in `-2`.
+- **The machine.** A run takes shares of the Mac's 16 (`room.ts`) and waits,
+  saying so, until they're free: one for a game in real time, two for one going
+  flat out. That's four parties of four. A tour takes what's free, up to
+  `--jobs`. `party` with several tests and `run` with several hunts take theirs for one
+  at a time, so others get in between.
+
+The locks (`locks.ts`) are the system's own and go with the process, so a run
+that's killed leaves none behind, whatever files are there; the emulators and the
+server it started are killed with it (`orphans.ts`). `lsof <file>` says who has
+one. Never delete a `.lock` or a file in `shares/` while hunts run: the
+next run would make a new one, and hold it beside whoever has the old.
+
+A checkout from before 2026-12-28 still takes its one lock,
+`~/.config/mhfu/tour/lock`, for its whole run, and only waits for others of its
+age. It keeps its builds and its server elsewhere, and four shares are left
+free while it runs.
+
+The 16 were measured on an M3 Pro (11 cores, 18 GB), on 2026-12-27, with the
+`pact` test and other sessions' hunts running too:
+
+| At once                                    | CPU idle | Games' speed        |
+| ------------------------------------------ | -------- | ------------------- |
+| 3 parties                                  | 56–67%   | 100–101%            |
+| 5 parties, 26 games with the others'       | 37–68%   | 97–100%, all passed |
+| 3 parties and 6 bots' hunts                | 49–56%   | 101%                |
+| 3 parties and a tour, 8 emulators flat out | 0.4–3%   | 100–101%            |
 
 ## Checks
 

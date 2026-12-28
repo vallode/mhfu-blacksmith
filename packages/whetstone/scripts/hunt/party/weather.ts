@@ -1,15 +1,17 @@
 /**
  * Bad weather between the games and the ad hoc server: a proxy on the ports
- * PPSSPP has built in, with the server behind it on others, that can hold back
+ * the games go to, with the server behind it on others, that can hold back
  * one hunter's connections while their game plays on. To the server
  * and the game a stall is a network that goes quiet and comes back.
  *
  * With several servers behind it (linked: apps/adhoc-server's README), it stands in for the DNS
- * that sends each player to the closest: the hunters take turns at them. PPSSPP's ports being
- * built in, and macOS having one loopback address, they can't be told apart any other way.
+ * that sends each player to the closest: the hunters take turns at them. All of
+ * a hunt's games go to the same ports, so a hunter is told by what their game sends.
  */
 import { createServer, connect, type Server, Socket } from "node:net";
-import type { AdhocPorts } from "../online-net.js";
+import type { AdhocPorts } from "../ports.js";
+
+const HOST = "127.0.0.1";
 
 interface Pair {
   game: Socket;
@@ -27,17 +29,11 @@ export class Weather {
   /** Which of the servers each hunter is on. */
   private readonly places = new Map<string, number>();
 
-  static async open(host: string, front: AdhocPorts, backs: AdhocPorts[]): Promise<Weather> {
+  static async open(front: AdhocPorts, backs: AdhocPorts[]): Promise<Weather> {
     const weather = new Weather();
     try {
+      await weather.listen(front.ctl, "ctl", (mac) => backs[weather.place(mac, backs.length)]!.ctl);
       await weather.listen(
-        host,
-        front.ctl,
-        "ctl",
-        (mac) => backs[weather.place(mac, backs.length)]!.ctl,
-      );
-      await weather.listen(
-        host,
         front.relay,
         "relay",
         (mac) => backs[weather.place(mac, backs.length)]!.relay,
@@ -55,19 +51,18 @@ export class Weather {
   }
 
   private listen(
-    host: string,
     port: number,
     kind: "ctl" | "relay",
     portOf: (mac: string) => number,
   ): Promise<void> {
     const server = createServer((game) => {
       const back = new Socket();
-      this.carry(game, back, kind, (mac) => void back.connect(portOf(mac), host));
+      this.carry(game, back, kind, (mac) => void back.connect(portOf(mac), HOST));
     });
     this.servers.push(server);
     return new Promise((resolve, reject) => {
       server.once("error", reject);
-      server.listen(port, host, () => resolve());
+      server.listen(port, HOST, () => resolve());
     });
   }
 
@@ -158,10 +153,10 @@ export class Weather {
   }
 }
 
-/** A port on `host` that leads to `to`, `ms` away: an ocean between two linked servers. */
-export async function ocean(host: string, to: number, ms: number): Promise<Server> {
+/** A port that leads to `to`, `ms` away: an ocean between two linked servers. */
+export async function ocean(to: number, ms: number): Promise<Server> {
   const server = createServer((near) => {
-    const far = connect(to, host);
+    const far = connect(to, HOST);
     for (const [from, into] of [
       [near, far],
       [far, near],
@@ -174,7 +169,7 @@ export async function ocean(host: string, to: number, ms: number): Promise<Serve
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(0, host, () => resolve());
+    server.listen(0, HOST, () => resolve());
   });
   server.unref();
   return server;

@@ -3,10 +3,10 @@ import {
   closeSync,
   cpSync,
   existsSync,
-  mkdirSync,
   openSync,
   readFileSync,
   readSync,
+  renameSync,
   rmSync,
   writeFileSync,
   writeSync,
@@ -15,6 +15,7 @@ import path from "node:path";
 import { buildDisc } from "./disc.js";
 import type { Base } from "./hunt.js";
 import { GAME, SAVE_FOLDER, SAVE_FROM } from "./layout.js";
+import { locked } from "./locks.js";
 import { Player } from "./player.js";
 import { Psp, PspHung } from "./psp.js";
 import { symbolsFor } from "./symbols.js";
@@ -56,19 +57,28 @@ export async function prepare(dir: string, whetstone?: string): Promise<Base> {
     save: path.join(dir, SAVE_FOLDER),
   };
   if (existsSync(base.state)) return base;
-  mkdirSync(dir, { recursive: true });
+  await locked(path.join(dir, "making.lock"), `Waiting: another hunt is making ${dir}.`, () =>
+    // Made meanwhile, by whoever had the lock?
+    existsSync(base.state) ? undefined : make(dir, base, whetstone),
+  );
+  return base;
+}
+
+/** Its savestate gets its name last: a folder that has it is whole, even if this is killed. */
+async function make(dir: string, base: Base, whetstone?: string): Promise<void> {
+  const state = path.join(dir, "village.unfinished.ppst");
   await buildDisc(base.iso, whetstone);
   cpSync(SAVE_FROM, base.save, { recursive: true });
   if (BORROWED) borrow(base);
   try {
-    await toVillage(base, path.join(dir, "boot"));
+    await toVillage({ ...base, state }, path.join(dir, "boot"));
   } catch (error) {
     // PPSSPP now and then stops answering as a disc boots, then boots it the next time.
     if (!(error instanceof PspHung)) throw error;
-    await toVillage(base, path.join(dir, "boot"));
+    await toVillage({ ...base, state }, path.join(dir, "boot"));
   }
   await symbolsFor(dir, base.iso, whetstone ?? path.resolve(import.meta.dirname, "../.."));
-  return base;
+  renameSync(state, base.state);
 }
 
 /** Boots the disc into the village and saves the base's state there. */

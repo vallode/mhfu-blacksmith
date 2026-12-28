@@ -48,7 +48,9 @@ function git(dir: string, ...args: string[]): string {
 function defaultDir(whetstone: string): string {
   const sha = git(whetstone, "rev-parse", "--short", "HEAD");
   const dirty = git(whetstone, "status", "--porcelain", "--", ".") ? "-dirty" : "";
-  return path.join(homedir(), ".config/mhfu/hunts", sha + dirty);
+  // The checkout's name: others are at the same commit, with changes and hunts of their own.
+  const checkout = path.basename(path.resolve(whetstone, "../.."));
+  return path.join(homedir(), ".config/mhfu/hunts", `${checkout}-${sha}${dirty}`);
 }
 
 async function build(dir: string, whetstone: string): Promise<{ base: Base; symbols: Symbols }> {
