@@ -2,8 +2,9 @@
  * Hunter marks (`online.marks`, with `online.play`): the mark each
  * hunter's Discord account has earned, from the ad hoc server
  * (`apps/adhoc-server/src/marks.ts`), on their name tag in the Online
- * Gathering Hall in place of the weapon-class icon, and on the village
- * ghosts' tags left of the name (`blob/village-ghosts.c` hands those over).
+ * Gathering Hall in place of the weapon-class icon, as on the local hunter's own
+ * in the village, and on the village ghosts' tags left of the name
+ * (`blob/village-ghosts.c` hands those over).
  * See `blob/hunter-marks.c`.
  *
  * What the game does (EU addresses; US the same, JP and FUC 0x28 on in the
@@ -144,7 +145,7 @@ const report = (applied: boolean, why?: string): Report => ({
   title: TITLE,
   notes: [
     applied
-      ? "In the Online Gathering Hall, a hunter whose Discord account has a mark shows it on their name tag in place of the weapon icon, and on their name plate in a quest; online in Pokke Village, left of the name."
+      ? "In the Online Gathering Hall, a hunter whose Discord account has a mark shows it on their name tag in place of the weapon icon, and on their name plate in a quest; online in Pokke Village, your own tag shows it in place of the weapon icon too, and the others' left of the name."
       : `Not on this disc: ${why ?? "the code loader isn't on it"}.`,
   ],
   lines: [],

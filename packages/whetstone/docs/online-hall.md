@@ -189,7 +189,7 @@ and likewise on their name plate on the left in an online quest, unless
 [Signal bars](#signal-bars) are there; a hunter with no mark, or not linked,
 keeps the icon. Online in Pokke Village, the
 [ghosts'](multiplayer.md#online-play) tags, which have no icon, show it left
-of the name. The marks
+of the name, and the local hunter's own tag shows it in place of its icon. The marks
 (`assets/marks/`, credited in its `README.md`) are Early Tester, a scroll,
 given to every account that linked a hunter before the server's
 `EARLY_TESTER_UNTIL` (the end of 22 December 2026), and Hall Regular, a
@@ -231,8 +231,8 @@ y, sprite)` (EU 0x0882A9DC, JP and FUC 0x0882B078), called from EU
   opens while the ghosts' net is up (`rf_ghost_online_now`); it closes, and a
   new one opens, when the game goes online for the hall. The village holds far
   more hunters than a MARKS lists, so its MARKS_ASK has a body: a count, 3
-  zero bytes, then the MACs (6 bytes each, at most 16) of the ghosts' tags
-  drawn in the last 3 seconds. `copy_tags` in `blob/village-ghosts.c` hands
+  zero bytes, then the MACs (6 bytes each, at most 16) of the ghosts' tags,
+  and the local hunter's own, drawn in the last 3 seconds. `copy_tags` in `blob/village-ghosts.c` hands
   each tag it prints to `rf_marks_tag`, which notes its MAC (asked about 40
   frames after a new one, past the server's second between answers; when 16
   are noted, a new one waits for one not drawn in 3 seconds) and draws its
@@ -243,7 +243,10 @@ y, sprite)` (EU 0x0882A9DC, JP and FUC 0x0882B078), called from EU
   its own; `test/hunter-marks.test.ts` checks each disc's fill). The answers
   go into a cache of 32 MACs, so a tag back on screen has its mark at once.
   The server answers for the MACs named that are in the asker's village
-  group, and not an ask there that names none. link.c has proven the
+  group, and not an ask there that names none. The local hunter's tag there is
+  the game's own, from the tag loop: its MAC is noted the same way, and its mark
+  takes the icon's place as in the hall. The loop's other tags in the village are the
+  ghosts' templates', which are left alone. link.c has proven the
   village login on the ghosts' socket, so no HELLO goes out on this one.
 - **Proof.** The hall is a server login of its own, after the village's, and
   the server knows whose mark is whose by the linked hunter a login has
