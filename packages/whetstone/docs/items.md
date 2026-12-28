@@ -579,19 +579,20 @@ details):
 - A weapon's model is its row's first u16 in the melee (24-byte rows) or
   ranged (28-byte rows) weapon table, and its type that model's byte in the
   table of models' types, so the game's motions follow the model: hence
-  only a weapon of the same type. Three EBOOT getters read the model (EU
+  only a weapon of the same type. Two EBOOT getters read the hunter's (EU
   addresses): by player record `(players, n)` 0x08851F20 (the part loader's
   call after the armor's model(), and how every hunter builder fills the
-  weapon's model cache, hunter +0x534, beside the head's), by equipment
-  slot `(save, slot)` 0x08851F94 and by kind and ID `(save, kind, id)`
-  0x08851EC8 (JP and FUC 0x08851E4C, 0x08851EC0, 0x08851DF4). The first
-  shares hook 14: the shadow record gets the look's weapon too. The others
-  share hook 15, for two callers only: lobby_task's rebuild asks the slot
-  getter with the character's weapon slot (save +0x4C0), which gets a
-  shadow slot, and the house's weapon change (lobby queue type 5, EU
-  0x09A7E498) asks the kind getter twice, told by the calls' return
-  addresses (EU 0x09A7E52C, 0x09A7E580). The smithy's weapon viewer and
-  the box keep asking about the real weapon.
+  weapon's model cache, hunter +0x534, beside the head's), and by
+  equipment slot `(save, slot)` 0x08851F94 (JP and FUC 0x08851E4C,
+  0x08851EC0). The first shares hook 14: the shadow record gets the look's
+  weapon too. The second shares hook 15, for the character's weapon slot
+  only (save +0x4C0), which lobby_task's rebuild asks about and which gets a
+  shadow slot. A third getter, by kind and ID `(save, kind, id)` (EU
+  0x08851EC8, JP and FUC 0x08851DF4), is left alone: lobby queue type 5 (EU
+  0x09A7E498) asks it, and only the smithy's and shop's weapon viewer (EU
+  0x09A85648) queues that, to load the weapon under the cursor. Up to
+  2026.12.27 it was taken for the house's weapon change and hooked, so
+  previews showed the look's weapon.
 - The armor model tables (40-byte rows, +0 the male model, +2 the female
   one, 0 for none) are model()'s; an armor's name is the text getter's
   group 7 (head), 9 (chest), 11 (arms), 13 (waist) or 15 (legs).
