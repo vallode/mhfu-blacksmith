@@ -28,7 +28,7 @@ extern u8 rf_em_chunks[]; /* game_task's per-species table */
 
 static int small_monster(const u8 *m) {
   u32 em = m[UNIT_TYPE];
-  return m[UNIT_KIND] != 0 && em != RF_EM_ROCKS && !rf_em_is_large(rf_em_chunks, em);
+  return m[UNIT_KIND] != 0 && em != RF_EM_ROCKS && !rf_em_is_npc(em) && !rf_em_is_large(rf_em_chunks, em);
 }
 
 /* The game's call to move on (EU game_task 0x09AD0F70), made here. */
