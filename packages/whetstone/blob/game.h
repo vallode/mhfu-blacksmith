@@ -396,6 +396,13 @@ enum {
 #define NET_MEMBER_BYTES 0xc8
 #define NET_MEMBER_RECORD 0x10
 #define NET_JOIN_RECORD 0x28
+/* The net manager's word of requests under way, one of them joining; and its byte that the net failed: the hall says so and walks the hunter out. */
+#define NET_BUSY 0x12c0
+#define NET_FAILED 0x1afc
+
+/* A peer (SceNetAdhocctlPeerInfo): next, nickname[128], MAC, 2, flags, u64 last heard. */
+#define PEER_BYTES 152
+#define PEER_MAC 132
 
 /* The lobby's queue of hunters to draw: LOBBY_QUEUE_BYTES a slot. */
 #define LOBBY_QUEUE_SLOTS 8

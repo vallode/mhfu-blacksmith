@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decodeObjects } from "../src/blob/link.js";
 import { HALL_MARKS_OBJECTS } from "../src/blob/hall-marks-object.js";
-import { bootBlob } from "./game.js";
+import { bootBlob, SAVE } from "./game.js";
 
 // The EU disc's, as src/patches/hall-marks.ts finds them.
 const NAME = 0x08832884;
@@ -34,6 +34,10 @@ const EXTERNS = {
   rf_hall_links: LINKS,
   /** ppsspp-setup.c's: PPSSPP's settings are written, and wait for the next start. */
   rf_setup_waits: 0x08a8f000,
+  /** hall-entry.c's: the join without a dialog, and whether the hall filled up meanwhile. */
+  rf_hall_join: 0x08a8f010,
+  rf_hall_filled: 0x08a8f020,
+  rf_hall_full_id: 0x09b0555c,
   rf_hall_legend_x: 280,
   rf_hall_legend_y: 249,
 };
@@ -54,6 +58,7 @@ const GROUP = 0x09a1db00;
 const TEXT = 0x09a40000;
 const GAME_HEADING = 0x09b10000;
 const HEADING = 0x1234;
+const FULL = 0x0055;
 const ERROR = 0x0077;
 
 const BEACON = ["WHTSTN01", [0x3e, 0x5d, 0x1a, 0xbe, 0x7b, 0xd8]] as const;
@@ -82,6 +87,9 @@ function utf8(cpu: { u8(a: number): number }, at: number): string {
   return Buffer.from(bytes).toString("utf8");
 }
 
+/** The option by which the hunter picks a hall, not the game. */
+const HALL_PICKED = SAVE + 0x6ade3;
+
 function game() {
   const g = bootBlob({
     objects: decodeObjects(HALL_MARKS_OBJECTS),
@@ -94,6 +102,21 @@ function game() {
   cpu.native.set(EXTERNS.rf_setup_waits, () => waits);
   const hooks = g.hooks!;
   const stub = (target: number) => hooks.calls[CALLS.indexOf(target as (typeof CALLS)[number])]!;
+  /** hall-entry.c's: whether it takes a join, those it was offered, and whether the hall filled up. */
+  const entry = { takes: 0, filled: 0, joins: [] as { hall: string; room: number }[] };
+  cpu.native.set(EXTERNS.rf_hall_join, () => {
+    assert.equal(arg(0), PARAMS);
+    const at = arg(1);
+    const name = Buffer.from(at ? [...Array(8).keys()].map((k) => cpu.u8(at + 8 + k)) : "none");
+    entry.joins.push({ hall: name.toString("latin1").replace(/\0+$/, ""), room: arg(2) });
+    return entry.takes;
+  });
+  cpu.native.set(EXTERNS.rf_hall_filled, () => {
+    const was = entry.filled;
+    entry.filled = 0;
+    return was;
+  });
+  cpu.setU16(EXTERNS.rf_hall_full_id, FULL);
   let list: Entry[] = [];
   let peers: number[][] = [];
   let scanError = 0;
@@ -147,7 +170,9 @@ function game() {
     cpu.write(arg(2), Buffer.from(`Gathering Hall ${String(arg(1) + 1).padStart(2, "0")}\0`));
     return 0;
   });
-  cpu.native.set(MESSAGE, () => GAME_HEADING);
+  const FULL_TEXT = 0x09b10100;
+  cpu.write(FULL_TEXT, Buffer.from("(full)\0"));
+  cpu.native.set(MESSAGE, () => (arg(1) === FULL ? FULL_TEXT : GAME_HEADING));
   cpu.native.set(PRINT, () => (printed.push(utf8(cpu, arg(3))), 0));
   cpu.native.set(NETCONF, () => (actions.push(cpu.u32(PARAMS + 0x30)), 0));
   cpu.native.set(BEGIN, () => 0);
@@ -155,14 +180,17 @@ function game() {
   cpu.setU32(NET_GLOBAL, NET);
   cpu.setU16(HEADING_ID, HEADING);
   g.init();
+  cpu.setU8(HALL_PICKED, 1);
 
   return {
     cpu,
+    blob: g.blob,
     /** The game's call of `target`, through the hook. */
     call: (target: number, args: number[]) => cpu.call(stub(target), args),
     printed,
     actions,
     scanCalls,
+    entry,
     set waits(value: number) {
       waits = value;
     },
@@ -544,6 +572,80 @@ test("a hall the scan listed is joined, not looked for; anything else connects a
   g.scan();
   assert.equal(g.connect(hall(1)), 5);
   assert.equal(g.connect(hall(7)), 2);
+});
+
+test("a hall the scan listed is offered to hall-entry.c, with whether it has a place", () => {
+  const g = game();
+  const join = (h: number) => {
+    g.connect(hall(h));
+    return g.entry.joins.splice(0);
+  };
+  const four = [0, 1, 2, 3].flatMap((slot) => hunter(3, slot, `H${slot}`, 0));
+  const halls = Array.from({ length: 24 }, (_, n): Entry => [hall(n), [0x02, 1, 2, 3, 4, n]]);
+  g.list = [BEACON, ...halls, header([3, 5], 5), ...four, ...hunter(5, 0, "Dan", 3)];
+  g.scan();
+  assert.deepEqual(join(5), [{ hall: hall(5), room: 1 }]);
+  assert.deepEqual(join(7), [{ hall: hall(7), room: 1 }], "empty");
+  assert.deepEqual(join(3), [{ hall: hall(3), room: 0 }], "full");
+  g.connect("POKKE");
+  assert.deepEqual(g.entry.joins.splice(0), [{ hall: "none", room: 0 }], "not a hall");
+  // The game picks the hall, and tries the next if this one has filled up.
+  g.cpu.setU8(HALL_PICKED, 0);
+  assert.deepEqual(join(5), [{ hall: hall(5), room: 0 }]);
+  g.cpu.setU8(HALL_PICKED, 1);
+  // Whole, but for a hall past the 64 hunters it takes.
+  g.list = [BEACON, ...halls, header([5, 20], 1), ...hunter(5, 0, "Dan", 3)];
+  g.scan();
+  assert.deepEqual(join(20), [{ hall: hall(20), room: 0 }], "in use, by who knows how many");
+  assert.deepEqual(join(5), [{ hall: hall(5), room: 1 }]);
+  assert.deepEqual(join(7), [{ hall: hall(7), room: 1 }]);
+  // A roster that's short, or none: nobody knows whether there's a place.
+  g.list = [BEACON, ...halls, header([5], 3), ...hunter(5, 0, "Dan", 3)];
+  g.scan();
+  assert.deepEqual(join(5), [{ hall: hall(5), room: 0 }]);
+  g.list = [BEACON, [hall(1), [2, 0, 0, 0, 0, 1]]];
+  g.scan();
+  assert.deepEqual(join(1), [{ hall: hall(1), room: 0 }]);
+  assert.deepEqual(join(7), [{ hall: "none", room: 0 }], "not listed");
+  g.connect(hall(1), 0);
+  assert.deepEqual(g.entry.joins, [], "another action");
+});
+
+test("a scan's list is there early once Whetstone's beacon is in it", () => {
+  const g = game();
+  const listed = () => g.cpu.call(g.blob.symbols.get("rf_hall_listed")!, []);
+  g.list = [];
+  assert.equal(listed(), 0);
+  g.list = [[hall(1), [2, 0, 0, 0, 0, 1]]];
+  assert.equal(listed(), 0, "another server's");
+  g.list = ROSTERED;
+  assert.notEqual(listed(), 0);
+  assert.equal(g.cpu.u8(NET_FAILED), 0);
+  g.scanError = -0x7fbef97e;
+  assert.equal(listed(), 0);
+});
+
+test("a join hall-entry.c takes starts no dialog", () => {
+  const g = game();
+  g.list = ROSTERED;
+  g.scan();
+  g.connect(hall(5));
+  const dialogs = g.actions.length;
+  g.entry.takes = 1;
+  g.connect(hall(5));
+  assert.equal(g.actions.length, dialogs);
+  g.entry.takes = 0;
+  g.connect(hall(5));
+  assert.equal(g.actions.length, dialogs + 1);
+});
+
+test("a hall that filled up as the hunter came in says it's full, once", () => {
+  const g = game();
+  g.list = ROSTERED;
+  g.scan();
+  g.entry.filled = 1;
+  assert.equal(g.errorText(), "(full)");
+  assert.equal(g.errorText(), "(game's)");
 });
 
 test("the peer list leaves the beacon out, for the size and the list", () => {

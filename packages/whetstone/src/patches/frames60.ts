@@ -36,6 +36,7 @@ import type { LoaderFeature } from "../mods.js";
 import { notApplied, type Report } from "../report.js";
 import { findTitleGlobals } from "./boot.js";
 import { findImports, NIDS } from "./code-loader.js";
+import { POWER_CLOCK } from "./power-clock.js";
 import type { HookCall } from "./game-hooks.js";
 import {
   codeSegment,
@@ -275,6 +276,7 @@ export const frames60: LoaderFeature = {
       objects: frames60Objects(),
       externs: { ...found.externs, rf_last_played_select: title.saveDialogs },
       calls: found.calls,
+      imports: POWER_CLOCK,
       finish: (applied, inMenu) =>
         applied
           ? frames60Report(inMenu)

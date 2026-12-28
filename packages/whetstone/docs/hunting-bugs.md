@@ -90,6 +90,7 @@ menus:
     pnpm --filter whetstone hunt party crowd --seed 1
     pnpm --filter whetstone hunt party rejoin
     pnpm --filter whetstone hunt party quest-board --servers 2 --apart 174
+    pnpm --filter whetstone hunt party hall-entry
     pnpm --filter whetstone hunt party hall-quests
     pnpm --filter whetstone hunt party endless
     pnpm --filter whetstone hunt party layered-armor --whetstone <folder>
@@ -128,11 +129,14 @@ with an even seed, the host's, by a proxy between the games and the server
 where they stand; then the quest ends with that hunter quiet, and the rest must
 be home within 60 s.
 
-`quest-board` times the Quest Board: how long a guest waits from picking a
+`quest-board` times the Quest Board with three hunters: how long it takes to open,
+in an empty hall and with the others there, one of them with no quest, and how
+long a guest waits from picking a
 posted quest until the board asks whether to join, for one of the Guild's
 quests and for an Event Quest: the save's first, or the one the test's own
 server hands out (`party/event-quest.ts`). With `--whetstone` it times another checkout the
-same way. `hall-quests` sends two hunters out on a quest, and a third reads
+same way. `hall-entry` times the list of halls and entering one, empty and not, fails past 1 and 2
+seconds, and has hunters leave as soon as they're in and come back. `hall-quests` sends two hunters out on a quest, and a third reads
 which one and for how long off the list of halls.
 
 `--servers 2 --apart 174` spreads the hunters of any test over linked ad hoc

@@ -1,5 +1,6 @@
 /**
- * How long the hall's Quest Board keeps a hunter waiting ("Processing...")
+ * How long the hall's Quest Board keeps a hunter waiting ("Processing..."):
+ * as it opens, for the hall to say who has a quest, and
  * between picking a posted quest and being asked whether to join it, for a
  * quest of the Guild's and for an Event Quest, whose file the host's game
  * sends. `--servers 2 --apart 174` puts the two an ocean apart.
@@ -26,12 +27,19 @@ async function step(m: Member): Promise<number> {
   return town ? (await m.psp.read(town + BOARD, 1))[0]! : -1;
 }
 
-/** The guest picks the first quest on the board: the seconds until it asks, and each step on the way (5 and 6, an Event Quest's 21 and 22 first). */
-async function picks(m: Member): Promise<{ seconds: number; steps: string; quest: number }> {
-  await m.openBoard();
-  const opened = m.now;
+/** Opens the board: the seconds until it has the posted quests. */
+async function opens(m: Member, none = false): Promise<number> {
+  await m.openBoard({ none });
+  const began = m.now;
   await m.until("the posted quests", async () => (await step(m)) >= 2, 20);
-  m.log(`has the posted quests ${(m.now - opened).toFixed(1)} s after opening the board`);
+  return m.now - began;
+}
+
+/** The guest opens the board and picks its first quest: the seconds until it has the quests, those until it asks, and each step on the way (5 and 6, an Event Quest's 21 and 22 first). */
+async function picks(
+  m: Member,
+): Promise<{ listed: number; seconds: number; steps: string; quest: number }> {
+  const listed = await opens(m);
   await m.pressUntil("cross", "the board's list", async () => (await step(m)) === LIST);
   await m.wait(1);
   const began = m.now;
@@ -46,7 +54,7 @@ async function picks(m: Member): Promise<{ seconds: number; steps: string; quest
       const seconds = m.now - began;
       const at = (await townObject(m.psp))! + BOARD + PICKED;
       const quest = (await m.psp.read(at, 2)).readUInt16LE(0);
-      return { seconds, steps: steps.join(", "), quest };
+      return { listed, seconds, steps: steps.join(", "), quest };
     }
     if (now === FAILED) throw new Stuck(`${m.name}: the board couldn't fetch the quest`);
     if (m.now - began > SECONDS)
@@ -57,22 +65,36 @@ async function picks(m: Member): Promise<{ seconds: number; steps: string; quest
 
 export const questBoard: PartyTest = {
   name: "quest-board",
-  what: "how long the Quest Board takes over a posted quest, one of the Guild's and an Event Quest",
-  hunters: 2,
+  what: "how long the Quest Board takes to open, and over a posted quest, one of the Guild's and an Event Quest",
+  hunters: 3,
   eventQuest: true,
   async run(party, check) {
-    const [host, guest] = party.members;
+    // The third has no quest as the guest opens the board, and must be waited for no longer than the host.
+    const [host, guest, third] = party.members;
+    await party.each(
+      async (m) => {
+        await m.joinHall();
+        await m.wait(3); // or the board takes no press yet
+        const line = `Empty hall: opens in ${(await opens(m, true)).toFixed(1)} s`;
+        console.log(`  ${line}`);
+        party.log(line);
+        await m.closeMenus();
+        await m.leaveHall();
+      },
+      [host!],
+    );
     await party.gather();
     for (const event of [false, true]) {
       const kind = event ? "Event Quest" : "Guild quest";
       await party.each((m) => m.postQuest({ event }), [host!]);
       await party.each(
         async (m) => {
-          const { seconds, steps, quest } = await picks(m);
+          const { listed, seconds, steps, quest } = await picks(m);
           if (quest >= FIRST_ID !== event)
             throw new Stuck(`${m.name}: the board has quest ${quest}, not the ${kind}`);
-          console.log(`  ${kind}: asks after ${seconds.toFixed(1)} s (${steps})`);
-          party.log(`${kind}: ${seconds.toFixed(1)} s (${steps})`);
+          const line = `${kind}: listed ${listed.toFixed(1)} s after opening the board, asks ${seconds.toFixed(1)} s after the pick (${steps})`;
+          console.log(`  ${line}`);
+          party.log(line);
           await m.takesQuest();
         },
         [guest!],
@@ -85,11 +107,12 @@ export const questBoard: PartyTest = {
             // "Quest Party Dissolved", over the hall.
             await m.pressUntil("cross", "end of the notice", () => m.walking());
           },
-          [guest!],
+          [guest!, third!],
         );
       }
     }
-    // The file came whole: the quest it holds loads for both.
+    await party.each((m) => m.joinQuest(), [third!]);
+    // The file came whole: the quest it holds loads for all.
     await party.each(async (m) => (m === host ? m.depart() : m.ready()));
     await party.arrive();
     await check("in the Event Quest");

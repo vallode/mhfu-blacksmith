@@ -167,7 +167,7 @@ on one with bytes, and its per-disc tables in `LoaderPart.town` instead of
 
 `TOWN_OBJECTS` (`src/patches/town-bank.ts`) lists the objects that go in the
 bank whole, code, data and all, with no change to their C: the weapon tree,
-the cook-off, item sets, favorites and the like, 20 of them, 202 KB. That's
+the cook-off, item sets, favorites, hall entry and the like, 21 of them, 206 KB. That's
 the place for a new feature that does nothing outside the town. To add one,
 put its object in the list and, if it has them, its per-disc tables in
 `LoaderPart.town`. What must hold:
@@ -214,8 +214,23 @@ which checked that the blob was there:
 | randomfu, every option on  | 265           | 86  |
 
 The 86 are the loader's, whatever the options: a hook costs the cave nothing,
-so 190 words are free. 60 FPS takes 6 more for the clock call it adds to the
-game's imports (`src/patches/power-clock.ts`), which leaves 184.
+so 190 words are free. The calls added to the game's imports take 36 (below),
+which leaves 154.
+
+### Calls the game doesn't import
+
+A system call the game doesn't import can join a library it does
+(`src/patches/more-imports.ts`). A library's NIDs, and its stubs, are each in a
+row, and other libraries' follow its own, so both lists are made again with the
+new ones in the cave, 3 words a call, and the import table's entry pointed at
+them. The game still calls the old stubs, which jump to the new ones. A
+feature asks for them with `imports`, and declares them weak in C: on a disc
+without the library or the room they aren't there.
+
+| Library          | Added                                          | Words | For                                                                 |
+| ---------------- | ---------------------------------------------- | ----- | ------------------------------------------------------------------- |
+| `scePower`       | `scePowerSetClockFrequency`                    | 6     | [60 FPS](frame-rate.md)                                             |
+| `sceNetAdhocctl` | `sceNetAdhocctlJoin`, `sceNetAdhocctlGetState` | 30    | [Entering a hall online](hall-entry.md), which joins with no dialog |
 
 ### Freed rooms
 

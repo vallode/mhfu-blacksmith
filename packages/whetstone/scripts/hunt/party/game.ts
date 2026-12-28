@@ -253,3 +253,25 @@ export async function viewOf(psp: Psp, name: string): Promise<GameView> {
   }
   return view;
 }
+
+/** The net manager's requests under way, and the one that connects to a hall's group. */
+const NET_BUSY = 0x12c0;
+const SCANNING = 1;
+const CONNECTING = 2;
+/** Its last request's error, and what Whetstone keeps there while the hall loads as it connects (blob/hall-entry.c). */
+const NET_ERROR = 0x1af8;
+const NO_ANSWER = 0xffffffff;
+
+/** Whether the game still waits for its scan of the halls. */
+export async function scanningHalls(psp: Psp): Promise<boolean> {
+  const net = await psp.u32(NET);
+  return isPointer(net) && ((await psp.u32(net + NET_BUSY)) & SCANNING) !== 0;
+}
+
+/** Whether the game is connecting to a hall, from the press that picks it until it knows who's there. */
+export async function connectingToHall(psp: Psp): Promise<boolean> {
+  const net = await psp.u32(NET);
+  if (!isPointer(net)) return false;
+  const busy = ((await psp.u32(net + NET_BUSY)) & CONNECTING) !== 0;
+  return busy || (await psp.u32(net + NET_ERROR)) === NO_ANSWER;
+}
