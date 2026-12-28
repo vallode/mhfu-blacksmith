@@ -68,7 +68,10 @@ import type { HookCall } from "./game-hooks.js";
 import { findImports } from "./code-loader.js";
 import { codeSegment, hiLo, jalTo, luiLwAddress } from "./mips.js";
 import {
+  findGhostNet,
   NET_CODE,
+  netExterns,
+  netShareObjects,
   onlinePartReport,
   sameCode,
   site,
@@ -355,9 +358,11 @@ export const hallMarks: LoaderFeature = {
   prepare: ({ game, edits }) => {
     const found = findHallMarks(game);
     if (typeof found === "string") return found;
+    const net = findGhostNet(game);
+    if (typeof net === "string") return net;
     return {
-      objects: decodeObjects(HALL_MARKS_OBJECTS),
-      externs: found.externs,
+      objects: [...decodeObjects(HALL_MARKS_OBJECTS), ...netShareObjects()],
+      externs: { ...found.externs, ...netExterns(net) },
       // Appended to the loader's other calls, so none of their sites move: the blob knows it by its target.
       calls: found.calls,
       finish: (applied, inMenu) => {

@@ -17,6 +17,13 @@
  * server without the header lists only the halls with hunters in, and the
  * marks are all there is to show.
  *
+ * In a hall, Select Destination draws the same list from what the last scan
+ * found: the game scans again only once a hall is picked, and it can't while
+ * it's in a group. So what a scan said is forgotten once its list closes, and
+ * a list with no scan of its own asks the server for the same entries over the
+ * features' shared socket (ROSTER_ASK, net-share.c), again every few seconds
+ * while it's open.
+ *
  * Whetstone's server lists a group of its own, the beacon (beacon.h), to a
  * Whetstone disc. A scan without it lists no halls, and sets the net
  * manager's failure byte, so the hall says why (its communication error's
@@ -51,6 +58,7 @@
  */
 #include "beacon.h"
 #include "game.h"
+#include "net.h"
 #include "soft-float.h"
 
 /* Found per disc (src/patches/hall-marks.ts). */
@@ -139,6 +147,9 @@ static s32 hall_of(const u8 *name) {
   return hall < HALLS ? (s32)hall : -1;
 }
 
+/* The hall a scan entry is the group of, or -1. By its BSSID a roster entry is none: its name is whatever a player's is. */
+static s32 hall_entry(const u8 *e) { return rf_scan_roster_like(e) ? -1 : hall_of(e + RF_SCAN_NAME); }
+
 /* The roster's header: its BSSID is ENTRY, 0xFF, a bit a hall in use (3 bytes), and how many hunters it lists. */
 static u32 is_header(const u8 *e) {
   const u8 *b = e + RF_SCAN_BSSID;
@@ -179,14 +190,41 @@ static void read_party(const u8 *e) {
   for (u32 n = 0; n < 8; n++) parties[hall][k][part * 8 + n] = e[RF_SCAN_NAME + n];
 }
 
+/*
+ * The list with no scan of its own. ROSTER_ASK is a number of ours and three
+ * zeros after link.ts's header; ROSTER that number, which part, of how many,
+ * the entries in it, and then each: a group's name and its BSSID.
+ */
+#define ROSTER_ASK 26
+#define ROSTER 27
+#define ROSTER_HEAD (RF_LINK_HEADER + 4)
+#define ROSTER_BYTES 14 /* an entry */
+#define ROSTER_PART 72  /* entries in each part but the last */
+#define ROSTER_PARTS (RF_SCAN_ROOM / ROSTER_PART)
+#define CLOSED_AFTER 15 /* frames without the list drawn */
+/*
+ * Frames to the next ask: before the first answer 2 s, after one 3 s. Each
+ * unanswered one makes the wait that much longer again, up to WAITS_MOST times
+ * it: an answer counts only to the last ask, however slow the network.
+ */
+#define RETRY_EVERY 60
+#define ASK_EVERY 90
+#define WAITS_MOST 5
+#define LOST_AFTER 2 /* asks with no answer before what the last one said is out of date */
+enum { SCANNED, STALE, ASKED };
+static u32 source = STALE; /* the roster is a scan's, out of date, or an answer's */
+static u32 open;           /* the list is up */
+static u32 undrawn;        /* frames since it was drawn */
+static u32 ask_in;         /* frames to the next ask */
+static u8 asked;           /* the last ask's number */
+static u8 parts_in;        /* a bit a part of its answer */
+static u32 unanswered;     /* asks since the last answer */
+
 static u32 shown_for; /* frames the cursor's hall has been shown: its heading's page */
 
-/*
- * The scan's list: the blob's own call, with room for the roster, read; the
- * game gets the rest in its own buffer, but for the halls nobody's in.
- */
-static void forget(void) {
-  refused = listed = rostered = counted = occupied = shown_for = 0;
+/* Who's in the halls; not which halls the scan listed, whose entries are still there to join by. */
+static void forget_roster(void) {
+  rostered = counted = occupied = 0;
   for (u32 h = 0; h < HALLS; h++) {
     count[h] = 0;
     for (u32 s = 0; s < PER_HALL; s++) present[h][s] = 0;
@@ -194,24 +232,16 @@ static void forget(void) {
   }
 }
 
-static void scanned(struct rf_menu *call) {
-  s32 *length = (s32 *)call->args[0];
-  u8 *entries = (u8 *)call->args[1];
-  const s32 room = *length;
-  s32 got = sizeof rf_online_scan;
-  forget();
-  call->handled = 1;
-  call->result = (s32)rf_call8(call->game, (u32)&got, (u32)rf_online_scan, 0, 0, 0, 0, 0, 0);
-  if (call->result < 0) {
-    /* The game's own call, and its own error. */
-    call->result = (s32)rf_call8(call->game, (u32)length, (u32)entries, 0, 0, 0, 0, 0, 0);
-    return;
-  }
-  const s32 n = (got < (s32)sizeof rf_online_scan ? got : (s32)sizeof rf_online_scan) / RF_SCAN_BYTES;
+static void forget(void) {
+  refused = listed = shown_for = 0;
+  forget_roster();
+}
+
+/* Reads `n` entries, `bytes` apart, laid out from RF_SCAN_NAME on as a scan's: a ROSTER's are, with nothing before. */
+static void read_entries(const u8 *e, s32 n, u32 bytes) {
   u32 listed_hunters = 0;
-  for (s32 k = 0; k < n; k++) {
-    const u8 *e = rf_online_scan + k * RF_SCAN_BYTES;
-    const s32 hall = hall_of(e + RF_SCAN_NAME);
+  for (s32 k = 0; k < n; k++, e += bytes) {
+    const s32 hall = hall_entry(e);
     if (hall >= 0) {
       listed |= 1u << hall;
     } else if (is_header(e)) {
@@ -235,11 +265,96 @@ static void scanned(struct rf_menu *call) {
   if (whole != listed_hunters) {
     for (u32 h = 0; h < HALLS; h++) count[h] = 0;
   }
+}
+
+/*
+ * A ROSTER: its entries kept, and once every part is in, read. Not in
+ * rf_online_scan: a hall is joined by its entry there (rf_hall_join).
+ */
+static u8 answer[RF_SCAN_NAME + ROSTER_PARTS * ROSTER_PART * ROSTER_BYTES];
+static void answered(const u8 *in, u32 length) {
+  const u8 *head = in + RF_LINK_HEADER;
+  const u32 part = head[1], parts = head[2], n = head[3];
+  if (head[0] != asked || part >= parts || parts > ROSTER_PARTS || n > ROSTER_PART ||
+      (part + 1 < parts && n != ROSTER_PART) || length < ROSTER_HEAD + n * ROSTER_BYTES)
+    return;
+  const u8 *from = in + ROSTER_HEAD;
+  u8 *to = answer + RF_SCAN_NAME + part * ROSTER_PART * ROSTER_BYTES;
+  for (u32 b = 0; b < n * ROSTER_BYTES; b++) to[b] = from[b];
+  static u32 last; /* entries in the last part */
+  if (part + 1 == parts) last = n;
+  parts_in |= (u8)(1 << part);
+  if (parts_in != (1 << parts) - 1) return;
+  forget_roster();
+  read_entries(answer, (s32)((parts - 1) * ROSTER_PART + last), ROSTER_BYTES);
+  source = ASKED;
+  unanswered = 0;
+  parts_in = 0;
+  ask_in = ASK_EVERY;
+}
+
+/* Each frame: whether the list is still up, and with no scan of its own, its asks and their answers. */
+static void keep_up(void) {
+  static const u8 beacon[6] = RF_BEACON_BSSID;
+  if (!open) return;
+  if (++undrawn > CLOSED_AFTER) {
+    open = 0;
+    source = STALE;
+    return;
+  }
+  if (source == SCANNED) return;
+  if (rf_net_sock < 0) {
+    source = STALE;
+    return;
+  }
+  for (const struct rf_net_packet *p = rf_net_next(0); p; p = rf_net_next(p)) {
+    const u8 *in = (const u8 *)p->data;
+    if (p->length < ROSTER_HEAD || p->data[0] != RF_LINK_MAGIC || in[4] != ROSTER ||
+        !same(p->mac, (const char *)beacon, 6))
+      continue;
+    answered(in, p->length);
+  }
+  if (ask_in) {
+    ask_in--;
+    return;
+  }
+  if (unanswered++ >= LOST_AFTER) source = STALE;
+  static u32 out[ROSTER_HEAD / 4]; /* static: the pad hook's stack is the game's */
+  rf_link_header((u8 *)out, ROSTER_ASK);
+  out[2] = ++asked;
+  parts_in = 0;
+  rf_net_send(rf_net_sock, beacon, NET_PORT_SHARED, out, sizeof out);
+  ask_in = (source == ASKED ? ASK_EVERY : RETRY_EVERY) * (unanswered < WAITS_MOST ? unanswered : WAITS_MOST);
+}
+
+/*
+ * The scan's list: the blob's own call, with room for the roster, read; the
+ * game gets the rest in its own buffer, but for the halls nobody's in.
+ */
+static void scanned(struct rf_menu *call) {
+  s32 *length = (s32 *)call->args[0];
+  u8 *entries = (u8 *)call->args[1];
+  const s32 room = *length;
+  s32 got = sizeof rf_online_scan;
+  forget();
+  source = SCANNED;
+  /* Its list is drawn next, unless it's for a hall picked in another, which has none: then it's soon out of date. */
+  open = 1;
+  undrawn = 0;
+  call->handled = 1;
+  call->result = (s32)rf_call8(call->game, (u32)&got, (u32)rf_online_scan, 0, 0, 0, 0, 0, 0);
+  if (call->result < 0) {
+    /* The game's own call, and its own error. */
+    call->result = (s32)rf_call8(call->game, (u32)length, (u32)entries, 0, 0, 0, 0, 0, 0);
+    return;
+  }
+  const s32 n = (got < (s32)sizeof rf_online_scan ? got : (s32)sizeof rf_online_scan) / RF_SCAN_BYTES;
+  read_entries(rf_online_scan, n, RF_SCAN_BYTES);
   /* What the game would get from a server without the roster. */
   s32 kept = 0;
   for (s32 k = 0; k < n && (kept + 1) * RF_SCAN_BYTES <= room; k++) {
     const u8 *e = rf_online_scan + k * RF_SCAN_BYTES;
-    const s32 hall = hall_of(e + RF_SCAN_NAME);
+    const s32 hall = hall_entry(e);
     if (hall < 0 && (is_header(e) || is_roster(e) || is_party(e))) continue;
     if (hall >= 0 && rostered && !(occupied >> hall & 1)) continue;
     u8 *to = entries + kept * RF_SCAN_BYTES;
@@ -361,7 +476,7 @@ static void peer_list(struct rf_menu *call) {
 static const u8 *entry_of(s32 hall) {
   for (u32 k = 0; k < RF_SCAN_ROOM; k++) {
     const u8 *e = rf_online_scan + k * RF_SCAN_BYTES;
-    if (hall_of(e + RF_SCAN_NAME) == hall) return e;
+    if (hall_entry(e) == hall) return e;
   }
   return 0;
 }
@@ -507,7 +622,7 @@ static const char *hall_heading(void) {
   static s32 was = -1;
   if (was != cursor) shown_for = 0;
   was = cursor;
-  if (!rostered || cursor < 0 || cursor >= HALLS || !count[cursor]) return 0;
+  if (source == STALE || !rostered || cursor < 0 || cursor >= HALLS || !count[cursor]) return 0;
   const u32 hall = (u32)cursor;
   u32 in = 0, away = 0;
   for (u32 s = 0; s < PER_HALL; s++) {
@@ -557,6 +672,7 @@ static void pad(u8 *ctrl) {
   (void)ctrl;
   const u8 *net = *rf_hall_net;
   if (refused && (!net || !net[NET_FAILED])) refused = 0;
+  keep_up();
 }
 
 static void hook(u8 *arg) {
@@ -608,7 +724,11 @@ static void hook(u8 *arg) {
   const u32 row = call->args[1];
   char *text = (char *)call->args[2];
   u8 *printer = *rf_hall_printer;
-  if (row == 0) cursor = -1;
+  if (row == 0) {
+    cursor = -1;
+    if (!open) open = 1, ask_in = shown_for = unanswered = 0;
+    undrawn = 0;
+  }
   if (printer && printer[PRINTER_COLOUR] == CURSOR) cursor = (s32)row;
   call->handled = 1;
   call->result = (s32)rf_call8(call->game, call->args[0], row, (u32)text, 0, 0, 0, 0, 0);
@@ -619,7 +739,9 @@ static void hook(u8 *arg) {
     rf_call8(rf_hall_print, (u32)printer, LEGEND_X, LEGEND_Y, (u32)legend, 0, 0, 0, 0);
     printer[PRINTER_COLOUR] = pen;
   }
-  if (row >= HALLS || !rf_hall_table[row * HALL_BYTES + FOUND]) return;
+  /* In a hall the game's table is as old as its scan: the server's answer says who's in. */
+  if (row >= HALLS || source == STALE) return;
+  if (source == ASKED ? !(occupied >> row & 1) : !rf_hall_table[row * HALL_BYTES + FOUND]) return;
   u32 length = 0;
   while (length < TEXT_BYTES && text[length]) length++;
   /* The mark, then how many are in, from the roster. */
@@ -636,6 +758,8 @@ void rf_hall_marks_init(u32 reason, u8 *save) {
   (void)reason;
   saved = save;
   forget();
+  source = STALE;
+  open = 0;
   cursor = -1;
   rf_on(RF_HOOK_MENU, hook);
   rf_on(RF_HOOK_PAD, pad);

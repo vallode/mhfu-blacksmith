@@ -44,6 +44,8 @@ can stand in for them. On top:
   stays within the disc's 160 entries. The names from `data/` are the build's:
   a change there alone doesn't deploy the server, so it shows from its next
   deploy on.
+  A disc in a hall can't scan, so it asks for the same entries with
+  `ROSTER_ASK` on port 20109, answered with `ROSTER` in a hall only, at most two a second.
 - **The hub.** Everyone in the village group `POKKE` is told of one more
   peer, which no player is: MAC `02:57:48:53:54:00`, nickname `Whetstone`,
   IP 10.255.255.254 (no login is given it). It is told of it first on joining

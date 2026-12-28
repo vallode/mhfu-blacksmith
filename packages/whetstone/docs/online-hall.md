@@ -15,7 +15,8 @@ others.
 The Wardrobe's looks, [hall equipment](village.md#hall-equipment), [hunt
 statistics](hunt-stats.md), [hunter marks](#hunter-marks), [signal
 bars](#signal-bars), [event quests](#event-quests-from-the-server), [pact
-votes](pact-online.md), [away hunters](away-hunters.md) and [hunters on time](hall-moves.md) share one PDP socket, port 20109 (PPSSPP adds its
+votes](pact-online.md), [away hunters](away-hunters.md), [hunters on time](hall-moves.md) and
+[the list of halls opened in one](#from-inside-a-hall) share one PDP socket, port 20109 (PPSSPP adds its
 offset), `blob/net-share.c`. It is open while the game's ad hoc net is up
 (the hall and its quests), and in the village while the ghosts' net is up,
 as hunter marks asks for that; tried again every second if it won't open.
@@ -46,6 +47,11 @@ EU addresses:
   and only when that's done the list (state 5; [Faster hall
   entry](hall-entry.md) opens it before the scan's end). The game doesn't scan again
   while the list is up.
+- In an online hall, Select Destination at the exit draws the same list (its
+  own caller, EU 0x09A63530) with no scan at all: the game leaves the group,
+  brings the net up again and scans (EU 0x09A6FDB8) only once a hall is
+  picked. The table of halls is then still the one from before the hunter came
+  in. From the Kitchen it's the first state machine, with its scan.
 - The scan's end (EU 0x088B0724) reads the scan with
   `sceNetAdhocctlGetScanInfo` (EU 0x088B07F8, 812 bytes of room: 29 entries)
   and fills the table of the 24 halls (EU 0x09A28950, 16 bytes each): the
@@ -153,6 +159,32 @@ narrower, x 0x70 width 0x100, and grows from that) and the columns move 8
 further apart each way; the legend sits 136 left of the window's right edge
 and 17 above its bottom.
 
+### From inside a hall
+
+A disc can't scan while it's in a group (the server ends the login of one that
+does), so the list Select Destination opens in a hall asks the server for the
+roster over the [shared socket](#the-features-shared-socket)
+(`apps/adhoc-server/src/hall.ts`):
+
+- What a scan said is forgotten once its list hasn't been drawn for half a
+  second, or never was: a hall picked in another is scanned for with no list. A list drawn with no scan of its own shows no marks and the game's
+  heading until the answer, about a round trip later; one from a server that doesn't
+  answer (an older one) stays that way.
+- ROSTER_ASK (26) to the beacon's MAC, with a number of the disc's: as the list
+  opens, again after 2 seconds with no answer, and 3 seconds after each answer,
+  so an open list follows who comes and goes. Only an answer to the last ask counts,
+  so each one missed makes the next wait longer, up to five times. After two asks with no
+  answer it's back to no marks.
+- ROSTER (27), at once, in a hall only, to two asks a second at most: the
+  number, the part, how many parts, how many entries, then each as in a
+  scan, the group name and BSSID (14 bytes). They're the hunters', the header
+  and the parties', at most 72 a packet, so two packets for a busy server. The
+  blob reads them as it does a scan's once every part of its last ask is in, but
+  keeps them apart: the hall picked is joined by its entry in the scan. The marks then come from the header's halls in use,
+  not the game's table.
+
+`hunt party hall-list` checks it with two hunters.
+
 ### Which quest, and for how long
 
 It all comes from the server, so a party on any Whetstone disc shows, an older
@@ -162,7 +194,8 @@ one too; only the disc that reads the list has to be new.
   and who left within 30 seconds of each other: a taker may be back early and
   out again with others while the first ones still hunt.
 - **For how long:** since the first of them left (state 5), in whole minutes,
-  as of the scan: leave the list and open it again for a newer one.
+  as of the scan: leave the list and open it again for a newer one. One opened
+  in a hall keeps up by itself.
 - **Which quest:** the ID in the PACT each disc sends as a quest loads, for
   the pacts' vote ([Online quests' pacts](pact-online.md)). It's sent whether
   or not the hunter can have pacts there, but not by a disc without the

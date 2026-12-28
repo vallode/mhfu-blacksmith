@@ -1,7 +1,7 @@
 /**
- * What the list of halls says of a party out on a quest: which quest, for how
- * long, and who (`blob/hall-marks.c`). Two hunters go out; the
- * third reads the list from the village.
+ * What the list of halls says (`blob/hall-marks.c`): of a party out on a quest,
+ * which quest, for how long, and who, read from the village by a third hunter;
+ * and of who's in, read from inside a hall.
  */
 import type { PartyTest } from "./tests.js";
 
@@ -46,5 +46,40 @@ export const hallQuests: PartyTest = {
       [reader!],
     );
     await party.pictures("list");
+  },
+};
+
+export const hallList: PartyTest = {
+  name: "hall-list",
+  what: "the list of halls opened from inside a hall, naming who's in it now",
+  hunters: 2,
+  async run(party) {
+    const [host, guest] = party.members;
+    await party.each((m) => m.joinHall(), [host!]);
+    await party.each((m) => m.joinHall(), [guest!]);
+    await party.each((m) => m.seesAll(2));
+    // Its own scan was before either was in, and it can't scan again from inside.
+    const says = (names: string[]) =>
+      party.each(
+        (m) =>
+          m.until(
+            `${names.join(" and ")} on the list`,
+            async () => (await m.hallHeading()) === `In the hall: ${names.join(", ")}`,
+            10,
+          ),
+        [host!],
+      );
+    await party.each((m) => m.openHallsInside(), [host!]);
+    await says([host!.name, guest!.name]);
+    await party.pictures("both");
+    // With the list still open.
+    await party.each((m) => m.leaveHall(), [guest!]);
+    await says([host!.name]);
+    await party.pictures("one");
+    // The next hall's list isn't what the scan on the way there said: nobody was in it yet.
+    await party.each((m) => m.toNextHall(), [host!]);
+    await party.each((m) => m.openHallsInside(), [host!]);
+    await says([host!.name]);
+    await party.pictures("next");
   },
 };

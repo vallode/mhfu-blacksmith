@@ -98,6 +98,7 @@ menus:
     pnpm --filter whetstone hunt party quest-board --servers 2 --apart 174
     pnpm --filter whetstone hunt party hall-entry
     pnpm --filter whetstone hunt party hall-quests
+    pnpm --filter whetstone hunt party hall-list
     pnpm --filter whetstone hunt party hall-moves --others <folder>
     pnpm --filter whetstone hunt party endless
     pnpm --filter whetstone hunt party layered-armor --whetstone <folder>
@@ -144,7 +145,8 @@ quests and for an Event Quest: the board's first, or the one the test's own
 server hands out (`party/event-quest.ts`). With `--whetstone` it times another checkout the
 same way. `hall-entry` times the list of halls and entering one, empty and not, fails past 1 and 2
 seconds, and has hunters leave as soon as they're in and come back. `hall-quests` sends two hunters out on a quest, and a third reads
-which one and for how long off the list of halls.
+which one and for how long off the list of halls. `hall-list` opens the list from
+inside a hall, and has it follow as the other hunter leaves.
 
 `hall-moves` times how late the others in the hall see a hunter start, walk
 and stop, on the wall clock with the games running freely, and says how evenly

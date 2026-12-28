@@ -24,7 +24,7 @@ import {
 import { siphash24 } from "../src/siphash.js";
 import { HUNT_ACK, HuntLog, huntPacket } from "../src/hunts.js";
 import { StatsStore } from "../src/stats.js";
-import { hallGroup } from "../src/hall.js";
+import { hallGroup, ROSTER, ROSTER_ASK, ROSTER_ASK_SIZE } from "../src/hall.js";
 import { identityPacket, statePacket } from "../src/ghost.js";
 import { Names } from "../src/names.js";
 import {
@@ -154,10 +154,10 @@ function datagrams(bytes: Uint8Array): Datagram[] {
   return out;
 }
 
-function player(hub: Hub, n: number, group = "POKKE", port = LINK_PORT) {
+function player(hub: Hub, n: number, group = "POKKE", port = LINK_PORT, product?: string) {
   const ctl = new FakeLink();
   hub.open("ctl", ctl);
-  hub.data(ctl, login(mac(n), `P${n}`));
+  hub.data(ctl, login(mac(n), `P${n}`, product));
   hub.data(ctl, connect(group));
   const po = new FakeLink();
   hub.open("po", po);
@@ -1774,4 +1774,80 @@ test("HUNTs have a count of their own, HUNTS_PER_SECOND, which other link packet
   const acks = datagrams(a.po.take());
   assert.equal(acks.length, HUNTS_PER_SECOND);
   assert.ok(acks.every((d) => d.payload[4] === HUNT_ACK));
+});
+
+test("a ROSTER_ASK in a hall is answered with who's in every hall, two a second; elsewhere it isn't", () => {
+  let clock = 10_000;
+  const hub = new Hub({ now: () => clock, flushMs: 0 });
+  const SHARED = 20109;
+  const disc = (n: number, group: string, product = "WHST00002") =>
+    player(hub, n, group, SHARED, product);
+  const a = disc(1, hallGroup(4));
+  disc(2, hallGroup(4));
+  const many = Array.from({ length: 40 }, (_, n) => disc(10 + n, hallGroup(10 + (n >> 3))));
+  const village = disc(90, "POKKE");
+  for (const p of [a, ...many, village]) p.po.take();
+  const ask = linkPacket(ROSTER_ASK, ROSTER_ASK_SIZE);
+  ask[HEADER] = 9;
+  const send = (p: typeof a) => {
+    hub.data(p.po, pdp(BEACON_BSSID, SHARED, ask));
+    return datagrams(p.po.take());
+  };
+
+  const got = send(a);
+  // 42 hunters' two entries and the header: 85, in parts of 72.
+  assert.deepEqual(
+    got.map((d) => [...d.payload.subarray(4, HEADER + 4)]),
+    [
+      [ROSTER, 0, 0, 0, 9, 0, 2, 72],
+      [ROSTER, 0, 0, 0, 9, 1, 2, 13],
+    ],
+  );
+  for (const d of got) {
+    assert.deepEqual(d.mac, BEACON_BSSID);
+    assert.equal(d.port, SHARED);
+    assert.equal(d.payload.length, HEADER + 4 + d.payload[HEADER + 3]! * 14);
+  }
+  // The first hunter in hall 4, then the header: halls 4 and 10 to 14, 42 hunters.
+  assert.deepEqual([...got[0]!.payload.subarray(HEADER + 12, HEADER + 18)], [6, 4, 0, 0, 0, 0x57]);
+  const last = got[1]!.payload.subarray(-14);
+  assert.equal(Buffer.from(last.subarray(0, 8)).toString(), "WHSTHALL");
+  assert.deepEqual([...last.subarray(8)], [6, 0xff, 0x10, 0x7c, 0, 42]);
+
+  assert.equal(send(a).length, 2);
+  assert.equal(send(a).length, 0, "a third in the second");
+  clock += 1000;
+  assert.equal(send(a).length, 2);
+  assert.equal(send(village).length, 0, "the village scans");
+  hub.data(a.po, pdp(BEACON_BSSID, SHARED, ask.subarray(0, ROSTER_ASK_SIZE - 1)));
+  assert.equal(a.po.take().length, 0, "too short");
+});
+
+test("on a shared MAC, a ROSTER_ASK is answered for the login at its own address", () => {
+  const hub = new Hub({ flushMs: 0 });
+  const disc = (ip: string, group: string) => {
+    const link = (kind: "ctl" | "po", ...sent: Uint8Array[]) => {
+      const l = new FakeLink();
+      l.ip = ip;
+      hub.open(kind, l);
+      for (const s of sent) hub.data(l, s);
+      return l;
+    };
+    link("ctl", login(mac(1), ip, "WHST00002"), connect(group));
+    return link("po", init(INIT_PDP, mac(1), 20109));
+  };
+  const ask = pdp(BEACON_BSSID, 20109, linkPacket(ROSTER_ASK, ROSTER_ASK_SIZE));
+  const inHall = disc("10.0.0.1", hallGroup(4));
+  hub.data(inHall, ask);
+  assert.equal(datagrams(inHall.take()).length, 1);
+  // The newer login on the MAC, in the village.
+  disc("10.0.0.2", "POKKE");
+  // The newer login's socket took the port: the first player's PPSSPP opens it again.
+  const again = new FakeLink();
+  again.ip = "10.0.0.1";
+  hub.open("po", again);
+  hub.data(again, init(INIT_PDP, mac(1), 20109));
+  again.take();
+  hub.data(again, ask);
+  assert.equal(datagrams(again.take()).length, 1);
 });

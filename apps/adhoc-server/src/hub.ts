@@ -165,8 +165,11 @@ import {
   readsRoster,
   partyEntries,
   partyRoom,
+  ROSTER_ASKS_PER_SECOND,
+  isRosterAsk,
   rosterEntries,
   rosterName,
+  rosterPackets,
 } from "./hall.js";
 import { type Presence } from "./stats.js";
 import {
@@ -548,6 +551,9 @@ class Conn {
   /** On a login: the second its PINGs are counted in, and how many it has sent (signal.ts). */
   pingSecond?: number;
   pingsAsked?: number;
+  /** On a login: the second its ROSTER_ASKs are counted in, and how many it has sent (hall.ts). */
+  rosterSecond?: number;
+  rostersAsked?: number;
   /** On a login: the round trip its disc last told in a PING, and when (hub clock). */
   told?: { ms: number; at: number };
   /** What's waiting to be sent, in one buffer: out[0..outLen). */
@@ -1140,7 +1146,8 @@ export class Hub {
     const village = `${game}/${LINK_GROUP}`;
     if (WHETSTONE_PRODUCT.test(conn.product!) && !this.groups.has(village))
       this.queue(conn, scanPacket(new TextEncoder().encode(LINK_GROUP), groupBssid(village)));
-    for (const [name, bssid] of roster?.halls ?? []) this.queue(conn, scanPacket(name, bssid));
+    for (const [name, bssid] of [...(roster?.halls ?? []), ...(roster?.hunters ?? [])])
+      this.queue(conn, scanPacket(name, bssid));
     // Last, so it's first in the scan's list: PPSSPP puts each new group in front.
     if (WHETSTONE_PRODUCT.test(conn.product!))
       this.queue(conn, scanPacket(new TextEncoder().encode(BEACON), BEACON_BSSID));
@@ -1392,7 +1399,9 @@ export class Hub {
    * is in each; and what the parties out are on. PPSSPP lists each new group
    * in front, so the disc reads them in any order.
    */
-  private roster(game: string): Record<"halls" | "parties", [Uint8Array, Uint8Array][]> {
+  private roster(
+    game: string,
+  ): Record<"halls" | "hunters" | "parties", [Uint8Array, Uint8Array][]> {
     const halls: RosterHunter[][] = Array.from({ length: HALLS }, () => []);
     const parties: RosterParty[][] = [];
     const groups: (Group | undefined)[] = [];
@@ -1424,7 +1433,8 @@ export class Hub {
       ];
     });
     return {
-      halls: [...every, ...roster],
+      halls: every,
+      hunters: roster,
       parties: partyEntries(
         parties.map((out, hall) => (listed.has(hall) ? out : [])),
         partyRoom(roster.length, others.length),
@@ -1852,8 +1862,9 @@ export class Hub {
         // Its copy of what a hunter broadcasts to the hall; the link packets' count isn't for it.
         if (isHallMove(payload)) continue;
         if (isPact(payload)) this.onQuest(conn, payload);
-        // A ping is of this server; the rest is the home's.
+        // A ping is of this server, and every server knows who's in the halls; the rest is the home's.
         if (isPing(payload)) this.ping(conn, dport, payload);
+        else if (isRosterAsk(payload)) this.rosterAsked(conn, dport, payload);
         else if (this.isHome) this.toBeacon(conn, dport, payload);
         else this.forward(conn, dport, payload);
         continue;
@@ -2235,6 +2246,22 @@ export class Hub {
     this.datagram(BEACON_BSSID, port, conn, pingsPacket(stamp, members, this.inHalls(ctl)));
     // Now, not with the next write batch: the disc times the answer.
     this.flush(conn);
+  }
+
+  /** A ROSTER_ASK (hall.ts): who's in the halls, to a disc in one, which can't scan for it. */
+  private rosterAsked(conn: Conn, port: number, payload: Uint8Array): void {
+    const ctl = this.loginOf(conn);
+    if (!ctl || conn.closed || (ctl.group?.hall ?? -1) < 0 || !readsRoster(ctl.product!)) return;
+    const second = Math.floor(this.now() / 1000);
+    if (ctl.rosterSecond !== second) {
+      ctl.rosterSecond = second;
+      ctl.rostersAsked = 0;
+    }
+    if (ctl.rostersAsked! >= ROSTER_ASKS_PER_SECOND) return;
+    ctl.rostersAsked!++;
+    const { hunters, parties } = this.roster(gameKey(ctl.product!));
+    for (const part of rosterPackets(payload, [...hunters, ...parties]))
+      this.datagram(BEACON_BSSID, port, conn, part);
   }
 
   /** The hunters in every Gathering Hall of a login's game, on any server. */
