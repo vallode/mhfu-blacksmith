@@ -40,6 +40,9 @@ export const dyesAt = (k: number) => LOOK_DYES + k * 5;
 /** rf_save_data's `helmet`: shown 0 or hidden 1, + 1; 0 is the disc's default, shown. */
 export const HIDE_HELMET = SAVE + 0x666e0 + 2065;
 
+/** rf_save_data's `village_hunters`: see-through 0 or solid 1, + 1; 0 is the disc's default. */
+export const VILLAGE_HUNTERS = SAVE + 0x666e0 + 3749;
+
 const { units: UNITS, town: TOWN, resources: RESOURCES } = AT;
 /** The lobby's queue of hunters to draw: a type and whose, then its records. */
 const QUEUE = AT.queue;

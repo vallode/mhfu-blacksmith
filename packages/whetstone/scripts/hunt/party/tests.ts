@@ -6,7 +6,16 @@
 import { findBox, NET_ON, readBox, WANT } from "../online-ghosts.js";
 import { seeded } from "../player.js";
 import { questId } from "../quest.js";
-import { CHARACTER, dyesAt, HIDE_HELMET, HUNTER_ID, LOOK_WORN, ownUnit, unitOf } from "./game.js";
+import {
+  CHARACTER,
+  dyesAt,
+  HIDE_HELMET,
+  HUNTER_ID,
+  LOOK_WORN,
+  ownUnit,
+  unitOf,
+  VILLAGE_HUNTERS,
+} from "./game.js";
 import type { DealtPact, Item, Member, Pact } from "./member.js";
 import type { Party } from "./party.js";
 import { crowd, rejoin, slowJoin } from "./crowd.js";
@@ -1092,8 +1101,9 @@ const villageDyes: PartyTest = {
     const [anna, bobby] = party.members as [Member, Member];
     const box = await findBox(anna.psp);
     const dye = (byte: number) => bobby.psp.write(dyesAt(ANY_LOOK), Buffer.alloc(5, byte));
-    const loads = () => anna.psp.u32(anna.variable("rf_gear_stats") + LOADS);
+    const loads = () => anna.psp.u32(anna.variable("ghost-gear.c rf_gear_stats") + LOADS);
     const worn = async () => (await anna.psp.u32(box + BOX_WORN)) === 1;
+    await anna.psp.write(VILLAGE_HUNTERS, Buffer.from([2])); // solid: see-through hides colors
     await dye(0);
     await bobby.psp.write(LOOK_WORN, Buffer.from([ANY_LOOK + 1]));
     await party.each(async (m) => {
@@ -1104,7 +1114,7 @@ const villageDyes: PartyTest = {
       const [x, y, z] = [0, 4, 8].map((k) => place.readFloatLE(k)) as [number, number, number];
       await m.stand({ x: x + m.index * 110, y, z, facing: 0 });
     });
-    await anna.until("the ghost's armor", worn, 20);
+    await party.each((m) => m.until("the ghost's armor", worn, 20), [anna]);
     await party.wait(3);
     await party.pictures("undyed");
     for (const byte of [0x06, 0x36, 0x09, 0x1a]) {
