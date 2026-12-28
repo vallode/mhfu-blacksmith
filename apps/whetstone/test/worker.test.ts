@@ -65,6 +65,7 @@ async function answer(
   } as unknown as File;
 
   let reply: (response: Response) => void;
+  const replied = new Promise<Response>((resolve) => (reply = resolve));
   const self = {
     onmessage: null as ((event: { data: Request }) => void) | null,
     postMessage: (response: Response) => {
