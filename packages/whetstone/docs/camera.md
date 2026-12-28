@@ -194,9 +194,9 @@ the weapon tree, whose information panel and list touch, says which side each
 goes to with `rf_ratio_side`, as Whetstone's settings window does (its help
 sits beside its list as a submenu would).
 
-Seen on EU (PPSSPP headless, 32:9): the village START menu and its help bar at
-the right edge, Whetstone's settings list at the right and its help at the
-left, the memory stick's message in the middle, and the HUD width panel at
+Seen on EU (PPSSPP headless, 32:9): the village START menu at the right and
+its help bar at the left (with HUD width at 16:9 only, since the bar moved
+there), Whetstone's settings list at the right and its help at the left, the memory stick's message in the middle, and the HUD width panel at
 FULL and 50%. Not seen: shops, dialogues, the smithy, the weapon tree, a
 quest's HUD.
 

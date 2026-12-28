@@ -3,7 +3,7 @@
  * pieces and decorations at the smithy (START in the Weapon Tree, Improve
  * Weapon targets, Create Armor and Create Decoration), see gold star marks and
  * wishlist-first sorting in the smithy's lists, inspect per-item and combined
- * materials from both the smithy's menu and page 3 of the Village and Quest
+ * materials from both the smithy's menu and the Village and Quest
  * START menus, make a listed piece from it at the smithy (×, through the
  * smithy's own "make this?"), and get live hunt pickup toasts and Quest Reward star pips for
  * materials the wishlist still needs.
@@ -752,7 +752,7 @@ u32 rf_wishlist_needs(u16 item) {
   return need > have ? need - have : 0;
 }
 
-/* --- Full-screen Wishlist UI (Smithy 4th bar, Village START Page 3, Quest START Page 3). --- */
+/* --- Full-screen Wishlist UI (Smithy 4th bar, Village START, Quest START). --- */
 enum { SRC_NONE = 0, SRC_SMITHY = 1, SRC_TOWN = 2, SRC_QUEST = 3 };
 enum { TAB_ITEMS = 0, TAB_MATS = 1 };
 
@@ -1999,7 +1999,7 @@ static void menu_hook(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   if (!save) return;
 
-  /* Town HUD layer-11 draw: Wishlist opened from Village START menu Page 3.
+  /* Town HUD layer-11 draw: Wishlist opened from Village START menu.
    * Shared with hunt-stats.c and intro.c: skip without touching m->handled when idle,
    * and draw even if an earlier feature already forwarded the call. */
   if (m->game == rf_wl_town_draw) {

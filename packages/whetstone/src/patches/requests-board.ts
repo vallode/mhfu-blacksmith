@@ -117,7 +117,7 @@ export const requestBoardReport = (): Report => ({
   title: "Request Board",
   notes: [
     "The Gathering Hall's quest board opens offline as well as online (online, a chooser lets you pick Join Posted Quest or Request Board) and posts five optional village and Guild requests: under-hunted large monsters, small monster culls, map fieldwork and surplus Item Box deliveries.",
-    "Progress tracks passively on cleared hunts and can be viewed from START's third page; completed slips hold their slot until claimed at the Gathering Hall board for Zenny and crates of ores, bugs and supplies, subtly biased toward materials on your Wishlist.",
+    "Progress tracks passively on cleared hunts and can be viewed from the START menu; completed slips hold their slot until claimed at the Gathering Hall board for Zenny and crates of ores, bugs and supplies, subtly biased toward materials on your Wishlist.",
   ],
   lines: [],
   summary: "Request Board: rotating village & Guild requests at the Gathering Hall quest board",

@@ -5,7 +5,7 @@ import { findPressed, saveAnywhere, saveAnywhereObjects } from "../src/patches/s
 import { WHETSTONE_OPTIONS } from "../src/settings.js";
 import { HUD, bootBlob, overlayOf } from "./game.js";
 
-test("save anywhere: an option, on by default, with its blob's entry on the village menu's third page", () => {
+test("save anywhere: an option, on by default, with its blob's entry on the village menu", () => {
   const option = WHETSTONE_OPTIONS.find((o) => o.key === "village.saveAnywhere");
   assert.equal(option?.default, true);
   assert.equal(saveAnywhere.on?.({ "village.saveAnywhere": false } as never), false);

@@ -110,7 +110,7 @@ with another target.
 
 ## The START menu's page
 
-**Requests**, on the third page of the village's and the quest's START menu,
+**Requests**, on the first page of the village's and the quest's START menu,
 shows the same five pinned slips and pulled detail note as the Gathering Hall
 board (in a quest, adding what the quest has scored so far), read-only. Claims
 and deliveries happen at the board.

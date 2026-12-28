@@ -12,7 +12,7 @@ one in a file beside it ([All hunts](#all-hunts)).
   It never opens by itself, so the rewards come up as they always did. ×
   closes it. The reward screen's time runs on, so the page says how much is
   left.
-- **On a quest**, from "Hunt Statistics" on the START menu's third page: the
+- **On a quest**, from "Hunt Statistics" on the START menu: the
   numbers so far. The game isn't stopped, and a blow closes the page.
 - **In the village and the Gathering Hall**, from the same entry: the last
   hunt, until the next quest starts or the game is turned off. △ turns to every
