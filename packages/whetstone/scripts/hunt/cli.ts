@@ -4,6 +4,7 @@
  * and its hunts are kept there too.
  */
 import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -21,6 +22,7 @@ import { runBatch } from "./batch.js";
 import { BOTS } from "./bots/index.js";
 import { makeChecks } from "./checks/index.js";
 import { replayHunt, type Base, type HuntResult } from "./hunt.js";
+import { variant } from "./layout.js";
 import { prepare } from "./prepare.js";
 import { HEADLESS, LOCAL_ONLY, Psp } from "./psp.js";
 import { PARTY_USAGE, partyMain } from "./party/cli.js";
@@ -50,7 +52,9 @@ function defaultDir(whetstone: string): string {
   const dirty = git(whetstone, "status", "--porcelain", "--", ".") ? "-dirty" : "";
   // The checkout's name: others are at the same commit, with changes and hunts of their own.
   const checkout = path.basename(path.resolve(whetstone, "../.."));
-  return path.join(homedir(), ".config/mhfu/hunts", `${checkout}-${sha}${dirty}`);
+  const other = variant();
+  const made = other && `-${createHash("sha256").update(other).digest("hex").slice(0, 8)}`;
+  return path.join(homedir(), ".config/mhfu/hunts", `${checkout}-${sha}${made}${dirty}`);
 }
 
 async function build(dir: string, whetstone: string): Promise<{ base: Base; symbols: Symbols }> {

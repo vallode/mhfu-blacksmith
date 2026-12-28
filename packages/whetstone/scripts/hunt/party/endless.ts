@@ -6,8 +6,8 @@ import type { Member } from "./member.js";
 import type { PartyTest } from "./tests.js";
 
 const RANKS = [1221, 2238, 3235];
-/** The last quest of the desk's level: the board lists the endless hunts after the game's own. */
-const LAST = { left: 1 };
+/** 5★'s last quest: the board lists the endless hunts after the game's own. */
+const LAST = { stars: 5, left: 1 };
 /** `run` in blob/endless.c, by offset. */
 const PHASES = ["off", "setup", "fight", "break", "load", "finished"];
 const RUN = { phase: 0, first: 6, next: 7, current: 8, hunts: 9, frames: 24 };
