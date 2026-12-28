@@ -167,7 +167,7 @@ on one with bytes, and its per-disc tables in `LoaderPart.town` instead of
 
 `TOWN_OBJECTS` (`src/patches/town-bank.ts`) lists the objects that go in the
 bank whole, code, data and all, with no change to their C: the weapon tree,
-the cook-off, item sets, favorites and the like, 20 of them, 202 KB. That's
+the cook-off, item sets, favorites and the like, 21 of them, 213 KB. That's
 the place for a new feature that does nothing outside the town. To add one,
 put its object in the list and, if it has them, its per-disc tables in
 `LoaderPart.town`. What must hold:

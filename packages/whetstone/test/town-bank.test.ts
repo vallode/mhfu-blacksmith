@@ -26,10 +26,12 @@ import { jalTo } from "../src/patches/mips.js";
 import {
   FINISH_SIGNATURE,
   READY_WORDS,
+  TOWN_GUARDED,
   TOWN_OBJECTS,
   findTownSites,
   townRoom,
 } from "../src/patches/town-bank.js";
+import { smithyFillObjects } from "../src/patches/smithy-fill.js";
 import { BLOB, SAVE, VADDR, bootBlob, elfWith, overlayWith, runtimeObjects } from "./game.js";
 import { AT, CALL, IO, READY, REGION, ROOM, bootGhosts } from "./ghosts-boot.js";
 import { realDisc, type Region } from "./real-discs.js";
@@ -400,6 +402,36 @@ test("without a bank a town feature runs as any other", () => {
   g.cpu.call(g.hooks!.calls[0]!, [0]);
   const at = (k: number) => g.cpu.u32(g.symbol("rf_test_notes") + k * 4);
   assert.deepEqual([0, 1, 2, 3].map(at), [1, 2, 3, 4]);
+});
+
+test("hook 8 asks the smithy's counts, in the bank, only while the town is there", () => {
+  const SLOTS = OTHER + 0x40;
+  const NONE = OTHER + 0x80;
+  const r = bankRig({
+    objects: smithyFillObjects(),
+    town: { at: AT, room: ROOM, objects: TOWN_OBJECTS, guarded: TOWN_GUARDED },
+    externs: {
+      rf_fill_weapons: OTHER,
+      rf_fill_armor: NONE,
+      rf_fill_decorations: NONE,
+      rf_fill_box_count: NONE + 4,
+      rf_fill_box_room: NONE + 8,
+      rf_fill_box_slots: SLOTS,
+      rf_fill_items: NONE + 0x100,
+    },
+  });
+  r.cpu.native.set(SLOTS, () => 1000);
+  const called = (at: number) => r.cpu.calls.filter((c) => c.address === at).length;
+  r.init();
+  r.other();
+  assert.deepEqual([called(OTHER), called(SLOTS)], [1, 0], "before the bank is read");
+  arrived(r);
+  r.other();
+  assert.deepEqual([called(OTHER), called(SLOTS)], [2, 1], "in town the box is counted");
+  r.name(GAME);
+  r.cpu.fill(AT, r.blob.town!.bytes, 0xff);
+  r.other();
+  assert.deepEqual([called(OTHER), called(SLOTS)], [3, 1], "a quest's overlay over the bank");
 });
 
 test("the linker refuses a reference into the bank that isn't guarded, and a hook there", () => {

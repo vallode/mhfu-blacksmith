@@ -284,6 +284,22 @@ preview left there goes as their spawn begins (`clear_for_spawn`).
 
 The House's hair styles read the byte too, and still wait for SELECT.
 
+## Lists without the freeze
+
+Always in, with the START menu entry (`src/patches/smithy-fill.ts`,
+`blob/smithy-fill.c`). Opening Armorcraft's list of a part froze the game for
+123 ms, the decorations' for 102 and a weapon class's for 63 (EU, a late save;
+a frame there is 33). Now none takes longer than a frame.
+
+- Each list is filled by one call, which asks `creatable` (EU 0x0885DFA0) of
+  every entry, and that counts each material in the pouch and the whole box
+  (EU 0x0885C33C). The decorations' also asks the box's room (EU 0x0885C3DC).
+- The blob counts the box once as such a call starts, answers from that inside
+  it, and forgets it as the call returns, so crafting, buying and tempering
+  can't leave it old. The game's own code still picks the entries and colours.
+- Half the wait was hook 8 itself: each count of the pouch went through every
+  callback. `rf_hook8` (`blob/runtime.c`) now asks these two features' counts first.
+
 ## Wishlist
 
 `smithy.wishlist` lets hunters list up to 32 weapons, armor pieces and
