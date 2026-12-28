@@ -20,6 +20,7 @@ import type { LoadedOverlay } from "../game/load.js";
 import type { LoaderCall } from "./game-hooks.js";
 import { findUnique, maskWord, type Segment } from "./mips.js";
 import { findStageGlobals } from "./perks-charts.js";
+import { findPlateExterns } from "./monster-hp.js";
 import { type ChaseOps, findChaseOps } from "./roam.js";
 
 /**
@@ -94,5 +95,9 @@ export function findChase(
   if (typeof ops === "string") return ops;
   const hold = findHold(gameTask);
   if (typeof hold === "string") return hold;
-  return { hold, calls: ops.calls, externs: chaseExterns(stages, ops) };
+  // Without the party, a flyer over no floor is slid to each console's own hunter (monsters.c).
+  const { rf_party_players, rf_party_unit } = findPlateExterns(eboot, segment);
+  const party: Record<string, number> =
+    rf_party_players && rf_party_unit ? { rf_party_players, rf_party_unit } : {};
+  return { hold, calls: ops.calls, externs: { ...chaseExterns(stages, ops), ...party } };
 }

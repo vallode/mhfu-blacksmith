@@ -171,6 +171,13 @@ static struct slot {
   u8 cut_owed;
   /* It was called back from its way out of the area since they met there. */
   u8 recalled;
+  /*
+   * That flight isn't over. Online, a console that doesn't run it is told of
+   * its old route again until then, and one it's handed to goes on with it. A
+   * flight the running console lets go as another's hunter walks in is still
+   * taken there for one it calls back, until it's in its next area.
+   */
+  u8 turning;
   /* Its AI has decided afresh, called, since the chase last changed areas. */
   u8 sent;
   /* Frames apart, since they were last together or either changed areas. */
@@ -633,6 +640,8 @@ static int chase(u8 *m, struct slot *s) {
   u16 area, goal;
   u32 hi;
   u8 *h;
+  if ((u32)rf_elite_chase >= 2 && rf_chase_found()) rf_chase_aim(m);
+  if (*(const u16 *)(m + MONSTER_ROUTE_MODE) != MODE_AREA) s->turning = 0;
   if (!chase_hunter(m, &area, &goal, &hi, &h)) return 0;
   s16 *stay = (s16 *)(m + MONSTER_AREA_TIMER);
   const u8 limping = m[MONSTER_LIMP];
@@ -649,9 +658,10 @@ static int chase(u8 *m, struct slot *s) {
     s->apart = 0;
     s->sent = 0;
     /* The script that sends it off to rest clears the limp flag, so its health tells too. */
-    if (!limping && !s->limp_hp && (!s->recalled || rf_chase_downed(m)) && m[MONSTER_CONTROLLED] &&
+    if (!limping && !s->limp_hp && (!s->recalled || s->turning || rf_chase_downed(m)) &&
         rf_chase_recall(m, area)) {
       s->recalled = 1;
+      s->turning = *(const u16 *)(m + MONSTER_ROUTE_MODE) == MODE_AREA;
       if (*stay < FIGHT_HOLD) *stay = FIGHT_HOLD;
     }
     /* In a fight it doesn't run out; at 0 the game already has it leaving. */
@@ -662,6 +672,7 @@ static int chase(u8 *m, struct slot *s) {
     return 0;
   }
   s->recalled = 0;
+  s->turning = 0;
   if (limping || (s->limp_hp > 0 && in_limp_area(m, area))) return 0;
   u16 camp;
   if (!rf_chase_stages(&camp)) return 0;
@@ -838,6 +849,7 @@ static void booster(u8 *m, u32 slot, rf_boost *b) {
     s->chase_frames = 0;
     s->cut_owed = 0;
     s->recalled = 0;
+    s->turning = 0;
     s->sent = 0;
     s->apart = 0;
     s->called = 0;

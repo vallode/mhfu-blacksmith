@@ -1678,6 +1678,73 @@ test("an elite another console runs has its flight left alone", () => {
   }
 });
 
+/** An elite in the air with its hunter in area 4, run by this console or not. */
+function flyer(runs: number) {
+  const q = quest(100);
+  const m = q.monster(0);
+  q.frame();
+  q.cpu.setU16(HUNTER + 0x29a, 4);
+  q.cpu.setU16(m + 0x29a, 4);
+  q.cpu.setU8(m + 0x503, 1);
+  q.cpu.setU8(m + 0x280, 2);
+  q.cpu.setU8(m + 0x6db, runs);
+  /** It's told to fly to area 3: where it's bound a frame later, and the goal. */
+  const leaves = () => {
+    q.cpu.setU16(m + 0x506, 3);
+    for (const at of [0x504, 0x508, 0x2e0, 0x540]) q.cpu.setU16(m + at, 3);
+    q.frame();
+    return [q.cpu.u16(m + 0x2e0), q.cpu.u16(m + 0x540)];
+  };
+  const comesIn = () => {
+    q.cpu.setU16(m + 0x506, 2);
+    q.frame();
+  };
+  const hunterTo = (area: number) => {
+    q.cpu.setU16(HUNTER + 0x29a, area);
+    q.frame();
+  };
+  return { q, m, leaves, comesIn, hunterTo };
+}
+
+test("another console's elite is given the hunter's area to fly to, on one flight a meeting", () => {
+  const { leaves, comesIn, hunterTo } = flyer(0);
+  comesIn(); // in the fight first, as well as on its way out as they meet
+  assert.deepEqual(leaves(), [4, 0xffff]);
+  assert.deepEqual(leaves(), [4, 0xffff], "told of its old route again");
+  comesIn();
+  assert.deepEqual(leaves(), [3, 3], "let go");
+  hunterTo(3);
+  hunterTo(4);
+  assert.deepEqual(leaves(), [4, 0xffff], "another meeting");
+});
+
+test("an elite that comes in with its hunter lost has used the meeting's flight back", () => {
+  const { q, m, leaves, comesIn } = flyer(1);
+  assert.deepEqual(leaves(), [4, 4]);
+  q.cpu.setU8(m + 0x503, 0);
+  comesIn();
+  q.cpu.setU8(m + 0x503, 1);
+  assert.deepEqual(leaves(), [3, 3]);
+});
+
+test("an elite handed over as it's turned back is turned by the new console, and let go after", () => {
+  const { q, m, leaves, comesIn } = flyer(0);
+  leaves();
+  q.cpu.setU8(m + 0x6db, 1);
+  q.cpu.setU16(m + 0x550, 0);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x540), 4, "marked as turned");
+  assert.ok(q.cpu.u16(m + 0x550) > 0, "its time here held");
+  comesIn();
+  assert.deepEqual(leaves(), [3, 3]);
+  // And the other way.
+  const other = flyer(1);
+  assert.deepEqual(other.leaves(), [4, 4]);
+  other.q.cpu.setU8(other.m + 0x6db, 0);
+  other.comesIn();
+  assert.deepEqual(other.leaves(), [3, 3]);
+});
+
 test("an elite a Dung Bomb drives out isn't turned back", () => {
   for (const mode of [3, 9]) {
     const q = quest(100);

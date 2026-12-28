@@ -53,6 +53,12 @@ static inline int rf_chase_driven(const u8 *m) {
  * turned yet: ask again the next frame.
  */
 int rf_chase_recall(u8 *m, u16 area);
+/*
+ * For one that's chasing, each frame, wherever it is: a move in the air that
+ * finds no place to fly to in its area goes on to the last one there, as on
+ * every other console.
+ */
+void rf_chase_aim(u8 *m);
 /* `m`, on its way by op 06, sent to `goal` instead. */
 void rf_chase_route(u8 *m, u16 goal);
 static inline int rf_chase_turned(const u8 *m) {

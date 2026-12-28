@@ -19,6 +19,9 @@ extern const u8 rf_em_chunks[]; /* game_task's per-species table */
  * feature speeds monsters up.
  */
 extern const u8 rf_motion_tails[] __attribute__((weak));
+/* The party (src/patches/monster-hp.ts), 0 where it isn't found: unit(players, place), a place's hunter or 0. */
+extern u8 *const rf_party_players[] __attribute__((weak));
+extern const u8 rf_party_unit[] __attribute__((weak));
 
 /* Three copies of its position (f32 x, y, z), moved together. */
 #define LAST_POSITION 0x210
@@ -281,13 +284,36 @@ static void frame(u8 *hud) {
   }
 }
 
+/* The first of the party in `area`, the same one on every console; `own` where the party isn't known. */
+static const u8 *first_in(u16 area, const u8 *own) {
+  if (!rf_party_players || !rf_party_unit) return own;
+  u8 *players = *rf_party_players;
+  if (!rf_in_ram_words(players)) return own;
+  for (u32 k = 0; k < MAX_HUNTERS; k++) {
+    const u8 *h = (const u8 *)rf_call8(rf_party_unit, (u32)players, k, 0, 0, 0, 0, 0, 0);
+    if (rf_in_ram_words(h) && (h[UNIT_FLAGS] & 1) && *(const u16 *)(h + UNIT_AREA) == area) return h;
+  }
+  return own;
+}
+
 void rf_monster_to_floor(u8 *m, const u8 *hunter) {
   const u16 floor = *(const u16 *)(m + FLOOR);
   if (m[MONSTER_POSTURE] != POSTURE_AIR || (floor && !(floor & NO_FLOOR))) return;
   const u16 area = *(const u16 *)(m + UNIT_AREA);
-  /* Not on its way out of the area, nor flying out to turn. */
-  if (rf_chase_turning(m)) return;
-  if (area != *(const u16 *)(hunter + UNIT_AREA) || area != *(const u16 *)(m + MONSTER_DEST_AREA)) return;
+  /*
+   * Not while it flies by its route: on its way out of the area, or out to
+   * turn. One that takes to the fight instead is slid, though it keeps the
+   * goal of a turn (rf_chase_turning): it circled far off the map. One that
+   * has come in by its route is in another mode from its first frame here.
+   */
+  const u16 mode = *(const u16 *)(m + MONSTER_ROUTE_MODE);
+  if (mode == MODE_AREA || mode == MODE_MOVE) return;
+  /*
+   * Whatever area it was last bound for, which another console's copy may not
+   * have been told.
+   */
+  if (area != *(const u16 *)(hunter + UNIT_AREA)) return;
+  hunter = first_in(area, hunter);
   const float *at = (const float *)(m + UNIT_POSITION), *to = (const float *)(hunter + UNIT_POSITION);
   const float x = to[0] - at[0], z = to[2] - at[2];
   const float ax = x < 0 ? -x : x, az = z < 0 ? -z : z;
