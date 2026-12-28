@@ -251,6 +251,32 @@ export function findSoundTable(eboot: Buffer, segment: Segment): number | string
   return hiLo(word(4), word(5));
 }
 
+/**
+ * Where a quest's start gives it its seed (EU 0x0886993C): online, the 15
+ * bytes everyone on the quest was sent (EU 0x08A62C8C), else its own rolls.
+ * `lui; lw` the network state, `lui; addu; lw` its online word, `andi 1; sltu;
+ * bnezl; lui $a2`, the offline loop, then `addiu $a2` and the copy.
+ */
+const SEED_SIGNATURE = [
+  0x3c020000, 0x8c430000, 0x3c020000, 0x00621021, 0x8c420000, 0x30420001, 0x0002102b, 0x54400000,
+  0x3c060000, 0x00008021, 0x3c020000, 0x8c440000, 0x0c000000, 0x00002821, 0x02301821, 0xa0620000,
+  0x26100001, 0x2a02000f, 0x14400000, 0x00000000, 0x10000000, 0x00000000, 0x00002821, 0x24c60000,
+  0x90c30000, 0x02252021, 0x24a50005, 0xa0830000,
+];
+
+/** The seed everyone on an online quest shares, and how to tell it's online; or why they can't be found. */
+export function findPartySeed(eboot: Buffer, segment: Segment): Record<string, number> | string {
+  const [at] = findUnique(eboot, segment, [SEED_SIGNATURE.map(maskImmediates)], maskImmediates);
+  if (at == null) return "this EBOOT's quest seed doesn't match";
+  const word = (k: number) => eboot.readUInt32LE(segment.offset + (at - segment.vaddr) + k * 4);
+  return {
+    rf_endless_net: hiLo(word(0), word(1)),
+    // An offset, not an address: the blob reads it as a number.
+    rf_endless_net_online: hiLo(word(2), word(4)),
+    rf_endless_net_seed: hiLo(word(8), word(23)),
+  };
+}
+
 export interface Species {
   em: number;
   level: number;
@@ -880,6 +906,8 @@ export function prepareEndless(
   if (typeof combine === "string") return combine;
   const sound = findSoundTable(eboot, segment);
   if (typeof sound === "string") return sound;
+  const seed = findPartySeed(eboot, segment);
+  if (typeof seed === "string") return seed;
   const grid = prepareEndlessGrid(eboot, segment);
   if (typeof grid === "string") return grid;
   // The card's label, rows and art are the look of it: the quest goes in without them.
@@ -977,6 +1005,7 @@ export function prepareEndless(
     ],
     externs: {
       ...grid.externs,
+      ...seed,
       ...(typeof label === "string" || !quests ? {} : { rf_endless_card_record: label.record }),
       ...(typeof border === "string" || !quests ? {} : border.externs),
       rf_sound: menuSound.rf_sound!,

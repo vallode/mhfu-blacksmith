@@ -21,6 +21,7 @@ import type { Party } from "./party.js";
 import { crowd, rejoin, slowJoin } from "./crowd.js";
 import { hallQuests } from "./hall-quests.js";
 import { questBoard } from "./quest-board.js";
+import { endless } from "./endless.js";
 import { joinRace } from "./races.js";
 
 /** With `among`, only those are to be in the hall, and in each other's games. */
@@ -1159,5 +1160,6 @@ export const TESTS = [
   newGestures,
   unknownGesture,
   awayHunters,
+  endless,
   villageDyes,
 ];
