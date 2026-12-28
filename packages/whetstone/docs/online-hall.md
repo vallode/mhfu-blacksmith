@@ -185,8 +185,8 @@ show after "On a quest: ", as does everyone out with an older server.
 `online.marks` (on, with `online.play`; `src/patches/hunter-marks.ts`,
 `blob/hunter-marks.c`): a hunter whose Discord account has earned a mark
 shows it on their name tag in the hall, in place of the weapon-class icon,
-and likewise on their name plate on the left in an online quest, unless
-[Signal bars](#signal-bars) are there; a hunter with no mark, or not linked,
+and likewise on their name plate on the left in an online quest while
+[Signal bars](#signal-bars) is switched off; a hunter with no mark, or not linked,
 keeps the icon. Online in Pokke Village, the
 [ghosts'](multiplayer.md#online-play) tags, which have no icon, show it left
 of the name, and the local hunter's own tag shows it in place of its icon. The marks
@@ -267,13 +267,15 @@ the unlinked one's kept its Dual Swords icon.
 `online.signal` (on, with `online.play`; `src/patches/signal-bars.ts`,
 `blob/signal-bars.c`; START → Whetstone → Signal bars, on the Online tab,
 switches it, and the save keeps that: the option only picks how a disc
-starts; off, the disc stops timing, so the others see its bars dark): in an online quest, three bars in place of the
+starts; off, only this screen's bars go, and the disc keeps timing, so the
+others still see its bars): in an online quest, three bars in place of the
 weapon icon on each hunter's name plate on the left show their connection to
 Whetstone's server: all
 three green under 100 ms there and back, two green under 180, one yellow
 under 300, one red past that, none lit when the disc has had no answer for 5
 seconds. A Comrade, or a hunter whose disc doesn't time it (an older
-Whetstone), keeps the icon, or their [mark](#hunter-marks). The space past
+Whetstone), keeps the icon; no plate shows a [mark](#hunter-marks) while the
+bars are switched on, so a party's plates don't mix the two. The space past
 the plate is the game's own: its icon for a monster after that hunter, and a
 Comrade's state, go there.
 
@@ -294,7 +296,8 @@ Comrade's state, go there.
   call is Hunter marks', and Signal bars' `siteWhenShared` gives its
   `rf_signal_site` the same number. Signal bars' callback comes first
   (`blob/inits.h`) and handles the call where it draws, so the game's icon
-  is skipped and Hunter marks leaves it alone. The plate's hunter is found
+  is skipped, and Hunter marks draws on no plate while `rf_signal_on` says the
+  bars are on. The plate's hunter is found
   from `$s0` as Hunter marks finds it (`blob/who.h`). The bars are 13 × 12 at
   the icon's x and 2 down, on the icon's ring: three bars 3 wide rising to
   the right, each in a dark outline with a lighter top row, lit ones in the
