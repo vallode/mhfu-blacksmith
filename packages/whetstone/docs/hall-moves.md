@@ -53,9 +53,9 @@ from start to stop:
 | Hunters                      | Start | Following | Stop |
 | ---------------------------- | ----- | --------- | ---- |
 | One server, the game's own   | 421   | 725       | 954  |
-| One server, this             | 54    | 117       | 83   |
+| One server, this             | 61    | 107       | 95   |
 | 174 ms apart, the game's own | 585   | 835       | 1095 |
-| 174 ms apart, this           | 148   | 188       | 167  |
+| 174 ms apart, this           | 142   | 190       | 176  |
 
 **Traffic:** 15 packets a second for each other hunter while walking and 2 standing, 20 bytes each and
 the relay's 14: what a village hunter sends (`apps/adhoc-server/README.md`, "Traffic").
