@@ -15,6 +15,9 @@ function differ(a: readonly string[], b: readonly string[]): string {
   return at.map((k) => `${PIECES[k]} ${a[k]}, not ${b[k]}`).join("; ");
 }
 
+/** A dye byte: the trim's, then the body's. */
+const hex = (dye: number) => dye.toString(16).padStart(2, "0");
+
 /** One hunter as `there` draws them, against what `owner`'s save says. */
 function drawn(owner: GameView, sight: Sight, there: string, armory: Armory): string[] {
   const wrong: string[] = [];
@@ -32,7 +35,11 @@ function drawn(owner: GameView, sight: Sight, there: string, armory: Armory): st
     });
     const expected = hidden ? null : shown;
     const ids = piecesOf(armory, part, file, owner.sex);
-    if (expected === null ? !ids.length : file === expected) return;
+    if (expected === null ? !ids.length : file === expected) {
+      const [is, dye] = [sight.dyes[FILES.indexOf(part)]!, expected === null ? 0 : owner.dyes[p]!];
+      if (is !== dye) wrong.push(`${whose}: ${part} dyed ${hex(is)}; expected ${hex(dye)}`);
+      return;
+    }
     wrong.push(
       `${whose}: ${part} drawn as ${ids.length ? `armor ${ids.join("/")}` : `file ${file}`}` +
         (expected === null

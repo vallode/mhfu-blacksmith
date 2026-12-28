@@ -85,6 +85,7 @@ menus:
     pnpm --filter whetstone hunt party gestures
     pnpm --filter whetstone hunt party new-gestures
     pnpm --filter whetstone hunt party unknown-gesture
+    pnpm --filter whetstone hunt party village-dyes
     pnpm --filter whetstone hunt party away
     pnpm --filter whetstone hunt party hall-smithy
     pnpm --filter whetstone hunt party crowd --seed 1

@@ -27,9 +27,13 @@
  *   the mesh's scale, the bone's place in the piece's rest pose taken away,
  *   and the joint's pose.
  *
+ * A piece under a dyed look comes with its dye (rf_wardrobe_dress), and the
+ * same piece in another dye is another of the cache's.
+ *
  * rf_ghost_gear is in the town bank (rf.h): nothing here reads it, or the
  * disc, unless rf_town_ready().
  */
+#include "dyes.h"
 #include "ghost-gear.h"
 #include "rf-util.h"
 
@@ -107,7 +111,7 @@ struct entry {
   u16 indices;
   u16 words;
   u16 near; /* the nearest hunter's distance that asked for it lately */
-  u8 state, kind, nbones;
+  u8 state, kind, nbones, dye;
   u32 read; /* the frame it was read */
 };
 static struct entry entries[ENTRIES];
@@ -117,6 +121,7 @@ static u32 retry, idle, now, wait;
 static u32 io_failed; /* a read from the disc failed, not a file the crowd can't draw */
 /* The nearest hunter's first missing piece, and how many frames it has been waiting for it. */
 static u16 starved_file = NO_FILE;
+static u8 starved_dye;
 static u32 starved_for;
 static s32 disc = -1; /* DATA.BIN, open while the cache lives */
 struct rf_gear_stats rf_gear_stats;
@@ -124,7 +129,7 @@ struct rf_gear_stats rf_gear_stats;
 /* Pieces asked for this frame and not in the cache, nearest hunter's first. */
 struct want {
   u16 file, near;
-  u8 kind, who;
+  u8 kind, who, dye;
 };
 static struct want wants[WANTS];
 static u32 nwants;
@@ -452,10 +457,27 @@ static void heap_call(u8 *arg) {
 
 void rf_gear_init(void) { rf_on(RF_HOOK_MENU, heap_call); }
 
-static struct entry *find(u32 file) {
+/* The Wardrobe's (dyes.c); not there without it. */
+__attribute__((weak)) int rf_dye_palette(u32 file, const u8 *pixels, void *palette, int wide, u32 dye);
+
+static struct entry *find(u32 file, u32 dye) {
   for (u32 k = 0; k < ENTRIES; k++) {
-    if (entries[k].state != FREE && entries[k].file == file) return &entries[k];
+    if (entries[k].state != FREE && entries[k].file == file && entries[k].dye == dye) return &entries[k];
   }
+  return 0;
+}
+
+/*
+ * An armor piece in another dye, its own colors if they're here, drawn until the
+ * one asked for is read: the same mesh. It isn't marked as used, so a full
+ * cache can give it up for that one. While there's no room for that, the armor in
+ * a wrong color is still nearer the hunter than the stand-in.
+ */
+static struct entry *in_another_dye(u32 file) {
+  struct entry *found = find(file, 0);
+  if (found) return found->state == LOADED ? found : 0;
+  for (u32 k = 0; k < ENTRIES; k++)
+    if (entries[k].state == LOADED && entries[k].file == file) return &entries[k];
   return 0;
 }
 
@@ -765,6 +787,7 @@ static u32 load(const struct want *w) {
   u8 *raw = arena + arena_top + BONES * BONE_BYTES;
   e->file = w->file;
   e->kind = w->kind;
+  e->dye = w->dye;
   e->near = w->near;
   e->used = e->read = now;
   e->bytes = 0;
@@ -774,6 +797,10 @@ static u32 load(const struct want *w) {
   /* A file the crowd can't draw is kept, as nothing, so it isn't read again. */
   e->state = bytes && make_entry(e, raw, bytes) ? LOADED : BAD;
   if (e->state == BAD) e->bytes = 0;
+  /* An armor piece's picture is always 64x64, of 256 colors. */
+  if (e->state == LOADED && e->dye && rf_dye_palette && e->tex.wide == 6 && e->tex.high == 6 && e->tex.blocks == 32)
+    rf_dye_palette(e->file & FILE_MASK, (const u8 *)e->tex.pixels, (void *)e->tex.clut,
+                   e->tex.clut_format == 3, e->dye);
   arena_top += e->bytes;
   return 1;
 }
@@ -795,10 +822,12 @@ void rf_gear_frame(u32 live, u32 cap) {
   }
   if (wait) wait--;
   /* How long the nearest hunter has waited for the same piece. */
-  if (nwants && wants[0].who == 0 && wants[0].file == starved_file) {
+  if (nwants && wants[0].who == 0 && wants[0].file == starved_file &&
+      wants[0].dye == starved_dye) {
     if (starved_for < STARVE) starved_for++;
   } else {
     starved_file = nwants && wants[0].who == 0 ? wants[0].file : NO_FILE;
+    starved_dye = wants[0].dye;
     starved_for = 0;
   }
   if (nwants && !wait) {
@@ -827,9 +856,9 @@ void rf_gear_begin(u32 frame) {
   nwants = nhunters = 0;
 }
 
-/* The entry of `file`, for a hunter `near` away: 0 when it isn't in the cache, and then it's asked for. */
-static struct entry *need(u32 file, u32 kind, u32 near) {
-  struct entry *e = find(file);
+/* The entry of `file` in `dye`, for a hunter `near` away: 0 when it isn't in the cache, and then it's asked for. */
+static struct entry *need(u32 file, u32 kind, u32 near, u32 dye) {
+  struct entry *e = find(file, dye);
   if (e) {
     if (e->used != now || near < e->near) e->near = (u16)near;
     e->used = now;
@@ -846,13 +875,14 @@ static struct entry *need(u32 file, u32 kind, u32 near) {
    * for gets one want of its own, as its set may fit where the nearer's doesn't.
    */
   u32 k = 0;
-  while (k < nwants && wants[k].file != file) k++;
+  while (k < nwants && (wants[k].file != file || wants[k].dye != dye)) k++;
   if (k < nwants && hunters[nhunters].asked) return 0;
   if (nwants < WANTS) {
     hunters[nhunters].asked = 1;
     wants[nwants].file = (u16)file;
     wants[nwants].kind = (u8)kind;
     wants[nwants].near = (u16)near;
+    wants[nwants].dye = (u8)dye;
     wants[nwants].who = (u8)nhunters;
     nwants++;
   }
@@ -870,6 +900,7 @@ u32 rf_gear_resolve(const u8 *gear, u32 sex, u32 apart, struct rf_gear_set *set)
   for (u32 k = 0; k < 4; k++) files[k] = look[3 + k];
   files[KIND_HELMET] = look[0];
   files[KIND_FACE] = look[1];
+  u8 dyes[ARMOR_KINDS + 1] = {0};
   u32 mask = 0;
   for (u32 s = 1; s <= ARMOR_KINDS; s++) {
     const u8 *slot = gear + s * EQUIPMENT_BYTES;
@@ -880,6 +911,7 @@ u32 rf_gear_resolve(const u8 *gear, u32 sex, u32 apart, struct rf_gear_set *set)
     const u32 file = half(rf_ghost_gear + word(table + 4) + id * 4 + (sex ? 2 : 0));
     if (file == NO_FILE) continue;
     files[kind] = (u16)file;
+    if (rf_dye_palette && slot[DYE_SLOT + 1] == DYED) dyes[kind] = (u8)dye_known(slot[DYE_SLOT]);
     if (kind == KIND_HELMET) mask = rf_ghost_gear[word(rf_ghost_gear + MASKS_AT) + id] >> (sex ? 4 : 0) & 0xf;
   }
   if (mask & MASK_ALL) files[KIND_FACE] = NO_FILE;
@@ -890,12 +922,13 @@ u32 rf_gear_resolve(const u8 *gear, u32 sex, u32 apart, struct rf_gear_set *set)
   set->indices = 0;
   set->words = 0;
   set->skin = 0xff;
-  const struct entry *skin = need(look[2], KIND_SKIN, near);
+  const struct entry *skin = need(look[2], KIND_SKIN, near, 0);
   if (!skin) missing++;
   else set->skin = skin->state == LOADED ? (u8)(skin - entries) : 0xff;
   for (u32 kind = 0; kind <= KIND_FACE; kind++) {
     if (files[kind] == NO_FILE) continue;
-    const struct entry *e = need(files[kind], kind, near);
+    const struct entry *e = need(files[kind], kind, near, dyes[kind]);
+    if (!e) e = in_another_dye(files[kind]);
     if (!e) {
       missing++;
       continue;
@@ -913,7 +946,7 @@ u32 rf_gear_resolve(const u8 *gear, u32 sex, u32 apart, struct rf_gear_set *set)
     const u32 id = half(gear + 2);
     const u8 *row = rf_ghost_gear + word(table + 4) + id * 4;
     if (id < word(table) && half(row) != NO_FILE && row[2] < CLASSES) {
-      const struct entry *e = need(half(row), KIND_WEAPON + row[2], near);
+      const struct entry *e = need(half(row), KIND_WEAPON + row[2], near, 0);
       if (!e) missing++;
       else if (e->state == LOADED) {
         set->piece[set->n++] = (u8)(e - entries);

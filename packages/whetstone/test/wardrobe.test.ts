@@ -5,6 +5,7 @@ import { loadGame } from "../src/game/load.js";
 import { HOOK, MENU, MENU_ENTRIES, type MenuSites } from "../src/patches/game-hooks.js";
 import { prepareItemSets } from "../src/patches/item-sets.js";
 import { swapConfirmObjects } from "../src/patches/swap-confirm.js";
+import { dyeData } from "../src/patches/dyes.js";
 import { findWardrobeLook, wardrobeNetExterns, wardrobeObjects } from "../src/patches/wardrobe.js";
 import { netExterns } from "../src/patches/village-ghosts.js";
 import { BUTTON, HUD, SAVE, NET_EXTERNS_AT, SHARED_PORT, bootBlob } from "./game.js";
@@ -77,6 +78,9 @@ const EXTERNS = {
   rf_box: 0x0882f580,
   rf_printer: 0x08a631a8,
   rf_print: 0x088920a8,
+  rf_fill: 0x0882dce0,
+  rf_dye_pieces: 0x08a62c5c,
+  sceKernelDcacheWritebackAll: 0x08800100,
   rf_keyboard: 0x08868c04,
   rf_keyboard_object: 0x08a62c60,
   rf_keyboard_busy: 0x74,
@@ -149,7 +153,7 @@ function wardrobeBox(
   const g = bootBlob({
     objects: o.swapped ? [...wardrobeObjects(), ...swapConfirmObjects()] : wardrobeObjects(),
     externs: o.swapped ? { ...externs, ...SWAPPED.externs } : externs,
-    data: o.swapped ? SWAPPED.data : undefined,
+    data: { ...dyeData("eu"), ...(o.swapped ? SWAPPED.data : {}) },
     hooks: { menus: SITES, calls: CALLS, originals: [{ hook: HOOK.pad, target: PAD_READ }] },
     stubs: [PAD_READ],
   });
@@ -231,6 +235,7 @@ function wardrobeBox(
   };
   const keyboards: string[] = [];
   let keyboardOut = 0;
+  cpu.native.set(EXTERNS.rf_fill, () => 0);
   cpu.native.set(EXTERNS.rf_keyboard, () => {
     keyboardOut = cpu.reg[8]! >>> 0;
     keyboards.push(ucs2(arg(2)));
@@ -566,7 +571,7 @@ test("on a disc whose confirm is ○, the help's icons swap", () => {
   const b = wardrobeBox({ externs: { rf_box_confirm: 0x2000, rf_box_back: 0x4000 } });
   b.open();
   b.frame();
-  assert.ok(b.drawn.includes("~B00Wear  ~B02Register\n~B03Delete  ~B07Name"));
+  assert.ok(b.drawn.includes("~B00Wear  ~B02Register\n~B03Delete  ~B07Name\n~B05Dyes"));
 });
 
 test("the save's getters see the look worn, in a shadow of the character; a piece that doesn't fit stays", () => {
@@ -954,6 +959,7 @@ const FOUND: Partial<Record<Region, Record<string, number>>> = {
     rf_wardrobe_model_type: 0x08978488,
     rf_wardrobe_change_test: 0x09a7e52c,
     rf_wardrobe_change_load: 0x09a7e580,
+    rf_dye_pieces: 0x08a62c5c,
   },
 };
 const HOOKED: Partial<Record<Region, number[]>> = {
@@ -1024,6 +1030,130 @@ test(
   },
 );
 
+/* --- Dyes (blob/dyes.c puts them on: test/dyes.test.ts). --- */
+
+/** Every look's dyes, a part each, in `struct rf_save_more` (blob/rf.h). */
+const SAVED_DYES = SAVE + RF.RF_SAVE_DATA! - 2 * RF.RF_SAVE_DATA_BYTES! + 2680;
+const dyesOf = (b: ReturnType<typeof wardrobeBox>, k: number) => [
+  ...b.cpu.bytes(SAVED_DYES + k * 5, 5),
+];
+
+test("R opens the highlighted look's dyes and wears it; × and □ step a side's dye, on every piece from the first row", () => {
+  const b = wardrobeBox();
+  b.setLook(0, NARGA);
+  b.open();
+  b.frame(B.r);
+  assert.equal(b.worn(), 1);
+  assert.equal(b.reloads.length, 1);
+  assert.ok(
+    b.drawn.some((s) =>
+      s.startsWith("~C05Look 1~C00: >Everything, Head, Chest, Arms, Waist, Legs"),
+    ),
+  );
+  assert.ok(b.drawn.includes("Original"));
+  b.frame(B.confirm);
+  assert.deepEqual(dyesOf(b, 0), [1, 1, 1, 1, 1], "the body, Red");
+  assert.ok(b.drawn.includes("Red"));
+  b.frame(B.right);
+  b.frame(B.square);
+  assert.deepEqual(dyesOf(b, 0), [0xa1, 0xa1, 0xa1, 0xa1, 0xa1], "the trim, Black: the last");
+  b.frame(B.down); // the head, the second of a look's parts
+  b.frame(B.confirm);
+  assert.deepEqual(dyesOf(b, 0), [0xa1, 0x01, 0xa1, 0xa1, 0xa1], "past Black, Original again");
+  b.frame(B.up);
+  assert.ok(b.drawn.includes("Mixed"));
+  b.frame(B.triangle);
+  assert.deepEqual(dyesOf(b, 0), [1, 1, 1, 1, 1]);
+  b.frame(B.back);
+  assert.ok(
+    b.drawn.some((s) => s.includes("Wardrobe 1/4")),
+    "back at the looks",
+  );
+  assert.equal(b.worn(), 1, "still worn");
+});
+
+test("R on an empty look does nothing; one already worn stays on", () => {
+  const b = wardrobeBox();
+  b.setLook(0, NARGA);
+  b.open();
+  b.frame(B.confirm);
+  b.frame(B.r);
+  assert.equal(b.worn(), 1);
+  assert.equal(b.reloads.length, 1);
+  b.frame(B.back);
+  b.frame(B.down);
+  b.frame(B.r);
+  assert.ok(b.drawn.some((s) => s.includes("Wardrobe 1/4")));
+  assert.equal(b.worn(), 1);
+});
+
+test("a look's dyes go when it's deleted or registered over", () => {
+  const b = wardrobeBox();
+  b.wear(NARGA);
+  b.setLook(0, NARGA);
+  b.open();
+  b.frame(B.r);
+  b.frame(B.confirm);
+  b.frame(B.back);
+  b.frame(B.triangle);
+  b.frame(B.confirm);
+  assert.deepEqual(dyesOf(b, 0), [0, 0, 0, 0, 0]);
+  b.frame(B.r);
+  b.frame(B.confirm);
+  b.frame(B.back);
+  b.frame(B.square);
+  b.frame(B.confirm);
+  assert.deepEqual(dyesOf(b, 0), [0, 0, 0, 0, 0]);
+});
+
+test("the village's ghosts are sent each piece's dye in its first decoration, and none without dyes", () => {
+  const b = wardrobeBox();
+  b.wear(NARGA);
+  b.setLook(0, NARGA);
+  b.cpu.setU8(saved("wardrobe_worn"), 1);
+  const gear = 0x09b60000;
+  const slot = (p: number) => gear + RECORD_ID[p]! - 2 - 0x30;
+  const dress = () => {
+    b.cpu.write(gear, Buffer.alloc(72, 0x11));
+    b.cpu.call(b.g.symbol("rf_wardrobe_dress"), [gear, 1]);
+  };
+  dress();
+  assert.equal(b.cpu.u16(slot(1) + 4), 0x1111, "as it was");
+  b.cpu.setU8(SAVED_DYES + 1, 0x26);
+  b.cpu.setU8(SAVED_DYES + 2, 0xff); // no such dye
+  const pads = (n: number) => {
+    for (let k = 0; k < n; k++) b.pad();
+  };
+  pads(1); // the look's first frame: told as it is
+  dress();
+  assert.equal(b.cpu.u16(slot(1) + 4), 0xde26);
+  assert.equal(b.cpu.u16(slot(2) + 4), 0x1111);
+  // Stepping through dyes: told only the one stopped at.
+  for (const dye of [0x27, 0x28, 0x29]) {
+    b.cpu.setU8(SAVED_DYES + 1, dye);
+    pads(20);
+    dress();
+    assert.equal(b.cpu.u16(slot(1) + 4), 0xde26);
+  }
+  pads(30);
+  dress();
+  assert.equal(b.cpu.u16(slot(1) + 4), 0xde29);
+  // Other armor registered over it: told undyed with the armor, not 45 frames later.
+  b.open();
+  b.frame();
+  b.frame(B.triangle);
+  b.frame(B.confirm);
+  pads(1);
+  dress();
+  assert.equal(b.cpu.u16(slot(1) + 4), 0x1111);
+  // Another look's dyes are told with it.
+  b.setLook(1, NARGA);
+  b.cpu.setU8(SAVED_DYES + 5 + 1, 0x01);
+  b.cpu.setU8(saved("wardrobe_worn"), 2);
+  dress();
+  assert.equal(b.cpu.u16(slot(1) + 4), 0xde01);
+});
+
 /* --- Looks said during a session (blob/wardrobe.c, "Changes during a session"). --- */
 
 const STATE = 0x09a30000; /* the network state; its online word at +rf_net_online */
@@ -1034,6 +1164,7 @@ const UNIT = (n: number) => 0x09b70000 + n * 0x1000;
 const OWN_ID = [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88];
 const THEIR_ID = [1, 2, 3, 4, 5, 6, 7, 8];
 const MAGIC = 0x31445257; // 'WRD1'
+const DYES_MAGIC = 0x32445257; // 'WRD2'
 const SOCKET = 7;
 
 /** A look said on the wire: 'WRD1', the hunter ID, the 6 spare bytes, its weapon (u16). */
@@ -1083,13 +1214,13 @@ function netBox(o: { online?: boolean; open?: number[] } = {}) {
   const deleted: number[] = [];
   cpu.native.set(NET_EXTERNS.rf_net_pdp_delete, () => (deleted.push(arg(0)), 0));
   const sent: { to: string; port: number; data: Buffer }[] = [];
+  /** The dyes' packets, which go with each look worn. */
+  const saidDyes: typeof sent = [];
   cpu.native.set(NET_EXTERNS.rf_net_pdp_send, () => {
     assert.equal(arg(0), SOCKET);
-    sent.push({
-      to: cpu.bytes(arg(1), 6).toString("hex"),
-      port: arg(2),
-      data: cpu.bytes(arg(3), cpu.reg[8]! >>> 0),
-    });
+    const data = cpu.bytes(arg(3), cpu.reg[8]! >>> 0);
+    const packet = { to: cpu.bytes(arg(1), 6).toString("hex"), port: arg(2), data };
+    (data.readUInt32LE(0) === DYES_MAGIC ? saidDyes : sent).push(packet);
     return 0;
   });
   const inbox: (Buffer | number)[] = [];
@@ -1116,7 +1247,19 @@ function netBox(o: { online?: boolean; open?: number[] } = {}) {
     player: cpu.u32(QUEUE + 4),
     record: cpu.bytes(QUEUE + 8, 0x7c),
   });
-  return { ...b, setOnline, setLink, created, deleted, sent, inbox, frames, shown, queue };
+  return {
+    ...b,
+    setOnline,
+    setLink,
+    created,
+    deleted,
+    sent,
+    saidDyes,
+    inbox,
+    frames,
+    shown,
+    queue,
+  };
 }
 
 test("online, the shared socket opens at once, tried again every second until it does", () => {
@@ -1216,6 +1359,104 @@ test("a local hunter without a hunter ID says nothing, but still hears", () => {
   n.frames(30);
   assert.equal(n.sent.length, 0);
   assert.equal(n.queue().type, 1, "heard");
+});
+
+test("the look's dyes go in a packet of their own, and a change of them alone is said at once", () => {
+  const n = netBox();
+  n.frames(1);
+  assert.equal(n.saidDyes.length, 0, "no look worn: no dyes");
+  n.setLook(0, NARGA);
+  n.cpu.setU8(saved("wardrobe_worn"), 1);
+  n.frames(1);
+  const at = SAVED_DYES;
+  n.cpu.setU8(at, 0x26);
+  n.cpu.setU8(at + 4, 0x90);
+  n.frames(1);
+  assert.equal(n.saidDyes.length, 2);
+  const { data, port } = n.saidDyes[1]!;
+  assert.equal(port, SHARED_PORT);
+  assert.deepEqual([...data], [...Buffer.from("WRD2"), ...OWN_ID, 0x26, 0, 0, 0, 0x90, 0, 0, 0]);
+  n.frames(1);
+  assert.equal(n.saidDyes.length, 2, "the same: not said again yet");
+});
+
+test("another hunter's dyes heard are kept with their look, with nobody respawned, until their slot is another's", () => {
+  const n = netBox();
+  const said = (dyes: readonly number[], id = THEIR_ID) =>
+    Buffer.concat([Buffer.from("WRD2"), Buffer.from([...id, ...dyes, 0, 0, 0])]);
+  /** What dyes.c is told of player 2's part: the dye, the sex and the model. */
+  const dyed = (p: number) => {
+    const out = 0x09b61000;
+    const yes = n.cpu.call(n.g.symbol("rf_wardrobe_dyed"), [2, p, out]);
+    return yes ? [0, 4, 8].map((o) => n.cpu.u32(out + o)) : null;
+  };
+  n.inbox.push(said([1, 2, 3, 4, 5]));
+  n.frames(1);
+  assert.equal(dyed(0), null, "no look heard yet");
+  n.inbox.push(packet(THEIR_ID, NARGA), said([1, 2, 3, 4, 0xfb]));
+  n.frames(1);
+  const respawns = n.queue().type;
+  assert.deepEqual(dyed(0), [1, 1, 0x191]);
+  assert.deepEqual(dyed(4), null, "0xfb: dyes this disc doesn't have");
+  n.cpu.setU32(QUEUE, 0);
+  n.inbox.push(said([0, 0x20, 0, 0, 0]));
+  n.frames(1);
+  assert.deepEqual(dyed(1), [0x20, 1, 0x151]);
+  assert.equal(dyed(0), null);
+  assert.equal(n.queue().type, 0, "nobody respawned for a dye");
+  assert.notEqual(respawns, 0, "as they were for the look");
+  // Another look, whose dyes were lost on the way: not in the last one's.
+  n.inbox.push(packet(THEIR_ID, [0, 252, 32, 20, 54]));
+  n.frames(1);
+  assert.equal(dyed(1), null, "its own dyes aren't known yet");
+  n.inbox.push(said([0, 0x20, 0, 0, 0]), packet(THEIR_ID, [0, 252, 32, 20, 54], MAGIC, 0x5001));
+  n.frames(1);
+  assert.equal(dyed(1)?.[0], 0x20, "another weapon under the look keeps its dyes");
+  n.inbox.push(packet(THEIR_ID, null));
+  n.frames(1);
+  assert.equal(dyed(1), null, "their real armor isn't dyed");
+});
+
+test("another hunter's dyes stay on while the socket is closed between a hall and its quest", () => {
+  const n = netBox();
+  const member = NET + 0x89c + 0xc8;
+  n.cpu.setU8(member + 5, 0x42);
+  THEIR_ID.forEach((v, k) => n.cpu.setU8(member + 0x10 + 0x81 + k, v));
+  const [low, high] = spares(NARGA);
+  low!.forEach((v, k) => n.cpu.setU8(member + 0x10 + 0x29 + k, v));
+  high!.forEach((v, k) => n.cpu.setU8(member + 0x10 + 0x89 + k, v));
+  const dye = () => {
+    const out = 0x09b61000;
+    return n.cpu.call(n.g.symbol("rf_wardrobe_dyed"), [2, 1, out]) ? n.cpu.u32(out) : 0;
+  };
+  const dyes = Buffer.from([...Buffer.from("WRD2"), ...THEIR_ID, 0, 0x26, 0, 0, 0, 0, 0, 0]);
+  n.frames(30);
+  n.inbox.push(packet(THEIR_ID, NARGA), dyes);
+  n.frames(1);
+  assert.equal(dye(), 0x26);
+  n.setLink(2, 4);
+  n.frames(1);
+  assert.deepEqual(n.deleted, [SOCKET]);
+  assert.equal(dye(), 0x26, "closed");
+  // Their game's list still has the look they joined in, not the one they changed to and dyed.
+  const join = (look: readonly number[]) => {
+    const [low, high] = spares(look);
+    low!.forEach((v, k) => n.cpu.setU8(member + 0x10 + 0x29 + k, v));
+    high!.forEach((v, k) => n.cpu.setU8(member + 0x10 + 0x89 + k, v));
+  };
+  join(MIXED);
+  assert.equal(dye(), 0, "no other look is drawn in them");
+  n.setLink(1, 4);
+  n.frames(30);
+  // Hunters never met, heard first: they take the slots nobody was in.
+  for (let k = 0; k < 7; k++) n.inbox.push(packet([0x40 + k, 0, 0, 0, 0, 0, 0, 1], MIXED));
+  n.frames(1);
+  n.inbox.push(packet(THEIR_ID, NARGA));
+  n.frames(1);
+  assert.equal(dye(), 0x26, "the same look said again, its dyes still to come");
+  n.inbox.push(packet(THEIR_ID, MIXED));
+  n.frames(1);
+  assert.equal(dye(), 0, "another look");
 });
 
 test("a look heard has the hall respawn that hunter, with their whole record, and draws them in it", () => {

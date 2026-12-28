@@ -139,6 +139,12 @@ const BOX: Row[] = [
   ["box-sort", "box-change-equipment", "select:1.5"],
   ["box-item-sets", "box", "down*6 cross:1"],
   ["box-layered-armor", "box", "down*7 cross:1.5"],
+  // A Tigrex look, dyed blue with yellow trim, the hunter turned to face the camera.
+  [
+    "box-layered-armor-dyes",
+    "box-layered-armor",
+    "save:3064=0d011d010f010a010801 rtrigger:4 rtrigger*3:0.4 save:-5752=3636363636 wait:0.5",
+  ],
 ];
 
 const HOUSE: Row[] = [

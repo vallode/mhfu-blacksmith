@@ -962,7 +962,7 @@ const OPTIONS = [
     key: "box.wardrobe",
     section: "Item Box",
     label: "Wardrobe",
-    help: "The Item Box gets a Wardrobe row: 32 looks of layered armor. Register the armor you wear and the weapon you hold as a look and name it, then wear it whenever you like: your hunter is drawn in the look while your real equipment stays on, with its defense, attack and skills. The look's weapon shows over a weapon of the same type. Other hunters see your look when you join their Gathering Hall.",
+    help: "The Item Box gets a Wardrobe row: 32 looks of layered armor. Register the armor you wear and the weapon you hold as a look and name it, then wear it whenever you like: your hunter is drawn in the look while your real equipment stays on, with its defense, attack and skills. The look's weapon shows over a weapon of the same type. R dyes a look: ten colors for the body and the trim of each piece. Other hunters see your look when you join their Gathering Hall.",
     type: { kind: "boolean" },
     default: true,
   },

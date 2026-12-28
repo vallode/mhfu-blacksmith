@@ -289,6 +289,9 @@ importers:
       blacksmith:
         specifier: workspace:*
         version: link:../../apps/blacksmith
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
       game-data:
         specifier: workspace:*
         version: link:../game-data
