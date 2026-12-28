@@ -1996,7 +1996,7 @@ ul.answer {
   border-left: 3px solid var(--kind);
   background: rgb(0 0 0 / 0.4);
   font-size: var(--text-fine);
-  line-height: 1.6;
+  line-height: 2.2rem;
   color: var(--kind);
 }
 
@@ -2028,7 +2028,7 @@ ul.answer {
 .release-intro {
   margin: 1.4rem 0.8rem 0;
   font-size: var(--text-small);
-  line-height: 1.6;
+  line-height: 2.6rem;
   color: rgb(255 255 255 / 0.85);
 
   & + .release-intro {
@@ -2076,18 +2076,20 @@ ul.answer {
   list-style: none;
 }
 
-/* Each note after a small box in its kind's colour, as an option's points. */
+/* Each note after a small box in its kind's colour, as an option's points.
+   Line heights here, and above it in a release, are whole pixels: on a
+   fraction, the text and its box round apart, differently on each line. */
 .release-note {
   position: relative;
   padding-left: 2.2rem;
   font-size: var(--text-small);
-  line-height: 1.6;
+  line-height: 2.6rem;
   color: rgb(255 255 255 / 0.85);
 
   &::before {
     content: "";
     position: absolute;
-    top: 0.55em;
+    top: 0.9rem;
     left: 0.2rem;
     width: 0.8rem;
     height: 0.8rem;
