@@ -157,6 +157,7 @@ import {
   type RosterParty,
   hallGroup,
   hallOf,
+  isHallMove,
   isTraining,
   nameText,
   nicknameName,
@@ -1848,6 +1849,8 @@ export class Hub {
         const hall = (owner ?? this.users.get(conn.mac!))?.group?.hall ?? -1;
         if (hall >= 0 && gamePort(dport, this.offsets.get(conn.macNum) ?? 0) === HALL_PORT)
           continue;
+        // Its copy of what a hunter broadcasts to the hall; the link packets' count isn't for it.
+        if (isHallMove(payload)) continue;
         if (isPact(payload)) this.onQuest(conn, payload);
         // A ping is of this server; the rest is the home's.
         if (isPing(payload)) this.ping(conn, dport, payload);

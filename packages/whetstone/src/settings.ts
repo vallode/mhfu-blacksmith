@@ -1279,6 +1279,14 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "online.hallMoves",
+    section: "Online",
+    label: "Hall hunters on time",
+    help: "In the Online Gathering Hall, other hunters are seen starting, walking and stopping about when they do, not two thirds of a second later. A hunter on an older Whetstone still shows late. Only with Online on.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "quests.downloads",
     section: "Challenge quests",
     label: "Download quests",

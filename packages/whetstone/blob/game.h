@@ -147,6 +147,7 @@
 #define UNIT_X 0x200             /* f32 */
 #define UNIT_Y 0x204             /* f32 */
 #define UNIT_Z 0x208             /* f32 */
+#define UNIT_TARGET 0x650        /* f32 x, y, z: where another player's hunter, or a ghost, is to go */
 #define UNIT_FACING 0x1f4        /* u32: 0x10000 a turn, 0 along +z, 0x4000 +x; its low half is the angle */
 #define HUNTER_HEADING 0x320     /* u16, a hunter's: the way the stick sends them, which UNIT_FACING turns to */
 #define UNIT_SLOT 0x1e4          /* u8: its slot */
