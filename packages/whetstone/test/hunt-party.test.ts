@@ -24,12 +24,12 @@ const armory: Armory = {
     6: [10, 10, 10].map((type, id) => ({ type, model: id + 5 })),
   },
 };
-const MEN = [1715, 2059, 2400, 2742, 3080]; // PARTS' order
+const MEN = [1735, 2079, 2420, 2762, 3100]; // PARTS' order
 
 /** A hunter's files, by armor IDs from the legs to the waist and the weapon's model. */
 const files = (ids: number[], model: number) => {
   const [legs, head, chest, arms, waist] = ids.map((id, p) => MEN[p]! + id * 10);
-  return [legs!, 2027, head!, chest!, arms!, waist!, 3408 + model, 3945];
+  return [legs!, 2047, head!, chest!, arms!, waist!, 3408 + model, 3945];
 };
 
 /** Anna and Bobby, each as both see them: Anna as given, Bobby always the same and right. */
@@ -46,11 +46,12 @@ function party(anna: Partial<GameView>, seen: Partial<Sight> = {}, bobbys = seen
     weaponClass: 6,
     area: 0x55,
     files: files([1, 3, 1, 1, 1], 1),
+    dyes: [0, 0, 0, 0, 0, 0, 0, 0],
     ...more,
   });
   const other = ["5:1", "0:1", "1:3", "2:1", "3:1", "4:1"];
   const bobby = { record: other, unit: other, members: [other] };
-  const none = { sex: 0, look: null, lookWeapon: "-", hidesHelmet: false };
+  const none = { sex: 0, look: null, dyes: [0, 0, 0, 0, 0], lookWeapon: "-", hidesHelmet: false };
   return [
     {
       name: "Anna",
@@ -81,13 +82,27 @@ test("a look must show over what's worn, in every game", () => {
   assert.match(wrong[4]!, /^Anna in Bobby's game: legs/);
 });
 
+test("a look's dyes must be on each piece, in every game", () => {
+  const look = [2, 3, 2, 2, 2];
+  const right = { files: files(look, 1), dyes: [0x06, 0, 0x36, 0, 0x90, 0, 0, 0] };
+  const anna = { look, dyes: [0x06, 0x36, 0, 0x90, 0] };
+  assert.deepEqual(judge(party(anna, right), armory), []);
+  assert.deepEqual(
+    judge(party(anna, right, { ...right, dyes: [0x06, 0, 0x36, 0x01, 0, 0, 0, 0] }), armory),
+    [
+      "Anna in Bobby's game: chest dyed 01; expected 00",
+      "Anna in Bobby's game: arms dyed 00; expected 90",
+    ],
+  );
+});
+
 test("a look's piece with no model for the sex isn't expected", () => {
   assert.deepEqual(judge(party({ look: [4, 4, 4, 4, 4] }), armory), []);
 });
 
 test("a hunter seen as the other sex is wrong, though the models agree with that", () => {
   const anna = { ...files([1, 3, 1, 1, 1], 1) };
-  const women = [82 + 10, 2027, 426 + 30, 766 + 10, 1106 + 10, 1439 + 10, anna[6]!, anna[7]!];
+  const women = [82 + 10, 2047, 426 + 30, 766 + 10, 1106 + 10, 1439 + 10, anna[6]!, anna[7]!];
   const wrong = judge(party({}, {}, { sex: 1, files: women }), armory);
   assert.equal(wrong[0], "Anna in Bobby's game: is a woman, not a man");
   assert.equal(wrong.length, 6); // and each part's file
@@ -101,7 +116,7 @@ test("a hunter in none of a game's member lists is said", () => {
 
 test("a bare part is any skin, but no armor", () => {
   const worn = ["5:1", "0:1", "-", "2:1", "3:1", "4:1"];
-  const hair = files([1, 0, 1, 1, 1], 1).map((f, k) => (k === 2 ? 2373 : f));
+  const hair = files([1, 0, 1, 1, 1], 1).map((f, k) => (k === 2 ? 2393 : f));
   assert.deepEqual(judge(party({ worn }, { files: hair }), armory), []);
   assert.match(judge(party({ worn }), armory)[0]!, /head drawn as armor 3; expected none/);
 });

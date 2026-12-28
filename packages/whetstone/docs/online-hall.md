@@ -32,7 +32,8 @@ The server keeps the older ports: what players send each other (`WRD1`,
 `HEQ1`, `HEQA`, `HST1`) goes to the receiver's socket on the port it was sent
 to, or, with none there, from a feature's own port to the shared one and back
 by that first word (`bridgedPort`, `apps/adhoc-server/src/ports.ts`), so
-older and newer discs still see each other. What goes to the server it tells
+older and newer discs still see each other. `WRD2` (a look's [dyes](dyes.md)) has
+no older port, so it goes between shared sockets only. What goes to the server it tells
 apart by what it holds, not the port.
 
 ## What the game does

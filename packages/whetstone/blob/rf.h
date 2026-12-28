@@ -357,6 +357,8 @@ struct rf_save_more {
   u16 requests_fulfilled;
   u16 requests_by_kind[RF_REQUEST_KINDS];
   struct rf_request requests[RF_REQUEST_SLOTS];
+  /* Wardrobe (wardrobe.c): every look's dyes, a part each, the body's | the trim's << 4 (dyes.h); 0 none */
+  u8 wardrobe_dyes[RF_WARDROBE_LOOKS + RF_WARDROBE_MORE][RF_WARDROBE_PARTS];
 };
 _Static_assert(sizeof(struct rf_save_more) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -499,6 +501,7 @@ RF_MORE_AT(request_toast, 2605);
 RF_MORE_AT(requests_fulfilled, 2606);
 RF_MORE_AT(requests_by_kind, 2608);
 RF_MORE_AT(requests, 2620);
+RF_MORE_AT(wardrobe_dyes, 2680);
 #undef RF_MORE_AT
 /*
  * The welcome window's `intro`: due when rf_init sets the data up (a new

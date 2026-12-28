@@ -33,6 +33,9 @@ export const FIRST_LOOKS = 8; // the rest are in rf_save_more, which the party d
 export const lookAt = (k: number) => LOOKS + k * 10;
 export const LOOK_WORN = SAVE + 0x67468; // u8: 1 + the look, 0 for none
 export const LOOK_WEAPONS = SAVE + 0x6756c; // u16 each: kind << 12 | id
+/** Every look's dyes (rf_save_more's wardrobe_dyes): a byte a part, the body's | the trim's << 4. */
+const LOOK_DYES = SAVE + 0x666e0 - 8432 + 2680;
+export const dyesAt = (k: number) => LOOK_DYES + k * 5;
 
 /** rf_save_data's `helmet`: shown 0 or hidden 1, + 1; 0 is the disc's default, shown. */
 export const HIDE_HELMET = SAVE + 0x666e0 + 2065;
@@ -64,6 +67,7 @@ export const FILES = [
   "weapon",
   "motions",
 ] as const;
+const NOT_ARMOR: ReadonlySet<string> = new Set(["face", "weapon", "motions"]);
 const LOADED = 3;
 
 /** One hunter as one game has them. */
@@ -84,6 +88,8 @@ export interface Sight {
   area: number;
   /** Files loaded for them, by FILES; null for one not loaded. */
   files: (number | null)[];
+  /** The dye each armor piece's texture has (blob/dyes.c's mark), by FILES. */
+  dyes: number[];
 }
 
 export interface GameView {
@@ -94,6 +100,8 @@ export interface GameView {
   sex: number;
   /** The look worn over it, armor IDs in PARTS' order; null for none. */
   look: number[] | null;
+  /** Its dyes, in PARTS' order. */
+  dyes: number[];
   /** That look's weapon, `kind:id` or "-". */
   lookWeapon: string;
   /** Whether their helmet is hidden: in their own game only. */
@@ -157,6 +165,25 @@ export async function townObject(psp: Psp): Promise<number> {
   return isPointer(town) ? town : 0;
 }
 
+const PAC_ENTRIES = 8;
+const TMH = 0x484d542e; // ".TMH"
+const DYED = 0xd7e;
+
+/** The dye a loaded piece's texture is marked with, 0 for none. */
+async function dyeOf(psp: Psp, pac: number): Promise<number> {
+  if (!isPointer(pac)) return 0;
+  const head = await psp.read(pac, 4 + PAC_ENTRIES * 8);
+  for (let k = 0; k < Math.min(head.readUInt32LE(0), PAC_ENTRIES); k++) {
+    const at = head.readUInt32LE(4 + k * 8);
+    if (at >= 0x100000) continue;
+    const texture = await psp.read(pac + at, 0x10);
+    if (texture.readUInt32LE(0) !== TMH) continue;
+    const mark = texture.readUInt32LE(0xc);
+    return mark >>> 20 === DYED ? mark & 0xff : 0;
+  }
+  return 0;
+}
+
 export async function viewOf(psp: Psp, name: string): Promise<GameView> {
   const save = await psp.read(SAVE, 0x540);
   const own = save[0x28]!;
@@ -165,6 +192,7 @@ export async function viewOf(psp: Psp, name: string): Promise<GameView> {
   const weapon = pieces ? (await psp.read(LOOK_WEAPONS + (look - 1) * 2, 2)).readUInt16LE(0) : 0;
   const view: GameView = {
     name,
+    dyes: pieces ? [...(await psp.read(dyesAt(look - 1), 5))] : [0, 0, 0, 0, 0],
     lookWeapon: weapon ? `${weapon >> 12}:${weapon & 0xfff}` : "-",
     worn: gear(save, CHARACTER - SAVE + CHARACTER_GEAR),
     sex: save[CHARACTER - SAVE + CHARACTER_SEX]!,
@@ -174,6 +202,7 @@ export async function viewOf(psp: Psp, name: string): Promise<GameView> {
   };
   const resources = await psp.u32(RESOURCES);
   const tables = isPointer(resources) ? await psp.read(resources + 0x80000 + 0x3d8, 0x100) : null;
+  const pacs = isPointer(resources) ? await psp.read(resources + 0x80258, 0xc0) : null;
   const net = await psp.u32(NET);
   const lists = isPointer(net) ? await psp.read(net + LISTS[0]!, 0xbc0 - 0x57c + 4 * MEMBER) : null;
   const all = await units(psp);
@@ -195,6 +224,16 @@ export async function viewOf(psp: Psp, name: string): Promise<GameView> {
         if (list === LISTS[0]) status = lists[member + MEMBER_STATUS]!;
       }
     }
+    const files = FILES.map((_, part) => {
+      const slot = k * FILES.length + part;
+      if (!tables || tables[slot] !== LOADED) return null;
+      return tables.readUInt16LE(0x30 + slot * 2);
+    });
+    const dyes: number[] = [];
+    for (const [part, file] of files.entries()) {
+      const armor = file !== null && pacs && !NOT_ARMOR.has(FILES[part]!);
+      dyes.push(armor ? await dyeOf(psp, pacs.readUInt32LE((k * FILES.length + part) * 4)) : 0);
+    }
     view.hunters.push({
       id,
       own: k === own,
@@ -205,11 +244,8 @@ export async function viewOf(psp: Psp, name: string): Promise<GameView> {
       sex: save[at + RECORD_SEX]!,
       weaponClass: unit?.[0x1e8] ?? 0xff,
       area: unit?.readUInt16LE(0x29a) ?? 0xffff,
-      files: FILES.map((_, part) => {
-        const slot = k * FILES.length + part;
-        if (!tables || tables[slot] !== LOADED) return null;
-        return tables.readUInt16LE(0x30 + slot * 2);
-      }),
+      files,
+      dyes,
     });
   }
   return view;
