@@ -274,11 +274,11 @@ static void draw(u8 *hud, u8 *printer) {
   case NO_RELAY:
     if (rf_setup_waits && rf_setup_waits()) {
       p = put(p, "PPSSPP is set up, from the next start on. Save,\n"
-                 "close the game and start it again.\n");
+                 "close the game, start it again in 1.20 or later.\n");
       break;
     }
-    p = put(p, "PPSSPP's relay is off or blocked. Close the game,\n"
-               "then in Networking, set packet relay to Yes.\n");
+    p = put(p, "Relay off or blocked, or PPSSPP older than 1.20.\n"
+               "See Online's help in the Whetstone window.\n");
     break;
   default:
     p = put(p, "Online went off. Turn it on and try again.\n\n");
@@ -322,7 +322,7 @@ static void describe(void) {
     p = help_put(p, "Link this hunter to your\nDiscord account. Turn\nOnline on first, then use\n"
                     "/link in Whetstone's\nDiscord, at\nwhetstone.vallode.com/link");
   } else if (rf_ghost_no_relay()) {
-    p = help_put(p, "Linking needs PPSSPP's\nrelay, which is off or\nblocked. Online's help\nsays how to turn it on.");
+    p = help_put(p, "Linking needs PPSSPP's\nrelay: it's off, blocked\nor PPSSPP is before 1.20.\nSee Online's help.");
   } else {
     p = help_put(p, "Run /link in Whetstone's\nDiscord, then press ");
     p = help_put(p, confirm_glyph());
