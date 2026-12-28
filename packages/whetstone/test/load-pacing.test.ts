@@ -100,6 +100,7 @@ function world(stage: number, steps: Step[]) {
     stage: () => cpu.u32(STAGE),
     step: () => cpu.u32(STEP),
     now: () => clock,
+    loadNow: blob.symbols.get("rf_load_now")!,
   };
 }
 
@@ -209,6 +210,42 @@ const DISPATCH = VADDR + 0x1000;
 const STEP_FN = VADDR + 0x2000;
 const dispatchAt = DISPATCH + 7 * 4;
 const stepWords = (target: number) => STEP_SIGNATURE.map((w, k) => (k === 8 ? jalTo(target) : w));
+
+test("a task's own load runs at once, and says whether the frame has time for the next", () => {
+  const w = world(0, [2000, 0]);
+  const now = () => w.cpu.call(w.loadNow, []);
+  const asks = () => w.cpu.setU32(STAGE, 2);
+  asks();
+  assert.equal(now(), 0, "the main loop hasn't stepped a load yet");
+  assert.deepEqual(w.dispatched, []);
+  w.cpu.setU32(STAGE, 0);
+  w.pad();
+  w.frame();
+  w.pad();
+  asks();
+  assert.equal(now(), 1);
+  assert.equal(w.stage(), 0);
+  asks();
+  w.advance(15_000);
+  assert.equal(now(), 0, "out of time, its file still coming");
+  assert.equal(w.stage(), 2);
+  w.pad();
+  assert.equal(now(), 0, "nor without the main loop's step in the last frame");
+  w.frame();
+  w.pad();
+  assert.equal(now(), 1);
+  w.advance(16_000);
+  assert.equal(now(), 0, "done, but no time for another");
+});
+
+test("a task's own load waits for a file nobody placed", () => {
+  const w = world(1, [30_000]);
+  w.pad();
+  w.frame();
+  assert.equal(w.stage(), 0);
+  w.pad();
+  assert.equal(w.cpu.call(w.loadNow, []), 0, "the loader still reads it");
+});
 
 test("the finder says why on an EBOOT without the load step or its imports", () => {
   assert.match(String(findLoadPacingSites(elfWith([]))), /load step doesn't match/);

@@ -234,6 +234,34 @@ export class Member {
     await this.pressUntil("circle", "list of halls", async () => (await this.town()) === HALL_LIST);
   }
 
+  /** From the village to the list of halls with the halls in it, as a rule with the network still at its scan: the seconds from the press. */
+  async listsHalls(): Promise<number> {
+    await this.openHalls();
+    const began = this.now;
+    // hall-entry.c counts down what's left of the scan as it lists them.
+    const left = this.variable("hall-entry.c scan_left");
+    let scanning = false;
+    await this.until(
+      "halls to pick",
+      async () => {
+        if ((await this.psp.u32(left)) > 0) return true;
+        const was = scanning;
+        scanning = await game.scanningHalls(this.psp);
+        return was && !scanning; // the game's own way, for a list that came late
+      },
+      10,
+    );
+    return this.now - began;
+  }
+
+  /** From the list of halls back to the village. */
+  async closesHalls(): Promise<void> {
+    await this.pressUntil("circle", "village", async () => (await this.town()) !== HALL_LIST, {
+      every: 3,
+    });
+    await this.until("walk in the village", () => this.walking(), 10);
+  }
+
   /** From the village into the first online Gathering Hall. */
   async joinHall(): Promise<void> {
     await this.openHalls();
@@ -245,6 +273,22 @@ export class Member {
       { seconds: 40, every: 5 },
     );
     this.log("in the hall");
+  }
+
+  /** From the list of halls into the first: the seconds from the press that picks it. */
+  async entersHall(): Promise<number> {
+    await this.pressUntil("cross", "hall picked", () => game.connectingToHall(this.psp), {
+      seconds: 40,
+      every: 0.5,
+    });
+    const began = this.now;
+    await this.until(
+      "the hall",
+      async () => (await this.area()) === HALL && (await this.walking()),
+      40,
+    );
+    this.log("in the hall");
+    return this.now - began;
   }
 
   /** Waits until this game has loaded everyone. */
@@ -598,11 +642,12 @@ export class Member {
     this.log("posts a quest");
   }
 
-  /** Opens the board, at its list of posted quests. */
-  async openBoard(): Promise<void> {
+  /** Opens the board, at its list of posted quests. With `none` posted, what it asks first starts on the Request Board. */
+  async openBoard({ none = false } = {}): Promise<void> {
     await this.stand({ ...BOARD, x: BOARD.x + (this.index - 2) * 60 });
     // The board asks first: Join Posted Quest, or the Request Board.
     await this.press("square", 1.5);
+    if (none) await this.press("up", 0.5);
     await this.pressUntil("cross", "quest board", async () => (await this.town()) === AT_BOARD, {
       every: 1.5,
     });

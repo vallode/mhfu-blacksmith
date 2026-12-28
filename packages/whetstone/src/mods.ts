@@ -38,6 +38,8 @@ import { bootReport, patchBoot } from "./patches/boot.js";
 import { dungBombs } from "./patches/dung.js";
 import { roamAnyMap } from "./patches/roam.js";
 import { khezuScent } from "./patches/scent.js";
+import type { MoreImports } from "./patches/more-imports.js";
+import { hallEntry } from "./patches/hall-entry.js";
 import { questBoard } from "./patches/quest-board.js";
 import { loadPacing } from "./patches/load-pacing.js";
 import { frames60 } from "./patches/frames60.js";
@@ -273,6 +275,8 @@ export interface LoaderPart {
    * whose code knows them by their target.
    */
   calls?: readonly LoaderCall[];
+  /** System calls the game doesn't import that it uses, where they can be added: its externs for them are weak. */
+  imports?: MoreImports;
   /** Its changes to the game's own files, made when it went in, for a feature of `MENU_FEATURES`. */
   patch?: (edits: Edits) => void;
   /** Its report when it went in, for a feature of `MENU_FEATURES`: `applyMods` says why when it didn't. */
@@ -454,6 +458,7 @@ export const MENU_FEATURES = {
     emptyComrade,
     soundLevels,
     questBoard,
+    hallEntry,
   ],
 } satisfies Record<string, readonly LoaderFeature[]>;
 type MenuGroup = keyof typeof MENU_FEATURES;
@@ -613,8 +618,10 @@ export const CALL_ORDER = [
   dlcQuests,
   // requests.c & requests-board.c: gather, village roll, hall board open and shared town HUD draw.
   requestBoard,
-  // quest-board.c knows the board's and the transfer's steps by their targets, and the copy by its site.
+  // quest-board.c knows the board's, the transfer's and the hall's ask's steps by their targets, the copy and an answer by their sites.
   questBoard,
+  // hall-entry.c knows its calls by their targets.
+  hallEntry,
   // away.c knows its call, the village ghosts' too, by its site.
   awayHunters,
   // new-gestures.c knows its calls by their targets, the look-up of a name by its site.
@@ -1421,7 +1428,9 @@ function loaderOptions(
     },
     data: bank ? data : { ...data, ...town },
     strings: makeBlobStrings(plan.context.options.localeBundle),
-    clock: plan.standaloneParts.has(frames60),
+    imports: [...plan.standaloneParts.values(), ...plan.menuParts.values()].flatMap(
+      (part) => part.imports ?? [],
+    ),
     ...(bank && { town: { lobbyTask: game.lobbyTask, tables: town } }),
   };
 }

@@ -132,7 +132,7 @@ const HEADING_CALL = 0x54;
 const LUI_V0 = 0x3c020000;
 const LHU_A1_V0 = 0x94450000;
 /** `sceNetAdhocctlGetPeerList`: the game reads the peer list at two calls (EU 0x088B0628, 0x088B0674), for the size and then the list. */
-const PEER_LIST_NID = 0xe162cb14;
+export const PEER_LIST_NID = 0xe162cb14;
 const PEER_LIST_CALLS = 2;
 /** `sceUtilityNetconfInitStart`: the net code's one call (EU 0x088AC494) starts the dialog that connects. */
 const NETCONF_NID = 0x4db1e739;
@@ -159,6 +159,9 @@ const MESSAGE_CALLS = {
   jp: [0x09a69178, 0x09a6b144, 0x09a6ba9c, 0x09a6bcb8],
 } as const;
 const MESSAGE_ID = 0x944552f2;
+/** From the third of those calls to the one for a hall that's full, and its id's load. */
+const FULL_CALL = 0x63c;
+const FULL_ID = 0x944552f4;
 
 /**
  * `meet(session)`, a step of the party's connects to each other as it leaves on a quest, its one
@@ -266,6 +269,13 @@ export function findHallMarks(game: GameData): Found | string {
     )
   )
     return "the hall's error message doesn't match";
+  const full = MESSAGE_CALLS[r][2] + FULL_CALL;
+  if (
+    lobby(full) !== jalTo(message) ||
+    !sameCode(lobby, full + 4, [FULL_ID]) ||
+    (lobby(full - 4) & 0xffff0000) >>> 0 !== LUI_V0
+  )
+    return "the full hall's message doesn't match";
   const meet = at(MEET);
   const meetCall = meet + MEET_CALL;
   const links = meet + LINKS_LOAD;
@@ -294,6 +304,7 @@ export function findHallMarks(game: GameData): Found | string {
       rf_hall_scan_info: scanInfo,
       rf_hall_message: message,
       rf_hall_heading_id: luiLwAddress(lobby(heading - 4), lobby(heading + 4)),
+      rf_hall_full_id: luiLwAddress(lobby(full - 4), lobby(full + 4)),
       rf_hall_peer_list: peerList!,
       rf_hall_netconf: netconf!,
       rf_hall_net: luiLwAddress(lobby(net), lobby(net + 4)),

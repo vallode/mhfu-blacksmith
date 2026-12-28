@@ -179,8 +179,10 @@ The game takes the whole member list only as it joins (the lobby's and
 the arcade's joins call EU 0x08899BB0), so a hunter who leaves the hall and
 comes back gets everyone's again. Nothing is asked of the others: it's a copy
 of the members the network session knows by then (EU 0x09A1FE98, four of 0xC8
-bytes), about 3 seconds after joining. From then on only a hunter who joins
-later is added (EU 0x0889C914). With the connection stalled for those seconds,
+bytes), about 3 seconds after joining, or, with
+[faster hall entry](hall-entry.md), as the hunter walks in and again once the
+others have answered. From then on only a hunter who joins
+later is added (EU 0x0889C914). With the connection stalled then,
 the session knew only the hunter themselves, and the hall looked empty until
 they left and came back, though the session had everyone once the connection
 was back. So the blob gives the game's add any member the session has had for

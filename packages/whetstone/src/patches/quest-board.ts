@@ -1,7 +1,7 @@
 /**
  * Faster Quest Board (`online.questBoard`): in an Online Gathering Hall,
- * "Processing..." shows for less time once a posted quest is picked. See
- * `docs/quest-board.md`; the blob is `blob/quest-board.c`.
+ * "Processing..." shows for less time as the board opens and once a posted quest
+ * is picked. See `docs/quest-board.md`; the blob is `blob/quest-board.c`.
  *
  * What the game does (EU):
  *
@@ -20,6 +20,12 @@
  *   times. The host answers message 4 from the quest it holds (0x0889B490),
  *   whatever it was asked before.
  *
+ * - Opening the board (step 1) starts the session's request 7 (0x08899BCC,
+ *   0x088B40B8 once a frame): an ask to the whole hall (0x088B4184, message
+ *   0xD), then 90 frames for the answers (0x088B41B4). Every hunter answers
+ *   (0x088B4A6C, message 0xE), with an error if they've no quest, and
+ *   0x088B4A14 takes one that comes.
+ *
  * It isn't one of the town bank's objects (town-bank.ts), though only the town
  * uses it: with the word at PART_ASKED gone, a file only comes with the blob
  * there, so it can't be left to a read of the bank that may fail.
@@ -29,8 +35,9 @@ import { QUEST_BOARD_OBJECTS } from "../blob/quest-board-object.js";
 import type { GameData } from "../game/load.js";
 import type { LoaderFeature } from "../mods.js";
 import type { LoaderCall } from "./game-hooks.js";
+import { findHallGroup } from "./hall-group.js";
 import { findNetManager } from "./hall-marks.js";
-import { codeSegment, findUnique, jumpTarget, maskWord, segmentOffset } from "./mips.js";
+import { codeSegment, findUnique, jalsTo, jumpTarget, maskWord, segmentOffset } from "./mips.js";
 
 /** The board's step (EU 0x09A8E188), masked: up to its jump by the step, 23 of them. */
 export const BOARD_SIGNATURE = [
@@ -71,6 +78,29 @@ const ASK_SEND = 13 * 4;
 /** Its numbers the blob has too, which `maskWord` loses. */
 const ASK_EXACT = [12, 15, 19];
 
+/**
+ * An answer's arrival (EU 0x088B4A14), masked: it's read only if it's no error. After it, the answer
+ * this hunter's own game gives, which starts with the asker's MAC.
+ */
+export const ANSWER_SIGNATURE = [
+  0x27bdff80, 0xafbf000c, 0x0e22bfa1, 0xafb00008, 0x00408021, 0x0e22bbf9, 0x00002021, 0x5440000b,
+  0x8fbf000c, 0x27a4001c, 0x00002821, 0x0e203119, 0x24060064, 0x02002821, 0x0e22d916, 0x27a4001c,
+  0x0e22d97f, 0x27a4001c, 0x8fbf000c, 0x8fb00008, 0x03e00008, 0x27bd0080, 0x27bdffd0, 0xafbf000c,
+  0x0e22bbd9, 0x27a40028,
+].map(maskWord);
+const ANSWER_CALL = 2 * 4;
+const ANSWER_SENDER = 24 * 4;
+
+/** The ask to the hall (EU 0x088B4184), masked, and the wait after it: 90 frames, at the request's +0xC. */
+export const HALL_ASK_SIGNATURE = [
+  0x27bdffd0, 0xafbf000c, 0x90830022, 0x2402005a, 0x24630001, 0xa0830022, 0xac82000c, 0x0e22d254,
+  0x27a4001c, 0x8fbf000c, 0x03e00008, 0x27bd0030, 0x8c83000c, 0x2463ffff, 0x04610006, 0xac83000c,
+  0x90830021, 0x24630001, 0xa0830021, 0xa0800022, 0xa0800023, 0x03e00008,
+];
+const HALL_WAIT = 12 * 4;
+/** Its words with the wait's place, which `maskWord` loses. */
+const HALL_EXACT = [6, 12, 15];
+
 export interface QuestBoardSites {
   calls: LoaderCall[];
   externs: Record<string, number>;
@@ -85,9 +115,11 @@ export function findQuestBoard(game: GameData): QuestBoardSites | string {
   if (!segment) return "the EBOOT isn't an ELF";
   const loose = (words: readonly number[]) =>
     words.map((w, k) => (PART_LOOSE.has(k) ? (w & 0xffff0000) >>> 0 : maskWord(w)));
-  const [fileCall, ask] = findUnique(eboot, segment, [
+  const [fileCall, ask, answer, hallAsk] = findUnique(eboot, segment, [
     FILE_CALL_SIGNATURE,
     ASK_SIGNATURE.map(maskWord),
+    ANSWER_SIGNATURE,
+    HALL_ASK_SIGNATURE.map(maskWord),
   ]);
   const offsetOf = segmentOffset(segment);
   const word = (vaddr: number) => eboot.readUInt32LE(offsetOf(vaddr));
@@ -97,6 +129,19 @@ export function findQuestBoard(game: GameData): QuestBoardSites | string {
     ASK_EXACT.some((k) => word(ask + k * 4) !== ASK_SIGNATURE[k])
   )
     return "this EBOOT's quest transfer doesn't match";
+  if (
+    answer == null ||
+    hallAsk == null ||
+    HALL_EXACT.some((k) => word(hallAsk + k * 4) !== HALL_ASK_SIGNATURE[k])
+  )
+    return "this EBOOT's ask for the hall's quests doesn't match";
+  const hallWait = hallAsk + HALL_WAIT;
+  const [askCall, ...moreAsks] = jalsTo(eboot, segment, hallAsk);
+  const [waitCall, ...moreWaits] = jalsTo(eboot, segment, hallWait);
+  if (!askCall || !waitCall || moreAsks.length || moreWaits.length)
+    return "this EBOOT's ask for the hall's quests doesn't match";
+  const group = findHallGroup(eboot);
+  if (typeof group === "string") return group;
   const wanted = loose(PART_SIGNATURE);
   const parts: number[] = [];
   for (
@@ -132,12 +177,23 @@ export function findQuestBoard(game: GameData): QuestBoardSites | string {
       { call: boardCalls[0]!, target: board, overlay: game.lobbyTask },
       { call: fileCall + FILE_CALL, target: file },
       { call: copy, target: jumpTarget(word(copy), copy), site: "rf_board_part_site" },
+      { call: askCall, target: hallAsk },
+      { call: waitCall, target: hallWait },
+      {
+        call: answer + ANSWER_CALL,
+        target: jumpTarget(word(answer + ANSWER_CALL), answer + ANSWER_CALL),
+        site: "rf_board_answer_site",
+      },
     ],
     externs: {
       rf_board_step: board,
       rf_board_file: file,
       rf_board_send: jumpTarget(word(ask + ASK_SEND), ask + ASK_SEND),
       rf_board_net: net,
+      rf_board_ask: hallAsk,
+      rf_board_wait: hallWait,
+      rf_board_sender: jumpTarget(word(answer + ANSWER_SENDER), answer + ANSWER_SENDER),
+      ...group,
     },
     asked: part + PART_ASKED,
   };
@@ -163,7 +219,7 @@ export const questBoard: LoaderFeature = {
         title: "Faster Quest Board",
         summary: "Faster Quest Board: on",
         notes: [
-          "In an Online Gathering Hall, a posted quest picked on the Quest Board shows sooner, most of all an Event Quest, whose file comes from the hunter who posted it.",
+          "In an Online Gathering Hall, the Quest Board opens sooner, and a posted quest picked on it shows sooner, most of all an Event Quest, whose file comes from the hunter who posted it.",
         ],
         lines: [],
       },
