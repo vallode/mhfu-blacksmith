@@ -45,14 +45,13 @@
  *
  * A look also keeps the weapon held when it was registered, drawn over the
  * weapon held only when both are of the same type (the game takes a weapon's
- * type, and so its motions, from its model). Three getters read a weapon's
- * model: by player record, (players, n), which every hunter builder asks
- * for the hunter's model cache (+0x534), on rf_hook14 with the armour's; by
- * equipment slot, (save, slot), which the town's rebuild asks with the
- * character's weapon slot; and by kind and id, (save, kind, id), which the
- * house's weapon change asks twice. Those two are on rf_hook15, told from the
- * armour's by the slot's address and by the calls' return addresses, so
- * the weapon screens (the smithy's viewer) keep the real weapon.
+ * type, and so its motions, from its model). Two getters read the hunter's
+ * weapon's model: by player record, (players, n), which every hunter builder
+ * asks for the hunter's model cache (+0x534), on rf_hook14 with the armour's;
+ * and by equipment slot, (save, slot), which the town's rebuild asks with the
+ * character's weapon slot, on rf_hook15, told from the armour's by the slot's
+ * address. A third, by kind and id, isn't hooked: it's the weapon preview's
+ * (the smithy's and shop's), which shows the weapon it's asked for.
  *
  * Wearing a look has the game rebuild the hunter from the save, with
  * lobby_task's reload(queue), as Hide helmet does.
@@ -97,8 +96,6 @@ extern const u8 rf_wardrobe_ranged[];
 extern const u8 rf_wardrobe_model_type[]; /* a model's weapon type, a byte each */
 extern const u8 rf_wardrobe_melee_name[]; /* name(_, id) of a melee and a ranged weapon */
 extern const u8 rf_wardrobe_ranged_name[];
-extern const u8 rf_wardrobe_change_test[]; /* where the house's weapon change's two calls return */
-extern const u8 rf_wardrobe_change_load[];
 
 /* The Item Box menu's object (item-sets.c's). */
 #define STATE 0x38
@@ -509,8 +506,8 @@ void rf_hook14(u32 *r) {
 
 /*
  * saved_model(), saved has_model(save, part) and its row byte getter: $a0 the
- * save; and the weapon's model by slot (save, slot) and by kind (save, kind,
- * id), only for the character's weapon slot and the house's weapon change.
+ * save; and the weapon's model by slot (save, slot), only for the character's
+ * weapon slot.
  */
 void rf_hook15(u32 *r) {
   u8 *save = *rf_wardrobe_players;
@@ -521,11 +518,6 @@ void rf_hook15(u32 *r) {
     u32 *to = (u32 *)shadow_slot;
     for (u32 k = 0; k < sizeof shadow_slot / 4; k++) to[k] = from[k];
     if (look && arm(shadow_slot, look[WEAPON])) r[1] = (u32)shadow_slot;
-    return;
-  }
-  if (r[5] == (u32)rf_wardrobe_change_test || r[5] == (u32)rf_wardrobe_change_load) {
-    if (look && weapon_fits(look[WEAPON], r[1] & 0xff, r[2] & 0xffff))
-      r[1] = look[WEAPON] >> 12, r[2] = look[WEAPON] & 0xfff;
     return;
   }
   if (!save[SAVE_HUNTER]) stamp(save + PLAYERS_FIRST, look, save[SAVE_FILE + SAVED_SEX]);
