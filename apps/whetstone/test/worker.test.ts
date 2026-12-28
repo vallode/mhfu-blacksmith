@@ -4,6 +4,7 @@ import { test } from "node:test";
 import vm from "node:vm";
 import { build } from "esbuild";
 import { fileURLToPath } from "node:url";
+import { Iso9660Reader } from "mhfu-extract/src/container/iso9660.js";
 import { defaultWhetstoneSettings } from "whetstone/src/settings.js";
 import { buildFixtureDisc } from "whetstone/test/fixtures.js";
 import { shimmed } from "../bundle.js";
@@ -45,14 +46,20 @@ test("the fs shim has every file the worker can read", async () => {
   }
 });
 
-// Catches what only the browser build can get wrong as it loads or runs. The fixture disc has
-// none of the game's code, so Whetstone skips most mods on it.
-test("the built worker loads and patches a disc without Node", async () => {
+/**
+ * The built worker's answer to a request, in a bare context: none of Node's globals, only
+ * these of a browser worker's. `readable` is how much of the file the browser can read.
+ */
+async function answer(
+  disc: Uint8Array,
+  request: (iso: File) => Request,
+  readable = disc.length,
+  failure: Error = new DOMException("gone", "NotReadableError"),
+): Promise<Response> {
   const code = await bundled("worker.ts");
-  const disc = buildFixtureDisc();
   const iso = {
     size: disc.length,
-    slice: (start: number, end: number) => new Uint8Array(disc.subarray(start, end)).buffer,
+    slice: (start: number, end: number) => ({ start, end }),
   } as unknown as File;
 
   let reply: (response: Response) => void;
@@ -63,7 +70,6 @@ test("the built worker loads and patches a disc without Node", async () => {
       if (response.type !== "log") reply(response);
     },
   };
-  // A bare context: none of Node's globals, only these of a browser worker's.
   vm.runInNewContext(code, {
     self,
     // The worker fetches the build's cover art and night music, which build.mjs copies from the package.
@@ -76,8 +82,12 @@ test("the built worker loads and patches a disc without Node", async () => {
       return { ok: true, arrayBuffer: async () => new Uint8Array(file).buffer };
     },
     FileReaderSync: class {
-      readAsArrayBuffer = (slice: ArrayBuffer) => slice;
+      readAsArrayBuffer({ start, end }: { start: number; end: number }) {
+        if (end > readable) throw failure;
+        return new Uint8Array(disc.subarray(start, end)).buffer;
+      }
     },
+    DOMException,
     TextDecoder,
     TextEncoder,
     URL,
@@ -85,14 +95,82 @@ test("the built worker loads and patches a disc without Node", async () => {
     setTimeout,
     clearTimeout,
   });
+  self.onmessage!({ data: request(iso) });
+  return replied;
+}
 
-  self.onmessage!({
-    data: { type: "run", iso, settings: defaultWhetstoneSettings(), options: {} },
-  });
-  const response = await replied;
+// Catches what only the browser build can get wrong as it loads or runs. The fixture disc has
+// none of the game's code, so Whetstone skips most mods on it.
+test("the built worker loads and patches a disc without Node", async () => {
+  const response = await answer(buildFixtureDisc(), (iso) => ({
+    type: "run",
+    iso,
+    settings: defaultWhetstoneSettings(),
+    options: {},
+  }));
   assert.equal(response.type, "done", response.type === "error" ? response.message : "");
   assert.ok(
     response.type === "done" && response.segments?.some((segment) => "data" in segment),
     "the disc wasn't changed",
   );
+});
+
+test("the check tells a game it can't read or that's cut short from a file that isn't one", async () => {
+  const disc = buildFixtureDisc();
+  const says = async (bytes: Uint8Array, readable?: number) => {
+    const response = await answer(bytes, (iso) => ({ type: "check", iso }), readable);
+    return response.type === "error" ? response.message : response.type;
+  };
+  assert.equal(await says(disc), "checked");
+  assert.match(await says(disc, 0), /couldn't be read/);
+  // Its volume descriptor is there, the files it names aren't.
+  assert.match(await says(disc.subarray(0, 17 * 2048)), /part of it is missing/);
+  // Everything up to the middle of DATA.BIN, as from a copy that stopped.
+  const { lba, size } = new Iso9660Reader({
+    totalBytes: disc.length,
+    read: (offset, length) => disc.subarray(offset, offset + length),
+    close: () => {},
+  }).stat("/PSP_GAME/USRDIR/DATA.BIN");
+  assert.match(await says(disc.subarray(0, lba * 2048 + (size >> 1))), /part of it is missing/);
+  // All there, but its root directory's records are junk: not a file to copy again.
+  const junk = Buffer.from(disc);
+  const root = junk.readUInt32LE(16 * 2048 + 158) * 2048;
+  junk.fill(0xff, root, root + 2048);
+  assert.match(await says(junk), /isn't a PSP game/);
+  assert.match(await says(new Uint8Array(4096)), /isn't a PSP game/);
+  assert.match(await says(new Uint8Array(40 * 2048)), /isn't a PSP game/);
+});
+
+// The shared code catches a failed read of the undo record as a damaged one, and a run could
+// leave out what it couldn't read.
+test("a Whetstone game the browser stops reading partway couldn't be read, not damaged", async () => {
+  const disc = buildFixtureDisc();
+  const made = await answer(disc, (iso) => ({
+    type: "run",
+    iso,
+    settings: defaultWhetstoneSettings(),
+    options: {},
+  }));
+  assert.ok(made.type === "done" && made.segments);
+  const patched = Buffer.concat(
+    made.segments.map((s) => {
+      assert.ok(!("blob" in s));
+      return "data" in s ? s.data : disc.subarray(s.start, s.end);
+    }),
+  );
+  const check = (readable: number) => answer(patched, (iso) => ({ type: "check", iso }), readable);
+  const whole = await check(patched.length);
+  assert.ok(whole.type === "checked" && whole.previous, "the disc isn't one to update");
+  const partly = await check(patched.length - 1);
+  assert.equal(partly.type, "error");
+  assert.ok(partly.type === "error" && /couldn't be read/.test(partly.message));
+  assert.match(partly.detail ?? "", /NotReadableError/);
+  // Out of memory, which copying the game again wouldn't help.
+  const full = await answer(
+    patched,
+    (iso) => ({ type: "check", iso }),
+    patched.length - 1,
+    new RangeError("Array buffer allocation failed"),
+  );
+  assert.ok(full.type === "error" && /Array buffer allocation failed/.test(full.message));
 });

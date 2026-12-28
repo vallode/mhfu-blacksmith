@@ -22,8 +22,11 @@ export type Response =
       patched: boolean;
       /** The Whetstone that made it, when its undo record says; null for an untouched disc. */
       previous: { version: string; settings: string } | null;
-      /** Why the disc's undo record can't be used, or null if it has none or one that works. */
-      undoProblem: string | null;
+      /**
+       * Why the disc's undo record can't be used: `newer` when a newer Whetstone wrote it, or it's
+       * damaged or doesn't match the disc. Null if it has none or one that works.
+       */
+      undoProblem: { newer: boolean; reason: string } | null;
       /** A JP disc patched by FUComplete. */
       fuc: boolean;
       /** Whetstone up to 2026.12.24.3 saved in another folder on this disc (`save-folder.ts`). */
@@ -31,4 +34,5 @@ export type Response =
     }
   | { type: "log"; line: string }
   | { type: "done"; report: string; segments: Segment[] | null }
-  | { type: "error"; message: string };
+  /** `detail` is the technical reason, where the message leaves it out. */
+  | { type: "error"; message: string; detail?: string };
