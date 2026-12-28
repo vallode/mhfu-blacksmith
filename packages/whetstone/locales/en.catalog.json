@@ -8,6 +8,13 @@
         "OFF",
         "ON"
       ],
+      "auto-climb.o": [
+        "Climb by running",
+        "Climb ledges, ivy and vines\nby running into them, with\nno button. DASH: only when\nyou dash into them.",
+        "OFF",
+        "DASH",
+        "ALWAYS"
+      ],
       "buff-timers.o": [
         "Buff timers",
         "By your name in a quest,\na buff's icon drains as\nits time runs out, then\nflashes. Hold L to see\nevery buff at once.",
