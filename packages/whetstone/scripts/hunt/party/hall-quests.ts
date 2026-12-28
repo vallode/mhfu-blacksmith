@@ -76,5 +76,10 @@ export const hallList: PartyTest = {
     await party.each((m) => m.leaveHall(), [guest!]);
     await says([host!.name]);
     await party.pictures("one");
+    // The next hall's list isn't what the scan on the way there said: nobody was in it yet.
+    await party.each((m) => m.toNextHall(), [host!]);
+    await party.each((m) => m.openHallsInside(), [host!]);
+    await says([host!.name]);
+    await party.pictures("next");
   },
 };

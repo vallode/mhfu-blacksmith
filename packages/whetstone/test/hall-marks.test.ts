@@ -224,6 +224,7 @@ function game() {
     inbox,
     /** The game's own net: up in a hall. */
     online: () => cpu.setU32(NET_STATE + NET_EXTERNS_AT.rf_net_online, 1),
+    offline: () => cpu.setU32(NET_STATE + NET_EXTERNS_AT.rf_net_online, 0),
     set waits(value: number) {
       waits = value;
     },
@@ -933,6 +934,44 @@ test("an open list asks again: every 2 seconds until an answer, then every 3; on
   assert.equal(g.sent.length, 4, "closed");
   assert.equal(g.frames(1, 6).heading, "(game's)", "what it said is old now");
   assert.equal(g.sent.length, 5);
+});
+
+test("a hall picked in another is scanned for with no list: the next list asks, not shows that scan", () => {
+  const g = inHall();
+  g.frames(1, 2);
+  g.scan();
+  for (let k = 0; k < 20; k++) g.pad();
+  const asks = g.sent.length;
+  assert.equal(g.frames(1, 2).heading, "(game's)");
+  assert.equal(g.sent.length, asks + 1);
+});
+
+test("an answer stands for two asks with none, and not past the socket", () => {
+  const g = inHall();
+  g.frames(1, 6);
+  g.inbox.push(...answers(g.number(), NOW));
+  assert.match(g.frames(2, 6).heading, /^In the hall: Ana/);
+  // The ask due from before the answer, then one 90 frames on: neither is answered.
+  g.frames(61 + 91, 6);
+  assert.match(g.frames(1, 6).heading, /^In the hall: Ana/);
+  assert.equal(g.frames(91, 6).heading, "(game's)");
+  g.inbox.push(...answers(g.number(), NOW));
+  assert.match(g.frames(2, 6).heading, /^In the hall: Ana/);
+  g.offline();
+  assert.equal(g.frames(2, 6).heading, "(game's)");
+});
+
+test("a list opened again in a hall starts on the heading's first page", () => {
+  const g = inHall();
+  const crowd = Array.from({ length: 8 }, (_, s) => hunter(0, s, `Hunter-${s}`, s < 4 ? 2 : 5));
+  const answer = () => g.inbox.push(...answers(g.number(), [header([0], 8), ...crowd.flat()]));
+  g.frames(1, 0);
+  answer();
+  assert.match(g.frames(100, 0).heading, /^On a quest/);
+  for (let k = 0; k < 20; k++) g.pad();
+  g.frames(1, 0);
+  answer();
+  assert.match(g.frames(2, 0).heading, /^In the hall/);
 });
 
 test("an answer to another ask, in part, malformed or not the server's changes nothing", () => {

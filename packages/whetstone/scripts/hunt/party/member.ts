@@ -461,6 +461,8 @@ export class Member {
 
   /** From inside a hall to the list of halls, by the exit's Select Destination. */
   async openHallsInside(): Promise<void> {
+    // What an earlier list said, so hallHeading() is this one's.
+    await this.psp.write(this.variable("hall-marks.c heading"), Buffer.alloc(1));
     await this.stand(HALL_EXIT);
     await this.pressUntil(
       "triangle",
@@ -471,6 +473,14 @@ export class Member {
     // Home, the Farm, the Kitchen, the Offline Gathering Hall, then the Online one.
     for (let k = 0; k < 4; k++) await this.press("down");
     await this.press("cross");
+  }
+
+  /** With the list of halls open in a hall, on that hall: into the one below it. */
+  async toNextHall(): Promise<void> {
+    await this.press("down", 0.5);
+    await this.pressUntil("cross", "way out", async () => !(await this.inHall()), { every: 3 });
+    await this.until("next hall", async () => (await this.inHall()) && (await this.walking()), 40);
+    this.log("in the next hall");
   }
 
   /** What the list of halls says of the hall under its cursor (hall-marks.c), "" before it has. */

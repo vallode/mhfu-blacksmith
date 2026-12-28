@@ -200,6 +200,7 @@ static void read_party(const u8 *e) {
 #define ROSTER_PARTS (RF_SCAN_ROOM / ROSTER_PART)
 #define CLOSED_AFTER 15 /* frames without the list drawn */
 #define RETRY_EVERY 60  /* frames between asks with no answer yet: 2 s */
+#define LOST_AFTER 2    /* asks with no answer before what the last one said is out of date */
 #define ASK_EVERY 90    /* ... and to keep an answer up to date: 3 s */
 enum { SCANNED, STALE, ASKED };
 static u32 source = STALE; /* the roster is a scan's, out of date, or an answer's */
@@ -208,6 +209,7 @@ static u32 undrawn;        /* frames since it was drawn */
 static u32 ask_in;         /* frames to the next ask */
 static u8 asked;           /* the last ask's number */
 static u8 parts_in;        /* a bit a part of its answer */
+static u32 unanswered;     /* asks since the last answer */
 
 static u32 shown_for; /* frames the cursor's hall has been shown: its heading's page */
 
@@ -277,6 +279,7 @@ static void answered(const u8 *in, u32 length) {
   forget_roster();
   read_entries(answer, (s32)((parts - 1) * ROSTER_PART + last), ROSTER_BYTES);
   source = ASKED;
+  unanswered = 0;
   parts_in = 0;
 }
 
@@ -289,7 +292,11 @@ static void keep_up(void) {
     source = STALE;
     return;
   }
-  if (source == SCANNED || rf_net_sock < 0) return;
+  if (source == SCANNED) return;
+  if (rf_net_sock < 0) {
+    source = STALE;
+    return;
+  }
   for (const struct rf_net_packet *p = rf_net_next(0); p; p = rf_net_next(p)) {
     const u8 *in = (const u8 *)p->data;
     if (p->length < ROSTER_HEAD || p->data[0] != RF_LINK_MAGIC || in[4] != ROSTER ||
@@ -301,6 +308,7 @@ static void keep_up(void) {
     ask_in--;
     return;
   }
+  if (unanswered++ >= LOST_AFTER) source = STALE;
   static u32 out[ROSTER_HEAD / 4]; /* static: the pad hook's stack is the game's */
   rf_link_header((u8 *)out, ROSTER_ASK);
   out[2] = ++asked;
@@ -320,7 +328,9 @@ static void scanned(struct rf_menu *call) {
   s32 got = sizeof rf_online_scan;
   forget();
   source = SCANNED;
-  open = 0;
+  /* Its list is drawn next, unless it's for a hall picked in another, which has none: then it's soon out of date. */
+  open = 1;
+  undrawn = 0;
   call->handled = 1;
   call->result = (s32)rf_call8(call->game, (u32)&got, (u32)rf_online_scan, 0, 0, 0, 0, 0, 0);
   if (call->result < 0) {
@@ -706,7 +716,7 @@ static void hook(u8 *arg) {
   u8 *printer = *rf_hall_printer;
   if (row == 0) {
     cursor = -1;
-    if (!open) open = 1, ask_in = 0;
+    if (!open) open = 1, ask_in = shown_for = 0;
     undrawn = 0;
   }
   if (printer && printer[PRINTER_COLOUR] == CURSOR) cursor = (s32)row;

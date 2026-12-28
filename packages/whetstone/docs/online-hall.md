@@ -15,7 +15,8 @@ others.
 The Wardrobe's looks, [hall equipment](village.md#hall-equipment), [hunt
 statistics](hunt-stats.md), [hunter marks](#hunter-marks), [signal
 bars](#signal-bars), [event quests](#event-quests-from-the-server), [pact
-votes](pact-online.md) and [away hunters](away-hunters.md) share one PDP socket, port 20109 (PPSSPP adds its
+votes](pact-online.md), [away hunters](away-hunters.md) and [the list of halls opened in
+one](#from-inside-a-hall) share one PDP socket, port 20109 (PPSSPP adds its
 offset), `blob/net-share.c`. It is open while the game's ad hoc net is up
 (the hall and its quests), and in the village while the ghosts' net is up,
 as hunter marks asks for that; tried again every second if it won't open.
@@ -166,12 +167,12 @@ roster over the [shared socket](#the-features-shared-socket)
 (`apps/adhoc-server/src/hall.ts`):
 
 - What a scan said is forgotten once its list hasn't been drawn for half a
-  second. A list drawn with no scan of its own shows no marks and the game's
+  second, or never was: a hall picked in another is scanned for with no list. A list drawn with no scan of its own shows no marks and the game's
   heading until the answer, about a round trip later; one from a server that doesn't
   answer (an older one) stays that way.
 - ROSTER_ASK (26) to the beacon's MAC, with a number of the disc's: as the list
   opens, every 2 seconds until an answer, then every 3, so an open list follows
-  who comes and goes.
+  who comes and goes. After two with no answer it's back to no marks.
 - ROSTER (27), at once, in a hall only, to two asks a second at most: the
   number, the part, how many parts, how many entries, then each as in a
   scan, the group name and BSSID (14 bytes). They're the hunters', the header
