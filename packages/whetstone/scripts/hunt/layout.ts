@@ -3,7 +3,8 @@
  * `eu` (when left out), `jp` or `fuc`. FUComplete's is the JP game with other
  * text, so both have its addresses. The structs are the same in all of them.
  */
-import { existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
@@ -115,3 +116,27 @@ export const SAVE_FROM =
     .map((folder) => path.join(SAVES, folder))
     .find((dir) => existsSync(dir)) ??
   path.join(SAVES, SAVE_FOLDER);
+
+/**
+ * What tells a build from another of the same source: the game, and the disc
+ * and save it was made from where HUNT_DISC and HUNT_SAVE name others. Empty
+ * for EU's own. The game's own save goes on being played: that makes no new one.
+ */
+export function variant(env = process.env, saveFrom = SAVE_FROM): string {
+  const parts: string[] = GAME === "eu" ? [] : [GAME];
+  if (env.HUNT_DISC) {
+    const { size, mtimeMs } = statSync(env.HUNT_DISC);
+    parts.push(`disc ${path.resolve(env.HUNT_DISC)} ${size} ${mtimeMs}`);
+  }
+  if (env.HUNT_SAVE) {
+    const hash = createHash("sha256");
+    for (const file of readdirSync(env.HUNT_SAVE).sort()) {
+      const full = path.join(env.HUNT_SAVE, file);
+      if (statSync(full).isFile()) hash.update(`${file}\0`).update(readFileSync(full));
+    }
+    parts.push(`save ${hash.digest("hex")}`);
+  }
+  // Converted, by its folder's name (prepare.ts).
+  if (GAME === "jp" && path.basename(saveFrom) !== SAVE_FOLDER) parts.push("borrowed");
+  return parts.join("\n");
+}
