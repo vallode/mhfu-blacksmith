@@ -16,11 +16,17 @@
  * - The settings a game's file leaves out stay the player's, but not the
  *   buttons (controls.ini) or the post-processing shaders (ppsspp.ini): with
  *   a file of its own, PPSSPP takes a game's from there alone. They're copied.
+ *   The on-screen buttons stay the player's only if the file has their
+ *   sections, even empty, so it has those.
  * - Nor where ppsspp.ini already has all three: then something else is wrong,
  *   such as a blocked port, and the row's help says so.
  * - Where the player never chose a nickname (ppsspp.ini has PPSSPP's own,
  *   "PPSSPP", or none), the file gives the hunter's name. The nickname alone
  *   is no reason to write it.
+ * - Nor on a PPSSPP before 1.20, whose ppsspp.ini has no packet relay setting:
+ *   it can't play online here, and with a game's own file it puts every setting
+ *   the file leaves out (resolution, frameskip, skip buffer effects...) back to
+ *   PPSSPP's default, not to the player's.
  * - PPSSPP has no ppsspp.ini either until its settings are closed or it is,
  *   the first time it's used: every setting is its own then, so all three
  *   are missing. A PSP isn't PPSSPP, and nothing is written there.
@@ -44,7 +50,7 @@ extern u8 *const rf_ghost_players[]; /* the players table, which starts the save
  * buffers (src/patches/ppsspp-setup.ts writes it, in this order), as the
  * blob's room is short and Online only comes up in the village.
  */
-enum { MAIN_INI, CONTROLS_INI, OWN_INI, NEW_INI, NETWORK, RIGHT, SHADER_SETTINGS = RIGHT + 6, SHADERS,
+enum { MAIN_INI, CONTROLS_INI, OWN_INI, NEW_INI, NETWORK, RIGHT, SHADER_SETTINGS = RIGHT + 7, SHADERS,
        CONTROLS, NICKNAME, NO_NICKNAME, OWN_NICKNAME, WRITTEN_TEXT, NOT_WRITTEN_TEXT, BUTTONS, HELP_TEXT = BUTTONS + 2 };
 extern const char rf_setup_text[];
 
@@ -74,7 +80,8 @@ static u32 failed;
 static u32 sum;         /* of what was put out, to tell a change by */
 static u32 main_there;    /* there's a ppsspp.ini, as lacking() read */
 static u32 main_networks; /* ppsspp.ini has networking on, likewise */
-static u32 right;     /* PPSSPP's own settings had all three when last read: there's nothing to do */
+static u32 main_relays;   /* ppsspp.ini has the relay's setting, whatever it says: PPSSPP 1.20 or later, likewise */
+static u32 right;     /* PPSSPP's own settings had all three when last read, or it's too old: there's nothing to do */
 static u32 nicknamed; /* the player chose a nickname, as lacking() read */
 
 /* Nowhere with no file (`fd` < 0): only summed. */
@@ -185,17 +192,18 @@ static u32 emulator(void) {
  * added with their relay.
  */
 static u32 lacking(void) {
-  enum { NETWORK_ON, SERVER_OURS, RELAY_YES, RELAY_AUTO, RELAY_LIST, SERVER_NAME };
+  enum { NETWORK_ON, SERVER_OURS, RELAY_YES, RELAY_AUTO, RELAY_LIST, SERVER_NAME, RELAY_ANY };
   const s32 fd = open_ini(MAIN_INI);
   u32 got = 0;
-  nicknamed = main_networks = 0;
+  nicknamed = main_networks = main_relays = 0;
   main_there = fd >= 0;
   if (fd < 0) return 1;
   /* Found once: it's over a thousand lines, read as the player walks about. */
-  const char *keys[SERVER_NAME + 1];
-  for (u32 k = 0; k <= SERVER_NAME; k++) keys[k] = text_of(RIGHT + k);
+  const char *keys[RELAY_ANY + 1];
+  for (u32 k = 0; k <= RELAY_ANY; k++) keys[k] = text_of(RIGHT + k);
   while (read_line(fd)) {
     for (u32 k = NETWORK_ON; k <= RELAY_AUTO; k++) got |= begins(line, keys[k]) << k;
+    main_relays |= begins(line, keys[RELAY_ANY]);
     if (line[0] == 'N') nicknamed |= chosen_nickname();
     if (!begins(line, keys[RELAY_LIST])) continue;
     for (const char *p = line; *p; p++) got |= begins(p, keys[SERVER_NAME]) << RELAY_LIST;
@@ -301,8 +309,10 @@ static u32 set_up(void) {
   if (empty) {
     if (fd >= 0) sceIoClose(fd);
     if (failed) return written(); /* one of them can't be read now: it isn't known what to write */
-    right = !needed;
     *rf_kept &= ~(u32)RF_KEPT_PPSSPP_SETUP;
+    const u32 too_old = main_there && !main_relays;
+    right = !needed || too_old;
+    if (too_old) return 0;
     if (needed && write_ini(fd >= 0)) *rf_kept |= RF_KEPT_PPSSPP_SETUP;
     return needed;
   }

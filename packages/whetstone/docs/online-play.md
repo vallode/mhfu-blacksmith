@@ -114,6 +114,11 @@ its setting. A server that's down isn't a missing setting: that stays RETRYING.
   alone once it has one, defaults and none if they aren't in it. So the disc
   copies `[ControlMapping]` from `controls.ini`, and `[PostShaderSetting]` and
   `[PostShaderList]` from `ppsspp.ini`.
+- The on-screen buttons' places and the custom buttons go to their defaults if
+  the file has no section for them, though a setting missing from a section
+  stays the player's (`ConfigSetting::ReadFromIniSection`, 1.20 to 2.0.2). So
+  the file has `[TouchControls.Landscape]` and `[TouchControls.Portrait]`,
+  empty. Discs of 2026.12.27 left them out.
 - PPSSPP's nickname is per game too. Where the player never chose one
   (`ppsspp.ini` has PPSSPP's default, `PPSSPP`, or none), the file gives the
   hunter's name, as it is before the restart: Change Name doesn't change it
@@ -127,6 +132,14 @@ its setting. A server that's down isn't a missing setting: that stays RETRYING.
   only an emulator has, whether it's on one. So a player with a file of their own sets the
   three in Game Settings, and one who deletes the disc's gets it again unless
   the main settings have the three.
+- Nor by a PPSSPP before 1.20, told by a `ppsspp.ini` with no
+  `AdhocServerRelayMode`. It has no packet relay, so it can't play online here,
+  and it reads a game's file differently: every per-game setting the file leaves
+  out goes to PPSSPP's default (`Config::loadGameConfig` up to 1.19.3), where
+  1.20 and later keep the player's. Discs of 2026.12.27 did write it there,
+  which undid the player's frameskip, resolution, skip buffer effects and the
+  rest. PPSSPP has since written those defaults into the file, so the player
+  has to delete the game's settings, or set them again there.
 - Until the restart, buttons and shaders changed in PPSSPP still go to the main
   files, so the disc copies them again, on entering a place in the village and
   as a save dialog opens, unless PPSSPP has written the game's file meanwhile.

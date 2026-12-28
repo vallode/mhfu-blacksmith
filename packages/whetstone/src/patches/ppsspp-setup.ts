@@ -40,7 +40,8 @@ export const PPSSPP_SETUP_TEXT = [
   `${SYSTEM}/controls.ini`,
   `${SYSTEM}/${WHETSTONE_DISC_ID}_ppsspp.ini`,
   `${SYSTEM}/${WHETSTONE_DISC_ID}_ppsspp.new`,
-  `[Network]\nEnableWlan = True\nproAdhocServer = ${SERVER}\nAdhocServerRelayMode = 1\n\n`,
+  // The touch sections are empty but have to be there: without one, PPSSPP resets the on-screen buttons.
+  `[Network]\nEnableWlan = True\nproAdhocServer = ${SERVER}\nAdhocServerRelayMode = 1\n\n[TouchControls.Landscape]\n[TouchControls.Portrait]\n\n`,
   // What ppsspp.ini has when nothing's missing: lines' starts, then the server's name alone.
   "EnableWlan = True",
   `proAdhocServer = ${SERVER}`,
@@ -48,6 +49,8 @@ export const PPSSPP_SETUP_TEXT = [
   "AdhocServerRelayMode = 0",
   "RelayAdhocServerList",
   SERVER,
+  // Its line whatever it says: PPSSPP before 1.20 has none.
+  "AdhocServerRelayMode = ",
   "[PostShaderSetting]",
   "[PostShaderList]",
   "[ControlMapping]",
