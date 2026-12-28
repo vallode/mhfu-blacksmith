@@ -160,6 +160,8 @@ INIT(new_gestures)
 INIT(event_quests)
 /* Its calls (the Quest Board's and its file's) are its own: its place doesn't matter. */
 INIT(quest_board)
+/* Its call (another hunter's follow code, by its target) is its own: its place doesn't matter. */
+INIT(hall_moves)
 /* Its calls (the quest boards', by their sites) are its own: its place doesn't matter. */
 INIT(dlc_quests)
 /* Before 60 FPS, which walks the list it has added to. */

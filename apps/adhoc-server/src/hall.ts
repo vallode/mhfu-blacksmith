@@ -112,6 +112,18 @@ export function isGamePacket(p: Uint8Array): boolean {
   );
 }
 
+const MOVE_MAGIC = 0x31564f4d; // 'MOV1'
+
+/**
+ * Whether it's where a hunter in a hall is (packages/whetstone/blob/hall-moves.c),
+ * 15 a second: for the others in the hall, nothing to the server.
+ */
+export function isHallMove(p: Uint8Array): boolean {
+  return (
+    p.length === 20 && new DataView(p.buffer, p.byteOffset, 4).getUint32(0, true) === MOVE_MAGIC
+  );
+}
+
 /** Whether it's a hall packet, by its header. */
 function isHallPacket(p: Uint8Array): boolean {
   return p.length >= HEADER + 2 && p[5] === MARK && ((p[8] << 8) | p[9]) === p.length - HEADER;

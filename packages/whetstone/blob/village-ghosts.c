@@ -140,7 +140,6 @@ void rf_release_packet(const u8 *in, u32 size);
 #define SEE_THROUGH_LAYER 7   /* the draw layer of see-through hunters */
 #define ALPHA 0x230
 #define FADE_STEP 0x10
-#define TARGET 0x650
 #define POSITIONS 3
 static const u16 positions[POSITIONS] = {0x40, 0x200, 0x210}; /* x, y, z floats */
 
@@ -526,7 +525,7 @@ static void hold(u8 *g, u32 kind, const float *at) {
   float reach = kind == 0 ? 0.0f : kind == 1 ? WALK_REACH : RUN_REACH;
   /* The follow code never walks a running hunter (one spawned far off runs to it): it stops first. */
   if (kind == 1 && g[UNIT_ACTION] == ACT_RUN) reach = 0.0f;
-  float *target = (float *)(g + TARGET);
+  float *target = (float *)(g + UNIT_TARGET);
   target[0] = at[0] + reach;
   target[1] = at[1];
   target[2] = at[2];

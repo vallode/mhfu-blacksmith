@@ -91,6 +91,7 @@ menus:
     pnpm --filter whetstone hunt party rejoin
     pnpm --filter whetstone hunt party quest-board --servers 2 --apart 174
     pnpm --filter whetstone hunt party hall-quests
+    pnpm --filter whetstone hunt party hall-moves --others <folder>
     pnpm --filter whetstone hunt party endless
     pnpm --filter whetstone hunt party layered-armor --whetstone <folder>
 
@@ -134,6 +135,12 @@ quests and for an Event Quest: the save's first, or the one the test's own
 server hands out (`party/event-quest.ts`). With `--whetstone` it times another checkout the
 same way. `hall-quests` sends two hunters out on a quest, and a third reads
 which one and for how long off the list of halls.
+
+`hall-moves` times how late the others in the hall see a hunter start, walk
+and stop, on the wall clock with the games running freely, and says how evenly
+they saw it walk; `--seed` says who walks. With `--others` the hunters past the
+first two, in any test, play another checkout's disc: how an update looks next
+to players who haven't got it. Tests with two hunters are left out.
 
 `--servers 2 --apart 174` spreads the hunters of any test over linked ad hoc
 servers (`apps/adhoc-server`'s README, "Linked servers"), in turn, with that
