@@ -154,7 +154,7 @@ static const u16 positions[POSITIONS] = {0x40, 0x200, 0x210}; /* x, y, z floats 
 #define TEMPLATES 3
 #define GHOST_ALPHA 0x80
 #define TIMEOUT 120     /* frames without news before a ghost goes */
-#define SPAWN_WAIT 180  /* frames a queued spawn has to show up */
+#define SPAWN_WAIT 180  /* frames a spawn has to show up, once the queue is done with it */
 #define SETTLE 20       /* frames in a new place before ghosts are queued there */
 #define WALK_REACH 80.0f
 #define RUN_REACH 300.0f
@@ -268,7 +268,7 @@ static u16 live[PEERS];
 
 /* A template: player `slot + 1`, idle, walking or running where the local hunter is. */
 struct template {
-  u32 waiting; /* frames since the spawn was queued, while there's no unit yet */
+  u32 waiting; /* frames with no unit since the queue was done with its spawn */
   u8 spawned;
 };
 static struct template templates[TEMPLATES];
@@ -579,11 +579,22 @@ static void forget(void) {
   }
 }
 
-/* Out of the village: the templates' records go, so nothing else loads them. */
+/*
+ * The templates' records go, so nothing else loads them: a quest takes every
+ * player whose record is there, each with the local hunter's name. All three,
+ * known to be up or not, as a spawn can outlast what's known of it: in the
+ * village nobody else has one, the local hunter always being player 0 in
+ * their own game. Going online ends the village (in_village) on the net's
+ * first frame, before a hall's hunters can be heard of.
+ */
+static void drop_records(u8 *table) {
+  if (!was_village) return;
+  for (u32 k = 0; k < TEMPLATES; k++) record(table, k + 1)[0] = 0;
+}
+
+/* Out of the village. */
 static void leave(u8 *table) {
-  for (u32 k = 0; k < TEMPLATES; k++) {
-    if (templates[k].spawned) record(table, k + 1)[0] = 0;
-  }
+  drop_records(table);
   forget();
 }
 
@@ -2199,7 +2210,8 @@ static void crowd_frame(u8 *table, u8 *own, u32 bank) {
     struct template *tp = &templates[t];
     u32 p = t + 1;
     u8 *g = unit(p);
-    if (tp->spawned && !g && !frozen && ++tp->waiting > SPAWN_WAIT) tp->spawned = 0; /* it never came, or went */
+    /* It never came, or went. One still in the queue is only slow to load, and comes yet. */
+    if (tp->spawned && !g && !frozen && queue_free() && ++tp->waiting > SPAWN_WAIT) tp->spawned = 0;
     if (!wanted) {
       if (g && queue_free()) despawn(p);
       if (g || !tp->spawned) {
@@ -2227,6 +2239,7 @@ static void crowd_frame(u8 *table, u8 *own, u32 bank) {
       }
       continue;
     }
+    if (queue_free()) tp->spawned = 1; /* one queued before a change of place, which forgot it: the queue goes on after */
     hold(g, t, at);
   }
   if (bank && !looks_made) make_looks();
@@ -2493,16 +2506,19 @@ static void tag(u8 *arg) {
   m->result = 0;
 }
 
-/* A quest loads every present record: take the templates' away first. And its start takes the net down. */
+/*
+ * A quest loads every present record: take the templates' away first. One
+ * spawned after this goes in leave, before the quest's start (RF_LOAD_DEPART):
+ * the queue fills a record as it starts on it, and it stops with the town.
+ * And the quest's start takes the net down.
+ */
 static void load(u8 *arg) {
   const struct rf_load *l = (const struct rf_load *)arg;
   if (l->phase == RF_LOAD_DEPART) departed = 1;
   if (l->phase != RF_LOAD_ACCEPT) return;
   u8 *table = *rf_ghost_players;
   if (!table) return;
-  for (u32 k = 0; k < TEMPLATES; k++) {
-    if (templates[k].spawned) record(table, k + 1)[0] = 0;
-  }
+  drop_records(table);
   crowd = 0;
   gear_drop(); /* the quest gets the memory back */
 }

@@ -25,6 +25,7 @@ import { hallList, hallQuests } from "./hall-quests.js";
 import { questBoard } from "./quest-board.js";
 import { endless } from "./endless.js";
 import { joinRace } from "./races.js";
+import { villageQuest } from "./village-quest.js";
 
 /** With `among`, only those are to be in the hall, and in each other's games. */
 export type Check = (when: string, among?: Member[]) => Promise<void>;
@@ -1167,4 +1168,5 @@ export const TESTS = [
   awayHunters,
   endless,
   villageDyes,
+  villageQuest,
 ];

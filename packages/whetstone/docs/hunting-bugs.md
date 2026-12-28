@@ -91,6 +91,7 @@ menus:
     pnpm --filter whetstone hunt party new-gestures
     pnpm --filter whetstone hunt party unknown-gesture
     pnpm --filter whetstone hunt party village-dyes
+    pnpm --filter whetstone hunt party village-quest
     pnpm --filter whetstone hunt party away
     pnpm --filter whetstone hunt party hall-smithy
     pnpm --filter whetstone hunt party crowd --seed 1
@@ -130,6 +131,10 @@ still come up, both reach net 4 and count each other by their ghost boxes'
 peer slots. A failed case doesn't stop the rest: circle clears whatever dialog
 it left, both go offline for the next, and one error at the end names every
 failed case with the net states seen.
+
+`village-quest` has three hunters leave on a village quest while a fourth is online in
+the village: one with the ghosts' hidden hunters slow to load, one with the blob having
+lost track of them, which it must find again. Each must be alone on the quest.
 
 `silence` holds back one hunter's connections in a quest, the last guest's or,
 with an even seed, the host's, by a proxy between the games and the server
