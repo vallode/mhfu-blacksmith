@@ -32,7 +32,7 @@ import { decodeObjects } from "../blob/link.js";
 import { HUNT_STATS_OBJECTS } from "../blob/hunt-stats-object.js";
 import { readDiscMonsterNames, type GameData } from "../game/load.js";
 import { DEFAULT_LOCALE, LOCALE_INFO, type Locale } from "../locale.js";
-import { GREAT_THUNDERBUG } from "../game/species.js";
+import { isLargeSpecies } from "../game/species.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
 import { monsterNames } from "../names.js";
 import { MONSTER_NAME_FILE, MONSTER_NAME_INDEXES } from "mhfu-extract/src/strings/monster-names.js";
@@ -106,7 +106,7 @@ export function largeMonsterNames(
   const name = localized ? (emId: number) => localized[emId] ?? fallback(emId) : fallback;
   const out = Buffer.alloc(MONSTER_CHUNK_COUNT * MONSTER_NAME_BYTES);
   for (const { emId, multiplierSet } of readMonsterChunks(ovl, chunks.offset)) {
-    if (emId === 0 || emId === GREAT_THUNDERBUG || multiplierSet <= 0) continue;
+    if (!isLargeSpecies(emId, multiplierSet)) continue;
     const text = name(emId).replace(/[\0-\x1f~]/g, "");
     out.write(trimUtf8(text, MONSTER_NAME_BYTES - 1), emId * MONSTER_NAME_BYTES, "utf8");
   }

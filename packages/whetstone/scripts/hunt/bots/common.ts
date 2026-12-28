@@ -3,7 +3,7 @@ import { AT } from "../layout.js";
 import { exits, leave } from "../exits.js";
 import type { Player } from "../player.js";
 import { takeQuest } from "../quest.js";
-import type { Position, Unit, World } from "../world.js";
+import { isLarge, type Position, type Unit, type World } from "../world.js";
 
 /** The save's pause byte (EU): set while the Hunter's Pact window holds the game. */
 const PAUSE = AT.save + 0x6af1a;
@@ -239,7 +239,7 @@ export class Tour {
   /** The next area, making for a large monster not met yet, where most of what goes wrong is. */
   async hunt(player: Player): Promise<void> {
     const { hunter, monsters } = player.world;
-    const large = monsters.filter((m) => m.maxHealth >= 300 && m.health > 0);
+    const large = monsters.filter((m) => isLarge(m) && m.health > 0);
     for (const m of large) if (m.area === hunter?.area) this.met.add(m.address);
     await this.next(player, large.find((m) => !this.met.has(m.address))?.area);
   }
