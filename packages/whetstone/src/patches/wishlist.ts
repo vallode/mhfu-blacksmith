@@ -3,7 +3,7 @@
  * and decorations at the smithy (START in the Weapon Tree, Improve Weapon
  * targets, Create Armor and Create Decoration), sort/filter by wishlist at the
  * smithy, review per-item and whole-wishlist materials from the smithy's menu
- * or page 3 of both START menus, make a listed piece from it at the smithy, and
+ * or both START menus, make a listed piece from it at the smithy, and
  * see mid-hunt pickup toasts and Quest Reward star pips for materials the
  * wishlist still needs.
  *
@@ -220,7 +220,7 @@ export const wishlist: LoaderFeature = {
         title: "Wishlist",
         notes: [
           "Add up to 32 weapons, armor pieces and decorations with START at the smithy (Weapon Tree, Improve Weapon targets, Create Armor and Create Decoration). Wishlisted gear gets a gold star, sorts to the top of armor and decoration lists, and can be filtered with SELECT in the Weapon Tree.",
-          "Open Wishlist from the smithy's menu or page 3 of the Village and Quest START menus to see per-item materials or every material needed across the whole wishlist. At the smithy, × makes the piece under the cursor. Picking up a needed material in a quest shows a brief toast, and the Quest Reward screen marks needed drops with a gold star.",
+          "Open Wishlist from the smithy's menu or the Village and Quest START menus to see per-item materials or every material needed across the whole wishlist. At the smithy, × makes the piece under the cursor. Picking up a needed material in a quest shows a brief toast, and the Quest Reward screen marks needed drops with a gold star.",
         ],
         lines: [],
         summary: "Wishlist: list gear at the smithy and track materials in town and on hunts",

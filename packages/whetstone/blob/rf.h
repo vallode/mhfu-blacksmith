@@ -1194,9 +1194,10 @@ struct rf_setting {
 void rf_add_setting(const struct rf_setting *setting);
 
 /*
- * An entry on the third page of a START menu (menu.c): the quest's has up to
- * 6, the village's up to 7. Choosing it closes the menu and calls `run`.
- * `help` is two lines of up to 38 columns, split by '\n', in the menu's help
+ * An entry added to a START menu (menu.c), under the game's on the first page
+ * while it has room (4 in the quest's, 5 in the village's), then on the
+ * second; up to 8 a menu. Choosing it closes the menu and calls `run`.
+ * `help` is two lines of up to 34 columns, split by '\n', in the menu's help
  * bar while the cursor's on it. A feature adds its entries from its init;
  * menu.c is only linked in when a disc has the menu hook, so call it through
  * a weak declaration and check it. `menu` is RF_MENU_QUEST or RF_MENU_VILLAGE.

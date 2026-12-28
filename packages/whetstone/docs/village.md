@@ -952,8 +952,8 @@ What it found (`lobby_task.ovl`, EU addresses):
 
 ## Save anywhere
 
-`village.saveAnywhere` (on by default): the village's START menu gets a third
-page ([START menu pages](start-menu.md#start-menu-pages)) with **Save game**,
+`village.saveAnywhere` (on by default): the village's first START
+menu page ([START menu pages](start-menu.md#start-menu-pages)) gets **Save game**,
 which closes the menu and saves with the game's own save window wherever the
 hunter stands, so saving doesn't mean a walk to the House's bed. Choosing it
 is the confirmation: the save starts without a "save?" question, which in the

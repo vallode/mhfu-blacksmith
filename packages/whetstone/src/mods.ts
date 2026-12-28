@@ -571,7 +571,7 @@ export const CALL_ORDER = [
   intro,
   // chef-duel.c knows the board's calls by their sites, the rest by their targets.
   chefDuel,
-  // menu.c knows the START menus' cursor moves by their sites.
+  // menu.c knows the START menus' cursor moves and their lists' box() by their sites.
   menuPages,
   // endless.c knows the reward grid's calls by their target, the clock's by its site.
   endlessHunt,

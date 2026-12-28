@@ -302,7 +302,7 @@ across the whole wishlist, in town and on hunts.
   [new gear](#new-gear) is on) and Wishlist, with L and R stepping between
   classes that have wishlisted weapons.
 - **Wishlist screen:** opened from a fourth **Wishlist** row on the smithy's
-  first menu or from **Wishlist** on page 3 of the Village and Quest START
+  first menu or from **Wishlist** on page 1 of the Village and Quest START
   menus. It turns pages of twelve, as the game's own lists do (← and →, or on
   past either end). **Items** shows each listed piece's zenny cost beside its
   name, its recipe with live `Pouch(Box)/Need` counts, and in the bottom
