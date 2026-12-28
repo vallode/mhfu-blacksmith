@@ -20,6 +20,8 @@ import {
   PLACE,
   QUEST_ID,
   ROCKS,
+  VEGGIE_ELDER,
+  MINER,
   SMALL,
   STATE,
   UNITS,
@@ -71,12 +73,14 @@ test("a gunner's shot is on a weak point by its hitzone; a blade's isn't", () =>
   }
 });
 
-test("hits that don't count: no damage, a dead monster, rocks, a hunter, and anybody else's", () => {
+test("hits that don't count: no damage, a dead monster, rocks, NPCs, a hunter, and anybody else's", () => {
   const t = hunt();
   t.frames();
   t.strike(0);
   t.strike(50, { hp: 0 });
   t.strike(50, { type: ROCKS });
+  t.strike(50, { type: VEGGIE_ELDER });
+  t.strike(50, { type: MINER });
   t.strike(50, { monster: COMRADE });
   t.strike(50, { by: 0x09a7f000 });
   assert.deepEqual(t.row(t.page(), "Hits landed"), ["0"]);
@@ -207,6 +211,8 @@ test("the quest's tab: its clock, monsters, parts and reward", () => {
   t.cpu.setU16(QUEST + 0x29c + KUT_KU * 2, 2);
   t.cpu.setU16(QUEST + 0x29c + SMALL * 2, 7);
   t.cpu.setU16(QUEST + 0x29c + ROCKS * 2, 4);
+  t.cpu.setU16(QUEST + 0x29c + VEGGIE_ELDER * 2, 1);
+  t.cpu.setU16(QUEST + 0x29c + MINER * 2, 1);
   t.cpu.setU16(QUEST + 0x350 + KUT_KU * 2, 1);
   t.cpu.setU8(QUEST + 0x5c2 + KUT_KU, 0b101);
   t.frames();

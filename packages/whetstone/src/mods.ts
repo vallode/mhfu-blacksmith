@@ -696,12 +696,14 @@ export interface ModsOptions {
   localeBundle?: LocaleBundle;
   /** A randomizer's own late patches (randomfu's guides), run before the area map, paint, Monster List and button icons. */
   late?: () => Report[];
+  /** Told how much of the mods' work is done, 0 to 1, as each blob feature is looked for. */
+  progress?: (done: number) => void;
 }
 
 /** The testing options of `ModsOptions`: the ones a randomizer doesn't hand over. */
 export type TestingOptions = Omit<
   ModsOptions,
-  "scripts" | "quests" | "features" | "pactRng" | "late"
+  "scripts" | "quests" | "features" | "pactRng" | "late" | "progress"
 >;
 
 export interface ModsResult {
@@ -1156,6 +1158,7 @@ function newLoaderPlan(context: StaticContext, reports: Report[]): LoaderPlan {
     hookSites: typeof sites !== "string" ? sites : game.eboot ? findPadSites(game.eboot) : sites,
     pause: typeof sites === "string" ? sites : findPauseSites(game.eboot!),
     isOn: (feature) => feature.on?.(settings) ?? true,
+    reached: featureProgress(context.options),
     prepared: new Set(),
     standaloneParts: new Map(),
     fixedParts: new Map(),
@@ -1189,9 +1192,19 @@ function newLoaderPlan(context: StaticContext, reports: Report[]): LoaderPlan {
   };
 }
 
+/** Tells `ModsOptions.progress` as each feature of the groups below is reached: finding their sites is most of a run. */
+function featureProgress({ progress }: ModsOptions): () => void {
+  const total = [STANDALONE_FEATURES, FIXED_FEATURES, MENU_FEATURES]
+    .flatMap((groups) => Object.values<readonly LoaderFeature[]>(groups))
+    .reduce((sum, group) => sum + group.length, 0);
+  let reached = 0;
+  return () => progress?.(++reached / (total + 1));
+}
+
 /** A group of `STANDALONE_FEATURES`: in every loader when on, else with the START menu entry. */
 function addStandalone(plan: LoaderPlan, group: keyof typeof STANDALONE_FEATURES) {
   for (const feature of STANDALONE_FEATURES[group]) {
+    plan.reached();
     const part = addFeature(plan, feature, plan.isOn(feature) ? plan.objects : plan.optional);
     if (part) plan.standaloneParts.set(feature, part);
   }
@@ -1200,6 +1213,7 @@ function addStandalone(plan: LoaderPlan, group: keyof typeof STANDALONE_FEATURES
 /** A group of `FIXED_FEATURES`. */
 function addFixed(plan: LoaderPlan, group: keyof typeof FIXED_FEATURES) {
   for (const feature of FIXED_FEATURES[group]) {
+    plan.reached();
     const part = addFeature(plan, feature, plan.objects);
     if (part) plan.fixedParts.set(feature, part);
   }
@@ -1209,6 +1223,7 @@ function addFixed(plan: LoaderPlan, group: keyof typeof FIXED_FEATURES) {
 function addMenuFeatures(plan: LoaderPlan, group: MenuGroup) {
   if (!plan.menus) return;
   for (const feature of MENU_FEATURES[group]) {
+    plan.reached();
     if (feature.replacedBy && plan.menuParts.has(feature.replacedBy)) continue;
     const part = addFeature(plan, feature, plan.optional, plan.menus);
     if (part) plan.menuParts.set(feature, part);

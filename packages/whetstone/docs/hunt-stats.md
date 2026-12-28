@@ -29,16 +29,16 @@ bar of each one's share of the damage.
 
 Attack:
 
-| Row                 | Counts                                                                                                         |
-| ------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Damage dealt        | What hits took off monsters, large and small, perks and pacts included; a last hit counts only the health left |
-| Share of the damage | Of the party's                                                                                                 |
-| Damage a minute     | Over the hunter's time on the quest, not only in combat                                                        |
-| Elemental damage    | The element's part of Damage dealt                                                                             |
-| Bombs and shells    | Damage of the fixed kind                                                                                       |
-| Average, Biggest    | The biggest is before a last hit is cut to the health left                                                     |
-| Critical, Negative  | Affinity's roll, of the hits that have one: not bombs and shells                                               |
-| Weak point hits     | The hits damage numbers show in orange ([Damage numbers](hud.md#damage-numbers))                               |
+| Row                 | Counts                                                                                                                                                               |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Damage dealt        | What hits took off monsters, large and small, perks and pacts included; a last hit counts only the health left; hits on the Veggie Elder and the miner count nowhere |
+| Share of the damage | Of the party's                                                                                                                                                       |
+| Damage a minute     | Over the hunter's time on the quest, not only in combat                                                                                                              |
+| Elemental damage    | The element's part of Damage dealt                                                                                                                                   |
+| Bombs and shells    | Damage of the fixed kind                                                                                                                                             |
+| Average, Biggest    | The biggest is before a last hit is cut to the health left                                                                                                           |
+| Critical, Negative  | Affinity's roll, of the hits that have one: not bombs and shells                                                                                                     |
+| Weak point hits     | The hits damage numbers show in orange ([Damage numbers](hud.md#damage-numbers))                                                                                     |
 
 Effects: KO, poison, paralysis and sleep are the status built up on monsters
 that can take it, as the status numbers show it ([Damage numbers](hud.md#damage-numbers)).

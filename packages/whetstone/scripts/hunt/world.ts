@@ -4,6 +4,7 @@
  */
 import { AT } from "./layout.js";
 import type { Psp } from "./psp.js";
+import { isNpc } from "../../src/game/species.js";
 
 const { frames: FRAMES, save: SAVE, units: UNITS, monsters: MONSTERS } = AT;
 /**
@@ -66,6 +67,14 @@ export interface World {
    */
   arenaFree?: number;
 }
+
+/** Rocks to break, a unit like any monster with 4,000 health: they never move (RF_EM_ROCKS in blob/rf.h). */
+const ROCKS = 29;
+/** Whether a unit is a monster, not rocks or an NPC, whose health pools can be a large monster's. */
+export const isMonster = ({ kind }: Unit) => kind !== ROCKS && !isNpc(kind);
+/** Whether it's a large monster: its health pool is at least this. */
+const LARGE_HEALTH = 300;
+export const isLarge = (m: Unit) => isMonster(m) && m.maxHealth >= LARGE_HEALTH;
 
 export const isPointer = (address: number) =>
   address >= 0x08800000 && address < 0x0a000000 && address % 4 === 0;
