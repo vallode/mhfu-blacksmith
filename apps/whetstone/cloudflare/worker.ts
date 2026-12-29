@@ -15,7 +15,7 @@ interface Env extends EventEnv, OnlineEnv {
 export default {
   fetch(request: Request, env: Env): Promise<Response> {
     const { pathname } = new URL(request.url);
-    if (pathname === ONLINE_PATH) return handleOnline(env);
+    if (pathname === ONLINE_PATH) return handleOnline(request, env);
     if (pathname === EVENT_PATH) return handleEvent(request, env);
     return env.ASSETS.fetch(request);
   },

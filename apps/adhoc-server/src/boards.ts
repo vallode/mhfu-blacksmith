@@ -13,12 +13,13 @@
  * since they're the caller's.
  */
 
-import type { ApiReply } from "./api.js";
+import { type ApiReply, isId, parseJsonObject } from "./api.js";
 import type { LinkStore } from "./link.js";
 import {
   DAY_MS,
   PERIODS,
   STATS,
+  type OwnedValue,
   type Period,
   type Stat,
   type StatsStore,
@@ -29,14 +30,27 @@ export const BOARD_PATHS = new Set(["/leaderboard", "/stats", "/stats/public"]);
 /** Places shown on a board. */
 export const TOP = 10;
 
-const isId = (v: unknown): v is string => typeof v === "string" && /^\d{1,24}$/.test(v);
-
 export interface BoardEntry {
   rank: number;
   value: number;
   /** The hunter's save name and Discord account: left out for an account that hid them. */
   name?: string;
   discordId?: string;
+}
+
+/** A board with each hunter's link, those no longer linked left out: one query when both are in one file. */
+function ownedBoard(stats: StatsStore, links: LinkStore, stat: Stat, from: number): OwnedValue[] {
+  const joined = links.db === stats.db ? stats.ownedBoard(stat, from) : undefined;
+  if (joined) return joined;
+  const shown = new Map<string, boolean>();
+  return stats.board(stat, from).flatMap(({ hunter, value }) => {
+    const row = links.get(hunter);
+    if (!row) return [];
+    const { discordId, saveName } = row;
+    const isPublic = shown.get(discordId) ?? stats.isPublic(discordId);
+    shown.set(discordId, isPublic);
+    return [{ hunter, value, discordId, saveName, isPublic }];
+  });
 }
 
 /** A request that has passed api.ts's `verify`. */
@@ -47,13 +61,8 @@ export function handleBoards(
   body: string,
   now: number,
 ): ApiReply {
-  let input: Record<string, unknown>;
-  try {
-    input = JSON.parse(body) as Record<string, unknown>;
-    if (!input || typeof input !== "object") throw new Error();
-  } catch {
-    return { status: 400, json: { error: "not JSON" } };
-  }
+  const input = parseJsonObject(body);
+  if (!input) return { status: 400, json: { error: "not JSON" } };
   if (!isId(input.discordId)) return { status: 400, json: { error: "discordId" } };
   const caller = input.discordId;
   const today = Math.floor(now / DAY_MS);
@@ -63,31 +72,17 @@ export function handleBoards(
       const period = (input.period ?? "week") as Period;
       if (!PERIODS.includes(period)) return { status: 400, json: { error: "period" } };
       const stat = input.stat as Stat;
-      const rows = stats.board(stat, firstDay(period, today));
-      // Competition ranking: equal values share a place. Hunters no longer linked are left out.
-      const ranked: (BoardEntry & { hunter: string; owner: string; save: string })[] = [];
-      for (const r of rows) {
-        const row = links.get(r.hunter);
-        if (!row) continue;
+      // Competition ranking: equal values share a place.
+      const ranked: (OwnedValue & { rank: number })[] = [];
+      for (const r of ownedBoard(stats, links, stat, firstDay(period, today))) {
         const prev = ranked.at(-1);
         const rank = prev && prev.value === r.value ? prev.rank : ranked.length + 1;
-        ranked.push({
-          rank,
-          value: r.value,
-          hunter: r.hunter,
-          owner: row.discordId,
-          save: row.saveName,
-        });
+        ranked.push({ ...r, rank });
       }
-      const shown = new Map<string, boolean>();
-      const isPublic = (id: string) => {
-        if (!shown.has(id)) shown.set(id, stats.isPublic(id));
-        return shown.get(id)!;
-      };
       const top = ranked
         .slice(0, TOP)
-        .map(({ rank, value, owner, save }) =>
-          isPublic(owner) ? { rank, value, name: save, discordId: owner } : { rank, value },
+        .map(({ rank, value, saveName, discordId, isPublic }): BoardEntry =>
+          isPublic ? { rank, value, name: saveName, discordId } : { rank, value },
         );
       const you = links.byDiscord(caller).map((h) => {
         const at = ranked.find((r) => r.hunter === h.id);
@@ -95,7 +90,7 @@ export function handleBoards(
       });
       return {
         status: 200,
-        json: { stat, period, hunters: ranked.length, top, you, public: isPublic(caller) },
+        json: { stat, period, hunters: ranked.length, top, you, public: stats.isPublic(caller) },
       };
     }
     case "/stats": {

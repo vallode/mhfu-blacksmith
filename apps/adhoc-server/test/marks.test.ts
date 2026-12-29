@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { HEADER, LINK_MAGIC, MemoryStore, type HunterRow } from "../src/link.js";
 import {
   DEFAULT_EARLY_TESTER_UNTIL,
@@ -380,4 +380,146 @@ test("parseTeam: IDs alone or as name=ID; none when empty; anything else is an e
   assert.deepEqual(parseTeam(""), []);
   for (const bad of ["12,vallode", "=12", "Vallode=", "12 34"])
     assert.throws(() => parseTeam(bad), /TEAM_ACCOUNTS/, bad);
+});
+
+/** Marks on SQLite with hall time, wired as server.ts does, and how often the stores were read. */
+function cached() {
+  const store = new SqliteStore(":memory:");
+  const stats = new StatsStore(store.db);
+  const marks = new Marks({
+    links: store,
+    store,
+    earlyTesterUntil: 10 * DAY,
+    hallSeconds: (hunter) => stats.hallSeconds(hunter),
+  });
+  stats.onHallSecondsChanged = (hunters) => {
+    for (const hunter of hunters) marks.invalidateHunter(hunter);
+  };
+  const reads = mock.method(store, "marks");
+  const hall = (hunter: string, seconds: number) =>
+    stats.add(1, [{ hunter, online: seconds, village: 0, hall: seconds, sessions: 0 }], []);
+  return { store, stats, marks, hall, reads: () => reads.mock.callCount() };
+}
+
+test("a MARKS asked again runs no query", () => {
+  const { store, marks } = cached();
+  store.put(row("a", "1", DAY));
+  store.put(row("b", "2", 20 * DAY));
+  const members = [
+    { mac: mac(1), hunter: "a" },
+    { mac: mac(2), hunter: "b" },
+  ];
+  const first = marks.packet(members);
+  const proto = Object.getPrototypeOf(store.db.prepare("SELECT 1")) as Record<
+    "get" | "all" | "run",
+    (...args: unknown[]) => unknown
+  >;
+  const mocks = (["get", "all", "run"] as const).map((name) => mock.method(proto, name));
+  try {
+    assert.deepEqual(marks.packet(members), first);
+    assert.deepEqual(
+      mocks.map((m) => m.mock.callCount()),
+      [0, 0, 0],
+    );
+  } finally {
+    for (const m of mocks) m.mock.restore();
+  }
+  assert.deepEqual(entries(first), [[1, EARLY_TESTER]]);
+  store.close();
+});
+
+test("marks kept in memory follow show, linked, playtester, unlinking and relinking", () => {
+  const { store, marks } = cached();
+  store.put(row("a", "1", 20 * DAY));
+  assert.equal(marks.markOf("a"), 0);
+  marks.playtester("1");
+  assert.equal(marks.markOf("a"), EARLY_TESTER);
+  assert.ok(marks.show("1", 0));
+  assert.equal(marks.markOf("a"), 0);
+  assert.ok(marks.show("1", EARLY_TESTER));
+  assert.equal(marks.markOf("a"), EARLY_TESTER);
+  assert.deepEqual(marks.marksOf("2"), []);
+  marks.linked("2", DAY);
+  assert.deepEqual(marks.marksOf("2"), [EARLY_TESTER]);
+  // Moved to an account with none, then unlinked.
+  store.put(row("a", "3", 20 * DAY));
+  assert.equal(marks.markOf("a"), 0);
+  store.delete("a");
+  assert.equal(marks.markOf("a"), 0);
+  // Its account's hunters are read again: the first link before the cutoff counts.
+  store.put(row("b", "3", DAY));
+  assert.deepEqual(marks.marksOf("3"), [EARLY_TESTER]);
+  store.close();
+});
+
+test("marksOf's array is the caller's: changing it changes nothing kept", () => {
+  const { store, marks } = cached();
+  store.put(row("a", "1", DAY));
+  marks.marksOf("1").push(9);
+  assert.deepEqual(marks.marksOf("1"), [EARLY_TESTER]);
+  store.close();
+});
+
+test("hall time that changes has its account's marks worked out again, until it's a Hall Regular", () => {
+  const { store, stats, marks, hall, reads } = cached();
+  store.put(row("a", "1", 20 * DAY));
+  store.put(row("b", "2", 20 * DAY));
+  hall("a", HALL_REGULAR_SECONDS - 60);
+  assert.equal(marks.markOf("a"), 0);
+  assert.equal(marks.markOf("b"), 0);
+  hall("a", 60);
+  let before = reads();
+  assert.equal(marks.markOf("b"), 0);
+  assert.equal(reads(), before, "another account's is kept");
+  assert.equal(marks.markOf("a"), HALL_REGULAR);
+  before = reads();
+  hall("a", 60);
+  assert.equal(marks.markOf("a"), HALL_REGULAR);
+  assert.equal(reads(), before, "more hall time changes nothing");
+  // Hall time moved to another hunter, as a relink does.
+  stats.replace("a", "b");
+  assert.equal(marks.markOf("b"), HALL_REGULAR);
+  marks.invalidateHunter("nobody");
+  store.close();
+});
+
+test("invalidate: one account's marks, or everyone's, are read again", () => {
+  const { store, marks, reads } = cached();
+  store.put(row("a", "1", DAY));
+  store.put(row("b", "2", DAY));
+  const ask = () => {
+    const before = reads();
+    marks.markOf("a");
+    marks.markOf("b");
+    return reads() - before;
+  };
+  ask();
+  assert.equal(ask(), 0);
+  marks.invalidate("1");
+  assert.equal(ask(), 1);
+  marks.invalidate();
+  assert.equal(ask(), 2);
+  store.close();
+});
+
+test("a store that can't say when an account changes is read every time", () => {
+  const links = new MemoryStore();
+  links.put(row("a", "1", DAY));
+  const given = new Set<number>();
+  const marks = new Marks({
+    links,
+    earlyTesterUntil: 0,
+    store: {
+      marks: () => [...given],
+      give: (_, mark) => void given.add(mark),
+      chosen: () => undefined,
+      choose: () => {},
+    },
+  });
+  assert.equal(marks.markOf("a"), 0);
+  given.add(5);
+  assert.equal(marks.markOf("a"), 5);
+  marks.invalidate("1"); // nothing kept, no error
+  marks.invalidate();
+  marks.invalidateHunter("a");
 });

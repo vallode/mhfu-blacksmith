@@ -29,6 +29,12 @@ import {
 import type { Region } from "mhfu-extract/src/container/sfo.js";
 import { SECTOR_SIZE } from "./image.js";
 
+/**
+ * The most sectors a table of contents can take (512 KB; the discs' take
+ * 17 or fewer): a damaged disc's can claim the whole of DATA.BIN.
+ */
+export const MAX_TOC_SECTORS = 256;
+
 /** Reads `length` bytes at `offset` within DATA.BIN. */
 export type ReadAt = (offset: number, length: number) => Buffer;
 
@@ -47,7 +53,7 @@ export class DataBin {
     const starts = encrypted ?? readStarts(readAt, size, false);
     if (!starts) {
       throw new Error(
-        "DATA.BIN has no valid table of contents, encrypted or plain: no run of sector offsets ending at the file's size",
+        `DATA.BIN has no valid table of contents, encrypted or plain: no run of sector offsets ending at the file's size in its first ${MAX_TOC_SECTORS} sectors`,
       );
     }
     this.starts = starts;
@@ -169,11 +175,26 @@ export class DataBinCipher {
     return this.apply(bytes, offset, true);
   }
 
+  /** `decrypt` over `bytes` themselves: only for bytes nothing else holds. */
+  decryptInPlace(bytes: Buffer, offset: number): void {
+    this.applyInPlace(bytes, offset, false);
+  }
+
+  /** `encrypt` over `bytes` themselves: only for bytes nothing else holds. */
+  encryptInPlace(bytes: Buffer, offset: number): void {
+    this.applyInPlace(bytes, offset, true);
+  }
+
   private apply(bytes: Buffer, offset: number, encrypt: boolean): Buffer {
+    const out = Buffer.from(bytes);
+    this.applyInPlace(out, offset, encrypt);
+    return out;
+  }
+
+  private applyInPlace(bytes: Buffer, offset: number, encrypt: boolean): void {
     if (offset % SECTOR_SIZE !== 0 || bytes.length % SECTOR_SIZE !== 0) {
       throw new RangeError("DataBinCipher works in whole sectors");
     }
-    const out = Buffer.from(bytes);
     const first = offset / SECTOR_SIZE;
     const end = first + bytes.length / SECTOR_SIZE;
     // The stream a sector belongs to: -1 for the TOC, else the file's index.
@@ -186,12 +207,11 @@ export class DataBinCipher {
         const from = (sector - first) * SECTOR_SIZE;
         const to = (streamEnd - first) * SECTOR_SIZE;
         const word = ((sector - streamStart) * SECTOR_SIZE) / 4;
-        cipherRun(out, from, to, streamStart, word, encrypt);
+        cipherRun(bytes, from, to, streamStart, word, encrypt);
       }
       sector = Math.max(sector, streamEnd);
       file++;
     }
-    return out;
   }
 
   /** The stream sector `sector` is in: -1 for the TOC, else the last file starting at or before it. */
@@ -262,8 +282,8 @@ function cipherRun(
 
 /**
  * The TOC's file start sectors up to and including the end-of-file entry,
- * or null unless it is a real TOC: it fits in the file, its first entry is
- * its own size, the sectors never go backwards, and one of them is the
+ * or null unless it is a real TOC: it fits in the file and in
+ * `MAX_TOC_SECTORS`, its first entry is its own size, the sectors never go backwards, and one of them is the
  * file's size in sectors. FUComplete stores DATA.BIN without the cipher,
  * which shows here, so callers try both.
  */
@@ -272,7 +292,8 @@ function readStarts(readAt: ReadAt, size: number, encrypted: boolean): number[] 
   if (size < 4) return null;
   const tocSectors = decode(readAt(0, 4)).readUInt32LE(0);
   const tocBytes = tocSectors * SECTOR_SIZE;
-  if (tocBytes === 0 || tocBytes > size) return null;
+  // Null, not an error: a plain TOC's size is nonsense read through the cipher.
+  if (tocSectors === 0 || tocSectors > MAX_TOC_SECTORS || tocBytes > size) return null;
   const toc = decode(readAt(0, tocBytes));
   const totalSectors = size / SECTOR_SIZE;
   const starts: number[] = [];

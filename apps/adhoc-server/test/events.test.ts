@@ -16,8 +16,10 @@ import {
   checkQuest,
   isEventsPacket,
   questDirReader,
+  questDirReaderAsync,
   questVersion,
   readQuestDir,
+  readQuestDirAsync,
   takeQuests,
 } from "../src/events.js";
 import { HEADER, LINK_MAGIC } from "../src/link.js";
@@ -261,4 +263,111 @@ test("only ASK and GET with the link magic are event packets; set() changes what
   events.set([quest(60200)]);
   assert.equal(events.answer(get(60100, 0)), undefined);
   assert.ok(events.answer(get(60200, 0)));
+});
+
+function wirePacket(type: number, body: Uint8Array): Uint8Array {
+  const out = new Uint8Array(HEADER + body.length);
+  new DataView(out.buffer).setUint32(0, LINK_MAGIC, true);
+  out[4] = type;
+  out.set(body, HEADER);
+  return out;
+}
+
+function expectedList(quests: ReturnType<typeof quest>[]): Uint8Array {
+  const body = new Uint8Array(4 + quests.length * 8);
+  const view = new DataView(body.buffer);
+  body[0] = quests.length;
+  quests.forEach((q, k) => {
+    view.setUint16(4 + k * 8, q.id, true);
+    view.setUint16(4 + k * 8 + 2, q.data.length, true);
+    view.setUint32(4 + k * 8 + 4, q.version, true);
+  });
+  return wirePacket(EVENTS_LIST, body);
+}
+
+function expectedPart(q: ReturnType<typeof quest>, part: number): Uint8Array {
+  const bytes = q.data.subarray(part * PART_BYTES, (part + 1) * PART_BYTES);
+  const body = new Uint8Array(8 + bytes.length);
+  const view = new DataView(body.buffer);
+  view.setUint16(0, q.id, true);
+  view.setUint16(2, part, true);
+  view.setUint32(4, q.version, true);
+  body.set(bytes, 8);
+  return wirePacket(EVENTS_PART, body);
+}
+
+test("EventQuests prebuilt list and part packets match the wire bytes across set() updates", () => {
+  const cases = [
+    [],
+    [quest(60100, 2500)],
+    [quest(60100, 2500), quest(60101, 300), quest(60200, PART_BYTES)],
+    [quest(60200, PART_BYTES + 1), quest(60201)],
+    [],
+  ];
+  const events = new EventQuests();
+  for (const list of cases) {
+    events.set(list);
+    const kept = list.slice(0, EVENTS_MAX);
+    assert.deepEqual(events.listPacket(), expectedList(kept));
+    for (const q of kept) {
+      const parts = Math.ceil(q.data.length / PART_BYTES);
+      for (let part = 0; part <= parts; part++) {
+        const want = part * PART_BYTES >= q.data.length ? undefined : expectedPart(q, part);
+        assert.deepEqual(events.partPacket(q.id, part), want);
+      }
+    }
+  }
+});
+
+test("questDirReaderAsync loads and reloads without overlapping, logging changes once", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "events-async-"));
+  const said: string[] = [];
+  const log = { log: (t: string) => said.push(t), error: (t: string) => said.push(`! ${t}`) };
+  const events = new EventQuests();
+  const read = questDirReaderAsync(
+    join(dir, "week"),
+    events,
+    log,
+    () => Date.now() + SETTLE_MS + 1000,
+  );
+  const v100 = questVersion(questFile(60100)).toString(16);
+  try {
+    const first = read();
+    const second = read();
+    assert.equal(first, second, "an overlapping read shares the one under way");
+    await first;
+    assert.equal(said.length, 1);
+    assert.match(said[0]!, /^! event quests: can't read .*week/);
+
+    mkdirSync(join(dir, "week"));
+    await read();
+    assert.deepEqual(said.slice(1), ["event quests: none"]);
+
+    writeFileSync(join(dir, "week", "a.mib"), questFile(60100));
+    await read();
+    assert.deepEqual(
+      events.list().map((q) => q.id),
+      [60100],
+    );
+    assert.deepEqual(said.slice(2), [`event quests: 60100 a.mib (${v100})`]);
+    await read();
+    assert.equal(said.length, 3, "unchanged reading isn't said again");
+
+    const next = questFile(60100, 2500, 0x34);
+    writeFileSync(join(dir, "week", "a.mib"), next);
+    await read();
+    assert.deepEqual(said.slice(3), [
+      `event quests: 60100 a.mib (${questVersion(next).toString(16)})`,
+    ]);
+
+    rmSync(join(dir, "week"), { recursive: true });
+    await read();
+    await read();
+    assert.equal(said.length, 5);
+    assert.match(said[4]!, /^! event quests: can't read .*week/);
+
+    await assert.rejects(readQuestDirAsync(join(dir, "absent")), /ENOENT/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

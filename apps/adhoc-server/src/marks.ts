@@ -41,7 +41,7 @@
  *   MARKS      server  count [1], 0 [3], then per hunter: MAC [6], mark [1], 0 [1]
  */
 
-import { HEADER, LINK_MAGIC, type LinkStore } from "./link.js";
+import { HEADER, LINK_MAGIC, type LinkStore, remember } from "./link.js";
 
 /** The port the disc asks from, on the beacon's MAC: the Wardrobe's is 20102. */
 export const MARKS_PORT = 20103;
@@ -73,6 +73,14 @@ export interface MarkStore {
   /** The mark the account chose to show, 0 for none; undefined when it hasn't chosen. */
   chosen(discordId: string): number | undefined;
   choose(discordId: string, mark: number, at: number): void;
+  /** Calls `changed` with each account whose marks or choice change from here on (give, choose). */
+  watch?(changed: (discordId: string) => void): void;
+}
+
+/** What an account's marks come to. */
+interface Standing {
+  marks: readonly number[];
+  shown: number;
 }
 
 export interface MarksOptions {
@@ -95,13 +103,57 @@ export interface Member {
 
 export class Marks {
   private readonly now: () => number;
+  /**
+   * Accounts' marks as last worked out: discs ask every few seconds. The
+   * stores say when an account changes (`watch`); hall time is
+   * `invalidateHunter`'s. Unused when a store can't say.
+   */
+  private readonly standings: Map<string, Standing> | undefined;
 
   constructor(private readonly options: MarksOptions) {
     this.now = options.now ?? Date.now;
+    const { links, store } = options;
+    if (!links.watch || !store.watch) return;
+    this.standings = new Map();
+    const changed = (discordId: string) => this.invalidate(discordId);
+    links.watch(changed);
+    store.watch(changed);
+  }
+
+  /** Forgets what's kept of an account, or of all of them: the next ask reads the stores. */
+  invalidate(discordId?: string): void {
+    if (discordId === undefined) this.standings?.clear();
+    else this.standings?.delete(discordId);
+  }
+
+  /**
+   * A hunter's hall time changed (StatsStore.onHallSecondsChanged): its
+   * account is worked out again, unless it's a Hall Regular already, which
+   * hall time can't change.
+   */
+  invalidateHunter(hunter: string): void {
+    if (!this.standings?.size) return;
+    const discordId = this.options.links.get(hunter)?.discordId;
+    if (discordId === undefined) return;
+    if (!this.standings.get(discordId)?.marks.includes(HALL_REGULAR)) this.invalidate(discordId);
+  }
+
+  private standing(discordId: string): Standing {
+    const kept = this.standings?.get(discordId);
+    if (kept) return kept;
+    const marks = this.earned(discordId);
+    const standing = { marks, shown: this.pick(marks, this.options.store.chosen(discordId)) };
+    if (this.standings) remember(this.standings, discordId, standing);
+    return standing;
   }
 
   /** The account's marks, lowest first, with any it has earned since it last asked. */
   marksOf(discordId: string): number[] {
+    return [...this.standing(discordId).marks];
+  }
+
+  /** `marksOf` from the stores, giving what's due. */
+  private earned(discordId: string): number[] {
     // Team is the list's alone, whatever the store says.
     const marks = this.options.store.marks(discordId).filter((m) => m !== TEAM);
     const hunters = this.options.links.byDiscord(discordId);
@@ -143,8 +195,10 @@ export class Marks {
 
   /** The mark the account shows: the one it chose, if it still has it, else Team, else its lowest; 0 for none. */
   shownBy(discordId: string): number {
-    const marks = this.marksOf(discordId);
-    const chosen = this.options.store.chosen(discordId);
+    return this.standing(discordId).shown;
+  }
+
+  private pick(marks: readonly number[], chosen: number | undefined): number {
     if (chosen === 0) return 0;
     if (chosen !== undefined && marks.includes(chosen)) return chosen;
     return marks.includes(TEAM) ? TEAM : (marks[0] ?? 0);

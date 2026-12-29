@@ -10,7 +10,7 @@ import {
   Live,
   LIVE_PATHS,
   handleLive,
-  hallOf,
+  hallNumber,
   type OnlineHunter,
   type PresenceStore,
 } from "../src/live.js";
@@ -35,13 +35,13 @@ function setup(online: OnlineHunter[] = []) {
   return { store, live, online };
 }
 
-test("hallOf: the 24 halls by number from 1, nothing else", () => {
-  assert.equal(hallOf("MHP2Q000"), 1);
-  assert.equal(hallOf("MHP2Q023"), 24);
-  assert.equal(hallOf("MHP2Q024"), undefined);
-  assert.equal(hallOf("MHP2Q00"), undefined);
-  assert.equal(hallOf("POKKE"), undefined);
-  assert.equal(hallOf(undefined), undefined);
+test("hallNumber: the 24 halls by number from 1, nothing else", () => {
+  assert.equal(hallNumber("MHP2Q000"), 1);
+  assert.equal(hallNumber("MHP2Q023"), 24);
+  assert.equal(hallNumber("MHP2Q024"), undefined);
+  assert.equal(hallNumber("MHP2Q00"), undefined);
+  assert.equal(hallNumber("POKKE"), undefined);
+  assert.equal(hallNumber(undefined), undefined);
 });
 
 test("places: every account but those that turned live roles off", () => {

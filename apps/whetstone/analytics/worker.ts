@@ -2,7 +2,7 @@
  * The Worker's side of the builder's events: takes the page's (client.ts) at
  * EVENT_PATH and writes them to the EVENTS Analytics Engine dataset. Without
  * the binding (a local run, a preview) they're accepted and dropped.
- * `pnpm analytics` reads them back (report.mts). Each address may send 600
+ * `pnpm analytics` reads them back (report.mts). Each address may send 60
  * events a minute (EVENT_LIMITER), a coarse flood guard; a script can still
  * send plausible events slowly.
  */
@@ -18,7 +18,13 @@ export interface EventEnv {
 /** Bodies longer than this are refused before parsing. */
 export const MAX_EVENT_BODY = 4096;
 
-const empty = (status: number) => new Response(null, { status });
+/** Headers every Worker answer carries (cloudflare/worker.ts). */
+const SECURITY_HEADERS = {
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+};
+
+const empty = (status: number) => new Response(null, { status, headers: SECURITY_HEADERS });
 
 /** Writes one event, with what the request says about its sender. Never throws. */
 function record(request: Request, env: EventEnv, body: EventBody | unknown): void {
@@ -72,9 +78,17 @@ async function eventText(request: Request): Promise<string | null> {
 
 export async function handleEvent(request: Request, env: EventEnv): Promise<Response> {
   if (request.method !== "POST") return empty(405);
-  // Events come from the site's own page.
+  // Events come from the site's own page: Fetch Metadata says same-origin, or
+  // the Origin header names this site. Under Referrer-Policy: no-referrer,
+  // Firefox sets `Origin: null` on no-cors sendBeacon POSTs, which is only
+  // accepted when Fetch Metadata proves `same-origin`.
   const site = request.headers.get("sec-fetch-site");
+  const origin = request.headers.get("origin");
+  const sameOrigin = new URL(request.url).origin;
+  const originOk = origin === sameOrigin || (origin === "null" && site === "same-origin");
+  if (origin !== null && !originOk) return empty(403);
   if (site && site !== "same-origin") return empty(403);
+  if (site !== "same-origin" && origin !== sameOrigin) return empty(403);
   if (!(await allowEvent(request, env))) return empty(429);
   const text = await eventText(request);
   if (text === null) return empty(413);

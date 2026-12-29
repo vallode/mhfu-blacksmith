@@ -2,7 +2,7 @@
  * What the builder says about a checked disc, and what updating one made by
  * an earlier Whetstone means. Pure: no DOM, so the tests can read it.
  */
-import type { Release } from "whetstone/src/releases.js";
+import type { ReleaseMeta } from "whetstone/src/release-meta.js";
 import type { DiscOutcome } from "./analytics/events.js";
 import { formatWhetstoneVersion } from "whetstone/src/version.js";
 import type { Response } from "./protocol.js";
@@ -54,7 +54,7 @@ export function compareVersions(a: string, b: string): number {
 }
 
 /** The releases newer than `version`, newest first; none if it isn't one of them. */
-export function releasesSince(releases: readonly Release[], version: string): Release[] {
+export function releasesSince(releases: readonly ReleaseMeta[], version: string): ReleaseMeta[] {
   const at = releases.findIndex((release) => release.version === version);
   return at === -1 ? [] : releases.slice(0, at);
 }
@@ -67,7 +67,7 @@ export function releasesSince(releases: readonly Release[], version: string): Re
 export function checkedMessage(
   r: Checked,
   current: string,
-  releases: readonly Release[],
+  releases: readonly ReleaseMeta[],
 ): { text: string; tone: "ok" | "err"; notice?: true } {
   const unsupported = { text: UNSUPPORTED, tone: "err" as const };
   if (r.patched && r.previous) {
@@ -128,7 +128,7 @@ export function checkedMessage(
 export function discOutcome(
   r: Checked,
   current: string,
-  releases: readonly Release[],
+  releases: readonly ReleaseMeta[],
 ): DiscOutcome {
   const usable = discUsable(r, current, releases);
   if (usable) return r.patched ? "update" : "new";
@@ -138,7 +138,7 @@ export function discOutcome(
 }
 
 /** Whether the disc can be patched: what `checkedMessage` passes. */
-export function discUsable(r: Checked, current: string, releases: readonly Release[]): boolean {
+export function discUsable(r: Checked, current: string, releases: readonly ReleaseMeta[]): boolean {
   return checkedMessage(r, current, releases).tone === "ok";
 }
 

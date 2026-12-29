@@ -1,6 +1,7 @@
 /**
  * Releases what's in `changes/`: adds a release dated today to
- * `src/releases.ts` and one to randomfu's that names it, then deletes the
+ * `src/releases.ts` (its version to `src/release-meta.ts` too) and one to
+ * randomfu's that names it, then deletes the
  * change files. `pnpm release:whetstone`, from the repo's root.
  */
 import { execFileSync } from "node:child_process";
@@ -14,6 +15,7 @@ const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.u
 const root = path("../../../");
 const changesDir = path("../changes/");
 const whetstone = path("../src/releases.ts");
+const whetstoneMeta = path("../src/release-meta.ts");
 const randomfu = path("../../randomfu/src/releases.ts");
 
 const files = existsSync(changesDir)
@@ -33,11 +35,15 @@ const release = toRelease(
   process.env.RELEASE_INTRO,
 );
 
-/** `file`'s new source, with `entry` at the top of its `RELEASES`, formatted. */
-function prepended(file: string, entry: (source: string) => string) {
+/** `file`'s new source, with `entry` at the top of its list, formatted. */
+function prepended(
+  file: string,
+  entry: (source: string) => string,
+  list = "RELEASES: readonly Release[]",
+) {
   const source = readFileSync(file, "utf8");
-  const head = /export const RELEASES: readonly Release\[\] = \[\n/;
-  if (!head.test(source)) throw new Error(`${file}: no RELEASES list`);
+  const head = `export const ${list} = [\n`;
+  if (!source.includes(head)) throw new Error(`${file}: no ${list} list`);
   return execFileSync("pnpm", ["exec", "prettier", "--stdin-filepath", file], {
     cwd: root,
     encoding: "utf8",
@@ -45,9 +51,17 @@ function prepended(file: string, entry: (source: string) => string) {
   });
 }
 
-// Both are ready before either is written, so a failure changes nothing.
+// All are ready before any is written, so a failure changes nothing.
 const sources = [
   [whetstone, prepended(whetstone, () => JSON.stringify(release))],
+  [
+    whetstoneMeta,
+    prepended(
+      whetstoneMeta,
+      () => JSON.stringify({ version: release.version, savesCarryOver: release.savesCarryOver }),
+      "RELEASE_META: readonly ReleaseMeta[]",
+    ),
+  ],
   [
     randomfu,
     prepended(randomfu, (source) => {

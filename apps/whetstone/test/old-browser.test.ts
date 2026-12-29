@@ -39,6 +39,28 @@ test("the old browser notice replaces the builder only where patching can't work
   assert.deepEqual(shown(true, false), ["old-browser"], "no Array.prototype.at");
 });
 
+test("the old browser notice does nothing when it's missing or detached", () => {
+  const run = (notice: unknown) => {
+    const context = vm.createContext({
+      document: {
+        documentElement: { getAttribute: () => null },
+        getElementById: (id: string) => (id === "old-browser" ? notice : null),
+      },
+    });
+    vm.runInContext(script, context);
+  };
+  assert.doesNotThrow(() => run(null));
+  const detached = {
+    hidden: true,
+    style: { display: "" },
+    removeAttribute() {},
+    parentNode: null,
+  };
+  assert.doesNotThrow(() => run(detached));
+  assert.equal(detached.hidden, true);
+  assert.equal(detached.style.display, "");
+});
+
 test("the builder page has the notice, and its script after the app's, which says it started", () => {
   const html = read("build.html");
   assert.match(html, /<p [^>]*id="old-browser" hidden>/);

@@ -13,7 +13,7 @@ import type { DiscOutcome } from "./analytics/events.js";
 import { formatOption, type OptionDef } from "whetstone/src/options.js";
 import { offeredLanguages } from "./languages.js";
 import { LOCALE_INFO, isLocale } from "whetstone/src/locale.js";
-import { RELEASES } from "whetstone/src/releases.js";
+import { RELEASE_META } from "whetstone/src/release-meta.js";
 import {
   WHETSTONE_OPTIONS,
   SettingsError,
@@ -51,7 +51,11 @@ import {
 } from "./steps.js";
 
 const STORE = "whetstone.web.v1";
-const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const $ = <T extends HTMLElement = HTMLElement>(id: string): T => {
+  const node = document.getElementById(id);
+  if (!node) throw new Error(`The page is missing #${id}`);
+  return node as T;
+};
 
 const STEPS: Step[] = [
   { id: "game", title: "Your game", icon: "umd" },
@@ -422,34 +426,37 @@ function buildPresets(): void {
 
 /** Brings the page in line with `settings`, the files and the current step. */
 function render(): void {
-  for (const option of PAGE_OPTIONS) {
-    const wrap = document.querySelector<HTMLElement>(`[data-key="${option.key}"]`)!;
-    const value = settings[option.key];
-    const active = isWhetstoneActive(settings, option);
-    if (option.type.kind === "boolean") {
-      $<HTMLInputElement>(`opt-${option.key}`).checked = value as boolean;
-    } else if (option.type.kind === "number") {
-      $<HTMLInputElement>(`opt-${option.key}`).value = String(value);
-      wrap.querySelector("output")!.textContent = formatOption(option, value);
-      const [less, more] = wrap.querySelectorAll<HTMLButtonElement>(".arrow");
-      less!.disabled = !active || (value as number) <= option.type.min;
-      more!.disabled = !active || (value as number) >= option.type.max;
-    } else {
-      for (const radio of wrap.querySelectorAll<HTMLInputElement>("input[type=radio]")) {
-        radio.checked = radio.value === value;
+  let preset: Preset | undefined;
+  if (SHOW_OPTIONS) {
+    for (const option of PAGE_OPTIONS) {
+      const wrap = document.querySelector<HTMLElement>(`[data-key="${option.key}"]`)!;
+      const value = settings[option.key];
+      const active = isWhetstoneActive(settings, option);
+      if (option.type.kind === "boolean") {
+        $<HTMLInputElement>(`opt-${option.key}`).checked = value as boolean;
+      } else if (option.type.kind === "number") {
+        $<HTMLInputElement>(`opt-${option.key}`).value = String(value);
+        wrap.querySelector("output")!.textContent = formatOption(option, value);
+        const [less, more] = wrap.querySelectorAll<HTMLButtonElement>(".arrow");
+        less!.disabled = !active || (value as number) <= option.type.min;
+        more!.disabled = !active || (value as number) >= option.type.max;
+      } else {
+        for (const radio of wrap.querySelectorAll<HTMLInputElement>("input[type=radio]")) {
+          radio.checked = radio.value === value;
+        }
       }
+      wrap.classList.toggle("off", !active);
+      for (const input of wrap.querySelectorAll("input")) input.disabled = !active;
     }
-    wrap.classList.toggle("off", !active);
-    for (const input of wrap.querySelectorAll("input")) input.disabled = !active;
-  }
 
-  const preset = PRESETS.find(matchesPreset);
-  for (const radio of document.querySelectorAll<HTMLInputElement>("input[name=preset]")) {
-    radio.checked = radio.value === preset?.name;
+    preset = PRESETS.find(matchesPreset);
+    for (const radio of document.querySelectorAll<HTMLInputElement>("input[name=preset]")) {
+      radio.checked = radio.value === preset?.name;
+    }
+    $("preset-note").textContent = preset
+      ? "A preset replaces every option. You can change anything in the next steps."
+      : "Your settings don't match a preset. Picking one replaces every option.";
   }
-  $("preset-note").textContent = preset
-    ? "A preset replaces every option. You can change anything in the next steps."
-    : "Your settings don't match a preset. Picking one replaces every option.";
 
   $<HTMLSelectElement>("language").value = settings["mods.language"];
   $<HTMLTextAreaElement>("share").value = encodeWhetstoneSettings(settings);
@@ -581,8 +588,8 @@ function blocker(step: string): string | null {
     if (checking) return "Still checking your game…";
     if (checkError) return checkError;
     if (!disc) return "Something went wrong. Choose your game again.";
-    if (!discUsable(disc, WHETSTONE_VERSION, RELEASES)) {
-      return checkedMessage(disc, WHETSTONE_VERSION, RELEASES).text;
+    if (!discUsable(disc, WHETSTONE_VERSION, RELEASE_META)) {
+      return checkedMessage(disc, WHETSTONE_VERSION, RELEASE_META).text;
     }
   }
   return null;
@@ -727,15 +734,15 @@ async function checkFiles(): Promise<void> {
   }
   if (r.type !== "checked") return;
   disc = r;
-  const outcome: DiscOutcome = discOutcome(r, WHETSTONE_VERSION, RELEASES);
+  const outcome: DiscOutcome = discOutcome(r, WHETSTONE_VERSION, RELEASE_META);
   track("disc", {
     ...discFacts(),
     detail: outcome,
     ...(r.undoProblem && { error: r.undoProblem.reason }),
-    ok: discUsable(r, WHETSTONE_VERSION, RELEASES),
+    ok: discUsable(r, WHETSTONE_VERSION, RELEASE_META),
     ms,
   });
-  const { text, tone, notice } = checkedMessage(r, WHETSTONE_VERSION, RELEASES);
+  const { text, tone, notice } = checkedMessage(r, WHETSTONE_VERSION, RELEASE_META);
   checked(text, tone, notice);
   render();
 }
@@ -915,8 +922,10 @@ function init(): void {
   restore();
   if (!SHOW_OPTIONS) $("share-block").hidden = true;
   buildLanguagePicker();
-  buildOptionPanels();
-  buildPresets();
+  if (SHOW_OPTIONS) {
+    buildOptionPanels();
+    buildPresets();
+  }
   droppable();
   stepMenu();
   render();
@@ -979,11 +988,12 @@ function init(): void {
     );
   });
   $("export").addEventListener("click", () => {
-    download(
-      "whetstone-settings.json",
+    const url = URL.createObjectURL(
       new Blob([whetstoneSettingsToJson(settings)], { type: "application/json" }),
-      "",
-    ).click();
+    );
+    el("a", { href: url, download: "whetstone-settings.json" }).click();
+    // Give the browser time to start the download before releasing the blob URL.
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
   });
 
   $("run").addEventListener("click", () => void run());
