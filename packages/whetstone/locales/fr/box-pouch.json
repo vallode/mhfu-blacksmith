@@ -37,7 +37,6 @@
       " left~C00": ""
     },
     "item-filters.o": {
-      "Sort": "",
       "Consumables": "",
       "Tools": "",
       "Ammo & Coatings": "",
@@ -48,6 +47,7 @@
       "Jewels": "",
       "Coins & Tickets": "",
       "Other": "",
+      "Sort": "",
       "Show~C00": ""
     },
     "item-sets.o": {

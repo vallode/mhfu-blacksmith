@@ -16,6 +16,7 @@
  */
 #include "rf.h"
 #include "rf-util.h"
+#include "item-kinds.h"
 
 /* Found per disc (src/patches/favorites.ts and item-filters.ts). */
 extern const u8 rf_grid[];         /* grid(menu, cursor, flags, layout) */
@@ -44,26 +45,10 @@ typedef struct {
 } slot_t;
 _Static_assert(BOX_GRID_CELLS * sizeof(slot_t) <= RF_BOX_PAGE_BYTES, "a page of items fits the kept page");
 
-/*
- * The kinds, by item ID: the Item List's categories (scripts/item-reference-data.ts),
- * with the small ones together. Other is what no range has.
- */
-enum { ALL, CONSUMABLES, TOOLS, AMMO, PLANTS, ORES, FISH, MONSTERS, JEWELS, COINS, OTHER, FILTERS };
-static const struct {
-  u16 first, last;
-  u8 kind;
-} ranges[] = {
-    {7, 56, CONSUMABLES}, {57, 92, TOOLS},      {93, 135, AMMO},    {136, 160, TOOLS},
-    {161, 196, PLANTS},   {197, 228, ORES},     {229, 265, FISH},   {266, 815, MONSTERS},
-    {884, 943, COINS},    {944, 1115, JEWELS},
-};
-static const char *const names[FILTERS] = {
-    "Sort",          "Consumables", "Tools",           "Ammo & Coatings", "Plants", "Ores & Spheres",
-    "Fish & Bugs", "Monster Parts", "Jewels", "Coins & Tickets", "Other"};
 #define LIST_COLUMNS 15
 
 static u8 *save;
-static u8 filter;     /* ALL, or the kind the row shows */
+static u8 filter;     /* KIND_ALL, or the kind the row shows */
 static u8 filter_row; /* the row it's for */
 static u8 choosing;   /* SELECT's list is open */
 static u8 choice;     /* its cursor */
@@ -79,19 +64,12 @@ static void sound(u32 id) {
   rf_call9(rf_favorites_sound, (u32)*rf_favorites_sound_object, 0, id, 0, 0, 0, 0, 0, 0);
 }
 
-static u32 kind_of(u32 item) {
-  for (u32 k = 0; k < sizeof ranges / sizeof *ranges; k++) {
-    if (item >= ranges[k].first && item <= ranges[k].last) return ranges[k].kind;
-  }
-  return OTHER;
-}
-
 /* The filter's slots, in box order, in `listed`: how many. */
 static u32 list(u32 f) {
   const slot_t *slots = box();
   u32 n = 0;
   for (u32 k = 0; k < ITEM_BOX_SLOTS; k++) {
-    if (slots[k].item && kind_of(slots[k].item) == f) listed[n++] = (u16)k;
+    if (slots[k].item && item_kind(slots[k].item) == f) listed[n++] = (u16)k;
   }
   return n;
 }
@@ -109,7 +87,7 @@ static void follow(const u8 *menu, u32 n) {
 /* A row runs or draws: a filter from another time or another row goes. */
 static void at_row(u32 row) {
   if (away > AWAY || row != filter_row) {
-    filter = ALL;
+    filter = KIND_ALL;
     choosing = 0;
     filter_row = (u8)row;
   }
@@ -132,7 +110,7 @@ static u32 choose(u8 *menu, u32 b) {
     return 0;
   }
   if (b & (RF_BUTTON_UP | RF_BUTTON_DOWN)) {
-    choice = (u8)((choice + (b & RF_BUTTON_UP ? FILTERS - 1 : 1)) % FILTERS);
+    choice = (u8)((choice + (b & RF_BUTTON_UP ? ITEM_KINDS - 1 : 1)) % ITEM_KINDS);
     sound(SOUND_MENU_MOVE);
     return 0;
   }
@@ -140,7 +118,7 @@ static u32 choose(u8 *menu, u32 b) {
   if (!choice) {
     /* Sort: the game asks, as for SELECT, of the whole box. */
     choosing = 0;
-    filter = ALL;
+    filter = KIND_ALL;
     return RF_BUTTON_SELECT;
   }
   const u32 n = list(choice);
@@ -162,7 +140,7 @@ static u32 choose(u8 *menu, u32 b) {
 static u32 steer(u8 *menu, u32 b) {
   const u32 n = list(filter);
   if (!n) {
-    filter = ALL;
+    filter = KIND_ALL;
     return b;
   }
   follow(menu, n);
@@ -180,7 +158,7 @@ static void run(struct rf_menu *call) {
   u8 *menu = (u8 *)call->args[0];
   u32 b = call->args[1] & 0xffff;
   if (menu[BOX_MENU_ROW] == ROW_SELL) {
-    if (!menu[BOX_MENU_STEP]) filter = ALL, choosing = 0; /* back at its Items or Equipment */
+    if (!menu[BOX_MENU_STEP]) filter = KIND_ALL, choosing = 0; /* back at its Items or Equipment */
     if (!menu[BOX_MENU_STEP] || menu[BOX_MENU_SUB_ROW]) return; /* the equipment: favorites.c's */
   }
   at_row(menu[BOX_MENU_ROW]);
@@ -194,11 +172,11 @@ static void run(struct rf_menu *call) {
       sound(SOUND_CHOOSE);
       b = 0;
     }
-    if (filter != ALL) b = steer(menu, b);
+    if (filter != KIND_ALL) b = steer(menu, b);
   } else {
     choosing = 0;
     /* "Combine?" still turns the grid's pages; its Yes and No keep the d-pad. */
-    if (filter != ALL && menu[BOX_MENU_ROW] == ROW_COMBINE && menu[BOX_MENU_STEP] == COMBINE_ASKS)
+    if (filter != KIND_ALL && menu[BOX_MENU_ROW] == ROW_COMBINE && menu[BOX_MENU_STEP] == COMBINE_ASKS)
       b = (b & ~(u32)PAGES) | steer(menu, b & PAGES);
   }
   call->args[1] = b;
@@ -245,7 +223,7 @@ static s32 filtered_grid(const u32 *a, u32 n) {
 static char label[TEXT_BYTES], current[TEXT_BYTES];
 
 static void show_filter(u8 *hud, const u8 *menu) {
-  *rf_copy(rf_copy(label, "~B07 "), names[filter]) = 0;
+  *rf_copy(rf_copy(label, "~B07 "), item_kind_names[filter]) = 0;
   const int combining = menu[BOX_MENU_ROW] == ROW_COMBINE;
   const u32 x = combining ? LABEL_COMBINE_X : LABEL_X, y = combining ? LABEL_COMBINE_Y : LABEL_Y;
   const rf_rect r = {(u16)x,
@@ -265,15 +243,15 @@ static void show_filter(u8 *hud, const u8 *menu) {
 
 /* SELECT's list, over the grid; the filter shown now in the colour of a setting's value. */
 static void draw_choices(u8 *hud, u32 layout) {
-  static const char *rows[FILTERS];
+  static const char *rows[ITEM_KINDS];
   const s16 *g = (const s16 *)(rf_grid_layouts + layout * BOX_GRID_LAYOUT_BYTES);
-  for (u32 k = 0; k < FILTERS; k++) rows[k] = names[k];
-  if (filter != ALL) {
-    *rf_copy(rf_copy(rf_copy(current, "~C05"), names[filter]), "~C00") = 0;
+  for (u32 k = 0; k < ITEM_KINDS; k++) rows[k] = k ? item_kind_names[k] : "Sort";
+  if (filter != KIND_ALL) {
+    *rf_copy(rf_copy(rf_copy(current, "~C05"), item_kind_names[filter]), "~C00") = 0;
     rows[filter] = current;
   }
-  rf_list_window(hud, (u32)(g[0] + g[4] * 2), (u32)g[1], RF_LIST_WIDTH(LIST_COLUMNS), FILTERS,
-                 FILTERS, rows, "Show~C00", choice);
+  rf_list_window(hud, (u32)(g[0] + g[4] * 2), (u32)g[1], RF_LIST_WIDTH(LIST_COLUMNS), ITEM_KINDS,
+                 ITEM_KINDS, rows, "Show~C00", choice);
 }
 
 static void grid(struct rf_menu *call) {
@@ -284,9 +262,9 @@ static void grid(struct rf_menu *call) {
   if (row != ROW_TAKE && row != ROW_COMBINE && row != ROW_SELL) return;
   at_row(row);
   u32 n = 0;
-  if (filter != ALL && !(a[2] & BOX_GRID_SORTED)) {
+  if (filter != KIND_ALL && !(a[2] & BOX_GRID_SORTED)) {
     n = list(filter);
-    if (!n) filter = ALL;
+    if (!n) filter = KIND_ALL;
     else follow(menu, n);
   }
   call->result =
@@ -294,7 +272,7 @@ static void grid(struct rf_menu *call) {
   call->handled = 1;
   u8 *hud = *rf_grid_hud;
   if (!hud || !picking(menu)) return;
-  if (filter != ALL && !menu[BOX_MENU_INFO]) show_filter(hud, menu);
+  if (filter != KIND_ALL && !menu[BOX_MENU_INFO]) show_filter(hud, menu);
   if (choosing) draw_choices(hud, a[3]);
 }
 
@@ -324,7 +302,7 @@ static void pad(u8 *ctrl) {
 void rf_item_filters_init(u32 reason, u8 *s) {
   (void)reason;
   save = s;
-  filter = ALL;
+  filter = KIND_ALL;
   choosing = 0;
   filtered_pages = 0;
   view = 0;

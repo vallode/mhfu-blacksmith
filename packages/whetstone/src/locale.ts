@@ -192,6 +192,7 @@ export const OBJECT_DOMAINS: Readonly<Record<string, LocaleDomain>> = {
   "hall-rebuild.o": "village",
   "hall-smithy.o": "village",
   "peddler-pack.o": "village",
+  "peddler-stock.o": "village",
   "poogie-follow.o": "village",
   "poogie.o": "village",
   "requests-board.o": "village",

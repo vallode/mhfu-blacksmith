@@ -53,6 +53,8 @@ const CHOSEN = 0x13;
 const REFUSED = 0x15;
 const HERB = 163;
 const FLASH_BUG = 256;
+/** Cricket, the first of the live bait, which the Item List has in Tools. */
+const LIVE_BAIT = 136;
 const POTION = 7;
 const PLANTS = 4;
 const GUIDE = 6;
@@ -430,6 +432,24 @@ test("with Favorite equipment on, Sell's items filter and its equipment is favor
   assert.equal(b.frame("sell", SELECT).got, 0);
 });
 
+test("live bait is with the bugs, and made bait with the tools", () => {
+  for (const [id, kind] of [
+    [135, "Ammo & Coatings"],
+    [136, "Fish & Bugs"],
+    [137, "Fish & Bugs"],
+    [138, "Fish & Bugs"],
+    [139, "Fish & Bugs"],
+    [140, "Tools"],
+    [143, "Tools"],
+  ] as const) {
+    const b = box();
+    b.slot(7, id);
+    b.open("take");
+    assert.equal(b.pick("take", KINDS.indexOf(kind)).items[0], id, `${id} in ${kind}`);
+    assert.equal(b.sounds.at(-1), CHOSEN);
+  }
+});
+
 test("the kinds are the Item List's categories together, and every item is in one", () => {
   const KIND: Record<string, string> = {
     "Armor Spheres": "Ores & Spheres",
@@ -451,9 +471,10 @@ test("the kinds are the Item List's categories together, and every item is in on
   );
   assert.equal(categories.length, 23);
   for (const { name, ranges } of categories) {
-    const kind = KINDS.includes(name) ? name : (KIND[name] ?? "Monster Parts");
     for (const [first, last] of ranges) {
       for (const id of [first, last]) {
+        const listed = KINDS.includes(name) ? name : (KIND[name] ?? "Monster Parts");
+        const kind = id === LIVE_BAIT ? "Fish & Bugs" : listed;
         const b = box();
         b.slot(7, id);
         b.open("take");
