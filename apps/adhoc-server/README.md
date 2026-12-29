@@ -559,10 +559,10 @@ it's from:
   it. A PDP socket from another address that wants it is a _rival_: it's left open, reaches nobody
   and is reached by nobody, but may still prove its hunter (`src/link.ts`), and gets the port once
   the other lets go of it. A PTP one is closed ("in use from another address").
-- A player who has proven a linked hunter, now or from that address in the last 6 hours, takes the
-  port from one who hasn't: a linked Discord account answers for what it does, and a squatter who
-  came first has shown nothing. Between two who are proven, or two who aren't, the first keeps it.
-  Unlinking a hunter ends this at once.
+- A player who has proven a linked hunter (or, on the same server, did so from that address in the
+  last 6 hours) takes the port from one who hasn't: a linked Discord account answers for what it
+  does, and a squatter who came first has shown nothing. Between two who are proven, or two who
+  aren't, the first keeps it. Unlinking a hunter ends this at once.
 - A player's PPSSPP port offset is read only from sockets of their login's own address, once
   there's been one. Until then those from elsewhere say it, as a carrier may give each connection
   its own address. Two players on a shared MAC each have their own.

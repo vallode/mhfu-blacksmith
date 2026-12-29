@@ -23,6 +23,7 @@ import net from "node:net";
 import { parseArgs } from "node:util";
 import { ghostPacket } from "../src/ghost.js";
 import { readsRoster } from "../src/hall.js";
+import { MAX_GROUP_PER_ADDRESS } from "../src/hub.js";
 import { HUB_GROUP } from "../src/protocol.js";
 
 const { values } = parseArgs({
@@ -39,17 +40,27 @@ const { values } = parseArgs({
     moving: { type: "string", default: "1" },
     game: { type: "string", default: "ULES01213" },
     group: { type: "string", default: "POKKE" },
-    groups: { type: "string", default: "1" },
+    groups: { type: "string" },
     json: { type: "boolean", default: false },
   },
 });
 
-if (readsRoster(values.game!) && values.group === HUB_GROUP && Number(values.groups) <= 1) {
+const N = Number(values.clients);
+const GROUPS =
+  values.groups !== undefined
+    ? Number(values.groups)
+    : Math.max(1, Math.ceil(N / MAX_GROUP_PER_ADDRESS));
+if (Math.ceil(N / GROUPS) > MAX_GROUP_PER_ADDRESS) {
+  console.error(
+    `at most ${MAX_GROUP_PER_ADDRESS} clients per group from one address: pass --groups ${Math.ceil(N / MAX_GROUP_PER_ADDRESS)} or more`,
+  );
+  process.exit(1);
+}
+if (readsRoster(values.game!) && values.group === HUB_GROUP && GROUPS <= 1) {
   console.error(`${values.game} isn't told of everyone in ${HUB_GROUP}: use another --game`);
   process.exit(1);
 }
 
-const N = Number(values.clients);
 const SECONDS = Number(values.seconds);
 const WARMUP = Number(values.warmup);
 const MOVE_MS = 1000 / 15; // every other frame at 30 fps
@@ -103,7 +114,12 @@ async function start(n: number): Promise<Client> {
   const ips = new Map<number, string>();
   let cbuf = Buffer.alloc(0);
   let joined!: () => void;
-  const bssid = new Promise<void>((resolve) => (joined = resolve));
+  let dropped!: (err: Error) => void;
+  const bssid = new Promise<void>((resolve, reject) => {
+    joined = resolve;
+    dropped = reject;
+  });
+  ctl.once("close", () => dropped(new Error(`client ${n} closed before joining a group`)));
   ctl.on("data", (chunk) => {
     cbuf = Buffer.concat([cbuf, chunk]);
     for (;;) {
@@ -128,15 +144,20 @@ async function start(n: number): Promise<Client> {
   c.mac.copy(login, 1);
   login.write(`Load ${n}`, 7);
   login.write(values.game!, 135);
-  const groups = Number(values.groups);
   const join = Buffer.alloc(9);
   join[0] = 2;
-  join.write(groups > 1 ? `${values.group}${n % groups}` : values.group!, 1);
+  join.write(GROUPS > 1 ? `${values.group}${n % GROUPS}` : values.group!, 1);
   ctl.write(Buffer.concat([login, join]));
-  setInterval(() => ctl.write(Buffer.of(0)), 5000); // PING, as PPSSPP does
+  const ping = setInterval(() => ctl.write(Buffer.of(0)), 5000); // PING, as PPSSPP does
+  ctl.once("close", () => clearInterval(ping));
 
   // As PPSSPP: relay sockets open once the control server has taken the player in.
-  await Promise.race([bssid, new Promise((r) => setTimeout(r, 5000))]);
+  await Promise.race([
+    bssid,
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error(`client ${n} timed out waiting to join`)), 5000),
+    ),
+  ]);
   const init = Buffer.alloc(24);
   c.mac.copy(init, 4);
   init.writeUInt16LE(PORT, 12);

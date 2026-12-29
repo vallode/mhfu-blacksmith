@@ -2691,3 +2691,84 @@ test("stays: an idle earlier login on another server cannot evict a later login 
   assert.equal(vListen.closedWith, undefined);
   assert.equal(tListen.closedWith, IN_USE);
 });
+
+test("stays: 3-server full partition (A1, B, A2) and 4-server star (A1, B, A2, B') converge without cycles or losing all sockets", () => {
+  // 3-server full partition: all 3 links cut before A1, B, A2 open, then all 3 heal.
+  {
+    const clock = new Clock();
+    const world = new World(3, clock);
+    const ctlA = world.open("ctl", 1, HOME_IP);
+    world.data(ctlA, login(mac(1), "A"));
+    const ctlB = world.open("ctl", 2, THIEF);
+    world.data(ctlB, login(mac(1), "B"));
+    world.settle();
+
+    world.part(0, 1);
+    world.part(0, 2);
+    world.part(1, 2);
+    const a1 = world.open("po", 1, HOME_IP);
+    world.data(a1, init(INIT_PDP, mac(1), 20100));
+    clock.pass(10);
+    const b = world.open("po", 2, THIEF);
+    world.data(b, init(INIT_PDP, mac(1), 20100));
+    clock.pass(10);
+    const a2 = world.open("po", 0, HOME_IP);
+    world.data(a2, init(INIT_PDP, mac(1), 20100));
+    world.settle();
+
+    world.join(0, 1);
+    world.join(0, 2);
+    world.join(1, 2);
+    world.settle();
+
+    const owners = world.hubs.map((h) => {
+      const pdps = (h as unknown as { pdps: Map<number, Map<number, { addr?: string }>> }).pdps;
+      return pdps.get(0x020000000001)?.get(20100)?.addr;
+    });
+    assert.deepEqual(owners, [HOME_IP, HOME_IP, HOME_IP]);
+    assert.equal(a1.closedWith, undefined);
+    assert.equal(b.closedWith, "replaced");
+    assert.equal(a2.closedWith, "replaced");
+  }
+
+  // 4-server star: 1, 2, 3 partitioned from each other but linked to 0; A1 on 1, B on 2, A2 on 3, B' on 0.
+  {
+    const clock = new Clock();
+    const world = new World(4, clock);
+    const ctlA = world.open("ctl", 0, HOME_IP);
+    world.data(ctlA, login(mac(1), "A"));
+    const ctlB = world.open("ctl", 0, THIEF);
+    world.data(ctlB, login(mac(1), "B"));
+    world.settle();
+
+    world.part(1, 2);
+    world.part(1, 3);
+    world.part(2, 3);
+    const a1 = world.open("po", 1, HOME_IP);
+    world.data(a1, init(INIT_PDP, mac(1), 20100));
+    clock.pass(10);
+    const b = world.open("po", 2, THIEF);
+    world.data(b, init(INIT_PDP, mac(1), 20100));
+    clock.pass(10);
+    const a2 = world.open("po", 3, HOME_IP);
+    world.data(a2, init(INIT_PDP, mac(1), 20100));
+    clock.pass(10);
+    const b2 = world.open("po", 0, THIEF);
+    world.data(b2, init(INIT_PDP, mac(1), 20100));
+    world.settle();
+
+    const extra = world.open("ctl", 0, ELSEWHERE);
+    world.data(extra, login(mac(1), "C"));
+    world.join(1, 2);
+    world.join(1, 3);
+    world.join(2, 3);
+    world.settle();
+
+    const owners = world.hubs.map((h) => {
+      const pdps = (h as unknown as { pdps: Map<number, Map<number, { addr?: string }>> }).pdps;
+      return pdps.get(0x020000000001)?.get(20100)?.addr;
+    });
+    assert.deepEqual(owners, [HOME_IP, HOME_IP, HOME_IP, HOME_IP]);
+    assert.equal(a1.closedWith, undefined);
+  }
+});

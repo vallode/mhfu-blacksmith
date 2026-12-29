@@ -4168,15 +4168,16 @@ export class Hub {
   }
 
   /**
-   * Whether `old` keeps a port from `conn` when two servers both have a socket on it. Uses a
-   * strict total order on replicated state (open logins, proven hunters, how long each address has
-   * held the port via inherited `since` with `addrKey` tie-break, then newer socket within one
-   * address or with no login) so any number of servers pick the same winner with no cycles.
+   * Whether `old` keeps a port from `conn` when two servers both have a socket on it. Compares a
+   * single-socket lexicographic key on replicated state `(live, proven, -since, -addrKey, newer)`
+   * (with `connIsNew` treating a brand-new same-address socket as inheriting `old.since`), so any
+   * number of servers always agree on one winner with no cycles.
    */
   private stays(old: Conn, conn: Conn, connIsNew = false): boolean {
     if (old === conn) return true;
-    if (old.addrKey === undefined || conn.addrKey === undefined || old.addrKey === conn.addrKey)
+    if (old.addrKey === undefined || conn.addrKey === undefined)
       return !connIsNew && this.newer(old, conn);
+    if (connIsNew && old.addrKey === conn.addrKey) return false;
     const loginsA = this.loginsAt(old);
     const loginsB = this.loginsAt(conn);
     const liveA = loginsA.length > 0;
@@ -4189,7 +4190,8 @@ export class Hub {
     const sinceA = old.since || old.stamp;
     const sinceB = connIsNew ? this.lastStamp + 1 : conn.since || conn.stamp;
     if (sinceA !== sinceB) return sinceA < sinceB;
-    return old.addrKey < conn.addrKey;
+    if (old.addrKey !== conn.addrKey) return old.addrKey < conn.addrKey;
+    return !connIsNew && this.newer(old, conn);
   }
 
   /** Re-checks a MAC's ports against other servers' sockets and local rivals after login/proof changes. */
@@ -4202,7 +4204,7 @@ export class Hub {
   /**
    * Another server's relay socket where the relay looks for it, in place of one that doesn't keep
    * the port from it (stays). Every server picks the same socket: the proven one, or of two with
-   * equal claim from different addresses, the earlier holder; from one address, the newer.
+   * equal claim, the earlier `since` (with same-address replacements inheriting `since`).
    */
   private place(conn: Conn): void {
     const at = conn.mode === "pdp" ? this.portsOf(conn.macNum) : undefined;
@@ -4216,13 +4218,7 @@ export class Hub {
     if (at) at.set(conn.port, conn);
     else this.listeners.set(key, conn);
     if (at) this.reoffset(conn);
-    if (old && old !== conn) {
-      this.unseat(old);
-      // If a same-address socket opened during a partition replaced an earlier one with a later
-      // `since`, re-check mirrors waiting on this port so an earlier other-address holder can win.
-      if (old.addrKey === conn.addrKey && (conn.since || conn.stamp) > (old.since || old.stamp))
-        this.reseat(old);
-    }
+    if (old && old !== conn) this.unseat(old);
   }
 
   /**
