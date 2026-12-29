@@ -181,6 +181,7 @@ import { patchSaveFolder, saveFolderReport } from "./patches/save-folder.js";
 import { addNodeMap } from "./patches/node-map.js";
 import { paintReport, patchPaintStays } from "./patches/paint.js";
 import { climbReport, patchClimbSpeed } from "./patches/climb.js";
+import { loadedGunlanceReport, patchLoadedGunlance } from "./patches/loaded-gunlance.js";
 import { patchSmallBodies, smallBodiesReport } from "./patches/small-bodies.js";
 import { addRareSound } from "./patches/rare-sound.js";
 import { locateMonsterChunks } from "mhfu-extract/src/monsters/hitzones.js";
@@ -915,6 +916,10 @@ const DATA_MODS: readonly StaticMod<LateContext>[] = [
   {
     on: ({ settings }) => settings["hunter.climbSpeed"],
     apply: ({ game, edits }) => climbReport(patchClimbSpeed(game.gameTask, edits)),
+  },
+  {
+    on: ({ settings }) => settings["weapons.loadedGunlance"],
+    apply: ({ game, edits }) => loadedGunlanceReport(patchLoadedGunlance(game.gameTask, edits)),
   },
   {
     on: ({ settings }) => settings["village.downloadBonuses"],
