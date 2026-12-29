@@ -15,7 +15,7 @@ them crosses the ocean.
 | 1    | The link between servers, tested locally              | live since 26 December            |
 | 2    | Singapore, on a test address, with testers from there | live and linked since 26 December |
 | 3    | Everyone sent to the closest by the DNS               | live since 27 December            |
-| 4    | The US server, in Miami                               | live since 29 December                |
+| 4    | The US server, in Miami                               | live since 29 December            |
 
 ## Where the players are
 
