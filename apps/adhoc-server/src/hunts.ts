@@ -315,9 +315,12 @@ export class HuntLog {
       return refuse("too many that day");
     // A village quest can be fast-forwarded, so its own time may be longer than it took: kept, but never ranked.
     const overlaps = overlapped !== undefined;
-    this.stats.addHunt(r, ended, now, overlaps ? OVERLAPS : undefined);
-    if (!overlaps && !this.stats.corroborate(r, MATCH_S * 1000))
-      this.stats.corroborateByHall(r, OVERLAP_S * 1000);
+    // Together: kept but not corroborated, it'd be a duplicate when sent again, and never rank.
+    this.stats.transaction(() => {
+      this.stats.addHunt(r, ended, now, overlaps ? OVERLAPS : undefined);
+      if (!overlaps && !this.stats.corroborate(r, MATCH_S * 1000))
+        this.stats.corroborateByHall(r, OVERLAP_S * 1000);
+    });
     return reply(STORED);
   }
 }

@@ -18,6 +18,7 @@
  */
 
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { rename, rm, writeFile } from "node:fs/promises";
 import { deserialize, serialize } from "node:v8";
 import { canRead, STATE_VERSION, type PartName, type PartStates, type Parts } from "./handover.js";
 import { SEQUENCE_MS } from "./link.js";
@@ -73,9 +74,11 @@ export interface StateFileOptions {
 export interface StateFile {
   /** Takes up what the file holds, for a cold start: the names of the parts that took theirs. */
   load(): Saved[];
-  /** Writes the parts' states now. */
+  /** Writes the parts' states now, synchronously: for shutdown. */
   save(): void;
-  /** Writes them every SAVE_MS, from now on. */
+  /** Writes the parts' states without blocking; overlapping calls serialize. */
+  saveAsync(): Promise<void>;
+  /** Writes them every SAVE_MS, from now on, without blocking. */
   start(): void;
   stop(): void;
 }
@@ -88,8 +91,23 @@ export function openStateFile(options: StateFileOptions): StateFile {
   let failed = false;
   /** The file last written holds nothing: an idle server doesn't write it again. */
   let wroteEmpty = false;
+  /** Bumped by every synchronous save and by stop(): an async write older than it must not rename. */
+  let generation = 0;
+  /** Synchronous saves started, to notice one that ran while an async rename was under way. */
+  let syncSaves = 0;
+  /** Exact bytes from the latest synchronous save while an async write is in flight. */
+  let lastSync: { bytes: Buffer; empty: boolean } | undefined;
+  let running: Promise<void> | undefined;
+  let again = false;
+  let waiters: (() => void)[] = [];
 
-  const save = () => {
+  const fail = (error: unknown) => {
+    // Said once, not every two seconds.
+    if (!failed) log(`state ${path}: ${(error as Error).message}`);
+    failed = true;
+  };
+
+  const snapshot = (force = false) => {
     const states: Record<string, unknown> = {};
     let empty = true;
     for (const name of SAVED) {
@@ -98,18 +116,102 @@ export function openStateFile(options: StateFileOptions): StateFile {
       states[name] = state;
       if (mapsOf(state, name)?.some((m) => m.size)) empty = false;
     }
-    if (empty && wroteEmpty) return;
+    if (empty && wroteEmpty && !force) return undefined;
     const written: Written = { version: STATE_VERSION, at: now(), parts: states };
+    return { written, empty };
+  };
+
+  const writeBytesSync = (bytes: Buffer, empty: boolean) => {
     try {
-      writeFileSync(`${path}.new`, serialize(written));
+      writeFileSync(`${path}.new`, bytes);
       renameSync(`${path}.new`, path);
       failed = false;
       wroteEmpty = empty;
     } catch (error) {
-      // Said once, not every two seconds.
-      if (!failed) log(`state ${path}: ${(error as Error).message}`);
-      failed = true;
+      fail(error);
     }
+  };
+
+  const save = () => {
+    generation++;
+    syncSaves++;
+    const snap = snapshot(true)!;
+    const skip = snap.empty && wroteEmpty;
+    if (skip && !running) {
+      lastSync = undefined;
+      return;
+    }
+    const bytes = serialize(snap.written);
+    if (running) lastSync = { bytes, empty: snap.empty };
+    else lastSync = undefined;
+    if (!skip) writeBytesSync(bytes, snap.empty);
+  };
+
+  const writeAsyncOnce = async (
+    snap: { written: Written; empty: boolean },
+    gen: number,
+    syncAt: number,
+  ): Promise<void> => {
+    // Fixed temp file separate from sync save's ${path}.new; async writes are serialized.
+    const temp = `${path}.async.new`;
+    try {
+      await writeFile(temp, serialize(snap.written));
+      if (gen !== generation) {
+        await rm(temp, { force: true }).catch(() => {});
+        return;
+      }
+      await rename(temp, path);
+      if (gen !== generation) {
+        // A sync save raced our rename and ours may have landed after it:
+        // rewrite the exact bytes captured by that sync save (never re-snapshotting
+        // parts that shutdown may have already emptied).
+        if (syncSaves !== syncAt && lastSync) {
+          writeBytesSync(lastSync.bytes, lastSync.empty);
+        }
+        return;
+      }
+      failed = false;
+      wroteEmpty = snap.empty;
+    } catch (error) {
+      await rm(temp, { force: true }).catch(() => {});
+      if (gen === generation) fail(error);
+    }
+  };
+
+  const runAsync = async (): Promise<void> => {
+    let snap: { written: Written; empty: boolean } | undefined;
+    try {
+      snap = snapshot(false);
+    } catch (error) {
+      fail(error);
+      return;
+    }
+    if (!snap) return;
+    const gen = generation;
+    const syncAt = syncSaves;
+    await writeAsyncOnce(snap, gen, syncAt);
+  };
+
+  const saveAsync = (): Promise<void> => {
+    if (running) {
+      again = true;
+      return new Promise<void>((resolve) => waiters.push(resolve));
+    }
+    running = (async () => {
+      try {
+        do {
+          again = false;
+          await runAsync();
+        } while (again);
+      } finally {
+        running = undefined;
+        lastSync = undefined;
+        const done = waiters;
+        waiters = [];
+        for (const resolve of done) resolve();
+      }
+    })();
+    return running;
   };
 
   const load = (): Saved[] => {
@@ -159,14 +261,18 @@ export function openStateFile(options: StateFileOptions): StateFile {
   return {
     load,
     save,
+    saveAsync,
     start() {
       clearInterval(timer);
-      timer = setInterval(save, SAVE_MS);
+      generation++;
+      timer = setInterval(() => void saveAsync(), SAVE_MS);
       timer.unref();
     },
     stop() {
       clearInterval(timer);
       timer = undefined;
+      generation++;
+      again = false;
     },
   };
 }

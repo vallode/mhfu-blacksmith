@@ -10,6 +10,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { mkdir as mkdirAsync, writeFile as writeFileAsync } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -203,6 +204,43 @@ test("the newest day's are kept, and other files left alone", async () => {
   const times = names.flatMap((n) => backupTime(n) ?? []);
   assert.equal(times.length, KEEP_LOCAL);
   assert.equal(Math.max(...times), Date.parse("2026-12-28T10:00Z"));
+  store.close();
+});
+
+test("copy makes a missing directory and prunes old backups asynchronously", async () => {
+  const home = join(root, String(made++), "nested", "backups");
+  const db = join(root, `${made++}.db`);
+  const store = new SqliteStore(db);
+  store.put({
+    id: "aa",
+    key: new Uint8Array(16),
+    discordId: "42",
+    saveName: "Kissa",
+    discordName: "k",
+    linkedAt: 1,
+    lastSeen: 1,
+  });
+  await mkdirAsync(home, { recursive: true });
+  for (let k = KEEP_LOCAL + 2; k >= 1; k--)
+    await writeFileAsync(join(home, backupName(START - k * BACKUP_EVERY_MS)), "old");
+  await writeFileAsync(join(home, "keep-me.txt"), "note");
+  const backups = new Backups({
+    db,
+    dir: home,
+    log: () => {},
+    now: () => START,
+  });
+  await backups.tick();
+  const names = readdirSync(home);
+  assert.ok(names.includes("keep-me.txt"));
+  const kept = names.filter((name) => backupTime(name) !== undefined);
+  assert.equal(kept.length, KEEP_LOCAL);
+  assert.ok(kept.includes(backupName(START)));
+  assert.equal(
+    names.filter((name) => name.startsWith("copying.")).length,
+    0,
+    "no copy temp files left",
+  );
   store.close();
 });
 

@@ -33,7 +33,11 @@ export const MAX_SKEW_S = 60;
 /** The largest body the API reads. */
 export const MAX_BODY = 4096;
 
-export const API_PATHS = new Set(["/link", "/unlink", "/hunters", "/marks", ...LIVE_PATHS]);
+const OWN_PATHS = new Set(["/link", "/unlink", "/hunters", "/marks"]);
+/** The paths `handleApi` answers. LIVE_PATHS is read when asked, so live.ts can import from here. */
+export const API_PATHS = {
+  has: (path: string): boolean => OWN_PATHS.has(path) || LIVE_PATHS.has(path),
+};
 
 export function sign(
   secret: string,
@@ -69,9 +73,20 @@ export interface ApiReply {
   json?: unknown;
 }
 
-const isId = (v: unknown): v is string => typeof v === "string" && /^\d{1,24}$/.test(v);
+/** A Discord ID. */
+export const isId = (v: unknown): v is string => typeof v === "string" && /^\d{1,24}$/.test(v);
 const isText = (v: unknown, max: number): v is string =>
   typeof v === "string" && v.length > 0 && v.length <= max;
+
+/** A request's body as JSON; undefined when it isn't, or isn't an object. */
+export function parseJsonObject(body: string): Record<string, unknown> | undefined {
+  try {
+    const input = JSON.parse(body) as unknown;
+    return input && typeof input === "object" ? (input as Record<string, unknown>) : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** A request that has passed `verify`. */
 export function handleApi(
@@ -81,13 +96,8 @@ export function handleApi(
   live?: Live,
   marks?: Marks,
 ): ApiReply {
-  let input: Record<string, unknown>;
-  try {
-    input = JSON.parse(body) as Record<string, unknown>;
-    if (!input || typeof input !== "object") throw new Error();
-  } catch {
-    return { status: 400, json: { error: "not JSON" } };
-  }
+  const input = parseJsonObject(body);
+  if (!input) return { status: 400, json: { error: "not JSON" } };
   if (LIVE_PATHS.has(path)) return live ? handleLive(live, path, input) : { status: 404 };
   if (!isId(input.discordId)) return { status: 400, json: { error: "discordId" } };
   switch (path) {

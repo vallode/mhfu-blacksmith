@@ -342,6 +342,7 @@ tr.who.open td{border-bottom-color:transparent}
   var RECENT = 600, MINUTES = 1440, HOURS = 720, MINUTE = 60000, HOUR = 3600000, DAY = 86400000;
   // recent, minutes and hours are this server's samples; others, by number, each other server's.
   var state = { step: 1000, recent: [], minutes: [], hours: [], others: {}, pick: "all", live: null, prev: null, prevAt: 0, range: "recent", startedAt: 0, on: false };
+  var activeTab = "overview";
 
   // The tab's icon: the logomark, from the look.
   var logo = /url\(\s*["']?([^"')]+)/.exec(getComputedStyle(document.documentElement).getPropertyValue("--sprite-whetstone"));
@@ -388,7 +389,19 @@ tr.who.open td{border-bottom-color:transparent}
     return text;
   }
   function macText(mac) { return /^[0-9a-f]{12}$/i.test(mac) ? mac.match(/../g).join(":") : mac; }
-  function color(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+  // The resolved tokens don't change as charts redraw: read each one once, and again only if the scheme does.
+  var colors = Object.create(null);
+  function color(name) {
+    if (!(name in colors)) colors[name] = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    return colors[name];
+  }
+  function refreshColors() { colors = Object.create(null); }
+  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+    var scheme = window.matchMedia("(prefers-color-scheme: dark)");
+    var onScheme = function () { refreshColors(); if (activeTab === "overview" && state.startedAt) drawCharts(); };
+    if (scheme.addEventListener) scheme.addEventListener("change", onScheme);
+    else if (scheme.addListener) scheme.addListener(onScheme);
+  }
 
   // A span's samples as one, as monitor.ts folds them.
   function fold(list, unit) {
@@ -762,7 +775,7 @@ tr.who.open td{border-bottom-color:transparent}
     ch.tip.style.left = Math.max(0, left) + "px";
   }
 
-  function drawCharts() { CHARTS.forEach(draw); }
+  function drawCharts() { if (activeTab !== "overview") return; CHARTS.forEach(draw); }
 
   // The side and the tables.
   function set(id, text) { document.getElementById(id).textContent = text; }
@@ -885,19 +898,25 @@ tr.who.open td{border-bottom-color:transparent}
       return "<div class=\"alert crit on\"><strong>No link " + (mine ? "to " + esc(other.name) : "between " + esc(a.name) + " and " + esc(b.name)) + (l.downMs === undefined ? "" : " for " + duration(l.downMs)) + ".</strong> <span>" +
         "Hunters on one don't see those on the other" + (mine ? ", and " + esc(other.short) + "'s aren't counted here" : "") + ".</span></div>";
     }).join("");
-    document.getElementById("far-links").innerHTML = links.filter(function (l) { return l.a !== self && l.b !== self; }).map(function (l) {
-      return "<div>" + esc(serverOf(l.a).short) + "\u2013" + esc(serverOf(l.b).short) + ": " + (l.connected ? "linked" + (l.rttMs === undefined ? "" : ", " + int(l.rttMs) + " ms") : "<span class=\"bad\">no link</span>") + "</div>";
-    }).join("");
+  }
+  function drawPick() {
     // Drawn again only when it changes, so a press on a button isn't lost.
     var pick = document.getElementById("pick"), buttons = several() ? [["all", "All", "All servers"]].concat(servers().map(function (v) { return [String(v.id), v.short, v.name]; })) : [];
     var html = buttons.map(function (b) { return "<button type=\"button\" data-server=\"" + b[0] + "\" title=\"" + esc(b[2]) + "\" aria-pressed=\"" + (b[0] === state.pick) + "\">" + esc(b[1]) + "</button>"; }).join("");
     if (state.picks !== html) pick.innerHTML = state.picks = html;
   }
+  function drawOverviewLinks() {
+    var links = (state.live && state.live.links) || [], self = me().id;
+    document.getElementById("far-links").innerHTML = links.filter(function (l) { return l.a !== self && l.b !== self; }).map(function (l) {
+      return "<div>" + esc(serverOf(l.a).short) + "\u2013" + esc(serverOf(l.b).short) + ": " + (l.connected ? "linked" + (l.rttMs === undefined ? "" : ", " + int(l.rttMs) + " ms") : "<span class=\"bad\">no link</span>") + "</div>";
+    }).join("");
+    drawPick();
+  }
   document.getElementById("pick").addEventListener("click", function (e) {
     var b = e.target.closest("button");
     if (!b) return;
     state.pick = b.dataset.server;
-    drawLinks(); drawCharts();
+    drawPick(); drawCharts();
   });
 
   // The servers with errors in the last 10 minutes.
@@ -907,7 +926,8 @@ tr.who.open td{border-bottom-color:transparent}
     }).filter(function (x) { return x.n; });
   }
 
-  function render() {
+  // Only the tab in sight is drawn on each update; switching tabs draws it from the current state.
+  function drawOverview() {
     var s = state.recent[state.recent.length - 1], live = state.live;
     if (s) {
       set("hunters", int(s.hunters));
@@ -920,26 +940,16 @@ tr.who.open td{border-bottom-color:transparent}
       set("t-village", int(s.village));
       set("t-halls", int(s.halls));
       drawFigures();
-      var broke = recentErrors(), all = broke.reduce(function (n, x) { return n + x.n; }, 0), own = broke.filter(function (x) { return x.self; })[0];
-      document.getElementById("errs").classList.toggle("on", all > 0);
-      set("errs-title", (all === 1 ? "1 error in the last 10 minutes" : all + " errors in the last 10 minutes") +
-        (several() ? ": " + broke.map(function (x) { return x.n + " on " + x.short; }).join(", ") : "") + ".");
-      set("errs-text", "Each was a throw the server caught, and the player it came from was dropped. Their stacks are in " + (several() ? "that server's log." : "the log."));
-      set("tab-log-n", own ? String(own.n) : "");
     }
-    drawLinks();
-    retitle();
-    if (state.startedAt) set("uptime", "up " + duration(Date.now() - state.startedAt));
+    drawOverviewLinks();
+    if (live) {
+      set("t-halls-sub", live.halls.length === 1 ? "Halls, 1 open" : "Halls, " + live.halls.length + " open");
+      set("t-training", int(live.groups.reduce(function (n, g) { return n + (inTraining(g.name.slice(g.name.indexOf("/") + 1)) ? g.members : 0); }, 0)));
+    }
+  }
+  function drawHunters() {
+    var live = state.live;
     if (!live) return;
-    set("t-halls-sub", live.halls.length === 1 ? "Halls, 1 open" : "Halls, " + live.halls.length + " open");
-    set("t-training", int(live.groups.reduce(function (n, g) { return n + (inTraining(g.name.slice(g.name.indexOf("/") + 1)) ? g.members : 0); }, 0)));
-
-    var members = live.groups.reduce(function (n, g) { return n + g.members; }, 0);
-    document.getElementById("dupes").classList.toggle("on", members > live.users);
-    if (members > live.users) {
-      set("dupes-text", members + " group places are held by " + live.users + " logged-in hunters. Two PPSSPPs share a MAC address (a copied config), so one replaces the other and nobody sees it" + (several() ? ", or one is moving from one server to another." : "."));
-    }
-
     var groups = live.groups.slice().sort(function (a, b) { return b.members - a.members || (a.name < b.name ? -1 : 1); });
     set("places-count", groups.length ? groups.length + (groups.length === 1 ? " group" : " groups") : "");
     document.getElementById("places").innerHTML = groups.length ? "<table class=\"fixed\">" + placesHead() + "<tbody>" +
@@ -958,7 +968,6 @@ tr.who.open td{border-bottom-color:transparent}
     set("clients-count", !macs.length ? "" : many ? servers().map(function (v) {
       return v.short + " " + macs.filter(function (mac) { return v.self ? live.clients[mac].server === undefined : live.clients[mac].server === v.id; }).length;
     }).join(", ") : macs.length + (macs.length === 1 ? " player" : " players"));
-    set("tab-hunters-n", String(macs.length));
     drawRows(document.getElementById("clients"), macs.length ? "<table class=\"fixed\">" + clientsHead(many) + "<tbody>" +
       macs.map(function (mac) {
         var c = live.clients[mac], p = prev[mac];
@@ -975,6 +984,29 @@ tr.who.open td{border-bottom-color:transparent}
           "<td class=\"n\">" + c.conns + "</td><td><button type=\"button\" class=\"more" + (often ? " warn" : "") + "\" data-more=\"" + esc(mac) + "\" aria-expanded=\"" + !!opened[mac] + "\" aria-label=\"" + more + "\" title=\"" + more + "\"></button></td></tr>" +
           (opened[mac] ? "<tr data-key=\"" + esc(mac) + "-rest\"><td class=\"rest\" colspan=\"" + (many ? 8 : 7) + "\">" + about(mac, c, at) + "</td></tr>" : "");
       }).join("") + "</tbody></table>" : "<div class=\"empty\">Nobody is online.</div>");
+  }
+  function render() {
+    var s = state.recent[state.recent.length - 1], live = state.live;
+    if (s) {
+      var broke = recentErrors(), all = broke.reduce(function (n, x) { return n + x.n; }, 0), own = broke.filter(function (x) { return x.self; })[0];
+      document.getElementById("errs").classList.toggle("on", all > 0);
+      set("errs-title", (all === 1 ? "1 error in the last 10 minutes" : all + " errors in the last 10 minutes") +
+        (several() ? ": " + broke.map(function (x) { return x.n + " on " + x.short; }).join(", ") : "") + ".");
+      set("errs-text", "Each was a throw the server caught, and the player it came from was dropped. Their stacks are in " + (several() ? "that server's log." : "the log."));
+      set("tab-log-n", own ? String(own.n) : "");
+    }
+    drawLinks();
+    if (activeTab === "overview") drawOverview();
+    retitle();
+    if (state.startedAt) set("uptime", "up " + duration(Date.now() - state.startedAt));
+    if (!live) return;
+    var members = live.groups.reduce(function (n, g) { return n + g.members; }, 0);
+    document.getElementById("dupes").classList.toggle("on", members > live.users);
+    if (members > live.users) {
+      set("dupes-text", members + " group places are held by " + live.users + " logged-in hunters. Two PPSSPPs share a MAC address (a copied config), so one replaces the other and nobody sees it" + (several() ? ", or one is moving from one server to another." : "."));
+    }
+    set("tab-hunters-n", String(Object.keys(live.clients).length));
+    if (activeTab === "hunters") drawHunters();
   }
 
   // Draws a table over the one that's there, changing only what differs: a press, the keyboard's place and
@@ -1088,6 +1120,8 @@ tr.who.open td{border-bottom-color:transparent}
   // The log: the stream's lines, or, while searching, the whole book's matches (/log) and the stream's after.
   var LOG_KEEP = 2000, MAC_COLONS = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i;
   var logState = { all: [], found: null, q: "", bad: false, asked: 0, queued: false };
+  // What is in the log's DOM now, so new lines can be appended and old ones pruned in place.
+  var logView = null;
   var logEl = document.getElementById("log"), logQ = document.getElementById("log-q"), logBad = document.getElementById("log-bad"), logFollow = document.getElementById("log-follow");
   function logWords() {
     return logState.q.split(/\s+/).filter(Boolean).map(function (w) { return (MAC_COLONS.test(w) ? w.replace(/:/g, "") : w).toLowerCase(); });
@@ -1114,20 +1148,54 @@ tr.who.open td{border-bottom-color:transparent}
     var v = serverOf(c.server);
     return " This hunter is on " + v.short + " (" + v.name + "), and what happens there is in that server's log.";
   }
+  function logLineEl(l) {
+    var div = document.createElement("div");
+    div.className = l.level;
+    div.innerHTML = "<time>" + logTime(l.at) + "</time>" + esc(l.text);
+    return div;
+  }
+  function rebuildLog(lines) {
+    logEl.innerHTML = "";
+    if (!lines.length) {
+      logEl.innerHTML = "<div class=\"sub\">" + (logState.found ? "No line matches." + esc(elsewhere()) : "Nothing logged yet.") + "</div>";
+      return;
+    }
+    for (var i = 0; i < lines.length; i++) logEl.appendChild(logLineEl(lines[i]));
+  }
   function drawLog() {
     logState.queued = false;
+    if (activeTab !== "log") return;
     if (!state.startedAt && !logState.found) {
       logEl.innerHTML = logSkeleton();
+      logView = null;
       return;
     }
     var lines = logState.found || logState.all;
-    logEl.innerHTML = lines.length ? lines.map(function (l) {
-      return "<div class=\"" + l.level + "\"><time>" + logTime(l.at) + "</time>" + esc(l.text) + "</div>";
-    }).join("") : "<div class=\"sub\">" + (logState.found ? "No line matches." + esc(elsewhere()) : "Nothing logged yet.") + "</div>";
+    var source = logState.found ? "found" : "all";
+    var view = logView;
+    var same = !!(view && view.source === source && view.q === logState.q && view.bad === logState.bad && view.list === lines && view.count > 0);
+    var tail = -1;
+    if (same) {
+      for (var k = lines.length - 1; k >= 0; k--) if (lines[k] === view.last) { tail = k; break; }
+      same = tail >= 0 && tail + 1 <= view.count;
+    }
+    if (!same) {
+      rebuildLog(lines);
+      logView = { source: source, q: logState.q, bad: logState.bad, list: lines, count: lines.length, last: lines.length ? lines[lines.length - 1] : null };
+    } else {
+      var drop = view.count - (tail + 1);
+      for (var d = 0; d < drop; d++) { if (logEl.firstChild) logEl.removeChild(logEl.firstChild); }
+      for (var a = tail + 1; a < lines.length; a++) logEl.appendChild(logLineEl(lines[a]));
+      view.count = lines.length;
+      view.last = lines[lines.length - 1] || null;
+    }
     set("log-count", (several() ? me().short + "'s own log, " : "") + (logState.found ? lines.length + " found" : lines.length + " lines") + (logState.found && lines.length >= LOG_KEEP ? ", the newest shown" : ""));
     if (logFollow.checked) logEl.scrollTop = logEl.scrollHeight;
   }
-  function queueLog() { if (!logState.queued) { logState.queued = true; requestAnimationFrame(drawLog); } }
+  function queueLog() {
+    if (activeTab !== "log") return;
+    if (!logState.queued) { logState.queued = true; requestAnimationFrame(drawLog); }
+  }
   function addLine(l) {
     push(logState.all, l, LOG_KEEP);
     if (logState.found && logMatch(l)) push(logState.found, l, LOG_KEEP);
@@ -1166,14 +1234,16 @@ tr.who.open td{border-bottom-color:transparent}
   var TABS = ["overview", "hunters", "log"];
   function show(name) {
     if (TABS.indexOf(name) < 0) name = "overview";
+    activeTab = name;
     TABS.forEach(function (t) {
       var tab = document.getElementById("tab-" + t);
       document.getElementById("page-" + t).hidden = t !== name;
       tab.setAttribute("aria-selected", String(t === name));
       tab.tabIndex = t === name ? 0 : -1;
     });
-    if (name === "log") queueLog();
-    if (name === "overview") drawCharts();
+    if (name === "log") drawLog();
+    if (name === "hunters") drawHunters();
+    if (name === "overview") { drawOverview(); drawCharts(); }
   }
   TABS.forEach(function (t, i) {
     var tab = document.getElementById("tab-" + t);

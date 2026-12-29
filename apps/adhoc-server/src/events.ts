@@ -30,6 +30,7 @@
 
 import { fileQuestName } from "./quest-names.js";
 import { readFileSync, readdirSync, statSync } from "node:fs";
+import { readFile, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { HEADER, LINK_MAGIC } from "./link.js";
 
@@ -171,6 +172,42 @@ export function readQuestDir(
   };
 }
 
+/** readQuestDir's asynchronous counterpart: the same reading without blocking the event loop. */
+export async function readQuestDirAsync(
+  dir: string,
+  now = Date.now(),
+  before: ReadonlyMap<string, Uint8Array> = new Map(),
+): Promise<DirReading> {
+  const names = (await readdir(dir)).filter((n) => n.toLowerCase().endsWith(".mib")).sort();
+  const files: { name: string; data: Uint8Array }[] = [];
+  const skipped: Loaded["skipped"] = [];
+  for (const name of names) {
+    const path = join(dir, name);
+    try {
+      const info = await stat(path);
+      if (!info.isFile()) skipped.push({ source: name, reason: "not a file" });
+      else if (info.size > QUEST_MAX) {
+        skipped.push({
+          source: name,
+          reason: `${info.size} bytes, more than a slot's ${QUEST_MAX}`,
+        });
+      } else if (now - info.mtimeMs < SETTLE_MS) {
+        const last = before.get(name);
+        if (last) files.push({ name, data: last });
+        else skipped.push({ source: name, reason: "changed just now: read at the next reload" });
+      } else files.push({ name, data: await readFile(path) });
+    } catch (error) {
+      skipped.push({ source: name, reason: `can't be read: ${(error as Error).message}` });
+    }
+  }
+  const loaded = takeQuests(files);
+  return {
+    quests: loaded.quests,
+    skipped: [...skipped, ...loaded.skipped],
+    files: new Map(files.map((f) => [f.name, f.data])),
+  };
+}
+
 /**
  * Reads `dir` into `events` each time it's called, and logs what's handed
  * out, or why the folder can't be read, only when that changes: not every
@@ -205,6 +242,47 @@ export function questDirReader(
   };
 }
 
+/**
+ * questDirReader without blocking the event loop. Overlapping calls share the
+ * reading under way; its promise never rejects (failures are logged as above).
+ */
+export function questDirReaderAsync(
+  dir: string,
+  events: EventQuests,
+  log: Pick<Console, "log" | "error"> = console,
+  now: () => number = Date.now,
+): () => Promise<void> {
+  let shown: string | undefined;
+  let failed = "";
+  let before = new Map<string, Uint8Array>();
+  let running: Promise<void> | undefined;
+  const read = (): Promise<void> => {
+    if (running) return running;
+    running = (async () => {
+      try {
+        const { quests, skipped, files } = await readQuestDirAsync(dir, now(), before);
+        events.set(quests);
+        before = files;
+        const said =
+          quests.map((q) => `${q.id} ${q.source} (${q.version.toString(16)})`).join(", ") +
+          skipped.map((s) => `; skipped ${s.source}: ${s.reason}`).join("");
+        if (said !== shown) log.log(`event quests: ${said || "none"}`);
+        shown = said;
+        failed = "";
+      } catch (error) {
+        const why = `event quests: can't read ${dir}: ${String(error)}`;
+        if (why !== failed) log.error(why);
+        failed = why;
+        shown = undefined;
+      } finally {
+        running = undefined;
+      }
+    })();
+    return running;
+  };
+  return read;
+}
+
 function packet(type: number, body: Uint8Array): Uint8Array {
   const out = new Uint8Array(HEADER + body.length);
   new DataView(out.buffer).setUint32(0, LINK_MAGIC, true);
@@ -215,6 +293,8 @@ function packet(type: number, body: Uint8Array): Uint8Array {
 
 export class EventQuests {
   private quests: EventQuest[] = [];
+  private listBytes: Uint8Array = packet(EVENTS_LIST, new Uint8Array(4));
+  private partBytes = new Map<number, Uint8Array[]>();
 
   constructor(quests: EventQuest[] = []) {
     this.set(quests);
@@ -223,6 +303,33 @@ export class EventQuests {
   /** Hands out these from now on. */
   set(quests: EventQuest[]): void {
     this.quests = quests.slice(0, EVENTS_MAX);
+    const body = new Uint8Array(4 + this.quests.length * LIST_ENTRY);
+    const view = new DataView(body.buffer);
+    body[0] = this.quests.length;
+    this.quests.forEach((q, k) => {
+      view.setUint16(4 + k * LIST_ENTRY, q.id, true);
+      view.setUint16(4 + k * LIST_ENTRY + 2, q.data.length, true);
+      view.setUint32(4 + k * LIST_ENTRY + 4, q.version, true);
+    });
+    this.listBytes = packet(EVENTS_LIST, body);
+    const parts = new Map<number, Uint8Array[]>();
+    for (const q of this.quests) {
+      if (parts.has(q.id)) continue;
+      const count = Math.ceil(q.data.length / PART_BYTES);
+      const built: Uint8Array[] = [];
+      for (let part = 0; part < count; part++) {
+        const bytes = q.data.subarray(part * PART_BYTES, (part + 1) * PART_BYTES);
+        const partBody = new Uint8Array(PART_HEAD + bytes.length);
+        const partView = new DataView(partBody.buffer);
+        partView.setUint16(0, q.id, true);
+        partView.setUint16(2, part, true);
+        partView.setUint32(4, q.version, true);
+        partBody.set(bytes, PART_HEAD);
+        built.push(packet(EVENTS_PART, partBody));
+      }
+      parts.set(q.id, built);
+    }
+    this.partBytes = parts;
   }
 
   list(): readonly EventQuest[] {
@@ -235,29 +342,13 @@ export class EventQuests {
   }
 
   listPacket(): Uint8Array {
-    const body = new Uint8Array(4 + this.quests.length * LIST_ENTRY);
-    const view = new DataView(body.buffer);
-    body[0] = this.quests.length;
-    this.quests.forEach((q, k) => {
-      view.setUint16(4 + k * LIST_ENTRY, q.id, true);
-      view.setUint16(4 + k * LIST_ENTRY + 2, q.data.length, true);
-      view.setUint32(4 + k * LIST_ENTRY + 4, q.version, true);
-    });
-    return packet(EVENTS_LIST, body);
+    return this.listBytes;
   }
 
   /** Part `part` of quest `id`, or undefined if there's no such quest or part. */
   partPacket(id: number, part: number): Uint8Array | undefined {
-    const q = this.quests.find((x) => x.id === id);
-    if (!q || part * PART_BYTES >= q.data.length) return undefined;
-    const bytes = q.data.subarray(part * PART_BYTES, (part + 1) * PART_BYTES);
-    const body = new Uint8Array(PART_HEAD + bytes.length);
-    const view = new DataView(body.buffer);
-    view.setUint16(0, id, true);
-    view.setUint16(2, part, true);
-    view.setUint32(4, q.version, true);
-    body.set(bytes, PART_HEAD);
-    return packet(EVENTS_PART, body);
+    if (!Number.isInteger(part) || part < 0) return undefined;
+    return this.partBytes.get(id)?.[part];
   }
 
   /** The answer to a packet from a disc, if any. */

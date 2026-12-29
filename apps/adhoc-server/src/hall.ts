@@ -52,14 +52,17 @@
 import { HEADER as LINK_HEADER, LINK_MAGIC, packet } from "./link.js";
 import { GROUP_LEN, NICKNAME_LEN } from "./protocol.js";
 
+const ENCODER = new TextEncoder();
+const UTF16 = new TextDecoder("utf-16le");
+
 /** The halls' groups: "MHP2Q0" and the hall's number from 00. */
 export const HALLS = 24;
 /** The PDP port the hall's game packets go to. */
 export const HALL_PORT = 20000;
 const HALL_GROUP = /^MHP2Q0(\d\d)$/;
 
-/** The hall a group is, 0-23, or -1. */
-export function hallOf(group: string): number {
+/** The hall a group is, 0-23, or -1 (live.ts's hallOf numbers them from 1). */
+export function hallIndex(group: string): number {
   const hall = HALL_GROUP.exec(group);
   if (!hall) return -1;
   const n = Number(hall[1]);
@@ -176,7 +179,7 @@ export function rosterName(from: Uint8Array): Uint8Array | undefined {
 
 /** A roster name as text. */
 export function nameText(name: Uint8Array): string {
-  return new TextDecoder("utf-16le").decode(name).replace(/\0+$/, "");
+  return UTF16.decode(name).replace(/\0+$/, "");
 }
 
 /** A PPSSPP nickname as a roster name, for a hunter whose own the server hasn't seen. */
@@ -217,7 +220,7 @@ export interface RosterParty {
 
 /** A roster entry's BSSID: locally administered and unicast, then hall, hunter, half, state, and 'W'. */
 const ENTRY = 0x06;
-const HEADER_NAME = new TextEncoder().encode("WHSTHALL");
+const HEADER_NAME = ENCODER.encode("WHSTHALL");
 /** At most this many hunters a hall, and in all: an entry is 28 bytes of the disc's buffer. */
 export const ROSTER_PER_HALL = 8;
 export const ROSTER_MAX = 64;
@@ -275,7 +278,7 @@ export function rosterEntries(halls: RosterHunter[][]): [Uint8Array, Uint8Array]
 /** `text` in UTF-8, cut to at most `max` bytes between two characters. */
 function utf8Within(text: string, max: number): Uint8Array {
   const out = new Uint8Array(max);
-  const { written } = new TextEncoder().encodeInto(text, out);
+  const { written } = ENCODER.encodeInto(text, out);
   return out.subarray(0, written);
 }
 

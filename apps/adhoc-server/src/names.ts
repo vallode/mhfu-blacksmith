@@ -33,8 +33,21 @@ const LOOKALIKES: Record<string, string> = {
   ...{ һ: "h", ӏ: "l", ѵ: "v", м: "m", т: "t", в: "b", н: "h", г: "r" },
 };
 
+/** What foldName makes of each ASCII character, by its code: NFKD leaves these as they are. */
+const ASCII_FOLDS = Array.from({ length: 0x80 }, (_, code) => fold(String.fromCharCode(code)));
+
 /** A name as it's compared: lower case, lookalikes as one, nothing but letters and digits. */
 export function foldName(name: string): string {
+  let out = "";
+  for (let k = 0; k < name.length; k++) {
+    const code = name.charCodeAt(k);
+    if (code >= 0x80) return fold(name);
+    out += ASCII_FOLDS[code];
+  }
+  return out;
+}
+
+function fold(name: string): string {
   let out = "";
   for (const c of name.normalize("NFKD").toLowerCase()) out += LOOKALIKES[c] ?? c;
   return out.replace(/[^\p{L}\p{N}]/gu, "");

@@ -113,7 +113,7 @@ import {
   parseTeam,
   type TeamEntry,
 } from "./marks.js";
-import { EventQuests, questDirReader } from "./events.js";
+import { EventQuests, questDirReaderAsync } from "./events.js";
 import { DEFAULT_RELEASES_URL, RELEASES_EVERY_MS, Releases, releasesReader } from "./releases.js";
 import { Pacts } from "./pacts.js";
 import { QuestLog } from "./quest-log.js";
@@ -320,20 +320,100 @@ export interface EventSink {
   destroy(): unknown;
 }
 
+/** Formats one server-sent event frame so multiple viewers share a single serialization. */
+export function formatEvent(event: string, data: unknown): string {
+  return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+}
+
+/** Maximum log lines buffered while an opening dashboard takes its history. */
+export const WAITING_LOGS = 1000;
+/** Maximum samples buffered per stream while an opening dashboard takes its history. */
+export const WAITING_SAMPLES = 60;
+
+class BoundedFrames {
+  private readonly items: string[] = [];
+  private head = 0;
+
+  constructor(private readonly cap: number) {}
+
+  push(frame: string): void {
+    this.items.push(frame);
+    if (this.items.length - this.head > this.cap) {
+      this.head++;
+      if (this.head >= this.cap) {
+        this.items.splice(0, this.head);
+        this.head = 0;
+      }
+    }
+  }
+
+  drain(send: (frame: string) => boolean): boolean {
+    for (let i = this.head; i < this.items.length; i++) {
+      if (!send(this.items[i]!)) return false;
+    }
+    return true;
+  }
+}
+
+/**
+ * Bounds events that arrive while an opening dashboard is still receiving its
+ * history: up to WAITING_SAMPLES samples (and WAITING_SAMPLES per peer) and up
+ * to WAITING_LOGS log lines, dropping oldest entries if a slow open falls behind.
+ */
+export class WaitingEvents {
+  private readonly samples = new BoundedFrames(WAITING_SAMPLES);
+  private readonly others = new Map<number, BoundedFrames>();
+  private readonly logs = new BoundedFrames(WAITING_LOGS);
+
+  push(kind: "sample" | "log" | "other", frame: string, key?: number): void {
+    if (kind === "sample") {
+      this.samples.push(frame);
+    } else if (kind === "other") {
+      const id = key ?? 0;
+      let queue = this.others.get(id);
+      if (!queue) {
+        queue = new BoundedFrames(WAITING_SAMPLES);
+        this.others.set(id, queue);
+      }
+      queue.push(frame);
+    } else {
+      this.logs.push(frame);
+    }
+  }
+
+  drain(send: (frame: string) => boolean): boolean {
+    if (!this.logs.drain(send)) return false;
+    if (!this.samples.drain(send)) return false;
+    for (const queue of this.others.values()) {
+      if (!queue.drain(send)) return false;
+    }
+    return true;
+  }
+}
+
+/**
+ * Sends pre-formatted SSE frames down `res`, dropping a reader once `limit`
+ * bytes wait for it. Returns false once dropped.
+ */
+export function rawEventSender(res: EventSink, limit = OUT_LIMIT) {
+  return (frame: string): boolean => {
+    if (res.writableLength > limit) {
+      res.destroy();
+      return false;
+    }
+    res.write(frame);
+    return true;
+  };
+}
+
 /**
  * Sends events down `res`, and drops a reader that has stopped reading once
  * `limit` bytes wait for it (a frozen tunnel, a sleeping laptop), as the
  * relay drops a socket. Returns false once it has.
  */
 export function eventSender(res: EventSink, limit = OUT_LIMIT) {
-  return (event: string, data: unknown): boolean => {
-    if (res.writableLength > limit) {
-      res.destroy();
-      return false;
-    }
-    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-    return true;
-  };
+  const sendRaw = rawEventSender(res, limit);
+  return (event: string, data: unknown): boolean => sendRaw(formatEvent(event, data));
 }
 
 /** How many samples or log lines an opening dashboard is sent at a time. */
@@ -458,7 +538,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
   let statsStore: StatsStore | undefined;
   if (options.linkSecret) {
     store = new SqliteStore(options.linkDb ?? ":memory:");
-    statsStore = new StatsStore(options.linkDb ?? ":memory:");
+    statsStore = new StatsStore(store.db);
     const links = store;
     const edit = options.discordAppId
       ? discordEditor(options.discordAppId, options.fetcher)
@@ -487,6 +567,9 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
       team: new Set(options.team?.map((t) => t.discordId)),
       hallSeconds: (hunter) => stats.hallSeconds(hunter),
     });
+    statsStore.onHallSecondsChanged = (hunters) => {
+      for (const h of hunters) marks!.invalidateHunter(h);
+    };
     // Accounts from before marks that never asked for theirs: a relink would stamp them late.
     for (const { discordId, since } of store.accounts()) marks.linked(discordId, since);
   }
@@ -508,9 +591,9 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
   if (options.eventQuestsDir) {
     const dir = options.eventQuestsDir;
     events = new EventQuests();
-    const reload = questDirReader(dir, events);
-    reload();
-    eventsTimer = setInterval(reload, 60_000);
+    const reload = questDirReaderAsync(dir, events);
+    await reload();
+    eventsTimer = setInterval(() => void reload(), 60_000);
     eventsTimer.unref?.();
   }
   let releases: Releases | undefined;
@@ -774,8 +857,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
         lag.reset();
         const s = hub.summary();
         const p99 = minuteDelay.p99(s.at);
-        const counts = hub.counts();
-        const own = hub.counts(true);
+        const { all: counts, own } = hub.countsBoth();
         const inHalls = (c: typeof own) => c.halls.reduce((n, h) => n + h.hunters, 0);
         const ping = pingNow(s.at, own.hunters);
         halls = counts.halls;
@@ -829,6 +911,26 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
       );
     }
 
+    const viewers = new Set<
+      (kind: "sample" | "log" | "other", frame: string, key?: number) => void
+    >();
+    const broadcast = (kind: "sample" | "log" | "other", frame: string, key?: number) => {
+      for (const pass of viewers) pass(kind, frame, key);
+    };
+    monitor.subscribe((sample) => {
+      if (!viewers.size) return;
+      broadcast("sample", formatEvent("sample", { sample, live: live(sample.at) }));
+    });
+    book.subscribe((line) => {
+      if (!viewers.size) return;
+      broadcast("log", formatEvent("log", line));
+    });
+    // An older page passes over the others' samples, here and in the history.
+    servers?.subscribe((id, sample) => {
+      if (!viewers.size) return;
+      broadcast("other", formatEvent("other", { id, sample }), id);
+    });
+
     stats = http.createServer(
       guarded((req, res) => {
         if (req.method !== "GET") {
@@ -865,20 +967,16 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
             "Cache-Control": "no-store",
             Connection: "keep-alive",
           });
-          const send = eventSender(res, options.eventsOutLimit);
-          let waiting: [event: string, data: unknown][] | undefined = [];
-          const pass = (event: string, data: unknown) => {
-            if (waiting) waiting.push([event, data]);
-            else if (!send(event, data)) stop();
+          const sendRaw = rawEventSender(res, options.eventsOutLimit);
+          const send = (event: string, data: unknown) => sendRaw(formatEvent(event, data));
+          let waiting: WaitingEvents | undefined = new WaitingEvents();
+          const pass = (kind: "sample" | "log" | "other", frame: string, key?: number) => {
+            if (waiting) waiting.push(kind, frame, key);
+            else if (!sendRaw(frame)) stop();
           };
           const { recent, minutes, hours } = monitor!.history();
           const lines = book.find({ limit: LOG_SENT });
-          const unsubscribe = monitor!.subscribe((sample) =>
-            pass("sample", { sample, live: live(sample.at) }),
-          );
-          const unlog = book.subscribe((line) => pass("log", line));
-          // An older page passes over the others' samples, here and in the history.
-          const unother = servers?.subscribe((id, sample) => pass("other", { id, sample }));
+          viewers.add(pass);
           const others = (servers?.history() ?? []).flatMap(({ id, ...lists }) =>
             Object.entries(lists).map(([name, list]) => [`${name}:${id}`, list] as const),
           );
@@ -886,9 +984,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
           slow.unref();
           const stop = () => {
             clearTimeout(slow);
-            unsubscribe();
-            unlog();
-            unother?.();
+            viewers.delete(pass);
           };
           const opened = (sent: boolean) => {
             if (!sent) return stop();
@@ -897,17 +993,20 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
             waiting = undefined;
             // The empty lists are for a page an older release served, reconnecting after a deploy:
             // it reads them here, and passes over the pieces.
-            pass("hello", {
-              release: options.release,
-              startedAt,
-              everyMs,
-              recent: [],
-              minutes: [],
-              hours: [],
-              log: [],
-              live: live(Date.now()),
-            });
-            for (const [event, data] of held) pass(event, data);
+            if (
+              !send("hello", {
+                release: options.release,
+                startedAt,
+                everyMs,
+                recent: [],
+                minutes: [],
+                hours: [],
+                log: [],
+                live: live(Date.now()),
+              })
+            )
+              return stop();
+            if (!held.drain(sendRaw)) stop();
           };
           sendHistory(res, send, {
             ...{ recent, minutes, hours, log: lines },
@@ -990,9 +1089,9 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
           return;
         }
         res.setHeader("Content-Type", "application/json");
-        const own = pingNow(Date.now(), hub.counts(true).hunters);
+        const { all: counts, own: ownCounts } = hub.countsBoth();
+        const own = pingNow(Date.now(), ownCounts.hunters);
         const others = servers?.pings(peers!.stats()) ?? [];
-        const counts = hub.counts();
         const pingMs = publicPing([...(own ? [own] : []), ...others], counts.hunters);
         res.end(JSON.stringify({ ...counts, pingMs }));
       }),
