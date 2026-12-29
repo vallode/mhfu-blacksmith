@@ -712,6 +712,7 @@ function setFile(file: File | null, handle: DiscHandle | null = null): void {
   $("iso-drop").classList.toggle("chosen", file !== null);
   $("iso-name").textContent = file ? file.name : "Choose your game";
   $("iso-empty").hidden = file !== null;
+  $("plain-pick").hidden = true;
   void checkFiles();
 }
 
@@ -790,6 +791,12 @@ interface DroppedItem {
   getAsFileSystemHandle?(): Promise<(DiscHandle & { kind: string }) | null>;
 }
 
+/** The plain picker, from now on: it opens any file, but the page can't write to it. */
+function pickPlain(): void {
+  writable = false;
+  $<HTMLInputElement>("iso").click();
+}
+
 let picking = false;
 /** Chooses the game with the browser's own picker, which lets the page write to it if the player agrees. */
 async function pickWritable(): Promise<void> {
@@ -803,11 +810,12 @@ async function pickWritable(): Promise<void> {
       types: [{ description: "Game", accept: { "application/octet-stream": [".iso"] } }],
     });
   } catch (error) {
-    // Closed without choosing: the last choice stays.
-    if ((error as Error).name === "AbortError") return;
-    // Switched off, by a policy say: the plain picker from now on.
-    writable = false;
-    $<HTMLInputElement>("iso").click();
+    // Closed without choosing: the last choice stays. This picker also won't
+    // open files in system folders (Program Files, say), which looks the same
+    // from here, so the plain one is offered too.
+    if ((error as Error).name === "AbortError") $("plain-pick").hidden = false;
+    // Switched off, by a policy say.
+    else pickPlain();
     return;
   } finally {
     picking = false;
@@ -837,6 +845,7 @@ function droppable(): void {
     event.preventDefault();
     void pickWritable();
   });
+  $("plain-pick").addEventListener("click", pickPlain);
   input.addEventListener("change", () => setFile(input.files?.[0] ?? null));
   drop.addEventListener("dragover", (event) => {
     event.preventDefault();
@@ -1039,11 +1048,7 @@ async function run(handle: DiscHandle | null = null): Promise<void> {
       const blob = new Blob(parts as BlobPart[], { type: "application/octet-stream" });
       const link = download(outputName(file), blob, "Download your game");
       link.prepend(icon({ icon: "max" }));
-      link.addEventListener("click", () => {
-        track("download", { ...facts, detail: "iso" });
-        // The download reads this file while it saves: updating it would cut that short.
-        if (iso === file) isoHandle = null;
-      });
+      link.addEventListener("click", () => track("download", { ...facts, detail: "iso" }));
       links.push(link);
     }
     const logLink = download(

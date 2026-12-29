@@ -232,3 +232,11 @@ test("updatesOwnFile takes only a disc Whetstone made that can be updated, never
   assert.equal(own({ patched: true, previous: { version: "2026.12.15", settings: "" } }), false);
   assert.equal(own({ patched: true, previous, supported: false }), false);
 });
+
+test("updatesOwnFile leaves alone the disc an old save still needs", () => {
+  const breaking = [release(current), release("2026.12.08", false), release("2026.12.01")];
+  const own = (version: string) =>
+    updatesOwnFile(disc({ patched: true, previous: { version, settings: "" } }), current, breaking);
+  assert.equal(own("2026.12.01"), false);
+  assert.equal(own("2026.12.08"), true, "its save already is the new kind");
+});

@@ -144,14 +144,16 @@ export function discUsable(r: Checked, current: string, releases: readonly Relea
 
 /**
  * Whether the player's own file may be updated: only a disc Whetstone made
- * that can be updated. An original is never written to.
+ * that can be updated. An original is never written to, and neither is a disc
+ * whose save won't work with the new version: it's the only one that plays it.
  */
 export function updatesOwnFile(
   r: Checked | null,
   current: string,
   releases: readonly ReleaseMeta[],
 ): boolean {
-  return !!r && r.patched && r.previous !== null && discUsable(r, current, releases);
+  if (!r?.patched || !r.previous || !discUsable(r, current, releases)) return false;
+  return releasesSince(releases, r.previous.version).every((release) => release.savesCarryOver);
 }
 
 /**
