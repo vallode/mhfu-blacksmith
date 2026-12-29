@@ -10,12 +10,12 @@ import { fileURLToPath } from "node:url";
 const web = path.dirname(fileURLToPath(import.meta.url));
 const shim = (name: string) => path.join(web, "shims", name);
 
-export const shimmed = {
+/** Browser bundle options for the UI page (`app.ts`), which needs no `Buffer` polyfill. */
+export const appBundle = {
   bundle: true,
   format: "iife",
   platform: "browser",
   target: "es2022",
-  inject: [shim("buffer-global.ts")],
   // The shared code finds its vendored files relative to its own module; any path will do,
   // since the fs shim serves them by name.
   define: { "import.meta.url": JSON.stringify("file:///whetstone/bundle.js") },
@@ -26,4 +26,10 @@ export const shimmed = {
     "node:url": shim("url.ts"),
   },
   loader: { ".csv": "text" },
+} satisfies BuildOptions;
+
+/** Worker bundle options: adds the `Buffer` global polyfill used by the patcher. */
+export const shimmed = {
+  ...appBundle,
+  inject: [shim("buffer-global.ts")],
 } satisfies BuildOptions;

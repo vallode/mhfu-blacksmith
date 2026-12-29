@@ -7,7 +7,9 @@ import { fileURLToPath } from "node:url";
 import { Iso9660Reader } from "mhfu-extract/src/container/iso9660.js";
 import { defaultWhetstoneSettings } from "whetstone/src/settings.js";
 import { buildFixtureDisc } from "whetstone/test/fixtures.js";
+import { PastEndError } from "../block-cache.js";
 import { shimmed } from "../bundle.js";
+import { isDiscFormatError } from "../check-error.js";
 import type { Request, Response } from "../protocol.js";
 
 /** A script as the build bundles it, unminified. `entry` is relative to the app. */
@@ -46,44 +48,57 @@ test("the fs shim has every file the worker can read", async () => {
   }
 });
 
+const ASSET_FETCH = async (url: string) => {
+  // The worker fetches the build's cover art and night music, which build.mjs copies from the package.
+  const asset = { "images/ICON0.PNG": "ICON0.PNG", "audio/pokke-night.at3": "pokke-night.at3" }[
+    url
+  ];
+  assert.ok(asset, url);
+  const file = readFileSync(new URL(import.meta.resolve(`whetstone/assets/${asset}`)));
+  return { ok: true, arrayBuffer: async () => new Uint8Array(file).buffer };
+};
+
 /**
- * The built worker's answer to a request, in a bare context: none of Node's globals, only
- * these of a browser worker's. `readable` is how much of the file the browser can read.
+ * The built worker in a bare context: none of Node's globals, only these of a browser worker's.
+ * `readable` is how much of the file the browser can read.
  */
-async function answer(
+async function harness(
   disc: Uint8Array,
-  request: (iso: File) => Request,
-  readable = disc.length,
-  failure: Error = new DOMException("gone", "NotReadableError"),
-  /** Filled with the progress it's sent. */
-  progress: number[] = [],
-): Promise<Response> {
+  options: {
+    readable?: number;
+    failure?: Error;
+    /** Filled with the progress it's sent. */
+    progress?: number[];
+    fetch?: (url: string) => Promise<unknown>;
+  } = {},
+) {
+  const {
+    readable = disc.length,
+    failure = new DOMException("gone", "NotReadableError"),
+    progress = [],
+    fetch = ASSET_FETCH,
+  } = options;
   const code = await bundled("worker.ts");
   const iso = {
     size: disc.length,
     slice: (start: number, end: number) => ({ start, end }),
   } as unknown as File;
 
-  let reply: (response: Response) => void;
-  const replied = new Promise<Response>((resolve) => (reply = resolve));
+  let reply: ((response: Response) => void) | null = null;
   const self = {
     onmessage: null as ((event: { data: Request }) => void) | null,
     postMessage: (response: Response) => {
       if (response.type === "progress") progress.push(response.done);
-      else if (response.type !== "log") reply(response);
+      else if (response.type !== "log") {
+        const resolve = reply;
+        reply = null;
+        resolve?.(response);
+      }
     },
   };
   vm.runInNewContext(code, {
     self,
-    // The worker fetches the build's cover art and night music, which build.mjs copies from the package.
-    fetch: async (url: string) => {
-      const asset = { "images/ICON0.PNG": "ICON0.PNG", "audio/pokke-night.at3": "pokke-night.at3" }[
-        url
-      ];
-      assert.ok(asset, url);
-      const file = readFileSync(new URL(import.meta.resolve(`whetstone/assets/${asset}`)));
-      return { ok: true, arrayBuffer: async () => new Uint8Array(file).buffer };
-    },
+    fetch,
     FileReaderSync: class {
       readAsArrayBuffer({ start, end }: { start: number; end: number }) {
         if (end > readable) throw failure;
@@ -94,12 +109,32 @@ async function answer(
     TextDecoder,
     TextEncoder,
     URL,
+    btoa,
+    atob,
     console,
     setTimeout,
     clearTimeout,
   });
-  self.onmessage!({ data: request(iso) });
-  return replied;
+  return {
+    iso,
+    ask(request: Request): Promise<Response> {
+      const answered = new Promise<Response>((resolve) => (reply = resolve));
+      self.onmessage!({ data: request });
+      return answered;
+    },
+  };
+}
+
+/** The built worker's answer to one request. */
+async function answer(
+  disc: Uint8Array,
+  request: (iso: File) => Request,
+  readable?: number,
+  failure?: Error,
+  progress: number[] = [],
+): Promise<Response> {
+  const worker = await harness(disc, { readable, failure, progress });
+  return worker.ask(request(worker.iso));
 }
 
 // Catches what only the browser build can get wrong as it loads or runs. The fixture disc has
@@ -137,8 +172,8 @@ test("the built worker loads and patches a disc without Node", async () => {
 
 test("the check tells a game it can't read or that's cut short from a file that isn't one", async () => {
   const disc = buildFixtureDisc();
-  const says = async (bytes: Uint8Array, readable?: number) => {
-    const response = await answer(bytes, (iso) => ({ type: "check", iso }), readable);
+  const says = async (bytes: Uint8Array, readable?: number, failure?: Error) => {
+    const response = await answer(bytes, (iso) => ({ type: "check", iso }), readable, failure);
     return response.type === "error" ? response.message : response.type;
   };
   assert.equal(await says(disc), "checked");
@@ -159,6 +194,101 @@ test("the check tells a game it can't read or that's cut short from a file that 
   assert.match(await says(junk), /isn't a PSP game/);
   assert.match(await says(new Uint8Array(4096)), /isn't a PSP game/);
   assert.match(await says(new Uint8Array(40 * 2048)), /isn't a PSP game/);
+  // Out of memory or an internal bug isn't reported as "This isn't a PSP game".
+  assert.match(
+    await says(disc, 4096, new RangeError("Array buffer allocation failed")),
+    /Array buffer allocation failed/,
+  );
+  assert.match(await says(disc, 4096, new TypeError("internal worker bug")), /internal worker bug/);
+});
+
+test("only non-ISO format errors are blamed on the user's file", () => {
+  for (const error of [
+    new PastEndError("read past the end"),
+    new Error("Not an ISO 9660 image (bad primary volume descriptor)"),
+    new Error("Missing root directory record in PVD"),
+    new Error('Path not found in ISO: /PSP_GAME/PARAM.SFO (missing segment "PSP_GAME")'),
+    new Error("Not a PARAM.SFO file (bad magic)"),
+    new Error("/PSP_GAME is a file, not a directory"),
+    new Error("/PSP_GAME/USRDIR is a directory, not a file"),
+    new Error('Path segment "x" in /a is not a directory'),
+    new RangeError(
+      'The value of "offset" is out of range. It must be >= 0 and <= 2044. Received 2050',
+    ),
+    new RangeError("Attempt to access memory outside buffer bounds"),
+    new RangeError("Trying to access beyond buffer length"),
+  ]) {
+    assert.ok(isDiscFormatError(error), error.message);
+  }
+  for (const error of [
+    new RangeError("Array buffer allocation failed"),
+    new RangeError("Invalid typed array length: -1"),
+    new TypeError("pvd.readUInt8 is not a function"),
+    new Error("unexpected internal failure"),
+    "boom",
+    null,
+  ]) {
+    assert.equal(isDiscFormatError(error), false, String(error));
+  }
+});
+
+test("the worker fetches both assets in parallel and keeps them for later runs", async () => {
+  const disc = buildFixtureDisc();
+  let calls = 0;
+  let parallel = false;
+  const worker = await harness(disc, {
+    fetch: async (url: string) => {
+      calls++;
+      if (calls === 1) {
+        await Promise.resolve();
+        parallel = calls > 1;
+      }
+      return ASSET_FETCH(url);
+    },
+  });
+  const run = () =>
+    worker.ask({
+      type: "run",
+      iso: worker.iso,
+      settings: defaultWhetstoneSettings(),
+      options: {},
+    });
+  const first = await run();
+  assert.equal(first.type, "done");
+  assert.ok(parallel, "both assets were requested before waiting on either");
+  assert.equal(calls, 2);
+  const second = await run();
+  assert.equal(second.type, "done");
+  assert.equal(calls, 2, "assets were kept between runs");
+});
+
+test("a failed asset fetch isn't cached, so a later run can try again", async () => {
+  const disc = buildFixtureDisc();
+  let calls = 0;
+  let fail = true;
+  const worker = await harness(disc, {
+    fetch: async (url: string) => {
+      calls++;
+      if (fail && url === "images/ICON0.PNG") {
+        fail = false;
+        return { ok: false };
+      }
+      return ASSET_FETCH(url);
+    },
+  });
+  const run = () =>
+    worker.ask({
+      type: "run",
+      iso: worker.iso,
+      settings: defaultWhetstoneSettings(),
+      options: {},
+    });
+  const first = await run();
+  assert.equal(first.type, "error");
+  assert.ok(first.type === "error" && /cover art/.test(first.message));
+  const second = await run();
+  assert.equal(second.type, "done");
+  assert.equal(calls, 4, "both assets were fetched again after the failed run");
 });
 
 // The shared code catches a failed read of the undo record as a damaged one, and a run could

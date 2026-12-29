@@ -36,7 +36,7 @@ import { fileURLToPath } from "node:url";
 import { RELEASES } from "whetstone/src/releases.ts";
 import { LOCALES } from "whetstone/src/locale.ts";
 import { loadLocaleBundle, localeCoverage } from "whetstone/src/locale-fs.ts";
-import { shimmed } from "./bundle.ts";
+import { appBundle, shimmed } from "./bundle.ts";
 import { escape } from "./html.ts";
 import { pactsHtml } from "./pacts.ts";
 import { patchNoteReleases, patchNotesHtml, releasePage, releaseTitleHtml } from "./patch-notes.ts";
@@ -69,20 +69,29 @@ function languageCoverage() {
 }
 
 mkdirSync(dist, { recursive: true });
-await build({
-  entryPoints: { app: path.join(web, "app.ts"), worker: path.join(web, "worker.ts") },
+const id = JSON.stringify(buildId());
+const coverage = JSON.stringify(languageCoverage());
+const shared = {
   outdir: dist,
-  ...shimmed,
-  define: {
-    ...shimmed.define,
-    BUILD_ID: JSON.stringify(buildId()),
-    LANGUAGE_COVERAGE: JSON.stringify(languageCoverage()),
-  },
   minify: true,
   sourcemap: true,
   legalComments: "linked",
   logLevel: "warning",
-});
+};
+await Promise.all([
+  build({
+    entryPoints: { app: path.join(web, "app.ts") },
+    ...appBundle,
+    ...shared,
+    define: { ...appBundle.define, BUILD_ID: id, LANGUAGE_COVERAGE: coverage },
+  }),
+  build({
+    entryPoints: { worker: path.join(web, "worker.ts") },
+    ...shimmed,
+    ...shared,
+    define: { ...shimmed.define, BUILD_ID: id, LANGUAGE_COVERAGE: coverage },
+  }),
+]);
 
 // ---------------------------------------------------------------- the site's look
 
@@ -232,27 +241,26 @@ for (const [page, href, version, card = socialCard] of [
   ...releasePages.map(([page, version, card]) => [page, "patch-notes.html", version, card]),
 ]) {
   const source = readFileSync(path.join(web, version ? "patch-notes.html" : page), "utf8")
-    .replace(/Patch notes — Whetstone/g, version ? `${version} — Patch notes — Whetstone` : "$&")
-    .replaceAll(
-      "%SITE_URL%/patch-notes",
+    .replace(/Patch notes — Whetstone/g, (match) =>
+      version ? `${version} — Patch notes — Whetstone` : match,
+    )
+    .replaceAll("%SITE_URL%/patch-notes", () =>
       version ? `%SITE_URL%/${page.replace(/\.html$/, "")}` : "%SITE_URL%/patch-notes",
     )
-    .replace(
-      /(<meta property="og:description"\s+content=")[^"]*"/,
-      version ? `$1What changed in Whetstone ${version}."` : "$&",
+    .replace(/(<meta property="og:description"\s+content=")[^"]*"/, (match, prefix) =>
+      version ? `${prefix}What changed in Whetstone ${version}."` : match,
     )
-    .replace(
-      /(<meta\s+name="description"\s+content=")[^"]*"/,
-      version ? `$1What changed in Whetstone ${version}: new features, changes and fixes."` : "$&",
-    )
-    .replace(
-      '<h2 class="page-title" id="page-title">Patch notes</h2>',
+    .replace(/(<meta\s+name="description"\s+content=")[^"]*"/, (match, prefix) =>
       version
-        ? () => releaseTitleHtml(RELEASES, version)
+        ? `${prefix}What changed in Whetstone ${version}: new features, changes and fixes."`
+        : match,
+    )
+    .replace('<h2 class="page-title" id="page-title">Patch notes</h2>', () =>
+      version
+        ? releaseTitleHtml(RELEASES, version)
         : '<h2 class="page-title" id="page-title">Patch notes</h2>',
     )
-    .replace(
-      "</main>",
+    .replace("</main>", () =>
       version
         ? `<p class="page-actions"><a href="patch-notes.html">All patch notes</a></p>\n    </main>`
         : "</main>",
@@ -275,13 +283,13 @@ for (const [page, href, version, card = socialCard] of [
     html = html.replace(mark, () => render(version));
   }
   html = html
-    .replace("<!--HEAD-->", pageHead)
-    .replace("<!--MASTHEAD-->", withoutComment(masthead))
-    .replace(link, `<a href="${href}" aria-current="page">`)
-    .replace("/*STYLE*/", `${rootRule}\n${style.trim()}`)
-    .replaceAll("%SITE_URL%", siteUrl)
-    .replaceAll("%CARD%", card.src)
-    .replaceAll("%CARD_ALT%", escape(card.alt));
+    .replace("<!--HEAD-->", () => pageHead)
+    .replace("<!--MASTHEAD-->", () => withoutComment(masthead))
+    .replace(link, () => `<a href="${href}" aria-current="page">`)
+    .replace("/*STYLE*/", () => `${rootRule}\n${style.trim()}`)
+    .replaceAll("%SITE_URL%", () => siteUrl)
+    .replaceAll("%CARD%", () => card.src)
+    .replaceAll("%CARD_ALT%", () => escape(card.alt));
   writeFileSync(path.join(dist, page), html);
 }
 

@@ -53,7 +53,9 @@ import { fnv1a } from "../hash.js";
 import { DataBinCipher, plainStarts } from "./databin.js";
 import {
   SECTOR_SIZE,
+  checkDirSectors,
   readTransformed,
+  type FreshSource,
   type ImageSegment,
   type PatchableImage,
   type TransformedRange,
@@ -73,6 +75,8 @@ const REGIONS: readonly Region[] = ["eu", "us", "jp"];
  */
 export const RESTORED_CIPHER = "DATA.BIN cipher put back";
 const HEADER_SIZE = 0x1c;
+/** The largest record read or written: a disc's is about 9 MB, and a damaged one can claim 4 GB. */
+export const MAX_UNDO_BYTES = 64 << 20;
 const PVD_SECTOR = 16;
 /** The root directory record in the primary volume descriptor: extent LBA and size. */
 const PVD_ROOT_LBA = 156 + 2;
@@ -130,6 +134,27 @@ function metaBytes(meta: UndoMeta): Buffer {
 
 /** The record's bytes. */
 export function encodeUndo(record: UndoRecord): Buffer {
+  const { bytes } = layOutUndo(record);
+  sealUndo(bytes);
+  return bytes;
+}
+
+/** Puts in the hash of everything after the header, the last thing written. */
+function sealUndo(bytes: Buffer): void {
+  bytes.writeUInt32LE(fnv1a(bytes.subarray(HEADER_SIZE)), 0x18);
+}
+
+/** Total encoded byte size of an undo record with `count` sectors, before allocating it. */
+function undoByteLength(meta: UndoMeta, count: number, hasPlain: boolean): number {
+  const versionLen = Buffer.byteLength(meta.version, "latin1");
+  const settingsLen = Buffer.byteLength(meta.settings, "latin1");
+  const metaLen = align(4 + versionLen + settingsLen, 4) + (hasPlain ? 12 : 0);
+  const dataAt = align(HEADER_SIZE + metaLen + count * 8, SECTOR_SIZE);
+  return dataAt + count * SECTOR_SIZE;
+}
+
+/** The record's bytes without their hash, and where its table and its sectors start. */
+function layOutUndo(record: UndoRecord): { bytes: Buffer; tableAt: number; dataAt: number } {
   const count = record.entries.length;
   if (record.originals.length !== count * SECTOR_SIZE) {
     throw new Error(`undo record: ${count} sectors but ${record.originals.length} bytes of them`);
@@ -142,12 +167,8 @@ export function encodeUndo(record: UndoRecord): Buffer {
     plain.writeUInt32LE(REGIONS.indexOf(record.plain.region), 8);
     meta = Buffer.concat([meta, plain]);
   }
-  const table = Buffer.alloc(count * 8);
-  record.entries.forEach(({ sector, hash }, i) => {
-    table.writeUInt32LE(sector, i * 8);
-    table.writeUInt32LE(hash, i * 8 + 4);
-  });
-  const dataAt = align(HEADER_SIZE + meta.length + table.length, SECTOR_SIZE);
+  const tableAt = HEADER_SIZE + meta.length;
+  const dataAt = align(tableAt + count * 8, SECTOR_SIZE);
   const out = Buffer.alloc(dataAt + record.originals.length);
   out.write(MAGIC, 0, "latin1");
   out.writeUInt32LE(record.plain ? 2 : 1, 0x08);
@@ -155,10 +176,12 @@ export function encodeUndo(record: UndoRecord): Buffer {
   out.writeUInt32LE(record.patchedSectors, 0x10);
   out.writeUInt32LE(count, 0x14);
   meta.copy(out, HEADER_SIZE);
-  table.copy(out, HEADER_SIZE + meta.length);
+  record.entries.forEach(({ sector, hash }, i) => {
+    out.writeUInt32LE(sector, tableAt + i * 8);
+    out.writeUInt32LE(hash, tableAt + i * 8 + 4);
+  });
   record.originals.copy(out, dataAt);
-  out.writeUInt32LE(fnv1a(out.subarray(HEADER_SIZE)), 0x18);
-  return out;
+  return { bytes: out, tableAt, dataAt };
 }
 
 /** Reads a record's bytes; throws `UndoError` if they aren't one Whetstone can read. */
@@ -222,13 +245,17 @@ export function decodeUndo(bytes: Buffer): UndoRecord {
 
 /** A disc's undo record, or null when it has none. Throws `UndoError` for one it can't read. */
 export function readUndo(iso: Iso9660Reader): UndoRecord | null {
+  let size: number;
   try {
-    iso.stat(UNDO_ISO_PATH);
+    size = iso.stat(UNDO_ISO_PATH).size;
   } catch (error) {
     // Only a disc without the file has no record; a directory that can't be
     // read is a damaged disc, and saying "no record" would blame the wrong thing.
     if ((error as Error).message.startsWith("Path not found")) return null;
     throw new UndoError(`its files can't be read: ${(error as Error).message}`);
+  }
+  if (size > MAX_UNDO_BYTES) {
+    throw new UndoError(`its undo record is too large: ${size} bytes, over ${MAX_UNDO_BYTES}`);
   }
   let bytes: Buffer;
   try {
@@ -264,10 +291,15 @@ export function writeUndo(image: PatchableImage, meta: UndoMeta, region?: Region
   const pvd = overlay.read(PVD_SECTOR * SECTOR_SIZE, SECTOR_SIZE);
   const rootLba = pvd.readUInt32LE(PVD_ROOT_LBA);
   const rootSectors = Math.ceil(pvd.readUInt32LE(PVD_ROOT_SIZE) / SECTOR_SIZE);
+  checkDirSectors("/", rootSectors);
   const held = new Set(inOriginal(overlay.changedSectorIndexes()));
   held.add(PVD_SECTOR);
   for (let s = 0; s < rootSectors; s++) held.add(rootLba + s);
   const sectors = [...held].filter((s) => s < originalSectors).sort((a, b) => a - b);
+  const plannedBytes = undoByteLength(meta, sectors.length, plain !== undefined);
+  if (plannedBytes > MAX_UNDO_BYTES) {
+    return `No undo record: it would be ${plannedBytes} bytes, over the ${MAX_UNDO_BYTES} one can be, so this disc can't be updated later. Keep your original.`;
+  }
 
   // A run of consecutive sectors in one read: the web app's reads are slow
   // one by one, and a run holds thousands of sectors.
@@ -288,10 +320,11 @@ export function writeUndo(image: PatchableImage, meta: UndoMeta, region?: Region
     originals,
     plain,
   };
-  // Written once to place it, then again, the same size and in place, with
-  // the patched size and the hashes, which only then are final.
+  const { bytes, tableAt, dataAt } = layOutUndo(record);
+  // Written once to place it; then what's before its sectors again, with the
+  // patched size and the hashes, which only then are final.
   try {
-    image.writeFile(UNDO_ISO_PATH, encodeUndo(record));
+    image.writeFile(UNDO_ISO_PATH, bytes);
   } catch (error) {
     // `writeFile` writes nothing until it knows the directory has room.
     if (!/has no room for/.test((error as Error).message)) throw error;
@@ -301,13 +334,13 @@ export function writeUndo(image: PatchableImage, meta: UndoMeta, region?: Region
   if (missed.length) {
     throw new Error(`undo record: sectors ${missed.join(", ")} were written but not held`);
   }
-  record.patchedSectors = Math.ceil(overlay.totalBytes / SECTOR_SIZE);
-  for (const entry of record.entries) {
-    entry.hash = sectorHash(overlay.read(entry.sector * SECTOR_SIZE, SECTOR_SIZE));
-  }
-  const final = encodeUndo(record);
-  const result = image.replaceFile(UNDO_ISO_PATH, final);
-  if (result.moved) throw new Error("undo record: moved on its second write");
+  bytes.writeUInt32LE(Math.ceil(overlay.totalBytes / SECTOR_SIZE), 0x10);
+  sectors.forEach((sector, i) => {
+    const hash = sectorHash(overlay.read(sector * SECTOR_SIZE, SECTOR_SIZE));
+    bytes.writeUInt32LE(hash, tableAt + i * 8 + 4);
+  });
+  sealUndo(bytes);
+  image.writeInFile(image.stat(UNDO_ISO_PATH), 0, bytes.subarray(0, dataAt));
   return null;
 }
 
@@ -316,14 +349,15 @@ export function writeUndo(image: PatchableImage, meta: UndoMeta, region?: Region
  * disc first: throws `UndoError` if any sector the record restores isn't as
  * Whetstone left it.
  */
-export class RestoredSource implements RandomAccessSource {
+export class RestoredSource implements FreshSource {
+  readonly readsFresh = true;
   private readonly held = new Map<number, number>();
   /** DATA.BIN, stored plain on the patched disc: read back through its cipher. */
   private readonly encrypted: TransformedRange | null = null;
   readonly totalBytes: number;
 
   constructor(
-    private readonly file: RandomAccessSource,
+    private readonly file: FreshSource,
     private readonly record: UndoRecord,
   ) {
     if (file.totalBytes !== record.patchedSectors * SECTOR_SIZE) {
@@ -373,6 +407,7 @@ export class RestoredSource implements RandomAccessSource {
       start,
       end,
       transform: (bytes, offset) => cipher.encrypt(bytes, offset - start),
+      transformInPlace: (bytes, offset) => cipher.encryptInPlace(bytes, offset - start),
       id: RESTORED_CIPHER,
     };
   }
@@ -461,7 +496,7 @@ export class RestoredSource implements RandomAccessSource {
           out.push(part.kind === "data" ? { kind: "data", data: Buffer.from(part.data) } : part);
         } else if (part.kind === "data") {
           // A held sector, taken through the new run's transform (whole sectors).
-          out.push({ kind: "data", data: segment.transform(Buffer.from(part.data), offset) });
+          out.push({ kind: "data", data: segment.transform(part.data, offset) });
         } else if (part.kind === "transformed" && segment.cancels === part.id) {
           // DATA.BIN, plain on the patched disc and plain again: its own bytes.
           out.push({ kind: "original", start: part.start, end: part.end });

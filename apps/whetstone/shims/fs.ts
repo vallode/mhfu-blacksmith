@@ -8,31 +8,53 @@
 import filelist from "mhfu-extract/vendor/fuctool/filelist.csv";
 import names from "mhfu-extract/src/strings/names-en.json" with { type: "json" };
 
-const FILES: Record<string, string | Buffer> = {
+/** An embedded file's text, or a function that makes it only when it's first read. */
+type Embedded = string | Buffer | (() => string);
+
+const FILES: Record<string, Embedded> = {
   "fuctool/filelist.csv": filelist,
-  "names-en.json": JSON.stringify(names),
+  // The name table is large; keep it as an object until a run reads it.
+  "names-en.json": () => JSON.stringify(names),
 };
 
-/** Serves `data` as the file whose path ends in `suffix`. */
+/** Serves `data` as the file whose path ends in `suffix`, without copying it. */
 export function provideFile(suffix: string, data: Uint8Array): void {
-  FILES[suffix] = Buffer.from(data);
+  FILES[suffix] = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
 }
 
-function embedded(path: string): string | Buffer | undefined {
+function match(path: string): [string, Embedded] | undefined {
   const normal = path.replace(/\\/g, "/");
-  for (const [suffix, text] of Object.entries(FILES)) if (normal.endsWith(suffix)) return text;
+  for (const entry of Object.entries(FILES)) if (normal.endsWith(entry[0])) return entry;
   return undefined;
 }
 
-// Typed loosely: text for the embedded files, a Buffer for the provided ones.
-export function readFileSync(path: string): any {
-  const text = embedded(String(path));
-  if (text === undefined) throw new Error(`No file system in the browser (${path})`);
-  return text;
+function embedded(path: string): string | Buffer | undefined {
+  const found = match(path);
+  if (!found) return undefined;
+  const [suffix, content] = found;
+  if (typeof content === "function") {
+    const text = content();
+    FILES[suffix] = text;
+    return text;
+  }
+  return content;
+}
+
+export function readFileSync(path: string): Buffer;
+export function readFileSync(path: string, encoding: BufferEncoding): string;
+export function readFileSync(path: string, encoding?: BufferEncoding): Buffer | string {
+  const content = embedded(String(path));
+  if (content === undefined) throw new Error(`No file system in the browser (${path})`);
+  if (typeof content === "string") {
+    if (encoding === undefined) return Buffer.from(content, "utf8");
+    if (encoding === "utf8" || encoding === "utf-8") return content;
+    return Buffer.from(content, "utf8").toString(encoding);
+  }
+  return encoding === undefined ? content : content.toString(encoding);
 }
 
 export function existsSync(path: string): boolean {
-  return embedded(String(path)) !== undefined;
+  return match(String(path)) !== undefined;
 }
 
 function unavailable(): never {

@@ -6,6 +6,11 @@ import worker from "../cloudflare/worker.js";
 
 const ORIGIN = "https://whetstone.vallode.com";
 
+function secure(res: Response): void {
+  assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(res.headers.get("referrer-policy"), "no-referrer");
+}
+
 test("the Worker answers its own addresses and leaves the rest to the assets", async (t) => {
   const asked: string[] = [];
   const points: DataPoint[] = [];
@@ -23,13 +28,19 @@ test("the Worker answers its own addresses and leaves the rest to the assets", a
 
   const online = await worker.fetch(new Request(`${ORIGIN}/online.json`), env);
   assert.deepEqual(await online.json(), { hunters: 4 });
+  secure(online);
 
   const event = new Request(`${ORIGIN}/e`, {
     method: "POST",
     body: '{"event":"builder"}',
-    headers: { "user-agent": "Mozilla/5.0 (X11; Linux x86_64) Chrome/140.0 Safari/537.36" },
+    headers: {
+      "sec-fetch-site": "same-origin",
+      "user-agent": "Mozilla/5.0 (X11; Linux x86_64) Chrome/140.0 Safari/537.36",
+    },
   });
-  assert.equal((await worker.fetch(event, env)).status, 204);
+  const accepted = await worker.fetch(event, env);
+  assert.equal(accepted.status, 204);
+  secure(accepted);
   assert.equal(points.length, 1);
   assert.deepEqual(asked, []);
 
@@ -37,9 +48,57 @@ test("the Worker answers its own addresses and leaves the rest to the assets", a
   assert.deepEqual(asked, ["/nope"]);
 });
 
+test("the Worker refuses other methods on /online.json and unsafe events", async (t) => {
+  const env = {
+    ADHOC_STATUS_URL: "http://example.test/status",
+    EVENTS: { writeDataPoint: () => {} },
+    ASSETS: {
+      fetch: async () => new Response(null, { status: 404 }),
+    },
+  };
+  let fetched = false;
+  t.mock.method(globalThis, "fetch", async () => {
+    fetched = true;
+    return new Response('{"hunters":4}');
+  });
+
+  const post = await worker.fetch(new Request(`${ORIGIN}/online.json`, { method: "POST" }), env);
+  assert.equal(post.status, 405);
+  assert.equal(post.headers.get("allow"), "GET, HEAD");
+  secure(post);
+  assert.equal(fetched, false);
+
+  const noSite = await worker.fetch(
+    new Request(`${ORIGIN}/e`, {
+      method: "POST",
+      body: '{"event":"builder"}',
+      headers: { "user-agent": "Mozilla/5.0" },
+    }),
+    env,
+  );
+  assert.equal(noSite.status, 403);
+  secure(noSite);
+
+  const wrongOrigin = await worker.fetch(
+    new Request(`${ORIGIN}/e`, {
+      method: "POST",
+      body: '{"event":"builder"}',
+      headers: { origin: "https://evil.example", "sec-fetch-site": "same-origin" },
+    }),
+    env,
+  );
+  assert.equal(wrongOrigin.status, 403);
+  secure(wrongOrigin);
+
+  const getEvent = await worker.fetch(new Request(`${ORIGIN}/e`), env);
+  assert.equal(getEvent.status, 405);
+  secure(getEvent);
+});
+
 test("the Worker runs first for the addresses it answers", () => {
   const config = readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8");
   assert.match(config, /"run_worker_first": \["\/online\.json", "\/e"\]/);
+  assert.match(config, /"name": "EVENT_LIMITER"[\s\S]*?"limit": 60, "period": 60/);
 });
 
 test("the discs' Discord link and old invite links redirect", () => {
