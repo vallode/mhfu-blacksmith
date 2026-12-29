@@ -74,6 +74,7 @@ export type Item = readonly [kind: number, id: number];
 
 /** The save's round its pacts are dealt from (quest.ts). */
 const PACT_ROUND_AT = game.SAVE + 0x666e0 + 3688;
+const ELITE_ROUND_AT = game.SAVE + 0x666e0 + 3676;
 /** pact.c's OPEN, and the size of its rf_offer. */
 const PACT_OPEN = 3;
 const OFFER_BYTES = 12;
@@ -737,6 +738,13 @@ export class Member {
       every: 4,
     });
     this.log("departs");
+  }
+
+  /** Has this hunter's elites rolled in a round of its own, as a save of its own would. */
+  async eliteRound(round: number): Promise<void> {
+    const raw = Buffer.alloc(4);
+    raw.writeUInt32LE(round);
+    await this.psp.write(ELITE_ROUND_AT, raw);
   }
 
   /** Has this hunter's pacts dealt from a round of its own (quest.ts), as a save of its own would. */

@@ -23,6 +23,7 @@ import { hallMoves } from "./hall-moves.js";
 import { hallEntry } from "./hall-entry.js";
 import { hallList, hallQuests } from "./hall-quests.js";
 import { questBoard } from "./quest-board.js";
+import { elites } from "./elites.js";
 import { endless } from "./endless.js";
 import { joinRace } from "./races.js";
 import { villageQuest } from "./village-quest.js";
@@ -1167,6 +1168,7 @@ export const TESTS = [
   unknownGesture,
   awayHunters,
   endless,
+  elites,
   villageDyes,
   villageQuest,
 ];

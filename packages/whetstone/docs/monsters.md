@@ -502,7 +502,7 @@ Village quest is one numbered 10000 to 11999.
 Which monsters are elites is settled before the quest, so the quest card
 can tell: a quest with an elite in it has a faint purple band behind its
 name on the quest counter's card, on each of its pages. The roll is a hash
-of the quest, the monster's record in the quest file, how many of that
+of the quest, which of its large monsters' records it is, how many of that
 record are left and a round kept in the save (`elite_round`), which moves on when a quest ends (game_task
 unloads) or the hunter sleeps, so the board rolls anew after each quest
 and each night, and a retried quest rolls again. In a quest whose monster
@@ -515,6 +515,21 @@ disc as patched. The Training School's quests are left out too: they
 lend the gear and are set up for it. A quest not among the disc's own quest files
 (the Event and Challenge Quests, server quests, the endless hunts) has no elites. The card's band needs the quest card hook Key quests uses
 (`findKeyQuestSites`); without it, elites still roll, unannounced.
+
+Online, a party's quest rolls in the round of the hunter who posted it, so it
+has the same elites, and pays for them, on every screen (`blob/elite-share.c`).
+Each disc in an Online Gathering Hall and on its quests broadcasts its round on
+the [shared socket](online-hall.md#the-features-shared-socket) (`ELT1`, 8
+bytes), at once, when it changes and every 2 seconds. Who posted the quest the game
+keeps: a member in the net manager's lists has at `+0xB8` the MAC of the hunter
+whose quest they've taken, from taking it to its end (seen on EU and FUComplete). The round is taken as the
+quest loads, or from a poster not heard by then until the first large monster is there, and kept to its end. A host whose disc is from before
+this says nothing, and then each hunter's quest rolls in their own round, as it did.
+The record counts by its place among the quest's large monsters and not by its offset in the
+file: those are the same on every disc, the offsets differ between EU or US and
+JP or FUComplete, which play together. The card's band is of the hunter's own round, so it
+holds for the quests they post: not for one they join, whose page on the Quest Board
+has no band. `hunt party elites` checks it with two hunters.
 
 It runs as blob code on the code loader. An
 elite:

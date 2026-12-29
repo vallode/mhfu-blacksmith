@@ -1,0 +1,63 @@
+/**
+ * Elites in a party's quest (`blob/elite-share.c`): every game has the ones of
+ * the hunter who posted it, whatever each one's own save would have rolled.
+ */
+import { AT, GAME } from "../layout.js";
+import { questId } from "../quest.js";
+import { isPointer } from "../world.js";
+import type { Member } from "./member.js";
+import type { PartyTest } from "./tests.js";
+
+/** Low Rank's chance in a thousand, which the quest has. */
+const PERMILLE = 10;
+
+function mix(h: number): number {
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+/** Whether quest `id`'s first large monster, of which one comes, is an elite in `round`, as elite.c rolls it. */
+const rolls = (id: number, round: number) =>
+  mix(Math.imul(id, 0x9e3779b1) ^ mix((1 << 16) ^ Math.imul(round, 0x27d4eb2f))) % 1000 < PERMILLE;
+
+/** The first round from `from` on in which it is, or isn't. */
+function roundWhere(id: number, elite: boolean, from: number): number {
+  for (let round = from; ; round++) if (rolls(id, round) === elite) return round;
+}
+
+/** Whether the first large monster is an elite in this game, and its full health. */
+async function look(m: Member): Promise<{ elite: boolean; health: number }> {
+  const unit = await m.psp.u32((await m.psp.u32(AT.monsters)) + 0x1220);
+  if (!isPointer(unit)) throw new Error(`${m.name}: no monster in the quest`);
+  return {
+    elite: (await m.byte(m.variable("elite.c slots") + 4)) === 1,
+    health: (await m.psp.read(unit + 0x41e, 2)).readUInt16LE(0),
+  };
+}
+
+/** The quest a party posts (`HUNT`): EU's Tigrex, or 3★'s last. */
+const QUEST = GAME === "eu" ? 1201 : 1022;
+
+export const elites: PartyTest = {
+  name: "elites",
+  what: "an elite of the hunter who posted the quest (--seed: or none, when even) is one in every game",
+  hunters: 2,
+  async run(party, _check, seed) {
+    const [host, ...guests] = party.members;
+    const elite = seed % 2 === 1;
+    await host!.eliteRound(roundWhere(QUEST, elite, 1000));
+    for (const m of guests) await m.eliteRound(roundWhere(QUEST, !elite, 2000 + m.index * 1000));
+    await party.gather();
+    await party.hunt();
+    const id = await questId(host!);
+    if (id !== QUEST) throw new Error(`they're on quest ${id}, not ${QUEST}`);
+    const seen = await Promise.all(party.members.map(look));
+    const said = party.members.map((m, k) => `${m.name} ${JSON.stringify(seen[k])}`).join(", ");
+    party.log(said);
+    if (seen.some((s) => s.elite !== elite || s.health !== seen[0]!.health))
+      throw new Error(`the host's is ${elite ? "" : "not "}an elite: ${said}`);
+  },
+};

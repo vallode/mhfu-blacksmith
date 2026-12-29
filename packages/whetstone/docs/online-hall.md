@@ -15,7 +15,7 @@ others.
 The Wardrobe's looks, [hall equipment](village.md#hall-equipment), [hunt
 statistics](hunt-stats.md), [hunter marks](#hunter-marks), [signal
 bars](#signal-bars), [event quests](#event-quests-from-the-server), [pact
-votes](pact-online.md), [away hunters](away-hunters.md), [hunters on time](hall-moves.md) and
+votes](pact-online.md), [elites](monsters.md#elite-monsters), [away hunters](away-hunters.md), [hunters on time](hall-moves.md) and
 [the list of halls opened in one](#from-inside-a-hall) share one PDP socket, port 20109 (PPSSPP adds its
 offset), `blob/net-share.c`. It is open while the game's ad hoc net is up
 (the hall and its quests), and in the village while the ghosts' net is up,

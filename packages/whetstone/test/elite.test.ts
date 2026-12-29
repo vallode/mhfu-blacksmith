@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseQuest } from "mhfu-extract/src/quests/parser.js";
+import { ELITE_SHARE_OBJECTS } from "../src/blob/elite-share-object.js";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { decodeObjects, linkBlob } from "../src/blob/link.js";
 import { HOOK } from "../src/patches/game-hooks.js";
@@ -31,9 +32,19 @@ import { monsterHpObjects } from "../src/patches/monster-hp.js";
 import { rewardColorsObjects } from "../src/patches/reward-colors.js";
 import { chaseExterns } from "../src/patches/chase.js";
 import { findChaseOps } from "../src/patches/roam.js";
-import { BLOB, GAME_TASK, HUD, HUNTER, bootBlob } from "./game.js";
+import {
+  BLOB,
+  GAME_TASK,
+  HUD,
+  HUNTER,
+  NET_EXTERNS_AT,
+  SHARED_PORT,
+  bootBlob,
+  netShareObjects,
+} from "./game.js";
 import { buildQuestPayload, FIXTURE_QUESTS } from "./fixtures.js";
 import { openDisc, realDisc } from "./real-discs.js";
+import { saved } from "./save-data.js";
 
 const HUD_UPDATE = 0x0883f270;
 const PAD_READ = 0x08868f50;
@@ -105,14 +116,25 @@ const TABLE_QUESTS = [
 /** A quest whose one record brings its monster back until REPEATS have come. */
 const REPEATING = { rank: 2, id: 2121, stars: 7 };
 const REPEATS = 10;
-const ELITE_QUESTS = encodeEliteQuests([
-  ...TABLE_QUESTS.map((q) => ({
-    ...q,
-    records: Array.from({ length: 20 }, (_, k) => ({ offset: recordOf(k), quantity: 1 })),
-  })),
-  { ...ONE_MONSTER, records: [{ offset: recordOf(0), quantity: 1 }] },
-  { ...REPEATING, records: [{ offset: recordOf(0), quantity: REPEATS }] },
-]);
+/** The quests' table, each record `shift` bytes further on in its file, as other discs have them. */
+const eliteTable = (shift = 0) =>
+  encodeEliteQuests([
+    ...TABLE_QUESTS.map((q) => ({
+      ...q,
+      records: Array.from({ length: 20 }, (_, k) => ({ offset: recordOf(k) + shift, quantity: 1 })),
+    })),
+    { ...ONE_MONSTER, records: [{ offset: recordOf(0) + shift, quantity: 1 }] },
+    { ...REPEATING, records: [{ offset: recordOf(0) + shift, quantity: REPEATS }] },
+  ]);
+const ELITE_QUESTS = eliteTable();
+/* The net manager, and hunters by their MACs. */
+const MEMBERS = 0x09a60000;
+const MEMBERS_GLOBAL = 0x08a70108;
+const MAC = {
+  own: Buffer.from([0, 2, 3, 4, 5, 6]),
+  host: Buffer.from([0, 2, 9, 9, 9, 9]),
+  other: Buffer.from([0, 2, 7, 7, 7, 7]),
+};
 /* reward-colors.c's: only rf_reward_elite_draws is reached here. */
 const REWARD_COLORS_EXTERNS = {
   rf_fill: 0x0882d8dc,
@@ -153,17 +175,23 @@ function quest(
     aggression,
     tails,
     rewardColors,
+    online = false,
+    table = ELITE_QUESTS,
   }: {
     eliteIdle?: number;
     aggression?: "more" | "relentless";
     tails?: Record<number, string>;
     /** Link the reward screen's categories, to see what elites tell it. */
     rewardColors?: boolean;
+    /** Link what the discs of an online party tell each other. */
+    online?: boolean;
+    table?: Buffer;
   } = {},
 ) {
   const objects = [...decodeObjects(RUNTIME_OBJECTS), ...eliteObjects()];
   if (aggression) objects.push(...aggressionObjects());
   if (rewardColors) objects.push(...rewardColorsObjects());
+  if (online) objects.push(...decodeObjects(ELITE_SHARE_OBJECTS), ...netShareObjects());
   const g = bootBlob({
     runtime: false,
     objects: objects.filter((o, k) => objects.findIndex((x) => x.name === o.name) === k),
@@ -173,9 +201,10 @@ function quest(
       rf_elite_idle: eliteIdle + 1,
       ...(aggression && aggressionExterns(aggression)),
       ...(rewardColors && REWARD_COLORS_EXTERNS),
+      ...(online && { ...NET_EXTERNS_AT, rf_who_members: MEMBERS_GLOBAL }),
     },
     data: {
-      rf_elite_quests: ELITE_QUESTS,
+      rf_elite_quests: table,
       ...(tails && { rf_motion_tails: encodeMotionTails(tails) }),
     },
     hooks: {
@@ -660,6 +689,307 @@ test("the card and the hunt agree, and both hold until a quest ends or the hunte
   // Sleeping moves the round on as well.
   const shown = Array.from({ length: 20 }, () => (q.rested(), q.card(ONE_MONSTER.id).length));
   assert.equal(new Set(shown).size, 2, "sleeping rolls the board anew");
+});
+
+test("the roll is the same on discs whose quest files have their records elsewhere", () => {
+  const discs = [quest(50), quest(50, { table: eliteTable(0x4c4) })];
+  const seen = new Set<string>();
+  for (let round = 1; round <= 40; round++) {
+    const [one, other] = discs.map((q) => {
+      q.cpu.setU32(ROUND, round);
+      return [ONE_MONSTER.id, REPEATING.id].map((id) => q.card(id).length).join();
+    });
+    assert.equal(one, other, `round ${round}`);
+    seen.add(one!);
+  }
+  assert.equal(seen.size, 4);
+});
+
+/** The save's round, which elites are rolled in. */
+const ROUND = saved("elite_round");
+
+/** A game online: what it says to the others, what it hears, and whose quest it's on. */
+function party(chance = 50) {
+  const q = quest(chance, { online: true });
+  const { cpu } = q;
+  cpu.setU32(ROUND, 1);
+  const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
+  const said: number[] = [];
+  const inbox: { from: Buffer; data: Buffer }[] = [];
+  cpu.native.set(NET_EXTERNS_AT.rf_net_ether, () => (cpu.write(arg(0), MAC.own), 0));
+  cpu.native.set(NET_EXTERNS_AT.rf_net_pdp_create, () => 5);
+  cpu.native.set(NET_EXTERNS_AT.rf_net_pdp_delete, () => 0);
+  cpu.native.set(NET_EXTERNS_AT.rf_net_pdp_send, () => {
+    assert.deepEqual(cpu.bytes(arg(1), 6), Buffer.alloc(6, 0xff));
+    assert.equal(arg(2), SHARED_PORT);
+    const p = cpu.bytes(arg(3), cpu.reg[8]! >>> 0);
+    assert.equal(p.length, 8);
+    assert.equal(p.toString("latin1", 0, 4), "ELT1");
+    said.push(p.readUInt32LE(4));
+    return 0;
+  });
+  cpu.native.set(NET_EXTERNS_AT.rf_net_pdp_recv, () => {
+    const next = inbox.shift();
+    if (!next) return 0x80410709;
+    cpu.write(arg(1), next.from);
+    cpu.write(arg(3), next.data);
+    cpu.setU32(cpu.reg[8]! >>> 0, next.data.length);
+    return 0;
+  });
+  const online = (on: boolean) => {
+    cpu.setU32(RNG + NET_EXTERNS_AT.rf_net_online, on ? 1 : 0);
+    cpu.setU8(NET_EXTERNS_AT.rf_net_link, on ? 1 : 0);
+    cpu.setU8(NET_EXTERNS_AT.rf_net_link + 5, on ? 4 : 0);
+  };
+  online(true);
+  cpu.setU32(MEMBERS_GLOBAL, MEMBERS);
+  // The hall: the host first, then this hunter.
+  const member = (k: number) => MEMBERS + 0x57c + k * 0xc8;
+  cpu.write(member(0), MAC.host);
+  cpu.write(member(1), MAC.own);
+  /** On `poster`'s quest, as the game keeps it from taking the quest on. */
+  const takes = (poster: Buffer) => cpu.write(member(1) + 0xb8, poster);
+  /** The last quest's party, in the manager's third list, was on `poster`'s. */
+  const tookBefore = (poster: Buffer) => {
+    cpu.write(MEMBERS + 0xbc0, MAC.own);
+    cpu.write(MEMBERS + 0xbc0 + 0xb8, poster);
+  };
+  /** `from`'s disc says its round. */
+  const hears = (from: Buffer, round: number, magic = "ELT1") => {
+    const data = Buffer.alloc(8);
+    data.write(magic, 0, "latin1");
+    data.writeUInt32LE(round, 4);
+    inbox.push({ from, data });
+  };
+  /** The village's frames, then a quest's first: whether its one monster is an elite. */
+  let quests = 0;
+  const plays = (before: () => void = () => {}) => {
+    q.task("lobby_task");
+    q.frame();
+    before();
+    q.frame();
+    q.task("game_task");
+    q.clock(200000 + quests++ * 10);
+    q.header(ONE_MONSTER);
+    const m = q.monster(0);
+    q.frame();
+    return cpu.u16(m + 0x41e) === 720;
+  };
+  return { ...q, said, takes, tookBefore, hears, plays, online };
+}
+
+/** Whether ONE_MONSTER's is an elite in rounds 1, 2, 3 and so on, as their own hunter's card says. */
+function byRound(rounds: number): boolean[] {
+  const q = quest(50);
+  return Array.from({ length: rounds }, (_, k) => {
+    q.cpu.setU32(ROUND, k + 1);
+    return q.card(ONE_MONSTER.id).length > 0;
+  });
+}
+
+test("online, a quest has the elites of the hunter who posted it, not each hunter's own", () => {
+  const rounds = byRound(60);
+  const q = party();
+  q.takes(MAC.host);
+  let apart = 0;
+  for (let round = 30; round > 0; round--) {
+    const elite = q.plays(() => {
+      q.hears(MAC.other, round + 20);
+      q.hears(MAC.host, round);
+    });
+    assert.equal(elite, rounds[round - 1], `the host's round ${round}`);
+    if (rounds[round - 1] !== rounds[q.said.at(-1)! - 1]) apart++;
+  }
+  assert.ok(apart > 5, "this hunter's own rounds rolled otherwise");
+});
+
+test("a quest rolls in this hunter's own round offline, when they posted it, and when its host's disc doesn't say", () => {
+  const rounds = byRound(60);
+  const cases: Record<string, (q: ReturnType<typeof party>) => void> = {
+    "none taken": (q) => q.hears(MAC.host, 77),
+    "their own": (q) => (q.takes(MAC.own), q.hears(MAC.host, 77)),
+    "a silent host's": (q) => (q.takes(MAC.host), q.hears(MAC.other, 77)),
+    "another feature's packet": (q) => (q.takes(MAC.host), q.hears(MAC.host, 77, "WAY1")),
+    "their own, after the host's": (q) => {
+      q.takes(MAC.own);
+      q.tookBefore(MAC.host);
+      q.hears(MAC.host, 77);
+    },
+    "a silent host's, after another's": (q) => {
+      q.takes(MAC.host);
+      q.tookBefore(MAC.other);
+      q.hears(MAC.other, 77);
+    },
+    "no round": (q) => (q.takes(MAC.host), q.hears(MAC.host, 0)),
+    offline: (q) => {
+      q.takes(MAC.host);
+      q.hears(MAC.host, 77);
+      q.frame();
+      q.online(false);
+    },
+  };
+  for (const [name, set] of Object.entries(cases)) {
+    const q = party();
+    for (let k = 0; k < 12; k++) {
+      const elite = q.plays(() => (q.online(true), q.frame(), set(q)));
+      const own = q.said.at(-1)!;
+      assert.equal(elite, rounds[own - 1], `${name}, round ${own}`);
+    }
+  }
+});
+
+test("a quest keeps its round to its end, though its host leaves for the next one", () => {
+  const play = (leaves: boolean) => {
+    const q = party();
+    q.takes(MAC.host);
+    q.task("lobby_task");
+    q.hears(MAC.host, 9);
+    q.frame();
+    q.task("game_task");
+    q.clock(200000);
+    q.header(REPEATING);
+    const m = q.monster(0);
+    const elites: boolean[] = [];
+    for (let left = REPEATS; left > 0; left--) {
+      elites.push(comeBack(q, m, left));
+      if (leaves) q.hears(MAC.host, 10 + left);
+      q.cpu.setU16(m + 0x2e4, 0);
+      q.frame();
+    }
+    return elites;
+  };
+  const stays = play(false);
+  assert.equal(new Set(stays).size, 2);
+  assert.deepEqual(play(true), stays);
+});
+
+test("a quest's round is the one it started in, for a monster that comes late or once the clock goes up", () => {
+  const rounds = byRound(60);
+  let apart = 0;
+  for (let round = 1; round < 30; round++) {
+    const q = party();
+    q.takes(MAC.host);
+    q.task("lobby_task");
+    q.hears(MAC.host, round);
+    q.frame();
+    q.task("game_task");
+    q.clock(200000);
+    q.header(ONE_MONSTER);
+    q.frame();
+    // The host is out of it, and in the next round, before the first large monster is there.
+    q.hears(MAC.host, round + 1);
+    q.frame();
+    const m = q.monster(0);
+    q.frame();
+    const elite = () => q.cpu.u16(m + 0x41e) === 720;
+    assert.equal(elite(), rounds[round - 1], `round ${round}`);
+    if (rounds[round - 1] !== rounds[round]) apart++;
+    q.clock(300000);
+    q.cpu.setU16(m + 0x2e4, 480);
+    q.cpu.setU16(m + 0x41e, 480);
+    q.frame();
+    assert.equal(elite(), rounds[round - 1], `round ${round}, the clock up`);
+  }
+  assert.ok(apart > 5);
+});
+
+test("a host first heard as the quest loads is waited for until its first monster, and not past it", () => {
+  const rounds = byRound(60);
+  let apart = 0;
+  for (let round = 1; round < 30; round++) {
+    const q = party();
+    if (round % 2) q.takes(MAC.host);
+    else q.online(false);
+    q.frame(); // game_task is there, the host not heard yet, or the game's net not back
+    q.online(true);
+    q.takes(MAC.host);
+    q.clock(200000);
+    q.header(ONE_MONSTER);
+    q.hears(MAC.host, round);
+    let m = q.monster(0);
+    q.frame();
+    const elite = () => q.cpu.u16(m + 0x41e) === 720;
+    assert.equal(elite(), rounds[round - 1], `heard in time, round ${round}`);
+
+    const late = party();
+    late.takes(MAC.host);
+    late.cpu.setU32(ROUND, 30);
+    late.header(REPEATING);
+    const first = late.monster(0);
+    const seen = [comeBack(late, first, 2)];
+    late.hears(MAC.host, round);
+    late.cpu.setU16(first + 0x2e4, 0);
+    late.frame();
+    seen.push(comeBack(late, first, 1));
+    const own = party();
+    own.takes(MAC.own);
+    own.cpu.setU32(ROUND, 30);
+    own.header(REPEATING);
+    m = own.monster(0);
+    const alone = [comeBack(own, m, 2)];
+    own.cpu.setU16(m + 0x2e4, 0);
+    own.frame();
+    alone.push(comeBack(own, m, 1));
+    assert.deepEqual(seen, alone, `heard too late, round ${round}`);
+    if (rounds[round - 1] !== rounds[0]) apart++;
+  }
+  assert.ok(apart > 5);
+});
+
+test("a host not heard for 30 s, as one back on an older disc, is forgotten", () => {
+  const rounds = byRound(60);
+  for (const [frames, known] of [
+    [600, true],
+    [950, false],
+  ] as const) {
+    let apart = 0;
+    for (let round = 2; round < 30; round++) {
+      const q = party();
+      q.takes(MAC.host);
+      const elite = q.plays(() => {
+        q.hears(MAC.host, round);
+        for (let k = 0; k < frames; k++) q.frame();
+      });
+      const own = q.said.at(-1)!;
+      assert.equal(elite, rounds[(known ? round : own) - 1], `round ${round}, ${frames} frames on`);
+      if (rounds[round - 1] !== rounds[own - 1]) apart++;
+    }
+    assert.ok(apart > 5);
+  }
+});
+
+test("a host still in the hall is remembered, however many hunters have come and gone", () => {
+  const rounds = byRound(60);
+  for (let round = 1; round < 20; round++) {
+    const q = party();
+    q.takes(MAC.host);
+    const elite = q.plays(() => {
+      for (let k = 0; k < round; k++) {
+        q.hears(MAC.host, round);
+        q.hears(Buffer.from([0, 1, 1, 1, 1, k]), 77);
+        q.frame();
+      }
+      q.hears(Buffer.from([0, 1, 1, 1, 2, 0]), 77);
+    });
+    assert.equal(elite, rounds[round - 1], `round ${round}`);
+  }
+});
+
+test("online, a disc says its round at once, when it changes and every 2 s, and nothing offline", () => {
+  const q = party();
+  q.frame();
+  assert.deepEqual(q.said, [1]);
+  for (let k = 0; k < 59; k++) q.frame();
+  assert.deepEqual(q.said, [1]);
+  q.frame();
+  assert.deepEqual(q.said, [1, 1]);
+  q.village();
+  q.frame();
+  assert.equal(q.said.at(-1), 2);
+  const before = q.said.length;
+  q.online(false);
+  for (let k = 0; k < 130; k++) q.frame();
+  assert.equal(q.said.length, before);
 });
 
 /** Slot 0's monster after `left` more of its record: set up in the last one's body, as the game does. */
