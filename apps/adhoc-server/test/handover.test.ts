@@ -703,13 +703,20 @@ test(
     let refused: Error | undefined;
     t.after(() => clearInterval(knocking));
     // Whoever asks meanwhile hears of both players, or has to ask again: never of an empty server.
+    // Cap in-flight probes so a slow handover pause doesn't pile up past STATUS_PER_IP from localhost.
     const asked: Promise<unknown>[] = [];
+    let askingNow = 0;
     const asking = setInterval(() => {
+      if (askingNow >= 4) return;
+      askingNow++;
       asked.push(
-        server.status().then(
-          ({ hunters }) => hunters,
-          () => "again",
-        ),
+        server
+          .status()
+          .then(
+            ({ hunters }) => hunters,
+            () => "again",
+          )
+          .finally(() => askingNow--),
       );
     }, 5);
     t.after(() => clearInterval(asking));
