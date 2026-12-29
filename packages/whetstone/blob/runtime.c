@@ -165,8 +165,15 @@ void rf_hook16(u8 *arg) {
  */
 __attribute__((weak)) int rf_pouch_counted(struct rf_menu *m);
 __attribute__((weak)) int rf_smithy_fill(struct rf_menu *m);
+/* can_wear(hud, piece), as Change Equipment's grid asks it (wardrobe.ts); 0 where the Wardrobe isn't in. */
+extern const u8 rf_wardrobe_change_wearable[] __attribute__((weak));
 void rf_hook8(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
+  /* Asked of up to 100 pieces a frame, on the game's own screen too: no callback is run for it. A look takes any. */
+  if ((u32)rf_wardrobe_change_wearable && m->game == rf_wardrobe_change_wearable) {
+    if (rf_box_view) m->result = 1, m->handled = 1;
+    return;
+  }
   if (rf_pouch_counted && rf_pouch_counted(m)) return;
   if (rf_smithy_fill && rf_town_ready() && rf_smithy_fill(m)) return; /* in the town bank */
   if (blob_header && (u32)rf_town_bytes) town_call(arg);
@@ -511,3 +518,4 @@ u32 rf_grid_step(u32 view, u32 last, u32 b) {
 }
 
 u8 rf_box_page[RF_BOX_PAGE_BYTES];
+const struct rf_box_view *rf_box_view;

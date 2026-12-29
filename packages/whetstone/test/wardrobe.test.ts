@@ -9,10 +9,17 @@ import {
   MENU_ENTRIES,
   type MenuSites,
 } from "../src/patches/game-hooks.js";
+import { BOX_SIGNATURE } from "../src/patches/menu.js";
+import { codeSegment, findUnique, maskImmediates } from "../src/patches/mips.js";
 import { prepareItemSets } from "../src/patches/item-sets.js";
 import { swapConfirmObjects } from "../src/patches/swap-confirm.js";
 import { dyeData } from "../src/patches/dyes.js";
-import { findWardrobeLook, wardrobeNetExterns, wardrobeObjects } from "../src/patches/wardrobe.js";
+import {
+  findChangeScreen,
+  findWardrobeLook,
+  wardrobeNetExterns,
+  wardrobeObjects,
+} from "../src/patches/wardrobe.js";
 import { netExterns } from "../src/patches/village-ghosts.js";
 import { BUTTON, HUD, SAVE, NET_EXTERNS_AT, SHARED_PORT, bootBlob } from "./game.js";
 import { type Region, openDisc, realDisc } from "./real-discs.js";
@@ -51,6 +58,10 @@ const CALLS = [
   { call: 0x0882f880, target: 0x09a7b790 },
   { call: 0x09adcef8, target: 0x09ae2ff0 },
   { call: 0x09ae3998, target: 0x09ae6458 },
+  // Change Equipment's screen: □'s hint, SELECT's, and whether a piece can be worn.
+  { call: 0x09ae4e10, target: 0x09ae92d8 },
+  { call: 0x09ae4e20, target: 0x08819cf8 },
+  { call: 0x09aed0a0, target: 0x08837ca4 },
 ];
 const EXTERNS = {
   rf_last_played_select: PREVIEW.select,
@@ -147,7 +158,7 @@ const MIXED = [52, 252, 32, 20, 54];
 /** `rows`: the menu's, 8 with Item Sets' row and the Wardrobe's; `top`: the list's, 0 for 8 rows. */
 function wardrobeBox(
   o: {
-    externs?: Partial<typeof EXTERNS>;
+    externs?: Partial<typeof EXTERNS> | Record<string, number>;
     rows?: number;
     top?: number;
     /** With Swap × and ○ linked and on. */
@@ -322,7 +333,7 @@ function wardrobeBox(
       return cpu.call(hooks.calls[0]!, [0x09b22d70, 0x12b, list, 0]) >>> 0;
     },
     /** The character select screen building its hunters, or moving them. */
-    screen: (k: 0 | 1) => void cpu.call(hooks.calls[CALLS.length + k]!, []),
+    selectScreen: (k: 0 | 1) => void cpu.call(hooks.calls[CALLS.length + k]!, []),
     /** A frame of the pad hook. */
     pad: () => cpu.call(hooks.stubs[0]!, [CTRL]),
     /** rf_hook`n` with these registers ($a0, $a1, ...); the $a0 it leaves. */
@@ -669,7 +680,7 @@ for (const [when, reason] of [
     const before = [0, 1, 2].map(drawn);
     assert.deepEqual(before[0], null);
     for (const k of [0, 1] as const) {
-      b.screen(k);
+      b.selectScreen(k);
       assert.deepEqual(drawn(0), [402, 252, 401, 340, 393, 10]);
       assert.deepEqual(drawn(1), [402, 362, 32, 340, 393, 11]);
       assert.equal(drawn(2), null, "a slot Whetstone never saved");
@@ -681,7 +692,7 @@ for (const [when, reason] of [
     }
     // A look past the first 8 whose save hasn't the part that keeps them.
     cpu.setU32(slotMore(1, 4), 0);
-    b.screen(0);
+    b.selectScreen(0);
     assert.equal(drawn(1), null);
     assert.equal(dyed(1, 2), 0);
     cpu.setU8(slotData(1, "wardrobe_worn"), 33);
@@ -1044,6 +1055,35 @@ for (const name of ["EU", "US", "JP", "FUC"] as const) {
   });
 }
 
+for (const name of ["EU", "US", "JP", "FUC"] as const) {
+  const disc = realDisc(name);
+  test(`${name}: Change Equipment's screen is found`, { skip: disc.skip }, async () => {
+    const source = openDisc(disc.path);
+    const game = await loadGame(source, new PatchableImage(source).iso);
+    const [box] = findUnique(
+      game.eboot!,
+      codeSegment(game.eboot!)!,
+      [BOX_SIGNATURE],
+      maskImmediates,
+    );
+    const sets = prepareItemSets(game.eboot!, game.lobbyTask, box!);
+    assert.notEqual(typeof sets, "string", String(sets));
+    const found = findChangeScreen(
+      game.lobbyTask,
+      (sets as Exclude<typeof sets, string>).calls[2]!.call,
+    );
+    assert.notEqual(typeof found, "string", String(found));
+    const { draw, pages, header, sort, wearable } = found as Exclude<typeof found, string>;
+    if (name !== "EU") return;
+    assert.equal(draw, CHANGE_DRAW);
+    assert.equal(pages, CHANGE_PAGES);
+    assert.deepEqual(
+      [header, sort, wearable].map(({ call, target }) => ({ call, target })),
+      CALLS.slice(3),
+    );
+  });
+}
+
 const eu = realDisc("EU");
 test(
   "EU: each feature's patch adds its row, the list moving up 16 px a row",
@@ -1157,6 +1197,360 @@ test("a look's dyes go when it's deleted or registered over", () => {
   b.frame(B.square);
   b.frame(B.confirm);
   assert.deepEqual(dyesOf(b, 0), [0, 0, 0, 0, 0]);
+});
+
+const CHANGE_DRAW = 0x09ae4a80;
+const CHANGE_HEADER = 0x09ae92d8;
+const CHANGE_PAGES = 0x088303e8;
+const PICKS: Record<string, number> = {
+  rf_wardrobe_change_draw: CHANGE_DRAW,
+  rf_wardrobe_change_pages: CHANGE_PAGES,
+  rf_wardrobe_change_header: CHANGE_HEADER,
+  rf_wardrobe_change_sort: 0x08819cf8,
+  rf_wardrobe_change_wearable: 0x08837ca4,
+  rf_grid_layouts: 0x09b0b2e0,
+};
+const NONE = 0xffff;
+const BOX = (slot: number) => SAVE + 0x548 + slot * 12;
+
+/**
+ * The Wardrobe with Change Equipment's screen: `pieces` in the equipment box from slot 0, [type (0 legs, 1 head,
+ * 2 chest, 3 arms, 4 waist, 5 and 6 weapons), ID, present], and what its draw is given.
+ */
+function pieceBox(pieces: readonly (readonly [number, number, number?])[]) {
+  const b = wardrobeBox({ externs: PICKS });
+  const { cpu } = b;
+  pieces.forEach(([type, id, present = 1], slot) => {
+    cpu.setU8(BOX(slot), present);
+    cpu.setU8(BOX(slot) + 1, type);
+    cpu.setU16(BOX(slot) + 2, id);
+  });
+  for (let k = 0; k < 6; k++) cpu.setU16(SAVE + 0x44c0 + k * 2, NONE);
+  const screen = {
+    slots: [] as number[],
+    at: -1,
+    worn: [] as number[],
+    upper: -1,
+    upperId: 0,
+    lower: -1,
+    page: -1,
+    cursor: -1,
+    draws: 0,
+  };
+  const slotAt = (field: number) => {
+    const p = cpu.u32(MENU_OBJECT + field);
+    return p ? (p - BOX(0)) / 12 : -1;
+  };
+  cpu.native.set(CHANGE_DRAW, () => {
+    const view = cpu.u32(b.g.symbol("rf_box_view"));
+    assert.notEqual(view, 0, "the grid is given the look's pieces");
+    const half = (list: number, n: number) =>
+      Array.from({ length: n }, (_, k) => cpu.u16(list + k * 2));
+    screen.slots = half(cpu.u32(view), cpu.u32(view + 4));
+    screen.at = cpu.u32(view + 8);
+    screen.worn = half(cpu.u32(view + 12), 6);
+    screen.upper = slotAt(0x4c);
+    screen.upperId = cpu.u32(MENU_OBJECT + 0x4c) && cpu.u16(cpu.u32(MENU_OBJECT + 0x4c) + 2);
+    screen.page = cpu.u8(MENU_OBJECT + 0x54);
+    screen.lower = slotAt(0x50);
+    screen.cursor = cpu.u16(MENU_OBJECT + 0x42);
+    screen.draws++;
+    return 0;
+  });
+  cpu.native.set(CHANGE_PAGES, ({ reg }) => {
+    assert.equal(reg[6], 0x100);
+    assert.ok(reg[5] || reg[7], "a card with something on it");
+    return 6;
+  });
+  b.wear(NARGA);
+  b.open();
+  /** A frame with `pressed` just down, and `held` with it. */
+  const hold = (pressed: number, held = pressed) => {
+    cpu.setU32(CTRL + 4, held);
+    b.pad();
+    return b.frame(pressed);
+  };
+  return { ...b, screen, hold, view: () => cpu.u32(b.g.symbol("rf_box_view")) };
+}
+const header = (b: { drawn: string[] }) => b.drawn.find((s) => s.includes("Show: "));
+
+test("L opens a look's pieces on Change Equipment's screen: every armor owned that fits, the look's marked worn", () => {
+  const b = pieceBox([
+    [2, 401],
+    [5, 32], // a weapon
+    [2, 32],
+    [3, 20],
+    [0, 52], // male only
+    [2, 32, 0], // an empty slot
+    [1, 436], // past the table
+  ]);
+  b.setLook(0, NARGA);
+  b.cpu.setU16(TABLES + 0x8000 + 436 * 40 + 2, 1);
+  b.frame(B.l);
+  assert.deepEqual(b.screen.slots, [0, 2, 3]);
+  assert.deepEqual(
+    b.screen.worn,
+    [NONE, NONE, NONE, 0, NONE, NONE],
+    "the chest's place, after weapon, legs, head",
+  );
+  assert.equal(b.screen.cursor, 0);
+  assert.equal(b.screen.upper, 0, "the look's piece");
+  assert.equal(b.screen.lower, -1, "nothing under the piece worn, as in the game's");
+  assert.ok(header(b)!.includes("Take off"));
+  assert.equal(b.view(), 0, "the game's own Change Equipment shows the box");
+  assert.equal(b.worn(), 0, "looking wears nothing");
+  assert.equal(b.frame(B.back), 0, "back to the looks, not out of the row");
+  assert.ok(b.drawn.some((s) => s.includes("Wardrobe 1/4")));
+});
+
+test("the confirm button puts a piece on the look, of either class, and wears it; on a worn piece it takes it off", () => {
+  const b = pieceBox([
+    [2, 401],
+    [2, 32],
+    [3, 20],
+  ]);
+  b.setLook(0, NARGA);
+  b.frame(B.l);
+  b.frame(B.right);
+  assert.deepEqual([b.screen.upper, b.screen.lower], [0, 1]);
+  assert.ok(header(b)!.includes("Wear"));
+  assert.deepEqual(b.look(0), NARGA, "the cursor alone changes nothing");
+  b.frame(B.confirm);
+  assert.deepEqual(b.look(0), [402, 362, 32, 340, 393]);
+  assert.equal(b.worn(), 1);
+  assert.deepEqual(b.reloads, [QUEUE]);
+  assert.equal(b.screen.worn[3], 1);
+  b.frame(B.confirm);
+  assert.deepEqual(b.look(0), [402, 362, 0, 340, 393]);
+  assert.equal(b.reloads.length, 2);
+  assert.equal(b.worn(), 1, "the rest of the look stays on");
+});
+
+test("the upper card has what's really worn on a part the look leaves alone", () => {
+  const b = pieceBox([
+    [2, 401],
+    [2, 32],
+  ]);
+  b.cpu.setU16(SAVE + 0x44c0 + 3 * 2, 0);
+  b.frame(B.l);
+  b.frame(B.right);
+  assert.deepEqual([b.screen.upper, b.screen.lower], [0, 1]);
+  assert.equal(b.screen.worn[3], NONE, "but isn't marked: it's not the look's");
+});
+
+test("an empty look is made up from its pieces; with the last taken off it's empty again and not worn", () => {
+  const b = pieceBox([[1, 252]]);
+  b.frame(B.l);
+  b.frame(B.confirm);
+  assert.deepEqual(b.look(0), [0, 252, 0, 0, 0]);
+  assert.equal(b.worn(), 1);
+  b.cpu.setU8(SAVED_DYES + 1, 3);
+  b.frame(B.confirm);
+  assert.deepEqual(b.look(0), [0, 0, 0, 0, 0]);
+  assert.equal(b.worn(), 0);
+  assert.equal(b.reloads.length, 2, "drawn in the real armour again");
+  b.frame(B.confirm);
+  assert.deepEqual(dyesOf(b, 0), [0, 3, 0, 0, 0], "put back on in its dye");
+  b.frame(B.confirm);
+  b.frame(B.back);
+  b.frame(B.l);
+  assert.deepEqual(dyesOf(b, 0), [0, 0, 0, 0, 0], "started again without");
+});
+
+test("emptying a look that isn't worn leaves the one worn on", () => {
+  const b = pieceBox([[1, 252]]);
+  b.setLook(0, NARGA);
+  b.setLook(1, [0, 252, 0, 0, 0]);
+  b.frame(B.confirm);
+  b.frame(B.down);
+  b.frame(B.l);
+  b.frame(B.confirm);
+  assert.deepEqual(b.look(1), [0, 0, 0, 0, 0]);
+  assert.equal(b.worn(), 1);
+});
+
+test("SELECT shows one part's pieces, the cursor staying on its piece; a part with none is refused", () => {
+  const b = pieceBox([
+    [2, 401],
+    [3, 20],
+    [2, 32],
+  ]);
+  b.frame(B.l);
+  b.frame(B.right);
+  b.frame(B.right);
+  assert.equal(b.screen.cursor, 2);
+  b.frame(B.select);
+  assert.ok(b.drawn.includes("~C05Show~C00: >All, Head, Chest, Arms, Waist, Legs"));
+  b.frame(B.down);
+  b.frame(B.confirm);
+  assert.equal(b.sounds.at(-1), 21, "no helmets");
+  assert.deepEqual(b.screen.slots, [0, 1, 2]);
+  b.frame(B.down);
+  b.frame(B.confirm);
+  assert.deepEqual(b.screen.slots, [0, 2]);
+  assert.equal(b.screen.cursor, 2);
+  assert.ok(header(b)!.includes("Show: Chest"));
+  assert.ok(!b.drawn.some((s) => s.startsWith("~C05Show~C00")), "the list closed");
+  b.frame(B.select);
+  b.frame(B.up);
+  b.frame(B.back);
+  assert.deepEqual(b.screen.slots, [0, 2], "backing out of the list keeps it");
+  b.frame(B.back);
+  b.frame(B.l);
+  assert.deepEqual(b.screen.slots, [0, 1, 2], "all of them again the next time");
+});
+
+test("L and R turn the cards' pages, and the grid's with △, as in the game", () => {
+  const b = pieceBox(Array.from({ length: 150 }, () => [2, 32] as const));
+  const TRIANGLE = 0x1000;
+  b.frame(B.l);
+  assert.equal(b.screen.page, 0);
+  b.hold(B.r);
+  assert.deepEqual([b.screen.page, b.screen.at], [1, 0]);
+  b.frame(B.right);
+  assert.equal(b.screen.page, 1, "another piece keeps the page");
+  b.frame(B.left);
+  b.hold(B.l);
+  b.hold(B.l);
+  assert.equal(b.screen.page, 5, "round from the first to the last");
+  b.hold(B.r, B.r | TRIANGLE);
+  assert.deepEqual([b.screen.page, b.screen.at], [5, 100]);
+  b.hold(B.r, B.l | B.r | TRIANGLE);
+  assert.deepEqual([b.screen.page, b.screen.at], [5, 100], "both with △ turn nothing");
+  b.hold(TRIANGLE, B.l | TRIANGLE);
+  assert.deepEqual([b.screen.page, b.screen.at], [5, 0]);
+  b.hold(0);
+  b.frame(B.back);
+  b.frame(B.l);
+  assert.equal(b.screen.page, 0, "the first again the next time");
+});
+
+test("any copy of the look's piece takes it off, and the copy put on is the one marked", () => {
+  const b = pieceBox([
+    [2, 32],
+    [2, 32],
+  ]);
+  b.setLook(0, [0, 0, 32, 0, 0]);
+  b.frame(B.l);
+  b.frame(B.right);
+  assert.deepEqual([b.screen.upper, b.screen.lower], [1, -1]);
+  assert.ok(header(b)!.includes("Take off"));
+  b.frame(B.confirm);
+  assert.deepEqual(b.look(0), [0, 0, 0, 0, 0]);
+  b.frame(B.confirm);
+  assert.deepEqual(b.look(0), [0, 0, 32, 0, 0]);
+  assert.equal(b.screen.worn[3], 1);
+});
+
+test("a look's piece that's in no slot any more is still on the upper card", () => {
+  const b = pieceBox([[2, 32]]);
+  b.setLook(0, NARGA);
+  b.cpu.setU16(SAVE + 0x44c0 + 3 * 2, 0);
+  b.frame(B.l);
+  assert.equal(b.screen.upperId, 401);
+  assert.equal(b.screen.lower, 0);
+  assert.equal(b.screen.worn[3], NONE);
+});
+
+test("the grid's view says when SELECT's list is open, for △ to mark nothing behind it", () => {
+  const b = pieceBox([[2, 32]]);
+  const busy: number[] = [];
+  const draw = b.cpu.native.get(CHANGE_DRAW)!;
+  b.cpu.native.set(CHANGE_DRAW, (...a: Parameters<typeof draw>) => {
+    busy.push(b.cpu.u32(b.view() + 16));
+    return draw(...a);
+  });
+  for (const buttons of [B.l, B.select, B.back]) b.frame(buttons);
+  assert.deepEqual(busy, [0, 1, 0]);
+});
+
+test("a look's changed piece is told to the village once nothing's been picked for 45 frames", () => {
+  const b = pieceBox([[2, 32]]);
+  b.setLook(0, NARGA);
+  b.frame(B.l);
+  b.frame(B.confirm);
+  const chest = () => {
+    const gear = 0x09f00000;
+    for (let k = 0; k < 72; k += 4) b.cpu.setU32(gear + k, 0);
+    b.cpu.call(b.g.symbol("rf_wardrobe_dress"), [gear, 0]);
+    return b.cpu.u16(gear + 0x56 - 0x30);
+  };
+  b.setLook(0, NARGA);
+  b.pad();
+  b.setLook(0, [402, 362, 32, 340, 393]);
+  for (let k = 0; k < 45; k++) b.pad();
+  assert.equal(chest(), 401);
+  b.pad();
+  assert.equal(chest(), 32);
+});
+
+test("a look's only piece taken off and put back on is told to nobody, and left off after 45 frames", () => {
+  const b = pieceBox([[2, 32]]);
+  const chest = () => {
+    const gear = 0x09f00000;
+    for (let k = 0; k < 72; k += 4) b.cpu.setU32(gear + k, 0);
+    b.cpu.call(b.g.symbol("rf_wardrobe_dress"), [gear, 0]);
+    return b.cpu.u16(gear + 0x56 - 0x30);
+  };
+  b.frame(B.l);
+  b.frame(B.confirm);
+  b.pad();
+  assert.equal(chest(), 32, "a look just put on is told at once");
+  for (let k = 0; k < 3; k++) {
+    b.frame(B.confirm);
+    for (let n = 0; n < 10; n++) b.pad();
+    assert.equal(chest(), 32);
+  }
+  assert.equal(b.worn(), 0, "off");
+  for (let k = 0; k < 46; k++) b.pad();
+  assert.equal(chest(), 0);
+  b.pad();
+  assert.equal(chest(), 0);
+});
+
+test("□ clears the name an empty look has", () => {
+  const b = pieceBox([[2, 32]]);
+  b.setLook(0, NARGA);
+  const name = saved("wardrobe_names");
+  b.cpu.setU8(name, 0x41);
+  b.setLook(0, [0, 0, 0, 0, 0]);
+  b.frame(B.square);
+  b.frame(B.confirm);
+  assert.equal(b.cpu.u8(name), 0);
+});
+
+test("on the look's pieces the game's own hints stay out and every piece can be worn; the game's screen is left alone", () => {
+  const b = pieceBox([[2, 32]]);
+  const hooks = b.g.hooks!;
+  const game: number[] = [];
+  for (const { target } of CALLS.slice(3)) b.cpu.native.set(target, () => (game.push(target), 0));
+  const ask = () => CALLS.slice(3).map((_, k) => b.cpu.call(hooks.calls[3 + k]!, [HUD, BOX(0)]));
+  let view = 0;
+  const draw = b.cpu.native.get(CHANGE_DRAW)!;
+  b.cpu.native.set(CHANGE_DRAW, (...a: Parameters<typeof draw>) => ((view = b.view()), draw(...a)));
+  b.frame(B.l);
+  b.cpu.setU32(b.g.symbol("rf_box_view"), view); // as in the middle of the draw
+  assert.deepEqual(ask(), [0, 0, 1]);
+  assert.deepEqual(game, []);
+  b.cpu.setU32(b.g.symbol("rf_box_view"), 0);
+  ask();
+  assert.deepEqual(
+    game,
+    CALLS.slice(3).map((c) => c.target),
+  );
+});
+
+test("L is refused with no armor to show, and where Change Equipment's screen isn't in, which the help leaves out", () => {
+  const none = pieceBox([[5, 32]]);
+  none.frame(B.l);
+  assert.equal(none.screen.draws, 0);
+  assert.equal(none.sounds.at(-1), 21);
+  assert.ok(none.drawn.some((s) => s.includes("Pieces")));
+  const without = wardrobeBox();
+  without.open();
+  without.frame(B.l);
+  assert.ok(without.drawn.some((s) => s.includes("Dyes") && !s.includes("Pieces")));
+  assert.equal(without.sounds.at(-1), 21);
 });
 
 test("the village's ghosts are sent each piece's dye in its first decoration, and none without dyes", () => {

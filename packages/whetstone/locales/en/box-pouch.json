@@ -124,7 +124,10 @@
       "Purple": "Purple",
       "Pink": "Pink",
       "White": "White",
-      "Black": "Black"
+      "Black": "Black",
+      "\n~B07Show: ": "\n~B07Show: ",
+      "~C05Show~C00": "~C05Show~C00",
+      "All": "All"
     }
   }
 }
