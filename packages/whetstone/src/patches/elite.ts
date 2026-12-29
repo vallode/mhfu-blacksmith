@@ -6,11 +6,14 @@
  * the rest it writes into the game's own per-monster state.
  *
  * Whether a monster is an elite is a roll made from its quest's ID, its spawn
- * record's offset in the quest file, how many of that record are left (a kill
+ * record's place among the quest's (the same on every disc, as its offset in the
+ * file isn't), how many of that record are left (a kill
  * counts them down) and a round kept in the save, which moves on when the hunter sleeps or a quest ends. The quest counter's card makes
  * the same rolls from a table of each quest's large monster records
  * (`eliteQuests`), so it can show a faint purple band behind the name of a
- * quest that has an elite, and be right.
+ * quest that has an elite, and be right. Online, a party's quest rolls in the
+ * round of the hunter who posted it, which the discs tell each other
+ * (`blob/elite-share.c`), so everyone in it meets the same elites.
  *
  * What the game does (found on the EU disc, the same offsets on JP):
  *
@@ -67,6 +70,7 @@ import { OVL_HEADER_SIZE, type OvlFile } from "mhfu-extract/src/container/ovl.js
 import { questHub } from "mhfu-extract/src/emit/quests.js";
 import { CHASE_OBJECTS } from "../blob/chase-object.js";
 import { ELITE_OBJECTS } from "../blob/elite-object.js";
+import { ELITE_SHARE_OBJECTS } from "../blob/elite-share-object.js";
 import { decodeObjects } from "../blob/link.js";
 import { MONSTERS_OBJECTS } from "../blob/monsters-object.js";
 import type { LoaderPlan } from "../loader-plan.js";
@@ -76,10 +80,12 @@ import type { Edits } from "../edits.js";
 import type { GameData, LoadedQuest } from "../game/load.js";
 import { readSpawns } from "../game/spawns.js";
 import { findTextExterns } from "./hud-text.js";
+import { findNetManager } from "./hall-marks.js";
 import { findKeyQuestSites } from "./key-quests.js";
 import { findCaptureExterns, findMonsterExterns } from "./monster-hp.js";
 import { findRendererGlobal } from "./hitboxes.js";
 import { hiLo, jumpTarget, type Segment, word, findAll } from "./mips.js";
+import { findGhostNet, netExterns, netShareObjects } from "./village-ghosts.js";
 
 /**
  * The game's `rand(object, k)` (EU 0x088900C4): `sll v0,a1,1; lui at,hi;
@@ -305,6 +311,18 @@ export const eliteObjects = () => [
   ...decodeObjects(CHASE_OBJECTS),
 ];
 
+/** What gives a party's quest the same elites for everyone, with online play, or why it can't. */
+export function eliteShare(game: GameData) {
+  const net = findGhostNet(game);
+  if (typeof net === "string") return net;
+  const members = findNetManager(game);
+  if (typeof members === "string") return members;
+  return {
+    objects: [...decodeObjects(ELITE_SHARE_OBJECTS), ...netShareObjects()],
+    externs: { ...netExterns(net), rf_who_members: members },
+  };
+}
+
 /**
  * What the shared monster boosts need for elites and Aggression's pauses:
  * game_task's monster manager and species table (not the HUD's gauges), and
@@ -373,6 +391,15 @@ export function prepareElites(
   plan.data.rf_elite_quests = encodeEliteQuests(eliteQuests(game, plan.context.edits));
   plan.objects.push(...eliteObjects());
   Object.assign(plan.externs, found);
+  if (settings["online.play"]) {
+    const share = eliteShare(game);
+    if (typeof share === "string") {
+      reports.push(notApplied("The same elites for everyone online", share));
+    } else {
+      plan.objects.push(...share.objects);
+      Object.assign(plan.externs, share.externs);
+    }
+  }
   plan.elites = true;
   const idleWhy = idleCapProblem(ovl.reader.buf);
   if (idleWhy) reports.push(notApplied("Elite monsters' shorter pauses", idleWhy));
