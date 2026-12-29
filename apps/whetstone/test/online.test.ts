@@ -89,6 +89,27 @@ test("HEAD gets the headers with no body, from upstream or the cache", async () 
   assert.equal(cached.status, 200);
   assert.equal(await cached.text(), "");
   secure(cached);
+
+  // A cached stream discarded for HEAD must be cancelled rather than left open.
+  let cancelled = false;
+  const streamCache = {
+    async match() {
+      return new Response(
+        new ReadableStream({
+          cancel() {
+            cancelled = true;
+          },
+        }),
+        { headers: { "content-type": "application/json; charset=utf-8" } },
+      );
+    },
+    async put() {},
+  } as unknown as Cache;
+  const head = await handleOnline(get("HEAD"), {}, answering({ hunters: 9 }), streamCache);
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), "");
+  assert.equal(cancelled, true);
+  secure(head);
 });
 
 test("answers from the cache without asking the server", async () => {

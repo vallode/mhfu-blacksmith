@@ -94,7 +94,17 @@ export async function handleOnline(
     const headers = new Headers(cached.headers);
     headers.set("x-content-type-options", SECURITY_HEADERS["x-content-type-options"]);
     headers.set("referrer-policy", SECURITY_HEADERS["referrer-policy"]);
-    return new Response(request.method === "HEAD" ? null : cached.body, {
+    if (request.method === "HEAD") {
+      // Cancel without awaiting: on a tee'd Response.clone() stream, cancel()
+      // only settles once the other branch closes too.
+      void cached.body?.cancel().catch(() => {});
+      return new Response(null, {
+        status: cached.status,
+        statusText: cached.statusText,
+        headers,
+      });
+    }
+    return new Response(cached.body, {
       status: cached.status,
       statusText: cached.statusText,
       headers,

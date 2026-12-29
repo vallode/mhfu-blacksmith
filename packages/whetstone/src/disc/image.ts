@@ -516,7 +516,8 @@ export class PatchableImage {
   private recordOf(path: string): Buffer {
     const entry = this.stat(path);
     const length = this.file.read(entry.recordOffset, 1)[0]!;
-    const record = Buffer.from(this.file.read(entry.recordOffset, length));
+    const maxInSector = SECTOR_SIZE - (entry.recordOffset % SECTOR_SIZE);
+    const record = Buffer.from(this.file.read(entry.recordOffset, Math.min(length, maxInSector)));
     checkRecord(record, path);
     return record;
   }

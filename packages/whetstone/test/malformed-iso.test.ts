@@ -533,6 +533,34 @@ test("writeFile checks the template record it copies from", () => {
   assert.deepEqual(image.source.changedSectorIndexes(), []);
 });
 
+test("writeFile refuses a template record that crosses its sector's end", () => {
+  const iso = buildIso([{ path: "PSP_GAME/PARAM.SFO", data: buildSfo("ULES01213") }]);
+  const sfo = recordEntry(iso, "/PSP_GAME/PARAM.SFO");
+  const dir = recordEntry(iso, "/PSP_GAME");
+  const dirStart = dir.lba * SECTOR_SIZE;
+  const origLen = iso[sfo.recordOffset]!;
+  const rec = Buffer.from(iso.subarray(sfo.recordOffset, sfo.recordOffset + origLen));
+  iso.fill(0, sfo.recordOffset, sfo.recordOffset + origLen);
+  let pos = dirStart + iso[dirStart]! + iso[dirStart + iso[dirStart]!]!;
+  while (pos + 240 < dirStart + 2000) {
+    iso[pos] = 240;
+    iso[pos + 32] = 1;
+    iso[pos + 33] = 0x41;
+    pos += 240;
+  }
+  iso[pos] = dirStart + 2000 - pos;
+  iso[pos + 32] = 1;
+  iso[pos + 33] = 0x42;
+  rec[0] = 60; // 2000 + 60 > 2048
+  rec.copy(iso, dirStart + 2000);
+  const image = patchInMemory(iso);
+  assert.throws(
+    () => image.writeFile("/NEW.BIN", Buffer.alloc(4)),
+    errorIs("/PSP_GAME/PARAM.SFO has a damaged directory record"),
+  );
+  assert.deepEqual(image.source.changedSectorIndexes(), []);
+});
+
 test("writeFile refuses a directory with no '.' and '..' records", () => {
   const iso = isoWithDamagedDirectory((extent) => {
     extent.fill(0);
