@@ -391,6 +391,20 @@ test("stop() supersedes an async write in flight", async () => {
   );
 });
 
+test("settled() waits for an in-flight async write and resolves immediately when idle", async () => {
+  const path = freshPath();
+  const p = numberedParts(1);
+  const file = openStateFile({ path, parts: p.parts, now: () => 0 });
+  await file.settled();
+  void file.saveAsync();
+  p.set(2);
+  file.save();
+  file.stop();
+  await file.settled();
+  assert.equal(roundOf(path), 2);
+  noTempFiles(path);
+});
+
 test("async write failures log once per failure streak and never reject", async () => {
   const logged: string[] = [];
   const missing = join(dir, "no such dir", "state.bin");

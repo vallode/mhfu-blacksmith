@@ -1251,6 +1251,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
         });
       // What can go first does, with the game still going on.
       stopTimers();
+      await saved?.settled();
       await history?.close();
       await servers?.close();
       await kept?.records.hold();
@@ -1311,6 +1312,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
       // The minute under way is saved, so a restart loses none of it.
       monitor?.flush();
       stopTimers();
+      await saved?.settled();
       await history?.close();
       await servers?.stop();
       stats?.closeAllConnections();

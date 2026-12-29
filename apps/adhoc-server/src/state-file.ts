@@ -81,6 +81,8 @@ export interface StateFile {
   /** Writes them every SAVE_MS, from now on, without blocking. */
   start(): void;
   stop(): void;
+  /** Resolves once any async write under way has finished. */
+  settled(): Promise<void>;
 }
 
 export function openStateFile(options: StateFileOptions): StateFile {
@@ -273,6 +275,9 @@ export function openStateFile(options: StateFileOptions): StateFile {
       timer = undefined;
       generation++;
       again = false;
+    },
+    settled() {
+      return running ?? Promise.resolve();
     },
   };
 }

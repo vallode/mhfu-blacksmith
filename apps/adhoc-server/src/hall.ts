@@ -61,7 +61,7 @@ export const HALLS = 24;
 export const HALL_PORT = 20000;
 const HALL_GROUP = /^MHP2Q0(\d\d)$/;
 
-/** The hall a group is, 0-23, or -1 (live.ts's hallOf numbers them from 1). */
+/** The hall a group is, 0-23, or -1 (live.ts's hallNumber numbers them from 1). */
 export function hallIndex(group: string): number {
   const hall = HALL_GROUP.exec(group);
   if (!hall) return -1;
