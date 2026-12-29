@@ -1723,6 +1723,7 @@ const RANDOMIZER_OPTIONS: readonly OptionDef[] = [
 export const NOT_OFFERED: ReadonlySet<keyof WhetstoneSettings> = new Set([
   "online.play",
   "online.villageHunters",
+  "online.autoConnect",
   "hunter.wideArea",
   // It lists the game's own drops, rewards and shops, not a shuffle's.
   "monsterList.items",
@@ -1753,6 +1754,7 @@ const OWN_DEFAULTS: Partial<Record<keyof WhetstoneSettings, boolean | number | s
   "house.chefDuel": false,
   "hall.requests": false,
   "village.downloadBonuses": false,
+  "village.peddlerStock": false,
 };
 
 /**

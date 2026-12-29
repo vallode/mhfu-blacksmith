@@ -103,6 +103,8 @@ INIT(early_tigrex)
 INIT(chef_duel)
 INIT(chef_bubble)
 INIT(peddler_pack)
+/* Its calls (her shop's, by their targets) are its own: its place doesn't matter. */
+INIT(peddler_stock)
 INIT(merchant_gear)
 INIT(bestiary)
 INIT(item_list)

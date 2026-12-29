@@ -57,8 +57,11 @@ row is left, or Sell goes back to its choice of Items or Equipment. A kind the b
 to showing everything. Arrange Items keeps SELECT for Sort, since it's about
 where items are.
 
-The kinds are by item ID, the [Item List](item-list.md)'s categories with the
+The kinds (`blob/item-kinds.h`, which [the Peddling Granny](peddler.md#peddler-sells-everything)
+shares) are by item ID, the [Item List](item-list.md)'s categories with the
 small ones put together: Ores & Spheres is its Ores & Shells and Armor Spheres,
+Fish & Bugs its Fish and Insects with the live bait it has in Tools (Cricket,
+Worm, Firefly and Frog),
 Monster Parts all from Common Parts to Elder Dragons, and Other its Relics,
 Quest Items, Treasures and Books. It's blob code (`blob/item-filters.c`) on the
 START menu's hook (calls in `lobby_task`) and the pad hook, so it goes in with

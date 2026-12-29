@@ -55,6 +55,8 @@ static inline void rf_link_header(u8 *out, u32 type) {
  */
 #define RF_PING 23
 #define RF_PINGS 24
+/* MARKS, the answer to hunter-marks.c's asks (apps/adhoc-server/src/marks.ts). */
+#define RF_MARKS 12
 #define RF_PING_NONE 0xffff /* no round trip: none yet, or none lately */
 
 static inline u32 rf_beacon_listed(const u8 *entries, s32 length) {

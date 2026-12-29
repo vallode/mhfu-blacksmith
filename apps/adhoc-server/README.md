@@ -217,7 +217,7 @@ can stand in for them. On top:
   list. An account shows the mark it picks with the
   bot's `/mark` (`POST /marks`, signed as the linking API), or none; until it
   picks, Team if it has it, else its lowest. In a hall, a disc asks the beacon every few
-  seconds (`MARKS_ASK`, a link packet, from its port 20103, or 20109), and is answered
+  seconds (`MARKS_ASK`, a link packet, from its port 20103, or 20109, or in the village 20100), and is answered
   with the mark of each hunter in the hall who has one, by MAC. In the
   village (`POKKE`) the ask names the MACs whose tags the disc draws, and is
   answered for those in the village; an ask there that names none isn't. At
@@ -750,8 +750,10 @@ need no sudo), a line for each step a player takes getting online:
 - `offset <MAC>: PPSSPP port offset N`: the offset read from its relay
   sockets' ports (`src/ports.ts`). PPSSPP adds it to every port, and the
   server translates ports between players whose offsets differ, so a player
-  on 0 and one on PPSSPP's default 10000 still reach each other. A second one
-  in the same login with another number is worth a look: an offset doesn't change.
+  on 0 and one on PPSSPP's default 10000 still reach each other. In the
+  village a disc has one socket, which fits several offsets that aren't round, so a second
+  line may follow at once as it joins. Any other in the same login with
+  another number is worth a look: an offset doesn't change.
 - `ptp <MAC> ... to <MAC> ... failed` / `broke`: a connection between two
   players never got through (`no listener`, `not accepted`), or ended by a
   reset or a timeout, which the party sees as a communication error. At most

@@ -59,6 +59,7 @@ import { findTitleGlobals } from "./boot.js";
 import { findImports } from "./code-loader.js";
 import { findQuestTown } from "./contract-fee.js";
 import { findQuestLoadSites, type HookCall } from "./game-hooks.js";
+import { ADHOC_JOIN } from "./more-imports.js";
 import { ppssppSetupTable } from "./ppsspp-setup.js";
 import { codeSegment, jalTo, jalsTo, luiLwAddress, maskImmediates, type Segment } from "./mips.js";
 import { findExtraHunter } from "./extra-hunter.js";
@@ -447,7 +448,10 @@ export const villageGhosts: LoaderFeature = {
         ...externs,
         ...heap.externs,
         rf_ghost_solid: settings["online.villageHunters"] === "normal" ? 2 : 1,
+        rf_ghost_auto: settings["online.autoConnect"] ? 2 : 1,
       },
+      // The join with no dialog (join_direct).
+      imports: ADHOC_JOIN,
       // Only the town draws them: in the town bank, where it goes in.
       town: { rf_ghost_meshes: meshes, rf_ghost_gear: gear, rf_setup_text: ppssppSetupTable() },
       questLoad,

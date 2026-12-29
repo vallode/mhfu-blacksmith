@@ -96,7 +96,8 @@ Look here before writing it again in a feature:
   frame's packets with `rf_net_next`, and tells its own by their first word;
   `rf_net_ready` says when the socket is new. Its patch spreads
   `netExterns(findGhostNet(game))` into its externs and `netShareObjects()`
-  into its objects. Don't open a socket of a feature's own: each opening
+  into its objects. In the village it's the ghosts' socket, whose packets reach a
+  feature only if `village-ghosts.c` hands them on (`rf_net_put`). Don't open a socket of a feature's own: each opening
   stalls PPSSPP's relay mode for a round trip.
 - `blob/chase.h`: a monster sent after the hunter into another area: whether it
   can get there, the way, and making its AI set off (`docs/monster-chase.md`).

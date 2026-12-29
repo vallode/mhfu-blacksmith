@@ -611,6 +611,11 @@ static inline int rf_em_is_large(const u8 *chunks, u32 em) {
 #define PAGE_LAST 0
 #define PAGE_QUESTION 1
 
+/* A person in town, and the Peddling Granny's stocks (the save's byte says which she has). */
+#define NPC_ROLE 0x480     /* u8: who they are */
+#define NPC_ROLE_PEDDLER 4 /* the Felyne Granny is 5 */
+#define PEDDLER_STOCKS 5
+
 /* The game's menu sounds (rf_play_sound). */
 #define SOUND_MOVE 9          /* a list's cursor */
 #define SOUND_PAGE 0x11       /* the Item Box's page turned with L or R */

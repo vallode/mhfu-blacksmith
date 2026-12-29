@@ -1253,7 +1253,7 @@ test("a datagram to the hub, on any port, goes to the rest of the group, as a br
   const a = player(hub, 1, "POKKE", 3000);
   const b = player(hub, 2, "POKKE", 3000);
   const c = player(hub, 3, "POKKE", 3000);
-  const d = player(hub, 4, "POKKE", 20100); // another port
+  const d = player(hub, 4, "POKKE", 20102); // another port, whatever the offset
   const other = player(hub, 5, "ELSE", 3000);
   const state = statePacket(1, 0x8b, 1, 0, 0);
   hub.data(a.po, pdp(HUB_MAC, 3000, state));
@@ -2016,6 +2016,24 @@ test("port offsets: an offset that wraps past 65535 reaches one that doesn't", (
   hub.data(b.po.get(14566)!, pdp(mac(1), 14566, Uint8Array.of(2)));
   assert.deepEqual(datagrams(a.po.get(20102)!.take()), [[2, 20102, Uint8Array.of(2)]]);
 });
+
+for (const offset of [100, 500, 1234, 10500, 60000]) {
+  test(`port offsets: in the village the ghosts' one socket is enough to tell ${offset}`, () => {
+    const port = (20100 + offset) % 0x10000;
+    const hub = new Hub({ flushMs: 0 });
+    const a = offsetPlayer(hub, 1, "POKKE", [20100]);
+    // A disc opens it as it joins: read before the village is known, and again once it is.
+    const [ctl] = logIn(hub, 2);
+    const po = new FakeLink();
+    hub.open("po", po);
+    hub.data(po, init(INIT_PDP, mac(2), port));
+    hub.data(ctl!, connect("POKKE"));
+    hub.data(po, pdp(HUB_MAC, port, statePacket(1, 0x8b, 1, 0, 0)));
+    assert.equal(datagrams(a.po.get(20100)!.take())[0]![1], 20100);
+    hub.data(a.po.get(20100)!, pdp(HUB_MAC, 20100, statePacket(1, 0x8b, 1, 0, 0)));
+    assert.equal(datagrams(po.take())[0]![1], port);
+  });
+}
 
 test("port offsets: the offset is forgotten with its sockets, and logged when found", () => {
   const lines: string[] = [];

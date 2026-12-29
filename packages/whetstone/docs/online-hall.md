@@ -18,8 +18,9 @@ bars](#signal-bars), [event quests](#event-quests-from-the-server), [pact
 votes](pact-online.md), [elites](monsters.md#elite-monsters), [away hunters](away-hunters.md), [hunters on time](hall-moves.md) and
 [the list of halls opened in one](#from-inside-a-hall) share one PDP socket, port 20109 (PPSSPP adds its
 offset), `blob/net-share.c`. It is open while the game's ad hoc net is up
-(the hall and its quests), and in the village while the ghosts' net is up,
-as hunter marks asks for that; tried again every second if it won't open.
+(the hall and its quests), tried again every second if it won't open. In the
+village it's the ghosts' own socket (`rf_ghost_socket`, port 20100), as hunter
+marks asks for that: the ghosts read it, and hand on MARKS with `rf_net_put`.
 Once a frame it reads what came in, first of the pad callbacks, and each
 feature goes through those packets and takes its own by their first word.
 
@@ -292,8 +293,7 @@ y, sprite)` (EU 0x0882A9DC, JP and FUC 0x0882B078), called from EU
   that player number; with two (a hall of six's players 4 and 5 share 0's and
   1's colours), neither is told and the game's icon stays.
 - **The village.** There the game's own online state is off, and the socket
-  opens while the ghosts' net is up (`rf_ghost_online_now`); it closes, and a
-  new one opens, when the game goes online for the hall. The village holds far
+  is the ghosts' while their net is up; a new one opens when the game goes online for the hall. The village holds far
   more hunters than a MARKS lists, so its MARKS_ASK has a body: a count, 3
   zero bytes, then the MACs (6 bytes each, at most 16) of the ghosts' tags,
   and the local hunter's own, drawn in the last 3 seconds. `copy_tags` in `blob/village-ghosts.c` hands

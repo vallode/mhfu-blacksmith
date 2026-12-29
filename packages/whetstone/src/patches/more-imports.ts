@@ -17,17 +17,19 @@ export interface MoreImports {
 }
 
 /**
- * The same list, or it throws: each makes its library's lists again from the
- * game's, so a second one for a library would leave the first's calls out.
+ * Each once, as features may share one, or it throws: each makes its library's
+ * lists again from the game's, so a second one for a library would leave the
+ * first's calls out.
  */
 export function onePerLibrary(list: readonly MoreImports[]): readonly MoreImports[] {
+  const each = [...new Set(list)];
   const seen = new Set<string>();
-  for (const { library } of list) {
+  for (const { library } of each) {
     if (seen.has(library))
       throw new Error(`two features add calls to ${library}: put them in one MoreImports`);
     seen.add(library);
   }
-  return list;
+  return each;
 }
 
 export interface LibraryImport {
@@ -108,3 +110,10 @@ export function writeMoreImports(
     out.writeUInt32LE(0, offsetOf(found.stubs + k * 8 + 4));
   });
 }
+
+/** What joins a group from the scan's list, and says when that's through: the game has the system's dialog do both. */
+export const ADHOC_JOIN: MoreImports = {
+  library: "sceNetAdhocctl",
+  beside: 0xe26f226e, // sceNetAdhocctlInit
+  add: { sceNetAdhocctlJoin: 0x5e7f79c9, sceNetAdhocctlGetState: 0x75ecd386 },
+};

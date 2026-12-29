@@ -315,6 +315,8 @@ struct rf_save_data {
   u8 comrade_color[20];
   /* Climb by running (auto-climb.c): off 0, dash 1 or run and dash 2, + 1; 0 for the disc's default */
   u8 auto_climb;
+  /* Auto-connect (village-ghosts.c): off 0 + 1 or on 1 + 1; 0 for the disc's default */
+  u8 auto_connect;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /* The Request Board's postings (requests.h names the values). */
@@ -485,6 +487,7 @@ RF_SAVE_AT(village_hunters, 3749);
 RF_SAVE_AT(comrade_color_id, 3750);
 RF_SAVE_AT(comrade_color, 3751);
 RF_SAVE_AT(auto_climb, 3771);
+RF_SAVE_AT(auto_connect, 3772);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \
@@ -808,6 +811,7 @@ struct rf_save_data *rf_save_data(void);
  */
 extern u32 *rf_kept;
 #define RF_KEPT_PPSSPP_SETUP 1 /* ppsspp-setup.c wrote PPSSPP's settings, for the next start */
+#define RF_KEPT_OFFLINE 2      /* village-ghosts.c: the player set Online OFF, which Auto-connect leaves so */
 struct rf_save_more *rf_save_more(void);
 
 /*
