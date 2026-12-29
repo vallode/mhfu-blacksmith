@@ -430,12 +430,39 @@ static u32 cue_button(u32 kind, int fishing) {
   return easy ? CUE_CIRCLE_SPRITE : CUE_SQUARE_SPRITE;
 }
 
+/* Whether the cue is drawn: the disc's choice, off 0 or on 1, + 1 (hud.gatherIcon), until the
+ * START menu's setting is changed. */
+extern const u8 rf_gathering_cue_mode[] __attribute__((weak));
+__attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
+
+static u32 cue_chosen(void) {
+  const struct rf_save_data *d = rf_save_data();
+  const u32 c = d ? d->gather_icon : 0;
+  return c && c <= 2 ? c - 1 : (u32)rf_gathering_cue_mode != 1;
+}
+
+static void cue_choose(u32 choice) {
+  struct rf_save_data *d = rf_save_data();
+  if (d && choice < 2) d->gather_icon = (u8)(choice + 1);
+}
+
+static const char *const cue_choices[2] = {"OFF", "ON"};
+static const struct rf_setting cue_setting = {
+    "Gathering icon",
+    "The icon over your head\nwhere you can gather,\nmine, catch bugs or fish.",
+    cue_choices,
+    2,
+    cue_chosen,
+    cue_choose,
+    RF_GROUP_HUD,
+};
+
 static void gather_cue_draw(u8 *hud, int was_shown);
 
 static void gather_cue(u8 *hud) {
   const int was = cue_shown;
   cue_shown = 0;
-  gather_cue_draw(hud, was);
+  if (cue_chosen()) gather_cue_draw(hud, was);
 }
 
 static void gather_cue_draw(u8 *hud, int was_shown) {
@@ -510,4 +537,6 @@ static void gathering_init(void) {
   rf_on(RF_HOOK_QUEST_LOAD, reset);
   rf_on(RF_HOOK_REWARDS, reset);
   rf_on(RF_HOOK_HUD, gather_cue);
+  /* Without the projection there's no cue to switch (cue_project). */
+  if (rf_add_setting && rf_camera && rf_project) rf_add_setting(&cue_setting);
 }
