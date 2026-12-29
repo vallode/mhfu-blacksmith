@@ -1130,7 +1130,11 @@
         " more  ",
         "~C05Guild Perks\n~C00Meow! Spend your Guild\nPoints on perks that\nlast, hunter.\n\n",
         " See the perks\n",
-        " Leave"
+        " Leave",
+        "Gathering icon",
+        "The icon over your head\nwhere you can gather,\nmine, catch bugs or fish.",
+        "OFF",
+        "ON"
       ]
     },
     "pact": {

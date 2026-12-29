@@ -630,6 +630,16 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "hud.gatherIcon",
+    section: "HUD",
+    label: "Gathering icon",
+    help: "In a quest, an icon over your head shows what you can gather, mine, catch or fish where you stand, and the button that does it.",
+    enabledBy: "guild.perks",
+    inGame: true,
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "hud.hornSongs",
     section: "HUD",
     label: "Horn songs",
