@@ -562,7 +562,10 @@ it's from:
 - A player who has proven a linked hunter (or, on the same server, did so from that address in the
   last 6 hours) takes the port from one who hasn't: a linked Discord account answers for what it
   does, and a squatter who came first has shown nothing. Between two who are proven, or two who
-  aren't, the first keeps it. Unlinking a hunter ends this at once.
+  aren't, the first keeps it. Unlinking a hunter ends this at once. If two linked servers hold the
+  same port while their link comes back or proofs cross in flight, they may briefly disagree on
+  which login is live or proven and each close its own socket; reopening takes the port at once,
+  and all servers converge on one owner.
 - A player's PPSSPP port offset is read only from sockets of their login's own address, once
   there's been one. Until then those from elsewhere say it, as a carrier may give each connection
   its own address. Two players on a shared MAC each have their own.

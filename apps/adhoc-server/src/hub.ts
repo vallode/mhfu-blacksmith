@@ -4205,6 +4205,10 @@ export class Hub {
    * Another server's relay socket where the relay looks for it, in place of one that doesn't keep
    * the port from it (stays). Every server picks the same socket: the proven one, or of two with
    * equal claim, the earlier `since` (with same-address replacements inheriting `since`).
+   *
+   * Trade-off: while a link reconnects or proofs cross in flight, two servers can briefly see
+   * different login/proof views and each unseat its own socket; reopening immediately takes the
+   * port, whereas demoting to rival here would ping-pong during a partial partition.
    */
   private place(conn: Conn): void {
     const at = conn.mode === "pdp" ? this.portsOf(conn.macNum) : undefined;
