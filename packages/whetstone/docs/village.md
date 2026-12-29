@@ -19,8 +19,9 @@ is up. The menu, here and in the kitchen, shows each ingredient's category as
 an item's icon left of its name, as the site's kitchen page does: Raw Meat
 (meat), Herb (vegetables), Speartuna (fish), Yellow Seed (bran), Armor Seed
 (fruit), Cool Drink (milk) and Armorskin (drinks). Once the first ingredient
-is picked, a window beside the Yes/No box previews the meal's stat effects
-against the highlighted second ingredient and, once chosen, the pair. It's
+is picked, a window below the picks previews the meal's stat effects
+against the highlighted second ingredient and, once chosen, the pair, and
+[the chefs dream](#what-the-chefs-dream-of) of what they might cook. It's
 blob code (`blob/hall-meals.c`) on the START menu's hook, so it goes in with
 the START menu entry.
 
@@ -77,9 +78,10 @@ windows. There the blob
 makes the game's call, draws the icons with `item_icon` and moves the
 rect's text x 18 pixels right for the names the game prints next (back
 first, for the box and the windows' titles); a window with no pick keeps
-its dashes where they were. After the second pick's window, once the first
-ingredient is picked, it draws a Meal Effect window (`x=50, y=136, w=160,
-h=64`, flush left of the Yes/No box and aligned with the list's bottom) with
+its dashes in line with its title. The picks' windows are moved to `x=2, w=146`
+(the game's are at 146, 160 wide). After the second pick's window, once the first
+ingredient is picked, it draws a Meal Effect window under them (`x=2, y=136, w=146,
+h=64`, aligned with the list's bottom; 88 high at the hall's table) with
 the meal's stat effects from the live meals table (positive in green,
 negative in soft red, or "No effect" in grey) for the chosen pair or the
 first pick with the highlighted ingredient. The blob runs the menu in place of step 2's
@@ -93,6 +95,42 @@ skipped from the menu until the table's buttons are back. The drink waits
 20 frames after each message closes, for the next one. If the hunter's
 action leaves the table (0/15 to 0/18) some other way, the blob lets go: a
 meal already paid for still takes hold, and the name plates come back.
+
+### What the chefs dream of
+
+With a pair to go by, each hired chef shows what it makes of it, in a bubble
+(over its hat in the kitchen): a hint of who might bring a kitchen skill and of
+what kind, with no odds and no words (`blob/meal-dreams.c`).
+
+- **Keen** (affinity 2 or more, a base chance of 15% and up): a dream of a kind
+  of skill, and a leap as the pair wins the chef over. The six kinds are a great
+  sword (attacks and bombs), a plate (defense and guarding), leggings
+  (stamina, climbing and jumping), a pickaxe (gathering and carving), a Book of
+  Combos (combining and cooking) and a coin (rewards and luck).
+- **Lukewarm** (affinity 1): "...".
+- **Not at all** (affinity 0, which never triggers): asleep.
+
+A dream is the kind of one of the chef's skills, picked from all of them alike:
+another may come, or none. It's picked by a count of meals kept in the save
+(`meal_turn`), so it changes with a meal and not by opening the menu again or
+loading the save. The chef's level raises its chance and shows nowhere. With
+the Head Chef perk, whose chefs never fail, all of them dream.
+
+The picks' and the effects' windows are at the left edge, so the kitchen's chefs
+on the counter show; they stand a little closer together, clear of the list.
+The hall's table has the same layout but no chefs: the bubbles are a row under
+the meal's effects, in the order the chefs were hired.
+
+What it found (EU):
+
+- `rolls(k)` (0x09C1DBA0) reads each chef's tastes from 0x09CCF418: 32 types
+  (the record's `+6`) of 8 s8, the affinity (0 to 3) for each category. The
+  pair's affinity is their sum, one of them alone when both are the same.
+- With the menu open a chef's actor (person `+0x480` 28, its record's index at
+  `+0x1E6`) is in action 150 at x 4900 + 65 for each before it, y 90, z 4940,
+  in motion 1001. Their check, which Chef present bubbles hooks too, gives the
+  actors.
+- Motion 1091 is two leaps in 214 frames; the blob ends it after one.
 
 ## Hall equipment
 
@@ -885,53 +923,6 @@ message at the new name. Another hunter's Guild Card showing a Comrade with the
 same original name shows yours on your screen, and theirs shows your Comrade's
 original name.
 
-## Peddler's strap colors
-
-`village.peddlerStraps`: the straps of the Peddling Granny's backpack are a
-color for the stock she has (`blob/peddler-pack.c`,
-`src/patches/peddler-pack.ts`, a call of hook 8 and the pad hook). The Felyne
-Granny, whose backpack comes from the same file, keeps the disc's straps.
-
-| Stock | Band   | Edges, stitches | Items | Only it sells (of her five)                      |
-| ----: | ------ | --------------- | ----: | ------------------------------------------------ |
-|     1 | white  | pale blue, sky  |    53 | Raw Meat, Flashbug, Shock Trap, Kelbi Horn       |
-|     2 | red    | orange, gold    |    31 |                                                  |
-|     3 | blue   | navy, sky       |    31 | Bomb Material, Dragon S                          |
-|     4 | yellow | ochre, red      |    27 | Hot Pepper, bait bugs, Small and Large Barrel    |
-|     5 | black  | dark grey, rose |    27 | traps, barrel bombs, pickaxes, bug nets and more |
-
-The colors are one set for everyone, whatever `mods.colourBlind` is. Each two
-bands are 12 or more apart in OKLab (× 100) to normal, protan, deutan and
-tritan vision (Machado et al. 2009), as colour-blind mode's own colors are. So
-are the whole straps averaged over their texels, as they blend from a
-distance: 14 at the closest on the EU disc (red and yellow, deutan).
-
-What it found (EU addresses):
-
-- Her stock is the byte at the save's `+0x44BD`, 0 to 4, an index into her
-  shop's lists (`lobby_task.ovl` 0x09A802C0, which reads 5 and up as 1). The
-  EBOOT's 0x08856B24 rolls it: 2 to 5, or any of the five while bit 0x1000 of
-  the save's word at `+0x6ADF8` is set, stock 1 the first time. That bit is a
-  download, which [`village.downloadBonuses`](download-bonuses.md) (on by
-  default) has the game read as set.
-- Her model is DATA.BIN file 5388, read into slot 0x11 of the town's model
-  loader (0x09ADB410; the global at 0x09A4F0D0 points to it, slots of 12
-  bytes, the buffer at `+4`). Entry 2 of its `.pac` is her textures; image 5
-  covers the backpack alone, a 64×64 8-bit image with a 16-bit palette, and
-  the shoulder straps are its texels 9-15 across, 1-31 down.
-- The weave uses 18 of the straps' palette entries and none are spare, so
-  when the disc is patched the closest other colors are merged to free as
-  many, and the straps get copies. Five palettes then color the straps' entries
-  alone. The disc's weave has three parts, the middle stitches
-  (texel column 12), the red edge stitching and the teal band, and each stock has
-  a color for each, every entry keeping its lightness and alpha.
-- Both grannies' model is that file, so it is left as it is. A person's setup
-  (0x09ADB550, one call for the town's people, 0x09ABB6E4) gives each their
-  own texture descriptors at `+0x74`, 8 GE command words an image, drawn from
-  the file in place. Their `+0x480` says who they are (the Peddling Granny 4,
-  the Felyne Granny 5) and `+0x1E8` which model file. The blob points the
-  Peddling Granny's backpack descriptor at its own pixels and palette.
-
 ## Stay in bed
 
 `house.stayInBed`: after resting in the House's bed, the hunter stays lying,
@@ -1020,7 +1011,7 @@ What it found (`game_task.ovl`, EU addresses):
   second only reset quest state.
 - The roll sets or clears town flags (0x35 to 0x38, 0x1B9 to 0x1BE and more)
   each from `rand() % 10`, then rolls the Peddling Granny's stock
-  (0x08856B24, see [Peddler's strap colors](#peddlers-strap-colors)).
+  (0x08856B24, see [Peddler's strap colors](peddler.md#peddlers-strap-colors)).
   Resting calls the roll and the farm's restock, as the other quest-end
   resets belong to a quest.
 - It finds them as the third and fourth of four `lui; jal; lw $a0` in a row in

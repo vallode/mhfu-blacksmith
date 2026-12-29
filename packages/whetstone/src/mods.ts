@@ -182,6 +182,7 @@ import { patchSaveFolder, saveFolderReport } from "./patches/save-folder.js";
 import { addNodeMap } from "./patches/node-map.js";
 import { paintReport, patchPaintStays } from "./patches/paint.js";
 import { climbReport, patchClimbSpeed } from "./patches/climb.js";
+import { loadedGunlanceReport, patchLoadedGunlance } from "./patches/loaded-gunlance.js";
 import { patchSmallBodies, smallBodiesReport } from "./patches/small-bodies.js";
 import { addRareSound } from "./patches/rare-sound.js";
 import { locateMonsterChunks } from "mhfu-extract/src/monsters/hitzones.js";
@@ -198,6 +199,7 @@ import { lightSensitivity } from "./patches/light-sensitivity.js";
 import { swapConfirm } from "./patches/swap-confirm.js";
 import { colourBlind } from "./patches/colour-blind.js";
 import { peddlerPack } from "./patches/peddler-pack.js";
+import { peddlerStock } from "./patches/peddler-stock.js";
 import { poogieLuck } from "./patches/poogie-luck.js";
 import { questEnd } from "./patches/quest-end.js";
 import { sharpnessEdge } from "./patches/sharpness-edge.js";
@@ -446,6 +448,7 @@ export const MENU_FEATURES = {
     chefDuel,
     merchantGear,
     peddlerPack,
+    peddlerStock,
     bestiary,
     itemList,
     hunterMarks,
@@ -509,6 +512,8 @@ export const CALL_ORDER = [
   merchantGear,
   // peddler-pack.c knows its call by its target.
   peddlerPack,
+  // peddler-stock.c knows its calls by their targets.
+  peddlerStock,
   harvestAll,
   // farm-upgrades.c knows its calls by their targets.
   farmUpgrades,
@@ -915,6 +920,10 @@ const DATA_MODS: readonly StaticMod<LateContext>[] = [
   {
     on: ({ settings }) => settings["hunter.climbSpeed"],
     apply: ({ game, edits }) => climbReport(patchClimbSpeed(game.gameTask, edits)),
+  },
+  {
+    on: ({ settings }) => settings["weapons.loadedGunlance"],
+    apply: ({ game, edits }) => loadedGunlanceReport(patchLoadedGunlance(game.gameTask, edits)),
   },
   {
     on: ({ settings }) => settings["village.downloadBonuses"],

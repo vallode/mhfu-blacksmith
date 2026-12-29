@@ -218,6 +218,15 @@ export function limitForBlobString(objectName: string, english: string): StringL
     };
   }
 
+  // The Peddling Granny's list and label (`peddler-stock.c`: LIST_COLUMNS, TEXT_BYTES)
+  if (objectName === "peddler-stock.o") {
+    return {
+      maxCols: 15,
+      maxLines: 1,
+      note: "Row of the Peddling Granny's Show list (max 15 cols, 1 line).",
+    };
+  }
+
   // Welcome & update notice (`intro.c`: WIDTH = 440 -> 60 cols inside)
   if (objectName === "intro.o") {
     return {

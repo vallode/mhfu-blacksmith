@@ -35,6 +35,7 @@
 #include "rf.h"
 #include "pad-lock.h"
 #include "rf-util.h"
+#include "town-felyne.h"
 #include "chef-duel-data.h"
 #include "duel-pan.h"
 #include "hunt-log.h"
@@ -88,14 +89,6 @@ extern const u8 rf_add_to_box[] __attribute__((weak));
 /* The hunts kept, with Hunt Statistics (hunt-log.c); none without it. */
 extern const struct hunt_record *rf_hunts_recent(u32 back) __attribute__((weak));
 
-/* The save's chefs (SAVE_CHEFS): five records. */
-#define CHEF_COUNT 5
-#define CHEF_STATE 0x0 /* 3: hired */
-#define HIRED 3
-#define CHEF_NAME 0x1
-#define CHEF_LEVEL 0x3
-#define CHEF_TYPE 0x6
-
 /* The Kitchen Board: its state (2 closes it), whether a row is open, its step, the row. */
 #define BOARD_STATE 0
 #define BOARD_OPEN 1
@@ -110,19 +103,7 @@ extern const struct hunt_record *rf_hunts_recent(u32 back) __attribute__((weak))
 #define STORY_STEP 3
 
 /* An actor (the hunter, a chef): position (three copies), facing, motion. */
-#define POS_A 0x40
-#define POS_C 0x210
-#define PLAY_MOTION 0x28       /* a town Felyne's vtable: its blended motion call */
-/* A motion track, the first of an actor's: */
-#define TRACK_FRAME 0x90  /* float: where it is */
-#define TRACK_LENGTH 0x9c /* float: its last frame. There, the Felyne's own script plays it again */
-#define RATE 0x488        /* float: a town Felyne's motions' speed, 1 as a rule; 0 holds their pose */
-#define NEXT 0x1c4      /* the town's actors, linked */
-#define PREV 0x1c8
-#define PERSON 0x480    /* u8: what talks; 28 a chef */
-#define PERSON_CHEF 28
 #define PERSON_COMRADE 32 /* a Felyne Comrade at home */
-#define WHICH_CHEF 0x1e6 /* u16: the chef's save record */
 #define BUBBLE 0x484     /* u8: the speech bubble over them; while clear, each frame asks check(…, 1) */
 #define BUSY 0x482       /* s8: 1, and the hunter facing them can't talk to them: no red marker. Cleared each frame */
 /* The hunter's town action: category, sub-action and step (set() in lobby_task writes them). */
@@ -986,25 +967,8 @@ static void remember(spot_t *s, u8 *a) {
 }
 static void put_back(const spot_t *s) { place(s->actor, s->at[0], s->at[1], s->at[2], s->facing); }
 
-/*
- * The town's Felynes have one track, not a body in halves, and load a motion only when it's played:
- * their own call for it (its vtable's, EU 0x09ABDA18) blends from the pose they're in. Its blend, in
- * frames, is a float, in $f12.
- */
 #define BLEND 8       /* frames into a motion that comes with a line */
 #define BLEND_SOFT 16 /* and where one ends or goes round: its last pose isn't its first */
-static void play(u8 *a, u32 m, u32 frames_) {
-  const u8 *calls = *(const u8 **)a;
-  if (!valid(calls)) return;
-  *(float *)(a + RATE) = 1.0f;
-  union { float f; u32 bits; } blend = {(float)frames_};
-  __asm__ volatile(".set push\n.set hardfloat\nmtc1 %0, $f12\n.set pop" : : "r"(blend.bits));
-  ((void (*)(u8 *, u32, const u8 *, s32))*(void *const *)(calls + PLAY_MOTION))(a, m, 0, -1);
-}
-
-/* Whether a motion is about to run out. */
-static int ending(const u8 *a) { return *(const float *)(a + TRACK_FRAME) >= *(const float *)(a + TRACK_LENGTH) - 4.0f; }
-
 static void act(u32 who, u32 motion) {
   if ((s8)who == victor) return;
   chef_t *c = &chefs[who];
@@ -1073,16 +1037,16 @@ static void direct(chef_t *c, float x, float in, u16 facing) {
     c->started = 0;
   }
   u32 blend = c->motion == MO_STAND ? BLEND_SOFT : BLEND;
-  if (c->started && ends[c->motion] < END_STAY && ending(a)) {
+  if (c->started && ends[c->motion] < END_STAY && felyne_ending(a)) {
     if (ends[c->motion] == END_STAND) c->motion = MO_STAND;
     c->started = 0;
     blend = BLEND_SOFT;
   }
   if (*(u16 *)(a + UNIT_MOTION) != motions[c->motion] || !c->started) {
-    play(a, motions[c->motion], blend);
+    felyne_play(a, motions[c->motion], blend);
     c->started = 1;
   }
-  if (ends[c->motion] == END_STAY && ending(a)) *(float *)(a + RATE) = 0.0f;
+  if (ends[c->motion] == END_STAY && felyne_ending(a)) *(float *)(a + RATE) = 0.0f;
 }
 
 /* The hunter's pose: held in the town action that leaves its motion be, the motion played again if it ends. */
@@ -1090,7 +1054,7 @@ static void pose(u8 *hunter) {
   hunter[UNIT_ACTION_GROUP] = 0;
   hunter[UNIT_ACTION] = HOLD;
   hunter[HUNTER_STEP] = 1;
-  if (*(u16 *)(hunter + UNIT_MOTION) == M_ARMS_FOLDED && !ending(hunter)) return;
+  if (*(u16 *)(hunter + UNIT_MOTION) == M_ARMS_FOLDED && !felyne_ending(hunter)) return;
   rf_set_motion(hunter, M_ARMS_FOLDED, 0, BLEND_SOFT);
 }
 
@@ -1157,7 +1121,7 @@ static void stage(u8 *hud) {
     a[BUBBLE] = 0;
     if (a == chefs[ME].actor || a == chefs[RIVAL].actor) continue;
     place(a, SET_X - 160.0f + 80.0f * (float)off++, 0.0f, OFFSTAGE_Z, 0x8000);
-    if (*(u16 *)(a + UNIT_MOTION) != motions[MO_STAND]) play(a, motions[MO_STAND], BLEND);
+    if (*(u16 *)(a + UNIT_MOTION) != motions[MO_STAND]) felyne_play(a, motions[MO_STAND], BLEND);
   }
   direct(&chefs[ME], SET_X - APART, 1.0f, FACING_LEFT);
   direct(&chefs[RIVAL], SET_X + APART, -1.0f, FACING_RIGHT);
@@ -1210,7 +1174,7 @@ static void camera(u8 *renderer) {
 
 static u32 hired(void) {
   u32 n = 0;
-  for (u32 i = 0; i < CHEF_COUNT; i++) n += record(i)[CHEF_STATE] == HIRED;
+  for (u32 i = 0; i < CHEF_COUNT; i++) n += record(i)[CHEF_STATE] == CHEF_HIRED;
   return n;
 }
 
@@ -1218,7 +1182,7 @@ static u32 hired(void) {
 static u32 cast(void) {
   choice_n = 0;
   for (u32 i = 0; i < CHEF_COUNT; i++)
-    if (record(i)[CHEF_STATE] == HIRED && actor_of(i)) choices[choice_n++] = (u8)i;
+    if (record(i)[CHEF_STATE] == CHEF_HIRED && actor_of(i)) choices[choice_n++] = (u8)i;
   return choice_n;
 }
 
@@ -1249,7 +1213,7 @@ static void rival(void) {
     c->name = (u8)rnd(DUEL_CHEF_NAMES);
     u32 taken = 0;
     for (u32 i = 0; i < CHEF_COUNT; i++)
-      taken |= record(i)[CHEF_STATE] == HIRED && record(i)[CHEF_NAME] == c->name;
+      taken |= record(i)[CHEF_STATE] == CHEF_HIRED && record(i)[CHEF_NAME] == c->name;
     if (!taken) break;
   }
   c->type = (u8)rnd(DUEL_CHEF_TYPES);
@@ -1304,7 +1268,7 @@ static void end(u8 *hud) {
     u8 *a = felyne(k);
     if (!a || homes[k].actor != a) continue;
     put_back(&homes[k]);
-    play(a, homes[k].motion, BLEND);
+    felyne_play(a, homes[k].motion, BLEND);
   }
   music_off();
   victor = -1;

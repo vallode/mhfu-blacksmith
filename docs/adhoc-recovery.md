@@ -1,18 +1,19 @@
 # When the ad hoc server breaks
 
 What's in place for Whetstone's online play, and what to do when it isn't enough.
-It's sized for what there is: two servers, about 100 players a day and at most 17 at
+It's sized for what there is: three servers, about 100 players a day and at most 17 at
 once (**measured**, 23–27 December 2026), and one person to fix things.
 
 ## What happens by itself
 
-| What breaks                     | What players see                                                | What fixes it                                                                                              |
-| ------------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| The server process crashes      | Everyone on that server is dropped; discs in the village rejoin | systemd starts it again after 2 s, however often it crashes                                                |
-| A release doesn't start         | Nothing                                                         | The deploy goes back to the last one (`deploy/receive.sh`)                                                 |
-| Singapore is down               | Its players are dropped, then reach Germany at a higher ping    | Route 53's health check takes it out of `adhoc.vallode.com`. Not tried yet: a minute or two, **estimated** |
-| Germany, the home, is down      | The same, to Singapore. Villages, halls and hunts work          | The same. Linking, marks, leaderboards, pact votes, Soullink and event quests wait for the home            |
-| The link between the two breaks | Players on one don't see those on the other                     | It reconnects by itself                                                                                    |
+| What breaks                 | What players see                                                | What fixes it                                                                                              |
+| --------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| The server process crashes  | Everyone on that server is dropped; discs in the village rejoin | systemd starts it again after 2 s, however often it crashes                                                |
+| A release doesn't start     | Nothing                                                         | The deploy goes back to the last one (`deploy/receive.sh`)                                                 |
+| Singapore is down           | Its players are dropped, then reach Germany at a higher ping    | Route 53's health check takes it out of `adhoc.vallode.com`. Not tried yet: a minute or two, **estimated** |
+| Miami is down               | The same                                                        | The same                                                                                                   |
+| Germany, the home, is down  | The same, to another server. Villages, halls and hunts work     | The same. Linking, marks, leaderboards, pact votes, Soullink and event quests wait for the home            |
+| The link between two breaks | Players on one don't see those on the other                     | It reconnects by itself                                                                                    |
 
 ## Who says so
 
@@ -22,7 +23,7 @@ In the alerts' Discord channel:
   (`ALERT_WEBHOOK` in `/etc/adhoc-server.env`).
 - **Mossie** posts what they can't, from Cloudflare (`apps/mossie/src/watch.ts`): a server
   that hasn't answered 3 checks in a row, a minute apart, and no new backup for 3 hours; then once more when
-  it's over. It asks each server by its own name (`eu.`, `sg.`), as `adhoc.vallode.com` goes to
+  it's over. It asks each server by its own name (`eu.`, `sg.`, `us.`), as `adhoc.vallode.com` goes to
   whichever is up.
 
 If Mossie or Discord is down, nobody says anything. That's accepted.
@@ -47,7 +48,7 @@ backup is linked again when it's put back; one unlinked is gone from every backu
 - Event quests (`/var/lib/adhoc-server/event-quests`): made again with Whetstone's
   `event-quest` script.
 - The dashboard's history and the 30 days of records.
-- The server itself is in git, and Singapore holds nothing of its own.
+- The server itself is in git, and Singapore and Miami hold nothing of their own.
 
 ## Setting it up, once
 
@@ -134,11 +135,11 @@ sudo systemctl restart adhoc-server
 ## The home's machine is gone
 
 First look at Hetzner's console and status page: a machine that will be back within hours is best
-waited for, as everyone can play on Singapore meanwhile. If it's gone, make a new one, at Hetzner or
+waited for, as everyone can play on the others meanwhile. If it's gone, make a new one, at Hetzner or
 anywhere else:
 
 1. A machine with Debian 13 and a public IPv4 and IPv6. TCP 27312–27314 open to all, 27315 to
-   Singapore's address only.
+   Singapore's and Miami's addresses only.
 2. A new deploy key and `setup.sh` (the server's README, "Setting it up, once", 1 and 2).
 3. `/etc/adhoc-server.env` from your password manager, then `chmod 600` it. Without a copy:
    - `PEER_SECRET`: it's in Singapore's `/etc/adhoc-server.env`.
@@ -150,7 +151,7 @@ anywhere else:
 4. The newest backup from R2, put back with `restore.sh` (it doesn't need a release yet).
 5. The GitHub environment `adhoc-server`: its three secrets, from the new machine. Then Actions ›
    Deploy › Run workflow, `adhoc-server`.
-6. `eu.adhoc.vallode.com`'s `A` and `AAAA` in Cloudflare to the new addresses. Singapore and Mossie
+6. `eu.adhoc.vallode.com`'s `A` and `AAAA` in Cloudflare to the new addresses. Singapore, Miami and Mossie
    find it by that name.
 7. In Route 53, the home's two records and its health check to the new addresses.
 8. The dashboard's tunnel: `tunnel.sh` with the same token.
@@ -165,7 +166,14 @@ That's about an hour's work, **estimated**; it hasn't been rehearsed as a whole.
 
 Nothing is lost. Its players use Germany until there's a new one: steps 1, 2, 5, 6 and 7 with
 its own names (`adhoc-server-sg`, `sg.`), and `SERVER_ID=1`, `PEERS=0=eu.adhoc.vallode.com` and the home's
-`PEER_SECRET` as its settings, with the home's `TEAM_ACCOUNTS` if it has any. Open 27315 on the home to the new address.
+`PEER_SECRET` as its settings, with the home's `TEAM_ACCOUNTS` if it has any. Open 27315 on the home to the new address, and on
+the new one to Miami's.
+
+## Miami's machine is gone
+
+The same, with `adhoc-server-us`, `us.`, `SERVER_ID=2` and
+`PEERS=0=eu.adhoc.vallode.com,1=sg.adhoc.vallode.com`. It's at Vultr, whose own firewall (`adhoc-us`) opens 22 and
+27312–27314. Open 27315 to the new address on the home and on Singapore.
 
 ## The DNS is broken
 

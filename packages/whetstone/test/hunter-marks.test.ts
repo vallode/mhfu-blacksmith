@@ -135,6 +135,7 @@ const NET = {
   ...NET_EXTERNS_AT,
   /* village-ghosts.c's, a native here: its net is up. */
   rf_ghost_online_now: 0x08a80000,
+  rf_ghost_socket: 0x08a800c0,
   rf_ghost_tags: 0x08a80040,
   rf_printer: 0x08a7010c,
   rf_text_draw: 0x08a80080,
@@ -192,7 +193,18 @@ function marksBlob({ village = false } = {}) {
   g.init(0, SAVE);
   // Online, the net all up; or, in the village, the game offline and the ghosts' net up.
   let ghostsOn = village;
-  cpu.native.set(NET.rf_ghost_online_now, () => (ghostsOn ? 1 : 0));
+  cpu.native.set(NET.rf_ghost_socket, () => (ghostsOn ? SOCKET : -1));
+  // It hands on the beacon's packets before this feature's turn, whose first question this is.
+  cpu.native.set(NET.rf_ghost_online_now, () => {
+    const regs = [...cpu.reg];
+    for (const p of ghostsOn ? inbox.splice(0) : []) {
+      cpu.write(0x09a47000, BEACON);
+      cpu.write(0x09a47010, p);
+      cpu.call(g.symbol("rf_net_put"), [0x09a47000, 0x09a47010, p.length]);
+    }
+    regs.forEach((v, k) => (cpu.reg[k] = v));
+    return ghostsOn ? 1 : 0;
+  });
   cpu.setU32(NET.rf_net_state, STATE);
   cpu.setU32(STATE + NET.rf_net_online, village ? 0 : 1);
   cpu.setU8(NET.rf_net_link, 1);
@@ -218,12 +230,12 @@ function marksBlob({ village = false } = {}) {
   cpu.native.set(NET.rf_net_pdp_create, () => (opened++, SOCKET));
   cpu.native.set(NET.rf_net_pdp_delete, () => (deleted++, 0));
   const sent: Buffer[] = [];
+  const inbox: Buffer[] = [];
   cpu.native.set(NET.rf_net_pdp_send, () => {
     assert.deepEqual(cpu.bytes(arg(1), 6), BEACON);
     sent.push(Buffer.from(cpu.bytes(arg(3), cpu.reg[8]! >>> 0)));
     return 0;
   });
-  const inbox: Buffer[] = [];
   cpu.native.set(NET.rf_net_pdp_recv, () => {
     const next = inbox.shift();
     if (!next) return 0x80410709;
@@ -474,7 +486,7 @@ for (const n of [6, 8, 16]) {
     expectAsk(b.sent[0]!, macs);
     expectAllMarks(b, macs);
     assert.deepEqual(b.cpu.bytes(guardAt, sentinel.length), sentinel, "no write past blob .bss");
-    assert.deepEqual(b.sockets(), { opened: 1, deleted: 0 }, "shared net .bss intact");
+    assert.deepEqual(b.sockets(), { opened: 0, deleted: 0 }, "shared net .bss intact");
   });
 }
 
@@ -607,18 +619,14 @@ test("going from the village to the hall opens a new socket, and the hall's mark
   b.frames(40);
   b.inbox.push(marksAnswer([[THEIR_MAC, 1]]));
   b.frames(1);
-  assert.deepEqual(b.sockets(), { opened: 1, deleted: 0 });
+  assert.deepEqual(b.sockets(), { opened: 0, deleted: 0 }, "the ghosts' own");
   b.toHall();
   b.frames(1);
-  assert.deepEqual(
-    b.sockets(),
-    { opened: 2, deleted: 1 },
-    "the village's socket closed, the hall's opened",
-  );
+  assert.deepEqual(b.sockets(), { opened: 1, deleted: 0 }, "the hall's opened");
   assert.equal(b.ghostTag(THEIR_MAC), undefined, "no village marks in the hall");
   assert.equal(b.tag(1), "icon", "nothing heard in the hall yet");
   b.frames(30);
-  assert.equal(b.sockets().opened, 2);
+  assert.equal(b.sockets().opened, 1);
   assert.deepEqual(b.sent.at(-1)!.length, 8, "the hall's ask, with no body");
   b.inbox.push(marksAnswer([[THEIR_MAC, 1]]));
   b.frames(1);

@@ -217,7 +217,7 @@ can stand in for them. On top:
   list. An account shows the mark it picks with the
   bot's `/mark` (`POST /marks`, signed as the linking API), or none; until it
   picks, Team if it has it, else its lowest. In a hall, a disc asks the beacon every few
-  seconds (`MARKS_ASK`, a link packet, from its port 20103, or 20109), and is answered
+  seconds (`MARKS_ASK`, a link packet, from its port 20103, or 20109, or in the village 20100), and is answered
   with the mark of each hunter in the hall who has one, by MAC. In the
   village (`POKKE`) the ask names the MACs whose tags the disc draws, and is
   answered for those in the village; an ask there that names none isn't. At
@@ -471,7 +471,8 @@ the rest of their party is. Off unless `PEER_SECRET` is set.
 | `PEER_PORT`    | where those with higher numbers connect (default 27315); open it to the other servers only                                    |
 | `SERVER_NAMES` | what the dashboard and the alerts call them, short then long: `0=EU Germany,1=SG Singapore,2=US United States` is the default |
 
-Two run: Germany, the home (`eu.adhoc.vallode.com`), and Singapore (`sg.adhoc.vallode.com`).
+Three run: Germany, the home (`eu.adhoc.vallode.com`), Singapore (`sg.adhoc.vallode.com`) and
+Miami, for the Americas (`us.adhoc.vallode.com`).
 Players use `adhoc.vallode.com`, which the DNS answers with the closest that's up
 ([The names](#the-names)). `docs/adhoc-multi-server-plan.md` has what's next.
 
@@ -628,14 +629,14 @@ counters and CPU.
 
 ## Deploy
 
-It runs on two Hetzner machines, as a systemd service on each: the home is the
-CX33 in Falkenstein, beside the machine's Dokku, which it doesn't touch, and Singapore
-is a CPX02 of its own ([Linked servers](#linked-servers)). Every push to main that changes
+It runs on three machines, as a systemd service on each: the home is Hetzner's
+CX33 in Falkenstein, beside the machine's Dokku, which it doesn't touch; Singapore
+is a Hetzner CPX02 of its own, and Miami a Vultr `vc2-1c-1gb` ([Linked servers](#linked-servers)). Every push to main that changes
 `apps/adhoc-server` deploys itself
 (`.github/workflows/deploy.yml`; Actions › Deploy › Run workflow with
 `adhoc-server` does it on demand). The job tests the server, bundles it
 into one file (`pnpm --filter adhoc-server build`: `dist/server.mjs`, which
-needs only Node 26) and sends it over SSH to both, a job each: one that fails leaves the other's alone. There
+needs only Node 26) and sends it over SSH to all, a job each: one that fails leaves the others' alone. There
 `deploy/receive.sh` puts it in `/opt/adhoc-server/releases/<commit>`, points
 `current` at it, reloads the service and waits for the new release to answer;
 if it doesn't within 15 s, it switches back to the last one and the job fails
@@ -708,8 +709,8 @@ in the kernel, and nothing is lost.
    contents of `adhoc-server-deploy`, the private half) and
    `ADHOC_SERVER_HOST_KEY` (the `ssh-ed25519 AAAA...` line setup.sh printed).
    Then delete the private key from your machine. Each server has an environment and a key
-   of its own (`adhoc-server-sg` is Singapore's), named in the workflow's `server` list.
-4. Open TCP 27312, 27313 and 27314 in the Hetzner Cloud firewall, if it has one
+   of its own (`adhoc-server-sg` is Singapore's, `adhoc-server-us` Miami's), named in the workflow's `server` list.
+4. Open TCP 27312, 27313 and 27314 in the host's firewall (Hetzner Cloud's, Vultr's), if it has one
    (setup.sh opens them in `ufw` if that's on). Keep 8888 closed:
    `ssh -L 8888:127.0.0.1:8888 <you>@<server>` reads the stats, and opens the
    dashboard at `http://localhost:8888/`; or put it behind Cloudflare Access
@@ -750,8 +751,10 @@ need no sudo), a line for each step a player takes getting online:
 - `offset <MAC>: PPSSPP port offset N`: the offset read from its relay
   sockets' ports (`src/ports.ts`). PPSSPP adds it to every port, and the
   server translates ports between players whose offsets differ, so a player
-  on 0 and one on PPSSPP's default 10000 still reach each other. A second one
-  in the same login with another number is worth a look: an offset doesn't change.
+  on 0 and one on PPSSPP's default 10000 still reach each other. In the
+  village a disc has one socket, which fits several offsets that aren't round, so a second
+  line may follow at once as it joins. Any other in the same login with
+  another number is worth a look: an offset doesn't change.
 - `ptp <MAC> ... to <MAC> ... failed` / `broke`: a connection between two
   players never got through (`no listener`, `not accepted`), or ended by a
   reset or a timeout, which the party sees as a communication error. At most
@@ -792,15 +795,16 @@ it restarts the server, so do it when nobody is on.
 
 ### The names
 
-| Name                                           | Where it goes                                            |
-| ---------------------------------------------- | -------------------------------------------------------- |
-| `adhoc.vallode.com`                            | the closest server that's up: what players and discs use |
-| `eu.adhoc.vallode.com`, `sg.adhoc.vallode.com` | always that server                                       |
+| Name                                                                   | Where it goes                                            |
+| ---------------------------------------------------------------------- | -------------------------------------------------------- |
+| `adhoc.vallode.com`                                                    | the closest server that's up: what players and discs use |
+| `eu.adhoc.vallode.com`, `sg.adhoc.vallode.com`, `us.adhoc.vallode.com` | always that server                                       |
 
 `adhoc.vallode.com` is a `CNAME` in Cloudflare, **DNS only**, to `play.geo.vallode.com`.
 `geo.vallode.com` is a zone in Route 53 (Cloudflare has `NS` records for it), where
 `play` has an `A` and an `AAAA` a server, with latency routing and each server's health
-check, which reads `/status` on 27314. The TTL is 60 s.
+check, which reads `/status` on 27314. The TTL is 60 s. Each record names the AWS region
+nearest its server; Miami's is `us-east-1`.
 
 - What has to reach one server uses its own name or address, never `adhoc.vallode.com`:
   `PEERS`, Mossie's signed calls (`ADHOC_API_URL`, which only the home answers) and the deploys.

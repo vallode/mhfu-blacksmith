@@ -13,6 +13,7 @@ const HUD = 0x089cbbec;
 /** The menu's data in game_sub: the ingredients on offer (1-based), the categories, the rects. */
 const COUNTS = SUB + 0x7a1f;
 const CATEGORIES = SUB + 0x79d0;
+const TASTES = SUB + 0x7418;
 const LIST = SUB + 0x8000;
 const FIRST = SUB + 0x8028;
 const SECOND = SUB + 0x803c;
@@ -62,7 +63,35 @@ function fixture() {
     names: EBOOT + 0x1000,
     nameCalls: EBOOT + 0x2000,
     play: EBOOT + 0x3000,
+    check: LOBBY + 0x8000,
+    checkCall: LOBBY + 0x7000,
   };
+  // rolls(): a chef's row of tastes.
+  sub.words(at.rolls + 0x40, [0x3c040000 | hi16(TASTES), 0x24840000 | lo(TASTES), 0x000528c0]);
+  // A chef's check and its call, as chef-bubble.test.ts has them.
+  lobby.words(at.checkCall, [jalTo(at.check), 0]);
+  lobby.words(
+    at.check,
+    [
+      0x27bdffe0, 0xafbf001c, 0xafb30018, 0xafb20014, 0xafb10010, 0xafb0000c, 0x00809821,
+      0x10c00029, 0x00a09021, 0x964301e6,
+    ],
+  );
+  lobby.words(at.check + 0x30, [
+    0x3c030000 | hi16(SAVE),
+    0x8c630000 | lo(SAVE),
+    0x3c010006,
+    0x342196f4,
+    jalTo(LOBBY + 0x9000),
+  ]);
+  lobby.words(at.check + 0x2e0, [
+    0x3c0208a6,
+    jalTo(EBOOT + 0x6000),
+    0x8c4431a0,
+    0x3042ffff,
+    0x30430007,
+    0x28620005,
+  ]);
   // The actions' switch: sitting down, seated, then (two cases on) the drink.
   lobby.words(at.switchCase, [0x02602021, jalTo(at.seated), 0x2405000f]);
   lobby.words(at.switchCase + 0x14, [0x02602021, jalTo(at.seated), 0x24050010]);
@@ -220,7 +249,8 @@ test("prepareHallMeals finds the table's, the drink's, the kitchen's and the nam
     rf_kitchen_window: WINDOW,
     rf_kitchen_first: FIRST,
     rf_kitchen_second: SECOND,
-    rf_kitchen_pick_x: 0x98,
+    rf_kitchen_tastes: TASTES,
+    rf_kitchen_check: at.check,
   });
   assert.deepEqual(
     found.calls.map(({ call, target }) => [call, target]),
@@ -233,6 +263,7 @@ test("prepareHallMeals finds the table's, the drink's, the kitchen's and the nam
       [at.run + 0x60, BOX],
       [at.run + 0x88, WINDOW],
       [at.run + 0xa8, WINDOW],
+      [at.checkCall, at.check],
     ],
   );
 });
@@ -289,6 +320,16 @@ test("prepareHallMeals says which part doesn't match", () => {
     broken((f) => f.sub.buf.writeUInt16LE(0x99, SECOND + 0xc - SUB)),
     /Felyne Kitchen menu/,
     "the picks' text apart",
+  );
+  assert.match(
+    broken((f) => f.sub.put(f.at.rolls + 0x48, 0)),
+    /Felyne Kitchen menu/,
+    "no tastes",
+  );
+  assert.match(
+    broken((f) => f.lobby.put(f.at.checkCall, 0)),
+    /Felyne chefs/,
+    "no check of the chefs",
   );
 });
 

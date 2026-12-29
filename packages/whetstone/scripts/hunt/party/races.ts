@@ -2,7 +2,8 @@
  * Races between one hunter leaving and another joining, in the village: a
  * random hunt found only by luck that a join whose group's only member leaves
  * mid-dialog sticks in NET_SHUT behind PPSSPP's error dialog until circle is
- * pressed (blob/village-ghosts.c). Each case starts with Anna online alone
+ * pressed (blob/village-ghosts.c). Joins with no dialog have come since; the
+ * dialog is what one that fails goes on to. Each case starts with Anna online alone
  * and Bobby off, switches Bobby on, and the moment his net reaches the
  * case's state does the action; the join must still come up, both reach net 4
  * and count each other. Two hunters, never a hall: the ghosts' own net
@@ -19,10 +20,10 @@ import type { Member } from "./member.js";
 import type { PartyTest } from "./tests.js";
 
 /** rf_ghost_box's net states, blob/village-ghosts.c's enum, as readBox reads them. */
-const NET = { OFF: 0, UP: 1, SCAN: 2, JOIN: 3, ON: 4, DOWN: 5, SHUT: 6 } as const;
+const NET = { OFF: 0, UP: 1, SCAN: 2, JOIN: 3, ON: 4, DOWN: 5, SHUT: 6, LOGIN: 7 } as const;
 /** rf_ghost_box's net, the word `Box.net` comes from. */
 const NET_AT = 0x24;
-const NET_NAMES: readonly string[] = ["off", "up", "scan", "join", "on", "down", "shut"];
+const NET_NAMES: readonly string[] = ["off", "up", "scan", "join", "on", "down", "shut", "login"];
 
 /** The net state's name, for logs and failures: "?" for one the blob doesn't have. */
 export function netName(net: number): string {
@@ -185,6 +186,9 @@ export const joinRace: PartyTest = {
         )
           result.wrong = `${a.name} never came online alone`;
         if (!result.wrong) {
+          // Bobby's joins after his first skip the scan, unless he's lost the group's entry.
+          if (race.state === NET.SCAN)
+            await b.psp.write(b.variable("village-ghosts.c group_known"), Buffer.alloc(4));
           await setWant(b, true);
           // Bobby's net is watched every tick, and the action lands the
           // moment it reaches the state: the games stand still between ticks.

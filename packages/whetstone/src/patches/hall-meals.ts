@@ -77,6 +77,7 @@ import { decodeObjects } from "../blob/link.js";
 import { HALL_MEALS_OBJECTS } from "../blob/hall-meals-object.js";
 import type { LoadedOverlay } from "../game/load.js";
 import type { LoaderFeature } from "../mods.js";
+import { prepareChefBubbles } from "./chef-bubble.js";
 import type { HookCall } from "./game-hooks.js";
 import {
   codeSegment,
@@ -167,6 +168,9 @@ const LI_A3_FF = li(R.a3, 0xff);
 /** The meals table sits 0x60 bytes after the categories table (5 tiers × 28 pairs × 6 bytes). */
 const MEALS_OFFSET = 0x60;
 const MEALS_BYTES = 5 * 28 * 6;
+/** In rolls(): a chef's row of tastes, `lui $a0, hi; addiu $a0, $a0, lo; sll $a1, $a1, 3` (32 types x 8). */
+const TASTES_WORDS = [0x3c040000, 0x24840000, 0x000528c0] as const;
+const TASTES_BYTES = 32 * 8;
 /** A list's or window's rows' text x (s16), in its rect. */
 const RECT_TEXT_X = 0xc;
 
@@ -499,6 +503,20 @@ export function prepareHallMeals(
     return menu;
   const textX = (rect: number) => signed16(sub.code.readUInt16LE(rect + RECT_TEXT_X - sub.base));
   if (textX(first!) !== textX(second!)) return menu;
+  // What each type of chef likes, as rolls() reads it, and the chefs' check, which names them.
+  // All or nothing, as the rest of the menu: every disc has them, and `check:discs` fails if one doesn't.
+  let tastes = 0;
+  for (let pc = rolls; pc < rolls + 0x120 && !tastes; pc += 4) {
+    if (
+      TASTES_WORDS.every(
+        (w, k) => (k < 2 ? maskImmediates : (x: number) => x)(sub.at(pc + k * 4)) === w,
+      )
+    )
+      tastes = hiLo(sub.at(pc), sub.at(pc + 4));
+  }
+  if (!sub.inside(tastes) || !sub.inside(tastes + TASTES_BYTES - 4)) return menu;
+  const chefCheck = prepareChefBubbles(lobbyTask);
+  if (typeof chefCheck === "string") return chefCheck;
 
   return {
     externs: {
@@ -543,7 +561,8 @@ export function prepareHallMeals(
       rf_kitchen_window: window,
       rf_kitchen_first: first!,
       rf_kitchen_second: second!,
-      rf_kitchen_pick_x: textX(first!),
+      rf_kitchen_tastes: tastes,
+      rf_kitchen_check: chefCheck.externs.rf_chef_check!,
     },
     calls: [
       { call: sitDownCall, target: seated, overlay: lobbyTask },
@@ -553,6 +572,8 @@ export function prepareHallMeals(
       // The kitchen's menu is only ever open in town, with a save loaded.
       { call: listCall, target: box, overlay: gameSub },
       ...pickCalls.map((call) => ({ call, target: window, overlay: gameSub })),
+      // A chef's check, by which hall-meals.c knows the chefs: Chef present bubbles' call too.
+      ...chefCheck.calls,
     ],
   };
 }
@@ -571,7 +592,7 @@ export const hallMeals: LoaderFeature = {
       report: {
         title: "Hall meals",
         notes: [
-          "Sitting down at the Gathering Hall's big table opens the Felyne Kitchen's meal menu, with the same ingredients and price as the kitchen's (by the chefs hired and the first chef's level). After a meal the hunter drinks, and keeps drinking while the kitchen's messages show; then the hunter's seated, with the table's actions as usual. The name plates are hidden meanwhile. Once a meal's eaten, the table is a table again until the next quest, as the kitchen is. The menu, at the table and in the kitchen, shows each ingredient's category as an item's icon left of its name (Raw Meat for meat, Herb for vegetables, a fish, seeds for bran and fruit, drinks for milk and drinks) and previews the meal's stat effects once the first ingredient is picked.",
+          "Sitting down at the Gathering Hall's big table opens the Felyne Kitchen's meal menu, with the same ingredients and price as the kitchen's (by the chefs hired and the first chef's level). After a meal the hunter drinks, and keeps drinking while the kitchen's messages show; then the hunter's seated, with the table's actions as usual. The name plates are hidden meanwhile. Once a meal's eaten, the table is a table again until the next quest, as the kitchen is. The menu, at the table and in the kitchen, shows each ingredient's category as an item's icon left of its name (Raw Meat for meat, Herb for vegetables, a fish, seeds for bran and fruit, drinks for milk and drinks) and previews the meal's stat effects once the first ingredient is picked. With a pair to go by, each chef's bubble shows a kind of kitchen skill it dreams of, or that it's lost for words or asleep: a hint, not a promise.",
         ],
         lines: [],
         summary: "Hall meals: the kitchen's menu at the Gathering Hall's table",

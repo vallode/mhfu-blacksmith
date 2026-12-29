@@ -5,18 +5,8 @@ Part of [online play](multiplayer.md#online-play) (`src/patches/village-ghosts.t
 server run around Pokke Village as see-through hunters (or solid ones: [Village
 hunters](#village-hunters)), the nearest in their own armor. It adds the
 **Online** row to the START menu's Whetstone window ([START
-menu](start-menu.md)). On brings the game's own net code up, scans
-for the beacon (`sceNetAdhocctlScan`, with an adhocctl handler of the blob's
-own, `sceNetAdhocctlAddHandler`, that hears the scan's end: PPSSPP leaves the
-scanning state only with that event, about a second in, and a connect before
-it is refused as busy; then `sceNetAdhocctlGetScanInfo`, up to 10 seconds), then joins an ad hoc group of its own, `POKKE` (the
-system's connect dialog: JOIN_ADHOC when the scan listed `POKKE`, as the
-[Online Gathering Hall](online-hall.md) joins a listed hall, else
-CONNECT_ADHOC, which looks for the group first and makes it. PPSSPP's
-JOIN_ADHOC rescans until the group is listed, and doesn't end without the
-player if it never is, so the server lists `POKKE` with nobody in it too; a
-JOIN_ADHOC that fails, or that the player cancels past 20 seconds, goes down
-and up again to connect), opens a PDP socket on port 20100
+menu](start-menu.md)). On joins an ad hoc group of its own, `POKKE`
+([Joining](village-join.md#joining)), opens a PDP socket on port 20100
 and sends the hunter's state to the server's hub, a peer of the server's own
 (MAC `02:57:48:53:54:00`), which passes it on to everyone else in the group.
 A broadcast was a send per peer from each client (PPSSPP's relay mode sends
@@ -74,8 +64,8 @@ The row is a blob setting,
 so it isn't in the settings string. Going into the Gathering Hall hands the
 network back to the game: the blob tears its own session down when it sees the
 game's online flag. The row stays ON meanwhile, and the village's session
-comes up again 2 seconds after the flag clears, once the hunter is back in
-the village; before, the row turned itself OFF in the hall.
+comes up again once the hunter is back in the village and the game's own net
+is down ([Joining](village-join.md#joining)); before, the row turned itself OFF in the hall.
 
 What the game does (EU addresses):
 

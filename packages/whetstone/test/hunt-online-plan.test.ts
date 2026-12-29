@@ -103,12 +103,12 @@ test("net states are named as the blob's enum names them", () => {
   const states = ghosts.match(/enum \{ (NET_OFF[^}]*) \}/);
   assert.ok(states, "village-ghosts.c still holds the net state enum");
   const names = states[1]!.split(",").map((name) => name.trim());
-  assert.equal(names.length, 7);
+  assert.equal(names.length, 8);
   names.forEach((name, net) => assert.equal(netState(net), name, `net ${net}`));
 });
 
 test("a net number the blob doesn't name says itself", () => {
-  assert.equal(netState(7), "7");
+  assert.equal(netState(8), "8");
   assert.equal(netState(-1), "-1");
 });
 

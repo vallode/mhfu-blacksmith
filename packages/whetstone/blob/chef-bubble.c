@@ -21,7 +21,6 @@ extern u8 *const rf_chef_random[]; /* the global holding that generator */
 extern u8 *const rf_chef_save[];  /* the global holding the save */
 
 #define NPC_CHEF 0x1e6   /* u16: which chef */
-#define CHEF_COUNT 5
 #define CHEF_TALK 0xe    /* u8: the talk's flags, but for MET cleared by a quest */
 #define MET 0x01         /* has introduced themselves */
 #define CHATTED 0x02     /* only small talk left */

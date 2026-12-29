@@ -493,6 +493,13 @@ enum {
 #define SAVE_PLAYERS 0x6af14       /* u32: the players table's flags: 1 in the village, IN_SCHOOL */
 #define IN_SCHOOL 4                /* in the Training School and its quests */
 #define FELYNE_BYTES 0x70          /* a chef's or a Comrade's record */
+#define CHEF_COUNT 5
+/* A chef's record: */
+#define CHEF_STATE 0
+#define CHEF_HIRED 3
+#define CHEF_NAME 1
+#define CHEF_LEVEL 3 /* 1 to 9 */
+#define CHEF_TYPE 6
 
 /* The equipment box (SAVE_EQUIPMENT); a slot's type is 0 to 4 for armor by part, then the weapons. */
 #define EQUIPMENT_SLOTS 1000
@@ -627,6 +634,11 @@ static inline int rf_em_is_large(const u8 *chunks, u32 em) {
 #define PAGE_MORE 2
 #define PAGE_LAST 0
 #define PAGE_QUESTION 1
+
+/* A person in town, and the Peddling Granny's stocks (the save's byte says which she has). */
+#define NPC_ROLE 0x480     /* u8: who they are */
+#define NPC_ROLE_PEDDLER 4 /* the Felyne Granny is 5 */
+#define PEDDLER_STOCKS 5
 
 /* The game's menu sounds (rf_play_sound). */
 #define SOUND_MOVE 9          /* a list's cursor */
