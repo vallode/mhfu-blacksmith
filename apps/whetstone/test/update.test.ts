@@ -9,6 +9,7 @@ import {
   discUsable,
   outputName,
   releasesSince,
+  updatesOwnFile,
 } from "../update.js";
 
 type Checked = Extract<Response, { type: "checked" }>;
@@ -218,4 +219,16 @@ test("outputName marks the disc as Whetstone's once, even when updating one", ()
   assert.equal(outputName("MHFU"), "MHFU (Whetstone).iso");
   assert.equal(outputName("MHFU (Whetstone).iso"), "MHFU (Whetstone).iso");
   assert.equal(outputName("MHFU (Whetstone) (Whetstone).iso"), "MHFU (Whetstone).iso");
+});
+
+test("updatesOwnFile takes only a disc Whetstone made that can be updated, never an original", () => {
+  const own = (over: Partial<Checked>) => updatesOwnFile(disc(over), current, releases);
+  assert.equal(updatesOwnFile(null, current, releases), false);
+  assert.equal(own({ patched: true, previous }), true);
+  assert.equal(own({ patched: true, previous: { version: current, settings: "" } }), true);
+  assert.equal(own({}), false, "an original");
+  assert.equal(own({ previous }), false, "not patched");
+  assert.equal(own({ patched: true }), false, "no undo record");
+  assert.equal(own({ patched: true, previous: { version: "2026.12.15", settings: "" } }), false);
+  assert.equal(own({ patched: true, previous, supported: false }), false);
 });

@@ -514,6 +514,9 @@ toolchain and what else was tried.
   patched, the original's size, and the version and settings that made it.
   A DATA.BIN stored plain is too big to hold: the record says where it is
   instead (format 2), and the cipher is put back on as it's read.
+  It starts a whole number of 8 MB steps past the original's end
+  (`UNDO_STEP`), so the files before it can grow without moving it: the site
+  updates a disc in place, and writes only what differs.
   A run over a disc that has one (`openForPatching`) reads it as the
   original (`RestoredSource`), so a newer release updates a Whetstone disc
   without the player's original and makes the same disc, byte for byte;

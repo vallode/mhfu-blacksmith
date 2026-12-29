@@ -6,7 +6,8 @@
  * Runs happen in a worker. The finished ISO is assembled as a Blob from
  * slices of the user's own file plus the changed bytes (and DATA.BIN off its
  * cipher, as Blobs the worker made a chunk at a time), so a whole disc
- * image is never copied into memory.
+ * image is never copied into memory. A disc Whetstone made is updated in the
+ * player's own file instead, where the browser can (in-place.ts).
  */
 import { track, watchErrors, type Props } from "./analytics/client.js";
 import type { DiscOutcome } from "./analytics/events.js";
@@ -28,6 +29,14 @@ import {
   type WhetstoneSettings,
 } from "whetstone/src/settings.js";
 import { WHETSTONE_VERSION, formatWhetstoneVersion } from "whetstone/src/version.js";
+import {
+  UpdateError,
+  askToWrite,
+  canWriteInPlace,
+  updateFailureText,
+  updateInPlace,
+  type DiscHandle,
+} from "./in-place.js";
 import type { Request, Response, Segment } from "./protocol.js";
 import {
   checkedMessage,
@@ -35,6 +44,7 @@ import {
   discOutcome,
   discUsable,
   outputName as discFileName,
+  updatesOwnFile,
 } from "./update.js";
 import {
   EVERYTHING_ON,
@@ -84,6 +94,8 @@ let busy = false;
 let ranWith: { settings: string; iso: File } | null = null;
 
 let iso: File | null = null;
+/** The way to write to `iso`, where the browser gives one. */
+let isoHandle: DiscHandle | null = null;
 /** The last check of the files: null while one is pending or before the first. */
 let disc: Extract<Response, { type: "checked" }> | null = null;
 let checking = false;
@@ -461,7 +473,10 @@ function render(): void {
   $<HTMLSelectElement>("language").value = settings["mods.language"];
   $<HTMLTextAreaElement>("share").value = encodeWhetstoneSettings(settings);
   renderSteps();
-  if (current === "review") renderSummary(preset);
+  if (current === "review") {
+    renderSummary(preset);
+    renderRunButtons();
+  }
   if (current === "run") renderStale();
   save();
 }
@@ -519,6 +534,20 @@ function renderSteps(): void {
   next.classList.toggle("invisible", current === "review" || current === "run");
   const following = STEPS[at + 1];
   next.querySelector("span")!.textContent = following?.id === "review" ? "Review" : "Next";
+}
+
+/** Whether the chosen game is one to update in its own file. */
+function inPlace(): boolean {
+  return isoHandle !== null && updatesOwnFile(disc, WHETSTONE_VERSION, RELEASE_META);
+}
+
+/** The review's buttons: update the player's file or make a copy of it. */
+function renderRunButtons(): void {
+  const own = inPlace();
+  $("review-copy").hidden = own;
+  $("review-update").hidden = !own;
+  $("run-label").textContent = own ? "Update my game" : "Patch my game";
+  $("run-copy").hidden = !own;
 }
 
 /** Flags the last run's results once the settings or disc differ from what made them. */
@@ -603,6 +632,7 @@ function go(id: string): void {
   current = id;
   reached.add(id);
   say($("nav-status"), "");
+  say($("ask-status"), "");
   render();
   $("step-menu").focus({ preventScroll: true });
   const top = document.querySelector(".frame")!.getBoundingClientRect().top;
@@ -676,8 +706,9 @@ function discFacts(): Props {
 
 // ---------------------------------------------------------------- files
 
-function setFile(file: File | null): void {
+function setFile(file: File | null, handle: DiscHandle | null = null): void {
   iso = file;
+  isoHandle = handle;
   $("iso-drop").classList.toggle("chosen", file !== null);
   $("iso-name").textContent = file ? file.name : "Choose your game";
   $("iso-empty").hidden = file !== null;
@@ -705,7 +736,8 @@ function checked(text: string, state?: "ok" | "err" | "busy", notice = false): v
 }
 
 let checkToken = 0;
-async function checkFiles(): Promise<void> {
+/** `counted` is off for a disc the page has just updated: the player didn't choose it. */
+async function checkFiles(counted = true): Promise<void> {
   const token = ++checkToken;
   if (!iso) {
     disc = null;
@@ -735,16 +767,55 @@ async function checkFiles(): Promise<void> {
   if (r.type !== "checked") return;
   disc = r;
   const outcome: DiscOutcome = discOutcome(r, WHETSTONE_VERSION, RELEASE_META);
-  track("disc", {
-    ...discFacts(),
-    detail: outcome,
-    ...(r.undoProblem && { error: r.undoProblem.reason }),
-    ok: discUsable(r, WHETSTONE_VERSION, RELEASE_META),
-    ms,
-  });
+  if (counted) {
+    track("disc", {
+      ...discFacts(),
+      detail: outcome,
+      ...(r.undoProblem && { error: r.undoProblem.reason }),
+      ok: discUsable(r, WHETSTONE_VERSION, RELEASE_META),
+      ms,
+    });
+  }
   const { text, tone, notice } = checkedMessage(r, WHETSTONE_VERSION, RELEASE_META);
   checked(text, tone, notice);
   render();
+}
+
+/** The File System Access API's part of the window and a dropped item, which TypeScript leaves out. */
+interface FilePickers {
+  showOpenFilePicker?(options: object): Promise<DiscHandle[]>;
+}
+interface DroppedItem {
+  getAsFileSystemHandle?(): Promise<(DiscHandle & { kind: string }) | null>;
+}
+
+/** Chooses the game with the browser's own picker, which lets the page write to it if the player agrees. */
+async function pickWritable(): Promise<void> {
+  let handle: DiscHandle | undefined;
+  try {
+    [handle] = await (window as FilePickers).showOpenFilePicker!({
+      id: "whetstone-game",
+      types: [{ description: "Game", accept: { "application/octet-stream": [".iso"] } }],
+    });
+  } catch (error) {
+    // Closed without choosing: the last choice stays.
+    if ((error as Error).name === "AbortError") return;
+    // Switched off, by a policy say: the plain picker from now on.
+    writable = false;
+    $<HTMLInputElement>("iso").click();
+    return;
+  }
+  if (handle) await setHandle(handle, null);
+}
+
+/** Takes a file by its handle, or `fallback`, the file alone, if the handle can't be read. */
+async function setHandle(handle: DiscHandle, fallback: File | null): Promise<void> {
+  try {
+    setFile(await handle.getFile(), handle);
+  } catch {
+    setFile(fallback);
+    if (!fallback) say($("nav-status"), "That file couldn't be opened. Choose it again.", "err");
+  }
 }
 
 /** Drag and drop onto the disc picker, as well as clicking it. */
@@ -753,7 +824,12 @@ function droppable(): void {
   const input = $<HTMLInputElement>("iso");
   // Picking the same file again, say one copied afresh, fires no change unless
   // the last pick is cleared first. Cancelling then keeps the game chosen.
-  input.addEventListener("click", () => (input.value = ""));
+  input.addEventListener("click", (event) => {
+    input.value = "";
+    if (!writable) return;
+    event.preventDefault();
+    void pickWritable();
+  });
   input.addEventListener("change", () => setFile(input.files?.[0] ?? null));
   drop.addEventListener("dragover", (event) => {
     event.preventDefault();
@@ -766,7 +842,15 @@ function droppable(): void {
     event.preventDefault();
     drop.classList.remove("dragging");
     const file = event.dataTransfer?.files[0];
-    if (file) setFile(file);
+    if (!file) return;
+    // Asked for at once: what was dropped is gone after the event.
+    const item = [...event.dataTransfer!.items].find((i) => i.kind === "file") as
+      DroppedItem | undefined;
+    const asked = writable ? item?.getAsFileSystemHandle?.() : undefined;
+    if (!asked) return setFile(file);
+    void asked
+      .catch(() => null)
+      .then((handle) => (handle?.kind === "file" ? setHandle(handle, file) : setFile(file)));
   });
 }
 
@@ -776,9 +860,18 @@ function droppable(): void {
  * For testing in game, from the address: `?poogie-test` makes a happy Poogie
  * always give the rarest reward, `?perks-board` opens the Guild perks' design
  * board at the Guild Hall Felyne, and `?pact-test` starts the Hunter's Pact's
- * milestones and Guild Points high. None is for play.
+ * milestones and Guild Points high. None is for play. `?in-place-test`
+ * updates the player's own file on Android too, where stopping halfway could
+ * ruin it.
  */
 const params = new URLSearchParams(location.search);
+/** Whether games are chosen in a way that lets the page write to them. */
+let writable = canWriteInPlace({
+  picker: "showOpenFilePicker" in window,
+  userAgent: navigator.userAgent,
+  maxTouchPoints: navigator.maxTouchPoints,
+  testing: params.has("in-place-test"),
+});
 // Patching took an invite code until December 2026: an old link's leaves the
 // address bar, so it isn't shared again.
 if (params.has("invite")) {
@@ -819,7 +912,70 @@ function showProgress(done: number): void {
   $("run-percent").textContent = `${percent}%`;
 }
 
-async function run(): Promise<void> {
+/** The review's main button: updates the player's own file if it can, once they allow it. */
+async function patch(): Promise<void> {
+  if (busy) return;
+  const handle = isoHandle;
+  if (!handle || !inPlace()) return run();
+  busy = true;
+  $<HTMLButtonElement>("run").disabled = true;
+  try {
+    await askToWrite(handle);
+  } catch {
+    return say(
+      $("ask-status"),
+      "Your browser didn't let this page change your game. Try again and allow it, or make a new copy instead.",
+      "err",
+    );
+  } finally {
+    busy = false;
+    $<HTMLButtonElement>("run").disabled = false;
+  }
+  // Another game may have been chosen while the browser asked.
+  if (isoHandle !== handle || !inPlace()) return;
+  await run(handle);
+}
+
+/**
+ * Puts the finished disc in the player's file. Returns null once it's there,
+ * or why it isn't, for the download to do instead. Throws if there can't be
+ * a download either, as it would be made from the same file.
+ */
+async function saveInPlace(
+  handle: DiscHandle,
+  file: File,
+  segments: Segment[],
+  facts: Props,
+): Promise<string | null> {
+  $("run-progress").hidden = true;
+  say($("run-status"), "Saving the update to your game… keep this page open.", "busy");
+  try {
+    const { bytes } = await updateInPlace(handle, file, segments);
+    $("log").textContent += `Updated ${file.name}: ${(bytes / 1e6).toFixed(1)} MB written.\n`;
+    return null;
+  } catch (error) {
+    if (!(error instanceof UpdateError)) throw error;
+    track("update_error", { ...facts, detail: error.reason, error: error.detail });
+    $("log").textContent += `Not updated in place: ${error.detail}\n`;
+    const text = updateFailureText(error.reason, Math.ceil(file.size / 1024 / 1024));
+    if (error.reason === "changed") throw new Error(text, { cause: error.detail });
+    return text;
+  }
+}
+
+/** After an update in place, the game chosen is the file as it is now: the old one can't be read. */
+async function takeUpdated(handle: DiscHandle): Promise<void> {
+  const file = await handle.getFile().catch(() => null);
+  // Another game was chosen meanwhile: that one stays.
+  if (isoHandle !== handle) return;
+  if (!file) return setFile(null);
+  iso = file;
+  if (ranWith) ranWith.iso = iso;
+  void checkFiles(false);
+}
+
+/** Makes the disc: in the player's own file if `handle` is given, else as a download. */
+async function run(handle: DiscHandle | null = null): Promise<void> {
   if (busy) return;
   const reason = blocker("game");
   if (reason || !iso) return say($("nav-status"), reason ?? "Choose your game first.", "err");
@@ -828,6 +984,7 @@ async function run(): Promise<void> {
   busy = true;
   ranOnce = true;
   $<HTMLButtonElement>("run").disabled = true;
+  $<HTMLButtonElement>("run-copy").disabled = true;
   for (const url of urls.splice(0)) URL.revokeObjectURL(url);
   $("downloads").replaceChildren();
   $("play-online").hidden = true;
@@ -835,7 +992,8 @@ async function run(): Promise<void> {
   $<HTMLDetailsElement>("log-wrap").open = false;
   $("report-wrap").hidden = true;
   go("run");
-  say($("run-status"), "Patching your game… this takes a moment.", "busy");
+  const doing = handle ? "Updating" : "Patching";
+  say($("run-status"), `${doing} your game… this takes a moment.`, "busy");
   showProgress(0);
   $("run-progress").hidden = false;
   onProgress = showProgress;
@@ -847,7 +1005,7 @@ async function run(): Promise<void> {
   const facts = discFacts();
   const started = performance.now();
   const ms = () => Math.round(performance.now() - started);
-  track("run_start", facts);
+  track("run_start", { ...facts, ...(handle && { detail: "in-place" }) });
   try {
     const r = await ask({ type: "run", iso: file, settings, options: testing, progress: true });
     if (r.type === "error") throw new Error(r.message, { cause: r.detail });
@@ -856,7 +1014,11 @@ async function run(): Promise<void> {
     $("report").textContent = r.report;
     $("report-wrap").hidden = false;
     const links: HTMLElement[] = [];
-    if (r.segments) {
+    const patchMs = ms();
+    const failure =
+      handle && r.segments ? await saveInPlace(handle, file, r.segments, facts) : null;
+    const updated = handle !== null && r.segments !== null && failure === null;
+    if (r.segments && !updated) {
       const parts = r.segments.map((s: Segment) =>
         "data" in s ? s.data : "blob" in s ? s.blob : file.slice(s.start, s.end),
       );
@@ -875,8 +1037,16 @@ async function run(): Promise<void> {
     logLink.addEventListener("click", () => track("download", { ...facts, detail: "log" }));
     links.push(logLink);
     $("downloads").replaceChildren(...links);
-    say($("run-status"), "Done! Download your game, and good hunting.", "ok");
-    track("run_done", { ...facts, ms: ms(), ok: r.segments !== null });
+    if (failure) say($("run-status"), failure, "err");
+    else if (updated) say($("run-status"), "Done! Your game is updated. Good hunting.", "ok");
+    else say($("run-status"), "Done! Download your game, and good hunting.", "ok");
+    track("run_done", {
+      ...facts,
+      ms: patchMs,
+      ok: r.segments !== null,
+      ...(updated && { detail: "in-place" }),
+    });
+    if (updated) await takeUpdated(handle!);
     if (r.segments) showPlayOnline();
   } catch (error) {
     const { message, cause } = error as Error;
@@ -897,6 +1067,7 @@ async function run(): Promise<void> {
     $("run-progress").hidden = true;
     busy = false;
     $<HTMLButtonElement>("run").disabled = false;
+    $<HTMLButtonElement>("run-copy").disabled = false;
     renderSteps();
     renderStale();
   }
@@ -996,7 +1167,8 @@ function init(): void {
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   });
 
-  $("run").addEventListener("click", () => void run());
+  $("run").addEventListener("click", () => void patch());
+  $("run-copy").addEventListener("click", () => void run());
   // For old-browser.js, which runs next.
   document.documentElement.dataset.started = "true";
 }

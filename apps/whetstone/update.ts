@@ -143,6 +143,18 @@ export function discUsable(r: Checked, current: string, releases: readonly Relea
 }
 
 /**
+ * Whether the player's own file may be updated: only a disc Whetstone made
+ * that can be updated. An original is never written to.
+ */
+export function updatesOwnFile(
+  r: Checked | null,
+  current: string,
+  releases: readonly ReleaseMeta[],
+): boolean {
+  return !!r && r.patched && r.previous !== null && discUsable(r, current, releases);
+}
+
+/**
  * The downloaded disc's name: the chosen file's, marked as Whetstone's once,
  * even when the file is an earlier Whetstone disc being updated.
  */

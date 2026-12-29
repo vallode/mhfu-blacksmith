@@ -392,9 +392,10 @@ export class PatchableImage {
    * Writes a file at `path`: replaces it if it's there, otherwise appends
    * its data to the end of the image and adds a record for it to its
    * directory, which must have room in the sectors it already has. Records
-   * stay sorted by name, as ISO 9660 wants.
+   * stay sorted by name, as ISO 9660 wants. A new file's data goes no
+   * earlier than `from`, a byte offset; what that leaves empty is zeros.
    */
-  writeFile(path: string, data: Buffer): ReplaceResult {
+  writeFile(path: string, data: Buffer, from = 0): ReplaceResult {
     const slash = path.lastIndexOf("/");
     const dirPath = slash <= 0 ? "/" : path.slice(0, slash);
     const name = path.slice(slash + 1).toUpperCase();
@@ -428,7 +429,7 @@ export class PatchableImage {
 
     // The data goes at the end of the image; nothing is written until the
     // directory is known to have room for its record.
-    const end = Math.ceil(this.file.totalBytes / SECTOR_SIZE) * SECTOR_SIZE;
+    const end = Math.ceil(Math.max(this.file.totalBytes, from) / SECTOR_SIZE) * SECTOR_SIZE;
     // An empty file has no sectors, so the image doesn't grow: sector 0 keeps
     // its record inside the image (repointEmptyFilesOutside).
     const lba = data.length === 0 ? 0 : end / SECTOR_SIZE;
