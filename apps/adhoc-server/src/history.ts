@@ -7,7 +7,7 @@
  * trims the file again without blocking the relay: the reads and writes are
  * asynchronous, each line is judged by its leading "at" alone, and the
  * minutes recorded meanwhile wait and are appended once the new file is in
- * place. A minute's line is about 250 bytes, so 30 days is some 11 MB.
+ * place. A minute's line is about 280 bytes, so 30 days is some 12 MB.
  *
  * In production the file is $STATE_DIRECTORY/history.jsonl: systemd makes
  * /var/lib/adhoc-server for the unit's StateDirectory= and says so in that
@@ -43,6 +43,8 @@ const OPTIONAL = [
   "ownHunters",
   "ownVillage",
   "ownHalls",
+  "ping",
+  "pinged",
 ] as const satisfies readonly (keyof Sample)[];
 
 export interface HistoryFile {
@@ -81,8 +83,8 @@ export function parseLine(line: string): Sample | undefined {
   }
 }
 
-/** A sample read from anywhere; `now`: with what only a one-second sample has. */
-export function parseSample(value: unknown, now = false): Sample | undefined {
+/** A sample read from anywhere. */
+export function parseSample(value: unknown): Sample | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const record = value as Record<string, unknown>;
   const sample = {} as Sample;
@@ -95,14 +97,14 @@ export function parseSample(value: unknown, now = false): Sample | undefined {
     const n = record[field];
     sample[field] = typeof n === "number" && Number.isFinite(n) ? n : 0;
   }
-  for (const field of now ? ([...OPTIONAL, "ping", "pinged"] as const) : OPTIONAL) {
+  for (const field of OPTIONAL) {
     const n = record[field];
     if (typeof n === "number" && Number.isFinite(n)) sample[field] = n;
   }
   return sample;
 }
 
-/** A sample as a line, its rates rounded: whole bytes and messages, CPU to 0.01%, the mean and p99 lag to 0.01 ms. */
+/** A sample as a line, its rates rounded: whole bytes and messages, CPU to 0.01%, the mean and p99 lag and the ping to 0.01 ms. */
 export function formatLine(sample: Sample): string {
   const out: Record<string, number> = {};
   for (const field of [...FIELDS, ...LATER]) {

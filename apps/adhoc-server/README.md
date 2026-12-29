@@ -314,8 +314,7 @@ can stand in for them. On top:
   waited to be read: at worst, all but 1% of the time, and on average, with a line at 100 ms, about where players may notice), and logins, logouts and caught errors, charted over the
   last 10 minutes, 24 hours or 30 days, with every group and every player
   (PPSSPP nickname, their hunter's name in brackets if it differs, MAC, place,
-  time online, traffic). Beside the charts is the players' average ping, now and
-  over the last 10 minutes, neither charted nor saved: each player's round trip as the
+  time online, traffic). Beside the charts is the players' average ping: each player's round trip as the
   kernel measures it, the lowest of the last few minutes (`ss`, as for `/ping`; Linux only), read once a
   minute, dashboard open or not, as starting `ss` holds the server up for some 4 ms. There too is how many different
   players there were today, in 7 days and in 30 (`src/unique.ts`): by MAC, over whole UTC days, from [the records](#the-records), so
@@ -329,11 +328,13 @@ can stand in for them. On top:
   off, or the port is blocked) and **Quiet** (nothing heard for 30 s). The arrow
   at the end of a player's row opens the rest: their names and MAC whole, their logins in the last hour (from 3 the
   arrow is yellow: a connection that keeps dropping), their PPSSPP port offset, and whether they're linked.
-  With [linked servers](#linked-servers) it has each one's figures as well as everyone's.
+  With [linked servers](#linked-servers) it has each one's figures as well as everyone's, under its local time.
+  Under most figures is a small line of the last 24 hours, by the half hour, on one scale across the row; pointing at it gives the
+  values, and the 10-minute average where there is one. **More figures** adds the rows seldom needed (players in 7 days, connections, memory, the other delays, datagrams).
   `src/monitor.ts` samples the server each second and folds the samples into
   minutes and hours; `src/history.ts` appends each minute to `history.jsonl`
   and reads the last 30 days back on start, so the history outlives restarts
-  and deploys (about 11 MB a month). On the server the file is in
+  and deploys (about 12 MB a month). On the server the file is in
   `/var/lib/adhoc-server`, the unit's `StateDirectory`; elsewhere
   `HISTORY_FILE` names it, and without it nothing is saved. `src/dashboard.ts`
   is the page, fed by `GET /events` (server-sent events; the history goes in
@@ -463,13 +464,13 @@ The server can run as several, each near its own players, that share one world
 hunt together, and two on the same one play over that one alone, however far off
 the rest of their party is. Off unless `PEER_SECRET` is set.
 
-| Setting        | What                                                                                                                          |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `SERVER_ID`    | this server's number; 0, the default, is the home                                                                             |
-| `PEER_SECRET`  | the key they share, the same on all of them: long and random                                                                  |
-| `PEERS`        | where the servers with lower numbers are: `0=adhoc.example.com,1=sg.example.com:27315`                                        |
-| `PEER_PORT`    | where those with higher numbers connect (default 27315); open it to the other servers only                                    |
-| `SERVER_NAMES` | what the dashboard and the alerts call them, short then long: `0=EU Germany,1=SG Singapore,2=US United States` is the default |
+| Setting        | What                                                                                                                                                                                                                          |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SERVER_ID`    | this server's number; 0, the default, is the home                                                                                                                                                                             |
+| `PEER_SECRET`  | the key they share, the same on all of them: long and random                                                                                                                                                                  |
+| `PEERS`        | where the servers with lower numbers are: `0=adhoc.example.com,1=sg.example.com:27315`                                                                                                                                        |
+| `PEER_PORT`    | where those with higher numbers connect (default 27315); open it to the other servers only                                                                                                                                    |
+| `SERVER_NAMES` | what the dashboard and the alerts call them, short then long, then `@` and the time zone for its local time: `0=EU Germany @Europe/Berlin,1=SG Singapore @Asia/Singapore,2=US United States @America/New_York` is the default |
 
 Three run: Germany, the home (`eu.adhoc.vallode.com`), Singapore (`sg.adhoc.vallode.com`) and
 Miami, for the Americas (`us.adhoc.vallode.com`).

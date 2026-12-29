@@ -51,6 +51,16 @@ test("SERVER_NAMES: a short name, and a whole one or the same", () => {
     ].reduce((m, [k, v]) => m.set(k as number, v as never), new Map()),
   );
   assert.throws(() => parseServerNames("EU"), /SERVER_NAMES/);
+  assert.deepEqual(
+    [...parseServerNames("0=EU Germany @Europe/Berlin,1=SG @Asia/Singapore").values()],
+    [
+      { short: "EU", name: "Germany", zone: "Europe/Berlin" },
+      { short: "SG", name: "SG", zone: "Asia/Singapore" },
+    ],
+  );
+  assert.throws(() => parseServerNames("0=EU Germany @Mars/Base"), /no time zone "Mars\/Base"/);
+  for (const text of ["0=EU Germany@Europe/Berlin", "0=EU Germany @ Europe/Berlin"])
+    assert.throws(() => parseServerNames(text), /can't read/);
 });
 
 test("a server is fresh, silent, older or down, and has figures only while fresh", () => {
@@ -186,8 +196,8 @@ test("another server's minutes are in a file of its own, and a cold start knows 
   assert.deepEqual(
     lines.map((l) => [JSON.parse(l).at, JSON.parse(l).ownHunters, JSON.parse(l).ping]),
     [
-      [T, 2, undefined],
-      [T + 60_000, 2, undefined],
+      [T, 2, 40],
+      [T + 60_000, 2, 40],
     ],
   );
   writeFileSync(historyFile, "");

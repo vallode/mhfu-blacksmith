@@ -64,19 +64,37 @@ export interface SeenDay {
 export interface ServerName {
   short: string;
   name: string;
+  /** Its IANA time zone, for its local time. */
+  zone?: string;
 }
 
-/** The servers' names (SERVER_NAMES): each its number, a short name, then the whole one if it's longer. */
-export const DEFAULT_SERVER_NAMES = "0=EU Germany,1=SG Singapore,2=US United States";
+/**
+ * The servers' names (SERVER_NAMES): each its number, a short name, the whole one if it's longer,
+ * then @ and its time zone.
+ */
+export const DEFAULT_SERVER_NAMES =
+  "0=EU Germany @Europe/Berlin,1=SG Singapore @Asia/Singapore,2=US United States @America/New_York";
+
+function isZone(zone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** Throws at one it can't read. */
 export function parseServerNames(text: string): Map<number, ServerName> {
   const names = new Map<number, ServerName>();
   for (const part of text.split(",").map((p) => p.trim())) {
     if (!part) continue;
-    const m = /^(\d+)=(\S+)(?:\s+(.+))?$/.exec(part);
-    if (!m) throw new Error(`SERVER_NAMES: can't read "${part}"`);
-    names.set(Number(m[1]), { short: m[2]!, name: m[3] ?? m[2]! });
+    const zone = /\s@(\S+)$/.exec(part)?.[1];
+    const m = /^(\d+)=(\S+)(?:\s+(.+))?$/.exec(part.replace(/\s+@\S+$/, ""));
+    // An @ left over is a zone written otherwise, not a name.
+    if (!m || m[0].includes("@")) throw new Error(`SERVER_NAMES: can't read "${part}"`);
+    if (zone && !isZone(zone)) throw new Error(`SERVER_NAMES: no time zone "${zone}"`);
+    names.set(Number(m[1]), { short: m[2]!, name: m[3] ?? m[2]!, ...(zone ? { zone } : {}) });
   }
   return names;
 }
@@ -240,7 +258,7 @@ export class Servers {
   take(id: number, data: unknown): void {
     if (this.over || typeof data !== "object" || data === null) return;
     const given = data as Partial<Figures>;
-    const sample = parseSample(given.sample, true);
+    const sample = parseSample(given.sample);
     if (!sample) return;
     const other = this.otherAsync(id);
     const { release, startedAt, links, players } = given;
