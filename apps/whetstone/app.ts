@@ -11,7 +11,8 @@
 import { track, watchErrors, type Props } from "./analytics/client.js";
 import type { DiscOutcome } from "./analytics/events.js";
 import { formatOption, type OptionDef } from "whetstone/src/options.js";
-import { LOCALE_INFO, LOCALES, isLocale } from "whetstone/src/locale.js";
+import { offeredLanguages } from "./languages.js";
+import { LOCALE_INFO, isLocale } from "whetstone/src/locale.js";
 import { RELEASE_META } from "whetstone/src/release-meta.js";
 import {
   WHETSTONE_OPTIONS,
@@ -202,6 +203,8 @@ function save(): void {
   }
 }
 
+const languages = offeredLanguages(LANGUAGE_COVERAGE);
+
 /** The settings the player had last time, or on a first visit the first preset's. */
 function restore(): void {
   settings = presetSettings(PRESETS[0]!);
@@ -212,7 +215,7 @@ function restore(): void {
         settings?: Record<string, unknown>;
       };
       const lang = stored.settings?.["mods.language"];
-      if (isLocale(lang)) {
+      if (isLocale(lang) && languages.some((l) => l.code === lang)) {
         settings = applyWhetstoneSettings(settings, { "mods.language": lang });
       }
     } catch {
@@ -904,8 +907,10 @@ async function run(): Promise<void> {
 function buildLanguagePicker(): void {
   const select = $<HTMLSelectElement>("language");
   select.replaceChildren(
-    ...LOCALES.map((code) => el("option", { value: code }, LOCALE_INFO[code].nativeName)),
+    ...languages.map(({ code, label }) => el("option", { value: code }, label)),
   );
+  // Nothing to choose while no language has a line translated.
+  $("language-field").hidden = languages.length < 2;
   select.addEventListener("change", () => {
     if (isLocale(select.value)) update("mods.language", select.value);
   });

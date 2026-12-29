@@ -8,7 +8,7 @@ import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import { findIconCall, findPlateIcon } from "../src/patches/hunter-marks.js";
 import { FILL_SIGNATURE, findTextDraw } from "../src/patches/hud-text.js";
 import { codeSegment } from "../src/patches/mips.js";
-import { HUD, SAVE, NET_EXTERNS_AT, bootBlob, netShareObjects } from "./game.js";
+import { HUD, SAVE, BLOB, NET_EXTERNS_AT, bootBlob, netShareObjects } from "./game.js";
 import { openDisc, realDisc, type Region } from "./real-discs.js";
 import { saved } from "./save-data.js";
 
@@ -268,6 +268,7 @@ function marksBlob({ village = false } = {}) {
   cpu.native.set(SPRITE, () => (caps.push(cpu.reg[10]! >>> 0), 0));
   return {
     cpu,
+    blob: g.blob,
     sent,
     inbox,
     order,
@@ -432,6 +433,76 @@ function asked(packet: Buffer): number[][] {
   assert.equal(packet.length, 8 + 4 + count * 6);
   return Array.from({ length: count }, (_, k) => [...packet.subarray(12 + k * 6, 18 + k * 6)]);
 }
+
+/** Checks a village MARKS_ASK packet: header, count, exact length, and every MAC in order. */
+function expectAsk(packet: Buffer, macs: number[][]) {
+  assert.equal(packet.length, 8 + 4 + macs.length * 6);
+  assert.equal(packet.readUInt32LE(0), LNK1, "link magic");
+  assert.equal(packet[4], 11, "MARKS_ASK");
+  assert.deepEqual([...packet.subarray(5, 8)], [0, 0, 0], "header pad");
+  assert.equal(packet[8], macs.length, "count");
+  assert.deepEqual([...packet.subarray(9, 12)], [0, 0, 0], "count pad");
+  assert.deepEqual(asked(packet), macs, "every MAC");
+}
+
+/**
+ * Answers every MAC just asked for and checks each gets its mark. The answer
+ * matches against `asked[]` in .bss (immediately adjacent to `to_beacon.out`),
+ * so this catches any overflow past `out` into adjacent .bss globals.
+ */
+function expectAllMarks(b: ReturnType<typeof marksBlob>, macs: number[][]) {
+  const entries = macs.map((mac): [number[], number] => [mac, 1]);
+  b.inbox.push(marksAnswer(entries));
+  b.frames(1);
+  for (const mac of macs) {
+    assert.ok(b.ghostTag(mac), `a mark for ${mac.join(":")}`);
+  }
+  assert.equal(b.sent.length, 1, "no extra ask");
+}
+
+for (const n of [6, 8, 16]) {
+  test(`in the village, a MARKS_ASK for ${n} tags is intact and does not corrupt adjacent .bss`, () => {
+    const b = marksBlob({ village: true });
+    const guardAt = BLOB + b.blob.image.length;
+    const sentinel = Buffer.alloc(64, 0xaa);
+    b.cpu.write(guardAt, sentinel);
+    b.frames(1); // socket opens; ask_village runs 40 frames after the first tag
+    const macs = Array.from({ length: n }, (_, k) => [0, 2, 7, 7, 7, k]);
+    for (const mac of macs) b.ghostTag(mac);
+    b.frames(40);
+    assert.equal(b.sent.length, 1);
+    expectAsk(b.sent[0]!, macs);
+    expectAllMarks(b, macs);
+    assert.deepEqual(b.cpu.bytes(guardAt, sentinel.length), sentinel, "no write past blob .bss");
+    assert.deepEqual(b.sockets(), { opened: 1, deleted: 0 }, "shared net .bss intact");
+  });
+}
+
+test("in the village, ask_village with no tags sends nothing, then asks for a new tag", () => {
+  const b = marksBlob({ village: true });
+  b.frames(1);
+  b.frames(90); // frames - asked_at reaches ASK_EVERY: ask_village runs with n = 0
+  assert.deepEqual(b.sent, [], "no empty ask");
+  b.ghostTag(THEIR_MAC);
+  b.frames(40);
+  assert.equal(b.sent.length, 1);
+  expectAsk(b.sent[0]!, [THEIR_MAC]);
+});
+
+test("in the village, more than MARKS_MAX tags are capped at 16, with the packet and answers intact", () => {
+  const b = marksBlob({ village: true });
+  b.frames(1);
+  const macs = Array.from({ length: 20 }, (_, k) => [0, 2, 7, 7, 7, k]);
+  for (const mac of macs) b.ghostTag(mac);
+  b.frames(40);
+  assert.equal(b.sent.length, 1);
+  const first = macs.slice(0, 16);
+  expectAsk(b.sent[0]!, first);
+  expectAllMarks(b, first);
+  for (const mac of macs.slice(16)) {
+    assert.equal(b.ghostTag(mac), undefined, "capped tag not asked");
+  }
+});
 
 test("the last mark with an icon (Team, 3) is drawn; a newer one keeps the weapon icon", () => {
   const b = marksBlob();

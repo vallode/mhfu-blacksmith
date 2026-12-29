@@ -235,7 +235,7 @@ const OPTIONS = [
     key: "mods.language",
     section: "Language",
     label: "In-game language",
-    help: "The language baked into Whetstone's menus, windows and custom quests on the patched disc. Untranslated strings fall back to English. On an EU disc, choosing Spanish also reads the game's own Spanish monster names and Bestiary notes.",
+    help: "The language baked into Whetstone's menus, windows and custom quests on the patched disc. Untranslated strings fall back to English. On an EU disc, Spanish, French, German and Italian also read the game's own monster names and Bestiary notes in that language.",
     type: {
       kind: "choice",
       choices: LOCALES.map((code) => ({

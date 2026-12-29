@@ -35,7 +35,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { RELEASES } from "whetstone/src/releases.ts";
 import { LOCALES } from "whetstone/src/locale.ts";
-import { loadLocaleBundle } from "whetstone/src/locale-fs.ts";
+import { loadLocaleBundle, localeCoverage } from "whetstone/src/locale-fs.ts";
 import { appBundle, shimmed } from "./bundle.ts";
 import { escape } from "./html.ts";
 import { pactsHtml } from "./pacts.ts";
@@ -58,8 +58,19 @@ function buildId() {
   }
 }
 
+/** Each language's translated share, for the page to offer only those with some. */
+function languageCoverage() {
+  return Object.fromEntries(
+    LOCALES.filter((locale) => locale !== "en").map((locale) => {
+      const { translated, total } = localeCoverage(locale);
+      return [locale, translated / total];
+    }),
+  );
+}
+
 mkdirSync(dist, { recursive: true });
 const id = JSON.stringify(buildId());
+const coverage = JSON.stringify(languageCoverage());
 const shared = {
   outdir: dist,
   minify: true,
@@ -72,13 +83,13 @@ await Promise.all([
     entryPoints: { app: path.join(web, "app.ts") },
     ...appBundle,
     ...shared,
-    define: { ...appBundle.define, BUILD_ID: id },
+    define: { ...appBundle.define, BUILD_ID: id, LANGUAGE_COVERAGE: coverage },
   }),
   build({
     entryPoints: { worker: path.join(web, "worker.ts") },
     ...shimmed,
     ...shared,
-    define: { ...shimmed.define, BUILD_ID: id },
+    define: { ...shimmed.define, BUILD_ID: id, LANGUAGE_COVERAGE: coverage },
   }),
 ]);
 
