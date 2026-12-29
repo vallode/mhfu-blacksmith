@@ -25,11 +25,12 @@ function noise(length: number, seed = 1): Uint8Array<ArrayBuffer> {
   return out;
 }
 
+/** New bytes, as the worker sends them. */
+const fresh = (bytes: Uint8Array<ArrayBuffer>): Segment => ({ blob: new Blob([bytes]) });
+
 /** The image the download would be: what app.ts makes a Blob of. */
 async function downloaded(segments: Segment[], file: Blob): Promise<Buffer> {
-  const parts = segments.map((s) =>
-    "data" in s ? s.data : "blob" in s ? s.blob : file.slice(s.start, s.end),
-  );
+  const parts = segments.map((s) => ("blob" in s ? s.blob : file.slice(s.start, s.end)));
   return Buffer.from(await new Blob(parts as BlobPart[]).arrayBuffer());
 }
 
@@ -103,11 +104,8 @@ async function updated(bytes: Uint8Array<ArrayBuffer>, segments: Segment[]) {
   return { plan, handle };
 }
 
-const spans = (plan: { writes: { position: number; data: Blob | Uint8Array }[] }) =>
-  plan.writes.map(({ position, data }) => [
-    position,
-    data instanceof Blob ? data.size : data.length,
-  ]);
+const spans = (plan: { writes: { position: number; data: Blob }[] }) =>
+  plan.writes.map(({ position, data }) => [position, data.size]);
 
 // ---------------------------------------------------------------- planWrites
 
@@ -115,7 +113,7 @@ test("ranges that stay where they are aren't written, and a disc already up to d
   const bytes = noise(6 * SECTOR);
   const { plan, handle } = await updated(bytes, [
     { start: 0, end: 2 * SECTOR },
-    { data: bytes.slice(2 * SECTOR, 4 * SECTOR) },
+    fresh(bytes.slice(2 * SECTOR, 4 * SECTOR)),
     { start: 4 * SECTOR, end: 6 * SECTOR },
   ]);
   assert.deepEqual(spans(plan), []);
@@ -130,7 +128,7 @@ test("of new bytes, only the sectors that differ are written, neighbours togethe
   for (const sector of [1, 2, 5, 7]) data[sector * SECTOR + 9]! ^= 0xff;
   const { plan } = await updated(bytes, [
     { start: 0, end: SECTOR },
-    { data },
+    fresh(data),
     { start: 9 * SECTOR, end: 10 * SECTOR },
   ]);
   assert.deepEqual(spans(plan), [
@@ -148,7 +146,7 @@ test("a piece across the blocks the file is read in is compared whole", async ()
   for (const at of [0, SECTOR, MB - SECTOR, MB, data.length - 1]) data[at]! ^= 0xff;
   const { plan } = await updated(bytes, [
     { start: 0, end: MB - SECTOR },
-    { data },
+    fresh(data),
     { start: 2 * MB + 3 * SECTOR, end: 3 * MB },
   ]);
   assert.deepEqual(spans(plan), [
@@ -168,7 +166,7 @@ test("the file is read a block at a time, however many pieces are in it", async 
   } as unknown as Blob;
   const segments: Segment[] = [];
   for (let at = 0; at < bytes.length; at += 4 * SECTOR) {
-    segments.push({ data: bytes.slice(at, at + SECTOR) });
+    segments.push(fresh(bytes.slice(at, at + SECTOR)));
     segments.push({ start: at + SECTOR, end: at + 4 * SECTOR });
   }
   assert.deepEqual((await planWrites(segments, counted)).writes, []);
@@ -178,7 +176,7 @@ test("the file is read a block at a time, however many pieces are in it", async 
 test("ranges that move later or earlier, over each other, come from the file as it was", async () => {
   const bytes = noise(8 * SECTOR);
   const { plan } = await updated(bytes, [
-    { data: noise(2 * SECTOR, 7) },
+    fresh(noise(2 * SECTOR, 7)),
     { start: 0, end: 3 * SECTOR }, // later, over what the next range reads
     { start: 2 * SECTOR, end: 3 * SECTOR }, // later
     { start: 7 * SECTOR, end: 8 * SECTOR }, // earlier
@@ -194,10 +192,7 @@ test("ranges that move later or earlier, over each other, come from the file as 
 
 test("a long moved range is read in chunks", async () => {
   const bytes = noise(9 * MB);
-  const { plan } = await updated(bytes, [
-    { data: new Uint8Array(SECTOR) },
-    { start: 0, end: 9 * MB },
-  ]);
+  const { plan } = await updated(bytes, [fresh(new Uint8Array(SECTOR)), { start: 0, end: 9 * MB }]);
   assert.deepEqual(spans(plan), [
     [0, SECTOR],
     [SECTOR, 8 * MB],
@@ -205,21 +200,11 @@ test("a long moved range is read in chunks", async () => {
   ]);
 });
 
-test("a Blob is written whole", async () => {
-  const bytes = noise(4 * SECTOR);
-  const { plan } = await updated(bytes, [
-    { start: 0, end: SECTOR },
-    { blob: new Blob([noise(2 * SECTOR, 3)]) },
-    { start: 3 * SECTOR, end: 4 * SECTOR },
-  ]);
-  assert.deepEqual(spans(plan), [[SECTOR, 2 * SECTOR]]);
-});
-
 test("a disc that grows is written past its end, even with zeros", async () => {
   const bytes = noise(2 * SECTOR + 100);
   const data = new Uint8Array(4 * SECTOR);
   data.set(bytes.subarray(SECTOR, 2 * SECTOR + 100));
-  const { plan, handle } = await updated(bytes, [{ start: 0, end: SECTOR }, { data }]);
+  const { plan, handle } = await updated(bytes, [{ start: 0, end: SECTOR }, fresh(data)]);
   assert.deepEqual(spans(plan), [[2 * SECTOR, 3 * SECTOR]], "from the sector the file ends in");
   assert.ok(!handle.calls.includes("truncate"));
 });
@@ -228,7 +213,7 @@ test("a disc that shrinks is cut, with nothing else to write or something", asyn
   const bytes = noise(4 * SECTOR);
   const cut = await updated(bytes, [{ start: 0, end: 3 * SECTOR }]);
   assert.deepEqual(cut.handle.calls, ["getFile", "create", "getFile", "truncate", "close"]);
-  const both = await updated(bytes, [{ start: 0, end: SECTOR }, { data: noise(100, 5) }]);
+  const both = await updated(bytes, [{ start: 0, end: SECTOR }, fresh(noise(100, 5))]);
   assert.deepEqual(both.handle.calls, [
     "getFile",
     "create",
@@ -245,7 +230,7 @@ test("a disc that shrinks is cut, with nothing else to write or something", asyn
 async function refused(
   reason: UpdateFailure,
   set: (handle: FakeHandle) => void,
-  segments: Segment[] = [{ data: noise(SECTOR, 9) }],
+  segments: Segment[] = [fresh(noise(SECTOR, 9))],
 ): Promise<FakeHandle> {
   const bytes = noise(2 * SECTOR);
   const handle = new FakeHandle(bytes);
@@ -280,7 +265,7 @@ test("a file the browser won't read any more is said to have changed, before it'
     size: 2 * SECTOR,
     slice: () => ({ arrayBuffer: () => Promise.reject(domError("NotReadableError")) }),
   } as unknown as File;
-  for (const segment of [{ data: noise(SECTOR, 9) }, { start: SECTOR, end: 2 * SECTOR }]) {
+  for (const segment of [fresh(noise(SECTOR, 9)), { start: SECTOR, end: 2 * SECTOR }]) {
     await assert.rejects(
       updateInPlace(handle, stale, [segment]),
       (error) => error instanceof UpdateError && error.reason === "changed",
@@ -296,16 +281,25 @@ test("running out of memory while comparing isn't blamed on the file", async () 
     slice: () => ({ arrayBuffer: () => Promise.reject(new RangeError("allocation failed")) }),
   } as unknown as File;
   await assert.rejects(
-    updateInPlace(handle, file, [{ data: noise(SECTOR, 9) }]),
+    updateInPlace(handle, file, [fresh(noise(SECTOR, 9))]),
     (error) => error instanceof UpdateError && error.reason === "failed",
   );
+  assert.deepEqual(handle.calls, []);
+});
+
+test("new bytes the browser lost aren't blamed on the file", async () => {
+  const lost = {
+    size: SECTOR,
+    slice: () => ({ arrayBuffer: () => Promise.reject(domError("NotReadableError")) }),
+  } as unknown as Blob;
+  const handle = await refused("failed", () => {}, [{ blob: lost }]);
   assert.deepEqual(handle.calls, []);
 });
 
 test("a disc that can be updated isn't replaced by one that can't", async () => {
   const handle = new FakeHandle(noise(SECTOR));
   await assert.rejects(
-    updateInPlace(handle, await handle.getFile(), [{ data: noise(SECTOR, 9) }], "No undo record"),
+    updateInPlace(handle, await handle.getFile(), [fresh(noise(SECTOR, 9))], "No undo record"),
     (error) => error instanceof UpdateError && error.reason === "last",
   );
   assert.deepEqual(handle.calls, ["getFile"], "only the test's own");
@@ -338,9 +332,9 @@ test("an abort that fails too doesn't hide why, and neither does something that'
 
 test("an updated file is updated again from the file as it is then", async () => {
   const handle = new FakeHandle(noise(4 * SECTOR));
-  await updateInPlace(handle, await handle.getFile(), [{ data: noise(SECTOR, 2) }]);
+  await updateInPlace(handle, await handle.getFile(), [fresh(noise(SECTOR, 2))]);
   const picked = await handle.getFile();
-  const segments: Segment[] = [{ start: 0, end: SECTOR }, { data: noise(SECTOR, 3) }];
+  const segments: Segment[] = [{ start: 0, end: SECTOR }, fresh(noise(SECTOR, 3))];
   const expected = await downloaded(segments, picked);
   await updateInPlace(handle, picked, segments);
   assert.ok(Buffer.from(handle.bytes).equals(expected));

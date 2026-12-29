@@ -79,7 +79,7 @@ const MOVE_CHUNK = 8 << 20;
 
 export interface PlannedWrite {
   position: number;
-  data: Blob | Uint8Array;
+  data: Blob;
 }
 
 export interface WritePlan {
@@ -93,6 +93,15 @@ export interface WritePlan {
 
 const readBytes = async (blob: Blob) => new Uint8Array(await blob.arrayBuffer());
 
+/** Reads new bytes, which failing says nothing of the player's file. */
+async function newBytes(blob: Blob): Promise<Uint8Array> {
+  try {
+    return await readBytes(blob);
+  } catch (error) {
+    throw new UpdateError("failed", `Couldn't read the new disc: ${String(error)}`);
+  }
+}
+
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
@@ -102,8 +111,7 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
 /**
  * What to write to `file` to make it the image `segments` describes. Ranges
  * already where they belong are left out, and so are new bytes the file
- * already has, a sector at a time. Ranges that move are read here, and Blobs
- * (DATA.BIN put through its cipher) are written whole.
+ * already has, a sector at a time. Ranges that move are read here.
  */
 export async function planWrites(segments: readonly Segment[], file: Blob): Promise<WritePlan> {
   const writes: PlannedWrite[] = [];
@@ -126,27 +134,28 @@ export async function planWrites(segments: readonly Segment[], file: Blob): Prom
 
   let at = 0;
   for (const segment of segments) {
-    if ("data" in segment) {
-      const { data } = segment;
-      // A long piece is compared a block at a time, so it's never held twice.
+    if ("blob" in segment) {
+      const { blob } = segment;
+      // Compared a block at a time, so it's never held whole.
       let from = -1;
-      for (let start = 0; start < data.length; start += READ_BLOCK) {
-        const end = Math.min(start + READ_BLOCK, data.length);
+      for (let start = 0; start < blob.size; start += READ_BLOCK) {
+        const end = Math.min(start + READ_BLOCK, blob.size);
+        const data = await newBytes(blob.slice(start, end));
         const old = await existing(at + start, at + end);
         for (let s = start; s < end; s += SECTOR) {
           const next = Math.min(s + SECTOR, end);
-          const same = sameBytes(data.subarray(s, next), old.subarray(s - start, next - start));
+          const same = sameBytes(
+            data.subarray(s - start, next - start),
+            old.subarray(s - start, next - start),
+          );
           if (same && from >= 0) {
-            writes.push({ position: at + from, data: data.subarray(from, s) });
+            writes.push({ position: at + from, data: blob.slice(from, s) });
             from = -1;
           } else if (!same && from < 0) from = s;
         }
       }
-      if (from >= 0) writes.push({ position: at + from, data: data.subarray(from) });
-      at += data.length;
-    } else if ("blob" in segment) {
-      writes.push({ position: at, data: segment.blob });
-      at += segment.blob.size;
+      if (from >= 0) writes.push({ position: at + from, data: blob.slice(from) });
+      at += blob.size;
     } else {
       const { start, end } = segment;
       if (start !== at) {
@@ -158,10 +167,7 @@ export async function planWrites(segments: readonly Segment[], file: Blob): Prom
       at += end - start;
     }
   }
-  const bytes = writes.reduce(
-    (sum, { data }) => sum + (data instanceof Blob ? data.size : data.length),
-    0,
-  );
+  const bytes = writes.reduce((sum, { data }) => sum + data.size, 0);
   return { writes, size: at, bytes };
 }
 
@@ -208,6 +214,7 @@ export async function updateInPlace(
   try {
     plan = await planWrites(segments, picked);
   } catch (error) {
+    if (error instanceof UpdateError) throw error;
     // The browser refuses to read a file that isn't as it was when chosen.
     // Anything else is it out of memory, say, which a download may not need.
     throw new UpdateError(error instanceof DOMException ? "changed" : "failed", String(error));
@@ -222,7 +229,7 @@ export async function updateInPlace(
       throw new UpdateError("changed", "The file isn't the one that was chosen any more");
     }
     for (const { position, data } of plan.writes) {
-      await writer.write({ type: "write", position, data: data as Blob | BufferSource });
+      await writer.write({ type: "write", position, data });
     }
     if (plan.size < picked.size) await writer.truncate(plan.size);
     await writer.close();

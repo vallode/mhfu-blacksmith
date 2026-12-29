@@ -15,21 +15,19 @@ import { saveFolderMoved } from "whetstone/src/patches/save-folder.js";
 import { openDisc, runWhetstone } from "whetstone/src/run.js";
 import { applyWhetstoneSettings, defaultWhetstoneSettings } from "whetstone/src/settings.js";
 import { BlockCache, PastEndError } from "./block-cache.js";
-import { isDiscFormatError } from "./check-error.js";
+import { UNREADABLE, isDiscFormatError } from "./check-error.js";
+import { clearDiscFiles, openDiscFile, type DiscFile } from "./disc-file.js";
+import { NoRoomError, PieceStore } from "./piece-store.js";
 import { provideFile } from "./shims/fs.js";
-import type { Request, Response } from "./protocol.js";
+import type { Request, Response, Segment } from "./protocol.js";
 import { toSegments } from "./segments.js";
 
 interface WorkerScope {
   onmessage: ((event: MessageEvent<Request>) => void) | null;
-  postMessage(message: Response, transfer?: Transferable[]): void;
+  postMessage(message: Response): void;
 }
 const scope = self as unknown as WorkerScope;
-const post = (message: Response, transfer: Transferable[] = []) =>
-  scope.postMessage(message, transfer);
-
-const UNREADABLE =
-  "Your game couldn't be read, or part of it is missing. Copy it to this device again, then choose it.";
+const post = (message: Response) => scope.postMessage(message);
 
 /** The browser couldn't read the user's file: it moved, or it's online only, say. */
 class FileReadError extends Error {
@@ -217,10 +215,27 @@ async function loadLocale(locale: Locale): Promise<LocaleBundle | undefined> {
   return (await response.json()) as LocaleBundle;
 }
 
+/** Whether the browser has a Blob's bytes: reading one it dropped, for want of room, fails. */
+function kept(blob: Blob): boolean {
+  try {
+    new FileReaderSync().readAsArrayBuffer(blob.slice(0, 1));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The last run's file, if its disc needed one. */
+let discFile: DiscFile | null = null;
+
 async function run(
   request: Extract<Request, { type: "run" }>,
   source: BlobSource,
-): Promise<{ response: Response; transfer: ArrayBuffer[] }> {
+): Promise<Response> {
+  // The page let go of it as it asked for this run.
+  discFile?.release();
+  discFile = null;
+  if (!request.downloading) await clearDiscFiles();
   const settings = applyWhetstoneSettings(defaultWhetstoneSettings(), { ...request.settings });
   await loadAssets();
   const localeBundle = await loadLocale(settings["mods.language"]);
@@ -238,7 +253,7 @@ async function run(
   );
   const { report, noUndo } = result;
   if (!result.segments) {
-    return { response: { type: "done", report, segments: null, noUndo }, transfer: [] };
+    return { type: "done", report, segments: null, noUndo, file: null };
   }
   if (result.segments.some((s) => s.kind === "transformed")) {
     post({ type: "log", line: "Writing DATA.BIN without its cipher..." });
@@ -246,26 +261,44 @@ async function run(
   // What the run left of the bar is DATA.BIN's. Drop the read cache's 32 MB before making segments.
   const before = done;
   source.close();
-  const { segments, transfer } = toSegments(result.segments, source, (part) =>
-    progress(before + (1 - before) * part),
-  );
-  return { response: { type: "done", report, segments, noUndo }, transfer };
+  const store = new PieceStore(kept, async () => (discFile = await openDiscFile()));
+  let segments: Segment[];
+  try {
+    segments = await toSegments(result.segments, source, store, (part) =>
+      progress(before + (1 - before) * part),
+    );
+    // `reading` fails the run for it, even if the shared code got by.
+    if (source.failure) throw source.failure;
+  } catch (error) {
+    await store.discard();
+    discFile = null;
+    throw error;
+  }
+  const file = (discFile as DiscFile | null)?.name ?? null;
+  if (file) {
+    post({
+      type: "log",
+      line: "The browser's memory for downloads is full: used its storage too.",
+    });
+  }
+  return { type: "done", report, segments, noUndo, file };
 }
 
 scope.onmessage = (event) => {
   const request = event.data;
   void (async () => {
     try {
-      const { response, transfer } =
-        request.type === "check"
-          ? { response: await reading(request.iso, check), transfer: [] }
-          : await reading(request.iso, (source) => run(request, source));
-      post(response, transfer);
+      post(
+        await reading(request.iso, (source) =>
+          request.type === "check" ? check(source) : run(request, source),
+        ),
+      );
     } catch (error) {
       post({
         type: "error",
         message: error instanceof Error ? error.message : String(error),
         ...(error instanceof FileReadError && { detail: error.detail }),
+        ...(error instanceof NoRoomError && { why: String(error.cause) }),
       });
     }
   })();

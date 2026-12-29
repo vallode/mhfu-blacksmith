@@ -37,6 +37,8 @@ import {
   updateInPlace,
   type DiscHandle,
 } from "./in-place.js";
+import { UNREADABLE } from "./check-error.js";
+import { clearDiscFiles, holdDiscFile } from "./disc-file.js";
 import type { Request, Response, Segment } from "./protocol.js";
 import {
   checkedMessage,
@@ -102,6 +104,8 @@ let checking = false;
 let checkError: string | null = null;
 
 const urls: string[] = [];
+/** Lets go of the file the download reads from, if it needs one (disc-file.ts). */
+let releaseFile: (() => void) | null = null;
 
 // ---------------------------------------------------------------- the worker
 
@@ -160,7 +164,9 @@ function ask(request: Request): Promise<Response> {
   return next;
 }
 
-window.addEventListener("pagehide", () => {
+window.addEventListener("pagehide", (event) => {
+  // Back can bring the page back as it was, with its downloads.
+  if (event.persisted) return;
   for (const url of urls) URL.revokeObjectURL(url);
   urls.length = 0;
 });
@@ -934,6 +940,46 @@ function showProgress(done: number): void {
   $("run-percent").textContent = `${percent}%`;
 }
 
+const DOWNLOAD_KEY = "whetstone.download";
+/** How long a download may take, to a slow card or paused. The page can't tell when it has finished. */
+const DOWNLOAD_MS = 60 * 60_000;
+
+/** Notes, for this site's other pages too, that a disc is being downloaded. */
+function downloadStarted(): void {
+  try {
+    localStorage.setItem(DOWNLOAD_KEY, String(Date.now()));
+  } catch {
+    // Storage is off, so there's no file to keep either.
+  }
+}
+
+/** How much longer the last download may take, in milliseconds. */
+function downloadingFor(): number {
+  try {
+    const left = Number(localStorage.getItem(DOWNLOAD_KEY)) + DOWNLOAD_MS - Date.now();
+    return Math.min(Math.max(left, 0), DOWNLOAD_MS);
+  } catch {
+    return 0;
+  }
+}
+
+/** Deletes the files of discs from pages since closed, once none can still be downloading. */
+function clearOldFiles(): void {
+  const left = downloadingFor();
+  if (left > 0) setTimeout(clearOldFiles, left);
+  else void clearDiscFiles();
+}
+
+/** Why the start of a Blob can't be read, or null if it can. */
+async function readError(blob: Blob): Promise<string | null> {
+  try {
+    await blob.slice(0, 1).arrayBuffer();
+    return null;
+  } catch (error) {
+    return String(error);
+  }
+}
+
 /** The review's main button: updates the player's own file if it can, once they allow it. */
 async function patch(): Promise<void> {
   if (busy) return;
@@ -1021,6 +1067,8 @@ async function run(handle: DiscHandle | null = null): Promise<void> {
   $<HTMLButtonElement>("run").disabled = true;
   $<HTMLButtonElement>("run-copy").disabled = true;
   for (const url of urls.splice(0)) URL.revokeObjectURL(url);
+  releaseFile?.();
+  releaseFile = null;
   $("downloads").replaceChildren();
   $("play-online").hidden = true;
   $("log").textContent = "";
@@ -1041,9 +1089,20 @@ async function run(handle: DiscHandle | null = null): Promise<void> {
   const started = performance.now();
   const ms = () => Math.round(performance.now() - started);
   track("run_start", { ...facts, ...(handle && { detail: "in-place" }) });
+  let why: string | undefined;
   try {
-    const r = await ask({ type: "run", iso: file, settings, options: testing, progress: true });
-    if (r.type === "error") throw new Error(r.message, { cause: r.detail });
+    const r = await ask({
+      type: "run",
+      iso: file,
+      settings,
+      options: testing,
+      downloading: downloadingFor() > 0,
+      progress: true,
+    });
+    if (r.type === "error") {
+      why = r.why;
+      throw new Error(r.message, { cause: r.detail });
+    }
     if (r.type !== "done")
       throw new Error("Patching stopped before it finished. Please try again.");
     $("report").textContent = r.report;
@@ -1055,12 +1114,29 @@ async function run(handle: DiscHandle | null = null): Promise<void> {
     const updated = handle !== null && r.segments !== null && failure === null;
     if (r.segments && !updated) {
       const parts = r.segments.map((s: Segment) =>
-        "data" in s ? s.data : "blob" in s ? s.blob : file.slice(s.start, s.end),
+        "blob" in s ? s.blob : file.slice(s.start, s.end),
       );
-      const blob = new Blob(parts as BlobPart[], { type: "application/octet-stream" });
+      const blob = new Blob(parts, { type: "application/octet-stream" });
+      // A disc the browser can't read back would only fail as it downloads. The
+      // worker checked each piece; one lost since makes the whole Blob unreadable.
+      const broken = await readError(blob);
+      if (broken) {
+        const gone = await readError(file);
+        if (gone) throw new Error(UNREADABLE, { cause: gone });
+        why = broken;
+        throw new Error(
+          "Your browser couldn't put your patched game together. Reload the page and patch again.",
+        );
+      }
+      if (r.file) releaseFile = await holdDiscFile(r.file);
       const link = download(outputName(file), blob, "Download your game");
       link.prepend(icon({ icon: "max" }));
-      link.addEventListener("click", () => track("download", { ...facts, detail: "iso" }));
+      // Its menu can download it too, which fires no click.
+      link.addEventListener("contextmenu", downloadStarted);
+      link.addEventListener("click", () => {
+        downloadStarted();
+        track("download", { ...facts, detail: "iso" });
+      });
       links.push(link);
     }
     const logLink = download(
@@ -1079,7 +1155,7 @@ async function run(handle: DiscHandle | null = null): Promise<void> {
       ...facts,
       ms: patchMs,
       ok: r.segments !== null,
-      ...(updated && { detail: "in-place" }),
+      ...(updated ? { detail: "in-place" } : r.file && { detail: "overflowed" }),
     });
     if (updated) await takeUpdated(handle!, file, facts);
     if (r.segments) showPlayOnline();
@@ -1087,7 +1163,7 @@ async function run(handle: DiscHandle | null = null): Promise<void> {
     const { message, cause } = error as Error;
     // Only a file that couldn't be read, or isn't as it was when chosen, has a cause.
     const unread = typeof cause === "string";
-    const reason = unread ? cause : message;
+    const reason = unread ? cause : (why ?? message);
     track("run_error", { ...facts, ms: ms(), error: reason });
     $("log").textContent += `\nError: ${reason}\n`;
     $<HTMLDetailsElement>("log-wrap").open = true;
@@ -1101,6 +1177,8 @@ async function run(handle: DiscHandle | null = null): Promise<void> {
   } finally {
     $("run-progress").hidden = true;
     busy = false;
+    // The last run's, if it was kept for its download.
+    clearOldFiles();
     $<HTMLButtonElement>("run").disabled = false;
     $<HTMLButtonElement>("run-copy").disabled = false;
     renderSteps();
@@ -1125,6 +1203,7 @@ function buildLanguagePicker(): void {
 function init(): void {
   watchErrors();
   track("builder");
+  clearOldFiles();
   restore();
   if (!SHOW_OPTIONS) $("share-block").hidden = true;
   buildLanguagePicker();

@@ -9,6 +9,8 @@ export type Request =
       iso: File;
       settings: WhetstoneSettings;
       options: RunOptions;
+      /** Whether an earlier disc may still be downloading, so its file is kept (`disc-file.ts`). */
+      downloading?: boolean;
       /**
        * Whether the page takes `progress` messages. A page left open since before
        * there were any can load this worker, and would take one for the run's answer.
@@ -17,10 +19,10 @@ export type Request =
     };
 
 /**
- * A piece of the finished image: a range of the user's own file, new bytes,
- * or new bytes the worker made a Blob (DATA.BIN taken off its cipher, a chunk at a time).
+ * A piece of the finished image: a range of the user's own file, or new bytes
+ * the worker made a Blob, a chunk at a time.
  */
-export type Segment = { start: number; end: number } | { data: Uint8Array } | { blob: Blob };
+export type Segment = { start: number; end: number } | { blob: Blob };
 
 export type Response =
   | {
@@ -45,7 +47,19 @@ export type Response =
   | { type: "log"; line: string }
   /** How much of the run is done, 0 to 1. Only sent to a page that asks (`Request`). */
   | { type: "progress"; done: number }
-  /** `noUndo` says why the image can't be updated later, if it can't. */
-  | { type: "done"; report: string; segments: Segment[] | null; noUndo: string | null }
-  /** `detail` is the technical reason, where the message leaves it out. */
-  | { type: "error"; message: string; detail?: string };
+  /**
+   * `noUndo` says why the image can't be updated later, if it can't. `file` is the name of the one
+   * some of the disc is in, if the browser's room for Blobs ran out (`disc-file.ts`).
+   */
+  | {
+      type: "done";
+      report: string;
+      segments: Segment[] | null;
+      noUndo: string | null;
+      file: string | null;
+    }
+  /**
+   * `detail` is the technical reason the user's file couldn't be read, and
+   * `why` the one the browser had no room for the disc: the messages leave them out.
+   */
+  | { type: "error"; message: string; detail?: string; why?: string };

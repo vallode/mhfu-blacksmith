@@ -105,6 +105,7 @@ async function harness(
         return new Uint8Array(disc.subarray(start, end)).buffer;
       }
     },
+    Blob,
     DOMException,
     TextDecoder,
     TextEncoder,
@@ -160,7 +161,7 @@ test("the built worker loads and patches a disc without Node", async () => {
   const { response, progress } = await run({ progress: true });
   assert.equal(response.type, "done", response.type === "error" ? response.message : "");
   assert.ok(
-    response.type === "done" && response.segments?.some((segment) => "data" in segment),
+    response.type === "done" && response.segments?.some((segment) => "blob" in segment),
     "the disc wasn't changed",
   );
   assert.equal(progress.at(-1), 1, "the bar ends full");
@@ -303,10 +304,11 @@ test("a Whetstone game the browser stops reading partway couldn't be read, not d
   }));
   assert.ok(made.type === "done" && made.segments);
   const patched = Buffer.concat(
-    made.segments.map((s) => {
-      assert.ok(!("blob" in s));
-      return "data" in s ? s.data : disc.subarray(s.start, s.end);
-    }),
+    await Promise.all(
+      made.segments.map(async (s) =>
+        "blob" in s ? new Uint8Array(await s.blob.arrayBuffer()) : disc.subarray(s.start, s.end),
+      ),
+    ),
   );
   const check = (readable: number) => answer(patched, (iso) => ({ type: "check", iso }), readable);
   const whole = await check(patched.length);
