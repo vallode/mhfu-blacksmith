@@ -39,7 +39,8 @@
  * Sort, which asks as SELECT did, then Weapons, Armor and Favorites,
  * which show only those pieces, in box order. The game's cursor stays a box
  * slot, the one under the blob's own cursor in the filtered list, which the
- * d-pad (and L and R, a page) moves in place of the game's. The grid draws a
+ * d-pad (and L and R, a page: in Change Equipment only with triangle, as alone
+ * they turn the cards') moves in place of the game's. The grid draws a
  * filtered page from the box itself: for the draw, the page's slots hold the
  * filtered pieces and what's equipped and the cursor are moved with them, and
  * then all of it is put back, so the game's own cell colours, cursor and
@@ -96,6 +97,7 @@ __attribute__((weak)) int rf_quick_equip_loading(const u8 *menu);
 
 static u8 *save;
 static u8 held;        /* △ is down, and nothing that turns a page has been */
+static u32 buttons_held;
 static u8 tapped;      /* counts down from a tap, for the grid's next draw */
 static u32 sorted_favorites; /* how many the sort's buffer starts with */
 
@@ -305,10 +307,10 @@ static u32 columns(const char *text) {
 #define FILTER_X 248
 #define FILTER_Y 234
 
-static void show_hint(u32 site) {
+static void show_hint(u32 site, int filters) {
   u8 *hud = *rf_grid_hud, *printer = *rf_printer;
   if (!hud || !printer) return;
-  const int filtered = (site == SITE_CHANGE || site == SITE_SELL) && filter != ALL;
+  const int filtered = filters && filter != ALL;
   char *p = hint_text;
   if (site == SITE_SELL && refused) {
     copy(p, "~C05Favorites aren't\nfor sale.~C00");
@@ -402,21 +404,29 @@ static u32 choose(u8 *menu, u32 b) {
   return 0;
 }
 
-/* A frame of the filtered list: the d-pad and L and R move `view`; the game's cursor follows. */
-static u32 steer(u8 *menu, u32 b) {
+/*
+ * A frame of the filtered list: the d-pad and L and R (in Change Equipment
+ * with triangle: alone they're left to the game, which turns the cards') move
+ * `view`; the game's cursor follows.
+ */
+static u32 steer(u8 *menu, u32 b, u32 site) {
   const u32 n = list(filter);
   if (!n) {
     filter = ALL;
     return b;
   }
   if (view >= n) view = (u16)(n - 1);
-  const u32 to = rf_grid_step(view, n - 1, b);
+  const u32 sides = RF_BUTTON_L | RF_BUTTON_R;
+  const u32 turn = site == SITE_CHANGE ? rf_change_grid_turn(b, buttons_held) : b & sides;
+  const u32 to = rf_grid_step(view, n - 1, (b & ~sides) | turn);
   if (to != view) {
     view = (u16)to;
     sound(b & DIRECTIONS ? SOUND_MOVED : SOUND_PAGE);
   }
   *(u16 *)(menu + BOX_MENU_PIECE) = listed[view];
-  return b & ~(u32)(DIRECTIONS | RF_BUTTON_L | RF_BUTTON_R);
+  b &= ~((u32)DIRECTIONS | turn);
+  /* Triangle pressed after L or R turned the page here: the game would turn its own. */
+  return turn ? b & ~(u32)(RF_BUTTON_TRIANGLE | RF_BUTTON_L | RF_BUTTON_R) : b;
 }
 
 /* Change Equipment's or Sell's frame, with the game's run. */
@@ -433,7 +443,7 @@ static void run(struct rf_menu *call, u32 site) {
       sound(SOUND_CHOSEN);
       b &= ~(u32)RF_BUTTON_SELECT;
     }
-    if (filter != ALL) b = steer(menu, b);
+    if (filter != ALL) b = steer(menu, b, site);
     const u32 slot = *(const u16 *)(menu + BOX_MENU_PIECE);
     if (site == SITE_SELL && b & rf_confirm_button() && slot < EQUIPMENT_SLOTS && is_favorite(slot) &&
         *box_slot(slot)) {
@@ -446,25 +456,31 @@ static void run(struct rf_menu *call, u32 site) {
     /* Quick equipment change moves the cursor while a piece loads: through the filter's pieces. */
     if (site == SITE_CHANGE && filter != ALL && rf_quick_equip_loading &&
         rf_quick_equip_loading(menu))
-      b = steer(menu, b);
+      b = steer(menu, b, site);
   }
   call->result = (s32)rf_forward(call, call->args[0], b, call->args[2], call->args[3]);
   call->handled = 1;
 }
 
-static u8 shown_page[BOX_GRID_CELLS * EQUIPMENT_BYTES];
-
-/* The grid's draw of the filtered page `view` is on; `cells` says what's where. */
-static s32 filtered_grid(const u32 *a, u32 n) {
+/*
+ * The grid's draw of the page of `slots` (`n` of them) that `at` is on, with `worn` marked as
+ * what's equipped; `cells` says what's where.
+ */
+static s32 filtered_grid(const u32 *a, const u16 *slots, u32 n, u32 at, const u16 *worn) {
   u8 *menu = (u8 *)a[0];
-  const u32 first = view / BOX_GRID_CELLS * BOX_GRID_CELLS;
+  const u32 first = at / BOX_GRID_CELLS * BOX_GRID_CELLS;
   u8 *page = box_slot(first);
+  for (u32 j = 0; j < BOX_GRID_CELLS * EQUIPMENT_BYTES; j++) rf_box_page[j] = page[j];
   for (u32 k = 0; k < BOX_GRID_CELLS; k++) {
-    u8 *to = shown_page + k * EQUIPMENT_BYTES;
+    u8 *to = page + k * EQUIPMENT_BYTES;
     if (first + k < n) {
-      const u8 *from = box_slot(listed[first + k]);
+      /* A slot of this page may be written over by now: it's in the kept copy. */
+      const u32 slot = slots[first + k];
+      const u8 *from = slot >= first && slot < first + BOX_GRID_CELLS
+                           ? rf_box_page + (slot - first) * EQUIPMENT_BYTES
+                           : box_slot(slot);
       for (u32 j = 0; j < EQUIPMENT_BYTES; j++) to[j] = from[j];
-      cells[k] = (s16)listed[first + k];
+      cells[k] = (s16)slots[first + k];
     } else {
       for (u32 j = 0; j < EQUIPMENT_BYTES; j++) to[j] = 0;
       cells[k] = -1;
@@ -472,22 +488,19 @@ static s32 filtered_grid(const u32 *a, u32 n) {
   }
   u16 *equipped = (u16 *)(save + SAVE_EQUIPPED);
   u16 kept_equipped[EQUIPPED_PIECES];
+  for (u32 j = 0; j < EQUIPPED_PIECES; j++) kept_equipped[j] = equipped[j];
   for (u32 j = 0; j < EQUIPPED_PIECES; j++) {
-    kept_equipped[j] = equipped[j];
+    const u32 slot = worn ? worn[j] : kept_equipped[j];
     u16 moved = NONE;
     for (u32 k = 0; k < BOX_GRID_CELLS; k++) {
-      if (cells[k] >= 0 && (u32)cells[k] == equipped[j]) moved = (u16)(first + k);
+      if (cells[k] >= 0 && (u32)cells[k] == slot) moved = (u16)(first + k);
     }
     equipped[j] = moved;
   }
-  for (u32 j = 0; j < BOX_GRID_CELLS * EQUIPMENT_BYTES; j++) {
-    rf_box_page[j] = page[j];
-    page[j] = shown_page[j];
-  }
   const u16 kept_cursor = *(u16 *)(menu + BOX_MENU_PIECE);
-  *(u16 *)(menu + BOX_MENU_PIECE) = view;
+  *(u16 *)(menu + BOX_MENU_PIECE) = (u16)at;
   filtered_pages = (n + BOX_GRID_CELLS - 1) / BOX_GRID_CELLS;
-  const s32 result = (s32)rf_call8(rf_grid, a[0], view, a[2], a[3], 0, 0, 0, 0);
+  const s32 result = (s32)rf_call8(rf_grid, a[0], at, a[2], a[3], 0, 0, 0, 0);
   filtered_pages = 0;
   *(u16 *)(menu + BOX_MENU_PIECE) = kept_cursor;
   for (u32 j = 0; j < BOX_GRID_CELLS * EQUIPMENT_BYTES; j++) page[j] = rf_box_page[j];
@@ -502,7 +515,9 @@ static void grid(struct rf_menu *call) {
   const u32 *a = call->args;
   const u32 flags = a[2];
   const u32 site = call->site - (u32)rf_favorites_site;
-  const int filters = (site == SITE_CHANGE || site == SITE_SELL) && flags & BOX_GRID_EQUIPMENT;
+  /* Another feature's pieces, on Change Equipment's screen: its own filter stays out of it. */
+  const struct rf_box_view *own = site == SITE_CHANGE && flags & BOX_GRID_EQUIPMENT ? rf_box_view : 0;
+  const int filters = !own && (site == SITE_CHANGE || site == SITE_SELL) && flags & BOX_GRID_EQUIPMENT;
   if (filters) at_screen(site);
   u32 n = 0;
   if (filters && filter != ALL && !(flags & BOX_GRID_SORTED)) {
@@ -510,10 +525,12 @@ static void grid(struct rf_menu *call) {
     if (!n) filter = ALL;
     else if (view >= n) view = (u16)(n - 1);
   }
+  if (own) n = own->count;
   /* The smithy's Improve may have been drawn already, with its pips (improve-pips.c). */
   if (!call->handled) {
-    call->result = n ? filtered_grid(a, n)
-                     : (s32)rf_call8(rf_grid, a[0], a[1], a[2], a[3], 0, 0, 0, 0);
+    call->result = own ? filtered_grid(a, own->listed, n, own->at, own->worn)
+                   : n ? filtered_grid(a, listed, n, view, 0)
+                       : (s32)rf_call8(rf_grid, a[0], a[1], a[2], a[3], 0, 0, 0, 0);
     call->handled = 1;
   }
   if (!(flags & BOX_GRID_EQUIPMENT)) return;
@@ -525,10 +542,10 @@ static void grid(struct rf_menu *call) {
   }
   const u8 *menu = (const u8 *)a[0];
   if (site <= SITE_SELL && !(flags & (BOX_GRID_SORTED | BEHIND)) && picking(menu, site)) {
-    if (tapped && !choosing) toggle((u32)cursor);
+    if (tapped && !(filters && choosing) && !(own && own->busy)) toggle((u32)cursor);
     tapped = 0;
     marks(flags, a[3]);
-    show_hint(site);
+    show_hint(site, filters);
     if (filters && choosing) draw_choices(a[3]);
     return;
   }
@@ -608,6 +625,7 @@ static void menu(u8 *arg) {
 
 static void pad(u8 *ctrl) {
   const u32 buttons = *(const u32 *)(ctrl + 4);
+  buttons_held = buttons;
   if (tapped) tapped--;
   if (away <= AWAY) away++;
   if (refused) refused--;
