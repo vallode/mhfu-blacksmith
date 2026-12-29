@@ -522,6 +522,8 @@ enum {
 #define BOX_MENU_STEP 0x39    /* the open row's step, 0 as it opens (Arrange and Sell: 1 once the above is chosen) */
 #define BOX_MENU_PICK 0x3a    /* Change, Arrange and Sell: 0 while a slot is being picked */
 #define BOX_MENU_PIECE 0x42   /* u16: the cursor's equipment box slot */
+#define BOX_MENU_CARD_KIND 0x35 /* what the slot under the cursor is: 0 armor, 1 a weapon, 2 one of another kind than the one worn */
+#define BOX_MENU_CARD 0x50    /* the lower card's box slot, a pointer: the cursor's, 0 when that takes off what's worn */
 #define BOX_MENU_SELLING 0x5c /* Sell: -1 but while it asks or answers */
 #define BOX_MENU_SORTING 0x5f /* 1 while Sort asks */
 #define BOX_MENU_INFO 0x5d    /* 1 with the slot's info over the grid */

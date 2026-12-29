@@ -1519,7 +1519,10 @@
         "Purple",
         "Pink",
         "White",
-        "Black"
+        "Black",
+        "\n~B07Show: ",
+        "~C05Show~C00",
+        "All"
       ]
     },
     "village": {
