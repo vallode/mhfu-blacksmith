@@ -21,10 +21,13 @@
  * the two picks' windows go through the hook too, at the kitchen and at the
  * table alike. Each ingredient gets its category's icon left of its name (an
  * item's, as the site's kitchen page has them), and the names move right to
- * make room.
+ * make room. Over them, what the chefs make of the pair: meal-dreams.c.
  */
+/* @fpu: meal-dreams.c moves the chefs and finds them on the screen */
 #include "rf.h"
 #include "rf-util.h"
+#include "game.h"
+#include "town-felyne.h"
 
 /* Found per disc (src/patches/hall-meals.ts). Offsets are the symbols' values. */
 extern const u8 rf_hall_seated[];       /* seated(hunter, sub) */
@@ -68,7 +71,6 @@ extern const u8 rf_kitchen_list_x[];     /* its rows' text x, as the game has it
 extern const u8 rf_kitchen_window[];     /* window(hud, rect, title, 0xff): a pick's */
 extern u8 rf_kitchen_first[];            /* the first pick's window's rect */
 extern u8 rf_kitchen_second[];           /* and the second's */
-extern const u8 rf_kitchen_pick_x[];     /* their text x, as the game has it */
 
 #define SIT_DOWN 15
 #define SEATED 16
@@ -114,6 +116,7 @@ static u8 *kitchen(void) { return *rf_hall_kitchen; }
 #define MEAL_BYTES 6
 /* A rect's rows: text x (s16), y (s16), the line height (u16). */
 #define RECT_TEXT_X 0xc
+#define RECT_W 4
 #define RECT_TEXT_Y 0xe
 #define RECT_LINE 0x10
 #define ICON 16
@@ -133,9 +136,16 @@ static const struct stat stats[] = {
 };
 #define STATS (sizeof stats / sizeof stats[0])
 
-/* Flush left of the Yes/No box (x=210, y=136), aligned with the list's bottom (y=200). */
+/* The picks' windows go to the left edge, off the kitchen's chefs behind them, and the effects below. */
+#define PICKS_X 2
+#define PICKS_W 146
+#define PICKS_TEXT_X 8
 static const rf_rect effect_rect = {
-    50, 136, 160, 64, 14, 14, 0, 1, 58, 145, 16, {0},
+    PICKS_X, 136, PICKS_W, 64, 14, 14, 0, 1, PICKS_TEXT_X, 145, 16, {0},
+};
+/* At the table, with a row more for what the chefs dream of. */
+static const rf_rect table_effect_rect = {
+    PICKS_X, 136, PICKS_W, 88, 14, 14, 0, 1, PICKS_TEXT_X, 145, 16, {0},
 };
 
 static char *put(char *p, const char *s) {
@@ -160,31 +170,41 @@ static char *effect_line(char *p, u8 stat, s8 value) {
   return put(p, "~C00");
 }
 
-/* Preview the meal's effects once the first ingredient is picked: against the second pick once
- * chosen, or the highlighted ingredient meanwhile. */
-static void meal_preview(u8 *hud, u8 *k) {
+/* The menu's open at the hall's table, not in the kitchen. */
+static int at_table(void) { return state == MENU; }
+
+/* The pair's categories, the smaller first, once the first ingredient is picked: with the second pick
+ * once chosen, or the highlighted ingredient meanwhile. 0 with no pair yet. */
+static int picked_pair(u8 *k, u32 *a, u32 *b) {
   const s32 tier = *(s32 *)(k + K_TIER);
   const s32 first = ((s32 *)(k + K_PICKS))[0];
-  if (tier < 0 || tier >= TIERS || first < 0 || first >= INGREDIENTS) return;
+  if (tier < 0 || tier >= TIERS || first < 0 || first >= INGREDIENTS) return 0;
   s32 second = ((s32 *)(k + K_PICKS))[1];
   if (second < 0) {
     u8 *save = *rf_hall_save;
-    if (!save) return;
+    if (!save) return 0;
     const s32 count = ((const s8 *)rf_kitchen_counts)[save[(u32)rf_kitchen_level]];
     const s32 idx = *(s32 *)(k + K_PAGE) * PAGE_ROWS + *(s32 *)(k + K_CURSOR);
-    if (idx < 0 || idx >= count || idx >= INGREDIENTS) return;
+    if (idx < 0 || idx >= count || idx >= INGREDIENTS) return 0;
     second = ((s32 *)(k + K_LIST))[idx];
-    if (second == first) return;
+    if (second == first) return 0;
   }
-  if (second < 0 || second >= INGREDIENTS) return;
-  u32 a = rf_kitchen_categories[tier * INGREDIENTS + first];
-  u32 b = rf_kitchen_categories[tier * INGREDIENTS + second];
-  if (a >= CATEGORIES || b >= CATEGORIES) return;
-  if (b < a) {
-    u32 t = a;
-    a = b;
-    b = t;
-  }
+  if (second < 0 || second >= INGREDIENTS) return 0;
+  const u32 x = rf_kitchen_categories[tier * INGREDIENTS + first];
+  const u32 y = rf_kitchen_categories[tier * INGREDIENTS + second];
+  if (x >= CATEGORIES || y >= CATEGORIES) return 0;
+  *a = x < y ? x : y;
+  *b = x < y ? y : x;
+  return 1;
+}
+
+#include "meal-dreams.c"
+
+/* Preview the pair's effects. */
+static void meal_preview(u8 *hud, u8 *k) {
+  u32 a, b;
+  if (!picked_pair(k, &a, &b)) return;
+  const s32 tier = *(s32 *)(k + K_TIER);
   const u32 pair = (a * (2 * CATEGORIES + 1 - a)) / 2 + (b - a);
   const u8 *meal = rf_kitchen_meal_table + ((u32)tier * MEAL_PAIRS + pair) * MEAL_BYTES;
   char buf[80];
@@ -194,7 +214,9 @@ static void meal_preview(u8 *hud, u8 *k) {
   p = effect_line(p, meal[2], (s8)meal[3]);
   if (p == after_title) p = put(p, "\n~C10No effect~C00");
   *p = 0;
-  rf_call8(rf_kitchen_window, (u32)hud, (u32)&effect_rect, (u32)buf, 0xff, 0, 0, 0, 0);
+  rf_call8(rf_kitchen_window, (u32)hud, (u32)(at_table() ? &table_effect_rect : &effect_rect),
+           (u32)buf, 0xff, 0, 0, 0, 0);
+  if (at_table()) draw_table_dreams(hud, a, b);
 }
 
 /*
@@ -236,11 +258,16 @@ static void list(struct rf_menu *call, u8 *k) {
                     row_y(rf_kitchen_list, row));
   }
   *text_x(rf_kitchen_list) = (s16)(x + NAME_X);
+  u32 a, b;
+  if (!picked_pair(k, &a, &b)) a = b = ((s32 *)(k + K_PICKS))[0] < 0 ? NO_PICK : NO_PAIR;
+  if (!at_table()) draw_dreams((u8 *)call->args[0], a, b);
 }
 
-/* A pick's window: the game's, with its title where the game has it, then the pick's icon. */
+/* A pick's window: the game's, at the left edge, then the pick's icon. */
 static void pick(struct rf_menu *call, u8 *k, u8 *rect, s32 which) {
-  const s32 x = (s32)(u32)rf_kitchen_pick_x;
+  const s32 x = PICKS_TEXT_X;
+  *(u16 *)rect = PICKS_X;
+  *(u16 *)(rect + RECT_W) = PICKS_W;
   *text_x(rect) = (s16)x;
   call->result = (s32)rf_call8(rf_kitchen_window, call->args[0], call->args[1], call->args[2],
                                call->args[3], 0, 0, 0, 0);
@@ -296,7 +323,6 @@ static u8 *local_hunter(struct rf_menu *call) {
  * few lines of this blob's own say what happened.
  */
 #define KITCHEN (SAVE_CHEFS - 8) /* the kitchen's counts, then its five chefs, 112 bytes apart, from +8 */
-#define CHEFS 5
 #define CHEF_COOKED 8 /* s8, 3 for a chef who cooked the meal */
 #define CHEF_MOOD 50  /* s16, up to 5000 */
 #define XP_PER_MEAL 10
@@ -353,8 +379,8 @@ static void eat(void) {
   u8 *save = *rf_hall_save;
   s32 before[STATS];
   for (u32 i = 0; i < STATS; i++) before[i] = stat_value(save, &stats[i]);
-  u8 skills_before[CHEFS];
-  for (u32 i = 0; i < CHEFS; i++) skills_before[i] = save[SAVE_SKILLS + i];
+  u8 skills_before[CHEF_COUNT];
+  for (u32 i = 0; i < CHEF_COUNT; i++) skills_before[i] = save[SAVE_SKILLS + i];
   ((k_fn)rf_hall_effects)(k);
   ((k_fn)rf_hall_skills)(k);
 
@@ -362,7 +388,7 @@ static void eat(void) {
   u8 *chefs = save + KITCHEN;
   s32 cooked = 0;
   u32 level_ups = 0;
-  for (s32 i = 0; i < CHEFS; i++) {
+  for (s32 i = 0; i < CHEF_COUNT; i++) {
     u8 *chef = chefs + i * FELYNE_BYTES;
     if (*(s8 *)(chef + CHEF_COOKED) != 3) continue;
     const s32 xp = rf_felyne_hall_meal_xp ? rf_felyne_hall_meal_xp((u32)i, XP_PER_MEAL) : XP_PER_MEAL;
@@ -391,12 +417,12 @@ static void eat(void) {
     changed++;
   }
   if (!changed) say("The meal has no effect.", 0, "", 0);
-  for (u32 i = 0; i < CHEFS; i++)
+  for (u32 i = 0; i < CHEF_COUNT; i++)
     if (save[SAVE_SKILLS + i] && save[SAVE_SKILLS + i] != skills_before[i]) {
       say("A kitchen skill takes effect.", 0, "", 0);
       break;
     }
-  for (u32 i = 0; i < CHEFS; i++) {
+  for (u32 i = 0; i < CHEF_COUNT; i++) {
     if (!(level_ups >> i & 1)) continue;
     say("Chef", (s32)i + 1, " reached a new level.", 1);
   }
@@ -490,6 +516,7 @@ static void seated(struct rf_menu *call) {
 
 static void hook(u8 *arg) {
   struct rf_menu *call = (struct rf_menu *)arg;
+  if (call->game == rf_kitchen_check) return meet_chefs((u8 *)call->args[1]);
   if (call->handled || menu_draw(call)) return;
   if (state != IDLE && left_table()) {
     /* A meal paid for still takes hold. */
@@ -507,6 +534,8 @@ static void hook(u8 *arg) {
 }
 
 static void pad(u8 *ctrl) {
+  close_menu();
+  count_meal();
   if (state == MENU) *(u32 *)(ctrl + 4) &= ~(u32)HELD;
 }
 
@@ -516,6 +545,8 @@ void rf_hall_meals_init(u32 reason, u8 *s) {
   state = IDLE;
   fresh = 0;
   table = 0;
+  open_for = 0;
+  for (u32 i = 0; i < CHEF_COUNT; i++) actors[i] = 0;
   rf_on(RF_HOOK_MENU, hook);
   rf_on(RF_HOOK_PAD, pad);
 }

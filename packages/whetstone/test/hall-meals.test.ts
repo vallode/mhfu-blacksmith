@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { HOOK } from "../src/patches/game-hooks.js";
 import { hallMealsObjects } from "../src/patches/hall-meals.js";
+import { floatBits } from "../src/patches/mips.js";
 import { BUTTON, HUD, SAVE, bootBlob } from "./game.js";
 import { Cpu } from "./mips-cpu.js";
 
@@ -54,8 +55,14 @@ const EXTERNS = {
   rf_kitchen_window: 0x0882fc50,
   rf_kitchen_first: 0x09ccff60,
   rf_kitchen_second: 0x09ccff74,
-  rf_kitchen_pick_x: 0x98,
+  rf_kitchen_tastes: 0x09ccf418,
+  rf_kitchen_check: 0x09a9dec8,
   rf_item_icon: 0x0882e000,
+  // The dreams' (blob/meal-dreams.c).
+  rf_equipment_icon: 0x0882e100,
+  rf_fill: 0x0882e200,
+  rf_project: 0x0882e400,
+  rf_camera: 0x089cc500,
 };
 /** The actions' switch's calls of seated() and the drink, and one of the town HUD's of its name plates. */
 const SIT_DOWN_CALL = 0x09aaa9bc;
@@ -66,6 +73,8 @@ const NAMES_CALL = 0x0883525c;
 const LIST_CALL = 0x09c1d160;
 const FIRST_CALL = 0x09c1d294;
 const SECOND_CALL = 0x09c1d380;
+/** The town's call of a chef's check. */
+const CHECK_CALL = 0x09a9d000;
 const PRICES = [0, 50, 100, 200, 400];
 const CROSS = BUTTON.cross;
 const START = BUTTON.start;
@@ -75,10 +84,16 @@ function hall({
   chefs = 2,
   zenny = 1000,
   effects = (cpu: Cpu) => cpu.setU8(SAVE + 0x6993a, 5),
-}: { chefs?: number; zenny?: number; effects?: (cpu: Cpu) => void } = {}) {
+  externs = {},
+}: {
+  chefs?: number;
+  zenny?: number;
+  effects?: (cpu: Cpu) => void;
+  externs?: Record<string, number>;
+} = {}) {
   const g = bootBlob({
     objects: hallMealsObjects(),
-    externs: EXTERNS,
+    externs: { ...EXTERNS, ...externs },
     hooks: {
       originals: [{ hook: HOOK.pad, target: PAD_READ }],
       calls: [
@@ -89,9 +104,16 @@ function hall({
         { call: LIST_CALL, target: EXTERNS.rf_kitchen_box },
         { call: FIRST_CALL, target: EXTERNS.rf_kitchen_window },
         { call: SECOND_CALL, target: EXTERNS.rf_kitchen_window },
+        { call: CHECK_CALL, target: EXTERNS.rf_kitchen_check },
       ],
     },
-    stubs: [PAD_READ],
+    stubs: [
+      PAD_READ,
+      EXTERNS.rf_item_icon,
+      EXTERNS.rf_equipment_icon,
+      EXTERNS.rf_fill,
+      EXTERNS.rf_kitchen_check,
+    ],
   });
   const { cpu } = g;
   const hooks = g.hooks!;
@@ -401,7 +423,7 @@ test("the kitchen's menu draws each ingredient's category icon left of its name"
   });
   cpu.native.set(EXTERNS.rf_kitchen_window, () => {
     if (reg(5) === first || reg(5) === second) {
-      assert.equal(cpu.u16(reg(5) + 0xc), 0x98, "the window's title where the game has it");
+      assert.equal(cpu.u16(reg(5) + 0xc), 8, "the window's title at the left edge");
       drawn.push(reg(5) === first ? "first" : "second");
     } else {
       drawn.push("effect");
@@ -422,11 +444,12 @@ test("the kitchen's menu draws each ingredient's category icon left of its name"
 
     icons.length = 0;
     cpu.call(hooks.calls[5]!, [HUD, first, 0x5678, 0xff]);
-    assert.deepEqual(icons, [[items[9 % 7]!, 0x98, 0x31 + 16 - 1]]);
-    assert.equal(cpu.u16(first + 0xc), 0x98 + 18);
+    assert.deepEqual(icons, [[items[9 % 7]!, 8, 0x31 + 16 - 1]]);
+    assert.equal(cpu.u16(first + 0xc), 8 + 18);
+    assert.deepEqual([cpu.u16(first), cpu.u16(first + 4)], [2, 146], "off the chefs");
     cpu.call(hooks.calls[6]!, [HUD, second, 0x5678, 0xff]);
     assert.deepEqual(icons.length, 1, "no pick, no icon");
-    assert.equal(cpu.u16(second + 0xc), 0x98, "and its dashes where the game has them");
+    assert.equal(cpu.u16(second + 0xc), 8, "and its dashes in line with the title");
   }
   assert.deepEqual(drawn, ["box", "first", "second", "effect", "box", "first", "second", "effect"]);
 
@@ -511,7 +534,7 @@ test("the kitchen's menu previews the meal's stat effects while picking and conf
   // Cursor on Milk (row 1): Drink + Milk (reversed category order) -> Health +50, Stamina +50.
   cpu.setU32(KITCHEN + 0x84, 1);
   assert.deepEqual(draw(), {
-    rect: [50, 136, 160, 64, 58, 145],
+    rect: [2, 136, 146, 64, 8, 145],
     text: "~C05Meal Effect~C00\n~C03Health +50~C00\n~C03Stamina +50~C00",
   });
 
@@ -570,4 +593,306 @@ test("a kitchen skill already in the save isn't announced again", () => {
   h.cpu.setU8(SAVE + 0x69942, 2);
   eatMeal(h);
   assert.deepEqual(h.said, ["The meal has no effect.\nChef 2 reached a new level."]);
+});
+
+/* ---- what the chefs dream of (blob/meal-dreams.c) ---- */
+
+const RECORD = 112;
+/** The chefs' records, past the kitchen's counts. */
+const HIRED = SAVE + CHEFS + 8;
+const ACTORS = 0x09b00000;
+const ACTOR_BYTES = 0x1000;
+const ACTOR_CALLS = 0x09af0000;
+const PLAY = 0x09abda18;
+const CAMERA = 0x09ae0000;
+/** rf_save_more's meal_turn (blob/rf.h). */
+const MEAL_TURN = SAVE + 0x666e0 - 8432 + 2840;
+const [MEAT, VEG, FISH] = [0, 1, 2];
+/** Three chefs: fond of meat, a little fond of meat, and of neither meat nor fish. */
+const TASTES = [
+  [2, 0, 1],
+  [1, 0, 0],
+  [0, 3, 0],
+];
+const BATTLE_SKILL = 8; // Gunpowder: the great sword
+const FORTUNE_SKILL = 3; // Negotiations: the coin
+const HARVEST_SKILL = 17; // Gathering: the pickaxe
+
+const floatAt = (cpu: Cpu, at: number) =>
+  new Float32Array(new Uint32Array([cpu.u32(at)]).buffer)[0]!;
+
+type Bubble = { what: "zz" | "..." | number; x: number };
+
+/** The kitchen's menu open on its first pick, meat, with meat, vegetables and fish to point at. */
+function dreams({
+  table = false,
+  externs,
+  skills = [BATTLE_SKILL, 0, 0],
+}: { table?: boolean; externs?: Record<string, number>; skills?: number[] } = {}) {
+  const h = hall({ externs });
+  const { cpu, hooks, reg } = h;
+  TASTES.forEach((row, type) =>
+    row.forEach((v, category) => cpu.setU8(EXTERNS.rf_kitchen_tastes + type * 8 + category, v)),
+  );
+  for (let i = 0; i < 3; i++) {
+    cpu.setU8(HIRED + i * RECORD, 3);
+    cpu.setU8(HIRED + i * RECORD + 1, 10 + i);
+    cpu.setU8(HIRED + i * RECORD + 6, i);
+    skills.forEach((skill, k) => cpu.setU8(HIRED + i * RECORD + 7 + k, skill));
+    const actor = ACTORS + i * ACTOR_BYTES;
+    cpu.setU32(actor, ACTOR_CALLS);
+    cpu.setU8(actor + 0x480, 28);
+    cpu.setU16(actor + 0x1e6, i);
+    cpu.setU32(actor + 0x1c4, i < 2 ? actor + ACTOR_BYTES : 0);
+    cpu.setU8(actor + 0x299, 150);
+    cpu.setU32(actor + 0x200, floatBits(4900 + 65 * i));
+    cpu.setU32(actor + 0x488, floatBits(1));
+    cpu.setU16(actor + 0x324, 1001);
+  }
+  cpu.setU32(ACTOR_CALLS + 0x28, PLAY);
+  const motions: [number, number][] = [];
+  cpu.native.set(PLAY, () => {
+    const actor = reg(4);
+    motions.push([(actor - ACTORS) / ACTOR_BYTES, reg(5)]);
+    cpu.setU16(actor + 0x324, reg(5));
+    cpu.setU32(actor + 0x90, 0);
+    return 0;
+  });
+  // A camera that has 65 units of the row as 30 pixels.
+  cpu.setU32(EXTERNS.rf_camera, CAMERA);
+  cpu.native.set(EXTERNS.rf_project, () => {
+    const x = floatAt(cpu, reg(6));
+    [168 + ((x - 4900) * 30) / 65, 90, 0.5, 1].forEach((v, k) =>
+      cpu.setU32(reg(5) + k * 4, floatBits(v)),
+    );
+    return 0;
+  });
+  // Tier 0, whose first three ingredients are of the first three categories, all on offer.
+  cpu.setU8(SAVE + EXTERNS.rf_kitchen_level, 1);
+  cpu.setU8(EXTERNS.rf_kitchen_counts + 1, 4);
+  [MEAT, VEG, FISH, MEAT].forEach((category, k) => {
+    cpu.setU8(EXTERNS.rf_kitchen_categories + k, category);
+    cpu.setU32(KITCHEN + 0x8c + k * 4, k);
+  });
+  cpu.native.set(EXTERNS.rf_kitchen_box, () => 0);
+  let bubbles: Bubble[] = [];
+  cpu.native.set(EXTERNS.rf_fill, () => {
+    // A small bubble's body, by its colour: x + 1, 14 wide.
+    if (reg(7) !== 14 || reg(8) !== 11) return 0;
+    const rgb = [reg(9), reg(10), reg(11)].join();
+    if (rgb === "140,150,175") bubbles.push({ what: "zz", x: reg(5) + 7 });
+    if (rgb === "225,225,225") bubbles.push({ what: "...", x: reg(5) + 7 });
+    return 0;
+  });
+  cpu.native.set(EXTERNS.rf_equipment_icon, () => {
+    bubbles.push({ what: reg(5) * 1000 + reg(6), x: reg(7) + 8 });
+    return 0;
+  });
+  cpu.native.set(EXTERNS.rf_item_icon, () => {
+    // The ingredients' own icons are at the list.
+    if (reg(6) < 300) bubbles.push({ what: reg(5), x: reg(6) + 8 });
+    return 0;
+  });
+  cpu.setU16(EXTERNS.rf_kitchen_list + 0xc, 0x13a);
+  if (table) {
+    h.frame(15, 0);
+    h.frame(16);
+  }
+  cpu.call(hooks.calls[7]!, [0x09a4c000, ACTORS, 0]);
+  return {
+    ...h,
+    motions,
+    actor: (i: number) => ACTORS + i * ACTOR_BYTES,
+    /** The menu's gone: pad reads with none drawn. */
+    close: () => {
+      for (let k = 0; k < 6; k++) h.pad(0);
+    },
+    /** The bubbles since the menu's last frame began. */
+    drawn: () => bubbles,
+    /** A frame of the menu: the pick made (-1 none), and the ingredient pointed at. */
+    menu: (first: number, cursor: number, second = -1): Bubble[] => {
+      bubbles = [];
+      cpu.setU32(KITCHEN + 0x74, first);
+      cpu.setU32(KITCHEN + 0x78, second);
+      cpu.setU32(KITCHEN + 0x84, cursor);
+      h.pad(0);
+      cpu.call(hooks.calls[4]!, [HUD, EXTERNS.rf_kitchen_list, 0x1234, 3]);
+      return bubbles;
+    },
+  };
+}
+
+const whats = (list: Bubble[]) => list.map((b) => b.what);
+/** The great sword's icon, as the harness writes an equipment icon. */
+const SWORD = 5003;
+
+test("dreams: a keen chef dreams, a lukewarm one is lost for words, the rest sleep", () => {
+  const h = dreams();
+  assert.deepEqual(h.menu(-1, 0), [], "no pick yet");
+  assert.deepEqual(h.menu(0, 0), [], "pointing at the pick itself");
+  assert.deepEqual(whats(h.menu(0, 2)), [SWORD, "...", "zz"], "meat and fish");
+  assert.deepEqual(whats(h.menu(0, 1)), [SWORD, "...", SWORD], "meat and vegetables");
+  assert.deepEqual(whats(h.menu(2, 1)), ["...", "zz", SWORD], "fish and vegetables");
+  assert.deepEqual(
+    whats(h.menu(0, 3)),
+    [SWORD, "...", "zz"],
+    "two of a kind count once, as in the game's roll",
+  );
+  assert.deepEqual(
+    whats(h.menu(0, 1, 2)),
+    [SWORD, "...", "zz"],
+    "both picked: the cursor's no part",
+  );
+});
+
+test("dreams: a chef with no skills has none to dream of", () => {
+  const h = dreams({ skills: [0, 0, 0] });
+  assert.deepEqual(whats(h.menu(0, 2)), ["...", "...", "zz"]);
+});
+
+test("dreams: one of the chef's own skills, the same until a meal's eaten", () => {
+  const h = dreams({ skills: [BATTLE_SKILL, FORTUNE_SKILL, HARVEST_SKILL] });
+  const { cpu } = h;
+  const eaten = (yes: boolean) => {
+    cpu.setU8(SAVE + EXTERNS.rf_hall_eaten_flag, yes ? 1 : 0);
+    h.pad(0);
+  };
+  const seen = new Set<Bubble["what"]>();
+  for (let meal = 0; meal < 40; meal++) {
+    const dream = h.menu(0, 2)[0]!.what;
+    seen.add(dream);
+    // Another pair, the menu closed and opened, frames gone by: no other dream.
+    h.menu(0, 1);
+    for (let k = 0; k < 10; k++) h.pad(0);
+    assert.equal(h.menu(0, 2)[0]!.what, dream);
+    eaten(true);
+    eaten(true);
+    eaten(false);
+    assert.equal(cpu.u8(MEAL_TURN), ((meal + 1) * 2) & 0xff);
+  }
+  assert.deepEqual(seen, new Set([SWORD, 890, 145]));
+});
+
+test("dreams: with Head Chef, whose chefs never fail, all of them dream", () => {
+  const always = 0x0882e500;
+  const h = dreams({ externs: { rf_felyne_always_cook: always } });
+  h.cpu.native.set(always, () => 1);
+  assert.deepEqual(whats(h.menu(0, 2)), [SWORD, SWORD, SWORD]);
+  h.cpu.native.set(always, () => 0);
+  assert.deepEqual(whats(h.menu(0, 2)), [SWORD, "...", "zz"]);
+});
+
+test("dreams: the chefs stand closer while the menu's open, cheer once, and go back after", () => {
+  const h = dreams();
+  const { cpu } = h;
+  const x = (i: number) => floatAt(cpu, h.actor(i) + 0x200);
+  h.menu(-1, 0);
+  assert.deepEqual(h.motions, []);
+  const closer = [0, 1, 2].map(x);
+  assert.equal(closer[0], 4900);
+  assert.ok(Math.abs(closer[2]! - (4900 + 130 * 0.83)) < 0.1, String(closer));
+  const at = h.menu(0, 2).map((b) => b.x);
+  assert.deepEqual(h.motions, [[0, 1091]], "the keen one cheers");
+  assert.ok(at[0]! < at[1]! && at[1]! < at[2]!, String(at));
+  assert.deepEqual([0, 1, 2].map(x), closer, "no closer the next frame");
+  assert.ok(floatAt(cpu, h.actor(2) + 0x488) < 1, "asleep: slow");
+
+  // The pick's taken back mid-cheer: it still ends, once.
+  h.menu(-1, 0);
+  assert.equal(h.motions.length, 1);
+  cpu.setU32(h.actor(0) + 0x90, floatBits(102));
+  h.menu(-1, 0);
+  h.menu(-1, 0);
+  assert.deepEqual(h.motions.slice(1), [[0, 1001]]);
+  assert.equal(floatAt(cpu, h.actor(2) + 0x488), 1, "awake");
+
+  // Quitting mid-cheer stops it. The chefs' places are the game's to set, as they leave the row.
+  h.menu(0, 2);
+  h.close();
+  assert.deepEqual([0, 1, 2].map(x), closer);
+  assert.deepEqual(h.motions.slice(2), [
+    [0, 1091],
+    [0, 1001],
+  ]);
+  assert.equal(floatAt(cpu, h.actor(2) + 0x488), 1);
+
+  // Opened again with them still in the row: no closer still. Back from elsewhere: from their new place.
+  h.menu(-1, 0);
+  assert.deepEqual([0, 1, 2].map(x), closer);
+  cpu.setU8(h.actor(2) + 0x299, 147);
+  h.pad(0);
+  cpu.setU8(h.actor(2) + 0x299, 150);
+  cpu.setU32(h.actor(2) + 0x200, floatBits(5030));
+  h.menu(-1, 0);
+  assert.deepEqual([0, 1, 2].map(x), closer);
+});
+
+test("dreams: a meal chosen mid-cheer leaves the chefs to the game's own cheer", () => {
+  const h = dreams();
+  h.menu(0, 2);
+  assert.deepEqual(h.motions, [[0, 1091]]);
+  const x = floatAt(h.cpu, h.actor(2) + 0x200);
+  h.cpu.setU16(h.actor(0) + 0x324, 1090);
+  h.close();
+  assert.equal(h.motions.length, 1);
+  assert.equal(floatAt(h.cpu, h.actor(2) + 0x200), x, "no jump in plain view");
+});
+
+test("dreams: a keen chef cheers no more for passing over the pick itself", () => {
+  const h = dreams();
+  h.menu(0, 2);
+  h.cpu.setU32(h.actor(0) + 0x90, floatBits(102));
+  h.menu(0, 2);
+  assert.equal(h.motions.length, 2);
+  h.menu(0, 0);
+  h.menu(0, 1);
+  assert.deepEqual(h.motions.slice(2), [[2, 1091]], "only the one the vegetables win over");
+});
+
+test("dreams: a chef off the row is left alone", () => {
+  const h = dreams();
+  h.cpu.setU8(h.actor(1) + 0x299, 147);
+  assert.deepEqual(whats(h.menu(0, 2)), [SWORD, "zz"]);
+  assert.equal(floatAt(h.cpu, h.actor(1) + 0x200), 4965);
+});
+
+test("dreams: at the hall's table the bubbles are a row in the effects' window", () => {
+  const h = dreams({ table: true });
+  const { cpu, hooks, reg } = h;
+  const { rf_kitchen_first: first, rf_kitchen_second: second } = EXTERNS;
+  const effects: number[][] = [];
+  cpu.native.set(EXTERNS.rf_kitchen_window, () => {
+    const rect = reg(5);
+    if (rect !== first && rect !== second) effects.push([0, 2, 4, 6].map((k) => cpu.u16(rect + k)));
+    return 0;
+  });
+  /** The row, drawn after the second pick's window. */
+  const row = (pick: number, cursor: number) => {
+    const bubbles = h.menu(pick, cursor);
+    assert.deepEqual(bubbles, [], "none with the list");
+    cpu.call(hooks.calls[6]!, [HUD, second, 0x5678, 0xff]);
+    return h.drawn();
+  };
+  assert.deepEqual(row(-1, 0), []);
+  assert.deepEqual(effects, []);
+  assert.deepEqual(row(0, 2), [
+    { what: SWORD, x: 20 },
+    { what: "...", x: 46 },
+    { what: "zz", x: 72 },
+  ]);
+  assert.deepEqual(effects, [[2, 136, 146, 88]], "taller, for the row");
+  cpu.setU8(HIRED + RECORD, 0);
+  assert.deepEqual(
+    row(0, 2).map((b) => b.x),
+    [20, 46],
+    "no gap for a chef not hired",
+  );
+  assert.equal(floatAt(cpu, h.actor(1) + 0x200), 4965, "the kitchen's chefs stay put");
+  assert.deepEqual(h.motions, []);
+  cpu.call(hooks.calls[5]!, [HUD, first, 0x5678, 0xff]);
+  assert.deepEqual(
+    [cpu.u16(first), cpu.u16(first + 4)],
+    [2, 146],
+    "at the left, as in the kitchen",
+  );
 });

@@ -19,8 +19,9 @@ is up. The menu, here and in the kitchen, shows each ingredient's category as
 an item's icon left of its name, as the site's kitchen page does: Raw Meat
 (meat), Herb (vegetables), Speartuna (fish), Yellow Seed (bran), Armor Seed
 (fruit), Cool Drink (milk) and Armorskin (drinks). Once the first ingredient
-is picked, a window beside the Yes/No box previews the meal's stat effects
-against the highlighted second ingredient and, once chosen, the pair. It's
+is picked, a window below the picks previews the meal's stat effects
+against the highlighted second ingredient and, once chosen, the pair, and
+[the chefs dream](#what-the-chefs-dream-of) of what they might cook. It's
 blob code (`blob/hall-meals.c`) on the START menu's hook, so it goes in with
 the START menu entry.
 
@@ -77,9 +78,10 @@ windows. There the blob
 makes the game's call, draws the icons with `item_icon` and moves the
 rect's text x 18 pixels right for the names the game prints next (back
 first, for the box and the windows' titles); a window with no pick keeps
-its dashes where they were. After the second pick's window, once the first
-ingredient is picked, it draws a Meal Effect window (`x=50, y=136, w=160,
-h=64`, flush left of the Yes/No box and aligned with the list's bottom) with
+its dashes in line with its title. The picks' windows are moved to `x=2, w=146`
+(the game's are at 146, 160 wide). After the second pick's window, once the first
+ingredient is picked, it draws a Meal Effect window under them (`x=2, y=136, w=146,
+h=64`, aligned with the list's bottom; 88 high at the hall's table) with
 the meal's stat effects from the live meals table (positive in green,
 negative in soft red, or "No effect" in grey) for the chosen pair or the
 first pick with the highlighted ingredient. The blob runs the menu in place of step 2's
@@ -93,6 +95,42 @@ skipped from the menu until the table's buttons are back. The drink waits
 20 frames after each message closes, for the next one. If the hunter's
 action leaves the table (0/15 to 0/18) some other way, the blob lets go: a
 meal already paid for still takes hold, and the name plates come back.
+
+### What the chefs dream of
+
+With a pair to go by, each hired chef shows what it makes of it, in a bubble
+(over its hat in the kitchen): a hint of who might bring a kitchen skill and of
+what kind, with no odds and no words (`blob/meal-dreams.c`).
+
+- **Keen** (affinity 2 or more, a base chance of 15% and up): a dream of a kind
+  of skill, and a leap as the pair wins the chef over. The six kinds are a great
+  sword (attacks and bombs), a plate (defense and guarding), leggings
+  (stamina, climbing and jumping), a pickaxe (gathering and carving), a Book of
+  Combos (combining and cooking) and a coin (rewards and luck).
+- **Lukewarm** (affinity 1): "...".
+- **Not at all** (affinity 0, which never triggers): asleep.
+
+A dream is the kind of one of the chef's skills, picked from all of them alike:
+another may come, or none. It's picked by a count of meals kept in the save
+(`meal_turn`), so it changes with a meal and not by opening the menu again or
+loading the save. The chef's level raises its chance and shows nowhere. With
+the Head Chef perk, whose chefs never fail, all of them dream.
+
+The picks' and the effects' windows are at the left edge, so the kitchen's chefs
+on the counter show; they stand a little closer together, clear of the list.
+The hall's table has the same layout but no chefs: the bubbles are a row under
+the meal's effects, in the order the chefs were hired.
+
+What it found (EU):
+
+- `rolls(k)` (0x09C1DBA0) reads each chef's tastes from 0x09CCF418: 32 types
+  (the record's `+6`) of 8 s8, the affinity (0 to 3) for each category. The
+  pair's affinity is their sum, one of them alone when both are the same.
+- With the menu open a chef's actor (person `+0x480` 28, its record's index at
+  `+0x1E6`) is in action 150 at x 4900 + 65 for each before it, y 90, z 4940,
+  in motion 1001. Their check, which Chef present bubbles hooks too, gives the
+  actors.
+- Motion 1091 is two leaps in 214 frames; the blob ends it after one.
 
 ## Hall equipment
 
