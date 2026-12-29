@@ -29,7 +29,7 @@ export const EVENTS = [
   "disc_error",
   /** Patching started. `detail` = in-place when it's to update the player's own file. */
   "run_start",
-  /** Patching finished. `ms`, `ok` = there's a disc, `detail` = in-place when it's the player's own file, updated. */
+  /** Patching finished. `ms`, `ok` = there's a disc, `detail` = in-place when it's the player's own file, updated, or overflowed when the download outgrew the browser's Blobs. */
   "run_done",
   /** Patching failed. `error`, `ms`. */
   "run_error",

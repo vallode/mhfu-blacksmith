@@ -6,6 +6,10 @@
  */
 import { PastEndError } from "./block-cache.js";
 
+/** What the player is told when the browser can't read their file. */
+export const UNREADABLE =
+  "Your game couldn't be read, or part of it is missing. Copy it to this device again, then choose it.";
+
 /** Whether `error` came from reading a file that isn't an ISO or PSP game disc. */
 export function isDiscFormatError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
