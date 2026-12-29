@@ -423,7 +423,8 @@ Whetstone's save data (`helmet`). In town the hunter is rebuilt as soon as
 it's switched; in a quest it changes the next time the hunter is built,
 back in town. It hides only your own helmet: other hunters in the
 Gathering Hall and in online quests keep theirs. A hood or other head piece
-is hidden the same way. It's blob code (`blob/helmet.c`) on a call of the
+is hidden the same way. The character select screen goes by each save slot's
+own choice ([Hunters on the character select screen](boot.md#hunters-on-the-character-select-screen)). It's blob code (`blob/helmet.c`) on a call of the
 START menu's hook, so it goes in with the START menu entry, on or off.
 
 What it found (the EBOOT and `lobby_task.ovl`, EU, US, JP and FUC; EU

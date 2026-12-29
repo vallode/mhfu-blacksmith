@@ -34,8 +34,12 @@
  * In town (the village's START menu) the blob asks for that at once, with
  * lobby_task's reload(queue), as Change Clothing does; in a quest, the next
  * build is back in town.
+ *
+ * The character select screen builds its hunters with the same calls, a
+ * record a save slot, before any save has loaded: each one's head goes by the
+ * setting in their own slot (save-preview.h).
  */
-#include "rf.h"
+#include "save-preview.h"
 
 /* Found per disc (src/patches/helmet.ts). */
 extern const u8 rf_helmet_site[];    /* hook 8's site of the part loader's model() call, the first */
@@ -56,11 +60,11 @@ extern const u8 rf_helmet_mode[];
 #define SAVED_HAIR (SAVE_FILE + 23)
 
 /* Shown 0 or hidden 1: as chosen in game (kept in Whetstone's save data), else the disc's. */
-static u32 hidden(void) {
-  const struct rf_save_data *d = rf_save_data();
-  u32 chosen = d ? d->helmet : 0;
+static u32 hidden_in(const struct rf_save_data *d) {
+  const u32 chosen = d ? d->helmet : 0;
   return chosen && chosen <= MODES ? chosen - 1 : (u32)rf_helmet_mode - 1;
 }
+static u32 hidden(void) { return hidden_in(rf_save_data()); }
 
 /* 1 while a change in the window waits for the hunter to be rebuilt. */
 static u8 pending;
@@ -78,6 +82,29 @@ static int room(void) {
   return 0;
 }
 
+/*
+ * A question about one of the character select screen's hunters: 1 when it is
+ * one, answered here if their own save hides the helmet.
+ */
+static int preview(struct rf_menu *m, u32 k) {
+  const u8 *from = (const u8 *)m->args[0];
+  u32 n;
+  if (k < (u32)rf_helmet_models) {
+    n = m->args[1];
+  } else if (k == (u32)rf_helmet_calls) {
+    /* Hunter n's record, or its copy under a look: `from` reaches either by n. */
+    n = (u32)(m->s0 - from - PLAYERS_FIRST) / PLAYER_BYTES;
+  } else {
+    return 0; /* the loaded save's */
+  }
+  const u8 *save = rf_save_preview(n);
+  if (!save) return 0;
+  if (!hidden_in(rf_preview_data(save))) return 1;
+  m->result = k < (u32)rf_helmet_models ? from[n * PLAYER_BYTES + PLAYER_HAIR] : 0;
+  m->handled = 1;
+  return 1;
+}
+
 static void call(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   const u32 k = m->site - (u32)rf_helmet_site;
@@ -86,7 +113,8 @@ static void call(u8 *arg) {
     const int model = k < (u32)rf_helmet_models;
     const u32 part = model ? m->args[2] : m->args[1];
     if (!model && k < (u32)rf_helmet_calls) built = 0; /* town is building the hunter */
-    if (part != HEAD || !drawn()) return;
+    if (part != HEAD || preview(m, k)) return;
+    if (!rf_save_data() || !drawn()) return; /* no save yet: a new character's, being made */
     const u8 *from = (const u8 *)m->args[0];
     if (model) {
       const u32 own = from[SAVE_HUNTER];
@@ -143,11 +171,11 @@ static const struct rf_setting setting = {
     RF_GROUP_HUNTER,
 };
 
+/* At boot too (runtime.c), for the character select screen. */
 void rf_helmet_init(u32 reason, u8 *save) {
-  (void)reason;
   (void)save;
   pending = 0;
   built = 0;
   rf_on(RF_HOOK_MENU, call);
-  if (rf_add_setting) rf_add_setting(&setting);
+  if (reason != RF_BOOT && rf_add_setting) rf_add_setting(&setting);
 }

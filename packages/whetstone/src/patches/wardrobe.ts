@@ -27,6 +27,8 @@
  *   (Hide helmet's reload queue). Only with online play on: without it, or
  *   where that code isn't found, they're 0 and a look changes for the others
  *   at the next join.
+ * - The character select screen's hunters, drawn in the look worn in their own
+ *   slots (`save-preview.ts`).
  * - For the dyes (`dyes.ts`), where the hunters' loaded pieces are.
  * - The armour names: the text getter's groups 7, 9, 11, 13 and 15 (head,
  *   chest, arms, waist, legs), stubs after `TEXT_GROUPS`' items.
@@ -45,6 +47,7 @@ import { findTextExterns } from "./hud-text.js";
 import { prepareItemSets } from "./item-sets.js";
 import { findExtraHunter } from "./extra-hunter.js";
 import { findGhostNet, findLobbyDrawSlot, netExterns, netShareObjects } from "./village-ghosts.js";
+import { savePreviewPart, savePreviewObjects } from "./save-preview.js";
 import { findTextNames, findWeaponTables } from "./weapon-tree.js";
 import {
   codeSegment,
@@ -288,6 +291,7 @@ export const wardrobeObjects = () => [
   ...decodeObjects(WARDROBE_OBJECTS),
   ...dyesObjects(),
   ...netShareObjects(),
+  ...savePreviewObjects(),
 ];
 
 /** lobbyNetExterns' why when online play is off. */
@@ -451,6 +455,7 @@ export const wardrobe: LoaderFeature = {
     if (typeof sets === "string") return sets;
     const text = findTextExterns(game.eboot!, sites);
     if (typeof text === "string") return text;
+    const preview = savePreviewPart(game.eboot!);
     // For the report: Item Sets goes in with the same finder, so it's in when it's on.
     const after = settings["pouch.itemSets"] ? "Item Sets" : "Sell Item";
     const [label, run, draw] = sets.calls;
@@ -466,6 +471,7 @@ export const wardrobe: LoaderFeature = {
         ...sets.externs,
         ...look.externs,
         ...net.externs,
+        ...preview.externs,
         rf_fill: text.rf_fill!,
         rf_wardrobe_label: label!.target,
         rf_wardrobe_run: run!.target,
@@ -481,6 +487,7 @@ export const wardrobe: LoaderFeature = {
       calls: [
         ...sets.calls.map(({ site: _, ...call }) => call),
         ...(pieces ? [pieces.header, pieces.sort, pieces.wearable] : []),
+        ...preview.calls,
       ],
       entryHooks: look.hooks,
       // One more row, after Item Sets' if it went in: the blob's is the last.
@@ -495,6 +502,7 @@ export const wardrobe: LoaderFeature = {
           net.why === undefined
             ? "Other hunters online see the look, also when it changes in the Gathering Hall."
             : `Other hunters online see the look worn when the hunter joined the Gathering Hall (a change there reaches them when they join again: ${net.why}).`,
+          ...preview.notes,
         ],
         lines: [],
         summary: "Wardrobe: 32 layered armour looks at the Item Box",

@@ -55,6 +55,10 @@
  * address. A third, by kind and id, isn't hooked: it's the weapon preview's
  * (the smithy's and shop's), which shows the weapon it's asked for.
  *
+ * The character select screen's hunters are asked for with the first family,
+ * a record a save slot, before any save has loaded: each gets the look worn, its
+ * weapon and its dyes from their own slot (save-preview.h).
+ *
  * Wearing a look has the game rebuild the hunter from the save, with
  * lobby_task's reload(queue), as Hide helmet does.
  *
@@ -68,6 +72,7 @@
 #include "keyboard.h"
 #include "net.h"
 #include "rf-util.h"
+#include "save-preview.h"
 
 /* Found per disc (src/patches/wardrobe.ts). */
 extern u8 *const rf_wardrobe_players[]; /* the players table's global (the save struct) */
@@ -237,10 +242,27 @@ static const u16 *look_at(u32 k, u16 *out) {
   return out;
 }
 
-/* The look worn's number, or LOOKS for none. */
-static u32 worn_look(void) {
-  const struct rf_save_data *d = rf_save_data();
+/* The number of the look worn in Whetstone's data `d` (0: none kept), or LOOKS for none. */
+static u32 worn_in(const struct rf_save_data *d) {
   return d && d->wardrobe_worn && d->wardrobe_worn <= LOOKS ? d->wardrobe_worn - 1u : LOOKS;
+}
+
+static u32 worn_look(void) { return worn_in(rf_save_data()); }
+
+/*
+ * The look worn in the save at `s`, one of the character select screen's
+ * (rf_save_preview), into `out`, and its dyes into *dyes (0 if it can't have any); 0 for none.
+ */
+static const u16 *previewed(const u8 *s, u16 *out, const u8 **dyes) {
+  const struct rf_save_data *d = rf_preview_data(s);
+  const struct rf_save_more *more = rf_preview_more(s);
+  const u32 k = worn_in(d);
+  if (k == LOOKS || (k >= FIRST && !more)) return 0;
+  const u16 *look = k < FIRST ? d->wardrobe_looks[k] : more->wardrobe_looks[k - FIRST];
+  for (u32 p = 0; p < PARTS; p++) out[p] = look[p];
+  out[WEAPON] = k < FIRST ? d->wardrobe_weapons[k] : more->wardrobe_weapons[k - FIRST];
+  *dyes = more ? more->wardrobe_dyes[k] : 0;
+  return out;
 }
 
 /* The look worn (its parts, then its weapon), or 0. */
@@ -420,11 +442,15 @@ int rf_wardrobe_dyed(u32 n, u32 p, struct dyed_piece *out) {
   const u8 *players = *rf_wardrobe_players;
   if (!players) return 0;
   const u8 *record = players + PLAYERS_FIRST + n * PLAYER_BYTES;
-  const int own = n == players[SAVE_HUNTER];
+  const u8 *preview = rf_save_preview(n);
+  const int own = !preview && n == players[SAVE_HUNTER];
   u16 theirs[LOOK_WORDS];
   const u16 *look;
-  const u8 *dyes;
-  if (own) {
+  const u8 *dyes = 0;
+  if (preview) {
+    look = previewed(preview, theirs, &dyes);
+    if (!look) return 0;
+  } else if (own) {
     look = worn();
     dyes = look ? dyes_of(worn_look()) : 0;
   } else {
@@ -525,7 +551,11 @@ void rf_hook14(u32 *r) {
   const u32 n = r[1] & 0xff;
   u8 *record = players + PLAYERS_FIRST + n * PLAYER_BYTES;
   u16 theirs[LOOK_WORDS];
-  const u16 *look = n == players[SAVE_HUNTER] ? worn() : their_look(record, theirs) ? theirs : 0;
+  const u8 *preview = rf_save_preview(n), *dyes;
+  const u16 *look = preview                    ? previewed(preview, theirs, &dyes)
+                    : n == players[SAVE_HUNTER] ? worn()
+                    : their_look(record, theirs) ? theirs
+                                                 : 0;
   if (!look) return;
   const u32 *from = (const u32 *)record;
   u32 *to = (u32 *)shadow_record;
@@ -1452,8 +1482,17 @@ static void dyes(u8 *ctrl) {
   rf_dyes_frame();
 }
 
+/* Before a save has loaded, only the character select screen's hunters have dyes. */
+static void preview_dyes(u8 *ctrl) {
+  (void)ctrl;
+  if (rf_save_preview(0)) rf_dyes_frame();
+}
+
 void rf_wardrobe_init(u32 reason, u8 *s) {
-  (void)reason;
+  if (reason == RF_BOOT) {
+    rf_on(RF_HOOK_PAD, preview_dyes);
+    return;
+  }
   save = s;
   view = LIST;
   cursor = 0;
