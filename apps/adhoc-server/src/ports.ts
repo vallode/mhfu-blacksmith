@@ -14,7 +14,8 @@
  * round numbers: 20102 alone could be 0 (the Wardrobe's port), 2 (the ghosts')
  * or 102 (the hall's), and 0 wins. Another open port settles most doubts; an
  * offset that isn't round may still read as a rounder neighbour (1230 for 1234)
- * until the game opens its own port 10000 or 20000.
+ * until the game opens its own port 10000 or 20000. In the village a disc has the
+ * ghosts' socket alone, and 20600 is as round at 10600 (the game's port) as at 500: there it's theirs.
  *
  * The offset can't change while a player is logged in, so one already read stands for as
  * long as no other has more of the open ports: with the features' sockets closed (a quest
@@ -110,12 +111,19 @@ function roundness(n: number): number {
 
 /**
  * A player's port offset from the ports of its open PDP sockets; undefined if it has none but
- * port 0. `known`, the offset read before, wins a tie.
+ * port 0. `known`, the offset read before, wins a tie, but in the village
+ * the ghosts' port does.
  */
-export function offsetOf(ports: Iterable<number>, known?: number): number | undefined {
+export function offsetOf(
+  ports: Iterable<number>,
+  known?: number,
+  village = false,
+): number | undefined {
   const votes = new Map<number, number>();
+  const ghosts: number[] = [];
   for (const port of ports) {
     if (port === 0) continue; // PPSSPP leaves 0 as it is: it says nothing
+    if (village) ghosts.push(minus(port, LINK_PORT));
     for (const game of GAME_PORTS) {
       const offset = minus(port, game);
       votes.set(offset, (votes.get(offset) ?? 0) + 1);
@@ -129,5 +137,12 @@ export function offsetOf(ports: Iterable<number>, known?: number): number | unde
       bestVotes = n;
     }
   }
+  // Not if another is far rounder: 20109 alone, an older disc's, is 0 and not the ghosts' 9.
+  const theirs = ghosts.find(
+    (offset) =>
+      votes.get(offset) === bestVotes &&
+      (offset === best || roundness(best!) - roundness(offset) < 2),
+  );
+  if (theirs !== undefined) return theirs;
   return known !== undefined && bestVotes > 0 && votes.get(known) === bestVotes ? known : best;
 }

@@ -92,6 +92,7 @@ menus:
     pnpm --filter whetstone hunt party unknown-gesture
     pnpm --filter whetstone hunt party village-dyes
     pnpm --filter whetstone hunt party village-quest
+    pnpm --filter whetstone hunt party village-join
     pnpm --filter whetstone hunt party away
     pnpm --filter whetstone hunt party hall-smithy
     pnpm --filter whetstone hunt party crowd --seed 1
@@ -126,7 +127,7 @@ connection stalls.
 `join-race` needs only the two hunters its `hunters` says and never enters a
 hall: it forces a timing a random hunt found only by luck, one hunter leaving
 the group exactly as another joins it in the village. Each case waits for the
-join to reach a state — scanning, or in its connect dialog — then takes the
+join to reach a state — scanning, or joining — then takes the
 only other hunter offline for 30 s, or offline and back on; the join must
 still come up, both reach net 4 and count each other by their ghost boxes'
 peer slots. A failed case doesn't stop the rest: circle clears whatever dialog
@@ -136,6 +137,9 @@ failed case with the net states seen.
 `village-quest` has three hunters leave on a village quest while a fourth is online in
 the village: one with the ghosts' hidden hunters slow to load, one with the blob having
 lost track of them, which it must find again. Each must be alone on the quest.
+
+`village-join` times Online coming on in the village: by Auto-connect, by hand, again in the
+same session, and back from a hall. It fails past 2.5 seconds the first time and 1.5 after that.
 
 `silence` holds back one hunter's connections in a quest, the last guest's or,
 with an even seed, the host's, by a proxy between the games and the server

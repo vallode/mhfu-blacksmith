@@ -21,7 +21,16 @@ export const GONE = 15;
  */
 export const MARGIN = 5;
 /** The net's states by number, as the blob's enum names them (village-ghosts.c). */
-const NET_STATES = ["NET_OFF", "NET_UP", "NET_SCAN", "NET_JOIN", "NET_ON", "NET_DOWN", "NET_SHUT"];
+const NET_STATES = [
+  "NET_OFF",
+  "NET_UP",
+  "NET_SCAN",
+  "NET_JOIN",
+  "NET_ON",
+  "NET_DOWN",
+  "NET_SHUT",
+  "NET_LOGIN",
+];
 
 /** A net state's name; a number the blob doesn't name says itself. */
 export function netState(net: number): string {

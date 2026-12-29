@@ -296,6 +296,8 @@ function felyne({ found = true, init = true } = {}) {
     hit,
     added,
     kitchen,
+    /** Whether the meal forecast (blob/meal-dreams.c) has every chef keen. */
+    alwaysCook: () => cpu.call(g.symbol("rf_felyne_always_cook"), []),
     hasSkill,
     record,
     element,
@@ -1088,4 +1090,16 @@ test("Sticky Paws on the first comrade along's own Rob 'em Blind: steal chances 
     "only the first along brings items back",
   );
   assert.deepEqual(robs([], [[3, rob]]), disc, "no perk: the disc's");
+});
+
+test("the meal forecast hears of Head Chef only where it works", () => {
+  const f = felyne();
+  assert.equal(f.alwaysCook(), 0);
+  f.own("Sous Chef");
+  assert.equal(f.alwaysCook(), 0);
+  f.own("Head Chef");
+  assert.equal(f.alwaysCook(), 1);
+  const without = felyne({ found: false });
+  without.own("Head Chef");
+  assert.equal(without.alwaysCook(), 0, "owned, on a disc whose roll it can't change");
 });

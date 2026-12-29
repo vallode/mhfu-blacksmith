@@ -17,8 +17,8 @@
  *
  * The network: "Online" in the START menu's Whetstone window joins an ad
  * hoc group of its own (GROUP) with the game's own net code, the way the
- * Gathering Hall does (bring-up, then the system's connect dialog), and
- * opens a PDP socket on NET_PORT_GHOSTS. Between the two it scans: Whetstone's server
+ * Gathering Hall does but with no dialog where it can (join_direct), and
+ * opens a PDP socket on NET_PORT_GHOSTS. First it scans: Whetstone's server
  * lists a group of its own, the beacon (beacon.h), to a Whetstone disc, and on any other
  * server the row says REFUSED and the net goes down again. Each player sends its self (every other
  * frame while it moves, twice a second while it stands) and, now and then,
@@ -60,6 +60,8 @@ extern u8 *const rf_ghost_queue[];   /* the spawn queue's global */
 extern const u8 rf_ghost_begin[];   /* begin(type, product): bring-up, type 1 ad hoc */
 extern const u8 rf_ghost_tick[];    /* tick(): a step of the phase under way */
 extern const u8 rf_ghost_join[];    /* join(name8): connect to a group */
+/* Joins a group from its scan entry. The game doesn't import it (src/patches/more-imports.ts, ADHOC_JOIN): 0 where it couldn't be added. */
+__attribute__((weak)) s32 sceNetAdhocctlJoin(const void *entry);
 extern const u8 rf_ghost_leave[];   /* leave(): disconnect and shut the net down */
 extern const u8 rf_ghost_disconnect[]; /* sceNetAdhocctlDisconnect */
 extern const u8 rf_ghost_del_handler[];
@@ -80,6 +82,7 @@ extern const u8 rf_ghost_msg_init[];        /* sceUtilityMsgDialogInitStart */
 extern const u8 rf_ghost_msg_status[];      /* sceUtilityMsgDialogGetStatus */
 extern const u8 rf_ghost_osk_status[];      /* sceUtilityOskGetStatus */
 extern u8 *const rf_ghost_town[];          /* the global holding the town object: its state, the quest-taken flag */
+extern const u8 rf_ghost_auto[];           /* the disc's Auto-connect, + 1: 1 off, 2 on */
 extern const u8 rf_ghost_solid[];          /* the disc's Village hunters, + 1: 1 ghosts, 2 normal */
 extern const u8 rf_ghost_print[];      /* print(hud, x, y, string): queues a UTF-16 string; the name tags' calls */
 extern const u8 rf_ghost_project[];    /* project(camera, float out[4], const float in[4]): a world point to the screen */
@@ -345,7 +348,10 @@ static const char product[] = RF_ONLINE_PRODUCT;
 #define SILENT 240
 #define SCAN_WAIT 600      /* frames for the scan to end */
 #define JOIN_WAIT 600      /* frames for a NETCONF_JOIN, which takes 1.5 s to 2.5 s */
-#define AFTER_HALL 120     /* frames after the game goes offline before the net comes up again */
+#define DIRECT_WAIT 150    /* frames for a join with no dialog, which takes half a second and a round trip */
+#define LOGIN_WAIT 6       /* frames from the bring-up to the scan or join: PPSSPP stops the game in either until it has logged in */
+#define AFTER_HALL 120     /* frames after the game goes offline before the net comes up again, at most */
+#define AFTER_DOWN 5       /* ... and once the game's net is all down */
 /*
  * A failure to get online doesn't turn Online off: the net comes up again by
  * itself after RETRY_FIRST frames, then twice as long each time it fails
@@ -356,6 +362,7 @@ static const char product[] = RF_ONLINE_PRODUCT;
 #define RETRY_FIRST 150 /* 5 s */
 #define RETRY_MOST 1800 /* a minute */
 #define EVENT_ERROR 0      /* adhocctl handler events */
+#define EVENT_CONNECT 1
 #define EVENT_SCAN 3
 
 typedef void (*begin_fn)(u32, const u8 *);
@@ -410,7 +417,7 @@ _Static_assert(sizeof(struct identity) == 96, "identity");
 _Static_assert(__builtin_offsetof(struct identity, name) == 4, "name");
 _Static_assert(__builtin_offsetof(struct identity, gear) == 24, "gear");
 
-enum { NET_OFF, NET_UP, NET_SCAN, NET_JOIN, NET_ON, NET_DOWN, NET_SHUT };
+enum { NET_OFF, NET_UP, NET_SCAN, NET_JOIN, NET_ON, NET_DOWN, NET_SHUT, NET_LOGIN };
 /* What a join given up on with its dialog open does once NET_SHUT has run the dialog to its end. */
 enum { THEN_OFF, THEN_FAILED, THEN_CONNECT };
 static u32 shut_then;
@@ -425,6 +432,7 @@ static s32 scan_handler = -1;
 /* The game is online (the Gathering Hall), as pad last read it: the ghosts' net stays off. */
 static u32 hall_online;
 static u32 after_hall; /* frames left for the game's net to go down after the hall's */
+static u32 net_down;   /* frames it has been all down since */
 /* In the village with no quest taken, as pad last read it: join's dialog may start. */
 static u32 town_now;
 /* Left on a quest (game_task's loader call), until back in the village with none taken: the net stays down. */
@@ -434,6 +442,19 @@ static u32 group_listed;
 /* This try's join is NETCONF_JOIN; should it fail (the group gone meanwhile), the next try connects. */
 static u32 joining;
 static u32 connect_next;
+/*
+ * GROUP's entry in the last scan that listed it with the beacon, which a join
+ * with no dialog takes (join_direct), once: only the server's answer in the
+ * session it joined (ALIVE_MAGIC) makes it good for another. So the net coming
+ * up again (back from a hall or a quest) needs no scan, and whatever went
+ * wrong, the next try scans.
+ */
+static u8 group_entry[RF_SCAN_BYTES] __attribute__((aligned(4)));
+static u32 group_known;
+static u32 group_joined;     /* the session was joined from it */
+static u32 direct;           /* this try's join is one with no dialog */
+static volatile u32 joined;  /* its end, as the handler hears it: 0 not yet, else EVENT_CONNECT + 1 or EVENT_ERROR + 1 */
+static u32 auto_done;        /* Auto-connect has had its go since the save loaded or its row was last set */
 static u32 net_frames;
 /*
  * Sessions in a row the server hasn't answered (ALIVE_MAGIC) after a
@@ -614,6 +635,9 @@ static void close_socket(void) {
 /* For link.c: whether the net is on, and its packets to the beacon. */
 static const u8 beacon[6] = RF_BEACON_BSSID;
 u32 rf_ghost_online_now(void) { return rf_ghost_box.net == NET_ON && socket >= 0; }
+
+/* For net-share.c, which shares it in the village: its socket while it's on, else below 0. */
+s32 rf_ghost_socket(void) { return rf_ghost_online_now() ? socket : -1; }
 /* On, but nothing has come from the server: PPSSPP's relay is off, or its port is blocked. */
 u32 rf_ghost_no_relay(void) { return rf_ghost_online_now() && !answered_now && net_frames > SILENT; }
 u32 rf_ghost_to_beacon(const void *data, u32 size) {
@@ -841,6 +865,7 @@ static void talk(void) {
     if (rf_net_receive(socket, mac, &port, inbox, &length) < 0) return; /* NET_WOULD_BLOCK: nothing more */
     if (length == ALIVE_SIZE && inbox[0] == ALIVE_MAGIC && same_mac(mac, hub)) {
       answered_now = 1;
+      if (group_joined) group_known = 1;
       misses = 0;
       silent_frames = 0;
       continue;
@@ -849,6 +874,9 @@ static void talk(void) {
       rf_link_packet((const u8 *)inbox, (u32)length);
       rf_release_packet((const u8 *)inbox, (u32)length);
       heard_halls((const u8 *)inbox, (u32)length);
+      /* Hunter marks' answer: it asks on this socket too (net-share.c). */
+      if (rf_net_put && length >= RF_LINK_HEADER && inbox[0] == RF_LINK_MAGIC && ((const u8 *)inbox)[4] == RF_MARKS)
+        rf_net_put(mac, inbox, (u32)length);
       continue;
     }
     if (frozen || same_mac(mac, own_mac)) continue;
@@ -878,6 +906,7 @@ static void hand_over(void) {
   if (progress >= 2) ((call_fn)rf_ghost_adhoc_term)();
   if (progress >= 1) ((call_fn)rf_ghost_net_term)();
   progress = 0;
+  direct = 0;
   rf_ghost_box.net = NET_OFF; /* `want` kept: the row stays ON, and the net comes up again after the hall */
   drop_peers();
   gear_drop(); /* the hall's net wants the memory */
@@ -899,11 +928,17 @@ static u32 beacon_listed(void) {
     if (rf_scan_roster_like(e)) continue; /* a hunter's name, not a group's */
     u32 same = 1;
     for (u32 c = 0; c < 8; c++) same &= e[RF_SCAN_NAME + c] == (u8)group[c];
-    group_listed |= same;
+    if (same) {
+      group_listed = 1;
+      for (u32 b = 0; b < RF_SCAN_BYTES; b++) group_entry[b] = e[b];
+    }
   }
   if (connect_next) group_listed = 0; /* the last NETCONF_JOIN failed */
   connect_next = 0;
-  return rf_beacon_listed(rf_online_scan, len);
+  const u32 ours = rf_beacon_listed(rf_online_scan, len);
+  group_known = group_listed && ours;
+  group_joined = 0;
+  return ours;
 }
 
 /*
@@ -940,6 +975,7 @@ static void on_event(s32 event, s32 error, void *arg) {
   (void)error;
   (void)arg;
   if (event == EVENT_SCAN || event == EVENT_ERROR) scanned = (u32)event + 1;
+  if (event == EVENT_CONNECT || event == EVENT_ERROR) joined = (u32)event + 1;
 }
 
 static void drop_scan_handler(void) {
@@ -947,19 +983,55 @@ static void drop_scan_handler(void) {
   scan_handler = -1;
 }
 
+static s32 add_handler(void) {
+  if (scan_handler < 0)
+    scan_handler = ((s32(*)(void (*)(s32, s32, void *), void *))rf_ghost_add_handler)(on_event, 0);
+  return scan_handler;
+}
+
 /* Scans for the beacon, hearing its end with a handler of the blob's own. */
 static s32 start_scan(void) {
   scanned = 0;
-  scan_handler = ((s32(*)(void (*)(s32, s32, void *), void *))rf_ghost_add_handler)(on_event, 0);
-  if (scan_handler < 0) return scan_handler;
-  return ((call_fn)rf_ghost_scan)();
+  const s32 r = add_handler();
+  return r < 0 ? r : ((call_fn)rf_ghost_scan)();
+}
+
+/*
+ * The socket. In PPSSPP's relay mode opening one stops the game for a round
+ * trip, or up to 5 s if the server isn't there. So after a scan that listed the
+ * beacon it's opened as the join starts, before the others appear; with no scan
+ * to say the server's there, or if that failed, once the hunter is in the group.
+ */
+static void open_socket(void) {
+  if (socket < 0) socket = rf_net_open(own_mac, NET_PORT_GHOSTS, PDP_BUFFER);
+}
+
+/*
+ * Joins GROUP from its entry in the scan, with no dialog: half a second, where
+ * the dialog opens, scans again, joins and closes, 2.3 s. The net code is left
+ * in its connect phase without a step of it taken (its tick would open the
+ * dialog); its own handler hears the connect too, which is all its way down
+ * asks about. With no dialog it needs neither the system's volatile memory
+ * nor a save's dialog closed. 0 if it can't, and join's dialog has to.
+ */
+static u32 join_direct(void) {
+  if (!sceNetAdhocctlJoin || !group_known || add_handler() < 0) return 0;
+  joined = 0;
+  group_known = 0;
+  if (sceNetAdhocctlJoin(group_entry) < 0) return 0;
+  direct = group_joined = 1;
+  rf_ghost_box.net = NET_JOIN;
+  net_frames = 0;
+  return 1;
 }
 
 /* The net goes down: why, for the row; `want` stays as the row has it. */
 static void go_down(u32 why) {
   drop_scan_handler();
+  close_socket();
   group_listed = 0;
   joining = 0;
+  direct = 0;
   if (rf_net_link[NET_PHASE] != NET_PHASE_DOWN) ((leave_fn)rf_ghost_leave)();
   trouble = why;
   rf_ghost_box.net = NET_DOWN;
@@ -968,6 +1040,7 @@ static void go_down(u32 why) {
 
 /* The net goes down by itself: REFUSED waits for the player, FAILED tries again later. */
 static void give_up(u32 why) {
+  group_known = 0;
   if (!rf_ghost_box.want) {
     go_down(FINE); /* turned off meanwhile: nothing to try again */
     return;
@@ -1051,6 +1124,7 @@ static void defer_net(void) {
 }
 
 static u32 defer_dialog(u32 param, u32 *pending) {
+  if (direct) return 0; /* no dialog to wait for */
   if (rf_ghost_box.net != NET_JOIN && rf_ghost_box.net != NET_SHUT) return 0;
   defer_net();
   if (dialog_status() <= 0) return 0;
@@ -1111,24 +1185,28 @@ static void network(u32 town) {
   case NET_UP: {
     s32 r = ((tick_fn)rf_ghost_tick)();
     if (r == TICK_UP) {
-      if (!town) {
-        /* Off to a quest meanwhile: down, and up again in the village. */
-        go_down(FINE);
-        return;
-      }
-      if (start_scan() < 0) {
-        give_up(FAILED);
-        return;
-      }
-      rf_ghost_box.net = NET_SCAN;
+      rf_ghost_box.net = NET_LOGIN;
       net_frames = 0;
     } else if (rf_net_link[NET_PHASE] == NET_PHASE_DOWN || net_frames > GIVE_UP) {
       give_up(FAILED);
     }
     return;
   }
+  case NET_LOGIN:
+    if (!rf_ghost_box.want || !town) {
+      go_down(FINE); /* off to a quest meanwhile: up again in the village */
+      return;
+    }
+    if (net_frames < LOGIN_WAIT || join_direct()) return;
+    if (start_scan() < 0) {
+      give_up(FAILED);
+      return;
+    }
+    rf_ghost_box.net = NET_SCAN;
+    net_frames = 0;
+    return;
   case NET_SCAN:
-    if (!rf_ghost_box.want) {
+    if (!rf_ghost_box.want || departed) {
       go_down(FINE);
       return;
     }
@@ -1136,7 +1214,6 @@ static void network(u32 town) {
       if (net_frames > SCAN_WAIT) give_up(FAILED);
       return;
     }
-    drop_scan_handler();
     if (scanned != EVENT_SCAN + 1) {
       give_up(FAILED);
       return;
@@ -1145,6 +1222,11 @@ static void network(u32 town) {
       give_up(BAD_SERVER);
       return;
     }
+    if (join_direct()) {
+      open_socket();
+      return;
+    }
+    drop_scan_handler();
     if (!town) {
       go_down(FINE); /* off to a quest meanwhile: up again in the village */
       return;
@@ -1158,13 +1240,24 @@ static void network(u32 town) {
       end_join(THEN_OFF);
       return;
     }
-    if (!town && dialog_status() <= 0) {
+    if (direct ? departed : !town && dialog_status() <= 0) {
       go_down(FINE);
       return;
     }
-    s32 r = ((tick_fn)rf_ghost_tick)();
+    s32 r;
+    if (direct) {
+      r = joined == EVENT_CONNECT + 1 ? TICK_JOINED : 0;
+      if (joined == EVENT_ERROR + 1 || (!r && net_frames > DIRECT_WAIT)) {
+        reconnect();
+        return;
+      }
+    } else {
+      r = ((tick_fn)rf_ghost_tick)();
+    }
     if (r == TICK_JOINED) {
-      socket = rf_net_open(own_mac, NET_PORT_GHOSTS, PDP_BUFFER);
+      drop_scan_handler();
+      direct = 0;
+      open_socket();
       if (socket < 0) {
         give_up(FAILED);
         return;
@@ -1204,6 +1297,7 @@ static void network(u32 town) {
     else if (misses < MISSES && ++silent_frames > SILENT) {
       /* The session's gone: down, `want` kept, and up again. */
       if (!answered_now) misses++;
+      group_known = 0; /* another server's, maybe: it scans for the beacon again */
       send(0); /* in case only what comes in stopped: the others see the hunter go */
       close_socket();
       go_down(FINE);
@@ -1273,13 +1367,20 @@ static void set_on(u32 choice) {
   rf_ghost_box.want = choice;
   retry_now();
 }
+/* The row, set by the player: OFF holds against Auto-connect until the game closes. */
+static void set_row(u32 choice) {
+  if (choice) *rf_kept &= ~(u32)RF_KEPT_OFFLINE;
+  else *rf_kept |= RF_KEPT_OFFLINE;
+  group_known = 0; /* PPSSPP's server may have been changed meanwhile: it scans for the beacon again */
+  set_on(choice);
+}
 static struct rf_setting setting = {
     "Online",
     HELP_OFF,
     (const char *const *)values,
     2,
     get_on,
-    set_on,
+    set_row,
     RF_GROUP_ONLINE,
 };
 static u32 get_on(void) {
@@ -1328,6 +1429,35 @@ static const struct rf_setting looks_setting = {
     2,
     solid,
     set_solid,
+    RF_GROUP_ONLINE,
+};
+
+/*
+ * Auto-connect: Online comes on by itself, once, the first time the hunter is
+ * free in the village after a save loads, or as this is set ON. The Online row
+ * has the say: set OFF, it stays off until the game closes (RF_KEPT_OFFLINE),
+ * "Exit game" at the bed and another load included.
+ */
+static u32 auto_connect(void) {
+  const struct rf_save_data *d = rf_save_data();
+  const u8 c = d ? d->auto_connect : 0;
+  return c && c <= 2 ? c - 1u : (u32)rf_ghost_auto == 2;
+}
+static void set_auto(u32 choice) {
+  struct rf_save_data *d = rf_save_data();
+  if (!d || choice > 1) return;
+  d->auto_connect = (u8)(choice + 1);
+  if (choice) *rf_kept &= ~(u32)RF_KEPT_OFFLINE;
+  auto_done = 0;
+}
+static const char *const auto_names[] = {"OFF", "ON"};
+static const struct rf_setting auto_setting = {
+    "Auto-connect",
+    "Turns Online on by itself\neach time you load your\nhunter. Turn Online off\nand it stays off until\nyou close the game.",
+    auto_names,
+    2,
+    auto_connect,
+    set_auto,
     RF_GROUP_ONLINE,
 };
 
@@ -2303,8 +2433,11 @@ static void town(u8 *table) {
   if (hall_online) {
     trouble = FINE;
     after_hall = AFTER_HALL;
+    net_down = 0;
   } else if (after_hall && !frozen) {
-    after_hall--;
+    const u32 down = rf_net_link[NET_PHASE] == NET_PHASE_DOWN && !rf_net_link[NET_PROGRESS];
+    net_down = down ? net_down + 1 : 0;
+    after_hall = net_down >= AFTER_DOWN ? 0 : after_hall - 1;
   }
   if (rf_ghost_box.net != NET_OFF) {
     if (hall_online) {
@@ -2315,7 +2448,17 @@ static void town(u8 *table) {
     }
   }
   town_now = may_join(table);
-  if (town_now) departed = 0;
+  if (town_now) {
+    departed = 0;
+    /*
+     * As a save loads that's before there is a town, so it connects behind the
+     * loading screen. Join's dialog, should it come to that, runs there too.
+     */
+    if (!auto_done && auto_connect()) {
+      auto_done = 1;
+      if (!rf_ghost_box.want && !(*rf_kept & RF_KEPT_OFFLINE)) set_on(1);
+    }
+  }
   network(town_now);
   crowd = 0;
   if (!village) {
@@ -2543,16 +2686,35 @@ void rf_village_ghosts_init(u32 reason, u8 *save) {
   rf_ghost_box.net = NET_OFF;
   rf_ghost_box.want = 0;
   trouble = FINE;
+  /*
+   * Left at the bed for the title while online, the net is still up as a save
+   * loads, and all that says so here is wiped (every feature's statics are, as
+   * the blob is read in anew): it goes down before it comes up again. The ad
+   * hoc library's end closes its socket.
+   */
+  if (rf_net_link[NET_PROGRESS]) {
+    if (rf_net_link[NET_PHASE] != NET_PHASE_DOWN) ((leave_fn)rf_ghost_leave)();
+    rf_ghost_box.net = NET_DOWN;
+    net_frames = 0;
+  }
   hall_online = 0;
   after_hall = 0;
+  net_down = 0;
   departed = 0;
+  auto_done = 0;
+  group_known = 0;
+  group_joined = 0;
+  direct = 0;
   socket = -1;
   scan_handler = -1;
   pending_savedata = 0;
   pending_msg = 0;
   gear_drop();
   rf_ghost_draw_slot[0] = (u32)draw; /* the hunter class's draw goes through the crowd's */
-  if (rf_add_setting) rf_add_setting(&setting);
+  if (rf_add_setting) {
+    rf_add_setting(&setting);
+    rf_add_setting(&auto_setting);
+  }
   rf_link_init(); /* its row, under this one */
   if (rf_add_setting) rf_add_setting(&looks_setting);
   rf_setup_init();

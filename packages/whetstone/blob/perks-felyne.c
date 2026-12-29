@@ -93,9 +93,6 @@ extern const u8 rf_kitchen_meals_disc[] __attribute__((weak));
 enum { KITCHEN_HAND = 1, SOUS_CHEF, HEAD_CHEF };
 
 /* The save: the chefs and the comrades (records of 0x70), and the meal eaten. */
-#define CHEFS 5
-#define CHEF_WORKING 3 /* +0 state */
-#define CHEF_LEVEL 3   /* +3, 1-9 */
 #define CHEF_MAX_LEVEL 9
 #define COMRADES 13
 #define ACTIVE_COMRADES 3 /* the Active Roster: the first records */
@@ -242,6 +239,8 @@ static u32 kitchen_scale(void) {
   return 0;
 }
 
+u32 rf_felyne_always_cook(void) { return data && (u32)rf_perks_felyne == 1 && kitchen_scale() == HEAD_CHEF; }
+
 /* The island's gates on a normal disc: meals eaten, chefs at level 9, the best comrade's level. */
 static u8 *chef(u32 i) { return save + SAVE_CHEFS + FELYNE_BYTES * i; }
 static u8 *comrade(u32 i) { return save + SAVE_COMRADES + FELYNE_BYTES * i; }
@@ -251,7 +250,7 @@ static int felyne_progress(const gate_t *g, u32 *out) {
   if (g->what == CT_MEALS) {
     n = data->gate_meals;
   } else if (g->what == CT_CHEFS_MAX) {
-    for (u32 i = 0; i < CHEFS; i++) n += chef(i)[0] && (s8)chef(i)[CHEF_LEVEL] >= CHEF_MAX_LEVEL;
+    for (u32 i = 0; i < CHEF_COUNT; i++) n += chef(i)[0] && (s8)chef(i)[CHEF_LEVEL] >= CHEF_MAX_LEVEL;
   } else if (g->what == CT_COMRADE_LEVEL) {
     for (u32 i = 0; i < COMRADES; i++) {
       const u32 level = comrade(i)[COMRADE_LEVEL] + 1u;
@@ -662,8 +661,8 @@ static void felyne_init(void) {
 
 /* A chef's XP for a meal: the first working chef's counts the meal eaten (the chef route's gate). */
 static void count_meal(u32 i) {
-  for (u32 c = 0; c < CHEFS; c++) {
-    if (chef(c)[0] != CHEF_WORKING) continue;
+  for (u32 c = 0; c < CHEF_COUNT; c++) {
+    if (chef(c)[0] != CHEF_HIRED) continue;
     if (c == i && data->gate_meals < 0xffff) data->gate_meals++;
     break;
   }

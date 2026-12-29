@@ -6,6 +6,7 @@ import { loadGame } from "../src/game/load.js";
 import { findImports } from "../src/patches/code-loader.js";
 import { codeSegment, jTo, segmentOffset } from "../src/patches/mips.js";
 import {
+  ADHOC_JOIN,
   findLibrary,
   type MoreImports,
   moreImportsCode,
@@ -14,7 +15,6 @@ import {
   onePerLibrary,
   writeMoreImports,
 } from "../src/patches/more-imports.js";
-import { ADHOC_JOIN } from "../src/patches/hall-entry.js";
 import { POWER_CLOCK } from "../src/patches/power-clock.js";
 import { realDisc } from "./real-discs.js";
 
@@ -82,9 +82,9 @@ for (const [what, imported, more] of [
   });
 }
 
-test("a library takes the calls of one feature", () => {
+test("a library takes one list of calls, which features may share", () => {
   const both = [POWER_CLOCK, ADHOC_JOIN];
-  assert.equal(onePerLibrary(both), both);
+  assert.deepEqual(onePerLibrary([...both, ADHOC_JOIN]), both);
   assert.throws(() => onePerLibrary([...both, { ...ADHOC_JOIN, add: {} }]), /sceNetAdhocctl/);
 });
 

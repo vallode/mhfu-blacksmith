@@ -315,6 +315,8 @@ struct rf_save_data {
   u8 comrade_color[20];
   /* Climb by running (auto-climb.c): off 0, dash 1 or run and dash 2, + 1; 0 for the disc's default */
   u8 auto_climb;
+  /* Auto-connect (village-ghosts.c): off 0 + 1 or on 1 + 1; 0 for the disc's default */
+  u8 auto_connect;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /* The Request Board's postings (requests.h names the values). */
@@ -361,6 +363,8 @@ struct rf_save_more {
   struct rf_request requests[RF_REQUEST_SLOTS];
   /* Wardrobe (wardrobe.c): every look's dyes, a part each, the body's | the trim's << 4 (dyes.h); 0 none */
   u8 wardrobe_dyes[RF_WARDROBE_LOOKS + RF_WARDROBE_MORE][RF_WARDROBE_PARTS];
+  /* Meal forecast (meal-dreams.c): counts meals eaten and worn off by turns, so odd after a meal */
+  u8 meal_turn;
 };
 _Static_assert(sizeof(struct rf_save_more) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -483,6 +487,7 @@ RF_SAVE_AT(village_hunters, 3749);
 RF_SAVE_AT(comrade_color_id, 3750);
 RF_SAVE_AT(comrade_color, 3751);
 RF_SAVE_AT(auto_climb, 3771);
+RF_SAVE_AT(auto_connect, 3772);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \
@@ -505,6 +510,7 @@ RF_MORE_AT(requests_fulfilled, 2606);
 RF_MORE_AT(requests_by_kind, 2608);
 RF_MORE_AT(requests, 2620);
 RF_MORE_AT(wardrobe_dyes, 2680);
+RF_MORE_AT(meal_turn, 2840);
 #undef RF_MORE_AT
 /*
  * The welcome window's `intro`: due when rf_init sets the data up (a new
@@ -555,6 +561,8 @@ __attribute__((weak)) u32 rf_swap_confirm_on(void);
 __attribute__((weak)) void rf_button_icons_refresh(void);
 /* village-night.c, when it's in the blob: roll whether Pokke Village is at night next. */
 __attribute__((weak)) void rf_village_night_roll(void);
+/* perks-felyne.c (weak: 0 otherwise): whether the Head Chef perk makes every chef's skill trigger. */
+__attribute__((weak)) u32 rf_felyne_always_cook(void);
 __attribute__((weak)) u32 rf_true_values_on(void);
 /* harvest.c, when it's in the blob: before the farm's restock, the Seed Shed's replanting. */
 __attribute__((weak)) void rf_harvest_restock(void);
@@ -803,6 +811,7 @@ struct rf_save_data *rf_save_data(void);
  */
 extern u32 *rf_kept;
 #define RF_KEPT_PPSSPP_SETUP 1 /* ppsspp-setup.c wrote PPSSPP's settings, for the next start */
+#define RF_KEPT_OFFLINE 2      /* village-ghosts.c: the player set Online OFF, which Auto-connect leaves so */
 struct rf_save_more *rf_save_more(void);
 
 /*

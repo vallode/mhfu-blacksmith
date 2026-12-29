@@ -21,7 +21,7 @@
  * unlinked save) clears the save's link here too; a wrong proof gets no
  * answer, and WRONG only answers link.c's button entries.
  *
- * In the village the socket opens while village-ghosts.c's net is up (the
+ * In the village the socket is the ghosts', while village-ghosts.c's net is up (the
  * game's own online state is off there), and link.c has proven the login on
  * the ghosts' socket already. The village holds far more hunters than a
  * MARKS lists, so its asks name the MACs of the tags drawn lately:
@@ -75,7 +75,6 @@ enum { HELLO = 1, CHALLENGE, PROOF, KNOWN, FORGET };
 #define HELLO_EVERY 300
 #define HELLOS 30
 #define MARKS_ASK 11
-#define MARKS_ANSWER 12
 #define MARKS_MAX 16
 #define HELLO_BODY (ID_LEN + NAME_WORDS * 2)
 #define PROOF_BODY (ID_LEN + TAG_LEN)
@@ -271,7 +270,7 @@ static void ask(u8 *ctrl) {
       }
       continue;
     }
-    if (in[4] != MARKS_ANSWER || length < RF_LINK_HEADER + 4) continue;
+    if (in[4] != RF_MARKS || length < RF_LINK_HEADER + 4) continue;
     const u32 count = in[RF_LINK_HEADER];
     if (count > MARKS_MAX || (u32)length < RF_LINK_HEADER + 4 + count * ENTRY) continue;
     heard = 1;
