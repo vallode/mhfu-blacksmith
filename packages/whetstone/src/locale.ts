@@ -13,8 +13,11 @@ import type { BlobStrings } from "./blob/link.js";
 /**
  * Languages supported for patched discs. Add a language code here once its
  * `locales/<code>/` directory is created and passes `pnpm --filter whetstone l10n check`.
+ * The code is the directory's name, which is Crowdin's `%two_letters_code%`
+ * (`crowdin.yml`): `pt` is its Brazilian Portuguese. The builder offers a
+ * language once some of it is translated (`localeCoverage`).
  */
-export const LOCALES = ["en", "es"] as const;
+export const LOCALES = ["en", "es", "fr", "de", "it", "pt", "ja"] as const;
 export type Locale = (typeof LOCALES)[number];
 export const DEFAULT_LOCALE: Locale = "en";
 
@@ -27,11 +30,16 @@ export interface LocaleInfo {
   /**
    * EU disc DATA.BIN message file index holding official game strings
    * (monster/item/equipment/skill names and Bestiary descriptions), if the
-   * EU disc includes it (en 19, fr 20, de 21, it 22, es 23).
+   * EU disc includes it (en 19, fr 20, de 21, it 22, es 23). Without one, the
+   * game's own names are the English ones.
    */
   euMessageFile?: number;
-  /** Quest `LangPTRs` slot index (0 ja, 1 en, 2 de, 3 fr, 4 es, 5 it, 6 ko). */
-  questSlot: number;
+  /**
+   * Quest `LangPTRs` slot index (0 ja, 1 en, 2 de, 3 fr, 4 es, 5 it, 6 ko), if
+   * the game has one for it. The custom quests need none: they write their
+   * text to every slot, whatever language the game is in.
+   */
+  questSlot?: number;
 }
 
 export const LOCALE_INFO: Readonly<Record<Locale, LocaleInfo>> = {
@@ -48,6 +56,40 @@ export const LOCALE_INFO: Readonly<Record<Locale, LocaleInfo>> = {
     englishName: "Spanish",
     euMessageFile: 23,
     questSlot: 4,
+  },
+  fr: {
+    code: "fr",
+    nativeName: "Français",
+    englishName: "French",
+    euMessageFile: 20,
+    questSlot: 3,
+  },
+  de: {
+    code: "de",
+    nativeName: "Deutsch",
+    englishName: "German",
+    euMessageFile: 21,
+    questSlot: 2,
+  },
+  it: {
+    code: "it",
+    nativeName: "Italiano",
+    englishName: "Italian",
+    euMessageFile: 22,
+    questSlot: 5,
+  },
+  // The game was never released in Portuguese, so it has neither.
+  pt: {
+    code: "pt",
+    nativeName: "Português (Brasil)",
+    englishName: "Portuguese",
+  },
+  // The EU disc has no Japanese. The JP disc does, but its names aren't read (`readDiscMonsterNames`).
+  ja: {
+    code: "ja",
+    nativeName: "日本語",
+    englishName: "Japanese",
+    questSlot: 0,
   },
 };
 
@@ -396,10 +438,11 @@ export function extractControlCodes(text: string): {
 }
 
 /**
- * Characters known to render cleanly in MHFU's EU PSP font:
- * printable ASCII + newline, Latin-1 Supplement (Spanish/French/German/Italian
- * accented letters, `¡`, `¿`, `×`, `÷`, `°`, `º`, `ª`, `«`, `»`), and symbols
- * already used by Whetstone (`★`, `☆`, `●`, `○`, `△`, `□`, `…`, `—`, `–`, `−`, `▶`, `◀`).
+ * Characters every language can use: printable ASCII + newline, Latin-1
+ * Supplement (accented letters, `¡`, `¿`, `×`, `÷`, `°`, `º`, `ª`, `«`, `»`),
+ * French's `œ`, `Œ` and `Ÿ`, and symbols already used by Whetstone. The game
+ * draws its text on every disc (EU, US, JP and FUComplete) with the PSP's own
+ * Japanese font, `jpn0.pgf`, which has all of these.
  */
 const ALLOWED_EXTRA_CHARS = new Set([
   "\n",
@@ -416,26 +459,53 @@ const ALLOWED_EXTRA_CHARS = new Set([
   "▶",
   "◀",
   "™",
+  "œ",
+  "Œ",
+  "Ÿ",
 ]);
 
-/** Characters in `text` that may not render in MHFU's EU PSP font. */
-export function unsupportedChars(text: string): string[] {
+let japanese: ReadonlySet<string> | undefined;
+
+/**
+ * What Japanese adds: the kana, kanji, punctuation and full-width letters of
+ * JIS X 0208 (rows 1-8 and 16-84), all in `jpn0.pgf`. Its characters below
+ * U+3000 are left out: the game draws some of them half as wide as
+ * `displayColumns` counts. Half-width katakana isn't in it, for the same reason.
+ */
+export function japaneseChars(): ReadonlySet<string> {
+  if (japanese) return japanese;
+  const chars = new Set<string>();
+  const decoder = new TextDecoder("euc-jp");
+  for (let row = 1; row <= 84; row++) {
+    if (row > 8 && row < 16) continue;
+    for (let cell = 1; cell <= 94; cell++) {
+      const ch = decoder.decode(Uint8Array.of(0xa0 + row, 0xa0 + cell));
+      if (ch.length === 1 && ch >= "\u3000" && ch !== "\ufffd") chars.add(ch);
+    }
+  }
+  return (japanese = chars);
+}
+
+/** Characters in `text` that may not render, or not at their counted width, in a `locale` translation. */
+export function unsupportedChars(text: string, locale?: string): string[] {
   const bad = new Set<string>();
   for (const ch of text) {
     const cp = ch.codePointAt(0)!;
     const isAscii = cp >= 0x20 && cp <= 0x7e;
     const isLatin1 = cp >= 0x00a0 && cp <= 0x00ff;
-    if (!isAscii && !isLatin1 && !ALLOWED_EXTRA_CHARS.has(ch)) {
-      bad.add(ch);
-    }
+    if (isAscii || isLatin1 || ALLOWED_EXTRA_CHARS.has(ch)) continue;
+    if (locale === "ja" && japaneseChars().has(ch)) continue;
+    bad.add(ch);
   }
   return [...bad];
 }
 
 /**
  * Display columns `text` takes in MHFU's HUD printer, mirroring `rf_columns`
- * in `blob/rf-util.h`: `~Cxx` is 0, `~Bxx`/`~Ixx` is 2, ASCII and Latin-1
- * letters are 1, `×`/`÷` and symbols/CJK are 2.
+ * in `blob/rf-util.h`: `~Cxx` is 0, `~Bxx`/`~Ixx` is 2, ASCII and Latin
+ * letters are 1, `×`/`÷` and symbols/CJK are 2. The game (EU 0x08894874) draws
+ * `×`, `÷`, `…` and dashes in 1, so those are counted one too wide, never too
+ * narrow.
  */
 export function displayColumns(text: string): number {
   let cols = 0;
@@ -458,8 +528,8 @@ export function displayColumns(text: string): number {
     if (cp < 0x80) cols += 1;
     else if (cp === 0xd7 || cp === 0xf7)
       cols += 2; // ×, ÷
-    else if (cp <= 0xff)
-      cols += 1; // Latin-1 Supplement
+    else if (cp < 0x250)
+      cols += 1; // Latin-1 Supplement and Extended (œ), the game's own bound
     else cols += 2;
   }
   return cols;
@@ -469,8 +539,13 @@ export function displayColumns(text: string): number {
  * Validates a translated string against its English source. Returns a list of
  * human-readable errors (empty when valid). Enforces printf specifier order
  * and types so a bad translation can never crash `rf_print` on the PSP.
+ * `locale` decides which characters it can use.
  */
-export function validateTranslation(english: string, translated: string): string[] {
+export function validateTranslation(
+  english: string,
+  translated: string,
+  locale?: string,
+): string[] {
   const errors: string[] = [];
   if (translated.includes("\0")) {
     errors.push("contains an embedded NUL byte");
@@ -504,7 +579,7 @@ export function validateTranslation(english: string, translated: string): string
   ) {
     errors.push("opens a ~C colour code without closing with ~C00");
   }
-  const bad = unsupportedChars(translated);
+  const bad = unsupportedChars(translated, locale);
   if (bad.length > 0) {
     errors.push(
       `contains unsupported font character(s): ${bad.map((c) => JSON.stringify(c)).join(", ")}`,

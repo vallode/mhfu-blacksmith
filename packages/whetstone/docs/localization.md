@@ -37,17 +37,40 @@ recompiled objects.
 
 ### UTF-8 display widths (`blob/rf-util.h`, `src/locale.ts`)
 
-MHFU's EU font renders UTF-8 strings including Latin-1 accented characters
-(`á é í ó ú ñ ü ¡ ¿ Á É Í Ó Ú Ñ Ü`). Because accented UTF-8 characters are 2
+Every disc's text is UTF-8, drawn with the PSP's own Japanese font (see
+[The font](#the-font)). Because accented UTF-8 characters are 2
 bytes long, measuring visual width with `rf_length()` (bytes) shifts centred
 labels and risks splitting multi-byte sequences when truncating.
 
 - `rf_columns()` (`blob/rf-util.h`) and its TypeScript mirror
   `displayColumns()` (`src/locale.ts`) count visual columns: `~Cxx` is 0,
-  `~Bxx`/`~Ixx` is 2, ASCII and Latin-1 letters are 1, `×`/`÷` and 3-byte
-  symbols (`★`, `●`) are 2.
+  `~Bxx`/`~Ixx` is 2, ASCII and Latin letters are 1, `×`/`÷` and 3-byte
+  characters (`★`, `●`, kana, kanji) are 2.
 - `rf_utf8_step()` steps whole UTF-8 codepoints when truncating strings (such
   as Bestiary hitzone part names).
+
+### The font
+
+The game has no font of its own. Its printer (EU `0x088920A8`, the same code on
+the US and JP discs) opens the PSP's with `sceFontFindOptimumFont`, asking for
+language 1, Japanese, on every disc (EU `0x08892E7C`, JP `0x0889293C`): that's
+`jpn0.pgf`, on every PSP and in PPSSPP. FUComplete changes nothing in this.
+
+- **What it has:** all of Latin-1, `œ`, `Œ`, `Ÿ`, the symbols we use and all of
+  JIS X 0208, in Sony's font and in PPSSPP's stand-in. So Japanese can be
+  offered on every disc, and so can each Latin language.
+- **Widths** (EU `0x08894874`): below U+0250, U+2000–206F and U+20A0–20CF take
+  half a glyph, a column; the rest, kana and kanji too, take two. `rf_columns`
+  counts `×`, `÷`, `…` and dashes as two where the game draws one, so a line
+  with them is a little shorter than counted. (Changing it would change the
+  English discs.)
+- **Line breaks:** the printer breaks a line only at `\n`. Of our own code only
+  the pact's cards wrap a translated string, at spaces (`split`,
+  `blob/pact-window.c`).
+- **Centering:** a few windows count columns their own way, an accented letter as
+  two (`pact-window.c`, `perks.c`, `wishlist.c`) or by bytes (`chef-duel.c`,
+  `favorites.c`, `requests.c`), so their centred or right-aligned lines sit
+  a little to the left in other languages.
 
 ### Disc-native & TypeScript-built text
 
@@ -58,7 +81,8 @@ labels and risks splitting multi-byte sequences when truncating.
   (`src/patches/hunt-stats.ts`)**: on EU discs, official localized monster
   names and Bestiary descriptions are read directly from `DATA.BIN`'s language
   message file (`LOCALE_INFO[locale].euMessageFile`, e.g. file 23 for Spanish),
-  falling back to English file 19 / `BESTIARY_TEXT`. Bestiary family names and
+  falling back to English file 19 / `BESTIARY_TEXT`. A language the EU disc
+  lacks (Portuguese, Japanese) has the English names, on every disc. Bestiary family names and
   body part names come from `locales/<lang>/quests.json`.
 - **Custom quests (`src/patches/endless.ts`, `src/patches/overrun.ts`)**:
   quest card text and labels come from `locales/<lang>/quests.json` (falling
@@ -67,6 +91,10 @@ labels and risks splitting multi-byte sequences when truncating.
   all six language slots (`en`, `de`, `fr`, `es`, `it`, `ja`).
 
 ## Web builder (`apps/whetstone`)
+
+- The builder offers a language once something in it is translated, with how
+  much ("Français (12% translated)") up to 95%. `build.mjs` counts it
+  (`localeCoverage`) as it builds. With none translated, the choice is hidden.
 
 - `apps/whetstone/build.mjs` merges `packages/whetstone/locales/<lang>/*.json`
   into one compact `dist/locales/<lang>.json` per non-English locale.
@@ -91,14 +119,15 @@ Limits are enforced in three places:
    - `sync [locale]` — updates `locales/<locale>/*.json` with new English keys
      and removes stale ones; also bootstraps new language directories.
    - `wrap [locale]` — auto-wraps overflowing multi-line prose strings to their
-     exact column and line limits.
+     exact column and line limits (Japanese between characters).
    - `check [locale]` — strictly validates catalog & Crowdin source freshness,
      every English source string's own limit, JSON shape, printf specifier
      safety, `~C`/`~B`/`~I` control codes, font charset, and every per-string
      column/line/byte/runtime-wrap limit (all violations fail with exit code 1).
    - `status [locale]` — prints translation coverage per domain file.
    - `glossary <locale> [out.csv]` — exports official MHFU terminology from
-     `data/locales/<locale>.json` as a Crowdin glossary CSV.
+     `data/locales/<locale>.json` as a Crowdin glossary CSV (Japanese item names
+     from `data/strings/ja.json`; Portuguese has none).
    - `crowdin-meta` — pushes per-string `maxLength` and `context` to Crowdin
      via API v2.
 3. **CI (`test/l10n.test.ts`)**: verifies catalog and Crowdin source freshness,
