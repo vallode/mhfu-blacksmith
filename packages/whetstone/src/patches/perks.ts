@@ -434,7 +434,7 @@ export function preparePerks(
   const gatheringCalls = typeof gathering === "string" ? [] : gathering.calls;
   if (typeof gathering === "string") {
     notes.push(
-      `The gathering perks (Master Surveyor and the Forager tree) are left out: ${gathering}.`,
+      `The gathering perks (Master Surveyor and the Forager tree) and the Gathering icon are left out: ${gathering}.`,
     );
     Object.assign(externs, GATHERING_OFF);
   } else {
@@ -442,7 +442,7 @@ export function preparePerks(
     Object.assign(externs, gathering.externs);
     notes.push(...gathering.notes);
     if (typeof vitals === "string") {
-      notes.push("The gather cue shows without its background and □ button.");
+      notes.push("The Gathering icon shows without its background and □ button.");
     }
   }
 
@@ -776,6 +776,7 @@ export function prepareGuildPerks(plan: LoaderPlan) {
   }
   Object.assign(plan.externs, found.externs, {
     rf_perks_board: options.perksBoard ? 2 : 1,
+    rf_gathering_cue_mode: settings["hud.gatherIcon"] ? 2 : 1,
     rf_perks_spoils_rescue: found.carveRescue ? 1 : 0,
   });
   Object.assign(plan.data, found.data ?? {});

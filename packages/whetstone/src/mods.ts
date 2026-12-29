@@ -1386,7 +1386,7 @@ function addGatheringCue(game: GameData, edits: Edits, { perks, externs }: Loade
   if (!perks?.gathering) return;
   if (addCueArt(game, edits)) externs.rf_gathering_cue_art = 1;
   if (externs.rf_project === undefined) {
-    perks.notes.push("The gather cue isn't shown: this game's screen projection wasn't found.");
+    perks.notes.push("The Gathering icon isn't shown: this game's screen projection wasn't found.");
   }
 }
 

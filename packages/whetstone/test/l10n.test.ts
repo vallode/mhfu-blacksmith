@@ -661,8 +661,12 @@ test("every START menu setting's name is held to its row's room (MENU_SETTING_OB
         ...readFileSync(new URL(file, blob), "utf8").matchAll(
           /\bstruct rf_setting \w+ = \{\s*"([^"]+)"/g,
         ),
-      ].map((m) => [file.replace(/\.c$/, ".o"), m[1]!] as const),
+      ].map((m) => {
+        // `perks.c` includes every `perks-*.c`: one object.
+        return [file.replace(/^perks-.*(?=\.c$)/, "perks").replace(/\.c$/, ".o"), m[1]!] as const;
+      }),
     );
+  assert.ok(names.some(([object]) => object === "perks.o"));
   assert.ok(names.length > 30, `found ${names.length}`);
   for (const [object, name] of names) {
     const limit = limitForBlobString(object, name);
