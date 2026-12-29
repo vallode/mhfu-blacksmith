@@ -15,7 +15,7 @@ them crosses the ocean.
 | 1    | The link between servers, tested locally              | live since 26 December            |
 | 2    | Singapore, on a test address, with testers from there | live and linked since 26 December |
 | 3    | Everyone sent to the closest by the DNS               | live since 27 December            |
-| 4    | The US server                                         | on hold: the price                |
+| 4    | The US server, in Miami                               | live since 29 December            |
 
 ## Where the players are
 
@@ -41,7 +41,7 @@ approximate, looked up by address.
   marks, leaderboards, pact votes, Soullink and event quests stay on it. It has
   the shortest way to both others, and nothing has to move.
 - **Singapore (server 1).**
-- **The US on the east coast (server 2), Ashburn:** South America played more
+- **The US on the east coast (server 2), planned for Ashburn, set up in Miami:** South America played more
   hours than any other region, and its lines mostly run through the east coast.
   Hillsboro is also 60 ms farther from the home.
 
@@ -120,17 +120,18 @@ Japan and Australia are sent to Singapore; Germany, the UK, the US and Brazil to
 A server that goes down leaves its players without one until its health check fails and
 the 60 s TTL is over; that hasn't been tried.
 
-## Step 4: the US (on hold)
+## Step 4: the US
 
-Put off on 27 December for its price. Hetzner's CPX02 isn't sold in Ashburn: the cheapest
-there is CPX11, €17.99 a month without VAT, with 1 TB of traffic. Until then the
-Americas play on the home.
-
-When it's worth it:
+Put off on 27 December for its price: Hetzner's cheapest in Ashburn is €17.99 a month
+without VAT. On 29 December Vultr's 1 GB machine in Miami was $5, before tax. Miami and not
+Ashburn, as most players in the Americas are in Latin America.
 
 1. The server, as Singapore: `SERVER_ID=2`,
    `PEERS=0=eu.adhoc.vallode.com,1=sg.adhoc.vallode.com`, the same `PEER_SECRET`
    and `TEAM_ACCOUNTS`. 27315 opens to it on the home and on Singapore.
 2. A GitHub environment, `adhoc-server-us`, and its name in `deploy.yml`'s `server` list.
 3. The name `us.adhoc.vallode.com`, and in Route 53 a health check and its two
-   latency records, last: players are sent there from then on.
+   latency records (region `us-east-1`), last: players are sent there from then on.
+
+Asked on 29 December, ten networks in nine countries of the Americas, from Canada to Argentina,
+are sent to Miami; Europe and Kuwait still to the home, Asia and Australia to Singapore.

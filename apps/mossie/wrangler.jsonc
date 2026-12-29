@@ -19,7 +19,7 @@
     // the home server only, so by the name that is always that one.
     "ADHOC_API_URL": "http://eu.adhoc.vallode.com:27314",
     // The servers the cron watches (src/watch.ts), each by the name that is always it.
-    "ADHOC_WATCH": "EU Germany=http://eu.adhoc.vallode.com:27314/status,SG Singapore=http://sg.adhoc.vallode.com:27314/status",
+    "ADHOC_WATCH": "EU Germany=http://eu.adhoc.vallode.com:27314/status,SG Singapore=http://sg.adhoc.vallode.com:27314/status,US United States=http://us.adhoc.vallode.com:27314/status",
     // Ping roles (src/pings.ts): the roles /pings gives for announcement and
     // poll pings, each optional.
     "ANNOUNCEMENT_ROLE_ID": "1585369916070957117",

@@ -48,7 +48,7 @@
 #
 # The ad hoc server
 #
-# The ad hoc server (apps/adhoc-server) runs on two Hetzner machines, from main
+# The ad hoc server (apps/adhoc-server) runs on three machines, from main
 # only. One job tests and bundles the server into one file (dist/server.mjs);
 # then a job per machine sends it over SSH to the machine's deploy user, whose
 # key can only run deploy/receive.sh: it switches to the new release, reloads
@@ -328,7 +328,8 @@ jobs:
       fail-fast: false
       matrix:
         # adhoc-server: the CX33 in Falkenstein. adhoc-server-sg: Singapore.
-        server: [adhoc-server, adhoc-server-sg]
+        # adhoc-server-us: Miami.
+        server: [adhoc-server, adhoc-server-sg, adhoc-server-us]
     environment: ${{ matrix.server }}
     steps:
       - uses: actions/download-artifact@v8
