@@ -69,7 +69,7 @@ test("ghostKind: each kind by its size and magic, anything else opaque", () => {
     assert.equal(ghostKind(resized(p, size - 1)), OPAQUE);
     assert.equal(ghostKind(resized(p, size + 1)), OPAQUE);
     const wrong = p.slice();
-    wrong[3] ^= 1;
+    wrong[3] = wrong[3]! ^ 1;
     assert.equal(ghostKind(wrong), OPAQUE);
   }
   // Each magic at another kind's size.

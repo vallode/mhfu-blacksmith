@@ -178,7 +178,7 @@ function send(c: Client, x: number, z: number, move: number) {
     bytes = message.length;
   } else {
     for (let k = 0; k < parts.length; k += 2) {
-      const datagram = Buffer.concat([parts[k], parts[k + 1]]);
+      const datagram = Buffer.concat([parts[k]!, parts[k + 1]!]);
       c.po.write(datagram);
       bytes += datagram.length;
     }
@@ -206,7 +206,7 @@ function stats(): Promise<Stats | undefined> {
 function pct(xs: number[], p: number): number {
   if (!xs.length) return NaN;
   const s = [...xs].sort((a, b) => a - b);
-  return s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))];
+  return s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))]!;
 }
 
 async function main() {
@@ -242,7 +242,7 @@ async function main() {
           perSec: Object.fromEntries(
             Object.keys(after.totals).map((k) => [
               k,
-              Math.round((after.totals[k] - before.totals[k]) / elapsed),
+              Math.round((after.totals[k]! - before.totals[k]!) / elapsed),
             ]),
           ),
           cpuPercent:

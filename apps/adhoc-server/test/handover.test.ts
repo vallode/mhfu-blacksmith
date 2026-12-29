@@ -475,11 +475,16 @@ test("this release goes on from the state of the first of its version", (t) => {
     halls: [{ hall: 4, hunters: 2 }],
     training: 0,
   });
+  // Still there, or the sweep takes them for gone.
+  for (const [k, conn] of state.hub.conns.entries())
+    if (conn.kind === "ctl") next.hub.data(links[k]!, Uint8Array.of(0));
   next.pass(1000);
   const po = links[state.hub.conns.findIndex((c) => c.kind === "po")]!;
   next.hub.data(po, pdp(mac(2), 20100, Uint8Array.of(1, 2, 3)));
-  next.hub.data(po, pdp(BEACON_BSSID, 20105, pact(77, 1)));
+  // Another quest's: the vote in this state is from before a round had its `departures`.
+  next.hub.data(po, pdp(BEACON_BSSID, 20105, pact(78, 1)));
   next.hub.data(po, pdp(BEACON_BSSID, 20105, soul(5, -300)));
+  assert.equal(next.hub.totals.errors, 0);
   assert.equal(links.filter((l) => l.got.length).length, 2, "each player's relay socket heard");
   for (const link of links) next.hub.closed(link);
   assert.equal(next.hub.stats().connections, 0);

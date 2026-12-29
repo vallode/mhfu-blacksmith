@@ -17,7 +17,7 @@ function rng(seed: number) {
   return {
     next,
     int: (n: number) => Math.floor(next() * n),
-    pick: <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)],
+    pick: <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)]!,
     bytes: (n: number) => Uint8Array.from({ length: n }, () => Math.floor(next() * 256)),
   };
 }
@@ -78,7 +78,7 @@ function rig() {
           "perIp",
           "perMac",
           "waiting",
-        ].map((k) => [k, inside[k].size]),
+        ].map((k) => [k, inside[k]!.size]),
       );
     },
     timers,
@@ -196,7 +196,10 @@ function mutate(packet: Uint8Array, r: Rng): Uint8Array {
   const out = Uint8Array.from(packet);
   switch (r.int(5)) {
     case 0: // flip a few bytes
-      for (let k = 0; k < 1 + r.int(4); k++) out[r.int(out.length)] ^= 1 << r.int(8);
+      for (let k = 0; k < 1 + r.int(4); k++) {
+        const at = r.int(out.length);
+        out[at] = out[at]! ^ (1 << r.int(8));
+      }
       return out;
     case 1: // set one byte to an edge value
       if (out.length) out[r.int(out.length)] = r.pick([0, 1, 0x7f, 0x80, 0xff]);
@@ -227,7 +230,7 @@ test("fuzz: random bytes on any connection never throw, and closing everything l
           links.push(link);
           hub.open(r.pick(["ctl", "po"] as const), link);
         } else if (roll < 0.3) {
-          hub.closed(links.splice(r.int(links.length), 1)[0]);
+          hub.closed(links.splice(r.int(links.length), 1)[0]!);
         } else if (roll < 0.35) {
           fire(r.pick([100, 1000, 10_000]));
         } else {
@@ -264,7 +267,7 @@ test("fuzz: mutated real packets, in any order, split anywhere", () => {
         if (r.next() < 0.03) {
           // A player drops and comes back as a new connection.
           const at = r.int(links.length);
-          hub.closed(links[at]);
+          hub.closed(links[at]!);
           links[at] = new Sink();
           hub.open(at % 2 ? "po" : "ctl", links[at]);
         }
@@ -354,7 +357,7 @@ test("fuzz: well-formed play in random order and with random drops leaves nothin
             if (p.ctl) hub.closed(p.ctl);
             break;
           case 7:
-            if (p.po.length) hub.closed(p.po.splice(r.int(p.po.length), 1)[0]);
+            if (p.po.length) hub.closed(p.po.splice(r.int(p.po.length), 1)[0]!);
             break;
           default:
             fire(r.pick([50, 300, 6000]));

@@ -788,12 +788,16 @@ test("random sends, pumps, cuts, reconnects and handovers keep reliable frames o
     const seq = [0, 0];
     const sendReliable = (which: 0 | 1) => {
       const type = random.next() < 0.5 ? CONTROL : PTP;
-      const frame = randomFrame(type, which, seq[which]++, random);
+      const n = seq[which]!;
+      seq[which] = n + 1;
+      const frame = randomFrame(type, which, n, random);
       sent[which]!.push(frame);
       (which === 0 ? r.s0.session : r.s1.session).send(frame);
     };
     const sendLoose = (which: 0 | 1) => {
-      const frame = randomFrame(DATAGRAM, which, seq[which]++, random);
+      const n = seq[which]!;
+      seq[which] = n + 1;
+      const frame = randomFrame(DATAGRAM, which, n, random);
       (which === 0 ? r.s0.session : r.s1.session).send(frame);
     };
     r.connect();

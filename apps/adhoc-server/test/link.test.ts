@@ -472,7 +472,8 @@ test("ENTER: a linked hunter's old row is deleted, but a zero ID deletes nothing
 
   store.put(old);
   const second = linker.start("42", "Alice", "tok")!;
-  linker.packet(from, enter(second.buttons, bytesOf(old.id), "Another"));
+  // Proven to be that hunter: only then is another account's its own to move.
+  linker.packet({ ...from, hunter: old.id }, enter(second.buttons, bytesOf(old.id), "Another"));
   assert.equal(store.get(old.id), undefined);
   assert.ok(store.get(keep.id));
 });
@@ -693,7 +694,7 @@ test("packets that are too short, have the wrong magic or an unknown type are ig
   assert.deepEqual(linker.packet(from, packet(ENTER, HEADER)), { replies: [] });
 
   const wrongMagic = hello(idBytes);
-  wrongMagic[0] ^= 0xff;
+  wrongMagic[0] = wrongMagic[0]! ^ 0xff;
   assert.deepEqual(linker.packet(from, wrongMagic), { replies: [] });
 
   assert.deepEqual(linker.packet(from, packet(99, HEADER)), { replies: [] });
@@ -737,8 +738,11 @@ test("live roles choice: kept by a relink, forgotten with an account's last hunt
     ]),
   });
   const from: Sender = { mac: mac(1) };
-  const link = (discordId: string, saveName: string, was?: Uint8Array) =>
-    linker.packet(from, enter(linker.start(discordId, "N", "tok")!.buttons, was, saveName));
+  const link = (discordId: string, saveName: string, was?: string) =>
+    linker.packet(
+      { ...from, hunter: was },
+      enter(linker.start(discordId, "N", "tok")!.buttons, was ? bytesOf(was) : undefined, saveName),
+    );
 
   link("42", "Alpha");
   store.setPresence("42", false);
@@ -751,7 +755,7 @@ test("live roles choice: kept by a relink, forgotten with an account's last hunt
   assert.equal(linker.unlink("42", alpha!.id), true);
   assert.equal(store.presence("42"), false);
   // A hunter moving to another account was this one's last: forgotten.
-  link("7", "Beta", bytesOf(beta!.id));
+  link("7", "Beta", beta!.id);
   assert.equal(store.byDiscord("42").length, 0);
   assert.equal(store.presence("42"), true);
 });
@@ -862,9 +866,9 @@ test("replaced: told of a relinked save's old ID, a moved hunter's, and an unlin
   const second = store.byDiscord("42")[0]!;
   assert.deepEqual(seen, [[first.id, second.id]]);
 
-  // The hunter moves to another account, sending the ID it had.
+  // The hunter, proven, moves to another account, sending the ID it had.
   linker.packet(
-    from,
+    { ...from, hunter: second.id },
     enter(linker.start("77", "Bob", "tok")!.buttons, bytesOf(second.id), "Alpha"),
   );
   const third = store.byDiscord("77")[0]!;

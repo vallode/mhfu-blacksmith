@@ -103,6 +103,11 @@ export const MAX_AGE_S = 365 * 24 * 60 * 60;
  * before those already placed there.
  */
 export const MAX_BACK_S = 24 * 60 * 60;
+/**
+ * Kept hunts a clock set back is stepped before, one at a time, to find a hunt its place
+ * (HuntLog.packet). A hunt with no place found by then is kept, but never ranks.
+ */
+export const MAX_STEPS_BACK = 64;
 /** Records kept a hunter a day (by when their quests ended). */
 export const MAX_PER_DAY = 300;
 /** How far two of one hunter's quests may overlap: two clocks, read seconds apart. */
@@ -303,18 +308,23 @@ export class HuntLog {
     if (why) return refuse(why);
     const now = this.now();
     const time = r.counts.time * 1000;
+    const slack = OVERLAP_S * 1000;
+    const full = (at: number) => this.stats.huntsOn(r, Math.floor(at / DAY_MS)) >= MAX_PER_DAY;
     let ended = now - Math.max(0, r.sent - r.ended) * 1000;
-    let overlapped = this.stats.overlapped(r, ended - time, ended, OVERLAP_S * 1000);
-    // The console's clock went back since: when it ended isn't known, so several such hunts, sent
-    // together, go one before another rather than all at once. Each takes up its own time still.
-    while (r.ended > r.sent && overlapped !== undefined && now - overlapped <= MAX_BACK_S * 1000) {
-      ended = overlapped;
-      overlapped = this.stats.overlapped(r, ended - time, ended, OVERLAP_S * 1000);
+    let overlaps: boolean;
+    if (r.ended > r.sent) {
+      // The console's clock went back since: when it ended isn't known, so several such hunts, sent
+      // together, go one before another rather than all at once. Each takes up its own time still.
+      const earliest = now - MAX_BACK_S * 1000;
+      const place = this.stats.placeBefore(r, ended, time, slack, earliest, MAX_STEPS_BACK);
+      ({ ended, overlaps } = place);
+      if (full(ended)) return refuse("too many that day");
+    } else {
+      // Before the rest, as one refused can be sent over and over.
+      if (full(ended)) return refuse("too many that day");
+      overlaps = this.stats.overlapped(r, ended - time, ended, slack) !== undefined;
     }
-    if (this.stats.huntsOn(r, Math.floor(ended / DAY_MS)) >= MAX_PER_DAY)
-      return refuse("too many that day");
     // A village quest can be fast-forwarded, so its own time may be longer than it took: kept, but never ranked.
-    const overlaps = overlapped !== undefined;
     this.stats.addHunt(r, ended, now, overlaps ? OVERLAPS : undefined);
     if (!overlaps && !this.stats.corroborate(r, MATCH_S * 1000))
       this.stats.corroborateByHall(r, OVERLAP_S * 1000);

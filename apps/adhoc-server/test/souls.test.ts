@@ -71,7 +71,7 @@ test("readSoul reads a SOUL, and nothing else", () => {
   assert.ok(!isSoul(type));
   assert.equal(readSoul(type), undefined, "another type");
   const magic = packet.slice();
-  magic[0] ^= 1;
+  magic[0] = magic[0]! ^ 1;
   assert.ok(!isSoul(magic));
   assert.ok(!isSoul(packet.subarray(0, HEADER - 1)), "shorter than the header");
 });

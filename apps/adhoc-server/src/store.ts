@@ -98,6 +98,26 @@ export class SqliteStore implements LinkStore, PresenceStore, MarkStore {
     return Number(this.db.prepare("DELETE FROM hunters WHERE id = ?").run(id).changes) > 0;
   }
 
+  /**
+   * IMMEDIATE takes the write lock at the start, so it waits its turn (busy_timeout) rather
+   * than fail halfway: stats.ts, and the other process in a handover, write to this file too.
+   */
+  transaction<T>(work: () => T): T {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const result = work();
+      this.db.exec("COMMIT");
+      return result;
+    } catch (error) {
+      try {
+        this.db.exec("ROLLBACK");
+      } catch {
+        // SQLite had rolled back by itself (a full disk): `error` says why.
+      }
+      throw error;
+    }
+  }
+
   forgetAccount(discordId: string): void {
     this.db.prepare("DELETE FROM presence_off WHERE discord_id = ?").run(discordId);
   }

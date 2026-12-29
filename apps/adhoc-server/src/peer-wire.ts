@@ -58,11 +58,11 @@ export type PeerMessage =
   /** Into a group; `already` for one who was in it before the servers linked, or linked again. */
   | { t: "join"; id: number; group: string; already?: boolean }
   | { t: "leave"; id: number }
-  /** A PDP socket or PTP listener opened, with what its ghost packets have said so far. */
+  /** A PDP socket (or rival PDP socket kept off its port) or PTP listener opened, with what its ghost packets have said so far. */
   | {
       t: "socket";
       id: number;
-      kind: "pdp" | "listen";
+      kind: "pdp" | "listen" | "rival";
       mac: string;
       port: number;
       addr?: string;

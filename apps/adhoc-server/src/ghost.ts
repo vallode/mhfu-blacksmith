@@ -50,7 +50,13 @@ export interface Ghost {
 }
 
 function magic(payload: Uint8Array): number {
-  return (payload[0] | (payload[1] << 8) | (payload[2] << 16) | (payload[3] << 24)) >>> 0;
+  return (
+    ((payload[0] ?? 0) |
+      ((payload[1] ?? 0) << 8) |
+      ((payload[2] ?? 0) << 16) |
+      ((payload[3] ?? 0) << 24)) >>>
+    0
+  );
 }
 
 export function ghostKind(payload: Uint8Array): Kind {
@@ -75,9 +81,9 @@ export function readGhost(payload: Uint8Array): Ghost | undefined {
   if (kind === V1) {
     const v = view(payload);
     return {
-      inVillage: payload[8] !== 0,
-      stage: payload[10],
-      move: payload[11],
+      inVillage: payload[8]! !== 0,
+      stage: payload[10]!,
+      move: payload[11]!,
       gesture: 0,
       x: v.getFloat32(12, true),
       z: v.getFloat32(20, true),
@@ -86,10 +92,10 @@ export function readGhost(payload: Uint8Array): Ghost | undefined {
   if (kind === STATE) {
     const v = view(payload);
     return {
-      inVillage: (payload[6] & 1) !== 0,
-      stage: payload[7],
-      move: payload[8],
-      gesture: payload[6] >> 2,
+      inVillage: (payload[6]! & 1) !== 0,
+      stage: payload[7]!,
+      move: payload[8]!,
+      gesture: payload[6]! >> 2,
       x: v.getFloat32(12, true),
       z: v.getFloat32(20, true),
     };
@@ -115,9 +121,9 @@ export function v1ToState(v1: Uint8Array): Uint8Array {
   const to = new DataView(out.buffer);
   to.setUint32(0, STATE_MAGIC, true);
   to.setUint16(4, from.getUint32(4, true) & 0xffff, true);
-  out[6] = (v1[8] !== 0 ? 1 : 0) | (v1[9] !== 0 ? 2 : 0);
-  out[7] = v1[10];
-  out[8] = v1[11];
+  out[6] = (v1[8]! !== 0 ? 1 : 0) | (v1[9]! !== 0 ? 2 : 0);
+  out[7] = v1[10]!;
+  out[8] = v1[11]!;
   to.setInt8(9, heading(from.getFloat32(24, true)));
   to.setInt8(10, heading(from.getFloat32(28, true)));
   const speed = Math.round(from.getFloat32(32, true) * 16);
@@ -154,14 +160,14 @@ export function stateToV1(state: Uint8Array, identity?: Uint8Array): Uint8Array 
   const to = new DataView(out.buffer);
   to.setUint32(0, GHOST_MAGIC, true);
   to.setUint32(4, from.getUint16(4, true), true);
-  out[8] = state[6] & 1;
-  out[9] = (state[6] >> 1) & 1;
-  out[10] = state[7];
-  out[11] = state[8];
+  out[8] = state[6]! & 1;
+  out[9] = (state[6]! >> 1) & 1;
+  out[10] = state[7]!;
+  out[11] = state[8]!;
   out.set(state.subarray(12, 24), 12); // x y z
   to.setFloat32(24, from.getInt8(9) / 127, true);
   to.setFloat32(28, from.getInt8(10) / 127, true);
-  to.setFloat32(32, state[11] / 16, true);
+  to.setFloat32(32, state[11]! / 16, true);
   if (identity) out.set(identity.subarray(ID_NAME, ID_NAME + NAME_BYTES), V1_NAME);
   return out;
 }

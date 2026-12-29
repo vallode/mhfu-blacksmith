@@ -120,7 +120,7 @@ export function isGamePacket(p: Uint8Array): boolean {
     p.length >= HEADER + 2 &&
     (mark === MARK || mark === 1 || mark === 2) &&
     p[4] === 1 &&
-    ((p[8] << 8) | p[9]) === p.length - HEADER
+    ((p[8]! << 8) | p[9]!) === p.length - HEADER
   );
 }
 
@@ -138,7 +138,7 @@ export function isHallMove(p: Uint8Array): boolean {
 
 /** Whether it's a hall packet, by its header. */
 function isHallPacket(p: Uint8Array): boolean {
-  return p.length >= HEADER + 2 && p[5] === MARK && ((p[8] << 8) | p[9]) === p.length - HEADER;
+  return p.length >= HEADER + 2 && p[5] === MARK && ((p[8]! << 8) | p[9]!) === p.length - HEADER;
 }
 
 /** Whether it's a hall packet that gives its hunter's name. */
@@ -158,8 +158,8 @@ export function readHallPacket(p: Uint8Array): HallNews {
   if (type === STATE && p.length === STATE_SIZE) {
     // The six bytes before the state and the taker's own flag: the MAC of the hunter who took the quest.
     let taker = "";
-    for (let k = p.length - 8; k < p.length - 2; k++) taker += p[k].toString(16).padStart(2, "0");
-    return { state: p[p.length - 1], taker };
+    for (let k = p.length - 8; k < p.length - 2; k++) taker += p[k]!.toString(16).padStart(2, "0");
+    return { state: p[p.length - 1]!, taker };
   }
   return undefined;
 }
@@ -169,7 +169,7 @@ export function rosterName(from: Uint8Array): Uint8Array | undefined {
   // A copy: a Buffer's own slice() is a view, and zeroing that would change the packet itself.
   const name = new Uint8Array(from.subarray(0, NAME_BYTES));
   let end = 0;
-  while (end < NAME_CHARS && (name[2 * end] | name[2 * end + 1]) !== 0) end++;
+  while (end < NAME_CHARS && (name[2 * end]! | name[2 * end + 1]!) !== 0) end++;
   name.fill(0, 2 * end);
   return end ? name : undefined;
 }
@@ -184,7 +184,7 @@ export function nicknameName(nickname: Uint8Array): Uint8Array {
   const out = new Uint8Array(NAME_BYTES);
   for (let k = 0; k < NAME_CHARS && k < NICKNAME_LEN && nickname[k] !== 0; k++) {
     // ASCII as is; anything else as '?', which the game's font has.
-    out[2 * k] = nickname[k] < 0x80 ? nickname[k] : 0x3f;
+    out[2 * k] = nickname[k]! < 0x80 ? nickname[k]! : 0x3f;
   }
   return out;
 }
@@ -256,11 +256,12 @@ export function rosterEntries(halls: RosterHunter[][]): [Uint8Array, Uint8Array]
   const occupied = new Uint8Array(3);
   let count = 0;
   for (let hall = 0; hall < halls.length && hall < HALLS; hall++) {
-    if (halls[hall].length) occupied[hall >> 3] |= 1 << (hall & 7);
-    const hunters = halls[hall].slice(0, ROSTER_PER_HALL);
+    const inHall = halls[hall]!;
+    if (inHall.length) occupied[hall >> 3]! |= 1 << (hall & 7);
+    const hunters = inHall.slice(0, ROSTER_PER_HALL);
     if (count + hunters.length > ROSTER_MAX) continue;
     for (let slot = 0; slot < hunters.length; slot++, count++) {
-      const { name, state } = hunters[slot];
+      const { name, state } = hunters[slot]!;
       for (let half = 0; half < 2; half++) {
         const group = new Uint8Array(GROUP_LEN);
         group.set(name.subarray(half * GROUP_LEN, half * GROUP_LEN + GROUP_LEN));
@@ -356,7 +357,7 @@ export function rosterPackets(
   return Array.from({ length: parts }, (_, part) => {
     const some = entries.slice(part * ROSTER_PART, (part + 1) * ROSTER_PART);
     const { out } = packet(ROSTER, LINK_HEADER + 4 + some.length * ROSTER_ENTRY);
-    out.set([ask[LINK_HEADER], part, parts, some.length], LINK_HEADER);
+    out.set([ask[LINK_HEADER]!, part, parts, some.length], LINK_HEADER);
     some.forEach(([name, bssid], k) => {
       const at = LINK_HEADER + 4 + k * ROSTER_ENTRY;
       out.set(name, at);

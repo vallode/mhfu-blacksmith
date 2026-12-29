@@ -2,7 +2,8 @@
  * What the server keeps only in memory, on disk, for a crash or a plain
  * restart (`systemctl restart`, a reboot), which have no process to hand it
  * to (handover.ts): the Hunter's Pact rounds, Soullink's shared health, and
- * the linker's links waiting for their buttons, challenges and wrong tries.
+ * the linker's links waiting for their buttons and wrong tries (not its
+ * challenges, which a game asks for again with its next HELLO).
  * Each part's handOver state, the same a deploy passes on, is written every
  * SAVE_MS and as the server closes (SIGTERM), with v8's serializer, which
  * keeps the Maps, Sets and byte arrays as they are (an idle server's empty
@@ -44,13 +45,28 @@ const SAVED = Object.keys(KEEP_MS) as Saved[];
 const MAPS: Record<Saved, string[]> = {
   pacts: ["rounds"],
   souls: ["halls"],
-  linker: ["waiting", "waitingFor", "challenges", "wrong"],
+  linker: ["waiting", "waitingFor", "wrong"],
 };
+/**
+ * Maps handed over but not saved: they only matter for seconds. An older release saved
+ * them, so a state read back may have them still.
+ */
+const UNSAVED: Partial<Record<Saved, string[]>> = { linker: ["challenges"] };
 
-/** The state's Maps, or undefined if it lacks one. */
+/** A part's state as it's saved: a copy without its UNSAVED, as the part goes on with its own. */
+function savedState(state: object, name: Saved): object {
+  const unsaved = UNSAVED[name];
+  if (!unsaved) return state;
+  return Object.fromEntries(Object.entries(state).filter(([field]) => !unsaved.includes(field)));
+}
+
+/** The state's Maps, or undefined if it lacks one, or has something else for an UNSAVED one. */
 function mapsOf(state: unknown, name: Saved): Map<unknown, unknown>[] | undefined {
   if (typeof state !== "object" || state === null) return undefined;
-  const maps = MAPS[name].map((f) => (state as Record<string, unknown>)[f]);
+  const fields = state as Record<string, unknown>;
+  for (const f of UNSAVED[name] ?? [])
+    if (fields[f] !== undefined && !(fields[f] instanceof Map)) return undefined;
+  const maps = MAPS[name].map((f) => fields[f]);
   return maps.every((m) => m instanceof Map) ? (maps as Map<unknown, unknown>[]) : undefined;
 }
 
@@ -95,7 +111,7 @@ export function openStateFile(options: StateFileOptions): StateFile {
     for (const name of SAVED) {
       const state = parts[name]?.handOver();
       if (state === undefined) continue;
-      states[name] = state;
+      states[name] = savedState(state, name);
       if (mapsOf(state, name)?.some((m) => m.size)) empty = false;
     }
     if (empty && wroteEmpty) return;

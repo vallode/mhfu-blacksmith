@@ -359,7 +359,7 @@ const scenarios: Record<string, Scenario> = {
     await sleep(SETTLE_MS);
     seen["a got"] = plain(ap.take());
     seen["b got"] = plain(bp.take());
-    for (const p of [b, ap, bp, ac]) p.end();
+    for (const p of [b!, ap, bp, ac]) p.end();
   },
 
   async "pdp: oversized and bad init"(t, seen) {
@@ -526,7 +526,7 @@ const scenarios: Record<string, Scenario> = {
     lone.send(chat("anyone?"), chat("and again")); // the second inside a second: the stock server counts both
     await sleep(SETTLE_MS);
     seen["logged in, no group: sender"] = ctlHex(lone.take()) + " " + state(lone);
-    seen["logged in, no group: member"] = ctlHex(peers[0].take());
+    seen["logged in, no group: member"] = ctlHex(peers[0]!.take());
     const early = await open(t.ctl);
     early.send(chat("too early"));
     await sleep(SETTLE_MS);
@@ -535,7 +535,9 @@ const scenarios: Record<string, Scenario> = {
   },
 
   async "chat: rate limit"(t, seen) {
-    const [a, b] = await members(t, 15, "CHAT", 1, 2);
+    const pair = await members(t, 15, "CHAT", 1, 2);
+    const a = pair[0]!;
+    const b = pair[1]!;
     a.take();
     b.take();
     a.send(chat("one"));
@@ -561,7 +563,9 @@ const scenarios: Record<string, Scenario> = {
   },
 
   async "chat: disabled"(t, seen) {
-    const [a, b] = await members(t, 16, "CHAT", 1, 2);
+    const pair = await members(t, 16, "CHAT", 1, 2);
+    const a = pair[0]!;
+    const b = pair[1]!;
     await sleep(700); // the stock server's idle tick is 500 ms
     a.take();
     b.take();
@@ -663,8 +667,9 @@ let same = 0;
 let known = 0;
 let failed = 0;
 for (const name of Object.keys(mine)) {
-  for (const label of new Set([...Object.keys(mine[name]), ...Object.keys(theirs[name] ?? {})])) {
-    const a = mine[name][label];
+  const own = mine[name]!;
+  for (const label of new Set([...Object.keys(own), ...Object.keys(theirs[name] ?? {})])) {
+    const a = own[label];
     const b = theirs[name]?.[label];
     if (a === b) {
       same++;

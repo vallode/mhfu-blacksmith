@@ -26,13 +26,19 @@
  *   LINKED     server  hunter ID [16], key [16], Discord name, ASCII [32]
  *   WRONG      server  tries left [1] (0: wait), 0 [3]
  *
+ * ENTER's hunter ID is the one the save has had so far, which the new link
+ * replaces, stats and all. IDs aren't secret, so it's taken only from a player
+ * that proved to be that hunter this session, or for a hunter of the very
+ * account that asked for the link; any other is passed over, and the save is
+ * linked as one that had none.
+ *
  * Other types (hunts.ts's HUNT) go to `LinkerOptions.other`; marks.ts's
  * MARKS_ASK is the hub's, which answers it with the hall's marks.
  *
  * The blob mirrors these in packages/whetstone/blob/link.c.
  */
 
-import { randomBytes } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { Account, PresenceStore } from "./live.js";
 import type { MarkStore } from "./marks.js";
 import { siphash24 } from "./siphash.js";
@@ -77,7 +83,7 @@ export const SEQUENCE_LEN = 6;
 /** How long a sequence waits to be entered. */
 export const SEQUENCE_MS = 10 * 60 * 1000;
 /**
- * Wrong entries allowed per player (MAC) and per address (an IPv6 address's
+ * Wrong entries allowed per player (senderKey) and per address (an IPv6 address's
  * /64, addressKey) in TRIES_MS, and from everyone together: the player picks
  * the MAC and addresses are cheap, so ALL_TRIES is what bounds a guesser.
  * Past it every entry gets WRONG, right or not, until the window ends.
@@ -95,7 +101,14 @@ export const MAX_WAITING = 512;
  */
 export const RESENT_MS = 15 * 1000;
 /** How long a challenge waits for its proof. */
-const CHALLENGE_MS = 30 * 1000;
+export const CHALLENGE_MS = 30 * 1000;
+/** Challenges waiting at once; past it the oldest goes, and its game's next HELLO gets another. */
+export const MAX_CHALLENGES = 4096;
+/**
+ * Hunters linked to one account: as many as Discord's menu for /unlink can list. Past it a
+ * link that would add one is refused; one that replaces a hunter of the account isn't.
+ */
+export const MAX_HUNTERS_PER_ACCOUNT = 25;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export interface HunterRow {
@@ -126,6 +139,12 @@ export interface LinkStore {
    * row before it puts the new one, and must keep the account's choices.
    */
   forgetAccount?(discordId: string): void;
+  /**
+   * Runs `work`, whose changes are all kept or, if it throws, none. A store
+   * without it (memory) just has `work` run. Not to be nested, nor `work` to
+   * write to the file through another connection (stats.ts's).
+   */
+  transaction?<T>(work: () => T): T;
 }
 
 export class MemoryStore implements LinkStore, PresenceStore, MarkStore {
@@ -225,6 +244,8 @@ export interface LinkerOptions {
 
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
 const isZero = (bytes: Uint8Array) => bytes.every((b) => b === 0);
+/** Whether two secrets are the same, in a time that doesn't say where they differ. */
+const sameSecret = (a: Uint8Array, b: Uint8Array) => a.length === b.length && timingSafeEqual(a, b);
 
 /** Used when a Discord name has no ASCII characters the game's font can print. */
 export const FALLBACK_NAME = "your account";
@@ -245,7 +266,7 @@ export function printableName(name: string): string {
 function saveNameAt(bytes: Uint8Array, at: number): string {
   let s = "";
   for (let k = 0; k < NAME_CHARS; k++) {
-    const c = bytes[at + 2 * k] | (bytes[at + 2 * k + 1] << 8);
+    const c = (bytes[at + 2 * k] ?? 0) | ((bytes[at + 2 * k + 1] ?? 0) << 8);
     if (c === 0) break;
     s += String.fromCharCode(c);
   }
@@ -294,11 +315,21 @@ export function addressKey(addr: string): string {
     .join(":")}::/64`;
 }
 
+/**
+ * A player as the linker tells them apart: the MAC, and the address it came from if known.
+ * A MAC isn't secret, so a stranger's packets on it must not touch what's kept for its owner.
+ */
+function senderKey(from: Sender): string {
+  const mac = hex(from.mac);
+  return from.addr ? `${mac}@${addressKey(from.addr)}` : mac;
+}
+
 /** What Linker.handOver gives: what isn't in the store. */
 export interface LinkerState {
   waiting: Map<string, Waiting>;
   waitingFor: Map<string, string>;
-  challenges: Map<string, { id: string; nonce: Uint8Array; at: number }>;
+  /** Absent from a state read back from disk (state-file.ts). */
+  challenges?: Map<string, { id: string; nonce: Uint8Array; at: number }>;
   wrong: Map<string, { count: number; since: number }>;
   /** Absent from a release before it, as is `lastWrong`. */
   entered?: Map<string, Entered>;
@@ -337,13 +368,13 @@ export class Linker {
   /** Waiting links by their buttons, and each account's one. */
   private waiting = new Map<string, Waiting>();
   private waitingFor = new Map<string, string>();
-  /** Challenges sent, by player (MAC hex). */
+  /** Challenges sent, by player (senderKey), the oldest first. */
   private challenges = new Map<string, { id: string; nonce: Uint8Array; at: number }>();
-  /** Wrong entries by player (MAC hex) and by address. */
+  /** Wrong entries by player (senderKey) and by address. */
   private wrong = new Map<string, { count: number; since: number }>();
   /** Sequences that made a link, by their buttons (Entered). */
   private entered = new Map<string, Entered>();
-  /** Each player's last wrong entry, by MAC hex. */
+  /** Each player's last wrong entry, by senderKey. */
   private lastWrong = new Map<string, LastWrong>();
 
   constructor(private readonly options: LinkerOptions) {
@@ -364,7 +395,7 @@ export class Linker {
   takeOver(state: LinkerState): void {
     this.waiting = state.waiting;
     this.waitingFor = state.waitingFor;
-    this.challenges = state.challenges;
+    this.challenges = state.challenges ?? new Map();
     this.wrong = state.wrong;
     this.entered = state.entered ?? new Map();
     this.lastWrong = state.lastWrong ?? new Map();
@@ -463,16 +494,28 @@ export class Linker {
       return { replies: [this.forget(idBytes)] };
     }
     const nonce = this.random(NONCE_LEN);
-    this.challenges.set(hex(from.mac), { id, nonce, at: this.now() });
+    this.challenge(senderKey(from), id, nonce);
     const { out } = packet(CHALLENGE, HEADER + NONCE_LEN);
     out.set(nonce, HEADER);
     return { replies: [out] };
   }
 
+  /** Notes a challenge sent, the last of `challenges`, dropping those past their time or MAX_CHALLENGES. */
+  private challenge(who: string, id: string, nonce: Uint8Array): void {
+    const now = this.now();
+    this.challenges.delete(who);
+    for (const [other, c] of this.challenges) {
+      if (now - c.at <= CHALLENGE_MS && this.challenges.size < MAX_CHALLENGES) break;
+      this.challenges.delete(other);
+    }
+    this.challenges.set(who, { id, nonce, at: now });
+  }
+
   private proof(from: Sender, payload: Uint8Array): Answer {
     const who = hex(from.mac);
-    const challenge = this.challenges.get(who);
-    this.challenges.delete(who);
+    const sender = senderKey(from);
+    const challenge = this.challenges.get(sender);
+    this.challenges.delete(sender);
     const id = hex(payload.subarray(HEADER, HEADER + ID_LEN));
     const failed = (why: string): Answer => {
       this.options.log?.(`proof ${who}: ${why}`);
@@ -488,7 +531,7 @@ export class Linker {
     message.set(from.mac, NONCE_LEN);
     const want = siphash24(row.key, message);
     const got = payload.subarray(HEADER + ID_LEN, HEADER + ID_LEN + TAG_LEN);
-    if (!want.every((b, k) => b === got[k])) return failed("wrong key (a shared MAC?)");
+    if (!sameSecret(want, got)) return failed("wrong key (a shared MAC?)");
     this.store.seen(id, Math.floor(this.now() / DAY_MS));
     this.options.log?.(`proof ${who}: hunter ${id.slice(0, 8)}, ${quoted(row.discordName)}`);
     const { out } = packet(KNOWN, HEADER + DISCORD_NAME_LEN);
@@ -499,11 +542,8 @@ export class Linker {
   private enter(from: Sender, payload: Uint8Array): Answer {
     this.expire();
     const now = this.now();
-    const keys = [
-      ALL,
-      `mac:${hex(from.mac)}`,
-      ...(from.addr ? [`addr:${addressKey(from.addr)}`] : []),
-    ];
+    const sender = senderKey(from);
+    const keys = [ALL, `mac:${sender}`, ...(from.addr ? [`addr:${addressKey(from.addr)}`] : [])];
     const left = Math.min(...keys.map((k) => this.triesLeft(k, now)));
     const buttons = payload.subarray(HEADER, HEADER + SEQUENCE_LEN);
     const key = sequenceKey(buttons);
@@ -511,7 +551,8 @@ export class Linker {
     const mac = hex(from.mac);
     const again = waiting ? undefined : this.entered.get(key);
     // While the link it made stands: unlinked or relinked since, it's a sequence like any other.
-    if (again?.mac === mac && this.store.get(again.id)?.key.every((b, k) => b === again.key[k])) {
+    const made = again?.mac === mac ? this.store.get(again.id) : undefined;
+    if (again && made && sameSecret(made.key, again.key)) {
       this.options.log?.(`enter ${mac}: entered again, sent its LINKED again`);
       return { replies: [again.linked], hunter: again.id };
     }
@@ -520,10 +561,10 @@ export class Linker {
       return { replies: [this.wrongPacket(0)] };
     }
     if (!waiting) {
-      const copy = this.lastWrong.get(mac);
+      const copy = this.lastWrong.get(sender);
       if (copy?.key === key && now - copy.at < RESENT_MS)
         return { replies: [this.wrongPacket(copy.left)] };
-      this.lastWrong.set(mac, { key, at: now, left: left - 1 });
+      this.lastWrong.set(sender, { key, at: now, left: left - 1 });
       this.options.log?.(
         `enter ${mac}: no link waits for that sequence (${left - 1} tries left)` +
           (buttons.every((b) => b < 8) ? "" : ", bad buttons"),
@@ -535,17 +576,25 @@ export class Linker {
       }
       return { replies: [this.wrongPacket(left - 1)] };
     }
-    this.waiting.delete(key);
-    this.waitingFor.delete(waiting.discordId);
     const saveName = saveNameAt(payload, HEADER + 8 + ID_LEN);
-    // The hunter it was (a linked hunter moving to this account), and this
-    // account's old link of a save with the same name (a link that wasn't saved).
-    const was = payload.subarray(HEADER + 8, HEADER + 8 + ID_LEN);
-    const movedFrom = isZero(was) ? undefined : this.store.get(hex(was))?.discordId;
-    const replaced: string[] = [];
-    if (!isZero(was) && this.store.delete(hex(was))) replaced.push(hex(was));
-    for (const row of this.store.byDiscord(waiting.discordId))
-      if (row.saveName === saveName && this.store.delete(row.id)) replaced.push(row.id);
+    const owned = this.store.byDiscord(waiting.discordId);
+    // The hunter it was (a linked hunter moving to this account), if it's the player's to
+    // give up: proven this session, or this account's. Else it may be anyone's, and stays.
+    const wasBytes = payload.subarray(HEADER + 8, HEADER + 8 + ID_LEN);
+    const was = isZero(wasBytes) ? undefined : this.store.get(hex(wasBytes));
+    const moves = was && (from.hunter === was.id || was.discordId === waiting.discordId);
+    if (was && !moves)
+      this.options.log?.(`enter ${mac}: hunter ${was.id.slice(0, 8)} isn't proven, left as it is`);
+    // And this account's old link of a save with the same name (a link that wasn't saved).
+    const old = new Set(moves ? [was.id] : []);
+    for (const row of owned) if (row.saveName === saveName) old.add(row.id);
+    if (owned.length >= MAX_HUNTERS_PER_ACCOUNT && !owned.some((row) => old.has(row.id))) {
+      // The sequence waits on, for when they've unlinked one, and no try is spent: it was right.
+      this.options.log?.(
+        `enter ${mac}: refused, ${quoted(waiting.discordName)} has ${owned.length} hunters`,
+      );
+      return { replies: [this.wrongPacket(0)] };
+    }
     const idBytes = this.random(ID_LEN);
     const keyBytes = this.random(KEY_LEN);
     const row: HunterRow = {
@@ -557,9 +606,18 @@ export class Linker {
       linkedAt: now,
       lastSeen: Math.floor(now / DAY_MS),
     };
-    this.store.put(row);
+    // Together, so a failure between them can't lose the old link without making the new one.
+    const swap = () => {
+      const gone = [...old].filter((id) => this.store.delete(id));
+      this.store.put(row);
+      return gone;
+    };
+    const replaced = this.store.transaction ? this.store.transaction(swap) : swap();
+    // Only now, so the sequence can be entered again if that failed.
+    this.waiting.delete(key);
+    this.waitingFor.delete(waiting.discordId);
     // A hunter that moved here may have been its old account's last.
-    if (movedFrom !== undefined && movedFrom !== waiting.discordId) this.forgetIfEmpty(movedFrom);
+    if (moves && was.discordId !== waiting.discordId) this.forgetIfEmpty(was.discordId);
     for (const id of replaced) this.options.replaced?.(id, row.id);
     this.options.linked?.(waiting, row);
     this.options.log?.(

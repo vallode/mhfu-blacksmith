@@ -43,6 +43,9 @@ take_over() {
   fi
 }
 
+# No pathname expansion: glob characters in SSH_ORIGINAL_COMMAND must not
+# expand against the filesystem. Nothing in this script needs globbing.
+set -f
 # shellcheck disable=SC2086 # split the command into words on purpose
 set -- ${SSH_ORIGINAL_COMMAND:-}
 case "${1:-}" in

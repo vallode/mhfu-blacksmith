@@ -99,6 +99,9 @@ interface PairAdd {
 
 const CLEARED = 1;
 
+/** The longest a kept hunt can have taken: its record's time is a u16 of seconds (hunts.ts). */
+export const MAX_HUNT_MS = 0xffff * 1000;
+
 /** How a kept hunt record stands (hunts.corroborated); only those above REPORTED rank. */
 /** At the same time as another of the hunter's: it stays unranked whatever anyone reports. */
 export const OVERLAPS = -1;
@@ -193,6 +196,7 @@ export class StatsStore {
       );
       CREATE INDEX IF NOT EXISTS hunts_match ON hunts (quest, ended);
       CREATE INDEX IF NOT EXISTS hunts_day ON hunts (hunter, day);
+      CREATE INDEX IF NOT EXISTS hunts_hunter_ended ON hunts (hunter, ended);
       CREATE TABLE IF NOT EXISTS hall_spans (
         hunter TEXT NOT NULL,
         since INTEGER NOT NULL,
@@ -339,6 +343,10 @@ export class StatsStore {
    * `slack` ms, or by more than half of the shorter of the two, whichever is
    * less: a slack meant for two clocks read apart mustn't let two short
    * quests at the same time (or one sent twice under two numbers) through.
+   *
+   * The bounds on `ended` say nothing the overlap doesn't, but have SQLite read only the
+   * hunts around start..end (hunts_hunter_ended), not all the hunter's: one that overlaps
+   * ended after `start`, and started before `end`, so ended within MAX_HUNT_MS of it.
    */
   overlapped(
     { hunter, log, seq }: HuntKey,
@@ -348,11 +356,55 @@ export class StatsStore {
   ): number | undefined {
     const r = this.db
       .prepare(
-        `SELECT MAX(started) AS at FROM hunts WHERE hunter = ? AND NOT (log = ? AND seq = ?)
+        `SELECT MAX(started) AS at FROM hunts WHERE hunter = ? AND ended > ? AND ended < ?
+           AND NOT (log = ? AND seq = ?)
            AND MIN(ended, ?) - MAX(started, ?) > MIN(?, MIN(ended - started, ?) / 2.0)`,
       )
-      .get(hunter, log, seq, end, start, slack, end - start) as { at: number | null };
+      .get(hunter, start, end + MAX_HUNT_MS, log, seq, end, start, slack, end - start) as {
+      at: number | null;
+    };
     return r.at === null ? undefined : Number(r.at);
+  }
+
+  /**
+   * Finds a quest of `time` ms its place: at `end`, or if that overlaps another of the hunter's
+   * kept quests, before it, and so on, as long as the one it goes before started at `earliest`
+   * or later, and `steps` times at most. `overlaps` when it still does where it was left.
+   *
+   * The same as asking `overlapped` again at each place, with its very rule, but in one query
+   * of the hunts around them all. Those come the last started first, and one passed over
+   * needn't be looked at again: a quest goes only before one that started earlier still, and
+   * what starts after its end doesn't overlap it.
+   */
+  placeBefore(
+    { hunter, log, seq }: HuntKey,
+    end: number,
+    time: number,
+    slack: number,
+    earliest: number,
+    steps: number,
+  ): { ended: number; overlaps: boolean } {
+    const near = this.db
+      .prepare(
+        `SELECT started, ended FROM hunts WHERE hunter = ? AND ended > ? AND ended < ?
+           AND NOT (log = ? AND seq = ?) ORDER BY started DESC`,
+      )
+      .iterate(
+        hunter,
+        Math.min(end, earliest) - time,
+        end + MAX_HUNT_MS,
+        log,
+        seq,
+      ) as unknown as Iterable<{ started: number; ended: number }>;
+    let ended = end;
+    let left = steps;
+    for (const other of near) {
+      const shared = Math.min(other.ended, ended) - Math.max(other.started, ended - time);
+      if (shared <= Math.min(slack, Math.min(other.ended - other.started, time) / 2)) continue;
+      if (left-- <= 0 || other.started < earliest) return { ended, overlaps: true };
+      ended = other.started;
+    }
+    return { ended, overlaps: false };
   }
 
   /** Keeps a record, in place of any with its number. */
