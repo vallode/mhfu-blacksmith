@@ -59,6 +59,26 @@ test("runWhetstone leaves the disc alone, returns the finished image and logs wh
   const dry = await runWhetstone(memorySource(disc), settings, { dryRun: true }, () => {});
   assert.equal(dry.segments, null);
   assert.equal(dry.report, result.report, "a dry run previews the same disc");
+  assert.equal(result.noUndo, null, "the disc can be updated later");
+});
+
+test("a disc left without an undo record is made, and says it can't be updated", async () => {
+  const disc = buildFixtureDisc();
+  // Fill the root directory's sector with copies of its one file's record.
+  const { lba, size } = new Iso9660Reader(memorySource(disc)).stat("/");
+  assert.equal(size, 2048);
+  const root = disc.subarray(lba * 2048, lba * 2048 + size);
+  const from = root.indexOf("UMD_DATA.BIN") - 33;
+  const record = Buffer.from(root.subarray(from, from + root[from]!));
+  let end = 0;
+  while (root[end]) end += root[end]!;
+  for (let k = 0; end + record.length <= size; k++, end += record.length) {
+    record.write(`ZZ${String(k).padStart(6, "0")}`, 33, "latin1");
+    record.copy(root, end);
+  }
+  const result = await runWhetstone(memorySource(disc), defaultWhetstoneSettings(), {}, () => {});
+  assert.match(result.noUndo ?? "", /can't be updated later/);
+  assert.ok(result.segments);
 });
 
 test("a Whetstone settings string keeps only what isn't a default, and reads back", () => {

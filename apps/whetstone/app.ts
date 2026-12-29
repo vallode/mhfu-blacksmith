@@ -761,7 +761,7 @@ async function checkFiles(counted = true): Promise<void> {
   if (r.type === "error") {
     disc = null;
     checkError = r.message;
-    track("disc_error", { error: r.detail ?? r.message, ms, sizeMb });
+    if (counted) track("disc_error", { error: r.detail ?? r.message, ms, sizeMb });
     checked(r.message, "err");
     return render();
   }
@@ -954,12 +954,13 @@ async function saveInPlace(
   handle: DiscHandle,
   file: File,
   segments: Segment[],
+  noUndo: string | null,
   facts: Props,
 ): Promise<string | null> {
   $("run-progress").hidden = true;
   say($("run-status"), "Saving the update to your game… keep this page open.", "busy");
   try {
-    const { bytes } = await updateInPlace(handle, file, segments);
+    const { bytes } = await updateInPlace(handle, file, segments, noUndo);
     $("log").textContent += `Updated ${file.name}: ${(bytes / 1e6).toFixed(1)} MB written.\n`;
     return null;
   } catch (error) {
@@ -978,7 +979,9 @@ async function takeUpdated(handle: DiscHandle): Promise<void> {
   const file = await handle.getFile().catch(() => null);
   // Another game was chosen meanwhile: that one stays. The same one chosen
   // again has a handle of its own, and was read before the update.
-  if (!isoHandle || !(await handle.isSameEntry(isoHandle))) return;
+  const chosen = isoHandle;
+  const same = chosen && (await handle.isSameEntry(chosen).catch(() => false));
+  if (!same || isoHandle !== chosen) return;
   if (!file) return setFile(null);
   iso = file;
   if (ranWith) ranWith.iso = iso;
@@ -1027,7 +1030,7 @@ async function run(handle: DiscHandle | null = null): Promise<void> {
     const links: HTMLElement[] = [];
     const patchMs = ms();
     const failure =
-      handle && r.segments ? await saveInPlace(handle, file, r.segments, facts) : null;
+      handle && r.segments ? await saveInPlace(handle, file, r.segments, r.noUndo, facts) : null;
     const updated = handle !== null && r.segments !== null && failure === null;
     if (r.segments && !updated) {
       const parts = r.segments.map((s: Segment) =>
@@ -1036,7 +1039,11 @@ async function run(handle: DiscHandle | null = null): Promise<void> {
       const blob = new Blob(parts as BlobPart[], { type: "application/octet-stream" });
       const link = download(outputName(file), blob, "Download your game");
       link.prepend(icon({ icon: "max" }));
-      link.addEventListener("click", () => track("download", { ...facts, detail: "iso" }));
+      link.addEventListener("click", () => {
+        track("download", { ...facts, detail: "iso" });
+        // The download reads this file while it saves: updating it would cut that short.
+        if (iso === file) isoHandle = null;
+      });
       links.push(link);
     }
     const logLink = download(
@@ -1061,7 +1068,7 @@ async function run(handle: DiscHandle | null = null): Promise<void> {
     if (r.segments) showPlayOnline();
   } catch (error) {
     const { message, cause } = error as Error;
-    // Only a file that couldn't be read has a cause.
+    // Only a file that couldn't be read, or isn't as it was when chosen, has a cause.
     const unread = typeof cause === "string";
     const reason = unread ? cause : message;
     track("run_error", { ...facts, ms: ms(), error: reason });

@@ -302,6 +302,15 @@ test("running out of memory while comparing isn't blamed on the file", async () 
   assert.deepEqual(handle.calls, []);
 });
 
+test("a disc that can be updated isn't replaced by one that can't", async () => {
+  const handle = new FakeHandle(noise(SECTOR));
+  await assert.rejects(
+    updateInPlace(handle, await handle.getFile(), [{ data: noise(SECTOR, 9) }], "No undo record"),
+    (error) => error instanceof UpdateError && error.reason === "last",
+  );
+  assert.deepEqual(handle.calls, ["getFile"], "only the test's own");
+});
+
 test("a failure at any step aborts the writer and says what kind it was", async () => {
   const cases: [keyof FakeHandle["fail"], string, UpdateFailure][] = [
     ["create", "NotAllowedError", "denied"],
@@ -376,7 +385,7 @@ test("canWriteInPlace is for computers whose browser has the API, and Android on
 });
 
 test("a player whose file wasn't updated is offered the download, unless it changed", () => {
-  for (const reason of ["denied", "space", "failed"] as const) {
+  for (const reason of ["denied", "space", "last", "failed"] as const) {
     assert.match(updateFailureText(reason, 774), /still as it was.*download the updated game/);
   }
   assert.match(updateFailureText("space", 774), /774 MB/);

@@ -33,9 +33,10 @@ export interface DiscHandle {
 
 /**
  * Why a file wasn't updated: it was changed or moved since it was chosen, the
- * page may not write to it, there's no space, or anything else.
+ * page may not write to it, there's no space, the new disc couldn't be
+ * updated again (it would take the place of one that can), or anything else.
  */
-export type UpdateFailure = "changed" | "denied" | "space" | "failed";
+export type UpdateFailure = "changed" | "denied" | "space" | "last" | "failed";
 
 export class UpdateError extends Error {
   override name = "UpdateError";
@@ -192,14 +193,17 @@ export async function askToWrite(handle: DiscHandle): Promise<void> {
 
 /**
  * Makes the file behind `handle` the image `segments` describes, their ranges
- * being of `picked`: the file as it was when it was chosen. Throws an
+ * being of `picked`: the file as it was when it was chosen. `noUndo` is why
+ * that image couldn't be updated later, if it couldn't. Throws an
  * `UpdateError`, with the file left as it was, if that can't be done.
  */
 export async function updateInPlace(
   handle: DiscHandle,
   picked: File,
   segments: readonly Segment[],
+  noUndo: string | null = null,
 ): Promise<WritePlan> {
+  if (noUndo) throw new UpdateError("last", noUndo);
   let plan: WritePlan;
   try {
     plan = await planWrites(segments, picked);
@@ -239,6 +243,8 @@ export function updateFailureText(reason: UpdateFailure, sizeMb: number): string
       return "Your browser didn't let this page change your game, so it's still as it was. You can download the updated game instead.";
     case "space":
       return `There isn't enough free space to update your game, so it's still as it was. Free up about ${sizeMb} MB and try again, or download the updated game instead.`;
+    case "last":
+      return "The new version couldn't be updated again later, so your game is still as it was. You can download the updated game instead, but keep this one.";
     case "failed":
       return `Your game couldn't be updated, so it's still as it was. Close the game if it's running, check that you have about ${sizeMb} MB free and try again, or download the updated game instead.`;
   }
