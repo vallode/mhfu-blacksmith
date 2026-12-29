@@ -347,8 +347,10 @@ int rf_dye_palette(u32 file, const u8 *pixels, void *palette, int wide, u32 dye)
 /*
  * The colors each dyed piece came with, to dye it again or put them back
  * without a reload. Loading a character reads the blob anew and empties
- * these, but no dyed piece outlives that: quitting to the title releases
- * every slot, and the village reads each piece from the disc again.
+ * these, but no dyed piece outlives that for long: quitting to the title
+ * releases every slot, as Load Game does its hunters' (EU 0x088C13E8) when it ends,
+ * loaded or backed out of, and the village reads each piece from the disc again.
+ * Until then Load Game's keep the dyes they have, which are the save's.
  */
 #define KEPT (HUNTERS * PARTS)
 static struct {

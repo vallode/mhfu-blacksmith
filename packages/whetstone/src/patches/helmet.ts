@@ -55,7 +55,8 @@
  * the armor's files, which shows another helmet. Nor is hooking only the call
  * that loads the file: the hunter would keep the helmet's ID and move the
  * hair by another hairstyle's strands. The loader builds Load Game's hunters
- * too, before a save is loaded: then the game answers. After a change in the
+ * too, before a save is loaded: each one's head goes by the setting in their own
+ * slot (`save-preview.ts`). After a change in the
  * START menu's window in town, the blob asks for a rebuild; in a quest, the
  * next build is back in town.
  */
@@ -65,6 +66,7 @@ import type { LoadedOverlay } from "../game/load.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
 import { RELOAD_LIMITS, RELOAD_WORDS } from "./face-gender.js";
 import type { HookCall } from "./game-hooks.js";
+import { savePreviewPart, savePreviewObjects } from "./save-preview.js";
 import {
   codeSegment,
   jumpTarget,
@@ -280,7 +282,7 @@ export function prepareHelmet(
   };
 }
 
-export const helmetObjects = () => decodeObjects(HELMET_OBJECTS);
+export const helmetObjects = () => [...decodeObjects(HELMET_OBJECTS), ...savePreviewObjects()];
 
 export const hideHelmet: LoaderFeature = {
   title: "Hide helmet",
@@ -290,13 +292,17 @@ export const hideHelmet: LoaderFeature = {
     const hidden = settings["hunter.hideHelmet"];
     const found = prepareHelmet(game.eboot!, game.lobbyTask, game.arcadeTask ?? null, hidden);
     if (typeof found === "string") return found;
+    const preview = savePreviewPart(game.eboot!);
     return {
-      ...found,
+      externs: { ...found.externs, ...preview.externs },
+      // helmet.c knows its own by their site, from the first.
+      calls: [...found.calls, ...preview.calls],
       objects: helmetObjects(),
       report: {
         title: "Hide helmet",
         notes: [
           `The hunter's helmet starts ${hidden ? "hidden" : "shown"}; START → Whetstone → Hide helmet switches it. A hidden helmet is still worn: only the hair shows in its place.`,
+          ...preview.notes,
         ],
         lines: [],
         summary: `Hide helmet: helmet ${hidden ? "hidden" : "shown"} (switch it in game)`,

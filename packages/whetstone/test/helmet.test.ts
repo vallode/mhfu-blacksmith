@@ -1,11 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FIRST_CALL_SITE, MENU, MENU_ENTRIES, type MenuSites } from "../src/patches/game-hooks.js";
+import {
+  FIRST_CALL_SITE,
+  HOOK,
+  MENU,
+  MENU_ENTRIES,
+  type MenuSites,
+} from "../src/patches/game-hooks.js";
 import { helmetObjects, prepareHelmet } from "../src/patches/helmet.js";
 import { menuObjects, menuVersion } from "../src/patches/menu.js";
 import { jalTo } from "../src/patches/mips.js";
 import { BUTTON, GAME_TASK, HUD, SAVE, bootBlob, elfWith as elf, overlayWith } from "./game.js";
 import { saved } from "./save-data.js";
+import { PREVIEW, openFile, slotData } from "./save-preview-screen.js";
 
 /** `struct rf_save_data`'s helmet (`blob/rf.h`). */
 const SAVED = saved("helmet");
@@ -33,6 +40,10 @@ const playerHair = (n: number) => record(n) + 0x14;
 /** players' byte (it's the save): the local hunter's index. */
 const OWN = PLAYERS + 0x28;
 const SAVED_HAIR = SAVE + 0x4b7;
+/** The character select screen's two calls, after Hide helmet's own. */
+const PREVIEW_SITE =
+  FIRST_CALL_SITE + MODEL_CALLS.length + TOWN_CALLS.length + HAS_MODEL_CALLS.length;
+const PAD_READ = 0x08868f50;
 const EXTERNS = {
   rf_printer: 0x08a631a8,
   rf_print: 0x088920a8,
@@ -47,6 +58,9 @@ const EXTERNS = {
   rf_helmet_queue: 0x09b23690,
   rf_helmet_models: MODEL_CALLS.length,
   rf_helmet_calls: MODEL_CALLS.length + TOWN_CALLS.length,
+  rf_last_played_select: PREVIEW.select,
+  rf_preview_build_site: PREVIEW_SITE,
+  rf_preview_draw_site: PREVIEW_SITE + 1,
 };
 const SITES: MenuSites[] = [
   {
@@ -80,7 +94,7 @@ const gameModel = (n: number, part: number) => 0x100 + n * 0x10 + part;
 const savedModel = (part: number) => 0x200 + part;
 
 /** The blob with the START menu and Hide helmet, the disc's default `hidden`, `own` the local hunter. */
-function game(hidden = false, loaded = true, own = 0) {
+function game(hidden = false, loaded = true, own = 0, reason = 0) {
   const g = bootBlob({
     objects: [...menuObjects(), ...helmetObjects()],
     externs: { ...EXTERNS, rf_helmet_mode: hidden ? 2 : 1 },
@@ -92,7 +106,12 @@ function game(hidden = false, loaded = true, own = 0) {
         ...MODEL_CALLS.map((call) => ({ call, target: LOADER_CALL.target })),
         ...TOWN_CALLS.map((call) => ({ call, target: SAVED_MODEL })),
         ...HAS_MODEL_CALLS.map((call) => ({ call, target: HAS_MODEL })),
+        PREVIEW.build,
+        PREVIEW.draw,
+        // The town's hunters are moved with the same function: another feature's call.
+        { call: 0x09a6c200, target: PREVIEW.draw.target },
       ],
+      originals: [{ hook: HOOK.pad, target: PAD_READ }],
     },
     stubs: [
       ...SITES.flatMap((s) => [s.select.target, s.run.target, s.draw.target]),
@@ -100,6 +119,9 @@ function game(hidden = false, loaded = true, own = 0) {
       EXTERNS.rf_box,
       EXTERNS.rf_arrows,
       EXTERNS.rf_window,
+      PAD_READ,
+      PREVIEW.build.target,
+      PREVIEW.draw.target,
     ],
     names: { model: LOADER_CALL.target, saved_model: SAVED_MODEL, has_model: HAS_MODEL, RELOAD },
   });
@@ -124,7 +146,7 @@ function game(hidden = false, loaded = true, own = 0) {
   cpu.setU32(EXTERNS.rf_printer, 0x08b10000);
   cpu.setU32(EXTERNS.rf_helmet_queue, QUEUE);
   cpu.setU32(EXTERNS.rf_helmet_players, PLAYERS);
-  if (loaded) g.init();
+  if (loaded) g.init(reason);
 
   return {
     cpu,
@@ -173,6 +195,9 @@ function game(hidden = false, loaded = true, own = 0) {
       cpu.call(stubs.run, [HUD, entry, buttons]);
       cpu.call(stubs.draw, [HUD]);
     },
+    /** The character select screen's `k`th call: building its hunters, moving them, or the town's. */
+    screen: (k: 0 | 1 | 2) => void cpu.call(hooks.calls[PREVIEW_SITE - FIRST_CALL_SITE + k]!, []),
+    pad: () => void cpu.call(hooks.stubs[0]!, [0x09a50000]),
     /** A frame of `menu`'s list, as the game draws it. */
     frame: (menu: number) => {
       cpu.reg[18] = VILLAGE_IDS;
@@ -237,6 +262,46 @@ test("hidden under a look: only the local hunter's helmet, whatever's around the
       for (const n of [0, 1, 2, 3])
         assert.equal(g.hasLayeredModel(n, junk), n === own ? 0 : 1, `own ${own}, ${n}, ${junk}`);
   }
+});
+
+for (const [when, reason] of [
+  ["before any save has loaded", 2],
+  ["back at the title after one", 0],
+] as const)
+  test(`the character select screen: each slot's helmet by its own save, ${when}`, () => {
+    const g = game(false, true, 0, reason);
+    openFile(g.cpu, [0, 1]);
+    g.cpu.setU8(slotData(0, "helmet"), 1);
+    g.cpu.setU8(slotData(1, "helmet"), 2);
+    // The save loaded before says otherwise.
+    if (!reason) g.cpu.setU8(SAVED, 2);
+    const others = () => [g.model(HEAD, 0), g.hasModel(HEAD, 0, 0)];
+    const loaded = reason ? [gameModel(0, HEAD), 1] : [7, 0];
+    assert.deepEqual(others(), loaded, "not up yet");
+    for (const k of [0, 1] as const) {
+      g.screen(k);
+      assert.deepEqual(others(), [gameModel(0, HEAD), 1], "slot 1's is shown");
+      for (let c = 0; c < MODEL_CALLS.length; c++) assert.equal(g.model(HEAD, 1, c), 9);
+      assert.equal(g.hasModel(HEAD, 0, 1), 0, "slot 2's is hidden");
+      assert.equal(g.hasLayeredModel(1, 0xff), 0, "under a look too");
+      assert.equal(g.hasLayeredModel(0, 0xff), 1);
+      assert.equal(g.model(HEAD + 1, 1), gameModel(1, HEAD + 1), "only the head");
+      assert.equal(g.model(HEAD, 2), gameModel(2, HEAD), "a slot Whetstone never saved");
+      for (let f = 0; f < 8; f++) g.pad();
+      assert.deepEqual(others(), loaded, "gone some frames after its last call");
+    }
+    g.screen(2);
+    assert.deepEqual(others(), loaded, "the town moving its hunters isn't the screen");
+  });
+
+test("the character select screen: a slot with no choice of its own goes by the disc's", () => {
+  const g = game(true, true, 0, 2);
+  assert.equal(g.model(HEAD, 1), gameModel(1, HEAD), "no save and no screen: a new character");
+  openFile(g.cpu, []);
+  g.screen(0);
+  assert.equal(g.model(HEAD, 1), 9);
+  g.cpu.setU32(PREVIEW.select, 0);
+  assert.equal(g.model(HEAD, 1), gameModel(1, HEAD), "no select object");
 });
 
 test("without the blob, the game's model() answers", () => {

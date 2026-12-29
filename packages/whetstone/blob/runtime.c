@@ -402,13 +402,17 @@ void rf_init(u32 reason, u8 *save, u8 *blob, u32 *kept) {
    * The game's calls reach the hooks from here on, with nothing registered until a save is
    * loaded, but Swap × and ○'s pad callback, which the title's menus need and which follows the
    * build's choice until there is a save, the button icons that follow it, Last played's, which
-   * marks a card of Load Game's, and 60 FPS, which goes by the character last saved until then.
+   * marks a card of Load Game's, 60 FPS, which goes by the character last saved until then, and
+   * Hide helmet's and the Wardrobe's, for Load Game's hunters, each by their own slot.
    */
   if (reason == RF_BOOT) {
     if (rf_swap_confirm_init) rf_swap_confirm_init(reason, save);
     if (rf_swap_confirm_init && rf_button_icons_boot) rf_button_icons_boot();
     if (rf_last_played_init) rf_last_played_init(reason, save);
     if (rf_frames60_init) rf_frames60_init(reason, save);
+    if (rf_save_preview_init) rf_save_preview_init(reason, save);
+    if (rf_helmet_init) rf_helmet_init(reason, save);
+    if (rf_wardrobe_init) rf_wardrobe_init(reason, save);
     return;
   }
   blob_header = blob;

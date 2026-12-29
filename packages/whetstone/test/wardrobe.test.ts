@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
-import { HOOK, MENU, MENU_ENTRIES, type MenuSites } from "../src/patches/game-hooks.js";
+import {
+  FIRST_CALL_SITE,
+  HOOK,
+  MENU,
+  MENU_ENTRIES,
+  type MenuSites,
+} from "../src/patches/game-hooks.js";
 import { prepareItemSets } from "../src/patches/item-sets.js";
 import { swapConfirmObjects } from "../src/patches/swap-confirm.js";
 import { dyeData } from "../src/patches/dyes.js";
@@ -11,6 +17,7 @@ import { netExterns } from "../src/patches/village-ghosts.js";
 import { BUTTON, HUD, SAVE, NET_EXTERNS_AT, SHARED_PORT, bootBlob } from "./game.js";
 import { type Region, openDisc, realDisc } from "./real-discs.js";
 import { RF, saved } from "./save-data.js";
+import { PREVIEW, openFile, slotData, slotMore } from "./save-preview-screen.js";
 
 const MENU_OBJECT = 0x09b0ac78;
 const PRINTER = 0x08b10000;
@@ -46,6 +53,9 @@ const CALLS = [
   { call: 0x09ae3998, target: 0x09ae6458 },
 ];
 const EXTERNS = {
+  rf_last_played_select: PREVIEW.select,
+  rf_preview_build_site: FIRST_CALL_SITE + CALLS.length,
+  rf_preview_draw_site: FIRST_CALL_SITE + CALLS.length + 1,
   rf_wardrobe_players: 0x089cc438,
   rf_wardrobe_net: 0x09a0b544,
   ...Object.fromEntries(PART_TABLES.map((p, k) => [`rf_wardrobe_${p}`, TABLES + k * 0x8000])),
@@ -142,6 +152,8 @@ function wardrobeBox(
     top?: number;
     /** With Swap × and ○ linked and on. */
     swapped?: boolean;
+    /** rf_init's: 2 as the game boots, before a save has loaded. */
+    reason?: number;
   } = {},
 ) {
   const externs = { ...EXTERNS, ...o.externs };
@@ -149,8 +161,12 @@ function wardrobeBox(
     objects: o.swapped ? [...wardrobeObjects(), ...swapConfirmObjects()] : wardrobeObjects(),
     externs: o.swapped ? { ...externs, ...SWAPPED.externs } : externs,
     data: { ...dyeData("eu"), ...(o.swapped ? SWAPPED.data : {}) },
-    hooks: { menus: SITES, calls: CALLS, originals: [{ hook: HOOK.pad, target: PAD_READ }] },
-    stubs: [PAD_READ],
+    hooks: {
+      menus: SITES,
+      calls: [...CALLS, PREVIEW.build, PREVIEW.draw],
+      originals: [{ hook: HOOK.pad, target: PAD_READ }],
+    },
+    stubs: [PAD_READ, PREVIEW.build.target, PREVIEW.draw.target],
   });
   const { cpu } = g;
   const hooks = g.hooks!;
@@ -248,7 +264,7 @@ function wardrobeBox(
   cpu.native.set(CALLS[1]!.target, () => (sells.push("run"), 0));
   cpu.native.set(CALLS[2]!.target, () => (sells.push("draw"), 0));
   cpu.native.set(CALLS[0]!.target, () => 0x08c00000);
-  g.init();
+  g.init(o.reason ?? 0);
   cpu.setU8(SAVE + 0x28, 1); // the local hunter is player 1
 
   /** The armour worn, in the save's character (0: nothing on that part), and the sex. */
@@ -305,6 +321,8 @@ function wardrobeBox(
       cpu.reg[18] = row;
       return cpu.call(hooks.calls[0]!, [0x09b22d70, 0x12b, list, 0]) >>> 0;
     },
+    /** The character select screen building its hunters, or moving them. */
+    screen: (k: 0 | 1) => void cpu.call(hooks.calls[CALLS.length + k]!, []),
     /** A frame of the pad hook. */
     pad: () => cpu.call(hooks.stubs[0]!, [CTRL]),
     /** rf_hook`n` with these registers ($a0, $a1, ...); the $a0 it leaves. */
@@ -610,6 +628,65 @@ test("the players' getters see the look on the local hunter's record only", () =
   );
   assert.equal(b.hook(14, 0x09a00000, 1), 0x09a00000, "another table");
 });
+
+for (const [when, reason] of [
+  ["before any save has loaded", 2],
+  ["back at the title after one", 0],
+] as const)
+  test(`the character select screen: each slot's look and dyes from its own save, ${when}`, () => {
+    const b = wardrobeBox({ reason });
+    const { cpu } = b;
+    const MORE = { looks: 1352, weapons: 1592, dyes: 2680 };
+    for (const n of [0, 1, 2]) {
+      cpu.setU8(RECORD(n) + 0x10, 0); // male
+      RECORD_ID.forEach((o, p) => cpu.setU16(RECORD(n) + o, NARGA[p]!));
+      cpu.setU8(RECORD(n) + 0x30, 1);
+      cpu.setU8(RECORD(n) + 0x31, 5);
+      cpu.setU16(RECORD(n) + 0x32, 10);
+    }
+    openFile(cpu, [0, 1]);
+    // Slot 1: the first look; slot 2: the tenth, kept apart, with a weapon and a dyed chest.
+    cpu.setU8(slotData(0, "wardrobe_worn"), 1);
+    cpu.setU16(slotData(0, "wardrobe_looks") + 2, 252);
+    cpu.setU8(slotData(1, "wardrobe_worn"), 10);
+    cpu.setU16(slotMore(1, MORE.looks + (1 * 5 + 2) * 2), 32);
+    cpu.setU16(slotMore(1, MORE.weapons + 1 * 2), W(5, 11));
+    cpu.setU8(slotMore(1, MORE.dyes + 9 * 5 + 2), 0x36);
+    // The save loaded before wears another, as the local hunter, player 1.
+    if (!reason) {
+      b.setLook(0, MIXED);
+      cpu.setU8(saved("wardrobe_worn"), 1);
+    }
+    const drawn = (n: number) => {
+      const a0 = b.hook(14, SAVE, n);
+      const at = a0 + 0x30 + n * 0x8c;
+      return a0 === SAVE ? null : [...RECORD_ID.map((o) => cpu.u16(at + o)), cpu.u16(at + 0x32)];
+    };
+    const PIECE = 0x09b60000;
+    const dyed = (n: number, p: number) =>
+      cpu.call(b.g.symbol("rf_wardrobe_dyed"), [n, p, PIECE]) &&
+      [0, 1, 2, 3].map((k) => cpu.u32(PIECE + k * 4));
+    const before = [0, 1, 2].map(drawn);
+    assert.deepEqual(before[0], null);
+    for (const k of [0, 1] as const) {
+      b.screen(k);
+      assert.deepEqual(drawn(0), [402, 252, 401, 340, 393, 10]);
+      assert.deepEqual(drawn(1), [402, 362, 32, 340, 393, 11]);
+      assert.equal(drawn(2), null, "a slot Whetstone never saved");
+      assert.equal(dyed(0, 2), 0);
+      assert.deepEqual(dyed(1, 2), [0x36, 0, 0x20, 0x20], "the look's chest, by its model");
+      assert.equal(dyed(1, 1), 0);
+      for (let f = 0; f < 8; f++) b.pad();
+      assert.deepEqual([0, 1, 2].map(drawn), before, "gone some frames after its last call");
+    }
+    // A look past the first 8 whose save hasn't the part that keeps them.
+    cpu.setU32(slotMore(1, 4), 0);
+    b.screen(0);
+    assert.equal(drawn(1), null);
+    assert.equal(dyed(1, 2), 0);
+    cpu.setU8(slotData(1, "wardrobe_worn"), 33);
+    assert.equal(drawn(1), null, "no such look");
+  });
 
 /* --- The look's weapon. --- */
 
