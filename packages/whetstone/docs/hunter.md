@@ -204,6 +204,46 @@ finish's `sharpen` gets the amount less what the strokes gave. The check's
 own answer picks the strokes' frames. A frame before the first stroke
 starts the count over.
 
+## Loaded Gunlance
+
+`weapons.loadedGunlance` (`src/patches/loaded-gunlance.ts`) starts every
+quest with a Gunlance's shells loaded, in place of an empty one and a reload
+first. Asked for on Discord.
+
+**What the game does** (EU addresses; the code is the same on every disc, and
+found by its words). A hunter's loaded shells are the byte at `+0x67C`, and
+how many the weapon holds the one at `+0x67D`; a Bowgun's shots and clip are
+the same two. The hunter's `vfunc_40` (`game_task`, 0x09A654F0) puts a hunter
+into a quest, by the byte at `+0x2A4`:
+
+| `+0x2A4` | When                                   | The shells                                    |
+| -------- | -------------------------------------- | --------------------------------------------- |
+| 0        | the quest starts                       | none, and what a Gunlance holds is worked out |
+| 1        | the hunter comes from another area     | as they were                                  |
+| 2        | back at the camp after a faint         | as they were                                  |
+| 3        | a faint in the arenas (areas 124, 197) | as they were                                  |
+
+What a Gunlance (weapon class 9) holds is from its shelling (`+0x5F5` % 3):
+5 with Normal, 2 with Long, 3 with Spread, and one more with Capacity Up
+(skill 0xAA; many players know it as Load Up).
+
+**How.** Two words of that code. Where Capacity Up has added its one, the game
+reads back the number it has just stored, which is in the register already.
+That word becomes a store of the number to the shells, and the branch without
+the skill, which skipped the word, lands on it. A Bowgun isn't in that code,
+nor is any other weapon.
+
+**Online** each game sets up every hunter the same way. Whether a hunter can
+fire is up to their own game, and each move it sends the others says only
+whether any shells are left, so games without the option play along.
+
+Seen in PPSSPPHeadless on discs made with the defaults: every shelling, with
+Capacity Up and without, starts full on EU (without it on JP and FUComplete
+too), and the ten other weapon classes start as they did; firing takes one; two shells left stay two through area
+changes and a faint. The Training School's Gunlances start with 5 of 5. In a
+Guild quest of four, two of them on a disc without the option, every game saw
+a loaded Gunlance fire and run out.
+
 ## Damage mitigation
 
 The first page of Status in the START menu says under Defense how much of a

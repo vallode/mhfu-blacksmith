@@ -63,6 +63,14 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "weapons.loadedGunlance",
+    section: "Weapons",
+    label: "Loaded Gunlance",
+    help: "A Gunlance starts every quest with its shells loaded, as many as it holds: 5 with Normal shelling, 3 with Spread, 2 with Long, and one more with Capacity Up.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "monsterAi.aggression",
     section: "Monster stats",
     label: "Aggression",
