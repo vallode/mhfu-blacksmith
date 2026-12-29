@@ -319,6 +319,8 @@ struct rf_save_data {
   u8 auto_connect;
   /* Combine by result (combine-list.c): 1 when Combine opens on the game's picking of ingredients */
   u8 combine_by_item;
+  /* Gathering icon (perks-gathering.c): off 0 + 1 or on 1 + 1; 0 for the disc's default */
+  u8 gather_icon;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /* The Request Board's postings (requests.h names the values). */
@@ -491,6 +493,7 @@ RF_SAVE_AT(comrade_color, 3751);
 RF_SAVE_AT(auto_climb, 3771);
 RF_SAVE_AT(auto_connect, 3772);
 RF_SAVE_AT(combine_by_item, 3773);
+RF_SAVE_AT(gather_icon, 3774);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \

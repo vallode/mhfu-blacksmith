@@ -12,6 +12,7 @@ import {
 import { USE_AT_SPOT_SIGNATURE } from "../src/patches/perks-kits.js";
 import { HUD, bootBlob, overlayOf } from "./game.js";
 import { perkSaveBit } from "./perks-route.js";
+import { saved } from "./save-data.js";
 
 const HUNTER = 0x09b30000;
 const QUEST_GLOBAL = 0x09b90000;
@@ -44,6 +45,7 @@ const CAMERA = 0x09b72000;
 const PROJECT = 0x0890f300;
 const VITALS_SPRITE = 0x0890f400;
 const RGBA_SPRITE = 0x0890f480;
+const ADD_SETTING = 0x0890f580;
 const CARVE_KIND = 0x0890f500;
 const CARVE_SPOTS_GLOBAL = 0x09b73000;
 const CARVE_SPOTS = 0x09b74000;
@@ -147,6 +149,10 @@ function gathering({
   cpu.setU32(QUEST_GLOBAL, QUEST);
   cpu.setU32(HUD + 0x530, HUNTER);
   cpu.setU16(HUNTER + 0x29a, AREA);
+  const added: number[] = [];
+  if (externs.rf_add_setting) {
+    cpu.native.set(externs.rf_add_setting, () => (added.push(arg(4)), 0));
+  }
   g.init();
 
   const own = (...names: string[]) => {
@@ -190,6 +196,7 @@ function gathering({
 
   return {
     cpu,
+    added,
     own,
     setNodes,
     count,
@@ -519,6 +526,61 @@ test("without the disc's code the gather cue isn't drawn", () => {
   g.cpu.native.set(EXTERNS.rf_item_icon, () => (icons++, 0));
   g.hud();
   assert.equal(icons, 0, "nothing is drawn");
+});
+
+/** Icons drawn over one HUD frame at a hand point, by the disc's mode and the save's choice. */
+function cueIcons(g: ReturnType<typeof gathering>) {
+  g.setNodes([{ count: 1, kind: KIND_HAND, index: 0 }]);
+  standingInAHandPoint(g);
+  let icons = 0;
+  g.cpu.native.set(EXTERNS.rf_item_icon, () => (icons++, 0));
+  return () => {
+    icons = 0;
+    g.hud();
+    return icons;
+  };
+}
+
+test("the gathering icon goes by the save's choice, then by the disc's", () => {
+  for (const [mode, choice, icons] of [
+    [2, 0, 1],
+    [1, 0, 0],
+    [2, 1, 0],
+    [1, 2, 1],
+    [1, 3, 0], // not a choice: the disc's
+    [2, 3, 1],
+  ] as const) {
+    const g = gathering({ externs: { ...CUE_EXTERNS, rf_gathering_cue_mode: mode } });
+    const draw = cueIcons(g);
+    g.cpu.setU8(saved("gather_icon"), choice);
+    assert.equal(draw(), icons, `mode ${mode}, choice ${choice}`);
+  }
+});
+
+test("the gathering icon's setting is added where its code was found, and switches it", () => {
+  const nameOf = (cpu: ReturnType<typeof gathering>["cpu"], setting: number) =>
+    cpu.bytes(cpu.u32(setting), 15).toString("latin1");
+  const settings = (found: boolean, externs: Record<string, number> = CUE_EXTERNS) => {
+    const g = gathering({ found, externs: { ...externs, rf_add_setting: ADD_SETTING } });
+    return { g, added: g.added.filter((at) => nameOf(g.cpu, at) === "Gathering icon\0") };
+  };
+  assert.equal(settings(false).added.length, 0);
+  const { rf_camera, rf_project, ...bare } = CUE_EXTERNS;
+  assert.equal(settings(true, { ...bare, rf_project }).added.length, 0, "no camera: no cue");
+  assert.equal(settings(true, { ...bare, rf_camera }).added.length, 0, "no projection: no cue");
+  const { g, added } = settings(true);
+  assert.equal(added.length, 1);
+  const [get, set] = [16, 20].map((at) => g.cpu.u32(added[0]! + at)) as [number, number];
+  const draw = cueIcons(g);
+  assert.equal(g.cpu.call(get, []), 1, "on by default");
+  g.cpu.call(set, [0]);
+  assert.equal(g.cpu.u8(saved("gather_icon")), 1);
+  assert.equal(g.cpu.call(get, []), 0);
+  assert.equal(draw(), 0);
+  g.cpu.call(set, [2]);
+  assert.equal(g.cpu.u8(saved("gather_icon")), 1, "no such choice");
+  g.cpu.call(set, [1]);
+  assert.equal(draw(), 1);
 });
 
 test("the cue leaves out the hexagon when the Vitals sprite wasn't found", () => {
