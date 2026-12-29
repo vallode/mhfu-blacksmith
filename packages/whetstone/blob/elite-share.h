@@ -1,0 +1,14 @@
+/* Between elite.c and elite-share.c, which is in the blob only with online play. */
+#ifndef RF_ELITE_SHARE_H
+#define RF_ELITE_SHARE_H
+#include "rf.h"
+
+/* elite.c's: the round this hunter's own quests are rolled in. */
+u32 rf_elite_round(void);
+/*
+ * elite-share.c's: the round of the hunter whose quest this one has taken; 0
+ * if it's their own, offline, or while that hunter hasn't been heard.
+ */
+__attribute__((weak)) u32 rf_elite_party_round(void);
+
+#endif

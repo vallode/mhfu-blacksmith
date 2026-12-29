@@ -2,11 +2,13 @@
  * Elite monsters (elites.enabled): now and then a large monster in a quest
  * is an elite, a stronger version of itself, in the spirit of World's
  * Tempered and Sunbreak's Afflicted monsters. Each of a quest's large
- * monsters is one or isn't by a roll made from the quest, its spawn record,
+ * monsters is one or isn't by a roll made from the quest, its spawn record's
+ * place among them (not its offset, which isn't the same on every disc),
  * how many of that record are left (the next of several rolls anew) and the
  * round (rarely in Low Rank, never in the Village's 1★, nor in the
  * Training School's quests, which the patch leaves out of the table): the same
- * until the hunter sleeps or a quest ends, so the quest counters' cards
+ * until the hunter sleeps or a quest ends (online, a party's quest rolls in
+ * the round of whoever posted it: elite-share.c), so the quest counters' cards
  * show it beforehand, a faint purple band behind the quest's name. An elite
  * has more health, hits harder, moves faster, pauses less between moves,
  * recovers and turns faster, enrages sooner and for longer, and is bigger,
@@ -24,6 +26,7 @@
  */
 #include "captured.h"
 #include "chase.h"
+#include "elite-share.h"
 #include "monsters.h"
 #include "rf-util.h"
 
@@ -265,7 +268,19 @@ static u32 chance_permille(u32 rank, u32 id, u32 stars) {
 /* The round the rolls are made in: the save's, or this blob's own without one. */
 static struct rf_save_data *data;
 static u32 own_round = 1;
-static u32 current_round(void) { return data ? data->elite_round : own_round; }
+u32 rf_elite_round(void) { return data ? data->elite_round : own_round; }
+
+/*
+ * The round the quest being played rolls in, taken as game_task loads and kept
+ * until it's gone: online, whoever posted it may be back in the hall and in
+ * their next round before the last of its monsters comes. 0 until it's known:
+ * another's is waited for until the first monster rolls, and is this hunter's
+ * own then.
+ */
+static u32 quest_round;
+static void take_round(void) {
+  if (!quest_round && rf_elite_party_round) quest_round = rf_elite_party_round();
+}
 
 /* The next round: a quest ended or the hunter slept. */
 static void next_round(void) {
@@ -284,11 +299,11 @@ static u32 mix(u32 h) {
   return h;
 }
 
-/* Whether the monster out with `left` of quest `id`'s record at `offset` to come is an elite this round. */
-static int rolls_elite(u32 id, u32 offset, s32 left, u32 permille) {
+/* Whether the monster out with `left` of quest `id`'s `k`th record to come is an elite in `round`. */
+static int rolls_elite(u32 id, u32 k, s32 left, u32 permille, u32 round) {
   if (!permille) return 0;
-  const u32 which = offset | (u32)left << 16;
-  return mix(id * 0x9e3779b1u ^ mix(which ^ current_round() * 0x27d4eb2fu)) % 1000 < permille;
+  const u32 which = k | (u32)left << 16;
+  return mix(id * 0x9e3779b1u ^ mix(which ^ round * 0x27d4eb2fu)) % 1000 < permille;
 }
 
 /* Quest `id`'s entry in rf_elite_quests, or 0 where it can't have elites. */
@@ -310,7 +325,7 @@ static int quest_has_elite(u32 id) {
   if (!e) return 0;
   const u32 permille = chance_permille(e[1] >> 8, id, e[1] & 0xff);
   for (u32 k = 0; k < e[2]; k++) {
-    if (rolls_elite(id, e[3 + 2 * k], e[4 + 2 * k], permille)) return 1;
+    if (rolls_elite(id, k, e[4 + 2 * k], permille, rf_elite_round())) return 1;
   }
   return 0;
 }
@@ -328,8 +343,10 @@ static int spawn_is_elite(u8 *m) {
   if (!e) return 0;
   for (u32 k = 0; k < e[2]; k++) {
     if (e[3 + 2 * k] != offset) continue;
-    return rolls_elite(id, offset, *(const s8 *)(record + SPAWN_LEFT),
-                       chance_permille(file[QFILE_RANK], id, file[QFILE_STARS]));
+    take_round();
+    if (!quest_round) quest_round = rf_elite_round();
+    return rolls_elite(id, k, *(const s8 *)(record + SPAWN_LEFT),
+                       chance_permille(file[QFILE_RANK], id, file[QFILE_STARS]), quest_round);
   }
   return 0;
 }
@@ -915,8 +932,11 @@ static void pad(u8 *p) {
     for (u32 k = 0; k < MANAGER_SLOTS; k++) slots[k].who = 0;
   }
   in_quest = loaded;
-  if (!loaded) {
+  if (loaded) {
+    take_round();
+  } else {
     quest_over = 1;
+    quest_round = 0;
     downed = 0;
   }
 }
@@ -926,6 +946,7 @@ void rf_elite_init(u32 reason, u8 *save) {
   (void)save;
   time_left = 0;
   quest_over = 1;
+  quest_round = 0;
   data = rf_save_data();
   in_quest = rf_game_task_loaded();
   /* A save's first round: its own, so two saves' boards differ. */
