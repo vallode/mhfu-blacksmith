@@ -100,6 +100,11 @@ CLOUDFLARE_ACCOUNT_ID=… CLOUDFLARE_API_TOKEN=… pnpm --filter whetstone-web a
 - Writes go to an `OverlaySource` (`whetstone/src/disc/image.ts`). The
   finished ISO is a Blob of slices of the user's own file plus the changed
   sectors, so the disc is never copied into memory.
+- Chrome keeps only so many Blobs (on Android, 6% of the device's storage) and
+  drops the rest without an error, which stops the download with "network
+  error". So each piece is read back as it's made (`piece-store.ts`), and once
+  one is dropped the rest go in a file in the site's own storage
+  (`disc-file.ts`).
 - A disc Whetstone made is updated in the player's own file where the browser
   can write to it (`in-place.ts`: the File System Access API, so Chrome, Edge
   and the like on a computer). Only the sectors that differ are written, a few
