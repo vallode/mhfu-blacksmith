@@ -133,5 +133,5 @@ Ashburn, as most players in the Americas are in Latin America.
 3. The name `us.adhoc.vallode.com`, and in Route 53 a health check and its two
    latency records (region `us-east-1`), last: players are sent there from then on.
 
-Asked on 29 December, networks in ten countries of the Americas, from Canada to Argentina,
+Asked on 29 December, ten networks in nine countries of the Americas, from Canada to Argentina,
 are sent to Miami; Europe and Kuwait still to the home, Asia and Australia to Singapore.
