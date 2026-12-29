@@ -458,7 +458,11 @@ enum {
 #define SMITHY_QUIET 0x50      /* no "box full" card */
 
 /* The save (rf_save and the like; RF_SAVE_* in rf.h are more of it). */
-#define SAVE_HUNTER 0x28           /* u32, mostly read as a u8: the local hunter's index */
+/*
+ * u8: the local hunter's index. Never read it as a u32, which the game doesn't: as the
+ * PSP goes to sleep its power callback sets bit 0 of +0x2A (EU 0x088DE560), until it wakes.
+ */
+#define SAVE_HUNTER 0x28
 /* the reward box; during a quest, the supply box's copy: 32 slots { u16 item, u16 amount } */
 #define SAVE_REWARDS 0x390
 /* where what a save file holds starts: the character (its sex, voice and face) */

@@ -3,6 +3,8 @@
 // player. And what it says of the hunter once it is: its gesture.
 import { KEPT } from "./game.js";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 import { bootGhosts } from "./ghosts-boot.js";
 
@@ -265,6 +267,10 @@ function ghosts() {
       cpu.native.set(MOTION_OF, () => (asked.push(arg(1)), ANY_MOTION));
       return asked;
     },
+    /** The PSP is on its way to sleep: the game's power callback flags it two bytes past the hunter's index. */
+    goesToSleep: () => cpu.setU8(TABLE + 0x2a, 1),
+    /** Where rf_ghost_self has the hunter: whether it's in the village, and the place. */
+    self: () => ({ inVillage: cpu.u8(box + 8), stage: cpu.u8(box + 0xa) }),
     away: (now: number) => (away = now),
     awayOf: (slot: number) => cpu.u8(symbol("rf_ghost_away") + slot),
     gestureOf: (slot: number) => cpu.u8(box + 0x1eed + slot),
@@ -786,4 +792,37 @@ test("the village's Gestures is never greyed and opens, Online on or off", () =>
   assert.deepEqual(g.menu(SELECT, 4), left, "another entry");
   assert.deepEqual(g.menu(QUEST_SELECT, 3), left, "the quest's menu");
   assert.deepEqual(g.menu(SELECT, 3, 0, 1), { ...left, handled: 1 }, "another feature's already");
+});
+
+test("going to sleep, the PSP doesn't lose the local hunter, Online on or off", () => {
+  for (const g of [ghosts(), online()]) {
+    g.acts(0, 0, 1);
+    g.frames(1);
+    assert.deepEqual(g.self(), { inVillage: 1, stage: POKKE });
+    g.goesToSleep();
+    g.frames(1);
+    assert.deepEqual(g.self(), { inVillage: 1, stage: POKKE });
+  }
+});
+
+test("going to sleep, the PSP still has the other hunters about", () => {
+  const g = online();
+  const asked = g.motions();
+  g.frames(30);
+  g.goesToSleep();
+  g.hears([2, 0, 0, 0, 0, 7], state(2, 0));
+  g.frames(3);
+  assert.deepEqual(asked, [621]);
+});
+
+test("the local hunter's index is only ever read as the byte it is", () => {
+  const blob = path.join(import.meta.dirname, "../blob");
+  const wide = readdirSync(blob)
+    .filter((f) => /\.[ch]$/.test(f))
+    .filter((f) =>
+      /\*\s*\([^()]*\b[us](?:16|32)\s*\*\)\s*\([^()]*\bSAVE_HUNTER\b/.test(
+        readFileSync(path.join(blob, f), "utf8"),
+      ),
+    );
+  assert.deepEqual(wide, []);
 });
