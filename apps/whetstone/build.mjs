@@ -35,7 +35,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { RELEASES } from "whetstone/src/releases.ts";
 import { LOCALES } from "whetstone/src/locale.ts";
-import { loadLocaleBundle } from "whetstone/src/locale-fs.ts";
+import { loadLocaleBundle, localeCoverage } from "whetstone/src/locale-fs.ts";
 import { shimmed } from "./bundle.ts";
 import { escape } from "./html.ts";
 import { pactsHtml } from "./pacts.ts";
@@ -58,12 +58,26 @@ function buildId() {
   }
 }
 
+/** Each language's translated share, for the page to offer only those with some. */
+function languageCoverage() {
+  return Object.fromEntries(
+    LOCALES.filter((locale) => locale !== "en").map((locale) => {
+      const { translated, total } = localeCoverage(locale);
+      return [locale, translated / total];
+    }),
+  );
+}
+
 mkdirSync(dist, { recursive: true });
 await build({
   entryPoints: { app: path.join(web, "app.ts"), worker: path.join(web, "worker.ts") },
   outdir: dist,
   ...shimmed,
-  define: { ...shimmed.define, BUILD_ID: JSON.stringify(buildId()) },
+  define: {
+    ...shimmed.define,
+    BUILD_ID: JSON.stringify(buildId()),
+    LANGUAGE_COVERAGE: JSON.stringify(languageCoverage()),
+  },
   minify: true,
   sourcemap: true,
   legalComments: "linked",
