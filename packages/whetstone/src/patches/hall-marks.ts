@@ -1,12 +1,11 @@
 /**
  * The Online Gathering Hall, with the Online setting (`online.play`): it
- * opens only on Whetstone's ad hoc server, and its list of halls marks each
- * hall that has hunters in it with a "●" and how many, with a line under
- * the list saying what it means; the heading names the cursor's hall's
- * hunters, in the hall and out on a quest, from the roster Whetstone's
- * server adds to the scan; and joining a listed hall skips the connect's
- * search (JOIN_ADHOC). `docs/online-hall.md` has the details. The blob code
- * is `blob/hall-marks.c`, on calls of hook 8.
+ * opens only on Whetstone's ad hoc server; its list of halls is the blob's
+ * own, with a dot for each hunter and the hunters and quests of the hall under
+ * the cursor beside it, from the roster Whetstone's server adds to the scan;
+ * SELECT scans again; and joining a listed hall skips the connect's search
+ * (JOIN_ADHOC). `docs/online-hall.md` has the details. The blob code is
+ * `blob/hall-marks.c`, on calls of hook 8.
  *
  * What the game does (EU addresses):
  *
@@ -20,16 +19,11 @@
  *   `sceNetAdhocctlGetScanInfo` lists. A group exists while anyone is in it.
  *   The scan's entries hold a group's name and a BSSID, but no count of its
  *   players, on PPSSPP's ad hoc server as on a PSP.
- * - The list's draw (EU 0x09A78F30, every frame of state 5) puts a window up
- *   (EU 0x0882DCA8, x 0x4D, width 0x146), then for each row gets its name
- *   with `name(hud, row, text)` (EU 0x08832884: "%s %s" of the label and the
- *   row's number + 1, "%02d") into a 32-byte buffer on its stack, and prints
- *   it with `print(printer, x, y, "%s", text)` (EU 0x08891474, the printer at
- *   `*0x08A631A8`). Rows 0-11 are the left column, 12-23 the right; the
- *   cursor's arrow and both columns' x are halfwords at EU 0x09B03E74 (text,
- *   left), 0x09B03E7A (arrow, left), 0x09B03E7C (text, right) and 0x09B03E7E
- *   (arrow, right), which only this draw reads.
- *
+ * - In state 5 `lobby_task` moves the list's cursor and takes its buttons,
+ *   then draws it (`draw(object, cursor)`, EU 0x09A78F30, called at EU
+ *   0x09A70DC4). Two more calls (EU 0x09A63530, 0x09A7070C) draw the same list.
+ * - State 3, before the list, clears the net (`reset`, EU 0x088988EC) and
+ *   starts the scan; state 4 waits for its busy bit (`+0x12C0`) to clear.
  * - Each frame `lobby_task` checks the net manager's failure byte (`+0x1AFC`,
  *   the manager at `*0x09A0B544`): set, it shows the communication error,
  *   `message(texts, id)` (EU 0x09A7B790, the id at EU 0x09B052F2), and walks
@@ -39,10 +33,8 @@
  * The blob takes the scan's `sceNetAdhocctlGetScanInfo`: a scan that doesn't
  * list Whetstone's beacon group (`docs/online-play.md`) lists no halls and
  * sets the failure byte, and the error's text says to pick Whetstone's server.
- * It takes the name call and adds the mark to the name of a hall whose
- * group was found. The list is too tight for it (the left column's names end
- * just short of the right column's arrow), so the window grows to 64-416 and
- * the columns move 8 apart each way.
+ * It draws the list in the game's place, and with SELECT makes state 3's two
+ * calls itself with the list still up.
  *
  * The game asks its net code for the network with `begin(1, product)` (EU
  * 0x088ACC60, the call at EU 0x088ADD98), with the disc's own product code;
@@ -55,84 +47,69 @@
  * (`docs/online-play.md`, "A hunter who leaves as the quest departs").
  *
  * Every disc, at its own addresses (`village-ghosts.ts`'s `site`), checked by
- * EU's words with addresses masked; the globals, the window and the columns
- * are read from the disc's own words, so the list widens from its own size
- * (JP's list is narrower than EU's).
+ * EU's words with addresses masked; the globals are read from the disc's own
+ * words.
  */
 import { decodeObjects } from "../blob/link.js";
 import { HALL_MARKS_OBJECTS } from "../blob/hall-marks-object.js";
 import type { GameData } from "../game/load.js";
-import type { Edits } from "../edits.js";
 import type { LoaderFeature } from "../mods.js";
-import type { HookCall } from "./game-hooks.js";
+import type { HookCall, HookSites } from "./game-hooks.js";
 import { findImports } from "./code-loader.js";
-import { codeSegment, hiLo, jalTo, luiLwAddress } from "./mips.js";
+import { findTextExterns } from "./hud-text.js";
 import {
+  codeSegment,
+  findUnique,
+  hiLo,
+  jalTo,
+  jumpTarget,
+  luiLwAddress,
+  maskImmediates,
+  op,
+} from "./mips.js";
+import { findSpriteExterns } from "./monster-hp.js";
+import { findSoundExterns } from "./send-all.js";
+import {
+  findGhostNet,
   NET_CODE,
+  netExterns,
+  netShareObjects,
   onlinePartReport,
   sameCode,
   site,
   wordsOf,
   type Sites,
 } from "./village-ghosts.js";
+import { FRAME_SIGNATURE, TITLE_BAR_SIGNATURE } from "./weapon-tree.js";
 
-/** `name(hud, row, text)`, by its first words. */
-const NAME = site(0x08832884, 0x08832884, 0x088329ac);
-const NAME_WORDS = [0x27bdffe0, 0xafbf000c, 0xafb10008, 0xafb00004] as const;
-/** The list draw's call of it, in `lobby_task`. */
-const NAME_CALL = site(0x09a79054, 0x09a79154, 0x09a742d8);
-/** `print(printer, x, y, format, ...)`, by its first words. */
-const PRINT = site(0x08891474, 0x08891474, 0x08890f34);
-const PRINT_WORDS = [0x27bdfca0, 0xafbf000c, 0xafb20008] as const;
+/** The list's draw, `draw(object, cursor)`: by its first words, and where it takes the HUD (EU 0x089CBBEC): `lui $v0, 0x89D; lw $s0, -0x4414($v0)`. */
+const DRAW = site(0x09a78f30, 0x09a79030, 0x09a741b8);
+const DRAW_WORDS = [0x27bdffc0, 0xafbf001c, 0xafb40018, 0xafb30014] as const;
+const DRAW_HUD = 0x1c;
+const DRAW_HUD_WORDS = [0x3c02089d, 0x8c50bbec] as const;
 /**
- * The list's draw, where it loads the columns' x and then the printer (EU
- * 0x08A631A8): `lui $v0, 0x9B0; lh $v0, 0x3E76($v0)` (the left arrow's x,
- * 2 into the columns), then the printer's `lui $v0, 0x8A6; lw $a0,
- * 0x31A8($v0)` 0x14 on.
+ * Its calls: the hall's own, each frame its state (`+0x1C` of the object) is
+ * 5, this far past the net's check (EU 0x09A70DC4), and two more of the
+ * same list.
  */
-const PRINTER_LOAD = site(0x09a790b8, 0x09a791b8, 0x09a7433c);
-const PRINTER_WORDS = [0x3c0208a6, 0x8c4431a8] as const;
-const COLUMNS_LOAD = -0x14;
-const COLUMNS_WORDS = [0x3c0209b0, 0x84423e76] as const;
+const DRAW_CALLS = 3;
+const LIST_CALL = 0x5f8;
 /**
- * The columns' halfwords, from the loaded one − 2: [offset, how far ours
- * moves]. The left text and arrow go 8 left, the right's 8 right.
+ * The hall's state 3, this far past the same check: `reset(net)` (EU
+ * 0x088988EC, which clears the net's bits and its failure), then `scan(net,
+ * 0)` (EU 0x08899874: "MHP2Q0", or "MHP2A0" with 1), which sets the net's
+ * busy bit (`+0x12C0`, 1) until the scan's end.
  */
-const COLUMNS = [
-  [0, -8], // left text
-  [6, -8], // left arrow
-  [8, 8], // right text
-  [10, 8], // right arrow
-] as const;
+const RESET_CALL = 0x220;
+const SCAN_CALL = 0x230;
 /** The halls' table, as the scan's end clears it (`lui $a0, 0x9A3; addiu $a0, -0x76B0`). */
 const TABLE = site(0x088b0748, 0x088b0748, 0x088b34e0);
 const TABLE_WORDS = [0x3c0409a3, 0x24848950] as const;
 /** A found hall: `addiu $v0, -0x7AE4` (the table's 0xC − 0x440), then `sb $a0, 0x440($v0)` four words on. */
 const FOUND = site(0x088b0850, 0x088b0850, 0x088b35e8);
 const FOUND_WORDS = [0x2442851c, 0, 0, 0, 0xa0440440] as const;
-/**
- * The list's window: `addiu $a1, $zero, x; addiu $a2, $zero, y; addiu $a3,
- * $zero, width; addiu $t0, $zero, height` (EU 0x4D, 6, 0x146, 0x104). Ours
- * is 13 further left and 26 wider.
- */
-const WINDOW = site(0x09a78f80, 0x09a79080, 0x09a74208);
-const WINDOW_WORDS = [0x2405004d, 0x24060006, 0x24070146, 0x24080104] as const;
-const WIDER = 13;
-/** The legend's place: 136 left of the window's right edge, 17 above its bottom (EU 280, 249). */
-const LEGEND_LEFT = 136;
-const LEGEND_UP = 17;
-
-/**
- * The list's heading, `message(texts, id)` with the id's `lui $v0, hi` before
- * and `lhu $a1, lo($v0)` in its slot, this far past the window's words (EU
- * 0x09A78FD4, the id at EU 0x09B052F6). Its text goes to a centred,
- * two-line print (EU 0x08827918).
- */
-const HEADING_CALL = 0x54;
-const LUI_V0 = 0x3c020000;
-const LHU_A1_V0 = 0x94450000;
 /** `sceNetAdhocctlGetPeerList`: the game reads the peer list at two calls (EU 0x088B0628, 0x088B0674), for the size and then the list. */
-const PEER_LIST_NID = 0xe162cb14;
+export const PEER_LIST_NID = 0xe162cb14;
 const PEER_LIST_CALLS = 2;
 /** `sceUtilityNetconfInitStart`: the net code's one call (EU 0x088AC494) starts the dialog that connects. */
 const NETCONF_NID = 0x4db1e739;
@@ -159,6 +136,10 @@ const MESSAGE_CALLS = {
   jp: [0x09a69178, 0x09a6b144, 0x09a6ba9c, 0x09a6bcb8],
 } as const;
 const MESSAGE_ID = 0x944552f2;
+/** From the third of those calls to the one for a hall that's full, and its id's load. */
+const FULL_CALL = 0x63c;
+const LUI_V0 = 0x3c020000;
+const FULL_ID = 0x944552f4;
 
 /**
  * `meet(session)`, a step of the party's connects to each other as it leaves on a quest, its one
@@ -176,8 +157,6 @@ const LINK_WAIT_WORDS = [0xc6020008, 0xc6410134] as const;
 interface Found {
   externs: Record<string, number>;
   calls: HookCall[];
-  /** The edits that widen the list: [lobby address, word or halfword, bytes]. */
-  widen: [number, number, 2 | 4][];
 }
 
 /** The net manager's global (EU 0x09A0B544), from `lobby_task`'s check of its failure byte, or why not. */
@@ -189,7 +168,7 @@ export function findNetManager(game: GameData): number | string {
   return luiLwAddress(lobby(net), lobby(net + 4));
 }
 
-export function findHallMarks(game: GameData): Found | string {
+export function findHallMarks(game: GameData, sites: HookSites): Found | string {
   const r = game.region;
   const at = (s: Sites) => s[r];
   const { reader, loadBase } = game.lobbyTask.ovl;
@@ -198,39 +177,34 @@ export function findHallMarks(game: GameData): Found | string {
   const segment = codeSegment(elf);
   if (!segment) return "the EBOOT isn't an ELF";
   const word = wordsOf(elf.subarray(segment.offset), segment.vaddr);
-  if (!sameCode(word, at(NAME), NAME_WORDS)) return "the hall's name doesn't match";
-  if (!sameCode(word, at(PRINT), PRINT_WORDS)) return "the text print doesn't match";
   if (!sameCode(word, at(TABLE), TABLE_WORDS)) return "the halls' table doesn't match";
   const found = at(FOUND);
   if (!sameCode(word, found, [FOUND_WORDS[0]]) || word(found + 16) !== FOUND_WORDS[4])
     return "the halls' table doesn't match";
-  if (lobby(at(NAME_CALL)) !== jalTo(at(NAME))) return "the list's name call doesn't match";
-  const printer = at(PRINTER_LOAD);
-  if (!sameCode(lobby, printer, PRINTER_WORDS)) return "the list's printer doesn't match";
-  const columnsLoad = printer + COLUMNS_LOAD;
-  if (!sameCode(lobby, columnsLoad, COLUMNS_WORDS)) return "the list's columns don't match";
-  const columns = luiLwAddress(lobby(columnsLoad), lobby(columnsLoad + 4)) - 2;
-  if (columns < loadBase || columns + 12 > loadBase + reader.buf.length)
-    return "the list's columns don't match";
-  const column = (offset: number) => reader.buf.readInt16LE(columns + offset - loadBase);
-  // Each arrow a little left of its text, the right column right of the left.
-  for (const [text, arrow] of [
-    [0, 6],
-    [8, 10],
-  ] as const) {
-    const gap = column(text) - column(arrow);
-    if (gap < 8 || gap > 24) return "the list's columns don't match";
-  }
-  if (column(8) - column(0) < 0x40) return "the list's columns don't match";
-  const window = at(WINDOW);
-  if (!sameCode(lobby, window, WINDOW_WORDS)) return "the list's window doesn't match";
-  const imm = (a: number) => lobby(a) & 0xffff;
-  const [x, y, width, height] = [0, 4, 8, 12].map((k) => imm(window + k)) as [
-    number,
-    number,
-    number,
-    number,
-  ];
+  const draw = at(DRAW);
+  if (!sameCode(lobby, draw, DRAW_WORDS) || !sameCode(lobby, draw + DRAW_HUD, DRAW_HUD_WORDS))
+    return "the list doesn't match";
+  const drawCalls: number[] = [];
+  for (let a = loadBase; a + 4 <= loadBase + reader.buf.length; a += 4)
+    if (lobby(a) === jalTo(draw)) drawCalls.push(a);
+  const listCall = at(NET_FAILED) + LIST_CALL;
+  if (drawCalls.length !== DRAW_CALLS || !drawCalls.includes(listCall))
+    return "the list's calls don't match";
+  const callee = (a: number) => (op(lobby(a)) === 3 ? jumpTarget(lobby(a), a) : null);
+  const reset = callee(at(NET_FAILED) + RESET_CALL);
+  const scan = callee(at(NET_FAILED) + SCAN_CALL);
+  if (reset === null || scan === null) return "the hall's scan doesn't match";
+  const [titleBar, frame] = findUnique(
+    elf,
+    segment,
+    [TITLE_BAR_SIGNATURE, FRAME_SIGNATURE],
+    maskImmediates,
+  );
+  if (titleBar == null || frame == null) return "the HUD's windows don't match";
+  const text = findTextExterns(elf, sites);
+  if (typeof text === "string") return text;
+  const sound = findSoundExterns(elf, segment);
+  if (typeof sound === "string") return sound;
   const imports = findImports(elf, segment);
   const scanInfo = imports.get(SCAN_INFO_NID);
   if (scanInfo === undefined || word(at(SCAN_INFO_CALL)) !== jalTo(scanInfo))
@@ -266,6 +240,13 @@ export function findHallMarks(game: GameData): Found | string {
     )
   )
     return "the hall's error message doesn't match";
+  const full = MESSAGE_CALLS[r][2] + FULL_CALL;
+  if (
+    lobby(full) !== jalTo(message) ||
+    !sameCode(lobby, full + 4, [FULL_ID]) ||
+    (lobby(full - 4) & 0xffff0000) >>> 0 !== LUI_V0
+  )
+    return "the full hall's message doesn't match";
   const meet = at(MEET);
   const meetCall = meet + MEET_CALL;
   const links = meet + LINKS_LOAD;
@@ -276,64 +257,47 @@ export function findHallMarks(game: GameData): Found | string {
     word(meetCall) !== jalTo(meet)
   )
     return "the party's connects don't match";
-  const heading = window + HEADING_CALL;
-  if (
-    lobby(heading) !== jalTo(message) ||
-    (lobby(heading - 4) & 0xffff0000) >>> 0 !== LUI_V0 ||
-    (lobby(heading + 4) & 0xffff0000) >>> 0 !== LHU_A1_V0
-  )
-    return "the list's heading doesn't match";
-  const left = x - WIDER;
-  const wide = width + 2 * WIDER;
   return {
     externs: {
-      rf_hall_name: at(NAME),
       rf_hall_table: luiLwAddress(word(at(TABLE)), word(at(TABLE) + 4)),
-      rf_hall_print: at(PRINT),
-      rf_hall_printer: luiLwAddress(lobby(printer), lobby(printer + 4)),
       rf_hall_scan_info: scanInfo,
       rf_hall_message: message,
-      rf_hall_heading_id: luiLwAddress(lobby(heading - 4), lobby(heading + 4)),
+      rf_hall_full_id: luiLwAddress(lobby(full - 4), lobby(full + 4)),
       rf_hall_peer_list: peerList!,
       rf_hall_netconf: netconf!,
       rf_hall_net: luiLwAddress(lobby(net), lobby(net + 4)),
       rf_hall_begin: begin,
       rf_hall_meet: meet,
       rf_hall_links: hiLo(word(links), word(links + 4)),
-      // Numbers, not addresses: the blob reads them as such.
-      rf_hall_legend_x: left + wide - LEGEND_LEFT,
-      rf_hall_legend_y: y + height - LEGEND_UP,
+      rf_printer: text.rf_printer!,
+      rf_print: text.rf_print!,
+      rf_fill: text.rf_fill!,
+      rf_town_hud: luiLwAddress(lobby(draw + DRAW_HUD), lobby(draw + DRAW_HUD + 4)),
+      rf_sound: sound.rf_sound!,
+      rf_sound_object: sound.rf_sound_object!,
+      // Without them a quest shows no monster.
+      ...findSpriteExterns(elf, segment),
+      rf_hall_draw: draw,
+      rf_hall_frame: frame,
+      rf_hall_title_bar: titleBar,
+      rf_hall_net_reset: reset,
+      rf_hall_net_scan: scan,
     },
     calls: [
-      { call: at(NAME_CALL), target: at(NAME), overlay: game.lobbyTask },
+      ...drawCalls.map((call) => ({
+        call,
+        target: draw,
+        overlay: game.lobbyTask,
+        ...(call === listCall && { site: "rf_hall_list_site" }),
+      })),
       { call: at(SCAN_INFO_CALL), target: scanInfo },
       { call: beginCall, target: begin },
       ...MESSAGE_CALLS[r].map((call) => ({ call, target: message, overlay: game.lobbyTask })),
-      { call: heading, target: message, overlay: game.lobbyTask },
       ...peerListCalls.map((call) => ({ call, target: peerList! })),
       { call: netconfCalls[0]!, target: netconf! },
       { call: meetCall, target: meet },
     ],
-    widen: [
-      [window, ((lobby(window) & 0xffff0000) | left) >>> 0, 4],
-      [window + 8, ((lobby(window + 8) & 0xffff0000) | wide) >>> 0, 4],
-      ...COLUMNS.map(([offset, move]): [number, number, 2] => [
-        columns + offset,
-        column(offset) + move,
-        2,
-      ]),
-    ],
   };
-}
-
-/** Widens the list's window and moves its columns apart, for the marks. */
-function widen(game: GameData, edits: Edits, found: Found): void {
-  const lobby = edits.overlay(game.lobbyTask);
-  const base = game.lobbyTask.ovl.loadBase;
-  for (const [at, value, bytes] of found.widen) {
-    if (bytes === 4) lobby.writeUInt32LE(value, at - base);
-    else lobby.writeInt16LE(value, at - base);
-  }
 }
 
 const TITLE = "Online Gathering Hall";
@@ -341,23 +305,24 @@ const TITLE = "Online Gathering Hall";
 export const hallMarks: LoaderFeature = {
   title: TITLE,
   on: (settings) => settings["online.play"],
-  prepare: ({ game, edits }) => {
-    const found = findHallMarks(game);
+  prepare: ({ game, sites }) => {
+    if (typeof sites === "string") return sites;
+    const found = findHallMarks(game, sites);
     if (typeof found === "string") return found;
+    const net = findGhostNet(game);
+    if (typeof net === "string") return net;
     return {
-      objects: decodeObjects(HALL_MARKS_OBJECTS),
-      externs: found.externs,
+      objects: [...decodeObjects(HALL_MARKS_OBJECTS), ...netShareObjects()],
+      externs: { ...found.externs, ...netExterns(net) },
       // Appended to the loader's other calls, so none of their sites move: the blob knows it by its target.
       calls: found.calls,
-      finish: (applied, inMenu) => {
-        if (applied && inMenu) widen(game, edits, found);
-        return onlinePartReport(
+      finish: (applied, inMenu) =>
+        onlinePartReport(
           TITLE,
-          "The Online Gathering Hall opens only on Whetstone's ad hoc server, and its list shows who is in each hall and who is out on a quest.",
+          "The Online Gathering Hall opens only on Whetstone's ad hoc server, and its list shows who is in each hall and who is out on a quest, and can be refreshed.",
           applied,
           inMenu,
-        );
-      },
+        ),
     };
   },
 };

@@ -110,16 +110,12 @@ export const PLAIN_DATA_SITES: Record<Region, readonly Site[]> = {
 export type PlainDataResult =
   { applied: true; words: number } | { applied: false; why: string; fuComplete?: boolean };
 
-/**
- * Patches the EBOOT to read DATA.BIN plain and has it written so, or says
- * why not. FUComplete's disc reads it plain already: nothing changes.
- */
-export function patchPlainData(
+/** What `patchPlainData` would do, with nothing written: how `run.ts` knows whether DATA.BIN's cipher is to come off. */
+export function checkPlainData(
   vanillaEboot: Buffer,
   region: Region,
   fuComplete: boolean,
   dataBinEncrypted: boolean,
-  edits: Edits,
 ): PlainDataResult {
   if (fuComplete || !dataBinEncrypted) {
     return { applied: false, why: "FUComplete's DATA.BIN is plain already", fuComplete: true };
@@ -144,10 +140,29 @@ export function patchPlainData(
       };
     }
   }
-  const eboot = edits.eboot();
-  for (const site of list) eboot.writeUInt32LE(site.to, at(site.address));
-  edits.plainDataBin = true;
   return { applied: true, words: list.length };
+}
+
+/**
+ * Patches the EBOOT to read DATA.BIN plain and has it written so, or says
+ * why not. FUComplete's disc reads it plain already: nothing changes.
+ */
+export function patchPlainData(
+  vanillaEboot: Buffer,
+  region: Region,
+  fuComplete: boolean,
+  dataBinEncrypted: boolean,
+  edits: Edits,
+): PlainDataResult {
+  const result = checkPlainData(vanillaEboot, region, fuComplete, dataBinEncrypted);
+  if (!result.applied) return result;
+  const segment = codeSegment(vanillaEboot)!;
+  const eboot = edits.eboot();
+  for (const site of PLAIN_DATA_SITES[region]) {
+    eboot.writeUInt32LE(site.to, segment.offset + site.address - segment.vaddr);
+  }
+  edits.plainDataBin = true;
+  return result;
 }
 
 export function plainDataReport(result: PlainDataResult): Report {

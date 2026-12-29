@@ -1,9 +1,9 @@
 # The Quest Board online
 
 `online.questBoard` (on, with `online.play`; `src/patches/quest-board.ts`,
-`blob/quest-board.c`): in the Online Gathering Hall, picking a posted quest on
-the Quest Board shows "Processing..." for less time before it asks whether to
-join. Only the hunter at the board needs it, not the one who posted the quest.
+`blob/quest-board.c`): in the Online Gathering Hall, the Quest Board shows
+"Processing..." for less time as it opens, and again once a posted quest is
+picked, before it asks whether to join. Only the hunter at the board needs it, not the one who posted the quest.
 
 ## What the game does
 
@@ -20,6 +20,11 @@ The board is a state machine in `lobby_task` (EU 0x09A8E188), on an object at
 | 7, 8   | asks the hunter whether to join                                                                     |
 | 0x13   | it couldn't                                                                                         |
 
+Step 1's ask goes to everyone in the hall at once (the session's request 7,
+stepped once a frame at EU 0x088B40B8: message 0xD), and then the game takes
+answers (message 0xE) for 90 frames, 3 seconds, however soon they come. Every
+hunter answers, those with no quest too.
+
 An Event Quest isn't on the disc, so the host's game sends it, though the guest
 may have it too: a transfer at +0x1B00 of the net manager (EU 0x0889E47C
 starts it, 0x0889E508 steps it once a frame). It asks for a part by its number
@@ -29,6 +34,15 @@ doesn't come is asked for again after 150 frames, five times.
 
 ## What changes
 
+- **The list as soon as it's known.** The 90 frames end once every other hunter
+  in the hall, by the session's own list of them, has answered, and at once in
+  an empty hall. The ad hoc network's list of the group
+  (`sceNetAdhocctlGetPeerList`) has to agree: a hunter it has whom the session
+  doesn't know yet, as just after joining, is waited for. It counts only with
+  the server's beacon in it, which a hall's always has: a lost connection's
+  list is empty too. If someone doesn't answer (a lost packet), or the hall
+  looks empty without the beacon to say so, the frames run out as before, so
+  no quest is missed that the game would have listed.
 - **Parts at once.** The host answers each ask by itself and keeps nothing
   between them, so the guest's disc asks for 8 parts at a time and for the
   next as each comes in: what the 8 KB buffer of the game's socket takes with

@@ -26,7 +26,7 @@
  * It imports TypeScript (whetstone), so it runs under tsx:
  * `node --import tsx build.mjs`.
  */
-import { build } from "esbuild";
+import { build, transform } from "esbuild";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import postcss from "postcss";
@@ -35,8 +35,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { RELEASES } from "whetstone/src/releases.ts";
 import { LOCALES } from "whetstone/src/locale.ts";
-import { loadLocaleBundle } from "whetstone/src/locale-fs.ts";
-import { shimmed } from "./bundle.ts";
+import { loadLocaleBundle, localeCoverage } from "whetstone/src/locale-fs.ts";
+import { appBundle, shimmed } from "./bundle.ts";
 import { escape } from "./html.ts";
 import { pactsHtml } from "./pacts.ts";
 import { patchNoteReleases, patchNotesHtml, releasePage, releaseTitleHtml } from "./patch-notes.ts";
@@ -58,17 +58,40 @@ function buildId() {
   }
 }
 
+/** Each language's translated share, for the page to offer only those with some. */
+function languageCoverage() {
+  return Object.fromEntries(
+    LOCALES.filter((locale) => locale !== "en").map((locale) => {
+      const { translated, total } = localeCoverage(locale);
+      return [locale, translated / total];
+    }),
+  );
+}
+
 mkdirSync(dist, { recursive: true });
-await build({
-  entryPoints: { app: path.join(web, "app.ts"), worker: path.join(web, "worker.ts") },
+const id = JSON.stringify(buildId());
+const coverage = JSON.stringify(languageCoverage());
+const shared = {
   outdir: dist,
-  ...shimmed,
-  define: { ...shimmed.define, BUILD_ID: JSON.stringify(buildId()) },
   minify: true,
   sourcemap: true,
   legalComments: "linked",
   logLevel: "warning",
-});
+};
+await Promise.all([
+  build({
+    entryPoints: { app: path.join(web, "app.ts") },
+    ...appBundle,
+    ...shared,
+    define: { ...appBundle.define, BUILD_ID: id, LANGUAGE_COVERAGE: coverage },
+  }),
+  build({
+    entryPoints: { worker: path.join(web, "worker.ts") },
+    ...shimmed,
+    ...shared,
+    define: { ...shimmed.define, BUILD_ID: id, LANGUAGE_COVERAGE: coverage },
+  }),
+]);
 
 // ---------------------------------------------------------------- the site's look
 
@@ -135,7 +158,12 @@ const siteUrl = (process.env.SITE_URL || "https://whetstone.vallode.com").replac
  */
 const production = siteUrl === "https://whetstone.vallode.com";
 
-const style = readFileSync(path.join(web, "style.css"), "utf8");
+// Nested rules are written out flat: Safari before 16.5 doesn't know nesting, and an iPhone 7
+// stops at iOS 15.
+const { code: style } = await transform(readFileSync(path.join(web, "style.css"), "utf8"), {
+  loader: "css",
+  target: "safari15",
+});
 const head = readFileSync(path.join(web, "head.html"), "utf8");
 const masthead = readFileSync(path.join(web, "masthead.html"), "utf8");
 /** A partial without the comment it opens with. */
@@ -213,27 +241,26 @@ for (const [page, href, version, card = socialCard] of [
   ...releasePages.map(([page, version, card]) => [page, "patch-notes.html", version, card]),
 ]) {
   const source = readFileSync(path.join(web, version ? "patch-notes.html" : page), "utf8")
-    .replace(/Patch notes — Whetstone/g, version ? `${version} — Patch notes — Whetstone` : "$&")
-    .replaceAll(
-      "%SITE_URL%/patch-notes",
+    .replace(/Patch notes — Whetstone/g, (match) =>
+      version ? `${version} — Patch notes — Whetstone` : match,
+    )
+    .replaceAll("%SITE_URL%/patch-notes", () =>
       version ? `%SITE_URL%/${page.replace(/\.html$/, "")}` : "%SITE_URL%/patch-notes",
     )
-    .replace(
-      /(<meta property="og:description"\s+content=")[^"]*"/,
-      version ? `$1What changed in Whetstone ${version}."` : "$&",
+    .replace(/(<meta property="og:description"\s+content=")[^"]*"/, (match, prefix) =>
+      version ? `${prefix}What changed in Whetstone ${version}."` : match,
     )
-    .replace(
-      /(<meta\s+name="description"\s+content=")[^"]*"/,
-      version ? `$1What changed in Whetstone ${version}: new features, changes and fixes."` : "$&",
-    )
-    .replace(
-      '<h2 class="page-title" id="page-title">Patch notes</h2>',
+    .replace(/(<meta\s+name="description"\s+content=")[^"]*"/, (match, prefix) =>
       version
-        ? () => releaseTitleHtml(RELEASES, version)
+        ? `${prefix}What changed in Whetstone ${version}: new features, changes and fixes."`
+        : match,
+    )
+    .replace('<h2 class="page-title" id="page-title">Patch notes</h2>', () =>
+      version
+        ? releaseTitleHtml(RELEASES, version)
         : '<h2 class="page-title" id="page-title">Patch notes</h2>',
     )
-    .replace(
-      "</main>",
+    .replace("</main>", () =>
       version
         ? `<p class="page-actions"><a href="patch-notes.html">All patch notes</a></p>\n    </main>`
         : "</main>",
@@ -256,13 +283,13 @@ for (const [page, href, version, card = socialCard] of [
     html = html.replace(mark, () => render(version));
   }
   html = html
-    .replace("<!--HEAD-->", pageHead)
-    .replace("<!--MASTHEAD-->", withoutComment(masthead))
-    .replace(link, `<a href="${href}" aria-current="page">`)
-    .replace("/*STYLE*/", `${rootRule}\n${style.trim()}`)
-    .replaceAll("%SITE_URL%", siteUrl)
-    .replaceAll("%CARD%", card.src)
-    .replaceAll("%CARD_ALT%", escape(card.alt));
+    .replace("<!--HEAD-->", () => pageHead)
+    .replace("<!--MASTHEAD-->", () => withoutComment(masthead))
+    .replace(link, () => `<a href="${href}" aria-current="page">`)
+    .replace("/*STYLE*/", () => `${rootRule}\n${style.trim()}`)
+    .replaceAll("%SITE_URL%", () => siteUrl)
+    .replaceAll("%CARD%", () => card.src)
+    .replaceAll("%CARD_ALT%", () => escape(card.alt));
   writeFileSync(path.join(dist, page), html);
 }
 
@@ -310,6 +337,7 @@ for (const asset of assets) {
 for (const image of [
   "whetstone.png",
   "whetstone-icon.png",
+  "umd.png",
   "whetstone-favicon.png",
   "whetstone-apple-touch-icon.png",
 ]) {
@@ -366,6 +394,8 @@ writeFileSync(
     releases: RELEASES.map((release) => release.version),
   }),
 );
+// Says so when a browser is too old for app.js; not bundled, as it has to stay ES5.
+copyFileSync(path.join(web, "old-browser.js"), path.join(dist, "old-browser.js"));
 // Response headers and redirects for Cloudflare (see the files).
 copyFileSync(path.join(web, "_headers"), path.join(dist, "_headers"));
 copyFileSync(path.join(web, "_redirects"), path.join(dist, "_redirects"));

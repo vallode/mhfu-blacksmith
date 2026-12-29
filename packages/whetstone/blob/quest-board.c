@@ -1,7 +1,14 @@
 /*
- * Faster Quest Board (online.questBoard): in an Online Gathering Hall, picking
- * a posted quest on the board says "Processing..." for less time.
+ * Faster Quest Board (online.questBoard): in an Online Gathering Hall, opening
+ * the board and picking a posted quest say "Processing..." for less time.
  * src/patches/quest-board.ts finds the calls below.
+ *
+ * As the board opens, the game asks the hall who has a quest (rf_board_ask)
+ * and takes answers for 90 frames, 3 seconds, however soon they come
+ * (rf_board_wait, once a frame). Every hunter answers, one with no quest too,
+ * so here the wait ends once all of them have; with nobody else in the hall,
+ * at once. One who doesn't answer, or one the ad hoc network lists whom the
+ * game doesn't know yet, still takes the game's 3 seconds.
  *
  * The file of an Event Quest comes from the hunter who posted it, PARTS parts
  * of PART_BYTES each (the last LAST_BYTES). The game asks for one, and for the
@@ -24,13 +31,18 @@
  * frames whatever it waits for, before it asks for a file and as it reads the
  * quest from the disc: here for one.
  */
-#include "rf.h"
+#include "hall-group.h"
 
 extern const u8 rf_board_step[]; /* step(board): the board's, once a frame */
 extern const u8 rf_board_file[]; /* step(transfer) */
 extern const u8 rf_board_send[]; /* send(net, mac, type, body) */
 extern u8 *const rf_board_net[]; /* the net manager's global */
 extern const u8 rf_board_part_site[]; /* hook 8's site for the copy of a part */
+
+extern const u8 rf_board_ask[];         /* ask(request): who has a quest? */
+extern const u8 rf_board_wait[];        /* wait(request): a frame of taking the answers */
+extern const u8 rf_board_answer_site[]; /* hook 8's site for a call as an answer comes in */
+extern void rf_board_sender(u8 *mac);   /* the packet's: 8 bytes */
 
 /* The transfer, at +0x1B00 in the net manager. */
 #define TRANSFER_AT 0x1b00
@@ -75,6 +87,36 @@ _Static_assert(WINDOW * (PART_DATA + PART_BYTES) <= SOCKET_BUFFER * 3 / 4, "the 
 static u8 in[PARTS];
 static u8 since[PARTS]; /* frames since it was asked for, + 1; 0: it hasn't been */
 static u32 taking;      /* the transfer under way is this code's */
+
+/* Who has answered since the hall was last asked, by member: a newcomer can take the place of one who left. */
+static u8 answers[NET_MEMBERS][GROUP_MAC_BYTES];
+
+static void ask_again(void) {
+  for (u32 k = 0; k < sizeof answers; k++) ((u8 *)answers)[k] = 0;
+}
+
+static void answer_in(void) {
+  u8 from[8];
+  rf_board_sender(from);
+  for (u32 m = 0; m < NET_MEMBERS; m++)
+    if (rf_same(rf_group_session + m * NET_MEMBER_BYTES, from, GROUP_MAC_BYTES))
+      for (u32 k = 0; k < GROUP_MAC_BYTES; k++) answers[m][k] = from[k];
+}
+
+/*
+ * Whether everyone else in the hall has answered: all the session knows but
+ * one, who is this hunter. As a hunter joins, the session may not know all
+ * the network lists yet; without that list, one who knows of nobody waits.
+ */
+static u32 all_answered(void) {
+  const u32 known = rf_group_known();
+  u32 answered = 0; /* a bit each, as known */
+  for (u32 m = 0; m < NET_MEMBERS; m++)
+    answered |= (u32)!!rf_same(rf_group_session + m * NET_MEMBER_BYTES, answers[m], GROUP_MAC_BYTES) << m;
+  if (!known || rf_group_count(known & ~answered) > 1) return 0;
+  const s32 met = rf_group_met();
+  return met < 0 ? rf_group_count(known) > 1 : (u32)met;
+}
 
 static s32 first_missing(void) {
   s32 k = 0;
@@ -164,11 +206,16 @@ static void hook(u8 *arg) {
   if (call->game == rf_board_step) board_step(call);
   else if (call->game == rf_board_file) file_step(call);
   else if (call->site == (u32)rf_board_part_site) part_in(call);
+  /* The game's own call runs after each of these. */
+  else if (call->site == (u32)rf_board_answer_site) answer_in();
+  else if (call->game == rf_board_ask) ask_again();
+  else if (call->game == rf_board_wait && all_answered()) rf_group_wait_over(call->args[0]);
 }
 
 void rf_quest_board_init(u32 reason, u8 *save) {
   (void)reason;
   (void)save;
   taking = 0;
+  ask_again();
   rf_on(RF_HOOK_MENU, hook);
 }

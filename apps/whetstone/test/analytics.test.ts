@@ -57,7 +57,15 @@ function env(allowed = true): EventEnv & { points: DataPoint[] } {
   };
 }
 
-function post(body: string, headers: Record<string, string> = {}): Request {
+function secure(res: Response): void {
+  assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(res.headers.get("referrer-policy"), "no-referrer");
+}
+
+function post(
+  body: string,
+  headers: Record<string, string> = { "sec-fetch-site": "same-origin" },
+): Request {
   return new Request("https://whetstone.vallode.com/e", {
     method: "POST",
     body,
@@ -67,7 +75,9 @@ function post(body: string, headers: Record<string, string> = {}): Request {
 
 test("the Worker takes the page's events and refuses the rest", async () => {
   const ok = env();
-  assert.equal((await handleEvent(post('{"event":"builder"}'), ok)).status, 204);
+  const accepted = await handleEvent(post('{"event":"builder"}'), ok);
+  assert.equal(accepted.status, 204);
+  secure(accepted);
   assert.equal(ok.points.length, 1);
 
   const refused = env();
@@ -78,9 +88,15 @@ test("the Worker takes the page's events and refuses the rest", async () => {
     post("nope"),
   ];
   const got = [];
-  for (const request of statuses) got.push((await handleEvent(request, refused)).status);
+  for (const request of statuses) {
+    const response = await handleEvent(request, refused);
+    secure(response);
+    got.push(response.status);
+  }
   assert.deepEqual(got, [405, 403, 413, 400]);
-  assert.equal((await handleEvent(post('{"event":"builder"}'), env(false))).status, 429);
+  const limited = await handleEvent(post('{"event":"builder"}'), env(false));
+  assert.equal(limited.status, 429);
+  secure(limited);
   // No content-length: the read stops at the limit.
   let cancelled = false;
   const endless = new ReadableStream<Uint8Array>({
@@ -92,11 +108,71 @@ test("the Worker takes the page's events and refuses the rest", async () => {
   const chunked = new Request("https://whetstone.vallode.com/e", {
     method: "POST",
     body: endless,
+    headers: { "sec-fetch-site": "same-origin" },
     duplex: "half",
   } as RequestInit);
   assert.equal((await handleEvent(chunked, refused)).status, 413);
   assert.ok(cancelled);
   assert.equal(refused.points.length, 0);
+});
+
+test("events must come from this site: same-origin or a matching Origin, never both wrong", async () => {
+  const allowed = [
+    // Sec-Fetch-Site: same-origin alone, the default post() headers.
+    post('{"event":"builder"}'),
+    // A matching Origin alone, without Fetch Metadata.
+    post('{"event":"builder"}', { origin: "https://whetstone.vallode.com" }),
+    // Both agreeing.
+    post('{"event":"builder"}', {
+      origin: "https://whetstone.vallode.com",
+      "sec-fetch-site": "same-origin",
+    }),
+    // Firefox sends Origin: null on no-cors sendBeacon under Referrer-Policy: no-referrer.
+    post('{"event":"builder"}', {
+      origin: "null",
+      "sec-fetch-site": "same-origin",
+    }),
+  ];
+  for (const request of allowed) {
+    const e = env();
+    const response = await handleEvent(request, e);
+    assert.equal(response.status, 204);
+    secure(response);
+    assert.equal(e.points.length, 1);
+  }
+
+  const refused = [
+    // Neither header.
+    post('{"event":"builder"}', {}),
+    // A different Origin, even when Fetch Metadata says same-origin.
+    post('{"event":"builder"}', {
+      origin: "https://evil.example",
+      "sec-fetch-site": "same-origin",
+    }),
+    // Cross-site Fetch Metadata without an Origin.
+    post('{"event":"builder"}', { "sec-fetch-site": "cross-site" }),
+    // A cross-site header even with a matching Origin is still refused.
+    post('{"event":"builder"}', {
+      origin: "https://whetstone.vallode.com",
+      "sec-fetch-site": "cross-site",
+    }),
+    // Origin: null without same-origin Fetch Metadata (e.g. sandboxed iframe or cross-site).
+    post('{"event":"builder"}', { origin: "null" }),
+    post('{"event":"builder"}', { origin: "null", "sec-fetch-site": "cross-site" }),
+    // A matching Origin is for this URL's origin, not another host.
+    new Request("https://preview.vallode.com/e", {
+      method: "POST",
+      body: '{"event":"builder"}',
+      headers: { origin: "https://whetstone.vallode.com" },
+    }),
+  ];
+  for (const request of refused) {
+    const e = env();
+    const response = await handleEvent(request, e);
+    assert.equal(response.status, 403);
+    secure(response);
+    assert.equal(e.points.length, 0);
+  }
 });
 
 test("the disc check's outcome in one word", () => {
@@ -119,6 +195,13 @@ test("the disc check's outcome in one word", () => {
   assert.equal(outcome(made("2026.12.30")), "newer");
   assert.equal(outcome({ supported: false }), "unsupported");
   assert.equal(outcome({ ...made("2026.12.01"), supported: false }), "unsupported");
-  assert.equal(outcome({ patched: true, undoProblem: "bad record" }), "cant-undo");
+  assert.equal(
+    outcome({ patched: true, undoProblem: { newer: false, reason: "damaged" } }),
+    "cant-undo",
+  );
+  assert.equal(
+    outcome({ patched: true, undoProblem: { newer: true, reason: "format 9" } }),
+    "newer",
+  );
   assert.equal(outcome({ patched: true }), "old-patch");
 });

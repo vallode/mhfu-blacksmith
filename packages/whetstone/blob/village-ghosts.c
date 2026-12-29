@@ -125,8 +125,8 @@ void rf_release_packet(const u8 *in, u32 size);
  * taken by hook 8 (src/patches/village-ghosts.ts): a ghost's gets its
  * peer's name instead.
  *
- * The crowd's copies get tags too (copy_tags, below), queued in the tag
- * loop's first print call each frame.
+ * The crowd's copies get tags too (rf_ghost_tags, below), once a frame,
+ * before the tag loop's first.
  */
 #define NAME_CHARS 8
 #define NAME_WORDS 10 /* u16s a name takes in the box and the packet, the end and a pad included */
@@ -140,7 +140,6 @@ void rf_release_packet(const u8 *in, u32 size);
 #define SEE_THROUGH_LAYER 7   /* the draw layer of see-through hunters */
 #define ALPHA 0x230
 #define FADE_STEP 0x10
-#define TARGET 0x650
 #define POSITIONS 3
 static const u16 positions[POSITIONS] = {0x40, 0x200, 0x210}; /* x, y, z floats */
 
@@ -155,7 +154,7 @@ static const u16 positions[POSITIONS] = {0x40, 0x200, 0x210}; /* x, y, z floats 
 #define TEMPLATES 3
 #define GHOST_ALPHA 0x80
 #define TIMEOUT 120     /* frames without news before a ghost goes */
-#define SPAWN_WAIT 180  /* frames a queued spawn has to show up */
+#define SPAWN_WAIT 180  /* frames a spawn has to show up, once the queue is done with it */
 #define SETTLE 20       /* frames in a new place before ghosts are queued there */
 #define WALK_REACH 80.0f
 #define RUN_REACH 300.0f
@@ -269,7 +268,7 @@ static u16 live[PEERS];
 
 /* A template: player `slot + 1`, idle, walking or running where the local hunter is. */
 struct template {
-  u32 waiting; /* frames since the spawn was queued, while there's no unit yet */
+  u32 waiting; /* frames with no unit since the queue was done with its spawn */
   u8 spawned;
 };
 static struct template templates[TEMPLATES];
@@ -489,7 +488,7 @@ static u32 queue_free(void) { return *(u32 *)(*rf_ghost_queue + LOBBY_QUEUE_TYPE
 
 static void spawn(u8 *table, u32 p, u8 sex) {
   u8 *q = *rf_ghost_queue;
-  const u8 *own = record(table, *(u32 *)(table + SAVE_HUNTER));
+  const u8 *own = record(table, table[SAVE_HUNTER]);
   for (u32 k = LOBBY_RECORD_FROM; k < RECORD_TO; k += 4) {
     *(u32 *)(q + LOBBY_QUEUE_RECORD + k - LOBBY_RECORD_FROM) = *(const u32 *)(own + k);
   }
@@ -526,7 +525,7 @@ static void hold(u8 *g, u32 kind, const float *at) {
   float reach = kind == 0 ? 0.0f : kind == 1 ? WALK_REACH : RUN_REACH;
   /* The follow code never walks a running hunter (one spawned far off runs to it): it stops first. */
   if (kind == 1 && g[UNIT_ACTION] == ACT_RUN) reach = 0.0f;
-  float *target = (float *)(g + TARGET);
+  float *target = (float *)(g + UNIT_TARGET);
   target[0] = at[0] + reach;
   target[1] = at[1];
   target[2] = at[2];
@@ -537,7 +536,7 @@ static u32 gesture_turn; /* RF_GESTURE_TURN or 0: the last gesture's */
 /* The local hunter's state, into rf_ghost_self. */
 static void publish(u8 *table, u32 village) {
   struct rf_ghost_self *self = &rf_ghost_box.self;
-  u32 own = *(u32 *)(table + SAVE_HUNTER);
+  u32 own = table[SAVE_HUNTER];
   u8 *h = village ? unit(own) : 0;
   if (h && !lobby_place(*(const u16 *)(h + UNIT_AREA) & 0xff)) h = 0; /* a quest's: not shared */
   self->in_village = h != 0;
@@ -580,11 +579,22 @@ static void forget(void) {
   }
 }
 
-/* Out of the village: the templates' records go, so nothing else loads them. */
+/*
+ * The templates' records go, so nothing else loads them: a quest takes every
+ * player whose record is there, each with the local hunter's name. All three,
+ * known to be up or not, as a spawn can outlast what's known of it: in the
+ * village nobody else has one, the local hunter always being player 0 in
+ * their own game. Going online ends the village (in_village) on the net's
+ * first frame, before a hall's hunters can be heard of.
+ */
+static void drop_records(u8 *table) {
+  if (!was_village) return;
+  for (u32 k = 0; k < TEMPLATES; k++) record(table, k + 1)[0] = 0;
+}
+
+/* Out of the village. */
 static void leave(u8 *table) {
-  for (u32 k = 0; k < TEMPLATES; k++) {
-    if (templates[k].spawned) record(table, k + 1)[0] = 0;
-  }
+  drop_records(table);
   forget();
 }
 
@@ -764,7 +774,7 @@ static void tell(void) {
   struct identity now;
   now.magic = IDENTITY_MAGIC;
   own_name(now.name);
-  const u8 *own = record((u8 *)table, *(const u32 *)(table + SAVE_HUNTER));
+  const u8 *own = record((u8 *)table, table[SAVE_HUNTER]);
   for (u32 k = 0; k < GEAR_BYTES; k++) now.gear[k] = own[WEAPON + k];
   if (rf_wardrobe_dress) rf_wardrobe_dress(now.gear, own[SEX]); /* in the look worn, if Wardrobe has one */
   const u32 *a = (const u32 *)&now, *b = (const u32 *)&told;
@@ -1220,11 +1230,11 @@ static void network(u32 town) {
 static const char *values[] = {"OFF", "ON"};
 #define HELP_OFF "Other Whetstone hunters\nrun around the village.\nNeeds PPSSPP's ad hoc\nserver adhoc.vallode.com.\nFind hunters on Discord:\nwhetstone.vallode.com/link"
 static const char *const help_off = HELP_OFF;
-static const char *const help_bad = "PPSSPP's ad hoc server\nisn't Whetstone's. Close\nthe game. In PPSSPP's (or\nthe game's) Networking set\nadhoc.vallode.com and\npacket relay to Yes.";
+static const char *const help_bad = "PPSSPP's ad hoc server\nisn't Whetstone's. Close\nthe game. In PPSSPP's (or\nthe game's) Networking set\nadhoc.vallode.com, and\npacket relay (1.20+) Yes.";
 static const char *const help_wait = "Joins in the village, with\nno quest taken.";
 static const char *const help_quest = "Off during a quest, so\nPPSSPP can fast-forward.\nJoins again back in the\nvillage.";
-static const char *const help_failed = "Couldn't connect; retrying\nby itself. With the game\nclosed, set in PPSSPP's or\nthe game's Networking: on,\nadhoc.vallode.com and\npacket relay Yes.";
-static const char *const help_relay = "No answer by relay. Close\nthe game. In PPSSPP's (or\nthe game's) Networking set\nserver-provided packet\nrelay to Yes. If it is,\nport 27313 is blocked.";
+static const char *const help_failed = "Couldn't connect; retrying\nby itself. With the game\nclosed, set in PPSSPP's or\nthe game's Networking: on,\nadhoc.vallode.com, and\npacket relay (1.20+) Yes.";
+static const char *const help_relay = "Online needs PPSSPP 1.20\nor later. Close the game.\nIn its or the game's\nNetworking set packet\nrelay to Yes. If it is,\nport 27313 is blocked.";
 /* While it's on: the others heard in the village, and everyone in the halls if the server says. */
 static char help_on[192];
 static char *copy_str(char *p, const char *s) {
@@ -1255,6 +1265,7 @@ u32 rf_setup_no_network(void);
 const char *rf_setup_offer(void);
 void rf_setup_again(void);
 void rf_setup_village(void);
+u32 rf_setup_waits(void);
 void rf_setup_init(void);
 static u32 get_on(void);
 static void set_on(u32 choice) {
@@ -1281,8 +1292,8 @@ static u32 get_on(void) {
               : departed             ? "PAUSED"
                                     : "JOINING";
   if (net == NET_ON) count_help();
-  /* A setting of PPSSPP's is missing: no server's own failure, which passes. */
-  const u32 setup = trouble == BAD_SERVER || (rf_ghost_box.want && (no_relay || rf_setup_no_network()));
+  /* A setting of PPSSPP's is missing: no server's own failure, which passes, unless they wait for a restart. */
+  const u32 setup = trouble == BAD_SERVER || (trouble == FAILED && rf_setup_waits()) || (rf_ghost_box.want && (no_relay || rf_setup_no_network()));
   const char *restart = setup ? rf_setup_offer() : 0;
   if (restart) {
     values[1] = "RESTART";
@@ -1462,7 +1473,7 @@ RF_TOWN_END
 static u32 crowd; /* the crowd is drawn this frame */
 /* Where the crowd's commands start in the local hunter's draw (photo mode hides the hunter's own). */
 u32 *rf_ghost_crowd_at;
-static u32 ntags; /* the nearest copies drawn this frame, for copy_tags to name */
+static u32 ntags; /* the nearest copies drawn this frame, for rf_ghost_tags to name */
 static u8 tag_peer[TAGS];
 static u32 own_slot;
 
@@ -2199,7 +2210,8 @@ static void crowd_frame(u8 *table, u8 *own, u32 bank) {
     struct template *tp = &templates[t];
     u32 p = t + 1;
     u8 *g = unit(p);
-    if (tp->spawned && !g && !frozen && ++tp->waiting > SPAWN_WAIT) tp->spawned = 0; /* it never came, or went */
+    /* It never came, or went. One still in the queue is only slow to load, and comes yet. */
+    if (tp->spawned && !g && !frozen && queue_free() && ++tp->waiting > SPAWN_WAIT) tp->spawned = 0;
     if (!wanted) {
       if (g && queue_free()) despawn(p);
       if (g || !tp->spawned) {
@@ -2227,6 +2239,7 @@ static void crowd_frame(u8 *table, u8 *own, u32 bank) {
       }
       continue;
     }
+    if (queue_free()) tp->spawned = 1; /* one queued before a change of place, which forgot it: the queue goes on after */
     hold(g, t, at);
   }
   if (bank && !looks_made) make_looks();
@@ -2278,7 +2291,7 @@ static void pad(u8 *ctrl) {
 
 static void town(u8 *table) {
   frozen = rf_photo_holds();
-  keep_drawn(frozen && crowd ? unit(*(u32 *)(table + SAVE_HUNTER)) : 0);
+  keep_drawn(frozen && crowd ? unit(table[SAVE_HUNTER]) : 0);
   u32 village = in_village(table);
   publish(table, village);
   /*
@@ -2311,7 +2324,7 @@ static void town(u8 *table) {
     return;
   }
   was_village = 1;
-  u8 *own = unit(*(u32 *)(table + SAVE_HUNTER));
+  u8 *own = unit(table[SAVE_HUNTER]);
   if (own && !lobby_place(*(const u16 *)(own + UNIT_AREA) & 0xff)) own = 0;
   if (!own) {
     /* Between places the game has taken every unit and record away, and queued despawns have nothing to act on. */
@@ -2338,7 +2351,7 @@ static void town(u8 *table) {
       news[k].quiet++;
     }
   }
-  own_slot = *(u32 *)(table + SAVE_HUNTER);
+  own_slot = table[SAVE_HUNTER];
   crowd_frame(table, own, rf_town_ready());
   gear_live = crowd && rf_ghost_box.net == NET_ON;
 }
@@ -2395,26 +2408,32 @@ void rf_ghost_tag(u8 *hud, const float *feet, const u16 *name, const u8 *mac, u8
   const u32 w = *width;
   const s32 x = (s32)out[0] - length * (s32)w / 4, y = (s32)out[1];
   const u32 pick = (*rf_ghost_players)[TAG_COLOUR];
+  is_away = is_away && rf_away_colour;
+  /* Before the name: they put the names so far under them, and this one goes over. */
+  if (is_away) rf_away_mark(hud, x + length * (s32)w / 2, y, w);
+  if (rf_marks_tag) rf_marks_tag(HUD_LAYER_FIRST + hud[PRINTER_LAYER], mac, x, y, w);
   const u8 pen = hud[PRINTER_COLOUR], glyph_w = hud[PRINTER_GLYPH_W], glyph_h = hud[PRINTER_GLYPH_H];
   hud[PRINTER_GLYPH_W] = (u8)w;
   hud[PRINTER_GLYPH_H] = (u8)((w * TAG_GLYPH_H + TAG_GLYPH_W / 2) / TAG_GLYPH_W);
   hud[PRINTER_COLOUR] = 1;
   rf_call8(rf_ghost_print, (u32)hud, (u32)(x + 1), (u32)(y + 1), (u32)name, 0, 0, 0, 0);
   const u32 colour = pick < 9 ? colours[pick] : 1;
-  is_away = is_away && rf_away_colour;
   hud[PRINTER_COLOUR] = (u8)(is_away ? rf_away_colour(hud, colour) : colour);
   rf_call8(rf_ghost_print, (u32)hud, (u32)x, (u32)y, (u32)name, 0, 0, 0, 0);
   hud[PRINTER_COLOUR] = pen;
   hud[PRINTER_GLYPH_W] = glyph_w;
   hud[PRINTER_GLYPH_H] = glyph_h;
-  if (is_away) rf_away_mark(hud, x + length * (s32)w / 2, y, w);
-  if (rf_marks_tag) rf_marks_tag(HUD_LAYER_FIRST + hud[PRINTER_LAYER], mac, x, y, w);
 }
-static void copy_tags(u8 *hud) {
+/*
+ * The copies' tags, the furthest first, so that a nearer one goes over it.
+ * hunter-marks.c calls this at the tag loop's first icon, the local hunter's,
+ * so its own tag goes over them all; with no marks it's at the first name.
+ */
+void rf_ghost_tags(u8 *hud) {
   const u32 n = ntags;
   ntags = 0; /* once a frame: draw_crowd makes the next list */
   if (!n || !hud || !*rf_ghost_players || !*rf_ghost_camera) return;
-  for (u32 i = 0; i < n; i++) {
+  for (u32 i = n; i--;) {
     const u32 k = tag_peer[i];
     if (shown[k].known) rf_ghost_tag(hud, &shown[k].x, rf_ghost_box.names[k], macs[k], &shown[k].tag_w, rf_ghost_away[k]);
   }
@@ -2478,7 +2497,7 @@ static void tag(u8 *arg) {
     return;
   }
   if (m->game != rf_ghost_print) return;
-  copy_tags((u8 *)m->args[0]);
+  rf_ghost_tags((u8 *)m->args[0]);
   u8 *table = *rf_ghost_players;
   const u32 p = m->s2; /* the tag loop's unit slot, $s2 */
   if (!table || m->args[3] != (u32)(table + SAVE_FILE) || p < 1 || p > TEMPLATES) return;
@@ -2487,16 +2506,19 @@ static void tag(u8 *arg) {
   m->result = 0;
 }
 
-/* A quest loads every present record: take the templates' away first. And its start takes the net down. */
+/*
+ * A quest loads every present record: take the templates' away first. One
+ * spawned after this goes in leave, before the quest's start (RF_LOAD_DEPART):
+ * the queue fills a record as it starts on it, and it stops with the town.
+ * And the quest's start takes the net down.
+ */
 static void load(u8 *arg) {
   const struct rf_load *l = (const struct rf_load *)arg;
   if (l->phase == RF_LOAD_DEPART) departed = 1;
   if (l->phase != RF_LOAD_ACCEPT) return;
   u8 *table = *rf_ghost_players;
   if (!table) return;
-  for (u32 k = 0; k < TEMPLATES; k++) {
-    if (templates[k].spawned) record(table, k + 1)[0] = 0;
-  }
+  drop_records(table);
   crowd = 0;
   gear_drop(); /* the quest gets the memory back */
 }

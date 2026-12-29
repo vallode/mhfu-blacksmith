@@ -117,6 +117,8 @@ INIT(button_icons)
 INIT(wishlist)
 /* Before the weapon tree, whose callbacks take the smithy's calls. */
 INIT(new_gear)
+/* No callbacks: runtime.c asks it first. */
+INIT(smithy_fill)
 /* Before the weapon tree too, for the same reason. */
 INIT(decoration_names)
 /* Before the weapon tree, which takes every call of the smithy's task. */
@@ -150,7 +152,7 @@ INIT(extra_hunter)
 INIT(pouch_slots)
 INIT(village_ghosts)
 INIT(hall_marks)
-/* Before Hunter marks: on a quest name plate the bars take the icon's place, and a mark only shows without them. */
+/* Before Hunter marks: on a quest name plate the bars take the icon's place, and a mark only shows with them switched off. */
 INIT(signal_bars)
 INIT(hunter_marks)
 /* After the village ghosts, which handle their templates' tags. */
@@ -160,6 +162,9 @@ INIT(new_gestures)
 INIT(event_quests)
 /* Its calls (the Quest Board's and its file's) are its own: its place doesn't matter. */
 INIT(quest_board)
+/* Its call (another hunter's follow code, by its target) is its own: its place doesn't matter. */
+INIT(hall_moves)
+INIT(hall_entry)
 /* Its calls (the quest boards', by their sites) are its own: its place doesn't matter. */
 INIT(dlc_quests)
 /* Before 60 FPS, which walks the list it has added to. */
@@ -176,7 +181,7 @@ INIT(last_played)
 INIT(empty_comrade)
 /* Its pad callback only touches the music's level: its place is its settings' in their tab. */
 INIT(sound_levels)
-/* After menu, hunt_stats_hits and wishlist: adds its START page 3 entry. */
+/* After menu, hunt_stats_hits and wishlist: adds its START menu entry. */
 INIT(requests_menu)
 /* After requests, whose resident helpers and save state it builds on. */
 INIT(requests_board)

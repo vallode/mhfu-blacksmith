@@ -6,21 +6,12 @@
  * `pnpm release:whetstone` turns the notes into a release (README, "Versions
  * and release notes").
  */
+import type { ReleaseMeta } from "./release-meta.js";
 import type { WhetstoneKey } from "./settings.js";
 
 export type ChangeKind = "feature" | "change" | "fix" | "misc";
 
-export interface Release {
-  /**
-   * The day it came out, as "2026.12.01". A second release the same day is
-   * "2026.12.01.2", a third ".3".
-   */
-  version: string;
-  /**
-   * Whether a save from the release before keeps working: false when
-   * Whetstone's save data moved, so the player should start a fresh one.
-   */
-  savesCarryOver: boolean;
+export interface Release extends ReleaseMeta {
   /**
    * Optional short intro or context shown at the top of the release's
    * patch notes.

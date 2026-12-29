@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { questName } from "../src/labels.js";
+import {
+  G_RANK,
+  gameLabels,
+  questMonster,
+  questName,
+  questPlace,
+  questStars,
+} from "../src/labels.js";
 import { fileQuestName } from "../src/quest-names.js";
 import { takeQuests } from "../src/events.js";
 import { questFile } from "./quest-file.js";
@@ -20,6 +27,29 @@ test("the game's quests have their English names", () => {
   assert.equal(questName(2), "Reckless Bulldrome Hunter");
   assert.equal(questName(60009), "Magazine: Battle of the Great Birds");
   assert.equal(questName(60999), undefined);
+});
+
+test("the game's quests have the monster they're for", () => {
+  assert.equal(questMonster(1), 77, "its target");
+  assert.equal(questMonster(60001), 86);
+  assert.equal(questMonster(10101), undefined, "a gathering run");
+  assert.equal(questMonster(60999), undefined);
+});
+
+test("the game's quests have their stars, G-rank's from 1", () => {
+  const stars = Object.values(gameLabels().stars);
+  assert.equal(questStars(1), 1);
+  assert.equal(questStars(60001), G_RANK | 2);
+  assert.equal(questStars(20001), undefined, "the Training School's");
+  assert.equal(questStars(60999), undefined);
+  assert.ok(stars.every((n) => (n & G_RANK ? (n & 15) <= 3 : n <= 9) && (n & 15) > 0));
+});
+
+test("the game's quests have their map and time limit", () => {
+  assert.deepEqual(questPlace(2), [21, 50]);
+  assert.equal(questPlace(60999), undefined);
+  const places = Object.values(gameLabels().places);
+  assert.ok(places.every(([map, limit]) => map > 0 && map <= 255 && limit > 0 && limit <= 255));
 });
 
 test("a quest file's name, or none if it can't be read", () => {

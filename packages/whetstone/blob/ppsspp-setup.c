@@ -16,11 +16,20 @@
  * - The settings a game's file leaves out stay the player's, but not the
  *   buttons (controls.ini) or the post-processing shaders (ppsspp.ini): with
  *   a file of its own, PPSSPP takes a game's from there alone. They're copied.
+ *   The on-screen buttons stay the player's only if the file has their
+ *   sections, even empty, so it has those.
  * - Nor where ppsspp.ini already has all three: then something else is wrong,
  *   such as a blocked port, and the row's help says so.
  * - Where the player never chose a nickname (ppsspp.ini has PPSSPP's own,
  *   "PPSSPP", or none), the file gives the hunter's name. The nickname alone
  *   is no reason to write it.
+ * - A PPSSPP before 1.20 puts every setting a game's file leaves out
+ *   (resolution, frameskip, skip buffer effects...) back to PPSSPP's default, not
+ *   to the player's. Which PPSSPP runs can't be told: a ppsspp.ini with no
+ *   packet relay setting is an older one's, or one updated since that hasn't
+ *   saved its settings yet. So then the file has the player's settings too,
+ *   copied from there. It's written whether or not Online is ever turned on,
+ *   as everywhere: waiting for that left ways to go online with no file.
  * - PPSSPP has no ppsspp.ini either until its settings are closed or it is,
  *   the first time it's used: every setting is its own then, so all three
  *   are missing. A PSP isn't PPSSPP, and nothing is written there.
@@ -44,8 +53,8 @@ extern u8 *const rf_ghost_players[]; /* the players table, which starts the save
  * buffers (src/patches/ppsspp-setup.ts writes it, in this order), as the
  * blob's room is short and Online only comes up in the village.
  */
-enum { MAIN_INI, CONTROLS_INI, OWN_INI, NEW_INI, NETWORK, RIGHT, SHADER_SETTINGS = RIGHT + 6, SHADERS,
-       CONTROLS, NICKNAME, NO_NICKNAME, OWN_NICKNAME, WRITTEN_TEXT, NOT_WRITTEN_TEXT, BUTTONS, HELP_TEXT = BUTTONS + 2 };
+enum { MAIN_INI, CONTROLS_INI, OWN_INI, NEW_INI, NETWORK, KEPT_SECTIONS, RIGHT, SHADER_SETTINGS = RIGHT + 7, SHADERS,
+       GENERAL, ACHIEVEMENTS = GENERAL + 6, NETWORK_SECTION, SYSTEM_SECTION, OURS, OURS_LAST = OURS + 2, CONTROLS, NICKNAME, NO_NICKNAME, OWN_NICKNAME, WRITTEN_TEXT, NOT_WRITTEN_TEXT, BUTTONS, HELP_TEXT = BUTTONS + 2 };
 extern const char rf_setup_text[];
 
 __attribute__((noinline)) static const char *text_of(u32 n) {
@@ -63,8 +72,8 @@ __attribute__((noinline)) static const char *text_of(u32 n) {
 /* --- The file. --- */
 
 RF_TOWN_BEGIN
-static char out[4096]; /* more than the file, as a rule: it goes in one write */
-static char in[1024];
+static char out[4096]; /* more than the file, as a rule: it goes in one write; with all the player's settings, in several */
+static char in[4096]; /* ppsspp.ini is some 40 KB, and PPSSPP takes 100 us or more a read */
 static u32 in_at, in_size;
 static char line[1024];
 static char shown[400];
@@ -74,6 +83,7 @@ static u32 failed;
 static u32 sum;         /* of what was put out, to tell a change by */
 static u32 main_there;    /* there's a ppsspp.ini, as lacking() read */
 static u32 main_networks; /* ppsspp.ini has networking on, likewise */
+static u32 main_relays;   /* ppsspp.ini has the relay's setting, whatever it says: PPSSPP 1.20 or later saved it, likewise */
 static u32 right;     /* PPSSPP's own settings had all three when last read: there's nothing to do */
 static u32 nicknamed; /* the player chose a nickname, as lacking() read */
 
@@ -128,14 +138,22 @@ __attribute__((noinline)) static s32 open_ini(u32 path) {
   return fd;
 }
 
-/* Copies the sections `a` and `b` of an ini as they are; one that isn't there has none. */
-__attribute__((noinline)) static void copy_sections(s32 to, u32 path, u32 a, u32 b) {
+/* Copies the sections `first` to `last` of an ini as they are, or, after our own lines for them (`bare`), without their names and those lines; one that isn't there has none. */
+__attribute__((noinline)) static void copy_sections(s32 to, u32 path, u32 first, u32 last, u32 bare) {
   const s32 fd = open_ini(path);
   if (fd < 0) return;
   u32 copying = 0, n;
   while ((n = read_line(fd))) {
-    if (line[0] == '[') copying = starts(line, a) || starts(line, b);
+    if (line[0] == '[') {
+      if (bare && copying) break;
+      copying = 0;
+      for (u32 k = first; k <= last; k++) copying |= starts(line, k);
+      if (bare) continue;
+    }
     if (!copying) continue;
+    u32 ours = 0;
+    for (u32 k = OURS; bare && k <= OURS_LAST; k++) ours |= starts(line, k);
+    if (ours) continue;
     emit_all(to, line);
     if (n == sizeof line - 1) failed = 1; /* cut: longer than any PPSSPP writes */
     else if (line[n - 1] != '\n') emit(to, '\n');
@@ -158,18 +176,18 @@ static u32 chosen_nickname(void) {
 
 /* The hunter's name as the nickname, if it has one; '#' starts a comment there unless it's escaped. */
 #define NAME_CHARS 8
-static void emit_nickname(s32 fd) {
+static u32 emit_nickname(s32 fd) {
   const u8 *save = *rf_ghost_players;
-  if (!save) return;
+  if (!save) return 0;
   from_ucs2(line, sizeof line, (const u16 *)(save + SAVE_FILE), NAME_CHARS);
-  if (!line[0]) return;
+  if (!line[0]) return 0;
   emit_all(fd, text_of(OWN_NICKNAME));
   for (const char *s = line; *s; s++) {
     if (*s == '#') emit(fd, '\\');
     emit(fd, *s);
   }
   emit(fd, '\n');
-  emit(fd, '\n');
+  return 1;
 }
 
 /* PPSSPP answers this device's "is it an emulator"; a PSP has no such device. */
@@ -185,17 +203,18 @@ static u32 emulator(void) {
  * added with their relay.
  */
 static u32 lacking(void) {
-  enum { NETWORK_ON, SERVER_OURS, RELAY_YES, RELAY_AUTO, RELAY_LIST, SERVER_NAME };
+  enum { NETWORK_ON, SERVER_OURS, RELAY_YES, RELAY_AUTO, RELAY_LIST, SERVER_NAME, RELAY_ANY };
   const s32 fd = open_ini(MAIN_INI);
   u32 got = 0;
-  nicknamed = main_networks = 0;
+  nicknamed = main_networks = main_relays = 0;
   main_there = fd >= 0;
   if (fd < 0) return 1;
   /* Found once: it's over a thousand lines, read as the player walks about. */
-  const char *keys[SERVER_NAME + 1];
-  for (u32 k = 0; k <= SERVER_NAME; k++) keys[k] = text_of(RIGHT + k);
+  const char *keys[RELAY_ANY + 1];
+  for (u32 k = 0; k <= RELAY_ANY; k++) keys[k] = text_of(RIGHT + k);
   while (read_line(fd)) {
     for (u32 k = NETWORK_ON; k <= RELAY_AUTO; k++) got |= begins(line, keys[k]) << k;
+    main_relays |= begins(line, keys[RELAY_ANY]);
     if (line[0] == 'N') nicknamed |= chosen_nickname();
     if (!begins(line, keys[RELAY_LIST])) continue;
     for (const char *p = line; *p; p++) got |= begins(p, keys[SERVER_NAME]) << RELAY_LIST;
@@ -215,13 +234,22 @@ __attribute__((noinline)) static s32 first_byte(u32 path) {
   return got > 0 ? (u8)in[0] : got;
 }
 
-/* The file's text into `fd`, after lacking(). */
+/*
+ * The file's text into `fd`, after lacking(). Of a section that's there twice
+ * PPSSPP takes the first, so the player's lines go under ours. A setting isn't
+ * there twice: PPSSPP keeps the second as it was, which set_up() would read.
+ */
 static void put_ini(s32 fd) {
   out_size = failed = sum = 0;
   emit_all(fd, text_of(NETWORK));
-  if (!nicknamed) emit_nickname(fd);
-  copy_sections(fd, MAIN_INI, SHADER_SETTINGS, SHADERS);
-  copy_sections(fd, CONTROLS_INI, CONTROLS, CONTROLS);
+  const u32 all = main_there && !main_relays;
+  if (all) copy_sections(fd, MAIN_INI, NETWORK_SECTION, NETWORK_SECTION, 1);
+  emit_all(fd, text_of(KEPT_SECTIONS));
+  const u32 named = !nicknamed && emit_nickname(fd);
+  if (all) copy_sections(fd, MAIN_INI, SYSTEM_SECTION, SYSTEM_SECTION, named);
+  if (named) emit(fd, '\n');
+  copy_sections(fd, MAIN_INI, SHADER_SETTINGS, all ? ACHIEVEMENTS : SHADERS, 0);
+  copy_sections(fd, CONTROLS_INI, CONTROLS, CONTROLS, 0);
   flush(fd);
 }
 
@@ -268,7 +296,7 @@ static u32 written(void) { return *rf_kept & RF_KEPT_PPSSPP_SETUP; }
 u32 rf_setup_no_network(void) { return !rf_call8(rf_setup_wlan, 0, 0, 0, 0, 0, 0, 0, 0); }
 
 /*
- * Until that start, the player may still change their buttons or shaders in
+ * Until that start, the player may still change what the file copies in
  * PPSSPP, which the copies would undo: written over where they differ from
  * the file, whose sum is `file_sum`.
  */

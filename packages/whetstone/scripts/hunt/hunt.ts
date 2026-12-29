@@ -22,7 +22,7 @@ import path from "node:path";
 import { Found, play, Player, TimeUp, type Recorded } from "./player.js";
 import { Psp, PspGone, PspHung } from "./psp.js";
 import type { Bot, Check, Failure } from "./types.js";
-import { look, type World } from "./world.js";
+import { isLarge, look, type World } from "./world.js";
 
 /** What a build is hunted from: made once by `prepare`. */
 export interface Base {
@@ -108,7 +108,7 @@ export async function runHunt(options: HuntOptions): Promise<HuntResult> {
       place = world.place;
       if (world.place !== "quest") return null;
       areas.add(world.hunter!.area);
-      const large = world.monsters.filter((m) => m.maxHealth >= 300 && m.health > 0);
+      const large = world.monsters.filter((m) => isLarge(m) && m.health > 0);
       const now = large.map((m) => `em${m.kind}`).join(" ");
       if (now !== out && now)
         log(`${world.time.toFixed(1).padStart(7)}  large monsters out: ${now}`);

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, test } from "node:test";
 import { decodeObjects, extractObjectStrings, linkBlob } from "../src/blob/link.js";
@@ -11,19 +11,22 @@ import { PUT_ALL_OBJECTS } from "../src/blob/put-all-object.js";
 import {
   displayColumns,
   isTranslatableString,
+  japaneseChars,
+  LOCALE_INFO,
   LOCALE_DOMAINS,
   LOCALES,
   makeBlobStrings,
   mergeLocaleDomainFiles,
   validateTranslation,
 } from "../src/locale.js";
-import { loadLocaleBundle } from "../src/locale-fs.js";
+import { loadLocaleBundle, localeCoverage } from "../src/locale-fs.js";
 import {
   crowdinMaxLength,
   limitForBestiaryPart,
   limitForBlobString,
   limitForQuestField,
   validateLimits,
+  wrapJapanese,
   wrapToColumns,
 } from "../src/locale-limits.js";
 import { TOWN_OBJECTS } from "../src/patches/town-bank.js";
@@ -35,8 +38,11 @@ import {
   checkEnglishLimits,
   checkLocaleFiles,
   EN_SOURCE_DIR,
+  syncLocale,
+  wrapLocaleFiles,
 } from "../scripts/l10n.js";
 import { BLOB } from "./game.js";
+import { tempDir } from "./temp.js";
 import { Cpu } from "./mips-cpu.js";
 
 describe("locale validation", () => {
@@ -83,6 +89,44 @@ describe("locale validation", () => {
     assert.equal(displayColumns("★×"), 4); // 2 + 2
   });
 
+  test("the letters of every language are allowed, and each takes a column", () => {
+    const letters = "éèêëàâäáãåçîïíìôöóòõùûüúñßæœÿ";
+    for (const text of [letters, letters.replace("ß", "").toUpperCase(), "«¡¿ªº»"]) {
+      assert.deepEqual(validateTranslation("Hello", text), []);
+      assert.equal(displayColumns(text), text.length, text);
+    }
+    assert.equal(displayColumns("\u024f"), 1); // where the game's half-width letters end
+    assert.equal(displayColumns("\u0250"), 2);
+  });
+
+  test("kana and kanji are allowed in Japanese only, at two columns each", () => {
+    const text = "「装備」のヘルム、Ａ　①".slice(0, -1);
+    assert.deepEqual(validateTranslation("Hello", text, "ja"), []);
+    assert.equal(displayColumns(text), text.length * 2);
+    assert.ok(validateTranslation("Hello", text, "fr").length > 0);
+    assert.ok(validateTranslation("Hello", text).length > 0);
+    // Half-width katakana, a kanji and a sign outside JIS X 0208, curly quotes, emoji.
+    for (const bad of ["ｶﾀｶﾅ", "鷗", "①", "“”", "😀"]) {
+      assert.ok(validateTranslation("Hello", bad, "ja").length > 0, bad);
+    }
+    assert.equal(japaneseChars().size, 6651);
+  });
+
+  test("a language's place on the disc: EU message files and quest slots, or none", () => {
+    assert.deepEqual(
+      LOCALES.map((l) => [l, LOCALE_INFO[l].euMessageFile, LOCALE_INFO[l].questSlot]),
+      [
+        ["en", 19, 1],
+        ["es", 23, 4],
+        ["fr", 20, 3],
+        ["de", 21, 2],
+        ["it", 22, 5],
+        ["pt", undefined, undefined],
+        ["ja", undefined, 0],
+      ],
+    );
+  });
+
   test("isTranslatableString keeps UI text and filters internal paths, INI keys and pure format strings", () => {
     assert.equal(isTranslatableString("Hide helmet"), true);
     assert.equal(isTranslatableString("Next: ~C05%s~C00 in %d:%02d"), true);
@@ -119,10 +163,12 @@ describe("strict line-wrapping and string limits", () => {
     assert.ok(validateLimits("Fuego", fireLimit).length > 0);
     assert.ok(validateLimits("Fue", fireLimit).length > 0);
 
-    // After a quest's name in the hall list's heading, whose line it fills.
+    // Beside "Out on a quest" in the list of halls.
     const minutes = limitForBlobString("hall-marks.o", " min");
     assert.deepEqual(validateLimits(" Min", minutes), []);
     assert.ok(validateLimits(" minutos", minutes).length > 0);
+    const heading = limitForBlobString("hall-marks.o", "Out on a quest");
+    assert.ok(heading.maxCols! + 1 + "50/50".length + minutes.maxCols! <= 31);
 
     const partHdr = limitForBlobString("bestiary.o", "Part       ");
     assert.equal(partHdr.exactCols, 11);
@@ -178,6 +224,40 @@ describe("strict line-wrapping and string limits", () => {
     // Returns null if a single word exceeds maxCols or total exceeds maxLines.
     assert.equal(wrapToColumns("Supercalifragilisticoespialidoso", 20, 4), null);
     assert.equal(wrapToColumns("uno dos tres cuatro cinco seis", 6, 2), null);
+  });
+});
+
+describe("Japanese line wrapping", () => {
+  test("breaks between characters, with marks kept on their line", () => {
+    assert.equal(wrapJapanese("あいうえおかきく", 8, 2), "あいうえ\nおかきく");
+    // 。 can't start a line and 「 can't end one: each takes its neighbour along.
+    assert.equal(wrapJapanese("あいうえ。お", 8, 2), "あいう\nえ。お");
+    assert.equal(wrapJapanese("あいう「えお」", 8, 2), "あいう\n「えお」");
+  });
+
+  test("keeps Latin words, placeholders and button codes whole, and colours with their text", () => {
+    assert.equal(wrapJapanese("ボタンSELECTで", 8, 3), "ボタン\nSELECTで");
+    assert.equal(wrapJapanese("あいう%02dを~B01で", 8, 3), "あいう\n%02dを~B01\nで");
+    assert.equal(wrapJapanese("あいう~C05えお~C00か", 6, 3), "あいう\n~C05えお~C00か");
+    assert.equal(wrapJapanese("あい SELECT う", 8, 3), "あい\nSELECT\nう");
+  });
+
+  test("joins lines wrapped before without a space, and keeps blank lines", () => {
+    assert.equal(wrapJapanese("あい\nうえ", 12, 2), "あいうえ");
+    assert.equal(wrapJapanese("ab\ncd", 12, 2), "ab cd");
+    assert.equal(wrapJapanese("あい\n\nうえ", 12, 3), "あい\n\nうえ");
+  });
+
+  test("returns null when a word is too wide or there are too many lines", () => {
+    assert.equal(wrapJapanese("あSELECTSTART", 8, 9), null);
+    assert.equal(wrapJapanese("あいうえお", 4, 2), null);
+  });
+
+  test("the pact's cards break only at spaces, in Japanese too", () => {
+    const card = limitForBlobString("pact.o", "No healing items allowed");
+    const long = "回復アイテムの使用を禁止する依頼";
+    assert.match(validateLimits(long, card).join(), /only at spaces/);
+    assert.deepEqual(validateLimits(long.replace("使用", " 使用"), card), []);
   });
 });
 
@@ -387,12 +467,80 @@ describe("community locale files and catalog", () => {
     assert.ok(lines.some((line) => line.includes("Rathalos")));
   });
 
+  test("buildGlossaryCsv takes Japanese names from the site's string table, by ID", () => {
+    const lines = buildGlossaryCsv("ja").trim().split("\n");
+    assert.equal(lines[0], "Term:English,Term:Japanese,Description");
+    assert.ok(lines.length > 1000);
+    assert.ok(lines.includes("Potion,回復薬,Official MHFU item name"));
+  });
+
+  test("buildGlossaryCsv says why a language without official names has no glossary", () => {
+    assert.throws(
+      () => buildGlossaryCsv("pt"),
+      /No glossary for Portuguese.*no official game text/,
+    );
+    assert.throws(() => buildGlossaryCsv("xx"), /No glossary for xx/);
+  });
+
+  test("a line still in English, as Crowdin exports it, isn't counted as translated", () => {
+    const dir = tempDir();
+    for (const domain of LOCALE_DOMAINS) {
+      mkdirSync(path.join(dir, "en"), { recursive: true });
+      const source = readFileSync(path.join(EN_SOURCE_DIR, `${domain}.json`), "utf8");
+      writeFileSync(path.join(dir, "en", `${domain}.json`), source);
+    }
+    const counts = () => {
+      const { coverage, errors } = checkLocaleFiles("fr", catalog, dir);
+      assert.deepEqual(errors, []);
+      const checked = coverage.reduce((n, c) => n + c.translated, 0);
+      const { translated, total } = localeCoverage("fr", dir);
+      assert.equal(translated, checked);
+      assert.equal(
+        total,
+        coverage.reduce((n, c) => n + c.total, 0),
+      );
+      return translated;
+    };
+    assert.equal(localeCoverage("fr", dir).translated, 0); // no files
+    syncLocale("fr", catalog, dir);
+    assert.equal(counts(), 0); // empty
+    for (const domain of LOCALE_DOMAINS) {
+      const source = readFileSync(path.join(dir, "en", `${domain}.json`), "utf8");
+      writeFileSync(path.join(dir, "fr", `${domain}.json`), source);
+    }
+    assert.equal(counts(), 0); // all English
+    const file = path.join(dir, "fr", "quests.json");
+    const quests = JSON.parse(readFileSync(file, "utf8"));
+    quests.bestiary.parts.Head = "Tête";
+    quests.bestiary.families[Object.keys(quests.bestiary.families)[0]!] = "Drague";
+    quests.quests[Object.keys(quests.quests)[0]!].client = "Un Félyne";
+    quests.blob["hunt-stats.o"][Object.keys(quests.blob["hunt-stats.o"])[0]!] = "Œuf";
+    writeFileSync(file, JSON.stringify(quests));
+    assert.equal(counts(), 4);
+  });
+
+  test("l10n wrap breaks Japanese between characters, and other languages at spaces", () => {
+    const dir = tempDir();
+    const help =
+      "Show or hide your helmet.\nIt's still worn: defense\nand skills stay. In a\nquest, it changes when\nyou're back in town.";
+    const wrap = (locale: string, text: string) => {
+      mkdirSync(path.join(dir, locale), { recursive: true });
+      const file = path.join(dir, locale, "menu.json");
+      writeFileSync(file, JSON.stringify({ blob: { "helmet.o": { [help]: text } } }));
+      const { failed } = wrapLocaleFiles(locale, catalog, dir);
+      return failed.length ? null : JSON.parse(readFileSync(file, "utf8")).blob["helmet.o"][help];
+    };
+    assert.equal(wrap("ja", "あ".repeat(20)), `${"あ".repeat(14)}\n${"あ".repeat(6)}`);
+    assert.equal(wrap("fr", "a".repeat(40)), null);
+  });
+
   test("locales/crowdin-qa.js runs cleanly as a Crowdin function body and enforces limits", () => {
     const qaSrc = readFileSync(path.join(EN_SOURCE_DIR, "..", "crowdin-qa.js"), "utf8");
     const runQa = new Function("crowdin", qaSrc) as (crowdin: {
       source: string;
       translation: string;
-      context: string;
+      context?: string | { context?: string };
+      targetLanguage?: string;
     }) => { success: boolean; message?: string };
 
     // Valid Spanish help box
@@ -450,6 +598,45 @@ describe("community locale files and catalog", () => {
     );
   });
 
+  test("locales/crowdin-qa.js reads its limits from Crowdin's context object", () => {
+    const qaSrc = readFileSync(path.join(EN_SOURCE_DIR, "..", "crowdin-qa.js"), "utf8");
+    const runQa = new Function("crowdin", qaSrc) as (crowdin: object) => { success: boolean };
+    const ok = (context: unknown, translation: string) =>
+      runQa({ source: "Hide helmet", translation, context, targetLanguage: "fr" }).success;
+    const context = "START menu setting (max 20 cols, 23 UTF-8 bytes).";
+    // 20 columns, where the limit guessed without a context is 15.
+    assert.equal(ok({ context, maxLength: 20 }, "Masquer le heaume ok"), true);
+    assert.equal(ok({ context, maxLength: 20 }, "Masquer le heaume non"), false);
+    assert.equal(ok(context, "Masquer le heaume ok"), true);
+    assert.equal(ok({ maxLength: 20 }, "Masquer le heaume ok"), false);
+    assert.equal(ok(undefined, "Masquer"), true);
+  });
+
+  test("locales/crowdin-qa.js counts and allows characters as the CI check does", () => {
+    const qaSrc = readFileSync(path.join(EN_SOURCE_DIR, "..", "crowdin-qa.js"), "utf8");
+    const runQa = new Function("crowdin", qaSrc) as (crowdin: object) => { success: boolean };
+    const ok = (translation: string, targetLanguage?: string, cols = 4) =>
+      runQa({
+        source: "x",
+        translation,
+        context: { context: `max ${cols} cols` },
+        targetLanguage,
+      }).success;
+    const latin = Array.from({ length: 0x250 - 0xa0 }, (_, k) => String.fromCharCode(0xa0 + k));
+    for (const ch of [...latin, ..."★…—“’鷗①ｶ😀", ...japaneseChars()]) {
+      for (const lang of ["fr", "ja"]) {
+        const allowed = validateTranslation("x", ch, lang).length === 0;
+        // Its kanji are a range, so CI alone turns down the few the font may lack.
+        if (ch !== "鷗" || lang !== "ja") assert.equal(ok(ch, lang), allowed, `${lang} ${ch}`);
+        if (!allowed) continue;
+        assert.equal(ok(ch, lang, displayColumns(ch)), true, `${lang} ${ch}`);
+        assert.equal(ok(ch, lang, displayColumns(ch) - 1), false, `${lang} ${ch}`);
+      }
+    }
+    assert.equal(ok("あ", undefined), false);
+    assert.equal(runQa({ source: "✓", translation: "✓" }).success, true); // left as it is
+  });
+
   for (const locale of LOCALES) {
     if (locale === "en") continue;
     test(`locales/${locale}/ passes all localization checks`, () => {
@@ -462,5 +649,29 @@ describe("community locale files and catalog", () => {
       assert.equal(bundle.locale, locale);
       assert.equal(typeof bundle.blob, "object");
     });
+  }
+});
+
+test("every START menu setting's name is held to its row's room (MENU_SETTING_OBJECTS)", () => {
+  const blob = new URL("../blob/", import.meta.url);
+  const names = readdirSync(blob)
+    .filter((f) => f.endsWith(".c"))
+    .flatMap((file) =>
+      [
+        ...readFileSync(new URL(file, blob), "utf8").matchAll(
+          /\bstruct rf_setting \w+ = \{\s*"([^"]+)"/g,
+        ),
+      ].map((m) => [file.replace(/\.c$/, ".o"), m[1]!] as const),
+    );
+  assert.ok(names.length > 30, `found ${names.length}`);
+  for (const [object, name] of names) {
+    const limit = limitForBlobString(object, name);
+    assert.deepEqual([limit.maxCols, limit.maxBytes], [20, 23], `${object}: ${name}`);
+  }
+  for (const song of ["No Cold", "Wind Cancel"]) {
+    assert.equal(limitForBlobString("horn-songs.o", song).maxCols, 24, `horn-songs.o: ${song}`);
+  }
+  for (const value of ["Link", "Linked"]) {
+    assert.equal(limitForBlobString("link.o", value).maxCols, 9, `link.o: ${value}`);
   }
 });

@@ -237,7 +237,7 @@ static void credit_hurt(struct credit *c, u32 em, u32 damage) {
 
 static void count(const struct rf_hit *h, u32 elsewhere) {
   u8 *m = h->monster;
-  if (!m || h->damage < 0 || !m[UNIT_KIND] || m[UNIT_TYPE] == RF_EM_ROCKS) return;
+  if (!m || h->damage < 0 || !m[UNIT_KIND] || m[UNIT_TYPE] == RF_EM_ROCKS || rf_em_is_npc(m[UNIT_TYPE])) return;
   const s32 health = *(const s16 *)(m + UNIT_HP);
   if (!h->attack || !h->zone) return;
   if (health <= 0) return;
@@ -418,7 +418,7 @@ static void tally(const u8 *q) {
     if (rf_em_is_large(rf_em_chunks, em)) {
       quest.large[em >> 5] |= 1u << (em & 31);
       slain += killed, parts += bits(broken);
-    } else if (em != RF_EM_ROCKS) {
+    } else if (em != RF_EM_ROCKS && !rf_em_is_npc(em)) {
       small += killed;
     }
   }

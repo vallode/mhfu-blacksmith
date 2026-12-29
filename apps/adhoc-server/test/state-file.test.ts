@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { after, mock, test } from "node:test";
-import { serialize } from "node:v8";
+import { deserialize, serialize } from "node:v8";
 import { STATE_VERSION, type Parts } from "../src/handover.js";
 import {
   ENTER,
@@ -260,7 +260,7 @@ test("an idle server writes its empty state once, not again until something chan
   assert.equal(existsSync(path), true, "something to keep");
 });
 
-test("started, it writes every SAVE_MS until stopped", () => {
+test("started, it writes every SAVE_MS until stopped", async () => {
   mock.timers.enable({ apis: ["setInterval"] });
   try {
     const path = freshPath();
@@ -270,6 +270,7 @@ test("started, it writes every SAVE_MS until stopped", () => {
     file.start();
     assert.equal(existsSync(path), false);
     mock.timers.tick(SAVE_MS);
+    await file.saveAsync();
     assert.equal(existsSync(path), true);
     busy(s);
     file.stop();
@@ -279,11 +280,144 @@ test("started, it writes every SAVE_MS until stopped", () => {
     assert.equal(later.pacts.size, 0, "nothing written after stop");
     file.start();
     mock.timers.tick(SAVE_MS);
+    await file.saveAsync();
     openStateFile({ path, parts: later.parts, now: () => clock.now }).load();
     assert.equal(later.pacts.size, 1);
   } finally {
     mock.timers.reset();
   }
+});
+
+/** A server's parts with one mutable number in its pact round, for async write tests. */
+function numberedParts(initial: number) {
+  let value = initial;
+  const base = server({ now: 0 }).parts;
+  const parts: Parts = {
+    ...base,
+    pacts: {
+      handOver: () => ({ rounds: new Map([[1, value]]) }),
+      takeOver: () => {},
+    } as never,
+    souls: undefined,
+    linker: undefined,
+  };
+  return { parts, set: (next: number) => (value = next) };
+}
+
+function roundOf(path: string): number {
+  const written = deserialize(readFileSync(path)) as Written;
+  return (written.parts.pacts as unknown as { rounds: Map<number, number> }).rounds.get(1)!;
+}
+
+function noTempFiles(path: string): void {
+  const names = readdirSync(dir).filter((n) => n.startsWith(basename(path)));
+  assert.deepEqual(names, [basename(path)], "no temp file left behind");
+}
+
+test("the timer's async writes serialize and coalesce, leaving no temp files", async () => {
+  mock.timers.enable({ apis: ["setInterval"] });
+  try {
+    const path = freshPath();
+    const p = numberedParts(1);
+    const file = openStateFile({ path, parts: p.parts, now: () => 0 });
+    file.start();
+    mock.timers.tick(SAVE_MS);
+    p.set(2);
+    mock.timers.tick(SAVE_MS);
+    p.set(3);
+    mock.timers.tick(SAVE_MS);
+    await file.saveAsync();
+    file.stop();
+    assert.equal(roundOf(path), 3, "the last state written wins");
+    noTempFiles(path);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("a synchronous save supersedes an async write in flight without stale overwrite", async () => {
+  const path = freshPath();
+  const p = numberedParts(1);
+  const file = openStateFile({ path, parts: p.parts, now: () => 0 });
+  const pending = file.saveAsync();
+  p.set(2);
+  file.save();
+  await pending;
+  assert.equal(roundOf(path), 2);
+  noTempFiles(path);
+});
+
+test("shutdown save keeps its snapshot even if parts are emptied while an async rename races", async () => {
+  for (let trial = 0; trial < 80; trial++) {
+    const path = freshPath();
+    let rounds = new Map<number, number>([[1, 1]]);
+    const base = server({ now: 0 }).parts;
+    const parts: Parts = {
+      ...base,
+      pacts: {
+        handOver: () => ({ rounds: new Map(rounds) }),
+        takeOver: () => {},
+      } as never,
+      souls: undefined,
+      linker: undefined,
+    };
+    const file = openStateFile({ path, parts, now: () => 0 });
+    const pending = file.saveAsync();
+    // Spread timing across the writeFile/rename window before shutdown's save() + empty + stop().
+    if (trial % 4 !== 0) {
+      await new Promise((r) => setImmediate(r));
+    }
+    rounds = new Map([[1, 2]]);
+    file.save();
+    rounds = new Map(); // simulates hub.closed() emptying rounds right after save()
+    file.stop();
+    await pending;
+    assert.equal(roundOf(path), 2, `trial ${trial} must keep the shutdown snapshot, not empty`);
+    noTempFiles(path);
+  }
+});
+
+test("stop() supersedes an async write in flight", async () => {
+  const path = freshPath();
+  const p = numberedParts(1);
+  const file = openStateFile({ path, parts: p.parts, now: () => 0 });
+  const pending = file.saveAsync();
+  file.stop();
+  await pending;
+  assert.equal(existsSync(path), false, "the superseded write never renamed");
+  assert.deepEqual(
+    readdirSync(dir).filter((n) => n.startsWith(basename(path))),
+    [],
+  );
+});
+
+test("settled() waits for an in-flight async write and resolves immediately when idle", async () => {
+  const path = freshPath();
+  const p = numberedParts(1);
+  const file = openStateFile({ path, parts: p.parts, now: () => 0 });
+  await file.settled();
+  void file.saveAsync();
+  p.set(2);
+  file.save();
+  file.stop();
+  await file.settled();
+  assert.equal(roundOf(path), 2);
+  noTempFiles(path);
+});
+
+test("async write failures log once per failure streak and never reject", async () => {
+  const logged: string[] = [];
+  const missing = join(dir, "no such dir", "state.bin");
+  const p = numberedParts(1);
+  const file = openStateFile({
+    path: missing,
+    parts: p.parts,
+    log: (line) => logged.push(line),
+  });
+  await file.saveAsync();
+  await file.saveAsync();
+  assert.equal(logged.length, 1);
+  assert.match(logged[0]!, /no such dir/);
 });
 
 test("a challenge saved before the crash still takes its proof", () => {

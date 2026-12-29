@@ -15,13 +15,14 @@
  *                       to their exact column and line limits.
  *   status [locale]     Print translation coverage per domain file and overall.
  *   glossary <locale>   Export a Crowdin CSV glossary of official MHFU terms from
- *                       `data/locales/<locale>.json`.
+ *                       `data/locales/<locale>.json` (Japanese: `data/strings/ja.json`).
  *   crowdin-meta        Push exact per-string `maxLength` and `context` notes to
  *                       Crowdin via API v2 (`CROWDIN_PROJECT_ID`, `CROWDIN_TOKEN`).
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { readData } from "game-data";
 import { MONSTER_OVERLAY } from "mhfu-extract/src/overlay/monsters.js";
 import { BESTIARY_FAMILIES } from "../src/bestiary-art.js";
 import { extractObjectStrings } from "../src/blob/link.js";
@@ -33,6 +34,7 @@ import {
   limitForBlobString,
   limitForQuestField,
   validateLimits,
+  wrapJapanese,
   wrapToColumns,
   type StringLimit,
 } from "../src/locale-limits.js";
@@ -192,7 +194,7 @@ export function buildCrowdinContextDoc(domain: LocaleDomain, catalog: EnglishCat
     const notes = new Set<string>();
     for (const en of strings) notes.add(limitForBlobString(objName, en).note);
     lines.push(
-      `- **\`${objName}\`** (${strings.length} strings): ${[...notes].slice(0, 4).join(" · ")}`,
+      `- **\`${objName}\`** (${strings.length} strings): ${[...notes].slice(0, 5).join(" · ")}`,
     );
   }
 
@@ -339,7 +341,8 @@ export function wrapLocaleFiles(
 
   const tryWrap = (label: string, tr: string, limit: StringLimit): string => {
     if (!tr || !limit.wrap || validateLimits(tr, limit).length === 0) return tr;
-    const reflowed = wrapToColumns(tr, limit.maxCols, limit.maxLines);
+    const wrap = locale === "ja" ? wrapJapanese : wrapToColumns;
+    const reflowed = wrap(tr, limit.maxCols, limit.maxLines);
     if (reflowed === null) {
       failed.push(
         `${label}: cannot wrap within ${limit.maxCols} cols × ${limit.maxLines} lines (needs shorter wording)`,
@@ -443,7 +446,11 @@ export function checkEnglishLimits(catalog: EnglishCatalog): string[] {
   return errors;
 }
 
-/** Strictly validates one locale's domain files against `catalog` and `StringLimit` rules. */
+/**
+ * Strictly validates one locale's domain files against `catalog` and
+ * `StringLimit` rules. A line that is the English one is taken as not
+ * translated, which is what Crowdin exports for it.
+ */
 export function checkLocaleFiles(
   locale: string,
   catalog: EnglishCatalog,
@@ -499,7 +506,7 @@ export function checkLocaleFiles(
           continue;
         }
         if (!tr) continue;
-        for (const err of validateTranslation(en, tr)) {
+        for (const err of validateTranslation(en, tr, locale)) {
           errors.push(`${rel}: common[${JSON.stringify(en)}]: ${err}`);
         }
       }
@@ -522,9 +529,9 @@ export function checkLocaleFiles(
           errors.push(`${rel}: ${objName}[${JSON.stringify(en)}] must be a string`);
           continue;
         }
-        if (!tr) continue;
+        if (!tr || tr === en) continue;
         translated++;
-        for (const err of validateTranslation(en, tr)) {
+        for (const err of validateTranslation(en, tr, locale)) {
           errors.push(`${rel}: ${objName}[${JSON.stringify(en)}]: ${err}`);
         }
         const limit = limitForBlobString(objName, en);
@@ -542,9 +549,9 @@ export function checkLocaleFiles(
           errors.push(`${rel}: bestiary.families: unknown key ${JSON.stringify(en)}`);
           continue;
         }
-        if (!tr) continue;
+        if (!tr || tr === en) continue;
         translated++;
-        for (const err of validateTranslation(en, tr)) {
+        for (const err of validateTranslation(en, tr, locale)) {
           errors.push(`${rel}: bestiary.families[${JSON.stringify(en)}]: ${err}`);
         }
         for (const err of validateLimits(tr, famLimit)) {
@@ -559,9 +566,9 @@ export function checkLocaleFiles(
           errors.push(`${rel}: bestiary.parts: unknown key ${JSON.stringify(en)}`);
           continue;
         }
-        if (!tr) continue;
+        if (!tr || tr === en) continue;
         translated++;
-        for (const err of validateTranslation(en, tr)) {
+        for (const err of validateTranslation(en, tr, locale)) {
           errors.push(`${rel}: bestiary.parts[${JSON.stringify(en)}]: ${err}`);
         }
         for (const err of validateLimits(tr, partLimit)) {
@@ -585,10 +592,10 @@ export function checkLocaleFiles(
             errors.push(`${rel}: quests[${id}]: unknown field "${field}"`);
             continue;
           }
-          if (!tr) continue;
+          if (!tr || tr === en) continue;
           translated++;
           merged[field] = tr;
-          for (const err of validateTranslation(en, tr)) {
+          for (const err of validateTranslation(en, tr, locale)) {
             errors.push(`${rel}: quests[${id}].${field}: ${err}`);
           }
           for (const err of validateLimits(tr, limitForQuestField(field))) {
@@ -615,30 +622,54 @@ export function checkLocaleFiles(
   return { locale, errors, warnings, coverage };
 }
 
+const GLOSSARY_KINDS = ["monster", "skill", "map", "item"] as const;
+type GlossaryNames = Partial<Record<(typeof GLOSSARY_KINDS)[number], Record<string, string>>>;
+
+/**
+ * The game's own names in `locale`, by their English ones: from the EU disc's
+ * (`data/locales/`), or for a language it lacks, the site's string table
+ * (`data/strings/`: Japanese, items only), matched to the English by ID.
+ */
+function officialNames(locale: string): GlossaryNames {
+  const extracted = path.join(repoDir, "data", "locales", `${locale}.json`);
+  if (existsSync(extracted)) return JSON.parse(readFileSync(extracted, "utf8")) as GlossaryNames;
+  const dataDir = path.join(repoDir, "data");
+  if (!existsSync(path.join(dataDir, "strings", `${locale}.json`))) {
+    const name = LOCALE_INFO[locale as Locale]?.englishName ?? locale;
+    throw new Error(
+      `No glossary for ${name}: the repo has no official game text in it (data/locales/${locale}.json or data/strings/${locale}.json).`,
+    );
+  }
+  const english = readData<GlossaryNames>(dataDir, "strings/en.json");
+  const theirs = readData<GlossaryNames>(dataDir, `strings/${locale}.json`);
+  return Object.fromEntries(
+    GLOSSARY_KINDS.map((kind) => [
+      kind,
+      Object.fromEntries(
+        Object.entries(theirs[kind] ?? {}).map(([id, name]) => [english[kind]?.[id] ?? "", name]),
+      ),
+    ]),
+  );
+}
+
 /**
  * Exports a Crowdin-compatible CSV glossary (`Term:English,Term:<Lang>,Description`)
- * from `data/locales/<locale>.json` (official MHFU monster, item, skill & map names).
+ * of the official MHFU monster, item, skill & map names in `locale`.
  */
 export function buildGlossaryCsv(locale: string): string {
-  const sourcePath = path.join(repoDir, "data", "locales", `${locale}.json`);
-  if (!existsSync(sourcePath)) {
-    throw new Error(`No extracted game locale file at ${path.relative(repoDir, sourcePath)}`);
-  }
-  const data = JSON.parse(readFileSync(sourcePath, "utf8")) as Record<string, unknown>;
+  const data = officialNames(locale);
   const langName = LOCALE_INFO[locale as Locale]?.englishName ?? locale;
   const csvCell = (s: string) => (/[",\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s);
   const rows: string[] = [`Term:English,Term:${langName},Description`];
   const seen = new Set<string>();
-  const sections: [string, string][] = [
+  const sections: [(typeof GLOSSARY_KINDS)[number], string][] = [
     ["monster", "Official MHFU monster name"],
     ["skill", "Official MHFU skill name"],
     ["map", "Official MHFU map / area name"],
     ["item", "Official MHFU item name"],
   ];
   for (const [kind, desc] of sections) {
-    const map = data[kind];
-    if (!map || typeof map !== "object") continue;
-    for (const [en, tr] of Object.entries(map as Record<string, string>)) {
+    for (const [en, tr] of Object.entries(data[kind] ?? {})) {
       if (!en || !tr || en === tr || seen.has(en)) continue;
       seen.add(en);
       rows.push(`${csvCell(en)},${csvCell(tr)},${csvCell(desc)}`);

@@ -3,12 +3,23 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock, test } from "node:test";
-import { huntPacket, type HuntRecord, HuntLog } from "../src/hunts.js";
+import { DatabaseSync } from "node:sqlite";
+import {
+  HuntLog,
+  MAX_AGE_S,
+  MAX_BACK_S,
+  OVERLAP_S,
+  huntPacket,
+  type HuntRecord,
+} from "../src/hunts.js";
 import {
   BY_HALL,
   BY_PARTY,
   DAY_MS,
+  HALL_SPANS_KEPT_MS,
+  MAX_HUNT_MS,
   REPORTED,
+  STATS,
   StatsStore,
   Tracker,
   firstDay,
@@ -211,7 +222,7 @@ test("board: highest first, ties by ID, hunters at 0 left out", () => {
   assert.deepEqual(stats.board("hall", 0), []);
 });
 
-const hunt = (overrides: Partial<HuntRecord>) =>
+const hunt = (overrides: Partial<HuntRecord> & { time?: number }) =>
   huntRecord({
     ended: 1000,
     sent: 1600,
@@ -410,4 +421,213 @@ test("sampleBoards: each sample counts for as long as the samples are apart", ()
   } finally {
     mock.timers.reset();
   }
+});
+
+test("transaction: all its writes or none, and what it returns", () => {
+  const stats = new StatsStore(":memory:");
+  assert.equal(
+    stats.transaction(() => {
+      stats.hallSeen(A, 1, 2);
+      return 7;
+    }),
+    7,
+  );
+  assert.throws(
+    () =>
+      stats.transaction(() => {
+        stats.hallSeen(A, 5, 6);
+        throw new Error("no");
+      }),
+    /no/,
+  );
+  assert.deepEqual(spans(stats, A), [{ since: 1, until: 2 }]);
+  stats.hallSeen(A, 7, 8); // none left open
+  assert.equal(spans(stats, A).length, 2);
+});
+
+test("transaction: one inside another is undone alone if caught, and with the outer one if that throws", () => {
+  const stats = new StatsStore(":memory:");
+  stats.transaction(() => {
+    stats.hallSeen(A, 1, 1);
+    assert.throws(() =>
+      stats.transaction(() => {
+        stats.hallSeen(A, 2, 2);
+        throw new Error("inner");
+      }),
+    );
+    stats.transaction(() => stats.hallSeen(A, 3, 3));
+  });
+  assert.deepEqual(
+    spans(stats, A).map((s) => s.since),
+    [1, 3],
+  );
+  assert.throws(() =>
+    stats.transaction(() => {
+      stats.transaction(() => stats.hallSeen(A, 4, 4));
+      throw new Error("outer");
+    }),
+  );
+  assert.equal(spans(stats, A).length, 2);
+});
+
+test("onHallSecondsChanged: after the save, whose hall time changed; nobody for a sample undone", () => {
+  const { stats, tracker } = tracked();
+  const told: string[][] = [];
+  stats.onHallSecondsChanged = (hunters) => {
+    told.push([...hunters]);
+    stats.transaction(() => {}); // the transaction is over: another can start
+  };
+  tracker.sample([
+    { hunter: A, group: "MHP2Q001" },
+    { hunter: B, group: "POKKE" },
+  ]);
+  assert.deepEqual(told, [[A]]);
+  tracker.sample([{ hunter: B, group: "POKKE" }]);
+  assert.equal(told.length, 1, "nobody in a hall");
+  stats.replace(A, C);
+  assert.deepEqual(told[1], [A, C]);
+  stats.replace(C, undefined);
+  assert.deepEqual(told[2], [C]);
+  assert.throws(() =>
+    stats.transaction(() => {
+      stats.add(DAY, [{ hunter: A, online: 60, village: 0, hall: 60, sessions: 1 }], []);
+      throw new Error("no");
+    }),
+  );
+  tracker.sample([{ hunter: B, group: "POKKE" }]);
+  assert.equal(told.length, 3);
+});
+
+test("a sample that fails partway keeps nothing, and the next counts as if it hadn't been", () => {
+  const { stats, tracker, now } = tracked();
+  const failing = mock.method(stats, "hallSeen", () => {
+    throw new Error("disk full");
+  });
+  const there = [{ hunter: A, group: "MHP2Q001", others: 1 }];
+  assert.throws(() => tracker.sample(there), /disk full/);
+  assert.equal(value(stats, "playtime", A), 0);
+  failing.mock.restore();
+  tracker.sample(there);
+  assert.equal(value(stats, "playtime", A), 60);
+  assert.equal(value(stats, "sessions", A), 1);
+  assert.deepEqual(spans(stats, A), [{ since: now(), until: now() }]);
+});
+
+test("a sample is one transaction, and none when nobody's there", () => {
+  const { stats, tracker } = tracked();
+  const exec = mock.method(stats.db, "exec");
+  tracker.sample([]);
+  assert.equal(exec.mock.callCount(), 0);
+  tracker.sample([
+    { hunter: A, group: "MHP2Q001", others: 1 },
+    { hunter: B, group: "MHP2Q001", others: 1 },
+  ]);
+  const ran = exec.mock.calls.map((c) => c.arguments[0]);
+  assert.equal(ran.filter((sql) => sql.startsWith("BEGIN")).length, 1);
+  assert.equal(ran.filter((sql) => sql === "COMMIT").length, 1);
+});
+
+test("hall spans are kept as long as a hunt could need them, and deleted on a day's first sample", () => {
+  // The oldest a hunt can be as it's sent, from its start, less the slack, and a clock gone back.
+  const oldest = (MAX_AGE_S + MAX_BACK_S + OVERLAP_S) * 1000 + MAX_HUNT_MS;
+  assert.ok(HALL_SPANS_KEPT_MS >= oldest);
+  const { stats, tracker, now, later, nextDay } = tracked();
+  const edge = now() - HALL_SPANS_KEPT_MS;
+  stats.hallSeen(A, 1, edge - 1);
+  stats.hallSeen(A, 2, edge);
+  tracker.sample([]);
+  assert.equal(spans(stats, A).length, 2, "nobody there: nothing written");
+  tracker.sample([{ hunter: B, group: "POKKE" }]);
+  assert.deepEqual(spans(stats, A), [{ since: 2, until: edge }]);
+  later(60_000);
+  tracker.sample([{ hunter: B, group: "POKKE" }]);
+  assert.equal(spans(stats, A).length, 1, "once a day");
+  nextDay();
+  tracker.sample([{ hunter: B, group: "POKKE" }]);
+  assert.equal(spans(stats, A).length, 0);
+});
+
+test("overlapped: with its bounds, the same answers as looking at every hunt", () => {
+  const stats = new StatsStore(":memory:");
+  const base = DAY * DAY_MS;
+  const slack = 120_000;
+  // A spread of ends and lengths, the longest a record can say among them.
+  const times = [1, 60, 100, 900, 3000, 65_535];
+  const kept: { seq: number; started: number; ended: number }[] = [];
+  for (let k = 0; k < 120; k++) {
+    const time = times[k % times.length]!;
+    const ended = base + ((k * 7919) % 2000) * 100_000;
+    stats.addHunt(hunt({ seq: k + 1, time }), ended, base);
+    kept.push({ seq: k + 1, started: ended - time * 1000, ended });
+  }
+  const slow = (seq: number, start: number, end: number) => {
+    const at = kept
+      .filter((h) => h.seq !== seq)
+      .filter(
+        (h) =>
+          Math.min(h.ended, end) - Math.max(h.started, start) >
+          Math.min(slack, Math.min(h.ended - h.started, end - start) / 2),
+      )
+      .map((h) => h.started);
+    return at.length ? Math.max(...at) : undefined;
+  };
+  const got = new Set<boolean>();
+  for (let k = 0; k < 400; k++) {
+    const time = times[(k * 5) % times.length]! * 1000;
+    const end = base + ((k * 104_729) % 2100) * 100_000 + (k % 3) * 50_000;
+    const key = { hunter: A, log: hunt({}).log, seq: (k % 120) + 1 };
+    const want = slow(key.seq, end - time, end);
+    got.add(want === undefined);
+    assert.equal(stats.overlapped(key, end - time, end, slack), want, `${end - time}..${end}`);
+  }
+  assert.equal(got.size, 2, "some overlap, some don't");
+});
+
+test("the hunt and hall lookups go by their indexes", () => {
+  const stats = new StatsStore(":memory:");
+  const prepared = mock.method(DatabaseSync.prototype, "prepare");
+  new StatsStore(":memory:").close();
+  const all = prepared.mock.calls.map((c) => c.arguments[0]);
+  prepared.mock.restore();
+  const plan = (find: RegExp) => {
+    const sql = all.filter((s) => find.test(s));
+    assert.equal(sql.length, 1, String(find));
+    const args = Array<number>(sql[0]!.split("?").length - 1).fill(0);
+    return stats.db
+      .prepare(`EXPLAIN QUERY PLAN ${sql[0]}`)
+      .all(...args)
+      .map((r) => String(r.detail))
+      .join("\n");
+  };
+  assert.match(
+    plan(/MAX\(started\) AS at/),
+    /hunts_hunter_ended \(hunter=\? AND ended>\? AND ended<\?\)/,
+  );
+  assert.match(
+    plan(/^SELECT 1 FROM hall_spans/),
+    /hall_spans_hunter_until \(hunter=\? AND until>\?\)/,
+  );
+  const names = stats.db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'index'")
+    .all()
+    .map((r) => r.name);
+  assert.ok(names.includes("hunts_result_corr_day"));
+});
+
+test("no statement is prepared after the store is opened", () => {
+  const { stats, tracker } = tracked();
+  const prepare = mock.method(stats.db, "prepare");
+  tracker.sample([
+    { hunter: A, group: "MHP2Q001", others: 1 },
+    { hunter: B, group: "MHP2Q001", others: 1 },
+  ]);
+  const log = new HuntLog({ stats, now: () => DAY * DAY_MS + 2000 });
+  log.packet({ mac: new Uint8Array(6), hunter: A }, huntPacket(hunt({ hunters: 2 })));
+  for (const stat of STATS) stats.board(stat, 0);
+  stats.summary(A, 0);
+  stats.setPublic("1", false, 0);
+  stats.setPublic("1", true, 0);
+  stats.replace(A, C);
+  assert.equal(stats.hunts(C).length, 1);
+  assert.equal(prepare.mock.callCount(), 0);
 });

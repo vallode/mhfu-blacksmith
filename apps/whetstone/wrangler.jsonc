@@ -22,7 +22,7 @@
   // account. Every Worker's: 417001 randomfu, 417002 and 417006 Mossie, 417004
   // and 417005 blacksmith, 417007 here. 417003 was the invite gate's.
   "ratelimits": [
-    { "name": "EVENT_LIMITER", "namespace_id": "417007", "simple": { "limit": 600, "period": 60 } },
+    { "name": "EVENT_LIMITER", "namespace_id": "417007", "simple": { "limit": 60, "period": 60 } },
   ],
   // How patching goes: the builder's events (analytics/events.ts).
   "analytics_engine_datasets": [{ "binding": "EVENTS", "dataset": "whetstone_events" }],

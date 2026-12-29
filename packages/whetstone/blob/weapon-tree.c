@@ -169,7 +169,6 @@ typedef const char *(*name_fn)(u8 *, u32);
 static u8 *save;
 
 /* A class's tree, made when the tree opens. */
-#define MAX_ITEMS 1280 /* the game's go to 1,260 */
 #define MAX_ROWS 384
 struct row {
   u16 id;
@@ -179,7 +178,7 @@ static struct {
   struct row rows[MAX_ROWS];
   u16 shown[MAX_ROWS]; /* the rows not inside a folded branch, in order */
   u16 roots[MAX_ROWS]; /* while it's built: the weapons at the top */
-  u8 counts[MAX_ITEMS];    /* pouch and box, up to 255: no weapon takes a hundred of anything */
+  u8 counts[ITEM_IDS];    /* pouch and box, up to 255: no weapon takes a hundred of anything */
   /* By weapon ID: */
   u8 folded[MAX_WEAPONS / 8]; /* its branch is folded */
   u8 below[MAX_WEAPONS / 8];  /* a revealed weapon is somewhere above it */
@@ -269,7 +268,7 @@ static void count_slots(const u16 *slot, u32 n) {
   for (; n--; slot += 2) {
     const u32 item = slot[0];
     const s32 amount = (s16)slot[1];
-    if (!item || item >= MAX_ITEMS || amount <= 0) continue;
+    if (!item || item >= ITEM_IDS || amount <= 0) continue;
     const u32 sum = tree.counts[item] + (u32)amount;
     tree.counts[item] = (u8)(sum < 0xff ? sum : 0xff);
   }
@@ -295,7 +294,7 @@ static void count_owned(void) {
   }
 }
 
-static u32 have(u32 item) { return item < MAX_ITEMS ? tree.counts[item] : 0; }
+static u32 have(u32 item) { return item < ITEM_IDS ? tree.counts[item] : 0; }
 static u32 zenny(void) { return *(const u32 *)(save + RF_SAVE_ZENNY); }
 static u32 enough(const u16 *materials) {
   for (u32 k = 0; k < 4; k++) {

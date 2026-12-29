@@ -25,7 +25,7 @@
  * game's own online state is off there), and link.c has proven the login on
  * the ghosts' socket already. The village holds far more hunters than a
  * MARKS lists, so its asks name the MACs of the tags drawn lately:
- * village-ghosts.c's copy_tags hands each tag to rf_marks_tag, which notes
+ * village-ghosts.c's rf_ghost_tags hands each tag to rf_marks_tag, which notes
  * its MAC and draws its mark, left of the name where the hall's icon would
  * be. The local hunter's own tag is the game's, with the weapon icon, so its
  * mark takes the icon's place as in the hall. The answers go into a cache by MAC, so a tag that leaves the screen
@@ -33,13 +33,15 @@
  *
  * A quest's name plates draw the icon with a coloured sprite routine, whose
  * hunter who.h finds from `$s0`; when it can't be told, the game's icon
- * stays.
+ * stays. While Signal bars is switched on the plates are its own, and none
+ * shows a mark, not even a hunter's with no bars.
  */
 #include "beacon.h"
 #include "net.h"
 #include "who.h"
 #include "rf-util.h"
 #include "siphash.h"
+#include "text-now.h"
 
 /* Found per disc. */
 extern const u8 rf_marks_cap[];      /* cap(hud, x, y, sprite): the tag's weapon icon */
@@ -47,6 +49,11 @@ extern const u8 rf_marks_site[];     /* hook 8's site for the tag's call to it *
 extern const u8 rf_marks_plate_site[]; /* hook 8's site for a quest name plate's icon */
 /* village-ghosts.c's (weak: not in the blob, no village marks): its net is up, with its socket. */
 __attribute__((weak)) u32 rf_ghost_online_now(void);
+/* ... and it prints the other hunters' tags. */
+__attribute__((weak)) void rf_ghost_tags(u8 *printer);
+extern u8 *const rf_printer[]; /* the text printer's global */
+/* signal-bars.c's (weak: not in the blob, no bars): the bars are switched on. */
+__attribute__((weak)) u32 rf_signal_on(void);
 
 /* The marks' icons, as fills (scripts/mark-icons.mjs, from assets/marks/). */
 #include "mark-icons.h"
@@ -70,6 +77,9 @@ enum { HELLO = 1, CHALLENGE, PROOF, KNOWN, FORGET };
 #define MARKS_ASK 11
 #define MARKS_ANSWER 12
 #define MARKS_MAX 16
+#define HELLO_BODY (ID_LEN + NAME_WORDS * 2)
+#define PROOF_BODY (ID_LEN + TAG_LEN)
+#define MARKS_ASK_BODY (4 + MARKS_MAX * 6)
 #define ENTRY 8
 #define ASK_EVERY 90  /* frames (30 a second) between asks: 3 s */
 /* ... and in the village, after a new tag: well past the server's 1 s between answers, so jitter doesn't drop it. */
@@ -130,7 +140,11 @@ static u32 linked(void) {
 /* A link packet to the beacon (link.c's layout): its header, then `body`. */
 static void to_beacon(u32 type, const u8 *body, u32 size) {
   static const u8 beacon[6] = RF_BEACON_BSSID;
-  static u32 out[(RF_LINK_HEADER + ID_LEN + NAME_WORDS * 2) / 4]; /* static: the pad hook's stack is the game's */
+  static u32 out[(RF_LINK_HEADER + MARKS_ASK_BODY + 3) / 4]; /* static: the pad hook's stack is the game's */
+  _Static_assert(sizeof out >= RF_LINK_HEADER + HELLO_BODY, "HELLO fits in out");
+  _Static_assert(sizeof out >= RF_LINK_HEADER + PROOF_BODY, "PROOF fits in out");
+  _Static_assert(sizeof out >= RF_LINK_HEADER + MARKS_ASK_BODY, "MARKS_ASK fits in out");
+  if (size > sizeof out - RF_LINK_HEADER) return;
   u8 *p = (u8 *)out;
   out[0] = RF_LINK_MAGIC;
   out[1] = type;
@@ -140,14 +154,14 @@ static void to_beacon(u32 type, const u8 *body, u32 size) {
 
 /* HELLO: the hunter's ID, and no save name (the server only reads it on linking). */
 static void hello(void) {
-  u8 body[ID_LEN + NAME_WORDS * 2]; /* not `= {0}`: clang zeroes that with memset, which the blob hasn't */
+  u8 body[HELLO_BODY]; /* not `= {0}`: clang zeroes that with memset, which the blob hasn't */
   for (u32 k = 0; k < sizeof body; k++) body[k] = k < ID_LEN ? rf_save_data()->discord_id[k] : 0;
   to_beacon(HELLO, body, sizeof body);
 }
 
 /* PROOF: the ID, and SipHash-2-4(key, nonce ‖ this MAC). */
 static void prove(const u8 *nonce) {
-  u8 message[NONCE_LEN + 6], body[ID_LEN + TAG_LEN];
+  u8 message[NONCE_LEN + 6], body[PROOF_BODY];
   for (u32 k = 0; k < NONCE_LEN; k++) message[k] = nonce[k];
   for (u32 k = 0; k < 6; k++) message[NONCE_LEN + k] = rf_net_own_mac[k];
   for (u32 k = 0; k < ID_LEN; k++) body[k] = rf_save_data()->discord_id[k];
@@ -157,7 +171,7 @@ static void prove(const u8 *nonce) {
 
 /* The village's ask: the MACs of the tags drawn in the last ASK_EVERY frames, the others forgotten. */
 static void ask_village(void) {
-  u8 body[4 + MARKS_MAX * 6];
+  u8 body[MARKS_ASK_BODY];
   u32 n = 0;
   for (u32 k = 0; k < nwanted; k++) {
     if (frames - wanted[k].seen > ASK_EVERY) continue;
@@ -300,6 +314,7 @@ static void draw(u32 hud, u32 n, s32 x, s32 y, s32 size) {
 
 /* A quest name plate's icon: `sprite(hud, x, y, r, g, b, sprite, 0)`, the mark in its place. */
 static void plate(struct rf_menu *m) {
+  if (rf_signal_on && rf_signal_on()) return; /* the bars, or the weapon icon without them */
   const u32 mark = known ? mark_by_mac(rf_who_mac(rf_who_plate_unit((u32)m->s0), rf_net_own_mac)) : 0;
   if (!mark) return; /* the game draws the weapon icon */
   const s32 x = (s16)m->args[1], y = (s16)m->args[2];
@@ -345,6 +360,9 @@ static void tag(u8 *arg) {
   }
   /* Its own call only: cap draws much of the HUD, and other features may take its other calls. */
   if (m->site != (u32)rf_marks_site) return;
+  /* A tag goes over the ones before it whole, its icon too, and the local hunter's over the village's. */
+  if (mode == VILLAGE && rf_ghost_tags) rf_ghost_tags(*rf_printer);
+  rf_text_now(*rf_printer);
   const u8 *mac = rf_who_mac(rf_who_unit(m->s2), rf_net_own_mac);
   /* In the village the game's own tags are the local hunter's and the ghosts' templates', which are nobody's. */
   if (mode == VILLAGE && mac != rf_net_own_mac) return;
@@ -357,7 +375,7 @@ static void tag(u8 *arg) {
 }
 
 /*
- * A ghost's name tag in the village (village-ghosts.c's copy_tags), its name
+ * A ghost's name tag in the village (village-ghosts.c's rf_ghost_tag, before it prints the name), its name
  * at (x, y) in the HUD layer `layer` (9 to 14), its glyphs `glyph_w` wide (16,
  * or less for a hunter far away; the mark shrinks with it): its MAC is asked about, and
  * its mark drawn where the hall's icon would be. The fill reads nothing of
@@ -369,6 +387,7 @@ void rf_marks_tag(u32 layer, const u8 *mac, s32 x, s32 y, u32 glyph_w) {
   if (mode != VILLAGE) return;
   const u32 mark = village_mark(mac);
   if (!mark) return;
+  rf_text_now(*rf_printer); /* over the names of the hunters behind */
   static u8 hud_layer;
   hud_layer = (u8)layer;
   draw((u32)&hud_layer - HUD_LAYER, mark, x + ((-ICON_LEFT + (ICON_W - MARK_SIZE) / 2) * size >> 4), /* to the left and up, not to 0 */

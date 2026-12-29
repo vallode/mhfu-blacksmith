@@ -213,10 +213,9 @@ extern const u8 rf_em_chunks[] __attribute__((aligned(4)));
  * quest +0x5C2 + emID is set, which a break sets), and how many of the two
  * goals must be met. The goals themselves are QUEST_GOALS and _SET.
  */
-#define Q_GOALS_SET 0x1958
-#define Q_GOAL_COUNT 0x189c /* u8 */
+#define Q_GOALS_SET (HUD_QUEST + QUEST_GOALS_SET)
+#define Q_GOAL_COUNT (HUD_QUEST + QUEST_GOALS_NEEDED)
 #define GOAL_USED 0x10
-#define GOAL_HUNT 1
 #define GOAL_BREAK 0x4004
 #define PARTS 9
 #define BREAK_HP_SHARE 2   /* Break's part needs at most 1/this of the monster's health */

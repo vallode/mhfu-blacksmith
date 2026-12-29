@@ -3,6 +3,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { formatLine } from "../src/history.js";
 import type { ClientStats } from "../src/hub.js";
 import type { Sample } from "../src/monitor.js";
 import type { PeerStats } from "../src/peers.js";
@@ -74,6 +75,20 @@ test("a server is fresh, silent, older or down, and has figures only while fresh
   assert.equal(one(peer(7, { older: true })).older, true);
   // Gone for good.
   assert.equal(servers.view([peer(1, { connected: false, downMs: KNOWN_MS })], own).length, 1);
+});
+
+test("the other servers' average pings, while they're linked, known and fresh", () => {
+  let now = T;
+  const servers = new Servers({ self: 0, names, now: () => now });
+  const peers = [peer(1), peer(2), peer(3), peer(4)];
+  assert.deepEqual(servers.pings(peers), []);
+  servers.take(1, figures(now));
+  servers.take(2, figures(now, { sample: sample(now, { ping: undefined, pinged: undefined }) }));
+  servers.take(3, figures(now, { sample: sample(now, { pinged: undefined }) }));
+  assert.deepEqual(servers.pings(peers), [{ ms: 40, players: 2 }]);
+  assert.deepEqual(servers.pings([peer(1, { linked: false })]), []);
+  now += FRESH_MS;
+  assert.deepEqual(servers.pings(peers), []);
 });
 
 test("what isn't figures is let go", () => {
@@ -183,6 +198,31 @@ test("another server's minutes are in a file of its own, and a cold start knows 
   assert.equal(second.view([peer(1)], own)[1]!.fresh, false);
   now += KNOWN_MS;
   assert.deepEqual(second.known(), []);
+});
+
+test("a peer first heard opens its history without blocking take, keeping samples meanwhile", async (t) => {
+  const dir = dirOf(t);
+  const historyFile = join(dir, "history.jsonl");
+  const peerFile = join(dir, "history-1.jsonl");
+  let now = T;
+  const servers = new Servers({ self: 0, names, historyFile, now: () => now });
+  const oldAt = T - 120_000;
+  writeFileSync(peerFile, formatLine(sample(oldAt)));
+  // First frame: history-1.jsonl was not there when Servers started, so take() opens it.
+  servers.take(1, figures(now));
+  assert.equal(servers.history().length, 1, "history() works while opening");
+  assert.equal(servers.history()[0]!.id, 1);
+  now += 60_000;
+  servers.take(1, figures(now));
+  await servers.stop();
+  const lines = readFileSync(peerFile, "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line).at as number);
+  assert.deepEqual(
+    lines.map((at) => at),
+    [oldAt, T, T + 60_000],
+  );
 });
 
 test("a handover goes on with the samples, and only the next process writes", async (t) => {

@@ -233,9 +233,10 @@ and one with the crowd up took a quest and departed (its templates gone, the
 other's copy of it gone).
 
 A peer goes after 120 frames without news, and the templates some time after
-the last peer; their records clear on accepting a quest and on leaving the
-village, and they're forgotten when the hunter changes place. It keeps
-the disc online, so no-online's patches aren't applied.
+the last peer. All three records clear on accepting a quest and on leaving the
+village, whether or not a template is known to be up: a quest takes every player
+whose record is there along, with the local hunter's name. The templates are
+forgotten when the hunter changes place. It keeps the disc online, so no-online's patches aren't applied.
 
 Seen on EU, two headless instances on one ad hoc relay: both join `POKKE` in
 about 5 seconds, each shows the other's ghost running and standing as it does,

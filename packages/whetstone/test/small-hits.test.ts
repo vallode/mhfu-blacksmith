@@ -13,6 +13,8 @@ const OTHER = 0x090c9000; // another unit, its type set per test
 const KUTKU = 6;
 const VELOCIPREY = 16;
 const ROCKS = 0x1d;
+const VEGGIE_ELDER = 10;
+const MINER = 74;
 const PART = 0x3b8;
 const PRIORITY = 0x53d;
 const CALL = 0x544;
@@ -92,6 +94,8 @@ test("only a large monster's hits on a small monster change", () => {
     ["a small monster's hit", (s) => (s.unit(OTHER, VELOCIPREY), [SMALL, OTHER])],
     ["a hit on a large monster", (s) => (s.unit(OTHER, KUTKU), [OTHER, LARGE])],
     ["a hit on breakable rocks", (s) => (s.unit(OTHER, ROCKS), [OTHER, LARGE])],
+    ["a hit on the Veggie Elder", (s) => (s.unit(OTHER, VEGGIE_ELDER), [OTHER, LARGE])],
+    ["a hit on the miner Wyverian", (s) => (s.unit(OTHER, MINER), [OTHER, LARGE])],
     ["a hit with no attacker", () => [SMALL, 0]],
   ];
   for (const [name, make] of cases) {

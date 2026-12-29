@@ -5,8 +5,8 @@
  * src/patches/signal-bars.ts finds the addresses below and hands hook 8 the
  * plate's call to that icon, `sprite(hud, x, y, r, g, b, sprite, 0)`, which
  * hunter-marks.c takes too: the two share it and its site. The bars come
- * first (blob/inits.h), and a call they draw on is handled, so a mark shows
- * on a plate only where there are no bars. The space past the plate is the
+ * first (blob/inits.h), and while they're switched on hunter-marks.c draws no
+ * mark on any plate (rf_signal_on), so a party's plates never mix the two. The space past the plate is the
  * game's: its icons for a monster after the hunter and a Comrade's state.
  *
  * The round trip is the disc's own (apps/adhoc-server/src/signal.ts): while
@@ -15,7 +15,8 @@
  * round trip; the server answers at once with PINGS, the stamp back and the
  * round trip each of the hall's other members last told, by MAC. The answer
  * is read on the next frame, so a round trip is up to a frame (33 ms) long.
- * Its packets are looked for only while an answer is due.
+ * Its packets are looked for only while an answer is due. Switching the bars
+ * off only hides them on this screen: the PINGs go on, for the others'.
  *
  * A plate's hunter is who.h's, from `$s0`; a member the server doesn't
  * list (an older Whetstone, a Comrade) keeps the weapon icon.
@@ -50,6 +51,9 @@ static u32 chosen(void) {
   const u8 c = d ? d->signal_bars : 0;
   return c && c <= 2 ? c - 1u : (u32)rf_signal_mode - 1u;
 }
+
+/* The same, for hunter-marks.c: no marks on the plates while they are. */
+u32 rf_signal_on(void) { return chosen(); }
 
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 
@@ -97,11 +101,13 @@ static void answered(const u8 *in, u32 length) {
   nmembers = count;
 }
 
-/* Each frame online: a PING every PING_EVERY frames, and the answers. */
+/*
+ * Each frame online: a PING every PING_EVERY frames, and the answers. With
+ * the bars switched off too: the others' screens show this hunter's.
+ */
 static void tick(u8 *ctrl) {
   (void)ctrl;
-  if (!chosen()) seen = 0; /* switched on again: a PING at once */
-  const u32 ready = rf_net_up() && chosen() ? rf_net_ready(&seen) : 0;
+  const u32 ready = rf_net_up() ? rf_net_ready(&seen) : 0;
   if (!ready) {
     forget();
     return;

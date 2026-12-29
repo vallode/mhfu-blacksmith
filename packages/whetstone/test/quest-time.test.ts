@@ -3,7 +3,14 @@ import { test } from "node:test";
 import { PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
 import { HOOK } from "../src/patches/game-hooks.js";
-import { LABEL_SIGNATURE, prepareQuestTime, questTimeObjects } from "../src/patches/quest-time.js";
+import { GOAL_SIGNATURE } from "../src/patches/endless-info.js";
+import {
+  findQuestGoals,
+  HEADING_SIGNATURE,
+  LABEL_SIGNATURE,
+  prepareQuestTime,
+  questTimeObjects,
+} from "../src/patches/quest-time.js";
 import { HUD, VADDR, bootBlob } from "./game.js";
 import { openDisc, realDisc } from "./real-discs.js";
 
@@ -20,6 +27,19 @@ const EXTERNS = {
   rf_quest_time_get: 0x0886a35c,
   rf_quest_time_draw: 0x0881a8f8,
 };
+/** EU's addresses for the goals the screen leaves out. */
+const GOAL_EXTERNS = {
+  rf_quest_goal_texts: 0x09a44c5c,
+  rf_quest_goal_text: 0x09a63198,
+  rf_quest_goal_labels: 0x089b5578,
+  rf_quest_goal_format: 0x089b5592,
+  rf_quest_goal_names: 0x089ac710,
+  rf_quest_goal_name_texts: 0x089cc438,
+  rf_quest_goal_name: 0x0885151c,
+  rf_quest_goal_print: 0x08891474,
+  rf_quest_goal_at: 0x08890dfc,
+  rf_quest_goal_count: 0x0884a66c,
+};
 const CALL = 0x08849e74;
 const OTHER = 0x08812340;
 /** endless.c's rf_endless_on, standing in. */
@@ -34,6 +54,7 @@ interface Page {
   printer?: number;
   quest?: number;
   endless?: boolean;
+  goalExterns?: boolean;
 }
 
 /** Quest Info's time call through hook 8, with a quest of `limit` ticks and `left` of them left. */
@@ -43,10 +64,12 @@ function page({
   printer = PRINTER,
   quest = QUEST,
   endless = false,
+  goalExterns = false,
 }: Page = {}) {
+  const externs = { ...EXTERNS, ...(goalExterns ? GOAL_EXTERNS : {}) };
   const g = bootBlob({
     objects: questTimeObjects(),
-    externs: endless ? { ...EXTERNS, rf_endless_on: ENDLESS_ON } : EXTERNS,
+    externs: endless ? { ...externs, rf_endless_on: ENDLESS_ON } : externs,
     hooks: {
       originals: [{ hook: HOOK.pad, target: PAD_READ }],
       calls: [
@@ -148,6 +171,196 @@ test("an endless hunt, whose clock is each monster's, gets no line", () => {
   assert.deepEqual(p.labels, []);
 });
 
+const BULLDROME = 68;
+const HUNT = 0x11;
+const DELIVERY = 0x12;
+const DRAGON = 0x18014;
+/** A Yian Kut-Ku. */
+const KUT_KU = 6;
+
+interface Goals {
+  /** The two goals as set: flags, ID, count, and how many are left. */
+  goals?: [flags: number, id: number, count: number, left: number][];
+  needed?: number;
+  layout?: number;
+  flags?: number;
+  /** Track 0's monsters, a Kut-Ku and then others: how many of each. */
+  each?: number[];
+  endless?: boolean;
+  found?: boolean;
+}
+
+/** What the blob draws of the quest's goals: "y text" for the heading, "y name done/total" for each. */
+function goalLines({
+  goals = [
+    [DELIVERY, 700, 3, 0],
+    [HUNT, BULLDROME, 1, 1],
+  ],
+  needed = 2,
+  layout = 2,
+  flags = 0,
+  each = [],
+  endless = false,
+  found = true,
+}: Goals = {}): string[] {
+  const p = page({ endless, goalExterns: found });
+  const { cpu } = p;
+  const reg = (k: number) => cpu.reg[k]! >>> 0;
+  const G = GOAL_EXTERNS;
+  const lines: string[] = [];
+  let count = "";
+  cpu.setU32(G.rf_quest_goal_texts, 0x111);
+  cpu.setU32(G.rf_quest_goal_name_texts, 0x222);
+  cpu.setU16(G.rf_quest_goal_labels, 174);
+  cpu.setU16(G.rf_quest_goal_format, 185);
+  for (const [, em] of goals) cpu.setU16(G.rf_quest_goal_names + em * 2, 1000 + em);
+  cpu.native.set(G.rf_quest_goal_text, () => {
+    assert.equal(reg(4), 0x111);
+    return reg(5);
+  });
+  cpu.native.set(G.rf_quest_goal_name, () => {
+    assert.equal(reg(4), 0x222);
+    return reg(5);
+  });
+  cpu.native.set(G.rf_quest_goal_print, () => {
+    assert.deepEqual([reg(4), reg(5), reg(7)], [PRINTER, 0xfc, 185]);
+    assert.equal(cpu.u8(PRINTER + COLOUR), 0, "in white");
+    lines.push(`${reg(6).toString(16)} em${reg(8) - 1000}`);
+    return 0;
+  });
+  cpu.native.set(G.rf_quest_goal_at, () => {
+    assert.deepEqual([reg(4), reg(5)], [PRINTER, 0x188]);
+    count = reg(6).toString(16);
+    return 0;
+  });
+  cpu.native.set(G.rf_quest_goal_count, () => {
+    assert.equal(reg(4), HUD);
+    assert.ok(lines.at(-1)!.startsWith(count), "the count on its goal's row");
+    lines[lines.length - 1] += ` ${reg(5)}/${reg(6)}`;
+    return 0;
+  });
+  cpu.native.set(EXTERNS.rf_quest_time_label, () => {
+    if (reg(6) === 0xf0) return 0; // the time spent
+    assert.deepEqual([reg(4), reg(5), reg(7)], [PRINTER, 0xfc, YELLOW]);
+    lines.push(`${reg(6).toString(16)} text${reg(9)}`);
+    return 0;
+  });
+  goals.forEach(([f, id, n, left], k) => {
+    for (const [at, c] of [
+      [0x728, left],
+      [0x738, n],
+    ] as const) {
+      cpu.setU32(QUEST + at + k * 8, f);
+      cpu.setU16(QUEST + at + k * 8 + 4, id);
+      cpu.setU16(QUEST + at + k * 8 + 6, c);
+    }
+  });
+  cpu.setU8(QUEST + 0x67c, needed);
+  cpu.setU8(QUEST + 0x786, each.length);
+  each.forEach((n, k) => {
+    cpu.setU8(QUEST + 0x77c + k, KUT_KU + k);
+    cpu.setU8(QUEST + 0x781 + k, n);
+  });
+  cpu.setU8(HUD + 0x584, layout);
+  cpu.setU8(HUD + 0x5e6, flags);
+  assert.equal(p.draw(), 0x77);
+  if (!endless) {
+    assert.deepEqual(p.draws[1]!.slice(0, 4), [HUD, 0x142, 0xf0, 0], "and the time spent after");
+    assert.equal(p.draws[1]![5], GREY, "in the time's colour");
+  }
+  return lines;
+}
+
+test("a delivery with a hunt besides shows the monster to hunt, and once it's hunted", () => {
+  assert.deepEqual(goalLines(), ["80 text174", "90 em68 0/1"]);
+  const hunted: Goals["goals"] = [
+    [DELIVERY, 700, 3, 3],
+    [HUNT, BULLDROME, 1, 0],
+  ];
+  assert.deepEqual(goalLines({ goals: hunted }), ["80 text174", "90 em68 1/1"]);
+});
+
+test("so does an elder dragon's quest, and one that lists its own monsters one by one", () => {
+  const dragon: Goals["goals"] = [
+    [DRAGON, 60, 1, 1],
+    [HUNT, BULLDROME, 1, 1],
+  ];
+  assert.deepEqual(goalLines({ layout: 1, flags: 2, goals: dragon }), [
+    "80 text174",
+    "90 em68 0/1",
+  ]);
+  const own: Goals["goals"] = [
+    [HUNT, KUT_KU, 1, 1],
+    [HUNT, BULLDROME, 1, 1],
+  ];
+  const listed = (each: number[]) => goalLines({ layout: 0, flags: 4, goals: own, each });
+  // Its heading is of hunts already. Each kind it lists has a row; one with none has not.
+  assert.deepEqual(listed([1, 1]), ["90 em68 0/1"]);
+  assert.deepEqual(listed([1, 0, 1]), ["90 em68 0/1"]);
+  assert.deepEqual(listed([1, 1, 1, 1]), ["b0 em68 0/1"], "the money is a row lower");
+  assert.deepEqual(listed([1, 1, 1, 1, 1]), [], "no row left above the money");
+});
+
+test("no goal is drawn twice, or where the quest needs none besides", () => {
+  assert.deepEqual(goalLines({ layout: 0 }), [], "a hunt lists every hunt");
+  assert.deepEqual(goalLines({ layout: 1 }), [], "and so does a slay");
+  assert.deepEqual(goalLines({ layout: 0, flags: 1 }), [], "one number, of no goal's");
+  for (const layout of [3, 4, 5, 6]) assert.deepEqual(goalLines({ layout }), [], `${layout}`);
+  assert.deepEqual(goalLines({ needed: 1 }), []);
+  assert.deepEqual(goalLines({ needed: 3 }), [], "either goal clears it (alternative goals)");
+  assert.deepEqual(
+    goalLines({
+      goals: [
+        [DELIVERY, 700, 3, 0],
+        [DELIVERY, 701, 3, 0],
+      ],
+    }),
+    [],
+    "two deliveries",
+  );
+  const unknown: Goals["goals"] = [
+    [DELIVERY, 700, 3, 0],
+    [HUNT, 90, 1, 1],
+  ];
+  assert.deepEqual(goalLines({ goals: unknown }), [], "no species of the game's");
+  assert.deepEqual(goalLines({ endless: true }), []);
+  assert.deepEqual(goalLines({ found: false }), [], "a disc whose goal line isn't found");
+});
+
+test("the goal line's addresses come from its code and the heading's before it", () => {
+  // EU's words, 0x08849E7C and 0x0884A1B8.
+  const heading = [
+    0x92840584, 0x3c03089b, 0x24635578, 0x00042040, 0x00641821, 0x3c0209a4, 0x94650000, 0x0e698c66,
+  ];
+  const goal = [
+    0x3c0208a6, 0x8c442c7c, 0x0e21cb71, 0x02402821, 0x3055ffff, 0x3c0209a4, 0x8c444c5c, 0x3c02089b,
+    0x0e698c66, 0x94455592, 0x32a3ffff, 0x0040a821, 0x3c02089b, 0x00031840, 0x2442c710, 0x00431021,
+    0x94450000, 0x3c02089d, 0x0e214547, 0x8c44c438, 0x00404021, 0x3c0208a6, 0x8c4431a8, 0x02a03821,
+    0x240500fc, 0x0e22451d, 0x02603021, 0x3c0208a6, 0x8c4431a8, 0x24050188, 0x0e22437f, 0x02603021,
+    0x320500ff, 0x322600ff, 0x0e21299b, 0x02802021,
+  ];
+  assert.equal(goal.length, GOAL_SIGNATURE.length);
+  assert.equal(heading.length, HEADING_SIGNATURE.length);
+  const find = (h: number[], g: number[], gap = 8) => {
+    const words = [...h, ...Array<number>(gap).fill(0), ...g];
+    const buf = Buffer.alloc(words.length * 4);
+    words.forEach((w, k) => buf.writeUInt32LE(w >>> 0, k * 4));
+    return findQuestGoals(buf, { offset: 0, vaddr: VADDR, size: buf.length });
+  };
+  assert.deepEqual(find(heading, goal), GOAL_EXTERNS);
+  const edit = (words: number[], k: number, w: number) => words.map((v, i) => (i === k ? w : v));
+  assert.equal(
+    find(heading, edit(goal, 4, 0)),
+    "this EBOOT's quest info goal line doesn't match",
+    "no goal line",
+  );
+  const noHeading = "this EBOOT's quest info heading doesn't match";
+  assert.equal(find([], goal), noHeading, "no heading");
+  assert.equal(find(edit(heading, 0, 0x92840585), goal), noHeading, "the layout elsewhere");
+  assert.equal(find(edit(heading, 6, 0x94650002), goal), noHeading, "another entry of its table");
+  assert.equal(find(heading, goal, 0x100), noHeading, "the heading too far before it");
+});
+
 const LABEL_AT = 0x100;
 const CALL_AT = LABEL_AT + 0x58;
 const TIME_AT = 0x400;
@@ -194,6 +407,7 @@ test("the addresses come from Quest Info's label, its time call and the time it 
   assert.deepEqual(prepareQuestTime(eboot()), {
     externs: { ...EXTERNS, rf_quest_time_draw: time },
     calls: [{ call: VADDR + CALL_AT, target: time }],
+    goalsProblem: "this EBOOT's quest info goal line doesn't match", // the time is found without it
   });
 });
 
@@ -238,11 +452,13 @@ for (const region of ["EU", "US", "JP", "FUC"] as const) {
     const source = openDisc(disc.path);
     const game = await loadGame(source, new PatchableImage(source).iso);
     const found = prepareQuestTime(game.eboot!);
-    assert.notEqual(typeof found, "string", String(found));
+    assert.ok(typeof found !== "string", String(found));
+    for (const name of Object.keys(GOAL_EXTERNS)) assert.ok(found.externs[name], name);
     if (region === "EU") {
       assert.deepEqual(found, {
-        externs: EXTERNS,
+        externs: { ...EXTERNS, ...GOAL_EXTERNS },
         calls: [{ call: CALL, target: EXTERNS.rf_quest_time_draw }],
+        goalsProblem: null,
       });
     }
   });

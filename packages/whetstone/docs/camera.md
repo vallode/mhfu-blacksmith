@@ -194,9 +194,9 @@ the weapon tree, whose information panel and list touch, says which side each
 goes to with `rf_ratio_side`, as Whetstone's settings window does (its help
 sits beside its list as a submenu would).
 
-Seen on EU (PPSSPP headless, 32:9): the village START menu and its help bar at
-the right edge, Whetstone's settings list at the right and its help at the
-left, the memory stick's message in the middle, and the HUD width panel at
+Seen on EU (PPSSPP headless, 32:9): the village START menu at the right and
+its help bar at the left (with HUD width at 16:9 only, since the bar moved
+there), Whetstone's settings list at the right and its help at the left, the memory stick's message in the middle, and the HUD width panel at
 FULL and 50%. Not seen: shops, dialogues, the smithy, the weapon tree, a
 quest's HUD.
 
@@ -470,7 +470,8 @@ What the game does (EU; JP's code is the same words):
   is its area (the hunter's is at the same place), +0x1E8 its species and
   +0x2E4 its HP. A species is large when its stat set in `game_task`'s
   table (+0x14F of its 0x1D0-byte entry) isn't 0, but Great Thunderbug
-  (emID 56), which has one and is a small monster.
+  (emID 56), which has one and is a small monster, and the miner Wyverian
+  (emID 74), which has one and is an NPC.
 
 How Whetstone does it (`src/patches/target-camera.ts`,
 `blob/target-camera.c`): the ease's read of +0x80 becomes a call through

@@ -2,7 +2,8 @@
 /*
  * Climb by running (hunter.autoClimb): a hunter who runs into a ledge, ivy or
  * a vine climbs it, as pressing ○ there does. src/patches/auto-climb.ts says
- * what the game does.
+ * what the game does. The START menu's Whetstone window sets it: OFF is the
+ * game's own climbing, ○'s holding on as well; DASH leaves out a plain run.
  *
  * The pad's code for a hunter with the weapon away ends its ○ part with a
  * call that has the hunter in $a0, every frame they are free to act; that call is hook 8's
@@ -40,6 +41,13 @@ extern const u8 rf_auto_climb_input[]; /* the first of the input check's calls: 
 #define INPUT_CALLS 3
 extern const u8 rf_auto_climb[];      /* climb(hunter): ○'s, ivy first, then a ledge ahead */
 extern const u8 *const rf_auto_climb_ground[]; /* the global holding the area's collision */
+/* Constant, not an address: the disc's mode, + 1. */
+extern const u8 rf_auto_climb_mode[];
+
+#define MODE_OFF 0
+#define MODE_DASH 1
+#define MODE_RUN 2 /* and dash */
+#define MODES 3
 
 #define HUNTER_CONTACT 0x278 /* u32: a bit for each 32nd of a turn a wall is touched on */
 #define HUNTER_CONTROL 0x410 /* u32 */
@@ -104,6 +112,13 @@ static u8 *climber; /* the hunter whose climb it was */
 static u8 inwards;  /* the stick has been held that way since: it's up */
 static u8 missed; /* a quest frame has gone by without the call */
 
+/* As chosen in game, else the disc's. */
+static u32 mode(void) {
+  const struct rf_save_data *d = rf_save_data();
+  const u32 chosen = d ? d->auto_climb : 0;
+  return chosen && chosen <= MODES ? chosen - 1 : (u32)rf_auto_climb_mode - 1;
+}
+
 static int dashing(const u8 *h) {
   const u8 action = h[UNIT_ACTION];
   return action == ACTION_DASH || action == ACTION_FLEE || action == ACTION_DASH_TIRED ||
@@ -126,7 +141,7 @@ static int running(const u8 *h) {
   if (!on_foot(h) || h[UNIT_ACTION] == ACTION_STAND || h[UNIT_ACTION] == ACTION_WALK) return 0;
   if (*(const u32 *)(h + HUNTER_CONTROL) & CONTROL_TAKEN) return 0;
   if (*(const u32 *)(h + UNIT_MOTION_FLAGS) & ITEM_BARRED) return 0; /* nor would ○ climb */
-  if (!dashing(h) && *(const u16 *)(h + HUNTER_STICK) < STICK_RUN) return 0;
+  if (!dashing(h) && (mode() == MODE_DASH || *(const u16 *)(h + HUNTER_STICK) < STICK_RUN)) return 0;
   return held(h, *(const u16 *)(h + HUNTER_HEADING), *(const u32 *)(h + UNIT_FACING), AHEAD);
 }
 
@@ -196,8 +211,8 @@ static int still_in(void) {
  * actions; the frames in a row start again after one.
  */
 static void frame(u8 *hud) {
-  /* Another quest's hunter isn't the one who climbed. */
-  if (*(u8 **)(hud + HUD_HUNTER) != climber) inwards = 0;
+  /* Another quest's hunter isn't the one who climbed; and switched off on the ivy, up is the game's again. */
+  if (*(u8 **)(hud + HUD_HUNTER) != climber || mode() == MODE_OFF) inwards = 0;
   if (inwards && still_in() && !climber[UNIT_ACTION_GROUP] &&
       climber[UNIT_ACTION] == ACTION_CLIMB_HIGH)
     *(u16 *)(climber + MOTION_RUNNING) &= ~1;
@@ -230,6 +245,11 @@ static void call(u8 *arg) {
   last_x = x;
   last_y = y;
   last_z = z;
+  if (mode() == MODE_OFF) {
+    /* Not landed: switched on again mid-climb, that climb isn't a new one. */
+    stuck = tried = landed = inwards = 0;
+    return;
+  }
   since_climb(h);
   climbed(h);
   const u8 wall = (*(const u32 *)(h + HUNTER_CONTACT) & FRONT) != 0;
@@ -249,6 +269,27 @@ static void call(u8 *arg) {
   climbed(h);
 }
 
+/* --- The setting, in Whetstone's START menu entry (menu.c), when the disc has it. --- */
+
+__attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
+
+static const char *const names[MODES] = {"OFF", "DASH", "ALWAYS"};
+
+static void set(u32 choice) {
+  struct rf_save_data *d = rf_save_data();
+  if (d && choice < MODES) d->auto_climb = (u8)(choice + 1);
+}
+
+static const struct rf_setting setting = {
+    "Climb by running",
+    "Climb ledges, ivy and vines\nby running into them, with\nno button. DASH: only when\nyou dash into them.",
+    names,
+    MODES,
+    mode,
+    set,
+    RF_GROUP_HUNTER,
+};
+
 void rf_auto_climb_init(u32 reason, u8 *save) {
   (void)reason;
   (void)save;
@@ -256,4 +297,5 @@ void rf_auto_climb_init(u32 reason, u8 *save) {
   inwards = 0;
   rf_on(RF_HOOK_QUEST_FRAME, frame);
   rf_on(RF_HOOK_MENU, call);
+  if (rf_add_setting) rf_add_setting(&setting);
 }

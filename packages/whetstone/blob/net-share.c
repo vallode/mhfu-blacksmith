@@ -1,7 +1,8 @@
 /*
  * The online features' one PDP socket (net.h's rf_net_sock), on
  * NET_PORT_SHARED: Wardrobe looks, hall equipment, hunt statistics, hunter
- * marks, event quests, pact votes and Soullink, signal bars, and away hunters. Linked
+ * marks, event quests, pact votes and Soullink, signal bars, away hunters, hunters on time, and
+ * the list of halls opened in one. Linked
  * with any of them (each patch lists this object; the link keeps one).
  *
  * In PPSSPP's relay mode, making a PDP socket connects it to the relay

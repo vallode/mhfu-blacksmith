@@ -4,7 +4,17 @@ import type { WhetstoneSettings } from "whetstone/src/settings.js";
 
 export type Request =
   | { type: "check"; iso: File }
-  | { type: "run"; iso: File; settings: WhetstoneSettings; options: RunOptions };
+  | {
+      type: "run";
+      iso: File;
+      settings: WhetstoneSettings;
+      options: RunOptions;
+      /**
+       * Whether the page takes `progress` messages. A page left open since before
+       * there were any can load this worker, and would take one for the run's answer.
+       */
+      progress?: boolean;
+    };
 
 /**
  * A piece of the finished image: a range of the user's own file, new bytes,
@@ -22,13 +32,19 @@ export type Response =
       patched: boolean;
       /** The Whetstone that made it, when its undo record says; null for an untouched disc. */
       previous: { version: string; settings: string } | null;
-      /** Why the disc's undo record can't be used, or null if it has none or one that works. */
-      undoProblem: string | null;
+      /**
+       * Why the disc's undo record can't be used: `newer` when a newer Whetstone wrote it, or it's
+       * damaged or doesn't match the disc. Null if it has none or one that works.
+       */
+      undoProblem: { newer: boolean; reason: string } | null;
       /** A JP disc patched by FUComplete. */
       fuc: boolean;
       /** Whetstone up to 2026.12.24.3 saved in another folder on this disc (`save-folder.ts`). */
       saveFolderMoved: boolean;
     }
   | { type: "log"; line: string }
+  /** How much of the run is done, 0 to 1. Only sent to a page that asks (`Request`). */
+  | { type: "progress"; done: number }
   | { type: "done"; report: string; segments: Segment[] | null }
-  | { type: "error"; message: string };
+  /** `detail` is the technical reason, where the message leaves it out. */
+  | { type: "error"; message: string; detail?: string };

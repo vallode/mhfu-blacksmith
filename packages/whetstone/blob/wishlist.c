@@ -3,7 +3,7 @@
  * pieces and decorations at the smithy (START in the Weapon Tree, Improve
  * Weapon targets, Create Armor and Create Decoration), see gold star marks and
  * wishlist-first sorting in the smithy's lists, inspect per-item and combined
- * materials from both the smithy's menu and page 3 of the Village and Quest
+ * materials from both the smithy's menu and the Village and Quest
  * START menus, make a listed piece from it at the smithy (×, through the
  * smithy's own "make this?"), and get live hunt pickup toasts and Quest Reward star pips for
  * materials the wishlist still needs.
@@ -82,7 +82,6 @@ enum { WL_EMPTY = 0, WL_MELEE = 1, WL_RANGED = 2, WL_ARMOR = 3, WL_DECO = 4 };
 #define ARMOR_ARMS 411
 #define ARMOR_WAISTS 409
 #define DECO_ENTRIES 192
-#define MAX_ITEMS 1280
 #define CREATE_BYTES 26
 #define CREATE_ID 2
 #define CREATE_MATERIALS 4
@@ -310,14 +309,14 @@ static const u32 pip_colours[3][2] = {
 };
 
 /* --- Live inventory counts (Item Box + full extended Pouch). --- */
-static u16 box_counts[MAX_ITEMS];
-static u16 pouch_counts[MAX_ITEMS];
+static u16 box_counts[ITEM_IDS];
+static u16 pouch_counts[ITEM_IDS];
 
 static void add_slots(u16 *out, const u16 *slot, u32 n) {
   for (; n--; slot += 2) {
     const u32 item = slot[0];
     const s32 amt = (s16)slot[1];
-    if (!item || item >= MAX_ITEMS || amt <= 0) continue;
+    if (!item || item >= ITEM_IDS || amt <= 0) continue;
     const u32 sum = out[item] + (u32)amt;
     out[item] = (u16)(sum < 9999 ? sum : 9999);
   }
@@ -325,7 +324,7 @@ static void add_slots(u16 *out, const u16 *slot, u32 n) {
 
 static void count_inventory(int in_quest) {
   if (!save) return;
-  for (u32 k = 0; k < MAX_ITEMS; k++) box_counts[k] = pouch_counts[k] = 0;
+  for (u32 k = 0; k < ITEM_IDS; k++) box_counts[k] = pouch_counts[k] = 0;
   add_slots(box_counts, (const u16 *)(save + SAVE_ITEM_BOX), ITEM_BOX_SLOTS);
   if (in_quest) {
     /* In a quest, carvings and gathers land in the live pouch W (moved into rf_save_data by
@@ -349,7 +348,7 @@ static void count_inventory(int in_quest) {
 }
 
 static u32 have_total(u32 item) {
-  return item < MAX_ITEMS ? (u32)pouch_counts[item] + (u32)box_counts[item] : 0;
+  return item < ITEM_IDS ? (u32)pouch_counts[item] + (u32)box_counts[item] : 0;
 }
 static u32 hunter_zenny(void) { return save ? *(const u32 *)(save + RF_SAVE_ZENNY) : 0; }
 
@@ -471,7 +470,7 @@ static u32 entry_fee(u32 idx) {
     if (!t) return 0;
     return half_price(*(const u32 *)(t + id * ARMOR_REC_BYTES + ARMOR_PRICE));
   }
-  if (kind == WL_DECO && id < MAX_ITEMS) {
+  if (kind == WL_DECO && id < ITEM_IDS) {
     const u32 qty = flags ? flags : 1;
     return half_price(*(const u32 *)(rf_wl_item_table + id * ITEM_REC_BYTES + ITEM_PRICE)) * qty;
   }
@@ -741,7 +740,7 @@ static u32 entry_needs_item(u32 idx, u32 item) {
  * quest's tracker, which matches it to what it had by place.
  */
 u32 rf_wishlist_needs(u16 item) {
-  if (!save || !item || item >= MAX_ITEMS) return 0;
+  if (!save || !item || item >= ITEM_IDS) return 0;
   const u32 n = entry_count();
   u32 need = 0;
   for (u32 i = 0; i < n; i++) need += entry_needs_item(i, item);
@@ -752,7 +751,7 @@ u32 rf_wishlist_needs(u16 item) {
   return need > have ? need - have : 0;
 }
 
-/* --- Full-screen Wishlist UI (Smithy 4th bar, Village START Page 3, Quest START Page 3). --- */
+/* --- Full-screen Wishlist UI (Smithy 4th bar, Village START, Quest START). --- */
 enum { SRC_NONE = 0, SRC_SMITHY = 1, SRC_TOWN = 2, SRC_QUEST = 3 };
 enum { TAB_ITEMS = 0, TAB_MATS = 1 };
 
@@ -1999,7 +1998,7 @@ static void menu_hook(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   if (!save) return;
 
-  /* Town HUD layer-11 draw: Wishlist opened from Village START menu Page 3.
+  /* Town HUD layer-11 draw: Wishlist opened from Village START menu.
    * Shared with hunt-stats.c and intro.c: skip without touching m->handled when idle,
    * and draw even if an earlier feature already forwarded the call. */
   if (m->game == rf_wl_town_draw) {

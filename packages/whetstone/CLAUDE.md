@@ -115,7 +115,7 @@ in `blob/*.c` against the define.
 | ---------------------------------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | Callbacks per `rf_on` hook         | `PER_HOOK` (hook 8 `PER_MENU`), `blob/runtime.c`                   | the callback is dropped                                                 | `test/blob-link.test.ts`                                                |
 | In-game settings                   | `MAX_SETTINGS`, `blob/menu.c`                                      | `rf_add_setting` drops it                                               | `test/blob-link.test.ts`                                                |
-| START menu entries (third page)    | `MAX_ENTRIES` a menu, `blob/menu.c`                                | `rf_add_entry` drops it                                                 | `test/blob-link.test.ts`                                                |
+| Added START menu entries           | `MAX_ENTRIES` a menu, `blob/menu.c`                                | `rf_add_entry` drops it                                                 | `test/blob-link.test.ts`                                                |
 | Chasers (op `06`/`3F` askers)      | `CHASERS`, `blob/chase.c`                                          | `rf_add_chaser` drops it                                                | `test/blob-link.test.ts`                                                |
 | Monster boosters                   | `BOOSTERS`, `blob/monsters.c`                                      | `rf_add_booster` drops it                                               | `test/blob-link.test.ts` (randomfu's blob too)                          |
 | Hook numbers in the blob header    | `MAX_HOOKS`, `src/blob/link.ts`, against `HOOK` in `game-hooks.ts` | `rf_hook<N>` past it isn't in the header, so `linkBlob` throws          | `test/hooks-header.test.ts`                                             |
@@ -310,7 +310,8 @@ notice (a refactor) gets the `no-note` label instead, and then a re-run
 of the failed jobs (`gh run rerun --failed <run>`). Don't edit either
 `releases.ts` or pick a version: `pnpm release:whetstone` does that, when the
 user asks for a release (README, "Versions and release notes"). If you run it
-only to preview the patch notes page, revert `src/releases.ts`, randomfu's
+only to preview the patch notes page, revert `src/releases.ts`,
+`src/release-meta.ts`, randomfu's
 `src/releases.ts` and `assets/ICON0.PNG` and put the notes back in
 `changes/` before committing.
 

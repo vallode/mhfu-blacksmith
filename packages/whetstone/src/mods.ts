@@ -38,6 +38,8 @@ import { bootReport, patchBoot } from "./patches/boot.js";
 import { dungBombs } from "./patches/dung.js";
 import { roamAnyMap } from "./patches/roam.js";
 import { khezuScent } from "./patches/scent.js";
+import type { MoreImports } from "./patches/more-imports.js";
+import { hallEntry } from "./patches/hall-entry.js";
 import { questBoard } from "./patches/quest-board.js";
 import { loadPacing } from "./patches/load-pacing.js";
 import { frames60 } from "./patches/frames60.js";
@@ -116,6 +118,7 @@ import { huntStats } from "./patches/hunt-stats.js";
 import { hunterMarks } from "./patches/hunter-marks.js";
 import { signalBars } from "./patches/signal-bars.js";
 import { awayHunters } from "./patches/away.js";
+import { hallMoves } from "./patches/hall-moves.js";
 import { newGestures } from "./patches/new-gestures.js";
 import { downloadBonusesReport, patchDownloadBonuses } from "./patches/download-bonuses.js";
 import { dlcQuests } from "./patches/dlc-quests.js";
@@ -140,6 +143,7 @@ import { keyQuests } from "./patches/key-quests.js";
 import { weaponTree } from "./patches/weapon-tree.js";
 import { wishlist } from "./patches/wishlist.js";
 import { newGear } from "./patches/new-gear.js";
+import { smithyFill } from "./patches/smithy-fill.js";
 import { decorationNames } from "./patches/decoration-names.js";
 import { menuObjects, prepareMenu } from "./patches/menu.js";
 import { keepMonstersInReach, makeMonstersAggressive, readScripts } from "./patches/monster-ai.js";
@@ -272,6 +276,8 @@ export interface LoaderPart {
    * whose code knows them by their target.
    */
   calls?: readonly LoaderCall[];
+  /** System calls the game doesn't import that it uses, where they can be added: its externs for them are weak. */
+  imports?: MoreImports;
   /** Its changes to the game's own files, made when it went in, for a feature of `MENU_FEATURES`. */
   patch?: (edits: Edits) => void;
   /** Its report when it went in, for a feature of `MENU_FEATURES`: `applyMods` says why when it didn't. */
@@ -381,6 +387,7 @@ export const MENU_FEATURES = {
     weaponTree,
     wishlist,
     newGear,
+    smithyFill,
     decorationNames,
     improvePips,
     favorites,
@@ -442,6 +449,7 @@ export const MENU_FEATURES = {
     hunterMarks,
     signalBars,
     awayHunters,
+    hallMoves,
     newGestures,
     eventQuests,
     dlcQuests,
@@ -452,6 +460,7 @@ export const MENU_FEATURES = {
     emptyComrade,
     soundLevels,
     questBoard,
+    hallEntry,
   ],
 } satisfies Record<string, readonly LoaderFeature[]>;
 type MenuGroup = keyof typeof MENU_FEATURES;
@@ -509,6 +518,8 @@ export const CALL_ORDER = [
   wishlist,
   // new-gear.c takes the weapon tree's calls, before weapon-tree.c (its init is first).
   newGear,
+  // smithy-fill.c knows its calls by their targets; runtime.c gives it them ahead of the callbacks.
+  smithyFill,
   // decoration-names.c takes the weapon tree's calls too, likewise.
   decorationNames,
   itemSets,
@@ -571,7 +582,7 @@ export const CALL_ORDER = [
   intro,
   // chef-duel.c knows the board's calls by their sites, the rest by their targets.
   chefDuel,
-  // menu.c knows the START menus' cursor moves by their sites.
+  // menu.c knows the START menus' cursor moves and their lists' box() by their sites.
   menuPages,
   // endless.c knows the reward grid's calls by their target, the clock's by its site.
   endlessHunt,
@@ -609,12 +620,16 @@ export const CALL_ORDER = [
   dlcQuests,
   // requests.c & requests-board.c: gather, village roll, hall board open and shared town HUD draw.
   requestBoard,
-  // quest-board.c knows the board's and the transfer's steps by their targets, and the copy by its site.
+  // quest-board.c knows the board's, the transfer's and the hall's ask's steps by their targets, the copy and an answer by their sites.
   questBoard,
+  // hall-entry.c knows its calls by their targets.
+  hallEntry,
   // away.c knows its call, the village ghosts' too, by its site.
   awayHunters,
   // new-gestures.c knows its calls by their targets, the look-up of a name by its site.
   newGestures,
+  // hall-moves.c knows its call by its target.
+  hallMoves,
 ] as const satisfies readonly (LoaderFeature | keyof OtherCalls)[];
 
 /**
@@ -696,12 +711,14 @@ export interface ModsOptions {
   localeBundle?: LocaleBundle;
   /** A randomizer's own late patches (randomfu's guides), run before the area map, paint, Monster List and button icons. */
   late?: () => Report[];
+  /** Told how much of the mods' work is done, 0 to 1, as each blob feature is looked for. */
+  progress?: (done: number) => void;
 }
 
 /** The testing options of `ModsOptions`: the ones a randomizer doesn't hand over. */
 export type TestingOptions = Omit<
   ModsOptions,
-  "scripts" | "quests" | "features" | "pactRng" | "late"
+  "scripts" | "quests" | "features" | "pactRng" | "late" | "progress"
 >;
 
 export interface ModsResult {
@@ -1156,6 +1173,7 @@ function newLoaderPlan(context: StaticContext, reports: Report[]): LoaderPlan {
     hookSites: typeof sites !== "string" ? sites : game.eboot ? findPadSites(game.eboot) : sites,
     pause: typeof sites === "string" ? sites : findPauseSites(game.eboot!),
     isOn: (feature) => feature.on?.(settings) ?? true,
+    reached: featureProgress(context.options),
     prepared: new Set(),
     standaloneParts: new Map(),
     fixedParts: new Map(),
@@ -1189,9 +1207,19 @@ function newLoaderPlan(context: StaticContext, reports: Report[]): LoaderPlan {
   };
 }
 
+/** Tells `ModsOptions.progress` as each feature of the groups below is reached: finding their sites is most of a run. */
+function featureProgress({ progress }: ModsOptions): () => void {
+  const total = [STANDALONE_FEATURES, FIXED_FEATURES, MENU_FEATURES]
+    .flatMap((groups) => Object.values<readonly LoaderFeature[]>(groups))
+    .reduce((sum, group) => sum + group.length, 0);
+  let reached = 0;
+  return () => progress?.(++reached / (total + 1));
+}
+
 /** A group of `STANDALONE_FEATURES`: in every loader when on, else with the START menu entry. */
 function addStandalone(plan: LoaderPlan, group: keyof typeof STANDALONE_FEATURES) {
   for (const feature of STANDALONE_FEATURES[group]) {
+    plan.reached();
     const part = addFeature(plan, feature, plan.isOn(feature) ? plan.objects : plan.optional);
     if (part) plan.standaloneParts.set(feature, part);
   }
@@ -1200,6 +1228,7 @@ function addStandalone(plan: LoaderPlan, group: keyof typeof STANDALONE_FEATURES
 /** A group of `FIXED_FEATURES`. */
 function addFixed(plan: LoaderPlan, group: keyof typeof FIXED_FEATURES) {
   for (const feature of FIXED_FEATURES[group]) {
+    plan.reached();
     const part = addFeature(plan, feature, plan.objects);
     if (part) plan.fixedParts.set(feature, part);
   }
@@ -1209,6 +1238,7 @@ function addFixed(plan: LoaderPlan, group: keyof typeof FIXED_FEATURES) {
 function addMenuFeatures(plan: LoaderPlan, group: MenuGroup) {
   if (!plan.menus) return;
   for (const feature of MENU_FEATURES[group]) {
+    plan.reached();
     if (feature.replacedBy && plan.menuParts.has(feature.replacedBy)) continue;
     const part = addFeature(plan, feature, plan.optional, plan.menus);
     if (part) plan.menuParts.set(feature, part);
@@ -1402,7 +1432,9 @@ function loaderOptions(
     },
     data: bank ? data : { ...data, ...town },
     strings: makeBlobStrings(plan.context.options.localeBundle),
-    clock: plan.standaloneParts.has(frames60),
+    imports: [...plan.standaloneParts.values(), ...plan.menuParts.values()].flatMap(
+      (part) => part.imports ?? [],
+    ),
     ...(bank && { town: { lobbyTask: game.lobbyTask, tables: town } }),
   };
 }

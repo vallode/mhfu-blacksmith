@@ -14,6 +14,8 @@ import { RestoredSource, readUndo, writeUndo } from "../src/disc/undo.js";
 import { Edits } from "../src/edits.js";
 import { DATA_BIN_PATH, EBOOT_PATH, loadGame } from "../src/game/load.js";
 import { isFuComplete } from "../src/patches/fucomplete.js";
+import { runWhetstone } from "../src/run.js";
+import { applyWhetstoneSettings, defaultWhetstoneSettings } from "../src/settings.js";
 import { PLAIN_DATA_SITES, patchPlainData, plainDataReport } from "../src/patches/plain-data.js";
 import { writeEdits } from "../src/write.js";
 import { assemble, buildFixtureDisc, memorySource } from "./fixtures.js";
@@ -226,6 +228,62 @@ test("a disc with DATA.BIN plain reads back as its original, and makes the same 
   );
   assert.ok(assemble(viaRestore, once).equals(assemble(again.segments, original)));
   assert.ok(assemble(viaRestore, once).equals(once));
+});
+
+/** The fixture disc with an EBOOT that has the game's words at Faster loading's sites, so its patch goes in. */
+function patchableDisc(): Buffer {
+  const disc = buildFixtureDisc();
+  const { lba, size } = new Iso9660Reader(memorySource(disc)).stat(EBOOT_PATH);
+  const eboot = ebootFor("jp");
+  assert.ok(eboot.length <= size);
+  disc.fill(0, lba * SECTOR_SIZE, lba * SECTOR_SIZE + size);
+  eboot.copy(disc, lba * SECTOR_SIZE);
+  return disc;
+}
+
+test("a run leaves half its progress for DATA.BIN's cipher when there's that to do, and only then", async () => {
+  const run = async (disc: Buffer, fastLoads: boolean, dryRun = false) => {
+    const told: number[] = [];
+    const settings = applyWhetstoneSettings(defaultWhetstoneSettings(), {
+      "boot.fastLoads": fastLoads,
+    });
+    const { segments } = await runWhetstone(
+      memorySource(disc),
+      settings,
+      { dryRun },
+      () => {},
+      (done) => told.push(done),
+    );
+    assert.ok(
+      told.every((done, k) => done >= (told[k - 1] ?? 0)),
+      "never goes back",
+    );
+    return { segments, end: told.at(-1) };
+  };
+  const check = async (what: string, disc: Buffer, fastLoads: boolean, ciphers: boolean) => {
+    const { segments, end } = await run(disc, fastLoads);
+    assert.equal(
+      segments!.some((s) => s.kind === "transformed"),
+      ciphers,
+      what,
+    );
+    assert.equal(end, ciphers ? 0.5 : 1, what);
+    assert.equal((await run(disc, fastLoads, true)).end, 1, `${what}, a dry run`);
+    return assemble(segments!, disc);
+  };
+  const original = patchableDisc();
+  const plain = await check("an untouched disc", original, true, true);
+  const ciphered = await check("one made without Faster loading", original, false, false);
+  await check("an update", plain, true, false);
+  await check("an update of one made without it", ciphered, true, true);
+  await check("an update that puts the cipher back", plain, false, true);
+  await check("an update still without it", ciphered, false, false);
+
+  // Faster loading is on, but its patch doesn't go in this EBOOT.
+  const other = buildFixtureDisc();
+  await check("a disc it can't go in", other, true, false);
+  const stored = assemble((await writePlain(other)).segments, other);
+  await check("an update of one it no longer goes in", stored, true, true);
 });
 
 test("a disc stored plain, made again without Faster loading, gets its cipher back", async () => {

@@ -9,7 +9,14 @@ import vm from "node:vm";
 import { DASHBOARD_HTML } from "../src/dashboard.js";
 import { parseLine } from "../src/history.js";
 import { LOOK, SPRITES, themeTokens, utilityImage } from "../src/look.js";
-import { eventSender, sendHistory, startServer } from "../src/server.js";
+import {
+  eventSender,
+  sendHistory,
+  startServer,
+  WAITING_LOGS,
+  WAITING_SAMPLES,
+  WaitingEvents,
+} from "../src/server.js";
 
 test("the dashboard's script parses", () => {
   const script = /<script>([\s\S]*)<\/script>/.exec(DASHBOARD_HTML)?.[1];
@@ -62,6 +69,7 @@ function openPage() {
 
   type El = {
     id: string;
+    tagName: string;
     className: string;
     textContent: string;
     hidden: boolean;
@@ -77,6 +85,7 @@ function openPage() {
     style: Record<string, string>;
     children: El[];
     lastChild: { textContent: string };
+    readonly firstChild: El | null;
     classList: {
       add: (...c: string[]) => void;
       remove: (...c: string[]) => void;
@@ -87,6 +96,7 @@ function openPage() {
     addEventListener: (name: string, fn: (e: unknown) => void) => void;
     on: Map<string, (e: unknown) => void>;
     appendChild: (c: El) => El;
+    removeChild: (c: El) => void;
     querySelector: (s: string) => El | null;
     getBoundingClientRect: () => { left: number };
     focus: () => void;
@@ -95,10 +105,15 @@ function openPage() {
   };
 
   const byId = new Map<string, El>();
-  function makeEl(id = "", initialClass = "", initialHtml = ""): El {
+  function outerHtml(el: El): string {
+    const cls = el.className ? ` class="${el.className}"` : "";
+    return `<${el.tagName}${cls}>${el.innerHTML}</${el.tagName}>`;
+  }
+  function makeEl(id = "", initialClass = "", initialHtml = "", tag = "div"): El {
     const classes = new Set(initialClass.split(/\s+/).filter(Boolean));
     const el: El = {
       id,
+      tagName: tag,
       get className() {
         return [...classes].join(" ");
       },
@@ -139,6 +154,13 @@ function openPage() {
         el.children.push(c);
         return c;
       },
+      removeChild: (c) => {
+        const i = el.children.indexOf(c);
+        if (i >= 0) el.children.splice(i, 1);
+      },
+      get firstChild() {
+        return el.children[0] ?? null;
+      },
       querySelector: (sel) => {
         if (sel === ".hover") return null;
         const name = sel.replace(/^\./, "");
@@ -152,10 +174,12 @@ function openPage() {
       focus: () => {},
       _innerHTML: initialHtml,
       get innerHTML() {
+        if (el.children.length) return el.children.map(outerHtml).join("");
         return el._innerHTML;
       },
       set innerHTML(v: string) {
         el._innerHTML = v;
+        el.children = [];
         if (id === "charts" || v.includes('class="plot"')) {
           // Build the chart card sub-elements expected by CHARTS.forEach.
           const plot = makeEl("", "plot");
@@ -171,7 +195,7 @@ function openPage() {
 
   for (const m of DASHBOARD_HTML.matchAll(/<(\w+)[^>]*\bid="([^"]+)"([^>]*)>/g)) {
     const cls = /class="([^"]+)"/.exec(m[0])?.[1] ?? "";
-    makeEl(m[2]!, cls, `<span class="skel"></span>`);
+    makeEl(m[2]!, cls, `<span class="skel"></span>`, m[1]!);
   }
   byId.get("log-follow")!.checked = true;
 
@@ -179,17 +203,40 @@ function openPage() {
   let source!: { onerror?: () => void };
 
   const winListeners = new Map<string, () => void>();
+  let computedStyleCalls = 0;
+  let propertyCalls = 0;
+  const mediaListeners = new Map<string, Set<() => void>>();
+  const windowMock: Record<string, unknown> = {
+    matchMedia: (query: string) => {
+      let set = mediaListeners.get(query);
+      if (!set) mediaListeners.set(query, (set = new Set()));
+      return {
+        matches: false,
+        addEventListener: (_name: string, fn: () => void) => void set!.add(fn),
+      };
+    },
+  };
   const context: Record<string, unknown> = {
-    window: {},
+    window: windowMock,
     document: {
       documentElement: {},
       title: "",
       getElementById: (id: string) => byId.get(id) ?? makeEl(id),
-      createElement: () => makeEl(),
+      createElement: (tag: string) => makeEl("", "", "", tag),
+      createTextNode: (text: string) => ({ textContent: text }),
       querySelector: () => null,
       querySelectorAll: () => [],
     },
-    getComputedStyle: () => ({ getPropertyValue: () => "#ffffff" }),
+    getComputedStyle: () => {
+      computedStyleCalls++;
+      return {
+        getPropertyValue: () => {
+          propertyCalls++;
+          return "#ffffff";
+        },
+      };
+    },
+    fetch: () => Promise.resolve({ json: () => Promise.resolve([]) }),
     location: { hash: "#log" },
     addEventListener: (name: string, fn: () => void) => winListeners.set(name, fn),
     requestAnimationFrame: (fn: () => void) => fn(),
@@ -207,7 +254,21 @@ function openPage() {
     },
   };
   vm.runInNewContext(script, context);
-  return { byId, listeners, winListeners, context, source };
+  const showTab = (name: string) => {
+    (context.location as { hash: string }).hash = `#${name}`;
+    winListeners.get("hashchange")!();
+  };
+  return {
+    byId,
+    listeners,
+    winListeners,
+    context,
+    source,
+    showTab,
+    mediaListeners,
+    computedStyleCalls: () => computedStyleCalls,
+    propertyCalls: () => propertyCalls,
+  };
 }
 
 test("connecting skeletons fill every dynamic slot before data arrives and clear on hello", () => {
@@ -232,13 +293,12 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
     );
   }
 
-  const { byId, listeners, winListeners, context, source } = openPage();
+  const { byId, listeners, source, showTab } = openPage();
 
   // Connecting on #log preserves the log skeleton rather than "Nothing logged yet."
   assert.match(byId.get("log")!.innerHTML, /class="skel"/);
   // Switching to #overview while still connecting draws skeleton charts and legends.
-  (context.location as { hash: string }).hash = "#overview";
-  winListeners.get("hashchange")!();
+  showTab("overview");
   const charts = byId.get("charts")!;
   assert.equal(charts.children.length, 6);
   for (const card of charts.children) {
@@ -354,17 +414,7 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
   assert.match(byId.get("peak")!.textContent, /Most at once:/);
   assert.equal(byId.get("tab-hunters-n")!.textContent, "3");
   assert.equal(byId.get("t-training")!.textContent, "3");
-  const places = byId.get("places")!.innerHTML;
-  for (const name of ["Gathering Hall 1", "Training School 1", "Training School 24", "MHP2A024"])
-    assert.ok(places.includes(`<td>${name}</td>`), name);
-  // The hunter's name only where the nickname isn't it.
-  const names = byId.get("clients")!.innerHTML;
-  assert.match(names, /PPSSPP <span class="as"[^>]*>\(&lt;Ellis&gt;\)<\/span>/);
-  assert.equal(names.match(/class="as"/g)?.length, 1);
   assert.equal(byId.get("release")!.textContent, "release abc1234");
-  assert.doesNotMatch(byId.get("clients")!.innerHTML, /class="skel"/);
-  assert.doesNotMatch(byId.get("places")!.innerHTML, /class="skel"/);
-  assert.doesNotMatch(byId.get("log")!.innerHTML, /class="skel"/);
   for (const card of charts.children) {
     assert.equal(card.querySelector(".plot")!.classList.has("loading"), false);
     assert.doesNotMatch(card.querySelector(".svg")!.innerHTML, /class="skel-anim"/);
@@ -378,8 +428,6 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
   assert.deepEqual(bars, [0, 0, 1, 0, 0, 0]);
   assert.match(charts.children[2]!.querySelector(".legend")!.innerHTML, /In <b>1<\/b>/);
 
-  assert.match(byId.get("log")!.innerHTML, /booted/);
-
   // The loop delay has its worst and its average, and the line past which players may notice.
   const lag = charts.children[5]!;
   assert.match(
@@ -387,10 +435,9 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
     /Worst <b>3\.0 ms<\/b>.*99% <b>1\.2 ms<\/b>.*Average <b>0\.4 ms<\/b>/,
   );
   assert.match(lag.querySelector(".svg")!.innerHTML, /class="guide"[\s\S]*Players may notice/);
+  const figuresTable = () => byId.get("figures")!.innerHTML;
   const row = (name: string) =>
-    new RegExp(`<td>${name}</td>(.*?)</tr>`)
-      .exec(byId.get("figures")!.innerHTML)![1]!
-      .replace(/<[^>]+>/g, "|");
+    new RegExp(`<td>${name}</td>(.*?)</tr>`).exec(figuresTable())![1]!.replace(/<[^>]+>/g, "|");
   assert.equal(row("Delay, worst"), "|3.0 ms|max 3.0 ms||");
   assert.equal(row("Delay, 99%"), "|1.2 ms|avg 1.2 ms||");
   assert.equal(row("Delay, average"), "|0.4 ms|avg 0.4 ms||");
@@ -399,12 +446,25 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
   // The sample with no ping counts for nothing in the mean.
   assert.equal(row("Average ping"), "|120 ms|avg 90 ms||");
   // One server alone: no columns to tell apart, nor servers to pick from.
-  assert.doesNotMatch(byId.get("figures")!.innerHTML, /<thead>/);
-  assert.doesNotMatch(byId.get("clients")!.innerHTML, /<th>Server/);
+  assert.doesNotMatch(figuresTable(), /<thead>/);
   // Three worsts half a minute apart but one 99% and one average, each a point by itself: the older samples' are gaps, not 0.
   assert.equal(lag.querySelector(".svg")!.innerHTML.match(/class="dot"/g)?.length, 5);
 
-  // Everyone gone: no ping now, though the 10 minutes still have some.
+  // The Hunters tab was hidden: it draws from the current state when switched to.
+  showTab("hunters");
+  const places = byId.get("places")!.innerHTML;
+  for (const name of ["Gathering Hall 1", "Training School 1", "Training School 24", "MHP2A024"])
+    assert.ok(places.includes(`<td>${name}</td>`), name);
+  // The hunter's name only where the nickname isn't it.
+  const names = byId.get("clients")!.innerHTML;
+  assert.match(names, /PPSSPP <span class="as"[^>]*>\(&lt;Ellis&gt;\)<\/span>/);
+  assert.equal(names.match(/class="as"/g)?.length, 1);
+  assert.doesNotMatch(names, /class="skel"/);
+  assert.doesNotMatch(places, /class="skel"/);
+  assert.doesNotMatch(names, /<th>Server/);
+
+  // Everyone gone, while Overview is in sight: no ping now, though the 10 minutes still have some.
+  showTab("overview");
   listeners.get("sample")!({
     data: JSON.stringify({
       sample: { ...sample, at: now + 1000, hunters: 0, ping: undefined },
@@ -412,6 +472,11 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
     }),
   });
   assert.equal(row("Average ping"), "|\u2013|avg 90 ms||");
+
+  // The hidden Log tab draws its lines when switched to.
+  showTab("log");
+  assert.doesNotMatch(byId.get("log")!.innerHTML, /class="skel"/);
+  assert.match(byId.get("log")!.innerHTML, /booted/);
 
   // Reconnecting after data arrived keeps live charts instead of reverting to skeletons.
   source.onerror!();
@@ -422,7 +487,7 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
 });
 
 test("a hunter's row keeps to what's wrong, and its button opens the rest", () => {
-  const { byId, listeners } = openPage();
+  const { byId, listeners, showTab } = openPage();
   const now = Date.now();
   const player = { conns: 3, logins: 1, heardAt: now, since: now, bytesIn: 9, bytesOut: 9 };
   const live = {
@@ -451,6 +516,7 @@ test("a hunter's row keeps to what's wrong, and its button opens the rest", () =
     ...{ release: "abc1234", startedAt: now, everyMs: 1000, live },
     ...{ recent: [], minutes: [], hours: [], log: [] },
   });
+  showTab("hunters");
   const el = byId.get("clients")!;
   assert.match(el.innerHTML, /^<table class="fixed"><colgroup>/);
   assert.equal(el.innerHTML.match(/class="flag /g)?.length, 1);
@@ -504,8 +570,8 @@ test("a hunter's row keeps to what's wrong, and its button opens the rest", () =
 });
 
 test("linked servers: a column and a line each, all of them together, and what can't be known as a dash", () => {
-  const { byId, listeners, context } = openPage();
-  (context.location as { hash: string }).hash = "#overview";
+  const { byId, listeners, context, showTab } = openPage();
+  showTab("overview");
   const now = Math.floor(Date.now() / 60_000) * 60_000 + 30_000;
   const base = {
     ...{ at: now, hunters: 5, village: 2, halls: 3, msgsIn: 1, pdpIn: 1, refused: 0 },
@@ -593,6 +659,7 @@ test("linked servers: a column and a line each, all of them together, and what c
   assert.equal(byId.get("tab-log-n")!.textContent, "");
 
   // Each hunter's server. One whose server says nothing has no figures and no flag for it.
+  showTab("hunters");
   const clients = byId.get("clients")!.innerHTML.split("<tr ").slice(1);
   assert.match(clients[0]!, /title="Germany"/);
   assert.doesNotMatch(clients[0]!, /Quiet/);
@@ -601,6 +668,7 @@ test("linked servers: a column and a line each, all of them together, and what c
   assert.match(clients[2]!, /<td class="n as">–/);
   assert.doesNotMatch(clients[2]!, /Quiet/);
   assert.equal(byId.get("clients-count")!.textContent, "EU 1, SG 1, US 1");
+  showTab("overview");
 
   // The charts: everyone and each server's; one server's alone once it's picked.
   const legend = (k: number) =>
@@ -627,6 +695,229 @@ test("linked servers: a column and a line each, all of them together, and what c
   assert.match(table(), /no link</);
   assert.match(byId.get("peak")!.textContent, /^Without SG: no link\./);
   assert.match((context.document as { title: string }).title, /^No link/);
+});
+
+test("hidden tabs are skipped on updates and drawn from current state when switched to", () => {
+  const { byId, listeners, showTab } = openPage();
+  showTab("overview");
+  const now = Date.now();
+  const sample = (at: number, hunters: number) => ({
+    at,
+    hunters,
+    village: 1,
+    halls: 1,
+    connections: 2,
+    msgsIn: 10,
+    bytesIn: 100,
+    bytesOut: 200,
+    pdpIn: 2,
+    refused: 0,
+    cpu: 0.1,
+    rss: 1e7,
+    lag: 1,
+    lagMean: 0.5,
+    lagP99: 1,
+    ping: 100,
+    errors: 0,
+    logins: 1,
+    logouts: 0,
+  });
+  const player = (name: string, at: number) => ({
+    name,
+    conns: 1,
+    logins: 1,
+    loginsHour: 1,
+    heardAt: at,
+    bytesIn: 1,
+    bytesOut: 1,
+  });
+  const live = (at: number, name: string) => ({
+    at,
+    users: 1,
+    halls: ["ULUS10391/MHP2Q000"],
+    groups: [{ name: "ULUS10391/MHP2Q000", members: 1 }],
+    clients: { "0200000000aa": player(name, at) },
+  });
+  const send = (event: string, data: unknown) =>
+    listeners.get(event)!({ data: JSON.stringify(data) });
+  send("history", { recent: [sample(now - 5000, 2)] });
+  send("history", { log: [{ at: now, level: "info", text: "booted" }] });
+  send("hello", {
+    release: "abc1234",
+    startedAt: now - 10_000,
+    everyMs: 1000,
+    recent: [],
+    minutes: [],
+    hours: [],
+    live: live(now, "Aly"),
+    log: [],
+  });
+  assert.equal(byId.get("hunters")!.textContent, "2");
+  assert.match(byId.get("figures")!.innerHTML, /<table class="figures">/);
+  assert.match(byId.get("charts")!.children[0]!.querySelector(".svg")!.innerHTML, /<svg/);
+  assert.match(byId.get("clients")!.innerHTML, /class="skel"/);
+  assert.match(byId.get("places")!.innerHTML, /class="skel"/);
+  assert.match(byId.get("log")!.innerHTML, /class="skel"/);
+  // A sample while Overview is in sight leaves the hidden tabs alone.
+  send("sample", { sample: sample(now + 1000, 5), live: live(now + 1000, "Bo") });
+  assert.equal(byId.get("hunters")!.textContent, "5");
+  assert.match(byId.get("clients")!.innerHTML, /class="skel"/);
+  assert.match(byId.get("log")!.innerHTML, /class="skel"/);
+
+  // Switching to Hunters draws the current sample, not the one when it was hidden.
+  showTab("hunters");
+  assert.doesNotMatch(byId.get("clients")!.innerHTML, /class="skel"/);
+  assert.match(byId.get("clients")!.innerHTML, /Bo<div class="id">/);
+  assert.match(byId.get("places")!.innerHTML, /Gathering Hall 1/);
+  const figuresBefore = byId.get("figures")!.innerHTML;
+  // A sample while Hunters is in sight leaves the hidden Overview alone.
+  send("sample", { sample: sample(now + 2000, 7), live: live(now + 2000, "Cid") });
+  assert.match(byId.get("clients")!.innerHTML, /Cid<div class="id">/);
+  assert.equal(byId.get("figures")!.innerHTML, figuresBefore);
+  assert.equal(byId.get("hunters")!.textContent, "5");
+
+  // Switching back draws Overview from the newest state.
+  showTab("overview");
+  assert.equal(byId.get("hunters")!.textContent, "7");
+  assert.notEqual(byId.get("figures")!.innerHTML, figuresBefore);
+
+  // A log line that arrived while Log was hidden is there when it's shown.
+  send("log", { at: now + 3000, level: "warn", text: "while hidden" });
+  showTab("log");
+  assert.match(byId.get("log")!.innerHTML, /booted/);
+  assert.match(byId.get("log")!.innerHTML, /while hidden/);
+  assert.equal(byId.get("log")!.children.length, 2);
+});
+
+test("log lines append incrementally, prune at the cap, and rebuild on filter or reset", async () => {
+  const { byId, listeners, context } = openPage();
+  const now = Date.now();
+  const send = (event: string, data: unknown) =>
+    listeners.get(event)!({ data: JSON.stringify(data) });
+  const line = (i: number, text: string, level = "info") => ({
+    at: now + i * 1000,
+    level,
+    text,
+  });
+  send("history", { log: [line(0, "first"), line(1, "second")] });
+  send("hello", {
+    release: "abc1234",
+    startedAt: now,
+    everyMs: 1000,
+    recent: [],
+    minutes: [],
+    hours: [],
+    live: null,
+    log: [],
+  });
+  const logEl = byId.get("log")!;
+  assert.equal(logEl.children.length, 2);
+  const first = logEl.children[0]!;
+  assert.equal(first.className, "info");
+
+  // Incremental appends keep the nodes already there and escape the text.
+  send("log", line(2, "third <b>&"));
+  assert.equal(logEl.children.length, 3);
+  assert.equal(logEl.children[0], first);
+  assert.match(logEl.children[2]!.innerHTML, /<time>.*<\/time>third &lt;b&gt;&amp;/);
+  send("log", line(3, "fourth", "warn"));
+  assert.equal(logEl.children.length, 4);
+  assert.equal(logEl.children[3]!.className, "warn");
+
+  // Past the display cap the oldest nodes are pruned from the top.
+  for (let i = 0; i < 2005; i++) send("log", line(10 + i, `bulk ${i}`));
+  assert.equal(logEl.children.length, 2000);
+  assert.match(logEl.children[1999]!.innerHTML, /bulk 2004$/);
+  assert.match(logEl.children[0]!.innerHTML, /bulk 5$/);
+
+  // Filtering replaces the view wholesale, then matching new lines append to it.
+  const logQ = byId.get("log-q")!;
+  const logBad = byId.get("log-bad")!;
+  logQ.value = "needle";
+  logBad.checked = true;
+  let asked = "";
+  (context as { fetch: unknown }).fetch = (url: string) => {
+    asked = url;
+    return Promise.resolve({
+      json: () =>
+        Promise.resolve([line(9000, "found needle", "warn"), line(9001, "also needle", "error")]),
+    });
+  };
+  logBad.on.get("change")!({});
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.match(asked, /q=needle/);
+  assert.equal(logEl.children.length, 2);
+  assert.notEqual(logEl.children[0], first);
+  assert.match(logEl.innerHTML, /found needle/);
+  send("log", line(9002, "needle again", "warn"));
+  assert.equal(logEl.children.length, 3);
+  assert.match(logEl.children[2]!.innerHTML, /needle again/);
+  send("log", line(9003, "needle info", "info"));
+  assert.equal(logEl.children.length, 3);
+
+  // Clearing the filter rebuilds from the whole log again.
+  logQ.value = "";
+  logBad.checked = false;
+  logBad.on.get("change")!({});
+  assert.equal(logEl.children.length, 2000);
+  assert.match(logEl.children[1999]!.innerHTML, /needle info/);
+});
+
+test("chart colors are cached once and refreshed only when the color scheme changes", () => {
+  const { byId, listeners, showTab, propertyCalls, mediaListeners } = openPage();
+  showTab("overview");
+  const now = Date.now();
+  const sample = (at: number, hunters: number) => ({
+    at,
+    hunters,
+    village: 1,
+    halls: 0,
+    connections: 1,
+    msgsIn: 1,
+    bytesIn: 100,
+    bytesOut: 200,
+    pdpIn: 1,
+    refused: 0,
+    cpu: 0.1,
+    rss: 1e7,
+    lag: 1,
+    lagMean: 0.5,
+    lagP99: 1,
+    ping: 100,
+    errors: 0,
+    logins: 1,
+    logouts: 0,
+  });
+  const live = (at: number) => ({ at, users: 0, halls: [], groups: [], clients: {} });
+  const send = (event: string, data: unknown) =>
+    listeners.get(event)!({ data: JSON.stringify(data) });
+  send("history", { recent: [sample(now, 1)] });
+  send("hello", {
+    release: "abc1234",
+    startedAt: now,
+    everyMs: 1000,
+    recent: [],
+    minutes: [],
+    hours: [],
+    live: live(now),
+    log: [],
+  });
+  const firstSvg = byId.get("charts")!.children[0]!.querySelector(".svg")!.innerHTML;
+  const afterFirst = propertyCalls();
+  assert.ok(afterFirst > 1);
+  for (let i = 1; i <= 5; i++)
+    send("sample", { sample: sample(now + i * 1000, i + 1), live: live(now + i * 1000) });
+  assert.equal(propertyCalls(), afterFirst);
+  assert.notEqual(byId.get("charts")!.children[0]!.querySelector(".svg")!.innerHTML, firstSvg);
+
+  // A color-scheme change clears the cache and redraws; the next frames reuse it again.
+  const scheme = mediaListeners.get("(prefers-color-scheme: dark)");
+  assert.ok(scheme && scheme.size > 0);
+  for (const fn of scheme!) fn();
+  const afterRefresh = propertyCalls();
+  assert.ok(afterRefresh > afterFirst);
+  send("sample", { sample: sample(now + 6000, 7), live: live(now + 6000) });
+  assert.equal(propertyCalls(), afterRefresh);
 });
 
 test("charts group by the local day across a clock change, and lines end on a whole unit", () => {
@@ -959,4 +1250,60 @@ test("closing the server saves the minute under way", async () => {
   const last = parseLine(lines[lines.length - 1]!)!;
   assert.equal(last.at, Math.floor(Date.now() / 60_000) * 60_000);
   assert.equal(last.hunters, 0);
+});
+
+test("WaitingEvents bounds samples, peer updates, and logs while keeping recent samples intact", () => {
+  const waiting = new WaitingEvents();
+  for (let i = 0; i < WAITING_SAMPLES + 5; i++) waiting.push("sample", `s${i}`);
+  for (let i = 0; i < WAITING_SAMPLES + 3; i++) waiting.push("other", `o1-${i}`, 1);
+  waiting.push("other", "o2-0", 2);
+  for (let i = 0; i < WAITING_LOGS + 25; i++) waiting.push("log", `l${i}`);
+  const out: string[] = [];
+  assert.equal(
+    waiting.drain((frame) => {
+      out.push(frame);
+      return true;
+    }),
+    true,
+  );
+  assert.equal(out.length, WAITING_LOGS + WAITING_SAMPLES + WAITING_SAMPLES + 1);
+  assert.equal(out[0], "l25");
+  assert.equal(out[WAITING_LOGS - 1], `l${WAITING_LOGS + 24}`);
+  assert.equal(out[WAITING_LOGS], "s5");
+  assert.equal(out[WAITING_LOGS + WAITING_SAMPLES - 1], `s${WAITING_SAMPLES + 4}`);
+  assert.equal(out[WAITING_LOGS + WAITING_SAMPLES], "o1-3");
+  assert.equal(out.at(-2), `o1-${WAITING_SAMPLES + 2}`);
+  assert.equal(out.at(-1), "o2-0");
+
+  // Stops draining immediately once the sender returns false.
+  let seen = 0;
+  assert.equal(
+    waiting.drain(() => {
+      seen++;
+      return seen < 2;
+    }),
+    false,
+  );
+  assert.equal(seen, 2);
+});
+
+test("multiple /events viewers all receive live broadcasts", async () => {
+  const server = await startServer({
+    host: "127.0.0.1",
+    ctlPort: 0,
+    poPort: 0,
+    statsHost: "127.0.0.1",
+    statsPort: 0,
+    flushMs: 0,
+    sampleMs: 25,
+  });
+  try {
+    const [a, b] = await Promise.all([opening(server.statsPort, 1), opening(server.statsPort, 1)]);
+    assert.equal(a.rest[0]!.event, "hello");
+    assert.equal(b.rest[0]!.event, "hello");
+    assert.equal(a.rest[1]!.event, "sample");
+    assert.equal(b.rest[1]!.event, "sample");
+  } finally {
+    await server.close();
+  }
 });

@@ -11,8 +11,9 @@
 import { track, watchErrors, type Props } from "./analytics/client.js";
 import type { DiscOutcome } from "./analytics/events.js";
 import { formatOption, type OptionDef } from "whetstone/src/options.js";
-import { LOCALE_INFO, LOCALES, isLocale } from "whetstone/src/locale.js";
-import { RELEASES } from "whetstone/src/releases.js";
+import { offeredLanguages } from "./languages.js";
+import { LOCALE_INFO, isLocale } from "whetstone/src/locale.js";
+import { RELEASE_META } from "whetstone/src/release-meta.js";
 import {
   WHETSTONE_OPTIONS,
   SettingsError,
@@ -50,10 +51,14 @@ import {
 } from "./steps.js";
 
 const STORE = "whetstone.web.v1";
-const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const $ = <T extends HTMLElement = HTMLElement>(id: string): T => {
+  const node = document.getElementById(id);
+  if (!node) throw new Error(`The page is missing #${id}`);
+  return node as T;
+};
 
 const STEPS: Step[] = [
-  { id: "game", title: "Your game", icon: "binoculars" },
+  { id: "game", title: "Your game", icon: "umd" },
   ...(SHOW_OPTIONS
     ? [
         { id: "start", title: "Preset", icon: "star", tint: "var(--color-gem-yellow)" },
@@ -91,6 +96,7 @@ const urls: string[] = [];
 let worker: Worker | null = null;
 let pending: ((response: Response) => void) | null = null;
 let onLog: (line: string) => void = () => {};
+let onProgress: (done: number) => void = () => {};
 
 function failPending(message: string): void {
   const resolve = pending;
@@ -107,6 +113,7 @@ function getWorker(): Worker {
     worker = new Worker("worker.js");
     worker.onmessage = (event: MessageEvent<Response>) => {
       if (event.data.type === "log") return onLog(event.data.line);
+      if (event.data.type === "progress") return onProgress(event.data.done);
       const resolve = pending;
       pending = null;
       resolve?.(event.data);
@@ -196,6 +203,8 @@ function save(): void {
   }
 }
 
+const languages = offeredLanguages(LANGUAGE_COVERAGE);
+
 /** The settings the player had last time, or on a first visit the first preset's. */
 function restore(): void {
   settings = presetSettings(PRESETS[0]!);
@@ -206,7 +215,7 @@ function restore(): void {
         settings?: Record<string, unknown>;
       };
       const lang = stored.settings?.["mods.language"];
-      if (isLocale(lang)) {
+      if (isLocale(lang) && languages.some((l) => l.code === lang)) {
         settings = applyWhetstoneSettings(settings, { "mods.language": lang });
       }
     } catch {
@@ -417,34 +426,37 @@ function buildPresets(): void {
 
 /** Brings the page in line with `settings`, the files and the current step. */
 function render(): void {
-  for (const option of PAGE_OPTIONS) {
-    const wrap = document.querySelector<HTMLElement>(`[data-key="${option.key}"]`)!;
-    const value = settings[option.key];
-    const active = isWhetstoneActive(settings, option);
-    if (option.type.kind === "boolean") {
-      $<HTMLInputElement>(`opt-${option.key}`).checked = value as boolean;
-    } else if (option.type.kind === "number") {
-      $<HTMLInputElement>(`opt-${option.key}`).value = String(value);
-      wrap.querySelector("output")!.textContent = formatOption(option, value);
-      const [less, more] = wrap.querySelectorAll<HTMLButtonElement>(".arrow");
-      less!.disabled = !active || (value as number) <= option.type.min;
-      more!.disabled = !active || (value as number) >= option.type.max;
-    } else {
-      for (const radio of wrap.querySelectorAll<HTMLInputElement>("input[type=radio]")) {
-        radio.checked = radio.value === value;
+  let preset: Preset | undefined;
+  if (SHOW_OPTIONS) {
+    for (const option of PAGE_OPTIONS) {
+      const wrap = document.querySelector<HTMLElement>(`[data-key="${option.key}"]`)!;
+      const value = settings[option.key];
+      const active = isWhetstoneActive(settings, option);
+      if (option.type.kind === "boolean") {
+        $<HTMLInputElement>(`opt-${option.key}`).checked = value as boolean;
+      } else if (option.type.kind === "number") {
+        $<HTMLInputElement>(`opt-${option.key}`).value = String(value);
+        wrap.querySelector("output")!.textContent = formatOption(option, value);
+        const [less, more] = wrap.querySelectorAll<HTMLButtonElement>(".arrow");
+        less!.disabled = !active || (value as number) <= option.type.min;
+        more!.disabled = !active || (value as number) >= option.type.max;
+      } else {
+        for (const radio of wrap.querySelectorAll<HTMLInputElement>("input[type=radio]")) {
+          radio.checked = radio.value === value;
+        }
       }
+      wrap.classList.toggle("off", !active);
+      for (const input of wrap.querySelectorAll("input")) input.disabled = !active;
     }
-    wrap.classList.toggle("off", !active);
-    for (const input of wrap.querySelectorAll("input")) input.disabled = !active;
-  }
 
-  const preset = PRESETS.find(matchesPreset);
-  for (const radio of document.querySelectorAll<HTMLInputElement>("input[name=preset]")) {
-    radio.checked = radio.value === preset?.name;
+    preset = PRESETS.find(matchesPreset);
+    for (const radio of document.querySelectorAll<HTMLInputElement>("input[name=preset]")) {
+      radio.checked = radio.value === preset?.name;
+    }
+    $("preset-note").textContent = preset
+      ? "A preset replaces every option. You can change anything in the next steps."
+      : "Your settings don't match a preset. Picking one replaces every option.";
   }
-  $("preset-note").textContent = preset
-    ? "A preset replaces every option. You can change anything in the next steps."
-    : "Your settings don't match a preset. Picking one replaces every option.";
 
   $<HTMLSelectElement>("language").value = settings["mods.language"];
   $<HTMLTextAreaElement>("share").value = encodeWhetstoneSettings(settings);
@@ -535,7 +547,7 @@ function renderSummary(preset: Preset | undefined): void {
 
   group(byId("game"), [
     {
-      text: iso ? `${iso.name}${disc?.discId ? ` · ${discName(disc)}` : ""}` : "No disc image yet",
+      text: iso ? `${iso.name}${disc ? ` · ${discName(disc)}` : ""}` : "No game chosen yet",
       off: !iso,
     },
     { text: `Language: ${LOCALE_INFO[settings["mods.language"]].nativeName}` },
@@ -545,7 +557,7 @@ function renderSummary(preset: Preset | undefined): void {
     const all = el(
       "dd",
       {},
-      "Every mod is on. Camera, HUD and accessibility are switched in game.",
+      "Every mod is on. You can change the camera, HUD and accessibility settings while you play.",
     );
     $("summary").append(el("div", { class: "summary-group" }, all));
     return;
@@ -572,12 +584,12 @@ function renderSummary(preset: Preset | undefined): void {
 /** Why the player can't leave a step yet, or null if they can. */
 function blocker(step: string): string | null {
   if (step === "game") {
-    if (!iso) return "Choose your disc image first.";
-    if (checking) return "Still checking your disc…";
+    if (!iso) return "Choose your game first.";
+    if (checking) return "Still checking your game…";
     if (checkError) return checkError;
-    if (!disc) return "Choose your disc image again: it wasn't checked.";
-    if (!discUsable(disc, WHETSTONE_VERSION, RELEASES)) {
-      return checkedMessage(disc, WHETSTONE_VERSION, RELEASES).text;
+    if (!disc) return "Something went wrong. Choose your game again.";
+    if (!discUsable(disc, WHETSTONE_VERSION, RELEASE_META)) {
+      return checkedMessage(disc, WHETSTONE_VERSION, RELEASE_META).text;
     }
   }
   return null;
@@ -667,26 +679,29 @@ function discFacts(): Props {
 function setFile(file: File | null): void {
   iso = file;
   $("iso-drop").classList.toggle("chosen", file !== null);
-  $("iso-name").textContent = file
-    ? `${file.name} (${megabytes(file)})`
-    : "Choose your disc image (.iso)";
+  $("iso-name").textContent = file ? file.name : "Choose your game";
+  $("iso-empty").hidden = file !== null;
   void checkFiles();
 }
 
 /**
  * Shows how the disc's check went on its picker: a spinner while it runs, a
- * green tick once it passes, a red cross if it fails. A failure's reason is
+ * green tick and Whetstone's cover art once it passes, a red cross if it fails. A failure's reason is
  * spelled out under the picker; a pass's sentence is only read out to screen
- * readers, as the tick says it all.
+ * readers, as the tick says it all, unless it's a `notice` about the save.
  */
-function checked(text: string, state?: "ok" | "err" | "busy"): void {
+function checked(text: string, state?: "ok" | "err" | "busy", notice = false): void {
+  $("iso-drop").dataset.state = state ?? "";
+  const size = iso ? megabytes(iso) : "";
+  $("iso-hint").textContent = state === "ok" && disc ? `${discName(disc)} · ${size}` : size;
   const mark = $("iso-mark");
   mark.className = `drop-mark${state ? ` ${state}` : ""}`;
   mark.textContent = state === "ok" ? "✓" : state === "err" ? "✗" : "";
   mark.title = state === "busy" ? "" : text;
   const status = $("check-status");
   say(status, text, state === "busy" ? undefined : state);
-  status.classList.toggle("visually-hidden", state === "ok" || state === "busy");
+  status.classList.toggle("notice", notice);
+  status.classList.toggle("visually-hidden", state !== "err" && !notice);
 }
 
 let checkToken = 0;
@@ -699,9 +714,10 @@ async function checkFiles(): Promise<void> {
     checked("");
     return;
   }
+  disc = null;
   checking = true;
   checkError = null;
-  checked("Checking your disc…", "busy");
+  checked("Checking your game…", "busy");
   const sizeMb = Math.round(iso.size / 1024 / 1024);
   const started = performance.now();
   const r = await ask({ type: "check", iso });
@@ -712,21 +728,22 @@ async function checkFiles(): Promise<void> {
   if (r.type === "error") {
     disc = null;
     checkError = r.message;
-    track("disc_error", { error: r.message, ms, sizeMb });
+    track("disc_error", { error: r.detail ?? r.message, ms, sizeMb });
     checked(r.message, "err");
     return render();
   }
   if (r.type !== "checked") return;
   disc = r;
-  const outcome: DiscOutcome = discOutcome(r, WHETSTONE_VERSION, RELEASES);
+  const outcome: DiscOutcome = discOutcome(r, WHETSTONE_VERSION, RELEASE_META);
   track("disc", {
     ...discFacts(),
     detail: outcome,
-    ok: discUsable(r, WHETSTONE_VERSION, RELEASES),
+    ...(r.undoProblem && { error: r.undoProblem.reason }),
+    ok: discUsable(r, WHETSTONE_VERSION, RELEASE_META),
     ms,
   });
-  const { text, tone } = checkedMessage(r, WHETSTONE_VERSION, RELEASES);
-  checked(text, tone);
+  const { text, tone, notice } = checkedMessage(r, WHETSTONE_VERSION, RELEASE_META);
+  checked(text, tone, notice);
   render();
 }
 
@@ -734,6 +751,9 @@ async function checkFiles(): Promise<void> {
 function droppable(): void {
   const drop = $("iso-drop");
   const input = $<HTMLInputElement>("iso");
+  // Picking the same file again, say one copied afresh, fires no change unless
+  // the last pick is cleared first. Cancelling then keeps the game chosen.
+  input.addEventListener("click", () => (input.value = ""));
   input.addEventListener("change", () => setFile(input.files?.[0] ?? null));
   drop.addEventListener("dragover", (event) => {
     event.preventDefault();
@@ -791,10 +811,18 @@ function showPlayOnline(): void {
     .catch(() => {});
 }
 
+/** Fills the run's bar to `done`, 0 to 1. */
+function showProgress(done: number): void {
+  const percent = Math.floor(done * 100);
+  $("run-bar").setAttribute("aria-valuenow", String(percent));
+  $("run-bar-fill").style.width = `${percent}%`;
+  $("run-percent").textContent = `${percent}%`;
+}
+
 async function run(): Promise<void> {
   if (busy) return;
   const reason = blocker("game");
-  if (reason || !iso) return say($("nav-status"), reason ?? "Choose your disc image first.", "err");
+  if (reason || !iso) return say($("nav-status"), reason ?? "Choose your game first.", "err");
   const file = iso;
   ranWith = { settings: encodeWhetstoneSettings(settings), iso: file };
   busy = true;
@@ -807,7 +835,10 @@ async function run(): Promise<void> {
   $<HTMLDetailsElement>("log-wrap").open = false;
   $("report-wrap").hidden = true;
   go("run");
-  say($("run-status"), "Patching… this takes a moment.", "busy");
+  say($("run-status"), "Patching your game… this takes a moment.", "busy");
+  showProgress(0);
+  $("run-progress").hidden = false;
+  onProgress = showProgress;
   onLog = (line) => {
     const log = $("log");
     log.textContent += `${line}\n`;
@@ -818,9 +849,10 @@ async function run(): Promise<void> {
   const ms = () => Math.round(performance.now() - started);
   track("run_start", facts);
   try {
-    const r = await ask({ type: "run", iso: file, settings, options: testing });
-    if (r.type === "error") throw new Error(r.message);
-    if (r.type !== "done") throw new Error("The run stopped without finishing.");
+    const r = await ask({ type: "run", iso: file, settings, options: testing, progress: true });
+    if (r.type === "error") throw new Error(r.message, { cause: r.detail });
+    if (r.type !== "done")
+      throw new Error("Patching stopped before it finished. Please try again.");
     $("report").textContent = r.report;
     $("report-wrap").hidden = false;
     const links: HTMLElement[] = [];
@@ -829,7 +861,7 @@ async function run(): Promise<void> {
         "data" in s ? s.data : "blob" in s ? s.blob : file.slice(s.start, s.end),
       );
       const blob = new Blob(parts as BlobPart[], { type: "application/octet-stream" });
-      const link = download(outputName(file), blob, "Download patched ISO");
+      const link = download(outputName(file), blob, "Download your game");
       link.prepend(icon({ icon: "max" }));
       link.addEventListener("click", () => track("download", { ...facts, detail: "iso" }));
       links.push(link);
@@ -843,15 +875,26 @@ async function run(): Promise<void> {
     logLink.addEventListener("click", () => track("download", { ...facts, detail: "log" }));
     links.push(logLink);
     $("downloads").replaceChildren(...links);
-    say($("run-status"), "Done! Download your ISO and good hunting.", "ok");
+    say($("run-status"), "Done! Download your game, and good hunting.", "ok");
     track("run_done", { ...facts, ms: ms(), ok: r.segments !== null });
     if (r.segments) showPlayOnline();
   } catch (error) {
-    track("run_error", { ...facts, ms: ms(), error: (error as Error).message });
-    $("log").textContent += `\nError: ${(error as Error).message}\n`;
+    const { message, cause } = error as Error;
+    // Only a file that couldn't be read has a cause.
+    const unread = typeof cause === "string";
+    const reason = unread ? cause : message;
+    track("run_error", { ...facts, ms: ms(), error: reason });
+    $("log").textContent += `\nError: ${reason}\n`;
     $<HTMLDetailsElement>("log-wrap").open = true;
-    say($("run-status"), (error as Error).message, "err");
+    say($("run-status"), message, "err");
+    // The game step's tick no longer holds.
+    if (unread && iso === file) {
+      disc = null;
+      checkError = message;
+      checked(message, "err");
+    }
   } finally {
+    $("run-progress").hidden = true;
     busy = false;
     $<HTMLButtonElement>("run").disabled = false;
     renderSteps();
@@ -864,8 +907,10 @@ async function run(): Promise<void> {
 function buildLanguagePicker(): void {
   const select = $<HTMLSelectElement>("language");
   select.replaceChildren(
-    ...LOCALES.map((code) => el("option", { value: code }, LOCALE_INFO[code].nativeName)),
+    ...languages.map(({ code, label }) => el("option", { value: code }, label)),
   );
+  // Nothing to choose while no language has a line translated.
+  $("language-field").hidden = languages.length < 2;
   select.addEventListener("change", () => {
     if (isLocale(select.value)) update("mods.language", select.value);
   });
@@ -877,8 +922,10 @@ function init(): void {
   restore();
   if (!SHOW_OPTIONS) $("share-block").hidden = true;
   buildLanguagePicker();
-  buildOptionPanels();
-  buildPresets();
+  if (SHOW_OPTIONS) {
+    buildOptionPanels();
+    buildPresets();
+  }
   droppable();
   stepMenu();
   render();
@@ -941,14 +988,17 @@ function init(): void {
     );
   });
   $("export").addEventListener("click", () => {
-    download(
-      "whetstone-settings.json",
+    const url = URL.createObjectURL(
       new Blob([whetstoneSettingsToJson(settings)], { type: "application/json" }),
-      "",
-    ).click();
+    );
+    el("a", { href: url, download: "whetstone-settings.json" }).click();
+    // Give the browser time to start the download before releasing the blob URL.
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
   });
 
   $("run").addEventListener("click", () => void run());
+  // For old-browser.js, which runs next.
+  document.documentElement.dataset.started = "true";
 }
 
 init();

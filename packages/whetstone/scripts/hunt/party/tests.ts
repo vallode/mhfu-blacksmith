@@ -19,10 +19,13 @@ import {
 import type { DealtPact, Item, Member, Pact } from "./member.js";
 import type { Party } from "./party.js";
 import { crowd, rejoin, slowJoin } from "./crowd.js";
-import { hallQuests } from "./hall-quests.js";
+import { hallMoves } from "./hall-moves.js";
+import { hallEntry } from "./hall-entry.js";
+import { hallList, hallQuests } from "./hall-quests.js";
 import { questBoard } from "./quest-board.js";
 import { endless } from "./endless.js";
 import { joinRace } from "./races.js";
+import { villageQuest } from "./village-quest.js";
 
 /** With `among`, only those are to be in the hall, and in each other's games. */
 export type Check = (when: string, among?: Member[]) => Promise<void>;
@@ -479,8 +482,8 @@ const pact: PartyTest = {
   },
 };
 
-/** Lao-Shan Lung's 4★ quest: the desk opens on 5★, and the list goes round from its first to its last. */
-const LAO_SHAN = { id: 1124, up: 1, left: 3 };
+/** Lao-Shan Lung's 4★ quest: the list goes round from its first to its last. */
+const LAO_SHAN = { id: 1124, stars: 4, left: 3 };
 /** Emulated seconds into the cutscene the hunters skip it at: past the vote's 20 s. */
 const WATCHED = 25;
 
@@ -1156,10 +1159,14 @@ export const TESTS = [
   joinRace,
   gestures,
   questBoard,
+  hallMoves,
+  hallEntry,
   hallQuests,
+  hallList,
   newGestures,
   unknownGesture,
   awayHunters,
   endless,
   villageDyes,
+  villageQuest,
 ];

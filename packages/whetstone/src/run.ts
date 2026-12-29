@@ -4,7 +4,7 @@
  * memory over the user's image (`OverlaySource`), and the finished image
  * comes back as ranges of the original plus the changed bytes, so nothing is
  * copied and the original is never touched. The web app's worker runs this.
- * Progress goes to `log`.
+ * What it's doing goes to `log`, and how far it is to `progress`.
  */
 import type { RandomAccessSource } from "mhfu-extract/src/container/source.js";
 import { Iso9660Reader } from "mhfu-extract/src/container/iso9660.js";
@@ -19,6 +19,8 @@ import {
 import { checkDisc, loadGame, type DiscCheck, type GameData } from "./game/load.js";
 import { LOCALE_INFO } from "./locale.js";
 import { applyMods, type ModsResult, type TestingOptions } from "./mods.js";
+import { isFuComplete } from "./patches/fucomplete.js";
+import { checkPlainData } from "./patches/plain-data.js";
 import { reportLogLine } from "./report.js";
 import {
   describeWhetstoneSettings,
@@ -30,6 +32,25 @@ import { Edits } from "./edits.js";
 import { repointedLines, writeEdits } from "./write.js";
 
 export type Log = (line: string) => void;
+
+/** Told how much of making the disc is done, 0 to 1, and never less than before. */
+export type Progress = (done: number) => void;
+
+/**
+ * How much of the work before the segments are read is done once the game is
+ * loaded, the mods are in and the disc is written. By the clock, on a
+ * computer; the undo record is the rest.
+ */
+const LOADED = 0.03;
+const MODS_IN = 0.86;
+const WRITTEN = 0.88;
+/**
+ * How much of the whole is done by then when DATA.BIN is still to be taken
+ * off its cipher (or put back on it), as the segments are read: discs with
+ * that to do took players about twice as long as FUComplete's, with none
+ * (December 2026).
+ */
+const BEFORE_CIPHER = 0.5;
 
 /** The testing options `applyMods` takes (`ModsOptions`), and a dry run. */
 export interface RunOptions extends TestingOptions {
@@ -102,11 +123,25 @@ export function openDisc(source: RandomAccessSource): OpenedDisc {
   return opened;
 }
 
+/**
+ * Whether DATA.BIN goes through its cipher as the finished segments are read:
+ * the disc given has it stored plain and the one made won't, or the reverse.
+ */
+function changesCipher(game: GameData, opened: OpenedDisc, settings: WhetstoneSettings): boolean {
+  const { eboot, region, dataBin } = game;
+  if (!dataBin.encrypted) return false;
+  const madePlain =
+    !!settings["boot.fastLoads"] &&
+    checkPlainData(eboot, region, isFuComplete(eboot), dataBin.encrypted).applied;
+  return madePlain !== (opened.restored?.storedPlain ?? false);
+}
+
 export async function runWhetstone(
   source: RandomAccessSource,
   settings: WhetstoneSettings,
   options: RunOptions,
   log: Log,
+  progress: Progress = () => {},
 ): Promise<RunResult> {
   log("Reading the disc...");
   const opened = openDisc(source);
@@ -121,13 +156,20 @@ export async function runWhetstone(
   log(`Settings string: ${encodeWhetstoneSettings(settings)}`);
   for (const line of describeWhetstoneSettings(settings)) log(`  ${line}`);
 
-  const edits = new Edits(game);
   const { dryRun, ...testing } = options;
+  const whole = !dryRun && changesCipher(game, opened, settings) ? BEFORE_CIPHER : 1;
+  progress(whole * LOADED);
+
+  const edits = new Edits(game);
   const language = settings["mods.language"];
   if (language !== "en") {
     log(`Language: ${LOCALE_INFO[language].nativeName} (${language}).`);
   }
-  const result = applyMods(game, edits, settings, testing);
+  const result = applyMods(game, edits, settings, {
+    ...testing,
+    progress: (done) => progress(whole * (LOADED + (MODS_IN - LOADED) * done)),
+  });
+  progress(whole * MODS_IN);
   // Testing options that only show once applied (the loader can be skipped).
   for (const line of result.testing) log(line);
   for (const report of result.reports) log(reportLogLine(report));
@@ -139,6 +181,7 @@ export async function runWhetstone(
       `Changed ${summary.files} DATA.BIN files${summary.discFiles ? `, added ${summary.discFiles} disc file${summary.discFiles === 1 ? "" : "s"}` : ""}; EBOOT ${summary.eboot}. Read-back check passed.`,
     );
     for (const line of repointedLines(summary)) log(line);
+    progress(whole * WRITTEN);
     const noUndo = writeUndo(
       image,
       { version: WHETSTONE_VERSION, settings: encodeWhetstoneSettings(settings) },
@@ -148,6 +191,7 @@ export async function runWhetstone(
     segments = overlay.segments();
     if (opened.restored) segments = opened.restored.resolveSegments(segments);
   }
+  progress(whole);
   const report = [...result.testing, formatReport(game, settings, result)].join("\n");
   return { report, segments, previous: opened.previous };
 }

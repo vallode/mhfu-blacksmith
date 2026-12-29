@@ -30,9 +30,9 @@
  */
 
 import { execFile } from "node:child_process";
-import type { ApiReply } from "./api.js";
+import { isId, parseJsonObject, type ApiReply } from "./api.js";
 import { isTraining } from "./hall.js";
-import { hallOf, VILLAGE_GROUP } from "./live.js";
+import { hallNumber, VILLAGE_GROUP } from "./live.js";
 
 /** What the kernel knows of one connection, in ms. */
 export interface TcpInfo {
@@ -167,15 +167,39 @@ export function summarise(peers: Peer[], info: Map<string, TcpInfo>): PingFigure
 export const resentShare = (again: number, sent: number) =>
   sent ? Math.round((again / sent) * 10_000) / 10_000 : 0;
 
+/** A mean ping, and how many players it's of. */
+export interface AveragePing {
+  ms: number;
+  players: number;
+}
+
 /** The mean ping (lowMs) of these players, each counting once, and of how many it is; undefined when none of them is known. */
 export function averagePing(
   players: readonly { peers: Peer[] }[],
   info: Map<string, TcpInfo>,
-): { ms: number; players: number } | undefined {
+): AveragePing | undefined {
   const known = players.flatMap(({ peers }) => summarise(peers, info)?.lowMs ?? []);
   return known.length
     ? { ms: round(known.reduce((n, ms) => n + ms, 0) / known.length), players: known.length }
     : undefined;
+}
+
+/**
+ * The fewest players /status gives an average ping of: one of fewer is about
+ * those few's own lines. It keeps the number meaningful, not anyone's ping
+ * secret: someone's own extra logins count too.
+ */
+const PUBLIC_PLAYERS = 3;
+
+/**
+ * The average ping /status gives, in whole ms, from each server's own: every
+ * player counts once. The averages can be a minute old, so `hunters`, who's
+ * online now, has to be enough too.
+ */
+export function publicPing(averages: readonly AveragePing[], hunters: number): number | undefined {
+  const players = averages.reduce((n, a) => n + a.players, 0);
+  if (Math.min(players, hunters) < PUBLIC_PLAYERS) return undefined;
+  return Math.round(averages.reduce((n, a) => n + a.ms * a.players, 0) / players);
 }
 
 export interface PingParts {
@@ -191,17 +215,10 @@ export interface PingParts {
 
 export const PING_PATH = "/ping";
 
-const isId = (v: unknown): v is string => typeof v === "string" && /^\d{1,24}$/.test(v);
-
 /** A signed POST /ping. */
 export async function handlePing(parts: PingParts, body: string): Promise<ApiReply> {
-  let input: Record<string, unknown>;
-  try {
-    input = JSON.parse(body) as Record<string, unknown>;
-    if (!input || typeof input !== "object") throw new Error();
-  } catch {
-    return { status: 400, json: { error: "not JSON" } };
-  }
+  const input = parseJsonObject(body);
+  if (!input) return { status: 400, json: { error: "not JSON" } };
   if (!isId(input.discordId)) return { status: 400, json: { error: "discordId" } };
   const rows = parts.hunters(input.discordId);
   const names = new Map(rows.map((r) => [r.id, r.saveName]));
@@ -214,7 +231,7 @@ export async function handlePing(parts: PingParts, body: string): Promise<ApiRep
   );
   const hunters: PingHunter[] = [];
   for (const [k, login] of logins.entries()) {
-    const hall = hallOf(login.group);
+    const hall = hallNumber(login.group);
     hunters.push({
       name: names.get(login.hunter) ?? "",
       village: login.group === VILLAGE_GROUP,

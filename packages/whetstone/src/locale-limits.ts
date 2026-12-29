@@ -42,6 +42,7 @@ export interface StringLimit {
  */
 const MENU_SETTING_OBJECTS = new Set([
   "area-exits.o",
+  "auto-climb.o",
   "buff-timers.o",
   "button-icons.o",
   "camera.o",
@@ -127,6 +128,10 @@ export function limitForBlobString(objectName: string, english: string): StringL
     };
   }
 
+  // The maps in the Online Gathering Hall's list, beside the monster's icon (`hall-entry.c`)
+  if (objectName === "hall-entry.o") {
+    return { maxCols: 24, maxLines: 1, note: "A map's name (max 24 cols, 1 line)." };
+  }
   // Gathering Hall markers & server error box (`hall-marks.c`)
   if (objectName === "hall-marks.o") {
     if (enLines > 1) {
@@ -137,18 +142,41 @@ export function limitForBlobString(objectName: string, english: string): StringL
         note: "Gathering Hall server error box (max 42 cols × 4 lines).",
       };
     }
-    // After a quest's name, which is up to 35 of the line's 46 columns, and before "):".
+    // On the line of "Out on a quest", 31 columns with "50/50" and a space between, or of the quest's name.
     if (english === " min") {
       return {
-        maxCols: 4,
+        maxCols: 6,
         maxLines: 1,
-        note: "Minutes, after a number and a space (max 4 cols with the space, 1 line).",
+        note: "Minutes, after a number (max 6 cols with the space, 1 line).",
+      };
+    }
+    if (english === "Out on a quest") {
+      return {
+        maxCols: 19,
+        maxLines: 1,
+        note: "Online Gathering Hall heading, before the minutes (max 19 cols, 1 line).",
+      };
+    }
+    // Its title, centered on a bar 176 wide.
+    if (english === "Online Gathering Hall") {
+      return {
+        maxCols: 23,
+        maxLines: 1,
+        note: "Online Gathering Hall's title bar (max 23 cols, 1 line).",
+      };
+    }
+    // "Hall 24", its dots 8 columns from its start.
+    if (english === "Hall ") {
+      return {
+        maxCols: 5,
+        maxLines: 1,
+        note: "A hall in the Online Gathering Hall's list, before its number (max 5 cols with the space, 1 line).",
       };
     }
     return {
       maxCols: 20,
       maxLines: 1,
-      note: "Gathering Hall player counter label (max 20 cols, 1 line).",
+      note: "Online Gathering Hall text (max 20 cols, 1 line).",
     };
   }
 
@@ -217,8 +245,11 @@ export function limitForBlobString(objectName: string, english: string): StringL
     };
   }
 
+  // Its row there, in the same window; the rest of `link.o` is its own window's (below).
+  const linkValue = objectName === "link.o" && (english === "Link" || english === "Linked");
+  const linkRow = linkValue || (objectName === "link.o" && english === "Link to Discord");
   // START menu settings (`menu.c` window: names 20 cols / 23 bytes, values 9 cols, help 28 cols × 6 lines)
-  if (MENU_SETTING_OBJECTS.has(objectName)) {
+  if (MENU_SETTING_OBJECTS.has(objectName) || linkRow) {
     // `ratio.c` HUD width preview panel (`WINDOW_W = 256` -> 34 cols inside, `width_text[128]`).
     if (
       objectName === "ratio.o" &&
@@ -244,14 +275,19 @@ export function limitForBlobString(objectName: string, english: string): StringL
         note: `START → Whetstone help box (max ${maxCols} cols × ${maxLines} lines).`,
       };
     }
-    if (objectName === "horn-songs.o" && maxEnLineCols >= 10 && !UPPERCASE_CHOICE.test(english)) {
+    if (
+      objectName === "horn-songs.o" &&
+      english !== "Horn songs" && // the row's name
+      !(english.startsWith("~C") && maxEnLineCols < 10) &&
+      !UPPERCASE_CHOICE.test(english)
+    ) {
       return {
         maxCols: 24,
         maxLines: 1,
         note: "Hunting Horn song name in HUD overlay (max 24 cols, 1 line).",
       };
     }
-    if (UPPERCASE_CHOICE.test(english) && english !== "60 FPS") {
+    if (linkValue || (UPPERCASE_CHOICE.test(english) && english !== "60 FPS")) {
       return {
         maxCols: 9,
         maxLines: 1,
@@ -506,6 +542,51 @@ export function limitForQuestField(field: keyof LocalizedQuestText): StringLimit
   }
 }
 
+/** Japanese text, which can break between any two characters. */
+const CJK = "[\\u3000-\\u30ff\\u4e00-\\u9fff\\uff01-\\uffe5]";
+const CJK_BREAK = new RegExp(`(${CJK})\\n(?=${CJK})`, "g");
+/** What can't start a line, and what can't end one. */
+const NOT_FIRST =
+  "、。，．・：；？！゛゜ヽヾゝゞ々ー）〕］｝〉》」』】ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ％";
+const NOT_LAST = "（〔［｛〈《「『【";
+/** A Japanese character with the marks that stay on its line, or a run of anything else. */
+const CJK_UNITS = new RegExp(
+  `[${NOT_LAST}]*(?:~C\\w\\w)*(?:${CJK}|(?:(?!${CJK}|~C).)+)(?:[${NOT_FIRST}]|~C00)*`,
+  "gu",
+);
+
+/**
+ * `wrapToColumns` for Japanese, which has no spaces to wrap at: `text`'s lines
+ * are broken between characters, a mark that can't start or end a line kept
+ * with its neighbour. For text wrapped before it's on the disc (`l10n wrap`):
+ * the game breaks a line only at `\n`, and the pact's cards only at a space.
+ */
+export function wrapJapanese(text: string, maxCols: number, maxLines: number): string | null {
+  const out: string[] = [];
+  for (const [p, paragraph] of text.split(/\n\n+/).entries()) {
+    if (p > 0) out.push("");
+    let line = "";
+    const words = paragraph
+      .trim()
+      .replace(CJK_BREAK, "$1")
+      .split(/[ \n]+/)
+      .filter(Boolean);
+    for (const word of words) {
+      let gap = line ? " " : "";
+      for (const unit of word.match(CJK_UNITS) ?? [word]) {
+        if (displayColumns(unit) > maxCols) return null;
+        if (displayColumns(line + gap + unit) > maxCols) {
+          out.push(line);
+          line = unit;
+        } else line += gap + unit;
+        gap = "";
+      }
+    }
+    if (line) out.push(line);
+  }
+  return out.length > maxLines ? null : out.join("\n");
+}
+
 /**
  * Wraps `text` cleanly on whitespace to at most `maxCols` display columns per
  * line, preserving blank-line paragraph breaks (`\n\n`). Returns `null` if a
@@ -575,7 +656,7 @@ export function validateLimits(translated: string, limit: StringLimit): string[]
     const wrapped = wrapToColumns(translated, limit.runtimeWrap.cols, limit.runtimeWrap.lines);
     if (wrapped === null) {
       errors.push(
-        `does not wrap within ${limit.runtimeWrap.lines} lines of ${limit.runtimeWrap.cols} columns`,
+        `does not wrap within ${limit.runtimeWrap.lines} lines of ${limit.runtimeWrap.cols} columns (it breaks only at spaces)`,
       );
     }
   }

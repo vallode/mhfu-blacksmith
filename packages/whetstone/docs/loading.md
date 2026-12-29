@@ -103,7 +103,9 @@ About 1.6 s of it is what the option can't reach:
   read.
 - **One request a frame:** the tasks start a load only in the frame after the
   last one finished. Thirteen files that a departure reads one at a time take
-  a frame each, and so do 6 that come from the resident cache.
+  a frame each, and so do 6 that come from the resident cache. A town area's
+  (18 for a Gathering Hall) don't: [faster hall entry](hall-entry.md) has them
+  come in a row, with `rf_load_now()`.
 - About 0.2 s after `game_task.ovl` arrives, while it sets up.
 
 The option could take the last three further by running the tasks' own

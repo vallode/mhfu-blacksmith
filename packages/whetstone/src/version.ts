@@ -1,11 +1,11 @@
-import { RELEASES } from "./releases.js";
+import { RELEASE_META } from "./release-meta.js";
 
 /**
- * Version of Whetstone's patches, the newest release's (`releases.ts`): in
+ * Version of Whetstone's patches, the newest release's (`release-meta.ts`): in
  * its log, its settings strings and the START menu's window. Between
  * releases, a build keeps the last one's version.
  */
-export const WHETSTONE_VERSION: string = RELEASES[0]!.version;
+export const WHETSTONE_VERSION: string = RELEASE_META[0]!.version;
 
 /**
  * A version as players see it: "2026.12.01", or "v6" for the numbered

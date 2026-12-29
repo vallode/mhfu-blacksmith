@@ -42,10 +42,10 @@ const releases = [
 ];
 
 test("discName names the disc as players know it", () => {
-  assert.equal(discName(disc()), "ULES01213 (EU)");
-  assert.equal(discName(disc({ fuc: true, discId: "ULJM05500" })), "FUComplete (ULJM05500)");
-  assert.equal(discName(disc({ discId: null, region: null })), "This disc");
-  assert.equal(discName(disc({ region: null })), "ULES01213");
+  assert.equal(discName(disc()), "Freedom Unite (EU)");
+  assert.equal(discName(disc({ fuc: true, discId: "ULJM05500" })), "FUComplete");
+  assert.equal(discName(disc({ region: "jp", discId: "ULJM05500" })), "Portable 2nd G (JP)");
+  assert.equal(discName(disc({ region: null })), "Unknown game");
 });
 
 test("releasesSince names the releases after a version, newest first", () => {
@@ -67,7 +67,7 @@ test("releasesSince has nothing for the newest version or one not in the list", 
 test("a disc from this version is made again", () => {
   const r = disc({ patched: true, previous: { version: current, settings: "WSx" } });
   assert.deepEqual(checkedMessage(r, current, releases), {
-    text: `ULES01213 (EU) was made by Whetstone ${current}. It'll be made again with this page's Whetstone.`,
+    text: `This game already has Whetstone ${current}. Patching it again picks up any fixes made since.`,
     tone: "ok",
   });
 });
@@ -75,7 +75,7 @@ test("a disc from this version is made again", () => {
 test("a disc from an older version is updated, keeping its saves", () => {
   const r = disc({ patched: true, previous: { version: "2026.12.08.3", settings: "WSx" } });
   assert.deepEqual(checkedMessage(r, current, releases), {
-    text: `ULES01213 (EU) was made by Whetstone 2026.12.08.3. It'll be updated to ${current}. Your save is safe and carries over.`,
+    text: `This game has Whetstone 2026.12.08.3. It'll be updated to ${current}. Your save will still work.`,
     tone: "ok",
   });
 });
@@ -85,9 +85,10 @@ test("an update whose saves don't carry over says to start a new save", () => {
   const older = [release(current), release("2026.12.08", false), release("2026.12.01")];
   assert.deepEqual(checkedMessage(r, current, older), {
     text:
-      "ULES01213 (EU) was made by Whetstone 2026.12.01. It'll be updated to 2026.12.09. " +
-      "Saves from it won't carry over: start a new one.",
+      "This game has Whetstone 2026.12.01. It'll be updated to 2026.12.09. " +
+      "Your old save won't work with it, so you'll need to start a new one.",
     tone: "ok",
+    notice: true,
   });
 });
 
@@ -97,7 +98,7 @@ test("a disc whose save folder has moved since says to copy the save", () => {
     const r = disc({ patched: true, previous: { version, settings: "WSx" }, saveFolderMoved });
     const { text, tone } = checkedMessage(r, now, list);
     assert.equal(tone, "ok");
-    return [/kept in WHSTONE_FUC/.test(text), /carries over/.test(text)];
+    return [/kept in WHSTONE_FUC/.test(text), /will still work/.test(text)];
   };
   assert.deepEqual(says("2026.12.24.3", true), [true, false]);
   assert.deepEqual(says("2026.12.24", true), [true, false]);
@@ -111,39 +112,54 @@ test("a disc whose save folder has moved since says to copy the save", () => {
   assert.match(original.text, /Ready when you are! .*kept in WHSTONE_FUC/);
 });
 
-test("a Whetstone disc whose undo record is damaged says why it can't be updated", () => {
-  const r = disc({
-    patched: true,
-    undoProblem: "the undo record is damaged",
-  });
-  assert.deepEqual(checkedMessage(r, current, releases), {
-    text:
-      "That Whetstone disc can't be updated (the undo record is damaged). " +
-      "Choose your original, unpatched disc image instead.",
-    tone: "err",
-  });
+test("a Whetstone disc whose undo record is damaged says to copy it again", () => {
+  const r = disc({ patched: true, undoProblem: { newer: false, reason: "damaged" } });
+  const { text, tone } = checkedMessage(r, current, releases);
+  assert.match(text, /incomplete or was changed.*Copy it to this device again/);
+  assert.equal(tone, "err");
+});
+
+test("a Whetstone disc whose undo record is too new for the page says to reload it", () => {
+  const r = disc({ patched: true, undoProblem: { newer: true, reason: "format 9" } });
+  const { text, tone } = checkedMessage(r, current, releases);
+  assert.match(text, /newer Whetstone than this page\. Reload the page/);
+  assert.equal(tone, "err");
+});
+
+test("a pass is a notice exactly when it says something about the player's save", () => {
+  const notice = (over: Partial<Checked>, list = releases) =>
+    checkedMessage(disc(over), current, list).notice;
+  const lost = [release(current), release("2026.12.08", false), release("2026.12.01")];
+  assert.equal(notice({}), undefined);
+  assert.equal(notice({ saveFolderMoved: true }), true);
+  assert.equal(notice({ patched: true, previous }), undefined);
+  assert.equal(notice({ patched: true, previous }, lost), true);
+  assert.equal(notice({ patched: true, previous, saveFolderMoved: true }), true);
+  const same = { patched: true, previous: { version: current, settings: "WSx" } };
+  assert.equal(notice(same), undefined);
+  assert.equal(notice({ ...same, saveFolderMoved: true }), true);
 });
 
 test("a disc from an older Whetstone or randomfu can't be updated", () => {
   const r = disc({ patched: true });
   assert.deepEqual(checkedMessage(r, current, releases), {
     text:
-      "That disc was patched by an older Whetstone or by randomfu, which can't be updated. " +
-      "Choose your original, unpatched disc image instead.",
+      "This game was patched by an older Whetstone or by randomfu, so it can't be updated. " +
+      "Choose your original, unpatched game instead.",
     tone: "err",
   });
 });
 
 test("a supported, untouched disc is ready to patch", () => {
   assert.deepEqual(checkedMessage(disc(), current, releases), {
-    text: "ULES01213 (EU) is supported. Ready when you are!",
+    text: "Your game works with Whetstone. Ready when you are!",
     tone: "ok",
   });
 });
 
 test("an unsupported disc is named with the ones that work", () => {
   assert.deepEqual(checkedMessage(disc({ supported: false }), current, releases), {
-    text: "ULES01213 (EU) isn't supported (the EU, US, JP and FUC discs are).",
+    text: "This game won't work with Whetstone. Choose Monster Hunter Freedom Unite (European or American), Monster Hunter Portable 2nd G (Japanese) or FUComplete.",
     tone: "err",
   });
 });
@@ -152,8 +168,8 @@ test("a disc from a Whetstone newer than the page says to reload it", () => {
   const r = disc({ patched: true, previous: { version: "2026.12.15", settings: "WSx" } });
   assert.deepEqual(checkedMessage(r, current, releases), {
     text:
-      `ULES01213 (EU) was made by Whetstone 2026.12.15, newer than this page's ${current}. ` +
-      "Reload the page to get the newest Whetstone.",
+      `This game has a newer Whetstone (2026.12.15) than this page. ` +
+      "Reload the page and try again.",
     tone: "err",
   });
 });
@@ -162,7 +178,7 @@ test("a disc from an older build that isn't a release is updated, saying nothing
   const r = disc({ patched: true, previous: { version: "2026.12.05", settings: "WSx" } });
   const strict = [release(current), release("2026.12.08", false), release("2026.12.01")];
   assert.deepEqual(checkedMessage(r, current, strict), {
-    text: `ULES01213 (EU) was made by Whetstone 2026.12.05. It'll be updated to ${current}.`,
+    text: `This game has Whetstone 2026.12.05. It'll be updated to ${current}.`,
     tone: "ok",
   });
 });
@@ -179,7 +195,7 @@ test("compareVersions orders date versions by their parts as numbers", () => {
 test("a Whetstone disc that restores to an unsupported one isn't supported", () => {
   const r = disc({ supported: false, patched: true, previous });
   assert.deepEqual(checkedMessage(r, current, releases), {
-    text: "ULES01213 (EU) isn't supported (the EU, US, JP and FUC discs are).",
+    text: "This game won't work with Whetstone. Choose Monster Hunter Freedom Unite (European or American), Monster Hunter Portable 2nd G (Japanese) or FUComplete.",
     tone: "err",
   });
 });
@@ -192,7 +208,7 @@ test("discUsable passes exactly what checkedMessage passes", () => {
   assert.equal(usable({ patched: true, previous: { version: current, settings: "" } }), true);
   assert.equal(usable({ patched: true, previous: { version: "2026.12.15", settings: "" } }), false);
   assert.equal(usable({ patched: true }), false);
-  assert.equal(usable({ patched: true, undoProblem: "damaged" }), false);
+  assert.equal(usable({ patched: true, undoProblem: { newer: false, reason: "damaged" } }), false);
   assert.equal(usable({ supported: false, patched: true, previous }), false);
 });
 

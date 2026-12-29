@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { TOP, handleBoards } from "../src/boards.js";
+import { mock, test } from "node:test";
+import { TOP, handleBoards, type BoardEntry } from "../src/boards.js";
 import { MemoryStore, type HunterRow } from "../src/link.js";
-import { DAY_MS, StatsStore } from "../src/stats.js";
+import { DAY_MS, PERIODS, STATS, StatsStore } from "../src/stats.js";
+import { SqliteStore } from "../src/store.js";
 
 const DAY = 20000;
 const NOW = DAY * DAY_MS + 1000;
@@ -203,4 +204,49 @@ test("/stats/public: sets the caller's flag; anything but a boolean is a 400", (
   assert.equal(stats.isPublic("101"), false);
   call("/stats/public", { discordId: "101", public: true });
   assert.equal(stats.isPublic("101"), true);
+});
+
+test("/leaderboard: from one file, one query for the board, with the answers of two stores apart", () => {
+  const file = new SqliteStore(":memory:");
+  const shared = new StatsStore(file.db);
+  const apart = new StatsStore(":memory:");
+  const memory = new MemoryStore();
+  const add = (n: number, seconds: number) => {
+    for (const stats of [shared, apart])
+      stats.add(
+        DAY,
+        [{ hunter: id(n), online: seconds, village: 0, hall: seconds, sessions: 1 }],
+        [{ a: id(n), b: id(99), hall: 60 }],
+      );
+  };
+  // Accounts of two hunters each; ties; one hidden; one hunter no longer linked; one at 0.
+  for (let n = 1; n <= TOP + 6; n++) {
+    for (const links of [file, memory]) links.put(row(n, String(100 + (n >> 1))));
+    add(n, 60 * (n >> 2));
+  }
+  add(50, 6000);
+  for (const stats of [shared, apart]) stats.setPublic("107", false, NOW);
+  const get = mock.method(file, "get");
+  const isPublic = mock.method(shared, "isPublic");
+  for (const stat of STATS)
+    for (const period of PERIODS)
+      for (const discordId of ["107", "103", "999"]) {
+        const body = JSON.stringify({ discordId, stat, period });
+        isPublic.mock.resetCalls();
+        const got = handleBoards(shared, file, "/leaderboard", body, NOW);
+        assert.deepEqual(got, handleBoards(apart, memory, "/leaderboard", body, NOW));
+        assert.equal(isPublic.mock.callCount(), 1, "the caller's own");
+      }
+  assert.equal(get.mock.callCount(), 0);
+  const body = JSON.stringify({ discordId: "107", stat: "playtime" });
+  const json = handleBoards(shared, file, "/leaderboard", body, NOW).json as {
+    hunters: number;
+    top: BoardEntry[];
+    public: boolean;
+  };
+  assert.equal(json.hunters, TOP + 3, "neither the unlinked one nor those at 0");
+  assert.deepEqual(json.top[0], { rank: 1, value: 240, name: "Hunter16", discordId: "108" });
+  assert.ok(json.top.some((t) => t.name === undefined && t.discordId === undefined));
+  assert.equal(json.public, false);
+  file.close();
 });

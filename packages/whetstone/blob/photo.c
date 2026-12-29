@@ -484,7 +484,7 @@ static void quest_frame(u8 *arg) {
   if (panel) draw_panel(arg);
 }
 
-/* The START menus' Photo mode (menu.c's third page). */
+/* The START menus' Photo mode (menu.c's added entries). */
 __attribute__((weak)) void rf_add_entry(u32 menu, const struct rf_entry *entry);
 
 static void menu_run(void) { want = 120; }
@@ -559,7 +559,7 @@ static void pad_hook(u8 *ctrl) {
       play(r);
     }
   } else if (want) {
-    /* From a START menu's third page: when the menu has closed and nothing has the game. */
+    /* From a START menu: when the menu has closed and nothing has the game. */
     want--;
     if (ready(r, p)) {
       want = 0;

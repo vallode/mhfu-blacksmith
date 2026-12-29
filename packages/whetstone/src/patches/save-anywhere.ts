@@ -1,6 +1,6 @@
 /**
  * Save anywhere (`village.saveAnywhere`): Save game on the village START
- * menu's third page (`menu-pages.ts`), which runs the game's own save dialog
+ * menu (`menu-pages.ts`), which runs the game's own save dialog
  * wherever the hunter stands. The blob code is `blob/save-anywhere.c`; this
  * finds the dialog per disc.
  *
@@ -107,7 +107,7 @@ export const saveAnywhere: LoaderFeature = {
       report: {
         title: "Save anywhere",
         notes: [
-          "In the village, START, then Save game (the third page) saves your game wherever you stand, with the game's own save window and, after it, its Exit game question.",
+          "In the village, START, then Save game saves your game wherever you stand, with the game's own save window and, after it, its Exit game question.",
         ],
         lines: [],
         summary: "Save anywhere: START, Save game, in the village",

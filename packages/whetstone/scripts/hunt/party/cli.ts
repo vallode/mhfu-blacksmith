@@ -11,7 +11,7 @@ import { summary } from "./judge.js";
 import { Party } from "./party.js";
 import { TESTS, type PartyTest } from "./tests.js";
 
-export const PARTY_USAGE = `hunt party [${TESTS.map((t) => t.name).join(" | ")}]... [--seed 1] [--whetstone folder] [--pictures]`;
+export const PARTY_USAGE = `hunt party [${TESTS.map((t) => t.name).join(" | ")}]... [--seed 1] [--whetstone folder] [--others folder] [--pictures]`;
 
 /** Lines of what's wrong shown for one check; the rest are in party.log. */
 const SHOWN = 12;
@@ -26,12 +26,22 @@ const late = (ms: number) =>
 
 async function run(
   test: PartyTest,
-  options: { whetstone: string; seed: number; pictures: boolean; servers: number; apart: number },
+  options: {
+    whetstone: string;
+    others?: string;
+    seed: number;
+    pictures: boolean;
+    servers: number;
+    apart: number;
+  },
 ): Promise<boolean> {
   const { dir: build, base } = await buildOf(options.whetstone);
+  const others = options.others
+    ? { ...(await buildOf(options.others)), whetstone: options.others }
+    : undefined;
   const dir = outputFolder(
     "party",
-    `${path.basename(build)}-${test.name}-${options.seed}${options.servers > 1 ? `-${options.servers}x${options.apart}` : ""}`,
+    `${path.basename(build)}-${test.name}-${options.seed}${options.servers > 1 ? `-${options.servers}x${options.apart}` : ""}${others ? `-with-${path.basename(others.dir)}` : ""}`,
   );
   console.log(`${test.name}: ${test.what}\n  ${dir}`);
   const began = Date.now();
@@ -41,6 +51,7 @@ async function run(
     hunters: test.hunters ?? 4,
     eventQuest: test.eventQuest,
     whetstone: options.whetstone,
+    others,
     servers: options.servers,
     apart: options.apart,
   });
@@ -113,6 +124,7 @@ function parse(argv: string[]) {
       options: {
         seed: { type: "string", default: "1" },
         whetstone: { type: "string" },
+        others: { type: "string" },
         pictures: { type: "boolean", default: false },
         servers: { type: "string", default: "1" },
         apart: { type: "string", default: "0" },
@@ -137,14 +149,20 @@ export async function partyMain(argv: string[]): Promise<number> {
   if (!/^\d{1,4}$/.test(values.apart)) throw new Usage("--apart takes a number of ms.");
   const [servers, apart] = [Number(values.servers), Number(values.apart)];
   const whetstone = values.whetstone ? typed(values.whetstone) : OWN;
-  if (!existsSync(path.join(whetstone, "src/run.ts"))) {
-    throw new Usage(`${whetstone} isn't a packages/whetstone folder.`);
+  const others = values.others ? typed(values.others) : undefined;
+  for (const folder of [whetstone, others ?? whetstone]) {
+    if (!existsSync(path.join(folder, "src/run.ts")))
+      throw new Usage(`${folder} isn't a packages/whetstone folder.`);
   }
+  // The others are the hunters past the first two.
+  const mixes = (t: PartyTest) => !others || (t.hunters ?? 4) > 2;
+  const small = names.find((n) => !mixes(TESTS.find((t) => t.name === n)!));
+  if (small !== undefined) throw new Usage(`${small} has two hunters: none for --others.`);
   let passed = true;
-  for (const test of names.length ? TESTS.filter((t) => names.includes(t.name)) : TESTS) {
+  for (const test of TESTS.filter((t) => (names.length ? names.includes(t.name) : mixes(t)))) {
     // A test at a time: between two of them, whoever waits gets a turn.
     const room = await takeRoom((test.hunters ?? 4) * REAL_TIME);
-    const options = { whetstone, seed, pictures: values.pictures, servers, apart };
+    const options = { whetstone, others, seed, pictures: values.pictures, servers, apart };
     passed = (await run(test, options)) && passed;
     room.release();
   }
