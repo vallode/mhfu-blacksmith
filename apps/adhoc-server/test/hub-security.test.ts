@@ -2622,3 +2622,72 @@ test("stays: three servers with a partition and A1 -> B -> A2 converge on the sa
   assert.equal(a2.closedWith, undefined);
   assert.equal(b.closedWith, "replaced");
 });
+
+test("stays: reconnecting from the same address keeps a held port when the old login goes stale", () => {
+  const clock = new Clock();
+  const world = new World(2, clock);
+  const v1Ctl = world.open("ctl", 1, HOME_IP);
+  world.data(v1Ctl, login(mac(1), "V"));
+  const v1Po = world.open("po", 1, HOME_IP);
+  world.data(v1Po, init(INIT_PDP, mac(1), 20100));
+  world.settle();
+
+  // Rival T opens the same port on server 0 and stays a rival.
+  clock.pass(100);
+  const tCtl = world.open("ctl", 0, THIEF);
+  world.data(tCtl, login(mac(1), "T"));
+  const tPo = world.open("po", 0, THIEF);
+  world.data(tPo, init(INIT_PDP, mac(1), 20100));
+  world.settle();
+  assert.equal(connOf(world.hubs[0]!, tPo).mode, "rival");
+
+  // V reconnects from the same address 4 s later and reopens 20100 (inheriting `since`).
+  clock.pass(4_000);
+  const v2Ctl = world.open("ctl", 1, HOME_IP);
+  world.data(v2Ctl, login(mac(1), "V"));
+  const v2Po = world.open("po", 1, HOME_IP);
+  world.data(v2Po, init(INIT_PDP, mac(1), 20100));
+  world.settle();
+  assert.equal(v2Po.closedWith, undefined);
+
+  // At 10 s V's old login goes stale and is kicked; V's newer socket must keep port 20100.
+  clock.pass(6_000);
+  world.hubs[1]!.sweep();
+  world.settle();
+  assert.equal(v1Ctl.closedWith, "logged in again");
+  assert.equal(v2Po.closedWith, undefined);
+  assert.equal(connOf(world.hubs[1]!, v2Po).mode, "pdp");
+  assert.equal(connOf(world.hubs[0]!, tPo).mode, "rival");
+});
+
+test("stays: an idle earlier login on another server cannot evict a later login that already holds the port", () => {
+  const clock = new Clock();
+  const world = new World(2, clock);
+  const tCtl = world.open("ctl", 0, THIEF);
+  world.data(tCtl, login(mac(1), "T"));
+  world.settle();
+
+  // V logs in later on server 1 and opens both PDP 20100 and PTP listener 5000.
+  clock.pass(100);
+  const vCtl = world.open("ctl", 1, HOME_IP);
+  world.data(vCtl, login(mac(1), "V"));
+  const vPo = world.open("po", 1, HOME_IP);
+  world.data(vPo, init(INIT_PDP, mac(1), 20100));
+  const vListen = world.open("po", 1, HOME_IP);
+  world.data(vListen, init(INIT_PTP_LISTEN, mac(1), 5000));
+  world.settle();
+
+  // T then tries to open the same PDP port and PTP listener on server 0.
+  clock.pass(100);
+  const tPo = world.open("po", 0, THIEF);
+  world.data(tPo, init(INIT_PDP, mac(1), 20100));
+  const tListen = world.open("po", 0, THIEF);
+  world.data(tListen, init(INIT_PTP_LISTEN, mac(1), 5000));
+  world.settle();
+
+  assert.equal(vPo.closedWith, undefined);
+  assert.equal(connOf(world.hubs[1]!, vPo).mode, "pdp");
+  assert.equal(connOf(world.hubs[0]!, tPo).mode, "rival");
+  assert.equal(vListen.closedWith, undefined);
+  assert.equal(tListen.closedWith, IN_USE);
+});

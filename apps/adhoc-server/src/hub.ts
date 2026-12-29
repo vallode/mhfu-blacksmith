@@ -744,6 +744,8 @@ class Conn {
   // po
   mode: PoMode = "init";
   port = 0;
+  /** When this socket's address has held its port since (inherited on same-address replacement, Hub.stays). */
+  since?: number;
   dmac?: string;
   dport = 0;
   /** The MAC a relay socket's init sends to, as a number. */
@@ -2064,11 +2066,17 @@ export class Hub {
           if (kept) this.rival(conn);
           else this.seat(conn);
           break;
-        case INIT_PTP_LISTEN:
+        case INIT_PTP_LISTEN: {
+          const old = this.listeners.get(key);
+          conn.since =
+            old && old !== conn && old.addrKey !== undefined && old.addrKey === conn.addrKey
+              ? Math.min(old.since || old.stamp, conn.stamp)
+              : conn.stamp;
           this.replace(this.listeners, key, conn);
           conn.mode = "listen";
           this.tell({ t: "socket", ...this.socketOfConn(conn) });
           break;
+        }
         case INIT_PTP_CONNECT:
           conn.mode = "connect";
           this.ptpConnect(conn);
@@ -2111,6 +2119,10 @@ export class Hub {
   private seat(conn: Conn): void {
     const ports = this.portsOf(conn.macNum);
     const old = ports.get(conn.port);
+    conn.since =
+      old && old !== conn && old.addrKey !== undefined && old.addrKey === conn.addrKey
+        ? Math.min(old.since || old.stamp, conn.stamp)
+        : conn.stamp;
     ports.set(conn.port, conn);
     conn.mode = "pdp";
     // Before the old one's end, so nobody finds the player with no socket between the two.
@@ -3762,7 +3774,19 @@ export class Hub {
     // Its player's port offset as known so far, if from sockets of this address: it settles a tie.
     const login = this.voiceOf(conn);
     const offset = login?.offsetHere ? login.offset : undefined;
-    return { id, kind, mac: conn.mac!, port, addr, stamp, version, identity, offset } as const;
+    const since = conn.since && conn.since !== stamp ? conn.since : undefined;
+    return {
+      id,
+      kind,
+      mac: conn.mac!,
+      port,
+      addr,
+      stamp,
+      since,
+      version,
+      identity,
+      offset,
+    } as const;
   }
 
   /** There's a session with a server: it's told of everyone here. */
@@ -3887,9 +3911,9 @@ export class Hub {
         return;
       }
       case "socket": {
-        const { mac, addr, stamp, port, version, identity, offset } = message;
+        const { mac, addr, stamp, since, port, version, identity, offset } = message;
         const conn = this.mirror(peer, "po", { id: message.id, mac, addr, stamp });
-        Object.assign(conn, { mode: message.kind, port, version, identity });
+        Object.assign(conn, { mode: message.kind, port, since: since ?? stamp, version, identity });
         if (identity) conn.identityGen = 1;
         Object.assign(conn, { offset, offsetHere: offset !== undefined });
         // Of a player whose login is here: its address was looked up twice, with two answers.
@@ -4145,9 +4169,9 @@ export class Hub {
 
   /**
    * Whether `old` keeps a port from `conn` when two servers both have a socket on it. Uses a
-   * strict total order on replicated state (open logins, proven hunters, earliest open login per
-   * address, then newer socket within one address or with no login) so any number of servers pick
-   * the same winner regardless of arrival order, with no cycles.
+   * strict total order on replicated state (open logins, proven hunters, how long each address has
+   * held the port via inherited `since` with `addrKey` tie-break, then newer socket within one
+   * address or with no login) so any number of servers pick the same winner with no cycles.
    */
   private stays(old: Conn, conn: Conn, connIsNew = false): boolean {
     if (old === conn) return true;
@@ -4162,8 +4186,10 @@ export class Hub {
     const provenA = loginsA.some((l) => l.hunter !== undefined);
     const provenB = loginsB.some((l) => l.hunter !== undefined);
     if (provenA !== provenB) return provenA;
-    const earliest = (ls: Conn[]) => ls.reduce((a, b) => (this.newer(a, b) ? b : a));
-    return !this.newer(earliest(loginsA), earliest(loginsB));
+    const sinceA = old.since || old.stamp;
+    const sinceB = connIsNew ? this.lastStamp + 1 : conn.since || conn.stamp;
+    if (sinceA !== sinceB) return sinceA < sinceB;
+    return old.addrKey < conn.addrKey;
   }
 
   /** Re-checks a MAC's ports against other servers' sockets and local rivals after login/proof changes. */
@@ -4190,7 +4216,13 @@ export class Hub {
     if (at) at.set(conn.port, conn);
     else this.listeners.set(key, conn);
     if (at) this.reoffset(conn);
-    if (old && old !== conn) this.unseat(old);
+    if (old && old !== conn) {
+      this.unseat(old);
+      // If a same-address socket opened during a partition replaced an earlier one with a later
+      // `since`, re-check mirrors waiting on this port so an earlier other-address holder can win.
+      if (old.addrKey === conn.addrKey && (conn.since || conn.stamp) > (old.since || old.stamp))
+        this.reseat(old);
+    }
   }
 
   /**

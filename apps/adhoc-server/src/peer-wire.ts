@@ -71,6 +71,8 @@ export type PeerMessage =
       port: number;
       addr?: string;
       stamp: number;
+      /** When this address first took the port (inherited on same-address replacement, for Hub.stays). */
+      since?: number;
       version?: 1 | 2;
       identity?: Uint8Array;
       offset?: number;
