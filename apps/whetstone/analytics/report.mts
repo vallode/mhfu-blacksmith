@@ -90,6 +90,7 @@ await table("Funnel (sessions)", async () => {
     ["started patching", "run_start"],
     ["patched", "run_done", `${c("ok")} = 1`],
     ["downloaded the ISO", "download", `${c("detail")} = 'iso'`],
+    ["updated their own file", "run_done", `${c("detail")} = 'in-place'`],
   ];
   const rows = [];
   for (const [stage, event, extra] of stages) {
@@ -141,6 +142,6 @@ await table("Runs by how they ended", () =>
 );
 await table("Failures", () =>
   sql(
-    `SELECT ${c("event")} AS event, ${c("error")} AS error, ${c("os")} AS os, ${c("browser")} AS browser, ${n} AS times ${from(["disc_error", "run_error", "js_error"])} GROUP BY event, error, os, browser ORDER BY times DESC LIMIT 25`,
+    `SELECT ${c("event")} AS event, ${c("error")} AS error, ${c("os")} AS os, ${c("browser")} AS browser, ${n} AS times ${from(["disc_error", "run_error", "update_error", "js_error"])} GROUP BY event, error, os, browser ORDER BY times DESC LIMIT 25`,
   ),
 );

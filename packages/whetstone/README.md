@@ -4,8 +4,9 @@ An overhaul for **Monster Hunter Freedom Unite / Monster Hunter Portable
 2nd G**: camera, HUD, quality-of-life and monster behaviour mods, patched
 into your own disc image. It reads your EU (ULES01213), US (ULUS10391), JP
 (ULJM05500) or FUC disc and writes a new ISO with the mods in, plus a log of what went in.
-It shuffles nothing and never ships game data: it only edits a copy of a
-disc you supply. Its web app is `apps/whetstone`.
+It shuffles nothing and never ships game data: it only edits a disc you
+supply, and never an original itself, only a copy. Its web app,
+`apps/whetstone`, can also update a disc Whetstone made in its own file.
 
 Licensed **GPL-3.0-or-later** (see `LICENSE`), because it builds on
 `packages/mhfu-extract`'s readers and ciphers, which are GPL.
@@ -514,6 +515,9 @@ toolchain and what else was tried.
   patched, the original's size, and the version and settings that made it.
   A DATA.BIN stored plain is too big to hold: the record says where it is
   instead (format 2), and the cipher is put back on as it's read.
+  It starts a whole number of 8 MB steps past the original's end
+  (`UNDO_STEP`), so the files before it can grow without moving it: the site
+  updates a disc in place, and writes only what differs.
   A run over a disc that has one (`openForPatching`) reads it as the
   original (`RestoredSource`), so a newer release updates a Whetstone disc
   without the player's original and makes the same disc, byte for byte;

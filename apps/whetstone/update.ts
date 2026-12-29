@@ -143,6 +143,23 @@ export function discUsable(r: Checked, current: string, releases: readonly Relea
 }
 
 /**
+ * Whether the player's own file may be updated: only a disc Whetstone made
+ * that can be updated. An original is never written to, and neither is a disc
+ * whose save won't work with the new version: it's the only one that plays it.
+ * (A save that only moved folder can be copied, so that disc isn't needed.)
+ */
+export function updatesOwnFile(
+  r: Checked | null,
+  current: string,
+  releases: readonly ReleaseMeta[],
+): boolean {
+  if (!r?.patched || !r.previous || !discUsable(r, current, releases)) return false;
+  // By version, not `releasesSince`: a preview's isn't in the list.
+  const { version } = r.previous;
+  return releases.every((to) => to.savesCarryOver || compareVersions(to.version, version) <= 0);
+}
+
+/**
  * The downloaded disc's name: the chosen file's, marked as Whetstone's once,
  * even when the file is an earlier Whetstone disc being updated.
  */

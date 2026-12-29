@@ -65,6 +65,8 @@ export interface RunResult {
   segments: ImageSegment[] | null;
   /** The Whetstone that made the disc, when it was one of its own. */
   previous: UndoMeta | null;
+  /** Why the image has no undo record, so can't be updated later; null if it has one. */
+  noUndo: string | null;
 }
 
 /** The log of what went in: settings, then each mod's notes and changes. */
@@ -175,6 +177,7 @@ export async function runWhetstone(
   for (const report of result.reports) log(reportLogLine(report));
 
   let segments: ImageSegment[] | null = null;
+  let noUndo: string | null = null;
   if (!dryRun) {
     const summary = writeEdits(image, game, edits);
     log(
@@ -182,7 +185,7 @@ export async function runWhetstone(
     );
     for (const line of repointedLines(summary)) log(line);
     progress(whole * WRITTEN);
-    const noUndo = writeUndo(
+    noUndo = writeUndo(
       image,
       { version: WHETSTONE_VERSION, settings: encodeWhetstoneSettings(settings) },
       game.region,
@@ -193,5 +196,5 @@ export async function runWhetstone(
   }
   progress(whole);
   const report = [...result.testing, formatReport(game, settings, result)].join("\n");
-  return { report, segments, previous: opened.previous };
+  return { report, segments, previous: opened.previous, noUndo };
 }

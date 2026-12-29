@@ -45,6 +45,7 @@ export type Response =
   | { type: "log"; line: string }
   /** How much of the run is done, 0 to 1. Only sent to a page that asks (`Request`). */
   | { type: "progress"; done: number }
-  | { type: "done"; report: string; segments: Segment[] | null }
+  /** `noUndo` says why the image can't be updated later, if it can't. */
+  | { type: "done"; report: string; segments: Segment[] | null; noUndo: string | null }
   /** `detail` is the technical reason, where the message leaves it out. */
   | { type: "error"; message: string; detail?: string };

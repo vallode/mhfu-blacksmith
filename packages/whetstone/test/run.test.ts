@@ -11,7 +11,7 @@ import {
 import { Iso9660Reader } from "mhfu-extract/src/container/iso9660.js";
 import { parseSfo } from "mhfu-extract/src/container/sfo.js";
 import { PARAM_SFO_PATH, WHETSTONE_DISC_ID, whetstoneTitle } from "../src/patches/disc-id.js";
-import { UNDO_ISO_PATH } from "../src/disc/undo.js";
+import { UNDO_ISO_PATH, UNDO_STEP } from "../src/disc/undo.js";
 import { WHETSTONE_VERSION } from "../src/version.js";
 import { assemble, buildFixtureDisc, memorySource } from "./fixtures.js";
 
@@ -43,13 +43,14 @@ test("runWhetstone leaves the disc alone, returns the finished image and logs wh
   assert.match(result.report, /== Online play ==/);
   assert.match(result.report, /Camera isn't in this image/);
   // The stand-in disc has no cover art, so it goes on the end; a real disc has some to replace.
-  // The undo record goes last.
+  // The undo record goes last, a whole step past the original's end.
   const icon =
     Math.ceil(statSync(new URL("../assets/ICON0.PNG", import.meta.url)).size / 2048) * 2048;
   const finished = assemble(result.segments!, disc);
   const undo = new Iso9660Reader(memorySource(finished)).stat(UNDO_ISO_PATH);
-  assert.equal(undo.lba * 2048, disc.length + icon);
-  assert.equal(finished.length, disc.length + icon + Math.ceil(undo.size / 2048) * 2048);
+  assert.ok(icon > 0 && icon < UNDO_STEP);
+  assert.equal(undo.lba * 2048, disc.length + UNDO_STEP);
+  assert.equal(finished.length, disc.length + UNDO_STEP + Math.ceil(undo.size / 2048) * 2048);
   // The fixture is a plain JP disc, so its title is MHP2G's, with Whetstone's ID.
   const sfo = parseSfo(new Iso9660Reader(memorySource(finished)).readFile(PARAM_SFO_PATH));
   assert.equal(sfo.get("TITLE"), whetstoneTitle("jp", false));
@@ -58,6 +59,26 @@ test("runWhetstone leaves the disc alone, returns the finished image and logs wh
   const dry = await runWhetstone(memorySource(disc), settings, { dryRun: true }, () => {});
   assert.equal(dry.segments, null);
   assert.equal(dry.report, result.report, "a dry run previews the same disc");
+  assert.equal(result.noUndo, null, "the disc can be updated later");
+});
+
+test("a disc left without an undo record is made, and says it can't be updated", async () => {
+  const disc = buildFixtureDisc();
+  // Fill the root directory's sector with copies of its one file's record.
+  const { lba, size } = new Iso9660Reader(memorySource(disc)).stat("/");
+  assert.equal(size, 2048);
+  const root = disc.subarray(lba * 2048, lba * 2048 + size);
+  const from = root.indexOf("UMD_DATA.BIN") - 33;
+  const record = Buffer.from(root.subarray(from, from + root[from]!));
+  let end = 0;
+  while (root[end]) end += root[end]!;
+  for (let k = 0; end + record.length <= size; k++, end += record.length) {
+    record.write(`ZZ${String(k).padStart(6, "0")}`, 33, "latin1");
+    record.copy(root, end);
+  }
+  const result = await runWhetstone(memorySource(disc), defaultWhetstoneSettings(), {}, () => {});
+  assert.match(result.noUndo ?? "", /can't be updated later/);
+  assert.ok(result.segments);
 });
 
 test("a Whetstone settings string keeps only what isn't a default, and reads back", () => {

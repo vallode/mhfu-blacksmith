@@ -77,6 +77,15 @@ export const RESTORED_CIPHER = "DATA.BIN cipher put back";
 const HEADER_SIZE = 0x1c;
 /** The largest record read or written: a disc's is about 9 MB, and a damaged one can claim 4 GB. */
 export const MAX_UNDO_BYTES = 64 << 20;
+/**
+ * The record starts a whole number of these past the original's end, with
+ * zeros between it and the files before it. Those grow with nearly every
+ * release (WHTSTN.BIN), and would move the record, most of what Whetstone
+ * adds, each time: updating a disc in place would write all of it again.
+ * They come to about 6.5 MB (December 2026). Readers find the record by its
+ * directory entry, so where it is isn't part of the format.
+ */
+export const UNDO_STEP = 8 << 20;
 const PVD_SECTOR = 16;
 /** The root directory record in the primary volume descriptor: extent LBA and size. */
 const PVD_ROOT_LBA = 156 + 2;
@@ -296,7 +305,7 @@ export function writeUndo(image: PatchableImage, meta: UndoMeta, region?: Region
   held.add(PVD_SECTOR);
   for (let s = 0; s < rootSectors; s++) held.add(rootLba + s);
   const sectors = [...held].filter((s) => s < originalSectors).sort((a, b) => a - b);
-  const plannedBytes = undoByteLength(meta, sectors.length, plain !== undefined);
+  const plannedBytes = undoByteLength(meta, sectors.length, plain !== null);
   if (plannedBytes > MAX_UNDO_BYTES) {
     return `No undo record: it would be ${plannedBytes} bytes, over the ${MAX_UNDO_BYTES} one can be, so this disc can't be updated later. Keep your original.`;
   }
@@ -321,10 +330,12 @@ export function writeUndo(image: PatchableImage, meta: UndoMeta, region?: Region
     plain,
   };
   const { bytes, tableAt, dataAt } = layOutUndo(record);
+  const originalEnd = originalSectors * SECTOR_SIZE;
+  const from = originalEnd + align(overlay.totalBytes - originalEnd, UNDO_STEP);
   // Written once to place it; then what's before its sectors again, with the
   // patched size and the hashes, which only then are final.
   try {
-    image.writeFile(UNDO_ISO_PATH, bytes);
+    image.writeFile(UNDO_ISO_PATH, bytes, from);
   } catch (error) {
     // `writeFile` writes nothing until it knows the directory has room.
     if (!/has no room for/.test((error as Error).message)) throw error;

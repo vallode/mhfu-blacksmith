@@ -12,6 +12,7 @@ import {
   NewerUndoError,
   UndoError,
   UNDO_ISO_PATH,
+  UNDO_STEP,
   writeUndo,
   type UndoRecord,
 } from "../src/disc/undo.js";
@@ -557,4 +558,47 @@ test("writeUndo reads each run of held sectors in one read, up to the original's
       .equals(Buffer.alloc(SECTOR_SIZE - 100)),
     "zeros past the end",
   );
+});
+
+test("writeUndo keeps the record in one place as the files before it grow, until they fill the step", () => {
+  const original = buildFixtureDisc();
+  /** Where the record goes after `added` bytes of new files, and the image. */
+  const place = (added: number) => {
+    const overlay = new OverlaySource(memorySource(original));
+    const image = new PatchableImage(overlay);
+    if (added) image.writeFile("/NEW.BIN", Buffer.alloc(added, 0xaa));
+    assert.equal(writeUndo(image, { version: WHETSTONE_VERSION, settings: "WS" }), null);
+    const made = assemble(overlay.segments(), original);
+    return { at: image.stat(UNDO_ISO_PATH).lba * SECTOR_SIZE - original.length, made };
+  };
+  assert.equal(place(0).at, 0);
+  const { at, made } = place(SECTOR_SIZE + 1);
+  assert.equal(at, UNDO_STEP);
+  const end = original.length + 2 * SECTOR_SIZE;
+  assert.ok(
+    made.subarray(end, original.length + UNDO_STEP).every((byte) => byte === 0),
+    "zeros up to the record",
+  );
+  assert.equal(place(UNDO_STEP).at, UNDO_STEP);
+  assert.equal(place(UNDO_STEP + 1).at, 2 * UNDO_STEP);
+  const opened = openForPatching(memorySource(made), new Iso9660Reader(memorySource(made)));
+  assert.ok(opened.source.read(0, opened.source.totalBytes).equals(original));
+});
+
+test("a disc with its record right after its files, as they were made until December 2026, is updated to the same disc", async () => {
+  const { original, patched } = await patchedDisc();
+  class Packed extends PatchableImage {
+    override writeFile(path: string, data: Buffer) {
+      return super.writeFile(path, data);
+    }
+  }
+  const overlay = new OverlaySource(memorySource(original));
+  const image = new Packed(overlay);
+  image.writeFile("/NEW.BIN", Buffer.alloc(5000, 0xaa));
+  writeUndo(image, { version: "2026.12.24", settings: "WS" });
+  assert.ok(image.stat(UNDO_ISO_PATH).lba * SECTOR_SIZE < original.length + UNDO_STEP);
+  const old = assemble(overlay.segments(), original);
+  const again = await runWhetstone(memorySource(old), defaultWhetstoneSettings(), {}, () => {});
+  assert.equal(again.previous?.version, "2026.12.24");
+  assert.ok(assemble(again.segments!, old).equals(patched));
 });

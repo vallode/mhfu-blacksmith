@@ -10,7 +10,7 @@ import type { EventBody, EventName } from "./events.js";
 export type Props = Omit<EventBody, "event">;
 
 const SESSION_KEY = "whetstone.session";
-const TESTING = ["poogie-test", "perks-board", "pact-test"];
+const TESTING = ["poogie-test", "perks-board", "pact-test", "in-place-test"];
 let fallbackSession: string | null = null;
 
 function newId(): string {

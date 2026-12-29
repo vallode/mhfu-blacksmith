@@ -236,8 +236,9 @@ async function run(
     (line) => post({ type: "log", line }),
     progress,
   );
+  const { report, noUndo } = result;
   if (!result.segments) {
-    return { response: { type: "done", report: result.report, segments: null }, transfer: [] };
+    return { response: { type: "done", report, segments: null, noUndo }, transfer: [] };
   }
   if (result.segments.some((s) => s.kind === "transformed")) {
     post({ type: "log", line: "Writing DATA.BIN without its cipher..." });
@@ -248,7 +249,7 @@ async function run(
   const { segments, transfer } = toSegments(result.segments, source, (part) =>
     progress(before + (1 - before) * part),
   );
-  return { response: { type: "done", report: result.report, segments }, transfer };
+  return { response: { type: "done", report, segments, noUndo }, transfer };
 }
 
 scope.onmessage = (event) => {
