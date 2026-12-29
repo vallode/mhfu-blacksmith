@@ -105,7 +105,7 @@ import {
   v1ToState,
 } from "./ghost.js";
 import type { Days, Online } from "./days.js";
-import { FALLBACK_NAME, addressKey, type Linker } from "./link.js";
+import { ENTER, FALLBACK_NAME, HELLO, LINK_MAGIC, PROOF, addressKey, type Linker } from "./link.js";
 import { HUNT } from "./hunts.js";
 import { MARKS_ASK_GAP_MS, askedMacs, isMarksAsk, macHex, type Marks } from "./marks.js";
 import { EVENTS_PER_SECOND, isEventsPacket, type EventQuests } from "./events.js";
@@ -142,8 +142,12 @@ export const SOULS_PER_SECOND = 15;
  * at most, and a PROOF as its CHALLENGE comes. Each can cost a lookup and a line of the log.
  */
 export const LINKS_PER_SECOND = 5;
-/** HUNTs, apart: a disc with many to share sends the next as soon as the last is answered. */
-export const HUNTS_PER_SECOND = 60;
+/**
+ * HUNTs, apart: a disc with many to share sends the next as soon as the last is answered, one
+ * at a time, so a round trip and a frame each. One past this isn't answered, and the disc
+ * sends it again 5 s later.
+ */
+export const HUNTS_PER_SECOND = 20;
 /**
  * Scans a control connection is answered at once in a second: a game's takes about one
  * (packages/whetstone/docs/online-hall.md). Past it, one more is answered at the next sweep, however
@@ -197,7 +201,8 @@ export interface Link {
   close(reason: string): void;
 }
 
-type PoMode = "init" | "pdp" | "listen" | "connect" | "ptp";
+/** "rival": a PDP socket kept off its port by one from another address (Hub.keeps). */
+type PoMode = "init" | "pdp" | "rival" | "listen" | "connect" | "ptp";
 
 export interface Limits {
   /** Connections in all (aemu_postoffice: `max_num_sessions`). */
@@ -449,6 +454,51 @@ const STALE_LOGIN_MS = 10_000;
 const HOUR_MS = 3_600_000;
 /** Logins kept a MAC, for ClientStats.loginsHour (dashboard.ts shows this many as "20+"). */
 const LOGINS_KEPT = 20;
+/** A token bucket's size and how fast it fills again (Bucket). */
+export interface Rate {
+  perSecond: number;
+  burst: number;
+}
+/** Groups one control connection may join: each is told to everyone in the group. Past it, it's dropped. */
+export const JOINS: Rate = { perSecond: 1, burst: 10 };
+/** ... and one address (addressKey), whose burst is as many as it may have connections (DEFAULT_LIMITS). */
+export const JOINS_PER_ADDRESS: Rate = { perSecond: 20, burst: 256 };
+/** Logins from one address: all of a carrier's NAT may come back at once. Past it, one is dropped. */
+export const LOGINS_PER_ADDRESS: Rate = { perSecond: 10, burst: 256 };
+/**
+ * Datagrams a player (MAC) may have delivered, a broadcast's counted once for each it goes to, up to
+ * MAX_BROADCAST_CHARGE: a released disc moving in a village of 300 sends 4,500 a second. Past it
+ * they're let go.
+ */
+export const PDP_PACKETS: Rate = { perSecond: 6000, burst: 12_000 };
+/**
+ * ... and their bytes with the relay's header, counted likewise: that disc's come to 315 KB a second.
+ * The burst is half of what server.ts lets wait for a slow player (OUT_LIMIT) before it's dropped.
+ */
+export const PDP_BYTES: Rate = { perSecond: 512 * 1024, burst: 512 * 1024 };
+/** An address may have this many players' worth of both, every copy of a broadcast counted. */
+export const PDP_ADDRESS_SHARE = 20;
+/**
+ * Copies of a broadcast that count against its player: a crowd, which anyone can bring, can't use up
+ * what the others in it may send. Its address pays for all of them, which bounds what one can cause.
+ */
+export const MAX_BROADCAST_CHARGE = 8;
+/** Players of one address (addressKey) in a group: a household's or a carrier's, not a crowd. */
+export const MAX_GROUP_PER_ADDRESS = 16;
+/** Lines of the log for one MAC's logins, joins, logouts and failed PTP; how many were left out is on the next. */
+export const LOG_LINES: Rate = { perSecond: 0.1, burst: 20 };
+/** An address may have this many players' worth of them, as a MAC is anyone's to make up. */
+export const LOG_ADDRESS_SHARE = PDP_ADDRESS_SHARE;
+/**
+ * ... for what an address does with no player to name: connections refused, or dropped before their
+ * login or init, and PTP failures with no login from there. And for every address together, as addresses are cheap.
+ */
+export const LOG_ADDRESS_LINES: Rate = { perSecond: 0.1, burst: 20 };
+export const LOG_STRANGER_LINES: Rate = { perSecond: 2, burst: 200 };
+/** Players (or addresses) each of the hub's memories of them holds, the longest untouched let go first. */
+export const REMEMBERED_MAX = 4096;
+/** Ended shared-MAC addresses remembered on one login (Conn.strangers), oldest dropped past this. */
+export const MAX_STRANGERS = 64;
 /** What a relay socket may have sent that nothing is reading yet: a PTP connect's bytes before its accept. */
 const PTP_EARLY_MAX = 64 * 1024;
 /** How often a player's nearest-peers radius is worked out again. */
@@ -481,8 +531,12 @@ const LINK_GROUP = "POKKE";
 const BEACON_IP = 0xc0000201;
 const BEACON_NAME = new Uint8Array(NICKNAME_LEN).map((_, i) => "Whetstone".charCodeAt(i) || 0);
 const CHAT_SLOW_DOWN = chatText("You are sending messages too often, please slow down :)");
-/** Told to each of two players whose PPSSPPs share a MAC, once they're both linked. */
+/** Told to each of two players whose PPSSPPs share a MAC, once they're both linked or want one port. */
 const SHARED_MAC = chatText("Another PPSSPP here has your MAC: change it in Networking");
+/** ... and each login once in this long. */
+const SHARED_MAC_EVERY_MS = 60 * 60 * 1000;
+/** Why a PTP socket is dropped that would take the place of another address's (Hub.keeps). */
+export const IN_USE = "that player's socket is open from another address";
 /** Told to a player who shows as someone else for using a protected name (names.ts). */
 const NAME_TAKEN = "Others see you as Hunter: that name is a team member's";
 /** ... once they've been in the group this long: a name's owner has proven it by then. */
@@ -607,20 +661,35 @@ class Conn {
   group?: Group;
   /** The address it came from. */
   addr?: string;
+  /** ... as addresses are told apart (addressKey): an IPv6 one's /64. Set with `cameFrom`. */
+  addrKey?: string;
+  /** On a login: the groups it may still join (JOINS). */
+  joins?: Bucket;
+  /** On a login, or a relay socket with none: what its player may still have delivered (PDP_PACKETS, PDP_BYTES). */
+  pdpPackets?: Bucket;
+  pdpBytes?: Bucket;
   /** Whether it counts against its MAC's relay sockets. */
   counted = false;
   /** Chat messages this client may still send at once (CHAT_BURST at most), as of chatAt. */
   chatTokens = CHAT_BURST;
   /** When chatTokens was last brought up to date (hub clock). */
   chatAt = 0;
-  /** The linked hunter this player proved to be this session (link.ts), hex. */
+  /**
+   * The linked hunter this player proved to be this session (link.ts), hex. On a relay socket from
+   * another address than its login's (Hub.voiceOf): the one proven over it.
+   */
   hunter?: string;
   /** When it was opened (hub clock), for the log. */
   openedAt = 0;
   /** Relay sockets its player opened while it was logged in, for the log. */
   relaySockets = 0;
-  /** On a login: its player's PPSSPP port offset as last read, kept while no PDP socket is open (ports.ts). */
+  /**
+   * On a login: its player's PPSSPP port offset as last read, kept while no PDP socket is open (ports.ts).
+   * On a PDP socket: its login's (loginOf), by which its ports are translated.
+   */
   offset?: number;
+  /** ... and whether it was read from PDP sockets of the login's own address, so nobody else's count any more (Hub.readOffset). */
+  offsetHere = false;
   /** On a login: when a PTP failure of its player's was last logged (Hub.logPtp). */
   ptpLoggedAt?: number;
   /** Its scans, and when it last asked for one, for the log. */
@@ -640,12 +709,16 @@ class Conn {
   /** In a group with no relay socket for NO_RELAY_MS (Hub.checkRelay), until it opens one. */
   noRelay = false;
   /**
-   * On a login given its MAC back (Hub.handBack): the addresses of the logins that shared it
+   * On a login given its MAC back (Hub.handBack): the addresses (addrKey) of the logins that shared it
    * and ended. A relay socket from one isn't this player's.
    */
   strangers?: Set<string>;
-  /** On a MAC's login: the addresses, not its own, of the other logins open on it (Hub.noteSharers). */
-  sharers?: Set<string>;
+  /** On a login: a relay socket has come from its own address, so one from elsewhere can't say who it is (Hub.link). */
+  relayHere = false;
+  /** On a login: when it was last told SHARED_MAC. */
+  sharedAt?: number;
+  /** The last broadcast it was a target of (Hub.fanOut). */
+  fanned = 0;
   /** On a relay socket: it may be an ended login's on its MAC, so it goes once silent (Hub.handBack). */
   unsure = false;
   /** On a login: its hunter's name, from its hall (hall.ts) or village (ghost.ts) packets: UTF-16, 8 characters. */
@@ -671,6 +744,8 @@ class Conn {
   // po
   mode: PoMode = "init";
   port = 0;
+  /** When this socket's address has held its port since (inherited on same-address replacement, Hub.stays). */
+  since?: number;
   dmac?: string;
   dport = 0;
   /** The MAC a relay socket's init sends to, as a number. */
@@ -695,7 +770,7 @@ class Conn {
   /** The squared distance past which it gets nothing from its place (the interest cap). */
   max2 = Infinity;
   radiusAt = -Infinity;
-  sentAt?: Map<Conn, { at: number; sig: number }>;
+  sentAt?: WeakMap<Conn, { at: number; sig: number }>;
   /** What of each sender's state it was last given while away from the village (awayDue). */
   awaySent?: WeakMap<Conn, { at: number; sig: number }>;
   /** States to the hub until the next ALIVE_PACKET. */
@@ -724,6 +799,11 @@ class Conn {
     readonly kind: "ctl" | "po",
     readonly link: Link,
   ) {}
+
+  cameFrom(addr: string | undefined): void {
+    this.addr = addr;
+    this.addrKey = addr === undefined ? undefined : addressKey(addr);
+  }
 }
 
 /**
@@ -745,20 +825,50 @@ const OWN = [
   "identities",
   "sentAt",
   "awaySent",
+  "addrKey",
+  "fanned",
   "named",
 ] as const satisfies readonly (keyof Conn)[];
 
 /** A Conn for the next process; other connections it points at are places in HubState.conns. */
-type ConnState = Omit<Conn, (typeof OWN)[number] | "peer" | "pactSocket"> & {
+type ConnState = Omit<Conn, (typeof OWN)[number] | "peer" | "pactSocket" | "cameFrom"> & {
   peer?: number;
   pactSocket?: { conn: number; port: number };
 };
+
+/** What's left of a Rate, as of `at` (hub clock); below 0 when the last thing taken cost more than there was. */
+interface Bucket {
+  left: number;
+  at: number;
+}
+
+/** What's left of the log for someone, and the lines of theirs left out since the last. */
+interface LogRoom {
+  room: Bucket;
+  missed: number;
+}
+
+/** What an address may still do. */
+interface AddressRates {
+  logins: Bucket;
+  joins: Bucket;
+  pdpPackets: Bucket;
+  pdpBytes: Bucket;
+}
+
+/** Who a MAC was last proven to be, and where from and when (VOUCH_MS). */
+interface Vouch {
+  hunter: string;
+  addr?: string;
+  at: number;
+}
 
 /** Everything the hub knows, for the process that takes over from this one (handover.ts). */
 export interface HubState {
   conns: ConnState[];
   groups: (Omit<Group, "members"> & { members: number[] })[];
   users: [mac: string, conn: number][];
+  /** Each MAC's newest login's; that login has it too, but for an older release's. */
   offsets: Map<number, number>;
   /** Held relay sockets, and PTP connects waiting to be accepted, as places in `conns`. */
   held: number[];
@@ -774,6 +884,9 @@ export interface HubState {
   mirrors?: ConnState[];
   peers?: number[];
   hunters?: Map<string, PeerHunter>;
+  vouches?: Map<string, Vouch>;
+  nameTold?: Map<string, number>;
+  rates?: Map<string, AddressRates>;
   nextId?: number;
   nextStream?: number;
 }
@@ -799,6 +912,8 @@ export class Hub {
    */
   private readonly byMac = new Map<string, Set<Conn>>();
   private users = new Map<string, Conn>();
+  /** Every login open on each MAC, this server's and the others', in the order they came. */
+  private logins = new Map<string, Set<Conn>>();
   private groups = new Map<string, Group>();
   /** Hunters in all of each game's Gathering Halls. */
   private readonly hallHunters = new Map<string, number>();
@@ -806,8 +921,11 @@ export class Hub {
   private readonly rosters = new Map<string, MadeRoster>();
   /** PDP sockets by MAC, then port: the relay's lookup for every datagram. */
   private pdps = new Map<number, Map<number, Conn>>();
-  /** Each MAC's PPSSPP port offset, read from its open PDP sockets' ports (ports.ts). */
-  private offsets = new Map<number, number>();
+  /**
+   * The PPSSPP port offsets of each MAC with a PDP socket open (ports.ts): its logins', each once, the
+   * oldest login's first. More than one only on a shared MAC.
+   */
+  private offsets = new Map<number, number[]>();
   private listeners = new Map<string, Conn>();
   private connects = new Map<string, Conn>();
   private pending = new Set<Conn>();
@@ -819,7 +937,23 @@ export class Hub {
   /** Relay sockets held past the init limit for their player's login (Hub.hold): their datagrams are let go. */
   private held = new Set<Conn>();
   private heldPerIp = new Map<string, number>();
+  /** Relay sockets by MAC and address (macKeyAt), so one address can't use up another's. */
   private perMac = new Map<string, number>();
+  /** What each address may still do, by addrKey. */
+  private rates = new Map<string, AddressRates>();
+  /** Each MAC's room in the log (LOG_LINES), and the lines left out since the last. */
+  private logged = new Map<string, LogRoom>();
+  /** ... each address's for all its players (LOG_ADDRESS_SHARE). */
+  private loggedAt = new Map<string, LogRoom>();
+  /** ... each address's with no player (LOG_ADDRESS_LINES), and what they have together (LOG_STRANGER_LINES). */
+  private loggedFrom = new Map<string, LogRoom>();
+  private loggedStrangers?: LogRoom;
+  /** PDP sockets kept off their port by another address's (keeps), by MAC. */
+  private rivals = new Map<string, Set<Conn>>();
+  /** Players the datagram being handled has gone to, for what it costs its sender. */
+  private copies = 0;
+  /** Counts broadcasts, so each reaches a socket once (fanOut). */
+  private fans = 0;
   private flushTimer: unknown;
   private nextIp = 1;
   /** When each player (MAC) was last welcomed, for `welcome`. */
@@ -840,6 +974,8 @@ export class Hub {
     pdpHub: 0,
     pdpDelivered: 0,
     pdpSkipped: 0,
+    /** Datagrams let go past PDP_PACKETS or PDP_BYTES. */
+    pdpLimited: 0,
     refused: 0,
     /** Throws caught on the way in (Hub.failed): a bug, each one logged with its stack. */
     errors: 0,
@@ -848,10 +984,10 @@ export class Hub {
     logouts: 0,
   };
   /** Each MAC's last proven hunter, and where it was proven from and when (VOUCH_MS). */
-  private readonly vouches = new Map<string, { hunter: string; addr?: string; at: number }>();
+  private readonly vouches = new Map<string, Vouch>();
   /**
-   * Counts every change to who a login is proven to be, or to a hunter's account: whether a
-   * name may be shown, worked out before one, may no longer be so.
+   * Counts every change to who a login or relay socket is proven to be, or to a hunter's account:
+   * whether a name may be shown, worked out before one, may no longer be so.
    */
   private proofs = 0;
   /** When each player was last told NAME_TAKEN. */
@@ -886,7 +1022,7 @@ export class Hub {
       (addr !== undefined && (this.perIp.get(addressKey(addr)) ?? 0) >= limits.perIp)
     ) {
       this.totals.refused++;
-      this.options.log?.(`refused ${kind} from ${addr ?? "?"}: too many connections`);
+      this.logStranger(addr, `refused ${kind} from ${addr ?? "?"}: too many connections`);
       try {
         link.close("too many connections");
       } catch {
@@ -897,10 +1033,8 @@ export class Hub {
     const conn = new Conn(kind, link);
     conn.openedAt = this.now();
     conn.heardAt = conn.openedAt;
-    if (addr !== undefined) {
-      conn.addr = addr;
-      increment(this.perIp, addressKey(addr));
-    }
+    conn.cameFrom(addr);
+    if (conn.addrKey !== undefined) increment(this.perIp, conn.addrKey);
     this.addOwn(conn);
     if (kind === "po") this.awaitInit(conn, INIT_LIMIT_MS);
   }
@@ -917,12 +1051,10 @@ export class Hub {
     this.unindexMac(conn);
   }
 
-  /** Gives a connection its MAC, in every form it's kept in. */
+  /** Gives a connection its MAC, and finds it by it from then on (withMac). */
   private setMac(conn: Conn, mac: string): void {
     this.unindexMac(conn);
-    conn.mac = mac;
-    conn.macRaw = macBytes(mac);
-    conn.macNum = macNumber(conn.macRaw);
+    putMac(conn, mac);
     this.indexMac(conn);
   }
 
@@ -1020,8 +1152,10 @@ export class Hub {
    * Drops control connections that don't log in (LOGIN_LIMIT_MS), and what has said nothing
    * for too long: control connections (CTL_IDLE_MS, or CTL_HALL_IDLE_MS in a hall and
    * CTL_QUEST_IDLE_MS out on its quest, less while a party loads: heldUp), and relay sockets
-   * whose player isn't logged in, held or left open after their login went, or maybe so (Conn.unsure; HELD_IDLE_MS). By what came in
-   * only: a busy group's news to a frozen player isn't a sign of life. And answers the scans
+   * whose player isn't logged in, held or left open after their login went, or maybe so (Conn.unsure), and rivals (HELD_IDLE_MS). By what came in
+   * only: a busy group's news to a frozen player isn't a sign of life. A login with a newer one on
+   * its MAC goes as soon as it's stale: this server may have heard of that one before it was, and
+   * the others take it for alive until told (keeps). And answers the scans
    * owed (SCANS_PER_SECOND), and looks for players with no relay (checkRelay). server.ts
    * calls it every second.
    */
@@ -1031,6 +1165,10 @@ export class Hub {
       if (conn.kind === "ctl" && !conn.mac) {
         if (now - conn.openedAt >= LOGIN_LIMIT_MS)
           this.guard(conn, () => this.kick(conn, "no login"));
+        continue;
+      }
+      if (conn.kind === "ctl" && this.stale(conn) && this.outdated(conn)) {
+        this.guard(conn, () => this.kick(conn, "logged in again"));
         continue;
       }
       if (conn.scanOwed) this.guard(conn, () => this.scan(conn));
@@ -1043,6 +1181,7 @@ export class Hub {
               : CTL_HALL_IDLE_MS
           : this.held.has(conn) ||
               conn.unsure ||
+              conn.mode === "rival" ||
               (conn.mode !== "init" && !this.users.has(conn.mac!))
             ? HELD_IDLE_MS
             : Infinity;
@@ -1053,6 +1192,15 @@ export class Hub {
         this.guard(conn, () => this.dropLoading(conn, quiet));
       else if (conn.group) this.guard(conn, () => this.checkRelay(conn, now));
     }
+    // Those whose ports' holders have gone stale meanwhile.
+    for (const mac of [...this.rivals.keys()]) this.guard(undefined, () => this.seatRivals(mac));
+  }
+
+  /** Whether a newer login is open on a login's MAC, here or on another server. */
+  private outdated(conn: Conn): boolean {
+    for (const other of this.logins.get(conn.mac!) ?? [])
+      if (other !== conn && this.newer(other, conn)) return true;
+    return false;
   }
 
   /**
@@ -1091,9 +1239,15 @@ export class Hub {
     return [...this.withMac(mac)].filter((c) => c.kind === "po" && c.server === undefined);
   }
 
-  /** Whether a login's player has a relay socket, one from before this login too, or has had one in it. */
+  /**
+   * Whether a login's player has a relay socket, one from before this login too, or has had one in
+   * it. Not that of another player who shares the MAC.
+   */
   private hasRelay(conn: Conn): boolean {
-    return conn.relaySockets > 0 || this.perMac.has(conn.mac!) || this.pdps.has(conn.macNum);
+    if (conn.relaySockets > 0 || this.perMac.has(macKeyAt(conn))) return true;
+    for (const po of this.pdps.get(conn.macNum)?.values() ?? [])
+      if (this.loginsOfSocket(po).includes(conn)) return true;
+    return false;
   }
 
   /**
@@ -1121,7 +1275,7 @@ export class Hub {
 
   private ctl(conn: Conn): void {
     while (conn.inbuf.length && !conn.closed) {
-      const op = conn.inbuf[0];
+      const op = conn.inbuf[0]!;
       const size = CTL_C2S_SIZE[op];
       if (size === undefined) return this.kick(conn, `unknown opcode ${op}`);
       if (conn.inbuf.length < size) return;
@@ -1147,6 +1301,9 @@ export class Hub {
           ) {
             return this.kick(conn, "bad login");
           }
+          const from = this.ratesOf(conn);
+          if (from && !take(from.logins, LOGINS_PER_ADDRESS, this.now()))
+            return this.kick(conn, "logging in too often");
           this.login(conn, mac, name, product);
           break;
         }
@@ -1154,7 +1311,7 @@ export class Hub {
           const group = packet.subarray(1, 1 + GROUP_LEN);
           let k = 0;
           for (; k < GROUP_LEN && group[k] !== 0; k++) {
-            const c = group[k];
+            const c = group[k]!;
             const ok =
               (c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a);
             if (!ok) return this.kick(conn, "bad group name");
@@ -1162,6 +1319,16 @@ export class Hub {
           if (conn.group) return this.kick(conn, "already in a group");
           if (fieldText(packet, 1, GROUP_LEN) === BEACON)
             return this.kick(conn, "the beacon isn't a group");
+          // Not simply let go: the game would wait for its answer. A leave needs no count, as
+          // only one that follows a join is told to anyone.
+          const [now, from] = [this.now(), this.ratesOf(conn)];
+          if (
+            !take((conn.joins ??= full(JOINS, now)), JOINS, now) ||
+            (from && !take(from.joins, JOINS_PER_ADDRESS, now))
+          )
+            return this.kick(conn, "joining groups too often");
+          if (this.crowded(conn, fieldText(packet, 1, GROUP_LEN)))
+            return this.kick(conn, "too many players from one address in the group");
           this.join(conn, fieldText(packet, 1, GROUP_LEN));
           break;
         }
@@ -1265,7 +1432,7 @@ export class Hub {
     return out;
   }
 
-  /** Whether a player may go by this name (names.ts). */
+  /** Whether a player may go by this name (names.ts); of a relay socket, by what was proven over it. */
   private mayUse(conn: Conn, name: string): boolean {
     const { names } = this.options;
     if (!names || names.allows(name, undefined)) return true;
@@ -1280,10 +1447,11 @@ export class Hub {
     return { id, discordName: linker.discordName(id), account: linker.accountOf(id) };
   }
 
-  /** The hunter this login's MAC and address were last proven to be, for its name only (VOUCH_MS). */
+  /** The hunter this login's MAC and address were last proven to be, for its name and port only (VOUCH_MS). */
   private vouchedHunter(conn: Conn): string | undefined {
     const last = this.vouches.get(conn.mac!);
-    if (!last || conn.addr === undefined || last.addr !== conn.addr) return undefined;
+    if (!last || last.addr === undefined || addressKey(last.addr) !== conn.addrKey)
+      return undefined;
     return this.now() - last.at < VOUCH_MS ? last.hunter : undefined;
   }
 
@@ -1297,12 +1465,12 @@ export class Hub {
   private vouched(conn: Conn, payload: Uint8Array): Uint8Array {
     if (!this.options.names) return payload;
     return vouched(payload, (name, mac) => {
-      // On a shared MAC, the login from this socket's address: the other's proof isn't theirs.
-      const owner = this.loginOf(conn);
+      // Only the login from this socket's address: another's proof isn't theirs.
+      const owner = this.voiceOf(conn);
       // A quest's host passes on the others' names: each is that hunter's to have, not the host's.
       if (mac && mac !== conn.mac) {
         const named = this.users.get(mac);
-        const here = named?.group !== undefined && named.group === owner?.group;
+        const here = named?.group !== undefined && named.group === this.loginOf(conn)?.group;
         return here ? this.mayUse(named, name) : this.options.names!.allows(name, undefined);
       }
       const allowed = this.mayShow(conn, owner, name);
@@ -1312,8 +1480,9 @@ export class Hub {
   }
 
   /**
-   * Whether a socket's player (`owner`, if logged in) may go by the name its packet gives. Its
-   * packets give the same one many times a second, so the last answer is kept while it stands.
+   * Whether a socket's player may go by the name its packet gives: `owner`, the login it speaks for
+   * (voiceOf), or with none, who was proven over the socket. Its packets give the same one many
+   * times a second, so the last answer is kept while it stands.
    */
   private mayShow(conn: Conn, owner: Conn | undefined, name: string): boolean {
     const last = conn.named;
@@ -1325,10 +1494,11 @@ export class Hub {
       conn.named = { name, allowed: true };
       return true;
     }
-    const allowed = owner !== undefined && this.mayUse(owner, name);
+    const player = owner ?? conn;
+    const allowed = this.mayUse(player, name);
     // One allowed for an earlier login's proof isn't kept: that ends by itself (VOUCH_MS).
     conn.named =
-      allowed && !owner.hunter
+      allowed && !player.hunter
         ? undefined
         : { name, allowed, proven: { owner, proofs: this.proofs } };
     return allowed;
@@ -1354,20 +1524,24 @@ export class Hub {
     // A stock server keeps both and warns; the newer login is the one that's reachable. First,
     // so an older one that ends here has no MAC to hand back.
     this.users.set(mac, conn);
+    this.addLogin(conn);
     this.tell({ t: "login", ...this.loginOfConn(conn) });
     const shared = this.displace(conn);
-    this.noteSharers(mac);
     this.totals.logins++;
     this.noteLogin(mac);
     this.options.days?.login(mac, fieldText(name, 0, NICKNAME_LEN));
-    this.options.log?.(
-      `login ${who(conn)} ${product} from ${conn.addr ?? "?"}` +
+    this.logSession(
+      conn,
+      () =>
+        `login ${who(conn)} ${product} from ${conn.addr ?? "?"}` +
         (shared ? " (another login on this MAC is still open: a shared MAC?)" : ""),
     );
     if (this.options.welcome && WHETSTONE_PRODUCT.test(product))
       this.chatOnce(conn, this.options.welcome, this.welcomed, WELCOME_EVERY_MS);
+    this.reoffset(conn);
     // Relay sockets that came first (PPSSPP may open them while its login is still on the way).
     this.letIn(mac);
+    this.settlePorts(mac);
   }
 
   /**
@@ -1376,8 +1550,8 @@ export class Hub {
    */
   private displace(conn: Conn): boolean {
     let shared = false;
-    for (const other of this.withMac(conn.mac!)) {
-      if (other === conn || other.kind !== "ctl") continue;
+    for (const other of [...(this.logins.get(conn.mac!) ?? [])]) {
+      if (other === conn) continue;
       if (other.server === undefined && this.stale(other)) this.kick(other, "logged in again");
       else shared = true;
     }
@@ -1415,12 +1589,14 @@ export class Hub {
     yield* this.mirrors;
   }
 
-  /** Lets in the relay sockets that wait for this player's login. */
+  /** Lets in the relay sockets that wait for this player's login; not another address's, which wait for its own. */
   private letIn(mac: string): void {
     const waiting = this.waiting.get(mac);
     if (!waiting) return;
-    this.waiting.delete(mac);
-    for (const socket of waiting) {
+    for (const socket of [...waiting]) {
+      if (!this.loginFrom(mac, socket.addrKey)) continue;
+      waiting.delete(socket);
+      if (!waiting.size && this.waiting.get(mac) === waiting) this.waiting.delete(mac);
       socket.waitingFor = undefined;
       this.unhold(socket);
       if (!socket.closed) this.po(socket);
@@ -1434,14 +1610,85 @@ export class Hub {
 
   private noteLogin(mac: string): void {
     const now = this.now();
-    // Forget the hour-old ones now and then, so the map holds an hour's players at most.
-    if (this.loginsOf.size >= 1024) {
-      for (const [other, times] of this.loginsOf)
-        if (now - times[times.length - 1]! >= HOUR_MS) this.loginsOf.delete(other);
+    const times = [...(this.loginsOf.get(mac) ?? []), now].slice(-LOGINS_KEPT);
+    remember(this.loginsOf, mac, times, (t) => now - t[t.length - 1]! >= HOUR_MS);
+  }
+
+  private addLogin(conn: Conn): void {
+    let logins = this.logins.get(conn.mac!);
+    if (!logins) this.logins.set(conn.mac!, (logins = new Set()));
+    logins.add(conn);
+    conn.relayHere ||= this.hasRelayHere(conn);
+  }
+
+  private removeLogin(conn: Conn): void {
+    const logins = this.logins.get(conn.mac!);
+    if (logins?.delete(conn) && !logins.size) this.logins.delete(conn.mac!);
+  }
+
+  /** Whether a login's player has a PDP socket open from the login's own address. */
+  private hasRelayHere({ macNum, addrKey }: Conn): boolean {
+    if (addrKey === undefined) return false;
+    for (const po of this.pdps.get(macNum)?.values() ?? []) if (po.addrKey === addrKey) return true;
+    return false;
+  }
+
+  /**
+   * A relay socket taken in, noted on the logins of its address. Those from elsewhere stay, as a
+   * carrier may give each connection its own, until one from the login's wants their port (keeps).
+   */
+  private noteRelay(socket: Conn): void {
+    if (socket.addrKey === undefined) return;
+    for (const login of this.logins.get(socket.mac!) ?? [])
+      if (login.addrKey === socket.addrKey) login.relayHere = true;
+  }
+
+  /** What an address may still do; undefined with no address. */
+  private ratesOf({ addrKey }: Conn): AddressRates | undefined {
+    if (addrKey === undefined) return undefined;
+    const now = this.now();
+    const rates = this.rates.get(addrKey) ?? {
+      logins: full(LOGINS_PER_ADDRESS, now),
+      joins: full(JOINS_PER_ADDRESS, now),
+      pdpPackets: full(PDP_PACKETS, now, PDP_ADDRESS_SHARE),
+      pdpBytes: full(PDP_BYTES, now, PDP_ADDRESS_SHARE),
+    };
+    // Each time, so others' addresses don't push out one in use, and its limits with it.
+    remember(this.rates, addrKey, rates);
+    return rates;
+  }
+
+  /** A line of the log on a login, if its MAC (LOG_LINES) and its address (LOG_ADDRESS_SHARE) have room for one. */
+  private logSession(login: Conn, line: () => string): void {
+    if (!this.options.log) return;
+    const now = this.now();
+    const mac = login.mac!;
+    const last = this.logged.get(mac) ?? { room: full(LOG_LINES, now), missed: 0 };
+    remember(this.logged, mac, last);
+    if (!roomFor(last, LOG_LINES, now)) return;
+    const { addrKey } = login;
+    let here: LogRoom | undefined;
+    if (addrKey !== undefined) {
+      const room = full(LOG_LINES, now, LOG_ADDRESS_SHARE);
+      here = this.loggedAt.get(addrKey) ?? { room, missed: 0 };
+      remember(this.loggedAt, addrKey, here);
+      if (!roomFor(here, LOG_LINES, now, LOG_ADDRESS_SHARE)) return;
     }
-    const times = this.loginsOf.get(mac) ?? [];
-    times.push(now);
-    this.loginsOf.set(mac, times.slice(-LOGINS_KEPT));
+    this.options.log(
+      line() + leftOut(last, "this MAC's") + (here ? leftOut(here, "this address's") : ""),
+    );
+  }
+
+  /** A line of the log on a connection with no player of its own, if its address and all of them have room for one. */
+  private logStranger(addr: string | undefined, line: string): void {
+    if (!this.options.log) return;
+    const now = this.now();
+    const key = addr === undefined ? "" : addressKey(addr);
+    const last = this.loggedFrom.get(key) ?? { room: full(LOG_ADDRESS_LINES, now), missed: 0 };
+    remember(this.loggedFrom, key, last);
+    const all = (this.loggedStrangers ??= { room: full(LOG_STRANGER_LINES, now), missed: 0 });
+    if (!roomFor(last, LOG_ADDRESS_LINES, now) || !roomFor(all, LOG_STRANGER_LINES, now)) return;
+    this.options.log(line + leftOut(last, "this address's") + leftOut(all, "all addresses'"));
   }
 
   /** A chat line from Server. */
@@ -1455,12 +1702,17 @@ export class Hub {
     const now = this.now();
     const last = told.get(conn.mac!);
     if (last !== undefined && now - last < everyMs) return;
-    // Forget the old ones now and then, so the map holds one period's players at most.
-    if (told.size >= 1024) {
-      for (const [mac, at] of told) if (now - at >= everyMs) told.delete(mac);
-    }
-    told.set(conn.mac!, now);
+    remember(told, conn.mac!, now, (at) => now - at >= everyMs);
     this.say(conn, chatText(text));
+  }
+
+  /** Whether a group has all the players of a login's address it may (MAX_GROUP_PER_ADDRESS). */
+  private crowded(conn: Conn, text: string): boolean {
+    if (conn.addrKey === undefined) return false;
+    let here = 0;
+    for (const m of this.groups.get(`${gameKey(conn.product!)}/${text}`)?.members ?? [])
+      if (m.addrKey === conn.addrKey) here++;
+    return here >= MAX_GROUP_PER_ADDRESS;
   }
 
   /** Puts a login in a group; `already` if it was there before its server linked with this one. */
@@ -1508,7 +1760,7 @@ export class Hub {
     conn.group = group;
     conn.groupAt = this.now();
     if (conn.server === undefined)
-      this.options.log?.(`join ${who(conn)} ${text} (${group.members.size} in it)`);
+      this.logSession(conn, () => `join ${who(conn)} ${text} (${group.members.size} in it)`);
     this.queue(conn, bssidPacket(group.bssid));
     if (conn.server === undefined) this.tell({ t: "join", id: conn.id, group: text });
   }
@@ -1562,7 +1814,7 @@ export class Hub {
       const group = this.groups.get(`${game}/${hallGroup(hall)}`);
       groups.push(group);
       for (const member of group?.members ?? []) {
-        halls[hall].push({
+        halls[hall]!.push({
           name: member.hallName ?? nicknameName(this.nickname(member)),
           state: member.hallState,
         });
@@ -1613,7 +1865,7 @@ export class Hub {
     }
     return parties
       .map(({ taker, from, hunters }) => {
-        const quest = hunters.map((slot) => members[slot].quest).find((on) => on !== undefined);
+        const quest = hunters.map((slot) => members[slot]!.quest).find((on) => on !== undefined);
         const name = quest === undefined ? "" : (quest.name ?? questName(quest.id) ?? "");
         // A quest from a file is another hunt than the game's with its number.
         const own = quest?.name === undefined ? quest?.id : undefined;
@@ -1622,7 +1874,7 @@ export class Hub {
         const [map, limit] = (own === undefined ? undefined : questPlace(own)) ?? [];
         const minutes = Math.floor((this.now() - from) / 60_000);
         // The taker may be back early, or gone.
-        const poster = hunters.find((slot) => members[slot].mac === taker);
+        const poster = hunters.find((slot) => members[slot]!.mac === taker);
         return { hunters, minutes, quest: name, monster, stars, map, limit, poster };
       })
       .sort((a, b) => b.minutes - a.minutes);
@@ -1630,18 +1882,18 @@ export class Hub {
 
   /** The quest a player's PACT names, for the hall's roster: read at its own server, which tells the rest. */
   private onQuest(conn: Conn, payload: Uint8Array): void {
-    const owner = this.users.get(conn.mac!);
+    const owner = this.voiceOf(conn);
     const ask = readPact(payload);
     if (!owner?.group || owner.group.hall < 0 || !ask || owner.quest?.id === ask.quest) return;
-    if (!speaksFor(conn, owner) || this.tooMuchNews(owner)) return;
+    if (this.tooMuchNews(owner)) return;
     owner.quest = { id: ask.quest, name: this.options.events?.nameOf(ask.quest) };
     this.staleRoster(owner);
     this.tell({ t: "hall", ...this.loginRef(owner), quest: owner.quest });
   }
 
   /**
-   * Counts one more thing new of a login's hunter, or of a socket that doesn't speak for its
-   * MAC's login; whether it's past HALL_NEWS_PER_SECOND.
+   * Counts one more thing new of a login's hunter, or of a socket that doesn't speak for one
+   * (voiceOf); whether it's past HALL_NEWS_PER_SECOND.
    */
   private tooMuchNews(conn: Conn): boolean {
     const second = Math.floor(this.now() / 1000);
@@ -1735,9 +1987,9 @@ export class Hub {
       // As the stock relay's strict mode, only a player the control server has logged in; but
       // the stock relay waits for a login that is on its way, and so do we, within the init limit.
       const wanted = macKey(conn.inbuf, 4);
-      // One from a player who shared the MAC and logged out waits for that player's own login.
-      const login = this.users.get(wanted);
-      if (!login || (conn.addr !== undefined && login.strangers?.has(conn.addr))) {
+      // One from an address that isn't the player's (relaysFor), such as that of another who shared the
+      // MAC and logged out, waits for a login of its own.
+      if (!this.loginFrom(wanted, conn.addrKey)) {
         if (this.held.has(conn)) {
           // Its datagrams reach nobody without a login, nor are they news by the time one comes.
           const kept = withoutDatagrams(conn.inbuf);
@@ -1756,7 +2008,7 @@ export class Hub {
           for (const old of this.waiting.get(wanted) ?? [])
             if (
               this.held.has(old) &&
-              old.addr === conn.addr &&
+              old.addrKey === conn.addrKey &&
               initType(old.inbuf) === type &&
               initPort(old.inbuf) === port
             )
@@ -1777,40 +2029,54 @@ export class Hub {
       if (conn.initTimer !== undefined) this.clearTimer(conn.initTimer);
       conn.initTimer = undefined;
       const key = `${wanted}:${conn.port}`;
-      // A socket that takes the place of one the player already has needs no room.
-      const replaces =
-        (isPdp(type) && this.pdps.get(conn.macNum)?.has(conn.port)) ||
-        (type === INIT_PTP_LISTEN && this.listeners.has(key));
-      const sockets = (this.perMac.get(wanted) ?? 0) + 1;
-      if (sockets > (this.options.limits ?? DEFAULT_LIMITS).perMac && !replaces)
+      const replaces = isPdp(type)
+        ? this.pdps.get(conn.macNum)?.get(conn.port)
+        : type === INIT_PTP_LISTEN
+          ? this.listeners.get(key)
+          : undefined;
+      const kept =
+        replaces !== undefined &&
+        (replaces.server !== undefined
+          ? this.stays(replaces, conn, true)
+          : this.keeps(replaces, conn));
+      if (kept && !isPdp(type)) return this.kick(conn, IN_USE);
+      // Opened again, as PPSSPP does with one it has given up on.
+      if (isPdp(type))
+        for (const old of [...(this.rivals.get(wanted) ?? [])])
+          if (old.port === conn.port && old.addrKey === conn.addrKey) this.kick(old, "replaced");
+      const place = macKeyAt(conn);
+      const sockets = (this.perMac.get(place) ?? 0) + 1;
+      // One that takes the place of one the player already has needs no room.
+      const instead = replaces !== undefined && !kept && replaces.addrKey === conn.addrKey;
+      if (sockets > (this.options.limits ?? DEFAULT_LIMITS).perMac && !instead)
         return this.kick(conn, "too many sockets for one player");
-      this.perMac.set(wanted, sockets);
+      this.perMac.set(place, sockets);
       conn.counted = true;
       this.number(conn);
       // The first says PPSSPP's relay is on: without it no ghost or link packet reaches us.
-      const ctl = this.users.get(wanted);
+      const ctl = this.loginOf(conn);
       if (ctl) ctl.noRelay = false;
       this.relayHelped.delete(wanted);
       if (ctl && ctl.relaySockets++ === 0)
-        this.options.log?.(`relay ${who(ctl)}: first socket, port ${conn.port}`);
+        this.logSession(ctl, () => `relay ${who(ctl)}: first socket, port ${conn.port}`);
+      this.noteRelay(conn);
       switch (type) {
         case INIT_PDP:
-        case INIT_PDP_UNRELIABLE: {
-          const ports = this.portsOf(conn.macNum);
-          const old = ports.get(conn.port);
-          ports.set(conn.port, conn);
-          conn.mode = "pdp";
-          // Before the old one's end, so nobody finds the player with no socket between the two.
-          this.tell({ t: "socket", ...this.socketOfConn(conn) });
-          if (old && old !== conn) this.unseat(old);
-          this.reoffset(conn);
+        case INIT_PDP_UNRELIABLE:
+          if (kept) this.rival(conn);
+          else this.seat(conn);
           break;
-        }
-        case INIT_PTP_LISTEN:
+        case INIT_PTP_LISTEN: {
+          const old = this.listeners.get(key);
+          conn.since =
+            old && old !== conn && old.addrKey !== undefined && old.addrKey === conn.addrKey
+              ? Math.min(old.since || old.stamp, conn.stamp)
+              : conn.stamp;
           this.replace(this.listeners, key, conn);
           conn.mode = "listen";
           this.tell({ t: "socket", ...this.socketOfConn(conn) });
           break;
+        }
         case INIT_PTP_CONNECT:
           conn.mode = "connect";
           this.ptpConnect(conn);
@@ -1823,7 +2089,7 @@ export class Hub {
           return this.kick(conn, `bad init type ${type}`);
       }
     }
-    if (conn.mode === "pdp") this.pdp(conn);
+    if (conn.mode === "pdp" || conn.mode === "rival") this.pdp(conn);
     else if (conn.mode === "listen")
       conn.inbuf = EMPTY; // a listener has nothing to say
     else if (conn.mode === "connect" && conn.inbuf.length > PTP_EARLY_MAX)
@@ -1849,63 +2115,260 @@ export class Hub {
     if (old.server === undefined || old.stream) this.kick(old, "replaced");
   }
 
+  /** Gives a PDP socket its port, in place of any that has it. */
+  private seat(conn: Conn): void {
+    const ports = this.portsOf(conn.macNum);
+    const old = ports.get(conn.port);
+    conn.since =
+      old && old !== conn && old.addrKey !== undefined && old.addrKey === conn.addrKey
+        ? Math.min(old.since || old.stamp, conn.stamp)
+        : conn.stamp;
+    ports.set(conn.port, conn);
+    conn.mode = "pdp";
+    // Before the old one's end, so nobody finds the player with no socket between the two.
+    this.tell({ t: "socket", ...this.socketOfConn(conn) });
+    if (old && old !== conn) this.unseat(old);
+    this.reoffset(conn);
+  }
+
+  /**
+   * A PDP socket whose port another address's keeps. It isn't dropped: the player may be the MAC's
+   * real owner, whose link packets (isLinkAsk) are all that can tell, and PPSSPP would only open it
+   * again. It reaches nobody else and nobody reaches it, until seatRivals finds the port is its.
+   */
+  private rival(conn: Conn): void {
+    conn.mode = "rival";
+    let rivals = this.rivals.get(conn.mac!);
+    if (!rivals) this.rivals.set(conn.mac!, (rivals = new Set()));
+    rivals.add(conn);
+    // The home answers it.
+    this.tell({ t: "socket", ...this.socketOfConn(conn) });
+    const line = `relay ${conn.mac} from ${conn.addr ?? "?"}: port ${conn.port} is in use from another address`;
+    this.logStranger(conn.addr, line);
+  }
+
+  private forgetRival(conn: Conn): void {
+    const rivals = this.rivals.get(conn.mac!);
+    if (rivals?.delete(conn) && !rivals.size) this.rivals.delete(conn.mac!);
+  }
+
+  /** Gives a MAC's rivals the ports nobody keeps from them any more. */
+  private seatRivals(mac: string): void {
+    for (const conn of [...(this.rivals.get(mac) ?? [])]) {
+      if (conn.closed || conn.mode !== "rival" || !this.loginOf(conn)) continue;
+      const there = this.pdps.get(conn.macNum)?.get(conn.port);
+      if (
+        there &&
+        (there.server !== undefined ? this.stays(there, conn, true) : this.keeps(there, conn))
+      )
+        continue;
+      this.forgetRival(conn);
+      // Newer than the one it takes over from, on every server.
+      this.tell({ t: "gone", id: conn.id });
+      this.number(conn);
+      this.seat(conn);
+    }
+  }
+
+  /**
+   * Whether a relay socket keeps its place from a new one: the two are from different addresses,
+   * and there's a login at the old one's that isn't stale. So nobody who knows a player's MAC can
+   * cut them off, logged in on it or not, while the player back from another address waits
+   * STALE_LOGIN_MS at most. Another server's login is there until that server says otherwise.
+   *
+   * But a player who has proven a linked hunter (claims) takes the place of one who hasn't: whoever
+   * came first on a MAC could else keep its owner out. A link is to a Discord account, which answers
+   * for what's done with it, while a squatter with none has shown nothing. Between two who are
+   * proven, or two who aren't, the first keeps it. Both players hear that they share the MAC.
+   */
+  private keeps(old: Conn, by: Conn): boolean {
+    if (old === by || old.closed || old.addrKey === undefined || old.addrKey === by.addrKey)
+      return false;
+    const live = this.loginsAt(old).some((l) => l.server !== undefined || !this.stale(l));
+    if (!live) return false;
+    const [mine, theirs] = [this.loginOf(old), this.loginOf(by)];
+    if (mine && theirs && mine !== theirs) for (const l of [mine, theirs]) this.sayShared(l);
+    return this.claims(old) || !this.claims(by);
+  }
+
+  /** The logins on a relay socket's MAC from its own address. */
+  private loginsAt({ mac, addrKey }: Conn): Conn[] {
+    return [...(this.logins.get(mac!) ?? [])].filter((l) => l.addrKey === addrKey);
+  }
+
+  /** Whether a relay socket's player is a proven hunter, or was from this address not long ago. */
+  private claims(socket: Conn): boolean {
+    return this.loginsAt(socket).some((l) => (l.hunter ?? this.vouchedHunter(l)) !== undefined);
+  }
+
+  /** Tells a player another has their MAC, once in SHARED_MAC_EVERY_MS a login. */
+  private sayShared(login: Conn): void {
+    const now = this.now();
+    if (login.sharedAt !== undefined && now - login.sharedAt < SHARED_MAC_EVERY_MS) return;
+    login.sharedAt = now;
+    this.say(login, SHARED_MAC);
+  }
+
   private connectKey(conn: Conn): string {
     return `${conn.mac}:${conn.port}>${conn.dmac}:${conn.dport}`;
   }
 
-  /**
-   * A port of `from`'s, as `to`'s PPSSPP numbers it: less `from`'s port offset, plus
-   * `to`'s (ports.ts). Unchanged while either offset isn't known, or they're the same.
-   */
-  private portFor(from: number, to: number, port: number): number {
-    const a = this.offsets.get(from);
-    const b = this.offsets.get(to);
-    return a === undefined || b === undefined || a === b ? port : relayPort(gamePort(port, a), b);
+  /** The port offset (ports.ts) a relay socket's player has: of a PDP one, what it's kept with. */
+  private offsetFor(conn: Conn): number | undefined {
+    if (conn.mode === "pdp") return conn.offset;
+    return this.loginOf(conn)?.offset ?? this.offsets.get(conn.macNum)?.[0];
   }
 
-  /** The PDP socket of `to`'s that a datagram `from` sends to `port` (in `from`'s numbering) reaches. */
-  private pdpFor(from: number, to: number, port: number): Conn | undefined {
-    return this.pdps.get(to)?.get(this.portFor(from, to, port));
+  /** A port of `from`'s, as `to`'s PPSSPP numbers it. */
+  private portFor(from: Conn, to: Conn): number {
+    return translated(from.port, this.offsetFor(from), this.offsetFor(to));
   }
 
   /**
-   * As pdpFor, for what players send each other; with no socket there, an
-   * older disc's feature socket and a newer one's shared socket stand in for
-   * each other (ports.ts, bridgedPort).
+   * The relay socket of a MAC's that what `from` sends it is for, as `at` finds it by the MAC's port
+   * offset. On a shared MAC with two offsets each has its own ports, so there may be two: the one
+   * who'd keep the port were it the same (keeps), of those `from` may reach.
    */
-  private peerPdp(from: number, to: number, port: number, payload: Uint8Array): Conn | undefined {
-    const sockets = this.pdps.get(to);
+  private pick(
+    from: Conn,
+    mac: number,
+    at: (offset: number | undefined) => Conn | undefined,
+  ): Conn | undefined {
+    const offsets = this.offsets.get(mac);
+    if (!offsets || offsets.length < 2) return at(offsets?.[0]);
+    let best: Conn | undefined;
+    for (const offset of offsets) {
+      const socket = at(offset);
+      // One that's there by another's offset is that game's own, on another of its ports.
+      if (!socket || this.offsetFor(socket) !== offset || !this.together(from, socket)) continue;
+      if (!best || !this.keeps(best, socket)) best = socket;
+    }
+    return best;
+  }
+
+  /** The PDP socket of a MAC's that a datagram `from` sends to `port` (in `from`'s numbering) reaches. */
+  private pdpFor(from: Conn, mac: number, port: number): Conn | undefined {
+    return this.pick(from, mac, (offset) =>
+      this.pdps.get(mac)?.get(translated(port, from.offset, offset)),
+    );
+  }
+
+  /** As pdpFor, for what players send each other (pdpAt). */
+  private peerPdp(from: Conn, mac: number, port: number, payload: Uint8Array): Conn | undefined {
+    return this.pick(from, mac, (offset) => this.pdpAt(from, mac, offset, port, payload));
+  }
+
+  /** As peerPdp, for a broadcast to one of a group: on a shared MAC, that login's own. */
+  private memberPdp(from: Conn, member: Conn, port: number, payload: Uint8Array): Conn | undefined {
+    const offsets = this.offsets.get(member.macNum);
+    const offset = member.offset ?? offsets?.[0];
+    const socket = this.pdpAt(from, member.macNum, offset, port, payload);
+    return offsets && offsets.length > 1 && socket?.offset !== offset ? undefined : socket;
+  }
+
+  /**
+   * The PDP socket a datagram reaches at a MAC, by one port offset of its. With none there, an older
+   * disc's feature socket and a newer one's shared socket stand in for each other (ports.ts, bridgedPort).
+   */
+  private pdpAt(
+    from: Conn,
+    mac: number,
+    offset: number | undefined,
+    port: number,
+    payload: Uint8Array,
+  ): Conn | undefined {
+    const sockets = this.pdps.get(mac);
     if (!sockets) return undefined;
-    const there = sockets.get(this.portFor(from, to, port));
+    const there = sockets.get(translated(port, from.offset, offset));
     if (there) return there;
-    const bridged = bridgedPort(gamePort(port, this.offsets.get(from) ?? 0), payload);
-    return bridged === undefined
-      ? undefined
-      : sockets.get(relayPort(bridged, this.offsets.get(to) ?? 0));
+    const bridged = bridgedPort(gamePort(port, from.offset ?? 0), payload);
+    return bridged === undefined ? undefined : sockets.get(relayPort(bridged, offset ?? 0));
+  }
+
+  /** The listener a PTP connect is for. */
+  private listenerFor(conn: Conn): Conn | undefined {
+    const mine = this.offsetFor(conn);
+    return this.pick(conn, conn.dmacNum, (offset) =>
+      this.listeners.get(`${conn.dmac}:${translated(conn.dport, mine, offset)}`),
+    );
   }
 
   /** PTP's connect packet to `to`, naming `from` and its port as `to`'s PPSSPP numbers it. */
   private ptpConnectFor(from: Conn, to: Conn): Uint8Array {
-    return ptpConnectPacket(from.macRaw!, this.portFor(from.macNum, to.macNum, from.port));
+    return ptpConnectPacket(from.macRaw!, this.portFor(from, to));
   }
 
-  /** A relay socket's player's port offset again, from the PDP sockets it has open now. */
-  private reoffset(conn: Conn): void {
-    const ports = this.pdps.get(conn.macNum);
-    const before = this.offsets.get(conn.macNum);
-    const login = this.users.get(conn.mac!);
-    const offset = ports ? offsetOf(ports.keys(), login?.offset ?? before) : undefined;
-    // A login learns what was read before it, too, and on every server.
-    const learnt = login !== undefined && offset !== undefined && login.offset !== offset;
-    if (learnt) login.offset = offset;
-    if (offset === before && !learnt) return;
-    this.tell({ t: "offset", mac: conn.mac!, offset });
-    if (offset === before) return;
-    if (offset === undefined) this.offsets.delete(conn.macNum);
-    else {
-      this.offsets.set(conn.macNum, offset);
-      if (login) this.options.log?.(`offset ${who(login)}: PPSSPP port offset ${offset}`);
+  /**
+   * The port offsets of the logins on a login's or relay socket's MAC again, from the PDP sockets
+   * open now: each login's own, so nobody who knows a player's MAC can move theirs.
+   */
+  private reoffset({ mac, macNum }: Conn): void {
+    const sockets = [...(this.pdps.get(macNum)?.values() ?? [])];
+    for (const login of this.logins.get(mac!) ?? []) this.readOffset(login, sockets);
+    this.useOffsets(mac!, macNum);
+  }
+
+  /**
+   * One login's port offset, from its MAC's PDP sockets of its own address. Until it has had one,
+   * those relayed for it from elsewhere say it: a carrier may give each connection its own address.
+   */
+  private readOffset(login: Conn, sockets: Conn[]): void {
+    // Only a login's own server sets its offset, and tells the others (peerMessage "offset"), so
+    // transient sockets seen across a partition can't leave two servers with different offsets.
+    if (login.server !== undefined) return;
+    const own = sockets.filter((po) => po.port !== 0 && ownAddress(po, login));
+    const here = own.length > 0;
+    if (!here && login.offsetHere) return; // closed for now
+    // What another address's sockets said doesn't count from here on, not even to settle a tie; what
+    // these said of the login before this one, or on another server, does.
+    const known =
+      here && !login.offsetHere ? own.find((po) => po.offsetHere)?.offset : login.offset;
+    const from = here ? own : sockets.filter((po) => this.loginOf(po) === login);
+    const offset = offsetOf(
+      from.map((po) => po.port),
+      known,
+    );
+    const turnedHere = here && !login.offsetHere;
+    login.offsetHere = here;
+    if (offset === undefined || (offset === login.offset && !turnedHere)) return;
+    const changed = offset !== login.offset;
+    login.offset = offset;
+    this.tell({
+      t: "offset",
+      mac: login.mac!,
+      id: login.id,
+      offset,
+      here: login.offsetHere || undefined,
+    });
+    if (changed) this.logSession(login, () => `offset ${who(login)}: PPSSPP port offset ${offset}`);
+  }
+
+  /** Puts a MAC's logins' port offsets to use, on its PDP sockets and for what's sent to it. */
+  private useOffsets(mac: string, macNum: number): void {
+    const ports = this.pdps.get(macNum);
+    if (!ports) return void this.offsets.delete(macNum);
+    const sockets = [...ports.values()];
+    // If a login's server is an older release that never sends `offset` for sockets it only
+    // mirrors, read a transient offset from its currently-open own sockets without persisting it.
+    const effective = (login: Conn): number | undefined => {
+      if (login.offset !== undefined || login.server === undefined) return login.offset;
+      const own = sockets.filter((po) => po.port !== 0 && ownAddress(po, login));
+      return own.length ? offsetOf(own.map((po) => po.port)) : undefined;
+    };
+    const logins = [...(this.logins.get(mac) ?? [])].sort((a, b) => (this.newer(a, b) ? 1 : -1));
+    const offsetOfLogin = new Map(logins.map((l) => [l, effective(l)]));
+    for (const po of sockets) {
+      const login = this.loginOf(po);
+      if (!login) continue; // as before: its player may log in again
+      po.offset = offsetOfLogin.get(login);
+      po.offsetHere = login.offsetHere && ownAddress(po, login);
     }
+    const read = logins.length
+      ? logins.map((login) => offsetOfLogin.get(login))
+      : (this.offsets.get(macNum) ?? [offsetOf(ports.keys())]);
+    const offsets = [...new Set(read)].filter((offset) => offset !== undefined);
+    if (offsets.length) this.offsets.set(macNum, offsets);
+    else this.offsets.delete(macNum);
   }
 
   private awaitListener(conn: Conn): void {
@@ -1918,10 +2381,9 @@ export class Hub {
     const left = PTP_CONNECT_LIMIT_MS - (this.now() - conn.connectAt);
     // The hub takes no PTP: nothing to wait for.
     if (conn.dmac === HUB) return this.kick(conn, "no listener");
-    const listener = this.listeners.get(
-      `${conn.dmac}:${this.portFor(conn.macNum, conn.dmacNum, conn.dport)}`,
-    );
-    if (!listener) {
+    const listener = this.listenerFor(conn);
+    // One in another group is none, as its game's peers are its group's.
+    if (!listener || !this.together(conn, listener)) {
       // Like the stock relay: wait for the listener, up to the limit.
       if (left > 0) {
         this.awaitListener(conn);
@@ -1929,9 +2391,11 @@ export class Hub {
       }
       return this.kick(conn, "no listener");
     }
+    const before = this.connects.get(this.connectKey(conn));
+    if (before && this.keeps(before, conn)) return this.kick(conn, IN_USE);
     this.replace(this.connects, this.connectKey(conn), conn);
     if (listener.server === undefined) this.queue(listener, this.ptpConnectFor(conn, listener));
-    else this.connectFar(conn, listener.server);
+    else this.connectFar(conn, listener.server, listener.addr);
     this.awaitAccept(conn, left);
   }
 
@@ -1946,12 +2410,17 @@ export class Hub {
 
   private ptpAccept(conn: Conn): void {
     // The connect's key has the connecting end's ports, as its PPSSPP numbers them.
-    const there = (port: number) => this.portFor(conn.macNum, conn.dmacNum, port);
-    const key = `${conn.dmac}:${there(conn.dport)}>${conn.mac}:${there(conn.port)}`;
-    const other = this.connects.get(key);
+    const mine = this.offsetFor(conn);
+    const other = this.pick(conn, conn.dmacNum, (offset) => {
+      const there = (port: number) => translated(port, mine, offset);
+      return this.connects.get(`${conn.dmac}:${there(conn.dport)}>${conn.mac}:${there(conn.port)}`);
+    });
+    // What was sent to a listener is for its own player to take up.
+    const listener = this.listeners.get(`${conn.mac}:${conn.port}`);
+    if (listener && this.keeps(listener, conn)) return this.kick(conn, IN_USE);
     if (!other || other.mode !== "connect" || other.peer)
       return this.kick(conn, "no connect to accept");
-    this.connects.delete(key);
+    this.connects.delete(this.connectKey(other));
     if (other.timer !== undefined) this.clearTimer(other.timer);
     conn.mode = "ptp";
     other.mode = "ptp";
@@ -1976,9 +2445,15 @@ export class Hub {
    */
   private hold(conn: Conn): void {
     if (!isPdp(initType(conn.inbuf))) return this.kick(conn, "not logged in");
+    const key = conn.addrKey;
     const mine = [...this.waiting.get(conn.waitingFor!)!].filter((s) => this.held.has(s));
-    if (mine.length >= HELD_PER_MAC) this.kick(mine[0], "replaced"); // the oldest
-    const key = conn.addr === undefined ? undefined : addressKey(conn.addr);
+    if (mine.length >= HELD_PER_MAC) {
+      // The oldest of the address with the most, so another's few don't push out the player's own.
+      const at = new Map<string | undefined, Conn[]>();
+      for (const s of mine) at.set(s.addrKey, [...(at.get(s.addrKey) ?? []), s]);
+      const [most] = [...at.values()].sort((a, b) => b.length - a.length);
+      this.kick(most![0]!, "replaced");
+    }
     const here = key === undefined ? 0 : (this.heldPerIp.get(key) ?? 0);
     if (here >= HELD_PER_IP || this.held.size >= HELD_MAX) return this.kick(conn, "not logged in");
     this.held.add(conn);
@@ -1988,73 +2463,120 @@ export class Hub {
 
   private unhold(conn: Conn): void {
     if (!this.held.delete(conn)) return;
-    if (conn.addr !== undefined) decrement(this.heldPerIp, addressKey(conn.addr));
+    if (conn.addrKey !== undefined) decrement(this.heldPerIp, conn.addrKey);
   }
 
   private pdp(conn: Conn): void {
     const buf = conn.inbuf;
     let at = 0;
+    const login = this.loginOf(conn);
+    const now = this.now();
+    const spend = login && ownAddress(conn, login) ? login : conn;
+    const packets = (spend.pdpPackets ??= full(PDP_PACKETS, now));
+    const bytes = (spend.pdpBytes ??= full(PDP_BYTES, now));
+    const from = this.ratesOf(conn);
+    fill(packets, PDP_PACKETS, now);
+    fill(bytes, PDP_BYTES, now);
+    if (from) {
+      fill(from.pdpPackets, PDP_PACKETS, now, PDP_ADDRESS_SHARE);
+      fill(from.pdpBytes, PDP_BYTES, now, PDP_ADDRESS_SHARE);
+    }
+    /** Takes what a datagram cost, once it's known how many it went to. */
+    const charge = (size: number) => {
+      const copies = Math.max(1, this.copies);
+      const charged = Math.min(copies, MAX_BROADCAST_CHARGE);
+      this.copies = 0;
+      packets.left -= charged;
+      bytes.left -= charged * size;
+      if (!from) return;
+      from.pdpPackets.left -= copies;
+      from.pdpBytes.left -= copies * size;
+    };
     while (buf.length - at >= PDP_HEADER && !conn.closed) {
       const size = pdpSize(buf, at);
       if (size > PDP_BLOCK_MAX * 2) return this.kick(conn, `datagram of ${size} bytes`);
       if (buf.length - at < PDP_HEADER + size) break;
+      if (
+        packets.left < 1 ||
+        bytes.left < 1 ||
+        (from && (from.pdpPackets.left < 1 || from.pdpBytes.left < 1))
+      ) {
+        at += PDP_HEADER + size;
+        this.totals.pdpIn++;
+        this.totals.pdpLimited++;
+        continue;
+      }
       const dmac = macNumber(buf, at);
-      const dport = buf[at + 8] | (buf[at + 9] << 8);
+      const dport = buf[at + 8]! | (buf[at + 9]! << 8);
       const payload = this.vouched(conn, buf.subarray(at + PDP_HEADER, at + PDP_HEADER + size));
       at += PDP_HEADER + size;
       this.totals.pdpIn++;
-      // A hall's packets (hall.ts) say who its hunters are; a cheap look first, as most aren't.
-      let owner: Conn | undefined;
-      if (payload[5] === 0x10) {
-        owner = this.users.get(conn.mac!);
-        if (owner?.group && owner.group.hall >= 0 && speaksFor(conn, owner))
-          this.hallPacket(owner, payload);
-      }
-      if (
-        payload.length === PLACE_SIZE &&
-        gamePort(dport, this.offsets.get(conn.macNum) ?? 0) === PLACE_PORT
-      ) {
-        owner ??= this.users.get(conn.mac!);
-        if (owner && speaksFor(conn, owner)) this.placed(owner);
-      }
-      if (dmac === BEACON_NUMBER) {
-        // The server's own: no player has the beacon's MAC. In a hall, the game's
-        // packets came to it only to be read, above; linking still goes to the linker.
-        const hall = (owner ?? this.users.get(conn.mac!))?.group?.hall ?? -1;
-        if (hall >= 0 && gamePort(dport, this.offsets.get(conn.macNum) ?? 0) === HALL_PORT)
-          continue;
-        // Its copy of what a hunter broadcasts to the hall; the link packets' count isn't for it.
-        if (isHallMove(payload)) continue;
-        if (isPact(payload)) this.onQuest(conn, payload);
-        // A ping is of this server, and every server knows who's in the halls; the rest is the home's.
-        if (isPing(payload)) this.ping(conn, dport, payload);
-        else if (isRosterAsk(payload)) this.rosterAsked(conn, dport, payload);
-        else if (this.isHome) this.toBeacon(conn, dport, payload);
-        else this.forward(conn, dport, payload);
-        continue;
-      }
-      const kind = ghostKind(payload);
-      // Where it is matters to interest, and to whether the player is away.
-      const ghost = kind === V1 || kind === STATE ? readGhost(payload) : undefined;
-      if (kind !== OPAQUE) this.heard(conn, payload, kind, ghost);
-      if (dmac === BROADCAST_NUMBER) {
-        this.totals.pdpBroadcasts++;
-        this.fanOut(conn, dport, payload, kind, ghost);
-      } else if (dmac === HUB_NUMBER) {
-        // A released disc's broadcast sends the hub a copy too: the others have theirs.
-        if (kind === V1) continue;
-        const group = this.users.get(conn.mac!)?.group;
-        if (group?.text !== HUB_GROUP) continue;
-        this.totals.pdpHub++;
-        if (kind === STATE) this.alive(conn, dport);
-        this.fanOut(conn, dport, payload, kind, ghost);
-      } else {
-        const target = this.peerPdp(conn.macNum, dmac, dport, payload);
-        if (target?.server !== undefined) this.pass(target.server, conn, dmac, dport, payload);
-        else if (target) this.route(conn, target, payload, kind, ghost);
-      }
+      this.copies = 0;
+      this.datagramFrom(conn, login, dmac, dport, payload);
+      charge(PDP_HEADER + size);
     }
     conn.inbuf = at === buf.length ? EMPTY : buf.subarray(at);
+  }
+
+  /** One datagram from a PDP socket of ours, `login` its player's (loginOf). */
+  private datagramFrom(
+    conn: Conn,
+    login: Conn | undefined,
+    dmac: number,
+    dport: number,
+    payload: Uint8Array,
+  ): void {
+    if (conn.mode === "rival") {
+      if (dmac !== BEACON_NUMBER || !isLinkAsk(payload)) return;
+      if (this.isHome) this.toBeacon(conn, dport, payload);
+      else this.forward(conn, dport, payload);
+      return;
+    }
+    const voice = login && ownAddress(conn, login) ? login : undefined;
+    // A hall's packets (hall.ts) say who its hunters are; a cheap look first, as most aren't.
+    if (payload[5] === 0x10 && voice?.group && voice.group.hall >= 0)
+      this.hallPacket(voice, payload);
+    if (voice && payload.length === PLACE_SIZE && gamePort(dport, conn.offset ?? 0) === PLACE_PORT)
+      this.placed(voice);
+    if (dmac === BEACON_NUMBER) {
+      // The server's own: no player has the beacon's MAC. In a hall, the game's
+      // packets came to it only to be read, above; linking still goes to the linker.
+      const hall = login?.group?.hall ?? -1;
+      if (hall >= 0 && gamePort(dport, conn.offset ?? 0) === HALL_PORT) return;
+      // Its copy of what a hunter broadcasts to the hall; the link packets' count isn't for it.
+      if (isHallMove(payload)) return;
+      if (isPact(payload)) this.onQuest(conn, payload);
+      // A ping is of this server, and every server knows who's in the halls; the rest is the home's.
+      if (isPing(payload)) this.ping(conn, dport, payload);
+      else if (isRosterAsk(payload)) this.rosterAsked(conn, dport, payload);
+      else if (this.isHome) this.toBeacon(conn, dport, payload);
+      else this.forward(conn, dport, payload);
+      return;
+    }
+    const kind = ghostKind(payload);
+    // The hub is for v2 ghosts, and there in the village only. A released disc's broadcast sends it
+    // a v1 copy too: the others have theirs. Anything else is no disc's.
+    const toHub = dmac === HUB_NUMBER;
+    if (toHub && kind === OPAQUE) return;
+    // Where it is matters to interest, and to whether the player is away.
+    const ghost = kind === V1 || kind === STATE ? readGhost(payload) : undefined;
+    if (kind !== OPAQUE) this.heard(conn, payload, kind, ghost);
+    if (dmac === BROADCAST_NUMBER) {
+      this.totals.pdpBroadcasts++;
+      this.fanOut(conn, dport, payload, kind, ghost);
+    } else if (toHub) {
+      if (kind === V1 || login?.group?.text !== HUB_GROUP) return;
+      this.totals.pdpHub++;
+      if (kind === STATE) this.alive(conn, dport);
+      this.fanOut(conn, dport, payload, kind, ghost);
+    } else {
+      const target = this.peerPdp(conn, dmac, dport, payload);
+      if (!target || !this.together(conn, target)) return;
+      if (target.server !== undefined) {
+        this.copies++;
+        this.pass(target.server, conn, dmac, dport, payload);
+      } else this.route(conn, target, payload, kind, ghost);
+    }
   }
 
   /** What a player sent the server itself, but pings and a hall's packets; at the home server, of any server's players. */
@@ -2071,8 +2593,8 @@ export class Hub {
 
   /** What a disc in a hall says of its quest (quest-log.ts): only for the log. */
   private quest(conn: Conn, payload: Uint8Array): void {
-    const ctl = conn.mac === undefined ? undefined : this.users.get(conn.mac);
-    if (!ctl?.group || ctl.group.hall < 0 || !speaksFor(conn, ctl)) return;
+    const ctl = this.voiceOf(conn);
+    if (!ctl?.group || ctl.group.hall < 0 || this.users.get(ctl.mac!) !== ctl) return;
     this.options.quests?.packet(ctl.mac!, who(ctl), ctl.group.text, payload);
   }
 
@@ -2101,8 +2623,8 @@ export class Hub {
     if (kind === V1 || kind === IDENTITY) {
       // Before the returns below: the login may be newer than this socket's last identity.
       // For another server's, that server says.
-      const owner = conn.server === undefined ? this.users.get(conn.mac!) : undefined;
-      const name = owner && speaksFor(conn, owner) && rosterName(ghostName(payload, kind));
+      const owner = conn.server === undefined ? this.voiceOf(conn) : undefined;
+      const name = owner && rosterName(ghostName(payload, kind));
       if (name && !sameBytes(owner.hallName, name) && !this.tooMuchNews(owner)) {
         this.tell({ t: "hall", ...this.loginRef(owner), name });
         owner.hallName = name;
@@ -2118,8 +2640,7 @@ export class Hub {
     if (conn.server !== undefined || (ghostTold?.version === version && ghostTold.gen === gen))
       return;
     // Too much: the next packet tells of this one's as well.
-    const login = this.users.get(conn.mac!);
-    if (this.tooMuchNews(login && speaksFor(conn, login) ? login : conn)) return;
+    if (this.tooMuchNews(this.voiceOf(conn) ?? conn)) return;
     this.tell({
       t: "ghost",
       ...{ id: conn.id, version, identity: ghostTold?.gen === gen ? undefined : identity },
@@ -2134,7 +2655,7 @@ export class Hub {
     conn.identityGen++;
   }
 
-  /** To everyone else in the sender's group with the port open; once to each server with any, if the sender is ours. */
+  /** To everyone else in the sender's group with the port open, once each however many share a MAC; once to each server with any, if the sender is ours. */
   private fanOut(
     conn: Conn,
     dport: number,
@@ -2142,15 +2663,21 @@ export class Hub {
     kind: Kind,
     ghost: Ghost | undefined,
   ): void {
-    const group = this.users.get(conn.mac!)?.group;
+    const group = this.loginOf(conn)?.group;
     if (!group) return;
     let servers: Set<number> | undefined;
+    const fan = ++this.fans;
     const converted: Converted = {};
     for (const member of group.members) {
       if (member.macNum === conn.macNum) continue;
-      const target = this.peerPdp(conn.macNum, member.macNum, dport, payload);
-      if (target?.server !== undefined) (servers ??= new Set()).add(target.server);
-      else if (target) this.route(conn, target, payload, kind, ghost, converted);
+      const target = this.memberPdp(conn, member, dport, payload);
+      // On a shared MAC, the socket there may be the other player's, in another group or none.
+      if (!target || target.fanned === fan || !this.isIn(target, group)) continue;
+      target.fanned = fan;
+      if (target.server !== undefined) {
+        this.copies++;
+        (servers ??= new Set()).add(target.server);
+      } else this.route(conn, target, payload, kind, ghost, converted);
     }
     if (!servers || conn.server !== undefined) return;
     for (const server of servers) this.pass(server, conn, BROADCAST_NUMBER, dport, payload);
@@ -2253,8 +2780,9 @@ export class Hub {
 
   private deliver(from: Conn, to: Conn, payload: Uint8Array): void {
     if (to.closed) return;
+    this.copies++;
     this.totals.pdpDelivered++;
-    this.datagram(from.macRaw!, this.portFor(from.macNum, to.macNum, from.port), to, payload);
+    this.datagram(from.macRaw!, this.portFor(from, to), to, payload);
   }
 
   /** A datagram into `to`'s output: the receiver's header (who sent it, from which port), then the payload. */
@@ -2287,7 +2815,7 @@ export class Hub {
   private eventQuests(conn: Conn, port: number, payload: Uint8Array): void {
     const events = this.options.events;
     if (!events || conn.closed) return;
-    const who = (conn.mac !== undefined && this.users.get(conn.mac)) || conn;
+    const who = this.voiceOf(conn) ?? conn;
     const second = Math.floor(this.now() / 1000);
     if (who.eventsSecond !== second) {
       who.eventsSecond = second;
@@ -2308,7 +2836,7 @@ export class Hub {
    */
   private release(conn: Conn, port: number, payload: Uint8Array): void {
     if (conn.closed) return;
-    const who = (conn.mac !== undefined && this.users.get(conn.mac)) || conn;
+    const who = this.voiceOf(conn) ?? conn;
     const now = this.now();
     if (who.releaseAt !== undefined && now - who.releaseAt < 1000) return;
     who.releaseAt = now;
@@ -2322,7 +2850,7 @@ export class Hub {
    */
   private pact(conn: Conn, port: number, payload: Uint8Array): void {
     const pacts = this.options.pacts;
-    const ctl = this.users.get(conn.mac!);
+    const ctl = this.voiceOf(conn);
     const group = ctl?.group;
     const ask = readPact(payload);
     if (!pacts || !ctl || !group || group.hall < 0 || !ask) return;
@@ -2347,7 +2875,7 @@ export class Hub {
       this.options.log?.(`pact ${group.text} quest ${ask.quest}: ${news}`);
     }
     for (const mac of answer.to) {
-      const socket = this.users.get(mac)?.pactSocket;
+      const socket = pactSocketOf(group, mac);
       if (socket && !socket.conn.closed)
         this.datagram(BEACON_BSSID, socket.port, socket.conn, answer.packet);
     }
@@ -2359,7 +2887,7 @@ export class Hub {
    */
   private soul(conn: Conn, port: number, payload: Uint8Array): void {
     const souls = this.options.souls;
-    const ctl = this.users.get(conn.mac!);
+    const ctl = this.voiceOf(conn);
     const group = ctl?.group;
     const ask = readSoul(payload);
     if (!souls || !ctl || !group || group.hall < 0 || !ask) return;
@@ -2374,7 +2902,7 @@ export class Hub {
     const answer = souls.ask(group.key, ctl.mac!, ask);
     if (!answer) return;
     for (const { mac, packet } of answer.to) {
-      const socket = this.users.get(mac)?.pactSocket;
+      const socket = pactSocketOf(group, mac);
       if (socket && !socket.conn.closed)
         this.datagram(BEACON_BSSID, socket.port, socket.conn, packet);
     }
@@ -2386,18 +2914,20 @@ export class Hub {
    * how many hunters the halls have.
    */
   private ping(conn: Conn, port: number, payload: Uint8Array): void {
-    const ctl = conn.mac === undefined ? undefined : this.users.get(conn.mac);
+    const ctl = this.loginOf(conn);
     if (!ctl || conn.closed) return;
+    const voice = this.voiceOf(conn);
+    const asker = voice ?? conn;
     const now = this.now();
     const second = Math.floor(now / 1000);
-    if (ctl.pingSecond !== second) {
-      ctl.pingSecond = second;
-      ctl.pingsAsked = 0;
+    if (asker.pingSecond !== second) {
+      asker.pingSecond = second;
+      asker.pingsAsked = 0;
     }
-    if (ctl.pingsAsked! >= PINGS_PER_SECOND) return;
-    ctl.pingsAsked!++;
+    if (asker.pingsAsked! >= PINGS_PER_SECOND) return;
+    asker.pingsAsked!++;
     const { stamp, ms } = readPing(payload);
-    if (ms !== undefined) {
+    if (voice && ms !== undefined) {
       ctl.told = { ms, at: now };
       if ((ctl.group?.hall ?? -1) >= 0) this.tell({ t: "told", ...this.loginRef(ctl), ms });
     }
@@ -2421,13 +2951,14 @@ export class Hub {
   private rosterAsked(conn: Conn, port: number, payload: Uint8Array): void {
     const ctl = this.loginOf(conn);
     if (!ctl || conn.closed || (ctl.group?.hall ?? -1) < 0 || !readsRoster(ctl.product!)) return;
+    const asker = this.voiceOf(conn) ?? conn;
     const second = Math.floor(this.now() / 1000);
-    if (ctl.rosterSecond !== second) {
-      ctl.rosterSecond = second;
-      ctl.rostersAsked = 0;
+    if (asker.rosterSecond !== second) {
+      asker.rosterSecond = second;
+      asker.rostersAsked = 0;
     }
-    if (ctl.rostersAsked! >= ROSTER_ASKS_PER_SECOND) return;
-    ctl.rostersAsked!++;
+    if (asker.rostersAsked! >= ROSTER_ASKS_PER_SECOND) return;
+    asker.rostersAsked!++;
     const { hunters, parties } = this.roster(gameKey(ctl.product!));
     for (const part of rosterPackets(payload, [...hunters, ...parties]))
       this.datagram(BEACON_BSSID, port, conn, part);
@@ -2460,23 +2991,33 @@ export class Hub {
       this.datagram(BEACON_BSSID, port, conn, this.options.marks.packet(members));
       return;
     }
-    if (this.tooManyLinks(ctl ?? conn, payload[4] === HUNT)) return;
+    const voice = this.voiceOf(conn);
+    if (this.tooManyLinks(voice ?? conn, payload[4] === HUNT)) return;
     const answer = this.options.linker!.packet(
-      { mac: conn.macRaw!, addr: conn.addr, hunter: ctl?.hunter },
+      { mac: conn.macRaw!, addr: conn.addr, hunter: (voice ?? conn).hunter },
       payload,
     );
     for (const reply of answer.replies) {
       if (!conn.closed) this.datagram(BEACON_BSSID, port, conn, reply);
     }
     if (!answer.hunter || !ctl) return;
+    if (!voice) {
+      // From another address than the login's. The proof is this socket's, and the login's only
+      // while nothing says who that is: a carrier may give each connection its own address, and
+      // then none ever comes from the login's.
+      conn.hunter = answer.hunter;
+      this.proofs++;
+      const known = ctl.hunter ?? this.vouchedHunter(ctl);
+      if (ctl.relayHere || (known !== undefined && known !== answer.hunter)) return;
+    }
     this.prove(ctl, answer.hunter);
     // An older login on the same MAC is still open with another hunter: two PPSSPPs that share
     // a MAC, which the relay can't tell apart (the newer one takes the other's packets).
-    for (const other of this.withMac(ctl.mac!)) {
-      if (other === ctl || other.kind !== "ctl") continue;
+    for (const other of this.logins.get(ctl.mac!) ?? []) {
+      if (other === ctl) continue;
       if (!other.hunter || other.hunter === answer.hunter) continue;
-      this.say(other, SHARED_MAC);
-      this.say(ctl, SHARED_MAC);
+      this.sayShared(other);
+      this.sayShared(ctl);
     }
   }
 
@@ -2489,15 +3030,22 @@ export class Hub {
     // Another server's login is that server's to tell of.
     if (ctl.server !== undefined) this.tellOne(ctl.server, { t: "proven", id: ctl.id, hunter });
     else if (ctl.mac) this.tell({ t: "hunter", id: ctl.id, hunter });
+    if (ctl.mac) this.settlePorts(ctl.mac);
   }
 
   /** Who the home server says a login is. */
   private proven(ctl: Conn, hunter: PeerHunter | undefined): void {
     // Nobody any more: unlinked (forgetHunter), and its names are no longer its own.
-    if (!hunter && ctl.hunter) this.hunters.delete(ctl.hunter);
+    if (!hunter && ctl.hunter) {
+      this.hunters.delete(ctl.hunter);
+      this.forgetVouches(ctl.hunter);
+    }
     this.proofs++;
     ctl.hunter = hunter?.id;
-    if (!hunter) return;
+    if (!hunter) {
+      if (ctl.mac) this.settlePorts(ctl.mac);
+      return;
+    }
     // Forget now and then those nobody is, nor was in the time a name is vouched for.
     if (this.hunters.size >= 1024) {
       const known = new Set([...this.vouches.values()].map((v) => v.hunter));
@@ -2506,17 +3054,20 @@ export class Hub {
     }
     this.hunters.set(hunter.id, hunter);
     this.vouch(ctl);
+    this.settlePorts(ctl.mac!);
   }
 
   /** Notes who a login was proven to be (vouchedHunter). */
   private vouch(ctl: Conn): void {
     this.proofs++;
     const now = this.now();
-    // Forget the old ones now and then, so the map holds one period's players at most.
-    if (this.vouches.size >= 1024) {
-      for (const [mac, v] of this.vouches) if (now - v.at >= VOUCH_MS) this.vouches.delete(mac);
-    }
-    this.vouches.set(ctl.mac!, { hunter: ctl.hunter!, addr: ctl.addr, at: now });
+    const vouch = { hunter: ctl.hunter!, addr: ctl.addr, at: now };
+    remember(this.vouches, ctl.mac!, vouch, (v) => now - v.at >= VOUCH_MS);
+  }
+
+  /** A hunter nobody is any more isn't vouched for either, so its name and port are anyone's (claims). */
+  private forgetVouches(id: string): void {
+    for (const [mac, { hunter }] of this.vouches) if (hunter === id) this.vouches.delete(mac);
   }
 
   /** Counts a link packet against its player's LINKS_PER_SECOND, or HUNTS_PER_SECOND; whether it's past it. */
@@ -2532,18 +3083,75 @@ export class Hub {
   }
 
   /**
-   * The login a relay socket's player has: its MAC's, or on a shared MAC, for a socket from
-   * another login's address (speaksFor), the newest from there. So what one player proves
-   * to be (link.ts) is never put on the other.
+   * The login a relay socket's datagrams are relayed for: its MAC's, or on a shared MAC, for a
+   * socket from another login's address (relaysFor), the newest from there. None for one from where
+   * a login that ended was. What it says of its player is another matter (voiceOf).
    */
   private loginOf(socket: Conn): Conn | undefined {
-    const login = this.users.get(socket.mac!);
-    if (!login || speaksFor(socket, login)) return login;
+    return socket.mac === undefined ? undefined : this.loginFrom(socket.mac, socket.addrKey);
+  }
+
+  private loginFrom(mac: string, addrKey: string | undefined): Conn | undefined {
+    const login = this.users.get(mac);
+    if (!login || this.relaysFor(addrKey, login)) return login;
     let own: Conn | undefined;
-    for (const conn of this.withMac(socket.mac!))
-      if (conn.kind === "ctl" && conn.addr === socket.addr)
-        if (!own || this.newer(conn, own)) own = conn;
+    for (const conn of this.logins.get(mac) ?? [])
+      if (conn.addrKey === addrKey && (!own || this.newer(conn, own))) own = conn;
     return own;
+  }
+
+  /**
+   * The login a relay socket speaks for: whose hunter, hall, quest, pact and link are as it says.
+   * loginOf's, if the socket is from the login's own address; one from elsewhere may be anyone who
+   * knows the MAC, so it only has its datagrams relayed.
+   */
+  private voiceOf(socket: Conn): Conn | undefined {
+    const login = this.loginOf(socket);
+    return login && ownAddress(socket, login) ? login : undefined;
+  }
+
+  /**
+   * Whether a relay socket from an address may be this login's player's: from the login's own it is,
+   * and with two players at one address there's no telling. From another login's on the MAC, open
+   * or ended (Conn.strangers), it isn't. From any other it may be: a carrier may give each
+   * connection its own address.
+   */
+  private relaysFor(addrKey: string | undefined, login: Conn): boolean {
+    if (addrKey === undefined || addrKey === login.addrKey) return true;
+    if (login.strangers?.has(addrKey)) return false;
+    for (const other of this.logins.get(login.mac!) ?? [])
+      if (other !== login && other.addrKey === addrKey) return false;
+    return true;
+  }
+
+  /**
+   * The logins a relay socket may be of: loginOf's, and on a shared MAC the others at its address,
+   * which nothing tells apart.
+   */
+  private loginsOfSocket(socket: Conn): Conn[] {
+    const login = this.loginOf(socket);
+    const all = this.logins.get(socket.mac!);
+    if (!login || !all || all.size < 2) return login ? [login] : [];
+    return [...all].filter((l) => l === login || l.addrKey === socket.addrKey);
+  }
+
+  /** Whether a relay socket's player is in this group. */
+  private isIn(socket: Conn, group: Group): boolean {
+    if (this.loginOf(socket)?.group === group) return true;
+    return this.loginsOfSocket(socket).some((l) => l.group === group);
+  }
+
+  /**
+   * Whether two relay sockets' players may send each other anything: they're in one group, and so
+   * one game. Two with no group are too, if of one game: some may send with none joined.
+   */
+  private together(from: Conn, to: Conn): boolean {
+    const [a, b] = [this.loginOf(from), this.loginOf(to)];
+    if (!a || !b) return false;
+    if (a.group && a.group === b.group) return true;
+    const place = (l: Conn) => l.group?.key ?? gameKey(l.product!);
+    const places = new Set(this.loginsOfSocket(from).map(place));
+    return this.loginsOfSocket(to).some((l) => places.has(place(l)));
   }
 
   /** Whether `to` should get this ghost packet of `from`'s now. */
@@ -2558,7 +3166,7 @@ export class Hub {
     const dz = ghost.z - mine.z;
     if (dx * dx + dz * dz > to.max2) return false;
     const sig = ghostSignature(ghost);
-    to.sentAt ??= new Map();
+    to.sentAt ??= new WeakMap();
     const last = to.sentAt.get(from);
     if (
       dx * dx + dz * dz <= to.radius2 ||
@@ -2584,7 +3192,7 @@ export class Hub {
     if (group) {
       for (const member of group.members) {
         if (member.mac === to.mac) continue;
-        const peer = this.pdpFor(to.macNum, member.macNum, to.port)?.ghost;
+        const peer = this.pdpFor(to, member.macNum, to.port)?.ghost;
         if (!peer || peer.stage !== mine.stage || !peer.inVillage) continue;
         const dx = peer.x - mine.x;
         const dz = peer.z - mine.z;
@@ -2595,8 +3203,8 @@ export class Hub {
     to.max2 = Infinity;
     if (d.length <= nearest && (max === undefined || d.length <= max)) return;
     d.sort((a, b) => a - b);
-    if (nearest > 0 && d.length > nearest) to.radius2 = d[nearest - 1];
-    if (max !== undefined && max > 0 && d.length > max) to.max2 = d[max - 1];
+    if (nearest > 0 && d.length > nearest) to.radius2 = d[nearest - 1]!;
+    if (max !== undefined && max > 0 && d.length > max) to.max2 = d[max - 1]!;
   }
 
   // Sending.
@@ -2660,6 +3268,7 @@ export class Hub {
     this.flushTimer = undefined;
     for (const conn of this.pending) this.guard(conn, () => this.flush(conn));
     this.pending.clear();
+    this.soon.clear();
   }
 
   private flush(conn: Conn): void {
@@ -2693,11 +3302,11 @@ export class Hub {
    */
   private logDrop(conn: Conn, reason: string): void {
     if (conn.kind === "ctl" && conn.mac) this.totals.logouts++;
-    const log = this.options.log;
-    if (!log) return;
+    if (!this.options.log) return;
     if (conn.kind === "po") {
       if (conn.mode === "init")
-        log(
+        this.logStranger(
+          conn.addr,
           `relay from ${conn.addr ?? "?"} (MAC ${conn.mac ?? conn.waitingFor ?? "?"}) dropped: ${reason}`,
         );
       else this.logPtp(conn, reason);
@@ -2705,23 +3314,28 @@ export class Hub {
     }
     const seconds = Math.round((this.now() - conn.openedAt) / 1000);
     if (!conn.mac) {
-      log(`control from ${conn.addr ?? "?"} dropped before login after ${seconds} s: ${reason}`);
+      this.logStranger(
+        conn.addr,
+        `control from ${conn.addr ?? "?"} dropped before login after ${seconds} s: ${reason}`,
+      );
       return;
     }
-    // Not by a relay socket opened well after it was last heard: the player on their way back.
-    const relays = this.relaysOf(conn.mac).filter(
-      (po) => po.openedAt < conn.heardAt + QUIET_LOG_MS && speaksFor(po, conn),
-    );
-    const quiet = this.now() - Math.max(conn.heardAt, ...relays.map((po) => po.heardAt));
-    const cutOff =
-      quiet >= QUIET_LOG_MS && !reason.startsWith("silent")
-        ? ` (nothing heard for ${Math.round(quiet / 1000)} s)`
-        : "";
-    log(
-      `logout ${who(conn)} after ${seconds} s: ${reason}${cutOff}; ` +
+    this.logSession(conn, () => {
+      // Not by a relay socket opened well after it was last heard: the player on their way back.
+      const relays = this.relaysOf(conn.mac!).filter(
+        (po) => po.openedAt < conn.heardAt + QUIET_LOG_MS && ownAddress(po, conn),
+      );
+      const quiet = this.now() - Math.max(conn.heardAt, ...relays.map((po) => po.heardAt));
+      const cutOff =
+        quiet >= QUIET_LOG_MS && !reason.startsWith("silent")
+          ? ` (nothing heard for ${Math.round(quiet / 1000)} s)`
+          : "";
+      return (
+        `logout ${who(conn)} after ${seconds} s: ${reason}${cutOff}; ` +
         `group ${this.whereabouts(conn)}, relay sockets ${conn.relaySockets}, ` +
-        `hunter ${conn.hunter ? conn.hunter.slice(0, 8) : "not proven"}`,
-    );
+        `hunter ${conn.hunter ? conn.hunter.slice(0, 8) : "not proven"}`
+      );
+    });
   }
 
   /**
@@ -2734,21 +3348,23 @@ export class Hub {
     const broke =
       conn.mode === "ptp" && reason !== "closed by the player" && reason !== "peer closed";
     if (!failed && !broke) return;
-    const login = this.users.get(conn.mac!);
+    const login = this.loginOf(conn);
     const now = this.now();
-    if (login) {
-      if (login.ptpLoggedAt !== undefined && now - login.ptpLoggedAt < PTP_LOG_MS) return;
-      login.ptpLoggedAt = now;
+    // Of a login's own address only: anyone else's would use up what its player has.
+    const voice = this.voiceOf(conn);
+    if (voice) {
+      if (voice.ptpLoggedAt !== undefined && now - voice.ptpLoggedAt < PTP_LOG_MS) return;
+      voice.ptpLoggedAt = now;
     }
     const other = this.users.get(conn.dmac!);
     const ends =
       `${login ? who(login) : `${conn.mac} (not logged in)`} port ${conn.port} to ` +
       `${other ? who(other) : `${conn.dmac} (not logged in)`} port ${conn.dport}`;
-    this.options.log?.(
-      failed
-        ? `ptp ${ends} failed after ${now - (conn.connectAt ?? now)} ms: ${reason}`
-        : `ptp ${ends} broke: ${reason}`,
-    );
+    const line = failed
+      ? `ptp ${ends} failed after ${now - (conn.connectAt ?? now)} ms: ${reason}`
+      : `ptp ${ends} broke: ${reason}`;
+    if (voice) this.logSession(voice, () => line);
+    else this.logStranger(conn.addr, line);
   }
 
   /** The group a login ends in; with none, how far it got, to tell why a player never joined one. */
@@ -2779,18 +3395,25 @@ export class Hub {
     if (conn.closed) return;
     // First what can't throw, so a throw after (Hub.failed) leaves it gone.
     conn.closed = true;
+    this.removeLogin(conn);
     if (conn.server !== undefined) this.forgetMirror(conn);
     else {
       this.removeOwn(conn);
       // Before what it leads to here, so the others work that out by themselves.
-      if (conn.kind === "ctl" && conn.mac) this.tell({ t: "logout", id: conn.id });
-      else if (conn.mode === "pdp" || conn.mode === "listen") this.tell({ t: "gone", id: conn.id });
+      if (conn.kind === "ctl" && conn.mac)
+        this.tell({
+          t: "logout",
+          id: conn.id,
+          ...(reason === "logged in again" && { replaced: true }),
+        });
+      else if (isToldOf(conn)) this.tell({ t: "gone", id: conn.id });
       this.logDrop(conn, reason);
     }
     this.pending.delete(conn);
-    if (conn.addr !== undefined && conn.server === undefined)
-      decrement(this.perIp, addressKey(conn.addr));
-    if (conn.counted && conn.mac) decrement(this.perMac, conn.mac);
+    this.soon.delete(conn);
+    if (conn.addrKey !== undefined && conn.server === undefined)
+      decrement(this.perIp, conn.addrKey);
+    if (conn.counted && conn.mac) decrement(this.perMac, macKeyAt(conn));
     if (conn.timer !== undefined) this.clearTimer(conn.timer);
     this.unhold(conn);
     if (conn.initTimer !== undefined) this.clearTimer(conn.initTimer);
@@ -2800,19 +3423,24 @@ export class Hub {
       if (sockets && !sockets.size) this.waiting.delete(conn.waitingFor);
     }
     if (conn.kind === "ctl") {
+      const cutOff = conn.server !== undefined && !this.peers.has(conn.server);
       this.leave(conn);
-      if (conn.mac && this.users.get(conn.mac) === conn) this.handBack(conn);
-      if (conn.mac) this.noteSharers(conn.mac);
+      if (conn.mac && this.users.get(conn.mac) === conn) this.handBack(conn, cutOff);
+      else if (conn.mac && !cutOff) this.leaveBehind(conn, reason === "logged in again");
+      if (conn.mac) {
+        this.reoffset(conn);
+        this.settlePorts(conn.mac);
+      }
       return;
     }
+    this.forgetRival(conn);
     const key = `${conn.mac}:${conn.port}`;
     const ports = this.pdps.get(conn.macNum);
     const placed = ports?.get(conn.port) === conn || this.listeners.get(key) === conn;
     if (ports?.get(conn.port) === conn) {
       ports.delete(conn.port);
       if (!ports.size) this.pdps.delete(conn.macNum);
-      if (conn.server === undefined) this.reoffset(conn);
-      else if (!ports.size) this.offsets.delete(conn.macNum); // else its server says
+      this.reoffset(conn);
     }
     if (this.listeners.get(key) === conn) this.listeners.delete(key);
     if (this.connects.get(this.connectKey(conn)) === conn)
@@ -2824,6 +3452,7 @@ export class Hub {
       peer.peer = undefined;
       this.kick(peer, "peer closed");
     }
+    if (placed) this.seatRivals(conn.mac!);
   }
 
   /**
@@ -2836,43 +3465,78 @@ export class Hub {
    * later ones wait for its own login (Conn.strangers). With both at one address there's no
    * telling, so those opened since it logged in go once silent (Conn.unsure).
    */
-  private handBack(ended: Conn): void {
+  private handBack(ended: Conn, cutOff = false): void {
     const mac = ended.mac!;
     this.users.delete(mac);
     const left = this.newestLogin(mac);
     if (!left) return;
     this.users.set(mac, left);
-    this.options.log?.(
-      `shared MAC ${who(left)}: back to ${this.newer(left, ended) ? "another" : "an older"} login, ` +
+    if (cutOff) return;
+    this.logSession(
+      left,
+      () =>
+        `shared MAC ${who(left)}: back to ${this.newer(left, ended) ? "another" : "an older"} login, ` +
         `from ${left.addr ?? "?"}`,
     );
-    const apart = ended.addr !== undefined && ended.addr !== left.addr;
-    if (apart) {
-      left.strangers = new Set([
-        ...(left.strangers ?? []),
-        ...(ended.strangers ?? []),
-        ended.addr!,
-      ]);
-      left.strangers.delete(left.addr!);
-    }
+    const apart = ended.addrKey !== undefined && ended.addrKey !== left.addrKey;
+    // Own server replicates; if the ended login was ours, also block reopened sockets locally until it replies.
+    if (apart && (left.server === undefined || ended.server === undefined))
+      this.addStrangers(left, ended);
     for (const socket of this.relaysOf(mac)) {
       // One may have gone with another, as the other end of its PTP connection.
-      if (socket.closed || socket.addr !== ended.addr) continue;
+      if (socket.closed || socket.addrKey !== ended.addrKey) continue;
       if (apart) this.kick(socket, "its login ended");
       else if (socket.mode !== "ptp" && socket.openedAt >= ended.openedAt) socket.unsure = true;
     }
   }
 
-  /** After a login on a MAC comes or goes: where the others open on it are, for speaksFor. */
-  private noteSharers(mac: string): void {
-    const login = this.users.get(mac);
-    if (!login) return;
-    login.sharers = undefined;
-    for (const other of this.withMac(mac)) {
-      if (other.kind !== "ctl") continue;
-      if (other.addr !== undefined && other.addr !== login.addr)
-        (login.sharers ??= new Set()).add(other.addr);
+  /**
+   * An older login on a MAC ended: its relay sockets go with it. When it ended because it went
+   * stale and was replaced by a newer login (`replaced`, STALE_LOGIN_MS), it's the same player back
+   * from another carrier address — don't mark its address a stranger, and keep sockets opened since
+   * the newer login. Otherwise its address becomes a stranger and all its relay sockets go.
+   */
+  private leaveBehind(ended: Conn, replaced = false): void {
+    const mac = ended.mac!;
+    const newest = this.users.get(mac);
+    if (ended.addrKey === undefined || this.loginsAt(ended).length) return;
+    if (replaced) {
+      if (!newest) return;
+      for (const po of this.relaysOf(mac))
+        if (po.addrKey === ended.addrKey && po.stamp < newest.stamp)
+          this.kick(po, "its login ended");
+      return;
     }
+    for (const other of this.logins.get(mac) ?? [])
+      if (other.server === undefined || ended.server === undefined) this.addStrangers(other, ended);
+    for (const po of this.relaysOf(mac))
+      if (po.addrKey === ended.addrKey) this.kick(po, "its login ended");
+  }
+
+  /** Remembers a stranger address on `login`, capped at MAX_STRANGERS; whether it was newly added. */
+  private rememberStranger(login: Conn, addrKey: string): boolean {
+    if (addrKey === login.addrKey) return false;
+    const set = (login.strangers ??= new Set());
+    const fresh = !set.has(addrKey);
+    set.delete(addrKey);
+    set.add(addrKey);
+    while (set.size > MAX_STRANGERS) set.delete(set.values().next().value!);
+    return fresh;
+  }
+
+  /** Records an ended login's address (and strangers) on a login and, if local, sends only the new ones. */
+  private addStrangers(login: Conn, ended: Conn): void {
+    if (ended.addrKey === undefined || ended.addrKey === login.addrKey) return;
+    const added: string[] = [];
+    for (const addrKey of [...(ended.strangers ?? []), ended.addrKey])
+      if (this.rememberStranger(login, addrKey)) added.push(addrKey);
+    if (login.server === undefined && added.length)
+      this.tell({
+        t: "strangers",
+        id: login.id,
+        strangers: added,
+        offset: login.offset,
+      });
   }
 
   /**
@@ -2881,13 +3545,13 @@ export class Hub {
    */
   private newestLogin(mac: string): Conn | undefined {
     let best: Conn | undefined;
-    const logins = [...this.withMac(mac)].filter((c) => c.kind === "ctl");
+    const logins = this.logins.get(mac) ?? [];
     if (this.options.peers) {
       for (const conn of logins) if (!best || this.newer(conn, best)) best = conn;
       return best;
     }
     // In the order they came.
-    for (const conn of logins.sort((a, b) => a.openedAt - b.openedAt)) {
+    for (const conn of logins) {
       if (conn.server !== undefined) continue;
       if (!best || !this.stale(conn) || (this.stale(best) && conn.heardAt >= best.heardAt))
         best = conn;
@@ -2903,6 +3567,8 @@ export class Hub {
    */
   handOver(): { state: HubState; links: Link[] } {
     this.flushAll(); // output isn't part of the state
+    // Nor is what other servers were asked to measure: who waits for it goes without.
+    for (const key of [...this.measuring.keys()]) this.measured(key);
     const conns = [...this.conns.values()];
     const mirrors = [...this.mirrors];
     const at = new Map([...conns, ...mirrors].map((conn, k) => [conn, k]));
@@ -2925,13 +3591,16 @@ export class Hub {
       mirrors: mirrors.map(copy),
       peers: [...this.peers.keys()],
       hunters: this.hunters,
+      vouches: this.vouches,
+      nameTold: this.nameTold,
+      rates: this.rates,
       nextId: this.nextId,
       nextStream: this.nextStream,
       groups: [...this.groups.values()].map((g) => ({ ...g, members: places(g.members) })),
       users: [...this.users].flatMap(([mac, conn]) =>
         at.has(conn) ? [[mac, at.get(conn)!] as [string, number]] : [],
       ),
-      offsets: this.offsets,
+      offsets: new Map([...this.offsets].map(([mac, offsets]) => [mac, offsets.at(-1)!])),
       held: places(this.held),
       connects: places(this.connects.values()),
       nextIp: this.nextIp,
@@ -2958,31 +3627,39 @@ export class Hub {
     const conns = states.map(({ peer: _peer, pactSocket: _pactSocket, ...plain }, k) =>
       Object.assign(new Conn(plain.kind, links[k] ?? this.farLink(plain)), plain),
     );
+    for (const conn of conns) {
+      conn.cameFrom(conn.addr);
+      // An older release's are the addresses themselves.
+      if (conn.strangers) conn.strangers = new Set([...conn.strangers].map(addressKey));
+    }
     this.nextId = state.nextId ?? 1;
     this.nextStream = state.nextStream ?? 1;
     for (const [id, hunter] of state.hunters ?? []) this.hunters.set(id, hunter);
     states.forEach(({ peer, pactSocket }, k) => {
-      const conn = conns[k];
+      const conn = conns[k]!;
       if (peer !== undefined) conn.peer = conns[peer];
-      if (pactSocket) conn.pactSocket = { conn: conns[pactSocket.conn], port: pactSocket.port };
+      if (pactSocket) conn.pactSocket = { conn: conns[pactSocket.conn]!, port: pactSocket.port };
       // One from before the servers were linked has neither.
       conn.id ||= this.nextId++;
       conn.stamp ||= conn.openedAt;
       this.lastStamp = Math.max(this.lastStamp, conn.stamp);
       if (conn.server !== undefined) {
         this.keepMirror(conn);
-        this.place(conn);
         return;
       }
       this.addOwn(conn);
-      if (conn.addr !== undefined) increment(this.perIp, addressKey(conn.addr));
-      if (conn.counted && conn.mac) increment(this.perMac, conn.mac);
+      if (conn.addrKey !== undefined) increment(this.perIp, conn.addrKey);
+      if (conn.counted && conn.mac) increment(this.perMac, macKeyAt(conn));
       if (conn.waitingFor) this.awaitLogin(conn);
       if (conn.mode === "pdp") this.portsOf(conn.macNum).set(conn.port, conn);
       if (conn.mode === "listen") this.listeners.set(`${conn.mac}:${conn.port}`, conn);
+      if (conn.mode === "rival") {
+        const rivals = this.rivals.get(conn.mac!) ?? new Set();
+        this.rivals.set(conn.mac!, rivals.add(conn));
+      }
     });
     for (const { members, ...rest } of state.groups) {
-      const group: Group = { ...rest, members: new Set(members.map((k) => conns[k])) };
+      const group: Group = { ...rest, members: new Set(members.map((k) => conns[k]!)) };
       this.groups.set(group.key, group);
       for (const member of group.members) {
         if (group.hall >= 0) increment(this.hallHunters, group.game);
@@ -2990,16 +3667,33 @@ export class Hub {
         member.groupAt ||= this.now(); // an older release's state doesn't say
       }
     }
-    for (const [mac, k] of state.users) this.users.set(mac, conns[k]);
-    for (const [mac, offset] of state.offsets) this.offsets.set(mac, offset);
+    for (const [mac, k] of state.users) this.users.set(mac, conns[k]!);
+    // In the order they logged in.
+    for (const conn of [...conns].sort((a, b) => a.stamp - b.stamp))
+      if (conn.kind === "ctl" && conn.mac) this.addLogin(conn);
+    // Now that logins are indexed, place mirrors using the same stays() rule as live traffic.
+    for (const conn of [...this.mirrors]) this.place(conn);
+    states.forEach((old, k) => {
+      const conn = conns[k]!;
+      if ("offsetHere" in old || conn.kind !== "ctl") return;
+      // An older release's: what it had read settles a tie, if no more.
+      if (conn.mac && this.users.get(conn.mac) === conn)
+        conn.offset ??= state.offsets.get(conn.macNum);
+      conn.offsetHere = conn.offset !== undefined;
+    });
+    for (const ports of this.pdps.values()) this.reoffset([...ports.values()][0]!);
     for (const [mac, times] of state.loginsOf ?? []) this.loginsOf.set(mac, times);
     for (const [mac, at] of state.relayHelped ?? []) this.relayHelped.set(mac, at);
+    // Optional too: an older release's state has none of these.
+    for (const [mac, vouch] of state.vouches ?? []) this.vouches.set(mac, vouch);
+    for (const [mac, at] of state.nameTold ?? []) this.nameTold.set(mac, at);
+    for (const [addrKey, rates] of state.rates ?? []) this.rates.set(addrKey, rates);
     for (const k of state.held) {
-      this.held.add(conns[k]);
-      const { addr } = conns[k];
-      if (addr !== undefined) increment(this.heldPerIp, addressKey(addr));
+      this.held.add(conns[k]!);
+      const { addrKey } = conns[k]!;
+      if (addrKey !== undefined) increment(this.heldPerIp, addrKey);
     }
-    for (const k of state.connects) this.connects.set(this.connectKey(conns[k]), conns[k]);
+    for (const k of state.connects) this.connects.set(this.connectKey(conns[k]!), conns[k]!);
     this.nextIp = state.nextIp;
     for (const [mac, when] of state.welcomed) this.welcomed.set(mac, when);
     Object.assign(this.totals, state.totals);
@@ -3024,10 +3718,6 @@ export class Hub {
       this.users.set(mac, login);
       this.letIn(mac);
     }
-    // Nor did one before noteSharers say who shares a MAC.
-    for (const conn of conns)
-      if (conn.kind === "ctl" && conn.mac && this.users.get(conn.mac) !== conn)
-        this.noteSharers(conn.mac);
   }
 
   // Linked servers (peers.ts).
@@ -3056,7 +3746,7 @@ export class Hub {
   /** What a player sent the beacon, to the home server, whose answers come back as DELIVER. */
   private forward(conn: Conn, dport: number, payload: Uint8Array): void {
     if (!this.peers.has(HOME)) return;
-    const login = this.users.get(conn.mac!) ?? conn;
+    const login = this.voiceOf(conn) ?? conn;
     const second = Math.floor(this.now() / 1000);
     if (login.forwardsSecond !== second) {
       login.forwardsSecond = second;
@@ -3069,18 +3759,34 @@ export class Hub {
   private loginOfConn(conn: Conn) {
     const { id, name, product, ip, addr, stamp, hallName } = conn;
     const hunter = conn.hunter ? this.hunterOf(conn.hunter) : undefined;
+    const strangers = conn.strangers?.size ? [...conn.strangers] : undefined;
+    const offsetHere = conn.offsetHere || undefined;
     return {
       ...{ id, mac: conn.mac!, name: name!, product: product!, ip, addr, stamp },
-      ...{ hunter, hallName },
+      ...{ hunter, hallName, strangers, offsetHere },
     };
   }
 
   private socketOfConn(conn: Conn) {
     const { id, port, addr, stamp, version, identity } = conn;
-    const kind = conn.mode === "listen" ? "listen" : "pdp";
-    // Its player's port offset as known so far: a server may have forgotten it with the last socket.
-    const offset = this.offsets.get(conn.macNum);
-    return { id, kind, mac: conn.mac!, port, addr, stamp, version, identity, offset } as const;
+    const kind: "pdp" | "listen" | "rival" =
+      conn.mode === "listen" ? "listen" : conn.mode === "rival" ? "rival" : "pdp";
+    // Its player's port offset as known so far, if from sockets of this address: it settles a tie.
+    const login = this.voiceOf(conn);
+    const offset = login?.offsetHere ? login.offset : undefined;
+    const since = conn.since && conn.since !== stamp ? conn.since : undefined;
+    return {
+      id,
+      kind,
+      mac: conn.mac!,
+      port,
+      addr,
+      stamp,
+      since,
+      version,
+      identity,
+      offset,
+    } as const;
   }
 
   /** There's a session with a server: it's told of everyone here. */
@@ -3091,6 +3797,14 @@ export class Hub {
     const logins = [...this.conns.values()].filter((c) => c.kind === "ctl" && c.mac);
     for (const conn of logins) {
       say({ t: "login", ...this.loginOfConn(conn) });
+      if (conn.offset !== undefined)
+        say({
+          t: "offset",
+          mac: conn.mac!,
+          id: conn.id,
+          offset: conn.offset,
+          here: conn.offsetHere || undefined,
+        });
       if (conn.group) say({ t: "join", id: conn.id, group: conn.group.text, already: true });
       const { hallState: state, hallTaker: taker } = conn;
       if (!conn.group || !state || !taker) continue;
@@ -3101,8 +3815,7 @@ export class Hub {
       if (conn.huntingAt !== undefined) say({ t: "hunting", ...ref, for: ago(conn.huntingAt) });
     }
     for (const conn of this.conns.values())
-      if (conn.mode === "pdp" || conn.mode === "listen")
-        say({ t: "socket", ...this.socketOfConn(conn) });
+      if (isToldOf(conn)) say({ t: "socket", ...this.socketOfConn(conn) });
   }
 
   /** The session with a server is over: its players are gone, to everyone here. */
@@ -3133,12 +3846,14 @@ export class Hub {
       }
       case DATAGRAM: {
         const from = peer.conns.get(frame.from);
-        if (from?.mode === "pdp") this.passed(from, frame.dmac, frame.dport, frame.payload);
+        if (from?.mode === "pdp" || from?.mode === "rival")
+          this.passed(from, frame.dmac, frame.dport, frame.payload);
         return;
       }
       case DELIVER: {
         const to = this.own(frame.to, "po");
-        if (to?.mode === "pdp") this.datagram(frame.mac, frame.port, to, frame.payload);
+        if (to?.mode === "pdp" || to?.mode === "rival")
+          this.datagram(frame.mac, frame.port, to, frame.payload);
       }
     }
   }
@@ -3146,45 +3861,76 @@ export class Hub {
   /** A datagram another server's player sent, to those of ours it's for. */
   private passed(from: Conn, dmac: number, dport: number, payload: Uint8Array): void {
     if (dmac === BEACON_NUMBER)
-      return this.isHome ? this.toBeacon(from, dport, payload) : undefined;
+      return this.isHome && (from.mode === "pdp" || isLinkAsk(payload))
+        ? this.toBeacon(from, dport, payload)
+        : undefined;
+    if (from.mode !== "pdp") return;
     const kind = ghostKind(payload);
     const ghost = kind === V1 || kind === STATE ? readGhost(payload) : undefined;
     if (kind !== OPAQUE) this.heard(from, payload, kind, ghost);
     if (dmac === BROADCAST_NUMBER) return this.fanOut(from, dport, payload, kind, ghost);
-    const target = this.peerPdp(from.macNum, dmac, dport, payload);
-    if (target && target.server === undefined) this.route(from, target, payload, kind, ghost);
+    const target = this.peerPdp(from, dmac, dport, payload);
+    if (target && target.server === undefined && this.together(from, target))
+      this.route(from, target, payload, kind, ghost);
   }
 
   private peerMessage(peer: Peer, message: PeerMessage): void {
     switch (message.t) {
       case "login": {
-        const { mac, name, product, ip, addr, stamp, hunter, hallName } = message;
+        const { mac, name, product, ip, addr, stamp, hunter, hallName, strangers, offsetHere } =
+          message;
         const conn = this.mirror(peer, "ctl", { id: message.id, mac, addr, stamp });
         Object.assign(conn, { name, product, ip, hallName });
+        for (const s of strangers ?? []) this.rememberStranger(conn, addressKey(s));
+        if (offsetHere) conn.offsetHere = true;
         if (hunter) this.isHome ? this.takeProof(conn, hunter) : this.proven(conn, hunter);
         const login = this.users.get(mac);
         if (!login || this.newer(conn, login)) this.users.set(mac, conn);
+        this.addLogin(conn);
         this.displace(conn);
-        this.noteSharers(mac);
+        this.reoffset(conn);
         this.letIn(mac);
+        this.settlePorts(mac);
+        return;
+      }
+      case "strangers": {
+        const conn = peer.conns.get(message.id);
+        if (conn?.kind !== "ctl" || !conn.mac) return;
+        const added = new Set<string>();
+        for (const s of message.strangers) {
+          const key = addressKey(s);
+          this.rememberStranger(conn, key);
+          added.add(key);
+        }
+        conn.offset = message.offset;
+        // Evict any local socket from these addresses that was let in before this message arrived.
+        for (const po of this.relaysOf(conn.mac))
+          if (po.addrKey !== undefined && added.has(po.addrKey) && !this.loginOf(po))
+            this.kick(po, "its login ended");
+        this.reoffset(conn);
         return;
       }
       case "socket": {
-        const { mac, addr, stamp, port, version, identity, offset } = message;
+        const { mac, addr, stamp, since, port, version, identity, offset } = message;
         const conn = this.mirror(peer, "po", { id: message.id, mac, addr, stamp });
-        Object.assign(conn, { mode: message.kind, port, version, identity });
+        Object.assign(conn, { mode: message.kind, port, since: since ?? stamp, version, identity });
         if (identity) conn.identityGen = 1;
-        if (message.kind === "pdp" && offset !== undefined) this.offsets.set(conn.macNum, offset);
+        Object.assign(conn, { offset, offsetHere: offset !== undefined });
         // Of a player whose login is here: its address was looked up twice, with two answers.
-        const login = this.users.get(mac);
+        const login = this.loginOf(conn);
         if (login?.server === undefined && login) {
           login.noRelay = false;
           login.relaySockets++;
         }
+        this.noteRelay(conn);
         this.place(conn);
         return;
       }
-      case "logout":
+      case "logout": {
+        const conn = peer.conns.get(message.id);
+        if (conn) this.drop(conn, message.replaced ? "logged in again" : "gone");
+        return;
+      }
       case "gone": {
         const conn = peer.conns.get(message.id);
         if (conn) this.drop(conn, "gone");
@@ -3201,12 +3947,19 @@ export class Hub {
         return;
       }
       case "offset": {
-        const mac = macNumber(macBytes(message.mac));
-        // Forgotten there with its last socket, which may have crossed with a newer one's opening.
-        if (!this.pdps.has(mac)) this.offsets.delete(mac);
-        else if (message.offset !== undefined) this.offsets.set(mac, message.offset);
-        const login = this.users.get(message.mac);
-        if (login && message.offset !== undefined) login.offset = message.offset;
+        const { mac, offset, id, here } = message;
+        if (offset === undefined) return;
+        const login =
+          id !== undefined
+            ? peer.conns.get(id)
+            : (() => {
+                const there = [...(this.logins.get(mac) ?? [])].filter((l) => l.server === peer.id);
+                return there.length === 1 ? there[0] : undefined;
+              })();
+        if (login?.kind !== "ctl" || login.mac !== mac) return;
+        login.offset = offset;
+        if (here) login.offsetHere = true;
+        this.useOffsets(mac, macNumber(macBytes(mac)));
         return;
       }
       case "ghost": {
@@ -3325,10 +4078,11 @@ export class Hub {
   }
 
   /** A PTP connect to a listener on another server: that server is told, and `far` is its end of it. */
-  private connectFar(conn: Conn, server: number): void {
+  private connectFar(conn: Conn, server: number, to: string | undefined): void {
     const peer = this.peers.get(server)!;
     const stream = this.nextStream++;
     const far = this.farEnd(peer, { id: stream, ours: true }, conn.dmac!, conn.dport);
+    far.cameFrom(to);
     far.mode = "ptp";
     far.peer = conn;
     conn.peer = far;
@@ -3341,13 +4095,23 @@ export class Hub {
   /** A connect from another server's player, to a listener here. */
   private connected(peer: Peer, message: PeerMessage & { t: "connect" }): void {
     const { stream, mac, port, dmac, dport, addr } = message;
-    const from = macNumber(macBytes(mac));
     const to = macNumber(macBytes(dmac));
-    const listener = this.listeners.get(`${dmac}:${this.portFor(from, to, dport)}`);
-    if (!listener || listener.server !== undefined)
+    const player = new Conn("po", this.farLink({}));
+    player.cameFrom(addr);
+    putMac(player, mac); // only to look with: it's none of the connections (byMac)
+    Object.assign(player, { port, dmac, dport, dmacNum: to });
+    const listener = this.listenerFor(player);
+    const before = this.connects.get(this.connectKey(player));
+    if (
+      !listener ||
+      listener.server !== undefined ||
+      !this.together(player, listener) ||
+      (before && this.keeps(before, player))
+    )
       return this.tellOne(peer.id, { t: "close", stream, ours: false });
     const far = this.farEnd(peer, { id: stream, ours: false }, mac, port);
-    Object.assign(far, { mode: "connect", dmac, dport, dmacNum: to, addr });
+    Object.assign(far, { mode: "connect", dmac, dport, dmacNum: to });
+    far.cameFrom(addr);
     this.replace(this.connects, this.connectKey(far), far);
     this.queue(listener, this.ptpConnectFor(far, listener));
   }
@@ -3367,7 +4131,8 @@ export class Hub {
     { id, mac, addr, stamp }: { id: number; mac: string; addr?: string; stamp: number },
   ): Conn {
     const conn = new Conn(kind, this.farLink({}));
-    Object.assign(conn, { server: peer.id, id, addr, stamp });
+    Object.assign(conn, { server: peer.id, id, stamp });
+    conn.cameFrom(addr);
     conn.openedAt = conn.heardAt = this.now();
     this.setMac(conn, mac);
     this.lastStamp = Math.max(this.lastStamp, stamp);
@@ -3403,8 +4168,47 @@ export class Hub {
   }
 
   /**
-   * Another server's relay socket where the relay looks for it, in place of an older one on the
-   * port. If the one there is newer, that's what its own server finds too, and closes it.
+   * Whether `old` keeps a port from `conn` when two servers both have a socket on it. Compares a
+   * single-socket lexicographic key on replicated state `(live, proven, -since, -addrKey, newer)`
+   * (with `connIsNew` treating a brand-new same-address socket as inheriting `old.since`), so any
+   * number of servers always agree on one winner with no cycles.
+   */
+  private stays(old: Conn, conn: Conn, connIsNew = false): boolean {
+    if (old === conn) return true;
+    if (old.addrKey === undefined || conn.addrKey === undefined)
+      return !connIsNew && this.newer(old, conn);
+    if (connIsNew && old.addrKey === conn.addrKey) return false;
+    const loginsA = this.loginsAt(old);
+    const loginsB = this.loginsAt(conn);
+    const liveA = loginsA.length > 0;
+    const liveB = loginsB.length > 0;
+    if (liveA !== liveB) return liveA;
+    if (!liveA) return !connIsNew && this.newer(old, conn);
+    const provenA = loginsA.some((l) => l.hunter !== undefined);
+    const provenB = loginsB.some((l) => l.hunter !== undefined);
+    if (provenA !== provenB) return provenA;
+    const sinceA = old.since || old.stamp;
+    const sinceB = connIsNew ? this.lastStamp + 1 : conn.since || conn.stamp;
+    if (sinceA !== sinceB) return sinceA < sinceB;
+    if (old.addrKey !== conn.addrKey) return old.addrKey < conn.addrKey;
+    return !connIsNew && this.newer(old, conn);
+  }
+
+  /** Re-checks a MAC's ports against other servers' sockets and local rivals after login/proof changes. */
+  private settlePorts(mac: string): void {
+    for (const c of [...this.withMac(mac)])
+      if (c.server !== undefined && c.kind === "po" && !c.stream) this.place(c);
+    this.seatRivals(mac);
+  }
+
+  /**
+   * Another server's relay socket where the relay looks for it, in place of one that doesn't keep
+   * the port from it (stays). Every server picks the same socket: the proven one, or of two with
+   * equal claim, the earlier `since` (with same-address replacements inheriting `since`).
+   *
+   * Trade-off: while a link reconnects or proofs cross in flight, two servers can briefly see
+   * different login/proof views and each unseat its own socket; reopening immediately takes the
+   * port, whereas demoting to rival here would ping-pong during a partial partition.
    */
   private place(conn: Conn): void {
     const at = conn.mode === "pdp" ? this.portsOf(conn.macNum) : undefined;
@@ -3414,19 +4218,15 @@ export class Hub {
       : conn.mode === "listen"
         ? this.listeners.get(key)
         : undefined;
-    if ((!at && conn.mode !== "listen") || (old && old !== conn && this.newer(old, conn))) return;
+    if ((!at && conn.mode !== "listen") || (old && this.stays(old, conn))) return;
     if (at) at.set(conn.port, conn);
     else this.listeners.set(key, conn);
-    if (at && !this.offsets.has(conn.macNum)) {
-      // Put back after the player's last other socket, and its offset with it, had gone.
-      const offset = offsetOf(at.keys(), this.users.get(conn.mac!)?.offset);
-      if (offset !== undefined) this.offsets.set(conn.macNum, offset);
-    }
+    if (at) this.reoffset(conn);
     if (old && old !== conn) this.unseat(old);
   }
 
   /**
-   * As a relay socket goes, the newest of the other servers' that it kept off its port, if any: its server
+   * As a relay socket goes, the best of the other servers' that it kept off its port, if any: its server
    * may never have heard of this one (the two had lost each other), so it's still in use.
    */
   private reseat(gone: Conn): void {
@@ -3434,7 +4234,7 @@ export class Hub {
     for (const c of this.withMac(gone.mac!)) {
       if (c.server === undefined || c.kind !== "po" || c.stream) continue;
       if (c.mode !== gone.mode || c.port !== gone.port) continue;
-      if (!left || this.newer(c, left)) left = c;
+      if (!left || !this.stays(left, c)) left = c;
     }
     if (left) this.place(left);
   }
@@ -3611,15 +4411,19 @@ export class Hub {
 
   /**
    * A hunter was unlinked, or replaced by a relink (link.ts's `replaced`):
-   * no connection is that hunter any more, so its time and its HUNTs stop
-   * counting. A relink's own connection is given the new ID by its answer;
+   * no connection is that hunter any more, nor vouched for as it, so its time
+   * and its HUNTs stop counting. A relink's own connection is given the new ID by its answer;
    * any other login with the old one has to prove itself again, which it
    * can't with the old key.
    */
   forgetHunter(id: string): void {
     this.proofs++; // no login may be it now, but an earlier one's proof counts for a name
+    this.forgetVouches(id);
     for (const conn of this.all())
-      if (conn.kind === "ctl" && conn.hunter === id) this.prove(conn, undefined);
+      if (conn.hunter === id) {
+        if (conn.kind === "ctl") this.prove(conn, undefined);
+        else conn.hunter = undefined;
+      }
   }
 
   /** The running totals and connection count, without walking the connections: the dashboard's per-second read. */
@@ -3667,8 +4471,7 @@ export class Hub {
           c.hunter = conn.hunter !== undefined;
           c.server = conn.server;
           c.noRelay = conn.noRelay;
-          const offset = this.offsets.get(conn.macNum);
-          if (offset !== undefined) c.offset = offset;
+          if (conn.offset !== undefined) c.offset = conn.offset;
           c.loginsHour = (this.loginsOf.get(conn.mac) ?? []).filter(
             (at) => now - at < HOUR_MS,
           ).length;
@@ -3741,13 +4544,104 @@ export interface ClientStats extends Counters {
   loginsHour: number;
 }
 
+/** Where a player in a group last sent a PACT or SOUL from: of those on a shared MAC, one that has. */
+function pactSocketOf(group: Group, mac: string): Conn["pactSocket"] {
+  for (const m of group.members) if (m.mac === mac && m.pactSocket) return m.pactSocket;
+  return undefined;
+}
+
+/** Whether a relay socket is from its login's own address, as far as both are known. */
+function ownAddress(socket: Conn, login: Conn): boolean {
+  return (
+    socket.addrKey === undefined || login.addrKey === undefined || socket.addrKey === login.addrKey
+  );
+}
+
 /**
- * Whether what a relay socket says of its hunter is this login's to have: not when it comes
- * from the address of another login open on the MAC. One from any other address is (a carrier
- * may give each connection its own), and with both players at one address there's no telling.
+ * A port of a player's, as another's PPSSPP numbers it: less the one's port offset, plus the
+ * other's (ports.ts). Unchanged while either isn't known, or they're the same.
  */
-function speaksFor(socket: Conn, login: Conn): boolean {
-  return socket.addr === undefined || !login.sharers?.has(socket.addr);
+function translated(port: number, from: number | undefined, to: number | undefined): number {
+  if (from === undefined || to === undefined || from === to) return port;
+  return relayPort(gamePort(port, from), to);
+}
+
+/** Whether a relay socket is one the other servers know of. */
+function isToldOf({ mode }: Conn): boolean {
+  return mode === "pdp" || mode === "listen" || mode === "rival";
+}
+
+/** A packet by which a player proves or links their hunter (link.ts). */
+function isLinkAsk(payload: Uint8Array): boolean {
+  if (payload.length < 5) return false;
+  const view = new DataView(payload.buffer, payload.byteOffset, payload.length);
+  const type = payload[4];
+  return view.getUint32(0, true) === LINK_MAGIC && [HELLO, PROOF, ENTER].includes(type!);
+}
+
+/** Sets a connection's MAC, in every form it's kept in; one of the hub's by Hub.setMac. */
+function putMac(conn: Conn, mac: string): void {
+  conn.mac = mac;
+  conn.macRaw = macBytes(mac);
+  conn.macNum = macNumber(conn.macRaw);
+}
+
+/** A player's MAC with the address it's at. */
+function macKeyAt({ mac, addrKey }: Conn): string {
+  return `${mac} ${addrKey ?? ""}`;
+}
+
+/** A bucket with all of its burst, `share` times the rate's. */
+function full({ burst }: Rate, now: number, share = 1): Bucket {
+  return { left: burst * share, at: now };
+}
+
+/** Brings a bucket up to date; nothing for a clock set back. */
+function fill(bucket: Bucket, { perSecond, burst }: Rate, now: number, share = 1): void {
+  const more = (Math.max(0, now - bucket.at) * perSecond * share) / 1000;
+  bucket.left = Math.min(burst * share, bucket.left + more);
+  bucket.at = now;
+}
+
+/** Takes a line from someone's room in the log; whether there was one, or it's counted as left out. */
+function roomFor(log: LogRoom, rate: Rate, now: number, share = 1): boolean {
+  if (take(log.room, rate, now, share)) return true;
+  log.missed++;
+  return false;
+}
+
+/** What the next line says of those left out before it, which are then said. */
+function leftOut(log: LogRoom, whose: string): string {
+  const { missed } = log;
+  log.missed = 0;
+  return missed ? ` (${missed} earlier lines of ${whose} left out)` : "";
+}
+
+/** Takes one from a bucket; whether there was one. */
+function take(bucket: Bucket, rate: Rate, now: number, share = 1): boolean {
+  fill(bucket, rate, now, share);
+  if (bucket.left < 1) return false;
+  bucket.left--;
+  return true;
+}
+
+/**
+ * Keeps a value under a player's key as the newest, and lets go of the oldest: those that `old` says
+ * have had their time, and any past REMEMBERED_MAX. A Map goes by when a key was last put in, so
+ * it only ever looks at the front.
+ */
+function remember<T>(
+  map: Map<string, T>,
+  key: string,
+  value: T,
+  old: (value: T) => boolean = () => false,
+): void {
+  map.delete(key);
+  map.set(key, value);
+  for (const [first, kept] of map) {
+    if (map.size <= REMEMBERED_MAX && !old(kept)) return;
+    map.delete(first);
+  }
 }
 
 /** A player for the log: MAC and PPSSPP nickname. */
@@ -3776,10 +4670,10 @@ export function withoutDatagrams(buf: Uint8Array): Uint8Array | undefined {
 
 /** A relay socket's init type and its own port, from bytes holding the init. */
 function initType(buf: Uint8Array): number {
-  return buf[0] | (buf[1] << 8) | (buf[2] << 16) | (buf[3] << 24);
+  return (buf[0] ?? 0) | ((buf[1] ?? 0) << 8) | ((buf[2] ?? 0) << 16) | ((buf[3] ?? 0) << 24);
 }
 function initPort(buf: Uint8Array): number {
-  return buf[12] | (buf[13] << 8);
+  return (buf[12] ?? 0) | ((buf[13] ?? 0) << 8);
 }
 function isPdp(type: number): boolean {
   return type === INIT_PDP || type === INIT_PDP_UNRELIABLE;
@@ -3787,7 +4681,13 @@ function isPdp(type: number): boolean {
 
 /** The payload size in the PDP datagram header at `at`, read by hand: this runs for every datagram. */
 function pdpSize(buf: Uint8Array, at: number): number {
-  return (buf[at + 10] | (buf[at + 11] << 8) | (buf[at + 12] << 16) | (buf[at + 13] << 24)) >>> 0;
+  return (
+    ((buf[at + 10] ?? 0) |
+      ((buf[at + 11] ?? 0) << 8) |
+      ((buf[at + 12] ?? 0) << 16) |
+      ((buf[at + 13] ?? 0) << 24)) >>>
+    0
+  );
 }
 
 function newPeer(id: number): Peer {

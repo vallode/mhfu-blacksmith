@@ -133,7 +133,7 @@ test("readPact reads a PACT, and nothing else", () => {
   assert.ok(!isPact(type));
   assert.equal(readPact(type), undefined, "another type");
   const magic = packet.slice();
-  magic[0] ^= 1;
+  magic[0] = magic[0]! ^ 1;
   assert.ok(!isPact(magic));
   assert.equal(readPact(magic), undefined, "not a link packet");
   assert.ok(!isPact(packet.subarray(0, HEADER - 1)), "shorter than the header");

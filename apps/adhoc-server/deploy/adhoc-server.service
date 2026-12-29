@@ -38,6 +38,24 @@ ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
 PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+LockPersonality=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+# AF_NETLINK is needed by `ss` for ping/latency stats; AF_UNIX by the
+# handover control socket; AF_INET/AF_INET6 by the game and stats ports.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+# StateDirectory=/var/lib/adhoc-server (links.db, backups, records, history,
+# state file, crash file) and RuntimeDirectory=/run/adhoc-server (PID file,
+# control socket) are excluded from ProtectSystem=strict, so those are the
+# only writable paths the server needs. Do not add MemoryDenyWriteExecute:
+# V8 needs writable+executable pages for JIT.
 
 [Install]
 WantedBy=multi-user.target

@@ -53,27 +53,33 @@ export type PeerMessage =
       stamp: number;
       hunter?: PeerHunter;
       hallName?: Uint8Array;
+      strangers?: string[];
+      offsetHere?: boolean;
     }
-  | { t: "logout"; id: number }
+  /** Newly added addresses of ended logins that shared this login's MAC (delta), from the login's own server. */
+  | { t: "strangers"; id: number; strangers: string[]; offset?: number }
+  | { t: "logout"; id: number; replaced?: boolean }
   /** Into a group; `already` for one who was in it before the servers linked, or linked again. */
   | { t: "join"; id: number; group: string; already?: boolean }
   | { t: "leave"; id: number }
-  /** A PDP socket or PTP listener opened, with what its ghost packets have said so far. */
+  /** A PDP socket (or rival PDP socket kept off its port) or PTP listener opened, with what its ghost packets have said so far. */
   | {
       t: "socket";
       id: number;
-      kind: "pdp" | "listen";
+      kind: "pdp" | "listen" | "rival";
       mac: string;
       port: number;
       addr?: string;
       stamp: number;
+      /** When this address first took the port (inherited on same-address replacement, for Hub.stays). */
+      since?: number;
       version?: 1 | 2;
       identity?: Uint8Array;
       offset?: number;
     }
   | { t: "gone"; id: number }
   /** A player's PPSSPP port offset (ports.ts), read or forgotten. */
-  | { t: "offset"; mac: string; offset?: number }
+  | { t: "offset"; mac: string; offset?: number; id?: number; here?: boolean }
   /** A PDP socket's ghost version or identity changed. */
   | { t: "ghost"; id: number; version: 1 | 2; identity?: Uint8Array }
   /**

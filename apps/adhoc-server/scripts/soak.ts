@@ -199,7 +199,7 @@ async function visit(id: number, cycle: number) {
       });
     }
   }
-  roster[group].push(session);
+  roster[group]!.push(session);
   counts.joins++;
 
   const stay = (5 + int(55)) * 1000;
@@ -207,9 +207,9 @@ async function visit(id: number, cycle: number) {
   const ghost = Buffer.from(ghostPacket(0, 1, 2, rand() * 50, rand() * 50));
   let seq = 0;
   while (Date.now() < until && !stopping && !sock.destroyed) {
-    const peers = roster[group].filter((p) => p !== session && p.playing && p.pdp);
+    const peers = roster[group]!.filter((p) => p !== session && p.playing && p.pdp);
     if (peers.length) {
-      const peer = peers[int(peers.length)];
+      const peer = peers[int(peers.length)]!;
       ghost.writeUInt32LE(seq++, 4);
       sock.write(pdp(peer.mac, 20100, ghost));
       counts.datagramsSent++;
@@ -232,7 +232,7 @@ async function visit(id: number, cycle: number) {
     await sleep(66);
   }
   session.playing = false;
-  roster[group].splice(roster[group].indexOf(session), 1);
+  roster[group]!.splice(roster[group]!.indexOf(session), 1);
   await leave(session);
 }
 

@@ -165,10 +165,10 @@ const text = (b: Uint8Array) => new TextDecoder().decode(b).replace(/\0+$/, "");
 function roster(bytes: Uint8Array): string[] {
   const halves = new Map<string, string[]>();
   for (const [name, bssid] of scanEntries(bytes)) {
-    if (bssid[0] !== 0x06 || bssid[5] !== 0x57 || bssid[1] === 0xff || bssid[2] >= 8) continue;
+    if (bssid[0] !== 0x06 || bssid[5] !== 0x57 || bssid[1] === 0xff || bssid[2]! >= 8) continue;
     const key = `${bssid[1]}:${bssid[2]}`;
     const parts = halves.get(key) ?? ["", "", ""];
-    parts[bssid[3]] = Buffer.from(name).toString("utf16le").replace(/\0+$/, "");
+    parts[bssid[3]!] = Buffer.from(name).toString("utf16le").replace(/\0+$/, "");
     parts[2] = String(bssid[4]);
     halves.set(key, parts);
   }
@@ -247,12 +247,12 @@ test("roster entries: two a hunter, then the header, which says which halls are 
   const hunter = { name: padded("Bravo"), state: 5 };
   const entries = rosterEntries([[], [hunter]]);
   assert.equal(entries.length, 3);
-  assert.deepEqual([...entries[0][1]], [0x06, 1, 0, 0, 5, 0x57]);
-  assert.deepEqual([...entries[1][1]], [0x06, 1, 0, 1, 5, 0x57]);
-  assert.equal(Buffer.from(entries[0][0]).toString("utf16le"), "Brav");
-  assert.equal(Buffer.from(entries[1][0]).toString("utf16le"), "o\0\0\0");
-  assert.equal(text(entries[2][0]), "WHSTHALL");
-  assert.deepEqual([...entries[2][1]], [0x06, 0xff, 0b10, 0, 0, 1]);
+  assert.deepEqual([...entries[0]![1]], [0x06, 1, 0, 0, 5, 0x57]);
+  assert.deepEqual([...entries[1]![1]], [0x06, 1, 0, 1, 5, 0x57]);
+  assert.equal(Buffer.from(entries[0]![0]).toString("utf16le"), "Brav");
+  assert.equal(Buffer.from(entries[1]![0]).toString("utf16le"), "o\0\0\0");
+  assert.equal(text(entries[2]![0]), "WHSTHALL");
+  assert.deepEqual([...entries[2]![1]], [0x06, 0xff, 0b10, 0, 0, 1]);
 });
 
 test("roster entries: capped by whole halls, every hall in use still in the header", () => {
@@ -261,18 +261,18 @@ test("roster entries: capped by whole halls, every hall in use still in the head
     Array.from({ length: h === 23 ? 1 : ROSTER_PER_HALL + 2 }, () => hunter),
   );
   // 5 hunters in hall 0, so 7 full halls (56) don't leave room for hall 8.
-  halls[0] = halls[0].slice(0, 5);
+  halls[0] = halls[0]!.slice(0, 5);
   const entries = rosterEntries(halls);
   const listed = entries.slice(0, -1).map(([, b]) => b);
   const per = new Map<number, number>();
-  for (const b of listed) if (b[3] === 0) per.set(b[1], (per.get(b[1]) ?? 0) + 1);
+  for (const b of listed) if (b[3] === 0) per.set(b[1]!, (per.get(b[1]!) ?? 0) + 1);
   // Halls go in whole: none cut part way.
   for (const [hall, n] of per) assert.equal(n, hall === 0 ? 5 : hall === 23 ? 1 : ROSTER_PER_HALL);
   const total = [...per.values()].reduce((a, b) => a + b, 0);
   assert.ok(total <= ROSTER_MAX);
   assert.ok(per.has(23)); // a small hall after a skipped one still fits
   assert.ok(!per.has(8));
-  const header = entries[entries.length - 1][1];
+  const header = entries[entries.length - 1]![1];
   assert.deepEqual([...header], [0x06, 0xff, 0xff, 0xff, 0xff, total]);
   // Each BSSID once: PPSSPP keeps one group a BSSID.
   const bssids = new Set(entries.map(([, b]) => Buffer.from(b).toString("hex")));

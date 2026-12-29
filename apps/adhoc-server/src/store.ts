@@ -64,6 +64,8 @@ export class SqliteStore implements LinkStore, PresenceStore, MarkStore {
    */
   private readonly rows = new Map<string, HunterRow>();
   private readonly watchers = new Set<(discordId: string) => void>();
+  /** Accounts changed in the open transaction, to say so again if it's undone. */
+  private touched: Set<string> | undefined;
 
   /** `path` ":memory:" for a store that lasts as long as the process. */
   constructor(path: string) {
@@ -112,6 +114,7 @@ export class SqliteStore implements LinkStore, PresenceStore, MarkStore {
   }
 
   private changed(discordId: string): void {
+    this.touched?.add(discordId);
     for (const watcher of this.watchers) watcher(discordId);
   }
 
@@ -148,6 +151,33 @@ export class SqliteStore implements LinkStore, PresenceStore, MarkStore {
     this.rows.delete(id);
     this.changed(was.discordId);
     return true;
+  }
+
+  /**
+   * IMMEDIATE takes the write lock at the start, so it waits its turn (busy_timeout) rather
+   * than fail halfway: the other process in a handover writes to this file too. Undone, what
+   * `work` had read or changed is forgotten here and by the watchers: it may never have been.
+   */
+  transaction<T>(work: () => T): T {
+    this.db.exec("BEGIN IMMEDIATE");
+    const touched = (this.touched = new Set<string>());
+    try {
+      const result = work();
+      this.db.exec("COMMIT");
+      return result;
+    } catch (error) {
+      try {
+        this.db.exec("ROLLBACK");
+      } catch {
+        // SQLite had rolled back by itself (a full disk): `error` says why.
+      }
+      this.rows.clear();
+      this.touched = undefined;
+      for (const discordId of touched) this.changed(discordId);
+      throw error;
+    } finally {
+      this.touched = undefined;
+    }
   }
 
   forgetAccount(discordId: string): void {

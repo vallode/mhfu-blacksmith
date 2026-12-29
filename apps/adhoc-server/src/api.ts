@@ -8,7 +8,10 @@
  * refused when it doesn't match or is more than MAX_SKEW_S off. The secret
  * never crosses the wire, so this holds over plain HTTP; what's sent can be
  * read on the way, which is a Discord ID, a display name, an interaction
- * token that lasts 15 minutes and the buttons.
+ * token that lasts 15 minutes and the buttons. A `/link` request is answered
+ * once (its Discord token is unique per click): the server remembers each
+ * signature while it would still verify (`Replays`), unless it failed with a
+ * 5xx. What it remembers goes with the process.
  *
  *   POST /link    {discordId, discordName, token}  → {buttons, expiresAt}
  *   POST /unlink  {discordId, hunterId}            → {removed}
@@ -32,6 +35,12 @@ export const SIGNATURE_HEADER = "x-link-signature";
 export const MAX_SKEW_S = 60;
 /** The largest body the API reads. */
 export const MAX_BODY = 4096;
+/** The most signatures `Replays` remembers; past that the oldest goes. */
+export const MAX_REPLAYS = 4096;
+
+const SIGNATURE = /^t=(\d+),v1=([0-9a-f]{64})$/;
+/** A Discord interaction token, as it goes into the webhook's path: nothing that leads elsewhere. */
+const TOKEN = /^(?!\.{1,2}$)[A-Za-z0-9._=-]{1,1000}$/;
 
 const OWN_PATHS = new Set(["/link", "/unlink", "/hunters", "/marks"]);
 /** The paths `handleApi` answers. LIVE_PATHS is read when asked, so live.ts can import from here. */
@@ -60,12 +69,45 @@ export function verify(
   body: string,
   nowS: number,
 ): boolean {
-  const m = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(header ?? "");
+  const m = SIGNATURE.exec(header ?? "");
   if (!m) return false;
   const t = Number(m[1]);
   if (Math.abs(nowS - t) > MAX_SKEW_S) return false;
   const want = Buffer.from(sign(secret, t, method, path, body).slice(-64), "hex");
   return timingSafeEqual(want, Buffer.from(m[2]!, "hex"));
+}
+
+/**
+ * The signatures already answered, so a request read on the way can't be sent
+ * again within the skew `verify` allows: at most 2 * MAX_SKEW_S. Only ones
+ * that have passed `verify` belong here.
+ */
+export class Replays {
+  /** Each MAC, and the last second its request still verifies. */
+  private readonly seen = new Map<string, number>();
+
+  constructor(private readonly max = MAX_REPLAYS) {}
+
+  get size(): number {
+    return this.seen.size;
+  }
+
+  /** Remembers `header`'s signature; false if it's remembered already, or isn't one. */
+  take(header: string, nowS: number): boolean {
+    const m = SIGNATURE.exec(header);
+    if (!m) return false;
+    for (const [mac, last] of this.seen) if (last < nowS) this.seen.delete(mac);
+    if (this.seen.has(m[2]!)) return false;
+    if (this.seen.size >= this.max) this.seen.delete(this.seen.keys().next().value!);
+    this.seen.set(m[2]!, Number(m[1]) + MAX_SKEW_S);
+    return true;
+  }
+
+  /** Lets `header` be sent again: its request failed. */
+  forget(header: string): void {
+    const m = SIGNATURE.exec(header);
+    if (m) this.seen.delete(m[2]!);
+  }
 }
 
 export interface ApiReply {
@@ -103,7 +145,8 @@ export function handleApi(
   switch (path) {
     case "/link": {
       if (!isText(input.discordName, 100)) return { status: 400, json: { error: "discordName" } };
-      if (!isText(input.token, 1000)) return { status: 400, json: { error: "token" } };
+      if (typeof input.token !== "string" || !TOKEN.test(input.token))
+        return { status: 400, json: { error: "token" } };
       const started = linker.start(input.discordId, input.discordName, input.token);
       return started ? { status: 200, json: started } : { status: 503, json: { error: "busy" } };
     }

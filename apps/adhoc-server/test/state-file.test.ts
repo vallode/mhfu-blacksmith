@@ -420,7 +420,7 @@ test("async write failures log once per failure streak and never reject", async 
   assert.match(logged[0]!, /no such dir/);
 });
 
-test("a challenge saved before the crash still takes its proof", () => {
+test("a challenge isn't saved: after a crash its proof is silence, and the next HELLO proves", () => {
   const path = freshPath();
   const clock = { now: 0 };
   const store = new MemoryStore();
@@ -440,16 +440,23 @@ test("a challenge saved before the crash still takes its proof", () => {
   const { out: hello } = packet(HELLO, HELLO_SIZE);
   hello.set(id, HEADER);
   const nonce = s.linker.packet(from, hello).replies[0]!.slice(HEADER, HEADER + NONCE_LEN);
+  assert.equal(s.linker.handOver().challenges?.size, 1, "a deploy still hands it over");
   openStateFile({ path, parts: s.parts, now: () => 0 }).save();
+  const written = deserialize(readFileSync(path)) as Written;
+  assert.equal("challenges" in written.parts.linker!, false);
   clock.now = 5000;
   const later = server(clock, store);
-  openStateFile({ path, parts: later.parts, now: () => clock.now }).load();
+  const file = openStateFile({ path, parts: later.parts, now: () => clock.now });
+  assert.deepEqual(file.load(), ["pacts", "souls", "linker"]);
   const message = new Uint8Array(NONCE_LEN + 6);
   message.set(nonce);
   message.set(from.mac, NONCE_LEN);
   const { out: proof } = packet(PROOF, PROOF_SIZE);
   proof.set(id, HEADER);
   proof.set(siphash24(key, message), HEADER + ID_LEN);
+  assert.deepEqual(later.linker.packet(from, proof), { replies: [] });
+  // The test's nonces are all the same, so the same proof answers the next challenge.
+  later.linker.packet(from, hello);
   const answer = later.linker.packet(from, proof);
   assert.equal(answer.replies[0]![4], KNOWN);
   assert.equal(answer.hunter, Buffer.from(id).toString("hex"));
