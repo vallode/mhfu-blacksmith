@@ -1265,12 +1265,16 @@ test("status API: a replayed 200 or 400 is 401, while a 500 forgets the signatur
       });
     const t0 = Math.floor(Date.now() / 1000);
 
-    const body200 = JSON.stringify({ discordId: "42" });
-    const header200 = sign(secret, t0, "POST", "/hunters", body200);
-    const first200 = await post("/hunters", body200, header200);
+    const body200 = JSON.stringify({
+      discordId: "42",
+      discordName: "Alice",
+      token: "tok-unique-1",
+    });
+    const header200 = sign(secret, t0, "POST", "/link", body200);
+    const first200 = await post("/link", body200, header200);
     assert.equal(first200.status, 200);
     await first200.text();
-    assert.equal((await post("/hunters", body200, header200)).status, 401);
+    assert.equal((await post("/link", body200, header200)).status, 401);
 
     const body400 = JSON.stringify({ discordId: "42", discordName: "Alice", token: ".." });
     const header400 = sign(secret, t0, "POST", "/link", body400);
@@ -1279,23 +1283,38 @@ test("status API: a replayed 200 or 400 is 401, while a 500 forgets the signatur
     assert.deepEqual(await first400.json(), { error: "token" });
     assert.equal((await post("/link", body400, header400)).status, 401);
 
-    const body500 = JSON.stringify({ discordId: "42" });
-    const header500 = sign(secret, t0, "POST", "/ping", body500);
-    const original = server.hub.linkedLinks.bind(server.hub);
+    // Other endpoints have no nonce, so two identical calls in the same second both succeed.
+    const sameSecBody = JSON.stringify({ discordId: "42" });
+    const sameSecHeader = sign(secret, t0, "POST", "/hunters", sameSecBody);
+    const h1 = await post("/hunters", sameSecBody, sameSecHeader);
+    assert.equal(h1.status, 200);
+    await h1.text();
+    const h2 = await post("/hunters", sameSecBody, sameSecHeader);
+    assert.equal(h2.status, 200);
+    await h2.text();
+
+    // A 500 on /link forgets the signature so a retry succeeds.
+    const body500 = JSON.stringify({
+      discordId: "42",
+      discordName: "Alice",
+      token: "tok-retry-500",
+    });
+    const header500 = sign(secret, t0, "POST", "/link", body500);
+    const original = linker.start.bind(linker);
     let fail = true;
-    server.hub.linkedLinks = (hunters) => {
+    linker.start = (...args) => {
       if (fail) {
         fail = false;
-        throw new Error("ping failed");
+        throw new Error("link failed");
       }
-      return original(hunters);
+      return original(...args);
     };
-    const first500 = await post("/ping", body500, header500);
+    const first500 = await post("/link", body500, header500);
     assert.equal(first500.status, 500);
     await first500.text();
-    const retry500 = await post("/ping", body500, header500);
+    const retry500 = await post("/link", body500, header500);
     assert.equal(retry500.status, 200);
-    assert.deepEqual(await retry500.json(), { linked: true, hunters: [] });
+    await retry500.text();
   } finally {
     await server.close();
   }

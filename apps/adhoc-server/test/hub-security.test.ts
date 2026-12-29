@@ -14,6 +14,7 @@ import {
   LOG_STRANGER_LINES,
   MAX_BROADCAST_CHARGE,
   MAX_GROUP_PER_ADDRESS,
+  MAX_STRANGERS,
   NO_RELAY_MS,
   PDP_ADDRESS_SHARE,
   PDP_BYTES,
@@ -2394,4 +2395,138 @@ test("leaveBehind: an older login ending kicks sockets opened after the newer lo
   hub.data(after, pdp(BROADCAST_MAC, 20100, new Uint8Array([1, 2, 3, 4])));
   hub.flushAll();
   assert.equal(datagrams(friend.po.take()).length, 0);
+});
+
+test("leaveBehind: a stale carrier-NAT login displaced as logged in again does not lock out its address", () => {
+  const clock = new ManualClock();
+  const hub = new Hub(clock.options());
+  const oldCtl = loginCtl(hub, 1, "10.0.0.1");
+  const oldPo = pdpLink(hub, 1, "10.0.0.1", 20100);
+  const friend = player(hub, 2, { ip: "10.0.0.9", group: "HALL01" });
+
+  // Network drops silently (4 s): player logs in again from carrier address B, and carrier routes
+  // a new relay socket through address A.
+  clock.tick(4_000);
+  const newCtl = loginCtl(hub, 1, "10.0.0.2");
+  hub.data(newCtl, connect("HALL01"));
+  const carrierPo = pdpLink(hub, 1, "10.0.0.1", 20105);
+
+  // At 10 s the stale old login is dropped as "logged in again".
+  clock.tick(6_000);
+  hub.sweep();
+  assert.equal(oldCtl.closedWith, "logged in again");
+  assert.equal(oldPo.closedWith, "its login ended");
+  // The carrier socket opened after the new login survives, and address A is NOT a stranger.
+  assert.equal(carrierPo.closedWith, undefined);
+  const laterPo = pdpLink(hub, 1, "10.0.0.1", 20100);
+  assert.equal(laterPo.closedWith, undefined);
+  assert.equal(connOf(hub, laterPo).mode, "pdp");
+  friend.po.take();
+  hub.data(laterPo, pdp(BROADCAST_MAC, 20100, new Uint8Array([9, 8, 7])));
+  hub.flushAll();
+  assert.equal(datagrams(friend.po.take()).length, 1);
+});
+
+test("addStrangers: strangers set is capped at MAX_STRANGERS and replicates only deltas", () => {
+  const clock = new Clock();
+  const world = new World(2, clock);
+  const main = world.open("ctl", 0, "10.0.0.1");
+  world.data(main, login(mac(1), "Owner"));
+  world.settle();
+
+  // Churn more than MAX_STRANGERS distinct IPv6 /64 prefixes on the same MAC.
+  for (let k = 1; k <= MAX_STRANGERS + 20; k++) {
+    const c = world.open("ctl", 0, `2001:db8:${k.toString(16)}::1`);
+    world.data(c, login(mac(1), `S${k}`));
+    world.closed(c);
+  }
+  world.settle();
+  const owner0 = connOf(world.hubs[0]!, main) as unknown as { strangers?: Set<string> };
+  const owner1 = [
+    ...(
+      world.hubs[1] as unknown as {
+        mirrors: Set<{ kind?: string; mac?: string; strangers?: Set<string> }>;
+      }
+    ).mirrors,
+  ].find((c) => c.kind === "ctl" && c.mac === "020000000001")!;
+  assert.equal(owner0.strangers?.size, MAX_STRANGERS);
+  assert.deepEqual([...owner1.strangers!], [...owner0.strangers!]);
+});
+
+test("handBack across servers: reopened stranger socket is held immediately on the ended login's server", () => {
+  const clock = new Clock();
+  const world = new World(2, clock);
+  const first = world.open("ctl", 0, HOME_IP);
+  world.data(first, login(mac(1), "First"));
+  world.data(first, connect("HALL01"));
+  const second = world.open("ctl", 1, THIEF);
+  world.data(second, login(mac(1), "Second"));
+  const po = world.open("po", 1, THIEF);
+  world.data(po, init(INIT_PDP, mac(1), 20100));
+  world.settle();
+
+  // Hold cross-server delivery so server 0 hasn't replied yet when THIEF reopens on server 1.
+  world.held = true;
+  world.closed(second);
+  assert.equal(po.closedWith, "its login ended");
+  const reopened = world.open("po", 1, THIEF);
+  world.data(reopened, init(INIT_PDP, mac(1), 20100));
+  assert.equal(connOf(world.hubs[1]!, reopened).mode, "init");
+  world.held = false;
+  world.settle();
+  assert.equal(connOf(world.hubs[1]!, reopened).mode, "init");
+});
+
+test("offsetHere: moving a player with an ambiguous port and non-round offset between servers keeps the offset", () => {
+  const clock = new Clock();
+  const world = new World(2, clock);
+  const ctl0 = world.open("ctl", 0, HOME_IP);
+  world.data(ctl0, login(mac(1), "Mover"));
+  const p1 = world.open("po", 0, HOME_IP);
+  world.data(p1, init(INIT_PDP, mac(1), 20002)); // port 20001 + offset 1 (ambiguous alone)
+  const p2 = world.open("po", 0, HOME_IP);
+  world.data(p2, init(INIT_PDP, mac(1), 20101)); // port 20100 + offset 1 (resolves offset = 1)
+  world.settle();
+  world.closed(p2); // only ambiguous port 20002 remains open
+  world.settle();
+
+  // Player reconnects on server 1 from the same address with only port 20002 open.
+  const ctl1 = world.open("ctl", 1, HOME_IP);
+  world.data(ctl1, login(mac(1), "Mover"));
+  world.settle();
+  assert.equal(connOf(world.hubs[1]!, ctl1).offset, 1);
+});
+
+test("useOffsets: mixed-version server that sends no offset still translates a player's non-zero port offset", () => {
+  const clock = new ManualClock();
+  const hub = new Hub(
+    clock.options({
+      peers: { self: 1, send: () => {}, rtt: () => undefined, measures: () => false },
+    }),
+  );
+  hub.peerUp(0);
+  // Server 0 (simulating an older release) has the player's login and never sends `offset` for
+  // sockets mirrored from server 1.
+  const enc = (message: Record<string, unknown>) => {
+    const text = JSON.stringify(message);
+    const out = Buffer.alloc(1 + Buffer.byteLength(text));
+    out[0] = 0;
+    out.write(text, 1);
+    return out;
+  };
+  hub.peerFrame(
+    0,
+    enc({
+      t: "login",
+      id: 1,
+      mac: "020000000001",
+      name: { $: Buffer.alloc(128).toString("base64") },
+      product: "ULUS10391",
+      ip: 1,
+      addr: HOME_IP,
+      stamp: 1,
+    }),
+  );
+  const po = pdpLink(hub, 1, HOME_IP, 30100); // port 20100 + offset 10000
+  assert.equal(connOf(hub, po).offset, 10000);
 });

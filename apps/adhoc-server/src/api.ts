@@ -8,9 +8,10 @@
  * refused when it doesn't match or is more than MAX_SKEW_S off. The secret
  * never crosses the wire, so this holds over plain HTTP; what's sent can be
  * read on the way, which is a Discord ID, a display name, an interaction
- * token that lasts 15 minutes and the buttons. A request is answered once:
- * the server remembers each signature while it would still verify (`Replays`),
- * unless it failed with a 5xx. What it remembers goes with the process.
+ * token that lasts 15 minutes and the buttons. A `/link` request is answered
+ * once (its Discord token is unique per click): the server remembers each
+ * signature while it would still verify (`Replays`), unless it failed with a
+ * 5xx. What it remembers goes with the process.
  *
  *   POST /link    {discordId, discordName, token}  → {buttons, expiresAt}
  *   POST /unlink  {discordId, hunterId}            → {removed}

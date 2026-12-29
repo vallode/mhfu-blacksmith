@@ -1032,13 +1032,16 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
                 const header = typeof given === "string" ? given : "";
                 const nowS = Math.floor(Date.now() / 1000);
                 const signed = verify(options.linkSecret!, header, "POST", path, body, nowS);
-                if (!signed || !replays.take(header, nowS)) {
+                // Only /link carries a unique Discord interaction token per request; other bot
+                // endpoints have no nonce, so two genuine calls in the same second share a signature.
+                const once = path === "/link";
+                if (!signed || (once && !replays.take(header, nowS))) {
                   // The bot shows any failure as the server not answering: a wrong secret or a clock off.
                   refused(`api ${path}: refused, ${signed ? "replayed" : "bad"} signature`);
                   return void res.writeHead(401).end();
                 }
                 const answer = (reply: ApiReply) => {
-                  if (reply.status >= 500) replays.forget(header);
+                  if (once && reply.status >= 500) replays.forget(header);
                   if (reply.status >= 400) options.log?.(`api ${path}: ${reply.status}`);
                   res.writeHead(reply.status, { "Content-Type": "application/json" });
                   res.end(reply.json === undefined ? "" : JSON.stringify(reply.json));
@@ -1055,7 +1058,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
                       : handleApi(linker!, path, body, live, marks),
                   );
                 } catch (error) {
-                  replays.forget(header);
+                  if (once) replays.forget(header);
                   throw error;
                 }
               })(req, res),

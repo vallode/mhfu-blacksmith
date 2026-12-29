@@ -173,7 +173,7 @@ can stand in for them. On top:
   (`{discordId, discordName, token}` → `{buttons, expiresAt}`), `POST
 /unlink` and `POST /hunters`, each signed with `LINK_SECRET`
   (`X-Link-Signature: t=<seconds>,v1=<HMAC-SHA256 of "t\nMETHOD\npath\nbody">`,
-  60 s of skew, and each signature answered once; `src/api.ts`). With `DISCORD_APPLICATION_ID`, a link edits
+  60 s of skew, and each `/link` signature answered once; `src/api.ts`). With `DISCORD_APPLICATION_ID`, a link edits
   the bot's reply in Discord through the interaction's token.
 - **Live roles API** (`src/live.ts`), signed the same way, for the bot's
   roles: `POST /linked` (every account with a linked hunter and when it
