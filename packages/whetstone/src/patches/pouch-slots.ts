@@ -182,7 +182,7 @@ export function fingerprint(buf: Buffer, at: number, words: number): number {
 }
 
 /** A file's code: the buffer, where its code is, and how it's loaded. */
-interface Code {
+export interface Code {
   buf: Buffer;
   segment: Segment;
 }
@@ -379,7 +379,7 @@ const COMBINE_BASE_MASK = [0xffffffff, 0xffffffff, 0xffff0000, 0xffe0ffff] as co
 const COMBINE_BRANCH = 2;
 
 /** Where the draw of START's Combine takes P in town: its `bnel`; or null. */
-function combineBase(code: Code, slot: number): number | null {
+export function combineBase(code: Code, slot: number): number | null {
   const found = callsOf(code, [slot]).filter((call) => {
     const at = call - COMBINE_BASE.length * 4;
     return (

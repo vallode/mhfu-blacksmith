@@ -40,10 +40,59 @@ elsewhere, which `src/patches/put-all.ts` finds with Harvest all's finder):
   the box's stacks first and gives back what didn't fit, after the game's
   `can_store` check. Then the item bar is refreshed, as Put In does.
 
+## Combine by result
+
+`pouch.combineList`: the item pouch's Combine (START, in town and on a quest)
+and the Item Box's Combine Items open on a list of everything that can be made
+right now, from the pouch or from the box, in the Combo List's order. The card
+beside it has how many of the result are held (with the pouch's limit in the
+pouch), the chance, how many it makes, and both materials with how many are
+held; the item's description is under it, or at the box above it. Left and
+right turn the pages. The confirm button goes to the game's own "Combine?"
+with both ingredients picked, where [Bulk combine](items.md#bulk-combine)'s
+count is as ever; going back returns to the list, on the same row, or the one
+after it with an ingredient gone. Running out only has "Combine?" refuse, as in
+the game, so confirm pressed once too often never combines the next row.
+
+△ goes to the game's picking of two ingredients ("By material"), with its sort
+and [Item filters](#item-filters), and back ("By result", beside the game's own
+"SELECT Sort"). The last one used
+opens next time (`combine_by_item` in `rf_save_data`).
+
+The rules are the game's:
+
+- A recipe that needs alchemy is only listed for a hunter who has the Alchemy
+  skill or the Alchemy Guide.
+- The chance is the game's own, with the Books of Combos carried and the
+  combining skills.
+- A combination that hasn't been made yet has its chance, amount and
+  description unknown, as in the Combo List. Its name shows, as the list
+  would be no use without it.
+- A result with no room for it (its limit is carried, no slot is free, the box
+  is full) is grey, with its amount in red, and refused. No free slot is fine
+  when combining takes the last item of an ingredient's slot. From the pouch,
+  one that hasn't been made yet can always be tried, as in the game.
+
+It's blob code (`blob/combine-list.c`) on hook 8's calls of both Combines' run
+and draw, before Item filters and Bulk combine, which take the same calls: it
+handles them only while its list is up. Confirm fills in what the game's second
+pick would (the slots, items, recipe and shown result) and sets the step that
+asks "Combine?", which finds the ingredients again by item each frame, so all
+from there is the game's. The help bar is put in the Combo List's place
+meanwhile (`+0x528` bit 0x800, for the Combine's 0x200).
+
+What it found (`src/patches/combine-list.ts` has the addresses): `combine()`
+starts by finding the pair's recipe, which applies the alchemy rule, and then
+its rate; the list asks both itself. A recipe's byte 6 is its bit in the
+save's `+0x446C` once it has been made. The Combo List's order is a table of
+172 pairs. Only pairs with both items held are looked up, once a frame. On a
+disc whose Item Box Combine doesn't match, only the pouch's gets the list.
+
 ## Item filters
 
-`box.itemFilters`: SELECT in the Item Box's Take Out Item, Combine Items and
-Sell Item opens a list in the game's own window, as [Favorite
+`box.itemFilters`: SELECT in the Item Box's Take Out Item, Combine Items (while
+its materials are picked: △ from [Combine by result](#combine-by-result)'s
+list) and Sell Item opens a list in the game's own window, as [Favorite
 equipment](items.md#favorite-equipment)'s does over the equipment: Sort, which
 asks how to sort as SELECT did, is where the cursor starts, and clears a
 filter, then Consumables, Tools, Ammo & Coatings, Plants, Ores & Spheres, Fish

@@ -168,6 +168,7 @@ export const OBJECT_DOMAINS: Readonly<Record<string, LocaleDomain>> = {
   "weapon-tree.o": "smithy",
   "wishlist.o": "smithy",
   // Item Box, Pouch, Pokke Farm
+  "combine-list.o": "box-pouch",
   "combine.o": "box-pouch",
   "farm-upgrades.o": "box-pouch",
   "favorites.o": "box-pouch",

@@ -64,6 +64,7 @@ import { dataInstallReport, patchDataInstall } from "./patches/data-install.js";
 import { equipmentPreviewsReport, patchEquipmentPreviews } from "./patches/equipment-previews.js";
 import { patchSpareCpu } from "./patches/spare-cpu.js";
 import { findTownSites, TOWN_OBJECTS } from "./patches/town-bank.js";
+import { combineList } from "./patches/combine-list.js";
 import { bulkCombine } from "./patches/combine.js";
 import { itemSets } from "./patches/item-sets.js";
 import { supplyMark } from "./patches/supply-mark.js";
@@ -396,6 +397,7 @@ export const MENU_FEATURES = {
     harvestAll,
     farmUpgrades,
     bulkCombine,
+    combineList,
     supplyMark,
     itemSets,
     wardrobe,
@@ -577,6 +579,8 @@ export const CALL_ORDER = [
   favorites,
   // item-filters.c knows its calls by their targets: Bulk combine's and favorites' are among them.
   itemFilters,
+  // combine-list.c knows its calls by their targets: Bulk combine's are among them, whose sites are in a row.
+  combineList,
   // Weapon names take favorites' swap and sort and the tree's smithy calls, known by their targets.
   weaponHistory,
   intro,

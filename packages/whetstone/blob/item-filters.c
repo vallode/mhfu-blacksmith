@@ -31,9 +31,7 @@ extern const u8 rf_item_filters_sell_run[];
 enum { ROW_TAKE = 1, ROW_COMBINE = 2, ROW_SELL = 5 };
 /* The Item Box's menu object, with game.h's. */
 #define BOX_MENU_ITEM 0x40 /* u16: the cursor's item box slot */
-#define BOX_MENU_INFO 0x5d /* 1 with the slot's info over the grid */
 #define ITEM_ALCHEMY_GUIDE 6 /* in the box, it lets alchemy's recipes combine there */
-#define COMBINE_ASKS 3 /* Combine's step past picking its two items */
 
 #define DIRECTIONS (RF_BUTTON_UP | RF_BUTTON_RIGHT | RF_BUTTON_DOWN | RF_BUTTON_LEFT)
 #define PAGES (RF_BUTTON_L | RF_BUTTON_R)
@@ -115,6 +113,9 @@ static void at_row(u32 row) {
   }
   away = 0;
 }
+
+/* Whether SELECT's list is open, for what else takes the rows' buttons (combine-list.c). */
+int rf_item_filters_open(void) { return choosing; }
 
 /* Whether the row waits for an item to be picked. */
 static int picking(const u8 *menu) {
@@ -198,7 +199,7 @@ static void run(struct rf_menu *call) {
   } else {
     choosing = 0;
     /* "Combine?" still turns the grid's pages; its Yes and No keep the d-pad. */
-    if (filter != ALL && menu[BOX_MENU_ROW] == ROW_COMBINE && menu[BOX_MENU_STEP] == COMBINE_ASKS)
+    if (filter != ALL && menu[BOX_MENU_ROW] == ROW_COMBINE && menu[BOX_MENU_STEP] == BOX_COMBINE_ASKING)
       b = (b & ~(u32)PAGES) | steer(menu, b & PAGES);
   }
   call->args[1] = b;

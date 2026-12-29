@@ -56,8 +56,6 @@ extern const u8 rf_sprite_draw[];
 /* The Item Box menu's object: its cursor, state (1 a row open) and the row's step. */
 #define STATE 0x38
 #define ROW 6     /* the new row's: after Sell Item */
-/* The HUD's help bar under the box (bit 2), which the game shows for an open row. */
-#define HELP_BAR 4
 
 /* From the stack limit in an item's row: its icon's shape and colour. */
 #define ITEM_SHAPE 2

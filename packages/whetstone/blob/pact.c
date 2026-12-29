@@ -567,8 +567,6 @@ static const struct {
 
 /* The rewards. */
 enum { R_ZENNY, R_DRAWS, R_ITEM, R_EQUIPMENT, R_JACKPOT, REWARDS };
-/* The jackpot's item, when the rank has none to give. */
-#define NO_ITEM 0xffff
 /*
  * Zenny: a percent of the rank's pay, by weight. The same for every quest of
  * a rank and stars, so a gathering quest that pays 12z and a hunt that pays

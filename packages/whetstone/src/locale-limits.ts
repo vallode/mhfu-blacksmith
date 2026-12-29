@@ -180,6 +180,35 @@ export function limitForBlobString(objectName: string, english: string): StringL
     };
   }
 
+  // Combine by result's list, card and hint (`combine-list.c`: LIST_W, CARD_W, FIELD, HINT_W)
+  if (objectName === "combine-list.o") {
+    if (english === "Combine" || english.startsWith("~C09")) {
+      return {
+        maxCols: english === "Combine" ? 12 : 9,
+        maxLines: 1,
+        note:
+          english === "Combine"
+            ? "Title of Combine's list, before its page number (max 12 cols, 1 line)."
+            : "A chance or amount not known yet, in Combine's card (max 9 cols, 1 line).",
+      };
+    }
+    if (english === "Nothing to combine") {
+      return { maxCols: 22, maxLines: 1, note: "Combine's empty list (max 22 cols, 1 line)." };
+    }
+    if (english.startsWith("By ")) {
+      return {
+        maxCols: 14,
+        maxLines: 1,
+        note: "What △ changes Combine to, after its icon (max 14 cols, 1 line).",
+      };
+    }
+    return {
+      maxCols: english === "Materials:" ? 20 : 10,
+      maxLines: 1,
+      note: "Label in Combine's card, as the game's Combo List has it (max 10 cols, Materials 20, 1 line).",
+    };
+  }
+
   // Item filters' list and label (`item-filters.c`: LIST_COLUMNS, TEXT_BYTES)
   if (objectName === "item-filters.o") {
     return {
