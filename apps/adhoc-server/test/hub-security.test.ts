@@ -1663,13 +1663,13 @@ test("finding 1: a player on a shared MAC with no relay is told so, whatever the
   assert.equal(connOf(hub, thief.ctl).noRelay, false);
 });
 
-test("an older login that ends takes its relay sockets along, but not those opened since the newer came", () => {
+test("an older login that ends takes all its relay sockets along, even those opened after the newer came", () => {
   const { clock, hub, thief, ctl } = squatted({ relayHelp: "Relay?" });
   clock.tick(1);
   const since = pdpLink(hub, 1, THIEF, 20105);
   hub.closed(thief.ctl);
   assert.equal(thief.po.closedWith, "its login ended");
-  assert.equal(since.closedWith, undefined);
+  assert.equal(since.closedWith, "its login ended");
   assert.equal(ctl.closedWith, undefined);
 });
 
@@ -2313,4 +2313,85 @@ test("log: a stranger's failed PTP on a player's MAC doesn't keep the player's o
   for (let k = 0; k < 100; k++) fails(THIEF);
   assert.equal(fails(THIEF), LOG_ADDRESS_LINES.burst);
   assert.equal(fails(HOME_IP), LOG_ADDRESS_LINES.burst + 1);
+});
+
+test("linked place: a proven or earlier holder keeps its port across a partition, and the newcomer is replaced", () => {
+  // Proven victim on server 0 vs unlinked attacker on server 1 during a partition.
+  {
+    const clock = new Clock();
+    const { linker, hunter, key } = makeLinker(clock as unknown as ManualClock);
+    const world = new World(2, clock, (server) => (server ? {} : { linker }));
+    const vCtl = world.open("ctl", 0, HOME_IP);
+    world.data(vCtl, login(mac(1), "Victim"));
+    const vPo = world.open("po", 0, HOME_IP);
+    world.data(vPo, init(INIT_PDP, mac(1), 20100));
+    const through = { data: (_: Link, bytes: Uint8Array) => world.data(vPo, bytes) };
+    prove(through as Hub, vPo as unknown as FakeLink, mac(1), hunter, key);
+    world.settle();
+
+    world.part(0, 1);
+    clock.pass(100);
+    const aCtl = world.open("ctl", 1, THIEF);
+    world.data(aCtl, login(mac(1), "Attacker"));
+    const aPo = world.open("po", 1, THIEF);
+    world.data(aPo, init(INIT_PDP, mac(1), 20100));
+    world.settle();
+
+    world.join(0, 1);
+    world.settle();
+    assert.equal(vPo.closedWith, undefined);
+    assert.equal(aPo.closedWith, "replaced");
+    assert.equal(connOf(world.hubs[0]!, vPo).mode, "pdp");
+  }
+
+  // Two unproven players: the earlier holder keeps the port on both servers after partition heal.
+  {
+    const clock = new Clock();
+    const world = new World(2, clock);
+    const vCtl = world.open("ctl", 0, HOME_IP);
+    world.data(vCtl, login(mac(1), "First"));
+    const vPo = world.open("po", 0, HOME_IP);
+    world.data(vPo, init(INIT_PDP, mac(1), 20100));
+    world.settle();
+
+    world.part(0, 1);
+    clock.pass(100);
+    const aCtl = world.open("ctl", 1, THIEF);
+    world.data(aCtl, login(mac(1), "Second"));
+    const aPo = world.open("po", 1, THIEF);
+    world.data(aPo, init(INIT_PDP, mac(1), 20100));
+    world.settle();
+
+    world.join(0, 1);
+    world.settle();
+    assert.equal(vPo.closedWith, undefined);
+    assert.equal(aPo.closedWith, "replaced");
+    assert.equal(connOf(world.hubs[0]!, vPo).mode, "pdp");
+  }
+});
+
+test("leaveBehind: an older login ending kicks sockets opened after the newer login and marks its address a stranger", () => {
+  const clock = new ManualClock();
+  const hub = new Hub(clock.options());
+  const older = loginCtl(hub, 1, THIEF);
+  const newer = loginCtl(hub, 1, HOME_IP);
+  hub.data(newer, connect("HALL01"));
+  const friend = player(hub, 2, { ip: "10.0.0.3", group: "HALL01" });
+
+  // Older login opens a PDP socket AFTER the newer login's stamp.
+  const olderPo = pdpLink(hub, 1, THIEF, 20100);
+  assert.equal(olderPo.closedWith, undefined);
+
+  // Older login ends: its socket must be closed and must not inherit the newer login's group.
+  hub.closed(older);
+  assert.equal(olderPo.closedWith, "its login ended");
+
+  // A fresh socket from the ended older login's address must be held, not admitted into newer's group.
+  friend.po.take();
+  const after = new FakeLink(THIEF);
+  hub.open("po", after);
+  hub.data(after, init(INIT_PDP, mac(1), 20100));
+  hub.data(after, pdp(BROADCAST_MAC, 20100, new Uint8Array([1, 2, 3, 4])));
+  hub.flushAll();
+  assert.equal(datagrams(friend.po.take()).length, 0);
 });

@@ -1422,7 +1422,7 @@ export class Hub {
     this.reoffset(conn);
     // Relay sockets that came first (PPSSPP may open them while its login is still on the way).
     this.letIn(mac);
-    this.seatRivals(mac);
+    this.settlePorts(mac);
   }
 
   /**
@@ -1868,7 +1868,11 @@ export class Hub {
         : type === INIT_PTP_LISTEN
           ? this.listeners.get(key)
           : undefined;
-      const kept = replaces !== undefined && this.keeps(replaces, conn);
+      const kept =
+        replaces !== undefined &&
+        (replaces.server !== undefined
+          ? this.stays(replaces, conn, true)
+          : this.keeps(replaces, conn));
       if (kept && !isPdp(type)) return this.kick(conn, IN_USE);
       // Opened again, as PPSSPP does with one it has given up on.
       if (isPdp(type))
@@ -1976,7 +1980,11 @@ export class Hub {
     for (const conn of [...(this.rivals.get(mac) ?? [])]) {
       if (conn.closed || conn.mode !== "rival" || !this.loginOf(conn)) continue;
       const there = this.pdps.get(conn.macNum)?.get(conn.port);
-      if (there && this.keeps(there, conn)) continue;
+      if (
+        there &&
+        (there.server !== undefined ? this.stays(there, conn, true) : this.keeps(there, conn))
+      )
+        continue;
       this.forgetRival(conn);
       // Newer than the one it takes over from, on every server.
       this.tell({ t: "gone", id: conn.id });
@@ -2128,6 +2136,9 @@ export class Hub {
    * those relayed for it from elsewhere say it: a carrier may give each connection its own address.
    */
   private readOffset(login: Conn, sockets: Conn[]): void {
+    // Only a login's own server sets its offset, and tells the others (peerMessage "offset"), so
+    // transient sockets seen across a partition can't leave two servers with different offsets.
+    if (login.server !== undefined) return;
     const own = sockets.filter((po) => po.port !== 0 && ownAddress(po, login));
     const here = own.length > 0;
     if (!here && login.offsetHere) return; // closed for now
@@ -2143,9 +2154,7 @@ export class Hub {
     login.offsetHere = here;
     if (offset === undefined || offset === login.offset) return;
     login.offset = offset;
-    // Its own server's word goes, on the others.
-    if (login.server !== undefined) return;
-    this.tell({ t: "offset", mac: login.mac!, offset });
+    this.tell({ t: "offset", mac: login.mac!, id: login.id, offset });
     this.logSession(login, () => `offset ${who(login)}: PPSSPP port offset ${offset}`);
   }
 
@@ -2824,7 +2833,7 @@ export class Hub {
     // Another server's login is that server's to tell of.
     if (ctl.server !== undefined) this.tellOne(ctl.server, { t: "proven", id: ctl.id, hunter });
     else if (ctl.mac) this.tell({ t: "hunter", id: ctl.id, hunter });
-    if (id) this.seatRivals(ctl.mac!);
+    if (ctl.mac) this.settlePorts(ctl.mac);
   }
 
   /** Who the home server says a login is. */
@@ -2835,7 +2844,10 @@ export class Hub {
       this.forgetVouches(ctl.hunter);
     }
     ctl.hunter = hunter?.id;
-    if (!hunter) return;
+    if (!hunter) {
+      if (ctl.mac) this.settlePorts(ctl.mac);
+      return;
+    }
     // Forget now and then those nobody is, nor was in the time a name is vouched for.
     if (this.hunters.size >= 1024) {
       const known = new Set([...this.vouches.values()].map((v) => v.hunter));
@@ -2844,7 +2856,7 @@ export class Hub {
     }
     this.hunters.set(hunter.id, hunter);
     this.vouch(ctl);
-    this.seatRivals(ctl.mac!);
+    this.settlePorts(ctl.mac!);
   }
 
   /** Notes who a login was proven to be (vouchedHunter). */
@@ -3206,15 +3218,16 @@ export class Hub {
       if (sockets && !sockets.size) this.waiting.delete(conn.waitingFor);
     }
     if (conn.kind === "ctl") {
+      const cutOff = conn.server !== undefined && !this.peers.has(conn.server);
       const logins = conn.mac === undefined ? undefined : this.logins.get(conn.mac);
       logins?.delete(conn);
       if (logins && !logins.size) this.logins.delete(conn.mac!);
       this.leave(conn);
-      if (conn.mac && this.users.get(conn.mac) === conn) this.handBack(conn);
-      else if (conn.mac) this.leaveBehind(conn);
+      if (conn.mac && this.users.get(conn.mac) === conn) this.handBack(conn, cutOff);
+      else if (conn.mac && !cutOff) this.leaveBehind(conn);
       if (conn.mac) {
         this.reoffset(conn);
-        this.seatRivals(conn.mac);
+        this.settlePorts(conn.mac);
       }
       return;
     }
@@ -3250,12 +3263,13 @@ export class Hub {
    * later ones wait for its own login (Conn.strangers). With both at one address there's no
    * telling, so those opened since it logged in go once silent (Conn.unsure).
    */
-  private handBack(ended: Conn): void {
+  private handBack(ended: Conn, cutOff = false): void {
     const mac = ended.mac!;
     this.users.delete(mac);
     const left = this.newestLogin(mac);
     if (!left) return;
     this.users.set(mac, left);
+    if (cutOff) return;
     this.logSession(
       left,
       () =>
@@ -3263,14 +3277,7 @@ export class Hub {
         `from ${left.addr ?? "?"}`,
     );
     const apart = ended.addrKey !== undefined && ended.addrKey !== left.addrKey;
-    if (apart) {
-      left.strangers = new Set([
-        ...(left.strangers ?? []),
-        ...(ended.strangers ?? []),
-        ended.addrKey!,
-      ]);
-      left.strangers.delete(left.addrKey!);
-    }
+    if (apart && left.server === undefined) this.addStrangers(left, ended);
     for (const socket of this.conns.values()) {
       if (socket.kind !== "po" || socket.mac !== mac || socket.addrKey !== ended.addrKey) continue;
       if (apart) this.kick(socket, "its login ended");
@@ -3279,14 +3286,35 @@ export class Hub {
   }
 
   /**
-   * An older login on a MAC ended: its relay sockets go with it, or they'd be taken for the newer
-   * login's. Not those opened since that one came, which a carrier may have given the same address.
+   * An older login on a MAC ended: its relay sockets go with it, and its address becomes a
+   * stranger to the logins that stay on another address, just as in handBack.
    */
   private leaveBehind(ended: Conn): void {
-    const login = this.users.get(ended.mac!);
-    if (!login || ended.addrKey === undefined || this.loginsAt(ended).length) return;
-    for (const po of this.relaysOf(ended.mac!))
-      if (po.addrKey === ended.addrKey && po.stamp < login.stamp) this.kick(po, "its login ended");
+    const mac = ended.mac!;
+    if (ended.addrKey === undefined || this.loginsAt(ended).length) return;
+    for (const other of this.logins.get(mac) ?? [])
+      if (other.server === undefined) this.addStrangers(other, ended);
+    for (const po of this.relaysOf(mac))
+      if (po.addrKey === ended.addrKey) this.kick(po, "its login ended");
+  }
+
+  /** Records an ended login's address (and strangers) on a local login and tells the other servers. */
+  private addStrangers(login: Conn, ended: Conn): void {
+    if (ended.addrKey === undefined || ended.addrKey === login.addrKey) return;
+    const before = login.strangers?.size ?? 0;
+    login.strangers = new Set([
+      ...(login.strangers ?? []),
+      ...(ended.strangers ?? []),
+      ended.addrKey,
+    ]);
+    if (login.addrKey !== undefined) login.strangers.delete(login.addrKey);
+    if (login.strangers.size > before)
+      this.tell({
+        t: "strangers",
+        id: login.id,
+        strangers: [...login.strangers],
+        offset: login.offset,
+      });
   }
 
   /**
@@ -3392,7 +3420,6 @@ export class Hub {
       this.lastStamp = Math.max(this.lastStamp, conn.stamp);
       if (conn.server !== undefined) {
         this.keepMirror(conn);
-        this.place(conn);
         return;
       }
       this.conns.set(conn.link, conn);
@@ -3418,6 +3445,8 @@ export class Hub {
     // In the order they logged in.
     for (const conn of [...conns].sort((a, b) => a.stamp - b.stamp))
       if (conn.kind === "ctl" && conn.mac) this.addLogin(conn);
+    // Now that logins are indexed, place mirrors using the same stays() rule as live traffic.
+    for (const conn of [...this.mirrors]) this.place(conn);
     states.forEach((old, k) => {
       const conn = conns[k]!;
       if ("offsetHere" in old || conn.kind !== "ctl") return;
@@ -3504,9 +3533,11 @@ export class Hub {
   private loginOfConn(conn: Conn) {
     const { id, name, product, ip, addr, stamp, hallName } = conn;
     const hunter = conn.hunter ? this.hunterOf(conn.hunter) : undefined;
+    const strangers = conn.strangers?.size ? [...conn.strangers] : undefined;
+    const offsetHere = conn.offsetHere || undefined;
     return {
       ...{ id, mac: conn.mac!, name: name!, product: product!, ip, addr, stamp },
-      ...{ hunter, hallName },
+      ...{ hunter, hallName, strangers, offsetHere },
     };
   }
 
@@ -3528,7 +3559,8 @@ export class Hub {
     const logins = [...this.conns.values()].filter((c) => c.kind === "ctl" && c.mac);
     for (const conn of logins) {
       say({ t: "login", ...this.loginOfConn(conn) });
-      if (conn.offset !== undefined) say({ t: "offset", mac: conn.mac!, offset: conn.offset });
+      if (conn.offset !== undefined)
+        say({ t: "offset", mac: conn.mac!, id: conn.id, offset: conn.offset });
       if (conn.group) say({ t: "join", id: conn.id, group: conn.group.text, already: true });
       const { hallState: state, hallTaker: taker } = conn;
       if (!conn.group || !state || !taker) continue;
@@ -3601,9 +3633,12 @@ export class Hub {
   private peerMessage(peer: Peer, message: PeerMessage): void {
     switch (message.t) {
       case "login": {
-        const { mac, name, product, ip, addr, stamp, hunter, hallName } = message;
+        const { mac, name, product, ip, addr, stamp, hunter, hallName, strangers, offsetHere } =
+          message;
         const conn = this.mirror(peer, "ctl", { id: message.id, mac, addr, stamp });
         Object.assign(conn, { name, product, ip, hallName });
+        if (strangers?.length) conn.strangers = new Set(strangers.map(addressKey));
+        if (offsetHere) conn.offsetHere = true;
         if (hunter) this.isHome ? this.takeProof(conn, hunter) : this.proven(conn, hunter);
         const login = this.users.get(mac);
         if (!login || this.newer(conn, login)) this.users.set(mac, conn);
@@ -3611,7 +3646,15 @@ export class Hub {
         this.displace(conn);
         this.reoffset(conn);
         this.letIn(mac);
-        this.seatRivals(mac);
+        this.settlePorts(mac);
+        return;
+      }
+      case "strangers": {
+        const conn = peer.conns.get(message.id);
+        if (conn?.kind !== "ctl") return;
+        conn.strangers = new Set(message.strangers.map(addressKey));
+        conn.offset = message.offset;
+        this.reoffset(conn);
         return;
       }
       case "socket": {
@@ -3647,12 +3690,17 @@ export class Hub {
         return;
       }
       case "offset": {
-        const { mac, offset } = message;
-        // Of a login there: nobody on that server can move another's. With two there, it doesn't say
-        // whose it is, and what their sockets say is all there is.
-        const there = [...(this.logins.get(mac) ?? [])].filter((l) => l.server === peer.id);
-        if (offset === undefined || there.length !== 1) return;
-        there[0]!.offset = offset;
+        const { mac, offset, id } = message;
+        if (offset === undefined) return;
+        const login =
+          id !== undefined
+            ? peer.conns.get(id)
+            : (() => {
+                const there = [...(this.logins.get(mac) ?? [])].filter((l) => l.server === peer.id);
+                return there.length === 1 ? there[0] : undefined;
+              })();
+        if (login?.kind !== "ctl" || login.mac !== mac) return;
+        login.offset = offset;
         this.useOffsets(mac, macNumber(macBytes(mac)));
         return;
       }
@@ -3862,8 +3910,36 @@ export class Hub {
   }
 
   /**
-   * Another server's relay socket where the relay looks for it, in place of an older one on the
-   * port. If the one there is newer, that's what its own server finds too, and closes it.
+   * Whether `old` keeps a port from `conn` when two servers both have a socket on it. Uses only
+   * replicated state (open logins, proven hunters, stamps) so every server picks the same winner:
+   * same (or unknown) address takes the newer socket; different addresses prefer an open login,
+   * then a proven hunter, then the earlier holder.
+   */
+  private stays(old: Conn, conn: Conn, connIsNew = false): boolean {
+    if (old === conn) return true;
+    if (old.addrKey === undefined || conn.addrKey === undefined || old.addrKey === conn.addrKey)
+      return !connIsNew && this.newer(old, conn);
+    const liveA = this.loginsAt(old).length > 0;
+    const liveB = this.loginsAt(conn).length > 0;
+    if (liveA !== liveB) return liveA;
+    const provenA = this.loginsAt(old).some((l) => l.hunter !== undefined);
+    const provenB = this.loginsAt(conn).some((l) => l.hunter !== undefined);
+    if (provenA !== provenB) return provenA;
+    const oldIsNewer = !connIsNew && this.newer(old, conn);
+    return liveA ? !oldIsNewer : oldIsNewer;
+  }
+
+  /** Re-checks a MAC's ports against other servers' sockets and local rivals after login/proof changes. */
+  private settlePorts(mac: string): void {
+    for (const c of [...this.mirrors])
+      if (c.kind === "po" && !c.stream && c.mac === mac) this.place(c);
+    this.seatRivals(mac);
+  }
+
+  /**
+   * Another server's relay socket where the relay looks for it, in place of one that doesn't keep
+   * the port from it (stays). Every server picks the same socket: the proven one, or of two with
+   * equal claim from different addresses, the earlier holder; from one address, the newer.
    */
   private place(conn: Conn): void {
     const at = conn.mode === "pdp" ? this.portsOf(conn.macNum) : undefined;
@@ -3873,7 +3949,7 @@ export class Hub {
       : conn.mode === "listen"
         ? this.listeners.get(key)
         : undefined;
-    if ((!at && conn.mode !== "listen") || (old && old !== conn && this.newer(old, conn))) return;
+    if ((!at && conn.mode !== "listen") || (old && this.stays(old, conn))) return;
     if (at) at.set(conn.port, conn);
     else this.listeners.set(key, conn);
     if (at) this.reoffset(conn);
@@ -3881,7 +3957,7 @@ export class Hub {
   }
 
   /**
-   * As a relay socket goes, the newest of the other servers' that it kept off its port, if any: its server
+   * As a relay socket goes, the best of the other servers' that it kept off its port, if any: its server
    * may never have heard of this one (the two had lost each other), so it's still in use.
    */
   private reseat(gone: Conn): void {
@@ -3889,7 +3965,7 @@ export class Hub {
     for (const c of this.mirrors) {
       if (c.kind !== "po" || c.stream || c.mode !== gone.mode) continue;
       if (c.mac !== gone.mac || c.port !== gone.port) continue;
-      if (!left || this.newer(c, left)) left = c;
+      if (!left || !this.stays(left, c)) left = c;
     }
     if (left) this.place(left);
   }
