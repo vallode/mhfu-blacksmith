@@ -310,7 +310,8 @@ notice (a refactor) gets the `no-note` label instead, and then a re-run
 of the failed jobs (`gh run rerun --failed <run>`). Don't edit either
 `releases.ts` or pick a version: `pnpm release:whetstone` does that, when the
 user asks for a release (README, "Versions and release notes"). If you run it
-only to preview the patch notes page, revert `src/releases.ts`, randomfu's
+only to preview the patch notes page, revert `src/releases.ts`,
+`src/release-meta.ts`, randomfu's
 `src/releases.ts` and `assets/ICON0.PNG` and put the notes back in
 `changes/` before committing.
 

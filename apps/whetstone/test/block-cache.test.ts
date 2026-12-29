@@ -65,6 +65,21 @@ test("the least recently used block goes first", () => {
   assert.deepEqual(reads.at(-1), [BLOCK_SIZE, 2 * BLOCK_SIZE]);
 });
 
+test("clear drops every kept block, so the next read asks the file again", () => {
+  const { bytes, reads, cache } = file(3 * BLOCK_SIZE);
+  assert.deepEqual(cache.read(10, 20), bytes.subarray(10, 30));
+  cache.read(BLOCK_SIZE + 5, 10);
+  assert.equal(reads.length, 2);
+
+  cache.clear();
+  assert.deepEqual(cache.read(10, 20), bytes.subarray(10, 30));
+  assert.deepEqual(cache.read(BLOCK_SIZE + 5, 10), bytes.subarray(BLOCK_SIZE + 5, BLOCK_SIZE + 15));
+  assert.equal(reads.length, 4);
+  // Clearing an already empty cache is fine too.
+  cache.clear();
+  cache.clear();
+});
+
 test("a read hands back its own bytes, not the kept block", () => {
   const { cache } = file(BLOCK_SIZE);
   cache.read(0, 4).fill(0xee);

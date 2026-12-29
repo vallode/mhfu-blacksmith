@@ -110,7 +110,8 @@ perks:`. Likewise `New pact:`, `Pact: <its name>` and `Hunter's Pact:`. A
 To release:
 
 1. On a branch from main, run `pnpm release:whetstone`. It moves the notes to
-   the top of `src/releases.ts` under today's version, adds a randomfu release
+   the top of `src/releases.ts` under today's version, adds that version to
+   `src/release-meta.ts` (what the web app's page loads), adds a randomfu release
    naming it and deletes the files, then prints the notes under New, Changed,
    Fixed and Other, ready to post on Discord. `RELEASE_INTRO` in the
    environment puts an intro at the top of them.

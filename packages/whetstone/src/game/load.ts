@@ -172,6 +172,20 @@ const LOADER_BLOB_PATHS = [
   "/PSP_GAME/USRDIR/RANDOMFU.BIN",
 ];
 
+/** The largest PARAM.SFO and EBOOT.BIN read: the discs' are 472 bytes and 1.9 MB. */
+export const MAX_PARAM_SFO_BYTES = 256 << 10;
+export const MAX_EBOOT_BYTES = 16 << 20;
+
+/** The file at `path`; throws, reading none of it, when its record says it's over `max` bytes. */
+function readAtMost(iso: Iso9660Reader, path: string, max: number): Buffer {
+  const { size } = iso.stat(path);
+  if (size > max) throw new Error(`${path} is too large: ${size} bytes, over ${max}`);
+  return iso.readFile(path);
+}
+
+const readParamSfo = (iso: Iso9660Reader) =>
+  readAtMost(iso, "/PSP_GAME/PARAM.SFO", MAX_PARAM_SFO_BYTES);
+
 function hasFile(iso: Iso9660Reader, path: string): boolean {
   try {
     iso.stat(path);
@@ -181,6 +195,19 @@ function hasFile(iso: Iso9660Reader, path: string): boolean {
   }
 }
 
+/** Whether the EBOOT, all of it on the disc, is encrypted, from its first four bytes alone. */
+function isEncryptedEboot(iso: Iso9660Reader): boolean {
+  const { isDirectory, lba, size } = iso.stat(EBOOT_PATH);
+  // The reader only reads whole files, and an EBOOT is a slow read on a phone.
+  const source = iso["source"];
+  const start = lba * 2048;
+  // One that's too large or past the disc's end is left to the whole read, which says so.
+  if (isDirectory || size < 4 || size > MAX_EBOOT_BYTES || start + size > source.totalBytes) {
+    return false;
+  }
+  return source.read(start, 4).toString("latin1") === "~PSP";
+}
+
 /**
  * Whether the EBOOT names a Whetstone save folder (`save-folder.ts`), which
  * catches a patched disc with its retail ID and no loader file. A retail
@@ -188,14 +215,15 @@ function hasFile(iso: Iso9660Reader, path: string): boolean {
  */
 function hasWhetstoneSaveFolder(iso: Iso9660Reader): boolean {
   if (!hasFile(iso, EBOOT_PATH)) return false;
-  const eboot = iso.readFile(EBOOT_PATH);
+  if (isEncryptedEboot(iso)) return false;
+  const eboot = readAtMost(iso, EBOOT_PATH, MAX_EBOOT_BYTES);
   // The folder in one piece is how discs up to 2026.12.22 have it.
   return eboot.includes("WHSTONE_") || eboot.includes("WHSTONE\0_");
 }
 
 /** Which game a disc is, from its PARAM.SFO, and whether Whetstone supports it. */
 export function checkDisc(iso: Iso9660Reader): DiscCheck {
-  const sfo = iso.readFile("/PSP_GAME/PARAM.SFO");
+  const sfo = readParamSfo(iso);
   const detected = detectRegion(parseSfo(sfo));
   const { discId } = detected;
   // A Whetstone disc's ID is the same for every region; its PARAM.SFO keeps the region.
@@ -244,7 +272,7 @@ export async function loadGame(source: RandomAccessSource, iso: Iso9660Reader): 
     }
   };
 
-  const eboot = await decryptEboot(iso.readFile(EBOOT_PATH));
+  const eboot = await decryptEboot(readAtMost(iso, EBOOT_PATH, MAX_EBOOT_BYTES));
   let resolver: TableAddressResolver | undefined;
   if (region !== "jp") {
     const found = MHP2G_PROFILE.resolverForRegion(region);
@@ -281,7 +309,7 @@ export async function loadGame(source: RandomAccessSource, iso: Iso9660Reader): 
     arcadeTask: optionalOverlay(ARCADE_TASK_PATH),
     boards: readBoards(region, dataBin),
     eboot,
-    paramSfo: iso.readFile("/PSP_GAME/PARAM.SFO"),
+    paramSfo: readParamSfo(iso),
     resolver,
     monsterNames: monsterNames?.names ?? null,
     ...(monsterNames?.problem && { monsterNamesProblem: monsterNames.problem }),

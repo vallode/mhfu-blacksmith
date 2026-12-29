@@ -8,6 +8,7 @@
 (function () {
   if (document.documentElement.getAttribute("data-started") && Array.prototype.at) return;
   var notice = document.getElementById("old-browser");
+  if (!notice || !notice.parentNode) return;
   var parts = notice.parentNode.children;
   for (var i = 0; i < parts.length; i++) parts[i].style.display = "none";
   notice.removeAttribute("hidden");

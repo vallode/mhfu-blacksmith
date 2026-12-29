@@ -19,17 +19,34 @@ const PVD_VOLUME_SIZE = 80;
 /** Directory record fields, both-endian u32: extent LBA and data length. */
 const RECORD_LBA = 2;
 const RECORD_SIZE = 10;
+/** A directory record's fixed fields and a one-character name, the shortest there is. */
+const MIN_RECORD_BYTES = 34;
+/** The most sectors a directory written to can take (512 KB; the discs' roots take one). */
+export const MAX_DIR_SECTORS = 256;
+/** How deep folders can go: the discs' go three deep, and ISO 9660 allows eight. */
+export const MAX_DIR_DEPTH = 32;
 /** A file whose record shape `writeFile` copies into a directory with none. */
 const TEMPLATE_PATH = "/PSP_GAME/PARAM.SFO";
 
 /** Rewrites whole sectors of an image: `bytes` start `offset` bytes into it. Returns new bytes. */
 export type SectorTransform = (bytes: Buffer, offset: number) => Buffer;
 
+/**
+ * A source that says its `read` always gives new bytes, which nothing else
+ * holds or will be given: those can be written over. One that may give a
+ * view of bytes it keeps leaves `readsFresh` out.
+ */
+export interface FreshSource extends RandomAccessSource {
+  readonly readsFresh?: boolean;
+}
+
 /** A whole-sector range of an image, read through a transform (DATA.BIN taken off its cipher). */
 export interface TransformedRange {
   start: number;
   end: number;
   transform: SectorTransform;
+  /** The same as `transform`, written over the bytes given: for ones nothing else holds. */
+  transformInPlace?: (bytes: Buffer, offset: number) => void;
   /** Names the transform, for `cancels`. */
   id?: string;
   /** The `id` of a transform this one undoes: the two in turn give the bytes they started from. */
@@ -59,7 +76,7 @@ export function segmentLength(segment: ImageSegment): number {
  */
 export function readSegment(
   segment: ImageSegment,
-  original: RandomAccessSource,
+  original: FreshSource,
   from: number,
   length: number,
 ): Buffer {
@@ -75,7 +92,7 @@ export function readSegment(
  * the bytes asked for are cut out.
  */
 export function readTransformed(
-  source: RandomAccessSource,
+  source: FreshSource,
   range: TransformedRange,
   start: number,
   end: number,
@@ -85,7 +102,9 @@ export function readTransformed(
   }
   const first = Math.floor(start / SECTOR_SIZE) * SECTOR_SIZE;
   const last = Math.ceil(end / SECTOR_SIZE) * SECTOR_SIZE;
-  const bytes = range.transform(source.read(first, last - first), first);
+  let bytes = source.read(first, last - first);
+  if (source.readsFresh && range.transformInPlace) range.transformInPlace(bytes, first);
+  else bytes = range.transform(bytes, first);
   return bytes.subarray(start - first, end - first);
 }
 
@@ -95,7 +114,8 @@ export function readTransformed(
  * ranges of the original plus the changed sectors, so it can be assembled
  * (for a download, say) without copying the original.
  */
-export class OverlaySource implements RandomAccessSource {
+export class OverlaySource implements FreshSource {
+  readonly readsFresh = true;
   private readonly sectors = new Map<number, Buffer>();
   private size: number;
   private transformedRange: TransformedRange | null = null;
@@ -287,6 +307,26 @@ function writeBothEndian32(buf: Buffer, offset: number, value: number): void {
   buf.writeUInt32BE(value, offset + 4);
 }
 
+/** Throws unless `record`, cut at its sector's end, is as long as it says and holds its whole name. */
+function checkRecord(record: Buffer, path: string): void {
+  if (
+    record.length < MIN_RECORD_BYTES ||
+    record.length !== record[0] ||
+    33 + record[32]! > record.length
+  ) {
+    throw new Error(`${path} has a damaged directory record`);
+  }
+}
+
+/** Throws for a directory larger than any real one, before it's read or held. */
+export function checkDirSectors(path: string, sectors: number): void {
+  if (sectors > MAX_DIR_SECTORS) {
+    throw new Error(
+      `${path} takes ${sectors} sectors; a directory takes at most ${MAX_DIR_SECTORS}`,
+    );
+  }
+}
+
 export interface ReplaceResult {
   path: string;
   moved: boolean;
@@ -324,9 +364,6 @@ export class PatchableImage {
     const entry = this.stat(path);
     if (entry.isDirectory) throw new Error(`${path} is a directory`);
     const allocated = Math.ceil(entry.size / SECTOR_SIZE) * SECTOR_SIZE;
-    const padded = Buffer.alloc(Math.ceil(data.length / SECTOR_SIZE) * SECTOR_SIZE);
-    data.copy(padded);
-
     let lba = entry.lba;
     let moved = false;
     if (data.length <= allocated) {
@@ -337,6 +374,8 @@ export class PatchableImage {
     } else {
       const end = Math.ceil(this.file.totalBytes / SECTOR_SIZE) * SECTOR_SIZE;
       lba = end / SECTOR_SIZE;
+      const padded = Buffer.alloc(Math.ceil(data.length / SECTOR_SIZE) * SECTOR_SIZE);
+      data.copy(padded);
       this.file.write(end, padded);
       moved = true;
       this.setVolumeSize((end + padded.length) / SECTOR_SIZE);
@@ -367,13 +406,16 @@ export class PatchableImage {
 
     // Read every record of the directory, sector by sector.
     const sectors = Math.ceil(dir.size / SECTOR_SIZE);
+    checkDirSectors(dirPath, sectors);
     const extent = this.file.read(dir.lba * SECTOR_SIZE, sectors * SECTOR_SIZE);
     const records: Buffer[] = [];
     for (let s = 0; s < sectors; s++) {
       let at = s * SECTOR_SIZE;
       while (at < (s + 1) * SECTOR_SIZE && extent[at]! > 0) {
-        records.push(Buffer.from(extent.subarray(at, at + extent[at]!)));
-        at += extent[at]!;
+        const record = extent.subarray(at, Math.min(at + extent[at]!, (s + 1) * SECTOR_SIZE));
+        checkRecord(record, dirPath);
+        records.push(Buffer.from(record));
+        at += record.length;
       }
     }
     const nameOf = (r: Buffer) => r.toString("latin1", 33, 33 + r[32]!);
@@ -412,11 +454,12 @@ export class PatchableImage {
 
     // "." and ".." first, then by name.
     const [self, parent, ...rest] = records;
+    if (!self || !parent) throw new Error(`${dirPath} is missing its "." and ".." records`);
     rest.push(record);
     rest.sort((x, y) => (nameOf(x) < nameOf(y) ? -1 : nameOf(x) > nameOf(y) ? 1 : 0));
     const packed = Buffer.alloc(sectors * SECTOR_SIZE);
     let at = 0;
-    for (const r of [self!, parent!, ...rest]) {
+    for (const r of [self, parent, ...rest]) {
       const sectorEnd = Math.floor(at / SECTOR_SIZE) * SECTOR_SIZE + SECTOR_SIZE;
       if (at + r.length > sectorEnd) at = sectorEnd; // records don't cross sectors
       if (at + r.length > packed.length) throw new Error(`${dirPath} has no room for ${name}`);
@@ -439,25 +482,33 @@ export class PatchableImage {
    * file outside the image, even an empty one. An empty file has no data,
    * so where it points reads nothing either way. A directory that is
    * itself outside the image can't be read or moved: it's left as it is
-   * and returned in `skipped`, so PPSSPP still warns about it.
+   * and returned in `skipped`, so PPSSPP still warns about it. A damaged
+   * disc's folders can hold each other: each is walked once.
    */
   repointEmptyFilesOutside(): { repointed: string[]; skipped: string[] } {
     const sectors = Math.floor(this.file.totalBytes / SECTOR_SIZE);
     const fixed: string[] = [];
     const skipped: string[] = [];
-    const walk = (dir: string) => {
+    const walked = new Set([this.rootDirectory().lba]);
+    const walk = (dir: string, depth: number) => {
+      if (depth > MAX_DIR_DEPTH) {
+        throw new Error(`the disc's folders go more than ${MAX_DIR_DEPTH} deep`);
+      }
       for (const entry of this.iso.list(dir)) {
         const path = `${dir === "/" ? "" : dir}/${entry.name}`;
         if (entry.isDirectory) {
-          if (entry.lba + Math.ceil(entry.size / SECTOR_SIZE) <= sectors) walk(path);
-          else skipped.push(path);
+          if (entry.lba + Math.ceil(entry.size / SECTOR_SIZE) > sectors) skipped.push(path);
+          else if (!walked.has(entry.lba)) {
+            walked.add(entry.lba);
+            walk(path, depth + 1);
+          }
         } else if (entry.size === 0 && entry.lba >= sectors) {
           this.file.write(entry.recordOffset + RECORD_LBA, Buffer.alloc(8)); // both-endian 0
           fixed.push(path);
         }
       }
     };
-    walk("/");
+    walk("/", 0);
     return { repointed: fixed, skipped };
   }
 
@@ -465,7 +516,9 @@ export class PatchableImage {
   private recordOf(path: string): Buffer {
     const entry = this.stat(path);
     const length = this.file.read(entry.recordOffset, 1)[0]!;
-    return Buffer.from(this.file.read(entry.recordOffset, length));
+    const record = Buffer.from(this.file.read(entry.recordOffset, length));
+    checkRecord(record, path);
+    return record;
   }
 
   private rootDirectory(): DirEntry {

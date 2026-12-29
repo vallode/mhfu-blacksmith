@@ -15,6 +15,7 @@ import { saveFolderMoved } from "whetstone/src/patches/save-folder.js";
 import { openDisc, runWhetstone } from "whetstone/src/run.js";
 import { applyWhetstoneSettings, defaultWhetstoneSettings } from "whetstone/src/settings.js";
 import { BlockCache, PastEndError } from "./block-cache.js";
+import { isDiscFormatError } from "./check-error.js";
 import { provideFile } from "./shims/fs.js";
 import type { Request, Response } from "./protocol.js";
 import { toSegments } from "./segments.js";
@@ -43,6 +44,8 @@ class FileReadError extends Error {
 
 /** The user's file, read in whole blocks (`BlockCache`) as the shared code asks for pieces. */
 class BlobSource implements RandomAccessSource {
+  /** `BlockCache.read` always copies into a fresh buffer, so callers may decrypt it in place. */
+  readonly readsFresh = true;
   private readonly reader = new FileReaderSync();
   private readonly cache: BlockCache;
   /** The first read that failed, which the shared code may have caught and called something else. */
@@ -70,7 +73,9 @@ class BlobSource implements RandomAccessSource {
     return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   }
 
-  close(): void {}
+  close(): void {
+    this.cache.clear();
+  }
 }
 
 /** What `use` makes of the user's file, or why it couldn't be read if a read failed. */
@@ -81,6 +86,8 @@ async function reading<T>(iso: File, use: (source: BlobSource) => Promise<T>): P
     if (!source.failure) return result;
   } catch (error) {
     if (!source.failure) throw error;
+  } finally {
+    source.close();
   }
   throw source.failure;
 }
@@ -127,8 +134,10 @@ async function check(source: BlobSource): Promise<Response> {
   } catch (error) {
     // A disc whose files lie past its end: a copy or download that was cut short.
     if (reader && error instanceof PastEndError) throw new Error(UNREADABLE);
-    // Not ISO 9660, or no PARAM.SFO: some other kind of file or disc.
-    throw new Error(NOT_A_PSP_DISC);
+    // Not ISO 9660, no PARAM.SFO, or malformed directory records: some other kind of file or disc.
+    if (isDiscFormatError(error)) throw new Error(NOT_A_PSP_DISC);
+    // Anything else (out of memory, an internal failure) isn't the file's fault: report it as it is.
+    throw error;
   }
   // A disc Whetstone made can be made again from its undo record, and is
   // named by the disc it was made from.
@@ -175,11 +184,27 @@ async function fetchAsset(url: string, what: string): Promise<Uint8Array> {
   return new Uint8Array(await response.arrayBuffer());
 }
 
-/** Fetches the build's cover art and Pokke Village's night music. */
-async function loadAssets(): Promise<void> {
-  provideFile("assets/ICON0.PNG", await fetchAsset("images/ICON0.PNG", "the cover art"));
-  const night = await fetchAsset("audio/pokke-night.at3", "the night music");
-  provideFile("assets/pokke-night.at3", night);
+/** The build's cover art and Pokke Village's night music, fetched once between requests. */
+let assets: Promise<void> | null = null;
+
+/** Fetches the build's cover art and Pokke Village's night music, together. */
+function loadAssets(): Promise<void> {
+  assets ??= Promise.all([
+    fetchAsset("images/ICON0.PNG", "the cover art").then((icon) =>
+      provideFile("assets/ICON0.PNG", icon),
+    ),
+    fetchAsset("audio/pokke-night.at3", "the night music").then((night) =>
+      provideFile("assets/pokke-night.at3", night),
+    ),
+  ]).then(
+    () => {},
+    (error: unknown) => {
+      // Don't keep a failed load: a later run can try again.
+      assets = null;
+      throw error;
+    },
+  );
+  return assets;
 }
 
 /** Fetches a merged community translation bundle when a non-English language is chosen. */
@@ -217,8 +242,9 @@ async function run(
   if (result.segments.some((s) => s.kind === "transformed")) {
     post({ type: "log", line: "Writing DATA.BIN without its cipher..." });
   }
-  // What the run left of the bar is DATA.BIN's.
+  // What the run left of the bar is DATA.BIN's. Drop the read cache's 32 MB before making segments.
   const before = done;
+  source.close();
   const { segments, transfer } = toSegments(result.segments, source, (part) =>
     progress(before + (1 - before) * part),
   );
