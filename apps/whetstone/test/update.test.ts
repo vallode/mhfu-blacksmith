@@ -238,5 +238,7 @@ test("updatesOwnFile leaves alone the disc an old save still needs", () => {
   const own = (version: string) =>
     updatesOwnFile(disc({ patched: true, previous: { version, settings: "" } }), current, breaking);
   assert.equal(own("2026.12.01"), false);
+  assert.equal(own("2026.12.07"), false, "a preview, not in the list");
   assert.equal(own("2026.12.08"), true, "its save already is the new kind");
+  assert.equal(own("2026.12.08.1"), true, "a later preview");
 });

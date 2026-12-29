@@ -706,7 +706,10 @@ function discFacts(): Props {
 
 // ---------------------------------------------------------------- files
 
+/** Counts the games chosen, so one slow to open doesn't replace one chosen since. */
+let picks = 0;
 function setFile(file: File | null, handle: DiscHandle | null = null): void {
+  picks++;
   iso = file;
   isoHandle = handle;
   $("iso-drop").classList.toggle("chosen", file !== null);
@@ -820,17 +823,16 @@ async function pickWritable(): Promise<void> {
   } finally {
     picking = false;
   }
-  if (handle) await setHandle(handle, null);
+  if (handle) await setHandle(handle, null, ++picks);
 }
 
 /** Takes a file by its handle, or `fallback`, the file alone, if the handle can't be read. */
-async function setHandle(handle: DiscHandle, fallback: File | null): Promise<void> {
-  try {
-    setFile(await handle.getFile(), handle);
-  } catch {
-    setFile(fallback);
-    if (!fallback) say($("nav-status"), "That file couldn't be opened. Choose it again.", "err");
-  }
+async function setHandle(handle: DiscHandle, fallback: File | null, pick: number): Promise<void> {
+  const file = await handle.getFile().catch(() => null);
+  if (pick !== picks) return;
+  if (file) return setFile(file, handle);
+  setFile(fallback);
+  if (!fallback) say($("nav-status"), "That file couldn't be opened. Choose it again.", "err");
 }
 
 /** Drag and drop onto the disc picker, as well as clicking it. */
@@ -864,9 +866,13 @@ function droppable(): void {
       DroppedItem | undefined;
     const asked = writable ? item?.getAsFileSystemHandle?.() : undefined;
     if (!asked) return setFile(file);
+    const pick = ++picks;
     void asked
       .catch(() => null)
-      .then((handle) => (handle?.kind === "file" ? setHandle(handle, file) : setFile(file)));
+      .then((handle) => {
+        if (handle?.kind === "file") return setHandle(handle, file, pick);
+        if (pick === picks) setFile(file);
+      });
   });
 }
 
@@ -983,18 +989,24 @@ async function saveInPlace(
   }
 }
 
-/** After an update in place, the game chosen is the file as it is now: the old one can't be read. */
-async function takeUpdated(handle: DiscHandle): Promise<void> {
+/** After an update in place, the game chosen is the file as it is now: `old` can't be read any more. */
+async function takeUpdated(handle: DiscHandle, old: File, facts: Props): Promise<void> {
   const file = await handle.getFile().catch(() => null);
   // Another game was chosen meanwhile: that one stays. The same one chosen
-  // again has a handle of its own, and was read before the update.
-  const chosen = isoHandle;
-  const same = chosen && (await handle.isSameEntry(chosen).catch(() => false));
-  if (!same || isoHandle !== chosen) return;
+  // again has a handle of its own, or none, and was read before the update.
+  const pick = picks;
+  const same = isoHandle
+    ? await handle.isSameEntry(isoHandle).catch(() => false)
+    : iso?.name === old.name && iso.size === old.size && iso.lastModified === old.lastModified;
+  if (!same || pick !== picks) return;
   if (!file) return setFile(null);
   iso = file;
   if (ranWith) ranWith.iso = iso;
-  void checkFiles(false);
+  await checkFiles(false);
+  if (pick !== picks || (disc && discUsable(disc, WHETSTONE_VERSION, RELEASE_META))) return;
+  const text = $("check-status").textContent;
+  track("update_error", { ...facts, detail: "check", error: checkError ?? text });
+  say($("run-status"), `Your game was updated, but it doesn't read back right. ${text}`, "err");
 }
 
 /** Makes the disc: in the player's own file if `handle` is given, else as a download. */
@@ -1069,7 +1081,7 @@ async function run(handle: DiscHandle | null = null): Promise<void> {
       ok: r.segments !== null,
       ...(updated && { detail: "in-place" }),
     });
-    if (updated) await takeUpdated(handle!);
+    if (updated) await takeUpdated(handle!, file, facts);
     if (r.segments) showPlayOnline();
   } catch (error) {
     const { message, cause } = error as Error;
