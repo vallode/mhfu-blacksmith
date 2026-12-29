@@ -58,7 +58,7 @@ export type PeerMessage =
     }
   /** Newly added addresses of ended logins that shared this login's MAC (delta), from the login's own server. */
   | { t: "strangers"; id: number; strangers: string[]; offset?: number }
-  | { t: "logout"; id: number }
+  | { t: "logout"; id: number; replaced?: boolean }
   /** Into a group; `already` for one who was in it before the servers linked, or linked again. */
   | { t: "join"; id: number; group: string; already?: boolean }
   | { t: "leave"; id: number }

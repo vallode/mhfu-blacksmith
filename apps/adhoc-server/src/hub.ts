@@ -2316,8 +2316,10 @@ export class Hub {
       from.map((po) => po.port),
       known,
     );
+    const turnedHere = here && !login.offsetHere;
     login.offsetHere = here;
-    if (offset === undefined || offset === login.offset) return;
+    if (offset === undefined || (offset === login.offset && !turnedHere)) return;
+    const changed = offset !== login.offset;
     login.offset = offset;
     this.tell({
       t: "offset",
@@ -2326,7 +2328,7 @@ export class Hub {
       offset,
       here: login.offsetHere || undefined,
     });
-    this.logSession(login, () => `offset ${who(login)}: PPSSPP port offset ${offset}`);
+    if (changed) this.logSession(login, () => `offset ${who(login)}: PPSSPP port offset ${offset}`);
   }
 
   /** Puts a MAC's logins' port offsets to use, on its PDP sockets and for what's sent to it. */
@@ -3386,7 +3388,12 @@ export class Hub {
     else {
       this.removeOwn(conn);
       // Before what it leads to here, so the others work that out by themselves.
-      if (conn.kind === "ctl" && conn.mac) this.tell({ t: "logout", id: conn.id });
+      if (conn.kind === "ctl" && conn.mac)
+        this.tell({
+          t: "logout",
+          id: conn.id,
+          ...(reason === "logged in again" && { replaced: true }),
+        });
       else if (isToldOf(conn)) this.tell({ t: "gone", id: conn.id });
       this.logDrop(conn, reason);
     }
@@ -3895,7 +3902,11 @@ export class Hub {
         this.place(conn);
         return;
       }
-      case "logout":
+      case "logout": {
+        const conn = peer.conns.get(message.id);
+        if (conn) this.drop(conn, message.replaced ? "logged in again" : "gone");
+        return;
+      }
       case "gone": {
         const conn = peer.conns.get(message.id);
         if (conn) this.drop(conn, "gone");
@@ -4133,23 +4144,26 @@ export class Hub {
   }
 
   /**
-   * Whether `old` keeps a port from `conn` when two servers both have a socket on it. Uses only
-   * replicated state (open logins, proven hunters, stamps) so every server picks the same winner:
-   * same (or unknown) address takes the newer socket; different addresses prefer an open login,
-   * then a proven hunter, then the earlier holder.
+   * Whether `old` keeps a port from `conn` when two servers both have a socket on it. Uses a
+   * strict total order on replicated state (open logins, proven hunters, earliest open login per
+   * address, then newer socket within one address or with no login) so any number of servers pick
+   * the same winner regardless of arrival order, with no cycles.
    */
   private stays(old: Conn, conn: Conn, connIsNew = false): boolean {
     if (old === conn) return true;
     if (old.addrKey === undefined || conn.addrKey === undefined || old.addrKey === conn.addrKey)
       return !connIsNew && this.newer(old, conn);
-    const liveA = this.loginsAt(old).length > 0;
-    const liveB = this.loginsAt(conn).length > 0;
+    const loginsA = this.loginsAt(old);
+    const loginsB = this.loginsAt(conn);
+    const liveA = loginsA.length > 0;
+    const liveB = loginsB.length > 0;
     if (liveA !== liveB) return liveA;
-    const provenA = this.loginsAt(old).some((l) => l.hunter !== undefined);
-    const provenB = this.loginsAt(conn).some((l) => l.hunter !== undefined);
+    if (!liveA) return !connIsNew && this.newer(old, conn);
+    const provenA = loginsA.some((l) => l.hunter !== undefined);
+    const provenB = loginsB.some((l) => l.hunter !== undefined);
     if (provenA !== provenB) return provenA;
-    const oldIsNewer = !connIsNew && this.newer(old, conn);
-    return liveA ? !oldIsNewer : oldIsNewer;
+    const earliest = (ls: Conn[]) => ls.reduce((a, b) => (this.newer(a, b) ? b : a));
+    return !this.newer(earliest(loginsA), earliest(loginsB));
   }
 
   /** Re-checks a MAC's ports against other servers' sockets and local rivals after login/proof changes. */

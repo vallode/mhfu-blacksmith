@@ -2530,3 +2530,95 @@ test("useOffsets: mixed-version server that sends no offset still translates a p
   const po = pdpLink(hub, 1, HOME_IP, 30100); // port 20100 + offset 10000
   assert.equal(connOf(hub, po).offset, 10000);
 });
+
+test("leaveBehind across servers: a stale login displaced on server 0 does not lock out its carrier address on server 1", () => {
+  const clock = new Clock();
+  const world = new World(2, clock);
+  const oldCtl = world.open("ctl", 0, "10.0.0.1");
+  world.data(oldCtl, login(mac(1), "Player"));
+  world.settle();
+
+  // Connection dies silently; 4 s later player logs in on server 1 from carrier address B while
+  // carrier routes a relay socket through address A.
+  clock.pass(4_000);
+  const newCtl = world.open("ctl", 1, "10.0.0.2");
+  world.data(newCtl, login(mac(1), "Player"));
+  world.data(newCtl, connect("HALL01"));
+  const carrierPo = world.open("po", 1, "10.0.0.1");
+  world.data(carrierPo, init(INIT_PDP, mac(1), 20105));
+  world.settle();
+
+  // At 10 s server 0 kicks the stale login as "logged in again" and sends logout{replaced:true}.
+  clock.pass(6_000);
+  world.hubs[0]!.sweep();
+  world.settle();
+  assert.equal(oldCtl.closedWith, "logged in again");
+  assert.equal(carrierPo.closedWith, undefined);
+  assert.equal(connOf(world.hubs[1]!, carrierPo).mode, "pdp");
+  // A later socket from address A is still admitted on server 1.
+  const laterPo = world.open("po", 1, "10.0.0.1");
+  world.data(laterPo, init(INIT_PDP, mac(1), 20100));
+  world.settle();
+  assert.equal(laterPo.closedWith, undefined);
+  assert.equal(connOf(world.hubs[1]!, laterPo).mode, "pdp");
+});
+
+test("offsetHere across servers: turning true without changing offset still replicates here:true", () => {
+  const clock = new Clock();
+  const world = new World(2, clock);
+  const ctl0 = world.open("ctl", 0, HOME_IP);
+  world.data(ctl0, login(mac(1), "Player"));
+  // Another address's socket on 30109 (game port 20109 + offset 10000) sets offset 10000 first.
+  const otherPo = world.open("po", 0, ELSEWHERE);
+  world.data(otherPo, init(INIT_PDP, mac(1), 30109));
+  world.settle();
+  // Own address's socket on 30109 opens, keeping offset 10000 but turning offsetHere true.
+  const own1 = world.open("po", 0, HOME_IP);
+  world.data(own1, init(INIT_PDP, mac(1), 30109));
+  // Own ambiguous game port 10000 (+10000 = 20000) stays open when 30109 closes.
+  const own2 = world.open("po", 0, HOME_IP);
+  world.data(own2, init(INIT_PDP, mac(1), 20000));
+  world.settle();
+  world.closed(otherPo);
+  world.closed(own1);
+  world.settle();
+
+  // Player logs in on server 1 with only ambiguous port 20000 open: must still read offset 10000.
+  const ctl1 = world.open("ctl", 1, HOME_IP);
+  world.data(ctl1, login(mac(1), "Player"));
+  world.settle();
+  assert.equal(connOf(world.hubs[1]!, ctl1).offset, 10_000);
+});
+
+test("stays: three servers with a partition and A1 -> B -> A2 converge on the same port owner", () => {
+  const clock = new Clock();
+  const world = new World(3, clock);
+  const ctlA = world.open("ctl", 1, HOME_IP);
+  world.data(ctlA, login(mac(1), "A"));
+  const ctlB = world.open("ctl", 2, THIEF);
+  world.data(ctlB, login(mac(1), "B"));
+  const a1 = world.open("po", 1, HOME_IP);
+  world.data(a1, init(INIT_PDP, mac(1), 20100));
+  world.settle();
+
+  // Link between servers 1 and 2 drops; B opens port 20100 on server 2; A reopens on server 0.
+  world.part(1, 2);
+  clock.pass(10);
+  const b = world.open("po", 2, THIEF);
+  world.data(b, init(INIT_PDP, mac(1), 20100));
+  clock.pass(10);
+  const a2 = world.open("po", 0, HOME_IP);
+  world.data(a2, init(INIT_PDP, mac(1), 20100));
+  world.settle();
+
+  // Link heals: all three servers must agree that A2 owns port 20100 (no A2 > A1 > B > A2 cycle).
+  world.join(1, 2);
+  world.settle();
+  const owners = world.hubs.map((h) => {
+    const pdps = (h as unknown as { pdps: Map<number, Map<number, { addr?: string }>> }).pdps;
+    return pdps.get(0x020000000001)?.get(20100)?.addr;
+  });
+  assert.deepEqual(owners, [HOME_IP, HOME_IP, HOME_IP]);
+  assert.equal(a2.closedWith, undefined);
+  assert.equal(b.closedWith, "replaced");
+});
