@@ -492,6 +492,13 @@ enum {
 #define SAVE_PLAYERS 0x6af14       /* u32: the players table's flags: 1 in the village, IN_SCHOOL */
 #define IN_SCHOOL 4                /* in the Training School and its quests */
 #define FELYNE_BYTES 0x70          /* a chef's or a Comrade's record */
+#define CHEF_COUNT 5
+/* A chef's record: */
+#define CHEF_STATE 0
+#define CHEF_HIRED 3
+#define CHEF_NAME 1
+#define CHEF_LEVEL 3 /* 1 to 9 */
+#define CHEF_TYPE 6
 
 /* The equipment box (SAVE_EQUIPMENT); a slot's type is 0 to 4 for armor by part, then the weapons. */
 #define EQUIPMENT_SLOTS 1000

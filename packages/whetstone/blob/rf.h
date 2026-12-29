@@ -363,6 +363,8 @@ struct rf_save_more {
   struct rf_request requests[RF_REQUEST_SLOTS];
   /* Wardrobe (wardrobe.c): every look's dyes, a part each, the body's | the trim's << 4 (dyes.h); 0 none */
   u8 wardrobe_dyes[RF_WARDROBE_LOOKS + RF_WARDROBE_MORE][RF_WARDROBE_PARTS];
+  /* Meal forecast (meal-dreams.c): counts meals eaten and worn off by turns, so odd after a meal */
+  u8 meal_turn;
 };
 _Static_assert(sizeof(struct rf_save_more) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -508,6 +510,7 @@ RF_MORE_AT(requests_fulfilled, 2606);
 RF_MORE_AT(requests_by_kind, 2608);
 RF_MORE_AT(requests, 2620);
 RF_MORE_AT(wardrobe_dyes, 2680);
+RF_MORE_AT(meal_turn, 2840);
 #undef RF_MORE_AT
 /*
  * The welcome window's `intro`: due when rf_init sets the data up (a new
@@ -558,6 +561,8 @@ __attribute__((weak)) u32 rf_swap_confirm_on(void);
 __attribute__((weak)) void rf_button_icons_refresh(void);
 /* village-night.c, when it's in the blob: roll whether Pokke Village is at night next. */
 __attribute__((weak)) void rf_village_night_roll(void);
+/* perks-felyne.c (weak: 0 otherwise): whether the Head Chef perk makes every chef's skill trigger. */
+__attribute__((weak)) u32 rf_felyne_always_cook(void);
 __attribute__((weak)) u32 rf_true_values_on(void);
 /* harvest.c, when it's in the blob: before the farm's restock, the Seed Shed's replanting. */
 __attribute__((weak)) void rf_harvest_restock(void);
