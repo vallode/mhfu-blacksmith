@@ -87,6 +87,7 @@ who took the quest, as the hall's state packets say
   box has no room for. A guest may have the piece already.
 - **Left out online:** the penalties about one hunter alone: Hunted and
   Unseen (monsters after "you"), Cursed (a skill drawn for each hunter),
+  Empty stomach (each hunter's own meal), Infested,
   Solo and the Comrades' Soullink (no Comrades come online; the party's own
   Soullink takes its place). The jackpot odds are the window's own: the jackpot perks
   are one hunter's. Second Look's redraw is off. Your Terms is

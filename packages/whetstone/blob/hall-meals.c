@@ -130,9 +130,15 @@ struct stat {
   u8 wide;
 };
 static const struct stat stats[] = {
-    {"Attack", 0x6993A, 0},   {"Defense", 0x6993B, 0},   {"Health", 0x6993C, 0},
-    {"Stamina", 0x69938, 1},  {"Fire res", 0x6993D, 0},  {"Water res", 0x6993E, 0},
-    {"Thunder res", 0x6993F, 0}, {"Dragon res", 0x69940, 0}, {"Ice res", 0x69941, 0},
+    {"Attack", SAVE_MEAL_ATTACK, 0},
+    {"Defense", SAVE_MEAL_DEFENSE, 0},
+    {"Health", SAVE_MEAL_HEALTH, 0},
+    {"Stamina", SAVE_MEAL_STAMINA, 1},
+    {"Fire res", SAVE_MEAL_RESISTS, 0},
+    {"Water res", SAVE_MEAL_RESISTS + 1, 0},
+    {"Thunder res", SAVE_MEAL_RESISTS + 2, 0},
+    {"Dragon res", SAVE_MEAL_RESISTS + 3, 0},
+    {"Ice res", SAVE_MEAL_RESISTS + 4, 0},
 };
 #define STATS (sizeof stats / sizeof stats[0])
 
@@ -330,7 +336,6 @@ static u8 *local_hunter(struct rf_menu *call) {
 #define MOOD_MAX 5000
 #define KITCHEN_COUNTS 4 /* s8 at the chefs' start + 4 ..+7: meals by how many chefs cooked, to 125 */
 #define COUNT_MAX 125
-#define SAVE_SKILLS 0x69942 /* the kitchen skills taken for the next quest, a byte a chef */
 #define LINES 4             /* a message's lines, at most (the game's has five) */
 
 /* perks.c, linked with the Guild perks (weak: 0 otherwise): a chef's XP for a meal here, which
@@ -380,7 +385,7 @@ static void eat(void) {
   s32 before[STATS];
   for (u32 i = 0; i < STATS; i++) before[i] = stat_value(save, &stats[i]);
   u8 skills_before[CHEF_COUNT];
-  for (u32 i = 0; i < CHEF_COUNT; i++) skills_before[i] = save[SAVE_SKILLS + i];
+  for (u32 i = 0; i < CHEF_COUNT; i++) skills_before[i] = save[SAVE_MEAL_SKILLS + i];
   ((k_fn)rf_hall_effects)(k);
   ((k_fn)rf_hall_skills)(k);
 
@@ -418,7 +423,7 @@ static void eat(void) {
   }
   if (!changed) say("The meal has no effect.", 0, "", 0);
   for (u32 i = 0; i < CHEF_COUNT; i++)
-    if (save[SAVE_SKILLS + i] && save[SAVE_SKILLS + i] != skills_before[i]) {
+    if (save[SAVE_MEAL_SKILLS + i] && save[SAVE_MEAL_SKILLS + i] != skills_before[i]) {
       say("A kitchen skill takes effect.", 0, "", 0);
       break;
     }

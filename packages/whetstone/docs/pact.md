@@ -37,7 +37,8 @@ as the quest fades in from black, the second frame the quest file and the
 hunter are loaded (up to a third of a second for the hunter). Penalties last
 the quest. The cards are drawn from a round kept in the save
 (`pact_round`) and the quest, not the moment: leaving a quest and taking it
-again offers the same cards, and Second Look and Your Terms redraw the same
+again offers the same cards while the same penalties fit (a meal is spent as a
+quest is left, so Empty stomach no longer does), and Second Look and Your Terms redraw the same
 again too. The round moves on as the village does:
 when a quest's end rolls the village and restocks the farm (the game's
 `roll(save)`, EBOOT EU 0x08855428, its call in `game_task` hooked: see
@@ -85,6 +86,7 @@ quest. Page 3's fail conditions have room for one more line only.
 | Bloodthirst: seen, drains, hits heal      | 2      |
 | Infested: small monsters keep coming      | 2      |
 | Instinct: your HUD is hidden              | 3      |
+| Empty stomach: no kitchen buffs           | 1      |
 
 Cursed gives the hunter a negative armor skill for the quest, named on its
 card ("Cursed: Worry"). Its weight is the skill's tier, drawn from that
@@ -351,6 +353,26 @@ the HUD's own row: left and right on it are refused with the game's buzz
 (as the game refuses its next row while the HUD is off), through hook 8 on
 the menu's run of Options, its entry 9 on every disc, whose cursor is HUD
 `+0x57F`. It's offered on any quest, online too.
+
+Empty stomach takes the buffs of the Felyne Kitchen's meal; its drawbacks (a
+meal's -5 defense) stay. The meal is in the save until the quest's end clears it:
+whether there is one (`+0x69936`), its stats (stamina `+0x69938`, attack,
+defense, health, then the five resistances to `+0x69941`) and its Felyne
+skills (`+0x69942`, one a chef; the players table's copy at `+0xA9`). In a
+quest the game reads the resistances every frame and a Felyne skill
+(`kitchen_skill`, EU 0x088D6A54) as each is due from there, and the rest again
+after a faint with Felyne Bonus Skills, so the buffs come out of that record.
+What the quest's start set on the hunter from it (EU 0x09A654F0), which the
+game goes by from then on, the pact takes off itself: the most health (100, the
+meal's and the armor's Health skill, 150 at most; its copy at `+0x1142` too,
+which the game puts back as a horn's health song ends) and stamina, and the attack
+and defense that share a slot with Demondrug and Armorskin (`+0x38A`,
+`+0x38B`). Lost stamina's health track starts over from the new most.
+The meal doesn't come back: the game spends it as any quest ends, an abandoned
+one too, and Leftovers has none to keep. It's offered offline only, to a hunter
+whose meal raised their health (past the armor's, up to that 150), stamina,
+attack or defense: resistances or Felyne skills alone may be worth nothing on
+the quest. Never beside Frail, Glass or Bleeding, which take the health already.
 
 The penalties that change the monsters (Hunted, Frenzied, Unseen, Cloaked,
 Added monster and Infested) have [a page of their own](pact-monsters.md).
