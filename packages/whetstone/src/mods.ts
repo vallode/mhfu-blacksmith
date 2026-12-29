@@ -197,6 +197,7 @@ import { lightSensitivity } from "./patches/light-sensitivity.js";
 import { swapConfirm } from "./patches/swap-confirm.js";
 import { colourBlind } from "./patches/colour-blind.js";
 import { peddlerPack } from "./patches/peddler-pack.js";
+import { peddlerStock } from "./patches/peddler-stock.js";
 import { poogieLuck } from "./patches/poogie-luck.js";
 import { questEnd } from "./patches/quest-end.js";
 import { sharpnessEdge } from "./patches/sharpness-edge.js";
@@ -444,6 +445,7 @@ export const MENU_FEATURES = {
     chefDuel,
     merchantGear,
     peddlerPack,
+    peddlerStock,
     bestiary,
     itemList,
     hunterMarks,
@@ -507,6 +509,8 @@ export const CALL_ORDER = [
   merchantGear,
   // peddler-pack.c knows its call by its target.
   peddlerPack,
+  // peddler-stock.c knows its calls by their targets.
+  peddlerStock,
   harvestAll,
   // farm-upgrades.c knows its calls by their targets.
   farmUpgrades,

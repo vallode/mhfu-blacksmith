@@ -20,7 +20,6 @@
 extern const u8 rf_peddler_setup[]; /* setup(models, npc, model): a person's model and textures */
 extern u8 *const rf_peddler_save[]; /* the global holding the save */
 
-#define STOCKS 5
 #define COLOURS 256
 #define PIXEL_WORDS (64 * 64 / 4)
 
@@ -29,14 +28,12 @@ extern const struct {
   u32 stock;  /* where the save keeps which stock she has */
   u32 pixels; /* the backpack's pixels, from the file's textures */
   u32 texels[PIXEL_WORDS];
-  u16 colours[STOCKS][COLOURS];
+  u16 colours[PEDDLER_STOCKS][COLOURS];
 } rf_peddler_pack;
 
 #define NPC_TEXTURES 0x70    /* u32: the .TMH in the model's file */
 #define NPC_DESCRIPTORS 0x74 /* u32: 8 GE command words an image */
-#define NPC_ROLE 0x480       /* u8: who they are in town */
 #define NPC_MODEL 0x1e8      /* u8: which of the town's model files */
-#define PEDDLER 4            /* the Felyne Granny is 5 */
 #define GRANNIES 1
 #define TMH_MAGIC 0x484d542e /* ".TMH" */
 #define TMH_IMAGES 9
@@ -60,7 +57,7 @@ static void colour(void) {
   if (!rf_in_ram_words(save)) return;
   /* As the shop reads it: past the five stocks is the second. */
   u32 stock = save[rf_peddler_pack.stock];
-  if (stock >= STOCKS) stock = 1;
+  if (stock >= PEDDLER_STOCKS) stock = 1;
   const u16 *colours = rf_peddler_pack.colours[stock];
   int changed = 0;
   for (int i = 0; i < COLOURS; i++) {
@@ -94,7 +91,7 @@ static void setup(u8 *arg) {
   const u8 *npc = (const u8 *)call->args[1];
   call->handled = 1;
   call->result = (s32)rf_forward(call, call->args[0], call->args[1], call->args[2], call->args[3]);
-  if (npc[NPC_ROLE] == PEDDLER && npc[NPC_MODEL] == GRANNIES) dress(npc);
+  if (npc[NPC_ROLE] == NPC_ROLE_PEDDLER && npc[NPC_MODEL] == GRANNIES) dress(npc);
 }
 
 static void frame(u8 *arg) {
