@@ -14,7 +14,8 @@
  * round numbers: 20102 alone could be 0 (the Wardrobe's port), 2 (the ghosts')
  * or 102 (the hall's), and 0 wins. Another open port settles most doubts; an
  * offset that isn't round may still read as a rounder neighbour (1230 for 1234)
- * until the game opens its own port 10000 or 20000.
+ * until the game opens its own port 10000 or 20000. In the village, where a disc has the
+ * ghosts' socket alone, the first state it sends the hub settles it (Hub.pdp).
  *
  * The offset can't change while a player is logged in, so one already read stands for as
  * long as no other has more of the open ports: with the features' sockets closed (a quest

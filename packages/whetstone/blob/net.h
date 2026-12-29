@@ -73,8 +73,8 @@ static inline s32 rf_net_close(s32 sock) {
 
 /*
  * The features' shared socket (net-share.c, linked with each of them): open
- * while the game's net is up (rf_net_up), or the village ghosts' if
- * rf_net_village is set; below 0 otherwise. A feature that sees
+ * while the game's net is up (rf_net_up); the village ghosts' own while theirs
+ * is, if rf_net_village is set; below 0 otherwise. A feature that sees
  * rf_net_opened change has a new socket, so the server and the others may
  * have lost what it said; rf_net_ready tells it.
  */
@@ -82,6 +82,9 @@ extern s32 rf_net_sock;
 extern u32 rf_net_opened;     /* times it has opened */
 extern u8 rf_net_own_mac[6];  /* this console's, from its opening */
 extern u8 rf_net_village;     /* open in the village too, while the ghosts' net is up */
+
+/* For village-ghosts.c: a packet of this frame's from its socket, for the features (weak: nothing links them). */
+void rf_net_put(const u8 *mac, const void *data, u32 length) __attribute__((weak));
 
 /* A packet in this frame's, which the pad callbacks go through with rf_net_next. */
 struct rf_net_packet {

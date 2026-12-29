@@ -30,6 +30,7 @@ const SAVEDATA_STATUS = 0x08b0e040;
 const MSG_INIT = 0x08b0e080;
 const MSG_STATUS = 0x08b0e0c0;
 const OSK_STATUS = 0x08b0e100;
+const JOIN = 0x08b0e140;
 
 /** village-ghosts.c's NET_* and the net code's tick results. */
 const NET_OFF = 0;
@@ -43,6 +44,8 @@ const TICK_JOINED = 2;
 const TICK_DOWN = 5;
 const NET_PHASE_UP = 1;
 const NET_PHASE_DOWN = 2;
+/** Frames from the bring-up to on, with a scan: LOGIN_WAIT and a few steps. */
+const COMES_ON = 12;
 const RETRY_FIRST = 150;
 const RETRY_MOST = 1800;
 const SILENT = 240;
@@ -51,10 +54,12 @@ const HUB = [0x02, 0x57, 0x48, 0x53, 0x54, 0x00];
 const BEACON = [0x3e, 0x5d, 0x1a, 0xbe, 0x7b, 0xd8];
 const SCAN_BYTES = 28;
 
-function ghosts() {
+function ghosts({ direct = false, auto = false } = {}) {
   const externs: Record<string, number> = {
     rf_net_online: 0x10,
     rf_add_setting: ADD_SETTING,
+    rf_ghost_auto: auto ? 2 : 1,
+    ...(direct && { sceNetAdhocctlJoin: JOIN }),
     rf_ghost_savedata_init: SAVEDATA_INIT,
     rf_ghost_savedata_status: SAVEDATA_STATUS,
     rf_ghost_msg_init: MSG_INIT,
@@ -73,10 +78,13 @@ function ghosts() {
   const ext = (name: string) => externs[name]!;
 
   /** The server: up (it lists the beacon), down (bring-up fails), or another one (no beacon). */
-  const server = { up: false, beacon: true, slow: false };
+  const server = { up: false, beacon: true, slow: false, pokke: true };
+  /** The joins with no dialog: how many, the group's name in each, and what the handler hears next. */
+  const direct_ = { joins: [] as string[], event: 1 as number | null, dialogs: 0, scans: 0 };
   let away = 0;
   cpu.native.set(AWAY_NOW, () => away);
   let begins = 0;
+  let leaves = 0;
   let handler = 0;
   let netconfStatus = 0;
   let savedataStatus = 0;
@@ -92,7 +100,19 @@ function ghosts() {
     cpu.setU8(link, server.up || server.slow ? NET_PHASE_UP : NET_PHASE_DOWN);
     return 0;
   });
+  cpu.native.set(ext("rf_ghost_leave"), () => (leaves++, 0));
+  cpu.native.set(JOIN, () => {
+    direct_.joins.push(
+      cpu
+        .bytes(arg(0) + 8, 8)
+        .toString("latin1")
+        .replace(/\0+$/, ""),
+    );
+    return 0;
+  });
+  cpu.native.set(ext("rf_ghost_scan"), () => (direct_.scans++, 0));
   cpu.native.set(ext("rf_ghost_join"), () => {
+    direct_.dialogs++;
     netconfStatus = 2; // DIALOG_RUNNING
     return 0;
   });
@@ -124,16 +144,20 @@ function ghosts() {
   });
   cpu.native.set(ext("rf_ghost_add_handler"), () => ((handler = arg(0)), 1));
   cpu.native.set(ext("rf_ghost_scan_info"), () => {
-    const entry = Buffer.alloc(SCAN_BYTES);
+    const entries = Buffer.alloc(2 * SCAN_BYTES);
     if (server.beacon) {
-      entry.write("WHTSTN01", 8, "latin1");
-      Buffer.from(BEACON).copy(entry, 16);
+      entries.write("WHTSTN01", 8, "latin1");
+      Buffer.from(BEACON).copy(entries, 16);
     }
-    cpu.write(arg(1), entry);
-    cpu.setU32(arg(0), SCAN_BYTES);
+    if (direct && server.pokke) entries.write("POKKE", SCAN_BYTES + 8, "latin1");
+    cpu.write(arg(1), entries);
+    cpu.setU32(arg(0), entries.length);
     return 0;
   });
-  cpu.native.set(ext("rf_net_pdp_create"), () => 5);
+  /** Sockets opened and closed, with the net's state as each opened. */
+  const sockets = { opened: [] as number[], closed: 0 };
+  cpu.native.set(ext("rf_net_pdp_create"), () => (sockets.opened.push(net()), 5));
+  cpu.native.set(ext("rf_net_pdp_delete"), () => (sockets.closed++, 0));
   cpu.native.set(ext("rf_net_pdp_recv"), () => {
     const packet = inbox.shift();
     if (!packet) return WOULD_BLOCK;
@@ -169,6 +193,9 @@ function ghosts() {
   const frame = () => {
     // The adhocctl handler hears the scan end, a frame after it starts.
     if (net() === NET_SCAN && handler) cpu.call(handler, [3, 0, 0]);
+    // And a join with no dialog end.
+    else if (net() === NET_JOIN && direct && direct_.event !== null && !netconfStatus && handler)
+      cpu.call(handler, [direct_.event, 0, 0]);
     g.hook(2, 0x08b00000);
   };
   const frames = (n: number) => {
@@ -206,7 +233,30 @@ function ghosts() {
   const callSavedataStatus = () => cpu.call(g.hooks!.calls[2]!, []);
   const callMsgInit = (param: number) => cpu.call(g.hooks!.calls[3]!, [param]);
   const callMsgStatus = () => cpu.call(g.hooks!.calls[4]!, []);
+  const auto_ = settings.find((at) => cpu.string(cpu.u32(at)) === "Auto-connect");
+  assert.ok(auto_, "the Auto-connect row is added");
   return {
+    direct: direct_,
+    sockets,
+    auto: {
+      get: () => cpu.call(cpu.u32(auto_ + 0x10), []),
+      set: (choice: number) => cpu.call(cpu.u32(auto_ + 0x14), [choice]),
+      help: () => cpu.string(cpu.u32(auto_ + 4)),
+    },
+    /** "Exit game" at the bed, and a save loaded: how far up the net was left, and whether going down. */
+    reload: (progress: number, phase = NET_PHASE_UP) => {
+      cpu.setU8(link, phase);
+      cpu.setU8(link + 5, progress);
+      g.init();
+      cpu.setU8(link + 5, 0);
+    },
+    leaves: () => leaves,
+    /** The game's network online (the hall), and its net code's phase and how far up it is. */
+    hall: (on: boolean, phase = NET_PHASE_UP, progress = 4) => {
+      cpu.setU32(NET + 0x10, on ? 1 : 0);
+      cpu.setU8(link, phase);
+      cpu.setU8(link + 5, progress);
+    },
     load,
     village,
     townState,
@@ -344,7 +394,7 @@ test("the server back, it's on; a failure after that waits the first wait again"
   g.frames(3); // failed, and down
   g.server.up = true;
   assert.equal(g.untilBegin(), 4 * RETRY_FIRST);
-  g.frames(4);
+  g.frames(COMES_ON);
   assert.equal(g.net(), NET_ON);
   assert.deepEqual(g.row(), { on: true, value: "ON" });
 
@@ -401,10 +451,10 @@ test("leaving on a village quest takes the net down, for PPSSPP's fast-forward; 
   const g = ghosts();
   g.server.up = true;
   g.set(1);
-  g.frames(10);
+  g.frames(COMES_ON);
   assert.equal(g.net(), NET_ON);
   g.load(0);
-  g.frames(10);
+  g.frames(COMES_ON);
   assert.equal(g.net(), NET_ON, "a quest accepted, still in the village");
 
   g.village(false);
@@ -419,7 +469,7 @@ test("leaving on a village quest takes the net down, for PPSSPP's fast-forward; 
   g.village(true);
   assert.equal(g.untilBegin(), 1, "at once, back in the village");
   assert.deepEqual(g.row(), { on: true, value: "JOINING" });
-  g.frames(10);
+  g.frames(COMES_ON);
   assert.equal(g.net(), NET_ON);
   assert.deepEqual(g.row(), { on: true, value: "ON" });
 });
@@ -499,7 +549,7 @@ test("doesn't start joining at the bed or while saving, but still joins from the
   // Back in the START menu (state 12): joins right away.
   g.setDialogStatus({ osk: 0 });
   g.townState(12);
-  g.frames(10);
+  g.frames(COMES_ON);
   assert.equal(g.net(), NET_ON);
 });
 
@@ -527,7 +577,7 @@ test("a save or message dialog started during NET_JOIN waits for Netconf to shut
   g.frames(10);
   assert.equal(g.net(), NET_OFF);
   g.setDialogStatus({ savedata: 0 });
-  g.frames(10);
+  g.frames(COMES_ON);
   assert.equal(g.net(), NET_ON);
 
   // Same for MsgDialog during NET_JOIN.
@@ -640,7 +690,7 @@ function online() {
   g.server.up = true;
   g.acts(0, 0, 0);
   g.set(1);
-  g.frames(10);
+  g.frames(COMES_ON);
   assert.equal(g.net(), NET_ON);
   return g;
 }
@@ -825,4 +875,237 @@ test("the local hunter's index is only ever read as the byte it is", () => {
       ),
     );
   assert.deepEqual(wide, []);
+});
+
+/** On, joined with no dialog. */
+function joined() {
+  const g = ghosts({ direct: true });
+  g.server.up = true;
+  g.set(1);
+  g.frames(COMES_ON);
+  assert.equal(g.net(), NET_ON);
+  return g;
+}
+
+test("a listed group is joined from the scan, with no dialog, its one socket opened as it does", () => {
+  const g = joined();
+  assert.deepEqual(g.direct, { joins: ["POKKE"], event: 1, dialogs: 0, scans: 1 });
+  assert.deepEqual(g.sockets, { opened: [NET_JOIN], closed: 0 });
+});
+
+test("a group the scan doesn't list is left to the dialog, which makes it", () => {
+  const g = ghosts({ direct: true });
+  g.server.up = true;
+  g.server.pokke = false;
+  g.set(1);
+  g.frames(COMES_ON);
+  assert.equal(g.net(), NET_ON);
+  assert.deepEqual([g.direct.joins.length, g.direct.dialogs], [0, 1]);
+});
+
+test("another server's group isn't joined, listed or not", () => {
+  const g = ghosts({ direct: true });
+  g.server.up = true;
+  g.server.beacon = false;
+  g.set(1);
+  g.frames(COMES_ON);
+  assert.deepEqual(g.row(), { on: true, value: "REFUSED" });
+  assert.deepEqual([g.direct.joins.length, g.direct.dialogs], [0, 0]);
+  assert.equal(g.sockets.opened.length, 0, "nor a socket opened, which may stop the game");
+});
+
+test("back from a village quest it joins without a scan; after a silence, or set by hand, it scans first", () => {
+  const g = joined();
+  const trip = () => {
+    g.village(false);
+    g.load(1);
+    g.frames(3);
+    assert.equal(g.net(), NET_OFF);
+    g.village(true);
+    g.frames(COMES_ON);
+  };
+  trip();
+  assert.deepEqual([g.direct.joins.length, g.direct.scans], [2, 2], "the server never answered");
+  g.alive();
+  g.frames(1);
+  g.village(false);
+  g.load(1);
+  g.frames(3);
+  assert.equal(g.net(), NET_OFF);
+  assert.equal(g.sockets.closed, 2);
+  g.village(true);
+  g.frames(COMES_ON);
+  assert.equal(g.net(), NET_ON);
+  assert.deepEqual([g.direct.joins.length, g.direct.scans], [3, 2]);
+  assert.deepEqual(g.sockets.opened.length, 3);
+  g.alive();
+  g.frames(SILENT + 3 + COMES_ON);
+  assert.equal(g.net(), NET_ON);
+  assert.deepEqual([g.direct.joins.length, g.direct.scans], [4, 3]);
+  g.set(0);
+  g.frames(3);
+  g.server.beacon = false;
+  g.set(1);
+  g.frames(COMES_ON);
+  assert.deepEqual(g.row(), { on: true, value: "REFUSED" });
+  assert.equal(g.direct.joins.length, 4, "another server now: nothing joined");
+});
+
+for (const [what, event] of [
+  ["fails", 0],
+  ["never ends", null],
+] as const) {
+  test(`a join from the scan that ${what} goes on to the dialog`, () => {
+    const g = ghosts({ direct: true });
+    g.server.up = true;
+    g.direct.event = event;
+    g.set(1);
+    g.frames(2 * COMES_ON + 160);
+    assert.equal(g.net(), NET_ON);
+    assert.deepEqual(g.direct, { joins: ["POKKE"], event, dialogs: 1, scans: 2 });
+    assert.equal(g.sockets.opened.length - g.sockets.closed, 1);
+  });
+}
+
+test("a save started while it joins from the scan opens at once, and the join goes on", () => {
+  const g = ghosts({ direct: true });
+  g.server.up = true;
+  g.direct.event = null;
+  g.set(1);
+  while (g.net() !== NET_JOIN) g.frames(1);
+  g.callSavedataInit(0x08c90018);
+  assert.deepEqual(g.dialogInits, [{ kind: "savedata", param: 0x08c90018, netconfWas: 0 }]);
+  assert.equal(g.net(), NET_JOIN);
+  g.direct.event = 1;
+  g.frames(1);
+  assert.equal(g.net(), NET_ON);
+});
+
+test("off, or away on a quest, halfway through a join from the scan: down, its socket closed", () => {
+  for (const stop of [
+    (g: ReturnType<typeof ghosts>) => g.set(0),
+    (g: ReturnType<typeof ghosts>) => (g.village(false), g.load(1)),
+  ]) {
+    const g = ghosts({ direct: true });
+    g.server.up = true;
+    g.direct.event = null;
+    g.set(1);
+    while (g.net() !== NET_JOIN) g.frames(1);
+    stop(g);
+    g.frames(3);
+    assert.equal(g.net(), NET_OFF);
+    assert.equal(g.sockets.opened.length, g.sockets.closed);
+  }
+});
+
+test("after the hall it comes up again once the game's net is down, or after 4 s", () => {
+  const g = joined();
+  const after = (phase: number, progress: number) => {
+    g.hall(true);
+    g.frames(10);
+    assert.equal(g.net(), NET_OFF);
+    g.hall(false, phase, progress);
+    return g.untilBegin();
+  };
+  assert.equal(after(NET_PHASE_DOWN, 0), 5);
+  g.frames(COMES_ON);
+  assert.equal(after(NET_PHASE_DOWN, 1), 120, "still going down");
+  g.frames(COMES_ON);
+  assert.equal(after(NET_PHASE_UP, 0), 120, "coming up");
+});
+
+test("Auto-connect is off by default, and on turns Online on once in the village, not again once it's set off", () => {
+  const g = ghosts();
+  g.server.up = true;
+  g.frames(30);
+  assert.equal(g.auto.get(), 0);
+  assert.equal(g.want(), 0);
+  g.auto.set(1);
+  assert.equal(g.auto.get(), 1);
+  g.village(false);
+  g.frames(5);
+  assert.equal(g.want(), 0, "not out of the village");
+  g.village(true);
+  g.frames(COMES_ON + 1);
+  assert.equal(g.net(), NET_ON);
+  g.set(0);
+  g.frames(300);
+  assert.equal(g.want(), 0, "the player's word");
+  g.auto.set(1);
+  g.frames(1);
+  assert.equal(g.want(), 1, "asked for again");
+  g.auto.set(0);
+  g.frames(5);
+  assert.equal(g.want(), 1, "off leaves Online as it is");
+  assert.equal(g.auto.get(), 0);
+});
+
+test("Auto-connect on this disc by default: on by itself; on another server it's refused once", () => {
+  const g = ghosts({ auto: true });
+  assert.equal(g.auto.get(), 1);
+  fits(g.auto.help());
+  g.server.up = true;
+  g.server.beacon = false;
+  g.frames(COMES_ON + 1);
+  assert.deepEqual(g.row(), { on: true, value: "REFUSED" });
+  assert.equal(g.untilBegin(4 * RETRY_MOST), Infinity);
+});
+
+test("Online set OFF stays off when a save is loaded again; ON, Auto-connect brings it back", () => {
+  const g = ghosts({ auto: true });
+  g.server.up = true;
+  g.frames(COMES_ON + 1);
+  assert.equal(g.net(), NET_ON);
+  g.set(0);
+  g.frames(3);
+  g.reload(0, NET_PHASE_DOWN);
+  g.frames(300);
+  assert.equal(g.want(), 0, "the player's word, over the load");
+  g.set(1);
+  g.frames(COMES_ON);
+  g.reload(4);
+  g.frames(COMES_ON + 2);
+  assert.equal(g.net(), NET_ON);
+  // Setting Auto-connect ON asks for it again too.
+  g.set(0);
+  g.auto.set(1);
+  g.reload(4);
+  g.frames(COMES_ON + 2);
+  assert.equal(g.net(), NET_ON);
+});
+
+test("a net left up at the title goes down as a save loads, before another comes up", () => {
+  const g = ghosts();
+  g.server.up = true;
+  g.reload(4);
+  assert.equal(g.leaves(), 1);
+  assert.equal(g.net(), NET_DOWN);
+  g.frames(2);
+  assert.equal(g.net(), NET_OFF, "and stays so with Auto-connect off");
+  g.reload(2, NET_PHASE_DOWN);
+  assert.equal(g.leaves(), 1, "going down already: only seen to its end");
+  assert.equal(g.net(), NET_DOWN);
+  g.frames(2);
+  g.reload(0, NET_PHASE_DOWN);
+  assert.equal(g.net(), NET_OFF);
+  assert.equal(g.leaves(), 1);
+});
+
+test("with no scan to say the server's there, no socket is opened before the hunter is in", () => {
+  const g = joined();
+  g.alive();
+  g.frames(1);
+  g.village(false);
+  g.load(1);
+  g.frames(3);
+  const opened = g.sockets.opened.length;
+  g.direct.event = null; // the server went down meanwhile
+  g.village(true);
+  g.frames(100);
+  assert.equal(g.net(), NET_JOIN);
+  assert.equal(g.sockets.opened.length, opened);
+  g.direct.event = 1;
+  g.frames(1);
+  assert.equal(g.net(), NET_ON);
+  assert.equal(g.sockets.opened.length, opened + 1);
 });

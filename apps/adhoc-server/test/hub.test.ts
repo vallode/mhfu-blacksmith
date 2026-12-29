@@ -2010,6 +2010,46 @@ test("port offsets: an offset that wraps past 65535 reaches one that doesn't", (
   assert.deepEqual(datagrams(a.po.get(20102)!.take()), [[2, 20102, Uint8Array.of(2)]]);
 });
 
+for (const offset of [100, 500, 1234, 10500, 60000]) {
+  test(`port offsets: in the village, one socket and a state to the hub are enough to tell ${offset}`, () => {
+    const port = (20100 + offset) % 0x10000;
+    const hub = new Hub({ flushMs: 0 });
+    const a = offsetPlayer(hub, 1, "POKKE", [20100]);
+    const b = offsetPlayer(hub, 2, "POKKE", [port]);
+    hub.data(b.po.get(port)!, pdp(HUB_MAC, port, statePacket(1, 0x8b, 1, 0, 0)));
+    assert.equal(datagrams(a.po.get(20100)!.take())[0]![1], 20100);
+    hub.data(a.po.get(20100)!, pdp(HUB_MAC, 20100, statePacket(1, 0x8b, 1, 0, 0)));
+    assert.equal(datagrams(b.po.get(port)!.take())[0]![1], port);
+  });
+}
+
+test("port offsets: two PPSSPPs on one MAC say theirs once each, not with every state", () => {
+  const lines: string[] = [];
+  const hub = new Hub({ flushMs: 0, log: (l) => lines.push(l) });
+  const a = offsetPlayer(hub, 1, "POKKE", [20100, 20600]);
+  for (let k = 1; k <= 10; k++)
+    for (const port of [20100, 20600])
+      hub.data(a.po.get(port)!, pdp(HUB_MAC, port, statePacket(k, 0x8b, 1, 0, 0)));
+  assert.ok(lines.filter((l) => l.startsWith("offset ")).length <= 3);
+});
+
+test("port offsets: on a shared MAC, an older PPSSPP's state doesn't say the newer login's", () => {
+  const lines: string[] = [];
+  const hub = new Hub({ flushMs: 0, log: (l) => lines.push(l) });
+  const state = (port: number) => pdp(HUB_MAC, port, statePacket(1, 0x8b, 1, 0, 0));
+  const a = from(hub, "ctl", "10.0.0.1", login(mac(1), "A"));
+  hub.data(a, connect("POKKE"));
+  const b = from(hub, "ctl", "10.0.0.2", login(mac(1), "B"));
+  hub.data(b, connect("POKKE"));
+  const newer = from(hub, "po", "10.0.0.2", init(INIT_PDP, mac(1), 20600));
+  hub.data(newer, state(20600));
+  const said = () => lines.filter((l) => l.startsWith("offset ")).at(-1)!;
+  assert.match(said(), /offset 500$/);
+  const older = from(hub, "po", "10.0.0.1", init(INIT_PDP, mac(1), 20100));
+  hub.data(older, state(20100));
+  assert.match(said(), /offset 500$/);
+});
+
 test("port offsets: the offset is forgotten with its sockets, and logged when found", () => {
   const lines: string[] = [];
   const hub = new Hub({ flushMs: 0, log: (l) => lines.push(l) });

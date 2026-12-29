@@ -11,11 +11,12 @@
  * around the hall's quests, and the features each had a socket of their
  * own, so the hall came back with a hitch for each. Now it's one.
  *
- * Open while the game's net is up (the hall and its quests), or while the
- * village ghosts' is, if hunter marks asks for that (rf_net_village); the
- * two nets aren't one, so a change between them opens it again. What came
- * in is read once a frame, first of the pad callbacks (blob/inits.h), and
- * each feature goes through it with rf_net_next in its own.
+ * Open while the game's net is up (the hall and its quests). In the village
+ * it's the ghosts' own socket, if hunter marks asks for that (rf_net_village),
+ * so going online there opens one, not two: they read it, and hand on what the
+ * server's beacon says (rf_net_put). What came in is read once a frame, first
+ * of the pad callbacks (blob/inits.h), and each feature goes through it with
+ * rf_net_next in its own, after the ghosts'.
  */
 #include "net.h"
 
@@ -25,8 +26,8 @@
  */
 extern const u8 rf_net_pdp_create[] __attribute__((weak));
 
-/* village-ghosts.c's (weak: not in the blob, no village net): its net is up, with its socket. */
-__attribute__((weak)) u32 rf_ghost_online_now(void);
+/* village-ghosts.c's (weak: not in the blob, no village net): its socket while its net is on, else below 0. */
+__attribute__((weak)) s32 rf_ghost_socket(void);
 
 #define OPEN_EVERY 30 /* frames between tries to open it: 1 s */
 #define BUFFER 0x4000 /* the socket's: what the features had between them, about */
@@ -57,7 +58,7 @@ static u32 frame[FRAME_BYTES / 4];
 
 static u32 where(void) {
   if (rf_net_up()) return HALL;
-  if (rf_net_village && rf_ghost_online_now && rf_ghost_online_now()) return VILLAGE;
+  if (rf_net_village && rf_ghost_socket && rf_ghost_socket() >= 0) return VILLAGE;
   return NOWHERE;
 }
 
@@ -68,7 +69,18 @@ const struct rf_net_packet *rf_net_next(const struct rf_net_packet *after) {
   return at < used ? (const struct rf_net_packet *)((const u8 *)frame + at) : 0;
 }
 
-static void shut(void) { rf_net_sock = rf_net_close(rf_net_sock); }
+/* Not the ghosts', which is theirs to close. */
+static void shut(void) { rf_net_sock = where_open == VILLAGE ? -1 : rf_net_close(rf_net_sock); }
+
+void rf_net_put(const u8 *mac, const void *data, u32 length) {
+  struct rf_net_packet *p = (struct rf_net_packet *)((u8 *)frame + used);
+  if (where_open != VILLAGE || rf_net_sock < 0 || length > LONGEST) return;
+  if (used + sizeof *p + ((length + 3) & ~3u) > FRAME_BYTES) return;
+  for (u32 k = 0; k < sizeof p->mac; k++) p->mac[k] = mac[k];
+  for (u32 k = 0; k < length; k++) ((u8 *)p->data)[k] = ((const u8 *)data)[k];
+  p->length = (u16)length;
+  used += room(p);
+}
 
 static void pad(u8 *ctrl) {
   (void)ctrl;
@@ -80,6 +92,14 @@ static void pad(u8 *ctrl) {
     frames = 0; /* opened at once */
   }
   if (now == NOWHERE) return;
+  if (now == VILLAGE) {
+    const s32 ghosts = rf_ghost_socket();
+    if (ghosts == rf_net_sock) return;
+    rf_net_sock = ghosts;
+    ((s32(*)(u8 *))rf_net_ether)(rf_net_own_mac);
+    rf_net_opened++;
+    return;
+  }
   if (rf_net_sock < 0) {
     if (frames++ % OPEN_EVERY) return;
     rf_net_sock = rf_net_open(rf_net_own_mac, NET_PORT_SHARED, BUFFER);

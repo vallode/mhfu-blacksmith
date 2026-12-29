@@ -1218,6 +1218,16 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "online.autoConnect",
+    section: "Online",
+    label: "Auto-connect",
+    help: "Online turns on by itself each time you load your hunter. Turn Online off in the START menu and it stays off until you close the game. Switch it in game: START, Whetstone, Online. PPSSPP can't fast-forward while you're online.",
+    enabledBy: "online.play",
+    inGame: true,
+    type: { kind: "boolean" },
+    default: false,
+  },
+  {
     key: "online.villageHunters",
     section: "Online",
     label: "Village hunters",

@@ -68,7 +68,8 @@ hunter, which in an online hall broke another hunter's model
   window, with no way to tick it for a server already added.)
 - **PPSSPP's settings.** Where one of them is missing, the disc writes them
   by itself, for the next start ([The disc's own setup](online-play.md#the-discs-own-setup)).
-- **Not in a quest.** The join's connect dialog needs the system's volatile
+- **Not in a quest.** The join's connect dialog, for when it needs one
+  ([Joining](village-join.md#joining)), needs the system's volatile
   memory, which a quest holds from its departure to its end
   (`sceKernelVolatileMemLock`): a dialog started then waits out the quest,
   and once the quest lets go of the memory it runs with nothing to run it,
@@ -90,7 +91,7 @@ hunter, which in an online hall broke another hunter's model
   object) regardless and then receives `WRONG_TYPE` from `GetStatus`
   forever, leaving the game stuck on Saving. (For example, sprinting from
   the Online Gathering Hall to the House's bed just as `after_hall` runs
-  out.) So Online no longer starts joining at the bed, in other town menus
+  out.) A join with no dialog holds nothing up. Online doesn't start joining at the bed, in other town menus
   besides the START menu (`town != 0 && town != 12`), or while a save,
   message or keyboard dialog is open; and if a save or message dialog starts
   while Netconf is already running (`NET_JOIN` or `NET_SHUT`), hook 8 holds

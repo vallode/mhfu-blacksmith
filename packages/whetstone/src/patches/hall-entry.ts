@@ -13,7 +13,7 @@ import type { LoaderFeature } from "../mods.js";
 import type { LoaderCall } from "./game-hooks.js";
 import { findImports } from "./code-loader.js";
 import { findNetManager } from "./hall-marks.js";
-import type { MoreImports } from "./more-imports.js";
+import { ADHOC_JOIN } from "./more-imports.js";
 import { findHallGroup } from "./hall-group.js";
 import { wordsOf } from "./village-ghosts.js";
 import {
@@ -106,13 +106,6 @@ const NETCONF_STATUS_NID = 0x6332aa39;
 const NETCONF_START_NID = 0x4db1e739;
 /** The connect's status calls: as it runs, and as it ends with an error (EU 0x088AC4C0, 0x088AC564). */
 const STATUS_CALLS = 2;
-
-/** What joins a group from the scan's list, and says when that's through: the game has the system's dialog do both. */
-export const ADHOC_JOIN: MoreImports = {
-  library: "sceNetAdhocctl",
-  beside: 0xe26f226e, // sceNetAdhocctlInit
-  add: { sceNetAdhocctlJoin: 0x5e7f79c9, sceNetAdhocctlGetState: 0x75ecd386 },
-};
 
 export interface HallEntrySites {
   calls: LoaderCall[];

@@ -105,7 +105,7 @@ import {
   v1ToState,
 } from "./ghost.js";
 import type { Days, Online } from "./days.js";
-import { FALLBACK_NAME, addressKey, type Linker } from "./link.js";
+import { FALLBACK_NAME, addressKey, type Linker, LINK_PORT } from "./link.js";
 import { HUNT } from "./hunts.js";
 import { MARKS_ASK_GAP_MS, askedMacs, isMarksAsk, macHex, type Marks } from "./marks.js";
 import { EVENTS_PER_SECOND, isEventsPacket, type EventQuests } from "./events.js";
@@ -698,6 +698,8 @@ class Conn {
   sentAt?: Map<Conn, { at: number; sig: number }>;
   /** What of each sender's state it was last given while away from the village (awayDue). */
   awaySent?: WeakMap<Conn, { at: number; sig: number }>;
+  /** Its first state to the hub has said its player's port offset. */
+  offsetSaid?: boolean;
   /** States to the hub until the next ALIVE_PACKET. */
   aliveIn = 0;
   /** The last name its player's own packets gave, and whether it may go by it (Hub.mayShow). */
@@ -1894,7 +1896,13 @@ export class Hub {
     const ports = this.pdps.get(conn.macNum);
     const before = this.offsets.get(conn.macNum);
     const login = this.users.get(conn.mac!);
-    const offset = ports ? offsetOf(ports.keys(), login?.offset ?? before) : undefined;
+    this.setOffset(conn, ports ? offsetOf(ports.keys(), login?.offset ?? before) : undefined);
+  }
+
+  /** ... and what it's found to be, told to the login and to every server. */
+  private setOffset(conn: Conn, offset: number | undefined): void {
+    const before = this.offsets.get(conn.macNum);
+    const login = this.users.get(conn.mac!);
     // A login learns what was read before it, too, and on every server.
     const learnt = login !== undefined && offset !== undefined && login.offset !== offset;
     if (learnt) login.offset = offset;
@@ -2043,9 +2051,17 @@ export class Hub {
       } else if (dmac === HUB_NUMBER) {
         // A released disc's broadcast sends the hub a copy too: the others have theirs.
         if (kind === V1) continue;
-        const group = this.users.get(conn.mac!)?.group;
-        if (group?.text !== HUB_GROUP) continue;
+        const login = this.users.get(conn.mac!);
+        if (login?.group?.text !== HUB_GROUP) continue;
         this.totals.pdpHub++;
+        // A state to the hub goes to the ghosts' own port, so it says the offset outright. The
+        // village's one socket doesn't: 20600 is as round at 10600 (the game's port) as at 500.
+        // Once a socket, and of the login's own: two PPSSPPs may share a MAC with different offsets.
+        if (kind === STATE && !conn.offsetSaid && speaksFor(conn, login)) {
+          conn.offsetSaid = true;
+          const offset = gamePort(dport, LINK_PORT);
+          if (offset !== this.offsets.get(conn.macNum)) this.setOffset(conn, offset);
+        }
         if (kind === STATE) this.alive(conn, dport);
         this.fanOut(conn, dport, payload, kind, ghost);
       } else {
