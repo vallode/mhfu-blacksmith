@@ -147,20 +147,28 @@ export function formatOption(option: OptionDef, value: unknown): string {
   return String(value);
 }
 
-// base64url by hand: the browser's Buffer has plain base64 only.
-function toBase64Url(buf: Buffer): string {
-  return buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+// base64url without Buffer, which would put its polyfill in the web app's page.
+function toBase64Url(bytes: Uint8Array): string {
+  // A byte at a time: spreading a long array into one call overflows the stack.
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-function fromBase64Url(text: string): Buffer {
+function fromBase64Url(text: string): Uint8Array {
   if (!/^[A-Za-z0-9_-]*$/.test(text)) throw new SettingsError("That settings string is damaged");
   const b64 = text.replace(/-/g, "+").replace(/_/g, "/");
-  return Buffer.from(b64 + "=".repeat((4 - (b64.length % 4)) % 4), "base64");
+  // One character over a group of four holds no whole byte: dropped, as
+  // Buffer did, where atob throws.
+  const binary = atob(b64.length % 4 === 1 ? b64.slice(0, -1) : b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
 }
 
 /** `prefix` and `payload` as base64url JSON. */
 export function encodePayload(prefix: string, payload: Record<string, unknown>): string {
-  return `${prefix}${toBase64Url(Buffer.from(JSON.stringify(payload), "utf8"))}`;
+  return `${prefix}${toBase64Url(new TextEncoder().encode(JSON.stringify(payload)))}`;
 }
 
 /** The JSON object in a settings string that starts with `prefix`. */
@@ -171,7 +179,9 @@ export function decodePayload(prefix: string, value: string): Record<string, unk
   }
   let payload: unknown;
   try {
-    payload = JSON.parse(fromBase64Url(text.slice(prefix.length)).toString("utf8"));
+    const bytes = fromBase64Url(text.slice(prefix.length));
+    // A byte order mark is kept, so it's refused as any other stray character is.
+    payload = JSON.parse(new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes));
   } catch {
     throw new SettingsError("That settings string is damaged");
   }

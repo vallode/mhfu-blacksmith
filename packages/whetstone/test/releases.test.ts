@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { RELEASE_META } from "../src/release-meta.js";
 import { RELEASES } from "../src/releases.js";
 import { WHETSTONE_OPTIONS } from "../src/settings.js";
 import { WHETSTONE_VERSION, formatWhetstoneVersion } from "../src/version.js";
@@ -31,6 +32,13 @@ test("releases are dated versions, newest first, and the newest is WHETSTONE_VER
       assert.ok(!change.option || keys.has(change.option), `${change.option} is an option`);
     }
   }
+});
+
+test("RELEASE_META is every release's version and save flag, in the same order", () => {
+  assert.deepEqual(
+    RELEASE_META,
+    RELEASES.map(({ version, savesCarryOver }) => ({ version, savesCarryOver })),
+  );
 });
 
 test("numbered versions from before the dates read as v6", () => {

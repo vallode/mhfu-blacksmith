@@ -19,8 +19,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync } from "node:fs";
-import { readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { Worker } from "node:worker_threads";
@@ -113,10 +112,10 @@ export class Backups {
     const now = this.now();
     if (now < this.copyAfter) return;
     this.copyAfter = now + RETRY_MS;
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    await mkdir(dir, { recursive: true, mode: 0o700 });
     // By name is by age. One from the future, from before a clock was put right, doesn't count,
     // but isn't deleted: it may be this clock that's wrong, and those the good ones.
-    const names = readdirSync(dir)
+    const names = (await readdir(dir))
       .filter((name) => (backupTime(name) ?? Infinity) <= now)
       .sort();
     const newest = names.at(-1);

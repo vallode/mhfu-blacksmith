@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { siphash24 } from "../src/siphash.js";
+import { SqliteStore } from "../src/store.js";
 import {
   Linker,
   MemoryStore,
@@ -1042,4 +1043,55 @@ test("log: hello says an unknown hunter was sent FORGET, and each proof's failur
   const answer = linker.packet(from, proof(idBytes, tag(key)));
   assert.equal(answer.replies[0]![4], KNOWN);
   assert.ok(lines.some((l) => l === `proof ${who}: hunter ${head(idBytes)}, "Alice"`));
+});
+
+for (const [name, make] of [
+  ["memory", () => new MemoryStore()],
+  ["SQLite", () => new SqliteStore(":memory:")],
+] as const)
+  test(`PROOF: lastSeen is written once a day (${name})`, () => {
+    const store = make();
+    const id = id32(0x22);
+    const key = Uint8Array.from({ length: KEY_LEN }, (_, k) => k + 1);
+    store.put(row(id, { key, lastSeen: 3 }));
+    const seen = mock.method(store, "seen");
+    let now = 3 * DAY_MS;
+    const nonce = new Uint8Array(NONCE_LEN).fill(7);
+    const linker = new Linker({ store, now: () => now, random: () => nonce });
+    const from: Sender = { mac: mac(1) };
+    const prove = () => {
+      linker.packet(from, hello(bytesOf(id)));
+      const tag = siphash24(key, concat(nonce, from.mac));
+      assert.equal(linker.packet(from, proof(bytesOf(id), tag)).hunter, id);
+    };
+    prove();
+    assert.equal(seen.mock.callCount(), 0, "linked that day");
+    now += DAY_MS;
+    prove();
+    prove();
+    assert.equal(seen.mock.callCount(), 1, "the next day's first proof only");
+    assert.equal(store.byDiscord(store.get(id)!.discordId)[0]!.lastSeen, 4);
+  });
+
+test("a linker on SQLite: a link unlinked or replaced is gone from its lookups at once", () => {
+  const store = new SqliteStore(":memory:");
+  const linker = new Linker({ store, now: () => 0 });
+  const id = id32(0x22);
+  store.put(row(id, { discordId: "1", discordName: "Alice" }));
+  assert.equal(linker.discordName(id), "Alice");
+  store.put(row(id, { discordId: "2", discordName: "Bob" }));
+  assert.equal(linker.discordName(id), "Bob");
+  assert.equal(linker.accountOf(id), "2");
+  assert.equal(linker.unlink("1", id), false);
+  assert.equal(linker.unlink("2", id), true);
+  assert.equal(linker.discordName(id), undefined);
+  assert.equal(linker.accountOf(id), undefined);
+  // Entered in the game: the hunter it was is gone, the new one found.
+  store.put(row(id, { discordId: "1" }));
+  assert.equal(linker.accountOf(id), "1");
+  const { buttons } = linker.start("1", "Alice", "tok")!;
+  const { hunter } = linker.packet({ mac: mac(1) }, enter(buttons, bytesOf(id)));
+  assert.equal(linker.accountOf(id), undefined);
+  assert.equal(linker.accountOf(hunter!), "1");
+  store.close();
 });

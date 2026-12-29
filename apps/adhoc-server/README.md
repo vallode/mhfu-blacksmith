@@ -291,7 +291,7 @@ can stand in for them. On top:
   games whose players turned on Share Hunt Stats report their hunts as HUNT
   link packets, kept if they hang together (the log says why one isn't) and ranked once a party member's record matches or the server saw the
   hunter in a hall with others during the quest (`src/hunts.ts`). Per-day
-  sums and hall-with-others spans by hunter ID, in `links.db`, kept forever. The bot reads them signed: `POST
+  sums by hunter ID in `links.db` kept forever, and hall-with-others spans kept for 367 days. The bot reads them signed: `POST
 /leaderboard`, `POST /stats` and `POST /stats/public` (`src/boards.ts`).
 - **No relay.** A player 10 s in a group (`NO_RELAY_MS`) without one relay
   socket has PPSSPP's relay off, or a network that blocks port 27313: the two

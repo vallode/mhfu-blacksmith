@@ -13,6 +13,8 @@
  *   Layouts from aemu_postoffice_packets.h.
  */
 
+const DECODER = new TextDecoder();
+
 export const OPCODE_PING = 0;
 export const OPCODE_LOGIN = 1;
 export const OPCODE_CONNECT = 2;
@@ -82,7 +84,7 @@ export function macBytes(key: string): Uint8Array {
 export function fieldText(bytes: Uint8Array, at: number, len: number): string {
   let end = at;
   while (end < at + len && bytes[end] !== 0) end++;
-  return new TextDecoder().decode(bytes.subarray(at, end));
+  return DECODER.decode(bytes.subarray(at, end));
 }
 
 export function concat(parts: Uint8Array[], total?: number): Uint8Array {

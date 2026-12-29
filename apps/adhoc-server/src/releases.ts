@@ -30,6 +30,8 @@ export const RELEASES_EVERY_MS = 10 * 60_000;
 const FETCH_TIMEOUT_MS = 10_000;
 
 const VERSION = /^\d{4}\.\d{2}\.\d{2}(\.\d+)?$/;
+const ENCODER = new TextEncoder();
+const LATIN1 = new TextDecoder("latin1");
 
 /**
  * Orders two date versions: negative when `a` is older. Parts compare as
@@ -83,7 +85,7 @@ export class Releases {
     if (newest === this.latest) return;
     this.latest = newest;
     const { out } = packet(RELEASE, RELEASE_SIZE);
-    out.set(new TextEncoder().encode(newest), HEADER);
+    out.set(ENCODER.encode(newest), HEADER);
     this.reply = out;
   }
 
@@ -104,7 +106,7 @@ export class Releases {
   answer(ask: Uint8Array): Uint8Array | undefined {
     const field = ask.subarray(HEADER, RELEASE_SIZE);
     const end = field.indexOf(0);
-    const theirs = new TextDecoder("latin1").decode(end < 0 ? field : field.subarray(0, end));
+    const theirs = LATIN1.decode(end < 0 ? field : field.subarray(0, end));
     if (!this.latest || !VERSION.test(theirs) || compareVersions(theirs, this.latest) >= 0)
       return undefined;
     return this.reply;

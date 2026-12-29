@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import {
   ABANDONED,
   COUNTERS,
@@ -476,4 +476,19 @@ test("a hunter that's no longer linked gets no answer, and nothing's kept", () =
     stats.hunts(A).map((h) => h.seq),
     [1],
   );
+});
+
+test("a record whose corroboration fails isn't kept, so sent again it's stored and ranks", () => {
+  const { stats, send } = setup();
+  together(stats, A, B);
+  send(record({ hunter: B, hunters: 2 }));
+  const failing = mock.method(stats, "corroborate", () => {
+    throw new Error("database is locked");
+  });
+  assert.throws(() => send(record({ hunters: 2 })), /locked/);
+  assert.deepEqual(stats.hunts(A), []);
+  failing.mock.restore();
+  assert.equal(ack(send(record({ hunters: 2 })))?.status, STORED);
+  assert.equal(stats.hunts(A)[0]!.corroborated, BY_PARTY);
+  assert.equal(stats.hunts(B)[0]!.corroborated, BY_PARTY);
 });

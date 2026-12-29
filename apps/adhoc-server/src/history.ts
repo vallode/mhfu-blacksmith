@@ -14,8 +14,8 @@
  * variable (deploy/adhoc-server.service).
  */
 
-import { appendFileSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { readFile, rename, writeFile } from "node:fs/promises";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFile, readFile, rename, writeFile } from "node:fs/promises";
 import type { Sample } from "./monitor.js";
 
 export const KEEP_MS = 30 * 24 * 3_600_000;
@@ -114,14 +114,7 @@ export function formatLine(sample: Sample): string {
   return JSON.stringify(out) + "\n";
 }
 
-function read(path: string, since: number): Sample[] {
-  let text: string;
-  try {
-    text = readFileSync(path, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-    throw error;
-  }
+function samplesFromText(text: string, since: number): Sample[] {
   const byMinute = new Map<number, Sample>();
   for (const line of text.split("\n")) {
     const sample = line ? parseLine(line) : undefined;
@@ -130,10 +123,38 @@ function read(path: string, since: number): Sample[] {
   return [...byMinute.values()].sort((a, b) => a.at - b.at);
 }
 
+function read(path: string, since: number): Sample[] {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+  return samplesFromText(text, since);
+}
+
+async function readAsync(path: string, since: number): Promise<Sample[]> {
+  let text: string;
+  try {
+    text = await readFile(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+  return samplesFromText(text, since);
+}
+
 function rewrite(path: string, samples: Sample[]): void {
   const temp = `${path}.tmp`;
   writeFileSync(temp, samples.map(formatLine).join(""));
   renameSync(temp, path);
+}
+
+async function rewriteAsync(path: string, samples: Sample[]): Promise<void> {
+  const temp = `${path}.tmp`;
+  await writeFile(temp, samples.map(formatLine).join(""));
+  await rename(temp, path);
 }
 
 /** A line's "at", read without parsing the line: lines are written with it first. */
@@ -143,38 +164,69 @@ function lineAt(line: string): number | undefined {
 }
 
 export function openHistory(options: HistoryOptions): HistoryFile {
+  const keep = options.keepMs ?? KEEP_MS;
+  const now = options.now ?? Date.now;
+  const onError = options.onError ?? (() => {});
+  let samples: Sample[] = [];
+  if (!options.resume) {
+    try {
+      samples = read(options.path, now() - keep);
+      rewrite(options.path, samples);
+    } catch (error) {
+      onError(error);
+    }
+  }
+  return historyFile(options, samples);
+}
+
+/** openHistory without blocking: used when a peer's history is opened on a live frame. */
+export async function openHistoryAsync(options: HistoryOptions): Promise<HistoryFile> {
+  const keep = options.keepMs ?? KEEP_MS;
+  const now = options.now ?? Date.now;
+  const onError = options.onError ?? (() => {});
+  let samples: Sample[] = [];
+  if (!options.resume) {
+    try {
+      samples = await readAsync(options.path, now() - keep);
+      await rewriteAsync(options.path, samples);
+    } catch (error) {
+      onError(error);
+    }
+  }
+  return historyFile(options, samples);
+}
+
+function historyFile(options: HistoryOptions, samples: Sample[]): HistoryFile {
   const now = options.now ?? Date.now;
   const keep = options.keepMs ?? KEEP_MS;
   const trimEvery = options.trimEvery ?? 1440;
   const onError = options.onError ?? (() => {});
   const { path } = options;
-  let samples: Sample[] = [];
-  if (!options.resume) {
-    try {
-      samples = read(path, now() - keep);
-      rewrite(path, samples);
-    } catch (error) {
-      onError(error);
-    }
-  }
 
   let recorded = 0;
   /** Lines recorded while a trim is rewriting the file. */
   let waiting: string[] | undefined;
   let trimming: Promise<void> | undefined;
+  /** Appends run one after another, in the order recorded. */
+  let appends: Promise<void> = Promise.resolve();
 
-  const append = (text: string) => {
-    try {
-      appendFileSync(path, text);
-    } catch (error) {
-      onError(error);
-    }
+  const append = (text: string): Promise<void> => {
+    appends = appends.then(async () => {
+      try {
+        await appendFile(path, text);
+      } catch (error) {
+        onError(error);
+      }
+    });
+    return appends;
   };
 
   const trim = (): Promise<void> => {
     if (trimming) return trimming;
     waiting = [];
     trimming = (async () => {
+      // Lines recorded before the trim starts land before it reads the file.
+      await appends;
       try {
         let text = "";
         try {
@@ -195,8 +247,8 @@ export function openHistory(options: HistoryOptions): HistoryFile {
       } finally {
         const lines = waiting!;
         waiting = undefined;
+        if (lines.length) await append(lines.join(""));
         trimming = undefined;
-        if (lines.length) append(lines.join(""));
       }
     })();
     return trimming;
@@ -207,12 +259,18 @@ export function openHistory(options: HistoryOptions): HistoryFile {
     record(sample) {
       const line = formatLine(sample);
       if (waiting) waiting.push(line);
-      else append(line);
+      else void append(line);
       if (++recorded % trimEvery === 0) void trim();
     },
     trim,
     async close() {
-      await trimming;
+      while (true) {
+        const pendingTrim = trimming;
+        if (pendingTrim) await pendingTrim;
+        const pendingAppends = appends;
+        await pendingAppends;
+        if (!trimming && appends === pendingAppends) return;
+      }
     },
   };
 }

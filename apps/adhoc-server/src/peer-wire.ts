@@ -153,25 +153,29 @@ const DELIVER_HEADER = 13;
 function pack(this: unknown, key: string, value: unknown): unknown {
   // A Buffer has been through its own toJSON by now, so what it was is looked up.
   const was = (this as Record<string, unknown>)[key];
-  return was instanceof Uint8Array ? { $: Buffer.from(was).toString("base64") } : value;
+  return was instanceof Uint8Array
+    ? { $: Buffer.from(was.buffer, was.byteOffset, was.byteLength).toString("base64") }
+    : value;
 }
 
 function unpack(_key: string, value: unknown): unknown {
   if (typeof value !== "object" || value === null || !("$" in value)) return value;
-  return new Uint8Array(Buffer.from((value as { $: string }).$, "base64"));
+  const bytes = Buffer.from((value as { $: string }).$, "base64");
+  // A view of the decoded bytes, as a plain Uint8Array, without copying them again.
+  return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }
 
 export function encodeFrame(frame: PeerFrame): Uint8Array {
   switch (frame.type) {
     case CONTROL: {
       const text = JSON.stringify(frame.message, pack);
-      const out = Buffer.alloc(1 + Buffer.byteLength(text));
+      const out = Buffer.allocUnsafe(1 + Buffer.byteLength(text));
       out[0] = CONTROL;
       out.write(text, 1);
       return out;
     }
     case PTP: {
-      const out = Buffer.alloc(PTP_HEADER + frame.data.length);
+      const out = Buffer.allocUnsafe(PTP_HEADER + frame.data.length);
       out[0] = PTP;
       out[1] = frame.ours ? 1 : 0;
       out.writeUInt32LE(frame.stream, 2);
@@ -179,7 +183,7 @@ export function encodeFrame(frame: PeerFrame): Uint8Array {
       return out;
     }
     case DATAGRAM: {
-      const out = Buffer.alloc(DATAGRAM_HEADER + frame.payload.length);
+      const out = Buffer.allocUnsafe(DATAGRAM_HEADER + frame.payload.length);
       out[0] = DATAGRAM;
       out.writeUInt32LE(frame.from, 1);
       out.writeUIntBE(frame.dmac, 5, 6);
@@ -188,9 +192,10 @@ export function encodeFrame(frame: PeerFrame): Uint8Array {
       return out;
     }
     case DELIVER: {
-      const out = Buffer.alloc(DELIVER_HEADER + frame.payload.length);
+      const out = Buffer.allocUnsafe(DELIVER_HEADER + frame.payload.length);
       out[0] = DELIVER;
       out.writeUInt32LE(frame.to, 1);
+      out.fill(0, 5, 11);
       out.set(frame.mac, 5);
       out.writeUInt16LE(frame.port, 11);
       out.set(frame.payload, DELIVER_HEADER);

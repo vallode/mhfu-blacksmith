@@ -52,18 +52,18 @@ export function writeEdits(image: PatchableImage, game: GameData, edits: Edits):
     );
   };
 
-  let quests = 0;
+  const writtenQuests: number[] = [];
   for (const [index, { quest, payload }] of edits.quests) {
     if (payload.equals(quest.file.disc)) continue;
     writeFile(index, quest.file.seal(payload));
-    quests++;
+    writtenQuests.push(index);
   }
 
-  let files = 0;
+  const writtenFiles: number[] = [];
   for (const [index, data] of edits.files) {
     if (data.equals(game.dataBin.read(index))) continue;
     writeFile(index, data);
-    files++;
+    writtenFiles.push(index);
   }
 
   // The rest of DATA.BIN, taken off its cipher as the image is read: after
@@ -77,6 +77,7 @@ export function writeEdits(image: PatchableImage, game: GameData, edits: Edits):
       start,
       end: start + dataBinEntry.size,
       transform: (bytes, offset) => cipher.decrypt(bytes, offset - start),
+      transformInPlace: (bytes, offset) => cipher.decryptInPlace(bytes, offset - start),
       id: "DATA.BIN cipher taken off",
       // Over a Whetstone disc stored plain, read as its original: its own bytes.
       cancels: RESTORED_CIPHER,
@@ -97,10 +98,10 @@ export function writeEdits(image: PatchableImage, game: GameData, edits: Edits):
   // After the disc files: writing one rewrites its whole directory.
   const { repointed, skipped } = image.repointEmptyFilesOutside();
 
-  verify(image, game, edits, repointed, decrypted);
+  verify(image, game, edits, { writtenQuests, writtenFiles, repointed, decrypted });
   return {
-    quests,
-    files,
+    quests: writtenQuests.length,
+    files: writtenFiles.length,
     discFiles: edits.discFiles.size,
     eboot,
     repointed,
@@ -109,13 +110,20 @@ export function writeEdits(image: PatchableImage, game: GameData, edits: Edits):
   };
 }
 
-/** Re-reads the output image from scratch and compares every edited file. */
+/** What `writeEdits` wrote, for `verify`: DATA.BIN files by index. */
+interface Written {
+  writtenQuests: readonly number[];
+  writtenFiles: readonly number[];
+  repointed: readonly string[];
+  decrypted: boolean;
+}
+
+/** Re-reads the output image from scratch and compares every file written. */
 function verify(
   image: PatchableImage,
   game: GameData,
   edits: Edits,
-  repointed: readonly string[],
-  decrypted: boolean,
+  { writtenQuests, writtenFiles, repointed, decrypted }: Written,
 ): void {
   const entry = image.stat(DATA_BIN_PATH);
   const base = entry.lba * 2048;
@@ -127,12 +135,13 @@ function verify(
   if (decrypted && (written.encrypted || written.fileCount !== game.dataBin.fileCount)) {
     throw new Error("Read-back check failed for DATA.BIN's table of contents, stored plain");
   }
-  for (const [index, { quest, payload }] of edits.quests) {
+  for (const index of writtenQuests) {
+    const { quest, payload } = edits.quests.get(index)!;
     const reread = openQuestFile(written.read(index), game.region).payload;
     if (!reread.equals(payload)) throw new Error(`Read-back check failed for ${quest.path}`);
   }
-  for (const [index, data] of edits.files) {
-    if (!written.read(index).equals(data)) {
+  for (const index of writtenFiles) {
+    if (!written.read(index).equals(edits.files.get(index)!)) {
       throw new Error(`Read-back check failed for DATA.BIN file ${index}`);
     }
   }

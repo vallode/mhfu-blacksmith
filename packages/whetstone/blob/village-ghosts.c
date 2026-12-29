@@ -488,7 +488,7 @@ static u32 queue_free(void) { return *(u32 *)(*rf_ghost_queue + LOBBY_QUEUE_TYPE
 
 static void spawn(u8 *table, u32 p, u8 sex) {
   u8 *q = *rf_ghost_queue;
-  const u8 *own = record(table, *(u32 *)(table + SAVE_HUNTER));
+  const u8 *own = record(table, table[SAVE_HUNTER]);
   for (u32 k = LOBBY_RECORD_FROM; k < RECORD_TO; k += 4) {
     *(u32 *)(q + LOBBY_QUEUE_RECORD + k - LOBBY_RECORD_FROM) = *(const u32 *)(own + k);
   }
@@ -536,7 +536,7 @@ static u32 gesture_turn; /* RF_GESTURE_TURN or 0: the last gesture's */
 /* The local hunter's state, into rf_ghost_self. */
 static void publish(u8 *table, u32 village) {
   struct rf_ghost_self *self = &rf_ghost_box.self;
-  u32 own = *(u32 *)(table + SAVE_HUNTER);
+  u32 own = table[SAVE_HUNTER];
   u8 *h = village ? unit(own) : 0;
   if (h && !lobby_place(*(const u16 *)(h + UNIT_AREA) & 0xff)) h = 0; /* a quest's: not shared */
   self->in_village = h != 0;
@@ -774,7 +774,7 @@ static void tell(void) {
   struct identity now;
   now.magic = IDENTITY_MAGIC;
   own_name(now.name);
-  const u8 *own = record((u8 *)table, *(const u32 *)(table + SAVE_HUNTER));
+  const u8 *own = record((u8 *)table, table[SAVE_HUNTER]);
   for (u32 k = 0; k < GEAR_BYTES; k++) now.gear[k] = own[WEAPON + k];
   if (rf_wardrobe_dress) rf_wardrobe_dress(now.gear, own[SEX]); /* in the look worn, if Wardrobe has one */
   const u32 *a = (const u32 *)&now, *b = (const u32 *)&told;
@@ -2291,7 +2291,7 @@ static void pad(u8 *ctrl) {
 
 static void town(u8 *table) {
   frozen = rf_photo_holds();
-  keep_drawn(frozen && crowd ? unit(*(u32 *)(table + SAVE_HUNTER)) : 0);
+  keep_drawn(frozen && crowd ? unit(table[SAVE_HUNTER]) : 0);
   u32 village = in_village(table);
   publish(table, village);
   /*
@@ -2324,7 +2324,7 @@ static void town(u8 *table) {
     return;
   }
   was_village = 1;
-  u8 *own = unit(*(u32 *)(table + SAVE_HUNTER));
+  u8 *own = unit(table[SAVE_HUNTER]);
   if (own && !lobby_place(*(const u16 *)(own + UNIT_AREA) & 0xff)) own = 0;
   if (!own) {
     /* Between places the game has taken every unit and record away, and queued despawns have nothing to act on. */
@@ -2351,7 +2351,7 @@ static void town(u8 *table) {
       news[k].quiet++;
     }
   }
-  own_slot = *(u32 *)(table + SAVE_HUNTER);
+  own_slot = table[SAVE_HUNTER];
   crowd_frame(table, own, rf_town_ready());
   gear_live = crowd && rf_ghost_box.net == NET_ON;
 }

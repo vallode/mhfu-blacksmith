@@ -359,11 +359,20 @@ function packedHunts(kept: number) {
   for (let k = 0; k < kept; k++)
     stats.addHunt(record({ hunter: A, seq: k + 1, time: 60 }), now - k * 60_000, now);
   const queries: string[] = [];
-  const prepare = stats.db.prepare.bind(stats.db);
-  stats.db.prepare = (sql: string) => {
-    queries.push(sql);
-    return prepare(sql);
-  };
+  const sqlMap = (stats as unknown as { sql: Record<string, unknown> }).sql;
+  for (const stmt of Object.values(sqlMap)) {
+    if (!stmt || typeof (stmt as { sourceSQL?: unknown }).sourceSQL !== "string") continue;
+    const s = stmt as Record<"get" | "all" | "run" | "iterate", (...args: unknown[]) => unknown> & {
+      sourceSQL: string;
+    };
+    for (const method of ["get", "all", "run", "iterate"] as const) {
+      const orig = s[method].bind(s);
+      s[method] = (...args: unknown[]) => {
+        queries.push(s.sourceSQL);
+        return orig(...args);
+      };
+    }
+  }
   const lines: string[] = [];
   const log = new HuntLog({ stats, now: () => now, log: (line) => lines.push(line) });
   const send = (r: HuntRecord) => {

@@ -39,6 +39,7 @@
  */
 
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
 import type { Account, PresenceStore } from "./live.js";
 import type { MarkStore } from "./marks.js";
 import { siphash24 } from "./siphash.js";
@@ -142,9 +143,22 @@ export interface LinkStore {
   /**
    * Runs `work`, whose changes are all kept or, if it throws, none. A store
    * without it (memory) just has `work` run. Not to be nested, nor `work` to
-   * write to the file through another connection (stats.ts's).
+   * start one of stats.ts's, which is on the same file.
    */
   transaction?<T>(work: () => T): T;
+  /** Calls `changed` with each account whose hunters change from here on (put, delete). */
+  watch?(changed: (discordId: string) => void): void;
+  /** The file it's kept in: with stats.ts's in the same one, boards.ts joins the two. */
+  readonly db?: DatabaseSync;
+}
+
+/** Entries a cache of hunters or accounts holds at most. */
+export const REMEMBERED = 4096;
+
+/** Keeps a value in a cache, in place of its oldest entry when it's full. */
+export function remember<K, V>(cache: Map<K, V>, key: K, value: V): void {
+  if (cache.size >= REMEMBERED && !cache.has(key)) cache.delete(cache.keys().next().value!);
+  cache.set(key, value);
 }
 
 export class MemoryStore implements LinkStore, PresenceStore, MarkStore {
@@ -154,14 +168,28 @@ export class MemoryStore implements LinkStore, PresenceStore, MarkStore {
   readonly choices = new Map<string, number>();
   /** Accounts that turned live roles off (live.ts); on is the default. */
   readonly hidden = new Set<string>();
+  private readonly watchers = new Set<(discordId: string) => void>();
+  watch(changed: (discordId: string) => void) {
+    this.watchers.add(changed);
+  }
+  private changed(discordId: string) {
+    for (const watcher of this.watchers) watcher(discordId);
+  }
   get(id: string) {
     return this.rows.get(id);
   }
   put(row: HunterRow) {
+    const was = this.rows.get(row.id)?.discordId;
     this.rows.set(row.id, row);
+    if (was !== undefined && was !== row.discordId) this.changed(was);
+    this.changed(row.discordId);
   }
   delete(id: string) {
-    return this.rows.delete(id);
+    const was = this.rows.get(id);
+    if (!was) return false;
+    this.rows.delete(id);
+    this.changed(was.discordId);
+    return true;
   }
   byDiscord(discordId: string) {
     return [...this.rows.values()].filter((r) => r.discordId === discordId);
@@ -191,12 +219,14 @@ export class MemoryStore implements LinkStore, PresenceStore, MarkStore {
   }
   give(discordId: string, mark: number) {
     this.given.set(discordId, new Set(this.given.get(discordId)).add(mark));
+    this.changed(discordId);
   }
   chosen(discordId: string) {
     return this.choices.get(discordId);
   }
   choose(discordId: string, mark: number) {
     this.choices.set(discordId, mark);
+    this.changed(discordId);
   }
 }
 
@@ -532,7 +562,9 @@ export class Linker {
     const want = siphash24(row.key, message);
     const got = payload.subarray(HEADER + ID_LEN, HEADER + ID_LEN + TAG_LEN);
     if (!sameSecret(want, got)) return failed("wrong key (a shared MAC?)");
-    this.store.seen(id, Math.floor(this.now() / DAY_MS));
+    // A day is all that's kept: a write for its first proof only.
+    const today = Math.floor(this.now() / DAY_MS);
+    if (row.lastSeen !== today) this.store.seen(id, today);
     this.options.log?.(`proof ${who}: hunter ${id.slice(0, 8)}, ${quoted(row.discordName)}`);
     const { out } = packet(KNOWN, HEADER + DISCORD_NAME_LEN);
     ascii(out, HEADER, row.discordName);

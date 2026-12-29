@@ -371,8 +371,15 @@ export function iconsHash(image: SheetImage, sheet: Sheet): string {
   const hash = createHash("sha1");
   for (const icon of sheet.icons) {
     const [x, y, w, h] = at(sheet, icon);
-    for (const row of image.copy(x, y, w, h))
-      for (const index of row) hash.update(Uint8Array.from(image.palette[index]!));
+    const rgba = new Uint8Array(w * h * 4);
+    let to = 0;
+    for (const row of image.copy(x, y, w, h)) {
+      for (const index of row) {
+        rgba.set(image.palette[index]!, to);
+        to += 4;
+      }
+    }
+    hash.update(rgba);
   }
   return hash.digest("hex");
 }

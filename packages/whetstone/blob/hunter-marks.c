@@ -77,6 +77,9 @@ enum { HELLO = 1, CHALLENGE, PROOF, KNOWN, FORGET };
 #define MARKS_ASK 11
 #define MARKS_ANSWER 12
 #define MARKS_MAX 16
+#define HELLO_BODY (ID_LEN + NAME_WORDS * 2)
+#define PROOF_BODY (ID_LEN + TAG_LEN)
+#define MARKS_ASK_BODY (4 + MARKS_MAX * 6)
 #define ENTRY 8
 #define ASK_EVERY 90  /* frames (30 a second) between asks: 3 s */
 /* ... and in the village, after a new tag: well past the server's 1 s between answers, so jitter doesn't drop it. */
@@ -137,7 +140,11 @@ static u32 linked(void) {
 /* A link packet to the beacon (link.c's layout): its header, then `body`. */
 static void to_beacon(u32 type, const u8 *body, u32 size) {
   static const u8 beacon[6] = RF_BEACON_BSSID;
-  static u32 out[(RF_LINK_HEADER + ID_LEN + NAME_WORDS * 2) / 4]; /* static: the pad hook's stack is the game's */
+  static u32 out[(RF_LINK_HEADER + MARKS_ASK_BODY + 3) / 4]; /* static: the pad hook's stack is the game's */
+  _Static_assert(sizeof out >= RF_LINK_HEADER + HELLO_BODY, "HELLO fits in out");
+  _Static_assert(sizeof out >= RF_LINK_HEADER + PROOF_BODY, "PROOF fits in out");
+  _Static_assert(sizeof out >= RF_LINK_HEADER + MARKS_ASK_BODY, "MARKS_ASK fits in out");
+  if (size > sizeof out - RF_LINK_HEADER) return;
   u8 *p = (u8 *)out;
   out[0] = RF_LINK_MAGIC;
   out[1] = type;
@@ -147,14 +154,14 @@ static void to_beacon(u32 type, const u8 *body, u32 size) {
 
 /* HELLO: the hunter's ID, and no save name (the server only reads it on linking). */
 static void hello(void) {
-  u8 body[ID_LEN + NAME_WORDS * 2]; /* not `= {0}`: clang zeroes that with memset, which the blob hasn't */
+  u8 body[HELLO_BODY]; /* not `= {0}`: clang zeroes that with memset, which the blob hasn't */
   for (u32 k = 0; k < sizeof body; k++) body[k] = k < ID_LEN ? rf_save_data()->discord_id[k] : 0;
   to_beacon(HELLO, body, sizeof body);
 }
 
 /* PROOF: the ID, and SipHash-2-4(key, nonce ‖ this MAC). */
 static void prove(const u8 *nonce) {
-  u8 message[NONCE_LEN + 6], body[ID_LEN + TAG_LEN];
+  u8 message[NONCE_LEN + 6], body[PROOF_BODY];
   for (u32 k = 0; k < NONCE_LEN; k++) message[k] = nonce[k];
   for (u32 k = 0; k < 6; k++) message[NONCE_LEN + k] = rf_net_own_mac[k];
   for (u32 k = 0; k < ID_LEN; k++) body[k] = rf_save_data()->discord_id[k];
@@ -164,7 +171,7 @@ static void prove(const u8 *nonce) {
 
 /* The village's ask: the MACs of the tags drawn in the last ASK_EVERY frames, the others forgotten. */
 static void ask_village(void) {
-  u8 body[4 + MARKS_MAX * 6];
+  u8 body[MARKS_ASK_BODY];
   u32 n = 0;
   for (u32 k = 0; k < nwanted; k++) {
     if (frames - wanted[k].seen > ASK_EVERY) continue;

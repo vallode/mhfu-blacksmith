@@ -49,6 +49,11 @@ export class BlockCache {
     return out;
   }
 
+  /** Drops the kept blocks, so they can be collected before another pass over the file. */
+  clear(): void {
+    this.blocks.clear();
+  }
+
   private block(index: number): Uint8Array {
     let block = this.blocks.get(index);
     if (block) {

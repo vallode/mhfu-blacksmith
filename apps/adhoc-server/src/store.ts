@@ -5,7 +5,7 @@
  */
 
 import { DatabaseSync } from "node:sqlite";
-import type { HunterRow, LinkStore } from "./link.js";
+import { type HunterRow, type LinkStore, remember } from "./link.js";
 import type { Account, PresenceStore } from "./live.js";
 import type { MarkStore } from "./marks.js";
 
@@ -29,14 +29,50 @@ const toRow = (r: Stored): HunterRow => ({
   lastSeen: r.last_seen,
 });
 
+/** Every statement the store runs, prepared once. */
+const statements = (db: DatabaseSync) => ({
+  get: db.prepare("SELECT * FROM hunters WHERE id = ?"),
+  put: db.prepare(
+    `INSERT OR REPLACE INTO hunters (id, key, discord_id, save_name, discord_name, linked_at, last_seen)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ),
+  delete: db.prepare("DELETE FROM hunters WHERE id = ?"),
+  byDiscord: db.prepare("SELECT * FROM hunters WHERE discord_id = ? ORDER BY linked_at"),
+  seen: db.prepare("UPDATE hunters SET last_seen = ? WHERE id = ?"),
+  accounts: db.prepare(
+    "SELECT discord_id, MIN(linked_at) AS since FROM hunters GROUP BY discord_id ORDER BY since",
+  ),
+  presence: db.prepare("SELECT 1 FROM presence_off WHERE discord_id = ?"),
+  presenceOn: db.prepare("DELETE FROM presence_off WHERE discord_id = ?"),
+  presenceOff: db.prepare("INSERT OR IGNORE INTO presence_off (discord_id, off_at) VALUES (?, ?)"),
+  marks: db.prepare("SELECT mark FROM marks WHERE discord_id = ? ORDER BY mark"),
+  give: db.prepare("INSERT OR IGNORE INTO marks (discord_id, mark, given_at) VALUES (?, ?, ?)"),
+  chosen: db.prepare("SELECT mark FROM mark_choice WHERE discord_id = ?"),
+  choose: db.prepare(
+    "INSERT OR REPLACE INTO mark_choice (discord_id, mark, chosen_at) VALUES (?, ?, ?)",
+  ),
+});
+
 export class SqliteStore implements LinkStore, PresenceStore, MarkStore {
-  private readonly db: DatabaseSync;
+  /** The open file, which stats.ts's StatsStore can share. */
+  readonly db: DatabaseSync;
+  private readonly sql: ReturnType<typeof statements>;
+  /**
+   * Hunters looked up, by ID: every packet of a linked hunter asks for its
+   * row. Kept here, not in the linker, so no write can go around it. An ID
+   * with no row isn't kept: a game can send any.
+   */
+  private readonly rows = new Map<string, HunterRow>();
+  private readonly watchers = new Set<(discordId: string) => void>();
+  /** Accounts changed in the open transaction, to say so again if it's undone. */
+  private touched: Set<string> | undefined;
 
   /** `path` ":memory:" for a store that lasts as long as the process. */
   constructor(path: string) {
     this.db = new DatabaseSync(path);
     this.db.exec(`
       PRAGMA journal_mode = WAL;
+      PRAGMA synchronous = NORMAL;
       PRAGMA busy_timeout = 1000;
       CREATE TABLE IF NOT EXISTS hunters (
         id TEXT PRIMARY KEY,
@@ -70,40 +106,61 @@ export class SqliteStore implements LinkStore, PresenceStore, MarkStore {
         chosen_at INTEGER NOT NULL
       );
     `);
+    this.sql = statements(this.db);
+  }
+
+  watch(changed: (discordId: string) => void): void {
+    this.watchers.add(changed);
+  }
+
+  private changed(discordId: string): void {
+    this.touched?.add(discordId);
+    for (const watcher of this.watchers) watcher(discordId);
   }
 
   get(id: string): HunterRow | undefined {
-    const r = this.db.prepare("SELECT * FROM hunters WHERE id = ?").get(id) as Stored | undefined;
-    return r && toRow(r);
+    const kept = this.rows.get(id);
+    if (kept) return kept;
+    const r = this.sql.get.get(id) as Stored | undefined;
+    if (!r) return undefined;
+    const row = toRow(r);
+    remember(this.rows, id, row);
+    return row;
   }
 
   put(row: HunterRow): void {
-    this.db
-      .prepare(
-        `INSERT OR REPLACE INTO hunters (id, key, discord_id, save_name, discord_name, linked_at, last_seen)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        row.id,
-        row.key,
-        row.discordId,
-        row.saveName,
-        row.discordName,
-        row.linkedAt,
-        row.lastSeen,
-      );
+    const was = this.get(row.id)?.discordId;
+    this.sql.put.run(
+      row.id,
+      row.key,
+      row.discordId,
+      row.saveName,
+      row.discordName,
+      row.linkedAt,
+      row.lastSeen,
+    );
+    this.rows.delete(row.id);
+    if (was !== undefined && was !== row.discordId) this.changed(was);
+    this.changed(row.discordId);
   }
 
   delete(id: string): boolean {
-    return Number(this.db.prepare("DELETE FROM hunters WHERE id = ?").run(id).changes) > 0;
+    const was = this.get(id);
+    if (!was) return false;
+    this.sql.delete.run(id);
+    this.rows.delete(id);
+    this.changed(was.discordId);
+    return true;
   }
 
   /**
    * IMMEDIATE takes the write lock at the start, so it waits its turn (busy_timeout) rather
-   * than fail halfway: stats.ts, and the other process in a handover, write to this file too.
+   * than fail halfway: the other process in a handover writes to this file too. Undone, what
+   * `work` had read or changed is forgotten here and by the watchers: it may never have been.
    */
   transaction<T>(work: () => T): T {
     this.db.exec("BEGIN IMMEDIATE");
+    const touched = (this.touched = new Set<string>());
     try {
       const result = work();
       this.db.exec("COMMIT");
@@ -114,72 +171,62 @@ export class SqliteStore implements LinkStore, PresenceStore, MarkStore {
       } catch {
         // SQLite had rolled back by itself (a full disk): `error` says why.
       }
+      this.rows.clear();
+      this.touched = undefined;
+      for (const discordId of touched) this.changed(discordId);
       throw error;
+    } finally {
+      this.touched = undefined;
     }
   }
 
   forgetAccount(discordId: string): void {
-    this.db.prepare("DELETE FROM presence_off WHERE discord_id = ?").run(discordId);
+    this.sql.presenceOn.run(discordId);
   }
 
   byDiscord(discordId: string): HunterRow[] {
-    const rows = this.db
-      .prepare("SELECT * FROM hunters WHERE discord_id = ? ORDER BY linked_at")
-      .all(discordId) as unknown as Stored[];
-    return rows.map(toRow);
+    return (this.sql.byDiscord.all(discordId) as unknown as Stored[]).map(toRow);
   }
 
   seen(id: string, day: number): void {
-    this.db.prepare("UPDATE hunters SET last_seen = ? WHERE id = ?").run(day, id);
+    this.sql.seen.run(day, id);
+    const kept = this.rows.get(id);
+    if (kept) kept.lastSeen = day;
   }
 
   accounts(): Account[] {
-    const rows = this.db
-      .prepare(
-        "SELECT discord_id, MIN(linked_at) AS since FROM hunters GROUP BY discord_id ORDER BY since",
-      )
-      .all() as unknown as { discord_id: string; since: number }[];
+    const rows = this.sql.accounts.all() as unknown as { discord_id: string; since: number }[];
     return rows.map((r) => ({ discordId: r.discord_id, since: r.since }));
   }
 
   presence(discordId: string): boolean {
-    return !this.db.prepare("SELECT 1 FROM presence_off WHERE discord_id = ?").get(discordId);
+    return !this.sql.presence.get(discordId);
   }
 
   setPresence(discordId: string, on: boolean): void {
-    if (on) this.db.prepare("DELETE FROM presence_off WHERE discord_id = ?").run(discordId);
-    else
-      this.db
-        .prepare("INSERT OR IGNORE INTO presence_off (discord_id, off_at) VALUES (?, ?)")
-        .run(discordId, Date.now());
+    if (on) this.sql.presenceOn.run(discordId);
+    else this.sql.presenceOff.run(discordId, Date.now());
   }
 
   marks(discordId: string): number[] {
-    const rows = this.db
-      .prepare("SELECT mark FROM marks WHERE discord_id = ? ORDER BY mark")
-      .all(discordId) as unknown as { mark: number }[];
-    return rows.map((r) => r.mark);
+    return (this.sql.marks.all(discordId) as unknown as { mark: number }[]).map((r) => r.mark);
   }
 
   give(discordId: string, mark: number, at: number): void {
-    this.db
-      .prepare("INSERT OR IGNORE INTO marks (discord_id, mark, given_at) VALUES (?, ?, ?)")
-      .run(discordId, mark, at);
+    this.sql.give.run(discordId, mark, at);
+    this.changed(discordId);
   }
 
   chosen(discordId: string): number | undefined {
-    const r = this.db
-      .prepare("SELECT mark FROM mark_choice WHERE discord_id = ?")
-      .get(discordId) as { mark: number } | undefined;
-    return r?.mark;
+    return (this.sql.chosen.get(discordId) as { mark: number } | undefined)?.mark;
   }
 
   choose(discordId: string, mark: number, at: number): void {
-    this.db
-      .prepare("INSERT OR REPLACE INTO mark_choice (discord_id, mark, chosen_at) VALUES (?, ?, ?)")
-      .run(discordId, mark, at);
+    this.sql.choose.run(discordId, mark, at);
+    this.changed(discordId);
   }
 
+  /** Closes the file, for a StatsStore sharing it too. */
   close(): void {
     this.db.close();
   }

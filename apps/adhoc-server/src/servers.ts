@@ -11,7 +11,7 @@
 
 import { readdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { type HistoryFile, openHistory, parseSample } from "./history.js";
+import { type HistoryFile, openHistory, openHistoryAsync, parseSample } from "./history.js";
 import type { ClientStats } from "./hub.js";
 import { type Sample, Samples, type SamplesState } from "./monitor.js";
 import type { PeerStats } from "./peers.js";
@@ -110,6 +110,10 @@ export interface LinkView {
 interface Other {
   samples: Samples;
   history?: HistoryFile;
+  /** The history file being opened asynchronously, if any. */
+  opening?: Promise<void>;
+  /** Samples taken while that opening is under way, replayed once its history is seeded. */
+  buffered?: Sample[];
   /** When its last figures came (this server's clock), and what they were. */
   at: number;
   figures?: Figures;
@@ -192,13 +196,53 @@ export class Servers {
     return other;
   }
 
+  /**
+   * The other server for a live frame: its history file, if it has one and
+   * this is the first frame from it, opens without blocking. Samples taken
+   * meanwhile go into a live Samples, then the loaded minutes and those
+   * samples are folded together into the file as soon as it is ready.
+   */
+  private otherAsync(id: number): Other {
+    const existing = this.others.get(id);
+    if (existing) return existing;
+    const { historyFile, onError } = this.options;
+    if (!historyFile) return this.other(id);
+    let history: HistoryFile | undefined;
+    const samples = new Samples({
+      seed: [],
+      onMinute: (minute) => history?.record(minute),
+    });
+    const other: Other = { samples, at: 0, buffered: [] };
+    this.others.set(id, other);
+    const opening = openHistoryAsync({ path: fileOf(historyFile, id), onError })
+      .then((opened) => {
+        history = opened;
+        other.history = opened;
+        const combined = new Samples({
+          seed: opened.samples,
+          onMinute: (minute) => opened.record(minute),
+        });
+        for (const sample of other.buffered ?? []) combined.add(sample);
+        other.buffered = undefined;
+        other.samples = combined;
+      })
+      .catch((error) => {
+        onError?.(error);
+      })
+      .finally(() => {
+        if (other.opening === opening) other.opening = undefined;
+      });
+    other.opening = opening;
+    return other;
+  }
+
   /** Figures from a server. What isn't any is let go: it may be of a release that does them otherwise. */
   take(id: number, data: unknown): void {
     if (this.over || typeof data !== "object" || data === null) return;
     const given = data as Partial<Figures>;
     const sample = parseSample(given.sample, true);
     if (!sample) return;
-    const other = this.other(id);
+    const other = this.otherAsync(id);
     const { release, startedAt, links, players } = given;
     other.at = this.now();
     other.figures = {
@@ -217,6 +261,7 @@ export class Servers {
       else seen.delete(day);
     }
     if (!other.samples.add(sample)) return;
+    other.buffered?.push(sample);
     for (const fn of this.listeners) fn(id, sample);
   }
 
@@ -335,11 +380,18 @@ export class Servers {
   /** Before `handOver`: what's being written is. */
   async close(): Promise<void> {
     this.over = true;
-    await Promise.all([...this.others.values()].map((o) => o.history?.close()));
+    await Promise.all(
+      [...this.others.values()].map(async (o) => {
+        await o.opening;
+        await o.history?.close();
+      }),
+    );
   }
 
   /** On shutdown: the minutes under way are saved too. */
   async stop(): Promise<void> {
+    const openings = [...this.others.values()].flatMap((o) => (o.opening ? [o.opening] : []));
+    if (openings.length) await Promise.all(openings);
     for (const { samples } of this.others.values()) samples.flush();
     await this.close();
   }
