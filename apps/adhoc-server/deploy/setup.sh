@@ -20,6 +20,17 @@
 set -eu
 
 KEY="${1:-}"
+# A key is one authorized_keys line: reject embedded newlines so it can't
+# inject extra lines or options into authorized_keys.
+nl='
+'
+cr="$(printf '\r')"
+case "$KEY" in
+*"$nl"* | *"$cr"*)
+  echo "the deploy key must be a single line (no newlines or carriage returns)" >&2
+  exit 2
+  ;;
+esac
 case "$KEY" in
 ssh-ed25519\ * | ssh-rsa\ * | ecdsa-*) ;;
 *)

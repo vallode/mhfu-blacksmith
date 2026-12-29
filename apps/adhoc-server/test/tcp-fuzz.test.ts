@@ -19,7 +19,7 @@ function rng(seed: number) {
   return {
     next,
     int: (n: number) => Math.floor(next() * n),
-    pick: <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)],
+    pick: <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)]!,
     bytes: (n: number) => Buffer.from(Array.from({ length: n }, () => Math.floor(next() * 256))),
   };
 }
@@ -112,10 +112,10 @@ async function healthy(server: Server, base: number) {
   }
   await sleep(50);
   // Datagrams are unreliable: the receiver's socket may not be registered yet, so send until it is.
-  const got = read(pos[1], 14 + 2);
-  const datagram = pdp(mac(ids[1]), 20100, Buffer.from([7, 8]));
-  const resend = setInterval(() => pos[0].write(datagram), 20);
-  pos[0].write(datagram);
+  const got = read(pos[1]!, 14 + 2);
+  const datagram = pdp(mac(ids[1]!), 20100, Buffer.from([7, 8]));
+  const resend = setInterval(() => pos[0]!.write(datagram), 20);
+  pos[0]!.write(datagram);
   const data = await got.finally(() => clearInterval(resend));
   assert.deepEqual([...data.subarray(14)], [7, 8]);
   for (const s of [...ctls, ...pos]) s.destroy();
@@ -142,7 +142,10 @@ async function misbehave(port: number, kind: "ctl" | "po", r: Rng, n: number): P
           break;
         case 1:
           chunk = Buffer.from(r.pick(valid));
-          if (chunk.length) chunk[r.int(chunk.length)] ^= 1 << r.int(8);
+          if (chunk.length) {
+            const at = r.int(chunk.length);
+            chunk[at] = chunk[at]! ^ (1 << r.int(8));
+          }
           break;
         case 2:
           chunk = Buffer.from(r.pick(valid)).subarray(0, r.int(30)); // a piece

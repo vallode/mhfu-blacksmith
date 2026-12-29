@@ -49,11 +49,12 @@ can stand in for them. On top:
 - **The hub.** Everyone in the village group `POKKE` is told of one more
   peer, which no player is: MAC `02:57:48:53:54:00`, nickname `Whetstone`,
   IP 10.255.255.254 (no login is given it). It is told of it first on joining
-  and never told it left. A datagram sent to the hub, on any port, goes to
+  and never told it left. A `GHS2` or `GHI2` ghost packet sent to the hub, on any port, goes to
   everyone else in the group with that port open, as a broadcast to
   `ff:ff:ff:ff:ff:ff` does; so a newer disc uploads each packet once, where
   PPSSPP sends a broadcast as a copy per peer. A released disc's broadcast
-  sends the hub a copy too, which is dropped (the others got theirs). The
+  sends the hub a copy too, which is dropped (the others got theirs), as is
+  anything else sent to it. The
   hub is not a user in `/stats` or `/status`, can't be logged in as, and a
   PTP connect to it fails at once.
 - **Quiet joins.** PPSSPP's chat says "<name> Joined" for every peer it's told
@@ -172,7 +173,7 @@ can stand in for them. On top:
   (`{discordId, discordName, token}` → `{buttons, expiresAt}`), `POST
 /unlink` and `POST /hunters`, each signed with `LINK_SECRET`
   (`X-Link-Signature: t=<seconds>,v1=<HMAC-SHA256 of "t\nMETHOD\npath\nbody">`,
-  60 s of skew; `src/api.ts`). With `DISCORD_APPLICATION_ID`, a link edits
+  60 s of skew, and each `/link` signature answered once; `src/api.ts`). With `DISCORD_APPLICATION_ID`, a link edits
   the bot's reply in Discord through the interaction's token.
 - **Live roles API** (`src/live.ts`), signed the same way, for the bot's
   roles: `POST /linked` (every account with a linked hunter and when it
@@ -534,8 +535,40 @@ accepted, and a socket that stops reading is dropped past 1 MB of output.
 A control connection has 15 s to log in. Of its scans, 5 a second are answered at
 once (`SCANS_PER_SECOND`), and any more by a single answer within a second, as a
 scan is one byte in and every group and hall out. A player's link packets are
-answered 5 a second (`LINKS_PER_SECOND`), their hunts 60 (`HUNTS_PER_SECOND`), and
+answered 5 a second (`LINKS_PER_SECOND`), their hunts 20 (`HUNTS_PER_SECOND`), and
 any more let go unread and unlogged.
+
+A control connection may join 10 groups at once and then one a second (`JOINS`), and an address
+256, then 20 a second (`JOINS_PER_ADDRESS`), with at most 16 players per address in one group
+(`MAX_GROUP_PER_ADDRESS`); an address may log in 256 times, then 10 a second
+(`LOGINS_PER_ADDRESS`). Past those the connection is dropped. A player's datagrams are let go
+past 6,000 a second (burst 12,000, `PDP_PACKETS`) or 512 KB a second (burst 512 KB, `PDP_BYTES`),
+a broadcast charging the sender for at most 8 copies (`MAX_BROADCAST_CHARGE`) while the sender's
+address pays for every delivered copy up to 20 times those limits (`PDP_ADDRESS_SHARE`); `/stats`
+counts them as `totals.pdpLimited`. The log takes 20 lines at once and then 6 a minute of a
+player's logins, joins, logouts and failed PTP connections (`LOG_LINES`), 20 times that of all the
+players at one address (`LOG_ADDRESS_SHARE`), and of connections with no player of their own as
+much as one player's per address (`LOG_ADDRESS_LINES`), with 2 a second for all of them together
+(`LOG_STRANGER_LINES`); the next line says how many were left out. The status port takes 8
+connections at once from an address (`STATUS_PER_IP`) and 64 in all.
+
+Anyone can say they have a player's MAC, so what a relay socket may do depends on the address
+it's from:
+
+- A port open from the address of a live login on the MAC (one heard in the last 10 s) stays with
+  it. A PDP socket from another address that wants it is a _rival_: it's left open, reaches nobody
+  and is reached by nobody, but may still prove its hunter (`src/link.ts`), and gets the port once
+  the other lets go of it. A PTP one is closed ("in use from another address").
+- A player who has proven a linked hunter (or, on the same server, did so from that address in the
+  last 6 hours) takes the port from one who hasn't: a linked Discord account answers for what it
+  does, and a squatter who came first has shown nothing. Between two who are proven, or two who
+  aren't, the first keeps it. Unlinking a hunter ends this at once. If two linked servers hold the
+  same port while their link comes back or proofs cross in flight, they may briefly disagree on
+  which login is live or proven and each close its own socket; reopening takes the port at once,
+  and all servers converge on one owner.
+- A player's PPSSPP port offset is read only from sockets of their login's own address, once
+  there's been one. Until then those from elsewhere say it, as a carrier may give each connection
+  its own address. Two players on a shared MAC each have their own.
 
 ## Testing
 
@@ -638,7 +671,7 @@ in the kernel, and nothing is lost.
   everyone: discs in the village rejoin, but a hall or a quest is over.
   What the parts keep in memory isn't lost with them, though:
   `src/state-file.ts` writes their handover states (pact votes, Soullink's
-  health, links waiting for their buttons, challenges and wrong tries) to
+  health, links waiting for their buttons and wrong tries) to
   `state.bin` in the `StateDirectory` (`STATE_FILE` elsewhere; nothing
   without either) every 2 s and as the server stops, and a plain start
   goes on from each that is still young enough to matter: pact votes 2
@@ -719,12 +752,14 @@ need no sudo), a line for each step a player takes getting online:
   server translates ports between players whose offsets differ, so a player
   on 0 and one on PPSSPP's default 10000 still reach each other. In the
   village a disc has one socket, which fits several offsets that aren't round, so a second
-  line may follow at once as its first state settles it. Any other in the same login with
+  line may follow at once as it joins. Any other in the same login with
   another number is worth a look: an offset doesn't change.
 - `ptp <MAC> ... to <MAC> ... failed` / `broke`: a connection between two
   players never got through (`no listener`, `not accepted`), or ended by a
   reset or a timeout, which the party sees as a communication error. At most
   one a player every 5 s.
+- `relay <MAC> from <address>: port N is in use from another address`: a rival
+  socket ([Limits](#limits)): two players share the MAC, or someone is using another's.
 - `join <MAC> ... POKKE`: Online came on in the village (a hall is `HALL..`).
 - `relay <MAC>: first socket`: PPSSPP's relay is on.
 - `no relay <MAC> "<nickname>": N s in <group> with no relay socket`: it's off,
@@ -748,7 +783,9 @@ entered`: a link asked for with no `enter` line never reached the server
   from the game. `hello`/`proof` lines are a linked hunter proving itself.
 - `api <path>: refused, bad signature` or a status: the bot's call failed,
   which the bot shows as the server not answering (a secret that differs from
-  the bot's, or a clock more than a minute off).
+  the bot's, or a clock more than a minute off). `refused, replayed signature`
+  is a call already answered, sent again. Refusals are logged once a minute at
+  most, the next with how many were left out.
 
 `ssh -i adhoc-server-deploy deploy@<server> status`, with the
 deploy key, shows the running release and its stats. Running setup.sh again

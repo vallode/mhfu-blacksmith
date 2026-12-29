@@ -69,7 +69,15 @@ import { basename, dirname, join } from "node:path";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import { pathToFileURL } from "node:url";
 import { Alerts, webhookPoster } from "./alerts.js";
-import { API_PATHS, MAX_BODY, SIGNATURE_HEADER, handleApi, verify, type ApiReply } from "./api.js";
+import {
+  API_PATHS,
+  MAX_BODY,
+  Replays,
+  SIGNATURE_HEADER,
+  handleApi,
+  verify,
+  type ApiReply,
+} from "./api.js";
 import { BACKUP_CHECK_MS, Backups } from "./backup.js";
 import {
   averagePing,
@@ -104,7 +112,7 @@ import { ALIVE_EVERY, DEFAULT_LIMITS, Hub, type HubOptions, type Link } from "./
 import { HuntLog } from "./hunts.js";
 import { MinuteDelay } from "./lag.js";
 import { LATENCY_EVERY_MS, Latency } from "./latency.js";
-import { type HunterRow, Linker, type Waiting } from "./link.js";
+import { addressKey, type HunterRow, Linker, type Waiting } from "./link.js";
 import { Names } from "./names.js";
 import {
   DEFAULT_EARLY_TESTER_UNTIL,
@@ -113,7 +121,7 @@ import {
   parseTeam,
   type TeamEntry,
 } from "./marks.js";
-import { EventQuests, questDirReaderAsync } from "./events.js";
+import { EventQuests, questDirReaderAsync, readQuestDir } from "./events.js";
 import { DEFAULT_RELEASES_URL, RELEASES_EVERY_MS, Releases, releasesReader } from "./releases.js";
 import { Pacts } from "./pacts.js";
 import { QuestLog } from "./quest-log.js";
@@ -249,13 +257,15 @@ export function linkedMessage(row: HunterRow) {
     content: `✔ Linked **${name}** to your account. Save your game in Whetstone to keep the link.`,
     embeds: [],
     components: [],
+    // The name is the player's to choose: it pings nobody.
+    allowed_mentions: { parse: [] },
   };
 }
 
 /** Edits the bot's reply through the interaction's own webhook: it needs no bot token. */
 export function discordEditor(appId: string, fetcher: typeof fetch = fetch) {
   return (waiting: Waiting, row: HunterRow) => {
-    const url = `https://discord.com/api/v10/webhooks/${appId}/${waiting.token}/messages/@original`;
+    const url = `https://discord.com/api/v10/webhooks/${appId}/${encodeURIComponent(waiting.token)}/messages/@original`;
     fetcher(url, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -271,8 +281,11 @@ export function discordEditor(appId: string, fetcher: typeof fetch = fetch) {
   };
 }
 
-/** A request's body, up to `max` bytes; undefined past that. */
-function readBody(req: http.IncomingMessage, max: number): Promise<string | undefined> {
+/**
+ * A request's body, up to `max` bytes; undefined past that. Rejects if the
+ * request ends before its body is whole.
+ */
+export function readBody(req: http.IncomingMessage, max: number): Promise<string | undefined> {
   return new Promise((resolve, reject) => {
     const parts: Buffer[] = [];
     let size = 0;
@@ -285,7 +298,62 @@ function readBody(req: http.IncomingMessage, max: number): Promise<string | unde
     });
     req.on("end", () => resolve(Buffer.concat(parts).toString("utf8")));
     req.on("error", reject);
+    req.on("close", () => {
+      if (!req.complete) reject(new Error("closed before the whole request"));
+    });
   });
+}
+
+/** The status port's limits, as anyone can reach it: a request's headers, then all of it, in. */
+export const STATUS_HEADERS_MS = 3000;
+export const STATUS_REQUEST_MS = 5000;
+/** How often Node holds connections to those two (by itself, every 30 s). */
+const STATUS_CHECK_MS = 1000;
+/** Connections from one address (`addressKey`) to the status port at once. */
+export const STATUS_PER_IP = 8;
+/** A refused signature is logged at most this often. */
+export const REFUSED_LOG_MS = 60_000;
+
+/** Destroys a connection to `server` past `max` open from its address. */
+export function capPerAddress(server: net.Server, max: number): void {
+  const open = new Map<string, number>();
+  server.on("connection", (socket: net.Socket) => {
+    const key = addressKey(socket.remoteAddress ?? "");
+    const held = open.get(key) ?? 0;
+    if (held >= max) {
+      socket.destroy();
+      return;
+    }
+    open.set(key, held + 1);
+    socket.once("close", () => {
+      const left = open.get(key)! - 1;
+      if (left) open.set(key, left);
+      else open.delete(key);
+    });
+  });
+}
+
+/**
+ * `log` at most every `everyMs`, for lines a stranger can bring about; the
+ * next one says how many were left out.
+ */
+export function sparingLog(
+  log: (line: string) => void,
+  everyMs: number,
+  now: () => number = Date.now,
+): (line: string) => void {
+  let saidAt = -Infinity;
+  let left = 0;
+  return (line) => {
+    const at = now();
+    if (at - saidAt < everyMs) {
+      left++;
+      return;
+    }
+    log(left ? `${line} (${left} more refused since the last said)` : line);
+    saidAt = at;
+    left = 0;
+  };
 }
 
 /** A connection that won't read what it's sent is dropped past this much. */
@@ -587,23 +655,23 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
       : undefined;
   let backupTimer: ReturnType<typeof setInterval> | undefined;
   let events: EventQuests | undefined;
+  let reloadEvents: (() => Promise<void>) | undefined;
+  /** The first reading of the event quests, under way once the timers have started. */
+  let eventsRead: Promise<void> | undefined;
   let eventsTimer: ReturnType<typeof setInterval> | undefined;
   if (options.eventQuestsDir) {
-    const dir = options.eventQuestsDir;
     events = new EventQuests();
-    const reload = questDirReaderAsync(dir, events);
-    await reload();
-    eventsTimer = setInterval(() => void reload(), 60_000);
-    eventsTimer.unref?.();
+    reloadEvents = questDirReaderAsync(options.eventQuestsDir, events, {
+      log: (line: string) => log(line),
+      error: (line: string) => log(line, "error"),
+    });
   }
   let releases: Releases | undefined;
+  let reloadReleases: (() => unknown) | undefined;
   let releasesTimer: ReturnType<typeof setInterval> | undefined;
   if (options.releasesUrl) {
     releases = new Releases();
-    const reload = releasesReader(options.releasesUrl, releases, options.log);
-    void reload();
-    releasesTimer = setInterval(() => void reload(), RELEASES_EVERY_MS);
-    releasesTimer.unref?.();
+    reloadReleases = releasesReader(options.releasesUrl, releases, options.log);
   }
   const pacts = new Pacts();
   const souls = new Souls();
@@ -686,8 +754,11 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
       close() {
         socket.end();
         socket.destroySoon();
+        if (socket.destroyed) return;
         // One that won't read what's left (a frozen PPSSPP) doesn't stay for its keepalive.
-        setTimeout(() => socket.destroy(), 5000).unref();
+        const kill = setTimeout(() => socket.destroy(), 5000);
+        kill.unref();
+        socket.once("close", () => clearTimeout(kill));
       },
     };
     socketOf.set(link, socket);
@@ -779,6 +850,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
   let stats: http.Server | undefined;
   let monitor: Monitor | undefined;
   let history: HistoryFile | undefined;
+  let disableLag: (() => void) | undefined;
   if (options.statsPort !== undefined) {
     const startedAt = Date.now() - process.uptime() * 1000;
     /** With what the other servers say of their players. */
@@ -845,6 +917,10 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     // Its own histogram: the other starts over each second.
     const minuteLag = monitorEventLoopDelay({ resolution: LAG_RESOLUTION_MS });
     minuteLag.enable();
+    disableLag = () => {
+      lag.disable();
+      minuteLag.disable();
+    };
     const minuteDelay = new MinuteDelay(minuteLag);
     monitor = new Monitor({
       everyMs,
@@ -1039,7 +1115,10 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
       tcpInfo,
       measureFar: (player) => hub.measureFar(player),
     };
+    const replays = new Replays();
+    const refused = sparingLog((line) => log(line), REFUSED_LOG_MS);
     status = http.createServer(
+      { connectionsCheckingInterval: STATUS_CHECK_MS },
       guarded((req, res) => {
         res.shouldKeepAlive = false;
         const api =
@@ -1050,21 +1129,20 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
             (body) =>
               guarded(() => {
                 if (body === undefined) return void res.writeHead(413).end();
-                const header = req.headers[SIGNATURE_HEADER];
-                const signed = verify(
-                  options.linkSecret!,
-                  typeof header === "string" ? header : undefined,
-                  "POST",
-                  path,
-                  body,
-                  Math.floor(Date.now() / 1000),
-                );
-                if (!signed) {
+                const given = req.headers[SIGNATURE_HEADER];
+                const header = typeof given === "string" ? given : "";
+                const nowS = Math.floor(Date.now() / 1000);
+                const signed = verify(options.linkSecret!, header, "POST", path, body, nowS);
+                // Only /link carries a unique Discord interaction token per request; other bot
+                // endpoints have no nonce, so two genuine calls in the same second share a signature.
+                const once = path === "/link";
+                if (!signed || (once && !replays.take(header, nowS))) {
                   // The bot shows any failure as the server not answering: a wrong secret or a clock off.
-                  options.log?.(`api ${path}: refused, bad signature`);
+                  refused(`api ${path}: refused, ${signed ? "replayed" : "bad"} signature`);
                   return void res.writeHead(401).end();
                 }
                 const answer = (reply: ApiReply) => {
+                  if (once && reply.status >= 500) replays.forget(header);
                   if (reply.status >= 400) options.log?.(`api ${path}: ${reply.status}`);
                   res.writeHead(reply.status, { "Content-Type": "application/json" });
                   res.end(reply.json === undefined ? "" : JSON.stringify(reply.json));
@@ -1074,11 +1152,16 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
                     hub.failed(error, undefined, `http ${path}`);
                     answer({ status: 500 });
                   });
-                answer(
-                  BOARD_PATHS.has(path)
-                    ? handleBoards(statsStore!, store!, path, body, Date.now())
-                    : handleApi(linker!, path, body, live, marks),
-                );
+                try {
+                  answer(
+                    BOARD_PATHS.has(path)
+                      ? handleBoards(statsStore!, store!, path, body, Date.now())
+                      : handleApi(linker!, path, body, live, marks),
+                  );
+                } catch (error) {
+                  if (once) replays.forget(header);
+                  throw error;
+                }
               })(req, res),
             () => res.writeHead(400).end(),
           );
@@ -1097,10 +1180,24 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
       }),
     );
     status.maxConnections = 64;
+    status.headersTimeout = STATUS_HEADERS_MS;
+    status.requestTimeout = STATUS_REQUEST_MS;
+    capPerAddress(status, STATUS_PER_IP);
     status.setTimeout(5000, (socket) => socket.destroy());
   }
 
   const startTimers = () => {
+    // Here, not above: an heir reads nothing until it has what the last one had.
+    if (reloadEvents) {
+      eventsRead = reloadEvents();
+      eventsTimer = setInterval(() => void reloadEvents(), 60_000);
+      eventsTimer.unref();
+    }
+    if (reloadReleases) {
+      void reloadReleases();
+      releasesTimer = setInterval(() => void reloadReleases(), RELEASES_EVERY_MS);
+      releasesTimer.unref();
+    }
     // Silent connections go (Hub.sweep).
     sweepTimer = setInterval(() => {
       hub.sweep();
@@ -1129,6 +1226,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
   };
   const stopTimers = () => {
     monitor?.stop();
+    disableLag?.();
     saved?.stop();
     for (const timer of [
       sweepTimer,
@@ -1169,6 +1267,18 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     options.stateFile !== undefined
       ? openStateFile({ path: options.stateFile, parts, log: options.log })
       : undefined;
+  /**
+   * An heir's players go on at once, and may ask for the event quests before the first reload
+   * has them, so it reads them here too, in the pause. That reload says what they are, or why not.
+   */
+  const readEventsNow = () => {
+    if (!options.eventQuestsDir) return;
+    try {
+      events!.set(readQuestDir(options.eventQuestsDir).quests);
+    } catch {
+      // As above.
+    }
+  };
   if (heir) {
     const goOn: Heir = {
       restore(state, partStates, handed) {
@@ -1183,6 +1293,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
           if (socket && !socket.destroyed) wire(socket, links[k]!);
           else hub.closed(links[k]!, "lost in the handover");
         });
+        readEventsNow();
         startTimers();
         options.log?.(
           `took over from ${state.release ?? "?"}: ${handed.length} connections, ` +
@@ -1216,6 +1327,32 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
     alerts?.started(options.release, crash);
     startTimers();
   }
+  // Before anyone new comes, so nobody is told there are none.
+  await eventsRead;
+  /**
+   * After a handover that failed, before the process goes: the parts' states
+   * (state-file.ts), today's players, and the records held back for the next
+   * server. Never throws, so the handover's own failure is what's said.
+   */
+  const keepOnDisk = async () => {
+    const tried = async (run: () => unknown) => {
+      try {
+        await run();
+      } catch (error) {
+        log(`handover: couldn't save: ${(error as Error).message}`, "error");
+      }
+    };
+    await tried(() => {
+      saved?.save();
+      // One of the timer's still being written gives way to it.
+      return saved?.settled();
+    });
+    await tried(() => kept?.days.save());
+    await tried(() => {
+      kept?.records.go();
+      return kept?.records.flush();
+    });
+  };
   /** Has it listen, unless a takeover brought it listening, and gives its port; 0 without a server. */
   const open = (server: net.Server | undefined, port = 0, host = "") =>
     new Promise<number>((resolve, reject) => {
@@ -1249,54 +1386,62 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
           const part = TIMED.has(name) === timed ? parts[name] : undefined;
           return part ? [to.send({ type: "part", name, state: part.handOver() })] : [];
         });
-      // What can go first does, with the game still going on.
-      stopTimers();
-      await saved?.settled();
-      await history?.close();
-      await servers?.close();
-      await kept?.records.hold();
-      await backups?.settled();
-      await Promise.all(sendParts(true));
-      const open = Object.entries(listeners).filter(([, server]) => server);
-      await Promise.all(
-        open.map(([name, server]) =>
-          to.send({ type: "listener", name: name as ListenerName }, server),
-        ),
-      );
-      await to.listensOn(open.length);
-      for (const [, server] of open) server!.close();
-      // Whoever is asking for something asks the next server again; an open dashboard by itself.
-      stats?.closeAllConnections();
-      status?.closeAllConnections();
+      try {
+        // What can go first does, with the game still going on.
+        stopTimers();
+        await saved?.settled();
+        await history?.close();
+        await servers?.close();
+        await kept?.records.hold();
+        await backups?.settled();
+        await Promise.all(sendParts(true));
+        const open = Object.entries(listeners).filter(([, server]) => server);
+        await Promise.all(
+          open.map(([name, server]) =>
+            to.send({ type: "listener", name: name as ListenerName }, server),
+          ),
+        );
+        await to.listensOn(open.length);
+        for (const [, server] of open) server!.close();
+        // Whoever is asking for something asks the next server again; an open dashboard by itself.
+        stats?.closeAllConnections();
+        status?.closeAllConnections();
 
-      // Now everyone's pause begins: nothing more is read, and what they were sent goes out.
-      const at = Date.now();
-      // What the other servers still have to say, they say to the next one.
-      peers?.stop();
-      for (const [link, socket] of socketOf) {
-        const rest = stopReading(socket);
-        if (rest) hub.data(link, rest);
-      }
-      hub.flushAll();
-      // One the hub has closed isn't handed over, so its last bytes can take their time.
-      const sending = (s: net.Socket) => s.writableLength > 0 && !s.writableEnded;
-      while (Date.now() - at < DRAIN_MS && [...socketOf.values()].some(sending)) {
-        await new Promise((resolve) => setTimeout(resolve, 5));
+        // Now everyone's pause begins: nothing more is read, and what they were sent goes out.
+        const at = Date.now();
+        // What the other servers still have to say, they say to the next one.
+        peers?.stop();
+        for (const [link, socket] of socketOf) {
+          const rest = stopReading(socket);
+          if (rest) hub.data(link, rest);
+        }
         hub.flushAll();
+        // One the hub has closed isn't handed over, so its last bytes can take their time.
+        const sending = (s: net.Socket) => s.writableLength > 0 && !s.writableEnded;
+        while (Date.now() - at < DRAIN_MS && [...socketOf.values()].some(sending)) {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          hub.flushAll();
+        }
+        const { state, links } = hub.handOver();
+        // Not awaited one by one: Node sends them in order.
+        const sent = sendParts(false);
+        sent.push(to.send({ type: "state", state: { hub: state, release: options.release, at } }));
+        for (const link of links) {
+          const socket = socketOf.get(link);
+          const whole = socket && !socket.destroyed && !socket.writableEnded;
+          // Gone, or it has stopped reading: the next server tells the others.
+          if (!whole || socket.writableLength > 0) socket?.destroy();
+          sent.push(to.send({ type: "conn" }, socket?.destroyed ? undefined : socket));
+        }
+        await Promise.all(sent);
+        await to.taken();
+      } catch (error) {
+        // First the next server, which may only be late: once it has taken over it writes these files too.
+        to.stop();
+        // Nothing's left to go on with: what a cold start takes up goes to disk.
+        await keepOnDisk();
+        throw error;
       }
-      const { state, links } = hub.handOver();
-      // Not awaited one by one: Node sends them in order.
-      const sent = sendParts(false);
-      sent.push(to.send({ type: "state", state: { hub: state, release: options.release, at } }));
-      for (const link of links) {
-        const socket = socketOf.get(link);
-        const whole = socket && !socket.destroyed && !socket.writableEnded;
-        // Gone, or it has stopped reading: the next server tells the others.
-        if (!whole || socket.writableLength > 0) socket?.destroy();
-        sent.push(to.send({ type: "conn" }, socket?.destroyed ? undefined : socket));
-      }
-      await Promise.all(sent);
-      await to.taken();
       store?.close();
       statsStore?.close();
     },

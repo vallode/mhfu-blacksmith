@@ -169,10 +169,10 @@ export function readPact(payload: Uint8Array): PactAsk | undefined {
   if (payload[HEADER + 3] !== PACT_VERSION) return undefined;
   return {
     quest: view.getUint16(HEADER, true),
-    flags: payload[HEADER + 2],
+    flags: payload[HEADER + 2]!,
     kinds: view.getUint32(HEADER + 4, true),
-    votes: payload[HEADER + 8] & (CARDS | SEALED),
-    departure: payload[HEADER + 9] | (payload[HEADER + 10] << 8) | (payload[HEADER + 11] << 16),
+    votes: payload[HEADER + 8]! & (CARDS | SEALED),
+    departure: payload[HEADER + 9]! | (payload[HEADER + 10]! << 8) | (payload[HEADER + 11]! << 16),
     ...(payload.length >= PACT_SIZE + CARDS_SIZE && {
       cards: payload.slice(PACT_SIZE, PACT_SIZE + CARDS_SIZE),
     }),
@@ -205,7 +205,8 @@ export class Pacts {
   }
 
   takeOver({ rounds }: PactsState): void {
-    for (const [group, round] of rounds) this.rounds.set(group, round);
+    for (const [group, round] of rounds)
+      this.rounds.set(group, { ...round, departures: round.departures ?? new Map() });
   }
 
   /** Rounds kept, for the tests and stats. */

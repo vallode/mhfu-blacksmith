@@ -115,6 +115,21 @@
       "Chef": "",
       " reached a new level.": ""
     },
+    "peddler-stock.o": {
+      "All": "",
+      "Show~C00": "",
+      "Consumables": "",
+      "Tools": "",
+      "Ammo & Coatings": "",
+      "Plants": "",
+      "Ores & Spheres": "",
+      "Fish & Bugs": "",
+      "Monster Parts": "",
+      "Jewels": "",
+      "Coins & Tickets": "",
+      "Other": "",
+      "Show": ""
+    },
     "requests-board.o": {
       "Request Board: ": "",
       " ready": "",

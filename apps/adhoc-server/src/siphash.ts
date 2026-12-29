@@ -46,7 +46,7 @@ export function siphash24(key: Uint8Array, message: Uint8Array): Uint8Array {
   for (let at = 0; at < whole; at += 8) compress(readLe64(message, at));
   let last = BigInt(message.length & 0xff) << 56n;
   for (let k = whole; k < message.length; k++)
-    last |= BigInt(message[k]) << BigInt(8 * (k - whole));
+    last |= BigInt(message[k]!) << BigInt(8 * (k - whole));
   compress(last);
   v2 ^= 0xffn;
   for (let k = 0; k < 4; k++) round();

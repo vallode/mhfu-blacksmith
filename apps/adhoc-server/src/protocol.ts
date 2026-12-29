@@ -61,15 +61,16 @@ export const BROADCAST_NUMBER = 0xffffffffffff;
 /** A MAC as 12 lowercase hex digits, the server's key for it. */
 export function macKey(bytes: Uint8Array, at = 0): string {
   let s = "";
-  for (let k = 0; k < 6; k++) s += bytes[at + k].toString(16).padStart(2, "0");
+  for (let k = 0; k < 6; k++) s += bytes[at + k]!.toString(16).padStart(2, "0");
   return s;
 }
 
 /** A MAC as a number (48 bits fit a double exactly), the relay's key for it. */
 export function macNumber(bytes: Uint8Array, at = 0): number {
-  const high = bytes[at] * 0x100 + bytes[at + 1];
+  const high = bytes[at]! * 0x100 + bytes[at + 1]!;
   const low =
-    ((bytes[at + 2] << 24) | (bytes[at + 3] << 16) | (bytes[at + 4] << 8) | bytes[at + 5]) >>> 0;
+    ((bytes[at + 2]! << 24) | (bytes[at + 3]! << 16) | (bytes[at + 4]! << 8) | bytes[at + 5]!) >>>
+    0;
   return high * 0x100000000 + low;
 }
 
@@ -87,7 +88,7 @@ export function fieldText(bytes: Uint8Array, at: number, len: number): string {
 }
 
 export function concat(parts: Uint8Array[], total?: number): Uint8Array {
-  if (parts.length === 1) return parts[0];
+  if (parts.length === 1) return parts[0]!;
   const out = new Uint8Array(total ?? parts.reduce((n, p) => n + p.length, 0));
   let at = 0;
   for (const p of parts) {
@@ -168,7 +169,7 @@ export function groupBssid(key: string): Uint8Array {
     h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
     out[k] = h >>> 24;
   }
-  out[0] = (out[0] & 0xfc) | 0x02; // locally administered, unicast
+  out[0] = (out[0]! & 0xfc) | 0x02; // locally administered, unicast
   return out;
 }
 

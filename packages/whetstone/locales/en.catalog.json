@@ -1432,7 +1432,6 @@
         " left~C00"
       ],
       "item-filters.o": [
-        "Sort",
         "Consumables",
         "Tools",
         "Ammo & Coatings",
@@ -1443,6 +1442,7 @@
         "Jewels",
         "Coins & Tickets",
         "Other",
+        "Sort",
         "Show~C00"
       ],
       "item-sets.o": [
@@ -1623,6 +1623,21 @@
         "A kitchen skill takes effect.",
         "Chef",
         " reached a new level."
+      ],
+      "peddler-stock.o": [
+        "All",
+        "Show~C00",
+        "Consumables",
+        "Tools",
+        "Ammo & Coatings",
+        "Plants",
+        "Ores & Spheres",
+        "Fish & Bugs",
+        "Monster Parts",
+        "Jewels",
+        "Coins & Tickets",
+        "Other",
+        "Show"
       ],
       "requests-board.o": [
         "Request Board: ",

@@ -3,7 +3,8 @@
 # with Cloudflare Access in front of it: see the README's "The dashboard from
 # anywhere". Run as root on the machine the server runs on, once, with the
 # tunnel's token on stdin, so it stays out of the shell's history and the
-# process list:
+# process list. The token is kept in a root-only 0600 environment file read by
+# the service, never on the command line or in the unit file:
 #
 #   scp apps/adhoc-server/deploy/tunnel.sh <you>@<server>:
 #   ssh -t <you>@<server> "sudo sh tunnel.sh"     (then paste the token, Enter, Ctrl-D)
@@ -44,8 +45,37 @@ apt-get install -y -q cloudflared
 
 # A token given before is replaced: the service is installed afresh.
 if [ -e /etc/systemd/system/cloudflared.service ]; then cloudflared service uninstall; fi
-cloudflared service install "$TOKEN"
-systemctl enable --now cloudflared
+
+# Keep the token out of argv and unit files: a 0600 root-owned env file that
+# cloudflared reads as TUNNEL_TOKEN when it runs `tunnel run`.
+install -d -m 755 /etc/cloudflared
+rm -f /etc/cloudflared/tunnel.env
+(umask 077; printf 'TUNNEL_TOKEN=%s\n' "$TOKEN" > /etc/cloudflared/tunnel.env)
+chown root:root /etc/cloudflared/tunnel.env
+chmod 600 /etc/cloudflared/tunnel.env
+
+cloudflared_bin="$(command -v cloudflared)"
+cat > /etc/systemd/system/cloudflared.service << EOF
+[Unit]
+Description=Cloudflare Tunnel client
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+TimeoutStartSec=15
+Type=notify
+EnvironmentFile=/etc/cloudflared/tunnel.env
+ExecStart=$cloudflared_bin --no-autoupdate tunnel run
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+systemctl daemon-reload
+systemctl enable cloudflared
+systemctl restart cloudflared
 
 echo
 echo "Done. cloudflared is running; check the tunnel shows HEALTHY in Zero Trust › Networks › Tunnels."

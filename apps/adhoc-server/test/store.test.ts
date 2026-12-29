@@ -214,3 +214,33 @@ test("both stores open their file with synchronous NORMAL; a StatsStore of its o
   assert.throws(() => stats.isPublic("1"));
   store.close();
 });
+
+test("SqliteStore: a rolled-back transaction clears the row cache and notifies watchers", () => {
+  const store = new SqliteStore(":memory:");
+  try {
+    const id1 = "aa".repeat(16);
+    const id2 = "bb".repeat(16);
+    store.put(row(id1, { discordId: "1", discordName: "First" }));
+    assert.equal(store.get(id1)!.discordName, "First");
+
+    const notified: string[] = [];
+    store.watch((account) => notified.push(account));
+
+    assert.throws(() =>
+      store.transaction(() => {
+        store.delete(id1);
+        store.put(row(id2, { discordId: "2", discordName: "Second" }));
+        throw new Error("boom");
+      }),
+    );
+
+    // Rolled-back writes are not served from the row cache.
+    assert.equal(store.get(id1)!.discordName, "First");
+    assert.equal(store.get(id2), undefined);
+    // Watchers are notified of the rolled-back accounts so dependent caches invalidate.
+    assert.ok(notified.includes("1"));
+    assert.ok(notified.includes("2"));
+  } finally {
+    store.close();
+  }
+});

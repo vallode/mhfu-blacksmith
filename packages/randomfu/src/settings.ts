@@ -1754,6 +1754,7 @@ const OWN_DEFAULTS: Partial<Record<keyof WhetstoneSettings, boolean | number | s
   "house.chefDuel": false,
   "hall.requests": false,
   "village.downloadBonuses": false,
+  "village.peddlerStock": false,
 };
 
 /**
