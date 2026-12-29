@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { formatLine, openHistory, parseLine } from "../src/history.js";
+import { formatLine, openHistory, openHistoryAsync, parseLine } from "../src/history.js";
 import type { Sample } from "../src/monitor.js";
 
 const dir = mkdtempSync(join(tmpdir(), "adhoc-history-"));
@@ -92,11 +92,57 @@ test("record adds a line, and trim drops what has aged out since", async () => {
   const history = openHistory({ path, now: () => now, keepMs: 1000 });
   history.record(sample(500));
   history.record(sample(1500));
+  await history.close();
   assert.equal(openHistory({ path, now: () => now, keepMs: 1000 }).samples.length, 2);
   now = 2000;
   await history.trim();
   assert.equal(readFileSync(path, "utf8"), formatLine(sample(1500)));
   assert.equal(existsSync(`${path}.tmp`), false);
+});
+
+test("record appends asynchronously in order and reports errors through onError", async () => {
+  const path = file();
+  const history = openHistory({ path, now: () => 0 });
+  for (let at = 1; at <= 50; at++) history.record(sample(at));
+  await history.close();
+  assert.equal(
+    readFileSync(path, "utf8"),
+    Array.from({ length: 50 }, (_, k) => formatLine(sample(k + 1))).join(""),
+  );
+
+  const errors: unknown[] = [];
+  const missing = join(dir, "no-such-dir", "history.jsonl");
+  const broken = openHistory({ path: missing, onError: (e) => errors.push(e) });
+  broken.record(sample(1));
+  broken.record(sample(2));
+  await broken.close();
+  assert.equal(errors.length, 3, "one opening error and one for each append");
+  assert.ok(errors.every((e) => (e as NodeJS.ErrnoException).code === "ENOENT"));
+});
+
+test("openHistoryAsync loads, trims and makes its file without blocking", async () => {
+  const path = file();
+  writeFileSync(path, [formatLine(sample(300)), formatLine(sample(100)), "garbage\n"].join(""));
+  const history = await openHistoryAsync({ path, now: () => 1150, keepMs: 1000 });
+  assert.deepEqual(
+    history.samples.map((s) => s.at),
+    [300],
+  );
+  assert.equal(readFileSync(path, "utf8"), formatLine(sample(300)));
+  history.record(sample(1100));
+  await history.close();
+  assert.equal(readFileSync(path, "utf8"), formatLine(sample(300)) + formatLine(sample(1100)));
+
+  const made = file();
+  const empty = await openHistoryAsync({ path: made });
+  assert.deepEqual(empty.samples, []);
+  assert.equal(readFileSync(made, "utf8"), "");
+
+  const errors: unknown[] = [];
+  const missing = join(dir, "missing-dir", "history.jsonl");
+  const broken = await openHistoryAsync({ path: missing, onError: (e) => errors.push(e) });
+  assert.deepEqual(broken.samples, []);
+  assert.equal(errors.length, 1);
 });
 
 test("record trims the file every trimEvery minutes, and not between", async () => {

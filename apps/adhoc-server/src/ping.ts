@@ -30,9 +30,9 @@
  */
 
 import { execFile } from "node:child_process";
-import type { ApiReply } from "./api.js";
+import { isId, parseJsonObject, type ApiReply } from "./api.js";
 import { isTraining } from "./hall.js";
-import { hallOf, VILLAGE_GROUP } from "./live.js";
+import { hallNumber, VILLAGE_GROUP } from "./live.js";
 
 /** What the kernel knows of one connection, in ms. */
 export interface TcpInfo {
@@ -215,17 +215,10 @@ export interface PingParts {
 
 export const PING_PATH = "/ping";
 
-const isId = (v: unknown): v is string => typeof v === "string" && /^\d{1,24}$/.test(v);
-
 /** A signed POST /ping. */
 export async function handlePing(parts: PingParts, body: string): Promise<ApiReply> {
-  let input: Record<string, unknown>;
-  try {
-    input = JSON.parse(body) as Record<string, unknown>;
-    if (!input || typeof input !== "object") throw new Error();
-  } catch {
-    return { status: 400, json: { error: "not JSON" } };
-  }
+  const input = parseJsonObject(body);
+  if (!input) return { status: 400, json: { error: "not JSON" } };
   if (!isId(input.discordId)) return { status: 400, json: { error: "discordId" } };
   const rows = parts.hunters(input.discordId);
   const names = new Map(rows.map((r) => [r.id, r.saveName]));
@@ -238,7 +231,7 @@ export async function handlePing(parts: PingParts, body: string): Promise<ApiRep
   );
   const hunters: PingHunter[] = [];
   for (const [k, login] of logins.entries()) {
-    const hall = hallOf(login.group);
+    const hall = hallNumber(login.group);
     hunters.push({
       name: names.get(login.hunter) ?? "",
       village: login.group === VILLAGE_GROUP,

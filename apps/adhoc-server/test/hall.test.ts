@@ -14,7 +14,7 @@ import {
   type Link,
 } from "../src/hub.js";
 import {
-  hallOf,
+  hallIndex,
   nicknameName,
   partyEntries,
   partyRoom,
@@ -221,10 +221,10 @@ test("hall packets: anything else says nothing", () => {
 });
 
 test("halls are MHP2Q000-MHP2Q023, and version 2 reads the roster", () => {
-  assert.equal(hallOf("MHP2Q000"), 0);
-  assert.equal(hallOf("MHP2Q023"), 23);
-  assert.equal(hallOf("MHP2Q024"), -1);
-  assert.equal(hallOf("POKKE"), -1);
+  assert.equal(hallIndex("MHP2Q000"), 0);
+  assert.equal(hallIndex("MHP2Q023"), 23);
+  assert.equal(hallIndex("MHP2Q024"), -1);
+  assert.equal(hallIndex("POKKE"), -1);
   assert.equal(readsRoster("WHST00002"), true);
   assert.equal(readsRoster("WHST00003"), true);
   assert.equal(readsRoster("WHST00001"), false);

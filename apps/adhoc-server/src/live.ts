@@ -22,7 +22,7 @@
  * linked hunter can't change it.
  */
 
-import type { ApiReply } from "./api.js";
+import { isId, type ApiReply } from "./api.js";
 import type { LinkStore } from "./link.js";
 
 /** An account with a linked hunter, and when its earliest one was linked (ms). */
@@ -54,7 +54,7 @@ export interface Place {
 }
 
 /** The game has 24 halls, "MHP2Q000" to "MHP2Q023"; any client may name a group, so others aren't halls. */
-export function hallOf(group: string | undefined): number | undefined {
+export function hallNumber(group: string | undefined): number | undefined {
   const m = /^MHP2Q0(\d\d)$/.exec(group ?? "");
   return m && Number(m[1]) < 24 ? Number(m[1]) + 1 : undefined;
 }
@@ -81,7 +81,7 @@ export class Live {
       let place = byAccount.get(id);
       if (!place) byAccount.set(id, (place = { discordId: id, village: false, halls: [] }));
       if (group === VILLAGE_GROUP) place.village = true;
-      const hall = hallOf(group);
+      const hall = hallNumber(group);
       if (hall !== undefined && !place.halls.includes(hall)) place.halls.push(hall);
     }
     for (const place of byAccount.values()) place.halls.sort((a, b) => a - b);
@@ -97,8 +97,6 @@ export class Live {
 }
 
 export const LIVE_PATHS = new Set(["/linked", "/online", "/presence"]);
-
-const isId = (v: unknown): v is string => typeof v === "string" && /^\d{1,24}$/.test(v);
 
 /** A signed request to one of LIVE_PATHS, its body already parsed. */
 export function handleLive(live: Live, path: string, input: Record<string, unknown>): ApiReply {

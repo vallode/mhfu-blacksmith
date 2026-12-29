@@ -260,33 +260,36 @@ test("an API call that throws is a 500, counted, and the server goes on", async 
     boardSampleMs: 0,
     log: (line) => lines.push(line),
   });
-  const url = `http://127.0.0.1:${server.statusPort}`;
-  const body = JSON.stringify({ discordId: "42", stat: "playtime", period: "all" });
-  const stats = server.stats!;
-  const board = stats.board.bind(stats);
-  stats.board = () => {
-    throw new Error("disk I/O error");
-  };
-  const t = Math.floor(Date.now() / 1000);
-  const failed = await fetch(`${url}/leaderboard`, {
-    method: "POST",
-    headers: { "x-link-signature": sign(secret, t, "POST", "/leaderboard", body) },
-    body,
-  });
-  assert.equal(failed.status, 500);
-  assert.equal(server.hub.totals.errors, 1);
-  assert.ok(
-    lines.some((line) => line.startsWith("http /leaderboard: error: Error: disk I/O error")),
-  );
-  stats.board = board;
-  const ok = await fetch(`${url}/leaderboard`, {
-    method: "POST",
-    headers: { "x-link-signature": sign(secret, t, "POST", "/leaderboard", body) },
-    body,
-  });
-  assert.equal(ok.status, 200);
-  assert.equal((await fetch(`${url}/status`)).status, 200);
-  await server.close();
+  try {
+    const url = `http://127.0.0.1:${server.statusPort}`;
+    const body = JSON.stringify({ discordId: "42", stat: "playtime", period: "all" });
+    const stats = server.stats!;
+    const ownedBoard = stats.ownedBoard.bind(stats);
+    stats.ownedBoard = () => {
+      throw new Error("disk I/O error");
+    };
+    const t = Math.floor(Date.now() / 1000);
+    const failed = await fetch(`${url}/leaderboard`, {
+      method: "POST",
+      headers: { "x-link-signature": sign(secret, t, "POST", "/leaderboard", body) },
+      body,
+    });
+    assert.equal(failed.status, 500);
+    assert.equal(server.hub.totals.errors, 1);
+    assert.ok(
+      lines.some((line) => line.startsWith("http /leaderboard: error: Error: disk I/O error")),
+    );
+    stats.ownedBoard = ownedBoard;
+    const ok = await fetch(`${url}/leaderboard`, {
+      method: "POST",
+      headers: { "x-link-signature": sign(secret, t, "POST", "/leaderboard", body) },
+      body,
+    });
+    assert.equal(ok.status, 200);
+    assert.equal((await fetch(`${url}/status`)).status, 200);
+  } finally {
+    await server.close();
+  }
 });
 
 test("event quests given ready-made, with no folder, reach the hub", async () => {

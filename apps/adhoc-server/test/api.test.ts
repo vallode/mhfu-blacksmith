@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { handleApi, sign, verify, MAX_SKEW_S } from "../src/api.js";
+import { handleApi, isId, parseJsonObject, sign, verify, MAX_SKEW_S } from "../src/api.js";
 import { Linker, MemoryStore, SEQUENCE_MS, type HunterRow } from "../src/link.js";
 import { EARLY_TESTER, Marks } from "../src/marks.js";
 
@@ -217,4 +217,16 @@ test("handleApi /marks: `playtester` gives Early Tester past the cutoff, linked 
   });
   assert.deepEqual(ask({ discordId: "42" }), given, "kept without the role");
   assert.deepEqual(ask({ discordId: "43", playtester: true }), { ...given, linked: false });
+});
+
+test("isId: a string of up to 24 digits", () => {
+  for (const good of ["1", "9".repeat(24)]) assert.equal(isId(good), true);
+  for (const bad of ["", "9".repeat(25), "12a", 12, null, undefined])
+    assert.equal(isId(bad), false);
+});
+
+test("parseJsonObject: a body's object; undefined for anything else", () => {
+  assert.deepEqual(parseJsonObject('{"a":1}'), { a: 1 });
+  for (const bad of ["", "{", "null", "1", '"a"'])
+    assert.equal(parseJsonObject(bad), undefined, bad);
 });

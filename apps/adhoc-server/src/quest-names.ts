@@ -8,6 +8,7 @@
 const TEXT = 0x60;
 const LANGUAGES = 7;
 const NAME_MAX = 64;
+const DECODER = new TextDecoder();
 
 /** A quest file's own name, in the first language it has; undefined if it can't be read. */
 export function fileQuestName(data: Uint8Array): string | undefined {
@@ -23,6 +24,6 @@ export function fileQuestName(data: Uint8Array): string | undefined {
   const end = data.indexOf(0, at);
   if (at >= data.length || end < 0 || end - at > NAME_MAX) return undefined;
   // Colour codes and line breaks aren't for a line of the list.
-  const name = new TextDecoder().decode(data.subarray(at, end)).replace(/~C\d\d/g, "");
+  const name = DECODER.decode(data.subarray(at, end)).replace(/~C\d\d/g, "");
   return name.replace(/[\0-\x20]+/g, " ").trim() || undefined;
 }

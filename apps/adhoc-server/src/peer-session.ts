@@ -49,6 +49,8 @@ export const PING_MS = 1000;
 const LOOSE_MAX = 512 << 10;
 /** A frame's largest size: a sign the two don't understand each other, not a limit to meet. */
 const FRAME_MAX = 4 << 20;
+/** No bytes waiting for a frame: shared, never written to. */
+const EMPTY = new Uint8Array(0);
 
 /** One connection, as a session uses it. */
 export interface Transport {
@@ -108,7 +110,7 @@ export class PeerSession {
   /** Its HELLO went out on this connection, and the other's has come. */
   private sent?: Hello;
   private greeted = false;
-  private inbuf: Uint8Array = new Uint8Array(0);
+  private inbuf: Uint8Array = EMPTY;
   /** Whether the hub has been told `up`. */
   private live = false;
   private epoch = "";
@@ -117,6 +119,8 @@ export class PeerSession {
   /** How many of ours the other side has said it has; `kept` are those after. */
   private base = 0;
   private kept: Uint8Array[] = [];
+  /** The first unacked frame in `kept`; acked frames before it are dropped lazily. */
+  private keptHead = 0;
   private keptBytes = 0;
   private lostAt: number;
   /** Since when the other side can't be heard; undefined while it can. */
@@ -191,7 +195,7 @@ export class PeerSession {
     this.sent = undefined;
     if (this.greeted) this.downAt = this.now();
     this.greeted = false;
-    this.inbuf = new Uint8Array(0);
+    this.inbuf = EMPTY;
     this.lostAt = this.now();
     transport.close();
   }
@@ -200,7 +204,10 @@ export class PeerSession {
   received(transport: Transport, data: Uint8Array): void {
     if (transport !== this.transport) return;
     this.heardAt = this.now();
-    let buf = this.inbuf.length ? Buffer.concat([this.inbuf, data]) : Buffer.from(data);
+    // A view of the transport's chunk when nothing is left over; concat only the middle of a frame.
+    let buf = this.inbuf.length
+      ? Buffer.concat([this.inbuf, data])
+      : Buffer.from(data.buffer, data.byteOffset, data.byteLength);
     try {
       while (buf.length >= 4) {
         const size = buf.readUInt32LE(0);
@@ -217,7 +224,8 @@ export class PeerSession {
       this.end(`bad data: ${(error as Error).message}`);
       return;
     }
-    this.inbuf = buf;
+    // Don't keep a zero-length view of a big chunk alive.
+    this.inbuf = buf.length ? buf : EMPTY;
   }
 
   /** Sends a frame of peer-wire.ts's: kept until it has arrived, or gone if it can't go now. */
@@ -265,8 +273,13 @@ export class PeerSession {
   /** Everything the next process needs to go on; this one's connection ends. */
   handOver(): SessionState {
     this.detach();
-    const { live, epoch, peerEpoch, got, base, kept, rttMs: rtt, downAt } = this;
+    const { live, epoch, peerEpoch, got, base, rttMs: rtt, downAt } = this;
+    // Only the frames not yet acked go on; anything before keptHead is gone.
+    const kept = this.kept.slice(this.keptHead);
     this.live = false; // from here on it's the next one's
+    this.kept = [];
+    this.keptHead = 0;
+    this.keptBytes = 0;
     return { live, epoch, peerEpoch, got, base, kept, rtt, downAt };
   }
 
@@ -278,6 +291,7 @@ export class PeerSession {
     this.acked = state.got;
     this.base = state.base;
     this.kept = state.kept;
+    this.keptHead = 0;
     this.keptBytes = state.kept.reduce((n, frame) => n + frame.length, 0);
     this.rttMs = state.rtt;
     this.lostAt = this.now();
@@ -299,6 +313,7 @@ export class PeerSession {
     this.acked = 0;
     this.base = 0;
     this.kept = [];
+    this.keptHead = 0;
     this.keptBytes = 0;
     if (was) this.options.down(reason);
   }
@@ -310,7 +325,8 @@ export class PeerSession {
     switch (type) {
       case ACK: {
         const n = frame.readUInt32LE(1) - this.base;
-        if (n < 0 || n > this.kept.length) throw new Error("an ack for what wasn't sent");
+        if (n < 0 || n > this.kept.length - this.keptHead)
+          throw new Error("an ack for what wasn't sent");
         this.letGo(n);
         return;
       }
@@ -355,7 +371,7 @@ export class PeerSession {
       // Frames may have been added since our HELLO: they come after those it spoke of.
       this.letGo(theirs.got - this.base);
       this.connectedNow();
-      for (const frame of this.kept) this.writeFrame(frame);
+      for (let i = this.keptHead; i < this.kept.length; i++) this.writeFrame(this.kept[i]!);
       return;
     }
     const { transport } = this;
@@ -376,8 +392,18 @@ export class PeerSession {
 
   /** The other side has this many more of ours. */
   private letGo(n: number): void {
-    for (const frame of this.kept.splice(0, n)) this.keptBytes -= frame.length;
+    if (n <= 0) return;
+    const end = Math.min(this.keptHead + n, this.kept.length);
+    for (let i = this.keptHead; i < end; i++) this.keptBytes -= this.kept[i]!.length;
+    this.keptHead = end;
     this.base += n;
+    if (this.keptHead >= this.kept.length) {
+      this.kept.length = 0;
+      this.keptHead = 0;
+    } else if (this.keptHead >= 64 && this.keptHead * 2 >= this.kept.length) {
+      this.kept = this.kept.slice(this.keptHead);
+      this.keptHead = 0;
+    }
   }
 
   private ack(): void {
@@ -389,17 +415,30 @@ export class PeerSession {
   }
 
   private write(type: number, data: Uint8Array): void {
-    this.writeFrame(Buffer.concat([Buffer.of(type), data]));
+    // Length and type together, then the payload as its own chunk: a corked transport writes both in one go.
+    const head = Buffer.allocUnsafe(5);
+    head.writeUInt32LE(1 + data.length, 0);
+    head[4] = type;
+    const transport = this.transport!;
+    transport.send(head);
+    if (data.length) transport.send(data);
   }
 
   private writeFrame(frame: Uint8Array): void {
-    const size = Buffer.alloc(4);
-    size.writeUInt32LE(frame.length);
-    this.transport!.send(Buffer.concat([size, frame]));
+    // Length header and frame as separate chunks, avoiding a copy per frame on a corked socket.
+    const header = Buffer.allocUnsafe(4);
+    header.writeUInt32LE(frame.length, 0);
+    const transport = this.transport!;
+    transport.send(header);
+    transport.send(frame);
   }
 }
 
 /** Figures as a frame, for `sendFigures`: made once for all the servers it goes to. */
 export function encodeFigures(data: unknown): Uint8Array {
-  return Buffer.concat([Buffer.of(FIGURES), Buffer.from(JSON.stringify(data))]);
+  const text = JSON.stringify(data);
+  const out = Buffer.allocUnsafe(1 + Buffer.byteLength(text));
+  out[0] = FIGURES;
+  out.write(text, 1);
+  return out;
 }

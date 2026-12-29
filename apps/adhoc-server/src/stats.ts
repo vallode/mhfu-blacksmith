@@ -17,7 +17,7 @@
  * Unlinking a hunter deletes its rows; relinking moves them to the new ID.
  */
 
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, type StatementSync } from "node:sqlite";
 import type { HuntRecord } from "./hunts.js";
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
@@ -99,6 +99,9 @@ interface PairAdd {
 
 const CLEARED = 1;
 
+/** What a board's SQL takes: the day, twice for partners. */
+const boardArgs = (stat: Stat, from: number) => (stat === "partners" ? [from, from] : [from]);
+
 /** How a kept hunt record stands (hunts.corroborated); only those above REPORTED rank. */
 /** At the same time as another of the hunter's: it stays unranked whatever anyone reports. */
 export const OVERLAPS = -1;
@@ -125,15 +128,201 @@ const BOARD_SQL: Record<Stat, string> = {
       WHERE day >= ? AND corroborated > 0 AND result = ${CLEARED} GROUP BY hunter`,
 };
 
+/** The longest a record's quest can say it took: its u16 of seconds. */
+export const MAX_HUNT_MS = 0xffff * 1000;
+/**
+ * How long hall_spans are kept: a record may be a year old when it's sent
+ * (hunts.ts's MAX_AGE_S), and its quest's start and the slack go back under
+ * a day more.
+ */
+export const HALL_SPANS_KEPT_MS = 367 * DAY_MS;
+
+/** A board's value with its hunter's link: its account, and whether that shows its names. */
+export interface OwnedValue {
+  hunter: string;
+  value: number;
+  discordId: string;
+  saveName: string;
+  isPublic: boolean;
+}
+
+const HUNT_COLUMNS = [
+  "hunter",
+  "log",
+  "seq",
+  "received",
+  "ended",
+  "started",
+  "day",
+  "clock",
+  "disc",
+  "version",
+  "quest",
+  "flags",
+  "result",
+  "time_s",
+  "hunters",
+  "comrades",
+  "weapon_class",
+  "weapon",
+  "zenny",
+  "party_damage",
+  "party_faints",
+  "slain",
+  "captured",
+  "parts",
+  "monsters",
+  "damage",
+  "element",
+  "small_damage",
+  "fixed",
+  "counts",
+  "corroborated",
+] as const;
+
+/** A statement for each stat's board, its SQL from `sql`. */
+const perStat = (db: DatabaseSync, sql: (board: string) => string) =>
+  Object.fromEntries(STATS.map((s) => [s, db.prepare(sql(BOARD_SQL[s]))])) as Record<
+    Stat,
+    StatementSync
+  >;
+
+/** Every statement the store runs, prepared once. */
+const statements = (db: DatabaseSync) => ({
+  addDay: db.prepare(`
+    INSERT INTO stat_days (hunter, day, online, village, hall, sessions) VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT (hunter, day) DO UPDATE SET online = online + excluded.online,
+      village = village + excluded.village, hall = hall + excluded.hall,
+      sessions = sessions + excluded.sessions`),
+  addPair: db.prepare(`
+    INSERT INTO stat_pairs (day, a, b, hall) VALUES (?, ?, ?, ?)
+    ON CONFLICT (day, a, b) DO UPDATE SET hall = hall + excluded.hall`),
+  hallSeen: db.prepare(`
+    INSERT INTO hall_spans (hunter, since, until) VALUES (?, ?, ?)
+    ON CONFLICT (hunter, since) DO UPDATE SET until = MAX(until, excluded.until)`),
+  pruneSpans: db.prepare("DELETE FROM hall_spans WHERE until < ?"),
+  // +since: by hall_spans_hunter_until, where a recent quest has few spans after it, not by
+  // the primary key, where it has all of them before it.
+  inHall: db.prepare(
+    "SELECT 1 FROM hall_spans WHERE hunter = ? AND +since <= ? AND until >= ? LIMIT 1",
+  ),
+  moveDays: db.prepare(`
+    INSERT INTO stat_days (hunter, day, online, village, hall, sessions)
+    SELECT ?, day, online, village, hall, sessions FROM stat_days WHERE hunter = ?
+    ON CONFLICT (hunter, day) DO UPDATE SET online = online + excluded.online,
+      village = village + excluded.village, hall = hall + excluded.hall,
+      sessions = sessions + excluded.sessions`),
+  pairsOf: db.prepare("SELECT * FROM stat_pairs WHERE a = ? OR b = ?"),
+  moveSpans: db.prepare(`
+    INSERT INTO hall_spans (hunter, since, until) SELECT ?, since, until FROM hall_spans
+    WHERE hunter = ? ON CONFLICT (hunter, since) DO UPDATE SET until = MAX(until, excluded.until)`),
+  moveHunts: db.prepare("UPDATE OR IGNORE hunts SET hunter = ? WHERE hunter = ?"),
+  deleteDays: db.prepare("DELETE FROM stat_days WHERE hunter = ?"),
+  deletePairs: db.prepare("DELETE FROM stat_pairs WHERE a = ? OR b = ?"),
+  deleteHunts: db.prepare("DELETE FROM hunts WHERE hunter = ?"),
+  deleteSpans: db.prepare("DELETE FROM hall_spans WHERE hunter = ?"),
+  hasHunt: db.prepare(
+    "SELECT 1 FROM hunts WHERE hunter = ? AND log = ? AND seq = ? AND clock = ? AND quest = ?",
+  ),
+  huntsOn: db.prepare(
+    "SELECT COUNT(*) AS n FROM hunts WHERE hunter = ? AND day = ? AND NOT (log = ? AND seq = ?)",
+  ),
+  // The bounds on ended change no answer (to overlap at all, a quest ends after the other's
+  // start, and starts before its end): they keep it to hunts_hunter_ended's few.
+  overlapped: db.prepare(
+    `SELECT MAX(started) AS at FROM hunts
+       WHERE hunter = ? AND ended > ? AND ended < ? AND NOT (log = ? AND seq = ?)
+         AND MIN(ended, ?) - MAX(started, ?) > MIN(?, MIN(ended - started, ?) / 2.0)`,
+  ),
+  addHunt: db.prepare(
+    `INSERT OR REPLACE INTO hunts (${HUNT_COLUMNS.join(", ")})
+     VALUES (${HUNT_COLUMNS.map(() => "?").join(", ")})`,
+  ),
+  huntToMatch: db.prepare(
+    "SELECT quest, hunters, result, ended, day FROM hunts WHERE hunter = ? AND log = ? AND seq = ?",
+  ),
+  matching: db.prepare(
+    `SELECT hunter, log, seq FROM hunts WHERE quest = ? AND hunters = ? AND result = ?
+       AND corroborated > ${OVERLAPS} AND ended BETWEEN ? AND ? AND hunter != ?`,
+  ),
+  together: db.prepare(
+    "SELECT 1 FROM stat_pairs WHERE a = ? AND b = ? AND day BETWEEN ? AND ? AND hall > 0 LIMIT 1",
+  ),
+  corroborated: db.prepare(
+    "UPDATE hunts SET corroborated = ? WHERE hunter = ? AND log = ? AND seq = ?",
+  ),
+  huntToPlace: db.prepare(
+    `SELECT started, ended, hunters, corroborated FROM hunts
+       WHERE hunter = ? AND log = ? AND seq = ?`,
+  ),
+  hunts: db.prepare(
+    "SELECT seq, quest, corroborated FROM hunts WHERE hunter = ? ORDER BY ended DESC",
+  ),
+  board: perStat(db, (board) => board),
+  hallSeconds: db.prepare("SELECT COALESCE(SUM(hall), 0) AS s FROM stat_days WHERE hunter = ?"),
+  daysSummary: db.prepare(
+    `SELECT COALESCE(SUM(online), 0) AS online, COALESCE(SUM(village), 0) AS village,
+       COALESCE(SUM(hall), 0) AS hall, COALESCE(SUM(sessions), 0) AS sessions,
+       COUNT(CASE WHEN online > 0 THEN 1 END) AS days
+     FROM stat_days WHERE hunter = ? AND day >= ?`,
+  ),
+  partnersSummary: db.prepare(
+    `SELECT COUNT(DISTINCT other) AS n FROM (
+       SELECT b AS other FROM stat_pairs WHERE a = ? AND day >= ? AND hall > 0
+       UNION ALL SELECT a FROM stat_pairs WHERE b = ? AND day >= ? AND hall > 0)`,
+  ),
+  huntsSummary: db.prepare(
+    `SELECT COUNT(CASE WHEN corroborated > 0 THEN 1 END) AS hunts,
+       COALESCE(SUM(CASE WHEN corroborated > 0 THEN slain + captured END), 0) AS monsters,
+       COUNT(*) AS reportedHunts, COALESCE(SUM(slain + captured), 0) AS reportedMonsters
+     FROM hunts WHERE hunter = ? AND day >= ? AND result = ${CLEARED}`,
+  ),
+  isHidden: db.prepare("SELECT 1 FROM board_hidden WHERE discord_id = ?"),
+  show: db.prepare("DELETE FROM board_hidden WHERE discord_id = ?"),
+  hide: db.prepare("INSERT OR REPLACE INTO board_hidden (discord_id, at) VALUES (?, ?)"),
+});
+
+/** The boards joined with store.ts's hunters; undefined in a file without them. */
+const ownedBoards = (db: DatabaseSync) =>
+  db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'hunters'").get()
+    ? perStat(
+        db,
+        (board) =>
+          `SELECT b.hunter, b.v, h.discord_id, h.save_name, x.discord_id IS NULL AS public
+             FROM (${board}) AS b JOIN hunters AS h ON h.id = b.hunter
+             LEFT JOIN board_hidden AS x ON x.discord_id = h.discord_id
+             WHERE b.v > 0 ORDER BY b.v DESC, b.hunter`,
+      )
+    : undefined;
+
 export class StatsStore {
   readonly db: DatabaseSync;
+  /** Whether `close` closes the file: not one it was given open. */
+  private readonly ownsDb: boolean;
+  private readonly sql: ReturnType<typeof statements>;
+  private readonly owned: Record<Stat, StatementSync> | undefined;
+  /** Transactions open, one in another. */
+  private depth = 0;
+  /** Hunters whose hall time changed in the open transaction. */
+  private hallChanged = new Set<string>();
 
-  /** `path` the links' file, or ":memory:". */
-  constructor(path: string) {
-    this.db = new DatabaseSync(path);
+  /**
+   * Told which hunters' `hallSeconds` changed, once it's saved: a sample's
+   * (`add`), or a replaced hunter's, both IDs. Marks.invalidateHunter's.
+   */
+  onHallSecondsChanged?: (hunters: Iterable<string>) => void;
+
+  /** `from`: the links' file, ":memory:", or store.ts's open one to share (SqliteStore.db). */
+  constructor(from: string | DatabaseSync) {
+    this.ownsDb = typeof from === "string";
+    this.db = typeof from === "string" ? new DatabaseSync(from) : from;
+    if (this.ownsDb)
+      this.db.exec(`
+        PRAGMA journal_mode = WAL;
+        PRAGMA synchronous = NORMAL;
+        PRAGMA busy_timeout = 1000;
+      `);
     this.db.exec(`
-      PRAGMA journal_mode = WAL;
-      PRAGMA busy_timeout = 1000;
       CREATE TABLE IF NOT EXISTS stat_days (
         hunter TEXT NOT NULL,
         day INTEGER NOT NULL,
@@ -193,46 +382,69 @@ export class StatsStore {
       );
       CREATE INDEX IF NOT EXISTS hunts_match ON hunts (quest, ended);
       CREATE INDEX IF NOT EXISTS hunts_day ON hunts (hunter, day);
+      CREATE INDEX IF NOT EXISTS hunts_result_corr_day ON hunts (result, corroborated, day);
+      CREATE INDEX IF NOT EXISTS hunts_hunter_ended ON hunts (hunter, ended);
       CREATE TABLE IF NOT EXISTS hall_spans (
         hunter TEXT NOT NULL,
         since INTEGER NOT NULL,
         until INTEGER NOT NULL,
         PRIMARY KEY (hunter, since)
       ) WITHOUT ROWID;
+      CREATE INDEX IF NOT EXISTS hall_spans_hunter_until ON hall_spans (hunter, until);
       CREATE TABLE IF NOT EXISTS board_hidden (
         discord_id TEXT PRIMARY KEY,
         at INTEGER NOT NULL
       );
     `);
+    this.sql = statements(this.db);
+    this.owned = ownedBoards(this.db);
   }
 
-  private tx(work: () => void): void {
-    this.db.exec("BEGIN");
+  /**
+   * Runs `work` (nothing async) as one transaction: all its writes, or none if it
+   * throws. One within another is a savepoint, undone alone if its error is
+   * caught.
+   */
+  transaction<T>(work: () => T): T {
+    const inner = this.depth > 0;
+    const name = `t${this.depth}`;
+    // Immediate: a read before the first write would fail at once if another connection wrote between.
+    this.db.exec(inner ? `SAVEPOINT ${name}` : "BEGIN IMMEDIATE");
+    this.depth++;
+    let result: T;
     try {
-      work();
-      this.db.exec("COMMIT");
+      result = work();
+      this.db.exec(inner ? `RELEASE ${name}` : "COMMIT");
     } catch (error) {
-      this.db.exec("ROLLBACK");
+      try {
+        this.db.exec(inner ? `ROLLBACK TO ${name}; RELEASE ${name}` : "ROLLBACK");
+      } catch {
+        // SQLite undid the whole transaction itself (a full disk): `error` says why.
+      }
+      if (!inner) this.hallChanged.clear();
       throw error;
+    } finally {
+      this.depth--;
     }
+    if (!inner && this.hallChanged.size) {
+      const hunters = this.hallChanged;
+      this.hallChanged = new Set();
+      this.onHallSecondsChanged?.(hunters);
+    }
+    return result;
   }
 
   /** One sample's additions to a day. */
   add(day: number, hunters: DayAdd[], pairs: PairAdd[]): void {
     if (!hunters.length && !pairs.length) return;
-    const addDay = this.db.prepare(`
-      INSERT INTO stat_days (hunter, day, online, village, hall, sessions) VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT (hunter, day) DO UPDATE SET online = online + excluded.online,
-        village = village + excluded.village, hall = hall + excluded.hall,
-        sessions = sessions + excluded.sessions`);
-    const addPair = this.db.prepare(`
-      INSERT INTO stat_pairs (day, a, b, hall) VALUES (?, ?, ?, ?)
-      ON CONFLICT (day, a, b) DO UPDATE SET hall = hall + excluded.hall`);
-    this.tx(() => {
-      for (const h of hunters) addDay.run(h.hunter, day, h.online, h.village, h.hall, h.sessions);
+    this.transaction(() => {
+      for (const h of hunters) {
+        this.sql.addDay.run(h.hunter, day, h.online, h.village, h.hall, h.sessions);
+        if (h.hall) this.hallChanged.add(h.hunter);
+      }
       for (const p of pairs) {
         const [a, b] = p.a < p.b ? [p.a, p.b] : [p.b, p.a];
-        addPair.run(day, a, b, p.hall);
+        this.sql.addPair.run(day, a, b, p.hall);
       }
     });
   }
@@ -242,19 +454,17 @@ export class StatsStore {
    * from `since` (the first sample of a run of them) is made or stretched.
    */
   hallSeen(hunter: string, since: number, at: number): void {
-    this.db
-      .prepare(
-        `INSERT INTO hall_spans (hunter, since, until) VALUES (?, ?, ?)
-         ON CONFLICT (hunter, since) DO UPDATE SET until = MAX(until, excluded.until)`,
-      )
-      .run(hunter, since, at);
+    this.sql.hallSeen.run(hunter, since, at);
+  }
+
+  /** Deletes the spans too old for any hunt still to come (HALL_SPANS_KEPT_MS). */
+  pruneHallSpans(now: number): void {
+    this.sql.pruneSpans.run(now - HALL_SPANS_KEPT_MS);
   }
 
   /** Whether the hunter was seen in a hall with someone else between start and end, give or take `slack` ms. */
   inHallWithOthers(hunter: string, start: number, end: number, slack: number): boolean {
-    return !!this.db
-      .prepare("SELECT 1 FROM hall_spans WHERE hunter = ? AND since <= ? AND until >= ? LIMIT 1")
-      .get(hunter, end + slack, start - slack);
+    return !!this.sql.inHall.get(hunter, end + slack, start - slack);
   }
 
   /**
@@ -263,48 +473,32 @@ export class StatsStore {
    */
   replace(from: string, to: string | undefined): void {
     if (from === to) return;
-    this.tx(() => {
+    this.transaction(() => {
+      this.hallChanged.add(from);
       if (to !== undefined) {
-        this.db
-          .prepare(
-            `INSERT INTO stat_days (hunter, day, online, village, hall, sessions)
-             SELECT ?, day, online, village, hall, sessions FROM stat_days WHERE hunter = ?
-             ON CONFLICT (hunter, day) DO UPDATE SET online = online + excluded.online,
-               village = village + excluded.village, hall = hall + excluded.hall,
-               sessions = sessions + excluded.sessions`,
-          )
-          .run(to, from);
-        const pairs = this.db
-          .prepare("SELECT * FROM stat_pairs WHERE a = ? OR b = ?")
-          .all(from, from) as unknown as {
+        this.hallChanged.add(to);
+        this.sql.moveDays.run(to, from);
+        const pairs = this.sql.pairsOf.all(from, from) as unknown as {
           day: number;
           a: string;
           b: string;
           hall: number;
         }[];
-        const addPair = this.db.prepare(`
-          INSERT INTO stat_pairs (day, a, b, hall) VALUES (?, ?, ?, ?)
-          ON CONFLICT (day, a, b) DO UPDATE SET hall = hall + excluded.hall`);
         for (const p of pairs) {
           const other = p.a === from ? p.b : p.a;
           if (other === to) continue;
           const [a, b] = to < other ? [to, other] : [other, to];
-          addPair.run(p.day, a, b, p.hall);
+          this.sql.addPair.run(p.day, a, b, p.hall);
         }
-        this.db
-          .prepare(
-            `INSERT INTO hall_spans (hunter, since, until) SELECT ?, since, until FROM hall_spans
-             WHERE hunter = ? ON CONFLICT (hunter, since) DO UPDATE SET until = MAX(until, excluded.until)`,
-          )
-          .run(to, from);
+        this.sql.moveSpans.run(to, from);
         // The same save goes on counting its records from where it was; a new one of the same name
         // counts its own (`log`), so it takes none of these's places.
-        this.db.prepare("UPDATE OR IGNORE hunts SET hunter = ? WHERE hunter = ?").run(to, from);
+        this.sql.moveHunts.run(to, from);
       }
-      this.db.prepare("DELETE FROM stat_days WHERE hunter = ?").run(from);
-      this.db.prepare("DELETE FROM stat_pairs WHERE a = ? OR b = ?").run(from, from);
-      this.db.prepare("DELETE FROM hunts WHERE hunter = ?").run(from);
-      this.db.prepare("DELETE FROM hall_spans WHERE hunter = ?").run(from);
+      this.sql.deleteDays.run(from);
+      this.sql.deletePairs.run(from, from);
+      this.sql.deleteHunts.run(from);
+      this.sql.deleteSpans.run(from);
     });
   }
 
@@ -316,21 +510,12 @@ export class StatsStore {
    * one in the old one's place, as the game's own file does.
    */
   hasHunt(r: HuntRecord): boolean {
-    return !!this.db
-      .prepare(
-        "SELECT 1 FROM hunts WHERE hunter = ? AND log = ? AND seq = ? AND clock = ? AND quest = ?",
-      )
-      .get(r.hunter, r.log, r.seq, r.ended, r.quest);
+    return !!this.sql.hasHunt.get(r.hunter, r.log, r.seq, r.ended, r.quest);
   }
 
   /** The hunter's records of quests that ended on this day, this one aside. */
   huntsOn({ hunter, log, seq }: HuntKey, day: number): number {
-    const r = this.db
-      .prepare(
-        "SELECT COUNT(*) AS n FROM hunts WHERE hunter = ? AND day = ? AND NOT (log = ? AND seq = ?)",
-      )
-      .get(hunter, day, log, seq) as { n: number };
-    return Number(r.n);
+    return Number((this.sql.huntsOn.get(hunter, day, log, seq) as { n: number }).n);
   }
 
   /**
@@ -346,18 +531,23 @@ export class StatsStore {
     end: number,
     slack: number,
   ): number | undefined {
-    const r = this.db
-      .prepare(
-        `SELECT MAX(started) AS at FROM hunts WHERE hunter = ? AND NOT (log = ? AND seq = ?)
-           AND MIN(ended, ?) - MAX(started, ?) > MIN(?, MIN(ended - started, ?) / 2.0)`,
-      )
-      .get(hunter, log, seq, end, start, slack, end - start) as { at: number | null };
+    const r = this.sql.overlapped.get(
+      hunter,
+      start,
+      end + MAX_HUNT_MS,
+      log,
+      seq,
+      end,
+      start,
+      slack,
+      end - start,
+    ) as { at: number | null };
     return r.at === null ? undefined : Number(r.at);
   }
 
   /** Keeps a record, in place of any with its number. */
   addHunt(r: HuntRecord, ended: number, received: number, corroborated = REPORTED): void {
-    const row = {
+    const row: Record<(typeof HUNT_COLUMNS)[number], string | number> = {
       hunter: r.hunter,
       log: r.log,
       seq: r.seq,
@@ -390,12 +580,7 @@ export class StatsStore {
       counts: JSON.stringify(r.counts),
       corroborated,
     };
-    const names = Object.keys(row);
-    this.db
-      .prepare(
-        `INSERT OR REPLACE INTO hunts (${names.join(", ")}) VALUES (${names.map(() => "?").join(", ")})`,
-      )
-      .run(...Object.values(row));
+    this.sql.addHunt.run(...HUNT_COLUMNS.map((name) => row[name]));
   }
 
   /**
@@ -405,41 +590,25 @@ export class StatsStore {
    * two were in a Gathering Hall together that day or the one before.
    */
   corroborate({ hunter, log, seq }: HuntKey, within: number): boolean {
-    const mine = this.db
-      .prepare(
-        `SELECT quest, hunters, result, ended, day FROM hunts
-           WHERE hunter = ? AND log = ? AND seq = ?`,
-      )
-      .get(hunter, log, seq) as
+    const mine = this.sql.huntToMatch.get(hunter, log, seq) as
       { quest: number; hunters: number; result: number; ended: number; day: number } | undefined;
     if (!mine || mine.hunters < 2) return false;
-    const others = this.db
-      .prepare(
-        `SELECT hunter, log, seq FROM hunts WHERE quest = ? AND hunters = ? AND result = ?
-           AND corroborated > ${OVERLAPS} AND ended BETWEEN ? AND ? AND hunter != ?`,
-      )
-      .all(
-        mine.quest,
-        mine.hunters,
-        mine.result,
-        mine.ended - within,
-        mine.ended + within,
-        hunter,
-      ) as unknown as HuntKey[];
-    const together = this.db.prepare(
-      "SELECT 1 FROM stat_pairs WHERE a = ? AND b = ? AND day BETWEEN ? AND ? AND hall > 0 LIMIT 1",
-    );
-    const mark = this.db.prepare(
-      `UPDATE hunts SET corroborated = ${BY_PARTY} WHERE hunter = ? AND log = ? AND seq = ?`,
-    );
+    const others = this.sql.matching.all(
+      mine.quest,
+      mine.hunters,
+      mine.result,
+      mine.ended - within,
+      mine.ended + within,
+      hunter,
+    ) as unknown as HuntKey[];
     let found = false;
     for (const o of others) {
       const [a, b] = hunter < o.hunter ? [hunter, o.hunter] : [o.hunter, hunter];
-      if (!together.get(a, b, mine.day - 1, mine.day)) continue;
-      mark.run(o.hunter, o.log, o.seq);
+      if (!this.sql.together.get(a, b, mine.day - 1, mine.day)) continue;
+      this.sql.corroborated.run(BY_PARTY, o.hunter, o.log, o.seq);
       found = true;
     }
-    if (found) mark.run(hunter, log, seq);
+    if (found) this.sql.corroborated.run(BY_PARTY, hunter, log, seq);
     return found;
   }
 
@@ -449,81 +618,65 @@ export class StatsStore {
    * on, give or take `slack` ms.
    */
   corroborateByHall({ hunter, log, seq }: HuntKey, slack: number): boolean {
-    const mine = this.db
-      .prepare(
-        `SELECT started, ended, hunters, corroborated FROM hunts
-           WHERE hunter = ? AND log = ? AND seq = ?`,
-      )
-      .get(hunter, log, seq) as
+    const mine = this.sql.huntToPlace.get(hunter, log, seq) as
       { started: number; ended: number; hunters: number; corroborated: number } | undefined;
     if (!mine || mine.hunters < 2 || mine.corroborated !== REPORTED) return false;
     if (!this.inHallWithOthers(hunter, mine.started, mine.ended, slack)) return false;
-    this.db
-      .prepare(
-        `UPDATE hunts SET corroborated = ${BY_HALL} WHERE hunter = ? AND log = ? AND seq = ?`,
-      )
-      .run(hunter, log, seq);
+    this.sql.corroborated.run(BY_HALL, hunter, log, seq);
     return true;
   }
 
   /** A hunter's records, newest first (for tests and the hunt feed to come). */
   hunts(hunter: string): { seq: number; quest: number; corroborated: number }[] {
-    return this.db
-      .prepare("SELECT seq, quest, corroborated FROM hunts WHERE hunter = ? ORDER BY ended DESC")
-      .all(hunter)
-      .map((r) => ({
-        seq: Number(r.seq),
-        quest: Number(r.quest),
-        corroborated: Number(r.corroborated),
-      }));
+    return this.sql.hunts.all(hunter).map((r) => ({
+      seq: Number(r.seq),
+      quest: Number(r.quest),
+      corroborated: Number(r.corroborated),
+    }));
   }
 
   // Reading.
 
   /** Every hunter's value of a stat from a day on, highest first; hunters at 0 left out. */
   board(stat: Stat, from: number): { hunter: string; value: number }[] {
-    const sql = BOARD_SQL[stat];
-    const args = stat === "partners" ? [from, from] : [from];
-    const rows = this.db.prepare(sql).all(...args) as unknown as { hunter: string; v: number }[];
+    const rows = this.sql.board[stat].all(...boardArgs(stat, from)) as unknown as {
+      hunter: string;
+      v: number;
+    }[];
     return rows
       .map((r) => ({ hunter: r.hunter, value: Number(r.v) }))
       .filter((r) => r.value > 0)
       .sort((a, b) => b.value - a.value || (a.hunter < b.hunter ? -1 : 1));
   }
 
+  /**
+   * `board` with each hunter's link and whether its account shows, in one
+   * query, hunters no longer linked left out; undefined when the links aren't
+   * in this file, or weren't when it was opened.
+   */
+  ownedBoard(stat: Stat, from: number): OwnedValue[] | undefined {
+    const rows = this.owned?.[stat].all(...boardArgs(stat, from)) as unknown as
+      | { hunter: string; v: number; discord_id: string; save_name: string; public: number }[]
+      | undefined;
+    return rows?.map((r) => ({
+      hunter: r.hunter,
+      value: Number(r.v),
+      discordId: r.discord_id,
+      saveName: r.save_name,
+      isPublic: !!r.public,
+    }));
+  }
+
   /** The hunter's time in the halls, all days, in seconds: Hall Regular's (marks.ts). */
   hallSeconds(hunter: string): number {
-    const r = this.db
-      .prepare("SELECT COALESCE(SUM(hall), 0) AS s FROM stat_days WHERE hunter = ?")
-      .get(hunter) as { s: number };
-    return Number(r.s);
+    return Number((this.sql.hallSeconds.get(hunter) as { s: number }).s);
   }
 
   /** One hunter's numbers from a day on. */
   summary(hunter: string, from: number): Summary {
-    const d = this.db
-      .prepare(
-        `SELECT COALESCE(SUM(online), 0) AS online, COALESCE(SUM(village), 0) AS village,
-           COALESCE(SUM(hall), 0) AS hall, COALESCE(SUM(sessions), 0) AS sessions,
-           COUNT(CASE WHEN online > 0 THEN 1 END) AS days
-         FROM stat_days WHERE hunter = ? AND day >= ?`,
-      )
-      .get(hunter, from) as Record<string, number>;
-    const p = this.db
-      .prepare(
-        `SELECT COUNT(DISTINCT other) AS n FROM (
-           SELECT b AS other FROM stat_pairs WHERE a = ? AND day >= ? AND hall > 0
-           UNION ALL SELECT a FROM stat_pairs WHERE b = ? AND day >= ? AND hall > 0)`,
-      )
-      .get(hunter, from, hunter, from) as { n: number };
-    const h = this.db
-      .prepare(
-        `SELECT COUNT(CASE WHEN corroborated > 0 THEN 1 END) AS hunts,
-           COALESCE(SUM(CASE WHEN corroborated > 0 THEN slain + captured END), 0) AS monsters,
-           COUNT(*) AS reportedHunts, COALESCE(SUM(slain + captured), 0) AS reportedMonsters
-         FROM hunts WHERE hunter = ? AND day >= ? AND result = ${CLEARED}`,
-      )
-      .get(hunter, from) as Record<string, number>;
+    const d = this.sql.daysSummary.get(hunter, from) as Record<string, number>;
+    const p = this.sql.partnersSummary.get(hunter, from, hunter, from) as { n: number };
+    const h = this.sql.huntsSummary.get(hunter, from) as Record<string, number>;
     return {
       playtime: Number(d.online),
       hall: Number(d.hall),
@@ -541,22 +694,18 @@ export class StatsStore {
   // Whether an account's names show (the bot's /stats button): shown unless it hid them.
 
   isPublic(discordId: string): boolean {
-    return !this.db.prepare("SELECT 1 FROM board_hidden WHERE discord_id = ?").get(discordId);
+    return !this.sql.isHidden.get(discordId);
   }
 
   setPublic(discordId: string, shown: boolean, now: number): void {
-    if (shown) {
-      // Shown is the default: no row to keep.
-      this.db.prepare("DELETE FROM board_hidden WHERE discord_id = ?").run(discordId);
-      return;
-    }
-    this.db
-      .prepare("INSERT OR REPLACE INTO board_hidden (discord_id, at) VALUES (?, ?)")
-      .run(discordId, now);
+    // Shown is the default: no row to keep.
+    if (shown) this.sql.show.run(discordId);
+    else this.sql.hide.run(discordId, now);
   }
 
+  /** Closes the file, unless it's store.ts's, which closes it itself. */
   close(): void {
-    this.db.close();
+    if (this.ownsDb) this.db.close();
   }
 }
 
@@ -572,6 +721,8 @@ export class Tracker {
   private last = new Set<string>();
   /** Hunters in a hall with others at the last sample, and when that run of samples began. */
   private withOthers = new Map<string, number>();
+  /** The day the old hall spans were last deleted. */
+  private prunedOn: number | undefined;
 
   /**
    * `everyS`: what one sample counts for, in seconds (how often it's run).
@@ -638,16 +789,23 @@ export class Tracker {
           pairs.push({ a: members[i]!, b: members[j]!, hall: s });
     }
     const now = this.now();
-    this.store.add(Math.floor(now / DAY_MS), hunters, pairs);
-    this.last = new Set(where.keys());
+    const day = Math.floor(now / DAY_MS);
     // In a hall with anyone else, on any of the hunter's logins.
     const withOthers = new Map<string, number>();
     for (const p of presence) {
       if (whereOf(p.group) !== "hall" || !(p.others ?? 0) || withOthers.has(p.hunter)) continue;
-      const since = this.withOthers.get(p.hunter) ?? now;
-      this.store.hallSeen(p.hunter, since, now);
-      withOthers.set(p.hunter, since);
+      withOthers.set(p.hunter, this.withOthers.get(p.hunter) ?? now);
     }
+    // Nobody there is nothing to write, not even an empty transaction.
+    if (hunters.length) {
+      this.store.transaction(() => {
+        this.store.add(day, hunters, pairs);
+        for (const [hunter, since] of withOthers) this.store.hallSeen(hunter, since, now);
+        if (day !== this.prunedOn) this.store.pruneHallSpans(now);
+      });
+      this.prunedOn = day;
+    }
+    this.last = new Set(where.keys());
     this.withOthers = withOthers;
   }
 }

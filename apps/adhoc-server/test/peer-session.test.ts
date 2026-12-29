@@ -26,11 +26,18 @@ const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
 function inside(session: PeerSession) {
   return session as unknown as {
     kept: Uint8Array[];
+    keptHead: number;
+    keptBytes: number;
     base: number;
     got: number;
     epoch: string;
     peerEpoch: string;
   };
+}
+
+function keptCount(session: PeerSession): number {
+  const s = inside(session);
+  return s.kept.length - s.keptHead;
 }
 
 class FakeTransport implements Transport {
@@ -40,9 +47,12 @@ class FakeTransport implements Transport {
   closed = false;
   /** Every frame passed to send, for checking what went out. */
   sent: Uint8Array[] = [];
+  /** The exact buffers passed to send, before copying, for checking zero-copy writes. */
+  raw: Uint8Array[] = [];
 
   send(data: Uint8Array): void {
     if (this.closed) return;
+    this.raw.push(data);
     const copy = Buffer.from(data);
     this.sent.push(copy);
     this.out.push(copy);
@@ -221,7 +231,19 @@ class Rig {
   }
 }
 
-const sentTypes = (t: FakeTransport) => t.sent.map((frame) => frame[4]!);
+function sentTypes(t: FakeTransport): number[] {
+  const all = Buffer.concat(t.sent);
+  const types: number[] = [];
+  let at = 0;
+  while (at + 4 <= all.length) {
+    const size = all.readUInt32LE(at);
+    at += 4;
+    if (at + size > all.length) break;
+    types.push(all[at]!);
+    at += size;
+  }
+  return types;
+}
 
 const control = (text: string) => Uint8Array.from([CONTROL, ...Buffer.from(text)]);
 const ptp = (text: string) => Uint8Array.from([PTP, ...Buffer.from(text)]);
@@ -373,7 +395,7 @@ test("loose frames are delivered when connected and lost while disconnected, nev
   r.s0.session.send(datagram("before hello"));
   r.drain();
   assert.deepEqual(r.s1.frames, []);
-  assert.equal(inside(r.s0.session).kept.length, 0);
+  assert.equal(keptCount(r.s0.session), 0);
 });
 
 test("a loose frame waiting behind too many bytes is dropped", () => {
@@ -496,9 +518,9 @@ test("exceeding KEPT_MAX ends the session", () => {
   r.s0.session.send(control("over"));
   assert.equal(r.s0.session.isLive, false);
   assert.deepEqual(r.s0.downs, ["too much waiting for the other server"]);
-  assert.equal(inside(r.s0.session).kept.length, 0);
+  assert.equal(keptCount(r.s0.session), 0);
   r.s0.session.send(control("after"));
-  assert.equal(inside(r.s0.session).kept.length, 0);
+  assert.equal(keptCount(r.s0.session), 0);
 });
 
 test("ping goes out each PING_MS and pong sets rtt", () => {
@@ -534,15 +556,15 @@ test("acks let kept frames go as the other side receives them", () => {
   const c = r.connection!;
   const frames = [control("one"), ptp("two"), control("three")];
   for (const frame of frames) r.s0.session.send(frame);
-  assert.equal(inside(r.s0.session).kept.length, 3);
+  assert.equal(keptCount(r.s0.session), 3);
   r.pump(0, 4 + frames[0]!.length);
   assert.equal(inside(r.s1.session).got, 1);
-  assert.equal(inside(r.s0.session).kept.length, 3);
+  assert.equal(keptCount(r.s0.session), 3);
   r.s1.session.tick();
   assert.deepEqual(sentTypes(c.ends[1]).slice(-2), [ACK, PING]);
   r.pump(1);
   assert.equal(inside(r.s0.session).base, 1);
-  assert.equal(inside(r.s0.session).kept.length, 2);
+  assert.equal(keptCount(r.s0.session), 2);
   const sent = c.ends[1].sent.length;
   r.s1.session.tick();
   assert.equal(c.ends[1].sent.length, sent);
@@ -551,7 +573,7 @@ test("acks let kept frames go as the other side receives them", () => {
   assert.deepEqual(sentTypes(c.ends[1]).slice(-1), [ACK]);
   r.pump(1);
   assert.equal(inside(r.s0.session).base, 3);
-  assert.equal(inside(r.s0.session).kept.length, 0);
+  assert.equal(keptCount(r.s0.session), 0);
   assert.deepEqual(r.s1.frames.map(hex), frames.map(hex));
 });
 
@@ -898,4 +920,106 @@ test("how long there has been no connection goes on over failed tries and a hand
   // An older release doesn't say since when.
   next.takeOver({ ...state, downAt: undefined });
   assert.equal(next.downMs, 0);
+});
+
+test("acked frames leave by a head index, compacting only when large or empty", () => {
+  const r = new Rig();
+  r.connect();
+  r.drain();
+  const frames = Array.from({ length: 70 }, (_, i) => control(`f${i}`));
+  for (const frame of frames) r.s0.session.send(frame);
+  const s = inside(r.s0.session);
+  assert.equal(keptCount(r.s0.session), 70);
+  assert.equal(s.keptHead, 0);
+  for (let n = 1; n <= 63; n++) {
+    r.feed(0, ackFrame(n));
+    assert.equal(s.keptHead, n);
+    assert.equal(s.kept.length, 70);
+    assert.equal(keptCount(r.s0.session), 70 - n);
+  }
+  // At 64 with half or more behind it, it compacts.
+  r.feed(0, ackFrame(64));
+  assert.equal(s.keptHead, 0);
+  assert.equal(s.kept.length, 6);
+  assert.deepEqual(s.kept.map(hex), frames.slice(64).map(hex));
+  r.feed(0, ackFrame(70));
+  assert.equal(s.kept.length, 0);
+  assert.equal(s.keptHead, 0);
+  assert.equal(keptCount(r.s0.session), 0);
+  assert.equal(s.keptBytes, 0);
+});
+
+test("handOver keeps only frames after keptHead; reconnect resends just those", () => {
+  const r = new Rig();
+  r.connect();
+  r.drain();
+  const frames = [control("a"), ptp("b"), control("c"), ptp("d")];
+  for (const frame of frames) r.s0.session.send(frame);
+  r.pump(0, 4 + frames[0]!.length);
+  assert.equal(inside(r.s1.session).got, 1);
+  r.feed(0, ackFrame(1));
+  assert.equal(inside(r.s0.session).keptHead, 1);
+  const state = r.s0.session.handOver();
+  assert.deepEqual(state.kept.map(hex), frames.slice(1).map(hex));
+  const next = new PeerSession(r.s0.options);
+  next.takeOver(state);
+  assert.equal(inside(next).keptHead, 0);
+  assert.equal(keptCount(next), 3);
+  assert.equal(
+    inside(next).keptBytes,
+    frames.slice(1).reduce((n, frame) => n + frame.length, 0),
+  );
+  r.s0.session = next;
+  r.s1.frames.length = 0;
+  r.cut();
+  r.connect();
+  r.drain();
+  assert.deepEqual(r.s1.frames.map(hex), frames.slice(1).map(hex));
+});
+
+test("an ack beyond the unacked frames is rejected even with acked frames still in the array", () => {
+  const r = new Rig();
+  r.connect();
+  r.drain();
+  for (const text of ["a", "b", "c", "d"]) r.s0.session.send(control(text));
+  r.feed(0, ackFrame(2));
+  assert.equal(inside(r.s0.session).keptHead, 2);
+  assert.equal(inside(r.s0.session).kept.length, 4);
+  r.feed(0, ackFrame(5));
+  assert.equal(r.s0.session.isLive, false);
+  assert.deepEqual(r.s0.downs, ["bad data: an ack for what wasn't sent"]);
+});
+
+test("received frames are zero-copy views of the incoming bytes", () => {
+  const r = new Rig();
+  r.connect();
+  r.drain();
+  let seen: Uint8Array | undefined;
+  r.s0.options.frame = (bytes) => {
+    seen = bytes;
+  };
+  const wire = framed(CONTROL, Buffer.from("view"));
+  const holder = new Uint8Array(wire.length + 10);
+  holder.set(wire, 5);
+  const chunk = holder.subarray(5, 5 + wire.length);
+  r.s0.session.received(r.connection!.ends[0], chunk);
+  assert.ok(seen);
+  assert.equal(seen.buffer, holder.buffer);
+  assert.equal(seen.byteOffset, 5 + 4);
+  assert.equal(Buffer.from(seen).toString("hex"), wire.subarray(4).toString("hex"));
+});
+
+test("sending a frame writes its length header and payload as separate chunks without copying", () => {
+  const r = new Rig();
+  r.connect();
+  r.drain();
+  const transport = r.connection!.ends[0];
+  transport.raw.length = 0;
+  const frame = control("zero copy");
+  r.s0.session.send(frame);
+  assert.equal(transport.raw.length, 2);
+  assert.equal(transport.raw[0]!.length, 4);
+  assert.equal(Buffer.from(transport.raw[0]!).readUInt32LE(0), frame.length);
+  assert.equal(transport.raw[1], frame);
+  assert.equal(inside(r.s0.session).keptBytes, frame.length);
 });

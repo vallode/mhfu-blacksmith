@@ -374,3 +374,75 @@ test("a frame decodes from a view with bytes around it, leaving them out of its 
     );
   }
 });
+
+test("decoded payloads and MACs are views of the input, not copies", () => {
+  const frames: PeerFrame[] = [
+    { type: PTP, stream: 9, ours: true, data: Uint8Array.of(1, 2, 3) },
+    {
+      type: DATAGRAM,
+      from: 9,
+      dmac: 0x010203040506,
+      dport: 7,
+      payload: Uint8Array.of(4, 5),
+    },
+    {
+      type: DELIVER,
+      to: 9,
+      mac: Uint8Array.of(2, 0, 0, 0, 0, 9),
+      port: 7,
+      payload: Uint8Array.of(6),
+    },
+  ];
+  for (const frame of frames) {
+    const encoded = encodeFrame(frame);
+    const big = new Uint8Array(encoded.length + 8).fill(0xaa);
+    big.set(encoded, 4);
+    const view = big.subarray(4, 4 + encoded.length);
+    const back = decodeFrame(view);
+    if (back.type === PTP) {
+      assert.equal(back.data.buffer, big.buffer);
+      assert.equal(back.data.byteOffset, 4 + 6);
+      assert.deepEqual([...back.data], [1, 2, 3]);
+      big[4 + 6] = 9;
+      assert.equal(back.data[0], 9);
+    } else if (back.type === DATAGRAM) {
+      assert.equal(back.payload.buffer, big.buffer);
+      assert.equal(back.payload.byteOffset, 4 + 13);
+      assert.deepEqual([...back.payload], [4, 5]);
+      big[4 + 13] = 8;
+      assert.equal(back.payload[0], 8);
+    } else {
+      assert.equal(back.type, DELIVER);
+      assert.equal(back.mac.buffer, big.buffer);
+      assert.equal(back.mac.byteOffset, 4 + 5);
+      assert.equal(back.payload.buffer, big.buffer);
+      assert.equal(back.payload.byteOffset, 4 + 13);
+      big[4 + 5] = 7;
+      big[4 + 13] = 9;
+      assert.equal(back.mac[0], 7);
+      assert.equal(back.payload[0], 9);
+    }
+  }
+});
+
+test("control byte fields unpack from exact offset views, including empty and all byte values", () => {
+  const empty = new Uint8Array(0);
+  const every = offsetView(Uint8Array.from({ length: 256 }, (_, i) => i));
+  const message: PeerMessage = {
+    t: "login",
+    id: 1,
+    mac: "02:00:00:00:00:01",
+    name: every,
+    product: "ULES01213",
+    ip: 1,
+    stamp: 2,
+    hallName: empty,
+  };
+  const back = roundTripMessage(message);
+  assert.equal(back.t, "login");
+  if (back.t !== "login") throw new Error("not a login");
+  assert.deepEqual([...back.name], [...every]);
+  assert.equal(Buffer.isBuffer(back.name), false);
+  assert.equal(back.hallName?.length, 0);
+  assert.equal(Buffer.isBuffer(back.hallName), false);
+});

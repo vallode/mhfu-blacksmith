@@ -40,6 +40,15 @@ test("other names are anyone's: ones that only hold a protected one, and ones of
   assert.equal(foldName("ハンター").length > 0, true, "other scripts keep their letters");
 });
 
+test("foldName: an ASCII name folds as it does with a character of another script beside it", () => {
+  // "é", which folds to "e", takes the whole name the long way round.
+  for (let a = 0; a < 0x80; a++) {
+    const name = `${String.fromCharCode(a)}x${String.fromCharCode(0x7f - a)}`;
+    assert.equal(`${foldName(name)}e`, foldName(`${name}é`), JSON.stringify(name));
+  }
+  assert.equal(foldName("V@11 0-D3!|$ 269"), "vallodells269");
+});
+
 test("the server's own names are nobody's, with a team or without", () => {
   for (const n of [names, new Names()]) {
     assert.equal(n.allows("Server", "1"), false);
