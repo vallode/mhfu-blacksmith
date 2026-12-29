@@ -37,7 +37,7 @@ export async function findBox(psp: Psp): Promise<number> {
     const memory = await psp.read(at, PIECE);
     for (let i = memory.indexOf("GHST"); i >= 0; i = memory.indexOf("GHST", i + 1)) {
       if (i % 4 || i + 0x2c > memory.length) continue;
-      if (memory.readUInt32LE(i + 0x24) <= 6 && memory.readUInt32LE(i + WANT) <= 1) return at + i;
+      if (memory.readUInt32LE(i + 0x24) <= 7 && memory.readUInt32LE(i + WANT) <= 1) return at + i;
     }
   }
   throw new Error("No rf_ghost_box in memory: is online play on this disc?");

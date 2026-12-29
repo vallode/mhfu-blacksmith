@@ -69,3 +69,14 @@ test("offsetOf: the shared socket alone reads as offset 0, or PPSSPP's default",
   assert.equal(offsetOf([SHARED_PORT]), 0);
   assert.equal(offsetOf([SHARED_PORT + 10000, 30100]), 10000);
 });
+
+test("offsetOf: in the village the ghosts' port wins a tie, but not over a far rounder offset", () => {
+  for (const offset of [0, 100, 500, 1234, 10000, 10500, 60000]) {
+    const port = relayPort(20100, offset);
+    assert.equal(offsetOf([port], undefined, true), offset);
+    assert.equal(offsetOf([port], offsetOf([port]), true), offset, "over an earlier guess");
+  }
+  // An older disc's feature socket, alone: at 0, not the ghosts' at 9.
+  assert.equal(offsetOf([20109], undefined, true), 0);
+  assert.equal(offsetOf([30103], undefined, true), 10000);
+});

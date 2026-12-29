@@ -1758,6 +1758,7 @@ export class Hub {
     if (group.hall >= 0) increment(this.hallHunters, game);
     this.rosters.delete(game);
     conn.group = group;
+    if (village) this.reoffset(conn); // the ghosts' socket may be open already: it's known as theirs now
     conn.groupAt = this.now();
     if (conn.server === undefined)
       this.logSession(conn, () => `join ${who(conn)} ${text} (${group.members.size} in it)`);
@@ -2327,6 +2328,7 @@ export class Hub {
     const offset = offsetOf(
       from.map((po) => po.port),
       known,
+      login.group?.text === HUB_GROUP,
     );
     const turnedHere = here && !login.offsetHere;
     login.offsetHere = here;

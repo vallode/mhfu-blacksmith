@@ -10,7 +10,8 @@ import { NET_EXTERNS_AT, SHARED_PORT, bootBlob, netShareObjects } from "./game.j
 const PAD_READ = 0x08868f50;
 const CTRL = 0x09a40000;
 const STATE = 0x09a30000;
-const GHOSTS_UP = 0x08a80000;
+const GHOSTS_SOCKET = 0x08a80000;
+const GHOSTS = 9;
 const OWN_MAC = [0, 2, 3, 4, 5, 6];
 const WOULD_BLOCK = 0x80410709;
 const GONE = 0x80410001;
@@ -21,9 +22,9 @@ const FRAME_BYTES = 0x1400;
 
 function share({ online = true, ghosts = true } = {}) {
   const externs: Record<string, number> = online
-    ? { ...NET_EXTERNS_AT, rf_ghost_online_now: GHOSTS_UP }
+    ? { ...NET_EXTERNS_AT, rf_ghost_socket: GHOSTS_SOCKET }
     : Object.fromEntries(Object.keys(NET_EXTERNS_AT).map((k) => [k, 0]));
-  if (!ghosts) delete externs.rf_ghost_online_now;
+  if (!ghosts) delete externs.rf_ghost_socket;
   const g = bootBlob({
     objects: netShareObjects(),
     externs,
@@ -63,7 +64,7 @@ function share({ online = true, ghosts = true } = {}) {
       cpu.write(arg(3), next.data);
       return 0;
     });
-    cpu.native.set(GHOSTS_UP, () => (village ? 1 : 0));
+    cpu.native.set(GHOSTS_SOCKET, () => (village ? GHOSTS : -1));
   }
   const setHall = (on: boolean) => {
     cpu.setU32(STATE + NET_EXTERNS_AT.rf_net_online, on ? 1 : 0);
@@ -91,6 +92,13 @@ function share({ online = true, ghosts = true } = {}) {
     hall: setHall,
     village: (on: boolean) => (village = on),
     villageToo: () => cpu.setU8(g.symbol("rf_net_village"), 1),
+    /** village-ghosts.c hands on a packet of its socket's. */
+    put: (from: number[], data: Buffer) => {
+      const at = 0x09a50000;
+      cpu.write(at, Buffer.from(from));
+      cpu.write(at + 0x10, data);
+      cpu.call(g.symbol("rf_net_put"), [at, at + 0x10, data.length]);
+    },
     inbox,
     fail: (on: boolean) => (fails = on),
     packets,
@@ -141,22 +149,51 @@ test("the net going down closes it; up again opens it again at once", () => {
   assert.equal(s.opened(), 2, "a feature sees it's a new one");
 });
 
-test("the village: open only if asked for, while the ghosts' net is up; to the hall opens it again", () => {
+test("the village: the ghosts' own socket, only if asked for and while their net is up; the hall opens one", () => {
   const s = share();
   s.village(true);
   s.frames(3);
-  assert.equal(s.counts().created, 0, "not asked for");
+  assert.ok(s.sock() < 0, "not asked for");
   s.villageToo();
-  s.frames(1);
-  assert.deepEqual(s.counts(), { created: 1, deleted: 0 });
+  s.frames(3);
+  assert.equal(s.sock(), GHOSTS);
+  assert.equal(s.opened(), 1);
+  assert.deepEqual([...s.cpu.bytes(s.g.symbol("rf_net_own_mac"), 6)], OWN_MAC);
   s.village(false);
   s.frames(1);
-  assert.deepEqual(s.counts(), { created: 1, deleted: 1 }, "ghosts' net down");
+  assert.ok(s.sock() < 0, "ghosts' net down");
   s.village(true);
   s.frames(1);
+  assert.equal(s.opened(), 2, "a feature sees it's a new one");
+  assert.deepEqual(s.counts(), { created: 0, deleted: 0 }, "theirs to open and close");
   s.hall(true);
   s.frames(1);
-  assert.deepEqual(s.counts(), { created: 3, deleted: 2 }, "the two nets aren't one");
+  assert.equal(s.sock(), 7);
+  assert.deepEqual(s.counts(), { created: 1, deleted: 0 }, "the two nets aren't one");
+});
+
+test("the village: what the ghosts hand on is the frame's, and nothing past its room or in the hall", () => {
+  const s = share();
+  s.villageToo();
+  s.put(OWN_MAC, Buffer.from("LNK1"));
+  assert.deepEqual(s.packets(), [], "not on yet");
+  s.village(true);
+  s.frames(1);
+  const a = { from: [1, 2, 3, 4, 5, 6], data: Buffer.from("LNK1abc") };
+  const b = { from: [9, 8, 7, 6, 5, 4], data: Buffer.alloc(LONGEST, 0x5a) };
+  s.put(a.from, a.data);
+  s.put(b.from, b.data);
+  assert.deepEqual(s.packets(), [a, b]);
+  s.put(b.from, Buffer.alloc(LONGEST + 1));
+  assert.equal(s.packets().length, 2, "longer than any feature's");
+  for (let k = 0; k < 6; k++) s.put(b.from, b.data);
+  assert.deepEqual(s.packets(), [a, b, b, b, b], "what fits the frame");
+  s.frames(1);
+  assert.deepEqual(s.packets(), []);
+  s.hall(true);
+  s.frames(1);
+  s.put(a.from, a.data);
+  assert.deepEqual(s.packets(), []);
 });
 
 test("with no village ghosts linked, the village is nowhere", () => {

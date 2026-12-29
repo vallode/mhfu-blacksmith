@@ -46,7 +46,8 @@ test("net states are named, and one past the blob's last isn't", () => {
   assert.equal(netName(0), "off");
   assert.equal(netName(4), "on");
   assert.equal(netName(6), "shut");
-  assert.equal(netName(7), "?");
+  assert.equal(netName(7), "login");
+  assert.equal(netName(8), "?");
 });
 
 const ran = (name: string, wrong: string | null): RaceResult => ({
