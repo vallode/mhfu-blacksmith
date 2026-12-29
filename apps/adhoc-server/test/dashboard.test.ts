@@ -203,6 +203,7 @@ function openPage() {
   let source!: { onerror?: () => void };
 
   const winListeners = new Map<string, () => void>();
+  const intervals: (() => void)[] = [];
   let computedStyleCalls = 0;
   let propertyCalls = 0;
   const mediaListeners = new Map<string, Set<() => void>>();
@@ -242,6 +243,7 @@ function openPage() {
     requestAnimationFrame: (fn: () => void) => fn(),
     setTimeout,
     clearTimeout,
+    setInterval: (fn: () => void) => void intervals.push(fn),
     EventSource: function () {
       const es = {
         addEventListener: (name: string, fn: (e: { data: string }) => void) => {
@@ -265,6 +267,7 @@ function openPage() {
     context,
     source,
     showTab,
+    intervals,
     mediaListeners,
     computedStyleCalls: () => computedStyleCalls,
     propertyCalls: () => propertyCalls,
@@ -437,14 +440,23 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
   assert.match(lag.querySelector(".svg")!.innerHTML, /class="guide"[\s\S]*Players may notice/);
   const figuresTable = () => byId.get("figures")!.innerHTML;
   const row = (name: string) =>
-    new RegExp(`<td>${name}</td>(.*?)</tr>`).exec(figuresTable())![1]!.replace(/<[^>]+>/g, "|");
-  assert.equal(row("Delay, worst"), "|3.0 ms|max 3.0 ms||");
-  assert.equal(row("Delay, 99%"), "|1.2 ms|avg 1.2 ms||");
-  assert.equal(row("Delay, average"), "|0.4 ms|avg 0.4 ms||");
+    new RegExp(`<td[^>]*>${name}</td>(.*?)</tr>`)
+      .exec(figuresTable())![1]!
+      .replace(/<[^>]+>/g, "|");
+  assert.equal(row("Delay, 99%"), "|1.2 ms|Average, 10 min 1.2 ms||||");
   // A server that doesn't say, as without records.
-  assert.equal(row("Unique players, 7 days"), "|\u2013|");
+  assert.equal(row("Unique players, 30 days"), "|\u2013|");
   // The sample with no ping counts for nothing in the mean.
-  assert.equal(row("Average ping"), "|120 ms|avg 90 ms||");
+  assert.equal(row("Average ping"), "|120 ms|Average, 10 min 90 ms||||");
+  // What's seldom needed waits for its button.
+  assert.doesNotMatch(figuresTable(), /Delay, worst|7 days|Datagrams/);
+  byId.get("more-figures")!.on.get("click")!({});
+  assert.equal(byId.get("more-figures")!.textContent, "Fewer figures");
+  assert.equal(row("Delay, worst"), "|3.0 ms|Highest, 10 min 3.0 ms||||");
+  assert.equal(row("Delay, average"), "|0.4 ms|Average, 10 min 0.4 ms||||");
+  assert.equal(row("Unique players, 7 days"), "|\u2013|");
+  byId.get("more-figures")!.on.get("click")!({});
+  assert.doesNotMatch(figuresTable(), /Delay, worst/);
   // One server alone: no columns to tell apart, nor servers to pick from.
   assert.doesNotMatch(figuresTable(), /<thead>/);
   // Three worsts half a minute apart but one 99% and one average, each a point by itself: the older samples' are gaps, not 0.
@@ -471,7 +483,7 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
       live: { users: 0, halls: [], groups: [], clients: {} },
     }),
   });
-  assert.equal(row("Average ping"), "|\u2013|avg 90 ms||");
+  assert.equal(row("Average ping"), "|\u2013|Average, 10 min 90 ms||||");
 
   // The hidden Log tab draws its lines when switched to.
   showTab("log");
@@ -608,7 +620,7 @@ test("linked servers: a column and a line each, all of them together, and what c
   const table = () => byId.get("figures")!.innerHTML;
   const row = (name: string) =>
     [
-      ...new RegExp(`<tr[^>]*><td>${name}[<].*?</tr>`)
+      ...new RegExp(`<tr[^>]*><td[^>]*>${name}[<].*?</tr>`)
         .exec(table())![0]
         .matchAll(/<td[^>]*>([^<]*)/g),
     ]
@@ -646,14 +658,15 @@ test("linked servers: a column and a line each, all of them together, and what c
   assert.deepEqual(row("Average ping"), ["80 ms", "100 ms", "20 ms", "–"]);
   // One that doesn't say its own yet leaves the other's.
   assert.deepEqual(row("Delay, 99%"), ["2.0 ms", "–", "2.0 ms", "–"]);
+  byId.get("more-figures")!.on.get("click")!({});
   assert.deepEqual(row("Connections"), ["15", "12", "3", "–"]);
   assert.deepEqual(row("CPU"), ["20%", "4.0%", "20%", "–"]);
   assert.deepEqual(row("Traffic in"), ["1.5 KB/s", "1.0 KB/s", "500 B/s", "–"]);
   assert.match(table(), /2 of 3/);
-  assert.match(table(), /173 ms away/);
+  assert.match(table(), /Singapore, 173 ms away/);
   assert.match(table(), /older release/);
   assert.doesNotMatch(table(), /<US>/);
-  assert.match(byId.get("far-links")!.innerHTML, /SG–US: linked, 210 ms/);
+  assert.match(byId.get("far-links")!.innerHTML, /SG–US 210 ms/);
   assert.equal(byId.get("links")!.innerHTML, "");
   assert.equal(byId.get("errs-title")!.textContent, "2 errors in the last 10 minutes: 2 on SG.");
   assert.equal(byId.get("tab-log-n")!.textContent, "");
@@ -695,6 +708,172 @@ test("linked servers: a column and a line each, all of them together, and what c
   assert.match(table(), /no link</);
   assert.match(byId.get("peak")!.textContent, /^Without SG: no link\./);
   assert.match((context.document as { title: string }).title, /^No link/);
+});
+
+test("each server's local time, and each figure's last 24 hours as a line on the row's scale", () => {
+  const { byId, listeners, showTab } = openPage();
+  showTab("overview");
+  const MINUTE = 60_000;
+  const now = Math.floor(Date.now() / MINUTE) * MINUTE + 30_000;
+  const newest = now - 30_000 - MINUTE;
+  const minute = (at: number, more: object) => ({
+    ...{ at, hunters: 6, village: 0, halls: 0, connections: 1, msgsIn: 0, bytesIn: 0, bytesOut: 0 },
+    ...{ pdpIn: 0, refused: 0, cpu: 0.1, rss: 1, lag: 1, errors: 0, logins: 1, logouts: 0 },
+    ...{ ownHunters: 3, ownVillage: 0, ownHalls: 0, ...more },
+  });
+  const send = (event: string, data: unknown) =>
+    listeners.get(event)!({ data: JSON.stringify(data) });
+  const minutes = (n: number, more: object) =>
+    Array.from({ length: n }, (_, i) => minute(newest - (n - 1 - i) * MINUTE, more));
+  // Germany: 24 hours, less one half hour. Singapore: the last hour, and 10 minutes that are no half hour.
+  const gap = newest + MINUTE - 10 * 30 * MINUTE;
+  send("history", {
+    minutes: minutes(1440, { ping: 100, pinged: 3 }).filter(
+      (m) => m.at < gap || m.at >= gap + 30 * MINUTE,
+    ),
+    "minutes:1": minutes(70, { ping: 20, pinged: 1, cpu: 0.2 }),
+    recent: [minute(now, { ping: 100, pinged: 3 })],
+    "recent:1": [minute(now, { ping: 20, pinged: 1 })],
+  });
+  const server = { connected: true, fresh: true };
+  send("hello", {
+    ...{ release: "abc1234", startedAt: now, everyMs: 1000 },
+    live: {
+      ...{ at: now, users: 0, halls: [], groups: [], clients: {} },
+      servers: [
+        { ...server, id: 0, short: "EU", name: "Germany", self: true, zone: "Europe/Berlin" },
+        { ...server, id: 1, short: "SG", name: "Singapore", zone: "Asia/Singapore" },
+        { ...server, id: 2, short: "XX", name: "Nowhere", fresh: false },
+      ],
+    },
+  });
+  const table = byId.get("figures")!.innerHTML;
+  const heads = table.split("<th ").slice(2);
+  assert.match(heads[0]!, /EU<\/span><span class="sub">(\w{3} )?\d\d:\d\d</);
+  assert.match(heads[1]!, /SG<\/span><span class="sub">(\w{3} )?\d\d:\d\d</);
+  assert.doesNotMatch(heads[2]!, /\d\d:\d\d/);
+
+  // All, EU, SG, XX: each point's half hour and height, from 15 (nothing) to 1 (the row's highest).
+  const lines = (name: string) =>
+    new RegExp(`>${name}</td>(.*?)</tr>`)
+      .exec(table)![1]!
+      .split("<td ")
+      .slice(1)
+      .map((td) => /class="line" d="([^"]*)"/.exec(td)?.[1]);
+  const cpu = lines("CPU");
+  assert.equal(cpu[1]!.match(/M/g)!.length, 2);
+  assert.match(cpu[1]!, /^M0 8\.0L.*L37 8\.0M39 8\.0L.*L47 8\.0$/);
+  assert.equal(cpu[2], "M46 1.0L47 1.0");
+  assert.equal(cpu[3], undefined);
+  // All: the highest CPU, the logins added up, the ping by player ((3 × 100 + 20) / 4), everyone online.
+  assert.match(cpu[0]!, /L45 8\.0L46 1\.0L47 1\.0$/);
+  assert.match(lines("Logins, 1 hour")[0]!, /L45 8\.0L46 1\.0L47 1\.0$/);
+  assert.match(lines("Average ping")[0]!, /L45 1\.0L46 3\.8L47 3\.8$/);
+  assert.match(lines("Hunters")[0]!, /L47 1\.0$/);
+  // Not kept by the half hour: no line.
+  assert.deepEqual(lines("Errors, 24 hours"), [undefined, undefined, undefined, undefined]);
+});
+
+test("All's line: a gap where a server's is, the most at one time, and a zone the browser lacks", () => {
+  const { byId, listeners, showTab, intervals, source } = openPage();
+  showTab("overview");
+  const MINUTE = 60_000;
+  const send = (event: string, data: unknown) =>
+    listeners.get(event)!({ data: JSON.stringify(data) });
+  const hello = (zone: string) => {
+    const server = { connected: true, fresh: true };
+    send("hello", {
+      ...{ release: "abc1234", startedAt: 1, everyMs: 1000 },
+      live: {
+        ...{ at: 1, users: 0, halls: [], groups: [], clients: {} },
+        servers: [
+          { ...server, id: 0, short: "EU", name: "Germany", self: true, zone },
+          { ...server, id: 1, short: "SG", name: "Singapore" },
+        ],
+      },
+    });
+  };
+  // Before there's a sample, the button leaves the log's lines alone.
+  send("history", { log: [{ at: 1, level: "info", text: "booted" }] });
+  hello("Europe/Berlin");
+  showTab("log");
+  byId.get("more-figures")!.on.get("click")!({});
+  assert.match(byId.get("log")!.innerHTML, /booted/);
+  showTab("overview");
+
+  const now = Math.floor(Date.now() / MINUTE) * MINUTE;
+  // Each half hour EU has 40 connections in its first minute and SG in its last, 10 otherwise.
+  const minutes = (busy: number, down: (slot: number) => boolean) =>
+    Array.from({ length: 1440 }, (_, i) => i)
+      .filter((i) => !down(Math.floor(i / 30)))
+      .map((i) => ({
+        ...{ at: now - (1440 - i) * MINUTE, hunters: 2, village: 0, halls: 0, msgsIn: 0 },
+        ...{ bytesIn: 1000, bytesOut: 0, pdpIn: 0, refused: 0, cpu: 0.1, rss: 1, lag: 1 },
+        ...{ errors: 0, logins: 0, logouts: 0, ownHunters: 1, ownVillage: 0, ownHalls: 0 },
+        connections: i % 30 === busy ? 40 : 10,
+      }));
+  const history = () => {
+    const eu = minutes(0, () => false);
+    // Not there for the first two half hours, then down for one.
+    const sg = minutes(29, (slot) => slot < 2 || slot === 20);
+    send("history", { minutes: eu, "minutes:1": sg });
+    send("history", { recent: [{ ...eu[0]!, at: now }], "recent:1": [{ ...sg[0]!, at: now }] });
+  };
+  history();
+  hello("Europe/Berlin");
+  const table = () => byId.get("figures")!.innerHTML;
+  const all = (name: string) =>
+    new RegExp(`>${name}</td><td .*?class="line" d="([^"]*)"`).exec(table())![1]!;
+  assert.match(all("Traffic in"), /^M0 8\.0L1 8\.0L2 1\.0L.*L19 1\.0M21 1\.0L.*L47 1\.0$/);
+  assert.match(all("Hunters"), /L19 1\.0M21 1\.0L/);
+  // The same outage at the start of the 24 hours: SG's hours tell it was there before it.
+  const edge = (hours: object[]) => {
+    const eu = minutes(0, () => false);
+    const sg = minutes(29, (slot) => slot < 4);
+    send("history", { minutes: eu, "minutes:1": sg, "hours:1": hours });
+    send("history", { recent: [{ ...eu[0]!, at: now }] });
+    hello("Europe/Berlin");
+    return all("Traffic in");
+  };
+  assert.match(edge([{ ...minutes(0, () => false)[0]!, at: now - 1500 * MINUTE }]), /^M4 1\.0L/);
+  assert.match(edge([]), /^M0 8\.0L.*L3 8\.0L4 1\.0L/);
+  // An hour partly within them may be from before SG's first minute.
+  const straddling = { ...minutes(0, () => false)[0]!, at: now - 1450 * MINUTE };
+  assert.match(edge([straddling]), /^M0 8\.0L.*L3 8\.0L4 1\.0L/);
+  // This server is just back, with nothing kept: the other's lines still end now.
+  send("history", { "minutes:1": minutes(0, () => false) });
+  send("history", { recent: [{ ...minutes(0, () => false)[0]!, at: now }] });
+  hello("Europe/Berlin");
+  assert.match(table(), /class="line" d="M0 [^"]*L47 /);
+  // Refused connections show unasked.
+  byId.get("more-figures")!.on.get("click")!({});
+  assert.doesNotMatch(table(), />Connections</);
+  send("sample", {
+    sample: { ...minutes(0, () => false)[0]!, at: now + 1000, refused: 40 },
+    live: null,
+  });
+  assert.match(table(), />Connections<.*?40 refused/);
+  byId.get("more-figures")!.on.get("click")!({});
+  history();
+  hello("Europe/Berlin");
+  // What isn't added up has no gap.
+  assert.equal(all("CPU").match(/M/g)!.length, 1);
+  // 50 at one time, not 80: EU's own 40 is four fifths of the way up.
+  assert.match(table(), />Connections<.*?class="line" d="[^"]*L47 1\.0".*?d="[^"]*L47 3\.8"/);
+  assert.match(table(), /EU<\/span><span class="sub">/);
+
+  // The clocks go on while the stream is down.
+  byId.get("figures")!.innerHTML = "";
+  intervals.forEach((fn) => fn());
+  assert.equal(table(), "");
+  source.onerror!();
+  intervals.forEach((fn) => fn());
+  assert.match(table(), /EU<\/span><span class="sub">/);
+
+  history();
+  hello("Not/AZone");
+  assert.match(table(), /EU<\/span><\/th>/);
+  assert.match(all("CPU"), /^M0/);
 });
 
 test("hidden tabs are skipped on updates and drawn from current state when switched to", () => {
@@ -934,6 +1113,7 @@ test("charts group by the local day across a clock change, and lines end on a wh
     const { group, groupLine, timeTicks } = new Function(
       "var MINUTE = 60000, HOUR = 3600000, DAY = 86400000;" +
         part("function fold(", "function minuteOf(") +
+        part("function sumOf(", "// One server's figures") +
         part("function shiftDays(", "function niceStep(") +
         part("var TIME_STEPS", "var SKEL_WAVE") +
         "return { group: group, groupLine: groupLine, timeTicks: timeTicks };",

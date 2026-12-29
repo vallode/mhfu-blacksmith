@@ -80,9 +80,12 @@ export interface Sample {
    * so far. Not there in samples from before it was kept.
    */
   lagP99?: number;
-  /** The players' average round trip, in ms, when known. Only in one-second samples: a fold leaves it out. */
+  /** The players' average round trip, in ms, when known. */
   ping?: number;
-  /** How many players that's the average of. */
+  /**
+   * How many players that's the average of: in a fold the mean over all of it, so that it weighs
+   * by how long they were on.
+   */
   pinged?: number;
   /** Caught errors (Hub.failed), logins and logouts in the span. */
   errors: number;
@@ -325,6 +328,7 @@ type Optional = {
  * and logouts summed. A sample from before the health fields has them as 0,
  * and one from before the mean lag counts for nothing in it. The lag's 99th
  * percentile is each minute's last, which is of all of it, and their mean.
+ * The ping is by player, of the samples that have one.
  */
 export function fold(samples: Sample[], unit = MINUTE_MS): Sample {
   const max = (key: keyof Sample) => Math.max(...samples.map((s) => s[key] ?? 0));
@@ -342,6 +346,10 @@ export function fold(samples: Sample[], unit = MINUTE_MS): Sample {
       ),
     ).values(),
   ];
+  const pings = samples.flatMap(({ ping, pinged = 1 }) =>
+    ping === undefined || !pinged ? [] : [{ ping, pinged }],
+  );
+  const pinged = pings.reduce((n, p) => n + p.pinged, 0);
   return {
     at: Math.floor(samples[0]!.at / unit) * unit,
     hunters: max("hunters"),
@@ -365,6 +373,12 @@ export function fold(samples: Sample[], unit = MINUTE_MS): Sample {
     lag: max("lag"),
     ...(means.length ? { lagMean: means.reduce((n, v) => n + v, 0) / means.length } : {}),
     ...(p99s.length ? { lagP99: p99s.reduce((n, v) => n + v, 0) / p99s.length } : {}),
+    ...(pinged
+      ? {
+          ping: pings.reduce((n, p) => n + p.ping * p.pinged, 0) / pinged,
+          pinged: pinged / samples.length,
+        }
+      : {}),
     errors: sum("errors"),
     logins: sum("logins"),
     logouts: sum("logouts"),

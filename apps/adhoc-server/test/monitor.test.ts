@@ -390,12 +390,21 @@ test("the 99th percentile lag passes through, and folds to each minute's last, t
   assert.equal("lagP99" in fold([at(0)]), false);
 });
 
-test("the average ping passes through when known, and a fold leaves it out", () => {
+test("the average ping passes through when known, and a fold has it by player", () => {
   const monitor = scripted([reading(0), reading(1000, { pingMs: 90 }), reading(2000)]);
   const sample = monitor.tick()!;
   assert.equal(sample.ping, 90);
   assert.equal("ping" in monitor.tick()!, false);
-  assert.equal("ping" in fold([sample]), false);
+  assert.equal(fold([sample]).ping, 90);
+  const folded = fold([
+    { ...sample, ping: 100, pinged: 3 },
+    { ...sample, ping: undefined, pinged: undefined },
+    { ...sample, ping: 20, pinged: 1 },
+  ]);
+  assert.deepEqual([folded.ping, folded.pinged], [80, 4 / 3]);
+  assert.equal("ping" in fold([{ ...sample, ping: undefined }]), false);
+  // An average of nobody counts for nothing.
+  assert.equal("ping" in fold([{ ...sample, pinged: 0 }]), false);
 });
 
 test("fold keeps the longest lag and sums errors, logins and logouts", () => {

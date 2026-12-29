@@ -52,7 +52,8 @@
  *   PEERS             where the servers with lower numbers are: 0=host,1=host:port
  *   PEER_PORT         where those with higher ones connect, on HOST (default 27315)
  *   SERVER_NAMES      what the dashboard and alerts call the servers (default
- *                     "0=EU Germany,1=SG Singapore,2=US United States": short, then whole)
+ *                     DEFAULT_SERVER_NAMES in servers.ts): "0=EU Germany @Europe/Berlin",
+ *                     short, then whole, then the time zone
  *   ALERT_WEBHOOK     a Discord webhook to post alerts to (alerts.ts); none without it
  *   CRASH_FILE        where a crash leaves its stack for the next start to report
  *                     (default $STATE_DIRECTORY/crash.txt; none without either)

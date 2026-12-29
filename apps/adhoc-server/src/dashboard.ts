@@ -11,7 +11,9 @@
  * With linked servers (servers.ts) the figures have a column for each and one for all of them,
  * and the charts a line for each, or one server's alone. The others' samples come as this one's do:
  * lists of the history named with their number ("recent:1"), then an "other" event each. A server
- * that isn't heard from has dashes, not zeros. The log is this server's alone.
+ * that isn't heard from has dashes, not zeros. The log is this server's alone. Most figures have their last
+ * 24 hours as a small line under it, and each server its local time over them; the figures seldom
+ * needed are behind a button.
  *
  * It looks like the MHFU Blacksmith and Whetstone sites: their tokens,
  * in-game frame, font and background (look.ts, inlined in place of the LOOK
@@ -137,11 +139,25 @@ h1,h2,h3{margin:0;font-weight:normal}
 .figures td:first-child,.figures th:first-child{padding-left:.4rem;text-align:left}
 .figures th{color:#fff}
 .figures th .sub,.figures td .sub{display:block;line-height:1.2}
-.figures .good{color:var(--color-positive)}
 .figures .warn{color:var(--color-gem-yellow)}
 .figures .bad{color:var(--color-negative)}
 .figures .gone{color:rgb(255 255 255 / .4)}
-#far-links{padding:.8rem .4rem 0}
+/* A figure's last 24 hours, in its server's colour. */
+.spark{position:relative;display:block;height:1.6rem;margin:.1rem 0 .2rem}
+.spark svg{display:block;width:100%;height:100%;overflow:visible}
+.spark path{vector-effect:non-scaling-stroke}
+.spark .line{fill:none;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round;stroke-linecap:round}
+.spark .area{fill:currentColor;fill-opacity:.14}
+.spark i{position:absolute;top:0;bottom:0;width:1px;background:var(--color-parchment)}
+#figure-tip{position:fixed;z-index:3}
+.figures td{position:relative}
+.unseen{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.about-row{max-width:36rem;white-space:normal}
+.foot{flex:none;display:flex;flex-wrap:wrap;align-items:baseline;gap:.4rem 1.6rem;padding:.8rem .4rem 0}
+#far-links{display:flex;flex-wrap:wrap;gap:.2rem 1.6rem;letter-spacing:.02em}
+#more-figures{margin-left:auto;padding:0;border:0;background:none;cursor:pointer;color:rgb(255 255 255 / .8);text-shadow:var(--shadow)}
+#more-figures:focus-visible{outline:2px solid #fff;outline-offset:2px}
+@media (hover:hover){#more-figures:hover{color:#fff}}
 #far-links .bad{color:var(--color-negative)}
 #links{display:contents}
 
@@ -294,7 +310,10 @@ tr.who.open td{border-bottom-color:transparent}
     </div>
     <div class="fill">
       <div id="figures"><span class="skel" style="width:100%" aria-hidden="true"></span></div>
-      <div class="sub" id="far-links"></div>
+    </div>
+    <div class="foot sub">
+      <div id="far-links" title="The round trip between each two servers"></div>
+      <button type="button" id="more-figures" aria-expanded="false" aria-controls="figures">More figures</button>
     </div>
   </section>
 
@@ -312,6 +331,7 @@ tr.who.open td{border-bottom-color:transparent}
     <div class="charts" id="charts"></div>
   </section>
 </main>
+<div class="tip" id="figure-tip"></div>
 
 <main class="page" id="page-hunters" role="tabpanel" aria-labelledby="tab-hunters" hidden>
   <section class="panel hunters" aria-label="Hunters">
@@ -416,6 +436,7 @@ tr.who.open td{border-bottom-color:transparent}
     var p99s = {};
     list.forEach(function (s) { if (s.lagP99 !== undefined) p99s[minuteOf(s.at)] = s.lagP99; });
     var tails = Object.keys(p99s);
+    var measured = list.filter(function (s) { return s.ping !== undefined && pinged(s); });
     return {
       at: Math.floor(list[0].at / unit) * unit,
       hunters: max("hunters"), village: max("village"), halls: max("halls"), connections: max("connections"),
@@ -424,6 +445,8 @@ tr.who.open td{border-bottom-color:transparent}
       refused: sum("refused"), cpu: mean("cpu"), rss: max("rss"),
       lag: max("lag"), lagMean: timed.length ? timed.reduce(function (n, s) { return n + s.lagMean; }, 0) / timed.length : undefined,
       lagP99: tails.length ? tails.reduce(function (n, m) { return n + p99s[m]; }, 0) / tails.length : undefined,
+      ping: weighed(measured, function (s) { return s.ping; }, pinged),
+      pinged: measured.length ? sumOf(measured, pinged) / list.length : undefined,
       errors: sum("errors"), logins: sum("logins"), logouts: sum("logouts")
     };
   }
@@ -825,37 +848,118 @@ tr.who.open td{border-bottom-color:transparent}
     return out;
   }
   function or(n, fmt) { return n === undefined ? "\u2013" : fmt(n); }
-  function mean10(n, fmt) { return n === undefined ? "" : "avg " + fmt(n); }
   // The different players over each of unique.ts's PERIODS; the server counts them, as a player of several days or servers is one.
   var UNIQUE = "Different players by MAC address, over whole UTC days, today so far included. All counts one who was on several servers once. A dash: a server hasn't said yet, or can't of a day in it: over 1,000 players (made-up addresses), or its file is unreadable";
   function uniqueOf(k) { return function (f) { return f.unique && f.unique[k] !== null ? int(f.unique[k]) : "\u2013"; }; }
-  // The rows: their name, what they are (and how All has them, where it isn't the sum), the figure, what's under
-  // it (over the last 10 minutes), whether that's bad, and what's under All's instead.
+  // The rows: their name, what they are (about), the figure now (value), what's under it only when there's
+  // something to say (note), and whether that's bad. k: the sample's field its line is of, shown by fmt, and how
+  // All has it (all), and what fold makes of it (of); in its tip too are the figures around it (tip). more: shown only when asked for.
+  var AVG = "Average, 10 min";
   var ROWS = [
-    ["Hunters", "Logged in now", function (f) { return int(f.hunters); }],
-    ["Unique players, today", UNIQUE, uniqueOf(0)],
-    ["Unique players, 7 days", UNIQUE, uniqueOf(1)],
-    ["Unique players, 30 days", UNIQUE, uniqueOf(2)],
-    ["Average ping", "Each hunter's round trip to their own server, the lowest of the last few minutes, now and over 10 minutes. All counts each hunter once, not each server", function (f) { return or(f.ping, ms); }, function (f) { return mean10(f.pingMean, ms); }],
-    ["Connections", "Open now", function (f) { return int(f.conns); }, function (f) { return f.refused ? int(f.refused) + " refused" : ""; }],
-    ["Logins, 1 hour", "In the last hour", function (f) { return int(f.logins); }, function (f) { return int(f.logouts) + " out"; }],
-    ["Errors, 24 hours", "Caught in the last 24 hours", function (f) { return int(f.errors); }, null, function (f) { return f.errors > 0; }],
-    ["CPU", "Share of one core, now and the mean of 10 minutes. All is the highest", function (f) { return pct(f.cpu); }, function (f) { return mean10(f.cpuMean, pct); }, null, "highest"],
-    ["Memory", "Resident", function (f) { return bytes(f.rss); }],
-    ["Delay, worst", "Event loop: the longest a packet waited to be read, in the last second and in 10 minutes. All is the highest", function (f) { return ms(f.lag); }, function (f) { return "max " + ms(f.lagWorst); }, null, "highest"],
-    ["Delay, 99%", "Event loop: a packet waited no longer than this to be read 99% of the time, over the last minute and the mean of 10. All is the highest", function (f) { return or(f.lagP99, ms); }, function (f) { return mean10(f.lagP99Mean, ms); }, null, "highest"],
-    ["Delay, average", "Event loop: how long a packet waits to be read, now and over 10 minutes. All is by hunter", function (f) { return or(f.lagMean, ms); }, function (f) { return mean10(f.lagUsual, ms); }],
-    ["Traffic in", "Now and the mean of 10 minutes", function (f) { return rate(f.inn); }, function (f) { return mean10(f.innMean, rate); }],
-    ["Traffic out", "Now and the mean of 10 minutes", function (f) { return rate(f.out); }, function (f) { return mean10(f.outMean, rate); }],
-    ["Datagrams in", "PDP, a second", function (f) { return int(f.pdp); }, function (f) { return mean10(f.pdpMean, int); }]
+    { name: "Hunters", about: "Logged in now", value: function (f) { return int(f.hunters); }, k: "ownHunters", of: "most", fmt: int, all: "own" },
+    { name: "Unique players, today", about: UNIQUE, value: uniqueOf(0) },
+    { name: "Unique players, 7 days", about: UNIQUE, value: uniqueOf(1), more: true },
+    { name: "Unique players, 30 days", about: UNIQUE, value: uniqueOf(2) },
+    { name: "Average ping", about: "Each hunter's round trip to their own server, the lowest of the last few minutes. All counts each hunter once, not each server", value: function (f) { return or(f.ping, ms); }, k: "ping", of: "mean", fmt: ms, all: "ping", tip: function (f) { return [[AVG, or(f.pingMean, ms)]]; } },
+    { name: "Connections", about: "Open now", value: function (f) { return int(f.conns); }, note: function (f) { return f.refused ? int(f.refused) + " refused" : ""; }, k: "connections", of: "most", fmt: int, all: "sum", more: true },
+    { name: "Logins, 1 hour", about: "In the last hour. The line is of each half hour's", value: function (f) { return int(f.logins); }, k: "logins", of: "total", fmt: int, all: "sum", tip: function (f) { return [["Logouts, 1 hour", int(f.logouts)]]; } },
+    { name: "Errors, 24 hours", about: "Caught in the last 24 hours", value: function (f) { return int(f.errors); }, bad: function (f) { return f.errors > 0; } },
+    { name: "CPU", about: "Share of one core. All is the highest", value: function (f) { return pct(f.cpu); }, k: "cpu", of: "mean", fmt: pct, all: "max", tip: function (f) { return [[AVG, pct(f.cpuMean)]]; } },
+    { name: "Memory", about: "Resident", value: function (f) { return bytes(f.rss); }, k: "rss", of: "most", fmt: bytes, all: "sum", more: true },
+    { name: "Delay, worst", about: "Event loop: the longest a packet waited to be read, in the last second. All is the highest", value: function (f) { return ms(f.lag); }, k: "lag", of: "most", fmt: ms, all: "max", tip: function (f) { return [["Highest, 10 min", ms(f.lagWorst)]]; }, more: true },
+    { name: "Delay, 99%", about: "Event loop: a packet waited no longer than this to be read 99% of the time, over the last minute. All is the highest", value: function (f) { return or(f.lagP99, ms); }, k: "lagP99", of: "mean", fmt: ms, all: "max", tip: function (f) { return [[AVG, or(f.lagP99Mean, ms)]]; } },
+    { name: "Delay, average", about: "Event loop: how long a packet waits to be read. All is by hunter", value: function (f) { return or(f.lagMean, ms); }, k: "lagMean", of: "mean", fmt: ms, all: "hunter", tip: function (f) { return [[AVG, or(f.lagUsual, ms)]]; }, more: true },
+    { name: "Traffic in", about: "Bytes a second", value: function (f) { return rate(f.inn); }, k: "bytesIn", of: "mean", fmt: rate, all: "sum", tip: function (f) { return [[AVG, rate(f.innMean)]]; } },
+    { name: "Traffic out", about: "Bytes a second", value: function (f) { return rate(f.out); }, k: "bytesOut", of: "mean", fmt: rate, all: "sum", tip: function (f) { return [[AVG, rate(f.outMean)]]; } },
+    { name: "Datagrams in", about: "PDP, a second", value: function (f) { return int(f.pdp); }, k: "pdpIn", of: "mean", fmt: int, all: "sum", tip: function (f) { return [[AVG, int(f.pdpMean)]]; }, more: true }
   ];
-  // How a server's link stands, for its column's head.
+  // A row with something to say is there unasked.
+  function rowsShown(columns) {
+    return ROWS.filter(function (r) { return state.more || !r.more || (r.note && columns.some(function (c) { return r.note(c.f); })); });
+  }
+
+  // The lines under the figures: the last 24 hours by the half hour, back from the last whole minute.
+  var SLOT = 30 * MINUTE, SLOTS = 48;
+  function slotsEnd() { return minuteOf(state.recent[state.recent.length - 1].at) * MINUTE; }
+  // Since when a server is known, for the lines from start. An hour's stamp can be from before the server's first
+  // minute, so an hour tells only if all of it is before start.
+  function knownSince(st, start) {
+    if (st.hours.length && st.hours[0].at + HOUR <= start) return st.hours[0].at;
+    return st.minutes.length ? st.minutes[0].at : Infinity;
+  }
+  // A server's half hours, folded again only when a minute ends. One without nearly all its minutes is a gap: its
+  // logins would be a false dip.
+  function slotsOf(st, end) {
+    var was = st.slots, n = st.minutes.length, newest = n ? st.minutes[n - 1].at : 0;
+    if (was && was.of === st.minutes && was.end === end && was.newest === newest) return was.list;
+    var parts = [], start = end - SLOTS * SLOT;
+    for (var i = 0; i < SLOTS; i++) parts.push([]);
+    st.minutes.forEach(function (m) { var part = parts[Math.floor((m.at - start) / SLOT)]; if (part) part.push(m); });
+    var list = parts.map(function (part) {
+      if (part.length * MINUTE < SLOT * 0.9) return null;
+      var f = fold(part);
+      f.minutes = part;
+      return f;
+    });
+    st.slots = { of: st.minutes, end: end, newest: newest, list: list };
+    return list;
+  }
+  // All of them in one half hour, as together() has them now. partial: one that was known by then isn't there, so
+  // a total would be a false dip.
+  function allIn(r, own, list, partial) {
+    if (partial && (r.all === "own" || r.all === "sum")) return undefined;
+    if (r.all === "own") return own ? own.hunters : undefined;
+    list = list.filter(function (s) { return s && s[r.k] !== undefined; });
+    if (!list.length) return undefined;
+    var of = function (s) { return s[r.k]; }, on = function (s) { return s.ownHunters; };
+    if (r.all === "sum" && r.of === "most") {
+      // The most at one time: each server's own most may be of different minutes.
+      var totals = {};
+      list.forEach(function (s) { s.minutes.forEach(function (m) { totals[m.at] = (totals[m.at] || 0) + m[r.k]; }); });
+      return Math.max.apply(null, Object.keys(totals).map(function (at) { return totals[at]; }));
+    }
+    if (r.all === "sum") return sumOf(list, of);
+    if (r.all === "max") return Math.max.apply(null, list.map(of));
+    return weighed(list, of, r.all === "ping" ? pinged : sumOf(list, on) ? on : one);
+  }
+  // One line, from 0 to the row's highest, so a row's lines compare.
+  function spark(values, top, c) {
+    var path = "", area = "", run = [];
+    function flush() {
+      if (!run.length) return;
+      path += "M" + run.join("L") + (run.length === 1 ? "h.01" : "");
+      area += "M" + run[0].split(" ")[0] + " 16L" + run.join("L") + "L" + run[run.length - 1].split(" ")[0] + " 16Z";
+      run = [];
+    }
+    values.forEach(function (v, i) {
+      if (v === undefined) flush();
+      else run.push(i + " " + (15 - (top ? v / top : 0) * 14).toFixed(1));
+    });
+    flush();
+    return "<span class=\"spark\" aria-hidden=\"true\">" + (path ? "<svg viewBox=\"0 0 " + (SLOTS - 1) + " 16\" preserveAspectRatio=\"none\" style=\"color:var(" + c + ")\"><path class=\"area\" d=\"" + area + "\"/><path class=\"line\" d=\"" + path + "\"/></svg>" : "") + "</span>";
+  }
+
+  // The time on a server's clock, with the day where it isn't the viewer's.
+  var zones = {};
+  function zoneFormat(zone, options) {
+    var key = zone + Object.keys(options)[0];
+    options.timeZone = zone;
+    return zones[key] || (zones[key] = new Intl.DateTimeFormat("en-GB", options));
+  }
+  function timeAt(zone, t) {
+    if (!zone) return "";
+    var d = new Date(t), there;
+    // The server knows the zone; an older browser may not.
+    try { there = zoneFormat(zone, { weekday: "short" }).format(d); } catch (e) { return ""; }
+    return (there === d.toLocaleDateString("en-GB", { weekday: "short" }) ? "" : there + " ") + zoneFormat(zone, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
+  }
+  // What's wrong with a server's link, for its column's head.
   function standing(v) {
-    if (v.self) return ["", "this server"];
+    if (v.self) return null;
     if (!v.connected) return ["bad", "no link"];
     if (v.older) return ["warn", "older release"];
     if (!v.fresh) return ["warn", "no figures"];
-    return ["good", v.rttMs === undefined ? "linked" : int(v.rttMs) + " ms away"];
+    return null;
   }
   function drawFigures() {
     var all = servers(), many = all.length > 1;
@@ -869,23 +973,99 @@ tr.who.open td{border-bottom-color:transparent}
       return { v: v, f: f, hunters: f ? f.hunters : v.connected ? on[v.id] || 0 : undefined };
     });
     var told = columns.filter(function (c) { return c.f; });
-    function td(value, sub, kind) { return "<td" + (kind ? " class=\"" + kind + "\"" : "") + ">" + esc(value) + (sub ? "<span class=\"sub\">" + esc(sub) + "</span>" : "") + "</td>"; }
     var sum = many && told.length ? together(told.map(function (c) { return c.f; })) : null;
     if (sum) { sum.hunters = state.recent[state.recent.length - 1].hunters; sum.unique = unique.all; }
-    var head = many ? "<thead><tr><th></th><th title=\"Every server that says how it is\">All<span class=\"sub" + (told.length < all.length ? " warn" : "") + "\">" + (told.length < all.length ? told.length + " of " + all.length : all.length + " servers") + "</span></th>" +
+    var end = slotsEnd();
+    columns.forEach(function (c) { c.name = c.v.short; c.color = many ? serverColor(c.v.id) : "--color-gem-cyan"; c.slots = slotsOf(storeOf(c.v), end); });
+    var shown = sum ? [{ f: sum, name: "All", color: "--color-gem-white", all: true }].concat(columns) : columns, own = slotsOf(state, end);
+    var rows = rowsShown(told), start = end - SLOTS * SLOT;
+    // One with nothing in all the 24 hours makes no dip in them.
+    var there = columns.filter(function (c) { c.since = knownSince(storeOf(c.v), start); return c.slots.some(Boolean); });
+    var partial = own.map(function (_, i) { return there.some(function (c) { return !c.slots[i] && c.since <= start + i * SLOT; }); });
+    var lines = rows.map(function (r) {
+      return r.k && shown.map(function (c) {
+        var values = [];
+        for (var i = 0; i < SLOTS; i++) values.push(c.all ? allIn(r, own[i], columns.map(function (o) { return o.slots[i]; }), partial[i]) : c.slots[i] ? c.slots[i][r.k] : undefined);
+        return values;
+      });
+    });
+    state.figures = { rows: rows, columns: shown, lines: lines, end: end };
+    var now = Date.now();
+    var head = many ? "<thead><tr><th><span class=\"sub\">Lines: 24 hours</span></th>" + (sum ? "<th title=\"Every server that says how it is\">All" + (told.length < all.length ? "<span class=\"sub warn\">" + told.length + " of " + all.length + "</span>" : "") + "</th>" : "") +
       all.map(function (v) {
-        var st = standing(v), more = v.name + (v.release ? ", release " + v.release.slice(0, 7) : "") + (v.startedAt ? ", up " + duration(Date.now() - v.startedAt) : "");
-        return "<th title=\"" + esc(more) + "\">" + serverTag({ id: v.id, short: v.short, name: more }) + "<span class=\"sub " + st[0] + "\">" + esc(st[1]) + "</span></th>";
+        var st = standing(v), time = timeAt(v.zone, now);
+        var more = v.name + (v.rttMs === undefined ? "" : ", " + int(v.rttMs) + " ms away") + (v.release ? ", release " + v.release.slice(0, 7) : "") + (v.startedAt ? ", up " + duration(now - v.startedAt) : "");
+        return "<th title=\"" + esc(more) + "\">" + serverTag({ id: v.id, short: v.short, name: more }) + (time ? "<span class=\"sub\">" + esc(time) + "</span>" : "") + (st ? "<span class=\"sub " + st[0] + "\">" + esc(st[1]) + "</span>" : "") + "</th>";
       }).join("") + "</tr></thead>" : "";
-    document.getElementById("figures").innerHTML = "<table class=\"figures\">" + head + "<tbody>" + ROWS.map(function (r) {
-      return "<tr title=\"" + r[1] + "\"><td>" + r[0] + "</td>" +
-        (sum ? td(r[2](sum), r[5] || (r[3] ? r[3](sum) : ""), r[4] && r[4](sum) ? "bad" : "") : "") +
-        columns.map(function (c) {
-          if (c.f) return td(r[2](c.f), r[3] ? r[3](c.f) : "", r[4] && r[4](c.f) ? "bad" : "");
-          return r === ROWS[0] && c.hunters !== undefined ? td(int(c.hunters)) : td("\u2013", "", "gone");
-        }).join("") + "</tr>";
+    document.getElementById("figures").innerHTML = "<table class=\"figures\">" + head + "<tbody>" + rows.map(function (r, i) {
+      var top = r.k ? Math.max.apply(null, [].concat.apply([0], lines[i]).filter(function (n) { return n !== undefined; })) : 0;
+      return "<tr><td data-cell=\"" + i + "\" aria-description=\"" + esc(r.about) + "\">" + r.name + "</td>" + shown.map(function (c, j) {
+        var value = c.f ? r.value(c.f) : r === ROWS[0] && c.hunters !== undefined ? int(c.hunters) : "\u2013";
+        // Nothing to see is dimmed, so what there is stands out.
+        var kind = c.f && r.bad && r.bad(c.f) ? "bad" : /^(\u2013|0(\.0)?( .*|%)?)$/.test(value) ? "gone" : "";
+        var note = c.f && r.note ? r.note(c.f) : "";
+        // The tip needs a pointer; this is for a screen reader.
+        var around = c.f && r.tip ? r.tip(c.f).map(function (x) { return x.join(" "); }).join(", ") : "";
+        return "<td data-cell=\"" + i + ":" + j + "\"" + (kind ? " class=\"" + kind + "\"" : "") + ">" + esc(value) + (note ? "<span class=\"sub\">" + esc(note) + "</span>" : "") + (around ? "<span class=\"unseen\">" + esc(around) + "</span>" : "") + (r.k ? spark(lines[i][j], top, c.color) : "") + "</td>";
+      }).join("") + "</tr>";
     }).join("") + "</tbody></table>";
+    if (state.cell) showCell();
   }
+
+  // The tip of the figure or name under the pointer: the half hour it's at, and the figures around it.
+  function showCell() {
+    var tip = document.getElementById("figure-tip"), at = state.cell, figures = state.figures;
+    var td = at && document.getElementById("figures").querySelector("[data-cell=\"" + at.cell + "\"]");
+    if (!td || !figures) { tip.style.display = "none"; return; }
+    var ids = at.cell.split(":"), r = figures.rows[+ids[0]], c = figures.columns[+ids[1]], html;
+    if (!c || !r.k) html = "<div class=\"about-row\">" + esc(r.about) + ".</div>";
+    else {
+      var values = figures.lines[+ids[0]][+ids[1]], box = td.querySelector(".spark"), rect = box.getBoundingClientRect();
+      var i = Math.max(0, Math.min(SLOTS - 1, Math.round((at.x - rect.left) / rect.width * (SLOTS - 1)))), from = figures.end - (SLOTS - i) * SLOT;
+      var known = values.filter(function (n) { return n !== undefined; });
+      var line = function (name, text) { return "<div class=\"r\">" + esc(name) + "<b>" + esc(text) + "</b></div>"; };
+      html = known.length ? "<div class=\"t\">" + esc(figures.columns.length > 1 ? c.name + ", " : "") + clock(from) + "\u2013" + clock(from + SLOT) + " (" + r.of + ")</div>" + line(r.name.replace(/, 1 hour$/, ""), or(values[i], r.fmt)) + line("Highest half hour", r.fmt(Math.max.apply(null, known))) : "";
+      if (c.f && r.tip) html += r.tip(c.f).map(function (x) { return line(x[0], x[1]); }).join("");
+      var mark = box.querySelector("i");
+      if (known.length) {
+        if (!mark) mark = box.appendChild(document.createElement("i"));
+        mark.style.left = i / (SLOTS - 1) * 100 + "%";
+      }
+      if (!html) html = "<div class=\"about-row\">Nothing kept of the last 24 hours yet.</div>";
+    }
+    tip.innerHTML = html;
+    tip.style.display = "block";
+    // Measured with the whole window's room, not what's right of where it was.
+    tip.style.left = tip.style.top = "0";
+    var w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = Math.max(4, at.x + 14 + w > innerWidth ? at.x - 14 - w : at.x + 14) + "px";
+    tip.style.top = Math.max(4, at.y + 18 + h > innerHeight ? at.y - 14 - h : at.y + 18) + "px";
+  }
+  function unmark() { var i = document.getElementById("figures").querySelector(".spark i"); if (i) i.remove(); }
+  document.getElementById("figures").addEventListener("mousemove", function (e) {
+    var td = e.target.closest("[data-cell]");
+    if (!td || !state.cell || state.cell.cell !== td.dataset.cell) unmark();
+    state.cell = td ? { cell: td.dataset.cell, x: e.clientX, y: e.clientY } : null;
+    showCell();
+  });
+  function closeCell() { if (state.cell) { unmark(); state.cell = null; showCell(); } }
+  document.getElementById("figures").addEventListener("mouseleave", closeCell);
+  // A tap has no mouseleave.
+  addEventListener("scroll", closeCell, true);
+  addEventListener("pointerdown", function (e) { if (!e.target.closest("#figures")) closeCell(); });
+  // The rest of the rows, as the viewer last had it.
+  function setMore(on) {
+    state.more = on;
+    var b = document.getElementById("more-figures");
+    b.textContent = on ? "Fewer figures" : "More figures";
+    b.setAttribute("aria-expanded", String(on));
+  }
+  try { setMore(localStorage.getItem("moreFigures") === "1"); } catch (e) { setMore(false); }
+  document.getElementById("more-figures").addEventListener("click", function () {
+    setMore(!state.more);
+    try { localStorage.setItem("moreFigures", state.more ? "1" : "0"); } catch (e) { /* Private browsing: for now only. */ }
+    if (state.recent.length) drawFigures(); else figuresConnecting();
+  });
 
   // The links that are down, as warnings: not for the moment a deploy takes. And those between two other servers.
   var DOWN_MS = 5000;
@@ -906,9 +1086,9 @@ tr.who.open td{border-bottom-color:transparent}
     if (state.picks !== html) pick.innerHTML = state.picks = html;
   }
   function drawOverviewLinks() {
-    var links = (state.live && state.live.links) || [], self = me().id;
-    document.getElementById("far-links").innerHTML = links.filter(function (l) { return l.a !== self && l.b !== self; }).map(function (l) {
-      return "<div>" + esc(serverOf(l.a).short) + "\u2013" + esc(serverOf(l.b).short) + ": " + (l.connected ? "linked" + (l.rttMs === undefined ? "" : ", " + int(l.rttMs) + " ms") : "<span class=\"bad\">no link</span>") + "</div>";
+    var links = (state.live && state.live.links) || [];
+    document.getElementById("far-links").innerHTML = links.map(function (l) {
+      return "<span>" + esc(serverOf(l.a).short) + "\u2013" + esc(serverOf(l.b).short) + " " + (l.connected ? l.rttMs === undefined ? "linked" : int(l.rttMs) + " ms" : "<span class=\"bad\">no link</span>") + "</span>";
     }).join("");
     drawPick();
   }
@@ -1233,6 +1413,7 @@ tr.who.open td{border-bottom-color:transparent}
   // The tabs: one page at a time, named in the address.
   var TABS = ["overview", "hunters", "log"];
   function show(name) {
+    closeCell();
     if (TABS.indexOf(name) < 0) name = "overview";
     activeTab = name;
     TABS.forEach(function (t) {
@@ -1305,10 +1486,13 @@ tr.who.open td{border-bottom-color:transparent}
       drawCharts();
     });
   });
-  function renderConnecting() {
-    document.getElementById("figures").innerHTML = "<table class=\"figures\" aria-hidden=\"true\"><tbody>" + ROWS.map(function (r) {
-      return "<tr><td>" + r[0] + "</td><td>" + skelBar("6rem") + (r[3] ? "<span class=\"sub\">" + skelBar("8rem") + "</span>" : "") + "</td></tr>";
+  function figuresConnecting() {
+    document.getElementById("figures").innerHTML = "<table class=\"figures\" aria-hidden=\"true\"><tbody>" + rowsShown([]).map(function (r) {
+      return "<tr><td>" + r.name + "</td><td>" + skelBar("6rem") + (r.k ? "<span class=\"spark\"></span>" : "") + "</td></tr>";
     }).join("") + "</tbody></table>";
+  }
+  function renderConnecting() {
+    figuresConnecting();
     var clientRows = ["10rem", "13rem", "8rem", "12rem", "9rem"].map(function (w, i) {
       var pw = ["11rem", "9rem", "13rem", "10rem", "11rem"][i];
       return "<tr><td>" + skelBar(w) + "<span class=\"mono sub\">" + skelBar("14rem") + "</span></td><td>" +
@@ -1324,6 +1508,8 @@ tr.who.open td{border-bottom-color:transparent}
     logEl.innerHTML = logSkeleton();
   }
   renderConnecting();
+  // With no samples to draw them on, the servers' clocks go on.
+  setInterval(function () { if (!state.on && activeTab === "overview" && state.recent.length) drawFigures(); }, 10000);
   // The charts follow their boxes, which the grid sizes.
   if (window.ResizeObserver) new ResizeObserver(drawCharts).observe(root);
   else addEventListener("resize", drawCharts);
