@@ -5,11 +5,12 @@
  * Reads the exact column/line/byte limits from each string's Crowdin context
  * (pushed by `pnpm --filter whetstone l10n crowdin-meta`), and mirrors the CI
  * validator (`src/locale.ts` + `src/locale-limits.ts`):
- *   - Per-line MHFU display column width (ignoring ~Cxx, counting ~Bxx/~Ixx as 2, accents as 1)
+ *   - Per-line MHFU display column width (ignoring ~Cxx, counting ~Bxx/~Ixx as 2, accents as 1,
+ *     Japanese as 2)
  *   - Maximum line count (and exact column count for padded table headers)
  *   - Exact printf placeholder types and order (%s, %d, %u, %02d, ...)
  *   - Preserved ~Bxx/~Ixx icons and closed ~C00 colour runs
- *   - MHFU EU PSP font character set (no smart quotes or emoji)
+ *   - The PSP font's characters (no smart quotes or emoji; kana and kanji in Japanese only)
  */
 /* global crowdin */
 
@@ -33,7 +34,7 @@ function displayColumns(text) {
     if (cp === 0x0a) continue;
     if (cp < 0x80) cols += 1;
     else if (cp === 0xd7 || cp === 0xf7) cols += 2;
-    else if (cp <= 0xff) cols += 1;
+    else if (cp < 0x250) cols += 1;
     else cols += 2;
   }
   return cols;
@@ -98,13 +99,27 @@ function fitsRuntimeWrap(text, maxCols, maxLines) {
   return lines <= maxLines;
 }
 
-const ALLOWED_EXTRA = new Set(["\n", "★", "☆", "●", "○", "△", "□", "…", "—", "–", "−", "▶", "◀", "™"]);
+const ALLOWED_EXTRA = new Set(["\n", "★", "☆", "●", "○", "△", "□", "…", "—", "–", "−", "▶", "◀", "™", "œ", "Œ", "Ÿ"]);
+
+// Kana, kanji, Japanese punctuation and full-width letters. CI also turns down the rare kanji
+// outside JIS X 0208, which the PSP's font may not have.
+function isJapanese(cp) {
+  return (
+    (cp >= 0x3000 && cp <= 0x30ff) ||
+    (cp >= 0x4e00 && cp <= 0x9fff) ||
+    (cp >= 0xff01 && cp <= 0xff5e) ||
+    (cp >= 0xffe0 && cp <= 0xffe5)
+  );
+}
 
 function checkWhetstone() {
   const source = crowdin.source || "";
   const translation = crowdin.translation || "";
-  const context = crowdin.context || "";
-  if (!translation) return { success: true };
+  // Crowdin passes an object, { context, maxLength, identifier, ... }.
+  const given = crowdin.context || "";
+  const context = typeof given === "string" ? given : given.context || "";
+  const japanese = /^ja\b/.test(crowdin.targetLanguage || "");
+  if (!translation || translation === source) return { success: true };
 
   // 1. Printf placeholders (order & types)
   const enSpecs = printfSpecs(source);
@@ -143,11 +158,11 @@ function checkWhetstone() {
   // 3. Supported PSP font characters
   for (const ch of translation) {
     const cp = ch.codePointAt(0);
-    const ok = (cp >= 0x20 && cp <= 0x7e) || (cp >= 0x00a0 && cp <= 0x00ff) || ALLOWED_EXTRA.has(ch);
+    const ok = (cp >= 0x20 && cp <= 0x7e) || (cp >= 0x00a0 && cp <= 0x00ff) || ALLOWED_EXTRA.has(ch) || (japanese && isJapanese(cp));
     if (!ok) {
       return {
         success: false,
-        message: `Unsupported PSP font character ${JSON.stringify(ch)}. Use straight quotes and standard Latin letters.`,
+        message: `Unsupported PSP font character ${JSON.stringify(ch)}. ${japanese ? "Use full-width kana, kanji or plain ASCII." : "Use straight quotes and standard Latin letters."}`,
       };
     }
   }
@@ -212,7 +227,7 @@ function checkWhetstone() {
     if (!fitsRuntimeWrap(translation, wrapCols, wrapLines)) {
       return {
         success: false,
-        message: `Does not wrap within ${wrapLines} lines of ${wrapCols} columns. Shorten slightly.`,
+        message: `Does not wrap within ${wrapLines} lines of ${wrapCols} columns. Shorten slightly, or put a space where it can break: it breaks only at spaces.`,
       };
     }
   }

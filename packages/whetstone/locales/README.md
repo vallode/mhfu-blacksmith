@@ -15,9 +15,10 @@ into the patched ISO when a player chooses a language in the Whetstone builder
 - `crowdin-qa.js` — Custom QA Check script for Crowdin's web editor that
   enforces PSP HUD column widths, line counts, byte limits, printf placeholders
   and control codes live while translators type.
-- `<lang>/` — one directory per language (for example `es/` for Spanish), split
-  into seven domain files so contributors can work on different areas without
-  merge conflicts:
+- `<lang>/` — one directory per language (`es/` Spanish, `fr/` French, `de/`
+  German, `it/` Italian, `pt/` Brazilian Portuguese, `ja/` Japanese), split into
+  seven domain files so contributors can work on different areas without merge
+  conflicts:
   - `menu.json` — START menu, settings, welcome window, HUD, camera, audio,
     accessibility and online messages
   - `perks.json` — Guild perks sea chart, perk names, descriptions and gates
@@ -98,10 +99,22 @@ pnpm --filter whetstone l10n status
   already extracted in `data/locales/<lang>.json` for reference — and on EU
   discs, Whetstone reads the disc's own localized monster names and Bestiary
   descriptions directly.
-- **Supported font characters:** ASCII, Latin-1 accented letters (`á é í ó ú ñ
-ü ¡ ¿ Á É Í Ó Ú Ñ Ü`, French/German/Italian accents) and the game symbols
-  (`★`, `●`, `×`, `…`, `—`). Avoid smart quotes (`“ ” ‘ ’`) and emoji; use
-  plain `"` and `'`.
+- **Supported font characters:** ASCII, Latin-1 accented letters (all of
+  Spanish, French, German, Italian and Portuguese), `œ`, `Œ` and `Ÿ`, and the
+  game symbols (`★`, `●`, `×`, `…`, `—`). Avoid smart quotes (`“ ” ‘ ’`) and
+  emoji; use plain `"` and `'`.
+
+### Japanese
+
+Kana, kanji (JIS X 0208) and full-width letters and punctuation work on every
+disc, EU and US too, in Japanese only. Half-width katakana doesn't.
+
+- A character is **2 columns** and **3 bytes**. A setting's name, 20 columns and
+  23 bytes, is 7 characters.
+- Lines break only where there's a `\n`. `l10n wrap ja` puts them in, between
+  characters, keeping `、` `。` `」` and the like off the start of a line.
+- A Hunter's Pact card (22 columns × 2 lines) breaks by itself, but only at a
+  space: past 11 characters, put a space where it should break.
 
 ## Adding a new language
 
@@ -112,34 +125,47 @@ pnpm --filter whetstone l10n sync fr
 ```
 
 2. Add the language metadata (`code`, `nativeName`, `englishName`,
-   `euMessageFile`, `questSlot`) to `LOCALES` and `LOCALE_INFO` in
-   `packages/whetstone/src/locale.ts`.
-3. Translate at least a starter slice and run `pnpm --filter whetstone l10n check`.
-4. Test the patched disc in PPSSPP (on an EU disc) to verify accents and window
+   and `euMessageFile` and `questSlot` if the game has the language) to `LOCALES`
+   and `LOCALE_INFO` in `packages/whetstone/src/locale.ts`. The code is the
+   directory's name, and has to be Crowdin's `%two_letters_code%` for it.
+3. Leave the files empty for translators, and run `pnpm --filter whetstone l10n check`.
+   The builder doesn't offer the language until something in it is translated.
+4. Add it to the Crowdin project (below).
+5. Once some of it is translated, test the patched disc in PPSSPP (on an EU disc) to verify accents and window
    layouts look clean.
 
 ## Crowdin maintainer setup
 
 1. Connect the GitHub repository in Crowdin (it reads [`crowdin.yml`](../../../crowdin.yml)
    from the repo root automatically).
-2. In Crowdin **Project Settings → QA Checks → Custom QA Check**, paste
+2. In **Settings → Languages → Target Languages**, add Spanish, French, German,
+   Italian, **Portuguese, Brazilian** and Japanese. No language mapping is
+   needed: their two-letter codes are the directories here. Don't add
+   European Portuguese, whose code is `pt` too: both would write to `pt/`.
+3. In Crowdin **Project Settings → QA Checks → Custom QA Check**, paste
    [`crowdin-qa.js`](crowdin-qa.js) and enable **Block saving translations with
-   QA errors** (or review errors before approval).
-3. Push exact per-string `maxLength` and context notes (including column/line/byte
+   QA errors** (or review errors before approval). Paste it again whenever
+   the file changes: Crowdin keeps its own copy.
+4. Push exact per-string `maxLength` and context notes (including column/line/byte
    rules read by `crowdin-qa.js`) after running `l10n extract`:
 
 ```bash
 CROWDIN_PROJECT_ID=... CROWDIN_TOKEN=... pnpm --filter whetstone l10n crowdin-meta
 ```
 
-4. Upload the official MHFU terminology glossary so translators get consistent
-   monster, skill, item and weapon names:
+5. Upload the official MHFU terminology glossary so translators get consistent
+   skill and item names, a file per language (`es`, `fr`, `de`, `it`, `ja`):
 
 ```bash
 pnpm --filter whetstone l10n glossary es /tmp/mhfu-glossary-es.csv
 ```
 
-Then import the generated CSV under Crowdin **Glossary → Upload**.
+Then import the generated CSV under Crowdin **Glossary → Upload**. Japanese has
+item names only (`data/strings/ja.json`). The game was never released in
+Portuguese, so it has no glossary, and names stay in English.
+
+Crowdin's pull requests fill what nobody has translated with the English text.
+Such a line counts as untranslated in `l10n status` and the builder.
 
 ## For Whetstone developers
 

@@ -542,6 +542,51 @@ export function limitForQuestField(field: keyof LocalizedQuestText): StringLimit
   }
 }
 
+/** Japanese text, which can break between any two characters. */
+const CJK = "[\\u3000-\\u30ff\\u4e00-\\u9fff\\uff01-\\uffe5]";
+const CJK_BREAK = new RegExp(`(${CJK})\\n(?=${CJK})`, "g");
+/** What can't start a line, and what can't end one. */
+const NOT_FIRST =
+  "、。，．・：；？！゛゜ヽヾゝゞ々ー）〕］｝〉》」』】ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ％";
+const NOT_LAST = "（〔［｛〈《「『【";
+/** A Japanese character with the marks that stay on its line, or a run of anything else. */
+const CJK_UNITS = new RegExp(
+  `[${NOT_LAST}]*(?:~C\\w\\w)*(?:${CJK}|(?:(?!${CJK}|~C).)+)(?:[${NOT_FIRST}]|~C00)*`,
+  "gu",
+);
+
+/**
+ * `wrapToColumns` for Japanese, which has no spaces to wrap at: `text`'s lines
+ * are broken between characters, a mark that can't start or end a line kept
+ * with its neighbour. For text wrapped before it's on the disc (`l10n wrap`):
+ * the game breaks a line only at `\n`, and the pact's cards only at a space.
+ */
+export function wrapJapanese(text: string, maxCols: number, maxLines: number): string | null {
+  const out: string[] = [];
+  for (const [p, paragraph] of text.split(/\n\n+/).entries()) {
+    if (p > 0) out.push("");
+    let line = "";
+    const words = paragraph
+      .trim()
+      .replace(CJK_BREAK, "$1")
+      .split(/[ \n]+/)
+      .filter(Boolean);
+    for (const word of words) {
+      let gap = line ? " " : "";
+      for (const unit of word.match(CJK_UNITS) ?? [word]) {
+        if (displayColumns(unit) > maxCols) return null;
+        if (displayColumns(line + gap + unit) > maxCols) {
+          out.push(line);
+          line = unit;
+        } else line += gap + unit;
+        gap = "";
+      }
+    }
+    if (line) out.push(line);
+  }
+  return out.length > maxLines ? null : out.join("\n");
+}
+
 /**
  * Wraps `text` cleanly on whitespace to at most `maxCols` display columns per
  * line, preserving blank-line paragraph breaks (`\n\n`). Returns `null` if a
@@ -611,7 +656,7 @@ export function validateLimits(translated: string, limit: StringLimit): string[]
     const wrapped = wrapToColumns(translated, limit.runtimeWrap.cols, limit.runtimeWrap.lines);
     if (wrapped === null) {
       errors.push(
-        `does not wrap within ${limit.runtimeWrap.lines} lines of ${limit.runtimeWrap.cols} columns`,
+        `does not wrap within ${limit.runtimeWrap.lines} lines of ${limit.runtimeWrap.cols} columns (it breaks only at spaces)`,
       );
     }
   }
