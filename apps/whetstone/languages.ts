@@ -9,7 +9,7 @@ const DONE = 0.95;
 
 /** English, and each language with something translated, with how much of it is. */
 export function offeredLanguages(coverage: Coverage): { code: Locale; label: string }[] {
-  return LOCALES.flatMap((code) => {
+  return LOCALES.flatMap((code): { code: Locale; label: string }[] => {
     const { nativeName } = LOCALE_INFO[code];
     if (code === "en") return [{ code, label: nativeName }];
     const share = coverage[code] ?? 0;
