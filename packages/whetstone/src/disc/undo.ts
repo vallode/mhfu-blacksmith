@@ -305,7 +305,7 @@ export function writeUndo(image: PatchableImage, meta: UndoMeta, region?: Region
   held.add(PVD_SECTOR);
   for (let s = 0; s < rootSectors; s++) held.add(rootLba + s);
   const sectors = [...held].filter((s) => s < originalSectors).sort((a, b) => a - b);
-  const plannedBytes = undoByteLength(meta, sectors.length, plain !== undefined);
+  const plannedBytes = undoByteLength(meta, sectors.length, plain !== null);
   if (plannedBytes > MAX_UNDO_BYTES) {
     return `No undo record: it would be ${plannedBytes} bytes, over the ${MAX_UNDO_BYTES} one can be, so this disc can't be updated later. Keep your original.`;
   }

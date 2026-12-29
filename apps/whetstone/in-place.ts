@@ -28,6 +28,7 @@ export interface DiscHandle {
   getFile(): Promise<File>;
   createWritable(options: { keepExistingData: boolean }): Promise<DiscWriter>;
   requestPermission(options: { mode: "readwrite" }): Promise<PermissionState>;
+  isSameEntry(other: DiscHandle): Promise<boolean>;
 }
 
 /**
@@ -204,7 +205,8 @@ export async function updateInPlace(
     plan = await planWrites(segments, picked);
   } catch (error) {
     // The browser refuses to read a file that isn't as it was when chosen.
-    throw new UpdateError("changed", String(error));
+    // Anything else is it out of memory, say, which a download may not need.
+    throw new UpdateError(error instanceof DOMException ? "changed" : "failed", String(error));
   }
   if (plan.writes.length === 0 && plan.size === picked.size) return plan;
   let writer: DiscWriter | null = null;

@@ -35,7 +35,7 @@ export const EVENTS = [
   "run_error",
   /** A download link was clicked. `detail` = iso or log. */
   "download",
-  /** The player's own file couldn't be updated, so a download is offered if it can be. `detail` = UpdateFailure, `error`. */
+  /** The player's own file couldn't be updated, so a download is offered (no download: run_error). `detail` = UpdateFailure, `error`. */
   "update_error",
   /** An uncaught error on the page or in its worker. `error`, `detail` = where. */
   "js_error",

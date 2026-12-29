@@ -746,7 +746,8 @@ async function checkFiles(counted = true): Promise<void> {
     checked("");
     return;
   }
-  disc = null;
+  // An updated disc is still one to update while it's checked again.
+  if (counted) disc = null;
   checking = true;
   checkError = null;
   checked("Checking your game…", "busy");
@@ -789,8 +790,12 @@ interface DroppedItem {
   getAsFileSystemHandle?(): Promise<(DiscHandle & { kind: string }) | null>;
 }
 
+let picking = false;
 /** Chooses the game with the browser's own picker, which lets the page write to it if the player agrees. */
 async function pickWritable(): Promise<void> {
+  // A second picker is refused while one is open: a double click asks for two.
+  if (picking) return;
+  picking = true;
   let handle: DiscHandle | undefined;
   try {
     [handle] = await (window as FilePickers).showOpenFilePicker!({
@@ -804,6 +809,8 @@ async function pickWritable(): Promise<void> {
     writable = false;
     $<HTMLInputElement>("iso").click();
     return;
+  } finally {
+    picking = false;
   }
   if (handle) await setHandle(handle, null);
 }
@@ -919,6 +926,7 @@ async function patch(): Promise<void> {
   if (!handle || !inPlace()) return run();
   busy = true;
   $<HTMLButtonElement>("run").disabled = true;
+  $<HTMLButtonElement>("run-copy").disabled = true;
   try {
     await askToWrite(handle);
   } catch {
@@ -930,6 +938,7 @@ async function patch(): Promise<void> {
   } finally {
     busy = false;
     $<HTMLButtonElement>("run").disabled = false;
+    $<HTMLButtonElement>("run-copy").disabled = false;
   }
   // Another game may have been chosen while the browser asked.
   if (isoHandle !== handle || !inPlace()) return;
@@ -955,10 +964,11 @@ async function saveInPlace(
     return null;
   } catch (error) {
     if (!(error instanceof UpdateError)) throw error;
+    const text = updateFailureText(error.reason, Math.ceil(file.size / 1024 / 1024));
+    // The run fails with it, and counts it.
+    if (error.reason === "changed") throw new Error(text, { cause: error.detail });
     track("update_error", { ...facts, detail: error.reason, error: error.detail });
     $("log").textContent += `Not updated in place: ${error.detail}\n`;
-    const text = updateFailureText(error.reason, Math.ceil(file.size / 1024 / 1024));
-    if (error.reason === "changed") throw new Error(text, { cause: error.detail });
     return text;
   }
 }
@@ -966,8 +976,9 @@ async function saveInPlace(
 /** After an update in place, the game chosen is the file as it is now: the old one can't be read. */
 async function takeUpdated(handle: DiscHandle): Promise<void> {
   const file = await handle.getFile().catch(() => null);
-  // Another game was chosen meanwhile: that one stays.
-  if (isoHandle !== handle) return;
+  // Another game was chosen meanwhile: that one stays. The same one chosen
+  // again has a handle of its own, and was read before the update.
+  if (!isoHandle || !(await handle.isSameEntry(isoHandle))) return;
   if (!file) return setFile(null);
   iso = file;
   if (ranWith) ranWith.iso = iso;

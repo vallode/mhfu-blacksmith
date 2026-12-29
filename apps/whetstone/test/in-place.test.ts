@@ -62,6 +62,10 @@ class FakeHandle implements DiscHandle {
     return this.answer;
   }
 
+  async isSameEntry(other: DiscHandle): Promise<boolean> {
+    return other === this;
+  }
+
   async createWritable({ keepExistingData }: { keepExistingData: boolean }) {
     this.step("create");
     let copy = keepExistingData ? Buffer.from(this.bytes) : Buffer.alloc(0);
@@ -282,6 +286,19 @@ test("a file the browser won't read any more is said to have changed, before it'
       (error) => error instanceof UpdateError && error.reason === "changed",
     );
   }
+  assert.deepEqual(handle.calls, []);
+});
+
+test("running out of memory while comparing isn't blamed on the file", async () => {
+  const handle = new FakeHandle(noise(SECTOR));
+  const file = {
+    size: SECTOR,
+    slice: () => ({ arrayBuffer: () => Promise.reject(new RangeError("allocation failed")) }),
+  } as unknown as File;
+  await assert.rejects(
+    updateInPlace(handle, file, [{ data: noise(SECTOR, 9) }]),
+    (error) => error instanceof UpdateError && error.reason === "failed",
+  );
   assert.deepEqual(handle.calls, []);
 });
 
