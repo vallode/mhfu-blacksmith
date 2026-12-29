@@ -660,17 +660,17 @@ textarea.text-input {
 }
 
 /* The disc picker: a drop zone in chunky pixel dashes, glowing on hover and
-   while a file is dragged over it. Empty, it's a PSP disc over its label;
-   with a file, a row, whose case fills with Whetstone's cover art once the
+   while a file is dragged over it. Empty, it's a PSP disc beside its label;
+   with a file, the disc's case fills with Whetstone's cover art once the
    disc's check passes. */
 .drop {
   --dash: rgb(255 255 255 / 0.45);
   --dash-x: linear-gradient(90deg, transparent 4px, var(--dash) 4px 16px, transparent 16px);
   --dash-y: linear-gradient(transparent 4px, var(--dash) 4px 16px, transparent 16px);
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 1.2rem;
+  justify-content: center;
+  gap: 1.6rem;
   padding: 2.8rem 2rem;
   /* A whole number of dashes a side, so the corners match. */
   background:
@@ -679,7 +679,6 @@ textarea.text-input {
     var(--dash-y) left / 4px 20px no-repeat round,
     var(--dash-y) right / 4px 20px no-repeat round,
     rgb(0 0 0 / 0.3);
-  text-align: center;
   cursor: pointer;
   position: relative;
 
@@ -699,10 +698,9 @@ textarea.text-input {
   }
 
   &.chosen {
-    flex-direction: row;
+    justify-content: flex-start;
     gap: 2rem;
     padding: 2rem 2.4rem;
-    text-align: left;
   }
 
   &[data-state="ok"] {
