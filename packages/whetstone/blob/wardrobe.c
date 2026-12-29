@@ -99,7 +99,6 @@ extern const u8 rf_wardrobe_ranged_name[];
 
 /* The Item Box menu's object (item-sets.c's). */
 #define STATE 0x38
-#define HELP_BAR 4
 
 #define SOUND_MOVED 25
 

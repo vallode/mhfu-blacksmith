@@ -638,7 +638,7 @@ test("Item Box: where it doesn't match, the pouch's goes in without it", () => {
     // The blob still links, and the report says what's missing.
     const externs = { ...EXTERNS, ...box.externs };
     bootBlob({ objects: combineObjects(), externs });
-    const report = combineReport({ externs, calls: [], box });
+    const report = combineReport({ externs, run: 0, calls: [], box });
     assert.match(report.summary!, /not at the Item Box/);
   }
   const noAdd = prepareBoxCombine(lobby().overlay, EXTERNS.rf_combine, "no reward screen");

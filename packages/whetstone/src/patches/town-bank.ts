@@ -109,6 +109,7 @@ export const TOWN_OBJECTS: ReadonlySet<string> = new Set([
 
 /** What's outside the bank and calls into it, once `rf_town_ready()` says it's there. */
 export const TOWN_GUARDED: Readonly<Record<string, readonly string[]>> = {
+  "combine-list.o": ["rf_item_filters_open"],
   "hall-marks.o": ["rf_hall_join", "rf_hall_filled", "rf_hall_scan_on", "rf_hall_map_name"],
   "runtime.o": ["rf_smithy_fill"],
   "wishlist.o": ["rf_weapon_tree_open"],

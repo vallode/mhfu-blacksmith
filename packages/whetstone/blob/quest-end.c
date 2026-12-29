@@ -58,7 +58,6 @@ extern const u8 rf_abandon_id[]; /* Abandon Quest's label ID */
 #define MENU_CURSOR 0x57d /* kept between opens */
 #define ABANDON 10        /* its row */
 /* The help bar: shown with bit 2, its message (the cursor's row; 0xFFFF draws none). */
-#define HELP_BAR 4
 #define NO_HELP 0xffff
 #define CLOSE RF_BUTTON_START /* run()'s result: the menu closes (the back button: to its list) */
 

@@ -28,7 +28,8 @@
 #define HUD_OFF 0x5dc
 /* u8: the HUD is off this frame: HUD_OFF's copy, but 0 while the hunter holds L to pick an item (+0x614 bit 0). */
 #define HUD_OFF_NOW 0x5db
-#define HUD_HELP 0x5e8          /* bit 2: the help bar under the menu shows */
+#define HUD_HELP 0x5e8          /* flags of what's under the menu */
+#define HELP_BAR 4              /* its help bar shows */
 #define HUD_HELP_MESSAGE 0x5fc  /* the help bar's message: the game sets it to the cursor's */
 #define HUD_HELP_FROM 0x5fe     /* u8: whose messages the help bar's are */
 /* The page a START menu entry opened: three bytes, each page's own (whether a row is open, its cursor ...). */
@@ -513,6 +514,7 @@ enum {
 #define ITEM_RECORD 24
 #define ITEM_CARRY 3       /* u8 in it: the most the pouch takes */
 #define ITEM_NO_LIMIT 0xff /* no limit */
+#define NO_ITEM 0xffff     /* none: an ingredient not picked, a jackpot its rank has none for */
 
 /* The Item Box's menu object (lobby_task's). */
 #define BOX_MENU_ROW 0x36     /* the menu's row: Put In 0, Take Out, Combine, Change Equipment, Arrange, Sell 5 */
@@ -522,6 +524,28 @@ enum {
 #define BOX_MENU_PIECE 0x42   /* u16: the cursor's equipment box slot */
 #define BOX_MENU_SELLING 0x5c /* Sell: -1 but while it asks or answers */
 #define BOX_MENU_SORTING 0x5f /* 1 while Sort asks */
+#define BOX_MENU_INFO 0x5d    /* 1 with the slot's info over the grid */
+/* In its Combine, whose steps 1 and 2 pick the ingredients. */
+#define BOX_COMBINE_ASKING 3   /* the step: "Combine?" */
+#define BOX_COMBINE_SLOT1 0x88 /* the ingredients' box slots, u16 */
+#define BOX_COMBINE_ITEM1 0x8a /* and items, u16 */
+#define BOX_COMBINE_SLOT2 0x8c
+#define BOX_COMBINE_ITEM2 0x8e
+#define BOX_COMBINE_RECIPE 0x90
+#define BOX_COMBINE_BY_RECIPE 0x94 /* 1: picked from the recipes, so there are no slots */
+#define BOX_COMBINE_PROBLEM 0x9f   /* nonzero: an ingredient gone, the box full */
+
+/* START's Combine, in the HUD. */
+#define COMBINE_STATE 0x5b8  /* 0 and 1 pick an ingredient, then COMBINE_ASKING */
+#define COMBINE_ASKING 2     /* "Combine?" */
+#define COMBINE_RECIPE 0x5a8 /* u8 *: RECIPE_RESULT and the rest */
+#define COMBINE_ITEM1 0x5ac  /* the ingredients, u16 */
+#define COMBINE_ITEM2 0x5ae
+#define COMBINE_SLOT1 0x5b0 /* and their pouch slots */
+#define COMBINE_SLOT2 0x5b1
+#define COMBINE_PROBLEM 0x5ba /* nonzero: the pouch full, an ingredient gone */
+
+#define RECIPE_RESULT 2 /* s16, in a recipe's 10 bytes */
 
 /* Its grid, `grid(menu, cursor, flags, layout)`: flags, cells a row and a page, and a layout's size. */
 #define BOX_GRID_EQUIPMENT 0x10

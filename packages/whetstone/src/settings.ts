@@ -863,6 +863,14 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "pouch.combineList",
+    section: "Item pouch",
+    label: "Combine by result",
+    help: "The item pouch's Combine and the Item Box's open on a list of everything that can be made right now, with its materials, chance and amount, so one press picks both ingredients. △ goes to picking the ingredients yourself, as in the game, and back; the one used last opens next time. A combination not made yet has its chance, amount and description unknown, as in the Combo List.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "pouch.itemSets",
     section: "Item pouch",
     label: "Item sets",
@@ -955,7 +963,7 @@ const OPTIONS = [
     key: "box.itemFilters",
     section: "Item Box",
     label: "Item filters",
-    help: "SELECT in the Item Box's Take Out Item, Combine Items and Sell Item opens a list: Sort, as before, or show only consumables, tools, ammo and coatings, plants, ores and spheres, fish and bugs, monster parts, jewels, coins and tickets, or everything else.",
+    help: "SELECT in the Item Box's Take Out Item, Combine Items (while you pick the materials) and Sell Item opens a list: Sort, as before, or show only consumables, tools, ammo and coatings, plants, ores and spheres, fish and bugs, monster parts, jewels, coins and tickets, or everything else.",
     type: { kind: "boolean" },
     default: true,
   },

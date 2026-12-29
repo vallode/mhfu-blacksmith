@@ -49,7 +49,6 @@ static const struct {
 };
 #define SOUND_PAGE 0x11
 #define MAX_ENTRIES 8 /* the quest's two pages have room for this many past the game's */
-#define HELP_BAR 4
 
 /* test/blob-link.test.ts checks the features' settings fit. */
 #define MAX_SETTINGS 48

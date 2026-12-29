@@ -106,6 +106,8 @@ const COMBINE_WORDS = 0x80;
 
 export interface Combine {
   externs: Record<string, number>;
+  /** `combine_run(hud, buttons)`, which both START menus run for their Combine. */
+  run: number;
   /** Its call of hook 8: the combine in `combine_run`. */
   calls: LoaderCall[];
   /** The Item Box's part. */
@@ -208,6 +210,7 @@ export function prepareCombine(
       rf_log_text: log.logText,
       rf_log_object: log.logObject,
     },
+    run,
     calls: [{ call, target: combine, site: "rf_combine_site" }],
     box,
   };

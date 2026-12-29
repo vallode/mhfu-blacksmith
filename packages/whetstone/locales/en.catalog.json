@@ -1400,6 +1400,17 @@
       ]
     },
     "box-pouch": {
+      "combine-list.o": [
+        "By result",
+        "Nothing to combine",
+        "Combine",
+        "By material",
+        "Amount:",
+        "SuccessRt:",
+        "~C09Unknown~C00",
+        "Result:",
+        "Materials:"
+      ],
       "combine.o": ["Failed:", " of ", " combinations failed.", "How many?"],
       "farm-upgrades.o": [
         "Seed Shed",

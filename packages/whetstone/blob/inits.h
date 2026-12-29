@@ -71,6 +71,8 @@ INIT(improve_pips)
 INIT(harvest)
 INIT(farm_upgrades)
 INIT(perks)
+/* Before item_filters and combine, whose calls it takes while its list is up. */
+INIT(combine_list)
 /* Before combine and favorites, which make the calls it changes the buttons of. */
 INIT(item_filters)
 /* After send-all and the menu, which make the menus' draw call first. */
