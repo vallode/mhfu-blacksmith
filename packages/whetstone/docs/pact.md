@@ -23,7 +23,9 @@ strip back to the card last left.
 The cursor is a pulsing yellow frame that lifts its card; the disc's confirm button (Cross on EU, Circle on JP) takes
 a pact, which slams the HUD's crimson paw stamp onto its corner, updates the header's payout and marks, and turns its reward
 yellow, or puts it back. The bottom strip seals them ("Hunt without a
-pact" with none taken). The menu's sounds play as the cursor moves and a
+pact" with none taken). Under it a line gives the hunter's own health and
+stamina, and what the pacts taken would hold health to ("Health 100 to 50"
+with Frail, "to 1" with Glass), so what a pact costs shows before it's sealed. The menu's sounds play as the cursor moves and a
 pact is taken or put back. Sealing lets the cards not taken fall away,
 lifts the taken ones and sends a gleam across each in turn, a chime each;
 the text goes, the frames fade, and the window closes about a second

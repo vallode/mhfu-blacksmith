@@ -9,4 +9,4 @@ Strict PSP HUD rules (enforced automatically on every PR):
 
 ## Object limits in this file
 
-- **`pact.o`** (105 strings): Hunter's Pact card text (auto-wraps to 2 lines of 22 cols; max 44 cols). · Hunter's Pact HUD banner / notice (max 58 cols, 1 line).
+- **`pact.o`** (111 strings): Hunter's Pact card text (auto-wraps to 2 lines of 22 cols; max 44 cols). · Hunter's Pact HUD banner / notice (max 58 cols, 1 line).
