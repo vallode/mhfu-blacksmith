@@ -944,7 +944,7 @@ const DOWNLOAD_KEY = "whetstone.download";
 /** How long a download may take, to a slow card or paused. The page can't tell when it has finished. */
 const DOWNLOAD_MS = 60 * 60_000;
 
-/** Notes, for this site's other pages too, that a disc is being downloaded. */
+/** Notes, for this site's other pages too, that a disc partly in a file is being downloaded. */
 function downloadStarted(): void {
   try {
     localStorage.setItem(DOWNLOAD_KEY, String(Date.now()));
@@ -961,6 +961,27 @@ function downloadingFor(): number {
   } catch {
     return 0;
   }
+}
+
+/**
+ * Whether to patch, which deletes the file of a disc that may still be
+ * downloading. Keeping it instead would take the room of a player whose
+ * download failed for want of it, and only they know which it is.
+ */
+function mayPatch(): boolean {
+  if (downloadingFor() === 0) return true;
+  if (
+    !confirm(
+      "Has your last download finished or failed? If it's still going, patching again will stop it.",
+    )
+  )
+    return false;
+  try {
+    localStorage.removeItem(DOWNLOAD_KEY);
+  } catch {
+    // Then it wasn't noted either.
+  }
+  return true;
 }
 
 /** Deletes the files of discs from pages since closed, once none can still be downloading. */
@@ -1060,6 +1081,7 @@ async function run(handle: DiscHandle | null = null): Promise<void> {
   if (busy) return;
   const reason = blocker("game");
   if (reason || !iso) return say($("nav-status"), reason ?? "Choose your game first.", "err");
+  if (!mayPatch()) return;
   const file = iso;
   ranWith = { settings: encodeWhetstoneSettings(settings), iso: file };
   busy = true;
@@ -1096,7 +1118,6 @@ async function run(handle: DiscHandle | null = null): Promise<void> {
       iso: file,
       settings,
       options: testing,
-      downloading: downloadingFor() > 0,
       progress: true,
     });
     if (r.type === "error") {
@@ -1128,15 +1149,16 @@ async function run(handle: DiscHandle | null = null): Promise<void> {
           "Your browser couldn't put your patched game together. Reload the page and patch again.",
         );
       }
-      if (r.file) releaseFile = await holdDiscFile(r.file);
       const link = download(outputName(file), blob, "Download your game");
       link.prepend(icon({ icon: "max" }));
-      // Its menu can download it too, which fires no click.
-      link.addEventListener("contextmenu", downloadStarted);
-      link.addEventListener("click", () => {
-        downloadStarted();
-        track("download", { ...facts, detail: "iso" });
-      });
+      link.addEventListener("click", () => track("download", { ...facts, detail: "iso" }));
+      if (r.file) {
+        releaseFile = await holdDiscFile(r.file);
+        // Every way to download it: its menu, a middle click and dragging fire no click.
+        for (const type of ["click", "auxclick", "contextmenu", "dragstart"]) {
+          link.addEventListener(type, downloadStarted);
+        }
+      }
       links.push(link);
     }
     const logLink = download(
@@ -1157,6 +1179,11 @@ async function run(handle: DiscHandle | null = null): Promise<void> {
       ok: r.segments !== null,
       ...(updated ? { detail: "in-place" } : r.file && { detail: "overflowed" }),
     });
+    if (updated && r.file) {
+      // Nothing needs it now, and the worker would hold it until its next run.
+      worker?.terminate();
+      worker = null;
+    }
     if (updated) await takeUpdated(handle!, file, facts);
     if (r.segments) showPlayOnline();
   } catch (error) {

@@ -235,7 +235,7 @@ async function run(
   // The page let go of it as it asked for this run.
   discFile?.release();
   discFile = null;
-  if (!request.downloading) await clearDiscFiles();
+  await clearDiscFiles();
   const settings = applyWhetstoneSettings(defaultWhetstoneSettings(), { ...request.settings });
   await loadAssets();
   const localeBundle = await loadLocale(settings["mods.language"]);

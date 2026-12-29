@@ -6,7 +6,7 @@
  * the page while it shows the download, so the file outlives a worker that
  * crashes. A download goes on after its page has closed or patched again, and
  * nothing says when it's finished: the page doesn't clear files soon after one
- * starts (`app.ts`).
+ * starts, and asks before it patches again (`app.ts`).
  */
 import type { OverflowFile } from "./piece-store.js";
 
@@ -86,8 +86,7 @@ export async function openDiscFile(): Promise<DiscFile> {
       try {
         write(bytes);
       } catch {
-        // Even one still downloading: more often that download has failed for
-        // want of room, and this run is the player trying again.
+        // Those of pages closed since the run began.
         await clearDiscFiles();
         write(bytes);
       }

@@ -9,8 +9,6 @@ export type Request =
       iso: File;
       settings: WhetstoneSettings;
       options: RunOptions;
-      /** Whether an earlier disc may still be downloading, so its file is kept (`disc-file.ts`). */
-      downloading?: boolean;
       /**
        * Whether the page takes `progress` messages. A page left open since before
        * there were any can load this worker, and would take one for the run's answer.

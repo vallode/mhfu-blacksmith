@@ -161,7 +161,10 @@ export async function planWrites(segments: readonly Segment[], file: Blob): Prom
       if (start !== at) {
         for (let from = start; from < end; from += MOVE_CHUNK) {
           const bytes = await readBytes(file.slice(from, Math.min(from + MOVE_CHUNK, end)));
-          writes.push({ position: at + from - start, data: new Blob([bytes]) });
+          const data = new Blob([bytes as BlobPart]);
+          // The browser may have no room for it, and drops it without an error.
+          await newBytes(data.slice(0, 1));
+          writes.push({ position: at + from - start, data });
         }
       }
       at += end - start;
