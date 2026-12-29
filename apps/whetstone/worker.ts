@@ -228,13 +228,17 @@ function kept(blob: Blob): boolean {
 /** The last run's file, if its disc needed one. */
 let discFile: DiscFile | null = null;
 
+function releaseDiscFile(): void {
+  discFile?.release();
+  discFile = null;
+}
+
 async function run(
   request: Extract<Request, { type: "run" }>,
   source: BlobSource,
 ): Promise<Response> {
   // The page let go of it as it asked for this run.
-  discFile?.release();
-  discFile = null;
+  releaseDiscFile();
   await clearDiscFiles();
   const settings = applyWhetstoneSettings(defaultWhetstoneSettings(), { ...request.settings });
   await loadAssets();
@@ -286,6 +290,10 @@ async function run(
 
 scope.onmessage = (event) => {
   const request = event.data;
+  if (request.type === "release") {
+    releaseDiscFile();
+    return post({ type: "released" });
+  }
   void (async () => {
     try {
       post(

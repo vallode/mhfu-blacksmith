@@ -1,53 +1,15 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { clearDiscFiles, holdDiscFile, openDiscFile } from "../disc-file.js";
+import { fakeStorage } from "./fake-storage.js";
 
 const real = Object.getOwnPropertyDescriptor(globalThis, "navigator")!;
 afterEach(() => Object.defineProperty(globalThis, "navigator", real));
 
-/** A browser's private storage with room for `room` bytes, and its locks. */
-function browser(room = Infinity, close = () => {}) {
-  const files = new Map<string, Buffer>();
-  const held: { name: string }[] = [];
-  const used = () => [...files.values()].reduce((sum, bytes) => sum + bytes.length, 0);
-  const root = {
-    async *keys() {
-      yield* [...files.keys()];
-    },
-    getFileHandle: async (name: string) => {
-      assert.ok(
-        held.some((lock) => lock.name === name),
-        "locked before it's made",
-      );
-      files.set(name, Buffer.alloc(0));
-      return {
-        getFile: async () => new Blob([files.get(name)! as BlobPart]),
-        createSyncAccessHandle: async () => ({
-          write(bytes: Uint8Array) {
-            if (used() + bytes.length > room) throw new Error("QuotaExceededError");
-            files.set(name, Buffer.concat([files.get(name)!, bytes]));
-            return bytes.length;
-          },
-          close,
-        }),
-      };
-    },
-    removeEntry: async (name: string) => void files.delete(name),
-  };
-  const value = {
-    storage: { getDirectory: async () => root },
-    locks: {
-      async request(name: string, _: object, use: () => Promise<void>) {
-        const lock = { name };
-        held.push(lock);
-        await use();
-        held.splice(held.indexOf(lock), 1);
-      },
-      query: async () => ({ held: [...held] }),
-    },
-  };
+function browser(...args: Parameters<typeof fakeStorage>) {
+  const { navigator: value, ...storage } = fakeStorage(...args);
   Object.defineProperty(globalThis, "navigator", { value, configurable: true });
-  return { files, held };
+  return storage;
 }
 
 /** A finished file of `size` bytes. */
@@ -96,15 +58,13 @@ test("a file is cleared only once both its worker and its page let it go", async
   assert.deepEqual([...files.keys()], ["not-ours"]);
 });
 
-test("a file out of room takes that of the ones nobody holds", async () => {
+test("a write there's no room for fails, and leaves the files nobody holds alone", async () => {
   const { files } = browser(30);
   const old = await make(10);
-  const shown = await make(10);
+  // Its page may have closed since this run began, with its download going.
   old.release();
-  const next = await make(20);
-  assert.equal(next.blob.size, 20);
-  assert.deepEqual([...files.keys()], [shown.name, next.name]);
-  await assert.rejects(make(1), /QuotaExceededError/);
+  await assert.rejects(make(21), /QuotaExceededError/);
+  assert.ok(files.has(old.name));
 });
 
 test("without such storage, clearing does nothing and opening fails", async () => {

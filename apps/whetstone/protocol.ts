@@ -14,7 +14,9 @@ export type Request =
        * there were any can load this worker, and would take one for the run's answer.
        */
       progress?: boolean;
-    };
+    }
+  /** The last run's disc isn't offered as a download, so its file can go (`disc-file.ts`). */
+  | { type: "release" };
 
 /**
  * A piece of the finished image: a range of the user's own file, or new bytes
@@ -42,6 +44,7 @@ export type Response =
       /** Whetstone up to 2026.12.24.3 saved in another folder on this disc (`save-folder.ts`). */
       saveFolderMoved: boolean;
     }
+  | { type: "released" }
   | { type: "log"; line: string }
   /** How much of the run is done, 0 to 1. Only sent to a page that asks (`Request`). */
   | { type: "progress"; done: number }

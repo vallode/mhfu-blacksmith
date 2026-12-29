@@ -55,7 +55,7 @@ export async function clearDiscFiles(): Promise<void> {
   }
 }
 
-/** Opens an empty file, held. Out of room, it takes that of the files nobody holds. */
+/** Opens an empty file, held. */
 export async function openDiscFile(): Promise<DiscFile> {
   const root = await navigator.storage.getDirectory();
   const name = PREFIX + crypto.randomUUID();
@@ -74,22 +74,13 @@ export async function openDiscFile(): Promise<DiscFile> {
     throw error;
   }
   let at = 0;
-  const write = (bytes: Uint8Array) => {
-    const n = access.write(bytes, { at });
-    if (n !== bytes.byteLength) throw new Error(`Wrote ${n} of ${bytes.byteLength} bytes`);
-    at += n;
-  };
   return {
     name,
     release,
     async write(bytes) {
-      try {
-        write(bytes);
-      } catch {
-        // Those of pages closed since the run began.
-        await clearDiscFiles();
-        write(bytes);
-      }
+      const n = access.write(bytes, { at });
+      if (n !== bytes.byteLength) throw new Error(`Wrote ${n} of ${bytes.byteLength} bytes`);
+      at += n;
     },
     async finish() {
       await access.close();

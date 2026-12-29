@@ -11,6 +11,7 @@ import { PastEndError } from "../block-cache.js";
 import { shimmed } from "../bundle.js";
 import { isDiscFormatError } from "../check-error.js";
 import type { Request, Response } from "../protocol.js";
+import { fakeStorage } from "./fake-storage.js";
 
 /** A script as the build bundles it, unminified. `entry` is relative to the app. */
 async function bundled(entry: string, globalName?: string): Promise<string> {
@@ -70,6 +71,8 @@ async function harness(
     /** Filled with the progress it's sent. */
     progress?: number[];
     fetch?: (url: string) => Promise<unknown>;
+    /** Its private storage. With one, it has no room for Blobs. */
+    navigator?: object;
   } = {},
 ) {
   const {
@@ -77,6 +80,7 @@ async function harness(
     failure = new DOMException("gone", "NotReadableError"),
     progress = [],
     fetch = ASSET_FETCH,
+    navigator,
   } = options;
   const code = await bundled("worker.ts");
   const iso = {
@@ -100,12 +104,19 @@ async function harness(
     self,
     fetch,
     FileReaderSync: class {
-      readAsArrayBuffer({ start, end }: { start: number; end: number }) {
+      readAsArrayBuffer(blob: Blob | { start: number; end: number }) {
+        if (blob instanceof Blob) {
+          if (navigator) throw new DOMException("dropped", "NotReadableError");
+          return new ArrayBuffer(1);
+        }
+        const { start, end } = blob;
         if (end > readable) throw failure;
         return new Uint8Array(disc.subarray(start, end)).buffer;
       }
     },
     Blob,
+    navigator,
+    crypto,
     DOMException,
     TextDecoder,
     TextEncoder,
@@ -290,6 +301,23 @@ test("a failed asset fetch isn't cached, so a later run can try again", async ()
   const second = await run();
   assert.equal(second.type, "done");
   assert.equal(calls, 4, "both assets were fetched again after the failed run");
+});
+
+test("a disc the browser has no Blobs for goes in a file, held until it's released", async () => {
+  const { navigator, files, held } = fakeStorage();
+  const worker = await harness(buildFixtureDisc(), { navigator });
+  const made = await worker.ask({
+    type: "run",
+    iso: worker.iso,
+    settings: defaultWhetstoneSettings(),
+    options: {},
+  });
+  assert.ok(made.type === "done" && made.file);
+  assert.deepEqual([...files.keys()], [made.file]);
+  assert.deepEqual(held, [{ name: made.file }]);
+  assert.equal((await worker.ask({ type: "release" })).type, "released");
+  await new Promise((done) => setTimeout(done));
+  assert.deepEqual(held, []);
 });
 
 // The shared code catches a failed read of the undo record as a damaged one, and a run could

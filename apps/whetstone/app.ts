@@ -39,6 +39,7 @@ import {
 } from "./in-place.js";
 import { UNREADABLE } from "./check-error.js";
 import { clearDiscFiles, holdDiscFile } from "./disc-file.js";
+import { NoRoomError } from "./piece-store.js";
 import type { Request, Response, Segment } from "./protocol.js";
 import {
   checkedMessage,
@@ -972,7 +973,7 @@ function mayPatch(): boolean {
   if (downloadingFor() === 0) return true;
   if (
     !confirm(
-      "Has your last download finished or failed? If it's still going, patching again will stop it.",
+      "If your last game is still downloading, patching again will stop it. Patch again anyway?",
     )
   )
     return false;
@@ -1081,7 +1082,14 @@ async function run(handle: DiscHandle | null = null): Promise<void> {
   if (busy) return;
   const reason = blocker("game");
   if (reason || !iso) return say($("nav-status"), reason ?? "Choose your game first.", "err");
-  if (!mayPatch()) return;
+  if (!mayPatch()) {
+    // Also what a browser told to stop this page's questions comes to.
+    return say(
+      $("nav-status"),
+      "Not patched, as your last game may still be downloading. If it isn't, reload the page and patch again.",
+      "err",
+    );
+  }
   const file = iso;
   ranWith = { settings: encodeWhetstoneSettings(settings), iso: file };
   busy = true;
@@ -1145,9 +1153,7 @@ async function run(handle: DiscHandle | null = null): Promise<void> {
         const gone = await readError(file);
         if (gone) throw new Error(UNREADABLE, { cause: gone });
         why = broken;
-        throw new Error(
-          "Your browser couldn't put your patched game together. Reload the page and patch again.",
-        );
+        throw new NoRoomError({ cause: new Error(broken) });
       }
       const link = download(outputName(file), blob, "Download your game");
       link.prepend(icon({ icon: "max" }));
@@ -1179,11 +1185,6 @@ async function run(handle: DiscHandle | null = null): Promise<void> {
       ok: r.segments !== null,
       ...(updated ? { detail: "in-place" } : r.file && { detail: "overflowed" }),
     });
-    if (updated && r.file) {
-      // Nothing needs it now, and the worker would hold it until its next run.
-      worker?.terminate();
-      worker = null;
-    }
     if (updated) await takeUpdated(handle!, file, facts);
     if (r.segments) showPlayOnline();
   } catch (error) {
@@ -1204,8 +1205,11 @@ async function run(handle: DiscHandle | null = null): Promise<void> {
   } finally {
     $("run-progress").hidden = true;
     busy = false;
-    // The last run's, if it was kept for its download.
-    clearOldFiles();
+    // Without a download to read from it, the worker needn't keep this run's.
+    if (releaseFile) clearOldFiles();
+    else if (worker) void ask({ type: "release" }).then(clearOldFiles);
+    // One that crashed lets go by itself, in a moment.
+    else setTimeout(clearOldFiles, 1000);
     $<HTMLButtonElement>("run").disabled = false;
     $<HTMLButtonElement>("run-copy").disabled = false;
     renderSteps();
