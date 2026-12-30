@@ -117,6 +117,32 @@ struct hunt_record {
   u16 counts[HUNT_COUNTS]; /* S_HITS on, capped; distances in metres and times in seconds */
 };
 _Static_assert(sizeof(struct hunt_record) == 128, "a record's size is in saves and files");
+/*
+ * More of a hunt, beside its record: a record can't grow, as an older release would read a save's
+ * or a file's at the wrong places (docs/hunt-stats.md, "More of a hunt"). All of it 0 is unknown.
+ */
+#define HUNT_FAINTS 3
+#define HUNT_SKILLS 6
+struct hunt_extra {
+  u16 tag;          /* made from its record's number, ended and quest, never 0: another's is ignored */
+  u8 progress;      /* as the quest started: Hunter Rank 1-9, and the village stars << 4 */
+  u8 skills[HUNT_SKILLS]; /* the active armor skills, 0 for none; a Cursed pact's among them */
+  u8 gear[7];       /* 56 bits, the lowest first: legs, head, chest, arms, waist (9 each), perks owned (9), 0 (2) */
+  u16 defense;      /* as the quest started */
+  u8 foes[HUNT_MONSTERS]; /* beside monsters[]: HUNT_LEFT_*, and HUNT_ELITE_* */
+  u8 causes[HUNT_FAINTS]; /* of the hunter's first faints: a monster's emID, or RF_FAINT_* */
+  u8 rows[HUNT_FAINTS];   /* the monster's attack: 1 + its row in the species' table, or 0 */
+};
+_Static_assert(sizeof(struct hunt_extra) == 32, "its size is in saves and files");
+/* A large monster's health at the quest's end, five bits. Several of a kind: the least of those still up. */
+#define HUNT_LEFT_UNKNOWN 0
+#define HUNT_LEFT_BEATEN 1
+#define HUNT_LEFT_LEAST 2  /* to HUNT_LEFT_FULL: 1% to 100%, rounded up */
+#define HUNT_LEFT_FULL 30
+#define HUNT_LEFT_UNMET 31
+#define HUNT_ELITE_BEATEN 0x20 /* an elite of the kind was slain or captured */
+#define HUNT_ELITE_UNBEATEN 0x40 /* and one wasn't */
+
 _Static_assert(STATS - S_HITS <= HUNT_COUNTS && STATS <= STATS_ROOM, "every counter is kept");
 
 /* What hunt-stats.c hands over as a quest ends. */
@@ -133,6 +159,8 @@ struct hunt {
   u8 lent;                    /* the quest lends the gear: the weapon isn't the hunter's own */
   u8 rank;                    /* the quest's: 1 low, 2 high, 3 G */
   u32 pacts;                  /* rf_pact_record's */
+  const u8 *foes;             /* by emID, as hunt_extra's: 0 for one not on the quest */
+  const struct hunt_extra *extra; /* all but its tag and foes, which hunt-log.c fills in */
 };
 
 void rf_hunts_load(u8 *save);
@@ -152,6 +180,9 @@ u32 rf_hunts_version(void);
 u32 rf_hunts_id(void);
 /* A hunt kept in the save: `back` before the last (0 the last), or 0 if there isn't one. */
 const struct hunt_record *rf_hunts_recent(u32 back);
+
+/* More of a hunt the save keeps, or 0 where there's none (an older one's, or an older version's). */
+const struct hunt_extra *rf_hunts_extra(const struct hunt_record *r);
 
 /* Adds to a total, which stops at the most it can be. */
 static inline void rf_hunts_sum(u32 *to, u32 n) { *to = *to + n < *to ? 0xffffffffu : *to + n; }

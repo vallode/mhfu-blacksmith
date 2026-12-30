@@ -803,6 +803,27 @@ enum {
 };
 __attribute__((weak)) u32 rf_pact_perks(void);
 
+/* What a hunt's record asks of other features (hunt-stats.c; weak: 0, unknown, without them). */
+/* perks.c: how many Guild perks are owned; and Hunter Rank 1-9, with the village stars << 4. */
+__attribute__((weak)) u32 rf_perks_owned(void);
+__attribute__((weak)) u32 rf_perks_progress(void);
+/* elite.c: this quest's elites of a species met: those beaten, and those not << 16. */
+__attribute__((weak)) u32 rf_elites_of(u32 em);
+/*
+ * pact-keep.c: what took the local hunter's health to 0 last: a monster's emID or RF_FAINT_*,
+ * and for a monster's attack 1 + its row << 8. 0 if it isn't known. Read as the faint is seen.
+ */
+enum {
+  RF_FAINT_POISON = 200, /* in saves and on the server: add at the end only */
+  RF_FAINT_HEAT,
+  RF_FAINT_LAVA,
+  RF_FAINT_CARRIED, /* a Powderstone's or a Khezu Whelp's */
+  RF_FAINT_BOMB,    /* a hunter's or a Comrade's */
+  RF_FAINT_SOULLINK,
+  RF_FAINT_OTHER
+};
+__attribute__((weak)) u32 rf_faint_cause(void);
+
 /*
  * The Hunter's Pact vote on an online quest (pact-vote.c, with online play;
  * weak: without it, online quests have no pacts). The server's word on it
