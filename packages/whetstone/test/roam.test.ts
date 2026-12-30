@@ -151,6 +151,7 @@ function quest({
     cpu,
     op,
     seen,
+    g,
     dug,
     looked,
     name: (s: number) => (named = s),
@@ -167,6 +168,15 @@ test("a monster on a map its AI doesn't know tests its own map's areas", () => {
   assert.equal(q.op(MAP_TEST), true);
   assert.equal(q.seen[0]!.map, SNOWY, "the map test sees its own map");
   assert.equal(q.cpu.u8(SAVE + 0x6af10), SWAMP, "and the map is back afterwards");
+});
+
+test("a species can be brought to a map it isn't native to, if there are two areas to walk", () => {
+  const { cpu, g } = quest();
+  const foreign = (em: number, map: number) => cpu.call(g.symbol("rf_roam_foreign"), [em, map]);
+  assert.equal(foreign(TIGREX, SWAMP), 1);
+  assert.equal(foreign(TIGREX, SNOWY), 0, "its own map");
+  cpu.setU32(LISTS + SWAMP * 8 - 4, 2); // the camp and an arena
+  assert.equal(foreign(TIGREX, SWAMP), 0);
 });
 
 test("an area its AI names is one of this map's, never the one it's in", () => {

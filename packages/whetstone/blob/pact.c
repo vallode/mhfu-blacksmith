@@ -774,6 +774,7 @@ static u32 rapid_was;         /* and what they were */
 #define FLASH_ITEMS 2
 #define TRAP_ITEMS 4
 static u8 no_flash, no_traps;
+static u8 no_pay_due;        /* no pay, once an emergency's second hunt is over */
 static s16 item_seen[FLASH_ITEMS + TRAP_ITEMS]; /* each item's count last frame; -1 not yet read */
 static u8 dry, *dry_hunter; /* Dry: healing items can't be used (dry_call), are marked (rf_hook12), and no heal lands on the hunter (rf_hook13) */
 static u8 *glass_hunter;    /* Glass: the hunter heat (drain_call) and bombs (rf_hook13) don't hurt, else 0 */
@@ -1079,6 +1080,7 @@ static const struct {
 
 #include "pact-share.c"
 
+static void soul_again(void); /* pact-soul.c */
 #include "pact-keep.c"
 
 #include "pact-hunted.c"

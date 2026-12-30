@@ -212,7 +212,9 @@ static void learn(struct roamer *r, u8 *m) {
 }
 
 u32 rf_roam_foreign(u32 em, u32 map) {
-  return em < ROAM_SPECIES && map < ROAM_MAPS && !((rf_roam_native[em] >> map) & 1);
+  const u16 *s;
+  /* As learn() has it: two areas at least besides the camp, or it isn't walked. */
+  return em < ROAM_SPECIES && map < ROAM_MAPS && !((rf_roam_native[em] >> map) & 1) && stages_of(map, &s) > 2;
 }
 
 static struct roamer *roamer(u8 *m) {

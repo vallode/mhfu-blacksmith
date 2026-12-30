@@ -32,6 +32,7 @@
 #include "rf.h"
 #include "rf-util.h"
 #include "monsters.h"
+#include "captured.h"
 #include "pad-lock.h"
 #include "chef-duel-data.h"
 
@@ -115,10 +116,10 @@ static struct {
 } pay;
 
 /* What the first hunt captured and broke, which the game's roll reads and the save's records count. */
-static u16 captured[EM_SPECIES];
+static u16 was_caught[EM_SPECIES];
 static u8 broken[EM_SPECIES], given[EM_SPECIES];
 static u8 aside;
-u32 rf_emergency_aside(u32 k) { return aside && k < EM_SPECIES ? captured[k] | (u32)broken[k] << 16 : 0; }
+u32 rf_emergency_aside(u32 k) { return aside && k < EM_SPECIES ? was_caught[k] | (u32)broken[k] << 16 : 0; }
 
 static u32 rnd(u32 n) {
   seed ^= seed << 13;
@@ -174,7 +175,7 @@ static void put_back_pay(u8 *q) {
 static void set_records_aside(u8 *q) {
   u16 *caught = (u16 *)(q + QUEST_CAPTURED);
   for (u32 k = 0; k < EM_SPECIES; k++) {
-    captured[k] = caught[k], broken[k] = q[QUEST_BROKEN + k], given[k] = q[Q_GIVEN + k];
+    was_caught[k] = caught[k], broken[k] = q[QUEST_BROKEN + k], given[k] = q[Q_GIVEN + k];
     caught[k] = 0, q[QUEST_BROKEN + k] = q[Q_GIVEN + k] = 0;
   }
   aside = 1;
@@ -182,7 +183,7 @@ static void set_records_aside(u8 *q) {
 static void put_back_records(u8 *q) {
   u16 *caught = (u16 *)(q + QUEST_CAPTURED);
   for (u32 k = 0; k < EM_SPECIES; k++) {
-    caught[k] = (u16)(caught[k] + captured[k]);
+    caught[k] = (u16)(caught[k] + was_caught[k]);
     q[QUEST_BROKEN + k] |= broken[k];
     q[Q_GIVEN + k] |= given[k];
   }
@@ -323,7 +324,7 @@ static u8 *body(u32 kind) {
   u8 **slots = (u8 **)(m + MANAGER_MONSTERS);
   for (u32 k = 0; k < MANAGER_SLOTS; k++) {
     if (!rf_in_ram_words(slots[k]) || slots[k][UNIT_TYPE] != kind) continue;
-    if (*(const s16 *)(slots[k] + UNIT_HP) <= 0 || *(const u16 *)(em.q + QUEST_CAPTURED + kind * 2)) return slots[k];
+    if (*(const s16 *)(slots[k] + UNIT_HP) <= 0 || captured(slots[k])) return slots[k];
   }
   return 0;
 }
@@ -501,7 +502,9 @@ u32 rf_emergency_rewards(u8 *q) {
     if (rf_perks_second_rewards) rf_perks_second_rewards(q, em.em, 1);
     /* Poogie's luck shows on the first hunt's rewards where they're in the box. */
     const rf_reward *b = reward_box();
-    for (u32 s = 0; s < BOX_SLOTS && rf_reward_category && rf_reward_tag_pick && rf_reward_picked; s++) {
+    u16 *pile;
+    const int boxed = !rf_endless_pile || !rf_endless_pile(&pile);
+    for (u32 s = 0; s < BOX_SLOTS && boxed && rf_reward_category && rf_reward_tag_pick && rf_reward_picked; s++) {
       for (u32 k = 0; k < em.kinds && k < 32; k++) {
         if (!(em.lucky >> k & 1) || held[k].item != b[s].item || held_cat[k] != rf_reward_category(s)) continue;
         rf_reward_picked(0, b[s].item, 1);

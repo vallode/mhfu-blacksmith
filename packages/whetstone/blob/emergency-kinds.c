@@ -231,7 +231,7 @@ static const u8 *candidate(const struct quest_room *r, u32 kind, const u8 **plac
     const u32 mate = mate_of(r->last);
     if (!mate || !fits(r, mate)) return 0;
     record = on_map(r->map, mate, 7);
-    if (!record && rf_roam_foreign) record = anywhere(mate), *place = start_of(r); /* roam.c walks it here */
+    if (!record && rf_roam_foreign && rf_roam_foreign(mate, r->map)) record = anywhere(mate), *place = start_of(r); /* roam.c walks it here */
     if (!*place && !on_map(r->map, mate, 7)) record = 0;
   } else if (kind == INTRUDER && rf_roam_foreign) {
     for (u32 k = 0, seen = 0; k < sizeof intruders; k++) {

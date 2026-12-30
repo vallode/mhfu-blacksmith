@@ -13,7 +13,7 @@ import { findElderHealth } from "./elder-health.js";
 import { findQuestLoadSites } from "./game-hooks.js";
 import { findItemName } from "./game-sites.js";
 import { findTextExterns } from "./hud-text.js";
-import { findMonsterExterns } from "./monster-hp.js";
+import { findCaptureExterns, findMonsterExterns } from "./monster-hp.js";
 import { findSpawn } from "./overrun.js";
 import { findStageGlobals } from "./perks-charts.js";
 import { PAUSE_AT, UNPAUSE_AT } from "./photo.js";
@@ -61,6 +61,7 @@ export const emergencyQuests: LoaderFeature = {
     return {
       objects: decodeObjects(EMERGENCY_OBJECTS),
       externs: {
+        ...findCaptureExterns(eboot, sites.segment, ovl.reader.buf, ovl),
         rf_emergency_roll: sites.rewardRoll,
         rf_emergency_cleared: cleared,
         rf_emergency_stages: stages.manager,

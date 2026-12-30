@@ -144,6 +144,9 @@ const SPRITE_TABLE = 0x09402200;
 const HEADER = 0x09106000;
 const RECORD = 0x09106100;
 const ITEM_NAME_TEXT = 0x09106200;
+const QUEST_OBJECT_GLOBAL = 0x09106300;
+const CAUGHT_RECORD = 0x09106340;
+const SPAWN_RECORD = 0x08a00200;
 const MONSTER = 0x09107000;
 const BOOST = 0x09107100;
 const SPAWNED = 0x09108000;
@@ -244,6 +247,8 @@ function makeHarness(
     /* The elders' health in the save: an offset, a number. */
     rf_emergency_elders: 0x6a54a,
     rf_monsters: MONSTERS_GLOBAL,
+    rf_quest: QUEST_OBJECT_GLOBAL,
+    rf_spawn_record: SPAWN_RECORD,
     rf_game_task: GAME_TASK,
     rf_printer: PRINTER_GLOBAL,
     rf_pad: PAD_GLOBAL,
@@ -264,6 +269,12 @@ function makeHarness(
   cpu.setU32(NET_GLOBAL, NET_STATE);
   cpu.setU32(NET_STATE + NET_ONLINE, 0);
   cpu.setU32(MONSTERS_GLOBAL, MONSTER_MANAGER);
+  cpu.setU32(QUEST_OBJECT_GLOBAL, QUEST);
+  let capturedState = 0;
+  cpu.native.set(SPAWN_RECORD, () => {
+    cpu.setU16(CAUGHT_RECORD + 0x2e, capturedState);
+    return CAUGHT_RECORD;
+  });
   cpu.setU32(PRINTER_GLOBAL, PRINTER);
   cpu.setU8(PRINTER + 0x12c, 20);
   cpu.setU8(PRINTER + 0x12d, 20);
@@ -641,6 +652,7 @@ function makeHarness(
     depart,
     arrive,
     points: () => points,
+    setCaptured: (on: boolean) => (capturedState = on ? 8 : 0),
     setTimeShare: (share: number) => (timeShare = share),
     setPauseWorks: (on: boolean) => (pauseWorks = on),
     setOverrunOn: (on: boolean) => (overrunOn = on),
@@ -1471,7 +1483,7 @@ test("a captured body goes though it has health left; a living one of its specie
     h.cpu.setU8(MONSTER + UNIT_TYPE, 1);
     h.cpu.setU16(MONSTER + UNIT_HP, 500);
     h.cpu.setU8(MONSTER + UNIT_LIFE, 1);
-    h.cpu.setU16(QUEST + Q_CAPTURED + 1 * 2, captured);
+    h.setCaptured(captured === 1);
     h.accept();
     h.pad(0);
     h.frame();

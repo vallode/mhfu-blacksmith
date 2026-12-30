@@ -59,6 +59,13 @@ static u8 soul_fainted;  /* while down: the game's faint has been seen */
 static u8 soul_standing; /* frames the hunter has stood at 0 health */
 static u8 *soul_unit[SOUL_MEMBERS];
 static s16 soul_left[SOUL_MEMBERS]; /* the health each was left at, last frame */
+/* An emergency's second hunt: a faint the first one's end cut short is over. */
+static void soul_again(void) {
+  if (!soul_down) return;
+  soul_down = soul_fainted = soul_standing = 0;
+  soul_pool = SOUL_FULL;
+  for (u32 k = 0; k < SOUL_MEMBERS; k++) soul_left[k] = SOUL_UNSEEN;
+}
 /* Online: this hunter's own changes so far, the server's word, and this hunter's faints. */
 static struct rf_soul *soul_net;
 static s32 soul_sum;
