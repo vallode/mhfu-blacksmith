@@ -23,9 +23,8 @@ import { increment, decrement } from "./maps.js";
 /** The beacon's address as a peer: TEST-NET-1, which no player has and nothing answers. */
 export const BEACON_IP = 0xc0000201;
 
-export const BEACON_NAME = new Uint8Array(NICKNAME_LEN).map(
-  (_, i) => "Whetstone".charCodeAt(i) || 0,
-);
+/** In PPSSPP's chat as "Guild Joined". */
+export const BEACON_NAME = new Uint8Array(NICKNAME_LEN).map((_, i) => "Guild".charCodeAt(i) || 0);
 
 /**
  * The groups players are in, and joining and leaving them.
