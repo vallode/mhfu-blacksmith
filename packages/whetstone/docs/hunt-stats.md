@@ -109,7 +109,7 @@ slain and captured, the cleared hunts that was on, and the fastest alone, in
 seconds), which the Monsters tab shows, and last a
 `struct hunt_class` of the hunts with lent gear, which are in the others too.
 Slots 91 and 92 are the last 64 hunts'
-records, 32 a slot.
+records, 32 a slot. Slot 90 ends with [more of](#more-of-a-hunt) the last 20.
 
 ### The file
 
@@ -182,6 +182,26 @@ Nothing that holds hunts is emptied: a file with that name that isn't this
 hunter's is renamed to `.OL1` (to `.OL9`), and one that can't be read is left
 for the next save. Deleting the file loses only the hunts older than the last
 64; the totals are the save's.
+
+### More of a hunt
+
+A record can't grow, as an older release would read a save's or a file's at the
+wrong places, so each hunt also has a 32-byte `struct hunt_extra`
+(`blob/hunt-log.h` has its fields). Its first two bytes are a tag made from its
+record's number, time and quest, never 0 (`tag_of`, `blob/hunt-log.c`): one
+that isn't its record's is another hunt's and is ignored. All 32 bytes are 0
+for a hunt with none.
+
+The save has the last 20, at `+0xD78` of slot 90, the place being the number's
+remainder. `HUNTX_<ID>.BIN`, beside the records' file, has every one: the same
+header with `WHX1` and 32 for a record's size, so hunt `n`'s is at
+`header + (n - first) * 32`. It's written after the records' file, and nothing
+that goes wrong with it holds that one up. An extra in it stays once the save
+has let go of it, unless the hunt in its place is now another one.
+
+Its `foes` are beside the record's `monsters`, which list the large monsters
+slain, captured or driven off, then those not beaten, with a count of 0. A
+driven off one is marked beaten there, which tells the two apart.
 
 ## Sharing hunts
 

@@ -116,10 +116,21 @@ const nothing = (): Screen => ({
  * A hunt kept in the save, as hunt-log.c's record has it: its rank (1 low, 2 high, 3 G; 0 one kept
  * before records had it), whether the quest lent the gear, its large monsters.
  */
-type Hunt = { rank: number; lent?: boolean; monsters: readonly number[] };
+type Hunt = {
+  rank: number;
+  lent?: boolean;
+  monsters: readonly number[];
+  /** How it ended (1 cleared), and each monster's slain count and extra byte: all slain, none. */
+  result?: number;
+  counts?: readonly number[];
+  foes?: readonly number[];
+};
 /** Where the test keeps the hunt records rf_hunts_recent gives, and the item names. */
 const RECORDS = 0x08a80000;
-const RECORD = { bytes: 128, flags: 0x20, monsters: 0x24 };
+const RECORD = { bytes: 128, result: 0x11, flags: 0x20, monsters: 0x24 };
+/** And the extras, each with its `foes` alone set. */
+const EXTRAS = 0x08a88000;
+const EXTRA = { bytes: 32, foes: 18 };
 const NAMES = 0x08a90000;
 
 /**
@@ -175,6 +186,7 @@ function cookOff({
     "board_call",
     "rf_bed_poll",
     "rf_hunts_recent",
+    "rf_hunts_extra",
     "rf_can_store",
     "rf_add_to_box",
     "rf_item_seen",
@@ -198,7 +210,7 @@ function cookOff({
   // A disc without Hunt Statistics has no hunts kept.
   const externs = {
     ...at,
-    ...(!hunts && { rf_hunts_recent: 0 }),
+    ...(!hunts && { rf_hunts_recent: 0, rf_hunts_extra: 0 }),
     ...(!boxFound && {
       rf_can_store: 0,
       rf_add_to_box: 0,
@@ -358,8 +370,21 @@ function cookOff({
     const r = RECORDS + back * RECORD.bytes;
     cpu.fill(r, RECORD.bytes, 0);
     cpu.setU32(r + RECORD.flags, (hunt.lent ? 1 : 0) | (hunt.rank << 1));
-    hunt.monsters.forEach((em, k) => cpu.setU8(r + RECORD.monsters + k * 2, em));
+    cpu.setU8(r + RECORD.result, hunt.result ?? 1);
+    hunt.monsters.forEach((em, k) => {
+      cpu.setU8(r + RECORD.monsters + k * 2, em);
+      cpu.setU8(r + RECORD.monsters + k * 2 + 1, hunt.counts?.[k] ?? 1);
+    });
     return r;
+  });
+  cpu.native.set(at.rf_hunts_extra!, (c) => {
+    const back = (c.reg[4]! - RECORDS) / RECORD.bytes;
+    const foes = hunts?.[back]?.foes;
+    if (!foes) return 0;
+    const e = EXTRAS + back * EXTRA.bytes;
+    cpu.fill(e, EXTRA.bytes, 0);
+    foes.forEach((foe, k) => cpu.setU8(e + EXTRA.foes + k, foe));
+    return e;
   });
   cpu.native.set(at.rf_can_store!, (c) => {
     assert.equal(c.reg[4]! >>> 0, OBJECT + globals.indexOf("rf_can_store_object") * 0x1000);
@@ -853,6 +878,28 @@ test("chef cook-off: no part found without a hunt of a rank, or room for it", ()
 test("chef cook-off: a loss finds no part", () => {
   const lost = ended({ hunts: [{ rank: G, monsters: [RATHALOS] }] }, () => "call", false);
   assert.deepEqual([lost.after, lost.sent], [[], []]);
+});
+
+test("chef cook-off: parts only of monsters slain, captured, or driven off on a cleared quest", () => {
+  const BEATEN = 1;
+  const HALF = 16;
+  const ELITE_UNBEATEN = 0x40;
+  const found = (hunt: Partial<Hunt>) =>
+    won({ hunts: [{ rank: G, monsters: [RATHALOS], counts: [0], ...hunt }] }).sent.length;
+  assert.equal(found({ result: 2, counts: [1] }), 1, "slain, though the quest failed");
+  assert.equal(found({ counts: [0x10] }), 1, "captured");
+  assert.equal(found({}), 1, "driven off, a hunt kept before extras");
+  assert.equal(found({ foes: [BEATEN] }), 1, "driven off");
+  assert.equal(found({ foes: [0] }), 1, "driven off, nothing known of it");
+  assert.equal(found({ foes: [HALF] }), 0, "left on a cleared quest");
+  assert.equal(found({ foes: [ELITE_UNBEATEN] }), 0, "an elite left, health unknown");
+  assert.equal(found({ result: 2, foes: [HALF] }), 0, "failed");
+  assert.equal(found({ result: 3 }), 0, "abandoned");
+  // The one slain beside one left.
+  const two = { rank: G, monsters: [RATHALOS, TIGREX], counts: [0, 1], foes: [HALF, BEATEN] };
+  const filled = Object.fromEntries(RATHALOS_G.map((i) => [i, FILLED]));
+  assert.deepEqual(won({ hunts: [two] }).sent, [{ item: TIGREX_RARE, amount: 1 }]);
+  assert.deepEqual(won({ hunts: [two], box: filled }).sent, [{ item: TIGREX_RARE, amount: 1 }]);
 });
 
 test("chef cook-off: the part is from one of the last five hunts only", () => {
