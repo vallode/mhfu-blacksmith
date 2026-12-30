@@ -803,6 +803,69 @@ test("online, a quest has the elites of the hunter who posted it, not each hunte
   assert.ok(apart > 5, "this hunter's own rounds rolled otherwise");
 });
 
+test("online, health another console sent before it scaled an elite is scaled as it's heard", () => {
+  const start = (runs: number, said = true, poster = MAC.host) => {
+    const q = party(100);
+    q.takes(poster);
+    q.task("lobby_task");
+    if (said) q.hears(MAC.host, 5);
+    q.frame();
+    q.frame();
+    q.task("game_task");
+    q.clock(200000);
+    q.header(ONE_MONSTER);
+    const m = q.monster(0);
+    q.cpu.setU8(m + 0x6db, runs);
+    q.frame();
+    const hears = (hp: number) => {
+      q.cpu.setU16(m + 0x2e4, hp);
+      q.frame();
+      return q.cpu.u16(m + 0x2e4);
+    };
+    assert.equal(q.cpu.u16(m + 0x2e4), 720);
+    return { q, m, hears };
+  };
+  const late = start(0);
+  assert.equal(late.hears(480), 720);
+  assert.equal(late.hears(480), 720, "each time, as the console may say it twice");
+  // Once it's hurt, 480 is what's left of it.
+  assert.equal(late.hears(700), 700);
+  assert.equal(late.hears(480), 480);
+
+  // It takes the monster over in the same frame; a hit to 480 after that is one.
+  const taken = start(0);
+  taken.q.cpu.setU8(taken.m + 0x6db, 1);
+  assert.equal(taken.hears(480), 720);
+  assert.equal(taken.hears(480), 480);
+
+  // Heard scaled before it's scaled here, full or hurt, it's right as it is, then and after.
+  for (const hp of [720, 650]) {
+    const early = quest(100);
+    const m = early.monster(0, LARGE, hp, 480);
+    early.cpu.setU8(m + 0x6db, 0);
+    early.frame();
+    assert.deepEqual([early.cpu.u16(m + 0x2e4), early.cpu.u16(m + 0x41e)], [hp, 720]);
+    early.frame();
+    assert.equal(early.cpu.u16(m + 0x2e4), hp);
+  }
+
+  assert.equal(start(1).hears(480), 480, "the console that runs it knows best");
+  assert.equal(start(0, false, MAC.own).hears(480), 720, "its poster's too, once another runs it");
+  assert.equal(start(0, false).hears(480), 480, "it may be no elite there, on an older disc");
+  // A pact's cut comes next: 480 is still from before both, and 720 from a console without the cut.
+  const cut = start(0);
+  const CUT = 0x09f00900;
+  cut.q.cpu.native.set(CUT, () => (cut.q.cpu.setU16((cut.q.cpu.reg[6]! >>> 0) + 10, 20), 0));
+  cut.q.cpu.call(cut.q.g.symbol("rf_add_booster"), [CUT]);
+  cut.q.frame();
+  assert.equal(cut.q.cpu.u16(cut.m + 0x2e4), 576);
+  assert.equal(cut.hears(480), 576);
+  assert.equal(cut.hears(720), 720);
+  const old = start(0);
+  for (let k = 0; k < 900; k++) old.q.frame();
+  assert.equal(old.hears(480), 480, "and after 30 s it isn't late");
+});
+
 test("a quest rolls in this hunter's own round offline, when they posted it, and when its host's disc doesn't say", () => {
   const rounds = byRound(60);
   const cases: Record<string, (q: ReturnType<typeof party>) => void> = {

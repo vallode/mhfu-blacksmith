@@ -278,8 +278,11 @@ u32 rf_elite_round(void) { return data ? data->elite_round : own_round; }
  * own then.
  */
 static u32 quest_round;
+static u8 round_heard; /* it's its poster's, theirs or this hunter's own, so up-to-date discs roll alike */
 static void take_round(void) {
-  if (!quest_round && rf_elite_party_round) quest_round = rf_elite_party_round();
+  if (quest_round || !rf_elite_party_round) return;
+  quest_round = rf_elite_party_round();
+  round_heard = quest_round != 0;
 }
 
 /* The next round: a quest ended or the hunter slept. */
@@ -897,6 +900,7 @@ static void booster(u8 *m, u32 slot, rf_boost *b) {
   }
   if (!s->elite) return;
   rf_boost_by(&b->hp, HP_BOOST);
+  b->shared = round_heard;
   rf_boost_by(&b->attack, ATTACK_BOOST);
   rf_boost_idle(b, (u32)rf_elite_idle - 1u);
   rf_boost_speed(b, TAIL_SPEED);
