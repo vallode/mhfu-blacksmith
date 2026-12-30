@@ -76,6 +76,7 @@ static struct {
   u8 first, em; /* the first hunt's last monster, and the second's */
   u8 minutes;
   u8 stopped;    /* the game is, by this file */
+  u8 noting;     /* the zenny left is still to be read as the hunt ends */
   u8 out;        /* the second monster has been seen */
   u8 unpaid;     /* the stake is out: nothing is paid until it's won */
   u8 script_end; /* what QUEST_FAILED was in the hunt */
@@ -389,11 +390,16 @@ static void lose_stake(void) {
   em.asked = 1;
 }
 
+static void note_zenny(const u8 *q) {
+  em.bare = *(const s32 *)(q + QUEST_REWARD);
+  em.penalty = *(const s32 *)(q + QUEST_PENALTY);
+}
+
 static void quest_frame(u8 *hud) {
   u8 *q = hud + HUD_QUEST;
   const u8 state = q[QUEST_STATE];
   if (q != em.q) {
-    em.q = q, em.phase = NONE, em.asked = 0;
+    em.q = q, em.phase = NONE, em.asked = em.noting = 0;
     note_pay(q);
   } else if (!pay.header && em.phase == NONE) {
     note_pay(q); /* the file wasn't there yet */
@@ -409,8 +415,8 @@ static void quest_frame(u8 *hud) {
       em.script_end = q[QUEST_FAILED];
       em.script = *(s16 *)(q + Q_SCRIPT);
       em.ready = *(u32 *)(q + Q_READY);
-      em.bare = *(s32 *)(q + QUEST_REWARD);
-      em.penalty = *(s32 *)(q + QUEST_PENALTY);
+      note_zenny(q);
+      em.noting = 1;
       em.asked = 0;
     }
     if (em.phase == HUNT && rf_played(save)) {
@@ -422,6 +428,9 @@ static void quest_frame(u8 *hud) {
     return;
   }
   if (state != QUEST_OVER) return;
+  /* What the pact and the elites did to it in the hunt's last frame came after this. */
+  if (em.phase == NONE && em.noting) note_zenny(q);
+  em.noting = 0;
   if (em.phase == HUNT) {
     /* What the game measures from the file's limit is both hunts' time. */
     s32 *file = file_limit(q);

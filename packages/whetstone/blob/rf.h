@@ -323,6 +323,8 @@ struct rf_save_data {
   u8 gather_icon;
   /* Emergency quests (emergency.c): the hunts cleared since the last offer */
   u8 emergency_waits;
+  /* The chef cook-off (chef-duel.c): the last hunt a win has used, by its number: only later ones' parts are found */
+  u32 cook_off_hunt;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /* The Request Board's postings (requests.h names the values). */
@@ -497,6 +499,7 @@ RF_SAVE_AT(auto_connect, 3772);
 RF_SAVE_AT(combine_by_item, 3773);
 RF_SAVE_AT(gather_icon, 3774);
 RF_SAVE_AT(emergency_waits, 3775);
+RF_SAVE_AT(cook_off_hunt, 3776);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \

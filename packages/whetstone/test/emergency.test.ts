@@ -936,6 +936,24 @@ test("a hunt whose quest byte isn't cleared is refused an offer", () => {
   assertRefused(h);
 });
 
+test("the second hunt starts from the zenny as the first one's last frame left it", () => {
+  const h = makeHarness();
+  h.startHunt({ reward: 4000, penalty: 1334 });
+  // Lost to a pact after the emergency's own look at that frame.
+  h.cpu.setU32(QUEST + Q_REWARD, 3000);
+  h.cpu.setU32(QUEST + Q_PENALTY, 1000);
+  h.finish();
+  h.cpu.setU32(QUEST + Q_COUNTDOWN, 30);
+  h.frame();
+  h.cpu.setU32(QUEST + Q_REWARD, 3700); // a bonus as it ended
+  h.cpu.setU32(QUEST + Q_COUNTDOWN, 1);
+  h.frame();
+  h.accept();
+  reopen(h);
+  assert.equal(h.cpu.u32(QUEST + Q_REWARD), 3000);
+  assert.equal(h.cpu.u32(QUEST + Q_PENALTY), 1000);
+});
+
 test("a hunt over as its hunter faints is refused an offer: the faint would be the second hunt's", () => {
   const h = makeHarness();
   h.startHunt({ waits: 3, hunterHp: 0 });
@@ -1649,6 +1667,10 @@ test("what's added to the zenny as the hunt ends gives no faints back", () => {
   const h = makeHarness();
   h.startHunt({ waits: 9, reward: 1000, penalty: 1000 });
   h.finish();
+  // The features that add to it (Guild Insurance, a jackpot's speed bonus) come after the emergency in a frame.
+  h.cpu.setU32(QUEST + Q_COUNTDOWN, 30);
+  h.frame();
+  h.cpu.setU32(QUEST + Q_COUNTDOWN, 1);
   h.cpu.setU32(QUEST + Q_REWARD, 3000);
   h.cpu.setU32(QUEST + Q_PENALTY, 1500);
   h.frame();

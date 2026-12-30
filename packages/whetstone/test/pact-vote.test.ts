@@ -1082,6 +1082,50 @@ test("Soullink online: a pact not held takes back the zenny or the draws it paid
   assert.ok(seen.zenny && seen.draws);
 });
 
+test("Soullink online: an elite after two faints keeps its zenny when the pact isn't held", () => {
+  let d = souled();
+  while (!/^Zenny/.test(d.card.reward)) d = souled(d.n + 1);
+  const { cpu } = d.q;
+  for (let k = 0; k < 2; k++) {
+    cpu.setU32(QUEST + 0x14, cpu.u32(QUEST + 0x14) - cpu.u32(QUEST + 0x18));
+    d.q.frame();
+  }
+  // As elite.c's move_zenny() does.
+  const was = cpu.u32(QUEST + 0x14);
+  const now = was + 450;
+  cpu.setU32(QUEST + 0x14, now);
+  cpu.setU32(QUEST + 0x18, Math.ceil((cpu.u32(QUEST + 0x18) * now) / was));
+  cpu.call(d.q.symbol("rf_pact_reward_moved"), [was, now]);
+  for (let k = 0; k < 300 + 600 + 5; k++) d.q.frame();
+  // A third of the quest's own 900z is left, and the pact's share of what was there is off.
+  const paid = cpu.u32(QUEST + 0x14);
+  assert.ok(Math.abs(paid - 750) <= 2, `${paid}z, not 750z`);
+  assert.equal(Math.ceil(paid / cpu.u32(QUEST + 0x18)), 1, "one faint left");
+});
+
+test("Soullink online: a big quest's zenny keeps its faints when the pact isn't held", () => {
+  let first = souled();
+  while (!/^Zenny/.test(first.card.reward)) first = souled(first.n + 1);
+  // Past 32 bits multiplied, where a zenny too many was left.
+  for (const now of [220_716, 220_812, 220_908, 221_004]) {
+    const d = souled(first.n);
+    const { cpu } = d.q;
+    // Raised as a whole, with elites and Connections.
+    const was = cpu.u32(QUEST + 0x14);
+    cpu.setU32(QUEST + 0x14, now);
+    cpu.setU32(QUEST + 0x18, Math.ceil(now / 3));
+    cpu.call(d.q.symbol("rf_pact_reward_raised"), [was, now]);
+    d.q.frame();
+    const left = now - Math.ceil(now / 3); // a faint
+    cpu.setU32(QUEST + 0x14, left);
+    for (let k = 0; k < 300 + 600 + 5; k++) d.q.frame();
+    const paid = cpu.u32(QUEST + 0x14);
+    assert.ok(paid < left, "taken back");
+    assert.ok(Math.abs(paid - (left * 900) / was) < 9, `${paid}z of ${left}z`);
+    assert.equal(Math.ceil(paid / cpu.u32(QUEST + 0x18)), 2, `${now}z`);
+  }
+});
+
 test("online, a Time limit sealed after another hunter's isn't cut from their cut clock again", () => {
   const TIME = QUEST + 0x10;
   for (let n = 1; ; n++) {

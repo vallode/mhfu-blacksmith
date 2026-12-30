@@ -49,7 +49,7 @@ export function releasePage(version: string): string {
 
 function kindSprite(kind: ChangeKind): string {
   const { icon, tint } = KIND_ICONS[kind];
-  return sprite(icon, tint && `var(--color-${tint})`);
+  return sprite(icon, tint);
 }
 
 /**
@@ -96,7 +96,7 @@ function releaseHtml(release: Release, latest: boolean, single = false): string 
 
   const warning = release.savesCarryOver
     ? ""
-    : `<p class="release-warning"><span class="icon" style="--icon: url(images/ko.png)" aria-hidden="true"></span><span><b>Start a new save.</b> Saves from the release before don't carry over.</span></p>`;
+    : `<p class="release-warning"><span class="icon sprite-ko" aria-hidden="true"></span><span><b>Start a new save.</b> Saves from the release before don't carry over.</span></p>`;
   const intro = release.intro?.trim()
     ? release.intro
         .trim()
