@@ -285,11 +285,12 @@ static inline u32 rf_columns(const char *s) {
   }
   return cols;
 }
-static inline char *rf_copy(char *p, const char *s) {
+/* One loop an object, not one a call: the blob and the town bank are short of room. */
+static inline __attribute__((noinline)) char *rf_copy(char *p, const char *s) {
   while (*s) *p++ = *s++;
   return p;
 }
-static inline char *rf_number(char *p, u32 n) {
+static inline __attribute__((noinline)) char *rf_number(char *p, u32 n) {
   char digits[10];
   u32 k = 0;
   do digits[k++] = '0' + n % 10;

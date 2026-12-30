@@ -119,19 +119,19 @@
     "hall-marks.o": {
       "PPSSPP is set up for online play, from\nthe next start on. Save, close the\ngame and start it again, in PPSSPP\n1.20 or later.": "PPSSPP is set up for online play, from\nthe next start on. Save, close the\ngame and start it again, in PPSSPP\n1.20 or later.",
       "This isn't Whetstone's ad hoc server.\nClose the game. In PPSSPP's or the\ngame's Networking set adhoc.vallode.com\nand packet relay (1.20+) to Yes.": "This isn't Whetstone's ad hoc server.\nClose the game. In PPSSPP's or the\ngame's Networking set adhoc.vallode.com\nand packet relay (1.20+) to Yes.",
+      "Online Gathering Hall": "Online Gathering Hall",
+      "Hall ": "Hall ",
       "Hunters inside": "Hunters inside",
       "Empty": "Empty",
       "In the hall": "In the hall",
       "Out on a quest": "Out on a quest",
+      " min": " min",
       "~B00 Back": "~B00 Back",
       "~B01 Back": "~B01 Back",
       "~B01 Join": "~B01 Join",
       "~B00 Join": "~B00 Join",
       "   ~B07 Refreshing...": "   ~B07 Refreshing...",
-      "   ~B07 Refresh": "   ~B07 Refresh",
-      "Online Gathering Hall": "Online Gathering Hall",
-      "Hall ": "Hall ",
-      " min": " min"
+      "   ~B07 Refresh": "   ~B07 Refresh"
     },
     "helmet.o": {
       "Hide helmet": "Hide helmet",
@@ -327,15 +327,15 @@
       "On a screen wider than\n16:9, how far out to its\nsides the HUD and menus\nsit. Press to move them\nand see where they go.": "On a screen wider than\n16:9, how far out to its\nsides the HUD and menus\nsit. Press to move them\nand see where they go.",
       "OFF": "OFF",
       "ON": "ON",
+      "~C05HUD width~C00   ": "~C05HUD width~C00   ",
       "~B09 Move   ~B01 OK   ~B00 Cancel\n": "~B09 Move   ~B01 OK   ~B00 Cancel\n",
       "~B09 Move   ~B00 OK   ~B01 Cancel\n": "~B09 Move   ~B00 OK   ~B01 Cancel\n",
+      "Only on screens wider than 16:9.": "Only on screens wider than 16:9.",
       "FULL": "FULL",
       "HUD size": "HUD size",
       "How big your health,\nsharpness, name and item\nbar are in a quest. Each\nstays in its corner.": "How big your health,\nsharpness, name and item\nbar are in a quest. Each\nstays in its corner.",
       "Minimap size": "Minimap size",
-      "How big the minimap is in\na quest. It stays in the\ntop right corner.": "How big the minimap is in\na quest. It stays in the\ntop right corner.",
-      "~C05HUD width~C00   ": "~C05HUD width~C00   ",
-      "Only on screens wider than 16:9.": "Only on screens wider than 16:9."
+      "How big the minimap is in\na quest. It stays in the\ntop right corner.": "How big the minimap is in\na quest. It stays in the\ntop right corner."
     },
     "see-through.o": {
       "Wall transparency": "Wall transparency",

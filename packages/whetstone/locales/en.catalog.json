@@ -121,19 +121,19 @@
       "hall-marks.o": [
         "PPSSPP is set up for online play, from\nthe next start on. Save, close the\ngame and start it again, in PPSSPP\n1.20 or later.",
         "This isn't Whetstone's ad hoc server.\nClose the game. In PPSSPP's or the\ngame's Networking set adhoc.vallode.com\nand packet relay (1.20+) to Yes.",
+        "Online Gathering Hall",
+        "Hall ",
         "Hunters inside",
         "Empty",
         "In the hall",
         "Out on a quest",
+        " min",
         "~B00 Back",
         "~B01 Back",
         "~B01 Join",
         "~B00 Join",
         "   ~B07 Refreshing...",
-        "   ~B07 Refresh",
-        "Online Gathering Hall",
-        "Hall ",
-        " min"
+        "   ~B07 Refresh"
       ],
       "helmet.o": [
         "Hide helmet",
@@ -323,15 +323,15 @@
         "On a screen wider than\n16:9, how far out to its\nsides the HUD and menus\nsit. Press to move them\nand see where they go.",
         "OFF",
         "ON",
+        "~C05HUD width~C00   ",
         "~B09 Move   ~B01 OK   ~B00 Cancel\n",
         "~B09 Move   ~B00 OK   ~B01 Cancel\n",
+        "Only on screens wider than 16:9.",
         "FULL",
         "HUD size",
         "How big your health,\nsharpness, name and item\nbar are in a quest. Each\nstays in its corner.",
         "Minimap size",
-        "How big the minimap is in\na quest. It stays in the\ntop right corner.",
-        "~C05HUD width~C00   ",
-        "Only on screens wider than 16:9."
+        "How big the minimap is in\na quest. It stays in the\ntop right corner."
       ],
       "see-through.o": [
         "Wall transparency",
@@ -1417,7 +1417,7 @@
         "Combine",
         "By material"
       ],
-      "combine.o": ["Failed:", "How many?", " of ", " combinations failed."],
+      "combine.o": ["Failed:", " of ", " combinations failed.", "How many?"],
       "farm-upgrades.o": [
         "Seed Shed",
         "Emptied field rows\nare resown with\nseed from the box.",
@@ -1441,10 +1441,10 @@
         "Harvest All to Item Box",
         "Harvested",
         "Nothing fit in the Item Box.",
+        "...and ",
         " more kind",
         " more kinds",
         "~B01 :Close",
-        "...and ",
         "~C02Item Box full, ",
         " left~C00"
       ],
@@ -1463,13 +1463,11 @@
         "Show~C00"
       ],
       "item-sets.o": [
+        "Some items stay.",
         "Loaded, ",
         " short.",
-        "Set ",
-        "~C05Item Sets ",
-        " ~C03(Loaded)",
-        "Some items stay.",
         "Loaded.",
+        "Set ",
         "Item Sets",
         "~C02The pouch is empty.~C00",
         "Named.",
@@ -1477,15 +1475,17 @@
         "Registered.",
         "Rename ",
         "Name ",
-        "~C10Empty~C00"
+        "~C05Item Sets ",
+        "~C10Empty~C00",
+        " ~C03(Loaded)"
       ],
       "put-all.o": [
         "Put all in Item Box",
-        " item",
-        " items",
         "~C02The pouch is empty.~C00",
         "~C02The Item Box is full.~C00",
         "~C03Put ",
+        " item",
+        " items",
         " in the Item Box.~C00",
         " didn't fit.~C00"
       ],
@@ -1493,14 +1493,17 @@
         "Wardrobe",
         "~C02Nothing is worn.~C00",
         "Named.",
+        "Look ",
         "Deleted.",
         "Registered.",
         "Taken off.",
         "Worn.",
         "Rename ",
         "Name ",
+        "~C05Wardrobe ",
         "~C10Empty~C00",
         "~C03Worn~C00",
+        " ~C03(Worn)",
         "Weapon",
         "~C05Trim:~C00 ",
         "~C05Body:~C00 ",
@@ -1523,12 +1526,9 @@
         "Pink",
         "White",
         "Black",
+        "\n~B07Show: ",
         "~C05Show~C00",
-        "All",
-        "Look ",
-        "~C05Wardrobe ",
-        " ~C03(Worn)",
-        "\n~B07Show: "
+        "All"
       ]
     },
     "village": {
@@ -1604,6 +1604,8 @@
         "Change your voice. Your look\nstays the same.",
         "Change your name, on your Guild\nCard too. Cards you've given out\nkeep the old one.",
         "Changing...",
+        "Enjoy your new look!",
+        "\nArmor that doesn't fit stays\nin your Item Box.",
         "That's the face you have now.",
         "That's your gender now.",
         "That's the voice you have now.",
@@ -1613,18 +1615,16 @@
         "That name can't be used.",
         "Select the face you would like\nto change to.",
         "Select the voice you would like\nto change to.",
+        "Select the gender you would like\nto change to.",
         " armor piece won't fit.~C00",
         " armor pieces won't fit.~C00",
+        "Type ",
         "Face List ",
         "Gender",
         "Voice List ",
         "Male",
         "Female",
-        "Enjoy your new look!",
-        "\nArmor that doesn't fit stays\nin your Item Box.",
-        "Your name",
-        "Select the gender you would like\nto change to.",
-        "Type "
+        "Your name"
       ],
       "felyne-rename.o": [" ~B07Rename", "Name your Felyne"],
       "hall-meals.o": [
@@ -1881,6 +1881,7 @@
         "End Quest",
         "Emergency Quest",
         "Location:",
+        "mins",
         "Time Limit:",
         "Faints Left:",
         "Win:",
@@ -1922,9 +1923,8 @@
         "Old Volcano",
         "Great Forest",
         "Quest Reward",
-        "Rare",
-        "mins",
-        "Sale Price: "
+        "Sale Price: ",
+        "Rare"
       ],
       "endless.o": [
         "End Quest",

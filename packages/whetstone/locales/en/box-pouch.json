@@ -13,9 +13,9 @@
     },
     "combine.o": {
       "Failed:": "Failed:",
-      "How many?": "How many?",
       " of ": " of ",
-      " combinations failed.": " combinations failed."
+      " combinations failed.": " combinations failed.",
+      "How many?": "How many?"
     },
     "farm-upgrades.o": {
       "Seed Shed": "Seed Shed",
@@ -40,10 +40,10 @@
       "Harvest All to Item Box": "Harvest All to Item Box",
       "Harvested": "Harvested",
       "Nothing fit in the Item Box.": "Nothing fit in the Item Box.",
+      "...and ": "...and ",
       " more kind": " more kind",
       " more kinds": " more kinds",
       "~B01 :Close": "~B01 :Close",
-      "...and ": "...and ",
       "~C02Item Box full, ": "~C02Item Box full, ",
       " left~C00": " left~C00"
     },
@@ -62,13 +62,11 @@
       "Show~C00": "Show~C00"
     },
     "item-sets.o": {
+      "Some items stay.": "Some items stay.",
       "Loaded, ": "Loaded, ",
       " short.": " short.",
-      "Set ": "Set ",
-      "~C05Item Sets ": "~C05Item Sets ",
-      " ~C03(Loaded)": " ~C03(Loaded)",
-      "Some items stay.": "Some items stay.",
       "Loaded.": "Loaded.",
+      "Set ": "Set ",
       "Item Sets": "Item Sets",
       "~C02The pouch is empty.~C00": "~C02The pouch is empty.~C00",
       "Named.": "Named.",
@@ -76,15 +74,17 @@
       "Registered.": "Registered.",
       "Rename ": "Rename ",
       "Name ": "Name ",
-      "~C10Empty~C00": "~C10Empty~C00"
+      "~C05Item Sets ": "~C05Item Sets ",
+      "~C10Empty~C00": "~C10Empty~C00",
+      " ~C03(Loaded)": " ~C03(Loaded)"
     },
     "put-all.o": {
       "Put all in Item Box": "Put all in Item Box",
-      " item": " item",
-      " items": " items",
       "~C02The pouch is empty.~C00": "~C02The pouch is empty.~C00",
       "~C02The Item Box is full.~C00": "~C02The Item Box is full.~C00",
       "~C03Put ": "~C03Put ",
+      " item": " item",
+      " items": " items",
       " in the Item Box.~C00": " in the Item Box.~C00",
       " didn't fit.~C00": " didn't fit.~C00"
     },
@@ -92,14 +92,17 @@
       "Wardrobe": "Wardrobe",
       "~C02Nothing is worn.~C00": "~C02Nothing is worn.~C00",
       "Named.": "Named.",
+      "Look ": "Look ",
       "Deleted.": "Deleted.",
       "Registered.": "Registered.",
       "Taken off.": "Taken off.",
       "Worn.": "Worn.",
       "Rename ": "Rename ",
       "Name ": "Name ",
+      "~C05Wardrobe ": "~C05Wardrobe ",
       "~C10Empty~C00": "~C10Empty~C00",
       "~C03Worn~C00": "~C03Worn~C00",
+      " ~C03(Worn)": " ~C03(Worn)",
       "Weapon": "Weapon",
       "~C05Trim:~C00 ": "~C05Trim:~C00 ",
       "~C05Body:~C00 ": "~C05Body:~C00 ",
@@ -122,12 +125,9 @@
       "Pink": "Pink",
       "White": "White",
       "Black": "Black",
+      "\n~B07Show: ": "\n~B07Show: ",
       "~C05Show~C00": "~C05Show~C00",
-      "All": "All",
-      "Look ": "Look ",
-      "~C05Wardrobe ": "~C05Wardrobe ",
-      " ~C03(Worn)": " ~C03(Worn)",
-      "\n~B07Show: ": "\n~B07Show: "
+      "All": "All"
     }
   }
 }
