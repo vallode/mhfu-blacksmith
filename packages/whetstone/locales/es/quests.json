@@ -52,7 +52,7 @@
     },
     "hunt-share.o": {
       "Share Hunt Stats": "",
-      "Puts each new hunt, with\nyour name, on Whetstone's\nboards and charts. Link\nto Discord first. /unlink\nthere deletes them.": "",
+      "Puts each new hunt, its\npacts and your name on\nWhetstone's boards and\ncharts. Link to Discord\nfirst. /unlink there\ndeletes them.": "",
       "OFF": "",
       "ON": ""
     },

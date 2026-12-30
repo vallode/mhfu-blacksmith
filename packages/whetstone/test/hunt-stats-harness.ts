@@ -25,6 +25,7 @@ const CALLS = {
 };
 const ADD_ENTRY = 0x08900078;
 const ELITES_DOWNED = 0x08900080;
+const PACT_RECORD = 0x08900088;
 const COPY = 0x0880c144;
 const TASK_GLOBAL = 0x09a44c60;
 const TASK = 0x09a61000;
@@ -105,11 +106,14 @@ export function hunt({
   online = false,
   files = new Map<string, Buffer>(),
   elites,
+  pacts,
 }: {
   online?: boolean;
   files?: Map<string, Buffer>;
   /** What elite.c would answer, as linked: none, and it isn't. */
   elites?: () => number;
+  /** What pact.c would answer for the record, as linked: none, and it isn't. */
+  pacts?: () => number;
 } = {}) {
   const g = bootBlob({
     objects: huntStatsObjects(),
@@ -144,6 +148,7 @@ export function hunt({
       rf_hunts_task: TASK_GLOBAL,
       rf_add_entry: ADD_ENTRY,
       ...(elites && { rf_elites_downed: ELITES_DOWNED }),
+      ...(pacts && { rf_pact_record: PACT_RECORD }),
     },
     data: {
       rf_hunts_folder: Buffer.from("WHSTONE_EU\0"),
@@ -166,6 +171,7 @@ export function hunt({
   const reg = (k: number) => cpu.reg[k]! >>> 0;
   cpu.native.set(NODES, () => NODE_LIST);
   if (elites) cpu.native.set(ELITES_DOWNED, elites);
+  if (pacts) cpu.native.set(PACT_RECORD, pacts);
   const prints: string[] = [];
   cpu.native.set(PRINT, () => {
     const text = cpu.string(reg(7)).replace("%s", cpu.string(reg(8)));

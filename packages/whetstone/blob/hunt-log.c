@@ -194,7 +194,7 @@ void rf_hunts_add(const struct hunt *h) {
     }
     kinds++;
   }
-  r->flags = (h->lent ? HUNT_LENT : 0) | (u32)h->rank << HUNT_RANK_SHIFT;
+  r->flags = (h->lent ? HUNT_LENT : 0) | (u32)h->rank << HUNT_RANK_SHIFT | (h->pacts & HUNT_PACTS);
   r->slain = byte(slain);
   r->captured = byte(captured);
   r->damage = h->v[S_DAMAGE];

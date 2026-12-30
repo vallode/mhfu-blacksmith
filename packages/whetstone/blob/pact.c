@@ -317,7 +317,11 @@ __attribute__((weak)) void rf_perks_zenny_cut(s32 reward, s32 penalty);
 #define HUNT_SPEED 84  /* percent added to its animation speed on the way to them: 1.84x, 15% sooner than 1.6x */
 #define HUNT_GIVE_UP 2700 /* quest frames apart before it stops, until the hunter moves: an area it can't get into */
 
-/* The penalties. Weight (1 to 3) is how hard each is, and picks its reward. */
+/*
+ * The penalties. Weight (1 to 3) is how hard each is, and picks its reward.
+ * Hunt records keep them by number (rf_pact_record), so never move or remove
+ * one: add a penalty just before the jackpots, and a jackpot last.
+ */
 enum {
   ATK_UP,
   ATK_UP2,

@@ -136,8 +136,8 @@ static void set(u32 choice) {
 /* Its help: 6 lines of 26 columns. */
 static const struct rf_setting setting = {
     "Share Hunt Stats",
-    "Puts each new hunt, with\nyour name, on Whetstone's\nboards and charts. Link\n"
-    "to Discord first. /unlink\nthere deletes them.",
+    "Puts each new hunt, its\npacts and your name on\nWhetstone's boards and\n"
+    "charts. Link to Discord\nfirst. /unlink there\ndeletes them.",
     choices, 2, get, set, RF_GROUP_ONLINE};
 
 void rf_share_init(void) {

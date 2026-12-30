@@ -97,6 +97,7 @@ static struct {
   u8 kept;      /* it's in the hunts kept (hunt-log.c) */
   u8 lent;      /* it lends the gear, as the Training School's and the Challenges do */
   u8 rank;      /* 1 low, 2 high, 3 G */
+  u32 pacts;    /* rf_pact_record's */
   u8 goals[GOALS]; /* the large monsters its clear needs hunted, by emID; 0 for none */
   u32 hunters;
   u32 large[(EM_SPECIES + 31) / 32];       /* a bit an emID: the large ones among those below */
@@ -498,6 +499,7 @@ static void keep(void) {
       .result = (u8)ended(),
       .lent = quest.lent,
       .rank = quest.rank,
+      .pacts = quest.pacts,
   };
   rf_hunts_add(&h);
 }
@@ -520,6 +522,8 @@ static void frame(u8 *q) {
     quest.start = quest.left = *(const s32 *)(quest_now + QUEST_TIME);
   }
   if (quest_now[QUEST_FAILED] == FAILED_FAINTS) quest.fainted = 1;
+  /* Now, as they're gone once the quest is, which may be before it's kept. */
+  if (rf_pact_record) quest.pacts = rf_pact_record();
   const u32 me = own();
   if (!columns[me].live) {
     columns[me].live = 1;

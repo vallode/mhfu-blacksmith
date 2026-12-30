@@ -182,6 +182,9 @@ test("Quota: each gather counts and shows; short of it when the quest ends, no p
     [0, 3],
     "the server's log: none held, no pay",
   );
+  const kept = q.cpu.call(q.symbol("rf_pact_record"), []) >>> 0;
+  assert.notEqual((kept >>> 24) & 7, 0, "the hunt's record: taken");
+  assert.equal((kept >>> 28) & 7, 0, "but not held");
   q.complete();
   const box = [...Array(32).keys()].map((k) => q.cpu.u16(REWARD_BOX + k * 4)).filter(Boolean);
   assert.deepEqual(box, [], list.find(penalty(/^Quota/))!.reward + " isn't paid");

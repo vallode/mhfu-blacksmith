@@ -823,6 +823,14 @@ test("Unseen fails the quest once a large monster is engaged with the hunter", (
   assert.equal(q.cpu.u32(QUEST + 0x10), 1);
   assert.ok(lines.some((l) => /You were noticed/.test(l)));
   assert.equal((q.cpu.call(q.symbol("rf_pact_said"), []) >>> 29) & 1, 1, "the server's log hears");
+  const kept = q.cpu.call(q.symbol("rf_pact_record"), []) >>> 0;
+  assert.equal(kept & 7, 0, "the record's own bits are left alone");
+  assert.equal((kept >>> 27) & 1, 1, "the hunt's record too");
+  const cards = [0, 1, 2].map((k) => (kept >>> (3 + 7 * k)) & 127);
+  const slot = list.findIndex(penalty(UNSEEN));
+  assert.equal(cards[slot], 15, "by its number");
+  assert.equal((kept >>> 24) & 7, 1 << slot, "taken, and no other");
+  assert.equal((kept >>> 28) & 7, 1 << slot, "and held");
 });
 
 const FRENZY_RAGE = HEADER + 0x700;

@@ -787,6 +787,18 @@ enum { RF_JACKPOT_LOST_FAINT = 1, RF_JACKPOT_LOST_BOUNCE, RF_JACKPOT_LOST_UNPAID
 __attribute__((weak)) u32 rf_pact_said(void);
 __attribute__((weak)) u32 rf_pact_cards_said(struct rf_vote_card *cards);
 /*
+ * This quest's pacts for a hunt's record (hunt-log.h's HUNT_PACTS bits): the three cards as they were
+ * sealed, by number, which of them were taken, whether one ran the quest's clock out (One cart and
+ * Glass fail it by the game's own faints instead), and which of those taken still hold. 0 with none
+ * offered or sealed, or the vote on them lost. The numbers are in saves, in files and on the server.
+ */
+#define RF_PACT_CARD_SHIFT(k) (3 + 7 * (k)) /* card k's number: 7 bits */
+#define RF_PACT_TAKEN_SHIFT 24              /* a bit a card */
+#define RF_PACT_RECORD_FAILED (1u << 27)    /* run_out */
+#define RF_PACT_HELD_SHIFT 28               /* a bit a card */
+#define RF_PACT_FIRST_JACKPOT 64            /* jackpots count from here, the other penalties from 1 */
+__attribute__((weak)) u32 rf_pact_record(void);
+/*
  * Soullink on an online quest (pact-vote.c, with the vote): the hunters on it
  * share one health, which the server keeps (apps/adhoc-server/src/souls.ts).
  * rf_soul_begin starts this hunter's part, for the vote's seed (the same on

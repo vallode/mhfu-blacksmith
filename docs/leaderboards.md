@@ -123,8 +123,10 @@ hunter's hunts, before that one: several sent together line up back to back.
 
 The `hunts` table has a column for most of it; `monsters` and `counts` (the 30
 counters, by `COUNTERS`' names in `hunts.ts`) are JSON, which SQLite reads:
-`counts ->> 'crits'`. The records hold no crown sizes or Hunter's Pact terms:
-the game doesn't keep those yet.
+`counts ->> 'crits'`. Its `flags` have the
+hunt's Hunter's Pacts: the cards offered, those taken, those that held and whether one ran the clock out
+([the bits](../packages/whetstone/docs/hunt-stats.md#pacts-in-a-record)), 0 from releases
+to 2026.12.27. The records hold no crown sizes: the game doesn't keep those yet.
 
 **A save gone back on.** Its next hunts have the numbers of those that came
 after it. A record with a kept one's number but another end or quest takes its

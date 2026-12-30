@@ -146,7 +146,7 @@ export interface HuntRecord {
   captured: number;
   parts: number;
   partyFaints: number;
-  /** Bit 0: the quest lent the gear. Bits 1-2: its rank, 1 low, 2 high, 3 G. */
+  /** Bit 0: the quest lent the gear. Bits 1-2: its rank, 1 low, 2 high, 3 G. Bits 3-30: its pacts (hunt-stats.md). */
   flags: number;
   monsters: Monster[];
   damage: number;

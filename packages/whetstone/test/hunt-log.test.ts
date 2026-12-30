@@ -291,6 +291,20 @@ test("each hunt keeps its quest's rank: 1 low, 2 high, 3 G", () => {
   assert.deepEqual(ranks.slice(-3), [3, 2, LOW]);
 });
 
+test("each hunt keeps its pacts, as they were on the quest: they're gone by the time it's kept", () => {
+  const PACTS = (0b010 << 28) | (1 << 27) | (0b010 << 24) | (64 << 17) | (15 << 10) | (1 << 3);
+  let sealed = PACTS | 0x80000007; // bits that aren't the pacts' stay out
+  const t = hunt({ files: stickWithSave(), pacts: () => sealed });
+  t.frames();
+  t.home();
+  sealed = 0;
+  t.depart();
+  t.home();
+  t.save();
+  const flags = history(t.files).records.map((r) => r.readUInt32LE(0x20));
+  assert.deepEqual(flags, [PACTS | (LOW << 1), LOW << 1], "with its rank; the next hunt has none");
+});
+
 test("a quest that lends its gear counts as any other, flagged in the file and with a column of its own", () => {
   const t = hunt({ files: stickWithSave() });
   t.frames();
