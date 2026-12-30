@@ -127,6 +127,11 @@ export class Hub {
     this.core = new HubCore(options);
   }
 
+  /** What the totals were as this hub took over from another; undefined if it started from nothing. */
+  get inherited(): HubCore["inherited"] {
+    return this.core.inherited;
+  }
+
   get totals(): HubCore["totals"] {
     return this.core.totals;
   }

@@ -13,8 +13,9 @@
  * has more health, hits harder, moves faster, pauses less between moves,
  * recovers and turns faster, enrages sooner and for longer, and is bigger,
  * and its hide has a faint purple pulse. The
- * quest it's in pays out more, and the reward screen marks its draws with a
- * purple gem (reward-colors.c).
+ * quest pays out more for it, from the start if it's what the quest is for,
+ * else once it's slain or captured, and the reward screen marks its draws with
+ * a purple gem (reward-colors.c).
  *
  * Health, attack, the pauses and the recoveries go through the shared
  * monster boosts (monsters.h), so
@@ -155,6 +156,7 @@ static struct slot {
   u8 elite;
   u8 enraged;
   u8 downed; /* this elite is counted in `downed` */
+  u8 owed;   /* its reward is still to be added: once it's downed */
   /* The area it was last in with the hunter, 0xFFFF none. */
   u16 met;
   /* Highest HP seen while limping (0 none): keeps nest-limpers in their nest while wounded. */
@@ -428,6 +430,8 @@ void rf_elite_zenny_moved(s32 was) {
 
 /* A new quest: note its rewards before any elite adds to them. */
 static void new_quest(u8 *qs) {
+  /* Fortune's may be on the chances (an emergency's second hunt, a quest left and taken again): noted without. */
+  if (rf_perks_fortune_again) rf_perks_fortune_again();
   u8 *file = *(u8 **)(qs + QUEST_FILE);
   u8 *main_now = file ? rf_main_rewards(qs) : 0;
   /*
@@ -506,12 +510,49 @@ static void reward(void) {
   }
   if (rf_reward_elite_draws) rf_reward_elite_draws(quest.elite_draws);
   if (n != 1 || !quest.items) return;
+  /* A monster hunted before this one may have Fortune's on them: off, and on again on what these come to. */
+  if (rf_perks_fortune_again) rf_perks_fortune_again();
   u32 total = 0;
   for (u32 k = 0; k < quest.items; k++) total += quest.chances[k];
   for (u32 k = 0; k < quest.items; k++) {
     u32 c = quest.chances[k];
     if (c * quest.items < total) *item_chance(k) = (u16)percent_up(c, RARE_PERCENT, 0xfffe);
   }
+}
+
+/*
+ * Whether elite `m` pays from the start: the quest's goals name it, to hunt or
+ * to drive off (one that's driven off is never downed), or it's what an
+ * emergency's second hunt is for. Another may never be met (the Slay
+ * Hornetaurs quests' other monster), so it pays once it's downed; so do the
+ * earlier ones of a "Hunt all" quest, whose goal names only the last.
+ */
+static int is_target(const u8 *m) {
+  const u32 second = rf_emergency_second ? rf_emergency_second() : 0;
+  if (second) return m[UNIT_TYPE] == second;
+  for (u32 k = 0; k < GOALS; k++) {
+    if (rf_needed_monster(quest.file, k) == m[UNIT_TYPE]) return 1;
+  }
+  return 0;
+}
+
+u32 rf_elite_unraised(const u16 *entry) {
+  if (!quest.elites || !quest.main) return *entry;
+  for (u32 k = 0; k < quest.items; k++) {
+    if (item_chance(k) == entry) return quest.chances[k];
+  }
+  return *entry;
+}
+
+u32 rf_elite_owed(void) {
+  u32 n = 0;
+  for (u32 k = 0; k < MANAGER_SLOTS; k++) n += slots[k].owed;
+  return n;
+}
+
+static void pay_elite(void) {
+  quest.elites++;
+  reward();
 }
 
 /* The pact took back `n` of its draws, from the table's `at`th on (pact.c): the elites' after them move down, and those there was no room for go in. */
@@ -935,6 +976,7 @@ static void booster(u8 *m, u32 slot, rf_boost *b) {
     s->elite = 0;
     s->enraged = 0;
     s->downed = 0;
+    s->owed = 0;
     s->chase_key = ~0u;
     s->chase_frames = 0;
     s->cut_owed = 0;
@@ -964,8 +1006,8 @@ static void booster(u8 *m, u32 slot, rf_boost *b) {
       s->elite = spawn_is_elite(m);
       /* One that comes once the hunt is over isn't hunted: it adds nothing, nor to what an emergency starts from. */
       if (s->elite && !(*rf_quest)[QUEST_STATE]) {
-        quest.elites++;
-        reward();
+        if (is_target(m)) pay_elite();
+        else s->owed = 1;
       }
     }
   }
@@ -978,6 +1020,8 @@ static void booster(u8 *m, u32 slot, rf_boost *b) {
   if (!s->downed && (*(s16 *)(m + UNIT_HP) <= 0 || captured(m))) {
     s->downed = 1;
     downed++;
+    if (s->owed && !(*rf_quest)[QUEST_STATE]) pay_elite(); /* not once the hunt is over */
+    s->owed = 0;
   }
   if (*(s16 *)(m + UNIT_HP) > 0) {
     s->who = m;
@@ -1004,7 +1048,7 @@ static void pad(u8 *p) {
   /* A quest ended (cleared, failed or abandoned): the next round. */
   if (in_quest && !loaded) {
     next_round();
-    for (u32 k = 0; k < MANAGER_SLOTS; k++) slots[k].who = 0;
+    for (u32 k = 0; k < MANAGER_SLOTS; k++) slots[k].who = 0, slots[k].owed = 0;
   }
   in_quest = loaded;
   if (loaded) {

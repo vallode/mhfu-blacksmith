@@ -11,6 +11,7 @@ import { sign } from "../src/api.js";
 import { EventQuests } from "../src/events.js";
 import { CTL_IDLE_MS } from "../src/hub.js";
 import { STATE_VERSION } from "../src/handover.js";
+import { WIRE_VERSION } from "../src/peer-wire.js";
 import { ELIGIBLE, Pacts } from "../src/pacts.js";
 import type { TcpInfo } from "../src/ping.js";
 import { peerKey } from "../src/ping.js";
@@ -111,9 +112,15 @@ test("two stock clients over TCP: joined, told of each other, a datagram relayed
     assert.equal(first.readUInt16LE(8), 20100);
     assert.deepEqual([...first.subarray(14)], [7, 8, 9]);
     const stats = await fetch(`http://127.0.0.1:${server.statsPort}/stats`).then(
-      (r) => r.json() as Promise<{ groups: unknown }>,
+      (r) => r.json() as Promise<Record<string, unknown>>,
     );
     assert.deepEqual(stats.groups, [{ name: "MHFU/POKKE", members: 2 }]);
+    // What deploy/release.sh judges a new release by.
+    assert.equal(stats.stateVersion, STATE_VERSION);
+    assert.ok((stats.stateReads as number[]).includes(STATE_VERSION));
+    assert.equal(stats.wireVersion, WIRE_VERSION);
+    assert.equal(stats.inherited, null);
+    assert.ok(Math.abs(Date.now() - process.uptime() * 1000 - Number(stats.startedAt)) < 5000);
     for (const s of [a.ctl, a.po, b.ctl, b.po]) s.destroy();
   } finally {
     await server.close();

@@ -31,6 +31,8 @@ export class HubCore {
   readonly setTimer: (fn: () => void, ms: number) => unknown;
   readonly clearTimer: (handle: unknown) => void;
 
+  /** The totals this hub was handed, if it took over from another process's. */
+  inherited?: Readonly<HubCore["totals"]>;
   readonly totals = {
     msgsIn: 0,
     bytesIn: 0,

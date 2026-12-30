@@ -172,6 +172,7 @@ patches for `"area.someName"`. The ones named otherwise:
 | `farm.harvestAll`                                                 | `harvest.ts`                                            | `harvest.c`                                                                 |
 | `online.play`                                                     | `online.ts`, `village-ghosts.ts`, `hall-marks.ts`       | `village-ghosts.c`, `hall-marks.c`                                          |
 | `rewards.skipEmptyComrade`                                        | `empty-comrade.ts`                                      | `empty-comrade.c`                                                           |
+| `monsterAi.blueCrabBlood`                                         | `crab-blood.ts` (and `wounds.ts`)                       | `wounds.c`                                                                  |
 | `boot.skip`                                                       | `boot.ts`                                               | none                                                                        |
 
 ## Writing a test
