@@ -52,6 +52,23 @@ static s32 last_time;
 static u8 quest_over;
 static s16 scaled_max[MANAGER_SLOTS];
 static s16 hp_percent[MANAGER_SLOTS]; /* HP's change in all, which `less` can take below 0 */
+/*
+ * Online, the console that runs a monster sends its health as it is, and not
+ * the most it can have. It says so as it sets the monster up, a frame or more
+ * before its own blob boosts it, and that can reach another console after this
+ * boosted its copy: health unboosted there, and for everyone should that
+ * console then run it. So where another runs it, and boosts it too (`shared`),
+ * the full health from before the boost (`late_from`; the game sets every
+ * monster up at full health) heard within LATE_FRAMES is what it is by now
+ * (`late_to`), until its health is anything else or this console runs it.
+ * Whoever posted the quest runs its monsters as they're set up; whoever took
+ * one over runs the next in the same body. Two cases can't be told apart, and
+ * show full health until its next packet: hits that leave exactly
+ * `late_from`, and a console on a disc too old to have it as an elite.
+ */
+#define LATE_FRAMES 900 /* 30 s */
+static s16 late_from[MANAGER_SLOTS], late_to[MANAGER_SLOTS];
+static u16 late_left[MANAGER_SLOTS];
 static u32 base[MANAGER_SLOTS][2], written[MANAGER_SLOTS][2];
 /* Frames it has stood in its idle. */
 static u16 idled[MANAGER_SLOTS];
@@ -221,6 +238,17 @@ static void speed_up(u8 *m, u32 slot, u32 percent) {
   m[MONSTER_SPEED_BONUS] = (u8)want;
 }
 
+/* Health heard from before the boost, boosted as the rest was (LATE_FRAMES). */
+static void scale_late(u8 *m, u32 slot) {
+  if (!late_left[slot]) return;
+  late_left[slot]--;
+  s16 *hp = (s16 *)(m + UNIT_HP);
+  if (*hp == late_from[slot]) *hp = late_to[slot];
+  else if (*hp != late_to[slot]) late_left[slot] = 0;
+  /* Taken over this frame at most: from now on its health changes only here. */
+  if (m[MONSTER_CONTROLLED]) late_left[slot] = 0;
+}
+
 static void frame(u8 *hud) {
   u8 *manager = *rf_monsters;
   if (!boosters[0] || !manager || !rf_game_task_loaded()) return;
@@ -254,10 +282,12 @@ static void frame(u8 *hud) {
       idled[slot] = 0;
       sped[slot] = 0;
       followed[slot] = 0;
+      late_left[slot] = 0;
       fresh[slot] = 1;
     }
+    scale_late(m, slot);
     alive[slot] = living;
-    rf_boost b = {0, 0, 0, 0, 0, 0};
+    rf_boost b = {0, 0, 0, 0, 0, 0, 0};
     m[MONSTER_FOLLOWS] = 0; /* a chase's booster says so again */
     for (u32 k = 0; k < BOOSTERS && boosters[k]; k++) boosters[k](m, slot, &b);
     /*
@@ -271,9 +301,18 @@ static void frame(u8 *hud) {
     const s16 total = (s16)((100 + b.hp) * (100 - b.less) / 100 - 100);
     if (total != hp_percent[slot] && max > 0 && *(s16 *)(m + UNIT_HP) > 0) {
       s16 n = rescale16(max, hp_percent[slot], total);
-      s16 hp = rescale16(*(s16 *)(m + UNIT_HP), hp_percent[slot], total);
+      const s16 was = *(s16 *)(m + UNIT_HP);
+      /* More than its most, or full health as it's about to be, was heard from a console ahead of this. */
+      const int heard = was > max || (was == n && !m[MONSTER_CONTROLLED]);
+      s16 hp = heard ? was : rescale16(was, hp_percent[slot], total);
+      if (hp > n) hp = n;
+      if (b.shared && !hp_percent[slot] && was == max && !m[MONSTER_CONTROLLED]) {
+        late_from[slot] = was;
+        late_left[slot] = LATE_FRAMES;
+      }
+      late_to[slot] = hp;
       *(s16 *)(m + UNIT_HP_MAX) = max = n;
-      *(s16 *)(m + UNIT_HP) = hp > n ? n : hp;
+      *(s16 *)(m + UNIT_HP) = hp;
       hp_percent[slot] = total;
     }
     scaled_max[slot] = max;
