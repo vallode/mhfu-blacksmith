@@ -201,7 +201,10 @@ Abandoning the second hunt is the game's own Abandon Quest: it gives the
 pouch back as it was before the first one, and pays nothing. As on a loss,
 the first hunt was cleared by then, so what's counted by hunts (requests,
 a weapon's hunts, the pacts' marks) stays counted; Hunt Statistics alone
-has the quest as abandoned.
+has the quest as abandoned. The second monster itself isn't counted, by the
+Request Board or by the weapon's history: the clear they count is the
+first hunt's. Poogie's Lingering Luck is spent on the first hunt too, so
+the second one's own rewards go without it.
 Poogie's luck shows on the first hunt's rewards where they're in the box.
 `blob/emergency-kinds.c` is the five kinds, `blob/emergency-window.c` the
 window, and `src/patches/emergency.ts` finds the game's addresses; it goes

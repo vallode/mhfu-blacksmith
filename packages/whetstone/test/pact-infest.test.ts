@@ -79,7 +79,12 @@ function infestQuest(
   spawn: number | null = SPAWN,
   donors = DONORS,
   targets = TARGETS,
-  others?: { rf_endless_on?: number; rf_overrun_on?: number; rf_emergency_on?: number },
+  others?: {
+    rf_endless_on?: number;
+    rf_overrun_on?: number;
+    rf_emergency_on?: number;
+    rf_emergency_beside?: number;
+  },
 ) {
   setInfest({ data: encodeInfest(donors, targets), spawn: spawn ?? 0, others });
   const q = quest();
@@ -366,6 +371,16 @@ test("a small monster killed in the hunter's area is back 20 seconds of quest ti
   kill(q, RECS);
   run(q, 610);
   assert.equal(asked.length, 2);
+});
+
+test("Infested isn't offered beside an emergency's monster, whose room is taken from the load on", () => {
+  const beside = 0x08a00000;
+  const q = infestQuest(SPAWN, DONORS, TARGETS, { rf_emergency_beside: beside });
+  let held = 1;
+  q.cpu.native.set(beside, () => held);
+  never(q);
+  held = 0;
+  offering(q);
 });
 
 test("a kill just before an emergency's second hunt doesn't wait for the first one's clock", () => {

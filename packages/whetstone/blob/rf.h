@@ -737,9 +737,12 @@ __attribute__((weak)) void rf_endless_pay(const rf_reward *items, const u8 *cats
 
 /*
  * emergency.c, when it's in the blob (weak: 0 otherwise): 1 from the moment an
- * emergency's second hunt is under way until its quest is left.
+ * emergency's second hunt is under way until it's lost or its rewards are
+ * settled. Whether anything is paid is rf_emergency_unpaid's.
  */
 __attribute__((weak)) u32 rf_emergency_on(void);
+/* Whether the quest was loaded with a second hunt's monster in its first track's room. */
+__attribute__((weak)) u32 rf_emergency_beside(void);
 /* Whether monster `m` is its second hunt's elite. */
 __attribute__((weak)) u32 rf_emergency_elite(const u8 *m);
 /* 1 while it rolls the first hunt's rewards to hold them, with the same quest perhaps to go on. */

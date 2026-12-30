@@ -260,6 +260,7 @@ static void undraw(u32 n) {
 static void no_zenny(u8 *q) {
   *(s32 *)(q + HUD_QUEST + QUEST_REWARD) = rf_emergency_stake ? (s32)rf_emergency_stake() : 0;
   *(s32 *)(q + HUD_QUEST + QUEST_PENALTY) = 0;
+  if (rf_perks_zenny_lost) rf_perks_zenny_lost();
 }
 static void no_pay(u8 *q, u32 why) {
   if (rf_emergency_second && rf_emergency_second() && !q[HUD_QUEST + QUEST_STATE]) no_pay_due = 1;

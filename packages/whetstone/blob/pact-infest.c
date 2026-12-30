@@ -220,6 +220,8 @@ static int infest_fits(u8 *header) {
    * (pact-added.c, tracks_room), and Infested's are others, and more.
    */
   if (added.phase == ADDED_HELD) return 0;
+  /* Nor beside an emergency's monster, which holds its room from the load on, offered or not. */
+  if (rf_emergency_beside && rf_emergency_beside()) return 0;
   for (u32 g = 0; g < 2; g++) {
     const u32 em = goal_em(header, g);
     if (em > 0 && em < SPECIES && !rf_em_is_large(rf_em_chunks, em)) return 0;

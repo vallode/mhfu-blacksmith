@@ -523,6 +523,8 @@ u32 rf_emergency_rewards(u8 *q) {
 
 u32 rf_emergency_on(void) { return em.phase == HUNT || em.phase == WON; }
 u32 rf_emergency_second(void) { return rf_emergency_on() ? em.em : 0; }
+u32 rf_emergency_beside(void) { return next.in_file; }
+
 u32 rf_emergency_unpaid(void) { return em.unpaid; }
 u32 rf_emergency_stake(void) { return em.phase == WON ? stake() : 0; }
 u32 rf_emergency_holding(void) { return holding; }

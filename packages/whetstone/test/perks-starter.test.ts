@@ -277,6 +277,20 @@ test("Guild Insurance gives back a first faint in an emergency's second hunt", (
   assert.equal(g.cpu.u32(REWARD), 1200);
 });
 
+test("Guild Insurance gives nothing back once a pact took the pay, on an emergency's stake too", () => {
+  const g = game();
+  g.own(BIT.insurance);
+  g.depart({ reward: 1200, penalty: 400 });
+  g.faint();
+  g.frame();
+  g.cpu.setU32(REWARD, 2400); // the stake, which the broken pact leaves
+  g.cpu.setU32(PENALTY, 0);
+  g.cpu.setU8(STATE, 1);
+  g.cpu.call(g.symbol("rf_perks_zenny_lost"), []);
+  g.end();
+  assert.equal(g.cpu.u32(REWARD), 2400);
+});
+
 test("Resilience: once a quest, a blow that would kill leaves 1 health", () => {
   const g = game();
   const hit = (hp: number, damage: number) => {

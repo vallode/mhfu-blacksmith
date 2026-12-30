@@ -185,6 +185,10 @@ void rf_perks_zenny_cut(s32 reward, s32 penalty) {
   st_penalty -= penalty;
 }
 
+/* A pact took the quest's whole pay: Guild Insurance has nothing to give back. */
+void rf_perks_zenny_lost(void);
+void rf_perks_zenny_lost(void) { st_insured = 0; }
+
 static void starter_frame(u8 *hud) {
   if (!hud || !data) return;
   const s32 t = *(s32 *)(hud + HUD_QUEST + QUEST_TIME);
