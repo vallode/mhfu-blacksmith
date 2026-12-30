@@ -59,7 +59,7 @@ export function hallNumber(group: string | undefined): number | undefined {
   return m && Number(m[1]) < 24 ? Number(m[1]) + 1 : undefined;
 }
 
-/** The village ghosts' group (hub.ts's LINK_GROUP). */
+/** The village ghosts' group (hub/constants.ts's LINK_GROUP). */
 export const VILLAGE_GROUP = "POKKE";
 
 export class Live {

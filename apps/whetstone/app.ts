@@ -23,7 +23,6 @@ import {
   defaultWhetstoneSettings,
   encodeWhetstoneSettings,
   isWhetstoneActive,
-  whetstoneSettingsFromJson,
   whetstoneSettingsToJson,
   type WhetstoneKey,
   type WhetstoneSettings,
@@ -40,7 +39,15 @@ import {
 import { UNREADABLE } from "./check-error.js";
 import { clearDiscFiles, holdDiscFile } from "./disc-file.js";
 import { NoRoomError } from "./piece-store.js";
-import type { Request, Response, Segment } from "./protocol.js";
+import {
+  STORE,
+  importSettings,
+  isStale,
+  restoreSettings,
+  storedSettings,
+  type RanWith,
+} from "./page-settings.js";
+import type { Response, Segment } from "./protocol.js";
 import {
   checkedMessage,
   discName,
@@ -50,7 +57,6 @@ import {
   updatesOwnFile,
 } from "./update.js";
 import {
-  EVERYTHING_ON,
   OPTION_STEPS,
   PAGE_OPTIONS,
   PRESETS,
@@ -62,8 +68,8 @@ import {
   type Sprite,
   type Step,
 } from "./steps.js";
+import { WorkerClient } from "./worker-client.js";
 
-const STORE = "whetstone.web.v1";
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => {
   const node = document.getElementById(id);
   if (!node) throw new Error(`The page is missing #${id}`);
@@ -94,7 +100,7 @@ const shown = new Set<string>(["game"]);
 let ranOnce = false;
 let busy = false;
 /** What the last run was made from, to tell when its results no longer match. */
-let ranWith: { settings: string; iso: File } | null = null;
+let ranWith: RanWith | null = null;
 
 let iso: File | null = null;
 /** The way to write to `iso`, where the browser gives one. */
@@ -110,60 +116,10 @@ let releaseFile: (() => void) | null = null;
 
 // ---------------------------------------------------------------- the worker
 
-let worker: Worker | null = null;
-let pending: ((response: Response) => void) | null = null;
-let onLog: (line: string) => void = () => {};
-let onProgress: (done: number) => void = () => {};
-
-function failPending(message: string): void {
-  const resolve = pending;
-  pending = null;
-  if (worker) {
-    worker.terminate();
-    worker = null;
-  }
-  resolve?.({ type: "error", message });
-}
-
-function getWorker(): Worker {
-  if (!worker) {
-    worker = new Worker("worker.js");
-    worker.onmessage = (event: MessageEvent<Response>) => {
-      if (event.data.type === "log") return onLog(event.data.line);
-      if (event.data.type === "progress") return onProgress(event.data.done);
-      const resolve = pending;
-      pending = null;
-      resolve?.(event.data);
-    };
-    worker.onerror = (event: ErrorEvent) => {
-      // A script that fails to load gives a plain Event, with no message.
-      track("js_error", { error: event.message || "Worker failed to load", detail: "worker" });
-      failPending(event.message || "The background worker crashed.");
-    };
-    worker.onmessageerror = () => {
-      failPending("Could not read a message from the background worker.");
-    };
-  }
-  return worker;
-}
-
-/** One request at a time: the worker answers in order, so each answer goes to its own request. */
-let queue: Promise<unknown> = Promise.resolve();
-function ask(request: Request): Promise<Response> {
-  const next = queue.then(
-    () =>
-      new Promise<Response>((resolve) => {
-        pending = resolve;
-        try {
-          getWorker().postMessage(request);
-        } catch (error) {
-          failPending(error instanceof Error ? error.message : String(error));
-        }
-      }),
-  );
-  queue = next.catch(() => {});
-  return next;
-}
+const worker = new WorkerClient(
+  () => new Worker("worker.js"),
+  (error) => track("js_error", { error, detail: "worker" }),
+);
 
 window.addEventListener("pagehide", (event) => {
   // Back can bring the page back as it was, with its downloads.
@@ -216,45 +172,13 @@ function arrowButton(next: boolean, label: string): HTMLButtonElement {
 
 function save(): void {
   try {
-    localStorage.setItem(STORE, JSON.stringify({ settings }));
+    localStorage.setItem(STORE, storedSettings(settings));
   } catch {
     // Storage unavailable: settings just aren't remembered.
   }
 }
 
 const languages = offeredLanguages(LANGUAGE_COVERAGE);
-
-/** The settings the player had last time, or on a first visit the first preset's. */
-function restore(): void {
-  settings = presetSettings(PRESETS[0]!);
-  if (!SHOW_OPTIONS) {
-    settings = EVERYTHING_ON;
-    try {
-      const stored = JSON.parse(localStorage.getItem(STORE) ?? "{}") as {
-        settings?: Record<string, unknown>;
-      };
-      const lang = stored.settings?.["mods.language"];
-      if (isLocale(lang) && languages.some((l) => l.code === lang)) {
-        settings = applyWhetstoneSettings(settings, { "mods.language": lang });
-      }
-    } catch {
-      // Damaged: keep English.
-    }
-    return;
-  }
-  try {
-    const stored = JSON.parse(localStorage.getItem(STORE) ?? "{}") as {
-      settings?: Record<string, unknown>;
-    };
-    if (!stored.settings) return;
-    // An option missing from them is newer, so it keeps its default; one no longer here is dropped.
-    const known = new Set<string>(WHETSTONE_OPTIONS.map((o) => o.key));
-    const kept = Object.fromEntries(Object.entries(stored.settings).filter(([k]) => known.has(k)));
-    settings = pageSettings(applyWhetstoneSettings(defaultWhetstoneSettings(), kept));
-  } catch {
-    // Damaged: keep the first preset's.
-  }
-}
 
 function download(name: string, blob: Blob, label: string): HTMLAnchorElement {
   const url = URL.createObjectURL(blob);
@@ -559,10 +483,7 @@ function renderRunButtons(): void {
 
 /** Flags the last run's results once the settings or disc differ from what made them. */
 function renderStale(): void {
-  $("stale").hidden =
-    busy ||
-    !ranWith ||
-    (ranWith.settings === encodeWhetstoneSettings(settings) && ranWith.iso === iso);
+  $("stale").hidden = busy || !isStale(ranWith, settings, iso);
 }
 
 function renderSummary(preset: Preset | undefined): void {
@@ -764,7 +685,7 @@ async function checkFiles(counted = true): Promise<void> {
   checked("Checking your game…", "busy");
   const sizeMb = Math.round(iso.size / 1024 / 1024);
   const started = performance.now();
-  const r = await ask({ type: "check", iso });
+  const r = await worker.ask({ type: "check", iso });
   if (token !== checkToken) return;
   const ms = Math.round(performance.now() - started);
   checking = false;
@@ -1109,8 +1030,8 @@ async function run(handle: DiscHandle | null = null): Promise<void> {
   say($("run-status"), `${doing} your game… this takes a moment.`, "busy");
   showProgress(0);
   $("run-progress").hidden = false;
-  onProgress = showProgress;
-  onLog = (line) => {
+  worker.onProgress = showProgress;
+  worker.onLog = (line) => {
     const log = $("log");
     log.textContent += `${line}\n`;
     log.scrollTop = log.scrollHeight;
@@ -1121,12 +1042,13 @@ async function run(handle: DiscHandle | null = null): Promise<void> {
   track("run_start", { ...facts, ...(handle && { detail: "in-place" }) });
   let why: string | undefined;
   try {
-    const r = await ask({
+    const r = await worker.ask({
       type: "run",
       iso: file,
       settings,
       options: testing,
       progress: true,
+      version: WHETSTONE_VERSION,
     });
     if (r.type === "error") {
       why = r.why;
@@ -1207,7 +1129,7 @@ async function run(handle: DiscHandle | null = null): Promise<void> {
     busy = false;
     // Without a download to read from it, the worker needn't keep this run's.
     if (releaseFile) clearOldFiles();
-    else if (worker) void ask({ type: "release" }).then(clearOldFiles);
+    else if (worker.running) void worker.ask({ type: "release" }).then(clearOldFiles);
     // One that crashed lets go by itself, in a moment.
     else setTimeout(clearOldFiles, 1000);
     $<HTMLButtonElement>("run").disabled = false;
@@ -1235,7 +1157,7 @@ function init(): void {
   watchErrors();
   track("builder");
   clearOldFiles();
-  restore();
+  settings = restoreSettings(() => localStorage, SHOW_OPTIONS, languages);
   if (!SHOW_OPTIONS) $("share-block").hidden = true;
   buildLanguagePicker();
   if (SHOW_OPTIONS) {
@@ -1280,10 +1202,7 @@ function init(): void {
       const file = input.files?.[0];
       if (!file) return;
       try {
-        if (file.size > 256 * 1024) {
-          throw new SettingsError("That file is too large to be a Whetstone settings JSON file.");
-        }
-        settings = pageSettings(whetstoneSettingsFromJson(await file.text()));
+        settings = await importSettings(file);
         render();
         say($("share-status"), `Loaded ${file.name}.`, "ok");
       } catch (error) {
