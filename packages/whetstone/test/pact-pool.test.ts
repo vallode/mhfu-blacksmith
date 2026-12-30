@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { codeSegment } from "../src/patches/mips.js";
-import { findFreeSlot, findSharpnessLevel, slaysSmall } from "../src/patches/pact.js";
+import { findFreeSlot, findSharpnessLevel, readPactPool, slaysSmall } from "../src/patches/pact.js";
 import {
   GATHERED,
   OWN,
@@ -12,6 +12,7 @@ import {
   pactPool,
   RANK_PIECES,
   readItemValues,
+  scarceCaps,
   RELATED_PIECES,
   tiedItems,
   trainingTokens,
@@ -37,6 +38,8 @@ import {
 import { Rng } from "../src/rng.js";
 import { PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
+import { inAll } from "../src/game/monster-rewards.js";
+import { Edits } from "../src/edits.js";
 import {
   ACCOUNT_ITEM_BIT,
   ACCOUNT_ITEMS,
@@ -1366,6 +1369,88 @@ test("no reward gives more than a third of what the recipes need of an item", ()
   assert.deepEqual([item & 0x7ff, item >> 11], [2, 5]);
 });
 
+test("an item a list has twice is as likely as both together", () => {
+  const list = [1, 2, 1].map((itemId) => ({ itemId, chance: 10 }));
+  assert.deepEqual(
+    inAll(list).map((i) => i.inAll),
+    [20, 10, 20],
+  );
+});
+
+test("a middling penalty gives few of what seldom drops, a light one none", () => {
+  const at = (band: "low" | "high", itemId: number, chance: number) => ({ band, itemId, chance });
+  const caps = scarceCaps(
+    [
+      at("low", 1, 5),
+      at("low", 2, 60),
+      at("low", 3, 4),
+      at("low", 4, 5),
+      at("high", 2, 5),
+      at("low", 6, 5),
+      at("low", 7, 15),
+    ],
+    [at("low", 1, 10), at("high", 1, 15), at("low", 5, 5)],
+    new Map([
+      ["low", new Set([4])],
+      ["high", new Set([6])],
+    ]),
+  );
+  assert.deepEqual(
+    [...caps.get("low")!],
+    [
+      [1, 2],
+      [3, 1],
+      [6, 1],
+      [7, 3],
+    ],
+    "the best chance; not what drops often (2), is gathered (4) or no monster drops (5)",
+  );
+  assert.equal(caps.get("high")!.get(1), 3);
+  assert.equal(caps.get("high")!.get(4), undefined, "gathered in Low Rank");
+  assert.equal(caps.get("high")!.get(6), undefined, "gathered from High Rank on: scarce in Low");
+  assert.equal(caps.get("high")!.get(2), undefined, "still easy to get in Low Rank");
+
+  const values = new Map([
+    [1, { price: 1300, carry: 99 }], // a Bullfango Head: 3 in grade 1, 5 in grade 2 by price
+    [2, { price: 1300, carry: 99 }],
+    [3, { price: 35000, carry: 99 }], // a plate
+    [7, { price: 1300, carry: 99 }], // 3 at most: as many as a light one would give
+  ]);
+  const tied = tiedItems([1, 2, 3, 7].map((itemId) => ({ band: "low" as const, itemId })));
+  const none = new Set<number>();
+  const pool = pactPool(
+    values,
+    [],
+    new Rng("scarce"),
+    new Map([1, 2, 3, 7].map((id) => [id, 30])),
+    tied,
+    [],
+    none,
+    none,
+    none,
+    caps,
+  );
+  assert.deepEqual(
+    pool[0]!.slice(0, 3).map((grade) => grade.map((e) => [e.id, e.amount, e.most])),
+    [
+      [[2, 3, 30]],
+      [
+        [1, 2, 2],
+        [2, 5, 30],
+        [7, 3, 3],
+      ],
+      [[3, 1, 30]],
+    ],
+  );
+  const unused = new Map<number, number>();
+  const loose = pactPool(values, [], new Rng("s"), unused, tied, [], none, none, none, caps);
+  assert.equal(
+    loose[0]![1]!.find((e) => e.id === 1)?.amount,
+    5,
+    "no recipe takes it: by its price",
+  );
+});
+
 test("a jackpot's pile stops at the item's share of what recipes need", () => {
   const capped: PactPool = [
     [[], [], [{ id: 204, type: 0xff, amount: 2, name: "Dragonite Ore", most: 5 }], []],
@@ -1845,6 +1930,19 @@ for (const region of ["EU", "US", "JP", "FUC"] as const) {
       const values = readItemValues(game.eboot, findItemTable(game)!);
       const marked = [...values].filter(([, v]) => v.account).map(([id]) => id);
       assert.deepEqual(marked, ACCOUNT_ITEMS);
+    },
+  );
+
+  test(
+    `${region}: a Bullfango Head, which seldom drops, comes at most 2 at a time in Low Rank`,
+    { skip: disc.skip },
+    async () => {
+      const game = await load();
+      const { pool } = readPactPool(game, new Edits(game), findItemTable(game)!);
+      const [light, middling, hard] = pool[0]!.map((grade) => grade.find((e) => e.id === 323));
+      assert.equal(light, undefined);
+      assert.deepEqual([middling?.amount, middling?.most], [2, 2]);
+      assert.equal(hard, undefined);
     },
   );
 

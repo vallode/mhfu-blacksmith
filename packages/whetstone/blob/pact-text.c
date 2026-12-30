@@ -68,7 +68,7 @@ static void put_penalty(u32 p) {
   put(" gathers, or no pay");
 }
 
-/* `n` of an item, no more than its share of what the recipes need (pactPool's demand), nor less than its entry's own. */
+/* `n` of an item, no more than its limit (pactPool: its share of what the recipes need, or fewer of what seldom drops), nor less than its entry's own. */
 static u32 within_share(u32 n, const rf_entry *e) {
   const u32 most = e->extra;
   return !most || n <= most ? n : most > e->amount ? most : e->amount;
