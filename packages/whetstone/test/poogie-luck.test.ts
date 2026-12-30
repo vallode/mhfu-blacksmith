@@ -164,6 +164,10 @@ const QTY = 0x09100800;
 const GAME_PICK = 0x1234;
 /** A stand-in for reward-colors.c's rf_reward_picked, which the picker tells each pick. */
 const REWARD_PICKED = 0x08806000;
+/** And for elite.c's rf_elite_unraised. */
+const UNRAISED = 0x08806100;
+/** And for perks-fortune.c's rf_perks_fortune_undoubled. */
+const UNDOUBLED = 0x08806200;
 /** The stand-in: the game's prologue, then `lw $ra; li $v0, GAME_PICK; jr $ra; addiu $sp`. */
 const GAME_PICKER_CODE = [
   0x27bdffe0,
@@ -201,6 +205,10 @@ function machine(
     bonded?: number;
     pet?: boolean;
     petSite?: number;
+    /** An entry's chance without an elite's rise, by its place in the list. */
+    unraised?: readonly number[];
+    /** The same without Fortune's doubling. */
+    undoubled?: readonly number[];
   } = {},
 ) {
   const objects = options.objects ?? "poogie";
@@ -221,6 +229,8 @@ function machine(
       rf_poogie_hunter: options.pet ? HUNTER_FN : 0,
       rf_poogie_hunters: options.pet ? HUNTERS_VAR : 0,
       rf_reward_picked: REWARD_PICKED,
+      ...(options.unraised && { rf_elite_unraised: UNRAISED }),
+      ...(options.undoubled && { rf_perks_fortune_undoubled: UNDOUBLED }),
     },
     hooks: { at: HOOK_CODE, pick: site },
     load: false,
@@ -247,6 +257,8 @@ function machine(
     told.push([c.reg[4]! >>> 0, c.reg[5]! >>> 0, c.reg[6]! >>> 0]);
     return 0;
   });
+  cpu.native.set(UNRAISED, (c) => options.unraised![((c.reg[4]! >>> 0) - LIST) / 6]!);
+  cpu.native.set(UNDOUBLED, (c) => options.undoubled![((c.reg[4]! >>> 0) - LIST) / 6]!);
   cpu.native.set(RNG, (c) => {
     assert.equal(c.reg[4]! >>> 0, RNG_STATE);
     assert.equal(c.reg[5], 0);
@@ -764,6 +776,40 @@ test("Rare Scent doubles a lucky pick's rarest entries", () => {
     ).item,
     A,
   );
+});
+
+test("Rare Scent tells the rare entries an elite raised by the quest's own chances", () => {
+  const m = machine({ perks: true, unraised: [70, 16] });
+  m.init();
+  m.setFlag(HAPPY_FLAG, true);
+  m.own(RARE);
+  // 16 raised to 24, which counts 48: the total is 118, and 117 lands on it.
+  const raised = [
+    [70, A, 1],
+    [24, B, 1],
+  ];
+  assert.equal(m.pick(raised, { rolls: [117, 0], quantity: true }).item, B);
+  assert.equal(
+    m.pick(raised, { rolls: [118, 0], quantity: true }).item,
+    A,
+    "the roll wraps at 118",
+  );
+});
+
+test("a lucky pick keeps the rarer entry by the quest's own chances, whatever raised the rarer past it", () => {
+  // An elite's rise: 13 to 20, past the 15 it left alone. And Fortune's doubling: 10 to 20.
+  for (const made of [{ unraised: [60, 15, 13] }, { undoubled: [60, 15, 10] }]) {
+    const m = machine(made);
+    m.init();
+    m.setFlag(HAPPY_FLAG, true);
+    const list = [
+      [60, A, 1],
+      [15, B, 1],
+      [20, C, 1],
+    ];
+    assert.equal(m.pick(list, { rolls: [80, 60], quantity: true }).item, C);
+    assert.equal(m.pick(list, { rolls: [60, 80], quantity: true }).item, C);
+  }
 });
 
 test("Bonded counts cleared hunts after a happy pet, twice with Faithful Friend", () => {

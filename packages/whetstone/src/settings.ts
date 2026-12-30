@@ -720,7 +720,7 @@ const OPTIONS = [
     points: [
       "+50% health, +30% damage, +10% speed, longer rages",
       "Shorter pauses between moves, quicker turns and recoveries",
-      "An extra reward draw, +50% zenny and rarer rewards",
+      "An extra reward draw, +50% zenny and rarer rewards for hunting it",
     ],
     type: { kind: "boolean" },
     default: true,
