@@ -3093,3 +3093,111 @@ for (const region of ["EU", "US", "JP", "FUC"] as const) {
     },
   );
 }
+
+/** `rf_elites_of(em)`, as [beaten, met and not]. */
+function elitesOf(q: ReturnType<typeof quest>, em: number): [number, number] {
+  const n = q.cpu.call(q.g.symbol("rf_elites_of"), [em]) >>> 0;
+  return [n & 0xffff, n >>> 16];
+}
+
+test("elites are counted by species, met and beaten, until the village", () => {
+  const q = quest(100);
+  const [slain, caught] = [q.monster(0), q.monster(1)];
+  q.monster(2, CALM);
+  q.monster(3, SMALL);
+  q.frame();
+  q.frame();
+  assert.deepEqual(elitesOf(q, LARGE), [0, 2]);
+  assert.deepEqual(elitesOf(q, CALM), [0, 1]);
+  assert.deepEqual(elitesOf(q, SMALL), [0, 0]);
+  q.cpu.setU16(slain + 0x2e4, 0);
+  q.capture(caught);
+  q.frame();
+  q.frame();
+  assert.deepEqual(elitesOf(q, LARGE), [2, 0]);
+  assert.deepEqual(elitesOf(q, CALM), [0, 1]);
+  for (const em of [0, 90, 255, 0x10000, 0xffffffff]) assert.deepEqual(elitesOf(q, em), [0, 0]);
+  q.village();
+  assert.deepEqual(elitesOf(q, LARGE), [0, 0]);
+  assert.deepEqual(elitesOf(q, CALM), [0, 0]);
+  q.frame();
+  assert.deepEqual(elitesOf(q, CALM), [0, 1], "the next quest's from 0");
+});
+
+test("a monster that isn't an elite isn't counted", () => {
+  const q = quest(0);
+  const m = q.monster(0);
+  q.frame();
+  q.cpu.setU16(m + 0x2e4, 0);
+  q.frame();
+  assert.deepEqual(elitesOf(q, LARGE), [0, 0]);
+});
+
+test("each elite of a repeat hunt's body is counted once, as is the next monster in a slot", () => {
+  const q = quest(100);
+  q.header(REPEATING);
+  const m = q.monster(0);
+  for (let left = 4, n = 0; left > 0; left--, n++) {
+    assert.ok(comeBack(q, m, left));
+    assert.deepEqual(elitesOf(q, LARGE), [n, 1]);
+    if (left % 2) q.capture(m);
+    else q.cpu.setU16(m + 0x2e4, 0);
+    q.frame();
+    q.frame();
+    assert.deepEqual(elitesOf(q, LARGE), [n + 1, 0]);
+  }
+  // Another species takes the slot.
+  q.header(HIGH_RANK);
+  q.cpu.setU16(FILE + recordOf(0) + 0x2e, 0); // the game's own for the next
+  q.monster(0, CALM);
+  q.frame();
+  assert.deepEqual(elitesOf(q, CALM), [0, 1]);
+  assert.deepEqual(elitesOf(q, LARGE), [4, 0]);
+});
+
+test("a monster set up anew as the clock goes up isn't counted again", () => {
+  // As an endless hunt's next clock does to what's still out.
+  const q = quest(100);
+  const [live, caught, slain] = [q.monster(0), q.monster(1), q.monster(2)];
+  q.frame();
+  q.capture(caught);
+  q.cpu.setU16(slain + 0x2e4, 0);
+  q.frame();
+  for (const left of [100000, 200000]) {
+    q.clock(left);
+    q.frame();
+    q.frame();
+    assert.deepEqual(elitesOf(q, LARGE), [2, 1]);
+    assert.equal(q.cpu.call(q.g.symbol("rf_elites_downed"), []), 2);
+  }
+  q.cpu.setU16(live + 0x2e4, 0);
+  q.frame();
+  assert.deepEqual(elitesOf(q, LARGE), [3, 0]);
+});
+
+test("an emergency's second hunt adds to the first's elites, each once", () => {
+  const q = quest(100);
+  const [first, other] = [q.monster(0), q.monster(1, CALM)];
+  q.frame();
+  q.capture(first);
+  q.frame();
+  // The second hunt: the clock up, and its monster in the first's body.
+  q.setEmergency(true);
+  q.clock(100000);
+  q.frame();
+  assert.deepEqual(elitesOf(q, LARGE), [1, 0], "the captured one isn't met again");
+  assert.deepEqual(elitesOf(q, CALM), [0, 1], "nor one still out");
+  q.cpu.setU16(FILE + recordOf(0) + 0x2e, 2);
+  q.cpu.setU16(first + 0x2e4, 480);
+  q.cpu.setU16(first + 0x41e, 480);
+  q.frame();
+  assert.deepEqual(elitesOf(q, LARGE), [1, 1]);
+  q.cpu.setU16(first + 0x2e4, 0);
+  q.cpu.setU16(other + 0x2e4, 0);
+  q.frame();
+  // Read once the hunt is over, the game still loaded.
+  q.frame();
+  assert.deepEqual(elitesOf(q, LARGE), [2, 0]);
+  assert.deepEqual(elitesOf(q, CALM), [1, 0]);
+  assert.equal(q.cpu.call(q.g.symbol("rf_elites_downed"), []), 3);
+});

@@ -154,7 +154,14 @@ static struct slot {
   u8 *who; /* this slot's living elite, for the AI op hook */
   u8 elite;
   u8 enraged;
-  u8 downed; /* this elite is counted in `downed` */
+  u8 downed; /* this elite is slain or captured */
+  /*
+   * The last elite counted here: its body and species, and whether as beaten. Kept when the
+   * monster is set up anew, as the clock going up does to one that's been counted.
+   */
+  u8 *counted;
+  u8 counted_em;
+  u8 counted_beaten;
   /* The area it was last in with the hunter, 0xFFFF none. */
   u16 met;
   /* Highest HP seen while limping (0 none): keeps nest-limpers in their nest while wounded. */
@@ -198,9 +205,37 @@ static struct slot {
   u8 tinted[MAX_MATERIALS][6];
 } slots[MANAGER_SLOTS] __attribute__((aligned(4)));
 
-/* This quest's elites slain or captured, for Hunt Statistics (hunt-stats.c). */
+/*
+ * This quest's elites, for Hunt Statistics (hunt-stats.c): those slain or captured, and by
+ * species those met and beaten. Both hunts of an emergency add to them.
+ */
 static u32 downed;
+static u16 met_of[EM_SPECIES], beaten_of[EM_SPECIES];
 u32 rf_elites_downed(void) { return downed; }
+u32 rf_elites_of(u32 em) {
+  if (em >= EM_SPECIES) return 0;
+  return beaten_of[em] | (u32)(met_of[em] - beaten_of[em]) << 16;
+}
+
+/*
+ * An elite was just rolled: counted as met, unless it's the one counted here already. The
+ * next of a record comes in the same body only once the last is beaten, and isn't captured.
+ */
+static void count_met(u8 *m, struct slot *s) {
+  const u8 em = m[UNIT_TYPE];
+  if (s->counted == m && s->counted_em == em && (!s->counted_beaten || captured(m))) return;
+  s->counted = m;
+  s->counted_em = em;
+  s->counted_beaten = 0;
+  if (em < EM_SPECIES) met_of[em]++;
+}
+
+static void count_beaten(struct slot *s) {
+  if (s->counted_beaten) return;
+  s->counted_beaten = 1;
+  downed++;
+  if (s->counted_em < EM_SPECIES) beaten_of[s->counted_em]++;
+}
 
 /* This quest's elites and its rewards as the quest file had them, to add to. */
 static struct {
@@ -885,6 +920,7 @@ static void booster(u8 *m, u32 slot, rf_boost *b) {
     if (max_hp > 0 && cur_hp > 0 && !rf_monster_is_siege(m)) {
       s->elite = spawn_is_elite(m);
       if (s->elite) {
+        count_met(m, s);
         quest.elites++;
         reward();
       }
@@ -898,7 +934,7 @@ static void booster(u8 *m, u32 slot, rf_boost *b) {
   rf_boost_speed(b, TAIL_SPEED);
   if (!s->downed && (*(s16 *)(m + UNIT_HP) <= 0 || captured(m))) {
     s->downed = 1;
-    downed++;
+    count_beaten(s);
   }
   if (*(s16 *)(m + UNIT_HP) > 0) {
     s->who = m;
@@ -934,6 +970,9 @@ static void pad(u8 *p) {
     quest_over = 1;
     quest_round = 0;
     downed = 0;
+    rf_zero(met_of, sizeof met_of);
+    rf_zero(beaten_of, sizeof beaten_of);
+    for (u32 k = 0; k < MANAGER_SLOTS; k++) slots[k].counted = 0;
   }
 }
 
