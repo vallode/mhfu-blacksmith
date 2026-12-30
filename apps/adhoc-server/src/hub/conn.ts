@@ -205,7 +205,7 @@ export class Conn {
   server?: number;
   /** A login's or relay socket's number, by its own server. */
   id = 0;
-  /** When it came, for which of two on one MAC (or port) is newer, the same on every server (Hub.nextStamp). */
+  /** When it came, for which of two on one MAC (or port) is newer, the same on every server (Connections.lastStamp). */
   stamp = 0;
   /** On the far end of a PTP connection to another server: its number, and whether this server gave it. */
   stream?: { id: number; ours: boolean };

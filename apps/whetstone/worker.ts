@@ -128,9 +128,6 @@ function runPart(): RunPart {
   }
   if (!scope.whetstoneRun)
     throw new Error("Couldn't load the patcher. Reload the page and try again.");
-  // A release since the page opened: its disc isn't the one the page told the player of.
-  if (scope.whetstoneRun.version !== WHETSTONE_VERSION)
-    throw new Error("Whetstone has been updated. Reload the page and try again.");
   return scope.whetstoneRun;
 }
 
@@ -147,8 +144,13 @@ async function answer(request: Request): Promise<Response> {
   switch (request.type) {
     case "check":
       return reading(request.iso, check);
-    case "run":
-      return runPart().run(request, post);
+    case "run": {
+      const part = runPart();
+      // A release since the page opened: its disc isn't the one the page told the player of.
+      if (part.version !== (request.version ?? WHETSTONE_VERSION))
+        throw new Error("Whetstone has been updated. Reload the page and try again.");
+      return part.run(request, post);
+    }
     case "release":
       // With no run there's nothing held.
       scope.whetstoneRun?.release();

@@ -178,12 +178,13 @@ export function addLine(l: LogLine): void {
 export function searchLog(): void {
   logState.q = logQ.value.trim();
   logState.bad = logBad.checked;
+  // Counted when cleared too, so a search still under way isn't shown.
+  const asked = ++logState.asked;
   if (!logState.q && !logState.bad) {
     logState.found = null;
     queueLog();
     return;
   }
-  const asked = ++logState.asked;
   fetch(
     "log?format=json&limit=" +
       LOG_KEEP +

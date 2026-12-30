@@ -6,6 +6,7 @@ import { build } from "esbuild";
 import { fileURLToPath } from "node:url";
 import { Iso9660Reader } from "mhfu-extract/src/container/iso9660.js";
 import { defaultWhetstoneSettings } from "whetstone/src/settings.js";
+import { WHETSTONE_VERSION } from "whetstone/src/version.js";
 import { buildFixtureDisc } from "whetstone/test/fixtures.js";
 import { PastEndError } from "../block-cache.js";
 import { shimmed } from "../bundle.js";
@@ -250,15 +251,25 @@ test("the check needs none of the patcher, which is loaded once it has answered"
 });
 
 test("a patcher of another release than the page's is refused", async () => {
-  const worker = await harness(buildFixtureDisc(), { release: "2099.01.01" });
-  assert.equal((await worker.ask({ type: "check", iso: worker.iso })).type, "checked");
-  const made = await worker.ask({
-    type: "run",
-    iso: worker.iso,
-    settings: defaultWhetstoneSettings(),
-    options: {},
-  });
-  assert.ok(made.type === "error" && /has been updated\. Reload/.test(made.message));
+  const run = async (release?: string, version?: string) => {
+    const worker = await harness(buildFixtureDisc(), { release });
+    assert.equal((await worker.ask({ type: "check", iso: worker.iso })).type, "checked");
+    const made = await worker.ask({
+      type: "run",
+      iso: worker.iso,
+      settings: defaultWhetstoneSettings(),
+      options: {},
+      ...(version && { version }),
+    });
+    return made.type === "error" ? made.message : made.type;
+  };
+  const newer = "2099.01.01";
+  assert.equal(await run(undefined, WHETSTONE_VERSION), "done");
+  assert.match(await run(newer, WHETSTONE_VERSION), /has been updated\. Reload/);
+  // The page is the older one: both scripts are of a release since.
+  assert.match(await run(undefined, "2026.01.01"), /has been updated\. Reload/);
+  // One that doesn't say goes by the check's script.
+  assert.match(await run(newer), /has been updated\. Reload/);
 });
 
 test("an answer the browser can't send is an error, not silence", async () => {

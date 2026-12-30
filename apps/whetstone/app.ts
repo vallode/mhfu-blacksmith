@@ -1048,6 +1048,7 @@ async function run(handle: DiscHandle | null = null): Promise<void> {
       settings,
       options: testing,
       progress: true,
+      version: WHETSTONE_VERSION,
     });
     if (r.type === "error") {
       why = r.why;

@@ -12,6 +12,8 @@ export interface RunRequest {
    * there were any can load this worker, and would take one for the run's answer.
    */
   progress?: boolean;
+  /** The page's release, which its disc has to be of. A page from before December 30, 2026 doesn't say. */
+  version?: string;
 }
 
 export type Request =

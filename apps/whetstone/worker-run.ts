@@ -7,7 +7,7 @@
  *
  * It's bundled whole, sharing only `RunPart` (protocol.ts) with worker.js, so
  * after a deploy a page's older worker.js can load a newer one, and refuses
- * one of another release.
+ * a run by one of another release.
  */
 import type { Locale, LocaleBundle } from "whetstone/src/locale.js";
 import { runWhetstone } from "whetstone/src/run.js";

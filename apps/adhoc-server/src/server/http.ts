@@ -16,6 +16,7 @@ export function readBody(req: http.IncomingMessage, max: number): Promise<string
       size += part.length;
       if (size > max) {
         resolve(undefined);
+        // Hung up on, so it's never sent an answer: Mossie's requests are far smaller.
         req.destroy();
       } else parts.push(part);
     });

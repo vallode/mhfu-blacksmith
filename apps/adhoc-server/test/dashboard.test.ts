@@ -1052,6 +1052,14 @@ test("log lines append incrementally, prune at the cap, and rebuild on filter or
   logBad.on.get("change")!({});
   assert.equal(logEl.children.length, 2000);
   assert.match(logEl.children[1999]!.innerHTML, /needle info/);
+
+  // A search answered after it's cleared doesn't bring its lines back.
+  logBad.checked = true;
+  logBad.on.get("change")!({});
+  logBad.checked = false;
+  logBad.on.get("change")!({});
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(logEl.children.length, 2000);
 });
 
 test("chart colors are cached once and refreshed only when the color scheme changes", () => {
