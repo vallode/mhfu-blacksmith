@@ -446,10 +446,11 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
   assert.equal(row("Delay, 99%"), "|1.2 ms|Average, 10 min 1.2 ms||||");
   // A server that doesn't say, as without records.
   assert.equal(row("Unique players, 30 days"), "|\u2013|");
+  assert.equal(row("Returning players"), "|\u2013|");
   // The sample with no ping counts for nothing in the mean.
   assert.equal(row("Average ping"), "|120 ms|Average, 10 min 90 ms||||");
   // What's seldom needed waits for its button.
-  assert.doesNotMatch(figuresTable(), /Delay, worst|7 days|Datagrams/);
+  assert.doesNotMatch(figuresTable(), /Delay, worst|players, 7 days|Datagrams/);
   byId.get("more-figures")!.on.get("click")!({});
   assert.equal(byId.get("more-figures")!.textContent, "Fewer figures");
   assert.equal(row("Delay, worst"), "|3.0 ms|Highest, 10 min 3.0 ms||||");
@@ -480,10 +481,15 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
   listeners.get("sample")!({
     data: JSON.stringify({
       sample: { ...sample, at: now + 1000, hunters: 0, ping: undefined },
-      live: { users: 0, halls: [], groups: [], clients: {} },
+      live: {
+        ...{ users: 0, halls: [], groups: [], clients: {} },
+        unique: { all: [], servers: {}, returning: { came: 40, back: 13 } },
+      },
     }),
   });
   assert.equal(row("Average ping"), "|\u2013|Average, 10 min 90 ms||||");
+  // One server alone has what is only of all together.
+  assert.equal(row("Returning players"), "|33%|13 of 40||");
 
   // The hidden Log tab draws its lines when switched to.
   showTab("log");
@@ -613,7 +619,11 @@ test("linked servers: a column and a line each, all of them together, and what c
       { a: 0, b: 2, connected: true },
       { a: 1, b: 2, connected: true, rttMs: 210 },
     ],
-    unique: { all: [5, 40, 1097], servers: { 0: [4, 30, 900], 1: [2, 15, null] } },
+    unique: {
+      all: [5, 40, 1097],
+      servers: { 0: [4, 30, 900], 1: [2, 15, null] },
+      returning: { came: 40, back: 13 },
+    },
   });
   const send = (event: string, data: unknown) =>
     listeners.get(event)!({ data: JSON.stringify(data) });
@@ -654,6 +664,8 @@ test("linked servers: a column and a line each, all of them together, and what c
   // As the server counted them: not the servers' added up.
   assert.deepEqual(row("Unique players, today"), ["5", "4", "2", "–"]);
   assert.deepEqual(row("Unique players, 30 days"), ["1,097", "900", "–", "–"]);
+  assert.deepEqual(row("Returning players"), ["33%", "–", "–", "–"]);
+  assert.match(table(), /33%<span class="sub">13 of 40</);
   // (3 × 100 + 1 × 20) / 4, not 60.
   assert.deepEqual(row("Average ping"), ["80 ms", "100 ms", "20 ms", "–"]);
   // One that doesn't say its own yet leaves the other's.
@@ -708,6 +720,13 @@ test("linked servers: a column and a line each, all of them together, and what c
   assert.match(table(), /no link</);
   assert.match(byId.get("peak")!.textContent, /^Without SG: no link\./);
   assert.match((context.document as { title: string }).title, /^No link/);
+
+  // Nobody new that week: a dash alone.
+  const nobody = live({});
+  nobody.unique.returning = { came: 0, back: 0 };
+  send("sample", { sample: { ...eu, at: now + 2000, hunters: 4 }, live: nobody });
+  assert.deepEqual(row("Returning players"), ["–", "–", "–", "–"]);
+  assert.doesNotMatch(table(), /0 of 0/);
 });
 
 test("each server's local time, and each figure's last 24 hours as a line on the row's scale", () => {

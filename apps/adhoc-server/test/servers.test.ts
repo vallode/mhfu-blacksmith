@@ -7,6 +7,7 @@ import { formatLine } from "../src/history.js";
 import type { ClientStats } from "../src/hub.js";
 import type { Sample } from "../src/monitor.js";
 import type { PeerStats } from "../src/peers.js";
+import { dayOf } from "../src/records.js";
 import {
   DAY_OLD_MS,
   DEFAULT_SERVER_NAMES,
@@ -17,6 +18,7 @@ import {
   SeenReport,
   Servers,
 } from "../src/servers.js";
+import type { DayOn } from "../src/unique.js";
 
 const names = parseServerNames(DEFAULT_SERVER_NAMES);
 const T = Math.floor(1_800_000_000_000 / 60_000) * 60_000;
@@ -299,10 +301,40 @@ test("who was on another server is known while it's linked and says so, over a h
   assert.deepEqual(all(next), [mine, [1, undefined, undefined]]);
 });
 
+test("a server gone for good still tells who isn't new, while a day of it is kept", () => {
+  const DAY = 86_400_000;
+  let now = T;
+  const servers = new Servers({ self: 0, names, now: () => now });
+  const own = () => ({ macs: ["aa"], stayed: [] });
+  const today = dayOf(T);
+  servers.take(1, figures(now, { seen: { day: today, macs: ["bb"], stayed: ["bb"] } }));
+  const said = (peers: PeerStats[], day = today) => servers.daysOf(peers, own).map((of) => of(day));
+  const on = (day?: DayOn) => day && [day.macs, day.stayed];
+  assert.deepEqual(said([peer(1)]).map(on), [
+    [["aa"], []],
+    [["bb"], ["bb"]],
+  ]);
+  // Back for a moment after a while away: what it said before still stands once it's gone.
+  servers.take(1, figures((now += DAY_OLD_MS)));
+  assert.equal(said([peer(1)])[1], undefined);
+  now += 7 * DAY;
+  const down = peer(1, { connected: false, downMs: KNOWN_MS - 1 });
+  assert.equal(said([down])[1], undefined, "it may be back, with more to say");
+  for (const peers of [[{ ...down, downMs: KNOWN_MS }], []]) {
+    assert.deepEqual(on(said(peers)[1]), [["bb"], ["bb"]]);
+    assert.deepEqual(said(peers, dayOf(T + DAY))[1], { macs: [] }, "nobody since");
+    assert.equal(said(peers, dayOf(T - DAY))[1], undefined, "it never said");
+  }
+  now = T + 30 * DAY;
+  assert.equal(said([]).length, 1);
+});
+
 test("a report of who was on: today every other time, and the days before it in turn", () => {
-  const report = new SeenReport((day) => (day.endsWith("-14") ? undefined : [day]));
+  const report = new SeenReport((day) =>
+    day.endsWith("-14") ? undefined : { macs: [day], stayed: [] },
+  );
   const days = Array.from({ length: 60 }, () => report.take(T));
-  assert.deepEqual(days[0], { day: "2027-01-15", macs: ["2027-01-15"] });
+  assert.deepEqual(days[0], { day: "2027-01-15", macs: ["2027-01-15"], stayed: [] });
   assert.ok(days.every((d, k) => k % 2 || d.day === "2027-01-15"));
   assert.deepEqual(days[1], { day: "2027-01-14", macs: null }, "it can't say");
   assert.deepEqual([days[3]!.day, days[57]!.day], ["2027-01-13", "2026-12-17"]);

@@ -141,23 +141,23 @@ test("who was on each kept day: today's at once, the days' before from their fil
   };
   const { days, clock } = make(files);
   days.login("c", "C");
-  assert.deepEqual(days.playersOf("2026-12-23"), ["c"]);
-  assert.equal(days.playersOf("2026-11-24"), undefined, "not before it's read");
+  assert.deepEqual(days.dayOn("2026-12-23")?.macs, ["c"]);
+  assert.equal(days.dayOn("2026-11-24")?.macs, undefined, "not before it's read");
   const read: string[] = [];
   await days.readPast(async (day) => (read.push(day), files[day]));
   assert.deepEqual([read.length, read[0], read.at(-1)], [29, "2026-11-24", "2026-12-22"]);
-  assert.deepEqual(days.playersOf("2026-11-24"), ["a", "b"]);
-  assert.equal(days.playersOf("2026-12-19")!.length, 1000);
-  assert.equal(days.playersOf("2026-12-20"), undefined, "too many");
-  assert.equal(days.playersOf("2026-12-21"), undefined, "not a day's players");
-  assert.equal(days.playersOf("2026-12-18"), undefined, "unreadable");
-  assert.deepEqual(days.playersOf("2026-12-22"), [], "no file: nobody");
+  assert.deepEqual(days.dayOn("2026-11-24")?.macs, ["a", "b"]);
+  assert.equal(days.dayOn("2026-12-19")!.macs.length, 1000);
+  assert.equal(days.dayOn("2026-12-20")?.macs, undefined, "too many");
+  assert.equal(days.dayOn("2026-12-21")?.macs, undefined, "not a day's players");
+  assert.equal(days.dayOn("2026-12-18")?.macs, undefined, "unreadable");
+  assert.deepEqual(days.dayOn("2026-12-22"), { macs: [] }, "no file: nobody, and nothing kept");
   // The day turns with nobody on.
   clock.now += 3_600_000;
-  assert.deepEqual(days.playersOf("2026-12-24"), []);
-  assert.deepEqual(days.playersOf("2026-12-23"), ["c"]);
+  assert.deepEqual(days.dayOn("2026-12-24")?.macs, []);
+  assert.deepEqual(days.dayOn("2026-12-23")?.macs, ["c"]);
   for (let k = 0; k <= 1000; k++) days.login(`x${k}`, "");
-  assert.equal(days.playersOf("2026-12-24"), undefined, "too many today");
+  assert.equal(days.dayOn("2026-12-24")?.macs, undefined, "too many today");
 });
 
 test("a day that ends while the files are read is kept whole", async () => {
@@ -173,5 +173,18 @@ test("a day that ends while the files are read is kept whole", async () => {
     void next.days.today;
     return day === "2026-12-23" ? old : undefined;
   });
-  assert.deepEqual(next.days.playersOf("2026-12-23"), ["a", "b"]);
+  assert.deepEqual(next.days.dayOn("2026-12-23")?.macs, ["a", "b"]);
+});
+
+test("a player still on at midnight stayed into the new day, until they log in", async () => {
+  const { days, clock } = make();
+  const on = (mac: string) => ({ mac, name: "", relay: true, noRelay: false });
+  await days.readPast(async () => undefined);
+  days.login("a", "A");
+  days.login("b", "B");
+  clock.now += 3_600_000;
+  days.tick([on("a"), on("b")]);
+  days.login("b", "B");
+  assert.deepEqual(days.dayOn("2026-12-24"), { macs: ["a", "b"], stayed: ["a"] });
+  assert.deepEqual(days.dayOn("2026-12-23"), { macs: ["a", "b"], stayed: [] });
 });

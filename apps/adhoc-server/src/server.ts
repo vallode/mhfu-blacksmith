@@ -151,7 +151,7 @@ import {
   type ServerName,
   Servers,
 } from "./servers.js";
-import { type PlayersOf, type UniqueView, uniqueView } from "./unique.js";
+import { type DayOf, type UniqueView, uniqueView } from "./unique.js";
 
 export interface ServerOptions extends Omit<HubOptions, "peers"> {
   /** Linked servers (peers.ts); undefined: this is the only one. */
@@ -895,14 +895,15 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
         unique: uniqueNow(links),
       };
     };
-    const playersOf: PlayersOf = (day) => kept?.days.playersOf(day);
+    const dayOn: DayOf = (day) => kept?.days.dayOn(day);
     // It changes slowly, and goes over every player of 30 days: not each second.
     let unique: { at: number; view: UniqueView } | undefined;
     const uniqueNow = (links: PeerStats[]) => {
       const now = Date.now();
       if (!unique || now - unique.at >= UNIQUE_EVERY_MS) {
-        const all = servers?.playersOf(links, playersOf) ?? new Map([[HOME, playersOf]]);
-        unique = { at: now, view: uniqueView(all, now) };
+        const own = (day: string) => dayOn(day)?.macs;
+        const all = servers?.playersOf(links, own) ?? new Map([[HOME, own]]);
+        unique = { at: now, view: uniqueView(all, servers?.daysOf(links, dayOn) ?? [dayOn], now) };
       }
       return unique.view;
     };
@@ -975,7 +976,7 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
       });
     if (peers) {
       const report = new PlayerReport(() => hub.ownClients());
-      const seen = new SeenReport(playersOf);
+      const seen = new SeenReport(dayOn);
       monitor.subscribe((sample) =>
         peers.sendFigures(() => ({
           release: options.release,

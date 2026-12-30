@@ -851,6 +851,9 @@ tr.who.open td{border-bottom-color:transparent}
   // The different players over each of unique.ts's PERIODS; the server counts them, as a player of several days or servers is one.
   var UNIQUE = "Different players by MAC address, over whole UTC days, today so far included. All counts one who was on several servers once. A dash: a server hasn't said yet, or can't of a day in it: over 1,000 players (made-up addresses), or its file is unreadable";
   function uniqueOf(k) { return function (f) { return f.unique && f.unique[k] !== null ? int(f.unique[k]) : "\u2013"; }; }
+  // How many of a week's new players came back the week after, on all the servers together.
+  var RETURNING = "How many of the players who first joined 8 to 14 days ago have played again in the last 7 days, not counting today. Players are told apart by MAC address, and are new if they weren't on earlier in the 30 days kept. Only counted for all servers together. A dash: nobody new joined, a server has under 3 weeks of records, or one, even since taken away, can't say who was on";
+  function returned(f) { return f.returning && f.returning.came ? pct(f.returning.back / f.returning.came) : "\u2013"; }
   // The rows: their name, what they are (about), the figure now (value), what's under it only when there's
   // something to say (note), and whether that's bad. k: the sample's field its line is of, shown by fmt, and how
   // All has it (all), and what fold makes of it (of); in its tip too are the figures around it (tip). more: shown only when asked for.
@@ -860,6 +863,7 @@ tr.who.open td{border-bottom-color:transparent}
     { name: "Unique players, today", about: UNIQUE, value: uniqueOf(0) },
     { name: "Unique players, 7 days", about: UNIQUE, value: uniqueOf(1), more: true },
     { name: "Unique players, 30 days", about: UNIQUE, value: uniqueOf(2) },
+    { name: "Returning players", about: RETURNING, value: returned, note: function (f) { return f.returning && f.returning.came ? int(f.returning.back) + " of " + int(f.returning.came) : ""; } },
     { name: "Average ping", about: "Each hunter's round trip to their own server, the lowest of the last few minutes. All counts each hunter once, not each server", value: function (f) { return or(f.ping, ms); }, k: "ping", of: "mean", fmt: ms, all: "ping", tip: function (f) { return [[AVG, or(f.pingMean, ms)]]; } },
     { name: "Connections", about: "Open now", value: function (f) { return int(f.conns); }, note: function (f) { return f.refused ? int(f.refused) + " refused" : ""; }, k: "connections", of: "most", fmt: int, all: "sum", more: true },
     { name: "Logins, 1 hour", about: "In the last hour. The line is of each half hour's", value: function (f) { return int(f.logins); }, k: "logins", of: "total", fmt: int, all: "sum", tip: function (f) { return [["Logouts, 1 hour", int(f.logouts)]]; } },
@@ -970,11 +974,12 @@ tr.who.open td{border-bottom-color:transparent}
     var columns = all.map(function (v) {
       var f = v.fresh ? figuresOf(storeOf(v)) : null;
       if (f) f.unique = unique.servers[v.id];
+      if (f && !many) f.returning = unique.returning;
       return { v: v, f: f, hunters: f ? f.hunters : v.connected ? on[v.id] || 0 : undefined };
     });
     var told = columns.filter(function (c) { return c.f; });
     var sum = many && told.length ? together(told.map(function (c) { return c.f; })) : null;
-    if (sum) { sum.hunters = state.recent[state.recent.length - 1].hunters; sum.unique = unique.all; }
+    if (sum) { sum.hunters = state.recent[state.recent.length - 1].hunters; sum.unique = unique.all; sum.returning = unique.returning; }
     var end = slotsEnd();
     columns.forEach(function (c) { c.name = c.v.short; c.color = many ? serverColor(c.v.id) : "--color-gem-cyan"; c.slots = slotsOf(storeOf(c.v), end); });
     var shown = sum ? [{ f: sum, name: "All", color: "--color-gem-white", all: true }].concat(columns) : columns, own = slotsOf(state, end);
