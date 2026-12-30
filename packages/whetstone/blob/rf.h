@@ -715,6 +715,8 @@ __attribute__((weak)) const u8 *rf_pact_map_pool(u32 map, u32 *count);
 /* swarm.c: the largest free block of the heap the units share, in bytes; roam.c: whether em could roam a map its quests never use. */
 __attribute__((weak)) u32 rf_swarm_free(void);
 __attribute__((weak)) u32 rf_roam_foreign(u32 em, u32 map);
+/* Whether it can be brought to one: as foreign, or by its own AI, which knows the maps its quests use and their day or night twins. */
+__attribute__((weak)) u32 rf_roam_reaches(u32 em, u32 map);
 /*
  * Rewards added after the roll, `n` {u16 item, u16 amount} pairs tagged
  * `category`: into the reward box's free slots, and past its 32 into the

@@ -19,7 +19,8 @@ can't have one doesn't count. There's one offer a quest.
 Staying means a hunt of 20 minutes on the same map, and the faints already
 used still count: the game counts faints by cutting the quest's reward
 money, and the second hunt starts with what was left. Going home pays the
-first hunt's rewards as usual. The zenny of a win stops at 999,999, the
+first hunt's rewards as usual, and so does a hunter who falls as the second
+one begins, before its monster is out. The zenny of a win stops at 999,999, the
 screens' six digits.
 
 Left out, and not counted towards the odds:
@@ -141,6 +142,9 @@ nothing lets go of a monster that can't be captured. A curse, which the
 first hunt's end lifts, is laid again, and the quest's zenny
 is put back, which is no faint. The quest's reward draws are rolled again,
 so the pacts' rewards go on as at the first hunt's start.
+
+Infested isn't offered on a quest that has an emergency's monster loaded,
+whose room it would need.
 
 The Time limit pact cuts the 20 minutes as it does a quest's own: to 7
 minutes where it leaves a third, 4 where it leaves a fifth.

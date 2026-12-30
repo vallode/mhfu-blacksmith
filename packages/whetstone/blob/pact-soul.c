@@ -59,13 +59,6 @@ static u8 soul_fainted;  /* while down: the game's faint has been seen */
 static u8 soul_standing; /* frames the hunter has stood at 0 health */
 static u8 *soul_unit[SOUL_MEMBERS];
 static s16 soul_left[SOUL_MEMBERS]; /* the health each was left at, last frame */
-/* An emergency's second hunt: a faint the first one's end cut short is over. */
-static void soul_again(void) {
-  if (!soul_down) return;
-  soul_down = soul_fainted = soul_standing = 0;
-  soul_pool = SOUL_FULL;
-  for (u32 k = 0; k < SOUL_MEMBERS; k++) soul_left[k] = SOUL_UNSEEN;
-}
 /* Online: this hunter's own changes so far, the server's word, and this hunter's faints. */
 static struct rf_soul *soul_net;
 static s32 soul_sum;
@@ -328,6 +321,18 @@ static void soul_party(u8 *hunter) {
 static void soul_over(u8 *hunter) {
   if (!soul_down || soul_fainted || hunter[UNIT_HIT] || soul_falling(hunter)) return;
   if (hunter[UNIT_ACTION_GROUP] != GROUP_DOWN && *(s16 *)(hunter + UNIT_HP) <= 0) soul_set(hunter, 1, 1);
+}
+
+/*
+ * An emergency's second hunt (offline). The link didn't run between the two, so what happened then
+ * is nobody's hit: the whole is what the hunter has now, and everyone takes it up afresh. A faint
+ * the first hunt's end cut short is over.
+ */
+static void soul_again(const u8 *hunter) {
+  const s32 hp = *(const s16 *)(hunter + UNIT_HP), most = *(const s16 *)(hunter + UNIT_HP_MAX);
+  soul_down = soul_fainted = soul_standing = 0;
+  if (hp > 0 && most > 0) soul_pool = soul_share(hp, most);
+  for (u32 k = 0; k < SOUL_MEMBERS; k++) soul_left[k] = SOUL_UNSEEN;
 }
 
 /* The sealed Soullink, every quest frame while the quest is under way. */

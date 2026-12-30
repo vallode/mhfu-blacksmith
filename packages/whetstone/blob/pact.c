@@ -1082,7 +1082,7 @@ static const struct {
 
 #include "pact-share.c"
 
-static void soul_again(void); /* pact-soul.c */
+static void soul_again(const u8 *hunter); /* pact-soul.c */
 #include "pact-keep.c"
 
 #include "pact-hunted.c"

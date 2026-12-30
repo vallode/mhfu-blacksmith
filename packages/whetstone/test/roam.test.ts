@@ -179,6 +179,16 @@ test("a species can be brought to a map it isn't native to, if there are two are
   assert.equal(foreign(TIGREX, SWAMP), 0);
 });
 
+test("a species reaches the maps its AI knows, however few their areas, and any with two to walk", () => {
+  const { cpu, g } = quest();
+  const reaches = (em: number, map: number) => cpu.call(g.symbol("rf_roam_reaches"), [em, map]);
+  assert.equal(reaches(TIGREX, SWAMP), 1);
+  assert.equal(reaches(TIGREX, SNOWY), 1);
+  for (const map of [SWAMP, SNOWY]) cpu.setU32(LISTS + map * 8 - 4, 2);
+  assert.equal(reaches(TIGREX, SWAMP), 0);
+  assert.equal(reaches(TIGREX, SNOWY), 1);
+});
+
 test("an area its AI names is one of this map's, never the one it's in", () => {
   const q = quest();
   for (const named of SNOWY_AREAS) {

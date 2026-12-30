@@ -276,7 +276,8 @@ monsters in more than one area, so there are none to copy), nor where small mons
 one area at most. Nor beside an Added monster the quest holds (see Added
 monster): its model and sound are loaded whether its pact is taken or not,
 and its room was measured against the quest's own small monsters, which
-Infested swaps for others and adds to.
+Infested swaps for others and adds to. Nor, for the same reason, on a quest
+that was loaded with an [emergency's](emergency-quests.md) monster.
 
 How the game runs them (EU EBOOT):
 

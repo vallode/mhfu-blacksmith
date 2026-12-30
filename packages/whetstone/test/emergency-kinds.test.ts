@@ -111,6 +111,7 @@ const FUNCTION_NAMES = [
   "rf_pact_room",
   "rf_pact_map_pool",
   "rf_roam_foreign",
+  "rf_roam_reaches",
   "rf_elite_undrawn",
   "rf_endless_on",
   "rf_overrun_on",
@@ -299,6 +300,7 @@ function makeHarness(options: { missing?: readonly string[] } = {}) {
     rf_pact_room: FN.rf_pact_room!,
     rf_pact_map_pool: FN.rf_pact_map_pool!,
     rf_roam_foreign: FN.rf_roam_foreign!,
+    rf_roam_reaches: FN.rf_roam_reaches!,
     rf_elite_undrawn: FN.rf_elite_undrawn!,
     rf_endless_on: FN.rf_endless_on!,
     rf_overrun_on: FN.rf_overrun_on!,
@@ -368,6 +370,7 @@ function makeHarness(options: { missing?: readonly string[] } = {}) {
   let sizeFn: (em: number, sound: number) => number = (_em, sound) => (sound ? 10 : 100);
   let overlayFn: (em: number) => number = (_em) => NO_GROUP;
   let roomFn: (header: number, slots: number) => number = (_header, _slots) => 1000;
+  let reaches = false;
   let roamFn: (em: number, map: number) => number = (_em, _map) => 0;
   let endlessOn = false;
   let overrunOn = false;
@@ -393,6 +396,9 @@ function makeHarness(options: { missing?: readonly string[] } = {}) {
     cpu.setU32(countAt, count);
     return count ? pool!.addr : 0;
   });
+  cpu.native.set(fn("rf_roam_reaches"), (c) =>
+    reaches || roamFn(c.reg[4]! >>> 0, c.reg[5]! >>> 0) ? 1 : 0,
+  );
   cpu.native.set(fn("rf_roam_foreign"), (c) => {
     const em = c.reg[4]! >>> 0;
     const map = c.reg[5]! >>> 0;
@@ -522,6 +528,7 @@ function makeHarness(options: { missing?: readonly string[] } = {}) {
     setSizes: (f: (em: number, sound: number) => number) => (sizeFn = f),
     setOverlay: (f: (em: number) => number) => (overlayFn = f),
     setRoom: (f: (header: number, slots: number) => number) => (roomFn = f),
+    setReaches: (on: boolean) => (reaches = on),
     setRoamForeign: (f: (em: number, map: number) => number) => (roamFn = f),
     setEndlessOn: (on: boolean) => (endlessOn = on),
     setOverrunOn: (on: boolean) => (overrunOn = on),
@@ -651,14 +658,25 @@ test("a mate off the map comes to a start here only with roam linked", () => {
     assert.equal(h.cpu.u8(rec + SPAWN_PLACE + k), startPlace[k]);
   }
 
+  // One its AI knows by the map's day or night twin comes too, though it isn't foreign.
+  h.setRoamForeign(() => 0);
+  h.setReaches(true);
+  h.buildHeader({ waves: [{ track0: { em: 1, level: 9 } }] });
+  assert.equal(h.depart().em, 11);
+  h.setReaches(false);
+  h.buildHeader({ waves: [{ track0: { em: 1, level: 9 } }] });
+  assert.equal(h.depart().kind, NO_KIND);
+
   // No start on this map: no foreign mate.
   h.setPool(MAP, []);
-  h.setRoamForeign(() => 0);
+  h.setRoamForeign(() => 1);
   h.buildHeader({ waves: [{ track0: { em: 1 } }] });
   assert.equal(h.depart().kind, NO_KIND);
 
   // Without roam linked, a mate off the map is not brought in.
-  const without = makeHarness({ missing: ["rf_roam_foreign", "rf_elite_undrawn"] });
+  const without = makeHarness({
+    missing: ["rf_roam_foreign", "rf_roam_reaches", "rf_elite_undrawn"],
+  });
   without.setAlways(true);
   without.setWant(MATE);
   without.buildHeader({ waves: [{ track0: { em: 1 } }] });
@@ -750,7 +768,9 @@ test("intruders: only 75, 81 and 14, only where roam says so, at a start on the 
   assert.notEqual(st.em, 75);
 
   // Without roam linked, no intruder.
-  const without = makeHarness({ missing: ["rf_roam_foreign", "rf_elite_undrawn"] });
+  const without = makeHarness({
+    missing: ["rf_roam_foreign", "rf_roam_reaches", "rf_elite_undrawn"],
+  });
   without.setAlways(true);
   without.setWant(INTRUDER);
   without.buildHeader({ waves: [{ track0: { em: 1 } }] });
