@@ -201,7 +201,13 @@ has let go of it, unless the hunt in its place is now another one.
 
 Its `foes` are beside the record's `monsters`, which list the large monsters
 slain, captured or driven off, then those not beaten, with a count of 0. A
-driven off one is marked beaten there, which tells the two apart.
+driven off one is marked beaten there, which tells the two apart. One whose health
+was never known is listed too, as unknown.
+
+What the hunter's first three faints were to is a monster's emID and its attack
+(1 + the row in the species' attack table, which is the same on every disc), or one of
+`RF_FAINT_*` (poison, heat, a bomb and so on; `rf_faint_cause`, `blob/pact-keep.c`).
+Rank, gear, skills and defense are as the quest started.
 
 ## Sharing hunts
 
@@ -213,7 +219,9 @@ Discord](multiplayer.md#linking-to-discord) can: the server keeps hunts by the I
 linking gave. The window that says a hunter is linked points to it. There's no
 row on a disc without hunt statistics.
 
-- **What's sent** is the hunt's record, the file's 128 bytes, with the hunter's
+- **What's sent** is the hunt's record, the file's 128 bytes, and
+  [more of it](#more-of-a-hunt), 32 bytes (the hunter's rank, gear and skills,
+  what they fainted to, the health left on each monster), with the hunter's
   ID, the console's clock, the disc's region and the file's ID
   ([packet](../../../docs/leaderboards.md#hunt-game--server-type-9)). Turning the
   row on sets `hunts_shared` in the save to the last hunt so far, so none from

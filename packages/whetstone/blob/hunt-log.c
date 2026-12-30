@@ -205,7 +205,7 @@ static void keep_extra(const struct hunt_record *r, const struct hunt *h) {
     /* Its count is 0 too, as an unbeaten one's is: this is how they're told apart. */
     if (em && h->foes && !r->monsters[k].count && driven_off(h, em))
       foe = (foe & (HUNT_ELITE_BEATEN | HUNT_ELITE_UNBEATEN)) | HUNT_LEFT_BEATEN;
-    e->foes[k] = (u8)foe;
+    e->foes[k] = (u8)(foe & ~HUNT_FOE_THERE);
   }
   e->tag = tag_of(r);
 }

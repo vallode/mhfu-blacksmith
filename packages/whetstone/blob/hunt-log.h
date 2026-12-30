@@ -143,6 +143,7 @@ _Static_assert(sizeof(struct hunt_extra) == 32, "its size is in saves and files"
 #define HUNT_LEFT_UNMET 31
 #define HUNT_ELITE_BEATEN 0x20 /* an elite of the kind was slain or captured */
 #define HUNT_ELITE_UNBEATEN 0x40 /* and one wasn't */
+#define HUNT_FOE_THERE 0x80 /* struct hunt's only, never kept: it's on the quest, whatever else is unknown */
 
 _Static_assert(STATS - S_HITS <= HUNT_COUNTS && STATS <= STATS_ROOM, "every counter is kept");
 
@@ -160,7 +161,7 @@ struct hunt {
   u8 lent;                    /* the quest lends the gear: the weapon isn't the hunter's own */
   u8 rank;                    /* the quest's: 1 low, 2 high, 3 G */
   u32 pacts;                  /* rf_pact_record's */
-  const u8 *foes;             /* by emID, as hunt_extra's: 0 for one not on the quest */
+  const u8 *foes;             /* by emID, as hunt_extra's, with HUNT_FOE_THERE: 0 for one not on the quest */
   const struct hunt_extra *extra; /* all but its tag and foes, which hunt-log.c fills in */
 };
 

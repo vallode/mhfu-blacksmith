@@ -678,6 +678,19 @@ test("a driven off elite keeps its elite bits", () => {
   assert.equal(extraOf(t, 0)![18], 0x40 | LEFT_BEATEN);
 });
 
+test("one on the quest whose health was never known is listed, as unknown", () => {
+  const t = hunt({ files: stickWithSave() });
+  const THERE = 0x80;
+  add(t, { large: [RATHIAN, KUT_KU], foes: { [RATHIAN]: THERE, [KUT_KU]: THERE | LEFT_HALF } });
+  t.save();
+  assert.deepEqual(monstersOf(history(t.files).records[0]!).slice(0, 3), [
+    [RATHIAN, 0],
+    [KUT_KU, 0],
+    [0, 0],
+  ]);
+  assert.deepEqual([...extraOf(t, 0)!.subarray(18, 21)], [0, LEFT_HALF, 0]);
+});
+
 test("with the list full, those not beaten are left out, never a beaten one", () => {
   const t = hunt({ files: stickWithSave() });
   const slain = [60, 61, 62, 63, 64, 65, 66];
