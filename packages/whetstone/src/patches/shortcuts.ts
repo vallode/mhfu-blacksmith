@@ -33,7 +33,8 @@ import { mouthAxes } from "./stage-mouth.js";
 
 const JR_RA = 0x03e00008;
 const ZONE_BYTES = 0x34;
-const INFO_BYTES = 0x40;
+/** Its last byte, at 0x40, counts what's listed at 0x38: left behind, the game takes code for it. */
+const INFO_BYTES = 0x44;
 const INFO_ZONES = 0x30;
 const INFO_COUNT = 0x3d;
 export interface Shortcut {
