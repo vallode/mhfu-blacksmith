@@ -41,8 +41,29 @@ const FLAGS = [
   "-mno-check-zero-division",
   "-Wall",
   "-Werror",
-  `-I${here}`,
 ];
+
+/**
+ * A string literal in clang's IR. A translated disc swaps the text of these as
+ * it links (`src/blob/link.ts`), so the code may not know what they say.
+ */
+const LITERAL = /^(@(?:\.str|__const\.)\S* = private unnamed_addr )(constant \[\d+ x i8\])/gm;
+
+/**
+ * Compiles a C file to an object, its string literals kept opaque: clang would
+ * write a literal's first letter and length into the loop that copies it, and
+ * a translation would start with the English letter and stop at the English
+ * length. `externally_initialized` tells it the text may be another by then.
+ */
+function compileObject(clang, input, out, extra) {
+  const ir = `${out}.ll`;
+  const unoptimized = ["-S", "-emit-llvm", "-Xclang", "-disable-llvm-passes"];
+  execFileSync(clang, [...FLAGS, `-I${here}`, ...extra, ...unoptimized, input, "-o", ir], {
+    stdio: "pipe",
+  });
+  writeFileSync(ir, readFileSync(ir, "utf8").replace(LITERAL, "$1externally_initialized $2"));
+  execFileSync(clang, [...FLAGS, "-c", ir, "-o", out], { stdio: "pipe" });
+}
 
 function findClang() {
   const clang =
@@ -71,7 +92,7 @@ export function compileSource(text, name, extra = []) {
     const input = path.join(work, name);
     const out = path.join(work, name.replace(/\.c$/, ".o"));
     writeFileSync(input, text);
-    execFileSync(clang, [...FLAGS, ...extra, "-c", input, "-o", out], { stdio: "pipe" });
+    compileObject(clang, input, out, extra);
     return readFileSync(out);
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -94,7 +115,7 @@ export async function buildBlobs(packageDir, blobs) {
         const object = path.basename(source).replace(/\.c$/, ".o");
         const out = path.join(work, object);
         const input = path.join(packageDir, "blob", source);
-        execFileSync(clang, [...FLAGS, ...extra, "-c", input, "-o", out], { stdio: "inherit" });
+        compileObject(clang, input, out, extra);
         return { name: object, base64: readFileSync(out).toString("base64") };
       });
       const file = name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);

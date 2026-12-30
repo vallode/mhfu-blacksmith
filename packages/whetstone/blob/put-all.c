@@ -42,7 +42,7 @@ static u8 *save;
 static u32 site;  /* the prompt call's */
 static u32 shown; /* frames left of the result on the line */
 /* The game's print queues its text and draws it later, so the result keeps its own buffer. */
-static char result[64];
+static char result[96];
 
 static const char *const prompt = "Put all in Item Box";
 static const char text_format[] = "%s";

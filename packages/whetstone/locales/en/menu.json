@@ -224,6 +224,7 @@
       "Link to Discord": "Link to Discord",
       "Link": "Link",
       "Linked": "Linked",
+      "your account": "your account",
       "Linked to Discord": "Linked to Discord",
       " as\n": " as\n",
       "\n\nTo move it to another\naccount, use /link there\nand press ": "\n\nTo move it to another\naccount, use /link there\nand press ",
@@ -239,7 +240,6 @@
       "\n\n~B07 Undo   ~B06 Cancel": "\n\n~B07 Undo   ~B06 Cancel",
       "Checking...\n\n~B06 Cancel": "Checking...\n\n~B06 Cancel",
       "~C06Linked to ": "~C06Linked to ",
-      "your account": "your account",
       ".~C00\nSave your game to keep the link.\n": ".~C00\nSave your game to keep the link.\n",
       "Too many tries. Try again in 10 minutes.\n\n": "Too many tries. Try again in 10 minutes.\n\n",
       "No answer from the server. Try again.\n\n": "No answer from the server. Try again.\n\n",
@@ -317,7 +317,8 @@
       "Hold L+R, press START:\ntime stops and the\ncamera flies. SELECT shows\nits lens, time and\neffects; START ends it.": "Hold L+R, press START:\ntime stops and the\ncamera flies. SELECT shows\nits lens, time and\neffects; START ends it.",
       "OFF": "OFF",
       "ON": "ON",
-      "Time stops and the camera flies:\nSTART ends it.": "Time stops and the camera flies:\nSTART ends it."
+      "Time stops and the camera flies:\nSTART ends it.": "Time stops and the camera flies:\nSTART ends it.",
+      " mm": " mm"
     },
     "ratio.o": {
       "HUD at edges": "HUD at edges",
@@ -413,15 +414,15 @@
       "Online needs PPSSPP 1.20\nor later. Close the game.\nIn its or the game's\nNetworking set packet\nrelay to Yes. If it is,\nport 27313 is blocked.": "Online needs PPSSPP 1.20\nor later. Close the game.\nIn its or the game's\nNetworking set packet\nrelay to Yes. If it is,\nport 27313 is blocked.",
       "Off during a quest, so\nPPSSPP can fast-forward.\nJoins again back in the\nvillage.": "Off during a quest, so\nPPSSPP can fast-forward.\nJoins again back in the\nvillage.",
       "Joins in the village, with\nno quest taken.": "Joins in the village, with\nno quest taken.",
-      "In the village: ": "In the village: ",
-      "\nIn the halls: ": "\nIn the halls: ",
-      "\n\nHunters in the school or\non a quest are hidden.": "\n\nHunters in the school or\non a quest are hidden.",
       "Auto-connect": "Auto-connect",
       "Turns Online on by itself\neach time you load your\nhunter. Turn Online off\nand it stays off until\nyou close the game.": "Turns Online on by itself\neach time you load your\nhunter. Turn Online off\nand it stays off until\nyou close the game.",
       "Village hunters": "Village hunters",
       "How other hunters online\nlook in the village:\nsee-through as ghosts, or\nsolid as you are.": "How other hunters online\nlook in the village:\nsee-through as ghosts, or\nsolid as you are.",
       "GHOSTS": "GHOSTS",
-      "NORMAL": "NORMAL"
+      "NORMAL": "NORMAL",
+      "In the village: ": "In the village: ",
+      "\nIn the halls: ": "\nIn the halls: ",
+      "\n\nHunters in the school or\non a quest are hidden.": "\n\nHunters in the school or\non a quest are hidden."
     },
     "village-night.o": {
       "Nighttime": "Nighttime",

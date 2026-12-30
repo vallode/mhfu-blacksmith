@@ -2,14 +2,14 @@
   "blob": {
     "combine-list.o": {
       "By result": "By result",
-      "Nothing to combine": "Nothing to combine",
-      "Combine": "Combine",
-      "By material": "By material",
       "Amount:": "Amount:",
       "SuccessRt:": "SuccessRt:",
       "~C09Unknown~C00": "~C09Unknown~C00",
       "Result:": "Result:",
-      "Materials:": "Materials:"
+      "Materials:": "Materials:",
+      "Nothing to combine": "Nothing to combine",
+      "Combine": "Combine",
+      "By material": "By material"
     },
     "combine.o": {
       "Failed:": "Failed:",

@@ -213,7 +213,7 @@ static void meal_preview(u8 *hud, u8 *k) {
   const s32 tier = *(s32 *)(k + K_TIER);
   const u32 pair = (a * (2 * CATEGORIES + 1 - a)) / 2 + (b - a);
   const u8 *meal = rf_kitchen_meal_table + ((u32)tier * MEAL_PAIRS + pair) * MEAL_BYTES;
-  char buf[80];
+  char buf[128];
   char *p = put(buf, "~C05Meal Effect~C00");
   char *after_title = p;
   p = effect_line(p, meal[0], (s8)meal[1]);

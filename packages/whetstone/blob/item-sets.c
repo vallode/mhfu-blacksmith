@@ -243,7 +243,7 @@ static void load(u32 set) {
   if (kept) {
     say(set, "~C02", "Some items stay.");
   } else if (missing) {
-    char line[24];
+    char line[40];
     *rf_copy(rf_number(rf_copy(line, "Loaded, "), missing), " short.") = 0;
     say(set, "~C02", line);
   } else {
@@ -289,7 +289,7 @@ static int pouch_empty(void) {
 
 /* Opens the keyboard on the set's name; 0 if the game's keyboard is busy or missing. */
 static int start_naming(u32 set) {
-  char heading[RF_ITEM_SET_NAME + 8];
+  char heading[RF_ITEM_SET_NAME + 24];
   *name_of(rf_copy(heading, set_name(set)[0] ? "Rename " : "Name "), set) = 0;
   to_ucs2(keyboard_title, heading, sizeof keyboard_title / 2 - 1);
   to_ucs2(keyboard_text, set_name(set), NAME_CHARS);
@@ -592,8 +592,8 @@ static rf_rect items_rect = {ITEMS_X, 0, ITEMS_W, ITEMS_H, GLYPH, GLYPH, 0, 0, I
 
 static char shown_names[SETS][RF_ITEM_SET_NAME + 8] __attribute__((aligned(4)));
 static const char *page_names[PAGE];
-static char title[24];
-static char items_title[RF_ITEM_SET_NAME + 24]; /* ~C05, the name, " ~C03(Loaded)", ~C00 */
+static char title[40];
+static char items_title[RF_ITEM_SET_NAME + 56]; /* ~C05, the name, " ~C03(Loaded)", ~C00 */
 static char name[NAME_COLUMNS * 3 + 1];
 static char amount[12];
 static char help[128];

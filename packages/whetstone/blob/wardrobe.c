@@ -882,7 +882,7 @@ static void delete_look(u32 k) {
 }
 
 static int start_naming(u32 k) {
-  char heading[RF_ITEM_SET_NAME + 8];
+  char heading[RF_ITEM_SET_NAME + 24];
   *name_of(rf_copy(heading, look_name(k)[0] ? "Rename " : "Name "), k) = 0;
   to_ucs2(keyboard_title, heading, sizeof keyboard_title / 2 - 1);
   to_ucs2(keyboard_text, look_name(k), NAME_CHARS);
@@ -1282,7 +1282,7 @@ static rf_rect pieces_rect = {PIECES_X, 0, PIECES_W, PIECES_H, GLYPH, GLYPH, 0, 
 static char shown_names[PAGE][RF_ITEM_SET_NAME + 8] __attribute__((aligned(4)));
 static const char *list_names[PAGE];
 static char title[32]; /* "Wardrobe 1/4" */
-static char pieces_title[RF_ITEM_SET_NAME + 24]; /* ~C05, the name, " ~C03(Worn)", ~C00 */
+static char pieces_title[RF_ITEM_SET_NAME + 40]; /* ~C05, the name, " ~C03(Worn)", ~C00 */
 static char piece[PIECE_COLUMNS * 3 + 16];
 static char help[160];
 
@@ -1298,7 +1298,7 @@ static char pick_hints[] = "~B01Wear  ~B00Back";
 static char swap_hints[] = "~B01Wear  ~B03Take off  ~B00Back"; /* the look has another on that part */
 static char off_hints[] = "~B01Take off  ~B00Back";
 static char dye_hints[] = "~B01Next  ~B03Previous\n~B02Original  ~B00Back";
-static const char turn_hint[] = "\n~B04~B05Turn";
+static const char *const turn_hint = "\n~B04~B05Turn";
 static char ask_register[] = "Register what you\nwear as this look?\n\n~B01Yes  ~B00No";
 static char ask_replace[] = "Replace this look\nwith what you\nwear?\n~B01Yes  ~B00No";
 static char ask_delete[] = "Delete this look?\n\n\n~B01Yes  ~B00No";

@@ -1731,8 +1731,12 @@ static void draw_stats(const struct row *row, u32 hunter) {
   print(INFO_IN + CARD_VALUE, card_y, tint_of(id));
   draw_owned(row, INFO_RIGHT, card_y);
   card_y += ROW_H;
-  label("Slots:");
-  rf_call8(rf_tree_slots, (u32)hud, (u32)piece_of(id), INFO_IN, (u32)card_y, 0, 0, 0, 0);
+  /* The game draws them right of its own six columns of "Slots:"; a longer word moves them on. */
+  const char *slots = "Slots:";
+  const s32 wide = (s32)rf_columns(slots) - 6;
+  label(slots);
+  rf_call8(rf_tree_slots, (u32)hud, (u32)piece_of(id), (u32)(INFO_IN + (wide > 0 ? wide * ADVANCE : 0)),
+           (u32)card_y, 0, 0, 0, 0);
 }
 
 static void draw_info(void) {

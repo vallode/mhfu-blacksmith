@@ -166,8 +166,8 @@ static const char *const same_voice = "That's the voice you have now.";
 static const char *const changing = "Changing...";
 static const char *const busy = "Your hunter can't change now.\nTry again in a moment.";
 static const char *const changed = "Enjoy your new look!";
-static char misfit_line[96];
-static char changed_line[96];
+static char misfit_line[128];
+static char changed_line[128];
 
 /* The gender list's caption: with the other gender highlighted, how many pieces won't fit. */
 static const char *gender_caption(u8 *q) {
@@ -381,9 +381,9 @@ static u32 run(u8 *q) {
 /* --- Drawing: the list, where Change Clothing draws its. --- */
 
 static u8 template[TEMPLATE_BYTES] __attribute__((aligned(4)));
-static char row_text[PAGE_ROWS][16];
+static char row_text[PAGE_ROWS][24];
 static const char *rows[PAGE_ROWS];
-static char title[24];
+static char title[40];
 
 static const char *const genders[2] = {"Male", "Female"};
 

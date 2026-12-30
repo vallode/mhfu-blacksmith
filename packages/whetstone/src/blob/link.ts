@@ -68,8 +68,11 @@ const R_MIPS_26 = 4;
 const R_MIPS_HI16 = 5;
 const R_MIPS_LO16 = 6;
 
-/** Section holding 1-byte-aligned C string literals (never `.rodata.str1.4`, which may be word-loaded). */
-const STRING_SECTION = ".rodata.str1.1";
+/**
+ * Sections holding C string literals. clang puts one it reads a byte of in the
+ * 4-byte-aligned one, and may then count on that: its translation is aligned too.
+ */
+const STRING_SECTIONS: ReadonlySet<string> = new Set([".rodata.str1.1", ".rodata.str1.4"]);
 
 interface Section {
   name: string;
@@ -193,8 +196,7 @@ function analyzeObjectStrings(file: ObjectFile): StringRelocationAnalysis {
       s.type === SHT_PROGBITS &&
       s.flags & SHF_ALLOC &&
       s.size > 0 &&
-      s.align === 1 &&
-      s.name === STRING_SECTION
+      STRING_SECTIONS.has(s.name)
     ) {
       stringSections.add(i);
     }
@@ -377,15 +379,16 @@ export function linkBlob(
   let townPoolSize = 0;
   const remappedSyms = new Map<Sym, { inTownBank: boolean; offset: number }>();
 
-  const internString = (text: string, inTownBank: boolean): number => {
+  const internString = (text: string, inTownBank: boolean, align: number): number => {
     if (text.includes("\0")) {
       throw new Error(`Localized string contains embedded NUL: ${JSON.stringify(text)}`);
     }
     const map = inTownBank ? townPoolMap : residentPoolMap;
     const existing = map.get(text);
-    if (existing !== undefined) return existing;
-    const buf = Buffer.from(`${text}\0`, "utf8");
-    const at = inTownBank ? townPoolSize : residentPoolSize;
+    if (existing !== undefined && existing % align === 0) return existing;
+    const size = inTownBank ? townPoolSize : residentPoolSize;
+    const at = Math.ceil(size / align) * align;
+    const buf = Buffer.concat([Buffer.alloc(at - size), Buffer.from(`${text}\0`, "utf8")]);
     map.set(text, at);
     if (inTownBank) {
       townPoolChunks.push(buf);
@@ -412,7 +415,7 @@ export function linkBlob(
         const inTownBank = banked(file, section);
         // If the section wasn't dropped and the string is unchanged, keep it in place.
         if (!drop.has(sym.shndx) && finalText === text) continue;
-        const offset = internString(finalText, inTownBank);
+        const offset = internString(finalText, inTownBank, section.align);
         remappedSyms.set(sym, { inTownBank, offset });
       }
     }

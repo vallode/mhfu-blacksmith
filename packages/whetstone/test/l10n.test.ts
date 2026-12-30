@@ -38,6 +38,7 @@ import {
   CATALOG_PATH,
   checkEnglishLimits,
   checkLocaleFiles,
+  perkNameErrors,
   EN_SOURCE_DIR,
   syncLocale,
   wrapLocaleFiles,
@@ -198,6 +199,14 @@ describe("strict line-wrapping and string limits", () => {
     assert.ok(validateLimits("Prohibiciones absolutas recuperaciones", cardLimit).length > 0);
   });
 
+  test("holds the texts the code writes into or beside to their exact room", () => {
+    const hunter = limitForBlobString("pact.o", "Hunter 1");
+    assert.deepEqual(validateLimits("Cazador1", hunter), []);
+    assert.ok(validateLimits("Cazador 1", hunter).length > 0);
+    assert.ok(validateLimits("Caza 1", hunter).length > 0);
+    assert.ok(validateLimits("Gana:", limitForBlobString("emergency.o", "Win:")).length > 0);
+  });
+
   test("enforces Bestiary part and custom quest card field limits", () => {
     assert.deepEqual(validateLimits("Cabeza", limitForBestiaryPart()), []);
     assert.ok(validateLimits("Cabeza acorazada", limitForBestiaryPart()).length > 0);
@@ -342,6 +351,15 @@ describe("linkBlob string localization", () => {
     assert.equal((BLOB + arcadeOff) % 4, 0);
     // Deduplicating strings + dropping replaced .rodata.str1.1 keeps blob size comparable (not 2x).
     assert.ok(spanish.image.length <= english.image.length + 256);
+  });
+
+  test("no blob code knows a literal's English: copied text is whole in any language", () => {
+    // `rf_copy(p, "~C03Put ")` inlined once wrote its first letter and length into the code.
+    const [putAll] = decodeObjects(PUT_ALL_OBJECTS);
+    const found = extractObjectStrings(putAll!.name, putAll!.data);
+    for (const text of ["~C03Put ", " in the Item Box.~C00", "~C02The pouch is empty.~C00"]) {
+      assert.ok(found.includes(text), `${text} can't be translated`);
+    }
   });
 
   test("town-banked objects localize into the town bank, keeping resident memory isolated", () => {
@@ -527,6 +545,19 @@ describe("community locale files and catalog", () => {
     quests.blob["hunt-stats.o"][Object.keys(quests.blob["hunt-stats.o"])[0]!] = "Œuf";
     writeFileSync(file, JSON.stringify(quests));
     assert.equal(counts(), 4);
+  });
+
+  test("a perk keeps the ending the code finds it by, and a name of its own", () => {
+    assert.deepEqual(perkNameErrors({}), []);
+    const chart = { " Chart": ": mapa", "Desert Chart": "Desierto: mapa" };
+    const others = perkNameErrors(chart);
+    assert.ok(others.some((e) => e.startsWith('"Swamp Chart" is "Swamp Chart", which must end')));
+    assert.ok(!others.some((e) => e.startsWith('"Desert Chart"')));
+    assert.match(
+      perkNameErrors({ Sprint: "Carrera", Sprinter: "Carrera" }).join(),
+      /both "Carrera"/,
+    );
+    assert.match(perkNameErrors({ Sprint: "Mi Chart" }).join(), /can't end with " Chart"/);
   });
 
   test("l10n wrap breaks Japanese between characters, and other languages at spaces", () => {

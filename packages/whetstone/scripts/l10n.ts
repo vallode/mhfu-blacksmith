@@ -444,6 +444,51 @@ export function checkEnglishLimits(catalog: EnglishCatalog): string[] {
   return errors;
 }
 
+/** The tree's perks, in their order (`blob/perks-chart.h`). */
+const PERK_NAMES = [
+  ...readFileSync(path.join(pkgDir, "blob", "perks-chart.h"), "utf8").matchAll(
+    /^ {4}\{"([^"]+)"/gm,
+  ),
+].map((m) => m[1]!);
+/**
+ * What perks.c and perks-bare-isle.c look for at the end of a perk's name:
+ * the endings (`track_names`) and the whole names they know a perk by.
+ */
+const PERK_ENDINGS = [
+  ...[" Nerve", " Sighting", " Tracks", " Captor", " Vitals", " Fortune"],
+  ...[" Hoard", " Trophy", " Chart", " Survey", " Native", " Lore"],
+  ...["Light Feet", "Nothing to Lose", "Bare Instinct", "Skin and Bone"],
+];
+
+/**
+ * The perks' code finds perks by their names, as they're translated: a name
+ * must keep its ending (each " Chart" ends as " Chart" is translated, and no
+ * other perk does) and be no other perk's, or a perk does nothing in game.
+ */
+export function perkNameErrors(translations: Readonly<Record<string, string>>): string[] {
+  const errors: string[] = [];
+  const shown = (en: string) => translations[en] || en;
+  const owners = new Map<string, string>();
+  for (const name of PERK_NAMES) {
+    const tr = shown(name);
+    const other = owners.get(tr);
+    if (other !== undefined && other !== name) {
+      errors.push(`"${name}" and "${other}" are both "${tr}": each perk needs its own name`);
+    }
+    owners.set(tr, name);
+    for (const ending of PERK_ENDINGS) {
+      const end = shown(ending);
+      if (name.endsWith(ending) === tr.endsWith(end)) continue;
+      errors.push(
+        name.endsWith(ending)
+          ? `"${name}" is "${tr}", which must end with "${end}", the translation of "${ending}"`
+          : `"${name}" is "${tr}", which can't end with "${end}", the translation of "${ending}"`,
+      );
+    }
+  }
+  return errors;
+}
+
 /**
  * Strictly validates one locale's domain files against `catalog` and
  * `StringLimit` rules. A line that is the English one is taken as not
@@ -537,6 +582,10 @@ export function checkLocaleFiles(
           errors.push(`${rel}: ${objName}[${JSON.stringify(en)}]: ${err}`);
         }
       }
+    }
+
+    if (blob["perks.o"]) {
+      for (const err of perkNameErrors(blob["perks.o"])) errors.push(`${rel}: perks.o: ${err}`);
     }
 
     if (domain === "quests") {

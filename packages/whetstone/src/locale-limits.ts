@@ -115,6 +115,11 @@ export function limitForBlobString(objectName: string, english: string): StringL
     !english.startsWith(" ") &&
     !english.endsWith(" ");
 
+  // The prizes' text starts five columns on, wherever this ends (`draw_card`, `emergency-window.c`).
+  if (objectName === "emergency.o" && english === "Win:") {
+    return { maxCols: 4, maxLines: 1, note: "Before the prizes (max 4 cols, 1 line)." };
+  }
+
   // START menu shell (`menu.c`)
   if (objectName === "menu.o") {
     if (english === "Change Whetstone's settings:" || english === "the HUD, the camera and more.") {
@@ -293,7 +298,7 @@ export function limitForBlobString(objectName: string, english: string): StringL
   const gatherRow = objectName === "perks.o" && GATHER_ICON_ROW.test(english);
   // START menu settings (`menu.c` window: names 20 cols / 23 bytes, values 9 cols, help 28 cols × 6 lines)
   if (MENU_SETTING_OBJECTS.has(objectName) || linkRow || gatherRow) {
-    // `ratio.c` HUD width preview panel (`WINDOW_W = 256` -> 34 cols inside, `width_text[128]`).
+    // `ratio.c` HUD width preview panel (`WINDOW_W = 256` -> 34 cols inside, `width_text[160]`).
     if (
       objectName === "ratio.o" &&
       (english === "Only on screens wider than 16:9." ||
@@ -380,6 +385,16 @@ export function limitForBlobString(objectName: string, english: string): StringL
 
   // Hunter's Pact (`pact.c`, `pact-window.c`, `pact-vote.c`)
   if (objectName === "pact.o" || objectName === "pact-vote.o") {
+    // `legend` (`pact-window.c`) writes the hunter's number over the eighth byte.
+    if (english === "Hunter 1") {
+      return {
+        maxCols: 8,
+        exactCols: 8,
+        maxLines: 1,
+        maxBytes: 8,
+        note: "A hunter with no name yet: exactly 8 plain letters, the last one the number 1.",
+      };
+    }
     if (enLines > 1) {
       return {
         maxCols: Math.max(32, maxEnLineCols + 2),

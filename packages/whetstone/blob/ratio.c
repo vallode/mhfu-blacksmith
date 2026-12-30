@@ -1060,7 +1060,7 @@ static void set_width(u32 choice) {
 #define WINDOW_ROW 16
 #define WINDOW_BELOW 24 /* clear of a phone's navigation bar, as the START menu is (menu.c) */
 #define LINE_W 2 /* the bounds' lines, in the frame's pixels */
-static char width_text[128];
+static char width_text[160];
 
 /* Where a part's x lands in the frame on this screen: shrunk, then squashed towards its side. */
 static s32 part_x(u32 part, s32 x) {

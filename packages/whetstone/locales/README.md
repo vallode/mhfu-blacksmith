@@ -88,6 +88,10 @@ pnpm --filter whetstone l10n status
   - `~B00`–`~B09` draw controller button icons (○, ×, △, □, L, R, START,
     SELECT, D-pad, analog). Keep the same set of `~B` codes.
   - `~I00`–`~I06` draw item/category icons.
+- **Guild perks are found by their names.** The game's code looks for a perk by
+  its name's ending, as it's translated: if ` Chart` is `: mapa`, every
+  "… Chart" perk must end with `: mapa` and no other perk may. No two perks can
+  have the same name. `l10n check` rejects both, as the perk would do nothing.
 - **Mind line breaks (`\n`) and window widths.** MHFU's HUD windows do not
   auto-wrap most help boxes. Match the line length and line count of the
   English string so text does not overflow its window.
