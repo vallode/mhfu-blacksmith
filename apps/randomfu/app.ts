@@ -1142,30 +1142,32 @@ function init(): void {
     }
   });
   $("import").addEventListener("click", () => $("import-file").click());
-  $<HTMLInputElement>("import-file").addEventListener("change", async () => {
-    const input = $<HTMLInputElement>("import-file");
-    const file = input.files?.[0];
-    if (!file) return;
-    try {
-      settings = settingsFromJson(await file.text(), settings.seed);
-      track("settings_load", { detail: "file", ok: true });
-      loaded(`Loaded ${file.name}.`, "ok");
-    } catch (error) {
-      const message = error instanceof SettingsError ? error.message : String(error);
-      // Never JSON.parse's own message, which quotes the file's text.
-      const reason =
-        error instanceof SettingsError
-          ? message.startsWith("Settings file isn't valid JSON")
-            ? "invalid JSON"
-            : message
-          : error instanceof Error
-            ? error.name
-            : "unknown";
-      track("settings_load", { detail: "file", ok: false, error: reason });
-      say($("share-status"), message, "err");
-    } finally {
-      input.value = "";
-    }
+  $<HTMLInputElement>("import-file").addEventListener("change", () => {
+    void (async () => {
+      const input = $<HTMLInputElement>("import-file");
+      const file = input.files?.[0];
+      if (!file) return;
+      try {
+        settings = settingsFromJson(await file.text(), settings.seed);
+        track("settings_load", { detail: "file", ok: true });
+        loaded(`Loaded ${file.name}.`, "ok");
+      } catch (error) {
+        const message = error instanceof SettingsError ? error.message : String(error);
+        // Never JSON.parse's own message, which quotes the file's text.
+        const reason =
+          error instanceof SettingsError
+            ? message.startsWith("Settings file isn't valid JSON")
+              ? "invalid JSON"
+              : message
+            : error instanceof Error
+              ? error.name
+              : "unknown";
+        track("settings_load", { detail: "file", ok: false, error: reason });
+        say($("share-status"), message, "err");
+      } finally {
+        input.value = "";
+      }
+    })();
   });
   $("download").addEventListener("click", downloadNow);
   $("customize").addEventListener("click", () => step(1));

@@ -310,12 +310,23 @@ const pieceSlots = (() => {
     bySlot.set(key, m);
   };
   for (const f of fs.readdirSync(path.join(DATA_DIR, "weapons"))) {
-    const weapons = readData(DATA_DIR, "weapons", f).weapons;
+    const weapons = readData<{ weapons: { name: string; slots?: number | string }[] }>(
+      DATA_DIR,
+      "weapons",
+      f,
+    ).weapons;
     add("melee", weapons);
     add("ranged", weapons);
   }
   for (const slot of ["leggings", "helmet", "plate", "gauntlets", "waist"]) {
-    add(slot, readData(DATA_DIR, "armor", `${slot}.json`).armor);
+    add(
+      slot,
+      readData<{ armor: { name: string; slots?: number | string }[] }>(
+        DATA_DIR,
+        "armor",
+        `${slot}.json`,
+      ).armor,
+    );
   }
   return (s: { type: number; id: number }) => bySlot.get(EQUIP_SLOTS[s.type])?.get(equipName(s)!);
 })();

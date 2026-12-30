@@ -159,7 +159,10 @@ test("the status page gives the average ping of three players, not of two", asyn
   });
   t.after(() => server.close());
   const status = async () =>
-    (await fetch(`http://127.0.0.1:${server.statusPort}/status`)).json() as Promise<any>;
+    (await fetch(`http://127.0.0.1:${server.statusPort}/status`)).json() as Promise<{
+      hunters: number;
+      pingMs?: number;
+    }>;
   const pinged = () => server.monitor!.history().recent.at(-1)?.pinged;
   for (const n of [1, 2, 3]) {
     sockets.push((await player(server, n)).ctl);
@@ -438,14 +441,19 @@ test("the log, round trips and the day's players are on disk, on the stats port 
   const p2 = await player(server, 2);
   sockets.push(p1.ctl, p1.po, p2.ctl, p2.po);
   const { statsPort, statusPort } = server;
-  const json = async (path: string) => (await ask(statsPort, path)).json() as Promise<any>;
-  await until("the round trips", async () => (await json("/latency")).players.length === 2);
-  assert.equal((await json("/latency?days=1")).medianMs, 100);
+  const json = async <T>(path: string) => (await ask(statsPort, path)).json() as Promise<T>;
+  await until(
+    "the round trips",
+    async () => (await json<{ players: unknown[] }>("/latency")).players.length === 2,
+  );
+  assert.equal((await json<{ medianMs: number }>("/latency?days=1")).medianMs, 100);
   const ping = () => server.monitor!.history().recent.at(-1)?.ping;
   await until("the dashboard's average ping", () => ping() === 100);
-  const lines = await json("/latency?q=02:00:00:00:00:01");
-  assert.ok(lines.length >= 1 && lines.every((l: any) => l.mac === "020000000001"));
-  assert.equal(lines[0].ip ?? lines[0].address, undefined);
+  const lines = await json<{ mac: string; ip?: string; address?: string }[]>(
+    "/latency?q=02:00:00:00:00:01",
+  );
+  assert.ok(lines.length >= 1 && lines.every((l) => l.mac === "020000000001"));
+  assert.equal(lines[0]!.ip ?? lines[0]!.address, undefined);
 
   p2.ctl.resetAndDestroy();
   await until("the logout", () => server.book.list().some((l) => l.text.startsWith("logout")));
@@ -454,12 +462,12 @@ test("the log, round trips and the day's players are on disk, on the stats port 
     logout,
     /^\S+Z logout 020000000002 "P2" .*: connection reset \(ECONNRESET\); group POKKE/,
   );
-  const logins = await json("/log?days=1&q=login&format=json");
+  const logins = await json<{ text: string }[]>("/log?days=1&q=login&format=json");
   assert.deepEqual(
-    logins.map((l: any) => l.text.slice(0, 18)),
+    logins.map((l) => l.text.slice(0, 18)),
     ["login 020000000001", "login 020000000002"],
   );
-  const newest = await json("/log?days=1&q=login&format=json&limit=1");
+  const newest = await json<{ text: string }[]>("/log?days=1&q=login&format=json&limit=1");
   assert.deepEqual(newest, logins.slice(-1));
   assert.deepEqual(await json("/log?day=2020-01-01&format=json"), []);
   assert.equal(await (await ask(statsPort, "/log?days=1&level=error")).text(), "");
@@ -468,9 +476,9 @@ test("the log, round trips and the day's players are on disk, on the stats port 
   for (const path of ["/log?days=1", "/latency", "/days"])
     assert.equal((await ask(statusPort, path)).status, 404, `${path} on the public port`);
 
-  const [today] = await json("/days");
-  assert.equal(today.players, 2);
-  assert.equal(today.logins, 2);
+  const [today] = await json<{ day: string; players: number; logins: number }[]>("/days");
+  assert.equal(today!.players, 2);
+  assert.equal(today!.logins, 2);
   p1.ctl.destroy();
   p1.po.destroy();
   p2.po.destroy();
@@ -479,14 +487,17 @@ test("the log, round trips and the day's players are on disk, on the stats port 
   // A restart goes on from the day's file, and the log's.
   server = await recorded(dir);
   try {
-    const { day } = today;
-    const again = (await (await ask(server.statsPort, `/days?day=${day}`)).json()) as any;
+    const { day } = today!;
+    const again = (await (await ask(server.statsPort, `/days?day=${day}`)).json()) as {
+      logins: number;
+      who: Record<string, { name: string }>;
+    };
     assert.equal(again.logins, 2);
-    assert.equal(again.who["020000000001"].name, "P1");
+    assert.equal(again.who["020000000001"]!.name, "P1");
     // A day that can't be read is left out, and doesn't fail the rest.
     const before = new Date(Date.parse(day) - 86_400_000).toISOString().slice(0, 10);
     mkdirSync(join(dir, `players-${before}.json`));
-    const all = (await (await ask(server.statsPort, "/days")).json()) as any[];
+    const all = (await (await ask(server.statsPort, "/days")).json()) as { day: string }[];
     assert.deepEqual(
       all.map((d) => d.day),
       [day],
@@ -556,9 +567,14 @@ test("a server stopping, a player leaving and one that stopped reading are told 
   assert.match(logout(1)!, /: closed by the player;/);
   // C reads nothing while sent more than the kernel and the server hold for them.
   c.ctl.pause();
-  const hubLink = [...(server.hub as any).conns.values()].find(
-    (x: any) => x.kind === "ctl" && x.mac.endsWith("3"),
-  ).link;
+  interface HubConn {
+    kind: string;
+    mac?: string;
+    link: { send: (data: Buffer) => void };
+  }
+  const hubLink = [
+    ...(server.hub as unknown as { conns: Map<unknown, HubConn> }).conns.values(),
+  ].find((x) => x.kind === "ctl" && x.mac?.endsWith("3"))!.link;
   while (!logout(3)) {
     hubLink.send(Buffer.alloc(1 << 18));
     await new Promise((r) => setImmediate(r));

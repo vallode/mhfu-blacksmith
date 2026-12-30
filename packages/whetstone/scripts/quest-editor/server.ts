@@ -166,56 +166,58 @@ async function main() {
   const choices = discChoices(disc);
   const itemList = items();
 
-  const server = createServer(async (req, res) => {
-    try {
-      if (!allowed(req)) return json(res, 403, { error: "not this editor's page" });
-      const url = new URL(req.url ?? "/", "http://localhost");
-      const post = req.method === "POST";
-      const body = post ? (JSON.parse(await readBody(req)) as Record<string, unknown>) : {};
-      switch (`${req.method} ${url.pathname}`) {
-        case "GET /api/data":
-          return json(res, 200, { ...choices, items: itemList, folder: folder() });
-        case "GET /api/folder":
-          return json(res, 200, folder());
-        case "GET /api/base":
-          return json(res, 200, baseValues(disc, Number(url.searchParams.get("quest"))));
-        case "GET /api/quest": {
-          const name = url.searchParams.get("name") ?? "";
-          return json(res, 200, { name, spec: formSpec(readSpec(DIR, name)) });
+  const server = createServer((req, res) => {
+    void (async () => {
+      try {
+        if (!allowed(req)) return json(res, 403, { error: "not this editor's page" });
+        const url = new URL(req.url ?? "/", "http://localhost");
+        const post = req.method === "POST";
+        const body = post ? (JSON.parse(await readBody(req)) as Record<string, unknown>) : {};
+        switch (`${req.method} ${url.pathname}`) {
+          case "GET /api/data":
+            return json(res, 200, { ...choices, items: itemList, folder: folder() });
+          case "GET /api/folder":
+            return json(res, 200, folder());
+          case "GET /api/base":
+            return json(res, 200, baseValues(disc, Number(url.searchParams.get("quest"))));
+          case "GET /api/quest": {
+            const name = url.searchParams.get("name") ?? "";
+            return json(res, 200, { name, spec: formSpec(readSpec(DIR, name)) });
+          }
+          case "POST /api/build":
+            return json(res, 200, tryBuild(disc, body.spec as FormSpec));
+          case "POST /api/save": {
+            const spec = body.spec as FormSpec;
+            const made = build(disc, spec);
+            saveQuest(
+              DIR,
+              body.name as string,
+              savedSpec(disc, spec),
+              made.payload,
+              body.was as string | undefined,
+            );
+            return json(res, 200, { folder: folder(), bytes: made.payload.length });
+          }
+          case "POST /api/remove":
+            removeQuest(DIR, body.name as string);
+            return json(res, 200, { folder: folder() });
         }
-        case "POST /api/build":
-          return json(res, 200, tryBuild(disc, body.spec as FormSpec));
-        case "POST /api/save": {
-          const spec = body.spec as FormSpec;
-          const made = build(disc, spec);
-          saveQuest(
-            DIR,
-            body.name as string,
-            savedSpec(disc, spec),
-            made.payload,
-            body.was as string | undefined,
-          );
-          return json(res, 200, { folder: folder(), bytes: made.payload.length });
+        const icon = /^\/images\/(item-\d+\.png)$/.exec(url.pathname);
+        if (icon) {
+          const p = path.join(IMAGES, icon[1]!);
+          return existsSync(p)
+            ? send(res, 200, readFileSync(p), TYPES[".png"])
+            : send(res, 404, "{}");
         }
-        case "POST /api/remove":
-          removeQuest(DIR, body.name as string);
-          return json(res, 200, { folder: folder() });
+        const file = url.pathname === "/" ? "page.html" : url.pathname.slice(1);
+        if (/^page\.(html|js|css)$/.test(file)) {
+          return send(res, 200, readFileSync(path.join(HERE, file)), TYPES[path.extname(file)]);
+        }
+        json(res, 404, { error: "not found" });
+      } catch (e) {
+        json(res, 400, { error: e instanceof Error ? e.message : String(e) });
       }
-      const icon = /^\/images\/(item-\d+\.png)$/.exec(url.pathname);
-      if (icon) {
-        const p = path.join(IMAGES, icon[1]!);
-        return existsSync(p)
-          ? send(res, 200, readFileSync(p), TYPES[".png"])
-          : send(res, 404, "{}");
-      }
-      const file = url.pathname === "/" ? "page.html" : url.pathname.slice(1);
-      if (/^page\.(html|js|css)$/.test(file)) {
-        return send(res, 200, readFileSync(path.join(HERE, file)), TYPES[path.extname(file)]);
-      }
-      json(res, 404, { error: "not found" });
-    } catch (e) {
-      json(res, 400, { error: e instanceof Error ? e.message : String(e) });
-    }
+    })();
   });
   // Local only: the page writes files.
   server.listen(PORT, "127.0.0.1", () => {

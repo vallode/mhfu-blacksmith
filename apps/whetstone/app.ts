@@ -1274,22 +1274,28 @@ function init(): void {
     }
   });
   $("import").addEventListener("click", () => $("import-file").click());
-  $<HTMLInputElement>("import-file").addEventListener("change", async () => {
-    const input = $<HTMLInputElement>("import-file");
-    const file = input.files?.[0];
-    if (!file) return;
-    try {
-      if (file.size > 256 * 1024) {
-        throw new SettingsError("That file is too large to be a Whetstone settings JSON file.");
+  $<HTMLInputElement>("import-file").addEventListener("change", () => {
+    void (async () => {
+      const input = $<HTMLInputElement>("import-file");
+      const file = input.files?.[0];
+      if (!file) return;
+      try {
+        if (file.size > 256 * 1024) {
+          throw new SettingsError("That file is too large to be a Whetstone settings JSON file.");
+        }
+        settings = pageSettings(whetstoneSettingsFromJson(await file.text()));
+        render();
+        say($("share-status"), `Loaded ${file.name}.`, "ok");
+      } catch (error) {
+        say(
+          $("share-status"),
+          error instanceof SettingsError ? error.message : String(error),
+          "err",
+        );
+      } finally {
+        input.value = "";
       }
-      settings = pageSettings(whetstoneSettingsFromJson(await file.text()));
-      render();
-      say($("share-status"), `Loaded ${file.name}.`, "ok");
-    } catch (error) {
-      say($("share-status"), error instanceof SettingsError ? error.message : String(error), "err");
-    } finally {
-      input.value = "";
-    }
+    })();
   });
   $("download").addEventListener("click", downloadNow);
   $("customize").addEventListener("click", () => step(1));

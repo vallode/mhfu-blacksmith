@@ -32,7 +32,7 @@ export interface Imported {
   ja: StringsDoc;
 }
 
-type Obj = Record<string, Doc>;
+type Obj = Record<string, unknown>;
 
 /**
  * Converts every file in `legacy` (path inside `data/` -> parsed JSON). It
@@ -63,22 +63,29 @@ export function importLegacy(legacy: Map<string, Doc>, sources: LegacyIdSources)
     list.forEach((entry, id) => {
       if (!entry) return;
       if (table === "melee" || table === "ranged")
-        weaponIds.set(`${table}\0${entry.name}\0${entry.type}`, id);
-      else armorIds.set(`${table}\0${entry.name}\0${entry.sex ?? ""}`, id);
+        weaponIds.set(`${table}\0${entry.name as string}\0${entry.type as string}`, id);
+      else
+        armorIds.set(
+          `${table}\0${entry.name as string}\0${(entry.sex as string | undefined) ?? ""}`,
+          id,
+        );
     });
   const legacyOwn = (kind: FileKind, record: Obj): number | undefined => {
     switch (kind.kind) {
       case "weapons":
-        return weaponIds.get(`${kind.table}\0${record.name}\0${kind.type}`);
+        return weaponIds.get(`${kind.table}\0${record.name as string}\0${kind.type}`);
       case "armor":
         return (
-          armorIds.get(`${kind.slot}\0${record.name}\0${record.sex}`) ??
-          armorIds.get(`${kind.slot}\0${record.name}\0`)
+          armorIds.get(`${kind.slot}\0${record.name as string}\0${record.sex as string}`) ??
+          armorIds.get(`${kind.slot}\0${record.name as string}\0`)
         );
       case "monsters":
-        return sources.monsterId(record.name);
+        return sources.monsterId(record.name as string);
       case "skills":
-        return sources.skillId(record.tree, record.aliases ?? []);
+        return sources.skillId(
+          record.tree as string,
+          (record.aliases as string[] | undefined) ?? [],
+        );
       default:
         return undefined;
     }
@@ -90,7 +97,9 @@ export function importLegacy(legacy: Map<string, Doc>, sources: LegacyIdSources)
     own(kind, record) {
       const id = legacyOwn(kind, record);
       if (id === undefined)
-        throw new Error(`importLegacy: no ID for ${kind.kind} "${record.name ?? record.tree}"`);
+        throw new Error(
+          `importLegacy: no ID for ${kind.kind} "${(record.name ?? record.tree) as string}"`,
+        );
       return id;
     },
     recorded() {
@@ -100,36 +109,45 @@ export function importLegacy(legacy: Map<string, Doc>, sources: LegacyIdSources)
 
   // 1. Names: items, maps, then the records that only name themselves.
   for (const [rel, kind] of ofKind("items")) {
-    const { raw, strings } = dehydrate(kind, legacy.get(rel), ownOnly);
+    const { raw, strings } = dehydrate(kind, legacy.get(rel)!, ownOnly);
     files.set(rel, raw);
     add(strings);
   }
   en.map = Object.fromEntries(Object.entries(sources.maps).map(([id, name]) => [id, name]));
   for (const [table, list] of Object.entries(equipment))
     list.forEach((entry, id) => {
-      if (entry) ((en as Obj)[table] ??= {})[String(id)] = entry.name;
+      if (entry)
+        ((en as Record<string, Record<string, string>>)[table] ??= {})[String(id)] =
+          entry.name as string;
     });
   for (const [rel, kind] of ofKind("skills")) {
-    const { raw, strings } = dehydrate(kind, legacy.get(rel), ownOnly);
+    const { raw, strings } = dehydrate(kind, legacy.get(rel)!, ownOnly);
     files.set(rel, raw);
     add(strings);
   }
   for (const [rel] of ofKind("monsters"))
-    for (const m of legacy.get(rel).monsters as Obj[]) {
-      const id = sources.monsterId(m.name);
-      if (id === undefined) throw new Error(`importLegacy: no ID for monster "${m.name}"`);
-      ((en.monster ??= {}) as Obj)[String(id)] = m.name;
+    for (const m of legacy.get(rel)!.monsters as Obj[]) {
+      const name = m.name as string;
+      const id = sources.monsterId(name);
+      if (id === undefined) throw new Error(`importLegacy: no ID for monster "${name}"`);
+      (en.monster ??= {})[String(id)] = name;
     }
   // Monsters quests name that have no record, or another spelling of one that has.
   for (const [rel] of ofKind("quests"))
-    for (const q of legacy.get(rel).quests as Obj[])
-      for (const ref of [q.target, ...q.large_monsters, ...q.small_monsters]) {
+    for (const q of legacy.get(rel)!.quests as Obj[])
+      for (const ref of [
+        q.target as { monster?: string } | null,
+        ...(q.large_monsters as { monster?: string }[]),
+        ...(q.small_monsters as { monster?: string }[]),
+      ]) {
         if (!ref?.monster) continue;
         const names = (en.monster ??= {});
         if (Object.values(names).includes(ref.monster)) continue;
         const id = sources.monsterId(ref.monster);
         if (id === undefined)
-          throw new Error(`importLegacy: no ID for monster "${ref.monster}" in quest ${q.id}`);
+          throw new Error(
+            `importLegacy: no ID for monster "${ref.monster}" in quest ${q.id as number}`,
+          );
         if (names[String(id)] === undefined) names[String(id)] = ref.monster;
         else {
           const list = (((en.aliases ??= {}).monster ??= {})[String(id)] ??= []);
@@ -147,9 +165,10 @@ export function importLegacy(legacy: Map<string, Doc>, sources: LegacyIdSources)
       const id = legacyOwn(kind, record);
       if (id !== undefined) return id;
       if (kind.kind === "decorations") {
-        const exact = Object.entries(en.item ?? {}).filter(([, n]) => n === record.name);
+        const name = record.name as string;
+        const exact = Object.entries(en.item ?? {}).filter(([, n]) => n === name);
         const loose = Object.entries(en.item ?? {}).filter(
-          ([, n]) => looseName(n) === looseName(record.name),
+          ([, n]) => looseName(n) === looseName(name),
         );
         const found = exact.length === 1 ? exact : loose;
         if (found.length === 1) return Number(found[0]![0]);
@@ -159,7 +178,7 @@ export function importLegacy(legacy: Map<string, Doc>, sources: LegacyIdSources)
   };
   for (const [rel, kind] of kinds) {
     if (files.has(rel) || kind.kind === "equipment-ids") continue;
-    const { raw, strings } = dehydrate(kind, legacy.get(rel), resolver);
+    const { raw, strings } = dehydrate(kind, legacy.get(rel)!, resolver);
     files.set(rel, raw);
     add(strings);
   }

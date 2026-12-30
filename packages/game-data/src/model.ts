@@ -28,8 +28,8 @@ import {
   StringTable,
 } from "./strings.js";
 
-export type Doc = any;
-type Obj = Record<string, Doc>;
+export type Doc = Record<string, unknown>;
+type Obj = Record<string, unknown>;
 
 /** Weapon types whose weapons are in the game's ranged (gunner) table. */
 export const RANGED_TYPES = ["bow", "light-bowgun", "heavy-bowgun"];
@@ -96,10 +96,15 @@ export function fileKind(rel: string): FileKind | null {
 // ---------------------------------------------------------------------------
 
 /** Copy of `o` with `key` renamed to `to` (in place in the key order) and its value mapped. */
-function renameKey(o: Obj, key: string, to: string, map: (v: Doc) => Doc): Obj {
+function renameKey<V = unknown, R = unknown>(
+  o: Obj,
+  key: string,
+  to: string,
+  map: (v: V) => R,
+): Obj {
   const out: Obj = {};
   for (const [k, v] of Object.entries(o)) {
-    if (k === key) out[to] = map(v);
+    if (k === key) out[to] = map(v as V);
     else out[k] = v;
   }
   return out;
@@ -122,7 +127,7 @@ function omit(o: Obj, keys: string[]): Obj {
   return Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
 }
 
-const mapList = <T>(list: T[] | null | undefined, f: (x: T) => Doc) =>
+const mapList = <T, R = unknown>(list: T[] | null | undefined, f: (x: T) => R) =>
   list === null || list === undefined ? list : list.map(f);
 
 const DROP_AMOUNT = /^(.*?)\s+x(\d+)$/;
@@ -150,20 +155,24 @@ export function hydrate(kind: FileKind, raw: Doc, s: HydrateStrings): Doc {
   const mats = (list: Obj[] | null | undefined) =>
     mapList(list, (m) => renameKey(m, "item", "name", item));
   const monsterRef = (o: Obj) => {
-    const named = renameKey(o, "monster", "monster", (id) => en.spelling("monster", id, o.alias));
+    const named = renameKey(o, "monster", "monster", (id: number) =>
+      en.spelling("monster", id, o.alias as number | undefined),
+    );
     return omit(named, ["alias"]);
   };
-  const skillName = (ref: Obj) => en.spelling("skill", ref.skill, ref.alias);
+  const skillName = (ref: Obj) =>
+    en.spelling("skill", ref.skill as number, ref.alias as number | undefined);
 
   switch (kind.kind) {
     case "items":
       return {
         ...raw,
-        items: raw.items.map((i: Obj) => {
-          const names: Obj = { name: item(i.id) };
-          const jp = s.ja?.find("item", i.id);
+        items: (raw.items as Obj[]).map((i) => {
+          const id = i.id as number;
+          const names: Obj = { name: item(id) };
+          const jp = s.ja?.find("item", id);
           if (jp !== undefined) names.name_jp = jp;
-          const aliases = en.aliases("item", i.id);
+          const aliases = en.aliases("item", id);
           if (aliases) names.aliases = aliases;
           return insertBefore(
             i,
@@ -175,27 +184,35 @@ export function hydrate(kind: FileKind, raw: Doc, s: HydrateStrings): Doc {
     case "decorations":
       return {
         ...raw,
-        decorations: raw.decorations.map((d: Obj) => {
-          let out = renameKey(d, "id", "name", (id) => en.find("decoration", id) ?? item(id));
-          out = renameKey(out, "skills", "skills", (list: Obj[]) =>
-            list.map((ref) => formatDecorationSkill(skillName(ref), ref.points)),
+        decorations: (raw.decorations as Obj[]).map((d) => {
+          let out = renameKey(
+            d,
+            "id",
+            "name",
+            (id: number) => en.find("decoration", id) ?? item(id),
           );
-          out.create_mats = mats(out.create_mats);
+          out = renameKey(out, "skills", "skills", (list: Obj[]) =>
+            list.map((ref) => formatDecorationSkill(skillName(ref), ref.points as number)),
+          );
+          out.create_mats = mats(out.create_mats as Obj[] | null | undefined);
           if ("alternative_create_mats" in out)
-            out.alternative_create_mats = mats(out.alternative_create_mats);
+            out.alternative_create_mats = mats(
+              out.alternative_create_mats as Obj[] | null | undefined,
+            );
           return out;
         }),
       };
     case "skills":
       return {
         ...raw,
-        skills: raw.skills.map((t: Obj) => {
-          const tree: Obj = { tree: en.name("skill", t.id) };
-          const aliases = en.aliases("skill", t.id);
+        skills: (raw.skills as Obj[]).map((t) => {
+          const id = t.id as number;
+          const tree: Obj = { tree: en.name("skill", id) };
+          const aliases = en.aliases("skill", id);
           if (aliases) tree.aliases = aliases;
           const rest = omit(t, ["id"]);
-          rest.skills = t.skills.map((a: Obj) => ({
-            name: en.name("skill_activation", `${t.id}:${a.points}`),
+          rest.skills = (t.skills as Obj[]).map((a) => ({
+            name: en.name("skill_activation", `${id}:${a.points as number}`),
             ...a,
           }));
           return { ...tree, ...rest };
@@ -205,18 +222,19 @@ export function hydrate(kind: FileKind, raw: Doc, s: HydrateStrings): Doc {
       const weapon = (id: number) => en.name(kind.table, id);
       return {
         ...raw,
-        weapons: raw.weapons.map((w: Obj) => {
+        weapons: (raw.weapons as Obj[]).map((w) => {
           const out = renameKey(w, "id", "name", weapon);
           if ("improve_from" in out)
             out.improve_from =
               out.improve_from === null
                 ? null
                 : Array.isArray(out.improve_from)
-                  ? out.improve_from.map(weapon)
-                  : weapon(out.improve_from);
-          if ("improve_to" in out) out.improve_to = mapList(out.improve_to, weapon);
+                  ? (out.improve_from as number[]).map(weapon)
+                  : weapon(out.improve_from as number);
+          if ("improve_to" in out)
+            out.improve_to = mapList(out.improve_to as number[] | null | undefined, weapon);
           for (const k of ["create_mats", "improve_mats", "alternative_create_mats"])
-            if (k in out) out[k] = mats(out[k]);
+            if (k in out) out[k] = mats(out[k] as Obj[] | null | undefined);
           return out;
         }),
       };
@@ -224,26 +242,26 @@ export function hydrate(kind: FileKind, raw: Doc, s: HydrateStrings): Doc {
     case "armor":
       return {
         ...raw,
-        armor: raw.armor.map((a: Obj) => {
-          const out = renameKey(a, "id", "name", (id) => en.name(kind.slot, id));
+        armor: (raw.armor as Obj[]).map((a) => {
+          const out = renameKey(a, "id", "name", (id: number) => en.name(kind.slot, id));
           if ("skills" in out)
-            out.skills = mapList(out.skills, (ref: Obj) =>
+            out.skills = mapList(out.skills as Obj[] | null | undefined, (ref) =>
               omit(
                 renameKey(ref, "skill", "name", () => skillName(ref)),
                 ["alias"],
               ),
             );
           for (const k of ["create_mats", "alternative_create_mats"])
-            if (k in out) out[k] = mats(out[k]);
+            if (k in out) out[k] = mats(out[k] as Obj[] | null | undefined);
           return out;
         }),
       };
     case "monsters":
       return {
         ...raw,
-        monsters: raw.monsters.map((m: Obj) => {
-          let out = renameKey(m, "id", "name", (id) => en.name("monster", id));
-          const description = en.find("monster_description", m.id);
+        monsters: (raw.monsters as Obj[]).map((m) => {
+          let out = renameKey(m, "id", "name", (id: number) => en.name("monster", id));
+          const description = en.find("monster_description", m.id as number);
           if (description !== undefined) out = insertBefore(out, ["drops"], { description });
           if (out.drops)
             out.drops = Object.fromEntries(
@@ -253,8 +271,11 @@ export function hydrate(kind: FileKind, raw: Doc, s: HydrateStrings): Doc {
                   Object.entries(groups as Obj).map(([group, list]) => [
                     group,
                     (list as Obj[]).map((d) => {
+                      const dItem = d.item as number;
                       const name =
-                        d.amount === undefined ? item(d.item) : `${item(d.item)} x${d.amount}`;
+                        d.amount === undefined
+                          ? item(dItem)
+                          : `${item(dItem)} x${d.amount as number}`;
                       return { name, ...omit(d, ["item", "amount"]) };
                     }),
                   ]),
@@ -267,29 +288,32 @@ export function hydrate(kind: FileKind, raw: Doc, s: HydrateStrings): Doc {
     case "quests":
       return {
         ...raw,
-        quests: raw.quests.map((q: Obj) => {
-          const out = renameKey(q, "map", "map", (id) => (id === null ? null : en.name("map", id)));
-          out.target = out.target === null ? null : monsterRef(out.target);
-          out.supplies = out.supplies.map((x: Obj) => renameKey(x, "item", "item", item));
-          out.reward_tables = out.reward_tables.map((t: Obj) => ({
+        quests: (raw.quests as Obj[]).map((q) => {
+          const out = renameKey(q, "map", "map", (id: number | null) =>
+            id === null ? null : en.name("map", id),
+          );
+          out.target = out.target === null ? null : monsterRef(out.target as Obj);
+          out.supplies = (out.supplies as Obj[]).map((x) => renameKey(x, "item", "item", item));
+          out.reward_tables = (out.reward_tables as Obj[]).map((t) => ({
             ...t,
-            items: t.items.map((x: Obj) => renameKey(x, "item", "item", item)),
+            items: (t.items as Obj[]).map((x) => renameKey(x, "item", "item", item)),
           }));
-          out.large_monsters = out.large_monsters.map(monsterRef);
-          out.small_monsters = out.small_monsters.map(monsterRef);
+          out.large_monsters = (out.large_monsters as Obj[]).map(monsterRef);
+          out.small_monsters = (out.small_monsters as Obj[]).map(monsterRef);
           if (out.arena_sets)
-            out.arena_sets = out.arena_sets.map((set: Obj) => ({
+            out.arena_sets = (out.arena_sets as Obj[]).map((set) => ({
               ...set,
-              equipment: set.equipment.map(({ slot, id, ...rest }: Obj) => ({
+              equipment: (set.equipment as Obj[]).map(({ slot, id, ...rest }) => ({
                 slot,
                 id,
-                name: en.find(slot, id) ?? null,
+                name: en.find(slot as StringKind, id as number) ?? null,
                 ...rest,
-                decorations: rest.decorations.map(item),
+                decorations: (rest.decorations as number[]).map(item),
               })),
-              items: set.items.map((x: Obj) => renameKey(x, "item", "item", item)),
+              items: (set.items as Obj[]).map((x) => renameKey(x, "item", "item", item)),
             }));
-          const text = (k: StringKind) => en.find(k, q.id) ?? null;
+          const qId = q.id as number;
+          const text = (k: StringKind) => en.find(k, qId) ?? null;
           return insertBefore(out, ["requires"], {
             title: text("quest"),
             goal: text("quest_goal"),
@@ -302,13 +326,13 @@ export function hydrate(kind: FileKind, raw: Doc, s: HydrateStrings): Doc {
     case "gathering":
       return {
         ...raw,
-        layouts: raw.layouts.map((l: Obj) => ({
-          ...renameKey(l, "map", "map", (id) => en.name("map", id)),
-          areas: l.areas.map((a: Obj) => ({
+        layouts: (raw.layouts as Obj[]).map((l) => ({
+          ...renameKey(l, "map", "map", (id: number) => en.name("map", id)),
+          areas: (l.areas as Obj[]).map((a) => ({
             ...a,
-            nodes: a.nodes.map((n: Obj) => ({
+            nodes: (a.nodes as Obj[]).map((n) => ({
               ...n,
-              items: n.items.map((x: Obj) => renameKey(x, "item", "item", item)),
+              items: (n.items as Obj[]).map((x) => renameKey(x, "item", "item", item)),
             })),
           })),
         })),
@@ -316,21 +340,21 @@ export function hydrate(kind: FileKind, raw: Doc, s: HydrateStrings): Doc {
     case "shops":
       return {
         ...raw,
-        shops: raw.shops.map((shop: Obj) => ({
+        shops: (raw.shops as Obj[]).map((shop) => ({
           ...shop,
-          items: shop.items.map((x: Obj) => renameKey(x, "item", "item", item)),
+          items: (shop.items as Obj[]).map((x) => renameKey(x, "item", "item", item)),
         })),
       };
     case "veggie-trades":
       return {
         ...raw,
-        elders: raw.elders.map((e: Obj) => ({
+        elders: (raw.elders as Obj[]).map((e) => ({
           ...e,
-          maps: e.maps.map((id: number) => en.name("map", id)),
-          trades: e.trades.map((t: Obj) => ({
-            give: item(t.give),
-            common: item(t.common),
-            rare: item(t.rare),
+          maps: (e.maps as number[]).map((id) => en.name("map", id)),
+          trades: (e.trades as Obj[]).map((t) => ({
+            give: item(t.give as number),
+            common: item(t.common as number),
+            rare: item(t.rare as number),
           })),
         })),
       };
@@ -338,52 +362,52 @@ export function hydrate(kind: FileKind, raw: Doc, s: HydrateStrings): Doc {
       const ref = (id: number) => ({ id, name: item(id) });
       return {
         ...raw,
-        books: raw.books.map(ref),
-        combinations: raw.combinations.map((c: Obj) => ({
+        books: (raw.books as number[]).map(ref),
+        combinations: (raw.combinations as Obj[]).map((c) => ({
           ...c,
-          result: ref(c.result),
-          ingredients: c.ingredients.map(ref),
+          result: ref(c.result as number),
+          ingredients: (c.ingredients as number[]).map(ref),
         })),
       };
     }
     case "farm":
       return {
         ...raw,
-        points: raw.points.map((p: Obj, i: number) => ({
+        points: (raw.points as Obj[]).map((p, i) => ({
           name: en.name("farm", i),
           ...p,
-          items: p.items.map((x: Obj) => renameKey(x, "item", "item", item)),
+          items: (p.items as Obj[]).map((x) => renameKey(x, "item", "item", item)),
         })),
       };
     case "awards":
       return {
         ...raw,
-        awards: raw.awards.map((a: Obj) => ({
+        awards: (raw.awards as Obj[]).map((a) => ({
           ...a,
-          name: en.name("award", a.id),
-          description: en.name("award_description", a.id),
+          name: en.name("award", a.id as number),
+          description: en.name("award_description", a.id as number),
         })),
       };
     case "kitchen": {
       // Each list's records are an `id` (and numbers); the name goes right after it.
-      const named = (kind: StringKind, field: string) => (x: Obj) => ({
+      const named = (k: StringKind, field: string) => (x: Obj) => ({
         id: x.id,
-        [field]: en.name(kind, x.id),
+        [field]: en.name(k, x.id as number),
         ...omit(x, ["id"]),
       });
       return {
         ...raw,
-        categories: raw.categories.map(named("kitchen_category", "name")),
-        ingredients: raw.ingredients.map(named("kitchen_ingredient", "name")),
-        tastes: raw.tastes.map(named("kitchen_taste", "text")),
-        skills: raw.skills.map((x: Obj) => {
-          const description = en.find("kitchen_skill_description", x.id);
+        categories: (raw.categories as Obj[]).map(named("kitchen_category", "name")),
+        ingredients: (raw.ingredients as Obj[]).map(named("kitchen_ingredient", "name")),
+        tastes: (raw.tastes as Obj[]).map(named("kitchen_taste", "text")),
+        skills: (raw.skills as Obj[]).map((x) => {
+          const description = en.find("kitchen_skill_description", x.id as number);
           return {
             ...named("kitchen_skill", "name")(x),
             ...(description === undefined ? {} : { description }),
           };
         }),
-        chef_names: raw.chef_names.map(named("kitchen_chef_name", "name")),
+        chef_names: (raw.chef_names as Obj[]).map(named("kitchen_chef_name", "name")),
       };
     }
     // Rows and numbers, and moves the site names itself: nothing to name.
@@ -402,9 +426,10 @@ export function equipmentRecordIds(
   armor: { slot: ArmorSlot; raw: Doc }[],
 ): Map<EquipmentTable, Set<number>> {
   const out = new Map<EquipmentTable, Set<number>>(EQUIPMENT_TABLES.map((t) => [t, new Set()]));
-  for (const { slot, raw } of armor) for (const a of raw.armor as Obj[]) out.get(slot)!.add(a.id);
+  for (const { slot, raw } of armor)
+    for (const a of raw.armor as Obj[]) out.get(slot)!.add(a.id as number);
   for (const { type, raw } of weapons)
-    for (const w of raw.weapons as Obj[]) out.get(weaponTable(type))!.add(w.id);
+    for (const w of raw.weapons as Obj[]) out.get(weaponTable(type))!.add(w.id as number);
   return out;
 }
 
@@ -433,17 +458,21 @@ export function equipmentIds(
   for (const { slot, raw } of armor) {
     const counts = new Map<string, number>();
     for (const a of raw.armor as Obj[]) {
-      const name = en.name(slot, a.id);
+      const name = en.name(slot, a.id as number);
       counts.set(name, (counts.get(name) ?? 0) + 1);
     }
     for (const a of raw.armor as Obj[]) {
-      const name = en.name(slot, a.id);
-      put(slot, a.id, (counts.get(name) ?? 0) > 1 ? { name, sex: a.sex } : { name });
+      const id = a.id as number;
+      const name = en.name(slot, id);
+      put(slot, id, (counts.get(name) ?? 0) > 1 ? { name, sex: a.sex } : { name });
     }
   }
   for (const { type, raw } of weapons) {
     const table = weaponTable(type);
-    for (const w of raw.weapons as Obj[]) put(table, w.id, { name: en.name(table, w.id), type });
+    for (const w of raw.weapons as Obj[]) {
+      const id = w.id as number;
+      put(table, id, { name: en.name(table, id), type });
+    }
   }
   return out;
 }
@@ -514,17 +543,18 @@ export function dehydrate(
   const itemId = (name: string) => r.ref("item", name).id;
   const mats = (list: Obj[] | null | undefined) =>
     mapList(list, (m) => renameKey(m, "name", "item", itemId));
-  const monsterRef = (o: Obj) => withRef(o, "monster", r.ref("monster", o.monster));
+  const monsterRef = (o: Obj) => withRef(o, "monster", r.ref("monster", o.monster as string));
 
   switch (kind.kind) {
     case "items":
       return {
         raw: {
           ...named,
-          items: named.items.map((i: Obj) => {
-            setString(en, "item", i.id, i.name);
-            setString(strings.ja, "item", i.id, i.name_jp);
-            setAliases(en, "item", i.id, i.aliases);
+          items: (named.items as Obj[]).map((i) => {
+            const id = i.id as number;
+            setString(en, "item", id, i.name as string | null | undefined);
+            setString(strings.ja, "item", id, i.name_jp as string | null | undefined);
+            setAliases(en, "item", id, i.aliases as string[] | undefined);
             return omit(i, ["name", "name_jp", "aliases"]);
           }),
         },
@@ -534,27 +564,28 @@ export function dehydrate(
       return {
         raw: {
           ...named,
-          decorations: named.decorations.map((d: Obj) => {
+          decorations: (named.decorations as Obj[]).map((d) => {
+            const dName = d.name as string;
             const id = r.own(kind, d);
             // A decoration is an item; its name is only listed when it differs.
             let sameAsItem = false;
             try {
-              const ref = r.ref("item", d.name);
+              const ref = r.ref("item", dName);
               sameAsItem = ref.id === id && ref.alias === undefined;
             } catch {
               // Not an item's name: listed below.
             }
-            if (!sameAsItem) setString(en, "decoration", id, d.name);
+            if (!sameAsItem) setString(en, "decoration", id, dName);
             let out = renameKey(d, "name", "id", () => id);
             out = renameKey(out, "skills", "skills", (list: string[]) =>
               list.map((text) => {
                 const m = DECORATION_SKILL.exec(text);
-                if (!m) throw new Error(`decorations: can't read skill "${text}" on ${d.name}`);
+                if (!m) throw new Error(`decorations: can't read skill "${text}" on ${dName}`);
                 const ref = r.ref("skill", m[1]!);
                 const points = Number(m[2]);
                 if (formatDecorationSkill(m[1]!, points) !== text)
                   throw new Error(
-                    `decorations: skill "${text}" on ${d.name} isn't written "Tree +n"`,
+                    `decorations: skill "${text}" on ${dName} isn't written "Tree +n"`,
                   );
                 return {
                   skill: ref.id,
@@ -563,9 +594,11 @@ export function dehydrate(
                 };
               }),
             );
-            out.create_mats = mats(out.create_mats);
+            out.create_mats = mats(out.create_mats as Obj[] | null | undefined);
             if ("alternative_create_mats" in out)
-              out.alternative_create_mats = mats(out.alternative_create_mats);
+              out.alternative_create_mats = mats(
+                out.alternative_create_mats as Obj[] | null | undefined,
+              );
             return out;
           }),
         },
@@ -575,13 +608,18 @@ export function dehydrate(
       return {
         raw: {
           ...named,
-          skills: named.skills.map((t: Obj) => {
+          skills: (named.skills as Obj[]).map((t) => {
             const id = r.own(kind, t);
-            setString(en, "skill", id, t.tree);
-            setAliases(en, "skill", id, t.aliases);
+            setString(en, "skill", id, t.tree as string | null | undefined);
+            setAliases(en, "skill", id, t.aliases as string[] | undefined);
             const rest = omit(t, ["tree", "aliases"]);
-            rest.skills = t.skills.map((a: Obj) => {
-              setString(en, "skill_activation", `${id}:${a.points}`, a.name);
+            rest.skills = (t.skills as Obj[]).map((a) => {
+              setString(
+                en,
+                "skill_activation",
+                `${id}:${a.points as number}`,
+                a.name as string | null | undefined,
+              );
               return omit(a, ["name"]);
             });
             return { id, ...rest };
@@ -594,20 +632,21 @@ export function dehydrate(
       return {
         raw: {
           ...named,
-          weapons: named.weapons.map((w: Obj) => {
+          weapons: (named.weapons as Obj[]).map((w) => {
             const id = r.own(kind, w);
-            setString(en, kind.table, id, w.name);
+            setString(en, kind.table, id, w.name as string | null | undefined);
             const out = renameKey(w, "name", "id", () => id);
             if ("improve_from" in out)
               out.improve_from =
                 out.improve_from === null
                   ? null
                   : Array.isArray(out.improve_from)
-                    ? out.improve_from.map(weapon)
-                    : weapon(out.improve_from);
-            if ("improve_to" in out) out.improve_to = mapList(out.improve_to, weapon);
+                    ? (out.improve_from as string[]).map(weapon)
+                    : weapon(out.improve_from as string);
+            if ("improve_to" in out)
+              out.improve_to = mapList(out.improve_to as string[] | null | undefined, weapon);
             for (const k of ["create_mats", "improve_mats", "alternative_create_mats"])
-              if (k in out) out[k] = mats(out[k]);
+              if (k in out) out[k] = mats(out[k] as Obj[] | null | undefined);
             return out;
           }),
         },
@@ -618,20 +657,20 @@ export function dehydrate(
       return {
         raw: {
           ...named,
-          armor: named.armor.map((a: Obj) => {
+          armor: (named.armor as Obj[]).map((a) => {
             const id = r.own(kind, a);
-            setString(en, kind.slot, id, a.name);
+            setString(en, kind.slot, id, a.name as string | null | undefined);
             const out = renameKey(a, "name", "id", () => id);
             if ("skills" in out)
-              out.skills = mapList(out.skills, (s: Obj) =>
+              out.skills = mapList(out.skills as Obj[] | null | undefined, (s) =>
                 withRef(
                   renameKey(s, "name", "skill", (n) => n),
                   "skill",
-                  r.ref("skill", s.name),
+                  r.ref("skill", s.name as string),
                 ),
               );
             for (const k of ["create_mats", "alternative_create_mats"])
-              if (k in out) out[k] = mats(out[k]);
+              if (k in out) out[k] = mats(out[k] as Obj[] | null | undefined);
             return out;
           }),
         },
@@ -641,10 +680,10 @@ export function dehydrate(
       return {
         raw: {
           ...named,
-          monsters: named.monsters.map((m: Obj) => {
+          monsters: (named.monsters as Obj[]).map((m) => {
             const id = r.own(kind, m);
-            setString(en, "monster", id, m.name);
-            setString(en, "monster_description", id, m.description);
+            setString(en, "monster", id, m.name as string | null | undefined);
+            setString(en, "monster_description", id, m.description as string | null | undefined);
             const out = omit(
               renameKey(m, "name", "id", () => id),
               ["description"],
@@ -657,8 +696,9 @@ export function dehydrate(
                     Object.entries(groups as Obj).map(([group, list]) => [
                       group,
                       (list as Obj[]).map((d) => {
+                        const dName = d.name as string;
                         const rest = omit(d, ["name"]);
-                        const amount = DROP_AMOUNT.exec(d.name);
+                        const amount = DROP_AMOUNT.exec(dName);
                         if (amount) {
                           let found: Ref | null = null;
                           try {
@@ -668,7 +708,7 @@ export function dehydrate(
                           }
                           if (found) return { item: found.id, amount: Number(amount[2]), ...rest };
                         }
-                        return { item: itemId(d.name), ...rest };
+                        return { item: itemId(dName), ...rest };
                       }),
                     ]),
                   ),
@@ -683,31 +723,38 @@ export function dehydrate(
       return {
         raw: {
           ...named,
-          quests: named.quests.map((q: Obj) => {
-            setString(en, "quest", q.id, q.title);
-            setString(en, "quest_goal", q.id, q.goal);
-            setString(en, "quest_details", q.id, q.details);
-            setString(en, "quest_fail", q.id, q.fail);
-            setString(en, "quest_client", q.id, q.client);
+          quests: (named.quests as Obj[]).map((q) => {
+            const qId = q.id as number;
+            setString(en, "quest", qId, q.title as string | null | undefined);
+            setString(en, "quest_goal", qId, q.goal as string | null | undefined);
+            setString(en, "quest_details", qId, q.details as string | null | undefined);
+            setString(en, "quest_fail", qId, q.fail as string | null | undefined);
+            setString(en, "quest_client", qId, q.client as string | null | undefined);
             const out = omit(q, ["title", "goal", "details", "fail", "client"]);
-            out.map = q.map === null ? null : r.ref("map", q.map).id;
-            out.target = q.target === null ? null : monsterRef(q.target);
-            out.supplies = q.supplies.map((x: Obj) => renameKey(x, "item", "item", itemId));
-            out.reward_tables = q.reward_tables.map((t: Obj) => ({
+            out.map = q.map === null ? null : r.ref("map", q.map as string).id;
+            out.target = q.target === null ? null : monsterRef(q.target as Obj);
+            out.supplies = (q.supplies as Obj[]).map((x) => renameKey(x, "item", "item", itemId));
+            out.reward_tables = (q.reward_tables as Obj[]).map((t) => ({
               ...t,
-              items: t.items.map((x: Obj) => renameKey(x, "item", "item", itemId)),
+              items: (t.items as Obj[]).map((x) => renameKey(x, "item", "item", itemId)),
             }));
-            out.large_monsters = q.large_monsters.map(monsterRef);
-            out.small_monsters = q.small_monsters.map(monsterRef);
+            out.large_monsters = (q.large_monsters as Obj[]).map(monsterRef);
+            out.small_monsters = (q.small_monsters as Obj[]).map(monsterRef);
             if (q.arena_sets)
-              out.arena_sets = q.arena_sets.map((set: Obj) => ({
+              out.arena_sets = (q.arena_sets as Obj[]).map((set) => ({
                 ...set,
-                equipment: set.equipment.map((e: Obj) => {
+                equipment: (set.equipment as Obj[]).map((e) => {
+                  const slot = e.slot as EquipmentTable;
+                  const id = e.id as number;
                   // Gear with a record is named by it; training-only gear by the quest.
-                  if (!r.recorded(e.slot, e.id)) setString(en, e.slot, e.id, e.name);
-                  return { ...omit(e, ["name"]), decorations: e.decorations.map(itemId) };
+                  if (!r.recorded(slot, id))
+                    setString(en, slot, id, e.name as string | null | undefined);
+                  return {
+                    ...omit(e, ["name"]),
+                    decorations: (e.decorations as string[]).map(itemId),
+                  };
                 }),
-                items: set.items.map((x: Obj) => renameKey(x, "item", "item", itemId)),
+                items: (set.items as Obj[]).map((x) => renameKey(x, "item", "item", itemId)),
               }));
             return out;
           }),
@@ -718,13 +765,13 @@ export function dehydrate(
       return {
         raw: {
           ...named,
-          layouts: named.layouts.map((l: Obj) => ({
-            ...renameKey(l, "map", "map", (name) => r.ref("map", name).id),
-            areas: l.areas.map((a: Obj) => ({
+          layouts: (named.layouts as Obj[]).map((l) => ({
+            ...renameKey(l, "map", "map", (name: string) => r.ref("map", name).id),
+            areas: (l.areas as Obj[]).map((a) => ({
               ...a,
-              nodes: a.nodes.map((n: Obj) => ({
+              nodes: (a.nodes as Obj[]).map((n) => ({
                 ...n,
-                items: n.items.map((x: Obj) => renameKey(x, "item", "item", itemId)),
+                items: (n.items as Obj[]).map((x) => renameKey(x, "item", "item", itemId)),
               })),
             })),
           })),
@@ -735,9 +782,9 @@ export function dehydrate(
       return {
         raw: {
           ...named,
-          shops: named.shops.map((shop: Obj) => ({
+          shops: (named.shops as Obj[]).map((shop) => ({
             ...shop,
-            items: shop.items.map((x: Obj) => renameKey(x, "item", "item", itemId)),
+            items: (shop.items as Obj[]).map((x) => renameKey(x, "item", "item", itemId)),
           })),
         },
         strings,
@@ -746,13 +793,13 @@ export function dehydrate(
       return {
         raw: {
           ...named,
-          elders: named.elders.map((e: Obj) => ({
+          elders: (named.elders as Obj[]).map((e) => ({
             ...e,
-            maps: e.maps.map((name: string) => r.ref("map", name).id),
-            trades: e.trades.map((t: Obj) => ({
-              give: itemId(t.give),
-              common: itemId(t.common),
-              rare: itemId(t.rare),
+            maps: (e.maps as string[]).map((name) => r.ref("map", name).id),
+            trades: (e.trades as Obj[]).map((t) => ({
+              give: itemId(t.give as string),
+              common: itemId(t.common as string),
+              rare: itemId(t.rare as string),
             })),
           })),
         },
@@ -761,18 +808,18 @@ export function dehydrate(
     case "combinations": {
       // Combinations already carry item IDs; the names beside them are dropped.
       const ref = (x: Obj) => {
-        if (itemId(x.name) !== x.id)
-          throw new Error(`combinations: item ${x.id} isn't named "${x.name}"`);
+        if (itemId(x.name as string) !== x.id)
+          throw new Error(`combinations: item ${x.id as number} isn't named "${x.name as string}"`);
         return x.id;
       };
       return {
         raw: {
           ...named,
-          books: named.books.map(ref),
-          combinations: named.combinations.map((c: Obj) => ({
+          books: (named.books as Obj[]).map(ref),
+          combinations: (named.combinations as Obj[]).map((c) => ({
             ...c,
-            result: ref(c.result),
-            ingredients: c.ingredients.map(ref),
+            result: ref(c.result as Obj),
+            ingredients: (c.ingredients as Obj[]).map(ref),
           })),
         },
         strings,
@@ -782,10 +829,10 @@ export function dehydrate(
       return {
         raw: {
           ...named,
-          points: named.points.map((p: Obj, i: number) => {
-            setString(en, "farm", i, p.name);
+          points: (named.points as Obj[]).map((p, i) => {
+            setString(en, "farm", i, p.name as string | null | undefined);
             const out = omit(p, ["name"]);
-            out.items = p.items.map((x: Obj) => renameKey(x, "item", "item", itemId));
+            out.items = (p.items as Obj[]).map((x) => renameKey(x, "item", "item", itemId));
             return out;
           }),
         },
@@ -795,32 +842,42 @@ export function dehydrate(
       return {
         raw: {
           ...named,
-          awards: named.awards.map((a: Obj) => {
-            setString(en, "award", a.id, a.name);
-            setString(en, "award_description", a.id, a.description);
+          awards: (named.awards as Obj[]).map((a) => {
+            setString(en, "award", a.id as number, a.name as string | null | undefined);
+            setString(
+              en,
+              "award_description",
+              a.id as number,
+              a.description as string | null | undefined,
+            );
             return omit(a, ["name", "description"]);
           }),
         },
         strings,
       };
     case "kitchen": {
-      const unnamed = (list: Obj[], kind: StringKind, field: string) =>
+      const unnamed = (list: Obj[], k: StringKind, field: string) =>
         list.map((x) => {
-          setString(en, kind, x.id, x[field]);
+          setString(en, k, x.id as number, x[field] as string | null | undefined);
           return omit(x, [field]);
         });
       return {
         raw: {
           ...named,
-          categories: unnamed(named.categories, "kitchen_category", "name"),
-          ingredients: unnamed(named.ingredients, "kitchen_ingredient", "name"),
-          tastes: unnamed(named.tastes, "kitchen_taste", "text"),
-          skills: unnamed(named.skills, "kitchen_skill", "name").map((x: Obj) => {
+          categories: unnamed(named.categories as Obj[], "kitchen_category", "name"),
+          ingredients: unnamed(named.ingredients as Obj[], "kitchen_ingredient", "name"),
+          tastes: unnamed(named.tastes as Obj[], "kitchen_taste", "text"),
+          skills: unnamed(named.skills as Obj[], "kitchen_skill", "name").map((x) => {
             if (x.description !== undefined)
-              setString(en, "kitchen_skill_description", x.id, x.description);
+              setString(
+                en,
+                "kitchen_skill_description",
+                x.id as number,
+                x.description as string | null | undefined,
+              );
             return omit(x, ["description"]);
           }),
-          chef_names: unnamed(named.chef_names, "kitchen_chef_name", "name"),
+          chef_names: unnamed(named.chef_names as Obj[], "kitchen_chef_name", "name"),
         },
         strings,
       };
@@ -889,50 +946,58 @@ export function stringResolver(
     },
     own(kind, record) {
       switch (kind.kind) {
-        case "weapons":
-          return one(kind.table, record.name, index(kind.table).get(record.name)).id;
+        case "weapons": {
+          const name = record.name as string;
+          return one(kind.table, name, index(kind.table).get(name)).id;
+        }
         case "armor": {
-          const refs = index(kind.slot).get(record.name) ?? [];
-          if (refs.length <= 1) return one(kind.slot, record.name, refs).id;
+          const name = record.name as string;
+          const refs = index(kind.slot).get(name) ?? [];
+          if (refs.length <= 1) return one(kind.slot, name, refs).id;
           const sexOf = new Map<number, string>(
-            ((current?.armor ?? []) as Obj[]).map((a) => [a.id, a.sex]),
+            ((current?.armor ?? []) as Obj[]).map((a) => [a.id as number, a.sex as string]),
           );
           return one(
             kind.slot,
-            record.name,
+            name,
             refs.filter((ref) => sexOf.get(ref.id) === record.sex),
           ).id;
         }
-        case "monsters":
+        case "monsters": {
+          const name = record.name as string;
           return one(
             "monster",
-            record.name,
+            name,
             index("monster")
-              .get(record.name)
+              .get(name)
               ?.filter((r) => r.alias === undefined),
           ).id;
-        case "skills":
+        }
+        case "skills": {
+          const tree = record.tree as string;
           return one(
             "skill",
-            record.tree,
+            tree,
             index("skill")
-              .get(record.tree)
+              .get(tree)
               ?.filter((r) => r.alias === undefined),
           ).id;
+        }
         case "decorations": {
-          const own = index("decoration").get(record.name) ?? index("item").get(record.name);
+          const name = record.name as string;
+          const own = index("decoration").get(name) ?? index("item").get(name);
           if (own)
             return one(
               "item",
-              record.name,
+              name,
               own.filter((r) => r.alias === undefined),
             ).id;
           const loose = [...index("item")]
-            .filter(([n]) => looseName(n) === looseName(record.name))
+            .filter(([n]) => looseName(n) === looseName(name))
             .flatMap(([, r]) => r);
           return one(
             "item",
-            record.name,
+            name,
             loose.filter((r) => r.alias === undefined),
           ).id;
         }
@@ -945,11 +1010,11 @@ export function stringResolver(
 
 /** Merges `add` into `into` (in place): `add`'s entries win. */
 export function mergeStrings(into: StringsDoc, add: StringsDoc): void {
-  for (const [kind, table] of Object.entries(add) as [string, Record<string, Doc>][]) {
+  for (const [kind, table] of Object.entries(add) as [string, Record<string, unknown>][]) {
     if (kind === "$comment") continue;
     if (kind === "aliases") {
-      for (const [ak, at] of Object.entries(table as Obj))
-        Object.assign((((into.aliases ??= {}) as Obj)[ak] ??= {}), at);
+      for (const [ak, at] of Object.entries(table as Record<string, Record<string, string[]>>))
+        Object.assign(((into.aliases ??= {})[ak as AliasKind] ??= {}), at);
       continue;
     }
     Object.assign(((into as Obj)[kind] ??= {}) as Obj, table);

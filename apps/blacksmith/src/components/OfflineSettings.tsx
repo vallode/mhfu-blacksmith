@@ -75,13 +75,13 @@ export default function OfflineSettings() {
           type="button"
           className={ui.button}
           disabled={busy}
-          onClick={() => offline.download()}
+          onClick={() => void offline.download()}
         >
           {primaryLabel(text, offline.status, offline.cached, offline.progress)}
         </button>
 
         {offline.cached > 0 && !busy && (
-          <button type="button" className={ui.buttonSecondary} onClick={() => offline.clear()}>
+          <button type="button" className={ui.buttonSecondary} onClick={() => void offline.clear()}>
             {text.clear}
           </button>
         )}
