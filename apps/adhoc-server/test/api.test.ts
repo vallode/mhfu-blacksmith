@@ -105,7 +105,7 @@ test("handleApi: a missing or invalid discordId is a 400", () => {
   }
 });
 
-test("handleApi /link: needs a name and a token, otherwise 200 with six buttons", () => {
+test("handleApi /link: needs a name and a token, otherwise 200 with eight buttons", () => {
   const { linker } = makeLinker(1000);
   const id = "42";
   for (const input of [
@@ -126,7 +126,7 @@ test("handleApi /link: needs a name and a token, otherwise 200 with six buttons"
   );
   assert.equal(reply.status, 200);
   const { buttons, expiresAt } = reply.json as { buttons: number[]; expiresAt: number };
-  assert.equal(buttons.length, 6);
+  assert.equal(buttons.length, 8);
   assert.ok(buttons.every((b) => b >= 0 && b < 8));
   assert.equal(expiresAt, 1000 + SEQUENCE_MS);
 });

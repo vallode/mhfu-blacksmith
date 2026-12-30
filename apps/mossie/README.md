@@ -164,7 +164,7 @@ way and what it costs.
 `/link`, the status message's **Link my hunter** button and `/unlink` link a
 Whetstone player's hunter to their Discord account (`src/link.ts`; the plan
 is the repository's `docs/account-linking.md`). `/link` asks the ad hoc
-server's API (`ADHOC_API_URL`) for six d-pad directions and shows them only
+server's API (`ADHOC_API_URL`) for eight d-pad directions and shows them only
 to the caller, as arrows; the player presses them in the game's
 **Link to Discord** row, and the server edits the reply to say it's linked.
 `/unlink` lists the caller's hunters in a menu. Calls are signed with a
