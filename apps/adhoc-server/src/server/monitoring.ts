@@ -3,9 +3,11 @@
  * which the alerts and the other servers take too, and the state it's in now.
  */
 import { monitorEventLoopDelay } from "node:perf_hooks";
+import { READS, STATE_VERSION } from "../handover.js";
 import { type HistoryFile, openHistory } from "../history.js";
 import { MinuteDelay } from "../lag.js";
 import { Monitor, type Reading } from "../monitor.js";
+import { WIRE_VERSION } from "../peer-wire.js";
 import { HOME, type PeerStats } from "../peers.js";
 import { PlayerReport, SeenReport } from "../servers.js";
 import { type DayOf, type UniqueView, uniqueView } from "../unique.js";
@@ -88,10 +90,19 @@ export class Monitoring {
     this.lag.disable();
   }
 
-  /** What /stats serves. */
+  /**
+   * What /stats serves. deploy/release.sh judges a new release by it: by when this process
+   * started, what of the totals was the last one's (null: it took over from none), and whether
+   * it could take over from that one and link with the others.
+   */
   statsJson() {
     return {
       release: this.context.options.release,
+      startedAt: this.startedAt,
+      inherited: this.context.hub.inherited ?? null,
+      stateVersion: STATE_VERSION,
+      stateReads: READS,
+      wireVersion: WIRE_VERSION,
       ...this.hubStats(),
       peers: this.context.peers?.stats(),
       cpu: process.cpuUsage(),

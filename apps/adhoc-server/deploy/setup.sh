@@ -12,7 +12,7 @@
 #
 # It installs Node 26 (the active LTS) from NodeSource's apt repository, so
 # it updates with the system's other packages (Debian and Ubuntu ship older
-# ones), and curl; makes two users
+# ones), and curl, and has automatic updates take Node too; makes two users
 # (adhoc runs the server and owns nothing; deploy receives releases and can
 # only run receive.sh, and reload or restart the service through sudo), installs the
 # systemd unit, lets deploy log in if sshd has an AllowUsers list, and opens
@@ -70,6 +70,11 @@ if [ "$major" != "$NODE_MAJOR" ]; then
   echo "Node $major got installed, not $NODE_MAJOR" >&2
   exit 1
 fi
+
+# Automatic updates take NodeSource's packages too: by themselves they're the distribution's only. A
+# new Node is used from the next deploy on.
+apt-get install -y -q unattended-upgrades
+echo 'Unattended-Upgrade::Origins-Pattern:: "site=deb.nodesource.com";' > /etc/apt/apt.conf.d/52adhoc-server
 
 id adhoc > /dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin adhoc
 id deploy > /dev/null 2>&1 || useradd --system --create-home --home-dir /home/deploy --shell /bin/sh deploy

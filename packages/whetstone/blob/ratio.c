@@ -1058,6 +1058,7 @@ static void set_width(u32 choice) {
 #define WINDOW_W 256
 #define WINDOW_LINES 3
 #define WINDOW_ROW 16
+#define WINDOW_BELOW 24 /* clear of a phone's navigation bar, as the START menu is (menu.c) */
 #define LINE_W 2 /* the bounds' lines, in the frame's pixels */
 static char width_text[160];
 
@@ -1103,7 +1104,7 @@ static void draw_width(u8 *hud, u8 *printer) {
   /* Field by field: an initializer with these sums would be a memcpy, which the blob hasn't. */
   static rf_rect box;
   box.w = WINDOW_W, box.h = 18 + WINDOW_LINES * WINDOW_ROW;
-  box.x = (WIDTH - WINDOW_W) / 2, box.y = (u16)(HEIGHT - 8 - box.h);
+  box.x = (WIDTH - WINDOW_W) / 2, box.y = (u16)(HEIGHT - WINDOW_BELOW - box.h);
   box.glyph_w = box.glyph_h = 14;
   box.colour = box.style = 0;
   box.text_x = (s16)(box.x + 8), box.text_y = (s16)(box.y + 9);

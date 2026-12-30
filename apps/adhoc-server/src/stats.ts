@@ -72,7 +72,7 @@ export interface Presence {
   /** The group's name, e.g. POKKE or MHP2Q003. */
   group?: string;
   /**
-   * The group's key, its game and name (hub.ts's), which tells two games'
+   * The group's key, its game and name (hub/groups.ts's), which tells two games'
    * same-named groups apart; the name stands in for it when missing.
    */
   groupKey?: string;

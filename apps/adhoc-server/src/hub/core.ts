@@ -31,6 +31,8 @@ export class HubCore {
   readonly setTimer: (fn: () => void, ms: number) => unknown;
   readonly clearTimer: (handle: unknown) => void;
 
+  /** The totals this hub was handed, if it took over from another process's. */
+  inherited?: Readonly<HubCore["totals"]>;
   readonly totals = {
     msgsIn: 0,
     bytesIn: 0,
@@ -182,6 +184,7 @@ export class HubCore {
     if (this.seats.listeners.get(key) === conn) this.seats.listeners.delete(key);
     if (this.ptp.connects.get(this.ptp.connectKey(conn)) === conn)
       this.ptp.connects.delete(this.ptp.connectKey(conn));
+    if (placed && conn.server === undefined) this.seats.leftAt(conn);
     if (placed) this.seats.reseat(conn);
     // A stock postoffice closes a PTP connection's other end with it.
     const peer = conn.peer;

@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
+import { LIST_DRAW_CODE } from "../src/patches/bestiary.js";
 import type { HookSites, MenuSites } from "../src/patches/game-hooks.js";
 import { BOX_SIGNATURE } from "../src/patches/menu.js";
 import { menuPages, prepareMenuPages } from "../src/patches/menu-pages.js";
@@ -26,13 +27,27 @@ const NAV = VADDR + 0x100;
 const BOX = VADDR + 0x400;
 const HELP = VADDR + 0x800;
 const HELP_RECT = VADDR + 0x7000;
+/** Reference's draw, and the lists' templates: the quest's, the village's and its own. */
+const REFERENCE = VADDR + 0x5000;
+const TEMPLATES = [VADDR + 0x7100, VADDR + 0x7114, VADDR + 0x7128] as const;
+/** The village's windows beside their row: two from templates, two placed in code. */
+const BESIDE = [VADDR + 0x5400, VADDR + 0x5500, VADDR + 0x5600, VADDR + 0x5700] as const;
+const BESIDE_TEMPLATES = [VADDR + 0x7200, VADDR + 0x7214] as const;
 /** Each menu's input and list, by the game's rows a page. */
 const MENUS = [
   { size: 6, input: VADDR + 0x1000, list: VADDR + 0x2000, row: 18 },
   { size: 7, input: VADDR + 0x3000, list: VADDR + 0x4000, row: 17 },
 ] as const;
 /** In the menus' code, from its start. */
-const AT = { nav: 0x38, run: 0x100, box: 0xf8, label: 0x280, loop: 0x2ac, end: 0x2d8 };
+const AT = {
+  nav: 0x38,
+  run: 0x100,
+  template: 0x94,
+  box: 0xf8,
+  label: 0x280,
+  loop: 0x2ac,
+  end: 0x2d8,
+};
 /** The quest's hint, the function after its list. */
 const HINT = MENUS[0].list + AT.end + 8;
 const HINT_AT = { text: 0x78, box: 0xf0, second: 0xe0, end: 0x110 };
@@ -53,15 +68,38 @@ function eboot(change: (put: (vaddr: number, word: number) => void) => void = ()
   HELP_DRAW_SIGNATURE.forEach((w, k) => put(HELP + k * 4, w));
   put(HELP + 0x25c, 0x3c100000 | hi16(HELP_RECT));
   put(HELP + 0x260, 0x26100000 | lo(HELP_RECT));
-  for (const { size, input, list, row } of MENUS) {
+  LIST_DRAW_CODE.forEach((w, k) => put(REFERENCE + k * 4, w));
+  put(REFERENCE + 0x34, 0x3c050000 | hi16(TEMPLATES[2]));
+  put(REFERENCE + 0x3c, 0x24a50000 | lo(TEMPLATES[2]));
+  put(TEMPLATES[0], 0x00280158); // 344, 40
+  put(TEMPLATES[1], 0x00280158);
+  put(TEMPLATES[2], 0x005c00d8); // 216, 92
+  for (const [menu, { size, input, list, row }] of MENUS.entries()) {
     put(input, FRAME);
     put(input + AT.nav, jalTo(NAV));
     put(input + AT.nav + 4, 0x24070000 | (size * 2));
     put(list, FRAME);
+    put(list + AT.template, 0x3c050000 | hi16(TEMPLATES[menu]!));
+    put(list + AT.template + 4, 0x27a40048);
+    put(list + AT.template + 8, 0x24a50000 | lo(TEMPLATES[menu]!));
     put(list + AT.box, jalTo(BOX));
     put(list + AT.label, jalTo(LABEL));
     put(list + AT.loop, 0x28030000 | (row << 21) | size); // slti $v1, row, size
     put(list + AT.end, JR_RA);
+  }
+  for (const [k, draw] of BESIDE.entries()) {
+    put(draw, FRAME);
+    put(draw + 8, jalTo(MENUS[1].list));
+    const template = BESIDE_TEMPLATES[k];
+    if (template) {
+      put(draw + 0x10, 0x3c050000 | hi16(template));
+      put(draw + 0x18, 0x24a50000 | lo(template));
+      put(template, k ? 0x007800f0 : 0x006800f0); // 240, 120 and 104
+    } else {
+      put(draw + 0x18, 0x240500f0);
+      put(draw + 0x1c, 0x24060028);
+    }
+    put(draw + 0x40, JR_RA);
   }
   put(HINT, FRAME);
   put(HINT + HINT_AT.text, 0x240600b1);
@@ -79,7 +117,7 @@ function eboot(change: (put: (vaddr: number, word: number) => void) => void = ()
   return { buf, sites, menus };
 }
 
-test("the lists' rows are made 10 and 12, and the quest's hint goes under its longer list", () => {
+test("the lists' rows are made 10 and 12, and the quest's hint goes under its longer list, all a row up", () => {
   const { buf, sites, menus } = eboot();
   const before = Buffer.from(buf);
   const context = { game: { eboot: before }, sites, menus } as unknown as Parameters<
@@ -96,10 +134,17 @@ test("the lists' rows are made 10 and 12, and the quest's hint goes under its lo
   const hex = (address: number) => address.toString(16);
   assert.deepEqual(changed, {
     [hex(MENUS[0].list + AT.loop)]: "2a43000a",
-    [hex(HINT + HINT_AT.text)]: "240600f1",
-    [hex(HINT + HINT_AT.second)]: "240600f1",
-    [hex(HINT + HINT_AT.box)]: "240600e8",
+    [hex(HINT + HINT_AT.text)]: "240600e1",
+    [hex(HINT + HINT_AT.second)]: "240600e1",
+    [hex(HINT + HINT_AT.box)]: "240600d8",
     [hex(MENUS[1].list + AT.loop)]: "2a23000c",
+    [hex(TEMPLATES[0])]: "180158",
+    [hex(TEMPLATES[1])]: "180158",
+    [hex(TEMPLATES[2])]: "4c00d8",
+    [hex(BESIDE_TEMPLATES[0])]: "5800f0",
+    [hex(BESIDE_TEMPLATES[1])]: "6800f0",
+    [hex(BESIDE[2] + 0x1c)]: "24060018",
+    [hex(BESIDE[3] + 0x1c)]: "24060018",
   });
 });
 
@@ -126,6 +171,12 @@ for (const [name, vaddr] of [
   ["a list's row loop", MENUS[1].list + AT.loop],
   ["the hint's second text", HINT + HINT_AT.second],
   ["the hint's box", HINT + HINT_AT.box],
+  ["a list's template", MENUS[0].list + AT.template],
+  ["a list's place", TEMPLATES[1]],
+  ["Reference's draw", REFERENCE],
+  ["Reference's place", TEMPLATES[2]],
+  ["Guild Card's place", BESIDE_TEMPLATES[0]],
+  ["Player Info's place", BESIDE[2] + 0x1c],
   ["the help bar's rect", HELP + 0x25c],
   ["box() itself", BOX],
   ["the page change's sound", NAV + 0xdc],

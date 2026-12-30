@@ -1,5 +1,21 @@
 import { Conn } from "./conn.js";
 import type { HubCore } from "./core.js";
+import { remember } from "./maps.js";
+
+/**
+ * How long a port is its player's to come back to after their socket goes (Seats.leftAt): a dropped
+ * PPSSPP is back in seconds. Another address may use it meanwhile, as the player may be back from
+ * elsewhere, but gives it up to the one that had it.
+ */
+export const RETURN_MS = 60_000;
+
+/** Who had a port when its last socket went. */
+interface Left {
+  addrKey: string;
+  /** Since when they had it. */
+  since: number;
+  at: number;
+}
 
 /**
  * Which relay socket has each port of a MAC: who keeps it when two want it, on this server or
@@ -11,6 +27,8 @@ export class Seats {
   listeners = new Map<string, Conn>();
   /** PDP sockets kept off their port by another address's (keeps), by MAC. */
   rivals = new Map<string, Set<Conn>>();
+  /** Who left each port last, by MAC and port, for RETURN_MS. */
+  private readonly left = new Map<string, Left>();
 
   constructor(private readonly hub: HubCore) {}
 
@@ -19,6 +37,47 @@ export class Seats {
     let ports = this.pdps.get(macNum);
     if (!ports) this.pdps.set(macNum, (ports = new Map()));
     return ports;
+  }
+
+  /**
+   * A socket that had its port is gone. A fresh note of another address's stays: whoever had the port only
+   * since that player left isn't who it's kept for.
+   */
+  leftAt({ mac, port, addrKey, since, stamp }: Conn): void {
+    if (addrKey === undefined) return;
+    const key = `${mac}:${port}`;
+    const at = this.hub.now();
+    const before = this.left.get(key);
+    const fresh = before !== undefined && at - before.at < RETURN_MS;
+    if (fresh && before.addrKey !== addrKey) return;
+    const from = since || stamp;
+    remember(
+      this.left,
+      key,
+      { addrKey, since: fresh ? Math.min(before.since, from) : from, at },
+      (l) => at - l.at >= RETURN_MS,
+    );
+  }
+
+  /**
+   * Since when a socket's address had its port before, if its player is back within RETURN_MS: logged in
+   * there too, as one of a carrier's other addresses has no claim against the login's own.
+   */
+  returning(conn: Conn): number | undefined {
+    const left = this.left.get(`${conn.mac}:${conn.port}`);
+    if (!left || left.addrKey !== conn.addrKey || this.hub.now() - left.at >= RETURN_MS)
+      return undefined;
+    return this.hub.sessions.loginsAt(conn).length ? left.since : undefined;
+  }
+
+  /** Since when a socket taking its port has had it: as long as the one of its address it replaces, or as before it left. */
+  sinceOf(conn: Conn, old: Conn | undefined): number {
+    const same = old && old !== conn && old.addrKey !== undefined && old.addrKey === conn.addrKey;
+    return Math.min(
+      conn.stamp,
+      same ? old.since || old.stamp : Infinity,
+      this.returning(conn) ?? Infinity,
+    );
   }
 
   replace(map: Map<string, Conn>, key: string, conn: Conn): void {
@@ -39,10 +98,7 @@ export class Seats {
   seat(conn: Conn): void {
     const ports = this.portsOf(conn.macNum);
     const old = ports.get(conn.port);
-    conn.since =
-      old && old !== conn && old.addrKey !== undefined && old.addrKey === conn.addrKey
-        ? Math.min(old.since || old.stamp, conn.stamp)
-        : conn.stamp;
+    conn.since = this.sinceOf(conn, old);
     ports.set(conn.port, conn);
     conn.mode = "pdp";
     // Before the old one's end, so nobody finds the player with no socket between the two.
@@ -99,7 +155,9 @@ export class Seats {
    * But a player who has proven a linked hunter (claims) takes the place of one who hasn't: whoever
    * came first on a MAC could else keep its owner out. A link is to a Discord account, which answers
    * for what's done with it, while a squatter with none has shown nothing. Between two who are
-   * proven, or two who aren't, the first keeps it. Both players hear that they share the MAC.
+   * proven, or two who aren't, the first keeps it, and the first is also one who had it before and
+   * is back (returning): else a stranger could wait on a player's MAC for their connection to drop,
+   * and have their port for good. Both players hear that they share the MAC.
    */
   keeps(old: Conn, by: Conn): boolean {
     if (old === by || old.closed || old.addrKey === undefined || old.addrKey === by.addrKey)
@@ -111,7 +169,10 @@ export class Seats {
     const [mine, theirs] = [this.hub.sessions.loginOf(old), this.hub.sessions.loginOf(by)];
     if (mine && theirs && mine !== theirs)
       for (const l of [mine, theirs]) this.hub.chat.sayShared(l);
-    return this.hub.identities.claims(old) || !this.hub.identities.claims(by);
+    if (this.hub.identities.claims(old)) return true;
+    const since = this.returning(by);
+    if (since !== undefined && since < (old.since || old.stamp)) return false;
+    return !this.hub.identities.claims(by);
   }
 
   /**
@@ -135,7 +196,9 @@ export class Seats {
     const provenB = loginsB.some((l) => l.hunter !== undefined);
     if (provenA !== provenB) return provenA;
     const sinceA = old.since || old.stamp;
-    const sinceB = connIsNew ? this.hub.registry.lastStamp + 1 : conn.since || conn.stamp;
+    const sinceB = connIsNew
+      ? (this.returning(conn) ?? this.hub.registry.lastStamp + 1)
+      : conn.since || conn.stamp;
     if (sinceA !== sinceB) return sinceA < sinceB;
     if (old.addrKey !== conn.addrKey) return old.addrKey < conn.addrKey;
     return !connIsNew && this.hub.registry.newer(old, conn);

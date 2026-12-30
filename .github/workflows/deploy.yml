@@ -50,16 +50,23 @@
 # The ad hoc server
 #
 # The ad hoc server (apps/adhoc-server) runs on three machines, from main
-# only. One job tests and bundles the server into one file (dist/server.mjs);
-# then a job per machine sends it over SSH to the machine's deploy user, whose
-# key can only run deploy/receive.sh: it switches to the new release, reloads
-# the service and checks it answers, switching back if not. Players stay
-# connected: the old release hands them to the new one (the app's README,
-# "Nobody is dropped").
+# only. One job tests and bundles the server into one file (dist/server.mjs).
+# Then it goes to one machine, Singapore, and to the others only once it has
+# done well there for 5 minutes with real players
+# (apps/adhoc-server/deploy/release.sh says what counts). If it hasn't, the
+# others are left alone and Singapore gets the release it had back, built again
+# from its commit. "The machine the ad hoc server goes to first" picks another
+# when run by hand, as nothing gets past Singapore while it's down, and
+# "without watching" sends it to all at once after Singapore has it.
+#
+# A release goes over SSH to the machine's deploy user, whose key can only run
+# deploy/receive.sh: it switches to the new release, reloads the service and
+# checks it answers, switching back if not. Players stay connected: the old
+# release hands them to the new one (the app's README, "Nobody is dropped").
 #
 # Each machine is set up once with apps/adhoc-server/deploy/setup.sh (see the
 # app's README, "Deploy"). Its job runs in its own environment, named in
-# `server` below, which only main may use, with its secrets:
+# `first` and `server` below, which only main may use, with its secrets:
 # - ADHOC_SERVER_HOST: the machine's host name or IP.
 # - ADHOC_SERVER_SSH_KEY: the deploy key's private half, a key per machine.
 # - ADHOC_SERVER_HOST_KEY: the machine's SSH host key ("ssh-ed25519 AAAA..."),
@@ -73,7 +80,8 @@ on:
     branches: [main]
     # Each deploy pauses everyone playing, so what can't change the running
     # server is left out: docs, tests, the scripts only testing runs, and
-    # deploy/, which reaches a machine through setup.sh, not a release. The
+    # deploy/, which reaches a machine through setup.sh, not a release (but
+    # release.sh, which runs here and is used from the next deploy on). The
     # last pattern to match a file wins, so the exclusions stay below the
     # folder; a push with any file left in deploys. So after a failed deploy,
     # a fix to only those files needs Run workflow. Nor does a change to what
@@ -99,6 +107,18 @@ on:
           - discord-bot
           - adhoc-server
         default: all
+      first:
+        description: The machine the ad hoc server goes to first
+        type: choice
+        options:
+          - adhoc-server-sg
+          - adhoc-server
+          - adhoc-server-us
+        default: adhoc-server-sg
+      unwatched:
+        description: Send the ad hoc server to all without watching the first (for a fix the live release's own fault keeps from passing)
+        type: boolean
+        default: false
       register:
         description: Register Mossie's commands after deploying it
         type: boolean
@@ -144,7 +164,7 @@ jobs:
             fi
           done
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -165,9 +185,9 @@ jobs:
           echo "UNRELEASED=true" >> "$GITHUB_ENV"
 
       # The pnpm version comes from packageManager in package.json.
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -176,7 +196,7 @@ jobs:
 
       # Next's webpack cache: without it every deploy compiles the site from
       # scratch. The newest cache for the same lockfile is the best start.
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/blacksmith/.next/cache
           key: blacksmith-next-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/blacksmith/src/**', 'apps/blacksmith/*.mjs', 'apps/blacksmith/*.json') }}
@@ -260,13 +280,13 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -307,13 +327,13 @@ jobs:
           echo "::error::The ad hoc server deploys from main only."
           exit 1
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # What the server runs (deploy/setup.sh installs it).
           node-version: 26
@@ -327,17 +347,125 @@ jobs:
           pnpm --filter adhoc-server test
           pnpm --filter adhoc-server build
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: adhoc-server
           path: apps/adhoc-server/dist/server.mjs
           if-no-files-found: error
           retention-days: 7
 
-  adhoc-server:
+  # One machine first, watched for a while: the next job is for the others.
+  adhoc-server-first:
     needs: adhoc-server-build
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 30
+    # A push has no inputs.
+    environment: ${{ inputs.first || 'adhoc-server-sg' }}
+    env:
+      SERVER: ${{ inputs.first || 'adhoc-server-sg' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: adhoc-server
+          path: release
+
+      - name: See how it's doing before
+        id: before
+        env:
+          HOST: ${{ secrets.ADHOC_SERVER_HOST }}
+          SSH_KEY: ${{ secrets.ADHOC_SERVER_SSH_KEY }}
+          HOST_KEY: ${{ secrets.ADHOC_SERVER_HOST_KEY }}
+        run: apps/adhoc-server/deploy/release.sh before
+
+      - name: Send the release
+        id: send
+        env:
+          HOST: ${{ secrets.ADHOC_SERVER_HOST }}
+          SSH_KEY: ${{ secrets.ADHOC_SERVER_SSH_KEY }}
+          HOST_KEY: ${{ secrets.ADHOC_SERVER_HOST_KEY }}
+        run: apps/adhoc-server/deploy/release.sh send "$GITHUB_SHA" release/server.mjs
+
+      - name: Watch it for 5 minutes
+        id: watch
+        if: ${{ !inputs.unwatched }}
+        timeout-minutes: 15
+        env:
+          HOST: ${{ secrets.ADHOC_SERVER_HOST }}
+          SSH_KEY: ${{ secrets.ADHOC_SERVER_SSH_KEY }}
+          HOST_KEY: ${{ secrets.ADHOC_SERVER_HOST_KEY }}
+        run: apps/adhoc-server/deploy/release.sh watch "$GITHUB_SHA"
+
+      # It went wrong, or the run was cancelled: what is the machine on now?
+      - name: See if it has to go back
+        id: undo
+        if: "!success() && steps.send.outcome != 'skipped' && steps.watch.outcome != 'success'"
+        env:
+          HOST: ${{ secrets.ADHOC_SERVER_HOST }}
+          SSH_KEY: ${{ secrets.ADHOC_SERVER_SSH_KEY }}
+          HOST_KEY: ${{ secrets.ADHOC_SERVER_HOST_KEY }}
+          PREVIOUS: ${{ steps.before.outputs.previous }}
+          SENT: ${{ steps.send.outcome }}
+        run: apps/adhoc-server/deploy/release.sh astray "$GITHUB_SHA" "$PREVIOUS"
+
+      # receive.sh only takes a release as a file, so it's built from its commit.
+      # Its packages run in the job with the deploy key, which gives them nothing
+      # new: all the key can do is install a release, and they build those.
+      - name: Get the release from before
+        id: previous
+        if: "!success() && steps.undo.outputs.astray == 'true' && steps.before.outputs.previous != ''"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.before.outputs.previous }}
+          path: previous
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: "!success() && steps.previous.outcome == 'success'"
+        with:
+          package_json_file: previous/package.json
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: "!success() && steps.previous.outcome == 'success'"
+        with:
+          node-version: 26
+
+      - name: Build it
+        id: rebuilt
+        if: "!success() && steps.previous.outcome == 'success'"
+        working-directory: previous
+        run: |
+          pnpm install --frozen-lockfile --filter adhoc-server
+          pnpm --filter adhoc-server build
+
+      - name: Put it back
+        id: back
+        if: "!success() && steps.rebuilt.outcome == 'success'"
+        env:
+          HOST: ${{ secrets.ADHOC_SERVER_HOST }}
+          SSH_KEY: ${{ secrets.ADHOC_SERVER_SSH_KEY }}
+          HOST_KEY: ${{ secrets.ADHOC_SERVER_HOST_KEY }}
+          PREVIOUS: ${{ steps.before.outputs.previous }}
+        run: apps/adhoc-server/deploy/release.sh back "$GITHUB_SHA" "$PREVIOUS" previous/apps/adhoc-server/dist/server.mjs
+
+      - name: Say if it wasn't put back
+        if: "!success() && steps.undo.outcome != 'skipped' && steps.undo.outputs.astray != 'false' && steps.back.outcome != 'success'"
+        run: |
+          echo "::error::$SERVER may still be on $GITHUB_SHA, or down: docs/adhoc-recovery.md, \"A release broke something\"."
+          echo "$SERVER was **not** put back on the release from before." >> "$GITHUB_STEP_SUMMARY"
+
+  # The others at once, after it has done well on the first. Without watching,
+  # even if the first wouldn't take it: the others may.
+  adhoc-server:
+    needs: adhoc-server-first
+    if: >-
+      !cancelled() && (needs.adhoc-server-first.result == 'success' ||
+      (inputs.unwatched && needs.adhoc-server-first.result == 'failure'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       # A machine that fails leaves the others' deploys alone.
       fail-fast: false
@@ -345,32 +473,24 @@ jobs:
         # adhoc-server: the CX33 in Falkenstein. adhoc-server-sg: Singapore.
         # adhoc-server-us: Miami.
         server: [adhoc-server, adhoc-server-sg, adhoc-server-us]
+        exclude:
+          - server: ${{ inputs.first || 'adhoc-server-sg' }}
     environment: ${{ matrix.server }}
+    env:
+      SERVER: ${{ matrix.server }}
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: adhoc-server
+          path: release
 
       - name: Send the release
         env:
-          SERVER: ${{ matrix.server }}
           HOST: ${{ secrets.ADHOC_SERVER_HOST }}
           SSH_KEY: ${{ secrets.ADHOC_SERVER_SSH_KEY }}
           HOST_KEY: ${{ secrets.ADHOC_SERVER_HOST_KEY }}
-        run: |
-          for name in HOST SSH_KEY HOST_KEY; do
-            if [ -z "${!name}" ]; then
-              echo "::error::The $SERVER environment's ADHOC_SERVER_$name secret isn't set."
-              exit 1
-            fi
-          done
-          dir="$RUNNER_TEMP/ssh"
-          mkdir -m 700 "$dir"
-          printf '%s\n' "$SSH_KEY" > "$dir/key"
-          chmod 600 "$dir/key"
-          printf '%s %s\n' "$HOST" "$HOST_KEY" > "$dir/known_hosts"
-          ssh -i "$dir/key" -o IdentitiesOnly=yes -o UserKnownHostsFile="$dir/known_hosts" \
-            -o StrictHostKeyChecking=yes -o ConnectTimeout=20 -o BatchMode=yes \
-            "deploy@$HOST" "release $GITHUB_SHA" < server.mjs
-          rm -rf "$dir"
-          echo "Deployed the ad hoc server at $GITHUB_SHA to $SERVER" >> "$GITHUB_STEP_SUMMARY"
+        run: apps/adhoc-server/deploy/release.sh send "$GITHUB_SHA" release/server.mjs

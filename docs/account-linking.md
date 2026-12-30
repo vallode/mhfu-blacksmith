@@ -22,7 +22,7 @@ Linking is optional. Online play works exactly as it does now without it.
    > -# Lasts 10 minutes.
 
 3. In game they pick the **Link to Discord** row in the Whetstone window. A
-   window shows six empty slots that fill as they press buttons. START cancels
+   window shows eight empty slots that fill as they press buttons. START cancels
    and SELECT takes back the last press.
 4. After the sixth press, the game shows _"Linked to @name ✔. Save your game
    to keep the link."_ and the server edits the Discord message to _"Linked
@@ -60,12 +60,13 @@ of its own (what linking gives you) without any disc changing.
 - **Short-lived:** a sequence lasts 10 minutes and is kept in memory only. A
   restart drops it and the player asks again. One per Discord account at a
   time: asking again replaces it.
-- **D-pad only:** a sequence is six directions, so it looks the same in
+- **D-pad only:** a sequence is eight directions, so it looks the same in
   Discord as in game, with PSP or Xbox button icons alike. (The first build
   used the face buttons too; Discord drew △ ○ × □ as thin outlines beside
   heavy arrows, and needed a second line for Xbox icons.) The game's window
   still takes every button; a face button is just a wrong entry.
-- **Guessing:** 4⁶ = 4096 sequences. Wrong entries are limited to 5 per
+- **Guessing:** 4⁸ = 65,536 sequences (4096 for a disc from before eight, which enters the first six; those
+  tries are counted apart, so using them up locks out old discs only). Wrong entries are limited to 5 per
   player (MAC) and 5 per address (an IPv6 address's /64) every 10 minutes,
   but players pick their MAC and addresses are cheap, so what bounds a
   guesser is the server-wide limit: 50 wrong entries every 10 minutes from
@@ -237,7 +238,7 @@ products.
   Its value reads "Link", or "Linked" once KNOWN or LINKED names the account,
   with the Discord name in its help. With Online off, its help says to turn
   Online on first and the row does nothing.
-- **Entry window**, drawn with `rf_window` as `intro.c` does: six slots that
+- **Entry window**, drawn with `rf_window` as `intro.c` does: eight slots that
   fill with each press's glyph, in the disc's own icons. It takes the pad
   while open: △○□× and the d-pad fill slots, SELECT undoes, START cancels.
   The sixth press sends ENTER; the window then shows "Linked to @name ✔. Save
@@ -326,4 +327,3 @@ Each of these is its own PR once linking ships.
   assumes per feature.
 - Should the server welcome chat go out on every login or only the first per
   MAC per day?
-- Six presses or eight?
