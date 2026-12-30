@@ -1,7 +1,8 @@
 {
   // What reads the site's own modules (the item reference's generator and its
-  // test, the armor dyes' tools), which are written without noUncheckedIndexedAccess and import each
-  // other's types through the site's alias.
+  // test, the armor dyes' tools), which are written without
+  // noUncheckedIndexedAccess and import each other's types through the site's
+  // alias, and what runs in a browser (the shortcut viewer).
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "lib": ["ES2022", "DOM"],
@@ -15,6 +16,7 @@
     "scripts/dyes/data.ts",
     "scripts/dyes/page.ts",
     "scripts/dyes/page/app.ts",
+    "scripts/shortcuts/page/app.ts",
     "test/item-reference-data.test.ts"
   ],
   "exclude": []

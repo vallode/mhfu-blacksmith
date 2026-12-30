@@ -175,3 +175,60 @@ run `pnpm --filter whetstone exec tsx scripts/gestures/bake.ts`, which writes th
 `src/gestures/drafts.ts`: they take half a second, too long for a phone. The last
 is done as a disc is made, as the idle is the game's: it's read from the player's
 own disc.
+
+## Shortcuts
+
+`hunter.shortcuts` (on by default; `src/patches/shortcuts.ts`): new ways between
+areas of a map that touch but had none. There's one so far: in the Swamp, by day
+and night, a cave joins areas 8 and 9. Its mouths are in 8's eastern cliff and
+beside the great root in 9, and the area map shows the path.
+
+Monsters don't take it: the areas each one goes between are written in its
+species' AI.
+
+It's all in the disc's own files, which stay the same length:
+
+- **The model** (`stage-mouth.ts`): an arch is cut out of the cliff's triangles,
+  and a lip, a tunnel and rocks beside it are added. They go on with the cliff's
+  own texture and shade, darker the deeper they are. An area's tall grass is a
+  flat mat the game lays round the hunter, through any rock, and draws after it:
+  where there is some, a see-through cover in the tunnel keeps it out.
+- **The collision** (`stage-hits.ts`): the walls across the mouth are opened, and
+  the tunnel is walled. The room for both comes from the collision grid's empty
+  cells, which each had an end mark of their own and now share one: about
+  5.5 KB an area.
+- **The exit**: each area's overlay lists its exits, and gets one more. The
+  exit glow and the hunter's arrival are the game's own from there.
+- **The map** (`map-path.ts`): the path is drawn into the map's texture.
+
+A shortcut goes in whole or not at all: if any of its files doesn't fit on a
+disc, that one is left out and the patch says so.
+
+To add another, give `SHORTCUTS` its two mouths (where on the cliff and which way
+into the rock), its stages by
+day and night, and its path on the map. The game's stage numbers aren't
+the areas' numbers on the map: the Swamp's 8 and 9 are stages 156 and 155.
+
+### Trying variations
+
+`pnpm --filter whetstone shortcuts` serves a 3D viewer of the shortcut's two
+areas (`scripts/shortcuts/`; it needs the unpacked disc, `pnpm link:cache`). The
+page carves with the patch's own code (`src/patches/shortcut-ends.ts`), so what
+it shows is what goes on the disc, and says whether it fits.
+
+- **Options** are ways the shortcut could look, kept in `options.json` as what
+  each changes. **Compare all** shows them side by side with one camera.
+- The sliders change the opening, and shift-clicking a wall moves it there.
+  **Save as an option** adds it to the list.
+- **Walk** runs a hunter about with the carved collision, through to the other area.
+- **See it in the game** takes a picture of each end in headless PPSSPP and
+  runs the hunter through. It clones a built disc and writes only the option's
+  files over it, so once that disc is built it takes seconds.
+  `pnpm --filter whetstone shortcuts shoot <folder> [--night] [ids]` does it for every
+  option, or those named.
+
+`pnpm --filter whetstone shortcuts page <out.html>` writes the viewer as one file,
+without the last two buttons. It holds the game's models, so don't commit or share it.
+
+The viewer's light and mist are by eye, thinner than the game's in places: judge
+those from the game's pictures. An option is only in Whetstone once its numbers are in `SHORTCUTS`.

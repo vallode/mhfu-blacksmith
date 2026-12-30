@@ -17,6 +17,7 @@
     "editor": "tsx scripts/editor/server.ts",
     "states": "node scripts/states.mjs",
     "event-quest": "tsx scripts/event-quest.ts",
+    "shortcuts": "node --import tsx scripts/shortcuts/cli.ts",
     "quest-editor": "tsx scripts/quest-editor/server.ts",
     "hunt": "tsx scripts/hunt/cli.ts",
     "hunt:nightly": "tsx scripts/hunt/nightly.ts",
@@ -27,7 +28,9 @@
   },
   "devDependencies": {
     "@types/node": "^22",
+    "@types/three": "^0.187.0",
     "blacksmith": "workspace:*",
+    "buffer": "6.0.3",
     "esbuild": "0.28.2",
     "game-data": "workspace:*",
     "sharp": "0.35.6",

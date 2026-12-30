@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width" />
+  <title>Shortcut viewer</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font:
+        14px/1.4 system-ui,
+        sans-serif;
+    }
+    body {
+      margin: 0;
+      display: grid;
+      grid-template-columns: 290px 1fr;
+      height: 100vh;
+      background: #15181a;
+      color: #e6e4dc;
+    }
+    aside {
+      overflow-y: auto;
+      padding: 14px;
+      border-right: 1px solid #333a3d;
+    }
+    h1 {
+      font-size: 16px;
+      margin: 0 0 10px;
+    }
+    h2 {
+      font-size: 13px;
+      margin: 18px 0 6px;
+      color: #a9b0ad;
+      font-weight: 600;
+    }
+    main {
+      position: relative;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      outline: none;
+    }
+    button {
+      font: inherit;
+      color: inherit;
+      background: #252b2e;
+      border: 1px solid #3c4549;
+      border-radius: 5px;
+      padding: 5px 9px;
+      cursor: pointer;
+    }
+    button:hover {
+      background: #30383c;
+    }
+    button:focus-visible,
+    input:focus-visible {
+      outline: 2px solid #e2b23e;
+      outline-offset: 1px;
+    }
+    button[aria-pressed="true"] {
+      background: #e2b23e;
+      border-color: #e2b23e;
+      color: #1a1a16;
+    }
+    .row {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    #options button {
+      display: block;
+      width: 100%;
+      text-align: left;
+      margin-bottom: 5px;
+    }
+    #options small {
+      display: block;
+      opacity: 0.75;
+    }
+    label.slide {
+      display: grid;
+      grid-template-columns: 82px 1fr 44px;
+      gap: 8px;
+      align-items: center;
+      margin: 4px 0;
+    }
+    label.slide output {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+    input[type="range"] {
+      width: 100%;
+      accent-color: #e2b23e;
+    }
+    #fit {
+      margin: 10px 0;
+    }
+    #fit.bad {
+      color: #ff9a80;
+    }
+    #tip {
+      position: absolute;
+      left: 12px;
+      bottom: 10px;
+      background: #000a;
+      padding: 4px 9px;
+      border-radius: 5px;
+      pointer-events: none;
+    }
+    #names span {
+      position: absolute;
+      background: #000a;
+      padding: 2px 7px;
+      border-radius: 4px;
+      margin: 6px;
+      pointer-events: none;
+    }
+    #shots {
+      position: absolute;
+      right: 12px;
+      top: 12px;
+      width: min(480px, 60%);
+    }
+    #shots img {
+      width: 100%;
+      display: block;
+      margin-top: 6px;
+    }
+    @media (max-width: 760px) {
+      body {
+        grid-template-columns: 1fr;
+        grid-template-rows: 55vh 1fr;
+      }
+      main {
+        order: -1;
+      }
+      aside {
+        border: 0;
+      }
+    }
+  </style>
+  <aside>
+    <h1>Swamp shortcut, areas 8 and 9</h1>
+    <div class="row" id="side"></div>
+    <div class="row" id="time" style="margin-top: 6px"></div>
+    <h2>Options</h2>
+    <div id="options"></div>
+    <button id="all">Compare all</button>
+    <h2>Camera</h2>
+    <div class="row" id="views"></div>
+    <h2>This end</h2>
+    <div id="sliders"></div>
+    <p id="fit"></p>
+    <h2>Show</h2>
+    <div id="shows"></div>
+    <h2>Keep it</h2>
+    <div class="row" id="keep"></div>
+  </aside>
+  <main>
+    <canvas id="view" tabindex="0"></canvas>
+    <div id="names"></div>
+    <div id="shots"></div>
+    <div id="tip"></div>
+  </main>
+  <script id="data" type="application/json">
+    @@DATA@@
+  </script>
+  <script type="module">
+    @@JS@@
+  </script>
+</html>

@@ -217,11 +217,12 @@ export function addNodeMap(game: GameData, edits: Edits, mode: ColourBlindMode =
     const name = /^cockpit\/(map\d+)\.tmh$/.exec(path)?.[1];
     if (name && index < game.dataBin.fileCount) files.set(name, index);
   }
+  // As the mods so far left them: a shortcut draws its path first (shortcuts.ts).
   const cache = new Map<string, Buffer>();
   const read = (name: string) => {
     const index = files.get(name);
     if (index === undefined) return undefined;
-    if (!cache.has(name)) cache.set(name, game.dataBin.read(index));
+    if (!cache.has(name)) cache.set(name, Buffer.from(edits.dataFileNow(index)));
     return cache.get(name);
   };
   const points = collectNodePoints(game, geometry, read);

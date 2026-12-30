@@ -286,9 +286,15 @@ importers:
       '@types/node':
         specifier: ^22
         version: 22.20.8
+      '@types/three':
+        specifier: ^0.187.0
+        version: 0.187.0
       blacksmith:
         specifier: workspace:*
         version: link:../../apps/blacksmith
+      buffer:
+        specifier: 6.0.3
+        version: 6.0.3
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
