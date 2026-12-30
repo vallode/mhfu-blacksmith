@@ -47,11 +47,7 @@ import {
 } from "mhfu-extract/src/monsters/hitzones.js";
 import { MONSTER_OVERLAY } from "mhfu-extract/src/overlay/monsters.js";
 import { readMessageFile } from "mhfu-extract/src/strings/messages.js";
-import {
-  MONSTER_NAME_FILE,
-  MONSTER_NAME_INDEXES,
-  MONSTER_NAME_INDEXES_US,
-} from "mhfu-extract/src/strings/monster-names.js";
+import { MONSTER_NAME_FILE, MONSTER_NAME_INDEXES } from "mhfu-extract/src/strings/monster-names.js";
 import { JP_BASE_ADDRESS } from "mhfu-extract/src/tables/offsets.js";
 import {
   CROWN_CHECK_SIGNATURE,
@@ -63,7 +59,7 @@ import { BESTIARY_ART, BESTIARY_FAMILIES } from "../bestiary-art.js";
 import { BESTIARY_TEXT } from "../bestiary-text.js";
 import { BESTIARY_OBJECTS } from "../blob/bestiary-object.js";
 import { decodeObjects } from "../blob/link.js";
-import { readDiscMonsterNames, type GameData } from "../game/load.js";
+import { monsterNameIndexes, type GameData } from "../game/load.js";
 import {
   DEFAULT_LOCALE,
   displayColumns,
@@ -72,7 +68,7 @@ import {
   type LocaleBundle,
 } from "../locale.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
-import { monsterNames } from "../names.js";
+import { localizedMonsterNames } from "../names.js";
 import { codeSegment, findUnique, hiLo, jumpTarget, maskImmediates, segmentWords } from "./mips.js";
 
 /**
@@ -211,21 +207,22 @@ export function wrap(
 }
 
 /**
- * The game's descriptions (EU's message file for `locale`, else English file 19),
+ * The game's descriptions (the message file for `locale`, else English file 19),
  * or null where they can't be read (JP discs: `BESTIARY_TEXT` stands in).
  */
 function readDescriptions(game: GameData, locale: Locale = DEFAULT_LOCALE): BestiaryEntry[] | null {
   if (game.region === "jp" || !game.eboot) return null;
-  const euFile = game.region === "eu" ? LOCALE_INFO[locale].euMessageFile : undefined;
-  const candidates =
-    euFile && euFile !== MONSTER_NAME_FILE ? [euFile, MONSTER_NAME_FILE] : [MONSTER_NAME_FILE];
+  const candidates = new Set([
+    LOCALE_INFO[locale].messageFile ?? MONSTER_NAME_FILE,
+    MONSTER_NAME_FILE,
+  ]);
   for (const fileIndex of candidates) {
     if (fileIndex >= game.dataBin.fileCount) continue;
     try {
       const table = readMessageFile(game.dataBin.read(fileIndex))?.[BESTIARY_MESSAGE_TABLE];
       if (!table) continue;
       // The US EBOOT's tables are EU's, 0x120 later (as its monster names').
-      const shift = game.region === "us" ? MONSTER_NAME_INDEXES_US - MONSTER_NAME_INDEXES : 0;
+      const shift = monsterNameIndexes(game.region) - MONSTER_NAME_INDEXES;
       const entries = readBestiary(new BinaryReader(game.eboot), JP_BASE_ADDRESS, table, shift);
       if (entries) return entries;
     } catch (error) {
@@ -355,15 +352,7 @@ export function prepareBestiary(
   const located = locateMonsterChunks(ovl);
   if (!located) return "this disc's game_task has no monster table";
   const chunks = readMonsterChunks(ovl, located.offset);
-  const euFile = game.region === "eu" ? LOCALE_INFO[locale].euMessageFile : undefined;
-  const localizedNames =
-    euFile && euFile !== MONSTER_NAME_FILE && game.eboot
-      ? readDiscMonsterNames(game.dataBin, game.eboot, MONSTER_NAME_INDEXES, euFile).names
-      : null;
-  const fallbackNames = monsterNames(game);
-  const names = localizedNames
-    ? (emId: number) => localizedNames[emId] ?? fallbackNames(emId)
-    : fallbackNames;
+  const names = localizedMonsterNames(game, locale);
   const descriptions = readDescriptions(game, locale);
   const iconUvs = readMonsterIconUvs(game.eboot);
   const overlay = new Map(MONSTER_OVERLAY.map((m) => [m.id, m]));

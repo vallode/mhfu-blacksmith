@@ -151,8 +151,9 @@ memory: the EBOOT's tables as they are on disc (the weapons' records, what
 each improves into, the create table, the class multipliers and dual
 elements) and the game's own text for the names. So the
 tree is the disc's own, a randomfu disc's shuffled recipes included, in its
-language. A weapon this disc names "dummy" (the EU and US discs' Japanese
-collaboration weapons) isn't in it. On the EU disc's tables, with every weapon
+language. A weapon this disc names "dummy" isn't in it: the EU and US discs'
+Japanese collaboration weapons would be, but Whetstone
+[names them](quests.md#names-for-japans-event-gear). On the EU disc's tables, with every weapon
 revealed, the blob's tree is the site's, row for row, in all 11 classes, with
 the shards after it, and has everything else Create and Improve can make.
 

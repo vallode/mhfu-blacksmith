@@ -30,12 +30,11 @@ import {
 } from "mhfu-extract/src/monsters/hitzones.js";
 import { decodeObjects } from "../blob/link.js";
 import { HUNT_STATS_OBJECTS } from "../blob/hunt-stats-object.js";
-import { readDiscMonsterNames, type GameData } from "../game/load.js";
-import { DEFAULT_LOCALE, LOCALE_INFO, type Locale } from "../locale.js";
+import type { GameData } from "../game/load.js";
+import { DEFAULT_LOCALE, type Locale } from "../locale.js";
 import { isLargeSpecies } from "../game/species.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
-import { monsterNames } from "../names.js";
-import { MONSTER_NAME_FILE, MONSTER_NAME_INDEXES } from "mhfu-extract/src/strings/monster-names.js";
+import { localizedMonsterNames } from "../names.js";
 import { findHitSite, type HookSites } from "./game-hooks.js";
 import { prepareHuntLog } from "./hunt-log.js";
 import { prepareIntro } from "./intro.js";
@@ -97,13 +96,7 @@ export function largeMonsterNames(
   const { ovl } = game.gameTask;
   const chunks = locateMonsterChunks(ovl);
   if (!chunks) return "game_task's monster table wasn't found";
-  const euFile = game.region === "eu" ? LOCALE_INFO[locale].euMessageFile : undefined;
-  const localized =
-    euFile && euFile !== MONSTER_NAME_FILE && game.dataBin && game.eboot
-      ? readDiscMonsterNames(game.dataBin, game.eboot, MONSTER_NAME_INDEXES, euFile).names
-      : null;
-  const fallback = monsterNames(game);
-  const name = localized ? (emId: number) => localized[emId] ?? fallback(emId) : fallback;
+  const name = localizedMonsterNames(game, locale);
   const out = Buffer.alloc(MONSTER_CHUNK_COUNT * MONSTER_NAME_BYTES);
   for (const { emId, multiplierSet } of readMonsterChunks(ovl, chunks.offset)) {
     if (!isLargeSpecies(emId, multiplierSet)) continue;

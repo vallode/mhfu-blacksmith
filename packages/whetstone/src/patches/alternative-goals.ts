@@ -158,20 +158,18 @@ export function patchGoalChecks(eboot: Buffer, sites: GoalSites): void {
 const JAPANESE = /[\u3040-\u30ff\u4e00-\u9fff\uff00-\uffef]/;
 
 /**
- * Each text block's language: the slot's on an EU disc (German to Italian,
- * the rest English), whatever its letters; on a JP disc Japanese where the
- * line has Japanese in it (FUComplete's are English); English on US.
+ * Each text block's language: the slot's on an EU or US disc (German to
+ * Italian, the rest English), whatever its letters; on a JP disc Japanese
+ * where the line has Japanese in it (FUComplete's are English).
  */
 export function blockLanguage(
   region: string,
   slots: readonly number[],
   line: string,
 ): GoalLanguage {
-  if (region === "eu") {
-    const EU_SLOTS: Record<number, GoalLanguage> = { 2: "de", 3: "fr", 4: "es", 5: "it" };
-    return EU_SLOTS[slots[0]!] ?? "en";
-  }
-  return region === "jp" && JAPANESE.test(line) ? "ja" : "en";
+  if (region === "jp") return JAPANESE.test(line) ? "ja" : "en";
+  const SLOTS: Record<number, GoalLanguage> = { 2: "de", 3: "fr", 4: "es", 5: "it" };
+  return SLOTS[slots[0]!] ?? "en";
 }
 
 /** Each goal string's new line, or why the text can't take it. */
