@@ -18,6 +18,7 @@
 import { decodeObjects } from "../blob/link.js";
 import { WOUNDS_OBJECTS } from "../blob/wounds-object.js";
 import type { LoaderFeature } from "../mods.js";
+import { findBloodColours } from "./crab-blood.js";
 import { findHitSite } from "./game-hooks.js";
 import { findMonsterExterns } from "./monster-hp.js";
 import { prepareSilhouette } from "./silhouette.js";
@@ -27,7 +28,7 @@ export const woundObjects = () => decodeObjects(WOUNDS_OBJECTS);
 export const monsterWounds: LoaderFeature = {
   title: "Monster wounds",
   on: (settings) => settings["monsterAi.wounds"],
-  prepare: ({ game }) => {
+  prepare: ({ game, settings }) => {
     const scene = prepareSilhouette(game.eboot!, "off");
     if (typeof scene === "string") return scene;
     const sub = game.gameSub.ovl;
@@ -39,6 +40,12 @@ export const monsterWounds: LoaderFeature = {
     return {
       objects: woundObjects(),
       externs: {
+        // 2: a carapaceon's wound bleeds blue (crab-blood.ts); 1: red, as every other's.
+        // Red too when the hits' blood stays as the game has it.
+        rf_wounds_blue:
+          settings["monsterAi.blueCrabBlood"] && findBloodColours(game.gameSub) !== undefined
+            ? 2
+            : 1,
         rf_wounds_list: scene.externs.rf_silhouette_list!,
         rf_wounds_camera: scene.externs.rf_silhouette_camera!,
         rf_wounds_draw: scene.externs.rf_silhouette_draw!,
