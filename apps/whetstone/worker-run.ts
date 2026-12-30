@@ -3,14 +3,16 @@
  * keeps every write in memory, sent back as ranges of that file plus changed
  * sectors. With the mods, the blob and their data this is nearly all of the
  * worker's code, so it's a script of its own (dist/worker-run.js) that
- * worker.ts loads for the first run, and the check has none of it to wait for.
+ * worker.ts loads after the check, which has none of it to wait for.
  *
  * It's bundled whole, sharing only `RunPart` (protocol.ts) with worker.js, so
- * after a deploy a page's older worker.js can load a newer one.
+ * after a deploy a page's older worker.js can load a newer one, and refuses
+ * one of another release.
  */
 import type { Locale, LocaleBundle } from "whetstone/src/locale.js";
 import { runWhetstone } from "whetstone/src/run.js";
 import { applyWhetstoneSettings, defaultWhetstoneSettings } from "whetstone/src/settings.js";
+import { WHETSTONE_VERSION } from "whetstone/src/version.js";
 import { clearDiscFiles, openDiscFile, type DiscFile } from "./disc-file.js";
 import { reading, type BlobSource } from "./disc-source.js";
 import { failure } from "./failure.js";
@@ -134,6 +136,7 @@ async function run(
 }
 
 const part: RunPart = {
+  version: WHETSTONE_VERSION,
   run: (request, post) =>
     reading(request.iso, (source) => run(request, source, post)).catch(failure),
   release: releaseDiscFile,

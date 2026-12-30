@@ -68,11 +68,13 @@ export type Response =
   | { type: "error"; message: string; detail?: string; why?: string };
 
 /**
- * What worker-run.js gives worker.js, which loads it for the first run. After
- * a deploy the two can be of different releases, so a change here has to work
- * with the one before.
+ * What worker-run.js gives worker.js, which loads it after the first check.
+ * After a deploy the two can be of different builds, so a change here has to
+ * work with the one before.
  */
 export interface RunPart {
+  /** The release it patches to. */
+  version: string;
   /** Makes the disc, posting its log and progress; answers with an error, never throws one. */
   run(request: RunRequest, post: (message: Response) => void): Promise<Response>;
   /** Lets go of the last run's file, if its disc needed one. */

@@ -5,7 +5,7 @@
  *
  * The check is all that's here, so a chosen game is named at once. A run has
  * all of Whetstone's mods and data, megabytes of them, in a script of its own
- * (worker-run.ts), loaded for the first run.
+ * (worker-run.ts), loaded once a game has been checked.
  */
 import { Iso9660Reader } from "mhfu-extract/src/container/iso9660.js";
 import type { RandomAccessSource } from "mhfu-extract/src/container/source.js";
@@ -14,6 +14,7 @@ import { NewerUndoError, UndoError } from "whetstone/src/disc/undo.js";
 import { DATA_BIN_PATH, EBOOT_PATH, checkDisc } from "whetstone/src/game/load.js";
 import { openDisc } from "whetstone/src/game/open.js";
 import { saveFolderMoved } from "whetstone/src/patches/save-folder.js";
+import { WHETSTONE_VERSION } from "whetstone/src/version.js";
 import { PastEndError } from "./block-cache.js";
 import { UNREADABLE, isDiscFormatError } from "./check-error.js";
 import { reading, type BlobSource } from "./disc-source.js";
@@ -115,7 +116,7 @@ async function check(source: BlobSource): Promise<Response> {
   return { type: "checked", ...disc, previous, undoProblem, fuc, saveFolderMoved: moved };
 }
 
-/** The script the runs are in, loaded for the first. A load that failed is tried again by the next. */
+/** The script the runs are in. A load that failed is tried again by the next call. */
 function runPart(): RunPart {
   if (!scope.whetstoneRun) {
     try {
@@ -127,7 +128,19 @@ function runPart(): RunPart {
   }
   if (!scope.whetstoneRun)
     throw new Error("Couldn't load the patcher. Reload the page and try again.");
+  // A release since the page opened: its disc isn't the one the page told the player of.
+  if (scope.whetstoneRun.version !== WHETSTONE_VERSION)
+    throw new Error("Whetstone has been updated. Reload the page and try again.");
   return scope.whetstoneRun;
+}
+
+/** Loads the runs' script while the player reads on, so the first run needn't wait for it. */
+function loadAhead(): void {
+  try {
+    runPart();
+  } catch {
+    // The run tries again, and says why it can't.
+  }
 }
 
 async function answer(request: Request): Promise<Response> {
@@ -144,5 +157,11 @@ async function answer(request: Request): Promise<Response> {
 }
 
 scope.onmessage = (event) => {
-  void answer(event.data).catch(failure).then(post);
+  void answer(event.data)
+    .then((response) => {
+      post(response);
+      if (response.type === "checked") loadAhead();
+    })
+    // An answer the browser can't send is an error too: the page waits for one.
+    .catch((error: unknown) => post(failure(error)));
 };

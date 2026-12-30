@@ -83,6 +83,10 @@ async function harness(
     fetch?: (url: string) => Promise<unknown>;
     /** Whether worker-run.js can be fetched, asked each time. */
     online?: () => boolean;
+    /** The release worker-run.js is of, if not worker.js's. */
+    release?: string;
+    /** Whether an answer can be sent, asked for each. */
+    sendable?: (response: Response) => boolean;
     /** Its private storage. With one, it has no room for Blobs. */
     navigator?: object;
   } = {},
@@ -93,6 +97,8 @@ async function harness(
     progress = [],
     fetch = ASSET_FETCH,
     online = () => true,
+    release,
+    sendable = () => true,
     navigator,
   } = options;
   const code = await bundled("worker.ts");
@@ -108,6 +114,7 @@ async function harness(
   const self = {
     onmessage: null as ((event: { data: Request }) => void) | null,
     postMessage: (response: Response) => {
+      if (!sendable(response)) throw new DOMException("out of memory", "DataCloneError");
       if (response.type === "progress") progress.push(response.done);
       else if (response.type !== "log") {
         const resolve = reply;
@@ -120,6 +127,7 @@ async function harness(
       if (!online()) throw new DOMException("The script failed to load.", "NetworkError");
       loaded.push(url);
       vm.runInContext(runCode, context);
+      if (release) vm.runInContext(`self.whetstoneRun.version = "${release}"`, context);
     },
   };
   const context = vm.createContext({
@@ -206,13 +214,17 @@ test("the built worker loads and patches a disc without Node", async () => {
   assert.deepEqual(old.progress, [], "a page from before the bar is sent none");
 });
 
-test("the check needs none of the patcher, and the first run loads it once", async () => {
+test("the check needs none of the patcher, which is loaded once it has answered", async () => {
   // Some 150 KB. More is an import that brought the mods, the blob or the item data along.
   const size = (await bundled("worker.ts")).length;
   assert.ok(size < 400_000, `worker.js has ${size} bytes before it's minified`);
 
   let online = false;
   const worker = await harness(buildFixtureDisc(), { online: () => online });
+  const check = async () => {
+    const { type } = await worker.ask({ type: "check", iso: worker.iso });
+    assert.equal(type, "checked");
+  };
   const run = () =>
     worker.ask({
       type: "run",
@@ -220,16 +232,39 @@ test("the check needs none of the patcher, and the first run loads it once", asy
       settings: defaultWhetstoneSettings(),
       options: {},
     });
-  assert.equal((await worker.ask({ type: "check", iso: worker.iso })).type, "checked");
   assert.equal((await worker.ask({ type: "release" })).type, "released");
-  assert.deepEqual(worker.loaded, []);
+  await check();
+  assert.deepEqual(worker.loaded, [], "a check is answered even if it can't be loaded");
 
   const offline = await run();
   assert.ok(offline.type === "error" && /Couldn't load the patcher/.test(offline.message));
   online = true;
   assert.equal((await run()).type, "done", "a load that failed is tried again");
+  await check();
   assert.equal((await run()).type, "done");
   assert.deepEqual(worker.loaded, ["worker-run.js"]);
+
+  const ready = await harness(buildFixtureDisc());
+  await ready.ask({ type: "check", iso: ready.iso });
+  assert.deepEqual(ready.loaded, ["worker-run.js"], "it's there before the first run");
+});
+
+test("a patcher of another release than the page's is refused", async () => {
+  const worker = await harness(buildFixtureDisc(), { release: "2099.01.01" });
+  assert.equal((await worker.ask({ type: "check", iso: worker.iso })).type, "checked");
+  const made = await worker.ask({
+    type: "run",
+    iso: worker.iso,
+    settings: defaultWhetstoneSettings(),
+    options: {},
+  });
+  assert.ok(made.type === "error" && /has been updated\. Reload/.test(made.message));
+});
+
+test("an answer the browser can't send is an error, not silence", async () => {
+  const worker = await harness(buildFixtureDisc(), { sendable: (r) => r.type === "error" });
+  const response = await worker.ask({ type: "check", iso: worker.iso });
+  assert.ok(response.type === "error" && /out of memory/.test(response.message));
 });
 
 test("the check tells a game it can't read or that's cut short from a file that isn't one", async () => {

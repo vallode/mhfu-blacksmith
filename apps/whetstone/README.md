@@ -97,7 +97,7 @@ CLOUDFLARE_ACCOUNT_ID=… CLOUDFLARE_API_TOKEN=… pnpm --filter whetstone-web a
 - Whetstone runs in a worker, which reads the ISO with `FileReaderSync`
   (`disc-source.ts`), so the shared code's synchronous reads work unchanged.
   `worker.ts` has only the check of the disc, some 60 KB, so a chosen game is
-  named at once. The first run loads `worker-run.js` (`worker-run.ts`), which
+  named at once. It then loads `worker-run.js` (`worker-run.ts`), which
   has the rest, the mods and their data (4.7 MB), and hands the disc to
   Whetstone's `runWhetstone` (`src/run.ts`). An import in `worker.ts` that brings
   the mods along undoes that: a test keeps it small.
