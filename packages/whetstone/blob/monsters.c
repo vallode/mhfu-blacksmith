@@ -335,9 +335,27 @@ static const u8 *first_in(u16 area, const u8 *own) {
   return own;
 }
 
+#define EM_PLESIOTH 21
+#define EM_GREEN_PLESIOTH 46
+#define EM_LAVASIOTH 83
+/* Whether its species lives in water or lava, whose surface has no floor under it. */
+static int swims(const u8 *m) {
+  const u8 em = m[UNIT_TYPE];
+  return em == EM_PLESIOTH || em == EM_GREEN_PLESIOTH || em == EM_LAVASIOTH;
+}
+
 void rf_monster_to_floor(u8 *m, const u8 *hunter) {
   const u16 floor = *(const u16 *)(m + FLOOR);
   if (m[MONSTER_POSTURE] != POSTURE_AIR || (floor && !(floor & NO_FLOOR))) return;
+  /*
+   * Not one that swims: in the air over no floor it's leaping out of its water
+   * or lava, to fall back in. Slid ashore mid-leap, a Plesioth stuck there in
+   * its swimming pose. Others with no walks of their own do need it: Gravios
+   * and Basarios take off, hover and land as Yian Kut-Ku does. A swimmer is
+   * only brought to an area by its species' own exits, never to one off the
+   * floor: roam.c makes up no paths for them.
+   */
+  if (swims(m)) return;
   const u16 area = *(const u16 *)(m + UNIT_AREA);
   /*
    * Not while it flies by its route: on its way out of the area, or out to

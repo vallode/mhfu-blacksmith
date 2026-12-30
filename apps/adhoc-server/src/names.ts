@@ -20,8 +20,8 @@ import { NICKNAME_LEN } from "./protocol.js";
 
 /** What everyone else sees in a protected name's place. */
 export const STAND_IN = "Hunter";
-/** The names the server and the bot speak under: nobody's. */
-const OURS = ["Server", "Whetstone", "Mossie"];
+/** The names the server, its hub and beacon, and the bot go by: nobody's. */
+const OURS = ["Server", "Whetstone", "Pokke", "Guild", "Mossie"];
 
 /** Letters drawn like another, each to the one it's compared as; i, l and 1 are all one. */
 const LOOKALIKES: Record<string, string> = {

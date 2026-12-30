@@ -22,7 +22,6 @@ extern const u8 rf_status_print[];    /* print(printer, x, y, format, ...) */
 extern const u8 rf_status_weapon[];   /* weapon(hud, x, y, hunter + 0x4E8) */
 
 #define HUNTER_WEAPON 0x4e8
-#define HUNTER_DEFENSE 0x422 /* u16: what Status shows, skills, items and meals included */
 #define HALF 160             /* the defense that halves damage */
 #define LEAST 2              /* the least the game counts */
 

@@ -808,6 +808,33 @@ enum {
 };
 __attribute__((weak)) u32 rf_pact_perks(void);
 
+/* What a hunt's record asks of other features (hunt-stats.c; weak: 0, unknown, without them). */
+/* perks.c: how many Guild perks are owned; and Hunter Rank 1-9, with the village stars << 4. */
+__attribute__((weak)) u32 rf_perks_owned(void);
+__attribute__((weak)) u32 rf_perks_progress(void);
+/*
+ * elite.c: whether a living large monster is an elite. With `roll` 0, only whether an emergency's
+ * second hunt makes it one, as it can one already rolled.
+ */
+#define RF_ELITE_UNKNOWN 0 /* as yet: ask again */
+#define RF_ELITE_NO 1
+#define RF_ELITE_YES 2
+__attribute__((weak)) u32 rf_elite_is(u8 *m, u32 roll);
+/*
+ * pact-keep.c: what took the local hunter's health to 0 last: a monster's emID or RF_FAINT_*,
+ * and for a monster's attack 1 + its row << 8. 0 if it isn't known. Read as the faint is seen.
+ */
+enum {
+  RF_FAINT_POISON = 200, /* in saves and on the server: add at the end only */
+  RF_FAINT_HEAT,
+  RF_FAINT_LAVA,
+  RF_FAINT_CARRIED, /* a Powderstone's or a Khezu Whelp's */
+  RF_FAINT_BOMB,    /* a hunter's or a Comrade's */
+  RF_FAINT_SOULLINK,
+  RF_FAINT_OTHER
+};
+__attribute__((weak)) u32 rf_faint_cause(void);
+
 /*
  * The Hunter's Pact vote on an online quest (pact-vote.c, with online play;
  * weak: without it, online quests have no pacts). The server's word on it
@@ -865,6 +892,19 @@ enum { RF_JACKPOT_LOST_FAINT = 1, RF_JACKPOT_LOST_BOUNCE, RF_JACKPOT_LOST_UNPAID
 #define RF_PACT_SAID_WIND (1u << 31)    /* Second Wind kept the jackpot */
 __attribute__((weak)) u32 rf_pact_said(void);
 __attribute__((weak)) u32 rf_pact_cards_said(struct rf_vote_card *cards);
+/*
+ * This quest's pacts for a hunt's record (hunt-log.h's HUNT_PACTS bits): the three cards as they were
+ * sealed, by number, which of them were taken, whether one ran the quest's clock out (One cart and
+ * Glass fail it by the game's own faints instead), and which of those taken still hold (a jackpot lost to
+ * a faint or a bounce doesn't). 0 with none
+ * offered or sealed, or the vote on them lost. The numbers are in saves, in files and on the server.
+ */
+#define RF_PACT_CARD_SHIFT(k) (3 + 7 * (k)) /* card k's number: 7 bits */
+#define RF_PACT_TAKEN_SHIFT 24              /* a bit a card */
+#define RF_PACT_RECORD_FAILED (1u << 27)    /* run_out */
+#define RF_PACT_HELD_SHIFT 28               /* a bit a card */
+#define RF_PACT_FIRST_JACKPOT 64            /* jackpots count from here, the other penalties from 1 */
+__attribute__((weak)) u32 rf_pact_record(void);
 /*
  * Soullink on an online quest (pact-vote.c, with the vote): the hunters on it
  * share one health, which the server keeps (apps/adhoc-server/src/souls.ts).

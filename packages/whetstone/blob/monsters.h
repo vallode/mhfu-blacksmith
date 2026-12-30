@@ -85,7 +85,8 @@ static inline int rf_monster_is_siege(const u8 *monster) { return rf_em_is_siege
  * For a monster a chase brought to `hunter`'s area (elites, the Hunted pact),
  * once a frame: in the air over no floor, it's slid towards the hunter until
  * it's over some. Where its species doesn't go, the place it arrives at can
- * be off the floor, and the game then flies it up and down on that spot.
+ * be off the floor, and the game then flies it up and down on that spot. Not
+ * the Plesioths or Lavasioth, which leap out of water or lava and back in.
  * Online, each console slides its own copy, towards the party's first hunter
  * there.
  */

@@ -43,6 +43,11 @@ extern const u8 rf_pact_refill_more[];
 /* Glass (src/patches/pact.ts, findDrain): the health drain (heat, poison, lava), or 0 where it isn't found */
 __attribute__((weak)) extern const u8 rf_pact_drain[]; /* weak, so a 0 reads as none */
 #define DRAIN_RETURN 0x54 /* where its call of add_health returns to, from its start */
+/* Where the drain's four calls return to, 0 where one isn't told apart: what a faint was (rf_hook13) */
+__attribute__((weak)) extern const u8 rf_pact_poison[];
+__attribute__((weak)) extern const u8 rf_pact_carried[];
+__attribute__((weak)) extern const u8 rf_pact_heat[];
+__attribute__((weak)) extern const u8 rf_pact_lava[];
 /* Winded and Exhausted (src/patches/pact-rest.ts): stamina_add, the hunter's stamina recovery's target, or 0 where it isn't found */
 __attribute__((weak)) extern const u8 rf_pact_rest[]; /* weak, so a 0 reads as none */
 /*
@@ -320,7 +325,11 @@ __attribute__((weak)) void rf_perks_zenny_lost(void);
 #define HUNT_SPEED 84  /* percent added to its animation speed on the way to them: 1.84x, 15% sooner than 1.6x */
 #define HUNT_GIVE_UP 2700 /* quest frames apart before it stops, until the hunter moves: an area it can't get into */
 
-/* The penalties. Weight (1 to 3) is how hard each is, and picks its reward. */
+/*
+ * The penalties. Weight (1 to 3) is how hard each is, and picks its reward.
+ * Hunt records keep them by number (rf_pact_record), so never move or remove
+ * one: add a penalty just before the jackpots, and a jackpot last.
+ */
 enum {
   ATK_UP,
   ATK_UP2,
@@ -1205,6 +1214,7 @@ static void quest_frame(u8 *q) {
    */
   if (state == IDLE || rf_clock_restarted(t, time_seen)) {
     forget();
+    faint_cause = 0; /* never an old quest's for a new faint */
     state = SETTLING;
     settle = 0;
   }

@@ -136,7 +136,6 @@ __attribute__((weak)) u32 rf_pouch_size(void);
 #define WAIT_CARVE 21
 #define WAIT_CARVE_FAST 8
 /* The hunter's six skill slots (on every disc), and High Speed Gathering. */
-#define HUNTER_SKILLS 0x676
 #define SKILL_SLOTS 6
 #define SKILL_FAST_GATHER 0x8b
 /* Pad reads the last quest frame stays good for. */

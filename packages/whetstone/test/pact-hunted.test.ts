@@ -32,6 +32,7 @@ const NEAR_TWIN = CAMP + 40;
 
 const AREA = 0x29a;
 const X = 0x200;
+const EM_ID = 0x1e8;
 const POSTURE = 0x280;
 const FLOOR = 0x292;
 const NO_FLOOR = 0x8000;
@@ -307,6 +308,26 @@ test("Hunted doesn't slide a monster it has turned back to the hunter before it 
     assert.ok(moves(0, 0xffff, runs), `last bound for another area, runs ${runs}`);
     assert.ok(!moves(9, 0xffff, runs), `leaping to an exit, runs ${runs}`);
   }
+});
+
+test("Hunted leaves a swimmer where it leaps, over no floor, but slides the rest", () => {
+  const f32 = (x: number) => new Uint32Array(new Float32Array([x]).buffer)[0]!;
+  const slid = (emId: number) => {
+    const { q, m } = comesBack(2, (c, at) => {
+      c.cpu.setU8(at + POSTURE, 2);
+      c.cpu.setU16(at + FLOOR, NO_FLOOR);
+    });
+    q.cpu.setU8(m + EM_ID, emId);
+    // A large monster's stat set.
+    q.cpu.setU8(EXTERNS.rf_em_chunks + emId * 0x1d0 + 0x14f, 1);
+    q.cpu.setU32(HUNTER + X, f32(5000));
+    q.cpu.setU32(m + X, 0);
+    q.frame();
+    return q.cpu.u32(m + X) !== 0;
+  };
+  for (const emId of [21, 46, 83]) assert.ok(!slid(emId), `swimmer ${emId}`);
+  // Yian Kut-Ku, then species with no walks: Gravios, Basarios, Black Gravios, Rajang.
+  for (const emId of [6, 17, 22, 47, 53]) assert.ok(slid(emId), `species ${emId}`);
 });
 
 test("Hunted slides a monster towards the same hunter on every console", () => {

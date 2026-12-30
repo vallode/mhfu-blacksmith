@@ -28,11 +28,23 @@
  *   at y 0xA8 and its texts at 0xB1.
  * - The help bar's text is the message at the HUD's `+0x5FC`, which the
  *   cursor's move sets to the cursor, and its window the rect at EU
- *   0x0893B16C (216, 200, 256 by 64), which the blob moves left while the
- *   list shows.
+ *   0x0893B16C (216, 200, 256 by 64), which the blob moves left and up while
+ *   the list shows.
+ * - Reference opens its own list beside its row, from a template too (EU
+ *   0x0893AFB4: at 216, 92). In the village four more entries do, over the
+ *   dimmed list, which each one's draw starts by drawing: Guild Card (EU
+ *   0x08838E30) and Give Comrade (0x08838F58) from templates (0x0893B340 at
+ *   240, 104 and 0x0893B354 at 240, 120), Player Info (0x08839F64) and
+ *   Receive (0x0883AB4C) at a place in code, `li $a1, 240; li $a2, 40`.
+ *
+ * A page this long would end 8 above the screen's bottom, under a phone's
+ * navigation bar. So the lists' templates, these windows and the hint all go a
+ * row up (`UP`), which leaves as much below the village's list as above it.
+ * All of it is needed: every disc has these places, FUComplete's from 1.2 on too.
  */
 import type { LoaderCall, LoaderFeature } from "../mods.js";
 import { MENU, type HookSites, type MenuSites } from "./game-hooks.js";
+import { LIST_DRAW_CODE } from "./bestiary.js";
 import { BOX_SIGNATURE } from "./menu.js";
 import {
   findUnique,
@@ -60,8 +72,23 @@ export const ROWS = [10, 12] as const;
 const LI_A2 = (n: number) => 0x24060000 | n;
 const HINT_TEXT_Y = 0xb1;
 const HINT_BOX_Y = 0xa8;
-/** Below the longer list: 4 rows of 16. */
-const HINT_DOWN = (ROWS[MENU.quest] - 6) * 16;
+/** How far up everything goes: a row. `MENU_UP` in `blob/menu.c`. */
+export const UP = 16;
+/** Below the longer list: 4 rows of 16, less the row up. */
+const HINT_DOWN = (ROWS[MENU.quest] - 6) * 16 - UP;
+/** The templates' first word, `x | y << 16`: the menus' lists' and Reference's. */
+const PLACE = (x: number, y: number) => ((y << 16) | x) >>> 0;
+const LIST_PLACE = PLACE(344, 40);
+const REFERENCE_PLACE = PLACE(216, 92);
+/** The village's windows beside their row: Guild Card's and Give Comrade's templates, then Player Info's and Receive's. */
+const BESIDE_PLACES = [PLACE(240, 104), PLACE(240, 120)] as const;
+const BESIDE_X = 0x240500f0;
+const BESIDE_Y = 40;
+const BESIDE_IN_CODE = 2;
+/** How far a window's place is after the call that draws the list. */
+const BESIDE_WITHIN = 0x20;
+/** Reference's draw: `lui $a1` and `addiu $a1` of its template, by word. */
+const REFERENCE_TEMPLATE = { lui: 13, addiu: 15 } as const;
 
 export interface MenuPages {
   externs: Record<string, number>;
@@ -82,9 +109,14 @@ export function prepareMenuPages(
   const boxes: LoaderCall[] = [];
   const words: MenuPages["words"] = [];
   const externs: Record<string, number> = {};
-  const [box] = findUnique(vanillaEboot, segment, [BOX_SIGNATURE], maskImmediates);
+  const [box, reference] = findUnique(
+    vanillaEboot,
+    segment,
+    [BOX_SIGNATURE, LIST_DRAW_CODE.map(maskImmediates)],
+    maskImmediates,
+  );
   const helpRect = findHelpRect(vanillaEboot, segment);
-  if (box == null || helpRect == null) return why;
+  if (box == null || reference == null || helpRect == null) return why;
   externs.rf_help_rect = helpRect;
   /** The addresses from `from` to the function's `jr $ra` where `test` holds. */
   const within = (from: number, test: (word: number, pc: number) => boolean) => {
@@ -94,6 +126,20 @@ export function prepareMenuPages(
     }
     return found;
   };
+  /** Moves the template a `lui $a1` and an `addiu $a1, $a1` point at up; false if it isn't at `place`. */
+  const moveUp = (lui: number, addiu: number, place: number) => {
+    if (at(lui) >>> 16 !== 0x3c05 || at(addiu) >>> 16 !== 0x24a5) return false;
+    const template = hiLo(at(lui), at(addiu));
+    if (at(template) !== place) return false;
+    words.push({ vaddr: template, word: place - UP * 0x10000 });
+    return true;
+  };
+  const template = (k: number) => reference + k * 4;
+  if (
+    !moveUp(template(REFERENCE_TEMPLATE.lui), template(REFERENCE_TEMPLATE.addiu), REFERENCE_PLACE)
+  ) {
+    return why;
+  }
   let nav = 0;
   for (const menu of [MENU.quest, MENU.village]) {
     const sitesOf = menus.find((m) => m.menu === menu);
@@ -124,6 +170,38 @@ export function prepareMenuPages(
       target: box,
       site: menu === MENU.quest ? "rf_list_quest_site" : "rf_list_village_site",
     });
+    // `lui $a1; addiu $a0, $sp, l; addiu $a1, $a1`: the list's template, for the call that makes it.
+    const templates = within(
+      list,
+      (w, pc) =>
+        w >>> 16 === 0x3c05 &&
+        at(pc + 4) >>> 16 === 0x27a4 &&
+        at(pc + 8) >>> 16 === 0x24a5 &&
+        at(hiLo(w, at(pc + 8))) === LIST_PLACE,
+    );
+    if (templates.length !== 1 || !moveUp(templates[0]!, templates[0]! + 8, LIST_PLACE)) return why;
+    if (menu === MENU.village) {
+      // The windows beside the list, by the call of the list's draw each one's starts with.
+      const found: number[] = [];
+      let inCode = 0;
+      for (let pc = segment.vaddr; pc < segment.vaddr + segment.size; pc += 4) {
+        if (op(at(pc)) !== 3 || jumpTarget(at(pc), pc) !== list) continue;
+        let lui = 0;
+        for (let k = pc + 8; k < pc + BESIDE_WITHIN && at(k) !== JR_RA; k += 4) {
+          if (at(k) >>> 16 === 0x3c05) lui = k;
+          const place = lui && at(k) >>> 16 === 0x24a5 ? at(hiLo(at(lui), at(k))) : 0;
+          if (BESIDE_PLACES.includes(place)) {
+            if (!moveUp(lui, k, place)) return why;
+            found.push(place);
+          } else if (at(k) === BESIDE_X && at(k + 4) === LI_A2(BESIDE_Y)) {
+            words.push({ vaddr: k + 4, word: LI_A2(BESIDE_Y - UP) });
+            inCode++;
+          }
+        }
+      }
+      if (inCode !== BESIDE_IN_CODE || found.length !== BESIDE_PLACES.length) return why;
+      if (!BESIDE_PLACES.every((place) => found.includes(place))) return why;
+    }
     // `slti $v1, row, size`, after the label's call.
     const loop = within(
       sitesOf.label.call,

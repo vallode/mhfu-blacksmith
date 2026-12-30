@@ -53,6 +53,8 @@ export interface PartyOptions {
   apart?: number;
   /** The servers hand out an Event Quest (event-quest.ts). */
   eventQuest?: boolean;
+  /** The first server keeps its links and hunts in `dir`'s links.db. */
+  linkFile?: boolean;
 }
 
 /** A party's servers: each one's ports, and those they link at. */
@@ -110,6 +112,9 @@ export class Party {
         Object.assign(env, { SERVER_ID: String(k), PEER_SECRET: secret });
         env.PEER_PORT = String(behind.peers[k]);
       }
+      // Without a secret the server links nobody.
+      if (options.linkFile && !k)
+        Object.assign(env, { LINK_DB: path.join(options.dir, "links.db"), LINK_SECRET: secret });
       return new AdhocServer(this.logOf(k), ports, env);
     });
     this.clock = new Clock(async () => {

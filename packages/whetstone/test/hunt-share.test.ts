@@ -29,15 +29,28 @@ const NATIVES = {
   rf_ghost_no_relay: 0x08a80050,
   rf_add_setting: 0x08a80060,
 };
-const LOG = { rf_hunts_recent: 0x08a80070, rf_hunts_now: 0x08a80080, rf_hunts_id: 0x08a80090 };
+const LOG = {
+  rf_hunts_recent: 0x08a80070,
+  rf_hunts_now: 0x08a80080,
+  rf_hunts_id: 0x08a80090,
+  rf_hunts_extra: 0x08a800a0,
+};
 const RECORDS = 0x09a50000;
 const IN = 0x09a40000;
+const EXTRA = 0x09a60002; // even, not a word's: as the struct allows
 const ID = Buffer.from(Array.from({ length: 16 }, (_, k) => 0xa0 + k));
 
-function share({ linked = true, log = true, folder = "WHSTONE_FUC" } = {}) {
+function share({ linked = true, log = true, folder = "WHSTONE_FUC", withExtra = true } = {}) {
+  const logExterns = withExtra
+    ? LOG
+    : {
+        rf_hunts_recent: LOG.rf_hunts_recent,
+        rf_hunts_now: LOG.rf_hunts_now,
+        rf_hunts_id: LOG.rf_hunts_id,
+      };
   const g = bootBlob({
     objects: decodeObjects(DISCORD_LINK_TEST_OBJECTS),
-    externs: { ...NATIVES, ...(log && LOG) },
+    externs: { ...NATIVES, ...(log && logExterns) },
     data: log ? { rf_hunts_folder: Buffer.from(`${folder}\0`) } : {},
   });
   const { cpu } = g;
@@ -67,6 +80,14 @@ function share({ linked = true, log = true, folder = "WHSTONE_FUC" } = {}) {
     cpu.write(at, Buffer.alloc(128, number));
     cpu.setU32(at, number);
     return at;
+  });
+  let extra: Buffer | null = null;
+  let extraOf = 0;
+  cpu.native.set(LOG.rf_hunts_extra, () => {
+    extraOf = g.arg(0);
+    if (!extra) return 0;
+    cpu.write(EXTRA, extra);
+    return EXTRA;
   });
   g.init();
   cpu.call(g.symbol("rf_link_init"), []);
@@ -103,6 +124,12 @@ function share({ linked = true, log = true, folder = "WHSTONE_FUC" } = {}) {
     get: () => cpu.call(cpu.u32(row! + 0x10), []),
     help: () => cpu.string(cpu.u32(row! + 4)),
     shared: () => cpu.u32(saved("hunts_shared")),
+    /** What rf_hunts_extra returns for the next send, or null for none. */
+    setExtra: (bytes: Buffer | null) => {
+      extra = bytes;
+    },
+    /** The record pointer rf_hunts_extra was last given. */
+    extraOf: () => extraOf,
   };
 }
 
@@ -142,14 +169,15 @@ test("the packet: the hunter's ID, the clock, the disc and the record as the sav
   s.known();
   s.frame();
   const { packet } = s.hunts[0]!;
-  assert.equal(packet.length, 164);
+  assert.equal(packet.length, 196);
   assert.equal(packet.readUInt32LE(0), LNK1);
   assert.deepEqual(packet.subarray(8, 24), ID);
   assert.equal(packet.readUInt32LE(24), CLOCK);
   assert.equal(packet.toString("latin1", 28, 32), "FUC\0");
   assert.equal(packet.readUInt32LE(32), LOG_ID);
   assert.equal(packet.readUInt32LE(36), 1);
-  assert.deepEqual(packet.subarray(40), Buffer.alloc(124, 1));
+  assert.deepEqual(packet.subarray(40, 164), Buffer.alloc(124, 1));
+  assert.deepEqual(packet.subarray(164), Buffer.alloc(32), "no extra: zeros");
   const none = share({ folder: "" });
   none.set(1);
   none.finish();
@@ -244,10 +272,73 @@ test("an unlinked hunter can't turn it on, and FORGET turns it off", () => {
   assert.equal(l.get(), 0, "linked again, it's still to be turned on");
 });
 
+const EXTRA_BYTES = Buffer.from(Array.from({ length: 32 }, (_, k) => 0x40 + k));
+
+test("the packet carries the hunt's extra after its record", () => {
+  const s = share();
+  s.set(1);
+  s.finish();
+  s.known();
+  s.setExtra(EXTRA_BYTES);
+  s.frame();
+  const { packet } = s.hunts[0]!;
+  assert.equal(packet.length, 196);
+  assert.equal(packet.readUInt32LE(36), 1, "the record's offset doesn't move");
+  assert.deepEqual(packet.subarray(164), EXTRA_BYTES);
+  assert.equal(s.extraOf(), RECORDS + 128, "rf_hunts_extra gets the saved record");
+});
+
+test("without an extra, or an older hunt-log without one, its 32 bytes are zero", () => {
+  const s = share();
+  s.set(1);
+  s.finish();
+  s.known();
+  s.frame();
+  assert.equal(s.hunts[0]!.packet.length, 196);
+  assert.deepEqual(s.hunts[0]!.packet.subarray(164), Buffer.alloc(32));
+
+  const old = share({ withExtra: false });
+  old.set(1);
+  old.finish();
+  old.known();
+  old.frame();
+  assert.equal(old.hunts[0]!.packet.length, 196);
+  assert.deepEqual(old.hunts[0]!.packet.subarray(164), Buffer.alloc(32));
+});
+
+test("one after the other: an extra never carries over to the next hunt", () => {
+  const s = share();
+  s.set(1);
+  s.setExtra(EXTRA_BYTES);
+  s.finish();
+  s.known();
+  s.frame();
+  s.ack(1);
+  s.setExtra(null);
+  s.finish();
+  s.frame();
+  s.ack(2);
+  const other = Buffer.alloc(32, 0xa5);
+  s.setExtra(other);
+  s.finish();
+  s.frame();
+  assert.deepEqual(s.numbers(), [1, 2, 3]);
+  assert.deepEqual(s.hunts[0]!.packet.subarray(164), EXTRA_BYTES);
+  assert.deepEqual(
+    s.hunts[1]!.packet.subarray(164),
+    Buffer.alloc(32),
+    "the next hunt without one has zeros, not the last one's",
+  );
+  assert.deepEqual(s.hunts[2]!.packet.subarray(164), other);
+});
+
 test("its help fits the window, and there's no row without hunt statistics", () => {
-  const lines = share().help().split("\n");
+  const help = share().help();
+  const lines = help.split("\n");
   assert.ok(lines.length <= 6);
   for (const line of lines) assert.ok(line.length <= 26, line);
+  assert.match(help, /pacts,\nyour build, rank, faints/);
+  assert.match(help.replace(/\n/g, " "), /\/unlink there deletes them/);
   const none = share({ log: false });
   assert.equal(none.row, undefined);
   none.known();

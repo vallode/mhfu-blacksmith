@@ -1065,7 +1065,7 @@ test("counts: the village, each hall by number and the Training School, across d
 const HUB_CONNECT = (() => {
   const out = new Uint8Array(139);
   out[0] = OPCODE_CONNECT;
-  out.set(new TextEncoder().encode("Whetstone"), 1);
+  out.set(new TextEncoder().encode("Pokke"), 1);
   out.set([0x02, 0x57, 0x48, 0x53, 0x54, 0x00], 129);
   out.set([0x0a, 0xff, 0xff, 0xfe], 135);
   return out;
