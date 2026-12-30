@@ -118,6 +118,7 @@ static void soul_hit(u8 *hunter) {
 /* A hunter's faint: no health, and the hit. */
 static void soul_faint(u8 *hunter) {
   if (*(s16 *)(hunter + UNIT_HP) <= 0) return; /* the game's own faint, under way */
+  faint_cause = RF_FAINT_SOULLINK;
   *(s16 *)(hunter + UNIT_HP) = 0;
   *(s16 *)(hunter + UNIT_HP_RED) = 0;
   soul_hit(hunter);

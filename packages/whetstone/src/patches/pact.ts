@@ -702,7 +702,20 @@ export interface Drain {
   target: number;
   /** Its calls for a carried Powderstone or Khezu Whelp and for the heat, through hook 8. */
   calls: LoaderCall[];
+  /** Where its four calls return to, for what a faint was; 0 where one isn't told apart. */
+  from: { poison: number; carried: number; heat: number; lava: number };
 }
+
+/** The drain's frame (`addiu $sp, $sp, -16`; `sw $ra, 0xc($sp)`), where the blob reads its caller. */
+const DRAIN_FRAME = [0x27bdfff0, 0xafbf000c] as const;
+/** The poison's timer read (`lh $v1, 0x388($s2)`), at most this many words before its call. */
+const POISON_TIMER = 0x86430388;
+const POISON_REACH = 100;
+/** Hot ground's interval (`andi $a0, $s0, 0xffff`), eight words before its call. */
+const LAVA_TICK = 0x3204ffff;
+
+/** No call told apart: each faint by the drain is "other". */
+const NO_FROM = { poison: 0, carried: 0, heat: 0, lava: 0 };
 
 /**
  * The drain and the two calls of it that Glass skips, or why they can't be
@@ -717,10 +730,28 @@ export function findDrain(gameTask: LoadedOverlay): Drain | string {
   if (target == null) return why;
   const calls = jalsTo(reader.buf, code, target);
   const at = (vaddr: number) => word(reader.buf, vaddr - loadBase);
-  const [, carry, heat] = calls;
+  const [poison, carry, heat, lava] = calls;
   if (calls.length !== 4 || at(carry! - 16) !== CARRY_TICK || at(heat! - 12) !== HEAT_WAIT)
     return why;
-  return { target, calls: [carry!, heat!].map((call) => ({ call, target, overlay: gameTask })) };
+  // Poison's and hot ground's only tell a faint apart: without them nothing else is lost.
+  const framed = DRAIN_FRAME.every((w, k) => at(target + k * 4) === w);
+  const poisoned = Array.from({ length: POISON_REACH }, (_, k) => poison! - (k + 1) * 4).some(
+    (vaddr) => vaddr >= loadBase && at(vaddr) === POISON_TIMER,
+  );
+  // Each call returns past its delay slot.
+  const from = framed
+    ? {
+        poison: poisoned ? poison! + 8 : 0,
+        carried: carry! + 8,
+        heat: heat! + 8,
+        lava: at(lava! - 32) === LAVA_TICK ? lava! + 8 : 0,
+      }
+    : NO_FROM;
+  return {
+    target,
+    calls: [carry!, heat!].map((call) => ({ call, target, overlay: gameTask })),
+    from,
+  };
 }
 
 export interface DryHooks {
@@ -1020,6 +1051,10 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
           rf_pact_test: options.test ? 2 : 1,
           rf_pact_dry: typeof dry === "string" ? 0 : 1,
           rf_pact_drain: typeof drain === "string" ? 0 : drain.target,
+          rf_pact_poison: typeof drain === "string" ? 0 : drain.from.poison,
+          rf_pact_carried: typeof drain === "string" ? 0 : drain.from.carried,
+          rf_pact_heat: typeof drain === "string" ? 0 : drain.from.heat,
+          rf_pact_lava: typeof drain === "string" ? 0 : drain.from.lava,
           rf_pact_thirst: typeof hit === "string" ? 1 : 2,
           rf_pact_rest: typeof rest === "string" ? 0 : rest.target,
           rf_pact_village_roll: typeof village === "string" ? 0 : village.roll,
