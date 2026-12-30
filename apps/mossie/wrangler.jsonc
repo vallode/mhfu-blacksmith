@@ -16,7 +16,8 @@
     // The ad hoc server's counts, for /online and the status message.
     "ADHOC_STATUS_URL": "http://adhoc.vallode.com:27314/status",
     // Its linking API (src/link.ts), signed with the ADHOC_API_SECRET secret. On
-    // the home server only, so by the name that is always that one.
+    // the home server only, so by the name that is always that one. Asked for
+    // through ADHOC_API, below: only the path counts then.
     "ADHOC_API_URL": "http://eu.adhoc.vallode.com:27314",
     // The servers the cron watches (src/watch.ts), each by the name that is always it.
     "ADHOC_WATCH": "EU Germany=http://eu.adhoc.vallode.com:27314/status,SG Singapore=http://sg.adhoc.vallode.com:27314/status,US United States=http://us.adhoc.vallode.com:27314/status",
@@ -40,6 +41,12 @@
     // /link, /unlink, the Link my hunter button and /pings, per Discord user
     // (apps/whetstone/wrangler.jsonc lists them all).
     { "name": "LINK_LIMITER", "namespace_id": "417006", "simple": { "limit": 5, "period": 60 } },
+  ],
+  // Its API through the server's Cloudflare Tunnel, as its own port is plain HTTP: a Workers
+  // VPC service for 127.0.0.1:27314 on the tunnel's machine (the ad hoc server's
+  // README, "Mossie's way in"). `pnpx wrangler@4.152.0 vpc service list` shows it.
+  "vpc_services": [
+    { "binding": "ADHOC_API", "service_id": "01a2c794-52c7-7f53-b744-303a8def79bf" },
   ],
   // The ad hoc server's backups (src/backups.ts). The bucket has to exist, or a
   // deploy fails: `pnpx wrangler@4.152.0 r2 bucket create adhoc-backups`.

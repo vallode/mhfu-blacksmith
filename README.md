@@ -64,7 +64,7 @@ declared as `workspace:*` dependencies.
 
 Dependencies:
 
-- [Node.js](https://nodejs.org/) 22+
+- [Node.js](https://nodejs.org/) 22+, or 26 for `apps/adhoc-server`, which its servers run and CI tests it on
 - [pnpm](https://pnpm.io/) (version pinned in `package.json`; `corepack enable` will pick it up)
 
 From the repository root:

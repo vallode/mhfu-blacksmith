@@ -42,6 +42,7 @@ extern u32 *rf_wounds_list[];        /* the global holding where the next GE com
 extern u8 *const rf_wounds_camera[]; /* the global holding the renderer: its view */
 extern const u8 rf_wounds_draw[];    /* the scene's draw, draw(scene): hook 8's `game` */
 extern const u8 rf_em_chunks[];      /* game_task's per-species table */
+extern const u8 rf_wounds_blue[];    /* 2: carapaceons bleed blue; 1: red (the Blue crab blood option) */
 
 /* A monster's flinch counters (docs/monsters.md, "Monster wounds"). */
 #define FLINCH_COUNT 0x582   /* u8 a part: its flinches */
@@ -420,6 +421,7 @@ static int shell(const u8 *m, u32 part) {
 #define SHADES 16
 enum { HIDE, RIM, LIP, FLESH }; /* untouched hide (white: multiplies by nothing), a pale rim, a dark lip, the flesh */
 static const u32 shade_colour[4] = {0xffffffff, 0xffb4c0d0, 0xff10103c, 0xff2a2a96};
+static const u32 crab_colour[4] = {0xffffffff, 0xffb4c0d0, 0xff3c1810, 0xff963c10}; /* the lip and flesh navy */
 static u8 textures[2][TEXELS * TEXELS / 2] __attribute__((aligned(16))); /* rakes, then the crack */
 
 /* The distance from (u, v) to the segment from a to b, and how far along it, 0 to 1. */
@@ -521,6 +523,7 @@ static void make_crack(u8 *t) {
 #define DRIP_FALL 1.2f    /* of the capsule's radius */
 #define DRIP_SIZE 0.12f   /* of the capsule's radius */
 #define BLOOD 0x00080664  /* dark red, its alpha apart */
+#define CRAB_BLOOD 0x00783200 /* and a carapaceon's: the blue of its hits' blood (crab-blood.ts) */
 #define UNCACHED 0x40000000
 
 struct node {
@@ -1032,6 +1035,12 @@ static vec3 turn_to_camera(const float *view, vec3 d) {
                 d.x * view[2] + d.y * view[6] + d.z * view[10]};
 }
 
+/* Whether a monster's blood is blue: a carapaceon's, the species the game gives its own colour row. */
+static int bleeds_blue(const u8 *m) {
+  const u32 em = m[UNIT_TYPE];
+  return (u32)rf_wounds_blue == 2 && (em == 48 || em == 86 || em == 67 || em == 87 || em == 66 || em == 73 || em == 55);
+}
+
 /* One wounded monster's pass, after the scene's solid things. */
 static u32 *wound_pass(u32 *out, u32 k, const float *view) {
   struct drawn *d = &drawn[k];
@@ -1039,6 +1048,9 @@ static u32 *wound_pass(u32 *out, u32 k, const float *view) {
   const u8 *m = d->monster;
   const u32 flashing = w->flash && w->flash_part != NONE;
   const u32 part = flashing ? w->flash_part : w->part;
+  const int blue = bleeds_blue(m);
+  const u32 *shades = blue ? crab_colour : shade_colour;
+  const u32 blood = blue ? CRAB_BLOOD : BLOOD;
   drops_of[k] = 0;
   if (!plain(d->from, d->to) || !place(m, part)) return out;
   float world[12];
@@ -1126,7 +1138,7 @@ static u32 *wound_pass(u32 *out, u32 k, const float *view) {
   const float bleed = flashing ? (float)w->flash / (float)FLASH : 0.0f;
   const float deep = bleed > open ? bleed : open;
   u32 *palette = (u32 *)((u32)palettes[k] | UNCACHED);
-  for (u32 s = 0; s < SHADES; s++) palette[s] = toward_white(shade_colour[s < 4 ? s : 0], deep);
+  for (u32 s = 0; s < SHADES; s++) palette[s] = toward_white(shades[s < 4 ? s : 0], deep);
 
   *out++ = OFFSET; /* our addresses are whole: the game's lists may leave one set */
   *out++ = VTYPE | FLOAT_POSITIONS | COLOURS_8888;
@@ -1219,15 +1231,15 @@ static u32 *wound_pass(u32 *out, u32 k, const float *view) {
       const vec3 c = add(add(hide, times(along, ((float)j - 0.5f) * 0.25f * width * 0.5f)),
                          add((vec3){0.0f, -fall * fall * DRIP_FALL * r, 0.0f}, times(toward_camera, r * 0.1f)));
       const float size = r * DRIP_SIZE;
-      const u32 inner = (u32)(235.0f * alpha) << 24 | BLOOD;
+      const u32 inner = (u32)(235.0f * alpha) << 24 | blood;
       struct vertex *v = (struct vertex *)((u32)drop_vertices[k][drops_of[k]] | UNCACHED);
       for (u32 s = 0; s < 8; s++) {
         const float *p = around[s], *q = around[(s + 1) & 7];
         *v++ = (struct vertex){inner, c.x, c.y, c.z};
         const vec3 e = add(c, add(times(right, p[0] * size), times(up, p[1] * size)));
         const vec3 f = add(c, add(times(right, q[0] * size), times(up, q[1] * size)));
-        *v++ = (struct vertex){BLOOD, e.x, e.y, e.z};
-        *v++ = (struct vertex){BLOOD, f.x, f.y, f.z};
+        *v++ = (struct vertex){blood, e.x, e.y, e.z};
+        *v++ = (struct vertex){blood, f.x, f.y, f.z};
       }
       drops_of[k]++;
     }

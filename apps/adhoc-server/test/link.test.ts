@@ -22,6 +22,7 @@ import {
   TAG_LEN,
   NAME_CHARS,
   DISCORD_NAME_LEN,
+  REST_LEN,
   SEQUENCE_LEN,
   SEQUENCE_MS,
   TRIES,
@@ -114,7 +115,7 @@ const asciiAt = (bytes: Uint8Array, at: number, len: number) =>
     .toString("latin1")
     .replace(/\0+$/, "");
 
-test("start: six d-pad directions, and a sequence that lasts 10 minutes", () => {
+test("start: eight d-pad directions, and a sequence that lasts 10 minutes", () => {
   const now = 1234;
   const store = new MemoryStore();
   const linker = new Linker({
@@ -123,8 +124,7 @@ test("start: six d-pad directions, and a sequence that lasts 10 minutes", () => 
     random: (n) => new Uint8Array(n).fill(0xff),
   });
   const { buttons, expiresAt } = linker.start("42", "Alice", "tok")!;
-  assert.equal(buttons.length, SEQUENCE_LEN);
-  assert.deepEqual(buttons, [7, 7, 7, 7, 7, 7]);
+  assert.deepEqual(buttons, Array(SEQUENCE_LEN + REST_LEN).fill(7));
   assert.equal(expiresAt, now + SEQUENCE_MS);
 });
 
@@ -135,7 +135,10 @@ test("start: any random byte becomes a d-pad direction, never a face button", ()
     now: () => 0,
     random: makeRandom([[0, 1, 2, 3, 0x84, 0xfe]]),
   });
-  assert.deepEqual(linker.start("42", "Alice", "tok")!.buttons, [4, 5, 6, 7, 4, 6]);
+  assert.deepEqual(
+    linker.start("42", "Alice", "tok")!.buttons.slice(0, SEQUENCE_LEN),
+    [4, 5, 6, 7, 4, 6],
+  );
 });
 
 test("start: the same account asking again replaces its waiting sequence", () => {
@@ -172,8 +175,8 @@ test("start: two accounts never get the same sequence, retrying on a collision",
   });
   const first = linker.start("A", "Alice", "tok")!;
   const second = linker.start("B", "Bob", "tok")!;
-  assert.deepEqual(first.buttons, seq);
-  assert.deepEqual(second.buttons, other);
+  assert.deepEqual(first.buttons.slice(0, SEQUENCE_LEN), seq);
+  assert.deepEqual(second.buttons.slice(0, SEQUENCE_LEN), other);
   assert.notDeepEqual(first.buttons, second.buttons);
   const answer = linker.packet({ mac: mac(1) }, enter(second.buttons));
   assert.equal(answer.replies[0]![4], LINKED);
@@ -217,6 +220,7 @@ test("ENTER: a waiting sequence sends one LINKED, stores the row and tells Disco
   assert.deepEqual(events[0]!.waiting, {
     discordId: "42",
     discordName: "Alice",
+    rest: buttons.slice(SEQUENCE_LEN).join(""),
     token: "tok",
     expiresAt,
   });
@@ -320,7 +324,8 @@ test("ENTER: a sequence waiting again for another account links it, not the last
   const from: Sender = { mac: mac(1) };
   const { buttons } = linker.start("42", "Alice", "tok")!;
   const first = linker.packet(from, enter(buttons, undefined, "One"));
-  assert.deepEqual(linker.start("43", "Bob", "tok2")!.buttons, buttons);
+  const again = linker.start("43", "Bob", "tok2")!.buttons;
+  assert.deepEqual(again.slice(0, SEQUENCE_LEN), buttons.slice(0, SEQUENCE_LEN));
   const second = linker.packet(from, enter(buttons, undefined, "Two"));
   assert.equal(second.replies[0]![4], LINKED);
   assert.notEqual(second.hunter, first.hunter);
@@ -827,6 +832,38 @@ test("WRONG: fifty wrong entries from anyone lock everyone out, even a correct s
   now = TRIES_MS;
   linker.start("A", "Alice", "tok")!;
   assert.equal(linker.packet(fresh, enter(second)).replies[0]![4], LINKED);
+});
+
+test("ENTER: eight buttons have to be right to the last; an older disc's six do as they are", () => {
+  const store = new MemoryStore();
+  const linker = new Linker({ store, now: () => 0 });
+  const from = (n: number): Sender => ({ mac: mac(n), addr: `10.0.0.${n}` });
+  const all = (buttons: number[]) => {
+    const out = enter(buttons);
+    out.set(buttons, HEADER);
+    return out;
+  };
+  const { buttons } = linker.start("A", "Alice", "tok")!;
+  assert.equal(buttons.length, SEQUENCE_LEN + REST_LEN);
+  const off = [...buttons.slice(0, -1), 4 + ((buttons.at(-1)! - 3) % 4)];
+  assert.equal(linker.packet(from(1), all(off)).replies[0]![4], WRONG);
+  const linked = linker.packet(from(1), all(buttons)).replies[0]!;
+  assert.equal(linked[4], LINKED);
+  assert.deepEqual(linker.packet(from(1), all(buttons)).replies[0], linked);
+  const old = linker.start("B", "Bob", "tok")!.buttons;
+  assert.equal(linker.packet(from(2), enter(old)).replies[0]![4], LINKED);
+});
+
+test("WRONG: whoever uses up everyone's tries of six buttons locks out no disc that enters eight", () => {
+  const linker = new Linker({ store: new MemoryStore(), now: () => 0 });
+  for (let k = 0; k < ALL_TRIES; k++)
+    linker.packet({ mac: mac(k), addr: `10.0.${k}.1` }, enter([0, 0, 0, 0, 0, 0]));
+  const { buttons } = linker.start("A", "Alice", "tok")!;
+  const from: Sender = { mac: mac(200), addr: "10.9.9.9" };
+  assert.equal(linker.packet(from, enter(buttons)).replies[0]![4], WRONG);
+  const whole = enter(buttons);
+  whole.set(buttons, HEADER);
+  assert.equal(linker.packet(from, whole).replies[0]![4], LINKED);
 });
 
 test("start: refuses past MAX_WAITING, but an account asking again still gets one", () => {

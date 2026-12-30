@@ -19,6 +19,11 @@
  *   STATS_HOST        stats address (default 127.0.0.1)
  *   STATS_PORT        stats port (default 8888; 0 turns it off)
  *   STATUS_PORT       public status port, on HOST (default 27314; 0 turns it off)
+ *   ACCESS_TEAM       the Cloudflare Access team's domain and, in ACCESS_AUD, the application's
+ *   ACCESS_AUD        audience tag: with both, what reaches the stats port from outside needs
+ *                     Access's login (server/access.ts; not checked without them)
+ *   API_LOCAL         1: the status port answers Mossie's API only to the machine itself, for
+ *                     when Mossie comes through the tunnel
  *   HISTORY_FILE      where the dashboard's minute history is kept (default
  *                     $STATE_DIRECTORY/history.jsonl, which systemd sets; none without either)
  *   STATE_FILE        where pact rounds, Soullink and waiting links are saved for a crash or
@@ -33,6 +38,15 @@
  *   MAX_CONNS         connections in all (default 4000)
  *   MAX_PER_IP        connections from one address (default 256)
  *   MAX_PER_MAC       relay sockets of one player (default 20)
+ *   TEAM_ACCOUNTS     the team's Discord account IDs, each alone or as name=id, with commas: they
+ *                     get the Team mark, and only they may go by the name (marks.ts, names.ts);
+ *                     the same on all linked servers (default: none)
+ *   EARLY_TESTER_UNTIL  linking a hunter before this date or time gives the Early Tester mark
+ *                     (default DEFAULT_EARLY_TESTER_UNTIL in marks.ts; empty: no cutoff)
+ *   EVENT_QUESTS_DIR  folder of the event quests to hand out, the home's alone (events.ts;
+ *                     none without it)
+ *   RELEASES_URL      where Whetstone's releases are listed, to tell a disc of a newer one
+ *                     (default DEFAULT_RELEASES_URL in releases.ts; empty turns it off)
  *   WELCOME           chat line to a Whetstone disc as it logs in, once a day
  *                     per player (default: the Discord link; empty turns it off)
  *   RELAY_HELP        chat line to a Whetstone disc in a group with no relay socket, once an

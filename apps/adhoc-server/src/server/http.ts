@@ -33,6 +33,8 @@ export const STATUS_HEADERS_MS = 3000;
 export const STATUS_REQUEST_MS = 5000;
 /** How often Node holds connections to those two (by itself, every 30 s). */
 export const STATUS_CHECK_MS = 1000;
+/** Connections to the status port at once: at STATUS_PER_IP each, 64 addresses' worth. */
+export const STATUS_MAX = 512;
 /** Connections from one address (`addressKey`) to the status port at once. */
 export const STATUS_PER_IP = 8;
 /** A refused signature is logged at most this often. */

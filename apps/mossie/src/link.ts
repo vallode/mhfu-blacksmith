@@ -2,7 +2,7 @@
  * Linking Whetstone hunters to Discord accounts (docs/account-linking.md):
  * /link, the status message's "Link my hunter" button, and /unlink.
  *
- * /link asks the ad hoc server (apps/adhoc-server, api.ts) for six PSP
+ * /link asks the ad hoc server (apps/adhoc-server, api.ts) for eight PSP
  * buttons and shows them to the caller only. The player presses them in game;
  * the server then edits this same reply itself, through the interaction's
  * token, to say the link is made. /unlink lists the caller's hunters as a
@@ -40,6 +40,11 @@ const ANSWER_MS = 8000;
 export const PSP_BUTTONS = ["△", "○", "×", "□", "↑", "→", "↓", "←"] as const;
 
 export interface LinkEnv {
+  /**
+   * The way to the ad hoc server's API through its Cloudflare Tunnel (wrangler.jsonc's
+   * vpc_services), so what's asked and answered isn't readable on the way. Without it, plain HTTP.
+   */
+  ADHOC_API?: { fetch: typeof fetch };
   /** The ad hoc server's API, with no trailing slash. */
   ADHOC_API_URL?: string;
   /** The API's shared secret (the server's LINK_SECRET). */
@@ -103,7 +108,10 @@ export async function callServer<T>(
   nowS = Math.floor(Date.now() / 1000),
 ): Promise<T> {
   const body = JSON.stringify(input);
-  const res = await fetcher(`${env.ADHOC_API_URL ?? API_URL}${path}`, {
+  const send: typeof fetch = env.ADHOC_API
+    ? (url, init) => env.ADHOC_API!.fetch(url, init)
+    : fetcher;
+  const res = await send(`${env.ADHOC_API_URL ?? API_URL}${path}`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -130,6 +138,7 @@ export function buttonsMessage(buttons: number[], expiresAt: number): MessageDat
     content: [
       `In Whetstone, turn **Online** on, open **Link to Discord** (START › Whetstone, page 2) and press${dpad}:`,
       `# ${sequence}`,
+      ...(buttons.length > 6 ? ["-# An older Whetstone takes only the first six."] : []),
       `-# Works until <t:${Math.floor(expiresAt / 1000)}:t>.`,
     ].join("\n"),
     components: [],

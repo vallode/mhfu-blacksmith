@@ -18,6 +18,7 @@ import { Conn, isToldOf } from "./conn.js";
 import { FORWARDS_PER_SECOND, BEACON_NUMBER, OUT, MEASURE_MS } from "./constants.js";
 import type { HubCore } from "./core.js";
 import type { Link } from "./options.js";
+import { allow } from "./per-second.js";
 
 /** Another server, and its players as this one knows them. */
 export interface Peer {
@@ -71,12 +72,7 @@ export class Federation {
   forward(conn: Conn, dport: number, payload: Uint8Array): void {
     if (!this.peers.has(HOME)) return;
     const login = this.hub.sessions.voiceOf(conn) ?? conn;
-    const second = Math.floor(this.hub.now() / 1000);
-    if (login.forwardsSecond !== second) {
-      login.forwardsSecond = second;
-      login.forwards = 0;
-    }
-    if (login.forwards!++ < FORWARDS_PER_SECOND)
+    if (allow(login, "forwards", FORWARDS_PER_SECOND, this.hub.now()))
       this.pass(HOME, conn, BEACON_NUMBER, dport, payload);
   }
 

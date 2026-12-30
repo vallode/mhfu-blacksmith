@@ -202,6 +202,14 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "monsterAi.blueCrabBlood",
+    section: "Monster stats",
+    label: "Blue crab blood",
+    help: "Crabs bleed a deep blue when hit: Hermitaurs, Ceanataurs, their Daimyo and Shogun kin and Shen Gaoren. Everyone else bleeds as before.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "monsterAi.smallHits",
     section: "Monster stats",
     label: "Large monsters scatter small ones",

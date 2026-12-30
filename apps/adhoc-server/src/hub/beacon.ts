@@ -18,6 +18,7 @@ import {
 } from "./constants.js";
 import type { HubCore } from "./core.js";
 import { questTaker } from "./halls.js";
+import { allow } from "./per-second.js";
 
 /** Where a player in a group last sent a PACT or SOUL from: of those on a shared MAC, one that has. */
 export function pactSocketOf(group: Group, mac: string): Conn["pactSocket"] {
@@ -68,14 +69,8 @@ export class Beacon {
     const events = this.hub.options.events;
     if (!events || conn.closed) return;
     const who = this.hub.sessions.voiceOf(conn) ?? conn;
-    const second = Math.floor(this.hub.now() / 1000);
-    if (who.eventsSecond !== second) {
-      who.eventsSecond = second;
-      who.eventsAsked = 0;
-    }
     // Every packet counts, answered or not: each costs a lookup.
-    if (who.eventsAsked! >= EVENTS_PER_SECOND) return;
-    who.eventsAsked!++;
+    if (!allow(who, "events", EVENTS_PER_SECOND, this.hub.now())) return;
     const reply = events.answer(payload);
     if (!reply) return;
     this.hub.outbox.datagram(BEACON_BSSID, port, conn, reply);
@@ -106,13 +101,7 @@ export class Beacon {
     const group = ctl?.group;
     const ask = readPact(payload);
     if (!pacts || !ctl || !group || group.hall < 0 || !ask) return;
-    const second = Math.floor(this.hub.now() / 1000);
-    if (ctl.pactsSecond !== second) {
-      ctl.pactsSecond = second;
-      ctl.pactsAsked = 0;
-    }
-    if (ctl.pactsAsked! >= PACTS_PER_SECOND) return;
-    ctl.pactsAsked!++;
+    if (!allow(ctl, "pacts", PACTS_PER_SECOND, this.hub.now())) return;
     ctl.pactSocket = { conn, port };
     const members = [...group.members].map((m) => ({
       mac: m.mac!,
@@ -143,13 +132,7 @@ export class Beacon {
     const group = ctl?.group;
     const ask = readSoul(payload);
     if (!souls || !ctl || !group || group.hall < 0 || !ask) return;
-    const second = Math.floor(this.hub.now() / 1000);
-    if (ctl.soulsSecond !== second) {
-      ctl.soulsSecond = second;
-      ctl.soulsAsked = 0;
-    }
-    if (ctl.soulsAsked! >= SOULS_PER_SECOND) return;
-    ctl.soulsAsked!++;
+    if (!allow(ctl, "souls", SOULS_PER_SECOND, this.hub.now())) return;
     ctl.pactSocket = { conn, port };
     const answer = souls.ask(group.key, ctl.mac!, ask);
     if (!answer) return;
@@ -171,13 +154,7 @@ export class Beacon {
     const voice = this.hub.sessions.voiceOf(conn);
     const asker = voice ?? conn;
     const now = this.hub.now();
-    const second = Math.floor(now / 1000);
-    if (asker.pingSecond !== second) {
-      asker.pingSecond = second;
-      asker.pingsAsked = 0;
-    }
-    if (asker.pingsAsked! >= PINGS_PER_SECOND) return;
-    asker.pingsAsked!++;
+    if (!allow(asker, "pings", PINGS_PER_SECOND, now)) return;
     const { stamp, ms } = readPing(payload);
     if (voice && ms !== undefined) {
       ctl.told = { ms, at: now };
@@ -210,13 +187,7 @@ export class Beacon {
     const ctl = this.hub.sessions.loginOf(conn);
     if (!ctl || conn.closed || (ctl.group?.hall ?? -1) < 0 || !readsRoster(ctl.product!)) return;
     const asker = this.hub.sessions.voiceOf(conn) ?? conn;
-    const second = Math.floor(this.hub.now() / 1000);
-    if (asker.rosterSecond !== second) {
-      asker.rosterSecond = second;
-      asker.rostersAsked = 0;
-    }
-    if (asker.rostersAsked! >= ROSTER_ASKS_PER_SECOND) return;
-    asker.rostersAsked!++;
+    if (!allow(asker, "rosters", ROSTER_ASKS_PER_SECOND, this.hub.now())) return;
     const { hunters, parties } = this.hub.halls.roster(gameKey(ctl.product!));
     for (const part of rosterPackets(payload, [...hunters, ...parties]))
       this.hub.outbox.datagram(BEACON_BSSID, port, conn, part);
@@ -276,13 +247,9 @@ export class Beacon {
 
   /** Counts a link packet against its player's LINKS_PER_SECOND, or HUNTS_PER_SECOND; whether it's past it. */
   private tooManyLinks(login: Conn, hunt: boolean): boolean {
-    const second = Math.floor(this.hub.now() / 1000);
-    if (login.linksSecond !== second) {
-      login.linksSecond = second;
-      login.linksAsked = 0;
-      login.huntsAsked = 0;
-    }
-    if (hunt) return ++login.huntsAsked! > HUNTS_PER_SECOND;
-    return ++login.linksAsked! > LINKS_PER_SECOND;
+    const now = this.hub.now();
+    return hunt
+      ? !allow(login, "hunts", HUNTS_PER_SECOND, now)
+      : !allow(login, "links", LINKS_PER_SECOND, now);
   }
 }

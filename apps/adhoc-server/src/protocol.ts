@@ -38,6 +38,16 @@ export const CTL_C2S_SIZE: Record<number, number> = {
   [OPCODE_CHAT]: 1 + 64,
 };
 
+/** Server-to-client packet sizes, by opcode: what a client reads the stream with. */
+export const CTL_S2C_SIZE: Record<number, number> = {
+  [OPCODE_CONNECT]: 1 + NICKNAME_LEN + 6 + 4,
+  [OPCODE_DISCONNECT]: 1 + 4,
+  [OPCODE_SCAN]: 1 + GROUP_LEN + 6,
+  [OPCODE_SCAN_COMPLETE]: 1,
+  [OPCODE_CONNECT_BSSID]: 1 + 6,
+  [OPCODE_CHAT]: 1 + 64 + NICKNAME_LEN,
+};
+
 export const INIT_PDP = 0;
 export const INIT_PTP_LISTEN = 1;
 export const INIT_PTP_CONNECT = 2;

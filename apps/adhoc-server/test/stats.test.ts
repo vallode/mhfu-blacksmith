@@ -26,6 +26,7 @@ import {
   whereOf,
 } from "../src/stats.js";
 import { huntRecord } from "./hunt-record.js";
+import { Hub } from "../src/hub.js";
 import { sampleBoards } from "../src/server.js";
 import { SqliteStore } from "../src/store.js";
 
@@ -410,13 +411,48 @@ test("sampleBoards: each sample counts for as long as the samples are apart", ()
   mock.timers.enable({ apis: ["setInterval"] });
   try {
     const stats = new StatsStore(":memory:");
-    const timer = sampleBoards(new Tracker(stats, Date.now, 5), () => [
-      { hunter: A, group: "POKKE" },
-    ]);
+    const timer = sampleBoards(
+      new Tracker(stats, Date.now, 5),
+      () => [{ hunter: A, group: "POKKE" }],
+      new Hub({ flushMs: 0 }),
+    );
     mock.timers.tick(5000);
     assert.equal(value(stats, "playtime", A), 5);
     mock.timers.tick(5000);
     assert.equal(value(stats, "playtime", A), 10);
+    clearInterval(timer);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("sampleBoards: a sample that fails is counted and logged, and the next still runs", () => {
+  mock.timers.enable({ apis: ["setInterval"] });
+  try {
+    const stats = new StatsStore(":memory:");
+    const lines: [string, string | undefined][] = [];
+    const hub = new Hub({ flushMs: 0, log: (line, level) => lines.push([line, level]) });
+    mock.method(
+      stats,
+      "add",
+      () => {
+        throw new Error("disk full");
+      },
+      { times: 1 },
+    );
+    const timer = sampleBoards(
+      new Tracker(stats, Date.now, 5),
+      () => [{ hunter: A, group: "POKKE" }],
+      hub,
+    );
+    mock.timers.tick(5000);
+    assert.equal(hub.totals.errors, 1);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0]![0], /^leaderboards: error: Error: disk full/);
+    assert.equal(lines[0]![1], "error");
+    mock.timers.tick(5000);
+    assert.equal(value(stats, "playtime", A), 5);
+    assert.equal(hub.totals.errors, 1);
     clearInterval(timer);
   } finally {
     mock.timers.reset();

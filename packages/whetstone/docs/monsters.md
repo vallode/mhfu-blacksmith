@@ -407,7 +407,8 @@ icon or a glow.
   pale rim, a dark lip and red flesh down the middle. Its colours multiply
   the hide (blend `0x0A`, the source times the scene), so the hide's own
   texture and light show through. The palette is faded toward white (which
-  multiplies by nothing) as a wound opens over 12 frames and heals, and a
+  multiplies by nothing; on a carapaceon the flesh and
+  drops are navy, [Blue crab blood](blood.md#blue-crab-blood)) as a wound opens over 12 frames and heals, and a
   burst shows it at full for 18 frames, bleeding, then closes. A part is
   shell when the softest cut hitzone among its hitboxes is under 35
   (Rathalos' back, wings and tail; none of Yian Kut-Ku's). The rows are the
