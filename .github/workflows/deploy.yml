@@ -3,7 +3,8 @@
 #
 # - On demand: Actions > Deploy > Run workflow, picking the branch in "Use
 #   workflow from" and what to deploy. "all" is the sites and Mossie.
-# - On its own: every push to main that changes apps/adhoc-server deploys the
+# - On its own: every push to main that changes what's in apps/adhoc-server,
+#   docs, tests and the machines' scripts aside (see "on" below), deploys the
 #   ad hoc server. Nothing else deploys without being asked.
 #
 # randomfu isn't deployed.
@@ -70,8 +71,22 @@ on:
   # the server. After changing the ad hoc job, run it by hand.
   push:
     branches: [main]
+    # Each deploy pauses everyone playing, so what can't change the running
+    # server is left out: docs, tests, the scripts only testing runs, and
+    # deploy/, which reaches a machine through setup.sh, not a release. The
+    # last pattern to match a file wins, so the exclusions stay below the
+    # folder; a push with any file left in deploys. So after a failed deploy,
+    # a fix to only those files needs Run workflow. Nor does a change to what
+    # the build reads from outside the folder (data/, the sites' look, pact.c)
+    # deploy: it ships with the next one.
     paths:
       - apps/adhoc-server/**
+      - "!apps/adhoc-server/**/*.md"
+      - "!apps/adhoc-server/test/**"
+      - "!apps/adhoc-server/deploy/**"
+      - "!apps/adhoc-server/scripts/differential.ts"
+      - "!apps/adhoc-server/scripts/load.ts"
+      - "!apps/adhoc-server/scripts/soak.ts"
   workflow_dispatch:
     inputs:
       site:
