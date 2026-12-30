@@ -1270,14 +1270,14 @@ function pieceBox(pieces: readonly (readonly [number, number, number?])[]) {
     b.pad();
     return b.frame(pressed);
   };
-  return { ...b, screen, hold, view: () => cpu.u32(b.g.symbol("rf_box_view")) };
+  return { ...b, screen, hold, arm: b.hold, view: () => cpu.u32(b.g.symbol("rf_box_view")) };
 }
 const header = (b: { drawn: string[] }) => b.drawn.find((s) => s.includes("Show: "));
 
 test("L opens a look's pieces on Change Equipment's screen: every armor owned that fits, the look's marked worn", () => {
   const b = pieceBox([
     [2, 401],
-    [5, 32], // a weapon
+    [5, 12], // a weapon, with none held
     [2, 32],
     [3, 20],
     [0, 52], // male only
@@ -1369,6 +1369,83 @@ test("emptying a look that isn't worn leaves the one worn on", () => {
   assert.equal(b.worn(), 1);
 });
 
+test("the grid has the weapons of the held one's type: one goes on the look, and off it, as armor does", () => {
+  const b = pieceBox([
+    [5, 10],
+    [2, 32],
+    [5, 11],
+    [5, 12], // another type
+    [6, 5], // a bow
+    [5, 1200], // past the table
+  ]);
+  b.arm(IRON_SWORD);
+  b.cpu.setU16(SAVE + 0x44c0, 0);
+  b.setLook(0, NARGA);
+  b.frame(B.l);
+  assert.deepEqual(b.screen.slots, [0, 1, 2]);
+  assert.equal(b.screen.worn[0], NONE);
+  assert.equal(b.cpu.u8(MENU_OBJECT + 0x35), 1, "a weapon's card");
+  b.frame(B.right);
+  assert.equal(b.cpu.u8(MENU_OBJECT + 0x35), 0, "armor's");
+  b.frame(B.right);
+  assert.deepEqual([b.screen.upper, b.screen.lower], [0, 2], "the weapon held, and the cursor's");
+  b.frame(B.confirm);
+  assert.equal(b.weapon(0), BUSTER_SWORD);
+  assert.deepEqual(b.look(0), NARGA);
+  assert.deepEqual([b.worn(), b.screen.worn[0], b.reloads.length], [1, 2, 1]);
+  assert.ok(header(b)!.includes("Take off"));
+  b.frame(B.confirm);
+  assert.equal(b.weapon(0), 0);
+  assert.deepEqual([b.worn(), b.screen.worn[0], b.reloads.length], [1, NONE, 2]);
+  b.frame(B.select);
+  b.frame(B.down);
+  b.frame(B.confirm);
+  assert.deepEqual(b.screen.slots, [0, 2]);
+  assert.ok(header(b)!.includes("Show: Weapon"));
+});
+
+test("a look's weapon of another type than the one held is in the grid too, to be taken off", () => {
+  const b = pieceBox([
+    [5, 10],
+    [5, 12],
+    [6, 5],
+  ]);
+  b.arm(IRON_SWORD);
+  b.cpu.setU16(SAVE + 0x44c0, 0);
+  b.setLook(0, NARGA);
+  b.setWeapon(0, BOW);
+  b.frame(B.l);
+  assert.deepEqual(b.screen.slots, [0, 2]);
+  assert.deepEqual([b.screen.upper, b.screen.lower], [2, 0], "the look's, not the one held");
+  b.frame(B.right);
+  assert.deepEqual([b.screen.upper, b.screen.lower], [2, -1]);
+  b.frame(B.confirm);
+  assert.equal(b.weapon(0), 0);
+  b.frame(B.confirm);
+  assert.equal(b.weapon(0), BOW, "and back on");
+});
+
+test("a look's weapon that's in no slot any more is still on the upper card", () => {
+  const b = pieceBox([[5, 10]]);
+  b.arm(IRON_SWORD);
+  b.cpu.setU16(SAVE + 0x44c0, 0);
+  b.setWeapon(0, BUSTER_SWORD);
+  b.frame(B.l);
+  assert.deepEqual([b.screen.upperId, b.screen.lower], [11, 0]);
+  assert.ok(header(b)!.includes("Take off"));
+  b.frame(B.square);
+  assert.equal(b.weapon(0), 0, "□ takes it off all the same");
+  assert.deepEqual([b.screen.upper, b.screen.lower], [0, 0], "the one held");
+  assert.ok(!header(b)!.includes("Take off"));
+  const reloads = b.reloads.length;
+  b.frame(B.square);
+  assert.equal(b.sounds.at(-1), 21, "nothing to take off");
+  assert.equal(b.reloads.length, reloads);
+  b.setWeapon(0, W(5, 1200));
+  b.frame();
+  assert.equal(b.screen.upper, 0, "not a weapon: the one held");
+});
+
 test("SELECT shows one part's pieces, the cursor staying on its piece; a part with none is refused", () => {
   const b = pieceBox([
     [2, 401],
@@ -1380,7 +1457,10 @@ test("SELECT shows one part's pieces, the cursor staying on its piece; a part wi
   b.frame(B.right);
   assert.equal(b.screen.cursor, 2);
   b.frame(B.select);
-  assert.ok(b.drawn.includes("~C05Show~C00: >All, Head, Chest, Arms, Waist, Legs"));
+  assert.ok(b.drawn.includes("~C05Show~C00: >All, Weapon, Head, Chest, Arms, Waist, Legs"));
+  b.frame(B.down);
+  b.frame(B.confirm);
+  assert.equal(b.sounds.at(-1), 21, "no weapons");
   b.frame(B.down);
   b.frame(B.confirm);
   assert.equal(b.sounds.at(-1), 21, "no helmets");
@@ -1450,6 +1530,18 @@ test("a look's piece that's in no slot any more is still on the upper card", () 
   assert.equal(b.screen.upperId, 401);
   assert.equal(b.screen.lower, 0);
   assert.equal(b.screen.worn[3], NONE);
+  b.frame(B.square);
+  assert.deepEqual(b.look(0), [402, 362, 0, 340, 393], "□ takes it off all the same");
+});
+
+test("a look's piece the hunter's sex can't wear is on the upper card, for □ to take off", () => {
+  const b = pieceBox([[0, 402]]);
+  b.setLook(0, [52, 252, 0, 0, 0]); // Guardian Boots: male only
+  b.frame(B.l);
+  assert.equal(b.screen.upperId, 52);
+  assert.ok(header(b)!.includes("Take off"));
+  b.frame(B.square);
+  assert.deepEqual(b.look(0), [0, 252, 0, 0, 0]);
 });
 
 test("the grid's view says when SELECT's list is open, for △ to mark nothing behind it", () => {
@@ -1540,8 +1632,8 @@ test("on the look's pieces the game's own hints stay out and every piece can be 
   );
 });
 
-test("L is refused with no armor to show, and where Change Equipment's screen isn't in, which the help leaves out", () => {
-  const none = pieceBox([[5, 32]]);
+test("L is refused with nothing to show, and where Change Equipment's screen isn't in, which the help leaves out", () => {
+  const none = pieceBox([[5, 12]]); // no weapon held
   none.frame(B.l);
   assert.equal(none.screen.draws, 0);
   assert.equal(none.sounds.at(-1), 21);
@@ -1753,17 +1845,17 @@ test("the look worn is said to everyone when it changes and every 2 seconds (60 
   assert.deepEqual(n.sent[2]!.data, n.sent[1]!.data);
 });
 
-test("the look's weapon is said in the packet's last two bytes, and a change of it alone is said at once", () => {
+test("the look's weapon is said in the packet's last two bytes, and a change of it alone is said once it settles", () => {
   const n = netBox();
   n.setLook(0, MIXED);
   n.setWeapon(0, BUSTER_SWORD);
   n.cpu.setU8(saved("wardrobe_worn"), 1);
   n.frames(30);
   assert.deepEqual(n.sent.at(-1)!.data, packet(OWN_ID, [0, 252, 32, 20, 54], MAGIC, BUSTER_SWORD));
-  const said = n.sent.length;
   n.setWeapon(0, BOW);
-  n.frames(1);
-  assert.equal(n.sent.length, said + 1);
+  n.frames(20);
+  assert.ok(!n.sent.some((s) => s.data.readUInt16LE(18) === BOW), "not while they may be picking");
+  n.frames(30);
   assert.deepEqual(n.sent.at(-1)!.data, packet(OWN_ID, [0, 252, 32, 20, 54], MAGIC, BOW));
   n.cpu.setU8(saved("wardrobe_worn"), 0);
   n.frames(1);

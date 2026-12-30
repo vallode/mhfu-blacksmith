@@ -147,7 +147,8 @@ const BOX: Row[] = [
   ["box-item-sets", "box", "down*6 cross:1"],
   ["box-layered-armor", "box", "down*7 cross:1.5"],
   ["box-layered-armor-pieces", "box-layered-armor", "ltrigger:0.7"],
-  ["box-layered-armor-chest", "box-layered-armor-pieces", "select:0.5 down*2 cross:0.7"],
+  ["box-layered-armor-chest", "box-layered-armor-pieces", "select:0.5 down*3 cross:0.7"],
+  ["box-layered-armor-weapon", "box-layered-armor-pieces", "select:0.5 down cross:0.7"],
   // A Tigrex look, dyed blue with yellow trim, the hunter turned to face the camera.
   [
     "box-layered-armor-dyes",

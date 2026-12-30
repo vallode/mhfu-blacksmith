@@ -559,10 +559,11 @@ its [dyes](dyes.md): one of ten colors for the body and one for the trim of
 each piece, or of every piece at once, seen on the hunter as they're picked.
 L opens the look's pieces, empty look or not, on the game's own Change
 Equipment screen, to change one at a time: its grid has every piece of armor
-in the box that the hunter's sex can wear, the look's marked with the game's
+in the box that the hunter's sex can wear and every weapon of the held one's
+type (a look's of another type is there too, to be taken off), the look's marked with the game's
 "E", and its cards compare the part's piece now with the one under the cursor.
 × puts a piece on, and the look with it, and × on one the look has takes it
-off, which leaves that part the real piece. The game never lets a
+off, which leaves that part, or the weapon, the real one: a look with no weapon changes only the armor. The game never lets a
 Blademaster's and a Gunner's armor be worn together, so this is how a look
 mixes them. As on the game's screen, L and R turn the cards' pages and △ with
 L or R the grid's. SELECT shows one part's pieces only, △ still marks a
@@ -570,7 +571,9 @@ L or R the grid's. SELECT shows one part's pieces only, △ still marks a
 takes no START). A
 part keeps its dyes when its piece changes. Taking the last piece off a look
 with no weapon empties it. A piece the look has that's no longer in the box is
-still on the upper card; putting another on takes its place. Others online are
+still on the upper card, and □ takes off what the look has on the part under
+the cursor, in the box or not (with
+another of that part there to put the cursor on); putting another on takes its place. Others online are
 told a changed piece once none has been picked for a second and a half, as with dyes.
 The looks are in Whetstone's save
 data, the first 8 in `rf_save_data` and the rest, added later, in
@@ -615,7 +618,7 @@ details):
 - A look's pieces call Change Equipment's draw (EU 0x09AE4A80, the fourth case
   of the Item Box's draw) with the menu set as its run would leave it: the
   cursor's box slot at `+0x42`, the upper card's slot at `+0x4C` (a pointer),
-  the lower's at `+0x50` (0 on the piece worn) and `+0x61`, 1 for a piece that
+  the lower's at `+0x50` (0 on the piece worn), what they are at `+0x35` (0 armor, 1 weapons) and `+0x61`, 1 for a piece that
   can be put on. The cards' page is `+0x54`, out of the pages an EBOOT function
   counts (EU 0x088303E8). Its run isn't used: it refuses the other class's armor. The
   grid's call is [favorites'](#favorite-equipment), which draws the pieces in
