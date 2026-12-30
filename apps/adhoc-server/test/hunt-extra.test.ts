@@ -13,7 +13,6 @@ import {
   FAILED,
   HUNT_SIZE,
   HuntLog,
-  MAX_PERKS,
   STORED,
   type HuntExtra,
   type HuntRecord,
@@ -38,7 +37,7 @@ const extra = (some: Partial<HuntExtra> = {}): HuntExtra => ({
   stars: 6,
   skills: [1, 40, 255],
   armor: { legs: 511, head: 1, chest: 256, arms: 0, waist: 300 },
-  perks: MAX_PERKS,
+  perks: 511,
   defense: 612,
   foes: [{ left: 1, eliteBeaten: true, eliteUnbeaten: false }],
   faints: [
@@ -86,7 +85,7 @@ test("an extra reads back as written, and its bytes are where hunt-log.h's struc
   assert.equal(packet[at + 2], 9 | (6 << 4));
   assert.deepEqual([...packet.subarray(at + 3, at + 9)], [1, 40, 255, 0, 0, 0]);
   const gear = packet.readBigUInt64LE(at + 9) & ((1n << 56n) - 1n);
-  assert.equal(gear, 511n | (1n << 9n) | (256n << 18n) | (300n << 36n) | (299n << 45n));
+  assert.equal(gear, 511n | (1n << 9n) | (256n << 18n) | (300n << 36n) | (511n << 45n));
   assert.equal(packet.readUInt16LE(at + 16), 612);
   assert.deepEqual([...packet.subarray(at + 18, at + 26)], [0x21, 0, 0, 0, 0, 0, 0, 0]);
   assert.deepEqual([...packet.subarray(at + 26, at + 32)], [7, 0, 206, 12, 0, 0]);
@@ -187,7 +186,6 @@ test("a value out of range drops the extra alone, and is logged", () => {
     ["rank", { 2: 10 }],
     ["stars", { 2: 0xa1 }],
     // Perks' nine bits start at bit 45 of the gear.
-    ["perks", { 14: 0xe0, 15: 0x3f }],
     ["faint cause", { 26: 90 }],
     ["faint cause", { 27: 199 }],
     ["faint cause", { 28: 207 }],

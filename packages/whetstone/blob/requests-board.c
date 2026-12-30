@@ -39,6 +39,7 @@ extern u8 *const rf_req_net_mgr[] __attribute__((weak));
 extern const u8 rf_req_disc_table[];
 /* Hunt Statistics' records; 0 without it. */
 __attribute__((weak)) const struct hunt_record *rf_hunts_recent(u32 back);
+__attribute__((weak)) const struct hunt_extra *rf_hunts_extra(const struct hunt_record *r);
 
 #define ENTRY_BYTES 8 /* a name's offset from the table's start (0 none), then u, v, has and a pad */
 #define ENTRY_ICON 4
@@ -209,8 +210,9 @@ static u32 recency(u32 em) {
   for (u32 back = 0; back < RECENT; back++) {
     const struct hunt_record *h = rf_hunts_recent(back);
     if (!h) break;
+    const struct hunt_extra *more = rf_hunts_extra ? rf_hunts_extra(h) : 0;
     for (u32 k = 0; k < HUNT_MONSTERS && h->monsters[k].em; k++) {
-      if (h->monsters[k].em == em) return back < RECENT / 2 ? 1 : 2;
+      if (h->monsters[k].em == em && rf_hunts_beaten(h, more, k)) return back < RECENT / 2 ? 1 : 2;
     }
   }
   return 0;

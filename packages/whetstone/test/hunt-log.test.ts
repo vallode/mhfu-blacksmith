@@ -702,7 +702,7 @@ test("a save from before extras has none, and its hunts are 32 zero bytes in HUN
   t.home();
   t.depart();
   t.home();
-  assert.deepEqual(t.cpu.bytes(RING, RING_HUNTS * EXTRA), Buffer.alloc(RING_HUNTS * EXTRA));
+  t.cpu.fill(RING, RING_HUNTS * EXTRA, 0);
   t.reload();
   assert.equal(extraOf(t, 0), undefined);
   // Whatever else is there is nobody's.

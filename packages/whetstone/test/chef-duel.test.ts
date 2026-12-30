@@ -890,7 +890,7 @@ test("chef cook-off: parts only of monsters slain, captured, or driven off on a 
   assert.equal(found({ counts: [0x10] }), 1, "captured");
   assert.equal(found({}), 1, "driven off, a hunt kept before extras");
   assert.equal(found({ foes: [BEATEN] }), 1, "driven off");
-  assert.equal(found({ foes: [0] }), 1, "driven off, nothing known of it");
+  assert.equal(found({ foes: [0] }), 0, "left, its health unknown");
   assert.equal(found({ foes: [HALF] }), 0, "left on a cleared quest");
   assert.equal(found({ foes: [ELITE_UNBEATEN] }), 0, "an elite left, health unknown");
   assert.equal(found({ result: 2, foes: [HALF] }), 0, "failed");

@@ -112,7 +112,7 @@ struct hunt_record {
   struct {
     u8 em;
     u8 count;       /* slain in the low four bits, captured in the high */
-  } monsters[HUNT_MONSTERS]; /* the large ones hunted, 0 after the last; a count of 0 was driven off */
+  } monsters[HUNT_MONSTERS]; /* the large ones beaten, then those that weren't, with a count of 0 as one driven off has (rf_hunts_beaten); 0 after the last */
   u32 damage, element, small_damage, fixed;
   u16 counts[HUNT_COUNTS]; /* S_HITS on, capped; distances in metres and times in seconds */
 };
@@ -135,6 +135,7 @@ struct hunt_extra {
 };
 _Static_assert(sizeof(struct hunt_extra) == 32, "its size is in saves and files");
 /* A large monster's health at the quest's end, five bits. Several of a kind: the least of those still up. */
+#define HUNT_LEFT_BITS 0x1f
 #define HUNT_LEFT_UNKNOWN 0
 #define HUNT_LEFT_BEATEN 1
 #define HUNT_LEFT_LEAST 2  /* to HUNT_LEFT_FULL: 1% to 100%, rounded up */
@@ -183,6 +184,16 @@ const struct hunt_record *rf_hunts_recent(u32 back);
 
 /* More of a hunt the save keeps, or 0 where there's none (an older one's, or an older version's). */
 const struct hunt_extra *rf_hunts_extra(const struct hunt_record *r);
+
+/*
+ * Whether the party got the better of a record's monster: slain or captured, or driven off on a
+ * cleared quest. One left unbeaten has a count of 0 too, and `more`, the record's extra or 0, says so.
+ */
+static inline int rf_hunts_beaten(const struct hunt_record *r, const struct hunt_extra *more, u32 k) {
+  if (r->monsters[k].count) return 1;
+  if (r->result != HUNT_CLEARED) return 0;
+  return !more || (more->foes[k] & HUNT_LEFT_BITS) == HUNT_LEFT_BEATEN;
+}
 
 /* Adds to a total, which stops at the most it can be. */
 static inline void rf_hunts_sum(u32 *to, u32 n) { *to = *to + n < *to ? 0xffffffffu : *to + n; }

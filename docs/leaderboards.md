@@ -134,8 +134,7 @@ to 2026.12.27. The records hold no crown sizes: the game doesn't keep those yet.
 Hunter Rank and village stars, skills, armor, perks owned and defense, each
 listed monster's health left and elites (`foes`, beside `monsters`), and what
 caused the first faints. It's NULL when none was sent or it was all 0. The
-server doesn't check its tag. One with a rank or stars over 9, more perks than
-the chart has, or a faint cause that isn't 0, a monster's or one of `RF_FAINT_*`
+server doesn't check its tag. One with a rank or stars over 9, or a faint cause that isn't 0, a monster's or one of `RF_FAINT_*`
 is dropped and logged, and the hunt is kept without it. An older database gets
 the column as the server opens it.
 

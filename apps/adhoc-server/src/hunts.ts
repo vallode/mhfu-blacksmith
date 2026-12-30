@@ -29,7 +29,6 @@
  *   24  log u32        which run of numbers the record's is one of: made at a hunter's first hunt
  *                      (hunt-log.c's totals), so a new one of the same name has another
  *   28  the record [128], blob/hunt-log.h's struct hunt_record
- *
  *  156  the extra [32], blob/hunt-log.h's struct hunt_extra: not sent by older releases
  *
  * Longer ones are read too: a HUNT only grows at its end. An extra of 32 zero bytes is unknown,
@@ -133,8 +132,6 @@ const FAINTS = 3;
 const SKILLS = 6;
 export const MAX_RANK = 9;
 export const MAX_STARS = 9;
-/** The Guild chart's places (blob/perks-chart.h's PERKS): raise it with that. */
-export const MAX_PERKS = 299;
 /** A faint's cause: 0 unknown, up to this a monster's emID, else one of blob/rf.h's RF_FAINT_*. */
 const MAX_EM = 89;
 const FAINT_POISON = 200;
@@ -278,7 +275,6 @@ function readExtra(payload: Uint8Array, places: number[]): { extra?: HuntExtra; 
   const gear = bytes.subarray(9, 16).reduceRight((n, b) => (n << 8n) | BigInt(b), 0n);
   const nine = (k: number) => Number((gear >> BigInt(9 * k)) & 511n);
   const perks = nine(ARMOR.length);
-  if (perks > MAX_PERKS) return { why: "perks" };
   const faints = Array.from({ length: FAINTS }, (_, k) => ({
     cause: bytes[26 + k]!,
     row: bytes[29 + k]!,

@@ -141,7 +141,7 @@ fields are only ever added at the ends):
 | `+0x14` | u32 the reward, u32 the party's damage                                                                                                         |
 | `+0x1C` | u8 each: large monsters slain, captured, parts broken, the party's faints                                                                      |
 | `+0x20` | u32 flags: 1 the quest lent the gear; bits 1–2 its rank, 1 low, 2 high, 3 G (0 from older versions); bits 3–30 its [pacts](#pacts-in-a-record) |
-| `+0x24` | eight of u8 emID, u8 slain in the low four bits and captured in the high; both 0 for a cleared quest's goal that was driven off                |
+| `+0x24` | eight of u8 emID, u8 slain in the low four bits and captured in the high; both 0 for one driven off or [not beaten](#more-of-a-hunt)           |
 | `+0x34` | u32 each: damage, elemental, to small ones, bombs and shells                                                                                   |
 | `+0x44` | u16 each, the counters from `S_HITS` in order; distance in metres, times in seconds                                                            |
 
