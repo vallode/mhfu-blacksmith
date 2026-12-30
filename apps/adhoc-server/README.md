@@ -640,7 +640,9 @@ counters and CPU.
 It runs on three machines, as a systemd service on each: the home is Hetzner's
 CX33 in Falkenstein, beside the machine's Dokku, which it doesn't touch; Singapore
 is a Hetzner CPX02 of its own, and Miami a Vultr `vc2-1c-1gb` ([Linked servers](#linked-servers)). Every push to main that changes
-`apps/adhoc-server` deploys itself
+`apps/adhoc-server` deploys itself, unless it changes only Markdown, `test/`,
+`deploy/` (the machines get that from `setup.sh`) or the testing scripts
+(`scripts/differential.ts`, `load.ts`, `soak.ts`)
 (`.github/workflows/deploy.yml`; Actions › Deploy › Run workflow with
 `adhoc-server` does it on demand). The job tests the server, bundles it
 into one file (`pnpm --filter adhoc-server build`: `dist/server.mjs`, which
