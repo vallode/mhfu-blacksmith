@@ -37,6 +37,7 @@ import {
 } from "./constants.js";
 import type { HubCore } from "./core.js";
 import { take, full } from "./rate.js";
+import { allow } from "./per-second.js";
 
 export const CHAT_REFILL_MS = 1000;
 
@@ -160,17 +161,9 @@ export class Control {
           if (conn.group) return this.hub.kick(conn, "scan in a group");
           conn.scans++;
           conn.scanAt = this.hub.now();
-          const second = Math.floor(conn.scanAt / 1000);
-          if (conn.scansSecond !== second) {
-            conn.scansSecond = second;
-            conn.scansAnswered = 0;
-          }
           // Not dropped: a game may be waiting for the answer.
-          if (conn.scansAnswered >= SCANS_PER_SECOND) conn.scanOwed = true;
-          else {
-            conn.scansAnswered++;
-            this.scan(conn);
-          }
+          if (allow(conn, "scans", SCANS_PER_SECOND, conn.scanAt)) this.scan(conn);
+          else conn.scanOwed = true;
           break;
         }
         case OPCODE_CHAT:

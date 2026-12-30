@@ -8,6 +8,7 @@ import { macBytes, macNumber } from "../protocol.js";
 import { EMPTY, DECODER } from "./bytes.js";
 import { CHAT_BURST } from "./constants.js";
 import type { Link } from "./options.js";
+import type { Tallies } from "./per-second.js";
 import type { Bucket } from "./rate.js";
 
 /** "rival": a PDP socket kept off its port by one from another address (Seats.keeps). */
@@ -35,27 +36,13 @@ export class Conn {
   inbuf: Uint8Array = EMPTY;
   /** When the hub last answered this connection's MARKS_ASK (marks.ts). */
   marksAt?: number;
-  /** On a login: the second its player's event quest asks are counted in, and how many it has made. */
-  eventsSecond?: number;
-  eventsAsked?: number;
+  /**
+   * What counts against its per-second limits (per-second.ts). On a login: its player's. On a socket
+   * that speaks for no login (Sessions.voiceOf), and for scans: its own.
+   */
+  tallies?: Tallies;
   /** On a login: when the hub last answered its player's RELEASE_ASK (releases.ts). */
   releaseAt?: number;
-  /** The second its PACTs are counted in, and how many it has sent (PACTS_PER_SECOND). */
-  pactsSecond?: number;
-  pactsAsked?: number;
-  /** The second its SOULs are counted in, and how many it has sent (SOULS_PER_SECOND). */
-  soulsSecond?: number;
-  soulsAsked?: number;
-  /** On a login: the second its link packets are counted in, and how many it has sent, HUNTs apart. */
-  linksSecond?: number;
-  linksAsked?: number;
-  huntsAsked?: number;
-  /** On a login: the second its PINGs are counted in, and how many it has sent (signal.ts). */
-  pingSecond?: number;
-  pingsAsked?: number;
-  /** On a login: the second its ROSTER_ASKs are counted in, and how many it has sent (hall.ts). */
-  rosterSecond?: number;
-  rostersAsked?: number;
   /** On a login: the round trip its disc last told in a PING, and when (hub clock). */
   told?: { ms: number; at: number };
   /** What's waiting to be sent, in one buffer: out[0..outLen). */
@@ -113,9 +100,6 @@ export class Conn {
   /** Its scans, and when it last asked for one, for the log. */
   scans = 0;
   scanAt = 0;
-  /** The second its scans are counted in, and how many were answered (SCANS_PER_SECOND). */
-  scansSecond?: number;
-  scansAnswered = 0;
   /** It asked for more, and is owed one answer at the next sweep. */
   scanOwed = false;
   /** When it joined the group it's in. */
@@ -151,9 +135,6 @@ export class Conn {
   ghostTold?: { version: 1 | 2; gen: number };
   /** The quest it's out on, as it was called when it left (partiesOut). */
   quest?: QuestOn;
-  /** The second what's new of its hunter is counted in, and how much (HALL_NEWS_PER_SECOND). */
-  hallSecond?: number;
-  hallNews?: number;
   /** Since then, its game's current run of places, and when that showed it's in the quest (PLACES_MS). */
   places?: { from: number; to: number };
   huntingAt?: number;
@@ -209,9 +190,6 @@ export class Conn {
   stamp = 0;
   /** On the far end of a PTP connection to another server: its number, and whether this server gave it. */
   stream?: { id: number; ours: boolean };
-  /** On a login: the second its packets for the home server are counted in, and how many (FORWARDS_PER_SECOND). */
-  forwardsSecond?: number;
-  forwards?: number;
 
   constructor(
     readonly kind: "ctl" | "po",
