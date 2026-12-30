@@ -140,8 +140,38 @@ export type Ramps = Record<Hue, readonly (readonly [number, number])[]>;
 export const RAMP_STEPS = 11;
 
 /**
- * The colors the game's own armor of each hue has, dark to light: what keeps
- * a dye from looking brighter than anything else in the game.
+ * The most degrees these hues' ramps may stray from the dye's own hue. The
+ * game's orange armor is mostly red-brown leather and its red goes orange in
+ * the light, which made the two dyes one on gray armor; its teal is half blue.
+ * Red keeps some of that: without it, its light shades are pink.
+ */
+const MOST_DRIFT: Partial<Record<Hue, number>> = { Red: 10, Orange: 5, Teal: 5 };
+/** The game has little teal armor, nearly gray: it gets this much of what the other hues have, at least. */
+const FAINT: Hue = "Teal";
+const FAINT_LEAST = 0.55;
+
+/** The learned ramps, with the hues above kept to their own. */
+function tuneRamps(ramps: Ramps): Ramps {
+  const usual = Array.from({ length: RAMP_STEPS }, (_, i) => {
+    const others = HUE_NAMES.filter((h) => h !== FAINT).map((h) => Math.hypot(...ramps[h][i]!));
+    return others.sort((x, y) => x - y)[others.length >> 1]!;
+  });
+  const out = { ...ramps };
+  for (const [h, most] of Object.entries(MOST_DRIFT) as [Hue, number][])
+    out[h] = ramps[h].map(([a, b], i) => {
+      const own = Math.hypot(a, b);
+      const chroma = h === FAINT ? Math.max(own, FAINT_LEAST * usual[i]!) : own;
+      const drift = own ? ((hueOf(a, b) - HUES[h] + 540) % 360) - 180 : 0;
+      const hue = ((HUES[h] + clamp(drift, -most, most)) * Math.PI) / 180;
+      return [chroma * Math.cos(hue), chroma * Math.sin(hue)];
+    });
+  return out;
+}
+
+/**
+ * The colors the game's own armor of each hue has, dark to light, which keep
+ * a dye from looking brighter than the rest of the game; Red, Orange and Teal
+ * are then tuned (`tuneRamps`).
  */
 export function learnRamps(palettes: Iterable<Palette>): Ramps {
   const sums = Object.fromEntries(
@@ -182,5 +212,5 @@ export function learnRamps(palettes: Iterable<Palette>): Ramps {
       return [near[0] * 0.7 ** away, near[1] * 0.7 ** away];
     });
   }
-  return out;
+  return tuneRamps(out);
 }

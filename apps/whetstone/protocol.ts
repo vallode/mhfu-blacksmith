@@ -2,19 +2,23 @@
 import type { RunOptions } from "whetstone/src/run.js";
 import type { WhetstoneSettings } from "whetstone/src/settings.js";
 
+export interface RunRequest {
+  type: "run";
+  iso: File;
+  settings: WhetstoneSettings;
+  options: RunOptions;
+  /**
+   * Whether the page takes `progress` messages. A page left open since before
+   * there were any can load this worker, and would take one for the run's answer.
+   */
+  progress?: boolean;
+  /** The page's release, which its disc has to be of. A page from before December 30, 2026 doesn't say. */
+  version?: string;
+}
+
 export type Request =
   | { type: "check"; iso: File }
-  | {
-      type: "run";
-      iso: File;
-      settings: WhetstoneSettings;
-      options: RunOptions;
-      /**
-       * Whether the page takes `progress` messages. A page left open since before
-       * there were any can load this worker, and would take one for the run's answer.
-       */
-      progress?: boolean;
-    }
+  | RunRequest
   /** The last run's disc isn't offered as a download, so its file can go (`disc-file.ts`). */
   | { type: "release" };
 
@@ -64,3 +68,17 @@ export type Response =
    * `why` the one the browser had no room for the disc: the messages leave them out.
    */
   | { type: "error"; message: string; detail?: string; why?: string };
+
+/**
+ * What worker-run.js gives worker.js, which loads it after the first check.
+ * After a deploy the two can be of different builds, so a change here has to
+ * work with the one before.
+ */
+export interface RunPart {
+  /** The release it patches to. */
+  version: string;
+  /** Makes the disc, posting its log and progress; answers with an error, never throws one. */
+  run(request: RunRequest, post: (message: Response) => void): Promise<Response>;
+  /** Lets go of the last run's file, if its disc needed one. */
+  release(): void;
+}

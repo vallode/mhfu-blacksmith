@@ -94,9 +94,9 @@ describe("the committed data", () => {
       }[])
         for (const s of a.skills ?? []) assert.ok(trees.has(s.name), s.name);
     }
-    const hunter = readData(DATA, "armor/helmet.json").armor.find(
-      (a: { name: string }) => a.name === "Hunter's Helm",
-    );
+    const hunter = readData<{
+      armor: { name: string; skills: { name: string; amount: number }[] }[];
+    }>(DATA, "armor/helmet.json").armor.find((a) => a.name === "Hunter's Helm")!;
     assert.deepEqual(hunter.skills[0], { name: "PsychicVis", amount: 3 });
     const decorations = readData(DATA, "decorations.json").decorations as {
       name: string;
@@ -109,7 +109,10 @@ describe("the committed data", () => {
   });
 
   test("the equipment ID view lists every weapon and armor piece at its ID", () => {
-    const ids = readData(DATA, "equipment-ids.json");
+    const ids = readData<{
+      waist: ({ name: string; sex?: string } | null)[];
+      melee: ({ name: string; type?: string } | null)[];
+    }>(DATA, "equipment-ids.json");
     assert.deepEqual(Object.keys(ids), [
       "leggings",
       "helmet",
@@ -122,7 +125,7 @@ describe("the committed data", () => {
     // Guild Guard pieces share a name per sex; only they carry `sex`.
     assert.deepEqual(ids.waist[166], { name: "Red Guild Guard Coil", sex: "Male" });
     assert.deepEqual(ids.waist[1], { name: en.name("waist", 1) });
-    assert.equal(ids.melee.at(-1).type !== undefined, true);
+    assert.equal(ids.melee.at(-1)!.type !== undefined, true);
   });
 });
 
@@ -144,7 +147,7 @@ describe("StringTable", () => {
 
 /** A small data/ in the old named layout, for importLegacy and writeData. */
 const legacy = () =>
-  new Map<string, unknown>([
+  new Map<string, Record<string, unknown>>([
     [
       "items.json",
       {
@@ -259,19 +262,27 @@ describe("importLegacy", () => {
         },
       ],
     });
-    assert.deepEqual(files.get("decorations.json").decorations[0].skills, [
-      { skill: 33, points: 1 },
-    ]);
+    assert.deepEqual(
+      (files.get("decorations.json") as { decorations: { skills: unknown[] }[] }).decorations[0]!
+        .skills,
+      [{ skill: 33, points: 1 }],
+    );
     // A decoration's name is only listed where it isn't its item's.
     assert.deepEqual(en.decoration, { "2": "Constitutn Jewel" });
-    assert.deepEqual(files.get("monsters/flying-wyvern.json").monsters[0].drops, {
-      "low-rank": { carves: [{ item: 1, amount: 2, chance: "50%" }] },
-    });
+    assert.deepEqual(
+      (files.get("monsters/flying-wyvern.json") as { monsters: { drops: unknown }[] }).monsters[0]!
+        .drops,
+      {
+        "low-rank": { carves: [{ item: 1, amount: 2, chance: "50%" }] },
+      },
+    );
     // A quest's other spelling of a monster is an alias of it.
     assert.deepEqual(en.aliases?.monster, { "1": ["Pink Rathian Typo"] });
-    assert.deepEqual(files.get("quests/village.json").quests[0].large_monsters, [
-      { monster: 1, alias: 0, quantity: 1 },
-    ]);
+    assert.deepEqual(
+      (files.get("quests/village.json") as { quests: { large_monsters: unknown[] }[] }).quests[0]!
+        .large_monsters,
+      [{ monster: 1, alias: 0, quantity: 1 }],
+    );
     assert.equal(en.quest?.["101"], "Queen");
     assert.equal(ja.item?.["1"], "鉄鉱石");
 
@@ -308,38 +319,46 @@ describe("writeData", () => {
 
   test("writes new values to the record and new text to the strings", (t) => {
     const dir = fixture(t);
-    const quests = readData(dir, "quests/village.json");
-    quests.quests[0].title = "The Queen";
-    quests.quests[0].supplies.push({ item: "ConstitutnJewel", amount: 1 });
+    const quests = readData<{
+      quests: { title: string; supplies: { item: string; amount: number }[] }[];
+    }>(dir, "quests/village.json");
+    quests.quests[0]!.title = "The Queen";
+    quests.quests[0]!.supplies.push({ item: "ConstitutnJewel", amount: 1 });
     assert.deepEqual(writeData(dir, "quests/village.json", quests), [
       "quests/village.json",
       "strings/en.json",
     ]);
     assert.equal(readStringsDoc(dir).quest?.["101"], "The Queen");
-    assert.deepEqual(readRawData(dir, "quests/village.json").quests[0].supplies, [
-      { item: 1, amount: 1 },
-      { item: 2, amount: 1 },
-    ]);
+    assert.deepEqual(
+      readRawData<{ quests: { supplies: unknown[] }[] }>(dir, "quests/village.json").quests[0]!
+        .supplies,
+      [
+        { item: 1, amount: 1 },
+        { item: 2, amount: 1 },
+      ],
+    );
     assert.deepEqual(readData(dir, "quests/village.json"), quests);
   });
 
   test("dry runs write nothing, and unknown names are errors", (t) => {
     const dir = fixture(t);
     const before = readFileSync(path.join(dir, "armor", "helmet.json"), "utf-8");
-    const armor = readData(dir, "armor/helmet.json");
-    armor.armor[0].defence = 9;
+    const armor = readData<{
+      armor: { name: string; defence: number; create_mats: { name: string }[] }[];
+    }>(dir, "armor/helmet.json");
+    armor.armor[0]!.defence = 9;
     assert.deepEqual(writeData(dir, "armor/helmet.json", armor, { dryRun: true }), [
       "armor/helmet.json",
     ]);
     assert.equal(readFileSync(path.join(dir, "armor", "helmet.json"), "utf-8"), before);
 
-    armor.armor[0].create_mats[0].name = "Unobtainium";
+    armor.armor[0]!.create_mats[0]!.name = "Unobtainium";
     assert.throws(
       () => writeData(dir, "armor/helmet.json", armor),
       /no item is named "Unobtainium"/,
     );
-    armor.armor[0].create_mats[0].name = "Iron Ore";
-    armor.armor[0].name = "Not In The Tables";
+    armor.armor[0]!.create_mats[0]!.name = "Iron Ore";
+    armor.armor[0]!.name = "Not In The Tables";
     assert.throws(() => writeData(dir, "armor/helmet.json", armor), /no helmet is named/);
   });
 });
@@ -386,18 +405,17 @@ test("a quest's loadouts name training-only gear, never a piece with a record", 
   );
   // The training-only piece takes the quest's name, even over an older one; the recorded piece keeps its record's.
   assert.deepEqual(strings.en.helmet, { "241": "Piercing of Rage" });
-  assert.deepEqual(raw.quests[0].arena_sets[0].equipment, [
-    { slot: "helmet", id: 1, level: 0, decorations: [989] },
-    { slot: "helmet", id: 241, level: 2, decorations: [] },
-  ]);
+  assert.deepEqual(
+    (raw.quests as { arena_sets: { equipment: unknown[] }[] }[])[0]!.arena_sets[0]!.equipment,
+    [
+      { slot: "helmet", id: 1, level: 0, decorations: [989] },
+      { slot: "helmet", id: 241, level: 2, decorations: [] },
+    ],
+  );
   // And the named view puts the name back after the ID.
   const named = hydrate({ kind: "quests" }, raw, { en });
-  assert.deepEqual(Object.keys(named.quests[0].arena_sets[0].equipment[1]), [
-    "slot",
-    "id",
-    "name",
-    "level",
-    "decorations",
-  ]);
-  assert.equal(named.quests[0].arena_sets[0].equipment[1].name, "Old Piercing Name");
+  const equip = (named.quests as { arena_sets: { equipment: { name: string }[] }[] }[])[0]!
+    .arena_sets[0]!.equipment[1]!;
+  assert.deepEqual(Object.keys(equip), ["slot", "id", "name", "level", "decorations"]);
+  assert.equal(equip.name, "Old Piercing Name");
 });

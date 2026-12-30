@@ -105,12 +105,22 @@ test("readPmo resolves materials through the material map and keeps per-axis sca
   );
 });
 
+interface GltfBufferView {
+  byteOffset?: number;
+  byteLength: number;
+  extensions?: {
+    EXT_meshopt_compression?: {
+      count: number;
+      byteStride: number;
+      byteOffset: number;
+      byteLength: number;
+      mode: "ATTRIBUTES" | "TRIANGLES" | "INDICES";
+    };
+  };
+}
+
 /** Read a glTF bufferView, decoding EXT_meshopt_compression when present. */
-function readView(
-  glb: Buffer,
-  json: { bufferViews: Record<string, any>[] },
-  index: number,
-): Uint8Array {
+function readView(glb: Buffer, json: { bufferViews: GltfBufferView[] }, index: number): Uint8Array {
   const bin = glb.subarray(20 + glb.readUInt32LE(12) + 8);
   const view = json.bufferViews[index]!;
   const meshopt = view.extensions?.EXT_meshopt_compression;

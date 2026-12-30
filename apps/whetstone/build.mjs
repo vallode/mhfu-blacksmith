@@ -3,7 +3,8 @@
  * page; faq.html; pacts.html and perks.html, every pact and Guild perk, from
  * pacts.ts and perks.ts; patch-notes.html, the releases' notes, from whetstone's
  * RELEASES; roadmap.html, from roadmap.ts; and build.html, the builder), each linking the one
- * stylesheet (style.<hash>.css: the site's tokens and style.css), the builder's app.js and worker.js, and the few images and the font it
+ * stylesheet (style.<hash>.css: the site's tokens and style.css), the builder's app.js, worker.js
+ * and worker-run.js, and the few images and the font it
  * shares with the MHFU Blacksmith site. The masthead's wordmark
  * (whetstone.png) spells WHETSTONE from the game's title-screen alphabet, and
  * its logomark (whetstone-icon.png) is the game's Whetstone item sprite in the
@@ -87,7 +88,10 @@ await Promise.all([
     define: { ...appBundle.define, BUILD_ID: id, LANGUAGE_COVERAGE: coverage },
   }),
   build({
-    entryPoints: { worker: path.join(web, "worker.ts") },
+    entryPoints: {
+      worker: path.join(web, "worker.ts"),
+      "worker-run": path.join(web, "worker-run.ts"),
+    },
     ...shimmed,
     ...shared,
     define: { ...shimmed.define, BUILD_ID: id, LANGUAGE_COVERAGE: coverage },

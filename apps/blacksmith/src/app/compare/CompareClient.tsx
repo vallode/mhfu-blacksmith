@@ -89,7 +89,11 @@ export default function CompareClient() {
               <PanelTitle>{tc.title}</PanelTitle>
               {refs.length > 0 && (
                 <span className="flex gap-[1.6rem]">
-                  <button type="button" className={cn(textButton, "text-small")} onClick={share}>
+                  <button
+                    type="button"
+                    className={cn(textButton, "text-small")}
+                    onClick={() => void share()}
+                  >
                     {tc.share}
                   </button>
                   <button

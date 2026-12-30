@@ -258,7 +258,7 @@ export default function SaveUpload() {
           onDrop={handleDrop}
         >
           {fileSync.isSupported ? (
-            <button type="button" className={loaderCta} onClick={handlePick}>
+            <button type="button" className={loaderCta} onClick={() => void handlePick()}>
               {text.drop}
             </button>
           ) : (

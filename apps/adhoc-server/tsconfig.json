@@ -11,5 +11,7 @@
     "noEmit": true,
     "isolatedModules": true
   },
-  "include": ["src/**/*.ts", "scripts/**/*.ts", "test/**/*.ts"]
+  "include": ["src/**/*.ts", "scripts/**/*.ts", "test/**/*.ts"],
+  // The dashboard's page, which has the DOM (src/dashboard/tsconfig.json).
+  "exclude": ["src/dashboard"]
 }

@@ -58,6 +58,8 @@ import { CONTROL, encodeFrame } from "../src/peer-wire.js";
 import { HOME } from "../src/peers.js";
 import { HUNT, HUNT_SIZE, STORED, ackPacket } from "../src/hunts.js";
 import { Clock, World } from "./linked.js";
+import type { Conn } from "../src/hub/conn.js";
+import { coreOf } from "./core-of.js";
 
 // Helpers.
 
@@ -326,40 +328,8 @@ function oneLogin(hub: Hub, n: number, product = "ULES01213"): NullLink {
   return link;
 }
 
-interface TestConn {
-  mac?: string;
-  offset?: number;
-  mode: string;
-  relayHere: boolean;
-  noRelay: boolean;
-  group?: unknown;
-  hallName?: Uint8Array;
-  hallState: number;
-  hunter?: string;
-}
-
-interface HubInternals {
-  conns: Map<Link, TestConn>;
-  loginsOf: Map<string, number[]>;
-  welcomed: Map<string, number>;
-  relayHelped: Map<string, number>;
-  nameTold: Map<string, number>;
-  vouches: Map<string, { hunter: string; addr?: string; at: number }>;
-  rates: Map<string, unknown>;
-  held: Set<unknown>;
-  rivals: Map<string, Set<unknown>>;
-  perMac: Map<string, number>;
-  pending: Set<unknown>;
-  soon: Set<unknown>;
-  flushTimer?: unknown;
-}
-
-function internals(hub: Hub): HubInternals {
-  return hub as unknown as HubInternals;
-}
-
-function connOf(hub: Hub, link: Link): TestConn {
-  return internals(hub).conns.get(link)!;
+function connOf(hub: Hub, link: Link): Conn {
+  return coreOf(hub).registry.conns.get(link)!;
 }
 
 function makeLinker(clock: ManualClock, discordId = "1", discordName = "Alice") {
@@ -1125,7 +1095,7 @@ test("LRU: loginsOf keeps REMEMBERED_MAX and evicts the oldest and expired entri
   const clock = new ManualClock();
   const hub = new Hub(clock.options());
   for (let n = 0; n < REMEMBERED_MAX + 5; n++) oneLogin(hub, n);
-  const map = internals(hub).loginsOf;
+  const map = coreOf(hub).sessions.loginsOf;
   assert.equal(map.size, REMEMBERED_MAX);
   assert.equal(map.has(keyOf(0)), false);
   assert.equal(map.has(keyOf(4)), false);
@@ -1142,7 +1112,7 @@ test("LRU: welcomed keeps REMEMBERED_MAX and evicts the oldest and expired entri
   const clock = new ManualClock();
   const hub = new Hub(clock.options({ welcome: "Hello" }));
   for (let n = 0; n < REMEMBERED_MAX + 5; n++) oneLogin(hub, n, "WHST00002");
-  const map = internals(hub).welcomed;
+  const map = coreOf(hub).chat.welcomed;
   assert.equal(map.size, REMEMBERED_MAX);
   assert.equal(map.has(keyOf(0)), false);
   assert.equal(map.has(keyOf(REMEMBERED_MAX + 4)), true);
@@ -1173,7 +1143,7 @@ test("LRU: relayHelped keeps REMEMBERED_MAX and evicts the oldest and expired en
   }
   clock.tick(NO_RELAY_MS);
   hub.sweep();
-  const map = internals(hub).relayHelped;
+  const map = coreOf(hub).chat.relayHelped;
   assert.equal(map.size, REMEMBERED_MAX);
   assert.equal(map.has(keyOf(0)), false);
   assert.equal(map.has(keyOf(count - 1)), true);
@@ -1209,7 +1179,7 @@ test("LRU: nameTold keeps REMEMBERED_MAX and evicts the oldest and expired entri
   }
   clock.tick(NAME_TAKEN_MS);
   for (const po of sockets) hub.data(po, pdp(BROADCAST_MAC, 20100, identityPacket("Vallode")));
-  const map = internals(hub).nameTold;
+  const map = coreOf(hub).identities.nameTold;
   assert.equal(map.size, REMEMBERED_MAX);
   assert.equal(map.has(keyOf(0)), false);
   assert.equal(map.has(keyOf(count - 1)), true);
@@ -1261,7 +1231,7 @@ test("LRU: vouches keeps REMEMBERED_MAX and evicts the oldest and expired entrie
     });
   const count = REMEMBERED_MAX + 5;
   for (let n = 0; n < count; n++) hub.peerFrame(1, loginFrame(n));
-  const map = internals(hub).vouches;
+  const map = coreOf(hub).identities.vouches;
   assert.equal(map.size, REMEMBERED_MAX);
   assert.equal(map.has(keyOf(0)), false);
   assert.equal(map.has(keyOf(count - 1)), true);
@@ -1425,23 +1395,23 @@ test("flushAll and drop clear pending/soon buffers and timers cleanly", async ()
   hub.flushAll();
   aPo.take();
   bPo.take();
-  const inside = internals(hub);
-  assert.equal(inside.pending.size, 0);
-  assert.equal(inside.soon.size, 0);
-  assert.equal(inside.flushTimer, undefined);
+  const { outbox } = coreOf(hub);
+  assert.equal(outbox.pending.size, 0);
+  assert.equal(outbox.soon.size, 0);
+  assert.equal(outbox.flushTimer, undefined);
 
   clock.tick(1);
   hub.data(aPo, pdp(mac(2), 20100, Uint8Array.of(7)));
-  assert.equal(inside.pending.size, 1);
-  assert.equal(inside.soon.size, 0);
+  assert.equal(outbox.pending.size, 1);
+  assert.equal(outbox.soon.size, 0);
   assert.ok(clock.timers.size >= 1);
-  assert.ok(inside.flushTimer !== undefined);
+  assert.ok(outbox.flushTimer !== undefined);
 
   hub.flushAll();
   assert.equal(clock.timers.size, 0);
-  assert.equal(inside.pending.size, 0);
-  assert.equal(inside.soon.size, 0);
-  assert.equal(inside.flushTimer, undefined);
+  assert.equal(outbox.pending.size, 0);
+  assert.equal(outbox.soon.size, 0);
+  assert.equal(outbox.flushTimer, undefined);
   assert.deepEqual(
     datagrams(bPo.take()).map((d) => [...d.payload]),
     [[7]],
@@ -1449,11 +1419,11 @@ test("flushAll and drop clear pending/soon buffers and timers cleanly", async ()
 
   clock.tick(20);
   hub.data(aPo, pdp(mac(2), 20100, Uint8Array.of(8)));
-  assert.equal(inside.pending.size, 1);
-  assert.equal(inside.soon.size, 1);
+  assert.equal(outbox.pending.size, 1);
+  assert.equal(outbox.soon.size, 1);
   hub.closed(bPo);
-  assert.equal(inside.pending.size, 0);
-  assert.equal(inside.soon.size, 0);
+  assert.equal(outbox.pending.size, 0);
+  assert.equal(outbox.soon.size, 0);
   hub.flushAll();
   assert.equal(bPo.take().length, 0);
   await Promise.resolve();
@@ -1501,7 +1471,7 @@ test("finding 1: a player whose port a squatter has can still prove who they are
   assert.equal(connOf(hub, ctl).hunter, hunter);
   assert.equal(thief.po.closedWith, "replaced");
   assert.equal(connOf(hub, po).mode, "pdp");
-  assert.equal(internals(hub).rivals.size, 0);
+  assert.equal(coreOf(hub).seats.rivals.size, 0);
   hub.data(friend.po, pdp(mac(1), 20100, Uint8Array.of(5)));
   assert.deepEqual(bytesGot(po), [[5]]);
   friend.po.take();
@@ -1582,19 +1552,19 @@ test("finding 1: a rival that never proves itself reaches nobody, isn't reached,
   pdpLink(hub, 1, THIEF, 20103);
   const over = pdpLink(hub, 1, HOME_IP, 20103);
   assert.equal(over.closedWith, "too many sockets for one player");
-  assert.equal(internals(hub).rivals.get(keyOf(1))!.size, 1);
+  assert.equal(coreOf(hub).seats.rivals.get(keyOf(1))!.size, 1);
 
   // Silent, it goes, though both players are there.
   for (let at = 0; at < 180_000; at += 5000) {
     clock.tick(5000);
-    for (const link of [...internals(hub).conns.keys()] as FakeLink[])
+    for (const link of [...coreOf(hub).registry.conns.keys()] as FakeLink[])
       if (link !== again && connOf(hub, link).mode === "init" && !link.closedWith)
         hub.data(link, PING_BYTE);
     hub.sweep();
   }
   assert.equal(again.closedWith, "silent for 180 s");
   assert.equal(thief.po.closedWith, undefined);
-  assert.equal(internals(hub).rivals.size, 0);
+  assert.equal(coreOf(hub).seats.rivals.size, 0);
 });
 
 test("finding 1: a rival gets the port as the other's socket or login ends, or goes stale", () => {
@@ -1650,8 +1620,7 @@ test("finding 1: on a server that isn't the home, the home answers a rival, and 
     assert.deepEqual(world.errors, []);
     for (const link of [thief.ctl, own.ctl, own.po]) world.closed(link);
     for (const h of world.hubs) assert.equal(h.stats().users, 0);
-    for (const h of world.hubs)
-      assert.equal((h as unknown as { mirrors: Set<unknown> }).mirrors.size, 0);
+    for (const h of world.hubs) assert.equal(coreOf(h).registry.mirrors.size, 0);
   }
 });
 
@@ -2009,7 +1978,7 @@ test("minor: an address in use isn't forgotten, and its limits with it, however 
     if (k % 1000 === 0) assert.equal(tryLogin(limited), "logging in too often");
   }
   assert.equal(tryLogin(limited), "logging in too often");
-  assert.equal(internals(hub).rates.size, REMEMBERED_MAX);
+  assert.equal(coreOf(hub).throttle.rates.size, REMEMBERED_MAX);
 });
 
 // 8. Port offsets are each login's own.
@@ -2217,8 +2186,7 @@ test("port offsets: PTP goes to the right one of two players on a shared MAC", (
 test("forgetHunter: an unlinked hunter isn't vouched for, so its port and name are anyone's", () => {
   const names = new Names([{ name: "Boss", discordId: "1" }]);
   const { hub, friend, thief, ctl, hunter, key } = squatted({ names });
-  const claims = (link: Link) =>
-    (hub as unknown as { claims: (conn: TestConn) => boolean }).claims(connOf(hub, link));
+  const claims = (link: Link) => coreOf(hub).identities.claims(connOf(hub, link));
   /** The name the friend sees on an identity packet with a protected one. */
   const shownAs = (from: FakeLink) => {
     hub.data(friend.po, pdp(HUB_MAC, 20100, statePacket(1, 0x8b, 1, 0, 0)));
@@ -2236,11 +2204,11 @@ test("forgetHunter: an unlinked hunter isn't vouched for, so its port and name a
   const back = player(hub, 1, { ip: HOME_IP, group: "POKKE" });
   assert.ok(claims(back.po));
   assert.equal(shownAs(back.po), "Boss");
-  assert.equal(internals(hub).vouches.size, 1);
+  assert.equal(coreOf(hub).identities.vouches.size, 1);
   hub.forgetHunter("b2".repeat(16));
   assert.ok(claims(back.po), "another hunter's");
   hub.forgetHunter(hunter);
-  assert.equal(internals(hub).vouches.size, 0);
+  assert.equal(coreOf(hub).identities.vouches.size, 0);
   assert.equal(claims(back.po), false);
   assert.equal(shownAs(back.po), "Hunter");
 });
@@ -2255,10 +2223,10 @@ test("forgetHunter: the other servers don't vouch for it either", () => {
   world.data(po, init(INIT_PDP, mac(1), 20100));
   const through = { data: (_: Link, bytes: Uint8Array) => world.data(po, bytes) };
   prove(through as Hub, po as unknown as FakeLink, mac(1), hunter, key);
-  for (const hub of world.hubs) assert.equal(internals(hub).vouches.size, 1);
+  for (const hub of world.hubs) assert.equal(coreOf(hub).identities.vouches.size, 1);
   world.hubs[0]!.forgetHunter(hunter);
   world.settle();
-  for (const hub of world.hubs) assert.equal(internals(hub).vouches.size, 0);
+  for (const hub of world.hubs) assert.equal(coreOf(hub).identities.vouches.size, 0);
 });
 
 test("log: one address can't fill it with MACs it makes up, logged in or out, or PTP that fails", () => {
@@ -2441,14 +2409,10 @@ test("addStrangers: strangers set is capped at MAX_STRANGERS and replicates only
     world.closed(c);
   }
   world.settle();
-  const owner0 = connOf(world.hubs[0]!, main) as unknown as { strangers?: Set<string> };
-  const owner1 = [
-    ...(
-      world.hubs[1] as unknown as {
-        mirrors: Set<{ kind?: string; mac?: string; strangers?: Set<string> }>;
-      }
-    ).mirrors,
-  ].find((c) => c.kind === "ctl" && c.mac === "020000000001")!;
+  const owner0 = connOf(world.hubs[0]!, main);
+  const owner1 = [...coreOf(world.hubs[1]!).registry.mirrors].find(
+    (c) => c.kind === "ctl" && c.mac === "020000000001",
+  )!;
   assert.equal(owner0.strangers?.size, MAX_STRANGERS);
   assert.deepEqual([...owner1.strangers!], [...owner0.strangers!]);
 });
@@ -2615,7 +2579,7 @@ test("stays: three servers with a partition and A1 -> B -> A2 converge on the sa
   world.join(1, 2);
   world.settle();
   const owners = world.hubs.map((h) => {
-    const pdps = (h as unknown as { pdps: Map<number, Map<number, { addr?: string }>> }).pdps;
+    const pdps = coreOf(h).seats.pdps;
     return pdps.get(0x020000000001)?.get(20100)?.addr;
   });
   assert.deepEqual(owners, [HOME_IP, HOME_IP, HOME_IP]);
@@ -2722,7 +2686,7 @@ test("stays: 3-server full partition (A1, B, A2) and 4-server star (A1, B, A2, B
     world.settle();
 
     const owners = world.hubs.map((h) => {
-      const pdps = (h as unknown as { pdps: Map<number, Map<number, { addr?: string }>> }).pdps;
+      const pdps = coreOf(h).seats.pdps;
       return pdps.get(0x020000000001)?.get(20100)?.addr;
     });
     assert.deepEqual(owners, [HOME_IP, HOME_IP, HOME_IP]);
@@ -2765,7 +2729,7 @@ test("stays: 3-server full partition (A1, B, A2) and 4-server star (A1, B, A2, B
     world.settle();
 
     const owners = world.hubs.map((h) => {
-      const pdps = (h as unknown as { pdps: Map<number, Map<number, { addr?: string }>> }).pdps;
+      const pdps = coreOf(h).seats.pdps;
       return pdps.get(0x020000000001)?.get(20100)?.addr;
     });
     assert.deepEqual(owners, [HOME_IP, HOME_IP, HOME_IP, HOME_IP]);

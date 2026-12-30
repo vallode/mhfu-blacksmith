@@ -644,7 +644,7 @@ export default function SetBuilderClient() {
             {text.editor.saveAsNew}
           </button>
         )}
-        <button type="button" className={ui.button} disabled={!code} onClick={share}>
+        <button type="button" className={ui.button} disabled={!code} onClick={() => void share()}>
           {text.editor.share}
         </button>
         <button

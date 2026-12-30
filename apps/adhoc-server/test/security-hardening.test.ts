@@ -17,7 +17,7 @@ import { test } from "node:test";
 import { deserialize, serialize } from "node:v8";
 import { MAX_REPLAYS, Replays, handleApi, sign } from "../src/api.js";
 import { STATE_VERSION, type Parts, type Successor } from "../src/handover.js";
-import { Hub, type HubOptions } from "../src/hub.js";
+import { Hub } from "../src/hub.js";
 import {
   HUNT_ACK,
   HuntLog,
@@ -74,6 +74,7 @@ import { openStateFile, type Written } from "../src/state-file.js";
 import { SqliteStore } from "../src/store.js";
 import { GAME_NOW, counts, huntRecord as record } from "./hunt-record.js";
 import { until } from "./until.js";
+import { coreOf } from "./core-of.js";
 
 const A = "aa".repeat(16);
 const HALL = "WHST00002/MHP2Q000";
@@ -1261,7 +1262,7 @@ test("status API: a replayed 200 or 400 is 401, while a 500 forgets the signatur
     boardSampleMs: 0,
   });
   try {
-    const linker = (server.hub as unknown as { options: HubOptions }).options.linker!;
+    const linker = coreOf(server.hub).options.linker!;
     const linked = linkSave(linker, "42", "Save", { mac: mac(1) });
     assert.equal(linked.replies[0]![4], LINKED);
 
@@ -1472,7 +1473,7 @@ test("a failed handover stops the next server, saves state and records, then ret
     });
     assert.equal(linked.status, 200);
     await linked.text();
-    const days = (server.hub as unknown as { options: HubOptions }).options.days!;
+    const days = coreOf(server.hub).options.days!;
     days.login("020000000001", "P1");
 
     /** What's on disk of what a failed handover saves. */
