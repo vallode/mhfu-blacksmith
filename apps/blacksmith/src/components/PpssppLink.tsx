@@ -22,7 +22,7 @@ export default function PpssppLink() {
         <p className={ui.note}>{text.intro}</p>
         <p className={ui.note}>{text.setup}</p>
         <div className={ui.actions}>
-          <button type="button" className={ui.button} onClick={() => link.enable()}>
+          <button type="button" className={ui.button} onClick={() => void link.enable()}>
             {text.link}
           </button>
         </div>
@@ -68,7 +68,7 @@ export default function PpssppLink() {
           type="button"
           className={ui.button}
           disabled={link.syncing}
-          onClick={() => link.syncNow()}
+          onClick={() => void link.syncNow()}
         >
           {text.syncNow}
         </button>

@@ -18,13 +18,14 @@ const eslintConfig = [
     },
   },
   {
-    // Type-aware, through tsconfig.json: the one rule here that needs types.
+    // Type-aware, through tsconfig.json: the rules here that need types.
     files: ["**/*.{ts,tsx}"],
     languageOptions: {
       parserOptions: { projectService: true, tsconfigRootDir: __dirname },
     },
     rules: {
       "@typescript-eslint/no-floating-promises": "error",
+      "@typescript-eslint/no-misused-promises": "error",
     },
   },
 ];

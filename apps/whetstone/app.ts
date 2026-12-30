@@ -1196,19 +1196,25 @@ function init(): void {
     }
   });
   $("import").addEventListener("click", () => $("import-file").click());
-  $<HTMLInputElement>("import-file").addEventListener("change", async () => {
-    const input = $<HTMLInputElement>("import-file");
-    const file = input.files?.[0];
-    if (!file) return;
-    try {
-      settings = await importSettings(file);
-      render();
-      say($("share-status"), `Loaded ${file.name}.`, "ok");
-    } catch (error) {
-      say($("share-status"), error instanceof SettingsError ? error.message : String(error), "err");
-    } finally {
-      input.value = "";
-    }
+  $<HTMLInputElement>("import-file").addEventListener("change", () => {
+    void (async () => {
+      const input = $<HTMLInputElement>("import-file");
+      const file = input.files?.[0];
+      if (!file) return;
+      try {
+        settings = await importSettings(file);
+        render();
+        say($("share-status"), `Loaded ${file.name}.`, "ok");
+      } catch (error) {
+        say(
+          $("share-status"),
+          error instanceof SettingsError ? error.message : String(error),
+          "err",
+        );
+      } finally {
+        input.value = "";
+      }
+    })();
   });
   $("download").addEventListener("click", downloadNow);
   $("customize").addEventListener("click", () => step(1));

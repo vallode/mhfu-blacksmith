@@ -59,7 +59,12 @@ export default function ToastViewport({ toasts, onDismiss }: ToastViewportProps)
           {t.actions && t.actions.length > 0 && (
             <div className="mt-[0.2rem] flex flex-wrap gap-[0.6rem]">
               {t.actions.map((a) => (
-                <button key={a.label} type="button" className={actionButton} onClick={a.onClick}>
+                <button
+                  key={a.label}
+                  type="button"
+                  className={actionButton}
+                  onClick={() => void a.onClick()}
+                >
                   {a.label}
                 </button>
               ))}

@@ -1,6 +1,6 @@
 /**
  * `src/dye-data.ts`: which side of each armor model's palette is body, and
- * the game's own colors, as `blob/dyes.c` reads them (`struct dye_data`).
+ * each hue's colors (`learnRamps`), as `blob/dyes.c` reads them (`struct dye_data`).
  */
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";

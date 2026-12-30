@@ -2,8 +2,8 @@
 // (Next's) config. ESLint finds this file by walking up from each package, so
 // no package imports it. A small rule set aimed at real mistakes, not style.
 //
-// Only no-floating-promises reads types: through the project service it uses
-// each package's own tsconfig.json.
+// Type-aware rules read types through the project service, using each
+// package's own tsconfig.json.
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
@@ -54,6 +54,7 @@ export default tseslint.config(
       },
     },
     rules: {
+      "@typescript-eslint/no-explicit-any": "error",
       "@typescript-eslint/no-floating-promises": [
         "error",
         {
@@ -63,6 +64,7 @@ export default tseslint.config(
           ],
         },
       ],
+      "@typescript-eslint/no-misused-promises": "error",
     },
   },
 );

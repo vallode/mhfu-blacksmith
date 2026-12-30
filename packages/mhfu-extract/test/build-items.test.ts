@@ -110,7 +110,10 @@ test("runBuildData writes item stats into data/items.json, and a second run is a
     // Stats on the record, its names in the string tables.
     assert.equal(JSON.parse(written).items[1].price, 66);
     assert.ok(!("name" in JSON.parse(written).items[1]));
-    assert.equal(readData(data, "items.json").items[1].name, "Potion");
+    assert.equal(
+      readData<{ items: { name: string }[] }>(data, "items.json").items[1]!.name,
+      "Potion",
+    );
 
     const again = await runBuildData({ extracted, data, only: ["items"] });
     assert.deepEqual(again.items!.filesWritten, []);
