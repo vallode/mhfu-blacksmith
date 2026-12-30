@@ -1692,6 +1692,7 @@ test("accepting calls the Fortune again hook once before writing the plain chanc
   h.finish();
   h.frame();
   assert.equal(h.rollCalls, 1, "the offer is open");
+  seen.length = 0; // as each quest starts, too
   h.cpu.setU16(HEADER + list, 120); // Fortune doubled the main reward on the hunt
   h.cpu.setU16(HEADER + list + 6, 80);
   h.accept();
@@ -1701,6 +1702,22 @@ test("accepting calls the Fortune again hook once before writing the plain chanc
   assert.deepEqual(seen, [120], "called once, with the doubled chance still there");
   assert.equal(h.cpu.u16(HEADER + list), 60, "then the plain chance is put back");
   assert.equal(h.cpu.u16(HEADER + list + 6), 40);
+});
+
+test("the chances put back are the quest's own, though Fortune's were still on them as it started", () => {
+  let on = true; // from the quest left before, whose file is still there
+  const h = makeHarness({
+    onFortuneAgain: (cpu) => {
+      if (on && cpu.u16(HEADER + PAY_LIST) === 120) cpu.setU16(HEADER + PAY_LIST, 60);
+    },
+  });
+  h.startHunt({ waits: 9 });
+  const list = loadMainRewards(h, [120, 40]);
+  on = false;
+  h.finish();
+  h.frame();
+  reopen(h);
+  assert.equal(h.cpu.u16(HEADER + list), 60);
 });
 
 test("accepting still puts the plain chances back with the Fortune again hook unlinked", () => {

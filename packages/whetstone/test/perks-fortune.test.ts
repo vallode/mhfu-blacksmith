@@ -72,6 +72,7 @@ const EXTERNS = {
 
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
 const SECOND = 0x08a00100; // rf_emergency_second
+const UNRAISED = 0x08a00200; // rf_elite_unraised
 /** The reward box: 32 slots of item and amount, 4 bytes each. */
 const BOX = SAVE + 0x390;
 
@@ -109,6 +110,7 @@ function fortune({
   capIndex = CAP_INDEX,
   questGlobal = QUEST_GLOBAL,
   second,
+  unraised,
 }: {
   found?: number;
   hoardItem?: number;
@@ -117,6 +119,8 @@ function fortune({
   capIndex?: number;
   questGlobal?: number;
   second?: () => number;
+  /** An entry's chance without an elite's rise, by its address. */
+  unraised?: (entry: number) => number;
 } = {}) {
   const g = bootBlob({
     objects: perksObjects(),
@@ -128,6 +132,7 @@ function fortune({
       rf_perks_fortune_cap_index: capIndex,
       rf_perks_fortune_quest: questGlobal,
       ...(second ? { rf_emergency_second: SECOND } : {}),
+      ...(unraised ? { rf_elite_unraised: UNRAISED } : {}),
     },
     data: {
       rf_perks_fortune_carve_species: speciesTable(),
@@ -144,6 +149,7 @@ function fortune({
   });
   const { cpu, arg } = g;
   if (second) cpu.native.set(SECOND, second);
+  if (unraised) cpu.native.set(UNRAISED, () => unraised(arg(0)));
   const hooks = g.hooks!;
 
   let carveSeen: number[] = [];
@@ -410,6 +416,47 @@ test("rf_perks_fortune_again puts the quest's chances back, then the next frame 
   assert.deepEqual(f.main(), [16, 4, 40], "doubled again, twice the original");
   f.frame();
   assert.deepEqual(f.main(), [16, 4, 40], "not four times");
+});
+
+test("Poogie's luck can ask for a chance without Fortune's doubling: of the quest's, and of the list being rolled", () => {
+  const f = fortune();
+  f.own("Rathalos Fortune");
+  const undoubled = (at: number) => f.cpu.call(f.g.symbol("rf_perks_fortune_undoubled"), [at]);
+  const quests = () => [0, 1, 2].map((k) => undoubled(QUEST_FILE + 0x100 + k * 6));
+  f.cpu.setU16(QUEST + 0x29c + 11 * 2, 1);
+  f.frame();
+  assert.deepEqual(f.main(), [16, 4, 40]);
+  assert.deepEqual(quests(), [16, 2, 40]);
+  let carves: number[] = [];
+  f.cpu.native.set(CARVE_GAME, (cpu) => {
+    const regs = [...cpu.reg];
+    assert.equal(cpu.u16(CARVE_LIST + 3 * 4), 4);
+    carves = [0, 1, 2, 3, 4].map((k) => undoubled(CARVE_LIST + k * 4));
+    regs.forEach((v, k) => (cpu.reg[k] = v));
+    return 5;
+  });
+  f.carve();
+  assert.deepEqual(carves, [45, 26, 8, 2, 15]);
+  assert.equal(undoubled(CARVE_LIST + 3 * 4), 2, "put back");
+});
+
+test("Fortune doubles the rare rewards an elite raised, telling them by the quest's own chances", () => {
+  // 16 and 19 are rare; the elite made them 24 and 29, past what's rare and with 20 the least.
+  const own = [16, 19, 20, 45];
+  const f = fortune({ unraised: (entry) => own[(entry - QUEST_FILE - 0x100) / 6]! });
+  const now = () => own.map((_, k) => f.cpu.u16(QUEST_FILE + 0x100 + k * 6));
+  list3(f.cpu, QUEST_FILE + 0x100, [
+    [24, 100, 1],
+    [29, 101, 1],
+    [20, 102, 1],
+    [45, 103, 1],
+  ]);
+  f.own("Rathalos Fortune");
+  f.cpu.setU16(QUEST + 0x29c + 11 * 2, 1);
+  f.frame();
+  assert.deepEqual(now(), [48, 58, 40, 45]);
+  f.rewards();
+  assert.deepEqual(now(), [24, 29, 20, 45], "put back as the elite had them");
 });
 
 test("an emergency's second hunt has Fortune's chances for its own monster alone", () => {
