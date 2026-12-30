@@ -3,10 +3,10 @@
  * repository's docs/account-linking.md): the "Link to Discord" row in the
  * Whetstone window, under Online.
  *
- * In Discord, /link (or the status message's button) shows a player six
+ * In Discord, /link (or the status message's button) shows a player eight
  * buttons. Here they choose the row, which opens a window over the settings
- * (menu.c's panel), and press them: △ ○ × □ and the d-pad fill six slots,
- * SELECT takes the last back, START cancels. The sixth sends the sequence to
+ * (menu.c's panel), and press them: △ ○ × □ and the d-pad fill eight slots,
+ * SELECT takes the last back, START cancels. The last sends the sequence to
  * Whetstone's ad hoc server, which links this save's hunter to the Discord
  * account that asked and sends back an ID and a key, kept in the save data
  * (`discord_id`, `discord_key`) once the game is saved.
@@ -54,7 +54,7 @@ enum { HELLO = 1, CHALLENGE, PROOF, KNOWN, FORGET, ENTER, LINKED, WRONG };
 #define TAG_LEN 8
 #define NAME_WORDS 10 /* the save name, UTF-16, as the ghosts send it */
 #define DISCORD_NAME 32
-#define PRESSES 6
+#define PRESSES 8 /* discs before this took six, which the server still does */
 
 /* HELLO goes out this many frames after Online comes on (the beacon's peer
  * entry is in by then), and again at each later mark, then every HELLO_EVERY
@@ -159,7 +159,6 @@ static void enter(void) {
   u8 *p = (u8 *)sent;
   rf_link_header(p, ENTER);
   copy(p + RF_LINK_HEADER, presses, PRESSES);
-  p[RF_LINK_HEADER + 6] = p[RF_LINK_HEADER + 7] = 0;
   copy(p + RF_LINK_HEADER + 8, data->discord_id, ID_LEN);
   rf_ghost_save_name((u16 *)(p + RF_LINK_HEADER + 8 + ID_LEN));
   if (!rf_ghost_to_beacon(sent, sizeof sent)) {
@@ -231,12 +230,12 @@ static void draw(u8 *hud, u8 *printer) {
   if (state == DONE_LINKED && rf_share_offer()) {
     p = put(p, "Share Hunt Stats, below, is now yours to turn on.\n\n");
   } else if (state == ENTERING || state == CHECKING) {
-    p = put(p, "Press the six buttons Discord shows you.\n\n");
+    p = put(p, "Press the eight buttons Discord shows you.\n\n");
   } else {
     p = put(p, "\n\n");
   }
-  /* The slots, each two columns, two apart: 22 columns in the middle. */
-  p = put(p, "              ");
+  /* The slots, each two columns, two apart: 30 columns in the middle. */
+  p = put(p, "          ");
   for (u32 k = 0; k < PRESSES; k++) {
     if (state > CHECKING)
       p = put(p, "  ");

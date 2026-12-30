@@ -2,7 +2,7 @@
  * Linking Whetstone hunters to Discord accounts (docs/account-linking.md):
  * /link, the status message's "Link my hunter" button, and /unlink.
  *
- * /link asks the ad hoc server (apps/adhoc-server, api.ts) for six PSP
+ * /link asks the ad hoc server (apps/adhoc-server, api.ts) for eight PSP
  * buttons and shows them to the caller only. The player presses them in game;
  * the server then edits this same reply itself, through the interaction's
  * token, to say the link is made. /unlink lists the caller's hunters as a
@@ -138,6 +138,7 @@ export function buttonsMessage(buttons: number[], expiresAt: number): MessageDat
     content: [
       `In Whetstone, turn **Online** on, open **Link to Discord** (START › Whetstone, page 2) and press${dpad}:`,
       `# ${sequence}`,
+      ...(buttons.length > 6 ? ["-# An older Whetstone takes only the first six."] : []),
       `-# Works until <t:${Math.floor(expiresAt / 1000)}:t>.`,
     ].join("\n"),
     components: [],
