@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fold, Monitor, type Reading, type Sample } from "../src/monitor.js";
+import {
+  busiest,
+  fold,
+  HOUR_MS,
+  MINUTE_MS,
+  Monitor,
+  type Reading,
+  type Sample,
+} from "../src/monitor.js";
 
 function reading(at: number, more: Partial<Reading> = {}): Reading {
   return {
@@ -416,4 +424,19 @@ test("fold keeps the longest lag and sums errors, logins and logouts", () => {
   assert.equal(base.errors, 1);
   assert.equal(base.logins, 3);
   assert.equal(base.logouts, 4);
+});
+
+test("the busiest moment of each clock hour, the one under way last", () => {
+  const minute = (at: number, hunters: number) => ({ at, hunters }) as Sample;
+  const start = 100 * HOUR_MS;
+  const minutes = [
+    minute(start - 1, 99), // before the first hour asked for
+    minute(start, 3),
+    minute(start + 30 * MINUTE_MS, 7),
+    minute(start + 2 * HOUR_MS, 4),
+  ];
+  const at = start + 2 * HOUR_MS + 5 * MINUTE_MS;
+  assert.deepEqual(busiest(minutes, at, 2, 3), [7, 0, 4]);
+  assert.deepEqual(busiest(minutes, at, 6, 3), [7, 0, 6]);
+  assert.equal(busiest([], at, 1).length, 24);
 });

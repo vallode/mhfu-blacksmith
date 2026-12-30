@@ -15,6 +15,7 @@ import {
 } from "../api.js";
 import { BOARD_PATHS, handleBoards } from "../boards.js";
 import { Live } from "../live.js";
+import { busiest, type Monitor } from "../monitor.js";
 import { handlePing, PING_PATH, publicPing, type PingParts } from "../ping.js";
 import type { Context } from "./context.js";
 import {
@@ -103,16 +104,20 @@ function apiHandler(context: Context, linking: Linking): http.RequestListener {
   };
 }
 
-/** What /status says. */
-function statusJson({ hub, peers, pings, servers }: Context) {
+/** What /status says: counts, and the halls' quests, with no names or addresses. */
+function statusJson({ hub, peers, pings, servers }: Context, monitor?: Monitor) {
   const { all: counts, own: ownCounts } = hub.countsBoth();
+  const shown = hub.shownHalls();
+  const halls = counts.halls.map((h) => ({ ...h, ...shown.get(h.hall - 1) }));
+  const hours = monitor && busiest(monitor.minutes.list(), Date.now(), counts.hunters);
   const own = pings.now(Date.now(), ownCounts.hunters);
   const others = servers?.pings(peers!.stats()) ?? [];
   const pingMs = publicPing([...(own ? [own] : []), ...others], counts.hunters);
-  return { ...counts, pingMs };
+  return { ...counts, halls, pingMs, hours };
 }
 
-export function statusPort(context: Context): http.Server {
+/** `monitor`: where the last day's counts are, if they're kept. */
+export function statusPort(context: Context, monitor?: Monitor): http.Server {
   const api = context.linking && apiHandler(context, context.linking);
   const { apiLocal } = context.options;
   const status = http.createServer(
@@ -133,7 +138,7 @@ export function statusPort(context: Context): http.Server {
         return;
       }
       res.setHeader("Content-Type", "application/json");
-      res.end(JSON.stringify(statusJson(context)));
+      res.end(JSON.stringify(statusJson(context, monitor)));
     }),
   );
   status.maxConnections = STATUS_MAX;

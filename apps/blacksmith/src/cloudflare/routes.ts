@@ -5,6 +5,7 @@
  * (test/worker-routes.test.ts).
  */
 import { parseDetailCardPath, type DetailCardKind } from "../lib/detail-card";
+import { parseOnlineCardPath, type OnlineCard } from "../lib/online-card";
 import { SHARE_PARAM } from "../lib/set-codec";
 import { codeFromPath } from "../lib/set-link";
 
@@ -18,6 +19,8 @@ export type Route =
   | { kind: "asset" }
   /** A weapon, item or drops card (`/embed/cards/<kind>/<key>.png`, detail-card.ts). */
   | { kind: "detail-card"; card: DetailCardKind; key: string }
+  /** Who's on Whetstone's online server (`/embed/cards/online/<code>.png`, online-card.ts). */
+  | { kind: "online-card"; card: OnlineCard }
   /** The set's card image (`CARD_PATH?s=<code>`). */
   | { kind: "card"; code: string }
   /** The set's oEmbed file (`OEMBED_PATH?s=<code>`). */
@@ -33,6 +36,8 @@ export function route(url: URL, method: string): Route {
   if (method !== "GET" && method !== "HEAD") return { kind: "asset" };
   const detail = parseDetailCardPath(url.pathname);
   if (detail) return { kind: "detail-card", card: detail.kind, key: detail.key };
+  const online = parseOnlineCardPath(url.pathname);
+  if (online) return { kind: "online-card", card: online };
   const pathCode = codeFromPath(url.pathname);
   if (pathCode) return { kind: "page", code: pathCode, shareLink: true };
   const code = url.searchParams.get(SHARE_PARAM);

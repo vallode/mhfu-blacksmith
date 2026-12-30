@@ -810,6 +810,47 @@ test("a taker back early and out again with others is another party than the fir
   ]);
 });
 
+test("the public halls say each party's quest and the rank of the last one, and no names", () => {
+  let now = 0;
+  const events = new EventQuests([
+    { id: 60100, version: 1, data: new Uint8Array(), source: "", name: "Ours" },
+  ]);
+  const hub = new Hub({ flushMs: 0, now: () => now, events });
+  const [a, b, c] = [1, 2, 3].map((n) => player(hub, n, "MHP2Q001"));
+  player(hub, 4, "POKKE");
+  const hall = () => hub.shownHalls().get(1);
+  assert.deepEqual([...hub.shownHalls()], [[1, { out: [] }]]);
+  const go = (p: typeof a, taker: number, quest: number) => {
+    hub.data(p!.po, taken(5, taker));
+    hub.data(p!.po, pact(quest));
+  };
+  go(a, 1, 3101); // G rank
+  go(b, 1, 3101);
+  go(c, 3, 60100);
+  now = 125_000;
+  const [party, ours] = hall()!.out;
+  assert.deepEqual(party, {
+    ...{ hunters: 2, minutes: 2, quest: questName(3101), monster: party!.monster },
+    ...{ stars: 2, rank: 3, limit: 50 },
+  });
+  assert.equal(ours!.quest, "Ours");
+  assert.deepEqual([ours!.monster, ours!.rank, ours!.stars], [undefined, undefined, undefined]);
+  // Back from it, its rank stays until they leave the hall; the latest back counts.
+  for (const p of [a, b]) hub.data(p!.po, taken(2, 1));
+  assert.equal(hall()!.out.length, 1);
+  assert.equal(hall()!.lastRank, 3);
+  now += 1000;
+  go(b, 2, 2201);
+  now += 1000;
+  hub.data(b!.po, taken(2, 2));
+  assert.equal(hall()!.lastRank, 2);
+  hub.data(b!.ctl, Uint8Array.of(OPCODE_DISCONNECT));
+  assert.equal(hall()!.lastRank, 3);
+  now += 1000;
+  hub.data(c!.po, taken(2, 3)); // a quest of the server's own has none
+  assert.equal(hall()!.lastRank, undefined);
+});
+
 test("a PACT outside a hall says nothing of its hunter's quest", () => {
   const hub = new Hub({ flushMs: 0 });
   const a = player(hub, 1, "POKKE");

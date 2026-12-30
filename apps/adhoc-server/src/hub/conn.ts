@@ -135,6 +135,8 @@ export class Conn {
   ghostTold?: { version: 1 | 2; gen: number };
   /** The quest it's out on, as it was called when it left (partiesOut). */
   quest?: QuestOn;
+  /** The last one it came back to this hall from, and when (hub clock), for /status (Halls.shown). */
+  lastQuest?: QuestOn & { at: number };
   /** Since then, its game's current run of places, and when that showed it's in the quest (PLACES_MS). */
   places?: { from: number; to: number };
   huntingAt?: number;

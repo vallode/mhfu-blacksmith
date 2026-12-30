@@ -121,6 +121,7 @@ export class Groups {
     conn.hallTaker = undefined;
     conn.outAt = undefined;
     conn.quest = undefined;
+    conn.lastQuest = undefined;
     conn.places = undefined;
     conn.huntingAt = undefined;
     conn.pactSocket = undefined;

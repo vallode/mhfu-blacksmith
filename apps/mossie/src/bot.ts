@@ -110,6 +110,11 @@ const MAX_AGE_S = 5 * 60;
 const siteUrlOf = (env: Env) => env.SITE_URL ?? SITE_URL;
 const assetUrlOf = (env: Env) => env.ASSET_URL ?? siteUrlOf(env);
 
+const statusSource = (env: Env) => ({
+  url: env.ADHOC_STATUS_URL ?? STATUS_URL,
+  site: assetUrlOf(env),
+});
+
 /** The bot's own commands' names, which no shortcut can take. */
 const BUILT_IN: ReadonlySet<string> = new Set(COMMANDS.map((c) => c.name));
 
@@ -261,14 +266,13 @@ export function createBot(index: BotIndex, options: BotOptions = {}) {
     if (pings) return pings;
 
     if (name === ONLINE_COMMAND) {
-      const url = env.ADHOC_STATUS_URL ?? STATUS_URL;
       // The server may take longer than Discord waits.
       ctx.waitUntil(
-        statusReply(url, options.fetcher, Boolean(env.ADHOC_API_SECRET)).then((reply) =>
-          editOriginal(interaction, reply, options.fetcher),
+        statusReply(statusSource(env), options.fetcher, Boolean(env.ADHOC_API_SECRET)).then(
+          (reply) => editOriginal(interaction, reply, options.fetcher),
         ),
       );
-      return { type: ResponseType.DeferredChannelMessage };
+      return { type: ResponseType.DeferredChannelMessage, data: { flags: EPHEMERAL } };
     }
 
     if (name === BUG_COMMAND) {
@@ -295,13 +299,12 @@ export function createBot(index: BotIndex, options: BotOptions = {}) {
     async scheduled(event: { scheduledTime?: number } | undefined, env: Env): Promise<void> {
       const { STATUS_CHANNEL_ID: channel, DISCORD_BOT_TOKEN: token, STATUS_MESSAGE: store } = env;
       if (!store) return;
-      const url = env.ADHOC_STATUS_URL ?? STATUS_URL;
       const now = event?.scheduledTime ?? Date.now();
       // Each job on its own: one failing doesn't stop the others.
       const jobs = [
         channel && token
           ? updateStatus(
-              url,
+              statusSource(env),
               { channel, token, store, linkButton: Boolean(env.ADHOC_API_SECRET) },
               options.fetcher,
             )

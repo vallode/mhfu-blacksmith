@@ -9,7 +9,7 @@ import {
   partyRoom,
   readHallPacket,
 } from "../hall.js";
-import { questName, questMonster, questStars, questPlace } from "../labels.js";
+import { G_RANK, questName, questMonster, questStars, questPlace } from "../labels.js";
 import { readPact } from "../pacts.js";
 import { groupBssid, gameKey } from "../protocol.js";
 import { ENCODER, sameBytes } from "./bytes.js";
@@ -46,6 +46,38 @@ export interface MadeRoster {
   /** It says the same from `from` to before `until` (hub clock), if nothing changes. */
   from: number;
   until: number;
+}
+
+/** A quest's rank on the public status page: low, high or G. */
+export type ShownRank = 1 | 2 | 3;
+
+/** A party out on a quest, as the public status page has it: no names. */
+export interface ShownParty {
+  hunters: number;
+  /** Whole minutes since they left. */
+  minutes: number;
+  /** The quest's name, when known. */
+  quest?: string;
+  /** The game's number of the monster it's for. The rest are of the game's own quests alone. */
+  monster?: number;
+  /** 1-8, or 1-3 in G rank. */
+  stars?: number;
+  rank?: ShownRank;
+  /** Its time limit in minutes. */
+  limit?: number;
+}
+
+/** A hall on the public status page (Halls.shown). */
+export interface ShownHall {
+  out: ShownParty[];
+  /** The rank of the last quest anyone in it came back from. */
+  lastRank?: ShownRank;
+}
+
+/** A Guild quest's rank by its stars (labels.ts's questStars): high from 6. */
+function rankOf(stars: number | undefined): ShownRank | undefined {
+  if (!stars) return undefined;
+  return stars >= G_RANK ? 3 : stars >= 6 ? 2 : 1;
 }
 
 /** The hall states (hall.ts) of a hunter at the gate, and out on a quest. */
@@ -225,6 +257,32 @@ export class Halls {
       .sort((a, b) => b.minutes - a.minutes);
   }
 
+  /** What the public status page says of the halls with hunters in, by number from 0: every game's together. */
+  shown(): Map<number, ShownHall> {
+    const halls = new Map<number, ShownHall>();
+    const backAt = new Map<number, number>();
+    for (const { hall, members } of this.hub.groups.groups.values()) {
+      if (hall < 0) continue;
+      const shown = halls.get(hall) ?? { out: [] };
+      halls.set(hall, shown);
+      for (const party of this.partiesOut([...members])) {
+        const { hunters, minutes, quest, monster, stars, limit } = party;
+        shown.out.push({
+          ...{ hunters: hunters.length, minutes, quest: quest || undefined, monster },
+          ...{ stars: stars && stars & ~G_RANK, rank: rankOf(stars), limit },
+        });
+      }
+      for (const { lastQuest } of members) {
+        if (!lastQuest || lastQuest.at < (backAt.get(hall) ?? -Infinity)) continue;
+        backAt.set(hall, lastQuest.at);
+        // One from a file isn't the game's quest with its number.
+        shown.lastRank =
+          lastQuest.name === undefined ? rankOf(questStars(lastQuest.id)) : undefined;
+      }
+    }
+    return halls;
+  }
+
   /** The quest a player's PACT names, for the hall's roster: read at its own server, which tells the rest. */
   onQuest(conn: Conn, payload: Uint8Array): void {
     const owner = this.hub.sessions.voiceOf(conn);
@@ -283,7 +341,11 @@ export class Halls {
       if (news.state !== conn.hallState) {
         conn.places = undefined;
         conn.huntingAt = undefined;
-        if (news.state < AT_GATE) conn.quest = undefined;
+        if (news.state < AT_GATE) {
+          if (conn.hallState === OUT && conn.quest)
+            conn.lastQuest = { ...conn.quest, at: this.hub.now() };
+          conn.quest = undefined;
+        }
       }
       conn.hallState = news.state;
       conn.hallTaker = news.taker;
