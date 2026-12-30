@@ -25,6 +25,7 @@ import {
   PLACES_MS,
 } from "./constants.js";
 import type { HubCore } from "./core.js";
+import { allow } from "./per-second.js";
 
 /**
  * A party's hunters leave within this of the one before: their games load the quest at once. A
@@ -244,12 +245,7 @@ export class Halls {
    * (voiceOf); whether it's past HALL_NEWS_PER_SECOND.
    */
   tooMuchNews(conn: Conn): boolean {
-    const second = Math.floor(this.hub.now() / 1000);
-    if (conn.hallSecond !== second) {
-      conn.hallSecond = second;
-      conn.hallNews = 0;
-    }
-    return ++conn.hallNews! > HALL_NEWS_PER_SECOND;
+    return !allow(conn, "news", HALL_NEWS_PER_SECOND, this.hub.now());
   }
 
   /** What a hall packet from a player's PDP socket says of its hunter. */
