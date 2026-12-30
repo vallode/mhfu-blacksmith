@@ -9,8 +9,13 @@ import { loadFileList } from "mhfu-extract/src/container/filelist.js";
 import {
   DYES,
   HUE_NAMES,
+  HUES,
+  hueApart,
+  hueOf,
   RAMP_STEPS,
   learnRamps,
+  toRgb,
+  type Hue,
   type Palette,
   type Ramps,
   type Rgb,
@@ -283,6 +288,47 @@ test("a hue's missing shades fade from the nearest the game has, evenly", () => 
     const want = chroma[at]! * 0.7 ** Math.abs(i - at);
     assert.ok(Math.abs(c - want) < 1e-9, `${i}: ${c}, not ${want}`);
   });
+});
+
+test("learning the ramps holds Red, Orange and Teal to their hue, and lifts a gray Teal", () => {
+  // One color a palette, all as light: a red-orange, a gray blue-teal, and the other hues as they are.
+  const flat = (hue: number, chroma: number): Palette => {
+    const at = (hue * Math.PI) / 180;
+    const c = toRgb([0.5, chroma * Math.cos(at), chroma * Math.sin(at)]);
+    return { rgb: Array.from({ length: 256 }, () => c), uses: Array<number>(256).fill(16) };
+  };
+  const others = [HUES.Yellow, HUES.Green, HUES.Blue, HUES.Purple, HUES.Pink];
+  const learned = learnRamps([
+    flat(45, 0.08),
+    flat(215, 0.032),
+    ...others.map((h) => flat(h, 0.08)),
+  ]);
+  const near = (hue: Hue, angle: number, chroma: number) => {
+    const [a, b] = learned[hue][5]!;
+    assert.ok(hueApart(hueOf(a, b), angle) < 0.5, `${hue}: ${hueOf(a, b)}, not ${angle}`);
+    assert.ok(Math.abs(Math.hypot(a, b) - chroma) < 1e-3, `${hue}: ${Math.hypot(a, b)}`);
+  };
+  near("Red", HUES.Red + 10, 0.08);
+  near("Orange", HUES.Orange - 5, 0.08);
+  near("Teal", HUES.Teal + 5, 0.08 * 0.55);
+  near("Blue", HUES.Blue, 0.08);
+});
+
+test("Red, Orange and Teal keep to their own hue, and Teal isn't gray beside the others", () => {
+  const chroma = (hue: Hue, i: number) => Math.hypot(...ramps[hue][i]!);
+  for (let i = 0; i < RAMP_STEPS; i++) {
+    for (const [hue, most] of [
+      ["Red", 10],
+      ["Orange", 5],
+      ["Teal", 5],
+    ] as const) {
+      const [a, b] = ramps[hue][i]!;
+      assert.ok(hueApart(hueOf(a, b), HUES[hue]) < most + 0.01, `${hue} at ${i}: ${hueOf(a, b)}`);
+    }
+    const others = HUE_NAMES.filter((h) => h !== "Teal").map((h) => chroma(h, i));
+    const middle = others.sort((x, y) => x - y)[3]!;
+    assert.ok(chroma("Teal", i) > middle * 0.549, `Teal at ${i}`);
+  }
 });
 
 test("a piece the hunter isn't drawn in, as a shop's preview, isn't dyed", () => {

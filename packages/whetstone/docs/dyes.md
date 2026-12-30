@@ -9,7 +9,8 @@ Green, Teal, Blue, Purple, Pink, White and Black.
 
 A dye isn't laid over a piece. Each of its colors keeps its lightness, so the
 shading and wear stay, and takes the dye's hue in the way the game's own armor
-of that color has it.
+of that color has it. White and Black move the lightness too, every shade
+keeping its place.
 
 ## In the game
 
@@ -56,13 +57,16 @@ needs of a disc is found by `src/patches/dyes.ts`.
 
 Which of a model's 256 colors are its body is worked out beforehand, a bit a
 color, in `src/dye-data.ts` (90 KB: the splits, an index by model, and the
-mean color the game's armor has in each hue, by lightness). No texture is in it.
+colors of each hue by lightness, learned from the game's armor). No texture is in it.
 `scripts/dyes/` makes it from an unpacked disc (`pnpm link:cache`):
 
 - `split.ts` sorts a palette into eight groups of like color, and shares them
   out between body and trim. The body is the color the set's five pieces have
   most of between them, and a split runs along hard edges in the texture, so a
   highlight goes with what it lies on.
+- `color.ts` learns each hue's colors from the game's armor (`learnRamps`), then
+  keeps Red, Orange and Teal to their own hue and gives Teal more color
+  (`tuneRamps`): the game's orange armor is nearly red, its teal nearly gray.
 - `picks.json` has the ones a person chose instead, by model.
 - `recolor.ts` is the dye itself. `blob/dyes.c` does the same in C, and
   `test/dyes.test.ts` holds the two together: **change both.**
