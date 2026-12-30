@@ -2479,11 +2479,18 @@ static void town(u8 *table) {
   u32 stage = *(const u16 *)(own + UNIT_AREA) & 0xff;
   if (stage != my_stage) {
     forget(); /* a new place: its units are not the old ones */
+    /*
+     * It reads files, which stops the game for a few frames: now, while the
+     * screen is still black. Not out of an online hall, which the game leaves
+     * offline a few frames before its unit goes: that's no arrival. Every
+     * arrival has frames with no unit first, from a quest too.
+     */
+    if (my_stage == 0xffff) rf_setup_village();
     my_stage = stage;
     settle = SETTLE;
   }
   if (settle) {
-    if (!--settle) rf_setup_village();
+    settle--;
     return;
   }
   for (u32 k = 0; k < PEERS && !frozen; k++) {

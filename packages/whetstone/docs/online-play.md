@@ -111,6 +111,13 @@ Networking is read from the PSP's wireless switch, which PPSSPP answers with
 its setting. A server that's down isn't a missing setting: with no restart due, that stays
 RETRYING.
 
+The disc looks on the hunter's first frame in each place, while the screen is
+still black. Reading the files stops the game for 50 to 100 ms in PPSSPP, and
+longer on slow storage; 20 frames later, as it was up to 2026.12.29, that was a
+hitch just as the picture had faded in. An Online Gathering Hall goes offline a
+few frames before it's left, still on screen: that isn't an arrival, so the look
+waits for the next place.
+
 - PPSSPP takes a game's buttons and post-processing shaders from its own file
   alone once it has one, defaults and none if they aren't in it. So the disc
   copies `[ControlMapping]` from `controls.ini`, and `[PostShaderSetting]` and
