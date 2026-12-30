@@ -488,20 +488,6 @@ static u32 scale(u32 a, u32 b, u32 c) {
   return c ? a * b / c : 0;
 }
 
-/*
- * The same rounded up, for what a faint costs: the quest fails once the reward
- * is 0, and three thirds rounded down would leave a zenny of it.
- */
-static u32 scale_up(u32 a, u32 b, u32 c) {
-  while (b && a > 0xFFFFFFFFu / b) {
-    a = (a >> 1) + (a & 1);
-    c >>= 1;
-  }
-  if (!c) return 0;
-  const u32 product = a * b;
-  return product / c + (product % c != 0);
-}
-
 static void seal(u8 *q) {
   state = SEALED;
   if (!taken) return; /* no pact: nothing changes */
@@ -654,9 +640,9 @@ static void seal(u8 *q) {
   const s32 plain = reward + (s32)(zenny - jackpot_zenny);
   jackpot_base = plain;
   if (soul_zenny > zenny - jackpot_zenny) soul_zenny = zenny - jackpot_zenny;
-  jackpot_penalty = one_cart ? plain : reward > 0 ? (s32)scale_up((u32) * (s32 *)(q + HUD_QUEST + QUEST_PENALTY), (u32)plain, (u32)reward) : 0;
+  jackpot_penalty = one_cart ? plain : reward > 0 ? (s32)rf_scale_up((u32) * (s32 *)(q + HUD_QUEST + QUEST_PENALTY), (u32)plain, (u32)reward) : 0;
   if (zenny && reward > 0) {
-    *(s32 *)(q + HUD_QUEST + QUEST_PENALTY) = (s32)scale_up((u32) * (s32 *)(q + HUD_QUEST + QUEST_PENALTY), (u32)reward + zenny, (u32)reward);
+    *(s32 *)(q + HUD_QUEST + QUEST_PENALTY) = (s32)rf_scale_up((u32) * (s32 *)(q + HUD_QUEST + QUEST_PENALTY), (u32)reward + zenny, (u32)reward);
   }
   *(s32 *)(q + HUD_QUEST + QUEST_REWARD) = reward + (s32)zenny;
   reward_seen = *(s32 *)(q + HUD_QUEST + QUEST_REWARD);
@@ -684,6 +670,12 @@ static void seal(u8 *q) {
   if (header || main) *(u16 *)(q + Q_LAST_FILE) = 0xffff;
 }
 
+/* The hunt's reward now, where only a faint can have taken from it since it was last seen: it's counted. */
+static void see_reward(s32 now) {
+  if (now < reward_seen && carts < 255) ++carts;
+  reward_seen = now;
+}
+
 /*
  * The party's Soullink isn't held after all (soul_void): its zenny comes off
  * the reward, and off a faint's penalty in the same share, and its draws off
@@ -695,14 +687,15 @@ static void soul_unpay(u8 *q) {
     const u32 plain = (u32)jackpot_base, left = plain - soul_zenny;
     const u32 whole = plain + (jackpot && !jackpot_lost ? jackpot_zenny : 0);
     const s32 paid = *reward, cost = *penalty;
-    *reward = (s32)scale((u32)*reward, whole - soul_zenny, whole);
-    *penalty = (s32)scale_up((u32)*penalty, whole - soul_zenny, whole);
-    jackpot_penalty = (s32)scale_up((u32)jackpot_penalty, left, plain);
+    see_reward(paid);
+    /* Never a zenny over: the faint that should take the last of it would leave that. */
+    *reward = paid - (s32)rf_scale_up((u32)paid, soul_zenny, whole);
+    *penalty = (s32)rf_scale_up((u32)*penalty, whole - soul_zenny, whole);
+    jackpot_penalty = (s32)rf_scale_up((u32)jackpot_penalty, left, plain);
     jackpot_base = (s32)left;
-    /* No faint, but one of this frame's, which keep() hasn't counted yet, is. */
-    if (paid < reward_seen && carts < 255) ++carts;
     reward_seen = *reward;
     if (rf_perks_zenny_cut) rf_perks_zenny_cut(paid - *reward, cost - *penalty);
+    if (rf_elite_zenny_moved) rf_elite_zenny_moved(paid);
   }
   undraw(soul_draws);
   soul_zenny = 0;
@@ -823,7 +816,7 @@ u32 rf_pact_time_share(void) {
  * An emergency's second hunt starts under the same pacts. What was about the
  * first hunt's monster is over: Break's part is broken, and Capture or
  * nothing lets go of one that can't be captured. The quest's zenny is put
- * back, which is no faint, and its draws from the file, so the pact's go on
+ * back as the hunt left it, and its draws from the file, so the pact's go on
  * again.
  */
 void rf_pact_again(u8 *q, u32 em) {
@@ -835,7 +828,7 @@ void rf_pact_again(u8 *q, u32 em) {
   }
   if (!capturable(em)) capture_only = 0;
   seen_alive = 0;
-  reward_seen = *(s32 *)(q + HUD_QUEST + QUEST_REWARD);
+  see_reward(*(s32 *)(q + HUD_QUEST + QUEST_REWARD)); /* or a faint was cut as the first hunt ended */
   thirst_clock = -1;
   infest_undue(); /* due by the first hunt's clock */
   for (u32 k = 0; k < FLASH_ITEMS + TRAP_ITEMS; k++) item_seen[k] = -1; /* nor what was used between the two */
@@ -865,12 +858,45 @@ static void lose_jackpot(u8 *q, u32 why) {
   for (u32 k = 0; k < OFFERS; k++) {
     if (offer[k].reward == R_JACKPOT) paying &= (u8) ~(1u << k);
   }
+  s32 *reward = (s32 *)(q + HUD_QUEST + QUEST_REWARD), *penalty = (s32 *)(q + HUD_QUEST + QUEST_PENALTY);
+  see_reward(*reward);
   s32 left = jackpot_base;
   for (u32 n = 0; n < carts && left > 0; n++) left = left > jackpot_penalty ? left - jackpot_penalty : 0;
-  s32 *reward = (s32 *)(q + HUD_QUEST + QUEST_REWARD), *penalty = (s32 *)(q + HUD_QUEST + QUEST_PENALTY);
   if (rf_perks_zenny_cut) rf_perks_zenny_cut(*reward - left, *penalty - jackpot_penalty);
-  *reward = left;
+  const s32 was = *reward;
+  *reward = reward_seen = left;
   *penalty = jackpot_penalty;
+  if (rf_elite_zenny_moved) rf_elite_zenny_moved(was);
+}
+
+/*
+ * An elite moved the quest's reward from `was` to `now` (elite.c), and the
+ * faint's penalty by the same share: so does what's kept to rebuild the reward
+ * from when the jackpot is lost. Its zenny isn't a share of the faints before it
+ * came, so the base is put where those, at the new penalty, leave it whole.
+ */
+void rf_pact_reward_moved(s32 was, s32 now) {
+  if (state != SEALED || !taken) return;
+  see_reward(was);
+  reward_seen = now;
+  s32 left = jackpot_base;
+  for (u32 n = 0; n < carts && left > 0; n++) left -= jackpot_penalty;
+  if (left <= 0) return;
+  const s32 next = left + now - was;
+  if (next <= 0) return;
+  jackpot_penalty = (s32)rf_scale_up((u32)jackpot_penalty, (u32)next, (u32)left);
+  jackpot_base = next + (s32)carts * jackpot_penalty;
+}
+
+/* Connections raised the whole reward (perks-starter.c), a sealed pact's part of it too. */
+void rf_pact_reward_raised(s32 was, s32 now) {
+  if (state != SEALED || !taken || was <= 0) return;
+  see_reward(was);
+  reward_seen = now;
+  jackpot_base = (s32)rf_scale_up((u32)jackpot_base, (u32)now, (u32)was);
+  jackpot_penalty = (s32)rf_scale_up((u32)jackpot_penalty, (u32)now, (u32)was);
+  jackpot_zenny = scale(jackpot_zenny, (u32)now, (u32)was);
+  soul_zenny = scale(soul_zenny, (u32)now, (u32)was);
 }
 
 static void clamp(u8 *e, u32 field, s16 cap) {
@@ -1139,6 +1165,7 @@ static void keep(u8 *q) {
   const int under_way = !q[HUD_QUEST + QUEST_STATE];
   if (souled && under_way) soul_frame(hunter);
   else if (souled) soul_over(hunter);
+  if (under_way) see_reward(*(s32 *)(q + HUD_QUEST + QUEST_REWARD));
   if (!jackpot) return;
   if (jackpot == GLASS) {
     clamp(hunter, UNIT_HP_MAX, 1);
@@ -1161,14 +1188,12 @@ static void keep(u8 *q) {
    * faint costs nothing.
    */
   const int out = *(s16 *)(hunter + UNIT_HP) <= 0;
-  if (under_way && *(s32 *)(q + HUD_QUEST + QUEST_REWARD) < reward_seen && carts < 255) ++carts;
   if (under_way && out && !down) {
     /* Second Wind: the first faint costs the speed bonus, not the jackpot. */
     if (HAS(RF_PACT_WIND) && !jackpot_lost && !winded) winded = 1;
     else lose_jackpot(q, RF_JACKPOT_LOST_FAINT);
   }
   down = (u8)out;
-  reward_seen = *(s32 *)(q + HUD_QUEST + QUEST_REWARD);
   /*
    * The quest ended (completed, or timed out with no time left): the speed
    * bonus, its zenny again times the share of the time that's left.

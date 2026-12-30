@@ -18,7 +18,8 @@ can't have one doesn't count. There's one offer a quest.
 
 Staying means a hunt of 20 minutes on the same map, and the faints already
 used still count: the game counts faints by cutting the quest's reward
-money, and the second hunt starts with what was left. Going home pays the
+money, and the second hunt starts with what was left, without what the
+first one's [elites](monsters.md#elite-monsters) added, which the stake has. Going home pays the
 first hunt's rewards as usual, and so does a hunter who falls while the first
 monster's body is still being cleared away; from then on a faint is the second hunt's. The zenny of a win stops at 999,999, the
 screens' six digits.
@@ -141,7 +142,8 @@ no [pact](pact.md) window of its own. What was about the first hunt's
 monster is over: the Break a part pact's part counts as broken, Capture or
 nothing lets go of a monster that can't be captured. A curse, which the
 first hunt's end lifts, is laid again, and the quest's zenny
-is put back, which is no faint. The quest's reward draws are rolled again,
+is put back as the hunt left it: a faint cut in its last frame counts, a bonus
+as it ended doesn't. The quest's reward draws are rolled again,
 so the pacts' rewards go on as at the first hunt's start.
 
 Infested isn't offered on a quest that has an emergency's monster loaded,
