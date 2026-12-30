@@ -147,24 +147,35 @@ export interface MonsterDrop {
   chance: number;
 }
 
+/** `items`, each with its chance over all of them (`inAll`): a list can have one twice. */
+export function inAll<T extends { itemId: number; chance: number }>(items: readonly T[]) {
+  const sums = new Map<number, number>();
+  for (const { itemId, chance } of items) sums.set(itemId, (sums.get(itemId) ?? 0) + chance);
+  return items.map((item) => ({ ...item, inAll: sums.get(item.itemId)! }));
+}
+
 /**
  * Every carve, tail, shiny, capture and break entry of the Low, High and G
  * Rank reward lists, with the item and chance `game_sub.ovl` now holds there.
  */
-export function readMonsterDrops(game: GameData, edits: Edits): MonsterDrop[] {
+export function readMonsterDrops(
+  game: GameData,
+  edits: Edits,
+): (MonsterDrop & { inAll: number })[] {
   const sub = edits.dataFileNow(game.gameSub.index);
-  const out: MonsterDrop[] = [];
+  const out: (MonsterDrop & { inAll: number })[] = [];
   for (const list of collectRewardLists(game.gameSub.ovl)) {
-    const items = list.entries.map((_, i) => ({
+    const entries = list.entries.map((_, i) => ({
       itemId: sub.readUInt16LE(list.offset + i * list.stride + 2),
       chance: sub.readUInt16LE(list.offset + i * list.stride),
     }));
+    const items = inAll(entries);
     for (const ref of list.refs) {
       const band = rewardRankBand(ref.rank);
       if (!band) continue;
-      for (const { itemId, chance } of items) {
-        if (itemId !== 0)
-          out.push({ emId: ref.emId, how: rewardKind(ref.source), band, itemId, chance });
+      for (const item of items) {
+        if (item.itemId !== 0)
+          out.push({ emId: ref.emId, how: rewardKind(ref.source), band, ...item });
       }
     }
   }

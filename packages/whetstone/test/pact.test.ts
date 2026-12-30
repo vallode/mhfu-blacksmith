@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { encodeDrops } from "../src/patches/pact-tables.js";
 import { test } from "node:test";
 import {
   HUD,
@@ -476,6 +477,32 @@ test("a quest with none of the hard grade's items pays twice as many of the midd
     }
     assert.deepEqual([...seen].sort(), ["2 Machalite Ore x5", `3 Machalite Ore x${shown}`]);
   }
+});
+
+test("a hard pact short of its grade's items never pays one a middling pact already gives all it can of", () => {
+  const head = { id: 206, type: 0xff, amount: 2, name: "Bullfango Head", most: 2 };
+  const tusk = { id: 203, type: 0xff, amount: 5, name: "Bulldrome Tusk" };
+  const seenWith = (items: (typeof head | typeof tusk)[]) => {
+    const drops = encodeDrops(
+      [203, 206].map((itemId) => ({ band: "low" as const, emId: LARGE, itemId })),
+    );
+    const q = quest([[[], items, [], []], POOL[1]!, POOL[2]!], [LARGE], ANY_LEVEL, drops);
+    const seen = new Set<string>();
+    for (let n = 1; n < 300; n++) {
+      const list = next(q, n);
+      assert.equal(list.length, 3, "still three pacts");
+      for (const o of list.filter(reward(/^Bull/))) {
+        if (!jackpot(o)) seen.add(`${weightOf(o)} ${o.reward}`);
+      }
+    }
+    return [...seen].sort();
+  };
+  assert.deepEqual(seenWith([head, tusk]), [
+    "2 Bulldrome Tusk x5",
+    "2 Bullfango Head x2",
+    "3 Bulldrome Tusk x10",
+  ]);
+  assert.deepEqual(seenWith([head]), ["2 Bullfango Head x2"], "zenny or draws instead");
 });
 
 test("a time limit pact is a third (weight 2) or a fifth (weight 3), never both in a window", () => {

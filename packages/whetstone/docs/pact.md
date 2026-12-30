@@ -487,11 +487,11 @@ Master Surveyor reads the same), and Quota reads them there:
   so.
   Each penalty's weight picks its reward:
 
-| Weight | Rewards                                                   |
-| ------ | --------------------------------------------------------- |
-| 1      | zenny (40%), quest rewards +1, 3 to 10 of a common item   |
-| 2      | zenny (80%), quest rewards +2, 2 to 5 of an uncommon item |
-| 3      | zenny (160%), quest rewards +3, 1 to 3 of a rare item     |
+| Weight | Rewards                                                                                 |
+| ------ | --------------------------------------------------------------------------------------- |
+| 1      | zenny (40%), quest rewards +1, 3 to 10 of a common item                                 |
+| 2      | zenny (80%), quest rewards +2, 2 to 5 of an uncommon item (1 to 3 of what seldom drops) |
+| 3      | zenny (160%), quest rewards +3, 1 to 3 of a rare item                                   |
 
 Zenny is a set amount for the quest's rank and stars (`rank_pay`), about
 what its quests of those stars pay, so a gathering quest that pays 12z and a
@@ -524,7 +524,7 @@ Otherwise items come up twice as often as zenny or quest rewards. No two
 pacts in a window pay zenny or quest rewards alike (the jackpot below aside,
 which pays zenny on top of its item), or give the same item. Where the quest
 has no item left of a pact's grade, it pays one of the grade below's, twice
-as many. No doubling passes the item's `demandCaps`.
+as many, of those whose limit (below) allows any more. No doubling passes it.
 
 A piece comes from the hunted monsters' own parts, from the rest of what the
 quest gives, or, rarely, from every piece that fits, weighted 70, 30 and 5
@@ -858,7 +858,7 @@ An item's grade is what it's worth, by the item table's price (the
 general store's for what it sells, and on the same scale for materials:
 Iron Ore 600, Rathalos Plate 48500). Each grade aims at a value per rank,
 and an item is in it if some amount within the grade's range comes within
-60% to 160% of that value. So a hard penalty never pays a pile of
+60% to 160% of that value (but for what seldom drops, below). So a hard penalty never pays a pile of
 something cheap (but for what's gathered on a gathering quest, above), and a light one never a plate. An item can be in more
 than one grade, in different amounts. Items with no price (supplies,
 Commendations) or that don't stack (eggs) are never rewards.
@@ -870,6 +870,18 @@ covers every craft it's for: Lost Umbrella, which seven light bowguns need
 15 of, comes at most 5 at a time (a jackpot once gave 12). An item that
 can't come in enough for its grade within that isn't in the grade. Items no
 recipe needs (they only sell) have no such limit.
+
+A price doesn't say how seldom something drops, so grade 2 also holds
+a monster's part that seldom drops (15% at best, of any drop or quest reward
+at that rank or below) to one for every 5% of that chance, at least 1
+(`scarceCaps`). Bullfango Head costs 1300, but is a 10% drop at best in Low
+Rank: a middling penalty gives 2, where its price alone made it 5, though 2
+are worth less than 60% of the grade's value. A light one never gives such a
+part. A hard penalty short of its own grade's items never pays one
+at its limit, as it couldn't give more than a middling one. Grade 3 and the
+jackpots, which are for rare things, don't have the limit, nor do items no
+recipe takes (armor spheres), nor does what gathering points at that rank or
+below also give. Heavy Haul's one more comes on top.
 
 | Rank | Value (grade 1/2/3)     | For example                                               |
 | ---- | ----------------------- | --------------------------------------------------------- |

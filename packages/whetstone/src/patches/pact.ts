@@ -172,7 +172,7 @@ import { isPlayable, questTier } from "../game/tiers.js";
 import type { GameData, LoadedOverlay } from "../game/load.js";
 import { readArmorPieces, pieceName } from "../game/armor.js";
 import { capturableMonsters } from "../game/capturable.js";
-import { readMonsterDrops } from "../game/monster-rewards.js";
+import { inAll, readMonsterDrops } from "../game/monster-rewards.js";
 import { encodePartBreaks, readPartBreaks } from "../game/part-breaks.js";
 import { collectRecipeSlots } from "../game/recipes.js";
 import { collectWeaponStats } from "../game/weapons.js";
@@ -180,7 +180,7 @@ import type { Edits } from "../edits.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
 import { notApplied } from "../report.js";
 import { Rng } from "../rng.js";
-import { findItemTable } from "../game/item-table.js";
+import { findItemTable, type ItemTable } from "../game/item-table.js";
 import {
   ARMOR_BOX_TYPE,
   DELIVERY,
@@ -194,8 +194,10 @@ import {
   pactLevels,
   pactPool,
   readItemValues,
+  scarceCaps,
   tiedItems,
   trainingTokens,
+  type ItemChance,
 } from "./pact-pool.js";
 import {
   encodeCapturable,
@@ -799,6 +801,100 @@ export function trainingRewards(game: Pick<GameData, "quests">, edits: Pick<Edit
   });
 }
 
+/** The reward pool (`pactPool`), its tokens, and the monsters' drops and quests it was made from, as `edits` leave the disc. */
+export function readPactPool(game: GameData, edits: Edits, table: ItemTable, seeded?: Rng) {
+  const out = edits.eboot();
+  const made = pieceMaterials(out, game.resolver);
+  const equipment = [
+    ...collectWeaponStats(out, game.resolver).map((w) => ({
+      type: w.family === "Blademaster" ? MELEE_BOX_TYPE : RANGED_BOX_TYPE,
+      id: w.index,
+      name: w.name,
+      rarity: w.rarity,
+    })),
+    ...readArmorPieces(out, game.resolver).map((p) => ({
+      type: ARMOR_BOX_TYPE[p.slot],
+      id: p.index,
+      name: pieceName(p),
+      rarity: p.rarity,
+      bits: p.bits,
+    })),
+  ].map((e) => ({ ...e, materials: made.get(pieceKey(e.type, e.id)) }));
+  // As the shops left prices and carry limits, so no reward pays past the limit.
+  const values = readItemValues(out, table);
+  // What every recipe needs: no reward gives a third of it.
+  const demand = demandCaps(collectRecipeSlots(out, game.resolver));
+  // What each quest is about: its large monsters' drops at its rank and its
+  // own rewards. The blob ties its items to those.
+  const drops = readMonsterDrops(game, edits);
+  const dropped = new Map<string, number[]>();
+  for (const { band, emId, itemId } of drops) {
+    const key = `${band}:${emId}`;
+    dropped.set(key, [...(dropped.get(key) ?? []), itemId]);
+  }
+  const parts = ownParts(drops);
+  const rewardChances: ItemChance[] = [];
+  const quests: PactQuest[] = game.quests.flatMap((q) => {
+    const tier = questTier(q.parsed);
+    if (!tier) return [];
+    const payload = edits.questNow(q);
+    const now = parseQuest(payload);
+    const monsters = now.largeMonsters.flatMap(
+      (m) => dropped.get(`${tier.band}:${m.monsterId}`) ?? [],
+    );
+    for (const { itemId, inAll: chance } of now.rewards.flatMap((t) => inAll(t.items))) {
+      rewardChances.push({ band: tier.band, itemId, chance });
+    }
+    const items = [...monsters, ...now.rewards.flatMap((t) => t.items.map((i) => i.itemId))];
+    const tieable = (ids: number[]) => new Set(ids.filter((id) => id > 0 && id < TIED_ITEMS));
+    const delivery = (now.header.questType & 0xff) === DELIVERY;
+    const points = delivery ? tieable(readGatheringItems(payload, now).items) : new Set<number>();
+    const slaying = slaysSmall(payload, now);
+    const hunt = !delivery && !slaying;
+    const own = new Set(hunt ? monsters.filter((id) => parts.get(tier.band)?.has(id)) : []);
+    return [
+      {
+        ...tier,
+        items: tieable(items),
+        ...(points.size > 0 && { gathered: points }),
+        ...(own.size > 0 && { own }),
+        slaying,
+      },
+    ];
+  });
+  const training = trainingRewards(game, edits);
+  const tied = tiedItems([
+    ...drops,
+    ...quests.flatMap(({ band, items, gathered = [] }) =>
+      [...items, ...gathered].map((itemId) => ({ band, itemId })),
+    ),
+    ...training.map((itemId) => ({ band: "low" as const, itemId })),
+  ]);
+  const tokens = trainingTokens(training, values);
+  const rng = seeded ?? new Rng(WHETSTONE_POOL_SEED);
+  const pool = pactPool(
+    values,
+    equipment,
+    rng,
+    demand,
+    tied,
+    quests,
+    new Set(drops.map((d) => d.itemId)),
+    tokens,
+    bossParts(drops),
+    scarceCaps(
+      drops.map((d) => ({ ...d, chance: d.inAll })),
+      rewardChances,
+      tiedItems(
+        quests.flatMap(({ band, gathered = [] }) =>
+          [...gathered].map((itemId) => ({ band, itemId })),
+        ),
+      ),
+    ),
+  );
+  return { pool, tokens, drops, quests };
+}
+
 /**
  * The Hunter's Pact as a code loader feature: its game addresses, and its
  * reward pool and tables read from the disc as `edits` leave it (after a
@@ -819,84 +915,7 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
       const table = findItemTable(game);
       if (!table) return "this disc's item table couldn't be read";
       const data: Record<string, Buffer> = {};
-      const out = edits.eboot();
-      const made = pieceMaterials(out, game.resolver);
-      const equipment = [
-        ...collectWeaponStats(out, game.resolver).map((w) => ({
-          type: w.family === "Blademaster" ? MELEE_BOX_TYPE : RANGED_BOX_TYPE,
-          id: w.index,
-          name: w.name,
-          rarity: w.rarity,
-        })),
-        ...readArmorPieces(out, game.resolver).map((p) => ({
-          type: ARMOR_BOX_TYPE[p.slot],
-          id: p.index,
-          name: pieceName(p),
-          rarity: p.rarity,
-          bits: p.bits,
-        })),
-      ].map((e) => ({ ...e, materials: made.get(pieceKey(e.type, e.id)) }));
-      // As the shops left prices and carry limits, so no reward pays past the limit.
-      const values = readItemValues(out, table);
-      // What every recipe needs: no reward gives a third of it.
-      const demand = demandCaps(collectRecipeSlots(out, game.resolver));
-      // What each quest is about: its large monsters' drops at its rank and its
-      // own rewards. The blob ties its items to those.
-      const drops = readMonsterDrops(game, edits);
-      const dropped = new Map<string, number[]>();
-      for (const { band, emId, itemId } of drops) {
-        const key = `${band}:${emId}`;
-        dropped.set(key, [...(dropped.get(key) ?? []), itemId]);
-      }
-      const parts = ownParts(drops);
-      const quests: PactQuest[] = game.quests.flatMap((q) => {
-        const tier = questTier(q.parsed);
-        if (!tier) return [];
-        const payload = edits.questNow(q);
-        const now = parseQuest(payload);
-        const monsters = now.largeMonsters.flatMap(
-          (m) => dropped.get(`${tier.band}:${m.monsterId}`) ?? [],
-        );
-        const items = [...monsters, ...now.rewards.flatMap((t) => t.items.map((i) => i.itemId))];
-        const tieable = (ids: number[]) => new Set(ids.filter((id) => id > 0 && id < TIED_ITEMS));
-        const delivery = (now.header.questType & 0xff) === DELIVERY;
-        const points = delivery
-          ? tieable(readGatheringItems(payload, now).items)
-          : new Set<number>();
-        const slaying = slaysSmall(payload, now);
-        const hunt = !delivery && !slaying;
-        const own = new Set(hunt ? monsters.filter((id) => parts.get(tier.band)?.has(id)) : []);
-        return [
-          {
-            ...tier,
-            items: tieable(items),
-            ...(points.size > 0 && { gathered: points }),
-            ...(own.size > 0 && { own }),
-            slaying,
-          },
-        ];
-      });
-      const training = trainingRewards(game, edits);
-      const tied = tiedItems([
-        ...drops,
-        ...quests.flatMap(({ band, items, gathered = [] }) =>
-          [...items, ...gathered].map((itemId) => ({ band, itemId })),
-        ),
-        ...training.map((itemId) => ({ band: "low" as const, itemId })),
-      ]);
-      const tokens = trainingTokens(training, values);
-      const rng = options.rng ?? new Rng(WHETSTONE_POOL_SEED);
-      const pool = pactPool(
-        values,
-        equipment,
-        rng,
-        demand,
-        tied,
-        quests,
-        new Set(drops.map((d) => d.itemId)),
-        tokens,
-        bossParts(drops),
-      );
+      const { pool, tokens, drops, quests } = readPactPool(game, edits, table, options.rng);
       data.rf_pact_pool = encodePactPool(pool);
       data.rf_pact_tokens = encodeTokens(tokens);
       data.rf_pact_materials = encodePieceMaterials(pool);

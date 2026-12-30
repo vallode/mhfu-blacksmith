@@ -593,20 +593,27 @@ test("Your Terms turns an item to the other one where zenny and quest rewards ar
 
 test("Master's Due doubles an item only as far as the recipes' share, never below its own amount", () => {
   const ore = { id: 203, type: 0xff, amount: 5, name: "Machalite Ore" };
-  for (const [most, shown] of [
-    [0, 20],
-    [12, 12],
-    [5, 5],
-    [4, 5],
+  for (const [middling, amount, most, shown] of [
+    [true, 5, 0, [20]],
+    [true, 5, 12, [12]],
+    [true, 5, 5, []], // the grade below's, which can't be doubled: not paid
+    [false, 3, 0, [6]],
+    [false, 3, 3, [3]],
+    [false, 3, 2, [3]],
   ] as const) {
-    const q = perked(PERK.due, [[[], [{ ...ore, most }], [], []], POOL[1]!, POOL[2]!]);
+    const entries = [{ ...ore, amount, most }];
+    const items = middling ? [[], entries, [], []] : [[], [], entries, []];
+    const q = perked(PERK.due, [items, POOL[1]!, POOL[2]!]);
     const seen = new Set<string>();
     for (let n = 1; n < 200; n++) {
       for (const o of next(q, n).filter(reward(/^Machalite/))) {
         if (!jackpot(o) && weightOf(o) === 3) seen.add(o.reward);
       }
     }
-    assert.deepEqual([...seen], [`Machalite Ore x${shown}`]);
+    assert.deepEqual(
+      [...seen],
+      shown.map((n) => `Machalite Ore x${n}`),
+    );
   }
 });
 
