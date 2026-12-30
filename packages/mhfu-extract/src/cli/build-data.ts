@@ -16,7 +16,7 @@ import { assertMhfuExtraction } from "./extract-mhp2.js";
 import { existsSync } from "node:fs";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { readData, writeData } from "game-data";
+import { readData, writeData, type DataDoc } from "game-data";
 import { CATEGORIES, CATEGORY_NAMES, type CategoryName } from "../build/categories.js";
 import { loadInputs, type Unpaired } from "../build/compare.js";
 import { loadSiteIndex, type SiteIndex } from "../build/ids.js";
@@ -180,11 +180,11 @@ async function copiedFiles(target: CopiedTarget, extractedDir: string): Promise<
 }
 
 /** A copied file's content, its names `data/`'s (`build/name-extract.ts`). */
-function nameCopied(target: CopiedTarget, content: unknown, site: SiteIndex): unknown {
+function nameCopied(target: CopiedTarget, content: unknown, site: SiteIndex): DataDoc {
   const names = siteNames(site);
   // Awards, motion values and the kitchen refer to nothing outside themselves.
-  if (target === "combinations") return nameCombinations(content, names);
-  return nameExtract(content, names);
+  if (target === "combinations") return nameCombinations(content, names) as DataDoc;
+  return nameExtract(content, names) as DataDoc;
 }
 
 /** Renames `data/strings` monsters to the names `extract` read from the disc. */

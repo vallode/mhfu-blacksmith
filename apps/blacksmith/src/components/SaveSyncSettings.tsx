@@ -68,17 +68,21 @@ function FileSyncSection() {
             type="button"
             className={ui.button}
             disabled={fileSync.syncing}
-            onClick={() => fileSync.syncNow()}
+            onClick={() => void fileSync.syncNow()}
           >
             {fileSync.syncing ? text.syncing : text.syncNow}
           </button>
         ) : (
-          <button type="button" className={ui.button} onClick={() => fileSync.requestReconnect()}>
+          <button
+            type="button"
+            className={ui.button}
+            onClick={() => void fileSync.requestReconnect()}
+          >
             {text.reconnect}
           </button>
         )}
 
-        <button type="button" className={ui.buttonSecondary} onClick={() => fileSync.forget()}>
+        <button type="button" className={ui.buttonSecondary} onClick={() => void fileSync.forget()}>
           {text.forget}
         </button>
       </div>

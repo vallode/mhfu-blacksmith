@@ -25,7 +25,15 @@ function embedded(path: string): string | Buffer | undefined {
 }
 
 // Typed loosely: text for the embedded files, a Buffer for the provided ones.
-export function readFileSync(path: string): any {
+export function readFileSync(path: string): Buffer;
+export function readFileSync(
+  path: string,
+  options: BufferEncoding | { encoding: BufferEncoding },
+): string;
+export function readFileSync(
+  path: string,
+  _options?: BufferEncoding | { encoding?: BufferEncoding | null },
+): string | Buffer {
   const text = embedded(String(path));
   if (text === undefined) throw new Error(`No file system in the browser (${path})`);
   return text;

@@ -1179,10 +1179,20 @@ function get(port: number, path: string): Promise<{ status: number; type?: strin
   });
 }
 
+interface SseData {
+  release?: string;
+  recent?: unknown[];
+  minutes?: unknown[];
+  log?: unknown[];
+  sample?: { hunters: number; cpu: number };
+  live?: { groups: unknown[]; clients: Record<string, unknown> };
+  [key: string]: unknown;
+}
+
 /** Reads server-sent events from /events until the hello and `more` after it have come. */
-function events(port: number, more: number): Promise<{ event: string; data: any }[]> {
+function events(port: number, more: number): Promise<{ event: string; data: SseData }[]> {
   return new Promise((resolve, reject) => {
-    const got: { event: string; data: any }[] = [];
+    const got: { event: string; data: SseData }[] = [];
     let done = false;
     const req = http.get({ host: "127.0.0.1", port, path: "/events" }, (res) => {
       assert.equal(res.headers["content-type"], "text/event-stream");
@@ -1194,7 +1204,7 @@ function events(port: number, more: number): Promise<{ event: string; data: any 
           const block = buf.slice(0, end);
           buf = buf.slice(end + 2);
           const event = /^event: (.*)$/m.exec(block)![1]!;
-          const data = JSON.parse(/^data: (.*)$/m.exec(block)![1]!);
+          const data = JSON.parse(/^data: (.*)$/m.exec(block)![1]!) as SseData;
           got.push({ event, data });
           const hello = got.findIndex((e) => e.event === "hello");
           if (hello >= 0 && got.length > hello + more) {
@@ -1213,10 +1223,10 @@ function events(port: number, more: number): Promise<{ event: string; data: any 
 async function opening(port: number, more = 0) {
   const got = await events(port, more);
   const at = got.findIndex((e) => e.event === "hello");
-  const history: Record<string, any[]> = {};
+  const history: Record<string, unknown[]> = {};
   for (const { event, data } of got.slice(0, at)) {
     assert.equal(event, "history");
-    for (const [k, list] of Object.entries(data)) (history[k] ??= []).push(...(list as any[]));
+    for (const [k, list] of Object.entries(data)) (history[k] ??= []).push(...(list as unknown[]));
   }
   return { history, rest: got.slice(at) };
 }
@@ -1246,15 +1256,15 @@ test("the stats port serves the dashboard, its events and the stats", async () =
     const { history, rest } = await opening(server.statsPort, 1);
     const [hello, sample] = rest;
     assert.equal(hello!.event, "hello");
-    assert.equal(history.log!.at(-1).text, "one line at least");
+    assert.equal((history.log!.at(-1) as { text: string }).text, "one line at least");
     assert.equal(hello!.data.release, "abc1234");
     assert.ok(Array.isArray(hello!.data.recent));
     assert.ok(Array.isArray(hello!.data.minutes));
-    assert.deepEqual(hello!.data.live.groups, []);
+    assert.deepEqual(hello!.data.live!.groups, []);
     assert.equal(sample!.event, "sample");
-    assert.equal(sample!.data.sample.hunters, 0);
-    assert.equal(typeof sample!.data.sample.cpu, "number");
-    assert.deepEqual(sample!.data.live.clients, {});
+    assert.equal(sample!.data.sample!.hunters, 0);
+    assert.equal(typeof sample!.data.sample!.cpu, "number");
+    assert.deepEqual(sample!.data.live!.clients, {});
     assert.ok(Array.isArray(hello!.data.log));
 
     // The log: every line the server logs, found by words, a MAC with colons, or level.
