@@ -59,6 +59,8 @@ import { HOME } from "../src/peers.js";
 import { HUNT, HUNT_SIZE, STORED, ackPacket } from "../src/hunts.js";
 import { Clock, World } from "./linked.js";
 import type { Conn } from "../src/hub/conn.js";
+import { CROWD } from "../src/hub/constants.js";
+import { RETURN_MS } from "../src/hub/seats.js";
 import { coreOf } from "./core-of.js";
 
 // Helpers.
@@ -1960,6 +1962,82 @@ test("finding 7: a carrier's sockets from two addresses all work, and the login'
   works(mine, 20109);
   hub.closed(mine);
   works(late, 20109);
+});
+
+test("return: a player whose connection drops has their port back from a stranger who waited for it", () => {
+  for (const [servers, theirs] of [
+    [1, 0],
+    [2, 1],
+  ] as const) {
+    const clock = new Clock();
+    const world = new World(servers, clock);
+    const enter = (server: number, n: number, ip: string) => {
+      const ctl = world.open("ctl", server, ip);
+      world.data(ctl, login(mac(n), `P${n}`));
+      world.data(ctl, connect("POKKE"));
+      const po = world.open("po", server, ip);
+      world.data(po, init(INIT_PDP, mac(n), 20100));
+      world.settle();
+      return { ctl, po };
+    };
+    type Player = ReturnType<typeof enter>;
+    const friend = enter(0, 2, "10.0.0.2");
+    const reaches = (to: Player) => {
+      to.po.take();
+      world.data(friend.po, pdp(mac(1), 20100, Uint8Array.of(7)));
+      world.settle();
+      return datagrams(to.po.take()).length > 0;
+    };
+    const drops = ({ ctl, po }: Player) => {
+      for (const link of [ctl, po]) world.closed(link);
+      world.settle();
+    };
+    const victim = enter(0, 1, HOME_IP);
+    clock.pass(100);
+    const thief = enter(theirs, 1, THIEF);
+    assert.ok(reaches(victim) && !reaches(thief), `${servers}`);
+    // Again and again, as the stranger opens theirs again each time.
+    let back = victim;
+    for (let k = 0; k < 3; k++) {
+      drops(back);
+      const waiting = k ? enter(theirs, 1, THIEF) : thief;
+      clock.pass(5000);
+      back = enter(0, 1, HOME_IP);
+      assert.ok(reaches(back), `${servers} servers, time ${k}`);
+      assert.ok(!reaches(waiting));
+    }
+    // Gone for longer, whoever has it since keeps it.
+    drops(back);
+    const later = enter(theirs, 1, THIEF);
+    clock.pass(RETURN_MS);
+    world.data(later.ctl, Uint8Array.of(0)); // a ping: it's still there
+    assert.ok(reaches(later));
+    const late = enter(0, 1, HOME_IP);
+    assert.ok(reaches(later) && !reaches(late), `${servers} servers, late`);
+    assert.deepEqual(world.errors, []);
+  }
+});
+
+test("full: a newcomer has the place of one of a crowded address's, that hasn't logged in if any", () => {
+  const limits = { conns: 2 * CROWD, perIp: 2 * CROWD, perMac: 20 };
+  const hub = new Hub(new ManualClock().options({ limits }));
+  const open = (ip: string) => {
+    const link = new NullLink(ip);
+    hub.open("ctl", link);
+    return link;
+  };
+  const first = loginCtl(hub, 1, THIEF);
+  const crowd = Array.from({ length: 2 * CROWD - 1 }, () => open(THIEF));
+  assert.equal(hub.stats().connections, limits.conns);
+  assert.match(open(THIEF).closedWith!, /too many connections/);
+  // Everyone else comes in, one for one, until the crowd is none.
+  const others = Array.from({ length: CROWD }, (_, k) => open(`10.1.0.${k}`));
+  assert.ok(others.every((o) => o.closedWith === undefined));
+  assert.equal(crowd.filter((c) => c.closedWith !== undefined).length, CROWD);
+  assert.ok(crowd[0]!.closedWith !== undefined && crowd.at(-1)!.closedWith === undefined);
+  assert.equal(first.closedWith, undefined);
+  assert.match(open("10.2.0.1").closedWith!, /too many connections/);
+  assert.equal(hub.stats().connections, limits.conns);
 });
 
 test("minor: an address in use isn't forgotten, and its limits with it, however many others come", () => {

@@ -1,5 +1,6 @@
 import { HOME } from "../peers.js";
 import { Conn, putMac } from "./conn.js";
+import { CROWD } from "./constants.js";
 import type { HubCore } from "./core.js";
 import type { Link } from "./options.js";
 
@@ -82,6 +83,32 @@ export class Connections {
     const self = this.hub.options.peers?.self ?? HOME;
     const [on, other] = [a.server ?? self, b.server ?? self];
     return on === other ? a.id > b.id : on > other;
+  }
+
+  /**
+   * With the server full, frees a place for a newcomer whose address has `here` connections: one of
+   * the address with the most, if that has more than CROWD and twice the newcomer's. So a few
+   * addresses can't keep everyone else out. The oldest that hasn't said who it is goes, as a real
+   * player's does so at once; with none, the address's newest. Whether there's a place now.
+   */
+  makeRoom(here: number): boolean {
+    let crowd: string | undefined;
+    let most = Math.max(CROWD, 2 * (here + 1));
+    for (const [addrKey, n] of this.perIp)
+      if (n > most) {
+        most = n;
+        crowd = addrKey;
+      }
+    if (crowd === undefined) return false;
+    let goes: Conn | undefined;
+    for (const conn of this.conns.values()) {
+      if (conn.addrKey !== crowd) continue;
+      goes = conn;
+      if (!conn.mac) break;
+    }
+    if (!goes) return false;
+    this.hub.kick(goes, "the server is full, and its address has the most connections");
+    return true;
   }
 
   /** Every connection, the other servers' too. */

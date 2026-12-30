@@ -21,6 +21,7 @@ import {
   REFUSED_LOG_MS,
   STATUS_CHECK_MS,
   STATUS_HEADERS_MS,
+  STATUS_MAX,
   STATUS_PER_IP,
   STATUS_REQUEST_MS,
   capPerAddress,
@@ -29,6 +30,10 @@ import {
   sparingLog,
 } from "./http.js";
 import type { Linking } from "./linking.js";
+
+/** Whether a request came from this machine, as the tunnel's do. */
+const isLocal = ({ remoteAddress = "" }: http.IncomingMessage["socket"]) =>
+  /^(127\.|::1$|::ffff:127\.)/.test(remoteAddress);
 
 const isApi = (path: string) => API_PATHS.has(path) || BOARD_PATHS.has(path) || path === PING_PATH;
 
@@ -109,11 +114,17 @@ function statusJson({ hub, peers, pings, servers }: Context) {
 
 export function statusPort(context: Context): http.Server {
   const api = context.linking && apiHandler(context, context.linking);
+  const { apiLocal } = context.options;
   const status = http.createServer(
     { connectionsCheckingInterval: STATUS_CHECK_MS },
     guarded(context.hub, (req, res) => {
       res.shouldKeepAlive = false;
-      if (req.method === "POST" && api && isApi(req.url ?? "")) {
+      if (
+        req.method === "POST" &&
+        api &&
+        isApi(req.url ?? "") &&
+        (!apiLocal || isLocal(req.socket))
+      ) {
         api(req, res);
         return;
       }
@@ -125,7 +136,7 @@ export function statusPort(context: Context): http.Server {
       res.end(JSON.stringify(statusJson(context)));
     }),
   );
-  status.maxConnections = 64;
+  status.maxConnections = STATUS_MAX;
   status.headersTimeout = STATUS_HEADERS_MS;
   status.requestTimeout = STATUS_REQUEST_MS;
   capPerAddress(status, STATUS_PER_IP);
