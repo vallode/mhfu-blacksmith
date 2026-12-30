@@ -211,6 +211,7 @@ export class Handover {
     this.hub.sessions.nextIp = state.nextIp;
     for (const [mac, when] of state.welcomed) this.hub.chat.welcomed.set(mac, when);
     Object.assign(this.hub.totals, state.totals);
+    this.hub.inherited = { ...this.hub.totals };
     // The timers again, for what's left of each.
     const now = this.hub.now();
     for (const conn of conns) {

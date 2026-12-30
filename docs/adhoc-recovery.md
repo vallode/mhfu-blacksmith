@@ -6,14 +6,15 @@ once (**measured**, 23–27 December 2026), and one person to fix things.
 
 ## What happens by itself
 
-| What breaks                 | What players see                                                | What fixes it                                                                                              |
-| --------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| The server process crashes  | Everyone on that server is dropped; discs in the village rejoin | systemd starts it again after 2 s, however often it crashes                                                |
-| A release doesn't start     | Nothing                                                         | The deploy goes back to the last one (`deploy/receive.sh`)                                                 |
-| Singapore is down           | Its players are dropped, then reach Germany at a higher ping    | Route 53's health check takes it out of `adhoc.vallode.com`. Not tried yet: a minute or two, **estimated** |
-| Miami is down               | The same                                                        | The same                                                                                                   |
-| Germany, the home, is down  | The same, to another server. Villages, halls and hunts work     | The same. Linking, marks, leaderboards, pact votes, Soullink and event quests wait for the home            |
-| The link between two breaks | Players on one don't see those on the other                     | It reconnects by itself                                                                                    |
+| What breaks                           | What players see                                                | What fixes it                                                                                                  |
+| ------------------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| The server process crashes            | Everyone on that server is dropped; discs in the village rejoin | systemd starts it again after 2 s, however often it crashes                                                    |
+| A release doesn't start               | Nothing                                                         | The deploy goes back to the last one (`deploy/receive.sh`)                                                     |
+| A release goes wrong within 5 minutes | Singapore's players may be dropped; the others notice nothing   | It goes to Singapore first, which gets the last one back; Germany and Miami never get it (`deploy/release.sh`) |
+| Singapore is down                     | Its players are dropped, then reach Germany at a higher ping    | Route 53's health check takes it out of `adhoc.vallode.com`. Not tried yet: a minute or two, **estimated**     |
+| Miami is down                         | The same                                                        | The same                                                                                                       |
+| Germany, the home, is down            | The same, to another server. Villages, halls and hunts work     | The same. Linking, marks, leaderboards, pact votes, Soullink and event quests wait for the home                |
+| The link between two breaks           | Players on one don't see those on the other                     | It reconnects by itself                                                                                        |
 
 ## Who says so
 
@@ -123,8 +124,17 @@ else does, and it holds the keys and accounts of players who unlink later.
 
 ## A release broke something
 
-Revert its commit on main: that deploys to both servers, dropping nobody. If the server can't be
-kept up long enough for that, on each machine (the last five releases are there):
+If the deploy failed in "Watch it for 5 minutes", only Singapore had the release, and it has the last one back: nothing is
+urgent. The run's summary says what went wrong. If it was no fault of the release (a server it's linked with
+went down, say), run the failed jobs again; otherwise fix or revert it on main. If the summary says it was **not** put back, do
+it by hand on Singapore, as below. The release from before may be gone from the machine then, as `receive.sh` removes one that
+didn't come up: take the one before it.
+
+If it got to all three, revert its commit on main: that deploys to Singapore, then 5 minutes later to the
+others, dropping nobody. If that's too long to wait, put
+`[skip ci]` in the revert's commit message, so that the push doesn't start a watched deploy the next one would have to wait for, and
+once it's merged run Actions › Deploy by hand with "without watching" ticked. Do the latter too if the bad release keeps the fix from passing on
+Singapore. If a server can't be kept up long enough for either, on each machine (the last five releases are there):
 
 ```bash
 sudo ls -t /opt/adhoc-server/releases
@@ -164,7 +174,8 @@ That's about an hour's work, **estimated**; it hasn't been rehearsed as a whole.
 
 ## Singapore's machine is gone
 
-Nothing is lost. Its players use Germany until there's a new one: steps 1, 2, 5, 6 and 7 with
+Nothing is lost, but releases go to Singapore first, so none gets out until then: run Actions › Deploy by hand with
+another machine as the first. Its players use Germany until there's a new one: steps 1, 2, 5, 6 and 7 with
 its own names (`adhoc-server-sg`, `sg.`), and `SERVER_ID=1`, `PEERS=0=eu.adhoc.vallode.com` and the home's
 `PEER_SECRET` as its settings, with the home's `TEAM_ACCOUNTS` if it has any. Open 27315 on the home to the new address, and on
 the new one to Miami's.

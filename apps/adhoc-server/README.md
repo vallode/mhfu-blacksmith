@@ -523,7 +523,7 @@ Players use `adhoc.vallode.com`, which the DNS answers with the closest that's u
   dashboard's Log is the server's it is opened on. `/stats` has every player, with `server` on
   another's, and the links under `peers`: `rttMs`, `downMs` while one is down, and
   `older` for a release that doesn't send figures.
-- **Releases may differ** while a deploy goes from one server to the next, as long as `WIRE_VERSION`
+- **Releases may differ** while a deploy goes from one server to the next, for [minutes](#one-machine-first), as long as `WIRE_VERSION`
   (`src/peer-wire.ts`) is the same: between two that differ in it there is no link. So
   something new is better added beside it, as the figures are: a server names what more it can
   read in its first message (`READS` in `src/peer-session.ts`), and is sent only that.
@@ -672,22 +672,61 @@ It runs on three machines, as a systemd service on each: the home is Hetzner's
 CX33 in Falkenstein, beside the machine's Dokku, which it doesn't touch; Singapore
 is a Hetzner CPX02 of its own, and Miami a Vultr `vc2-1c-1gb` ([Linked servers](#linked-servers)). Every push to main that changes
 `apps/adhoc-server` deploys itself, unless it changes only Markdown, `test/`,
-`deploy/` (the machines get that from `setup.sh`) or the testing scripts
+`deploy/` (the machines get that from `setup.sh`; `release.sh` runs on GitHub, from the next deploy on) or the testing scripts
 (`scripts/differential.ts`, `load.ts`, `soak.ts`)
 (`.github/workflows/deploy.yml`; Actions › Deploy › Run workflow with
 `adhoc-server` does it on demand, as after a failed deploy whose fix is only in
 those files). The job tests the server, bundles it
 into one file (`pnpm --filter adhoc-server build`: `dist/server.mjs`, which
-needs only Node 26) and sends it over SSH to all, a job each: one that fails leaves the others' alone. There
+needs only Node 26) and sends it over SSH to Singapore, then to the others once it has
+[done well there](#one-machine-first). On each
 `deploy/receive.sh` puts it in `/opt/adhoc-server/releases/<commit>`, points
 `current` at it, reloads the service and waits for the new release to answer;
 if it doesn't within 15 s, it switches back to the last one and the job fails
-with the release's log. It keeps the last five.
+(why is in the machine's journal). It keeps the last five.
 
 The job's key can do nothing else: its `authorized_keys` line forces
 `receive.sh` and turns off shells, port forwarding and the rest, and the
 deploy user's only sudo is reloading and restarting the service. The server itself runs as
 a user that owns nothing.
+
+### One machine first
+
+A release goes to Singapore alone, and `deploy/release.sh` looks at it every 15 s for 5 minutes with
+real players on it, through `receive.sh`'s `status`. Then Germany and Miami get it at once, a job
+each: one that fails there leaves the other's alone. A deploy takes about 7 minutes (**estimated**).
+
+It stops at once if, since the release:
+
+- a caught error was counted (`totals.errors` in `/stats`, over what it `inherited` from the last release;
+  all three servers had 0 on 30 December 2026, Germany since the 21st, **measured**);
+- the process started again (`startedAt`): a crash, however soon systemd had it back;
+- it `inherited` nothing though it can read the last one's state (`stateReads`): the handover failed;
+- the machine runs another release. One chosen by hand is left as it is.
+
+And if any of these lasts for 4 looks in a row, as it may be the network: SSH, `/stats` or the public status port
+doesn't answer, systemd doesn't call it active, or a link it had before is gone. (A public port that was shut before doesn't count.)
+
+- **Then Singapore gets the release from before back**, built again from its commit, and the workflow
+  fails; Germany and Miami never had the new one. It's put back rather than left, as its players
+  would go on with a bad release until someone looks, and a handover mostly drops nobody. If the bad release hangs,
+  that takes a few minutes and a second try, as only a restart gets rid of it. A release that was already there
+  (a deploy run again) or a server that was down before has nothing to be put back.
+  Where the last release can't read the new one's state (another `STATE_VERSION`, or something it doesn't know in it), putting it back
+  drops everyone on Singapore; the summary says so.
+  A bad release that answers but won't hand over stays until it's restarted by hand, and the summary says it wasn't put back.
+- **A run that's cancelled** while Singapore is watched puts it back too. GitHub gives that 5 minutes. Cancelled after
+  that, Singapore keeps the new release and the others may not have it: run the rest again.
+- **A fault of the last release** can keep the one that fixes it from passing: if it can't hand over, crashes as the
+  new one is sent, or has a rare error the new one still has. Run the workflow by hand with "without watching" ticked, which
+  sends it to Singapore and then straight on to the others.
+- **What it doesn't see**: anything wrong for players that isn't an error, a crash or silence, or that takes longer than
+  5 minutes. Nor what only the home does (linking, event quests, votes...): Singapore doesn't run that. It says so when nobody was on: someone was in 82% of 5-minute stretches from
+  27 to 30 December, least from 20:00 to 23:00 UTC (**measured**).
+- **Singapore down** stops every deploy. Run the workflow by hand with another machine as the first.
+- **The servers' releases differ** meanwhile: [Releases may differ](#linked-servers). One that raises
+  `WIRE_VERSION` parts Singapore's players from the others for all that time, not for seconds, and isn't stopped for it.
+- The workflow's logs are public, and `status` has players' names and addresses in it, so the script prints counts only.
 
 ### Nobody is dropped
 

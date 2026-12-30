@@ -84,7 +84,7 @@ lines that lose packets, and a server deployed over an ocean mid-hunt.
 - The home being down takes what's the home's with it; halls and hunts go on.
 - The link's version has to match: a link between two that speak different
   versions of it isn't made. What can be added beside it, as the dashboard's figures were, separates nobody. A change to the link's format separates the servers
-  from the first one's deploy to the last one's.
+  from the first one's deploy to the last one's, which is over 5 minutes (the server's README, "One machine first").
 
 ## Step 2: Singapore (live)
 
