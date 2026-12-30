@@ -167,7 +167,7 @@ static void call_game(struct rf_menu *m) {
   m->handled = 1;
 }
 
-static char lines[8][40];
+static char lines[8][56];
 static u32 line;
 
 /*

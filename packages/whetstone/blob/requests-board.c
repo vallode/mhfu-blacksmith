@@ -919,7 +919,7 @@ static void draw_keybinds(const struct rf_save_more *m) {
   const int ref_it = can_refresh(m);
   if (!claim_it && !deliver_it && !ref_it) return;
 
-  char act[32];
+  char act[48];
   act[0] = 0;
   u32 act_w = 0;
   if (claim_it || deliver_it) {
@@ -929,7 +929,7 @@ static void draw_keybinds(const struct rf_save_more *m) {
     act_w = display_cols(act) * COL;
   }
 
-  char ref[24];
+  char ref[32];
   ref[0] = 0;
   u32 ref_w = 0;
   if (ref_it) {

@@ -904,7 +904,15 @@ static void letter(u32 c) {
   line[used] = 0;
 }
 static void put(const char *s) {
-  while (*s) letter((u8)*s++);
+  /* UTF-8 as it is, whole characters: letter() takes a code, not a byte. */
+  while (*s) {
+    const u8 c = (u8)*s;
+    u32 bytes = c < 0x80 ? 1 : c < 0xe0 ? 2 : 3;
+    if (used + bytes >= sizeof line) break;
+    wide += bytes < 3 ? 1 : 2;
+    while (bytes-- && *s) line[used++] = *s++;
+  }
+  line[used] = 0;
 }
 static void number(u32 n) {
   char digits[11];

@@ -119,19 +119,19 @@
     "hall-marks.o": {
       "PPSSPP is set up for online play, from\nthe next start on. Save, close the\ngame and start it again, in PPSSPP\n1.20 or later.": "PPSSPP is set up for online play, from\nthe next start on. Save, close the\ngame and start it again, in PPSSPP\n1.20 or later.",
       "This isn't Whetstone's ad hoc server.\nClose the game. In PPSSPP's or the\ngame's Networking set adhoc.vallode.com\nand packet relay (1.20+) to Yes.": "This isn't Whetstone's ad hoc server.\nClose the game. In PPSSPP's or the\ngame's Networking set adhoc.vallode.com\nand packet relay (1.20+) to Yes.",
-      "Online Gathering Hall": "Online Gathering Hall",
-      "Hall ": "Hall ",
       "Hunters inside": "Hunters inside",
       "Empty": "Empty",
       "In the hall": "In the hall",
       "Out on a quest": "Out on a quest",
-      " min": " min",
       "~B00 Back": "~B00 Back",
       "~B01 Back": "~B01 Back",
       "~B01 Join": "~B01 Join",
       "~B00 Join": "~B00 Join",
       "   ~B07 Refreshing...": "   ~B07 Refreshing...",
-      "   ~B07 Refresh": "   ~B07 Refresh"
+      "   ~B07 Refresh": "   ~B07 Refresh",
+      "Online Gathering Hall": "Online Gathering Hall",
+      "Hall ": "Hall ",
+      " min": " min"
     },
     "helmet.o": {
       "Hide helmet": "Hide helmet",
@@ -224,6 +224,7 @@
       "Link to Discord": "Link to Discord",
       "Link": "Link",
       "Linked": "Linked",
+      "your account": "your account",
       "Linked to Discord": "Linked to Discord",
       " as\n": " as\n",
       "\n\nTo move it to another\naccount, use /link there\nand press ": "\n\nTo move it to another\naccount, use /link there\nand press ",
@@ -239,7 +240,6 @@
       "\n\n~B07 Undo   ~B06 Cancel": "\n\n~B07 Undo   ~B06 Cancel",
       "Checking...\n\n~B06 Cancel": "Checking...\n\n~B06 Cancel",
       "~C06Linked to ": "~C06Linked to ",
-      "your account": "your account",
       ".~C00\nSave your game to keep the link.\n": ".~C00\nSave your game to keep the link.\n",
       "Too many tries. Try again in 10 minutes.\n\n": "Too many tries. Try again in 10 minutes.\n\n",
       "No answer from the server. Try again.\n\n": "No answer from the server. Try again.\n\n",
@@ -317,7 +317,8 @@
       "Hold L+R, press START:\ntime stops and the\ncamera flies. SELECT shows\nits lens, time and\neffects; START ends it.": "Hold L+R, press START:\ntime stops and the\ncamera flies. SELECT shows\nits lens, time and\neffects; START ends it.",
       "OFF": "OFF",
       "ON": "ON",
-      "Time stops and the camera flies:\nSTART ends it.": "Time stops and the camera flies:\nSTART ends it."
+      "Time stops and the camera flies:\nSTART ends it.": "Time stops and the camera flies:\nSTART ends it.",
+      " mm": " mm"
     },
     "ratio.o": {
       "HUD at edges": "HUD at edges",
@@ -326,15 +327,15 @@
       "On a screen wider than\n16:9, how far out to its\nsides the HUD and menus\nsit. Press to move them\nand see where they go.": "On a screen wider than\n16:9, how far out to its\nsides the HUD and menus\nsit. Press to move them\nand see where they go.",
       "OFF": "OFF",
       "ON": "ON",
-      "~C05HUD width~C00   ": "~C05HUD width~C00   ",
       "~B09 Move   ~B01 OK   ~B00 Cancel\n": "~B09 Move   ~B01 OK   ~B00 Cancel\n",
       "~B09 Move   ~B00 OK   ~B01 Cancel\n": "~B09 Move   ~B00 OK   ~B01 Cancel\n",
-      "Only on screens wider than 16:9.": "Only on screens wider than 16:9.",
       "FULL": "FULL",
       "HUD size": "HUD size",
       "How big your health,\nsharpness, name and item\nbar are in a quest. Each\nstays in its corner.": "How big your health,\nsharpness, name and item\nbar are in a quest. Each\nstays in its corner.",
       "Minimap size": "Minimap size",
-      "How big the minimap is in\na quest. It stays in the\ntop right corner.": "How big the minimap is in\na quest. It stays in the\ntop right corner."
+      "How big the minimap is in\na quest. It stays in the\ntop right corner.": "How big the minimap is in\na quest. It stays in the\ntop right corner.",
+      "~C05HUD width~C00   ": "~C05HUD width~C00   ",
+      "Only on screens wider than 16:9.": "Only on screens wider than 16:9."
     },
     "see-through.o": {
       "Wall transparency": "Wall transparency",
@@ -413,15 +414,15 @@
       "Online needs PPSSPP 1.20\nor later. Close the game.\nIn its or the game's\nNetworking set packet\nrelay to Yes. If it is,\nport 27313 is blocked.": "Online needs PPSSPP 1.20\nor later. Close the game.\nIn its or the game's\nNetworking set packet\nrelay to Yes. If it is,\nport 27313 is blocked.",
       "Off during a quest, so\nPPSSPP can fast-forward.\nJoins again back in the\nvillage.": "Off during a quest, so\nPPSSPP can fast-forward.\nJoins again back in the\nvillage.",
       "Joins in the village, with\nno quest taken.": "Joins in the village, with\nno quest taken.",
-      "In the village: ": "In the village: ",
-      "\nIn the halls: ": "\nIn the halls: ",
-      "\n\nHunters in the school or\non a quest are hidden.": "\n\nHunters in the school or\non a quest are hidden.",
       "Auto-connect": "Auto-connect",
       "Turns Online on by itself\neach time you load your\nhunter. Turn Online off\nand it stays off until\nyou close the game.": "Turns Online on by itself\neach time you load your\nhunter. Turn Online off\nand it stays off until\nyou close the game.",
       "Village hunters": "Village hunters",
       "How other hunters online\nlook in the village:\nsee-through as ghosts, or\nsolid as you are.": "How other hunters online\nlook in the village:\nsee-through as ghosts, or\nsolid as you are.",
       "GHOSTS": "GHOSTS",
-      "NORMAL": "NORMAL"
+      "NORMAL": "NORMAL",
+      "In the village: ": "In the village: ",
+      "\nIn the halls: ": "\nIn the halls: ",
+      "\n\nHunters in the school or\non a quest are hidden.": "\n\nHunters in the school or\non a quest are hidden."
     },
     "village-night.o": {
       "Nighttime": "Nighttime",

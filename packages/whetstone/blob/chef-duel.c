@@ -392,7 +392,10 @@ static u8 clip_kept[CLIP_KEEP];
 static u8 *clip_looped;
 static u32 get32(const u8 *p) { return p[0] | p[1] << 8 | p[2] << 16 | (u32)p[3] << 24; }
 static void set32(u8 *p, u32 v) { p[0] = (u8)v, p[1] = (u8)(v >> 8), p[2] = (u8)(v >> 16), p[3] = (u8)(v >> 24); }
-static int tag(const u8 *p, const char *t) { return p[0] == t[0] && p[1] == t[1] && p[2] == t[2] && p[3] == t[3]; }
+/* Characters, not a string: strings are what a translation swaps (docs/localization.md). */
+static int tag(const u8 *p, char a, char b, char c, char d) {
+  return p[0] == a && p[1] == b && p[2] == c && p[3] == d;
+}
 static u8 *cooking_clip(void) {
   u8 *t = *rf_duel_tracks;
   if (!valid(t)) return 0;
@@ -408,10 +411,10 @@ static u8 *cooking_clip(void) {
 static void loop_cooking(void) {
   u8 *c = cooking_clip();
   /* Only the track as it's known: its header, its frames, its length. */
-  if (!c || !tag(c, "RIFF") || !tag(c + CLIP_FMT, "fmt ") || get32(c + CLIP_FMT + 4) != 0x20 ||
-      *(u16 *)(c + CLIP_FMT + 8 + 12) != CLIP_FRAME || !tag(c + CLIP_FACT, "fact") ||
+  if (!c || !tag(c, 'R', 'I', 'F', 'F') || !tag(c + CLIP_FMT, 'f', 'm', 't', ' ') || get32(c + CLIP_FMT + 4) != 0x20 ||
+      *(u16 *)(c + CLIP_FMT + 8 + 12) != CLIP_FRAME || !tag(c + CLIP_FACT, 'f', 'a', 'c', 't') ||
       get32(c + CLIP_FACT + 4) != 8 || get32(c + CLIP_FACT + 8) != CLIP_SAMPLES ||
-      get32(c + CLIP_FACT + 12) != CLIP_DELAY || !tag(c + CLIP_DATA, "data"))
+      get32(c + CLIP_FACT + 12) != CLIP_DELAY || !tag(c + CLIP_DATA, 'd', 'a', 't', 'a'))
     return;
   for (u32 k = 0; k < CLIP_KEEP; k++) clip_kept[k] = c[k];
   set32(c + CLIP_FACT + 8, CLIP_SAMPLES - CLIP_FRAME_SAMPLES);
@@ -436,7 +439,7 @@ static void unloop_cooking(void) {
   u8 *c = clip_looped;
   clip_looped = 0;
   /* Put back only if it's still the looped track (leaving the kitchen frees it). */
-  if (!c || !valid(c) || !tag(c + CLIP_SMPL, "smpl")) return;
+  if (!c || !valid(c) || !tag(c + CLIP_SMPL, 's', 'm', 'p', 'l')) return;
   for (u32 k = 0; k < CLIP_KEEP; k++) c[k] = clip_kept[k];
 }
 

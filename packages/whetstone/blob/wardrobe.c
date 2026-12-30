@@ -882,7 +882,7 @@ static void delete_look(u32 k) {
 }
 
 static int start_naming(u32 k) {
-  char heading[RF_ITEM_SET_NAME + 8];
+  char heading[RF_ITEM_SET_NAME + 24];
   *name_of(rf_copy(heading, look_name(k)[0] ? "Rename " : "Name "), k) = 0;
   to_ucs2(keyboard_title, heading, sizeof keyboard_title / 2 - 1);
   to_ucs2(keyboard_text, look_name(k), NAME_CHARS);
@@ -1282,7 +1282,7 @@ static rf_rect pieces_rect = {PIECES_X, 0, PIECES_W, PIECES_H, GLYPH, GLYPH, 0, 
 static char shown_names[PAGE][RF_ITEM_SET_NAME + 8] __attribute__((aligned(4)));
 static const char *list_names[PAGE];
 static char title[32]; /* "Wardrobe 1/4" */
-static char pieces_title[RF_ITEM_SET_NAME + 24]; /* ~C05, the name, " ~C03(Worn)", ~C00 */
+static char pieces_title[RF_ITEM_SET_NAME + 40]; /* ~C05, the name, " ~C03(Worn)", ~C00 */
 static char piece[PIECE_COLUMNS * 3 + 16];
 static char help[160];
 

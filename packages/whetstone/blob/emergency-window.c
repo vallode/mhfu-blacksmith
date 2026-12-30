@@ -213,7 +213,10 @@ static void draw_menu(void) {
 static void fact(s32 k, const char *label, const char *value) {
   const s32 y = CARD_Y + 43 + k * FACT_ROW;
   ink(LEFT + FACT_X, y, INK_PEACH, label);
-  ink(LEFT + VALUE_X + (k ? 3 * COLUMN : 0), y, INK_WHITE, value);
+  /* A long name (a map's, translated) starts further left, to end inside the card. */
+  const s32 x = LEFT + VALUE_X + (k ? 3 * COLUMN : 0);
+  const s32 last = LEFT + LEFT_W - 12 - (s32)rf_columns(value) * COLUMN;
+  ink(x < last ? x : last, y, INK_WHITE, value);
 }
 
 /* What the quest-giver says of each kind: a card's line is 28 columns. */

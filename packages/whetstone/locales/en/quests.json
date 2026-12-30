@@ -44,7 +44,6 @@
       "End Quest": "End Quest",
       "Emergency Quest": "Emergency Quest",
       "Location:": "Location:",
-      "mins": "mins",
       "Time Limit:": "Time Limit:",
       "Faints Left:": "Faints Left:",
       "Win:": "Win:",
@@ -86,8 +85,9 @@
       "Old Volcano": "Old Volcano",
       "Great Forest": "Great Forest",
       "Quest Reward": "Quest Reward",
-      "Sale Price: ": "Sale Price: ",
-      "Rare": "Rare"
+      "Rare": "Rare",
+      "mins": "mins",
+      "Sale Price: ": "Sale Price: "
     },
     "endless.o": {
       "End Quest": "End Quest",

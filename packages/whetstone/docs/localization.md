@@ -17,19 +17,29 @@ MIPS ELF objects (`src/blob/*-object.ts`), and linked per disc in Node or the
 browser by `linkBlob` (`src/blob/link.ts`). Translators never need clang or
 recompiled objects.
 
-- Every C string literal (`"..."`) lands in `.rodata.str1.1` with its own
+- Every C string literal (`"..."`) lands in `.rodata.str1.1`, or in
+  `.rodata.str1.4` if the code reads its first byte itself, with its own
   symbol (`$.str*`) and zero-addend relocations (`R_MIPS_32`, `R_MIPS_HI16`,
   `R_MIPS_LO16`).
+- The compiler may not know what a literal says (`compileObject`,
+  `blob/compile.mjs`, marks each `externally_initialized` in clang's IR).
+  Otherwise it writes the English first letter and length into an inlined copy
+  loop (`rf_copy`), and a translation shows as "Yu nombre" or is cut short.
+- A translation is copied whole, so a fixed buffer in C needs room for more
+  than the English: leave plenty, or give the text a `maxBytes`
+  (`src/locale-limits.ts`).
+- A string that isn't words (a file's tag, a name code compares) mustn't be a
+  literal there, or translators are asked for it: compare characters.
 - When `linkBlob` is given a `BlobStrings` callback (`makeBlobStrings` in
-  `src/locale.ts`), it inspects `.rodata.str1.1` references (never
-  `.rodata.str1.4`, which holds word-aligned strings like `arcade_task.ovl`):
+  `src/locale.ts`), it inspects the references to both sections (a string from
+  `.rodata.str1.4` stays 4-byte aligned, as the code may count on it):
   - Each referenced string literal is looked up by `(objectName, english)`
     (with optional shared fallback in `common`), falling back to English when
     absent or empty.
   - Strings are interned and deduplicated into two pools — one in the resident
     blob (`.rodata` rank) and one in the town bank (for `TOWN_OBJECTS` and
     `.town*` sections).
-  - Replaced `.rodata.str1.1` sections are dropped from the linked image, so
+  - Replaced string sections are dropped from the linked image, so
     localized discs do not pay for both English and translated strings in
     `BLOB_ROOM` or `townRoom`.
 - When `mods.language` is `"en"` (no `strings` callback), `linkBlob` skips
