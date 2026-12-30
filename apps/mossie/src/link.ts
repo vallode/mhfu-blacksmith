@@ -40,6 +40,11 @@ const ANSWER_MS = 8000;
 export const PSP_BUTTONS = ["△", "○", "×", "□", "↑", "→", "↓", "←"] as const;
 
 export interface LinkEnv {
+  /**
+   * The way to the ad hoc server's API through its Cloudflare Tunnel (wrangler.jsonc's
+   * vpc_services), so what's asked and answered isn't readable on the way. Without it, plain HTTP.
+   */
+  ADHOC_API?: { fetch: typeof fetch };
   /** The ad hoc server's API, with no trailing slash. */
   ADHOC_API_URL?: string;
   /** The API's shared secret (the server's LINK_SECRET). */
@@ -103,7 +108,10 @@ export async function callServer<T>(
   nowS = Math.floor(Date.now() / 1000),
 ): Promise<T> {
   const body = JSON.stringify(input);
-  const res = await fetcher(`${env.ADHOC_API_URL ?? API_URL}${path}`, {
+  const send: typeof fetch = env.ADHOC_API
+    ? (url, init) => env.ADHOC_API!.fetch(url, init)
+    : fetcher;
+  const res = await send(`${env.ADHOC_API_URL ?? API_URL}${path}`, {
     method: "POST",
     headers: {
       "content-type": "application/json",

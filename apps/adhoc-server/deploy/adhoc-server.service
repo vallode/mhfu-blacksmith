@@ -33,6 +33,10 @@ StateDirectoryMode=0700
 Restart=always
 RestartSec=2
 LimitNOFILE=65536
+# A last resort: the server bounds what it holds itself (src/server/backlog.ts). Past this the kernel
+# ends the service alone, and systemd starts it again, rather than pick something else to kill. A
+# reload has two servers in it for a moment.
+MemoryMax=60%
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true

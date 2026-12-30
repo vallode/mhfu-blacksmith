@@ -1,6 +1,7 @@
 /** The players' TCP connections: each a `Link` to the hub, on the control port or the relay's. */
 import net from "node:net";
 import type { Hub, Link } from "../hub.js";
+import { Backlog } from "./backlog.js";
 
 /** Why a socket ended, for the log, from its error if it had one. */
 export function endReason(error: NodeJS.ErrnoException | undefined): string | undefined {
@@ -11,7 +12,7 @@ export function endReason(error: NodeJS.ErrnoException | undefined): string | un
   return `connection error (${code})`;
 }
 
-/** A connection that won't read what it's sent is dropped past this much. */
+/** A connection that won't read what it's sent is dropped past this much; its address and everyone have a limit too (backlog.ts). */
 export const OUT_LIMIT = 1 << 20;
 /**
  * How the kernel looks after a connection that says nothing: a probe each
@@ -37,19 +38,27 @@ export class Sockets {
   readonly ctl = net.createServer((socket) => this.accept("ctl", socket));
   readonly po = net.createServer((socket) => this.accept("po", socket));
 
-  constructor(private readonly hub: Hub) {}
+  constructor(
+    private readonly hub: Hub,
+    private readonly backlog = new Backlog<net.Socket>(),
+  ) {}
 
   linkOf(socket: net.Socket): Link {
-    const { cut } = this;
+    const { backlog, cut } = this;
+    const stop = (which: net.Socket, why: string) => {
+      cut.set(which, why);
+      which.destroy();
+    };
     const link: Link = {
       ip: socket.remoteAddress,
       send(data) {
         if (socket.writableLength > OUT_LIMIT) {
-          cut.set(socket, "stopped reading");
-          socket.destroy();
+          stop(socket, "stopped reading");
           return;
         }
         socket.write(data);
+        const over = backlog.wrote(socket);
+        if (over) stop(over, "stopped reading, with too much waiting for its address or in all");
       },
       close() {
         socket.end();

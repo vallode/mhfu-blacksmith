@@ -124,6 +124,24 @@ describe("signature", () => {
 });
 
 describe("callServer", () => {
+  it("goes through the tunnel when it's bound, signed the same", async () => {
+    const asked: [string, RequestInit][] = [];
+    const tunnel = {
+      fetch: (async (url: string, init: RequestInit) => {
+        asked.push([url, init]);
+        return Response.json({ ok: 1 });
+      }) as unknown as typeof fetch,
+    };
+    const never = (() => assert.fail("not in the clear")) as unknown as typeof fetch;
+    assert.deepEqual(await callServer(env({ ADHOC_API: tunnel }), "/link", {}, never, 5), {
+      ok: 1,
+    });
+    const [[url, init]] = asked as [[string, RequestInit]];
+    assert.equal(new URL(url).pathname, "/link");
+    const signed = await signature(SECRET, 5, "POST", "/link", "{}");
+    assert.equal((init.headers as Record<string, string>)["x-link-signature"], signed);
+  });
+
   it("POSTs the signed body to ADHOC_API_URL and reads the answer", async () => {
     const { seen, fetcher } = world({ link: () => Response.json({ buttons: [3], expiresAt: 7 }) });
     const answer = await callServer<{ buttons: number[]; expiresAt: number }>(

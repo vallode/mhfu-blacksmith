@@ -191,10 +191,7 @@ export class Relay {
           break;
         case INIT_PTP_LISTEN: {
           const old = this.hub.seats.listeners.get(key);
-          conn.since =
-            old && old !== conn && old.addrKey !== undefined && old.addrKey === conn.addrKey
-              ? Math.min(old.since || old.stamp, conn.stamp)
-              : conn.stamp;
+          conn.since = this.hub.seats.sinceOf(conn, old);
           this.hub.seats.replace(this.hub.seats.listeners, key, conn);
           conn.mode = "listen";
           this.hub.federation.tell({ t: "socket", ...this.hub.federation.socketOfConn(conn) });
