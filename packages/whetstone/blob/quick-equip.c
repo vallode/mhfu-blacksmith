@@ -55,8 +55,6 @@ extern const u8 rf_quick_confirm[];
 #define EQUIPPING 2
 #define EQUIP_STEP 0x3b /* in EQUIPPING: 0 waiting for the queue, 1 the stats done */
 #define STATS_DONE 1
-#define PIECE 0x50 /* the box slot the cursor is on; 0 when that takes off what's worn */
-#define KIND 0x35  /* 2: a weapon of another kind than the one worn */
 #define OTHER_KIND 2
 
 static void rebuild(struct rf_menu *m) {
@@ -126,8 +124,8 @@ static void change(struct rf_menu *m) {
   }
   const u8 was = q[BOX_MENU_PICK];
   m->result = (s32)grid(m, buttons);
-  if (was == GRID && q[BOX_MENU_PICK] == CONFIRMING && *(const u32 *)(q + PIECE) &&
-      q[KIND] != OTHER_KIND)
+  if (was == GRID && q[BOX_MENU_PICK] == CONFIRMING && *(const u32 *)(q + BOX_MENU_CARD) &&
+      q[BOX_MENU_CARD_KIND] != OTHER_KIND)
     m->result = (s32)grid(m, rf_swap_mask((u32)rf_quick_confirm));
   loading = q[BOX_MENU_PICK] == EQUIPPING ? q : 0;
 }

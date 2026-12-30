@@ -5,7 +5,13 @@ import path from "node:path";
 import { describe, test } from "node:test";
 import { encodeQuestBundle, type QuestRecord } from "../scripts/lib/quest-bundle";
 import { ITEM_CATEGORIES, itemCategory } from "../src/lib/item-categories";
-import { buildItemSources, groupBy, itemHref, type SourceMonster } from "../src/lib/item-sources";
+import {
+  buildItemSources,
+  groupBy,
+  itemHref,
+  sortSources,
+  type SourceMonster,
+} from "../src/lib/item-sources";
 import { buildItemNameIndex, normalizeItemName, type ItemRecord } from "../src/lib/items";
 import { DATA_DIR } from "../src/lib/paths";
 import { decodeQuests } from "../src/lib/quests";
@@ -114,6 +120,33 @@ const quests = decodeQuests(
 describe("buildItemSources", () => {
   const sources = buildItemSources([rathalos], quests, itemId);
 
+  test("equal chances list the reward with no condition first, then the larger amount", () => {
+    const reward = (id: number, amount: number, condition: number | null) => ({
+      quest: { ...quests[0]!, id, stars: id },
+      table: { kind: "extra" as const, draws: 1, condition, items: [] },
+      chance: 100,
+      amount,
+    });
+    const { quests: sorted } = sortSources({
+      monsters: [],
+      quests: [reward(1, 9, 249), reward(2, 1, null), reward(3, 2, null)],
+    });
+    assert.deepEqual(
+      sorted.map((s) => s.quest.id),
+      [3, 2, 1],
+    );
+  });
+
+  test("a main table's first item is always given; its others and an extra table's aren't", () => {
+    const chances = (id: number) =>
+      sources.get(id)!.quests.map((q) => [q.quest.id, q.chance, q.laterChance]);
+    assert.deepEqual(chances(ITEM_IDS["Rathalos Scale"]!), [
+      [10, 100, 20],
+      [20, 50, undefined],
+    ]);
+    assert.deepEqual(chances(ITEM_IDS["Rathalos Ruby"]!), [[10, 5, undefined]]);
+  });
+
   test("indexes monster drops by item, ranks in game order, best chance first", () => {
     const scale = sources.get(1)!.monsters;
     assert.deepEqual(
@@ -133,7 +166,7 @@ describe("buildItemSources", () => {
     assert.deepEqual(
       scale.map((s) => [s.quest.id, s.table.kind, s.chance, s.amount]),
       [
-        [10, "main", 20, 1],
+        [10, "main", 100, 1],
         [20, "extra", 50, 2],
       ],
     );

@@ -555,6 +555,7 @@ static void seal(u8 *q) {
     case FRAIL: frail = 1; break;
     case THIRST: thirst = 1; break;
     case INSTINCT: instinct = 1; break;
+    case NO_MEAL: meal_due = 1; break;
     case HUNTED: hunted = 1; break;
     case UNSEEN: unseen = 1; break;
     case CLOAKED:
@@ -1024,12 +1025,75 @@ static void instinct_frame(u8 *q) {
   toast_frames = tally_due = 0;
 }
 
+/* The health the armor's Health skill adds, by its activation (EU 0x08828658: 0x11 on). */
+#define HEALTH_SKILL 0x11
+static s32 armor_health(u8 *hunter) {
+  static const s8 adds[] = {20, 30, 50, -10, -20, -30};
+  const u8 *list = skill_list(hunter);
+  for (u32 k = 0; list && k < sizeof adds; k++) {
+    if (skill_slot(list, HEALTH_SKILL + k) >= 0) return adds[k];
+  }
+  return 0;
+}
+
+#define HEALTH_START 100
+#define HEALTH_MOST 150
+/* The most health the meal in the save adds: with the armor's, none past HEALTH_MOST. */
+static s32 meal_health(u8 *hunter) {
+  const s32 plain = HEALTH_START + armor_health(hunter);
+  const s32 fed = plain + *(const s8 *)(save + SAVE_MEAL_HEALTH);
+  return (fed < HEALTH_MOST ? fed : HEALTH_MOST) - plain;
+}
+
+/*
+ * Empty stomach: the meal's buffs are lost, its drawbacks stay. The game
+ * reads the resistances every frame and a Felyne skill as each is due from the
+ * save's record of the meal, and after a faint the rest of it again with
+ * Felyne Bonus Skills: the buffs come out of that. What the quest's start set
+ * on the hunter from it (EU 0x09A654F0) and the game goes by from there comes
+ * off here: the most health and stamina, and the attack and defense, in the
+ * bytes a drink sets too, unless one has.
+ *
+ * It never comes back: the game spends the meal as any quest ends, abandoned
+ * ones too, and Leftovers has none to keep, as the eaten flag is off.
+ */
+#define SAVE_PARTY_MEAL_SKILLS 0xa9 /* the players table's copy of the meal's skills: offline, the hunter's is the first */
+static void lose_meal(u8 *hunter) {
+  meal_due = 0;
+  if (!save || !save[SAVE_EATEN]) return;
+  const s32 health = meal_health(hunter);
+  if (health > 0) {
+    s16 *most = (s16 *)(hunter + UNIT_HP_MAX), *own = (s16 *)(hunter + UNIT_HP_MAX_OWN);
+    *most = (s16)(*most - health);
+    *own = (s16)(*own - health);
+    clamp(hunter, UNIT_HP, *most);
+    clamp(hunter, UNIT_HP_RED, *most);
+    if (rf_lost_health_anew) rf_lost_health_anew();
+  }
+  s16 *stamina = (s16 *)(save + SAVE_MEAL_STAMINA);
+  if (*stamina > 0) {
+    s16 *most = (s16 *)(hunter + HUNTER_STAMINA_MAX);
+    *most = (s16)(*most - *stamina);
+    clamp(hunter, HUNTER_STAMINA, *most);
+    *stamina = 0;
+  }
+  const s8 attack = *(const s8 *)(save + SAVE_MEAL_ATTACK), defense = *(const s8 *)(save + SAVE_MEAL_DEFENSE);
+  if (attack > 0 && *(s8 *)(hunter + HUNTER_DEMONDRUG) == attack) hunter[HUNTER_DEMONDRUG] = 0;
+  if (defense > 0 && *(s8 *)(hunter + HUNTER_ARMORSKIN) == defense) hunter[HUNTER_ARMORSKIN] = 0;
+  for (u32 k = SAVE_MEAL_ATTACK; k < SAVE_MEAL_SKILLS; k++) {
+    if (*(const s8 *)(save + k) > 0) save[k] = 0;
+  }
+  for (u32 k = 0; k < CHEF_COUNT; k++) save[SAVE_MEAL_SKILLS + k] = save[SAVE_PARTY_MEAL_SKILLS + k] = 0;
+  save[SAVE_EATEN] = 0;
+}
+
 /* The sealed pact, every quest frame. */
 static void keep(u8 *q) {
   infest_frame(q);
   instinct_frame(q);
   u8 *hunter = *(u8 **)(q + HUD_HUNTER);
   if (!rf_in_ram_words(hunter)) return;
+  if (meal_due) lose_meal(hunter);
   dry_hunter = dry ? hunter : 0;
   glass_hunter = jackpot == GLASS ? hunter : 0;
   if (frail) {

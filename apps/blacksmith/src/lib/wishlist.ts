@@ -11,7 +11,15 @@ import { normalizeItemName } from "./items";
 import { farmPlaceLabel, type FarmPlace, type GatherKind, type ItemPlaces } from "./item-places";
 import { itemHref, type ItemSources } from "./item-sources";
 import type { DropSource } from "./monster-drops";
-import { questHref, questHubLabel, questStarLevel, type QuestHubSlug } from "./quests";
+import {
+  questHref,
+  questHubLabel,
+  questStarLevel,
+  rewardCondition,
+  rewardSureDraws,
+  type QuestHubSlug,
+  type RewardCondition,
+} from "./quests";
 import type { ArmorPiece, Decoration, Material, Weapon, WeaponTreeNode } from "./types";
 
 // ---------------------------------------------------------------------------
@@ -569,6 +577,8 @@ export interface Way {
   /** Quests: the quest's ID and star level ("G3★") */
   questId?: number;
   stars?: string;
+  /** Quests: what the reward asks for besides clearing the quest */
+  condition?: RewardCondition;
   /** Shops: the first stage of stock that has it, when the opening stock doesn't */
   stage?: number;
   /** Combinations: the ingredients' item IDs */
@@ -744,6 +754,13 @@ export function itemWays(
     });
   }
   for (const s of sources?.quests ?? []) {
+    const condition = rewardCondition(s.quest.id, s.table);
+    // The item a table always gives takes one draw; the rest have their usual chance.
+    const draws = rewardSureDraws(s.quest, s.table);
+    const perClear =
+      s.laterChance === undefined
+        ? (draws * s.chance) / 100
+        : 1 + ((draws - 1) * s.laterChance) / 100;
     const { g, stars } = questStarLevel(s.quest.hub, s.quest.stars);
     const level = `${g ? "G" : ""}${stars}★`;
     ways.push({
@@ -754,9 +771,10 @@ export function itemWays(
       detail: `${level} reward`,
       questId: s.quest.id,
       stars: level,
+      ...(condition && { condition }),
       chance: s.chance,
       tier: questTier(s.quest.hub, s.quest.stars),
-      yield: (s.chance / 100) * s.amount,
+      yield: s.amount * perClear,
     });
   }
   for (const c of combos ?? []) {
@@ -785,7 +803,12 @@ export function itemWays(
 }
 
 export function compareWays(a: Way, b: Way): number {
-  return a.tier - b.tier || b.yield - a.yield || a.name.localeCompare(b.name);
+  return (
+    a.tier - b.tier ||
+    b.yield - a.yield ||
+    Number(a.condition !== undefined) - Number(b.condition !== undefined) ||
+    a.name.localeCompare(b.name)
+  );
 }
 
 // ---------------------------------------------------------------------------

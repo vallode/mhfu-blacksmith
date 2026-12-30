@@ -1578,19 +1578,41 @@ into `kind`, `draws` and `condition`. The evidence is all 837 tables of the
 What's known and what isn't:
 
 - `Unkn2` is 0 on every table except main tables, where it is `N << 8` with
-  N = 4 (187 tables), 5 (253), 6 (89), 7 (3), or 0 (one, Hypnocatrice
+  N = 4 (187 tables), 5 (253), 6 (89), 7 (3; a download has 8), or 0 (one, Hypnocatrice
   Training). N tends to rise with the quest's stars. It's emitted as the
-  main pool's `draws`, read as the base number of draws before Luck skills
-  add more. That reading comes from the data, not from an in-game check or a
-  community source.
+  main pool's `draws`, the draws that always happen (see the reward roll
+  below).
 - `draws: 1` for extra tables follows from each one being a single
   100% pool tied to one monster (or one Commendation reward).
-- What triggers a conditional table isn't in the quest file: these quests'
-  scripts are the same generic packets as everywhere else. Plausible guesses,
-  unconfirmed: slaying rather than repelling the elder dragon, a Training
-  School clear time, how many monsters a Paw Pass quest's hunter killed, and
-  Treasure Hunting point tiers. The value is kept raw in `condition` and
-  `draws` is null.
+- What triggers a conditional table is in the game's reward roll, EU EBOOT
+  `0x0886F894` (read from its code, not played). It walks the tables in order
+  and stops at 16 items:
+  - `1`: at least one of the quest's large monster slain. Four items, then a
+    fifth and a sixth at 22/32 each, the sixth only after the fifth.
+  - `0x24`-`0x35`: cleared in under so many minutes, time limit less time
+    left: 1 to 15 for `0x24`-`0x32`, then 20, 25 and 30 (`0x089A822C`). Only
+    the first of these that is met pays. One item.
+  - `0xf8`-`0x10b`: at least `value - 0xf7` slain, so 2, 4, 6, 8 and 10 on
+    the Paw Pass quests. One item for every tier met.
+  - `0x10c`-`0x119`: at least so many Treasure Hunting points, both hunters'
+    together, from a row of 14 per quest (`0x089A7D1C`, quests 4001-4007).
+    One item for every tier met.
+  - Any other value isn't checked: its table always gives one item. No quest
+    has one.
+- The downloadable challenge quests (`61001`-`61014`) have clear times too,
+  `0x25`-`0x34`; the table above is the disc's quests only.
+- "Slain" is the quest object's count at `+0x29C`, summed over the first
+  large monster's species group (`0x0884FC94`: a Kut-Ku and its Blue one
+  count together). Captures have a count of their own (`+0x350`), which this
+  doesn't read, and a repelled elder dragon is in neither.
+- These values are kept raw in `condition`, and `draws` is null. The site
+  names them (`rewardCondition` in `apps/blacksmith/src/lib/quests.ts`).
+- The same roll draws the main table `N` times, then again up to ten times in
+  all while a chance holds: 22/32, or 26 with Good Luck's skill (`0x90`), 29
+  (`0x91`), 16 (`0x92`) and 8 (`0x93`). Two of the Felyne Kitchen's skills
+  (19 and 20) can add one sure draw. The first draw is always the table's
+  first item. Quests with arena sets (Training School and challenge quests)
+  draw it four times, whatever `N` is, and no more.
 - MHFU has no subquests, and the header has no subquest fields. No
   community documentation of this layout was found (`quest.hexpat` names
   the fields `Unkn1`/`Unkn2`).

@@ -170,8 +170,15 @@ void rf_hook16(u8 *arg) {
  */
 __attribute__((weak)) int rf_pouch_counted(struct rf_menu *m);
 __attribute__((weak)) int rf_smithy_fill(struct rf_menu *m);
+/* can_wear(hud, piece), as Change Equipment's grid asks it (wardrobe.ts); 0 where the Wardrobe isn't in. */
+extern const u8 rf_wardrobe_change_wearable[] __attribute__((weak));
 void rf_hook8(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
+  /* Asked of up to 100 pieces a frame, on the game's own screen too: no callback is run for it. A look takes any. */
+  if ((u32)rf_wardrobe_change_wearable && m->game == rf_wardrobe_change_wearable) {
+    if (rf_box_view) m->result = 1, m->handled = 1;
+    return;
+  }
   if (rf_pouch_counted && rf_pouch_counted(m)) return;
   if (rf_smithy_fill && rf_town_ready() && rf_smithy_fill(m)) return; /* in the town bank */
   if (blob_header && (u32)rf_town_bytes) town_call(arg);
@@ -407,13 +414,17 @@ void rf_init(u32 reason, u8 *save, u8 *blob, u32 *kept) {
    * The game's calls reach the hooks from here on, with nothing registered until a save is
    * loaded, but Swap × and ○'s pad callback, which the title's menus need and which follows the
    * build's choice until there is a save, the button icons that follow it, Last played's, which
-   * marks a card of Load Game's, and 60 FPS, which goes by the character last saved until then.
+   * marks a card of Load Game's, 60 FPS, which goes by the character last saved until then, and
+   * Hide helmet's and the Wardrobe's, for Load Game's hunters, each by their own slot.
    */
   if (reason == RF_BOOT) {
     if (rf_swap_confirm_init) rf_swap_confirm_init(reason, save);
     if (rf_swap_confirm_init && rf_button_icons_boot) rf_button_icons_boot();
     if (rf_last_played_init) rf_last_played_init(reason, save);
     if (rf_frames60_init) rf_frames60_init(reason, save);
+    if (rf_save_preview_init) rf_save_preview_init(reason, save);
+    if (rf_helmet_init) rf_helmet_init(reason, save);
+    if (rf_wardrobe_init) rf_wardrobe_init(reason, save);
     return;
   }
   blob_header = blob;
@@ -512,3 +523,4 @@ u32 rf_grid_step(u32 view, u32 last, u32 b) {
 }
 
 u8 rf_box_page[RF_BOX_PAGE_BYTES];
+const struct rf_box_view *rf_box_view;

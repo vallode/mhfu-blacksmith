@@ -265,6 +265,7 @@ static void forget(void) {
   thirst = thirst_ticks = thirst_owed = 0;
   hud_back();
   instinct = 0;
+  meal_due = 0;
   thirst_clock = -1;
   capture_only = 0;
   seen_alive = 0;
@@ -449,6 +450,15 @@ static int has_ticket(u8 *header) {
 
 static void draw_offers(u8 *hunter);
 
+static s32 meal_health(u8 *hunter);
+
+/* Whether the hunter ate, and the meal raised a stat Empty stomach would take, resistances aside. */
+static int has_meal(u8 *hunter) {
+  if (!save || !save[SAVE_EATEN]) return 0;
+  return *(const s16 *)(save + SAVE_MEAL_STAMINA) > 0 || *(const s8 *)(save + SAVE_MEAL_ATTACK) > 0 ||
+         *(const s8 *)(save + SAVE_MEAL_DEFENSE) > 0 || meal_health(hunter) > 0;
+}
+
 /* A faint takes the quest's whole reward, which fails it (the Training School's 21001 to 21023). */
 static int one_faint(u8 *q) {
   const s32 reward = *(s32 *)(q + HUD_QUEST + QUEST_REWARD);
@@ -524,6 +534,7 @@ static void new_quest(u8 *q, u8 *header) {
   }
   if (find_break(q)) kinds |= NEEDS_BREAK;
   if (comrade_along()) kinds |= NEEDS_COMRADE;
+  if (has_meal(hunter)) kinds |= NEEDS_MEAL;
   if (rf_menu_settings) kinds |= NEEDS_MENU;
   if (!one_faint(q)) kinds |= NEEDS_FAINTS;
   /* Lost pouch, Dry and Light pack put the pouch's items in the box: on a training quest, the School's loadout. */

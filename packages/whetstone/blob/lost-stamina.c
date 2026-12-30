@@ -140,6 +140,9 @@ static void draw(u8 *hud) {
         RATION, 1.0f / 300.0f, STAMINA_CAP, STAMINA_FILL_Y, 0);
 }
 
+/* Empty stomach (pact-keep.c) took the meal's health, as if it was never eaten: the most starts again. */
+void rf_lost_health_anew(void) { seen = 0; }
+
 /* A new quest starts the most health again. */
 static void loaded(u8 *arg) {
   if (((struct rf_load *)arg)->phase == RF_LOAD_DEPART) seen = 0;

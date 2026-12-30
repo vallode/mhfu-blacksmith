@@ -91,10 +91,12 @@ export interface ItemReward {
   quest: string;
   /** "Guild G★3", "Guild LR ★5", "Village ★5". */
   where: string;
-  /** Percent per draw. */
+  /** Percent per draw, or 100 for the one a main table always gives. */
   chance: number;
   /** How many each draw gives, when more than one. */
   amount?: number;
+  /** What it takes besides clearing the quest: "2 or more slain". */
+  condition?: string;
 }
 
 export interface WeaponEntry {
@@ -143,7 +145,7 @@ export interface QuestEntry {
   points?: number;
   /** Its large monsters, each once, in the quest's order. */
   monsters: QuestMonsterEntry[];
-  /** Its main reward table, highest chance first (at most QUEST_REWARDS). */
+  /** Its main reward table, highest chance first, the item it always gives at 100 (at most QUEST_REWARDS). */
   rewards: { item: string; chance: number; amount?: number }[];
   /** How many items the main table has in all. */
   rewardCount: number;

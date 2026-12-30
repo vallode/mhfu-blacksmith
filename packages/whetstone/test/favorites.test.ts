@@ -267,14 +267,15 @@ function box(options: { pips?: boolean; quickEquip?: boolean } = {}) {
     pad(0);
   };
   /** A frame of Change Equipment or Sell: the buttons pressed, then the grid's draw. */
-  const frame = (which: "change" | "sell", buttons = 0) => {
-    pad(buttons);
+  const frame = (which: "change" | "sell", buttons = 0, held = buttons) => {
+    pad(held);
     cpu.setU8(MENU + 0x36, which === "change" ? 3 : 5);
     call(which === "change" ? CALL.changeRun : CALL.sellRun, [MENU, buttons]);
     const cursor = cpu.u16(MENU + 0x42);
     return draw(which === "change" ? CALL.change : CALL.sell, cursor);
   };
   return {
+    g,
     cpu,
     slot,
     call,
@@ -583,27 +584,52 @@ test("unstarring in Favorites drops the piece from the list", () => {
   assert.deepEqual(b.seen.at(-1)!.ids.slice(0, 2), [1, 2], "none left: all again");
 });
 
-test("L and R turn the filtered list's pages", () => {
+test("△ with L or R turns the filtered list's pages; alone they're left to the game, for the cards", () => {
   const b = box();
   for (let k = 0; k < 150; k++) b.slot(k * 6, 100 + k, 5);
   b.frame("change", SELECT);
   b.frame("change", DOWN);
   b.frame("change", CROSS);
   b.sounds.length = 0;
+  const turn = (side: number) => b.frame("change", side, TRIANGLE | side);
   b.frame("change", 0x200);
+  assert.equal(b.cpu.u16(MENU + 0x42), 0, "R alone moves nothing here");
+  assert.equal(b.runs.at(-1), 0x200, "and reaches the game");
+  turn(0x200);
   assert.deepEqual(b.sounds, [0x11], "the game's page sound");
   assert.equal(b.cpu.u16(MENU + 0x42), 600, "the 101st weapon");
   assert.equal(b.seen.at(-1)!.cursor, 100);
   assert.deepEqual(b.seen.at(-1)!.ids.slice(0, 2), [200, 201]);
   assert.equal(b.seen.at(-1)!.pages, 2, "the page number says the filter's two pages");
-  b.frame("change", 0x200);
+  turn(0x200);
   assert.equal(b.seen.at(-1)!.cursor, 0, "R from the last page goes round to the first");
-  b.frame("change", 0x100);
+  turn(0x100);
   assert.equal(b.seen.at(-1)!.cursor, 100, "and L back to the last");
-  b.frame("change", 0x100);
+  turn(0x100);
   assert.equal(b.seen.at(-1)!.cursor, 0);
   b.frame("change", UP);
   assert.equal(b.seen.at(-1)!.cursor, 140, "up from the top wraps to the last row");
+  b.frame("change", TRIANGLE, TRIANGLE | 0x200);
+  assert.equal(b.seen.at(-1)!.cursor, 40, "△ pressed with R held turns it too");
+  assert.equal(b.runs.at(-1), 0, "and only this list's");
+  b.frame("change", TRIANGLE, TRIANGLE | 0x300);
+  assert.equal(b.seen.at(-1)!.cursor, 40, "L and R together turn nothing, as in the game");
+});
+
+test("L and R alone turn a filtered list's pages in Sell, and don't reach the game", () => {
+  const b = box();
+  for (let k = 0; k < 150; k++) b.slot(k * 6, 100 + k, 5);
+  b.cpu.setU8(MENU + 0x37, 1);
+  b.cpu.setU8(MENU + 0x39, 1);
+  b.cpu.setU8(MENU + 0x5c, 0xff);
+  b.frame("sell", SELECT);
+  b.frame("sell", DOWN);
+  b.frame("sell", CROSS);
+  b.frame("sell", 0x200);
+  assert.equal(b.seen.at(-1)!.cursor, 100);
+  assert.equal(b.runs.at(-1), 0);
+  b.frame("sell", 0x100);
+  assert.equal(b.seen.at(-1)!.cursor, 0);
 });
 
 test("leaving the screen forgets the filter", () => {
@@ -724,4 +750,42 @@ test("without Quick equipment change, a filtered list doesn't move while a piece
   b.frame("change", RIGHT);
   assert.equal(b.cpu.u16(MENU + 0x42), 5);
   assert.equal(b.runs.at(-1), RIGHT);
+});
+
+test("the Wardrobe's pieces are drawn in place of the box, which is as it was after, with no filter or list of its own", () => {
+  const b = mixed();
+  for (let k = 0; k < 12; k++) b.slot(100 + k, 700 + k, 2);
+  const [list, worn, view] = [0x09f10000, 0x09f10100, 0x09f10200];
+  const at = b.g.symbol("rf_box_view");
+  const listed = Array.from({ length: 12 }, (_, k) => 111 - k);
+  listed.forEach((slot, k) => b.cpu.setU16(list + k * 2, slot));
+  for (let k = 0; k < 6; k++) b.cpu.setU16(worn + k * 2, k === 3 ? 110 : 0xffff);
+  [list, 12, 2, worn, 1].forEach((v, k) => b.cpu.setU32(view + k * 4, v));
+  b.frame("change", SELECT);
+  b.frame("change", DOWN);
+  b.frame("change", CROSS); // a filter of the player's own
+  const memory = () => [
+    ...Array.from({ length: 300 }, (_, k) => b.cpu.u32(BOX + k * 4)),
+    ...Array.from({ length: 6 }, (_, k) => b.cpu.u16(SAVE + 0x44c0 + k * 2)),
+  ];
+  b.cpu.setU16(MENU + 0x42, 109);
+  const before = memory();
+  const draw = () => {
+    b.cpu.setU32(at, view);
+    const drawn = b.draw(CALL.change, 109);
+    b.cpu.setU32(at, 0);
+    return drawn;
+  };
+  draw();
+  assert.deepEqual(b.seen.at(-1)!.ids, [711, 710, 709, 708, 707, 706]);
+  assert.equal(b.seen.at(-1)!.cursor, 2);
+  assert.equal(b.seen.at(-1)!.equipped[3], 1, "the second cell marked worn");
+  assert.equal(b.seen.at(-1)!.pages, 1);
+  assert.deepEqual(memory(), before);
+  b.tap();
+  assert.deepEqual(draw().stars, [], "△ behind the Show list marks nothing");
+  b.cpu.setU32(view + 16, 0);
+  assert.deepEqual(draw().stars, [], "nor once it's closed");
+  b.tap();
+  assert.deepEqual(draw().stars, [2]);
 });

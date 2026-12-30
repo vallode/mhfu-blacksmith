@@ -246,7 +246,8 @@ function itemFields(it: ItemEntry, url: string): Embed["fields"] {
   }
   if (it.rewards.length) {
     const lines = it.rewards.map(
-      (r) => `**${r.quest}** ${r.where}: ${r.chance}%${r.amount ? ` ×${r.amount}` : ""}`,
+      (r) =>
+        `**${r.quest}** ${r.where}: ${r.chance}%${r.amount ? ` ×${r.amount}` : ""}${r.condition ? `, ${r.condition}` : ""}`,
     );
     fields.push({
       name: "Quest rewards",

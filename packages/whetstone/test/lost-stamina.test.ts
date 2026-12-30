@@ -75,7 +75,7 @@ function hud(options: { mode?: number; pactCap?: number; chosen?: number } = {})
     cpu.setU32(LOAD + 16, phase);
     g.hook(3, LOAD);
   };
-  return { frame, load };
+  return { frame, load, anew: () => cpu.call(g.symbol("rf_lost_health_anew")) };
 }
 
 const HEALTH = { fill: 17, teeth: 15, cap: 5 };
@@ -254,4 +254,14 @@ test("without the gauge routines or the text code, it says why", () => {
   assert.match(String(findLostStamina(noFrame, sitesOf(noFrame), true)), /gauge code/);
   const noText = eboot((put) => put(AT.window, [0]));
   assert.match(String(findLostStamina(noText, sitesOf(noText), true)), /window code/);
+});
+
+test("health's track starts over once the pact takes a meal's health", () => {
+  const { frame, anew } = hud();
+  frame(130, 450);
+  assert.ok(frame(100, 450).fills.length > 0, "a track back to 130");
+  anew();
+  assert.equal(frame(100, 450).fills.length, 0);
+  assert.equal(frame(120, 450).fills.length, 0);
+  assert.ok(frame(100, 450).fills.length > 0, "and from there, to the most since");
 });

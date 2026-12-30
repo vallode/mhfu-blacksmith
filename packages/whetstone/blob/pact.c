@@ -286,6 +286,9 @@ __attribute__((weak)) u32 rf_pouch_size(void);
 __attribute__((weak)) int rf_pouch_unchanged(void);
 __attribute__((weak)) void rf_pouch_keep(void);
 
+/* lost-stamina.c's: the most health so far this quest is counted from now. */
+__attribute__((weak)) void rf_lost_health_anew(void);
+
 /* perks-starter.c's: what the pact takes back off the quest's reward and faint penalty isn't a faint (Guild Insurance). */
 __attribute__((weak)) void rf_perks_zenny_cut(s32 reward, s32 penalty);
 
@@ -356,7 +359,12 @@ enum {
   THIRST,
   INFESTED,
   INSTINCT,
-  /* The jackpots: never drawn with the rest (new_quest). */
+  NO_MEAL,
+  /*
+   * The jackpots: never drawn with the rest (new_quest). A penalty added above
+   * moves their numbers: online beside another release's disc the cards are
+   * still the same, and each hunter's own jackpot reward stands (take_hosts).
+   */
   GLASS,
   EXHAUSTED,
   BLEEDING,
@@ -426,7 +434,8 @@ typedef unsigned long long needs_t;
 #define NEEDS_PARTY 4
 /* From here, past what a vote carries: offline penalties only, each in NEEDS_OFFLINE; and NEEDS_FAINTS. */
 #define NEEDS_INFEST 0x100000000 /* small monsters somewhere, the table and the spawn found (pact-infest.c) */
-#define NEEDS_OFFLINE NEEDS_INFEST
+#define NEEDS_MEAL 0x400000000 /* a meal eaten, that raised a stat (has_meal) */
+#define NEEDS_OFFLINE (NEEDS_INFEST | NEEDS_MEAL)
 #define NEEDS_FAINTS 0x200000000 /* the first faint doesn't fail the quest already (one_faint) */
 /*
  * The jackpot: about one window in JACKPOT_ODDS, on a quest with a large
@@ -488,6 +497,7 @@ static const struct {
     {"Bloodthirst: seen, drains, hits heal", 2, 24, NEEDS_HIT},
     {"Infested: small monsters keep coming", 2, 25, NEEDS_INFEST},
     {"Instinct: your HUD is hidden", 3, 26, 0},
+    {"Empty stomach: no kitchen buffs", 1, 5, NEEDS_MEAL}, /* Frail's group: it takes a meal's health too */
     {"Glass: 1 health, a faint fails", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
     {"Exhausted: seen, -80% stamina regen", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
     {"Bleeding: health drains to 1", JACKPOT_WEIGHT, 8, NEEDS_LARGE},
@@ -531,9 +541,9 @@ static const struct {
   u8 amount, piece;
   penalties_t leaves_out;
 } jackpots[JACKPOTS] = {
-    {800, 5, 50, PBIT(ONE_CART) | PBIT(FRAIL) | PBIT(SOULLINK) | PBIT(SOULLINK2) | PBIT(THIRST)}, /* Glass holds one cart already, and its health below Frail's and Bloodthirst's; with Soullink, any hit fails */
+    {800, 5, 50, PBIT(ONE_CART) | PBIT(FRAIL) | PBIT(NO_MEAL) | PBIT(SOULLINK) | PBIT(SOULLINK2) | PBIT(THIRST)}, /* Glass holds one cart already, and its health below Frail's, Bloodthirst's and a lost meal's; with Soullink, any hit fails */
     {400, 3, 25, PBIT(WEARY)},                  /* Exhausted is Winded, worse */
-    {550, 4, 33, PBIT(FRAIL) | PBIT(SOULLINK) | PBIT(SOULLINK2) | PBIT(THIRST)}, /* Bleeding takes health down further than Frail, and drains it as Bloodthirst does; with Soullink, everyone bleeds */
+    {550, 4, 33, PBIT(FRAIL) | PBIT(NO_MEAL) | PBIT(SOULLINK) | PBIT(SOULLINK2) | PBIT(THIRST)}, /* Bleeding takes health down further than Frail or a lost meal, and drains it as Bloodthirst does; with Soullink, everyone bleeds */
     {650, 4, 40, PBIT(NO_FLASH) | PBIT(NO_TRAPS)}, /* Lost pouch leaves no bombs or traps to use */
     {550, 4, 33, 0},           /* Clean cuts: Dull and Brittle blade make more of a hunt's hits bounce, so they go with it */
     {550, 4, 33, PBIT(UNSEEN)}, /* Brawl can't be kept unseen */
@@ -810,6 +820,7 @@ static u8 brawl_far;   /* Brawl: quest frames out of a grounded monster's reach,
 static u8 brawl_fight; /* Brawl: frames left of such a monster on the ground in the hunter's area (seen by the boosters) */
 static u8 thirst;         /* Bloodthirst is sealed */
 static u8 instinct;          /* Instinct is sealed */
+static u8 meal_due;          /* Empty stomach is sealed, and the meal not yet taken */
 static s16 hud_was = -1; /* Instinct: the HUD's own off switch (HUD_OFF) before it hid the HUD; -1 while it doesn't */
 static void hud_back(void);
 static u8 thirst_ticks;   /* clock ticks since it last took health */
@@ -907,7 +918,8 @@ static u32 random(u32 n) {
 /*
  * The offers are drawn from the round and the quest, not the moment: taking
  * a quest again deals the same cards, and Second Look and Your Terms draw the
- * same again too. The round (the save's pact_round) moves on as the village
+ * same again too, while the same penalties fit (Empty stomach's meal is spent as
+ * a quest is left; the pouch can change). The round (the save's pact_round) moves on as the village
  * does: when a quest's end rolls the village and restocks the farm (the
  * game's roll, hook 8: round_turn), and when the hunter sleeps in the House's
  * bed (stay-in-bed.c, which calls the roll itself). Where the roll isn't

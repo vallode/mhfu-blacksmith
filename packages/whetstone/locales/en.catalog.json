@@ -1174,6 +1174,7 @@
         "Bloodthirst: seen, drains, hits heal",
         "Infested: small monsters keep coming",
         "Instinct: your HUD is hidden",
+        "Empty stomach: no kitchen buffs",
         "Glass: 1 health, a faint fails",
         "Exhausted: seen, -80% stamina regen",
         "Bleeding: health drains to 1",
@@ -1523,7 +1524,10 @@
         "Purple",
         "Pink",
         "White",
-        "Black"
+        "Black",
+        "\n~B07Show: ",
+        "~C05Show~C00",
+        "All"
       ]
     },
     "village": {

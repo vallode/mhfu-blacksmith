@@ -7,6 +7,7 @@ import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { SEND_ALL_OBJECTS } from "../src/blob/send-all-object.js";
 import { MENU_OBJECTS } from "../src/blob/menu-object.js";
 import { HELMET_OBJECTS } from "../src/blob/helmet-object.js";
+import { SAVE_PREVIEW_OBJECTS } from "../src/blob/save-preview-object.js";
 import { PUT_ALL_OBJECTS } from "../src/blob/put-all-object.js";
 import {
   displayColumns,
@@ -289,6 +290,9 @@ describe("linkBlob string localization", () => {
     rf_helmet_reload: 0x08850000,
     rf_helmet_queue: 0x089d0200,
     rf_helmet_mode: 1,
+    rf_last_played_select: 0x09a44c60,
+    rf_preview_build_site: 0xffff,
+    rf_preview_draw_site: 0xffff,
     rf_version: 0x089d0300,
   };
 
@@ -297,6 +301,7 @@ describe("linkBlob string localization", () => {
       ...RUNTIME_OBJECTS,
       ...MENU_OBJECTS,
       ...HELMET_OBJECTS,
+      ...SAVE_PREVIEW_OBJECTS,
       ...SEND_ALL_OBJECTS,
     ]);
     const english = linkBlob(objects, BLOB, EXTERNS);
@@ -385,7 +390,12 @@ describe("linkBlob string localization", () => {
   });
 
   test("linked Spanish blob runs on MIPS CPU and returns translated strings", () => {
-    const objects = decodeObjects([...RUNTIME_OBJECTS, ...MENU_OBJECTS, ...HELMET_OBJECTS]);
+    const objects = decodeObjects([
+      ...RUNTIME_OBJECTS,
+      ...MENU_OBJECTS,
+      ...HELMET_OBJECTS,
+      ...SAVE_PREVIEW_OBJECTS,
+    ]);
     const bundle = mergeLocaleDomainFiles("es", [
       {
         blob: {

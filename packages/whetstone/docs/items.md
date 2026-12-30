@@ -422,7 +422,8 @@ SELECT in Change Equipment and Sell Equipment opens a list in the game's own
 window: Sort, which asks how to sort as SELECT did and is where the cursor
 starts (and what clears a filter), then Weapons, Armor and Favorites. A filter shows only those pieces, packed from the first cell in box
 order, with the game's own colours for what's worn and its own cursor and
-names; the d-pad moves through them and L and R turn their pages, round from
+names; the d-pad moves through them and L and R (with △ in Change Equipment,
+where alone they turn the cards') turn their pages, round from
 the last to the first as in the game's grid, which the
 page number counts (1/1 for a filter of one page). The filter
 shows under the hint in Sell and in the lower card's corner in Change
@@ -439,8 +440,8 @@ blob code (`blob/favorites.c`) on the START menu's hook (calls in
 `lobby_task`) and the pad hook, so it goes in with the START menu entry.
 
 A filter keeps the game's cursor on a box slot, the one under the blob's
-cursor in the filtered list, and takes the d-pad, L and R from the buttons the
-game's frame gets. For the grid's draw, the blob writes the filtered page over
+cursor in the filtered list, and takes the d-pad, L and R (in Change Equipment
+only with △) from the buttons the game's frame gets. For the grid's draw, the blob writes the filtered page over
 the box's page the cursor is on, with the six equipped slots and the cursor
 moved to match, and puts all of it back when the grid returns, so nothing the
 game keeps changes. The page number's count of pages comes from a call the
@@ -556,6 +557,24 @@ quests you go on from it. [Hide helmet](hunter.md#hide-helmet)
 still hides the helmet under a look. R wears the highlighted look and opens
 its [dyes](dyes.md): one of ten colors for the body and one for the trim of
 each piece, or of every piece at once, seen on the hunter as they're picked.
+L opens the look's pieces, empty look or not, on the game's own Change
+Equipment screen, to change one at a time: its grid has every piece of armor
+in the box that the hunter's sex can wear and every weapon of the held one's
+type (a look's of another type is there too, to be taken off), the look's marked with the game's
+"E", and its cards compare the part's piece now with the one under the cursor.
+× puts a piece on, and the look with it, and × on one the look has takes it
+off, which leaves that part, or the weapon, the real one: a look with no weapon changes only the armor. The game never lets a
+Blademaster's and a Gunner's armor be worn together, so this is how a look
+mixes them. As on the game's screen, L and R turn the cards' pages and △ with
+L or R the grid's. SELECT shows one part's pieces only, △ still marks a
+[favorite](#favorite-equipment) and START hides the menu to see the hunter (not at Pokke Farm's box, where the game
+takes no START). A
+part keeps its dyes when its piece changes. Taking the last piece off a look
+with no weapon empties it. A piece the look has that's no longer in the box is
+still on the upper card, and □ takes off what the look has on the part under
+the cursor, in the box or not (with
+another of that part there to put the cursor on); putting another on takes its place. Others online are
+told a changed piece once none has been picked for a second and a half, as with dyes.
 The looks are in Whetstone's save
 data, the first 8 in `rf_save_data` and the rest, added later, in
 `rf_save_more`. It's blob code (`blob/wardrobe.c`) on the START menu's hook, so it
@@ -596,6 +615,21 @@ details):
 - The armor model tables (40-byte rows, +0 the male model, +2 the female
   one, 0 for none) are model()'s; an armor's name is the text getter's
   group 7 (head), 9 (chest), 11 (arms), 13 (waist) or 15 (legs).
+- A look's pieces call Change Equipment's draw (EU 0x09AE4A80, the fourth case
+  of the Item Box's draw) with the menu set as its run would leave it: the
+  cursor's box slot at `+0x42`, the upper card's slot at `+0x4C` (a pointer),
+  the lower's at `+0x50` (0 on the piece worn), what they are at `+0x35` (0 armor, 1 weapons) and `+0x61`, 1 for a piece that
+  can be put on. The cards' page is `+0x54`, out of the pages an EBOOT function
+  counts (EU 0x088303E8). Its run isn't used: it refuses the other class's armor. The
+  grid's call is [favorites'](#favorite-equipment), which draws the pieces in
+  place of the box as its filters do (`rf_box_view`, `blob/rf.h`), so L needs
+  Favorite equipment in. Its two calls for the header's buttons are left out
+  for the blob's own header.
+  The grid asks an EBOOT function (EU 0x08837CA4) whether each piece can be worn
+  with the weapon held, and darkens it if not: here the blob says it can, ahead
+  of the hook's callbacks (`runtime.c`), as it's asked of every piece each frame. A box slot's type is the part, 0 to 4 for legs,
+  head, chest, arms and waist, and the six equipped slots are the weapon's and
+  then those.
 - The row is Item Sets' menu change, one row more: each feature's patch
   adds its own row (Item Sets' first), so the template's rows, `nav`'s and
   both lists' eighth ID are there only when both went in, with the list at

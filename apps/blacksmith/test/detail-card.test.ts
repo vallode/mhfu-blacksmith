@@ -102,6 +102,12 @@ describe("detail card contents", () => {
       ],
     });
     assert.equal(plate.rewards[0]?.quest, "Two Queens");
+    // Quest 1's main table starts with it: always given, though its own chance is 1%.
+    assert.equal(data.items["giadrome-claw"]!.rewards[0]?.chance, 100);
+    // A larger sure reward leads a smaller one, and a conditional one says what it takes.
+    assert.equal(data.items["flame-sac"]!.rewards[0]?.amount, 2);
+    const giant = data.items["giant-bone"]!.rewards;
+    assert.ok(giant.some((r) => r.condition === "2 or more slain"));
   });
 
   it("has a monster's drops at each rank, carve counts in the titles", () => {

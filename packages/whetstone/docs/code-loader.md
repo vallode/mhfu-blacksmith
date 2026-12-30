@@ -340,7 +340,8 @@ The game's overlays, by the task switcher's number (EU 0x08895644, its table at
 
 At boot (`RF_BOOT`) `rf_init` registers only what the title's menus need (Swap ×
 and ○'s pad callback, the button icons that follow it, [Last
-played](boot.md#last-played)'s, and [60 FPS](frame-rate.md#60-fps)'s) and returns, so every other stub makes the
+played](boot.md#last-played)'s, [60 FPS](frame-rate.md#60-fps)'s, and Hide helmet's and the Wardrobe's for [the
+hunters on the character select screen](boot.md#hunters-on-the-character-select-screen)) and returns, so every other stub makes the
 game's call alone. What isn't on such a
 list has to mind that `rf_save_data()` is 0 until a save is loaded: `rf_hook5`
 and the entry hooks 9–11.

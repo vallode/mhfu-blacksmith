@@ -106,7 +106,7 @@ export const weightOf = (o: { penalty: string }, baseMinutes = 50) => {
   if (JACKPOT.test(o.penalty)) return 4;
   const time = /^Time limit: (\d+) minutes?$/.exec(o.penalty);
   if (time) return Number(time[1]) === Math.floor(baseMinutes / 5) ? 3 : 2;
-  return /\+30%|No supply|^Winded|Brittle|^Solo|^Cursed: (Attack|Defense|Hunger|Recovery|Sharpening|Reloading|Taunt)/.test(
+  return /\+30%|No supply|^Winded|Brittle|^Solo|^Empty stomach|^Cursed: (Attack|Defense|Hunger|Recovery|Sharpening|Reloading|Taunt)/.test(
     o.penalty,
   )
     ? 1

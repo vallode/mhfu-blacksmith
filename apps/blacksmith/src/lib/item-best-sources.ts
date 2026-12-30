@@ -1,7 +1,7 @@
 /**
  * Where each item is best had, by item name: the monsters that drop it
  * (one row per monster and set of ranks, the best chance first) and the
- * quest rewards that give it (highest chance first). Read from data/ at
+ * quest rewards that give it (highest chance first, 100% for the one a main table always gives). Read from data/ at
  * build time for the item cards (detail-card-data.ts) and the Discord bot's
  * index, so the two list the same sources in the same order.
  */
@@ -9,7 +9,16 @@ import { readData } from "game-data";
 import { MONSTER_CATEGORIES } from "./constants";
 import { formatRank, parseDropSource, splitDropQuantity } from "./monster-drops";
 import { DATA_DIR } from "./paths";
-import { isHiddenQuest, questHubLabel, questHubSlug, questStarLevel } from "./quests";
+import {
+  isHiddenQuest,
+  questHubLabel,
+  questHubSlug,
+  questStarLevel,
+  rewardChance,
+  rewardCondition,
+  rewardConditionText,
+} from "./quests";
+import { quests as questText } from "./i18n/messages/en/quests";
 import type { CardDropWay, CardItemDrop, CardItemReward } from "./detail-card";
 
 export type { CardDropWay as ItemDropWay, CardItemDrop as ItemDrop, CardItemReward as ItemReward };
@@ -144,25 +153,40 @@ export function itemBestSources(): Map<
         rank: string | null;
         stars: number;
         title?: string;
-        reward_tables: { items: { item: string; chance: number; amount: number }[] }[];
+        reward_tables: {
+          kind: string;
+          condition: number | null;
+          items: { item: string; chance: number; amount: number }[];
+        }[];
       }[];
     }>(DATA_DIR, "quests", `${file}.json`);
     for (const q of quests) {
       if (isHiddenQuest(q.id) || !q.title) continue;
       const where = questWhere(q.hub, q.rank, q.stars);
-      for (const table of q.reward_tables)
+      for (const table of q.reward_tables) {
+        const asks = rewardCondition(q.id, table);
+        const condition =
+          asks && rewardConditionText(asks, questText.rewards, (n) => n.toLocaleString("en-US"));
         for (const r of table.items)
           of(r.item).rewards.push({
             quest: q.title,
             where,
-            chance: r.chance,
+            chance: rewardChance(table, r),
             ...(r.amount > 1 && { amount: r.amount }),
+            ...(condition && { condition }),
           });
+      }
     }
   }
   cache = new Map();
   for (const [name, e] of raw) {
-    e.rewards.sort((a, b) => b.chance - a.chance);
+    // Of equal chances, those a clear is enough for come first, then the larger amount.
+    e.rewards.sort(
+      (a, b) =>
+        b.chance - a.chance ||
+        Number(a.condition !== undefined) - Number(b.condition !== undefined) ||
+        (b.amount ?? 1) - (a.amount ?? 1),
+    );
     cache.set(name, { drops: groupDrops(e.drops), rewards: e.rewards });
   }
   return cache;

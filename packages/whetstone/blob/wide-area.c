@@ -41,8 +41,6 @@ __attribute__((weak)) u32 rf_perks_drink(u32 frames, u32 cool);
 #define WIDE_AREA_2 0x5e
 #define KITCHEN_MEDIC 5    /* the one that makes an Antidote Herb certain */
 
-#define DEMONDRUG 0x38a    /* s8: attack until a faint */
-#define ARMORSKIN 0x38b    /* s8: defense until a faint */
 #define DRINK_FRAMES 18000  /* 10 minutes */
 
 /* The effect's kinds, and its size as the game gives it, 4.0. */
@@ -103,7 +101,7 @@ static void tonic(u8 *me, u32 at, s32 amount, u32 kind, u32 level) {
   if (level != 2) return;
   s16 *down = (s16 *)(me + HUNTER_DEFENSE_DOWN);
   s8 *up = (s8 *)(me + at);
-  if (at == ARMORSKIN && *down) *down = 0; /* clears that instead */
+  if (at == HUNTER_ARMORSKIN && *down) *down = 0; /* clears that instead */
   else if (*up < amount) *up = (s8)amount;
   sparkle(me, kind);
 }
@@ -129,10 +127,10 @@ static void share(u8 *me, const u8 *user, u32 item, u32 level) {
   case 0x0c: drink(me, HUNTER_IMMUNIZER_TIME, FX_IMMUNIZER, LINE_IMMUNIZER, level); break;
   case 0x15: drink(me, HUNTER_COOL_TIME, FX_COOL, LINE_COOL, level); break;
   case 0x16: drink(me, HUNTER_HOT_TIME, FX_HOT, LINE_HOT, level); break;
-  case 0x0f: tonic(me, DEMONDRUG, 3, FX_ATTACK, level); break;
-  case 0x10: tonic(me, DEMONDRUG, 5, FX_ATTACK, level); break;
-  case 0x12: tonic(me, ARMORSKIN, 10, FX_DEFENSE, level); break;
-  case 0x13: tonic(me, ARMORSKIN, 20, FX_DEFENSE, level); break;
+  case 0x0f: tonic(me, HUNTER_DEMONDRUG, 3, FX_ATTACK, level); break;
+  case 0x10: tonic(me, HUNTER_DEMONDRUG, 5, FX_ATTACK, level); break;
+  case 0x12: tonic(me, HUNTER_ARMORSKIN, 10, FX_DEFENSE, level); break;
+  case 0x13: tonic(me, HUNTER_ARMORSKIN, 20, FX_DEFENSE, level); break;
   }
 }
 

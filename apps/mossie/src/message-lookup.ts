@@ -301,7 +301,7 @@ function itemFacts(it: ItemEntry): string {
   }
   if (reward) {
     const many = reward.amount ? ` ×${reward.amount}` : "";
-    return `Best: ${reward.quest} (${reward.where}) reward ${reward.chance}%${many}`;
+    return `Best: ${reward.quest} (${reward.where}) reward ${reward.chance}%${many}${reward.condition ? `, ${reward.condition}` : ""}`;
   }
   const facts = [
     it.rarity !== undefined && `Rarity ${it.rarity}`,

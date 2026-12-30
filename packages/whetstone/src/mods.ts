@@ -22,6 +22,7 @@
  */
 import type { Edits } from "./edits.js";
 import { loadEmOverlays, type GameData } from "./game/load.js";
+import { patchShortcuts } from "./patches/shortcuts.js";
 import { makeBlobStrings, type LocaleBundle } from "./locale.js";
 import { monsterNames } from "./names.js";
 import { type BlobTable, decodeObjects, hasTownSections } from "./blob/link.js";
@@ -787,6 +788,11 @@ function runMods<C extends StaticContext>(
 
 /** The data patches before the blob's features. */
 const EARLY_MODS: readonly StaticMod[] = [
+  // Before the area exit glow, which reads every area's exits.
+  {
+    on: ({ settings }) => settings["hunter.shortcuts"],
+    apply: ({ game, edits }) => patchShortcuts(game, edits),
+  },
   {
     on: ({ settings }) => settings["weapons.elementMotion"],
     apply: ({ game, edits, settings }) =>

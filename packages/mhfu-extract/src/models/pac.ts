@@ -54,3 +54,34 @@ export function readPac(buf: Buffer): PacEntry[] {
   }
   return entries;
 }
+
+/**
+ * A package of `entries` (an empty buffer is an unused (0, 0) slot), laid out
+ * as the game's own are: each entry starts 16-byte aligned, zero-padded.
+ * `writePac(readPac(buf).map((e) => e.data))` gives back `buf` up to the end
+ * of its last entry; files on the disc are then padded to whole sectors.
+ */
+export function writePac(entries: readonly Buffer[]): Buffer {
+  const align = (n: number) => Math.ceil(n / 16) * 16;
+  const header = Buffer.alloc(4 + entries.length * 8);
+  header.writeUInt32LE(entries.length, 0);
+  let offset = align(header.length);
+  const offsets = entries.map((entry, i) => {
+    if (entry.length === 0) return -1;
+    const at = offset;
+    header.writeUInt32LE(at, 4 + i * 8);
+    header.writeUInt32LE(entry.length, 8 + i * 8);
+    offset = align(at + entry.length);
+    return at;
+  });
+  const last = entries.reduce(
+    (end, entry, i) => (entry.length ? offsets[i]! + entry.length : end),
+    header.length,
+  );
+  const out = Buffer.alloc(last);
+  header.copy(out);
+  entries.forEach((entry, i) => {
+    if (entry.length) entry.copy(out, offsets[i]!);
+  });
+  return out;
+}

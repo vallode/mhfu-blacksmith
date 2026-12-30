@@ -1626,7 +1626,7 @@ test("the file has its own chances back for the next quest, won or turned down",
     const h = makeHarness({ onFortuneAgain: () => again++ });
     h.offer({ waits: 9 });
     if (end === "home") h.decline();
-    else reopen(h), h.finish();
+    else (reopen(h), h.finish());
     h.frame();
     const before = again;
     h.g.hook(4, QUEST);
