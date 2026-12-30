@@ -8,7 +8,7 @@ import type { HubCore } from "./core.js";
 import { remember } from "./maps.js";
 
 /** Told to a player who shows as someone else for using a protected name (names.ts). */
-export const NAME_TAKEN = "Others see you as Hunter: that name is a team member's";
+export const NAME_TAKEN = "Others see you as Hunter: that name is reserved";
 
 /** ... once they've been in the group this long: a name's owner has proven it by then. */
 export const NAME_TAKEN_MS = 30_000;

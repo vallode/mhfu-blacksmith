@@ -221,7 +221,8 @@ export const HUB_GROUP = "POKKE";
 export const HUB_MAC = Uint8Array.of(0x02, 0x57, 0x48, 0x53, 0x54, 0x00);
 export const HUB = "025748535400";
 export const HUB_NUMBER = macNumber(HUB_MAC);
-export const HUB_NAME = new Uint8Array(NICKNAME_LEN).map((_, i) => "Whetstone".charCodeAt(i) || 0);
+/** In PPSSPP's chat as "Pokke Joined", which shows a name's first 8 letters. */
+export const HUB_NAME = new Uint8Array(NICKNAME_LEN).map((_, i) => "Pokke".charCodeAt(i) || 0);
 export const HUB_IP = 0x0afffffe;
 
 export function gameKey(product: string): string {
