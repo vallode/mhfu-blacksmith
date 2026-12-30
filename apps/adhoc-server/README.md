@@ -47,7 +47,7 @@ can stand in for them. On top:
   A disc in a hall can't scan, so it asks for the same entries with
   `ROSTER_ASK` on port 20109, answered with `ROSTER` in a hall only, at most two a second.
 - **The hub.** Everyone in the village group `POKKE` is told of one more
-  peer, which no player is: MAC `02:57:48:53:54:00`, nickname `Whetstone`,
+  peer, which no player is: MAC `02:57:48:53:54:00`, nickname `Pokke`,
   IP 10.255.255.254 (no login is given it). It is told of it first on joining
   and never told it left. A `GHS2` or `GHI2` ghost packet sent to the hub, on any port, goes to
   everyone else in the group with that port open, as a broadcast to
@@ -58,7 +58,7 @@ can stand in for them. On top:
   hub is not a user in `/stats` or `/status`, can't be logged in as, and a
   PTP connect to it fails at once.
 - **Quiet joins.** PPSSPP's chat says "<name> Joined" for every peer it's told
-  of, so a `WHST00002` disc joining `POKKE` is told of the hub and the beacon
+  of, so a `WHST00002` disc joining `POKKE` is told of the hub ("Pokke Joined") and the beacon ("Guild Joined")
   but not of who is already there; they're told of it, and it of whoever comes
   later. Nor is it told again of a linked server's players when the link
   comes back, those who came while it was down included. The disc sends only to the hub and the beacon there, and PPSSPP's
@@ -227,7 +227,7 @@ can stand in for them. On top:
   `name=id`, as `Vallode=123,Arxx=456` (one account may have several): only
   a hunter proven to be linked to that account may go by the name, and
   anyone else using it shows as "Hunter" to the others, and is told so in
-  chat after half a minute. "Server", "Whetstone" and "Mossie" are nobody's.
+  chat after half a minute. "Server", "Whetstone", "Pokke", "Guild" and "Mossie" are nobody's.
   It covers the PPSSPP nickname, the hunter's name in the village's, quest's and
   hall's packets, and the Discord name tagged onto chat, which people pick
   freely; a line typed to look tagged gets round brackets. Names match

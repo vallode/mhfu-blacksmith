@@ -54,6 +54,8 @@ test("the server's own names are nobody's, with a team or without", () => {
     assert.equal(n.allows("Server", "1"), false);
     assert.equal(n.allows("whetstone", undefined), false);
     assert.equal(n.allows("Mossie", undefined), false);
+    assert.equal(n.allows("Pokke", undefined), false);
+    assert.equal(n.allows("Guild", undefined), false);
   }
 });
 
