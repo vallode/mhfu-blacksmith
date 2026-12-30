@@ -41,7 +41,7 @@ import { prepareHuntLog } from "./hunt-log.js";
 import { prepareIntro } from "./intro.js";
 import { findTextExterns } from "./hud-text.js";
 import { findUnique, jalsTo, maskImmediates } from "./mips.js";
-import { findMonsterExterns } from "./monster-hp.js";
+import { findCaptureExterns, findMonsterExterns } from "./monster-hp.js";
 import { findRollCalls } from "./perks-bare-isle.js";
 import { findCarveCall } from "./perks-fortune.js";
 import { prepareGathering } from "./perks-gathering.js";
@@ -168,6 +168,8 @@ export const huntStats: LoaderFeature = {
         rf_game_task: monsters.rf_game_task!,
         rf_em_chunks: monsters.rf_em_chunks!,
         rf_monsters: monsters.rf_monsters!,
+        // Weak: without them a captured monster has its health left.
+        ...findCaptureExterns(eboot, sites.segment, ovl.reader.buf, ovl),
         rf_printer: text.rf_printer!,
         rf_print: text.rf_print!,
         rf_window: text.rf_window!,

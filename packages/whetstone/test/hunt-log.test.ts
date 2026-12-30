@@ -104,7 +104,7 @@ test("a cleared quest's monster that was driven off is listed, with none slain o
   assert.deepEqual(kept(SLAY, KUT_KU), [KUT_KU, 0, 0, 0], "a siege the fort stood through");
   assert.deepEqual(kept(REPEL, KUT_KU, { slot: 1 }), [KUT_KU, 0, 0, 0], "the second goal");
   assert.deepEqual(kept(REPEL, KUT_KU, { slain: 1 }), [KUT_KU, 1, 0, 0], "slain: listed once");
-  assert.deepEqual(kept(REPEL, KUT_KU, { cleared: false }), [0, 0, 0, 0], "not cleared");
+  assert.deepEqual(kept(REPEL, KUT_KU, { cleared: false }), [KUT_KU, 0, 0, 0], "never met");
   for (const slot of [0, 1])
     assert.deepEqual(kept(SLAY, KUT_KU, { slot, needed: 3 }), [0, 0, 0, 0], "either goal clears");
   assert.deepEqual(kept(SLAY, KUT_KU, { slot: 1, needed: 1 }), [0, 0, 0, 0], "a goal not needed");

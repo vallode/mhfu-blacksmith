@@ -362,6 +362,7 @@ const INTERNAL_STRINGS = new Set([
   "MHP2Q0",
   "WHTSTN",
   "HUNTS_",
+  "HUNTX_",
   "ms0",
   "ef0",
   ".OL1",

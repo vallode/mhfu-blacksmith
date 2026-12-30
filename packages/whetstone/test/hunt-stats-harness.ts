@@ -32,6 +32,11 @@ const FAINT_CAUSE = 0x089000a0;
 const EMERGENCY_ON = 0x09d40000;
 const EMERGENCY_ASIDE = 0x09d40100;
 const EMERGENCY_UNPAID = 0x09d40200;
+const SPAWN_RECORD = 0x09d40300;
+const ELITES_OF = 0x09d40400;
+const CAPTURE_QUEST_GLOBAL = 0x08a62c88;
+/** `struct hunt`'s foes. */
+const HUNT_FOES_AT = 64;
 const COPY = 0x0880c144;
 const TASK_GLOBAL = 0x09a44c60;
 const TASK = 0x09a61000;
@@ -116,6 +121,8 @@ export function hunt({
   emergency,
   perks,
   faintCause,
+  captures,
+  elitesOf,
 }: {
   online?: boolean;
   files?: Map<string, Buffer>;
@@ -132,6 +139,10 @@ export function hunt({
   perks?: { owned: () => number; progress: () => number };
   /** What pact-keep.c would answer as a faint is seen, as linked. */
   faintCause?: () => number;
+  /** Whether the quest's record says a unit was captured, as linked: nothing says so without it. */
+  captures?: (unit: number) => boolean;
+  /** What elite.c would answer for a species, as linked. */
+  elitesOf?: (em: number) => number;
 } = {}) {
   const g = bootBlob({
     objects: huntStatsObjects(),
@@ -169,6 +180,8 @@ export function hunt({
       ...(pacts && { rf_pact_record: PACT_RECORD }),
       ...(perks && { rf_perks_owned: PERKS_OWNED, rf_perks_progress: PERKS_PROGRESS }),
       ...(faintCause && { rf_faint_cause: FAINT_CAUSE }),
+      ...(captures && { rf_quest: CAPTURE_QUEST_GLOBAL, rf_spawn_record: SPAWN_RECORD }),
+      ...(elitesOf && { rf_elites_of: ELITES_OF }),
       ...(emergency && {
         rf_emergency_on: EMERGENCY_ON,
         rf_emergency_aside: EMERGENCY_ASIDE,
@@ -202,6 +215,15 @@ export function hunt({
     cpu.native.set(PERKS_PROGRESS, perks.progress);
   }
   if (faintCause) cpu.native.set(FAINT_CAUSE, faintCause);
+  if (elitesOf) cpu.native.set(ELITES_OF, () => elitesOf(reg(4)));
+  if (captures) {
+    const record = 0x09d41000;
+    cpu.setU32(CAPTURE_QUEST_GLOBAL, 0x09a70000);
+    cpu.native.set(SPAWN_RECORD, () => {
+      cpu.setU16(record + 0x2e, captures(reg(5)) ? 8 : 2);
+      return record;
+    });
+  }
   if (emergency) {
     cpu.native.set(EMERGENCY_ON, () => Number(emergency.on()));
     cpu.native.set(EMERGENCY_ASIDE, () => emergency.aside(reg(4)));
@@ -492,9 +514,23 @@ export function hunt({
     });
     return extras;
   };
+  /**
+   * The quest goes into the hunts, and what hunt-stats.c hands over as foes, by emID, without
+   * HUNT_FOE_THERE: `there` says whether it's on the quest. hunt-log.c is stood in for.
+   */
+  const foes = () => {
+    let at = 0;
+    cpu.native.set(g.symbol("rf_hunts_add"), () => ((at = cpu.u32(reg(4) + HUNT_FOES_AT)), 0));
+    home();
+    assert.ok(at, "a hunt was handed over");
+    return Object.assign((em: number) => cpu.u8(at + em) & 0x7f, {
+      there: (em: number) => cpu.u8(at + em) !== 0,
+    });
+  };
   return {
     handed,
     cpu,
+    foes,
     symbol: g.symbol,
     files,
     stick,

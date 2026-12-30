@@ -58,6 +58,7 @@ __attribute__((weak)) void rf_add_entry(u32 menu, const struct rf_entry *entry);
 __attribute__((weak)) void rf_hit_statuses(const struct rf_hit *h, s32 *built);
 
 #define COLUMNS 4
+#include "hunt-foes.h" /* the health left on each large monster */
 #define MINUTE (60 * SECOND)
 
 struct column {
@@ -162,6 +163,7 @@ static void restart(void) {
   since = frames;
   rf_zero(told, sizeof told);
   rf_zero(watches, sizeof watches);
+  rf_zero(&foes, sizeof foes);
   rf_zero(&quest, sizeof quest);
   last_group = last_action = 0;
   for (u32 k = 0; k < COLUMNS; k++) watches[k].health = -1;
@@ -534,6 +536,7 @@ static void keep(void) {
       .rank = quest.rank,
       .pacts = quest.pacts,
       .extra = &quest.extra,
+      .foes = foes_result(quest.goals, quest.killed, quest.caught),
   };
   rf_hunts_add(&h);
 }
@@ -580,6 +583,8 @@ static void frame(u8 *q) {
   if (under_way) quest.left = *(const s32 *)(quest_now + QUEST_TIME);
   quest.zenny = *(const s32 *)(quest_now + QUEST_REWARD);
   tally(quest_now);
+  /* A hunter alone runs every monster, wherever they are. */
+  foes_read(rf_stats_sync_on && rf_net_up() && party_size() > 1);
   if (rf_elites_downed) columns[me].v[S_ELITES] = rf_elites_downed();
   most(&quest.hunters, party_size());
   for (u32 k = 0; k < COLUMNS; k++) {
@@ -626,6 +631,7 @@ static void frame(u8 *q) {
 #define OLD_STATS_MAGIC 0x31545348 /* 'HST1' */
 #define OLD_STATS S_ELITES
 #define CREDIT_MAGIC 0x31435348 /* 'HSC1' */
+#define FOES_MAGIC 0x31465348 /* 'HSF1' */
 #define MAC_BYTES 6
 
 struct head {
@@ -646,6 +652,10 @@ struct credits {
   u32 since;                 /* the sender's: another once it has started over */
   u32 nth;                   /* rises with each one said */
   struct credit to[COLUMNS]; /* `given` */
+};
+struct foes_packet {
+  struct head head;
+  struct foes_said said;
 };
 
 /*
@@ -806,6 +816,15 @@ static void net(void) {
     for (u32 k = 0; k < COLUMNS; k++) copy_credit(&also.to[k], &given[k]);
     rf_net_send(rf_net_sock, everyone, NET_PORT_SHARED, &also, sizeof also);
   }
+  /* The health of what it runs: once a second, and at once as one is beaten. */
+  static struct foes_packet health_of;
+  if ((!(frames % SECOND) || foes.say) && foes_say(&health_of.said)) {
+    foes.say = 0;
+    health_of.said.since = since;
+    health_of.said.nth++;
+    address(&health_of.head, FOES_MAGIC);
+    rf_net_send(rf_net_sock, everyone, NET_PORT_SHARED, &health_of, sizeof health_of);
+  }
   tell_server();
   for (const struct rf_net_packet *p = rf_net_next(0); p; p = rf_net_next(p)) {
     const struct head *in = (const struct head *)p->data;
@@ -813,6 +832,10 @@ static void net(void) {
     if ((in->magic == STATS_MAGIC || in->magic == OLD_STATS_MAGIC) && p->length >= PACKET_BYTES(OLD_STATS))
       hear((const struct packet *)in, p->length);
     if (in->magic == CREDIT_MAGIC && p->length == sizeof(struct credits)) hear_credits((const struct credits *)in);
+    if (in->magic == FOES_MAGIC && p->length == sizeof(struct foes_packet)) {
+      const s32 n = sender(in);
+      if (n >= 0) foes_hear((u32)n, &((const struct foes_packet *)in)->said);
+    }
   }
 }
 
