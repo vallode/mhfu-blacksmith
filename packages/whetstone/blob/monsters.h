@@ -30,6 +30,7 @@
 typedef struct {
   u16 hp, attack, defense, idle, speed;
   u16 less; /* percent of its health taken off, after what's added */
+  u16 shared; /* online, the other consoles add `hp` alike (monsters.c, late_from) */
 } rf_boost;
 
 /*

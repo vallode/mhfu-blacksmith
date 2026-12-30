@@ -1041,6 +1041,15 @@ test("Break adds the part as a goal and takes health off, and the part broken ke
   assert.equal(q.cpu.u32(QUEST + 0x10), time);
 });
 
+test("online, Break takes a full monster's health off once, though the console running it was first", () => {
+  const { q, m } = breaking(3000);
+  q.cpu.setU8(m + 0x6db, 0);
+  q.cpu.setU16(m + 0x2e4, 2250);
+  take(q, penalty(BREAK));
+  q.frame();
+  assert.deepEqual([q.cpu.u16(m + 0x2e4), q.cpu.u16(m + 0x41e)], [2250, 2250]);
+});
+
 test("Break's health isn't taken off an emergency's monster, even one of the same species", () => {
   const { q } = breaking(3000);
   take(q, penalty(BREAK));

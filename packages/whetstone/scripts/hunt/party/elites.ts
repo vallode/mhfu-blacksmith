@@ -28,12 +28,16 @@ function roundWhere(id: number, elite: boolean, from: number): number {
   for (let round = from; ; round++) if (rolls(id, round) === elite) return round;
 }
 
-/** Whether the first large monster is an elite in this game, and its full health. */
-async function look(m: Member): Promise<{ elite: boolean; health: number }> {
+/** Whether the first large monster is an elite in this game, its health and its full health. */
+async function look(
+  m: Member,
+): Promise<{ elite: boolean; runs: boolean; left: number; health: number }> {
   const unit = await m.psp.u32((await m.psp.u32(AT.monsters)) + 0x1220);
   if (!isPointer(unit)) throw new Error(`${m.name}: no monster in the quest`);
   return {
     elite: (await m.byte(m.variable("elite.c slots") + 4)) === 1,
+    runs: (await m.byte(unit + 0x6db)) === 1,
+    left: (await m.psp.read(unit + 0x2e4, 2)).readUInt16LE(0),
     health: (await m.psp.read(unit + 0x41e, 2)).readUInt16LE(0),
   };
 }
@@ -43,21 +47,28 @@ const QUEST = GAME === "eu" ? 1201 : 1022;
 
 export const elites: PartyTest = {
   name: "elites",
-  what: "an elite of the hunter who posted the quest (--seed: or none, when even) is one in every game",
+  what: "an elite of the hunter who posted the quest (--seed: or none, when even; from 3, the second hunter) is one in every game",
   hunters: 2,
   async run(party, _check, seed) {
-    const [host, ...guests] = party.members;
+    // Whoever posts it, the game may give its monsters to another to run.
+    const host = party.members[seed > 2 ? 1 : 0]!;
+    const guests = party.members.filter((m) => m !== host);
     const elite = seed % 2 === 1;
-    await host!.eliteRound(roundWhere(QUEST, elite, 1000));
+    await host.eliteRound(roundWhere(QUEST, elite, 1000));
     for (const m of guests) await m.eliteRound(roundWhere(QUEST, !elite, 2000 + m.index * 1000));
     await party.gather();
-    await party.hunt();
-    const id = await questId(host!);
+    await party.each((m) => m.postQuest(), [host]);
+    await party.each((m) => m.joinQuest(), guests);
+    await party.each((m) => (m === host ? m.depart() : m.ready()));
+    await party.arrive();
+    const id = await questId(host);
     if (id !== QUEST) throw new Error(`they're on quest ${id}, not ${QUEST}`);
     const seen = await Promise.all(party.members.map(look));
     const said = party.members.map((m, k) => `${m.name} ${JSON.stringify(seen[k])}`).join(", ");
     party.log(said);
     if (seen.some((s) => s.elite !== elite || s.health !== seen[0]!.health))
       throw new Error(`the host's is ${elite ? "" : "not "}an elite: ${said}`);
+    // Nobody has met it: less is health sent before the host's game scaled it.
+    if (seen.some((s) => s.left !== s.health)) throw new Error(`it has lost health: ${said}`);
   },
 };
