@@ -120,7 +120,7 @@ async function start(n: number): Promise<Client> {
     dropped = reject;
   });
   ctl.once("close", () => dropped(new Error(`client ${n} closed before joining a group`)));
-  ctl.on("data", (chunk) => {
+  ctl.on("data", (chunk: Buffer) => {
     cbuf = Buffer.concat([cbuf, chunk]);
     for (;;) {
       const op = cbuf[0];
@@ -163,7 +163,7 @@ async function start(n: number): Promise<Client> {
   init.writeUInt16LE(PORT, 12);
   po.write(init);
   let pbuf = Buffer.alloc(0);
-  po.on("data", (chunk) => {
+  po.on("data", (chunk: Buffer<ArrayBuffer>) => {
     const now = Date.now() >>> 0;
     pbuf = pbuf.length ? Buffer.concat([pbuf, chunk]) : chunk;
     while (pbuf.length >= 14) {
