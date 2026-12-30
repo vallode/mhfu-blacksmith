@@ -39,6 +39,7 @@ import { loadFileList } from "mhfu-extract/src/container/filelist.js";
 import { parseOvl, type OvlFile } from "mhfu-extract/src/container/ovl.js";
 import { decodeObjects } from "../blob/link.js";
 import { AREA_EXITS_OBJECTS } from "../blob/area-exits-object.js";
+import type { Edits } from "../edits.js";
 import type { GameData } from "../game/load.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
 import {
@@ -210,13 +211,16 @@ export function exitWays(areas: ReadonlyMap<number, readonly ExitZone[]>): Buffe
   return table;
 }
 
-/** Every area's exit zones, by its number. */
-function loadExitZones(game: Pick<GameData, "region" | "dataBin">): Map<number, ExitZone[]> {
+/** Every area's exit zones, by its number, the shortcuts' among them (`shortcuts.ts`). */
+function loadExitZones(
+  game: Pick<GameData, "region" | "dataBin">,
+  edits: Edits,
+): Map<number, ExitZone[]> {
   const areas = new Map<number, ExitZone[]>();
   for (const [index, name] of loadFileList(game.region)) {
     const m = /^overlay\/stage(\d+)\.ovl$/.exec(name);
     if (!m || index >= game.dataBin.fileCount) continue;
-    const zones = readExitZones(parseOvl(game.dataBin.read(index)));
+    const zones = readExitZones(parseOvl(edits.dataFileNow(index)));
     if (zones.length) areas.set(Number(m[1]), zones);
   }
   return areas;
@@ -228,11 +232,11 @@ export const areaExits: LoaderFeature = {
   title: "Area exit glow",
   on: (settings) => settings["hud.areaExits"],
   inGame: true,
-  prepare: ({ game, settings }) => {
+  prepare: ({ game, edits, settings }) => {
     const on = settings["hud.areaExits"];
     const found = prepareAreaExits(game.eboot!, game.gameTask.ovl.reader.buf, on);
     if (typeof found === "string") return found;
-    const areas = loadExitZones(game);
+    const areas = loadExitZones(game, edits);
     if (!areas.size) return "the areas' exit zones can't be read";
     return {
       ...found,
