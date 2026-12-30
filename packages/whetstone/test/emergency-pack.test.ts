@@ -390,6 +390,7 @@ function makeHarness(options: { missing?: readonly string[] } = {}) {
     cpu.setU8(SAVE + SAVE_PAUSE, 0);
     cpu.setU8(HUD + HUD_MENU_OPEN, 0);
     cpu.setU32(HUD + 0x530, HUNTER);
+    cpu.setU16(HUNTER + UNIT_HP, 100);
 
     cpu.setU8(HEADER + QFILE_RANK, rank);
     cpu.setU8(HEADER + QFILE_STARS, opts.stars ?? 3);
