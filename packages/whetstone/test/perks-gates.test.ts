@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { pathTo, perkIndex, perkSaveBit } from "./perks-route.js";
+import { pathTo, perkIndex, perkSaveBit, retiredPerk } from "./perks-route.js";
 import { PERKS_OFF } from "./perks-externs.js";
 import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
 import { PERKS_NPC, perksObjects } from "../src/patches/perks.js";
@@ -72,7 +72,7 @@ const TRIANGLE = BUTTON.triangle;
 const AT_EASE = saved("at_ease");
 
 /** A Hall whose cleared-quest answer comes from `cleared`, and the reward hook's stub. */
-function hall({ gates = true, board = false, vitals = false, sprint = false } = {}) {
+function hall({ gates = true, board = false, vitals = false, sprint = false, loaded = true } = {}) {
   const g = bootBlob({
     objects: perksObjects(),
     externs: {
@@ -132,7 +132,7 @@ function hall({ gates = true, board = false, vitals = false, sprint = false } = 
   cpu.setU8(PRINTER + 0x12c, 12);
   cpu.setU32(GUILD_POINTS, 500000);
   cpu.setU32(HUNTER + 0x2f4, 0);
-  g.init(0, SAVE);
+  if (loaded) g.init(0, SAVE);
   // The fog of war has lifted from every region (blob/rf.h, regions_seen).
   cpu.setU16(saved("regions_seen"), 0xffff);
 
@@ -167,9 +167,14 @@ function hall({ gates = true, board = false, vitals = false, sprint = false } = 
     cpu.setU8(HEADER + 0x1c, map);
     return cpu.call(hooks.stubs[1]!, [QUEST]) >>> 0;
   };
+  /** What a hunt's extra asks (`blob/rf.h`). */
+  const owned = () => cpu.call(g.symbol("rf_perks_owned"), []) >>> 0;
+  const progress = () => cpu.call(g.symbol("rf_perks_progress"), []) >>> 0;
   return {
     cpu,
     cleared,
+    owned,
+    progress,
     open,
     press,
     go,
@@ -378,4 +383,94 @@ test("the Apothecary's gates read drinks and heals taken", () => {
   h.go(pathTo("Quick Potions", { from: perkIndex("Quick Swig") }));
   assert.equal(h.chosen(), "Quick Potions");
   assert.match(chip(h), /^~C00Heals taken 100\/100 /, "met");
+});
+
+/** `rf_perks_progress`: Hunter Rank, and the village stars above it. */
+const ranks = (hr: number, stars: number) => hr | (stars << 4);
+
+test("a hunt's progress is Hunter Rank and village stars, from each urgent alone", () => {
+  const h = hall();
+  assert.equal(h.progress(), ranks(1, 1), "no urgent cleared");
+  const only = (id: number) => {
+    h.cleared.clear();
+    h.cleared.add(id);
+    return h.progress();
+  };
+  const guild = [1104, 1201, 1218, 2120, 2201, 3009, 3103, 3228];
+  guild.forEach((id, k) => assert.equal(only(id), ranks(k + 2, 1), `urgent ${id}`));
+  const village = [
+    [10104, 2],
+    [10203, 3],
+    [10302, 4],
+    [10401, 5],
+    [10501, 6],
+    [10509, 6],
+    [11005, 7],
+    [11107, 8],
+    [11201, 9],
+    [11225, 9],
+    [11226, 9],
+  ] as const;
+  for (const [id, stars] of village) assert.equal(only(id), ranks(1, stars), `urgent ${id}`);
+  for (const id of [...guild, ...village.map(([id]) => id)]) h.cleared.add(id);
+  assert.equal(h.progress(), ranks(9, 9), "the highest");
+});
+
+test("a hunt's progress is unknown without the gates' code or a save", () => {
+  const off = hall({ gates: false });
+  off.cleared.add(3228);
+  assert.equal(off.progress(), 0);
+  const early = hall({ loaded: false });
+  assert.equal(early.progress(), 0);
+  assert.equal(early.owned(), 0);
+});
+
+test("a hunt's perks owned counts every perk, wherever its bit is, and not the root", () => {
+  const h = hall();
+  assert.equal(h.owned(), 0);
+  const bit = perkSaveBit(at("Sprinter"));
+  h.cpu.setU32(bit.at, bit.mask);
+  assert.equal(h.owned(), 1);
+  // Those kept outside `perks[]`, one in each field.
+  const fields = [
+    "felyne_perks",
+    "poogie_perks",
+    "starter_perks",
+    "pouch_perks",
+    "stun_perks",
+    "uncharted_perks",
+    "at_ease",
+    "mithridatism",
+    "victory_spoils",
+  ] as const;
+  fields.forEach((field, k) => {
+    h.cpu.setU8(saved(field), 1);
+    assert.equal(h.owned(), k + 2, field);
+  });
+});
+
+test("a hunt's perks owned is every perk on sale with every bit set, and fits 9 bits", () => {
+  const h = hall();
+  // Every field a perk's bit can be in, its whole width (`struct rf_save_data`, blob/rf.h).
+  const widths = {
+    perks: 32,
+    perks_more: 16,
+    felyne_perks: 4,
+    starter_perks: 2,
+    poogie_perks: 1,
+    pouch_perks: 1,
+    stun_perks: 1,
+    uncharted_perks: 1,
+    at_ease: 1,
+    mithridatism: 1,
+    victory_spoils: 1,
+  };
+  for (const [field, bytes] of Object.entries(widths)) {
+    for (let k = 0; k < bytes; k++) h.cpu.setU8(saved(field) + k, 0xff);
+  }
+  const chart = readFileSync(new URL("../blob/perks-chart.h", import.meta.url), "utf8");
+  const count = Number(/#define PERKS (\d+)/.exec(chart)![1]);
+  const places = Array.from({ length: count }, (_, k) => k).filter((k) => k && !retiredPerk(k));
+  assert.equal(h.owned(), places.length);
+  assert.ok(places.length <= 511, String(places.length));
 });
