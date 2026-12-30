@@ -36,7 +36,6 @@ extern const u8 rf_has_skill[] __attribute__((weak));              /* has_skill(
 extern const u8 rf_roll[] __attribute__((weak));                   /* roll invincibility(hunter, base) */
 
 /* The hunter's armor (records at +0x4F4) and the roll's timer (+0x35E). */
-#define HUNTER_ARMOR 0x4f4
 #define ARMOR_SLOTS 5
 #define RECORD 12
 #define ARMOR_ID 2

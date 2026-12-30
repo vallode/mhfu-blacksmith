@@ -292,6 +292,11 @@ enum {
 #define HUNTER_STATE 0x48c          /* u32: with HUNTER_NO_GATHER, ○ neither gathers by hand nor carves */
 #define HUNTER_NO_GATHER 0x100
 #define HUNTER_PRESSED 0x484        /* u32: the buttons pressed this frame */
+#define HUNTER_ARMOR 0x4f4          /* five records: legs, head, chest, arms, waist; first byte 0 with none on */
+#define HUNTER_ARMOR_BYTES 12
+#define HUNTER_ARMOR_ID 2           /* u16, in a record */
+#define HUNTER_DEFENSE 0x422        /* u16: what Status shows, skills, items and meals included */
+#define HUNTER_SKILLS 0x676         /* the active armor skills: six activation IDs, 0 for none */
 #define HUNTER_STICK 0x49e          /* u16: how far the stick is tilted, which a run needs */
 /* u8: the equipped weapon's box type, EQUIPMENT_MELEE or EQUIPMENT_RANGED */
 #define HUNTER_WEAPON_KIND 0x4e9
