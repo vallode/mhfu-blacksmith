@@ -257,6 +257,10 @@ static inline u8 rf_warnings_left(s32 ticks) {
 #define UNIT_HP_MAX 0x41e        /* s16: the most health */
 #define UNIT_HP_MAX_OWN 0x1142   /* s16: the most without a horn's song, put back as one ends (EU 0x09A69DF0) */
 #define PERSON_FLAGS 0x111c      /* u32, a hunter's and a Comrade's (not UNIT_FLAGS) */
+#define PERSON_UNDERGROUND 0x400 /* a Comrade's: burrowed away, to rest or beaten; no flute reaches it */
+/* u16, frames left of a flute's or a seed's attack and defense */
+#define PERSON_ATTACK_TIME 0x3d6
+#define PERSON_DEFENSE_TIME 0x3da
 
 /*
  * A Felyne Comrade's unit. The moves it has learned are bits of a u32, set as it spawns (game_task
@@ -267,6 +271,7 @@ static inline u8 rf_warnings_left(s32 ticks) {
  */
 #define CM_SKILLS 0x11e0
 #define CM_OWNER 0x1214 /* its hunter */
+#define CM_STATE 0x120c /* u8: its action's step. A horn's is 1 as it plays, 2 once its song has sounded */
 /* The Comrade's skills, by bit (CS_FAINT: faster heal ticks while down or resting). */
 enum {
   CS_HEAL_HORN = 1, CS_DEMON_HORN, CS_ARMOR_HORN, CS_BARREL, CS_FAINT, CS_ROB = 7, CS_HYPERDRIVE = 9,

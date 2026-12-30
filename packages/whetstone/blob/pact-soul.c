@@ -44,11 +44,10 @@
 #define SOUL_AGAIN 3 /* frames standing at 0 health before the faint is asked for again */
 
 /*
- * A Comrade's rest: action 0 (group 0) with CM_UNDERGROUND. It heals 1 to 3 at a time
+ * A Comrade's rest: action 0 (group 0) with PERSON_UNDERGROUND. It heals 1 to 3 at a time
  * and comes back at its most health. Above ground and idle, one at or under (100 - CM_BRAVE)% of
  * its most goes to rest again (game_task EU 0x09A767D4).
  */
-#define CM_UNDERGROUND 0x400 /* PERSON_FLAGS */
 #define CM_BRAVE 0x11ea /* s8 */
 /* Short of its most: more than one heal gives. (A flute doesn't reach it: EU 0x09A86300.) */
 #define SOUL_HELD 4
@@ -160,7 +159,7 @@ static int soul_back(u8 *hunter) {
 }
 
 static int soul_resting(const u8 *c) {
-  return c[UNIT_ACTION_GROUP] == 0 && c[UNIT_ACTION] == 0 && (*(const u32 *)(c + PERSON_FLAGS) & CM_UNDERGROUND);
+  return c[UNIT_ACTION_GROUP] == 0 && c[UNIT_ACTION] == 0 && (*(const u32 *)(c + PERSON_FLAGS) & PERSON_UNDERGROUND);
 }
 
 /*

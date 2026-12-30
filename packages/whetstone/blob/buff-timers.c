@@ -68,9 +68,9 @@ struct timer {
   u8 wide; /* u16, as the game reads it (a perk's longer drink passes 32767); the others are s16 */
 };
 static const struct timer timers[] = {
-    {4, 0, 0x3d6, 1},                /* attack up */
+    {4, 0, PERSON_ATTACK_TIME, 1},   /* attack up */
     {4, CLASS_LONG_SWORD, 0x610, 0}, /* the spirit gauge's glow, which shows as attack up */
-    {5, 0, 0x3da, 1},                /* defense up */
+    {5, 0, PERSON_DEFENSE_TIME, 1},  /* defense up */
     {7, 0, HUNTER_COOL_TIME, 1},
     {8, 0, HUNTER_HOT_TIME, 1},
     {9, 0, 0x10fa, 0},
