@@ -37,7 +37,7 @@ void sceKernelDcacheWritebackAll(void);
 #define HUES 8
 #define SHADES 11
 struct dye_data {
-  float ramps[HUES][SHADES][2]; /* the game's own a and b of each hue, dark to light */
+  float ramps[HUES][SHADES][2]; /* each hue's a and b, dark to light (color.ts, learnRamps) */
   struct {
     u16 first, count;
   } ranges[2][PARTS]; /* in `splits` */

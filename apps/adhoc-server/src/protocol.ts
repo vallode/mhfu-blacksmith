@@ -38,6 +38,16 @@ export const CTL_C2S_SIZE: Record<number, number> = {
   [OPCODE_CHAT]: 1 + 64,
 };
 
+/** Server-to-client packet sizes, by opcode: what a client reads the stream with. */
+export const CTL_S2C_SIZE: Record<number, number> = {
+  [OPCODE_CONNECT]: 1 + NICKNAME_LEN + 6 + 4,
+  [OPCODE_DISCONNECT]: 1 + 4,
+  [OPCODE_SCAN]: 1 + GROUP_LEN + 6,
+  [OPCODE_SCAN_COMPLETE]: 1,
+  [OPCODE_CONNECT_BSSID]: 1 + 6,
+  [OPCODE_CHAT]: 1 + 64 + NICKNAME_LEN,
+};
+
 export const INIT_PDP = 0;
 export const INIT_PTP_LISTEN = 1;
 export const INIT_PTP_CONNECT = 2;
@@ -211,7 +221,8 @@ export const HUB_GROUP = "POKKE";
 export const HUB_MAC = Uint8Array.of(0x02, 0x57, 0x48, 0x53, 0x54, 0x00);
 export const HUB = "025748535400";
 export const HUB_NUMBER = macNumber(HUB_MAC);
-export const HUB_NAME = new Uint8Array(NICKNAME_LEN).map((_, i) => "Whetstone".charCodeAt(i) || 0);
+/** In PPSSPP's chat as "Pokke Joined", which shows a name's first 8 letters. */
+export const HUB_NAME = new Uint8Array(NICKNAME_LEN).map((_, i) => "Pokke".charCodeAt(i) || 0);
 export const HUB_IP = 0x0afffffe;
 
 export function gameKey(product: string): string {

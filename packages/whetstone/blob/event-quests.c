@@ -20,7 +20,7 @@
  * and gives it its title. They're there for as long as the image is, and
  * never saved. The game's own downloads keep the slots left: with all six
  * full, the last ones' downloads are off the board while the server's
- * quests are in, and back once offline. A slot that holds a quest with the
+ * quests are in, and back once a save is loaded again. A slot that holds a quest with the
  * same ID (the server's IDs aren't the game's own, but a save may hold
  * anything) is the one it goes in, so an ID is never listed twice.
  *
@@ -247,6 +247,13 @@ static void ask_part(void) {
  * `tramp`, which hands quest 38 + k back as files[k], 0x22B0 apart like
  * the rest. A quest not (yet) in has its first word 0, which the lobby skips.
  * The stub is checked word by word first: another FUComplete is left alone.
+ *
+ * The stub outlasts `tramp`: a save loaded again from the title screen wipes
+ * the blob's statics (rf_kept, rf.h), and the stub's jump into it stays. So
+ * a stub changed already is changed again, `tramp` with it, or the board
+ * would run through zeros into whatever comes after them, and crash. Each of
+ * its words but the nop is branched to, so once the board has been opened,
+ * PPSSPP before 2.0 (Android's too) has a word of its own there (`emuhack`).
  */
 #define BUNDLED 38
 #define STUB_BUNDLED 0x3c /* lui v0, 0x08cd; ori at, zero, 0x3ec0: the array, in two halves */
@@ -270,11 +277,28 @@ void sceKernelIcacheInvalidateAll(void);
 
 static u32 j_to(const volatile void *at) { return 0x08000000 | (((u32)at >> 2) & 0x03ffffff); }
 
+/* A word PPSSPP's JIT put over the first of a block it compiled. */
+static u32 emuhack(u32 word) { return (word & 0xfc000000) == 0x68000000; }
+static u32 is(u32 at, u32 word) {
+  const u32 now = ((volatile u32 *)rf_events_fuc_stub)[at / 4];
+  return now == word || emuhack(now);
+}
+
+/* Whether the stub is as this leaves it: a jump and a nop, and the counts raised. */
+static u32 stub_changed(void) {
+  const volatile u32 *stub = (const volatile u32 *)rf_events_fuc_stub;
+  const u32 jump = stub[STUB_BUNDLED / 4];
+  return ((jump & 0xfc000000) == 0x08000000 || emuhack(jump)) && !stub[STUB_BUNDLED / 4 + 1] &&
+         is(STUB_LIST, SLTI_LIST | (BUNDLED + EVENTS_MAX)) && is(STUB_FIND, SLTI_FIND | (BUNDLED + EVENTS_MAX));
+}
+
 static void fuc_board(void) {
   volatile u32 *stub = (volatile u32 *)rf_events_fuc_stub;
-  if (!stub || stub[STUB_BUNDLED / 4] != LUI_V0_ARRAY || stub[STUB_BUNDLED / 4 + 1] != ORI_AT_ARRAY ||
-      stub[STUB_LIST / 4] != (SLTI_LIST | BUNDLED) || stub[STUB_FIND / 4] != (SLTI_FIND | BUNDLED))
-    return; /* not loaded yet, done already, or not the FUComplete this knows */
+  if (!stub || live) return; /* another disc, or done already */
+  if ((stub[STUB_BUNDLED / 4] != LUI_V0_ARRAY || stub[STUB_BUNDLED / 4 + 1] != ORI_AT_ARRAY ||
+       stub[STUB_LIST / 4] != (SLTI_LIST | BUNDLED) || stub[STUB_FIND / 4] != (SLTI_FIND | BUNDLED)) &&
+      !stub_changed())
+    return; /* not loaded yet, or not the FUComplete this knows */
   const u32 ours = (u32)files - BUNDLED * QUEST_MAX; /* + n * 0x22B0 is files[n - 38] */
   tramp[0] = 0x2ca10000 | BUNDLED;            /* sltiu at, a1, 38 */
   tramp[1] = 0x10200004;                      /* beq at, zero, +4: ours */

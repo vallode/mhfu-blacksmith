@@ -129,10 +129,14 @@ static int is_from(u32 n, int where) {
   return is_related(n, where) && (where == FROM_PARTS || !is_related(n, FROM_PARTS));
 }
 
+static u8 doubled; /* the card pays the grade below its own, twice as many (items_of) */
+/* Whether a reward can give more of an item than its entry does: its limit is past that (pactPool). */
+static int has_more(const rf_entry *e) { return !e->extra || e->extra > e->amount; }
+
 /* Whether offer k can give entry `n` of `s`: an item tied to this quest or a piece that fits, no other offer's. */
 static int can_give(u32 k, const rf_span *s, u32 n, int where) {
   const rf_entry e_at = entry(s->first + n), *e = &e_at;
-  if (e->type == ITEM ? !item_fits(s->first + n) : !piece_fits(n) || !is_from(n, where)) return 0;
+  if (e->type == ITEM ? !item_fits(s->first + n) || (doubled && !has_more(e)) : !piece_fits(n) || !is_from(n, where)) return 0;
   return !offered(k, s->first + n);
 }
 
@@ -164,19 +168,26 @@ static int items_fit(u32 k, u32 grade) {
   const rf_span *s = span(band, grade);
   for (u32 j = 0; j < s->count; j++) {
     const u32 v = s->first + j;
-    if (item_fits(v) && !offered(k, v)) return 1;
+    const rf_entry e = entry(v);
+    if (item_fits(v) && (!doubled || has_more(&e)) && !offered(k, v)) return 1;
   }
   return 0;
 }
 
 /*
  * The items offer k pays for penalty `p`: its grade's, or where the quest has
- * none left, the grade below's, more of them (item_amount). 0 for none.
+ * none left, the grade below's, more of them (item_amount), so none already at
+ * its limit: a hard penalty never pays the one skull a middling one does. 0 for
+ * none. Sets `doubled`, for the draw from them (pay_as).
  */
 static const rf_span *items_of(u32 k, u32 p) {
   const u32 g = grade(p) - 1;
+  doubled = 0;
   if (items_fit(k, g)) return span(band, g);
-  return g && items_fit(k, g - 1) ? span(band, g - 1) : 0;
+  doubled = 1;
+  const rf_span *s = g && items_fit(k, g - 1) ? span(band, g - 1) : 0;
+  if (!s) doubled = 0;
+  return s;
 }
 
 /*
@@ -196,6 +207,7 @@ static rf_offer pay_as(u32 k, u32 p, u32 kind, u32 used) {
   if (kind == R_ITEM) {
     const rf_span *s = items_of(k, p);
     if (s) v = draw_entry(k, s, FROM_ANY);
+    doubled = 0;
   }
   if (kind == R_EQUIPMENT && piece_room(k)) v = choose_piece(k);
   if (v != NONE) {
@@ -216,6 +228,7 @@ static rf_offer pick(u32 k, u32 p, u32 *used) {
   if (draws_of(p) <= room && !(*used & (1u << R_DRAWS))) options[n++] = R_DRAWS;
   /* Things to get come up twice as often as bonuses. */
   if (items_of(k, p)) options[n++] = R_ITEM, options[n++] = R_ITEM;
+  doubled = 0;
   while (n) {
     const u32 kind = options[random(n)];
     const rf_offer o = pay_as(k, p, kind, *used);
@@ -542,7 +555,10 @@ static void new_quest(u8 *q, u8 *header) {
   if (training) kinds &= ~(needs_t)(NEEDS_POUCH | NEEDS_BAG | NEEDS_AMMO);
   rewards_main = main_table(q);
   /* An arena quest's roll draws its main table ARENA_DRAWS times, whatever the table says (21016's says 0). */
-  const u32 draws = !rewards_main ? MAX_DRAWS : *(u32 *)(header + QFILE_ARENA) ? ARENA_DRAWS : rewards_main[REWARDS_DRAWS];
+  const u32 owed = rf_elite_owed ? rf_elite_owed() : 0; /* elites that add theirs once they're downed */
+  const u32 draws = !rewards_main                    ? MAX_DRAWS
+                    : *(u32 *)(header + QFILE_ARENA) ? ARENA_DRAWS
+                                                     : rewards_main[REWARDS_DRAWS] + owed;
   /* None on a gathering quest, which pays for what was gathered. */
   room = !gathering && draws < MAX_DRAWS ? (u8)(MAX_DRAWS - draws) : 0;
   if (voted) {

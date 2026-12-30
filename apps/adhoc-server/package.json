@@ -9,14 +9,14 @@
     "start": "tsx src/server.ts",
     "build": "tsx scripts/build.ts",
     "lint": "eslint . --max-warnings 0",
-    "typecheck": "tsc --noEmit -p .",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p src/dashboard",
     "test": "tsx --test test/**/*.test.ts",
     "load": "tsx scripts/load.ts",
     "differential": "tsx scripts/differential.ts",
     "soak": "tsx scripts/soak.ts"
   },
   "devDependencies": {
-    "@types/node": "^22",
+    "@types/node": "^26",
     "esbuild": "0.28.2",
     "game-data": "workspace:*",
     "tsx": "^4.23.16",

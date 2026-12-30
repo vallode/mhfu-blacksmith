@@ -19,7 +19,7 @@ import { encodeFigures, PeerSession, type SessionState, type Transport } from ".
 
 /** The home server's number. */
 export const HOME = 0;
-/** The highest a server's number can be: it's part of the addresses it makes up (hub.ts, login). */
+/** The highest a server's number can be: it's part of the addresses it makes up (hub/sessions.ts, hostPart). */
 export const SERVER_MAX = 126;
 export const DEFAULT_PEER_PORT = 27315;
 
@@ -339,7 +339,7 @@ export class Peers {
       buffered: () => socket.writableLength,
       close: () => socket.destroy(),
     };
-    socket.on("data", (data) => session.received(transport, data));
+    socket.on("data", (data: Buffer) => session.received(transport, data));
     socket.on("close", () => session.detach(transport));
     session.attach(transport);
   }

@@ -76,6 +76,7 @@ import {
 } from "../src/link.js";
 import { SHARED_PORT } from "../src/ports.js";
 import { huntRecord } from "./hunt-record.js";
+import { coreOf } from "./core-of.js";
 
 class FakeLink implements Link {
   ip?: string;
@@ -1612,7 +1613,7 @@ test("names: that credit ends: after VOUCH_MS, and once the hunter is unlinked",
     hub.closed(village.po);
     hub.closed(village.ctl);
     if (end === "time") clock.at += 6 * 60 * 60 * 1000;
-    else (hub as unknown as { options: { linker: Linker } }).options.linker.unlink("1", h1);
+    else coreOf(hub).options.linker!.unlink("1", h1);
     const hall = from(hub, 1, "MHP2Q000", "1.1.1.1", "A");
     b.po.take();
     hub.data(hall.po, pdp(ALL_OF_THEM, LINK_PORT, hallCard("Vallode")));

@@ -69,6 +69,8 @@ const CAMP = 1;
 const DUNG = 0x09f00800;
 /** Where `rf_emergency_on` is linked: whether an emergency's second hunt is under way. */
 const EMERGENCY_ON = 0x09f00900;
+/** And `rf_emergency_second`: the species it's for. */
+const EMERGENCY_SECOND = 0x09f00980;
 const EXTERNS = {
   rf_dung_drives: DUNG,
   rf_game_task: GAME_TASK,
@@ -163,6 +165,8 @@ const OVER = 1;
 /** The Hunter's Pact's and the Guild perks' answers to an elite's zenny, stubbed. */
 const RAISED = 0x09f00a00;
 const CUT = 0x09f00b00;
+/** Fortune's doubled chances put back, stubbed. */
+const FORTUNE_AGAIN = 0x09f00c00;
 const POINTS = 400;
 const DRAWS = 5;
 const CHANCES = [40, 30, 20, 8, 2];
@@ -190,6 +194,7 @@ function quest(
     online = false,
     table = ELITE_QUESTS,
     told = false,
+    fortune = false,
     emergency = true,
   }: {
     eliteIdle?: number;
@@ -202,6 +207,8 @@ function quest(
     table?: Buffer;
     /** Stand in for the pact and the perks, which are told of the zenny (RAISED, CUT). */
     told?: boolean;
+    /** Stand in for Fortune's perks, which double the rare rewards' chances (FORTUNE_AGAIN). */
+    fortune?: boolean;
     /** Link `rf_emergency_on` (the default) or leave it weak, as without Emergency quests. */
     emergency?: boolean;
   } = {},
@@ -220,8 +227,9 @@ function quest(
       ...(aggression && aggressionExterns(aggression)),
       ...(rewardColors && REWARD_COLORS_EXTERNS),
       ...(told && { rf_pact_reward_moved: RAISED, rf_perks_zenny_cut: CUT }),
+      ...(fortune && { rf_perks_fortune_again: FORTUNE_AGAIN }),
       ...(online && { ...NET_EXTERNS_AT, rf_who_members: MEMBERS_GLOBAL }),
-      ...(emergency && { rf_emergency_on: EMERGENCY_ON }),
+      ...(emergency && { rf_emergency_on: EMERGENCY_ON, rf_emergency_second: EMERGENCY_SECOND }),
     },
     data: {
       rf_elite_quests: table,
@@ -239,6 +247,8 @@ function quest(
   const { cpu } = g;
   let emergencyOn = 0;
   cpu.native.set(EMERGENCY_ON, () => emergencyOn);
+  cpu.native.set(EMERGENCY_SECOND, () => (emergencyOn ? LARGE : 0));
+  if (fortune) cpu.native.set(FORTUNE_AGAIN, () => 0);
   cpu.native.set(DUNG, () => 0);
   const hooks = g.hooks!;
 
@@ -323,6 +333,14 @@ function quest(
     cpu.setU16(FILE + 0x64, id);
     cpu.setU8(FILE + 0x66, stars);
   };
+  /** The quest file's goals: the monsters to hunt, and how many of the goals it needs. */
+  const goals = (hunts: number[], needed = hunts.length) => {
+    cpu.setU8(FILE + 0x6a, needed);
+    for (const k of [0, 1]) {
+      cpu.setU32(FILE + 0x6c + k * 8, k < hunts.length ? 1 : 0);
+      cpu.setU32(FILE + 0x70 + k * 8, (1 << 16) | (hunts[k] ?? 0));
+    }
+  };
   const load = (left = 90000) => {
     clock(left);
     cpu.setU32(QUEST + 0x50, FILE);
@@ -333,6 +351,7 @@ function quest(
     cpu.setU32(QUEST + 0x14, ZENNY);
     cpu.setU32(QUEST + 0x18, PENALTY);
     header(HIGH_RANK);
+    goals([LARGE, CALM]);
     cpu.load(FILE + 0x200, [((DRAWS << 24) | 0x8000) >>> 0, 0x300, 0x00008001, 0x340, 0xffff]);
     CHANCES.forEach((c, k) => cpu.setU16(FILE + 0x300 + k * 6, c));
     cpu.setU16(FILE + 0x300 + CHANCES.length * 6, 0xffff);
@@ -412,7 +431,7 @@ function quest(
   };
   return {
     ...{ cpu, g, frame, monster, load, clock, task, resized, draws, chances, header },
-    ...{ card, village, rested, opCalls, callRoute, callMove, capture },
+    ...{ card, village, rested, opCalls, callRoute, callMove, capture, goals },
     /** Whether an emergency's second hunt is under way, as `rf_emergency_on` answers. */
     setEmergency: (on: boolean) => (emergencyOn = on ? 1 : 0),
   };
@@ -501,6 +520,115 @@ test("each elite's zenny is on what the quest pays, not only in its file, and a 
   q.monster(0);
   q.frame();
   assert.deepEqual(pays(q), [ZENNY * 1.5, PENALTY * 1.5]);
+});
+
+test("an elite that isn't the quest's target pays once it's slain or captured, and not if it's never met", () => {
+  for (const end of ["slain", "captured"] as const) {
+    const q = quest(100, { rewardColors: true });
+    const told: number[] = [];
+    q.cpu.native.set(
+      q.g.symbol("rf_reward_elite_draws"),
+      (cpu) => (told.push(cpu.reg[4]! >>> 0), 0),
+    );
+    const all = () => [pays(q), q.cpu.u32(FILE + 0x3c), q.draws(), q.chances(), told.at(-1)];
+    q.goals([SMALL]);
+    const m = q.monster(0);
+    for (let k = 0; k < 3; k++) q.frame();
+    assert.equal(q.cpu.u16(m + 0x41e), 720, "an elite all the same");
+    assert.deepEqual(all(), [[ZENNY, PENALTY], POINTS, DRAWS, CHANCES, 0]);
+    if (end === "slain") q.cpu.setU16(m + 0x2e4, 0);
+    else q.capture(m);
+    for (let k = 0; k < 3; k++) q.frame();
+    assert.deepEqual(all(), [
+      [ZENNY * 1.5, PENALTY * 1.5],
+      POINTS * 1.5,
+      DRAWS + 1,
+      [40, 30, 20, 12, 3],
+      1 << DRAWS,
+    ]);
+  }
+});
+
+test("an elite that isn't the target adds nothing once the hunt is over", () => {
+  const q = quest(100);
+  q.goals([SMALL]);
+  const m = q.monster(0);
+  q.frame();
+  q.cpu.setU8(QUEST, OVER);
+  q.cpu.setU16(m + 0x2e4, 0);
+  q.frame();
+  q.frame();
+  assert.deepEqual(pays(q), [ZENNY, PENALTY]);
+});
+
+test("the pact is told of the elites still to pay, until they do or the quest is left", () => {
+  const q = quest(100);
+  const owed = () => q.cpu.call(q.g.symbol("rf_elite_owed"), []);
+  q.goals([CALM]);
+  const slain = q.monster(0);
+  q.monster(1);
+  q.monster(2, CALM);
+  q.frame();
+  assert.equal(owed(), 2, "the target has paid");
+  q.cpu.setU16(slain + 0x2e4, 0);
+  q.frame();
+  assert.equal(owed(), 1);
+  q.village();
+  assert.equal(owed(), 0);
+});
+
+test("an elite slain after Fortune doubled the rare rewards raises the quest's own, for Fortune to double again", () => {
+  const q = quest(100, { fortune: true });
+  const unraised = () =>
+    CHANCES.map((_, k) => q.cpu.call(q.g.symbol("rf_elite_unraised"), [FILE + 0x300 + k * 6]));
+  q.goals([SMALL]);
+  const m = q.monster(0);
+  q.frame();
+  assert.deepEqual(unraised(), CHANCES);
+  // As perks-fortune.c has them: the least doubled, and back when it's asked.
+  const least = FILE + 0x300 + 4 * 6;
+  q.cpu.setU16(least, 4);
+  const seen: number[] = [];
+  q.cpu.native.set(FORTUNE_AGAIN, () => (seen.push(q.cpu.u16(least)), q.cpu.setU16(least, 2), 0));
+  q.cpu.setU16(m + 0x2e4, 0);
+  q.frame();
+  assert.deepEqual(seen, [4], "off before they rise, not after");
+  assert.deepEqual(q.chances(), [40, 30, 20, 12, 3]);
+  assert.deepEqual(unraised(), CHANCES, "by which Fortune tells the rare ones");
+  q.cpu.setU16(0x09f00d00, 77);
+  assert.equal(q.cpu.call(q.g.symbol("rf_elite_unraised"), [0x09f00d00]), 77, "another list's");
+});
+
+test("an elder dragon to drive off pays though it's never downed, as does an emergency's second monster", () => {
+  const elder = quest(100);
+  elder.goals([LARGE]);
+  elder.cpu.setU32(FILE + 0x6c, 0x18004);
+  elder.monster(0);
+  elder.frame();
+  assert.deepEqual(pays(elder), [ZENNY * 1.5, PENALTY * 1.5]);
+  const second = quest(100);
+  second.goals([SMALL]);
+  second.monster(1, SMALL);
+  second.monster(0);
+  second.frame();
+  assert.deepEqual(pays(second), [ZENNY, PENALTY], "the first hunt's isn't its target");
+  second.setEmergency(true);
+  second.monster(3, CALM);
+  second.frame();
+  assert.deepEqual(pays(second), [ZENNY, PENALTY], "another that comes late isn't either");
+  second.monster(2);
+  second.frame();
+  assert.deepEqual(pays(second), [ZENNY * 1.5, PENALTY * 1.5]);
+});
+
+test("an elite's rise is on the quest's own chances where Fortune had doubled them before it came", () => {
+  const q = quest(100, { fortune: true });
+  const least = FILE + 0x300 + 4 * 6;
+  q.cpu.setU16(least, 4);
+  q.cpu.native.set(FORTUNE_AGAIN, () => (q.cpu.setU16(least, 2), 0));
+  q.monster(0);
+  q.frame();
+  assert.deepEqual(q.chances(), [40, 30, 20, 12, 3]);
 });
 
 test("a quest without an elite pays its own zenny", () => {

@@ -17,7 +17,8 @@ import {
   type UndoRecord,
 } from "../src/disc/undo.js";
 import { fnv1a } from "../src/hash.js";
-import { openDisc, runWhetstone } from "../src/run.js";
+import { openDisc } from "../src/game/open.js";
+import { runWhetstone } from "../src/run.js";
 import { defaultWhetstoneSettings } from "../src/settings.js";
 import { WHETSTONE_VERSION } from "../src/version.js";
 import { assemble, buildFixtureDisc, memorySource } from "./fixtures.js";

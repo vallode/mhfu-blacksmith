@@ -283,41 +283,45 @@ function allowed(req: IncomingMessage) {
   return true;
 }
 
-const server = createServer(async (req, res) => {
-  try {
-    if (!allowed(req)) return send(res, 403, JSON.stringify({ error: "not this editor's page" }));
-    const url = new URL(req.url ?? "/", "http://localhost");
-    if (req.method === "GET" && url.pathname === "/api/data") {
-      return send(res, 200, JSON.stringify({ ...load(), items: items(), income: income() }));
+const server = createServer((req, res) => {
+  void (async () => {
+    try {
+      if (!allowed(req)) return send(res, 403, JSON.stringify({ error: "not this editor's page" }));
+      const url = new URL(req.url ?? "/", "http://localhost");
+      if (req.method === "GET" && url.pathname === "/api/data") {
+        return send(res, 200, JSON.stringify({ ...load(), items: items(), income: income() }));
+      }
+      if (req.method === "POST" && url.pathname === "/api/save") {
+        const { status, json } = save(JSON.parse(await readBody(req)));
+        return send(res, status, JSON.stringify(json));
+      }
+      if (req.method === "POST" && url.pathname === "/api/simulate") {
+        return send(res, 200, JSON.stringify(await simulate(JSON.parse(await readBody(req)))));
+      }
+      if (req.method === "POST" && url.pathname === "/api/check") {
+        return send(res, 200, JSON.stringify(await check()));
+      }
+      const icon = /^\/images\/(item-\d+\.png)$/.exec(url.pathname);
+      if (icon) {
+        const p = path.join(IMAGES, icon[1]!);
+        return existsSync(p)
+          ? send(res, 200, readFileSync(p), TYPES[".png"])
+          : send(res, 404, "{}");
+      }
+      const file =
+        url.pathname === "/"
+          ? "page.html"
+          : url.pathname === "/fog-lab"
+            ? "fog-lab.html"
+            : url.pathname.slice(1);
+      if (/^(page|fog-lab)\.(html|js|css)$/.test(file)) {
+        return send(res, 200, readFileSync(path.join(HERE, file)), TYPES[path.extname(file)]);
+      }
+      send(res, 404, JSON.stringify({ error: "not found" }));
+    } catch (e) {
+      send(res, 500, JSON.stringify({ error: e instanceof Error ? e.message : String(e) }));
     }
-    if (req.method === "POST" && url.pathname === "/api/save") {
-      const { status, json } = save(JSON.parse(await readBody(req)));
-      return send(res, status, JSON.stringify(json));
-    }
-    if (req.method === "POST" && url.pathname === "/api/simulate") {
-      return send(res, 200, JSON.stringify(await simulate(JSON.parse(await readBody(req)))));
-    }
-    if (req.method === "POST" && url.pathname === "/api/check") {
-      return send(res, 200, JSON.stringify(await check()));
-    }
-    const icon = /^\/images\/(item-\d+\.png)$/.exec(url.pathname);
-    if (icon) {
-      const p = path.join(IMAGES, icon[1]!);
-      return existsSync(p) ? send(res, 200, readFileSync(p), TYPES[".png"]) : send(res, 404, "{}");
-    }
-    const file =
-      url.pathname === "/"
-        ? "page.html"
-        : url.pathname === "/fog-lab"
-          ? "fog-lab.html"
-          : url.pathname.slice(1);
-    if (/^(page|fog-lab)\.(html|js|css)$/.test(file)) {
-      return send(res, 200, readFileSync(path.join(HERE, file)), TYPES[path.extname(file)]);
-    }
-    send(res, 404, JSON.stringify({ error: "not found" }));
-  } catch (e) {
-    send(res, 500, JSON.stringify({ error: e instanceof Error ? e.message : String(e) }));
-  }
+  })();
 });
 // Local only: the page writes into the repo.
 server.listen(PORT, "127.0.0.1", () => {

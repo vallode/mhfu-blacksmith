@@ -36,6 +36,7 @@ import { QuestLog } from "../src/quest-log.js";
 import { SOUL, SOUL_SIZE, SOUL_VERSION, Souls } from "../src/souls.js";
 import { StatsStore, Tracker } from "../src/stats.js";
 import { until } from "./until.js";
+import { coreOf } from "./core-of.js";
 
 // Packets, as PPSSPP sends them.
 
@@ -191,10 +192,22 @@ class World {
 
   /** What the hub keeps, by size. */
   held() {
-    const inside = this.hub as unknown as Record<string, { size: number }>;
-    const of = ["conns", "users", "groups", "pdps", "offsets", "listeners", "connects", "waiting"];
-    const all = [...of, "held", "perIp", "heldPerIp", "perMac", "welcomed"];
-    return Object.fromEntries(all.map((k) => [k, inside[k]!.size]));
+    const core = coreOf(this.hub);
+    return {
+      conns: core.registry.conns.size,
+      users: core.sessions.users.size,
+      groups: core.groups.groups.size,
+      pdps: core.seats.pdps.size,
+      offsets: core.offsets.offsets.size,
+      listeners: core.seats.listeners.size,
+      connects: core.ptp.connects.size,
+      waiting: core.relay.waiting.size,
+      held: core.relay.held.size,
+      perIp: core.registry.perIp.size,
+      heldPerIp: core.relay.heldPerIp.size,
+      perMac: core.registry.perMac.size,
+      welcomed: core.chat.welcomed.size,
+    };
   }
 }
 
@@ -725,7 +738,9 @@ test(
       server.use(name);
       const reply = await server.reload({ WELCOME: "" });
       assert.deepEqual([reply.code, reply.text.trim()], [0, "handed over"]);
-      assert.equal((await server.stats()).release, name);
+      const { release, inherited } = await server.stats();
+      assert.equal(release, name);
+      assert.ok((inherited as { logins: number }).logins >= 1, "it says it took over");
       pids.push(server.pid());
       await new Promise((resolve) => setTimeout(resolve, 100));
     }

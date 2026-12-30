@@ -11,7 +11,7 @@
  */
 
 import { dayOf, KEEP_DAYS, lastDays } from "./records.js";
-import { MAX_DAY } from "./unique.js";
+import { type DayOn, MAX_DAY } from "./unique.js";
 
 /** A player online, as Hub.online lists them. */
 export interface Online {
@@ -90,6 +90,13 @@ export function parseDay(text: string | undefined): Day | undefined {
   }
 }
 
+/** Who was on, for unique.ts; undefined for more than MAX_DAY. */
+function onIn({ players }: Day): DayOn | undefined {
+  const macs = Object.keys(players);
+  if (macs.length > MAX_DAY) return undefined;
+  return { macs, stayed: macs.filter((mac) => players[mac]!.logins === 0) };
+}
+
 export interface DaysOptions {
   /** Keeps a day's file. */
   save: (day: string, text: string) => void;
@@ -104,8 +111,8 @@ export class Days {
   private size = 0;
   private tickAt?: number;
   private savedAt: number;
-  /** The MACs of the kept days before today; undefined for a day with more than MAX_DAY, or that can't be read. */
-  private readonly past = new Map<string, string[] | undefined>();
+  /** Who was on on the kept days before today; undefined for a day with more than MAX_DAY, or that can't be read. */
+  private readonly past = new Map<string, DayOn | undefined>();
   private pastRead = false;
   private readonly now: () => number;
 
@@ -138,17 +145,15 @@ export class Days {
   }
 
   private keepPast(day: string, saved: Day | undefined): void {
-    const macs = saved && Object.keys(saved.players);
-    this.past.set(day, macs && macs.length <= MAX_DAY ? macs : undefined);
+    this.past.set(day, saved && onIn(saved));
   }
 
   /** Who was on on a kept day, for unique.ts; one with no file had nobody. */
-  playersOf(day: string): string[] | undefined {
+  dayOn(day: string): DayOn | undefined {
     this.turn();
-    if (day === this.day.day)
-      return this.size <= MAX_DAY ? Object.keys(this.day.players) : undefined;
+    if (day === this.day.day) return this.size <= MAX_DAY ? onIn(this.day) : undefined;
     if (!this.pastRead) return undefined;
-    return this.past.has(day) ? this.past.get(day) : [];
+    return this.past.has(day) ? this.past.get(day) : { macs: [] };
   }
 
   /** Today so far. */

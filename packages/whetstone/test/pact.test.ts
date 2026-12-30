@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { encodeDrops } from "../src/patches/pact-tables.js";
 import { test } from "node:test";
 import {
   HUD,
@@ -15,6 +16,7 @@ import {
   ITEM_BOX,
   HUNTER_POUCH,
   LIVE_POUCH,
+  CLEARED_FN,
   EXTERNS,
   FREE_SLOT_FN,
   LARGE,
@@ -476,6 +478,32 @@ test("a quest with none of the hard grade's items pays twice as many of the midd
     }
     assert.deepEqual([...seen].sort(), ["2 Machalite Ore x5", `3 Machalite Ore x${shown}`]);
   }
+});
+
+test("a hard pact short of its grade's items never pays one a middling pact already gives all it can of", () => {
+  const head = { id: 206, type: 0xff, amount: 2, name: "Bullfango Head", most: 2 };
+  const tusk = { id: 203, type: 0xff, amount: 5, name: "Bulldrome Tusk" };
+  const seenWith = (items: (typeof head | typeof tusk)[]) => {
+    const drops = encodeDrops(
+      [203, 206].map((itemId) => ({ band: "low" as const, emId: LARGE, itemId })),
+    );
+    const q = quest([[[], items, [], []], POOL[1]!, POOL[2]!], [LARGE], ANY_LEVEL, drops);
+    const seen = new Set<string>();
+    for (let n = 1; n < 300; n++) {
+      const list = next(q, n);
+      assert.equal(list.length, 3, "still three pacts");
+      for (const o of list.filter(reward(/^Bull/))) {
+        if (!jackpot(o)) seen.add(`${weightOf(o)} ${o.reward}`);
+      }
+    }
+    return [...seen].sort();
+  };
+  assert.deepEqual(seenWith([head, tusk]), [
+    "2 Bulldrome Tusk x5",
+    "2 Bullfango Head x2",
+    "3 Bulldrome Tusk x10",
+  ]);
+  assert.deepEqual(seenWith([head]), ["2 Bullfango Head x2"], "zenny or draws instead");
 });
 
 test("a time limit pact is a third (weight 2) or a fifth (weight 3), never both in a window", () => {
@@ -1608,6 +1636,24 @@ test("more quest rewards are offered only where all of them fit in 9 draws", () 
     // 7 draws: room for +1 and +2, not +3; 9: none.
     assert.deepEqual([...seen].sort(), base === 7 ? [1, 2] : []);
   }
+});
+
+test("more quest rewards leave room for an elite's that's still to come", () => {
+  // `quest` runs a frame at once: its own native that answers 1 stands in for elite.c's count.
+  const one = () => 1;
+  const q = quest(
+    ...([undefined, undefined, undefined, undefined, undefined, undefined, undefined] as const),
+    { ...EXTERNS, ...{ rf_elite_owed: CLEARED_FN } },
+    one,
+  );
+  const seen = new Set<number>();
+  for (let n = 1; n < 100; n++) {
+    q.setUpQuest(90000 + n);
+    q.cpu.setU8(TABLES + 3, 7);
+    q.settle();
+    for (const o of offers(q.frame()).filter(moreDraws)) seen.add(amount(o));
+  }
+  assert.deepEqual([...seen], [1], "7 draws and the elite's");
 });
 
 /** A main table's { chance, item, amount } entries, written to the file at +0x7A0 where the test tables point. */

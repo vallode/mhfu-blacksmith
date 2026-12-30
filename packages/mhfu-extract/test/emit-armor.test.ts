@@ -73,8 +73,21 @@ const EU_ARRAY_OFFSET: Record<ArmorSlot, number> = {
 const FIXTURE_SIZE = 0x180000;
 
 function committed(slot: ArmorSlot, name: string) {
-  const file = readData(path.dirname(DATA_DIR), "armor", `${SITE_FILE[slot]}.json`);
-  const entry = file.armor.find((a: { name: string }) => a.name === name);
+  const file = readData<{
+    armor: {
+      name: string;
+      defence: number;
+      slots: number;
+      rarity: number;
+      fire_res: number;
+      water_res: number;
+      thunder_res: number;
+      dragon_res: number;
+      ice_res: number;
+      skills: { name: string; amount: number }[] | null;
+    }[];
+  }>(path.dirname(DATA_DIR), "armor", `${SITE_FILE[slot]}.json`);
+  const entry = file.armor.find((a) => a.name === name);
   assert.ok(entry, `${name} should be in data/armor/${SITE_FILE[slot]}.json`);
   return entry;
 }

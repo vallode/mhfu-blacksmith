@@ -6,9 +6,14 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import vm from "node:vm";
+import { build } from "esbuild";
+import { BUNDLE } from "../scripts/build.js";
 import { DASHBOARD_HTML } from "../src/dashboard.js";
 import { parseLine } from "../src/history.js";
 import { LOOK, SPRITES, themeTokens, utilityImage } from "../src/look.js";
+import { group, groupLine } from "../src/dashboard/samples.js";
+import { timeTicks } from "../src/dashboard/time.js";
+import type { Sample } from "../src/monitor.js";
 import {
   eventSender,
   sendHistory,
@@ -22,6 +27,13 @@ test("the dashboard's script parses", () => {
   const script = /<script>([\s\S]*)<\/script>/.exec(DASHBOARD_HTML)?.[1];
   assert.ok(script);
   assert.doesNotThrow(() => new Function(script));
+});
+
+test("a release has the page's script written in, and what bundles it left out", async () => {
+  const { outputFiles } = await build({ ...BUNDLE, write: false });
+  const release = outputFiles[0]!.text;
+  assert.ok(release.includes('new EventSource("events")'));
+  assert.doesNotMatch(release, /buildSync|from "esbuild"|import\("/);
 });
 
 test("the look reads the site's tokens, not those of blocks inside its @theme, and its frames", () => {
@@ -446,10 +458,11 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
   assert.equal(row("Delay, 99%"), "|1.2 ms|Average, 10 min 1.2 ms||||");
   // A server that doesn't say, as without records.
   assert.equal(row("Unique players, 30 days"), "|\u2013|");
+  assert.equal(row("Returning players"), "|\u2013|");
   // The sample with no ping counts for nothing in the mean.
   assert.equal(row("Average ping"), "|120 ms|Average, 10 min 90 ms||||");
   // What's seldom needed waits for its button.
-  assert.doesNotMatch(figuresTable(), /Delay, worst|7 days|Datagrams/);
+  assert.doesNotMatch(figuresTable(), /Delay, worst|players, 7 days|Datagrams/);
   byId.get("more-figures")!.on.get("click")!({});
   assert.equal(byId.get("more-figures")!.textContent, "Fewer figures");
   assert.equal(row("Delay, worst"), "|3.0 ms|Highest, 10 min 3.0 ms||||");
@@ -480,10 +493,15 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
   listeners.get("sample")!({
     data: JSON.stringify({
       sample: { ...sample, at: now + 1000, hunters: 0, ping: undefined },
-      live: { users: 0, halls: [], groups: [], clients: {} },
+      live: {
+        ...{ users: 0, halls: [], groups: [], clients: {} },
+        unique: { all: [], servers: {}, returning: { came: 40, back: 13 } },
+      },
     }),
   });
   assert.equal(row("Average ping"), "|\u2013|Average, 10 min 90 ms||||");
+  // One server alone has what is only of all together.
+  assert.equal(row("Returning players"), "|33%|13 of 40||");
 
   // The hidden Log tab draws its lines when switched to.
   showTab("log");
@@ -613,7 +631,11 @@ test("linked servers: a column and a line each, all of them together, and what c
       { a: 0, b: 2, connected: true },
       { a: 1, b: 2, connected: true, rttMs: 210 },
     ],
-    unique: { all: [5, 40, 1097], servers: { 0: [4, 30, 900], 1: [2, 15, null] } },
+    unique: {
+      all: [5, 40, 1097],
+      servers: { 0: [4, 30, 900], 1: [2, 15, null] },
+      returning: { came: 40, back: 13 },
+    },
   });
   const send = (event: string, data: unknown) =>
     listeners.get(event)!({ data: JSON.stringify(data) });
@@ -654,6 +676,8 @@ test("linked servers: a column and a line each, all of them together, and what c
   // As the server counted them: not the servers' added up.
   assert.deepEqual(row("Unique players, today"), ["5", "4", "2", "–"]);
   assert.deepEqual(row("Unique players, 30 days"), ["1,097", "900", "–", "–"]);
+  assert.deepEqual(row("Returning players"), ["33%", "–", "–", "–"]);
+  assert.match(table(), /33%<span class="sub">13 of 40</);
   // (3 × 100 + 1 × 20) / 4, not 60.
   assert.deepEqual(row("Average ping"), ["80 ms", "100 ms", "20 ms", "–"]);
   // One that doesn't say its own yet leaves the other's.
@@ -708,6 +732,13 @@ test("linked servers: a column and a line each, all of them together, and what c
   assert.match(table(), /no link</);
   assert.match(byId.get("peak")!.textContent, /^Without SG: no link\./);
   assert.match((context.document as { title: string }).title, /^No link/);
+
+  // Nobody new that week: a dash alone.
+  const nobody = live({});
+  nobody.unique.returning = { came: 0, back: 0 };
+  send("sample", { sample: { ...eu, at: now + 2000, hunters: 4 }, live: nobody });
+  assert.deepEqual(row("Returning players"), ["–", "–", "–", "–"]);
+  assert.doesNotMatch(table(), /0 of 0/);
 });
 
 test("each server's local time, and each figure's last 24 hours as a line on the row's scale", () => {
@@ -1040,6 +1071,14 @@ test("log lines append incrementally, prune at the cap, and rebuild on filter or
   logBad.on.get("change")!({});
   assert.equal(logEl.children.length, 2000);
   assert.match(logEl.children[1999]!.innerHTML, /needle info/);
+
+  // A search answered after it's cleared doesn't bring its lines back.
+  logBad.checked = true;
+  logBad.on.get("change")!({});
+  logBad.checked = false;
+  logBad.on.get("change")!({});
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(logEl.children.length, 2000);
 });
 
 test("chart colors are cached once and refreshed only when the color scheme changes", () => {
@@ -1100,24 +1139,9 @@ test("chart colors are cached once and refreshed only when the color scheme chan
 });
 
 test("charts group by the local day across a clock change, and lines end on a whole unit", () => {
-  const script = /<script>([\s\S]*)<\/script>/.exec(DASHBOARD_HTML)![1]!;
-  const part = (from: string, to: string) => {
-    const a = script.indexOf(from);
-    const b = script.indexOf(to, a);
-    assert.ok(a >= 0 && b > a, from);
-    return script.slice(a, b);
-  };
   const zone = process.env.TZ;
   process.env.TZ = "Europe/Warsaw";
   try {
-    const { group, groupLine, timeTicks } = new Function(
-      "var MINUTE = 60000, HOUR = 3600000, DAY = 86400000;" +
-        part("function fold(", "function minuteOf(") +
-        part("function sumOf(", "// One server's figures") +
-        part("function shiftDays(", "function niceStep(") +
-        part("var TIME_STEPS", "var SKEL_WAVE") +
-        "return { group: group, groupLine: groupLine, timeTicks: timeTicks };",
-    )();
     const HOUR = 3_600_000;
     const DAY = 24 * HOUR;
     const midnight = (t: number) => {
@@ -1134,28 +1158,28 @@ test("charts group by the local day across a clock change, and lines end on a wh
         at: end - (719 - i) * HOUR,
         hunters: i === 719 ? 3 : 40,
         logins: 1,
-      }));
+      })) as Sample[];
       const days = group(list, DAY);
-      assert.ok(days.every((g: { at: number }) => midnight(g.at)));
-      const changed = days.find((g: { at: number }) => g.at === change.getTime());
+      assert.ok(days.every((g) => midnight(g.at)));
+      const changed = days.find((g) => g.at === change.getTime())!;
       assert.equal(changed.logins, hours);
       // Half an hour into the day, a line's last point is still the last 24 hours'.
-      assert.equal(days.at(-1).hunters, 3);
+      assert.equal(days.at(-1)!.hunters, 3);
       const line = groupLine(list, DAY);
-      assert.equal(line.at(-1).hunters, 40);
-      assert.equal(line.at(-1).logins, 24);
-      assert.equal(line.at(-1).at, days.at(-1).at);
+      assert.equal(line.at(-1)!.hunters, 40);
+      assert.equal(line.at(-1)!.logins, 24);
+      assert.equal(line.at(-1)!.at, days.at(-1)!.at);
 
-      const wide = timeTicks(days[1].at, days.at(-1).at, 5);
+      const wide = timeTicks(days[1]!.at, days.at(-1)!.at, 5);
       assert.equal(wide.step, 7 * DAY);
       assert.equal(wide.at.length, 5);
       assert.ok(wide.at.every(midnight));
-      assert.equal(timeTicks(days[1].at, days.at(-1).at, 3).step, 10 * DAY);
+      assert.equal(timeTicks(days[1]!.at, days.at(-1)!.at, 3).step, 10 * DAY);
       // A day's labels stay on 00:00 and 12:00 over the change.
       const noon = change.getTime() + 15 * HOUR;
       const short = timeTicks(noon - DAY, noon, 3);
       assert.deepEqual(
-        short.at.map((t: number) => new Date(t).getHours()),
+        short.at.map((t) => new Date(t).getHours()),
         [0, 12],
       );
     }
@@ -1179,10 +1203,20 @@ function get(port: number, path: string): Promise<{ status: number; type?: strin
   });
 }
 
+interface SseData {
+  release?: string;
+  recent?: unknown[];
+  minutes?: unknown[];
+  log?: unknown[];
+  sample?: { hunters: number; cpu: number };
+  live?: { groups: unknown[]; clients: Record<string, unknown> };
+  [key: string]: unknown;
+}
+
 /** Reads server-sent events from /events until the hello and `more` after it have come. */
-function events(port: number, more: number): Promise<{ event: string; data: any }[]> {
+function events(port: number, more: number): Promise<{ event: string; data: SseData }[]> {
   return new Promise((resolve, reject) => {
-    const got: { event: string; data: any }[] = [];
+    const got: { event: string; data: SseData }[] = [];
     let done = false;
     const req = http.get({ host: "127.0.0.1", port, path: "/events" }, (res) => {
       assert.equal(res.headers["content-type"], "text/event-stream");
@@ -1194,7 +1228,7 @@ function events(port: number, more: number): Promise<{ event: string; data: any 
           const block = buf.slice(0, end);
           buf = buf.slice(end + 2);
           const event = /^event: (.*)$/m.exec(block)![1]!;
-          const data = JSON.parse(/^data: (.*)$/m.exec(block)![1]!);
+          const data = JSON.parse(/^data: (.*)$/m.exec(block)![1]!) as SseData;
           got.push({ event, data });
           const hello = got.findIndex((e) => e.event === "hello");
           if (hello >= 0 && got.length > hello + more) {
@@ -1213,10 +1247,10 @@ function events(port: number, more: number): Promise<{ event: string; data: any 
 async function opening(port: number, more = 0) {
   const got = await events(port, more);
   const at = got.findIndex((e) => e.event === "hello");
-  const history: Record<string, any[]> = {};
+  const history: Record<string, unknown[]> = {};
   for (const { event, data } of got.slice(0, at)) {
     assert.equal(event, "history");
-    for (const [k, list] of Object.entries(data)) (history[k] ??= []).push(...(list as any[]));
+    for (const [k, list] of Object.entries(data)) (history[k] ??= []).push(...(list as unknown[]));
   }
   return { history, rest: got.slice(at) };
 }
@@ -1246,15 +1280,15 @@ test("the stats port serves the dashboard, its events and the stats", async () =
     const { history, rest } = await opening(server.statsPort, 1);
     const [hello, sample] = rest;
     assert.equal(hello!.event, "hello");
-    assert.equal(history.log!.at(-1).text, "one line at least");
+    assert.equal((history.log!.at(-1) as { text: string }).text, "one line at least");
     assert.equal(hello!.data.release, "abc1234");
     assert.ok(Array.isArray(hello!.data.recent));
     assert.ok(Array.isArray(hello!.data.minutes));
-    assert.deepEqual(hello!.data.live.groups, []);
+    assert.deepEqual(hello!.data.live!.groups, []);
     assert.equal(sample!.event, "sample");
-    assert.equal(sample!.data.sample.hunters, 0);
-    assert.equal(typeof sample!.data.sample.cpu, "number");
-    assert.deepEqual(sample!.data.live.clients, {});
+    assert.equal(sample!.data.sample!.hunters, 0);
+    assert.equal(typeof sample!.data.sample!.cpu, "number");
+    assert.deepEqual(sample!.data.live!.clients, {});
     assert.ok(Array.isArray(hello!.data.log));
 
     // The log: every line the server logs, found by words, a MAC with colons, or level.

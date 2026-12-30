@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { Hub, type Link } from "../src/hub.js";
 import { ghostPacket, identityPacket, statePacket } from "../src/ghost.js";
 import { HUB_MAC } from "../src/protocol.js";
+import { coreOf } from "./core-of.js";
 
 /** A small seeded PRNG (mulberry32): a failing run replays from its seed. */
 function rng(seed: number) {
@@ -53,7 +54,7 @@ function rig() {
     clearTimer: (h) => void timers.delete(h as number),
     interest: { nearest: 2, farEveryMs: 500, max: 3 },
   });
-  const inside = hub as unknown as Record<string, Map<unknown, unknown> | Set<unknown>>;
+  const core = coreOf(hub);
   return {
     hub,
     /** Runs every timer that is waiting, as time passing would. */
@@ -66,20 +67,18 @@ function rig() {
     },
     /** What the hub still holds: all of it should be gone when every link has closed. */
     held() {
-      return Object.fromEntries(
-        [
-          "conns",
-          "users",
-          "groups",
-          "pdps",
-          "listeners",
-          "connects",
-          "pending",
-          "perIp",
-          "perMac",
-          "waiting",
-        ].map((k) => [k, inside[k]!.size]),
-      );
+      return {
+        conns: core.registry.conns.size,
+        users: core.sessions.users.size,
+        groups: core.groups.groups.size,
+        pdps: core.seats.pdps.size,
+        listeners: core.seats.listeners.size,
+        connects: core.ptp.connects.size,
+        pending: core.outbox.pending.size,
+        perIp: core.registry.perIp.size,
+        perMac: core.registry.perMac.size,
+        waiting: core.relay.waiting.size,
+      };
     },
     timers,
   };
@@ -389,7 +388,7 @@ test("a relay socket cannot make the server hold unbounded input", () => {
     hub.data(link, init(type, mac(1), 30, mac(2), 31));
     const chunk = new Uint8Array(MB);
     for (let k = 0; k < 64 && !link.closedWith; k++) hub.data(link, chunk);
-    const conn = (hub as unknown as { conns: Map<Link, { inbuf: Uint8Array }> }).conns.get(link);
+    const conn = coreOf(hub).registry.conns.get(link);
     const held = conn?.inbuf.length ?? 0;
     assert.ok(
       link.closedWith !== undefined || held < 4 * MB,

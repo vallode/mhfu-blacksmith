@@ -48,7 +48,7 @@ const skills = {
   ],
 };
 /** The committed files every fixture starts from, named as before IDs. */
-const namedData = (helmets: object = committedHelmets) => ({
+const namedData = (helmets: Record<string, unknown> = committedHelmets) => ({
   "equipment-ids.json": equipmentIds,
   "items.json": items,
   "skills.json": skills,
@@ -525,9 +525,10 @@ test("a full build skips Veggie Elder trades that extract didn't find; named, th
       trades: [{ give: IRON_ORE, common: KELBI_HIDE, rare: IRON_ORE }],
     });
     assert.equal(written.rare_chance, 20);
-    assert.deepEqual(readData(data, "veggie-trades.json").elders[0].trades, [
-      { give: "Iron Ore", common: "Kelbi Hide", rare: "Iron Ore" },
-    ]);
+    assert.deepEqual(
+      readData<{ elders: { trades: unknown[] }[] }>(data, "veggie-trades.json").elders[0]!.trades,
+      [{ give: "Iron Ore", common: "Kelbi Hide", rare: "Iron Ore" }],
+    );
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -601,11 +602,13 @@ test("runBuildData restyles material fields it doesn't take, by item ID", async 
     ];
     writeNamedData(data, namedData(committed));
     const report = await runBuildData({ extracted, data, only: ["armor"] });
-    const written = readData(data, "armor/helmet.json");
-    assert.deepEqual(written.armor[1].alternative_create_mats, [
+    const written = readData<{
+      armor: { alternative_create_mats?: unknown[]; create_mats?: unknown[] }[];
+    }>(data, "armor/helmet.json");
+    assert.deepEqual(written.armor[1]!.alternative_create_mats, [
       { name: "Iron Ore", amount: 3, type: "ore", color: "gray" },
     ]);
-    assert.deepEqual(written.armor[2].create_mats, [
+    assert.deepEqual(written.armor[2]!.create_mats, [
       { name: "Kelbi Hide", amount: 1, type: "pelt", color: "blue" },
     ]);
     assert.deepEqual(

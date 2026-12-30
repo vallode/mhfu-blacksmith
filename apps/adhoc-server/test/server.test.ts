@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import http from "node:http";
 import net from "node:net";
-import { tmpdir } from "node:os";
+import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 import { deserialize, serialize } from "node:v8";
 import { sign } from "../src/api.js";
 import { EventQuests } from "../src/events.js";
-import { CTL_IDLE_MS, type HubOptions } from "../src/hub.js";
+import { CTL_IDLE_MS } from "../src/hub.js";
 import { STATE_VERSION } from "../src/handover.js";
+import { WIRE_VERSION } from "../src/peer-wire.js";
 import { ELIGIBLE, Pacts } from "../src/pacts.js";
 import type { TcpInfo } from "../src/ping.js";
 import { peerKey } from "../src/ping.js";
@@ -24,6 +26,7 @@ import {
 import { askedDays } from "../src/records-api.js";
 import type { Written } from "../src/state-file.js";
 import { until } from "./until.js";
+import { coreOf } from "./core-of.js";
 
 function connect(port: number): Promise<net.Socket> {
   return new Promise((resolve, reject) => {
@@ -109,9 +112,15 @@ test("two stock clients over TCP: joined, told of each other, a datagram relayed
     assert.equal(first.readUInt16LE(8), 20100);
     assert.deepEqual([...first.subarray(14)], [7, 8, 9]);
     const stats = await fetch(`http://127.0.0.1:${server.statsPort}/stats`).then(
-      (r) => r.json() as Promise<{ groups: unknown }>,
+      (r) => r.json() as Promise<Record<string, unknown>>,
     );
     assert.deepEqual(stats.groups, [{ name: "MHFU/POKKE", members: 2 }]);
+    // What deploy/release.sh judges a new release by.
+    assert.equal(stats.stateVersion, STATE_VERSION);
+    assert.ok((stats.stateReads as number[]).includes(STATE_VERSION));
+    assert.equal(stats.wireVersion, WIRE_VERSION);
+    assert.equal(stats.inherited, null);
+    assert.ok(Math.abs(Date.now() - process.uptime() * 1000 - Number(stats.startedAt)) < 5000);
     for (const s of [a.ctl, a.po, b.ctl, b.po]) s.destroy();
   } finally {
     await server.close();
@@ -159,7 +168,10 @@ test("the status page gives the average ping of three players, not of two", asyn
   });
   t.after(() => server.close());
   const status = async () =>
-    (await fetch(`http://127.0.0.1:${server.statusPort}/status`)).json() as Promise<any>;
+    (await fetch(`http://127.0.0.1:${server.statusPort}/status`)).json() as Promise<{
+      hunters: number;
+      pingMs?: number;
+    }>;
   const pinged = () => server.monitor!.history().recent.at(-1)?.pinged;
   for (const n of [1, 2, 3]) {
     sockets.push((await player(server, n)).ctl);
@@ -214,6 +226,52 @@ test("the leaderboards' API answers only signed, fresh requests, beside /status"
   });
   assert.ok(server.stats);
   await server.close();
+});
+
+test("API_LOCAL: the bot's API answers the machine itself, and nobody else hears it's there", async (t) => {
+  const secret = "board secret";
+  const outside = Object.values(networkInterfaces())
+    .flat()
+    .find((i) => i && i.family === "IPv4" && !i.internal)?.address;
+  if (!outside) return t.skip("no network");
+  const server = await startServer({
+    ...{ host: "0.0.0.0", ctlPort: 0, poPort: 0, statsHost: "127.0.0.1", statusPort: 0 },
+    ...{ flushMs: 0, linkSecret: secret, boardSampleMs: 0, apiLocal: true },
+  });
+  t.after(() => server.close());
+  const body = JSON.stringify({ discordId: "42", stat: "playtime", period: "all" });
+  const header = sign(secret, Math.floor(Date.now() / 1000), "POST", "/leaderboard", body);
+  const ask = async (host: string) => {
+    const url = `http://${host}:${server.statusPort}`;
+    const headers = { "x-link-signature": header };
+    const api = await fetch(`${url}/leaderboard`, { method: "POST", headers, body });
+    return [api.status, (await fetch(`${url}/status`)).status];
+  };
+  assert.deepEqual(await ask("127.0.0.1"), [200, 200]);
+  assert.deepEqual(await ask(outside), [404, 200]);
+});
+
+test("the stats port asks for Access's token from outside only", async (t) => {
+  const server = await startServer({
+    ...{ host: "127.0.0.1", ctlPort: 0, poPort: 0, statsHost: "127.0.0.1", statsPort: 0 },
+    ...{ flushMs: 0, access: { team: "t.cloudflareaccess.com", audience: "a" } },
+  });
+  t.after(() => server.close());
+  for (const path of ["/", "/stats", "/log", "/events"]) {
+    const ask = (host: string) =>
+      new Promise<number>((resolve, reject) => {
+        const req = http.get(
+          { host: "127.0.0.1", port: server.statsPort, path, headers: { host } },
+          (res) => {
+            resolve(res.statusCode!);
+            res.destroy();
+          },
+        );
+        req.on("error", reject);
+      });
+    assert.equal(await ask("localhost"), 200, path);
+    assert.equal(await ask("adhoc-dash.example.com"), 403, path);
+  }
 });
 
 test("/ping answers only signed requests, with the account's online hunters", async () => {
@@ -303,7 +361,7 @@ test("event quests given ready-made, with no folder, reach the hub", async () =>
     events,
   });
   try {
-    const options = (server.hub as unknown as { options: HubOptions }).options;
+    const options = coreOf(server.hub).options;
     assert.equal(options.events, events);
   } finally {
     await server.close();
@@ -438,14 +496,19 @@ test("the log, round trips and the day's players are on disk, on the stats port 
   const p2 = await player(server, 2);
   sockets.push(p1.ctl, p1.po, p2.ctl, p2.po);
   const { statsPort, statusPort } = server;
-  const json = async (path: string) => (await ask(statsPort, path)).json() as Promise<any>;
-  await until("the round trips", async () => (await json("/latency")).players.length === 2);
-  assert.equal((await json("/latency?days=1")).medianMs, 100);
+  const json = async <T>(path: string) => (await ask(statsPort, path)).json() as Promise<T>;
+  await until(
+    "the round trips",
+    async () => (await json<{ players: unknown[] }>("/latency")).players.length === 2,
+  );
+  assert.equal((await json<{ medianMs: number }>("/latency?days=1")).medianMs, 100);
   const ping = () => server.monitor!.history().recent.at(-1)?.ping;
   await until("the dashboard's average ping", () => ping() === 100);
-  const lines = await json("/latency?q=02:00:00:00:00:01");
-  assert.ok(lines.length >= 1 && lines.every((l: any) => l.mac === "020000000001"));
-  assert.equal(lines[0].ip ?? lines[0].address, undefined);
+  const lines = await json<{ mac: string; ip?: string; address?: string }[]>(
+    "/latency?q=02:00:00:00:00:01",
+  );
+  assert.ok(lines.length >= 1 && lines.every((l) => l.mac === "020000000001"));
+  assert.equal(lines[0]!.ip ?? lines[0]!.address, undefined);
 
   p2.ctl.resetAndDestroy();
   await until("the logout", () => server.book.list().some((l) => l.text.startsWith("logout")));
@@ -454,12 +517,12 @@ test("the log, round trips and the day's players are on disk, on the stats port 
     logout,
     /^\S+Z logout 020000000002 "P2" .*: connection reset \(ECONNRESET\); group POKKE/,
   );
-  const logins = await json("/log?days=1&q=login&format=json");
+  const logins = await json<{ text: string }[]>("/log?days=1&q=login&format=json");
   assert.deepEqual(
-    logins.map((l: any) => l.text.slice(0, 18)),
+    logins.map((l) => l.text.slice(0, 18)),
     ["login 020000000001", "login 020000000002"],
   );
-  const newest = await json("/log?days=1&q=login&format=json&limit=1");
+  const newest = await json<{ text: string }[]>("/log?days=1&q=login&format=json&limit=1");
   assert.deepEqual(newest, logins.slice(-1));
   assert.deepEqual(await json("/log?day=2020-01-01&format=json"), []);
   assert.equal(await (await ask(statsPort, "/log?days=1&level=error")).text(), "");
@@ -468,9 +531,9 @@ test("the log, round trips and the day's players are on disk, on the stats port 
   for (const path of ["/log?days=1", "/latency", "/days"])
     assert.equal((await ask(statusPort, path)).status, 404, `${path} on the public port`);
 
-  const [today] = await json("/days");
-  assert.equal(today.players, 2);
-  assert.equal(today.logins, 2);
+  const [today] = await json<{ day: string; players: number; logins: number }[]>("/days");
+  assert.equal(today!.players, 2);
+  assert.equal(today!.logins, 2);
   p1.ctl.destroy();
   p1.po.destroy();
   p2.po.destroy();
@@ -479,14 +542,17 @@ test("the log, round trips and the day's players are on disk, on the stats port 
   // A restart goes on from the day's file, and the log's.
   server = await recorded(dir);
   try {
-    const { day } = today;
-    const again = (await (await ask(server.statsPort, `/days?day=${day}`)).json()) as any;
+    const { day } = today!;
+    const again = (await (await ask(server.statsPort, `/days?day=${day}`)).json()) as {
+      logins: number;
+      who: Record<string, { name: string }>;
+    };
     assert.equal(again.logins, 2);
-    assert.equal(again.who["020000000001"].name, "P1");
+    assert.equal(again.who["020000000001"]!.name, "P1");
     // A day that can't be read is left out, and doesn't fail the rest.
     const before = new Date(Date.parse(day) - 86_400_000).toISOString().slice(0, 10);
     mkdirSync(join(dir, `players-${before}.json`));
-    const all = (await (await ask(server.statsPort, "/days")).json()) as any[];
+    const all = (await (await ask(server.statsPort, "/days")).json()) as { day: string }[];
     assert.deepEqual(
       all.map((d) => d.day),
       [day],
@@ -510,6 +576,9 @@ test("linked servers count a player of both, or of several days, once", async (t
     return dir;
   };
   saved("home", 3, "aa", "bb");
+  saved("home", 10, "bb");
+  saved("home", 22);
+  saved("edge", 22);
   const home = await recorded(saved("home", 20, "aa", "cc"), {
     ...{ sampleMs: 20, linked: { self: 0, secret: "s", below: [], port: 0 } },
   });
@@ -531,7 +600,11 @@ test("linked servers count a player of both, or of several days, once", async (t
       return JSON.parse(hello[1]!).live.unique;
     }
   };
-  const counted = { all: [0, 3, 4], servers: { 0: [0, 2, 3], 1: [0, 2, 2] } };
+  const counted = {
+    all: [0, 3, 4],
+    servers: { 0: [0, 2, 3], 1: [0, 2, 2] },
+    returning: { came: 1, back: 1 },
+  };
   for (const server of [home, edge]) {
     let last: unknown;
     const deadline = Date.now() + 15_000;
@@ -556,9 +629,9 @@ test("a server stopping, a player leaving and one that stopped reading are told 
   assert.match(logout(1)!, /: closed by the player;/);
   // C reads nothing while sent more than the kernel and the server hold for them.
   c.ctl.pause();
-  const hubLink = [...(server.hub as any).conns.values()].find(
-    (x: any) => x.kind === "ctl" && x.mac.endsWith("3"),
-  ).link;
+  const hubLink = [...coreOf(server.hub).registry.conns.values()].find(
+    (conn) => conn.kind === "ctl" && conn.mac?.endsWith("3"),
+  )!.link;
   while (!logout(3)) {
     hubLink.send(Buffer.alloc(1 << 18));
     await new Promise((r) => setImmediate(r));

@@ -37,6 +37,7 @@ import {
 import { Names } from "../src/names.js";
 import type { Linker } from "../src/link.js";
 import { Clock, type Sink, World } from "./linked.js";
+import { coreOf } from "./core-of.js";
 
 class FakeLink implements Link {
   ip?: string;
@@ -378,7 +379,7 @@ for (const how of ["at once", "by the timer"])
     };
     // Sending to b fails, and then dropping it does.
     b.po.send = fails;
-    (hub as unknown as { reoffset: () => void }).reoffset = fails;
+    coreOf(hub).offsets.reoffset = fails;
     all(2);
     await Promise.resolve();
     fire();
@@ -840,74 +841,6 @@ test("a shared MAC goes back to the newest login still open when a newer one end
   assert.equal(friend.ctl.closedWith, undefined);
 });
 
-test("a player an older release forgot over a shared MAC is logged in again by the handover", () => {
-  const before = new Hub({ flushMs: 0 });
-  const older = logIn(before, 1)[0]!;
-  player(before, 1, "MHP2Q015");
-  const { state, links } = before.handOver();
-  assert.equal(state.users.length, 1);
-  state.users = [];
-  const hub = new Hub({ flushMs: 0 });
-  hub.takeOver(state, links);
-  assert.equal(hub.stats().users, 1);
-  assert.equal(hub.stats().clients["020000000001"]!.group, "MHP2Q015"); // the newest
-  const socket = new FakeLink();
-  hub.open("po", socket);
-  hub.data(socket, init(INIT_PTP_LISTEN, mac(1), 4000));
-  assert.equal(hub.stats().clients["020000000001"]!.relays, 2);
-  assert.equal(older.closedWith, undefined);
-});
-
-test("relay sockets held or waiting for a forgotten player are let in by the handover", () => {
-  let now = 0;
-  const timers: { at: number; fn: () => void }[] = [];
-  const options = {
-    flushMs: 0,
-    now: () => now,
-    setTimer: (fn: () => void, ms: number) => {
-      const timer = { at: now + ms, fn };
-      timers.push(timer);
-      return timer;
-    },
-    clearTimer: (timer: unknown) => {
-      const at = timers.indexOf(timer as (typeof timers)[number]);
-      if (at >= 0) timers.splice(at, 1);
-    },
-  };
-  const run = (to: number) => {
-    now = to;
-    for (const timer of timers.filter((t) => t.at <= now)) {
-      options.clearTimer(timer);
-      timer.fn();
-    }
-  };
-  const before = new Hub(options);
-  // A state as the older release leaves it: the login open, its MAC forgotten, sockets waiting.
-  const held = from(before, "po", "10.0.0.1", init(INIT_PDP, mac(1), 20001));
-  run(5000);
-  const listen = from(before, "po", "10.0.0.1", init(INIT_PTP_LISTEN, mac(1), 4000));
-  const { state, links } = before.handOver();
-  const other = new Hub(options);
-  const ctl = from(other, "ctl", "10.0.0.1", login(mac(1), "A"));
-  const loggedIn = other.handOver();
-  state.conns.push(...loggedIn.state.conns);
-  links.push(...loggedIn.links);
-  const hub = new Hub(options);
-  hub.takeOver(state, links);
-  run(11_000);
-  assert.equal(listen.closedWith, undefined);
-  hub.data(ctl, connect("MHP2Q015"));
-  // The held one only listens, and is reached all the same.
-  const friend = player(hub, 2, "MHP2Q015", 20001);
-  hub.data(friend.po, pdp(mac(1), 20001, Uint8Array.of(7)));
-  assert.deepEqual(datagrams(held.take()), [[2, 20001, Uint8Array.of(7)]]);
-  for (; now < 300_000; now += 2000) {
-    hub.data(ctl, Uint8Array.of(OPCODE_PING));
-    hub.sweep();
-  }
-  assert.equal(held.closedWith, undefined); // no longer held
-});
-
 /** A login or relay socket from an address of its own, for players that share a MAC. */
 function from(hub: Hub, kind: "ctl" | "po", ip: string, first: Uint8Array): FakeLink {
   const link = new FakeLink();
@@ -1132,7 +1065,7 @@ test("counts: the village, each hall by number and the Training School, across d
 const HUB_CONNECT = (() => {
   const out = new Uint8Array(139);
   out[0] = OPCODE_CONNECT;
-  out.set(new TextEncoder().encode("Whetstone"), 1);
+  out.set(new TextEncoder().encode("Pokke"), 1);
   out.set([0x02, 0x57, 0x48, 0x53, 0x54, 0x00], 129);
   out.set([0x0a, 0xff, 0xff, 0xfe], 135);
   return out;
@@ -1236,7 +1169,7 @@ test("nobody can log in as the hub, and a PTP connect to it fails at once", () =
 
 test("logins are never given the hub's IP, nor a network or broadcast address", () => {
   const hub = new Hub({ flushMs: 0 });
-  (hub as unknown as { nextIp: number }).nextIp = 0xfffffe;
+  coreOf(hub).sessions.nextIp = 0xfffffe;
   const a = player(hub, 1, "HALL01");
   const b = player(hub, 2, "HALL01");
   const ip = a.ctl.take(); // A hears B join: B's IP
@@ -2139,7 +2072,7 @@ test("log: a PTP connection that broke is logged once, with a player gone too; o
   clock.now += 5000;
   connect();
   const last = accept();
-  for (const login of [...hub["users"].values()]) hub.closed(login.link);
+  for (const login of [...coreOf(hub).sessions.users.values()]) hub.closed(login.link);
   hub.closed(last, "connection timed out (ETIMEDOUT)");
   assert.match(
     ptp()[1]!,
@@ -2336,7 +2269,7 @@ test("a caught error is logged at level error", () => {
   assert.match(lines[0]![0], /^http \/x: error: Error: boom/);
 });
 
-// Players with no relay (Hub.checkRelay).
+// Players with no relay (Control.checkRelay).
 
 /** What Server said to a control connection since the last call. */
 function serverSaid(link: FakeLink): string[] {
@@ -2684,60 +2617,42 @@ test("an IPv6 /64 is one address to the limit on held sockets, across a handover
 
 // What the hub keeps so as not to look it up again: indexes, rosters, names.
 
-interface Inside {
-  conns: Map<Link, Kept>;
-  mirrors: Set<Kept>;
-  ownById: Map<number, Kept>;
-  byMac: Map<string, Set<Kept>>;
-  users: Map<string, Kept>;
-  groups: Map<string, { game: string; hall: number; members: Set<Kept> }>;
-  hallHunters: Map<string, number>;
-  options: { names?: Names };
-  roster(game: string): unknown;
-  makeRoster(game: string): unknown;
-  loginOf(conn: Kept): Kept | undefined;
-  mayUse(conn: Kept, name: string): boolean;
-  mayShow(conn: Kept, owner: Kept | undefined, name: string): boolean;
-  prove(conn: Kept, id: string | undefined): void;
-}
-interface Kept {
-  id: number;
-  kind: "ctl" | "po";
-  mac?: string;
-  mode: string;
-  server?: number;
-}
-const inside = (hub: Hub) => hub as unknown as Inside;
-
 /** Holds everything the hub keeps to what a walk over all its connections and groups says. */
 function checkKept(hub: Hub, names: string[] = []) {
-  const h = inside(hub);
-  const own = [...h.conns.values()];
-  assert.deepEqual(new Set(h.ownById.values()), new Set(own.filter((c) => c.id)), "ownById");
-  for (const [id, conn] of h.ownById) assert.equal(conn.id, id);
-  const all = [...own, ...h.mirrors].filter((c) => c.mac);
+  const h = coreOf(hub);
+  const own = [...h.registry.conns.values()];
+  assert.deepEqual(
+    new Set(h.registry.ownById.values()),
+    new Set(own.filter((c) => c.id)),
+    "ownById",
+  );
+  for (const [id, conn] of h.registry.ownById) assert.equal(conn.id, id);
+  const all = [...own, ...h.registry.mirrors].filter((c) => c.mac);
   let indexed = 0;
-  for (const [mac, conns] of h.byMac) {
+  for (const [mac, conns] of h.registry.byMac) {
     assert.ok(conns.size, "no empty set is kept");
     for (const conn of conns) assert.equal(conn.mac, mac);
     indexed += conns.size;
   }
   assert.equal(indexed, all.length, "byMac");
-  for (const conn of all) assert.ok(h.byMac.get(conn.mac!)?.has(conn));
+  for (const conn of all) assert.ok(h.registry.byMac.get(conn.mac!)?.has(conn));
 
   const halls = new Map<string, number>();
-  for (const { game, hall, members } of h.groups.values())
+  for (const { game, hall, members } of h.groups.groups.values())
     if (hall >= 0) halls.set(game, (halls.get(game) ?? 0) + members.size);
-  assert.deepEqual(h.hallHunters, halls);
+  assert.deepEqual(h.halls.hallHunters, halls);
   for (const game of ["WHST00001", "MHFU"])
-    assert.deepEqual(h.roster(game), h.makeRoster(game), `${game}'s roster`);
+    assert.deepEqual(h.halls.roster(game), h.halls.makeRoster(game), `${game}'s roster`);
 
   for (const name of names) {
     for (const conn of all) {
       if (conn.kind !== "po") continue;
-      const owner = h.loginOf(conn);
-      const allowed = owner ? h.mayUse(owner, name) : h.options.names!.allows(name, undefined);
-      for (let k = 0; k < 2; k++) assert.equal(h.mayShow(conn, owner, name), allowed, name);
+      const owner = h.sessions.loginOf(conn);
+      const allowed = owner
+        ? h.identities.mayUse(owner, name)
+        : h.options.names!.allows(name, undefined);
+      for (let k = 0; k < 2; k++)
+        assert.equal(h.identities.mayShow(conn, owner, name), allowed, name);
     }
   }
   assert.deepEqual(hub.countsBoth(), { all: hub.counts(), own: hub.counts(true) });
@@ -2754,10 +2669,10 @@ test("what the hub keeps by number and MAC follows a shared MAC, a displaced log
     checkKept(on);
     return link;
   };
-  const macs = (on: Hub) => [...inside(on).byMac].map(([mac, conns]) => [mac, conns.size]);
+  const macs = (on: Hub) => [...coreOf(on).registry.byMac].map(([mac, conns]) => [mac, conns.size]);
   open(hub, "ctl"); // never logs in: in neither
   open(hub, "po", init(INIT_PDP, mac(7), 20100)); // waits for a login: likewise
-  assert.deepEqual([macs(hub), inside(hub).ownById.size], [[], 0]);
+  assert.deepEqual([macs(hub), coreOf(hub).registry.ownById.size], [[], 0]);
 
   const first = open(hub, "ctl", login(mac(1), "A"));
   const relay = open(hub, "po", init(INIT_PDP, mac(1), 20100));
@@ -2774,7 +2689,7 @@ test("what the hub keeps by number and MAC follows a shared MAC, a displaced log
   assert.deepEqual(macs(hub).at(-1), ["020000000007", 2]);
 
   const { state, links } = hub.handOver();
-  assert.deepEqual([macs(hub), inside(hub).ownById.size], [[], 0]);
+  assert.deepEqual([macs(hub), coreOf(hub).registry.ownById.size], [[], 0]);
   const next = new Hub(options);
   next.takeOver(structuredClone(state), links);
   checkKept(next);
@@ -2786,21 +2701,21 @@ test("what the hub keeps by number and MAC follows a shared MAC, a displaced log
     next.closed(link);
     checkKept(next);
   }
-  assert.deepEqual([macs(next), inside(next).ownById.size], [[], 0]);
+  assert.deepEqual([macs(next), coreOf(next).registry.ownById.size], [[], 0]);
 });
 
 test("the roster is made once, and again for each thing it says that changes", () => {
   let now = 0;
   const hub = new Hub({ flushMs: 0, now: () => now });
-  const h = inside(hub);
+  const h = coreOf(hub);
   const a = player(hub, 1, "MHP2Q000", 20000, "WHST00002");
   const other = player(hub, 2, "MHP2Q000", 20000); // MHFU's: another game
-  let made = h.roster("WHST00001");
-  const same = (why: string) => assert.equal(h.roster("WHST00001"), made, why);
+  let made = h.halls.roster("WHST00001");
+  const same = (why: string) => assert.equal(h.halls.roster("WHST00001"), made, why);
   const changed = (why: string) => {
-    const next = h.roster("WHST00001");
+    const next = h.halls.roster("WHST00001");
     assert.notEqual(next, made, why);
-    assert.deepEqual(next, h.makeRoster("WHST00001"), why);
+    assert.deepEqual(next, h.halls.makeRoster("WHST00001"), why);
     made = next;
   };
   const say = (type: number, size: number, at: number, bytes: Uint8Array) => {
@@ -2838,12 +2753,12 @@ test("the roster is made once, and again for each thing it says that changes", (
   changed("... who leaves");
   hub.data(b.ctl, connect("MHP2Q003"));
   changed("... for a hall");
-  assert.equal(h.hallHunters.get("WHST00001"), 2);
+  assert.equal(h.halls.hallHunters.get("WHST00001"), 2);
   hub.closed(b.ctl);
   changed("... and is gone");
-  assert.equal(h.hallHunters.get("WHST00001"), 1);
+  assert.equal(h.halls.hallHunters.get("WHST00001"), 1);
   hub.closed(a.ctl);
-  assert.equal(h.hallHunters.size, 0);
+  assert.equal(h.halls.hallHunters.size, 0);
 });
 
 /** A hub with "Vallode" protected, the accounts of its linked hunters, and how often names were looked up. */
@@ -2884,29 +2799,29 @@ test("a name sent again and again is looked up once, until who its player is cha
     const text = Buffer.from(got.slice(36, 56)).toString("utf16le").replace(/\0+$/, "");
     return [text, asked.names + asked.accounts > 0];
   };
-  const login = () => inside(hub).users.get("020000000001")!;
+  const login = () => coreOf(hub).sessions.users.get("020000000001")!;
   assert.deepEqual(shown("Alice"), ["Alice", true]);
   assert.deepEqual(shown("Alice"), ["Alice", false]);
   assert.deepEqual(shown("Vallode"), ["Hunter", true], "another name");
   assert.deepEqual(shown("Vallode"), ["Hunter", false]);
-  inside(hub).prove(login(), "owner");
+  coreOf(hub).identities.prove(login(), "owner");
   assert.deepEqual(shown("Vallode"), ["Vallode", true], "proven");
   assert.deepEqual(shown("Vallode"), ["Vallode", false]);
   accounts.delete("owner");
   hub.forgetHunter("owner");
   assert.deepEqual(shown("Vallode"), ["Hunter", true], "unlinked");
-  inside(hub).prove(login(), "someone");
+  coreOf(hub).identities.prove(login(), "someone");
   assert.deepEqual(shown("Vallode"), ["Hunter", true], "another's proof");
   assert.deepEqual(shown("Vallode"), ["Hunter", false]);
   // A free name is anyone's, whoever its player is: no need to look again.
   shown("Alice");
-  inside(hub).prove(login(), "someone");
+  coreOf(hub).identities.prove(login(), "someone");
   assert.deepEqual(shown("Alice"), ["Alice", false]);
 });
 
 test("a name allowed for an earlier login's proof isn't kept past it, nor in the roster", () => {
   const { hub, pass } = namedHub();
-  const h = inside(hub);
+  const h = coreOf(hub);
   const enter = () => {
     const [ctl, po] = [new FakeLink(), new FakeLink()];
     ctl.ip = po.ip = "1.1.1.1";
@@ -2918,26 +2833,28 @@ test("a name allowed for an earlier login's proof isn't kept past it, nor in the
     return ctl;
   };
   const first = enter();
-  h.prove(h.users.get("020000000001")!, "owner");
+  h.identities.prove(h.sessions.users.get("020000000001")!, "owner");
   hub.closed(first);
   enter();
-  const socket = [...h.conns.values()].find((c) => c.mode === "pdp" && h.loginOf(c))!;
-  const mine = () => h.mayShow(socket, h.loginOf(socket), "Vallode");
+  const socket = [...h.registry.conns.values()].find(
+    (c) => c.mode === "pdp" && h.sessions.loginOf(c),
+  )!;
+  const mine = () => h.identities.mayShow(socket, h.sessions.loginOf(socket), "Vallode");
   checkKept(hub, ["Vallode"]);
   assert.equal(mine(), true);
-  const roster = h.roster("WHST00001");
+  const roster = h.halls.roster("WHST00001");
   pass(6 * 60 * 60 * 1000 - 1);
   assert.equal(mine(), true);
-  assert.equal(h.roster("WHST00001"), roster);
+  assert.equal(h.halls.roster("WHST00001"), roster);
   pass(1);
   assert.equal(mine(), false);
-  assert.notDeepEqual(h.roster("WHST00001"), roster);
+  assert.notDeepEqual(h.halls.roster("WHST00001"), roster);
   checkKept(hub, ["Vallode"]);
 });
 
 test("a name kept for a MAC's login isn't the next login's, though nobody proved anything between", () => {
   const { hub } = namedHub();
-  const h = inside(hub);
+  const h = coreOf(hub);
   const at = (ip: string, kind: "ctl" | "po", first: Uint8Array) => {
     const link = new FakeLink();
     link.ip = ip;
@@ -2945,11 +2862,11 @@ test("a name kept for a MAC's login isn't the next login's, though nobody proved
     hub.data(link, first);
   };
   at("1.1.1.1", "ctl", login(mac(1), "A"));
-  h.prove(h.users.get("020000000001")!, "owner");
+  h.identities.prove(h.sessions.users.get("020000000001")!, "owner");
   // From neither login's address, so it's the MAC's newest login's.
   at("3.3.3.3", "po", init(INIT_PDP, mac(1), 20100));
-  const socket = [...h.conns.values()].find((c) => c.kind === "po")!;
-  const allowed = () => h.mayShow(socket, h.loginOf(socket), "Vallode");
+  const socket = [...h.registry.conns.values()].find((c) => c.kind === "po")!;
+  const allowed = () => h.identities.mayShow(socket, h.sessions.loginOf(socket), "Vallode");
   assert.equal(allowed(), true);
   at("2.2.2.2", "ctl", login(mac(1), "B"));
   assert.equal(allowed(), false);
@@ -3036,9 +2953,9 @@ test("what linked hubs keep is what a walk says, whatever their players do", () 
         if (open.length) world.closed(open.splice(pick(open.length), 1)[0]!.link);
       },
       () => {
-        const home = inside(world.hubs[0]!);
-        const login = [...home.users.values()][pick(5)];
-        if (login) home.prove(login, ["owner", "someone", undefined][pick(3)]);
+        const home = coreOf(world.hubs[0]!);
+        const login = [...home.sessions.users.values()][pick(5)];
+        if (login) home.identities.prove(login, ["owner", "someone", undefined][pick(3)]);
         world.settle();
       },
       () => {
@@ -3067,8 +2984,9 @@ test("what linked hubs keep is what a walk says, whatever their players do", () 
     for (const { link } of open) world.closed(link);
     for (const hub of world.hubs) {
       checkKept(hub);
-      const { byMac, ownById, hallHunters } = inside(hub);
-      assert.deepEqual([byMac.size, ownById.size, hallHunters.size], [0, 0, 0]);
+      const { registry, halls } = coreOf(hub);
+      const sizes = [registry.byMac.size, registry.ownById.size, halls.hallHunters.size];
+      assert.deepEqual(sizes, [0, 0, 0]);
     }
     assert.deepEqual(world.errors, []);
   }

@@ -308,6 +308,19 @@ function ghosts({ direct = false, auto = false } = {}) {
       cpu.setU16(HUNTER + 0x324, motion);
       cpu.setU32(ext("rf_ghost_queue"), QUEUE);
     },
+    /** The hunter stands in this place of the village, or with none is between two. */
+    place: (stage: number | null) => {
+      cpu.setU32(ext("rf_ghost_units"), UNITS);
+      cpu.setU32(UNITS + 0xc, stage === null ? 0 : HUNTER);
+      cpu.setU16(HUNTER + 0x29a, stage ?? 0);
+      cpu.setU32(ext("rf_ghost_queue"), QUEUE);
+    },
+    /** How often PPSSPP's settings were looked at (ppsspp-setup.c), which reads files. */
+    looks: () => {
+      const seen = { count: 0 };
+      cpu.native.set(symbol("rf_setup_village"), () => (seen.count++, 0));
+      return seen;
+    },
     /** The hunter class's motion lookup, finding one with nothing in it: how often each was asked for. */
     motions: () => {
       const asked: number[] = [];
@@ -1108,4 +1121,40 @@ test("with no scan to say the server's there, no socket is opened before the hun
   g.frames(1);
   assert.equal(g.net(), NET_ON);
   assert.equal(g.sockets.opened.length, opened + 1);
+});
+
+test("PPSSPP's settings are looked at on the hunter's first frame in a place, still black, and not again there", () => {
+  const g = ghosts();
+  const looks = g.looks();
+  const HOUSE = 0x42;
+  for (const [k, stage] of [POKKE, HOUSE, POKKE].entries()) {
+    g.place(null);
+    g.frames(10);
+    assert.equal(looks.count, k, "not between places");
+    g.place(stage);
+    g.frames(1);
+    assert.equal(looks.count, k + 1, "at once: later, it's a hitch on screen");
+    g.frames(100);
+    assert.equal(looks.count, k + 1, "once a place");
+  }
+});
+
+test("walking out of an online hall, PPSSPP's settings are looked at in the village, not in the hall", () => {
+  const g = ghosts();
+  const looks = g.looks();
+  g.place(POKKE);
+  g.frames(30);
+  g.hall(true);
+  g.frames(10);
+  g.place(0x55);
+  g.frames(30);
+  assert.equal(looks.count, 1);
+  g.hall(false); // the game goes offline with the hunter still in the hall
+  g.frames(5);
+  assert.equal(looks.count, 1, "the hall is still on screen");
+  g.place(null);
+  g.frames(10);
+  g.place(POKKE);
+  g.frames(1);
+  assert.equal(looks.count, 2);
 });

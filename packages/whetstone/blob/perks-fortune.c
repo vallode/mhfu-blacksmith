@@ -131,6 +131,9 @@ static int fortune_account(u32 item) {
   return *a != 0;
 }
 
+/* An entry's chance by the list's own, which an elite may have raised (elite.c): an elite has the same entries rare. */
+static u32 fortune_own_chance(const u16 *entry) { return rf_elite_unraised ? rf_elite_unraised(entry) : *entry; }
+
 /*
  * The list's rarest entries, their chances doubled in place: the least
  * chance and any within 1.25x of it, if that least is 20 or less. An Account
@@ -140,21 +143,35 @@ static void fortune_bias(u16 *table, u32 stride, fortune_bias_t *b) {
   u32 least = FORTUNE_LIST_END;
   b->n = 0;
   for (u32 e = 0; e < FORTUNE_MAX_LIST && table[e * stride] != FORTUNE_LIST_END; e++) {
-    const u32 chance = table[e * stride];
+    const u32 chance = fortune_own_chance(&table[e * stride]);
     if (chance && chance < least && !fortune_account(table[e * stride + 1])) least = chance;
   }
   if (least == FORTUNE_LIST_END || least > FORTUNE_RARE_MAX) return;
   for (u32 e = 0; e < FORTUNE_MAX_LIST && table[e * stride] != FORTUNE_LIST_END; e++) {
-    const u32 chance = table[e * stride];
+    const u32 chance = fortune_own_chance(&table[e * stride]);
     if (!chance || chance * 4 > least * 5 || fortune_account(table[e * stride + 1])) continue;
     b->at[b->n] = (u16)e;
-    b->was[b->n] = (u16)chance;
+    b->was[b->n] = table[e * stride];
     b->n++;
-    table[e * stride] = (u16)(chance * FORTUNE_RARE_GAIN);
+    table[e * stride] = (u16)(table[e * stride] * FORTUNE_RARE_GAIN);
   }
 }
 static void fortune_unbias(u16 *table, u32 stride, const fortune_bias_t *b) {
   for (u32 k = 0; k < b->n; k++) table[b->at[k] * stride] = b->was[k];
+}
+
+/* The carve or capture/break list being rolled with its rare entries doubled; no bias, none. */
+static struct {
+  const u16 *list;
+  u32 stride;
+  const fortune_bias_t *bias;
+} fortune_rolling;
+/* `entry`'s chance before `b` doubled it, or 0 where it didn't. */
+static u32 fortune_was(const u16 *entry, const u16 *list, u32 stride, const fortune_bias_t *b) {
+  for (u32 k = 0; k < b->n; k++) {
+    if (list + b->at[k] * stride == entry && *entry == (u16)(b->was[k] * FORTUNE_RARE_GAIN)) return b->was[k];
+  }
+  return 0;
 }
 
 /* A carve pointer number's list, or 0. */
@@ -260,6 +277,15 @@ static void fortune_quest_restore(void) {
   fortune_quest_lists = 0;
   fortune_quest_on = 0;
 }
+u32 rf_perks_fortune_undoubled(const u16 *entry) {
+  u32 was = fortune_rolling.bias
+                ? fortune_was(entry, fortune_rolling.list, fortune_rolling.stride, fortune_rolling.bias)
+                : 0;
+  for (u32 k = 0; k < fortune_quest_lists && !was; k++) {
+    was = fortune_was(entry, fortune_quest_list[k], FORTUNE_QUEST_STRIDE, &fortune_quest_bias[k]);
+  }
+  return was ? was : *entry;
+}
 /* The quest has its own chances back, for an emergency's second hunt: they're doubled again on the next frame. */
 void rf_perks_fortune_again(void);
 void rf_perks_fortune_again(void) { fortune_quest_restore(); }
@@ -351,7 +377,9 @@ static int fortune_call(struct rf_menu *m) {
           fortune_bias_t b;
           fortune_bias(list, 2, &b);
           if (b.n) {
+            fortune_rolling.list = list, fortune_rolling.stride = 2, fortune_rolling.bias = &b;
             m->result = (s32)((u32(*)(u8 *, u8 *))m->game)(quest, hunter);
+            fortune_rolling.bias = 0;
             fortune_unbias(list, 2, &b);
             m->handled = 1;
           }
@@ -369,7 +397,9 @@ static int fortune_call(struct rf_menu *m) {
       fortune_bias_t b;
       fortune_bias(list, stride, &b);
       if (b.n) {
+        fortune_rolling.list = list, fortune_rolling.stride = stride, fortune_rolling.bias = &b;
         m->result = (s32)((u32(*)(u16 *, u16 *))m->game)(list, quantity);
+        fortune_rolling.bias = 0;
         fortune_unbias(list, stride, &b);
         m->handled = 1;
       }

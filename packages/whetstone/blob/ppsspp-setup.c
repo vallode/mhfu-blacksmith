@@ -209,7 +209,7 @@ static u32 lacking(void) {
   nicknamed = main_networks = main_relays = 0;
   main_there = fd >= 0;
   if (fd < 0) return 1;
-  /* Found once: it's over a thousand lines, read as the player walks about. */
+  /* Found once: it's over a thousand lines, and the game stands still meanwhile. */
   const char *keys[RELAY_ANY + 1];
   for (u32 k = 0; k <= RELAY_ANY; k++) keys[k] = text_of(RIGHT + k);
   while (read_line(fd)) {
