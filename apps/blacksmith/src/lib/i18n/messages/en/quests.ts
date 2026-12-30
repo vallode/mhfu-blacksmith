@@ -221,8 +221,16 @@ export const quests = {
       extra: "Extra reward",
       conditional: "Conditional reward",
     },
-    /** A conditional table's raw condition value; what it means isn't known. */
-    condition: (n: number) => `condition ${n}`,
+    /** Beside a main reward's heading: the first item drawn is always the same one. */
+    always: (item: string) => `always includes ${item}`,
+    /** The same, on that item's page, with the chance each later draw gives another. */
+    alwaysOne: (percent: string) => `always given once, then ${percent}% a draw`,
+    /** A conditional reward for slaying the quest's monster, `n` times or more; captures and repels don't count. */
+    slain: (n: number) => (n === 1 ? "if slain" : `${n} or more slain`),
+    /** A conditional reward for a fast clear. */
+    time: (minutes: number) => `cleared in under ${minutes} minutes`,
+    /** A conditional reward for Treasure Hunting points: "10,000 points or more". */
+    points: (n: string) => `${n} points or more`,
     /** An item ID the item list doesn't have. */
     unknownItem: (id: number) => `Item #${id}`,
     /** A supply row the disc lists more than once. */

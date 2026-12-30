@@ -10,7 +10,7 @@ has in the Item Box and pouch. Under it are the tabs with something in them:
 
 - Monsters: each drop by rank, with its chance and what it takes to get it.
 - Quests: the rewards that give it, by board, with the quest's stars, the
-  reward table and the chance.
+  reward table and the chance (100% for the one a main table always gives).
 - Gather: the maps by rank, each with its points (their kind, areas, how
   many, how many gathers) and the chance; then the Pokke Farm.
 - Shops: who sells it, for how much and from when.

@@ -23,7 +23,14 @@ import { RARITY_COLORS } from "./embed-format";
 export { CARD };
 
 /** Bump when a card's look changes, so caches and link previews pick it up. */
-export const DETAIL_CARD_VERSION = 2;
+export const DETAIL_CARD_VERSION = 3;
+
+/**
+ * The most drops and rewards an item card shows, each without the other. Eight
+ * rewards of two lines each (a long title with its condition) fill the frame.
+ */
+export const ITEM_CARD_DROPS = 7;
+export const ITEM_CARD_REWARDS = 8;
 
 export type DetailCardKind = "weapons" | "items" | "drops";
 export const DETAIL_CARD_KINDS: readonly DetailCardKind[] = ["weapons", "items", "drops"];
@@ -136,8 +143,11 @@ export interface CardItemReward {
   quest: string;
   /** "Guild HR ★8" */
   where: string;
+  /** Percent per draw, or 100 for the one a main table always gives */
   chance: number;
   amount?: number;
+  /** What it takes besides clearing the quest: "2 or more slain" */
+  condition?: string;
 }
 
 export interface ItemCard {
@@ -451,7 +461,7 @@ function starred(s: string, style: Record<string, unknown>, sprites: Record<stri
 function rewardRow(r: CardItemReward, sprites: Record<string, string>): CardNode {
   return row(
     { alignItems: "center", gap: 16, fontSize: SMALL_TEXT + 2 },
-    text({ flexGrow: 1, flexBasis: 0 }, r.quest),
+    text({ flexGrow: 1, flexBasis: 0 }, r.condition ? `${r.quest} (${r.condition})` : r.quest),
     starred(r.where, { color: COLOR.parchment }, sprites),
     text(
       { width: PCT_WIDTH, justifyContent: "flex-end" },
@@ -471,8 +481,8 @@ export function itemCardTree(
   images: CardImages,
 ): CardNode {
   // Without rewards the drops take their room, and the other way round.
-  const drops = card.drops.slice(0, card.rewards.length ? 4 : 7);
-  const rewards = card.rewards.slice(0, card.drops.length ? 3 : 9);
+  const drops = card.drops.slice(0, card.rewards.length ? 4 : ITEM_CARD_DROPS);
+  const rewards = card.rewards.slice(0, card.drops.length ? 3 : ITEM_CARD_REWARDS);
   const best = Math.max(0, ...drops.flatMap((d) => d.ways.map((w) => w.chance)));
   const left = col(
     { alignItems: "center", gap: 10 },

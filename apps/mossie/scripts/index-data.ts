@@ -24,6 +24,7 @@ import {
   questHref,
   questHubSlug,
   questType,
+  rewardChance,
   type QuestAppearance,
 } from "blacksmith/src/lib/quests.js";
 import { getHuntStars } from "blacksmith/src/lib/quests-data.js";
@@ -257,8 +258,13 @@ function quests(monsters: readonly MonsterEntry[]): QuestEntry[] {
         ...(m?.aliases.length && { aliases: m.aliases }),
       });
     }
-    const main = (q.reward_tables.find((t) => t.kind === "main")?.items ?? [])
-      .map((r) => ({ item: r.item, chance: r.chance, ...(r.amount > 1 && { amount: r.amount }) }))
+    const table = q.reward_tables.find((t) => t.kind === "main");
+    const main = (table?.items ?? [])
+      .map((r) => ({
+        item: r.item,
+        chance: rewardChance(table!, r),
+        ...(r.amount > 1 && { amount: r.amount }),
+      }))
       .sort((a, b) => b.chance - a.chance);
     const before = q.requires == null ? undefined : byId.get(q.requires);
     const beforeHub = before && questHubSlug(before.hub, before.rank);

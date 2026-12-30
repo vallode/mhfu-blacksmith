@@ -296,7 +296,7 @@ export default function QuestDetailClient({ hub, id }: Props) {
     tabs.push({
       id: "rewards",
       label: d.tabs.rewards,
-      content: <QuestRewards tables={quest.rewardTables} />,
+      content: <QuestRewards quest={quest} />,
     });
   }
   if (quest.supplies.length > 0) {

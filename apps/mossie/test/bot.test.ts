@@ -205,7 +205,7 @@ describe("/quest", () => {
       "[Tigrex](https://mhfu.vallode.com/monsters/flying-wyvern/tigrex/) · 4,000 HP\n" +
         "[Rajang](https://mhfu.vallode.com/monsters/pelagus/rajang/) · 3,600 HP",
     );
-    assert.match(field("Main rewards") ?? "", /^Hvy Rajang Fang 16%\n/);
+    assert.match(field("Main rewards") ?? "", /^Commendation S ×2 100%\nHvy Rajang Fang 16%\n/);
     assert.match(
       field("Main rewards") ?? "",
       /\[…and \d+ more\]\(https:\/\/mhfu\.vallode\.com\/quests\/g-rank\/3219\/\)$/,

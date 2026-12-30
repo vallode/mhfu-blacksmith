@@ -10,11 +10,18 @@ import {
   itemLink,
   type LinkedDrop,
 } from "@/components/MonsterDrops";
-import { useGameText, useT } from "@/context/LanguageContext";
+import { useGameText, useLocale, useT } from "@/context/LanguageContext";
 import { useItems, type ItemLookup } from "@/lib/client-data";
 import type { GameText } from "@/lib/i18n/game-text";
 import type { Messages } from "@/lib/i18n/messages";
-import { rewardTableHeading, type Quest, type QuestRewardTable } from "@/lib/quests";
+import {
+  rewardAlways,
+  rewardCondition,
+  rewardConditionText,
+  rewardDraws,
+  type Quest,
+  type QuestRewardTable,
+} from "@/lib/quests";
 import { cn } from "@/lib/cn";
 import { itemHref } from "@/lib/item-sources";
 
@@ -29,11 +36,26 @@ function itemName(
   return item ? game.name("item", item.name) : t.rewards.unknownItem(itemId);
 }
 
-/** A quest's reward tables in disc order, each titled by its kind and draw count. */
-export function QuestRewards({ tables }: { tables: QuestRewardTable[] }) {
+/** The item a table always gives, with its amount where that's not plainly one: "Bullfango Pelt ×2". */
+function alwaysText(
+  table: QuestRewardTable,
+  items: ItemLookup | null,
+  t: Messages["quests"],
+  game: GameText,
+): string | undefined {
+  const always = rewardAlways(table);
+  if (!always) return undefined;
+  const repeats = table.items.some((r) => r !== always && r.itemId === always.itemId);
+  const name = itemName(always.itemId, items, t, game);
+  return t.rewards.always(always.amount > 1 || repeats ? `${name} ×${always.amount}` : name);
+}
+
+/** A quest's reward tables in disc order, each titled by its kind, draw count and condition. */
+export function QuestRewards({ quest }: { quest: Pick<Quest, "id" | "hub" | "rewardTables"> }) {
   const { items } = useItems();
   const t = useT().quests;
   const game = useGameText();
+  const { formatNumber } = useLocale();
 
   const rewardDrops = (table: QuestRewardTable): LinkedDrop[] =>
     table.items.map((r) => {
@@ -54,19 +76,22 @@ export function QuestRewards({ tables }: { tables: QuestRewardTable[] }) {
 
   return (
     <DropGrid>
-      {tables.map((table, i) => (
-        <DropList
-          key={i}
-          title={t.rewards.kinds[table.kind]}
-          count={rewardTableHeading(table).count}
-          note={
-            table.kind === "conditional" && table.condition !== null
-              ? t.rewards.condition(table.condition)
-              : undefined
-          }
-          items={rewardDrops(table)}
-        />
-      ))}
+      {quest.rewardTables.map((table, i) => {
+        const condition = rewardCondition(quest.id, table);
+        return (
+          <DropList
+            key={i}
+            title={t.rewards.kinds[table.kind]}
+            count={rewardDraws(quest, table)}
+            note={
+              condition
+                ? rewardConditionText(condition, t.rewards, formatNumber)
+                : alwaysText(table, items, t, game)
+            }
+            items={rewardDrops(table)}
+          />
+        );
+      })}
     </DropGrid>
   );
 }

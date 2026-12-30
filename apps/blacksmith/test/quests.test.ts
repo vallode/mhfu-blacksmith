@@ -1,6 +1,7 @@
 /** The quests bundle (scripts/lib/quest-bundle.ts) round-tripped through its decoder (lib/quests.ts). */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { readData } from "game-data";
 import {
   encodeQuestBundle,
   monsterSizeRanges,
@@ -21,8 +22,11 @@ import {
   questType,
   questTypeLabel,
   questTypesIn,
-  rewardTableHeading,
+  rewardAlways,
+  rewardCondition,
+  rewardDraws,
 } from "../src/lib/quests";
+import { DATA_DIR } from "../src/lib/paths";
 
 const ITEM_IDS: Record<string, number> = { Map: 863, "Giaprey Hide": 342, "Rathian Scale+": 501 };
 
@@ -489,24 +493,77 @@ describe("questType", () => {
   });
 });
 
-describe("rewardTableHeading", () => {
-  test("names main and extra tables with their draws, and keeps conditions raw", () => {
-    assert.deepEqual(rewardTableHeading({ kind: "main", draws: 5, condition: null, items: [] }), {
-      title: "Main reward",
-      count: 5,
-    });
-    assert.deepEqual(rewardTableHeading({ kind: "main", draws: 0, condition: null, items: [] }), {
-      title: "Main reward",
-      count: undefined,
-    });
-    assert.deepEqual(rewardTableHeading({ kind: "extra", draws: 1, condition: null, items: [] }), {
-      title: "Extra reward",
-      count: 1,
-    });
-    assert.deepEqual(
-      rewardTableHeading({ kind: "conditional", draws: null, condition: 281, items: [] }),
-      { title: "Conditional reward", note: "condition 281" },
-    );
+describe("reward tables", () => {
+  const table = (kind: "main" | "extra" | "conditional", draws: number | null, condition = 0) => ({
+    kind,
+    draws,
+    condition: condition || null,
+    items: [],
+  });
+
+  test("rewardDraws gives the fewest and most items of each table", () => {
+    const guild = { hub: "g-rank" as const };
+    assert.equal(rewardDraws(guild, table("main", 5)), "5–10");
+    assert.equal(rewardDraws(guild, table("extra", 1)), "1");
+    assert.equal(rewardDraws(guild, table("conditional", null, 1)), "4–6");
+    assert.equal(rewardDraws(guild, table("conditional", null, 249)), "1");
+    // Four on both boards with fixed equipment, whatever the table says (21016's says 0).
+    assert.equal(rewardDraws({ hub: "training-school" }, table("main", 0)), "4");
+    assert.equal(rewardDraws({ hub: "challenge" }, table("main", 4)), "4");
+    assert.equal(rewardDraws({ hub: "training-school" }, table("conditional", null, 40)), "1");
+  });
+
+  test("rewardAlways is a main table's first item only", () => {
+    const items = [
+      { chance: 25, itemId: 1, amount: 1 },
+      { chance: 75, itemId: 2, amount: 1 },
+    ];
+    assert.equal(rewardAlways({ kind: "main", items }), items[0]);
+    assert.equal(rewardAlways({ kind: "main", items: [] }), undefined);
+    assert.equal(rewardAlways({ kind: "extra", items }), undefined);
+    assert.equal(rewardAlways({ kind: "conditional", items }), undefined);
+  });
+
+  test("rewardCondition reads the raw value as the game does", () => {
+    const of = (questId: number, condition: number | null) =>
+      rewardCondition(questId, { condition });
+    assert.equal(of(10317, null), null);
+    assert.deepEqual(of(10317, 1), { kind: "slain", count: 1 });
+    assert.deepEqual(of(11012, 249), { kind: "slain", count: 2 });
+    assert.deepEqual(of(11012, 257), { kind: "slain", count: 10 });
+    assert.deepEqual(of(22001, 40), { kind: "time", minutes: 5 });
+    assert.deepEqual(of(61008, 52), { kind: "time", minutes: 25 });
+    assert.deepEqual(of(4001, 268), { kind: "points", points: 2000 });
+    assert.deepEqual(of(4007, 281), { kind: "points", points: 50000 });
+    // Point tiers are a Treasure Hunting quest's own.
+    assert.equal(of(10317, 268), null);
+    // Values the game doesn't check.
+    for (const value of [2, 0x23, 0x36, 0xf7, 0x11a]) assert.equal(of(4001, value), null);
+  });
+
+  test("every conditional table on the discs has a condition the site can name", () => {
+    const boards = [
+      "village",
+      "guild",
+      "training-school",
+      "treasure-hunting",
+      "event",
+      "challenge",
+    ];
+    let conditional = 0;
+    for (const board of boards) {
+      const { quests } = readData<{
+        quests: { id: number; reward_tables?: { kind: string; condition: number | null }[] }[];
+      }>(DATA_DIR, "quests", `${board}.json`);
+      for (const quest of quests) {
+        for (const t of quest.reward_tables ?? []) {
+          if (t.kind !== "conditional") continue;
+          conditional++;
+          assert.ok(rewardCondition(quest.id, t), `${quest.id}: condition ${t.condition}`);
+        }
+      }
+    }
+    assert.ok(conditional > 0);
   });
 });
 

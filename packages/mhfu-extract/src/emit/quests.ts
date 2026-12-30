@@ -126,8 +126,8 @@ export interface EmittedRewardItem {
  * What a reward table is, from `RewardTBL.Unkn1` (see `classifyRewardTable`):
  *  - "main": the main reward pool (`0x8000`). Always the first table.
  *  - "extra": a fixed extra reward (`0x8001`), one pick per table.
- *  - "conditional": any other value, which the game checks against a
- *    condition this extractor doesn't decode (kept raw in `condition`).
+ *  - "conditional": any other value, a condition the game's reward roll
+ *    checks (README "Reward tables"), kept raw in `condition`.
  */
 export type RewardTableKind = "main" | "extra" | "conditional";
 
@@ -339,18 +339,20 @@ const REWARD_EXTRA = 0x8001;
  * 551 EU quests (README "Reward tables" has the full breakdown):
  *  - `Unkn1 = 0x8000` heads every quest except the 7 Treasure Hunting ones,
  *    exactly once and always first: the main reward pool. Its `Unkn2` is
- *    `N << 8` with N = 4..7 (0 on one training quest), rising with the
- *    quest's stars, and `Unkn2` is 0 on every other table. N is read as the
- *    main pool's base number of draws (before Luck skills); that reading is
- *    inferred from the data, not confirmed in game.
+ *    `N << 8` with N = 4..7 (0 on one training quest, 8 on a download),
+ *    rising with the quest's stars, and `Unkn2` is 0 on every other table. N is read as the
+ *    main pool's sure draws; the game's reward roll reads it so, and
+ *    may add more.
  *  - `Unkn1 = 0x8001` tables follow the main table on multi-monster hunts
  *    (one per large monster, holding that monster's material) and on
  *    Fortress/Rajang quests (Commendations). Each sums to 100%, so each is
  *    one draw.
- *  - Every other value is a condition: 1 on elder dragon "Slay" quests,
- *    0x28-0x32 on Training School quests, 0xf9-0x101 on "Survive or deliver
- *    the Paw Pass Ticket" quests and 0x10c-0x119 on Treasure Hunting quests
- *    (14 tiers). Draws aren't known for these.
+ *  - Every other value is a condition: 1 on elder dragon "Slay" quests (the
+ *    monster slain), 0x28-0x32 on Training School quests (a clear time; the
+ *    downloadable challenge quests have 0x25-0x34), 0xf9-0x101 on "Survive
+ *    or deliver the Paw Pass Ticket" quests (how many slain) and 0x10c-0x119
+ *    on Treasure Hunting quests (14 tiers of points). Their draws are the
+ *    reward roll's, not the file's.
  */
 export function classifyRewardTable(
   table: Pick<RewardTable, "unkn1" | "unkn2">,

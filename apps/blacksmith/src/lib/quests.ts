@@ -634,27 +634,114 @@ export function questHref(q: Pick<Quest, "hub" | "id">): string {
   return `/quests/${q.hub}/${q.id}/`;
 }
 
+/** What a conditional reward table asks for, besides clearing the quest. */
+export type RewardCondition =
+  /** At least `count` of the quest's large monster slain. Captures and repels don't count. */
+  | { kind: "slain"; count: number }
+  /** Cleared in under `minutes`. */
+  | { kind: "time"; minutes: number }
+  /** At least `points` Treasure Hunting points, both hunters' together. */
+  | { kind: "points"; points: number };
+
+/** Conditions from this value up are clear times: the minutes for each (EU EBOOT 0x089A822C). */
+const TIME_CONDITION = 0x24;
+const TIME_MINUTES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 25, 30];
+/** Conditions from here up to the point tiers ask for the value less this many slain. */
+const SLAIN_CONDITION = 0xf7;
+/** Conditions from this value up are point tiers: each Treasure Hunting quest's points (EU EBOOT 0x089A7D1C). */
+const POINTS_CONDITION = 0x10c;
+const TREASURE_POINTS: Record<number, readonly number[]> = {
+  4001: [2e3, 5e3, 8e3, 10e3, 11e3, 12e3, 13e3, 14e3, 15e3, 18e3, 20e3, 22e3, 25e3, 30e3],
+  4002: [2e3, 5e3, 8e3, 10e3, 12e3, 14e3, 16e3, 18e3, 20e3, 22e3, 25e3, 27e3, 30e3, 35e3],
+  4003: [2e3, 5e3, 8e3, 10e3, 12e3, 14e3, 16e3, 18e3, 20e3, 22e3, 25e3, 27e3, 30e3, 35e3],
+  4004: [2e3, 5e3, 10e3, 13e3, 15e3, 17e3, 20e3, 23e3, 25e3, 27e3, 30e3, 32e3, 35e3, 40e3],
+  4005: [2e3, 5e3, 10e3, 13e3, 15e3, 17e3, 20e3, 23e3, 25e3, 27e3, 30e3, 32e3, 35e3, 40e3],
+  4006: [2e3, 5e3, 10e3, 13e3, 15e3, 20e3, 23e3, 25e3, 30e3, 33e3, 35e3, 37e3, 40e3, 45e3],
+  4007: [2e3, 5e3, 10e3, 15e3, 18e3, 22e3, 25e3, 30e3, 35e3, 37e3, 40e3, 42e3, 45e3, 50e3],
+};
+
 /**
- * Heading for a reward table, as the data supports it: main and extra tables
- * by name, with their draw count; conditional tables say their condition is
- * unknown (the raw value is kept for reference).
+ * What a reward table asks for in a quest, as the game's reward roll reads
+ * its raw condition (packages/mhfu-extract README, "Reward tables"). Null for
+ * main and extra tables, and for a value the game doesn't check, whose table
+ * it always gives (no quest has one).
  */
-export function rewardTableHeading(t: QuestRewardTable): {
-  title: string;
-  count?: number;
-  note?: string;
-} {
-  switch (t.kind) {
-    case "main":
-      return { title: "Main reward", count: t.draws || undefined };
-    case "extra":
-      return { title: "Extra reward", count: t.draws || undefined };
-    case "conditional":
-      return {
-        title: "Conditional reward",
-        note: t.condition === null ? undefined : `condition ${t.condition}`,
-      };
+export function rewardCondition(
+  questId: number,
+  { condition }: Pick<QuestRewardTable, "condition">,
+): RewardCondition | null {
+  if (condition === null) return null;
+  if (condition === 1) return { kind: "slain", count: 1 };
+  if (condition >= POINTS_CONDITION) {
+    const points = TREASURE_POINTS[questId]?.[condition - POINTS_CONDITION];
+    return points === undefined ? null : { kind: "points", points };
   }
+  if (condition > SLAIN_CONDITION) return { kind: "slain", count: condition - SLAIN_CONDITION };
+  const minutes = TIME_MINUTES[condition - TIME_CONDITION];
+  return minutes === undefined ? null : { kind: "time", minutes };
+}
+
+/** A language's words for conditions (its `quests.rewards` messages). */
+interface RewardConditionWords {
+  slain: (count: number) => string;
+  time: (minutes: number) => string;
+  points: (points: string) => string;
+}
+
+/** How a conditional reward is earned: "2 or more slain", "cleared in under 5 minutes", "10,000 points or more". */
+export function rewardConditionText(
+  condition: RewardCondition,
+  t: RewardConditionWords,
+  formatNumber: (n: number) => string,
+): string {
+  switch (condition.kind) {
+    case "slain":
+      return t.slain(condition.count);
+    case "time":
+      return t.time(condition.minutes);
+    case "points":
+      return t.points(formatNumber(condition.points));
+  }
+}
+
+/** The boards of quests with fixed equipment sets, whose main table gives four items whatever it says. */
+const FIXED_DRAWS_HUBS: ReadonlySet<QuestHubSlug> = new Set(["training-school", "challenge"]);
+
+/** The draws a reward table is sure to make in a quest. */
+export function rewardSureDraws(
+  { hub }: Pick<Quest, "hub">,
+  { kind, draws, condition }: Omit<QuestRewardTable, "items">,
+): number {
+  if (kind === "main") return FIXED_DRAWS_HUBS.has(hub) ? 4 : (draws ?? 0);
+  return condition === 1 ? 4 : 1;
+}
+
+/**
+ * How many items a reward table gives in a quest. A main table gives its
+ * draws, then more up to ten while a 22 in 32 chance (Luck skills change it)
+ * holds. The elder dragons' slain table (condition 1) gives four, then up to
+ * six the same way. Every other table gives one.
+ */
+export function rewardDraws(
+  quest: Pick<Quest, "hub">,
+  table: Omit<QuestRewardTable, "items">,
+): string {
+  const sure = rewardSureDraws(quest, table);
+  if (table.kind === "main") return FIXED_DRAWS_HUBS.has(quest.hub) ? `${sure}` : `${sure}–10`;
+  return table.condition === 1 ? `${sure}–6` : `${sure}`;
+}
+
+/** The item a reward table always gives: a main table's first draw is its first item. */
+export function rewardAlways<T>(t: { kind: string; items: readonly T[] }): T | undefined {
+  return t.kind === "main" ? t.items[0] : undefined;
+}
+
+/** A reward's chance of at least one from its table: 100 for the one it always gives, else a draw's. */
+export function rewardChance<T extends { chance: number }>(
+  table: { kind: string; items: readonly T[] },
+  reward: T,
+): number {
+  return reward === rewardAlways(table) ? 100 : reward.chance;
 }
 
 /** A crown a quest gives a monster the best chance of, and that chance. */
