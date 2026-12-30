@@ -694,6 +694,33 @@ test("FUComplete's bundled board counts 38 + 6, and quest 38 + k is the blob's q
   for (const n of [40, 43]) assert.equal(b.cpu.u32(questAddress(b, n)), 0);
 });
 
+test("FUComplete's board still works once a save is loaded again, which wipes the blob but not the stub", () => {
+  const first = eventsBlob(FUC_LAYOUT, STUB);
+  writeStub(first.cpu);
+  first.frames(1);
+  const changed = first.cpu.bytes(STUB, 0xc8);
+  // PPSSPP before 2.0 puts a word of its own where a block it compiled starts: those branched to.
+  const everyMix = Array.from({ length: 8 }, (_, mix) =>
+    [0x3c, 0x84, 0xbc].filter((_, k) => mix & (1 << k)),
+  );
+  for (const compiled of everyMix) {
+    // The same blob read in anew, its statics zero, under the stub it left.
+    const again = eventsBlob(FUC_LAYOUT, STUB);
+    again.cpu.write(STUB, changed);
+    for (const at of compiled) again.cpu.setU32(STUB + at, 0x68000123);
+    again.frames(1);
+    assert.deepEqual(again.cpu.bytes(STUB, 0xc8), changed, "the stub is as it was");
+    const flushes = again.flushes();
+    assert.ok(flushes > 0);
+    again.frames(5);
+    assert.equal(again.flushes(), flushes, "written once, not every frame");
+    const quest = questFile(60100, 2500);
+    fetchAll(again, new Map([[60100, { version: 1, data: quest }]]));
+    for (const n of [0, 37]) assert.equal(questAddress(again, n), BUNDLED_ARRAY + n * 0x22b0);
+    assert.deepEqual(again.cpu.bytes(questAddress(again, 38), 2500), quest);
+  }
+});
+
 test("on FUComplete's board a quest shows only whole, and changes only as the save is read again", () => {
   const b = eventsBlob(FUC_LAYOUT, STUB);
   writeStub(b.cpu);
@@ -756,6 +783,21 @@ test("FUComplete's stub is left alone unless it's the one this knows, and on oth
     const words = stubWords(b.cpu);
     b.frames(2);
     assert.deepEqual(stubWords(b.cpu), words, `word +0x${at.toString(16)} off`);
+  }
+  // Nor is one that's only partly as the blob leaves it (another jump would be an older Whetstone's).
+  for (const [at, word] of [
+    [0x3c, 0x3c0208cd],
+    [0x40, 0x34013ec0],
+    [0x84, 0x2a620026],
+    [0xbc, 0x2a220026],
+  ] as const) {
+    const b = eventsBlob(FUC_LAYOUT, STUB);
+    b.cpu.write(STUB, late.cpu.bytes(STUB, 0xc8));
+    b.cpu.setU32(STUB + at, word);
+    const words = stubWords(b.cpu);
+    b.frames(2);
+    assert.deepEqual(stubWords(b.cpu), words, `changed, but for word +0x${at.toString(16)}`);
+    assert.equal(b.flushes(), 0);
   }
   // On other discs the extern is 0: those addresses are the game's, untouched.
   const eu = eventsBlob();
