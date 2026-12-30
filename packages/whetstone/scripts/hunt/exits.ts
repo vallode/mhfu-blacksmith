@@ -11,7 +11,7 @@ export interface Exit extends Position {
   to: number;
 }
 
-export async function exits(player: Player): Promise<Exit[]> {
+export async function exits(player: Pick<Player, "psp">): Promise<Exit[]> {
   const { psp } = player;
   let at = STAGE;
   for (const offset of [0, 0, 0, 0x28]) {
