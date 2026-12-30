@@ -88,6 +88,7 @@ extern const u8 rf_box_count[]; /* count(0, item): how many the box holds */
 extern const u8 rf_add_to_box[] __attribute__((weak));
 /* The hunts kept, with Hunt Statistics (hunt-log.c); none without it. */
 extern const struct hunt_record *rf_hunts_recent(u32 back) __attribute__((weak));
+extern const struct hunt_extra *rf_hunts_extra(const struct hunt_record *r) __attribute__((weak));
 
 /* The Kitchen Board: its state (2 closes it), whether a row is open, its step, the row. */
 #define BOARD_STATE 0
@@ -838,11 +839,21 @@ static u32 lacking(const u16 *f) {
 }
 
 /*
- * The part, filling in rather than farming: a large monster of one of the last FIND_HUNTS hunts, at
- * that quest's rank, one that has a part the box holds fewer than FILL_TO of, and of its parts the
+ * The part, filling in rather than farming: a large monster beaten on one of the last FIND_HUNTS
+ * hunts, at that quest's rank, one that has a part the box holds fewer than FILL_TO of, and of its parts the
  * one the box holds fewest of (the rarer of two). Sent to the box; 0 if none was: every part held,
  * the box full or the hunts with no part (or no rank: those kept by older versions).
  */
+/*
+ * Whether the party got the better of a record's monster: slain or captured, or driven off on a
+ * cleared quest. One left unbeaten has a count of 0 too, and health left in its extra.
+ */
+static int beaten(const struct hunt_record *r, const struct hunt_extra *more, u32 k) {
+  if (r->monsters[k].count) return 1;
+  if (r->result != HUNT_CLEARED) return 0;
+  return !more || !more->foes[k] || (more->foes[k] & 31) == HUNT_LEFT_BEATEN;
+}
+
 static u32 find_part(void) {
   if (!rf_hunts_recent || !(u32)rf_add_to_box) return 0;
   u32 part = 0, n = 0;
@@ -852,7 +863,9 @@ static u32 find_part(void) {
     /* Lent gear's quests (the Arena's, the Training School's) and hunts kept with no rank have none. */
     const u32 rank = HUNT_RANK(r->flags);
     if (!rank || (r->flags & HUNT_LENT)) continue;
+    const struct hunt_extra *more = rf_hunts_extra ? rf_hunts_extra(r) : 0;
     for (u32 k = 0; k < HUNT_MONSTERS && r->monsters[k].em; k++) {
+      if (!beaten(r, more, k)) continue;
       const u32 lacked = lacking(finds_of(r->monsters[k].em, rank - 1));
       if (lacked && !rnd(++n)) part = lacked; /* each with the same chance, picked as they come */
     }

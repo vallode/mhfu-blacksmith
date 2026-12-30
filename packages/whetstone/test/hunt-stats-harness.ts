@@ -211,6 +211,8 @@ export function hunt({
     full: false,
     /** A file that's there can't be opened to write. */
     busy: false,
+    /** Which calls fail on a path's file, if any. */
+    broken: undefined as ((call: "open" | "read" | "write", path: string) => boolean) | undefined,
   };
   cpu.setU32(TASK_GLOBAL, TASK);
   let villageEntry = 0;
@@ -221,6 +223,7 @@ export function hunt({
   cpu.native.set(FILES.sceIoOpen, () => {
     const path = cpu.string(reg(4));
     const flags = reg(5);
+    if (stick.broken?.("open", path)) return NO_FILE;
     if (path.startsWith("ms0:/PSP/SAVEDATA/WHSTONE_EU/") && flags & 0x200) {
       if (files.has(path) && flags & 0x800) return EXISTS;
       if (!files.has(path) || flags & 0x400) files.set(path, Buffer.alloc(0));
@@ -243,6 +246,7 @@ export function hunt({
   });
   cpu.native.set(FILES.sceIoRead, () => {
     const file = opened();
+    if (stick.broken?.("read", file.path)) return NO_FILE;
     const data = files.get(file.path)!.subarray(file.at, file.at + reg(6));
     cpu.write(reg(5), data);
     file.at += data.length;
@@ -250,8 +254,8 @@ export function hunt({
   });
   cpu.native.set(FILES.rf_hunts_write, () => {
     stick.writes++;
-    if (stick.full) return NO_FILE;
     const file = opened();
+    if (stick.full || stick.broken?.("write", file.path)) return NO_FILE;
     const data = files.get(file.path)!;
     const bytes = cpu.bytes(reg(5), reg(6));
     files.set(
