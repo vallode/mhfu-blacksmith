@@ -71,7 +71,7 @@ function dyed(
   if (dye === "White") return [pale(L, middle), a * 0.18 + 0.002, b * 0.18 + 0.004];
   if (dye === "Black") return [deep(L, middle), a * 0.15, b * 0.15 - 0.006];
   const chroma = Math.hypot(a, b);
-  // The game's own color for this lightness, stronger where the piece's own is.
+  // The hue's color at this lightness, learned from the game's armor, stronger where the piece's own is.
   const at = clamp(L, 0, 0.999) * (RAMP_STEPS - 1);
   const [low, part] = [Math.floor(at), at % 1];
   const ramp = ramps[dye as Hue];
