@@ -377,8 +377,8 @@ Comrade's state, go there.
 also lists the quests Whetstone's server hands out, such as weekly
 challenges. They come in the Online Gathering Hall (the game's own online
 state; the village's ghosts' net doesn't fetch them), linked
-to Discord or not, and stay until the game is turned off; they're never
-written to the save. A quest is a whole quest file, so it can be anything a quest
+to Discord or not, and stay until a save is loaded again or the game is
+closed; they're never written to the save. A quest is a whole quest file, so it can be anything a quest
 can be: a disc quest remixed, new monsters and rewards, its own text.
 
 - **The download slots.** The save keeps six downloaded Event Quests from
@@ -402,7 +402,8 @@ noCopy)` (EU 0x088C022C, called once, from EU 0x088C3028; JP and FUC
   an empty one from the last, else the last ones) and `title` is called
   for it. Since the image is a scratch copy, the save never sees them, and
   the save's own downloads keep the slots left: with all six full, the last
-  ones are off the board while online. They needn't be in QuestCipher: the check is over by then.
+  ones are off the board while the server's are on it. They needn't be in
+  QuestCipher: the check is over by then.
 - **FUComplete's board.** FUComplete's loader points the lobby's
   `slot_get(ctx, n)` (EU 0x09A88370) at a stub of its own, which its
   PRELOAD.BIN puts at 0x08A35FF0 at boot, so it's on no disc. With its event
@@ -414,8 +415,12 @@ noCopy)` (EU 0x088C022C, called once, from EU 0x088C3028; JP and FUC
   board's list, and finding a quest by its ID) count to 44, and the bundled
   branch goes by a few words in the blob that hand quest 38 + k back as the
   blob's quest k, kept 0x22B0 apart as the stub expects. The server's quests
-  come after FUComplete's 38, which all stay. As the board reads the
-  blob's quests where they stand, they change only where it can't catch
+  come after FUComplete's 38, which all stay. The stub outlasts the blob's
+  own words, which a save loaded again from the title screen wipes: a stub
+  changed already is known by its nop, a jump and the raised counts, and
+  changed again. PPSSPP before 2.0 puts words of its own over all of those
+  but the nop once the board has been opened, so there they count as a match.
+  As the board reads the blob's quests where they stand, they change only where it can't catch
   one half way: a quest goes into an empty place whole, its first word
   last (a first word of 0 the lobby skips), and a new version, or a quest
   the server drops, changes the board only in `load`, as the save is read
