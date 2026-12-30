@@ -554,6 +554,84 @@ code {
   }
 }
 
+/* The sprites and tints of the icons written into the pages (html.ts), as classes: their
+   Content-Security-Policy allows no style attributes. app.ts sets --icon and --tint itself. */
+.sprite-binoculars {
+  --icon: url("images/binoculars.png");
+}
+.sprite-coin {
+  --icon: url("images/coin.png");
+}
+.sprite-cog {
+  --icon: url("images/cog.png");
+}
+.sprite-crown-gold {
+  --icon: url("images/crown-gold.png");
+}
+.sprite-cycle {
+  --icon: url("images/cycle.png");
+}
+.sprite-fluid {
+  --icon: url("images/fluid.png");
+}
+.sprite-great-sword {
+  --icon: url("images/great-sword.png");
+}
+.sprite-helmet {
+  --icon: url("images/helmet.png");
+}
+.sprite-herb {
+  --icon: url("images/herb.png");
+}
+.sprite-ko {
+  --icon: url("images/ko.png");
+}
+.sprite-max {
+  --icon: url("images/max.png");
+}
+.sprite-monsters-felyne {
+  --icon: url("images/monsters/felyne.png");
+}
+.sprite-monsters-flying-wyvern {
+  --icon: url("images/monsters/flying-wyvern.png");
+}
+.sprite-monsters-rathalos {
+  --icon: url("images/monsters/rathalos.png");
+}
+.sprite-note {
+  --icon: url("images/note.png");
+}
+.sprite-sac {
+  --icon: url("images/sac.png");
+}
+.sprite-star {
+  --icon: url("images/star.png");
+}
+.sprite-ticket {
+  --icon: url("images/ticket.png");
+}
+.tint-gem-cyan {
+  --tint: var(--color-gem-cyan);
+}
+.tint-gem-green {
+  --tint: var(--color-gem-green);
+}
+.tint-gem-orange {
+  --tint: var(--color-gem-orange);
+}
+.tint-gem-pink {
+  --tint: var(--color-gem-pink);
+}
+.tint-gem-red {
+  --tint: var(--color-gem-red);
+}
+.tint-gem-slate {
+  --tint: var(--color-gem-slate);
+}
+.tint-gem-yellow {
+  --tint: var(--color-gem-yellow);
+}
+
 /* ─── Controls ─────────────────────────────────────────────────────────────── */
 
 .button {
@@ -1842,7 +1920,7 @@ input[type="range"] {
 }
 
 /* The monster sprites are in colour already, so they're not tinted. */
-.feature .icon[style*="monsters/"]::before {
+.feature .icon[class*="sprite-monsters-"]::before {
   content: none;
 }
 

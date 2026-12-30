@@ -20,8 +20,13 @@ export function longDate(day: string): string {
   });
 }
 
-/** A game sprite from images/, in --tint if given (else the --tint the page's CSS sets). */
+/**
+ * A game sprite from images/, in a site colour token's tint ("gem-cyan") if given (else the
+ * --tint the page's CSS sets). Both are classes of style.css, which needs a `.sprite-` rule for
+ * each image and a `.tint-` rule for each colour: the pages' Content-Security-Policy allows no
+ * style attributes.
+ */
 export function sprite(icon: string, tint?: string): string {
-  const style = `--icon: url(images/${icon}.png)${tint ? `; --tint: ${tint}` : ""}`;
-  return `<span class="icon" style="${style}" aria-hidden="true"></span>`;
+  const classes = `icon sprite-${icon.replaceAll("/", "-")}${tint ? ` tint-${tint}` : ""}`;
+  return `<span class="${classes}" aria-hidden="true"></span>`;
 }

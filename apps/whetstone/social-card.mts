@@ -45,9 +45,7 @@ const CARDS: Record<string, string> = {
     <p>A Monster Hunter Freedom Unite overhaul</p>
   </div>
   <ul class="foot">
-    ${FEATURES.map(
-      ({ icon, tint, name }) => `<li>${sprite(icon, tint && `var(--color-${tint})`)}${name}</li>`,
-    ).join("")}
+    ${FEATURES.map(({ icon, tint, name }) => `<li>${sprite(icon, tint)}${name}</li>`).join("")}
   </ul>
 </div>`,
   "release-card.jpg": `
@@ -130,9 +128,10 @@ try {
     await page.evaluate(
       ({ card, style }: { card: string; style: string }) => {
         document.body.innerHTML = card;
-        const sheet = document.createElement("style");
-        sheet.textContent = style;
-        document.head.append(sheet);
+        // A constructed sheet, as the page's Content-Security-Policy refuses a <style>.
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(style);
+        document.adoptedStyleSheets = [sheet];
       },
       { card, style: STYLE },
     );
