@@ -35,6 +35,7 @@ const HIDE = 0x09200000; // the texture the quad is drawn with
 const OTHER_HIDE = 0x09210000;
 const EM = 6;
 const EXTERNS = {
+  rf_wounds_blue: 2,
   rf_wounds_list: 0x089cc000,
   rf_wounds_camera: 0x089cbbe4,
   rf_wounds_draw: 0x0884bb58,
@@ -108,8 +109,9 @@ function writeMesh(cpu: ReturnType<typeof bootBlob>["cpu"], at: number) {
   [0, 1, 2, 3].forEach((i) => cpu.setU8(at + 0xc0 + i, i));
 }
 
-function quest({ mesh = true, pad = 0 } = {}) {
-  const g = bootBlob({ objects: woundObjects(), externs: EXTERNS });
+function quest({ mesh = true, pad = 0, em = EM, blue = true } = {}) {
+  const externs = { ...EXTERNS, rf_wounds_blue: blue ? 2 : 1 };
+  const g = bootBlob({ objects: woundObjects(), externs });
   const { cpu } = g;
   cpu.native.set(EXTERNS.rf_wounds_draw, () => 0);
   // game_task.ovl is loaded: its name at its load address + 0x20.
@@ -120,7 +122,7 @@ function quest({ mesh = true, pad = 0 } = {}) {
   VIEW.forEach((v, k) => cpu.setU32(RENDERER + 0xb80 + k * 4, bits(v)));
   cpu.setU32(SCENE + 0x1bc + 5 * 4, BUCKETS);
   // The species' hitboxes: one a part, its capsule ±50 along x, radius 40; then the body's collision.
-  cpu.setU32(CHUNKS + EM * 0x1d0 + 0x50, HITBOXES);
+  cpu.setU32(CHUNKS + em * 0x1d0 + 0x50, HITBOXES);
   const boxes = [
     ...PARTS.map((p) => ({ ...p, flags: 0 })),
     { part: 0, joint: 3, at: 0, flags: 0x300 },
@@ -181,7 +183,7 @@ function quest({ mesh = true, pad = 0 } = {}) {
     cpu.setU16(m + 0x4c2, mode);
     cpu.setU8(m + CONTROLLED, 1);
     cpu.setU16(m + 0x2e4, 1000);
-    cpu.setU32(m + 0x1e8, EM);
+    cpu.setU32(m + 0x1e8, em);
     cpu.setU32(m + 0x190, JOINTS);
     cpu.setU32(m + 0x220, bits(1));
     cpu.setU32(m + 0x384, bits(DEFENSE));
@@ -261,7 +263,7 @@ function quest({ mesh = true, pad = 0 } = {}) {
   const woundAt = () => drawn()?.at ?? null;
   /** The species' hitzone table: the monster's is `table`; each hitbox's row its part's, cut as given. */
   const hitzones = (cutByPart: number[], table = 0) => {
-    cpu.setU32(CHUNKS + EM * 0x1d0 + 0x10c, ZONES);
+    cpu.setU32(CHUNKS + em * 0x1d0 + 0x10c, ZONES);
     cpu.setU32(ZONES, ROWS);
     cpu.setU8(MONSTER + 0x481, table & 0xff);
     cutByPart.forEach((cut, part) => cpu.setU8(ROWS + part * 10 + 1, cut));
@@ -301,6 +303,21 @@ function quest({ mesh = true, pad = 0 } = {}) {
     monster,
   };
 }
+
+/** Where the blood's drops are drawn: their vertices' words. */
+const blood = (q: ReturnType<typeof quest>) => {
+  const c = q.drawn()!.commands;
+  const words: number[] = [];
+  let base = 0;
+  c.forEach((w, k) => {
+    if (w >>> 24 === 0x10) base = (w & 0x0f0000) << 8;
+    if (w >>> 24 === 0x04 && (w & 0xffff) === 24) {
+      const at = (base | (c[k - 1]! & 0xffffff) | 0x40000000) >>> 0;
+      for (let j = 0; j < 24 * 4; j++) words.push(q.cpu.u32(at + j * 4));
+    }
+  });
+  return words;
+};
 
 test("a part's third flinch opens a wound there", () => {
   const q = quest();
@@ -459,20 +476,6 @@ test("a wound heals after a minute, fading, longer on a part slow to flinch", ()
 
 test("a wound doesn't heal or drip while the game is paused or photo mode has it stopped", () => {
   const PAUSE = SAVE + 0x6af1a;
-  /** Where the blood's drops are drawn: their vertices' words. */
-  const blood = (q: ReturnType<typeof quest>) => {
-    const c = q.drawn()!.commands;
-    const words: number[] = [];
-    let base = 0;
-    c.forEach((w, k) => {
-      if (w >>> 24 === 0x10) base = (w & 0x0f0000) << 8;
-      if (w >>> 24 === 0x04 && (w & 0xffff) === 24) {
-        const at = (base | (c[k - 1]! & 0xffffff) | 0x40000000) >>> 0;
-        for (let j = 0; j < 24 * 4; j++) words.push(q.cpu.u32(at + j * 4));
-      }
-    });
-    return words;
-  };
   for (const paused of [1, 2]) {
     const q = quest();
     q.flinch(1, 3);
@@ -490,6 +493,23 @@ test("a wound doesn't heal or drip while the game is paused or photo mode has it
     q.wait(10);
     assert.equal(q.woundAt(), null, "and it heals");
   }
+});
+
+test("a carapaceon's wound bleeds blue and every other monster's red, or red for all with the option off", () => {
+  const RED = 0x080664;
+  const BLUE = 0x783200;
+  const colour = (options: Parameters<typeof quest>[0]) => {
+    const q = quest(options);
+    q.flinch(1, 3);
+    q.wait(30);
+    const words = blood(q);
+    assert.ok(words.length > 0, "it drips");
+    // Each vertex's first word is its colour, the alpha in the top byte.
+    return [...new Set(words.filter((_, k) => k % 4 === 0).map((w) => w & 0xffffff))];
+  };
+  for (const em of [48, 86, 67, 87, 66, 73, 55]) assert.deepEqual(colour({ em }), [BLUE], `${em}`);
+  for (const em of [EM, 19, 34, 75]) assert.deepEqual(colour({ em }), [RED], `${em}`);
+  assert.deepEqual(colour({ em: 48, blue: false }), [RED], "the option off");
 });
 
 test("a part of hide is scored, one of shell (its softest cut under 35) cracks", () => {
