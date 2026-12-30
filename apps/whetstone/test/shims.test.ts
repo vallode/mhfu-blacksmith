@@ -102,8 +102,9 @@ test("randomBytes returns random bytes of the requested size", () => {
     const bytes = shim.randomBytes(size);
     assert.ok(Buffer.isBuffer(bytes));
     assert.equal(bytes.length, size);
+    // A single random byte is zero one time in 256.
     assert.ok(
-      bytes.some((byte) => byte !== 0),
+      size === 1 || bytes.some((byte) => byte !== 0),
       `randomBytes(${size}) was all zeroes`,
     );
   }
