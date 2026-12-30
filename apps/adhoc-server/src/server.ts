@@ -33,6 +33,15 @@
  *   MAX_CONNS         connections in all (default 4000)
  *   MAX_PER_IP        connections from one address (default 256)
  *   MAX_PER_MAC       relay sockets of one player (default 20)
+ *   TEAM_ACCOUNTS     the team's Discord account IDs, each alone or as name=id, with commas: they
+ *                     get the Team mark, and only they may go by the name (marks.ts, names.ts);
+ *                     the same on all linked servers (default: none)
+ *   EARLY_TESTER_UNTIL  linking a hunter before this date or time gives the Early Tester mark
+ *                     (default DEFAULT_EARLY_TESTER_UNTIL in marks.ts; empty: no cutoff)
+ *   EVENT_QUESTS_DIR  folder of the event quests to hand out, the home's alone (events.ts;
+ *                     none without it)
+ *   RELEASES_URL      where Whetstone's releases are listed, to tell a disc of a newer one
+ *                     (default DEFAULT_RELEASES_URL in releases.ts; empty turns it off)
  *   WELCOME           chat line to a Whetstone disc as it logs in, once a day
  *                     per player (default: the Discord link; empty turns it off)
  *   RELAY_HELP        chat line to a Whetstone disc in a group with no relay socket, once an

@@ -17,7 +17,7 @@ export const OUT_LIMIT = 1 << 20;
  * How the kernel looks after a connection that says nothing: a probe each
  * `initialDelay`, which also keeps a home router's entry for an idle relay
  * socket, and once one goes unanswered, one each `interval` until `count` have.
- * That has to outlast the hub's own patience (hub.ts, CTL_IDLE_MS), which is
+ * That has to outlast the hub's own patience (hub/constants.ts, CTL_IDLE_MS), which is
  * what ends a silent player's session: by default Node sends ten a second
  * apart, which cut a hunter whose network stalled off after 40 s.
  */

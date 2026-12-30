@@ -66,7 +66,7 @@ const LOST = [
 
 /**
  * How long a disc says nothing before its quest is taken for over. It says something every second,
- * but one paused in the background is kept in its party for a minute (hub.ts's CTL_QUEST_IDLE_MS).
+ * but one paused in the background is kept in its party for a minute (hub/constants.ts's CTL_QUEST_IDLE_MS).
  */
 export const SILENT_MS = 90_000;
 /** Lines a player's packets may log a minute, and as many more that end a quest: a disc has a few a quest, however often it faints. */
