@@ -171,7 +171,7 @@ async function visit(id: number, cycle: number) {
   session.pdp = sock;
   watch(session, sock);
   sock.write(init(0, mac, 20100));
-  sock.on("data", (d) => {
+  sock.on("data", (d: Buffer) => {
     counts.datagramsGot += Math.floor(d.length / 70);
   });
   if (rand() < 0.5) {
@@ -180,7 +180,7 @@ async function visit(id: number, cycle: number) {
       session.listen = listen;
       watch(session, listen);
       listen.write(init(1, mac, 30));
-      listen.on("data", (d) => {
+      listen.on("data", (d: Buffer) => {
         // A peer wants to connect: accept it, as PPSSPP does.
         for (let at = 0; at + 10 <= d.length; at += 10) {
           const peerMac = Buffer.from(d.subarray(at, at + 6));
