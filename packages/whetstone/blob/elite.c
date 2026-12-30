@@ -210,6 +210,7 @@ static struct {
   u32 wrote_zenny, wrote_points;
   /* What the elites have in the quest object's reward now (a faint takes its share), and that reward as last seen. */
   s32 paid, seen;
+  u32 own; /* the quest's own zenny as it's paid: Connections' tenth with it */
   u32 items_offset;
   u16 id;
   u16 chances[MAX_ITEMS];
@@ -456,7 +457,7 @@ static void new_quest(u8 *qs) {
   quest.items_offset = 0;
   if (!file) return;
   quest.id = *(u16 *)(file + QFILE_ID);
-  quest.zenny = *(u32 *)(file + QFILE_REWARD);
+  quest.zenny = quest.own = *(u32 *)(file + QFILE_REWARD);
   quest.points = *(u32 *)(file + QFILE_POINTS);
   quest.main = main_now;
   if (!quest.main) return;
@@ -479,7 +480,7 @@ static void reward(void) {
    */
   const u32 zenny = quest.zenny * ZENNY_PERCENT / 100;
   /* One that comes once the hunt is over isn't hunted, and an emergency's second hunt starts from what was there before. */
-  if (!(*rf_quest)[QUEST_STATE]) move_zenny(*rf_quest, (s32)zenny);
+  if (!(*rf_quest)[QUEST_STATE]) move_zenny(*rf_quest, (s32)(quest.own * ZENNY_PERCENT / 100));
   /* The file's too: a cleared quest pays the quest object's. */
   quest.wrote_zenny = *(u32 *)(file + QFILE_REWARD) + zenny;
   *(u32 *)(file + QFILE_REWARD) = quest.wrote_zenny;
@@ -536,10 +537,22 @@ static void check_quest(void) {
   watch_faints(qs);
   /* It starts from the zenny the first one's faints left, which has the first one's elites' in it: the stake pays those. */
   if (again && !second && quest.paid > 0) move_zenny(qs, -quest.paid);
+  const u32 own = quest.own;
   if (quest_over || rf_clock_restarted(left, time_left) || (again && !second)) new_quest(qs);
+  if (again && !second) quest.own = own; /* Connections' tenth holds for both hunts */
   second = again;
   quest_over = 0;
   time_left = left;
+}
+
+/* Connections raised the whole reward (perks-starter.c): the elites' part of it, and what each one after adds. */
+void rf_elite_zenny_raised(s32 was, s32 now);
+void rf_elite_zenny_raised(s32 was, s32 now) {
+  check_quest(); /* no monster may have been out yet */
+  if (was <= 0) return;
+  quest.paid = (s32)rf_scale_up((u32)quest.paid, (u32)now, (u32)was);
+  quest.own = rf_scale_up(quest.own, (u32)now, (u32)was);
+  quest.seen = now;
 }
 
 /* How strong the tint is this frame, out of 256. */

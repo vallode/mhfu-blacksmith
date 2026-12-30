@@ -649,6 +649,35 @@ test("an elite that comes once the hunt is over adds nothing to it, nor takes fr
   );
 });
 
+test("Connections' tenth is on the elites' zenny too: one there, one yet to come, and off a second hunt with it", () => {
+  for (const early of [true, false]) {
+    const q = quest(100);
+    if (early) {
+      q.monster(0);
+      q.frame();
+    }
+    // As perks-starter.c's st_start() does.
+    const [was, cut] = pays(q) as [number, number];
+    q.cpu.setU32(QUEST + 0x14, was + was / 10);
+    q.cpu.setU32(QUEST + 0x18, cut + cut / 10);
+    q.cpu.call(q.g.symbol("rf_elite_zenny_raised"), [was, was + was / 10]);
+    q.frame();
+    q.monster(1);
+    q.frame();
+    const elites = early ? 2 : 1;
+    assert.deepEqual(
+      pays(q),
+      [1.1, 1.1].map((x, k) => Math.round([ZENNY, PENALTY][k]! * x * (1 + elites / 2))),
+    );
+    q.setEmergency(true);
+    q.frame();
+    assert.deepEqual(pays(q), [ZENNY + ZENNY / 10, PENALTY + PENALTY / 10], "the second hunt's");
+    q.monster(2);
+    q.frame();
+    assert.deepEqual(pays(q), [ZENNY * 1.65, PENALTY * 1.65], "and its own elite's");
+  }
+});
+
 test("a jackpot that goes takes none of the elites' zenny, with a faint in its frame or not", () => {
   for (const faint of [0, 1]) {
     // A jackpot as big as a faint's penalty with it, which could pass for one.

@@ -60,12 +60,18 @@ const TIME = HUD + 0x1230;
 const REWARD = HUD + 0x1234;
 const PENALTY = HUD + 0x1238;
 const LATE = HUD + 0x134d;
+/** elite.c's, told of Connections' tenth. */
+const ZENNY_RAISED = 0x09f00c00;
 const RATION = 865;
 const FIRST_AID = 864;
 
 function game() {
-  const g = bootBlob({ objects: perksObjects(), externs: EXTERNS });
+  const g = bootBlob({
+    objects: perksObjects(),
+    externs: { ...EXTERNS, rf_elite_zenny_raised: ZENNY_RAISED },
+  });
   const { cpu } = g;
+  cpu.native.set(ZENNY_RAISED, () => 0);
   let emergencyOn = 0;
   cpu.native.set(EMERGENCY_ON, () => emergencyOn);
   let holding = 0;
@@ -199,12 +205,22 @@ test("Early Delivery leaves a quest won by delivering what its box holds: the ho
 
 test("Connections: a tenth more zenny, the faint's share the same", () => {
   const g = game();
+  const raised: number[][] = [];
+  g.cpu.native.set(ZENNY_RAISED, (cpu) => (raised.push([cpu.reg[4]!, cpu.reg[5]!]), 0));
   g.own(BIT.connections);
   g.depart({ reward: 1200, penalty: 400 });
   assert.equal(g.cpu.u32(REWARD), 1320);
   assert.equal(g.cpu.u32(PENALTY), 440);
   g.depart({ reward: 999000, penalty: 333000 });
   assert.equal(g.cpu.u32(REWARD), 999999, "six digits at most");
+  assert.deepEqual(
+    raised,
+    [
+      [1200, 1320],
+      [999000, 999999],
+    ],
+    "the elites are told",
+  );
 });
 
 test("Guild Insurance: the first faint's cut comes back on a cleared quest; three still fail", () => {

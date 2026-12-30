@@ -149,6 +149,9 @@ static int st_won_by_supply(const u8 *header) {
   return 0;
 }
 
+/* elite.c's: Connections raises the elites' zenny too, those yet to come included. */
+__attribute__((weak)) void rf_elite_zenny_raised(s32 was, s32 now);
+
 /* Once, STARTER_SETTLE frames into a quest. */
 static void st_start(u8 *hud) {
   u8 *header = *(u8 **)(hud + HUD_QUEST + QUEST_HEADER);
@@ -174,6 +177,7 @@ static void st_start(u8 *hud) {
       const u32 share = add * 1000 / (u32)r;
       if (*penalty > 0) *penalty += (s32)((u32)*penalty * share / 1000);
       *reward = r + (s32)add;
+      if (rf_elite_zenny_raised) rf_elite_zenny_raised(r, *reward);
     }
   }
 }

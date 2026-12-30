@@ -596,7 +596,8 @@ leaves the hunter as many faints as before (the quest fails when one leaves no z
 An [emergency's](emergency-quests.md) second hunt starts from the zenny the first one's faints left,
 and its elites' is taken back off that: the stake pays it already.
 The Hunter's Pact is told (`rf_pact_reward_moved`), so a jackpot lost later leaves
-the elite's zenny, and so is Guild Insurance. On the reward screen, the draws
+the elite's zenny, and tells back what it took (`rf_elite_zenny_moved`); so is Guild
+Insurance. Connections' tenth goes on the elites' zenny too, whenever they come. On the reward screen, the draws
 the elites added are tinted purple, labelled **Elite Reward** and stamped
 with a purple gem ([Reward screen categories](quests.md#reward-screen-categories));
 on an arena quest, whose roll makes a fixed number of draws, none would be
