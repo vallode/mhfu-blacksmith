@@ -224,6 +224,13 @@ test("Guild Insurance: the first faint's cut comes back on a cleared quest; thre
   g.frame();
   g.end();
   assert.equal(g.cpu.u32(REWARD), 900, "the faint back, without the lost pact's part of it");
+  // An elite's zenny in the frame of the first faint doesn't hide it.
+  g.depart({ reward: 1200, penalty: 400 });
+  g.cpu.setU32(REWARD, 800);
+  lost(1400, 700);
+  g.frame();
+  g.end();
+  assert.equal(g.cpu.u32(REWARD), 1800, "the faint's 400 back, the elite's 600 kept");
   // A pact sealed raising the penalty to the whole reward isn't a faint.
   g.depart({ reward: 1200, penalty: 400 });
   g.cpu.setU32(PENALTY, 1200);

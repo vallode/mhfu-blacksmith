@@ -422,6 +422,29 @@ static void new_quest(u8 *qs) {
   }
 }
 
+/* pact-keep.c's and perks-starter.c's: the reward went up, so neither takes it, or the penalty's rise, for a faint. */
+__attribute__((weak)) void rf_pact_reward_raised(s32 was, s32 now);
+__attribute__((weak)) void rf_perks_zenny_cut(s32 reward, s32 penalty);
+
+/*
+ * An elite's zenny. The game copied the file's to the quest object as the quest
+ * was set up, before any monster, and pays that. What a faint takes off it goes
+ * up by the same share, so there are as many faints left as before: the quest
+ * fails on the one that leaves no reward.
+ */
+static void pay_zenny(u32 share) {
+  u8 *qs = *rf_quest;
+  s32 *reward = (s32 *)(qs + QUEST_REWARD), *penalty = (s32 *)(qs + QUEST_PENALTY);
+  const s32 was = *reward, cut = *penalty;
+  if (was <= 0 || was >= ZENNY_MAX) return;
+  const u32 room = (u32)(ZENNY_MAX - was);
+  const s32 now = was + (s32)(share > room ? room : share);
+  *reward = now;
+  if (cut > 0) *penalty = cut >= was ? now : (s32)rf_scale_up((u32)cut, (u32)now, (u32)was);
+  if (rf_pact_reward_raised) rf_pact_reward_raised(was, now);
+  if (rf_perks_zenny_cut) rf_perks_zenny_cut(was - now, cut - *penalty);
+}
+
 /* Each elite: another draw, more zenny and points; the first also makes rarer items likelier. */
 static void reward(void) {
   u8 *file = quest.file;
@@ -431,10 +454,15 @@ static void reward(void) {
    * Each elite adds its share of the quest's own zenny and points to what's
    * there, so others' bonuses (the Hunter's Pact's) stay.
    */
-  quest.wrote_zenny = *(u32 *)(file + QFILE_REWARD) + quest.zenny * ZENNY_PERCENT / 100;
+  const u32 zenny = quest.zenny * ZENNY_PERCENT / 100;
+  pay_zenny(zenny);
+  /* The file's too: a cleared quest pays the quest object's. */
+  quest.wrote_zenny = *(u32 *)(file + QFILE_REWARD) + zenny;
   *(u32 *)(file + QFILE_REWARD) = quest.wrote_zenny;
   quest.wrote_points = *(u32 *)(file + FILE_POINTS) + quest.points * POINTS_PERCENT / 100;
   *(u32 *)(file + FILE_POINTS) = quest.wrote_points;
+  /* The quest file changed: have the loader read it again next time. */
+  *(u16 *)(*rf_quest + RF_QUEST_LOADED_FILE) = 0xffff;
   if (!quest.main) return;
   /* Another draw on what's there, so others' draws (the Hunter's Pact's) stay. */
   const u32 before = quest.main[REWARDS_DRAWS];

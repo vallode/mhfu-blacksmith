@@ -51,6 +51,7 @@
 #define QUEST_TIME 0x10        /* s32: ticks left, counting down, 30 a second */
 /* s32: the zenny reward, and what's paid; a faint takes QUEST_PENALTY off it */
 #define QUEST_REWARD 0x14
+#define ZENNY_MAX 999999 /* the most a mod puts its reward up to: the screens' six digits */
 #define QUEST_PENALTY 0x18     /* s32 */
 #define QUEST_HEADER 0x4c      /* the quest file, loaded */
 #define QUEST_FILE 0x50        /* the quest file */

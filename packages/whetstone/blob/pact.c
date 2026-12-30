@@ -596,8 +596,6 @@ static const u32 rank_pay[3][PAY_STARS] = {
     /* G: 9 to 11 stars */
     {12000, 12000, 12000, 12000, 12000, 12000, 12000, 12000, 12000, 12000, 16000, 24000},
 };
-/* The most a quest pays with its pacts: six digits, as much as any disc quest shows. */
-#define ZENNY_MAX 999999
 
 /*
  * The reward pool, per seed: a header of spans (first entry, count), per

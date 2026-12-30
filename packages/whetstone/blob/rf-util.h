@@ -26,6 +26,21 @@ static inline u32 rf_needed_monster(const u8 *header, u32 k) {
   return flags && !(flags & GOAL_DELIVERY_FILE) && em < EM_SPECIES ? em : 0;
 }
 
+/*
+ * a * b / c rounded up, without the product passing 32 bits: what a faint
+ * costs as the quest's reward goes from c to b. The quest fails once the reward
+ * is 0, and three thirds rounded down would leave a zenny of it.
+ */
+static inline u32 rf_scale_up(u32 a, u32 b, u32 c) {
+  while (b && a > 0xFFFFFFFFu / b) {
+    a = (a >> 1) + (a & 1);
+    c >>= 1;
+  }
+  if (!c) return 0;
+  const u32 product = a * b;
+  return product / c + (product % c != 0);
+}
+
 /* The HUD's text and windows (src/patches/hud-text.ts). */
 extern u8 *const rf_printer[]; /* the global holding the text printer */
 extern const u8 rf_print[];    /* print(printer, x, y, format, ...): reads ~C and ~B codes */

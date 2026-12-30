@@ -104,7 +104,6 @@ static int starter_built(u32 p) {
 #define ST_SUPPLY_COND 0x46
 #define ST_DELIVERY 2
 #define ST_SUPPLIES_MAX 64
-#define ST_ZENNY_MAX 999999
 #define ST_BOX_SLOTS 32
 #define ST_RATION 865
 #define ST_FIRST_AID 864
@@ -168,9 +167,9 @@ static void st_start(u8 *hud) {
   if (starter_has(ST_CONNECTIONS)) {
     s32 *reward = (s32 *)(hud + HUD_QUEST + QUEST_REWARD), *penalty = (s32 *)(hud + HUD_QUEST + QUEST_PENALTY);
     const s32 r = *reward;
-    if (r > 0 && r < ST_ZENNY_MAX) {
+    if (r > 0 && r < ZENNY_MAX) {
       u32 add = (u32)r / 10;
-      if ((u32)r + add > ST_ZENNY_MAX) add = ST_ZENNY_MAX - (u32)r;
+      if ((u32)r + add > ZENNY_MAX) add = ZENNY_MAX - (u32)r;
       /* The penalty by the same share, in thousandths (no 64-bit maths). */
       const u32 share = add * 1000 / (u32)r;
       if (*penalty > 0) *penalty += (s32)((u32)*penalty * share / 1000);
@@ -179,7 +178,7 @@ static void st_start(u8 *hud) {
   }
 }
 
-/* The pact took these off the quest's reward and its faint penalty itself: no faint. */
+/* The pact took these off the quest's reward and its faint penalty itself (an elite adds: below 0): no faint. */
 void rf_perks_zenny_cut(s32 reward, s32 penalty);
 void rf_perks_zenny_cut(s32 reward, s32 penalty) {
   st_reward -= reward;
@@ -225,7 +224,7 @@ static void starter_frame(u8 *hud) {
   if (st_insured > st_penalty) st_insured = st_penalty;
   if (st_insured > 0 && *reward > 0) {
     const s32 r = *reward + st_insured;
-    *reward = r > ST_ZENNY_MAX ? ST_ZENNY_MAX : r;
+    *reward = r > ZENNY_MAX ? ZENNY_MAX : r;
   }
 }
 
