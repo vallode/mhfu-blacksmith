@@ -715,6 +715,8 @@ __attribute__((weak)) const u8 *rf_pact_map_pool(u32 map, u32 *count);
 /* swarm.c: the largest free block of the heap the units share, in bytes; roam.c: whether em could roam a map its quests never use. */
 __attribute__((weak)) u32 rf_swarm_free(void);
 __attribute__((weak)) u32 rf_roam_foreign(u32 em, u32 map);
+/* Whether it can be brought to one: as foreign, or by its own AI, which knows the maps its quests use and their day or night twins. */
+__attribute__((weak)) u32 rf_roam_reaches(u32 em, u32 map);
 /*
  * Rewards added after the roll, `n` {u16 item, u16 amount} pairs tagged
  * `category`: into the reward box's free slots, and past its 32 into the
@@ -737,9 +739,12 @@ __attribute__((weak)) void rf_endless_pay(const rf_reward *items, const u8 *cats
 
 /*
  * emergency.c, when it's in the blob (weak: 0 otherwise): 1 from the moment an
- * emergency's second hunt is under way until its quest is left.
+ * emergency's second hunt is under way until it's lost or its rewards are
+ * settled. Whether anything is paid is rf_emergency_unpaid's.
  */
 __attribute__((weak)) u32 rf_emergency_on(void);
+/* Whether the quest was loaded with a second hunt's monster in its first track's room. */
+__attribute__((weak)) u32 rf_emergency_beside(void);
 /* Whether monster `m` is its second hunt's elite. */
 __attribute__((weak)) u32 rf_emergency_elite(const u8 *m);
 /* 1 while it rolls the first hunt's rewards to hold them, with the same quest perhaps to go on. */
@@ -748,6 +753,8 @@ __attribute__((weak)) u32 rf_emergency_holding(void);
 __attribute__((weak)) u32 rf_emergency_aside(u32 em);
 /* 1 while a second hunt isn't won: nothing is paid if the quest is left. */
 __attribute__((weak)) u32 rf_emergency_unpaid(void);
+/* The species a second hunt is for, 0 outside one. */
+__attribute__((weak)) u32 rf_emergency_second(void);
 /* The zenny a won second hunt has of the first one's, once it's in the reward. */
 __attribute__((weak)) u32 rf_emergency_stake(void);
 /* perks-starter.c: the Guild Points of the clear, which wait for the held rewards to be paid. */

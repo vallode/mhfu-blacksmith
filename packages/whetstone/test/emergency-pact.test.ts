@@ -19,6 +19,7 @@ import { saved } from "./save-data.js";
 const EMERGENCY_ON = 0x08a00000;
 const EMERGENCY_HOLDING = 0x08a00010;
 const EMERGENCY_STAKE = 0x08a00020;
+const EMERGENCY_SECOND = 0x08a00030;
 const PACT_DRAWS = 0x08900000; // rf_reward_pact_draws, as reward-colors.c is stood in for
 const BLEEDING = penalty(/^Bleeding/);
 const CAPTURE = penalty(/^Capture/);
@@ -47,7 +48,9 @@ function emergencyQuest(draws = false, stake?: number) {
       rf_emergency_on: EMERGENCY_ON,
       rf_emergency_holding: EMERGENCY_HOLDING,
       ...(draws ? { rf_reward_pact_draws: PACT_DRAWS } : {}),
-      ...(stake === undefined ? {} : { rf_emergency_stake: EMERGENCY_STAKE }),
+      ...(stake === undefined
+        ? {}
+        : { rf_emergency_stake: EMERGENCY_STAKE, rf_emergency_second: EMERGENCY_SECOND }),
     } as unknown as {
       rf_endless_on?: number;
       rf_overrun_on?: number;
@@ -57,7 +60,10 @@ function emergencyQuest(draws = false, stake?: number) {
   setInfest(null);
   q.cpu.native.set(EMERGENCY_ON, () => on);
   q.cpu.native.set(EMERGENCY_HOLDING, () => holding);
-  if (stake !== undefined) q.cpu.native.set(EMERGENCY_STAKE, () => stake);
+  if (stake !== undefined) {
+    q.cpu.native.set(EMERGENCY_STAKE, () => stake);
+    q.cpu.native.set(EMERGENCY_SECOND, () => (on ? LARGE : 0));
+  }
   if (draws) q.cpu.native.set(PACT_DRAWS, (cpu) => (told.draws.push(cpu.reg[4]! >>> 0), 0));
   return {
     q,
@@ -165,16 +171,22 @@ test("rf_pact_again keeps Capture or nothing for a monster that can be captured"
   assert.equal(e.q.cpu.u32(QUEST + 0x14), 0, "the kill is no clear's pay");
 });
 
-test("a second monster killed under Capture or nothing leaves the first hunt's stake", () => {
+test("one of a pack killed under Capture or nothing leaves its faints, then only the first hunt's stake", () => {
   const e = emergencyQuest(false, 1800);
   questOffering(CAPTURE, 1, "hunt", e.q);
   take(e.q, CAPTURE);
   e.set(true);
   again(e.q, LARGE);
+  e.q.cpu.setU32(QUEST + 0x14, 900);
+  e.q.cpu.setU32(QUEST + 0x18, 300);
   const m = e.q.monster(0, 3000, 1);
   e.q.frame();
   e.q.cpu.setU16(m + 0x2e4, 0);
   assert.ok(e.q.frame().includes("Killed, not captured: no pay"));
+  e.q.frame();
+  assert.deepEqual([e.q.cpu.u32(QUEST + 0x14), e.q.cpu.u32(QUEST + 0x18)], [900, 300]);
+  e.q.cpu.setU8(QUEST, 1); // the rest hunted
+  e.q.frame();
   assert.equal(e.q.cpu.u32(QUEST + 0x14), 1800, "the stake alone");
 });
 

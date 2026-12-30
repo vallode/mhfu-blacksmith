@@ -208,8 +208,8 @@ static struct {
   u8 *main;
   u32 zenny, points;
   u32 wrote_zenny, wrote_points;
-  /* What the elites have in the quest object's reward now (a faint takes its share), and that and the faint's penalty as last seen. */
-  s32 paid, seen, seen_cut;
+  /* What the elites have in the quest object's reward now (a faint takes its share), and that reward as last seen. */
+  s32 paid, seen;
   u32 items_offset;
   u16 id;
   u16 chances[MAX_ITEMS];
@@ -390,19 +390,36 @@ static void move_zenny(u8 *qs, s32 add) {
   if (cut > 0) *penalty = cut >= was ? now : (s32)rf_scale_up((u32)cut, (u32)now, (u32)was);
   quest.paid += add;
   quest.seen = now;
-  quest.seen_cut = *penalty;
   if (rf_pact_reward_moved) rf_pact_reward_moved(was, now);
   if (rf_perks_zenny_cut) rf_perks_zenny_cut(was - now, cut - *penalty);
 }
 
-/* Once a frame: a faint (or more, while no monster was out) took the elites' part of its penalty. */
-static void watch_faints(const u8 *qs) {
-  const s32 now = *(const s32 *)(qs + QUEST_REWARD), drop = quest.seen - now;
-  if (quest.paid > 0 && now > 0 && drop > 0 && quest.seen_cut > 0 && drop % quest.seen_cut == 0) {
+/* The reward fell to `now` by faints alone: each took the elites' part of its penalty. */
+static void faints_left(s32 now) {
+  if (quest.paid > 0 && now > 0 && now < quest.seen) {
     quest.paid = (s32)rf_scale_up((u32)quest.paid, (u32)now, (u32)quest.seen);
   }
+}
+
+/*
+ * Once a frame: what else takes from the reward says so (rf_elite_zenny_moved).
+ * Not once the hunt is over: the bonuses that come then are off again if an
+ * emergency's second hunt opens it.
+ */
+static void watch_faints(const u8 *qs) {
+  if (qs[QUEST_STATE]) return;
+  const s32 now = *(const s32 *)(qs + QUEST_REWARD);
+  faints_left(now);
   quest.seen = now;
-  quest.seen_cut = *(const s32 *)(qs + QUEST_PENALTY);
+}
+
+/* The pact took its own zenny off the reward, which was `was` (pact-keep.c): the elites' stays. */
+void rf_elite_zenny_moved(s32 was);
+void rf_elite_zenny_moved(s32 was) {
+  const u8 *qs = *rf_quest;
+  if (!qs || qs[QUEST_STATE]) return;
+  faints_left(was);
+  quest.seen = *(const s32 *)(qs + QUEST_REWARD);
 }
 
 /* A new quest: note its rewards before any elite adds to them. */
@@ -461,7 +478,8 @@ static void reward(void) {
    * there, so others' bonuses (the Hunter's Pact's) stay.
    */
   const u32 zenny = quest.zenny * ZENNY_PERCENT / 100;
-  move_zenny(*rf_quest, (s32)zenny);
+  /* One that comes once the hunt is over isn't hunted, and an emergency's second hunt starts from what was there before. */
+  if (!(*rf_quest)[QUEST_STATE]) move_zenny(*rf_quest, (s32)zenny);
   /* The file's too: a cleared quest pays the quest object's. */
   quest.wrote_zenny = *(u32 *)(file + QFILE_REWARD) + zenny;
   *(u32 *)(file + QFILE_REWARD) = quest.wrote_zenny;

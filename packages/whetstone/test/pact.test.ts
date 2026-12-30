@@ -979,10 +979,11 @@ test("Second Wind: the cart that keeps the jackpot is refunded the jackpot's sha
   assert.equal(q.cpu.u32(QUEST + 0x18), third);
 });
 
-test("a jackpot lost tells Guild Insurance what it took back, which isn't a faint", () => {
+test("a jackpot lost tells Guild Insurance and the elites what it took back, which isn't a faint", () => {
   const exhausted = penalty(/^Exhausted: seen, -80% stamina regen$/);
   const CUT = 0x08b0ee00;
-  const externs = { ...EXTERNS, rf_perks_zenny_cut: CUT };
+  const MOVED = 0x08b0ee80;
+  const externs = { ...EXTERNS, rf_perks_zenny_cut: CUT, rf_elite_zenny_moved: MOVED };
   const { q } = questOffering(
     exhausted,
     1,
@@ -991,6 +992,8 @@ test("a jackpot lost tells Guild Insurance what it took back, which isn't a fain
   );
   const told: number[][] = [];
   q.cpu.native.set(CUT, () => (told.push([q.cpu.reg[4]! | 0, q.cpu.reg[5]! | 0]), 0));
+  const was: number[] = [];
+  q.cpu.native.set(MOVED, () => (was.push(q.cpu.reg[4]! | 0), 0));
   const zenny = () => [q.cpu.u32(QUEST + 0x14), q.cpu.u32(QUEST + 0x18)] as const;
   const plain = zenny();
   take(q, exhausted);
@@ -1001,6 +1004,7 @@ test("a jackpot lost tells Guild Insurance what it took back, which isn't a fain
   q.frame();
   assert.deepEqual(zenny(), [plain[0] - plain[1], plain[1]]);
   assert.deepEqual(told, [[carted[0] - zenny()[0], carted[1] - zenny()[1]]]);
+  assert.deepEqual(was, [carted[0]], "and the elites, what was there before");
 });
 
 test("an elite that comes after the seal keeps its zenny when the jackpot is lost", () => {

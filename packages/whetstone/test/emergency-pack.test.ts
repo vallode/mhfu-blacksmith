@@ -126,6 +126,10 @@ const SOUND_OBJECT_GLOBAL = 0x09402050;
 const SOUND_OBJECT = 0x09105300;
 const SPRITE_TABLE = 0x09402200;
 const ITEM_NAME_TEXT = 0x09106200;
+const QUEST_OBJECT_GLOBAL = 0x09106300;
+const CAUGHT_RECORD = 0x09106340;
+const SPAWN_RECORD = 0x08a00200;
+const CAUGHT = 8;
 
 type ElfInfo = { bssSize: number; bssAlign: number; syms: Map<string, number> };
 
@@ -193,6 +197,7 @@ function makeHarness(options: { missing?: readonly string[] } = {}) {
     SPAWNED + call * 0x400;
   let booster = 0;
   const clearedCalls: { save: number; id: number }[] = [];
+  let capturedUnit = 0;
   const spawnCalls: { manager: number; record: number; monster: number }[] = [];
 
   const externs: Record<string, number> = {
@@ -230,6 +235,8 @@ function makeHarness(options: { missing?: readonly string[] } = {}) {
     rf_pad: PAD_GLOBAL,
     rf_sound_object: SOUND_OBJECT_GLOBAL,
     rf_hud_sprites: SPRITE_TABLE,
+    rf_quest: QUEST_OBJECT_GLOBAL,
+    rf_spawn_record: SPAWN_RECORD,
   };
   for (const name of options.missing ?? []) {
     if (name === "rf_swarm_free") swarmFreeMissing = true;
@@ -251,6 +258,11 @@ function makeHarness(options: { missing?: readonly string[] } = {}) {
   const tablesAt = emergencyBss + emergencyElf.syms.get("tables")!;
   const loadSpeciesAt = emergencyBss + emergencyElf.syms.get("load_species")!;
 
+  cpu.setU32(QUEST_OBJECT_GLOBAL, QUEST);
+  cpu.native.set(SPAWN_RECORD, (c) => {
+    cpu.setU16(CAUGHT_RECORD + SPAWN_STATE, c.reg[5]! >>> 0 === capturedUnit ? CAUGHT : 0);
+    return CAUGHT_RECORD;
+  });
   cpu.setU32(STAGES_GLOBAL, STAGE_MANAGER);
   cpu.setU32(STAGE_MANAGER + 0x284, 2);
   cpu.setU32(NET_GLOBAL, NET_STATE);
@@ -579,6 +591,8 @@ function makeHarness(options: { missing?: readonly string[] } = {}) {
     setPool,
     setSpawn,
     setSwarmFree,
+    /** The one unit that has been captured. */
+    setCaptured: (unit: number) => (capturedUnit = unit),
     setClock,
     prepareQuest,
     fillTrackFromTables,
@@ -750,6 +764,20 @@ test("a pack waits for the first to be alive, then adds one a frame with its row
     assert.equal(h.spawnCount, additions, `${em}: no more than its count`);
     assert.equal(h.goal().count, additions + 1);
   }
+});
+
+test("one captured earlier in the quest isn't taken for the pack's first", () => {
+  const h = makeHarness();
+  h.loadQuest({ own: 1, want: 4, pool: [{ em: 68 }] });
+  h.clearAndOffer();
+  h.acceptAndReopen();
+  h.addFirst(68);
+  h.setCaptured(h.cpu.u32(MONSTER_MANAGER + MANAGER_MONSTERS));
+  h.blind();
+  assert.equal(h.spawnCount, 0);
+  h.setCaptured(0);
+  h.blind();
+  assert.equal(h.spawnCount, 1);
 });
 
 test("every pack species comes in its count: three for the leaders, four for the raptors", () => {

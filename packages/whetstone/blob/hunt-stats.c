@@ -461,7 +461,7 @@ static u32 party_size(void) {
 /* How the quest ended (HUNT_*), once it has: before that, abandoned. */
 static u32 ended(void) {
   const int failed = quest.fainted || quest.left <= 0;
-  /* An emergency's second hunt left: the first one's clear is undone with it. */
+  /* An emergency's second hunt left: that's how the quest ended, though the first hunt was cleared. */
   if (quest.cleared && !failed && rf_emergency_unpaid && rf_emergency_unpaid()) return HUNT_ABANDONED;
   return quest.cleared ? HUNT_CLEARED : failed ? HUNT_FAILED : HUNT_ABANDONED;
 }

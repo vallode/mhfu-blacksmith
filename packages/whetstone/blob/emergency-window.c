@@ -179,10 +179,10 @@ static void ink(s32 x, s32 y, const char *colour, const char *s) {
   say(x, y, colour, s);
 }
 static void ink_centred(s32 y, const char *colour, const char *s) {
-  ink(LEFT + LEFT_W / 2 - (s32)(rf_length(s) * COLUMN) / 2, y, colour, s);
+  ink(LEFT + LEFT_W / 2 - (s32)(rf_columns(s) * COLUMN) / 2, y, colour, s);
 }
 static void say_right(s32 y, const char *colour, const char *s) {
-  say(TEXT_RIGHT - (s32)(rf_length(s) * COLUMN), y, colour, s);
+  say(TEXT_RIGHT - (s32)(rf_columns(s) * COLUMN), y, colour, s);
 }
 
 static void item_icon(u32 item, s32 x, s32 y) {
@@ -277,7 +277,7 @@ static void draw_rewards(void) {
     say(RIGHT + 19, 11, INK_WHITE, "Quest Reward");
   }
   *rf_copy(rf_number(text, em.zenny), "z") = 0;
-  say(RIGHT + 226 - (s32)(rf_length(text) * COLUMN), 11, INK_WHITE, text);
+  say(RIGHT + 226 - (s32)(rf_columns(text) * COLUMN), 11, INK_WHITE, text);
 
   for (u32 n = 0; n < ROWS * COLS; n++) {
     const u32 k = top * COLS + n;
@@ -298,7 +298,11 @@ static void draw_rewards(void) {
     if (is_shown(cell)) {
       const char *name = (const char *)rf_call8(rf_item_name, (u32)save, r->item, 0, 0, 0, 0, 0, 0);
       char *p = text;
-      for (u32 k = 0; name && name[k] && k < 40; k++) *p++ = name[k];
+      for (u32 k = 0; name && name[k];) {
+        u32 n = rf_utf8_step(name + k); /* whole characters */
+        if (k + n > 40) break;
+        while (n--) *p++ = name[k++];
+      }
       while (p > text && p[-1] == ' ') p--; /* some of the game's names end in one */
       *rf_number(rf_copy(p, " x "), (u32)r->amount) = 0;
       say_right(y + 1, INK_WHITE, text);

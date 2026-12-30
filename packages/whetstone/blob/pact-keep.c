@@ -254,11 +254,17 @@ static void undraw(u32 n) {
 /*
  * No pay: neither the quest's zenny nor any pact's reward, and no marks.
  * The toast `why` says which pact took it. An emergency's second hunt loses
- * its own alone: the first one's stake was won with the pact kept.
+ * its own alone: the first one's stake was won with the pact kept. Its
+ * faints are counted by the zenny, so that goes once it's over.
  */
-static void no_pay(u8 *q, u32 why) {
+static void no_zenny(u8 *q) {
   *(s32 *)(q + HUD_QUEST + QUEST_REWARD) = rf_emergency_stake ? (s32)rf_emergency_stake() : 0;
   *(s32 *)(q + HUD_QUEST + QUEST_PENALTY) = 0;
+  if (rf_perks_zenny_lost) rf_perks_zenny_lost();
+}
+static void no_pay(u8 *q, u32 why) {
+  if (rf_emergency_second && rf_emergency_second() && !q[HUD_QUEST + QUEST_STATE]) no_pay_due = 1;
+  else no_zenny(q);
   undraw(MAX_DRAWS);
   paying = 0;
   sealed = 0;
@@ -316,6 +322,7 @@ static void keep_gathering(u8 *q) {
   const u32 took = under_way ? see_points() : 0;
   if (quota_on && under_way) count_gathers(took);
   if (quota_on && !under_way && !quota_judged) judge_quota(q);
+  if (no_pay_due && !under_way) no_pay_due = 0, no_zenny(q);
   if (!save || !hunter || !under_way) return;
   if (fumble) fumbles(q, hunter);
   if (no_flash || no_traps) watch_items(hunter);
@@ -682,6 +689,7 @@ static void soul_unpay(u8 *q) {
     if (paid < reward_seen && carts < 255) ++carts;
     reward_seen = *reward;
     if (rf_perks_zenny_cut) rf_perks_zenny_cut(paid - *reward, cost - *penalty);
+    if (rf_elite_zenny_moved) rf_elite_zenny_moved(paid);
   }
   undraw(soul_draws);
   soul_zenny = 0;
@@ -817,6 +825,10 @@ void rf_pact_again(u8 *q, u32 em) {
   reward_seen = *(s32 *)(q + HUD_QUEST + QUEST_REWARD);
   thirst_clock = -1;
   infest_undue(); /* due by the first hunt's clock */
+  for (u32 k = 0; k < FLASH_ITEMS + TRAP_ITEMS; k++) item_seen[k] = -1; /* nor what was used between the two */
+  hp_seen = -1;
+  const u8 *hunter = *(u8 **)(q + HUD_HUNTER);
+  if (rf_in_ram_words(hunter)) soul_again(hunter);
   jackpot_timed = 0; /* its speed bonus is this hunt's, of the 20 minutes */
   jackpot_time = *(s32 *)(q + HUD_QUEST + QUEST_TIME);
   for (u32 k = 0; k < MANAGER_SLOTS; k++) apart[k] = 0, decided[k] = 0;
@@ -844,8 +856,10 @@ static void lose_jackpot(u8 *q, u32 why) {
   for (u32 n = 0; n < carts && left > 0; n++) left = left > jackpot_penalty ? left - jackpot_penalty : 0;
   s32 *reward = (s32 *)(q + HUD_QUEST + QUEST_REWARD), *penalty = (s32 *)(q + HUD_QUEST + QUEST_PENALTY);
   if (rf_perks_zenny_cut) rf_perks_zenny_cut(*reward - left, *penalty - jackpot_penalty);
+  const s32 was = *reward;
   *reward = left;
   *penalty = jackpot_penalty;
+  if (rf_elite_zenny_moved) rf_elite_zenny_moved(was);
 }
 
 /*
@@ -1134,6 +1148,8 @@ static void keep(u8 *q) {
   const int under_way = !q[HUD_QUEST + QUEST_STATE];
   if (souled && under_way) soul_frame(hunter);
   else if (souled) soul_over(hunter);
+  if (under_way && *(s32 *)(q + HUD_QUEST + QUEST_REWARD) < reward_seen && carts < 255) ++carts;
+  reward_seen = *(s32 *)(q + HUD_QUEST + QUEST_REWARD);
   if (!jackpot) return;
   if (jackpot == GLASS) {
     clamp(hunter, UNIT_HP_MAX, 1);
@@ -1156,7 +1172,6 @@ static void keep(u8 *q) {
    * faint costs nothing.
    */
   const int out = *(s16 *)(hunter + UNIT_HP) <= 0;
-  if (under_way && *(s32 *)(q + HUD_QUEST + QUEST_REWARD) < reward_seen && carts < 255) ++carts;
   if (under_way && out && !down) {
     /* Second Wind: the first faint costs the speed bonus, not the jackpot. */
     if (HAS(RF_PACT_WIND) && !jackpot_lost && !winded) winded = 1;

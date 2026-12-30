@@ -1082,6 +1082,27 @@ test("Soullink online: a pact not held takes back the zenny or the draws it paid
   assert.ok(seen.zenny && seen.draws);
 });
 
+test("Soullink online: an elite after two faints keeps its zenny when the pact isn't held", () => {
+  let d = souled();
+  while (!/^Zenny/.test(d.card.reward)) d = souled(d.n + 1);
+  const { cpu } = d.q;
+  for (let k = 0; k < 2; k++) {
+    cpu.setU32(QUEST + 0x14, cpu.u32(QUEST + 0x14) - cpu.u32(QUEST + 0x18));
+    d.q.frame();
+  }
+  // As elite.c's move_zenny() does.
+  const was = cpu.u32(QUEST + 0x14);
+  const now = was + 450;
+  cpu.setU32(QUEST + 0x14, now);
+  cpu.setU32(QUEST + 0x18, Math.ceil((cpu.u32(QUEST + 0x18) * now) / was));
+  cpu.call(d.q.symbol("rf_pact_reward_moved"), [was, now]);
+  for (let k = 0; k < 300 + 600 + 5; k++) d.q.frame();
+  // A third of the quest's own 900z is left, and the pact's share of what was there is off.
+  const paid = cpu.u32(QUEST + 0x14);
+  assert.ok(Math.abs(paid - 750) <= 2, `${paid}z, not 750z`);
+  assert.equal(Math.ceil(paid / cpu.u32(QUEST + 0x18)), 1, "one faint left");
+});
+
 test("online, a Time limit sealed after another hunter's isn't cut from their cut clock again", () => {
   const TIME = QUEST + 0x10;
   for (let n = 1; ; n++) {

@@ -158,6 +158,8 @@ const SMALL = 35;
 const ZENNY = 3000;
 /** What a faint takes off it. */
 const PENALTY = 1000;
+/** The quest state's first byte, once the hunt is over. */
+const OVER = 1;
 /** The Hunter's Pact's and the Guild perks' answers to an elite's zenny, stubbed. */
 const RAISED = 0x09f00a00;
 const CUT = 0x09f00b00;
@@ -576,9 +578,11 @@ test("an emergency's second hunt starts without the first's elites' zenny, and p
       const stake = pays(q);
       assert.deepEqual(stake[0], ((ZENNY * 1.5 + pact) * (3 - faints)) / 3);
       // A speed bonus as the first hunt ends, then emergency.c puts back what was there and opens it again.
+      q.cpu.setU8(QUEST, OVER);
       add(777, 0);
       q.frame();
       add(-777, 0);
+      q.cpu.setU8(QUEST, 0);
       q.cpu.setU32(FILE + 0x54, ZENNY);
       q.cpu.setU32(FILE + 0x3c, POINTS);
       q.setEmergency(true);
@@ -594,6 +598,78 @@ test("an emergency's second hunt starts without the first's elites' zenny, and p
       assert.ok(Math.abs(pays(q)[0]! - own - ZENNY / 2) <= 1, `${which}, its own elite`);
       assert.equal(Math.ceil(pays(q)[0]! / pays(q)[1]!), 3 - faints, which);
     }
+  }
+});
+
+/** The first hunt's elite in, `during` it, its end with `after`, and an emergency's second hunt from what was there before that. */
+function reopened(
+  during: (q: ReturnType<typeof quest>) => void,
+  after: (q: ReturnType<typeof quest>) => void,
+) {
+  const q = quest(100);
+  q.monster(0);
+  q.frame();
+  during(q);
+  const bare = pays(q) as [number, number];
+  q.cpu.setU8(QUEST, OVER);
+  q.frame();
+  after(q);
+  q.frame();
+  q.cpu.setU8(QUEST, 0);
+  q.cpu.setU32(QUEST + 0x14, bare[0]);
+  q.cpu.setU32(QUEST + 0x18, bare[1]);
+  q.setEmergency(true);
+  q.frame();
+  return pays(q);
+}
+const addZenny = ({ cpu }: ReturnType<typeof quest>, add: number) =>
+  cpu.setU32(QUEST + 0x14, cpu.u32(QUEST + 0x14) + add);
+
+test("Guild Insurance's zenny as the first hunt ends, off again as the second starts, isn't a faint", () => {
+  const faint = (q: ReturnType<typeof quest>) => {
+    addZenny(q, -PENALTY * 1.5);
+    q.frame();
+  };
+  assert.deepEqual(
+    reopened(faint, (q) => addZenny(q, PENALTY * 1.5)),
+    [ZENNY - PENALTY, PENALTY],
+  );
+});
+
+test("an elite that comes once the hunt is over adds nothing to it, nor takes from the second hunt", () => {
+  const late = (q: ReturnType<typeof quest>) => {
+    const before = pays(q);
+    q.monster(1);
+    q.frame();
+    assert.deepEqual(pays(q), before);
+  };
+  assert.deepEqual(
+    reopened(() => {}, late),
+    [ZENNY, PENALTY],
+  );
+});
+
+test("a jackpot that goes takes none of the elites' zenny, with a faint in its frame or not", () => {
+  for (const faint of [0, 1]) {
+    // A jackpot as big as a faint's penalty with it, which could pass for one.
+    const jackpot = (ZENNY * 1.5) / 2;
+    const lost = (q: ReturnType<typeof quest>) => {
+      addZenny(q, jackpot);
+      q.cpu.setU32(QUEST + 0x18, PENALTY * 1.5 + jackpot / 3);
+      q.frame();
+      // As pact-keep.c's lose_jackpot() does, before the elites' frame.
+      if (faint) addZenny(q, -(PENALTY * 1.5 + jackpot / 3));
+      const was = q.cpu.u32(QUEST + 0x14);
+      q.cpu.setU32(QUEST + 0x14, ZENNY * 1.5 - faint * PENALTY * 1.5);
+      q.cpu.setU32(QUEST + 0x18, PENALTY * 1.5);
+      q.cpu.call(q.g.symbol("rf_elite_zenny_moved"), [was]);
+      q.frame();
+    };
+    assert.deepEqual(
+      reopened(lost, () => {}),
+      [ZENNY - faint * PENALTY, PENALTY],
+      `${faint} faints`,
+    );
   }
 });
 
@@ -638,7 +714,15 @@ test("the endless hunts, which keep a bank of their own in the quest's zenny, ha
     ),
   );
   assert.ok(ids.size > 300);
-  for (const { id } of ENDLESS_QUESTS) assert.ok(!ids.has(id), `${id} is one of the disc's`);
+  for (const { id } of ENDLESS_QUESTS) {
+    assert.ok(!ids.has(id), `${id} is one of the disc's`);
+    // Not in the table, which is made from the disc's: no elite, at any chance.
+    const q = quest(100);
+    q.cpu.setU16(FILE + 0x64, id);
+    q.monster(0);
+    q.frame();
+    assert.deepEqual(pays(q), [ZENNY, PENALTY]);
+  }
 });
 
 test("the reward screen is told which of the main table's draws the elites added", () => {

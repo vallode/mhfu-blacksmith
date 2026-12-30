@@ -26,6 +26,202 @@ export interface Release extends ReleaseMeta {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.29",
+    savesCarryOver: true,
+    changes: [
+      {
+        kind: "feature",
+        text: "Auto-connect: new setting that turns Online on by itself as you load your hunter. Off by default.",
+      },
+      {
+        kind: "feature",
+        text: "Climbing: auto-climb now has a setting under START → Whetstone → Hunter: off, dash only, or always.",
+      },
+      { kind: "feature", text: "Combine: now opens on a list of what you can make right now." },
+      {
+        kind: "feature",
+        text: "Emergency quests: a High or G Rank hunt may end with an offer of a second, harder one: win or lose everything.",
+      },
+      {
+        kind: "feature",
+        text: "New pact: Empty stomach: lose your meal's stats and Felyne skills. Offline only.",
+      },
+      {
+        kind: "feature",
+        text: "Gathering icon: the icon over your head at gathering spots can now be turned off under START → Whetstone → HUD.",
+      },
+      {
+        kind: "feature",
+        text: "Online Gathering Hall: the list of halls now has a dot for each hunter.",
+      },
+      {
+        kind: "feature",
+        text: "Online Gathering Hall: quests under way now show their stars, monster, map and time limit.",
+      },
+      {
+        kind: "feature",
+        text: "Online Gathering Hall: the hunter who posted a quest is now named first, in yellow.",
+      },
+      { kind: "feature", text: "Online Gathering Hall: SELECT now refreshes the list." },
+      {
+        kind: "feature",
+        text: "Loaded Gunlance: a Gunlance now starts every quest with its shells loaded.",
+      },
+      {
+        kind: "feature",
+        text: "Felyne Kitchen: with a meal's ingredients picked, the chefs' bubbles now hint at the skills they might activate.",
+      },
+      {
+        kind: "feature",
+        text: "Peddling Granny: now sells the items of all five of her stocks at once, today's first.",
+      },
+      {
+        kind: "feature",
+        text: "Peddling Granny: SELECT now shows one kind of item in her Buy lists.",
+      },
+      { kind: "feature", text: "Shortcuts: in the Swamp, a cave now joins areas 8 and 9." },
+      {
+        kind: "feature",
+        text: "Updating your game: in Chrome and Edge on most computers, the site now updates your game file itself, with no new copy to download.",
+      },
+      {
+        kind: "feature",
+        text: "Wardrobe: L now picks a look's armor piece by piece, Blademaster and Gunner mixed.",
+      },
+      { kind: "feature", text: "Wardrobe: L now also puts a weapon on a look or takes it off." },
+      { kind: "change", text: "Online: time to join Pokke Village reduced from 4 seconds to 2." },
+      {
+        kind: "change",
+        text: "Online: Pokke Village now comes back 1 second after leaving a hall, from 7.",
+      },
+      {
+        kind: "change",
+        text: "Favorite equipment: a filtered list's pages in Change Equipment now turn with △ and L or R, as the full box's do.",
+      },
+      {
+        kind: "change",
+        text: "Online Gathering Hall: the list of halls now opens much faster.",
+      },
+      {
+        kind: "change",
+        text: "Online Gathering Hall: time to enter one reduced from 10 seconds to about 1.",
+      },
+      {
+        kind: "change",
+        text: "Item List: quest rewards you always get now show 100% and are listed first on their quest board.",
+      },
+      {
+        kind: "change",
+        text: "In-game language: languages players have started translating are offered, each with how much is done. Spanish has its first lines: camera, HUD and other settings.",
+      },
+      {
+        kind: "change",
+        text: "Peddling Granny: with yellow or black straps, only today's stock is half price, not the rest.",
+      },
+      {
+        kind: "change",
+        text: "Item filters: Cricket, Worm, Firefly and Frog are now under Fish & Bugs, not Tools.",
+      },
+      {
+        kind: "change",
+        text: "START menu: shows 12 options at once in the village and 10 in a quest.",
+      },
+      { kind: "change", text: "START menu: help text is now in the bottom left corner." },
+      {
+        kind: "change",
+        text: "START menu: Save game, Wishlist, Hunt Statistics, Requests and Photo mode are now on the first page.",
+      },
+      {
+        kind: "fix",
+        text: "Pact: Added monster: now shows in Quest Info on every quest, such as deliveries.",
+      },
+      {
+        kind: "fix",
+        text: "Online: after Exit game, a hunter you load is no longer still connected while the setting says OFF.",
+      },
+      {
+        kind: "fix",
+        text: "Online: village quests no longer have a second hunter with your name.",
+      },
+      { kind: "fix", text: "Character select: hunters now show their layered armor and its dyes." },
+      {
+        kind: "fix",
+        text: "Character select: hunters with Hide helmet on no longer show their helmet.",
+      },
+      {
+        kind: "fix",
+        text: "Patching your game: phones with little storage can now download the patched game.",
+      },
+      {
+        kind: "fix",
+        text: "Elite monsters: online, everyone on a quest now meets the same elites and gets their rewards.",
+      },
+      {
+        kind: "fix",
+        text: "Favorite equipment: with a filter on in Change Equipment, L and R turn the stat cards' pages again.",
+      },
+      {
+        kind: "fix",
+        text: "Online Gathering Hall: the list of halls now shows who's inside when opened from a hall too.",
+      },
+      {
+        kind: "fix",
+        text: "Hunter marks: every hunter's mark now shows in Pokke Village with six or more hunters in view.",
+      },
+      {
+        kind: "fix",
+        text: "Hunter marks: a hunter's mark in Pokke Village and the Online Gathering Hall is no longer drawn under the names of hunters behind them.",
+      },
+      {
+        kind: "fix",
+        text: "Hunter marks: your own name tag now shows your mark in Pokke Village.",
+      },
+      { kind: "fix", text: "Monster health: the miner Wyverian no longer gets a gauge." },
+      { kind: "fix", text: "Target camera: it no longer turns to the miner Wyverian." },
+      {
+        kind: "fix",
+        text: "Hunt Statistics: hits on the Veggie Elder and the miner Wyverian no longer count.",
+      },
+      {
+        kind: "fix",
+        text: "Large monsters scatter small ones: the Veggie Elder no longer takes full damage from large monsters.",
+      },
+      {
+        kind: "fix",
+        text: "PPSSPP before 1.20: your graphics and other settings no longer reset for Whetstone.",
+      },
+      {
+        kind: "fix",
+        text: "PPSSPP on phones: your on-screen buttons no longer reset for Whetstone.",
+      },
+      {
+        kind: "fix",
+        text: 'Quest Board: now opens without the 3 second "Processing..." in an Online Gathering Hall.',
+      },
+      {
+        kind: "fix",
+        text: "Signal bars: with these on, quest name plates no longer show hunter marks.",
+      },
+      {
+        kind: "fix",
+        text: "Signal bars: with these off, other hunters now still see your connection.",
+      },
+      {
+        kind: "fix",
+        text: "PSP and PS Vita: putting the console to sleep in the village or the Gathering Hall no longer crashes the game.",
+      },
+      {
+        kind: "fix",
+        text: "Smithy: weapon, armor and decoration lists now open without a freeze.",
+      },
+      {
+        kind: "fix",
+        text: "Wardrobe: the smithy and shop no longer preview a look's weapon in place of the selected one.",
+      },
+      { kind: "fix", text: "60 FPS: Wyvern's Fire no longer flashes the screen white." },
+    ],
+  },
+  {
     version: "2026.12.27",
     savesCarryOver: true,
     changes: [
