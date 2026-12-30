@@ -3,15 +3,18 @@ import http from "node:http";
 import { DASHBOARD_HTML } from "../dashboard.js";
 import { handleRecords, RECORDS_PATHS } from "../records-api.js";
 import type { Context } from "./context.js";
+import { Access } from "./access.js";
 import { DashboardStream } from "./dashboard-stream.js";
 import { guarded } from "./http.js";
 import type { Monitoring } from "./monitoring.js";
 
 export function statsPort(context: Context, monitoring: Monitoring): http.Server {
-  const { hub, book, kept } = context;
+  const { hub, book, kept, log, options } = context;
   const stream = new DashboardStream(context, monitoring);
-  return http.createServer(
-    guarded(hub, (req, res) => {
+  const access =
+    options.access &&
+    new Access({ ...options.access, fetcher: options.fetcher, log: (line) => log(line, "warn") });
+  const answer = guarded(hub, (req, res) => {
       if (req.method !== "GET") {
         res.writeHead(405).end();
         return;
@@ -43,6 +46,12 @@ export function statsPort(context: Context, monitoring: Monitoring): http.Server
         return;
       }
       res.writeHead(404).end();
-    }),
-  );
+    });
+  if (!access) return http.createServer(answer);
+  return http.createServer((req, res) => {
+    void access.allows(req).then((allowed) => {
+      if (allowed) answer(req, res);
+      else res.writeHead(403).end("Log in through Cloudflare Access.\n");
+    });
+  });
 }
