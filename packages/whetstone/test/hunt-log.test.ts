@@ -104,7 +104,7 @@ test("a cleared quest's monster that was driven off is listed, with none slain o
   assert.deepEqual(kept(SLAY, KUT_KU), [KUT_KU, 0, 0, 0], "a siege the fort stood through");
   assert.deepEqual(kept(REPEL, KUT_KU, { slot: 1 }), [KUT_KU, 0, 0, 0], "the second goal");
   assert.deepEqual(kept(REPEL, KUT_KU, { slain: 1 }), [KUT_KU, 1, 0, 0], "slain: listed once");
-  assert.deepEqual(kept(REPEL, KUT_KU, { cleared: false }), [0, 0, 0, 0], "not cleared");
+  assert.deepEqual(kept(REPEL, KUT_KU, { cleared: false }), [KUT_KU, 0, 0, 0], "never met");
   for (const slot of [0, 1])
     assert.deepEqual(kept(SLAY, KUT_KU, { slot, needed: 3 }), [0, 0, 0, 0], "either goal clears");
   assert.deepEqual(kept(SLAY, KUT_KU, { slot: 1, needed: 1 }), [0, 0, 0, 0], "a goal not needed");
@@ -289,6 +289,20 @@ test("each hunt keeps its quest's rank: 1 low, 2 high, 3 G", () => {
   t.save();
   const ranks = history(t.files).records.map((r) => (r.readUInt32LE(0x20) >> 1) & 3);
   assert.deepEqual(ranks.slice(-3), [3, 2, LOW]);
+});
+
+test("each hunt keeps its pacts, as they were on the quest: they're gone by the time it's kept", () => {
+  const PACTS = (0b010 << 28) | (1 << 27) | (0b010 << 24) | (64 << 17) | (15 << 10) | (1 << 3);
+  let sealed = PACTS | 0x80000007; // bits that aren't the pacts' stay out
+  const t = hunt({ files: stickWithSave(), pacts: () => sealed });
+  t.frames();
+  t.home();
+  sealed = 0;
+  t.depart();
+  t.home();
+  t.save();
+  const flags = history(t.files).records.map((r) => r.readUInt32LE(0x20));
+  assert.deepEqual(flags, [PACTS | (LOW << 1), LOW << 1], "with its rank; the next hunt has none");
 });
 
 test("a quest that lends its gear counts as any other, flagged in the file and with a column of its own", () => {
@@ -518,4 +532,326 @@ test("a save after Change Name puts the new name in the file, with no new hunt",
   const { writes } = t.stick;
   t.save();
   assert.equal(t.stick.writes, writes, "written once");
+});
+
+/** Where a test's `struct hunt` and what it points at go. */
+const ADDED = 0x09a70000;
+const EXTRA = 32;
+/** Where the extras' ring is in the totals. */
+const RING = TOTALS + 0xd78;
+const RING_HUNTS = 20;
+const RATHIAN = 1;
+const RATHALOS = 11;
+const LEFT_BEATEN = 1;
+const LEFT_HALF = 16;
+
+type Added = {
+  slain?: number[];
+  large?: number[];
+  goal?: number;
+  result?: number;
+  quest?: number;
+  /** The extra's skills, to tell one from another; none for no extra. */
+  skill?: number;
+  foes?: Record<number, number>;
+};
+
+/** Hands hunt-log.c a hunt with what hunt-stats.c would give it. */
+function add(t: ReturnType<typeof hunt>, o: Added = {}) {
+  const { cpu } = t;
+  cpu.fill(ADDED, 0x1000, 0);
+  const at = {
+    v: ADDED + 0x100,
+    hurt: ADDED + 0x200,
+    slain: ADDED + 0x400,
+    captured: ADDED + 0x500,
+    large: ADDED + 0x600,
+    goals: ADDED + 0x620,
+    foes: ADDED + 0x700,
+    extra: ADDED + 0x800,
+  };
+  [at.v, at.hurt, at.slain, at.captured, at.large, at.goals].forEach((p, k) =>
+    cpu.setU32(ADDED + k * 4, p),
+  );
+  for (const em of o.slain ?? []) cpu.setU16(at.slain + em * 2, 1);
+  for (const em of [...(o.slain ?? []), ...(o.large ?? [])])
+    cpu.setU32(at.large + (em >> 5) * 4, cpu.u32(at.large + (em >> 5) * 4) | (1 << (em & 31)));
+  if (o.goal) cpu.setU8(at.goals, o.goal);
+  cpu.setU16(ADDED + 52, o.quest ?? QUEST_ID);
+  cpu.setU8(ADDED + 56, 7);
+  cpu.setU8(ADDED + 57, o.result ?? CLEARED);
+  if (o.foes) {
+    cpu.setU32(ADDED + 64, at.foes);
+    for (const [em, foe] of Object.entries(o.foes)) cpu.setU8(at.foes + Number(em), foe);
+  }
+  if (o.skill !== undefined) {
+    cpu.setU32(ADDED + 68, at.extra);
+    cpu.fill(at.extra, EXTRA, 0xee); // its tag and foes are hunt-log.c's to fill
+    cpu.setU8(at.extra + 3, o.skill);
+  }
+  cpu.call(t.symbol("rf_hunts_add"), [ADDED]);
+}
+
+/** The extra the save gives for the hunt `back` before the last. */
+function extraOf(t: ReturnType<typeof hunt>, back: number) {
+  const r = t.cpu.call(t.symbol("rf_hunts_recent"), [back]) >>> 0;
+  const e = r && t.cpu.call(t.symbol("rf_hunts_extra"), [r]) >>> 0;
+  return e ? t.cpu.bytes(e, EXTRA) : undefined;
+}
+
+const isMore = (path: string) => /\/HUNTX_/.test(path);
+
+/** HUNTX_'s entries by hunt number, read as `docs/hunt-stats.md` has it. */
+function more(files: Map<string, Buffer>) {
+  const main = history(files);
+  const name = main.name.replace("HUNTS_", "HUNTX_");
+  const file = files.get(name)!;
+  assert.equal(file.toString("latin1", 0, 4), "WHX1");
+  assert.deepEqual([file.readUInt16LE(4), file.readUInt16LE(6)], [RECORD, EXTRA]);
+  const [first, last] = [file.readUInt32LE(12), file.readUInt32LE(16)];
+  assert.equal(file.readUInt32LE(8), main.file.readUInt32LE(8), "the same ID");
+  assert.deepEqual(file.subarray(20, 40), main.file.subarray(20, 40), "and name");
+  const entry = (n: number) => file.subarray(RECORD + (n - first) * EXTRA).subarray(0, EXTRA);
+  return { name, file, first, last, entry };
+}
+/** An entry's skill, or 0 for an empty one, which must be all 0. */
+function skill(entry: Buffer) {
+  assert.equal(entry.length, EXTRA);
+  if (!entry.readUInt16LE(0)) assert.deepEqual(entry, Buffer.alloc(EXTRA));
+  return entry[3]!;
+}
+
+const monstersOf = (r: Buffer) =>
+  Array.from({ length: 8 }, (_, k) => [r[0x24 + k * 2]!, r[0x25 + k * 2]!]);
+
+test("a hunt's extra is in the save, tagged, and in HUNTX_ at its record's place", () => {
+  const t = hunt({ files: stickWithSave() });
+  add(t, { skill: 5 });
+  add(t);
+  add(t, { skill: 7, slain: [KUT_KU], foes: { [KUT_KU]: LEFT_BEATEN } });
+  const last = extraOf(t, 0)!;
+  assert.ok(last.readUInt16LE(0) !== 0);
+  assert.equal(last[3], 7);
+  assert.deepEqual([...last.subarray(18, 26)], [LEFT_BEATEN, 0, 0, 0, 0, 0, 0, 0]);
+  assert.equal(extraOf(t, 1), undefined, "none given");
+  t.save();
+  const { entry, first, last: to } = more(t.files);
+  assert.deepEqual([first, to], [1, 3]);
+  assert.deepEqual(
+    [1, 2, 3].map((n) => skill(entry(n))),
+    [5, 0, 7],
+  );
+  assert.deepEqual(entry(3), last);
+  assert.equal(history(t.files).file.length, 4 * RECORD, "the records' file is as it was");
+  const { writes } = t.stick;
+  t.save();
+  assert.equal(t.stick.writes, writes, "nothing new, nothing written");
+});
+
+test("monsters not beaten are listed after the beaten, with a count of 0 and no totals", () => {
+  const t = hunt({ files: stickWithSave() });
+  add(t, {
+    slain: [RATHALOS],
+    large: [RATHIAN, KUT_KU, 60],
+    goal: KUT_KU,
+    foes: { [RATHIAN]: LEFT_HALF, [KUT_KU]: LEFT_HALF, [RATHALOS]: LEFT_BEATEN, [SMALL]: 9 },
+  });
+  t.save();
+  const r = history(t.files).records[0]!;
+  assert.deepEqual(monstersOf(r).slice(0, 4), [
+    [KUT_KU, 0],
+    [RATHALOS, 1],
+    [RATHIAN, 0],
+    [0, 0],
+  ]);
+  assert.equal(r[0x1c], 1);
+  const foes = [...extraOf(t, 0)!.subarray(18, 22)];
+  assert.deepEqual(foes, [LEFT_BEATEN, LEFT_BEATEN, LEFT_HALF, 0], "driven off counts as beaten");
+  for (const em of [RATHIAN, KUT_KU])
+    assert.deepEqual(t.cpu.bytes(monsterAt(em), 12), Buffer.alloc(12));
+  assert.equal(t.cpu.u16(monsterAt(RATHALOS) + 10), 0, "no fastest: the one driven off counts");
+});
+
+test("a driven off elite keeps its elite bits", () => {
+  const t = hunt();
+  add(t, { large: [KUT_KU], goal: KUT_KU, foes: { [KUT_KU]: 0x40 | LEFT_HALF } });
+  assert.equal(extraOf(t, 0)![18], 0x40 | LEFT_BEATEN);
+});
+
+test("one on the quest whose health was never known is listed, as unknown", () => {
+  const t = hunt({ files: stickWithSave() });
+  const THERE = 0x80;
+  add(t, { large: [RATHIAN, KUT_KU], foes: { [RATHIAN]: THERE, [KUT_KU]: THERE | LEFT_HALF } });
+  t.save();
+  assert.deepEqual(monstersOf(history(t.files).records[0]!).slice(0, 3), [
+    [RATHIAN, 0],
+    [KUT_KU, 0],
+    [0, 0],
+  ]);
+  assert.deepEqual([...extraOf(t, 0)!.subarray(18, 21)], [0, LEFT_HALF, 0]);
+});
+
+test("with the list full, those not beaten are left out, never a beaten one", () => {
+  const t = hunt({ files: stickWithSave() });
+  const slain = [60, 61, 62, 63, 64, 65, 66];
+  const foes = Object.fromEntries([1, 6, 11, ...slain].map((em) => [em, LEFT_HALF]));
+  add(t, { slain, large: [1, 6, 11], foes });
+  t.save();
+  assert.deepEqual(
+    monstersOf(history(t.files).records[0]!).map(([em]) => em),
+    [...slain, 1],
+  );
+  add(t, { slain: [...slain, 67, 68], large: [1], foes: { ...foes, 67: 1, 68: 1 } });
+  t.save();
+  assert.deepEqual(
+    monstersOf(history(t.files).records[1]!).map(([em]) => em),
+    [...slain, 67],
+  );
+});
+
+test("a save from before extras has none, and its hunts are 32 zero bytes in HUNTX_", () => {
+  const t = hunt({ files: stickWithSave() });
+  t.frames();
+  t.home();
+  t.depart();
+  t.home();
+  t.cpu.fill(RING, RING_HUNTS * EXTRA, 0);
+  t.reload();
+  assert.equal(extraOf(t, 0), undefined);
+  // Whatever else is there is nobody's.
+  t.cpu.fill(RING, RING_HUNTS * EXTRA, 0x5a);
+  assert.equal(extraOf(t, 0), undefined);
+  t.save();
+  const { entry } = more(t.files);
+  assert.deepEqual(
+    [1, 2].map((n) => skill(entry(n))),
+    [0, 0],
+  );
+  assert.equal(history(t.files).numbers.length, 2);
+});
+
+test("the save has the last 20 extras, and HUNTX_ keeps what has left them", () => {
+  const t = hunt({ files: stickWithSave() });
+  for (let n = 1; n <= 10; n++) add(t, { skill: n });
+  t.save();
+  for (let n = 11; n <= 45; n++) add(t, { skill: n });
+  assert.equal(extraOf(t, RING_HUNTS - 1)![3], 26);
+  assert.equal(extraOf(t, RING_HUNTS), undefined);
+  t.save();
+  const numbers = Array.from({ length: 45 }, (_, k) => k + 1);
+  const { entry } = more(t.files);
+  assert.deepEqual(
+    numbers.map((n) => skill(entry(n))),
+    numbers.map((n) => (n <= 10 || n > 25 ? n : 0)),
+    "11 to 25 left the save before it was saved",
+  );
+  // Another ring round: what's in the file stays as records leave it.
+  for (let n = 46; n <= 90; n++) {
+    add(t, { skill: n });
+    if (n % 15 === 0) t.save();
+  }
+  t.save();
+  const after = more(t.files);
+  for (let n = 26; n <= 90; n++) assert.equal(skill(after.entry(n)), n, `hunt ${n}`);
+});
+
+test("an older save loaded back: a hunt that's another one now loses the old one's extra", () => {
+  const t = hunt({ files: stickWithSave() });
+  add(t, { skill: 1 });
+  t.save();
+  const older = t.cpu.bytes(TOTALS, 3 * CARD_BYTES);
+  for (const n of [2, 3, 4]) add(t, { skill: n });
+  t.save();
+  const newer = t.cpu.bytes(TOTALS, 3 * CARD_BYTES);
+  t.cpu.write(TOTALS, older);
+  t.reload();
+  t.save();
+  assert.equal(more(t.files).last, 1);
+  // Other quests, so other tags: the harness's clock stands still.
+  add(t, { quest: QUEST_ID + 1 });
+  add(t, { quest: QUEST_ID + 1, skill: 9 });
+  t.save();
+  const { entry, last } = more(t.files);
+  assert.equal(last, 3);
+  assert.deepEqual(
+    [1, 2, 3].map((n) => skill(entry(n))),
+    [1, 0, 9],
+  );
+  t.cpu.write(TOTALS, newer);
+  t.reload();
+  t.save();
+  assert.deepEqual(
+    [2, 3, 4].map((n) => skill(more(t.files).entry(n))),
+    [2, 3, 4],
+  );
+});
+
+test("a second file that fails never harms or holds up the records'", () => {
+  for (const call of ["open", "read", "write"] as const) {
+    const t = hunt({ files: stickWithSave() });
+    t.stick.broken = (c, path) => c === call && isMore(path);
+    add(t, { skill: 1 });
+    t.save();
+    add(t, { skill: 2 });
+    t.save();
+    assert.deepEqual(history(t.files).numbers, [1, 2], call);
+    t.stick.broken = undefined;
+    t.save();
+    const { entry } = more(t.files);
+    assert.deepEqual(
+      [1, 2].map((n) => skill(entry(n))),
+      [1, 2],
+      call,
+    );
+    assert.deepEqual(history(t.files).numbers, [1, 2], call);
+  }
+});
+
+test("an extra only HUNTX_ has isn't zeroed when the file can't be read", () => {
+  const t = hunt({ files: stickWithSave() });
+  add(t, { skill: 1 });
+  t.save();
+  for (let n = 2; n <= 22; n++) add(t, { skill: n });
+  let reads = 0;
+  // The header reads, the entries don't.
+  t.stick.broken = (call, path) => call === "read" && isMore(path) && reads++ > 0;
+  t.save();
+  t.stick.broken = undefined;
+  assert.equal(skill(more(t.files).entry(1)), 1);
+  t.save();
+  assert.equal(skill(more(t.files).entry(1)), 1);
+  assert.equal(skill(more(t.files).entry(22)), 22);
+});
+
+test("a HUNTX_ begun after the records' file starts where it does", () => {
+  const t = hunt({ files: stickWithSave() });
+  for (let n = 1; n <= LOG + 40; n++) {
+    add(t);
+    if (n % 30 === 0) t.save();
+  }
+  t.save();
+  t.files.delete(more(t.files).name);
+  add(t, { skill: 3 });
+  t.save();
+  const { first, last, file, entry } = more(t.files);
+  assert.deepEqual([first, last], [1, LOG + 41]);
+  assert.equal(file.length, RECORD + (LOG + 41) * EXTRA);
+  assert.equal(skill(entry(LOG + 41)), 3);
+});
+
+test("a HUNTX_ that isn't this hunter's is set aside under its own name", () => {
+  const t = hunt({ files: stickWithSave() });
+  add(t, { skill: 1 });
+  t.save();
+  const { name, file } = more(t.files);
+  const broken = Buffer.from(file);
+  broken.writeUInt32LE(0, 0);
+  t.files.set(name, broken);
+  add(t, { skill: 2 });
+  t.save();
+  assert.deepEqual(t.files.get(name.replace(".BIN", ".OL1")), broken);
+  assert.deepEqual(
+    [1, 2].map((n) => skill(more(t.files).entry(n))),
+    [1, 2],
+  );
 });

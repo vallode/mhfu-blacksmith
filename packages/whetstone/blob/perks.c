@@ -562,6 +562,9 @@ static u32 owned_count(void) {
   for (u32 p = 1; p < PERKS; p++) n += owned(p);
   return n;
 }
+/* A hunt's extra keeps the count in 9 bits (rf.h); the root isn't counted. 0 before a save loads. */
+_Static_assert(PERKS <= 512, "rf_perks_owned doesn't fit in 9 bits");
+u32 rf_perks_owned(void) { return save ? owned_count() : 0; }
 static int open_to_buy(u32 p) { return !owned(p) && owned((u32)perks[p].from); }
 /* At the tree's edge: owned, and no owned perk links from it. */
 static int surveys_kept(u32 p);

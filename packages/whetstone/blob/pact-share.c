@@ -95,6 +95,20 @@ u32 rf_pact_said(void) {
          (failed_spent >= 0 ? RF_PACT_SAID_FAILED : 0) | (winded ? RF_PACT_SAID_WIND : 0);
 }
 
+_Static_assert(FIRST_JACKPOT < RF_PACT_FIRST_JACKPOT && RF_PACT_FIRST_JACKPOT + JACKPOTS <= 128,
+               "a card's number is 7 bits, the jackpots' apart");
+u32 rf_pact_record(void) {
+  if (state != SEALED || vote_lost) return 0;
+  u32 held = sealed & taken;
+  u32 all = (u32)taken << RF_PACT_TAKEN_SHIFT | (failed_spent >= 0 ? RF_PACT_RECORD_FAILED : 0);
+  for (u32 k = 0; k < OFFERS; k++) {
+    const u32 p = offer[k].penalty;
+    if (jackpot_lost && offer[k].reward == R_JACKPOT) held &= ~(1u << k); /* its penalty goes on, unpaid */
+    all |= (p < FIRST_JACKPOT ? p + 1 : RF_PACT_FIRST_JACKPOT + p - FIRST_JACKPOT) << RF_PACT_CARD_SHIFT(k);
+  }
+  return all | held << RF_PACT_HELD_SHIFT;
+}
+
 u32 rf_pact_cards_said(struct rf_vote_card *cards) {
   for (u32 k = 0; k < OFFERS; k++) cards[k] = card_of(&offer[k]);
   return perked;

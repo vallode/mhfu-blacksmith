@@ -155,7 +155,7 @@ static struct slot {
   u8 *who; /* this slot's living elite, for the AI op hook */
   u8 elite;
   u8 enraged;
-  u8 downed; /* this elite is counted in `downed` */
+  u8 downed; /* this elite is slain or captured */
   u8 owed;   /* its reward is still to be added: once it's downed */
   /* The area it was last in with the hunter, 0xFFFF none. */
   u16 met;
@@ -199,10 +199,6 @@ static struct slot {
   u8 base[MAX_MATERIALS][6];
   u8 tinted[MAX_MATERIALS][6];
 } slots[MANAGER_SLOTS] __attribute__((aligned(4)));
-
-/* This quest's elites slain or captured, for Hunt Statistics (hunt-stats.c). */
-static u32 downed;
-u32 rf_elites_downed(void) { return downed; }
 
 /* This quest's elites and its rewards as the quest file had them, to add to. */
 static struct {
@@ -332,12 +328,15 @@ static int quest_has_elite(u32 id) {
   return 0;
 }
 
-/* Whether monster `m` of the quest being played is an elite: its roll, as its card's. */
-static int spawn_is_elite(u8 *m) {
+/*
+ * Whether monster `m` of the quest being played is an elite: its roll, as its card's, in `round`.
+ * 0 for the quest's own, which the first that rolls settles.
+ */
+static int spawn_is_elite(u8 *m, u32 round) {
   if (rf_emergency_elite && rf_emergency_elite(m)) return 1;
-  u8 *file = quest.file;
   u8 *qs = *rf_quest;
-  if (!file || !qs) return 0;
+  u8 *file = qs ? *(u8 **)(qs + QUEST_FILE) : 0;
+  if (!file) return 0;
   u8 *record = ((u8 * (*)(u8 *, u8 *)) rf_spawn_record)(qs, m);
   const u32 offset = (u32)(record - file);
   if (!record || record < file || offset > 0xffff) return 0;
@@ -346,12 +345,29 @@ static int spawn_is_elite(u8 *m) {
   if (!e) return 0;
   for (u32 k = 0; k < e[2]; k++) {
     if (e[3 + 2 * k] != offset) continue;
-    take_round();
-    if (!quest_round) quest_round = rf_elite_round();
+    if (!round) {
+      take_round();
+      if (!quest_round) quest_round = rf_elite_round();
+      round = quest_round;
+    }
     return rolls_elite(id, k, *(const s8 *)(record + SPAWN_LEFT),
-                       chance_permille(file[QFILE_RANK], id, file[QFILE_STARS]), quest_round);
+                       chance_permille(file[QFILE_RANK], id, file[QFILE_STARS]), round);
   }
   return 0;
+}
+
+/* For Hunt Statistics: a monster the hunter hasn't met too, by the roll meeting it would make. */
+u32 rf_elite_is(u8 *m, u32 roll) {
+  if (rf_monster_is_siege(m)) return RF_ELITE_NO;
+  /* The hunt is over, but an emergency's second may follow, which this one would be in. */
+  if (*rf_quest && (*rf_quest)[QUEST_STATE]) return RF_ELITE_UNKNOWN;
+  if (rf_emergency_elite && rf_emergency_elite(m)) return RF_ELITE_YES;
+  if (!roll) return RF_ELITE_NO;
+  u32 round = quest_round;
+  /* Settled by no one, as another hunter's may still be heard. */
+  if (!round && !(rf_elite_party && rf_elite_party())) round = rf_elite_round();
+  if (!round) return RF_ELITE_UNKNOWN;
+  return spawn_is_elite(m, round) ? RF_ELITE_YES : RF_ELITE_NO;
 }
 
 /* The card's band, behind the quest's name, when the quest it shows has an elite. */
@@ -1003,7 +1019,7 @@ static void booster(u8 *m, u32 slot, rf_boost *b) {
     s16 max_hp = *(s16 *)(m + UNIT_HP_MAX);
     s16 cur_hp = *(s16 *)(m + UNIT_HP);
     if (max_hp > 0 && cur_hp > 0 && !rf_monster_is_siege(m)) {
-      s->elite = spawn_is_elite(m);
+      s->elite = spawn_is_elite(m, 0);
       /* One that comes once the hunt is over isn't hunted: it adds nothing, nor to what an emergency starts from. */
       if (s->elite && !(*rf_quest)[QUEST_STATE]) {
         if (is_target(m)) pay_elite();
@@ -1019,7 +1035,6 @@ static void booster(u8 *m, u32 slot, rf_boost *b) {
   rf_boost_speed(b, TAIL_SPEED);
   if (!s->downed && (*(s16 *)(m + UNIT_HP) <= 0 || captured(m))) {
     s->downed = 1;
-    downed++;
     if (s->owed && !(*rf_quest)[QUEST_STATE]) pay_elite(); /* not once the hunt is over */
     s->owed = 0;
   }
@@ -1056,7 +1071,6 @@ static void pad(u8 *p) {
   } else {
     quest_over = 1;
     quest_round = 0;
-    downed = 0;
   }
 }
 

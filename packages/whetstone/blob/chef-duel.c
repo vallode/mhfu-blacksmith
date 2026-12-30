@@ -88,6 +88,7 @@ extern const u8 rf_box_count[]; /* count(0, item): how many the box holds */
 extern const u8 rf_add_to_box[] __attribute__((weak));
 /* The hunts kept, with Hunt Statistics (hunt-log.c); none without it. */
 extern const struct hunt_record *rf_hunts_recent(u32 back) __attribute__((weak));
+extern const struct hunt_extra *rf_hunts_extra(const struct hunt_record *r) __attribute__((weak));
 
 /* The Kitchen Board: its state (2 closes it), whether a row is open, its step, the row. */
 #define BOARD_STATE 0
@@ -836,8 +837,8 @@ static u32 lacking(const u16 *f) {
 }
 
 /*
- * The part, filling in rather than farming: a large monster of one of the last FIND_HUNTS hunts, at
- * that quest's rank, none a win has used before, and one of its parts, drawn before the box is
+ * The part, filling in rather than farming: a large monster beaten on one of the last FIND_HUNTS hunts,
+ * at that quest's rank, none a win has used before, and one of its parts, drawn before the box is
  * looked at: a part that's always lacked is no likelier for it. Sent to the box; 0 if none was: the
  * parts drawn held, the box full or the hunts with no part (or no rank: those kept by older versions).
  */
@@ -854,7 +855,9 @@ static u32 find_part(void) {
     /* Lent gear's quests (the Arena's, the Training School's) and hunts kept with no rank have none. */
     const u32 rank = HUNT_RANK(r->flags);
     if (!rank || (r->flags & HUNT_LENT)) continue;
+    const struct hunt_extra *more = rf_hunts_extra ? rf_hunts_extra(r) : 0;
     for (u32 k = 0; k < HUNT_MONSTERS && r->monsters[k].em; k++) {
+      if (!rf_hunts_beaten(r, more, k)) continue;
       const u32 lacked = lacking(finds_of(r->monsters[k].em, rank - 1));
       if (lacked && !rnd(++n)) part = lacked; /* each with the same chance, picked as they come */
     }

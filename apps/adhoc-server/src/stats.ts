@@ -178,6 +178,7 @@ const HUNT_COLUMNS = [
   "fixed",
   "counts",
   "corroborated",
+  "extra",
 ] as const;
 
 /** A statement for each stat's board, its SQL from `sql`. */
@@ -349,7 +350,7 @@ export class StatsStore {
       CREATE INDEX IF NOT EXISTS stat_pairs_b ON stat_pairs (b);
       -- hunts.ts's records. ended and started are ms by the server's clock, clock is the
       -- console's own. monsters is JSON, [{em, slain, captured}], and counts too, by
-      -- COUNTERS' names. log is the save's own file ID, so two saves' numbers, moved to one
+      -- COUNTERS' names, and extra (hunts.ts's HuntExtra, NULL for none). log is the save's own file ID, so two saves' numbers, moved to one
       -- hunter by a relink, stay apart. (hunt_reports, from before any game sent one, was never filled.)
       CREATE TABLE IF NOT EXISTS hunts (
         hunter TEXT NOT NULL,
@@ -383,6 +384,7 @@ export class StatsStore {
         fixed INTEGER NOT NULL,
         counts TEXT NOT NULL,
         corroborated INTEGER NOT NULL DEFAULT 0,
+        extra TEXT,
         PRIMARY KEY (hunter, log, seq)
       );
       CREATE INDEX IF NOT EXISTS hunts_match ON hunts (quest, ended);
@@ -401,8 +403,23 @@ export class StatsStore {
         at INTEGER NOT NULL
       );
     `);
+    this.upgrade();
     this.sql = statements(this.db);
     this.owned = ownedBoards(this.db);
+  }
+
+  /**
+   * Adds the columns a file from an earlier release lacks. A restart has two processes at
+   * once, so it looks again once no other can write. Columns added here must be nullable or
+   * have a default: the release before goes on inserting without them.
+   */
+  private upgrade(): void {
+    const columns = this.db.prepare("PRAGMA table_info(hunts)");
+    const lacks = () => !columns.all().some((c) => c.name === "extra");
+    if (!lacks()) return;
+    this.transaction(() => {
+      if (lacks()) this.db.exec("ALTER TABLE hunts ADD COLUMN extra TEXT");
+    });
   }
 
   /**
@@ -592,7 +609,7 @@ export class StatsStore {
 
   /** Keeps a record, in place of any with its number. */
   addHunt(r: HuntRecord, ended: number, received: number, corroborated = REPORTED): void {
-    const row: Record<(typeof HUNT_COLUMNS)[number], string | number> = {
+    const row: Record<(typeof HUNT_COLUMNS)[number], string | number | null> = {
       hunter: r.hunter,
       log: r.log,
       seq: r.seq,
@@ -624,6 +641,7 @@ export class StatsStore {
       fixed: r.fixed,
       counts: JSON.stringify(r.counts),
       corroborated,
+      extra: r.extra ? JSON.stringify(r.extra) : null,
     };
     this.sql.addHunt.run(...HUNT_COLUMNS.map((name) => row[name]));
   }

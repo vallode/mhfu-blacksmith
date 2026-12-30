@@ -25,6 +25,7 @@ import { hallList, hallQuests } from "./hall-quests.js";
 import { questBoard } from "./quest-board.js";
 import { elites } from "./elites.js";
 import { endless } from "./endless.js";
+import { huntShare } from "./hunt-share.js";
 import { joinRace } from "./races.js";
 import { villageJoin } from "./village-join.js";
 import { villageQuest } from "./village-quest.js";
@@ -39,6 +40,8 @@ export interface PartyTest {
   hunters?: number;
   /** The server hands out an Event Quest (event-quest.ts), so there's one to post whatever the save has. */
   eventQuest?: boolean;
+  /** The server keeps its links and hunts in the run's links.db, for the test to write and read. */
+  linkFile?: boolean;
   /** `check` waits for the games to agree, and notes what's wrong under `when`. */
   run(party: Party, check: Check, seed: number): Promise<void>;
 }
@@ -1187,6 +1190,7 @@ export const TESTS = [
   awayHunters,
   endless,
   elites,
+  huntShare,
   villageDyes,
   villageQuest,
   villageJoin,

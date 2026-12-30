@@ -27,6 +27,7 @@ import {
 import { startServer } from "../src/server.js";
 import { StatsStore } from "../src/stats.js";
 import { SqliteStore } from "../src/store.js";
+import { huntRecord } from "./hunt-record.js";
 import { until } from "./until.js";
 
 const root = mkdtempSync(join(tmpdir(), "adhoc-backup-"));
@@ -341,4 +342,22 @@ test("the home makes one as it starts; a server without links makes none", async
   const tables = stats.db.prepare("SELECT count(*) AS n FROM sqlite_master").get() as { n: number };
   assert.ok(tables.n >= 8);
   stats.close();
+});
+
+test("a copy has the hunts, their extra too", async () => {
+  const { db, home, backups } = setUp();
+  const stats = new StatsStore(db);
+  const extra = { rank: 3, stars: 2, skills: [], perks: 1, defense: 90, foes: [], faints: [] };
+  const armor = { legs: 1, head: 2, chest: 3, arms: 4, waist: 5 };
+  stats.addHunt(huntRecord({ extra: { ...extra, armor } }), START, START);
+  await backups.tick();
+  stats.close();
+  const path = join(root, `restored-${made++}.db`);
+  writeFileSync(path, gunzipSync(readFileSync(join(home, backupName(START)))));
+  const copy = new StatsStore(path);
+  assert.deepEqual(JSON.parse(copy.db.prepare("SELECT extra FROM hunts").get()!.extra as string), {
+    ...extra,
+    armor,
+  });
+  copy.close();
 });

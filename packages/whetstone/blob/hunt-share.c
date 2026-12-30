@@ -26,6 +26,7 @@ u32 rf_link_linked(void);
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 /* hunt-log.c's: not there without hunt statistics, and then neither is the row. */
 __attribute__((weak)) const struct hunt_record *rf_hunts_recent(u32 back);
+__attribute__((weak)) const struct hunt_extra *rf_hunts_extra(const struct hunt_record *r);
 __attribute__((weak)) u32 rf_hunts_now(void);
 __attribute__((weak)) u32 rf_hunts_id(void);
 __attribute__((weak)) extern const char rf_hunts_folder[]; /* "WHSTONE_EU", or empty */
@@ -42,8 +43,10 @@ struct hunt_packet {
   char disc[DISC]; /* "EU", "US", "JP" or "FUC", 0 after */
   u32 log;         /* whose numbers the record's is one of: a new hunter of the same name has its own */
   u32 record[RECORD_WORDS];
+  struct hunt_extra extra; /* all zeros when unknown */
 };
-_Static_assert(sizeof(struct hunt_packet) == 164, "the server reads it by its offsets");
+_Static_assert(sizeof(struct hunt_packet) == 196, "the server reads it by its offsets");
+_Static_assert(__builtin_offsetof(struct hunt_packet, record) == 36, "the record doesn't move");
 
 /*
  * A hunt with no answer goes again this often, this many times; then no more until Online
@@ -81,6 +84,10 @@ static void send(const struct hunt_record *hunt) {
   if (*disc) disc += sizeof "WHSTONE_" - 1;
   for (u32 k = 0; k < DISC; k++) out.disc[k] = *disc ? *disc++ : 0;
   for (u32 k = 0; k < RECORD_WORDS; k++) out.record[k] = ((const u32 *)hunt)[k];
+  /* By bytes, as it may be at any even address. None is zeros, never the last packet's. */
+  const u8 *extra = rf_hunts_extra ? (const u8 *)rf_hunts_extra(hunt) : 0;
+  u8 *to = (u8 *)&out.extra;
+  for (u32 k = 0; k < sizeof out.extra; k++) to[k] = extra ? extra[k] : 0;
   rf_ghost_to_beacon(&out, sizeof out);
 }
 
@@ -136,8 +143,8 @@ static void set(u32 choice) {
 /* Its help: 6 lines of 26 columns. */
 static const struct rf_setting setting = {
     "Share Hunt Stats",
-    "Puts each new hunt, with\nyour name, on Whetstone's\nboards and charts. Link\n"
-    "to Discord first. /unlink\nthere deletes them.",
+    "Puts each new hunt, pacts,\nyour build, rank, faints\nand name on Whetstone's\n"
+    "boards and charts. Link\nto Discord first. /unlink\nthere deletes them.",
     choices, 2, get, set, RF_GROUP_ONLINE};
 
 void rf_share_init(void) {

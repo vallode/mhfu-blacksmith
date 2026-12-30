@@ -437,24 +437,6 @@ function quest(
   };
 }
 
-test("elites slain or captured are counted once each, until the village", () => {
-  const q = quest(100);
-  const [slain, caught] = [q.monster(0), q.monster(1)];
-  const downed = () => q.cpu.call(q.g.symbol("rf_elites_downed"), []);
-  q.frame();
-  assert.equal(downed(), 0);
-  q.cpu.setU16(slain + 0x2e4, 0);
-  q.frame();
-  q.frame();
-  assert.equal(downed(), 1);
-  q.capture(caught);
-  q.frame();
-  q.frame();
-  assert.equal(downed(), 2);
-  q.village();
-  assert.equal(downed(), 0);
-});
-
 test("an elite has more HP, attack, speed and size, and a shorter fuse for longer rage", () => {
   const q = quest(100);
   const m = q.monster(0, LARGE, 480, 480);
@@ -3496,3 +3478,65 @@ for (const region of ["EU", "US", "JP", "FUC"] as const) {
     },
   );
 }
+
+/** `rf_elite_is(m, roll)`: 0 unknown, 1 no, 2 yes. */
+const eliteIs = (q: ReturnType<typeof quest>, m: number, roll = 1) =>
+  q.cpu.call(q.g.symbol("rf_elite_is"), [m, roll]);
+const leave = (q: { cpu: ReturnType<typeof quest>["cpu"] }, m: number) =>
+  q.cpu.setU8(m + 4, q.cpu.u8(m + 4) & ~1);
+
+test("one the hunter hasn't met is told an elite by the roll meeting it makes", () => {
+  for (const chance of [0, 50, 100]) {
+    const q = quest(chance);
+    const slots = [0, 1, 2, 3].map((k) => q.monster(k));
+    slots.forEach((m) => leave(q, m));
+    q.frame();
+    const told = slots.map((m) => eliteIs(q, m));
+    for (const m of slots) q.cpu.setU8(m + 4, 3);
+    q.frame();
+    const met = slots.map((m) => (q.cpu.u16(m + 0x41e) > 480 ? 2 : 1));
+    assert.deepEqual(told, met, `${chance}%`);
+    assert.deepEqual(
+      slots.map((m) => eliteIs(q, m)),
+      met,
+      `${chance}%, once met`,
+    );
+    assert.deepEqual(
+      slots.map((m) => eliteIs(q, m, 0)),
+      [1, 1, 1, 1],
+      "no emergency's",
+    );
+    q.cpu.setU8(QUEST, 1);
+    assert.deepEqual(
+      slots.map((m) => eliteIs(q, m)),
+      [0, 0, 0, 0],
+      "the hunt is over",
+    );
+  }
+});
+
+test("online, whether one is an elite waits for the poster's round, which no other settles", () => {
+  const rounds = byRound(20);
+  for (const [k, elite] of rounds.entries()) {
+    const q = party();
+    q.takes(MAC.host);
+    q.task("lobby_task");
+    q.frame();
+    q.task("game_task");
+    q.clock(200000);
+    q.header(ONE_MONSTER);
+    const m = q.monster(0);
+    leave(q, m);
+    // One that rolls for nothing: its record isn't in the quest's table.
+    q.monster(3);
+    q.frame();
+    assert.equal(eliteIs(q, m), 0);
+    q.hears(MAC.host, k + 1);
+    q.frame();
+    q.frame();
+    assert.equal(eliteIs(q, m), elite ? 2 : 1, `the host's round ${k + 1}`);
+    q.cpu.setU8(m + 4, 3);
+    q.frame();
+    assert.equal(q.cpu.u16(m + 0x41e), elite ? 720 : 480);
+  }
+});
