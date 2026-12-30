@@ -11,6 +11,7 @@ import { PastEndError } from "../block-cache.js";
 import { shimmed } from "../bundle.js";
 import { isDiscFormatError } from "../check-error.js";
 import type { Request, Response } from "../protocol.js";
+import { fakeStorage } from "./fake-storage.js";
 
 /** A script as the build bundles it, unminified. `entry` is relative to the app. */
 async function bundled(entry: string, globalName?: string): Promise<string> {
@@ -70,6 +71,8 @@ async function harness(
     /** Filled with the progress it's sent. */
     progress?: number[];
     fetch?: (url: string) => Promise<unknown>;
+    /** Its private storage. With one, it has no room for Blobs. */
+    navigator?: object;
   } = {},
 ) {
   const {
@@ -77,6 +80,7 @@ async function harness(
     failure = new DOMException("gone", "NotReadableError"),
     progress = [],
     fetch = ASSET_FETCH,
+    navigator,
   } = options;
   const code = await bundled("worker.ts");
   const iso = {
@@ -100,11 +104,19 @@ async function harness(
     self,
     fetch,
     FileReaderSync: class {
-      readAsArrayBuffer({ start, end }: { start: number; end: number }) {
+      readAsArrayBuffer(blob: Blob | { start: number; end: number }) {
+        if (blob instanceof Blob) {
+          if (navigator) throw new DOMException("dropped", "NotReadableError");
+          return new ArrayBuffer(1);
+        }
+        const { start, end } = blob;
         if (end > readable) throw failure;
         return new Uint8Array(disc.subarray(start, end)).buffer;
       }
     },
+    Blob,
+    navigator,
+    crypto,
     DOMException,
     TextDecoder,
     TextEncoder,
@@ -160,7 +172,7 @@ test("the built worker loads and patches a disc without Node", async () => {
   const { response, progress } = await run({ progress: true });
   assert.equal(response.type, "done", response.type === "error" ? response.message : "");
   assert.ok(
-    response.type === "done" && response.segments?.some((segment) => "data" in segment),
+    response.type === "done" && response.segments?.some((segment) => "blob" in segment),
     "the disc wasn't changed",
   );
   assert.equal(progress.at(-1), 1, "the bar ends full");
@@ -291,6 +303,23 @@ test("a failed asset fetch isn't cached, so a later run can try again", async ()
   assert.equal(calls, 4, "both assets were fetched again after the failed run");
 });
 
+test("a disc the browser has no Blobs for goes in a file, held until it's released", async () => {
+  const { navigator, files, held } = fakeStorage();
+  const worker = await harness(buildFixtureDisc(), { navigator });
+  const made = await worker.ask({
+    type: "run",
+    iso: worker.iso,
+    settings: defaultWhetstoneSettings(),
+    options: {},
+  });
+  assert.ok(made.type === "done" && made.file);
+  assert.deepEqual([...files.keys()], [made.file]);
+  assert.deepEqual(held, [{ name: made.file }]);
+  assert.equal((await worker.ask({ type: "release" })).type, "released");
+  await new Promise((done) => setTimeout(done));
+  assert.deepEqual(held, []);
+});
+
 // The shared code catches a failed read of the undo record as a damaged one, and a run could
 // leave out what it couldn't read.
 test("a Whetstone game the browser stops reading partway couldn't be read, not damaged", async () => {
@@ -303,10 +332,11 @@ test("a Whetstone game the browser stops reading partway couldn't be read, not d
   }));
   assert.ok(made.type === "done" && made.segments);
   const patched = Buffer.concat(
-    made.segments.map((s) => {
-      assert.ok(!("blob" in s));
-      return "data" in s ? s.data : disc.subarray(s.start, s.end);
-    }),
+    await Promise.all(
+      made.segments.map(async (s) =>
+        "blob" in s ? new Uint8Array(await s.blob.arrayBuffer()) : disc.subarray(s.start, s.end),
+      ),
+    ),
   );
   const check = (readable: number) => answer(patched, (iso) => ({ type: "check", iso }), readable);
   const whole = await check(patched.length);

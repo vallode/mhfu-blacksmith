@@ -68,6 +68,9 @@
           <input type="file" id="iso" accept=".iso" class="visually-hidden" />
         </label>
         <p class="status visually-hidden" id="check-status" role="status"></p>
+        <button type="button" class="link-button" id="plain-pick" hidden>
+          Browser won't open your game? Choose it another way
+        </button>
         <p class="note">
           Updating Whetstone? Save in the game first, not with a PPSSPP save state, and keep a
           backup of your save. <a href="faq.html#updates">More about saves</a>
@@ -126,7 +129,14 @@
 
       <!-- Review, share and run -->
       <section class="panel" data-step="review" hidden>
-        <p class="intro">Ready? This makes a new copy of your game with Whetstone added.</p>
+        <p class="intro" id="review-copy">
+          Ready? This makes a new copy of your game with Whetstone added.
+        </p>
+        <p class="intro" id="review-update" hidden>
+          Ready? This updates the game you chose, so there's nothing to download. Close the game
+          first, and let any download of it finish. Your browser will ask to save changes to the
+          file.
+        </p>
         <dl class="summary" id="summary"></dl>
 
         <div id="share-block">
@@ -148,8 +158,10 @@
         <div class="go">
           <button type="button" class="button primary" id="run">
             <span class="icon" style="--icon: url(images/max.png)" aria-hidden="true"></span>
-            Patch my game
+            <span id="run-label">Patch my game</span>
           </button>
+          <button type="button" class="button" id="run-copy" hidden>Make a new copy instead</button>
+          <p class="status" id="ask-status" role="status"></p>
         </div>
       </section>
 

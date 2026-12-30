@@ -27,27 +27,33 @@
  *   (Hide helmet's reload queue). Only with online play on: without it, or
  *   where that code isn't found, they're 0 and a look changes for the others
  *   at the next join.
+ * - The character select screen's hunters, drawn in the look worn in their own
+ *   slots (`save-preview.ts`).
  * - For the dyes (`dyes.ts`), where the hunters' loaded pieces are.
  * - The armour names: the text getter's groups 7, 9, 11, 13 and 15 (head,
  *   chest, arms, waist, legs), stubs after `TEXT_GROUPS`' items.
  */
 import { decodeObjects } from "../blob/link.js";
 import { WARDROBE_OBJECTS } from "../blob/wardrobe-object.js";
-import type { FeatureContext, LoaderFeature } from "../mods.js";
+import type { LoadedOverlay } from "../game/load.js";
+import type { FeatureContext, LoaderCall, LoaderFeature } from "../mods.js";
 import { dyeData, dyesObjects, findDyePieces } from "./dyes.js";
 import { HOOK, type EntryHook } from "./game-hooks.js";
 import { TEXT_GROUPS } from "./game-sites.js";
 import { findNetManager } from "./hall-marks.js";
 import { prepareHelmet } from "./helmet.js";
+import { prepareFavorites } from "./favorites.js";
 import { findTextExterns } from "./hud-text.js";
 import { prepareItemSets } from "./item-sets.js";
 import { findExtraHunter } from "./extra-hunter.js";
 import { findGhostNet, findLobbyDrawSlot, netExterns, netShareObjects } from "./village-ghosts.js";
+import { savePreviewPart, savePreviewObjects } from "./save-preview.js";
 import { findTextNames, findWeaponTables } from "./weapon-tree.js";
 import {
   codeSegment,
   findUnique,
   jTo,
+  codeWordsOr0,
   jumpTarget,
   luiLwAddress,
   op,
@@ -285,6 +291,7 @@ export const wardrobeObjects = () => [
   ...decodeObjects(WARDROBE_OBJECTS),
   ...dyesObjects(),
   ...netShareObjects(),
+  ...savePreviewObjects(),
 ];
 
 /** lobbyNetExterns' why when online play is off. */
@@ -352,6 +359,91 @@ export const wardrobeNetExterns = (game: FeatureContext["game"], online: boolean
     }),
   );
 
+/** A row's case in the Item Box's draw is `jal draw; move $a0, $s0; b; nop`: Change Equipment's is two before Sell's. */
+const CHANGE_BEFORE_SELL = 2 * 0x10;
+const DRAW_SLOT = 0x02002021; // move $a0, $s0
+/**
+ * In the draw of Change Equipment's grid (EU 0x09AE4D98), up to 0x300 bytes
+ * before its call of the grid (0x218 on EU and US, 0x1c8 on JP): `jal header; move $a0, $s1`, whose header (EU 0x09AE92D8) prints
+ * Skill Info's button at 8, 42 (`addiu $a1, $zero, 8; addiu $a2, $zero, 0x2a`),
+ * then `jal hint; addiu $a1, $zero, 3`, an EBOOT function (EU 0x08819CF8) that
+ * prints SELECT's, Sort.
+ */
+const HEADER_BEFORE_GRID = 0x300;
+const HEADER_SLOT = 0x02202021; // move $a0, $s1
+const HEADER_AT = [0x24050008, 0x2406002a] as const;
+const HEADER_AT_OFFSET = 0x24;
+/**
+ * In the grid, for each piece not worn: `jal can_wear; move $a1, $s4; andi
+ * $v0, $v0, 0xff; bnezl $v0`, an EBOOT function (EU 0x08837CA4) that says
+ * whether the hunter can wear it with the weapon held, or it's drawn dark.
+ */
+const WEARABLE_AFTER = [0x02802821, 0x304200ff, 0x5440] as const;
+const GRID_BYTES = 0x1800;
+/**
+ * In Change Equipment's run, in its grid's step (EU 0x09ADFB30): `jal pages; addiu $a2, $zero,
+ * 0x100; sb $v0, 0x56($s2)`, an EBOOT function (EU 0x088303E8) that counts the
+ * cards' pages.
+ */
+const PAGES_AFTER = [0x24060100, 0xa2420056] as const;
+const RUN_BYTES = 0xa00;
+const SORT_AFTER_HEADER = 0x10;
+const SORT_SLOT = 0x24050003; // addiu $a1, $zero, 3
+
+/** What a look's pieces need of Change Equipment's screen: its draw, its header's two calls and its grid's of whether a piece can be worn; or why not. */
+export function findChangeScreen(
+  lobbyTask: LoadedOverlay,
+  sellDraw: number,
+):
+  | { draw: number; pages: number; header: LoaderCall; sort: LoaderCall; wearable: LoaderCall }
+  | string {
+  const grid = prepareFavorites(lobbyTask);
+  if (typeof grid === "string") return grid;
+  const at = codeWordsOr0(lobbyTask.ovl.reader.buf, lobbyTask.ovl.loadBase);
+  const mismatch = "this game's Change Equipment screen doesn't match";
+  const drawCall = sellDraw - CHANGE_BEFORE_SELL;
+  if (at(drawCall) >>> 26 !== 3 || at(drawCall + 4) !== DRAW_SLOT) return mismatch;
+  const gridCall = grid.calls[0]!.call;
+  const headers: number[] = [];
+  for (let pc = gridCall - HEADER_BEFORE_GRID; pc < gridCall; pc += 4) {
+    const sort = pc + SORT_AFTER_HEADER;
+    if (at(pc) >>> 26 !== 3 || at(pc + 4) !== HEADER_SLOT) continue;
+    if (at(sort) >>> 26 === 3 && at(sort + 4) === SORT_SLOT) headers.push(pc);
+  }
+  if (headers.length !== 1) return mismatch;
+  const [headerCall] = headers as [number];
+  const sortCall = headerCall + SORT_AFTER_HEADER;
+  const from = grid.externs.rf_grid!;
+  const wearable: number[] = [];
+  for (let pc = from; pc < from + GRID_BYTES; pc += 4) {
+    if (at(pc) >>> 26 !== 3 || at(pc + 4) !== WEARABLE_AFTER[0]) continue;
+    if (at(pc + 8) === WEARABLE_AFTER[1] && at(pc + 12) >>> 16 === WEARABLE_AFTER[2])
+      wearable.push(pc);
+  }
+  if (wearable.length !== 1) return mismatch;
+  const [wearableCall] = wearable as [number];
+  const pages: number[] = [];
+  const run = grid.externs.rf_favorites_change_run!;
+  for (let pc = run; pc < run + RUN_BYTES; pc += 4) {
+    if (at(pc) >>> 26 === 3 && PAGES_AFTER.every((w, k) => at(pc + 4 + k * 4) === w))
+      pages.push(pc);
+  }
+  if (pages.length !== 1) return mismatch;
+  const header = jumpTarget(at(headerCall), headerCall);
+  if (!HEADER_AT.every((w, k) => at(header + HEADER_AT_OFFSET + k * 4) === w)) return mismatch;
+  return {
+    draw: jumpTarget(at(drawCall), drawCall),
+    pages: jumpTarget(at(pages[0]!), pages[0]!),
+    header: { call: headerCall, target: header, overlay: lobbyTask },
+    sort: { call: sortCall, target: jumpTarget(at(sortCall), sortCall), overlay: lobbyTask },
+    wearable: {
+      call: wearableCall,
+      target: jumpTarget(at(wearableCall), wearableCall),
+      overlay: lobbyTask,
+    },
+  };
+}
+
 export const wardrobe: LoaderFeature = {
   title: "Wardrobe",
   on: (settings) => settings["box.wardrobe"],
@@ -363,24 +455,40 @@ export const wardrobe: LoaderFeature = {
     if (typeof sets === "string") return sets;
     const text = findTextExterns(game.eboot!, sites);
     if (typeof text === "string") return text;
+    const preview = savePreviewPart(game.eboot!);
     // For the report: Item Sets goes in with the same finder, so it's in when it's on.
     const after = settings["pouch.itemSets"] ? "Item Sets" : "Sell Item";
     const [label, run, draw] = sets.calls;
     const net = wardrobeNetExterns(game, settings["online.play"]);
+    // favorites.c draws a look's pieces in Change Equipment's grid.
+    const change = settings["box.favorites"]
+      ? findChangeScreen(game.lobbyTask, draw!.call)
+      : "Favorite equipment is off";
+    const pieces = typeof change === "string" ? null : change;
     return {
       objects: wardrobeObjects(),
       externs: {
         ...sets.externs,
         ...look.externs,
         ...net.externs,
+        ...preview.externs,
         rf_fill: text.rf_fill!,
         rf_wardrobe_label: label!.target,
         rf_wardrobe_run: run!.target,
         rf_wardrobe_draw: draw!.target,
+        rf_wardrobe_change_draw: pieces?.draw ?? 0,
+        rf_wardrobe_change_pages: pieces?.pages ?? 0,
+        rf_wardrobe_change_header: pieces?.header.target ?? 0,
+        rf_wardrobe_change_sort: pieces?.sort.target ?? 0,
+        rf_wardrobe_change_wearable: pieces?.wearable.target ?? 0,
       },
       data: dyeData(game.region),
       // Item Sets' calls, which the loader hooks once when both rows are in.
-      calls: sets.calls.map(({ site: _, ...call }) => call),
+      calls: [
+        ...sets.calls.map(({ site: _, ...call }) => call),
+        ...(pieces ? [pieces.header, pieces.sort, pieces.wearable] : []),
+        ...preview.calls,
+      ],
       entryHooks: look.hooks,
       // One more row, after Item Sets' if it went in: the blob's is the last.
       patch: (edits) => sets.patch(edits.overlay(game.lobbyTask)),
@@ -388,9 +496,13 @@ export const wardrobe: LoaderFeature = {
         title: "Wardrobe",
         notes: [
           `The Item Box's menu has a Wardrobe row after ${after}: 32 looks of layered armour, 8 a page. The confirm button wears a look (the hunter is drawn in it; the real armour stays on, with its defense and skills), △ registers the armour worn and the weapon held as the look, □ deletes it, SELECT names it and R dyes it: a color for each piece's body and one for its trim. A piece the hunter's sex can't wear shows the real one, and the look's weapon shows only over a weapon of the same type.`,
+          pieces
+            ? "L opens a look's pieces on the game's Change Equipment screen, to change one at a time for any armor in the box, Blademaster and Gunner mixed."
+            : `A look's pieces can't be changed one at a time: ${change as string}.`,
           net.why === undefined
             ? "Other hunters online see the look, also when it changes in the Gathering Hall."
             : `Other hunters online see the look worn when the hunter joined the Gathering Hall (a change there reaches them when they join again: ${net.why}).`,
+          ...preview.notes,
         ],
         lines: [],
         summary: "Wardrobe: 32 layered armour looks at the Item Box",

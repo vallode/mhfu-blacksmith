@@ -77,6 +77,8 @@ INIT(combine_list)
 INIT(item_filters)
 /* After send-all and the menu, which make the menus' draw call first. */
 INIT(combine)
+/* Its calls are the character select screen's own: its place doesn't matter. */
+INIT(save_preview)
 INIT(supply_mark)
 INIT(item_sets)
 INIT(wardrobe)

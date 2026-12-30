@@ -69,6 +69,9 @@ const MENU_SETTING_OBJECTS = new Set([
   "village-night.o",
 ]);
 
+/** The gathering icon's setting (`perks-gathering.c`): its name, help and values. */
+const GATHER_ICON_ROW = /^(Gathering icon|The icon over your head\n[^]*|OFF|ON)$/;
+
 /** Uppercase option value labels drawn between `◀ ▶` in `menu.c` (max 9 cols). */
 const UPPERCASE_CHOICE = /^[A-Z0-9][A-Z0-9 :/-]{0,11}$/;
 
@@ -286,8 +289,10 @@ export function limitForBlobString(objectName: string, english: string): StringL
   // Its row there, in the same window; the rest of `link.o` is its own window's (below).
   const linkValue = objectName === "link.o" && (english === "Link" || english === "Linked");
   const linkRow = linkValue || (objectName === "link.o" && english === "Link to Discord");
+  // The gathering icon's row there; the rest of `perks.o` is Guild perks' own (below).
+  const gatherRow = objectName === "perks.o" && GATHER_ICON_ROW.test(english);
   // START menu settings (`menu.c` window: names 20 cols / 23 bytes, values 9 cols, help 28 cols × 6 lines)
-  if (MENU_SETTING_OBJECTS.has(objectName) || linkRow) {
+  if (MENU_SETTING_OBJECTS.has(objectName) || linkRow || gatherRow) {
     // `ratio.c` HUD width preview panel (`WINDOW_W = 256` -> 34 cols inside, `width_text[128]`).
     if (
       objectName === "ratio.o" &&

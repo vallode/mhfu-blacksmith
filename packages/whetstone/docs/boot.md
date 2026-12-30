@@ -126,6 +126,31 @@ characters on JP fill that. The screen
 comes before any save is loaded, so `rf_init` registers this callback at boot
 too ([Load moment](code-loader.md#load-moment)).
 
+## Hunters on the character select screen
+
+The screen's hunters wear what Whetstone draws them in once loaded: the layered
+armor worn, its weapon and dyes, and no helmet with Hide helmet on, each by their
+own save slot. `src/patches/save-preview.ts` finds the code,
+`blob/save-preview.c` says which slot, and the Wardrobe and Hide helmet
+(`blob/wardrobe.c`, `blob/helmet.c`) answer from it.
+
+What the game does (EU addresses; the code is the same on EU, US, JP and FUC):
+
+- In the select object's state 2 a step (EU 0x088C0E58, called at 0x088BCBFC) runs every
+  frame until the hunters are built. It copies each used slot's looks and
+  equipment from the file to player record n, the slot's number, and loads the
+  parts with the quests' part loader, so every question goes through the
+  getters by record that Hide helmet and the Wardrobe already hook.
+- No save has loaded then, or the one loaded is the last one played: whose
+  record is the local hunter's says nothing here.
+- The states after it draw them with EU 0x088C1178, once a frame.
+
+Hook 8 takes the step's call and one of the drawing routine's (EU 0x088C1260),
+and the screen counts as up for 8 pad frames after either. They're told by their
+site: the town moves its hunters with the second one's target too, and other
+features hook those calls. The three features' callbacks are registered at boot
+as well (`rf_init`, `RF_BOOT`), before any save has loaded.
+
 ## Save folder
 
 Every disc Whetstone writes saves in a folder of its own (not an option;

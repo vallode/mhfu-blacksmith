@@ -319,6 +319,8 @@ struct rf_save_data {
   u8 auto_connect;
   /* Combine by result (combine-list.c): 1 when Combine opens on the game's picking of ingredients */
   u8 combine_by_item;
+  /* Gathering icon (perks-gathering.c): off 0 + 1 or on 1 + 1; 0 for the disc's default */
+  u8 gather_icon;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /* The Request Board's postings (requests.h names the values). */
@@ -491,6 +493,7 @@ RF_SAVE_AT(comrade_color, 3751);
 RF_SAVE_AT(auto_climb, 3771);
 RF_SAVE_AT(auto_connect, 3772);
 RF_SAVE_AT(combine_by_item, 3773);
+RF_SAVE_AT(gather_icon, 3774);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \
@@ -1403,8 +1406,29 @@ void rf_list_window(u8 *hud, u32 x, u32 y, u32 w, u32 tall, u32 rows, const char
  */
 #define RF_BOX_PAGE_BYTES 1200
 extern u8 rf_box_page[RF_BOX_PAGE_BYTES];
+/*
+ * What Change Equipment's grid shows in place of the box, or 0 for the box: another
+ * feature's pieces while it draws that screen (wardrobe.c). favorites.c draws them.
+ */
+struct rf_box_view {
+  const u16 *listed; /* box slots, in the order shown */
+  u32 count, at;     /* how many, and the cursor's place in them */
+  const u16 *worn;   /* the six slots marked as worn, 0xFFFF for none, in SAVE_EQUIPPED's order */
+  u32 busy;          /* a list is open over it: a tap of triangle marks no favorite */
+};
+extern const struct rf_box_view *rf_box_view;
 /* A box grid's cursor after the d-pad, L or R in a list of `last` + 1 cells (runtime.c). */
 u32 rf_grid_step(u32 view, u32 last, u32 buttons);
+/*
+ * Which of L and R turn the grid's page on Change Equipment's screen, by the
+ * buttons just pressed and those held: only with triangle. Alone they turn the cards'.
+ */
+static inline u32 rf_change_grid_turn(u32 pressed, u32 held) {
+  const u32 sides = RF_BUTTON_L | RF_BUTTON_R;
+  if ((held & sides) == sides) return 0; /* as the game's grid */
+  if (pressed & RF_BUTTON_TRIANGLE) return held & sides;
+  return held & RF_BUTTON_TRIANGLE ? pressed & sides : 0;
+}
 /*
  * The smithy's Improve Weapon box (Weaponcraft's), shown with its windows
  * slid in: task 2, step 6 (its list), second menu 1, the box's flag.

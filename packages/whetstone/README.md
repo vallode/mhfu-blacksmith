@@ -4,8 +4,9 @@ An overhaul for **Monster Hunter Freedom Unite / Monster Hunter Portable
 2nd G**: camera, HUD, quality-of-life and monster behaviour mods, patched
 into your own disc image. It reads your EU (ULES01213), US (ULUS10391), JP
 (ULJM05500) or FUC disc and writes a new ISO with the mods in, plus a log of what went in.
-It shuffles nothing and never ships game data: it only edits a copy of a
-disc you supply. Its web app is `apps/whetstone`.
+It shuffles nothing and never ships game data: it only edits a disc you
+supply, and never an original itself, only a copy. Its web app,
+`apps/whetstone`, can also update a disc Whetstone made in its own file.
 
 Licensed **GPL-3.0-or-later** (see `LICENSE`), because it builds on
 `packages/mhfu-extract`'s readers and ciphers, which are GPL.
@@ -207,6 +208,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`hud.sharpnessEdge`](docs/hud.md#sharpness-edge)                               | `false`  | The blade's edge shows how much of the current sharpness colour is left                                                                                                                                                                                                                                |
 | [`hud.lostStamina`](docs/hud.md#lost-stamina)                                   | `true`   | A dim track past the stamina bar's end to 150, notched each Ration's worth; health's back to its most this quest                                                                                                                                                                                       |
 | [`hud.buffTimers`](docs/buff-timers.md)                                         | `true`   | By the hunter's name in a quest, active buffs and horn songs take turns, each icon draining as its time runs out and flashing in its last 10 seconds; holding L unfurls them all in a row                                                                                                              |
+| [`hud.gatherIcon`](docs/gathering-icon.md)                                      | `true`   | Over the hunter's head in a quest, an icon for what can be gathered, mined, caught or fished there, with the button that does it (needs `guild.perks`)                                                                                                                                                 |
 | [`hud.hornSongs`](docs/hud.md#horn-songs)                                       | `notes`  | In a quest with a Hunting Horn, hold L to list its songs: `notes` as the HUD's staff draws them, `numbers` as their numbers on the horn, or `off`                                                                                                                                                      |
 | [`hud.size`](docs/hud.md#hud-size)                                              | `100`    | The quest's health, sharpness, name and item bar at `75` or `50` percent of their size                                                                                                                                                                                                                 |
 | [`hud.minimapSize`](docs/hud.md#minimap-size)                                   | `100`    | The quest's minimap at `75` or `50` percent of its size, in the top right corner                                                                                                                                                                                                                       |
@@ -241,7 +243,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`box.itemFilters`](docs/item-box.md#item-filters)                              | on       | SELECT in Take Out, Combine (picking materials) and Sell Item shows only one kind of item (plants, monster parts, jewels and so on), or sorts as before                                                                                                                                                |
 | [`box.quickEquip`](docs/items.md#quick-equipment-change)                        | on       | Change Equipment puts a piece on without asking, and the hunter's new look loads in a few frames in town                                                                                                                                                                                               |
 | [`box.quickItems`](docs/item-box.md#quick-item-transfers)                       | on       | Put In at the Item Box skips the "Item deposited." page, and a quest's Supply Box takes the next item without a second's wait                                                                                                                                                                          |
-| [`box.wardrobe`](docs/items.md#wardrobe)                                        | on       | A Wardrobe row at the Item Box: 32 named looks of layered armor and a weapon, registered from what you wear; the hunter is drawn in the look, its pieces [dyed](docs/dyes.md) as you like, while the real equipment stays on                                                                           |
+| [`box.wardrobe`](docs/items.md#wardrobe)                                        | on       | A Wardrobe row at the Item Box: 32 named looks of layered armor and a weapon, registered from what you wear or put together a piece at a time, Blademaster and Gunner armor mixed; the hunter is drawn in the look, its pieces [dyed](docs/dyes.md) as you like, while the real equipment stays on     |
 | [`pouch.itemSets`](docs/items.md#item-sets)                                     | on       | An Item Sets row in the Item Box's menu: 16 pouch loadouts to register and load in one press                                                                                                                                                                                                           |
 | [`pouch.putAll`](docs/item-box.md#put-all)                                      | on       | △ at the house's Item Box puts the whole item pouch in the box, or loads your chosen Item Set again                                                                                                                                                                                                    |
 | [`pouch.supplyMark`](docs/items.md#supply-items)                                | on       | A yellow tab marks supply items in the item pouch, a cyan one Account Items                                                                                                                                                                                                                            |
@@ -341,6 +343,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [The Quest Board online](docs/quest-board.md): Faster Quest Board
 - [Online quests' pacts](docs/pact-online.md): The vote; The cards; The server
 - [Guild perks](docs/guild-perks.md): Second Comrade
+- [Gathering icon](docs/gathering-icon.md): when it shows, its icon and button, and how it's drawn
 - [The starter perks](docs/guild-perks-starter.md)
 - [The Apothecary](docs/guild-perks-apothecary.md)
 - [Uncharted perks](docs/guild-perks-uncharted.md)
@@ -515,6 +518,9 @@ toolchain and what else was tried.
   patched, the original's size, and the version and settings that made it.
   A DATA.BIN stored plain is too big to hold: the record says where it is
   instead (format 2), and the cipher is put back on as it's read.
+  It starts a whole number of 8 MB steps past the original's end
+  (`UNDO_STEP`), so the files before it can grow without moving it: the site
+  updates a disc in place, and writes only what differs.
   A run over a disc that has one (`openForPatching`) reads it as the
   original (`RestoredSource`), so a newer release updates a Whetstone disc
   without the player's original and makes the same disc, byte for byte;

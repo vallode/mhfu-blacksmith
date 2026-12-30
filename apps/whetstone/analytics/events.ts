@@ -27,14 +27,16 @@ export const EVENTS = [
   "disc",
   /** The disc couldn't be read. `error`. */
   "disc_error",
-  /** Patching started. */
+  /** Patching started. `detail` = in-place when it's to update the player's own file. */
   "run_start",
-  /** Patching finished. `ms`, `ok` = there's a disc to download. */
+  /** Patching finished. `ms`, `ok` = there's a disc, `detail` = in-place when it's the player's own file, updated, or overflowed when the download outgrew the browser's Blobs. */
   "run_done",
   /** Patching failed. `error`, `ms`. */
   "run_error",
   /** A download link was clicked. `detail` = iso or log. */
   "download",
+  /** The player's own file couldn't be updated, so a download is offered (no download: run_error). `detail` = UpdateFailure, or check: updated, but the disc then failed its check. `error`. */
+  "update_error",
   /** An uncaught error on the page or in its worker. `error`, `detail` = where. */
   "js_error",
 ] as const;

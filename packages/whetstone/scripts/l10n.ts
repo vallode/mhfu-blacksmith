@@ -193,9 +193,7 @@ export function buildCrowdinContextDoc(domain: LocaleDomain, catalog: EnglishCat
   for (const [objName, strings] of Object.entries(catalog.domains[domain])) {
     const notes = new Set<string>();
     for (const en of strings) notes.add(limitForBlobString(objName, en).note);
-    lines.push(
-      `- **\`${objName}\`** (${strings.length} strings): ${[...notes].slice(0, 5).join(" · ")}`,
-    );
+    lines.push(`- **\`${objName}\`** (${strings.length} strings): ${[...notes].join(" · ")}`);
   }
 
   if (domain === "quests") {
