@@ -1,7 +1,6 @@
 {
   "blob": {
     "pact.o": {
-      "~C02A hit bounced: the jackpot is lost": "~C02A hit bounced: the jackpot is lost",
       "Monsters' attack +30%": "Monsters' attack +30%",
       "Monsters' attack +60%": "Monsters' attack +60%",
       "Monsters' attack +100%": "Monsters' attack +100%",
@@ -37,12 +36,14 @@
       "Bloodthirst: seen, drains, hits heal": "Bloodthirst: seen, drains, hits heal",
       "Infested: small monsters keep coming": "Infested: small monsters keep coming",
       "Instinct: your HUD is hidden": "Instinct: your HUD is hidden",
+      "Empty stomach: no kitchen buffs": "Empty stomach: no kitchen buffs",
       "Glass: 1 health, a faint fails": "Glass: 1 health, a faint fails",
       "Exhausted: seen, -80% stamina regen": "Exhausted: seen, -80% stamina regen",
       "Bleeding: health drains to 1": "Bleeding: health drains to 1",
       "Lost pouch: items to the box": "Lost pouch: items to the box",
       "Clean cuts: a bounce loses it": "Clean cuts: a bounce loses it",
       "Brawl: stay close or bleed": "Brawl: stay close or bleed",
+      "~C02A hit bounced: the jackpot is lost": "~C02A hit bounced: the jackpot is lost",
       "Attack Down (Large)": "Attack Down (Large)",
       "Defense -40": "Defense -40",
       "Hunger Increase Hi": "Hunger Increase Hi",
