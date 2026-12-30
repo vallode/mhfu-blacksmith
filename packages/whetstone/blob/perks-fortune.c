@@ -209,6 +209,13 @@ static int fortune_was_hunted(u8 *quest, const u8 *row) {
   return 0;
 }
 
+static int fortune_has(const u8 *row, u32 em) {
+  for (u32 k = 0; k < HUNT_SPECIES; k++) {
+    if (row[k] == em) return 1;
+  }
+  return 0;
+}
+
 /* The first empty quest slot, or -1 when all 16 are full. */
 static int fortune_free_slot(void) {
   for (u32 slot = 0; slot < FORTUNE_SLOTS; slot++) {
@@ -250,6 +257,9 @@ static void fortune_quest_restore(void) {
   fortune_quest_lists = 0;
   fortune_quest_on = 0;
 }
+/* The quest has its own chances back, for an emergency's second hunt: they're doubled again on the next frame. */
+void rf_perks_fortune_again(void);
+void rf_perks_fortune_again(void) { fortune_quest_restore(); }
 /* Double the rare entries of each of the quest's reward lists. */
 static void fortune_quest_bias_all(u8 *quest) {
   u8 *file = *(u8 **)(quest + QUEST_FILE);
@@ -281,6 +291,8 @@ static void fortune_quest_frame(u8 *hud) {
   else if (!hunted && fortune_quest_on) fortune_quest_restore();
 }
 
+/* An emergency's second hunt pays for this species alone (perks-spoils.c), 0 for any. */
+static u32 fortune_only;
 static void fortune_hoard(u8 *arg);
 /* The quest's rewards are built: one more main reward per owned Hoard whose
  * elder was hunted (from the biased list, if Fortune biased it), then the
@@ -296,7 +308,7 @@ static void fortune_hoard(u8 *arg) {
   for (u32 p = track_first(HOARD); p; p = track_next[p]) {
     if (!fortune_is_hoard(p) || !owned(p)) continue;
     const u8 *row = hunt_species[perks[p].gate[0].what];
-    if (!fortune_was_hunted(arg, row)) continue;
+    if (!fortune_was_hunted(arg, row) || (fortune_only && !fortune_has(row, fortune_only))) continue;
     const int slot = fortune_free_slot();
     if (slot < 0) return;
     u16 amount = 0;

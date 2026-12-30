@@ -265,7 +265,15 @@ void rf_reward_picked(const u16 *quantity, u32 item, u32 is_lucky) {
   lucky[slot] = found && is_lucky && !forced;
 }
 
+u32 rf_reward_lucky(u32 slot) { return slot < SLOTS && lucky[slot]; }
+
 u8 rf_reward_category(u32 slot) { return slot < SLOTS ? cat[slot] : 0; }
+
+const char *rf_reward_label(u32 c) { return labels[c && c <= RF_REWARD_ELITE ? c : RF_REWARD_QUEST]; }
+
+const u8 *rf_reward_rgb(u32 c) {
+  return tints[rf_colour_blind ? rf_colour_blind() : 0][c && c <= RF_REWARD_ELITE ? c : RF_REWARD_QUEST];
+}
 
 void rf_reward_elite_draws(u32 draws) { elite_draws = (u16)draws; }
 

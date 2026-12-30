@@ -235,6 +235,13 @@ const QUEST: Row[] = [
   ["quest-end", "fight-carving", "start:1"],
   ["quest-end-ask", "quest-end", "cross:1"],
   ["quest-end-wishlist", "fight-carving", `${WISHES} start:1 right:0.7 down*3 cross:1.5`],
+  // An emergency quest: settled as the hunt is departed on, and due at the tenth without one (emergency_waits).
+  [
+    "emergency-offer",
+    "nekoht-urgent",
+    `save:3775=09 cross:1.5 cross:2 cross:1.5 ${HUD_ON} ${DEPART} wait:32 down cross:4 triangle:0.5 weaken strike wait:16 start:1 cross:1 left cross:3`,
+  ],
+  ["emergency-offer-rewards", "emergency-offer", "right*2 up:0.5"],
   ["results", "quest-end-ask", "left cross:20"],
   ["results-rewards", "results", "cross:1"],
   ["results-statistics", "results", "select:1.5"],

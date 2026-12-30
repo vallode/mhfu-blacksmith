@@ -1025,6 +1025,23 @@ test("the speed bonus: the jackpot's zenny again, times the share of the time le
   }
 });
 
+test("an emergency's second hunt has a speed bonus of its own, on its own clock", () => {
+  const { q } = questOffering(glass);
+  take(q, glass);
+  q.cpu.setU8(QUEST, 1); // the first hunt cleared
+  q.frame();
+  q.cpu.setU8(QUEST, 0); // reopened: its pay as it began, with 20 minutes
+  q.cpu.setU32(QUEST + 0x14, 8900);
+  q.cpu.setU32(QUEST + 0x10, 36000);
+  q.cpu.call(q.symbol("rf_pact_again"), [HUD, LARGE]);
+  q.frame();
+  q.cpu.setU32(QUEST + 0x10, 27000); // three quarters left
+  q.cpu.setU8(QUEST, 1);
+  q.frame();
+  q.frame();
+  assert.equal(q.cpu.u32(QUEST + 0x14), 8900 + 6000);
+});
+
 test("a faint after the quest is completed keeps the jackpot", () => {
   const { q } = questOffering(glass);
   take(q, glass);

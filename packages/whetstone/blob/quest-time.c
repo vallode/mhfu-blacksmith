@@ -50,14 +50,6 @@ extern const u8 rf_quest_goal_count[] GOALS_FOUND;  /* count(hud, done, total) *
 #define LABEL_X 0xfc /* the screen's labels' */
 #define YELLOW 5     /* and their colour */
 
-/* The HUD's: the screen's layout, and how its goals are listed. */
-#define INFO_LAYOUT 0x584
-#define LAYOUT_HUNT 0 /* "Monsters Hunted:" */
-#define LAYOUT_SLAY 1
-#define LAYOUT_DELIVERY 2
-/* Of HUD_INFO_FLAGS, besides INFO_ONE_NUMBER. */
-#define INFO_DRAGONS 2 /* the elder dragons' goals only */
-#define INFO_EACH 4    /* the quest's own monsters (track 0's) one by one */
 #define EACH_COUNT (QUEST_TRACK + 0x1e) /* s8 */
 #define EACH_SPECIES (QUEST_TRACK + 0x14) /* u8 each */
 #define EACH_TOTALS (QUEST_TRACK + 0x19) /* u8 each; one of 0 gets no line */

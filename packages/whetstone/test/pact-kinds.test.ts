@@ -13,6 +13,7 @@ import {
   REFILL_RETURNS,
   EXTERNS,
   FREE_SLOT_FN,
+  HUD,
   LARGE,
   LEVEL_FN,
   B,
@@ -1379,6 +1380,18 @@ test("Cursed is written again if the game rebuilds the hunter's skills, and take
   assert.deepEqual(skills(q), [0x52, 0, 0, 0, 0, 0]);
   q.frame();
   assert.deepEqual(skills(q), [0x52, 0, 0, 0, 0, 0], "and stays out");
+});
+
+test("Cursed is laid again on an emergency's second hunt, after the first one's end took it out", () => {
+  const { q } = questOffering(cursed);
+  const curse = curseOf(take(q, cursed).find(cursed)!)!;
+  q.cpu.setU8(QUEST, 1); // the first hunt cleared
+  q.frame();
+  assert.equal(skills(q)[0], 0, "out, as at any quest's end");
+  q.cpu.setU8(QUEST, 0); // reopened
+  q.cpu.call(q.symbol("rf_pact_again"), [HUD, LARGE]);
+  q.frame();
+  assert.equal(skills(q)[0], curse.skill);
 });
 
 test("Cursed comes out of the hunter's skills when the quest is left before it's over", () => {

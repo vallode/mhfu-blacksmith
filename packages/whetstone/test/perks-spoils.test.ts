@@ -22,15 +22,31 @@ const OWNED = saved("victory_spoils");
 const BOX = SAVE + 0x390;
 
 const RATHALOS = 11;
+const KUT_KU = 6; // large
 const VELOCIPREY = 4; // small
 const FREE = 0xffff;
+/** `blob/game.h`: the quest's reward tables, and its count of a species slain. */
+const QUEST_FILE = 0x50;
+const QUEST_REWARDS = 0x5c;
+const QUEST_SLAIN = 0x29c;
 
-function harness({ owned = true, spots = SPOTS_GLOBAL, rescue = 0 } = {}) {
+function harness({
+  owned = true,
+  spots = SPOTS_GLOBAL,
+  rescue = 0,
+  speciesAt = {},
+}: {
+  owned?: boolean;
+  spots?: number;
+  rescue?: number;
+  speciesAt?: Readonly<Record<number, number>>;
+} = {}) {
   const species = Buffer.alloc(1088);
   species[100] = RATHALOS;
   species[101] = VELOCIPREY;
   // More Rathalos lists, for the bodies gone kept by list.
   for (let n = 102; n < 140; n++) species[n] = RATHALOS;
+  for (const [n, em] of Object.entries(speciesAt)) species[Number(n)] = em;
   const g = bootBlob({
     objects: perksObjects(),
     externs: {
@@ -126,7 +142,19 @@ function harness({ owned = true, spots = SPOTS_GLOBAL, rescue = 0 } = {}) {
     f32(HUNTER + 0x208, z);
     cpu.setU16(HUNTER + 0x29a, area);
   };
-  return { spot, place, hunter, frame, rewards, load, box, total, rolls: () => rolls, cpu };
+  return {
+    spot,
+    place,
+    hunter,
+    frame,
+    rewards,
+    load,
+    box,
+    total,
+    rolls: () => rolls,
+    cpu,
+    symbol: g.symbol,
+  };
 }
 
 test("the carves left on a large monster's body are rolled into the rewards", () => {
@@ -523,4 +551,66 @@ test("Out-of-reach carves says why it can't go in", () => {
     carveRescueMissing(true, { externs: { rf_perks_fortune: 0, rf_perks_spoils_spots: 1 } })!,
     /carve spots or reward lists/,
   );
+});
+
+test("the second hunt's carves pay an out-of-reach body of its species, not another's, and then forget them", () => {
+  const h = harness({ owned: false, rescue: 1, speciesAt: { 103: KUT_KU } });
+  h.spot(0, 100, 3); // Rathalos, never reached
+  h.spot(1, 103, 2); // Kut-Ku, never reached
+  h.frame();
+  const secondRewards = (em: number) =>
+    h.cpu.call(h.symbol("rf_perks_second_rewards"), [QUEST, em, 1]);
+  secondRewards(RATHALOS);
+  assert.equal(h.total(), 3, "only the Rathalos's carves");
+  secondRewards(RATHALOS);
+  assert.equal(h.total(), 3, "the bodies were forgotten");
+});
+
+test("the second hunt's Hoard is paid only for its row's species, though another species was slain too", () => {
+  const h = harness();
+  const { cpu } = h;
+  const FILE = 0x09b10000;
+  const TABLES = 0x09b11000;
+  const LIST = 0x09b12000;
+  cpu.setU32(QUEST + QUEST_FILE, FILE);
+  cpu.setU32(QUEST + QUEST_REWARDS, TABLES);
+  cpu.setU16(TABLES, 0x8000);
+  cpu.setU32(TABLES + 4, LIST - FILE);
+  cpu.setU16(TABLES + 8, 0xffff);
+  cpu.setU16(LIST, 100);
+  cpu.setU16(LIST + 2, 600);
+  cpu.setU16(LIST + 4, 1);
+  cpu.setU16(LIST + 6, 0xffff);
+  const hoard = perkSaveBit(perkIndex("Kushala Hoard"));
+  cpu.setU32(hoard.at, (cpu.u32(hoard.at) | hoard.mask) >>> 0);
+  cpu.setU16(QUEST + QUEST_SLAIN + RATHALOS * 2, 1);
+  cpu.setU16(QUEST + QUEST_SLAIN + 60 * 2, 1); // Kushala Daora, in the Hoard's row
+  cpu.native.set(PICKER, (c) => {
+    const amount = c.reg[5]! >>> 0;
+    if (amount) cpu.setU16(amount, 1);
+    return 600;
+  });
+  const secondRewards = (em: number) =>
+    cpu.call(h.symbol("rf_perks_second_rewards"), [QUEST, em, 0]);
+  secondRewards(RATHALOS);
+  assert.deepEqual(h.box(), [], "Rathalos isn't in the Hoard's row, though it was slain too");
+  secondRewards(60);
+  assert.deepEqual(h.box(), [[600, 1]], "Kushala is in its row");
+  cpu.setU16(BOX, 0);
+  cpu.setU16(BOX + 2, 0);
+  secondRewards(54);
+  assert.deepEqual(h.box(), [[600, 1]], "its row's subspecies too");
+});
+
+test("the second hunt starts with the spoils forgotten, bodies gone and active", () => {
+  const h = harness();
+  h.spot(0, 100, 3);
+  h.frame();
+  h.spot(0, FREE, 3); // body gone, 3 carves left
+  h.frame();
+  h.spot(1, 100, 2); // another body still there
+  h.frame();
+  h.cpu.call(h.symbol("rf_perks_second_hunt"), []);
+  h.rewards();
+  assert.equal(h.total(), 0);
 });

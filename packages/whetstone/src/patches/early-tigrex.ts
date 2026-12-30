@@ -53,6 +53,7 @@ import {
   masked,
   maskWord,
   op,
+  type Segment,
   segmentOffset,
   word,
 } from "./mips.js";
@@ -130,6 +131,20 @@ export const SET_CLEARED = masked([
   0x7c637940, 0x00031880, 0x00702021, 0x24030001, 0x00a32804,
 ]);
 
+/** Where `set_cleared` was found, whether it sets the save's bit as it should. */
+function setsClearedBit(eboot: Buffer, segment: Segment, set: number): boolean {
+  const bit = segmentOffset(segment)(set + SET_CLEARED.length * 4);
+  return SET_WORDS.every((w, k) => word(eboot, bit + k * 4) === w);
+}
+
+/** `set_cleared(save, id)`, or why not. */
+export function findSetCleared(eboot: Buffer, segment: Segment): number | string {
+  const [set] = findUnique(eboot, segment, [SET_CLEARED], maskImmediates);
+  if (set == null || !setsClearedBit(eboot, segment, set))
+    return "this EBOOT's quest clear doesn't match";
+  return set;
+}
+
 export interface EarlyTigrex {
   externs: Record<string, number>;
   calls: LoaderCall[];
@@ -188,10 +203,7 @@ export function findEarlyTigrex(eboot: Buffer, lobbyTask: LoadedOverlay): EarlyT
     [SET_CLEARED, CLEARED_SIGNATURE],
     maskImmediates,
   );
-  const offset = segmentOffset(segment);
-  const setsBit = (bit: number) =>
-    SET_WORDS.every((w, k) => word(eboot, offset(bit + k * 4)) === w);
-  if (set == null || !setsBit(set + SET_CLEARED.length * 4))
+  if (set == null || !setsClearedBit(eboot, segment, set))
     return "this EBOOT's quest clear doesn't match";
   if (cleared == null || !readsClearedBits(eboot, segment, cleared)) return CLEARED_MISMATCH;
 
