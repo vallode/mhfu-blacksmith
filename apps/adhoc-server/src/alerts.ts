@@ -87,7 +87,7 @@ export class Alerts {
     if (now - this.errorSaidAt >= ALERT_RULES.errorWindowMs) {
       this.errorSaidAt = now;
       this.errorsSince = 0;
-      this.post(`error caught, the player it came from dropped:\n${block(line.text)}`);
+      this.post(`error caught:\n${block(line.text)}`);
       return;
     }
     this.errorsSince++;
