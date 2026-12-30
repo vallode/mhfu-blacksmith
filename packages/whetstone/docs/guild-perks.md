@@ -788,6 +788,18 @@ for the list's draw; `src/patches/two-comrades.ts` has the details):
   doesn't hold a moved Comrade back from walls or off a drop (pushed in
   PPSSPP, it left the map, then walked back), so the push is toward the
   hunter, and only when the hunter is on the same level.
+- A Comrade's horns (health, the big health, Demon, Armor and the cure) are
+  its actions 4 to 7 and 9, a call each in its action's jump table (EU
+  0x09A77AD0). As the song sounds, the horn's step (`+0x120C`) going from 1 to
+  2, the game gives its effect to the Comrade playing and to its hunter
+  (`+0x1214`), and to no one else. The blob makes the call and, on that step,
+  gives the other Comrade the same: 20 or 40 health, attack +10 or defense +40
+  for 5400 frames (or a defense down cleared), or poison cured, with its glow.
+  Like the hunter's own flutes, which each Comrade takes for itself (EU
+  0x09A86300), it reaches the other only in the same area, and not one
+  underground (bit 0x400 of `+0x111C`). Nor one at 0 health, about to burrow
+  away beaten: the game looks at its health once it's under (EU 0x09A77FA4),
+  so a heal before that would spare it the knockout.
 - The Comrade list's draw puts the saved name, or dashes, in a one-line box
   over the list (EU 0x09C253E8, JP and FUC 0x09C20498). Its layouts are in
   the overlay's data (EU 0x09CD06E0, JP and FUC 0x09CCB6A0): the box at

@@ -206,6 +206,7 @@ export const OBJECT_DOMAINS: Readonly<Record<string, LocaleDomain>> = {
   "bestiary.o": "quests",
   "contract-fee.o": "quests",
   "dlc-quests.o": "quests",
+  "emergency.o": "quests",
   "empty-comrade.o": "quests",
   "endless.o": "quests",
   "event-quests.o": "quests",

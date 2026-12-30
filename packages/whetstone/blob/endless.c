@@ -69,38 +69,17 @@ u32 sceKernelGetSystemTimeLow(void);
 #define SEED_BYTES 15
 
 /* The quest object (HUD + 0x1220, `q`). */
-#define Q_WARNINGS 0x83 /* the time warnings left (at 10 and 5 minutes) */
-#define Q_GIVEN 0x61c    /* break rewards given, per emID */
-#define OVER 1
 #define BANNER 1
-#define WAIT 2
 #define TICKS_PER_MINUTE 1800
-#define WARNING_TICKS 9000
-
-/* A track (44 bytes): record pointers, emIDs, quantities, count, current, ..., load requested. */
-#define T_RECORD 0x0
-#define T_EM 0x14
-#define T_QUANTITY 0x19
-#define T_COUNT 0x1e
-#define T_CURRENT 0x1f
-#define T_REQUESTED 0x25
 
 /* A large monster record (60 bytes). */
 #define R_EM 0x0
-#define R_LEVEL 0x5
-#define R_STAGE 0x8
 #define R_SMALL 0x35
 #define RECORD 60
-
-/* A unit's life: set to UNIT_GONE, as its own death does at its end, the game takes it away. */
-#define U_LIFE 0x1d4
-#define UNIT_GONE 3
 
 /* A unit's paint, in frames. */
 #define PAINT_TIME 18000
 
-/* The save: reward box (and the supply box in a quest), Item Box, zenny. */
-#define BOX_SLOTS 32
 
 /* The tables' layout (src/patches/endless.ts): a count, then a struct data per quest. */
 struct dir {
@@ -299,9 +278,9 @@ static void place(u8 *rec, u32 k, u32 hunt) {
   const struct species *s = species(k);
   rec[SPAWN_LEFT] = 1;
   put16(rec + R_EM, s->em);
-  rec[R_LEVEL] = s->level;
+  rec[SPAWN_LEVEL] = s->level;
   const u8 *start = rf_endless_data + s->starts_off + roll(hunt, ROLL_START, s->starts) * START_BYTES;
-  put16(rec + R_STAGE, get16(start));
+  put16(rec + SPAWN_STAGE, get16(start));
   for (u32 b = 0; b < 16; b += 4) put32(rec + SPAWN_PLACE + b, get32(start + 4 + b));
 }
 
@@ -334,7 +313,6 @@ static u32 write_text(u8 *quest, u32 at) {
   return p;
 }
 
-#define WAVES 5
 #define LIST_BYTES 16 /* a table's species: four u32, -1 where unused */
 
 static void patch(u8 *quest) {
@@ -482,8 +460,7 @@ static void set_goals(u8 *q, u32 flags, u32 count, u32 goals) {
 static void set_clock(u8 *q, s32 ticks) {
   *(s32 *)(q + QUEST_TIME) = ticks;
   /* As the game sets it at the start: a warning at 10 and at 5 minutes left. */
-  const s32 w = (ticks - 1) / WARNING_TICKS;
-  q[Q_WARNINGS] = (u8)(w > 2 ? 2 : w < 0 ? 0 : w);
+  q[Q_WARNINGS] = rf_warnings_left(ticks);
 }
 
 static s32 limit(u32 hunt) {
@@ -724,13 +701,13 @@ static void quest_frame(u8 *hud) {
   u8 *q = hud + HUD_QUEST;
   if (q != run.q) return;
   if (run.phase == FINISHED) {
-    if (q[QUEST_STATE] != OVER) return;
+    if (q[QUEST_STATE] != QUEST_OVER) return;
     if (run.frames < FINISH_FRAMES) {
       if (rf_played(save)) run.frames++; /* the banner's time, played */
       return;
     }
-    if (q[QUEST_STEP] == BANNER || q[QUEST_STEP] == WAIT) {
-      q[QUEST_STEP] = WAIT;
+    if (q[QUEST_STEP] == BANNER || q[QUEST_STEP] == QUEST_WAIT) {
+      q[QUEST_STEP] = QUEST_WAIT;
       *(s32 *)(q + QUEST_COUNTDOWN) = 1;
     }
     return;
@@ -882,7 +859,7 @@ static void draw(u8 *hud) {
 
 /* --- The rewards. --- */
 
-#define PILE 91
+#define PILE RF_PILE
 static slot_t pile[PILE];
 static u8 pile_cat[PILE];
 static u8 kinds;
@@ -1357,6 +1334,8 @@ void rf_endless_add_rewards(const u16 *items, u32 n, u8 category) {
       }
       return;
     }
+    /* A lost run's: this pile is another quest's. */
+    run.lost = 0;
     kinds = 0;
     lost_items = 0;
     for (u32 b = 0; b < BOX_SLOTS; b++) {
@@ -1368,6 +1347,37 @@ void rf_endless_add_rewards(const u16 *items, u32 n, u8 category) {
   show_pile();
   /* Merged into 32 or fewer, another quest's screen is the game's own. */
   rewards_live = live || big;
+}
+
+/* The rewards as they are, box or pile, into `items` and `cats` (RF_PILE of each); how many kinds. */
+u32 rf_endless_hold(rf_reward *items, u8 *cats) {
+  const slot_t *from = rewards_live && big ? pile : (const slot_t *)(save + SAVE_REWARDS);
+  const u32 n = from == pile ? kinds : BOX_SLOTS;
+  u32 held = 0;
+  for (u32 k = 0; k < n; k++) {
+    if (!from[k].item || from[k].amount <= 0) continue;
+    const u8 c = from == pile ? pile_cat[k] : rf_reward_category ? rf_reward_category(k) : 0;
+    items[held].item = from[k].item;
+    items[held].amount = from[k].amount;
+    cats[held++] = c ? c : RF_REWARD_QUEST;
+  }
+  rewards_live = big = 0;
+  return held;
+}
+
+/* What rf_endless_hold held, `times` over, with what's in the box now. */
+void rf_endless_pay(const rf_reward *items, const u8 *cats, u32 n, u32 times) {
+  const slot_t *box = (const slot_t *)(save + SAVE_REWARDS);
+  run.lost = 0; /* an endless hunt's before: this pile is another quest's */
+  kinds = 0;
+  lost_items = 0;
+  for (u32 b = 0; b < BOX_SLOTS; b++) {
+    const u8 c = rf_reward_category ? rf_reward_category(b) : 0;
+    add_to_pile(box[b].item, box[b].amount, c ? c : RF_REWARD_QUEST);
+  }
+  for (u32 k = 0; k < n; k++) add_to_pile(items[k].item, items[k].amount * (s32)times, cats[k]);
+  show_pile();
+  rewards_live = big;
 }
 
 u32 rf_endless_pile(u16 **slots) {

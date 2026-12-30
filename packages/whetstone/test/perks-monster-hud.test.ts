@@ -31,6 +31,7 @@ const at = (name: string) => {
 };
 
 const PACT_OPEN = 0x08920000;
+const EMERGENCY_ON = 0x08930000;
 /** A quest: the map's three views and the capture icon's check through the blob's hook 8 calls. */
 function quest({ found = true, pactOpen }: { found?: boolean; pactOpen?: () => boolean } = {}) {
   const calls = [
@@ -60,12 +61,15 @@ function quest({ found = true, pactOpen }: { found?: boolean; pactOpen?: () => b
       rf_sound_object: 0x08a62d8c,
       rf_reward_confirm: 0x4000,
       rf_perks_board: 1,
+      rf_emergency_on: EMERGENCY_ON,
       ...(pactOpen ? { rf_pact_open: PACT_OPEN } : {}),
     },
     hooks: { calls },
   });
   const { cpu } = g;
   const hooks = g.hooks!;
+  let emergencyOn = 0;
+  cpu.native.set(EMERGENCY_ON, () => emergencyOn);
   if (pactOpen) cpu.native.set(PACT_OPEN, () => (pactOpen() ? 1 : 0));
 
   let gameMap = 0;
@@ -132,6 +136,7 @@ function quest({ found = true, pactOpen }: { found?: boolean; pactOpen?: () => b
     captor,
     mapChecks: () => mapChecks,
     skillChecks: () => skillChecks,
+    emergency: (on: boolean) => (emergencyOn = on ? 1 : 0),
   };
 }
 
@@ -208,6 +213,20 @@ test("Tracks shows its monster for the whole quest, and a new quest starts Sight
   assert.deepEqual(t.map(1, { area: 101 }), [1, 1, 1], "Tracks in another area");
   assert.deepEqual(t.map(1, { active: false }), [0, 0, 0], "inactive");
   assert.deepEqual(t.map(11), [0, 0, 0], "Rathalos isn't covered");
+});
+
+test("an emergency second hunt keeps Sighting's count going; a new quest starts it over", () => {
+  const q = quest();
+  q.own("Rathian Sighting");
+  q.frame();
+  for (let k = 1; k < 400; k++) q.frame();
+  assert.deepEqual(q.map(1), [0, 0, 0], "Sighting ended");
+  q.emergency(true);
+  q.frame(200000);
+  assert.deepEqual(q.map(1), [0, 0, 0], "the emergency second hunt's clock went up");
+  q.emergency(false);
+  q.frame(300000);
+  assert.deepEqual(q.map(1), [1, 1, 1], "the next quest");
 });
 
 test("a quest load starts Sighting over, even when the new quest's clock is lower", () => {

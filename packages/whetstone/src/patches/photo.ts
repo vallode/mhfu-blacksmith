@@ -468,8 +468,8 @@ export function findPhotoExterns(
 
 /**
  * Whether the pause's dimming has to be patched: for photo mode, and for the
- * Hunter's Pact, which stops the game the same way whether photo mode is in
- * or not.
+ * Hunter's Pact and emergency quests, which stop the game the same way whether
+ * photo mode is in or not.
  */
 export function dimsPause(disc: {
   /** The code loader went in. */
@@ -478,8 +478,10 @@ export function dimsPause(disc: {
   photo: boolean;
   /** The Hunter's Pact went in. */
   pact: boolean;
+  /** Emergency quests went in, whose offer stops it too. */
+  emergency: boolean;
 }): boolean {
-  return disc.loader && (disc.pact || disc.photo);
+  return disc.loader && (disc.pact || disc.photo || disc.emergency);
 }
 
 /** Patches the dimming in `eboot` (a copy to edit) to draw only for the game's own pause. */

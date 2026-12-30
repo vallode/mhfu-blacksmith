@@ -38,7 +38,7 @@ typedef struct {
  * `boost`. Boosters are asked on every quest frame a large monster is
  * active, the first such frame included, and always before its HP and
  * multipliers are scaled that frame, so the answer they give is applied
- * the same frame. They're asked in the order registered; at most 4.
+ * the same frame. They're asked in the order registered; at most BOOSTERS (monsters.c).
  */
 typedef void (*rf_booster)(u8 *monster, u32 slot, rf_boost *boost);
 void rf_add_booster(rf_booster fn);

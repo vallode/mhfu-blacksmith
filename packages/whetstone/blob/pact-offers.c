@@ -242,7 +242,7 @@ static void forget(void) {
   closing = 0;
   taken = 0;
   for (u32 k = 0; k < OFFERS; k++) stamp_age[k] = flash_age[k] = 0xff;
-  paying = paid = vote_lost = 0;
+  paying = paid = owed = vote_lost = 0;
   cursor = 0;
   card_left = 0;
   atk_up = frail = 0;
@@ -280,6 +280,7 @@ static void forget(void) {
   rapid_at = 0;
   no_flash = no_traps = 0;
   for (u32 k = 0; k < FLASH_ITEMS + TRAP_ITEMS; k++) item_seen[k] = -1;
+  no_pay_due = 0;
   dry = 0;
   dry_hunter = 0;
   glass_hunter = 0;

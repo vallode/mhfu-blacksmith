@@ -321,6 +321,8 @@ struct rf_save_data {
   u8 combine_by_item;
   /* Gathering icon (perks-gathering.c): off 0 + 1 or on 1 + 1; 0 for the disc's default */
   u8 gather_icon;
+  /* Emergency quests (emergency.c): the hunts cleared since the last offer */
+  u8 emergency_waits;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /* The Request Board's postings (requests.h names the values). */
@@ -494,6 +496,7 @@ RF_SAVE_AT(auto_climb, 3771);
 RF_SAVE_AT(auto_connect, 3772);
 RF_SAVE_AT(combine_by_item, 3773);
 RF_SAVE_AT(gather_icon, 3774);
+RF_SAVE_AT(emergency_waits, 3775);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \
@@ -688,12 +691,83 @@ __attribute__((weak)) s32 rf_pact_spent(void);
  */
 __attribute__((weak)) u32 rf_pact_open(void);
 /*
+ * The pacts in an emergency quest (emergency.c). They stay in force through
+ * its second hunt, which starts with rf_pact_again(hud, em); their share of
+ * its clock is 1 / rf_pact_time_share(). Equipment they pay is held with the
+ * other rewards, until rf_pact_owed gives it `times` over (0: it's lost).
+ */
+__attribute__((weak)) void rf_pact_again(u8 *hud, u32 em);
+__attribute__((weak)) u32 rf_pact_time_share(void);
+__attribute__((weak)) void rf_pact_owed(u32 times);
+/*
+ * What another large monster takes (pact-added.c): the KB the quest's areas
+ * leave its two tracks, with `slots` model slots for small monsters (0: not
+ * known, or none); a species' model or sound in KB (0xFFFFFFFF: not known)
+ * and overlay group (0xFF: none); and the monsters the disc's quests put on a
+ * map, RF_POOL_ENTRY bytes each: u8 emID, u8 ranks (1 Low, 2 High, 4 G), u16,
+ * then the spawn record.
+ */
+#define RF_POOL_ENTRY 64
+__attribute__((weak)) u32 rf_pact_room(const u8 *header, u32 slots);
+__attribute__((weak)) u32 rf_pact_size(u32 em, u32 sound);
+__attribute__((weak)) u32 rf_pact_overlay(u32 em);
+__attribute__((weak)) const u8 *rf_pact_map_pool(u32 map, u32 *count);
+/* swarm.c: the largest free block of the heap the units share, in bytes; roam.c: whether em could roam a map its quests never use. */
+__attribute__((weak)) u32 rf_swarm_free(void);
+__attribute__((weak)) u32 rf_roam_foreign(u32 em, u32 map);
+/* Whether it can be brought to one: as foreign, or by its own AI, which knows the maps its quests use and their day or night twins. */
+__attribute__((weak)) u32 rf_roam_reaches(u32 em, u32 map);
+/*
  * Rewards added after the roll, `n` {u16 item, u16 amount} pairs tagged
  * `category`: into the reward box's free slots, and past its 32 into the
  * bigger grid. In every blob with the Guild perks, endless hunts or not. A
  * lost endless hunt gets none.
  */
 __attribute__((weak)) void rf_endless_add_rewards(const u16 *items, u32 n, u8 category);
+/*
+ * The rolled rewards taken out of the game's hands and paid back later
+ * (emergency.c): _hold copies them, up to RF_PILE kinds with their categories;
+ * _pay adds them `times` over to what's in the reward box then.
+ */
+#define RF_PILE 91
+typedef struct {
+  u16 item;
+  s16 amount;
+} rf_reward;
+__attribute__((weak)) u32 rf_endless_hold(rf_reward *items, u8 *cats);
+__attribute__((weak)) void rf_endless_pay(const rf_reward *items, const u8 *cats, u32 n, u32 times);
+
+/*
+ * emergency.c, when it's in the blob (weak: 0 otherwise): 1 from the moment an
+ * emergency's second hunt is under way until it's lost or its rewards are
+ * settled. Whether anything is paid is rf_emergency_unpaid's.
+ */
+__attribute__((weak)) u32 rf_emergency_on(void);
+/* Whether the quest was loaded with a second hunt's monster in its first track's room. */
+__attribute__((weak)) u32 rf_emergency_beside(void);
+/* Whether monster `m` is its second hunt's elite. */
+__attribute__((weak)) u32 rf_emergency_elite(const u8 *m);
+/* 1 while it rolls the first hunt's rewards to hold them, with the same quest perhaps to go on. */
+__attribute__((weak)) u32 rf_emergency_holding(void);
+/* What its second hunt leaves out of the quest's own counts of a species: caught, and parts broken << 16. */
+__attribute__((weak)) u32 rf_emergency_aside(u32 em);
+/* 1 while a second hunt isn't won: nothing is paid if the quest is left. */
+__attribute__((weak)) u32 rf_emergency_unpaid(void);
+/* The species a second hunt is for, 0 outside one. */
+__attribute__((weak)) u32 rf_emergency_second(void);
+/* The zenny a won second hunt has of the first one's, once it's in the reward. */
+__attribute__((weak)) u32 rf_emergency_stake(void);
+/* perks-starter.c: the Guild Points of the clear, which wait for the held rewards to be paid. */
+__attribute__((weak)) void rf_perks_village_points(const u8 *quest);
+/* The quest file's own reward chances back, before a second hunt: Fortune doubles them again (perks-fortune.c). */
+__attribute__((weak)) void rf_perks_fortune_again(void);
+/* The bodies so far are paid for (perks-spoils.c); and what the perks pay for the second hunt's species. */
+__attribute__((weak)) void rf_perks_second_hunt(void);
+__attribute__((weak)) void rf_perks_second_rewards(u8 *quest, u32 em, u32 carves);
+/* Whether the quest's clock, `now` and as last seen, says a new quest: a second hunt puts it up too. */
+static inline int rf_clock_restarted(s32 now, s32 before) {
+  return now > before && !(rf_emergency_on && rf_emergency_on());
+}
 
 /* poogie.c, when it's in the blob (weak: 0 otherwise): a bit per Poogie perk it can do. */
 __attribute__((weak)) u32 rf_poogie_can(void);
@@ -1057,6 +1131,11 @@ __attribute__((weak)) void rf_requests_rested(void);
 __attribute__((weak)) void rf_cook_off_rested(void);
 /* The category reward-colors.c gave reward box slot `slot` (0..31) in the last roll; 0 for none. */
 __attribute__((weak)) u8 rf_reward_category(u32 slot);
+/* Whether Poogie's luck made the slot's reward rarer. */
+__attribute__((weak)) u32 rf_reward_lucky(u32 slot);
+/* A category's label as the reward screen has it ("Quest Reward", in its colour), and its swatch's colour. */
+__attribute__((weak)) const char *rf_reward_label(u32 category);
+__attribute__((weak)) const u8 *rf_reward_rgb(u32 category);
 /*
  * Poogie's luck (poogie.c) tells reward-colors.c of every pick its picker
  * makes: `quantity` as the picker was given it (a reward box slot's amount

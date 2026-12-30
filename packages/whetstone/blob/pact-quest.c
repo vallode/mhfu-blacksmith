@@ -193,7 +193,7 @@ static int has_follower(u8 *header) {
  * nor Infested (a siege map has small monsters in one area at most).
  */
 static int is_siege(u8 *header) {
-  if (header[H_MAP] == MAP_FORTRESS || header[H_MAP] == MAP_TOWER_2) return 1;
+  if (header[QFILE_MAP] == MAP_FORTRESS || header[QFILE_MAP] == MAP_TOWER_2) return 1;
   const u8 *r[LARGE_MAX];
   const u32 n = large_records(header, r);
   for (u32 i = 0; i < n; i++) {
@@ -623,9 +623,9 @@ static void tie_gathered(u8 *header) {
   points = quota = 0;
   u32 total = 0;
   const u32 areas = *(u32 *)(header + H_GATHER_AREAS), tables = *(u32 *)(header + H_GATHER_ITEMS);
-  if (header[QFILE_TYPE] != DELIVERY || header[H_MAP] >= GATHER_MAPS) return;
+  if (header[QFILE_TYPE] != DELIVERY || header[QFILE_MAP] >= GATHER_MAPS) return;
   if (!in_file(areas) || (areas & 3) || !in_file(tables) || (tables & 3)) return;
-  for (u32 a = 0; a < rf_pact_areas[header[H_MAP]]; a++) {
+  for (u32 a = 0; a < rf_pact_areas[header[QFILE_MAP]]; a++) {
     u32 at = *(u32 *)(header + areas + a * 4);
     if (at & 3) continue;
     for (; in_file(at) && *(u32 *)(header + at) != 0xbf800000u; at += 24) {

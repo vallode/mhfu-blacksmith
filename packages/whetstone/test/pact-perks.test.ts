@@ -16,6 +16,7 @@ import {
   HUNTER_POUCH,
   EXTERNS,
   FREE_SLOT_FN,
+  HUD,
   LARGE,
   LEVEL_FN,
   B,
@@ -1039,6 +1040,17 @@ test("online, Break takes a full monster's health off once, though the console r
   take(q, penalty(BREAK));
   q.frame();
   assert.deepEqual([q.cpu.u16(m + 0x2e4), q.cpu.u16(m + 0x41e)], [2250, 2250]);
+});
+
+test("Break's health isn't taken off an emergency's monster, even one of the same species", () => {
+  const { q } = breaking(3000);
+  take(q, penalty(BREAK));
+  q.frame();
+  q.cpu.call(q.symbol("rf_pact_again"), [HUD, LARGE]);
+  const second = q.monster(1, 3000, 1.5);
+  q.frame();
+  assert.equal(q.cpu.u16(second + 0x41e), 3000);
+  assert.equal(q.cpu.u16(second + 0x2e4), 3000);
 });
 
 test("Break fails the quest when its monster falls with the part whole", () => {

@@ -80,7 +80,6 @@ struct watch {
 static struct watch watches[COLUMNS];
 static u8 last_group, last_action; /* the local hunter's, last frame */
 
-#define QUEST_FAILED 6    /* u8: why the quest has failed */
 #define FAILED_FAINTS 6
 
 /* The quest's own, for its tab. */
@@ -92,6 +91,7 @@ static struct {
   u8 endless, weapon_class;
   u8 counted;   /* a frame of it has been */
   u8 cleared;   /* its rewards have been rolled */
+  u8 again;     /* an emergency's second hunt, whose clock is its own */
   u8 fainted;   /* the party's third faint ended it */
   u8 reported;  /* the server has been told of it (tell_server) */
   u8 kept;      /* it's in the hunts kept (hunt-log.c) */
@@ -409,9 +409,10 @@ static u32 bits(u32 b) {
 static void tally(const u8 *q) {
   u32 slain = 0, captured = 0, small = 0, parts = 0;
   for (u32 em = 1; em < EM_SPECIES; em++) {
+    const u32 aside = rf_emergency_aside ? rf_emergency_aside(em) : 0;
     const u32 killed = *(const u16 *)(q + QUEST_SLAIN + em * 2);
-    const u32 caught = *(const u16 *)(q + QUEST_CAPTURED + em * 2);
-    const u32 broken = q[QUEST_BROKEN + em];
+    const u32 caught = *(const u16 *)(q + QUEST_CAPTURED + em * 2) + (aside & 0xffff);
+    const u32 broken = q[QUEST_BROKEN + em] | aside >> 16;
     quest.killed[em] = (u16)killed, quest.caught[em] = (u16)caught;
     if (!(killed | caught | broken)) continue; /* nearly all: their row of the species table stays unread */
     captured += caught;
@@ -459,9 +460,10 @@ static u32 party_size(void) {
 
 /* How the quest ended (HUNT_*), once it has: before that, abandoned. */
 static u32 ended(void) {
-  return quest.cleared                      ? HUNT_CLEARED
-         : quest.fainted || quest.left <= 0 ? HUNT_FAILED
-                                            : HUNT_ABANDONED;
+  const int failed = quest.fainted || quest.left <= 0;
+  /* An emergency's second hunt left: that's how the quest ended, though the first hunt was cleared. */
+  if (quest.cleared && !failed && rf_emergency_unpaid && rf_emergency_unpaid()) return HUNT_ABANDONED;
+  return quest.cleared ? HUNT_CLEARED : failed ? HUNT_FAILED : HUNT_ABANDONED;
 }
 
 /*
@@ -491,7 +493,7 @@ static void keep(void) {
       .party_faints = faints,
       .hunters = quest.hunters,
       .comrades = comrades,
-      .zenny = quest.zenny,
+      .zenny = rf_emergency_unpaid && rf_emergency_unpaid() ? 0 : quest.zenny,
       .quest = quest.id,
       .weapon = quest.weapon,
       .weapon_class = quest.weapon_class,
@@ -531,10 +533,14 @@ static void frame(u8 *q) {
   if (rf_in_ram_words(header)) {
     quest.id = *(const u16 *)(header + QFILE_ID);
     quest.lent = *(const u32 *)(header + QFILE_ARENA) != 0;
-    quest.rank = header[QFILE_RANK] == 5 ? 3 : header[QFILE_RANK] == 2 ? 2 : 1;
+    quest.rank = header[QFILE_RANK] == RANK_G ? 3 : header[QFILE_RANK] == RANK_HIGH ? 2 : 1;
     read_goals(header);
   }
   quest.endless = rf_endless_on && rf_endless_on();
+  if (under_way && !quest.again && rf_emergency_on && rf_emergency_on()) {
+    quest.again = 1;
+    quest.start += *(const s32 *)(quest_now + QUEST_TIME) - quest.left;
+  }
   if (under_way) quest.left = *(const s32 *)(quest_now + QUEST_TIME);
   quest.zenny = *(const s32 *)(quest_now + QUEST_REWARD);
   tally(quest_now);

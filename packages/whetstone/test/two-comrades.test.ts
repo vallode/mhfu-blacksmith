@@ -30,7 +30,7 @@ const NAME_ROWS = 0x09cd06ea;
 const LIST_Y = 0x09cd06fa;
 const HELP_Y = 0x09c25dd8;
 /** The calls, in the blob's order, each to a made-up target. */
-const CALLS = Array.from({ length: 14 }, (_, k) => ({
+const CALLS = Array.from({ length: 19 }, (_, k) => ({
   call: 0x09a60000 + k * 8,
   target: GAME + k * 8,
 }));
@@ -48,14 +48,22 @@ const [
   LIST_FIRST,
   INFO,
   INFO_MARK,
+  HORN_HEAL,
+  HORN_BIG_HEAL,
+  HORN_DEMON,
+  HORN_ARMOR,
+  HORN_CURE,
   TOWN,
-] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18];
 const NAMES = ["Wanamaker", "Remy", "Satin"];
 /** The save's one coloration, after its one name. */
 const COLOR = NAME + 20;
 const TOWN_OBJECT = 0x09b28040;
 const GAME_TASK = 0x09a5f200;
 const COLOR_TEXT = 0x09b28028;
+const GLOW = 0x09b28030;
+const HEAL = 0x09b28038;
+const VTABLE = 0x09b32000;
 const COLORS = 0x09b05480;
 const COLOR_NAMES = ["Blk & Wht", "Black", "Tea Felyne"];
 const COLOR_STRINGS = 0x09b31000;
@@ -73,6 +81,7 @@ function setup() {
       rf_game_task: GAME_TASK,
       rf_comrades_color_text: COLOR_TEXT,
       rf_comrades_colors: COLORS,
+      rf_comrades_effect: GLOW,
       rf_comrades_town: CALLS[TOWN]!.target,
       rf_comrades_name_rows: NAME_ROWS,
       rf_comrades_list_y: LIST_Y,
@@ -275,6 +284,80 @@ test("a quest spawns, names and rewards both Comrades", () => {
   cpu.call(hooks.calls[TAUGHT]!, [0, record(0)]);
   assert.deepEqual(seen.taught, [[record(0)], [record(2)]]);
   assert.deepEqual(coming(), [0, 2]);
+});
+
+/** Two Comrades on a quest, in area 1, and what a horn gives the one that doesn't play it. */
+function duet() {
+  const s = setup();
+  const { cpu, hooks, pick } = s;
+  pick(0);
+  pick(1);
+  cpu.call(hooks.calls[SPAWN]!, [UNITS]);
+  const given: string[] = [];
+  const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
+  const who = () => (arg(0) === FIRST ? "first" : "second");
+  cpu.setU32(VTABLE + 0x68, HEAL);
+  cpu.native.set(HEAL, () => (given.push(`${who()} healed ${arg(1)}`), 0));
+  cpu.native.set(GLOW, () => (given.push(`${who()} glow ${arg(2)}`), 0));
+  for (const unit of [FIRST, SECOND]) {
+    cpu.setU32(unit, VTABLE);
+    cpu.setU8(unit + 0x29a, 1);
+    cpu.setU8(unit + 0x2e4, 50);
+  }
+  /** A frame of `unit`'s horn, whose step goes from `from` to `to`. */
+  const play = (horn: number, unit: number, from = 1, to = 2) => {
+    given.length = 0;
+    cpu.setU8(unit + 0x120c, from);
+    cpu.native.set(CALLS[horn]!.target, () => (cpu.setU8(unit + 0x120c, to), 0));
+    cpu.call(hooks.calls[horn]!, [unit, horn === HORN_BIG_HEAL ? 1 : 0]);
+    assert.equal(cpu.u8(unit + 0x120c), to, "the game's own song ran");
+    return [...given];
+  };
+  const half = (a: number) => cpu.u8(a) | (cpu.u8(a + 1) << 8);
+  return { ...s, play, half };
+}
+
+test("a Comrade's horn helps the other Comrade, either way round", () => {
+  const { cpu, play, half } = duet();
+  assert.deepEqual(play(HORN_HEAL, FIRST), ["second healed 20", "second glow 0"]);
+  assert.deepEqual(play(HORN_BIG_HEAL, SECOND), ["first healed 40", "first glow 0"]);
+  assert.deepEqual(play(HORN_DEMON, FIRST), ["second glow 2"]);
+  assert.deepEqual([cpu.u8(SECOND + 0x3d4), half(SECOND + 0x3d6)], [10, 5400]);
+  assert.equal(cpu.u8(FIRST + 0x3d4), 0, "the player's is the game's to give");
+
+  cpu.setU8(SECOND + 0x110e, 9);
+  assert.deepEqual(play(HORN_ARMOR, FIRST), ["second glow 3"]);
+  assert.deepEqual(
+    [half(SECOND + 0x110e), cpu.u8(SECOND + 0x3d8)],
+    [0, 0],
+    "clears a defense down",
+  );
+  play(HORN_ARMOR, FIRST);
+  assert.deepEqual([cpu.u8(SECOND + 0x3d8), half(SECOND + 0x3da)], [40, 5400]);
+
+  cpu.setU8(FIRST + 0x388, 50);
+  cpu.setU32(FIRST + 0x111c, 0x8001);
+  assert.deepEqual(play(HORN_CURE, SECOND), ["first glow 1"]);
+  assert.deepEqual([half(FIRST + 0x388), cpu.u32(FIRST + 0x111c)], [0, 1]);
+});
+
+test("a Comrade's horn reaches the other only as it sounds, in its area, and not underground or beaten", () => {
+  const { cpu, play } = duet();
+  assert.deepEqual(play(HORN_HEAL, FIRST, 0, 1), []);
+  assert.deepEqual(play(HORN_HEAL, FIRST, 1, 1), []);
+  assert.deepEqual(play(HORN_HEAL, FIRST, 2, 2), []);
+  cpu.setU8(SECOND + 0x29a, 2);
+  assert.deepEqual(play(HORN_HEAL, FIRST), []);
+  cpu.setU8(SECOND + 0x29a, 1);
+  cpu.setU32(SECOND + 0x111c, 0x400);
+  assert.deepEqual(play(HORN_HEAL, FIRST), []);
+  cpu.setU32(SECOND + 0x111c, 0);
+  assert.equal(play(HORN_HEAL, FIRST).length, 2);
+  cpu.setU8(SECOND + 0x2e4, 0);
+  assert.deepEqual(play(HORN_HEAL, FIRST), [], "beaten, it still goes down");
+  cpu.setU8(SECOND + 0x2e4, 50);
+  cpu.setU32(UNITS + 0x14, 0);
+  assert.deepEqual(play(HORN_HEAL, FIRST), [], "alone");
 });
 
 test("a Comrade keeps its name when the roster is rearranged", () => {
@@ -589,6 +672,26 @@ for (const [name, disc] of Object.entries(DISCS) as [
       ],
       [...INFOS[name]],
     );
+  });
+}
+
+/** The horns' songs, in the blob's order, and the glow they give, per disc. */
+const HORNS = {
+  EU: [0x09a79b00, 0x09a79b00, 0x09a79cd0, 0x09a79e28, 0x09a7a0e8, 0x09c60ca0],
+  US: [0x09a79c00, 0x09a79c00, 0x09a79dd0, 0x09a79f28, 0x09a7a1e8, 0x09c60da0],
+  JP: [0x09a74e00, 0x09a74e00, 0x09a74fd0, 0x09a75128, 0x09a753e8, 0x09c5bc90],
+  FUC: [0x09a74e00, 0x09a74e00, 0x09a74fd0, 0x09a75128, 0x09a753e8, 0x09c5bc90],
+} as const;
+
+for (const [name, disc] of Object.entries(DISCS) as [
+  keyof typeof DISCS,
+  ReturnType<typeof realDisc>,
+][]) {
+  test(`${name}: the Comrade's horns are found`, { skip: disc.skip }, async () => {
+    const found = prepareTwoComrades(await loadDisc(disc.path));
+    assert.ok(typeof found !== "string", String(found));
+    const horns = found.calls.slice(HORN_HEAL, HORN_CURE + 1).map((c) => c.target);
+    assert.deepEqual([...horns, found.externs.rf_comrades_effect], [...HORNS[name]]);
   });
 }
 
