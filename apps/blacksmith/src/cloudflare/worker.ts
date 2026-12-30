@@ -22,6 +22,10 @@
  *   card (src/lib/detail-card.ts), drawn the same way from the contents the
  *   build wrote, and cached the same way.
  *
+ * - `/embed/cards/online/<code>.png?v=<version>`: who's on Whetstone's online
+ *   server (src/lib/online-card.ts), for Mossie, drawn the same way from the
+ *   code alone. Drawing one is limited per address, as set cards are.
+ *
  * Anything else, or a code that doesn't open, gets the page as it is. Which
  * of these a request gets is decided in routes.ts.
  */
@@ -43,6 +47,14 @@ import {
   type ItemCard,
   type WeaponCard,
 } from "../lib/detail-card";
+import {
+  ONLINE_CARD,
+  ONLINE_CARD_ASSETS_PATH,
+  onlineCardPath,
+  onlineCardTree,
+  type OnlineCard,
+  type OnlineCardAssets,
+} from "../lib/online-card";
 import { SITE_NAME } from "../lib/embed-format";
 import {
   CARD,
@@ -203,9 +215,13 @@ function imageUri(env: Env, origin: string, path: string): Promise<string> {
 }
 
 /** A card's tree as a PNG, at the card's size. */
-async function render(tree: unknown, fonts: Awaited<ReturnType<typeof loadCardAssets>>["fonts"]) {
+async function render(
+  tree: unknown,
+  fonts: Awaited<ReturnType<typeof loadCardAssets>>["fonts"],
+  { width, height }: { width: number; height: number } = CARD,
+) {
   // satori's types want a React element; the tree is the same shape.
-  const svg = await satori(tree as ReactNode, { width: CARD.width, height: CARD.height, fonts });
+  const svg = await satori(tree as ReactNode, { width, height, fonts });
   return new Resvg(svg).render().asPng();
 }
 
@@ -262,6 +278,44 @@ async function detailCardResponse(
   const headers = new Headers(res.headers);
   headers.set("Cache-Control", "public, max-age=3600");
   return new Response(res.body, { status: res.status, headers });
+}
+
+const loadOnlineAssets = once(
+  async (env: Env, origin: string) =>
+    (await (await asset(env, origin, ONLINE_CARD_ASSETS_PATH)).json()) as OnlineCardAssets,
+);
+
+/** The online server's card, from Cloudflare's cache or drawn now (as cardResponse). */
+async function onlineCardResponse(
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext,
+  url: URL,
+  card: OnlineCard,
+): Promise<Response> {
+  const key = new Request(new URL(onlineCardPath(card), url.origin));
+  const cache = caches.default;
+  const cached = await cache.match(key);
+  if (cached) return cached;
+  if (!(await mayDraw(request, env.CARD_LIMITER))) return tooManyCards();
+  let png: Uint8Array;
+  try {
+    const [{ fonts }, assets] = await Promise.all([
+      loadCardAssets(env, url.origin),
+      loadOnlineAssets(env, url.origin),
+      initResvgOnce(),
+      initSatoriOnce(),
+    ]);
+    png = await render(onlineCardTree(card, assets), fonts, ONLINE_CARD);
+  } catch (e) {
+    return unavailable("the online card", e);
+  }
+  // Out of date within minutes, so it isn't kept for long.
+  const res = new Response(png as Uint8Array<ArrayBuffer>, {
+    headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=86400" },
+  });
+  ctx.waitUntil(cache.put(key, res.clone()));
+  return res;
 }
 
 /** The card for a set, as a PNG. */
@@ -433,6 +487,9 @@ const worker = {
     if (target.kind === "asset") return env.ASSETS.fetch(request);
     if (target.kind === "detail-card") {
       return detailCardResponse(env, ctx, url, target.card, target.key);
+    }
+    if (target.kind === "online-card") {
+      return onlineCardResponse(request, env, ctx, url, target.card);
     }
     const { code } = target;
 

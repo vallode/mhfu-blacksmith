@@ -39,6 +39,11 @@ export const ComponentType = {
   Button: 2,
   StringSelect: 3,
   TextInput: 4,
+  /** Text, in a message made of components (COMPONENTS_V2). */
+  TextDisplay: 10,
+  MediaGallery: 12,
+  /** A box round other components, with a coloured edge. */
+  Container: 17,
   /** A modal's labelled wrapper for one input or menu. */
   Label: 18,
 } as const;
@@ -63,6 +68,12 @@ export const OptionType = {
 
 /** Only the asker sees the message. */
 export const EPHEMERAL = 1 << 6;
+
+/**
+ * The message is all components, laid out in order, with no content or embeds. A
+ * message can be edited into one of these, but not back.
+ */
+export const COMPONENTS_V2 = 1 << 15;
 
 export interface CommandOption {
   name: string;
@@ -192,6 +203,28 @@ export interface TextInput {
 export interface ActionRow {
   type: typeof ComponentType.ActionRow;
   components: (Button | StringSelect | TextInput)[];
+}
+
+export interface TextDisplay {
+  type: typeof ComponentType.TextDisplay;
+  content: string;
+}
+
+export interface MediaGallery {
+  type: typeof ComponentType.MediaGallery;
+  items: { media: { url: string }; description?: string }[];
+}
+
+export interface Container {
+  type: typeof ComponentType.Container;
+  accent_color?: number;
+  components: (TextDisplay | MediaGallery | ActionRow)[];
+}
+
+/** A message made of components: `flags` has COMPONENTS_V2. */
+export interface ComponentMessage {
+  flags: number;
+  components: (TextDisplay | MediaGallery | Container | ActionRow)[];
 }
 
 /** A label wrapping a menu in a modal. */
@@ -345,7 +378,7 @@ export async function verifySignature(
  */
 export async function editOriginal(
   interaction: Pick<Interaction, "application_id" | "token">,
-  message: MessageData,
+  message: MessageData | ComponentMessage,
   fetcher: typeof fetch = fetch,
 ): Promise<void> {
   const res = await fetcher(

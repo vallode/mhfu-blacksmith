@@ -18,16 +18,18 @@
     // Everything else is a free static asset request that never runs the
     // script; these count as Worker requests. The second is share links
     // (SHARE_PATH in src/lib/set-link.ts), the rest the weapon, item and
-    // drops cards the Worker draws (src/lib/detail-card.ts).
+    // drops cards the Worker draws (src/lib/detail-card.ts), and the online
+    // server's (src/lib/online-card.ts).
     "run_worker_first": [
       "/set-builder/*",
       "/sets/*",
       "/embed/cards/weapons/*",
       "/embed/cards/items/*",
       "/embed/cards/drops/*",
+      "/embed/cards/online/*",
     ],
   },
-  // Set cards drawn per minute for one address, per Cloudflare location
+  // Set cards and the online server's drawn per minute for one address, per Cloudflare location
   // (approximate): there is a card for every share code, so without it a
   // script could keep the Worker rendering. Cached cards don't count. Link
   // previewers share addresses, hence the headroom. The namespace_id must be

@@ -384,3 +384,18 @@ export function fold(samples: Sample[], unit = MINUTE_MS): Sample {
     logouts: sum("logouts"),
   };
 }
+
+/**
+ * The most hunters on at once in each of the last `hours` clock hours (UTC), oldest first, the
+ * last being the one under way, with `now` of them on at `at`. An hour with no samples has 0.
+ */
+export function busiest(minutes: Sample[], at: number, now: number, hours = 24): number[] {
+  const first = Math.floor(at / HOUR_MS) - hours + 1;
+  const most = Array.from({ length: hours }, () => 0);
+  for (const minute of minutes) {
+    const hour = Math.floor(minute.at / HOUR_MS) - first;
+    if (hour >= 0 && hour < hours) most[hour] = Math.max(most[hour]!, minute.hunters);
+  }
+  most[hours - 1] = Math.max(most[hours - 1]!, now);
+  return most;
+}

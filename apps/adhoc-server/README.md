@@ -10,7 +10,7 @@ is the short version.
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | TCP 27312      | PRO ad hoc control: log in, join a group, hear who's in it                                                                         |
 | TCP 27313      | aemu_postoffice relay: one connection per PDP socket, PTP listener or PTP link                                                     |
-| TCP 27314      | `GET /status`: how many hunters are online and where, and their average ping, for anyone                                           |
+| TCP 27314      | `GET /status`: how many hunters are online, where, on what quests, and their average ping, for anyone                              |
 | 127.0.0.1:8888 | `GET /`: the live dashboard; `/stats`: its counters as JSON; `/log`, `/latency`, `/days`: [the records](#the-records) (local only) |
 
 The protocols are the stock servers' byte for byte (`src/protocol.ts`), so it
@@ -127,8 +127,14 @@ can stand in for them. On top:
   one for 10 s after its last state); no identities. Back in the village,
   their first state turns everything on again, and each peer's next state
   comes with its current identity.
-- **Status.** `GET /status` is counts and an average, with no names or addresses:
-  `{"hunters":4,"village":1,"halls":[{"hall":1,"hunters":2}],"training":1,"pingMs":42}`.
+- **Status.** `GET /status` is counts, quests and an average, with no names or addresses:
+  `{"hunters":4,"village":1,"halls":[{"hall":1,"hunters":2,"out":[{"hunters":2,"minutes":8,"quest":"…","monster":26,"stars":8,"rank":2,"limit":50}]}],"training":1,"pingMs":42,"hours":[…]}`.
+  A hall's `out` is its parties on a quest, longest out first, with what the
+  server knows of the quest: none of it for one it can't name, and no `rank`
+  for the server's own event quests. `rank` is 1 low, 2 high, 3 G, and
+  `lastRank` that of the last quest anyone still in the hall came back from.
+  `hours` is the most hunters on in each of the last 24 clock hours, the
+  current one last; it isn't there when the server keeps no records.
   `training` is the Pokke Training School's Group Training, the game's own
   groups `MHP2A000` to `MHP2A023`, which are only counted: nothing the server
   does in a hall goes on there. `hunters` is everyone logged in, so also those in

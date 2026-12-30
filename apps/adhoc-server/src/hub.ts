@@ -292,6 +292,11 @@ export class Hub {
     return this.core.figures.counts(own);
   }
 
+  /** The quests the halls are out on, for the public status page (Halls.shown). */
+  shownHalls() {
+    return this.core.halls.shown();
+  }
+
   /** `counts()` and `counts(true)`, in one walk. */
   countsBoth(): { all: Counts; own: Counts } {
     return this.core.figures.countsBoth();

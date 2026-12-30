@@ -211,6 +211,12 @@ class World {
   }
 }
 
+/** What a server's /status says of who's where; the day's hours aside. */
+async function places(server: { status: () => Promise<object> }) {
+  const { hours: _hours, ...rest } = (await server.status()) as { hours?: number[] };
+  return rest;
+}
+
 test("a hub handed over again and again answers as one that never was, byte for byte", () => {
   for (let seed = 1; seed <= 60; seed++) {
     const r = rng(seed * 7919);
@@ -762,7 +768,7 @@ test(
     assert.equal(refused, undefined);
     assert.equal(others.filter((s) => s.destroyed).length, 0);
     assert.equal(a.closed + b.closed, 0);
-    assert.deepEqual(await server.status(), { hunters: 2, village: 2, halls: [], training: 0 });
+    assert.deepEqual(await places(server), { hunters: 2, village: 2, halls: [], training: 0 });
 
     // One log, whole: each release's lines, and each player's one login.
     const log = (await server.records("log?days=2&format=json")) as unknown as { text: string }[];
@@ -802,7 +808,7 @@ test(
     const both = { hunters: 2, village: 2, halls: [], training: 0 };
     for (const server of [home, edge])
       await until("both to know both", async () => (await server.status()).hunters === 2);
-    assert.deepEqual([await home.status(), await edge.status()], [both, both]);
+    assert.deepEqual([await places(home), await places(edge)], [both, both]);
 
     // A PTP connection between the two, as a party on a quest has: nothing in it may be lost.
     const socket = async (port: number, first: Uint8Array) => {
@@ -842,7 +848,7 @@ test(
       const reply = await server.reload();
       assert.deepEqual([reply.code, reply.text.trim()], [0, "handed over"]);
       await until("datagrams again", () => b.got.length > before + 100);
-      assert.deepEqual([await home.status(), await edge.status()], [both, both]);
+      assert.deepEqual([await places(home), await places(edge)], [both, both]);
     }
     // Each server's figures are at the other, as they were before and with its players' own.
     type Client = { server?: number; heardAt?: number; bytesIn: number };

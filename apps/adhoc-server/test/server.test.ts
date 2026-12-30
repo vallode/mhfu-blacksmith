@@ -171,6 +171,7 @@ test("the status page gives the average ping of three players, not of two", asyn
     (await fetch(`http://127.0.0.1:${server.statusPort}/status`)).json() as Promise<{
       hunters: number;
       pingMs?: number;
+      hours?: number[];
     }>;
   const pinged = () => server.monitor!.history().recent.at(-1)?.pinged;
   for (const n of [1, 2, 3]) {
@@ -178,6 +179,9 @@ test("the status page gives the average ping of three players, not of two", asyn
     await until(`${n} measured`, () => pinged() === n);
     assert.equal((await status()).pingMs, n < 3 ? undefined : 20);
   }
+  const { hours } = await status();
+  assert.equal(hours!.length, 24);
+  assert.equal(hours!.at(-1), 3);
   for (const s of sockets) s.destroy();
   await until("the logouts", async () => (await status()).hunters === 0);
   assert.equal((await status()).pingMs, undefined);

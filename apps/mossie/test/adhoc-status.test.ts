@@ -1,22 +1,50 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { onlineCardPath, parseOnlineCardPath } from "blacksmith/src/lib/online-card.js";
 import {
+  cardOf,
   channelName,
   fetchCounts,
   nameChannel,
   postStatus,
-  statusEmbed,
+  questLines,
+  statusMessage,
   statusReply,
   StatusMessage,
   updateStatus,
   type Counts,
   type StatusNamespace,
 } from "../src/adhoc-status.js";
-import { ComponentType, InteractionType, ResponseType } from "../src/discord.js";
+import {
+  COMPONENTS_V2,
+  ComponentType,
+  EPHEMERAL,
+  InteractionType,
+  ResponseType,
+  type ComponentMessage,
+} from "../src/discord.js";
 import { linkButtonRow } from "../src/link.js";
 import { call, context, interaction } from "./helpers.js";
 
 const counts: Counts = { hunters: 3, village: 1, halls: [{ hall: 1, hunters: 2 }] };
+
+/** What a server that says enough for the card answers. */
+const full: Counts = {
+  ...{ hunters: 9, village: 1, training: 0, pingMs: 53 },
+  halls: [
+    { hall: 12, hunters: 4, out: [{ hunters: 3, minutes: 8, quest: "Kirin", monster: 26 }] },
+    { hall: 2, hunters: 2, out: [], lastRank: 3 },
+  ],
+  hours: Array.from({ length: 24 }, (_, i) => i),
+};
+const source = { url: "http://x/status", site: "https://site" };
+
+/** All a message says, a line per text. */
+const said = (m: ComponentMessage) =>
+  m.components
+    .flatMap((c) => (c.type === ComponentType.Container ? c.components : [c]))
+    .flatMap((c) => (c.type === ComponentType.TextDisplay ? [c.content] : []))
+    .join("\n");
 
 /** A Discord channel and the status server, as `fetch` sees them. */
 function world(answers: { edit?: number; post?: number; status?: unknown } = {}) {
@@ -60,22 +88,19 @@ test("the status is posted once, then edited", async () => {
 });
 
 test("the status reply links when linking is set up", async () => {
-  const linked = await statusReply("http://x/status", world().fetcher, true);
-  const row = linked.components?.[0];
-  assert.deepEqual(row, linkButtonRow);
-  const button = row?.components[0];
-  assert.equal(button?.type, ComponentType.Button);
-  assert.equal(button?.type === 2 && button.custom_id, "link:start");
-  assert.equal(button?.type === 2 && button.label, "Link my hunter");
-  const plain = await statusReply("http://x/status", world().fetcher);
-  assert.equal(plain.components, undefined);
+  const linked = await statusReply(source, world().fetcher, true);
+  assert.deepEqual(linked.components.at(-1), linkButtonRow);
+  const button = linkButtonRow.components[0];
+  assert.equal(button?.type === ComponentType.Button && button.custom_id, "link:start");
+  const plain = await statusReply(source, world().fetcher);
+  assert.ok(!plain.components.some((c) => c.type === ComponentType.ActionRow));
 });
 
 test("the status message links when linking is set up", async () => {
   for (const [linkButton, expected] of [
-    [true, [linkButtonRow]],
-    [false, []],
-    [undefined, []],
+    [true, true],
+    [false, false],
+    [undefined, false],
   ] as const) {
     const bodies: string[] = [];
     const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -85,7 +110,11 @@ test("the status message links when linking is set up", async () => {
       return Response.json({ id: "99" });
     }) as typeof fetch;
     await postStatus({ ...post(store()), linkButton }, counts, fetcher);
-    assert.deepEqual(JSON.parse(bodies[0]!).components, expected);
+    const { components } = JSON.parse(bodies[0]!) as ComponentMessage;
+    assert.equal(
+      components.some((c) => c.type === ComponentType.ActionRow),
+      expected,
+    );
   }
 });
 
@@ -150,7 +179,7 @@ test("the cron updates the message and the name, whichever of them fails", async
       sent.push(`${init?.method} ${path}`);
       return Response.json({ id: "99" }, { status: fails(path) ? 403 : 200 });
     }) as typeof fetch;
-    const error = await updateStatus("http://x/status", post(store()), fetcher).then(
+    const error = await updateStatus(source, post(store()), fetcher).then(
       () => "",
       (e: Error) => e.message,
     );
@@ -177,59 +206,157 @@ test("a server that doesn't answer, or answers nonsense, is down", async () => {
     { ...counts, halls: [{ hall: 1 }] },
     { ...counts, training: -1 },
     { ...counts, pingMs: "42" },
+    { ...full, hours: [1, "2"] },
+    { ...full, halls: [{ hall: 1, hunters: 1, out: [{ hunters: 1 }] }] },
+    { ...full, halls: [{ hall: 1, hunters: 1, out: [], lastRank: 4 }] },
   ])
     assert.equal(await fetchCounts("http://x/status", world({ status }).fetcher), undefined);
   const error = (async () => new Response("", { status: 500 })) as typeof fetch;
   assert.equal(await fetchCounts("http://x/status", error), undefined);
-  assert.match(statusEmbed(undefined).title!, /isn't answering/);
+  assert.match(said(statusMessage(undefined)), /isn't answering/);
 });
 
-test("the embed shows each count and every hall, occupied or not", () => {
-  const e = statusEmbed(counts, 5000);
-  assert.equal(e.title, "3 hunters online");
-  assert.equal(e.author, undefined); // It would sit above the title.
-  assert.equal(e.description, "🏘️ Pokke Village: **1**\n🏛️ Gathering Halls: **2**");
-  assert.equal(e.fields!.length, 4);
-  assert.deepEqual(
-    e.fields!.slice(0, 3).map((f) => f.name),
-    ["Halls 1–8", "Halls 9–16", "Halls 17–24"],
-  );
-  assert.ok(e.fields!.slice(0, 3).every((f) => f.inline && f.value.split("\n").length === 8));
-  assert.match(e.fields![0].value, /^`01` \*\*2\*\*\n`02` ·/);
-  assert.equal(e.fields![3].value, "-# Checked at <t:5:t> · adhoc.vallode.com");
-  const empty = { hunters: 0, village: 0, halls: [] };
-  assert.equal(statusEmbed(empty).title, "No hunters online");
-  assert.equal(statusEmbed({ ...empty, hunters: 1 }).title, "1 hunter online");
-  // A hall number outside the game's 24 is never shown.
-  assert.doesNotMatch(
-    JSON.stringify(statusEmbed({ ...empty, halls: [{ hall: 30, hunters: 1 }] })),
-    /\*\*1\*\*\\n/,
-  );
+test("the card shows each hall's largest party, and rounds the ping", () => {
+  const card = cardOf({
+    ...full,
+    halls: [
+      ...full.halls,
+      {
+        ...{ hall: 5, hunters: 5 },
+        out: [
+          { hunters: 1, minutes: 40, monster: 1, rank: 1 },
+          { hunters: 2, minutes: 20, monster: 2, rank: 2 },
+          { hunters: 2, minutes: 10, monster: 3, rank: 3 },
+        ],
+      },
+      { hall: 7, hunters: 0, out: [] },
+      { hall: 30, hunters: 1, out: [] },
+    ],
+  })!;
+  assert.equal(card.ping, 55);
+  assert.deepEqual(card.halls, [
+    { hall: 2, hunters: 2, out: 0, rank: 3 },
+    { hall: 5, hunters: 5, out: 5, rank: 2, monster: 2 },
+    { hall: 12, hunters: 4, out: 3, monster: 26 },
+  ]);
+  // The site takes it.
+  assert.deepEqual(parseOnlineCardPath(onlineCardPath(card).split("?")[0]!), card);
+  // An older server says neither the day nor who's out.
+  assert.equal(cardOf(counts), undefined);
+  assert.equal(cardOf({ ...full, hours: undefined }), undefined);
 });
 
-test("the Training School is shown when the server counts it, empty or not", async () => {
-  for (const training of [0, 2]) {
-    const { fetcher } = world({ status: { ...counts, training } });
-    const got = await fetchCounts("http://x/status", fetcher);
-    assert.equal(
-      statusEmbed(got).description,
-      `🏘️ Pokke Village: **1**\n🏛️ Gathering Halls: **2**\n🎓 Training School: **${training}**`,
-    );
+test("the quests are listed longest out first, up to 8", () => {
+  const party = { hunters: 1, minutes: 3 };
+  assert.equal(
+    questLines([
+      { hall: 1, hunters: 1, out: [party] },
+      {
+        ...{ hall: 12, hunters: 4 },
+        out: [
+          { ...party, minutes: 30, quest: "A *bold* @everyone", stars: 2, rank: 3, limit: 50 },
+          { ...party, minutes: 8, quest: "Kirin", stars: 8, rank: 2, limit: 50 },
+        ],
+      },
+    ]),
+    [
+      "**12** A \\*bold\\* \\@everyone · G★2 · 30/50 min",
+      "**12** Kirin · ★8 · 8/50 min",
+      "**01** On a quest · 3 min",
+    ].join("\n"),
+  );
+  const halls = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ hall: i + 1, hunters: 1, out: [party] }));
+  assert.equal(questLines(halls(8)).split("\n").length, 8);
+  assert.match(questLines(halls(9)), /\n-# and 1 more hunt$/);
+  assert.match(questLines(halls(10)), /\n-# and 2 more hunts$/);
+  assert.equal(questLines([]), "");
+});
+
+test("the message shows the card once the site has drawn it, or all of it as text", async () => {
+  const reply = async (answer: () => Response | Promise<Response>) => {
+    const asked: string[] = [];
+    const fetcher = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url === source.url) return Response.json(full);
+      asked.push(url);
+      return answer();
+    }) as typeof fetch;
+    const message = await statusReply(source, fetcher);
+    assert.deepEqual(asked, [`https://site${onlineCardPath(cardOf(full)!)}`]);
+    assert.equal(message.flags, COMPONENTS_V2);
+    assert.match(said(message), /\*\*12\*\* Kirin · 8 min\n-# Checked at <t:\d+:t>/);
+    return { message, url: asked[0]! };
+  };
+  const png = { headers: { "content-type": "image/png" } };
+  const { message, url } = await reply(() => new Response("png", png));
+  assert.deepEqual(message.components[0], {
+    type: ComponentType.MediaGallery,
+    items: [
+      {
+        media: { url },
+        description:
+          "9 hunters online. 1 in Pokke Village, 6 in the Gathering Halls. Hunters by hall: 12: 4, 02: 2.",
+      },
+    ],
+  });
+  const log = console.error;
+  console.error = () => {};
+  try {
+    for (const fails of [
+      () => new Response("", { ...png, status: 500 }),
+      () => new Response("<html>", { headers: { "content-type": "text/html" } }),
+      () => Promise.reject(new Error("timed out")),
+    ]) {
+      const { message } = await reply(fails);
+      assert.equal(message.components[0]?.type, ComponentType.Container);
+      assert.match(said(message), /^### 9 hunters online\n/);
+    }
+  } finally {
+    console.error = log;
   }
-  // A server from before it was counted.
-  const old = await fetchCounts("http://x/status", world().fetcher);
-  assert.doesNotMatch(statusEmbed(old).description!, /Training/);
 });
 
-test("the average ping is shown when the server gives one", async () => {
-  const { fetcher } = world({ status: { ...counts, training: 0, pingMs: 42 } });
-  const got = await fetchCounts("http://x/status", fetcher);
-  assert.match(statusEmbed(got).description!, /\*\*0\*\*\n📶 Average ping: \*\*42 ms\*\*$/);
-  const without = await fetchCounts("http://x/status", world().fetcher);
-  assert.doesNotMatch(statusEmbed(without).description!, /ping/);
+test("without a card the counts are text, with what the server says", () => {
+  const text = (c: Counts) => said(statusMessage(c, { now: 5000 }));
+  assert.equal(
+    text(counts),
+    [
+      "### 3 hunters online",
+      "🏘️ Pokke Village: **1**",
+      "🏛️ Gathering Halls: **2**",
+      "`01` **2**",
+      "-# Checked at <t:5:t> · adhoc.vallode.com",
+    ].join("\n"),
+  );
+  assert.match(
+    text({ ...counts, training: 0, pingMs: 42 }),
+    /Training School: \*\*0\*\*\n📶 Average ping: \*\*42 ms\*\*/,
+  );
+  const empty = { hunters: 0, village: 0, halls: [] };
+  assert.match(text(empty), /^### No hunters online/);
+  assert.match(text({ ...empty, hunters: 1 }), /^### 1 hunter online/);
+  // A hall number outside the game's 24 is never shown.
+  assert.doesNotMatch(text({ ...empty, halls: [{ hall: 30, hunters: 1 }] }), /`30`/);
 });
 
-test("/online defers, then answers with the embed", async () => {
+test("a message from before the card loses its embed when it's edited", async () => {
+  const bodies: Record<string, unknown>[] = [];
+  const fetcher = (async (_url: unknown, init?: RequestInit) => {
+    bodies.push(JSON.parse(String(init?.body)));
+    return Response.json({ id: "99" });
+  }) as typeof fetch;
+  const s = store();
+  await postStatus(post(s), counts, fetcher);
+  await postStatus(post(s), counts, fetcher);
+  assert.ok(bodies.every((b) => b.flags === COMPONENTS_V2));
+  assert.deepEqual(
+    bodies.map((b) => b.embeds),
+    [undefined, null],
+  );
+});
+
+test("/online defers to the asker alone, then answers", async () => {
   let reply = "";
   const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
     if (String(input).includes("/status")) return Response.json(counts);
@@ -244,6 +371,7 @@ test("/online defers, then answers with the embed", async () => {
     ctx,
   );
   assert.equal(r.type, ResponseType.DeferredChannelMessage);
+  assert.deepEqual(r.data, { flags: EPHEMERAL });
   await ctx.done();
   assert.match(reply, /3 hunters online/);
 });

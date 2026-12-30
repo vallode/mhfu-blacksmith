@@ -13,7 +13,7 @@ the response as the reply, so there's no gateway process to keep running.
 | `/quest name:`                 | The quest's goal, map, time, zenny, monsters with their HP there, main rewards, unlock                                                                                        |
 | `/settings string:`            | A RandomFU settings string's seed, preset and every option it changes                                                                                                         |
 | `/color color:`                | Gives your name a color, in place of the one it has, or takes it back                                                                                                         |
-| `/online`                      | How many hunters are on Whetstone's online server, in the village, each hall and the Training School, and their average ping                                                  |
+| `/online`                      | How many hunters are on Whetstone's online server, where, and what they're hunting (only to you)                                                                              |
 | `/ping`                        | Your linked hunter's round trip to Whetstone's online server while it's online, as the server measures it on your PPSSPP's connection (only to you)                           |
 | `/liveroles show:`             | Turns your Online: In-game role on or off; with no choice, says whether it's on                                                                                               |
 | `/pings announcements: polls:` | Turns announcement and poll pings on or off; with neither, says which you get (only to you)                                                                                   |
@@ -118,7 +118,11 @@ only to the moderator. It's `src/close-thread.ts`.
 ## The server status
 
 `/online` and a status message read the ad hoc server's counts from
-`ADHOC_STATUS_URL` ([`apps/adhoc-server`](../adhoc-server/README.md)). A cron
+`ADHOC_STATUS_URL` ([`apps/adhoc-server`](../adhoc-server/README.md)). They
+show a card the site draws (`src/lib/online-card.ts` in `apps/blacksmith`)
+from what its address says, with the quests hunters are out on as text under
+it. Mossie asks the site for the card first; when it doesn't draw one, or the
+server is too old to say enough for it, the message is all text. A cron
 edits the message every minute, and names its channel after the count:
 `online-5`, or `offline` when the server doesn't answer. Discord takes about
 two renames of a channel in 10 minutes, so the name changes at most every

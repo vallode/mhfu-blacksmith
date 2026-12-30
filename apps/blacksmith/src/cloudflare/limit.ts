@@ -1,6 +1,6 @@
 /**
- * The limit on drawing set cards. A card is cached once drawn, but there is
- * one for every share code, so a script asking for new codes would otherwise
+ * The limit on drawing set cards, and the online server's. A card is cached once
+ * drawn, but there is one for every code, so a script asking for new codes would otherwise
  * have the Worker render without end. Pure and free of the Workers runtime,
  * so it is tested in Node (test/worker-limit.test.ts).
  */

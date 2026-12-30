@@ -23,6 +23,8 @@
  *   (src/lib/set-card.ts): the site's card frame at the card's size
  *   (scripts/lib/card-frame.png, tiled) and the icons it uses, tinted and
  *   scaled, as data: URIs.
+ * - online-card-assets.json: what the Worker draws the online server's card
+ *   with (src/lib/online-card.ts).
  */
 import fs from "fs";
 import path from "path";
@@ -75,6 +77,15 @@ import {
 } from "../src/lib/detail-card";
 import { buildDetailCardData, detailCardSpriteNames } from "../src/lib/detail-card-data";
 import { GEM_COLORS } from "../src/lib/embed-format";
+import {
+  ONLINE_CARD,
+  ONLINE_CARD_ASSETS_PATH,
+  ONLINE_FRAME,
+  ONLINE_SPRITE,
+  ONLINE_TICKET,
+  type OnlineCardAssets,
+} from "../src/lib/online-card";
+import { slugify } from "../src/lib/slug";
 import { DATA_DIR } from "../src/lib/paths";
 import { readData } from "game-data";
 import { readSetSearchData } from "./lib/set-data";
@@ -322,13 +333,20 @@ async function tintedSprite(file: string, hex: string | undefined): Promise<stri
  * in globals.css (160×80, 24px slices top and bottom, 32px at the sides, with
  * its fill). The size must be a whole number of strips, so no tile is cut.
  */
-async function drawFrame(width: number, height: number): Promise<Buffer> {
-  const file = path.join(process.cwd(), "scripts/lib/card-frame.png");
+async function drawFrame(
+  width: number,
+  height: number,
+  { art: name, top, side }: { art: string; top: number; side: number } = {
+    art: "card-frame",
+    top: CARD.frameTop,
+    side: CARD.frameSide,
+  },
+): Promise<Buffer> {
+  const file = path.join(process.cwd(), `scripts/lib/${name}.png`);
   const { data: art, info } = await sharp(file)
     .ensureAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true });
-  const { frameTop: top, frameSide: side } = CARD;
   const midX = info.width - 2 * side;
   const midY = info.height - 2 * top;
   if ((width - 2 * side) % midX || (height - 2 * top) % midY) {
@@ -474,6 +492,51 @@ async function writeDetailCards() {
   );
 }
 
+/**
+ * What the Worker draws the online server's card from (src/lib/online-card.ts): the
+ * site's background in the teal frame (scripts/lib/card-frame-teal.png, the
+ * card-frame-teal utility's border image), and a sprite for each monster a quest
+ * is for. The background ends under the frame's solid part, so the notches at
+ * its sides stay clear.
+ */
+async function writeOnlineCard() {
+  const { width, height } = ONLINE_CARD;
+  const { slice, scale } = ONLINE_FRAME;
+  const art = await drawFrame(width / scale, height / scale, {
+    ...{ art: "card-frame-teal", top: slice, side: slice },
+  });
+  const frame = await sharp(art).resize(width, height, { kernel: "nearest" }).png().toBuffer();
+  const inset = 10 * scale;
+  const background = await sharp(path.join(publicDir, "images/bg.webp"))
+    .resize(width - 2 * inset, height, { fit: "cover" })
+    .png()
+    .toBuffer();
+  const clear = { r: 0, g: 0, b: 0, alpha: 0 };
+  const whole = await sharp({ create: { width, height, channels: 4, background: clear } })
+    .composite([{ input: background, left: inset, top: 0 }, { input: frame }])
+    .png({ palette: true })
+    .toBuffer();
+  const sprite = async (file: string, size: number) =>
+    dataUri(
+      await sharp(path.join(publicDir, "images", file))
+        .resize(size, size, { kernel: "nearest" })
+        .png({ palette: true })
+        .toBuffer(),
+    );
+  const monsters: OnlineCardAssets["monsters"] = {};
+  const { monster } = readData<{ monster: Record<string, string> }>(DATA_DIR, "strings", "en.json");
+  for (const [id, name] of Object.entries(monster)) {
+    const file = `monsters/${slugify(name)}.png`;
+    if (fs.existsSync(path.join(publicDir, "images", file)))
+      monsters[id] = await sprite(file, ONLINE_SPRITE);
+  }
+  const assets: OnlineCardAssets = {
+    ...{ frame: dataUri(whole), ticket: await sprite("ticket.png", ONLINE_TICKET), monsters },
+  };
+  fs.writeFileSync(path.join(publicDir, ONLINE_CARD_ASSETS_PATH), JSON.stringify(assets));
+  return Object.keys(monsters).length;
+}
+
 async function main() {
   fs.rmSync(outDir, { recursive: true, force: true });
   const icons = await writeIcons();
@@ -482,8 +545,9 @@ async function main() {
   const cardSprites = await writeSetCard();
   const monsterCards = await writeMonsterCards();
   const detailCards = await writeDetailCards();
+  const onlineSprites = await writeOnlineCard();
   console.log(
-    `Wrote ${icons} embed icons, ${oembeds} oEmbed files, set data for ${setEntries} pieces and decorations, the set card with ${cardSprites} sprites, ${monsterCards} monster cards and data for ${detailCards} weapon, item and drops cards to public/embed/`,
+    `Wrote ${icons} embed icons, ${oembeds} oEmbed files, set data for ${setEntries} pieces and decorations, the set card with ${cardSprites} sprites, ${monsterCards} monster cards, data for ${detailCards} weapon, item and drops cards and the online card's ${onlineSprites} monsters to public/embed/`,
   );
 }
 

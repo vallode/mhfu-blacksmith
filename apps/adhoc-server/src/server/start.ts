@@ -159,7 +159,8 @@ export async function startServer(given: ServerOptions, heir = false): Promise<S
   const { options, hub, book, sockets, linking, servers, peers } = context;
   const monitoring = options.statsPort !== undefined ? new Monitoring(context) : undefined;
   const stats = monitoring && statsPort(context, monitoring);
-  const status = options.statusPort !== undefined ? statusPort(context) : undefined;
+  const status =
+    options.statusPort !== undefined ? statusPort(context, monitoring?.monitor) : undefined;
   const lifecycle = new Lifecycle(context, { stats, status }, monitoring);
   await lifecycle.begin();
 
