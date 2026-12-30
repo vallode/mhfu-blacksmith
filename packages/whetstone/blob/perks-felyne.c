@@ -101,7 +101,6 @@ enum { KITCHEN_HAND = 1, SOUS_CHEF, HEAD_CHEF };
 #define COMRADE_XP 0x26     /* u16, up to 10000 */
 #define COMRADE_POINTS 0x30 /* u32, up to 9999 */
 #define COMRADE_SKILLS 0x34 /* u32: skills 0-31 learned */
-#define SAVE_EATEN 0x69936  /* 1 once a meal is eaten, until it's cleared */
 /* The comrade in a quest: its target and the targeted hitbox (CM_SKILLS and CM_OWNER: game.h). */
 #define CM_TARGET 0x1218 /* s16: the target's +0x4AC, -1 for none */
 #define CM_HITBOX 0x121c /* its collision record; the hitzone part is the s16 at +4 */
@@ -545,7 +544,7 @@ static void felyne_comrade_call(struct rf_menu *m, u32 k) {
 
 /*
  * The comrade unit's fields the second helpings change (game_task EU): its health (+0x2E4), the
- * most (+0x41E) and the gauge's (+0x1142), which the init sets x1.2 for Health Up; its speed
+ * most (+0x41E) and the most without a song (+0x1142), which the init sets x1.2 for Health Up; its speed
  * (+0x11D0, a float the init sets x1.25 for Hyperdrive); the chances by its fighting style the
  * init writes (EU 0x09A87F28), in percent: a large barrel bomb for Large Barrel-Bomb (+0x1207)
  * and a critical hit for Affinity Attack (+0x1209). Its state (+0x120C): 3 resting with health
@@ -554,7 +553,6 @@ static void felyne_comrade_call(struct rf_menu *m, u32 k) {
  */
 #define CM_HEALTH 0x2e4
 #define CM_HEALTH_MOST 0x41e
-#define CM_HEALTH_GAUGE 0x1142
 #define CM_SPEED 0x11d0
 #define CM_BARREL_CHANCE 0x1207
 #define CM_AFFINITY 0x1209
@@ -604,7 +602,7 @@ static void felyne_frame(u8 *hud) {
       if ((skills >> CS_HEALTH_UP) & 1) {
         health_up(c, CM_HEALTH_MOST);
         health_up(c, CM_HEALTH);
-        health_up(c, CM_HEALTH_GAUGE);
+        health_up(c, UNIT_HP_MAX_OWN);
       }
       if ((skills >> CS_HYPERDRIVE) & 1) {
         u32 *speed = (u32 *)(c + CM_SPEED);

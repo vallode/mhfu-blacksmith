@@ -213,6 +213,7 @@
 #define HUNTER_MOTION_SPEED 0x69c
 #define UNIT_HP_RED 0x41c        /* s16: the red bar, which a heal raises with the health */
 #define UNIT_HP_MAX 0x41e        /* s16: the most health */
+#define UNIT_HP_MAX_OWN 0x1142   /* s16: the most without a horn's song, put back as one ends (EU 0x09A69DF0) */
 #define PERSON_FLAGS 0x111c      /* u32, a hunter's and a Comrade's (not UNIT_FLAGS) */
 
 /*
@@ -253,6 +254,9 @@ enum {
 /* s16: the bar's length; set at the quest's start and after a cart */
 #define HUNTER_SHARPNESS_MAX 0x60c
 #define HUNTER_STAMINA_MAX 0x62e    /* s16 */
+/* s8: attack and defense until a faint, the meal's at the quest's start, then the most a drink gives */
+#define HUNTER_DEMONDRUG 0x38a
+#define HUNTER_ARMORSKIN 0x38b
 #define HUNTER_POUCH_SLOT 0x648     /* u16: the pouch slot in hand */
 #define HUNTER_TOOL 0x694           /* u16: the item in use */
 /* u16, quest frames left of each drink */
@@ -486,6 +490,18 @@ enum {
 #define HUNTER_ID_BYTES 8
 #define SAVE_CARD_NAME 0x67758     /* their Guild Card's copy of the name at SAVE_FILE, UTF-16, 9 with its 0 */
 #define SAVE_CHEFS 0x696fc         /* the Felyne Kitchen's five chefs, FELYNE_BYTES each */
+/*
+ * The meal eaten, until the quest's end clears it: whether there is one, then its stats (stamina an
+ * s16, the rest s8; the resistances fire, water, thunder, dragon, ice) and the Felyne skills it
+ * gave, a byte a chef (0 for none), which the game's kitchen_skill searches.
+ */
+#define SAVE_EATEN 0x69936
+#define SAVE_MEAL_STAMINA 0x69938
+#define SAVE_MEAL_ATTACK 0x6993a
+#define SAVE_MEAL_DEFENSE 0x6993b
+#define SAVE_MEAL_HEALTH 0x6993c
+#define SAVE_MEAL_RESISTS 0x6993d
+#define SAVE_MEAL_SKILLS 0x69942
 #define SAVE_COMRADES 0x69bec      /* the Felyne Comrades' records, FELYNE_BYTES each */
 #define SAVE_COMRADE_NAME 0x6a210  /* the last chosen Comrade's name */
 #define SAVE_STAGE 0x6af0e         /* u16: the area the hunter is in */

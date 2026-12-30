@@ -71,6 +71,7 @@ const WHEN: Record<string, string> = {
   NEEDS_INFEST: "Offline, small monsters on the map",
   NEEDS_HIT: "A large monster",
   NEEDS_OFFLINE: "Offline",
+  NEEDS_MEAL: "Offline, after a meal that raised health, stamina, attack or defense",
 };
 
 const source = (file: string) =>
