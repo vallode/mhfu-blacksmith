@@ -1268,7 +1268,7 @@ tr.who.open td{border-bottom-color:transparent}
 
   // The rest of what's known of a player, shown on asking.
   var opened = {};
-  // Logins an hour that mark a connection that keeps dropping, and how many the hub counts at most (hub.ts's LOGINS_KEPT).
+  // Logins an hour that mark a connection that keeps dropping, and how many the hub counts at most (hub/sessions.ts's LOGINS_KEPT).
   var OFTEN = 3, LOGINS_KEPT = 20;
   // Another server's player has only the logins here until it says; one with only relay sockets has none to go by.
   function loginsOf(c) { return c.logins && (c.server === undefined || c.heardAt !== undefined) ? c.loginsHour : undefined; }

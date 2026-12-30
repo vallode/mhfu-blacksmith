@@ -8,7 +8,7 @@ import { isDeepStrictEqual } from "node:util";
 import { deserialize, serialize } from "node:v8";
 import { sign } from "../src/api.js";
 import { EventQuests } from "../src/events.js";
-import { CTL_IDLE_MS, type HubOptions } from "../src/hub.js";
+import { CTL_IDLE_MS } from "../src/hub.js";
 import { STATE_VERSION } from "../src/handover.js";
 import { ELIGIBLE, Pacts } from "../src/pacts.js";
 import type { TcpInfo } from "../src/ping.js";
@@ -24,6 +24,7 @@ import {
 import { askedDays } from "../src/records-api.js";
 import type { Written } from "../src/state-file.js";
 import { until } from "./until.js";
+import { coreOf } from "./core-of.js";
 
 function connect(port: number): Promise<net.Socket> {
   return new Promise((resolve, reject) => {
@@ -303,7 +304,7 @@ test("event quests given ready-made, with no folder, reach the hub", async () =>
     events,
   });
   try {
-    const options = (server.hub as unknown as { options: HubOptions }).options;
+    const options = coreOf(server.hub).options;
     assert.equal(options.events, events);
   } finally {
     await server.close();
@@ -556,9 +557,9 @@ test("a server stopping, a player leaving and one that stopped reading are told 
   assert.match(logout(1)!, /: closed by the player;/);
   // C reads nothing while sent more than the kernel and the server hold for them.
   c.ctl.pause();
-  const hubLink = [...(server.hub as any).conns.values()].find(
-    (x: any) => x.kind === "ctl" && x.mac.endsWith("3"),
-  ).link;
+  const hubLink = [...coreOf(server.hub).registry.conns.values()].find(
+    (conn) => conn.kind === "ctl" && conn.mac?.endsWith("3"),
+  )!.link;
   while (!logout(3)) {
     hubLink.send(Buffer.alloc(1 << 18));
     await new Promise((r) => setImmediate(r));
