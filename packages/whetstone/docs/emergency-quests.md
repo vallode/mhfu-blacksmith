@@ -19,8 +19,8 @@ can't have one doesn't count. There's one offer a quest.
 Staying means a hunt of 20 minutes on the same map, and the faints already
 used still count: the game counts faints by cutting the quest's reward
 money, and the second hunt starts with what was left. Going home pays the
-first hunt's rewards as usual, and so does a hunter who falls as the second
-one begins, before its monster is out. The zenny of a win stops at 999,999, the
+first hunt's rewards as usual, and so does a hunter who falls while the first
+monster's body is still being cleared away; from then on a faint is the second hunt's. The zenny of a win stops at 999,999, the
 screens' six digits.
 
 Left out, and not counted towards the odds:
@@ -66,7 +66,8 @@ last monster's.
   Silver Rathalos, Diablos and Black Diablos. A mate
   no quest on the map has comes by a record from any map, walked to this
   one as [Monsters roam any map](monsters.md#monsters-roam-any-map) walks
-  a monster.
+  a monster. One that quests have on the map's day or night twin finds its
+  own way: its AI knows both.
 - **The intruder** is one that no quest on the disc has on the map:
   Tigrex, Nargacuga or Diablos, walked in the same way. A monster walked
   in starts where the quest's own monster does, or where any other on the

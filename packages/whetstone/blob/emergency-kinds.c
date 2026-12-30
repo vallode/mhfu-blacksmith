@@ -317,10 +317,10 @@ static void choose(u8 *header) {
 static void put_by(u8 *q) {
   u8 *t = q + QUEST_TRACK;
   const u32 n = t[T_COUNT];
-  if (!next.in_file || next.by || !n || n > WAVES || *(u8 **)(t + T_RECORD + (n - 1) * 4) != records) return;
-  t[T_COUNT] = (u8)(n - 1);
   u8 *header = (u8 *)header_of(q);
-  if (header) *(u32 *)(header + QFILE_LARGE) = next.tables;
+  if (!header || !next.in_file || next.by || !n || n > WAVES || *(u8 **)(t + T_RECORD + (n - 1) * 4) != records) return;
+  t[T_COUNT] = (u8)(n - 1);
+  *(u32 *)(header + QFILE_LARGE) = next.tables;
   next.by = 1;
 }
 
@@ -349,7 +349,7 @@ static u8 *living(u32 em) {
   u8 **slots = (u8 **)(m + MANAGER_MONSTERS);
   for (u32 k = 0; k < MANAGER_SLOTS; k++) {
     u8 *u = slots[k];
-    if (rf_in_ram_words(u) && u[UNIT_TYPE] == em && *(const s16 *)(u + UNIT_HP) > 0 && u[U_LIFE] != UNIT_GONE) return u; /* a captured one keeps its health */
+    if (rf_in_ram_words(u) && u[UNIT_TYPE] == em && *(const s16 *)(u + UNIT_HP) > 0 && u[U_LIFE] != UNIT_GONE && !captured(u)) return u; /* a captured one keeps its health */
   }
   return 0;
 }
