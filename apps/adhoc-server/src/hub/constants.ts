@@ -56,6 +56,9 @@ export interface Limits {
 
 export const DEFAULT_LIMITS: Limits = { conns: 4000, perIp: 256, perMac: 20 };
 
+/** On a full server, an address with more connections than this may lose one to a newcomer (Connections.makeRoom). */
+export const CROWD = 32;
+
 /** Packets for the home server a player may send a second: more than all its own limits together. */
 export const FORWARDS_PER_SECOND = 120;
 

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import http from "node:http";
 import net from "node:net";
-import { tmpdir } from "node:os";
+import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
@@ -218,6 +219,52 @@ test("the leaderboards' API answers only signed, fresh requests, beside /status"
   });
   assert.ok(server.stats);
   await server.close();
+});
+
+test("API_LOCAL: the bot's API answers the machine itself, and nobody else hears it's there", async (t) => {
+  const secret = "board secret";
+  const outside = Object.values(networkInterfaces())
+    .flat()
+    .find((i) => i && i.family === "IPv4" && !i.internal)?.address;
+  if (!outside) return t.skip("no network");
+  const server = await startServer({
+    ...{ host: "0.0.0.0", ctlPort: 0, poPort: 0, statsHost: "127.0.0.1", statusPort: 0 },
+    ...{ flushMs: 0, linkSecret: secret, boardSampleMs: 0, apiLocal: true },
+  });
+  t.after(() => server.close());
+  const body = JSON.stringify({ discordId: "42", stat: "playtime", period: "all" });
+  const header = sign(secret, Math.floor(Date.now() / 1000), "POST", "/leaderboard", body);
+  const ask = async (host: string) => {
+    const url = `http://${host}:${server.statusPort}`;
+    const headers = { "x-link-signature": header };
+    const api = await fetch(`${url}/leaderboard`, { method: "POST", headers, body });
+    return [api.status, (await fetch(`${url}/status`)).status];
+  };
+  assert.deepEqual(await ask("127.0.0.1"), [200, 200]);
+  assert.deepEqual(await ask(outside), [404, 200]);
+});
+
+test("the stats port asks for Access's token from outside only", async (t) => {
+  const server = await startServer({
+    ...{ host: "127.0.0.1", ctlPort: 0, poPort: 0, statsHost: "127.0.0.1", statsPort: 0 },
+    ...{ flushMs: 0, access: { team: "t.cloudflareaccess.com", audience: "a" } },
+  });
+  t.after(() => server.close());
+  for (const path of ["/", "/stats", "/log", "/events"]) {
+    const ask = (host: string) =>
+      new Promise<number>((resolve, reject) => {
+        const req = http.get(
+          { host: "127.0.0.1", port: server.statsPort, path, headers: { host } },
+          (res) => {
+            resolve(res.statusCode!);
+            res.destroy();
+          },
+        );
+        req.on("error", reject);
+      });
+    assert.equal(await ask("localhost"), 200, path);
+    assert.equal(await ask("adhoc-dash.example.com"), 403, path);
+  }
 });
 
 test("/ping answers only signed requests, with the account's online hunters", async () => {
