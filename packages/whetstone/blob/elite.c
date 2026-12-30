@@ -479,8 +479,7 @@ static void reward(void) {
    * there, so others' bonuses (the Hunter's Pact's) stay.
    */
   const u32 zenny = quest.zenny * ZENNY_PERCENT / 100;
-  /* One that comes once the hunt is over isn't hunted, and an emergency's second hunt starts from what was there before. */
-  if (!(*rf_quest)[QUEST_STATE]) move_zenny(*rf_quest, (s32)(quest.own * ZENNY_PERCENT / 100));
+  move_zenny(*rf_quest, (s32)(quest.own * ZENNY_PERCENT / 100));
   /* The file's too: a cleared quest pays the quest object's. */
   quest.wrote_zenny = *(u32 *)(file + QFILE_REWARD) + zenny;
   *(u32 *)(file + QFILE_REWARD) = quest.wrote_zenny;
@@ -960,7 +959,8 @@ static void booster(u8 *m, u32 slot, rf_boost *b) {
     s16 cur_hp = *(s16 *)(m + UNIT_HP);
     if (max_hp > 0 && cur_hp > 0 && !rf_monster_is_siege(m)) {
       s->elite = spawn_is_elite(m);
-      if (s->elite) {
+      /* One that comes once the hunt is over isn't hunted: it adds nothing, nor to what an emergency starts from. */
+      if (s->elite && !(*rf_quest)[QUEST_STATE]) {
         quest.elites++;
         reward();
       }

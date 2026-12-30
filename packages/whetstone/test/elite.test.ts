@@ -638,10 +638,11 @@ test("Guild Insurance's zenny as the first hunt ends, off again as the second st
 
 test("an elite that comes once the hunt is over adds nothing to it, nor takes from the second hunt", () => {
   const late = (q: ReturnType<typeof quest>) => {
-    const before = pays(q);
+    const file = () => [FILE + 0x3c, FILE + 0x54, FILE + 0x200].map((at) => q.cpu.u32(at)); // points, zenny, draws
+    const before = [pays(q), file()];
     q.monster(1);
     q.frame();
-    assert.deepEqual(pays(q), before);
+    assert.deepEqual([pays(q), file()], before);
   };
   assert.deepEqual(
     reopened(() => {}, late),
