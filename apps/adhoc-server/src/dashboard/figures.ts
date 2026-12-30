@@ -5,7 +5,7 @@ import { lately, serverColor, serverTag, servers, state, storeOf, total } from "
 import { bytes, clock, duration, esc, int, ms, or, pct, rate, skelBar } from "./text.js";
 import { DAY, HOUR, MINUTE, minuteOf } from "./time.js";
 import type { Sample } from "../monitor.js";
-import type { UniqueView } from "../unique.js";
+import type { Returning, UniqueView } from "../unique.js";
 import type { ServerView } from "../servers.js";
 import type { Slot, Store } from "./state.js";
 
@@ -37,6 +37,7 @@ export interface Figures {
   pdp: number;
   pdpMean: number;
   unique?: (number | null)[];
+  returning?: Returning | null;
 }
 export interface Row {
   name: string;
@@ -163,6 +164,9 @@ const UNIQUE =
 function uniqueOf(k: number): (f: Figures) => string {
   return (f) => (f.unique && f.unique[k] !== null ? int(f.unique[k]!) : "\u2013");
 }
+/** How many of a week's new players came back the week after, on all the servers together. */
+const RETURNING =
+  "How many of the players who first joined 8 to 14 days ago have played again in the last 7 days, not counting today. Players are told apart by MAC address, and are new if they weren't on earlier in the 30 days kept. Only counted for all servers together. A dash: nobody new joined, a server has under 3 weeks of records, or one, even since taken away, can't say who was on";
 
 /**
  * The rows: their name, what they are (about), the figure now (value), what's under it only when there's
@@ -183,6 +187,12 @@ const ROWS: Row[] = [
   { name: "Unique players, today", about: UNIQUE, value: uniqueOf(0) },
   { name: "Unique players, 7 days", about: UNIQUE, value: uniqueOf(1), more: true },
   { name: "Unique players, 30 days", about: UNIQUE, value: uniqueOf(2) },
+  {
+    name: "Returning players",
+    about: RETURNING,
+    value: (f) => (f.returning?.came ? pct(f.returning.back / f.returning.came) : "\u2013"),
+    note: (f) => (f.returning?.came ? `${int(f.returning.back)} of ${int(f.returning.came)}` : ""),
+  },
   {
     name: "Average ping",
     about:
@@ -478,6 +488,7 @@ export function drawFigures(): void {
   const columns = all.map((v) => {
     const f = v.fresh ? figuresOf(storeOf(v)) : null;
     if (f) f.unique = unique.servers?.[v.id];
+    if (f && !many) f.returning = unique.returning;
     return {
       f,
       hunters: f ? f.hunters : v.connected ? on[v.id] || 0 : undefined,
@@ -492,6 +503,7 @@ export function drawFigures(): void {
   if (sum) {
     sum.hunters = state.recent[state.recent.length - 1]!.hunters;
     sum.unique = unique.all;
+    sum.returning = unique.returning;
   }
   const shown: Column[] = sum
     ? [{ f: sum, name: "All", color: "--color-gem-white" }, ...columns]

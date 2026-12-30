@@ -8,7 +8,7 @@ import { MinuteDelay } from "../lag.js";
 import { Monitor, type Reading } from "../monitor.js";
 import { HOME, type PeerStats } from "../peers.js";
 import { PlayerReport, SeenReport } from "../servers.js";
-import { type PlayersOf, type UniqueView, uniqueView } from "../unique.js";
+import { type DayOf, type UniqueView, uniqueView } from "../unique.js";
 import type { LiveView } from "../dashboard/events.js";
 import type { Hub } from "../hub.js";
 import type { Context } from "./context.js";
@@ -136,15 +136,16 @@ export class Monitoring {
     };
   }
 
-  private readonly playersOf: PlayersOf = (day) => this.context.kept?.days.playersOf(day);
+  private readonly dayOn: DayOf = (day) => this.context.kept?.days.dayOn(day);
 
   /** It changes slowly, and goes over every player of 30 days: not each second. */
   private uniqueNow(links: PeerStats[]): UniqueView {
     const now = Date.now();
     if (!this.unique || now - this.unique.at >= UNIQUE_EVERY_MS) {
-      const all =
-        this.context.servers?.playersOf(links, this.playersOf) ?? new Map([[HOME, this.playersOf]]);
-      this.unique = { at: now, view: uniqueView(all, now) };
+      const own = (day: string) => this.dayOn(day)?.macs;
+      const all = this.context.servers?.playersOf(links, own) ?? new Map([[HOME, own]]);
+      const days = this.context.servers?.daysOf(links, this.dayOn) ?? [this.dayOn];
+      this.unique = { at: now, view: uniqueView(all, days, now) };
     }
     return this.unique.view;
   }
@@ -201,7 +202,7 @@ export class Monitoring {
     const { hub, options, peers } = this.context;
     if (!peers) return;
     const report = new PlayerReport(() => hub.ownClients());
-    const seen = new SeenReport(this.playersOf);
+    const seen = new SeenReport(this.dayOn);
     this.monitor.subscribe((sample) =>
       peers.sendFigures(() => ({
         release: options.release,
