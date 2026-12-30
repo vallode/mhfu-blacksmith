@@ -26,6 +26,7 @@ const HITBOX = 0x090c1000;
 const ZONE = 0x090c2000;
 const PRINTER = 0x08b10000;
 const CAMERA = 0x08b20000;
+const EMERGENCY_ON = 0x08b50000;
 const EXTERNS = {
   rf_game_task: GAME_TASK,
   rf_printer: 0x08a631a8,
@@ -35,6 +36,7 @@ const EXTERNS = {
   rf_joint_pos: 0x08865f24,
   rf_status_buildup: STATUS_BUILDUP,
   rf_kitchen_skill: 0x088d6a54,
+  rf_emergency_on: EMERGENCY_ON,
 };
 /** The status buildup's counters (s16), by the attack's flag: sleep, poison, paralysis, tranquilizer. */
 const COUNTERS: [flag: number, at: number][] = [
@@ -121,6 +123,8 @@ function quest(
   });
   const { cpu } = g;
   const hooks = g.hooks!;
+  let emergencyOn = 0;
+  cpu.native.set(EMERGENCY_ON, () => emergencyOn);
 
   const arg = (k: number) => cpu.reg[4 + k]! >>> 0;
   const float = (at: number) => cpu.bytes(at, 4).readFloatLE();
@@ -370,7 +374,18 @@ function quest(
     });
     cpu.call(g.symbol("rf_on"), [7, at]);
   };
-  return { cpu, hit, frame, prints, ratio, buildups, kitchen, adds, hitElsewhere };
+  return {
+    cpu,
+    hit,
+    frame,
+    prints,
+    ratio,
+    buildups,
+    kitchen,
+    adds,
+    hitElsewhere,
+    emergency: (on: boolean) => (emergencyOn = on ? 1 : 0),
+  };
 }
 
 test("a hit pops its damage at the joint it struck, big, then settling and rising", () => {
@@ -549,6 +564,21 @@ test("a dead monster's hits, and a new quest's leftovers, show nothing", () => {
   q.cpu.setU16(MONSTER + 0x2e4, 0);
   q.hit(40);
   assert.deepEqual(q.frame(0), []);
+});
+
+test("an emergency second hunt's clock going up keeps numbers on screen; a new quest clears them", () => {
+  const q = quest(MODE.total);
+  q.emergency(true);
+  q.hit(40);
+  q.cpu.setU32(HUD + 0x1230, 90000); // the clock went up, as a second hunt's does
+  assert.deepEqual(
+    q.frame(0).map((p) => p.text),
+    ["~C1840"],
+    "kept on screen",
+  );
+  q.emergency(false);
+  q.cpu.setU32(HUD + 0x1230, 90001); // a new quest
+  assert.deepEqual(q.frame(0), [], "cleared");
 });
 
 test("numbers are bold over a drop shadow", () => {

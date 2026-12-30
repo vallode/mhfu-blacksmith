@@ -593,7 +593,9 @@ share goes on that, up to 999,999z, and on the file's, which has no say in the p
 The loader is made to read the file again next time, so a retry starts from the quest's own.
 The penalty goes up by the same share, so an elite, early or in a later wave,
 leaves the hunter as many faints as before (the quest fails when one leaves no zenny).
-The Hunter's Pact is told (`rf_pact_reward_raised`), so a jackpot lost later leaves
+An [emergency's](emergency-quests.md) second hunt starts from the zenny the first one's faints left,
+and its elites' is taken back off that: the stake pays it already.
+The Hunter's Pact is told (`rf_pact_reward_moved`), so a jackpot lost later leaves
 the elite's zenny, and so is Guild Insurance. On the reward screen, the draws
 the elites added are tinted purple, labelled **Elite Reward** and stamped
 with a purple gem ([Reward screen categories](quests.md#reward-screen-categories));

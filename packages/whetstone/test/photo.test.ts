@@ -126,15 +126,18 @@ test("the pause is found where photo mode's own code isn't", () => {
   assert.equal(typeof findPhotoSites(elf), "string");
 });
 
-test("the dimming is patched for photo mode's code and for the Hunter's Pact", () => {
-  const off = { loader: true, photo: true, pact: false };
+test("the dimming is patched for photo mode's code and for the Hunter's Pact and emergency quests", () => {
+  const off = { loader: true, photo: true, pact: false, emergency: false };
   // On or off, the START menu entry can turn photo mode on, so its code is in.
   assert.equal(dimsPause(off), true);
   // The pact stops the game without photo mode's code.
   assert.equal(dimsPause({ ...off, photo: false, pact: true }), true);
+  // So does the emergency quest's offer, alone.
+  assert.equal(dimsPause({ ...off, photo: false, emergency: true }), true);
   assert.equal(dimsPause({ ...off, photo: false }), false);
   // No code loader, no blob to stop the game.
   assert.equal(dimsPause({ ...off, pact: true, loader: false }), false);
+  assert.equal(dimsPause({ ...off, emergency: true, loader: false }), false);
 });
 
 test("the patched dimming draws for the game's pause only, and keeps the frame", () => {

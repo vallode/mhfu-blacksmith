@@ -179,6 +179,8 @@ static void gather_frame(u8 *hud) {
 /* A quest ended or a new one is loading: the next one's counts are fresh, however the last ended. */
 static void reset(u8 *arg) {
   (void)arg;
+  /* An emergency's second hunt is the same quest: its points stay tracked. */
+  if (rf_emergency_holding && rf_emergency_holding()) return;
   tracked = 0;
 }
 

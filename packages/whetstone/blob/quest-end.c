@@ -38,17 +38,12 @@ extern const rf_rect rf_help_rect[]; /* the help bar's window rect */
 extern const u8 rf_abandon_id[]; /* Abandon Quest's label ID */
 
 /* The quest, in the HUD object. */
-#define Q_FLAGS 0x1248
 #define GAUGES_HIDDEN 2
-#define OVER 1
 #define BANNER 1 /* state 1's steps */
-#define WAIT 2
-#define TREASURE_HUNTING 0x10 /* Q_FLAGS */
-#define SYNC 2                /* the state after OVER: the party's sync, then the rewards */
+#define TREASURE_HUNTING 0x10 /* QUEST_FLAGS */
+#define SYNC 2                /* the state after QUEST_OVER: the party's sync, then the rewards */
 #define SYNC_FIRST 1          /* its steps waiting for every hunter's bits in Q_READY */
 #define SYNC_SECOND 2
-/* u32: the hunters there by place, the first round in bits 0-3 and the second in 4-7 */
-#define Q_READY 0x110
 #define FIRST_ALL 0xf
 #define SECOND_ALL 0xff
 
@@ -87,14 +82,14 @@ static void quest_frame(u8 *q) {
   live = RECENT;
   row = rf_quest_row ? rf_quest_row() : 0;
   const u8 state = q[HUD_QUEST + QUEST_STATE];
-  over = state == OVER;
+  over = state == QUEST_OVER;
   if (state == SYNC && leaving) {
     u32 *bits = (u32 *)(q + HUD_QUEST + Q_READY);
     const u8 sync = q[HUD_QUEST + QUEST_STEP];
     if (sync == SYNC_FIRST) *bits |= FIRST_ALL;
     else if (sync == SYNC_SECOND) *bits |= SECOND_ALL;
   }
-  if (state != OVER && state != SYNC) leaving = 0;
+  if (state != QUEST_OVER && state != SYNC) leaving = 0;
   if (!q[HUD_MENU_OPEN] || !(over || row)) chosen = 0;
   if (!over || row) {
     ending = 0;
@@ -108,12 +103,12 @@ static void quest_frame(u8 *q) {
     q[MENU_CURSOR] = ABANDON;
   }
   const u8 step = q[HUD_QUEST + QUEST_STEP];
-  if (step != BANNER && step != WAIT) return;
+  if (step != BANNER && step != QUEST_WAIT) return;
   if (ending) {
-    q[HUD_QUEST + QUEST_STEP] = WAIT;
+    q[HUD_QUEST + QUEST_STEP] = QUEST_WAIT;
     *(s32 *)(q + HUD_QUEST + QUEST_COUNTDOWN) = 1;
-  } else if (step == BANNER && hud_on && !(*(const u32 *)(q + Q_FLAGS) & TREASURE_HUNTING)) {
-    q[HUD_QUEST + QUEST_STEP] = WAIT;
+  } else if (step == BANNER && hud_on && !(*(const u32 *)(q + HUD_QUEST + QUEST_FLAGS) & TREASURE_HUNTING)) {
+    q[HUD_QUEST + QUEST_STEP] = QUEST_WAIT;
     *(s32 *)(q + HUD_QUEST + QUEST_COUNTDOWN) += LONGEST - BANNER_TIME; /* what's left of the banner counts */
   }
 }

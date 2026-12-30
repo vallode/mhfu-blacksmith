@@ -67,6 +67,8 @@ const MAP = 2;
 const CAMP = 1;
 /** Where `dung.c`'s answer is stubbed: whether a Dung Bomb drives a monster out. */
 const DUNG = 0x09f00800;
+/** Where `rf_emergency_on` is linked: whether an emergency's second hunt is under way. */
+const EMERGENCY_ON = 0x09f00900;
 const EXTERNS = {
   rf_dung_drives: DUNG,
   rf_game_task: GAME_TASK,
@@ -186,6 +188,7 @@ function quest(
     online = false,
     table = ELITE_QUESTS,
     told = false,
+    emergency = true,
   }: {
     eliteIdle?: number;
     aggression?: "more" | "relentless";
@@ -197,6 +200,8 @@ function quest(
     table?: Buffer;
     /** Stand in for the pact and the perks, which are told of the zenny (RAISED, CUT). */
     told?: boolean;
+    /** Link `rf_emergency_on` (the default) or leave it weak, as without Emergency quests. */
+    emergency?: boolean;
   } = {},
 ) {
   const objects = [...decodeObjects(RUNTIME_OBJECTS), ...eliteObjects()];
@@ -212,8 +217,9 @@ function quest(
       rf_elite_idle: eliteIdle + 1,
       ...(aggression && aggressionExterns(aggression)),
       ...(rewardColors && REWARD_COLORS_EXTERNS),
-      ...(told && { rf_pact_reward_raised: RAISED, rf_perks_zenny_cut: CUT }),
+      ...(told && { rf_pact_reward_moved: RAISED, rf_perks_zenny_cut: CUT }),
       ...(online && { ...NET_EXTERNS_AT, rf_who_members: MEMBERS_GLOBAL }),
+      ...(emergency && { rf_emergency_on: EMERGENCY_ON }),
     },
     data: {
       rf_elite_quests: table,
@@ -229,6 +235,8 @@ function quest(
     stubs: [HUD_UPDATE, PAD_READ, CARD],
   });
   const { cpu } = g;
+  let emergencyOn = 0;
+  cpu.native.set(EMERGENCY_ON, () => emergencyOn);
   cpu.native.set(DUNG, () => 0);
   const hooks = g.hooks!;
 
@@ -403,6 +411,8 @@ function quest(
   return {
     ...{ cpu, g, frame, monster, load, clock, task, resized, draws, chances, header },
     ...{ card, village, rested, opCalls, callRoute, callMove, capture },
+    /** Whether an emergency's second hunt is under way, as `rf_emergency_on` answers. */
+    setEmergency: (on: boolean) => (emergencyOn = on ? 1 : 0),
   };
 }
 
@@ -539,6 +549,50 @@ test("an elite of a later wave leaves as many faints as there were", () => {
       const [now, cut] = pays(q) as [number, number];
       assert.equal(now, Math.min(999_999, left + reward / 2));
       assert.equal(Math.ceil(now / cut), faints - before, `${reward}z, ${before} faints before`);
+    }
+  }
+});
+
+test("an emergency's second hunt starts without the first's elites' zenny, and pays for its own", () => {
+  for (const pact of [0, 1200]) {
+    for (let faints = 0; faints < 3; faints++) {
+      const q = quest(100);
+      const first = q.monster(0);
+      q.frame();
+      const add = (zenny: number, penalty: number) => {
+        const [paid, cut] = pays(q) as [number, number];
+        q.cpu.setU32(QUEST + 0x14, paid + zenny);
+        q.cpu.setU32(QUEST + 0x18, cut + penalty);
+      };
+      // A pact's zenny, sealed after the elite came, stays in force.
+      if (pact) add(pact, pact / 3);
+      q.frame();
+      for (let k = 0; k < faints; k++) {
+        add(-q.cpu.u32(QUEST + 0x18), 0);
+        q.frame();
+      }
+      q.cpu.setU16(first + 0x2e4, 0);
+      q.frame();
+      const stake = pays(q);
+      assert.deepEqual(stake[0], ((ZENNY * 1.5 + pact) * (3 - faints)) / 3);
+      // A speed bonus as the first hunt ends, then emergency.c puts back what was there and opens it again.
+      add(777, 0);
+      q.frame();
+      add(-777, 0);
+      q.cpu.setU32(FILE + 0x54, ZENNY);
+      q.cpu.setU32(FILE + 0x3c, POINTS);
+      q.setEmergency(true);
+      q.frame();
+      const own = ((ZENNY + pact) * (3 - faints)) / 3;
+      const which = `${pact}z pact, ${faints} faints`;
+      assert.ok(Math.abs(pays(q)[0]! - own) <= 1, `${which}: ${pays(q)[0]}z, not ${own}z`);
+      assert.equal(Math.ceil(pays(q)[0]! / pays(q)[1]!), 3 - faints, which);
+      q.frame();
+      q.monster(1);
+      q.frame();
+      q.frame();
+      assert.ok(Math.abs(pays(q)[0]! - own - ZENNY / 2) <= 1, `${which}, its own elite`);
+      assert.equal(Math.ceil(pays(q)[0]! / pays(q)[1]!), 3 - faints, which);
     }
   }
 });
@@ -727,6 +781,120 @@ test("a shorter quest after the village is a new quest too", () => {
   q.frame();
   assert.equal(q.cpu.u32(FILE + 0x54), ZENNY * 1.5, "put back, then paid once");
   assert.equal(q.draws(), DRAWS + 1);
+});
+
+test("an emergency's clock going up isn't a new quest, so a boosted monster isn't scaled twice", () => {
+  const q = quest(100);
+  const m = q.monster(0);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x41e), 720);
+  // The same clock isn't a new quest.
+  q.clock(q.cpu.u32(QUEST + 0x10) + 1);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x41e), 720, "an unchanged clock starts no quest");
+  // An emergency's second hunt puts the clock up: the elite's +50% holds, not another.
+  q.setEmergency(true);
+  q.clock(100000);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x41e), 720, "not scaled a second time");
+  assert.equal(q.cpu.u16(m + 0x2e4), 720);
+  // Even a later clock jump while it lasts.
+  q.clock(200000);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x41e), 720);
+  // Without an emergency, a clock jump is a new quest again.
+  q.setEmergency(false);
+  q.clock(300000);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x41e), 1080, "a new quest scales the 720 it has");
+  assert.equal(q.cpu.u16(m + 0x2e4), 1080);
+});
+
+test("without the Emergency extern, a clock jump is a new quest", () => {
+  const q = quest(100, { emergency: false });
+  const m = q.monster(0);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x41e), 720);
+  q.clock(100000);
+  q.frame();
+  assert.equal(q.cpu.u16(m + 0x41e), 1080);
+});
+
+test("an emergency's first frame starts the quest's elites and bonuses over, and later frames don't", () => {
+  const q = quest(100, { rewardColors: true });
+  q.monster(0);
+  const told: number[] = [];
+  q.cpu.native.set(q.g.symbol("rf_reward_elite_draws"), (cpu) => (told.push(cpu.reg[4]! >>> 0), 0));
+  q.frame();
+  assert.equal(q.cpu.u32(FILE + 0x54), ZENNY * 1.5);
+  assert.equal(q.cpu.u32(FILE + 0x3c), POINTS * 1.5);
+  assert.equal(q.draws(), DRAWS + 1);
+  assert.deepEqual(q.chances(), [40, 30, 20, 12, 3]);
+  assert.deepEqual(told, [0, 1 << DRAWS]);
+
+  // The second hunt starts: emergency.c has put the file back to what it is then, and the clock up.
+  q.setEmergency(true);
+  q.cpu.setU32(FILE + 0x54, ZENNY + 1000);
+  q.cpu.setU32(FILE + 0x3c, POINTS + 100);
+  q.cpu.setU8(FILE + 0x203, DRAWS);
+  CHANCES.forEach((c, k) => q.cpu.setU16(FILE + 0x300 + k * 6, c));
+  q.clock(100000);
+  told.length = 0;
+  q.frame();
+  assert.deepEqual(told, [0], "the draw marks start over at none");
+  assert.equal(q.cpu.u32(FILE + 0x54), ZENNY + 1000, "the file as it is then is kept");
+  assert.equal(q.cpu.u32(FILE + 0x3c), POINTS + 100);
+  assert.equal(q.draws(), DRAWS);
+  assert.deepEqual(q.chances(), CHANCES);
+
+  // The second hunt's elite: its reward adds to the file's values as they are then, once.
+  q.monster(0);
+  told.length = 0;
+  q.frame();
+  assert.equal(q.cpu.u32(FILE + 0x54), (ZENNY + 1000) * 1.5);
+  assert.equal(q.cpu.u32(FILE + 0x3c), (POINTS + 100) * 1.5);
+  assert.equal(q.draws(), DRAWS + 1);
+  assert.deepEqual(q.chances(), [40, 30, 20, 12, 3], "the first elite's rares rise again");
+  assert.deepEqual(told, [1 << DRAWS]);
+
+  // Later frames with it still on, even as the clock goes up, don't start over.
+  q.clock(200000);
+  told.length = 0;
+  q.frame();
+  assert.deepEqual(told, [], "not told the draws are cleared again");
+  assert.equal(q.cpu.u32(FILE + 0x54), (ZENNY + 1000) * 1.5);
+  assert.equal(q.cpu.u32(FILE + 0x3c), (POINTS + 100) * 1.5);
+  assert.equal(q.draws(), DRAWS + 1);
+
+  // Emergency off: frames with the clock running don't start over, then on again does.
+  q.setEmergency(false);
+  q.frame();
+  told.length = 0;
+  q.frame();
+  assert.deepEqual(told, [], "off and the clock falling is no new quest");
+  q.setEmergency(true);
+  q.frame();
+  assert.deepEqual(told, [0], "on again, the draw marks start over");
+  assert.equal(q.cpu.u32(FILE + 0x54), ZENNY + 1000, "the second hunt's reward is put back");
+  assert.equal(q.cpu.u32(FILE + 0x3c), POINTS + 100);
+  assert.equal(q.draws(), DRAWS);
+  assert.deepEqual(q.chances(), CHANCES);
+});
+
+test("an elite's reward makes the quest loader read its file again", () => {
+  const q = quest(100);
+  q.monster(0);
+  q.cpu.setU16(QUEST + 0x714, 0x1234);
+  q.frame();
+  assert.equal(q.cpu.u16(QUEST + 0x714), 0xffff);
+});
+
+test("a quest without an elite leaves the quest loader's loaded file alone", () => {
+  const q = quest(0);
+  q.monster(0);
+  q.cpu.setU16(QUEST + 0x714, 0x1234);
+  q.frame();
+  assert.equal(q.cpu.u16(QUEST + 0x714), 0x1234);
 });
 
 test("a monster rolls once it's set up", () => {

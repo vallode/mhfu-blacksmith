@@ -102,11 +102,6 @@ extern const u8 rf_elite_card[];
 static const u8 COLOURS[6] = {0, 1, 2, 4, 5, 6};
 
 /* The quest state: time left, the quest file in memory and its reward tables. */
-/* The quest file's header. */
-#define FILE_POINTS 0x3c
-/* The arena sets (the School's own gear): nonzero where the roll draws a fixed number, whatever the byte says. */
-#define RANK_HIGH 2
-#define RANK_G 5
 /* The board record's copy of the quest file's ID (file 0x64, from 0x4c). */
 #define RECORD_QUEST_ID 0x18
 /* The band: the reward screen's purple, faint, over the card's title row. */
@@ -124,8 +119,6 @@ static const u8 BAND[3] = {0xb8, 0x38, 0xd8};
  */
 #define LOW_RANK_PERMILLE 10
 #define VILLAGE_LEAST_STARS 2
-/* The reward tables' end: a kind. */
-#define TABLE_END 0xffff
 /* An item: u16 chance, u16 item, u16 amount; a chance of 0xFFFF ends the list. */
 #define ITEM_BYTES 6
 #define MAX_ITEMS 24
@@ -215,6 +208,8 @@ static struct {
   u8 *main;
   u32 zenny, points;
   u32 wrote_zenny, wrote_points;
+  /* What the elites have in the quest object's reward now (a faint takes its share), and that and the faint's penalty as last seen. */
+  s32 paid, seen, seen_cut;
   u32 items_offset;
   u16 id;
   u16 chances[MAX_ITEMS];
@@ -227,6 +222,7 @@ static struct {
 
 static s32 time_left;
 static u8 quest_over;
+static u8 second; /* an emergency's second hunt is under way */
 static u8 in_quest; /* game_task was loaded at the last pad read */
 static u32 frames, checked = ~0u;
 static u32 seed = 0x2545f491;
@@ -332,6 +328,7 @@ static int quest_has_elite(u32 id) {
 
 /* Whether monster `m` of the quest being played is an elite: its roll, as its card's. */
 static int spawn_is_elite(u8 *m) {
+  if (rf_emergency_elite && rf_emergency_elite(m)) return 1;
   u8 *file = quest.file;
   u8 *qs = *rf_quest;
   if (!file || !qs) return 0;
@@ -369,18 +366,49 @@ static u32 percent_up(u32 value, u32 pct, u32 cap) {
   return out > cap ? cap : out;
 }
 
-static u8 *find_main_table(u8 *qs) {
-  u8 *table = *(u8 **)(qs + QUEST_REWARDS);
-  for (; table && *(u16 *)table != TABLE_END; table += REWARDS_BYTES) {
-    if (*(u16 *)table == REWARDS_MAIN) return table;
+/* pact-keep.c's and perks-starter.c's: the reward moved, and the faint's penalty with it, which is no faint. */
+__attribute__((weak)) void rf_pact_reward_moved(s32 was, s32 now);
+__attribute__((weak)) void rf_perks_zenny_cut(s32 reward, s32 penalty);
+
+/*
+ * The quest object's reward, by `add`. The game copied the file's there as the
+ * quest was set up, before any monster, and pays that. What a faint takes off it
+ * moves by the same share, so there are as many faints left as before: the quest
+ * fails on the one that leaves no reward.
+ */
+static void move_zenny(u8 *qs, s32 add) {
+  s32 *reward = (s32 *)(qs + QUEST_REWARD), *penalty = (s32 *)(qs + QUEST_PENALTY);
+  const s32 was = *reward, cut = *penalty;
+  if (was <= 0) return;
+  if (add > 0) {
+    if (was >= ZENNY_MAX) return;
+    if (add > ZENNY_MAX - was) add = ZENNY_MAX - was;
   }
-  return 0;
+  const s32 now = was + add;
+  if (now <= 0) return;
+  *reward = now;
+  if (cut > 0) *penalty = cut >= was ? now : (s32)rf_scale_up((u32)cut, (u32)now, (u32)was);
+  quest.paid += add;
+  quest.seen = now;
+  quest.seen_cut = *penalty;
+  if (rf_pact_reward_moved) rf_pact_reward_moved(was, now);
+  if (rf_perks_zenny_cut) rf_perks_zenny_cut(was - now, cut - *penalty);
+}
+
+/* Once a frame: a faint (or more, while no monster was out) took the elites' part of its penalty. */
+static void watch_faints(const u8 *qs) {
+  const s32 now = *(const s32 *)(qs + QUEST_REWARD), drop = quest.seen - now;
+  if (quest.paid > 0 && now > 0 && drop > 0 && quest.seen_cut > 0 && drop % quest.seen_cut == 0) {
+    quest.paid = (s32)rf_scale_up((u32)quest.paid, (u32)now, (u32)quest.seen);
+  }
+  quest.seen = now;
+  quest.seen_cut = *(const s32 *)(qs + QUEST_PENALTY);
 }
 
 /* A new quest: note its rewards before any elite adds to them. */
 static void new_quest(u8 *qs) {
   u8 *file = *(u8 **)(qs + QUEST_FILE);
-  u8 *main_now = file ? find_main_table(qs) : 0;
+  u8 *main_now = file ? rf_main_rewards(qs) : 0;
   /*
    * The same quest, still in the buffer as this left it (not reloaded from
    * disc): put it back first. Checking quest ID, points, draws and the live
@@ -390,12 +418,12 @@ static void new_quest(u8 *qs) {
   if (file && file == quest.file && quest.elites &&
       *(u16 *)(file + QFILE_ID) == quest.id &&
       *(u32 *)(file + QFILE_REWARD) == quest.wrote_zenny &&
-      *(u32 *)(file + FILE_POINTS) == quest.wrote_points &&
+      *(u32 *)(file + QFILE_POINTS) == quest.wrote_points &&
       (!quest.main || (main_now == quest.main &&
                        *(u32 *)(main_now + REWARDS_ITEMS) == quest.items_offset &&
                        main_now[REWARDS_DRAWS] == quest.wrote_draws))) {
     *(u32 *)(file + QFILE_REWARD) = quest.zenny;
-    *(u32 *)(file + FILE_POINTS) = quest.points;
+    *(u32 *)(file + QFILE_POINTS) = quest.points;
     if (quest.main) {
       quest.main[REWARDS_DRAWS] = quest.draws;
       for (u32 k = 0; k < quest.items; k++) *item_chance(k) = quest.chances[k];
@@ -403,6 +431,7 @@ static void new_quest(u8 *qs) {
   }
   quest.file = file;
   quest.elites = quest.no_room = 0;
+  quest.paid = 0;
   quest.elite_draws = 0;
   if (rf_reward_elite_draws) rf_reward_elite_draws(0);
   quest.main = 0;
@@ -411,7 +440,7 @@ static void new_quest(u8 *qs) {
   if (!file) return;
   quest.id = *(u16 *)(file + QFILE_ID);
   quest.zenny = *(u32 *)(file + QFILE_REWARD);
-  quest.points = *(u32 *)(file + FILE_POINTS);
+  quest.points = *(u32 *)(file + QFILE_POINTS);
   quest.main = main_now;
   if (!quest.main) return;
   quest.draws = quest.main[REWARDS_DRAWS];
@@ -420,29 +449,6 @@ static void new_quest(u8 *qs) {
     quest.chances[quest.items] = *item_chance(quest.items);
     quest.items++;
   }
-}
-
-/* pact-keep.c's and perks-starter.c's: the reward went up, so neither takes it, or the penalty's rise, for a faint. */
-__attribute__((weak)) void rf_pact_reward_raised(s32 was, s32 now);
-__attribute__((weak)) void rf_perks_zenny_cut(s32 reward, s32 penalty);
-
-/*
- * An elite's zenny. The game copied the file's to the quest object as the quest
- * was set up, before any monster, and pays that. What a faint takes off it goes
- * up by the same share, so there are as many faints left as before: the quest
- * fails on the one that leaves no reward.
- */
-static void pay_zenny(u32 share) {
-  u8 *qs = *rf_quest;
-  s32 *reward = (s32 *)(qs + QUEST_REWARD), *penalty = (s32 *)(qs + QUEST_PENALTY);
-  const s32 was = *reward, cut = *penalty;
-  if (was <= 0 || was >= ZENNY_MAX) return;
-  const u32 room = (u32)(ZENNY_MAX - was);
-  const s32 now = was + (s32)(share > room ? room : share);
-  *reward = now;
-  if (cut > 0) *penalty = cut >= was ? now : (s32)rf_scale_up((u32)cut, (u32)now, (u32)was);
-  if (rf_pact_reward_raised) rf_pact_reward_raised(was, now);
-  if (rf_perks_zenny_cut) rf_perks_zenny_cut(was - now, cut - *penalty);
 }
 
 /* Each elite: another draw, more zenny and points; the first also makes rarer items likelier. */
@@ -455,12 +461,12 @@ static void reward(void) {
    * there, so others' bonuses (the Hunter's Pact's) stay.
    */
   const u32 zenny = quest.zenny * ZENNY_PERCENT / 100;
-  pay_zenny(zenny);
+  move_zenny(*rf_quest, (s32)zenny);
   /* The file's too: a cleared quest pays the quest object's. */
   quest.wrote_zenny = *(u32 *)(file + QFILE_REWARD) + zenny;
   *(u32 *)(file + QFILE_REWARD) = quest.wrote_zenny;
-  quest.wrote_points = *(u32 *)(file + FILE_POINTS) + quest.points * POINTS_PERCENT / 100;
-  *(u32 *)(file + FILE_POINTS) = quest.wrote_points;
+  quest.wrote_points = *(u32 *)(file + QFILE_POINTS) + quest.points * POINTS_PERCENT / 100;
+  *(u32 *)(file + QFILE_POINTS) = quest.wrote_points;
   /* The quest file changed: have the loader read it again next time. */
   *(u16 *)(*rf_quest + RF_QUEST_LOADED_FILE) = 0xffff;
   if (!quest.main) return;
@@ -507,7 +513,13 @@ static void check_quest(void) {
   u8 *qs = *rf_quest;
   if (!qs) return;
   s32 left = *(s32 *)(qs + QUEST_TIME);
-  if (quest_over || left > time_left) new_quest(qs);
+  /* An emergency's second hunt pays for its own elites: emergency.c has put the file back. */
+  const u8 again = rf_emergency_on && rf_emergency_on();
+  watch_faints(qs);
+  /* It starts from the zenny the first one's faints left, which has the first one's elites' in it: the stake pays those. */
+  if (again && !second && quest.paid > 0) move_zenny(qs, -quest.paid);
+  if (quest_over || rf_clock_restarted(left, time_left) || (again && !second)) new_quest(qs);
+  second = again;
   quest_over = 0;
   time_left = left;
 }

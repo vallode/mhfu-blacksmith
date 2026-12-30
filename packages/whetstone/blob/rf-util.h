@@ -199,6 +199,15 @@ static inline u32 rf_map_stages(u32 map, const u8 *lists, u16 *camp) {
   return n;
 }
 
+/* The quest's main reward table, or 0. */
+static inline u8 *rf_main_rewards(const u8 *quest) {
+  u8 *table = *(u8 *const *)(quest + QUEST_REWARDS);
+  for (; table && *(u16 *)table != REWARDS_END; table += REWARDS_BYTES) {
+    if (*(u16 *)table == REWARDS_MAIN) return table;
+  }
+  return 0;
+}
+
 /* Plays the game's menu sound `id`. */
 static inline void rf_play_sound(u32 id) {
   rf_call9(rf_sound, (u32)*rf_sound_object, 0, id, 0, 0, 0, 0, 0, 0);

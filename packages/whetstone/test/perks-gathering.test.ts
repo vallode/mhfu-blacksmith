@@ -264,6 +264,31 @@ test("Master Surveyor refills a point once a quest, mining included", () => {
   assert.equal(g.count(0), 3);
 });
 
+test("Master Surveyor doesn't refill a point again in an emergency's second hunt", () => {
+  const EMERGENCY_HOLDING = 0x09d40000;
+  const g = gathering({
+    owned: ["Master Surveyor"],
+    externs: { rf_emergency_holding: EMERGENCY_HOLDING },
+  });
+  let holding = 1;
+  g.cpu.native.set(EMERGENCY_HOLDING, () => holding);
+  g.setNodes([{ count: 2, kind: KIND_HAND, index: 0 }]);
+  g.frame();
+  g.gather(0);
+  assert.equal(g.count(0), 2, "refilled in the first hunt");
+  g.rewards(); // rolled to be held
+  g.setCount(1, 0);
+  g.frame();
+  g.gather(0);
+  assert.equal(g.count(0), 0, "once a quest");
+  holding = 0;
+  g.rewards();
+  g.setCount(2, 0);
+  g.frame();
+  g.gather(0);
+  assert.equal(g.count(0), 2, "the next quest");
+});
+
 test("a failed or abandoned quest's stale refill is cleared by the next quest load", () => {
   const g = gathering({ owned: ["Master Surveyor"] });
   g.setNodes([{ count: 2, kind: KIND_HAND, index: 0 }]);

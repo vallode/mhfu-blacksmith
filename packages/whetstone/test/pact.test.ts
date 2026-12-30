@@ -1021,13 +1021,13 @@ test("an elite that comes after the seal keeps its zenny when the jackpot is los
         if (seen) q.frame();
       };
       if (before) faint(!sameFrame);
-      // As elite.c's pay_zenny() does.
+      // As elite.c's move_zenny() does.
       const elite = plain / 2;
       const was = q.cpu.u32(QUEST + 0x14);
       const cut = q.cpu.u32(QUEST + 0x18);
       q.cpu.setU32(QUEST + 0x14, was + elite);
       q.cpu.setU32(QUEST + 0x18, Math.ceil((cut * (was + elite)) / was));
-      q.cpu.call(q.symbol("rf_pact_reward_raised"), [was, was + elite]);
+      q.cpu.call(q.symbol("rf_pact_reward_moved"), [was, was + elite]);
       q.frame();
       q.cpu.setU16(HUNTER + 0x2e4, 1); // up again
       q.frame();
@@ -1066,6 +1066,23 @@ test("the speed bonus: the jackpot's zenny again, times the share of the time le
     assert.equal(q.cpu.u32(QUEST + 0x14), 900 + 8000 + 80 * share, `${left} left`);
     assert.ok(Math.abs(80 * share - extra) <= 80);
   }
+});
+
+test("an emergency's second hunt has a speed bonus of its own, on its own clock", () => {
+  const { q } = questOffering(glass);
+  take(q, glass);
+  q.cpu.setU8(QUEST, 1); // the first hunt cleared
+  q.frame();
+  q.cpu.setU8(QUEST, 0); // reopened: its pay as it began, with 20 minutes
+  q.cpu.setU32(QUEST + 0x14, 8900);
+  q.cpu.setU32(QUEST + 0x10, 36000);
+  q.cpu.call(q.symbol("rf_pact_again"), [HUD, LARGE]);
+  q.frame();
+  q.cpu.setU32(QUEST + 0x10, 27000); // three quarters left
+  q.cpu.setU8(QUEST, 1);
+  q.frame();
+  q.frame();
+  assert.equal(q.cpu.u32(QUEST + 0x14), 8900 + 6000);
 });
 
 test("a faint after the quest is completed keeps the jackpot", () => {

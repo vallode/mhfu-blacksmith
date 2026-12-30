@@ -188,7 +188,7 @@ void rf_perks_zenny_cut(s32 reward, s32 penalty) {
 static void starter_frame(u8 *hud) {
   if (!hud || !data) return;
   const s32 t = *(s32 *)(hud + HUD_QUEST + QUEST_TIME);
-  if (st_new || t > st_time) {
+  if (st_new || rf_clock_restarted(t, st_time)) {
     st_new = 0;
     st_settle = 0;
     st_done = 0;
@@ -211,6 +211,7 @@ static void starter_frame(u8 *hud) {
   s32 *reward = (s32 *)(hud + HUD_QUEST + QUEST_REWARD);
   const s32 penalty = *(s32 *)(hud + HUD_QUEST + QUEST_PENALTY);
   if (under_way) {
+    st_ended = 0; /* an emergency's second hunt goes on after the first's end */
     const s32 cut = (st_reward - *reward) - (st_penalty - penalty);
     /* A pact's seal raises the penalty alone (One cart's to the whole reward). */
     if (st_saved && *reward < st_reward && cut > 0 && !st_insured && starter_has(ST_INSURANCE)) st_insured = cut;
@@ -256,11 +257,11 @@ static int starter_call(struct rf_menu *m) {
   return 1;
 }
 
-/* RF_HOOK_REWARDS: a cleared Village quest pays half its Pokke points in Guild Points. */
+/* A cleared Village quest pays half its Pokke points in Guild Points. */
 #define ST_QUEST_HEADER 0x68 /* the quest object's pointer to header + 0x4C */
 #define ST_QUEST_ID 0x18     /* header + 0x64 */
 #define ST_CLEAR_POINTS -0x10 /* header + 0x3C */
-static void starter_rewards(u8 *quest) {
+void rf_perks_village_points(const u8 *quest) {
   if (!save || !quest) return;
   const u8 *h = *(u8 *const *)(quest + ST_QUEST_HEADER);
   if (!rf_in_ram(h)) return;
@@ -271,6 +272,11 @@ static void starter_rewards(u8 *quest) {
   const u32 add = pokke / 2;
   if (!add || pokke > 100000) return;
   *points = *points + add > ST_POINTS_MAX ? ST_POINTS_MAX : *points + add;
+}
+
+/* RF_HOOK_REWARDS: emergency.c asks for them itself once it pays the rewards it holds. */
+static void starter_rewards(u8 *quest) {
+  if (!rf_emergency_holding || !rf_emergency_holding()) rf_perks_village_points(quest);
 }
 
 static void starter_init(void) {
