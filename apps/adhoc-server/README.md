@@ -370,8 +370,9 @@ can stand in for them. On top:
   lines carry MACs, so make the channel private.
 
 `src/hub.ts` is the protocol and routing, with no sockets in it
-(`test/hub.test.ts` drives it with bytes), its parts in `src/hub/`; `src/server.ts` is the TCP
-listeners around it (`test/server.test.ts` runs two clients through it);
+(`test/hub.test.ts` drives it with bytes), its parts in `src/hub/`; `src/server.ts` is the
+process around it (`test/server.test.ts` runs two clients through it), with
+its sockets, HTTP ports, timers, start and end in `src/server/`;
 `src/handover.ts` moves it all to another process.
 
 ## The records

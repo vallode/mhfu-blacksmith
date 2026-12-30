@@ -87,7 +87,7 @@ export const LOGIN_LIMIT_MS = 15_000;
  * whole app soon after it leaves the screen: a player who switches away for a
  * minute or two should find the session still there. It's also how long a
  * player whose connection died without a word (a killed app, a lost network)
- * stays listed: the socket's keepalive (server.ts, KEEP_ALIVE) takes longer. Its village ghost
+ * stays listed: the socket's keepalive (server/sockets.ts, KEEP_ALIVE) takes longer. Its village ghost
  * goes sooner: discs drop one after 4 s without its states.
  */
 export const CTL_IDLE_MS = 3 * 60_000;
@@ -155,7 +155,7 @@ export const PDP_PACKETS: Rate = { perSecond: 6000, burst: 12_000 };
 
 /**
  * ... and their bytes with the relay's header, counted likewise: that disc's come to 315 KB a second.
- * The burst is half of what server.ts lets wait for a slow player (OUT_LIMIT) before it's dropped.
+ * The burst is half of what server/sockets.ts lets wait for a slow player (OUT_LIMIT) before it's dropped.
  */
 export const PDP_BYTES: Rate = { perSecond: 512 * 1024, burst: 512 * 1024 };
 
