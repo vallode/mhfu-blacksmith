@@ -16,9 +16,16 @@
  * image, which follows the first (at +0x10) by the first's size. The game
  * works this out on each draw and keeps no pointer to the pixels.
  *
- * Once a frame (the pad hook) this finds the pixels, once the game has
- * loaded the file, and writes the chosen set's swizzled pixels into them
- * when two sample words of the icons aren't that set's.
+ * The table lists the file before it's read in: until then its memory holds
+ * whatever was there, such as an earlier texture file with a first image of
+ * another size. So nothing is kept: an address from too early is inside the
+ * file's first image, the NOW LOADING picture, and the icons would be drawn on
+ * that. The file is told by its two images' sizes, the same on every disc; the
+ * game has it in the table's first entry, so finding it again costs nothing.
+ *
+ * Once a frame (the pad hook) this finds the pixels and writes the chosen
+ * set's swizzled pixels into them when two sample words of the icons aren't
+ * that set's.
  *
  * With Swap X and O on (swap-confirm.c) the circle and cross cells trade pixels,
  * so the icon the game draws for a button is the other one's: every set has a
@@ -38,6 +45,9 @@
 #define SETS_AT 0x83c030u
 #define SETS 512u
 #define HUD_SET 0u
+/* An image's u16 width and height, at +0x1C. */
+#define PICTURE_SIZE 0x012801e0u /* the first's, NOW LOADING: 480 x 296 */
+#define SHEET_SIZE 0x01000100u   /* the second's, the HUD sheet: 256 x 256 */
 
 /* Swizzle offsets of (8,8) and (24,8) on a 256-wide 8-bit sheet (both 4-byte aligned). */
 #define OFF_8_8 (((1u * 16u + 0u) * 128u) + 8u)
@@ -50,8 +60,6 @@ extern u8 *const rf_button_icons_sets[];  /* the EBOOT's global: the resident te
 
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 void sceKernelDcacheWritebackAll(void);
-
-static u8 *sheet; /* the HUD sheet's pixels, once the game has loaded them */
 
 static u32 swizzle_off(u32 x, u32 y) {
   return ((y >> 3) * 16u + (x >> 4)) * 128u + (y & 7u) * 16u + (x & 15u);
@@ -84,8 +92,30 @@ static u32 chosen(void) {
 /* What the texture should hold: the chosen set, swapped when Swap X and O is on. */
 static u32 wanted(void) { return chosen() + (rf_swap_confirm_on && rf_swap_confirm_on() ? CHOICES : 0u); }
 
+/* Set 0's file; 0 until the game has a place for it. */
+static u8 *find_file(void) {
+  const u8 *sets = rf_button_icons_sets[0];
+  if (!sets) return 0;
+  const u32 *entry = (const u32 *)(sets + SETS_AT);
+  for (u32 i = 0; i < SETS; i++, entry += 3) {
+    if (entry[0] == HUD_SET) return (u8 *)entry[1];
+  }
+  return 0;
+}
+
+/* The HUD sheet's pixels, the file's second image's; 0 until the file is read in. */
+static u8 *find_sheet(void) {
+  u8 *first = find_file();
+  if (!first) return 0;
+  first += 0x10;
+  if (*(const u32 *)(first + 0x1c) != PICTURE_SIZE) return 0;
+  u8 *second = first + *(const u32 *)first;
+  return *(const u32 *)(second + 0x1c) == SHEET_SIZE ? second + 0x20 : 0;
+}
+
 /* For swap-confirm.c: its setting changed, so the texture follows. */
 void rf_button_icons_refresh(void) {
+  u8 *sheet = find_sheet();
   if (sheet) write_icons(sheet, wanted());
 }
 
@@ -107,19 +137,6 @@ static const struct rf_setting setting = {
     RF_GROUP_ACCESS,
 };
 
-/* The HUD sheet's pixels: set 0's file, its second image's; 0 until the game has loaded it. */
-static u8 *find_sheet(void) {
-  const u8 *sets = rf_button_icons_sets[0];
-  if (!sets) return 0;
-  const u32 *entry = (const u32 *)(sets + SETS_AT);
-  for (u32 i = 0; i < SETS; i++, entry += 3) {
-    if (entry[0] != HUD_SET) continue;
-    u8 *first = (u8 *)entry[1] + 0x10;
-    return first + *(const u32 *)first + 0x20;
-  }
-  return 0;
-}
-
 /* A variant's four pixels from (x, 8), as a word of the sheet holds them. */
 static u32 sample(u32 variant, u32 x) {
   const u8 *src = rf_button_icons_data + (variant % CHOICES) * SET_BYTES;
@@ -130,7 +147,8 @@ static u32 sample(u32 variant, u32 x) {
 
 static void frame(u8 *ctrl) {
   (void)ctrl;
-  if (!sheet && !(sheet = find_sheet())) return;
+  u8 *sheet = find_sheet();
+  if (!sheet) return;
   const u32 want = wanted();
   if (*(const u32 *)(sheet + OFF_8_8) != sample(want, 8) || *(const u32 *)(sheet + OFF_24_8) != sample(want, 24)) {
     write_icons(sheet, want);
@@ -143,14 +161,12 @@ static void frame(u8 *ctrl) {
  * that works.
  */
 void rf_button_icons_boot(void) {
-  sheet = 0;
   rf_on(RF_HOOK_PAD, frame);
 }
 
 void rf_button_icons_init(u32 reason, u8 *save) {
   (void)reason;
   (void)save;
-  sheet = 0;
   rf_on(RF_HOOK_PAD, frame);
   if (rf_add_setting) rf_add_setting(&setting);
 }

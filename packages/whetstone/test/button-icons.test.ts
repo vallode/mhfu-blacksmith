@@ -31,6 +31,8 @@ const SETS_BASE = 0x09500000;
 const SETS_AT = 0x83c030; // the 512 entries of u32 set, file, size, from the base
 const TMH = 0x09600000; // resides.tmh: its first image at +0x10, 0x100 bytes
 const TEX = TMH + 0x10 + 0x100 + 0x20; // the second image's pixels
+const SHEET_SIZE = 0x01000100; // the second image's width and height, just before them
+const PICTURE_SIZE = 0x012801e0; // the first image's, likewise
 const PAD = 0x09310000;
 const DCACHE_WB = 0x08900000;
 const ADD_SETTING = 0x08900010;
@@ -137,6 +139,8 @@ function writeSets(cpu: Cpu, others: number, hud = true) {
     cpu.setU32(entry + 4, other ? 0x09700000 : TMH);
   }
   cpu.setU32(TMH + 0x10, 0x100);
+  cpu.setU32(TMH + 0x2c, PICTURE_SIZE);
+  cpu.setU32(TEX - 4, SHEET_SIZE);
 }
 
 /** The blob with Button icons, Xbox as the disc's set, and counters of its writes. */
@@ -175,6 +179,43 @@ function boot(base: SheetImage, data: Buffer, swapOn?: () => number) {
   };
 }
 
+test("button-icons.c leaves the NOW LOADING picture alone when the table lists the file before it's read in", () => {
+  const base = makeHudSheet();
+  const { data, packed } = buildAllSetsData(base);
+  const { cpu, counts, frame } = boot(base, data);
+  const picture = Buffer.alloc(0x100 - 0x20, 0x55); // the first image's pixels, from TMH + 0x30
+
+  // Its memory still zero: the "second image" is the first.
+  writeSets(cpu, 3);
+  cpu.setU32(TMH + 0x10, 0);
+  cpu.setU32(TMH + 0x2c, 0);
+  frame();
+  assert.equal(counts.writes, 0);
+
+  // An earlier file's there, its second image a sheet too, but elsewhere.
+  cpu.setU32(TMH + 0x10, 0x40);
+  cpu.setU32(TMH + 0x2c, SHEET_SIZE);
+  cpu.setU32(TMH + 0x10 + 0x40 + 0x1c, SHEET_SIZE);
+  frame();
+  assert.equal(counts.writes, 0);
+
+  // Its start read in, the sheet not yet.
+  cpu.setU32(TMH + 0x10, 0x100);
+  cpu.setU32(TMH + 0x2c, PICTURE_SIZE);
+  cpu.setU32(TEX - 4, 0);
+  frame();
+  assert.equal(counts.writes, 0);
+
+  // All of it: the icons go on its sheet, and the picture stays as it is.
+  cpu.write(TMH + 0x30, picture);
+  cpu.write(TEX, swizzle(base.pixels, 256, 256));
+  cpu.setU32(TEX - 4, SHEET_SIZE);
+  frame();
+  frame();
+  assert.deepEqual(readIconPixels(cpu, TEX), packed[1]);
+  assert.deepEqual(cpu.bytes(TMH + 0x30, picture.length), picture);
+});
+
 test("button-icons.c draws the chosen set on the HUD sheet it finds in the resident texture table", () => {
   const base = makeHudSheet();
   const { data, packed } = buildAllSetsData(base);
@@ -198,14 +239,23 @@ test("button-icons.c draws the chosen set on the HUD sheet it finds in the resid
   assert.deepEqual(readIconPixels(cpu, TEX), packed[1]);
   // Pixels outside the 8 cells are untouched.
   const after = unswizzle(cpu.bytes(TEX, 256 * 256), 256, 256);
+  const drawn = new SheetImage(after, 256, base.palette);
   assert.equal(after[0 * 256 + 104], 99);
   assert.equal(after[16 * 256 + 40], 88);
   assert.equal(after[200 * 256 + 200], 77);
 
-  // Holding the set: a frame writes nothing, and doesn't look in the table again.
-  writeSets(cpu, 0, false);
-  frame(300);
+  // Holding the set: a frame writes nothing, and takes little (the game has set 0 first).
+  writeSets(cpu, 0);
+  frame(400);
   assert.equal(counts.writes, 1);
+
+  // Set 0 gone from the table: its old memory is left alone, whatever's there now.
+  writeSets(cpu, 3, false);
+  cpu.write(TEX, psp);
+  frame();
+  assert.equal(counts.writes, 1);
+  cpu.write(TEX, swizzle(drawn.pixels, 256, 256));
+  writeSets(cpu, 3);
 
   // The PSP art back in it: drawn again.
   cpu.write(TEX, psp);
