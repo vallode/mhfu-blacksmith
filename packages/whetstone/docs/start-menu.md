@@ -207,7 +207,11 @@ ID with 0x8000 set, which is how it's found (`RESIDENT_SETS_WORDS`). The
 table holds 512 entries of u32 set, file, size from base + 0x83C030; the
 sheet's pixels are 0x20 into the file's second image, which follows the
 first (at +0x10) by the first's size (EU 0x09156A60, FUC 0x091527A0). The
-game works this out on every draw and keeps no pointer to the pixels. Once a
+game works this out on every draw and keeps no pointer to the pixels, and nor
+does the blob: the table lists the file before it's read in, so on a slow disc
+or memory stick an address kept from then came from an older file's sizes, and
+the icons were drawn on the NOW LOADING picture, the file's first image. It
+looks each frame, and draws only once both images are the sizes they should be. Once a
 frame (the pad hook) the blob compares two words of the icons with the
 chosen set's and writes the 8 icon cells when they differ; the START menu
 and Swap × and ○ write them at once.
