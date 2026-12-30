@@ -556,7 +556,6 @@ static void felyne_comrade_call(struct rf_menu *m, u32 k) {
 #define CM_SPEED 0x11d0
 #define CM_BARREL_CHANCE 0x1207
 #define CM_AFFINITY 0x1209
-#define CM_STATE 0x120c
 #define CM_RESTING 3
 #define CM_DOWN 4
 #define CM_HEAL_TIMER 0x15fc
