@@ -142,7 +142,8 @@ no [pact](pact.md) window of its own. What was about the first hunt's
 monster is over: the Break a part pact's part counts as broken, Capture or
 nothing lets go of a monster that can't be captured. A curse, which the
 first hunt's end lifts, is laid again, and the quest's zenny
-is put back, which is no faint. The quest's reward draws are rolled again,
+is put back as the hunt left it: a faint cut in its last frame counts, a bonus
+as it ended doesn't. The quest's reward draws are rolled again,
 so the pacts' rewards go on as at the first hunt's start.
 
 Infested isn't offered on a quest that has an emergency's monster loaded,

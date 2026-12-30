@@ -211,12 +211,17 @@ test("Connections: a tenth more zenny, the faint's share the same", () => {
   g.depart({ reward: 1200, penalty: 400 });
   assert.equal(g.cpu.u32(REWARD), 1320);
   assert.equal(g.cpu.u32(PENALTY), 440);
+  // As a zenny pact leaves it, a third rounded up.
+  g.depart({ reward: 5000, penalty: 1667 });
+  assert.equal(g.cpu.u32(REWARD), 5500);
+  assert.equal(Math.ceil(5500 / g.cpu.u32(PENALTY)), 3, "three faints, not a fourth over a zenny");
   g.depart({ reward: 999000, penalty: 333000 });
   assert.equal(g.cpu.u32(REWARD), 999999, "six digits at most");
   assert.deepEqual(
     raised,
     [
       [1200, 1320],
+      [5000, 5500],
       [999000, 999999],
     ],
     "the elites are told",
