@@ -18,6 +18,10 @@ export interface ServerOptions extends Omit<HubOptions, "peers"> {
   ctlPort: number;
   poPort: number;
   statsHost: string;
+  /** Checks Cloudflare Access's token on what reaches the stats port from outside (access.ts); undefined: not checked. */
+  access?: { team: string; audience: string };
+  /** Answers the bot's API on the status port only to the machine itself: it comes through the tunnel. */
+  apiLocal?: boolean;
   /** Undefined: no stats; 0: any free port. */
   statsPort?: number;
   /** The public status page's port, on `host`. Undefined: none; 0: any free port. */

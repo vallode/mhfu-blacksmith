@@ -2,7 +2,7 @@
  * Linking Whetstone hunters to Discord accounts (docs/account-linking.md).
  *
  * Discord asks for a link (`start`, from the bot through api.ts) and gets a
- * sequence of six PSP buttons to show the player. The player presses them in
+ * sequence of eight PSP buttons to show the player. The player presses them in
  * the game, which sends them to the server in an ENTER packet; a match links
  * that game's hunter to the account that asked. The game gets a random key
  * to keep in its save, and from then on proves it holds it each time it goes
@@ -22,7 +22,7 @@
  *   PROOF      game    hunter ID [16], SipHash-2-4(key, nonce ‖ sender MAC) [8]
  *   KNOWN      server  Discord name, ASCII [32]
  *   FORGET     server  hunter ID [16]: unlinked, the game drops its key
- *   ENTER      game    buttons [6], 0 [2], hunter ID [16] (zero if none), save name u16[10]
+ *   ENTER      game    buttons [8] (discs before eight: [6], 0 [2]), hunter ID [16] (zero if none), save name u16[10]
  *   LINKED     server  hunter ID [16], key [16], Discord name, ASCII [32]
  *   WRONG      server  tries left [1] (0: wait), 0 [3]
  *
@@ -75,11 +75,18 @@ export const ENTER_SIZE = HEADER + 8 + ID_LEN + NAME_CHARS * 2;
  * The buttons by the number the game sends: the face buttons, then the d-pad
  * clockwise from up. The game takes any of them; a sequence is made of the
  * d-pad's (DPAD_FIRST on), which look the same in Discord and in game, with
- * PSP or Xbox button icons alike: 4^6 = 4096 sequences.
+ * PSP or Xbox button icons alike.
+ *
+ * A sequence is eight, 4^8 = 65,536 of them. A disc from before that takes six and sends them at the
+ * sixth, so the first six alone link too (4^6 = 4096), and no two waiting sequences begin alike.
+ * Those entries are counted apart (ALL_TRIES): whoever uses them up locks out old discs only.
  */
 export const BUTTONS = ["△", "○", "×", "□", "↑", "→", "↓", "←"] as const;
 export const DPAD_FIRST = 4;
+/** The buttons that tell waiting sequences apart, and all an older disc enters. */
 export const SEQUENCE_LEN = 6;
+/** The ones after those. */
+export const REST_LEN = 2;
 
 /** How long a sequence waits to be entered. */
 export const SEQUENCE_MS = 10 * 60 * 1000;
@@ -91,6 +98,8 @@ export const SEQUENCE_MS = 10 * 60 * 1000;
  */
 export const TRIES = 5;
 export const ALL_TRIES = 50;
+/** ... and of entries of all eight buttons, which are as hard to guess right in this many. */
+export const ALL_LONG_TRIES = ALL_TRIES * 4 ** REST_LEN;
 export const TRIES_MS = 10 * 60 * 1000;
 /** Sequences waiting at once; past it /link is refused (start gives undefined). */
 export const MAX_WAITING = 512;
@@ -234,6 +243,8 @@ export class MemoryStore implements LinkStore, PresenceStore, MarkStore {
 export interface Waiting {
   discordId: string;
   discordName: string;
+  /** The buttons after the first six, as a key; undefined from a release that had only six. */
+  rest?: string;
   /** The interaction's token: the server edits the bot's reply with it. */
   token: string;
   expiresAt: number;
@@ -381,6 +392,8 @@ interface LastWrong {
 interface Entered {
   /** The player that entered it, MAC hex. */
   mac: string;
+  /** The buttons it was entered as, all of them. */
+  all?: string;
   /** The hunter it made, hex. */
   id: string;
   key: Uint8Array;
@@ -388,8 +401,9 @@ interface Entered {
   expiresAt: number;
 }
 
-/** The wrong-entry count of everyone together. */
+/** The wrong-entry counts of everyone together, by whether all eight buttons were entered. */
 const ALL = "all";
+const ALL_LONG = "all long";
 
 export class Linker {
   private readonly store: LinkStore;
@@ -457,13 +471,20 @@ export class Linker {
     } while (this.waiting.has(sequenceKey(buttons)));
     const expiresAt = this.now() + SEQUENCE_MS;
     const key = sequenceKey(buttons);
-    this.waiting.set(key, { discordId, discordName: printableName(discordName), token, expiresAt });
+    const last = Array.from(this.random(REST_LEN), (b) => DPAD_FIRST + (b & 3));
+    this.waiting.set(key, {
+      discordId,
+      discordName: printableName(discordName),
+      rest: sequenceKey(last),
+      token,
+      expiresAt,
+    });
     this.waitingFor.set(discordId, key);
     this.options.log?.(
       `link asked by ${quoted(discordName)}` +
         (old !== undefined ? " (in place of their last)" : ""),
     );
-    return { buttons, expiresAt };
+    return { buttons: [...buttons, ...last], expiresAt };
   }
 
   /** The account's hunters. */
@@ -575,15 +596,26 @@ export class Linker {
     this.expire();
     const now = this.now();
     const sender = senderKey(from);
-    const keys = [ALL, `mac:${sender}`, ...(from.addr ? [`addr:${addressKey(from.addr)}`] : [])];
+    const all = payload.subarray(HEADER, HEADER + SEQUENCE_LEN + REST_LEN);
+    const rest = all.subarray(SEQUENCE_LEN);
+    // Zero is △, which no sequence has: a disc that takes only six.
+    const short = isZero(rest);
+    const keys = [
+      short ? ALL : ALL_LONG,
+      `mac:${sender}`,
+      ...(from.addr ? [`addr:${addressKey(from.addr)}`] : []),
+    ];
     const left = Math.min(...keys.map((k) => this.triesLeft(k, now)));
-    const buttons = payload.subarray(HEADER, HEADER + SEQUENCE_LEN);
+    const buttons = all.subarray(0, SEQUENCE_LEN);
     const key = sequenceKey(buttons);
-    const waiting = buttons.every((b) => b < 8) ? this.waiting.get(key) : undefined;
+    const whole = sequenceKey(all);
+    const asked = all.every((b) => b < 8) ? this.waiting.get(key) : undefined;
+    const waiting = asked && (short || asked.rest === sequenceKey(rest)) ? asked : undefined;
     const mac = hex(from.mac);
     const again = waiting ? undefined : this.entered.get(key);
     // While the link it made stands: unlinked or relinked since, it's a sequence like any other.
-    const made = again?.mac === mac ? this.store.get(again.id) : undefined;
+    const made =
+      again?.mac === mac && (again.all ?? whole) === whole ? this.store.get(again.id) : undefined;
     if (again && made && sameSecret(made.key, again.key)) {
       this.options.log?.(`enter ${mac}: entered again, sent its LINKED again`);
       return { replies: [again.linked], hunter: again.id };
@@ -594,12 +626,12 @@ export class Linker {
     }
     if (!waiting) {
       const copy = this.lastWrong.get(sender);
-      if (copy?.key === key && now - copy.at < RESENT_MS)
+      if (copy?.key === whole && now - copy.at < RESENT_MS)
         return { replies: [this.wrongPacket(copy.left)] };
-      this.lastWrong.set(sender, { key, at: now, left: left - 1 });
+      this.lastWrong.set(sender, { key: whole, at: now, left: left - 1 });
       this.options.log?.(
         `enter ${mac}: no link waits for that sequence (${left - 1} tries left)` +
-          (buttons.every((b) => b < 8) ? "" : ", bad buttons"),
+          (all.every((b) => b < 8) ? "" : ", bad buttons"),
       );
       for (const k of keys) {
         const w = this.wrong.get(k);
@@ -662,6 +694,7 @@ export class Linker {
     ascii(out, HEADER + ID_LEN + KEY_LEN, row.discordName);
     this.entered.set(key, {
       mac,
+      all: whole,
       id: row.id,
       key: keyBytes,
       linked: out,
@@ -671,7 +704,7 @@ export class Linker {
   }
 
   private triesLeft(key: string, now: number): number {
-    const tries = key === ALL ? ALL_TRIES : TRIES;
+    const tries = key === ALL ? ALL_TRIES : key === ALL_LONG ? ALL_LONG_TRIES : TRIES;
     const w = this.wrong.get(key);
     if (!w || now - w.since >= TRIES_MS) return tries;
     return tries - w.count;

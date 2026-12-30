@@ -25,6 +25,11 @@ export function fromEnv(): ServerOptions {
     poPort: Number(env.PO_PORT ?? 27313),
     statsHost: env.STATS_HOST ?? "127.0.0.1",
     statsPort: env.STATS_PORT === "0" ? undefined : Number(env.STATS_PORT ?? 8888),
+    access:
+      env.ACCESS_TEAM && env.ACCESS_AUD
+        ? { team: env.ACCESS_TEAM, audience: env.ACCESS_AUD }
+        : undefined,
+    apiLocal: env.API_LOCAL === "1",
     statusPort: env.STATUS_PORT === "0" ? undefined : Number(env.STATUS_PORT ?? 27314),
     historyFile: env.HISTORY_FILE ?? (stateDir ? join(stateDir, "history.jsonl") : undefined),
     crashFile: env.CRASH_FILE ?? (stateDir ? join(stateDir, "crash.txt") : undefined),
