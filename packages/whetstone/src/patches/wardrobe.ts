@@ -497,7 +497,7 @@ export const wardrobe: LoaderFeature = {
         notes: [
           `The Item Box's menu has a Wardrobe row after ${after}: 32 looks of layered armour, 8 a page. The confirm button wears a look (the hunter is drawn in it; the real armour stays on, with its defense and skills), △ registers the armour worn and the weapon held as the look, □ deletes it, SELECT names it and R dyes it: a color for each piece's body and one for its trim. A piece the hunter's sex can't wear shows the real one, and the look's weapon shows only over a weapon of the same type.`,
           pieces
-            ? "L opens a look's pieces on the game's Change Equipment screen, to change one at a time for any armor in the box, Blademaster and Gunner mixed."
+            ? "L opens a look's pieces on the game's Change Equipment screen, to change one at a time for any armor in the box, Blademaster and Gunner mixed, or any weapon of the type held; a look's weapon can be taken off there."
             : `A look's pieces can't be changed one at a time: ${change as string}.`,
           net.why === undefined
             ? "Other hunters online see the look, also when it changes in the Gathering Hall."
