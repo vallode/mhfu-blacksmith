@@ -152,6 +152,148 @@ test("health lost is a blow or a drain, won back is recovery, and none left is a
   assert.deepEqual(t.row(shown, "Faints"), ["1"]);
 });
 
+test("a heal just after reaching 0, then 0 again before the cart, counts one faint", () => {
+  let asked = 0;
+  const t = hunt({ faintCause: () => ++asked });
+  const health = (hp: number, n = 1) => {
+    t.cpu.setU16(HUNTER + 0x2e4, hp);
+    t.frames(n);
+  };
+  t.frames(5);
+  health(100);
+  t.frames(SETTLED);
+  health(0); // the faint
+  health(5); // healed just after reaching 0
+  health(0); // back at 0 before the cart
+  t.page();
+  t.press(BUTTON.r);
+  const shown = t.press(BUTTON.r);
+  assert.deepEqual(t.row(shown, "Faints"), ["1"]);
+  assert.equal(asked, 1, "its cause is asked for once");
+});
+
+/** The five armor IDs and the perks owned, from a hunt_extra's gear. */
+const gearOf = (extra: Buffer) => {
+  const bits = BigInt(extra.readUIntLE(9, 6)) | (BigInt(extra[15]!) << 48n);
+  return Array.from({ length: 6 }, (_, n) => Number((bits >> BigInt(n * 9)) & 0x1ffn));
+};
+
+/** Puts armor on the hunter: an ID a part, legs first; 0 is nothing on. */
+const wear = (t: ReturnType<typeof hunt>, ids: number[]) => {
+  ids.forEach((id, n) => {
+    t.cpu.setU8(HUNTER + 0x4f4 + n * 12, id ? 1 : 0);
+    // An empty part's record can still hold an ID.
+    t.cpu.setU16(HUNTER + 0x4f4 + n * 12 + 2, id || 77);
+  });
+};
+
+const skillsOn = (t: ReturnType<typeof hunt>, ids: number[]) =>
+  ids.forEach((id, n) => t.cpu.setU8(HUNTER + 0x676 + n, id));
+
+test("more of a hunt: the start's progress, defense and gear, and the skills while under way", () => {
+  let progress = 0x39;
+  let owned = 300;
+  const t = hunt({ perks: { owned: () => owned, progress: () => progress } });
+  const handed = t.handed();
+  wear(t, [1, 511, 0, 256, 341]);
+  skillsOn(t, [1, 2, 3, 4, 5, 6]);
+  t.cpu.setU16(HUNTER + 0x422, 432);
+  t.frames(5);
+  [progress, owned] = [0x4a, 301];
+  t.cpu.setU16(HUNTER + 0x422, 500); // a meal, an Armorskin
+  skillsOn(t, [9, 8, 7, 0, 0, 0]);
+  t.frames(5);
+  t.cpu.setU8(QUEST, 1); // ending, as a Cursed pact's skill goes
+  skillsOn(t, [0, 0, 0, 0, 0, 0]);
+  t.frames(5);
+  t.home();
+  const [extra] = handed;
+  assert.equal(handed.length, 1);
+  assert.equal(extra!.readUInt16LE(0), 0, "the tag is hunt-log.c's");
+  assert.equal(extra![2], 0x39);
+  assert.deepEqual([...extra!.subarray(3, 9)], [9, 8, 7, 0, 0, 0]);
+  assert.deepEqual(gearOf(extra!), [1, 511, 0, 256, 341, 300]);
+  assert.equal(extra![15]! >> 6, 0, "two bits spare");
+  assert.equal(extra!.readUInt16LE(16), 432);
+  assert.deepEqual([...extra!.subarray(26)], [0, 0, 0, 0, 0, 0], "no faint");
+});
+
+test("more of a hunt without the perks or pacts: no progress, perks or causes", () => {
+  const t = hunt();
+  const handed = t.handed();
+  wear(t, [2, 3, 4, 5, 6]);
+  t.frames(SETTLED);
+  t.cpu.setU16(HUNTER + 0x2e4, 0);
+  t.frames(5);
+  t.home(false);
+  const [extra] = handed;
+  assert.equal(extra![2], 0);
+  assert.deepEqual(gearOf(extra!), [2, 3, 4, 5, 6, 0]);
+  assert.deepEqual([...extra!.subarray(26)], [0, 0, 0, 0, 0, 0]);
+});
+
+test("the next quest's extra starts over", () => {
+  const cause = 200;
+  const t = hunt({ faintCause: () => cause });
+  const handed = t.handed();
+  wear(t, [1, 1, 1, 1, 1]);
+  t.frames(SETTLED);
+  t.cpu.setU16(HUNTER + 0x2e4, 0);
+  t.frames();
+  t.home(false);
+  wear(t, [0, 0, 0, 0, 0]);
+  t.cpu.setU16(HUNTER + 0x2e4, 150);
+  t.depart(5);
+  t.home();
+  assert.equal(handed.length, 2);
+  assert.deepEqual(gearOf(handed[1]!), [0, 0, 0, 0, 0, 0]);
+  assert.deepEqual([...handed[1]!.subarray(26)], [0, 0, 0, 0, 0, 0]);
+});
+
+test("what caused the first three faints, and the monster's attack", () => {
+  const causes = [6 | (13 << 8), 203, 89 | (255 << 8), 201];
+  let asked = 0;
+  const t = hunt({ faintCause: () => causes[asked++]! });
+  const handed = t.handed();
+  t.cpu.setU32(UNITS + 0x10, COMRADE);
+  t.cpu.setU8(COMRADE + 0x1e8, 12);
+  t.cpu.setU8(COMRADE + 0x1e9, 0);
+  t.cpu.setU16(COMRADE + 0x2e4, 200);
+  t.frames(SETTLED);
+  t.cpu.setU16(COMRADE + 0x2e4, 0); // a Comrade's isn't the hunter's
+  t.frames(5);
+  assert.equal(asked, 0);
+  for (let n = 0; n < 4; n++) {
+    t.cpu.setU16(HUNTER + 0x2e4, 0);
+    t.frames(30);
+    t.cpu.setU16(HUNTER + 0x2e4, 150);
+    t.frames(SETTLED);
+  }
+  assert.equal(asked, 3, "the fourth isn't kept");
+  t.home(false);
+  assert.deepEqual([...handed[0]!.subarray(26)], [6, 203, 89, 13, 0, 255]);
+});
+
+test("an emergency's second hunt is the same record, with the start's values", () => {
+  let on = false;
+  let progress = 0x11;
+  const t = hunt({
+    emergency: { on: () => on, aside: () => 0 },
+    perks: { owned: () => 4, progress: () => progress },
+  });
+  const handed = t.handed();
+  wear(t, [1, 2, 3, 4, 5]);
+  t.cpu.setU16(HUNTER + 0x422, 100);
+  t.frames(5);
+  on = true;
+  progress = 0x22;
+  t.cpu.setU16(HUNTER + 0x422, 200);
+  t.frames(5);
+  t.home();
+  assert.equal(handed[0]![2], 0x11);
+  assert.equal(handed[0]!.readUInt16LE(16), 100);
+});
+
 test("the field: rolls of the carve and gather, swings, actions as they start, steps and areas", () => {
   const t = hunt();
   t.carve();

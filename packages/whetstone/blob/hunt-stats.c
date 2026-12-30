@@ -74,6 +74,7 @@ struct watch {
   u32 settle;    /* frames until changes count: as a quest starts and after a faint */
   u32 unhurt;
   u32 fighting;  /* frames the last blow still counts as combat for */
+  u8 fell;       /* a faint was counted, and `settle` still runs from it */
   s32 x, z;
   u16 area;
 };
@@ -103,6 +104,7 @@ static struct {
   u32 large[(EM_SPECIES + 31) / 32];       /* a bit an emID: the large ones among those below */
   u16 killed[EM_SPECIES], caught[EM_SPECIES]; /* the party's */
   u32 hurt[EM_SPECIES];                    /* the local hunter's damage */
+  struct hunt_extra extra;                 /* the local hunter's: all but its tag and foes */
 } quest;
 
 /*
@@ -322,6 +324,14 @@ static int take(u32 k, const u8 *u, u32 lost) {
   return 1;
 }
 
+/* What took the health, for the first faints: asked as each is seen, before anything else does. */
+static void faint_cause(u32 n) {
+  if (n >= HUNT_FAINTS || !rf_faint_cause) return;
+  const u32 cause = rf_faint_cause();
+  quest.extra.causes[n] = (u8)cause;
+  quest.extra.rows[n] = (u8)(cause >> 8);
+}
+
 static void health(u32 k, const u8 *u) {
   struct watch *w = &watches[k];
   u32 *v = columns[k].v;
@@ -334,14 +344,17 @@ static void health(u32 k, const u8 *u) {
   /* Down, and what the game gives back for it, isn't a heal; nor is a quest's start. */
   if (now <= 0) {
     w->settle = SETTLE;
-    if (!before) return;
+    /* Healed just after reaching 0 and back at it before the cart: the same faint. */
+    if (!before || w->fell) return;
+    w->fell = 1;
+    if (k == own()) faint_cause(v[S_FAINTS]);
     v[S_FAINTS]++;
     take(k, u, (u32)before);
     w->unhurt = 0;
     return;
   }
   if (w->settle) {
-    w->settle--;
+    if (!--w->settle) w->fell = 0;
     return;
   }
   w->unhurt++;
@@ -427,6 +440,24 @@ static void tally(const u8 *q) {
   quest.slain = slain, quest.captured = captured, quest.small = small, quest.parts = parts;
 }
 
+/* Field `n` of hunt_extra's gear: nine bits each, the lowest first. */
+static void pack_gear(u8 *gear, u32 n, u32 value) {
+  const u32 bit = n * 9, v = (value & 0x1ff) << (bit & 7);
+  gear[bit >> 3] |= (u8)v;
+  gear[(bit >> 3) + 1] |= (u8)(v >> 8);
+}
+
+/* The hunter as the quest starts: an emergency's second hunt keeps these. */
+static void take_start(const u8 *u) {
+  if (rf_perks_progress) quest.extra.progress = (u8)rf_perks_progress();
+  quest.extra.defense = *(const u16 *)(u + HUNTER_DEFENSE);
+  for (u32 n = 0; n < 5; n++) {
+    const u8 *piece = u + HUNTER_ARMOR + n * HUNTER_ARMOR_BYTES;
+    pack_gear(quest.extra.gear, n, piece[0] ? *(const u16 *)(piece + HUNTER_ARMOR_ID) : 0);
+  }
+  pack_gear(quest.extra.gear, 5, rf_perks_owned ? rf_perks_owned() : 0);
+}
+
 /* The large monsters the quest's clear needs hunted, slain or driven off. */
 static void read_goals(const u8 *header) {
   for (u32 k = 0; k < GOALS; k++) {
@@ -502,6 +533,7 @@ static void keep(void) {
       .lent = quest.lent,
       .rank = quest.rank,
       .pacts = quest.pacts,
+      .extra = &quest.extra,
   };
   rf_hunts_add(&h);
 }
@@ -564,6 +596,11 @@ static void frame(u8 *q) {
     if (k == me) {
       quest.weapon_class = u[UNIT_TYPE];
       quest.weapon = *(const u16 *)(u + HUNTER_WEAPON_ID);
+      if (!quest.counted) take_start(u);
+      /* Not as it ends: a Cursed pact's skill goes then. */
+      if (under_way) {
+        for (u32 n = 0; n < HUNT_SKILLS; n++) quest.extra.skills[n] = u[HUNTER_SKILLS + n];
+      }
       quest.counted = 1;
       actions(u);
       nodes(u);

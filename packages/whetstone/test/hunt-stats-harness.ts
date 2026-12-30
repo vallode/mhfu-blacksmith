@@ -26,6 +26,9 @@ const CALLS = {
 const ADD_ENTRY = 0x08900078;
 const ELITES_DOWNED = 0x08900080;
 const PACT_RECORD = 0x08900088;
+const PERKS_OWNED = 0x08900090;
+const PERKS_PROGRESS = 0x08900098;
+const FAINT_CAUSE = 0x089000a0;
 const EMERGENCY_ON = 0x09d40000;
 const EMERGENCY_ASIDE = 0x09d40100;
 const EMERGENCY_UNPAID = 0x09d40200;
@@ -111,6 +114,8 @@ export function hunt({
   elites,
   pacts,
   emergency,
+  perks,
+  faintCause,
 }: {
   online?: boolean;
   files?: Map<string, Buffer>;
@@ -123,6 +128,10 @@ export function hunt({
    * a species' counts, and whether its stake is still unpaid.
    */
   emergency?: { on: () => boolean; aside: (em: number) => number; unpaid?: () => boolean };
+  /** What perks.c would answer for the record, as linked. */
+  perks?: { owned: () => number; progress: () => number };
+  /** What pact-keep.c would answer as a faint is seen, as linked. */
+  faintCause?: () => number;
 } = {}) {
   const g = bootBlob({
     objects: huntStatsObjects(),
@@ -158,6 +167,8 @@ export function hunt({
       rf_add_entry: ADD_ENTRY,
       ...(elites && { rf_elites_downed: ELITES_DOWNED }),
       ...(pacts && { rf_pact_record: PACT_RECORD }),
+      ...(perks && { rf_perks_owned: PERKS_OWNED, rf_perks_progress: PERKS_PROGRESS }),
+      ...(faintCause && { rf_faint_cause: FAINT_CAUSE }),
       ...(emergency && {
         rf_emergency_on: EMERGENCY_ON,
         rf_emergency_aside: EMERGENCY_ASIDE,
@@ -186,6 +197,11 @@ export function hunt({
   cpu.native.set(NODES, () => NODE_LIST);
   if (elites) cpu.native.set(ELITES_DOWNED, elites);
   if (pacts) cpu.native.set(PACT_RECORD, pacts);
+  if (perks) {
+    cpu.native.set(PERKS_OWNED, perks.owned);
+    cpu.native.set(PERKS_PROGRESS, perks.progress);
+  }
+  if (faintCause) cpu.native.set(FAINT_CAUSE, faintCause);
   if (emergency) {
     cpu.native.set(EMERGENCY_ON, () => Number(emergency.on()));
     cpu.native.set(EMERGENCY_ASIDE, () => emergency.aside(reg(4)));
@@ -460,7 +476,20 @@ export function hunt({
     const end = rest.findIndex((text) => !/^(-|[\d:]+[%m]?)$/.test(text));
     return end < 0 ? rest : rest.slice(0, end);
   };
+  /**
+   * The `struct hunt_extra` of each hunt handed to hunt-log.c from now on,
+   * which takes rf_hunts_add's place: nothing is kept.
+   */
+  const handed = () => {
+    const extras: Buffer[] = [];
+    cpu.native.set(g.symbol("rf_hunts_add"), () => {
+      extras.push(cpu.bytes(cpu.u32(reg(4) + 68), 32));
+      return 0;
+    });
+    return extras;
+  };
   return {
+    handed,
     cpu,
     symbol: g.symbol,
     files,
