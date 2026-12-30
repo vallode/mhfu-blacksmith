@@ -204,6 +204,10 @@ static int could_offer(const u8 *header) {
   if (header[QFILE_RANK] != RANK_HIGH && header[QFILE_RANK] != RANK_G) return 0;
   return !*(const u32 *)(header + QFILE_ARENA) && (*(const u32 *)(header + QFILE_GOAL) & GOAL_HUNT);
 }
+static int fainting(const u8 *q) {
+  const u8 *hunter = *(u8 *const *)(q - HUD_QUEST + HUD_HUNTER);
+  return rf_in_ram_words(hunter) && *(const s16 *)(hunter + UNIT_HP) <= 0;
+}
 static int eligible(const u8 *q) {
   if (!rf_endless_hold || !rf_endless_pay || !(u32)rf_endless_net || !(u32)rf_endless_prices) return 0;
   const u8 *header = header_of(q);
@@ -211,8 +215,7 @@ static int eligible(const u8 *q) {
   /* What comes was settled as it was departed on, and its wave put by where it needs one. */
   if (!next.kind || next.in_file != next.by || !could_offer(header)) return 0;
   /* A faint still going on would be the second hunt's. */
-  const u8 *hunter = *(u8 *const *)(q - HUD_QUEST + HUD_HUNTER);
-  if (rf_in_ram_words(hunter) && *(const s16 *)(hunter + UNIT_HP) <= 0) return 0;
+  if (fainting(q)) return 0;
   /* The next faint would end a quest with no zenny left. */
   if (*(const s32 *)(q + QUEST_REWARD) <= 0 || em.bare <= 0 || em.penalty <= 0) return 0;
   const u32 goal = *(const u32 *)(q + QUEST_GOALS_SET);
@@ -313,12 +316,14 @@ static void offer(u8 *q) {
   choice = ASKING;
 }
 
+/* The hunted monster's: with health left, only as a captured one. */
 static u8 *body(u32 kind) {
   u8 *m = *rf_monsters;
   if (!rf_in_ram_words(m)) return 0;
   u8 **slots = (u8 **)(m + MANAGER_MONSTERS);
   for (u32 k = 0; k < MANAGER_SLOTS; k++) {
-    if (rf_in_ram_words(slots[k]) && slots[k][UNIT_TYPE] == kind) return slots[k];
+    if (!rf_in_ram_words(slots[k]) || slots[k][UNIT_TYPE] != kind) continue;
+    if (*(const s16 *)(slots[k] + UNIT_HP) <= 0 || *(const u16 *)(em.q + QUEST_CAPTURED + kind * 2)) return slots[k];
   }
   return 0;
 }
@@ -389,6 +394,8 @@ static void quest_frame(u8 *hud) {
   if (q != em.q) {
     em.q = q, em.phase = NONE, em.asked = 0;
     note_pay(q);
+  } else if (!pay.header && em.phase == NONE) {
+    note_pay(q); /* the file wasn't there yet */
   }
   put_by(q);
   /* The second hunt is lost: at once, as the game counts the records on the way home. */
@@ -454,6 +461,11 @@ static void quest_frame(u8 *hud) {
   }
   if (em.phase == CLEARING) {
     *countdown = 2;
+    /* Down before it's begun: that faint would be its first, so it's off, and the rewards are kept. */
+    if (fainting(q)) {
+      em.phase = DECLINED;
+      return;
+    }
     u8 *u = body(em.first);
     if (u && em.frames < BODY_FRAMES) {
       em.frames++;
@@ -507,6 +519,7 @@ u32 rf_emergency_rewards(u8 *q) {
 }
 
 u32 rf_emergency_on(void) { return em.phase == HUNT || em.phase == WON; }
+u32 rf_emergency_second(void) { return rf_emergency_on() ? em.em : 0; }
 u32 rf_emergency_unpaid(void) { return em.unpaid; }
 u32 rf_emergency_stake(void) { return em.phase == WON ? stake() : 0; }
 u32 rf_emergency_holding(void) { return holding; }

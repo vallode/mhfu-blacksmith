@@ -194,11 +194,14 @@ likewise. The other features' callbacks don't run for it either way
 (`rf_emergency_rewards` in runtime.c): they've counted this clear. What
 the perks pay for the second monster itself (carves left out of reach,
 Victory Spoils, a Hoard) is paid on its own (`rf_perks_second_rewards`).
-[Hunt Statistics](hunt-stats.md) counts one cleared hunt either way, with
+[Hunt Statistics](hunt-stats.md) counts one cleared hunt won or lost, with
 no zenny on a loss.
 
-Abandoning the second hunt is the game's own Abandon Quest: it puts the
-hunter back to how they were before the first one, so nothing is kept.
+Abandoning the second hunt is the game's own Abandon Quest: it gives the
+pouch back as it was before the first one, and pays nothing. As on a loss,
+the first hunt was cleared by then, so what's counted by hunts (requests,
+a weapon's hunts, the pacts' marks) stays counted; Hunt Statistics alone
+has the quest as abandoned.
 Poogie's luck shows on the first hunt's rewards where they're in the box.
 `blob/emergency-kinds.c` is the five kinds, `blob/emergency-window.c` the
 window, and `src/patches/emergency.ts` finds the game's addresses; it goes

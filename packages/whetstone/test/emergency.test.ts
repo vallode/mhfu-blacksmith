@@ -1463,6 +1463,59 @@ test("accepting waits at most ninety frames for a body that stays", () => {
   assert.equal(h.cpu.u8(QUEST + Q_STATE), 0, "then the hunt reopens");
 });
 
+test("a captured body goes though it has health left; a living one of its species stays", () => {
+  for (const captured of [1, 0]) {
+    const h = makeHarness();
+    h.offer({ waits: 9, em: 1 });
+    h.cpu.setU32(MONSTER_MANAGER + MANAGER_MONSTERS, MONSTER);
+    h.cpu.setU8(MONSTER + UNIT_TYPE, 1);
+    h.cpu.setU16(MONSTER + UNIT_HP, 500);
+    h.cpu.setU8(MONSTER + UNIT_LIFE, 1);
+    h.cpu.setU16(QUEST + Q_CAPTURED + 1 * 2, captured);
+    h.accept();
+    h.pad(0);
+    h.frame();
+    h.frame();
+    assert.equal(h.cpu.u8(MONSTER + UNIT_LIFE), captured ? UNIT_GONE : 1);
+  }
+});
+
+test("a hunter who falls as the second hunt is about to begin goes home with the rewards", () => {
+  const h = makeHarness();
+  h.offer({ waits: 9 });
+  h.accept();
+  h.pad(0);
+  h.frame(); // into CLEARING
+  h.cpu.setU16(HUNTER + UNIT_HP, 0);
+  h.frame();
+  assert.equal(h.cpu.u8(QUEST + Q_STATE), 1, "not reopened");
+  h.owed.length = 0;
+  h.g.hook(4, QUEST);
+  assert.deepEqual(h.owed, [1], "paid as going home is");
+});
+
+test("text on the right ends where it should in characters of several bytes", () => {
+  const right = (name: string) => {
+    const h = makeHarness();
+    h.offer({ waits: 9, stacks: [[1, 1]] });
+    h.cpu.write(ITEM_NAME_TEXT, Buffer.from(`${name}\0`));
+    let end = 0;
+    h.cpu.native.set(FN.rf_print, (c) => {
+      const text = Buffer.from(c.string(c.reg[9]! >>> 0), "latin1").toString();
+      if (text.endsWith(" x 1")) {
+        const wide = [...text].reduce((n, ch) => n + (ch.charCodeAt(0) > 0xff ? 2 : 1), 0);
+        end = c.reg[5]! + wide * 7;
+      }
+      return 0;
+    });
+    h.frame();
+    return end;
+  };
+  const latin = right("Rathian Scale");
+  assert.ok(latin > 0, "shown");
+  assert.equal(right("\u96cc\u706b\u7adc\u306e\u9c57"), latin);
+});
+
 test("accepting reopens the quest with its state, clock, track and goals put back", () => {
   const h = makeHarness();
   h.startHunt({ em: 1, waits: 9, script: 7, scriptEnd: 4, ready: 0x1234 });

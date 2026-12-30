@@ -37,7 +37,6 @@ enum { NO_KIND, MATE, INTRUDER, ELITE, PACK, ELDER, KINDS };
 #define QUEST_ELDER 0x80      /* an elder's quest: its health is the save's */
 #define QUEST_ELDER_HP 0x114  /* s16: the elder's as the quest began, */
 #define QUEST_THE_ELDER 0x720 /* and the elder */
-#define MONSTER_FULL 0x41e    /* s16: its full health by the table */
 
 /* How often each comes, of 100, where the map has room for it; the others' share goes to the rest. */
 static const u8 weights[KINDS] = {0, 35, 20, 25, 17, 3};
@@ -349,7 +348,7 @@ static u8 *living(u32 em) {
   u8 **slots = (u8 **)(m + MANAGER_MONSTERS);
   for (u32 k = 0; k < MANAGER_SLOTS; k++) {
     u8 *u = slots[k];
-    if (rf_in_ram_words(u) && u[UNIT_TYPE] == em && *(const s16 *)(u + UNIT_HP) > 0) return u;
+    if (rf_in_ram_words(u) && u[UNIT_TYPE] == em && *(const s16 *)(u + UNIT_HP) > 0 && u[U_LIFE] != UNIT_GONE) return u; /* a captured one keeps its health */
   }
   return 0;
 }
@@ -398,7 +397,7 @@ static void want_elder(u8 *q) {
   if (!m) return;
   elder_goal = 1;
   quest_info(q, LAYOUT_SLAY, INFO_DRAGONS);
-  const u32 full = *(const u16 *)(m + MONSTER_FULL);
+  const u32 full = *(const u16 *)(m + UNIT_HP_MAX);
   *(u8 **)(q + QUEST_THE_ELDER) = m;
   *(s16 *)(q + QUEST_ELDER_HP) = *(const s16 *)(m + UNIT_HP);
   for (u32 at = QUEST_GOALS; at <= QUEST_GOALS_SET; at += QUEST_GOALS_SET - QUEST_GOALS) {

@@ -748,6 +748,8 @@ __attribute__((weak)) u32 rf_emergency_holding(void);
 __attribute__((weak)) u32 rf_emergency_aside(u32 em);
 /* 1 while a second hunt isn't won: nothing is paid if the quest is left. */
 __attribute__((weak)) u32 rf_emergency_unpaid(void);
+/* The species a second hunt is for, 0 outside one. */
+__attribute__((weak)) u32 rf_emergency_second(void);
 /* The zenny a won second hunt has of the first one's, once it's in the reward. */
 __attribute__((weak)) u32 rf_emergency_stake(void);
 /* perks-starter.c: the Guild Points of the clear, which wait for the held rewards to be paid. */
