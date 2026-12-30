@@ -41,7 +41,7 @@ and the links between the pages), which `build.mjs` puts in place of
 
 ```bash
 # from apps/whetstone, or `pnpm --filter whetstone-web <script>` from the root
-pnpm build          # builds dist/: the four pages, app.js, worker.js
+pnpm build          # builds dist/: the four pages, app.js, worker.js, worker-run.js
 pnpm test           # unit tests (steps and presets, the browser shims)
 pnpm social-card    # builds, then redraws social-card.png and release-card.jpg (needs Chromium)
 ```
@@ -94,9 +94,13 @@ CLOUDFLARE_ACCOUNT_ID=… CLOUDFLARE_API_TOKEN=… pnpm --filter whetstone-web a
 
 ## How it works
 
-- Whetstone runs in a worker (`worker.ts`), which reads the ISO with
-  `FileReaderSync`, so the shared code's synchronous reads work unchanged,
-  and hands it to Whetstone's `runWhetstone` (`src/run.ts`).
+- Whetstone runs in a worker, which reads the ISO with `FileReaderSync`
+  (`disc-source.ts`), so the shared code's synchronous reads work unchanged.
+  `worker.ts` has only the check of the disc, some 60 KB, so a chosen game is
+  named at once. The first run loads `worker-run.js` (`worker-run.ts`), which
+  has the rest, the mods and their data (4.7 MB), and hands the disc to
+  Whetstone's `runWhetstone` (`src/run.ts`). An import in `worker.ts` that brings
+  the mods along undoes that: a test keeps it small.
 - Writes go to an `OverlaySource` (`whetstone/src/disc/image.ts`). The
   finished ISO is a Blob of slices of the user's own file plus the changed
   sectors, so the disc is never copied into memory.

@@ -13,8 +13,17 @@ import { isDiscFormatError } from "../check-error.js";
 import type { Request, Response } from "../protocol.js";
 import { fakeStorage } from "./fake-storage.js";
 
+/** The scripts bundled so far: each test loads the same few. */
+const scripts = new Map<string, Promise<string>>();
+
 /** A script as the build bundles it, unminified. `entry` is relative to the app. */
-async function bundled(entry: string, globalName?: string): Promise<string> {
+function bundled(entry: string, globalName?: string): Promise<string> {
+  const made = scripts.get(entry) ?? bundle(entry, globalName);
+  scripts.set(entry, made);
+  return made;
+}
+
+async function bundle(entry: string, globalName?: string): Promise<string> {
   const result = await build({
     ...shimmed,
     entryPoints: [fileURLToPath(new URL(`../${entry}`, import.meta.url))],
@@ -29,7 +38,8 @@ async function bundled(entry: string, globalName?: string): Promise<string> {
 // file the worker's bundle can read has to be one the fs shim serves, from what it embeds or
 // from what the worker hands it (`provideFile`).
 test("the fs shim has every file the worker can read", async () => {
-  const code = await bundled("worker.ts");
+  const code = await bundled("worker-run.ts");
+  assert.doesNotMatch(await bundled("worker.ts"), /readFileSync/, "the check reads a file");
   const fs = vm.runInNewContext(`${await bundled("shims/fs.ts", "fs")};fs`, {}) as {
     existsSync(path: string): boolean;
   };
@@ -71,6 +81,8 @@ async function harness(
     /** Filled with the progress it's sent. */
     progress?: number[];
     fetch?: (url: string) => Promise<unknown>;
+    /** Whether worker-run.js can be fetched, asked each time. */
+    online?: () => boolean;
     /** Its private storage. With one, it has no room for Blobs. */
     navigator?: object;
   } = {},
@@ -80,9 +92,13 @@ async function harness(
     failure = new DOMException("gone", "NotReadableError"),
     progress = [],
     fetch = ASSET_FETCH,
+    online = () => true,
     navigator,
   } = options;
   const code = await bundled("worker.ts");
+  const runCode = await bundled("worker-run.ts");
+  /** The scripts it has loaded after its own. */
+  const loaded: string[] = [];
   const iso = {
     size: disc.length,
     slice: (start: number, end: number) => ({ start, end }),
@@ -99,8 +115,14 @@ async function harness(
         resolve?.(response);
       }
     },
+    importScripts: (url: string) => {
+      assert.equal(url, "worker-run.js");
+      if (!online()) throw new DOMException("The script failed to load.", "NetworkError");
+      loaded.push(url);
+      vm.runInContext(runCode, context);
+    },
   };
-  vm.runInNewContext(code, {
+  const context = vm.createContext({
     self,
     fetch,
     FileReaderSync: class {
@@ -127,8 +149,10 @@ async function harness(
     setTimeout,
     clearTimeout,
   });
+  vm.runInContext(code, context);
   return {
     iso,
+    loaded,
     ask(request: Request): Promise<Response> {
       const answered = new Promise<Response>((resolve) => (reply = resolve));
       self.onmessage!({ data: request });
@@ -180,6 +204,32 @@ test("the built worker loads and patches a disc without Node", async () => {
   const old = await run({});
   assert.equal(old.response.type, "done");
   assert.deepEqual(old.progress, [], "a page from before the bar is sent none");
+});
+
+test("the check needs none of the patcher, and the first run loads it once", async () => {
+  // Some 150 KB. More is an import that brought the mods, the blob or the item data along.
+  const size = (await bundled("worker.ts")).length;
+  assert.ok(size < 400_000, `worker.js has ${size} bytes before it's minified`);
+
+  let online = false;
+  const worker = await harness(buildFixtureDisc(), { online: () => online });
+  const run = () =>
+    worker.ask({
+      type: "run",
+      iso: worker.iso,
+      settings: defaultWhetstoneSettings(),
+      options: {},
+    });
+  assert.equal((await worker.ask({ type: "check", iso: worker.iso })).type, "checked");
+  assert.equal((await worker.ask({ type: "release" })).type, "released");
+  assert.deepEqual(worker.loaded, []);
+
+  const offline = await run();
+  assert.ok(offline.type === "error" && /Couldn't load the patcher/.test(offline.message));
+  online = true;
+  assert.equal((await run()).type, "done", "a load that failed is tried again");
+  assert.equal((await run()).type, "done");
+  assert.deepEqual(worker.loaded, ["worker-run.js"]);
 });
 
 test("the check tells a game it can't read or that's cut short from a file that isn't one", async () => {
