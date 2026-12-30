@@ -539,7 +539,14 @@ Connections are limited in all (`MAX_CONNS`, 4000), per address
 as its /64, which one subscriber holds) and relay sockets per
 player (`MAX_PER_MAC`, 20); the extra ones are closed and counted as
 `refused` in `/stats`. A PTP connect has 5 s to find a listener and be
-accepted, and a socket that stops reading is dropped past 1 MB of output.
+accepted, and a socket that stops reading is dropped past 1 MB of output. What waits
+for the sockets of one address may come to 16 MB together, and everyone's to 128 MB
+(`src/server/backlog.ts`): past the first the socket being written to goes, past the second
+the one with the most of the address with the most. The unit's `MemoryMax` is the last resort.
+
+On a full server a newcomer takes the place of a connection from the address with the most, if
+that has more than 32 (`CROWD`) and twice the newcomer's: one that hasn't logged in if there is
+any. So a few addresses can't keep everyone else out.
 
 A control connection has 15 s to log in. Of its scans, 5 a second are answered at
 once (`SCANS_PER_SECOND`), and any more by a single answer within a second, as a
@@ -559,7 +566,7 @@ player's logins, joins, logouts and failed PTP connections (`LOG_LINES`), 20 tim
 players at one address (`LOG_ADDRESS_SHARE`), and of connections with no player of their own as
 much as one player's per address (`LOG_ADDRESS_LINES`), with 2 a second for all of them together
 (`LOG_STRANGER_LINES`); the next line says how many were left out. The status port takes 8
-connections at once from an address (`STATUS_PER_IP`) and 64 in all.
+connections at once from an address (`STATUS_PER_IP`) and 512 in all (`STATUS_MAX`).
 
 Anyone can say they have a player's MAC, so what a relay socket may do depends on the address
 it's from:
@@ -568,6 +575,9 @@ it's from:
   it. A PDP socket from another address that wants it is a _rival_: it's left open, reaches nobody
   and is reached by nobody, but may still prove its hunter (`src/link.ts`), and gets the port once
   the other lets go of it. A PTP one is closed ("in use from another address").
+- For a minute after a player's socket goes (`RETURN_MS`, `src/hub/seats.ts`), its port is theirs to
+  come back to, logged in from the same address: whoever had it meanwhile gives it up. So waiting on
+  someone's MAC for their connection to drop wins nothing.
 - A player who has proven a linked hunter (or, on the same server, did so from that address in the
   last 6 hours) takes the port from one who hasn't: a linked Discord account answers for what it
   does, and a squatter who came first has shown nothing. Between two who are proven, or two who
@@ -640,9 +650,12 @@ counters and CPU.
 It runs on three machines, as a systemd service on each: the home is Hetzner's
 CX33 in Falkenstein, beside the machine's Dokku, which it doesn't touch; Singapore
 is a Hetzner CPX02 of its own, and Miami a Vultr `vc2-1c-1gb` ([Linked servers](#linked-servers)). Every push to main that changes
-`apps/adhoc-server` deploys itself
+`apps/adhoc-server` deploys itself, unless it changes only Markdown, `test/`,
+`deploy/` (the machines get that from `setup.sh`) or the testing scripts
+(`scripts/differential.ts`, `load.ts`, `soak.ts`)
 (`.github/workflows/deploy.yml`; Actions › Deploy › Run workflow with
-`adhoc-server` does it on demand). The job tests the server, bundles it
+`adhoc-server` does it on demand, as after a failed deploy whose fix is only in
+those files). The job tests the server, bundles it
 into one file (`pnpm --filter adhoc-server build`: `dist/server.mjs`, which
 needs only Node 26) and sends it over SSH to all, a job each: one that fails leaves the others' alone. There
 `deploy/receive.sh` puts it in `/opt/adhoc-server/releases/<commit>`, points
@@ -732,6 +745,10 @@ in the kernel, and nothing is lost.
    carries HTTP, not these ports.
 7. Check from another machine: `nc -vz eu.adhoc.vallode.com 27312` (and with
    `-6`), then two PPSSPPs on different networks joining the village.
+
+With `API_LOCAL=1` the status port answers Mossie's API only to the machine itself, for when
+Mossie comes through the tunnel ([below](#mossies-way-in)) and nothing it says has to cross the
+internet in the clear.
 
 Linking needs `LINK_SECRET` (any long random string, the bot's
 `ADHOC_API_SECRET`) and `DISCORD_APPLICATION_ID` in `/etc/adhoc-server.env`,
@@ -854,11 +871,24 @@ Free on Cloudflare's Zero Trust plan, up to 50 people.
    type HTTP, to `127.0.0.1:8888`. Cloudflare makes the DNS record. Open it
    in a private window: Access's login should come first.
 
-The page shows player names and MACs, so never add the hostname without the
+5. Have the server check Access's login itself, so a mistake in those settings shows nobody the
+   page: in `/etc/adhoc-server.env`, `ACCESS_TEAM=<team>.cloudflareaccess.com` and `ACCESS_AUD=`
+   the application's audience tag (its Overview), then `systemctl reload adhoc-server`. Requests
+   made on the machine itself, and through an SSH tunnel, need no login (`src/server/access.ts`).
+
+The page shows player names, MACs and addresses, so never add the hostname without the
 Access application in front of it. When the server moves machines, run
 `tunnel.sh` with the same token on the new one and `systemctl disable --now
 cloudflared` on the old: a tunnel with two machines on it shares requests
 between them. The dashboard is dark when the server is.
+
+### Mossie's way in
+
+Mossie's API is on the status port, whose HTTP is plain: signed, so nobody can change or make up a
+request, but readable on the way. So Mossie calls it through the same tunnel, by a Workers VPC
+service that points at `127.0.0.1:27314` on the tunnel's machine (`vpc_services` in
+`apps/mossie/wrangler.jsonc`). There's no hostname for it: only Workers of the account reach it.
+`API_LOCAL=1` then closes the other way in.
 
 ## Where it can run
 
