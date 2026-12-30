@@ -134,9 +134,10 @@ export class Hub {
   open(kind: "ctl" | "po", link: Link): void {
     const limits = this.core.options.limits ?? DEFAULT_LIMITS;
     const addr = link.ip;
+    const here = addr === undefined ? 0 : (this.core.registry.perIp.get(addressKey(addr)) ?? 0);
     if (
-      this.core.registry.conns.size >= limits.conns ||
-      (addr !== undefined && (this.core.registry.perIp.get(addressKey(addr)) ?? 0) >= limits.perIp)
+      here >= limits.perIp ||
+      (this.core.registry.conns.size >= limits.conns && !this.core.registry.makeRoom(here))
     ) {
       this.core.totals.refused++;
       this.core.journal.logStranger(
