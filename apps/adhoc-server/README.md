@@ -337,13 +337,14 @@ can stand in for them. On top:
   and deploys (about 12 MB a month). On the server the file is in
   `/var/lib/adhoc-server`, the unit's `StateDirectory`; elsewhere
   `HISTORY_FILE` names it, and without it nothing is saved. `src/dashboard.ts`
-  is the page, fed by `GET /events` (server-sent events; the history goes in
+  is the page's markup and style and `src/dashboard/` its script (checked with
+  the DOM by a `tsconfig.json` of its own; `events.ts` types what it's sent), fed by `GET /events` (server-sent events; the history goes in
   small pieces, so opening the page doesn't hold the relay up): one screen, in the
   look of the Blacksmith and Whetstone sites. Their tokens, in-game frame,
   font and game sprites come from `apps/blacksmith` (and Whetstone's
   logomark from `apps/whetstone`) through `src/look.ts`, inlined, since the
   server ships as one file: `pnpm build` (`scripts/build.ts`) writes them
-  into the bundle. It shows names and
+  and the page's script into the bundle. It shows names and
   MACs, so it stays on the local-only port; Cloudflare Access guards it from
   outside ([The dashboard from anywhere](#the-dashboard-from-anywhere)).
 - **The log, without sudo.** `src/logbook.ts` keeps the log's last 5,000

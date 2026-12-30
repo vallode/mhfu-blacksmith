@@ -3,6 +3,7 @@
  * then each second's sample and each log line, to everyone who has it open.
  */
 import type http from "node:http";
+import type { DashboardEvents, SampleList } from "../dashboard/events.js";
 import type { Context } from "./context.js";
 import {
   type EventKind,
@@ -18,6 +19,11 @@ const OPENING_MS = 30_000;
 /** How many of the log's lines an opening dashboard is sent; /log has the rest. */
 const LOG_SENT = 1000;
 
+/** One of the page's events, framed. */
+function frame<K extends keyof DashboardEvents>(kind: K, data: DashboardEvents[K]): string {
+  return formatEvent(kind, data);
+}
+
 type Pass = (kind: EventKind, frame: string, key?: number) => void;
 
 export class DashboardStream {
@@ -29,16 +35,16 @@ export class DashboardStream {
   ) {
     monitoring.monitor.subscribe((sample) => {
       if (!this.viewers.size) return;
-      this.broadcast("sample", formatEvent("sample", { sample, live: monitoring.live(sample.at) }));
+      this.broadcast("sample", frame("sample", { sample, live: monitoring.live(sample.at) }));
     });
     context.book.subscribe((line) => {
       if (!this.viewers.size) return;
-      this.broadcast("log", formatEvent("log", line));
+      this.broadcast("log", frame("log", line));
     });
     // An older page passes over the others' samples, here and in the history.
     context.servers?.subscribe((id, sample) => {
       if (!this.viewers.size) return;
-      this.broadcast("other", formatEvent("other", { id, sample }), id);
+      this.broadcast("other", frame("other", { id, sample }), id);
     });
   }
 
@@ -81,7 +87,7 @@ export class DashboardStream {
       waiting = undefined;
       // The empty lists are for a page an older release served, reconnecting after a deploy:
       // it reads them here, and passes over the pieces.
-      const hello = {
+      const hello: DashboardEvents["hello"] & Record<SampleList | "log", []> = {
         release: options.release,
         startedAt,
         everyMs,
@@ -91,7 +97,7 @@ export class DashboardStream {
         log: [],
         live: this.monitoring.live(Date.now()),
       };
-      if (!send("hello", hello)) return stop();
+      if (!sendRaw(frame("hello", hello))) return stop();
       if (!held.drain(sendRaw)) stop();
     };
     sendHistory(res, send, {

@@ -9,6 +9,8 @@ import { Monitor, type Reading } from "../monitor.js";
 import { HOME, type PeerStats } from "../peers.js";
 import { PlayerReport, SeenReport } from "../servers.js";
 import { type PlayersOf, type UniqueView, uniqueView } from "../unique.js";
+import type { LiveView } from "../dashboard/events.js";
+import type { Hub } from "../hub.js";
 import type { Context } from "./context.js";
 
 /** The event loop delay histogram's resolution (ms), which every reading includes. */
@@ -116,7 +118,7 @@ export class Monitoring {
     return s;
   }
 
-  private readLive() {
+  private readLive(): LiveView & { totals: ReturnType<Hub["stats"]>["totals"] } {
     const { options, peers, servers } = this.context;
     const s = this.hubStats();
     const links = peers?.stats() ?? [];
