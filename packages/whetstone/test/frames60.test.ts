@@ -157,6 +157,8 @@ function world(
     framebuffer?: number;
     seen?: number[];
     placed?: number[];
+    /** Its first axis's first word: its scale, when it isn't turned. */
+    scale?: number;
     lens?: number;
   }[] = [];
   const delays: number[] = [];
@@ -191,7 +193,7 @@ function world(
       drawn.push({
         list,
         ...(watch && { seen: matrixAt(watch) }),
-        ...(see && { placed: matrixAt(see) }),
+        ...(see && { placed: matrixAt(see), scale: wordAt(see) }),
         ...(lensAt && { lens: wordAt(lensAt) }),
       });
       if (late) cpu.setU32(VBLANKS, 1);
@@ -1055,6 +1057,59 @@ test("models that share a tag pair by where each was, not by what they draw", ()
   assert.deepEqual(next.worlds[0], [4, 0, -500]);
   w.frame([chick(8, 0x300, 4500, 16), chick(44, 0x300, 5000, 30)], { see: 1 });
   assert.deepEqual(w.drawn.at(-1)!.placed, [43, 0, -500]);
+});
+
+test("a model isn't drawn halfway to another mesh's that's many times its size", () => {
+  // Wyvern's Fire: flames of two meshes under one tag, at one place, each mesh with a scale of its own.
+  const flame = (x: number, mesh: number, scale: number): Draw => ({
+    model: mesh,
+    at: [0, 0, 0],
+    tag: 9,
+    place: [x, 0, -1277],
+    scale,
+  });
+  const between = (was: Draw[], now: Draw[], see = 0) => {
+    const w = world();
+    w.frame(was);
+    w.frame(now, { see });
+    const { placed, scale } = w.drawn.at(-1)!;
+    return [placed![0], scale];
+  };
+  const big = flame(0, 0x200, 22_000);
+  const small = flame(40, 0x300, 2000);
+  assert.deepEqual(between([big], [small]), [40, 2000], "from a bigger one");
+  assert.deepEqual(between([small], [big]), [0, 22_000], "from a smaller one");
+  assert.deepEqual(between([flame(0, 0x200, 2400)], [small]), [20, 2200], "one about its size");
+  assert.deepEqual(between([flame(0, 0x300, 400)], [small]), [20, 1200], "its own mesh, growing");
+
+  // Nor to the next of its own mesh, which is another flame and keeps its own halfway.
+  const was = [big, flame(250, 0x300, 2000)];
+  const now = [flame(5, 0x300, 2000), flame(260, 0x300, 2000)];
+  assert.deepEqual(between(was, now, 0), [5, 2000]);
+  assert.deepEqual(between(was, now, 1), [255, 2000]);
+
+  // With the camera known, moving 20 between the two: the new one moves with it.
+  const w = world();
+  walk(w, 0, 2);
+  w.frame([hunter(20), ...was], { camera: 0 });
+  w.frame([hunter(30), ...now], { camera: 20, see: 0 });
+  assert.deepEqual([w.drawn.at(-1)!.placed![0], w.drawn.at(-1)!.scale], [-5, 2000]);
+
+  // Two that move past each other keep their own, whichever is listed first, with the camera known or not.
+  for (const turn of [0, 1]) {
+    const order = (draws: Draw[]) => (turn ? draws.reverse() : draws);
+    const passing = () => order([flame(15, 0x300, 2000), flame(2, 0x200, 22_000)]);
+    assert.deepEqual(between([big, small], passing(), turn), [27.5, 2000]);
+    assert.deepEqual(between([big, small], passing(), 1 - turn), [1, 22_000]);
+    const seen = world();
+    walk(seen, 0, 2);
+    seen.frame([hunter(20), big, small], { camera: 0 });
+    seen.frame([hunter(30), ...order([flame(30, 0x300, 2000), flame(26, 0x200, 22_000)])], {
+      camera: 20,
+      see: turn,
+    });
+    assert.deepEqual([seen.drawn.at(-1)!.placed![0], seen.drawn.at(-1)!.scale], [35, 2000]);
+  }
 });
 
 test("a model with none to pair with moves with the camera, as if it stood still", () => {

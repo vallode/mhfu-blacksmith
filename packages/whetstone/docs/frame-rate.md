@@ -78,7 +78,14 @@ Found in the EU EBOOT and in savestates' memory (EU addresses):
   chicks are why: they share a tag, their world matrices are scaled about
   5,000 times and squash as they move, and each draws one of a few meshes in
   turn, so a chick that took up another's mesh was paired with that one, up
-  to 600 units off, and drawn halfway there. With both view matrices known,
+  to 600 units off, and drawn halfway there. A nearest that
+  draws something else and isn't about as big, each axis at most twice as long
+  or half, isn't the model: it waits for the rest to pair, then takes one that
+  fits within 100 units of what's left, or is new. A Gunlance's Wyvern's Fire
+  is why (2026-12-29): its flames are of two meshes under one tag and at one
+  place, one scaled about 2,000 times and the other 20,000, so a new flame of
+  the first was drawn halfway to one of the second, six times its size, and
+  the screen went white for a frame. With both view matrices known,
   models whose tag several share pair in two rounds: first those within 2
   units of where they'd have been (a little more far from the camera, as a
   matrix's words are rounded), which is scenery that stood still, then the
