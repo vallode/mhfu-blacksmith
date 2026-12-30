@@ -688,7 +688,8 @@ static void soul_unpay(u8 *q) {
     const u32 whole = plain + (jackpot && !jackpot_lost ? jackpot_zenny : 0);
     const s32 paid = *reward, cost = *penalty;
     see_reward(paid);
-    *reward = (s32)scale((u32)*reward, whole - soul_zenny, whole);
+    /* Never a zenny over: the faint that should take the last of it would leave that. */
+    *reward = paid - (s32)rf_scale_up((u32)paid, soul_zenny, whole);
     *penalty = (s32)rf_scale_up((u32)*penalty, whole - soul_zenny, whole);
     jackpot_penalty = (s32)rf_scale_up((u32)jackpot_penalty, left, plain);
     jackpot_base = (s32)left;
