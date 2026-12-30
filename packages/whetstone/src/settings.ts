@@ -944,6 +944,15 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "hunter.shortcuts",
+    section: "Moving around",
+    label: "Shortcuts",
+    help: "New ways between areas that touch but had none. In the Swamp, by day and night, a cave joins areas 8 and 9.",
+    points: ["Monsters don't take them: a shortcut is yours alone"],
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "pouch.easyGathering",
     section: "Item pouch",
     label: "Easier gathering",

@@ -1,0 +1,53 @@
+[
+  {
+    "id": "standing-rocks",
+    "name": "Standing rocks",
+    "about": "The same, with the first Rockfall's rocks",
+    "ends": [
+      {
+        "boulders": [
+          {
+            "s": -345,
+            "y": 45,
+            "d": 15,
+            "radius": 115
+          },
+          {
+            "s": -475,
+            "y": 20,
+            "d": 30,
+            "radius": 80
+          },
+          {
+            "s": 350,
+            "y": 30,
+            "d": 25,
+            "radius": 95
+          }
+        ]
+      },
+      {
+        "boulders": [
+          {
+            "s": -350,
+            "y": 45,
+            "d": 40,
+            "radius": 120
+          },
+          {
+            "s": 345,
+            "y": 50,
+            "d": 40,
+            "radius": 125
+          },
+          {
+            "s": 480,
+            "y": 20,
+            "d": 60,
+            "radius": 85
+          }
+        ]
+      }
+    ]
+  }
+]

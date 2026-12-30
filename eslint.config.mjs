@@ -46,6 +46,7 @@ export default tseslint.config(
             "packages/whetstone/scripts/dyes/data.ts",
             "packages/whetstone/scripts/dyes/page.ts",
             "packages/whetstone/scripts/dyes/page/app.ts",
+            "packages/whetstone/scripts/shortcuts/page/app.ts",
             "packages/whetstone/test/item-reference-data.test.ts",
           ],
         },

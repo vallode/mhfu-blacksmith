@@ -22,6 +22,7 @@
     "scripts/dyes/data.ts",
     "scripts/dyes/page.ts",
     "scripts/dyes/page/app.ts",
+    "scripts/shortcuts/page/app.ts",
     "test/item-reference-data.test.ts"
   ]
 }
