@@ -3,6 +3,7 @@
  * with, so an heir looks at nothing before it has what the last server had.
  */
 import { BACKUP_CHECK_MS } from "../backup.js";
+import type { Hub } from "../hub.js";
 import { LATENCY_EVERY_MS } from "../latency.js";
 import { RELEASES_EVERY_MS } from "../releases.js";
 import type { openStateFile } from "../state-file.js";
@@ -19,12 +20,13 @@ const SWEEP_EVERY_MS = 1000;
 export function sampleBoards(
   tracker: Tracker,
   presence: () => Presence[],
+  hub: Pick<Hub, "failed">,
 ): ReturnType<typeof setInterval> {
   const timer = setInterval(() => {
     try {
       tracker.sample(presence());
     } catch (error) {
-      console.error(`leaderboards: ${(error as Error).message}`);
+      hub.failed(error, undefined, "leaderboards");
     }
   }, tracker.everyS * 1000);
   timer.unref();
@@ -75,7 +77,7 @@ export class Timers {
       });
     }
     this.monitoring?.monitor.start();
-    if (tracker) this.running.push(sampleBoards(tracker, () => hub.linkedPresence()));
+    if (tracker) this.running.push(sampleBoards(tracker, () => hub.linkedPresence(), hub));
     this.saved?.start();
     if (backups) {
       void backups.tick();
