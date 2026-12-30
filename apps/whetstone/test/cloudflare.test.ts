@@ -113,3 +113,20 @@ test("the discs' Discord link and old invite links redirect", () => {
     assert.equal(redirects.get(from), "/build", from);
   }
 });
+
+test("the Worker doesn't let a 404 be cached, whatever _headers put on it", async () => {
+  const answer = (status: number) => ({
+    ADHOC_STATUS_URL: "http://example.test/status",
+    EVENTS: { writeDataPoint: () => {} },
+    ASSETS: {
+      fetch: async () =>
+        new Response(null, { status, headers: { "cache-control": "public, immutable" } }),
+    },
+  });
+  const request = new Request(`${ORIGIN}/style.00000000.css`);
+  const missing = await worker.fetch(request, answer(404));
+  assert.equal(missing.status, 404);
+  assert.equal(missing.headers.get("cache-control"), "no-store");
+  const found = await worker.fetch(request, answer(200));
+  assert.equal(found.headers.get("cache-control"), "public, immutable");
+});

@@ -132,6 +132,7 @@ function cookOff({
   seed = 0,
   light = 0,
   hunts,
+  used = 0,
   box = {},
   full = [],
   boxFound = true,
@@ -142,6 +143,8 @@ function cookOff({
   seed?: number;
   light?: number;
   hunts?: readonly Hunt[];
+  /** The last hunt a win has used, by its number; the newest of `hunts` is numbered as many as there are. */
+  used?: number;
   box?: Record<number, number>;
   full?: readonly number[];
   /** Whether the disc's Item Box calls were found: all of them, or none. */
@@ -357,6 +360,7 @@ function cookOff({
     if (!hunt) return 0;
     const r = RECORDS + back * RECORD.bytes;
     cpu.fill(r, RECORD.bytes, 0);
+    cpu.setU32(r, hunts.length - back);
     cpu.setU32(r + RECORD.flags, (hunt.lent ? 1 : 0) | (hunt.rank << 1));
     hunt.monsters.forEach((em, k) => cpu.setU8(r + RECORD.monsters + k * 2, em));
     return r;
@@ -400,6 +404,7 @@ function cookOff({
   };
   g.init();
   cpu.setU8(saved("cook_off_tip"), tip);
+  cpu.setU32(saved("cook_off_hunt"), used);
 
   const pad = (buttons: number) => {
     cpu.setU32(CTRL + 4, buttons);
@@ -782,45 +787,57 @@ const won = (options: Parameters<typeof cookOff>[0]) => ended(options, winning);
 const RATHALOS = 11;
 const G = 3;
 const RATHALOS_G = [553, 552, 561, 558]; // HvnlyRathalosScl, Rathalos Ruby, ...
-const [RARE, NEXT] = RATHALOS_G as [number, number];
-/** Tigrex (emID 75)'s rarest G rank part. */
 const TIGREX = 75;
-const TIGREX_RARE = 596;
 /** The most of a part the box holds and still gets one: fewer than 2. */
 const FILLED = 2;
 
+/** What the wins of 16 seeds' cook-offs found, a part or 0 each. */
+function found(options: Parameters<typeof cookOff>[0]) {
+  const parts: number[] = [];
+  for (let seed = 0; seed < 16; seed++) {
+    const d = cookOff({ tip: 1, seed, ...options });
+    enter(d, false);
+    if (play(d, winning).won) parts.push(d.sent[0]?.item ?? 0);
+  }
+  assert.ok(parts.length >= 12, `${parts.length} wins`);
+  return parts;
+}
+const kinds = (parts: number[]) => [...new Set(parts)].sort((a, b) => a - b);
+const sorted = (parts: readonly number[]) => [...parts].sort((a, b) => a - b);
+
 test("chef cook-off: a win finds a rare part of a recent hunt's monster in the dish", () => {
   const { after, sent, marked } = won({ hunts: [{ rank: G, monsters: [RATHALOS] }] });
+  const part = sent[0]!.item;
+  assert.ok(RATHALOS_G.includes(part), `part ${part}`);
   assert.deepEqual(after[0]?.shouts, ["WHAT'STHIS?"]);
   assert.match(
     after[0]!.lines,
     new RegExp(
-      `Something crunched in my dish, nya\\.\\.\\.\nPart ${RARE}\\? From one of your hunts!`,
+      `Something crunched in my dish, nya\\.\\.\\.\nPart ${part}\\? From one of your hunts!`,
     ),
   );
-  assert.match(after[1]!.lines, new RegExp(`Part ${RARE} sent to the Item Box!`));
-  assert.deepEqual(sent, [{ item: RARE, amount: 1 }]);
-  assert.deepEqual(marked, [RARE]);
+  assert.match(after[1]!.lines, new RegExp(`Part ${part} sent to the Item Box!`));
+  assert.deepEqual(sent, [{ item: part, amount: 1 }]);
+  assert.deepEqual(marked, [part]);
 });
 
-test("chef cook-off: the part found is the one the Item Box holds fewest of", () => {
+test("chef cook-off: each of a monster's parts is found, the rarest no more for being lacked", () => {
   const hunts = [{ rank: G, monsters: [RATHALOS] }];
-  assert.deepEqual(won({ hunts, box: { [RARE]: 5 } }).sent, [{ item: NEXT, amount: 1 }]);
-  // A tie goes to the rarer.
-  assert.deepEqual(won({ hunts, box: Object.fromEntries(RATHALOS_G.map((i) => [i, 1])) }).sent, [
-    { item: RARE, amount: 1 },
-  ]);
+  assert.deepEqual(kinds(found({ hunts })), sorted(RATHALOS_G));
+  // Only the rarest lacked: the other three draws find nothing.
+  const [rarest, ...others] = RATHALOS_G;
+  const parts = found({ hunts, box: Object.fromEntries(others.map((i) => [i, FILLED])) });
+  assert.deepEqual(kinds(parts), [0, rarest]);
+  const rare = parts.filter((p) => p).length;
+  assert.ok(rare < parts.length / 2, `${rare} of ${parts.length}`);
 });
 
 test("chef cook-off: a part is only found while the box holds fewer than two: it fills in", () => {
   const rathalos = { rank: G, monsters: [RATHALOS] };
-  const filled = Object.fromEntries(RATHALOS_G.map((i) => [i, FILLED]));
-  // The rarest once it holds two: the next it lacks.
-  assert.deepEqual(won({ hunts: [rathalos], box: { [RARE]: FILLED } }).sent, [
-    { item: NEXT, amount: 1 },
-  ]);
+  const holding = (n: number) => Object.fromEntries(RATHALOS_G.map((i) => [i, n]));
+  assert.equal(won({ hunts: [rathalos], box: holding(FILLED - 1) }).sent.length, 1);
   // Every part of the monster held twice: nothing.
-  const none = won({ hunts: [rathalos], box: filled });
+  const none = won({ hunts: [rathalos], box: holding(FILLED) });
   assert.deepEqual([none.after, none.sent], [[], []]);
   // Another recent hunt's monster that still lacks one: always that one's.
   const tigrex = { rank: G, monsters: [TIGREX] };
@@ -828,7 +845,9 @@ test("chef cook-off: a part is only found while the box holds fewer than two: it
     [rathalos, tigrex],
     [tigrex, rathalos],
   ]) {
-    assert.deepEqual(won({ hunts, box: filled }).sent, [{ item: TIGREX_RARE, amount: 1 }]);
+    const { sent } = won({ hunts, box: holding(FILLED) });
+    assert.equal(sent.length, 1);
+    assert.ok(!RATHALOS_G.includes(sent[0]!.item));
   }
 });
 
@@ -838,7 +857,7 @@ test("chef cook-off: no part found without a hunt of a rank, or room for it", ()
     ["a quest that lent the gear", { hunts: [{ rank: G, lent: true, monsters: [RATHALOS] }] }],
     ["a hunt kept with no rank", { hunts: [{ rank: 0, monsters: [RATHALOS] }] }],
     ["a monster with no parts", { hunts: [{ rank: G, monsters: [63] }] }],
-    ["the box full of it", { hunts: [{ rank: G, monsters: [RATHALOS] }], full: [RARE] }],
+    ["the box full of it", { hunts: [{ rank: G, monsters: [RATHALOS] }], full: RATHALOS_G }],
     [
       "no Item Box calls found on the disc",
       { hunts: [{ rank: G, monsters: [RATHALOS] }], boxFound: false },
@@ -869,19 +888,44 @@ test("chef cook-off: the row stays locked until the story is far enough", () => 
   assert.deepEqual([later.grey, later.opened], [false, true]);
 });
 
-test("chef cook-off: about one win in four finds a part, not every one", () => {
-  let wins = 0;
-  let finds = 0;
-  for (let seed = 0; seed < 40; seed++) {
-    const hunts = [{ rank: G, monsters: [RATHALOS] }];
-    const d = cookOff({ tip: 1, seed, hunts, duelTest: 0, story: 1 });
+/** The cook-offs of `seeds` seeds as players get them, from the board: each one won, and what it found. */
+function* wins(seeds: number, options: Parameters<typeof cookOff>[0]) {
+  for (let seed = 0; seed < seeds; seed++) {
+    const d = cookOff({ tip: 1, seed, duelTest: 0, story: 1, ...options });
     assert.ok(d.row().opened);
     d.call(BUTTON.cross); // the first chef on the list
     enter(d, false);
-    if (!play(d, winning).won) continue;
-    wins++;
-    finds += d.sent.length;
+    const { won } = play(d, winning);
+    yield { won, sent: d.sent, used: d.cpu.u32(saved("cook_off_hunt")) };
   }
-  assert.ok(wins >= 30, `${wins} wins`);
-  assert.ok(finds > 0 && finds < wins / 2, `${finds} finds in ${wins} wins`);
+}
+/** Two hunts, the newest numbered 2. */
+const TWO_HUNTS = [
+  { rank: G, monsters: [RATHALOS] },
+  { rank: G, monsters: [RATHALOS] },
+];
+
+test("chef cook-off: about one win in eight finds a part, and each uses up the hunts so far", () => {
+  let won = 0;
+  let finds = 0;
+  for (const w of wins(40, { hunts: TWO_HUNTS })) {
+    assert.equal(w.used, w.won ? 2 : 0);
+    if (!w.won) assert.equal(w.sent.length, 0);
+    won += w.won ? 1 : 0;
+    finds += w.sent.length;
+  }
+  assert.ok(won >= 30, `${won} wins`);
+  assert.ok(finds > 0 && finds < won / 4, `${finds} finds in ${won} wins`);
+});
+
+test("chef cook-off: a hunt a win has used gives no part again, a later one does", () => {
+  const [later, old] = [TIGREX, RATHALOS].map((em) => ({ rank: G, monsters: [em] }));
+  const parts = [...wins(40, { hunts: [later!, old!], used: 1 })].flatMap((w) => w.sent);
+  assert.ok(parts.length > 0);
+  for (const { item } of parts) assert.ok(!RATHALOS_G.includes(item), `part ${item}`);
+});
+
+test("chef cook-off: hunts numbered from 1 again, their log lost, still give parts", () => {
+  const parts = [...wins(40, { hunts: TWO_HUNTS, used: 200 })].flatMap((w) => w.sent);
+  assert.ok(parts.length > 0);
 });

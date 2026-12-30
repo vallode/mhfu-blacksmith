@@ -2,8 +2,8 @@
  * Builds the Whetstone web app into dist/: its pages (index.html, the about
  * page; faq.html; pacts.html and perks.html, every pact and Guild perk, from
  * pacts.ts and perks.ts; patch-notes.html, the releases' notes, from whetstone's
- * RELEASES; roadmap.html, from roadmap.ts; and build.html, the builder), each with style.css inlined,
- * the builder's app.js and worker.js, and the few images and the font it
+ * RELEASES; roadmap.html, from roadmap.ts; and build.html, the builder), each linking the one
+ * stylesheet (style.<hash>.css: the site's tokens and style.css), the builder's app.js and worker.js, and the few images and the font it
  * shares with the MHFU Blacksmith site. The masthead's wordmark
  * (whetstone.png) spells WHETSTONE from the game's title-screen alphabet, and
  * its logomark (whetstone-icon.png) is the game's Whetstone item sprite in the
@@ -30,7 +30,7 @@ import { build, transform } from "esbuild";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import postcss from "postcss";
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { RELEASES } from "whetstone/src/releases.ts";
@@ -46,7 +46,8 @@ import { roadmapHtml, roadmapUpdatedHtml } from "./roadmap.ts";
 
 const web = path.dirname(fileURLToPath(import.meta.url));
 const site = path.resolve(web, "..", "blacksmith");
-const dist = path.join(web, "dist");
+// DIST_DIR builds elsewhere, so the tests leave dist/ alone.
+const dist = process.env.DIST_DIR || path.join(web, "dist");
 
 /** The commit the build is made from, which every analytics event carries. */
 function buildId() {
@@ -164,6 +165,14 @@ const { code: style } = await transform(readFileSync(path.join(web, "style.css")
   loader: "css",
   target: "safari15",
 });
+// Named by its content, so a browser can keep it for good (_headers).
+const stylesheet = `${rootRule}\n${style.trim()}\n`;
+const styleName = `style.${createHash("sha256").update(stylesheet).digest("hex").slice(0, 8)}.css`;
+// An earlier build's stylesheet would be deployed with this one.
+for (const file of readdirSync(dist)) {
+  if (/^style\.[\da-f]{8}\.css$/.test(file)) rmSync(path.join(dist, file));
+}
+writeFileSync(path.join(dist, styleName), stylesheet);
 const head = readFileSync(path.join(web, "head.html"), "utf8");
 const masthead = readFileSync(path.join(web, "masthead.html"), "utf8");
 /** A partial without the comment it opens with. */
@@ -286,7 +295,7 @@ for (const [page, href, version, card = socialCard] of [
     .replace("<!--HEAD-->", () => pageHead)
     .replace("<!--MASTHEAD-->", () => withoutComment(masthead))
     .replace(link, () => `<a href="${href}" aria-current="page">`)
-    .replace("/*STYLE*/", () => `${rootRule}\n${style.trim()}`)
+    .replace("%STYLE%", styleName)
     .replaceAll("%SITE_URL%", () => siteUrl)
     .replaceAll("%CARD%", () => card.src)
     .replaceAll("%CARD_ALT%", () => escape(card.alt));
