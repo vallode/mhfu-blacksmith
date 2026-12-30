@@ -51,7 +51,7 @@ __attribute__((weak)) const struct hunt_record *rf_hunts_recent(u32 back);
 #define ICON_MINE 145 /* Iron Pickaxe */
 #define ICON_BUG 149  /* Bugnet */
 #define ICON_HAND 163 /* Herb */
-#define ZENNY_MAX 9999999u
+#define PURSE_MAX 9999999u
 #define BOX_STACK 99
 #define VILLAGE_OPEN 0x111d /* the HUD's village START menu: 1 while open */
 
@@ -477,7 +477,7 @@ static void pay(struct rf_save_more *m, u32 s) {
   }
   u32 *zenny = (u32 *)(save + RF_SAVE_ZENNY);
   const u32 add = REQ_CRATE_ZENNY(c);
-  *zenny = *zenny >= ZENNY_MAX - min_u32(add, ZENNY_MAX) ? ZENNY_MAX : *zenny + add;
+  *zenny = *zenny >= PURSE_MAX - min_u32(add, PURSE_MAX) ? PURSE_MAX : *zenny + add;
   r->flags |= REQ_FLAG_DONE | REQ_FLAG_CLAIMED;
   r->progress = r->goal;
   if (m->requests_fulfilled < 0xffff) m->requests_fulfilled++;

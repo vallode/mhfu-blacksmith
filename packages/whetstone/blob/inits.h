@@ -24,6 +24,8 @@ INIT(requests)
 /* Before the menu, whose draw they make the game's call ahead of. */
 INIT(send_all)
 INIT(quest_end)
+/* After quest-end, whose End Quest it holds at the last frame of the wait. */
+INIT(emergency)
 /* Before perks, whose capture/break picker call it observes without handling. */
 INIT(reward_colors)
 /* Before the Hunter's Pact and the Guild perks, whose rewards hooks add to what it rolls. */
@@ -39,6 +41,8 @@ INIT(swap_confirm_menu)
 INIT(ratio)
 INIT(monster_hp)
 INIT(pact)
+/* After the Hunter's Pact, whose Added monster is in the quest's tables before an emergency's goes in. */
+INIT(emergency_plan)
 INIT(pact_vote)
 INIT(monsters)
 /* Where elite's calls of the AI's area ops were: before roam, which hooks them too. */

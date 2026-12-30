@@ -14,8 +14,12 @@ const QUEST_OBJ = 0x09b50000;
 const LOAD = 0x09b51000;
 const STARTER_SITE = FIRST_CALL_SITE + 10;
 const TACTICIAN_SITE = FIRST_CALL_SITE + 20;
+const EMERGENCY_ON = 0x09d40000;
+const EMERGENCY_HOLDING = 0x09d40100;
 const EXTERNS = {
   ...PERKS_OFF,
+  rf_emergency_on: EMERGENCY_ON,
+  rf_emergency_holding: EMERGENCY_HOLDING,
   rf_perks_site: 0xffffffff,
   rf_perks_starter: 1,
   rf_perks_starter_site: STARTER_SITE,
@@ -62,6 +66,10 @@ const FIRST_AID = 864;
 function game() {
   const g = bootBlob({ objects: perksObjects(), externs: EXTERNS });
   const { cpu } = g;
+  let emergencyOn = 0;
+  cpu.native.set(EMERGENCY_ON, () => emergencyOn);
+  let holding = 0;
+  cpu.native.set(EMERGENCY_HOLDING, () => holding);
   cpu.setU32(CTRL + 4, 0);
   g.init();
   const hook = (n: number, arg: number) => g.hook(n, arg);
@@ -98,6 +106,10 @@ function game() {
     cpu.setU32(TIME, time--);
     hook(0, HUD);
   };
+  const jump = (to: number) => {
+    time = to;
+    frame();
+  };
   const faint = () => {
     cpu.setU32(REWARD, Math.max(0, cpu.u32(REWARD) - cpu.u32(PENALTY)));
     frame();
@@ -106,7 +118,20 @@ function game() {
     cpu.setU8(STATE, 1);
     frame();
   };
-  return { cpu, own, call, depart, frame, faint, end, hook, symbol: g.symbol };
+  return {
+    cpu,
+    own,
+    call,
+    depart,
+    frame,
+    jump,
+    emergency: (on: boolean) => (emergencyOn = on ? 1 : 0),
+    holding: (on: boolean) => (holding = on ? 1 : 0),
+    faint,
+    end,
+    hook,
+    symbol: g.symbol,
+  };
 }
 
 test("Pack Mule skips one of every five carry drain calls; the game's own without it", () => {
@@ -238,6 +263,20 @@ test("Guild Insurance: the first faint's cut comes back on a cleared quest; thre
   assert.equal(g.cpu.u32(REWARD), 800);
 });
 
+test("Guild Insurance gives back a first faint in an emergency's second hunt", () => {
+  const g = game();
+  g.own(BIT.insurance);
+  g.depart({ reward: 1200, penalty: 400 });
+  g.end();
+  assert.equal(g.cpu.u32(REWARD), 1200, "the first hunt, without a faint");
+  g.emergency(true);
+  g.cpu.setU8(STATE, 0);
+  g.jump(95000);
+  g.faint();
+  g.end();
+  assert.equal(g.cpu.u32(REWARD), 1200);
+});
+
 test("Resilience: once a quest, a blow that would kill leaves 1 health", () => {
   const g = game();
   const hit = (hp: number, damage: number) => {
@@ -255,6 +294,39 @@ test("Resilience: once a quest, a blow that would kill leaves 1 health", () => {
   g.depart();
   assert.equal(hit(1, 80), 80, "at 1 health already");
   assert.equal(hit(100, 100), 99, "a new quest");
+});
+
+test("Resilience stays spent through an emergency second hunt, and resets on a new quest", () => {
+  const g = game();
+  const hit = (hp: number, damage: number) => {
+    g.cpu.setU16(HUNTER + 0x2e4, hp);
+    g.cpu.setU16(HUNTER + 0x3b8, damage);
+    g.call(TACTICIAN_SITE);
+    return g.cpu.u16(HUNTER + 0x3b8);
+  };
+  g.own(BIT.resilience);
+  g.depart();
+  assert.equal(hit(50, 80), 49, "spared once");
+  assert.equal(hit(50, 80), 80, "spent for the quest");
+  g.emergency(true);
+  g.jump(95000);
+  assert.equal(hit(50, 80), 80, "still spent on the emergency second hunt");
+  g.emergency(false);
+  g.jump(96000);
+  assert.equal(hit(50, 80), 49, "a new quest spares again");
+});
+
+test("a clear's Guild Points wait while an emergency holds its rewards, for it to ask for", () => {
+  const g = game();
+  g.cpu.setU32(GUILD_POINTS, 1000);
+  g.cpu.setU32(QUEST_OBJ + 0x68, HEADER + 0x4c);
+  g.cpu.setU16(HEADER + 0x64, 10_007);
+  g.cpu.setU32(HEADER + 0x3c, 600);
+  g.holding(true);
+  g.hook(4, QUEST_OBJ);
+  assert.equal(g.cpu.u32(GUILD_POINTS), 1000);
+  g.cpu.call(g.symbol("rf_perks_village_points"), [QUEST_OBJ]);
+  assert.equal(g.cpu.u32(GUILD_POINTS), 1300);
 });
 
 test("a cleared Village quest pays half its Pokke points in Guild Points", () => {

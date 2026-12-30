@@ -253,10 +253,11 @@ static void undraw(u32 n) {
 
 /*
  * No pay: neither the quest's zenny nor any pact's reward, and no marks.
- * The toast `why` says which pact took it.
+ * The toast `why` says which pact took it. An emergency's second hunt loses
+ * its own alone: the first one's stake was won with the pact kept.
  */
 static void no_pay(u8 *q, u32 why) {
-  *(s32 *)(q + HUD_QUEST + QUEST_REWARD) = 0;
+  *(s32 *)(q + HUD_QUEST + QUEST_REWARD) = rf_emergency_stake ? (s32)rf_emergency_stake() : 0;
   *(s32 *)(q + HUD_QUEST + QUEST_PENALTY) = 0;
   undraw(MAX_DRAWS);
   paying = 0;
@@ -749,6 +750,27 @@ static void arena_rewards(void) {
   }
 }
 
+/* offer[k]'s equipment into the equipment box, if it has the room. */
+static void give_equipment(u32 k) {
+  const rf_entry e = entry(offer[k].value);
+  const u32 s = free_slot();
+  if (s == NO_SLOT) return;
+  u8 *box = save + SAVE_EQUIPMENT + s * EQUIPMENT_BYTES;
+  for (u32 b = 0; b < EQUIPMENT_BYTES; b++) box[b] = 0;
+  box[0] = 1;
+  box[1] = e.type;
+  box[2] = (u8)e.id;
+  box[3] = (u8)(e.id >> 8);
+  paid |= (u8)(1u << k);
+}
+
+void rf_pact_owed(u32 times) {
+  for (u32 k = 0; k < OFFERS; k++) {
+    for (u32 n = 0; ((owed >> k) & 1) && n < times; n++) give_equipment(k);
+  }
+  owed = 0;
+}
+
 /* The completed quest's rewards are in the box: add the pact's. */
 static void rewards(u8 *arg) {
   (void)arg;
@@ -771,19 +793,49 @@ static void rewards(u8 *arg) {
         paid |= (u8)(1u << k);
         break;
       }
+    } else if (rf_emergency_holding && rf_emergency_holding()) {
+      owed |= (u8)(1u << k);
     } else {
-      const u32 s = free_slot();
-      if (s == NO_SLOT) continue;
-      u8 *box = save + SAVE_EQUIPMENT + s * EQUIPMENT_BYTES;
-      for (u32 b = 0; b < EQUIPMENT_BYTES; b++) box[b] = 0;
-      box[0] = 1;
-      box[1] = e->type;
-      box[2] = (u8)e->id;
-      box[3] = (u8)(e->id >> 8);
-      paid |= (u8)(1u << k);
+      give_equipment(k);
     }
   }
   paying = 0;
+}
+
+u32 rf_pact_time_share(void) {
+  for (u32 k = 0; state == SEALED && k < OFFERS; k++) {
+    if (!((sealed >> k) & 1)) continue;
+    if (offer[k].penalty == THIRD_TIME) return 3;
+    if (offer[k].penalty == FIFTH_TIME) return 5;
+  }
+  return 1;
+}
+
+/*
+ * An emergency's second hunt starts under the same pacts. What was about the
+ * first hunt's monster is over: Break's part is broken, and Capture or
+ * nothing lets go of one that can't be captured. The quest's zenny is put
+ * back, which is no faint, and its draws from the file, so the pact's go on
+ * again.
+ */
+void rf_pact_again(u8 *q, u32 em) {
+  if (state != SEALED) return;
+  breaking = whole_for = break_less = 0;
+  for (u32 k = 0; k < OFFERS && curse != NO_CURSE; k++) {
+    /* The first hunt's end took it out of the list. */
+    if (((sealed >> k) & 1) && (offer[k].penalty == CURSE || offer[k].penalty == CURSE2)) cursed = curses[curse].skill;
+  }
+  if (!capturable(em)) capture_only = 0;
+  seen_alive = 0;
+  reward_seen = *(s32 *)(q + HUD_QUEST + QUEST_REWARD);
+  thirst_clock = -1;
+  jackpot_timed = 0; /* its speed bonus is this hunt's, of the 20 minutes */
+  jackpot_time = *(s32 *)(q + HUD_QUEST + QUEST_TIME);
+  for (u32 k = 0; k < MANAGER_SLOTS; k++) apart[k] = 0, decided[k] = 0;
+  if (!draws_added || !rewards_main) return;
+  draws_before = rewards_main[REWARDS_DRAWS];
+  rewards_main[REWARDS_DRAWS] = (u8)(draws_before + draws_added);
+  if (rf_reward_pact_draws) rf_reward_pact_draws(((1u << draws_added) - 1) << draws_before);
 }
 
 /*

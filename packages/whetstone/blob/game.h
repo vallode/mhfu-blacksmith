@@ -41,17 +41,28 @@
 /* u8: how Quest Info lists the goals; bit 0: one number, of no goal's (a Paw Pass hunt's) */
 #define HUD_INFO_FLAGS 0x5e6
 #define INFO_ONE_NUMBER 1
+#define INFO_DRAGONS 2 /* the elder dragons' goals only */
+#define INFO_EACH 4    /* the quest's own monsters (track 0's) one by one */
+#define INFO_LAYOUT 0x584 /* the HUD's u8: how Quest Info lists the goals */
+#define LAYOUT_HUNT 0     /* "Monsters Hunted:" */
+#define LAYOUT_SLAY 1
+#define LAYOUT_DELIVERY 2
 #define HUD_COMRADE 0x1218      /* the reward screen's Comrade */
 #define HUD_QUEST 0x1220        /* the quest object, QUEST_* */
 
 /* The quest object, at HUD + HUD_QUEST (a hook's `q` is often the HUD: q + HUD_QUEST + QUEST_*). */
 /* u8: 0 under way, 1 over (completed or timed out: the banner and wait), 2 to the rewards */
 #define QUEST_STATE 0x0
+#define QUEST_OVER 1 /* its state from the hunt's end to the rewards */
 #define QUEST_STEP 0x1
+#define QUEST_WAIT 2 /* that state's step that waits for the rewards */
+#define QUEST_FAILED 0x6       /* u8: 0 under way, 3 cleared, 5 and 6 failed (6 by faints) */
 #define QUEST_TIME 0x10        /* s32: ticks left, counting down, 30 a second */
 /* s32: the zenny reward, and what's paid; a faint takes QUEST_PENALTY off it */
 #define QUEST_REWARD 0x14
+#define ZENNY_MAX 999999 /* the most a mod puts its reward up to: the screens' six digits */
 #define QUEST_PENALTY 0x18     /* s32 */
+#define QUEST_FLAGS 0x28       /* what kind of quest it is */
 #define QUEST_HEADER 0x4c      /* the quest file, loaded */
 #define QUEST_FILE 0x50        /* the quest file */
 /*
@@ -68,11 +79,31 @@
 #define QUEST_GOALS 0x728      /* four: left, then as set; {u32 flags, u16 id, s16 count} */
 #define QUEST_GOALS_SET 0x738  /* the two as set */
 #define QUEST_GOALS_NEEDED 0x67c /* u8: the file's QFILE_GOALS_NEEDED */
-#define QUEST_TRACK 0x768      /* track 0: its record pointers first */
+#define QUEST_TRACK 0x768      /* track 0: T_* */
+#define Q_WARNINGS 0x83 /* the time warnings left (at 10 and 5 minutes) */
+#define WARNING_TICKS 9000
+/* What the game has it at for a clock of `ticks`. */
+static inline u8 rf_warnings_left(s32 ticks) {
+  const s32 w = (ticks - 1) / WARNING_TICKS;
+  return (u8)(w > 2 ? 2 : w < 0 ? 0 : w);
+}
+#define Q_GIVEN 0x61c    /* break rewards given, per emID */
+/* u32: the hunters there by place, the first round in bits 0-3 and the second in 4-7 */
+#define Q_READY 0x110
+
+/* A track (44 bytes): record pointers, emIDs, quantities, count, current, ..., load requested. */
+#define T_RECORD 0x0
+#define T_EM 0x14
+#define T_QUANTITY 0x19
+#define T_COUNT 0x1e
+#define T_CURRENT 0x1f
+#define T_REQUESTED 0x25
+#define WAVES 5
 
 /* A reward table (QUEST_REWARDS): REWARDS_BYTES each. */
 #define REWARDS_BYTES 8
 #define REWARDS_MAIN 0x8000  /* the main table's kind */
+#define REWARDS_END 0xffff   /* the kind after the last */
 #define REWARDS_DRAWS 3      /* u8 */
 /*
  * u32: its items, an offset in the quest file: { u16 chance, u16 item, u16 amount } until a
@@ -85,7 +116,10 @@
 #define QFILE_TABLES 0x0c   /* the reward tables' offset: REWARDS_BYTES each, until a kind of 0xFFFF */
 #define QFILE_LARGE 0x14    /* the large monster tables */
 #define QFILE_SMALL 0x18    /* the small monsters' */
+#define QFILE_POINTS 0x3c   /* the points a clear earns */
 #define QFILE_RANK 0x44     /* u8: 2 High Rank, 5 G Rank, else Low */
+#define RANK_HIGH 2
+#define RANK_G 5
 #define QFILE_TYPE 0x4c     /* u32: 2 a delivery; QFILE_TYPE_STORY */
 #define QFILE_TYPE_STORY ((1u << 25) | (1u << 26))
 #define QFILE_FEE 0x50
@@ -96,9 +130,11 @@
 #define QFILE_STRINGS 0x60  /* LangPTRs: 7 offsets of StringPTRs blocks (src/game/quest-text.ts) */
 #define QFILE_ID 0x64       /* u16: the quest's ID */
 #define QFILE_STARS 0x66
+#define QFILE_MAP 0x68
 #define QFILE_GOAL 0x6c     /* two of, as the game reads them: {u32 flags, u16 id, s16 count} */
 #define GOALS 2             /* how many: the file's and the quest object's */
 #define GOAL_HUNT 1          /* a goal's flags: a monster's, by kill or capture */
+#define GOAL_SET 0x10        /* in the quest object's: the goal is there */
 #define GOAL_DELIVERY_FILE 2 /* the file's flags for a delivery */
 #define QFILE_GOALS_NEEDED 0x6a /* u8: 1 the first, 2 both; 3 either (src/patches/alternative-goals.ts) */
 #define QFILE_TARGET 0x70   /* the first goal's ID */
@@ -106,6 +142,9 @@
 #define QFILE_ARENA 0x7c
 #define SPAWN_LEFT 0x4    /* s8: how many of it are to come, the one out included: a kill or capture takes one */
 #define SPAWN_PLACE 0x1c  /* rotation, then x, y, z */
+#define SPAWN_LEVEL 0x5  /* u8 */
+#define SPAWN_STAGE 0x8  /* u16 */
+#define SPAWN_INDEX 0x2c /* u16: its number in the quest */
 #define SPAWN_STATE 0x2e  /* s16: 2 to come, 1 or 4 slain, SPAWN_CAPTURED */
 #define SPAWN_CAPTURED 8  /* set by a capture */
 #define SPAWN_HP 0x32
@@ -152,6 +191,9 @@
 #define UNIT_FACING 0x1f4        /* u32: 0x10000 a turn, 0 along +z, 0x4000 +x; its low half is the angle */
 #define HUNTER_HEADING 0x320     /* u16, a hunter's: the way the stick sends them, which UNIT_FACING turns to */
 #define UNIT_SLOT 0x1e4          /* u8: its slot */
+/* A unit's life: set to UNIT_GONE, as its own death does at its end, the game takes it away. */
+#define U_LIFE 0x1d4
+#define UNIT_GONE 3
 #define UNIT_TYPE 0x1e8          /* u8: a monster's emID, TYPE_COMRADE, or a hunter's weapon class */
 #define TYPE_COMRADE 12
 /* The weapon classes (WepTypeID). */
@@ -316,6 +358,7 @@ enum {
 #define AILMENT_OUT 5
 /* s16: frames in an area before it answers a call to move on (op 29) */
 #define MONSTER_CALL_WAIT 0x54e
+#define MONSTER_ROW 0x4bc           /* s8: its difficulty row */
 /* s16: frames it stays in this area while aware; at 0 it leaves */
 #define MONSTER_AREA_TIMER 0x550
 /* s32 by hunter: at 9000 it stays engaged */
@@ -464,7 +507,8 @@ enum {
  * PSP goes to sleep its power callback sets bit 0 of +0x2A (EU 0x088DE560), until it wakes.
  */
 #define SAVE_HUNTER 0x28
-/* the reward box; during a quest, the supply box's copy: 32 slots { u16 item, u16 amount } */
+/* the reward box; during a quest, the supply box's copy: BOX_SLOTS of { u16 item, u16 amount } */
+#define BOX_SLOTS 32
 #define SAVE_REWARDS 0x390
 /* where what a save file holds starts: the character (its sex, voice and face) */
 #define SAVE_FILE 0x4a0

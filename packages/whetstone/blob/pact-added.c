@@ -333,7 +333,7 @@ static int add_monster(u8 *header) {
   if ((id >= TRAINING_FIRST && id < TRAINING_END) || (id >= CHALLENGE_FIRST && id < CHALLENGE_END) || rank == 3 || rank == 4) return 0;
   /* Its goal goes in the second slot; not beside a Paw Pass's, which time over wins anyway. */
   if (*(u32 *)(header + QFILE_GOAL + 8) || pass_goal(header)) return 0;
-  const u32 map = header[H_MAP];
+  const u32 map = header[QFILE_MAP];
   if (map >= h->maps) return 0;
   const u32 band = rank_band(header);
   const u32 at = *(u32 *)(header + QFILE_LARGE);
@@ -527,6 +527,25 @@ static void added_spawn(u8 *quest) {
   if (!slots[0] && quest[T0_CURRENT] < quest[T0_COUNT] && ++added.waited < ADDED_WAIT) return;
   u8 *unit = ((u8 * (*)(u8 *, u8 *))rf_pact_spawn_fn[0])(manager, ADDED_RECORD);
   if (unit) added.spawn = 0; /* else no free slot: again next frame */
+}
+
+/* The Added monster's tables, for an emergency's second monster (emergency-kinds.c), which has to fit as well. */
+u32 rf_pact_room(const u8 *header, u32 slots) {
+  const struct added_head *h = added_data();
+  return h && header[QFILE_MAP] < h->maps ? tracks_room(h, header, header[QFILE_MAP], slots) : 0;
+}
+u32 rf_pact_size(u32 em, u32 sound) {
+  const struct added_head *h = added_data();
+  return h ? added_size(h, em, sound) : 0xffffffff;
+}
+u32 rf_pact_overlay(u32 em) {
+  const struct added_head *h = added_data();
+  return h ? added_overlay(h, em) : NO_OVERLAY;
+}
+const u8 *rf_pact_map_pool(u32 map, u32 *count) {
+  const struct added_head *h = added_data();
+  *count = h && map < h->maps ? added_dir(h, map)->count : 0;
+  return *count ? rf_pact_added + added_dir(h, map)->entries : 0;
 }
 
 /* The per-frame track call and the quest start's spawn (hook 8): held until the pact is sealed. */

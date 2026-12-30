@@ -759,6 +759,14 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "quests.emergency",
+    section: "Emergency quests",
+    label: "Emergency quests",
+    help: "A High or G Rank hunt may end with an offer of a second, for its rewards.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "quests.liverOfLegend",
     section: "Key quests",
     label: "Easier Liver of Legend!",

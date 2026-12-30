@@ -232,6 +232,9 @@ const QUEST: Row[] = [
   ["quest-end", "fight-carving", "start:1"],
   ["quest-end-ask", "quest-end", "cross:1"],
   ["quest-end-wishlist", "fight-carving", `${WISHES} start:1 right:0.7 down*3 cross:1.5`],
+  // An emergency quest: due at the tenth hunt without one (emergency_waits).
+  ["emergency-offer", "quest-end-ask", "save:3775=09 left cross:3"],
+  ["emergency-offer-rewards", "emergency-offer", "right*2 up:0.5"],
   ["results", "quest-end-ask", "left cross:20"],
   ["results-rewards", "results", "cross:1"],
   ["results-statistics", "results", "select:1.5"],

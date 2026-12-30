@@ -211,6 +211,10 @@ static void learn(struct roamer *r, u8 *m) {
   r->foreign = r->nrefs >= 2;
 }
 
+u32 rf_roam_foreign(u32 em, u32 map) {
+  return em < ROAM_SPECIES && map < ROAM_MAPS && !((rf_roam_native[em] >> map) & 1);
+}
+
 static struct roamer *roamer(u8 *m) {
   for (u32 i = 0; i < CACHE; i++) {
     struct roamer *r = &cache[i];

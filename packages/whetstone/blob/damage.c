@@ -438,7 +438,7 @@ static void frame(u8 *q) {
     return;
   }
   s32 time = *(s32 *)(q + HUD_QUEST + QUEST_TIME);
-  if (quest_over || hud != q || time > last_time) clear(); /* a new quest */
+  if (quest_over || hud != q || rf_clock_restarted(time, last_time)) clear(); /* a new quest */
   quest_over = 0;
   hud = q;
   ticked = 0;

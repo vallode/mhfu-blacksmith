@@ -120,7 +120,7 @@ static void monster_hud_loaded(u8 *arg) {
 static void monster_hud_frame(u8 *hud) {
   if (!hud) return;
   const s32 time = *(s32 *)(hud + HUD_QUEST + QUEST_TIME);
-  if (time > last_time) quest_frame = 0;
+  if (rf_clock_restarted(time, last_time)) quest_frame = 0;
   last_time = time;
   if (quest_frame < SIGHTING_FRAMES && rf_played(save) && !(rf_pact_open && rf_pact_open())) {
     quest_frame++;

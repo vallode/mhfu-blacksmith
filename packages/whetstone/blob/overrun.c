@@ -49,14 +49,12 @@ extern const u8 rf_overrun_test[];  /* 2: testing: first on the Village Chief's 
 /* A large monster record (60 bytes). */
 #define R_X 0x20
 #define R_Z 0x28
-#define R_INDEX 0x2c
 #define RECORD 60
 /* The pack's indexes, past any a quest file's records have. */
 #define FIRST_INDEX 0x40
 
 /* A unit: its difficulty row (attack, defense and health from the quest's
  * table), and its health and maximum, set once from that row. */
-#define U_ROW 0x4bc /* s8 */
 
 /* The tables (src/patches/overrun.ts). */
 struct data {
@@ -222,7 +220,7 @@ static void make_records(const u8 *first) {
   for (u32 k = 0; k < extras(); k++) {
     u8 *rec = records + k * RECORD;
     for (u32 b = 0; b < RECORD; b++) rec[b] = first[b];
-    put16(rec + R_INDEX, FIRST_INDEX + k);
+    put16(rec + SPAWN_INDEX, FIRST_INDEX + k);
     put16(rec + SPAWN_STATE, 2);
     put16(rec + SPAWN_HP, 0xffff);
     rec[SPAWN_SLOT] = 0xff;
@@ -263,7 +261,7 @@ static void keep_list(u8 *q) {
 static void match_first(u8 *extra, u8 *rec, const u8 *first) {
   const u8 *one = unit(first[SPAWN_SLOT]);
   if (!one) return;
-  extra[U_ROW] = one[U_ROW];
+  extra[MONSTER_ROW] = one[MONSTER_ROW];
   const u32 max = get16(one + UNIT_HP_MAX);
   put16(extra + UNIT_HP_MAX, max);
   put16(extra + UNIT_HP, max);

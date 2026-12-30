@@ -63,12 +63,10 @@ struct request {
 /* A large monster record (60 bytes). */
 #define R_X 0x20
 #define R_Z 0x28
-#define R_INDEX 0x2c
 #define RECORD 60
 /* The extras' indexes, past any a quest file's records have. */
 #define FIRST_INDEX 0x40
 
-#define U_ROW 0x4bc /* s8: the unit's difficulty row */
 
 /* The heap: its first free block at +0x10; a block's free size at +0x14, in 16 bytes, the next at +8. */
 #define HEAP_FREE 0x10
@@ -165,7 +163,7 @@ static void make_records(const u8 *first, const struct request *r) {
   for (u32 k = 0; k < run.extras; k++) {
     u8 *rec = records + k * RECORD;
     for (u32 b = 0; b < RECORD; b++) rec[b] = first[b];
-    put16(rec + R_INDEX, FIRST_INDEX + k);
+    put16(rec + SPAWN_INDEX, FIRST_INDEX + k);
     put16(rec + SPAWN_STATE, 2);
     put16(rec + SPAWN_HP, 0xffff);
     rec[SPAWN_SLOT] = 0xff;
@@ -196,7 +194,7 @@ static void keep_list(u8 *q) {
 static void match_first(u8 *extra, u8 *rec, const u8 *first) {
   const u8 *one = unit(first[SPAWN_SLOT]);
   if (!one) return;
-  extra[U_ROW] = one[U_ROW];
+  extra[MONSTER_ROW] = one[MONSTER_ROW];
   const u32 max = get16(one + UNIT_HP_MAX);
   put16(extra + UNIT_HP_MAX, max);
   put16(extra + UNIT_HP, max);
@@ -265,6 +263,11 @@ static void quest_frame(u8 *hud) {
   if (before > after) run.need = before - after;
   /* Anywhere else, the games would no longer agree which unit is which. */
   if (unit(slot) != extra) stop();
+}
+
+u32 rf_swarm_free(void) {
+  u32 total;
+  return heap_free(&total);
 }
 
 u32 rf_swarm_on(void) { return run.phase != OFF; }

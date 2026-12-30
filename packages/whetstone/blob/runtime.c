@@ -134,7 +134,12 @@ void rf_hook2(u8 *arg) {
   run(RF_HOOK_PAD, arg);
 }
 void rf_hook3(u8 *arg) { run(RF_HOOK_QUEST_LOAD, arg); }
-void rf_hook4(u8 *arg) { run(RF_HOOK_REWARDS, arg); }
+/* emergency.c's: the end of a quest whose clear the callbacks have had already. */
+__attribute__((weak)) u32 rf_emergency_rewards(u8 *q);
+void rf_hook4(u8 *arg) {
+  if (rf_emergency_rewards && rf_emergency_rewards(arg)) return;
+  run(RF_HOOK_REWARDS, arg);
+}
 void rf_hook6(u8 *arg) { run(RF_HOOK_QUEST_CARD, arg); }
 /*
  * A hit: the callbacks that add to it, then its readers, with all they added

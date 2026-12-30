@@ -216,6 +216,7 @@ function fortune({
   const main = () => [0, 1, 2].map((k) => cpu.u16(QUEST_FILE + 0x100 + k * 6));
   return {
     cpu,
+    g,
     own,
     carve,
     cap,
@@ -382,6 +383,21 @@ test("Fortune doubles the quest's rare rewards once its monster is hunted, then 
   assert.deepEqual(f.main(), [16, 4, 40], "the 2% reward doubled, once");
   f.rewards();
   assert.deepEqual(f.main(), [16, 2, 40], "put back after the rewards");
+});
+
+test("rf_perks_fortune_again puts the quest's chances back, then the next frame doubles them once", () => {
+  const f = fortune();
+  f.own("Rathalos Fortune");
+  f.cpu.setU16(QUEST + 0x29c + 11 * 2, 1); // Rathalos slain
+  f.frame();
+  assert.deepEqual(f.main(), [16, 4, 40], "doubled once");
+  f.cpu.call(f.g.symbol("rf_perks_fortune_again"), []);
+  assert.deepEqual(f.main(), [16, 2, 40], "put back as the rewards hook does");
+  assert.equal(f.cpu.u16(QUEST + 0x29c + 11 * 2), 1, "the monster is still counted as hunted");
+  f.frame();
+  assert.deepEqual(f.main(), [16, 4, 40], "doubled again, twice the original");
+  f.frame();
+  assert.deepEqual(f.main(), [16, 4, 40], "not four times");
 });
 
 test("Fortune's quest rewards: another monster, unowned, and a list read again", () => {
