@@ -93,6 +93,8 @@ interface Client {
   delays: number[];
   ctl: net.Socket;
   po: net.Socket;
+  /** A socket of its closed before the run ended: the server dropped it, or went. */
+  lost: boolean;
 }
 
 function mac(n: number): Buffer {
@@ -124,7 +126,13 @@ async function start(n: number): Promise<Client> {
     delays: [],
     ctl,
     po,
+    lost: false,
   };
+  const lose = () => {
+    c.lost = true;
+  };
+  ctl.once("close", lose);
+  po.once("close", lose);
   // The control stream: CONNECT adds a peer, DISCONNECT drops one by IP.
   const ips = new Map<number, string>();
   let cbuf = Buffer.alloc(0);
@@ -142,7 +150,10 @@ async function start(n: number): Promise<Client> {
       if (op === undefined) break;
       const size = CTL_S2C_SIZE[op];
       if (size === undefined) {
-        dropped(new Error(`client ${n} got unknown opcode ${op}`));
+        const err = new Error(`client ${n} got unknown opcode ${op}`);
+        dropped(err); // says nothing once it has joined
+        console.error(err.message);
+        ctl.destroy(); // the stream can't be read past it
         break;
       }
       if (cbuf.length < size) break;
@@ -293,8 +304,10 @@ async function main() {
           rssMB: after.rss / 2 ** 20,
         }
       : "no answer: overloaded";
+  const lost = clients.filter((c) => c.lost).length;
   const report = {
     clients: N,
+    lost,
     moving: movers,
     peersEach: clients[0]?.peers.size,
     perClient: {
@@ -307,7 +320,7 @@ async function main() {
     delayMs: { p50: pct(delays, 50), p99: pct(delays, 99), max: pct(delays, 100) },
   };
   console.log(values.json ? JSON.stringify(report) : report);
-  process.exit(0);
+  process.exit(lost ? 1 : 0);
 }
 
 main().catch((e) => {
