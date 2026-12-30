@@ -643,7 +643,28 @@ pnpm --filter adhoc-server load --clients 64 --seconds 20
 runs synthetic ghost clients sending as a stock PPSSPP does, a copy per peer
 (`--groups 5` spreads them over five groups, `--moving 0.5` keeps half
 standing), and prints what they sent and got, the delay, and the server's
-counters and CPU.
+counters and CPU. `lost` counts the clients dropped before the end, and any
+fails the run.
+
+The clients log in as the EU disc (`ULES01213`). `--game WHST00001` makes them
+Whetstone's players, whom the server welcomes in chat and lets hear the beacon.
+Current discs log in as `WHST00002`, which plays with it, but in `POKKE` those
+are told of nobody and send to the hub, which the script doesn't do: it refuses
+that in one `POKKE` group, so give them another `--group`.
+
+To load linked servers, start one run for each at once, with the same `--group`
+and `--game` and its own `--first`, as a client's MAC comes from its number and
+a second login on a MAC takes the first one's place:
+
+```bash
+pnpm --filter adhoc-server load --clients 8 --group MHP2Q00 &
+pnpm --filter adhoc-server load --clients 8 --group MHP2Q00 --first 9 \
+  --ctl-port 37312 --po-port 37313 --stats-port 38888
+```
+
+Each run reports its own clients and its own server. From one address the runs
+share the 16 a group takes (`MAX_GROUP_PER_ADDRESS`), and the delay is only
+right between runs on one machine's clock.
 
 ## Deploy
 

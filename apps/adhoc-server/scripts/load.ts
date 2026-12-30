@@ -8,6 +8,8 @@
  *   pnpm --filter adhoc-server load --clients 64 --seconds 20
  *   ... --moving 0.5    the share of clients that move (default 1)
  *   ... --groups 5      spread the clients over POKKE0..POKKE4
+ *   ... --first 1001    number the clients from 1001: a client's MAC comes from its number,
+ *                       so runs at once (as on linked servers) need their own
  *   ... --host 127.0.0.1 --stats-port 8888
  *   ... --stats-host 127.0.0.1 --stats-port 18888   the stats through an SSH tunnel
  *   ... --game WHST00001   the product; not WHST00002, which POKKE doesn't tell of
@@ -24,7 +26,13 @@ import { parseArgs } from "node:util";
 import { ghostPacket } from "../src/ghost.js";
 import { readsRoster } from "../src/hall.js";
 import { MAX_GROUP_PER_ADDRESS } from "../src/hub.js";
-import { HUB_GROUP } from "../src/protocol.js";
+import {
+  CTL_S2C_SIZE,
+  HUB_GROUP,
+  OPCODE_CONNECT,
+  OPCODE_CONNECT_BSSID,
+  OPCODE_DISCONNECT,
+} from "../src/protocol.js";
 
 const { values } = parseArgs({
   options: {
@@ -35,6 +43,7 @@ const { values } = parseArgs({
     "stats-host": { type: "string" },
     batched: { type: "boolean", default: false },
     clients: { type: "string", default: "16" },
+    first: { type: "string", default: "1" },
     seconds: { type: "string", default: "15" },
     warmup: { type: "string", default: "3" },
     moving: { type: "string", default: "1" },
@@ -46,6 +55,11 @@ const { values } = parseArgs({
 });
 
 const N = Number(values.clients);
+const FIRST = Number(values.first);
+if (!Number.isInteger(FIRST) || FIRST < 1 || FIRST + N - 1 > 0xffff) {
+  console.error("--first: clients are numbered from 1 to 65535");
+  process.exit(1);
+}
 const GROUPS =
   values.groups !== undefined
     ? Number(values.groups)
@@ -79,10 +93,13 @@ interface Client {
   delays: number[];
   ctl: net.Socket;
   po: net.Socket;
+  /** A socket of its closed before the run ended: the server dropped it, or went. */
+  lost: boolean;
 }
 
 function mac(n: number): Buffer {
-  return Buffer.of(0x02, 0x57, 0x48, 0x53, n >> 8, n & 0xff);
+  // Not the hub's prefix (HUB_MAC), which a large number would run into.
+  return Buffer.of(0x02, 0x57, 0x48, 0x4c, n >> 8, n & 0xff);
 }
 
 function connect(port: number): Promise<net.Socket> {
@@ -109,8 +126,14 @@ async function start(n: number): Promise<Client> {
     delays: [],
     ctl,
     po,
+    lost: false,
   };
-  // The control stream: CONNECT (139 bytes) adds a peer, DISCONNECT (5) drops one by IP.
+  const lose = () => {
+    c.lost = true;
+  };
+  ctl.once("close", lose);
+  po.once("close", lose);
+  // The control stream: CONNECT adds a peer, DISCONNECT drops one by IP.
   const ips = new Map<number, string>();
   let cbuf = Buffer.alloc(0);
   let joined!: () => void;
@@ -124,16 +147,24 @@ async function start(n: number): Promise<Client> {
     cbuf = Buffer.concat([cbuf, chunk]);
     for (;;) {
       const op = cbuf[0];
-      const size = op === 2 ? 139 : op === 3 ? 5 : op === 6 ? 7 : op === 4 ? 15 : op === 5 ? 1 : 0;
-      if (!size || cbuf.length < size) break;
-      if (op === 2) {
+      if (op === undefined) break;
+      const size = CTL_S2C_SIZE[op];
+      if (size === undefined) {
+        const err = new Error(`client ${n} got unknown opcode ${op}`);
+        dropped(err); // says nothing once it has joined
+        console.error(err.message);
+        ctl.destroy(); // the stream can't be read past it
+        break;
+      }
+      if (cbuf.length < size) break;
+      if (op === OPCODE_CONNECT) {
         const m = Buffer.from(cbuf.subarray(129, 135));
         ips.set(cbuf.readUInt32BE(135), m.toString("hex"));
         c.peers.set(m.toString("hex"), m);
-      } else if (op === 3) {
+      } else if (op === OPCODE_DISCONNECT) {
         const key = ips.get(cbuf.readUInt32BE(1));
         if (key) c.peers.delete(key);
-      } else if (op === 6) {
+      } else if (op === OPCODE_CONNECT_BSSID) {
         joined(); // the group's BSSID: the player is in
       }
       cbuf = cbuf.subarray(size);
@@ -232,7 +263,7 @@ function pct(xs: number[], p: number): number {
 
 async function main() {
   const clients: Client[] = [];
-  for (let n = 1; n <= N; n++) clients.push(await start(n));
+  for (let n = FIRST; n < FIRST + N; n++) clients.push(await start(n));
   const movers = Math.round(N * Number(values.moving));
   const timers = clients.map((c, k) => {
     const moving = k < movers;
@@ -273,8 +304,10 @@ async function main() {
           rssMB: after.rss / 2 ** 20,
         }
       : "no answer: overloaded";
+  const lost = clients.filter((c) => c.lost).length;
   const report = {
     clients: N,
+    lost,
     moving: movers,
     peersEach: clients[0]?.peers.size,
     perClient: {
@@ -287,7 +320,7 @@ async function main() {
     delayMs: { p50: pct(delays, 50), p99: pct(delays, 99), max: pct(delays, 100) },
   };
   console.log(values.json ? JSON.stringify(report) : report);
-  process.exit(0);
+  process.exit(lost ? 1 : 0);
 }
 
 main().catch((e) => {
