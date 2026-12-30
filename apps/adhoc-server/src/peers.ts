@@ -19,7 +19,7 @@ import { encodeFigures, PeerSession, type SessionState, type Transport } from ".
 
 /** The home server's number. */
 export const HOME = 0;
-/** The highest a server's number can be: it's part of the addresses it makes up (hub.ts, login). */
+/** The highest a server's number can be: it's part of the addresses it makes up (hub/sessions.ts, hostPart). */
 export const SERVER_MAX = 126;
 export const DEFAULT_PEER_PORT = 27315;
 

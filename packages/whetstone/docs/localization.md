@@ -98,9 +98,9 @@ language 1, Japanese, on every disc (EU `0x08892E7C`, JP `0x0889293C`): that's
 
 - `apps/whetstone/build.mjs` merges `packages/whetstone/locales/<lang>/*.json`
   into one compact `dist/locales/<lang>.json` per non-English locale.
-- `apps/whetstone/worker.ts` lazily fetches `locales/<lang>.json` only when a
+- `apps/whetstone/worker-run.ts` lazily fetches `locales/<lang>.json` only when a
   non-English language is selected, so adding community languages adds zero
-  bytes to `app.js` or `worker.js`.
+  bytes to `app.js`, `worker.js` or `worker-run.js`.
 
 ## Tooling, Crowdin & CI checks
 

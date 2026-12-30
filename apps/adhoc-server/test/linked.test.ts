@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ghostPacket, identityPacket, statePacket } from "../src/ghost.js";
-import { type HubOptions, MEASURE_MS, PLACE_PORT, PLACE_SIZE } from "../src/hub.js";
+import { type Hub, type HubOptions, MEASURE_MS, PLACE_PORT, PLACE_SIZE } from "../src/hub.js";
 import { LINK_MAGIC, type Linker } from "../src/link.js";
 import { Names } from "../src/names.js";
 import { PACT, PACT_SIZE, PACT_VERSION, Pacts } from "../src/pacts.js";
@@ -14,6 +14,7 @@ import { BEACON_BSSID, HUB_MAC, macKey } from "../src/protocol.js";
 import { PING, PING_SIZE } from "../src/signal.js";
 import { SOUL, SOUL_SIZE, SOUL_VERSION, Souls } from "../src/souls.js";
 import { Clock, type Sink, World } from "./linked.js";
+import { coreOf } from "./core-of.js";
 
 /** mulberry32: a failing run replays from its seed. */
 function rng(seed: number) {
@@ -411,7 +412,7 @@ test("players spread over three linked servers are sent what they would be on on
 });
 
 /** What a server believes of everyone, by what its players would notice. */
-function belief(hub: unknown): unknown {
+function belief(hub: Hub): unknown {
   interface C {
     server?: number;
     id: number;
@@ -421,21 +422,14 @@ function belief(hub: unknown): unknown {
     version?: number;
     identity?: Uint8Array;
   }
-  const inside = hub as {
-    options: { peers: { self: number } };
-    users: Map<string, C>;
-    groups: Map<string, { members: Set<C> }>;
-    pdps: Map<number, Map<number, C>>;
-    offsets: Map<number, number>;
-    listeners: Map<string, C>;
-  };
-  const who = (c: C) => `${c.server ?? inside.options.peers.self}#${c.id}`;
+  const { options, sessions, groups, seats, offsets } = coreOf(hub);
+  const who = (c: C) => `${c.server ?? options.peers!.self}#${c.id}`;
   const sorted = <T>(items: Iterable<T>) => [...items].map((x) => JSON.stringify(x)).sort();
   return {
-    users: sorted([...inside.users].map(([m, c]) => [m, who(c), c.group?.text, c.hunter])),
-    groups: sorted([...inside.groups].map(([k, g]) => [k, [...g.members].map(who).sort()])),
+    users: sorted([...sessions.users].map(([m, c]) => [m, who(c), c.group?.text, c.hunter])),
+    groups: sorted([...groups.groups].map(([k, g]) => [k, [...g.members].map(who).sort()])),
     pdps: sorted(
-      [...inside.pdps].flatMap(([m, ports]) =>
+      [...seats.pdps].flatMap(([m, ports]) =>
         [...ports].map(([port, c]) => [
           ...[m, port, who(c), c.version],
           c.identity && Buffer.from(c.identity).toString("hex"),
@@ -443,8 +437,8 @@ function belief(hub: unknown): unknown {
       ),
     ),
     // Which offset two PPSSPPs that share a MAC have is anyone's guess, but not whether there's one.
-    offsets: sorted(inside.offsets.keys()),
-    listeners: sorted([...inside.listeners].map(([k, c]) => [k, who(c)])),
+    offsets: sorted(offsets.offsets.keys()),
+    listeners: sorted([...seats.listeners].map(([k, c]) => [k, who(c)])),
   };
 }
 
@@ -550,15 +544,9 @@ test("what a login did in its hall stays its own as a newer one takes its MAC el
   enter(1);
   world.held = false;
   world.settle();
-  interface C {
-    kind: string;
-    id: number;
-    server?: number;
-    hallState: number;
-  }
   const states = () =>
     world.hubs.map((hub, self) => {
-      const { conns, mirrors } = hub as unknown as { conns: Map<unknown, C>; mirrors: Set<C> };
+      const { conns, mirrors } = coreOf(hub).registry;
       return [...conns.values(), ...mirrors]
         .filter((c) => c.kind === "ctl")
         .map((c) => `${c.server ?? self}#${c.id}: ${c.hallState}`)
@@ -599,11 +587,8 @@ test("an unlinked hunter is nobody on every server, unlinked while they'd lost e
     };
     const mayUse = () =>
       world.hubs.map((hub) => {
-        const inside = hub as unknown as {
-          users: Map<string, unknown>;
-          mayUse(conn: unknown, name: string): boolean;
-        };
-        return inside.mayUse(inside.users.get(macKey(mac(1))), "Vallode");
+        const { identities, sessions } = coreOf(hub);
+        return identities.mayUse(sessions.users.get(macKey(mac(1)))!, "Vallode");
       });
     assert.match(line(), /\[Vallode\] hi/);
     assert.deepEqual(mayUse(), [true, true, true]);
@@ -739,16 +724,26 @@ function soulAsk(r: ReturnType<typeof rng>): Uint8Array {
 }
 
 /** That a hub knows of nobody, here or elsewhere. */
-function assertEmpty(hub: unknown, why: string) {
-  const inside = hub as Record<string, { size: number }>;
-  for (const name of [
-    ...["conns", "mirrors", "users", "groups", "pdps", "offsets", "listeners", "connects"],
-    ...["pending", "waiting", "held", "perIp", "perMac", "heldPerIp"],
-  ])
-    assert.equal(inside[name]!.size, 0, `${why}: ${name}`);
-  for (const peer of (
-    hub as { peers: Map<number, { conns: Map<number, unknown>; streams: Map<string, unknown> }> }
-  ).peers.values())
+function assertEmpty(hub: Hub, why: string) {
+  const core = coreOf(hub);
+  const kept = {
+    conns: core.registry.conns,
+    mirrors: core.registry.mirrors,
+    users: core.sessions.users,
+    groups: core.groups.groups,
+    pdps: core.seats.pdps,
+    offsets: core.offsets.offsets,
+    listeners: core.seats.listeners,
+    connects: core.ptp.connects,
+    pending: core.outbox.pending,
+    waiting: core.relay.waiting,
+    held: core.relay.held,
+    perIp: core.registry.perIp,
+    perMac: core.registry.perMac,
+    heldPerIp: core.relay.heldPerIp,
+  };
+  for (const [name, { size }] of Object.entries(kept)) assert.equal(size, 0, `${why}: ${name}`);
+  for (const peer of core.federation.peers.values())
     assert.deepEqual([peer.conns.size, peer.streams.size], [0, 0], why);
 }
 

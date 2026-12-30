@@ -1,0 +1,9 @@
+{
+  // The dashboard's page runs in a browser: the server's settings, with the DOM.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"]
+  },
+  "include": ["**/*.ts"],
+  "exclude": []
+}
