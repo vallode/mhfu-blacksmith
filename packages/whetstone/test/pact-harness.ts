@@ -66,6 +66,13 @@ export const REFILL_RETURNS = [0x09a69ad4, 0x09a69aec] as const;
 /** The health drain (heat, poison, lava; EU, game_task), and where its call of add_health returns to. */
 export const DRAIN = 0x09a6dd70;
 export const DRAIN_RETURN = 0x09a6ddc4;
+/** Where the drain's four calls return to (EU). */
+export const DRAIN_FROM = {
+  poison: 0x09a6d584,
+  carried: 0x09a6d7a0,
+  heat: 0x09a6d9cc,
+  lava: 0x09a6dd50,
+} as const;
 export const EXTERNS = {
   rf_game_task: 0x09a5f200,
   rf_monsters: 0x09c121b0,
@@ -88,6 +95,10 @@ export const EXTERNS = {
   rf_pact_refill: REFILL_RETURNS[0],
   rf_pact_refill_more: REFILL_RETURNS[1],
   rf_pact_drain: DRAIN,
+  rf_pact_poison: DRAIN_FROM.poison,
+  rf_pact_carried: DRAIN_FROM.carried,
+  rf_pact_heat: DRAIN_FROM.heat,
+  rf_pact_lava: DRAIN_FROM.lava,
   rf_pact_rest: 0x09a6a1d0, // stamina_add (EU): Winded and Exhausted
   rf_pact_village_roll: 0x08855428, // roll(save) (EU): the village's roll after a quest, the round's turn
   rf_pact_perks: 0x08a70000,
@@ -755,14 +766,18 @@ export function quest(
     /**
      * The hunter's health change (hook 13) of `delta` on `hunter` (the quest's own by default),
      * called from `ra` (some other code than the red bar's refill by default): the change the
-     * game goes on with.
+     * game goes on with. `caller` is where the drain's own caller's $ra is, on the drain's frame
+     * past the registers.
      */
-    healHook: (delta: number, hunter = HUNTER, ra = 0x09a70000) => {
+    healHook: (delta: number, hunter = HUNTER, ra = 0x09a70000, caller = 0) => {
       const regs = 0x09b22000;
       cpu.load(regs, [hunter, delta >>> 0, 0, 0, 0, ra, 0, 0, 0, 0]);
+      cpu.setU32(regs + 15 * 4, caller);
       cpu.call(blob.symbols.get("rf_hook13")!, [regs]);
       return (cpu.u32(regs + 4) << 16) >> 16;
     },
+    /** What the blob says took the hunter's health last (rf_faint_cause, rf.h). */
+    faintCause: () => cpu.call(blob.symbols.get("rf_faint_cause")!, []) >>> 0,
     /** Marks the game as online (1) or offline (0) for the next quest. */
     setOnline: (on: boolean) => cpu.setU32(0x09100100, on ? 1 : 0),
     /** The quest is completed: the game rolls its rewards. */

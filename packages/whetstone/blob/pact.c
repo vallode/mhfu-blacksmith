@@ -43,6 +43,11 @@ extern const u8 rf_pact_refill_more[];
 /* Glass (src/patches/pact.ts, findDrain): the health drain (heat, poison, lava), or 0 where it isn't found */
 __attribute__((weak)) extern const u8 rf_pact_drain[]; /* weak, so a 0 reads as none */
 #define DRAIN_RETURN 0x54 /* where its call of add_health returns to, from its start */
+/* Where the drain's four calls return to, 0 where one isn't told apart: what a faint was (rf_hook13) */
+__attribute__((weak)) extern const u8 rf_pact_poison[];
+__attribute__((weak)) extern const u8 rf_pact_carried[];
+__attribute__((weak)) extern const u8 rf_pact_heat[];
+__attribute__((weak)) extern const u8 rf_pact_lava[];
 /* Winded and Exhausted (src/patches/pact-rest.ts): stamina_add, the hunter's stamina recovery's target, or 0 where it isn't found */
 __attribute__((weak)) extern const u8 rf_pact_rest[]; /* weak, so a 0 reads as none */
 /*
@@ -1207,6 +1212,7 @@ static void quest_frame(u8 *q) {
    */
   if (state == IDLE || rf_clock_restarted(t, time_seen)) {
     forget();
+    faint_cause = 0; /* never an old quest's for a new faint */
     state = SETTLING;
     settle = 0;
   }
