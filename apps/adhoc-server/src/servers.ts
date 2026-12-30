@@ -16,8 +16,8 @@ import type { ClientStats } from "./hub.js";
 import { type Sample, Samples, type SamplesState } from "./monitor.js";
 import type { PeerStats } from "./peers.js";
 import type { AveragePing } from "./ping.js";
-import { KEEP_DAYS, lastDays } from "./records.js";
-import type { PlayersOf } from "./unique.js";
+import { dayOf, KEEP_DAYS, lastDays } from "./records.js";
+import type { DayOf, DayOn, PlayersOf } from "./unique.js";
 
 /** How often a server's figures have its players in them too. */
 export const PLAYERS_EVERY_MS = 5000;
@@ -59,6 +59,8 @@ export interface Figures {
 export interface SeenDay {
   day: string;
   macs: readonly string[] | null;
+  /** As DayOn's; not from a release before it. */
+  stayed?: readonly string[];
 }
 
 export interface ServerName {
@@ -140,7 +142,7 @@ interface Other {
   seen?: SeenDays;
 }
 
-type SeenDays = Map<string, { at: number; macs: readonly string[] }>;
+type SeenDays = Map<string, DayOn & { at: number }>;
 
 export type ServersState = [
   id: number,
@@ -192,10 +194,14 @@ export class Servers {
 
   /** The servers heard from lately, on this server's word alone: it may have just started. */
   known(): number[] {
-    return [...this.others].flatMap(([id, { samples, at }]) => {
-      const last = Math.max(at, samples.minutes.list().at(-1)?.at ?? 0);
-      return this.now() - last < KNOWN_MS ? [id] : [];
-    });
+    return [...this.others].flatMap(([id, other]) =>
+      this.now() - this.lastOf(other) < KNOWN_MS ? [id] : [],
+    );
+  }
+
+  /** When a server was last heard from. */
+  private lastOf({ samples, at }: Other): number {
+    return Math.max(at, samples.minutes.list().at(-1)?.at ?? 0);
   }
 
   private other(id: number, resume = false): Other {
@@ -272,10 +278,13 @@ export class Servers {
     if (typeof players === "object" && players !== null)
       other.players = { at: other.at, all: players };
     if (typeof given.seen?.day === "string") {
-      const { day, macs } = given.seen;
+      const { day, macs, stayed } = given.seen;
       const seen = (other.seen ??= new Map());
-      for (const [old, { at }] of seen) if (other.at - at >= DAY_OLD_MS) seen.delete(old);
-      if (Array.isArray(macs)) seen.set(day, { at: other.at, macs });
+      // One said too long ago isn't used (said), but stands for a server that goes for good (daysOf).
+      const [oldest] = lastDays(KEEP_DAYS, other.at);
+      for (const old of seen.keys()) if (old < oldest!) seen.delete(old);
+      if (Array.isArray(macs))
+        seen.set(day, { at: other.at, macs, stayed: Array.isArray(stayed) ? stayed : undefined });
       else seen.delete(day);
     }
     if (!other.samples.add(sample)) return;
@@ -356,11 +365,36 @@ export class Servers {
    */
   playersOf(peers: PeerStats[], own: PlayersOf): Map<number, PlayersOf> {
     const all = new Map([[this.options.self, own]]);
-    for (const { id } of this.current(peers))
-      all.set(id, (day) => {
-        const known = this.others.get(id)?.seen?.get(day);
-        return known && this.now() - known.at < DAY_OLD_MS ? known.macs : undefined;
-      });
+    for (const { id } of this.current(peers)) all.set(id, (day) => this.said(id, day)?.macs);
+    return all;
+  }
+
+  private said(id: number, day: string): DayOn | undefined {
+    const known = this.others.get(id)?.seen?.get(day);
+    return known && this.now() - known.at < DAY_OLD_MS ? known : undefined;
+  }
+
+  /**
+   * The same for who is new (returningPlayers), with the servers gone for good while a day they were
+   * there is kept: their players go on on the others, and aren't new there. What such a one said
+   * last stands, and nobody was on it since; after a cold start here it can't be said.
+   */
+  daysOf(peers: PeerStats[], own: DayOf): DayOf[] {
+    const current = new Set(this.current(peers).map((p) => p.id));
+    const all = [
+      own,
+      ...[...current].map(
+        (id): DayOf =>
+          (day) =>
+            this.said(id, day),
+      ),
+    ];
+    const [oldest] = lastDays(KEEP_DAYS, this.now());
+    for (const [id, other] of this.others) {
+      const last = dayOf(this.lastOf(other));
+      if (current.has(id) || last < oldest!) continue;
+      all.push((day) => (day > last ? { macs: [] } : other.seen?.get(day)));
+    }
     return all;
   }
 
@@ -439,13 +473,13 @@ export class Servers {
 export class SeenReport {
   private turn = 0;
 
-  constructor(private readonly playersOf: PlayersOf) {}
+  constructor(private readonly dayOn: DayOf) {}
 
   take(now: number): SeenDay {
     const turn = this.turn++;
     const back = turn % 2 ? 1 + (((turn - 1) / 2) % (KEEP_DAYS - 1)) : 0;
     const day = lastDays(KEEP_DAYS, now).at(-1 - back)!;
-    return { day, macs: this.playersOf(day) ?? null };
+    return { day, macs: null, ...this.dayOn(day) };
   }
 }
 

@@ -522,6 +522,9 @@ test("linked servers count a player of both, or of several days, once", async (t
     return dir;
   };
   saved("home", 3, "aa", "bb");
+  saved("home", 10, "bb");
+  saved("home", 22);
+  saved("edge", 22);
   const home = await recorded(saved("home", 20, "aa", "cc"), {
     ...{ sampleMs: 20, linked: { self: 0, secret: "s", below: [], port: 0 } },
   });
@@ -543,7 +546,11 @@ test("linked servers count a player of both, or of several days, once", async (t
       return JSON.parse(hello[1]!).live.unique;
     }
   };
-  const counted = { all: [0, 3, 4], servers: { 0: [0, 2, 3], 1: [0, 2, 2] } };
+  const counted = {
+    all: [0, 3, 4],
+    servers: { 0: [0, 2, 3], 1: [0, 2, 2] },
+    returning: { came: 1, back: 1 },
+  };
   for (const server of [home, edge]) {
     let last: unknown;
     const deadline = Date.now() + 15_000;

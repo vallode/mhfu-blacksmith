@@ -318,7 +318,12 @@ can stand in for them. On top:
   kernel measures it, the lowest of the last few minutes (`ss`, as for `/ping`; Linux only), read once a
   minute, dashboard open or not, as starting `ss` holds the server up for some 4 ms. There too is how many different
   players there were today, in 7 days and in 30 (`src/unique.ts`): by MAC, over whole UTC days, from [the records](#the-records), so
-  dashes without them. The hunter's name is read from the game's hall packets
+  dashes without them. **Returning players** is how many of the players who first
+  joined 8 to 14 days ago played again in the last 7 days, on any server and in any game, not counting today (UTC). New is not on
+  earlier in the 30 days kept, by MAC, so someone back from a few weeks away counts as new. It shows a dash until every server
+  has 3 weeks of records, as everyone looks new when they begin (so again after one is added, or loses its records), after a
+  restart if one was taken away within the 30 days, and
+  whenever the unique players would. The hunter's name is read from the game's hall packets
   and Whetstone's village ones, so it shows once one has come. A chart groups its samples to suit
   its width (30 days always go by the viewer's local day), and logins, logouts and errors are bars of each group's total. It warns when groups hold more
   places than there are players, the mark of two PPSSPPs sharing a MAC, and
@@ -509,7 +514,7 @@ Players use `adhoc.vallode.com`, which the DNS answers with the closest that's u
   hunter's server, and graphs of all or of one. In the column for all, counts, traffic and memory are added up,
   the CPU and the worst and 99% delays are the highest server's, and the ping is weighted by players.
   The unique players of several servers can't be added up, as some play on more than one, so each server also sends who was on
-  each of its last 30 days, a day a second (today every other time), and those are put together; a time has a dash, for all too, until every server has said each
+  each of its last 30 days (and who of them was only still on from the day before, for the returning players), a day a second (today every other time), and those are put together; a time has a dash, for all too, until every server has said each
   of its days (a minute after one starts anew, and seconds after midnight UTC), once its link has been down for 4 minutes, or while one of them had over 1,000 players, which are made-up MACs, or can't be read.
   A server whose link is down, or whose release doesn't send figures yet, says so and
   has no figures, rather than zeros. Its minutes are kept beside this server's, in `history-<id>.jsonl`; one not heard of
