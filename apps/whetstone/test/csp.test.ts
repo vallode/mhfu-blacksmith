@@ -2,24 +2,31 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
-import { before, test } from "node:test";
+import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { patchNotesHtml } from "../patch-notes.js";
 import { pactsHtml } from "../pacts.js";
 import { perksHtml } from "../perks.js";
 import { roadmapHtml } from "../roadmap.js";
+import { sprite } from "../html.js";
+import { FEATURES } from "../social-card-features.js";
 import { RELEASES } from "whetstone/src/releases.js";
 
 const web = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const dist = path.join(web, "dist");
+const dist = mkdtempSync(path.join(tmpdir(), "whetstone-web-"));
+after(() => rmSync(dist, { recursive: true, force: true }));
 const read = (file: string) => readFileSync(path.join(dist, file), "utf8");
 
 let pages: string[];
 let stylesheets: string[];
 before(() => {
-  execFileSync(process.execPath, ["--import", "tsx", path.join(web, "build.mjs")], { cwd: web });
+  execFileSync(process.execPath, ["--import", "tsx", path.join(web, "build.mjs")], {
+    cwd: web,
+    env: { ...process.env, DIST_DIR: dist },
+  });
   const files = readdirSync(dist);
   pages = files.filter((file) => file.endsWith(".html"));
   stylesheets = files.filter((file) => file.endsWith(".css"));
@@ -44,7 +51,7 @@ test("every page links the stylesheet, under a policy that allows no inline styl
   }
 });
 
-test("every icon written into a page has a rule for its sprite and its tint", () => {
+test("every icon written into a page or the social card has a rule for its sprite and its tint", () => {
   const css = read(stylesheets[0]!);
   const html = [
     ...pages.map(read),
@@ -52,6 +59,7 @@ test("every icon written into a page has a rule for its sprite and its tint", ()
     perksHtml(),
     roadmapHtml(),
     patchNotesHtml(RELEASES),
+    ...FEATURES.map(({ icon, tint }) => sprite(icon, tint)),
   ].join("\n");
   const classes = new Set(html.match(/(?<=[ "])(?:sprite|tint)-[\w-]+(?=[ "])/g));
   assert.ok(classes.size > 0);

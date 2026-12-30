@@ -21,20 +21,15 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { sprite } from "./html.js";
+import { FEATURES } from "./social-card-features.js";
 
 const web = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.join(web, "dist");
 execFileSync(process.execPath, ["--import", "tsx", path.join(web, "build.mjs")], {
   stdio: "inherit",
+  // The pages are served from dist below, whatever DIST_DIR says.
+  env: { ...process.env, DIST_DIR: dist },
 });
-
-/** What the card lists along its foot, each with its sprite. */
-const FEATURES: { icon: string; tint?: string; name: string }[] = [
-  { icon: "coin", tint: "gem-yellow", name: "Perks" },
-  { icon: "crown-gold", name: "Challenges" },
-  { icon: "helmet", tint: "gem-cyan", name: "Expanded Online" },
-  { icon: "sac", tint: "gem-orange", name: "QoL" },
-];
 
 const CARDS: Record<string, string> = {
   "social-card.png": `

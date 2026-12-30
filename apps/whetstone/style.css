@@ -555,7 +555,9 @@ code {
 }
 
 /* The sprites and tints of the icons written into the pages (html.ts), as classes: their
-   Content-Security-Policy allows no style attributes. app.ts sets --icon and --tint itself. */
+   Content-Security-Policy allows no style attributes. app.ts sets --icon and --tint itself.
+   A context rule that sets --tint (.roadmap-column-title .icon) beats a tint class, so the
+   icons it covers are written without one. */
 .sprite-binoculars {
   --icon: url("images/binoculars.png");
 }

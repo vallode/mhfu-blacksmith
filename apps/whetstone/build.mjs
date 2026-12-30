@@ -46,7 +46,8 @@ import { roadmapHtml, roadmapUpdatedHtml } from "./roadmap.ts";
 
 const web = path.dirname(fileURLToPath(import.meta.url));
 const site = path.resolve(web, "..", "blacksmith");
-const dist = path.join(web, "dist");
+// DIST_DIR builds elsewhere, so the tests leave dist/ alone.
+const dist = process.env.DIST_DIR || path.join(web, "dist");
 
 /** The commit the build is made from, which every analytics event carries. */
 function buildId() {
