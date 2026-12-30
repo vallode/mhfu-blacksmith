@@ -45,16 +45,19 @@ save's first cook-off has a short tip (`cook_off_tip` in the save data).
 - Your chef earns experience, 50 for a win and 20 for a loss (a meal gives
   each chef who cooked it 10), with the kitchen's own XP routine, so level-ups
   count as they do after a meal.
-- One win in four, the winning chef finds something in its dish ("WHAT'S
+- One win in eight, the winning chef looks for something in its dish ("WHAT'S
   THIS?"): a monster's part, sent to the Item Box. The monster is a large one
   from one of your last five hunts (those Hunt Statistics keeps, cleared or
-  not), at that quest's rank; the part is one of its rarest, the one your box
-  holds fewest of. It fills in rather than farms: a part is found only while
-  the box holds fewer than 2 of it, so a monster whose parts are all at 2 gives
-  way to another recent hunt's, and with none left the win finds nothing. A
-  loss finds nothing, nor does a win with no such hunt (no hunts kept, only
-  quests that lend their gear, as the Arena's and the Training School's) or no
-  room in the box.
+  not), at that quest's rank; the part is one of its four rarest, each as
+  likely. It fills in rather than farms: a part the box already holds 2 of
+  isn't found, though another recent hunt's may be in its place, so fewer wins
+  than one in eight find one as the box fills. A win uses up the hunts so far,
+  whether it finds a part or not (`cook_off_hunt` in the save data, void if
+  the hunts' numbers have started again below it), so sleeping for another
+  cook-off, or loading a save made since, earns experience but no part until
+  the next hunt. A loss finds nothing and uses up no hunts, nor does a win
+  find any with no such hunt (no hunts kept, only quests that lend their gear,
+  as the Arena's and the Training School's) or no room in the box.
 
 ### What's this?
 
@@ -78,7 +81,7 @@ Statistics (`quests.huntStats`) no part is found. The box calls are Send All's
 (`can_store`, `add_to_box`, `item_seen`), with Combine's count (`count`,
 which the 2-of-a-part limit needs) and the item names' text group; a disc where
 any can't be found (all are found or none) has the cook-off without parts. The
-duel test (`duelTest`) finds a part on every win.
+duel test (`duelTest`) looks for a part on every win, in used hunts too.
 
 ## The stage
 
