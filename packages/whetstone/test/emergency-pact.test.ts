@@ -211,13 +211,18 @@ test("rf_pact_again counts no faint for the zenny the second hunt is put back to
   take(e.q, BLEEDING);
   const sealed = e.q.cpu.u32(QUEST + 0x14); // 900z and the pact's 5500z
   assert.ok(sealed > 900);
+  e.q.frame();
+  // A bonus as the first hunt ends, then reopen(): the quest's zenny back as it was last under way.
+  e.q.cpu.setU8(QUEST, 1);
+  e.q.cpu.setU32(QUEST + 0x14, sealed + 500);
+  e.q.frame();
   e.set(true);
-  // reopen(): the quest's zenny back as the first hunt began with it.
-  e.q.cpu.setU32(QUEST + 0x14, 900);
+  e.q.cpu.setU8(QUEST, 0);
+  e.q.cpu.setU32(QUEST + 0x14, sealed);
   again(e.q, LARGE);
   e.q.frame();
   // A faint in the second hunt: the game cuts one penalty off the zenny.
-  e.q.cpu.setU32(QUEST + 0x14, 600);
+  e.q.cpu.setU32(QUEST + 0x14, sealed - e.q.cpu.u32(QUEST + 0x18));
   e.q.cpu.setU16(HP, 0);
   e.q.frame();
   assert.equal(e.q.cpu.u32(QUEST + 0x14), 600, "the faint alone costs the jackpot its share");

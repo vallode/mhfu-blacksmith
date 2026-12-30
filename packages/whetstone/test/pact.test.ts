@@ -979,10 +979,11 @@ test("Second Wind: the cart that keeps the jackpot is refunded the jackpot's sha
   assert.equal(q.cpu.u32(QUEST + 0x18), third);
 });
 
-test("a jackpot lost tells Guild Insurance what it took back, which isn't a faint", () => {
+test("a jackpot lost tells Guild Insurance and the elites what it took back, which isn't a faint", () => {
   const exhausted = penalty(/^Exhausted: seen, -80% stamina regen$/);
   const CUT = 0x08b0ee00;
-  const externs = { ...EXTERNS, rf_perks_zenny_cut: CUT };
+  const MOVED = 0x08b0ee80;
+  const externs = { ...EXTERNS, rf_perks_zenny_cut: CUT, rf_elite_zenny_moved: MOVED };
   const { q } = questOffering(
     exhausted,
     1,
@@ -991,6 +992,8 @@ test("a jackpot lost tells Guild Insurance what it took back, which isn't a fain
   );
   const told: number[][] = [];
   q.cpu.native.set(CUT, () => (told.push([q.cpu.reg[4]! | 0, q.cpu.reg[5]! | 0]), 0));
+  const was: number[] = [];
+  q.cpu.native.set(MOVED, () => (was.push(q.cpu.reg[4]! | 0), 0));
   const zenny = () => [q.cpu.u32(QUEST + 0x14), q.cpu.u32(QUEST + 0x18)] as const;
   const plain = zenny();
   take(q, exhausted);
@@ -1001,6 +1004,90 @@ test("a jackpot lost tells Guild Insurance what it took back, which isn't a fain
   q.frame();
   assert.deepEqual(zenny(), [plain[0] - plain[1], plain[1]]);
   assert.deepEqual(told, [[carted[0] - zenny()[0], carted[1] - zenny()[1]]]);
+  assert.deepEqual(was, [carted[0]], "and the elites, what was there before");
+});
+
+test("an elite that comes after the seal keeps its zenny when the jackpot is lost", () => {
+  const exhausted = penalty(/^Exhausted: seen, -80% stamina regen$/);
+  // With Second Wind, which keeps the jackpot past a first faint; `before` is how many the quest had when it came.
+  for (const before of [0, 1]) {
+    for (const sameFrame of before ? [false, true] : [false]) {
+      const { q } = questOffering(exhausted, 1, "hunt", perked(PERK.wind | PERK.fate));
+      const plain = q.cpu.u32(QUEST + 0x14);
+      const third = q.cpu.u32(QUEST + 0x18);
+      take(q, exhausted);
+      const cart = () =>
+        q.cpu.setU32(QUEST + 0x14, q.cpu.u32(QUEST + 0x14) - q.cpu.u32(QUEST + 0x18));
+      q.frame();
+      const faint = (seen = true) => {
+        cart();
+        q.cpu.setU16(HUNTER + 0x2e4, 0);
+        if (seen) q.frame();
+      };
+      if (before) faint(!sameFrame);
+      // As elite.c's move_zenny() does.
+      const elite = plain / 2;
+      const was = q.cpu.u32(QUEST + 0x14);
+      const cut = q.cpu.u32(QUEST + 0x18);
+      q.cpu.setU32(QUEST + 0x14, was + elite);
+      q.cpu.setU32(QUEST + 0x18, Math.ceil((cut * (was + elite)) / was));
+      q.cpu.call(q.symbol("rf_pact_reward_moved"), [was, was + elite]);
+      q.frame();
+      q.cpu.setU16(HUNTER + 0x2e4, 1); // up again
+      q.frame();
+      if (!before) {
+        faint();
+        q.cpu.setU16(HUNTER + 0x2e4, 1);
+        q.frame();
+      }
+      faint(); // the jackpot is lost
+      const left = plain - before * third + elite;
+      const cost = Math.ceil((third * left) / (plain - before * third));
+      const which = `${before} faints before${sameFrame ? ", that frame" : ""}`;
+      assert.equal(q.cpu.u32(QUEST + 0x14), left - (2 - before) * cost, which);
+      assert.equal(q.cpu.u32(QUEST + 0x18), cost, which);
+    }
+  }
+});
+
+test("Connections' tenth, after the seal, stays on the quest's zenny when the jackpot is lost", () => {
+  const exhausted = penalty(/^Exhausted: seen, -80% stamina regen$/);
+  const { q } = questOffering(exhausted);
+  const zenny = () => [q.cpu.u32(QUEST + 0x14), q.cpu.u32(QUEST + 0x18)] as const;
+  const [plain, third] = zenny();
+  take(q, exhausted);
+  q.frame();
+  // As perks-starter.c's st_start() does.
+  const [was, cut] = zenny();
+  q.cpu.setU32(QUEST + 0x14, was + was / 10);
+  q.cpu.setU32(QUEST + 0x18, cut + cut / 10);
+  q.cpu.call(q.symbol("rf_pact_reward_raised"), [was, was + was / 10]);
+  q.frame();
+  q.cpu.setU32(QUEST + 0x14, zenny()[0] - zenny()[1]);
+  q.cpu.setU16(HUNTER + 0x2e4, 0);
+  q.frame();
+  assert.deepEqual(zenny(), [plain + plain / 10 - third - third / 10, third + third / 10]);
+});
+
+test("a faint in the first hunt's last frame is in what a jackpot lost in an emergency's second leaves", () => {
+  const exhausted = penalty(/^Exhausted: seen, -80% stamina regen$/);
+  const { q } = questOffering(exhausted);
+  const plain = q.cpu.u32(QUEST + 0x14);
+  const third = q.cpu.u32(QUEST + 0x18);
+  take(q, exhausted);
+  q.frame();
+  const cut = () => q.cpu.setU32(QUEST + 0x14, q.cpu.u32(QUEST + 0x14) - q.cpu.u32(QUEST + 0x18));
+  cut();
+  const bare = q.cpu.u32(QUEST + 0x14);
+  q.cpu.setU8(QUEST, 1);
+  q.frame();
+  q.cpu.setU8(QUEST, 0);
+  q.cpu.setU32(QUEST + 0x14, bare); // emergency.c puts it back
+  q.cpu.call(q.symbol("rf_pact_again"), [HUD, LARGE]);
+  q.frame();
+  q.cpu.setU16(HUNTER + 0x2e4, 0); // the jackpot goes, this faint's own cut still to come
+  q.frame();
+  assert.equal(q.cpu.u32(QUEST + 0x14), plain - third);
 });
 
 test("the speed bonus: the jackpot's zenny again, times the share of the time left", () => {

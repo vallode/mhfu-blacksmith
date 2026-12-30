@@ -91,6 +91,15 @@ test("clean cuts pays as Bleeding does, and a bounce on a large monster loses it
   );
 });
 
+test("a bounce in the frame of a faint takes the jackpot alone, not the faint back", () => {
+  const { q, m } = clean();
+  q.frame();
+  q.cpu.setU32(REWARD, q.cpu.u32(REWARD) - q.cpu.u32(QUEST + 0x18));
+  hit(q, m, 1);
+  q.frame();
+  assert.equal(q.cpu.u32(REWARD), 600);
+});
+
 test("the server's log doesn't hear of Second Wind once a bounce has lost the jackpot", () => {
   const { q, m } = clean(PERK.wind);
   hit(q, m, 1);
