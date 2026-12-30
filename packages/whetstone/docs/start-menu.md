@@ -93,7 +93,8 @@ but Save game in a quest (Photo mode starts [photo mode](camera.md) without the
 L+R+START chord, once the menu has closed). Past the first page's room, they go
 under the second's. Choosing one closes the menu and runs it. Left and right
 turn the two pages, and up and down go round a page's rows. The game's entries
-keep their pages and rows, so the windows it opens beside a row (Reference's)
+keep their pages and rows, so the windows it opens beside a row (Reference's,
+and in the village Player Info's, Guild Card's, Give Comrade's and Receive's)
 still meet it. The quest's hint ("□ Map Zoom In") is under the longer list.
 
 What it found (`src/patches/menu-pages.ts`, EU addresses, the same code on
@@ -119,12 +120,21 @@ every disc):
 - The help bar shows the message at the HUD's `+0x5FC`, which the cursor's
   move sets to the cursor: on an added entry the blob sets it to the
   placeholder's, which is empty, and prints the entry's own help in the bar.
+- The village's 12 rows from the game's 40 down would end 8 above the screen's
+  bottom, where a phone's navigation bar covers about 11. So the menu is a row
+  (16) higher than the game's, with 24 free above and below: the loader changes
+  the lists' templates (EU 0x0893AF8C, 0x0893AFA0) and Reference's (EU
+  0x0893AFB4), Guild Card's and Give Comrade's (EU 0x0893B340, 0x0893B354),
+  and the `li $a2, 40` of Player Info's and Receive's windows (EU 0x08839FA4,
+  0x0883AB70). Whetstone's settings window goes up as much, and HUD width's
+  keeps as much below it. The full screens the entries open, which don't show
+  the list, stay where the game has them.
 - The bar's window is a rect in the EBOOT (EU 0x0893B16C: 216, 200, 256 by
-  64). The blob moves it left as the list is drawn and back after the menu's
+  64). The blob moves it left and a row up as the list is drawn and back after the menu's
   draw, so the screens that show the bar without the list (Gestures) have it
   where the game does.
 - The hint under the quest's list is a function of its own (EU 0x08818F74),
-  whose three `li $a2, y` the loader moves down 64.
+  whose three `li $a2, y` the loader moves down 48.
 - Choosing an entry (`select` 0) and running it (`run` returns 8 to close the
   menu) never reach the game's jump tables, which stop at 12 and 13 entries;
   the layer draws' tables are bounded too.

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { HOOK, MENU, MENU_ENTRIES, type MenuSites } from "../src/patches/game-hooks.js";
 import { menuObjects, menuVersion } from "../src/patches/menu.js";
-import { ROWS as LOADER_ROWS } from "../src/patches/menu-pages.js";
+import { ROWS as LOADER_ROWS, UP } from "../src/patches/menu-pages.js";
 import { photoObjects, TOWN_SKIPPED } from "../src/patches/photo.js";
 import { saveAnywhereObjects } from "../src/patches/save-anywhere.js";
 import { BUTTON, GAME_TASK, HUD, bootBlob } from "./game.js";
@@ -143,20 +143,22 @@ function game({ town = false } = {}) {
   const navs: number[][] = [];
   /** What a menu's own draw does, while `rows` has it draw its list. */
   const drawing: ((() => void) | undefined)[] = [];
-  /** What the last list's box() got: its rows, height and cursor's row, and the help bar's x then. */
-  let box = { rows: 0, h: 0, row: -1, helpX: 0 };
+  /** What the last list's box() got: its rows, height and cursor's row, and the help bar's place then. */
+  let box = { rows: 0, h: 0, row: -1, help: [0, 0] };
   cpu.native.set(BOX, () => {
     box = {
       rows: cpu.u16(arg(1) + 0x12),
       h: cpu.u16(arg(1) + 6),
       row: arg(3),
-      helpX: cpu.u16(HELP_RECT),
+      help: [cpu.u16(HELP_RECT), cpu.u16(HELP_RECT + 2)],
     };
     return 0;
   });
   cpu.native.set(all.rf_print, () => 0);
   cpu.setU16(HELP_RECT, 216);
+  cpu.setU16(HELP_RECT + 2, 200);
   cpu.setU16(HELP_RECT + 12, 224);
+  cpu.setU16(HELP_RECT + 14, 209);
   cpu.native.set(PAD_READ, () => 1);
   cpu.native.set(SOUND, () => {
     sounds.push(arg(2));
@@ -229,8 +231,8 @@ function game({ town = false } = {}) {
     drawing[menu] = undefined;
     assert.equal(cursor(menu), before, "the cursor is put back");
     assert.deepEqual(
-      [cpu.u16(HELP_RECT), cpu.u16(HELP_RECT + 12)],
-      [216, 224],
+      [0, 2, 12, 14].map((at) => cpu.u16(HELP_RECT + at)),
+      [216, 200, 224, 209],
       "and the help bar, for the screens without the list",
     );
     return { labels: out, box };
@@ -305,16 +307,16 @@ test("the village's list: 12 rows tall, the added entries named and the rest bla
   g.cursor(village, 2);
   const first = g.rows(village);
   assert.deepEqual(first.labels, [...gameRows(0, 7), "Save game", ...blank]);
-  assert.deepEqual(first.box, { rows: 8, h: 224, row: 2, helpX: 8 });
+  assert.deepEqual(first.box, { rows: 8, h: 224, row: 2, help: [8, 184] });
   g.cursor(village, 14);
   const on = g.rows(village);
   assert.deepEqual(on.labels, first.labels, "the same page with the cursor on Save game");
-  assert.deepEqual(on.box, { rows: 8, h: 224, row: 7, helpX: 8 });
+  assert.deepEqual(on.box, { rows: 8, h: 224, row: 7, help: [8, 184] });
   assert.equal(g.cpu.u16(HUD + 0x5fc), 13, "the game's help is the placeholder's, which is empty");
   g.cursor(village, 7);
   const second = g.rows(village);
   assert.deepEqual(second.labels, [...gameRows(7, 6), "Whetstone", "", ...blank]);
-  assert.deepEqual(second.box, { rows: 7, h: 224, row: 0, helpX: 8 });
+  assert.deepEqual(second.box, { rows: 7, h: 224, row: 0, help: [8, 184] });
 });
 
 for (const [name, menu, entry] of [
@@ -411,13 +413,14 @@ test("the quest's list: 10 rows, Photo mode under the first page's", () => {
   assert.equal(g.cursor(quest), 12, "Photo mode");
   const { labels, box } = g.rows(quest);
   assert.deepEqual(labels, [...gameRows(0, 6), "Photo mode", "", "", ""]);
-  assert.deepEqual(box, { rows: 7, h: 192, row: 6, helpX: 8 });
+  assert.deepEqual(box, { rows: 7, h: 192, row: 6, help: [8, 184] });
   assert.equal(g.cpu.call(g.stubs(quest).select, [HUD, 12]) | 0, 0);
 });
 
-test("menu.c's rows are the loader's", () => {
+test("menu.c's rows and its row up are the loader's", () => {
   const c = readFileSync(new URL("../blob/menu.c", import.meta.url), "utf8");
   assert.match(c, new RegExp(`11, 6, ${LOADER_ROWS[MENU.quest]}\\}`));
   assert.match(c, new RegExp(`13, 7, ${LOADER_ROWS[MENU.village]}\\}`));
   assert.deepEqual([...LOADER_ROWS], ROWS);
+  assert.match(c, new RegExp(`#define MENU_UP ${UP}\\n`));
 });
