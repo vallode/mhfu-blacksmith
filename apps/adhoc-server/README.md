@@ -644,7 +644,8 @@ is a Hetzner CPX02 of its own, and Miami a Vultr `vc2-1c-1gb` ([Linked servers](
 `deploy/` (the machines get that from `setup.sh`) or the testing scripts
 (`scripts/differential.ts`, `load.ts`, `soak.ts`)
 (`.github/workflows/deploy.yml`; Actions › Deploy › Run workflow with
-`adhoc-server` does it on demand). The job tests the server, bundles it
+`adhoc-server` does it on demand, as after a failed deploy whose fix is only in
+those files). The job tests the server, bundles it
 into one file (`pnpm --filter adhoc-server build`: `dist/server.mjs`, which
 needs only Node 26) and sends it over SSH to all, a job each: one that fails leaves the others' alone. There
 `deploy/receive.sh` puts it in `/opt/adhoc-server/releases/<commit>`, points

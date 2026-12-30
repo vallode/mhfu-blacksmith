@@ -75,7 +75,10 @@ on:
     # server is left out: docs, tests, the scripts only testing runs, and
     # deploy/, which reaches a machine through setup.sh, not a release. The
     # last pattern to match a file wins, so the exclusions stay below the
-    # folder; a push with any file left in deploys.
+    # folder; a push with any file left in deploys. So after a failed deploy,
+    # a fix to only those files needs Run workflow. Nor does a change to what
+    # the build reads from outside the folder (data/, the sites' look, pact.c)
+    # deploy: it ships with the next one.
     paths:
       - apps/adhoc-server/**
       - "!apps/adhoc-server/**/*.md"
