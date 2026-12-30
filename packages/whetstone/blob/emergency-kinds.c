@@ -42,8 +42,8 @@ enum { NO_KIND, MATE, INTRUDER, ELITE, PACK, ELDER, KINDS };
 /* How often each comes, of 100, where the map has room for it; the others' share goes to the rest. */
 static const u8 weights[KINDS] = {0, 35, 20, 25, 17, 3};
 
-/* Rathian and Rathalos, Pink and Azure, Gold and Silver; Black Diablos and Diablos; Lunastra and Teostra. */
-static const u8 mates[][2] = {{1, 11}, {37, 49}, {42, 41}, {43, 14}, {64, 65}};
+/* Rathian and Rathalos, Pink and Azure, Gold and Silver; Black Diablos and Diablos. An elder's own hunt has no offer (its goal isn't GOAL_HUNT), so no Teostra's Lunastra. */
+static const u8 mates[][2] = {{1, 11}, {37, 49}, {42, 41}, {43, 14}};
 static const u8 intruders[] = {75, 81, 14}; /* Tigrex, Nargacuga, Diablos */
 /* The game's own list, and the order of its table in the save. */
 static const u8 elders[ELDERS] = {54, 60, 64, 65, 59};

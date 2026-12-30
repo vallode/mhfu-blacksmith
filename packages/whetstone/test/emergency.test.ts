@@ -924,6 +924,14 @@ test("a hunt whose quest byte isn't cleared is refused an offer", () => {
   assertRefused(h);
 });
 
+test("a hunt over as its hunter faints is refused an offer: the faint would be the second hunt's", () => {
+  const h = makeHarness();
+  h.startHunt({ waits: 3, hunterHp: 0 });
+  h.finish();
+  h.frame();
+  assertRefused(h);
+});
+
 test("an online hunt is refused an offer", () => {
   const h = makeHarness();
   h.startHunt({ waits: 3 });

@@ -567,7 +567,6 @@ test("mates: each pair is chosen both ways", () => {
     [37, 49],
     [42, 41],
     [43, 14],
-    [64, 65],
   ] as const;
   for (const [a, b] of pairs) {
     for (const [own, mate] of [

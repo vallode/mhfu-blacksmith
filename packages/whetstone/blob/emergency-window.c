@@ -3,7 +3,7 @@
  * window over the quest's card, and the first hunt's rewards beside them as
  * the reward screen lays them out, most of them a "?". The game is stopped
  * under it by its own pause, which hides the HUD. Up and down choose,
- * left and right go along the rewards. "Go home" is where the cursor starts,
+ * left and right go along the rewards. "End Quest" is where the cursor starts,
  * and confirm waits CONFIRM_AFTER frames, so a press meant for the hunt
  * decides nothing.
  */
@@ -204,7 +204,7 @@ static void motifs(s32 y) {
 }
 
 static void draw_menu(void) {
-  static const char *const names[] = {"Stay and hunt", "Go home"};
+  static const char *const names[] = {"Accept", "End Quest"};
   window(LEFT, MENU_Y, LEFT_W, MENU_H);
   fill(LEFT + 5, MENU_Y + 6 + row * MENU_ROW, LEFT_W - 12, 16, 0x6e6e6e, 0xc0);
   for (s32 k = 0; k < 2; k++) say(LEFT + 8, MENU_Y + 7 + k * MENU_ROW, INK_WHITE, names[k]);
@@ -269,7 +269,6 @@ static void draw_rewards(void) {
   window(RIGHT, 6, 138, 24);
   window(RIGHT + 146, 6, 88, 24);
   window(RIGHT, 32, RIGHT_W, ROWS * STEP_Y + 50);
-  window(RIGHT, 182, RIGHT_W, 84);
   if (rf_reward_rgb && rf_reward_label) {
     const u8 *rgb = rf_reward_rgb(c);
     fill(RIGHT + 7, 14, 8, 8, (u32)rgb[0] << 16 | (u32)rgb[1] << 8 | rgb[2], 0xff);
@@ -308,12 +307,9 @@ static void draw_rewards(void) {
       say_right(y + 17, INK_YELLOW, text);
     } else {
       say_right(y + 1, INK_WHITE, "???");
-      if (is_rare(r->item)) say_right(y + 17, INK_GOLD, "Something rare");
+      if (is_rare(r->item)) say_right(y + 17, INK_GOLD, "Rare");
     }
   }
-  static const char *const help[] = {"Go home to see and keep all of", "your rewards.",
-                                     "Stay and lose, and they are", "all gone."};
-  for (s32 k = 0; k < 4; k++) say(RIGHT + 9, 191 + k * 16, INK_WHITE, help[k]);
 }
 
 /* The HUD's hook: it isn't called while an area loads. */

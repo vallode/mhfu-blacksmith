@@ -62,7 +62,7 @@ last monster's.
 
 - **The mate** is the last monster's partner, for those that have one:
   Rathian and Rathalos, Pink Rathian and Azure Rathalos, Gold Rathian and
-  Silver Rathalos, Diablos and Black Diablos, Lunastra and Teostra. A mate
+  Silver Rathalos, Diablos and Black Diablos. A mate
   no quest on the map has comes by a record from any map, walked to this
   one as [Monsters roam any map](monsters.md#monsters-roam-any-map) walks
   a monster.
@@ -163,8 +163,8 @@ them out, each tinted by [where it came
 from](quests.md#reward-screen-categories), with the zenny the first hunt
 pays. About two in seven are revealed, one at least; the rest are "?", a
 gold "?" one of the first monster's two rarest parts at that rank. Left
-and right go along the rewards, up and down choose between Stay and hunt
-and Go home. The menu starts on Go home, the rewards on the first rare
+and right go along the rewards, up and down choose between Accept
+and End Quest. The menu starts on End Quest, the rewards on the first rare
 one, and confirm waits 20 frames, so a press meant for the hunt decides
 nothing.
 

@@ -1876,8 +1876,8 @@
         "Base HP "
       ],
       "emergency.o": [
-        "Stay and hunt",
-        "Go home",
+        "Accept",
+        "End Quest",
         "Emergency Quest",
         "Location:",
         "mins",
@@ -1923,11 +1923,7 @@
         "Great Forest",
         "Quest Reward",
         "Sale Price: ",
-        "Something rare",
-        "Go home to see and keep all of",
-        "your rewards.",
-        "Stay and lose, and they are",
-        "all gone."
+        "Rare"
       ],
       "endless.o": [
         "End Quest",

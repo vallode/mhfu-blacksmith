@@ -40,8 +40,8 @@
       "Base HP ": "Base HP "
     },
     "emergency.o": {
-      "Stay and hunt": "Stay and hunt",
-      "Go home": "Go home",
+      "Accept": "Accept",
+      "End Quest": "End Quest",
       "Emergency Quest": "Emergency Quest",
       "Location:": "Location:",
       "mins": "mins",
@@ -87,11 +87,7 @@
       "Great Forest": "Great Forest",
       "Quest Reward": "Quest Reward",
       "Sale Price: ": "Sale Price: ",
-      "Something rare": "Something rare",
-      "Go home to see and keep all of": "Go home to see and keep all of",
-      "your rewards.": "your rewards.",
-      "Stay and lose, and they are": "Stay and lose, and they are",
-      "all gone.": "all gone."
+      "Rare": "Rare"
     },
     "endless.o": {
       "End Quest": "End Quest",

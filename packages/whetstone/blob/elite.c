@@ -102,8 +102,6 @@ extern const u8 rf_elite_card[];
 static const u8 COLOURS[6] = {0, 1, 2, 4, 5, 6};
 
 /* The quest state: time left, the quest file in memory and its reward tables. */
-/* The quest file's header. */
-/* The arena sets (the School's own gear): nonzero where the roll draws a fixed number, whatever the byte says. */
 /* The board record's copy of the quest file's ID (file 0x64, from 0x4c). */
 #define RECORD_QUEST_ID 0x18
 /* The band: the reward screen's purple, faint, over the card's title row. */

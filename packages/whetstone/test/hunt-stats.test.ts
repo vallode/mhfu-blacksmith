@@ -772,3 +772,19 @@ test("a cleared quest kept while the second hunt is unpaid has no zenny; otherwi
   assert.equal(keptZenny(withUnpaid(() => false)), 1500, "paid: the quest's zenny");
   assert.equal(keptZenny(hunt()), 1500, "unlinked: the quest's zenny");
 });
+
+test("a second hunt left before its end is an abandoned quest, though the first was cleared", () => {
+  for (const [unpaid, faints, result] of [
+    [true, false, 3], // abandoned
+    [true, true, 1], // lost: the first hunt's clear stands
+    [false, false, 1],
+  ] as const) {
+    const t = hunt({ emergency: { on: () => false, aside: () => 0, unpaid: () => unpaid } });
+    t.frames();
+    if (faints) t.cpu.setU8(QUEST + 6, 6); // the third faint
+    t.frames();
+    t.home();
+    const r = t.cpu.call(t.symbol("rf_hunts_recent"), [0]) >>> 0;
+    assert.equal(t.cpu.u8(r + 17), result);
+  }
+});

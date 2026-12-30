@@ -53,9 +53,6 @@ extern const u8 rf_overrun_test[];  /* 2: testing: first on the Village Chief's 
 /* The pack's indexes, past any a quest file's records have. */
 #define FIRST_INDEX 0x40
 
-/* A unit: its difficulty row (attack, defense and health from the quest's
- * table), and its health and maximum, set once from that row. */
-
 /* The tables (src/patches/overrun.ts). */
 struct data {
   u32 magic;

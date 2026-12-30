@@ -93,6 +93,9 @@ static struct {
   u8 *rec;
   s32 due; /* the quest clock it comes out at (it counts down) */
 } infest_due[INFEST_DUE];
+static void infest_undue(void) {
+  for (u32 k = 0; k < INFEST_DUE; k++) infest_due[k].rec = 0;
+}
 static u8 infesting;
 static u16 infest_stage; /* the area the due list is for */
 
@@ -340,7 +343,7 @@ static void infest_seal(u8 *q) {
   for (u32 s = 0; s <= INFEST_SETS; s++) infest_sets[s] = 0;
   infesting = 1;
   infest_stage = 0;
-  for (u32 k = 0; k < INFEST_DUE; k++) infest_due[k].rec = 0;
+  infest_undue();
   const u32 stage = *(u16 *)(save + SAVE_STAGE), map = header[QFILE_MAP], camp = infest_camp(map);
   /* No swap where a goal is a delivery: what's asked for may be the herbivores'. */
   infest_to = (u16)infest_hunter(map);
@@ -446,7 +449,7 @@ static void infest_frame(u8 *q) {
   const u32 stage = *(u16 *)(save + SAVE_STAGE);
   if (stage != infest_stage) {
     /* A new area: the last one's kills are back when the hunter is. */
-    for (u32 k = 0; k < INFEST_DUE; k++) infest_due[k].rec = 0;
+    infest_undue();
     infest_stage = (u16)stage;
   }
   if (infest_later && stage != infest_later) {

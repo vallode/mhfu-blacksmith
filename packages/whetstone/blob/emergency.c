@@ -210,6 +210,9 @@ static int eligible(const u8 *q) {
   if (!header || !cleared(q) || is_online() || (rf_endless_on && rf_endless_on())) return 0;
   /* What comes was settled as it was departed on, and its wave put by where it needs one. */
   if (!next.kind || next.in_file != next.by || !could_offer(header)) return 0;
+  /* A faint still going on would be the second hunt's. */
+  const u8 *hunter = *(u8 *const *)(q - HUD_QUEST + HUD_HUNTER);
+  if (rf_in_ram_words(hunter) && *(const s16 *)(hunter + UNIT_HP) <= 0) return 0;
   /* The next faint would end a quest with no zenny left. */
   if (*(const s32 *)(q + QUEST_REWARD) <= 0 || em.bare <= 0 || em.penalty <= 0) return 0;
   const u32 goal = *(const u32 *)(q + QUEST_GOALS_SET);

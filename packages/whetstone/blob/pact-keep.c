@@ -830,6 +830,7 @@ void rf_pact_again(u8 *q, u32 em) {
   seen_alive = 0;
   reward_seen = *(s32 *)(q + HUD_QUEST + QUEST_REWARD);
   thirst_clock = -1;
+  infest_undue(); /* due by the first hunt's clock */
   jackpot_timed = 0; /* its speed bonus is this hunt's, of the 20 minutes */
   jackpot_time = *(s32 *)(q + HUD_QUEST + QUEST_TIME);
   for (u32 k = 0; k < MANAGER_SLOTS; k++) apart[k] = 0, decided[k] = 0;
