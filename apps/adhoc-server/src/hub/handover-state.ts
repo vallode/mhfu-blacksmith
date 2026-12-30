@@ -1,4 +1,3 @@
-import { addressKey } from "../link.js";
 import type { PeerHunter } from "../peer-wire.js";
 import { Conn, type Group, macKeyAt } from "./conn.js";
 import { INIT_LIMIT_MS, PTP_CONNECT_LIMIT_MS } from "./constants.js";
@@ -144,11 +143,7 @@ export class Handover {
     const conns = states.map(({ peer: _peer, pactSocket: _pactSocket, ...plain }, k) =>
       Object.assign(new Conn(plain.kind, links[k] ?? this.hub.federation.farLink(plain)), plain),
     );
-    for (const conn of conns) {
-      conn.cameFrom(conn.addr);
-      // An older release's are the addresses themselves.
-      if (conn.strangers) conn.strangers = new Set([...conn.strangers].map(addressKey));
-    }
+    for (const conn of conns) conn.cameFrom(conn.addr);
     this.hub.registry.nextId = state.nextId ?? 1;
     this.hub.ptp.nextStream = state.nextStream ?? 1;
     for (const [id, hunter] of state.hunters ?? []) this.hub.identities.hunters.set(id, hunter);
@@ -227,15 +222,6 @@ export class Handover {
           this.hub.ptp.awaitAccept(conn, conn.connectAt! + PTP_CONNECT_LIMIT_MS - now);
         else this.hub.ptp.awaitListener(conn);
       }
-    }
-    // A release before handBack forgot a player whose MAC another had shared: logged in again
-    // here, and the relay sockets that waited let in. Last, as those start timers of their own.
-    for (const { kind, mac } of conns) {
-      if (kind !== "ctl" || !mac || this.hub.sessions.users.has(mac)) continue;
-      const login = this.hub.sessions.newestLogin(mac);
-      if (!login) continue;
-      this.hub.sessions.users.set(mac, login);
-      this.hub.relay.letIn(mac);
     }
   }
 }
