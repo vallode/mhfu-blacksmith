@@ -36,10 +36,7 @@ extern const u8 rf_has_skill[] __attribute__((weak));              /* has_skill(
 extern const u8 rf_roll[] __attribute__((weak));                   /* roll invincibility(hunter, base) */
 
 /* The hunter's armor (records at +0x4F4) and the roll's timer (+0x35E). */
-#define HUNTER_ARMOR 0x4f4
 #define ARMOR_SLOTS 5
-#define RECORD 12
-#define ARMOR_ID 2
 
 /* The activation IDs (the EBOOT's table; data/strings' skill_activation). */
 #define SKILL_RUNNER 0xa8
@@ -73,7 +70,7 @@ static int bare_isle_built(u32 p) {
 /* No armor in any of the five slots; the weapon (record 5) doesn't matter. */
 static int unarmored(u8 *hunter) {
   for (u32 n = 0; n < ARMOR_SLOTS; n++) {
-    if (*(const u16 *)(hunter + HUNTER_ARMOR + n * RECORD + ARMOR_ID)) return 0;
+    if (*(const u16 *)(hunter + HUNTER_ARMOR + n * HUNTER_ARMOR_BYTES + HUNTER_ARMOR_ID)) return 0;
   }
   return 1;
 }

@@ -100,19 +100,77 @@ static int is_healing(u32 item) {
 }
 static u16 dry_empty[2]; /* the empty slot the refused item is answered with */
 /*
- * Whether a monster's attack is what hurts the hunter: a hit waits for its
- * reaction, and is a monster's, or a bomb's a monster set (its blast has no
- * attacker: rf_hit_by, rf-util.h).
+ * Whose attack is hurting the hunter: a hit waits for its reaction, and is its
+ * attacker's, or for a bomb's blast, which has none (rf_hit_by, rf-util.h),
+ * whoever set it. 0 for no hit, or nobody's.
  */
-static int hit_by_monster(const u8 *hunter) {
+static const u8 *hitter(const u8 *hunter) {
   if (!hunter[UNIT_HIT]) return 0;
   const u8 *by = *(u8 *const *)(hunter + UNIT_HIT_BY);
   if (!by) {
     const u8 *attack = *(u8 *const *)(hunter + UNIT_HIT_ATTACK);
     if (rf_in_ram_words(attack)) by = *(u8 *const *)(attack + RF_ATTACK_OWNER);
   }
-  return rf_in_ram_words(by) && by[UNIT_KIND] != 0;
+  return rf_in_ram_words(by) ? by : 0;
 }
+static int hit_by_monster(const u8 *hunter) {
+  const u8 *by = hitter(hunter);
+  return by && by[UNIT_KIND] != 0;
+}
+
+/*
+ * What took the hunter's health to 0 last, for the hunt's record
+ * (rf_faint_cause, rf.h). Numbers, not pointers: a unit can be gone by the
+ * time it's read.
+ */
+static u32 faint_cause;
+u32 rf_faint_cause(void) { return faint_cause; }
+#define ATTACK_ROW 0x0d /* u8, a monster's attack object: which of its attacks */
+/*
+ * Under add_health's entry hook, the drain's caller's $ra: the hook's stub
+ * (game-hooks.ts) puts `r` 16 bytes into its own frame of 64, and the drain
+ * saved $ra at 0xc of the frame below it. So it's (64 - 16 + 0xc) / 4 words
+ * past `r`, and only a drain's call may read it.
+ */
+#define DRAIN_CALLER 15
+
+/* The drain's four calls, told apart by where each returns to. */
+static u32 drain_cause(u32 from) {
+  if (from == (u32)rf_pact_poison) return RF_FAINT_POISON;
+  if (from == (u32)rf_pact_carried) return RF_FAINT_CARRIED;
+  if (from == (u32)rf_pact_heat) return RF_FAINT_HEAT;
+  if (from == (u32)rf_pact_lava) return RF_FAINT_LAVA;
+  return RF_FAINT_OTHER;
+}
+
+/* The cause of the health change `r` (rf_hook13's), which takes `hunter` to 0. */
+static u32 cause_of(const u8 *hunter, const u32 *r) {
+  if ((u32)rf_pact_drain && r[5] == (u32)rf_pact_drain + DRAIN_RETURN) return drain_cause(r[DRAIN_CALLER]);
+  const u8 *by = hitter(hunter);
+  if (!by) return RF_FAINT_OTHER;
+  if (!by[UNIT_KIND]) return RF_FAINT_BOMB; /* only their bombs hurt a hunter */
+  const u32 em = by[UNIT_TYPE];
+  if (!em || em >= EM_SPECIES || em == RF_EM_ROCKS || rf_em_is_npc(em)) return RF_FAINT_OTHER;
+  const u8 *attack = *(u8 *const *)(hunter + UNIT_HIT_ATTACK);
+  if (!rf_in_ram_words(attack) || *(u8 *const *)(attack + RF_ATTACK_OWNER) != by) return em;
+  return em | (1u + attack[ATTACK_ROW]) << 8;
+}
+
+/*
+ * The local hunter's loss, as add_health is to take it: one that leaves them
+ * health forgets an older cause, and one while they're down already is none of
+ * the faint's.
+ */
+static void note_faint(const u32 *r) {
+  const s32 change = (s16)r[1];
+  if (change >= 0 || !quest_seen) return;
+  const u8 *hunter = *(u8 *const *)(quest_seen + HUD_HUNTER);
+  if ((u32)hunter != r[0] || !rf_in_ram_words(hunter)) return;
+  const s32 hp = *(const s16 *)(hunter + UNIT_HP);
+  if (hp <= 0) return;
+  faint_cause = hp + change > 0 ? 0 : cause_of(hunter, r);
+}
+
 /*
  * Entry hook on the hunter's health change (EU 0x088D6594, `add_health(hunter,
  * delta)`; `r` is the routine's saved registers, $ra at r[5], which it is run
@@ -127,7 +185,7 @@ static int hit_by_monster(const u8 *hunter) {
  * poison's or lava's: drain_call has stopped the heat's. The hunter's own or
  * another's bombs, and items that hurt, take nothing.
  */
-void rf_hook13(u32 *r) {
+static void hold_health(u32 *r) {
   if ((u32)rf_pact_drain && glass_hunter && r[0] == (u32)glass_hunter && (s16)r[1] < 0) {
     if (r[5] != (u32)rf_pact_drain + DRAIN_RETURN && !hit_by_monster(glass_hunter)) r[1] = 0;
     return;
@@ -137,6 +195,11 @@ void rf_hook13(u32 *r) {
   if (r[5] == (u32)rf_pact_refill || r[5] == (u32)rf_pact_refill_more) return;
   r[1] = 0;
   toast(TOAST_DRY, 7, 60);
+}
+/* Dry's and Glass's say first: the cause is of what's left of the change. */
+void rf_hook13(u32 *r) {
+  hold_health(r);
+  note_faint(r);
 }
 /*
  * Hook 8: the hunter's frame's stamina recovery, stamina_add(hunter, 2)

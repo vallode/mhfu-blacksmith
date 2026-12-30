@@ -227,7 +227,11 @@ function boot(o: { wishlist?: boolean; recent?: boolean } = {}) {
     if (!ems) return 0;
     const at = RECORDS + c.reg[4]! * 128;
     cpu.fill(at, 128, 0);
-    ems.forEach((em, k) => cpu.setU8(at + 36 + k * 2, em));
+    // The hunt failed (result 0), so only what was slain in it counts; a minus is one left unbeaten.
+    ems.forEach((em, k) => {
+      cpu.setU8(at + 36 + k * 2, Math.abs(em));
+      cpu.setU8(at + 37 + k * 2, em > 0 ? 1 : 0);
+    });
     return at;
   });
 
@@ -991,6 +995,16 @@ test("a hunt in the last five weighs less than one five further back", () => {
   h.hunts.push([77]); // past the last ten: forgotten
   assert.ok(counts[0]! < counts[1]!, `${counts}`);
   assert.ok(counts[1]! < share(h, 500, 77));
+});
+
+test("a monster left unbeaten in the last hunt is posted as often as one never met", () => {
+  const posted = [[], [-77], [77]].map((hunt) => {
+    const h = boot({ recent: true });
+    h.hunts.push(hunt);
+    return share(h, 300, 77);
+  });
+  assert.equal(posted[1], posted[0]);
+  assert.ok(posted[2]! < posted[0]!, `${posted}`);
 });
 
 test("without Hunt Statistics only the kill count marks a monster under-hunted", () => {

@@ -10,5 +10,7 @@ u32 rf_elite_round(void);
  * if it's their own, offline, or while that hunter hasn't been heard.
  */
 __attribute__((weak)) u32 rf_elite_party_round(void);
+/* Whether it may be another hunter's: online, in the Gathering Hall or on its quests. */
+__attribute__((weak)) int rf_elite_party(void);
 
 #endif

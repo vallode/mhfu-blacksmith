@@ -10,6 +10,10 @@
  * last. So a write that failed is made good by the next, and after going back
  * to an older save its new hunts take the place of those that came after it.
  *
+ * More of each hunt (struct hunt_extra) is in a second file, HUNTX_, since a
+ * record can't grow. The save has only the last EXTRAS, so the file's are kept
+ * for as long as the hunt in their place is the same one.
+ *
  * It's written in one go on the game's main thread, in the town, once the
  * save dialog's memory stick work is over. No file is left open between frames: a
  * PSP put to sleep would lose it.
@@ -31,6 +35,7 @@ __attribute__((weak)) extern const char rf_version[]; /* data: "2026.12.01" (men
 #define SLOT_RECORDS 32
 #define HUNT_LOG (LOG_SLOTS * SLOT_RECORDS)
 #define TOTALS_MAGIC 0x31544852 /* "RHT1" */
+#define EXTRAS 20 /* the last hunts' extras the save has: what the totals' slot had room for */
 
 struct totals {
   u32 empty; /* always 0, as each slot's: an empty Guild Card slot to the game */
@@ -40,6 +45,8 @@ struct totals {
   struct hunt_class classes[WEAPON_CLASSES];
   struct hunt_monster monsters[EM_SPECIES];
   struct hunt_class lent; /* the hunts with lent gear, which are in the others too */
+  /* Hunt n's place is (n - 1) % EXTRAS. All 0 in saves from before it. */
+  struct hunt_extra recent[EXTRAS];
 };
 struct log_slot {
   u32 empty, pad;
@@ -47,7 +54,9 @@ struct log_slot {
 };
 _Static_assert(sizeof(struct totals) <= RF_SAVE_DATA_BYTES, "the totals are one Guild Card slot");
 _Static_assert(sizeof(struct hunt_class) == 196 && sizeof(struct hunt_monster) == 12, "their sizes are in saves");
-_Static_assert(__builtin_offsetof(struct totals, monsters) == 0x87c && __builtin_offsetof(struct totals, lent) == 0xcb4,
+_Static_assert(__builtin_offsetof(struct totals, classes) == 0x10 &&
+                   __builtin_offsetof(struct totals, monsters) == 0x87c &&
+                   __builtin_offsetof(struct totals, lent) == 0xcb4 && __builtin_offsetof(struct totals, recent) == 0xd78,
                "where they are is in saves");
 _Static_assert(sizeof(struct log_slot) <= RF_SAVE_DATA_BYTES, "32 records are one Guild Card slot");
 _Static_assert(RF_HUNTS_CARD + 1 + LOG_SLOTS == RF_SAVE_MORE_CARD, "the slots end at RF_SAVE_MORE's");
@@ -123,6 +132,26 @@ const struct hunt_record *rf_hunts_recent(u32 back) {
   return record(totals->count - back);
 }
 
+/* Says which record an extra is of: never 0, so an empty one is nobody's. */
+static u16 tag_of(const struct hunt_record *r) {
+  u32 n = (r->number * 0x01000193 ^ r->ended) * 0x01000193;
+  n = (n ^ r->quest) * 0x01000193;
+  const u16 tag = (u16)(n >> 16);
+  return tag ? tag : 1;
+}
+
+const struct hunt_extra *rf_hunts_extra(const struct hunt_record *r) {
+  if (!totals || !r || !r->number || r->number > totals->count || totals->count - r->number >= EXTRAS)
+    return 0;
+  const struct hunt_extra *e = &totals->recent[(r->number - 1) % EXTRAS];
+  return e->tag == tag_of(r) ? e : 0;
+}
+
+/* By words: assigning a struct would call memcpy, which the blob doesn't have. */
+static void copy_words(void *to, const void *from, u32 bytes) {
+  for (u32 w = 0; w < bytes / 4; w++) ((u32 *)to)[w] = ((const u32 *)from)[w];
+}
+
 static u16 capped(u32 n) { return (u16)(n > 0xffff ? 0xffff : n); }
 static u8 byte(u32 n) { return (u8)(n > 0xff ? 0xff : n); }
 static void add_half(u16 *to, u32 n) { *to = capped(*to + n); }
@@ -130,9 +159,10 @@ static void add_half(u16 *to, u32 n) { *to = capped(*to + n); }
 /* A large monster's species: the quest's own answer, as its table isn't there in the town. */
 static int is_large(const struct hunt *h, u32 em) { return h->large[em >> 5] >> (em & 31) & 1; }
 
-/* Whether a cleared quest was to hunt it: if it's neither slain nor captured, it was driven off. */
+/* Whether a cleared quest, or an emergency won on it, was to hunt it: if it's neither slain nor captured, it was driven off. */
 static int driven_off(const struct hunt *h, u32 em) {
   if (h->result != HUNT_CLEARED) return 0;
+  if (h->second == em) return 1;
   for (u32 k = 0; k < GOALS; k++) {
     if (h->goals[k] == em) return 1;
   }
@@ -151,6 +181,34 @@ static void add_up(struct hunt_class *c, const struct hunt *h, u32 slain, u32 ca
   rf_hunts_sum(&sums->parts, h->parts);
   rf_hunts_sum(&sums->small, h->small);
   rf_hunts_sum(&sums->zenny, zenny);
+}
+
+/* Large monsters on the quest that weren't beaten, after those that were: with a count of 0. */
+static void add_unbeaten(struct hunt_record *r, const struct hunt *h, u32 at) {
+  if (!h->foes) return;
+  for (u32 em = 1; em < EM_SPECIES && at < HUNT_MONSTERS; em++) {
+    if (!h->foes[em] || h->slain[em] || h->captured[em] || driven_off(h, em) || !is_large(h, em))
+      continue;
+    r->monsters[at++].em = (u8)em;
+  }
+}
+
+static void keep_extra(const struct hunt_record *r, const struct hunt *h) {
+  struct hunt_extra *e = &totals->recent[(r->number - 1) % EXTRAS];
+  rf_zero(e, sizeof *e);
+  if (!h->extra && !h->foes) return;
+  if (h->extra) {
+    for (u32 k = 0; k < sizeof *e; k++) ((u8 *)e)[k] = ((const u8 *)h->extra)[k];
+  }
+  for (u32 k = 0; k < HUNT_MONSTERS; k++) {
+    const u32 em = r->monsters[k].em;
+    u32 foe = em && h->foes ? h->foes[em] : 0;
+    /* Its count is 0 too, as an unbeaten one's is: this is how they're told apart. */
+    if (em && h->foes && !r->monsters[k].count && driven_off(h, em))
+      foe = (foe & (HUNT_ELITE_BEATEN | HUNT_ELITE_UNBEATEN)) | HUNT_LEFT_BEATEN;
+    e->foes[k] = (u8)(foe & ~HUNT_FOE_THERE);
+  }
+  e->tag = tag_of(r);
 }
 
 void rf_hunts_add(const struct hunt *h) {
@@ -194,7 +252,8 @@ void rf_hunts_add(const struct hunt *h) {
     }
     kinds++;
   }
-  r->flags = (h->lent ? HUNT_LENT : 0) | (u32)h->rank << HUNT_RANK_SHIFT;
+  add_unbeaten(r, h, kinds);
+  r->flags = (h->lent ? HUNT_LENT : 0) | (u32)h->rank << HUNT_RANK_SHIFT | (h->pacts & HUNT_PACTS);
   r->slain = byte(slain);
   r->captured = byte(captured);
   r->damage = h->v[S_DAMAGE];
@@ -205,6 +264,7 @@ void rf_hunts_add(const struct hunt *h) {
     const u32 unit = k == S_DISTANCE ? METRE : k == S_UNHURT || k == S_COMBAT || k == S_TIME ? SECOND : 1;
     r->counts[k - S_HITS] = capped(h->v[k] / unit);
   }
+  keep_extra(r, h);
 
   add_up(&totals->classes[h->weapon_class], h, slain, captured, zenny);
   if (h->lent) add_up(&totals->lent, h, slain, captured, zenny);
@@ -229,8 +289,9 @@ void rf_hunts_add(const struct hunt *h) {
 #define READ_WRITE 3
 #define CREATE 0xa00 /* made, or an error if it's there: it may hold hunts */
 #define FILE_MAGIC 0x31484857 /* "WHH1" */
+#define MORE_MAGIC 0x31584857 /* "WHX1": HUNTX_, the extras */
 
-/* As long as a record, and in the place of one. */
+/* As long as a record; in HUNTS_ in the place of one. */
 struct file_header {
   u32 magic;
   u16 header_bytes, record_bytes;
@@ -261,35 +322,41 @@ static char *folder(char *path, const char *device) {
   return rf_copy(path, "/");
 }
 #define PATH 64
-static void file_path(char *path, const char *device, const char *type) {
-  path = rf_copy(folder(path, device), "HUNTS_");
+/* In these, `more` is the extras' file rather than the records'. */
+static u32 entry_bytes(int more) { return more ? sizeof(struct hunt_extra) : sizeof(struct hunt_record); }
+
+static void file_path(char *path, const char *device, int more, const char *type) {
+  path = rf_copy(folder(path, device), more ? "HUNTX_" : "HUNTS_");
   for (s32 k = 28; k >= 0; k -= 4) *path++ = "0123456789ABCDEF"[totals->id >> k & 15];
   *rf_copy(path, type) = 0;
 }
 
-/* Bytes at `slot` records in, the header's being 0: 1 if all of them were. */
-static int at(const void *call, s32 fd, u32 slot, void *data, u32 bytes) {
+static int seek(s32 fd, u32 from) {
   /* The offset is 64 bits, which the PSP passes in $a2 and $a3. */
-  const u32 from = slot * sizeof(struct hunt_record);
-  if (rf_call8(rf_hunts_lseek, (u32)fd, 0, from, 0, 0, 0, 0, 0) != from) return 0;
-  return rf_call8(call, (u32)fd, (u32)data, bytes, 0, 0, 0, 0, 0) == bytes;
+  return rf_call8(rf_hunts_lseek, (u32)fd, 0, from, 0, 0, 0, 0, 0) == from;
 }
-static int get(s32 fd, u32 slot, void *data, u32 bytes) { return at(sceIoRead, fd, slot, data, bytes); }
-static int put(s32 fd, u32 slot, void *data, u32 bytes) { return at(rf_hunts_write, fd, slot, data, bytes); }
+/* The bytes read at `from`, negative if they couldn't be. */
+static s32 get(s32 fd, u32 from, void *data, u32 bytes) {
+  if (!seek(fd, from)) return -1;
+  return (s32)rf_call8(sceIoRead, (u32)fd, (u32)data, bytes, 0, 0, 0, 0, 0);
+}
+/* 1 if all of them were written. */
+static int put(s32 fd, u32 from, const void *data, u32 bytes) {
+  return seek(fd, from) && rf_call8(rf_hunts_write, (u32)fd, (u32)data, bytes, 0, 0, 0, 0, 0) == bytes;
+}
 
 static s32 open(const char *path, s32 flags) { return sceIoOpen(path, flags, 0777); }
 
-static int ours_header(const struct file_header *f, u32 to) {
-  return f->magic == FILE_MAGIC && f->header_bytes == sizeof *f &&
-         f->record_bytes == sizeof(struct hunt_record) && f->id == totals->id && f->first &&
-         f->first <= to;
+static int ours_header(const struct file_header *f, u32 to, int more) {
+  return f->magic == (more ? MORE_MAGIC : FILE_MAGIC) && f->header_bytes == sizeof *f &&
+         f->record_bytes == entry_bytes(more) && f->id == totals->id && f->first && f->first <= to;
 }
 
 /* Sets aside a file that isn't this hunter's history, under the first name free: 1 if it's gone. */
-static int set_aside(const char *path, const char *device) {
+static int set_aside(const char *path, const char *device, int more) {
   char other[PATH], type[] = ".OL1";
   for (; type[3] <= '9'; type[3]++) {
-    file_path(other, device, type);
+    file_path(other, device, more, type);
     const s32 fd = open(other, READ_ONLY);
     if (fd < 0) return (s32)rf_call8(rf_hunts_rename, (u32)path, (u32)other, 0, 0, 0, 0, 0, 0) >= 0;
     sceIoClose(fd);
@@ -298,68 +365,97 @@ static int set_aside(const char *path, const char *device) {
 }
 
 /*
- * The hunter's file, open with its header in `f`: the one there, or a new one from record `first`.
- * One that can't be read is left for the next save; one that isn't ours, or starts after every
- * hunt of the save, is set aside. Nothing that holds hunts is ever emptied.
+ * One of the hunter's files, open with its header in `f`: the one there, or a new one from record
+ * `first`. One that can't be read is left for the next save; one that isn't ours, or starts after
+ * every hunt of the save, is set aside. Nothing that holds hunts is ever emptied. `device` is the
+ * one to look on, or DEVICES for any, and is left as the file's.
  */
-static s32 open_file(struct file_header *f, u32 first, u32 to) {
+static s32 open_file(struct file_header *f, u32 first, u32 to, int more, u32 *device) {
   char path[PATH];
-  for (u32 d = 0; d < DEVICES; d++) {
-    file_path(path, devices[d], ".BIN");
+  const u32 from = *device < DEVICES ? *device : 0;
+  const u32 end = *device < DEVICES ? *device + 1 : DEVICES;
+  for (u32 d = from; d < end; d++) {
+    file_path(path, devices[d], more, ".BIN");
     const s32 fd = open(path, READ_WRITE);
     if (fd < 0) continue;
     const s32 read = sceIoRead(fd, f, sizeof *f);
-    if (read == sizeof *f && ours_header(f, to)) return fd;
+    if (read == sizeof *f && ours_header(f, to, more)) {
+      *device = d;
+      return fd;
+    }
     sceIoClose(fd);
-    if (read < 0 || !set_aside(path, devices[d])) return -1;
+    if (read < 0 || !set_aside(path, devices[d], more)) return -1;
     break;
   }
-  for (u32 d = 0; d < DEVICES; d++) {
+  for (u32 d = from; d < end; d++) {
     /* Where the save is. */
     *rf_copy(folder(path, devices[d]), "MHP2NDG.BIN") = 0;
     s32 fd = open(path, READ_ONLY);
     if (fd < 0) continue;
     sceIoClose(fd);
-    file_path(path, devices[d], ".BIN");
+    file_path(path, devices[d], more, ".BIN");
     fd = open(path, READ_WRITE | CREATE);
     if (fd < 0) continue;
     rf_zero(f, sizeof *f);
-    f->magic = FILE_MAGIC;
+    f->magic = more ? MORE_MAGIC : FILE_MAGIC;
     f->header_bytes = sizeof *f;
-    f->record_bytes = sizeof(struct hunt_record);
+    f->record_bytes = (u16)entry_bytes(more);
     f->id = totals->id;
     f->first = first;
     f->last = first - 1;
     /* First, so every record goes at the file's end or before it. */
-    if (put(fd, 0, f, sizeof *f)) return fd;
+    if (put(fd, 0, f, sizeof *f)) {
+      *device = d;
+      return fd;
+    }
     sceIoClose(fd);
     return -1;
   }
   return -1;
 }
 
+/* What the save has for hunt `n`'s place in a file. */
+static void take(u8 *to, u32 n, int more) {
+  const void *from = record(n);
+  if (more) from = rf_hunts_extra(record(n));
+  if (from)
+    copy_words(to, from, entry_bytes(more));
+  else
+    rf_zero(to, entry_bytes(more));
+}
+
 /* Brings the open file up to hunt `to`, from `first`, the oldest the save has. */
-static void update(s32 fd, struct file_header *f, u32 first, u32 to) {
+static void update(s32 fd, struct file_header *f, u32 first, u32 to, int more) {
+  const u32 size = entry_bytes(more), piece = sizeof ours / size;
+  u8 *const mine = (u8 *)ours, *const its = (u8 *)theirs;
   if (first < f->first) first = f->first;
   int changed = f->last != to;
   /* Hunts the file missed and the save no longer has: places without a number. */
   rf_zero(ours, sizeof ours);
   for (u32 n = f->last + 1; n < first;) {
-    const u32 count = first - n < PIECE ? first - n : PIECE;
-    if (!put(fd, 1 + n - f->first, ours, count * sizeof *ours)) return;
+    const u32 count = first - n < piece ? first - n : piece;
+    if (!put(fd, sizeof *f + (n - f->first) * size, mine, count * size)) return;
     n += count;
   }
   for (u32 n = first; n <= to;) {
-    const u32 count = to - n + 1 < PIECE ? to - n + 1 : PIECE;
-    for (u32 k = 0; k < count; k++) {
-      /* By words: assigning the struct would call memcpy, which the blob doesn't have. */
-      const u32 *from = (const u32 *)record(n + k);
-      for (u32 w = 0; w < sizeof *ours / 4; w++) ((u32 *)&ours[k])[w] = from[w];
+    const u32 count = to - n + 1 < piece ? to - n + 1 : piece;
+    const u32 from = sizeof *f + (n - f->first) * size, bytes = count * size;
+    for (u32 k = 0; k < count; k++) take(mine + k * size, n + k, more);
+    rf_zero(theirs, sizeof theirs);
+    const s32 got = get(fd, from, theirs, bytes);
+    if (more) {
+      /* Writing without knowing what's there could lose what only the file has. */
+      if (got < 0) return;
+      /* An extra the save has let go of, of the same hunt still: the file's stays. */
+      for (u32 k = 0; k < count; k++) {
+        struct hunt_extra *mine_k = (struct hunt_extra *)(mine + k * size);
+        const struct hunt_extra *its_k = (const struct hunt_extra *)(its + k * size);
+        if (!mine_k->tag && its_k->tag == tag_of(record(n + k))) copy_words(mine_k, its_k, size);
+      }
     }
-    const u32 slot = 1 + n - f->first, bytes = count * sizeof *ours;
     n += count;
-    if (get(fd, slot, theirs, bytes) && rf_same((const u8 *)ours, (const u8 *)theirs, bytes)) continue;
-    if (!put(fd, slot, ours, bytes)) return;
+    if (got == (s32)bytes && rf_same(mine, its, bytes)) continue;
+    if (!put(fd, from, mine, bytes)) return;
     changed = 1;
   }
   /* The name too: Change Name (face-gender.c) may have changed it since. */
@@ -374,14 +470,20 @@ static void update(s32 fd, struct file_header *f, u32 first, u32 to) {
   put(fd, 0, f, sizeof *f);
 }
 
-static void write_file(u32 to) {
+/* The records' file, then the extras' beside it: whatever goes wrong with that one, the first is done. */
+static void write_files(u32 to) {
   if (!rf_hunts_folder[0]) return;
   const u32 first = to > HUNT_LOG ? to - HUNT_LOG + 1 : 1;
+  u32 device = DEVICES, start = first;
   struct file_header f;
-  const s32 fd = open_file(&f, first, to);
-  if (fd < 0) return;
-  update(fd, &f, first, to);
-  sceIoClose(fd);
+  for (int more = 0; more <= 1; more++) {
+    const s32 fd = open_file(&f, start, to, more, &device);
+    if (fd < 0) return;
+    /* A new extras' file starts where the records' does, so a hunt has the same place in both. */
+    start = f.first;
+    update(fd, &f, first, to, more);
+    sceIoClose(fd);
+  }
 }
 
 /* The save dialogs' object: the memory stick's work going on, and its SceUtilitySavedataParam's. */
@@ -413,6 +515,6 @@ void rf_hunts_frame(void) {
     }
   }
   if (!due || !rf_town_ready()) return;
-  write_file(due);
+  write_files(due);
   due = 0;
 }

@@ -104,8 +104,9 @@ the hunter is online. Each party member's game reports its own hunter's quest.
 
 ### HUNT (game → server), type 9
 
-Little endian, after link.ts's 8-byte header (`LNK1`, type, 0 0 0); 164 bytes in
-all. A longer one is read too, as records only grow at their end:
+Little endian, after link.ts's 8-byte header (`LNK1`, type, 0 0 0); 196 bytes in
+all, or 164 from releases that send no extra. A longer one is read too, as a HUNT
+only grows at its end. The offsets are after the header:
 
 | At  | Field  | Size | What                                                                                        |
 | --- | ------ | ---- | ------------------------------------------------------------------------------------------- |
@@ -114,6 +115,7 @@ all. A longer one is read too, as records only grow at their end:
 | 20  | disc   | 4    | `EU`, `US`, `JP` or `FUC`, 0 after                                                          |
 | 24  | log    | u32  | the hunter's file's ID, whose numbers the record's is one of                                |
 | 28  | record | 128  | the hunt [as the file has it](../packages/whetstone/docs/hunt-stats.md#the-file), unchanged |
+| 156 | extra  | 32   | [more of the hunt](../packages/whetstone/docs/hunt-stats.md#more-of-a-hunt), unchanged      |
 
 The server places the quest's end by its own clock: `sent − ended` seconds
 before the packet came. A PSP's clock may be wrong, but it's wrong the same
@@ -123,8 +125,25 @@ hunter's hunts, before that one: several sent together line up back to back.
 
 The `hunts` table has a column for most of it; `monsters` and `counts` (the 30
 counters, by `COUNTERS`' names in `hunts.ts`) are JSON, which SQLite reads:
-`counts ->> 'crits'`. The records hold no crown sizes or Hunter's Pact terms:
-the game doesn't keep those yet.
+`counts ->> 'crits'`. Its `flags` have the
+hunt's Hunter's Pacts: the cards offered, those taken, those that held and whether one ran the clock out
+([the bits](../packages/whetstone/docs/hunt-stats.md#pacts-in-a-record)), 0 from releases
+to 2026.12.29. The records hold no crown sizes: the game doesn't keep those yet.
+
+**The extra** goes in `hunts.extra` as JSON (`HuntExtra` in `hunts.ts`): the
+Hunter Rank and village stars, skills, armor, perks owned and defense, each
+listed monster's health left and elites (`foes`, beside `monsters`), and what
+caused the first faints. It's NULL when none was sent or it was all 0. The
+server doesn't check its tag. One with a rank or stars over 9, or a faint cause that isn't 0, a monster's or one of `RF_FAINT_*`
+is dropped and logged, and the hunt is kept without it. An older database gets
+the column as the server opens it.
+
+`monsters` also lists the large monsters that weren't beaten, `slain` and
+`captured` both 0, whatever the result: every one on the quest, whether or not
+the hunter met it, and a goal that never came, whose `left` is 31. On a cleared quest, one driven off has both 0 too:
+its `left` in `foes` is 1. `foes`' elites are those on
+the quest, met or not; both flags are also false where the disc couldn't tell. Without the extra (a hunt sent with 20 newer ones waiting has
+none) the two can't be told apart.
 
 **A save gone back on.** Its next hunts have the numbers of those that came
 after it. A record with a kept one's number but another end or quest takes its

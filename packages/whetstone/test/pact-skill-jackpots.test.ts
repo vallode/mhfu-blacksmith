@@ -81,6 +81,7 @@ test("clean cuts pays as Bleeding does, and a bounce on a large monster loses it
   for (const quality of [0, 2, 3]) hit(q, m, quality);
   q.frame();
   assert.equal(q.cpu.u32(REWARD), 900 + 5500, "a weak, fair or strong hit keeps it");
+  assert.notEqual((q.cpu.call(q.symbol("rf_pact_record"), []) >>> 28) & 4, 0, "held so far");
   hit(q, m, 1);
   q.frame();
   assert.equal(q.cpu.u32(REWARD), 900, "the bounce lost it");
@@ -89,6 +90,10 @@ test("clean cuts pays as Bleeding does, and a bounce on a large monster loses it
     2,
     "and the server's log hears so",
   );
+  const jackpot = 1 << list.findIndex((c) => c.reward === "Dragonite Ore x8 +5500z");
+  const kept = q.cpu.call(q.symbol("rf_pact_record"), []) >>> 0;
+  assert.equal((kept >>> 24) & 7 & jackpot, jackpot, "the hunt's record: taken");
+  assert.equal((kept >>> 28) & jackpot, 0, "but not held");
 });
 
 test("a bounce in the frame of a faint takes the jackpot alone, not the faint back", () => {

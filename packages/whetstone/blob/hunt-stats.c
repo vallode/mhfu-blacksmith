@@ -51,13 +51,12 @@ extern const u8 rf_stats_sync_on[] __attribute__((weak)); /* 0: nothing said or 
 extern const char rf_hunts_folder[];    /* the save's folder, "WHSTONE_EU" (hunt-log.c); empty for no file */
 extern const u8 rf_stats_save_copy[];   /* memcpy, whose copies of the save into its file are on hook 8 (hunt-log.ts) */
 
-/* elite.c's, where elites are on. */
-__attribute__((weak)) u32 rf_elites_downed(void);
 __attribute__((weak)) void rf_add_entry(u32 menu, const struct rf_entry *entry);
 /* damage.c's, where it's linked: the poison, paralysis, sleep and KO a hit builds. */
 __attribute__((weak)) void rf_hit_statuses(const struct rf_hit *h, s32 *built);
 
 #define COLUMNS 4
+#include "hunt-foes.h" /* the health left on each large monster */
 #define MINUTE (60 * SECOND)
 
 struct column {
@@ -74,6 +73,7 @@ struct watch {
   u32 settle;    /* frames until changes count: as a quest starts and after a faint */
   u32 unhurt;
   u32 fighting;  /* frames the last blow still counts as combat for */
+  u8 fell;       /* a faint was counted and isn't over: 1, or 2 once the hunter is down */
   s32 x, z;
   u16 area;
 };
@@ -97,11 +97,14 @@ static struct {
   u8 kept;      /* it's in the hunts kept (hunt-log.c) */
   u8 lent;      /* it lends the gear, as the Training School's and the Challenges do */
   u8 rank;      /* 1 low, 2 high, 3 G */
+  u32 pacts;    /* rf_pact_record's */
   u8 goals[GOALS]; /* the large monsters its clear needs hunted, by emID; 0 for none */
+  u8 second;       /* an emergency's monster, once its hunt is won */
   u32 hunters;
-  u32 large[(EM_SPECIES + 31) / 32];       /* a bit an emID: the large ones among those below */
+  u32 large[(EM_SPECIES + 31) / 32];       /* a bit an emID: the large ones met, and among those below */
   u16 killed[EM_SPECIES], caught[EM_SPECIES]; /* the party's */
   u32 hurt[EM_SPECIES];                    /* the local hunter's damage */
+  struct hunt_extra extra;                 /* the local hunter's: all but its tag and foes */
 } quest;
 
 /*
@@ -159,6 +162,7 @@ static void restart(void) {
   since = frames;
   rf_zero(told, sizeof told);
   rf_zero(watches, sizeof watches);
+  rf_zero(&foes, sizeof foes);
   rf_zero(&quest, sizeof quest);
   last_group = last_action = 0;
   for (u32 k = 0; k < COLUMNS; k++) watches[k].health = -1;
@@ -321,6 +325,14 @@ static int take(u32 k, const u8 *u, u32 lost) {
   return 1;
 }
 
+/* What took the health, for the first faints: asked as each is seen, before anything else does. */
+static void faint_cause(u32 n) {
+  if (n >= HUNT_FAINTS || !rf_faint_cause) return;
+  const u32 cause = rf_faint_cause();
+  quest.extra.causes[n] = (u8)cause;
+  quest.extra.rows[n] = (u8)(cause >> 8);
+}
+
 static void health(u32 k, const u8 *u) {
   struct watch *w = &watches[k];
   u32 *v = columns[k].v;
@@ -330,17 +342,22 @@ static void health(u32 k, const u8 *u) {
     w->settle = SETTLE;
     return;
   }
+  if (w->fell && u[UNIT_ACTION_GROUP] == GROUP_DOWN) w->fell = 2;
+  else if (w->fell == 2 && now > 0) w->fell = 0; /* back from the cart: the next is another */
   /* Down, and what the game gives back for it, isn't a heal; nor is a quest's start. */
   if (now <= 0) {
     w->settle = SETTLE;
-    if (!before) return;
+    /* Healed just after reaching 0 and back at it before the cart: the same faint. */
+    if (!before || w->fell) return;
+    w->fell = 1;
+    if (k == own()) faint_cause(v[S_FAINTS]);
     v[S_FAINTS]++;
     take(k, u, (u32)before);
     w->unhurt = 0;
     return;
   }
   if (w->settle) {
-    w->settle--;
+    if (!--w->settle) w->fell = 0;
     return;
   }
   w->unhurt++;
@@ -426,6 +443,24 @@ static void tally(const u8 *q) {
   quest.slain = slain, quest.captured = captured, quest.small = small, quest.parts = parts;
 }
 
+/* Field `n` of hunt_extra's gear: nine bits each, the lowest first. */
+static void pack_gear(u8 *gear, u32 n, u32 value) {
+  const u32 bit = n * 9, v = (value & 0x1ff) << (bit & 7);
+  gear[bit >> 3] |= (u8)v;
+  gear[(bit >> 3) + 1] |= (u8)(v >> 8);
+}
+
+/* The hunter as the quest starts: an emergency's second hunt keeps these. */
+static void take_start(const u8 *u) {
+  if (rf_perks_progress) quest.extra.progress = (u8)rf_perks_progress();
+  quest.extra.defense = *(const u16 *)(u + HUNTER_DEFENSE);
+  for (u32 n = 0; n < 5; n++) {
+    const u8 *piece = u + HUNTER_ARMOR + n * HUNTER_ARMOR_BYTES;
+    pack_gear(quest.extra.gear, n, piece[0] ? *(const u16 *)(piece + HUNTER_ARMOR_ID) : 0);
+  }
+  pack_gear(quest.extra.gear, 5, rf_perks_owned ? rf_perks_owned() : 0);
+}
+
 /* The large monsters the quest's clear needs hunted, slain or driven off. */
 static void read_goals(const u8 *header) {
   for (u32 k = 0; k < GOALS; k++) {
@@ -480,6 +515,8 @@ static void keep(void) {
     if (!columns[k].comrade) faints += columns[k].v[S_FAINTS];
     comrades += columns[k].comrade;
   }
+  const u8 *left = foes_result(quest.goals);
+  if (rf_elite_is) columns[own()].v[S_ELITES] = foes.elites;
   const struct hunt h = {
       .v = columns[own()].v,
       .hurt = quest.hurt,
@@ -500,6 +537,10 @@ static void keep(void) {
       .result = (u8)ended(),
       .lent = quest.lent,
       .rank = quest.rank,
+      .pacts = quest.pacts,
+      .extra = &quest.extra,
+      .second = quest.second,
+      .foes = left,
   };
   rf_hunts_add(&h);
 }
@@ -522,6 +563,8 @@ static void frame(u8 *q) {
     quest.start = quest.left = *(const s32 *)(quest_now + QUEST_TIME);
   }
   if (quest_now[QUEST_FAILED] == FAILED_FAINTS) quest.fainted = 1;
+  /* Now, as they're gone once the quest is, which may be before it's kept. */
+  if (rf_pact_record) quest.pacts = rf_pact_record();
   const u32 me = own();
   if (!columns[me].live) {
     columns[me].live = 1;
@@ -544,7 +587,14 @@ static void frame(u8 *q) {
   if (under_way) quest.left = *(const s32 *)(quest_now + QUEST_TIME);
   quest.zenny = *(const s32 *)(quest_now + QUEST_REWARD);
   tally(quest_now);
-  if (rf_elites_downed) columns[me].v[S_ELITES] = rf_elites_downed();
+  /* The quest file's goals don't have it. Noted now, as it's gone once the rewards are rolled. */
+  if (state && rf_emergency_second && rf_emergency_unpaid && !rf_emergency_unpaid()) {
+    quest.second = (u8)rf_emergency_second();
+    quest.large[quest.second >> 5] |= 1u << (quest.second & 31);
+  }
+  /* A hunter alone runs every monster, wherever they are. */
+  foes_read(rf_stats_sync_on && rf_net_up() && party_size() > 1, quest.large, quest.killed, quest.caught);
+  if (rf_elite_is) columns[me].v[S_ELITES] = foes.elites;
   most(&quest.hunters, party_size());
   for (u32 k = 0; k < COLUMNS; k++) {
     const u8 *u = k == me ? *(u8 *const *)(q + HUD_HUNTER) : unit(k);
@@ -560,6 +610,11 @@ static void frame(u8 *q) {
     if (k == me) {
       quest.weapon_class = u[UNIT_TYPE];
       quest.weapon = *(const u16 *)(u + HUNTER_WEAPON_ID);
+      if (!quest.counted) take_start(u);
+      /* Not as it ends: a Cursed pact's skill goes then. */
+      if (under_way) {
+        for (u32 n = 0; n < HUNT_SKILLS; n++) quest.extra.skills[n] = u[HUNTER_SKILLS + n];
+      }
       quest.counted = 1;
       actions(u);
       nodes(u);
@@ -585,6 +640,7 @@ static void frame(u8 *q) {
 #define OLD_STATS_MAGIC 0x31545348 /* 'HST1' */
 #define OLD_STATS S_ELITES
 #define CREDIT_MAGIC 0x31435348 /* 'HSC1' */
+#define FOES_MAGIC 0x31465348 /* 'HSF1' */
 #define MAC_BYTES 6
 
 struct head {
@@ -605,6 +661,10 @@ struct credits {
   u32 since;                 /* the sender's: another once it has started over */
   u32 nth;                   /* rises with each one said */
   struct credit to[COLUMNS]; /* `given` */
+};
+struct foes_packet {
+  struct head head;
+  struct foes_said said;
 };
 
 /*
@@ -765,6 +825,15 @@ static void net(void) {
     for (u32 k = 0; k < COLUMNS; k++) copy_credit(&also.to[k], &given[k]);
     rf_net_send(rf_net_sock, everyone, NET_PORT_SHARED, &also, sizeof also);
   }
+  /* The health of what it runs: once a second, and at once as one is beaten. */
+  static struct foes_packet health_of;
+  if ((!(frames % SECOND) || foes.say) && foes_say(&health_of.said)) {
+    foes.say = 0;
+    health_of.said.since = since;
+    health_of.said.nth++;
+    address(&health_of.head, FOES_MAGIC);
+    rf_net_send(rf_net_sock, everyone, NET_PORT_SHARED, &health_of, sizeof health_of);
+  }
   tell_server();
   for (const struct rf_net_packet *p = rf_net_next(0); p; p = rf_net_next(p)) {
     const struct head *in = (const struct head *)p->data;
@@ -772,6 +841,10 @@ static void net(void) {
     if ((in->magic == STATS_MAGIC || in->magic == OLD_STATS_MAGIC) && p->length >= PACKET_BYTES(OLD_STATS))
       hear((const struct packet *)in, p->length);
     if (in->magic == CREDIT_MAGIC && p->length == sizeof(struct credits)) hear_credits((const struct credits *)in);
+    if (in->magic == FOES_MAGIC && p->length == sizeof(struct foes_packet)) {
+      const s32 n = sender(in);
+      if (n >= 0) foes_hear((u32)n, &((const struct foes_packet *)in)->said);
+    }
   }
 }
 
@@ -1213,7 +1286,7 @@ static void draw_hunts(u8 *q) {
   hunts_heads(q);
   u32 r = 0;
   for (u32 f = 0; f < FACTS; f++) {
-    if (f == ELITES && !rf_elites_downed) continue;
+    if (f == ELITES && !rf_elite_is) continue;
     const s32 y = row_name(q, ROW_Y + (s32)r * FACT_H, r, fact_names[f]);
     r++;
     for (u32 k = 0; k < 2; k++) {
@@ -1257,7 +1330,7 @@ static void draw_quest(u8 *q) {
   fact(q, k++, "Large monsters slain");
   number(quest.captured);
   fact(q, k++, "Monsters captured");
-  if (rf_elites_downed) {
+  if (rf_elite_is) {
     number(columns[own()].v[S_ELITES]);
     fact(q, k++, "Elites slain or captured");
   }
