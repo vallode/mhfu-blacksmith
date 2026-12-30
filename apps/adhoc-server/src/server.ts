@@ -19,6 +19,11 @@
  *   STATS_HOST        stats address (default 127.0.0.1)
  *   STATS_PORT        stats port (default 8888; 0 turns it off)
  *   STATUS_PORT       public status port, on HOST (default 27314; 0 turns it off)
+ *   ACCESS_TEAM       the Cloudflare Access team's domain and, in ACCESS_AUD, the application's
+ *   ACCESS_AUD        audience tag: with both, what reaches the stats port from outside needs
+ *                     Access's login (server/access.ts; not checked without them)
+ *   API_LOCAL         1: the status port answers Mossie's API only to the machine itself, for
+ *                     when Mossie comes through the tunnel
  *   HISTORY_FILE      where the dashboard's minute history is kept (default
  *                     $STATE_DIRECTORY/history.jsonl, which systemd sets; none without either)
  *   STATE_FILE        where pact rounds, Soullink and waiting links are saved for a crash or
