@@ -129,7 +129,7 @@ pnpm --filter whetstone l10n sync fr
 ```
 
 2. Add the language metadata (`code`, `nativeName`, `englishName`,
-   and `euMessageFile` and `questSlot` if the game has the language) to `LOCALES`
+   and `messageFile` and `questSlot` if the game has the language) to `LOCALES`
    and `LOCALE_INFO` in `packages/whetstone/src/locale.ts`. The code is the
    directory's name, and has to be Crowdin's `%two_letters_code%` for it.
 3. Leave the files empty for translators, and run `pnpm --filter whetstone l10n check`.

@@ -56,6 +56,7 @@ import {
   type VeggieTradesFile,
 } from "blacksmith/src/lib/veggie-trades.js";
 import { readData } from "game-data";
+import { JAPAN_REWARDS } from "../src/patches/japan-rewards.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const data = path.resolve(here, "../../../data");
@@ -177,6 +178,19 @@ function row(tab: Tab, name: Text, detail: string, chance?: number, amount?: num
   if (chance !== undefined) line.chance = chance;
   if (amount !== undefined && amount > 1) line.amount = amount;
   return beside || !text ? [line] : [line, ...notes(text)];
+}
+
+/** A quest with the rewards EU and US discs get from JP's (`src/patches/japan-rewards.ts`). */
+function withJapanRewards(quest: QuestRecord, itemNames: Record<string, string>): QuestRecord {
+  const rewards = JAPAN_REWARDS.get(quest.id);
+  if (!rewards) return quest;
+  const items = rewards.map(([chance, item, amount]) => ({
+    chance,
+    item: itemNames[item]!,
+    amount,
+  }));
+  const extra = { kind: "extra" as const, draws: 1, condition: null, items };
+  return { ...quest, reward_tables: [...quest.reward_tables, extra] };
 }
 
 const stars = (quest: Quest) => {
@@ -398,8 +412,11 @@ export function itemPages(): Map<number, Map<Tab, Line[]>> {
       file,
     ).monsters.map((m) => ({ name: m.name, href: "", drops: m.drops })),
   );
-  const records = files("quests").flatMap(
-    (file) => readData<{ quests: QuestRecord[] }>(data, "quests", file).quests,
+  const { item: itemNames } = readData<{ item: Record<string, string> }>(data, "strings/en.json");
+  const records = files("quests").flatMap((file) =>
+    readData<{ quests: QuestRecord[] }>(data, "quests", file).quests.map((q) =>
+      withJapanRewards(q, itemNames),
+    ),
   );
   const { bundle, unresolvedItems } = encodeQuestBundle({
     quests: records,

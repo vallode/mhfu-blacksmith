@@ -111,7 +111,7 @@ the Tigrex"). The patch is data only (`src/patches/alternative-goals.ts`).
   get the second goal, a hunt of the monster (flags 1, the emID, 1), and
   goals needed 3. Each language's goal line gets the alternative added on a
   second line, as the game words two goals; Japanese on the JP disc,
-  English on US and FUComplete. Lines that don't fit among the quest's own
+  English on FUComplete. Lines that don't fit among the quest's own
   strings go after its end, the longest first. The file can grow only
   within its sectors (212 bytes for Sinking Feeling) and the loader's
   0x6800-byte buffer, and the quest is left alone where they'd pass that.
@@ -183,7 +183,11 @@ bonuses, are [Download bonuses](download-bonuses.md).
 - **The files** are `src/dlc-quests-data.ts`, written by
   `scripts/dlc-quests.ts` from the archive mhfu-extract reads
   (mhfu-extract's README, "Downloadable quests"). EU and US discs get the
-  English set (223 KB), JP the Japanese one (170 KB). They're kept in the
+  English set (223 KB), JP the Japanese one (178 KB). Five Challenge
+  Quests (61001, 61003, 61004, 61009, 61014) lend other gear and items, or
+  score them otherwise, in the Japanese set; FUComplete has them as the
+  English set does, so JP gets those with their Japanese text and a challenge
+  is the same on every disc. They're kept in the
   [town bank](code-loader.md#the-town-bank), which is also read in when the
   Training School loads, as a challenge goes back to it.
 - **The boards** (EU addresses) each get download slot `n`'s quest from a
@@ -195,6 +199,52 @@ bonuses, are [Download bonuses](download-bonuses.md).
   the slot's number as it lists it, so that store is dropped and the blob
   makes it.
 - **FUComplete** discs list their own already and are left as they are.
+
+## Names for Japan's event gear
+
+Always in on EU and US discs, not an option (`src/patches/japan-names.ts`,
+data only). The gear and items of the ten Event Quests only Japan got (the
+Amezari, Famitsu, Dengeki, Pirate J and Magazine sets) are on every disc,
+recipes and all, but EU's and US's text calls each one "dummy", name and
+description. With [Download quests](#download-quests) their materials can be
+won, so the text gets their names: the ones in mhfu-extract's
+`names-en.json`, in English in all five languages, and one line of
+description. The [Weapon Tree](smithy.md#weapon-tree) and the Item List leave
+out what's named "dummy", so this is also what puts them there.
+
+- The text is DATA.BIN 19 to 23, a message file a language
+  (`mhfu-extract/src/strings/messages.ts`): names in table 1 (items), 3 and 5
+  (weapons) and 7 to 15 (armor), each with its descriptions in the next.
+- The files keep their size. A table is a list of offsets, and the leggings'
+  descriptions (table 16) repeat about 150 of their texts word for word: some
+  of the repeats share the first one's text, and the new strings go where
+  theirs were.
+- JP and FUComplete discs have the names already and are left as they are.
+
+## Japan's event rewards
+
+Always in on EU and US discs, not an option (`src/patches/japan-rewards.ts`,
+data only). Eleven quests pay an extra set of rewards on JP and FUComplete
+discs, one roll of the materials that gear takes, which EU's and US's files
+leave out:
+
+| Quest                       | ID    | Extra reward                                           |
+| --------------------------- | ----- | ------------------------------------------------------ |
+| Go Fish Goldenfish!         | 1126  | Amezari Shell ×1 80%, ×2 20%                           |
+| Two Little Shadows          | 1219  | Dengeki Ticket ×1 80%, ×2 20%                          |
+| A Horde of Congalalas       | 1220  | Famitsu Ticket ×1 80%, ×2 20%                          |
+| Two Queens                  | 2230  | Famitsu PO ×1 60%, ×2 20%; PtFamitsuTicket ×1 20%      |
+| One-Horned Demon King       | 2231  | DemonKingTicket ×1 70%, ×2 20%; Dengeki Ticket+ ×1 10% |
+| Phantasmic Battle           | 2232  | Dengeki Ticket+ ×1 80%, ×2 20%                         |
+| Hermitaur Buffet            | 10319 | Amezari Shell ×1 80%, ×2 20%                           |
+| Small Shadow over the Swamp | 10417 | Dengeki Ticket ×1 90%, ×2 10%                          |
+| Congalala Territorial Fight | 10418 | Famitsu Ticket ×1 80%, ×2 20%                          |
+| Whack a Shakalaka           | 11002 | PtFamitsuTicket ×1 60%, ×2 20%; Famitsu PO ×1 20%      |
+| Diablos, the Demon King     | 11207 | DemonKingTicket ×1 50%, ×2 20%; Dengeki Ticket+ ×1 30% |
+
+The quest's list of sets has no room after it, so the longer one goes after
+the quest's end, in its sectors' padding. The Item List has these rewards on
+every disc.
 
 ## Endless hunts
 

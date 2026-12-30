@@ -97,7 +97,7 @@ test("is_goal's other branch goes to its return with v0 still 1", () => {
   assert.equal(elf.readUInt32LE(target), JR_RA);
 });
 
-test("each block's language: EU slots, Japanese by its text, English otherwise", () => {
+test("each block's language: its slot on EU and US, by its text on JP", () => {
   assert.equal(blockLanguage("eu", [2], "3 Pepe-Zungen abliefern"), "de");
   assert.equal(blockLanguage("eu", [5], "Consegna"), "it");
   assert.equal(blockLanguage("eu", [0, 1, 6], "Deliver"), "en");
@@ -105,7 +105,8 @@ test("each block's language: EU slots, Japanese by its text, English otherwise",
   assert.equal(blockLanguage("eu", [2], "Liefere 3 Kräuter"), "de");
   assert.equal(blockLanguage("eu", [3], "Livrer 3 œufs à Popo"), "fr");
   assert.equal(blockLanguage("eu", [4], "Entrega 3 piñas"), "es");
-  assert.equal(blockLanguage("us", [2], "Deliver"), "en");
+  // US has the same five languages in the same slots.
+  assert.equal(blockLanguage("us", [2], "3 Popo-Zungen abliefern"), "de");
   assert.equal(blockLanguage("us", [1], "Deliver 3 ★ Eggs"), "en");
   assert.equal(blockLanguage("jp", [0], "ポポノタン"), "ja");
   assert.equal(blockLanguage("jp", [0], "ポポノタン３個の納品"), "ja");

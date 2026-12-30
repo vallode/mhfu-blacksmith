@@ -73,8 +73,9 @@
  * elements), the upgrade table (what each weapon improves into, and
  * what improving into it takes), the create table, the class multipliers
  * and dual elements. The names are the game's text (the
- * text getter's groups 3 and 5), so a weapon this disc names "dummy" (the
- * Japanese collaborations, on the EU disc) isn't in it.
+ * text getter's groups 3 and 5), so a weapon this disc names "dummy" isn't
+ * in it (the EU disc's Japanese collaborations, were they not named by
+ * `japan-names.ts`).
  */
 import { BinaryReader } from "mhfu-extract/src/binary/reader.js";
 import { equipmentCreateLayout, equipmentUpgradeLayout } from "mhfu-extract/src/tables/recipes.js";

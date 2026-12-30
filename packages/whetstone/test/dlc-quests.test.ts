@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { parseQuest } from "mhfu-extract/src/quests/parser.js";
 import { DLC_QUESTS_OBJECTS } from "../src/blob/dlc-quests-object.js";
 import { decodeObjects } from "../src/blob/link.js";
 import { DLC_EVENT_QUESTS, DLC_QUESTS } from "../src/dlc-quests-data.js";
@@ -21,6 +22,21 @@ test("each set has every Event Quest, then every Challenge Quest", () => {
     assert.deepEqual(all.slice(0, DLC_EVENT_QUESTS).sort(), events);
     assert.deepEqual(all.slice(DLC_EVENT_QUESTS), challenges);
   }
+});
+
+test("a quest is the same in both sets but for its text", () => {
+  // Where things are in the file, and the text, which differ.
+  const same = (language: "en" | "jp") =>
+    DLC_QUESTS[language].map(
+      (q) =>
+        JSON.parse(
+          JSON.stringify(parseQuest(Buffer.from(q, "base64")), (key, value: unknown) =>
+            /Ptr$|Tbl$|^(strings|languages)$/.test(key) ? undefined : value,
+          ),
+        ) as { header: { questId: number } },
+    );
+  const jp = same("jp");
+  same("en").forEach((quest, k) => assert.deepEqual(jp[k], quest, String(quest.header.questId)));
 });
 
 for (const region of ["EU", "US", "JP"] as const) {
