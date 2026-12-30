@@ -468,6 +468,17 @@ area and no floor, it's slid towards the hunter (`rf_monster_to_floor` in
 by a route (mode 3), which may be out to turn; one that takes to the fight
 instead is, or it circles off the map for twice as long as usual.
 
+The Plesioths and Lavasioth are never slid: they're in the air over no floor
+when they leap out of the water or lava they live in, and their script for it
+dives (1.2, 2.16) where the flyers' takes off, hovers and lands. Other species
+with no walks between areas are: Gravios, Black Gravios and Basarios fly like
+Yian Kut-Ku here. A Plesioth startled by a Sonic Bomb (action 4.17) goes
+straight up and down, but an elite one was slid ashore as it did, up to 2,000
+units. Its last step waits to sink below the floor, which held it up, so it
+stayed there in its swimming pose. On the EU disc's Desert area 6, 16 of 43
+such leaps by the shore ended on land, all but one stuck; none of 42 did
+without the slide.
+
 Online, each console with its hunter engaged slides its own copy, or they come
 apart, and towards the same hunter: the party's first in the area. The area it
 was last bound for isn't asked for: a copy's can be out of date (seen on
