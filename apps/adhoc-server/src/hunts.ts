@@ -30,7 +30,10 @@
  *                      (hunt-log.c's totals), so a new one of the same name has another
  *   28  the record [128], blob/hunt-log.h's struct hunt_record
  *
- * Longer ones are read too: records only grow at their end.
+ *  156  the extra [32], blob/hunt-log.h's struct hunt_extra: not sent by older releases
+ *
+ * Longer ones are read too: a HUNT only grows at its end. An extra of 32 zero bytes is unknown,
+ * and one with a value out of range is dropped alone: its hunt is kept.
  *
  * HUNT_ACK: the record's number u32, status u8 (STORED, DUPLICATE, REFUSED), 0 [3].
  */
@@ -44,6 +47,8 @@ export const HUNT_ACK = 10;
 export const RECORD_SIZE = 128;
 const RECORD = HEADER + ID_LEN + 12;
 export const HUNT_SIZE = RECORD + RECORD_SIZE;
+export const EXTRA_SIZE = 32;
+const EXTRA = HUNT_SIZE;
 export const HUNT_ACK_SIZE = HEADER + 8;
 
 export const CLEARED = 1;
@@ -123,6 +128,50 @@ export interface Monster {
   captured: number;
 }
 
+/** blob/hunt-log.h's HUNT_FAINTS and HUNT_SKILLS. */
+const FAINTS = 3;
+const SKILLS = 6;
+export const MAX_RANK = 9;
+export const MAX_STARS = 9;
+/** The Guild chart's places (blob/perks-chart.h's PERKS): raise it with that. */
+export const MAX_PERKS = 299;
+/** A faint's cause: 0 unknown, up to this a monster's emID, else one of blob/rf.h's RF_FAINT_*. */
+const MAX_EM = 89;
+const FAINT_POISON = 200;
+const FAINT_OTHER = 206;
+/** hunt-log.h's HUNT_ELITE_*, beside HUNT_LEFT_* in the low five bits. */
+const ELITE_BEATEN = 0x20;
+const ELITE_UNBEATEN = 0x40;
+/** The armor in hunt_extra's gear, nine bits each from the lowest, the perks owned after them. */
+const ARMOR = ["legs", "head", "chest", "arms", "waist"] as const;
+
+/** A large monster at the quest's end, beside its place in `monsters`. */
+export interface Foe {
+  /** Health left: 0 unknown, 1 beaten, 2-30 from 1% to 100%, 31 never met. */
+  left: number;
+  eliteBeaten: boolean;
+  eliteUnbeaten: boolean;
+}
+
+export interface Faint {
+  cause: number;
+  /** A monster's attack: 1 + its row; 0 unknown. */
+  row: number;
+}
+
+/** More of a hunt, which releases send after the record (hunt-stats.md, "More of a hunt"); 0 is unknown. */
+export interface HuntExtra {
+  rank: number;
+  stars: number;
+  skills: number[];
+  armor: Record<(typeof ARMOR)[number], number>;
+  perks: number;
+  defense: number;
+  foes: Foe[];
+  /** The first faints, in order, as far as the last one known. */
+  faints: Faint[];
+}
+
 export interface HuntRecord {
   hunter: string;
   /** The console's clock when it was sent, and `ended` by the same clock: seconds since 1970. */
@@ -154,6 +203,7 @@ export interface HuntRecord {
   smallDamage: number;
   fixed: number;
   counts: Record<Counter, number>;
+  extra?: HuntExtra;
 }
 
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
@@ -167,11 +217,16 @@ export function parseHunt(payload: Uint8Array): HuntRecord | undefined {
   const u16 = (at: number) => view.getUint16(RECORD + at, true);
   const u8 = (at: number) => payload[RECORD + at]!;
   const monsters: Monster[] = [];
+  /** Where each was in the record's list, as the extra's foes are by it. */
+  const places: number[] = [];
   for (let k = 0; k < MAX_MONSTERS; k++) {
     const em = u8(0x24 + 2 * k);
     const count = u8(0x25 + 2 * k);
-    if (em) monsters.push({ em, slain: count & 15, captured: count >> 4 });
+    if (!em) continue;
+    monsters.push({ em, slain: count & 15, captured: count >> 4 });
+    places.push(k);
   }
+  const { extra } = readExtra(payload, places);
   const disc = Buffer.from(payload.subarray(HEADER + ID_LEN + 4, HEADER + ID_LEN + 8)).toString(
     "latin1",
   );
@@ -205,12 +260,78 @@ export function parseHunt(payload: Uint8Array): HuntRecord | undefined {
       Counter,
       number
     >,
+    ...(extra && { extra }),
   };
+}
+
+/**
+ * A HUNT packet's extra, its foes those at `places` in the record's list; or why it's dropped.
+ * Neither for a release that sends none.
+ */
+function readExtra(payload: Uint8Array, places: number[]): { extra?: HuntExtra; why?: string } {
+  const bytes = payload.subarray(EXTRA, EXTRA + EXTRA_SIZE);
+  if (bytes.length < EXTRA_SIZE || bytes.every((b) => b === 0)) return {};
+  const rank = bytes[2]! & 15;
+  const stars = bytes[2]! >> 4;
+  if (rank > MAX_RANK) return { why: "rank" };
+  if (stars > MAX_STARS) return { why: "stars" };
+  const gear = bytes.subarray(9, 16).reduceRight((n, b) => (n << 8n) | BigInt(b), 0n);
+  const nine = (k: number) => Number((gear >> BigInt(9 * k)) & 511n);
+  const perks = nine(ARMOR.length);
+  if (perks > MAX_PERKS) return { why: "perks" };
+  const faints = Array.from({ length: FAINTS }, (_, k) => ({
+    cause: bytes[26 + k]!,
+    row: bytes[29 + k]!,
+  }));
+  if (faints.some((f) => f.cause > MAX_EM && (f.cause < FAINT_POISON || f.cause > FAINT_OTHER)))
+    return { why: "faint cause" };
+  while (faints.length && !faints.at(-1)!.cause && !faints.at(-1)!.row) faints.pop();
+  return {
+    extra: {
+      rank,
+      stars,
+      skills: [...bytes.subarray(3, 3 + SKILLS)].filter(Boolean),
+      armor: Object.fromEntries(ARMOR.map((name, k) => [name, nine(k)])) as HuntExtra["armor"],
+      perks,
+      defense: bytes[16]! | (bytes[17]! << 8),
+      foes: places.map((k) => {
+        const b = bytes[18 + k]!;
+        return {
+          left: b & 31,
+          eliteBeaten: !!(b & ELITE_BEATEN),
+          eliteUnbeaten: !!(b & ELITE_UNBEATEN),
+        };
+      }),
+      faints,
+    },
+  };
+}
+
+/** An extra's bytes into `out`, with a tag that isn't 0: the server doesn't check it. */
+function writeExtra(out: Uint8Array, extra: HuntExtra): void {
+  out[0] = 1;
+  out[2] = extra.rank | (extra.stars << 4);
+  out.set(extra.skills.slice(0, SKILLS), 3);
+  let gear = [...ARMOR.map((name) => extra.armor[name]), extra.perks].reduceRight(
+    (n, v) => (n << 9n) | BigInt(v),
+    0n,
+  );
+  for (let k = 9; k < 16; k++, gear >>= 8n) out[k] = Number(gear & 255n);
+  out.set([extra.defense & 255, extra.defense >> 8], 16);
+  extra.foes.slice(0, MAX_MONSTERS).forEach((f, k) => {
+    out[18 + k] =
+      f.left | (f.eliteBeaten ? ELITE_BEATEN : 0) | (f.eliteUnbeaten ? ELITE_UNBEATEN : 0);
+  });
+  extra.faints.slice(0, FAINTS).forEach((f, k) => {
+    out[26 + k] = f.cause;
+    out[29 + k] = f.row;
+  });
 }
 
 /** A HUNT packet: what the game sends (the tests make theirs with it). */
 export function huntPacket(r: HuntRecord): Uint8Array {
-  const out = new Uint8Array(HUNT_SIZE);
+  const out = new Uint8Array(r.extra ? HUNT_SIZE + EXTRA_SIZE : HUNT_SIZE);
+  if (r.extra) writeExtra(out.subarray(EXTRA), r.extra);
   const view = new DataView(out.buffer);
   view.setUint32(0, LINK_MAGIC, true);
   out[4] = HUNT;
@@ -323,6 +444,11 @@ export class HuntLog {
       // Before the rest, as one refused can be sent over and over.
       if (full(ended)) return refuse("too many that day");
       overlaps = this.stats.overlapped(r, ended - time, ended, slack) !== undefined;
+    }
+    if (!r.extra) {
+      const { why: bad } = readExtra(payload, []);
+      if (bad)
+        this.options.log?.(`hunt ${r.seq} of ${r.hunter.slice(0, 8)}: extra dropped: ${bad}`);
     }
     // A village quest can be fast-forwarded, so its own time may be longer than it took: kept, but never ranked.
     // Together: kept but not corroborated, it'd be a duplicate when sent again, and never rank.
