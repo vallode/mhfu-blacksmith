@@ -531,6 +531,17 @@ JP or FUComplete, which play together. The card's band is of the hunter's own ro
 holds for the quests they post: not for one they join, whose page on the Quest Board
 has no band. `hunt party elites` checks it with two hunters.
 
+A monster packet has the health left as it is on the console that runs the
+monster, and never the most it can have (EU 0x09ACD758 sends it, 0x09ACE878
+writes it). That console's first goes out as the monster is set up, before its
+blob scales it, and could reach a console that had: an elite at two thirds of
+its health there (4400 of 6600, seen on EU), and for everyone if that console took it over
+before the next packet. So for 30 seconds after `blob/monsters.c` scales an
+elite another console runs, its exact full health from before is taken for the
+scaled one, until its health is anything else or this console has taken it
+over. That's only for an elite rolled in its poster's round, as another's
+disc may not have it as one.
+
 It runs as blob code on the code loader. An
 elite:
 

@@ -87,7 +87,9 @@ u32 rf_elite_party_round(void) {
   /* The hall's list, the first: the others may still have the last quest's party. */
   for (u32 m = 0; m < NET_MEMBERS; m++) {
     const u8 *member = net + lists[0] + m * NET_MEMBER_BYTES;
-    if (rf_same(member, rf_net_own_mac, 6)) return heard_round(member + MEMBER_POSTER);
+    if (!rf_same(member, rf_net_own_mac, 6)) continue;
+    const u8 *poster = member + MEMBER_POSTER;
+    return rf_same(poster, rf_net_own_mac, 6) ? rf_elite_round() : heard_round(poster);
   }
   return 0;
 }

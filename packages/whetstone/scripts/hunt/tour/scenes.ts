@@ -189,6 +189,24 @@ const HALL: Row[] = [
   ["hall-requests-claimed", "hall-requests-done", "cross:1.5"],
 ];
 
+/** The Training School, and one of its quests: arcade_task's menus, then game_task with gear and a pouch it lends. */
+const SCHOOL: Row[] = [
+  ["school", "village", "tp:8314,-700,9748 square:5 wait:3"],
+  ["school-solo", "school", "cross:2"],
+  ["school-battle", "school-solo", "cross:2"],
+  ["school-equipment", "school-battle", "cross:4"],
+  ["school-equipment-ask", "school-equipment", "cross:1"],
+  ["school-pact", "school-equipment-ask", "left cross:1 until:quest wait:8"],
+  ["school-camp", "school-pact", "down cross:8"],
+  ["school-start", "school-camp", "start:1"],
+  ["school-start-page-2", "school-start", "right:0.7"],
+  ["school-start-added", "school-start", "up:0.7"],
+  ["school-wishlist-empty", "school-start-added", "up*2 cross:1.5"],
+  ["school-wishlist", "school-start-added", `${WISHES} up*2 cross:1.5`],
+  ["school-wishlist-page-2", "school-wishlist", "right:0.7"],
+  ["school-wishlist-materials", "school-wishlist", "rtrigger:0.7"],
+];
+
 const FARM: Row[] = [
   ["farm", "village", "tp:12283,-110,11787 square:6 until:town wait:2"],
   ["farm-field", "farm", "tp:11568,60,9061,192 wait:1.5"],
@@ -249,6 +267,6 @@ const QUEST: Row[] = [
   ["results-sent", "results", "down*2 cross:1.5"],
 ];
 
-export const SCENES: Scene[] = [VILLAGE, SMITHY, START_MENU, BOX, HOUSE, HALL, FARM, QUEST]
+export const SCENES: Scene[] = [VILLAGE, SMITHY, START_MENU, BOX, HOUSE, HALL, SCHOOL, FARM, QUEST]
   .flat()
   .map(([name, from, steps]) => ({ name, steps, ...(from ? { from } : {}) }));

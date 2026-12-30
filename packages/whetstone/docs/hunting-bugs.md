@@ -159,7 +159,8 @@ list of halls up, reads the quest off it after SELECT, and joins the hall. `hall
 inside a hall, and has it follow as the other hunter leaves.
 
 `elites` gives two hunters saves that roll differently, and checks that both games have the host's
-elite, or with an even seed none.
+elite, or with an even seed none, with all of its health. From seed 3 the second hunter
+posts the quest.
 
 `hall-moves` times how late the others in the hall see a hunter start, walk
 and stop, on the wall clock with the games running freely, and says how evenly
