@@ -276,6 +276,14 @@ they show no one from 2026.12.22 or before, and one more counter would hide newe
 discs from them. Releases to 2026.12.22 don't take `HSC1` either: such a
 hunter's column has none of their damage to large monsters another disc runs.
 
+For a hunt's record, the disc that runs a large monster also says its health
+left, in `HSF1`: the quest, ID and slot; when the sender's count started and the
+packet's number; then, for each of the manager's 20 slots, the species and its
+health as `HUNT_LEFT_*` (0 for one it doesn't run). It goes once a second, and
+at once as a monster is beaten. The others' copy of a monster lags, and can have
+another most, so they use what they hear; a monster nobody says is unknown, unless
+the quest's counts have it slain or captured (`blob/hunt-foes.h`).
+
 ### What the server's log hears
 
 The ad hoc server reads each disc's `HST2` too, for its log only: a line a

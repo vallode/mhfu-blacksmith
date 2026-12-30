@@ -1,14 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { MONSTER_CHUNK_SIZE, MULTIPLIER_SET_OFFSET } from "mhfu-extract/src/monsters/hitzones.js";
 import { floatBits } from "../src/patches/mips.js";
 import { BUTTON, HUD, HUNTER, QUEST, SAVE } from "./game.js";
 import {
   hunt,
+  CHUNKS,
   COMRADE,
   CREDIT_BYTES,
   CTRL,
+  HEADER,
   KUT_KU,
   LINK,
+  MANAGER,
   MONSTER,
   NODE_LIST,
   ONE,
@@ -787,4 +791,316 @@ test("a second hunt left before its end is an abandoned quest, though the first 
     const r = t.cpu.call(t.symbol("rf_hunts_recent"), [0]) >>> 0;
     assert.equal(t.cpu.u8(r + 17), result);
   }
+});
+
+/* --- The health left on each large monster (blob/hunt-foes.h). --- */
+
+const RATHIAN = 1;
+const BEATEN = 1;
+const UNMET = 31;
+const ELITE_BEATEN = 0x20;
+const ELITE_UNBEATEN = 0x40;
+/** 1% to 100% as 2 to 30, rounded up. */
+const left = (percent: number) => 1 + Math.ceil((percent * 29) / 100);
+const BODIES = [MONSTER, 0x09a46000, 0x09a47000];
+
+/** Puts a large monster in the manager's slot `PLACE + nth`, or changes its health. */
+function monster(
+  t: ReturnType<typeof hunt>,
+  o: { nth?: number; em?: number; hp?: number; most?: number; body?: number } = {},
+) {
+  const { nth = 0, em = KUT_KU, hp = 1000, most = 1000, body = BODIES[nth]! } = o;
+  t.cpu.setU8(CHUNKS + em * MONSTER_CHUNK_SIZE + MULTIPLIER_SET_OFFSET, 1);
+  t.cpu.setU32(MANAGER + 0x1220 + (PLACE + nth) * 4, body);
+  t.cpu.setU32(body + 4, 1);
+  t.cpu.setU8(body + 0x1e8, em);
+  t.cpu.setU16(body + 0x2e4, hp);
+  t.cpu.setU16(body + 0x41e, most);
+  t.frames();
+}
+const remove = (t: ReturnType<typeof hunt>, nth = 0) => {
+  t.cpu.setU32(MANAGER + 0x1220 + (PLACE + nth) * 4, 0);
+  t.frames();
+};
+
+test("health left is the share of the most, rounded up, in 29 steps", () => {
+  for (const [hp, most, percent] of [
+    [1000, 1000, 100],
+    [999, 1000, 100],
+    [150, 1000, 15],
+    [151, 1000, 16],
+    [1, 30000, 1],
+    [30000, 30000, 100],
+    [1200, 1000, 100],
+  ] as const) {
+    const t = hunt();
+    monster(t, { hp, most });
+    assert.equal(t.foes()(KUT_KU), left(percent), `${hp} of ${most}`);
+  }
+  assert.deepEqual([left(1), left(100)], [2, 30]);
+});
+
+test("a monster with no health, or captured, is beaten; one not on the quest has nothing", () => {
+  for (const hp of [0, 0xfff0]) {
+    const t = hunt();
+    monster(t);
+    monster(t, { hp });
+    assert.equal(t.foes()(KUT_KU), BEATEN, `${hp}`);
+  }
+  let caught = false;
+  const t = hunt({ captures: (unit) => caught && unit === MONSTER });
+  monster(t, { hp: 200 });
+  caught = true;
+  t.frames();
+  const foes = t.foes();
+  assert.equal(foes(KUT_KU), BEATEN);
+  assert.equal(foes(RATHIAN), 0);
+  assert.equal(foes(SMALL), 0);
+});
+
+test("a monster out of the hunter's area is still read; one not set up yet isn't", () => {
+  const t = hunt();
+  monster(t);
+  t.cpu.setU32(MONSTER + 4, 0);
+  t.cpu.setU16(MONSTER + 0x2e4, 400);
+  t.frames();
+  monster(t, { nth: 1, em: RATHIAN, hp: 0, most: 0 });
+  const foes = t.foes();
+  assert.equal(foes(KUT_KU), left(40));
+  assert.equal(foes(RATHIAN), 0);
+});
+
+test("a slot's next monster starts afresh, in a new body or the same one", () => {
+  const t = hunt();
+  monster(t, { hp: 0 });
+  monster(t, { em: RATHIAN, hp: 700 });
+  const foes = t.foes();
+  assert.deepEqual([foes(KUT_KU), foes(RATHIAN)], [BEATEN, left(70)]);
+
+  const repeat = hunt();
+  monster(repeat, { hp: 300 });
+  monster(repeat, { hp: 0 });
+  monster(repeat); // the same body, up again
+  assert.equal(repeat.foes()(KUT_KU), left(100));
+
+  const left30 = hunt();
+  monster(left30, { hp: 300 });
+  remove(left30); // driven off
+  assert.equal(left30.foes()(KUT_KU), left(30));
+
+  const back = hunt();
+  monster(back, { hp: 300 });
+  remove(back);
+  monster(back, { hp: 800 });
+  monster(back, { hp: 0 });
+  assert.equal(back.foes()(KUT_KU), BEATEN, "no stale reading of the one before");
+
+  const gone = hunt();
+  monster(gone, { hp: 300 });
+  gone.cpu.setU8(MONSTER + 0x1d4, 3); // taken away, its pointer left behind
+  gone.cpu.setU32(MONSTER + 4, 0);
+  gone.frames(3);
+  assert.equal(gone.foes()(KUT_KU), left(30));
+});
+
+test("several of a kind: the least of those still up, or beaten if none is", () => {
+  const swarm = () => {
+    const t = hunt();
+    monster(t, { hp: 900 });
+    monster(t, { nth: 1, hp: 200 });
+    monster(t, { nth: 2, hp: 500 });
+    return t;
+  };
+  assert.equal(swarm().foes()(KUT_KU), left(20));
+  const one = swarm();
+  monster(one, { nth: 1, hp: 0 });
+  assert.equal(one.foes()(KUT_KU), left(50));
+  const all = swarm();
+  for (const nth of [0, 1, 2]) monster(all, { nth, hp: 0 });
+  remove(all, 1); // its carcass gone
+  assert.equal(all.foes()(KUT_KU), BEATEN);
+});
+
+test("an emergency's second hunt has its own monster's health", () => {
+  const t = hunt({ emergency: { on: () => true, aside: () => 0 } });
+  monster(t, { hp: 0 });
+  remove(t);
+  monster(t, { hp: 600 });
+  assert.equal(t.foes()(KUT_KU), left(60));
+});
+
+test("a goal never met is unmet, and one only the quest's counts know is beaten", () => {
+  const goals = (t: ReturnType<typeof hunt>) => {
+    t.cpu.setU32(MANAGER + 0x1220 + PLACE * 4, 0);
+    t.cpu.setU8(HEADER + 0x6a, 2);
+    for (const [k, em] of [KUT_KU, RATHIAN].entries()) {
+      t.cpu.setU32(HEADER + 0x6c + k * 8, 1);
+      t.cpu.setU16(HEADER + 0x6c + k * 8 + 4, em);
+    }
+    t.cpu.setU8(CHUNKS + RATHIAN * MONSTER_CHUNK_SIZE + MULTIPLIER_SET_OFFSET, 1);
+  };
+  const t = hunt();
+  goals(t);
+  t.cpu.setU16(QUEST + 0x29c + KUT_KU * 2, 1);
+  t.frames();
+  const foes = t.foes();
+  assert.deepEqual([foes(KUT_KU), foes(RATHIAN)], [BEATEN, UNMET]);
+});
+
+test("elites: some beaten, some not, both, beside the health", () => {
+  for (const [of, bits] of [
+    [1, ELITE_BEATEN],
+    [1 << 16, ELITE_UNBEATEN],
+    [(2 << 16) | 1, ELITE_BEATEN | ELITE_UNBEATEN],
+    [0, 0],
+  ] as const) {
+    const t = hunt({ elitesOf: (em) => (em === KUT_KU ? of : 0) });
+    monster(t, { hp: 500 });
+    const foes = t.foes();
+    assert.equal(foes(KUT_KU), left(50) | bits);
+    assert.equal(foes(RATHIAN), 0);
+  }
+});
+
+test("the next quest starts with no monster's health", () => {
+  const t = hunt();
+  monster(t, { hp: 0 });
+  t.home();
+  t.cpu.setU32(MANAGER + 0x1220 + PLACE * 4, 0);
+  t.depart(3);
+  assert.equal(t.foes()(KUT_KU), 0);
+});
+
+const foesSaid = (sent: Buffer[]) => sent.filter((b) => magic(b) === "HSF1");
+/** In a packet of health: its count's start and number, then 20 emIDs and 20 healths. */
+const FOES_EM = 24;
+const FOES_LEFT = 44;
+
+/** `pair`, with a Kut-Ku the host runs, at `hp` of 1000 there and `copy` of 800 on the guest's. */
+function foePair(o: { tells?: boolean; hp?: number; copy?: number } = {}) {
+  const p = pair(o);
+  p.host.cpu.setU16(MONSTER + 0x41e, 1000);
+  p.host.cpu.setU16(MONSTER + 0x2e4, o.hp ?? 400);
+  p.guest.cpu.setU16(MONSTER + 0x41e, 800);
+  p.guest.cpu.setU16(MONSTER + 0x2e4, o.copy ?? 760);
+  p.talk();
+  return p;
+}
+
+test("online, the console that runs a monster says its health, and the others take it", () => {
+  const { host, guest } = foePair();
+  assert.equal(guest.foes()(KUT_KU), left(40), "not its own copy's 95%");
+  assert.equal(host.foes()(KUT_KU), left(40));
+});
+
+test("online, health is said once a second, and at once as a monster is beaten", () => {
+  const { host, guest } = foePair();
+  host.sent.length = guest.sent.length = 0;
+  host.frames(90);
+  guest.frames(90);
+  assert.equal(foesSaid(host.sent).length, 3);
+  assert.equal(foesSaid(guest.sent).length, 0, "it runs none");
+  assert.equal(foesSaid(host.sent)[0]!.length, 64);
+  while (foesSaid(host.sent).length) {
+    host.sent.length = 0;
+    host.frames();
+  }
+  host.cpu.setU16(MONSTER + 0x2e4, 0);
+  host.frames(2); // the pad hook, which sends, runs before the quest's frame
+  const said = foesSaid(host.sent);
+  assert.deepEqual(
+    said.map((b) => b[FOES_LEFT + PLACE]),
+    [BEATEN],
+  );
+  guest.inbox.push({ mac: PEER_MAC, data: said[0]! });
+  guest.frames();
+  assert.equal(guest.foes()(KUT_KU), BEATEN);
+});
+
+test("online, a monster another console runs and never tells of is unknown, unless the quest has it beaten", () => {
+  assert.equal(foePair({ tells: false }).guest.foes()(KUT_KU), 0);
+  const slain = foePair({ tells: false });
+  slain.guest.cpu.setU16(QUEST + 0x29c + KUT_KU * 2, 1);
+  slain.guest.frames();
+  assert.equal(slain.guest.foes()(KUT_KU), BEATEN);
+  const dead = foePair({ tells: false, copy: 0 });
+  assert.equal(dead.guest.foes()(KUT_KU), BEATEN);
+  // Two of a kind, one slain and one not: the count says nothing of the other.
+  const two = foePair({ tells: false });
+  monster(two.guest, { nth: 1, hp: 0 });
+  two.guest.cpu.setU16(QUEST + 0x29c + KUT_KU * 2, 1);
+  two.guest.frames();
+  assert.equal(two.guest.foes()(KUT_KU), 0);
+});
+
+test("online, a monster passing to another console is said by that one", () => {
+  const { host, guest, talk } = foePair();
+  host.cpu.setU8(MONSTER + 0x6db, 0);
+  guest.cpu.setU8(MONSTER + 0x6db, 1);
+  guest.cpu.setU16(MONSTER + 0x2e4, 200);
+  talk();
+  assert.equal(host.foes()(KUT_KU), left(25), "200 of the guest's 800");
+  assert.equal(guest.foes()(KUT_KU), left(25));
+});
+
+test("online, health of another quest, from nobody on it, the wrong size, late, repeated or out of range isn't taken", () => {
+  const { host, guest } = foePair();
+  host.sent.length = 0;
+  host.frames(30);
+  const packet = foesSaid(host.sent)[0]!;
+  let nth: number = packet.readUInt32LE(20) + 10;
+  const hear = (edit: (b: Buffer) => void, mac = PEER_MAC, bytes = packet.length) => {
+    const data = Buffer.alloc(Math.max(bytes, packet.length));
+    packet.copy(data);
+    data.writeUInt32LE(++nth, 20);
+    data[FOES_LEFT + PLACE] = 9;
+    edit(data);
+    guest.inbox.push({ mac, data: data.subarray(0, bytes) });
+    guest.frames();
+  };
+  hear((b) => b.writeUInt16LE(99, 4));
+  hear((b) => b.fill(0x55, 6, 14));
+  hear(() => {}, [2, 0, 0, 0, 0, 1]);
+  hear(() => {}, PEER_MAC, packet.length - 1);
+  hear(() => {}, PEER_MAC, packet.length + 4);
+  hear(() => {}, PEER_MAC, 16);
+  hear((b) => (b[FOES_LEFT + PLACE] = UNMET));
+  hear((b) => (b[FOES_LEFT + PLACE] = 0xff));
+  hear((b) => (b[FOES_LEFT + PLACE] = 0));
+  hear((b) => (b[FOES_EM + PLACE] = RATHIAN));
+  hear((b) => (b[FOES_EM + PLACE] = 0xff));
+  hear((b) => b.writeUInt32LE(1, 20)); // late
+  hear((b) => b.writeUInt32LE(packet.readUInt32LE(20), 20)); // a copy
+  hear((b) => {
+    // Another slot's, which has nobody in it.
+    b[FOES_LEFT + PLACE] = 0;
+    b[FOES_EM + 19] = KUT_KU;
+    b[FOES_LEFT + 19] = 9;
+  });
+  assert.equal(guest.foes()(KUT_KU), left(40));
+});
+
+test("online, a console's count started over is taken, and late ones from before it aren't", () => {
+  const { host, guest } = foePair();
+  host.sent.length = 0;
+  host.frames(30);
+  const packet = foesSaid(host.sent)[0]!;
+  const hear = (since: number, nth: number, health: number) => {
+    const data = Buffer.from(packet);
+    data.writeUInt32LE(since, 16);
+    data.writeUInt32LE(nth, 20);
+    data[FOES_LEFT + PLACE] = health;
+    guest.inbox.push({ mac: PEER_MAC, data });
+    guest.frames();
+  };
+  hear(0x7777, 1, 7);
+  hear(packet.readUInt32LE(16), 1000, 20);
+  assert.equal(guest.foes()(KUT_KU), 7);
+});
+
+test("online, a hunter alone reads every monster", () => {
+  const t = hunt({ online: true });
+  t.cpu.setU8(SAVE + 0x30 + 0x8c, 0); // nobody else
+  monster(t, { hp: 300 });
+  assert.equal(t.foes()(KUT_KU), left(30));
 });
