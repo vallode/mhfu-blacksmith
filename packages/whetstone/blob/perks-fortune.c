@@ -235,8 +235,11 @@ static u8 fortune_quest_on;
 
 /* Whether a monster an owned Fortune covers was slain or captured in the quest. */
 static int fortune_quest_hunted(u8 *quest) {
+  /* An emergency's second hunt pays for its own monster, however the first one's ended. */
+  const u32 only = rf_emergency_second ? rf_emergency_second() : 0;
   for (u32 p = track_first(FORTUNE); p; p = track_next[p]) {
     if (fortune_is_fortune(p) && owned(p) &&
+        (!only || fortune_has(hunt_species[perks[p].gate[0].what], only)) &&
         fortune_was_hunted(quest, hunt_species[perks[p].gate[0].what]))
       return 1;
   }

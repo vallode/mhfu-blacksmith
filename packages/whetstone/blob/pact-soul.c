@@ -323,6 +323,18 @@ static void soul_over(u8 *hunter) {
   if (hunter[UNIT_ACTION_GROUP] != GROUP_DOWN && *(s16 *)(hunter + UNIT_HP) <= 0) soul_set(hunter, 1, 1);
 }
 
+/*
+ * An emergency's second hunt (offline). The link didn't run between the two, so what happened then
+ * is nobody's hit: the whole is what the hunter has now, and everyone takes it up afresh. A faint
+ * the first hunt's end cut short is over.
+ */
+static void soul_again(const u8 *hunter) {
+  const s32 hp = *(const s16 *)(hunter + UNIT_HP), most = *(const s16 *)(hunter + UNIT_HP_MAX);
+  soul_down = soul_fainted = soul_standing = 0;
+  if (hp > 0 && most > 0) soul_pool = soul_share(hp, most);
+  for (u32 k = 0; k < SOUL_MEMBERS; k++) soul_left[k] = SOUL_UNSEEN;
+}
+
 /* The sealed Soullink, every quest frame while the quest is under way. */
 static void soul_frame(u8 *hunter) {
   if (souled == SOULLINK) soul_comrades(hunter);

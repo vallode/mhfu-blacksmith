@@ -19,7 +19,8 @@ can't have one doesn't count. There's one offer a quest.
 Staying means a hunt of 20 minutes on the same map, and the faints already
 used still count: the game counts faints by cutting the quest's reward
 money, and the second hunt starts with what was left. Going home pays the
-first hunt's rewards as usual. The zenny of a win stops at 999,999, the
+first hunt's rewards as usual, and so does a hunter who falls while the first
+monster's body is still being cleared away; from then on a faint is the second hunt's. The zenny of a win stops at 999,999, the
 screens' six digits.
 
 Left out, and not counted towards the odds:
@@ -65,7 +66,8 @@ last monster's.
   Silver Rathalos, Diablos and Black Diablos. A mate
   no quest on the map has comes by a record from any map, walked to this
   one as [Monsters roam any map](monsters.md#monsters-roam-any-map) walks
-  a monster.
+  a monster. One that quests have on the map's day or night twin finds its
+  own way: its AI knows both.
 - **The intruder** is one that no quest on the disc has on the map:
   Tigrex, Nargacuga or Diablos, walked in the same way. A monster walked
   in starts where the quest's own monster does, or where any other on the
@@ -142,6 +144,9 @@ first hunt's end lifts, is laid again, and the quest's zenny
 is put back, which is no faint. The quest's reward draws are rolled again,
 so the pacts' rewards go on as at the first hunt's start.
 
+Infested isn't offered on a quest that has an emergency's monster loaded,
+whose room it would need.
+
 The Time limit pact cuts the 20 minutes as it does a quest's own: to 7
 minutes where it leaves a third, 4 where it leaves a fifth.
 
@@ -194,11 +199,17 @@ likewise. The other features' callbacks don't run for it either way
 (`rf_emergency_rewards` in runtime.c): they've counted this clear. What
 the perks pay for the second monster itself (carves left out of reach,
 Victory Spoils, a Hoard) is paid on its own (`rf_perks_second_rewards`).
-[Hunt Statistics](hunt-stats.md) counts one cleared hunt either way, with
+[Hunt Statistics](hunt-stats.md) counts one cleared hunt won or lost, with
 no zenny on a loss.
 
-Abandoning the second hunt is the game's own Abandon Quest: it puts the
-hunter back to how they were before the first one, so nothing is kept.
+Abandoning the second hunt is the game's own Abandon Quest: it gives the
+pouch back as it was before the first one, and pays nothing. As on a loss,
+the first hunt was cleared by then, so what's counted by hunts (requests,
+a weapon's hunts, the pacts' marks) stays counted; Hunt Statistics alone
+has the quest as abandoned. The second monster itself isn't counted, by the
+Request Board or by the weapon's history: the clear they count is the
+first hunt's. Poogie's Lingering Luck is spent on the first hunt too, so
+the second one's own rewards go without it.
 Poogie's luck shows on the first hunt's rewards where they're in the box.
 `blob/emergency-kinds.c` is the five kinds, `blob/emergency-window.c` the
 window, and `src/patches/emergency.ts` finds the game's addresses; it goes

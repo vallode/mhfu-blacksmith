@@ -37,7 +37,6 @@ enum { NO_KIND, MATE, INTRUDER, ELITE, PACK, ELDER, KINDS };
 #define QUEST_ELDER 0x80      /* an elder's quest: its health is the save's */
 #define QUEST_ELDER_HP 0x114  /* s16: the elder's as the quest began, */
 #define QUEST_THE_ELDER 0x720 /* and the elder */
-#define MONSTER_FULL 0x41e    /* s16: its full health by the table */
 
 /* How often each comes, of 100, where the map has room for it; the others' share goes to the rest. */
 static const u8 weights[KINDS] = {0, 35, 20, 25, 17, 3};
@@ -232,7 +231,8 @@ static const u8 *candidate(const struct quest_room *r, u32 kind, const u8 **plac
     const u32 mate = mate_of(r->last);
     if (!mate || !fits(r, mate)) return 0;
     record = on_map(r->map, mate, 7);
-    if (!record && rf_roam_foreign) record = anywhere(mate), *place = start_of(r); /* roam.c walks it here */
+    /* No quest of this very map's has it: roam.c walks it here, or its AI knows the map by its day or night twin. */
+    if (!record && rf_roam_reaches && rf_roam_reaches(mate, r->map)) record = anywhere(mate), *place = start_of(r);
     if (!*place && !on_map(r->map, mate, 7)) record = 0;
   } else if (kind == INTRUDER && rf_roam_foreign) {
     for (u32 k = 0, seen = 0; k < sizeof intruders; k++) {
@@ -317,10 +317,10 @@ static void choose(u8 *header) {
 static void put_by(u8 *q) {
   u8 *t = q + QUEST_TRACK;
   const u32 n = t[T_COUNT];
-  if (!next.in_file || next.by || !n || n > WAVES || *(u8 **)(t + T_RECORD + (n - 1) * 4) != records) return;
-  t[T_COUNT] = (u8)(n - 1);
   u8 *header = (u8 *)header_of(q);
-  if (header) *(u32 *)(header + QFILE_LARGE) = next.tables;
+  if (!header || !next.in_file || next.by || !n || n > WAVES || *(u8 **)(t + T_RECORD + (n - 1) * 4) != records) return;
+  t[T_COUNT] = (u8)(n - 1);
+  *(u32 *)(header + QFILE_LARGE) = next.tables;
   next.by = 1;
 }
 
@@ -349,7 +349,7 @@ static u8 *living(u32 em) {
   u8 **slots = (u8 **)(m + MANAGER_MONSTERS);
   for (u32 k = 0; k < MANAGER_SLOTS; k++) {
     u8 *u = slots[k];
-    if (rf_in_ram_words(u) && u[UNIT_TYPE] == em && *(const s16 *)(u + UNIT_HP) > 0) return u;
+    if (rf_in_ram_words(u) && u[UNIT_TYPE] == em && *(const s16 *)(u + UNIT_HP) > 0 && u[U_LIFE] != UNIT_GONE && !captured(u)) return u; /* a captured one keeps its health */
   }
   return 0;
 }
@@ -398,7 +398,7 @@ static void want_elder(u8 *q) {
   if (!m) return;
   elder_goal = 1;
   quest_info(q, LAYOUT_SLAY, INFO_DRAGONS);
-  const u32 full = *(const u16 *)(m + MONSTER_FULL);
+  const u32 full = *(const u16 *)(m + UNIT_HP_MAX);
   *(u8 **)(q + QUEST_THE_ELDER) = m;
   *(s16 *)(q + QUEST_ELDER_HP) = *(const s16 *)(m + UNIT_HP);
   for (u32 at = QUEST_GOALS; at <= QUEST_GOALS_SET; at += QUEST_GOALS_SET - QUEST_GOALS) {

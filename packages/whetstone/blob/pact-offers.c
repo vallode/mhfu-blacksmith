@@ -280,6 +280,7 @@ static void forget(void) {
   rapid_at = 0;
   no_flash = no_traps = 0;
   for (u32 k = 0; k < FLASH_ITEMS + TRAP_ITEMS; k++) item_seen[k] = -1;
+  no_pay_due = 0;
   dry = 0;
   dry_hunter = 0;
   glass_hunter = 0;

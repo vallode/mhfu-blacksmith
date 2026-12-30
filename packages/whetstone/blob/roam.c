@@ -211,9 +211,13 @@ static void learn(struct roamer *r, u8 *m) {
   r->foreign = r->nrefs >= 2;
 }
 
-u32 rf_roam_foreign(u32 em, u32 map) {
-  return em < ROAM_SPECIES && map < ROAM_MAPS && !((rf_roam_native[em] >> map) & 1);
+static int native_to(u32 em, u32 map) { return (rf_roam_native[em] >> map) & 1; }
+u32 rf_roam_reaches(u32 em, u32 map) {
+  const u16 *s;
+  /* As learn() has it: two areas at least besides the camp, or it isn't walked. */
+  return em < ROAM_SPECIES && map < ROAM_MAPS && (native_to(em, map) || stages_of(map, &s) > 2);
 }
+u32 rf_roam_foreign(u32 em, u32 map) { return rf_roam_reaches(em, map) && !native_to(em, map); }
 
 static struct roamer *roamer(u8 *m) {
   for (u32 i = 0; i < CACHE; i++) {

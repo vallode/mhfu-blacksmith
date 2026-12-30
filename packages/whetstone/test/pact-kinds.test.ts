@@ -519,6 +519,21 @@ test("No Flash: a flash bomb used fails the quest; other items don't", () => {
   assert.ok(lines.some((l) => /flash bomb was used/.test(l)));
 });
 
+test("No Flash: one thrown between an emergency's two hunts doesn't fail the second", () => {
+  const q = carrying(/^No Flash/, [0x0003_0000 | FLASH_BOMB]);
+  take(q, penalty(/^No Flash/));
+  for (let k = 0; k < 40; k++) q.frame();
+  q.cpu.setU8(QUEST, 1); // cleared
+  q.frame();
+  using(q, FLASH_BOMB);
+  q.cpu.setU16(LIVE_POUCH + 6, 2);
+  q.frame();
+  q.cpu.setU8(QUEST, 0); // reopened
+  q.cpu.call(q.symbol("rf_pact_again"), [HUD, LARGE]);
+  q.frame();
+  assert.ok(q.cpu.u32(QUEST + 0x10) > 1);
+});
+
 test("a pact failing the quest keeps the time played for time spent, the limit as it was", () => {
   for (const [name, limit, spent] of [
     ["600 ticks played", 600, 600],
