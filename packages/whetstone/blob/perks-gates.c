@@ -76,6 +76,13 @@ static u32 village_stars(void) {
   return stars;
 }
 
+/* For a hunt's extra (rf.h): Hunter Rank 1-9, the Village stars 1-9 << 4; 0 if it can't be told.
+ * Asked on a quest: the game's test is the EBOOT's, so it's there then. */
+u32 rf_perks_progress(void) {
+  if (!gate_on() || !save) return 0;
+  return guild_rank() | village_stars() << 4;
+}
+
 /* A monster counter's hunts: its and its variants' captures plus kills. */
 static u32 hunt_count(u32 what) {
   const u8 *row = hunt_species[what];
