@@ -595,9 +595,14 @@ there, so the Hunter's Pact's extra draws stay: the pact offers only draws
 that fit in the game's 9, so where both don't, it's the elite's that's
 lost) and half the quest's zenny and points again; the first also makes
 the main reward's rarer items (those below the average chance) half again
-as likely. The rewards
-grow when the elite shows up, so they're paid on completing the quest
-whether or not the elite was the target. The quest object has its own copy of
+as likely. An elite the quest's goals name
+(`rf_needed_monster`: to hunt, or to drive off as an elder dragon is) adds them as it shows up, and
+so does an emergency's second monster. Another adds them once it's slain or captured, while the hunt is on: about
+three in ten quests with a large monster have one the goals don't name, and the hunter may never meet
+it (Slay 50 Hornetaurs' Daimyo Hermitaur). The earlier monsters of a "Hunt all" quest are such ones
+too, as its goal names only the last: they've all paid by its end. The pact's offers leave its draw room
+if it's out by then (`rf_elite_owed`), as they do a target's. A monster's [Fortune](guild-perks.md) doubles what an elite made of the
+chances, whichever comes first, and tells the rare rewards by the quest's own (`rf_elite_unraised`), as Poogie's luck does. The quest object has its own copy of
 the zenny (`+0x14`), which is what's paid, made with the faint's penalty
 (`+0x18`) as the quest is set up (EU 0x08869DC0), before any monster: the elite's
 share goes on that, up to 999,999z, and on the file's, which has no say in the pay.

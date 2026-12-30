@@ -762,8 +762,10 @@ __attribute__((weak)) u32 rf_emergency_second(void);
 __attribute__((weak)) u32 rf_emergency_stake(void);
 /* perks-starter.c: the Guild Points of the clear, which wait for the held rewards to be paid. */
 __attribute__((weak)) void rf_perks_village_points(const u8 *quest);
-/* The quest file's own reward chances back, before a second hunt: Fortune doubles them again (perks-fortune.c). */
+/* The quest file's own reward chances back, before a second hunt or an elite's rise: Fortune doubles them again (perks-fortune.c). */
 __attribute__((weak)) void rf_perks_fortune_again(void);
+/* A reward list entry's chance without Fortune's doubling, for Poogie's luck to tell the rarer by (perks-fortune.c). */
+__attribute__((weak)) u32 rf_perks_fortune_undoubled(const u16 *entry);
 /* The bodies so far are paid for (perks-spoils.c); and what the perks pay for the second hunt's species. */
 __attribute__((weak)) void rf_perks_second_hunt(void);
 __attribute__((weak)) void rf_perks_second_rewards(u8 *quest, u32 em, u32 carves);
@@ -1124,6 +1126,10 @@ __attribute__((weak)) void rf_reward_elite_draws(u32 draws);
 __attribute__((weak)) void rf_reward_pact_draws(u32 draws);
 /* elite.c: the pact took `n` draws back out of the main table, from its `at`th on. */
 __attribute__((weak)) void rf_elite_undrawn(u32 at, u32 n);
+/* elite.c: the elites out that pay once they're downed, a draw each: the pact leaves room for them. */
+__attribute__((weak)) u32 rf_elite_owed(void);
+/* elite.c: a reward list entry's chance without an elite's rise, by which Fortune tells the rare ones. */
+__attribute__((weak)) u32 rf_elite_unraised(const u16 *entry);
 /* The hunter slept in the House's bed (stay-in-bed.c): elites roll anew (elite.c). */
 __attribute__((weak)) void rf_elite_rested(void);
 /* Resting rolled the village too (house.bedCycle): the Hunter's Pact draws new offers (pact.c). */
