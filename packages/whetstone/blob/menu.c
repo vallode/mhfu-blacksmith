@@ -214,25 +214,38 @@ static void navigate(struct rf_menu *m, u32 menu) {
   m->handled = 1;
 }
 
+/*
+ * The START menu's windows are a row higher than the game's (UP in
+ * src/patches/menu-pages.ts), clear of a phone's navigation bar, which covers
+ * the screen's bottom.
+ */
+#define MENU_UP 16
 /* The help bar's place while the list shows: in the bottom left corner, as the list runs down the right. */
 #define HELP_X 8
 #define HELP_TEXT_X (HELP_X + 8)
 static u16 help_x; /* the game's own, while it's moved; else 0 */
-static s16 help_text_x;
+static u16 help_y;
+static s16 help_text_x, help_text_y;
 
 static void help_left(void) {
   if (!rf_help_rect || help_x) return;
   help_x = rf_help_rect->x;
+  help_y = rf_help_rect->y;
   help_text_x = rf_help_rect->text_x;
+  help_text_y = rf_help_rect->text_y;
   rf_help_rect->x = HELP_X;
+  rf_help_rect->y = (u16)(help_y - MENU_UP);
   rf_help_rect->text_x = HELP_TEXT_X;
+  rf_help_rect->text_y = (s16)(help_text_y - MENU_UP);
 }
 
 /* Back, for the screens that show the bar without the list. */
 static void help_back(void) {
   if (!help_x) return;
   rf_help_rect->x = help_x;
+  rf_help_rect->y = help_y;
   rf_help_rect->text_x = help_text_x;
+  rf_help_rect->text_y = help_text_y;
   help_x = 0;
 }
 
@@ -369,10 +382,10 @@ static void menu(u8 *arg) {
 
 /* --- Drawing (after the menu's own layer draw), as the game's Options. --- */
 
-/* The list: the village's Options' place and width (rf_list_window, runtime.c). */
+/* The list: the village's Options' place and width, a row up (rf_list_window, runtime.c). */
 #define ALPHA 0xff
 #define LIST_X 232
-#define LIST_Y 40
+#define LIST_Y (40 - MENU_UP)
 #define LIST_COLUMNS 32
 #define GLYPH 14
 #define VALUE_X 0xc4  /* values centre at the list's x + this */
