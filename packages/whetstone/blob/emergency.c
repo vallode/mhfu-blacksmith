@@ -146,6 +146,7 @@ static u16 *chance_at(const u8 *header, u32 k) {
 
 /* On the quest's first frame: its elites come later in this hook (inits.h). */
 static void note_pay(u8 *q) {
+  if (rf_perks_fortune_again) rf_perks_fortune_again(); /* on it still from a quest left, where it wasn't read again */
   const u8 *header = pay.header = header_of(q);
   pay.main = header ? rf_main_rewards(q) : 0;
   pay.n = 0;

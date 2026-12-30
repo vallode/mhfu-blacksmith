@@ -30,7 +30,16 @@ const NATIVES = {
 const LOG = { rf_hunts_recent: 0x08900080, rf_hunts_now: 0x08900090, rf_hunts_id: 0x089000a0 };
 const MAC = 0x09a50000;
 const PACKET = 0x09a40000;
-const SEQUENCE = [BUTTON.up, BUTTON.right, BUTTON.down, BUTTON.left, BUTTON.up, BUTTON.up];
+const SEQUENCE = [
+  BUTTON.up,
+  BUTTON.right,
+  BUTTON.down,
+  BUTTON.left,
+  BUTTON.up,
+  BUTTON.up,
+  BUTTON.left,
+  BUTTON.right,
+];
 
 function linkWindow({ log = false } = {}) {
   let online = true;
@@ -76,7 +85,7 @@ function linkWindow({ log = false } = {}) {
     cpu.call(cpu.u32(setting + 0x14), [1]); // the row's set
     assert.ok(panel, "the window opens");
   };
-  /** Opens the window and presses the six buttons. */
+  /** Opens the window and presses the eight buttons. */
   const enter = () => {
     open();
     for (const button of SEQUENCE) cpu.call(cpu.u32(panel + 4), [button]);
@@ -133,7 +142,7 @@ test("the entered sequence goes out once, then again every RESEND_EVERY frames u
   const first = w.sent[0]!;
   assert.equal(first.readUInt32LE(0), MAGIC);
   assert.equal(first[4], ENTER);
-  assert.deepEqual([...first.subarray(HEADER, HEADER + 6)], [4, 5, 6, 7, 4, 4]);
+  assert.deepEqual([...first.subarray(HEADER, HEADER + 8)], [4, 5, 6, 7, 4, 4, 7, 5]);
   for (let k = 1; k < RESEND_EVERY; k++) w.frame();
   assert.equal(w.sent.length, 1, "not before RESEND_EVERY frames");
   w.frame();
@@ -191,7 +200,7 @@ test("with PPSSPP's relay off the window says so up front, and takes and sends n
   for (const line of w.help().split("\n")) assert.ok(line.length <= 26, line);
   w.enter();
   assert.match(w.text(), /Relay off or blocked, or PPSSPP older than 1\.20/);
-  assert.doesNotMatch(w.text(), /Press the six buttons|No answer/);
+  assert.doesNotMatch(w.text(), /Press the eight buttons|No answer/);
   assert.equal(w.sent.length, 0);
   assert.equal(w.closesOnStart(), true);
   const id = Array.from({ length: 16 }, (_, k) => 0x40 + k);
@@ -199,7 +208,7 @@ test("with PPSSPP's relay off the window says so up front, and takes and sends n
   assert.deepEqual(w.id(), new Array(16).fill(0), "nothing was asked for");
   w.setRelay(true);
   w.open();
-  assert.match(w.text(), /Press the six buttons/);
+  assert.match(w.text(), /Press the eight buttons/);
 });
 
 test("with the relay off until the next start, the window says to start again", () => {

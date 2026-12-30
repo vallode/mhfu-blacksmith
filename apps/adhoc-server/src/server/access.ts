@@ -3,7 +3,7 @@
  * on; this checks the token it adds, so a mistake in its settings doesn't open the players'
  * addresses to everyone. Requests made on the machine itself (curl, an SSH tunnel) need none.
  */
-import { createPublicKey, verify, type JsonWebKey, type KeyObject } from "node:crypto";
+import { createPublicKey, verify, type KeyObject, type webcrypto } from "node:crypto";
 import type http from "node:http";
 
 export interface AccessOptions {
@@ -92,7 +92,7 @@ export class Access {
         signal: AbortSignal.timeout(5000),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const { keys } = (await res.json()) as { keys: (JsonWebKey & { kid: string })[] };
+      const { keys } = (await res.json()) as { keys: (webcrypto.JsonWebKey & { kid: string })[] };
       this.keys = new Map(keys.map((k) => [k.kid, createPublicKey({ key: k, format: "jwk" })]));
     } catch (error) {
       this.options.log?.(`dashboard: couldn't read Access's keys: ${(error as Error).message}`);

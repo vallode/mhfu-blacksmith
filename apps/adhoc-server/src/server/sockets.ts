@@ -18,17 +18,16 @@ export const OUT_LIMIT = 1 << 20;
  * How the kernel looks after a connection that says nothing: a probe each
  * `initialDelay`, which also keeps a home router's entry for an idle relay
  * socket, and once one goes unanswered, one each `interval` until `count` have.
- * That has to outlast the hub's own patience (hub.ts, CTL_IDLE_MS), which is
+ * That has to outlast the hub's own patience (hub/constants.ts, CTL_IDLE_MS), which is
  * what ends a silent player's session: by default Node sends ten a second
  * apart, which cut a hunter whose network stalled off after 40 s.
  */
 export const KEEP_ALIVE = { initialDelay: 30_000, interval: 15_000, count: 14 };
 
-/** `KEEP_ALIVE` on a socket. An older Node, and @types/node, know only the first two. */
+/** `KEEP_ALIVE` on a socket. */
 function keepAlive(socket: net.Socket): void {
   const { initialDelay, interval, count } = KEEP_ALIVE;
-  const all = [true, initialDelay, interval, count] as unknown as [boolean, number];
-  socket.setKeepAlive(...all);
+  socket.setKeepAlive(true, initialDelay, interval, count);
 }
 
 export class Sockets {
@@ -78,7 +77,7 @@ export class Sockets {
   /** Feeds the hub what a connection it knows as `link` reads. */
   wire(socket: net.Socket, link: Link): void {
     keepAlive(socket); // one handed over too: an older release may have set it otherwise
-    socket.on("data", (chunk) => this.hub.data(link, chunk));
+    socket.on("data", (chunk: Buffer) => this.hub.data(link, chunk));
     let error: NodeJS.ErrnoException | undefined;
     socket.on("error", (e) => (error ??= e));
     socket.on("close", () => {

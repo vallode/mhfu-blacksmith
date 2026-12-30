@@ -186,6 +186,7 @@ import { climbReport, patchClimbSpeed } from "./patches/climb.js";
 import { loadedGunlanceReport, patchLoadedGunlance } from "./patches/loaded-gunlance.js";
 import { patchSmallBodies, smallBodiesReport } from "./patches/small-bodies.js";
 import { addRareSound } from "./patches/rare-sound.js";
+import { patchCrabBlood } from "./patches/crab-blood.js";
 import { locateMonsterChunks } from "mhfu-extract/src/monsters/hitzones.js";
 import { addAlternativeGoals } from "./patches/alternative-goals.js";
 import { bringCephalosCloser, easierLiverOfLegend } from "./patches/liver-of-legend.js";
@@ -938,6 +939,10 @@ const DATA_MODS: readonly StaticMod<LateContext>[] = [
   {
     on: ({ settings }) => settings["village.downloadBonuses"],
     apply: ({ game, edits }) => downloadBonusesReport(patchDownloadBonuses(game, edits)),
+  },
+  {
+    on: ({ settings }) => settings["monsterAi.blueCrabBlood"],
+    apply: ({ game, edits }) => patchCrabBlood(game.gameSub, edits),
   },
   {
     on: ({ settings }) => settings["pouch.rareSound"],

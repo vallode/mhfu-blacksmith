@@ -27,7 +27,7 @@ class Probe {
   closedAt = 0;
   private readonly start = Date.now();
   constructor(readonly socket: net.Socket) {
-    socket.on("data", (d) => this.chunks.push(d));
+    socket.on("data", (d: Buffer) => this.chunks.push(d));
     socket.on("close", () => {
       this.closed = true;
       this.closedAt = Date.now() - this.start;

@@ -59,7 +59,7 @@ function render(): void {
     );
     set(
       "errs-text",
-      "Each was a throw the server caught, and the player it came from was dropped. Their stacks are in " +
+      "Each was a throw the server caught, and the player it came from, if any, was dropped. Their stacks are in " +
         (several() ? "that server's log." : "the log."),
     );
     set("tab-log-n", own ? String(own.n) : "");

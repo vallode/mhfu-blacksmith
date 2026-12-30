@@ -147,7 +147,7 @@ can stand in for them. On top:
   the connection it came from is dropped (an HTTP request gets a 500); everyone
   else goes on.
 - **Linking** (with `LINK_SECRET`). Players link their hunters to Discord
-  accounts: the bot asks for six buttons and the player presses them in game
+  accounts: the bot asks for eight buttons and the player presses them in game
   (`src/link.ts`; the game's side is [Linking to
   Discord](../../packages/whetstone/docs/multiplayer.md#linking-to-discord)).
   The game's packets go to the beacon's MAC, which joining the village's
@@ -643,7 +643,28 @@ pnpm --filter adhoc-server load --clients 64 --seconds 20
 runs synthetic ghost clients sending as a stock PPSSPP does, a copy per peer
 (`--groups 5` spreads them over five groups, `--moving 0.5` keeps half
 standing), and prints what they sent and got, the delay, and the server's
-counters and CPU.
+counters and CPU. `lost` counts the clients dropped before the end, and any
+fails the run.
+
+The clients log in as the EU disc (`ULES01213`). `--game WHST00001` makes them
+Whetstone's players, whom the server welcomes in chat and lets hear the beacon.
+Current discs log in as `WHST00002`, which plays with it, but in `POKKE` those
+are told of nobody and send to the hub, which the script doesn't do: it refuses
+that in one `POKKE` group, so give them another `--group`.
+
+To load linked servers, start one run for each at once, with the same `--group`
+and `--game` and its own `--first`, as a client's MAC comes from its number and
+a second login on a MAC takes the first one's place:
+
+```bash
+pnpm --filter adhoc-server load --clients 8 --group MHP2Q00 &
+pnpm --filter adhoc-server load --clients 8 --group MHP2Q00 --first 9 \
+  --ctl-port 37312 --po-port 37313 --stats-port 38888
+```
+
+Each run reports its own clients and its own server. From one address the runs
+share the 16 a group takes (`MAX_GROUP_PER_ADDRESS`), and the delay is only
+right between runs on one machine's clock.
 
 ## Deploy
 
@@ -675,8 +696,10 @@ under its players (`src/handover.ts`). The running server starts the next one
 and, once that's ready, hands it every open socket, the listening ones too,
 and all it knows (groups, pact votes, Soullink's health, links waiting for
 their buttons, the dashboard's samples), then ends. No connection closes, so
-PPSSPP and the game see only a pause: mostly 12 to 20 ms, 72 ms at worst, with
-74 players, **measured** on Debian 13 in a container with 64 of them moving. What arrives in it waits
+PPSSPP and the game see only a pause. **Measured** on Debian 13 in a container,
+with 74 players, 64 of them moving: mostly 12 to 20 ms, 72 ms at worst.
+**Measured**, live, from two days of logs to 30 December 2026: 17 to 73 ms with
+0 to 51 connections, typically 38 to 48 ms in Germany. What arrives in the pause waits
 in the kernel, and nothing is lost.
 
 - A release that doesn't start changes nothing: the old one runs on, and the
@@ -909,10 +932,21 @@ and the stats, and is the code the tests cover.
 
 ## Cost
 
-The CX33 is already rented, so this adds nothing up to the traffic it
+The CX33, the home, is already rented, so it adds nothing up to the traffic it
 includes: 20 TB a month out in Hetzner's EU locations, then €1 a TB. Traffic
-in is free. What a stock PPSSPP sends is a copy per peer, so the server's
-traffic grows with the square of a group's size:
+in is free. The other two are rented for this:
+
+| Server              | Listed price, a month, untaxed | Traffic included |
+| ------------------- | ------------------------------ | ---------------- |
+| Singapore, CPX02    | €7.99 (on 19 December 2026)    | 0.5 TB a month   |
+| Miami, `vc2-1c-1gb` | $5 (on 29 December 2026)       | not recorded     |
+
+What those two charge for traffic past what's included isn't recorded here.
+
+Every player is sent each of the others' ghosts, so the traffic out grows with
+the square of a group's size. A version 1 disc also uploads a copy per peer; a
+version 2 disc sends each packet once, to the hub, in fewer bytes.
+Version 1, all on one server:
 
 | Players              | Online                   | Out a month | Over the 20 TB |
 | -------------------- | ------------------------ | ----------- | -------------- |
@@ -925,9 +959,42 @@ traffic grows with the square of a group's size:
 
 **Estimated** from the measured rates below: 15 ghost packets a second moving
 and 2 standing, each 70 bytes through the relay plus about 30 of TCP/IP once
-writes are batched.
+writes are batched. A version 2 state is 32 bytes smaller, so its traffic out is
+about two thirds of this (**estimated**). Linked servers split the players between
+them, and add a copy of what crosses from one to another.
 
 ## Measurements
+
+**Measured, live,** 30 December 2026: the three linked servers, in short readings
+(13 to 40 s) with 12 to 14 players on.
+
+| Server    | Datagrams in/s | CPU of a core |
+| --------- | -------------- | ------------- |
+| Germany   | 105 to 286     | 5.8 to 9.4%   |
+| Miami     | 177 to 213     | 4.5 to 6.4%   |
+| Singapore | 36 to 99       | 2.5 to 3.1%   |
+
+**Measured,** 30 December 2026, on one Mac: three linked servers, parties of 4
+spread over them. The figures are the server's with the most clients. Delay was
+3 ms at p50 and 5 to 8 ms at most.
+
+| Load                | Datagrams in/s | CPU of a core |
+| ------------------- | -------------- | ------------- |
+| Parties of 4        | 358            | 2.45%         |
+| Three times as many | 1,079          | 2.47%         |
+
+Idle on the same Mac, a server used 0.12% of a core on its own and 0.22% linked.
+
+From 27 December only what follows a write within `FLUSH_MS` waits, and that is
+3 ms. **Measured** then, in a Linux container on this Mac (8 cores), 64 moving players: p50 from 10 to
+5 ms, CPU from 20-25% to 27% of a core, writes from about 4,000 to 11,600 a second. Four
+players sending at random times, on macOS: 9.7 ms on average before, 0.6 now.
+
+### Earlier, one server
+
+What follows was measured in early December 2026, on one server, with version 1
+discs, before `FLUSH_MS` became 3 ms on 27 December. The rates a player sends at
+still hold for a version 1 disc; the CPU and delay figures are history.
 
 **Measured, PPSSPP:** 16 headless instances of upstream PPSSPP (the fork's
 branch `agent/adhoc-session-server`, which is upstream plus a test-tool flag)
@@ -950,7 +1017,7 @@ header). A moving player sends 15 a second to each peer, a standing one 2.
 **Measured, live:** 8 headless PPSSPPs on this Mac through
 `adhoc.vallode.com` (the CX33, Node 26), all moving: all 8 joined `POKKE`
 and each heard the other 7; the server relayed 839 datagrams a second at 4.6%
-of one core (0.03% idle), 77 MB.
+of one core, 77 MB.
 
 **Measured, load generator** (`scripts/load.ts`: synthetic ghosts, each
 datagram in its own write as PPSSPP sends them, everyone moving, one village).
@@ -958,25 +1025,15 @@ CPU is a share of one core; the server is one Node thread. Per datagram the
 cost is mostly reading and writing sockets, so the server batches its writes
 (`FLUSH_MS`, 10 ms in this table) and does as little else as it can per datagram.
 
-| Where                                  | Players | Datagrams in/s | Reads/s | Writes/s | CPU   | Per datagram | Delay p50 / p99 |
-| -------------------------------------- | ------- | -------------- | ------- | -------- | ----- | ------------ | --------------- |
-| CX33, load on the same machine, before | 32      | 15,030         | 2,104   | 7,389    | 27.1% | 18.1 µs      | 3 / 5 ms        |
-| CX33, load on the same machine, 10 ms  | 32      | 15,024         | 5,278   | 2,456    | 21.6% | 14.4 µs      | 7 / 13 ms       |
-| CX33, load on the same machine, before | 64      | 60,486         | 7,416   | 22,286   | 73.4% | 12.1 µs      | 3 / 10 ms       |
-| CX33, load on the same machine, 10 ms  | 64      | 60,802         | 24,228  | 5,869    | 52.7% | 8.7 µs       | 8 / 14 ms       |
-| CX33 from this Mac, before             | 48      | 35,225         | 2,405   | 9,723    | 56.2% | 15.9 µs      | 186 / 279 ms    |
-| This Mac, 10 ms                        | 64      | 60,348         | 12,495  | 2,983    | 14.5% | 2.4 µs       | 8 / 13 ms       |
+| Where                                 | Players | Datagrams in/s | Reads/s | Writes/s | CPU   | Per datagram | Delay p50 / p99 |
+| ------------------------------------- | ------- | -------------- | ------- | -------- | ----- | ------------ | --------------- |
+| CX33, load on the same machine, 10 ms | 32      | 15,024         | 5,278   | 2,456    | 21.6% | 14.4 µs      | 7 / 13 ms       |
+| CX33, load on the same machine, 10 ms | 64      | 60,802         | 24,228  | 5,869    | 52.7% | 8.7 µs       | 8 / 14 ms       |
+| This Mac, 10 ms                       | 64      | 60,348         | 12,495  | 2,983    | 14.5% | 2.4 µs       | 8 / 13 ms       |
 
-Since 2026-12-27 only what follows a write within `FLUSH_MS` waits, and that is
-3 ms. In a Linux container on this Mac (8 cores), 64 moving players: p50 from 10 to
-5 ms, CPU from 20-25% to 27% of a core, writes from about 4,000 to 11,600 a second. Four
-players sending at random times, on macOS: 9.7 ms on average before, 0.6 now.
-
-"Before" is the first release (2 ms batches, a header allocated and a hex MAC
-key built per datagram). With 10 ms, writes fell to a quarter; what's left is mostly
-Node's cost per read, and reads go up as the server gets less busy (it reads
-sooner, so each read holds fewer datagrams). The delay over the internet is
-the round trip between this Mac and Falkenstein. With interest on (16 near),
+With 10 ms, writes fell to a quarter of the first release's (2 ms batches); what's
+left is mostly Node's cost per read, and reads go up as the server gets less busy (it
+reads sooner, so each read holds fewer datagrams). With interest on (16 near),
 each player's download at 64 fell from 65 to 23 KB/s. Memory stayed under
 140 MB.
 
@@ -986,5 +1043,3 @@ weren't measured on it; the first release's 2 ms took 73%); players on many netw
 one load generator does, so leave room. Past that, groups can run in a
 process each; one village past about 90 moving players would need a relay
 that costs less per read than Node does.
-
-**Estimated:** the traffic table above, from the measured rates.
