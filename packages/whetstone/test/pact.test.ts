@@ -16,6 +16,7 @@ import {
   ITEM_BOX,
   HUNTER_POUCH,
   LIVE_POUCH,
+  CLEARED_FN,
   EXTERNS,
   FREE_SLOT_FN,
   LARGE,
@@ -1635,6 +1636,24 @@ test("more quest rewards are offered only where all of them fit in 9 draws", () 
     // 7 draws: room for +1 and +2, not +3; 9: none.
     assert.deepEqual([...seen].sort(), base === 7 ? [1, 2] : []);
   }
+});
+
+test("more quest rewards leave room for an elite's that's still to come", () => {
+  // `quest` runs a frame at once: its own native that answers 1 stands in for elite.c's count.
+  const one = () => 1;
+  const q = quest(
+    ...([undefined, undefined, undefined, undefined, undefined, undefined, undefined] as const),
+    { ...EXTERNS, ...{ rf_elite_owed: CLEARED_FN } },
+    one,
+  );
+  const seen = new Set<number>();
+  for (let n = 1; n < 100; n++) {
+    q.setUpQuest(90000 + n);
+    q.cpu.setU8(TABLES + 3, 7);
+    q.settle();
+    for (const o of offers(q.frame()).filter(moreDraws)) seen.add(amount(o));
+  }
+  assert.deepEqual([...seen], [1], "7 draws and the elite's");
 });
 
 /** A main table's { chance, item, amount } entries, written to the file at +0x7A0 where the test tables point. */

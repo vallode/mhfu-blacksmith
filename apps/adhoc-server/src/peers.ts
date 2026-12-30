@@ -339,7 +339,7 @@ export class Peers {
       buffered: () => socket.writableLength,
       close: () => socket.destroy(),
     };
-    socket.on("data", (data) => session.received(transport, data));
+    socket.on("data", (data: Buffer) => session.received(transport, data));
     socket.on("close", () => session.detach(transport));
     session.attach(transport);
   }

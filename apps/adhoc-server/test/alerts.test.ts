@@ -84,7 +84,7 @@ test("line ignores info and warn lines", () => {
 test("line posts the first error at once", () => {
   const { alerts, posted } = alertsAt();
   alerts.line(logLine("error", "boom"));
-  assert.deepEqual(posted, ["error caught, the player it came from dropped:\n```\nboom\n```"]);
+  assert.deepEqual(posted, ["error caught:\n```\nboom\n```"]);
 });
 
 test("line counts later errors in the window without posting; sample sums them once it has passed", () => {
@@ -136,10 +136,7 @@ test("sample says nothing about errors when none are pending", () => {
 test("a long error line is cut inside the code block", () => {
   const { alerts, posted } = alertsAt();
   alerts.line(logLine("error", "e".repeat(5000)));
-  assert.equal(
-    posted[0],
-    "error caught, the player it came from dropped:\n```\n" + "e".repeat(1700) + "\n…\n```",
-  );
+  assert.equal(posted[0], "error caught:\n```\n" + "e".repeat(1700) + "\n…\n```");
   assert.ok(posted[0]!.length < 1900);
 });
 

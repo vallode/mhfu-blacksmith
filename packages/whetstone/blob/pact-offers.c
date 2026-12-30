@@ -555,7 +555,10 @@ static void new_quest(u8 *q, u8 *header) {
   if (training) kinds &= ~(needs_t)(NEEDS_POUCH | NEEDS_BAG | NEEDS_AMMO);
   rewards_main = main_table(q);
   /* An arena quest's roll draws its main table ARENA_DRAWS times, whatever the table says (21016's says 0). */
-  const u32 draws = !rewards_main ? MAX_DRAWS : *(u32 *)(header + QFILE_ARENA) ? ARENA_DRAWS : rewards_main[REWARDS_DRAWS];
+  const u32 owed = rf_elite_owed ? rf_elite_owed() : 0; /* elites that add theirs once they're downed */
+  const u32 draws = !rewards_main                    ? MAX_DRAWS
+                    : *(u32 *)(header + QFILE_ARENA) ? ARENA_DRAWS
+                                                     : rewards_main[REWARDS_DRAWS] + owed;
   /* None on a gathering quest, which pays for what was gathered. */
   room = !gathering && draws < MAX_DRAWS ? (u8)(MAX_DRAWS - draws) : 0;
   if (voted) {

@@ -738,7 +738,9 @@ test(
       server.use(name);
       const reply = await server.reload({ WELCOME: "" });
       assert.deepEqual([reply.code, reply.text.trim()], [0, "handed over"]);
-      assert.equal((await server.stats()).release, name);
+      const { release, inherited } = await server.stats();
+      assert.equal(release, name);
+      assert.ok((inherited as { logins: number }).logins >= 1, "it says it took over");
       pids.push(server.pid());
       await new Promise((resolve) => setTimeout(resolve, 100));
     }

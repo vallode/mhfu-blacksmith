@@ -116,12 +116,20 @@ static u32 random(void) {
 /* Rare Scent: below this chance (inclusive) a list's rarest entries weigh double. */
 #define RARE_MOST 20
 
+/* What an entry is rare by: the list's own chance, without an elite's rise (elite.c) or Fortune's doubling (perks-fortune.c). */
+static u32 own_chance(const u16 *e) {
+  const u32 own = rf_elite_unraised ? rf_elite_unraised(e) : *e;
+  if (own != *e) return own; /* the quest's own, before either */
+  return rf_perks_fortune_undoubled ? rf_perks_fortune_undoubled(e) : own;
+}
+
 u32 rf_hook5(const u16 *list, u16 *quantity) {
   u32 stride = quantity ? 3 : 2;
   u32 total = 0, least = NONE, count = 0;
   for (const u16 *e = list; *e != NONE; e += stride) {
     total += *e;
-    if (*e && *e < least) least = *e;
+    const u32 own = own_chance(e);
+    if (own && own < least) least = own;
     count++;
   }
   const u16 *best = 0, *first = 0;
@@ -132,7 +140,7 @@ u32 rf_hook5(const u16 *list, u16 *quantity) {
     if (rolls > 1 && count > 1 && least <= RARE_MOST && perk(RF_POOGIE_RARE)) {
       rare = least * 5;
       for (const u16 *e = list; *e != NONE; e += stride) {
-        if (*e && *e * 4 <= rare) total += *e;
+        if (own_chance(e) * 4 <= rare) total += *e;
       }
     }
     for (; rolls; rolls--) {
@@ -140,12 +148,12 @@ u32 rf_hook5(const u16 *list, u16 *quantity) {
       const u16 *e = list;
       for (;;) {
         roll -= *e;
-        if (rare && *e && *e * 4 <= rare) roll -= *e;
+        if (rare && own_chance(e) * 4 <= rare) roll -= *e;
         if (roll < 0) break;
         e += stride;
       }
       if (!first) first = e;
-      if (!best || *e < *best) best = e;
+      if (!best || own_chance(e) < own_chance(best)) best = e;
     }
   }
   if (quantity) *quantity = best ? best[2] : 0;

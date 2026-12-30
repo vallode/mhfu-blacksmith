@@ -68,7 +68,7 @@ import type { TrackerState } from "./stats.js";
  */
 export const STATE_VERSION = 1;
 /** The versions this release can go on from. */
-const READS = [STATE_VERSION];
+export const READS = [STATE_VERSION];
 
 /** Whether this release can go on from a state of this version: a handed one, or state-file.ts's. */
 export function canRead(version: unknown): boolean {

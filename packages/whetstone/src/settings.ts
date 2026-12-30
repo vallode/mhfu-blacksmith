@@ -202,6 +202,14 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "monsterAi.blueCrabBlood",
+    section: "Monster stats",
+    label: "Blue crab blood",
+    help: "Crabs bleed a deep blue when hit: Hermitaurs, Ceanataurs, their Daimyo and Shogun kin and Shen Gaoren. Everyone else bleeds as before.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "monsterAi.smallHits",
     section: "Monster stats",
     label: "Large monsters scatter small ones",
@@ -712,7 +720,7 @@ const OPTIONS = [
     points: [
       "+50% health, +30% damage, +10% speed, longer rages",
       "Shorter pauses between moves, quicker turns and recoveries",
-      "An extra reward draw, +50% zenny and rarer rewards",
+      "An extra reward draw, +50% zenny and rarer rewards for hunting it",
     ],
     type: { kind: "boolean" },
     default: true,
