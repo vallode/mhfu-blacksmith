@@ -890,6 +890,8 @@ in is free. The other two are rented for this:
 | Singapore, CPX02    | €7.99 (on 19 December 2026)    | 0.5 TB a month   |
 | Miami, `vc2-1c-1gb` | $5 (on 29 December 2026)       | not recorded     |
 
+What those two charge for traffic past what's included isn't recorded here.
+
 Every player is sent each of the others' ghosts, so the traffic out grows with
 the square of a group's size. A version 1 disc also uploads a copy per peer; a
 version 2 disc sends each packet once, to the hub, in fewer bytes.
@@ -932,6 +934,11 @@ spread over them. The figures are the server's with the most clients. Delay was
 
 Idle on the same Mac, a server used 0.12% of a core on its own and 0.22% linked.
 
+From 27 December only what follows a write within `FLUSH_MS` waits, and that is
+3 ms. **Measured** then, in a Linux container on this Mac (8 cores), 64 moving players: p50 from 10 to
+5 ms, CPU from 20-25% to 27% of a core, writes from about 4,000 to 11,600 a second. Four
+players sending at random times, on macOS: 9.7 ms on average before, 0.6 now.
+
 ### Earlier, one server
 
 What follows was measured in early December 2026, on one server, with version 1
@@ -973,11 +980,6 @@ cost is mostly reading and writing sockets, so the server batches its writes
 | CX33, load on the same machine, 10 ms | 64      | 60,802         | 24,228  | 5,869    | 52.7% | 8.7 µs       | 8 / 14 ms       |
 | This Mac, 10 ms                       | 64      | 60,348         | 12,495  | 2,983    | 14.5% | 2.4 µs       | 8 / 13 ms       |
 
-From 27 December only what follows a write within `FLUSH_MS` waits, and that is
-3 ms. **Measured** then, in a Linux container on this Mac (8 cores), 64 moving players: p50 from 10 to
-5 ms, CPU from 20-25% to 27% of a core, writes from about 4,000 to 11,600 a second. Four
-players sending at random times, on macOS: 9.7 ms on average before, 0.6 now.
-
 With 10 ms, writes fell to a quarter of the first release's (2 ms batches); what's
 left is mostly Node's cost per read, and reads go up as the server gets less busy (it
 reads sooner, so each read holds fewer datagrams). With interest on (16 near),
@@ -990,5 +992,3 @@ weren't measured on it; the first release's 2 ms took 73%); players on many netw
 one load generator does, so leave room. Past that, groups can run in a
 process each; one village past about 90 moving players would need a relay
 that costs less per read than Node does.
-
-**Estimated:** the traffic table above, from the measured rates.
