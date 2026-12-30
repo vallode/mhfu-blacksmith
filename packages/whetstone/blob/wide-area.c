@@ -43,9 +43,6 @@ __attribute__((weak)) u32 rf_perks_drink(u32 frames, u32 cool);
 
 #define DRINK_FRAMES 18000  /* 10 minutes */
 
-/* The effect's kinds, and its size as the game gives it, 4.0. */
-enum { FX_HEAL, FX_CURE, FX_ATTACK, FX_DEFENSE, FX_COOL = 5, FX_HOT, FX_IMMUNIZER };
-#define FX_SIZE 0x40800000
 /* The notices' lines: "Heat endurance increased!", "Cold ..." and the Immunizer's. */
 enum { LINE_COOL = 0x10, LINE_HOT, LINE_IMMUNIZER = 0x17 };
 
@@ -55,22 +52,7 @@ static int asks(const u8 *fn, const u8 *h, u32 skill) {
   return (rf_call8(fn, (u32)h, skill, 0, 0, 0, 0, 0, 0) & 0xff) != 0;
 }
 
-/* effect(h, 0, kind, 10, 0). Its float goes in $f12, set just before the call. */
-static void sparkle(u8 *h, u32 kind) {
-  register u32 r4 __asm__("$4") = (u32)h;
-  register u32 r5 __asm__("$5") = 0;
-  register u32 r6 __asm__("$6") = kind;
-  register u32 r7 __asm__("$7") = 10;
-  register u32 r8 __asm__("$8") = 0;
-  register u32 r24 __asm__("$24") = FX_SIZE;
-  register u32 r25 __asm__("$25") = (u32)rf_wide_effect;
-  __asm__ volatile(".set push\n.set hardfloat\n.set noreorder\nmtc1 $24,$f12\njalr $25\nnop\n"
-                   ".set pop"
-                   : "+r"(r4), "+r"(r5), "+r"(r6), "+r"(r7), "+r"(r8), "+r"(r24), "+r"(r25)
-                   :
-                   : "$1", "$2", "$3", "$9", "$10", "$11", "$12", "$13", "$14", "$15", "$31",
-                     "hi", "lo", "memory");
-}
+static void sparkle(u8 *h, u32 kind) { rf_sparkle(rf_wide_effect, h, kind); }
 
 /* Under the party's Soullink each hunter's heal adds to the one health, as with the game's Potion share. */
 static void heal(u8 *me, u32 health, u32 level) {

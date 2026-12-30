@@ -318,4 +318,25 @@ static inline u32 rf_hit_look(const struct rf_hit *h, u32 comrade) {
   return look | (quality >= 2 || (!quality && !melee && h->zone[3] >= 45) ? RF_HIT_WEAK : 0);
 }
 
+/* The glow on a hunter or Comrade an item or a song helps: its kinds, and its size as the game gives it, 4.0. */
+enum { FX_HEAL, FX_CURE, FX_ATTACK, FX_DEFENSE, FX_COOL = 5, FX_HOT, FX_IMMUNIZER };
+#define FX_SIZE 0x40800000
+
+/* `effect(unit, 0, kind, 10, 0)`, the game's. Its float goes in $f12, set just before the call. */
+static inline void rf_sparkle(const void *effect, u8 *unit, u32 kind) {
+  register u32 r4 __asm__("$4") = (u32)unit;
+  register u32 r5 __asm__("$5") = 0;
+  register u32 r6 __asm__("$6") = kind;
+  register u32 r7 __asm__("$7") = 10;
+  register u32 r8 __asm__("$8") = 0;
+  register u32 r24 __asm__("$24") = FX_SIZE;
+  register u32 r25 __asm__("$25") = (u32)effect;
+  __asm__ volatile(".set push\n.set hardfloat\n.set noreorder\nmtc1 $24,$f12\njalr $25\nnop\n"
+                   ".set pop"
+                   : "+r"(r4), "+r"(r5), "+r"(r6), "+r"(r7), "+r"(r8), "+r"(r24), "+r"(r25)
+                   :
+                   : "$1", "$2", "$3", "$9", "$10", "$11", "$12", "$13", "$14", "$15", "$31",
+                     "hi", "lo", "memory" RF_CALL_FPU_CLOBBERS);
+}
+
 #endif

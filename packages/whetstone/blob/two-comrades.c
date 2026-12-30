@@ -24,6 +24,10 @@
  * - Names: the game keeps one name, of the Comrade last chosen, in the save.
  *   Each chosen one's is kept here, for the quest's name plates, and so is
  *   the second's coloration, which a quest has no words for.
+ * - Horns: a Comrade's song helps itself and its hunter, nobody else. The
+ *   other Comrade gets it too, as the game gives a Comrade its hunter's flute:
+ *   in the same area, and not while it's underground. Nor at 0 health, where
+ *   the flute would spare it its knockout.
  * - Comrade Info (START, Reference) is half the screen wide: the second one's
  *   page is drawn beside the first's.
  * - Two Comrades that follow the same hunter walk in the same spot, so the
@@ -55,6 +59,7 @@ extern const u8 rf_comrades_color_text[];
 extern const u16 rf_comrades_colors[];
 /* The town's frame, `tick(town)`: the town object, whose state (s32 at 0) is 0 with the hunter free. */
 extern const u8 rf_comrades_town[];
+extern const u8 rf_comrades_effect[]; /* rf_sparkle's */
 void sceKernelDcacheWritebackAll(void);
 void sceKernelIcacheInvalidateAll(void);
 /* perks-felyne.c: whether the perk is owned. Without it, the game takes its one Comrade. */
@@ -75,6 +80,11 @@ enum {
   LIST_FIRST,
   INFO,
   INFO_MARK,
+  HORN_HEAL,
+  HORN_BIG_HEAL,
+  HORN_DEMON,
+  HORN_ARMOR,
+  HORN_CURE,
   SITES
 };
 
@@ -416,6 +426,71 @@ static void frame(u8 *hud) {
   }
 }
 
+/* --- Horns --- */
+
+#define SONG_PLAYING 1 /* CM_STATE */
+#define SONG_SOUNDED 2
+/* What each song gives, as the game has it for the Comrade that plays it. */
+#define SONG_HEAL 20
+#define SONG_BIG_HEAL 40
+#define SONG_ATTACK 10
+#define SONG_DEFENSE 40
+#define SONG_FRAMES 5400
+
+/* A Comrade's unit, where a song writes. */
+#define ATTACK_UP 0x3d4      /* u8 */
+#define DEFENSE_UP 0x3d8     /* u8 */
+#define POISON_TIME 0x388    /* u16 */
+#define FLAG_POISONED 0x8000 /* PERSON_FLAGS */
+#define VTABLE_HEAL 0x68     /* heal(unit, health) */
+
+/* The other of the two Comrades on the quest, or 0. */
+static u8 *partner(const u8 *unit) {
+  u8 *also = alive();
+  if (!also) return 0;
+  u8 *first = ((u8 **)(*rf_comrades_units + UNITS_SLOTS))[1];
+  if (!first || first[UNIT_TYPE] != TYPE_COMRADE) return 0;
+  return unit == also ? first : unit == first ? also : 0;
+}
+
+/* song(unit, big), each frame of a Comrade's horn: as it sounds, the other Comrade's share. */
+static void horn(struct rf_menu *m, u32 k) {
+  const u8 *unit = (const u8 *)m->args[0];
+  u8 *to = partner(unit);
+  if (!to) return;
+  const u32 was = unit[CM_STATE];
+  m->handled = 1;
+  m->result = (s32)game(m);
+  if (was != SONG_PLAYING || unit[CM_STATE] != SONG_SOUNDED) return;
+  u32 *flags = (u32 *)(to + PERSON_FLAGS);
+  if (*(const u16 *)(to + UNIT_AREA) != *(const u16 *)(unit + UNIT_AREA)) return;
+  /* At 0 health it's about to burrow away beaten: healed first, it would only rest (EU 0x09A77FA4). */
+  if ((*flags & PERSON_UNDERGROUND) || *(const s16 *)(to + UNIT_HP) <= 0) return;
+  if (k == HORN_HEAL || k == HORN_BIG_HEAL) {
+    /* Under Soullink each one's heal adds to the one health, as the hunter's Health Flute does. */
+    const u8 *const *vtable = *(const u8 *const **)to;
+    rf_call8(vtable[VTABLE_HEAL / 4], (u32)to, k == HORN_HEAL ? SONG_HEAL : SONG_BIG_HEAL, 0, 0, 0, 0, 0, 0);
+    rf_sparkle(rf_comrades_effect, to, FX_HEAL);
+  } else if (k == HORN_DEMON) {
+    to[ATTACK_UP] = SONG_ATTACK;
+    *(u16 *)(to + PERSON_ATTACK_TIME) = SONG_FRAMES;
+    rf_sparkle(rf_comrades_effect, to, FX_ATTACK);
+  } else if (k == HORN_ARMOR) {
+    s16 *down = (s16 *)(to + HUNTER_DEFENSE_DOWN);
+    if (*down) {
+      *down = 0; /* clears that instead */
+    } else {
+      to[DEFENSE_UP] = SONG_DEFENSE;
+      *(u16 *)(to + PERSON_DEFENSE_TIME) = SONG_FRAMES;
+    }
+    rf_sparkle(rf_comrades_effect, to, FX_DEFENSE);
+  } else {
+    *(u16 *)(to + POISON_TIME) = 0;
+    *flags &= ~(u32)FLAG_POISONED;
+    rf_sparkle(rf_comrades_effect, to, FX_CURE);
+  }
+}
+
 /* --- The quest's end --- */
 
 /*
@@ -512,6 +587,8 @@ static void call(u8 *arg) {
     if (!info_x) return;
     m->handled = 1;
     m->result = (s32)rf_forward(m, m->args[0], m->args[1] + info_x, m->args[2], m->args[3]);
+  } else {
+    horn(m, k); /* HORN_HEAL to HORN_CURE */
   }
 }
 
