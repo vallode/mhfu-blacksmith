@@ -71,6 +71,7 @@ const EXTERNS = {
 };
 
 /** `struct rf_save_data`'s perks (`blob/rf.h`): a bit per perk owned. */
+const SECOND = 0x08a00100; // rf_emergency_second
 /** The reward box: 32 slots of item and amount, 4 bytes each. */
 const BOX = SAVE + 0x390;
 
@@ -107,6 +108,15 @@ function fortune({
   capPointers = CAP_POINTERS,
   capIndex = CAP_INDEX,
   questGlobal = QUEST_GLOBAL,
+  second,
+}: {
+  found?: number;
+  hoardItem?: number;
+  carvePointers?: number;
+  capPointers?: number;
+  capIndex?: number;
+  questGlobal?: number;
+  second?: () => number;
 } = {}) {
   const g = bootBlob({
     objects: perksObjects(),
@@ -117,6 +127,7 @@ function fortune({
       rf_perks_fortune_cap_pointers: capPointers,
       rf_perks_fortune_cap_index: capIndex,
       rf_perks_fortune_quest: questGlobal,
+      ...(second ? { rf_emergency_second: SECOND } : {}),
     },
     data: {
       rf_perks_fortune_carve_species: speciesTable(),
@@ -132,6 +143,7 @@ function fortune({
     stubs: [REWARD_ROLL, HUD_UPDATE],
   });
   const { cpu, arg } = g;
+  if (second) cpu.native.set(SECOND, second);
   const hooks = g.hooks!;
 
   let carveSeen: number[] = [];
@@ -216,6 +228,7 @@ function fortune({
   const main = () => [0, 1, 2].map((k) => cpu.u16(QUEST_FILE + 0x100 + k * 6));
   return {
     cpu,
+    g,
     own,
     carve,
     cap,
@@ -382,6 +395,35 @@ test("Fortune doubles the quest's rare rewards once its monster is hunted, then 
   assert.deepEqual(f.main(), [16, 4, 40], "the 2% reward doubled, once");
   f.rewards();
   assert.deepEqual(f.main(), [16, 2, 40], "put back after the rewards");
+});
+
+test("rf_perks_fortune_again puts the quest's chances back, then the next frame doubles them once", () => {
+  const f = fortune();
+  f.own("Rathalos Fortune");
+  f.cpu.setU16(QUEST + 0x29c + 11 * 2, 1); // Rathalos slain
+  f.frame();
+  assert.deepEqual(f.main(), [16, 4, 40], "doubled once");
+  f.cpu.call(f.g.symbol("rf_perks_fortune_again"), []);
+  assert.deepEqual(f.main(), [16, 2, 40], "put back as the rewards hook does");
+  assert.equal(f.cpu.u16(QUEST + 0x29c + 11 * 2), 1, "the monster is still counted as hunted");
+  f.frame();
+  assert.deepEqual(f.main(), [16, 4, 40], "doubled again, twice the original");
+  f.frame();
+  assert.deepEqual(f.main(), [16, 4, 40], "not four times");
+});
+
+test("an emergency's second hunt has Fortune's chances for its own monster alone", () => {
+  for (const [second, chance] of [
+    [75, 2], // a Tigrex, after a Rathalos
+    [11, 4],
+    [0, 4], // no emergency
+  ] as const) {
+    const f = fortune({ second: () => second });
+    f.own("Rathalos Fortune");
+    f.cpu.setU16(QUEST + 0x29c + 11 * 2, 1); // Rathalos slain
+    f.frame();
+    assert.deepEqual(f.main(), [16, chance, 40]);
+  }
 });
 
 test("Fortune's quest rewards: another monster, unowned, and a list read again", () => {

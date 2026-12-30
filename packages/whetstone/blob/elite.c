@@ -102,11 +102,6 @@ extern const u8 rf_elite_card[];
 static const u8 COLOURS[6] = {0, 1, 2, 4, 5, 6};
 
 /* The quest state: time left, the quest file in memory and its reward tables. */
-/* The quest file's header. */
-#define FILE_POINTS 0x3c
-/* The arena sets (the School's own gear): nonzero where the roll draws a fixed number, whatever the byte says. */
-#define RANK_HIGH 2
-#define RANK_G 5
 /* The board record's copy of the quest file's ID (file 0x64, from 0x4c). */
 #define RECORD_QUEST_ID 0x18
 /* The band: the reward screen's purple, faint, over the card's title row. */
@@ -124,8 +119,6 @@ static const u8 BAND[3] = {0xb8, 0x38, 0xd8};
  */
 #define LOW_RANK_PERMILLE 10
 #define VILLAGE_LEAST_STARS 2
-/* The reward tables' end: a kind. */
-#define TABLE_END 0xffff
 /* An item: u16 chance, u16 item, u16 amount; a chance of 0xFFFF ends the list. */
 #define ITEM_BYTES 6
 #define MAX_ITEMS 24
@@ -227,6 +220,7 @@ static struct {
 
 static s32 time_left;
 static u8 quest_over;
+static u8 second; /* an emergency's second hunt is under way */
 static u8 in_quest; /* game_task was loaded at the last pad read */
 static u32 frames, checked = ~0u;
 static u32 seed = 0x2545f491;
@@ -332,6 +326,7 @@ static int quest_has_elite(u32 id) {
 
 /* Whether monster `m` of the quest being played is an elite: its roll, as its card's. */
 static int spawn_is_elite(u8 *m) {
+  if (rf_emergency_elite && rf_emergency_elite(m)) return 1;
   u8 *file = quest.file;
   u8 *qs = *rf_quest;
   if (!file || !qs) return 0;
@@ -369,18 +364,10 @@ static u32 percent_up(u32 value, u32 pct, u32 cap) {
   return out > cap ? cap : out;
 }
 
-static u8 *find_main_table(u8 *qs) {
-  u8 *table = *(u8 **)(qs + QUEST_REWARDS);
-  for (; table && *(u16 *)table != TABLE_END; table += REWARDS_BYTES) {
-    if (*(u16 *)table == REWARDS_MAIN) return table;
-  }
-  return 0;
-}
-
 /* A new quest: note its rewards before any elite adds to them. */
 static void new_quest(u8 *qs) {
   u8 *file = *(u8 **)(qs + QUEST_FILE);
-  u8 *main_now = file ? find_main_table(qs) : 0;
+  u8 *main_now = file ? rf_main_rewards(qs) : 0;
   /*
    * The same quest, still in the buffer as this left it (not reloaded from
    * disc): put it back first. Checking quest ID, points, draws and the live
@@ -390,12 +377,12 @@ static void new_quest(u8 *qs) {
   if (file && file == quest.file && quest.elites &&
       *(u16 *)(file + QFILE_ID) == quest.id &&
       *(u32 *)(file + QFILE_REWARD) == quest.wrote_zenny &&
-      *(u32 *)(file + FILE_POINTS) == quest.wrote_points &&
+      *(u32 *)(file + QFILE_POINTS) == quest.wrote_points &&
       (!quest.main || (main_now == quest.main &&
                        *(u32 *)(main_now + REWARDS_ITEMS) == quest.items_offset &&
                        main_now[REWARDS_DRAWS] == quest.wrote_draws))) {
     *(u32 *)(file + QFILE_REWARD) = quest.zenny;
-    *(u32 *)(file + FILE_POINTS) = quest.points;
+    *(u32 *)(file + QFILE_POINTS) = quest.points;
     if (quest.main) {
       quest.main[REWARDS_DRAWS] = quest.draws;
       for (u32 k = 0; k < quest.items; k++) *item_chance(k) = quest.chances[k];
@@ -411,7 +398,7 @@ static void new_quest(u8 *qs) {
   if (!file) return;
   quest.id = *(u16 *)(file + QFILE_ID);
   quest.zenny = *(u32 *)(file + QFILE_REWARD);
-  quest.points = *(u32 *)(file + FILE_POINTS);
+  quest.points = *(u32 *)(file + QFILE_POINTS);
   quest.main = main_now;
   if (!quest.main) return;
   quest.draws = quest.main[REWARDS_DRAWS];
@@ -433,8 +420,10 @@ static void reward(void) {
    */
   quest.wrote_zenny = *(u32 *)(file + QFILE_REWARD) + quest.zenny * ZENNY_PERCENT / 100;
   *(u32 *)(file + QFILE_REWARD) = quest.wrote_zenny;
-  quest.wrote_points = *(u32 *)(file + FILE_POINTS) + quest.points * POINTS_PERCENT / 100;
-  *(u32 *)(file + FILE_POINTS) = quest.wrote_points;
+  quest.wrote_points = *(u32 *)(file + QFILE_POINTS) + quest.points * POINTS_PERCENT / 100;
+  *(u32 *)(file + QFILE_POINTS) = quest.wrote_points;
+  /* The quest file changed: have the loader read it again next time. */
+  *(u16 *)(*rf_quest + RF_QUEST_LOADED_FILE) = 0xffff;
   if (!quest.main) return;
   /* Another draw on what's there, so others' draws (the Hunter's Pact's) stay. */
   const u32 before = quest.main[REWARDS_DRAWS];
@@ -479,7 +468,10 @@ static void check_quest(void) {
   u8 *qs = *rf_quest;
   if (!qs) return;
   s32 left = *(s32 *)(qs + QUEST_TIME);
-  if (quest_over || left > time_left) new_quest(qs);
+  /* An emergency's second hunt pays for its own elites: emergency.c has put the file back. */
+  const u8 again = rf_emergency_on && rf_emergency_on();
+  if (quest_over || rf_clock_restarted(left, time_left) || (again && !second)) new_quest(qs);
+  second = again;
   quest_over = 0;
   time_left = left;
 }

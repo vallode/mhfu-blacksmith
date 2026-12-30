@@ -4,7 +4,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   COMRADE_UNIT,
+  HUD,
   HUNTER,
+  LARGE,
   QUEST,
   UNIT_MANAGER,
   closeWindow,
@@ -210,6 +212,43 @@ test("the quest over with the faint's hit lost, the hunter isn't left standing a
   assert.equal(over(POSTURE, 2), 0);
   assert.equal(over(POSTURE, 3), 0);
   assert.equal(over(GROUP, FAINTED), 0);
+});
+
+test("a faint cut short by the first hunt's end isn't an emergency's second hunt's", () => {
+  const q = linked(party());
+  q.cpu.setU16(COMRADE_UNIT + HP, 0);
+  q.frame();
+  q.cpu.setU8(HUNTER + HIT, 0); // its hit lost
+  q.cpu.setU8(QUEST, 1);
+  q.frame();
+  set(q, HUNTER, 60, 100);
+  set(q, COMRADE_UNIT, 130);
+  q.cpu.setU8(QUEST, 0);
+  q.cpu.call(q.symbol("rf_pact_again"), [HUD, LARGE]);
+  for (let k = 0; k < 5; k++) q.frame();
+  assert.equal(hp(q, HUNTER), 60, "no heal either");
+  assert.equal(hp(q, COMRADE_UNIT), 78);
+  assert.equal(q.cpu.u8(HUNTER + HIT), 0, "no hit asked for");
+});
+
+test("a Comrade knocked out between an emergency's two hunts isn't a faint", () => {
+  const q = linked(party());
+  q.frame();
+  q.cpu.setU8(QUEST, 1);
+  q.frame();
+  q.cpu.setU16(COMRADE_UNIT + HP, 0);
+  set(q, HUNTER, 80, 100);
+  q.cpu.setU8(QUEST, 0);
+  q.cpu.call(q.symbol("rf_pact_again"), [HUD, LARGE]);
+  for (let k = 0; k < 5; k++) q.frame();
+  assert.equal(hp(q, HUNTER), 80);
+  assert.equal(q.cpu.u8(HUNTER + HIT), 0);
+  // The link holds from here: a hit is everyone's again.
+  set(q, COMRADE_UNIT, 104, 130);
+  q.frame();
+  q.cpu.setU16(COMRADE_UNIT + HP, 52);
+  q.frame();
+  assert.equal(hp(q, HUNTER), 40);
 });
 
 test("a unit with no most health is left alone", () => {

@@ -13,6 +13,7 @@ import {
   REFILL_RETURNS,
   EXTERNS,
   FREE_SLOT_FN,
+  HUD,
   LARGE,
   LEVEL_FN,
   B,
@@ -519,6 +520,21 @@ test("No Flash: a flash bomb used fails the quest; other items don't", () => {
   const lines = q.frame();
   assert.equal(q.cpu.u32(QUEST + 0x10), 1);
   assert.ok(lines.some((l) => /flash bomb was used/.test(l)));
+});
+
+test("No Flash: one thrown between an emergency's two hunts doesn't fail the second", () => {
+  const q = carrying(/^No Flash/, [0x0003_0000 | FLASH_BOMB]);
+  take(q, penalty(/^No Flash/));
+  for (let k = 0; k < 40; k++) q.frame();
+  q.cpu.setU8(QUEST, 1); // cleared
+  q.frame();
+  using(q, FLASH_BOMB);
+  q.cpu.setU16(LIVE_POUCH + 6, 2);
+  q.frame();
+  q.cpu.setU8(QUEST, 0); // reopened
+  q.cpu.call(q.symbol("rf_pact_again"), [HUD, LARGE]);
+  q.frame();
+  assert.ok(q.cpu.u32(QUEST + 0x10) > 1);
 });
 
 test("a pact failing the quest keeps the time played for time spent, the limit as it was", () => {
@@ -1382,6 +1398,18 @@ test("Cursed is written again if the game rebuilds the hunter's skills, and take
   assert.deepEqual(skills(q), [0x52, 0, 0, 0, 0, 0]);
   q.frame();
   assert.deepEqual(skills(q), [0x52, 0, 0, 0, 0, 0], "and stays out");
+});
+
+test("Cursed is laid again on an emergency's second hunt, after the first one's end took it out", () => {
+  const { q } = questOffering(cursed);
+  const curse = curseOf(take(q, cursed).find(cursed)!)!;
+  q.cpu.setU8(QUEST, 1); // the first hunt cleared
+  q.frame();
+  assert.equal(skills(q)[0], 0, "out, as at any quest's end");
+  q.cpu.setU8(QUEST, 0); // reopened
+  q.cpu.call(q.symbol("rf_pact_again"), [HUD, LARGE]);
+  q.frame();
+  assert.equal(skills(q)[0], curse.skill);
 });
 
 test("Cursed comes out of the hunter's skills when the quest is left before it's over", () => {

@@ -227,7 +227,7 @@ static int spoils_leave_out(u16 *list, fortune_bias_t *b) {
 
 /* Roll `left` carves of a list into `out` ({item, amount} pairs, merged). */
 static void spoils_roll(u16 pointer, u32 left, u16 *out, u32 *kinds) {
-  if (!pointer || !left) return;
+  if (!pointer || !left || (fortune_only && spoils_species(pointer) != fortune_only)) return;
   u16 *list = fortune_carve_list(pointer & 0x7fff);
   if (!list) return;
   fortune_bias_t b, out_of_it;
@@ -291,6 +291,22 @@ static void spoils_rewards(u8 *arg) {
     }
   }
   spoils_forget();
+}
+
+/*
+ * An emergency's second hunt (emergency.c): the first's bodies are paid for
+ * already, and it's asked to forget them until the second monster is out. At
+ * the end the callbacks don't run again: what they pay for a monster hunted,
+ * they pay for this one: a Hoard's into the box, then the carves, which may need the pile.
+ */
+void rf_perks_second_hunt(void);
+void rf_perks_second_hunt(void) { spoils_forget(); }
+void rf_perks_second_rewards(u8 *quest, u32 em, u32 carves);
+void rf_perks_second_rewards(u8 *quest, u32 em, u32 carves) {
+  fortune_only = em;
+  if (carves) spoils_rewards(quest);
+  else fortune_rewards(quest);
+  fortune_only = 0;
 }
 
 static void spoils_init(void) {

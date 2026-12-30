@@ -124,6 +124,8 @@ __attribute__((weak)) u32 rf_photo_looking(void);
 #define ROUNDING 0.001f
 /* What drawing something else counts for beside a distance, in units squared: it only tells apart models at one place. */
 #define UNLIKE 1.0f
+/* The most a model's axis grows or shrinks in a frame, squared (twice as long), when what it draws has changed. */
+#define RESIZED_SQUARED 4.0f
 /* How far ahead in P a draw of L is looked for, when the two part ways. */
 #define LOOK 64
 /* The jumps of one list: its layers, with room. */
@@ -575,19 +577,42 @@ static float apart(const u32 *world, const float *at, float far) {
 }
 
 /*
+ * Whether each axis of a model of P is about as long as `at`'s. Each mesh has a scale of
+ * its own, so one mesh drawn halfway to another's can be many times its size.
+ */
+static u32 sized(const u32 *world, const float *at) {
+  for (u32 k = 0; k < 9; k += 3) {
+    const float a[3] = {f24(world[k]), f24(world[k + 1]), f24(world[k + 2])};
+    const float was = dot(a, a), is = dot(at + k, at + k);
+    if (was > is * RESIZED_SQUARED || is > was * RESIZED_SQUARED) return 0;
+  }
+  return 1;
+}
+
+/*
  * The model of P that a tagged model of L is, or none: one with its tag,
  * wherever P drew it. Several can have one tag, so of those not yet paired
  * it's the nearest, in place and in turn, to `at`, where L's would have been
  * in P had it stood still. What it draws only tells apart models at one place
- * (scenery under one matrix): the Felyne Kitchen's chicks share a tag and
- * each draws one of a few meshes as it moves, so another chick drawing this
- * one's mesh isn't it. One that draws something else is taken only within
- * `NEAR` of there. `place`: how far the one found is, its distance squared.
+ * (scenery under one matrix): the Felyne Kitchen's chicks share a tag and each
+ * draws one of a few meshes as it moves, so another chick drawing this one's
+ * mesh isn't it. One that draws something else is taken only within `NEAR` of
+ * there. `place`: how far the one found is, its distance squared.
+ *
+ * `misfit`: the nearest draws something else and isn't about as big, so it
+ * isn't this one. Wyvern's Fire has flames of two meshes at one place, one
+ * scaled ten times the other, and a new flame drawn halfway to the other's
+ * filled the screen for a frame. A tag only one model has is no exception: the
+ * first flame of each mesh can be alone in its list. Such a model waits for
+ * the rest to pair, and then (`last`) takes only one that fits, within `NEAR`.
+ * Even its own mesh further off isn't taken then: that's likelier another flame
+ * than this one, and a wrong guess shows where none doesn't.
  */
 static struct model *partner(struct walked *p, const struct walked *l, const struct model *mine, const float *at,
-                             float *place) {
+                             u32 last, float *place, u32 *misfit) {
   float least = 0.0f;
   struct model *was = 0;
+  *misfit = 0;
   for (u32 q = p->heads[(mine->tag ^ mine->tag >> 8) & (HEADS - 1)]; q; q = p->models[q - 1].next) {
     struct model *m = &p->models[q - 1];
     if (m->tag != mine->tag || m->taken) continue;
@@ -602,13 +627,16 @@ static struct model *partner(struct walked *p, const struct walked *l, const str
     if (was && near >= least + ROUNDING) continue;
     const u32 like =
         m->count == mine->count && (!m->count || same(&p->draws[m->first], &l->draws[mine->first]));
-    if (!like && near > NEAR * NEAR) continue;
+    if ((!like || last) && near > NEAR * NEAR) continue;
+    if (!like && last && !sized(m->world, at)) continue;
     const float far = apart(m->world, at, near) + (like ? 0.0f : UNLIKE);
     if (was && far >= least) continue;
     was = m;
+    *misfit = !like;
     least = far;
     *place = near;
   }
+  if (*misfit) *misfit = !sized(was->world, at);
   return was;
 }
 
@@ -715,6 +743,8 @@ static u32 scenery(const struct walked *l, const struct model *mine, const u8 *s
  * later in the list, and was drawn halfway there for a frame. So one that
  * didn't stand still, where another drawing what it does did, is new; others
  * (the Felyne Kitchen's chicks, which move) pair as ever, after the scenery.
+ * One whose nearest is a misfit goes after those, so the misfit's own model
+ * can take it first, whichever is earlier in the list.
  *
  * The loose draws go in turn: one that isn't P's next is looked for further
  * on in P (what P drew in between is gone from L), and one that isn't found
@@ -731,7 +761,7 @@ static u32 scenery(const struct walked *l, const struct model *mine, const u8 *s
 static u32 blend(struct walked *p, const struct walked *l) {
   u16 later[MODELS];
   u8 settled[MODELS];
-  u32 waiting = 0;
+  u32 waiting = 0, left = 0, misfit;
   total = jumped = moved = spared = 0;
   camera(p, l);
   if (backed && camera_cut()) return 0;
@@ -739,8 +769,12 @@ static u32 blend(struct walked *p, const struct walked *l) {
     const struct model *mine = &l->models[r];
     float at[12], place = 0.0f;
     before(at, mine->world);
-    struct model *was = partner(p, l, mine, at, &place);
+    struct model *was = partner(p, l, mine, at, 0, &place, &misfit);
     settled[r] = 0;
+    if (misfit) {
+      later[waiting++] = (u16)r;
+      continue;
+    }
     if (backed && mine->shared && was) {
       const float exact = EXACT + sqrt_f(dot(at + 9, at + 9)) * EXACT_PER_UNIT;
       if (place > exact * exact) {
@@ -755,7 +789,15 @@ static u32 blend(struct walked *p, const struct walked *l) {
     const struct model *mine = &l->models[later[k]];
     float at[12], place = 0.0f;
     before(at, mine->world);
-    pair_model(p, l, mine, scenery(l, mine, settled) ? 0 : partner(p, l, mine, at, &place));
+    struct model *was = scenery(l, mine, settled) ? 0 : partner(p, l, mine, at, 0, &place, &misfit);
+    if (was && misfit) later[left++] = later[k];
+    else pair_model(p, l, mine, was);
+  }
+  for (u32 k = 0; k < left; k++) {
+    const struct model *mine = &l->models[later[k]];
+    float at[12], place = 0.0f;
+    before(at, mine->world);
+    pair_model(p, l, mine, partner(p, l, mine, at, 1, &place, &misfit));
   }
   whole_poses(l);
   u32 i = 0;

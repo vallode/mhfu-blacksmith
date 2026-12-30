@@ -391,6 +391,8 @@ until they choose it or their two minutes run out. It's on every disc with
 the START menu entry, with no option; without the entry, the wait is the game's.
 It replaced `quest.endWait` and the START menu's After a quest setting (Normal,
 Short or Instant), which older settings may still carry (`RETIRED_OPTIONS`).
+The last frame of the wait is where the offer of an emergency quest is made,
+the game stopped under it ([Emergency quests](emergency-quests.md)).
 
 What the game does (EU addresses; JP's code is the same, 8 bytes earlier,
 JP 0x0886B31C):
@@ -485,7 +487,9 @@ clock down, and keeps the time played until then for this line (the blob's
 `rf_pact_spent`). An endless hunt sets the clock and the loaded file's limit
 again for each monster (the quest card and the HUD's clock dial show the
 monster's), and counts the time of every hunt so far, not the breaks
-(`rf_endless_spent`).
+(`rf_endless_spent`). An emergency quest's second hunt sets the clock to its
+own time, and a win puts the file's limit back up by the first hunt's, so
+the line counts both hunts (`blob/emergency.c`).
 
 What it found (EBOOT, EU; `src/patches/quest-time.ts` finds it on EU, US, JP
 and FUC, whose code differs: JP's makes the digits full width):

@@ -224,7 +224,7 @@ let addedSetup: {
   spawn: number;
   buf: number;
   /** endless.c's and overrun.c's "is it under way", as addresses a test stubs. */
-  others?: { rf_endless_on?: number; rf_overrun_on?: number };
+  others?: { rf_endless_on?: number; rf_overrun_on?: number; rf_emergency_on?: number };
 } | null = null;
 export const setAdded = (setup: typeof addedSetup) => {
   addedSetup = setup;
@@ -235,7 +235,7 @@ let infestSetup: {
   data: Buffer;
   spawn: number;
   /** endless.c's and overrun.c's "is it under way", as addresses a test stubs. */
-  others?: { rf_endless_on?: number; rf_overrun_on?: number };
+  others?: { rf_endless_on?: number; rf_overrun_on?: number; rf_emergency_on?: number };
 } | null = null;
 export const setInfest = (setup: typeof infestSetup) => {
   infestSetup = setup;

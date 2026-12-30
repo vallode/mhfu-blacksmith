@@ -1,7 +1,7 @@
 /**
  * Second Comrade, a Guild perk of the Felyne island: a hunter can take two
  * Felyne Comrades on a quest. The blob code is `blob/two-comrades.c`, on
- * thirteen calls of hook 8, linked with the perks (`perks.ts`); this finds them
+ * eighteen calls of hook 8, linked with the perks (`perks.ts`); this finds them
  * and the game's addresses per disc.
  *
  * What the game does (EU addresses; the other discs' code matches the
@@ -38,6 +38,12 @@
  *   flags word is 1) it looks the names up by the record; elsewhere it prints
  *   the save's, the last chosen Comrade's and its coloration's. Both calls
  *   are hooked, for a second page beside the first.
+ * - A Comrade's action (`game_task`, EU 0x09A77AD0) is a jump table of calls,
+ *   its horns' `song(unit, big)` at actions 4 to 7 and 9: health (20, and 40
+ *   for the big one), Demon, Armor and the cure. A song gives its effect to the
+ *   unit and its hunter (`+0x1214`) as its step (`+0x120C`) goes from 1 to 2.
+ *   All five calls are hooked, for the other Comrade. The hunter's own flutes
+ *   need nothing: each Comrade watches its hunter for them (EU 0x09A86300).
  */
 import { decodeObjects } from "../blob/link.js";
 import { TWO_COMRADES_OBJECTS } from "../blob/two-comrades-object.js";
@@ -129,6 +135,26 @@ export const LIST_HELP_SIGNATURE = [
   0x27bd0000, 0x7c041c20, 0xafbf0000, 0x30630000, 0x10600000, 0xafb00000, 0x30a30000, 0x24020000,
   0x14620000, 0x00000000, 0x30c20000, 0x14400000, 0x00000000, 0x10000000, 0x24100000, 0x54600000,
   0x24100000, 0x24100000,
+] as const;
+
+/** A Comrade's action (EU 0x09A77AD0), masked: its jump table, and the first of its calls. */
+export const ACTION_SIGNATURE = [
+  0x27bd0000, 0xafbf0000, 0x90820000, 0x2c410000, 0x10200000, 0x00000000, 0x3c030000, 0x00021080,
+  0x24630000, 0x00431021, 0x8c420000, 0x00400008, 0x00000000, 0x0c000000, 0x00000000, 0x10000000,
+  0x8fbf0000,
+] as const;
+/** Its horns' calls, in bytes from it, in the blob's order. */
+const HORN_CALLS = [0x74, 0x84, 0x94, 0xa4, 0xc4] as const;
+/**
+ * In each horn, in bytes: a call of its glow, and the word that gives the glow's kind
+ * (`$a2`): health's is `move $a2, $zero`, the others' `addiu $a2, $zero, kind`.
+ */
+const HORN_GLOWS = [
+  [0x114, 0x10c, 0x00003021],
+  [0x114, 0x10c, 0x00003021],
+  [0x104, 0x100, 0x24060002],
+  [0xf0, 0xe8, 0x24060003],
+  [0xc4, 0xbc, 0x24060001],
 ] as const;
 
 /** `spawn`'s call, and the `lui` and `lw` of its units, in words from the signature. */
@@ -278,6 +304,22 @@ function findComradeInfo(eboot: Code) {
   };
 }
 
+/** The Comrade's horns' calls and the glow they all give, or null. */
+function findHorns(task: Code): { calls: LoaderCall[]; glow: number } | null {
+  const action = find(task, ACTION_SIGNATURE);
+  if (action === null || !HORN_CALLS.every((k) => isJal(at(task, action + k)))) return null;
+  const calls = HORN_CALLS.map((k) => call(task, action + k));
+  const glows = HORN_GLOWS.map(([jal, kind, word], i) => {
+    const horn = calls[i]!.target;
+    const pc = horn + jal;
+    if (at(task, horn + kind) !== word || !isJal(at(task, pc))) return null;
+    return jumpTarget(at(task, pc), pc);
+  });
+  const [glow] = glows;
+  if (glow == null || glows.some((g) => g !== glow)) return null;
+  return { calls, glow };
+}
+
 /** The game's calls and addresses on this disc, or why not. */
 export function prepareTwoComrades(
   game: Pick<GameData, "eboot" | "lobbyTask" | "gameTask" | "gameSub">,
@@ -349,6 +391,10 @@ export function prepareTwoComrades(
   const info = findComradeInfo(eboot);
   if (info === null) return "this EBOOT's Comrade Info doesn't match";
 
+  // As Comrade Info: part of the perk, known on every disc, and counted by the blob.
+  const horns = findHorns(task);
+  if (horns === null) return "this game's Comrade horns don't match";
+
   const townSites = findTownSites(game.lobbyTask);
   if (typeof townSites === "string") return townSites;
   const town = townSites.calls[0]!;
@@ -366,6 +412,7 @@ export function prepareTwoComrades(
     call(sub, draw + form.none),
     call(sub, draw + form.first),
     ...info.calls,
+    ...horns.calls,
   ];
   return {
     externs: {
@@ -379,6 +426,7 @@ export function prepareTwoComrades(
       rf_comrades_list_y: layouts + LIST_Y,
       rf_comrades_help_y: help + HELP_Y,
       ...info.externs,
+      rf_comrades_effect: horns.glow,
       rf_comrades_town: town.target,
     },
     calls,

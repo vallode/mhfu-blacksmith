@@ -26,6 +26,9 @@ const CALLS = {
 const ADD_ENTRY = 0x08900078;
 const ELITES_DOWNED = 0x08900080;
 const PACT_RECORD = 0x08900088;
+const EMERGENCY_ON = 0x09d40000;
+const EMERGENCY_ASIDE = 0x09d40100;
+const EMERGENCY_UNPAID = 0x09d40200;
 const COPY = 0x0880c144;
 const TASK_GLOBAL = 0x09a44c60;
 const TASK = 0x09a61000;
@@ -107,6 +110,7 @@ export function hunt({
   files = new Map<string, Buffer>(),
   elites,
   pacts,
+  emergency,
 }: {
   online?: boolean;
   files?: Map<string, Buffer>;
@@ -114,6 +118,11 @@ export function hunt({
   elites?: () => number;
   /** What pact.c would answer for the record, as linked: none, and it isn't. */
   pacts?: () => number;
+  /**
+   * What emergency.c would: whether its second hunt is on, what's left out of
+   * a species' counts, and whether its stake is still unpaid.
+   */
+  emergency?: { on: () => boolean; aside: (em: number) => number; unpaid?: () => boolean };
 } = {}) {
   const g = bootBlob({
     objects: huntStatsObjects(),
@@ -149,6 +158,11 @@ export function hunt({
       rf_add_entry: ADD_ENTRY,
       ...(elites && { rf_elites_downed: ELITES_DOWNED }),
       ...(pacts && { rf_pact_record: PACT_RECORD }),
+      ...(emergency && {
+        rf_emergency_on: EMERGENCY_ON,
+        rf_emergency_aside: EMERGENCY_ASIDE,
+        ...(emergency.unpaid && { rf_emergency_unpaid: EMERGENCY_UNPAID }),
+      }),
     },
     data: {
       rf_hunts_folder: Buffer.from("WHSTONE_EU\0"),
@@ -172,6 +186,11 @@ export function hunt({
   cpu.native.set(NODES, () => NODE_LIST);
   if (elites) cpu.native.set(ELITES_DOWNED, elites);
   if (pacts) cpu.native.set(PACT_RECORD, pacts);
+  if (emergency) {
+    cpu.native.set(EMERGENCY_ON, () => Number(emergency.on()));
+    cpu.native.set(EMERGENCY_ASIDE, () => emergency.aside(reg(4)));
+    if (emergency.unpaid) cpu.native.set(EMERGENCY_UNPAID, () => Number(emergency.unpaid!()));
+  }
   const prints: string[] = [];
   cpu.native.set(PRINT, () => {
     const text = cpu.string(reg(7)).replace("%s", cpu.string(reg(8)));
@@ -461,6 +480,7 @@ export function hunt({
       g.init();
     },
     frames,
+    setTime: (clock: number) => cpu.setU32(QUEST + 0x10, (time = clock)),
     strike,
     pad,
     rewards,

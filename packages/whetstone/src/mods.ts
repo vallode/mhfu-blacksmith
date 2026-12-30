@@ -202,6 +202,7 @@ import { colourBlind } from "./patches/colour-blind.js";
 import { peddlerPack } from "./patches/peddler-pack.js";
 import { peddlerStock } from "./patches/peddler-stock.js";
 import { poogieLuck } from "./patches/poogie-luck.js";
+import { emergencyQuests } from "./patches/emergency.js";
 import { questEnd } from "./patches/quest-end.js";
 import { sharpnessEdge } from "./patches/sharpness-edge.js";
 import { lostStamina } from "./patches/lost-stamina.js";
@@ -387,6 +388,7 @@ export const MENU_FEATURES = {
     menuPages,
     questEnd,
     endlessHunt,
+    emergencyQuests,
     overrun,
     weaponTree,
     wishlist,
@@ -596,6 +598,8 @@ export const CALL_ORDER = [
   menuPages,
   // endless.c knows the reward grid's calls by their target, the clock's by its site.
   endlessHunt,
+  // No calls yet.
+  emergencyQuests,
   // No calls yet.
   questEnd,
   overrun,
@@ -1626,6 +1630,7 @@ function patchWithLoader(edits: Edits, plan: LoaderPlan, { applied }: LoaderOutc
     loader: applied,
     photo: plan.standaloneParts.has(photoMode),
     pact: plan.pactPart !== undefined,
+    emergency: plan.menuParts.has(emergencyQuests),
   });
   if (dim && typeof pause !== "string") patchDim(edits.eboot(), pause);
 }

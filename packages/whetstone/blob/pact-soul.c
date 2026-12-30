@@ -44,11 +44,10 @@
 #define SOUL_AGAIN 3 /* frames standing at 0 health before the faint is asked for again */
 
 /*
- * A Comrade's rest: action 0 (group 0) with CM_UNDERGROUND. It heals 1 to 3 at a time
+ * A Comrade's rest: action 0 (group 0) with PERSON_UNDERGROUND. It heals 1 to 3 at a time
  * and comes back at its most health. Above ground and idle, one at or under (100 - CM_BRAVE)% of
  * its most goes to rest again (game_task EU 0x09A767D4).
  */
-#define CM_UNDERGROUND 0x400 /* PERSON_FLAGS */
 #define CM_BRAVE 0x11ea /* s8 */
 /* Short of its most: more than one heal gives. (A flute doesn't reach it: EU 0x09A86300.) */
 #define SOUL_HELD 4
@@ -160,7 +159,7 @@ static int soul_back(u8 *hunter) {
 }
 
 static int soul_resting(const u8 *c) {
-  return c[UNIT_ACTION_GROUP] == 0 && c[UNIT_ACTION] == 0 && (*(const u32 *)(c + PERSON_FLAGS) & CM_UNDERGROUND);
+  return c[UNIT_ACTION_GROUP] == 0 && c[UNIT_ACTION] == 0 && (*(const u32 *)(c + PERSON_FLAGS) & PERSON_UNDERGROUND);
 }
 
 /*
@@ -321,6 +320,18 @@ static void soul_party(u8 *hunter) {
 static void soul_over(u8 *hunter) {
   if (!soul_down || soul_fainted || hunter[UNIT_HIT] || soul_falling(hunter)) return;
   if (hunter[UNIT_ACTION_GROUP] != GROUP_DOWN && *(s16 *)(hunter + UNIT_HP) <= 0) soul_set(hunter, 1, 1);
+}
+
+/*
+ * An emergency's second hunt (offline). The link didn't run between the two, so what happened then
+ * is nobody's hit: the whole is what the hunter has now, and everyone takes it up afresh. A faint
+ * the first hunt's end cut short is over.
+ */
+static void soul_again(const u8 *hunter) {
+  const s32 hp = *(const s16 *)(hunter + UNIT_HP), most = *(const s16 *)(hunter + UNIT_HP_MAX);
+  soul_down = soul_fainted = soul_standing = 0;
+  if (hp > 0 && most > 0) soul_pool = soul_share(hp, most);
+  for (u32 k = 0; k < SOUL_MEMBERS; k++) soul_left[k] = SOUL_UNSEEN;
 }
 
 /* The sealed Soullink, every quest frame while the quest is under way. */

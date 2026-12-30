@@ -227,6 +227,35 @@ test("the quest's tab: its clock, monsters, parts and reward", () => {
   assert.equal(fact("Reward"), "1500z");
 });
 
+test("an emergency's second hunt goes on the quest's: both hunts' time, captures and breaks", () => {
+  let second = false;
+  const t = hunt({
+    emergency: {
+      on: () => second,
+      aside: (em) => (second && em === KUT_KU ? 0b100_0000_0000_0000_0001 : 0),
+    },
+  });
+  const count = (caught: number, broken: number) => {
+    t.cpu.setU16(QUEST + 0x350 + KUT_KU * 2, caught);
+    t.cpu.setU8(QUEST + 0x5c2 + KUT_KU, broken);
+  };
+  t.frames(1 + 30 * 60);
+  count(1, 0b100);
+  t.frames();
+  second = true;
+  count(0, 0);
+  t.setTime(36000);
+  t.frames(1 + 30 * 30);
+  count(1, 0b001);
+  t.frames();
+  t.page();
+  const shown = t.press(BUTTON.l);
+  const fact = (name: string) => shown[shown.indexOf(name) - 1];
+  assert.equal(fact("Time taken"), "1:30");
+  assert.equal(fact("Monsters captured"), "2");
+  assert.equal(fact("Parts broken"), "2");
+});
+
 test("with elites on, the quest's tab and every hunt count those downed", () => {
   let downed = 0;
   const t = hunt({ elites: () => downed });
@@ -727,4 +756,35 @@ test("offline nothing is sent, nor while the network isn't up", () => {
   u.cpu.setU32(STATE + 0x100, 0);
   u.frames(70);
   assert.equal(u.sent.length, 0);
+});
+
+test("a cleared quest kept while the second hunt is unpaid has no zenny; otherwise it has the quest's", () => {
+  const keptZenny = (t: ReturnType<typeof hunt>) => {
+    t.frames();
+    t.home();
+    const r = t.cpu.call(t.symbol("rf_hunts_recent"), [0]) >>> 0;
+    assert.ok(r, "the hunt is kept");
+    return t.cpu.u32(r + 20);
+  };
+  const withUnpaid = (unpaid: () => boolean) =>
+    hunt({ emergency: { on: () => false, aside: () => 0, unpaid } });
+  assert.equal(keptZenny(withUnpaid(() => true)), 0, "unpaid: the stake isn't counted yet");
+  assert.equal(keptZenny(withUnpaid(() => false)), 1500, "paid: the quest's zenny");
+  assert.equal(keptZenny(hunt()), 1500, "unlinked: the quest's zenny");
+});
+
+test("a second hunt left before its end is an abandoned quest, though the first was cleared", () => {
+  for (const [unpaid, faints, result] of [
+    [true, false, 3], // abandoned
+    [true, true, 1], // lost: the first hunt's clear stands
+    [false, false, 1],
+  ] as const) {
+    const t = hunt({ emergency: { on: () => false, aside: () => 0, unpaid: () => unpaid } });
+    t.frames();
+    if (faints) t.cpu.setU8(QUEST + 6, 6); // the third faint
+    t.frames();
+    t.home();
+    const r = t.cpu.call(t.symbol("rf_hunts_recent"), [0]) >>> 0;
+    assert.equal(t.cpu.u8(r + 17), result);
+  }
 });

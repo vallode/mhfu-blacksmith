@@ -36,7 +36,7 @@ extern const u8 rf_party_unit[] __attribute__((weak));
 /* u8: % added to its animation speed, read each frame; moves set and clear it. */
 /* The HUD object hook 0 passes: its quest's clock, ticks left. */
 
-#define BOOSTERS 4
+#define BOOSTERS 5
 static rf_booster boosters[BOOSTERS];
 static u8 *save;
 
@@ -227,7 +227,7 @@ static void frame(u8 *hud) {
   /* The monsters stand still: so do the boosters' fades and timers (the pacts'). */
   if (!rf_played(save)) return;
   s32 time = *(s32 *)(hud + HUD_QUEST + QUEST_TIME);
-  int new_quest = quest_over || time > last_time;
+  int new_quest = quest_over || rf_clock_restarted(time, last_time);
   int advancing = !new_quest && time < last_time;
   if (new_quest) {
     for (u32 k = 0; k < MANAGER_SLOTS; k++) scaled[k] = 0; /* a new quest */

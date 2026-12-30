@@ -54,6 +54,7 @@ const optionSteps: Step[] = [
     sections: [
       "Moving around",
       "Endless hunts",
+      "Emergency quests",
       "Challenge quests",
       "Reward screen",
       "Key quests",
@@ -120,6 +121,7 @@ export const OPTION_STEPS: readonly Step[] = optionSteps;
 /** The sprite beside each option section's heading, in steps of more than one section. */
 export const SECTION_ICONS: Record<string, Sprite> = {
   "Endless hunts": { icon: "monsters/elder-dragon", tint: "var(--color-gem-pink)" },
+  "Emergency quests": { icon: "monsters/elder-dragon", tint: "var(--color-gem-pink)" },
   "Challenge quests": { icon: "fire", tint: "var(--color-gem-orange)" },
   "Reward screen": { icon: "sac", tint: "var(--color-gem-orange)" },
   "Pokke Village": { icon: "sac", tint: "var(--color-gem-yellow)" },

@@ -10,6 +10,7 @@ import { Edits } from "../src/edits.js";
 import { loadGame } from "../src/game/load.js";
 import { readExitZones } from "../src/patches/area-exits.js";
 import { drawPath, type MapPath } from "../src/patches/map-path.js";
+import { hiLo } from "../src/patches/mips.js";
 import { carve, ZONE_DEPTH, ZONE_RADIUS } from "../src/patches/shortcut-ends.js";
 import { addZone, patchShortcuts, SHORTCUTS } from "../src/patches/shortcuts.js";
 import {
@@ -80,6 +81,17 @@ test("or takes the info's place, which moves", () => {
   ]) {
     assert.deepEqual(exitsOf(addZone(from, newZone())), [154, 159, 156]);
   }
+});
+
+test("the info moves whole, with the count at its end", () => {
+  const from = overlay();
+  from[0x2e8 + 0x40] = 2;
+  const made = addZone(from, newZone());
+  assert.ok(typeof made !== "string", String(made));
+  const moved = hiLo(made.readUInt32LE(0x190), made.readUInt32LE(0x198)) - BASE;
+  assert.notEqual(moved, 0x2e8);
+  assert.equal(made[moved + 0x3d], 3);
+  assert.equal(made[moved + 0x40], 2);
 });
 
 test("an overlay with no room, or with no exits to read, is left alone", () => {
