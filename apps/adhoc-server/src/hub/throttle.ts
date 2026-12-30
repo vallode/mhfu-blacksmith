@@ -19,7 +19,7 @@ export interface AddressRates {
 }
 
 /**
- * What each address may still do (limits.ts's rates for one).
+ * What each address may still do (constants.ts's rates for one).
  */
 export class Throttle {
   /** What each address may still do, by addrKey. */
