@@ -149,6 +149,10 @@ static int st_won_by_supply(const u8 *header) {
   return 0;
 }
 
+/* elite.c's and pact-keep.c's: Connections raises the elites' zenny too, those yet to come included, and a sealed pact's. */
+__attribute__((weak)) void rf_elite_zenny_raised(s32 was, s32 now);
+__attribute__((weak)) void rf_pact_reward_raised(s32 was, s32 now);
+
 /* Once, STARTER_SETTLE frames into a quest. */
 static void st_start(u8 *hud) {
   u8 *header = *(u8 **)(hud + HUD_QUEST + QUEST_HEADER);
@@ -170,15 +174,16 @@ static void st_start(u8 *hud) {
     if (r > 0 && r < ZENNY_MAX) {
       u32 add = (u32)r / 10;
       if ((u32)r + add > ZENNY_MAX) add = ZENNY_MAX - (u32)r;
-      /* The penalty by the same share, in thousandths (no 64-bit maths). */
-      const u32 share = add * 1000 / (u32)r;
-      if (*penalty > 0) *penalty += (s32)((u32)*penalty * share / 1000);
+      /* The penalty by the same share, rounded up: one short leaves a zenny, and another faint. */
+      if (*penalty > 0) *penalty = (s32)rf_scale_up((u32)*penalty, (u32)r + add, (u32)r);
       *reward = r + (s32)add;
+      if (rf_elite_zenny_raised) rf_elite_zenny_raised(r, *reward);
+      if (rf_pact_reward_raised) rf_pact_reward_raised(r, *reward);
     }
   }
 }
 
-/* The pact took these off the quest's reward and its faint penalty itself: no faint. */
+/* The pact took these off the quest's reward and its faint penalty itself (an elite adds: below 0): no faint. */
 void rf_perks_zenny_cut(s32 reward, s32 penalty);
 void rf_perks_zenny_cut(s32 reward, s32 penalty) {
   st_reward -= reward;

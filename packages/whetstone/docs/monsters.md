@@ -597,7 +597,18 @@ lost) and half the quest's zenny and points again; the first also makes
 the main reward's rarer items (those below the average chance) half again
 as likely. The rewards
 grow when the elite shows up, so they're paid on completing the quest
-whether or not the elite was the target. On the reward screen, the draws
+whether or not the elite was the target. The quest object has its own copy of
+the zenny (`+0x14`), which is what's paid, made with the faint's penalty
+(`+0x18`) as the quest is set up (EU 0x08869DC0), before any monster: the elite's
+share goes on that, up to 999,999z, and on the file's, which has no say in the pay.
+The loader is made to read the file again next time, so a retry starts from the quest's own.
+The penalty goes up by the same share, so an elite, early or in a later wave,
+leaves the hunter as many faints as before (the quest fails when one leaves no zenny).
+An [emergency's](emergency-quests.md) second hunt starts from the zenny the first one's faints left,
+and its elites' is taken back off that: the stake pays it already.
+The Hunter's Pact is told (`rf_pact_reward_moved`), so a jackpot lost later leaves
+the elite's zenny, and tells back what it took (`rf_elite_zenny_moved`); so is Guild
+Insurance. Connections' tenth goes on the elites' zenny too, whenever they come. On the reward screen, the draws
 the elites added are tinted purple, labelled **Elite Reward** and stamped
 with a purple gem ([Reward screen categories](quests.md#reward-screen-categories));
 on an arena quest, whose roll makes a fixed number of draws, none would be

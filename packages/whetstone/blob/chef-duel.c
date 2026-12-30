@@ -202,7 +202,7 @@ static const u8 ends[MOTIONS] = {
 #define BLUFF 33           /* the chance, in 100, that a dish is a bluff */
 #define BLUFF_CORNERED 50  /* and with the rival on its last whisk */
 #define BLUFF_MORE 3       /* a bluff's power over its worth: this, or one more */
-#define FIND_CHANCE 4      /* one win in this many finds a part in the dish */
+#define FIND_CHANCE 8      /* one win in this many looks for a part in the dish */
 #define FIND_HUNTS 5       /* the recent hunts it can be one of */
 #define FILL_TO 2          /* a part is found only while the Item Box holds fewer than this */
 
@@ -828,28 +828,30 @@ static u32 storable(u32 item) {
 }
 static u32 boxed(u32 item) { return ((u32(*)(u32, u32))rf_box_count)(0, item) & 0xffff; }
 
-/* Of a monster's parts, the one the box holds fewest of (the rarer of two), if fewer than FILL_TO; else 0. */
+/* One of a monster's parts, each as likely, if the box holds fewer than FILL_TO of it; else 0. */
 static u32 lacking(const u16 *f) {
-  u32 part = 0, fewest = FILL_TO;
-  for (u32 k = 0; k < DUEL_FIND_PICKS && f[k]; k++) {
-    const u32 held = boxed(f[k]);
-    if (held < fewest && storable(f[k])) part = f[k], fewest = held;
-  }
-  return part;
+  u32 n = 0;
+  while (n < DUEL_FIND_PICKS && f[n]) n++;
+  const u32 part = n ? f[rnd(n)] : 0;
+  return part && boxed(part) < FILL_TO && storable(part) ? part : 0;
 }
 
 /*
- * The part, filling in rather than farming: a large monster beaten on one of the last FIND_HUNTS
- * hunts, at that quest's rank, one that has a part the box holds fewer than FILL_TO of, and of its
- * parts the one the box holds fewest of (the rarer of two). Sent to the box; 0 if none was: every part held,
- * the box full or the hunts with no part (or no rank: those kept by older versions).
+ * The part, filling in rather than farming: a large monster beaten on one of the last FIND_HUNTS hunts,
+ * at that quest's rank, none a win has used before, and one of its parts, drawn before the box is
+ * looked at: a part that's always lacked is no likelier for it. Sent to the box; 0 if none was: the
+ * parts drawn held, the box full or the hunts with no part (or no rank: those kept by older versions).
  */
 static u32 find_part(void) {
   if (!rf_hunts_recent || !(u32)rf_add_to_box) return 0;
+  const struct hunt_record *last = rf_hunts_recent(0);
+  u32 used = rf_save_data()->cook_off_hunt;
+  /* The hunts kept were lost (hunt-log.c's rf_hunts_load) and are numbered from 1 again. */
+  if ((u32)rf_duel_test || (last && last->number < used)) used = 0;
   u32 part = 0, n = 0;
   for (u32 back = 0; back < FIND_HUNTS; back++) {
     const struct hunt_record *r = rf_hunts_recent(back);
-    if (!r) break;
+    if (!r || r->number <= used) break;
     /* Lent gear's quests (the Arena's, the Training School's) and hunts kept with no rank have none. */
     const u32 rank = HUNT_RANK(r->flags);
     if (!rank || (r->flags & HUNT_LENT)) continue;
@@ -862,6 +864,17 @@ static u32 find_part(void) {
   }
   if (!part || ((u32(*)(u8 *, u32, u32, u32))rf_add_to_box)(save(), part, 1, 0xffff) & 0xffff) return 0;
   ((void (*)(u8 *, u32))rf_item_seen)(save(), part);
+  return part;
+}
+
+/*
+ * A win's part, if it finds one. It uses up the hunts there are either way, so another cook-off
+ * after a sleep (or loading a save made since) has none until the next hunt.
+ */
+static u32 won_part(void) {
+  const u32 part = (u32)rf_duel_test || !rnd(FIND_CHANCE) ? find_part() : 0;
+  const struct hunt_record *last = rf_hunts_recent ? rf_hunts_recent(0) : 0;
+  if (last) rf_save_data()->cook_off_hunt = last->number;
   return part;
 }
 
@@ -894,7 +907,7 @@ static void result(void) {
   add(l, " XP, Lv ");
   add_number(l, record(me->record)[CHEF_LEVEL]);
   add(l, "!");
-  const u32 part = won && ((u32)rf_duel_test || !rnd(FIND_CHANCE)) ? find_part() : 0;
+  const u32 part = won ? won_part() : 0;
   if (part) {
     l = line(ME, "WHAT'S THIS?");
     l->voice = MEOW, l->volume = VOICE_VOLUME;
