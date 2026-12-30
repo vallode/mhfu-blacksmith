@@ -44,12 +44,12 @@
         "draws": {
           "type": ["integer", "null"],
           "minimum": 0,
-          "$comment": "Times the table is drawn. For main tables this is the base count before Luck skills, inferred from Unkn2's high byte. Null where unknown (conditional tables)."
+          "$comment": "Times the table is drawn. For main tables this is Unkn2's high byte, the sure draws; the game may add more, up to ten. Null on conditional tables: the quest file doesn't say, the game's reward roll does."
         },
         "condition": {
           "type": ["integer", "null"],
           "minimum": 0,
-          "$comment": "Raw RewardTBL.Unkn1 of a conditional table, undecoded. Null for main and extra tables."
+          "$comment": "Raw RewardTBL.Unkn1 of a conditional table; packages/mhfu-extract README, \"Reward tables\", says what each value asks for. Null for main and extra tables."
         },
         "items": { "type": "array", "items": { "$ref": "#/definitions/reward_item" } }
       }

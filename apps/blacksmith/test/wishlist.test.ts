@@ -640,6 +640,55 @@ describe("ways and destinations", () => {
     );
   });
 
+  test("a quest reward with a condition keeps it", () => {
+    const quest = (id: number, condition: number | null) =>
+      ({
+        quest: { id, hub: "village", stars: 7, title: condition === null ? "Z" : "A" },
+        table: { kind: "conditional", draws: null, condition, items: [] },
+        chance: 100,
+        amount: 1,
+      }) as unknown as ItemSources["quests"][number];
+    const ways = itemWays(
+      { monsters: [], quests: [quest(11012, 249), quest(2, null)] },
+      undefined,
+      undefined,
+      null,
+    );
+    assert.deepEqual(
+      ways.map((w) => [w.questId, w.condition]),
+      [
+        // Equal otherwise: the one a clear is enough for comes first, before its name.
+        [2, undefined],
+        [11012, { kind: "slain", count: 2 }],
+      ],
+    );
+  });
+
+  test("quests rank by what a clear gives, over all the table's sure draws", () => {
+    const quest = (id: number, draws: number, chance: number, laterChance?: number) =>
+      ({
+        quest: { id, hub: "village", stars: 4, title: `Quest ${id}` },
+        table: { kind: "main", draws, condition: null, items: [] },
+        chance,
+        laterChance,
+        amount: 1,
+      }) as unknown as ItemSources["quests"][number];
+    const ways = itemWays(
+      // One always, then 15% on 5 draws; and 38% on each of 5.
+      { monsters: [], quests: [quest(1, 6, 100, 15), quest(2, 5, 38)] },
+      undefined,
+      undefined,
+      null,
+    );
+    assert.deepEqual(
+      ways.map((w) => [w.questId, w.yield.toFixed(2)]),
+      [
+        [2, "1.90"],
+        [1, "1.75"],
+      ],
+    );
+  });
+
   test("quest-only gathering stays apart, ranked by its quests", () => {
     const point = { kind: "mine" as const, areas: [1] };
     const ways = itemWays(

@@ -5,7 +5,13 @@
  * tests build it from data/.
  */
 import { formatRank, parseDropSource, type DropSource } from "./monster-drops";
-import { QUEST_HUB_SLUGS, isHiddenQuest, type Quest, type QuestRewardTable } from "./quests";
+import {
+  QUEST_HUB_SLUGS,
+  isHiddenQuest,
+  rewardChance,
+  type Quest,
+  type QuestRewardTable,
+} from "./quests";
 import { slugify } from "./slug";
 import type { Monster } from "./types";
 
@@ -31,8 +37,10 @@ export interface MonsterSource {
 export interface QuestSource {
   quest: Quest;
   table: QuestRewardTable;
-  /** Percent per draw */
+  /** Percent per draw, or 100 for the one the table always gives (`rewardChance`) */
   chance: number;
+  /** Percent per draw after the first, where the table always gives this one */
+  laterChance?: number;
   /** How many each draw gives */
   amount: number;
 }
@@ -91,10 +99,12 @@ export function buildItemSources(
     if (isHiddenQuest(quest.id)) continue;
     for (const table of quest.rewardTables) {
       for (const reward of table.items) {
+        const chance = rewardChance(table, reward);
         entry(reward.itemId).quests.push({
           quest,
           table,
-          chance: reward.chance,
+          chance,
+          ...(chance !== reward.chance && { laterChance: reward.chance }),
           amount: reward.amount,
         });
       }
@@ -114,7 +124,8 @@ const rankOrder = (rank: string) => {
 
 /**
  * Best first: monster drops by rank, then chance (highest first), then
- * monster; quest rewards by board, then chance, then stars and quest ID.
+ * monster; quest rewards by board, then chance, then those
+ * with no condition, then amount, then stars and quest ID.
  */
 export function sortSources(s: ItemSources): ItemSources {
   s.monsters.sort(
@@ -129,6 +140,8 @@ export function sortSources(s: ItemSources): ItemSources {
     (a, b) =>
       hub(a.quest) - hub(b.quest) ||
       b.chance - a.chance ||
+      Number(a.table.condition !== null) - Number(b.table.condition !== null) ||
+      b.amount - a.amount ||
       a.quest.stars - b.quest.stars ||
       a.quest.id - b.quest.id,
   );

@@ -55,7 +55,9 @@ import {
   type Quest,
   questHref,
   questStarLevel,
-  rewardTableHeading,
+  rewardCondition,
+  rewardConditionText,
+  rewardDraws,
 } from "@/lib/quests";
 import { groupTrades, tradeMapsLabel, type ItemTrades, type Trade } from "@/lib/veggie-trades";
 import {
@@ -338,19 +340,19 @@ function QuestSources({
         <SourceList
           key={hub}
           title={t.quests.hubs[rows[0]!.quest.hub]}
-          rows={rows.map(({ quest, table, amount, chance }) => {
+          rows={rows.map(({ quest, table, amount, chance, laterChance }) => {
             const { g, stars } = questStarLevel(quest.hub, quest.stars);
-            const { count } = rewardTableHeading(table);
+            const count = rewardDraws(quest, table);
+            const condition = rewardCondition(quest.id, table);
             const kind = t.quests.rewards.kinds[table.kind];
             return {
               name: game.quest(quest.id, "title", quest.title),
               href: questHref(quest),
               prefix: `${g ? "G" : ""}${stars}★`,
               detail: [
-                count !== undefined ? `${kind} ×${count}` : kind,
-                table.kind === "conditional" &&
-                  table.condition !== null &&
-                  t.quests.rewards.condition(table.condition),
+                `${kind} ×${count}`,
+                laterChance !== undefined && t.quests.rewards.alwaysOne(formatNumber(laterChance)),
+                condition && rewardConditionText(condition, t.quests.rewards, formatNumber),
                 DOWNLOADED_QUEST_HUBS.has(quest.hub) && t.quests.downloadable,
                 quest.japanOnly && t.quests.japanOnly,
               ]

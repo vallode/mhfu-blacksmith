@@ -34,6 +34,7 @@ import {
   type ItemLookup,
   type ResolvedItem,
 } from "@/lib/client-data";
+import { rewardConditionText } from "@/lib/quests";
 import { cn } from "@/lib/cn";
 import { WEAPON_TYPES } from "@/lib/constants";
 import { useEquipmentIds } from "@/lib/equipment";
@@ -1035,7 +1036,12 @@ function wayDetail(t: Messages, formatNumber: (n: number) => string, way: Way): 
         .join(" · ");
     }
     case "quest":
-      return way.stars ? tw.questReward(way.stars) : way.detail;
+      return [
+        way.stars ? tw.questReward(way.stars) : way.detail,
+        way.condition && rewardConditionText(way.condition, t.quests.rewards, formatNumber),
+      ]
+        .filter(Boolean)
+        .join(" · ");
     case "shop":
       return [
         way.currency === "pokke-points" ? t.items.shops.pokkePoints : tw.shop,

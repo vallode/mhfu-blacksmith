@@ -73,8 +73,8 @@ export default function MonsterDrops({ sources }: MonsterDropsProps) {
 interface DropListProps {
   /** How the items are obtained, translated: "Body carves", "Main reward" */
   title: string;
-  /** How many attempts, shown as "×N" */
-  count?: number;
+  /** How many attempts, shown as "×N"; a string for a range ("5–10") */
+  count?: number | string;
   /** Condition or detail, in small text */
   note?: string;
   /**

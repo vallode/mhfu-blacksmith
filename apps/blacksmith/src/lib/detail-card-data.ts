@@ -10,6 +10,8 @@ import { readData } from "game-data";
 import { MONSTER_CATEGORIES, WEAPON_TYPES } from "./constants";
 import {
   materialSprite,
+  ITEM_CARD_DROPS,
+  ITEM_CARD_REWARDS,
   type CardDropGroup,
   type CardRecipe,
   type CardStat,
@@ -161,9 +163,9 @@ function itemCards(): Record<string, ItemCard> {
       ...(i.icon !== undefined &&
         i.color !== undefined && { icon: itemEmbedIcon(i.icon, i.color).url }),
       // A card holds at most this many of each.
-      drops: drops.slice(0, 7),
+      drops: drops.slice(0, ITEM_CARD_DROPS),
       dropCount: drops.length,
-      rewards: rewards.slice(0, 9),
+      rewards: rewards.slice(0, ITEM_CARD_REWARDS),
       rewardCount: rewards.length,
     };
   }
