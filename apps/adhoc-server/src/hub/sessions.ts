@@ -275,7 +275,7 @@ export class Sessions {
    * The newest login open on a MAC that isn't stale, or of only stale ones the last heard. Linked
    * to other servers simply the newest, as every server has to say the same.
    */
-  newestLogin(mac: string): Conn | undefined {
+  private newestLogin(mac: string): Conn | undefined {
     let best: Conn | undefined;
     const logins = this.logins.get(mac) ?? [];
     if (this.hub.options.peers) {

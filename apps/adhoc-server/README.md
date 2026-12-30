@@ -147,7 +147,7 @@ can stand in for them. On top:
   the connection it came from is dropped (an HTTP request gets a 500); everyone
   else goes on.
 - **Linking** (with `LINK_SECRET`). Players link their hunters to Discord
-  accounts: the bot asks for six buttons and the player presses them in game
+  accounts: the bot asks for eight buttons and the player presses them in game
   (`src/link.ts`; the game's side is [Linking to
   Discord](../../packages/whetstone/docs/multiplayer.md#linking-to-discord)).
   The game's packets go to the beacon's MAC, which joining the village's
