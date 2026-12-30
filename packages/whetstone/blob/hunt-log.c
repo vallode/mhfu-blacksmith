@@ -45,7 +45,7 @@ struct totals {
   struct hunt_class classes[WEAPON_CLASSES];
   struct hunt_monster monsters[EM_SPECIES];
   struct hunt_class lent; /* the hunts with lent gear, which are in the others too */
-  /* A hunt's place is its number's, round. All 0 in saves from before it. */
+  /* Hunt n's place is (n - 1) % EXTRAS. All 0 in saves from before it. */
   struct hunt_extra recent[EXTRAS];
 };
 struct log_slot {
@@ -159,9 +159,10 @@ static void add_half(u16 *to, u32 n) { *to = capped(*to + n); }
 /* A large monster's species: the quest's own answer, as its table isn't there in the town. */
 static int is_large(const struct hunt *h, u32 em) { return h->large[em >> 5] >> (em & 31) & 1; }
 
-/* Whether a cleared quest was to hunt it: if it's neither slain nor captured, it was driven off. */
+/* Whether a cleared quest, or an emergency won on it, was to hunt it: if it's neither slain nor captured, it was driven off. */
 static int driven_off(const struct hunt *h, u32 em) {
   if (h->result != HUNT_CLEARED) return 0;
+  if (h->second == em) return 1;
   for (u32 k = 0; k < GOALS; k++) {
     if (h->goals[k] == em) return 1;
   }

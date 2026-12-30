@@ -62,7 +62,7 @@ time within ten seconds of a hit given or taken.
 
 Quest: its time, the monsters slain and captured and the parts broken, the
 party's totals and the reward. With [elites](monsters.md#elite-monsters) on, also the elite
-monsters the party slew or captured (`rf_elites_downed`, `blob/elite.c`),
+monsters the party slew or captured (`blob/hunt-foes.h`, by `rf_elite_is`),
 which all hunts add up too.
 
 A Comrade has "-" in the rows that can't be a Comrade's.
@@ -152,12 +152,12 @@ The flags' bits 3 to 30 are the quest's [Hunter's Pacts](pact.md)
 before the cards were sealed, with an online party's vote lost, or from a version
 before they were kept.
 
-| Bits       | Are                                                                                                                                                                                             |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 3–23       | the three cards as they were sealed, 7 bits each: a penalty's place in `pact.c`'s list from 1, or a jackpot's from 64                                                                           |
-| 24, 25, 26 | the first, second and third card was taken                                                                                                                                                      |
-| 27         | a pact failed the quest by running its clock out (Unseen, Break, No Flash...). One cart and Glass fail it by the game's own faints: result 2 with the card held                                 |
-| 28, 29, 30 | the first, second and third card, if taken, still held at the end. One that never applied (a blade pact on a gunner) or stopped (Soullink with no server; every card, with Quota missed) didn't |
+| Bits       | Are                                                                                                                                                                                                                                              |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 3–23       | the three cards as they were sealed, 7 bits each: a penalty's place in `pact.c`'s list from 1, or a jackpot's from 64                                                                                                                            |
+| 24, 25, 26 | the first, second and third card was taken                                                                                                                                                                                                       |
+| 27         | a pact failed the quest by running its clock out (Unseen, Break, No Flash...). One cart and Glass fail it by the game's own faints: result 2, with One cart held and Glass, a jackpot lost to the faint, not                                     |
+| 28, 29, 30 | the first, second and third card, if taken, still held at the end. One that never applied (a blade pact on a gunner), a jackpot lost to a faint or a bounce, or one that stopped (Soullink with no server; every card, with Quota missed) didn't |
 
 What a card paid isn't kept. The numbers don't change: a new penalty goes just before
 the jackpots in the list and a new jackpot last, in `test/hunt-pacts.test.ts` too. The page
@@ -192,8 +192,8 @@ record's number, time and quest, never 0 (`tag_of`, `blob/hunt-log.c`): one
 that isn't its record's is another hunt's and is ignored. All 32 bytes are 0
 for a hunt with none.
 
-The save has the last 20, at `+0xD78` of slot 90, the place being the number's
-remainder. `HUNTX_<ID>.BIN`, beside the records' file, has every one: the same
+The save has the last 20, at `+0xD78` of slot 90, hunt `n`'s at place
+`(n - 1) % 20`. `HUNTX_<ID>.BIN`, beside the records' file, has every one: the same
 header with `WHX1` and 32 for a record's size, so hunt `n`'s is at
 `header + (n - first) * 32`. It's written after the records' file, and nothing
 that goes wrong with it holds that one up. An extra in it stays once the save
@@ -202,12 +202,15 @@ has let go of it, unless the hunt in its place is now another one.
 Its `foes` are beside the record's `monsters`, which list the large monsters
 slain, captured or driven off, then those not beaten, with a count of 0. A
 driven off one is marked beaten there, which tells the two apart. One whose health
-was never known is listed too, as unknown.
+was never known is listed too, as unknown. A release before
+this reads a monster listed unbeaten as one driven off, so on a save taken back to it
+Requests and the Chef's cook-off count it as hunted.
 
 What the hunter's first three faints were to is a monster's emID and its attack
 (1 + the row in the species' attack table, which is the same on every disc), or one of
 `RF_FAINT_*` (poison, heat, a bomb and so on; `rf_faint_cause`, `blob/pact-keep.c`).
-Rank, gear, skills and defense are as the quest started.
+Rank, gear and defense are as the quest started. Skills are those last active before it
+ended, so a Cursed pact's is among them.
 
 ## Sharing hunts
 
@@ -220,8 +223,9 @@ linking gave. The window that says a hunter is linked points to it. There's no
 row on a disc without hunt statistics.
 
 - **What's sent** is the hunt's record, the file's 128 bytes, and
-  [more of it](#more-of-a-hunt), 32 bytes (the hunter's rank, gear and skills,
-  what they fainted to, the health left on each monster), with the hunter's
+  [more of it](#more-of-a-hunt), 32 bytes (the hunter's rank and village stars,
+  armor, defense, skills and how many Guild perks they own, what they fainted to, the health
+  left on each monster and which were elites), with the hunter's
   ID, the console's clock, the disc's region and the file's ID
   ([packet](../../../docs/leaderboards.md#hunt-game--server-type-9)). Turning the
   row on sets `hunts_shared` in the save to the last hunt so far, so none from
@@ -230,7 +234,8 @@ row on a disc without hunt statistics.
   (KNOWN). The oldest first, one at a time: the next goes once the server has
   answered with this one's number, whether it kept it or not. With no answer it
   goes again every 5 seconds, 6 times, then not until Online comes on again. If
-  over 64 hunts wait, only the last 64 are still in the save to send.
+  over 64 hunts wait, only the last 64 are still in the save to send, and only the last 20 have
+  more than their record.
 - **Going back to an older save** takes `hunts_shared` back too, so its new hunts
   are sent, and the server puts them in place of the ones with their numbers.
 - **`/unlink`** on Discord deletes them from the server ([its backups](../../../docs/adhoc-recovery.md#whats-backed-up) keep them up to 30 days more); the FORGET the game gets

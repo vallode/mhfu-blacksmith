@@ -810,8 +810,14 @@ __attribute__((weak)) u32 rf_pact_perks(void);
 /* perks.c: how many Guild perks are owned; and Hunter Rank 1-9, with the village stars << 4. */
 __attribute__((weak)) u32 rf_perks_owned(void);
 __attribute__((weak)) u32 rf_perks_progress(void);
-/* elite.c: this quest's elites of a species met: those beaten, and those not << 16. */
-__attribute__((weak)) u32 rf_elites_of(u32 em);
+/*
+ * elite.c: whether a living large monster is an elite. With `roll` 0, only whether an emergency's
+ * second hunt makes it one, as it can one already rolled.
+ */
+#define RF_ELITE_UNKNOWN 0 /* as yet: ask again */
+#define RF_ELITE_NO 1
+#define RF_ELITE_YES 2
+__attribute__((weak)) u32 rf_elite_is(u8 *m, u32 roll);
 /*
  * pact-keep.c: what took the local hunter's health to 0 last: a monster's emID or RF_FAINT_*,
  * and for a monster's attack 1 + its row << 8. 0 if it isn't known. Read as the faint is seen.
@@ -887,7 +893,8 @@ __attribute__((weak)) u32 rf_pact_cards_said(struct rf_vote_card *cards);
 /*
  * This quest's pacts for a hunt's record (hunt-log.h's HUNT_PACTS bits): the three cards as they were
  * sealed, by number, which of them were taken, whether one ran the quest's clock out (One cart and
- * Glass fail it by the game's own faints instead), and which of those taken still hold. 0 with none
+ * Glass fail it by the game's own faints instead), and which of those taken still hold (a jackpot lost to
+ * a faint or a bounce doesn't). 0 with none
  * offered or sealed, or the vote on them lost. The numbers are in saves, in files and on the server.
  */
 #define RF_PACT_CARD_SHIFT(k) (3 + 7 * (k)) /* card k's number: 7 bits */

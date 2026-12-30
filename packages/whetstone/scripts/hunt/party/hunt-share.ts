@@ -176,86 +176,92 @@ export const huntShare: PartyTest = {
   hunters: 2,
   linkFile: true,
   async run(party) {
-    const db = new DatabaseSync(path.join(party.options.dir, "links.db"));
-    const ids = new Map<string, Member>();
-    for (const m of party.members) {
-      const [id, key] = [randomBytes(16), randomBytes(16)];
-      db.prepare(
-        `INSERT INTO hunters (id, key, discord_id, save_name, discord_name, linked_at, last_seen)
-         VALUES (?, ?, ?, ?, ?, ?, 0)`,
-      ).run(id.toString("hex"), key, `${m.index + 1}`, m.name, m.name, Date.now());
-      ids.set(id.toString("hex"), m);
-      await dresses(m);
-      await m.psp.write(DISCORD_ID, Buffer.concat([id, key]));
-      await m.psp.write(HUNTS_SHARED, word(await m.psp.u32(HUNTS_KEPT)));
-      await m.psp.write(SHARE_HUNTS, Buffer.from([1]));
-    }
-    const skills = JSON.stringify((await activations(party.members[0]!)).sort((a, b) => a - b));
-    await party.gather();
-    await party.departs(QUEST);
-    await party.arrive();
-    const other = party.members[1]!;
-    await party.each((m) => follows(m), [other]);
-    // Whose game runs it can change as hunters come and go, and none does with nobody near.
-    let runner: Member | undefined;
-    await party.each(
-      (m) =>
-        m.until("game that runs the monster", async () => {
-          for (const each of party.members) if ((await monster(each)).runs) runner = each;
-          return !!runner;
-        }),
-      [other],
-    );
-    const { address, kind, maxHealth } = await monster(runner!);
-    await runner!.psp.write(address + HEALTH, short(Math.round((maxHealth * PERCENT) / 100)));
-    runner!.log(`runs em${kind}, now at ${PERCENT}% of ${maxHealth}`);
-    await party.wait(1.5);
-    // Then nobody is near it, and what was last said of it stands.
-    await party.each((m) => faints(m), [other]);
-    await party.wait(3);
-    await party.goHome();
-    // One at a time: the village's hall door takes one hunter.
-    await party.each(async (m) => {
-      await m.leaveHall();
-      const box = await findBox(m.psp);
-      await m.psp.write(box + WANT, word(1));
-      await m.until("Online", async () => (await readBox(m.psp, box)).net === NET_ON, 60);
+    const db = new DatabaseSync(path.join(party.options.dir, "links.db"), {
+      timeout: 5000, // the server writes to it too
     });
-    const rows = () => db.prepare("SELECT * FROM hunts").all() as unknown as Row[];
-    await party.each(
-      (m) => m.until("the hunts on the server", async () => rows().length >= 2, 60),
-      [other],
-    );
-    const wrong: string[] = [];
-    const lefts: number[] = [];
-    for (const row of rows()) {
-      const m = ids.get(row.hunter);
-      party.log(`${m?.name}: ${JSON.stringify(row)}`);
-      console.log(`  ${m?.name}: ${row.monsters} ${row.extra}`);
-      const extra = JSON.parse(row.extra ?? "null") as Extra | null;
-      if (!extra) {
-        wrong.push(`${m?.name}'s hunt has no extra`);
-        continue;
+    try {
+      const ids = new Map<string, Member>();
+      for (const m of party.members) {
+        const [id, key] = [randomBytes(16), randomBytes(16)];
+        db.prepare(
+          `INSERT INTO hunters (id, key, discord_id, save_name, discord_name, linked_at, last_seen)
+         VALUES (?, ?, ?, ?, ?, ?, 0)`,
+        ).run(id.toString("hex"), key, `${m.index + 1}`, m.name, m.name, Date.now());
+        ids.set(id.toString("hex"), m);
+        await dresses(m);
+        await m.psp.write(DISCORD_ID, Buffer.concat([id, key]));
+        await m.psp.write(HUNTS_SHARED, word(await m.psp.u32(HUNTS_KEPT)));
+        await m.psp.write(SHARE_HUNTS, Buffer.from([1]));
       }
-      lefts.push(extra.foes[0]?.left ?? 0);
-      if (!extra.rank || !extra.defense) wrong.push(`${m?.name}'s rank or defense is unknown`);
-      const { legs, head, chest, arms, waist } = extra.armor;
-      const armor = [legs, head, chest, arms, waist].join();
-      if (armor !== ARMOR.join()) wrong.push(`${m?.name} wears ${ARMOR.join()}, not ${armor}`);
-      const has = JSON.stringify(extra.skills.sort((a, b) => a - b));
-      if (has !== skills) wrong.push(`${m?.name}'s skills are ${skills}, not ${has}`);
-      if (extra.perks !== 3) wrong.push(`${m?.name} has 3 perks, not ${extra.perks}`);
-      const faints = JSON.stringify(extra.faints);
-      if (m && m !== other && extra.faints.length) wrong.push(`${m.name} didn't faint: ${faints}`);
-      if (m === other && (extra.faints[0]?.cause !== kind || !extra.faints[0].row))
-        wrong.push(`${m.name} fainted to em${kind}, not ${faints}`);
-    }
-    // Within a step or two: monsters heal and take hits of each other's.
-    if (lefts.some((left) => Math.abs(left - LEFT) > 1))
-      wrong.push(
-        `the monster was left at ${LEFT} (a share of 2 to 30), not ${lefts.join(" and ")}`,
+      const skills = JSON.stringify((await activations(party.members[0]!)).sort((a, b) => a - b));
+      await party.gather();
+      await party.departs(QUEST);
+      await party.arrive();
+      const other = party.members[1]!;
+      await party.each((m) => follows(m), [other]);
+      // Whose game runs it can change as hunters come and go, and none does with nobody near.
+      let runner: Member | undefined;
+      await party.each(
+        (m) =>
+          m.until("game that runs the monster", async () => {
+            for (const each of party.members) if ((await monster(each)).runs) runner = each;
+            return !!runner;
+          }),
+        [other],
       );
-    db.close();
-    if (wrong.length) throw new Error(wrong.join("; "));
+      const { address, kind, maxHealth } = await monster(runner!);
+      await runner!.psp.write(address + HEALTH, short(Math.round((maxHealth * PERCENT) / 100)));
+      runner!.log(`runs em${kind}, now at ${PERCENT}% of ${maxHealth}`);
+      await party.wait(1.5);
+      // Then nobody is near it, and what was last said of it stands.
+      await party.each((m) => faints(m), [other]);
+      await party.wait(3);
+      await party.goHome();
+      // One at a time: the village's hall door takes one hunter.
+      await party.each(async (m) => {
+        await m.leaveHall();
+        const box = await findBox(m.psp);
+        await m.psp.write(box + WANT, word(1));
+        await m.until("Online", async () => (await readBox(m.psp, box)).net === NET_ON, 60);
+      });
+      const rows = () => db.prepare("SELECT * FROM hunts").all() as unknown as Row[];
+      await party.each(
+        (m) => m.until("the hunts on the server", async () => rows().length >= 2, 60),
+        [other],
+      );
+      const wrong: string[] = [];
+      const lefts: number[] = [];
+      for (const row of rows()) {
+        const m = ids.get(row.hunter);
+        party.log(`${m?.name}: ${JSON.stringify(row)}`);
+        console.log(`  ${m?.name}: ${row.monsters} ${row.extra}`);
+        const extra = JSON.parse(row.extra ?? "null") as Extra | null;
+        if (!extra) {
+          wrong.push(`${m?.name}'s hunt has no extra`);
+          continue;
+        }
+        lefts.push(extra.foes[0]?.left ?? 0);
+        if (!extra.rank || !extra.defense) wrong.push(`${m?.name}'s rank or defense is unknown`);
+        const { legs, head, chest, arms, waist } = extra.armor;
+        const armor = [legs, head, chest, arms, waist].join();
+        if (armor !== ARMOR.join()) wrong.push(`${m?.name} wears ${ARMOR.join()}, not ${armor}`);
+        const has = JSON.stringify(extra.skills.sort((a, b) => a - b));
+        if (has !== skills) wrong.push(`${m?.name}'s skills are ${skills}, not ${has}`);
+        if (extra.perks !== 3) wrong.push(`${m?.name} has 3 perks, not ${extra.perks}`);
+        const faints = JSON.stringify(extra.faints);
+        if (m && m !== other && extra.faints.length)
+          wrong.push(`${m.name} didn't faint: ${faints}`);
+        if (m === other && (extra.faints[0]?.cause !== kind || !extra.faints[0].row))
+          wrong.push(`${m.name} fainted to em${kind}, not ${faints}`);
+      }
+      // Within a step or two: monsters heal and take hits of each other's.
+      if (lefts.some((left) => Math.abs(left - LEFT) > 1))
+        wrong.push(
+          `the monster was left at ${LEFT} (a share of 2 to 30), not ${lefts.join(" and ")}`,
+        );
+      if (wrong.length) throw new Error(wrong.join("; "));
+    } finally {
+      db.close();
+    }
   },
 };

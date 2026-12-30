@@ -24,7 +24,6 @@ const CALLS = {
   save: 0x088bb390,
 };
 const ADD_ENTRY = 0x08900078;
-const ELITES_DOWNED = 0x08900080;
 const PACT_RECORD = 0x08900088;
 const PERKS_OWNED = 0x08900090;
 const PERKS_PROGRESS = 0x08900098;
@@ -33,11 +32,12 @@ const EMERGENCY_ON = 0x09d40000;
 const EMERGENCY_ASIDE = 0x09d40100;
 const EMERGENCY_UNPAID = 0x09d40200;
 const SPAWN_RECORD = 0x09d40300;
-const ELITES_OF = 0x09d40400;
+const ELITE_IS = 0x09d40400;
 const CAPTURE_QUEST_GLOBAL = 0x08a62c88;
 /** `struct hunt`'s foes. */
 const HUNT_FOES_AT = 64;
 const COPY = 0x0880c144;
+const EMERGENCY_SECOND = 0x09d40500;
 const TASK_GLOBAL = 0x09a44c60;
 const TASK = 0x09a61000;
 const FILES = {
@@ -116,33 +116,35 @@ for (const [em, name] of Object.entries(LARGE_NAMES)) {
 export function hunt({
   online = false,
   files = new Map<string, Buffer>(),
-  elites,
   pacts,
   emergency,
   perks,
   faintCause,
   captures,
-  elitesOf,
+  eliteIs,
 }: {
   online?: boolean;
   files?: Map<string, Buffer>;
-  /** What elite.c would answer, as linked: none, and it isn't. */
-  elites?: () => number;
   /** What pact.c would answer for the record, as linked: none, and it isn't. */
   pacts?: () => number;
   /**
    * What emergency.c would: whether its second hunt is on, what's left out of
    * a species' counts, and whether its stake is still unpaid.
    */
-  emergency?: { on: () => boolean; aside: (em: number) => number; unpaid?: () => boolean };
+  emergency?: {
+    on: () => boolean;
+    aside: (em: number) => number;
+    unpaid?: () => boolean;
+    second?: () => number;
+  };
   /** What perks.c would answer for the record, as linked. */
   perks?: { owned: () => number; progress: () => number };
   /** What pact-keep.c would answer as a faint is seen, as linked. */
   faintCause?: () => number;
   /** Whether the quest's record says a unit was captured, as linked: nothing says so without it. */
   captures?: (unit: number) => boolean;
-  /** What elite.c would answer for a species, as linked. */
-  elitesOf?: (em: number) => number;
+  /** What elite.c would answer of a monster, as linked: `RF_ELITE_*`. */
+  eliteIs?: (unit: number, roll: number) => number;
 } = {}) {
   const g = bootBlob({
     objects: huntStatsObjects(),
@@ -176,15 +178,15 @@ export function hunt({
       rf_stats_save_copy: COPY,
       rf_hunts_task: TASK_GLOBAL,
       rf_add_entry: ADD_ENTRY,
-      ...(elites && { rf_elites_downed: ELITES_DOWNED }),
       ...(pacts && { rf_pact_record: PACT_RECORD }),
       ...(perks && { rf_perks_owned: PERKS_OWNED, rf_perks_progress: PERKS_PROGRESS }),
       ...(faintCause && { rf_faint_cause: FAINT_CAUSE }),
       ...(captures && { rf_quest: CAPTURE_QUEST_GLOBAL, rf_spawn_record: SPAWN_RECORD }),
-      ...(elitesOf && { rf_elites_of: ELITES_OF }),
+      ...(eliteIs && { rf_elite_is: ELITE_IS }),
       ...(emergency && {
         rf_emergency_on: EMERGENCY_ON,
         rf_emergency_aside: EMERGENCY_ASIDE,
+        ...(emergency.second && { rf_emergency_second: EMERGENCY_SECOND }),
         ...(emergency.unpaid && { rf_emergency_unpaid: EMERGENCY_UNPAID }),
       }),
     },
@@ -208,14 +210,13 @@ export function hunt({
   const { cpu } = g;
   const reg = (k: number) => cpu.reg[k]! >>> 0;
   cpu.native.set(NODES, () => NODE_LIST);
-  if (elites) cpu.native.set(ELITES_DOWNED, elites);
   if (pacts) cpu.native.set(PACT_RECORD, pacts);
   if (perks) {
     cpu.native.set(PERKS_OWNED, perks.owned);
     cpu.native.set(PERKS_PROGRESS, perks.progress);
   }
   if (faintCause) cpu.native.set(FAINT_CAUSE, faintCause);
-  if (elitesOf) cpu.native.set(ELITES_OF, () => elitesOf(reg(4)));
+  if (eliteIs) cpu.native.set(ELITE_IS, () => eliteIs(reg(4), reg(5)));
   if (captures) {
     const record = 0x09d41000;
     cpu.setU32(CAPTURE_QUEST_GLOBAL, 0x09a70000);
@@ -227,6 +228,7 @@ export function hunt({
   if (emergency) {
     cpu.native.set(EMERGENCY_ON, () => Number(emergency.on()));
     cpu.native.set(EMERGENCY_ASIDE, () => emergency.aside(reg(4)));
+    if (emergency.second) cpu.native.set(EMERGENCY_SECOND, emergency.second);
     if (emergency.unpaid) cpu.native.set(EMERGENCY_UNPAID, () => Number(emergency.unpaid!()));
   }
   const prints: string[] = [];

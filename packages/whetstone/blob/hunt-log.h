@@ -163,6 +163,7 @@ struct hunt {
   u32 pacts;                  /* rf_pact_record's */
   const u8 *foes;             /* by emID, as hunt_extra's, with HUNT_FOE_THERE: 0 for one not on the quest */
   const struct hunt_extra *extra; /* all but its tag and foes, which hunt-log.c fills in */
+  u8 second;                  /* an emergency's monster, its hunt won: slain, captured or driven off; 0 for none */
 };
 
 void rf_hunts_load(u8 *save);

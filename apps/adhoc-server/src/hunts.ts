@@ -136,6 +136,8 @@ export const MAX_STARS = 9;
 const MAX_EM = 89;
 const FAINT_POISON = 200;
 const FAINT_OTHER = 206;
+/** hunt-log.h's HUNT_LEFT_BEATEN. */
+const LEFT_BEATEN = 1;
 /** hunt-log.h's HUNT_ELITE_*, beside HUNT_LEFT_* in the low five bits. */
 const ELITE_BEATEN = 0x20;
 const ELITE_UNBEATEN = 0x40;
@@ -376,10 +378,18 @@ export function implausible(r: HuntRecord): string | undefined {
   if (r.hunters < 1 || r.hunters > MAX_HUNTERS) return "hunters";
   if (!/^[A-Z]{0,4}$/.test(r.disc)) return "disc";
   if (r.slain + r.captured > MAX_COUNT) return "monster count";
+  // One left unbeaten is listed only once every beaten one is. One is driven off on a cleared quest only.
+  const unbeaten = r.monsters.some(
+    (m, k) =>
+      !m.slain &&
+      !m.captured &&
+      (r.result !== CLEARED || (r.extra && r.extra.foes[k]?.left !== LEFT_BEATEN)),
+  );
+  const full = r.monsters.length === MAX_MONSTERS && !unbeaten;
   for (const how of ["slain", "captured"] as const) {
     const listed = r.monsters.reduce((n, m) => n + m[how], 0);
     // The game counts more than it lists only when the list is full, or one of its counts is.
-    const cut = r.monsters.length === MAX_MONSTERS || r.monsters.some((m) => m[how] === MAX_LISTED);
+    const cut = full || r.monsters.some((m) => m[how] === MAX_LISTED);
     if (listed > r[how] || (listed < r[how] && !cut)) return "monster count";
   }
   return undefined;

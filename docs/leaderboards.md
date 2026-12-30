@@ -128,7 +128,7 @@ counters, by `COUNTERS`' names in `hunts.ts`) are JSON, which SQLite reads:
 `counts ->> 'crits'`. Its `flags` have the
 hunt's Hunter's Pacts: the cards offered, those taken, those that held and whether one ran the clock out
 ([the bits](../packages/whetstone/docs/hunt-stats.md#pacts-in-a-record)), 0 from releases
-to 2026.12.27. The records hold no crown sizes: the game doesn't keep those yet.
+to 2026.12.29. The records hold no crown sizes: the game doesn't keep those yet.
 
 **The extra** goes in `hunts.extra` as JSON (`HuntExtra` in `hunts.ts`): the
 Hunter Rank and village stars, skills, armor, perks owned and defense, each
@@ -138,8 +138,12 @@ server doesn't check its tag. One with a rank or stars over 9, or a faint cause 
 is dropped and logged, and the hunt is kept without it. An older database gets
 the column as the server opens it.
 
-`monsters` lists the large monsters met and not beaten too, `slain` and
-`captured` both 0, whatever the result.
+`monsters` also lists the large monsters that weren't beaten, `slain` and
+`captured` both 0, whatever the result: every one on the quest, whether or not
+the hunter met it, and a goal that never came, whose `left` is 31. On a cleared quest, one driven off has both 0 too:
+its `left` in `foes` is 1. `foes`' elites are those on
+the quest, met or not; both flags are also false where the disc couldn't tell. Without the extra (a hunt sent with 20 newer ones waiting has
+none) the two can't be told apart.
 
 **A save gone back on.** Its next hunts have the numbers of those that came
 after it. A record with a kept one's number but another end or quest takes its

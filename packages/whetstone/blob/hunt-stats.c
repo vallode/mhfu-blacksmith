@@ -51,8 +51,6 @@ extern const u8 rf_stats_sync_on[] __attribute__((weak)); /* 0: nothing said or 
 extern const char rf_hunts_folder[];    /* the save's folder, "WHSTONE_EU" (hunt-log.c); empty for no file */
 extern const u8 rf_stats_save_copy[];   /* memcpy, whose copies of the save into its file are on hook 8 (hunt-log.ts) */
 
-/* elite.c's, where elites are on. */
-__attribute__((weak)) u32 rf_elites_downed(void);
 __attribute__((weak)) void rf_add_entry(u32 menu, const struct rf_entry *entry);
 /* damage.c's, where it's linked: the poison, paralysis, sleep and KO a hit builds. */
 __attribute__((weak)) void rf_hit_statuses(const struct rf_hit *h, s32 *built);
@@ -75,7 +73,7 @@ struct watch {
   u32 settle;    /* frames until changes count: as a quest starts and after a faint */
   u32 unhurt;
   u32 fighting;  /* frames the last blow still counts as combat for */
-  u8 fell;       /* a faint was counted, and `settle` still runs from it */
+  u8 fell;       /* a faint was counted and isn't over: 1, or 2 once the hunter is down */
   s32 x, z;
   u16 area;
 };
@@ -101,8 +99,9 @@ static struct {
   u8 rank;      /* 1 low, 2 high, 3 G */
   u32 pacts;    /* rf_pact_record's */
   u8 goals[GOALS]; /* the large monsters its clear needs hunted, by emID; 0 for none */
+  u8 second;       /* an emergency's monster, once its hunt is won */
   u32 hunters;
-  u32 large[(EM_SPECIES + 31) / 32];       /* a bit an emID: the large ones among those below */
+  u32 large[(EM_SPECIES + 31) / 32];       /* a bit an emID: the large ones met, and among those below */
   u16 killed[EM_SPECIES], caught[EM_SPECIES]; /* the party's */
   u32 hurt[EM_SPECIES];                    /* the local hunter's damage */
   struct hunt_extra extra;                 /* the local hunter's: all but its tag and foes */
@@ -343,6 +342,8 @@ static void health(u32 k, const u8 *u) {
     w->settle = SETTLE;
     return;
   }
+  if (w->fell && u[UNIT_ACTION_GROUP] == GROUP_DOWN) w->fell = 2;
+  else if (w->fell == 2 && now > 0) w->fell = 0; /* back from the cart: the next is another */
   /* Down, and what the game gives back for it, isn't a heal; nor is a quest's start. */
   if (now <= 0) {
     w->settle = SETTLE;
@@ -514,6 +515,8 @@ static void keep(void) {
     if (!columns[k].comrade) faints += columns[k].v[S_FAINTS];
     comrades += columns[k].comrade;
   }
+  const u8 *left = foes_result(quest.goals);
+  if (rf_elite_is) columns[own()].v[S_ELITES] = foes.elites;
   const struct hunt h = {
       .v = columns[own()].v,
       .hurt = quest.hurt,
@@ -536,7 +539,8 @@ static void keep(void) {
       .rank = quest.rank,
       .pacts = quest.pacts,
       .extra = &quest.extra,
-      .foes = foes_result(quest.goals, quest.killed, quest.caught),
+      .second = quest.second,
+      .foes = left,
   };
   rf_hunts_add(&h);
 }
@@ -583,9 +587,14 @@ static void frame(u8 *q) {
   if (under_way) quest.left = *(const s32 *)(quest_now + QUEST_TIME);
   quest.zenny = *(const s32 *)(quest_now + QUEST_REWARD);
   tally(quest_now);
+  /* The quest file's goals don't have it. Noted now, as it's gone once the rewards are rolled. */
+  if (state && rf_emergency_second && rf_emergency_unpaid && !rf_emergency_unpaid()) {
+    quest.second = (u8)rf_emergency_second();
+    quest.large[quest.second >> 5] |= 1u << (quest.second & 31);
+  }
   /* A hunter alone runs every monster, wherever they are. */
-  foes_read(rf_stats_sync_on && rf_net_up() && party_size() > 1);
-  if (rf_elites_downed) columns[me].v[S_ELITES] = rf_elites_downed();
+  foes_read(rf_stats_sync_on && rf_net_up() && party_size() > 1, quest.large, quest.killed, quest.caught);
+  if (rf_elite_is) columns[me].v[S_ELITES] = foes.elites;
   most(&quest.hunters, party_size());
   for (u32 k = 0; k < COLUMNS; k++) {
     const u8 *u = k == me ? *(u8 *const *)(q + HUD_HUNTER) : unit(k);
@@ -1269,7 +1278,7 @@ static void draw_hunts(u8 *q) {
   hunts_heads(q);
   u32 r = 0;
   for (u32 f = 0; f < FACTS; f++) {
-    if (f == ELITES && !rf_elites_downed) continue;
+    if (f == ELITES && !rf_elite_is) continue;
     const s32 y = row_name(q, ROW_Y + (s32)r * FACT_H, r, fact_names[f]);
     r++;
     for (u32 k = 0; k < 2; k++) {
@@ -1313,7 +1322,7 @@ static void draw_quest(u8 *q) {
   fact(q, k++, "Large monsters slain");
   number(quest.captured);
   fact(q, k++, "Monsters captured");
-  if (rf_elites_downed) {
+  if (rf_elite_is) {
     number(columns[own()].v[S_ELITES]);
     fact(q, k++, "Elites slain or captured");
   }

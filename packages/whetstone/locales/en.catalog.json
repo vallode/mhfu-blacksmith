@@ -1938,7 +1938,7 @@
       ],
       "hunt-share.o": [
         "Share Hunt Stats",
-        "Puts each new hunt, its\npacts, gear, rank and\nyour name on Whetstone's\nboards and charts. Link\nto Discord first. /unlink\nthere deletes them.",
+        "Puts each new hunt, pacts,\nyour build, rank, faints\nand name on Whetstone's\nboards and charts. Link\nto Discord first. /unlink\nthere deletes them.",
         "OFF",
         "ON"
       ],

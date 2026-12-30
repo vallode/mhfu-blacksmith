@@ -80,6 +80,11 @@ static void pad(u8 *ctrl) {
   rf_net_send(rf_net_sock, everyone, NET_PORT_SHARED, &out, sizeof out);
 }
 
+int rf_elite_party(void) {
+  const u8 *state = *rf_net_state;
+  return state && NET_ONLINE(state);
+}
+
 u32 rf_elite_party_round(void) {
   static const u16 lists[] = NET_MEMBER_LISTS;
   const u8 *state = *rf_net_state, *net = *rf_who_members;

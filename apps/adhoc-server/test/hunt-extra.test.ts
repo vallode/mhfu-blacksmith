@@ -140,6 +140,25 @@ test("monsters not beaten count for nothing: any result, any place, a full list"
   );
 });
 
+test("a full list hides beaten monsters only if none on it is unbeaten", () => {
+  const em = (k: number, slain: number) => ({ em: 20 + k, slain, captured: 0 });
+  const foes = (last: number) =>
+    Array.from({ length: 8 }, (_, k) => ({
+      left: k < 7 ? 1 : last,
+      eliteBeaten: false,
+      eliteUnbeaten: false,
+    }));
+  const monsters = Array.from({ length: 8 }, (_, k) => em(k, k < 7 ? 1 : 0));
+  const kept = (last: number, slain: number) =>
+    implausible(record({ slain, monsters, extra: extra({ foes: foes(last) }) }));
+  assert.equal(kept(1, 9), undefined, "driven off: more may have been cut");
+  assert.equal(kept(16, 7), undefined);
+  assert.equal(kept(16, 200), "monster count");
+  assert.equal(kept(0, 200), "monster count", "its health unknown");
+  assert.equal(implausible(record({ slain: 200, monsters })), undefined, "no extra to tell by");
+  assert.equal(implausible(record({ result: FAILED, slain: 200, monsters })), "monster count");
+});
+
 test("boards, summaries and corroboration count only the beaten", () => {
   const { stats, send } = setup();
   const monsters = [...record().monsters, { em: 11, slain: 0, captured: 0 }];

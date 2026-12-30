@@ -337,7 +337,7 @@ test("its help fits the window, and there's no row without hunt statistics", () 
   const lines = help.split("\n");
   assert.ok(lines.length <= 6);
   for (const line of lines) assert.ok(line.length <= 26, line);
-  assert.match(help, /pacts, gear, rank/);
+  assert.match(help, /pacts,\nyour build, rank, faints/);
   assert.match(help.replace(/\n/g, " "), /\/unlink there deletes them/);
   const none = share({ log: false });
   assert.equal(none.row, undefined);
