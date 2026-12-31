@@ -489,9 +489,18 @@ const pact: PartyTest = {
     await party.arrive();
     const sealed = await Promise.all(party.members.map((m) => m.pacts()));
     // Decided, the host's are read back as the others' are: one item, one place.
+    // `value` is an item's place in its disc's own pool, which moves between versions:
+    // --others' hunters, past the first two, hold theirs against each other's. That it's
+    // the right item there, a run of that version by itself checks.
+    const paid = (cards: Pact[]) => JSON.stringify(cards.map((c) => ({ ...c, value: 0 })));
+    const places = (cards: Pact[]) => cards.map((c) => c.value).join("/");
     for (const [k, cards] of sealed.entries()) {
-      if (JSON.stringify(cards) !== JSON.stringify(sealed[0]))
-        throw new Error(`${party.members[k]!.name} sealed other cards than the host`);
+      const { name } = party.members[k]!;
+      if (paid(cards) !== paid(sealed[0]!))
+        throw new Error(`${name} sealed other cards than the host`);
+      const first = party.options.others && k >= 2 ? 2 : 0;
+      if (places(cards) !== places(sealed[first]!))
+        throw new Error(`${name} sealed other items than ${party.members[first]!.name}`);
     }
     await check("in the quest, the pact sealed");
   },
