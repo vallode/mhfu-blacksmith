@@ -5,6 +5,7 @@ import { Edits } from "../src/edits.js";
 import { loadGame } from "../src/game/load.js";
 import { applyMods } from "../src/mods.js";
 import { findHitSite } from "../src/patches/game-hooks.js";
+import { primerObjects } from "../src/patches/primer.js";
 import { woundObjects } from "../src/patches/wounds.js";
 import { applyWhetstoneSettings, defaultWhetstoneSettings } from "../src/settings.js";
 import { HUD, HUNTER, SAVE, bootBlob } from "./game.js";
@@ -109,9 +110,13 @@ function writeMesh(cpu: ReturnType<typeof bootBlob>["cpu"], at: number) {
   [0, 1, 2, 3].forEach((i) => cpu.setU8(at + 0xc0 + i, i));
 }
 
-function quest({ mesh = true, pad = 0, em = EM, blue = true } = {}) {
-  const externs = { ...EXTERNS, rf_wounds_blue: blue ? 2 : 1 };
-  const g = bootBlob({ objects: woundObjects(), externs });
+function quest({ mesh = true, pad = 0, em = EM, blue = true, primer = false } = {}) {
+  const externs = {
+    ...EXTERNS,
+    rf_wounds_blue: blue ? 2 : 1,
+    ...(primer && { rf_primer_scroll: 0, rf_primer_scroll_site: 1, rf_primer_start_site: 2 }),
+  };
+  const g = bootBlob({ objects: [...woundObjects(), ...(primer ? primerObjects() : [])], externs });
   const { cpu } = g;
   cpu.native.set(EXTERNS.rf_wounds_draw, () => 0);
   // game_task.ovl is loaded: its name at its load address + 0x20.
@@ -250,6 +255,12 @@ function quest({ mesh = true, pad = 0, em = EM, blue = true } = {}) {
     let x = 0;
     for (let v = 0; v < count; v++) x += float(((address | 0x40000000) >>> 0) + v * 16 + 4);
     const at = Math.round(x / count / 1000) * 1000 || 0;
+    // And how far in toward the far side it starts, from the part's middle.
+    const deep = Math.min(
+      ...Array.from({ length: count }, (_, v) =>
+        float(((address | 0x40000000) >>> 0) + v * 16 + 12),
+      ),
+    );
     const format = c.indexOf(0xc3000004);
     const texture = ((c[format + 2]! & 0xffffff) | (((c[format + 3]! >>> 16) & 0xff) << 24)) >>> 0;
     const gen = c.indexOf(0x40000000);
@@ -258,7 +269,7 @@ function quest({ mesh = true, pad = 0, em = EM, blue = true } = {}) {
     const calls = c.filter((w) => w >>> 24 === 0x0a);
     const load = c.findIndex((w) => w >>> 24 === 0xb0);
     const clut = ((c[load]! & 0xffffff) | ((c[load + 1]! & 0x0f0000) << 8)) >>> 0;
-    return { commands: c, at, texture, texgen, baked, calls, clut };
+    return { commands: c, at, x: x / count, deep, texture, texgen, baked, calls, clut };
   };
   const woundAt = () => drawn()?.at ?? null;
   /** The species' hitzone table: the monster's is `table`; each hitbox's row its part's, cut as given. */
@@ -287,6 +298,7 @@ function quest({ mesh = true, pad = 0, em = EM, blue = true } = {}) {
   };
   return {
     cpu,
+    commands: () => drawWords().map((w) => w >>> 0),
     symbol: g.symbol,
     frame,
     wait,
@@ -335,6 +347,13 @@ test("flinches of two parts don't add up, and the body's collision isn't a part"
   assert.equal(q.woundAt(), null);
   q.frame(0);
   assert.equal(q.woundAt(), 0, "part 0's place leaves out the body's collision hitbox");
+});
+
+test("a part whose every hitbox has the collision's flags, as Blangonga's, still shows its wound", () => {
+  const q = quest();
+  q.cpu.setU32(HITBOXES + 0x28 + 8, 0x101);
+  q.flinch(1, 3);
+  assert.equal(q.woundAt(), 1000);
 });
 
 test("a monster has one wound at a time", () => {
@@ -555,6 +574,7 @@ test("the wound is baked into the hide's own UVs, where the hit came from", () =
   const q = quest();
   q.hit(1); // from in front of part 1, toward the camera
   q.flinch(1, 3);
+  q.draw(); // finds it; the next looks for the texture repeating
   const d = q.drawn()!;
   assert.ok(d.baked, "the wound texture's coordinates come from the mesh's UVs");
   // s = m0 u + m3 v + m9, t = m1 u + m4 v + m10: the wound's middle (0.5, 0.5) is where the
@@ -776,6 +796,237 @@ test("a jump in a flinch count past the game's 15 isn't a flinch", () => {
   q.cpu.setU8(MONSTER + 0x582 + 8, 20);
   q.frame();
   assert.equal(q.woundAt(), null);
+});
+
+/** A quest whose hunter has a Bow, and its hits with a coating (6 Paint, 2 Poison) on part 1. */
+function painter(pad = 0) {
+  const q = quest({ primer: true, pad });
+  const [attack, table, coatingOf] = [0x09a14000, 0x09a14100, 0x09b66000];
+  const { cpu } = q;
+  cpu.setU32(attack, table);
+  cpu.setU32(table + 0x18, coatingOf);
+  cpu.setU16(attack + 0x28, 2);
+  cpu.setU8(HUNTER + 0x1e8, 10);
+  cpu.setU8(MONSTER + 0x1e9, 1);
+  cpu.setU16(MONSTER + 0x450, 150);
+  let coating = 0;
+  cpu.native.set(coatingOf, () => coating);
+  cpu.setU8(CHUNKS + EM * 0x1d0 + 0x14f, 3); // a large monster
+  const shoot = (c: number, m = MONSTER) => {
+    coating = c;
+    cpu.setU8(m + 0x1e9, 1);
+    if (c === 6) cpu.setU8(m + 0x3d0, 1);
+    q.rawHit([m, attack, HUNTER, HIT + 0x40, 0, 0, 0]);
+  };
+  cpu.setU16(HIT + 0x40 + 6, 1);
+  /** The palettes the last splat was drawn with, by thickness: its glaze's, then its tint's. */
+  const palettes = () => {
+    const c = q.drawn()!.commands;
+    return c.flatMap((w, k) => {
+      if (w >>> 24 !== 0xb0) return [];
+      const at = ((w & 0xffffff) | ((c[k + 1]! & 0x0f0000) << 8) | 0x40000000) >>> 0;
+      return [Array.from({ length: 16 }, (_, j) => cpu.u32(at + j * 4))];
+    });
+  };
+  return { ...q, shoot, palettes };
+}
+const BLEND_MODES = (c: number[]) => c.filter((w) => w >>> 24 === 0xdf).map((w) => w & 0xff);
+
+test("a wound's box starts short of the far side of a slim part", () => {
+  const q = quest();
+  q.flinch(1, 3);
+  q.draw();
+  const wound = q.drawn()!;
+  assert.ok(wound.baked);
+  assert.equal(Math.round(wound.deep), -16, "0.4 of its radius of 40 past its middle");
+});
+
+test("a mark baked toward the end of a long part has its box there", () => {
+  const q = quest();
+  // Part 1's capsule from x 850 to 1850: the hide is only under the ray toward its near end.
+  [-150, 0, 0, 850, 0, 0].forEach((v, j) => q.cpu.setU32(HITBOXES + 0x28 + 0x10 + j * 4, bits(v)));
+  q.flinch(1, 3);
+  assert.ok(!q.drawn()!.baked, "over its middle, no hide");
+  for (let k = 0; k < 3; k++) q.draw();
+  const wound = q.drawn()!;
+  assert.ok(wound.baked);
+  assert.ok(Math.abs(wound.x - 1000) < 60, `about x 1000: ${wound.x}`);
+});
+
+test("on hide whose texture repeats close by a mark, mirrored or not, it is projected; far off it isn't", () => {
+  /** A mark with the second quad `off` along x from the first, in the same texture, `mirrored` or not. */
+  const mark = (off: number, { mirrored = false, paint = false, long = false } = {}) => {
+    const p = paint ? painter() : null;
+    const q = p ?? quest();
+    // Part 1's capsule from x 850 to 1850: the hide is only under the ray toward its near end.
+    if (long)
+      [-150, 0, 0, 850, 0, 0].forEach((v, j) =>
+        q.cpu.setU32(HITBOXES + 0x28 + 0x10 + j * 4, bits(v)),
+      );
+    q.cpu.native.set(MONSTER_DRAW, (c) => {
+      let at = c.u32(EXTERNS.rf_wounds_list);
+      const words = q.commands();
+      // The second quad's list, in the first's texture.
+      for (const w of words.filter((w) => w !== (0xa0000000 | (OTHER_HIDE & 0xffffff)) >>> 0)) {
+        c.setU32(at, w);
+        at += 4;
+      }
+      c.setU32(EXTERNS.rf_wounds_list, at);
+      return 0;
+    });
+    QUAD.forEach(([x], k) => {
+      const v = OTHER_MESH + 0x40 + k * 24;
+      const u = (x! - 900) / 200;
+      q.cpu.setU32(v + 12, bits(x! + off));
+      q.cpu.setU16(v + 2, Math.round((mirrored ? 1 - u : u) * 32768));
+    });
+    if (p) {
+      p.shoot(6);
+      q.frame();
+    } else q.flinch(1, 3);
+    for (let k = 0; k < 4; k++) q.draw();
+    return q.drawn()!;
+  };
+  assert.ok(!mark(100).baked, "the same hide again, 100 along");
+  assert.ok(!mark(100, { mirrored: true }).baked, "its mirrored half");
+  assert.ok(mark(400).baked, "out of its reach");
+  // A splat here is 100 wide: its box reaches 90 each way, and half a copy's 50 more.
+  assert.ok(!mark(80, { paint: true }).baked, "in a splat's box");
+  assert.ok(!mark(125, { paint: true }).baked, "partly in it");
+  assert.ok(mark(160, { paint: true }).baked, "out of it");
+  const long = mark(100, { long: true });
+  assert.ok(!long.baked);
+  assert.ok(Math.abs(long.x - 1000) < 60, `over the hide it was found on: ${long.x}`);
+});
+
+test("paint is a splat in the part's hide, a glaze then a tint of it, with no wound's rules or blood", () => {
+  const q = painter();
+  q.shoot(6);
+  q.frame();
+  for (let k = 0; k < 8; k++) q.draw();
+  const splat = q.drawn()!;
+  assert.equal(splat.at, 1000, "on part 1");
+  assert.ok(splat.baked, "in the hide's own UVs");
+  assert.deepEqual(
+    BLEND_MODES(splat.commands).slice(0, 2),
+    [0x32, 0x00],
+    "by alpha, then twice the product",
+  );
+  assert.deepEqual(blood(q), []);
+  const [glaze, tint] = q.palettes();
+  assert.equal(glaze![0]! >>> 24, 0, "no glaze where there's no paint");
+  assert.equal(tint![0], 0x808080, "and no tint: twice half is as it was");
+  assert.ok(glaze![15]! >>> 24 < 0xa0, "the hide shows through the thickest");
+  assert.ok((tint![15]! & 0xff) > 0x80 && ((tint![15]! >>> 8) & 0xff) < 0x80, "pink");
+  assert.equal(q.damage(1), 0);
+  q.flinch(1, 3);
+  const both = q.drawn()!.commands.filter((w) => w === 0xdd020000).length;
+  assert.equal(both, 2, "a wound there is drawn too");
+});
+
+test("a monster painted elsewhere has its splat on the camera's side once it's here", () => {
+  const seen = (later: boolean) => {
+    const q = painter();
+    q.cpu.setU32(HUNTER + 0x48, bits(-5000)); // behind it, where the test's hide has no back
+    if (later) q.cpu.setU16(MONSTER + 0x29a, 7);
+    q.shoot(6);
+    q.frame();
+    q.draw();
+    q.wait(30);
+    q.cpu.setU16(MONSTER + 0x29a, 0);
+    for (let k = 0; k < 8; k++) q.draw();
+    return q.drawn()!.baked;
+  };
+  assert.ok(!seen(false), "painted here: behind");
+  assert.ok(seen(true));
+});
+
+test("a splat with no room for both coats has its glaze alone", () => {
+  const modes = (pad: number) => {
+    const q = painter(pad);
+    q.shoot(6);
+    q.frame();
+    for (let k = 0; k < 8; k++) q.draw();
+    return BLEND_MODES(q.drawn()!.commands).filter((m) => m === 0x32 || m === 0);
+  };
+  assert.deepEqual(modes(0x1000).slice(0, 2), [0x32, 0x00]);
+  assert.ok(!modes(0x1fa0).includes(0));
+});
+
+test("a splat fades as its mark runs out, still there at the end, then goes", () => {
+  const q = painter();
+  q.shoot(6);
+  q.frame();
+  for (let k = 0; k < 8; k++) q.draw();
+  const thickest = () => q.palettes()[0]![15]! >>> 24;
+  const full = thickest();
+  for (let k = 0; k < 1300; k++) q.frame();
+  q.draw();
+  assert.equal(thickest(), full, "whole until the last four volleys' time");
+  for (let k = 0; k < 200; k++) q.frame();
+  q.draw();
+  const less = thickest();
+  assert.ok(less < full * 0.8, "fading");
+  for (let k = 0; k < 158; k++) q.frame();
+  q.draw();
+  assert.ok(thickest() < less && thickest() > full * 0.2, "faint, but seen");
+  q.frame();
+  for (let k = 0; k < 8; k++) q.draw();
+  assert.equal(q.drawn(), null);
+});
+
+/** MONSTER in the third slot, after two more; `area`: theirs, where MONSTER's and the hunter's is 0. */
+function crowd(area: number) {
+  const q = painter();
+  const others = [OTHER, 0x090d0000];
+  [...others, MONSTER].forEach((m, k) => {
+    q.monster(m);
+    q.cpu.setU32(MANAGER + 0x1220 + 4 * k, m);
+    if (m !== MONSTER) q.cpu.setU16(m + 0x29a, area);
+  });
+  q.cpu.setU32(MANAGER + 0x1220, others[0]!);
+  return { ...q, others };
+}
+
+test("painted monsters don't take a wounded one's place, nor ones elsewhere a painted one's", () => {
+  const near = crowd(0);
+  for (const m of near.others) near.shoot(6, m);
+  near.frame();
+  near.draw();
+  near.flinch(1, 3);
+  assert.ok(near.drawn(), "the wound of the third is drawn");
+  const far = crowd(7);
+  far.cpu.setU16(HUNTER + 0x29a, 7);
+  for (const m of far.others) far.shoot(6, m);
+  far.frame();
+  for (let k = 0; k < 8; k++) far.draw();
+  far.cpu.setU16(HUNTER + 0x29a, 0); // they go on to MONSTER
+  far.shoot(6);
+  far.frame();
+  for (let k = 0; k < 8; k++) far.draw();
+  assert.ok(far.drawn(), "the third's splat");
+});
+
+test("a splat made while the game is stopped, its mark gone by the time it runs, isn't drawn", () => {
+  const PAUSE = SAVE + 0x6af1a;
+  const q = painter();
+  q.shoot(6);
+  q.cpu.setU8(PAUSE, 1);
+  q.frame();
+  q.draw();
+  q.cpu.setU8(PAUSE, 0);
+  q.cpu.setU16(MONSTER + 0x2e4, 0);
+  q.frame();
+  assert.equal(q.drawn(), null);
+  q.draw();
+  assert.equal(q.drawn(), null);
+});
+
+test("without the primer there's no splat", () => {
+  const q = quest();
+  q.cpu.setU8(MONSTER + 0x3d0, 1);
+  q.frame();
+  assert.deepEqual(q.draw(), []);
 });
 
 test("nothing outside a quest, or without the monster manager", () => {

@@ -71,6 +71,19 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "weapons.paintPrimer",
+    section: "Weapons",
+    label: "Paint Coating primer",
+    help: "A Bow's Paint Coating sets up its status coatings. It loads the moment you choose it, and a painted arrow or slash marks the part of a large monster it hits with a splat. For 55 seconds, every Poison, Paralysis or Sleep Coating to land on that part, yours or a friend's, builds 33% more. The splat fades as the time runs out.",
+    points: [
+      "Once your paint has marked a monster, the coating you had loaded before goes back in by itself",
+      "A monster carries one mark at a time; painting it again moves the mark and starts its time over",
+      "Monster wounds draws the splat: with that off, the mark works but can't be seen",
+    ],
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "monsterAi.aggression",
     section: "Monster stats",
     label: "Aggression",

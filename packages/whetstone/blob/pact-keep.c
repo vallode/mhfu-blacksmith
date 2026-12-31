@@ -469,7 +469,7 @@ static void no_shots_frame(u8 *hunter) {
   drop_spread((u16 *)(save + SAVE_POUCH), POUCH_SLOTS);
   drop_spread((u16 *)(hunter + HUNTER_POUCH), POUCH_SLOTS);
   drop_spread(live_pouch(), pouch_slots());
-  if (hunter[SHOT] >= CRAG_FIRST && hunter[SHOT] <= CLUST_LAST) {
+  if (hunter[HUNTER_SHOT] >= CRAG_FIRST && hunter[HUNTER_SHOT] <= CLUST_LAST) {
     hunter[LOADED] = 0;
     *(s16 *)(hunter + RESERVE) = 0;
   }

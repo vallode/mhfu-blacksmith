@@ -33,7 +33,7 @@ static rf_hook_fn town_hooks[TOWN_LISTS][PER_TOWN];
 static u8 town_orders[TOWN_LISTS][PER_TOWN];
 static u32 town_count[TOWN_LISTS];
 /* A hit's readers (rf_on_hit_taken): test/blob-link.test.ts checks they fit. */
-#define HIT_TAKEN 5
+#define HIT_TAKEN 8
 static rf_hook_fn hit_taken[HIT_TAKEN];
 /* And of the hits on a monster another console runs (rf_on_hit_elsewhere), likewise. */
 static rf_hook_fn hit_elsewhere[HIT_TAKEN];

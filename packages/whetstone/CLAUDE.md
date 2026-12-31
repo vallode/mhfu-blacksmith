@@ -158,6 +158,7 @@ patches for `"area.someName"`. The ones named otherwise:
 | `hunter.leftHanded`, `hud.silhouette`                             | `silhouette.ts`                                         | `silhouette.c`                                                              |
 | `hunter.gestures`                                                 | `new-gestures.ts`                                       | `new-gestures.c`                                                            |
 | `hunter.hideHelmet`                                               | `helmet.ts`                                             | `helmet.c`                                                                  |
+| `weapons.paintPrimer`                                             | `primer.ts`                                             | `primer.c`; its splat `wounds.c`                                            |
 | `house.look`                                                      | `face-gender.ts`                                        | `face-gender.c`                                                             |
 | `house.bedCycle`                                                  | `stay-in-bed.ts`                                        | `stay-in-bed.c`                                                             |
 | `house.onQuest`                                                   | `house-quest.ts`, `contract-fee.ts`                     | `contract-fee.c`                                                            |

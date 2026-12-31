@@ -66,6 +66,8 @@ INIT(load_pacing)
  * monster's grace builds its statuses, which they tell by the count this one clears.
  */
 INIT(sleep_grace)
+/* Before them too: it says which hits are primed, which they show, and count, with their third more. */
+INIT(primer)
 INIT(damage)
 INIT(hitboxes)
 INIT(camera)

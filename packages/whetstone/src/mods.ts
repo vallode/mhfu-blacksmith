@@ -213,6 +213,7 @@ import { buffTimers } from "./patches/buff-timers.js";
 import { hornSongs } from "./patches/horn-songs.js";
 import { areaExits } from "./patches/area-exits.js";
 import { monsterWounds } from "./patches/wounds.js";
+import { paintPrimer } from "./patches/primer.js";
 import { sleepGrace } from "./patches/sleep-grace.js";
 import { patchSiegeCap, siegeCapReport } from "./patches/siege-cap.js";
 import { siegeMarch } from "./patches/siege-march.js";
@@ -424,6 +425,7 @@ export const MENU_FEATURES = {
     monsterWounds,
     smallHits,
     sleepGrace,
+    paintPrimer,
     huntingHorn,
     fluteCalls,
     wideArea,
@@ -570,6 +572,8 @@ export const CALL_ORDER = [
   smallHits,
   // No calls.
   sleepGrace,
+  // primer.c knows its calls by their sites.
+  paintPrimer,
   // horn.c knows its calls by their target.
   huntingHorn,
   // flute.c knows its call by its site.

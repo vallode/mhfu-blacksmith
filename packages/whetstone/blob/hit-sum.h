@@ -31,6 +31,12 @@ static inline int rf_hit_constructor(const struct rf_hit *h) {
  * console that runs it. Weak: 0 without the feature.
  */
 __attribute__((weak)) int rf_sleeps_through(const u8 *m);
+/*
+ * primer.c's, where it's linked: whether this hit was a coating's on a primed part, which builds
+ * rf_primed_more more of its status. Asked by the hit's readers after primer.c.
+ */
+static inline s32 rf_primed_more(s32 status) { return (status + 1) / 3; } /* a third, to the nearest */
+__attribute__((weak)) int rf_primed(const struct rf_hit *h);
 /* Whether the game's hits find the monster's statuses paused, and one asleep takes no triple damage. */
 static inline int rf_status_paused(const u8 *m) {
   return (s8)m[MONSTER_STATUS_PAUSE] > 0 || (rf_sleeps_through && rf_sleeps_through(m));

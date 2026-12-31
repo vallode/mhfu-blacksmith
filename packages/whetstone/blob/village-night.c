@@ -315,7 +315,29 @@ struct node {
 
 /* Bitset for deduplicating shared 2-byte-aligned vertex colour offsets in PMO (up to 294,912 B). */
 #define SEEN_WORDS 4608u
-static u32 seen_bits[SEEN_WORDS];
+
+/* The Farm's fireflies (emit_fireflies()). */
+#define FLY_COUNT 48u
+#define FLY_SEGMENTS 6u
+/* A fly: its middle, a ring at the core's edge and a ring at the glow's. */
+#define FLY_STRIDE (1u + 2u * FLY_SEGMENTS)
+#define FLY_VERTS (FLY_COUNT * FLY_STRIDE)
+#define FLY_INDICES (FLY_COUNT * FLY_SEGMENTS * 9u)
+
+/*
+ * One room for two: the bitset is only used while a stage's pack is graded, before anything of the
+ * stage is drawn, and the fireflies are built anew after. The GE is long done with the Farm's last
+ * frame by then: the game waits for it every frame, and reads the pack over many. Read and written past
+ * the data cache only.
+ */
+static union {
+  u32 seen_bits[SEEN_WORDS];
+  struct {
+    struct sky_vert verts[FLY_VERTS];
+    u16 index[FLY_INDICES];
+  } flies;
+} shared __attribute__((aligned(64)));
+static u8 fly_built;
 
 static u8 *game_save;
 static u16 town_stage;
@@ -1246,6 +1268,8 @@ static u32 mesh_mode(u32 stage, u32 dynamic, u32 m, u32 blend) {
 static void grade_pmo_vertices(u8 *pmo, u32 pmo_len, u32 stage, u32 dynamic) {
   static const u8 comp_size[4] = {0, 1, 2, 4};
   static const u8 col_size[8] = {0, 0, 0, 0, 2, 2, 2, 4};
+  u32 *seen_bits = (u32 *)((u32)shared.seen_bits | UNCACHED);
+  fly_built = 0u;
   for (u32 i = 0; i < SEEN_WORDS; i++) seen_bits[i] = 0u;
 
   float sx = get_f32(pmo + 0x10), sy = get_f32(pmo + 0x14), sz = get_f32(pmo + 0x18);
@@ -1936,24 +1960,15 @@ static void emit_lantern_halos(void) {
  * Their height is over the hunter's feet, eased so a step up or down doesn't
  * lift them all.
  */
-#define FLY_COUNT 48u
-#define FLY_SEGMENTS 6u
 #define FLY_RANGE 1600.0f
 #define FLY_RADIUS 30.0f
 /* Which of each 16 flies float above the hunter's head, spread through the 16. */
 #define FLY_BANDS 0x1249u
 _Static_assert(FLY_COUNT % 16u == 0u, "each 16 flies keep the bands' shares");
 #define FLY_CORE 0.22f /* the hot core's share of the glow's radius */
-/* A fly: its middle, a ring at the core's edge and a ring at the glow's. */
-#define FLY_STRIDE (1u + 2u * FLY_SEGMENTS)
-#define FLY_VERTS (FLY_COUNT * FLY_STRIDE)
-#define FLY_INDICES (FLY_COUNT * FLY_SEGMENTS * 9u)
-static struct sky_vert fly_verts[FLY_VERTS] __attribute__((aligned(16)));
-static u16 fly_index[FLY_INDICES] __attribute__((aligned(4)));
 static float fly_x[FLY_COUNT], fly_z[FLY_COUNT];
 static u16 fly_lift[FLY_COUNT];
 static u8 fly_phase[FLY_COUNT], fly_speed[FLY_COUNT];
-static u8 fly_built;
 static u8 fly_ground_set;
 static float fly_ground;
 /* This frame's flies: where each is from (hunter x, fly_ground, hunter z), and how bright. */
@@ -1982,7 +1997,7 @@ static void build_fireflies(void) {
     fly_phase[i] = (u8)sky_rand();
     fly_speed[i] = (u8)(26u + (sky_rand() & 15u)); /* a flash every 3 to 5 seconds */
   }
-  u16 *ix = fly_index;
+  u16 *ix = (u16 *)((u32)shared.flies.index | UNCACHED);
   for (u32 i = 0; i < FLY_COUNT; i++) {
     u32 c = i * FLY_STRIDE;
     for (u32 k = 0; k < FLY_SEGMENTS; k++) {
@@ -2113,7 +2128,7 @@ static void emit_fireflies(void) {
   float ux = V[1], uy = V[5], uz = V[9];
   float hx = hunter_pos[0], hz = hunter_pos[2];
 
-  struct sky_vert *fv = (struct sky_vert *)((u32)fly_verts | UNCACHED);
+  struct sky_vert *fv = (struct sky_vert *)((u32)shared.flies.verts | UNCACHED);
   for (u32 i = 0; i < FLY_COUNT; i++) {
     float x = fly_rel[i][0], y = fly_rel[i][1], z = fly_rel[i][2];
     float l = fly_glow[i];
@@ -2155,7 +2170,7 @@ static void emit_fireflies(void) {
   *out++ = cmd(GE_DEPTH_FUNC, 5u);
   *out++ = cmd(GE_DEPTH_KEEP, 1u);
   out = emit_world(out, V, hx, fly_ground, hz);
-  u32 vat = (u32)fly_verts, iat = (u32)fly_index;
+  u32 vat = (u32)shared.flies.verts, iat = (u32)shared.flies.index;
   *out++ = cmd(GE_BASE, (vat >> 8) & 0x0f0000u);
   *out++ = cmd(GE_VADDR, vat & 0xffffffu);
   *out++ = cmd(GE_BASE, (iat >> 8) & 0x0f0000u);

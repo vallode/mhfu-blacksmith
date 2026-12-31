@@ -110,12 +110,11 @@ static const struct {
   u8 colour;
   u8 in; /* its +0x522 bit while the monster is in it and takes no more; 0 if it always takes it */
 } statuses[STATUSES] = {
-    {0x390, 0x450, LAVENDER, 0},
-    {0x392, 0x456, AMBER, 0x08},
-    {0x38c, 0x444, LIGHT_BLUE, 0x02},
-    {0, 0x566, PEACH, 0x10},
+    {MONSTER_POISON, MONSTER_POISON_MOST, LAVENDER, 0},
+    {MONSTER_PARALYSIS, MONSTER_PARALYSIS_MOST, AMBER, STATUS_PARALYSED},
+    {MONSTER_SLEEP, MONSTER_SLEEP_MOST, LIGHT_BLUE, STATUS_ASLEEP},
+    {0, 0x566, PEACH, STATUS_KNOCKED_OUT},
 };
-#define MONSTER_STATUSES_IN 0x522  /* u8: the statuses the monster is in */
 /* KO: the attack's KO value, its hitzone's, and the meal's skill that adds a tenth. */
 #define ATTACK_NO_KO 0x0f /* u8: no KO when set */
 #define ATTACK_KO 0x30    /* u8 */
@@ -330,6 +329,9 @@ static s32 ko_built(const struct rf_hit *h) {
 void rf_hit_statuses(const struct rf_hit *h, s32 *built) {
   const u8 *m = h->monster;
   status_built(h->monster, h->attack, h->hunter, built);
+  /* A primed coating's (primer.c), which isn't the attack's own. */
+  if (rf_primed && rf_primed(h))
+    for (u32 k = 0; k < KO; k++) built[k] += rf_primed_more(built[k]);
   built[KO] = ko_built(h);
   const u32 paused = (u32)rf_status_paused(m);
   for (u32 k = 0; k < STATUSES; k++) {

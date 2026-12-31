@@ -25,7 +25,13 @@
  * it: its texture and light show through. Where is baked once (bake()): the
  * wound is kept in the UV space of the hide's texture, so it rides the hide
  * as that texture does. A box round the wound, marked in the stencil, keeps
- * it off the far side of the part and off mirrored halves of the texture.
+ * it off the far side of the part. Where the texture repeats or is mirrored
+ * within the box's reach, the wound is projected from the model's positions
+ * instead (repeats()).
+ *
+ * A splat of paint, where a Paint Coating marked a monster (primer.c), is
+ * drawn the same way: a wound's place and pass, with a texture of its own,
+ * as a glaze and then a tint of the hide, and none of a wound's rules.
  *
  * Built with the FPU (single precision only), like hitboxes.c.
  */
@@ -44,6 +50,9 @@ extern const u8 rf_wounds_draw[];    /* the scene's draw, draw(scene): hook 8's 
 extern const u8 rf_em_chunks[];      /* game_task's per-species table */
 extern const u8 rf_wounds_blue[];    /* 2: carapaceons bleed blue; 1: red (the Blue crab blood option) */
 
+/* The part a Paint Coating marked, its seed and where the painter stood, 0 if that was a while ago (primer.c); 0 for none. */
+__attribute__((weak)) int rf_primer_mark(const u8 *m, u32 *part, u32 *seed, const float **from);
+
 /* A monster's flinch counters (docs/monsters.md, "Monster wounds"). */
 #define FLINCH_COUNT 0x582   /* u8 a part: its flinches */
 #define FLINCH_MODE 0x4c2    /* u16: 8 or 9, a counter a part; else one or none */
@@ -54,7 +63,7 @@ extern const u8 rf_wounds_blue[];    /* 2: carapaceons bleed blue; 1: red (the B
 /* The species' hitboxes: EM_CHUNK + 0x50 points at RF_HITBOX_* records of 0x28 bytes. */
 #define EM_CHUNK_HITBOXES 0x50
 #define HITBOX_BYTES 0x28
-#define HITBOX_FLAGS 0x8   /* u32: 5 and 0x300 are the body's collision, not a part */
+#define HITBOX_FLAGS 0x8   /* u32: 5 and 0x300 are the body's collision, not a part; but the only boxes a primate's parts have */
 #define HITBOX_NOT_A_PART 0x304
 #define HITBOX_RADIUS 0xc
 #define HITBOX_START 0x10
@@ -85,6 +94,7 @@ extern const u8 rf_wounds_blue[];    /* 2: carapaceons bleed blue; 1: red (the B
 #define HUNTER_CHEST 90.0f /* over a hunter's feet: where a hit comes from */
 
 #define NONE 0xff
+#define MAX_DRAWN 2 /* monsters whose marks are drawn at once */
 
 static struct wound {
   u8 *monster;      /* whose this is; another in the slot starts afresh */
@@ -94,20 +104,26 @@ static struct wound {
   u8 flash_part;    /* the part a burst flashes on, or NONE */
   u8 flash;         /* frames of it left */
   u8 hunted;        /* a bit a part: a hunter's hit landed on it, on the console that runs the monster */
-  u8 shell;         /* the wound is a crack, not rakes */
+  u8 shell;         /* its texture: RAKED, a CRACK, or a splat of PAINT */
   u8 aimed;         /* facing is set */
   u8 slain;         /* the monster died: its wound stays, healing no more */
-  u8 baked;         /* 0: not yet; 1: its place is in `texture`'s UV space; 2: no hide found */
+  u8 tried;         /* rays that met no hide */
+  u8 baked;         /* 0: not yet; 1: its place is in `texture`'s UV space; 2: not, as no hide was found or its
+                     * texture repeats (`tried` tells which); FOUND: hide found, its texture not yet looked over for that */
   u32 texture;      /* the texture of the hide it's on */
   float uv[6];      /* the wound texture's u and v from that texture's: u = uv[0] u + uv[1] v + uv[2] */
-  vec3 spot;        /* baked: where on the hide it is, in its capsule joint's terms, for its blood */
+  vec3 spot;        /* where its hide was found, in its capsule joint's terms */
   u16 age;          /* frames since it opened */
-  u16 heal;         /* frames it stays without a burst */
+  u16 heal;         /* frames it stays without a burst; a splat's strength, of 256 */
   u32 seed;         /* its pattern's */
   u8 from_set;      /* a bit a part: from[] holds where its last hit came from */
   vec3 facing;      /* the side the wound is on, in its capsule joint's terms */
   vec3 from[PARTS]; /* where each part's last hit came from */
-} wounds[MANAGER_SLOTS];
+} wounds[MANAGER_SLOTS], splats[MAX_DRAWN]; /* as many splats as are drawn: a free one goes to whoever's painted */
+#define FOUND 3
+enum { RAKED, CRACK, PAINT };
+static u16 area; /* the hunter's, as the HUD shows them */
+#define SPLAT_GROW 6 /* frames a splat takes to come up, and to go; its age is how far up it is */
 
 static u32 ticks;
 static u8 *save;
@@ -156,6 +172,7 @@ static int slain(const u8 *m) { return *(const s16 *)(m + UNIT_HP) <= 0; }
 
 static void forget(void) {
   for (u32 k = 0; k < MANAGER_SLOTS; k++) wounds[k].monster = 0;
+  for (u32 k = 0; k < MAX_DRAWN; k++) splats[k].monster = 0;
 }
 
 /*
@@ -216,7 +233,7 @@ static void track(struct wound *w, u8 *m) {
           const s32 heal = HEAL + (over > 0 ? over * HEAL_MORE : 0);
           w->heal = (u16)(heal > 0xffff ? 0xffff : heal);
         }
-        w->baked = 0;
+        w->baked = w->tried = 0;
         w->seed = ticks * 2654435761u + p;
         w->since[p] = 0;
       }
@@ -236,11 +253,12 @@ static void track(struct wound *w, u8 *m) {
 
 /* Every frame of a quest. */
 static void frame(u8 *hud) {
-  (void)hud;
   if (!rf_game_task_loaded()) {
     forget();
     return;
   }
+  const u8 *hunter = *(u8 *const *)(hud + HUD_HUNTER);
+  if (rf_in_ram_words(hunter)) area = *(const u16 *)(hunter + UNIT_AREA);
   /* Paused, or stopped by photo mode: no time passes for a wound either. */
   stopped = !rf_played(save);
   if (stopped) return;
@@ -344,6 +362,21 @@ static vec3 turn_back(const float *mt, vec3 d) {
                      dot(d, r[2]) / dot(r[2], r[2])});
 }
 
+/*
+ * The hitbox flags that rule a part's box out: HITBOX_NOT_A_PART's, unless none of its boxes would
+ * be left, as on Blangonga, Congalala and Rajang (0x101 on every one of their body's).
+ */
+static u32 skipped_boxes(const u8 *box, u32 part) {
+  for (u32 k = 0; k < MAX_HITBOXES; k++, box += HITBOX_BYTES) {
+    const u32 joint = *(const u16 *)(box + RF_HITBOX_JOINT);
+    if (joint == HITBOX_END_MARK) break;
+    if (*(const u16 *)(box + RF_HITBOX_PART) == part && joint < JOINT_PLACED &&
+        !(*(const u32 *)(box + HITBOX_FLAGS) & HITBOX_NOT_A_PART))
+      return HITBOX_NOT_A_PART;
+  }
+  return 0;
+}
+
 /* The part's biggest hitbox capsule, as the game places it on its joint. */
 static struct {
   const float *mt; /* its joint */
@@ -358,11 +391,12 @@ static int place(const u8 *m, u32 part) {
   if (!rf_in_ram_words(box) || !rf_in_ram_words(joints)) return 0;
   part_at.scale = *(const float *)(m + UNIT_SCALE);
   part_at.radius = -1.0f;
+  const u32 skipped = skipped_boxes(box, part);
   for (u32 k = 0; k < MAX_HITBOXES; k++, box += HITBOX_BYTES) {
     const u32 joint = *(const u16 *)(box + RF_HITBOX_JOINT);
     if (joint == HITBOX_END_MARK) break;
     if (*(const u16 *)(box + RF_HITBOX_PART) != part || joint >= JOINT_PLACED) continue;
-    if (*(const u32 *)(box + HITBOX_FLAGS) & HITBOX_NOT_A_PART) continue;
+    if (*(const u32 *)(box + HITBOX_FLAGS) & skipped) continue;
     const float radius = *(const float *)(box + HITBOX_RADIUS) * part_at.scale;
     if (radius <= part_at.radius) continue;
     const float *f = (const float *)(box + HITBOX_START);
@@ -402,11 +436,12 @@ static int shell(const u8 *m, u32 part) {
   const u8 *box = *(const u8 *const *)(chunk + EM_CHUNK_HITBOXES);
   if (!rf_in_ram(rows) || !rf_in_ram_words(box)) return 0;
   s32 softest = -1;
+  const u32 skipped = skipped_boxes(box, part);
   for (u32 k = 0; k < MAX_HITBOXES; k++, box += HITBOX_BYTES) {
     const u32 joint = *(const u16 *)(box + RF_HITBOX_JOINT);
     if (joint == HITBOX_END_MARK) break;
     if (*(const u16 *)(box + RF_HITBOX_PART) != part || joint >= JOINT_PLACED) continue;
-    if (*(const u32 *)(box + HITBOX_FLAGS) & HITBOX_NOT_A_PART) continue;
+    if (*(const u32 *)(box + HITBOX_FLAGS) & skipped) continue;
     const u32 row = *(const u16 *)(box + HITBOX_ZONE);
     if (row >= MAX_ZONES) continue;
     const s32 cut = rows[row * ZONE_BYTES + ZONE_CUT];
@@ -422,7 +457,14 @@ static int shell(const u8 *m, u32 part) {
 enum { HIDE, RIM, LIP, FLESH }; /* untouched hide (white: multiplies by nothing), a pale rim, a dark lip, the flesh */
 static const u32 shade_colour[4] = {0xffffffff, 0xffb4c0d0, 0xff10103c, 0xff2a2a96};
 static const u32 crab_colour[4] = {0xffffffff, 0xffb4c0d0, 0xff3c1810, 0xff963c10}; /* the lip and flesh navy */
-static u8 textures[2][TEXELS * TEXELS / 2] __attribute__((aligned(16))); /* rakes, then the crack */
+/*
+ * Paint, a shade its thickness: a thin glaze by its alpha, so it shows on dark hide, then the hide
+ * and glaze times twice the tint, half its colour being no change. Both keep the hide's grain and light.
+ */
+#define GLAZE 0x007846be
+#define GLAZE_THICK 110.0f /* its alpha at its thickest */
+static const float tint[3] = {134.0f, 99.0f, 115.0f};
+static u8 textures[3][TEXELS * TEXELS / 2] __attribute__((aligned(16))); /* by RAKED, CRACK, PAINT */
 
 /* The distance from (u, v) to the segment from a to b, and how far along it, 0 to 1. */
 static float to_segment(float u, float v, const float *a, const float *b, float *along) {
@@ -487,6 +529,35 @@ static void make_crack(u8 *t) {
   for (u32 b = 0; b < 3; b++) stroke(t, crack_branch[b], branch_widths, 3);
 }
 
+/*
+ * A splat: blobs run together, a clump, runs thinning out of it and drops beyond. Each texel is how
+ * thick the paint is there, thinner in the middle than where it pools at the rim.
+ */
+static void make_splat(u8 *t) {
+  /* Where each is, in 96ths of the texture from its middle, and its radius in 384ths. */
+  static const s8 blobs[][3] = {
+      {-8, 1, 30}, {1, -1, 36}, {3, -1, 37}, {-2, -1, 34}, {-3, -6, 40}, {3, 4, 30},
+      {-5, -17, 15}, {-8, -21, 10}, {-4, -25, 8}, {-3, -28, 6}, {-14, -11, 14}, {-17, -15, 9},
+      {4, 17, 12}, {1, 21, 10}, {7, 23, 7}, {-18, 0, 15}, {-22, -3, 11}, {-14, 12, 16},
+      {-18, 14, 13}, {-20, 17, 9}, {-21, 20, 7}, {-32, -16, 9}, {-29, 2, 7}, {3, 29, 9},
+      {-41, 5, 7}, {-31, 8, 9}, {-35, 7, 10}, {-19, -35, 9},
+  };
+  for (u32 y = 0; y < TEXELS; y++)
+    for (u32 x = 0; x < TEXELS; x++) {
+      const float u = ((float)x - 31.5f) * 1.5f, v = ((float)y - 31.5f) * 1.5f;
+      float f = 0.0f;
+      for (u32 k = 0; k < sizeof(blobs) / sizeof(*blobs); k++) {
+        const float du = u - (float)blobs[k][0], dv = v - (float)blobs[k][1], r = (float)blobs[k][2];
+        const float q = r * r * 0.0625f / (du * du + dv * dv + 0.25f);
+        f += q * q;
+      }
+      float thick = (f - 0.55f) * 1.1f;
+      thick = thick < 0.0f ? 0.0f : thick > 1.0f ? 1.0f : thick;
+      const u32 shade = (u32)(thick * (0.72f + 0.28f / (1.0f + 0.12f * f)) * 15.0f + 0.5f);
+      t[(y * TEXELS + x) / 2] |= (u8)(shade << (x & 1 ? 4 : 0));
+    }
+}
+
 /* --- The draw. --- */
 
 /*
@@ -500,7 +571,7 @@ static void make_crack(u8 *t) {
  * out past its hide, marks the stencil where the mesh can be in it, so the
  * texture lands only there and not through to the far side.
  */
-#define MAX_DRAWN 2
+#define PASSES (MAX_DRAWN * 2) /* a wound and a splat each: the wounds first, as they have the room first */
 #define TABLE_WORDS 64    /* of the monster's object table copied: more than it has */
 #define DRAW 3            /* an object's draw: its table's fourth */
 /*
@@ -514,7 +585,12 @@ static void make_crack(u8 *t) {
 #define PASS_WORDS 0x100  /* a pass's own commands, round its copy */
 #define LOOK_BACK 0x2000  /* words before its commands looked through for its world matrix */
 #define DECAL_LEAST 260.0f /* the texture's width: this times the model's size */
+#define SPLAT_MOST 170.0f  /* a splat's, at most: this times the model's size, where that's under 1, */
+#define SPLAT_PART 1.6f    /* and this times its part's radius, so it fits a slim limb, */
+#define SPLAT_LEAST 100.0f /* but no less than this times the model's size */
 #define BOX_SIDE 0.6f     /* of the texture's width: the box's half side, wide of the wound's own */
+#define SPLAT_SIDE 0.9f   /* a splat's, which its hide's UVs can stretch wider */
+#define SPLAT_DEEP 0.4f   /* of its width: how far under the hide it's on its box starts, short of the far cheek's copy */
 #define BOX_IN 0.4f       /* of the capsule's radius: how far inside its middle the box starts */
 #define BOX_OUT 3.0f      /* and how far out it reaches */
 #define TURN_MOST 0.35f   /* radians a wound's pattern is turned, either way, by its seed */
@@ -536,7 +612,7 @@ typedef void (*draw_fn)(u8 *);
 
 static struct drawn {
   u8 *monster;
-  struct wound *wound;
+  struct wound *marks[2]; /* its wound and its splat; 0 for none */
   const void *const *table; /* its own */
   const void *copy[TABLE_WORDS];
   u32 *from, *to;           /* its commands this frame */
@@ -635,6 +711,7 @@ static void unwrap(void) {
 #define FARTHER 6 /* passes where what's drawn already is nearer */
 #define MULTIPLY 0x0a /* the scene times the source's colour (BLEND_SOURCE 0) */
 #define BY_ALPHA 0x32 /* the game's blend */
+#define MULTIPLY_TWICE 0x00 /* the scene times twice the source's colour */
 #define ALWAYS 0x80ff01
 #define IF_SET 0x80ff02
 #define SET 0x020000
@@ -695,9 +772,9 @@ struct vertex {
   float x, y, z;
 };
 #define BOX_VERTICES 36
-static struct vertex boxes[MAX_DRAWN][BOX_VERTICES] __attribute__((aligned(16)));
+static struct vertex boxes[PASSES][BOX_VERTICES] __attribute__((aligned(16)));
 static struct vertex drop_vertices[MAX_DRAWN][MAX_DROPS][24] __attribute__((aligned(16)));
-static u32 palettes[MAX_DRAWN][SHADES] __attribute__((aligned(16)));
+static u32 palettes[PASSES + MAX_DRAWN][SHADES] __attribute__((aligned(16)));
 static u32 *put_view(u32 *out, const float *view, const void *of);
 
 /* c, faded toward white (multiplying by nothing) as k goes to 0. */
@@ -738,6 +815,16 @@ static u32 *put_view(u32 *out, const float *view, const void *of) {
   return out;
 }
 
+/* A splat's two palettes, k of its paint there: its glaze's and its tint's. */
+static void paint_palettes(u32 *glaze, u32 *tints, float k) {
+  for (u32 s = 0; s < SHADES; s++) {
+    const float thick = (float)s / (SHADES - 1) * k;
+    glaze[s] = GLAZE | (u32)(GLAZE_THICK * thick) << 24;
+    tints[s] = 0;
+    for (u32 c = 0; c < 3; c++) tints[s] |= (u32)(128.0f + (tint[c] - 128.0f) * thick) << c * 8;
+  }
+}
+
 static vec3 toward_camera;
 static u32 drops_of[MAX_DRAWN];
 
@@ -755,7 +842,9 @@ static u32 drops_of[MAX_DRAWN];
 #define MAX_BONE_WORDS 96
 #define MAX_PRIM 0x4000      /* vertices a prim, at most */
 #define RAY_FROM 2.0f        /* of the capsule's radius: where the ray starts, outside the part */
-#define RAY_PAST 2.3f        /* and how far it looks */
+#define RAYS 3               /* tried, at most */
+#define RAY_PAST 3.0f        /* and how far it looks: to the capsule's far side, not on to another part */
+#define REPEAT_LEAST 0.2f    /* of the texture's width: how far off the wound's own place its UV is a repeat, not that place moved */
 #define UV_LEAST 1e-8f       /* a triangle's UV area under this is no guide */
 
 static struct mesh {
@@ -771,6 +860,11 @@ static struct mesh {
   u32 hit_texture;
   float uv[3][2];
   vec3 at[3];
+  /* looking for the wound's place again (repeats()): its UV, how near it's the same
+   * place and how far off it counts along the wound's own sides, and whether it's there */
+  u32 seeking, again;
+  float seek[2], near, far;
+  vec3 along, across;
 } mesh;
 
 static int gpu_readable(u32 a, u32 bytes) {
@@ -870,6 +964,26 @@ static void vertex_at(const struct layout *l, u32 n, vec3 *at, float *uv, vec3 *
   uv[1] = read_unsigned(v + l->uv_at + l->uv_size, l->uv_size);
 }
 
+/*
+ * Whether one triangle has the wound's UV too, on hide facing the same way, where the pattern there would
+ * reach into the wound's box: the texture repeats, or this is its mirrored half. As far in as to the sides,
+ * though the box is less deep: hide bends, and a copy under the box can come up into it.
+ */
+static void seek_triangle(const vec3 *p, const float (*uv)[2], const vec3 *n) {
+  if (mesh.texture != mesh.hit_texture || mesh.again) return;
+  const float du1 = uv[1][0] - uv[0][0], dv1 = uv[1][1] - uv[0][1], du2 = uv[2][0] - uv[0][0],
+              dv2 = uv[2][1] - uv[0][1], area = du1 * dv2 - du2 * dv1;
+  if (area > -UV_LEAST && area < UV_LEAST) return;
+  const float u = mesh.seek[0] - uv[0][0], v = mesh.seek[1] - uv[0][1];
+  const float a = (u * dv2 - v * du2) / area, b = (v * du1 - u * dv1) / area;
+  if (a < 0.0f || b < 0.0f || a + b > 1.0f) return;
+  if (dot(add(add(times(n[0], 1.0f - a - b), times(n[1], a)), times(n[2], b)), mesh.way) >= 0.0f) return;
+  const vec3 off = sub(add(p[0], add(times(sub(p[1], p[0]), a), times(sub(p[2], p[0]), b))), mesh.from);
+  if (dot(off, off) < mesh.near * mesh.near) return;
+  const float x = dot(off, mesh.along), y = dot(off, mesh.across), z = dot(off, mesh.way), far = mesh.far;
+  if (x < far && x > -far && y < far && y > -far && z < far && z > -far) mesh.again = 1;
+}
+
 /* The ray against one triangle: keeps it if it's the nearest hit on hide facing the ray. */
 static void try_triangle(const vec3 *p, const float (*uv)[2], const vec3 *n) {
   const vec3 e1 = sub(p[1], p[0]), e2 = sub(p[2], p[0]), s = cross(mesh.way, e2);
@@ -926,7 +1040,10 @@ static void prim_of(u32 word) {
       p[1] = p[2], n[1] = n[2], uv[1][0] = uv[2][0], uv[1][1] = uv[2][1];
     }
     vertex_at(&l, i, &p[slot], uv[slot], &n[slot]);
-    if ((type == 3 && slot == 2) || (type != 3 && k >= 2)) try_triangle(p, (const float (*)[2])uv, n);
+    if ((type == 3 && slot == 2) || (type != 3 && k >= 2)) {
+      if (mesh.seeking) seek_triangle(p, (const float (*)[2])uv, n);
+      else try_triangle(p, (const float (*)[2])uv, n);
+    }
   }
   if (l.index_size) mesh.indices += count * l.index_size;
   else mesh.vertices += count * l.size;
@@ -955,16 +1072,11 @@ static u32 texture_from(u32 texture, u32 w) {
   return texture;
 }
 
-/* Bakes w: 1 if the ray found its hide. `from`, `way` and the frame are in the camera's terms. */
-static int bake(struct wound *w, const struct drawn *d, vec3 from, vec3 way, float reach, vec3 along, vec3 across,
-                float width) {
+/* Reads d's mesh through, each triangle to try_triangle, or seek_triangle. */
+static void read_mesh(const struct drawn *d) {
   mesh.bone_at = mesh.world_at = 0;
   mesh.texture = 0;
   mesh.base = mesh.offset = 0;
-  mesh.from = from;
-  mesh.way = way;
-  mesh.best = reach;
-  mesh.hit_texture = 0;
   u32 base = 0, offset = 0;
   for (const u32 *c = d->from; c < d->to; c++) {
     const u32 v = *c, command = v >> 24;
@@ -979,6 +1091,17 @@ static int bake(struct wound *w, const struct drawn *d, vec3 from, vec3 way, flo
     else if (command == 0xa0 || command == 0xa8) mesh.texture = texture_from(mesh.texture, v);
     else if (command == CALL) called((base | (v & 0xffffff)) + offset);
   }
+}
+
+/* Bakes w: 1 if the ray found its hide. `from`, `way` and the frame are in the camera's terms. */
+static int bake(struct wound *w, const struct drawn *d, vec3 from, vec3 way, float reach, vec3 along, vec3 across,
+                float width) {
+  mesh.from = from;
+  mesh.way = way;
+  mesh.best = reach;
+  mesh.hit_texture = 0;
+  mesh.seeking = 0;
+  read_mesh(d);
   if (!(mesh.best < reach)) return 0;
   /* The hit triangle's way across the hide for each of u and v, then the wound's coordinates from them. */
   const float (*uv)[2] = (const float (*)[2])mesh.uv;
@@ -1005,6 +1128,31 @@ static int bake(struct wound *w, const struct drawn *d, vec3 from, vec3 way, flo
   w->texture = mesh.hit_texture;
   mesh.from = hit;
   return 1;
+}
+
+/*
+ * Whether the hide's texture repeats round a wound at `spot` (Blangonga's tail: every tuft of its fur is
+ * the same patch) or is mirrored beside it, so that it would show there too: another place with its UV,
+ * from which its pattern would reach into its box, `side` each way. In the camera's terms.
+ */
+static int repeats(const struct wound *w, const struct drawn *d, vec3 spot, vec3 way, vec3 along, vec3 across,
+                   float width, float side) {
+  const float *m = w->uv, det = m[0] * m[4] - m[1] * m[3];
+  if (det == 0.0f) return 0;
+  /* The UV at the middle of its texture. */
+  mesh.seek[0] = (m[4] * (0.5f - m[2]) - m[1] * (0.5f - m[5])) / det;
+  mesh.seek[1] = (m[0] * (0.5f - m[5]) - m[3] * (0.5f - m[2])) / det;
+  mesh.from = spot;
+  mesh.way = way;
+  mesh.hit_texture = w->texture;
+  mesh.along = along;
+  mesh.across = across;
+  mesh.near = REPEAT_LEAST * width;
+  mesh.far = side + 0.5f * width; /* the box, and half the pattern */
+  mesh.seeking = 1;
+  mesh.again = 0;
+  read_mesh(d);
+  return (int)mesh.again;
 }
 
 /* A point, and a direction, in the camera's terms. */
@@ -1041,17 +1189,26 @@ static int bleeds_blue(const u8 *m) {
   return (u32)rf_wounds_blue == 2 && (em == 48 || em == 86 || em == 67 || em == 87 || em == 66 || em == 73 || em == 55);
 }
 
-/* One wounded monster's pass, after the scene's solid things. */
-static u32 *wound_pass(u32 *out, u32 k, const float *view) {
-  struct drawn *d = &drawn[k];
-  struct wound *w = d->wound;
+/* How wide a splat on the part at part_at is. */
+static float splat_width(void) {
+  const float scale = part_at.scale, most = SPLAT_MOST * (scale < 1.0f ? scale : 1.0f);
+  const float fits = SPLAT_PART * part_at.radius, least = SPLAT_LEAST * scale;
+  const float width = fits < most ? fits : most;
+  return width > least ? width : least;
+}
+
+/* A monster's wound's pass, or its splat's (k from MAX_DRAWN on), after the scene's solid things. `coats`: times its mesh is drawn. */
+static u32 *wound_pass(u32 *out, u32 k, const float *view, u32 coats) {
+  struct drawn *d = &drawn[k % MAX_DRAWN];
+  struct wound *w = d->marks[k / MAX_DRAWN];
+  const u32 painted = w->shell == PAINT;
   const u8 *m = d->monster;
   const u32 flashing = w->flash && w->flash_part != NONE;
   const u32 part = flashing ? w->flash_part : w->part;
   const int blue = bleeds_blue(m);
   const u32 *shades = blue ? crab_colour : shade_colour;
   const u32 blood = blue ? CRAB_BLOOD : BLOOD;
-  drops_of[k] = 0;
+  if (!painted) drops_of[k] = 0;
   if (!plain(d->from, d->to) || !place(m, part)) return out;
   float world[12];
   if (!world_of(d, world)) return out;
@@ -1077,20 +1234,37 @@ static u32 *wound_pass(u32 *out, u32 k, const float *view) {
     along = w->seed & 1 ? times(u, -1.0f) : u; /* mirrored by its seed, too */
     across = v;
   }
-  const float r = part_at.radius, width = DECAL_LEAST * part_at.scale;
-  if (!w->baked) {
-    const vec3 from = to_camera(view, add(middle, times(out_way, RAY_FROM * r)));
+  const float r = part_at.radius, width = painted ? splat_width() : DECAL_LEAST * part_at.scale;
+  const float side = (painted ? SPLAT_SIDE : BOX_SIDE) * width; /* half its box's */
+  if (w->baked == FOUND) {
     const vec3 way = turn_to_camera(view, times(out_way, -1.0f));
-    w->baked = bake(w, d, from, way, RAY_PAST * r, turn_to_camera(view, along), turn_to_camera(view, across), width)
-                   ? 1
-                   : 2;
-    if (w->baked == 1) w->spot = joint_point_back(mt, from_camera(view, mesh.from));
+    w->baked = repeats(w, d, to_camera(view, on_joint(mt, w->spot)), way, turn_to_camera(view, along),
+                       turn_to_camera(view, across), width, side) ? 2 : 1;
+  }
+  if (!w->baked) {
+    const vec3 way = turn_to_camera(view, times(out_way, -1.0f));
+    /* From over its middle, then toward an end where that misses the hide; one a frame, as each reads the mesh. */
+    static const float over[RAYS] = {0.0f, 0.35f, -0.35f};
+    const vec3 from = add(add(middle, times(sub(b, a), over[w->tried])), times(out_way, RAY_FROM * r));
+    if (bake(w, d, to_camera(view, from), way, RAY_PAST * r, turn_to_camera(view, along), turn_to_camera(view, across), width)) {
+      w->baked = FOUND;
+      w->spot = joint_point_back(mt, from_camera(view, mesh.from));
+    } else if (++w->tried == RAYS) w->baked = 2;
   }
   const int baked = w->baked == 1;
+  /* Its hide was found, baked or not: it's over that spot, which can be toward an end. */
+  const int found = w->baked && w->tried < RAYS;
+  vec3 centre = middle;
+  float hide_out = 0.0f; /* how far out of its middle that is */
+  if (found) {
+    const vec3 off = sub(on_joint(mt, w->spot), middle);
+    hide_out = dot(off, out_way);
+    centre = add(middle, sub(off, times(out_way, hide_out)));
+  }
 
   /* The projector, on the world: u and v from 0 to 1 across the texture. */
   vec3 gu = times(along, 1.0f / width), gv = times(across, 1.0f / width);
-  float ku = 0.5f - dot(middle, gu), kv = 0.5f - dot(middle, gv);
+  float ku = 0.5f - dot(centre, gu), kv = 0.5f - dot(centre, gv);
   /* On the camera's points (the GE's view is the identity, so the world matrix takes the model there). */
   const vec3 t = {view[12], view[13], view[14]};
   const vec3 qu = {gu.x * view[0] + gu.y * view[4] + gu.z * view[8], gu.x * view[1] + gu.y * view[5] + gu.z * view[9],
@@ -1110,11 +1284,15 @@ static u32 *wound_pass(u32 *out, u32 k, const float *view) {
   /* The box: far faces mark the stencil behind them, near faces unmark what's in front of them. */
   static const u8 face[6][4] = {{0, 1, 3, 2}, {4, 5, 7, 6}, {0, 1, 5, 4}, {2, 3, 7, 6}, {0, 2, 6, 4}, {1, 3, 7, 5}};
   static const u8 tri[6] = {0, 1, 2, 0, 2, 3};
-  const float h = BOX_SIDE * width;
+  float inside = -BOX_IN * r;
+  if (found) {
+    if (painted) inside = hide_out - SPLAT_DEEP * width;
+    else if (hide_out < 0.0f) inside += hide_out; /* past the middle: no deeper under it than that */
+  }
   vec3 corner[8];
   for (u32 c = 0; c < 8; c++)
-    corner[c] = add(add(add(middle, times(along, c & 1 ? h : -h)), times(across, c & 2 ? h : -h)),
-                    times(out_way, c & 4 ? BOX_OUT * r : -BOX_IN * r));
+    corner[c] = add(add(add(centre, times(along, c & 1 ? side : -side)), times(across, c & 2 ? side : -side)),
+                    times(out_way, c & 4 ? BOX_OUT * r : inside));
   const vec3 normal[6] = {times(out_way, -1.0f), out_way, times(across, -1.0f), across, times(along, -1.0f), along};
   struct vertex *box = (struct vertex *)((u32)boxes[k] | UNCACHED);
   u32 far = 0, near = BOX_VERTICES;
@@ -1138,7 +1316,9 @@ static u32 *wound_pass(u32 *out, u32 k, const float *view) {
   const float bleed = flashing ? (float)w->flash / (float)FLASH : 0.0f;
   const float deep = bleed > open ? bleed : open;
   u32 *palette = (u32 *)((u32)palettes[k] | UNCACHED);
-  for (u32 s = 0; s < SHADES; s++) palette[s] = toward_white(shades[s < 4 ? s : 0], deep);
+  if (painted) paint_palettes(palette, (u32 *)((u32)palettes[k + MAX_DRAWN] | UNCACHED), (float)(w->age * w->heal) / (SPLAT_GROW * 256.0f));
+  else
+    for (u32 s = 0; s < SHADES; s++) palette[s] = toward_white(shades[s < 4 ? s : 0], deep);
 
   *out++ = OFFSET; /* our addresses are whole: the game's lists may leave one set */
   *out++ = VTYPE | FLOAT_POSITIONS | COLOURS_8888;
@@ -1163,13 +1343,10 @@ static u32 *wound_pass(u32 *out, u32 k, const float *view) {
   *out++ = STENCIL_TEST | IF_SET;
   *out++ = STENCIL_OP | KEEP;
 
-  /* The texture, projected onto the mesh, multiplying the hide where the mesh is what's there. */
-  const u32 texture = (u32)textures[w->shell ? 1 : 0], clut = (u32)palettes[k];
+  /* The texture, projected onto the mesh, multiplying the hide (paint: a glaze first) where the mesh is what's there. */
+  const u32 texture = (u32)textures[w->shell];
   *out++ = TEXTURE | 1;
   *out++ = CLUT_MODE;
-  *out++ = CLUT_AT | (clut & 0xffffff);
-  *out++ = CLUT_HIGH | (clut >> 24) << 16;
-  *out++ = CLUT_LOAD | SHADES * 4 / 32;
   *out++ = TEXTURE_FORMAT | FOUR_BITS;
   *out++ = TEXTURE_MODE;
   *out++ = TEXTURE_AT | (texture & 0xffffff);
@@ -1183,20 +1360,27 @@ static u32 *wound_pass(u32 *out, u32 k, const float *view) {
   *out++ = TEXGEN_NUMBER;
   for (u32 j = 0; j < 12; j++) *out++ = TEXGEN_DATA | bits(texgen[j]);
   *out++ = BLEND | 1;
-  *out++ = BLEND_MODE | MULTIPLY;
-  *out++ = BLEND_SOURCE;
-  *out++ = BLEND_TARGET;
-  *out++ = DEPTH_TEST | EQUAL;
-  *out++ = RF_FRAME_TAG((const u8 *)w + 4);
-  *out++ = WORLD_NUMBER;
-  for (u32 j = 0; j < 12; j++) *out++ = WORLD_DATA | bits(world[j]);
-  /* Baked, only what's drawn with the texture of the hide it's on: its UVs mean nothing on another's. */
-  u32 texture_now = 0;
-  for (const u32 *c = d->from; c < d->to; c++) {
-    const u32 command = *c >> 24;
-    texture_now = texture_from(texture_now, *c);
-    if (baked && (command == CALL || command == 0x04) && texture_now != w->texture) continue;
-    if (mesh_command(command)) *out++ = *c;
+  /* A wound's once; a splat's glaze, then its tint. */
+  for (u32 tinting = 0; tinting < coats; tinting++) {
+    const u32 clut = (u32)palettes[k + tinting * MAX_DRAWN];
+    *out++ = CLUT_AT | (clut & 0xffffff);
+    *out++ = CLUT_HIGH | (clut >> 24) << 16;
+    *out++ = CLUT_LOAD | SHADES * 4 / 32;
+    *out++ = BLEND_MODE | (!painted ? MULTIPLY : tinting ? MULTIPLY_TWICE : BY_ALPHA);
+    *out++ = BLEND_SOURCE;
+    *out++ = BLEND_TARGET;
+    *out++ = DEPTH_TEST | EQUAL;
+    *out++ = RF_FRAME_TAG((const u8 *)w + 4 + tinting * 8);
+    *out++ = WORLD_NUMBER;
+    for (u32 j = 0; j < 12; j++) *out++ = WORLD_DATA | bits(world[j]);
+    /* Baked, only what's drawn with the texture of the hide it's on: its UVs mean nothing on another's. */
+    u32 texture_now = 0;
+    for (const u32 *c = d->from; c < d->to; c++) {
+      const u32 command = *c >> 24;
+      texture_now = texture_from(texture_now, *c);
+      if (baked && (command == CALL || command == 0x04) && texture_now != w->texture) continue;
+      if (mesh_command(command)) *out++ = *c;
+    }
   }
   *out++ = TEXTURE_MAP;
   *out++ = TEXTURE;
@@ -1215,9 +1399,10 @@ static u32 *wound_pass(u32 *out, u32 k, const float *view) {
   *out++ = COLOUR_KEEP;
   *out++ = ALPHA_KEEP;
   *out++ = STENCIL;
+  if (painted) return out;
 
   /* Blood: drops from the hide where the wound is, while it faces the camera. */
-  const vec3 hide = baked ? on_joint(mt, w->spot) : add(middle, times(out_way, r));
+  const vec3 hide = found ? on_joint(mt, w->spot) : add(middle, times(out_way, r));
   if (dot(out_way, toward_camera) > 0.2f) {
     const vec3 right = {view[0], view[4], view[8]}, up = {view[1], view[5], view[9]};
     static const float around[8][2] = {{1.0f, 0.0f},   {0.707f, 0.707f},   {0.0f, 1.0f},  {-0.707f, 0.707f},
@@ -1267,11 +1452,13 @@ static void draw_wounds(void) {
   toward_camera = (vec3){view[2], view[6], view[10]};
   u32 *out = *rf_wounds_list;
   const u32 *begun = out;
-  for (u32 k = 0; k < MAX_DRAWN; k++) {
-    const struct drawn *d = &drawn[k];
-    if (!d->monster || !d->from || d->to <= d->from) continue;
-    if ((u32)(out - begun) + (u32)(d->to - d->from) + PASS_WORDS > ROOM_WORDS) continue;
-    out = wound_pass(out, k, view);
+  for (u32 k = 0; k < PASSES; k++) {
+    const struct drawn *d = &drawn[k % MAX_DRAWN];
+    if (!d->monster || !d->marks[k / MAX_DRAWN] || !d->from || d->to <= d->from) continue;
+    /* A splat with no room for both its coats has its glaze alone. */
+    u32 coats = k < MAX_DRAWN ? 1 : 2;
+    while (coats && (u32)(out - begun) + (u32)(d->to - d->from) * coats + PASS_WORDS > ROOM_WORDS) coats--;
+    if (coats) out = wound_pass(out, k, view, coats);
   }
   unwrap();
   if (out == begun) return;
@@ -1300,6 +1487,43 @@ static const void *const vtable[DRAW + 1] = {0, 0, 0, (const void *)draw_wounds}
 static struct node node = {vtable, 0, 0, 0.0f};
 
 /*
+ * A monster's splat this frame, if it has one: as primer.c has its mark, coming up and going. A new
+ * one is for a monster `here`, in the hunter's area, and takes one elsewhere's place if it must.
+ */
+static struct wound *splat_of(u8 *m, int here) {
+  u32 part, seed;
+  const float *from;
+  if (!rf_primer_mark) return 0;
+  const int marked = rf_primer_mark(m, &part, &seed, &from);
+  struct wound *w = 0;
+  for (u32 k = 0; k < MAX_DRAWN; k++)
+    if (splats[k].monster == m) w = &splats[k];
+  for (u32 k = 0; k < MAX_DRAWN && !w && marked && here; k++)
+    if (!splats[k].monster) w = &splats[k];
+  for (u32 k = 0; k < MAX_DRAWN && !w && marked && here; k++)
+    if (*(const u16 *)(splats[k].monster + UNIT_AREA) != area) w = &splats[k];
+  if (!w) return 0;
+  if (marked && (w->monster != m || w->seed != seed)) {
+    w->monster = m;
+    w->part = (u8)part;
+    w->shell = PAINT;
+    w->seed = seed;
+    w->age = w->baked = w->tried = 0;
+    /* Painted a while ago (it wasn't here, or had no place): on the camera's side. */
+    w->from_set = from ? (u8)(1 << part) : 0;
+    if (from) w->from[part] = (vec3){from[0], from[1] + HUNTER_CHEST, from[2]};
+    aim(w, m, part);
+  }
+  if (marked) w->heal = (u16)marked;
+  if (!stopped) {
+    if (marked && w->age < SPLAT_GROW) w->age++;
+    if (!marked && w->age) w->age--; /* it can be 0: made while the game was stopped */
+    if (!w->age) w->monster = 0;
+  }
+  return w->monster && w->age ? w : 0;
+}
+
+/*
  * The scene's draw: wraps the wounded monsters' draws for the frame and puts
  * our object last among the solid things, while a quest is on.
  */
@@ -1313,14 +1537,28 @@ static void scene(u8 *arg) {
     return;
   }
   if (!rf_in_ram_words(manager)) return;
+  /* One whose monster is gone is free again. */
+  for (u32 j = 0; j < MAX_DRAWN; j++) {
+    u32 k = 0;
+    while (k < MANAGER_SLOTS && *(u8 **)(manager + MANAGER_MONSTERS + k * 4) != splats[j].monster) k++;
+    if (k == MANAGER_SLOTS) splats[j].monster = 0;
+  }
   struct node **buckets = *(struct node ***)(c->args[0] + SCENE_BUCKETS + SOLID * 4);
   if (!rf_in_ram_words(buckets)) return;
-  u32 used = 0;
-  for (u32 k = 0; k < MANAGER_SLOTS && used < MAX_DRAWN; k++) {
-    struct wound *w = &wounds[k];
+  struct wound *painted[MANAGER_SLOTS]; /* each monster's splat, all of them kept up to date */
+  for (u32 k = 0; k < MANAGER_SLOTS; k++) {
     u8 *m = *(u8 **)(manager + MANAGER_MONSTERS + k * 4);
-    if (!w->monster || w->monster != m || !rf_in_ram_words(m)) continue;
-    if (w->part == NONE && !(w->flash && w->flash_part != NONE)) continue;
+    painted[k] = rf_in_ram_words(m) ? splat_of(m, *(const u16 *)(m + UNIT_AREA) == area) : 0;
+  }
+  /* The wounded first, then those with only a splat; the game draws none in another area. */
+  u32 used = 0;
+  for (u32 j = 0; j < 2 * MANAGER_SLOTS && used < MAX_DRAWN; j++) {
+    const u32 k = j % MANAGER_SLOTS;
+    struct wound *w = &wounds[k], *splat = painted[k];
+    u8 *m = *(u8 **)(manager + MANAGER_MONSTERS + k * 4);
+    if (!rf_in_ram_words(m) || *(const u16 *)(m + UNIT_AREA) != area) continue;
+    if (w->monster != m || (w->part == NONE && !(w->flash && w->flash_part != NONE))) w = 0;
+    if (j < MANAGER_SLOTS ? !w : w || !splat) continue;
     const void *const *table = *(const void *const **)m;
     if (!rf_in_ram_words(table)) continue;
     struct drawn *d = &drawn[used];
@@ -1328,7 +1566,8 @@ static void scene(u8 *arg) {
     d->copy[DRAW] = recorders[used];
     d->table = table;
     d->monster = m;
-    d->wound = w;
+    d->marks[0] = w;
+    d->marks[1] = splat;
     d->from = d->to = 0;
     *(const void *const **)m = d->copy;
     used++;
@@ -1348,8 +1587,9 @@ void rf_wounds_init(u32 reason, u8 *s) {
   save = s;
   stopped = 0;
   forget();
-  make_rakes((u8 *)((u32)textures[0] | UNCACHED));
-  make_crack((u8 *)((u32)textures[1] | UNCACHED));
+  make_rakes((u8 *)((u32)textures[RAKED] | UNCACHED));
+  make_crack((u8 *)((u32)textures[CRACK] | UNCACHED));
+  if (rf_primer_mark) make_splat((u8 *)((u32)textures[PAINT] | UNCACHED));
   rf_on(RF_HOOK_QUEST_FRAME, frame);
   rf_on(RF_HOOK_HIT, hit);
   rf_on(RF_HOOK_MENU, scene);
