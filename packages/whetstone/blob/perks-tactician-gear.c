@@ -58,19 +58,10 @@ extern u8 *const rf_perks_tactician_gear_camera[];       /* the renderer, whose 
 #define ATTACK_ITEM 0x18
 #define KNIFE_FIRST 58
 #define KNIFE_LAST 62
-/* The attack's status flags, value and the special sleep counter's gate. */
-#define ATTACK_STATUS 0x28 /* u16: 0x01 sleep, 0x02 poison, 0x04 paralysis */
-#define ATTACK_VALUE 0x2a  /* u8: the value added to the buildup counter */
-#define ATTACK_SLEEP_BYTE 0x2d
+/* The attack's status flags. */
 #define S_SLEEP 0x01
 #define S_POISON 0x02
 #define S_PARALYSIS 0x04
-#define SPECIAL_SLEEP 0x80
-/* The monster's buildup counters (s16) and its special-state byte. */
-#define SLEEP_COUNTER 0x38c
-#define POISON_COUNTER 0x390
-#define PARALYSIS_COUNTER 0x392
-#define SPECIAL_SLEEP_COUNTER 0x1118
 /* The bomb manager's list and a bomb object's fields. */
 #define BOMB_LIST 0x502c
 #define BOMB_NEXT 0x4
@@ -117,21 +108,16 @@ static int tactician_gear_call(struct rf_menu *m) {
   return 1;
 }
 
-/* Adds `half` of a status build to the counter the game just added to. */
+/*
+ * Adds half of a status build to the counter the game just added to. The game's special poison, a hunter's
+ * +0x1118 for an attack with 0x80 at +0x2D, is no knife's: that byte is 0 in all their rows (EU 0x09BFDE10).
+ */
 static void tactician_gear_status(u8 *m, const u8 *attack, u32 value) {
-  const u16 flags = *(const u16 *)(attack + ATTACK_STATUS);
+  const u16 flags = *(const u16 *)(attack + RF_ATTACK_STATUS);
   const s16 add = (s16)(value / 2);
-  if (flags & S_SLEEP) *(s16 *)(m + SLEEP_COUNTER) += add;
-  if (flags & S_POISON) {
-    /* The special state takes the counter's amount from +0x2D's low seven
-     * bits, as the game's own buildup does. */
-    if ((attack[ATTACK_SLEEP_BYTE] & SPECIAL_SLEEP) && m[UNIT_KIND]) {
-      *(s16 *)(m + SPECIAL_SLEEP_COUNTER) += (s16)((attack[ATTACK_SLEEP_BYTE] & 0x7f) / 2);
-    } else {
-      *(s16 *)(m + POISON_COUNTER) += add;
-    }
-  }
-  if (flags & S_PARALYSIS) *(s16 *)(m + PARALYSIS_COUNTER) += add;
+  if (flags & S_SLEEP) *(s16 *)(m + MONSTER_SLEEP) += add;
+  if (flags & S_POISON) *(s16 *)(m + MONSTER_POISON) += add;
+  if (flags & S_PARALYSIS) *(s16 *)(m + MONSTER_PARALYSIS) += add;
 }
 
 /* RF_HOOK_HIT: a hit just landed, after the game added its damage and status. */
@@ -149,7 +135,7 @@ static void tactician_gear_hit(u8 *arg) {
     const u32 part = *(const u16 *)(h->hitbox + RF_HITBOX_PART) & 7;
     *(s16 *)(m + RF_HIT_PART_DAMAGE + part * 2) += (s16)((h->damage + 1) / 2);
   }
-  tactician_gear_status(m, attack, attack[ATTACK_VALUE]);
+  tactician_gear_status(m, attack, attack[RF_ATTACK_STATUS_VALUE]);
 }
 
 /* SELECT's two presses within this many frames set the bombs off. */

@@ -108,7 +108,6 @@ enum { KITCHEN_HAND = 1, SOUS_CHEF, HEAD_CHEF };
 #define ATTACK_ELEMENTS 0x10 /* the attack's type: statuses 1, 2, 4; elements from 0x10 */
 /* The monster: its id, species, hitzone table, statuses (threshold, buildup) and those active. */
 #define ZONE_ROW 10 /* bytes 4-8: fire, water, ice, thunder, dragon */
-#define MONSTER_STATUSES 0x522
 
 static int felyne_same(const char *a, const char *b) {
   while (*a && *a == *b) a++, b++;
@@ -404,12 +403,12 @@ static s32 weakest_status(const u8 *m) {
     u16 threshold, buildup;
     u8 active, skill;
   } statuses[3] = {
-      {0x456, 0x458, 0x08, CS_PARALYSIS}, {0x450, 0x388, 0x04, CS_POISON}, {0x444, 0x446, 0x02, CS_SLEEP},
+      {MONSTER_PARALYSIS_MOST, 0x458, 0x08, CS_PARALYSIS}, {MONSTER_POISON_MOST, 0x388, 0x04, CS_POISON}, {MONSTER_SLEEP_MOST, 0x446, 0x02, CS_SLEEP},
   };
   s32 best = -1, least = 0x7fffffff;
   for (u32 k = 0; k < 3; k++) {
     const s32 threshold = *(const s16 *)(m + statuses[k].threshold);
-    if (threshold <= 0 || (m[MONSTER_STATUSES] & statuses[k].active)) continue;
+    if (threshold <= 0 || (m[MONSTER_STATUSES_IN] & statuses[k].active)) continue;
     const s32 left = threshold - *(const s16 *)(m + statuses[k].buildup);
     if (left < least) least = left, best = statuses[k].skill;
   }

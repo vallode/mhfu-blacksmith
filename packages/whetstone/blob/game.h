@@ -316,6 +316,9 @@ enum {
 /* s8: attack and defense until a faint, the meal's at the quest's start, then the most a drink gives */
 #define HUNTER_DEMONDRUG 0x38a
 #define HUNTER_ARMORSKIN 0x38b
+#define HUNTER_SHOT 0x55c           /* u8: the ammo or coating, a ShotCoat bit: a bow's is the chosen one's, loaded or not */
+#define HUNTER_SHOT_CHOSEN 0x686    /* u16: its pouch slot chosen, 0xFF for none; the game's sort keeps both */
+#define HUNTER_SHOT_LOADED 0x5f6    /* u8: and the one loaded, 0xFF for none */
 #define HUNTER_POUCH_SLOT 0x648     /* u16: the pouch slot in hand */
 #define HUNTER_TOOL 0x694           /* u16: the item in use */
 /* u16, quest frames left of each drink */
@@ -352,6 +355,17 @@ enum {
  */
 #define MONSTER_STATUS_PAUSE 0x4c0
 #define MONSTER_RECORD 0x4ac        /* s16: its record's SPAWN_INDEX */
+/* s16: what a frame's hits built of each status, and how much it takes for it (below 1: immune) */
+#define MONSTER_SLEEP 0x38c
+#define MONSTER_POISON 0x390
+#define MONSTER_PARALYSIS 0x392
+#define MONSTER_SLEEP_MOST 0x444
+#define MONSTER_POISON_MOST 0x450
+#define MONSTER_PARALYSIS_MOST 0x456
+#define MONSTER_STATUSES_IN 0x522   /* u8: the statuses it's in */
+#define STATUS_ASLEEP 0x02
+#define STATUS_PARALYSED 0x08
+#define STATUS_KNOCKED_OUT 0x10
 #define MONSTER_THINK 0x4b5         /* u8: the AI picks its next move the next frame */
 #define MONSTER_AWARE 0x4b9         /* u8: 1 once it has noticed hunters */
 #define MONSTER_AWARE_TIMER 0x4be   /* s16: frames it stays aware once it isn't engaged */

@@ -1409,6 +1409,9 @@ struct rf_hit_elsewhere {
 #define RF_HIT_PART_DAMAGE 0x3b8 /* s16[8], by hitbox part & 7 */
 #define RF_HITBOX_JOINT 0x0      /* u16 */
 #define RF_HITBOX_PART 0x6       /* u16 */
+#define RF_ATTACK_STATUS 0x28    /* u16: the statuses it builds: 1 sleep, 2 poison, 4 paralysis, 8 tranquilizer */
+#define RF_STATUS_BUILDS 0x07    /* those that build up */
+#define RF_ATTACK_STATUS_VALUE 0x2a /* u8: how much of them */
 #define RF_ATTACK_QUALITY 0x74   /* u8: melee hitzone x sharpness: 3 >= 1.0, 2 >= 0.45, 1, 0 */
 
 typedef void (*rf_hook_fn)(u8 *arg);

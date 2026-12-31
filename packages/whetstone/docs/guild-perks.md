@@ -615,8 +615,7 @@ progress, kind, flag)` (EU 0x0883095C): 22 columns a line, `~C` colours
   attack). The status buildup (`game_sub` EU 0x09C44F08) is the hit hook's
   call: Weighted Knives adds half the hit to the part damage (`+0x3B8`) and
   half the attack's `+0x2A` to the counter the game just used (`+0x38C`
-  sleep, `+0x390` poison, `+0x392` paralysis; poison's special state at
-  `+0x1118`). Trap Master is `has_skill(hunter, 0xC2)` in the trap tool's
+  sleep, `+0x390` poison, `+0x392` paralysis). Trap Master is `has_skill(hunter, 0xC2)` in the trap tool's
   code (EU 0x09AAD290); Quick Trapper answers yes for traps 78, 79, 868
   and 871. Placed bombs are objects in the manager's list at `+0x502C` (the
   manager's global EU 0x09C18FD0): kind `+0x0C` 0x0A, owner `+0x10`, item

@@ -131,7 +131,7 @@ function world() {
     cpu.setU16(ATTACK + 0x18, item);
     cpu.setU16(ATTACK + 0x28, o.flags ?? 0);
     cpu.setU8(ATTACK + 0x2a, o.value ?? 0);
-    cpu.setU8(ATTACK + 0x2d, 0);
+    cpu.setU8(MONSTER + 0x1e9, 1);
     cpu.setU16(HITBOX + 6, part);
     const regs: [number, number][] = [
       [16, ZONE],
