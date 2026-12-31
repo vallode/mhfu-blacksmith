@@ -39,7 +39,7 @@ The addresses are in `src/patches/monster-shadows.ts`.
   Within `LEANS_FROM` of the floor it's the one straight below; from higher, the one the light
   leans to, if that isn't over its feet. A hunter's plane is the very piece of floor
   there, so stairs and steep hillsides are right too; a steep piece
-  that doesn't go on, as a kerb's, isn't: then it's the slope from one side of them to the other (`BESIDE`). On ground that turns from the light the
+  that doesn't go on, as a kerb's or one past the edge they were thrown from, isn't: then it's the slope from one side of them to the other (`BESIDE`). On ground that turns from the light the
   shadow leans less (`SQUAREST`), or it would be drawn out far down the slope.
 - **Each pixel once.** The stencil (the framebuffer alpha's top bit, as
   [monster wounds](monsters.md#monster-wounds) use it) keeps overlapping limbs
@@ -66,7 +66,8 @@ The addresses are in `src/patches/monster-shadows.ts`.
 
 The game's own disc is drawn where that can't be: no floor, a monster whose
 own place is in the ground (as swimmers'), ground seen from below, or a display list
-over `ROOM` (176 KB of its 256), which only a crowd of large monsters gets near.
+over `ROOM` (176 KB of its 256), which only a crowd of large monsters gets near: then the darkest have shadows,
+and the nearest of those as dark.
 
 ## Limits
 

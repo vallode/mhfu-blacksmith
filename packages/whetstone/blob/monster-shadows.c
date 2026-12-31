@@ -249,16 +249,22 @@ static float slope(const u8 *floor, float x, float z, float dx, float dz, float 
   return sides == 2 ? sum * 0.5f : sum;
 }
 
-/* Whether the floor is a hunter's piece of it, BESIDE them each way too; a gentle one needn't be. */
-static int goes_on(const u8 *floor, float x, float z, float feet, float y, float slope_x, float slope_z) {
+/*
+ * Whether the floor is a hunter's piece of it, BESIDE (x, z) each way too; a gentle one needn't be.
+ * And half the way back to under them, `at`, when it's off to the side: past a steep bank's top its
+ * plane is far over the floor, and their shadow, which leans less there, would fall on that.
+ */
+static int goes_on(const u8 *floor, float x, float z, const float *at, float y, float slope_x, float slope_z) {
   static const s8 ways[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
   if (slope_x <= STEEPEST && slope_x >= -STEEPEST && slope_z <= STEEPEST && slope_z >= -STEEPEST) return 1;
-  for (u32 k = 0; k < 4; k++) {
-    const float dx = (float)ways[k][0] * BESIDE, dz = (float)ways[k][1] * BESIDE;
+  for (u32 k = 0; k < 5; k++) {
+    const float dx = k < 4 ? (float)ways[k][0] * BESIDE : (at[0] - x) * 0.5f;
+    const float dz = k < 4 ? (float)ways[k][1] * BESIDE : (at[2] - z) * 0.5f;
+    const float uneven = k < 4 ? UNEVEN : STEP;
     float near;
-    if (!height(floor, x + dx, z + dz, feet, &near)) return 0;
+    if (!height(floor, x + dx, z + dz, at[1], &near)) return 0;
     const float off = near - (y + slope_x * dx + slope_z * dz);
-    if (off > UNEVEN || off < -UNEVEN) return 0;
+    if (off > uneven || off < -uneven) return 0;
   }
   return 1;
 }
@@ -336,7 +342,7 @@ static struct ground *ground_of(const u8 *m, float lean_x, float lean_z) {
     /* A hunter stands on one piece of the floor, a hillside's or a stair's: its slope is theirs. */
     slope_x = -n[0] / n[1];
     slope_z = -n[2] / n[1];
-    if (!goes_on(floor, x, z, at[1], y, slope_x, slope_z)) {
+    if (!goes_on(floor, x, z, at, y, slope_x, slope_z)) {
       /* But a kerb's or a riser's, over in a step: from one side of them to the other. */
       slope_x = slope(floor, x, z, BESIDE, 0.0f, at[1], y);
       slope_z = slope(floor, x, z, 0.0f, BESIDE, at[1], y);
@@ -699,7 +705,7 @@ static void scene(u8 *arg) {
   u32 nearest = 0; /* the nearest's bucket */
   /* Ours is never among them: the game fills them anew each frame, in photo mode and menus too. */
   u32 left = MAX_OBJECTS;
-  /* From the last, the nearest's: when the list hasn't room for all, they're the ones to have shadows. */
+  /* From the last, the nearest's: of those as dark (`sort`), they're first to have what room the list has. */
   for (u32 b = BUCKETS; b-- > 0;) {
     for (struct node **at = &buckets[b]; *at && left; left--) {
       struct node *n = *at;

@@ -624,6 +624,22 @@ test("one up a cliff the light leans into has its shadow at the foot of it", () 
   near(landed(q.draw().matrix, 3000), 0);
 });
 
+test("a hunter thrown past the top of a steep bank has their shadow on the ground", () => {
+  // 500 up, over level floor at 1,000 to an edge: from there it falls 1.5 a unit.
+  for (const edge of [550, 600, 750]) {
+    const q = quest({ y: 1500, camera: 3000, light: [-0.55, 1, 0] });
+    levels(q, { from: 0, to: edge, height: 1000 }, { from: edge, to: 20000, height: 1000 });
+    for (const at of [TRIANGLES + 0x80 + 0x80, TRIANGLES + 0x80 + 0xc0])
+      [1.5, 1, 0, -1000 - 1.5 * edge].forEach((v, k) => q.cpu.setU32(at + 0x28 + k * 4, bits(v)));
+    // Where their feet's falls, from the mesh's own place, 300 over them.
+    const m = hunter(q)().matrix!;
+    const x = m[9]! - 300 * m[3]!;
+    const y = 3000 + m[10]! - 300 * m[4]!;
+    const floor = x < edge ? 1000 : 1000 - 1.5 * (x - edge);
+    assert.ok(Math.abs(y - floor) < 40, `${y} at ${x}, the floor's ${floor}`);
+  }
+});
+
 test("one seen again low over a cliff's edge has its shadow under it, wherever it was before", () => {
   const q = quest({ y: 1300, camera: 3000 });
   levels(q, { from: 495, to: 20000, height: 1000 }, { from: 0, to: 495, height: 0 });
