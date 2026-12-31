@@ -326,7 +326,7 @@ struct rf_save_data {
   u8 emergency_waits;
   /* The chef cook-off (chef-duel.c): the last hunt a win has used, by its number: only later ones' parts are found */
   u32 cook_off_hunt;
-  /* Monster shadows (monster-shadows.c): off 0, on 1 or soft 2, + 1; 0 for the disc's default */
+  /* Shadows (monster-shadows.c): off 0, on 1 or soft 2, + 1; 0 for the disc's default */
   u8 monster_shadows;
   /*
    * When the HUD's parts show (hud-show.c): always 0, as needed 1 or while L is held 2, + 1;
@@ -341,6 +341,9 @@ struct rf_save_data {
   u8 show_names;
   /* The whole HUD's: a part's 0 is as this one */
   u8 show_hud;
+  /* Languages (languages.c): a bit each this player has ticked, by its number there; 0 for none said */
+  u16 languages;
+  u8 language_tags_hidden; /* 1: no languages over names on this screen (languages.c) */
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /* The Request Board's postings (requests.h names the values). */
@@ -525,6 +528,8 @@ RF_SAVE_AT(show_vitals, 3784);
 RF_SAVE_AT(show_blade, 3785);
 RF_SAVE_AT(show_names, 3786);
 RF_SAVE_AT(show_hud, 3787);
+RF_SAVE_AT(languages, 3788);
+RF_SAVE_AT(language_tags_hidden, 3790);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \
@@ -722,11 +727,11 @@ __attribute__((weak)) s32 rf_pact_spent(void);
 __attribute__((weak)) u32 rf_pact_open(void);
 /*
  * The pacts in an emergency quest (emergency.c). They stay in force through
- * its second hunt, which starts with rf_pact_again(hud, em); their share of
- * its clock is 1 / rf_pact_time_share(). Equipment they pay is held with the
- * other rewards, until rf_pact_owed gives it `times` over (0: it's lost).
+ * its second hunt, which starts with rf_pact_again(hud, em, count): `count`
+ * of `em` to hunt. Their share of its clock is 1 / rf_pact_time_share().
+ * Equipment they pay is held with the other rewards, until rf_pact_owed gives it `times` over (0: it's lost).
  */
-__attribute__((weak)) void rf_pact_again(u8 *hud, u32 em);
+__attribute__((weak)) void rf_pact_again(u8 *hud, u32 em, u32 count);
 __attribute__((weak)) u32 rf_pact_time_share(void);
 __attribute__((weak)) void rf_pact_owed(u32 times);
 /*
@@ -1369,7 +1374,8 @@ u32 rf_swap_mask(u32 mask); /* runtime.c */
 /*
  * A setting in Whetstone's START menu entry (menu.c): a name, its help
  * (lines of up to 28 columns, split by '\n', at most 6) and its choices,
- * which left, right and × step through. `get` and `set` keep the
+ * which left, right and × step through, or by its `kind` a tick box or a
+ * window to open. `get` and `set` keep the
  * choice, in the feature's field of rf_save_data so it lasts. A feature
  * adds its settings from its init; menu.c is only linked in when a disc has
  * the menu hook, so call it through a weak declaration and check it.
@@ -1382,18 +1388,23 @@ struct rf_setting {
   u32 (*get)(void);
   void (*set)(u32 choice);
   u32 group; /* its tab in the window: RF_GROUP_* */
-  int (*grey)(void); /* drawn grey while it says so, though it can still be changed; or 0 */
+  int (*grey)(void); /* drawn grey while it says so, though a choice can still be changed; one that opens a window shows no button then; or 0 */
+  u32 kind; /* RF_ROW_*: how its value is drawn, which says what the buttons do to it */
 };
+#define RF_ROW_CHOICE 0 /* one of several: the arrows either side of it */
+#define RF_ROW_SWITCH 1 /* off (choice 0) or on: a tick box */
+#define RF_ROW_OPENS 2  /* a window, by its `set`: the confirm button's icon, and only that button does */
 /* The Whetstone window's tabs, in order (menu.c names them). */
 #define RF_GROUP_HUD 0
 #define RF_GROUP_SHOW 1
 #define RF_GROUP_NUMBERS 2
 #define RF_GROUP_CAMERA 3
-#define RF_GROUP_HUNTER 4
-#define RF_GROUP_SOUND 5
-#define RF_GROUP_ACCESS 6
-#define RF_GROUP_ONLINE 7
-#define RF_GROUPS 8
+#define RF_GROUP_GRAPHICS 4
+#define RF_GROUP_HUNTER 5
+#define RF_GROUP_SOUND 6
+#define RF_GROUP_ACCESS 7
+#define RF_GROUP_ONLINE 8
+#define RF_GROUPS 9
 void rf_add_setting(const struct rf_setting *setting);
 
 /*

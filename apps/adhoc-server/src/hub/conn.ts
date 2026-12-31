@@ -35,7 +35,7 @@ export interface Group {
 /** What's known of a hunter out on a quest. */
 export type Hunt = Pick<
   Conn,
-  "hallTaker" | "outAt" | "quest" | "lastQuest" | "huntingAt" | "hallName"
+  "hallTaker" | "outAt" | "quest" | "lastQuest" | "huntingAt" | "hallName" | "languages"
 >;
 
 export class Conn {
@@ -131,6 +131,8 @@ export class Conn {
   unsure = false;
   /** On a login: its hunter's name, from its hall (hall.ts) or village (ghost.ts) packets: UTF-16, 8 characters. */
   hallName?: Uint8Array;
+  /** On a login: the languages its hunter's player speaks, a bit each, from its hall (languages.ts). */
+  languages?: number;
   /** Its hunter's state in the hall it's in, from its hall packets; 0 when not known. */
   hallState = 0;
   /** The MAC of the hunter who took its quest, from its hall packets (hall.ts). */

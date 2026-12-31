@@ -504,7 +504,8 @@ static const struct rf_setting setting = {
     2,
     chosen,
     set_on,
-    RF_GROUP_HUD,
+    RF_GROUP_GRAPHICS,
+    .kind = RF_ROW_SWITCH,
 };
 
 void rf_area_exits_init(u32 reason, u8 *s) {

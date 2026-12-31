@@ -116,7 +116,6 @@ __attribute__((weak)) s32 sceNetAdhocGetPdpStat(s32 *bytes, void *sockets);
 #define LINK_SINCE 4 /* f32 */
 #define LINK_SOCKET 0x1c
 
-#define SAVE_SUPPLIES 0x410    /* u32[2] of the players table: a bit a stack taken from the supply box */
 #define SAVE_HOST 0x420        /* u8: who answers for the supplies and the like */
 #define VTABLE_PLACE 0x40      /* the unit's own setting up in its area */
 #define VTABLE_START 0x44      /* and as the quest starts */

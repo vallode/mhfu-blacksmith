@@ -46,6 +46,11 @@ export const HIDE_HELMET = SAVE + 0x666e0 + 2065;
 /** rf_save_data's `village_hunters`: see-through 0 or solid 1, + 1; 0 is the disc's default. */
 export const VILLAGE_HUNTERS = SAVE + 0x666e0 + 3749;
 
+/** rf_save_data's `languages`: a bit each its player has ticked (u16). */
+export const LANGUAGES = SAVE + 0x666e0 + 3788;
+/** ... and `language_tags_hidden`: 1 with Language tags off (u8). */
+export const LANGUAGE_TAGS_HIDDEN = SAVE + 0x666e0 + 3790;
+
 const { units: UNITS, town: TOWN, resources: RESOURCES } = AT;
 /** The lobby's queue of hunters to draw: a type and whose, then its records. */
 const QUEUE = AT.queue;

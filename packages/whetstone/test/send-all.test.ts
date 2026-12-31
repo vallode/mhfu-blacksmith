@@ -29,6 +29,7 @@ const EXTERNS = {
   rf_window: 0x0882fc50,
   rf_box: 0x0882f580,
   rf_arrows: 0x0882e6f0,
+  rf_fill: 0x0882d000,
   rf_quest_menu_id: 0x78,
   rf_village_menu_id: 0x09b051a0 + 13 * 2,
   rf_add_to_box: 0x08853abc,

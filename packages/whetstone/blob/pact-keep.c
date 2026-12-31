@@ -925,11 +925,12 @@ u32 rf_pact_time_share(void) {
 /*
  * An emergency's second hunt starts under the same pacts. What was about the
  * first hunt's monster is over: Break's part is broken, and Capture or
- * nothing lets go of one that can't be captured. The quest's zenny is put
+ * nothing lets go of one that can't be captured, or has what `count` of it
+ * need put in the supply box. The quest's zenny is put
  * back as the hunt left it, and its draws from the file, so the pact's go on
  * again.
  */
-void rf_pact_again(u8 *q, u32 em) {
+void rf_pact_again(u8 *q, u32 em, u32 count) {
   if (state != SEALED) return;
   breaking = whole_for = break_less = 0;
   /* A pact that failed as the first hunt was won doesn't fail this one, whose clock is its own. */
@@ -940,6 +941,7 @@ void rf_pact_again(u8 *q, u32 em) {
     if (((sealed >> k) & 1) && (offer[k].penalty == CURSE || offer[k].penalty == CURSE2)) cursed = curses[curse].skill;
   }
   if (!capturable(em)) capture_only = 0;
+  if (capture_only) stock_second(q, header_of(q), em, count);
   seen_alive = 0;
   see_reward(*(s32 *)(q + HUD_QUEST + QUEST_REWARD)); /* or a faint was cut as the first hunt ended */
   thirst_clock = -1;

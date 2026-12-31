@@ -94,7 +94,8 @@ Look here before writing it again in a feature:
   `rf_draw_window`. `rf.h` has `RF_BUTTON_*`.
 - `blob/who.h`: who a hunter on screen is: a unit slot's unit, a unit's
   MAC on the network, a quest name plate's hunter. Its patch spreads
-  `findWho(game).externs` (`src/patches/hunter-marks.ts`) into its externs.
+  `findWho(game).externs` (`src/patches/hunter-marks.ts`) into its externs; for `rf_who_unit` alone,
+  `rf_who_units: findUnits(game)` (`src/patches/extra-hunter.ts`) will do.
 - `blob/net.h`: whether the game is online, and the online features' one PDP
   socket (`blob/net-share.c`): a feature sends on `rf_net_sock`, walks the
   frame's packets with `rf_net_next`, and tells its own by their first word;
@@ -258,8 +259,11 @@ each was made on. PPSSPP's own slots are saved over all the time.
 
 ## Showing a change
 
-Anything a player will see (a menu, a window, the HUD, a model) ends with
-pictures of it, before and after, without being asked:
+A clearly visual change (a new screen or window, a layout, the HUD's look, a
+model, an effect, colours or icons) ends with pictures of it, before and after,
+without being asked. Skip them for wording, numbers, behaviour and small
+tweaks, unless the user asks. If longer text might not fit its window, look at
+one `hunt shot` yourself. For a visual change:
 
 1. `pnpm --filter whetstone blob` if `blob/` changed, then
    `pnpm --filter whetstone hunt compare <scenes>` for the screens you touched
@@ -277,14 +281,15 @@ get you to a screen to test on.
 
 ## Which check to run
 
-- `pnpm --filter whetstone typecheck`, `lint` and `test` (one file while
-  iterating).
+- `pnpm --filter whetstone typecheck`, and the test files covering the
+  change. Not the whole suite: it takes minutes here, and CI runs it in shards.
 - After changing `blob/*.c` or `*.h`: `pnpm --filter whetstone blob`, then
   commit the objects; `blob:check` is what CI runs. A header change also
   needs `pnpm --filter randomfu blob`.
 - Discs: a refactor runs `pnpm check:discs`, a feature or fix
-  `pnpm check:discs --fit` (root `CLAUDE.md`, README "Tests"). One run goes
-  at a time on the machine; another, from any worktree, waits for it.
+  `pnpm check:discs --fit`, once, on the final code, and only if what goes on
+  the disc changed (root `CLAUDE.md`, README "Tests"). One run goes at a time
+  on the machine; another, from any worktree, waits for it.
 
 ## Releases
 
@@ -343,7 +348,7 @@ its own `~C` colour codes. These aren't the bookshelf rules in
   bright yellow (`~C18`) and red (`~C19`); a negative one is light grey
   (`~C09`).
 - The START menu window is drawn like the game's Options: its title on the
-  light bar, each value in `~C05`, the setting's help left of the list
+  light bar, each value in `~C05` (a switch's OFF in white), the setting's help left of the list
   (`docs/start-menu.md`, "The START menu entry").
 - Only the code-reading print (`window`'s, `rf_print`) reads `~C` colours and
   `~B` button icons; the plain one doesn't.

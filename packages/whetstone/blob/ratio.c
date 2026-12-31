@@ -1132,6 +1132,7 @@ const struct rf_setting rf_ratio_edges_setting = {
     edges_on,
     set_edges,
     RF_GROUP_HUD,
+    .kind = RF_ROW_SWITCH,
 };
 
 static const char *const size_names[SIZES] = {"100%", "75%", "50%"};
@@ -1250,7 +1251,7 @@ static u32 width_buttons(u32 pressed) {
 /* Global for the tests, which press its buttons and draw it. */
 const struct rf_panel rf_ratio_width_panel = {draw_width, width_buttons};
 
-/* The row opens the panel, whichever button changed it; without one it steps. */
+/* The row opens the panel (RF_ROW_OPENS: the confirm button only); without one it steps. */
 static void open_width(u32 choice) {
   struct rf_save_data *d = rf_save_data();
   if (!rf_menu_panel || !rf_fill || !rf_window) {
@@ -1269,6 +1270,7 @@ const struct rf_setting rf_ratio_width_setting = {
     width_choice,
     open_width,
     RF_GROUP_HUD,
+    .kind = RF_ROW_OPENS,
 };
 
 void rf_ratio_init(u32 reason, u8 *save) {

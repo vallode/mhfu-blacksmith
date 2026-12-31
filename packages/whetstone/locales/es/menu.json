@@ -29,7 +29,7 @@
       "KEYBOARD": "TECLADO"
     },
     "camera.o": {
-      "Screen ratio": "Relación de pantalla",
+      "Screen ratio": "Formato de pantalla",
       "The screen the game is\ndrawn for. Set your\nemulator to stretch the\npicture to fill it.": "La pantalla para la que se\ndibuja el juego. Ajusta tu\nemulador para que estire la\nimagen y la llene.",
       "Field of view": "Campo de visión",
       "How wide the camera sees.\nWIDE, WIDER and WIDEST are\n1.15, 1.25 and 1.4 times\nthe game's own, except in\nyour House.": "Amplitud de la cámara.\nANCHO, MÁS ANCHO y MÁXIMO\nson 1.15, 1.25 y 1.4 veces\nla original, excepto en tu\ncasa.",

@@ -363,6 +363,37 @@ export class Member {
     await this.pressUntil("cross", "open row", async () => (await this.town(MENU_OPEN)) === 1);
   }
 
+  /** Opens START → Whetstone in the village at `row`, the address of its `rf_setting`, on the tab `tab` (rf.h's RF_GROUP_*). */
+  async openSetting(tab: number, row: number): Promise<void> {
+    // menu.c's `menus`: the village's cursor, and Whetstone's row, the last of its two pages of seven.
+    const [CURSOR, WHETSTONE, PAGE] = [0x111c, 13, 7];
+    const cursor = (await this.psp.u32(AT.hud)) + CURSOR;
+    const hud = this.variable("menu.c hud");
+    await this.press("start", 1);
+    await this.steer(
+      "START's row",
+      WHETSTONE,
+      () => this.byte(cursor),
+      (from) => (from < PAGE ? "right" : "down"),
+    );
+    await this.pressUntil("cross", "Whetstone window", async () => (await this.psp.u32(hud)) !== 0);
+    await this.steer(
+      "its tab",
+      tab,
+      () => this.byte(this.variable("menu.c tab")),
+      () => "ltrigger",
+    );
+    await this.steer(
+      "its row",
+      row,
+      async () =>
+        this.psp.u32(
+          this.variable("menu.c shown_tab") + 4 * (await this.byte(this.variable("menu.c row"))),
+        ),
+      () => "down",
+    );
+  }
+
   /** Backs out of whatever is open. */
   async closeMenus(): Promise<void> {
     await this.pressUntil("circle", "way out of the menu", () => this.walking(), { every: 0.6 });

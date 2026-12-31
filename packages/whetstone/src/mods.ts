@@ -123,6 +123,7 @@ import { huntStats } from "./patches/hunt-stats.js";
 import { hunterMarks } from "./patches/hunter-marks.js";
 import { signalBars } from "./patches/signal-bars.js";
 import { awayHunters } from "./patches/away.js";
+import { languages } from "./patches/languages.js";
 import { hallMoves } from "./patches/hall-moves.js";
 import { newGestures } from "./patches/new-gestures.js";
 import { downloadBonusesReport, patchDownloadBonuses } from "./patches/download-bonuses.js";
@@ -471,6 +472,7 @@ export const MENU_FEATURES = {
     hunterMarks,
     signalBars,
     awayHunters,
+    languages,
     hallMoves,
     netSend,
     newGestures,
@@ -660,6 +662,8 @@ export const CALL_ORDER = [
   hallEntry,
   // away.c knows its call, the village ghosts' too, by its site.
   awayHunters,
+  // languages.c knows its call, the village ghosts' too, by its site.
+  languages,
   // new-gestures.c knows its calls by their targets, the look-up of a name by its site.
   newGestures,
   // hall-moves.c knows its call by its target.

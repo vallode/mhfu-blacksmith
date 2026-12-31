@@ -156,7 +156,7 @@ one screen, not a menu and its submenu: the smithy's weapon screens stay in
 the middle, with their title and help bar. Their preview's model is placed by
 the game's camera, so it can't go out with its frame.
 
-Pressing left, right or the confirm button on the row opens a panel over the
+Pressing the confirm button on the row, whose icon it shows, opens a panel over the
 menu instead of stepping the value: the screen dims, 16:9's sides show as grey
 lines, the HUD's sides as amber ones, with a box where each of the panel, the
 minimap and the item bar will sit (at the HUD size and minimap size chosen).

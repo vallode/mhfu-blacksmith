@@ -80,20 +80,34 @@ worktree starts without one.
 - Read that manifest and `extracted/` rather than searching the filesystem for
   datamining inputs.
 
-While iterating, run only the affected package's checks:
-`pnpm --filter <name> <script>` (`blacksmith`, `randomfu-web`,
-`whetstone-web`, `mossie`, `adhoc-server`, `mhfu-extract`, `randomfu`,
-`whetstone`, `game-data`), for example
-`pnpm --filter blacksmith test`. The root-wide `pnpm lint`,
-`pnpm typecheck`, `pnpm test` and `pnpm format:check` are all-or-nothing.
-Save the full set for before a PR; CI (`.github/workflows/ci.yml`) runs it
-on every PR, with a check that the blob objects match their C.
-`pnpm test` leaves out randomfu's tests (`randomfu`, `randomfu-web`), as
-randomfu isn't being worked on; `pnpm test:randomfu` runs them, only when
-asked.
+CI (`.github/workflows/ci.yml`) runs every check on every PR in about two
+minutes, and a PR can't merge until it passes. So don't run the root-wide
+`pnpm lint`, `pnpm typecheck`, `pnpm test` or `pnpm format:check` locally, before
+a PR or after merging main into one: with several agents on one machine they
+take many minutes. Before pushing code, run only:
 
-CI has no disc images, so changes to Whetstone or randomfu are also checked
-against the local ones. Pick by what the change should do to the discs:
+- the affected package's typecheck: `pnpm --filter <name> typecheck`
+  (`blacksmith`, `randomfu-web`, `whetstone-web`, `mossie`, `adhoc-server`,
+  `mhfu-extract`, `randomfu`, `whetstone`, `game-data`), and that of a package
+  importing what you changed, if you changed its exports;
+- the test files covering the change:
+  `pnpm --filter <name> exec tsx --test test/<file>.test.ts`;
+- Prettier on the files you changed: `pnpm exec prettier --write <files>`.
+
+Don't repeat a check that passed on the same code. A change to docs alone
+needs only Prettier. If CI fails on a PR you opened, read the failed job's log,
+fix it and push, without being asked.
+
+CI leaves out randomfu's tests (`randomfu`, `randomfu-web`), as randomfu isn't
+being worked on; `pnpm test:randomfu` runs them, only when asked.
+
+CI has no disc images, so a change to what goes on the disc (Whetstone's or
+randomfu's `src/` or `blob/`) is also checked against the local ones. Run it
+once, on the final code before the PR, not while iterating: one run goes at a
+time on the machine, so agents queue for it. Skip it when nothing on the disc
+changed (tests, docs, scripts, the web apps). After merging main in, run it
+again only if the merge conflicted in those folders. Pick by what the change
+should do to the discs:
 
 - A refactor, which must change none: `pnpm check:discs` requires the same
   discs as main. It makes only what players get, Whetstone's defaults on each
@@ -107,6 +121,10 @@ against the local ones. Pick by what the change should do to the discs:
 Both fail if a disc with the defaults leaves something out, anything didn't
 fit in the blob's room, or a FUComplete disc changes a word FUComplete's
 loader rewrites as the code loads (`packages/whetstone/src/patches/fucomplete.ts`).
+
+The user plays a branch with `pnpm play`, a button in T3 Code: it builds the
+checkout's disc and opens it in PPSSPP. Don't build a disc for them to try
+unless they ask for one, or it needs something the defaults don't have.
 
 Never commit a disc image or an unpacked dump of one (see `.gitignore`).
 
@@ -129,8 +147,6 @@ context save the most time and money.
   things over a run of one-line probes.
 - Read a file whole, or `grep -n` it first and then read one range. Don't
   page through it with many small `sed -n` slices.
-- Test one file while iterating:
-  `pnpm --filter <name> exec tsx --test test/<file>.test.ts`.
 - Check pages in the browser with `read_page`, `find` or JavaScript first.
   Take a screenshot only for visual proof, since every image stays in
   context for the rest of the session.
