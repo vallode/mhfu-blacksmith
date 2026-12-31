@@ -19,6 +19,7 @@ const BUNDLES = [
     "link.c",
     "hunt-share.c",
     "ppsspp-setup.c",
+    "ppsspp-text.c",
     "release-notice.c",
     "ghost-gear.c",
     "ghost-gesture.c",
@@ -33,7 +34,7 @@ const TEST_BLOBS = {
   // link.c and hunt-share.c alone, likewise, for test/discord-link.test.ts.
   "discord-link-test": [["link.c", "hunt-share.c"]],
   // ppsspp-setup.c alone, likewise, for test/ppsspp-setup.test.ts.
-  "ppsspp-setup-test": [["ppsspp-setup.c"]],
+  "ppsspp-setup-test": [["ppsspp-setup.c", "ppsspp-text.c"]],
   demo: [["test/demo.c"]],
   "siphash-test": [["test/siphash.c"]],
   "common-test": [["test/common-a.c", "test/common-b.c"], ["-fcommon"]],

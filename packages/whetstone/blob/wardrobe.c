@@ -1327,35 +1327,22 @@ static const char *list_names[PAGE];
 static char title[32]; /* "Wardrobe 1/4" */
 static char pieces_title[RF_ITEM_SET_NAME + 40]; /* ~C05, the name, " ~C03(Worn)", ~C00 */
 static char piece[PIECE_COLUMNS * 3 + 16];
-static char help[160];
+static char help[224];
 
-/*
- * The help, with the confirm and back buttons' icons as the disc has them
- * (× and ○, or ○ and × on Japanese discs), filled in by rf_wardrobe_init.
- */
-#define CONFIRM_ICON '1'
-#define BACK_ICON '0'
-static char hints[] = "~B01Wear  ~B02Register\n~B03Delete  ~B07Name\n~B05Dyes";
-static char pieces_hints[] = "~B01Wear  ~B02Register\n~B03Delete  ~B07Name\n~B04Pieces  ~B05Dyes";
-static char pick_hints[] = "~B01Wear  ~B00Back";
-static char swap_hints[] = "~B01Wear  ~B03Take off  ~B00Back"; /* the look has another on that part */
-static char off_hints[] = "~B01Take off  ~B00Back";
-static char dye_hints[] = "~B01Next  ~B03Previous\n~B02Original  ~B00Back";
+/* The help, as a disc that confirms on × has it: rf_copy_buttons gives it the disc's own. */
+static const char *const hints = "~B01Wear  ~B02Register\n~B03Delete  ~B07Name\n~B05Dyes";
+static const char *const pieces_hints = "~B01Wear  ~B02Register\n~B03Delete  ~B07Name\n~B04Pieces  ~B05Dyes";
+static const char *const pick_hints = "~B01Wear  ~B00Back";
+static const char *const swap_hints = "~B01Wear  ~B03Take off  ~B00Back"; /* the look has another on that part */
+static const char *const off_hints = "~B01Take off  ~B00Back";
+static const char *const dye_hints = "~B01Next  ~B03Previous\n~B02Original  ~B00Back";
 static const char *const turn_hint = "\n~B04~B05Turn";
-static char ask_register[] = "Register what you\nwear as this look?\n\n~B01Yes  ~B00No";
-static char ask_replace[] = "Replace this look\nwith what you\nwear?\n~B01Yes  ~B00No";
-static char ask_delete[] = "Delete this look?\n\n\n~B01Yes  ~B00No";
+static const char *const ask_register = "Register what you\nwear as this look?\n\n~B01Yes  ~B00No";
+static const char *const ask_replace = "Replace this look\nwith what you\nwear?\n~B01Yes  ~B00No";
+static const char *const ask_delete = "Delete this look?\n\n\n~B01Yes  ~B00No";
 static const char *const empty_look = "~C10Empty~C00";
 static const char *const worn_mark = "~C03Worn~C00";
 static const char text_format[] = "%s";
-
-static void swap_icons(char *s) {
-  for (; *s; s++) {
-    if (s[0] != '~' || s[1] != 'B' || s[2] != '0') continue;
-    if (s[3] == CONFIRM_ICON) s[3] = BACK_ICON;
-    else if (s[3] == BACK_ICON) s[3] = CONFIRM_ICON;
-  }
-}
 
 /* `s`, cut to `columns` (a UTF-8 character a column), after `p`. */
 static char *cut(char *p, const char *s, u32 columns) {
@@ -1409,7 +1396,7 @@ static void draw_dyes(u8 *hud, u8 *printer) {
   *p++ = 0;
   print(printer, LIST_X + 8, top + 0x19 + DYE_ROWS * LINE, help);
   print(printer, SWATCH_X, top + 0x19 + DYE_ROWS * LINE, is < DYE_COUNT ? dye_names[is] : "Mixed");
-  p = rf_copy(help, dye_hints);
+  p = rf_copy_buttons(help, dye_hints, (u32)rf_box_confirm);
   *rf_copy(p, own_unit() ? turn_hint : "") = 0;
   const u32 y = top + LINE * (DYE_ROWS + 2) + 0x10 + 4;
   dyes_rect.y = (u16)y, dyes_rect.text_y = (s16)(y + 9);
@@ -1429,8 +1416,10 @@ static void draw_picking(u8 *q, u8 *hud) {
   ((void (*)(u8 *))rf_wardrobe_change_draw)(q);
   rf_box_view = 0;
   char *p = name_of(rf_copy(help, "~C05"), cursor);
-  p = rf_copy(rf_copy(p, "~C00\n"), !*(const u32 *)(q + BOX_MENU_CARD) ? off_hints
-                                     : *word_of(cursor, part_of(box_slot(picks[picks_view.at]))) ? swap_hints : pick_hints);
+  p = rf_copy_buttons(rf_copy(p, "~C00\n"),
+                      !*(const u32 *)(q + BOX_MENU_CARD) ? off_hints
+                      : *word_of(cursor, part_of(box_slot(picks[picks_view.at]))) ? swap_hints : pick_hints,
+                      (u32)rf_box_confirm);
   *rf_copy(rf_copy(p, "\n~B07Show: "), show_names[shown]) = 0;
   rf_draw_window(hud, &header_rect, help, ALPHA);
   if (!choosing) return;
@@ -1520,13 +1509,12 @@ static void draw(u8 *q) {
   const char *text = buttons;
   if (view == ASK_DELETE) text = ask_delete;
   else if (view == ASK_REGISTER) text = empty(cursor) ? ask_register : ask_replace;
-  else if (message) {
-    char *p = rf_copy(help, buttons);
+  char *p = rf_copy_buttons(help, text, (u32)rf_box_confirm);
+  if (text == buttons && message) {
     *p++ = '\n';
     *rf_copy(p, message) = 0;
-    text = help;
   }
-  rf_draw_window(hud, &help_rect, text, ALPHA);
+  rf_draw_window(hud, &help_rect, help, ALPHA);
 }
 
 static const char *const label = "Wardrobe";
@@ -1584,10 +1572,6 @@ void rf_wardrobe_init(u32 reason, u8 *s) {
   message = 0;
   told_look = LOOKS;
   rf_box_view = 0;
-  if ((u32)rf_box_confirm == RF_BUTTON_CIRCLE && hints[3] == CONFIRM_ICON) {
-    swap_icons(hints), swap_icons(ask_register), swap_icons(ask_replace), swap_icons(ask_delete),
-        swap_icons(dye_hints), swap_icons(pieces_hints), swap_icons(pick_hints), swap_icons(swap_hints), swap_icons(off_hints);
-  }
   rf_on(RF_HOOK_MENU, menu);
   rf_on(RF_HOOK_PAD, dyes);
   if ((u32)rf_wardrobe_sync_on) rf_on(RF_HOOK_PAD, looks_online);

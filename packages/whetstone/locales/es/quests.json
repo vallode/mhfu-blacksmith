@@ -44,6 +44,7 @@
       "End Quest": "Acabar misión",
       "Emergency Quest": "Misión de emergencia",
       "Location:": "Mapa:",
+      "mins": "min",
       "Time Limit:": "Lím. tiempo:",
       "Faints Left:": "Desmayos:",
       "Win:": "Hay:",
@@ -85,9 +86,8 @@
       "Old Volcano": "Viejo volcán",
       "Great Forest": "Gran bosque",
       "Quest Reward": "Recomp. misión",
-      "Rare": "Raro",
-      "mins": "min",
-      "Sale Price: ": "Prec. venta: "
+      "Sale Price: ": "Prec. venta: ",
+      "Rare": "Raro"
     },
     "endless.o": {
       "End Quest": "Acabar misión",

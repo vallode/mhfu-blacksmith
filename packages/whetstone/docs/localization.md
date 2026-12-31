@@ -28,6 +28,9 @@ recompiled objects.
 - A translation is copied whole, so a fixed buffer in C needs room for more
   than the English: leave plenty, or give the text a `maxBytes`
   (`src/locale-limits.ts`).
+- An array (`static char hints[] = "..."`) isn't a literal and can't be
+  translated. Text whose confirm and back icons depend on the disc is a literal
+  too, copied with `rf_copy_buttons` (`blob/rf-util.h`).
 - A string that isn't words (a file's tag, a name code compares) mustn't be a
   literal there, or translators are asked for it: compare characters.
 - When `linkBlob` is given a `BlobStrings` callback (`makeBlobStrings` in

@@ -290,6 +290,20 @@ static inline __attribute__((noinline)) char *rf_copy(char *p, const char *s) {
   while (*s) *p++ = *s++;
   return p;
 }
+/*
+ * As rf_copy, for a window's own text on the Item Box's screens: ~B01 is its
+ * confirm button and ~B00 its back one, swapped here where the disc confirms
+ * on `confirm`, ○. A literal stays as it is, so it can be translated.
+ */
+static inline char *rf_copy_buttons(char *p, const char *s, u32 confirm) {
+  char *end = rf_copy(p, s);
+  *end = 0;
+  if (confirm != RF_BUTTON_CIRCLE) return end;
+  for (; *p; p++) {
+    if (p[0] == '~' && p[1] == 'B' && p[2] == '0' && (p[3] == '0' || p[3] == '1')) p[3] ^= 1;
+  }
+  return end;
+}
 static inline __attribute__((noinline)) char *rf_number(char *p, u32 n) {
   char digits[10];
   u32 k = 0;

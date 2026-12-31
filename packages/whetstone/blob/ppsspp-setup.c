@@ -37,6 +37,7 @@
 #include "rf.h"
 #include "game.h"
 #include "keyboard.h"
+#include "ppsspp-text.h"
 #include "rf-util.h"
 
 __attribute__((weak)) void rf_menu_panel(const struct rf_panel *panel);
@@ -49,12 +50,12 @@ extern const u8 rf_setup_wlan[];   /* sceWlanGetSwitchState: PPSSPP's "Enable ne
 extern u8 *const rf_ghost_players[]; /* the players table, which starts the save */
 
 /*
- * The file's text and names and the window's, in the town bank with the
+ * The file's text and names, in the town bank with the
  * buffers (src/patches/ppsspp-setup.ts writes it, in this order), as the
  * blob's room is short and Online only comes up in the village.
  */
 enum { MAIN_INI, CONTROLS_INI, OWN_INI, NEW_INI, NETWORK, KEPT_SECTIONS, RIGHT, SHADER_SETTINGS = RIGHT + 7, SHADERS,
-       GENERAL, ACHIEVEMENTS = GENERAL + 6, NETWORK_SECTION, SYSTEM_SECTION, OURS, OURS_LAST = OURS + 2, CONTROLS, NICKNAME, NO_NICKNAME, OWN_NICKNAME, WRITTEN_TEXT, NOT_WRITTEN_TEXT, BUTTONS, HELP_TEXT = BUTTONS + 2 };
+       GENERAL, ACHIEVEMENTS = GENERAL + 6, NETWORK_SECTION, SYSTEM_SECTION, OURS, OURS_LAST = OURS + 2, CONTROLS, NICKNAME, NO_NICKNAME, OWN_NICKNAME };
 extern const char rf_setup_text[];
 
 __attribute__((noinline)) static const char *text_of(u32 n) {
@@ -76,7 +77,7 @@ static char out[4096]; /* more than the file, as a rule: it goes in one write; w
 static char in[4096]; /* ppsspp.ini is some 40 KB, and PPSSPP takes 100 us or more a read */
 static u32 in_at, in_size;
 static char line[1024];
-static char shown[400];
+static char shown[640]; /* a translation is longer, and in Japanese three bytes a character */
 RF_TOWN_END
 static u32 out_size;
 static u32 failed;
@@ -359,11 +360,16 @@ static u32 buttons(u32 b) {
 
 void rf_link_window(u8 *hud, const char *shown); /* link.c's */
 
+#define BUTTON_ROW 8 /* the ninth, link.c's last */
 static void draw(u8 *hud, u8 *printer) {
   (void)printer;
   if (!rf_town_ready()) return;
-  char *p = rf_copy(shown, text_of(written() ? WRITTEN_TEXT : NOT_WRITTEN_TEXT));
-  *rf_copy(p, text_of(BUTTONS + !rf_confirm_is_cross())) = 0;
+  char *p = rf_copy(shown, rf_setup_says[written() ? SAYS_WRITTEN : SAYS_NOT_WRITTEN]);
+  /* The button on the window's last line, however many the text takes. */
+  u32 row = 0;
+  for (const char *s = shown; s < p; s++) row += *s == '\n';
+  for (; row < BUTTON_ROW; row++) *p++ = '\n';
+  *rf_copy(rf_copy(p, rf_confirm_is_cross() ? "~B01" : "~B00"), rf_setup_says[SAYS_CLOSE]) = 0;
   rf_link_window(hud, shown);
 }
 static const struct rf_panel panel = {draw, buttons};
@@ -400,7 +406,7 @@ const char *rf_setup_offer(void) {
     told = 1;
     if (set_up()) rf_menu_panel(&panel);
   }
-  return written() ? text_of(HELP_TEXT) : 0;
+  return written() ? rf_setup_says[SAYS_HELP] : 0;
 }
 
 void rf_setup_init(void) { told = 0; }

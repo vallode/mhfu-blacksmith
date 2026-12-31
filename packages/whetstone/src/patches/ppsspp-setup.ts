@@ -1,39 +1,14 @@
 /**
- * The text `blob/ppsspp-setup.c` writes and shows to set PPSSPP up for
- * Online (`docs/online-play.md`, "The disc's own setup"), as one
- * table for the town bank: each string and its zero, in the order of the C's
- * enum.
+ * The text `blob/ppsspp-setup.c` writes to set PPSSPP up for Online
+ * (`docs/online-play.md`, "The disc's own setup"), as one table for the town
+ * bank: each string and its zero, in the order of the C's enum. What it shows
+ * is `blob/ppsspp-text.c`'s, which can be translated.
  */
 import { WHETSTONE_DISC_ID } from "./disc-id.js";
 
 const SYSTEM = "ms0:/PSP/SYSTEM";
 /** Whetstone's server, as PPSSPP's settings name it. */
 const SERVER = "adhoc.vallode.com";
-
-/** The window: up to 49 columns, and 8 lines over the buttons'. */
-const written = `~C06PPSSPP is set up for online play.~C00
-
-Save, close the game and start it again from the
-list in PPSSPP 1.20 or later. Then go online.
-
-Whetstone now has PPSSPP settings of its own:
-change them in its Game Settings.
-
-`;
-const notWritten = `~C11The settings couldn't be written.~C00
-
-Close the game, then in PPSSPP's Networking
-settings turn networking on, set the ad hoc
-server to ${SERVER}, and set packet
-relay to Yes. That needs PPSSPP 1.20 or later.
-
-
-`;
-/** The Online row's help: 6 lines of 26 columns. */
-const help = `PPSSPP is set up. Save,
-close the game and start
-it again from the list in
-PPSSPP 1.20 or later.`;
 
 export const PPSSPP_SETUP_TEXT = [
   `${SYSTEM}/ppsspp.ini`,
@@ -75,12 +50,6 @@ export const PPSSPP_SETUP_TEXT = [
   "NickName = ",
   "NickName = PPSSPP",
   "[SystemParam]\nNickName = ",
-  written,
-  notWritten,
-  // The buttons' line: × confirming, then ○.
-  "~B01 Close",
-  "~B00 Close",
-  help,
 ];
 
 export const ppssppSetupTable = () =>

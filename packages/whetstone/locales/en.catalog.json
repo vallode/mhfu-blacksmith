@@ -316,6 +316,12 @@
         "Time stops and the camera flies:\nSTART ends it.",
         " mm"
       ],
+      "ppsspp-text.o": [
+        "~C06PPSSPP is set up for online play.~C00\n\nSave, close the game and start it again from the\nlist in PPSSPP 1.20 or later. Then go online.\n\nWhetstone now has PPSSPP settings of its own:\nchange them in its Game Settings.",
+        "~C11The settings couldn't be written.~C00\n\nClose the game, then in PPSSPP's Networking\nsettings turn networking on, set the ad hoc\nserver to adhoc.vallode.com, and set packet\nrelay to Yes. That needs PPSSPP 1.20 or later.",
+        " Close",
+        "PPSSPP is set up. Save,\nclose the game and start\nit again from the list in\nPPSSPP 1.20 or later."
+      ],
       "ratio.o": [
         "HUD at edges",
         "On a screen narrower\nthan 16:9, keep the quest\nHUD at the top and the\nbottom.",
@@ -1477,7 +1483,11 @@
         "Name ",
         "~C05Item Sets ",
         "~C10Empty~C00",
-        " ~C03(Loaded)"
+        " ~C03(Loaded)",
+        "~B01Load  ~B02Register\n~B03Delete  ~B07Name",
+        "Delete this set?\n\n\n~B01Yes  ~B00No",
+        "Replace this set\nwith the pouch?\n\n~B01Yes  ~B00No",
+        "Register the pouch\nas this set?\n\n~B01Yes  ~B00No"
       ],
       "put-all.o": [
         "Put all in Item Box",
@@ -1505,9 +1515,15 @@
         "~C03Worn~C00",
         " ~C03(Worn)",
         "Weapon",
+        "~B01Wear  ~B02Register\n~B03Delete  ~B07Name\n~B04Pieces  ~B05Dyes",
+        "~B01Wear  ~B02Register\n~B03Delete  ~B07Name\n~B05Dyes",
+        "Delete this look?\n\n\n~B01Yes  ~B00No",
+        "Register what you\nwear as this look?\n\n~B01Yes  ~B00No",
+        "Replace this look\nwith what you\nwear?\n~B01Yes  ~B00No",
         "~C05Trim:~C00 ",
         "~C05Body:~C00 ",
         "Mixed",
+        "~B01Next  ~B03Previous\n~B02Original  ~B00Back",
         "\n~B04~B05Turn",
         "Everything",
         "Head",
@@ -1526,6 +1542,9 @@
         "Pink",
         "White",
         "Black",
+        "~B01Take off  ~B00Back",
+        "~B01Wear  ~B03Take off  ~B00Back",
+        "~B01Wear  ~B00Back",
         "\n~B07Show: ",
         "~C05Show~C00",
         "All"

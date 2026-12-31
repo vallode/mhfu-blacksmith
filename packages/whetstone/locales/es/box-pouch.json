@@ -13,9 +13,9 @@
     },
     "combine.o": {
       "Failed:": "Fallidas:",
-      "How many?": "¿Cuántas?",
       " of ": " de ",
-      " combinations failed.": " combinaciones fallidas."
+      " combinations failed.": " combinaciones fallidas.",
+      "How many?": "¿Cuántas?"
     },
     "farm-upgrades.o": {
       "Seed Shed": "Semillero",
@@ -40,10 +40,10 @@
       "Harvest All to Item Box": "Cosechar todo a la Caja",
       "Harvested": "Cosechado",
       "Nothing fit in the Item Box.": "No cupo nada en la Caja de objetos.",
+      "...and ": "...y ",
       " more kind": " tipo más",
       " more kinds": " tipos más",
       "~B01 :Close": "~B01 :Cerrar",
-      "...and ": "...y ",
       "~C02Item Box full, ": "~C02Caja llena, quedan ",
       " left~C00": "~C00"
     },
@@ -62,13 +62,11 @@
       "Show~C00": "Ver~C00"
     },
     "item-sets.o": {
+      "Some items stay.": "Algunos se quedan.",
       "Loaded, ": "Cargado, ",
       " short.": " faltan.",
-      "Set ": "Set ",
-      "~C05Item Sets ": "~C05Sets objetos ",
-      " ~C03(Loaded)": " ~C03(Cargado)",
-      "Some items stay.": "Algunos se quedan.",
       "Loaded.": "Cargado.",
+      "Set ": "Set ",
       "Item Sets": "Sets de objetos",
       "~C02The pouch is empty.~C00": "~C02La bolsa está vacía.~C00",
       "Named.": "Nombrado.",
@@ -76,15 +74,21 @@
       "Registered.": "Registrado.",
       "Rename ": "Renombrar ",
       "Name ": "Nombrar ",
-      "~C10Empty~C00": "~C10Vacío~C00"
+      "~C05Item Sets ": "~C05Sets objetos ",
+      "~C10Empty~C00": "~C10Vacío~C00",
+      " ~C03(Loaded)": " ~C03(Cargado)",
+      "~B01Load  ~B02Register\n~B03Delete  ~B07Name": "~B01Cargar ~B02Registrar\n~B03Borrar  ~B07Nombre",
+      "Delete this set?\n\n\n~B01Yes  ~B00No": "¿Borrar este set?\n\n\n~B01Sí  ~B00No",
+      "Replace this set\nwith the pouch?\n\n~B01Yes  ~B00No": "¿Cambiar este set\npor la bolsa?\n\n~B01Sí  ~B00No",
+      "Register the pouch\nas this set?\n\n~B01Yes  ~B00No": "¿Registrar la bolsa\ncomo este set?\n\n~B01Sí  ~B00No"
     },
     "put-all.o": {
       "Put all in Item Box": "Todo a Caja de objetos",
-      " item": " objeto",
-      " items": " objetos",
       "~C02The pouch is empty.~C00": "~C02La bolsa está vacía.~C00",
       "~C02The Item Box is full.~C00": "~C02La Caja está llena.~C00",
       "~C03Put ": "~C03Mueves ",
+      " item": " objeto",
+      " items": " objetos",
       " in the Item Box.~C00": " a la Caja.~C00",
       " didn't fit.~C00": " no cupieron.~C00"
     },
@@ -92,18 +96,27 @@
       "Wardrobe": "Guardarropa",
       "~C02Nothing is worn.~C00": "~C02No llevas nada.~C00",
       "Named.": "Nombrado.",
+      "Look ": "Estilo ",
       "Deleted.": "Borrado.",
       "Registered.": "Registrado.",
       "Taken off.": "Quitado.",
       "Worn.": "Puesto.",
       "Rename ": "Renombrar ",
       "Name ": "Nombrar ",
+      "~C05Wardrobe ": "~C05Guardarropa ",
       "~C10Empty~C00": "~C10Vacío~C00",
       "~C03Worn~C00": "~C03Puesto~C00",
+      " ~C03(Worn)": " ~C03(Puesto)",
       "Weapon": "Arma",
+      "~B01Wear  ~B02Register\n~B03Delete  ~B07Name\n~B04Pieces  ~B05Dyes": "~B01Poner  ~B02Registrar\n~B03Borrar  ~B07Nombre\n~B04Piezas  ~B05Tintes",
+      "~B01Wear  ~B02Register\n~B03Delete  ~B07Name\n~B05Dyes": "~B01Poner  ~B02Registrar\n~B03Borrar  ~B07Nombre\n~B05Tintes",
+      "Delete this look?\n\n\n~B01Yes  ~B00No": "¿Borrar este estilo?\n\n\n~B01Sí  ~B00No",
+      "Register what you\nwear as this look?\n\n~B01Yes  ~B00No": "¿Registrar lo que\nllevas como estilo?\n\n~B01Sí  ~B00No",
+      "Replace this look\nwith what you\nwear?\n~B01Yes  ~B00No": "¿Cambiar este estilo\npor lo que llevas?\n\n~B01Sí  ~B00No",
       "~C05Trim:~C00 ": "~C05Borde:~C00 ",
       "~C05Body:~C00 ": "~C05Cuerpo:~C00 ",
       "Mixed": "Mixto",
+      "~B01Next  ~B03Previous\n~B02Original  ~B00Back": "~B01Siguiente\n~B03Anterior\n~B02Original  ~B00Atrás",
       "\n~B04~B05Turn": "\n~B04~B05Girar",
       "Everything": "Todo",
       "Head": "Cabeza",
@@ -122,12 +135,12 @@
       "Pink": "Rosa",
       "White": "Blanco",
       "Black": "Negro",
+      "~B01Take off  ~B00Back": "~B01Quitar  ~B00Atrás",
+      "~B01Wear  ~B03Take off  ~B00Back": "~B01Poner  ~B03Quitar  ~B00Atrás",
+      "~B01Wear  ~B00Back": "~B01Poner  ~B00Atrás",
+      "\n~B07Show: ": "\n~B07Ver: ",
       "~C05Show~C00": "~C05Ver~C00",
-      "All": "Todo",
-      "Look ": "Estilo ",
-      "~C05Wardrobe ": "~C05Guardarropa ",
-      " ~C03(Worn)": " ~C03(Puesto)",
-      "\n~B07Show: ": "\n~B07Ver: "
+      "All": "Todo"
     }
   }
 }
