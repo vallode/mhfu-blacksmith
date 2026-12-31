@@ -178,7 +178,7 @@ hunter abandons the quest, who must show as nothing. `hunt-rejoin-shown-two` is 
     pnpm --filter whetstone hunt party hunt-rejoin-next --seed 1
 
 is on a quest of two monsters that come one after another, with one half at the second as they meet: the
-lost hunter's with odd seeds. With 3 and 4 the first one's body is still there. `hunt-rejoin-third` has them two
+lost hunter's with odd seeds. With 3 and 4 the first one's body is still there, and with 5 and 6 one of the others stands by it. `hunt-rejoin-third` has them two
 monsters apart, on a quest of three; a run is 12 minutes.
 
     pnpm --filter whetstone hunt party hunt-rejoin-vote --seed 1

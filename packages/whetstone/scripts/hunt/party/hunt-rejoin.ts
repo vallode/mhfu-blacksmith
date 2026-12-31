@@ -23,6 +23,7 @@ const STAGES = ["whole", "apart", "linking", "loading", "ready", "back"];
 const [SLOTS, SLOT_COUNT] = [0x1220, 20];
 const [FLAGS, MINE, OWNER] = [0x638, 0x6db, 0x6dc];
 const SHARED = 2;
+const UNIT_AREA = 0x29a;
 /** The quest object's tracks, of monsters that come one after another: how many, and which is out. */
 const [TRACKS, TRACK_BYTES, TRACK_COUNT] = [0x768, 0x2c, 0x1e];
 
@@ -454,7 +455,8 @@ const past = (name: string, quest: number, further: number): PartyTest => ({
   hunters: 3,
   testing: "huntRejoin",
   eventQuest: quest,
-  /** Odd seeds have the lost hunter ahead, even ones the others. With 3 and 4 the next isn't out yet as they're back. */
+  /** Odd seeds have the lost hunter ahead, even ones the others. With 3 and 4 the next isn't out
+   *  yet as they're back. With 5 and 6 the body left behind lies where one of the others stands. */
   async run(party, _check, seed) {
     const lost = party.members[2]!;
     const rest = party.members.slice(0, 2);
@@ -492,6 +494,22 @@ const past = (name: string, quest: number, further: number): PartyTest => ({
     for (const m of party.members) party.log(`${m.name}, apart: ${JSON.stringify(await next(m))}`);
     await quarrels(party);
     await party.pictures("split");
+    if (seed >= 5) {
+      const late = party.members.filter((m) => !ahead.includes(m));
+      party.clears(lost);
+      const body = async (m: Member) => {
+        const unit = await m.psp.u32((await m.psp.u32(AT.monsters)) + SLOTS);
+        return (await stage(m)) === "back" &&
+          (await m.psp.read(unit + HEALTH, 2)).readInt16LE() <= 0
+          ? unit
+          : 0;
+      };
+      await party.each((m) => m.until("body", async () => !!(await body(m)), 60), late);
+      const [there, here] = [await ahead[0]!.area(), await late[0]!.area()];
+      if (there === here) throw new Error("both halves are in the same area");
+      for (const m of late) await m.psp.write((await body(m)) + UNIT_AREA, u16(there));
+      party.log(`the body is in area ${there}, not ${here}`);
+    }
     await mend(party, lost, 30 + 120 * further);
     await party.each((m) => m.until("next monster, together", () => isAt(m, further), 120));
     await party.wait(3);
