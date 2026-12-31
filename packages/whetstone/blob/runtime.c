@@ -121,7 +121,12 @@ static s32 part_damage(const u8 *m) {
 }
 
 void rf_hook0(u8 *arg) { run(RF_HOOK_QUEST_FRAME, arg); }
-void rf_hook1(u8 *arg) { run(RF_HOOK_HUD, arg); }
+/* The game draws the bars just before it and the sharpness just after: ratio.c places each. */
+void rf_hook1(u8 *arg) {
+  if (rf_ratio_bars_drawn) rf_ratio_bars_drawn();
+  run(RF_HOOK_HUD, arg);
+  if (rf_ratio_blade_next) rf_ratio_blade_next();
+}
 
 static void town_pad(u8 *arg);
 static void town_call(u8 *arg);

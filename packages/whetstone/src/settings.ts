@@ -726,6 +726,42 @@ const OPTIONS = [
     default: "100",
   },
   {
+    key: "hud.show",
+    section: "HUD",
+    label: "HUD display",
+    help: "When the quest HUD shows. Hidden parts slide off the screen, and holding L shows them all.",
+    points: ["Each part can be set on its own in game"],
+    inGame: true,
+    type: {
+      kind: "choice",
+      choices: [
+        { value: "always", label: "Always", help: "As in the game." },
+        {
+          value: "auto",
+          label: "Auto",
+          help: "Each part as it's needed: health while it isn't full, the map as you enter an area.",
+        },
+        { value: "held", label: "Hold L", help: "Only while you hold L." },
+      ],
+    },
+    default: "always",
+  },
+  {
+    key: "hud.itemBarPlace",
+    section: "HUD",
+    label: "Item bar position",
+    help: "Where the quest's item bar sits along the bottom of the screen.",
+    inGame: true,
+    type: {
+      kind: "choice",
+      choices: [
+        { value: "right", label: "Right", help: "The bottom right corner, as in the game." },
+        { value: "middle", label: "Middle", help: "Clear of a phone's touch buttons." },
+      ],
+    },
+    default: "right",
+  },
+  {
     key: "elites.enabled",
     section: "Elite monsters",
     label: "Elite monsters",

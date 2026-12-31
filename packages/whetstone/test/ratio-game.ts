@@ -44,6 +44,14 @@ export const NAMES_CALL = GAUGES_CALL + 0x18;
 
 export const NAMES = 0x08842628;
 
+export const CLOCK_CALL = GAUGES_CALL - 8;
+
+export const CLOCK = 0x08840338;
+
+export const PLATES_CALL = GAUGES_CALL + 0x10;
+
+export const PLATES = 0x08841908;
+
 export const MAP_CALLS = [0x0883fbb4, 0x0883fd18];
 
 export const MAP = 0x08842ee8;
@@ -113,6 +121,8 @@ export function eboot(): Buffer {
   put(PANEL_CALL, [jal(PANEL)]);
   put(SELECTION_CALL, [jal(SELECTION), 0x02202021]);
   put(NAMES_CALL, [jal(NAMES), 0x02002021]);
+  put(CLOCK_CALL, [jal(CLOCK), 0x02002021]);
+  put(PLATES_CALL, [jal(PLATES), 0x02002021]);
   put(SCOPE_CALL, [jal(SCOPE), 0x02002021]);
   put(HIDDEN_CALL, [jal(SHOTS)]);
   put(SHARPNESS_CALL, [jal(SHARPNESS)]);
@@ -152,6 +162,8 @@ export function game(
       rf_ratio_pins: PIN_SITE,
       rf_ratio_edges: edges ? 2 : 1,
       rf_hud_width: extra.externs.rf_hud_width ?? 1,
+      rf_show_mode: extra.externs.rf_show_mode ?? 1,
+      rf_show_items_place: extra.externs.rf_show_items_place ?? 1,
       rf_minimap_size: map + 1,
       rf_hud_size: hud + 1,
     },
@@ -252,8 +264,11 @@ export const QUEUE = 0x09300000;
 
 export const MENU = 0x09310000;
 
+/** The HUD object a pinned call is about, unless the call has another first argument. */
+export const HUD = 0x09320000;
+
 export function pinned(g: ReturnType<typeof game>, k: number, target: number, args: number[] = []) {
-  for (let n = 0; n < 4; n++) g.cpu.setU32(MENU + n * 4, args[n] ?? 0);
+  for (let n = 0; n < 4; n++) g.cpu.setU32(MENU + n * 4, args[n] ?? (n ? 0 : HUD));
   g.cpu.setU32(MENU + 24, PIN_SITE + k);
   g.cpu.setU32(MENU + 28, target);
   g.cpu.setU32(MENU + 32, 0);

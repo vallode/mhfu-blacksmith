@@ -46,6 +46,7 @@
 extern const u8 rf_rejoin_plate[]; /* plate(hud, unit, x, y): the quest HUD's name plate */
 __attribute__((weak)) void rf_ratio_middle(void);
 __attribute__((weak)) void rf_ratio_middle_done(void);
+__attribute__((weak)) void rf_ratio_names(void);
 __attribute__((weak)) u32 rf_pact_strip(void); /* pact-window.c's: one of its strips shows */
 
 static struct {
@@ -251,7 +252,11 @@ static void show(u8 *hud) {
   if (!on_quest() || over() || !rf_in_ram_words(printer)) return;
   const u8 layer = hud[HUD_LAYER], text_layer = printer[PRINTER_LAYER], colour = printer[PRINTER_COLOUR];
   const u8 glyph_w = printer[PRINTER_GLYPH_W], glyph_h = printer[PRINTER_GLYPH_H];
-  if (!cut && !(packets >= KNOWN && deaf >= CUT_DOUBT)) plates(hud);
+  if (!cut && !(packets >= KNOWN && deaf >= CUT_DOUBT)) {
+    if (rf_ratio_names) rf_ratio_names();
+    plates(hud);
+    if (rf_ratio_names && rf_ratio_middle_done) rf_ratio_middle_done();
+  }
   if (cut || note_for) {
     if (rf_ratio_middle) rf_ratio_middle();
     hud[HUD_LAYER] = TOP_LAYER;

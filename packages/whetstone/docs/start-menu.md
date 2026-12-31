@@ -13,8 +13,9 @@ Farther, Farthest), camera tilt (Steps, Slow, Smooth, Fast), the target
 camera (Off, Tap, Follow), its mark (Off, On), photo mode (Off, On), the
 helmet (Shown, Hidden), the hunter silhouette (Off, White, Blue, Green, Gold,
 Red), the true raw and element (Off, On), the gathering icon (Off, On), the area exit glow (Off, On), the sharpness edge (Off, On) and climb by running (Off, Dash, Always). The disc's Whetstone version is at the right end of its title bar.
-The settings are in seven tabs: HUD (HUD size, minimap size, HUD at edges,
-gathering icon, area exit glow, sharpness edge), Numbers (monster health, damage, status and Comrade
+The settings are in eight tabs: HUD (HUD size, minimap size, item bar position, HUD at edges,
+gathering icon, area exit glow, sharpness edge), HUD display ([when each part of
+the HUD shows](hud-display.md)), Numbers (monster health, damage, status and Comrade
 numbers, attack hitboxes, true raw and element), Camera (screen ratio, field
 of view, camera distance and tilt, starting tilt, through walls, target camera
 and its mark, photo mode),

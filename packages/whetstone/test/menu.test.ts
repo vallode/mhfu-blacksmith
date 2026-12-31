@@ -419,8 +419,8 @@ both("settings go in tabs by group, turned with L and R; a long tab has pages", 
   g.cpu.write(value, Buffer.from("ON\0"));
   g.cpu.setU32(value + 8, value);
   const rows = [
-    ...[0, 1].map((k) => [`Cam ${k}`, 2] as const),
-    ...Array.from({ length: 13 }, (_, k) => [`Hunt ${k}`, 3] as const),
+    ...[0, 1].map((k) => [`Cam ${k}`, 3] as const),
+    ...Array.from({ length: 13 }, (_, k) => [`Hunt ${k}`, 4] as const),
   ];
   rows.forEach(([name, group], k) => {
     const at = SETTING + 0x100 + k * 0x40;
@@ -463,6 +463,30 @@ both("settings go in tabs by group, turned with L and R; a long tab has pages", 
   assert.deepEqual(page(B.r), ["Camera", "Cam 0", "Cam 1", 1], "a short tab's last row");
 });
 
+both("a setting that says it's grey is, and only it", (menu) => {
+  const g = game(menu);
+  const GET = 0x09b10000;
+  const GREY = GET + 8;
+  const value = GET + 0x40;
+  g.cpu.write(value, Buffer.from("ON\0"));
+  g.cpu.setU32(value + 8, value);
+  const at = GET + 0x100;
+  g.cpu.write(at + 0x20, Buffer.from("Twenty columns wide.\0"));
+  [at + 0x20, 0, value + 8, 1, GET, GET, 0, GREY].forEach((v, i) => g.cpu.setU32(at + i * 4, v));
+  let grey = 1;
+  g.cpu.native.set(GET, () => 0);
+  g.cpu.native.set(GREY, () => grey);
+  g.cpu.call(g.blob.symbols.get("rf_add_setting")!, [at]);
+  g.select(g.entry);
+  g.open();
+  g.run(g.entry, 0);
+  // Its colour ends with it: the next thing printed would keep it.
+  assert.ok(g.prints.includes("~C10Twenty columns wide.~C00"));
+  grey = 0;
+  g.run(g.entry, 0);
+  assert.ok(g.prints.includes("Twenty columns wide."));
+});
+
 both(
   "the window opens again on the tab last open, on its first row, until the game loads",
   (menu) => {
@@ -477,7 +501,7 @@ both(
     g.cpu.write(at + 0x30, Buffer.from("Its help\0"));
     g.cpu.native.set(SETTING, () => 0);
     const addCamera = () => g.cpu.call(g.blob.symbols.get("rf_add_setting")!, [at]);
-    [at + 0x20, at + 0x30, value + 8, 1, SETTING, SETTING, 2].forEach((v, i) =>
+    [at + 0x20, at + 0x30, value + 8, 1, SETTING, SETTING, 3].forEach((v, i) =>
       g.cpu.setU32(at + i * 4, v),
     );
     addCamera();

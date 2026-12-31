@@ -16,6 +16,9 @@
 #define PRINTER_COLOURS 0x168  /* u32 each, red first, no alpha: the colours by number, up to 47 drawn */
 
 /* The HUD object (the global rf_hud and the like; the hooks' argument). */
+/* u32: bit 1, the item bar has drawn its open list this frame, and its arrows are to come */
+#define HUD_DRAWN 0x528
+#define HUD_DRAWN_LIST 2
 #define HUD_HUNTER 0x530        /* the hunter the HUD shows */
 #define HUD_LAYER 0x534         /* the layer the HUD draws into: 9 to 14, drawn in order */
 #define HUD_LAYER_FIRST 9       /* the HUD's first layer, the printer's layer 0 */

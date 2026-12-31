@@ -163,6 +163,10 @@ static u32 gather(const u8 *unit) {
   return statuses | songs << STATUS_BITS;
 }
 
+static u32 ending; /* whether one of them is in its last seconds, as last drawn */
+
+int rf_buffs_ending(void) { return chosen() && ending; }
+
 static void show(u32 hud, u32 x, u32 y, u32 bit) {
   const struct buff *b = &buffs[bit];
   icon(hud, x, y, b->sprite, b->tint, b->left, b->most);
@@ -171,6 +175,10 @@ static void show(u32 hud, u32 x, u32 y, u32 bit) {
 /* The hunter's buffs from (x, y): one of them, or as far as they've unfurled. */
 static void draw(u32 hud, const u8 *unit, u32 x, u32 y) {
   const u32 all = gather(unit);
+  ending = 0;
+  for (u32 b = 0; b < STATUS_BITS + SONG_BITS; b++) {
+    if ((all >> b & 1) && buffs[b].left && buffs[b].left <= LAST) ending = 1;
+  }
   if (held >= HOLD) open += open < UNFURL;
   else open -= open > 0;
   if (!all) return;

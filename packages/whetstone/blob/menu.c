@@ -51,7 +51,7 @@ static const struct {
 #define MAX_ENTRIES 8 /* the quest's two pages have room for this many past the game's */
 
 /* test/blob-link.test.ts checks the features' settings fit. */
-#define MAX_SETTINGS 48
+#define MAX_SETTINGS 56
 #define PAGE_ROWS 11 /* the window fits the tab's row and 11 more above the screen's bottom */
 static const struct rf_setting *settings[MAX_SETTINGS];
 static u32 count;
@@ -60,8 +60,8 @@ static u32 which; /* its menu */
 static u8 tab;  /* the group shown: kept while the game runs */
 static u8 row;  /* in the tab; its page is the one shown */
 static const struct rf_setting *shown_tab[MAX_SETTINGS]; /* the tab's settings */
-static const char *const tab_names[RF_GROUPS] = {"HUD",   "Numbers",       "Camera", "Hunter",
-                                                 "Sound", "Accessibility", "Online"};
+static const char *const tab_names[RF_GROUPS] = {"HUD",    "HUD display", "Numbers",       "Camera",
+                                                 "Hunter", "Sound",       "Accessibility", "Online"};
 static u8 helped; /* the help bar's bit when the window opened */
 static const struct rf_panel *panel; /* open over the window: it has the buttons */
 
@@ -402,12 +402,15 @@ static void menu(u8 *arg) {
 static const rf_rect help_rect = {8, LIST_Y, 216, 112, GLYPH, GLYPH, 0, 0, 16, LIST_Y + 9, 16, {0}};
 
 #define BUTTON_W 14 /* a ~B button icon's width */
-#define NAME_ROOM 24
+#define NAME_ROOM 32 /* a grey one's codes too */
+#define NAME_BYTES 23
 /* Names copied 4-aligned: box() stops at a u16 0xFFFF in the pointer array. */
 static char names[PAGE_ROWS + 1][NAME_ROOM] __attribute__((aligned(4)));
 static const char *name_list[PAGE_ROWS + 1];
 static const char *const title = " Whetstone~C00";
 static const char value_format[] = "~C05%s~C00";
+#define GREY "~C10"
+static const char grey_format[] = GREY "%s~C00";
 static const char version_format[] = "%s"; /* and the tab row's buttons */
 static const char tab_format[] = "~C05%s~C00  %d/%d"; /* the tab's name, and which of how many */
 #define TAB_EXTRA 5 /* the columns after the name: "  3/6" */
@@ -492,10 +495,14 @@ static void draw(u8 *q) {
   names[0][0] = 0;
   name_list[0] = names[0];
   for (u32 k = 0; k < shown; k++) {
-    const char *from = shown_tab[top + k]->name;
-    u32 c = 0;
-    while (from[c] && c < NAME_ROOM - 1) names[k + 1][c] = from[c], c++;
-    names[k + 1][c] = 0;
+    const struct rf_setting *s = shown_tab[top + k];
+    const int grey = s->grey && s->grey();
+    char *to = names[k + 1];
+    if (grey) to = rf_copy(to, GREY);
+    for (u32 c = 0; s->name[c] && c < NAME_BYTES; c++) *to++ = s->name[c];
+    *to = 0;
+    /* The colour would go on to what's printed next. */
+    if (grey) rf_copy(to, "~C00");
     name_list[k + 1] = names[k + 1];
   }
   const u32 width = RF_LIST_WIDTH(LIST_COLUMNS);
@@ -543,7 +550,8 @@ static void draw(u8 *q) {
     if (choice >= s->count) choice = 0;
     const char *value = s->choices[choice];
     const u32 x = l.x + VALUE_X - rf_columns(value) * GLYPH_ADVANCE / 2;
-    rf_call8(rf_print, (u32)printer, x, (u32)(l.text_y + (k + 1) * line), (u32)value_format,
+    rf_call8(rf_print, (u32)printer, x, (u32)(l.text_y + (k + 1) * line),
+             (u32)(s->grey && s->grey() ? grey_format : value_format),
              (u32)value, 0, 0, 0);
   }
   rf_call8(rf_arrows, (u32)q, (u32)(l.text_x + ARROWS_X),

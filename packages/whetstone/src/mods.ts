@@ -57,8 +57,8 @@ import {
   prepareCameraCode,
 } from "./patches/camera.js";
 import {
-  hudSizeReport,
-  hudSizesSet,
+  hudChoiceReport,
+  hudChoices,
   prepareScreenRatio,
   type RatioSites,
 } from "./patches/ratio.js";
@@ -1209,7 +1209,7 @@ function newLoaderPlan(context: StaticContext, reports: Report[]): LoaderPlan {
   const sites = game.eboot
     ? findHookSites(game.eboot, ovl.reader.buf, ovl.loadBase)
     : "the EBOOT wasn't loaded";
-  const hudSizes = hudSizesSet(settings);
+  const hudChanges = hudChoices(settings);
   return {
     context,
     reports,
@@ -1236,9 +1236,9 @@ function newLoaderPlan(context: StaticContext, reports: Report[]): LoaderPlan {
     cameraFound: null,
     ratio: null,
     ratioWhy: null,
-    // The HUD's and the minimap's sizes are the same code's, on any ratio.
-    ratioWanted: aspectFactor(settings["camera.aspect"]) !== 1 || hudSizes.length > 0,
-    hudSizes,
+    // The HUD's sizes and when its parts show are the same code's, on any ratio.
+    ratioWanted: aspectFactor(settings["camera.aspect"]) !== 1 || hudChanges.length > 0,
+    hudChoices: hudChanges,
     elites: false,
     chaseCalls: [],
     sightCalls: [],
@@ -1687,8 +1687,8 @@ function pushLoaderReports(
 
   reports.push(loader);
   if (plan.ratio) {
-    for (const part of plan.hudSizes) {
-      reports.push(applied ? hudSizeReport(part, inMenu) : notApplied(part.title, NO_LOADER));
+    for (const part of plan.hudChoices) {
+      reports.push(applied ? hudChoiceReport(part, inMenu) : notApplied(part.title, NO_LOADER));
     }
   }
   finish(fixedParts.get(dungBombs));
