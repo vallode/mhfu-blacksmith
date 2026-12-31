@@ -434,8 +434,8 @@ const shown = (hunters: number): PartyTest => ({
 
 /** The Guild's of a Daimyo Hermitaur, then a Shogun Ceanataur, and of three: 7★ and 8★, which the save hasn't, so they're Event Quests. */
 const [NEXT_QUEST, THREE_QUEST] = [2127, 2236];
-/** The server's quest is after the five the save has downloaded; FUComplete's board has its own first. */
-const NEXT_POSTED = { event: true, ...(GAME === "fuc" ? { left: 1 } : { right: 5 }) } as const;
+/** The server's quest is the last on the board: on EU after the five the save has downloaded. */
+const NEXT_POSTED = { event: true, ...(GAME === "eu" ? { right: 5 } : { left: 1 }) } as const;
 /** pact.c's `state` once the quest's pacts are settled. */
 const SEALED = 4;
 

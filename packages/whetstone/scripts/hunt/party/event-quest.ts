@@ -9,6 +9,8 @@ import { loadGame } from "../../../src/game/load.js";
 export const EVENT_QUEST_ID = 60100;
 /** Reckless Bulldrome Hunter. */
 export const BULLDROME = 2;
+/** Who may take it (u8, "HR 4 Or Above Only"): 0 for anyone, as the saves' ranks differ by disc. */
+const CONDITION = 0x69;
 
 export async function writeEventQuest(iso: string, dir: string, quest = BULLDROME): Promise<void> {
   const file = new FileSource(iso);
@@ -21,6 +23,7 @@ export async function writeEventQuest(iso: string, dir: string, quest = BULLDROM
       id: EVENT_QUEST_ID,
       text: { title: quest === BULLDROME ? "Weekly: Bulldrome!" : "Weekly" },
     });
+    payload.writeUInt8(0, CONDITION);
     mkdirSync(dir, { recursive: true });
     const out = path.join(dir, "weekly.mib");
     writeFileSync(out, payload);
