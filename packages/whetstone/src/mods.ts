@@ -248,7 +248,6 @@ import {
 } from "./loader-plan.js";
 import { pactFeature } from "./patches/pact.js";
 import { pactVote } from "./patches/pact-vote.js";
-import type { Rng } from "./rng.js";
 import type { ExtraModSettings, WhetstoneSettings } from "./settings.js";
 
 /** Relocatable blob objects, as `decodeObjects` gives them. */
@@ -719,8 +718,6 @@ export interface ModsOptions {
   quests?: readonly { largeMonsters: readonly { monsterId: number }[] }[];
   /** A randomizer's blob features, linked with the mods'. */
   features?: readonly LoaderFeature[];
-  /** The Hunter's Pact's reward pool's draw: a randomizer's seed; one fixed draw otherwise. */
-  pactRng?: Rng;
   /** For testing in game: the Hunter's Pact's milestones and Guild Points start high. */
   pactTest?: boolean;
   /** For testing in game: the endless hunts are first on the Village Chief's 6★ board (easier to reach than the Guild's), roll their rewards four times and every monster's once. */
@@ -754,7 +751,7 @@ export interface ModsOptions {
 /** The testing options of `ModsOptions`: the ones a randomizer doesn't hand over. */
 export type TestingOptions = Omit<
   ModsOptions,
-  "scripts" | "quests" | "features" | "pactRng" | "late" | "progress"
+  "scripts" | "quests" | "features" | "late" | "progress"
 >;
 
 export interface ModsResult {
@@ -1313,7 +1310,7 @@ function addMenuFeatures(plan: LoaderPlan, group: MenuGroup) {
 function prepareOwnFeatures(plan: LoaderPlan) {
   const { game, edits, settings, options } = plan.context;
   const pact = settings["pact.enabled"]
-    ? pactFeature(game, edits, { rng: options.pactRng, pause: plan.pause, test: options.pactTest })
+    ? pactFeature(game, edits, { pause: plan.pause, test: options.pactTest })
     : null;
   for (const feature of [
     ...(options.features ?? []),

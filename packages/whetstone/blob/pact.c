@@ -63,7 +63,7 @@ __attribute__((weak)) u32 rf_menu_settings(void);
 /* Weak: left out on a disc whose HUD sprite code isn't found, and then cards fall back to window(). */
 __attribute__((weak)) extern const u8 rf_hud_sprite[];  /* sprite(hud, x, y, w, h, index): stretched 0x8001 sprite */
 __attribute__((weak)) extern const u8 rf_hud_sprites[]; /* the HUD's sprite table that `sprite` indexes */
-/* Made per seed (src/patches/pact-pool.ts, pactPool). */
+/* Made per disc (src/patches/pact-pool.ts, pactPool). */
 extern const u8 rf_pact_pool[];
 /* Made per disc (src/patches/pact-tables.ts, encodeCapturable): bit n, emID n can be captured. */
 extern const u8 rf_pact_capturable[];
@@ -74,19 +74,20 @@ extern const u8 rf_pact_capturable[];
  */
 extern const u8 rf_pact_tokens[];
 /*
- * Made per seed (src/patches/pact-tables.ts, encodeDrops): what each large monster
+ * Made per disc (src/patches/pact-tables.ts, encodeDrops): what each large monster
  * drops at each rank, a span per rank and species, then u16 item IDs.
  */
 extern const u8 rf_pact_drops[];
 #define SPECIES 96
 /*
- * Made per seed (src/patches/pact-tables.ts, encodePieceMaterials): each rank's
- * first piece (u16 each), then PIECE_MATERIALS u16 items a piece (0 for
- * none): the distinctive ones its recipes take, and marked GATHERED, those a
+ * Made per disc (src/patches/pact-tables.ts, encodePieceMaterials): all u16,
+ * each rank's first piece, where each piece's list starts (in u16 from here),
+ * then the lists, the last item of each marked LAST_MATERIAL (0 for none):
+ * the distinctive ones its recipes take, and marked GATHERED, those a
  * gathering quest's points can give of a piece no monster's parts go into.
  */
 extern const u8 rf_pact_materials[];
-#define PIECE_MATERIALS 4 /* as src/patches/pact-pool.ts */
+#define LAST_MATERIAL 0x4000 /* as src/patches/pact-pool.ts */
 #define GATHERED 0x8000
 /*
  * Made per disc (src/game/part-breaks.ts): the parts Break asks for, up to
@@ -609,12 +610,12 @@ static const u32 rank_pay[3][PAY_STARS] = {
     {12000, 12000, 12000, 12000, 12000, 12000, 12000, 12000, 12000, 12000, 16000, 24000},
 };
 /*
- * The reward pool, per seed: a header of spans (first entry, count), per
+ * The reward pool, per disc: a header of spans (first entry, count), per
  * rank (Low, High, G) and kind (items of grade 1 to 3, then equipment), and
  * the rf_pool counts; the item entries, u16 each (which item << 4 | amount);
  * the items, u16 each (its most in one reward, 0 for no limit, << 11 | ID);
  * the pieces, 3 bytes each (ID, 12 bits; rarity, 4 bits; type, BOSS_PIECE
- * set for one made from a boss's parts); the names,
+ * set for one made from a boss's parts), a rank's in order of type and ID; the names,
  * the items' then the pieces', in order; the names' dictionary. An item
  * comes in several grades and ranks, so it's stored once. A name's bytes
  * from 0x80 stand for the dictionary's strings, in order (put_name).
@@ -904,7 +905,7 @@ static u16 quota;
 #define MOST_RARE 3
 static u8 piles; /* this card may pay one */
 /* Bit j: the rank's piece j (its place in the pool's span) is in the equipment box (find_had). */
-#define RANK_PIECES 256 /* as src/patches/pact-pool.ts */
+#define RANK_PIECES 2048 /* as src/patches/pact-pool.ts */
 static u32 had[RANK_PIECES / 32];
 /*
  * Pieces the hunter has are in a card's draw one time in HAD_ODDS, so each
