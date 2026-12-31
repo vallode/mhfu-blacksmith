@@ -96,7 +96,7 @@ export class Journal {
    */
   logDrop(conn: Conn, reason: string): void {
     if (conn.kind === "ctl" && conn.mac) this.hub.totals.logouts++;
-    if (!this.hub.options.log) return;
+    if (!this.hub.options.log || (conn.link.own && !conn.mac)) return;
     if (conn.kind === "po") {
       if (conn.mode === "init")
         this.logStranger(
