@@ -326,7 +326,7 @@ struct rf_save_data {
   u8 emergency_waits;
   /* The chef cook-off (chef-duel.c): the last hunt a win has used, by its number: only later ones' parts are found */
   u32 cook_off_hunt;
-  /* Monster shadows (monster-shadows.c): off 0, on 1 or soft 2, + 1; 0 for the disc's default */
+  /* Shadows (monster-shadows.c): off 0, on 1 or soft 2, + 1; 0 for the disc's default */
   u8 monster_shadows;
   /*
    * When the HUD's parts show (hud-show.c): always 0, as needed 1 or while L is held 2, + 1;
@@ -1394,11 +1394,12 @@ struct rf_setting {
 #define RF_GROUP_SHOW 1
 #define RF_GROUP_NUMBERS 2
 #define RF_GROUP_CAMERA 3
-#define RF_GROUP_HUNTER 4
-#define RF_GROUP_SOUND 5
-#define RF_GROUP_ACCESS 6
-#define RF_GROUP_ONLINE 7
-#define RF_GROUPS 8
+#define RF_GROUP_GRAPHICS 4
+#define RF_GROUP_HUNTER 5
+#define RF_GROUP_SOUND 6
+#define RF_GROUP_ACCESS 7
+#define RF_GROUP_ONLINE 8
+#define RF_GROUPS 9
 void rf_add_setting(const struct rf_setting *setting);
 
 /*

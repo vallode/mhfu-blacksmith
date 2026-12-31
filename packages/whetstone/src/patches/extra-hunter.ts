@@ -169,6 +169,30 @@ export interface ExtraHunterSites {
   externs: Record<string, number>;
 }
 
+/** The unit manager's global, from game_task's call of the first player loader. */
+function unitsFrom(task: Buffer, first: number): number | string {
+  // game_task: `lui $v0, hi; jal first; lw $a0, units($v0)`.
+  const jal = jalTo(first);
+  let units = 0;
+  for (let at = 4; at + 8 <= task.length; at += 4) {
+    if (task.readUInt32LE(at) !== jal) continue;
+    const found = luiLwAddress(task.readUInt32LE(at - 4), task.readUInt32LE(at + 4));
+    if (units && found !== units) return "game_task's unit manager global doesn't match";
+    units = found;
+  }
+  if (!units) return "game_task doesn't call the player loader";
+  return units;
+}
+
+/** The global holding the unit manager, whose slots are the hunters and Comrades; or why it isn't found. */
+export function findUnits(game: GameData): number | string {
+  const segment = codeSegment(game.eboot);
+  if (!segment) return "the EBOOT isn't an ELF";
+  const loaders = findAllInSegment(game.eboot, segment, LOADER);
+  if (loaders.length !== 2) return `${loaders.length} player loaders match, not 2`;
+  return unitsFrom(game.gameTask.ovl.reader.buf, loaders[0]!);
+}
+
 export function findExtraHunter(game: GameData): ExtraHunterSites | string {
   const elf = game.eboot;
   const segment = codeSegment(elf);
@@ -184,17 +208,9 @@ export function findExtraHunter(game: GameData): ExtraHunterSites | string {
     word(elf, off(step + PLAYERS_LW * 4)),
   );
   if (players >>> 24 !== 0x08) return "the equipment step's players global doesn't match";
-  // game_task: `lui $v0, hi; jal first; lw $a0, units($v0)`.
   const task = game.gameTask.ovl.reader.buf;
-  const jal = jalTo(first);
-  let units = 0;
-  for (let at = 4; at + 8 <= task.length; at += 4) {
-    if (task.readUInt32LE(at) !== jal) continue;
-    const found = luiLwAddress(task.readUInt32LE(at - 4), task.readUInt32LE(at + 4));
-    if (units && found !== units) return "game_task's unit manager global doesn't match";
-    units = found;
-  }
-  if (!units) return "game_task doesn't call the player loader";
+  const units = unitsFrom(task, first);
+  if (typeof units === "string") return units;
   const textures = findAllInSegment(elf, segment, TEXTURE.map(maskImmediates), maskImmediates);
   if (textures.length !== 1) return `${textures.length} texture address functions match, not 1`;
   const pools = [game.lobbyTask, game.gameTask].map(findPool);

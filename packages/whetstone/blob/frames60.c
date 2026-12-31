@@ -244,7 +244,7 @@ static const struct rf_setting frames60_setting = {
     2,
     setting,
     set,
-    RF_GROUP_CAMERA,
+    RF_GROUP_GRAPHICS,
     .kind = RF_ROW_SWITCH,
 };
 

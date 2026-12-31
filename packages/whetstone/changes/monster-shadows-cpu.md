@@ -1,1 +1,1 @@
-fix: Monster shadows: now take less CPU time in fights.
+fix: Shadows: now take less CPU time in fights.

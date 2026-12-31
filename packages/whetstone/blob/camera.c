@@ -600,7 +600,7 @@ static const struct rf_setting aspect_setting = {
     RATIOS,
     aspect_in_menu,
     set_aspect,
-    RF_GROUP_CAMERA,
+    RF_GROUP_GRAPHICS,
 };
 static const struct rf_setting fov_setting = {
     "Field of view",

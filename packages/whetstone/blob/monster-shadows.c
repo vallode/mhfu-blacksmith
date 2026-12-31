@@ -1,14 +1,15 @@
 /*
- * Monster shadows (the hud.monsterShadows option, and a setting in Whetstone's
- * START menu entry): in a quest, a monster's shadow is its own shape, moving
- * as it does, where the game lays one soft disc under every monster. See
+ * Shadows (the hud.monsterShadows option, and a setting in Whetstone's
+ * START menu entry): in a quest, a monster's shadow is its own
+ * shape, moving as it does, where the game lays one soft disc under every
+ * monster; so is a hunter's, where it lays a small one under each foot (one object). See
  * src/patches/monster-shadows.ts, which finds the game's addresses below on
  * each disc and describes its shadows, and docs/monster-shadows.md.
  *
  * The game's shadows are objects of the scene, in a layer after the ground and
- * the solid things. Before the scene is drawn, the monsters' are taken out and
- * one object of ours goes in the first one's place. For each it has the
- * monster drawn once more, there, and rewrites the commands that makes in the
+ * the solid things. Before the scene is drawn, the monsters' and hunters' are
+ * taken out and one object of ours goes in, once the layer's own ground is drawn. For each it has
+ * the unit drawn once more, there, and rewrites the commands that makes in the
  * frame's list: only what places and draws the mesh stays, and its world
  * matrix is flattened onto the ground along the area's own first light. Black,
  * blended, and each pixel once: the stencil keeps a shadow's overlapping parts,
@@ -23,6 +24,7 @@
 #include "rf.h"
 #include "rf-util.h"
 #include "floor.h"
+#include "who.h"
 
 typedef struct {
   float x, y, z;
@@ -63,14 +65,16 @@ struct node {
 #define LAYER 6
 #define BUCKETS 8
 #define MAX_OBJECTS 256
-#define MAX_SHADOWS 12
+#define MAX_SHADOWS (MANAGER_SLOTS + PLAYERS_COUNT) /* every unit there can be */
 
 /* The look. */
 #define STRENGTH 138.0f   /* of 255, right under it */
 #define FADE_HEIGHT 4000.0f /* it's half as strong this high */
 #define SLANT 0.55f       /* the most a shadow leans: this much along for each unit up */
+#define SQUAREST 0.5f     /* and less on ground that turns from the light, which would draw it out: this is the least it falls square on */
 #define LIFT 6.0f         /* over the ground */
 #define NEARER_BY 40.0f   /* toward the camera at its middle, so bumps in the ground don't cut it */
+#define HUNTER_NEARER_BY 12.0f /* a hunter's, which starts at their own feet and would cover them */
 #define NEARER_MOST 1.1f  /* and at most this many times nearer, or its far parts would show through things */
 /* The settings, by their place in `names`. */
 #define OFF 0
@@ -96,6 +100,10 @@ struct node {
 #define DEEPEST 1500.0f   /* and no further under than this */
 #define SMOOTH 0.25f      /* how much of the way the plane goes in a frame */
 #define STEP 80.0f        /* ground this much higher or lower is another floor: the plane is there at once */
+#define LEANS_FROM STEP   /* over the ground by less, hopping or by an edge, its shadow is on the floor under it */
+#define LEANS_TO 50.0f    /* and once it's higher, until by less than this */
+#define BESIDE 30.0f      /* a hunter's steep ground has to go on this far each way */
+#define UNEVEN 15.0f      /* to within this */
 #define FAR_MOVE 400.0f   /* a monster that moved this far in a frame starts afresh */
 
 /* The list's bytes there may be when another shadow goes in: the rest is for what's drawn after. */
@@ -142,21 +150,23 @@ struct node {
 #define TWO_CORNERS 0x04060002
 
 static struct taken {
-  struct node *node;
+  struct node *node; /* the game's, and by its `next` any other of the same unit */
   u8 *unit;
 } taken[MAX_SHADOWS];
 static u32 count;
 
-/* The ground under each monster, as it's drawn: its height at the monster's middle and its slopes. */
+/* The ground under each of them, as it's drawn: its height at the monster's middle and its slopes. */
 static struct ground {
   const u8 *unit;
   float x, z; /* where the monster was */
   float y, slope_x, slope_z;
   float out; /* how much of the monster is over it, 0 to 1 */
+  u32 leans; /* whether it's the ground the light leans to, not that straight under it */
   float dark; /* how dark its shadow was, of 255 */
   u32 seen; /* the frame it was drawn */
   u32 cast; /* and the last its shadow was, not the disc */
-} grounds[MANAGER_SLOTS];
+} grounds[MAX_SHADOWS];
+#define GROUNDS (sizeof grounds / sizeof *grounds)
 static u32 frames;
 
 static u32 pass_bytes;  /* what the last frame's first pass took of the list */
@@ -164,6 +174,7 @@ static u32 soft_passes; /* how many a soft shadow had in it */
 
 static const u8 *gfx;
 static u32 in_quest;
+static const u8 *mine; /* the player's own hunter */
 
 static const s16 screen[8] __attribute__((aligned(16))) = {0, 0, 0, 480, 272, 0};
 
@@ -190,13 +201,14 @@ static u32 bits(float value) {
 }
 
 /*
- * What becomes of each command of a monster's draw, by its number. A table, as a fight's
+ * What becomes of each command of a unit's draw, by its number. A table, as a fight's
  * draws are thousands of words a frame, and nearly all are looked up here and no more.
  */
-enum { DROP, KEEP, DRAWS, WORLD, BLENDS, HOW_BLENDS, UNKNOWN };
+enum { DROP, KEEP, DRAWS, WORLD, BLENDS, HOW_BLENDS, UNKNOWN, TAGS };
 static const u8 becomes[256] = {
     /* What places and draws a mesh: its lists' addresses, vertex type and bones, and the draws. */
-    [0x00 ... 0x02] = KEEP,
+    [0x00] = TAGS, /* no command: 60 FPS's tag, or nothing */
+    [0x01 ... 0x02] = KEEP,
     [0x10] = KEEP,
     [0x12 ... 0x14] = KEEP,
     [0x2a ... 0x33] = KEEP,
@@ -238,6 +250,28 @@ static float slope(const u8 *floor, float x, float z, float dx, float dz, float 
 }
 
 /*
+ * Whether the floor is a hunter's piece of it, BESIDE (x, z) too, to one side or the other along x and
+ * along z: a hillside's may bend there, a kerb's is over both ways. A gentle one needn't be.
+ * And half the way back to under them, `at`, when it's off to the side: past a steep bank's top its
+ * plane is far over the floor, and their shadow, which leans less there, would fall on that.
+ */
+static int goes_on(const u8 *floor, float x, float z, const float *at, float y, float slope_x, float slope_z) {
+  static const s8 ways[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+  if (slope_x <= STEEPEST && slope_x >= -STEEPEST && slope_z <= STEEPEST && slope_z >= -STEEPEST) return 1;
+  u32 on = 0;
+  for (u32 k = 0; k < 5; k++) {
+    const float dx = k < 4 ? (float)ways[k][0] * BESIDE : (at[0] - x) * 0.5f;
+    const float dz = k < 4 ? (float)ways[k][1] * BESIDE : (at[2] - z) * 0.5f;
+    const float uneven = k < 4 ? UNEVEN : STEP;
+    float near;
+    if (!height(floor, x + dx, z + dz, at[1], &near)) continue;
+    const float off = near - (y + slope_x * dx + slope_z * dz);
+    if (off <= uneven && off >= -uneven) on |= 1u << k;
+  }
+  return on & 3 && on & 12 && on & 16;
+}
+
+/*
  * How much of a monster is over the ground, from its joints: a Basarios waiting as a rock has its
  * wings and legs under it, which flattened would lie round the rock.
  */
@@ -259,8 +293,11 @@ static float out_of(const u8 *m, const struct ground *g, int *deep) {
   return part < 0.0f ? 0.0f : part > 1.0f ? 1.0f : part;
 }
 
+/* Of the units that are taken: a Comrade isn't one. */
+static int is_hunter(const u8 *unit) { return unit[UNIT_KIND] == 0; }
+
 static struct ground *known(const u8 *m) {
-  for (u32 k = 0; k < MANAGER_SLOTS; k++)
+  for (u32 k = 0; k < GROUNDS; k++)
     if (grounds[k].unit == m) return &grounds[k];
   return 0;
 }
@@ -276,9 +313,11 @@ static struct ground *ground_of(const u8 *m, float lean_x, float lean_z) {
   const float *at = (const float *)(m + UNIT_POSITION);
   float y;
   /* One down in the ground has its floor over it: a Diablos's place is 1,000 under. */
-  const int under = !height(floor, at[0], at[2], at[1], &y);
+  /* A hunter coming up over a ledge isn't in the ground, though: the floor under them till they're up. */
+  const float above = is_hunter(m) ? SUNK : ABOVE;
+  const int under = !floor_at(floor, at[0], at[2], at[1] - BELOW, at[1] + above, &y);
   if (under && !floor_at(floor, at[0], at[2], at[1], at[1] + DEEPEST, &y)) return 0;
-  for (u32 k = 0; k < MANAGER_SLOTS && (!g || g->unit != m); k++) {
+  for (u32 k = 0; k < GROUNDS && (!g || g->unit != m); k++) {
     if (!g || frames - grounds[k].seen > frames - g->seen) g = &grounds[k];
   }
   if (under || at[1] < y - SUNK) {
@@ -289,15 +328,34 @@ static struct ground *ground_of(const u8 *m, float lean_x, float lean_z) {
   /* In the air, the ground its shadow falls on is some way off. */
   const float up = at[1] > y ? at[1] - y : 0.0f;
   float x = at[0] + lean_x * up, z = at[2] + lean_z * up;
-  if (!height(floor, x, z, at[1], &y)) {
+  float there;
+  const int afresh = g->unit != m || frames - g->seen > 2;
+  const u32 leans = up > (!afresh && g->leans ? LEANS_TO : LEANS_FROM);
+  /* Never over its feet: that's the top of a cliff the light leans into. */
+  if (leans && height(floor, x, z, at[1], &there) && there <= at[1]) {
+    y = there;
+  } else {
     x = at[0];
     z = at[2];
   }
-  const float scale = *(const float *)(m + UNIT_SCALE);
-  const float reach = REACH * (scale > 0.3f && scale < 4.0f ? scale : 1.0f);
-  const float slope_x = slope(floor, x, z, reach, 0.0f, at[1], y), slope_z = slope(floor, x, z, 0.0f, reach, at[1], y);
+  float slope_x, slope_z;
+  const float *n;
+  if (is_hunter(m) && (n = floor_under(floor, x, z, at[1] - BELOW, y + 1.0f, &there))) {
+    /* A hunter stands on one piece of the floor, a hillside's or a stair's: its slope is theirs. */
+    slope_x = -n[0] / n[1];
+    slope_z = -n[2] / n[1];
+    if (!goes_on(floor, x, z, at, y, slope_x, slope_z)) {
+      /* But a kerb's or a riser's, over in a step: from one side of them to the other. */
+      slope_x = slope(floor, x, z, BESIDE, 0.0f, at[1], y);
+      slope_z = slope(floor, x, z, 0.0f, BESIDE, at[1], y);
+    }
+  } else {
+    const float scale = *(const float *)(m + UNIT_SCALE);
+    const float reach = REACH * (scale > 0.3f && scale < 4.0f ? scale : 1.0f);
+    slope_x = slope(floor, x, z, reach, 0.0f, at[1], y);
+    slope_z = slope(floor, x, z, 0.0f, reach, at[1], y);
+  }
 
-  const int afresh = g->unit != m || frames - g->seen > 2;
   /* The plane's height straight under the monster. */
   y += slope_x * (at[0] - x) + slope_z * (at[2] - z);
   const float mx = at[0] - g->x, mz = at[2] - g->z;
@@ -311,13 +369,19 @@ static struct ground *ground_of(const u8 *m, float lean_x, float lean_z) {
     g->y = y;
   } else {
     /* Some of the way: a bump in the floor doesn't jerk it. */
-    g->y = was + (y - was) * SMOOTH;
+    /* But a hunter's own height goes with the floor at once, and theirs is hardly over it (HUNTER_NEARER_BY). */
+    g->y = is_hunter(m) ? y : was + (y - was) * SMOOTH;
     g->slope_x += (slope_x - g->slope_x) * SMOOTH;
     g->slope_z += (slope_z - g->slope_z) * SMOOTH;
   }
   g->x = at[0];
   g->z = at[2];
   g->seen = frames;
+  g->leans = leans;
+  if (is_hunter(m)) {
+    g->out = 1.0f; /* they don't dig */
+    return g;
+  }
   int deep;
   const float out = out_of(m, g, &deep), most = g->out + (deep ? COMES_SLOWLY : COMES_BY);
   g->out = afresh || out < most ? out : most;
@@ -396,9 +460,16 @@ static int cast(u8 *m, const float *view, float term, u32 pass, u32 passes) {
   const float y = g->y + LIFT;
   const vec3 on = {g->x * rx.x + y * up.x + g->z * rz.x + view[12], g->x * rx.y + y * up.y + g->z * rz.y + view[13],
                    g->x * rx.z + y * up.z + g->z * rz.z + view[14]};
-  const float falls = dot(normal, light), away = -on.z;
-  if (falls > -0.2f) return 0; /* ground that turns from the light */
-  if (dot(normal, on) >= 0.0f) return 0; /* seen from under it, as from below a ledge */
+  const float away = -on.z;
+  float falls = dot(normal, light);
+  if (falls > -SQUAREST) {
+    /* Straight down it's -1, and between the two it goes evenly. */
+    light = add(add(light, up, 1.0f), add(light, up, 1.0f), (1.0f - SQUAREST) / (falls + 1.0f) - 1.0f);
+    light = add(light, up, -1.0f);
+    falls = -SQUAREST;
+  }
+  /* Seen from under it, as from below a ledge. Down a steep bank too: its face is turned away, over the brow. */
+  if (dot(normal, on) >= 0.0f) return 0;
   const float high = *(const float *)(m + UNIT_Y) - g->y;
   g->dark = STRENGTH * g->out * alpha / 255.0f / (1.0f + (high > 0.0f ? high : 0.0f) / FADE_HEIGHT);
   const u32 strength = (u32)(g->dark / (float)passes);
@@ -417,12 +488,13 @@ static int cast(u8 *m, const float *view, float term, u32 pass, u32 passes) {
   u32 state[3];
   u32 set = 0;
   state[set++] = MATERIAL_ALPHA | strength;
-  const float nearer = away * (NEARER_MOST - 1.0f) > NEARER_BY * NEARER_MOST ? away / (away - NEARER_BY) : NEARER_MOST;
+  const float by = is_hunter(m) ? HUNTER_NEARER_BY : NEARER_BY;
+  const float nearer = away * (NEARER_MOST - 1.0f) > by * NEARER_MOST ? away / (away - by) : NEARER_MOST;
   state[set++] = PROJECTION_NUMBER | 14;
   state[set++] = PROJECTION_DATA | bits(term * nearer);
   u32 *out = begun;
   const u32 *c = begun;
-  u32 pending = 0, blend = 0, mode = BY_ALPHA;
+  u32 pending = 0, blend = 0, mode = BY_ALPHA, tag = 0;
   while (c < end) {
     const u32 w = *c++, what = becomes[w >> 24];
     if (what == KEEP) {
@@ -446,10 +518,16 @@ static int cast(u8 *m, const float *view, float term, u32 pass, u32 passes) {
         r[k + 2] = q.z;
       }
       while (pending < set && out < c - 13) *out++ = state[pending++];
-      /* 60 FPS's tag, when there's room: not the monster's own or another pass's, which would pair them. */
-      if (out < c - 13) *out++ = RF_FRAME_TAG(m + 4 + pass * 4);
+      /*
+       * 60 FPS's tag (frames60.c), a part's own, so one of two blades isn't taken for the other. It's
+       * the matrix's place: a word or more into it, it's no other's, nor the unit's or another pass's.
+       */
+      if (tag && out < c - 13) *out++ = tag + 1 + pass;
+      tag = 0;
       *out++ = WORLD_NUMBER << 24;
       for (k = 0; k < 12; k++) *out++ = WORLD_DATA << 24 | bits(r[k]);
+    } else if (what == TAGS) {
+      if (w & RF_FRAME_TAG_BIT) tag = w;
     } else if (what == BLENDS) {
       blend = w & 1;
     } else if (what == HOW_BLENDS) {
@@ -586,15 +664,17 @@ static void draw_shadows(void) {
     }
     soft_passes = passes;
   }
-  for (u32 k = 0; k < count; k++)
-    if (!(done >> k & 1) && !hidden(taken[k].unit)) ((void (*)(struct node *))taken[k].node->vtable[DRAW])(taken[k].node);
+  for (u32 k = 0; k < count; k++) {
+    if (done >> k & 1 || hidden(taken[k].unit)) continue;
+    for (struct node *n = taken[k].node; n; n = n->next) ((void (*)(struct node *))n->vtable[DRAW])(n);
+  }
   count = 0;
 }
 
 static const void *const vtable[DRAW + 1] = {0, 0, 0, (const void *)draw_shadows};
 static struct node ours = {vtable, 0, 0, 0.0f};
 
-/* The monster an object of the scene is the shadow of, or 0. */
+/* The monster or hunter an object of the scene is the shadow of, or 0. */
 static u8 *shadow_of(const struct node *n) {
   const u8 *effect = *(const u8 *const *)((const u8 *)n + NODE_EFFECT);
   if (!rf_in_ram_words(effect)) return 0;
@@ -603,9 +683,11 @@ static u8 *shadow_of(const struct node *n) {
     return 0;
   u8 *unit = *(u8 *const *)(effect + SHADOW_UNIT);
   const u8 *manager = *rf_monsters;
-  if (!rf_in_ram_words(unit) || !rf_in_ram_words(manager)) return 0;
-  for (u32 k = 0; k < MANAGER_SLOTS; k++)
+  if (!rf_in_ram_words(unit)) return 0;
+  for (u32 k = 0; k < MANAGER_SLOTS && rf_in_ram_words(manager); k++)
     if (*(u8 *const *)(manager + MANAGER_MONSTERS + k * 4) == unit) return unit;
+  for (u32 k = 0; k < PLAYERS_COUNT; k++)
+    if (rf_who_unit(k) == unit) return unit[UNIT_TYPE] == TYPE_COMRADE ? 0 : unit;
   return 0;
 }
 
@@ -619,40 +701,53 @@ static void scene(u8 *arg) {
   frames++; /* with no shadow in it too: a monster met again is met afresh */
   const u32 on = in_quest;
   in_quest = count = 0;
-  if (!on || chosen() == OFF || !rf_game_task_loaded() || !rf_in_ram_words(*rf_shadows_camera)) return;
+  const int hides = rf_photo_hides_hunter && rf_photo_hides_hunter(), off = chosen() == OFF;
+  if (!on || !rf_game_task_loaded() || !rf_in_ram_words(*rf_shadows_camera)) return;
   struct node **buckets = *(struct node ***)(c->args[0] + SCENE_BUCKETS + LAYER * 4);
   if (!rf_in_ram_words(buckets)) return;
-  struct node **place = 0;
-  u32 nearest = 0; /* `place`'s bucket */
+  u32 nearest = 0; /* the nearest's bucket */
   /* Ours is never among them: the game fills them anew each frame, in photo mode and menus too. */
   u32 left = MAX_OBJECTS;
-  /* The farthest bucket is first, and the nearest monsters are the ones to have shadows: from the last. */
-  for (u32 b = BUCKETS; b-- > 0 && count < MAX_SHADOWS;) {
-    for (struct node **at = &buckets[b]; *at && left && count < MAX_SHADOWS; left--) {
+  /* From the last, the nearest's: of those as dark (`sort`), they're first to have what room the list has. */
+  for (u32 b = BUCKETS; b-- > 0;) {
+    for (struct node **at = &buckets[b]; *at && left; left--) {
       struct node *n = *at;
       u8 *unit = shadow_of(n);
-      if (!unit) {
+      u32 k = 0;
+      while (k < count && taken[k].unit != unit) k++;
+      const int out = unit && ((unit == mine && hides) || (is_hunter(unit) && unit[UNIT_FLAGS] & UNIT_HIDDEN));
+      if (!unit || (off && !out)) {
         at = &n->next;
         continue;
       }
-      taken[count].node = n;
-      taken[count++].unit = unit;
       *at = n->next;
-      /* The nearest's: the layer has ground too (a wet beach), which would cover a shadow drawn before it. */
-      if (!place || b == nearest) {
-        place = at;
-        nearest = b;
-      }
+      /* Out of the photo, or not let in yet (hunt-rejoin.c): nor is there a shadow of them. */
+      if (out) continue;
+      if (k == count) taken[count++] = (struct taken){0, unit};
+      n->next = taken[k].node;
+      taken[k].node = n;
+      if (b > nearest) nearest = b;
     }
   }
-  if (!place) return;
+  if (!count) return;
+  /*
+   * After the layer's ground, up to the nearest's: a wet beach would cover a shadow drawn before
+   * it. But before what's left of its effects: dust and smoke, which write no depth, are over the
+   * ground, and a shadow drawn after them would be over them too.
+   */
+  struct node **place = &buckets[0];
+  const void *const *const effects = taken[0].node->vtable; /* one for them all, a shadow's too */
+  left = MAX_OBJECTS;
+  for (u32 b = 0; b <= nearest; b++)
+    for (struct node *n = buckets[b]; n && left; n = n->next, left--)
+      if (n->vtable != effects) place = &n->next;
   ours.next = *place;
   *place = &ours;
 }
 
 /* Every frame of a quest, before its scene is drawn. */
 static void frame(u8 *hud) {
-  (void)hud;
+  mine = *(u8 **)(hud + HUD_HUNTER);
   in_quest = 1;
 }
 
@@ -666,13 +761,13 @@ static void set_on(u32 choice) {
   if (d && choice < MODES) d->monster_shadows = (u8)(choice + 1);
 }
 static const struct rf_setting setting = {
-    "Monster shadows",
-    "Monsters cast shadows of\ntheir own shape. Off: the\ngame's round ones. Soft:\nsofter edges, but slower.",
+    "Shadows",
+    "Hunters and monsters cast\nshadows of their own shape.\nOff: the game's round ones.\nSoft: softer, but slower.",
     names,
     MODES,
     chosen,
     set_on,
-    RF_GROUP_CAMERA,
+    RF_GROUP_GRAPHICS,
 };
 
 void rf_monster_shadows_init(u32 reason, u8 *save) {
