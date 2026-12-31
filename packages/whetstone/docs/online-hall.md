@@ -112,9 +112,13 @@ alone) is listed by their PPSSPP nickname.
 To a disc of this version, a scan lists more, sent in this order (PPSSPP puts
 each new group in front, so the last sent is listed first):
 
+- with more hunters in the halls than the 64 named below, how many are in every hall, up to 8:
+  BSSID `06 FE`, and four bits a hall, the lower ones first, over the group name (halls 0-15)
+  and the BSSID's other four bytes. A disc from before it takes it for another group, and with
+  its 160 entries full loses only this;
 - each party out on a quest ([below](#which-quest-and-for-how-long)), as many
   as there's room for;
-- the other groups: the village's, Group Training's, version 1's halls;
+- the other groups: Group Training's, version 1's halls, and last the village's;
 - every hall, as if each had someone in it, with the BSSID its group has or
   would have;
 - two entries a hunter: the name's halves (4 UTF-16 characters each) as the
@@ -126,15 +130,16 @@ each new group in front, so the last sent is listed first):
 - the beacon, last as before.
 
 The first sent are at the end of the list, so a short buffer loses the
-parties before anything else, then the other groups.
+counts, then the parties, before anything else, then the other groups.
 
 The blob takes the scan's `sceNetAdhocctlGetScanInfo` call through hook 8 and
-makes its own, with room for 160 entries (154 at most
+makes its own, with room for 160 entries and the counts (154 at most
 without the parties and Group Training's groups; the parties fill what's left), and
 keeps the roster: each hall's hunters, their names and states. A hunter
 counts once both halves of its name are there, and the counts are used only
-if the roster has as many hunters as the header says; otherwise every hall
-in use gets one dot and says "Hunters inside", as it does when the server left it out. The game
+if the roster has as many hunters as the header says; otherwise nobody is named. A hall in use with nobody named has its dots from the
+server's counts, and says "Hunters: 4", those out on a quest too; with no counts
+it has one dot and says "Hunters inside". The game
 gets the rest in its own buffer, as a server without a roster would list it:
 the beacon, the other groups, and only the halls the header says are in use,
 so the game's table marks those. From a server without the header (an older
@@ -190,8 +195,8 @@ roster over the [shared socket](#the-features-shared-socket)
   answer it's back to none.
 - ROSTER (27), at once, in a hall only, to two asks a second at most: the
   number, the part, how many parts, how many entries, then each as in a
-  scan, the group name and BSSID (14 bytes). They're the hunters', the header
-  and the parties', at most 72 a packet, so two packets for a busy server. The
+  scan, the group name and BSSID (14 bytes). They're the hunters', the header,
+  the counts and the parties', at most 72 a packet, so two packets for a busy server. The
   blob reads them as it does a scan's once every part of its last ask is in, but
   keeps them apart: the hall picked is joined by its entry in the scan. The dots then come from the header's halls in use,
   not the game's table.

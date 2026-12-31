@@ -911,6 +911,47 @@ test("a hall in use that the roster left out still has a dot", () => {
   assert.deepEqual(g.shown(9), ["Hall 10", "Hunters inside"]);
 });
 
+/** How many are in each hall, as the server lists them when it can't name them all. */
+function counts(halls: Record<number, number>): Entry {
+  const bytes = Buffer.alloc(12);
+  for (const [h, n] of Object.entries(halls)) bytes[Number(h) >> 1]! |= n << (4 * (Number(h) & 1));
+  return [bytes.subarray(0, 8), [0x06, 0xfe, ...bytes.subarray(8)]];
+}
+
+test("a hall the roster left out has a dot for each hunter, and says how many", () => {
+  const g = game();
+  const halls = Array.from({ length: 24 }, (_, n): Entry => [hall(n), [0x02, 1, 2, 3, 4, n]]);
+  const full: Entry[] = [
+    BEACON,
+    header([0, 9, 22, 23], 1),
+    counts({ 0: 1, 9: 4, 22: 3, 23: 4 }),
+    ...halls,
+    ...hunter(0, 0, "ellis", 2),
+  ];
+  g.list = full;
+  assert.deepEqual(g.scan(), ["WHTSTN01", hall(0), hall(9), hall(22), hall(23)], "not the game's");
+  const { rows } = g.frame(0);
+  assert.equal(rows[0], "▶Hall 01 ●");
+  assert.equal(rows[9], "Hall 10 ●●●●");
+  assert.equal(rows[22], "Hall 23 ●●●");
+  assert.equal(rows[23], "Hall 24 ●●●●");
+  assert.deepEqual(g.shown(0), ["Hall 01", "In the hall", "ellis"]);
+  assert.deepEqual(g.shown(9), ["Hall 10", "Hunters: 4"]);
+  assert.deepEqual(g.shown(1), ["Hall 02", "Empty"]);
+  g.connect(hall(22));
+  g.connect(hall(23));
+  assert.deepEqual(
+    g.entry.joins.map(({ room }) => room),
+    [1, 0],
+    "a place in one, none in the full one",
+  );
+  // The next scan's roster has room for all: the counts are gone with the last one.
+  g.list = [BEACON, header([9], 1), ...halls, ...hunter(9, 0, "Dan", 2)];
+  g.scan();
+  assert.equal(g.frame(0).rows[9], "Hall 10 ●");
+  assert.equal(g.frame(0).rows[23], "-Hall 24");
+});
+
 test("all eight of a hall are named, however long their names are in UTF-8", () => {
   const { lines } = withParties(Array<string>(8).fill("ハンターハンター"), [...Array(8).keys()]);
   assert.equal(lines.join().match(/ハンターハンター/g)?.length, 8);

@@ -181,6 +181,13 @@ export function limitForBlobString(objectName: string, english: string): StringL
         note: "A hall in the Online Gathering Hall's list, before its number (max 5 cols with the space, 1 line).",
       };
     }
+    if (english === "Hunters: ") {
+      return {
+        maxCols: 18,
+        maxLines: 1,
+        note: "How many hunters a hall in the Online Gathering Hall's list has, before the number (max 18 cols with the space, 1 line).",
+      };
+    }
     return {
       maxCols: 20,
       maxLines: 1,
