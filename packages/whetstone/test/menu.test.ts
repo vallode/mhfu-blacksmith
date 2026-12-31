@@ -420,7 +420,7 @@ both("settings go in tabs by group, turned with L and R; a long tab has pages", 
   g.cpu.setU32(value + 8, value);
   const rows = [
     ...[0, 1].map((k) => [`Cam ${k}`, 3] as const),
-    ...Array.from({ length: 13 }, (_, k) => [`Hunt ${k}`, 4] as const),
+    ...Array.from({ length: 13 }, (_, k) => [`Hunt ${k}`, 5] as const),
   ];
   rows.forEach(([name, group], k) => {
     const at = SETTING + 0x100 + k * 0x40;

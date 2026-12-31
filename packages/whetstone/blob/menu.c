@@ -60,8 +60,9 @@ static u32 which; /* its menu */
 static u8 tab;  /* the group shown: kept while the game runs */
 static u8 row;  /* in the tab; its page is the one shown */
 static const struct rf_setting *shown_tab[MAX_SETTINGS]; /* the tab's settings */
-static const char *const tab_names[RF_GROUPS] = {"HUD",    "HUD display", "Numbers",       "Camera",
-                                                 "Hunter", "Sound",       "Accessibility", "Online"};
+static const char *const tab_names[RF_GROUPS] = {"HUD",      "HUD display", "Numbers",
+                                                 "Camera",   "Graphics",    "Hunter",
+                                                 "Sound",    "Accessibility", "Online"};
 static u8 helped; /* the help bar's bit when the window opened */
 static const struct rf_panel *panel; /* open over the window: it has the buttons */
 
