@@ -593,40 +593,87 @@ test("a unit with two of the game's shadows casts one, or has both of them", () 
   }
 });
 
+/** Pieces of floor beside the ground's two: level, from x = `from` to `to`, `height` up. */
+function levels(
+  { cpu }: ReturnType<typeof quest>,
+  ...pieces: { from: number; to: number; height: number }[]
+) {
+  let entry = CELL + 8;
+  let at = TRIANGLES + 0x80;
+  for (const { from, to, height } of pieces) {
+    // Two triangles, as deep as the cell.
+    for (const corners of [
+      [from, height, 0, from, height, 20000, to, height, 0],
+      [to, height, 0, to, height, 20000, from, height, 20000],
+    ]) {
+      corners.forEach((v, k) => cpu.setU32(at + 4 + k * 4, bits(v)));
+      [0, 1, 0, -height].forEach((v, k) => cpu.setU32(at + 0x28 + k * 4, bits(v)));
+      cpu.setU32(entry, at);
+      entry += 4;
+      at += 0x40;
+    }
+  }
+  cpu.setU32(entry, 0xffffffff);
+}
+/** The height a shadow's plane has, seen from `camera`, with nothing up but its middle. */
+const landed = (matrix: number[] | null, camera: number) => matrix![10]! - LIFT + camera;
+
 test("one up a cliff the light leans into has its shadow at the foot of it", () => {
   const q = quest({ y: 1000, camera: 3000 });
-  // The top, 1,050 up, is where the light takes one that high: from x = 100 down.
-  const corners = [100, 1050, 0, 100, 1050, 20000, -20000, 1050, 0];
-  corners.forEach((v, k) => q.cpu.setU32(TRIANGLES + 0x84 + k * 4, bits(v)));
-  [0, 1, 0, -1050].forEach((v, k) => q.cpu.setU32(TRIANGLES + 0xa8 + k * 4, bits(v)));
-  q.cpu.setU32(CELL + 8, TRIANGLES + 0x80);
-  q.cpu.setU32(CELL + 12, 0xffffffff);
+  levels(q, { from: 0, to: 100, height: 1050 });
   q.joints(0, 50, 100, 150);
-  near(q.draw().matrix![10]!, LIFT - 3000);
+  near(landed(q.draw().matrix, 3000), 0);
 });
 
-test("one hopping beside a step isn't given a floor far under both", () => {
-  const q = quest({ y: 1010, camera: 3000 });
-  // At 1,000 the ground it's over, x = 495 up; at 1,015 the step below that; and the lower path at 0.
-  const tiers = [
-    [495, 1000, 0, 495, 1000, 20000, 20000, 1000, 0],
-    [495, 1015, 0, 495, 1015, 20000, -20000, 1015, 0],
-  ];
-  tiers.forEach((corners, t) => {
-    const at = TRIANGLES + 0x80 + t * 0x40;
-    corners.forEach((v, k) => q.cpu.setU32(at + 4 + k * 4, bits(v)));
-    [0, 1, 0, -corners[1]!].forEach((v, k) => q.cpu.setU32(at + 0x28 + k * 4, bits(v)));
-    q.cpu.setU32(CELL + 8 + t * 4, at);
-  });
-  q.cpu.setU32(CELL + 16, 0xffffffff);
-  const { matrix } = q.draw();
-  near(matrix![10]!, 1000 + LIFT - 3000, 8);
+test("one a little over the ground has its shadow there, whatever the light leans to", () => {
+  // Hopping 20 up at 1,000, by a step up of 30, by a cliff's edge and with a path under it all.
+  for (const beside of [[{ from: 0, to: 495, height: 1030 }], []]) {
+    const q = quest({ y: 1020, camera: 3000 });
+    levels(q, { from: 495, to: 20000, height: 1000 }, ...beside);
+    near(landed(hunter(q)().matrix, 3000), 1000);
+  }
+  // A monster far enough up has it on the ground below the edge, where the light takes it.
+  const q = quest({ y: 1400, camera: 3000 });
+  levels(q, { from: 495, to: 20000, height: 1000 });
+  near(landed(q.draw().matrix, 3000), 0);
 });
 
-test("on a hillside too steep for a ledge's limit a hunter's shadow lies along it", () => {
-  const q = quest({ light: [0, 1, 0], y: 350, camera: 3000 });
-  q.ground(0, 0.7);
-  near(hunter(q)().matrix![1]!, 0.7, 0.01);
+test("a hunter's shadow lies along the piece of floor they're on, a hillside's or a stair's", () => {
+  const hill = quest({ light: [0, 1, 0], y: 350, camera: 3000 });
+  hill.ground(0, 0.7);
+  near(hunter(hill)().matrix![1]!, 0.7, 0.01);
+  const stair = quest({ light: [0, 1, 0], y: 1000, camera: 3000 });
+  levels(
+    stair,
+    { from: 400, to: 450, height: 950 },
+    { from: 450, to: 550, height: 1000 },
+    { from: 550, to: 600, height: 1050 },
+  );
+  near(hunter(stair)().matrix![1]!, 0, 0.001);
+});
+
+test("on ground that turns from the light a shadow isn't drawn out", () => {
+  // The light leans to -x, down the hill.
+  for (const slope of [0.8, 1.2, 1.6, 2.5]) {
+    const q = quest({ light: [1, 0.5, 0], y: 500 * slope, camera: 3000 });
+    q.ground(0, slope);
+    const { matrix, discs } = hunter(q)();
+    assert.equal(discs, 0, "nor is it the game's");
+    // A unit up is laid no more than twice as far down as one straight under would be.
+    assert.ok(Math.abs(matrix![4]!) <= 2.001 && Math.abs(matrix![3]!) <= 1.001, `${matrix}`);
+  }
+});
+
+test("a hunter hidden in photo mode leaves no shadow", () => {
+  const HIDES = 0x09a13500;
+  const q = quest({ pact: { rf_photo_hides_hunter: HIDES } });
+  let hides = 0;
+  q.cpu.native.set(HIDES, () => hides);
+  const draws = hunter(q);
+  assert.equal(meshes(draws(true).commands), 2);
+  hides = 1;
+  const { commands, discs } = draws(true);
+  assert.deepEqual([meshes(commands), discs], [1, 0], "the monster's alone");
 });
 
 test("each part has a 60 FPS tag of its own, a pass's apart", () => {

@@ -21,8 +21,8 @@
 #define FLAT 0.3f            /* the least of a floor's normal that points up */
 #define MAX_TRIANGLES 512    /* a cell's, at most */
 
-/* The highest floor under (x, z) within [low, high): 1 and its height, or 0. */
-static inline int floor_at(const u8 *floor, float x, float z, float low, float high, float *y) {
+/* The highest floor under (x, z) within [low, high): its normal and height, or 0. */
+static inline const float *floor_under(const u8 *floor, float x, float z, float low, float high, float *y) {
   const u32 width = *(const u32 *)(floor + CELL_WIDTH), depth = *(const u32 *)(floor + CELL_DEPTH);
   const u32 across = *(const u32 *)(floor + CELLS_X), along = *(const u32 *)(floor + CELLS_Z);
   const u32 *const *grid = *(const u32 *const *const *)(floor + GRID);
@@ -31,7 +31,7 @@ static inline int floor_at(const u8 *floor, float x, float z, float low, float h
   if (gx >= across || gz >= along) return 0;
   const u32 *list = grid[gx * along + gz];
   if (!rf_in_ram(list)) return 0;
-  int found = 0;
+  const float *found = 0;
   for (u32 k = 0; k < MAX_TRIANGLES && list[k] != 0xffffffff; k++) {
     const u8 *t = (const u8 *)list[k];
     if (!rf_in_ram(t)) return found;
@@ -50,9 +50,14 @@ static inline int floor_at(const u8 *floor, float x, float z, float low, float h
     const float height = -(n[0] * x + n[2] * z + n[3]) / n[1];
     if (height < low || !(height < high) || (found && height <= *y)) continue;
     *y = height;
-    found = 1;
+    found = n;
   }
   return found;
+}
+
+/* The same: 1 and its height, or 0. */
+static inline int floor_at(const u8 *floor, float x, float z, float low, float high, float *y) {
+  return floor_under(floor, x, z, low, high, y) != 0;
 }
 
 #endif

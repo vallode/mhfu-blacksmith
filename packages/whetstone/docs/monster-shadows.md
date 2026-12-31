@@ -6,7 +6,7 @@ shadow of a monster or a hunter is its own shape, wings, weapon and all, and mov
 It falls on the ground away from the area's light, and is fainter the higher
 the monster flies. The original lays one soft, round disc under every monster,
 and a small one under each of a hunter's feet. Small monsters and every hunter in
-the party have them; Comrades keep the game's, and so does Kirin, whose "shadow"
+the party have them; a hunter hidden in photo mode has none. Comrades keep the game's, and so does Kirin, whose "shadow"
 is a glow on the ground.
 
 ## What the game does
@@ -33,6 +33,10 @@ The addresses are in `src/patches/monster-shadows.ts`.
   shadow is drawn a little nearer the camera than it is, so uneven ground
   doesn't cut it: 40 units for a monster, 12 for a hunter, whose shadow starts at
   their own feet and would cover them.
+  Within `LEANS_FROM` of the floor it's the one straight below; from higher, the one the light
+  leans to, if that isn't over its feet. A hunter's plane is the very piece of floor
+  there, so stairs and steep hillsides are right too. On ground that turns from the light the
+  shadow leans less (`SQUAREST`), or it would be drawn out far down the slope.
 - **Each pixel once.** The stencil (the framebuffer alpha's top bit, as
   [monster wounds](monsters.md#monster-wounds) use it) keeps overlapping limbs
   and overlapping monsters from darkening the ground twice. It's cleared
@@ -57,7 +61,7 @@ The addresses are in `src/patches/monster-shadows.ts`.
   and a pack), and then nothing would.
 
 The game's own disc is drawn where that can't be: no floor, a monster whose
-own place is in the ground (as swimmers'), ground seen from below, ground turned from the light, a seventeenth unit (the nearest sixteen have shadows), or a display list
+own place is in the ground (as swimmers'), ground seen from below, a seventeenth unit (the nearest sixteen have shadows), or a display list
 over `ROOM` (176 KB of its 256), which only a crowd of large monsters gets near.
 
 ## Limits

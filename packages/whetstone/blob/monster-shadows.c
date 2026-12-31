@@ -71,6 +71,7 @@ struct node {
 #define STRENGTH 138.0f   /* of 255, right under it */
 #define FADE_HEIGHT 4000.0f /* it's half as strong this high */
 #define SLANT 0.55f       /* the most a shadow leans: this much along for each unit up */
+#define SQUAREST 0.5f     /* and less on ground that turns from the light, which would draw it out: this is the least it falls square on */
 #define LIFT 6.0f         /* over the ground */
 #define NEARER_BY 40.0f   /* toward the camera at its middle, so bumps in the ground don't cut it */
 #define HUNTER_NEARER_BY 12.0f /* a hunter's, which starts at their own feet and would cover them */
@@ -92,15 +93,14 @@ struct node {
 #define UNDER 20.0f       /* a joint this far under it is in it: feet and tails sink a little as they move */
 /* The ground under it. */
 #define REACH 220.0f      /* how far round its middle the ground is felt for, at size 1 */
-#define HUNTER_REACH 60.0f
 #define STEEPEST 0.6f     /* a slope over this is a ledge or wall between two heights */
-#define STEEPEST_SIDES 1.5f /* unless it's as steep on both sides, up to this */
 #define ABOVE 120.0f      /* the floor is looked for from this far over its feet */
 #define BELOW 5000.0f     /* to this far under */
 #define SUNK 60.0f        /* its place this far under the floor: it's in the ground */
 #define DEEPEST 1500.0f   /* and no further under than this */
 #define SMOOTH 0.25f      /* how much of the way the plane goes in a frame */
 #define STEP 80.0f        /* ground this much higher or lower is another floor: the plane is there at once */
+#define LEANS_FROM STEP   /* over the ground by less, hopping or by an edge, its shadow is on the floor under it */
 #define FAR_MOVE 400.0f   /* a monster that moved this far in a frame starts afresh */
 
 /* The list's bytes there may be when another shadow goes in: the rest is for what's drawn after. */
@@ -170,6 +170,7 @@ static u32 soft_passes; /* how many a soft shadow had in it */
 
 static const u8 *gfx;
 static u32 in_quest;
+static const u8 *mine; /* the player's own hunter */
 
 static const s16 screen[8] __attribute__((aligned(16))) = {0, 0, 0, 480, 272, 0};
 
@@ -232,21 +233,15 @@ static int height(const u8 *floor, float x, float z, float feet, float *y) {
 /* The slope one way, from the heights a step either side; one that's missing or over a ledge is left out. */
 static float slope(const u8 *floor, float x, float z, float dx, float dz, float feet, float y) {
   const float step = dx + dz;
-  float sum = 0.0f, steep = 0.0f, near;
-  u32 sides = 0, up = 0, down = 0;
+  float sum = 0.0f, near;
+  u32 sides = 0;
   for (s32 way = -1; way <= 1; way += 2) {
     if (!height(floor, x + dx * (float)way, z + dz * (float)way, feet, &near)) continue;
     const float s = (near - y) * (float)way / step;
-    if (s > STEEPEST || s < -STEEPEST) {
-      up += s > 0.0f && s < STEEPEST_SIDES;
-      down += s < 0.0f && s > -STEEPEST_SIDES;
-      steep += s;
-      continue;
-    }
+    if (s > STEEPEST || s < -STEEPEST) continue;
     sum += s;
     sides++;
   }
-  if (up == 2 || down == 2) return steep * 0.5f; /* a hillside */
   return sides == 2 ? sum * 0.5f : sum;
 }
 
@@ -306,16 +301,25 @@ static struct ground *ground_of(const u8 *m, float lean_x, float lean_z) {
   const float up = at[1] > y ? at[1] - y : 0.0f;
   float x = at[0] + lean_x * up, z = at[2] + lean_z * up;
   float there;
-  if (height(floor, x, z, at[1], &there) && there <= at[1]) {
+  /* Never over its feet: that's the top of a cliff the light leans into. */
+  if (up > LEANS_FROM && height(floor, x, z, at[1], &there) && there <= at[1]) {
     y = there;
   } else {
-    /* None, or over its feet: the top of a cliff or step the light leans into. Straight under it, then. */
     x = at[0];
     z = at[2];
   }
-  const float scale = *(const float *)(m + UNIT_SCALE);
-  const float reach = (is_hunter(m) ? HUNTER_REACH : REACH) * (scale > 0.3f && scale < 4.0f ? scale : 1.0f);
-  const float slope_x = slope(floor, x, z, reach, 0.0f, at[1], y), slope_z = slope(floor, x, z, 0.0f, reach, at[1], y);
+  float slope_x, slope_z;
+  const float *n;
+  if (is_hunter(m) && (n = floor_under(floor, x, z, at[1] - BELOW, at[1] + ABOVE, &there))) {
+    /* A hunter stands on one piece of the floor, a hillside's or a stair's: its slope is theirs. */
+    slope_x = -n[0] / n[1];
+    slope_z = -n[2] / n[1];
+  } else {
+    const float scale = *(const float *)(m + UNIT_SCALE);
+    const float reach = REACH * (scale > 0.3f && scale < 4.0f ? scale : 1.0f);
+    slope_x = slope(floor, x, z, reach, 0.0f, at[1], y);
+    slope_z = slope(floor, x, z, 0.0f, reach, at[1], y);
+  }
 
   const int afresh = g->unit != m || frames - g->seen > 2;
   /* The plane's height straight under the monster. */
@@ -416,8 +420,14 @@ static int cast(u8 *m, const float *view, float term, u32 pass, u32 passes) {
   const float y = g->y + LIFT;
   const vec3 on = {g->x * rx.x + y * up.x + g->z * rz.x + view[12], g->x * rx.y + y * up.y + g->z * rz.y + view[13],
                    g->x * rx.z + y * up.z + g->z * rz.z + view[14]};
-  const float falls = dot(normal, light), away = -on.z;
-  if (falls > -0.2f) return 0; /* ground that turns from the light */
+  const float away = -on.z;
+  float falls = dot(normal, light);
+  if (falls > -SQUAREST) {
+    /* Straight down it's -1, and between the two it goes evenly. */
+    light = add(add(light, up, 1.0f), add(light, up, 1.0f), (1.0f - SQUAREST) / (falls + 1.0f) - 1.0f);
+    light = add(light, up, -1.0f);
+    falls = -SQUAREST;
+  }
   if (dot(normal, on) >= 0.0f) return 0; /* seen from under it, as from below a ledge */
   const float high = *(const float *)(m + UNIT_Y) - g->y;
   g->dark = STRENGTH * g->out * alpha / 255.0f / (1.0f + (high > 0.0f ? high : 0.0f) / FADE_HEIGHT);
@@ -669,6 +679,8 @@ static void scene(u8 *arg) {
         continue;
       }
       *at = n->next;
+      /* Out of the photo: nor is their shadow in it. */
+      if (unit == mine && rf_photo_hides_hunter && rf_photo_hides_hunter()) continue;
       if (k == count) taken[count++] = (struct taken){0, unit};
       n->next = taken[k].node;
       taken[k].node = n;
@@ -686,7 +698,7 @@ static void scene(u8 *arg) {
 
 /* Every frame of a quest, before its scene is drawn. */
 static void frame(u8 *hud) {
-  (void)hud;
+  mine = *(u8 **)(hud + HUD_HUNTER);
   in_quest = 1;
 }
 
