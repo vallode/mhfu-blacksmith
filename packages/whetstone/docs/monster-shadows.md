@@ -31,7 +31,7 @@ The addresses are in `src/patches/monster-shadows.ts`.
   area's first light, which is among the monster's own commands. A low light's
   shadow leans no more than `SLANT`, so it stays by the monster.
 - **The ground** is a plane through the stage's floor (`blob/floor.h`) round
-  where the shadow falls. A bump is eased into over a few frames; a step of
+  where the shadow falls. A bump is eased into over a few frames (a hunter's only in its slope); a step of
   more than `STEP`, as off a ledge, is another floor and is there at once. The
   shadow is drawn a little nearer the camera than it is, so uneven ground
   doesn't cut it: 40 units for a monster, 12 for a hunter, whose shadow starts at

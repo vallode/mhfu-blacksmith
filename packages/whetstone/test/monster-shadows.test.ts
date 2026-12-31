@@ -640,6 +640,32 @@ test("a hunter thrown past the top of a steep bank has their shadow on the groun
   }
 });
 
+test("a hunter where a steep hillside bends has their shadow along it", () => {
+  for (const [below, over] of [
+    [0.7, 1.3],
+    [1.3, 0.7],
+  ] as const) {
+    const q = quest({ y: 1000, camera: 3000, light: [0, 1, 0] });
+    levels(q, { from: 0, to: 505, height: 1000 }, { from: 505, to: 20000, height: 1000 });
+    [below, below, over, over].forEach((slope, k) =>
+      [-slope, 1, 0, slope * 505 - 1003].forEach((v, i) =>
+        q.cpu.setU32(TRIANGLES + 0x80 + k * 0x40 + 0x28 + i * 4, bits(v)),
+      ),
+    );
+    near(hunter(q)().matrix![1]!, below, 0.01);
+  }
+});
+
+test("a hunter's shadow goes up and down a step with them", () => {
+  const q = quest({ y: 1000, camera: 3000, light: [0, 1, 0] });
+  const draws = hunter(q);
+  for (const height of [1000, 1050, 1000]) {
+    q.ground(height);
+    q.cpu.setU32(HUNTER + 0x204, bits(height));
+    near(landed(draws().matrix, 3000), height);
+  }
+});
+
 test("one seen again low over a cliff's edge has its shadow under it, wherever it was before", () => {
   const q = quest({ y: 1300, camera: 3000 });
   levels(q, { from: 495, to: 20000, height: 1000 }, { from: 0, to: 495, height: 0 });
@@ -837,6 +863,9 @@ test("a hunter who isn't drawn leaves no shadow", () => {
   const draws = hunter(q);
   q.cpu.setU32(HUNTER + 4, 1 | 4);
   assert.deepEqual(draws(), { commands: [], discs: 0, matrix: null });
+  q.cpu.setU8(SAVED, 1); // with it off too
+  assert.deepEqual(draws(), { commands: [], discs: 0, matrix: null });
+  q.cpu.setU8(SAVED, 2);
   q.cpu.setU32(HUNTER + 4, 1);
   assert.equal(meshes(draws().commands), 1);
 });

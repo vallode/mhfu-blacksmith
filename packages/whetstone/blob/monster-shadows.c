@@ -250,23 +250,25 @@ static float slope(const u8 *floor, float x, float z, float dx, float dz, float 
 }
 
 /*
- * Whether the floor is a hunter's piece of it, BESIDE (x, z) each way too; a gentle one needn't be.
+ * Whether the floor is a hunter's piece of it, BESIDE (x, z) too, to one side or the other along x and
+ * along z: a hillside's may bend there, a kerb's is over both ways. A gentle one needn't be.
  * And half the way back to under them, `at`, when it's off to the side: past a steep bank's top its
  * plane is far over the floor, and their shadow, which leans less there, would fall on that.
  */
 static int goes_on(const u8 *floor, float x, float z, const float *at, float y, float slope_x, float slope_z) {
   static const s8 ways[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
   if (slope_x <= STEEPEST && slope_x >= -STEEPEST && slope_z <= STEEPEST && slope_z >= -STEEPEST) return 1;
+  u32 on = 0;
   for (u32 k = 0; k < 5; k++) {
     const float dx = k < 4 ? (float)ways[k][0] * BESIDE : (at[0] - x) * 0.5f;
     const float dz = k < 4 ? (float)ways[k][1] * BESIDE : (at[2] - z) * 0.5f;
     const float uneven = k < 4 ? UNEVEN : STEP;
     float near;
-    if (!height(floor, x + dx, z + dz, at[1], &near)) return 0;
+    if (!height(floor, x + dx, z + dz, at[1], &near)) continue;
     const float off = near - (y + slope_x * dx + slope_z * dz);
-    if (off > uneven || off < -uneven) return 0;
+    if (off <= uneven && off >= -uneven) on |= 1u << k;
   }
-  return 1;
+  return on & 3 && on & 12 && on & 16;
 }
 
 /*
@@ -367,7 +369,8 @@ static struct ground *ground_of(const u8 *m, float lean_x, float lean_z) {
     g->y = y;
   } else {
     /* Some of the way: a bump in the floor doesn't jerk it. */
-    g->y = was + (y - was) * SMOOTH;
+    /* But a hunter's own height goes with the floor at once, and theirs is hardly over it (HUNTER_NEARER_BY). */
+    g->y = is_hunter(m) ? y : was + (y - was) * SMOOTH;
     g->slope_x += (slope_x - g->slope_x) * SMOOTH;
     g->slope_z += (slope_z - g->slope_z) * SMOOTH;
   }
@@ -699,7 +702,7 @@ static void scene(u8 *arg) {
   const u32 on = in_quest;
   in_quest = count = 0;
   const int hides = rf_photo_hides_hunter && rf_photo_hides_hunter(), off = chosen() == OFF;
-  if (!on || (off && !hides) || !rf_game_task_loaded() || !rf_in_ram_words(*rf_shadows_camera)) return;
+  if (!on || !rf_game_task_loaded() || !rf_in_ram_words(*rf_shadows_camera)) return;
   struct node **buckets = *(struct node ***)(c->args[0] + SCENE_BUCKETS + LAYER * 4);
   if (!rf_in_ram_words(buckets)) return;
   u32 nearest = 0; /* the nearest's bucket */
