@@ -189,11 +189,26 @@ static u32 bits(float value) {
   return v.bits >> 8;
 }
 
-/* What places and draws a mesh: its lists' calls, addresses, vertex type and bones. */
-static int mesh_command(u32 c) {
-  return c == 0x00 || c == 0x01 || c == 0x02 || c == 0x04 || c == CALL || c == 0x10 || c == 0x12 || c == 0x13 ||
-         c == 0x14 || (c >= 0x2a && c <= 0x33);
-}
+/*
+ * What becomes of each command of a monster's draw, by its number. A table, as a fight's
+ * draws are thousands of words a frame, and nearly all are looked up here and no more.
+ */
+enum { DROP, KEEP, DRAWS, WORLD, BLENDS, HOW_BLENDS, UNKNOWN };
+static const u8 becomes[256] = {
+    /* What places and draws a mesh: its lists' addresses, vertex type and bones, and the draws. */
+    [0x00 ... 0x02] = KEEP,
+    [0x10] = KEEP,
+    [0x12 ... 0x14] = KEEP,
+    [0x2a ... 0x33] = KEEP,
+    [PRIM] = DRAWS,
+    [CALL] = DRAWS,
+    [WORLD_NUMBER] = WORLD,
+    [BLEND >> 24] = BLENDS,
+    [BLEND_MODE >> 24] = HOW_BLENDS,
+    /* A jump or a list's end isn't what the game makes. */
+    [0x08 ... 0x09] = UNKNOWN,
+    [0x0b ... 0x0f] = UNKNOWN,
+};
 
 static u32 chosen(void) {
   const struct rf_save_data *d = rf_save_data();
@@ -316,10 +331,13 @@ static const u32 *list_start(void) {
   return (const u32 *)(gfx + GFX_LISTS + (*(const u32 *)(gfx + GFX_INDEX) & 1) * GFX_LIST_BYTES);
 }
 
-/* The way light falls, as the camera has it: down from the area's first light, whose commands are among these. */
+/*
+ * The way light falls, as the camera has it: down from the area's first light, whose commands
+ * are among those before the first mesh, at `to`.
+ */
 static vec3 light_of(const u32 *from, const u32 *to, vec3 up) {
   vec3 l = {0.0f, 0.0f, 0.0f};
-  for (const u32 *c = from; c < to && *c >> 24 != CALL; c++) {
+  for (const u32 *c = from; c < to; c++) {
     const u32 k = (*c >> 24) - LIGHT_AT;
     if (k == 0) l.x = from_bits(*c & 0xffffff);
     if (k == 1) l.y = from_bits(*c & 0xffffff);
@@ -364,17 +382,12 @@ static int cast(u8 *m, const float *view, float term, u32 pass, u32 passes) {
   const u32 *const end = *rf_shadows_list;
   *rf_shadows_list = begun;
   if (end <= begun) return 0;
-  int meshes = 0;
-  for (const u32 *c = begun; c < end; c++) {
-    const u32 command = *c >> 24;
-    /* A jump or a list's end isn't what the game makes. */
-    if (command == 0x08 || command == 0x09 || (command >= 0x0b && command <= 0x0f)) return 0;
-    if (command == CALL) meshes = 1;
-  }
-  if (!meshes) return 0;
+  const u32 *mesh = begun;
+  while (mesh < end && *mesh >> 24 != CALL) mesh++;
+  if (mesh == end) return 0;
 
   const vec3 rx = {view[0], view[1], view[2]}, up = {view[4], view[5], view[6]}, rz = {view[8], view[9], view[10]};
-  vec3 light = light_of(begun, end, up);
+  vec3 light = light_of(begun, mesh, up);
   struct ground *g = ground_of(m, dot(light, rx), dot(light, rz));
   if (!g) return 0;
   if (passes > 1) light = add(add(light, rx, ring[passes][pass][0]), rz, ring[passes][pass][1]);
@@ -389,9 +402,12 @@ static int cast(u8 *m, const float *view, float term, u32 pass, u32 passes) {
   const float high = *(const float *)(m + UNIT_Y) - g->y;
   g->dark = STRENGTH * g->out * alpha / 255.0f / (1.0f + (high > 0.0f ? high : 0.0f) / FADE_HEIGHT);
   const u32 strength = (u32)(g->dark / (float)passes);
-  g->cast = frames;
-  /* Unseen, or most of it in the ground: no shadow, nor the game's, nor marks that would keep another's off. */
-  if (!strength) return 1;
+  /* Unseen, or most of it in the ground: no shadow, nor the game's, nor marks that would keep another's off.
+     Its commands aren't looked through for one the game never makes (UNKNOWN): none of them are kept. */
+  if (!strength) {
+    g->cast = frames;
+    return 1;
+  }
 
   /*
    * In place: what's kept is less than what was there, and what goes in front of it takes
@@ -408,8 +424,15 @@ static int cast(u8 *m, const float *view, float term, u32 pass, u32 passes) {
   const u32 *c = begun;
   u32 pending = 0, blend = 0, mode = BY_ALPHA;
   while (c < end) {
-    const u32 w = *c++, command = w >> 24;
-    if (command == WORLD_NUMBER) {
+    const u32 w = *c++, what = becomes[w >> 24];
+    if (what == KEEP) {
+      *out++ = w;
+    } else if (what == DROP) {
+      continue;
+    } else if (what == DRAWS) {
+      /* A glow, added to what's behind it, casts none. */
+      if (!blend || mode == BY_ALPHA) *out++ = w;
+    } else if (what == WORLD) {
       float r[12];
       u32 k = 0;
       for (; k < 12 && c < end && *c >> 24 == WORLD_DATA; k++) r[k] = from_bits(*c++ & 0xffffff);
@@ -427,16 +450,16 @@ static int cast(u8 *m, const float *view, float term, u32 pass, u32 passes) {
       if (out < c - 13) *out++ = RF_FRAME_TAG(m + 4 + pass * 4);
       *out++ = WORLD_NUMBER << 24;
       for (k = 0; k < 12; k++) *out++ = WORLD_DATA << 24 | bits(r[k]);
-    } else if (command == BLEND >> 24) {
+    } else if (what == BLENDS) {
       blend = w & 1;
-    } else if (command == BLEND_MODE >> 24) {
+    } else if (what == HOW_BLENDS) {
       mode = w & 0xffffff;
-    } else if (mesh_command(command)) {
-      /* A glow, added to what's behind it, casts none. */
-      if (!((command == CALL || command == PRIM) && blend && mode != BY_ALPHA)) *out++ = w;
+    } else {
+      return 0; /* the list goes on from `begun`, so what's written so far is written over */
     }
   }
   if (pending < set) return 0;
+  g->cast = frames;
   *rf_shadows_list = out;
   return 1;
 }
