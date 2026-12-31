@@ -2,9 +2,10 @@
  * The Peddling Granny sells her five stocks at once (the village.peddlerStock
  * option). Today's comes first, then the rest, each item once. On her two sale
  * days, stocks 4 and 5, what's in today's stock is half price, as on the disc;
- * the rest isn't. SELECT in her Buy lists shows one kind of item, as
- * item-filters.c's does in the Item Box. See src/patches/peddler-stock.ts,
- * which finds the calls and addresses on each disc.
+ * the rest isn't, and what is has -50% by its price. SELECT in her Buy lists
+ * shows one kind of item, as item-filters.c's does in the Item Box. See
+ * src/patches/peddler-stock.ts, which finds the calls and addresses on each
+ * disc.
  *
  * Her shop is the item shops' own screen. It asks for a list of item IDs once,
  * as it opens, and makes its rows from it each time Buy opens or something is
@@ -30,14 +31,20 @@ __attribute__((weak)) extern const u8 rf_peddler_bonus[];
 
 /* The shop's object. */
 #define SHOP_NPC 0x04    /* u8 *: whose it is */
+#define SHOP_ROWS 0x10   /* u8 *: the list's rows, ROW_BYTES each */
 #define SHOP_STEP 0x21   /* 6 while an item is picked */
 #define SHOP_VIEW 0x22   /* 0 for the list, else □'s Info */
 #define SHOP_ROW 0x24    /* Buy, Sell, Buy to Item Box */
 #define SHOP_PAGE 0x32   /* s16 */
 #define SHOP_LINE 0x3c   /* s16: the cursor on the page */
 #define SHOP_CURSOR 0x40 /* s32: and in the list */
+#define SHOP_COUNT 0x48  /* s32: how many rows */
 enum { ROW_BUY, ROW_SELL, ROW_BUY_TO_BOX };
 #define STEP_PICKING 6
+#define ROW_BYTES 16
+#define ROW_PRICE 0x00 /* u32 */
+#define ROW_ITEM 0x0c  /* u16 */
+#define PAGE_ROWS 8
 
 /* What pick() gives. */
 #define PICK_STAYS 2
@@ -99,6 +106,12 @@ static void fill(void) {
   for (u32 k = 0; k < ITEM_KINDS; k++) {
     if (k == KIND_ALL || seen >> k & 1) kinds[kind_count++] = (u8)k;
   }
+}
+
+/* On her sale days today's stock is half price, and only that. */
+static int on_sale(u32 item) {
+  const u32 k = today();
+  return k >= FIRST_SALE && has(rf_peddler_lists[k], item);
 }
 
 static int hers(const u8 *shop) {
@@ -201,6 +214,37 @@ static void draw_choices(u8 *hud) {
                  "Show~C00", choice);
 }
 
+/*
+ * Between the names, up to 16 columns from 280 in any language, and the sale's
+ * prices, three digits from 432 at most. Four fit; randomfu's stocks can have
+ * more, and the tag moves left for those. The rows are the same on every disc.
+ */
+#define SALE_X 396
+#define SALE_Y 48
+#define SALE_ROW_H 16
+#define SALE_COLOUR 5 /* yellow, ~C05 */
+
+/* -50% on the page's rows that are half price, greyed ones too. */
+static void mark_sale(const u8 *shop) {
+  u8 *printer = *rf_printer;
+  const s32 first = *(const s16 *)(shop + SHOP_PAGE) * PAGE_ROWS;
+  const s32 count = *(const s32 *)(shop + SHOP_COUNT);
+  const u8 *row = *(const u8 *const *)(shop + SHOP_ROWS) + first * ROW_BYTES;
+  const u8 w = printer[PRINTER_GLYPH_W], h = printer[PRINTER_GLYPH_H];
+  const u8 colour = printer[PRINTER_COLOUR];
+  printer[PRINTER_GLYPH_W] = printer[PRINTER_GLYPH_H] = GLYPH;
+  printer[PRINTER_COLOUR] = SALE_COLOUR;
+  for (s32 k = 0; k < PAGE_ROWS && first + k < count; k++, row += ROW_BYTES) {
+    if (!on_sale(*(const u16 *)(row + ROW_ITEM))) continue;
+    u32 x = SALE_X;
+    for (u32 price = *(const u32 *)(row + ROW_PRICE); price >= 10000; price /= 10) x -= GLYPH / 2;
+    rf_call8(rf_print, (u32)printer, x, (u32)(SALE_Y + k * SALE_ROW_H), (u32)"%s",
+             (u32)"-50%", 0, 0, 0);
+  }
+  printer[PRINTER_GLYPH_W] = w, printer[PRINTER_GLYPH_H] = h;
+  printer[PRINTER_COLOUR] = colour;
+}
+
 static void menu(u8 *arg) {
   struct rf_menu *call = (struct rf_menu *)arg;
   if (call->handled) return;
@@ -217,7 +261,7 @@ static void menu(u8 *arg) {
   u8 *shop = (u8 *)call->args[0];
   if (!hers(shop)) return;
   if (half) {
-    call->result = today() >= FIRST_SALE && has(rf_peddler_lists[today()], call->s2 & 0xffff);
+    call->result = on_sale(call->s2 & 0xffff);
     call->handled = 1;
     return;
   }
@@ -228,6 +272,7 @@ static void menu(u8 *arg) {
     return;
   }
   call->result = (s32)rf_forward(call, call->args[0], call->args[1], call->args[2], call->args[3]);
+  mark_sale(shop);
   u8 *hud = *rf_peddler_hud;
   if (!hud || shop[SHOP_STEP] != STEP_PICKING || shop[SHOP_VIEW]) return;
   if (choosing) draw_choices(hud);

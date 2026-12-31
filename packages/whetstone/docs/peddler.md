@@ -7,7 +7,8 @@ items of all five of her stocks at once: 76, on 10 pages, today's stock first
 and then the rest, each item once. On her sale days, with yellow or black
 [straps](#peddlers-strap-colors), today's items are half price and the others
 aren't, so nothing costs less than on the disc and what she says ("I'm sellin'
-em half off") still holds. On the other days today's stock is only what's first.
+em half off") still holds. Those have a yellow `-50%` by
+their price in Buy and Buy to Item Box, greyed or not. On the other days today's stock is only what's first.
 No item waits for the story, as none does on the disc. Stock 1 is there with
 [`village.downloadBonuses`](download-bonuses.md), on FUComplete, once the player
 has downloaded it, or while it's today's.
@@ -29,6 +30,11 @@ code elsewhere, and the same five lists and prices; `src/patches/peddler-stock.t
   that ask, for a row's price and for what the hunter can afford, have the item
   in `$s2`, so the blob answers by item. No item sells for more than half its
   price.
+- A row is 16 bytes: its price, its name, whether it's greyed (`+8`) and its item
+  (`+0xC`). The list's draw (0x09A81120) prints eight, 16 apart from y 48, the
+  name from x 280 and the price from 404 as `%7dz`, on every disc. Names take
+  16 columns at most in any language and her half prices three digits, which
+  leaves 392 to 432 for the `-50%`.
 - The list's frame (0x09A7EB70) reads the buttons itself and uses SELECT only in
   Sell, to sort.
 - **FUComplete** has the game's five stocks and prices, and no longer list: it

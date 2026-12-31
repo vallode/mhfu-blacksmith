@@ -43,6 +43,12 @@ const VILLAGE: Row[] = [
   ["village-peddler-buy", "village-peddler", "cross:1.5"],
   ["village-peddler-filters", "village-peddler-buy", "select:0.5"],
   ["village-peddler-filtered", "village-peddler-filters", "down*4 cross:0.5"],
+  // With her fourth stock (the save's byte +0x44BD), which is half price.
+  [
+    "village-peddler-sale",
+    "village",
+    "save:-401955=03 " + talk("9439,-688,8903,237") + " cross:1.5 cross:1.5",
+  ],
   ["village-comrades", "village", talk("11000,-3,11811,180") + " cross:1.5"],
   ["village-comrades-hire", "village-comrades", "cross:1.5"],
 ];
