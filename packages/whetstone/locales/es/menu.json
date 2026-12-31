@@ -121,6 +121,7 @@
       "This isn't Whetstone's ad hoc server.\nClose the game. In PPSSPP's or the\ngame's Networking set adhoc.vallode.com\nand packet relay (1.20+) to Yes.": "Este no es el servidor ad hoc de\nWhetstone. Cierra el juego. En los ajustes\nde red, pon adhoc.vallode.com y activa la\nretransmisión de paquetes (1.20+).",
       "Online Gathering Hall": "Sala de reunión online",
       "Hall ": "Sala ",
+      "Hunters: ": "Hunters: ",
       "Hunters inside": "Cazadores dentro",
       "Empty": "Vacío",
       "In the hall": "En la sala",
@@ -321,10 +322,10 @@
       " mm": " mm"
     },
     "ppsspp-text.o": {
-      "~C06PPSSPP is set up for online play.~C00\n\nSave, close the game and start it again from the\nlist in PPSSPP 1.20 or later. Then go online.\n\nWhetstone now has PPSSPP settings of its own:\nchange them in its Game Settings.": "~C06PPSSPP is set up for online play.~C00\n\nSave, close the game and start it again from the\nlist in PPSSPP 1.20 or later. Then go online.\n\nWhetstone now has PPSSPP settings of its own:\nchange them in its Game Settings.",
-      "~C11The settings couldn't be written.~C00\n\nClose the game, then in PPSSPP's Networking\nsettings turn networking on, set the ad hoc\nserver to adhoc.vallode.com, and set packet\nrelay to Yes. That needs PPSSPP 1.20 or later.": "~C11The settings couldn't be written.~C00\n\nClose the game, then in PPSSPP's Networking\nsettings turn networking on, set the ad hoc\nserver to adhoc.vallode.com, and set packet\nrelay to Yes. That needs PPSSPP 1.20 or later.",
-      " Close": " Close",
-      "PPSSPP is set up. Save,\nclose the game and start\nit again from the list in\nPPSSPP 1.20 or later.": "PPSSPP is set up. Save,\nclose the game and start\nit again from the list in\nPPSSPP 1.20 or later."
+      "~C06PPSSPP is set up for online play.~C00\n\nSave, close the game and start it again from the\nlist in PPSSPP 1.20 or later. Then go online.\n\nWhetstone now has PPSSPP settings of its own:\nchange them in its Game Settings.": "~C06PPSSPP está listo para jugar online.~C00\n\nGuarda, cierra el juego y ábrelo de nuevo desde\nla lista de PPSSPP 1.20 o más. Luego conéctate.\n\nWhetstone ya tiene ajustes de PPSSPP propios:\ncámbialos en los ajustes del juego.",
+      "~C11The settings couldn't be written.~C00\n\nClose the game, then in PPSSPP's Networking\nsettings turn networking on, set the ad hoc\nserver to adhoc.vallode.com, and set packet\nrelay to Yes. That needs PPSSPP 1.20 or later.": "~C11No se pudieron guardar los ajustes.~C00\n\nCierra el juego y, en los ajustes de red de\nPPSSPP, activa la red, pon adhoc.vallode.com\ncomo servidor ad hoc y pon la retransmisión de\npaquetes en Sí. Hace falta PPSSPP 1.20 o más.",
+      " Close": " Cerrar",
+      "PPSSPP is set up. Save,\nclose the game and start\nit again from the list in\nPPSSPP 1.20 or later.": "PPSSPP está listo. Guarda,\ncierra el juego y ábrelo de\nnuevo desde la lista, en\nPPSSPP 1.20 o posterior."
     },
     "ratio.o": {
       "HUD at edges": "HUD en los bordes",
