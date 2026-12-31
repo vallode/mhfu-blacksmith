@@ -1356,8 +1356,6 @@ test("capture or nothing stocks a trap that works for every monster", () => {
     },
     // Hunt 2 Purple Gypceros (3023): one record.
     { ems: [PURPLE], goals: [[PURPLE, 2]], traps: pits(2), tranqs: 4 },
-    // A Server Quest swarm.
-    { ems: [PURPLE], goals: [[PURPLE, 6]], traps: pits(6), tranqs: 12 },
     { ems: [BOTH], goals: [[BOTH, 1]], traps: [...pits(1), ...shocks(1)], tranqs: 2 },
     { ems: [BOTH], goals: [[BOTH, 3]], traps: [...pits(1), ...shocks(1), ...pits(1)], tranqs: 6 },
     {
@@ -1384,49 +1382,100 @@ test("capture or nothing stocks a trap that works for every monster", () => {
   }
 });
 
-test("capture or nothing in a nearly full box: the bombs and a trap that works on each monster come first", () => {
+/** Capture or nothing sealed on a quest for `ems`, its box holding `box` and the slots of `taken` taken. */
+const captureStock = (ems: number[], box: number[][], taken: number[] = [], swarm = 0) => {
   const capture = penalty(/^Capture/);
-  const EITHER = [1, 11]; // both traps work
-  for (const { ems, free, want } of [
-    // Two slots left, as in quests 60024 and 2126: the bombs, and the trap the shock-only monster takes for all.
+  const SWARM_FN = 0x09b60000;
+  const q = quest(
+    POOL,
+    [LARGE, PIT_ONLY, 39, 1, 11],
+    ANY_LEVEL,
+    DEFAULT_DROPS,
+    LEVEL_FN,
+    800,
+    FREE_SLOT_FN,
     {
-      ems: [LARGE, ...EITHER],
-      free: 2,
-      want: [
-        [TRANQ_BOMB, 6],
-        [PRTBL_SHOCK, 3],
+      ...EXTERNS,
+      ...(swarm ? { rf_swarm_extras: SWARM_FN } : {}),
+    } as typeof EXTERNS,
+  );
+  q.cpu.native.set(SWARM_FN, () => swarm);
+  questOffering(capture, 1, "hunt", q);
+  ems.forEach((em, k) => q.cpu.setU16(HEADER + 0x640 + k * 60, em));
+  q.cpu.setU16(HEADER + 0x640 + ems.length * 60, 0xffff);
+  q.cpu.load(HEADER + 0x6c, [1, ems[0]! | (1 << 16)]);
+  q.cpu.load(
+    REWARD_BOX,
+    box.map(([item, amount]) => (amount! << 16) | item!),
+  );
+  q.cpu.setU32(TAKEN, taken.reduce((bits, s) => bits | (1 << s), 0) >>> 0);
+  take(q, capture);
+  return rewardBox(q);
+};
+/** A bit a supply slot taken. */
+const TAKEN = REWARD_BOX + 0x80;
+/** `n` slots of different items, but the last `spares` of them, which repeat the first's. */
+const filled = (n: number, spares = 0) =>
+  Array.from({ length: n }, (_, k) => [k < n - spares ? 200 + k : 200, 1]);
+
+test("capture or nothing in a full box takes the place of spare copies, a slot each", () => {
+  // Quests 60024 (a shock-only monster and two either trap works on) and 2126: two slots left.
+  const box = filled(30, 4);
+  assert.deepEqual(captureStock([LARGE, 1, 11], box), [
+    ...box.slice(0, 28),
+    [SPLY_PITFALL, 1],
+    [PRTBL_SHOCK, 1],
+    [TRANQ_BOMB, 6],
+    [SPLY_PITFALL, 1],
+  ]);
+  // Nothing to spare: what fits, and never two traps in a slot.
+  assert.deepEqual(captureStock([LARGE, 1], filled(30)).slice(30), [
+    [TRANQ_BOMB, 4],
+    [SPLY_PITFALL, 1],
+  ]);
+  assert.deepEqual(captureStock([LARGE], filled(32)), filled(32));
+  // The second kind for one monster isn't worth a spare.
+  assert.deepEqual(captureStock([1], filled(30, 4)), [
+    ...filled(30, 4),
+    [TRANQ_BOMB, 2],
+    [SPLY_PITFALL, 1],
+  ]);
+});
+
+test("capture or nothing leaves the supply slots already taken", () => {
+  // The bombs' own stack taken, and a spare copy.
+  assert.deepEqual(
+    captureStock(
+      [LARGE],
+      [
+        [TRANQ_BOMB, 3],
+        [100, 2],
       ],
-    },
-    {
-      ems: [LARGE, 1],
-      free: 2,
-      want: [
-        [TRANQ_BOMB, 4],
-        [PRTBL_SHOCK, 2],
-      ],
-    },
-    // Three: a slot for each kind needed before a second of either.
-    {
-      ems: [PIT_ONLY, 39, LARGE],
-      free: 3,
-      want: [
-        [TRANQ_BOMB, 6],
-        [SPLY_PITFALL, 2],
-        [PRTBL_SHOCK, 1],
-      ],
-    },
-  ]) {
-    const { q } = questOffering(capture, 1, "hunt", quest(POOL, [LARGE, PIT_ONLY, 39, ...EITHER]));
-    ems.forEach((em, k) => q.cpu.setU16(HEADER + 0x640 + k * 60, em));
-    q.cpu.setU16(HEADER + 0x640 + ems.length * 60, 0xffff);
-    const taken = 32 - free;
-    q.cpu.load(
-      REWARD_BOX,
-      Array.from({ length: taken }, (_, k) => (1 << 16) | (200 + k)),
-    );
-    take(q, capture);
-    assert.deepEqual(rewardBox(q).slice(taken), want, JSON.stringify(ems));
-  }
+      [0],
+    ),
+    [
+      [TRANQ_BOMB, 3],
+      [100, 2],
+      [TRANQ_BOMB, 2],
+      [PRTBL_SHOCK, 1],
+    ],
+  );
+  const box = filled(32, 3);
+  const after = captureStock([LARGE], box, [31]);
+  assert.deepEqual(after[31], box[31], "a taken slot");
+  assert.deepEqual(after.slice(29, 31), [
+    [PRTBL_SHOCK, 1],
+    [TRANQ_BOMB, 2],
+  ]);
+});
+
+test("capture or nothing stocks for a swarm's extras, the bombs no more in a slot than are carried", () => {
+  assert.deepEqual(captureStock([39], [[TRANQ_BOMB, 3]], [], 5), [
+    [TRANQ_BOMB, 3],
+    [TRANQ_BOMB, 8],
+    [TRANQ_BOMB, 4],
+    ...Array.from({ length: 6 }, () => [SPLY_PITFALL, 1]),
+  ]);
 });
 
 test("capture or nothing counts a monster listed in two tables once", () => {
@@ -1444,37 +1493,21 @@ test("capture or nothing counts a monster listed in two tables once", () => {
   );
 });
 
-test("capture or nothing gives a trap its own slot, else its stack, up to 99, and leaves a full box be", () => {
-  const capture = penalty(/^Capture/);
-  const a = questOffering(capture).q;
-  a.cpu.load(REWARD_BOX, [(98 << 16) | PRTBL_SHOCK, (1 << 16) | TRANQ_BOMB]);
-  take(a, capture);
-  assert.deepEqual(rewardBox(a), [
-    [PRTBL_SHOCK, 98],
-    [TRANQ_BOMB, 3],
-    [PRTBL_SHOCK, 1],
-  ]);
-  // No free slot: onto its stack.
-  const full = questOffering(capture).q;
-  full.cpu.load(REWARD_BOX, [
-    (98 << 16) | PRTBL_SHOCK,
-    (98 << 16) | TRANQ_BOMB,
-    ...Array.from({ length: 30 }, (_, k) => (1 << 16) | (200 + k)),
-  ]);
-  take(full, capture);
-  assert.deepEqual(rewardBox(full).slice(0, 2), [
-    [PRTBL_SHOCK, 99],
-    [TRANQ_BOMB, 99],
-  ]);
-  // Every slot filled with something else: nothing is added.
-  const b = questOffering(capture).q;
-  b.cpu.load(
-    REWARD_BOX,
-    Array.from({ length: 32 }, (_, k) => (1 << 16) | (200 + k)),
+test("capture or nothing gives a trap its own slot, and the bombs the box's stack", () => {
+  assert.deepEqual(
+    captureStock(
+      [LARGE],
+      [
+        [PRTBL_SHOCK, 1],
+        [TRANQ_BOMB, 3],
+      ],
+    ),
+    [
+      [PRTBL_SHOCK, 1],
+      [TRANQ_BOMB, 5],
+      [PRTBL_SHOCK, 1],
+    ],
   );
-  take(b, capture);
-  assert.equal(rewardBox(b).length, 32);
-  assert.ok(rewardBox(b).every(([item]) => item! >= 200));
 });
 
 test("lost pouch on a quest that asks for a capture stocks the traps; on any other it doesn't", () => {

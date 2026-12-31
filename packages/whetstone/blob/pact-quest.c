@@ -96,42 +96,66 @@ static u32 goal_count(u8 *header, u32 em) {
  * What a capture needs in the supply box, which a pouch lost or a supply box
  * taken away must not cost: a trap that works for each of the quest's large
  * monsters (the box's own, as a capture quest gives) and tranquilizer bombs.
+ *
+ * A slot of the box is taken once, whatever it held past what the hunter can
+ * carry (EU 0x08847B74), and one with more than there's room for beside the
+ * same item in the pouch not at all (0x088479D4). So a trap, carried one of a
+ * kind, has a slot of its own, and the bombs no more than are carried in one.
  */
 #define PRTBL_SHOCK_TRAP 868
 #define SPLY_PITFALL_TRAP 871
 #define TRANQ_BOMB 74
 #define TRANQ_PER_MONSTER 2
+#define TRANQ_CARRIED 8
 #define CAPTURES_MAX 20 /* of a species, stocked for: the monster manager's slots, which a Server Quest's swarm can fill */
+#define SAVE_TAKEN 0x410 /* u32[2]: a bit a slot taken, which keeps its item */
 
-/*
- * Adds `amount` of `item` to the supply copy: onto its stack, else a free
- * slot; `apart`, a free slot first. 0 where the box has room for neither.
- */
-static int add_supply(u32 item, u32 amount, int apart) {
-  u16 *box = (u16 *)(save + SAVE_REWARDS), *free_at = 0, *stack = 0;
-  for (u32 s = 0; s < REWARD_SLOTS; s++, box += 2) {
-    if (box[0] == item && !stack) stack = box;
-    if (!box[0] && !free_at) free_at = box;
-  }
-  if (stack && !(apart && free_at)) {
-    stack[1] = (u16)(stack[1] + amount > 99 ? 99 : stack[1] + amount);
-  } else if (free_at) {
-    free_at[0] = (u16)item;
-    free_at[1] = (u16)amount;
-  } else {
-    return 0;
-  }
-  return 1;
+static int key_item(u8 *header, u32 item);
+
+static u16 *supply_slot(u32 s) { return (u16 *)(save + SAVE_REWARDS) + s * 2; }
+static int supply_taken(u32 s) { return (*(const u32 *)(save + SAVE_TAKEN + (s >> 5) * 4) >> (s & 31)) & 1; }
+
+/* The first slot not taken with `item` (0, a free one), before slot `end`: its number, or `end`. */
+static u32 find_supply(u32 item, u32 end) {
+  u32 s = 0;
+  while (s < end && (supply_slot(s)[0] != item || supply_taken(s))) s++;
+  return s;
 }
 
-/* A trap (0 pitfall, 1 shock), in a slot of its own while there are any, as the disc's boxes have them: a hunter carries one of a kind. */
-static int add_trap(u32 kind) { return add_supply(kind ? PRTBL_SHOCK_TRAP : SPLY_PITFALL_TRAP, 1, 1); }
+/*
+ * Puts `amount` of `item` in a free slot; with none, and `spare`, in place
+ * of the last thing the box has another slot of, as most have one a hunter.
+ */
+static void add_supply(u8 *header, u32 item, u32 amount, int spare) {
+  u32 s = find_supply(0, REWARD_SLOTS);
+  if (s == REWARD_SLOTS) {
+    if (!spare) return;
+    while (s--) {
+      const u32 was = supply_slot(s)[0];
+      if (supply_taken(s) || was == TRANQ_BOMB || was == PRTBL_SHOCK_TRAP || was == SPLY_PITFALL_TRAP) continue;
+      if (!key_item(header, was) && find_supply(was, s) < s) break;
+    }
+    if (s >= REWARD_SLOTS) return; /* past the first: nothing to spare */
+  }
+  supply_slot(s)[0] = (u16)item;
+  supply_slot(s)[1] = (u16)amount;
+}
+
+static void add_tranqs(u8 *header, u32 bombs) {
+  const u32 s = find_supply(TRANQ_BOMB, REWARD_SLOTS);
+  if (s < REWARD_SLOTS && supply_slot(s)[1] + bombs <= TRANQ_CARRIED) {
+    supply_slot(s)[1] = (u16)(supply_slot(s)[1] + bombs);
+    return;
+  }
+  for (; bombs > TRANQ_CARRIED; bombs -= TRANQ_CARRIED) add_supply(header, TRANQ_BOMB, TRANQ_CARRIED, 1);
+  add_supply(header, TRANQ_BOMB, bombs, 1);
+}
 
 static void stock_capture(u8 *header) {
   if (!save) return;
   const u8 *r[LARGE_MAX];
   const u32 n = large_records(header, r);
-  u32 only[2] = {0, 0}, either = 0, monsters = 0, seen[3] = {0, 0, 0}; /* `only`: monsters one trap alone works on */
+  u32 traps[2] = {0, 0}, either = 0, monsters = 0, seen[3] = {0, 0, 0}; /* traps: pitfall, shock */
   for (u32 i = 0; i < n; i++) {
     const u32 em = *(const u16 *)r[i];
     if (!em || em >= 96 || (seen[em >> 5] >> (em & 31) & 1)) continue;
@@ -139,33 +163,26 @@ static void stock_capture(u8 *header) {
     /* A species counts as often as the goals hunt it, not as it's listed: Hunt 2 Purple Gypceros lists one record. */
     u32 count = goal_count(header, em);
     if (!count) count = 1;
+    if (!i && rf_swarm_extras) count += rf_swarm_extras(); /* a swarm's are the first's species, and not in the file's goals */
     if (count > CAPTURES_MAX) count = CAPTURES_MAX;
     monsters += count;
     if (trap_works(em, 0) && trap_works(em, 1)) either += count;
-    else if (trap_works(em, 0)) only[0] += count;
-    else if (trap_works(em, 1)) only[1] += count;
+    else if (trap_works(em, 0)) traps[0] += count;
+    else if (trap_works(em, 1)) traps[1] += count;
   }
   if (!monsters) return;
   /* Neither works on a monster the table doesn't know: both. */
-  if (!only[0] && !only[1] && !either) either = 1;
-  /* A box can be nearly full, so what a capture can't do without comes first: the bombs, then a trap of each kind needed. */
-  add_supply(TRANQ_BOMB, TRANQ_PER_MONSTER * monsters, 0);
-  u32 put[2] = {0, 0};
-  for (u32 k = 0; k < 2; k++) {
-    if (only[k]) put[k] += (u32)add_trap(k);
+  if (!traps[0] && !traps[1] && !either) either = 1;
+  /* Where both work, the kind there are fewer of. */
+  for (u32 j = 0; j < either; j++) traps[traps[1] < traps[0]]++;
+  /* Then the kind there's none of too, if the box has room to spare. */
+  const u32 extra = either ? !traps[0] ? SPLY_PITFALL_TRAP : !traps[1] ? PRTBL_SHOCK_TRAP : 0 : 0;
+  add_tranqs(header, TRANQ_PER_MONSTER * monsters);
+  while (traps[0] || traps[1]) { /* in turn, so a box out of room has both kinds */
+    if (traps[0]) traps[0]--, add_supply(header, SPLY_PITFALL_TRAP, 1, 1);
+    if (traps[1]) traps[1]--, add_supply(header, PRTBL_SHOCK_TRAP, 1, 1);
   }
-  for (u32 k = 0; k < 2; k++) {
-    for (u32 j = 1; j < only[k]; j++) put[k] += (u32)add_trap(k);
-  }
-  /* Where both work, the kind there are fewer of, or the other where it has no room; and one of each at least. */
-  for (u32 j = 0; j < either; j++) {
-    const u32 k = put[1] < put[0];
-    if (add_trap(k)) put[k]++;
-    else put[!k] += (u32)add_trap(!k);
-  }
-  for (u32 k = 0; either && k < 2; k++) {
-    if (!put[k]) add_trap(k);
-  }
+  if (extra) add_supply(header, extra, 1, 0);
 }
 
 /* The colour `sharpness` is on the hunter's weapon's bar. */
