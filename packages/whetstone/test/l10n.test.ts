@@ -25,6 +25,7 @@ import {
   crowdinMaxLength,
   limitForBestiaryPart,
   limitForBlobString,
+  SWITCH_NAMES,
   limitForQuestField,
   validateLimits,
   wrapJapanese,
@@ -181,10 +182,13 @@ describe("strict line-wrapping and string limits", () => {
   test("enforces UTF-8 byte ceilings on fixed C buffers (NAME_ROOM)", () => {
     const settingLimit = limitForBlobString("helmet.o", "Hide helmet");
     assert.equal(settingLimit.maxBytes, 23);
-    assert.equal(crowdinMaxLength(settingLimit), 20);
+    assert.equal(crowdinMaxLength(settingLimit), 19);
     // 18 accented characters = 18 cols, 36 UTF-8 bytes -> rejected by maxBytes!
     assert.ok(validateLimits("áéíóúáéíóúáéíóúáéí", settingLimit).length > 0);
     assert.deepEqual(validateLimits("Ocultar yelmo", settingLimit), []);
+
+    assert.equal(settingLimit.maxCols, 19, "clear of the arrows");
+    assert.equal(limitForBlobString("damage.o", "Comrade numbers").maxCols, 20, "a switch");
 
     const photoRowLimit = limitForBlobString("photo.o", "Focal length");
     assert.equal(photoRowLimit.maxBytes, 15);
@@ -279,6 +283,7 @@ describe("linkBlob string localization", () => {
     rf_window: 0x0882fc50,
     rf_box: 0x0882f580,
     rf_arrows: 0x0882e6f0,
+    rf_fill: 0x0882d000,
     rf_quest_menu_id: 0x78,
     rf_village_menu_id: 0x09b051a0,
     rf_add_to_box: 0x08853abc,
@@ -711,7 +716,8 @@ test("every START menu setting's name is held to its row's room (MENU_SETTING_OB
   assert.ok(names.length > 30, `found ${names.length}`);
   for (const [object, name] of names) {
     const limit = limitForBlobString(object, name);
-    assert.deepEqual([limit.maxCols, limit.maxBytes], [20, 23], `${object}: ${name}`);
+    const columns = SWITCH_NAMES.has(name) ? 20 : 19;
+    assert.deepEqual([limit.maxCols, limit.maxBytes], [columns, 23], `${object}: ${name}`);
   }
   for (const song of ["No Cold", "Wind Cancel"]) {
     assert.equal(limitForBlobString("horn-songs.o", song).maxCols, 24, `horn-songs.o: ${song}`);

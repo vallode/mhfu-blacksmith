@@ -2,14 +2,17 @@
  * Whetstone's entry in the START menus, the quest's and the village's: each
  * menu's last entry, a greyed placeholder, becomes "Whetstone", which opens a window
  * of the settings features add with rf_add_setting (damage numbers, so
- * far), with Whetstone's version on its title bar. Up and down pick a setting; left, right and × change it; ○ goes
+ * far), with Whetstone's version on its title bar. Up and down pick a setting, left, right and × change it, or × opens its window; ○ goes
  * back to the menu and START closes it, as the game's Options do. A setting
  * can open a panel over the window (rf_menu_panel): it then gets every button
  * and is drawn alone until it closes. Settings
  * are grouped in tabs by their group (RF_GROUP_*): the tab's row under the
  * title bar names the one shown, and L and R turn them. A tab with more
  * settings than the window's rows goes on to further pages, which up and down
- * run on into, and the title bar counts them. On the entry, the menu's help
+ * run on into, and the title bar counts them. A row's look says what it takes
+ * (RF_ROW_*): a tick box is on or off, arrows are a choice of several, with a pip each, and a
+ * button's icon opens a window. The cursor is a small arrow, its row's name in
+ * yellow, as on the list of halls. On the entry, the menu's help
  * bar says what it is. A setting keeps its choice in Whetstone's save data,
  * through its own get and set. See ../docs/code-loader.md (hook 8) and src/patches/menu.ts, which
  * finds the game's addresses below on each disc.
@@ -373,8 +376,13 @@ static void menu(u8 *arg) {
           turn((b & RF_BUTTON_R) ? 1 : -1);
           n = current();
         }
-        if (b & (RF_BUTTON_RIGHT | confirm)) step(shown_tab[row], 1);
-        if (b & RF_BUTTON_LEFT) step(shown_tab[row], -1);
+        const struct rf_setting *s = shown_tab[row];
+        if (s->kind == RF_ROW_OPENS) {
+          if (b & confirm) step(s, 1);
+        } else {
+          if (b & (RF_BUTTON_RIGHT | confirm)) step(s, 1);
+          if (b & RF_BUTTON_LEFT) step(s, -1);
+        }
       }
     }
   }
@@ -389,10 +397,15 @@ static void menu(u8 *arg) {
 #define LIST_Y (40 - MENU_UP)
 #define LIST_COLUMNS 32
 #define GLYPH 14
-#define VALUE_X 0xc4  /* values centre at the list's x + this */
-#define ARROWS_X 0x92 /* from its text's x */
+#define VALUE_X 191   /* values centre at the list's x + this */
+#define ARROWS_X 141  /* from its text's x: 5 left of the game's, as the values are */
 #define ARROWS_W 0x46
 #define ARROWS_ALPHA 0xf0
+/* A switch's box and a button's icon, right of the longest value, both centred under R's: the list's x + these. */
+#define TICK_X (VALUE_X + 30)
+#define BUTTON_X (VALUE_X + 27)
+#define TICK 9
+#define CURSOR_W 6 /* the arrow, in the column before the names */
 #define GLYPH_ADVANCE 7 /* half the glyph: the game's centring */
 
 /*
@@ -403,7 +416,7 @@ static void menu(u8 *arg) {
 static const rf_rect help_rect = {8, LIST_Y, 216, 112, GLYPH, GLYPH, 0, 0, 16, LIST_Y + 9, 16, {0}};
 
 #define BUTTON_W 14 /* a ~B button icon's width */
-#define NAME_ROOM 32 /* a grey one's codes too */
+#define NAME_ROOM 36 /* the arrow's column, and the codes of a grey one or the cursor's, too */
 #define NAME_BYTES 23
 /* Names copied 4-aligned: box() stops at a u16 0xFFFF in the pointer array. */
 static char names[PAGE_ROWS + 1][NAME_ROOM] __attribute__((aligned(4)));
@@ -411,6 +424,7 @@ static const char *name_list[PAGE_ROWS + 1];
 static const char *const title = " Whetstone~C00";
 static const char value_format[] = "~C05%s~C00";
 #define GREY "~C10"
+#define YELLOW "~C05"
 static const char grey_format[] = GREY "%s~C00";
 static const char version_format[] = "%s"; /* and the tab row's buttons */
 static const char tab_format[] = "~C05%s~C00  %d/%d"; /* the tab's name, and which of how many */
@@ -419,6 +433,8 @@ static const char tab_format[] = "~C05%s~C00  %d/%d"; /* the tab's name, and whi
 static char page_text[8]; /* that count, "2/2" */
 static const char button_l[] = "~B04";
 static const char button_r[] = "~B05";
+static const char button_circle[] = "~B00";
+static const char button_cross[] = "~B01";
 
 /* The entry's help, in the START menu's bar (the game's rect is EU 0x0893B16C), where the game's own goes. */
 #define ENTRY_HELP_X 224 /* without the rect */
@@ -456,6 +472,40 @@ static void describe(const u8 *q, u32 menu) {
     rf_call8(rf_print, (u32)printer, x, y + j * ENTRY_HELP_LINE,
              (u32)help_format, (u32)line, 0, 0, 0);
   }
+}
+
+static void fill(u8 *q, u32 x, u32 y, u32 w, u32 h, u32 rgb) {
+  rf_call9(rf_fill, (u32)q, x, y, w, h, rgb >> 16, rgb >> 8 & 0xff, rgb & 0xff, ALPHA);
+}
+
+/* A switch's box. */
+static void tick_box(u8 *q, u32 x, u32 y, u32 on) {
+  fill(q, x, y, TICK, TICK, 0xc8c8b4);
+  fill(q, x + 1, y + 1, TICK - 2, TICK - 2, 0x1c2010);
+  if (on) fill(q, x + 2, y + 2, TICK - 4, TICK - 4, 0xffff50);
+}
+
+/*
+ * A pip for each of a choice's values, centred under the value, the one it's on
+ * brighter. The letters end at y + 10 and the row's line is at y + 14: a pip a
+ * pixel tall is clear of both, with the value level with its name.
+ */
+#define PIP_W 3
+#define PIP_STEP 5
+#define PIP_Y 12 /* from the row's text */
+static void pips(u8 *q, u32 middle, u32 y, u32 n, u32 at) {
+  u32 x = middle - (n * PIP_STEP - (PIP_STEP - PIP_W)) / 2;
+  for (u32 k = 0; k < n; k++, x += PIP_STEP) {
+    fill(q, x, y, PIP_W, 1, k == at ? 0xffff50 : 0x808478);
+  }
+}
+
+/* Two need no counting, and a percentage or a volume's digit says where it is itself. */
+static int has_pips(const struct rf_setting *s) {
+  if (s->kind != RF_ROW_CHOICE || s->count < 3) return 0;
+  const char *last = s->choices[s->count - 1];
+  const u32 n = rf_length(last);
+  return n > 1 && last[n - 1] != '%';
 }
 
 static void draw(u8 *q) {
@@ -499,10 +549,12 @@ static void draw(u8 *q) {
     const struct rf_setting *s = shown_tab[top + k];
     const int grey = s->grey && s->grey();
     char *to = names[k + 1];
-    if (grey) to = rf_copy(to, GREY);
+    const int coloured = grey || top + k == row;
+    *to++ = ' ';
+    if (coloured) to = rf_copy(to, top + k == row ? YELLOW : GREY);
     for (u32 c = 0; s->name[c] && c < NAME_BYTES; c++) *to++ = s->name[c];
     /* The colour would go on to what's printed next. */
-    if (grey) to = rf_copy(to, "~C00");
+    if (coloured) to = rf_copy(to, "~C00");
     *to = 0; /* rf_copy leaves it to us, and another tab's longer name may be there */
     name_list[k + 1] = names[k + 1];
   }
@@ -550,13 +602,31 @@ static void draw(u8 *q) {
     u32 choice = s->get();
     if (choice >= s->count) choice = 0;
     const char *value = s->choices[choice];
-    const u32 x = l.x + VALUE_X - rf_columns(value) * GLYPH_ADVANCE / 2;
-    rf_call8(rf_print, (u32)printer, x, (u32)(l.text_y + (k + 1) * line),
-             (u32)(s->grey && s->grey() ? grey_format : value_format),
-             (u32)value, 0, 0, 0);
+    const u32 wide = rf_columns(value) * GLYPH_ADVANCE, y = l.text_y + (k + 1) * line;
+    u32 x = l.x + VALUE_X - wide / 2;
+    /* A long one ends where a box or an icon starts. */
+    if (s->kind != RF_ROW_CHOICE && x + wide > l.x + BUTTON_X) x = l.x + BUTTON_X - wide;
+    if (s->kind == RF_ROW_SWITCH) tick_box(q, l.x + TICK_X, y + 2, choice);
+    if (top + k == row && has_pips(s)) pips(q, l.x + VALUE_X, y + PIP_Y, s->count, choice);
+    const int grey = s->grey && s->grey();
+    /* Grey, it opens nothing: no button to press. */
+    if (s->kind == RF_ROW_OPENS && !grey) {
+      rf_call8(rf_print, (u32)printer, l.x + BUTTON_X, y, (u32)version_format,
+               (u32)(rf_confirm_is_cross() ? button_cross : button_circle), 0, 0, 0);
+    }
+    const char *format = value_format;
+    if (grey) format = grey_format;
+    else if (s->kind == RF_ROW_SWITCH && !choice) format = version_format; /* OFF is white, ON yellow */
+    rf_call8(rf_print, (u32)printer, x, y, (u32)format, (u32)value, 0, 0, 0);
   }
-  rf_call8(rf_arrows, (u32)q, (u32)(l.text_x + ARROWS_X),
-           (u32)(l.text_y + (row - top + 1) * line), ARROWS_W, ARROWS_ALPHA, 0, 0, 0);
+  /* The cursor, drawn: a "▶" is tiny in FUComplete's font. */
+  for (u32 k = 0; k < CURSOR_W; k++) {
+    fill(q, l.text_x - 1 + k, l.text_y + (row - top + 1) * line + 1 + k, 1, 2 * (CURSOR_W - k) - 1, 0xffff50);
+  }
+  if (shown_tab[row]->kind == RF_ROW_CHOICE) {
+    rf_call8(rf_arrows, (u32)q, (u32)(l.text_x + ARROWS_X),
+             (u32)(l.text_y + (row - top + 1) * line), ARROWS_W, ARROWS_ALPHA, 0, 0, 0);
+  }
   if (rf_ratio_side) rf_ratio_side(RF_RATIO_LEFT);
   if (shown_tab[row]->help) {
     rf_draw_window(q, &help_rect, shown_tab[row]->help, ALPHA);

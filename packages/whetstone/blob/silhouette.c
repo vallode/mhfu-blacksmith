@@ -511,6 +511,7 @@ static const struct rf_setting hand_setting = {
     left_handed,
     set_hand,
     RF_GROUP_HUNTER,
+    .kind = RF_ROW_SWITCH,
 };
 
 void rf_silhouette_init(u32 reason, u8 *save) {
