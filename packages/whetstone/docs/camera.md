@@ -520,6 +520,7 @@ camera back instead (reported as "Photo mode's panel: not applied").
 |        | Roll         | -45° to 45°, the picture turned about the screen's middle                                                               |
 |        | Camera speed | Slow, Normal, Fast: how fast the stick and buttons fly it                                                               |
 |        | Hunter       | Shown or Hidden (the village's online ghosts stay); Hidden takes the hunter's own particles too, as the BBQ Spit's fire |
+|        | Gesture      | Off, or one of the game's gestures (and Shrug), made over and over                                                      |
 |        | Gear card    | Off, Left or Right: what the hunter is drawn in, in that lower corner of the picture                                    |
 |        | Reset camera | where it started, its focal length and no roll                                                                          |
 | Time   | Time         | Stopped, 1/8, 1/4, 1/2 or Normal: the game runs one frame in 8, 4 or 2, or every frame, the camera the player's         |
@@ -541,6 +542,24 @@ the buckets for each frame. Seen on EU in PPSSPP (headless): with the spit up,
 the stand and meat went with the hunter and the fire stayed; with those nodes
 out, the fire goes too. A disc without the draw found hides the hunter only.
 
+Gesture (`blob/photo-gesture.c`) has the hunter make a gesture over and over
+while everything else stands still, whatever Time is set to, so a picture can be
+timed to it. The pause skips the hunter's whole update; this runs the parts of
+it that make a pose: the animator's step (EU 0x088D5C7C, which loads the motion
+asked for and goes a frame on), the skeleton's update (EU 0x088D2894, turned
+round after for Left-handed), and the update of the armor's hanging parts (EU
+0x088D2E04). The weapon hangs from the bones, so it follows. Wave, Cheer, Dance
+and most others loop by themselves, Despair once the hunter is down; Bow, Greet,
+Shake Hd and Shrug play once and are started again. Nothing of it reaches the
+game: the hunter's animation and bones (12.6 KB) are kept as they were and put
+back when it's turned off, when photo mode ends, and for each frame Time lets
+run, in which the hunter goes on with what they were doing. It starts from any
+pose, a drawn weapon's too. Other players don't see it. Seen on EU in PPSSPP
+(headless, 2026-12-31): all 13 in town and some in a quest, with Time stopped
+and at Normal; with the gesture off again, the hunter's memory was as before but
+for the hanging parts, which settle by themselves. The code is found on every
+disc ("Photo mode's gestures: not applied" where it isn't, and there's no row).
+
 The gear card (`blob/photo-card.c`) has the hunter's name, then a line a piece,
 the weapon first: its icon, its name and a swatch for its body's dye and its
 trim's. A piece is the layered armor's where the [Wardrobe](items.md#wardrobe)
@@ -555,7 +574,7 @@ card: not applied").
 
 Hunter and the Effect page are there only where the disc's scene draw was found
 (every disc so far). The looks and the camera speed stay set for the next
-photo; the camera, roll, Hunter and Time start afresh.
+photo; the camera, roll, Hunter, Gesture and Time start afresh.
 
 Seen on EU in PPSSPP (headless, 2026-12-11): in town, the panel's three
 pages and their help, Sepia with a vignette, grain and 2.39:1 bars, a 35 mm
