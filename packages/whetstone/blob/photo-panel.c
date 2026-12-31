@@ -9,6 +9,7 @@ enum {
   ROLL,
   SPEED,
   HUNTER,
+  CARD,
   RESET,
   TIME,
   STEP,
@@ -25,12 +26,12 @@ enum {
 #define PAGE_ROWS 7
 static const char *const page_titles[PAGES] = {" Camera~C00", " Time~C00", " Effect~C00"};
 static const u8 page_rows[PAGES][PAGE_ROWS + 1] = {
-    {FOCAL, ROLL, SPEED, HUNTER, RESET, ROWS},
+    {FOCAL, ROLL, SPEED, HUNTER, CARD, RESET, ROWS},
     {TIME, STEP, ROWS},
     {FILTER, EXPOSURE, CONTRAST, HIGHLIGHTS, VIGNETTE, GRAIN, FRAME, ROWS},
 };
 static const char *const row_names[ROWS] = {
-    "Focal length", "Roll", "Camera speed", "Hunter", "Reset camera", "Time", "Next frame",
+    "Focal length", "Roll", "Camera speed", "Hunter", "Gear card", "Reset camera", "Time", "Next frame",
     "Filter", "Exposure", "Contrast", "Highlights", "Vignette", "Grain", "Frame",
 };
 static const char *const speed_names[3] = {"Slow", "Normal", "Fast"};
@@ -40,6 +41,7 @@ static const u8 rate_period[5] = {0, 8, 4, 2, 1};
 static const char *const filter_names[FILTERS] = {"Normal", "Warm", "Cool", "Faded",
                                                   "Mono", "Sepia", "Noir"};
 static const char *const bar_names[BARS] = {"Off", "2.39:1", "2:1", "4:3", "1:1"};
+static const char *const card_names[3] = {"Off", "Left", "Right"};
 #define MAX_ROLL 45
 #define LEVELS 5 /* exposure, contrast, highlights: -5 to 5; vignette and grain: 0 to 5 */
 
@@ -48,11 +50,12 @@ static int looks_ready(void) { return scene_seen && (u32)rf_photo_lists > 1; }
 
 static u32 pages(void) { return looks_ready() ? PAGES : PAGES - 1; }
 
-/* The page's rows, into `out`; how many. Hunter only where the scene's draw is ours. */
+/* The page's rows, into `out`; how many. Hunter only where the scene's draw is ours, and Gear
+ * card where the disc has what it draws with. */
 static u32 rows_of(u32 page, u8 *out) {
   u32 n = 0;
   for (const u8 *r = page_rows[page]; *r != ROWS; r++)
-    if (*r != HUNTER || scene_seen) out[n++] = *r;
+    if (*r == HUNTER ? scene_seen : *r != CARD || has_card()) out[n++] = *r;
   return n;
 }
 
@@ -68,6 +71,7 @@ static void change(u32 row, s32 by) {
     case ROLL: roll = step_in(roll, by, -MAX_ROLL, MAX_ROLL); break;
     case SPEED: speed = (u8)step_in((s8)speed, by, 0, 2); break;
     case HUNTER: looks.hunter_hidden = by > 0; break;
+    case CARD: looks.card = step_in(looks.card, by, 0, 2); break;
     case RESET:
       to_start();
       roll = 0;
@@ -239,6 +243,7 @@ static const char *value_of(u32 row) {
     case ROLL: return number(roll, 1);
     case SPEED: return speed_names[speed];
     case HUNTER: return looks.hunter_hidden ? "Hidden" : "Shown";
+    case CARD: return card_names[looks.card];
     case RESET: return "Reset";
     case TIME: return rate_names[rate];
     case STEP: return "Step";

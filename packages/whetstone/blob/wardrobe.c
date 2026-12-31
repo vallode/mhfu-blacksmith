@@ -130,7 +130,6 @@ extern const u8 rf_wardrobe_ranged_name[];
 #define NAME_CHARS RF_SET_CHARS
 #define ROW 40 /* an armour model table's row */
 #define CHARACTER_BYTES 0x80
-#define RECORD_SEX 0x10
 #define SAVED_SEX 0x13
 /* The list's template: its top, and its rows, the Wardrobe's the last (item-sets.ts). */
 #define TEMPLATE_TOP 2
@@ -162,7 +161,6 @@ static u8 shadow_slot[12] __attribute__((aligned(4)));
 #define WEAPON PARTS
 #define LOOK_WORDS (PARTS + 1)
 _Static_assert(WEAPON == DYE_WEAPON && LOOK_WORDS == DYE_PIECES, "a look's pieces are the dyes'");
-#define RECORD_WEAPON 0x30
 #define CHARACTER_WEAPON 0x20
 #define KIND_MELEE 5
 #define KIND_RANGED 6
@@ -487,17 +485,33 @@ int rf_wardrobe_dyed(u32 n, u32 p, struct dyed_piece *out) {
   const u8 *character = players + SAVE_FILE;
   if (p == WEAPON) {
     out->sex = 0;
-    out->models[0] = armed_model(record + RECORD_WEAPON, look[WEAPON]);
+    out->models[0] = armed_model(record + PLAYER_EQUIPMENT, look[WEAPON]);
     out->models[1] = own ? armed_model(character + CHARACTER_WEAPON, look[WEAPON]) : out->models[0];
     return 1;
   }
   const u16 real[2] = {*(const u16 *)(record + record_id[p]), *(const u16 *)(character + saved_id[p])};
-  out->sex = own ? character[SAVED_SEX] != 0 : record[RECORD_SEX] != 0;
+  out->sex = own ? character[SAVED_SEX] != 0 : record[PLAYER_SEX] != 0;
   for (u32 k = 0; k < 2; k++) {
     const u32 id = fits(p, look[p], out->sex) ? look[p] : real[own ? k : 0];
     out->models[k] = fits(p, id, out->sex) ? *(const u16 *)(table(p) + id * ROW + out->sex * 2) : 0xffff;
   }
   return 1;
+}
+
+/* A dye's swatch: a piece takes its own shades of it. */
+static const u32 dye_rgb[DYE_COUNT] = {0x3a3630, 0xb3392f, 0xb9672a, 0xb8962f, 0x5d8a3a, 0x2f8a86,
+                                       0x3d6cb4, 0x7a55ad, 0xb8557f, 0xdcdad3, 0x1c1b20};
+
+/* What photo mode's gear card lists (photo-card.c). */
+void rf_wardrobe_shown(u32 p, u32 real, u32 sex, struct shown_piece *out) {
+  out->id = real;
+  out->colors[0] = out->colors[1] = 0;
+  const u16 *look = worn();
+  if (!look) return;
+  if (p == WEAPON ? weapon_fits(look[p], real >> 12, real & 0xfff) : fits(p, look[p], sex)) out->id = look[p];
+  const u32 dye = dye_known(*dye_of(worn_look(), p));
+  if (DYE_BODY(dye)) out->colors[0] = dye_rgb[DYE_BODY(dye)];
+  if (DYE_TRIM(dye)) out->colors[1] = dye_rgb[DYE_TRIM(dye)];
 }
 
 /*
@@ -555,7 +569,6 @@ static const u16 *told(void) {
   return told_look != LOOKS && told_look == told_of() ? told_pieces : worn();
 }
 
-#define GEAR_FROM 0x30 /* the record's weapon, where `gear` starts */
 static void dress_dye(u8 *slot, u32 dye) {
   if (dye_known(dye)) slot[DYE_SLOT] = (u8)dye_known(dye), slot[DYE_SLOT + 1] = DYED;
 }
@@ -565,7 +578,7 @@ void rf_wardrobe_dress(u8 *gear, u32 sex) {
   if (!look) return;
   const int settled_on = told_look == told_of();
   for (u32 p = 0; p < PARTS; p++) {
-    u8 *slot = gear + (record_id[p] - 2 - GEAR_FROM);
+    u8 *slot = gear + (record_id[p] - 2 - PLAYER_EQUIPMENT);
     if (fits(p, look[p], sex)) {
       if (!slot[0]) {
         slot[0] = 1;
@@ -597,8 +610,8 @@ void rf_hook14(u32 *r) {
   const u32 *from = (const u32 *)record;
   u32 *to = (u32 *)shadow_record;
   for (u32 k = 0; k < PLAYER_BYTES / 4; k++) to[k] = from[k];
-  layer(shadow_record, record_id, shadow_record[RECORD_SEX], look);
-  arm(shadow_record + RECORD_WEAPON, look[WEAPON]);
+  layer(shadow_record, record_id, shadow_record[PLAYER_SEX], look);
+  arm(shadow_record + PLAYER_EQUIPMENT, look[WEAPON]);
   r[0] = (u32)shadow_record - PLAYERS_FIRST - n * PLAYER_BYTES;
 }
 
@@ -1367,9 +1380,6 @@ static void print(u8 *printer, u32 x, u32 y, const char *text) {
 #define SWATCH_W 30
 #define SWATCH_H 10
 static const char *const dye_rows[DYE_ROWS] = {"Everything", "Weapon", "Head", "Chest", "Arms", "Waist", "Legs"};
-/* A dye's swatch: a piece takes its own shades of it. */
-static const u32 dye_rgb[DYE_COUNT] = {0x3a3630, 0xb3392f, 0xb9672a, 0xb8962f, 0x5d8a3a, 0x2f8a86,
-                                       0x3d6cb4, 0x7a55ad, 0xb8557f, 0xdcdad3, 0x1c1b20};
 static rf_rect dyes_rect = {LIST_X, 0, DYES_W, LINE * 5 + 0x10, GLYPH, GLYPH, 0, 0, LIST_X + 8, 0, LINE, {0}};
 
 static void fill(u8 *hud, u32 x, u32 y, u32 w, u32 h, u32 rgb) {

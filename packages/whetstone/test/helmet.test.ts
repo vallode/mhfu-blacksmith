@@ -151,6 +151,8 @@ function game(hidden = false, loaded = true, own = 0, reason = 0) {
   return {
     cpu,
     reloads,
+    /** rf_helmet_hidden(), for photo mode's gear card. */
+    bare: () => cpu.call(g.symbol("rf_helmet_hidden"), []) >>> 0,
     /** model()'s `k`th caller (the part loader first) asking for hunter `n`'s `part`. */
     model: (part: number, n = 0, k = 0) => cpu.call(hooks.calls[k]!, [PLAYERS, n, part]) >>> 0,
     /** The town builder's `k`th call asking for `part`. */
@@ -314,10 +316,12 @@ test("the START menu's Helmet switches it, the save keeps it, and town rebuilds 
   g.press(MENU.village, B.right);
   assert.equal(g.cpu.u8(SAVED), 2, "hidden, + 1");
   assert.equal(g.model(HEAD), gameModel(0, HEAD), "not until town builds the hunter");
+  assert.equal(g.bare(), 0, "nor for the gear card");
   assert.equal(g.hasModel(HEAD), 1);
   assert.equal(g.saved(HEAD), 7);
   assert.equal(g.model(HEAD), 7);
   assert.equal(g.hasModel(HEAD), 0);
+  assert.equal(g.bare(), 1);
   // The rebuild is asked for on the village menu's next call, once.
   g.frame(MENU.village);
   assert.deepEqual(g.reloads, [QUEUE]);

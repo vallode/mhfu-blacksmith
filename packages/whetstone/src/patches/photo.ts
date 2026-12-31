@@ -86,6 +86,8 @@ import {
   type Segment,
 } from "./mips.js";
 import { prepareSilhouette } from "./silhouette.js";
+import { findArmourNames } from "./wardrobe.js";
+import { findTextNames } from "./weapon-tree.js";
 
 /** `isPaused`, `pause` and `unpause`, one after another (EU 0x088567B4), masked. */
 export const PAUSE_SIGNATURE = [
@@ -507,7 +509,7 @@ export function photoReport(linked: boolean, inMenu = true, town = inMenu): Repo
   const where = town ? "In a quest or in town (not online)" : "In a quest";
   const notes = linked
     ? [
-        `${where}, hold L and R and press START: the game stops, the HUD goes and the camera is yours. The stick moves it along the ground, △ and × raise and lower it, □ and ○ bring it nearer and further. SELECT shows and hides the panel: its Camera page has the focal length, roll, camera speed, the hunter shown or hidden and a reset; Time runs the game slowed or a frame at a time; Effect has filters, exposure, contrast, highlights, a vignette, grain and letterbox bars. With the panel hidden the D-pad turns the camera round what it looks at and L and R zoom. START again ends it.`,
+        `${where}, hold L and R and press START: the game stops, the HUD goes and the camera is yours. The stick moves it along the ground, △ and × raise and lower it, □ and ○ bring it nearer and further. SELECT shows and hides the panel: its Camera page has the focal length, roll, camera speed, the hunter shown or hidden, a card of what they wear and a reset; Time runs the game slowed or a frame at a time; Effect has filters, exposure, contrast, highlights, a vignette, grain and letterbox bars. With the panel hidden the D-pad turns the camera round what it looks at and L and R zoom. START again ends it.`,
         inMenu
           ? "It can be turned off and on in game, from the START menu's Whetstone entry."
           : "It starts as this disc's setting, unless the save holds a choice from another disc's START menu: this disc has no START menu entry to change it.",
@@ -541,6 +543,26 @@ export function findPanelExterns(
     rf_window: text.rf_window!,
     rf_box: box,
     rf_arrows: arrows,
+  };
+}
+
+/** What the gear card draws with beside the panel's: the pieces' names, icons and a fill; or why not. */
+export function findCardExterns(
+  vanillaEboot: Buffer,
+  sites: HookSites,
+): Record<string, number> | string {
+  const text = findTextExterns(vanillaEboot, sites);
+  if (typeof text === "string") return text;
+  const armour = findArmourNames(vanillaEboot);
+  if (typeof armour === "string") return armour;
+  const weapons = findTextNames(vanillaEboot);
+  if (typeof weapons === "string") return weapons;
+  return {
+    ...armour,
+    rf_wardrobe_melee_name: weapons.rf_tree_melee_name!,
+    rf_wardrobe_ranged_name: weapons.rf_tree_ranged_name!,
+    rf_equipment_icon: text.rf_equipment_icon!,
+    rf_fill: text.rf_fill!,
   };
 }
 
@@ -587,6 +609,10 @@ export const photoMode: LoaderFeature = {
     if (typeof panel === "string" && settings["camera.photoMode"]) {
       reports.push(notApplied("Photo mode's panel", panel));
     }
+    const card = findCardExterns(game.eboot!, sites);
+    if (typeof card === "string" && settings["camera.photoMode"]) {
+      reports.push(notApplied("Photo mode's gear card", card));
+    }
     const looks = findLookSites(game.eboot!, sites.segment);
     if (typeof looks === "string" && settings["camera.photoMode"]) {
       reports.push(notApplied("Photo mode's effects", looks));
@@ -609,6 +635,7 @@ export const photoMode: LoaderFeature = {
       externs: {
         ...externs,
         ...(typeof panel === "string" ? {} : panel),
+        ...(typeof card === "string" ? {} : card),
         rf_photo_scene_draw: lookSites?.draw ?? 1,
         rf_photo_ge_list: lookSites?.list ?? 1,
         rf_photo_lists: lookSites?.frame.lists ?? 1,

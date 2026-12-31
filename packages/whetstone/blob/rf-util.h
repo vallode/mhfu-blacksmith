@@ -299,6 +299,23 @@ static inline __attribute__((noinline)) char *rf_copy(char *p, const char *s) {
   while (*s) *p++ = *s++;
   return p;
 }
+/* At most `chars` of `name` (UTF-16, a 0 ends it) onto `p` as UTF-8, which rf_print takes. */
+static inline __attribute__((noinline)) char *rf_put_utf8(char *p, const u16 *name, u32 chars) {
+  for (; chars-- && *name; name++) {
+    const u32 c = *name;
+    if (c < 0x80) {
+      *p++ = (char)c;
+    } else if (c < 0x800) {
+      *p++ = (char)(0xc0 | c >> 6);
+      *p++ = (char)(0x80 | (c & 0x3f));
+    } else {
+      *p++ = (char)(0xe0 | c >> 12);
+      *p++ = (char)(0x80 | (c >> 6 & 0x3f));
+      *p++ = (char)(0x80 | (c & 0x3f));
+    }
+  }
+  return p;
+}
 /*
  * As rf_copy, for a window's own text on the Item Box's screens: ~B01 is its
  * confirm button and ~B00 its back one, swapped here where the disc confirms

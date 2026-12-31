@@ -474,6 +474,9 @@ enum {
 #define PLAYERS_COUNT 6
 #define PLAYERS_FIRST 0x30  /* the first record; its +0 (u8) is "present" */
 #define PLAYER_BYTES 0x8c
+#define PLAYER_SEX 0x10     /* u8: 0 male, 1 female */
+/* EQUIPPED_PIECES of EQUIPMENT_BYTES: the weapon, then the armor, legs, head, chest, arms, waist */
+#define PLAYER_EQUIPMENT 0x30
 #define PLAYER_ID 0x81      /* the hunter ID, PLAYER_ID_BYTES */
 #define PLAYER_ID_BYTES 8
 

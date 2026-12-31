@@ -396,7 +396,7 @@ static void tracks(u8 *q, u32 k, s32 x, s32 y) {
   }
 }
 
-/* `name` (UTF-16) as UTF-8, which the print takes (hall-marks.c's put_name), into `line`. */
+/* `name` (UTF-16) as UTF-8, which the print takes (rf_put_utf8), into `line`. */
 static void put_hunter(const u16 *name) {
   for (u32 k = 0; k < RF_VOTE_NAME && name[k] && at + 3 < sizeof line; k++) {
     const u32 c = name[k];

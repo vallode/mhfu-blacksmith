@@ -488,6 +488,7 @@ const OPTIONS = [
       "Stick moves it, △ × up and down, □ ○ nearer and further",
       "A panel sets focal length, roll and time, frame by frame",
       "Filters, exposure, vignette, grain and letterbox bars",
+      "A gear card lists what you wear, layered armor and dyes too",
       "SELECT hides the panel: the D-pad turns, L and R zoom",
     ],
     inGame: true,

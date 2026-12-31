@@ -2027,6 +2027,26 @@ test("a weapon is dyed as the look draws it: the look's over one of its type, el
   assert.deepEqual(dyed(2), [0x08, 101, 101]);
 });
 
+test("the gear card is told the look's pieces where they show, and its dyes", () => {
+  const b = netBox();
+  const OUT = 0x09b61000;
+  const shown = (p: number, real: number, sex = 1) => {
+    b.cpu.call(b.g.symbol("rf_wardrobe_shown"), [p, real, sex, OUT]);
+    return [0, 4, 8].map((o) => b.cpu.u32(OUT + o));
+  };
+  b.setLook(0, NARGA);
+  b.setWeapon(0, W(5, 11));
+  b.cpu.setU8(SAVED_WEAPON_DYES, 0x30);
+  assert.deepEqual(shown(2, 5), [5, 0, 0], "no look worn");
+  b.cpu.setU8(saved("wardrobe_worn"), 1);
+  assert.deepEqual(shown(2, 5), [NARGA[2], 0, 0]);
+  assert.deepEqual(shown(2, 0), [NARGA[2], 0, 0], "over nothing too");
+  assert.deepEqual(shown(5, W(5, 10)), [W(5, 11), 0, 0xb8962f], "a weapon of its type");
+  assert.deepEqual(shown(5, W(5, 12)), [W(5, 12), 0, 0xb8962f], "not of another");
+  b.setLook(0, [0, 0, 0, 0, 0]);
+  assert.deepEqual(shown(2, 5), [5, 0, 0], "a part the look leaves");
+});
+
 test("another hunter's dyes stay on while the socket is closed between a hall and its quest", () => {
   const n = netBox();
   const member = NET + 0x89c + 0xc8;

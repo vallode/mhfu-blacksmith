@@ -112,11 +112,9 @@ void rf_release_packet(const u8 *in, u32 size);
 /* The lobby's queue (game.h's LOBBY_*), as the village uses it. */
 #define Q_DESPAWN 2
 #define RECORD_TO 0x88
-#define SEX 0x10
-#define WEAPON 0x30 /* 12 bytes: class, id, ... */
 #define ARMOUR 0x3c /* five armour slots, to 0x78 */
 #define ARMOUR_END 0x78
-#define GEAR_BYTES (ARMOUR_END - WEAPON) /* a record's equipment: its weapon and armour */
+#define GEAR_BYTES (ARMOUR_END - PLAYER_EQUIPMENT) /* a record's equipment: its weapon and armour */
 #define BARE_CLASS 5
 
 /*
@@ -515,9 +513,9 @@ static void spawn(u8 *table, u32 p, u8 sex) {
     *(u32 *)(q + LOBBY_QUEUE_RECORD + k - LOBBY_RECORD_FROM) = *(const u32 *)(own + k);
   }
   u8 *r = q + LOBBY_QUEUE_RECORD - LOBBY_RECORD_FROM;
-  r[SEX] = sex;
-  for (u32 k = WEAPON; k < ARMOUR_END; k++) r[k] = 0;
-  r[WEAPON + 1] = BARE_CLASS;
+  r[PLAYER_SEX] = sex;
+  for (u32 k = PLAYER_EQUIPMENT; k < ARMOUR_END; k++) r[k] = 0;
+  r[PLAYER_EQUIPMENT + 1] = BARE_CLASS;
   *(u32 *)(q + LOBBY_QUEUE_PLAYER) = p;
   *(u32 *)(q + LOBBY_QUEUE_STATE) = 0;
   *(u32 *)(q + LOBBY_QUEUE_TYPE) = LOBBY_SPAWN;
@@ -578,7 +576,7 @@ static void publish(u8 *table, u32 village) {
     float speed = last_speed = last_speed * 0.75f + moved * 0.25f;
     last_x = at[0];
     last_z = at[2];
-    self->sex = record(table, own)[SEX];
+    self->sex = record(table, own)[PLAYER_SEX];
     /* In another group the action's ID says something else: Wave is 2 among the gestures. */
     const u32 action = h[UNIT_ACTION_GROUP] ? 0 : h[UNIT_ACTION];
     self->move = action == ACT_WALK ? MOVE_WALK : action == ACT_RUN ? MOVE_RUN : MOVE_IDLE;
@@ -800,8 +798,8 @@ static void tell(void) {
   now.magic = IDENTITY_MAGIC;
   own_name(now.name);
   const u8 *own = record((u8 *)table, table[SAVE_HUNTER]);
-  for (u32 k = 0; k < GEAR_BYTES; k++) now.gear[k] = own[WEAPON + k];
-  if (rf_wardrobe_dress) rf_wardrobe_dress(now.gear, own[SEX]); /* in the look worn, if Wardrobe has one */
+  for (u32 k = 0; k < GEAR_BYTES; k++) now.gear[k] = own[PLAYER_EQUIPMENT + k];
+  if (rf_wardrobe_dress) rf_wardrobe_dress(now.gear, own[PLAYER_SEX]); /* in the look worn, if Wardrobe has one */
   const u32 *a = (const u32 *)&now, *b = (const u32 *)&told;
   u32 changed = 0;
   for (u32 k = 0; k < sizeof now / 4; k++) changed |= a[k] ^ b[k];
@@ -2406,7 +2404,7 @@ static void crowd_frame(u8 *table, u8 *own, u32 bank) {
   if (!bank) wanted = 0;
   else if (any) wanted = TIMEOUT;
   else if (wanted && !frozen) wanted--;
-  u32 sex = record(table, own_slot)[SEX];
+  u32 sex = record(table, own_slot)[PLAYER_SEX];
   float at[3];
   out_of_view((const float *)(own + UNIT_POSITION), at);
   for (u32 t = 0; t < TEMPLATES; t++) {

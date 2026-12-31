@@ -18,6 +18,7 @@ import {
   findPhotoSites,
   findLookSites,
   findPanelExterns,
+  findCardExterns,
   findTownSites,
   findEffectSites,
   findParticleDraw,
@@ -28,6 +29,7 @@ import {
   patchDim,
   photoObjects,
 } from "../src/patches/photo.js";
+import { findWardrobeLook } from "../src/patches/wardrobe.js";
 import { Cpu } from "./mips-cpu.js";
 import { GAME_TASK, HUD, SAVE, VADDR, bootBlob, elfWith as elf, overlayOf } from "./game.js";
 import { saved } from "./save-data.js";
@@ -279,6 +281,25 @@ const LAYER_BUCKETS: Record<number, [number, number]> = {
   7: [SCENE + 0xa00, 64],
 };
 
+/** What the gear card draws with, and Wardrobe's and Hide helmet's answers for it. */
+const CARD_EXTERNS = {
+  rf_wardrobe_legs_name: 0x08890200,
+  rf_wardrobe_head_name: 0x08890220,
+  rf_wardrobe_chest_name: 0x08890240,
+  rf_wardrobe_arms_name: 0x08890260,
+  rf_wardrobe_waist_name: 0x08890280,
+  rf_wardrobe_melee_name: 0x088902a0,
+  rf_wardrobe_ranged_name: 0x088902c0,
+  rf_equipment_icon: 0x088902e0,
+  rf_fill: 0x08890300,
+  rf_wardrobe_shown: 0x09a71200,
+  rf_helmet_hidden: 0x09a71220,
+  rf_weapon_given_name: 0x09a71240,
+  rf_ratio_middle: 0x09a71260,
+  rf_ratio_middle_done: 0x09a71280,
+  rf_ratio_out: 0x09a712a0,
+};
+
 /** The blob linked, in a quest or town: the game's pause, unpause and look are JavaScript. */
 function game({
   on = true,
@@ -288,12 +309,14 @@ function game({
   noPause = false,
   effects = true,
   particles = true,
+  card = false,
 } = {}) {
   const externs = {
     ...(particles && { rf_photo_particle_draw: PARTICLE_DRAW }),
     ...(effects && { rf_photo_effects: EFFECTS, rf_photo_effects_update: EFFECTS_UPDATE }),
     ...(hudText && { rf_printer: PRINTER_GLOBAL, rf_print: PRINT, rf_window: WINDOW }),
     ...(panel && { rf_box: BOX, rf_arrows: ARROWS }),
+    ...(card && CARD_EXTERNS),
     rf_ghost_crowd_at: CROWD_AT,
     rf_photo_scene_draw: SCENE_DRAW,
     rf_photo_ge_list: GE_LIST,
@@ -366,6 +389,8 @@ function game({
     entries[c.reg[4]!] = c.reg[5]!;
     return 0;
   });
+  cpu.native.set(CARD_EXTERNS.rf_ratio_middle, () => 0);
+  cpu.native.set(CARD_EXTERNS.rf_ratio_middle_done, () => 0);
   cpu.setU32(PRINTER_GLOBAL, PRINTER);
   cpu.setU32(LISTS_GLOBAL, LISTS);
   cpu.setU32(GE_LIST, COMMANDS);
@@ -1373,6 +1398,148 @@ test("the Effect page draws its looks into the scene, and Hunter hides the hunte
   assert.equal(g.scene.looks, looks);
 });
 
+test("the gear card lists what the hunter is drawn in, in a corner inside the bars", () => {
+  const g = started({ card: true });
+  const { cpu } = g;
+  const NAMES = 0x09a72000;
+  const put = (at: number, text: string) => {
+    [...Buffer.from(`${text}\0`)].forEach((b, k) => cpu.setU8(at + k, b));
+  };
+  /** The pieces' names say which getter was asked for which ID. */
+  const getters = ["legs", "head", "chest", "arms", "waist", "melee", "ranged"] as const;
+  getters.forEach((part, k) =>
+    cpu.native.set(CARD_EXTERNS[`rf_wardrobe_${part}_name`], (c) => {
+      put(NAMES + k * 0x80, `${part} ${c.reg[5]}`);
+      return NAMES + k * 0x80;
+    }),
+  );
+  const icons: [number, number][] = [];
+  cpu.native.set(CARD_EXTERNS.rf_equipment_icon, (c) => {
+    icons.push([c.reg[5]!, c.reg[6]!]);
+    return 0;
+  });
+  let fills = 0;
+  cpu.native.set(CARD_EXTERNS.rf_fill, () => (fills++, 0));
+  let hidden = 0;
+  cpu.native.set(CARD_EXTERNS.rf_helmet_hidden, () => hidden);
+  // Wardrobe: a look with another chest, dyed; the rest as worn.
+  cpu.native.set(CARD_EXTERNS.rf_wardrobe_shown, (c) => {
+    const [p, real, , out] = [4, 5, 6, 7].map((k) => c.reg[k]! >>> 0) as [
+      number,
+      number,
+      number,
+      number,
+    ];
+    c.setU32(out, p === 2 ? 77 : real);
+    c.setU32(out + 4, p === 2 ? 0xb3392f : 0);
+    c.setU32(out + 8, p === 2 ? 0x3d6cb4 : 0);
+    return 0;
+  });
+  // The smithy's: the name given to a weapon held.
+  let given = 0;
+  cpu.native.set(CARD_EXTERNS.rf_weapon_given_name, (c) => {
+    assert.deepEqual([c.reg[4], c.reg[5]], [5, 300]);
+    return given;
+  });
+  // The screen ratio's: a point moved out from the screen's middle, so the squash puts it back.
+  let out = [1, 1];
+  cpu.native.set(CARD_EXTERNS.rf_ratio_out, (c) => {
+    [240, 136].forEach((middle, k) => {
+      const at = c.reg[4 + k]! >>> 0;
+      c.setU32(at, (middle + ((c.u32(at) | 0) - middle) * out[k]!) >>> 0);
+    });
+    return 0;
+  });
+  const cards: { x: number; y: number; w: number; h: number }[] = [];
+  cpu.native.set(WINDOW, (c) => {
+    const at = c.reg[5]! >>> 0;
+    const [x, y, w, h] = [0, 2, 4, 6].map((k) => cpu.u16(at + k)) as [
+      number,
+      number,
+      number,
+      number,
+    ];
+    if (!c.reg[6]) cards.push({ x, y, w, h }); // the panel's help has its text
+    return 0;
+  });
+  // The hunter: a melee weapon, a helmet and legs, no arms or waist; the second record.
+  cpu.setU8(SAVE + 0x28, 1);
+  const slot = (k: number, type: number, id: number) => {
+    const at = SAVE + 0x30 + 0x8c + 0x30 + k * 12;
+    cpu.setU8(at, 1);
+    cpu.setU8(at + 1, type);
+    cpu.setU16(at + 2, id);
+  };
+  slot(0, 5, 300);
+  slot(1, 3, 11);
+  slot(2, 4, 22);
+  [..."Ellé"].forEach((c, k) => cpu.setU16(SAVE + 0x4a0 + k * 2, c.charCodeAt(0)));
+
+  g.frame();
+  assert.equal(cards.length, 0, "off until it's picked");
+  for (let k = 0; k < 4; k++) press(g, DOWN);
+  g.drawn.printed.length = icons.length = 0;
+  g.frame(RIGHT); // Left
+  const lines = () => g.drawn.printed.filter((t) => /^(Ell|\w+ \d+$)/.test(t));
+  const name = Buffer.from("Ellé").toString("latin1");
+  assert.deepEqual(lines(), [name, "melee 300", "head 22", "chest 77", "legs 11"]);
+  assert.deepEqual(icons, [
+    [5, 300],
+    [4, 22],
+    [0, 77],
+    [3, 11],
+  ]);
+  assert.equal(fills, 1 + 4, "the line under the name, and the chest's two dyes");
+  const left = cards.at(-1)!;
+  assert.deepEqual([left.x, left.y + left.h], [8, 272 - 8]);
+
+  // A hidden helmet isn't listed.
+  hidden = 1;
+  g.drawn.printed.length = 0;
+  g.frame();
+  assert.deepEqual(lines(), [name, "melee 300", "chest 77", "legs 11"]);
+
+  // Right: beside the panel while it shows, then in its corner; inside the 1:1 frame's bars.
+  press(g, RIGHT);
+  assert.ok(cards.at(-1)!.x + cards.at(-1)!.w <= 232);
+  press(g, SELECT);
+  assert.equal(cards.at(-1)!.x + cards.at(-1)!.w, 480 - 8);
+  press(g, SELECT);
+  press(g, L);
+  press(g, UP);
+  for (let k = 0; k < 4; k++) press(g, RIGHT);
+  press(g, SELECT);
+  assert.equal(cards.at(-1)!.x + cards.at(-1)!.w, 480 - 104 - 8);
+
+  // On a wider and a narrower screen, in the picture's corner still: past the PSP's own.
+  out = [1.5, 1];
+  g.frame();
+  assert.equal(cards.at(-1)!.x + cards.at(-1)!.w, 240 + 136 * 1.5 - 8);
+  out = [1, 1.25];
+  g.frame();
+  assert.equal(cards.at(-1)!.y + cards.at(-1)!.h, 136 * 2.25 - 8);
+
+  // A weapon the hunter named.
+  given = 0x09a73000;
+  put(given, "Mercy");
+  g.drawn.printed.length = 0;
+  g.frame();
+  assert.ok(g.drawn.printed.includes("Mercy") && !g.drawn.printed.includes("melee 300"));
+  // Not on a weapon of the same kind a Training School quest lends.
+  cpu.setU32(SAVE + 0x6af14, 4);
+  g.drawn.printed.length = 0;
+  g.frame();
+  assert.ok(g.drawn.printed.includes("melee 300") && !g.drawn.printed.includes("Mercy"));
+});
+
+test("without what the gear card draws with, its row isn't there", () => {
+  const g = started();
+  for (let k = 0; k < 4; k++) press(g, DOWN);
+  press(g, RIGHT);
+  assert.ok(!g.drawn.printed.includes("Left"));
+  assert.ok(g.drawn.printed.includes("Reset"));
+});
+
 test("without the game's list window or the HUD's text SELECT puts the camera back, as before the panel", () => {
   for (const options of [{ panel: false }, { hudText: false }]) {
     const g = started(options);
@@ -1404,6 +1571,12 @@ for (const region of ["EU", "US", "JP", "FUC"] as const) {
       assert.ok(typeof sites !== "string", String(sites));
       const panel = findPanelExterns(eboot, sites);
       assert.ok(typeof panel !== "string", String(panel));
+      const card = findCardExterns(eboot, sites);
+      assert.ok(typeof card !== "string", String(card));
+      const wardrobe = findWardrobeLook(game);
+      assert.ok(typeof wardrobe !== "string", String(wardrobe));
+      for (const [name, at] of Object.entries(card))
+        if (name.startsWith("rf_wardrobe_")) assert.equal(at, wardrobe.externs[name], name);
       const effects = findEffectSites(game.gameTask);
       assert.ok(typeof effects !== "string", String(effects));
       if (region === "EU") assert.deepEqual(effects, { update: 0x09b62c90, manager: 0x09c18fd0 });

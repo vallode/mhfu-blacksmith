@@ -42,6 +42,16 @@ struct dyed_piece {
 /* Fills `out`; 0 when that part has no dye. */
 int rf_wardrobe_dyed(u32 n, u32 p, struct dyed_piece *out);
 
+/*
+ * What the local hunter is drawn in as part p (or DYE_WEAPON) while their own piece there is
+ * `real` (a weapon's as its kind << 12 | its ID; 0 for none), into `out` (wardrobe.c).
+ */
+struct shown_piece {
+  u32 id;        /* as `real`: the look's, or `real` where it has none that shows */
+  u32 colors[2]; /* its body's dye and its trim's, as a swatch's 0xRRGGBB; 0 for its own colors */
+};
+void rf_wardrobe_shown(u32 p, u32 real, u32 sex, struct shown_piece *out);
+
 /* Each frame: the hunters' pieces get their dyes as they load, and as they change. */
 void rf_dyes_frame(void);
 

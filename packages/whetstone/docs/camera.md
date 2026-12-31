@@ -520,6 +520,7 @@ camera back instead (reported as "Photo mode's panel: not applied").
 |        | Roll         | -45° to 45°, the picture turned about the screen's middle                                                               |
 |        | Camera speed | Slow, Normal, Fast: how fast the stick and buttons fly it                                                               |
 |        | Hunter       | Shown or Hidden (the village's online ghosts stay); Hidden takes the hunter's own particles too, as the BBQ Spit's fire |
+|        | Gear card    | Off, Left or Right: what the hunter is drawn in, in that lower corner of the picture                                    |
 |        | Reset camera | where it started, its focal length and no roll                                                                          |
 | Time   | Time         | Stopped, 1/8, 1/4, 1/2 or Normal: the game runs one frame in 8, 4 or 2, or every frame, the camera the player's         |
 |        | Next frame   | one frame on                                                                                                            |
@@ -539,6 +540,18 @@ the node's `+0x24`), so those whose emitter is the hunter's are taken out of
 the buckets for each frame. Seen on EU in PPSSPP (headless): with the spit up,
 the stand and meat went with the hunter and the fire stayed; with those nodes
 out, the fire goes too. A disc without the draw found hides the hunter only.
+
+The gear card (`blob/photo-card.c`) has the hunter's name, then a line a piece,
+the weapon first: its icon, its name and a swatch for its body's dye and its
+trim's. A piece is the layered armor's where the [Wardrobe](items.md#wardrobe)
+draws it, else the one worn, a weapon by [the name it was
+given](smithy.md#weapon-names); a helmet [Hide helmet](hunter.md#hide-helmet)
+hides and an empty slot aren't listed. It's as wide as its longest line, keeps
+inside the Frame's bars, and stays clear of the panel while that shows. The
+pieces are the player record's (`+0x30`, 12 bytes each: the weapon, legs, head,
+chest, arms, waist). The card's choice stays set for the next photo. On a disc
+where the armor names aren't found the row isn't there ("Photo mode's gear
+card: not applied").
 
 Hunter and the Effect page are there only where the disc's scene draw was found
 (every disc so far). The looks and the camera speed stay set for the next
