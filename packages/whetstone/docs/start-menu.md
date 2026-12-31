@@ -30,7 +30,7 @@ setting in the tab, round, a small yellow arrow by its name, which is yellow too
 menu and START closes it. A row's look says what it takes (its `kind`, `RF_ROW_*`):
 a switch has a tick box right of its ON or OFF, which left, right and × turn over; one that
 opens a window (Languages, Link to Discord, HUD width) has the confirm button's icon, and only that button
-opens it; and a choice of several has the game's green arrows while the cursor is on it. One of
+opens it (Link to Discord is grey, with no icon, while it can't be used: with Online off, or out of town); and a choice of several has the game's green arrows while the cursor is on it. One of
 more than two has, while you're on its row, a pip for each value under the one shown, the one it's on in yellow. Percentages and volumes have none: the number says where you are.
 The boxes, the icons and the right arrow are under the tab row's R. The window is as tall as the tallest tab, so it
 doesn't change size from tab to tab, and the tab stays the one last open

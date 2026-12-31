@@ -336,9 +336,12 @@ static u32 get(void) {
   return linked();
 }
 
+/* Whether the row can't be used: with Online off, and out of town. It's grey then. */
+static int cannot(void) { return !rf_ghost_online_now() || !rf_menu_panel || !rf_town_ready(); }
+
 static void set(u32 choice) {
   (void)choice;
-  if (!rf_ghost_online_now() || !rf_menu_panel || !rf_town_ready()) return;
+  if (cannot()) return;
   state = rf_ghost_no_relay() ? NO_RELAY : ENTERING; /* the buttons wouldn't reach the server */
   pressed = 0;
   tries_left = 0;
@@ -346,7 +349,7 @@ static void set(u32 choice) {
 }
 
 static const struct rf_setting setting = {"Link to Discord", help, choices, 2, get, set,
-                                         RF_GROUP_ONLINE, .kind = RF_ROW_OPENS};
+                                         RF_GROUP_ONLINE, cannot, .kind = RF_ROW_OPENS};
 
 /* --- village-ghosts.c's calls. --- */
 
