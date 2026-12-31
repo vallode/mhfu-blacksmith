@@ -543,7 +543,6 @@ export const CALL_ORDER = [
   wardrobe,
   // put-all.c knows its call by its site.
   putAll,
-  felyneRename,
   quickEquip,
   bestiary,
   // item-list.c knows its calls by their sites.
@@ -623,6 +622,8 @@ export const CALL_ORDER = [
   buttonIconsFeature,
   // A group per track (`Perks.calls`).
   "Guild perks",
+  // felyne-rename.c knows its calls by their sites; it shares Second Comrade's name plate print.
+  felyneRename,
   // After the welcome window and the perks, whose town and gathering calls it shares; hunt-stats.c
   // knows its calls by their targets.
   huntStats,

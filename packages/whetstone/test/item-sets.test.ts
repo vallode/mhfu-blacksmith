@@ -491,13 +491,39 @@ test("up and down move in a page of 8, left and right change page; back goes to 
   assert.equal(b.frame(B.back), 0x2000);
 });
 
+test("a set's name keeps no ~, which the game would read as its own, but a %", () => {
+  const b = itemBox();
+  b.put(0, POTION, 3);
+  b.open();
+  b.frame(B.triangle);
+  b.frame(B.select);
+  b.finishKeyboard("Crit ~C02100%");
+  b.frame();
+  assert.equal(b.cpu.string(saved("item_set_names")), "Crit C02100%");
+});
+
+test("a 20-letter name shows whole in the list, and cut beside Empty", () => {
+  const b = itemBox();
+  b.put(0, POTION, 3);
+  b.open();
+  b.frame(B.triangle);
+  b.frame(B.select);
+  b.finishKeyboard("Tigrex Speed Kit No1");
+  b.frame();
+  assert.ok(b.drawn.some((d) => d.includes(">Tigrex Speed Kit No1, Set 2")));
+  b.cpu.write(saved("item_set_names") + 40, Buffer.from("Dragon Hunting Set A\0"));
+  b.cpu.write(saved("item_set_names") + 80, Buffer.from("Fourteen chars\0"));
+  b.frame();
+  assert.ok(b.drawn.some((d) => d.includes(", Dragon Hunti.., Fourteen chars, Set 4")));
+});
+
 test("SELECT names a set with the game's keyboard; cancel keeps the name, delete clears it", () => {
   const b = itemBox();
   b.put(0, POTION, 3);
   b.open();
   b.frame(B.triangle);
   b.frame(B.select);
-  assert.deepEqual(b.keyboards, [{ kind: 2, title: "Name Set 1", text: "", chars: 13, lines: 1 }]);
+  assert.deepEqual(b.keyboards, [{ kind: 2, title: "Name Set 1", text: "", chars: 21, lines: 1 }]);
   b.frame(B.confirm);
   b.frame(B.square);
   assert.deepEqual(b.slot(0), [POTION, 3], "buttons wait while the keyboard is up");
@@ -513,7 +539,7 @@ test("SELECT names a set with the game's keyboard; cancel keeps the name, delete
     kind: 2,
     title: "Rename Hunt kit",
     text: "Hunt kit",
-    chars: 13,
+    chars: 21,
     lines: 1,
   });
   b.finishKeyboard(null);

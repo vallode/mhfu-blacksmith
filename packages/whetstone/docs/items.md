@@ -231,9 +231,12 @@ short; what the box has no room for stays in the pouch, and the set's item
 for that slot stays in the box. △ registers the pouch as the set and □
 deletes it, each asking first when it would replace or lose a set; × on an
 empty set asks to register it. SELECT names the set with the game's own
-keyboard, the one the town names things with: up to 12 characters, shown
-in the list and over the set's items (an empty name goes back to "Set 1"
-and so on, and deleting a set clears its name). The help shows the
+keyboard, the one the town names things with: up to 20 characters, shown
+in the list (cut short beside its Empty) and over the set's items (an empty
+name goes back to "Set 1" and so on, and deleting a set clears its name). A
+name is kept in 39 bytes of UTF-8, so of 20 accented letters (2 bytes each)
+the last is cut, and without any `~`, which the game would read as a colour
+code. The help shows the
 disc's own confirm and back buttons. The menu's list moves up a row's
 height (16 px) so its seventh row stays clear of the control help under
 it (to the top of the screen with the [Wardrobe](#wardrobe)'s eighth, which

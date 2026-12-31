@@ -255,6 +255,7 @@ function game(options: { favorites?: boolean; card?: boolean; pouch?: number } =
     pressed: 0,
     windows: [] as string[],
     typed: "",
+    chars: 0,
     drew: [] as number[],
   };
   cpu.native.set(SMITHY.rf_tree_trigger, () => smithy.pressed);
@@ -286,6 +287,7 @@ function game(options: { favorites?: boolean; card?: boolean; pouch?: number } =
     // The keyboard writes what was typed and its result, and is up until the next frame.
     cpu.setU8(KEYBOARD + SMITHY.rf_keyboard_busy, 1);
     const out = reg(8);
+    smithy.chars = reg(9);
     [...smithy.typed, "\0"].forEach((c, k) => cpu.setU16(out + k * 2, c.charCodeAt(0)));
     cpu.setU32(KEYBOARD + 0x34, OSK);
     cpu.setU32(OSK + 0x2c, 2);
@@ -696,6 +698,26 @@ test("at ten notches the smith speaks once, and the weapon can be named", () => 
   g.shop(CROSS);
   g.shop();
   assert.equal(g.card(BOX + 3 * 12), null, "an empty name takes it off");
+});
+
+test("a name holds 20 characters, fewer when many are accented, and stays in its record", () => {
+  const g = game();
+  g.slot(3, 7);
+  g.equip(3);
+  for (let n = 0; n < 10; n++) g.clear({ [RATHALOS]: 1 });
+  g.box(3);
+  g.shop(TRIANGLE);
+  const name = (typed: string) => {
+    g.smithy.typed = typed;
+    g.shop(CROSS);
+    g.shop();
+    return Buffer.from(g.card(BOX + 3 * 12)!, "latin1").toString();
+  };
+  assert.equal(name('Wyvern Blade "Maple"'), 'Wyvern Blade "Maple"');
+  assert.equal(g.smithy.chars, 21, "with its 0");
+  assert.equal(name("Épée du Seigneur été"), "Épée du Seigneur été");
+  assert.equal(name("é".repeat(20)), "é".repeat(12), "cut at a whole character");
+  assert.match(g.shop().text, /Attack Up\n5000z/, "its boons are untouched");
 });
 
 test("boons by rank, and a byte per weapon with whether it has an element", () => {

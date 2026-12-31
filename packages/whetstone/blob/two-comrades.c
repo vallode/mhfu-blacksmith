@@ -565,9 +565,7 @@ static void call(u8 *arg) {
     plate = 0;
   } else if (k == PLATE_TEXT) {
     /* print(printer, name), inside a Comrade's name plate. */
-    if (!plate) return;
-    m->handled = 1;
-    m->result = (s32)((u32 (*)(u32, const u8 *))m->game)(m->args[0], plate);
+    if (plate) m->args[1] = (u32)plate; /* felyne-rename.c, next, may cut it */
   } else if (k == AWARD) {
     quest_end(m);
   } else if (k == TAUGHT) {
