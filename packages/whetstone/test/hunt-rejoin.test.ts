@@ -35,13 +35,15 @@ for (const [region, expected] of Object.entries(ON_DISC)) {
     // It goes in with the system call the game doesn't import.
     const edits = new Edits(game);
     const { testing } = applyMods(game, edits, defaultWhetstoneSettings(), { huntRejoin: true });
-    assert.equal(testing.length, 1);
-    assert.match(testing[0]!, /^Hunt rejoin: /);
+    assert.equal(testing.length, 2);
+    assert.match(testing[0]!, /Item List is left out/);
+    assert.match(testing[1]!, /gets back into it/);
     // Off with online play, it takes no room, so nothing makes way for it.
     if (region === "EU") {
       const settings = { ...defaultWhetstoneSettings(), "online.play": false };
-      const { reports } = applyMods(game, new Edits(game), settings, { huntRejoin: true });
+      const { reports, testing } = applyMods(game, new Edits(game), settings, { huntRejoin: true });
       assert.ok(reports.some((r) => r.title === "Item List"));
+      assert.deepEqual(testing, []);
     }
     const out = edits.eboot();
     const imports = findImports(out, codeSegment(out)!);

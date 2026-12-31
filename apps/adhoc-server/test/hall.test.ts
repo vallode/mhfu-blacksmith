@@ -1034,6 +1034,20 @@ test("the quest one is out on next isn't said to be done as the last, never know
   assert.equal(h.said().filter((line) => line.startsWith("done")).length, 1);
 });
 
+test("one with a lost hunter's MAC and nickname elsewhere doesn't end their quest", () => {
+  for (const same of [true, false]) {
+    const h = hunting(undefined, "10.0.0.1");
+    h.hub.closed(h.lost.ctl);
+    h.said();
+    player(h.hub, 1, "MHP2Q003", "WHST00002", "P1", same ? "10.0.0.1" : "10.0.0.2", 20001);
+    assert.equal(h.said().filter((line) => line.startsWith("done")).length, Number(same));
+    const back = player(h.hub, 1, "MHP2Q001", "WHST00002", "P1", "10.0.0.1");
+    h.hub.data(back.po, taken(5, 1));
+    const { quest } = coreOf(h.hub).sessions.users.get("020000000001")!;
+    assert.equal(quest?.id, same ? undefined : 2);
+  }
+});
+
 test("one out on another quest stays on it as their last login goes", () => {
   const h = hunting();
   h.hub.data(h.lost.ctl, Uint8Array.of(OPCODE_PING));

@@ -772,7 +772,7 @@ export function applyMods(
     const clashes = fucompleteClashes(game, edits);
     if (clashes.length > 0) reports.push(fucompleteReport(clashes));
   }
-  return { reports, testing: testingNotes(options, blob) };
+  return { reports, testing: testingNotes(options, blob, settings !== given) };
 }
 
 /** What one that goes after the code loader is given: also what went in with it. */
@@ -1787,8 +1787,9 @@ function noteMonsterBoosts(settings: ModSettings, ai: MonsterAi, { boosts }: Lin
 }
 
 /** The testing options that changed this disc, for the log, in this order. */
-function testingNotes(options: ModsOptions, blob: LinkedBlob): string[] {
+function testingNotes(options: ModsOptions, blob: LinkedBlob, noItemList: boolean): string[] {
   const notes: string[] = [];
+  if (noItemList) notes.push("Hunt rejoin: the Item List is left out, to make room.");
   if (blob.perksIn && options.perksBoard) {
     notes.push(
       "Perks design board: the Guild Hall Felyne opens the design board, every perk is for sale and the gates are met in part. This disc is not for play.",
@@ -1821,7 +1822,7 @@ function testingNotes(options: ModsOptions, blob: LinkedBlob): string[] {
   }
   if (options.huntRejoin && blob.prepared.has(huntRejoin)) {
     notes.push(
-      "Hunt rejoin: a hunter whose connection was lost in a quest gets back into it. The Item List is left out, to make room. This disc is not for play.",
+      "Hunt rejoin: a hunter whose connection was lost in a quest gets back into it. This disc is not for play.",
     );
   }
   return notes;

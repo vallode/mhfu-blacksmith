@@ -51,6 +51,7 @@ export interface Away extends Hunt {
   group: string;
   at: number;
   mac: string;
+  addrKey?: string;
 }
 
 /**
@@ -201,7 +202,13 @@ export class Groups {
   }
 
   private putAway(conn: Conn, group: string): void {
-    const was = { group, mac: conn.mac!, at: this.hub.now(), ...huntOf(conn) };
+    const was = {
+      group,
+      mac: conn.mac!,
+      addrKey: conn.addrKey,
+      at: this.hub.now(),
+      ...huntOf(conn),
+    };
     remember(this.away, who(conn), was, undefined, (name, oldest) => this.gone(name, oldest));
   }
 
@@ -214,11 +221,13 @@ export class Groups {
   private welcomeBack(conn: Conn, group: Group): void {
     const name = who(conn);
     const was = this.away.get(name);
+    // Another's, with the same MAC (PPSSPP's extra windows) and nickname: theirs waits on.
+    if (was && was.group !== group.key && was.addrKey !== conn.addrKey) return;
     this.away.delete(name);
     if (was && (was.group !== group.key || this.hub.now() - was.at >= AWAY_MS))
       this.gone(name, was);
     else if (was) {
-      const { group: _, mac: __, at: ___, ...hunt } = was;
+      const { group: _, mac: __, at: ___, addrKey: ____, ...hunt } = was;
       conn.onItIf = hunt;
       this.hub.options.quests?.back(conn.mac!, name);
     } else {
