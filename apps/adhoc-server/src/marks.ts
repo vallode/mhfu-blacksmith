@@ -22,6 +22,9 @@
  *   hall time only grows there.
  * - Team (3): the accounts in `team` (TEAM_ACCOUNTS), and only while they're
  *   there: it says who a hunter really is, so it's never kept in the store.
+ * - Bug Hunter (4): whoever reported a bug that was fixed, when a moderator says
+ *   so to the bot, by closing the report as resolved or with /bughunter
+ *   (`bugHunter`).
  *
  * An account shows the mark it chose (the bot's /mark, through api.ts's
  * /marks), or none; until it chooses, Team if it has it, else its lowest.
@@ -51,6 +54,7 @@ export const MARKS = 12;
 export const EARLY_TESTER = 1;
 export const HALL_REGULAR = 2;
 export const TEAM = 3;
+export const BUG_HUNTER = 4;
 /** The end of 22 December 2026 (Pacific), before Whetstone's holiday beta: EARLY_TESTER_UNTIL's default. */
 export const DEFAULT_EARLY_TESTER_UNTIL = "2026-12-23T00:00:00-08:00";
 /** Hall time an account's hunters need for Hall Regular: 12 hours. */
@@ -191,6 +195,11 @@ export class Marks {
   /** The account has the Discord server's Playtester role: Early Tester, whenever it linked. */
   playtester(discordId: string): void {
     this.options.store.give(discordId, EARLY_TESTER, this.now());
+  }
+
+  /** The account reported a bug that was fixed: Bug Hunter, whether it has linked a hunter yet or not. */
+  bugHunter(discordId: string): void {
+    this.options.store.give(discordId, BUG_HUNTER, this.now());
   }
 
   /** The mark the account shows: the one it chose, if it still has it, else Team, else its lowest; 0 for none. */

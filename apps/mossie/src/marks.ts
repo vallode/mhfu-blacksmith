@@ -29,11 +29,15 @@ export const NO_MARK = "none";
 /** The Discord server's Playtester role: whoever has it gets Early Tester. */
 export const PLAYTESTER_ROLE = "1577431334509346956";
 
+/** The mark for reporting a bug that was fixed (bug-hunter.ts gives it). */
+export const BUG_HUNTER = 4;
+
 /** The marks by the number the server and the disc know them by, and how each is earned. */
 export const MARKS = [
   { id: 1, name: "Early Tester", earned: "played Whetstone while it was in early testing" },
   { id: 2, name: "Hall Regular", earned: "spent 12 hours in the Online Gathering Halls" },
   { id: 3, name: "Team", earned: "are on the Whetstone team" },
+  { id: BUG_HUNTER, name: "Bug Hunter", earned: "reported a bug that was fixed" },
 ] as const;
 
 const markName = (id: number) => MARKS.find((m) => m.id === id)?.name ?? `Mark ${id}`;
@@ -51,7 +55,8 @@ export const MARK_OPTIONS = [
   },
 ] as const;
 
-interface MarksAnswer {
+/** The server's answer to /marks. */
+export interface MarksAnswer {
   linked: boolean;
   marks: number[];
   shown: number;

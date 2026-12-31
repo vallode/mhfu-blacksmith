@@ -220,7 +220,9 @@ can stand in for them. On top:
   to the accounts in `TEAM_ACCOUNTS` (Discord IDs, with commas between; a
   reload reads it again), so players can tell the real ones from someone
   using their name; unlike the others it's gone once the account is off the
-  list. An account shows the mark it picks with the
+  list. Bug Hunter goes to whoever reported a bug that was fixed, linked or not,
+  when a moderator closes the report as resolved with the bot's `/close` or
+  names them with its `/bughunter`; the bot sends `bugHunter`. An account shows the mark it picks with the
   bot's `/mark` (`POST /marks`, signed as the linking API), or none; until it
   picks, Team if it has it, else its lowest. In a hall, a disc asks the beacon every few
   seconds (`MARKS_ASK`, a link packet, from its port 20103, or 20109, or in the village 20100), and is answered

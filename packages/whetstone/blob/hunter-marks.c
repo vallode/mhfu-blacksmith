@@ -55,8 +55,13 @@ extern u8 *const rf_printer[]; /* the text printer's global */
 /* signal-bars.c's (weak: not in the blob, no bars): the bars are switched on. */
 __attribute__((weak)) u32 rf_signal_on(void);
 
-/* The marks' icons, as fills (scripts/mark-icons.mjs, from assets/marks/). */
+/* The marks' icons, our own sprite sheet (scripts/mark-icons.mjs, from assets/marks/). */
 #include "mark-icons.h"
+
+/* The frame's display lists (game.h's GFX_*), and the routine that links a block of commands into a HUD layer's. */
+extern u8 *const rf_marks_lists[]; /* the lists object's global */
+extern void rf_marks_link(u8 *lists, u32 *commands, u32 words, u32 layer);
+#define LAYERS 20
 
 #define ICON_W 12
 #define ICON_H 16
@@ -286,29 +291,57 @@ static u32 mark_by_mac(const u8 *mac) {
 }
 
 /*
- * Mark n (from 1) with its top left at (x, y), `size` sixteenths of its own
- * size. A smaller one's pixels are picked from the whole one's with both ends
- * kept, and its outline goes on last, a pixel at least, so none of it is lost.
+ * Mark n (from 1) with its top left at (x, y), `size` sixteenths of its own size (WHOLE down to 10, even),
+ * in the HUD layer `layer`: one sprite off our sheet, which has each size drawn already. It's linked into the
+ * frame's list as the game links its own (`cap`, EU 0x0882A9DC): the vertices in the list's buffer, then the
+ * commands, then link(), which overwrites the last two words. ratio.c moves its vertices with everyone's.
+ * The game sets its texture again before each sprite, so ours stays set for nobody.
  */
 #define WHOLE 16
-#define OUTLINE 0x141414
-/* The first of `span` + 1 pixels that shows the whole mark's pixel `at` or one past it. */
-static s32 shrunk(s32 at, s32 span) { return (at * span - span / 2 + MARK_SIZE - 2) / (MARK_SIZE - 1); }
-static void draw(u32 hud, u32 n, s32 x, s32 y, s32 size) {
-  const s32 span = (MARK_SIZE * size + WHOLE / 2) / WHOLE - 1;
-  for (u32 outline = 0; outline < 2; outline++) {
-    for (u32 k = mark_starts[n - 1]; k < mark_starts[n]; k++) {
-      const struct mark_rect *q = &mark_rects[k];
-      if ((q->rgb == OUTLINE) != outline) continue;
-      const s32 left = shrunk(q->x, span), top = shrunk(q->y, span);
-      s32 w = shrunk(q->x + q->w, span) - left, h = shrunk(q->y + q->h, span) - top;
-      if (outline && !w) w = 1;
-      if (outline && !h) h = 1;
-      if (!w || !h) continue;
-      rf_call9(rf_fill, hud, (u32)(x + left), (u32)(y + top), (u32)w, (u32)h, q->rgb >> 16,
-               (q->rgb >> 8) & 0xff, q->rgb & 0xff, 0xff);
-    }
+#define VERTEX_WORDS 6 /* two corners */
+#define COMMANDS 20
+static u32 ge(u32 op, u32 value) { return op << 24 | (value & 0xffffff); }
+static void draw(u32 layer, u32 n, s32 x, s32 y, u32 size) {
+  u8 *const lists = *rf_marks_lists;
+  if (layer >= LAYERS) return;
+  u32 **const filled = (u32 **)(lists + GFX_LIST_END);
+  u32 *const block = *filled;
+  const u8 *const list = lists + GFX_LISTS + *(u32 *)(lists + GFX_INDEX) * GFX_LIST_BYTES;
+  if ((u32)((u8 *)(block + VERTEX_WORDS + COMMANDS) - list) >= GFX_LIST_BYTES) return; /* full: the game draws no more either */
+  u32 step = (WHOLE - size) / MARK_STEP;
+  if (step >= MARK_SIZES) step = MARK_SIZES - 1;
+  const struct mark_cell *const cell = &mark_cells[n - 1][step];
+  const u32 pixels = (u32)mark_sheet, palette = (u32)mark_palettes[n - 1];
+  u32 *o = block;
+  /* A corner: where on the sheet, white, where on the screen. */
+  for (u32 k = 0; k < 2; k++) {
+    const u32 across = k ? cell->size : 0;
+    *o++ = (cell->v + across) << 16 | (cell->u + across);
+    *o++ = (u32)(x + (s32)across) << 16 | 0xffff;
+    *o++ = (u32)(y + (s32)across) & 0xffff;
   }
+  *o++ = ge(0xc2, 0); /* not swizzled */
+  *o++ = ge(0xc3, 4); /* 4 bits a pixel */
+  *o++ = ge(0xa0, pixels);
+  *o++ = ge(0xa8, (pixels >> 8 & 0xff0000) | MARK_SHEET_W);
+  *o++ = ge(0xb8, MARK_SHEET_LOG2);
+  *o++ = ge(0xc5, 0xff03); /* the palette's colours are RGBA8888 */
+  *o++ = ge(0xb0, palette);
+  *o++ = ge(0xb1, palette >> 8 & 0xff0000);
+  *o++ = ge(0xc4, 2); /* 16 of them */
+  *o++ = ge(0xcb, 0);
+  *o++ = ge(0xc6, 0); /* nearest: the game's text leaves it linear, which blurs a mark on a bigger or squashed screen */
+  *o++ = ge(0x1e, 1);
+  *o++ = ge(0xc9, 0x100); /* its colours and its alpha, times the vertices' */
+  *o++ = ge(0x50, 1);
+  *o++ = ge(0x12, 0x800116); /* u16 texels, 5551 colour, s16 screen pixels */
+  *o++ = ge(0x10, (u32)block >> 8 & 0xff0000);
+  *o++ = ge(0x01, (u32)block);
+  *o++ = ge(0x04, 0x060002); /* a sprite: two vertices */
+  *o++ = ge(0x10, 0); /* the jump to the layer's next block, link()'s to write */
+  *o++ = ge(0x08, 0);
+  *filled = o;
+  rf_marks_link(lists, block + VERTEX_WORDS, (u32)(o - block) - VERTEX_WORDS, layer);
 }
 
 /* A quest name plate's icon: `sprite(hud, x, y, r, g, b, sprite, 0)`, the mark in its place. */
@@ -317,7 +350,7 @@ static void plate(struct rf_menu *m) {
   const u32 mark = known ? mark_by_mac(rf_who_mac(rf_who_plate_unit((u32)m->s0), rf_net_own_mac)) : 0;
   if (!mark) return; /* the game draws the weapon icon */
   const s32 x = (s16)m->args[1], y = (s16)m->args[2];
-  draw(m->args[0], mark, x + (ICON_W - MARK_SIZE) / 2, y + (ICON_H - MARK_SIZE) / 2, WHOLE);
+  draw(*(u8 *)(m->args[0] + HUD_LAYER), mark, x + (ICON_W - MARK_SIZE) / 2, y + (ICON_H - MARK_SIZE) / 2, WHOLE);
   m->handled = 1;
   m->result = 0;
 }
@@ -368,7 +401,7 @@ static void tag(u8 *arg) {
   const u32 mark = mode == VILLAGE ? village_mark(mac) : mark_by_mac(mac);
   if (!mark) return; /* the game draws the weapon icon */
   const s32 x = (s16)m->args[1], y = (s16)m->args[2];
-  draw(m->args[0], mark, x + (ICON_W - MARK_SIZE) / 2, y + (ICON_H - MARK_SIZE) / 2, WHOLE);
+  draw(*(u8 *)(m->args[0] + HUD_LAYER), mark, x + (ICON_W - MARK_SIZE) / 2, y + (ICON_H - MARK_SIZE) / 2, WHOLE);
   m->handled = 1;
   m->result = 0;
 }
@@ -377,9 +410,7 @@ static void tag(u8 *arg) {
  * A ghost's name tag in the village (village-ghosts.c's rf_ghost_tag, before it prints the name), its name
  * at (x, y) in the HUD layer `layer` (9 to 14), its glyphs `glyph_w` wide (16,
  * or less for a hunter far away; the mark shrinks with it): its MAC is asked about, and
- * its mark drawn where the hall's icon would be. The fill reads nothing of
- * its HUD but the layer byte (test/hunter-marks.test.ts checks each disc's),
- * so it's given one of its own.
+ * its mark drawn where the hall's icon would be.
  */
 void rf_marks_tag(u32 layer, const u8 *mac, s32 x, s32 y, u32 glyph_w) {
   const s32 size = (s32)glyph_w; /* a full-size name's glyphs are WHOLE wide */
@@ -387,10 +418,8 @@ void rf_marks_tag(u32 layer, const u8 *mac, s32 x, s32 y, u32 glyph_w) {
   const u32 mark = village_mark(mac);
   if (!mark) return;
   rf_text_now(*rf_printer); /* over the names of the hunters behind */
-  static u8 hud_layer;
-  hud_layer = (u8)layer;
-  draw((u32)&hud_layer - HUD_LAYER, mark, x + ((-ICON_LEFT + (ICON_W - MARK_SIZE) / 2) * size >> 4), /* to the left and up, not to 0 */
-       y + ((-ICON_UP + (ICON_H - MARK_SIZE) / 2) * size >> 4), size);
+  draw(layer, mark, x + ((-ICON_LEFT + (ICON_W - MARK_SIZE) / 2) * size >> 4), /* to the left and up, not to 0 */
+       y + ((-ICON_UP + (ICON_H - MARK_SIZE) / 2) * size >> 4), glyph_w);
 }
 
 void rf_hunter_marks_init(u32 reason, u8 *save) {

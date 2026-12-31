@@ -37,10 +37,14 @@ const MARKS_EXTERNS = {
   rf_printer: 0x08a7f000,
   rf_text_draw: 0x08a7f040,
   rf_marks_cap: CAP,
+  rf_marks_lists: 0x08a7f080,
+  rf_marks_link: 0x08a7f0c0,
   rf_marks_site: FIRST_CALL_SITE + 1,
   rf_marks_plate_site: FIRST_CALL_SITE,
   rf_ghost_online_now: 0x08a80000,
 };
+/** The frame's display lists, which a mark's sprite goes into. */
+const LISTS = 0x09c00000;
 const STATE = 0x09a30000;
 const PLAYERS = 0x09a50000;
 const UNITS = 0x09a4f07c;
@@ -191,6 +195,10 @@ function signalBlob({ marks = false, mode = 2, chosen = 0 } = {}) {
     });
     return 0;
   });
+  let marksDrawn = 0;
+  cpu.setU32(MARKS_EXTERNS.rf_marks_lists, LISTS);
+  cpu.setU32(LISTS + 0x80198, LISTS + 0x198);
+  cpu.native.set(MARKS_EXTERNS.rf_marks_link, () => (marksDrawn++, 0));
   let icons = 0;
   cpu.native.set(SPRITE, () => (icons++, 0));
   cpu.native.set(CAP, () => 0);
@@ -232,6 +240,7 @@ function signalBlob({ marks = false, mode = 2, chosen = 0 } = {}) {
      */
     plate: (n: number, { call = 0, s0 = COLOURS + n * 4 } = {}) => {
       fills.length = 0;
+      marksDrawn = 0;
       icons = 0;
       cpu.reg[16] = s0;
       cpu.reg[8] = 0xff;
@@ -239,16 +248,15 @@ function signalBlob({ marks = false, mode = 2, chosen = 0 } = {}) {
       cpu.reg[10] = 0x1e0;
       cpu.reg[11] = 0;
       cpu.call(hooks.calls[call]!, [HUD, 40, 60, 0xff]);
-      // The bars are 16 fills, three of them bodies in a level's colour or grey;
-      // anything else is Hunter marks' mark.
+      // The bars are 16 fills, three of them bodies in a level's colour or grey.
       const bodies = fills
         .filter((f) => f.w === 3 && f.h > 1 && BODIES.has(f.rgb))
         .sort((a, b) => a.x - b.x);
       const drawn = bodies.length === 3;
       return {
         icon: icons > 0,
-        /** Fills that aren't the bars' (Hunter marks' mark). */
-        others: fills.length - (drawn ? BAR_FILLS : 0),
+        /** Hunter marks' marks, and fills that aren't the bars'. */
+        others: marksDrawn + fills.length - (drawn ? BAR_FILLS : 0),
         bars: drawn
           ? {
               lit: bodies.map((f) => f.rgb),
