@@ -294,6 +294,7 @@
       "HUD display": "HUD display",
       "Numbers": "Números",
       "Camera": "Cámara",
+      "Graphics": "Graphics",
       "Hunter": "Cazador",
       "Sound": "Sonido",
       "Accessibility": "Accesibilidad",
@@ -310,8 +311,8 @@
       "ALWAYS": "SIEMPRE"
     },
     "monster-shadows.o": {
-      "Monster shadows": "Monster shadows",
-      "Monsters cast shadows of\ntheir own shape. Off: the\ngame's round ones. Soft:\nsofter edges, but slower.": "Monsters cast shadows of\ntheir own shape. Off: the\ngame's round ones. Soft:\nsofter edges, but slower.",
+      "Shadows": "Shadows",
+      "Hunters and monsters cast\nshadows of their own shape.\nOff: the game's round ones.\nSoft: softer, but slower.": "Hunters and monsters cast\nshadows of their own shape.\nOff: the game's round ones.\nSoft: softer, but slower.",
       "OFF": "OFF",
       "ON": "ON",
       "SOFT": "SOFT"
