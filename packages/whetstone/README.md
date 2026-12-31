@@ -547,6 +547,12 @@ toolchain and what else was tried.
   file; a new one takes the next format number and the old ones stay
   readable.
 
+## Playing a checkout
+
+`pnpm play` builds the disc of the checkout it's run in, uncommitted changes
+included, and opens it in PPSSPP (macOS) with your own save: `scripts/play.ts`.
+It's FUComplete's; `pnpm play eu` and `pnpm play jp` are the others.
+
 ## Hunting bugs
 
 `pnpm hunt run` lets bots loose on the EU disc in headless PPSSPP and keeps a

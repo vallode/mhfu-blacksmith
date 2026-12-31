@@ -201,7 +201,7 @@ function makeHarness(
   const fills: Fill[] = [];
   const sounds: number[] = [];
   const owed: number[] = [];
-  const again: { hud: number; em: number }[] = [];
+  const again: { hud: number; em: number; count: number }[] = [];
   const spawnCalls: { monsters: number; record: number }[] = [];
   let heldOverride: Stack[] | null = null;
 
@@ -363,7 +363,7 @@ function makeHarness(
     return SPAWNED + spawnCalls.length * 0x800;
   });
   cpu.native.set(FN.rf_pact_again, (c) => {
-    again.push({ hud: c.reg[4]! >>> 0, em: c.reg[5]! >>> 0 });
+    again.push({ hud: c.reg[4]! >>> 0, em: c.reg[5]! >>> 0, count: c.reg[6]! >>> 0 });
     return 0;
   });
   cpu.native.set(FN.rf_pact_owed, (c) => {
@@ -1635,7 +1635,7 @@ test("accepting tells the pact of the second hunt, by the HUD and its monster", 
   const h = makeHarness();
   h.offer({ waits: 9, em: 1 });
   reopen(h);
-  assert.deepEqual(h.again, [{ hud: HUD, em: 1 }]);
+  assert.deepEqual(h.again, [{ hud: HUD, em: 1, count: 1 }]);
 });
 
 test("a pact's share of the clock shortens the second hunt's twenty minutes, rounded up", () => {

@@ -727,11 +727,11 @@ __attribute__((weak)) s32 rf_pact_spent(void);
 __attribute__((weak)) u32 rf_pact_open(void);
 /*
  * The pacts in an emergency quest (emergency.c). They stay in force through
- * its second hunt, which starts with rf_pact_again(hud, em); their share of
- * its clock is 1 / rf_pact_time_share(). Equipment they pay is held with the
- * other rewards, until rf_pact_owed gives it `times` over (0: it's lost).
+ * its second hunt, which starts with rf_pact_again(hud, em, count): `count`
+ * of `em` to hunt. Their share of its clock is 1 / rf_pact_time_share().
+ * Equipment they pay is held with the other rewards, until rf_pact_owed gives it `times` over (0: it's lost).
  */
-__attribute__((weak)) void rf_pact_again(u8 *hud, u32 em);
+__attribute__((weak)) void rf_pact_again(u8 *hud, u32 em, u32 count);
 __attribute__((weak)) u32 rf_pact_time_share(void);
 __attribute__((weak)) void rf_pact_owed(u32 times);
 /*
