@@ -47,7 +47,7 @@ const EXTERNS = {
   rf_shadows_mode: 2, // on (+ 1)
   rf_game_task: GAME_TASK,
   rf_monsters: 0x09c121b0,
-  rf_shadows_units: 0x089cbd00,
+  rf_who_units: 0x089cbd00,
 };
 const JOINTS = 0x09a16000;
 /** Over the ground, in the blob. */
@@ -169,7 +169,7 @@ function quest({
     cpu.setU32(effect, SHADOW_TABLE);
     cpu.setU32(effect + 0xc, unit);
   }
-  cpu.setU32(EXTERNS.rf_shadows_units, UNITS);
+  cpu.setU32(EXTERNS.rf_who_units, UNITS);
   cpu.setU32(UNITS + 0xc + 4, COMRADE);
   cpu.setU8(COMRADE + 0x1e8, 12);
   cpu.setU8(MONSTER + 0x1e9, 1);
@@ -603,6 +603,30 @@ test("one up a cliff the light leans into has its shadow at the foot of it", () 
   q.cpu.setU32(CELL + 12, 0xffffffff);
   q.joints(0, 50, 100, 150);
   near(q.draw().matrix![10]!, LIFT - 3000);
+});
+
+test("one hopping beside a step isn't given a floor far under both", () => {
+  const q = quest({ y: 1010, camera: 3000 });
+  // At 1,000 the ground it's over, x = 495 up; at 1,015 the step below that; and the lower path at 0.
+  const tiers = [
+    [495, 1000, 0, 495, 1000, 20000, 20000, 1000, 0],
+    [495, 1015, 0, 495, 1015, 20000, -20000, 1015, 0],
+  ];
+  tiers.forEach((corners, t) => {
+    const at = TRIANGLES + 0x80 + t * 0x40;
+    corners.forEach((v, k) => q.cpu.setU32(at + 4 + k * 4, bits(v)));
+    [0, 1, 0, -corners[1]!].forEach((v, k) => q.cpu.setU32(at + 0x28 + k * 4, bits(v)));
+    q.cpu.setU32(CELL + 8 + t * 4, at);
+  });
+  q.cpu.setU32(CELL + 16, 0xffffffff);
+  const { matrix } = q.draw();
+  near(matrix![10]!, 1000 + LIFT - 3000, 8);
+});
+
+test("on a hillside too steep for a ledge's limit a hunter's shadow lies along it", () => {
+  const q = quest({ light: [0, 1, 0], y: 350, camera: 3000 });
+  q.ground(0, 0.7);
+  near(hunter(q)().matrix![1]!, 0.7, 0.01);
 });
 
 test("each part has a 60 FPS tag of its own, a pass's apart", () => {

@@ -23,7 +23,7 @@ import { decodeObjects } from "../blob/link.js";
 import { MONSTER_SHADOWS_OBJECTS } from "../blob/monster-shadows-object.js";
 import type { LoaderFeature } from "../mods.js";
 import { findStageCollision } from "./area-exits.js";
-import { findExtraHunter } from "./extra-hunter.js";
+import { findUnits } from "./extra-hunter.js";
 import { findSwapCall } from "./frames60.js";
 import { codeSegment, findUnique, maskImmediates } from "./mips.js";
 import { findMonsterExterns } from "./monster-hp.js";
@@ -82,8 +82,8 @@ export const monsterShadows: LoaderFeature = {
     const { ovl } = game.gameTask;
     const monsters = findMonsterExterns(ovl.reader.buf, ovl);
     if (typeof monsters === "string") return monsters;
-    const hunters = findExtraHunter(game);
-    if (typeof hunters === "string") return hunters;
+    const units = findUnits(game);
+    if (typeof units === "string") return units;
     return {
       objects: monsterShadowObjects(),
       externs: {
@@ -93,7 +93,7 @@ export const monsterShadows: LoaderFeature = {
         rf_shadows_swap: frame.swap,
         rf_shadows_draw: draw,
         rf_shadows_collision: collision,
-        rf_shadows_units: hunters.externs.rf_extra_units!,
+        rf_who_units: units,
         // Its place in the menu's choices, + 1: an extern's address is never 0 (`blob/monster-shadows.c`).
         rf_shadows_mode: ["off", "on", "soft"].indexOf(mode) + 1,
         rf_game_task: monsters.rf_game_task!,

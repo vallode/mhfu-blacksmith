@@ -24,6 +24,7 @@
 #include "rf.h"
 #include "rf-util.h"
 #include "floor.h"
+#include "who.h"
 
 typedef struct {
   float x, y, z;
@@ -36,7 +37,6 @@ extern const u8 rf_shadows_scene[];      /* the scene's draw, draw(scene): hook 
 extern const u8 rf_shadows_swap[];       /* the frame start's swap(gfx), which gives the lists */
 extern const u8 rf_shadows_draw[];       /* the game's draw of a shadow */
 extern u8 *const rf_shadows_collision[]; /* the global holding the stage's collision */
-extern u8 *const rf_shadows_units[];     /* the global holding the unit manager: the hunters */
 /* A constant, not an address: the disc's default, an index of `names`, + 1. */
 extern const u8 rf_shadows_mode[];
 
@@ -94,6 +94,7 @@ struct node {
 #define REACH 220.0f      /* how far round its middle the ground is felt for, at size 1 */
 #define HUNTER_REACH 60.0f
 #define STEEPEST 0.6f     /* a slope over this is a ledge or wall between two heights */
+#define STEEPEST_SIDES 1.5f /* unless it's as steep on both sides, up to this */
 #define ABOVE 120.0f      /* the floor is looked for from this far over its feet */
 #define BELOW 5000.0f     /* to this far under */
 #define SUNK 60.0f        /* its place this far under the floor: it's in the ground */
@@ -231,15 +232,21 @@ static int height(const u8 *floor, float x, float z, float feet, float *y) {
 /* The slope one way, from the heights a step either side; one that's missing or over a ledge is left out. */
 static float slope(const u8 *floor, float x, float z, float dx, float dz, float feet, float y) {
   const float step = dx + dz;
-  float sum = 0.0f, near;
-  u32 sides = 0;
+  float sum = 0.0f, steep = 0.0f, near;
+  u32 sides = 0, up = 0, down = 0;
   for (s32 way = -1; way <= 1; way += 2) {
     if (!height(floor, x + dx * (float)way, z + dz * (float)way, feet, &near)) continue;
     const float s = (near - y) * (float)way / step;
-    if (s > STEEPEST || s < -STEEPEST) continue;
+    if (s > STEEPEST || s < -STEEPEST) {
+      up += s > 0.0f && s < STEEPEST_SIDES;
+      down += s < 0.0f && s > -STEEPEST_SIDES;
+      steep += s;
+      continue;
+    }
     sum += s;
     sides++;
   }
+  if (up == 2 || down == 2) return steep * 0.5f; /* a hillside */
   return sides == 2 ? sum * 0.5f : sum;
 }
 
@@ -298,8 +305,11 @@ static struct ground *ground_of(const u8 *m, float lean_x, float lean_z) {
   /* In the air, the ground its shadow falls on is some way off. */
   const float up = at[1] > y ? at[1] - y : 0.0f;
   float x = at[0] + lean_x * up, z = at[2] + lean_z * up;
-  /* No higher than its feet, or it's the top of a cliff the light leans into. */
-  if (up > 0.0f && !floor_at(floor, x, z, at[1] - BELOW, at[1], &y)) {
+  float there;
+  if (height(floor, x, z, at[1], &there) && there <= at[1]) {
+    y = there;
+  } else {
+    /* None, or over its feet: the top of a cliff or step the light leans into. Straight under it, then. */
     x = at[0];
     z = at[2];
   }
@@ -621,12 +631,12 @@ static u8 *shadow_of(const struct node *n) {
   if (!rf_in_ram_words(table) || table[EFFECT_DRAW] != (const void *)rf_shadows_draw || effect[SHADOW_KIND] == GLOW)
     return 0;
   u8 *unit = *(u8 *const *)(effect + SHADOW_UNIT);
-  const u8 *manager = *rf_monsters, *units = *rf_shadows_units;
+  const u8 *manager = *rf_monsters;
   if (!rf_in_ram_words(unit)) return 0;
   for (u32 k = 0; k < MANAGER_SLOTS && rf_in_ram_words(manager); k++)
     if (*(u8 *const *)(manager + MANAGER_MONSTERS + k * 4) == unit) return unit;
-  for (u32 k = 0; k < PLAYERS_COUNT && rf_in_ram_words(units); k++)
-    if (*(u8 *const *)(units + UNITS_SLOTS + k * 4) == unit) return unit[UNIT_TYPE] == TYPE_COMRADE ? 0 : unit;
+  for (u32 k = 0; k < PLAYERS_COUNT; k++)
+    if (rf_who_unit(k) == unit) return unit[UNIT_TYPE] == TYPE_COMRADE ? 0 : unit;
   return 0;
 }
 
