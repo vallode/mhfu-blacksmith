@@ -37,6 +37,10 @@ struct rf_gesture_run {
 };
 #define RF_GESTURE_ONCE 0xffff
 
+/* How any of a hunter's motions runs, by its lower body's ID; and its pose at `frame`, as rf_gesture_pose's, blended with nothing. */
+u32 rf_motion_find(u8 *h, u32 id, struct rf_gesture_run *run);
+u32 rf_motion_pose(u8 *h, u32 id, float frame, float (*out)[12]);
+
 /* The gesture the hunter unit `h` is making, 0 for none. */
 u32 rf_gesture_of(const u8 *h);
 /* How gesture `g` runs, asked through the hunter unit `h`: 0 if its motion isn't there. */

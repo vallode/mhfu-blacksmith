@@ -220,7 +220,9 @@ can stand in for them. On top:
   to the accounts in `TEAM_ACCOUNTS` (Discord IDs, with commas between; a
   reload reads it again), so players can tell the real ones from someone
   using their name; unlike the others it's gone once the account is off the
-  list. An account shows the mark it picks with the
+  list. Bug Hunter goes to whoever reported a bug that was fixed, linked or not,
+  when a moderator closes the report as resolved with the bot's `/close` or
+  names them with its `/bughunter`; the bot sends `bugHunter`. An account shows the mark it picks with the
   bot's `/mark` (`POST /marks`, signed as the linking API), or none; until it
   picks, Team if it has it, else its lowest. In a hall, a disc asks the beacon every few
   seconds (`MARKS_ASK`, a link packet, from its port 20103, or 20109, or in the village 20100), and is answered
@@ -674,9 +676,9 @@ right between runs on one machine's clock.
 
 ## Deploy
 
-It runs on three machines, as a systemd service on each: the home is Hetzner's
-CX33 in Falkenstein, beside the machine's Dokku, which it doesn't touch; Singapore
-is a Hetzner CPX02 of its own, and Miami a Vultr `vc2-1c-1gb` ([Linked servers](#linked-servers)). Every push to main that changes
+It runs on three machines, as a systemd service on each: the home is a small Hetzner
+machine in Nuremberg (1 core, 1 GB), Singapore a Hetzner CPX02, and Miami a Vultr `vc2-1c-1gb` ([Linked servers](#linked-servers)). Nothing else
+runs on any of them, so another service's hole can't let anyone at players' keys and accounts. Every push to main that changes
 `apps/adhoc-server` deploys itself, unless it changes only Markdown, `test/`,
 `deploy/` (the machines get that from `setup.sh`; `release.sh` runs on GitHub, from the next deploy on) or the testing scripts
 (`scripts/differential.ts`, `load.ts`, `soak.ts`)
@@ -783,7 +785,7 @@ in the kernel, and nothing is lost.
 
 2. Set up the server (Ubuntu 22.04 or later, or Debian 12 or later), as root. It installs
    Node 26 from NodeSource's apt repository and curl, the users, the systemd unit and
-   the key; if sshd only lets listed users in (`AllowUsers`, as on the CX33),
+   the key; if sshd only lets listed users in (`AllowUsers`),
    it adds `deploy` to the list; and it prints the machine's host key. With
    root logins off, through sudo:
 
@@ -977,9 +979,8 @@ and the stats, and is the code the tests cover.
 
 ## Cost
 
-The CX33, the home, is already rented, so it adds nothing up to the traffic it
-includes: 20 TB a month out in Hetzner's EU locations, then €1 a TB. Traffic
-in is free. The other two are rented for this:
+All three are rented for this. The home's price isn't recorded; traffic out of
+Hetzner's EU locations is 20 TB a month included, then €1 a TB. Traffic in is free.
 
 | Server              | Listed price, a month, untaxed | Traffic included |
 | ------------------- | ------------------------------ | ---------------- |
@@ -1060,7 +1061,7 @@ A datagram through the relay is 70 bytes (56 of ghost packet, 14 of relay
 header). A moving player sends 15 a second to each peer, a standing one 2.
 
 **Measured, live:** 8 headless PPSSPPs on this Mac through
-`adhoc.vallode.com` (the CX33, Node 26), all moving: all 8 joined `POKKE`
+`adhoc.vallode.com` (then on a Hetzner CX33, the home until 31 December 2026; Node 26), all moving: all 8 joined `POKKE`
 and each heard the other 7; the server relayed 839 datagrams a second at 4.6%
 of one core, 77 MB.
 

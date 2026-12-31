@@ -60,7 +60,8 @@ export class Monitoring {
   readonly history?: HistoryFile;
   readonly monitor: Monitor;
   private readonly lag: Lag;
-  private halls: ReturnType<Context["hub"]["counts"]>["halls"] = [];
+  /** Who is where, as the last sample has it. */
+  private counts: ReturnType<Context["hub"]["counts"]> | undefined;
   private liveFor = -1;
   private liveCache: ReturnType<Monitoring["readLive"]> | undefined;
   private unique: { at: number; view: UniqueView } | undefined;
@@ -138,7 +139,9 @@ export class Monitoring {
       users: s.users,
       connections: s.connections,
       groups: s.groups,
-      halls: this.halls,
+      hunters: this.counts?.hunters,
+      village: this.counts?.village,
+      halls: this.counts?.halls ?? [],
       totals: s.totals,
       clients: s.clients,
       servers: servers?.view(links, { release: options.release, startedAt: this.startedAt }),
@@ -169,7 +172,7 @@ export class Monitoring {
     const { all: counts, own } = hub.countsBoth();
     const inHalls = (c: typeof own) => c.halls.reduce((n, h) => n + h.hunters, 0);
     const ping = pings.now(s.at, own.hunters);
-    this.halls = counts.halls;
+    this.counts = counts;
     const cpu = process.cpuUsage();
     return {
       at: s.at,

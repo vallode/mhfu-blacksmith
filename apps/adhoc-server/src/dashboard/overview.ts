@@ -3,7 +3,7 @@ import { drawCharts } from "./charts.js";
 import { drawFigures } from "./figures.js";
 import { around, byId, set } from "./page.js";
 import { me, serverOf, servers, several, state } from "./state.js";
-import { duration, esc, inTraining, int } from "./text.js";
+import { duration, esc, inTraining, int, skelText } from "./text.js";
 
 /** The links that are down, as warnings: not for the moment a deploy takes. And those between two other servers. */
 const DOWN_MS = 5000;
@@ -92,6 +92,14 @@ byId("pick").addEventListener("click", (e) => {
   drawCharts();
 });
 
+/** The servers not counted, before the most at once. */
+function without(): string {
+  const away = servers()
+    .filter((v) => !v.connected)
+    .map((v) => v.short);
+  return away.length ? "Without " + away.join(" and ") + ": no link. " : "";
+}
+
 /** Only the tab in sight is drawn on each update; switching tabs draws it from the current state. */
 export function drawOverview(): void {
   const s = state.recent[state.recent.length - 1];
@@ -107,21 +115,19 @@ export function drawOverview(): void {
       if (x.hunters > peakMonth) peakMonth = x.hunters;
     });
     peakMonth = Math.max(peak, peakMonth);
-    const away = servers()
-      .filter((v) => !v.connected)
-      .map((v) => v.short);
     set(
       "peak",
-      (away.length ? "Without " + away.join(" and ") + ": no link. " : "") +
-        "Most at once: " +
-        int(peak) +
-        " in 24 h, " +
-        int(peakMonth) +
-        " in 30 days",
+      without() + "Most at once: " + int(peak) + " in 24 h, " + int(peakMonth) + " in 30 days",
     );
     set("t-village", int(s.village));
     set("t-halls", int(s.halls));
     drawFigures();
+  } else if (live?.hunters !== undefined && live.village !== undefined) {
+    // What the page was served with has these before the samples come.
+    set("hunters", int(live.hunters));
+    set("t-village", int(live.village));
+    set("t-halls", int(live.halls.reduce((n, h) => n + h.hunters, 0)));
+    byId("peak").innerHTML = esc(without()) + skelText("Most at once: 00 in 24 h, 00 in 30 days");
   }
   drawOverviewLinks();
   if (live) {

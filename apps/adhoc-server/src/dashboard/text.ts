@@ -86,6 +86,11 @@ export function skelBar(w: string, extra?: string): string {
   );
 }
 
+/** A bar in place of a text about as long as this one. */
+export function skelText(text: string): string {
+  return '<span class="skel" aria-hidden="true">' + esc(text) + "</span>";
+}
+
 export function or(n: number | undefined, fmt: (n: number) => string): string {
   return n === undefined ? "\u2013" : fmt(n);
 }

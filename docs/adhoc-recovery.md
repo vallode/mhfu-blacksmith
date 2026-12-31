@@ -6,15 +6,15 @@ once (**measured**, 23–27 December 2026), and one person to fix things.
 
 ## What happens by itself
 
-| What breaks                           | What players see                                                | What fixes it                                                                                                  |
-| ------------------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| The server process crashes            | Everyone on that server is dropped; discs in the village rejoin | systemd starts it again after 2 s, however often it crashes                                                    |
-| A release doesn't start               | Nothing                                                         | The deploy goes back to the last one (`deploy/receive.sh`)                                                     |
-| A release goes wrong within 5 minutes | Singapore's players may be dropped; the others notice nothing   | It goes to Singapore first, which gets the last one back; Germany and Miami never get it (`deploy/release.sh`) |
-| Singapore is down                     | Its players are dropped, then reach Germany at a higher ping    | Route 53's health check takes it out of `adhoc.vallode.com`. Not tried yet: a minute or two, **estimated**     |
-| Miami is down                         | The same                                                        | The same                                                                                                       |
-| Germany, the home, is down            | The same, to another server. Villages, halls and hunts work     | The same. Linking, marks, leaderboards, pact votes, Soullink and event quests wait for the home                |
-| The link between two breaks           | Players on one don't see those on the other                     | It reconnects by itself                                                                                        |
+| What breaks                           | What players see                                                | What fixes it                                                                                                                                                         |
+| ------------------------------------- | --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The server process crashes            | Everyone on that server is dropped; discs in the village rejoin | systemd starts it again after 2 s, however often it crashes                                                                                                           |
+| A release doesn't start               | Nothing                                                         | The deploy goes back to the last one (`deploy/receive.sh`)                                                                                                            |
+| A release goes wrong within 5 minutes | Singapore's players may be dropped; the others notice nothing   | It goes to Singapore first, which gets the last one back; Germany and Miami never get it (`deploy/release.sh`)                                                        |
+| Singapore is down                     | Its players are dropped, then reach Germany at a higher ping    | Route 53's health check takes it out of `adhoc.vallode.com`. Not tried yet: a minute or two, **estimated**                                                            |
+| Miami is down                         | The same                                                        | The same                                                                                                                                                              |
+| Germany, the home, is down            | The same, to another server. Villages, halls and hunts work     | The same: Miami had Europe within 2.5 minutes (**measured**, 31 December 2026). Linking, marks, leaderboards, pact votes, Soullink and event quests wait for the home |
+| The link between two breaks           | Players on one don't see those on the other                     | It reconnects by itself                                                                                                                                               |
 
 ## Who says so
 
@@ -170,7 +170,28 @@ anywhere else:
 If the old machine comes back after that, stop its server (`systemctl disable --now
 adhoc-server`) before anything else: two homes would each keep their own links.
 
-That's about an hour's work, **estimated**; it hasn't been rehearsed as a whole.
+It was done as a whole on 31 December 2026, from a machine that still ran: the home was away for 30 seconds,
+as the new one had been made ready beside it.
+
+## A machine can't be trusted any more
+
+Someone got into it, or may have. Don't clean it: make a new one, as above, and count every secret it held
+as known. Take none of them, and no program, from the old machine.
+
+1. Make the new machine ready beside the old, with a new deploy key, `LINK_SECRET` and `PEER_SECRET`, and event quests from
+   your own copies (`packages/whetstone/event-quests`, which isn't in git).
+2. Compare the newest backup with one from before it happened: a linked hunter's `key` and `discord_id` never change.
+3. Wait for a running deploy to end, then put the new machine's three secrets in the GitHub environment.
+4. Stop and disable the old server and its `cloudflared`, and put its last `links.db` on the new one, compared the same way.
+5. The new `PEER_SECRET` on the other servers, and `systemctl reload adhoc-server`. Until the DNS has changed, give them the home's address in
+   `PEERS` rather than its name. `ADHOC_API_SECRET` on Mossie.
+6. A new secret for the tunnel (Zero Trust › Networks › Tunnels), its old connections cut, then `tunnel.sh`.
+7. The DNS, Route 53's health check too. Players go to another server until then.
+8. A new alerts webhook, on the home and Mossie; delete the old one.
+9. Take a snapshot of the old machine and power it off.
+
+The other machines' `PEER_SECRET` gives no login to them, but look at theirs too: who logged in, and whether
+`server.mjs` is what its commit builds (the same bytes, if built with the lockfile's packages).
 
 ## Singapore's machine is gone
 

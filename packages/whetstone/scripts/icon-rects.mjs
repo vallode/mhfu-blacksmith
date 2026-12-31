@@ -1,6 +1,6 @@
-// A 16x16 sprite as the rectangles of one colour that make it up, for blob
-// code that draws icons with the HUD's fills (scripts/bestiary-icons.mjs,
-// scripts/mark-icons.mjs).
+// A 16x16 sprite as the rectangles of one colour that make it up:
+// scripts/bestiary-icons.mjs writes them for blob code that draws icons with
+// the HUD's fills, scripts/mark-icons.mjs makes its sprite sheet from them.
 import sharp from "sharp";
 
 export const SIZE = 16;

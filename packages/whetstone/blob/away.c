@@ -143,7 +143,7 @@ static void letter(u32 hud, s32 x, s32 y, s32 size, u32 grey) {
 
 void rf_away_mark(u8 *printer, s32 x, s32 y, u32 glyph_w) {
   rf_text_now(printer); /* over the names of the hunters behind */
-  /* The fill reads nothing of its HUD but the layer byte (test/hunter-marks.test.ts checks each disc's). */
+  /* The fill reads nothing of its HUD but the layer byte (test/away.test.ts checks each disc's). */
   static u8 layer;
   layer = (u8)(HUD_LAYER_FIRST + printer[PRINTER_LAYER]);
   const u32 hud = (u32)&layer - HUD_LAYER;

@@ -34,8 +34,11 @@ import {
 import { duration, int, skelBar } from "./text.js";
 import type { LogLine } from "../logbook.js";
 import type { Sample } from "../monitor.js";
-import type { DashboardEvents, SampleList } from "./events.js";
+import type { DashboardEvents, Hello, SampleList } from "./events.js";
 import type { Range, Tab } from "./state.js";
+
+// Nothing is painted before the script ends, with the skeleton drawn.
+document.documentElement.classList.add("drawn");
 
 /** The tab's icon: the logomark, from the look. */
 const logo = /url\(\s*["']?([^"')]+)/.exec(
@@ -156,6 +159,7 @@ addEventListener("hashchange", () => {
 const badge = byId("live");
 function connected(on: boolean, text: string): void {
   badge.classList.toggle("off", !on);
+  badge.classList.remove("opening");
   badge.lastChild!.textContent = text;
   state.on = on;
   retitle();
@@ -165,6 +169,13 @@ const source = new EventSource("events");
 /** Has `take` get the stream's events of a kind. */
 function on<K extends keyof DashboardEvents>(kind: K, take: (data: DashboardEvents[K]) => void) {
   source.addEventListener(kind, (e: MessageEvent<string>) => take(JSON.parse(e.data)));
+}
+
+function setRelease(h: Hello): void {
+  set(
+    "release",
+    (several() ? me().short + ", " : "") + (h.release ? "release " + h.release.slice(0, 7) : ""),
+  );
 }
 
 /** The history comes in pieces before the hello, kept aside till then: a reconnecting page shows what it had. */
@@ -195,10 +206,7 @@ on("hello", (h) => {
   comingLog = [];
   if (logState.q || logState.bad) searchLog();
   else queueLog();
-  set(
-    "release",
-    (several() ? me().short + ", " : "") + (h.release ? "release " + h.release.slice(0, 7) : ""),
-  );
+  setRelease(h);
   connected(true, "Live");
   render();
   drawCharts();
@@ -284,12 +292,23 @@ function renderConnecting(): void {
     "</tbody></table>";
   logEl.innerHTML = logSkeleton();
 }
+/** What the page was served with (dashboardPage): all but the samples and the log, so only those have skeletons. */
+const first = JSON.parse(byId("first").textContent || "null") as Hello | null;
+if (first) {
+  setLive(first.live, first.live.at);
+  setRelease(first);
+  set("uptime", "up " + duration(Date.now() - first.startedAt));
+}
 renderConnecting();
-// With no samples to draw them on, the servers' clocks go on.
+// With no samples to draw them on, the servers' clocks go on. The uptime doesn't: the server may be down.
 setInterval(() => {
-  if (!state.on && state.tab === "overview" && state.recent.length) drawFigures();
+  if (state.on || state.tab !== "overview") return;
+  if (state.recent.length) drawFigures();
+  else figuresConnecting();
 }, 10000);
 // The charts follow their boxes, which the grid sizes.
 if (window.ResizeObserver) new ResizeObserver(drawCharts).observe(root);
 else addEventListener("resize", drawCharts);
+// The panels' widths go by the servers, and the charts by the panels.
+render();
 show(location.hash.slice(1));

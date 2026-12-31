@@ -177,6 +177,8 @@ export function handleApi(
         return { status: 400, json: { error: "show" } };
       // The bot saw the Playtester role on them: before `show`, which may pick the mark it gives.
       if (input.playtester === true) marks.playtester(input.discordId);
+      // A moderator rewarded their bug report.
+      if (input.bugHunter === true) marks.bugHunter(input.discordId);
       const changed = show === undefined ? undefined : marks.show(input.discordId, show as number);
       return {
         status: 200,

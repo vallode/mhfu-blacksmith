@@ -470,7 +470,7 @@ jobs:
       # A machine that fails leaves the others' deploys alone.
       fail-fast: false
       matrix:
-        # adhoc-server: the CX33 in Falkenstein. adhoc-server-sg: Singapore.
+        # adhoc-server: the home, in Nuremberg. adhoc-server-sg: Singapore.
         # adhoc-server-us: Miami.
         server: [adhoc-server, adhoc-server-sg, adhoc-server-us]
         exclude:

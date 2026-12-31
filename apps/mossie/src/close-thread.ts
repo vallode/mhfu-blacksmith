@@ -8,11 +8,14 @@
  *    of any status tag it had (Open, In progress, Planned…);
  * 2. the thread locked and archived, so only moderators can reopen it;
  * 3. for a /bug report with a GitHub issue, that issue closed as completed or
- *    not planned.
+ *    not planned;
+ * 4. resolved in the bug report channel (BUG_REPORT_CHANNEL_ID), the Bug Hunter
+ *    mark given to whoever reported it (bug-hunter.ts).
  *
  * It needs DISCORD_BOT_TOKEN, and the bot needs Manage Threads there; GITHUB_TOKEN for the issue. Only members who
  * can Manage Threads see the command, and the bot checks that again.
  */
+import { giveBugHunter, reporterOf } from "./bug-hunter.js";
 import { DEFAULT_GITHUB_REPO } from "./bug-report.js";
 import {
   API,
@@ -29,6 +32,7 @@ import {
   type Interaction,
   type InteractionResponse,
 } from "./discord.js";
+import type { LinkEnv } from "./link.js";
 
 export const CLOSE_COMMAND = "close";
 
@@ -82,10 +86,11 @@ export const CLOSE_COMMANDS = [
   },
 ] as const;
 
-export interface CloseEnv {
+export interface CloseEnv extends LinkEnv {
   DISCORD_BOT_TOKEN?: string;
   GITHUB_TOKEN?: string;
   GITHUB_REPO?: string;
+  BUG_REPORT_CHANNEL_ID?: string;
 }
 
 interface ForumTag {
@@ -171,6 +176,24 @@ async function closeIssue(
   }
 }
 
+/** Gives whoever reported the bug the Bug Hunter mark; what to say about it. */
+async function rewardReporter(
+  message: DiscordMessage | undefined,
+  env: CloseEnv,
+  fetcher: typeof fetch,
+): Promise<string> {
+  const reporter = reporterOf(message);
+  if (!reporter)
+    return "couldn't tell who reported this, so gave no Bug Hunter mark (`/bughunter` gives it)";
+  try {
+    await giveBugHunter(reporter, env, fetcher);
+    // An account that shows another mark keeps showing it until it picks.
+    return `gave <@${reporter}> the Bug Hunter mark (\`/mark\` picks which of their marks shows)`;
+  } catch {
+    return `couldn't give <@${reporter}> the Bug Hunter mark (\`/bughunter\` tries again)`;
+  }
+}
+
 async function close(
   interaction: Interaction,
   outcome: Outcome,
@@ -213,13 +236,22 @@ async function close(
     ? closedTags(thread.applied_tags ?? [], parent.available_tags ?? [], outcome)
     : undefined;
 
+  const fixedBug =
+    outcome === "resolved" &&
+    Boolean(env.ADHOC_API_SECRET) &&
+    thread.parent_id != null &&
+    thread.parent_id === env.BUG_REPORT_CHANNEL_ID;
+
   const notes: string[] = [];
-  if (env.GITHUB_TOKEN) {
+  let message: DiscordMessage | undefined;
+  if (env.GITHUB_TOKEN || fixedBug) {
     // A forum post's first message has the thread's ID; a thread on a
     // message in a text channel has that message's.
     const where = forum ? threadId : (thread.parent_id ?? threadId);
     const starter = await discord("GET", `/channels/${where}/messages/${threadId}`);
-    const message = starter.ok ? ((await starter.json()) as DiscordMessage) : undefined;
+    message = starter.ok ? ((await starter.json()) as DiscordMessage) : undefined;
+  }
+  if (env.GITHUB_TOKEN) {
     const issue = linkedIssue(message, env.GITHUB_REPO || DEFAULT_GITHUB_REPO);
     if (issue) {
       notes.push(await closeIssue(issue, outcome, env, fetcher));
@@ -243,6 +275,7 @@ async function close(
   }
   if (forum && !tagged?.tag) notes.push(`found no ${label.toLowerCase()} tag in this forum to add`);
   else if (tagged?.tag) notes.push(`tagged it ${tagged.tag.name}`);
+  if (fixedBug) notes.push(await rewardReporter(message, env, fetcher));
   await reply(
     [`Closed this thread as ${label.toLowerCase()}.`, ...notes.map((n) => `It ${n}.`)].join("\n"),
   );
