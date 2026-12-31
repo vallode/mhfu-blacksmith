@@ -54,7 +54,7 @@ let go.
   discs and servers never read it. It goes out again as soon as it changes.
 - **In the hall** on the [shared socket](online-hall.md#the-features-shared-socket),
   broadcast to the hall: `LNG1` and a u32, a bit a language. Three times, 10
-  frames apart, on entering a hall and when it changes, every 5 seconds while
+  frames apart, on entering a hall (as the first packet of any kind is heard there) and when it changes, every 5 seconds while
   any is ticked, and once as someone new is heard. With none ticked it's said
   only if the last said weren't none, as the server may have those still. Not
   from a quest, where nothing shows it. What was heard is forgotten with the

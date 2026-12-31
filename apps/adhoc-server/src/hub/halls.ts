@@ -401,7 +401,8 @@ export class Halls {
       const was = conn.onItIf;
       conn.onItIf = undefined;
       const on = was && !this.onAnother(conn, was, news) ? was : undefined;
-      if (on) takeUp(conn, on);
+      // Home already, its disc says its languages itself, or has none to say.
+      if (on) takeUp(conn, news.state === OUT ? on : { ...on, languages: undefined });
       else if (was) {
         // One never known is over in the log as it hears of this one.
         if (was.quest) {

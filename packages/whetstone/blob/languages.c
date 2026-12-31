@@ -65,6 +65,8 @@ struct languages_packet {
 static u32 seen;  /* rf_net_ready's */
 static u32 said;  /* what was last told, in this hall or the last */
 static u32 told;  /* and this hall was, or has nothing to be */
+/* A packet came on this socket: until then the game may be on the list of halls, in no group to hear (hunter-marks.c, `heard`). */
+static u32 joined;
 static u32 since; /* frames since */
 static u32 again; /* times it's still to be said soon */
 static struct {
@@ -99,7 +101,7 @@ static void hall(u8 *ctrl) {
   (void)ctrl;
   const u32 ready = rf_net_up() ? rf_net_ready(&seen) : 0;
   if (ready != 1) { /* offline, or another hall: nobody has been told, nobody heard */
-    told = 0;
+    told = joined = 0;
     for (u32 k = 0; k < HEARD; k++) heard[k].mask = 0;
   }
   if (!ready) return;
@@ -129,6 +131,7 @@ static void hall(u8 *ctrl) {
     if (again) again--;
   }
   for (const struct rf_net_packet *p = rf_net_next(0); p; p = rf_net_next(p)) {
+    if (!joined) joined = 1, told = 0;
     if (p->length != sizeof(struct languages_packet) || p->data[0] != LANGUAGES_MAGIC) continue;
     if (!rf_same(p->mac, rf_net_own_mac, 6)) hear(p->mac, p->data[1] & KNOWN);
   }

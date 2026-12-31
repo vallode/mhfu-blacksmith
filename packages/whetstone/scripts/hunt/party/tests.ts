@@ -1200,8 +1200,8 @@ const languages: PartyTest = {
     await party.each((m) => m.joinHall(), [bobby]);
     await party.each((m) => m.seesAll(2), [anna, bobby]);
     const inHall = async (m: Member) => {
-      const b = await m.psp.read(m.variable("languages.c heard"), 8 * 16);
-      return Array.from({ length: 16 }, (_, k) => b.readUInt16LE(k * 8 + 6));
+      const b = await m.psp.read(m.variable("languages.c heard"), 10 * 16);
+      return Array.from({ length: 16 }, (_, k) => b.readUInt16LE(k * 10 + 6));
     };
     await seen("Anna's in the hall", [bobby], async (m) => (await inHall(m)).includes(EN | ES));
     await seen("Bobby's in the hall", [anna], async (m) =>

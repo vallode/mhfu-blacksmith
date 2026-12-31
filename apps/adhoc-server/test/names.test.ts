@@ -89,6 +89,8 @@ test("vouched: a village packet's name is replaced in a copy, the rest kept", ()
   // A disc shows 8 characters, so what comes after them doesn't make it another name.
   const longer = identityPacket("Vallodesx");
   assert.equal(text(vouched(longer, (n) => n !== "Vallodes"), 4, 8), "Hunter"); // prettier-ignore
+  const cut = identityPacket("Vallode\x01");
+  assert.equal(text(vouched(cut, (n) => n !== "Vallode"), 4, 8), "Hunter"); // prettier-ignore
   const state = statePacket(1, 1, 1, 0, 0);
   assert.equal(
     vouched(state, () => false),

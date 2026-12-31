@@ -151,6 +151,8 @@ function boot(own = 0) {
   return {
     cpu,
     sent,
+    /** The hunter in the town, or out on a quest. */
+    town: (on: boolean) => cpu.native.set(g.symbol("rf_town_ready"), () => (on ? 1 : 0)),
     hall,
     village: (on: boolean) => (village = on),
     own: () => cpu.u16(LANGUAGES),
@@ -227,6 +229,7 @@ test("the hall is told three times on a change, then every 5 seconds", () => {
 
 test("one new in the hall is told soon", () => {
   const g = boot(EN);
+  g.hear(OTHER_MAC, said(0));
   g.frames(60);
   g.sent.length = 0;
   g.hear(THEIR_MAC, said(ES));
@@ -330,6 +333,30 @@ test("leaving the hall forgets the others'; one's own shows in the village, onli
   g.frames(1);
   assert.deepEqual(g.tag(1), []);
   assert.equal(g.sent[0]?.mask, EN, "a new hall is told");
+});
+
+test("a hall joined from the list of halls, where the net is up with nobody to hear, is told at once", () => {
+  const g = boot(EN);
+  g.frames(60);
+  g.sent.length = 0;
+  // The server's beacon, or a hunter who has none ticked.
+  g.hear(OTHER_MAC, said(0, "WAY1"));
+  g.frames(30);
+  assert.equal(g.sent.length, 3);
+});
+
+test("nothing is said from a quest, and one back from it says theirs at once", () => {
+  const g = boot(EN);
+  g.hear(THEIR_MAC, said(ES));
+  g.frames(60);
+  g.town(false);
+  g.sent.length = 0;
+  g.frames(1000);
+  assert.deepEqual(g.sent, []);
+  g.town(true);
+  g.frames(1);
+  assert.equal(g.sent.length, 1);
+  assert.equal(codes(g.tag(1)), "ES", "nor is one heard before it forgotten");
 });
 
 test("one who left is forgotten, not one still saying it", () => {

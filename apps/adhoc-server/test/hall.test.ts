@@ -1582,6 +1582,15 @@ test("one back on their quest is listed by their hunter's name still, and with t
   }
 });
 
+test("one lost on a quest who's home by the time they're back has the languages their disc says, not the last", () => {
+  const h = hunting();
+  h.hub.data(h.lost.po, pdp(BEACON_BSSID, 20109, SPEAKS_JA));
+  h.hub.closed(h.lost.ctl);
+  const back = player(h.hub, 1, "MHP2Q001");
+  h.hub.data(back.po, taken(1, 1));
+  assert.deepEqual(spokenIn(scanEntries(scan(h.hub, "WHST00002"))), []);
+});
+
 /** Japanese ticked (languages.ts). */
 const SPEAKS_JA = Uint8Array.of(...new TextEncoder().encode("LNG1"), 0, 1, 0, 0);
 /** The halls' languages among a scan's entries: "hall: numbers". */

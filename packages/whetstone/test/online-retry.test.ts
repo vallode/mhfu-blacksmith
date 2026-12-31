@@ -24,6 +24,7 @@ const ANY_MOTION = 0x08cad000;
 const LAST_ROW = 0x08caa01a;
 const EXT = 0x08b10000;
 const AWAY_NOW = 0x08b0fff0;
+const LANGUAGES_OWN = 0x08b0ffe0;
 const ADD_SETTING = 0x08b0f000;
 const SAVEDATA_INIT = 0x08b0e000;
 const SAVEDATA_STATUS = 0x08b0e040;
@@ -68,6 +69,7 @@ function ghosts({ direct = false, auto = false } = {}) {
     rf_village_menu_id: LAST_ROW,
   };
   externs.rf_away_now = AWAY_NOW;
+  externs.rf_languages_own = LANGUAGES_OWN;
   const g = bootGhosts(externs, EXT, [
     { call: 0x088bfa38, target: SAVEDATA_INIT },
     { call: 0x088c009c, target: SAVEDATA_STATUS },
@@ -83,6 +85,8 @@ function ghosts({ direct = false, auto = false } = {}) {
   const direct_ = { joins: [] as string[], event: 1 as number | null, dialogs: 0, scans: 0 };
   let away = 0;
   cpu.native.set(AWAY_NOW, () => away);
+  let languages = 0;
+  cpu.native.set(LANGUAGES_OWN, () => languages);
   let begins = 0;
   let leaves = 0;
   let handler = 0;
@@ -298,6 +302,10 @@ function ghosts({ direct = false, auto = false } = {}) {
     alive,
     toBeacon,
     toHub,
+    /** What the player ticked, and what each peer has, by slot; a packet from a peer. */
+    speaks: (mask: number) => (languages = mask),
+    spoken: (slot: number) => cpu.u16(symbol("rf_ghost_languages") + slot * 2),
+    hear: (mac: number[], data: Buffer) => inbox.push({ mac, data }),
     /** The hunter in the village, in this action of this group, its legs in this motion. */
     acts: (group: number, action: number, motion: number) => {
       cpu.setU32(ext("rf_ghost_units"), UNITS);
@@ -733,6 +741,39 @@ test("a gesture is said at once, in the state's spare flags, and isn't a run or 
     g.frames(1);
     assert.equal(states(g).at(-1)!.gesture, 0, `motion ${motion}`);
   }
+});
+
+const LANGUAGES_AT = 4 + 9 * 2;
+
+test("the languages ticked go out in the identity's last word, again as they change, and a slot's go with its peer", () => {
+  const g = online();
+  g.frames(60);
+  const told = () =>
+    g.toHub.filter((p) => p.length === 96).map((p) => p.readUInt16LE(LANGUAGES_AT));
+  assert.deepEqual([...new Set(told())], [0]);
+  g.speaks(0x101);
+  g.frames(60);
+  assert.equal(told().at(-1), 0x101);
+
+  const state = Buffer.alloc(24);
+  state.write("GHS2");
+  state[6] = 1; // in the village
+  const gone = Buffer.from(state);
+  gone[6] = 0;
+  gone[8] = 4; // MOVE_GONE
+  const identity = Buffer.alloc(96);
+  identity.write("GHI2");
+  identity.write("Anna", 4, "utf16le");
+  identity.writeUInt16LE(0x102, LANGUAGES_AT);
+  const [anna, bobby] = [1, 2].map((n) => [2, 0, 0, 0, 0, n]) as [number[], number[]];
+  g.hear(anna, state);
+  g.hear(anna, identity);
+  g.frames(1);
+  assert.equal(g.spoken(0), 0x102);
+  g.hear(anna, gone);
+  g.hear(bobby, state);
+  g.frames(1);
+  assert.equal(g.spoken(0), 0, "Bobby's now, who hasn't said");
 });
 
 test("an away player's state has its heading at half length at once, whatever the gesture", () => {

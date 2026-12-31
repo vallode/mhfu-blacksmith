@@ -101,12 +101,12 @@ const RECORDS = new Set([0x66, 0x67]);
 const STATS_MAGICS = new Set([0x31545348, 0x32545348]);
 const STATS_NAME_AT = 16;
 
-/** UTF-16 up to its first 0. */
-function textAt(p: Uint8Array, at: number, chars: number): string {
+/** UTF-16 up to its first 0, or character below `least`. */
+function textAt(p: Uint8Array, at: number, chars: number, least = 1): string {
   let out = "";
   for (let k = at; k < at + 2 * chars && k + 1 < p.length; k += 2) {
     const c = p[k]! | (p[k + 1]! << 8);
-    if (!c) break;
+    if (c < least) break;
     out += String.fromCharCode(c);
   }
   return out;
@@ -116,9 +116,9 @@ function textAt(p: Uint8Array, at: number, chars: number): string {
 function namesIn(payload: Uint8Array): NameAt[] {
   const kind = ghostKind(payload);
   if (kind === V1 || kind === IDENTITY) {
-    // Only what a disc reads of it: an identity's last word is the languages its player speaks.
+    // Only what a disc reads of it, up to a control character: an identity's last word is the languages its player speaks.
     const at = ghostName(payload, kind).byteOffset - payload.byteOffset;
-    return [{ text: textAt(payload, at, NAME_CHARS), at, chars: NAME_CHARS }];
+    return [{ text: textAt(payload, at, NAME_CHARS, 0x20), at, chars: NAME_CHARS }];
   }
   if (hallNamed(payload))
     return [
