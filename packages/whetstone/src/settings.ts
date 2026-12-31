@@ -604,6 +604,26 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "hud.monsterShadows",
+    section: "HUD",
+    label: "Monster shadows",
+    help: "In a quest, a monster's shadow is its own shape and moves as it does, wings, tail and all, and falls away from the light. The original lays the same round one under every monster.",
+    inGame: true,
+    type: {
+      kind: "choice",
+      choices: [
+        { value: "off", label: "Off", help: "The game's round ones." },
+        { value: "on", label: "On", help: "Their own shape, with a sharp edge." },
+        {
+          value: "soft",
+          label: "Soft",
+          help: "Their own shape, with softer edges. More work for the PSP: a crowded fight may slow down.",
+        },
+      ],
+    },
+    default: "on",
+  },
+  {
     key: "hud.silhouette",
     section: "HUD",
     label: "Hunter silhouette",

@@ -99,6 +99,8 @@ function draw(q: Quest, node: number) {
 
 /** Whether the map's test shows `m`: unhandled, the game's own answer stands. */
 const onMap = (q: Quest, m: number) => !q.call(ON.rf_pact_map_test, 0, m) || q.called() !== 0;
+/** How much of `m`'s shadow is drawn, of 255 (monster-shadows.c). */
+const shown = (q: Quest, m: number) => q.cpu.call(q.symbol("rf_pact_cloak_shown"), [m]);
 const cloaked = (q: Quest, m: number) => q.cpu.call(q.symbol("rf_pact_cloaked"), [m]) !== 0;
 
 test("Cloaked is offered on a hunt where its code was found, and not where it wasn't", () => {
@@ -145,7 +147,10 @@ test("Cloaked fades a large monster's alpha out over a second and keeps it off t
   q.frame();
   assert.ok(cloaked(q, m), "cloaked once sealed, while it still fades");
   assert.ok(!onMap(q, m), "off the map");
+  assert.ok(shown(q, m) < 0xff, "its shadow fades with it");
   for (let k = 0; k < 40; k++) q.frame();
+  assert.equal(shown(q, m), 0x20);
+  assert.equal(shown(q, m + 4), 0xff, "another's is whole");
   const node = scene(q, m);
   assert.notEqual(node, m, "an object of the pact's took its place");
   assert.equal(q.cpu.u32(node + 8), 0, "the next object kept");

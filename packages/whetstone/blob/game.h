@@ -444,6 +444,7 @@ enum {
 /* The camera's renderer (the global rf_camera and the like). */
 #define CAMERA_SUBJECT 0xa84     /* the entity the camera follows: the hunter */
 #define CAMERA_VIEW 0xb80        /* the view matrix, 4 × 4, row vectors */
+#define PROJECTION_DEPTH 0xc38 /* f32: its projection's term a point's depth comes from, with the point's own */
 #define CAMERA_PROJECTION 0xc00
 
 /* The scene (a draw hook's first argument). */

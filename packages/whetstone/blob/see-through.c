@@ -48,7 +48,6 @@ void sceKernelDcacheWritebackAll(void);
 #define EYE 0x150
 #define LOOK 0x160
 #define CAMERA_HUNTER 0x1a0
-#define PROJECTION_DEPTH 0xc38
 /* The copies the view is built from: the camera shown, photo mode's too. */
 #define VIEW_EYE 0xb40
 #define VIEW_LOOK 0xb50

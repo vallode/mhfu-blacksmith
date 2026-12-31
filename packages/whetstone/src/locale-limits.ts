@@ -57,6 +57,7 @@ const MENU_SETTING_OBJECTS = new Set([
   "light-sensitivity.o",
   "lost-stamina.o",
   "monster-hp.o",
+  "monster-shadows.o",
   "ratio.o",
   "see-through.o",
   "sharpness-edge.o",

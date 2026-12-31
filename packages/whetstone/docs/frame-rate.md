@@ -126,6 +126,10 @@ Found in the EU EBOOT and in savestates' memory (EU addresses):
   1,024 and 192. The tables are 74 KB of the blob. A tag is one more word for each
   world matrix, about a hundred in a list of 256 KB, of which the fullest
   list in 17 savestates (the smithy) used 77 KB.
+- Models between the no-ops `RF_FRAME_STILL` and `RF_FRAME_MOVING`
+  (`blob/rf.h`) go halfway by their world matrix alone, and their bones aren't
+  kept: [monster shadows](monster-shadows.md), which copy a monster's up to three
+  times.
 - A list that sets a framebuffer itself (`0x9C`) gets no in-between frame, since it
   can't be drawn into another. None of those 17 savestates' lists has one:
   the framebuffer is only ever set by the clear lists.

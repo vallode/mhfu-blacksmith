@@ -32,6 +32,7 @@ Strict PSP HUD rules (enforced automatically on every PR):
 - **`menu.o`** (10 strings): START menu help bar line (max 34 cols, 1 line). · Whetstone settings tab title, centered between L and R (max 18 cols, 1 line).
 - **`mitigation.o`** (1 strings): Single-line UI text in mitigation.o (max 13 cols, 1 line).
 - **`monster-hp.o`** (5 strings): START → Whetstone setting label (NAME_BYTES=23: max 20 cols, 23 UTF-8 bytes). · START → Whetstone help box (max 29 cols × 6 lines). · Whetstone setting value between ◀ ▶ arrows (max 9 cols, 1 line).
+- **`monster-shadows.o`** (5 strings): START → Whetstone setting label (NAME_BYTES=23: max 20 cols, 23 UTF-8 bytes). · START → Whetstone help box (max 28 cols × 6 lines). · Whetstone setting value between ◀ ▶ arrows (max 9 cols, 1 line).
 - **`new-gestures.o`** (1 strings): Single-line UI text in new-gestures.o (max 11 cols, 1 line).
 - **`photo.o`** (40 strings): Photo mode control legend (max 34 cols × 3 lines). · Photo panel row label (NAME_ROOM=16: max 15 cols, 15 UTF-8 bytes). · Photo panel value or tab title (max 12 cols, 1 line). · Whetstone setting name (max 20 cols, 23 UTF-8 bytes). · Photo mode help box (max 28 cols × 6 lines). · Option value between arrows (max 9 cols, 1 line). · Photo mode help box (max 34 cols × 6 lines).
 - **`ppsspp-text.o`** (4 strings): PPSSPP setup window (max 49 cols × 8 lines). · Single-line UI text in ppsspp-text.o (max 12 cols, 1 line). · PPSSPP setup help (max 28 cols × 6 lines).

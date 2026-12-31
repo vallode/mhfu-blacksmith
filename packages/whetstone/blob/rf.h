@@ -326,6 +326,8 @@ struct rf_save_data {
   u8 emergency_waits;
   /* The chef cook-off (chef-duel.c): the last hunt a win has used, by its number: only later ones' parts are found */
   u32 cook_off_hunt;
+  /* Monster shadows (monster-shadows.c): off 0, on 1 or soft 2, + 1; 0 for the disc's default */
+  u8 monster_shadows;
   /*
    * When the HUD's parts show (hud-show.c): always 0, as needed 1 or while L is held 2, + 1;
    * and the item bar's place, right 0 or middle 1, + 1; 0 for the disc's
@@ -516,13 +518,13 @@ RF_SAVE_AT(combine_by_item, 3773);
 RF_SAVE_AT(gather_icon, 3774);
 RF_SAVE_AT(emergency_waits, 3775);
 RF_SAVE_AT(cook_off_hunt, 3776);
-RF_SAVE_AT(show_map, 3780);
-RF_SAVE_AT(show_items, 3781);
-RF_SAVE_AT(show_items_place, 3782);
-RF_SAVE_AT(show_vitals, 3783);
-RF_SAVE_AT(show_blade, 3784);
-RF_SAVE_AT(show_names, 3785);
-RF_SAVE_AT(show_hud, 3786);
+RF_SAVE_AT(show_map, 3781);
+RF_SAVE_AT(show_items, 3782);
+RF_SAVE_AT(show_items_place, 3783);
+RF_SAVE_AT(show_vitals, 3784);
+RF_SAVE_AT(show_blade, 3785);
+RF_SAVE_AT(show_names, 3786);
+RF_SAVE_AT(show_hud, 3787);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \
@@ -1619,5 +1621,11 @@ void rf_button_hint(u8 *printer, u32 x, u32 y, const char *icon, u32 text_x, con
  */
 #define RF_FRAME_TAG_BIT 0x00800000u
 #define RF_FRAME_TAG(of) (RF_FRAME_TAG_BIT | (((u32)(of) >> 2) & (RF_FRAME_TAG_BIT - 1)))
+/*
+ * Between these two, also no-ops, models go halfway in place but not in pose:
+ * their bones aren't kept, so copies of a monster don't fill its tables.
+ */
+#define RF_FRAME_STILL 0x00534801u
+#define RF_FRAME_MOVING 0x00534800u
 
 #endif
