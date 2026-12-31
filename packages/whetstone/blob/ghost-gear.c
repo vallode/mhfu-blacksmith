@@ -27,7 +27,7 @@
  *   the mesh's scale, the bone's place in the piece's rest pose taken away,
  *   and the joint's pose.
  *
- * A piece under a dyed look comes with its dye (rf_wardrobe_dress), and the
+ * A piece or weapon under a dyed look comes with its dye (rf_wardrobe_dress), and the
  * same piece in another dye is another of the cache's.
  *
  * rf_ghost_gear is in the town bank (rf.h): nothing here reads it, or the
@@ -468,9 +468,9 @@ static struct entry *find(u32 file, u32 dye) {
 }
 
 /*
- * An armor piece in another dye, its own colors if they're here, drawn until the
+ * A piece in another dye, its own colors if they're here, drawn until the
  * one asked for is read: the same mesh. It isn't marked as used, so a full
- * cache can give it up for that one. While there's no room for that, the armor in
+ * cache can give it up for that one. While there's no room for that, the piece in
  * a wrong color is still nearer the hunter than the stand-in.
  */
 static struct entry *in_another_dye(u32 file) {
@@ -889,6 +889,11 @@ static struct entry *need(u32 file, u32 kind, u32 near, u32 dye) {
   return 0;
 }
 
+/* The dye an equipment slot was sent with (rf_wardrobe_dress), 0 for none. */
+static u8 slot_dye(const u8 *slot) {
+  return rf_dye_palette && slot[DYE_SLOT + 1] == DYED ? (u8)dye_known(slot[DYE_SLOT]) : 0;
+}
+
 u32 rf_gear_resolve(const u8 *gear, u32 sex, u32 apart, struct rf_gear_set *set) {
   if (!arena || nhunters == HUNTERS || !rf_town_ready()) return 0;
   const u32 near = apart < FAR ? apart : FAR - 1;
@@ -911,7 +916,7 @@ u32 rf_gear_resolve(const u8 *gear, u32 sex, u32 apart, struct rf_gear_set *set)
     const u32 file = half(rf_ghost_gear + word(table + 4) + id * 4 + (sex ? 2 : 0));
     if (file == NO_FILE) continue;
     files[kind] = (u16)file;
-    if (rf_dye_palette && slot[DYE_SLOT + 1] == DYED) dyes[kind] = (u8)dye_known(slot[DYE_SLOT]);
+    dyes[kind] = slot_dye(slot);
     if (kind == KIND_HELMET) mask = rf_ghost_gear[word(rf_ghost_gear + MASKS_AT) + id] >> (sex ? 4 : 0) & 0xf;
   }
   if (mask & MASK_ALL) files[KIND_FACE] = NO_FILE;
@@ -946,7 +951,8 @@ u32 rf_gear_resolve(const u8 *gear, u32 sex, u32 apart, struct rf_gear_set *set)
     const u32 id = half(gear + 2);
     const u8 *row = rf_ghost_gear + word(table + 4) + id * 4;
     if (id < word(table) && half(row) != NO_FILE && row[2] < CLASSES) {
-      const struct entry *e = need(half(row), KIND_WEAPON + row[2], near, 0);
+      const struct entry *e = need(half(row), KIND_WEAPON + row[2], near, slot_dye(gear));
+      if (!e) e = in_another_dye(half(row));
       if (!e) missing++;
       else if (e->state == LOADED) {
         set->piece[set->n++] = (u8)(e - entries);

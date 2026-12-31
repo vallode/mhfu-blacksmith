@@ -556,7 +556,7 @@ worn or taken off in a hall shows to the others within moments, and on the
 quests you go on from it. [Hide helmet](hunter.md#hide-helmet)
 still hides the helmet under a look. R wears the highlighted look and opens
 its [dyes](dyes.md): one of ten colors for the body and one for the trim of
-each piece, or of every piece at once, seen on the hunter as they're picked.
+each piece, and one for the weapon's trim, or of everything at once, seen on the hunter as they're picked.
 L opens the look's pieces, empty look or not, on the game's own Change
 Equipment screen, to change one at a time: its grid has every piece of armor
 in the box that the hunter's sex can wear and every weapon of the held one's

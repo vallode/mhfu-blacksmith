@@ -1,7 +1,7 @@
-// The armor dyes' tools: docs/dyes.md.
+// The dyes' tools, for armor and weapons: docs/dyes.md.
 //
 //   pnpm --filter whetstone dyes build           writes src/dye-data.ts
-//   pnpm --filter whetstone dyes page <out.html> [armor names]
+//   pnpm --filter whetstone dyes page <out.html> [armor or weapon names]
 //   pnpm --filter whetstone dyes apply <dye-picks.json>
 //   pnpm --filter whetstone dyes area <model> <x,y,width,height>...
 //
@@ -9,18 +9,11 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
-import {
-  isMask,
-  judgeArmor,
-  pickAreas,
-  readPicks,
-  writePicks,
-  type Area,
-  type Picks,
-} from "./armor.js";
+import { isMask, pickAreas, readPicks, writePicks, type Area, type Picks } from "./armor.js";
 import { SIDE } from "./color.js";
 import { encode, writeDyeData } from "./data.js";
 import { writePage } from "./page.js";
+import { judgeAll } from "./weapons.js";
 
 /** What the page's Download picks saves. */
 interface PicksFile {
@@ -31,7 +24,7 @@ interface PicksFile {
 
 /** The data with these picks, which are kept once it's made: a bad one leaves both files alone. */
 function build(picks: Picks) {
-  const armor = judgeArmor(picks);
+  const armor = judgeAll(picks);
   const data = encode(armor);
   writePicks(picks);
   writeDyeData(data);
@@ -48,11 +41,12 @@ function apply(file: string) {
   if (version !== 1 || !pieces || !Array.isArray(wrong))
     throw new Error(`${file} isn't a picks file this version reads`);
   const picks = readPicks();
-  const { models } = judgeArmor(picks);
+  const { models } = judgeAll(picks);
   const bad = Object.entries(pieces).filter(
     ([model, pick]) => !models.has(model) || !isMask(pick.body) || typeof pick.how !== "string",
   );
-  if (bad.length) throw new Error(`not picks of an armor: ${bad.map(([m]) => m).join(", ")}`);
+  if (bad.length)
+    throw new Error(`not picks of an armor or a weapon: ${bad.map(([m]) => m).join(", ")}`);
   for (const [model, { body, how }] of Object.entries(pieces)) picks[model] = { body, how };
   build(picks);
   console.log(`${Object.keys(pieces).length} picks taken, ${Object.keys(picks).length} in all`);
@@ -69,8 +63,8 @@ function area(model: string, args: readonly string[]) {
   });
   if (!areas.length) throw new Error("no areas given");
   const picks = readPicks();
-  const judged = judgeArmor(picks).models.get(model);
-  if (!judged) throw new Error(`no armor uses ${model}`);
+  const judged = judgeAll(picks).models.get(model);
+  if (!judged) throw new Error(`no armor or weapon uses ${model}`);
   picks[model] = pickAreas(judged.piece, areas);
   build(picks);
 }
@@ -94,10 +88,10 @@ else if (command === "page" && file) {
   const out = path.resolve(from, file);
   if (inGit(path.dirname(out)))
     throw new Error("the page holds the game's textures: write it outside any git checkout");
-  await writePage(out, judgeArmor(readPicks()), names);
+  await writePage(out, judgeAll(readPicks()), names);
 } else {
   console.error(
-    "dyes build | dyes area <model> <x,y,width,height>... | dyes page <out.html> [armor names] | dyes apply <dye-picks.json>",
+    "dyes build | dyes area <model> <x,y,width,height>... | dyes page <out.html> [armor or weapon names] | dyes apply <dye-picks.json>",
   );
   process.exitCode = 1;
 }

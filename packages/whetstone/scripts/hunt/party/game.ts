@@ -36,6 +36,9 @@ export const LOOK_WEAPONS = SAVE + 0x6756c; // u16 each: kind << 12 | id
 /** Every look's dyes (rf_save_more's wardrobe_dyes): a byte a part, the body's | the trim's << 4. */
 const LOOK_DYES = SAVE + 0x666e0 - 8432 + 2680;
 export const dyesAt = (k: number) => LOOK_DYES + k * 5;
+/** Every look's weapon's dye (rf_save_more's wardrobe_weapon_dyes). */
+const LOOK_WEAPON_DYES = LOOK_DYES - 2680 + 2841;
+export const weaponDyeAt = (k: number) => LOOK_WEAPON_DYES + k;
 
 /** rf_save_data's `helmet`: shown 0 or hidden 1, + 1; 0 is the disc's default, shown. */
 export const HIDE_HELMET = SAVE + 0x666e0 + 2065;
@@ -70,7 +73,7 @@ export const FILES = [
   "weapon",
   "motions",
 ] as const;
-const NOT_ARMOR: ReadonlySet<string> = new Set(["face", "weapon", "motions"]);
+const NEVER_DYED: ReadonlySet<string> = new Set(["face", "motions"]);
 const LOADED = 3;
 
 /** One hunter as one game has them. */
@@ -91,7 +94,7 @@ export interface Sight {
   area: number;
   /** Files loaded for them, by FILES; null for one not loaded. */
   files: (number | null)[];
-  /** The dye each armor piece's texture has (blob/dyes.c's mark), by FILES. */
+  /** The dye each armor piece's texture and the weapon's has (blob/dyes.c's mark), by FILES. */
   dyes: number[];
 }
 
@@ -103,7 +106,7 @@ export interface GameView {
   sex: number;
   /** The look worn over it, armor IDs in PARTS' order; null for none. */
   look: number[] | null;
-  /** Its dyes, in PARTS' order. */
+  /** Its dyes, in PARTS' order, then the weapon's. */
   dyes: number[];
   /** That look's weapon, `kind:id` or "-". */
   lookWeapon: string;
@@ -195,7 +198,9 @@ export async function viewOf(psp: Psp, name: string): Promise<GameView> {
   const weapon = pieces ? (await psp.read(LOOK_WEAPONS + (look - 1) * 2, 2)).readUInt16LE(0) : 0;
   const view: GameView = {
     name,
-    dyes: pieces ? [...(await psp.read(dyesAt(look - 1), 5))] : [0, 0, 0, 0, 0],
+    dyes: pieces
+      ? [...(await psp.read(dyesAt(look - 1), 5)), ...(await psp.read(weaponDyeAt(look - 1), 1))]
+      : [0, 0, 0, 0, 0, 0],
     lookWeapon: weapon ? `${weapon >> 12}:${weapon & 0xfff}` : "-",
     worn: gear(save, CHARACTER - SAVE + CHARACTER_GEAR),
     sex: save[CHARACTER - SAVE + CHARACTER_SEX]!,
@@ -234,8 +239,8 @@ export async function viewOf(psp: Psp, name: string): Promise<GameView> {
     });
     const dyes: number[] = [];
     for (const [part, file] of files.entries()) {
-      const armor = file !== null && pacs && !NOT_ARMOR.has(FILES[part]!);
-      dyes.push(armor ? await dyeOf(psp, pacs.readUInt32LE((k * FILES.length + part) * 4)) : 0);
+      const dyeable = file !== null && pacs && !NEVER_DYED.has(FILES[part]!);
+      dyes.push(dyeable ? await dyeOf(psp, pacs.readUInt32LE((k * FILES.length + part) * 4)) : 0);
     }
     view.hunters.push({
       id,

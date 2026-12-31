@@ -63,8 +63,11 @@ function pieceOf(file: string): Piece {
   pieces.set(file, piece);
   return piece;
 }
-const nameOf = (file: string) =>
-  `${data.pieces[file].names[0]} (${data.pieces[file].sex === "m" ? "male" : "female"})`;
+const sexOf = (file: string) => ({ m: "male", f: "female" })[data.pieces[file].sex];
+const nameOf = (file: string) => {
+  const sex = sexOf(file);
+  return data.pieces[file].names[0] + (sex ? ` (${sex})` : "");
+};
 
 const splitAt = (file: string, bits: number) =>
   bits === BY_COLOR ? present(file) : splitWith(pieceOf(file), bits, data.pieces[file].body);
@@ -251,6 +254,10 @@ const SWATCH: Record<Dye, string> = {
 };
 const PINK = [235, 70, 190];
 const dyes = { body: DYES.indexOf("Blue"), trim: 0 };
+const isWeapon = (file: string) => data.pieces[file].slot === "weapon";
+/** A weapon is only dyed on its trim: in the trim's dye, or the body's while the trim has none. */
+const dyesOn = (file: string) =>
+  isWeapon(file) ? { body: 0, trim: dyes.trim || dyes.body } : dyes;
 let showSplit = false;
 let wholeOutfit = false;
 let yaw = 0.5;
@@ -265,7 +272,7 @@ function colorsOf(file: string, split: Split | null): readonly Rgb[] {
       (c, i) => c.map((v, k) => v + (PINK[k] - v) * 0.55 * split.mask[i]) as unknown as Rgb,
     );
   // The game's splits are a bit a color.
-  return recolor(palette, (i) => split.mask[i] >= 0.5, dyes, data.ramps);
+  return recolor(palette, (i) => split.mask[i] >= 0.5, dyesOn(file), data.ramps, isWeapon(file));
 }
 
 const VERTEX_SHADER = `
@@ -408,11 +415,11 @@ function drawTile({ canvas, split }: Tile) {
   gl.uniform4f(uniform.turn, Math.cos(yaw), Math.sin(yaw), Math.cos(pitch), Math.sin(pitch));
   gl.uniform2f(uniform.scale, (0.92 * zoom) / Math.max(tall, wide / aspect), aspect);
 
-  const face = data.faces[data.pieces[seen].sex];
+  const face = data.faces[data.pieces[seen].sex]; // none with a weapon
   const helmet = drawn.find((d) => d.file.includes("/hair/"));
-  const hidden = helmet && face.hiddenBy.includes(Number(helmet.file.slice(-3)));
+  const hidden = helmet && face?.hiddenBy.includes(Number(helmet.file.slice(-3)));
   const all: { file: string; geometry: Geometry; mesh: Mesh }[] = [...drawn];
-  if (wholeOutfit && face.geometry && !hidden)
+  if (wholeOutfit && face?.geometry && !hidden)
     all.push({ file: "", geometry: face.geometry, mesh: meshOf(face.geometry) });
 
   for (const { file, geometry, mesh } of all) {
@@ -512,7 +519,10 @@ function render() {
   const others = piece.names.slice(1);
   const more = others.length > 4 ? ` and ${others.length - 4} more` : "";
   $("sub").textContent =
-    `${piece.sex === "m" ? "Male" : "Female"} ${piece.slot}. ` +
+    `${[sexOf(seen), piece.slot]
+      .filter(Boolean)
+      .join(" ")
+      .replace(/^./, (c) => c.toUpperCase())}. ` +
     `Here because: ${current.why.join(", ")}.` +
     (others.length ? ` Same model: ${others.slice(0, 4).join(", ")}${more}.` : "");
   renderLookAlikes();
