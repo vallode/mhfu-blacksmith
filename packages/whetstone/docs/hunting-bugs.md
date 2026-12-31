@@ -165,8 +165,8 @@ be home within 60 s.
 8 seconds of it with seeds 1 and 2, 25 with 3 and 4, past where PPSSPP gives the relay
 up, so they come home to a hall without one. Their quest clock must run on every second, the party must have split, and everyone must get home.
 
-`hunt-rejoin` splits a party in its quest and has it put back together, twice, on
-a disc built with a testing option ([Joining a hunt that's under way](hunt-rejoin.md#testing-it)).
+`hunt-rejoin` splits a party in its quest and has it put back together, twice
+([Joining a hunt that's under way](hunt-rejoin.md#testing-it)).
 `hunt-rejoin-apart` does it once, after each half went its own way. `hunt-rejoin-shown`,
 and `-two` with a party of two, check what each hunter is told meanwhile, with pictures.
 `hunt-rejoin-next` has the halves a monster apart, `hunt-rejoin-third` two, `hunt-rejoin-vote` a hunter cut off as the party

@@ -59,10 +59,10 @@ export interface PartyTest {
   eventQuest?: boolean | number;
   /** The server keeps its links and hunts in the run's links.db, for the test to write and read. */
   linkFile?: boolean;
-  /** One of Whetstone's testing options (`ModsOptions`), for what isn't on players' discs. */
-  testing?: string;
-  /** The hunters past the first two play on a disc without `testing`. */
-  plain?: boolean;
+  /** Every disc must have what it tests: not for `--others`. */
+  sameDiscs?: boolean;
+  /** The setting the hunters past the first two play without. */
+  without?: string;
   /** `check` waits for the games to agree, and notes what's wrong under `when`. */
   run(party: Party, check: Check, seed: number): Promise<void>;
 }

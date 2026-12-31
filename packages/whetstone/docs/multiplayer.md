@@ -1,9 +1,8 @@
 # Online play and more hunters
 
-One setting, **Online** (`online.play`, on by default, every disc), and four
+One setting, **Online** (`online.play`, on by default, every disc), and three
 testing options, none of them settings players can pick: `ModsOptions`
-(`online`, `sixHunters`, `extraHunter`,
-[`huntRejoin`](hunt-rejoin.md), also in `RunOptions`), so only a test
+(`online`, `sixHunters`, `extraHunter`, also in `RunOptions`), so only a test
 build turns them on, as `pactTest` and `endlessTest` are. Every other disc is
 offline ([No online play](boot.md#no-online-play)); `online` and `sixHunters`
 keep the network, and say so in the report, even on a disc they don't go in on.

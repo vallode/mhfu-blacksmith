@@ -1,5 +1,5 @@
 /*
- * Hunt rejoin (for testing in game, ModsOptions.huntRejoin): a party a lost
+ * Hunt rejoin (online.huntRejoin, with online.play): a party a lost
  * connection split in two is put back together in the middle of its quest.
  * docs/hunt-rejoin.md has the design, what works and what's left;
  * src/patches/hunt-rejoin.ts finds the game's code.

@@ -34,9 +34,9 @@ test("HUNT_DISC is told by its file, and again once that's another", () => {
 });
 
 test("HUNT_TESTING takes the testing options there are, and no other name", () => {
-  assert.deepEqual(testing({ HUNT_TESTING: "online,huntRejoin" }), {
-    huntRejoin: true,
+  assert.deepEqual(testing({ HUNT_TESTING: "online,duelTest" }), {
+    duelTest: true,
     online: true,
   });
-  assert.throws(() => testing({ HUNT_TESTING: "huntrejoin" }), /no huntrejoin/);
+  assert.throws(() => testing({ HUNT_TESTING: "dueltest" }), /no dueltest/);
 });

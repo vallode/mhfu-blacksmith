@@ -10,7 +10,7 @@
 import { constants, copyFileSync, openSync, writeSync, closeSync, ftruncateSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { DISC, testing } from "./layout.js";
+import { DISC, testing, turnedOff } from "./layout.js";
 
 export async function buildDisc(
   out: string,
@@ -30,7 +30,10 @@ export async function buildDisc(
   )) as typeof import("../../src/disc/image.js");
 
   const source = new FileSource(DISC);
-  const settings = applyWhetstoneSettings(defaultWhetstoneSettings(), { "boot.skip": "village" });
+  const settings = applyWhetstoneSettings(defaultWhetstoneSettings(), {
+    "boot.skip": "village",
+    ...turnedOff(),
+  });
   const { segments } = await runWhetstone(source, settings, testing(), log);
   copyFileSync(DISC, out, constants.COPYFILE_FICLONE);
   const file = openSync(out, "r+");
