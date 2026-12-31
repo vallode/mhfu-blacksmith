@@ -54,7 +54,10 @@ const SHARPNESS = 0x10f2;
 const SHARPNESS_MOST = 0x60c;
 const BOX_TYPE = 0x4e9;
 const MELEE = 5;
-const GROUP = 0x298;
+const CLASS = 0x1e8;
+/** The hunter's u32 with the weapon out as bit 3. */
+const CONTROL = 0x410;
+const OUT_BIT = 8;
 
 /** Where the game has the minimap and the item bar. */
 const MAP_BOX: [number, number][] = [
@@ -317,15 +320,6 @@ test("AUTO: what brings each of the panel's parts, and that it goes again", () =
     ["stamina used", "bars", (g) => g.half(STAMINA, 599), (g) => g.half(STAMINA, 600)],
     ["poison", "bars", (g) => g.half(STATUSES, 1), (g) => g.half(STATUSES, 0)],
     ["sharpness low", "sharp", (g) => g.half(SHARPNESS, 100), (g) => g.half(SHARPNESS, 300)],
-    [
-      "a gun out",
-      "sharp",
-      (g) => {
-        g.cpu.setU8(HUNTER + BOX_TYPE, 6);
-        g.cpu.setU8(HUNTER + GROUP, 1);
-      },
-      (g) => g.cpu.setU8(HUNTER + GROUP, 0),
-    ],
     ["poison", "plates", (g) => g.half(STATUSES, 1), (g) => g.half(STATUSES, 0)],
   ];
   const home = { bars: VITALS_BOX, sharp: BLADE_BOX, plates: PLATE_BOX };
@@ -352,13 +346,22 @@ test("AUTO: a buff or a song that starts shows the names for a moment", () => {
   }
 });
 
-test("AUTO: a gunner's hit doesn't say the gun is away", () => {
-  const g = on({ blade: NEEDED });
-  g.cpu.setU8(HUNTER + BOX_TYPE, 6);
-  g.cpu.setU8(HUNTER + GROUP, 1);
-  g.panels(OUT);
-  g.cpu.setU8(HUNTER + GROUP, 2);
-  assert.deepEqual(g.panels().sharp, BLADE_BOX);
+/** WepTypeID: shots, coatings, shells, notes and the spirit gauge are drawn with the sharpness. */
+test("AUTO: a weapon with more to show than sharpness shows it while it's out, and no other does", () => {
+  // Heavy and Light Bowgun, Long Sword, Hunting Horn, Gunlance, Bow.
+  const more = [1, 5, 7, 8, 9, 10];
+  for (let weapon = 0; weapon <= 10; weapon++) {
+    const g = on({ blade: NEEDED });
+    g.cpu.setU8(HUNTER + CLASS, weapon);
+    if ([1, 5, 10].includes(weapon)) g.cpu.setU8(HUNTER + BOX_TYPE, 6);
+    assert.ok(gone(g.panels().sharp, "left"), `${weapon} away`);
+    g.cpu.setU8(HUNTER + CONTROL, OUT_BIT);
+    const out = g.panels().sharp;
+    if (more.includes(weapon)) assert.deepEqual(out, BLADE_BOX, `${weapon} out`);
+    else assert.ok(gone(out, "left"), `${weapon} out`);
+    g.cpu.setU8(HUNTER + CONTROL, 0);
+    assert.ok(gone(g.panels().sharp, "left"), `${weapon} away again`);
+  }
 });
 
 test("a gunner's shots go with the sharpness, but stay in the scope", () => {

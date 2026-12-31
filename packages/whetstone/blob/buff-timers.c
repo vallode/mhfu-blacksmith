@@ -38,7 +38,6 @@ extern const u8 rf_buff_mode[];
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 
 #define STATUS_BITS 13
-#define SONGS 0x6cc /* u32 */
 #define SONG_BITS 19
 #define SONG_TIMERS 0x6a0 /* s16 by effect: a bit's effect is its own up to 4, then two on */
 #define SONGS_IN_STEP 5
@@ -144,7 +143,7 @@ _Static_assert(STATUS_BITS + SONG_BITS <= 32, "a buff is a bit of a u32");
 static u32 gather(const u8 *unit) {
   static const u8 white[3] = {255, 255, 255};
   const u32 statuses = *(const u16 *)(unit + UNIT_STATUSES) & ((1u << STATUS_BITS) - 1);
-  const u32 songs = *(const u32 *)(unit + SONGS) & ((1u << SONG_BITS) - 1);
+  const u32 songs = *(const u32 *)(unit + UNIT_SONGS) & ((1u << SONG_BITS) - 1);
   for (u32 b = 0; b < STATUS_BITS; b++)
     buffs[b] = (struct buff){rf_buff_status_sprites[b], white, 0, 0};
   for (u32 k = 0; k < TIMERS; k++) {

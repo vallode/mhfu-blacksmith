@@ -34,9 +34,12 @@ for 3 seconds after, or after either's most changes. The
 
 AUTO shows the sharpness once it's below the colour the
 weapon has when it's full, by the game's own levels (EU 0x088DAB94), and for 3
-seconds after it's whetted. A bowgun's shots, a bow's coatings and a Gunlance's
-shells show while the weapon is out: the hunter's action group (`+0x298`) isn't 0. A hit or a faint, groups 2 and 3, don't say either way, so what it was
-stands. The loaded shots drawn in a bowgun's scope never hide.
+seconds after it's whetted. The same routine
+draws a bowgun's shots, a bow's coatings, a Gunlance's shells, a Hunting Horn's
+notes and a Long Sword's spirit gauge, so with one of those it also shows while
+the weapon is out: the hunter's `+0x410` bit 3, set from the draw to the sheathe,
+which the game's own dash asks. (The action group, `+0x298`, is 0 with the weapon
+out too, except in a swing.) The loaded shots drawn in a bowgun's scope never hide.
 
 ## Names and buffs
 
@@ -69,7 +72,7 @@ is set, draws it with nothing else and is left alone.
 
 It comes in with the game's own item select (the hunter's
 `+0x614` bit 0), so at L's first frame, not after the third of a second: the
-list is there to pick from at once. After a tap it goes straight back. AUTO also keeps it 2.5 seconds after L is let go, and when the item in hand,
+list is there to pick from at once. After a tap it goes straight back. AUTO also shows it for 2.5 seconds when the item in hand,
 or how many of it there are, changes (the slot at the hunter's `+0x648`).
 
 The open list's arrows are drawn a layer up, by a call that draws the supply
@@ -82,4 +85,5 @@ draws move with the bar.
 `hud.itemBarPlace` (**Item bar position**, on the HUD tab): `middle` puts the bar's middle, 392
 of the 480 across, on the screen's. A phone's touch buttons cover the right
 corner. The [monster health](hud.md#monster-health) gauge, along the same edge,
-is under it, as it is under the bar in the corner.
+is under it, as it is under the bar in the corner. The Hunting Horn's
+[song list](hud.md#horn-songs), which L opens too, moves up over it.

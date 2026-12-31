@@ -23,6 +23,7 @@ const CTRL = 0x09320000;
 const PRINTER_GLOBAL = 0x09320100;
 const PRINTER = 0x09320200;
 const PRINT = 0x09320300;
+const MIDDLE = 0x09320600;
 const WINDOW = 0x09320400;
 const SETS = 0x09330000;
 const SONGS = 0x09340000;
@@ -69,7 +70,7 @@ interface Drawn {
   title: string;
 }
 
-function horn(options: { mode?: number; chosen?: number; count?: number } = {}) {
+function horn(options: { mode?: number; chosen?: number; count?: number; middle?: number } = {}) {
   const g = bootBlob({
     objects: hornSongsObjects(),
     externs: {
@@ -83,6 +84,7 @@ function horn(options: { mode?: number; chosen?: number; count?: number } = {}) 
       rf_window: WINDOW,
       rf_printer: PRINTER_GLOBAL,
       rf_print: PRINT,
+      ...(options.middle !== undefined && { rf_show_items_middle: MIDDLE }),
     },
   });
   const { cpu } = g;
@@ -112,6 +114,7 @@ function horn(options: { mode?: number; chosen?: number; count?: number } = {}) 
     drawn.title = c.string(c.reg[6]! >>> 0);
     return 0;
   });
+  cpu.native.set(MIDDLE, () => options.middle!);
   g.init(0, SAVE);
   if (options.chosen !== undefined) cpu.setU8(saved("horn_songs", SAVE), options.chosen);
   /** `frames` pad frames with `buttons` held. */
@@ -351,6 +354,27 @@ test("refuses a game whose note routine, song check, songs or note sets don't ma
 });
 
 // --- On the EU disc: every horn's list is the site's. ---
+
+test("with the item bar in the middle the list sits over it, and under the hunter's name", () => {
+  const bottom = (d: Drawn) => d.window![1]! + d.window![3]!;
+  for (const [middle, end] of [
+    [0, 260],
+    [1, 198],
+  ] as const) {
+    const h = horn({ middle });
+    h.hold(L, 10);
+    assert.equal(bottom(h.frame()), end);
+  }
+  // The longest list of a horn's: eight songs.
+  const h = horn({ middle: 1, count: 8 });
+  h.cpu.fill(SONGS, 0x100, 0);
+  for (let s = 0; s < 8; s++) h.cpu.setU8(SONGS + s * 4, W);
+  h.hold(L, 10);
+  const d = h.frame();
+  assert.equal(d.rows.length, 8);
+  assert.equal(bottom(d), 198);
+  assert.ok(d.window![1]! >= 72);
+});
 
 const eu = realDisc("EU");
 test(

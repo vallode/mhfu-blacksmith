@@ -330,6 +330,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [Camera](docs/camera.md): Target camera; Photo mode
 - [Frame rate](docs/frame-rate.md): 60 FPS; Less CPU use
 - [Buff timers](docs/buff-timers.md)
+- [When the HUD shows](docs/hud-display.md): Health and stamina; Sharpness and ammo; Names and buffs; The minimap; The item bar; The item bar's place
 - [HUD and area map](docs/hud.md): Monster health; Damage numbers; HUD size; Minimap size; Attack hitboxes; Hunter silhouette; Area exit glow; Sharpness edge; Nodes on the map; Paint
 - [START menu, buttons and accessibility](docs/start-menu.md): The START menu entry; Sound volume; Welcome window; Button icons; Light sensitivity mode; Colour-blind mode
 - [Localization](docs/localization.md): community-driven in-game translations, link-time string pools, `l10n` CLI and font rules

@@ -13,8 +13,8 @@
  *   with the game's own item select, at L's first frame, but a tap of L,
  *   which turns the camera, doesn't keep it there;
  *   health and stamina, and the clock: either isn't full, or changes;
- *   sharpness: below the colour it's full at, or whetted; a bowgun's, a
- *   bow's or a Gunlance's shots: the weapon is out;
+ *   sharpness: below the colour it's full at, or whetted; for a weapon
+ *   with more to show there (COUNTING), while it's out;
  *   names and buffs: an ailment, a buff that starts, ends or is about to, or
  *   another in the party under half health.
  */
@@ -41,7 +41,6 @@ __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 #define MODE_HELD 2
 #define MODES 3
 
-#define ITEM_SELECT 1 /* in UNIT_MOTION_FLAGS: L is held and the item bar's list is open */
 /* L held this many pad frames (a third of a second) is no tap: a tap turns the camera. */
 #define HOLD 10
 /* How long a part stays once nothing needs it, in the HUD's frames, 30 a second. */
@@ -54,12 +53,8 @@ __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 #define STAY_NAMES 120
 
 #define UNITS 6
-#define CLASS_GUNLANCE 6
-/* UNIT_ACTION_GROUP: 0 with the weapon away; a hit's and a cart's say nothing of it. */
-#define GROUP_AWAY 0
-#define GROUP_HURT 2
-#define GROUP_DOWN 3
-#define SONGS 0x6cc /* u32: a bit a horn song (buff-timers.c) */
+/* The weapons with more there than sharpness: shots, coatings, shells, notes, the spirit gauge. */
+#define COUNTING (1u << HBG | 1u << LBG | 1u << BOW | 1u << GL | 1u << HH | 1u << LS)
 /* UNIT_STATUSES' ailments: poison, 1 to 3 asleep and such, defense down, the sweating face. */
 #define AILMENTS 0x180f
 #define POISONED 1
@@ -74,7 +69,6 @@ static u16 area, marks[MANAGER_SLOTS]; /* the hunter's, and each marked monster'
 static u16 slot, item, amount;         /* in hand */
 static s16 health, health_most, stamina_most, sharpness;
 static u32 statuses, songs;
-static u8 drawn; /* the weapon's out */
 
 static u32 chosen(u32 saved, const u8 *disc, u32 count) {
   return saved && saved <= count ? saved - 1 : (u32)disc - 1;
@@ -153,17 +147,13 @@ static u32 level_of(const u8 *hunter, s32 value) {
   return ((u32(*)(const u8 *, s32))rf_edge_level_fn[0])(hunter, value) & 0xff;
 }
 
-/* The blade: under the colour it's full at, or whetted. With shots to count: while it's out. */
+/* The blade: under the colour it's full at, or whetted. With more than that to show: while it's out. */
 static u32 blade_news(const u8 *hunter) {
-  const u8 group = hunter[UNIT_ACTION_GROUP];
-  if (group != GROUP_HURT && group != GROUP_DOWN) drawn = group != GROUP_AWAY;
   const int melee = hunter[HUNTER_WEAPON_KIND] == EQUIPMENT_MELEE;
   const s32 now = field(hunter, HUNTER_SHARPNESS), most = field(hunter, HUNTER_SHARPNESS_MAX);
   const int whetted = now > sharpness;
   sharpness = (s16)now;
-  if (!melee || hunter[UNIT_TYPE] == CLASS_GUNLANCE) {
-    if (drawn) return STAY_BLADE;
-  }
+  if ((COUNTING >> hunter[UNIT_TYPE] & 1) && (*(const u32 *)(hunter + HUNTER_CONTROL) & WEAPON_OUT)) return STAY_BLADE;
   if (!melee) return 0;
   /* Without the game's levels (Sharpness edge finds them), half gone is low. */
   const int low = rf_edge_level_fn && rf_edge_level_fn[0] ? level_of(hunter, now) < level_of(hunter, most)
@@ -184,7 +174,7 @@ static int party_hurt(const u8 *hunter) {
 }
 
 static u32 names_news(const u8 *hunter) {
-  const u32 now = *(const u16 *)(hunter + UNIT_STATUSES), sung = *(const u32 *)(hunter + SONGS);
+  const u32 now = *(const u16 *)(hunter + UNIT_STATUSES), sung = *(const u32 *)(hunter + UNIT_SONGS);
   const int news = now != statuses || sung != songs || (now & AILMENTS) ||
                    (rf_buffs_ending && rf_buffs_ending()) || party_hurt(hunter);
   statuses = now, songs = sung;
@@ -208,7 +198,7 @@ u32 rf_show_step(u32 part, const u8 *hud) {
   if (mode != MODE_NEEDED) stay = 0;
   if (held >= HOLD && stay < STAY_HELD) stay = STAY_HELD;
   int in = mode == MODE_ALWAYS;
-  if (part == SHOW_ITEMS && hunter && (*(const u32 *)(hunter + UNIT_MOTION_FLAGS) & ITEM_SELECT)) in = 1;
+  if (part == SHOW_ITEMS && hunter && (*(const u32 *)(hunter + UNIT_MOTION_FLAGS) & ITEM_BARRED)) in = 1;
   if (parts[part].stay < stay) parts[part].stay = (u16)stay;
   if (parts[part].stay) parts[part].stay--, in = 1;
   if (in && parts[part].out) parts[part].out--;
@@ -273,7 +263,7 @@ static const struct rf_setting vitals_setting = {
 };
 static const struct rf_setting blade_setting = {
     "Sharpness",
-    "Sharpness or ammo. AUTO:\nonce sharpness drops a\ncolor, or with a gun, bow\nor Gunlance out.",
+    "Sharpness or ammo. AUTO:\nonce sharpness drops a\ncolor, or with a gun, bow,\nGunlance, Long Sword or\nHorn out.",
     mode_names,
     MODES,
     blade_mode,
