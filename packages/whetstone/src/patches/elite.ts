@@ -13,7 +13,8 @@
  * (`eliteQuests`), so it can show a faint purple band behind the name of a
  * quest that has an elite, and be right. Online, a party's quest rolls in the
  * round of the hunter who posted it, which the discs tell each other
- * (`blob/elite-share.c`), so everyone in it meets the same elites.
+ * (`blob/elite-share.c`), so everyone in it meets the same elites, and the
+ * Quest Board's page of it has the band too.
  *
  * What the game does (found on the EU disc, the same offsets on JP):
  *
@@ -84,7 +85,17 @@ import { findNetManager } from "./hall-marks.js";
 import { findKeyQuestSites } from "./key-quests.js";
 import { findCaptureExterns, findMonsterExterns } from "./monster-hp.js";
 import { findRendererGlobal } from "./hitboxes.js";
-import { hiLo, jumpTarget, type Segment, word, findAll } from "./mips.js";
+import type { HookCall } from "./game-hooks.js";
+import {
+  findAll,
+  findUnique,
+  hiLo,
+  jalsTo,
+  jumpTarget,
+  maskImmediates,
+  type Segment,
+  word,
+} from "./mips.js";
 import { findGhostNet, netExterns, netShareObjects } from "./village-ghosts.js";
 
 /**
@@ -286,6 +297,56 @@ export function findEliteCard(
   };
 }
 
+/**
+ * The Quest Board's page of a posted quest (EU 0x09A90858, `page(board)`),
+ * immediates masked: drawn each frame while the board asks whether to join.
+ */
+export const BOARD_PAGE_SIGNATURE = [
+  0x27bdfee0, 0xafbf001c, 0xafb50018, 0xafb40014, 0xafb30010, 0xafb2000c, 0xafb10008, 0x00809821,
+  0x0e6a3e62, 0xafb00004, 0x00409021, 0x3c0209b2, 0x8c443820, 0x3c1109b0, 0x3c1009b0, 0x02402821,
+  0x26314ab0, 0x0e6a2132, 0x26104b58, 0x7c02a420,
+];
+/** Its layout table: `lui $s1`, `addiu $s1, $s1`; and the quest name's row, `lui $v0`, `lh $a2, ($v0)`. */
+const PAGE_LAYOUT = [0x34, 0x40] as const;
+const PAGE_TITLE = [0x1f8, 0x1fc] as const;
+const LUI_V0 = 0x3c02;
+const LH_A2_V0 = 0x8446;
+/** The table's fields: the page's left and width. */
+const PAGE_LEFT = 0xc;
+const PAGE_WIDTH = 0x10;
+
+/**
+ * The page's one call, for its band, which is the card's (`band`): the game
+ * lays both out alike. Or why it can't have one.
+ */
+export function findBoardPage(
+  lobbyTask: Buffer,
+  base: number,
+  band: Record<string, number>,
+): HookCall | string {
+  const why = "this game's Quest Board page doesn't match";
+  const lobby = { offset: 0, vaddr: base, size: lobbyTask.length };
+  const signature = BOARD_PAGE_SIGNATURE.map(maskImmediates);
+  const [page] = findUnique(lobbyTask, lobby, [signature], maskImmediates);
+  if (page == null) return why;
+  const at = (offset: number) => word(lobbyTask, page - base + offset);
+  const [titleLui, titleLh] = PAGE_TITLE.map(at) as [number, number];
+  if (titleLui >>> 16 !== LUI_V0 || titleLh >>> 16 !== LH_A2_V0) return why;
+  const layout = hiLo(at(PAGE_LAYOUT[0]), at(PAGE_LAYOUT[1]));
+  const field = (vaddr: number) =>
+    vaddr >= base && vaddr + 2 <= base + lobbyTask.length
+      ? lobbyTask.readInt16LE(vaddr - base)
+      : NaN;
+  if (
+    field(layout + PAGE_LEFT) + BAND_INSET !== band.rf_elite_band_x ||
+    field(layout + PAGE_WIDTH) - 2 * BAND_INSET !== band.rf_elite_band_w ||
+    field(hiLo(titleLui, titleLh)) - BAND_ABOVE !== band.rf_elite_band_y
+  )
+    return why;
+  const calls = jalsTo(lobbyTask, lobby, page);
+  return calls.length === 1 ? { call: calls[0]!, target: page } : why;
+}
+
 /** Why elites don't follow the hunter, where the renderer or `chase.ts`'s part wasn't found. */
 export const CHASE_PROBLEM = "this game's renderer, map or monster AI code doesn't match";
 
@@ -398,6 +459,17 @@ export function prepareElites(
     } else {
       plan.objects.push(...share.objects);
       Object.assign(plan.externs, share.externs);
+      const page =
+        found.rf_elite_card === 2
+          ? findBoardPage(lobby.reader.buf, lobby.loadBase, found)
+          : "the quest card wasn't found";
+      // Without it, no call's target is 1.
+      plan.externs.rf_elite_page = typeof page === "string" ? 1 : page.target;
+      if (typeof page === "string") {
+        reports.push(notApplied("Elite monsters on the Quest Board", page));
+      } else {
+        plan.boardPageCalls = [{ ...page, overlay: game.lobbyTask }];
+      }
     }
   }
   plan.elites = true;

@@ -321,6 +321,8 @@ enum {
 #define HUNTER_SHOT 0x55c           /* u8: the ammo or coating, a ShotCoat bit: a bow's is the chosen one's, loaded or not */
 #define HUNTER_SHOT_CHOSEN 0x686    /* u16: its pouch slot chosen, 0xFF for none; the game's sort keeps both */
 #define HUNTER_SHOT_LOADED 0x5f6    /* u8: and the one loaded, 0xFF for none */
+#define HUNTER_SHOTS_LEFT 0x646     /* s16: what the game counts of that shot to reload from */
+#define HUNTER_SHOTS_IN 0x67c       /* u8: shots in the gun */
 #define HUNTER_POUCH_SLOT 0x648     /* u16: the pouch slot in hand */
 #define HUNTER_TOOL 0x694           /* u16: the item in use */
 /* u16, quest frames left of each drink */

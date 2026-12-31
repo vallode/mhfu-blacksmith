@@ -25,6 +25,10 @@ const ITEMS = 3;
 const NAMES = 4;
 const LIST = 8;
 const SHOTS = 7;
+/** The hunter's: shots in the gun, what's left to load, and the motion playing. */
+const SHOTS_IN = 0x67c;
+const SHOTS_LEFT = 0x646;
+const UNIT_MOTION = 0x324;
 const CLOCK = 9;
 const PLATES = 10;
 
@@ -481,6 +485,36 @@ test("a gunner's shots go with the sharpness, but stay in the scope", () => {
   assert.ok(gone(g.draw(SHOTS, BLADE_BOX), "left"));
   g.cpu.setU8(LISTS + 0x57b, 0);
   assert.deepEqual(g.draw(SHOTS, BLADE_BOX), BLADE_BOX);
+});
+
+test("the scope's shots go over an item bar in the middle, and over the cross where that's in the way", () => {
+  const shots: [number, number][] = [
+    [216, 195],
+    [262, 209],
+  ];
+  const at = (g: ReturnType<typeof on>, loaded = 6, motion = 1001) => {
+    g.cpu.setU8(HUNTER + BOX_TYPE, 6);
+    g.cpu.setU8(LISTS + 0x57b, 0);
+    g.cpu.setU8(HUNTER + SHOTS_IN, loaded);
+    g.cpu.setU16(HUNTER + SHOTS_LEFT, 99);
+    g.cpu.setU16(HUNTER + UNIT_MOTION, motion);
+    g.settle(ITEMS, BAR_BOX, OUT + 1);
+    const [[left, top], [, bottom]] = g.draw(SHOTS, shots) as [[number, number], [number, number]];
+    assert.equal(left, 216, "still centred");
+    return [top, bottom];
+  };
+  assert.deepEqual(at(on()), [195, 209], "the bar's in the corner");
+  assert.deepEqual(at(on({ place: 2, items: HELD })), [195, 209], "the bar's away");
+  assert.deepEqual(at(on({ place: 2 })), [76, 90], "over the cross");
+  const [top, bottom] = at(on({ place: 2, size: 1 }));
+  assert.ok(top! > 180 && bottom! < 260 - 76 * 0.75, "between the cross and a smaller bar");
+  assert.deepEqual(at(on({ place: 2, size: 2 })), [195, 209], "one smaller still is clear of them");
+  const g = on({ place: 2, size: 2 });
+  g.cpu.setU32(MOTION, 1);
+  assert.deepEqual(at(g), [76, 90], "but its open list isn't");
+  assert.deepEqual(at(on({ place: 2 }), 0), [195, 209], "RELOAD stays on the cross");
+  for (const reload of [1404, 1422, 1423])
+    assert.deepEqual(at(on({ place: 2 }), 6, reload), [195, 209], "and so does LOADING");
 });
 
 test("a hidden part of the panel is off every screen", () => {
