@@ -38,6 +38,14 @@ const forget = (clear = CLEAR) => [0xa0409e1a, 0x3c0209b2, clear, 0x8c443690];
 const WHOSE_CODE = [
   0xa680003a, 0xa6800032, 0xa680003c, 0xae800040, 0xa680003c, 0x24020001, 0xa2820050,
 ];
+const COVER = VIEW + 0xb00;
+/** The model's draw, from `lui $a2, 0xdbff` to the blend mode's store, as EU has it. */
+const COVER_CODE = [
+  ...[0x3c06dbff, 0x34dec007, 0x3c05089d, 0x25070004, 0xaca7c000, 0x34c50006, 0xad050004],
+  ...[0x3c05089d, 0x8ca8c000, 0x3c062100, 0x3c05089d, 0x25070004, 0xaca7c000, 0x34c50001],
+  ...[0xad050004, 0x3c05089d, 0x8ca9c000, 0x3c07df00, 0x34e70032, 0x3c05089d, 0x25280004],
+  ...[0xaca8c000, 0xad270004],
+];
 const FUC = Buffer.from("disc0:/FUC/PRELOAD.BIN\0");
 
 type Part = [number, readonly number[]];
@@ -47,6 +55,7 @@ const DEFAULTS = {
   requests: REQUESTS,
   forgets: FORGETS,
   whose: [WHOSE],
+  covers: [COVER],
   /** Another call in one of the places the queue is emptied. */
   otherClear: false,
 };
@@ -60,6 +69,7 @@ function lobby(layout: Layout = {}) {
     ...l.requests.map((at, k): Part => [at, request(objectOf(k))]),
     ...l.forgets.map((at, k): Part => [at, forget(l.otherClear && !k ? CLEAR + 1 : CLEAR)]),
     ...l.whose.map((at): Part => [at, WHOSE_CODE]),
+    ...l.covers.map((at): Part => [at, COVER_CODE]),
   ]);
 }
 
@@ -81,6 +91,24 @@ test("the lobby's queue is never emptied, and △ counts as a move", () => {
   const { copy, word } = patched(lobby());
   for (let at = 0; at < copy.length; at += 4) assert.notEqual(copy.readUInt32LE(at), CLEAR);
   assert.equal(word(WHOSE + 16), 0x2410ffff);
+});
+
+test("the model's draw sets its own alpha test and depth writes for its clear sprite", () => {
+  const { why, copy } = patched(lobby());
+  assert.equal(why, null);
+  const LIST = 0x089cc000;
+  const cpu = new Cpu();
+  cpu.write(BASE, copy);
+  cpu.write(COVER + COVER_CODE.length * 4, Buffer.from("0800e00300000000", "hex")); // jr $ra
+  cpu.setU32(LIST, 0x08a00000);
+  cpu.reg[8] = 0x08a00000 - 4;
+  cpu.call(COVER);
+  const words = [0, 4, 8].map((at) => cpu.u32(0x08a00000 + at));
+  assert.deepEqual(
+    words,
+    [0xdbff0001, 0x21000001, 0xe7000000],
+    "any alpha, blended, depth written",
+  );
 });
 
 test("FUComplete, which has the reads already, gets the rest", () => {
@@ -125,6 +153,8 @@ for (const [name, layout, why] of [
   ["one place too few emptying the queue", { forgets: FORGETS.slice(1) }, /steps don't match/],
   ["another call there", { otherClear: true }, /steps don't match/],
   ["△ missing", { whose: [] }, /steps don't match/],
+  ["no draw of the model", { covers: [] }, /draw doesn't match/],
+  ["two draws of the model", { covers: [COVER, COVER + 0x80] }, /draw doesn't match/],
   ["△ twice", { whose: [WHOSE, WHOSE + 0x40] }, /steps don't match/],
 ] as [string, Layout, RegExp][]) {
   test(`${name}: reported, and nothing is changed`, () => {
@@ -166,6 +196,14 @@ test("JP ends up as FUComplete does", { skip: discs.JP.skip ?? discs.FUC.skip },
     assert.equal(word, fuc.ours.readUInt32LE(at), at.toString(16));
   }
   assert.ok(changed > 10);
+});
+
+test("EU: the model's draw is the one changed", { skip: discs.EU.skip }, async () => {
+  const { ours, theirs } = await load(discs.EU.path);
+  const word = (at: number) => ours.readUInt32LE(at - theirs.loadBase);
+  assert.equal(word(0x09ab5934), 0x34c50001);
+  assert.equal(word(0x09ab5964), 0x3c07e700);
+  assert.equal(word(0x09ab5968), 0x34e70000);
 });
 
 test("EU: Create Armor's list follows the cursor and △", { skip: discs.EU.skip }, async () => {
