@@ -1,7 +1,7 @@
 /**
  * /bug: opens a modal for what the report is about (Whetstone, randomfu, the
- * website, the bot), the bug summary, steps to reproduce, and optional
- * build/options info, then posts the report to the
+ * website, the bot), the bug summary, what happened, and optionally the setup
+ * (release, disc, device, online) and the quest, then posts the report to the
  * configured Discord channel (or forum) and/or opens a GitHub issue.
  *
  * Posting to Discord takes DISCORD_BOT_TOKEN and BUG_REPORT_CHANNEL_ID.
@@ -57,6 +57,42 @@ const AREAS = [
 ] as const;
 type Area = (typeof AREAS)[number];
 
+/** The setup field's lines, there to fill in. */
+const SETUP_LINES = [
+  "Release (START > Whetstone):",
+  "Disc (EU, US, JP or FUC):",
+  "Playing on (device, PPSSPP version):",
+  "Online or offline:",
+  "Settings you changed, or settings string:",
+];
+
+/** The setup as typed, or nothing if its lines were left as they came. */
+function filledSetup(text: string): string {
+  const touched = text.split("\n").some((line) => {
+    const typed = line.trim();
+    return typed && !SETUP_LINES.includes(typed);
+  });
+  return touched ? text.replace(/^\s*\n|\s+$/g, "") : "";
+}
+
+/** The field /close reads the report's issue from (close-thread.ts). */
+export const ISSUE_FIELD = "GitHub Issue";
+
+/**
+ * What the reporter typed, for the GitHub issue: in a code block, where
+ * "@name" notifies nobody, "#6" links nothing and no Markdown runs into the
+ * next section. The fence is longer than any run of backticks in the text, and
+ * long lines are wrapped (at a space, or Japanese punctuation), since GitHub
+ * doesn't wrap them there. The Discord
+ * post has it as typed, with its links.
+ */
+function typed(text: string): string {
+  const longest = Math.max(2, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = "`".repeat(longest + 1);
+  const wrapped = text.replace(/(?=.{101})(.{1,100})(?:[ \t]+|(?<=[、。！？]))/g, "$1\n");
+  return `${fence}\n${wrapped}\n${fence}`;
+}
+
 const areaOf = (value: string | undefined): Area =>
   AREAS.find((a) => a.value === value) ?? AREAS[0];
 
@@ -86,7 +122,8 @@ export interface BugReportEnv {
 interface BugFields {
   summary: string;
   details: string;
-  build: string;
+  setup: string;
+  quest: string;
   area: Area;
 }
 
@@ -117,23 +154,32 @@ export function bugModal(): InteractionResponse {
           custom_id: "summary",
           style: TextInputStyle.Short,
           label: "Summary",
-          placeholder: "e.g. Game freezes when opening item box in Kokoto",
+          placeholder: "e.g. Game freezes when I open the item box in Pokke Village",
           required: true,
           max_length: 100,
         }),
         textField({
           custom_id: "details",
           style: TextInputStyle.Paragraph,
-          label: "What happened & how to reproduce",
-          placeholder: "What you were doing, what happened, and what you expected...",
+          label: "What happened, and how to make it happen",
+          placeholder:
+            "What you were doing, what happened, what you expected, and how often it happens",
           required: true,
           max_length: 2000,
         }),
         textField({
-          custom_id: "build",
-          style: TextInputStyle.Short,
-          label: "Build / options (optional)",
-          placeholder: "Paste from your patcher log, or list enabled mods",
+          custom_id: "setup",
+          style: TextInputStyle.Paragraph,
+          label: "Your setup (for Whetstone and randomfu)",
+          value: SETUP_LINES.map((line) => `${line} `).join("\n"),
+          required: false,
+          max_length: 1000,
+        }),
+        textField({
+          custom_id: "quest",
+          style: TextInputStyle.Paragraph,
+          label: "If it was in a quest (optional)",
+          placeholder: "Quest name, area, monster, your weapon and any pact you took",
           required: false,
           max_length: 500,
         }),
@@ -146,7 +192,8 @@ function readFields(interaction: Interaction): BugFields {
   return {
     summary: (modalValue(interaction, "summary") ?? "").trim(),
     details: (modalValue(interaction, "details") ?? "").trim(),
-    build: (modalValue(interaction, "build") ?? "").trim(),
+    setup: filledSetup(modalValue(interaction, "setup") ?? ""),
+    quest: (modalValue(interaction, "quest") ?? "").trim(),
     area: areaOf(modalChoice(interaction, "area")),
   };
 }
@@ -160,8 +207,9 @@ async function createGitHubIssue(
   const repo = env.GITHUB_REPO || DEFAULT_GITHUB_REPO;
   const sections = [
     `**Reporter:** ${reporter}`,
-    ...(fields.build ? [`**Whetstone build / options:**\n\`\`\`\n${fields.build}\n\`\`\``] : []),
-    `### Details\n${fields.details}`,
+    `### Details\n${typed(fields.details)}`,
+    ...(fields.setup ? [`### Setup\n${typed(fields.setup)}`] : []),
+    ...(fields.quest ? [`### Quest\n${typed(fields.quest)}`] : []),
   ];
   const res = await fetcher(`https://api.github.com/repos/${repo}/issues`, {
     method: "POST",
@@ -193,15 +241,15 @@ function bugEmbed(
     { name: "Reporter", value: `<@${reporter.id}> (${reporter.username})`, inline: true },
     { name: "Area", value: fields.area.title, inline: true },
   ];
-  if (fields.build) {
-    embedFields.push({
-      name: "Build / options",
-      value: clip(fields.build, LIMITS.fieldValue),
-    });
+  if (fields.setup) {
+    embedFields.push({ name: "Setup", value: clip(fields.setup, LIMITS.fieldValue) });
+  }
+  if (fields.quest) {
+    embedFields.push({ name: "Quest", value: clip(fields.quest, LIMITS.fieldValue) });
   }
   if (issue) {
     embedFields.push({
-      name: "GitHub Issue",
+      name: ISSUE_FIELD,
       value: `[#${issue.number}](${issue.url})`,
       inline: true,
     });
@@ -315,7 +363,7 @@ async function submitBugReport(
   fetcher: typeof fetch,
 ): Promise<void> {
   const user = userOf(interaction) ?? { id: "0", username: "unknown" };
-  const reporterLabel = `@${user.username} (Discord ID: ${user.id})`;
+  const reporterLabel = `\`${user.username}\` (Discord ID: ${user.id})`;
 
   const hasGitHub = Boolean(env.GITHUB_TOKEN);
   const hasDiscord = Boolean(env.DISCORD_BOT_TOKEN && env.BUG_REPORT_CHANNEL_ID);
@@ -349,11 +397,12 @@ async function submitBugReport(
 
   const parts: string[] = [];
   if (discordPost || issue) {
-    parts.push("Thanks — your bug report was submitted!");
+    parts.push("Thanks, your bug report was submitted!");
     if (discordPost) {
-      const hint = discordPost.threadCreated
-        ? " (you can drop screenshots or logs in that thread)"
-        : "";
+      // A savestate or save holds a linked hunter's key (docs/account-linking.md):
+      // whoever has it can go online as them, so never ask for one in public.
+      const where = discordPost.threadCreated ? "in that thread" : "with it";
+      const hint = ` (post screenshots, videos or the patch log ${where}, but no savestates or saves: anyone who has yours can go online as your hunter, so send them only to a moderator)`;
       parts.push(`• **Discord:** ${discordPost.url}${hint}`);
     }
     if (issue) {
