@@ -19,6 +19,7 @@ import {
   findLookSites,
   findPanelExterns,
   findCardExterns,
+  findGestureExterns,
   findTownSites,
   findEffectSites,
   findParticleDraw,
@@ -269,6 +270,9 @@ const COMMANDS = 0x09a40000;
 const CROWD_AT = 0x09a31300;
 /** The scene's particle nodes' draw, and what the tests' nodes and emitters are made of. */
 const PARTICLE_DRAW = 0x09a33000;
+const ANIMATE = 0x09a50000;
+const SKELETON = 0x09a50100;
+const HANGING = 0x09a50200;
 const OTHER_DRAW = 0x09a33040;
 const PARTICLE_VTABLE = 0x09a33100;
 const NOT_PARTICLE_VTABLE = 0x09a33140;
@@ -310,8 +314,14 @@ function game({
   effects = true,
   particles = true,
   card = false,
+  gestures = false,
 } = {}) {
   const externs = {
+    ...(gestures && {
+      rf_photo_animate: ANIMATE,
+      rf_photo_skeleton: SKELETON,
+      rf_photo_hanging: HANGING,
+    }),
     ...(particles && { rf_photo_particle_draw: PARTICLE_DRAW }),
     ...(effects && { rf_photo_effects: EFFECTS, rf_photo_effects_update: EFFECTS_UPDATE }),
     ...(hudText && { rf_printer: PRINTER_GLOBAL, rf_print: PRINT, rf_window: WINDOW }),
@@ -1303,6 +1313,107 @@ test("a D-pad held while the panel was hidden doesn't repeat when it's shown aga
   assert.equal(roll(), shown, "the hold counts afresh: no repeat yet");
 });
 
+/** The hunter with an animator: what each of its steps was given, and the game's own state to compare. */
+function gesturing() {
+  const g = game({ gestures: true });
+  const { cpu } = g;
+  const HUNTER = 0x09a31000;
+  const BONES = 0x09a60000;
+  cpu.setU32(HUNTER + 0x190, BONES);
+  cpu.setU32(HUNTER + 0x1a4, 21);
+  cpu.setU32(HUNTER + 0x324, 63 | (163 << 16));
+  cpu.setU32(HUNTER + 0x614, 0x584);
+  cpu.setU32(HUNTER + 0x68c, 0x1234);
+  cpu.setU32(HUNTER + 0x200, bits(100));
+  for (let k = 0; k < 21 * 0x250; k += 4) cpu.setU32(BONES + k, k);
+  const state = () => {
+    const words = [0x90, 0x9c, 0xbc, 0x200, 0x324, 0x32c, 0x334, 0x614, 0x68c, 0x69c];
+    return [
+      ...words.map((at) => cpu.u32(HUNTER + at)),
+      ...Array.from({ length: (21 * 0x250) / 4 }, (_, k) => cpu.u32(BONES + k * 4)),
+    ];
+  };
+  /** Each step: the motion it ran, and whether it loaded it. */
+  const steps: { motion: number; loaded: boolean }[] = [];
+  const places: number[] = [];
+  // As the game's: a motion of 3 steps, which only Wave (620) loops, moving the hunter 5 a step.
+  cpu.native.set(ANIMATE, (c) => {
+    const motion = c.u32(HUNTER + 0x324) & 0xffff;
+    const loaded = (c.u32(HUNTER + 0x614) & 0x180) === 0;
+    c.setU32(HUNTER + 0x614, c.u32(HUNTER + 0x614) | 0x180);
+    const frame = loaded ? 0 : float(c.u32(HUNTER + 0x90)) + 2;
+    c.setU32(HUNTER + 0x9c, bits(6));
+    c.setU32(HUNTER + 0xbc, motion === 620 ? 3 : 1);
+    c.setU32(HUNTER + 0x90, bits(motion === 620 ? frame % 6 : Math.min(frame, 6)));
+    c.setU32(HUNTER + 0x200, bits(float(c.u32(HUNTER + 0x200)) + 5));
+    steps.push({ motion, loaded });
+    return 0;
+  });
+  cpu.native.set(SKELETON, (c) => {
+    places.push(float(c.u32(HUNTER + 0x200)));
+    for (let k = 0; k < 21; k++) c.setU32(BONES + k * 0x250 + 0xd0, 0xdead);
+    return 0;
+  });
+  cpu.native.set(HANGING, () => 0);
+  const before = state();
+  g.frame();
+  g.frame(L | R | START);
+  g.frame();
+  for (let k = 0; k < 4; k++) press(g, DOWN);
+  return { ...g, state, before, steps, places };
+}
+
+test("Gesture has the hunter make one over and over with the game stopped, and leaves nothing behind", () => {
+  const g = gesturing();
+  assert.ok(g.drawn.printed.includes("Off"));
+  assert.equal(g.steps.length, 0);
+  press(g, RIGHT);
+  assert.ok(g.drawn.printed.includes("Wave"));
+  for (let k = 0; k < 9; k++) g.frame();
+  assert.ok(g.steps.every((s) => s.motion === 620));
+  assert.equal(g.steps.filter((s) => s.loaded).length, 1, "it loops by itself");
+  assert.equal(float(g.state()[3]!), 100, "the hunter hasn't moved");
+  assert.ok(g.places.at(-1)! > g.places[0]!, "but for the pose");
+
+  // Bow plays once: started again each time it's over.
+  g.steps.length = 0;
+  press(g, RIGHT);
+  for (let k = 0; k < 11; k++) g.frame();
+  assert.ok(g.steps.every((s) => s.motion === 621));
+  assert.ok(g.steps.filter((s) => s.loaded).length >= 3);
+
+  press(g, LEFT);
+  press(g, LEFT);
+  assert.deepEqual(g.state(), g.before, "Off");
+  g.steps.length = 0;
+  g.frame();
+  assert.equal(g.steps.length, 0);
+
+  press(g, RIGHT);
+  assert.notDeepEqual(g.state(), g.before);
+  g.frame(START);
+  assert.deepEqual(g.state(), g.before, "and as photo mode ends");
+});
+
+test("a frame Time lets run has the hunter as the game left them, the gesture after it", () => {
+  const g = gesturing();
+  press(g, RIGHT);
+  press(g, R); // Time
+  press(g, DOWN); // Next frame
+  g.frame(RIGHT, 128, 128, false);
+  assert.equal(g.cpu.u8(PAUSE), 0);
+  assert.deepEqual(g.state(), g.before);
+  g.steps.length = 0;
+  g.hud();
+  assert.deepEqual(g.steps, [{ motion: 620, loaded: false }], "it goes on from where it was");
+  assert.notDeepEqual(g.state(), g.before);
+});
+
+test("without the hunter's animator Gesture isn't on the page", () => {
+  const g = started();
+  assert.ok(!g.drawn.printed.includes("Gesture"));
+});
+
 test("in town a frame let run runs all but the camera's and the HUD's calls", () => {
   const g = game();
   g.town();
@@ -1573,6 +1684,15 @@ for (const region of ["EU", "US", "JP", "FUC"] as const) {
       assert.ok(typeof panel !== "string", String(panel));
       const card = findCardExterns(eboot, sites);
       assert.ok(typeof card !== "string", String(card));
+      const gesture = findGestureExterns(eboot, segment);
+      assert.ok(typeof gesture !== "string", String(gesture));
+      if (region === "EU") {
+        assert.deepEqual(gesture, {
+          rf_photo_animate: 0x088d5c7c,
+          rf_photo_skeleton: 0x088d2894,
+          rf_photo_hanging: 0x088d2e04,
+        });
+      }
       const wardrobe = findWardrobeLook(game);
       assert.ok(typeof wardrobe !== "string", String(wardrobe));
       for (const [name, at] of Object.entries(card))

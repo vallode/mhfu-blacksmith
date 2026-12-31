@@ -85,7 +85,7 @@ import {
   segmentWordsOr0,
   type Segment,
 } from "./mips.js";
-import { prepareSilhouette } from "./silhouette.js";
+import { findSkeletonCall, prepareSilhouette } from "./silhouette.js";
 import { findArmourNames } from "./wardrobe.js";
 import { findTextNames } from "./weapon-tree.js";
 
@@ -509,7 +509,7 @@ export function photoReport(linked: boolean, inMenu = true, town = inMenu): Repo
   const where = town ? "In a quest or in town (not online)" : "In a quest";
   const notes = linked
     ? [
-        `${where}, hold L and R and press START: the game stops, the HUD goes and the camera is yours. The stick moves it along the ground, △ and × raise and lower it, □ and ○ bring it nearer and further. SELECT shows and hides the panel: its Camera page has the focal length, roll, camera speed, the hunter shown or hidden, a card of what they wear and a reset; Time runs the game slowed or a frame at a time; Effect has filters, exposure, contrast, highlights, a vignette, grain and letterbox bars. With the panel hidden the D-pad turns the camera round what it looks at and L and R zoom. START again ends it.`,
+        `${where}, hold L and R and press START: the game stops, the HUD goes and the camera is yours. The stick moves it along the ground, △ and × raise and lower it, □ and ○ bring it nearer and further. SELECT shows and hides the panel: its Camera page has the focal length, roll, camera speed, the hunter shown or hidden, a gesture for them to make over and over, a card of what they wear and a reset; Time runs the game slowed or a frame at a time; Effect has filters, exposure, contrast, highlights, a vignette, grain and letterbox bars. With the panel hidden the D-pad turns the camera round what it looks at and L and R zoom. START again ends it.`,
         inMenu
           ? "It can be turned off and on in game, from the START menu's Whetstone entry."
           : "It starts as this disc's setting, unless the save holds a choice from another disc's START menu: this disc has no START menu entry to change it.",
@@ -566,6 +566,47 @@ export function findCardExterns(
   };
 }
 
+/**
+ * The animator's step for a hunter (EU 0x088D5C7C): the rates of the motion they're in, the motion
+ * asked for loaded if it isn't, and a frame on. Its start, as far as the first motion it tells
+ * apart (35, a climb). Masked.
+ */
+export const ANIMATE_SIGNATURE = [
+  0x27bdfff0, 0xafbf000c, 0xafb10008, 0xafb00004, 0x9082033c, 0x00808821, 0x10400004, 0x26300080,
+  0xae000054, 0x10000063, 0xae000014, 0x92220558, 0x58400008, 0xa2200558, 0x2442ffff, 0xa2220558,
+  0x3c023e4c, 0x3442cccd, 0xae020054, 0x10000059, 0xae020014, 0x96230324, 0x24020023,
+].map(maskWord);
+/**
+ * The loop over the hunters that moves the hanging parts of the armor of those drawn with any (EU
+ * 0x088DB39C), and where it calls it for one.
+ */
+export const HANGING_LOOP_SIGNATURE = [
+  0x27bdfff0, 0xafbf000c, 0xafb10008, 0xafb00004, 0x00808021, 0x00008821, 0x8e04000c, 0x50800012,
+  0x26310001, 0x8c850004, 0x30a30001, 0x0003182b, 0x1060000c, 0x00000000, 0x30a30002, 0x0003182b,
+  0x10600008, 0x00000000, 0x8c830410, 0x30630200, 0x0003182b, 0x10600003, 0x00000000, 0x0e234b81,
+].map(maskWord);
+const HANGING_CALL = 23 * 4;
+
+/** What Gesture runs of a hunter's update, or why not. */
+export function findGestureExterns(
+  vanillaEboot: Buffer,
+  segment: Segment,
+): Record<string, number> | string {
+  const skeleton = findSkeletonCall(vanillaEboot);
+  if (typeof skeleton === "string") return skeleton;
+  const [animate, hanging] = findUnique(vanillaEboot, segment, [
+    ANIMATE_SIGNATURE,
+    HANGING_LOOP_SIGNATURE,
+  ]);
+  if (animate == null || hanging == null) return "this EBOOT's hunter animation doesn't match";
+  const call = hanging + HANGING_CALL;
+  return {
+    rf_photo_animate: animate,
+    rf_photo_skeleton: skeleton.target,
+    rf_photo_hanging: jumpTarget(segmentWords(vanillaEboot, segment)(call), call),
+  };
+}
+
 /** What the looks draw with: the scene's draw and its call, its command list, the frame. */
 export interface LookSites {
   draw: number;
@@ -613,6 +654,10 @@ export const photoMode: LoaderFeature = {
     if (typeof card === "string" && settings["camera.photoMode"]) {
       reports.push(notApplied("Photo mode's gear card", card));
     }
+    const gesture = findGestureExterns(game.eboot!, sites.segment);
+    if (typeof gesture === "string" && settings["camera.photoMode"]) {
+      reports.push(notApplied("Photo mode's gestures", gesture));
+    }
     const looks = findLookSites(game.eboot!, sites.segment);
     if (typeof looks === "string" && settings["camera.photoMode"]) {
       reports.push(notApplied("Photo mode's effects", looks));
@@ -636,6 +681,7 @@ export const photoMode: LoaderFeature = {
         ...externs,
         ...(typeof panel === "string" ? {} : panel),
         ...(typeof card === "string" ? {} : card),
+        ...(typeof gesture === "string" ? {} : gesture),
         rf_photo_scene_draw: lookSites?.draw ?? 1,
         rf_photo_ge_list: lookSites?.list ?? 1,
         rf_photo_lists: lookSites?.frame.lists ?? 1,

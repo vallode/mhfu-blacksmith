@@ -9,6 +9,7 @@ enum {
   ROLL,
   SPEED,
   HUNTER,
+  GESTURE,
   CARD,
   RESET,
   TIME,
@@ -26,13 +27,13 @@ enum {
 #define PAGE_ROWS 7
 static const char *const page_titles[PAGES] = {" Camera~C00", " Time~C00", " Effect~C00"};
 static const u8 page_rows[PAGES][PAGE_ROWS + 1] = {
-    {FOCAL, ROLL, SPEED, HUNTER, CARD, RESET, ROWS},
+    {FOCAL, ROLL, SPEED, HUNTER, GESTURE, CARD, RESET, ROWS},
     {TIME, STEP, ROWS},
     {FILTER, EXPOSURE, CONTRAST, HIGHLIGHTS, VIGNETTE, GRAIN, FRAME, ROWS},
 };
 static const char *const row_names[ROWS] = {
-    "Focal length", "Roll", "Camera speed", "Hunter", "Gear card", "Reset camera", "Time", "Next frame",
-    "Filter", "Exposure", "Contrast", "Highlights", "Vignette", "Grain", "Frame",
+    "Focal length", "Roll", "Camera speed", "Hunter", "Gesture", "Gear card", "Reset camera", "Time",
+    "Next frame", "Filter", "Exposure", "Contrast", "Highlights", "Vignette", "Grain", "Frame",
 };
 static const char *const speed_names[3] = {"Slow", "Normal", "Fast"};
 static const float speed_scale[3] = {0.35f, 1.0f, 2.5f};
@@ -50,12 +51,12 @@ static int looks_ready(void) { return scene_seen && (u32)rf_photo_lists > 1; }
 
 static u32 pages(void) { return looks_ready() ? PAGES : PAGES - 1; }
 
-/* The page's rows, into `out`; how many. Hunter only where the scene's draw is ours, and Gear
- * card where the disc has what it draws with. */
+/* The page's rows, into `out`; how many. Hunter only where the scene's draw is ours, and Gesture
+ * and Gear card where the disc has what they need. */
 static u32 rows_of(u32 page, u8 *out) {
   u32 n = 0;
   for (const u8 *r = page_rows[page]; *r != ROWS; r++)
-    if (*r == HUNTER ? scene_seen : *r != CARD || has_card()) out[n++] = *r;
+    if (*r == HUNTER ? scene_seen : *r == GESTURE ? has_gestures() : *r != CARD || has_card()) out[n++] = *r;
   return n;
 }
 
@@ -71,6 +72,7 @@ static void change(u32 row, s32 by) {
     case ROLL: roll = step_in(roll, by, -MAX_ROLL, MAX_ROLL); break;
     case SPEED: speed = (u8)step_in((s8)speed, by, 0, 2); break;
     case HUNTER: looks.hunter_hidden = by > 0; break;
+    case GESTURE: choose_gesture(by); break;
     case CARD: looks.card = step_in(looks.card, by, 0, 2); break;
     case RESET:
       to_start();
@@ -188,7 +190,12 @@ static void play(u8 *r) {
   (void)r;
   ticks++;
   const u32 period = rate_period[rate];
-  if (!step_wanted && !(period && ticks % period == 0)) return;
+  if (!step_wanted && !(period && ticks % period == 0)) {
+    gesture_frame();
+    return;
+  }
+  /* The game's frame with the hunter as it has them; the gesture's comes after it. */
+  gesture_aside();
   step_wanted = 0;
   running = 1;
   let_run = frames;
@@ -243,6 +250,7 @@ static const char *value_of(u32 row) {
     case ROLL: return number(roll, 1);
     case SPEED: return speed_names[speed];
     case HUNTER: return looks.hunter_hidden ? "Hidden" : "Shown";
+    case GESTURE: return gestures[gesture].name;
     case CARD: return card_names[looks.card];
     case RESET: return "Reset";
     case TIME: return rate_names[rate];

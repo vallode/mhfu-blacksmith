@@ -66,6 +66,7 @@
  *   272), in a lens's stops; the roll, the projection turned about the
  *   screen's middle once look() has built it (so the culling turns with it);
  *   how fast the camera flies; the hunter shown or hidden (photo-look.c);
+ *   a gesture they make over and over, whatever Time does (photo-gesture.c);
  *   the gear card, in a lower corner of the picture (photo-card.c); and the
  *   camera back where it started.
  * - Time: stopped, or the game let run one frame in 8, 4 or 2, or every
@@ -366,6 +367,8 @@ static void write_camera(u8 *r) {
   if (roll) roll_projection(r);
 }
 
+static void gesture_over(void);
+
 /* Whether the disc has what the panel draws with. */
 static int has_panel(void) { return rf_printer && rf_print && rf_window && rf_box && rf_arrows; }
 
@@ -413,6 +416,7 @@ static void begin(u8 *r, u8 *p, u32 buttons) {
   looks.hunter_hidden = 0;
   held = ticks = step_wanted = running = 0;
   let_run = frames - 1;
+  gesture_over();
   on = 1;
   ignored = buttons;
   last = 0;
@@ -426,6 +430,7 @@ static void begin(u8 *r, u8 *p, u32 buttons) {
  */
 static void end(u8 *r, u8 *p) {
   on = 0;
+  gesture_over();
   if (r) {
     if (rf_frames60_cut) rf_frames60_cut();
     if (played_frames == played_at) {
@@ -457,6 +462,8 @@ static void end(u8 *r, u8 *p) {
 
 #include "photo-look.c"
 static int has_card(void);
+static s8 step_in(s8 v, s32 by, s32 lo, s32 hi);
+#include "photo-gesture.c"
 #include "photo-panel.c"
 #include "photo-card.c"
 
@@ -472,6 +479,7 @@ static void ran(void) {
   running = 0;
   if (save[PAUSE]) return;
   save[PAUSE] = PHOTO;
+  gesture_frame();
   u8 *r = renderer();
   if (r) {
     write_camera(r);
@@ -511,6 +519,7 @@ static void town_call(u8 *arg) {
     }
     if (k == TOWN_HUD && rf_in_ram_words((void *)call->args[0])) {
       if (on) scene_hunter = *(u8 **)((u8 *)call->args[0] + HUD_HUNTER);
+      if (on && in_town && running) gesture_frame();
       if (on && in_town) draw_card((u8 *)call->args[0]);
       if (on && in_town && panel) draw_panel((u8 *)call->args[0]);
     }
@@ -630,6 +639,8 @@ void rf_photo_init(u32 reason, u8 *s) {
   quest_at = town_at = (u32)-100;
   in_town = 0;
   on = locking = 0;
+  gesture = 0;
+  actor = 0;
   want = 0;
   last = ignored = previous = 0;
   kept_count = 0;

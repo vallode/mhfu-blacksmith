@@ -270,6 +270,18 @@ static u8 *flipped; /* the hunter whose bones are mirrored: mine, when left-hand
 static u32 unseen;
 #define STALE 4
 
+/* Hunter `h`, whose skeleton update has just run, turned round if they're the player's and left-handed. */
+void rf_mirror_hunter(u8 *h) {
+  if (h != mine || !left_handed()) return;
+  u8 *const model = h + MODEL;
+  const u32 count = *(const u16 *)(model + MODEL_COUNT);
+  for (u32 k = 0; k < count && k < MAX_SKELETONS; k++) {
+    bones_left = MAX_BONES;
+    mirror(((struct bone **)(model + MODEL_SKELETONS))[k], (const float *)(h + 0x10), 0);
+  }
+  flipped = h;
+}
+
 /* Hook 8's call of a hunter's skeleton update. */
 static void skeleton(struct rf_menu *m) {
   u8 *const h = (u8 *)m->args[0];
@@ -281,13 +293,7 @@ static void skeleton(struct rf_menu *m) {
   rf_forward(m, m->args[0], m->args[1], m->args[2], m->args[3]);
   m->handled = 1;
   m->result = 0;
-  u8 *const model = h + MODEL;
-  const u32 count = *(const u16 *)(model + MODEL_COUNT);
-  for (u32 k = 0; k < count && k < MAX_SKELETONS; k++) {
-    bones_left = MAX_BONES;
-    mirror(((struct bone **)(model + MODEL_SKELETONS))[k], (const float *)(h + 0x10), 0);
-  }
-  flipped = h;
+  rf_mirror_hunter(h);
 }
 
 /* Whether the hunter just drawn was mirrored, so the silhouette's copies are too. */
