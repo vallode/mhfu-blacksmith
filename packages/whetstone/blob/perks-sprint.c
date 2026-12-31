@@ -64,7 +64,7 @@ static int sprint_call(struct rf_menu *m) {
   if (!rf_in_ram_words(h) || *(const u16 *)(h + HUNTER_INDEX) != save[SAVE_HUNTER] ||
       rf_hunter_in_fight(*rf_perks_vitals_monsters, rf_perks_vitals_em_chunks, h))
     return 1;
-  u32 *a = (u32 *)(h + MOTION_RATE_A);
+  u32 *a = (u32 *)(h + UNIT_MOTION_SPEED);
   u32 *b = (u32 *)(h + MOTION_RATE_B);
   *a = sprint_rate(*a);
   *b = sprint_rate(*b);

@@ -77,7 +77,6 @@ void sceKernelIcacheInvalidateAll(void);
 #define MOTION_CALLS 3
 
 /* The hunter's action (a byte), its animator rates and item timer. */
-#define MOTION_RATE_A 0x94
 #define MOTION_RATE_B 0xd4
 
 /* The actions: hand gather, carves (subtypes 3 and 7), running and sheathing. */
@@ -207,7 +206,7 @@ static u8 *motion_local_hunter(void) {
 }
 /* Both playback rates, never lowering a faster one the game set. */
 static void motion_raise_rates(u8 *h, u32 rate) {
-  u32 *a = (u32 *)(h + MOTION_RATE_A);
+  u32 *a = (u32 *)(h + UNIT_MOTION_SPEED);
   u32 *b = (u32 *)(h + MOTION_RATE_B);
   if (*a < rate) *a = rate;
   if (*b < rate) *b = rate;

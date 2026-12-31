@@ -33,7 +33,9 @@
  *   (`src/patches/aggression.ts` says how).
  * - Speed: each frame a monster runs its animations at
  *   `2 × speed (+0x4B0) × (100 + +0x769) / 100`. Moves set `+0x769` (u8)
- *   for themselves and a change of move clears it; the blob sets it when 0.
+ *   for themselves and a change of move clears it; the blob sets it when 0. It
+ *   waits for the move's first step, so no moment of the move is skipped
+ *   (`blob/monster-pace.h`).
  *   Past a move's last hit, and through a turn, it's at least
  *   `ELITE_TAIL_SPEED` (the shared monster boosts again).
  * - Size: `+0x274` (u16) is the size in percent and a `game_task` function

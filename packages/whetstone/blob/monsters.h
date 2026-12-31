@@ -69,6 +69,14 @@ static inline void rf_boost_speed(rf_boost *b, u32 percent) {
   if (percent > b->speed) b->speed = (u16)percent;
 }
 
+/*
+ * Sets its speed bonus (MONSTER_SPEED_BONUS), which is never to be raised by
+ * itself: a move would lose the moments the change goes past
+ * (monster-pace.h). 0 where it can't be yet, as in a motion's first frames.
+ * Only from a booster: the game's own is put back between motions.
+ */
+int rf_monster_pace(u8 *monster, u32 bonus);
+
 /* A monster whose species has a stat set: large, not small. */
 int rf_monster_is_large(const u8 *monster);
 /*
