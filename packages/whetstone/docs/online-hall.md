@@ -253,7 +253,8 @@ given to every account that linked a hunter before the server's
 tankard, given to an account whose hunters have spent 12 hours in the Online
 Gathering Halls, and Team, Whetstone's own logo, for the accounts in the
 server's `TEAM_ACCOUNTS`: a hunter with a team member's name and no Team mark
-may be someone else. Marks are the server's
+may be someone else. Bug Hunter, a green stag beetle, goes to whoever reported a
+bug that was fixed. Marks are the server's
 and, but for Team, permanent; `/mark` in Discord picks which one shows, or none.
 
 - **Over the names behind.** The printer draws a layer's text at the frame's
@@ -271,10 +272,22 @@ y, sprite)` (EU 0x0882A9DC, JP and FUC 0x0882B078), called from EU
   `$s2` is the tag's unit slot: its unit's player number (+0x1E6) gives the
   player's record (players + 0x30 + n × 0x8C), whose hunter ID (+0x81) is
   matched against the net manager's members to give the hunter's MAC; the
-  local hunter's is `sceNetGetLocalEtherAddr`'s. A mark is drawn as filled
-  rectangles (`blob/mark-icons.h`, made from the PNGs by
-  `scripts/mark-icons.mjs`), 18 × 18: the 16 × 16 icon with a dark 1 px
-  outline added, so it reads over the hall's torches, centred on the icon.
+  local hunter's is `sceNetGetLocalEtherAddr`'s. A mark is 18 × 18,
+  centred on the icon: the 16 × 16 icon with a dark 1 px outline added, so it
+  reads over the hall's torches.
+- **The sheet.** The marks are on a sprite sheet of our own
+  (`blob/mark-icons.h`, made from the PNGs by `scripts/mark-icons.mjs`), 128 ×
+  64 at 4 bits a pixel with a palette of 16 colours a mark, one of them clear:
+  14 colours and the outline, an icon's closest two made one when it has a
+  few more. It has room for six marks, each at the four sizes a village name
+  comes in, so none is scaled as it's drawn and every outline is whole. A new
+  mark is a PNG in `assets/marks/` and its name in the script's list. The
+  blob draws one as the game draws its sprites: two vertices, the texture and
+  a sprite command written to the frame's list, linked into the HUD layer by
+  the game's `link(lists, commands, words, layer)` (EU 0x088596C8, JP and FUC
+  0x088595E8), which with the lists' global is found from the HUD's fill. The
+  game sets its own texture before each sprite, so ours is never left set for
+  it.
 - **Packets.** The [shared socket](#the-features-shared-socket), port 20109 (PPSSPP adds its offset),
   to the beacon's MAC: MARKS_ASK (11) every 3 seconds, answered with MARKS
   (12): a count, 3 zero bytes, then 8 bytes a hall member: its MAC, its mark
@@ -303,8 +316,7 @@ y, sprite)` (EU 0x0882A9DC, JP and FUC 0x0882B078), called from EU
   mark where the hall's icon would be:
   14 left of the name and 2 up, both smaller with the mark where the name is
   ([far away](village-ghosts.md#the-crowd)), in the name's HUD layer (the printer's layer +
-  9; the fill reads only its HUD's layer byte, +0x534, so it's given one of
-  its own; `test/hunter-marks.test.ts` checks each disc's fill). The answers
+  9). The answers
   go into a cache of 32 MACs, so a tag back on screen has its mark at once.
   The server answers for the MACs named that are in the asker's village
   group, and not an ask there that names none. The local hunter's tag there is

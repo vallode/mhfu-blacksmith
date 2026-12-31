@@ -20,12 +20,14 @@
  * - /shortcut, Save as shortcut, and the shortcuts moderators make with them
  *   (shortcuts.ts);
  * - /close, locking a bug report or suggestion thread as resolved or
- *   rejected (close-thread.ts).
+ *   rejected (close-thread.ts);
+ * - /bughunter, a moderator giving the Bug Hunter mark (bug-hunter.ts).
  *
  * Beside those, the ad hoc server's backups come in at /backup/ (backups.ts),
  * and the cron watches the servers (watch.ts).
  */
 import { BACKUP_PATH, pruneBackups, takeBackup } from "./backups.js";
+import { bugHunterInteraction } from "./bug-hunter.js";
 import { BUG_COMMAND, bugModal, bugModalSubmit } from "./bug-report.js";
 import type { ColorLimiterNamespace } from "./color-limit.js";
 import {
@@ -286,6 +288,14 @@ export function createBot(index: BotIndex, options: BotOptions = {}) {
       options.fetcher,
     );
     if (closed) return closed;
+
+    const hunted = bugHunterInteraction(
+      interaction,
+      env,
+      (work) => ctx.waitUntil(work),
+      options.fetcher,
+    );
+    if (hunted) return hunted;
 
     // Last: a moderator's shortcut, which can't take a built-in command's name.
     const answer = await shortcutReply(interaction, env).catch(() => undefined);

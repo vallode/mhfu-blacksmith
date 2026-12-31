@@ -5,26 +5,27 @@ Cloudflare Worker set as the application's **Interactions Endpoint URL**:
 Discord POSTs each slash command and autocomplete keystroke to it and takes
 the response as the reply, so there's no gateway process to keep running.
 
-| Command                        | Reply                                                                                                                                                                         |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/monster name:`               | The monster page's card, with Hitzones, Drops and Quests buttons and the page link                                                                                            |
-| `/item name:`                  | The item's card: the best monster drops and quest rewards with their chances                                                                                                  |
-| `/weapon name:`                | The weapon's card: stats, sharpness, upgrades and materials; links to its page and tree                                                                                       |
-| `/quest name:`                 | The quest's goal, map, time, zenny, monsters with their HP there, main rewards, unlock                                                                                        |
-| `/settings string:`            | A RandomFU settings string's seed, preset and every option it changes                                                                                                         |
-| `/color color:`                | Gives your name a color, in place of the one it has, or takes it back                                                                                                         |
-| `/online`                      | How many hunters are on Whetstone's online server, where, and what they're hunting (only to you)                                                                              |
-| `/ping`                        | Your linked hunter's round trip to Whetstone's online server while it's online, as the server measures it on your PPSSPP's connection (only to you)                           |
-| `/liveroles show:`             | Turns your Online: In-game role on or off; with no choice, says whether it's on                                                                                               |
-| `/pings announcements: polls:` | Turns announcement and poll pings on or off; with neither, says which you get (only to you)                                                                                   |
-| `/mark [show:]`                | Your hunter marks, the icons your linked hunters show in the Online Gathering Hall; `show` picks which one, or none (only to you); playtesters get Early Tester               |
-| `/leaderboard stat:`           | Linked hunters' top 10 by time online, in halls, hunts and more, over 7 days, 30 days or all time ([docs](../../docs/leaderboards.md))                                        |
-| `/stats [user:]`               | Your linked hunters' numbers (only to you), with a button to hide your name on leaderboards; someone else's unless they hid theirs                                            |
-| `/bug`                         | Opens a bug report form (Whetstone, randomfu, website or bot; sets the forum tag) and posts it to the bug channel and/or GitHub Issues                                        |
-| `/shortcut`                    | Moderators: make (`set`), remove or `list` the server's shortcut commands, like `/adhoc` and `/pacts`; see [Shortcuts](#shortcuts)                                            |
-| Save as shortcut               | Moderators, on any message (right-click › Apps): opens `/shortcut set`'s form with that message's text as the answer                                                          |
-| `/close as:`                   | Moderators, in a bug report or suggestion thread: tags it resolved or rejected, locks it, and closes its GitHub issue; posts nothing; see [Closing threads](#closing-threads) |
-| Look up in Blacksmith          | On any message (right-click › Apps): the monsters, items, weapons and quests it names                                                                                         |
+| Command                        | Reply                                                                                                                                                                                                                          |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `/monster name:`               | The monster page's card, with Hitzones, Drops and Quests buttons and the page link                                                                                                                                             |
+| `/item name:`                  | The item's card: the best monster drops and quest rewards with their chances                                                                                                                                                   |
+| `/weapon name:`                | The weapon's card: stats, sharpness, upgrades and materials; links to its page and tree                                                                                                                                        |
+| `/quest name:`                 | The quest's goal, map, time, zenny, monsters with their HP there, main rewards, unlock                                                                                                                                         |
+| `/settings string:`            | A RandomFU settings string's seed, preset and every option it changes                                                                                                                                                          |
+| `/color color:`                | Gives your name a color, in place of the one it has, or takes it back                                                                                                                                                          |
+| `/online`                      | How many hunters are on Whetstone's online server, where, and what they're hunting (only to you)                                                                                                                               |
+| `/ping`                        | Your linked hunter's round trip to Whetstone's online server while it's online, as the server measures it on your PPSSPP's connection (only to you)                                                                            |
+| `/liveroles show:`             | Turns your Online: In-game role on or off; with no choice, says whether it's on                                                                                                                                                |
+| `/pings announcements: polls:` | Turns announcement and poll pings on or off; with neither, says which you get (only to you)                                                                                                                                    |
+| `/mark [show:]`                | Your hunter marks, the icons your linked hunters show in the Online Gathering Hall; `show` picks which one, or none (only to you); playtesters get Early Tester                                                                |
+| `/leaderboard stat:`           | Linked hunters' top 10 by time online, in halls, hunts and more, over 7 days, 30 days or all time ([docs](../../docs/leaderboards.md))                                                                                         |
+| `/stats [user:]`               | Your linked hunters' numbers (only to you), with a button to hide your name on leaderboards; someone else's unless they hid theirs                                                                                             |
+| `/bug`                         | Opens a bug report form (Whetstone, randomfu, website or bot; sets the forum tag) and posts it to the bug channel and/or GitHub Issues                                                                                         |
+| `/shortcut`                    | Moderators: make (`set`), remove or `list` the server's shortcut commands, like `/adhoc` and `/pacts`; see [Shortcuts](#shortcuts)                                                                                             |
+| Save as shortcut               | Moderators, on any message (right-click › Apps): opens `/shortcut set`'s form with that message's text as the answer                                                                                                           |
+| `/close as:`                   | Moderators, in a bug report or suggestion thread: tags it resolved or rejected, locks it, and closes its GitHub issue; a fixed bug's reporter gets the Bug Hunter mark; posts nothing; see [Closing threads](#closing-threads) |
+| `/bughunter user:`             | Moderators: gives someone the Bug Hunter mark, for a bug they reported                                                                                                                                                         |
+| Look up in Blacksmith          | On any message (right-click › Apps): the monsters, items, weapons and quests it names                                                                                                                                          |
 
 Each reply is an embed with the site's card as its image, the game icon in
 its author line and the bar in the rarity's colour. A monster's buttons swap
@@ -110,8 +111,15 @@ thread yourself, before or after.
 2. The thread locked and archived, so only moderators can reopen it.
 3. For a `/bug` report that opened a GitHub issue, that issue closed as
    completed or not planned (needs `GITHUB_TOKEN`).
+4. For a report in `BUG_REPORT_CHANNEL_ID` closed as resolved, the Bug Hunter
+   mark given to whoever reported it: the reporter `/bug` names, or the
+   thread's author (needs `ADHOC_API_SECRET`). So close one that turned out
+   not to be a bug as rejected.
 
-Only members who can Manage Threads see it, and the bot checks again. The
+`/bughunter user:` gives the mark by hand, for a bug reported in chat or
+closed before the mark existed (`src/bug-hunter.ts`).
+
+Only members who can Manage Threads see either, and the bot checks again. The
 bot needs Manage Threads in those forums; what it did, or couldn't, is told
 only to the moderator. It's `src/close-thread.ts`.
 

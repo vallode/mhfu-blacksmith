@@ -92,6 +92,7 @@ menus:
     pnpm --filter whetstone hunt party unknown-gesture
     pnpm --filter whetstone hunt party village-dyes
     pnpm --filter whetstone hunt party village-quest
+    pnpm --filter whetstone hunt party village-genders
     pnpm --filter whetstone hunt party village-join
     pnpm --filter whetstone hunt party away
     pnpm --filter whetstone hunt party hall-smithy

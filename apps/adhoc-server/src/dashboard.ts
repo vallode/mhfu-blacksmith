@@ -27,10 +27,14 @@
  * The page's title carries the errors of the last 10 minutes and who's
  * online, so a background tab shows how things stand.
  *
+ * What the stream's hello says is in the page as it's served too, so while the history is on its way the
+ * skeleton already has the servers' columns, legends and buttons, and nothing moves once it's in.
+ *
  * Here is its markup and style; its script is TypeScript in dashboard/
  * (client.ts), inlined with the look (dashboard/script.ts), so the server
  * stays one file and the page asks for nothing else.
  */
+import type { Hello } from "./dashboard/events.js";
 import { SCRIPT } from "./dashboard/script.js";
 import { LOOK } from "./look.js";
 
@@ -64,9 +68,13 @@ h1,h2,h3{margin:0;font-weight:normal}
 .live i{width:.9rem;height:.9rem;background:var(--color-positive);box-shadow:.2rem .2rem 0 #000}
 .live.off i{width:1.6rem;height:2rem;background:var(--sprite-loading) center/contain no-repeat;box-shadow:none;image-rendering:pixelated}
 
-/* Skeleton loading: pixel bars matching the text line-height so connecting causes no layout shift. */
+/* Not seen before the script has drawn the skeleton: the page may come in pieces. */
+html:not(.drawn) .page{visibility:hidden}
+/* Skeleton loading: pixel bars matching the text line-height so connecting causes no layout shift.
+   One with a text in it is as wide as that text, and wraps with what's around it as the text would. */
 .skel,.skel-anim{animation:skel 1s ease-in-out infinite alternate}
 .skel{display:inline-block;vertical-align:baseline;height:.72em;max-width:100%;background:rgb(255 255 255 / .12)}
+.skel:not(:empty){display:inline;color:transparent;text-shadow:none;-webkit-user-select:none;user-select:none;background:linear-gradient(rgb(255 255 255 / .12) 0 0) center/100% .72em no-repeat}
 @keyframes skel{from{opacity:.45}to{opacity:1}}
 @media (prefers-reduced-motion:reduce){.skel,.skel-anim{animation:none;opacity:.75}}
 .plot.loading{cursor:default}
@@ -130,7 +138,9 @@ h1,h2,h3{margin:0;font-weight:normal}
 .where div{padding:.6rem 1rem;background:rgb(0 0 0 / .35);border:1px solid var(--color-line)}
 .where b{display:block;font-weight:normal;font-size:var(--text-main);line-height:1.2;font-variant-numeric:tabular-nums}
 .where span{font-size:var(--text-fine);white-space:nowrap;color:var(--dim)}
-/* Each figure's row, a column a server. */
+/* Each figure's row, a column a server, of widths that don't go by what's in them. */
+.figures{--name:20.4rem;--column:7.6rem;table-layout:fixed;min-width:calc(var(--name) + var(--columns) * var(--column))}
+.figures col:first-child{width:var(--name)}
 .linked .top{flex:none;display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 2.4rem;align-items:end;margin-bottom:.8rem}
 .linked .top .hero{display:contents}
 .linked .hero .label,.linked .peak{grid-column:1 / -1}
@@ -140,6 +150,7 @@ h1,h2,h3{margin:0;font-weight:normal}
 .figures td:first-child,.figures th:first-child{padding-left:.4rem;text-align:left}
 .figures th{color:#fff}
 .figures th .sub,.figures td .sub{display:block;line-height:1.2}
+.figures th .bad,.figures th .warn{white-space:normal}
 .figures .warn{color:var(--color-gem-yellow)}
 .figures .bad{color:var(--color-negative)}
 .figures .gone{color:rgb(255 255 255 / .4)}
@@ -261,6 +272,8 @@ tr.who.open td{border-bottom-color:transparent}
 }
 @media (max-width:640px){
   body{padding:.6rem}
+  /* The hourglass says it: the words would wrap the masthead. */
+  .live.opening span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   .ranges button::before{display:none}
   .tabs button{font-size:var(--text-sub)}
   .tabs{gap:.4rem 1.6rem}
@@ -269,6 +282,7 @@ tr.who.open td{border-bottom-color:transparent}
   /* The number over its tiles, and room for three columns before the table scrolls sideways. */
   .linked .where{grid-column:1 / -1;grid-row:3;margin:.4rem 0}
   .linked .peak{grid-row:4}
+  .figures{--name:9.4rem;--column:7.2rem}
   .figures td,.figures th{padding:.35rem .3rem;letter-spacing:0}
   .figures td .sub{font-size:1.2rem}
   .figures td:first-child{white-space:normal}
@@ -283,9 +297,9 @@ tr.who.open td{border-bottom-color:transparent}
     <button type="button" role="tab" id="tab-log" aria-controls="page-log" aria-selected="false" tabindex="-1">Log <b class="bad" id="tab-log-n" title="Errors in the last 10 minutes"></b></button>
   </nav>
   <div class="meta">
+    <span class="live off opening" id="live"><i></i><span>Connecting</span></span>
     <span id="release"><span class="skel" style="width:13.5rem" aria-hidden="true"></span></span>
     <span id="uptime"><span class="skel" style="width:8.5rem" aria-hidden="true"></span></span>
-    <span class="live off" id="live"><i></i><span>Connecting</span></span>
   </div>
 </header>
 
@@ -300,8 +314,8 @@ tr.who.open td{border-bottom-color:transparent}
     <div class="top">
     <div class="hero">
       <div class="label">Hunters online</div>
-      <div class="value" id="hunters"><span class="skel" style="width:9rem" aria-hidden="true"></span></div>
-      <div class="sub peak" id="peak"><span class="skel" style="width:32rem" aria-hidden="true"></span></div>
+      <div class="value" id="hunters"><span class="skel" aria-hidden="true">00</span></div>
+      <div class="sub peak" id="peak"><span class="skel" aria-hidden="true">Most at once: 00 in 24 h, 00 in 30 days</span></div>
     </div>
     <div class="where">
       <div><b id="t-village"><span class="skel" style="width:3.6rem" aria-hidden="true"></span></b><span>Village</span></div>
@@ -357,6 +371,7 @@ tr.who.open td{border-bottom-color:transparent}
   </section>
 </main>
 
+<script type="application/json" id="first">null</script>
 <script>
 /*SCRIPT*/
 </script>
@@ -369,3 +384,10 @@ export const DASHBOARD_HTML = PAGE.replace("/*LOOK*/", () => LOOK).replace(
   "/*SCRIPT*/",
   () => SCRIPT,
 );
+
+/** The page with what the hello will say, for its skeleton. */
+export function dashboardPage(first: Hello): string {
+  // No "<", so a hunter's name can't end the element.
+  const json = JSON.stringify(first).replace(/</g, "\\u003c");
+  return DASHBOARD_HTML.replace('id="first">null<', () => `id="first">${json}<`);
+}
