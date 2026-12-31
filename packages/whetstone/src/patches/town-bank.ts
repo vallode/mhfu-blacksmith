@@ -65,7 +65,7 @@ const EXACT = [11, 16];
 export const READY_WORDS = [0x27bdfff0, 0xafbf000c, 0xafb20008, 0xafb10004, 0xafb00000, 0x8c900014];
 
 /** `sceIoLseek`'s NID: the bank is read from the middle of the blob's file. */
-const SCE_IO_LSEEK = 0x27eb27b8;
+export const SCE_IO_LSEEK = 0x27eb27b8;
 
 /**
  * The features that go in the bank whole, code and all: those that do nothing

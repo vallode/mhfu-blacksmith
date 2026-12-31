@@ -5,10 +5,14 @@ import { BESTIARY_ART, BESTIARY_ART_SIZE, BESTIARY_FAMILIES } from "../src/besti
 import {
   BESTIARY_BOOKS,
   DESCRIPTION_COLUMNS,
-  ENTRY_SIZE,
+  ICON_AT,
   LIST_DRAW_CALL,
   LIST_RUN_CALL,
   MAX_PARTS,
+  MONSTER_SIZE,
+  PARTS_AT,
+  PART_SIZE,
+  ZONES_AT,
   PART_NAME_COLUMNS,
   bestiaryObjects,
   partName,
@@ -16,6 +20,9 @@ import {
   type Bestiary,
   wrap,
 } from "../src/patches/bestiary.js";
+import { DISC_PAGE_OBJECTS } from "../src/blob/disc-page-object.js";
+import { decodeObjects } from "../src/blob/link.js";
+import { DISC_PAGE_BYTES, pageCheck } from "../src/patches/disc-page.js";
 import { FIRST_CALL_SITE } from "../src/patches/game-hooks.js";
 import { BUTTON, HUD, SAVE, bootBlob } from "./game.js";
 import {
@@ -26,30 +33,45 @@ import {
   fixtureHp,
 } from "./fixtures.js";
 
-/** An entry of `rf_bestiary` by its place, as `blob/bestiary.c` reads it. */
-function bestiaryEntry(data: Buffer, k: number) {
-  const at = 4 + 4 * BESTIARY_FAMILIES.length + k * ENTRY_SIZE;
-  const e = data.subarray(at, at + ENTRY_SIZE);
-  const str = (offset: number) => data.toString("utf8", offset, data.indexOf(0, offset));
+/** Monster `k`'s row of `rf_bestiary` and its page of `rf_bestiary_pages`, as `blob/bestiary.c` reads them. */
+function pageOf({ data, pages }: Bestiary, k: number) {
+  const row = data.subarray(4 + 4 * BESTIARY_FAMILIES.length + k * MONSTER_SIZE);
+  const page = pages.subarray(row.readUInt32LE(4), row.readUInt32LE(4) + row.readUInt16LE(12));
+  return { row, page };
+}
+/** Changes every page with `edit`, and its checksum with it. */
+function editPages(b: Bestiary, edit: (page: Buffer) => void) {
+  for (let k = 0; k < b.monsters; k++) {
+    const { row, page } = pageOf(b, k);
+    edit(page);
+    row.writeUInt32LE(pageCheck(page), 8);
+  }
+}
+const cstr = (data: Buffer, at: number) => data.toString("utf8", at, data.indexOf(0, at));
+
+function bestiaryEntry(b: Bestiary, k: number) {
+  const { row, page: e } = pageOf(b, k);
+  assert.equal(row.readUInt32LE(8), pageCheck(e));
   return {
-    name: str(e.readUInt32LE(0)),
-    desc: e.readUInt32LE(4),
-    art: e.readUInt32LE(8),
-    em: e[12]!,
-    family: e[13]!,
-    parts: Array.from({ length: e[14]! }, (_, j) => {
-      const p = 120 + j * 16;
+    page: e,
+    name: cstr(b.data, row.readUInt32LE(0)),
+    family: row[14]!,
+    desc: e.readUInt32LE(0),
+    art: e.readUInt32LE(4),
+    em: e[8]!,
+    parts: Array.from({ length: e[9]! }, (_, j) => {
+      const p = PARTS_AT + j * PART_SIZE;
       return {
-        name: str(e.readUInt32LE(p)),
+        name: cstr(e, e.readUInt32LE(p)),
         row: e[p + 4]!,
         table: e[p + 5]!,
         values: [...e.subarray(p + 6, p + 15)],
       };
     }),
-    rows: e[15]!,
-    hp: e.readUInt16LE(16),
-    status: Array.from({ length: 12 }, (_, j) => e.readUInt16LE(18 + 2 * j)),
-    zone: (r: number) => [...e.subarray(42 + r * 9, 42 + r * 9 + 9)],
+    rows: e[10]!,
+    hp: e.readUInt16LE(12),
+    status: Array.from({ length: 12 }, (_, j) => e.readUInt16LE(14 + 2 * j)),
+    zone: (r: number) => [...e.subarray(ZONES_AT + r * 9, ZONES_AT + r * 9 + 9)],
   };
 }
 
@@ -115,12 +137,12 @@ test("the table holds each monster's hitzones, parts, tolerances and HP from the
   assert.deepEqual(families, BESTIARY_FAMILIES);
 
   const k = BESTIARY_ART.findIndex((a) => a.id === 1);
-  const rathian = bestiaryEntry(b.data, k);
+  const rathian = bestiaryEntry(b, k);
   assert.equal(rathian.em, 1);
   assert.equal(rathian.name, "Rathian");
   assert.equal(rathian.family, BESTIARY_FAMILIES.indexOf("Flying Wyverns"));
   assert.ok(rathian.desc > 0, "the built-in description");
-  const text = b.data.toString("utf8", rathian.desc, b.data.indexOf(0, rathian.desc));
+  const text = cstr(rathian.page, rathian.desc);
   assert.match(text, /^Female version of the Rathalos/);
   assert.equal(rathian.hp, fixtureHp(1));
   assert.equal(rathian.rows, 7);
@@ -139,7 +161,7 @@ test("the table holds each monster's hitzones, parts, tolerances and HP from the
   });
   // The art is the generated cutaway.
   const art = Buffer.from(BESTIARY_ART[k]!.art, "base64");
-  assert.ok(b.data.subarray(rathian.art, rathian.art + art.length).equals(art));
+  assert.ok(rathian.page.subarray(rathian.art, rathian.art + art.length).equals(art));
 });
 
 test("hook 8 takes the Monster List's run and draw", () => {
@@ -187,24 +209,17 @@ function book(
   externs: Record<string, number> = {},
   infoBooks: readonly number[] = ALL_INFO,
   iconUv?: readonly [number, number],
-  edit?: (data: Buffer) => void,
+  edit?: (page: Buffer) => void,
 ) {
   const bestiary = prepareBestiary(bestiaryGame()) as Bestiary;
-  edit?.(bestiary.data);
-  if (iconUv) {
-    // Populate icon UV on every entry so the Overview page draws the stylized monster sprite.
-    const count = bestiary.data.readUInt16LE(0);
-    for (let k = 0; k < count; k++) {
-      const at = 4 + 4 * BESTIARY_FAMILIES.length + k * ENTRY_SIZE;
-      bestiary.data[at + 116] = iconUv[0];
-      bestiary.data[at + 117] = iconUv[1];
-      bestiary.data[at + 118] = 1;
-    }
-  }
+  if (edit) editPages(bestiary, edit);
+  // The icon on every page, so the Overview draws the stylized monster sprite.
+  if (iconUv) editPages(bestiary, (page) => page.set([...iconUv, 1], ICON_AT));
   const g = bootBlob({
-    objects: bestiaryObjects(),
+    objects: [...bestiaryObjects(), ...decodeObjects(DISC_PAGE_OBJECTS)],
     externs: { ...EXTERNS, ...externs },
     data: { rf_bestiary: bestiary.data },
+    disc: { rf_bestiary_pages: bestiary.pages },
     hooks: { calls: bestiary.calls },
   });
   const { cpu, arg } = g;
@@ -263,6 +278,7 @@ function book(
   g.init(0, SAVE);
   return {
     cpu,
+    disc: g.disc!,
     /** A frame of the list open: its run with `buttons`, then its draw. */
     frame(buttons = 0) {
       prints.length = 0;
@@ -369,18 +385,14 @@ test("the Overview's weakness stars come from the named parts, not a zone row no
     { rf_window: 0x0882fc50, rf_hud_sprite: 0x0882af70, rf_hud_sprites: 0x089391a8 },
     ALL_INFO,
     [180, 36],
-    (data) => {
-      const count = data.readUInt16LE(0);
-      for (let k = 0; k < count; k++) {
-        const at = 4 + 4 * BESTIARY_FAMILIES.length + k * ENTRY_SIZE;
-        data.fill(100, at + 42, at + 42 + 8 * 9);
-        const parts = data[at + 14]!;
-        for (let p = 0; p < parts; p++) {
-          const values = at + 120 + p * 16 + 6;
-          data.fill(0, values + 3, values + 8);
-          data[values + FIRE] = p === 1 ? 35 : 15;
-          if (p === 0) data[values + THUNDER] = 20;
-        }
+    (page) => {
+      page.fill(100, ZONES_AT, ZONES_AT + 8 * 9);
+      const parts = page[9]!;
+      for (let p = 0; p < parts; p++) {
+        const values = PARTS_AT + p * PART_SIZE + 6;
+        page.fill(0, values + 3, values + 8);
+        page[values + FIRE] = p === 1 ? 35 : 15;
+        if (p === 0) page[values + THUNDER] = 20;
       }
     },
   );
@@ -463,9 +475,8 @@ const GOLD = 32;
 test("the Overview shows the Guild Card's crowns for the monster's group", () => {
   const sprites = { rf_hud_sprite: 0x0882af70, rf_hud_sprites: 0x089391a8 };
   // The page first shown: the first monster of the first family.
-  const data = (prepareBestiary(bestiaryGame()) as Bestiary).data;
-  const count = data.readUInt16LE(0);
-  const first = Array.from({ length: count }, (_, k) => bestiaryEntry(data, k)).find(
+  const b = prepareBestiary(bestiaryGame()) as Bestiary;
+  const first = Array.from({ length: b.monsters }, (_, k) => bestiaryEntry(b, k)).find(
     (e) => e.family === 0,
   )!;
   const em = first.em;
@@ -530,4 +541,31 @@ test("the Overview shows the Guild Card's crowns for the monster's group", () =>
   const plain = book(sprites);
   plain.cpu.setU16(SAVE + SAVE_LARGEST + em * 2, 200);
   assert.ok(!plain.frame().sprites.some((q) => q[7] === SILVER || q[7] === GOLD));
+});
+
+test("a monster's page is read from the disc as it's shown, and once", () => {
+  const g = book();
+  g.frame();
+  assert.equal(g.disc.reads.length, 1);
+  for (const button of [0, B.r, B.triangle, B.l]) g.frame(button);
+  assert.equal(g.disc.reads.length, 1, "its other pages are the same read");
+  g.frame(B.down);
+  g.frame(B.up);
+  assert.equal(g.disc.reads.length, 3);
+  assert.ok(g.disc.reads.every(({ bytes }) => bytes <= DISC_PAGE_BYTES));
+});
+
+test("a page that can't be read says so, the list still there, and is read later", () => {
+  const g = book();
+  const good = g.frame().prints;
+  g.disc.opens = false;
+  const f = g.frame(B.down);
+  assert.ok(
+    f.prints.some((p) => p.startsWith("Can't read this page")) && f.prints.includes("Pink Rathian"),
+  );
+  assert.ok(g.frame(B.up).prints.some((p) => p.startsWith("Can't read this page")));
+  g.disc.opens = true;
+  let last: string[] = [];
+  for (let k = 0; k < 32; k++) last = g.frame().prints;
+  assert.deepEqual(last, good);
 });

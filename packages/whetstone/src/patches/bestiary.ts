@@ -18,7 +18,9 @@
  * the Monster List's run and draw calls (`findMonsterListCalls`), and the
  * blob answers them in place of the game's list: nothing of it runs or draws.
  *
- * Its table, `rf_bestiary`, is built here per disc:
+ * Its tables are built here per disc: `rf_bestiary`, the list, and
+ * `rf_bestiary_pages`, a page for each monster, which stays on the disc and is
+ * read as it's shown (`disc-page.ts`):
  *
  * - Hitzones, base HP and tolerances from the disc's `game_task.ovl`, its
  *   `MonChunk[90]` (mhfu-extract `monsters/hitzones.ts`). They're only in
@@ -55,6 +57,7 @@ import {
   findCrownExterns,
   findSpriteExterns,
 } from "./monster-hp.js";
+import { DISC_PAGE_BYTES, discPageReader, pageCheck } from "./disc-page.js";
 import { BESTIARY_ART, BESTIARY_FAMILIES } from "../bestiary-art.js";
 import { BESTIARY_TEXT } from "../bestiary-text.js";
 import { BESTIARY_OBJECTS } from "../blob/bestiary-object.js";
@@ -147,11 +150,16 @@ export const BESTIARY_BOOKS: Readonly<Record<number, readonly number[]>> = Objec
   ).map(([emId, books]) => [emId, books]),
 );
 
-/** `struct entry` in `blob/bestiary.c`: its size and fields' offsets. */
-export const ENTRY_SIZE = 248;
+/** `struct monster` and `struct entry` in `blob/bestiary.c`: their sizes. */
+export const MONSTER_SIZE = 20;
+export const ENTRY_SIZE = 244;
+/** Where an entry's parts and zones are in it. */
+export const PARTS_AT = 116;
+export const ZONES_AT = 38;
+export const ICON_AT = 110;
 export const MAX_PARTS = 8;
 export const ZONE_ROWS = 8;
-const PART_SIZE = 16;
+export const PART_SIZE = 16;
 /** A description's lines: up to this many columns (a symbol counts two), at most DESCRIPTION_LINES. */
 export const DESCRIPTION_COLUMNS = 46;
 export const DESCRIPTION_LINES = 9;
@@ -295,6 +303,8 @@ export function findMonsterListCalls(eboot: Buffer): LoaderCall[] | string {
 export interface Bestiary {
   /** `rf_bestiary`. */
   data: Buffer;
+  /** `rf_bestiary_pages`. */
+  pages: Buffer;
   /** Hook 8's calls (`findMonsterListCalls`): the list's run, then its draw. */
   calls: LoaderCall[];
   monsters: number;
@@ -340,7 +350,20 @@ function readMonsterIconUvs(eboot: Buffer): Map<number, readonly [number, number
   return out;
 }
 
-/** Builds `rf_bestiary` from the disc, or says why it can't. */
+/** Bytes added one after another, from `start`; `add` says where each went. */
+function appender(start: number) {
+  const pieces: Buffer[] = [];
+  let end = start;
+  const add = (bytes: Buffer) => {
+    const at = end;
+    pieces.push(bytes);
+    end += bytes.length;
+    return at;
+  };
+  return { pieces, add, text: (s: string) => add(Buffer.from(`${clean(s)}\0`, "utf8")) };
+}
+
+/** Builds the tables from the disc, or says why it can't. */
 export function prepareBestiary(
   game: GameData,
   locale: Locale = DEFAULT_LOCALE,
@@ -372,40 +395,28 @@ export function prepareBestiary(
   }
   if (monsters.length === 0) return "no monster on this disc has hitzones";
 
-  // Strings and art follow the header and entries; offsets are from the table's start.
   const header = 4 + 4 * BESTIARY_FAMILIES.length;
-  const entriesAt = header;
-  let tail = entriesAt + monsters.length * ENTRY_SIZE;
-  const blobs: Buffer[] = [];
-  const add = (bytes: Buffer, align = 1) => {
-    const pad = (align - (tail % align)) % align;
-    if (pad) (blobs.push(Buffer.alloc(pad)), (tail += pad));
-    const at = tail;
-    blobs.push(bytes);
-    tail += bytes.length;
-    return at;
-  };
-  const text = (s: string) => add(Buffer.from(`${clean(s)}\0`, "utf8"));
-
+  const list = appender(header + monsters.length * MONSTER_SIZE);
   const head = Buffer.alloc(header);
   head.writeUInt16LE(monsters.length, 0);
   head.writeUInt16LE(BESTIARY_FAMILIES.length, 2);
-  BESTIARY_FAMILIES.forEach((f, k) => head.writeUInt32LE(text(familyName(f)), 4 + 4 * k));
+  BESTIARY_FAMILIES.forEach((f, k) => head.writeUInt32LE(list.text(familyName(f)), 4 + 4 * k));
 
-  const entries = Buffer.alloc(monsters.length * ENTRY_SIZE);
+  const index = Buffer.alloc(monsters.length * MONSTER_SIZE);
+  const pages = appender(0);
   let described = 0;
-  monsters.forEach((m, k) => {
-    const e = entries.subarray(k * ENTRY_SIZE, (k + 1) * ENTRY_SIZE);
+  for (const [k, m] of monsters.entries()) {
+    const row = index.subarray(k * MONSTER_SIZE, (k + 1) * MONSTER_SIZE);
+    const e = Buffer.alloc(ENTRY_SIZE);
+    const page = appender(ENTRY_SIZE);
     // The disc's own text, else the built-in English (JP discs have none).
     const description =
       (descriptions && bestiaryEntryFor(descriptions, m.id)?.description) || BESTIARY_TEXT[m.id];
     if (description) described++;
     const lines = description ? wrap(clean(description)) : [];
-    e.writeUInt32LE(text(names(m.id)), 0);
-    e.writeUInt32LE(lines.length ? text(lines.join("\n")) : 0, 4);
-    e.writeUInt32LE(add(m.art), 8);
-    e.writeUInt8(m.id, 12);
-    e.writeUInt8(m.family, 13);
+    e.writeUInt32LE(lines.length ? page.text(lines.join("\n")) : 0, 0);
+    e.writeUInt32LE(page.add(m.art), 4);
+    e.writeUInt8(m.id, 8);
     const tables = m.chunk.hitzones!;
     const slots = Object.entries(overlay.get(m.id)?.hitzones ?? {})
       .filter(([, [t, r]]) => tables[t]?.[r])
@@ -414,17 +425,15 @@ export function prepareBestiary(
     const parts: [string, number, number][] = slots.length
       ? slots.map(([p, [t, r]]) => [localizedPartName(p), t, r])
       : tables[0]!.slice(0, MAX_PARTS).map((_, r) => [`Part ${r + 1}`, 0, r]);
-    e.writeUInt8(parts.length, 14);
-    e.writeUInt8(Math.min(tables[0]!.length, ZONE_ROWS), 15);
-    e.writeUInt16LE(Math.min(m.chunk.baseHp, 0xffff), 16);
-    // 114: the Info books that open it (0 for none).
-    (BESTIARY_BOOKS[m.id] ?? []).forEach((book, j) => e.writeUInt8(book, 114 + j));
-    // 116: stylized monster icon UV on texture 0x8002 (set 11, 36×36).
+    e.writeUInt8(parts.length, 9);
+    e.writeUInt8(Math.min(tables[0]!.length, ZONE_ROWS), 10);
+    e.writeUInt16LE(Math.min(m.chunk.baseHp, 0xffff), 12);
+    // Stylized monster icon UV on texture 0x8002 (set 11, 36×36).
     const iconUv = iconUvs.get(m.id);
     if (iconUv) {
-      e.writeUInt8(iconUv[0], 116);
-      e.writeUInt8(iconUv[1], 117);
-      e.writeUInt8(1, 118);
+      e.writeUInt8(iconUv[0], ICON_AT);
+      e.writeUInt8(iconUv[1], ICON_AT + 1);
+      e.writeUInt8(1, ICON_AT + 2);
     }
     // Tolerances: poison, paralysis, sleep, KO; each initial, increase, and duration (poison: damage).
     const t = m.chunk.tolerances;
@@ -434,22 +443,30 @@ export function prepareBestiary(
       [t.sleep.initial, t.sleep.increase, t.sleep.duration],
       [t.ko.initial, t.ko.increase, t.ko.duration],
     ];
-    status.flat().forEach((v, j) => e.writeUInt16LE(Math.min(v, 0xffff), 18 + 2 * j));
-    // 42: the zones (table 0's rows by the cutaway's cells), 9 values each.
+    status.flat().forEach((v, j) => e.writeUInt16LE(Math.min(v, 0xffff), 14 + 2 * j));
+    // The zones (table 0's rows by the cutaway's cells), 9 values each.
     tables[0]!.slice(0, ZONE_ROWS).forEach((row, r) => {
-      HITZONE_COLUMNS.forEach((c, j) => e.writeUInt8(row.values[c], 42 + r * 9 + j));
+      HITZONE_COLUMNS.forEach((c, j) => e.writeUInt8(row.values[c], ZONES_AT + r * 9 + j));
     });
-    // 120: the parts.
     parts.forEach(([name, table, row], j) => {
-      const at = 120 + j * PART_SIZE;
-      e.writeUInt32LE(text(name), at);
+      const at = PARTS_AT + j * PART_SIZE;
+      e.writeUInt32LE(page.text(name), at);
       e.writeUInt8(row, at + 4);
       e.writeUInt8(table, at + 5);
       HITZONE_COLUMNS.forEach((c, i) => e.writeUInt8(tables[table]![row]!.values[c], at + 6 + i));
     });
-  });
-  const data = Buffer.concat([head, entries, ...blobs]);
-  return { data, calls, monsters: monsters.length, described };
+    const bytes = Buffer.concat([e, ...page.pieces]);
+    if (bytes.length > DISC_PAGE_BYTES) return `${names(m.id)}'s page is too long`;
+    row.writeUInt32LE(list.text(names(m.id)), 0);
+    row.writeUInt32LE(pages.add(bytes), 4);
+    row.writeUInt32LE(pageCheck(bytes), 8);
+    row.writeUInt16LE(bytes.length, 12);
+    row.writeUInt8(m.family, 14);
+    // The Info books that open it (0 for none).
+    (BESTIARY_BOOKS[m.id] ?? []).forEach((book, j) => row.writeUInt8(book, 15 + j));
+  }
+  const data = Buffer.concat([head, index, ...list.pieces]);
+  return { data, pages: Buffer.concat(pages.pieces), calls, monsters: monsters.length, described };
 }
 
 export const bestiaryObjects = () => decodeObjects(BESTIARY_OBJECTS);
@@ -460,14 +477,17 @@ export const bestiary: LoaderFeature = {
   prepare: ({ game, settings, sites, options }) => {
     const found = prepareBestiary(game, settings["mods.language"], options.localeBundle);
     if (typeof found === "string") return found;
-    const { data, calls, monsters, described } = found;
+    const reader = discPageReader(game.eboot);
+    if (typeof reader === "string") return reader;
+    const { data, pages, calls, monsters, described } = found;
     const sprites =
       typeof sites === "string" ? null : findSpriteExterns(game.eboot!, sites.segment);
     const crowns = typeof sites === "string" ? {} : findCrownExterns(game.eboot!, sites.segment);
     return {
-      objects: bestiaryObjects(),
-      externs: { ...(sprites ?? {}), ...crowns },
+      objects: [...bestiaryObjects(), ...reader.objects],
+      externs: { ...reader.externs, ...(sprites ?? {}), ...crowns },
       data: { rf_bestiary: data },
+      disc: { rf_bestiary_pages: pages },
       calls,
       report: {
         title: "Bestiary",
@@ -475,7 +495,7 @@ export const bestiary: LoaderFeature = {
           "The Monster List (START, Reference) becomes a Bestiary: a monster book, by family, with each monster's description, hunts, Guild Card crowns, weaknesses, a cutaway of its hitzones and its status tolerances.",
         ],
         lines: [],
-        summary: `Bestiary: ${monsters} monsters, ${described} with the game's description (${data.length} bytes)`,
+        summary: `Bestiary: ${monsters} monsters, ${described} with the game's description (${data.length} bytes, ${pages.length} on the disc)`,
       },
     };
   },

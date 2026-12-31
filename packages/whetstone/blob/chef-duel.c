@@ -32,6 +32,7 @@
  * plates and the names over the chefs' heads (both hidden during a duel).
  * The pad hook reads the buttons and keeps them from the game.
  */
+/* @small: the kitchen only */
 #include "rf.h"
 #include "pad-lock.h"
 #include "rf-util.h"

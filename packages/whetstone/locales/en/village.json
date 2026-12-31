@@ -78,6 +78,7 @@
       "That's your gender now.": "That's your gender now.",
       "That's the voice you have now.": "That's the voice you have now.",
       "Your hunter can't change now.\nTry again in a moment.": "Your hunter can't change now.\nTry again in a moment.",
+      "Your name": "Your name",
       "Enter your new name.": "Enter your new name.",
       "Your name has been changed.": "Your name has been changed.",
       "That name can't be used.": "That name can't be used.",
@@ -91,8 +92,7 @@
       "Gender": "Gender",
       "Voice List ": "Voice List ",
       "Male": "Male",
-      "Female": "Female",
-      "Your name": "Your name"
+      "Female": "Female"
     },
     "felyne-rename.o": {
       " ~B07Rename": " ~B07Rename",

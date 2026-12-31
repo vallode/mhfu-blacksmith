@@ -10,6 +10,7 @@
  * (rf_req_board_draw_site), which draws and takes the input; and the pad hook,
  * which reads the buttons and keeps them from the game while a window shows.
  */
+/* @small: a screen of its own */
 #include "rf.h"
 #include "rf-util.h"
 /* The books' own list and pages go unused: only their sprites, text and layers. */

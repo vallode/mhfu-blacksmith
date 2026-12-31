@@ -7,6 +7,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { findBlobs } from "../blob/blobs.mjs";
+import { SMALL } from "../blob/compile.mjs";
 import { readInits } from "./inits.js";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -92,6 +93,17 @@ test("an @fpu comment builds a file for the FPU, and one without it isn't", () =
     assert.ok(
       blob && flags(blob.name).length > 0,
       `blob/${file}: its @fpu does nothing: put it on a line of its own, as \`/* @fpu */\`, in the file an object is named for`,
+    );
+  }
+});
+
+test("an @small comment is where it builds the file small", () => {
+  for (const file of cFiles()) {
+    const text = readFileSync(path.join(blobDir, file), "utf8");
+    if (!text.includes("@small")) continue;
+    assert.ok(
+      SMALL.test(text) && blobs.some((b) => b.sources.includes(file)),
+      `blob/${file}: its @small does nothing: put it on a line of its own, as \`/* @small: why */\`, in a file that's compiled itself`,
     );
   }
 });

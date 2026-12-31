@@ -1,4 +1,5 @@
 export const CLANG_VERSION: string;
+export const SMALL: RegExp;
 export function compileSource(text: string, name: string, extra?: string[]): Buffer;
 export function buildBlobs(
   packageDir: string,

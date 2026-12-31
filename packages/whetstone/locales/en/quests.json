@@ -3,6 +3,7 @@
     "bestiary.o": {
       "Buy monster Info books in the village": "Buy monster Info books in the village",
       "to fill the Bestiary.": "to fill the Bestiary.",
+      "Can't read this page from the disc. If you\npatched it again, restart the game.": "Can't read this page from the disc. If you\npatched it again, restart the game.",
       "Bestiary": "Bestiary",
       "Overview": "Overview",
       "Hitzones": "Hitzones",
@@ -211,6 +212,7 @@
       "Rare ": "Rare ",
       "Carry ": "Carry ",
       "Owned ": "Owned ",
+      "Can't read this page from the disc. If you\npatched it again, restart the game.": "Can't read this page from the disc. If you\npatched it again, restart the game.",
       "Nothing gives it, and nothing takes it.": "Nothing gives it, and nothing takes it.",
       "Forge weapons": "Forge weapons",
       "Upgrade to": "Upgrade to",

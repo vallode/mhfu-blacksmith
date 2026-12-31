@@ -21,6 +21,7 @@
  * calls (rf_item_sets_run_site and rf_item_sets_draw_site) run and draw the
  * sets while the row is open, and go on to Sell's otherwise.
  */
+/* @small: the box's screens */
 #include "keyboard.h"
 #include "rf-util.h"
 #include "pouch.h"

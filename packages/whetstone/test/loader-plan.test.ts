@@ -4,7 +4,7 @@ import { linkPart, type LoaderPlan } from "../src/loader-plan.js";
 import type { LoaderFeature, LoaderPart } from "../src/mods.js";
 
 const plan = () =>
-  ({ prepared: new Set(), externs: {}, data: {}, town: {} }) as unknown as LoaderPlan;
+  ({ prepared: new Set(), externs: {}, data: {}, town: {}, disc: {} }) as unknown as LoaderPlan;
 const feature = (title: string) => ({ title }) as LoaderFeature;
 const part = (externs: Record<string, number | undefined>) =>
   ({ objects: [], externs }) as unknown as LoaderPart;

@@ -729,7 +729,10 @@ Up and down pick a monster, left and right jump a family, L and R turn the
 page, △ and □ change the kind of damage. ○ goes back to Reference and
 START closes the menu, as for the game's list.
 
-Its table, `rf_bestiary` (`src/patches/bestiary.ts`), is built per disc:
+Its tables (`src/patches/bestiary.ts`) are the list, `rf_bestiary`, and a page for
+each monster, `rf_bestiary_pages`, which [stays on the
+disc](code-loader.md#tables-read-from-the-disc) and is read as it's shown. They're
+built per disc:
 hitzones, base HP and tolerances from `game_task.ovl`'s monster table
 (they're only in memory during a quest, so the blob can't read them in the
 village), part names from mhfu-extract's monster overlay, names and

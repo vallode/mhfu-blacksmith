@@ -37,6 +37,7 @@
  * the create table) and its names from the game's text, when a class is
  * shown; src/patches/weapon-tree.ts finds them per disc.
  */
+/* @small: a screen of its own */
 #include "rf.h"
 #include "rf-util.h"
 #include "smithy-check.h"

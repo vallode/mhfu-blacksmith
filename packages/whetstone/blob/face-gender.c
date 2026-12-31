@@ -20,6 +20,7 @@
  * (rf_look_run_site, rf_look_draw_site) run and draw them there, and go on
  * to clothing's otherwise.
  */
+/* @small: the House's mirror */
 #include "keyboard.h"
 #include "rf-util.h"
 

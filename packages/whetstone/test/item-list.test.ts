@@ -4,7 +4,10 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { decodeObjects } from "../src/blob/link.js";
+import { DISC_PAGE_OBJECTS } from "../src/blob/disc-page-object.js";
 import { LIST_DRAW_CODE, LIST_RUN_CODE } from "../src/patches/bestiary.js";
+import { DISC_PAGE_BYTES } from "../src/patches/disc-page.js";
 import { FIRST_CALL_SITE } from "../src/patches/game-hooks.js";
 import {
   NAV_AT,
@@ -12,6 +15,7 @@ import {
   RUN_START,
   findJewelCreate,
   findReferenceCalls,
+  itemListLines,
   itemListObjects,
   itemListTable,
 } from "../src/patches/item-list.js";
@@ -164,9 +168,10 @@ function book({ sprites = true, dummy, about, slots }: Setup = {}) {
     delete externs.rf_hud_sprites;
   }
   const g = bootBlob({
-    objects: itemListObjects(),
+    objects: [...itemListObjects(), ...decodeObjects(DISC_PAGE_OBJECTS)],
     externs,
     data: { rf_items: itemListTable() },
+    disc: { rf_items_lines: itemListLines() },
     hooks: {
       calls: [
         { call: CALLERS.run[0], target: RUN },
@@ -251,6 +256,7 @@ function book({ sprites = true, dummy, about, slots }: Setup = {}) {
   g.init(0, SAVE);
   const page = {
     cpu,
+    disc: g.disc!,
     game,
     calls,
     /** What was last drawn. */
@@ -621,4 +627,78 @@ test("every item's page keeps to the printer's 128 runs and the frame's fills, i
     assert.ok(items > (sprites ? 1100 : 20), `${items} items`);
     assert.ok(most > 40);
   }
+});
+
+test("an item's lines are read from the disc as its page opens, a block at a time", () => {
+  const b = book().open();
+  assert.equal(b.disc.reads.length, 1);
+  for (let k = 0; k < 10; k++) b.frame();
+  assert.equal(b.disc.reads.length, 1, "not each frame");
+  b.frame(B.down);
+  assert.equal(b.disc.reads.length, 1, "nor for the next item of the same block");
+  b.to(700);
+  assert.ok(b.disc.reads.every(({ bytes }) => bytes <= DISC_PAGE_BYTES));
+});
+
+test("lines that can't be read leave the page saying so, and are read later", () => {
+  for (const [what, fail, mend] of [
+    ["no disc", { opens: false }, { opens: true }],
+    ["cut short", { short: 1 }, { short: 0 }],
+  ] as const) {
+    const b = book();
+    Object.assign(b.disc, fail);
+    b.open();
+    assert.ok(b.has("Can't read this page"), what);
+    assert.ok(!b.has("Nothing gives it"), what);
+    b.frame(B.cross);
+    b.frame(B.r);
+    assert.ok(b.has("Can't read this page"), `${what}: with buttons pressed too`);
+    Object.assign(b.disc, mend);
+    for (let k = 0; k < 32; k++) b.frame();
+    assert.ok(!b.has("Can't read this page"), `${what}: then it's there`);
+    const good = book().open();
+    assert.deepEqual(b.texts, good.texts, what);
+  }
+});
+
+test("an item whose lines can't be read still has its own count", () => {
+  const b = book();
+  b.cpu.setU32(SAVE + 0x3428, POTION | (99 << 16));
+  b.open().to(POTION);
+  assert.ok(b.has("Owned 99"));
+  b.disc.opens = false;
+  for (let k = 0; k < 40 && !b.has("Can't read this page"); k++) b.frame(B.right);
+  assert.ok(b.has("Can't read this page"));
+  assert.ok(b.has("Owned 0") && !b.has("Owned 99"));
+});
+
+test("back to an item whose lines can't be read yet keeps its row and side until they are", () => {
+  const b = book().open().to(POTION).tab("Combo");
+  const about = () => b.texts.find((t) => t.startsWith("About item"));
+  // Its second row's right one: another item than the first row's, or the left one.
+  b.frame(B.cross).frame(B.down).frame(B.right).frame(B.cross);
+  assert.equal(about(), "About item 161");
+  // On from there until the lines are another block's.
+  const reads = b.disc.reads.length;
+  let steps = 1;
+  for (; b.disc.reads.length === reads && steps < 16; steps++) b.frame(B.cross);
+  assert.ok(b.disc.reads.length > reads, "another block's");
+  b.disc.opens = false;
+  for (let k = 0; k < steps; k++) b.frame(B.circle);
+  assert.equal(about(), "About item 7");
+  assert.ok(b.has("Can't read this page"));
+  b.disc.opens = true;
+  for (let k = 0; k < 32; k++) b.frame();
+  assert.ok(!b.has("Can't read this page"));
+  b.frame(B.cross);
+  assert.equal(about(), "About item 161");
+});
+
+test("another build's lines aren't shown", () => {
+  const b = book();
+  b.disc.file.fill(0x5a, b.disc.file.length - itemListLines().length);
+  b.open();
+  for (let k = 0; k < 70; k++) b.frame();
+  assert.ok(b.has("Can't read this page"));
+  assert.equal(b.disc.reads.length, 3, "tried again now and then");
 });

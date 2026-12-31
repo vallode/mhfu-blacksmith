@@ -21,17 +21,21 @@
  * with the row open, which the game has nothing for, it's all ours.
  *
  * What it says comes from rf_items, built by scripts/item-reference-data.ts,
- * which describes its layout; the gear an item makes is read from the game's
+ * which describes its layout; its lines stay on the disc, and the block with
+ * the item's is read as its page opens; the gear an item makes is read from the game's
  * own recipes, whose tables are in memory in the village as in a quest.
  *
  * The printer keeps 128 runs of text a layer a frame (book.h): every row is
  * one line of text, padded to its columns.
  */
+/* @small: a screen of its own */
 #include "rf.h"
 #include "book.h"
+#include "disc-page.h"
 
 /* Found per disc (src/patches/item-list.ts). */
-extern const u8 rf_items[];           /* the table */
+extern const u8 rf_items[];           /* the table, */
+extern const u8 rf_items_lines[];     /* and where its blocks of lines start in the blob's file (disc-page.h) */
 extern const u8 rf_items_site[];      /* hook 8's first of our calls: run, run, draw, draw, list */
 extern const u8 rf_items_values[];    /* the game's item table */
 extern const u8 rf_items_armor[];     /* the create entries: armor's, */
@@ -70,10 +74,11 @@ struct category {
   u16 range[MAX_RANGES][2];
 };
 struct block {
-  u32 at, first;
+  u32 at, first, check; /* `at` from rf_items_lines */
 };
 _Static_assert(sizeof(struct header) == 20, "header");
 _Static_assert(sizeof(struct category) == 20, "category");
+_Static_assert(sizeof(struct block) == 12, "block");
 #define MARK_TAB 0xfc
 #define MARK_POINTS 0xfd
 #define MARK_NOTE 0xfe
@@ -145,6 +150,7 @@ struct line_t {
 _Static_assert(sizeof(struct line_t) == LINE_BYTES, "line");
 static u8 lines[BLOCK_BYTES] __attribute__((aligned(4)));
 static u32 unpacked; /* the block in `lines`, from 1; 0 for none */
+static u32 missing;  /* the item's couldn't be read from the disc: it's tried again */
 
 #define MAX_USES 640
 #define USE_UPGRADE 0x1000 /* an upgrade entry's index (the ranged after the melee), else a create entry's */
@@ -171,6 +177,7 @@ static struct {
   u8 tab, side;
 } trail[MAX_BACK];
 static u32 trail_length;
+static u32 returning; /* back to the page just off the trail's end: its row, once its lines are read */
 
 static u32 unpack(const u8 *p, const u8 *end) {
   u8 *o = lines, *const stop = lines + BLOCK_BYTES;
@@ -351,7 +358,8 @@ static void first_row(void) {
 /* Opens the page of the item at the cursor, on the tab last chosen if it has it. */
 static void load(void) {
   item = item_at(cat, at);
-  tab_count = 0;
+  count_owned();
+  tab_count = use_count = missing = 0;
   const u16 *index = (const u16 *)(rf_items + head()->item_index);
   const u32 first = index[item], last = index[item + 1];
   if (last > first) {
@@ -359,7 +367,15 @@ static void load(void) {
     u32 k = 0;
     while (k + 1 < head()->blocks && b[k + 1].first <= first) k++;
     if (unpacked != k + 1) {
-      unpack(rf_items + b[k].at, rf_items + b[k + 1].at);
+      const u32 bytes = b[k + 1].at - b[k].at;
+      const u8 *packed = rf_disc_page((u32)rf_items_lines + b[k].at, bytes, b[k].check);
+      if (!packed) {
+        /* An empty page for now, not one that says nothing gives it. */
+        missing = 1;
+        first_row();
+        return;
+      }
+      unpack(packed, packed + bytes);
       unpacked = k + 1;
     }
     const struct line_t *l = (const struct line_t *)lines;
@@ -373,7 +389,6 @@ static void load(void) {
       }
     }
   }
-  use_count = 0;
   const u32 weapons = ARMOR_CREATES, jewels = weapons + MELEE_CREATES + RANGED_CREATES;
   find_uses(0, 0, weapons, jewels);
   find_uses(1, USE_UPGRADE, 0, MELEE_WEAPONS + RANGED_WEAPONS);
@@ -384,8 +399,12 @@ static void load(void) {
   for (u32 k = 0; k < tab_count; k++) {
     if (shown[k] == want) tab = k;
   }
-  count_owned();
   first_row();
+  if (returning) {
+    if (trail[trail_length].row < rows()) row = trail[trail_length].row;
+    side = trail[trail_length].side;
+    returning = 0;
+  }
 }
 
 /* Moves the list to an item; 0 if no category has it. */
@@ -424,15 +443,14 @@ static int go_back(void) {
   if (!reading) return 0;
   rf_play_sound(SOUND_BACK);
   if (!trail_length) {
-    reading = 0;
+    reading = returning = 0;
     first_row();
     return 1;
   }
   trail_length--;
   want = trail[trail_length].tab;
+  returning = 1;
   go_to(trail[trail_length].item);
-  if (trail[trail_length].row < rows()) row = trail[trail_length].row;
-  side = trail[trail_length].side;
   return 1;
 }
 
@@ -707,6 +725,11 @@ static void draw_rows(void) {
   const int spr = has_sprites();
   const u32 body = spr ? WHITE : INK, label = spr ? PEACH : TAUPE, note = spr ? WHITE : INK;
   const u32 n = rows();
+  if (missing) {
+    put("Can't read this page from the disc. If you\npatched it again, restart the game.");
+    print_shadow(PAGE_IN, ROWS_TOP + 4, note);
+    return;
+  }
   if (!n) {
     put("Nothing gives it, and nothing takes it.");
     print_shadow(PAGE_IN, ROWS_TOP + 4, note);
@@ -874,9 +897,10 @@ static void menu(u8 *arg) {
   }
   u32 buttons = m->args[1];
   if (ours) {
+    if (open && missing) load();
     if (!open) {
       open = 1;
-      reading = trail_length = 0;
+      reading = trail_length = returning = 0;
       load();
     } else if (!(buttons & RF_BUTTON_START) && !press(buttons & 0xffff)) {
       buttons = 0; /* what we've taken isn't the game's to go back on */

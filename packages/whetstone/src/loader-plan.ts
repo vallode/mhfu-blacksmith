@@ -57,6 +57,8 @@ export interface LoaderPlan {
   data: Record<string, Buffer>;
   /** The town bank's tables (`LoaderPart.town`). */
   town: Record<string, BlobTable>;
+  /** The tables that stay on the disc (`LoaderPart.disc`). */
+  disc: Record<string, Buffer>;
   /** The overlay loader's call the town bank is read after, or why it can't go in. */
   townSites: TownSites | string;
   /** The game hooks' sites, found once, or why not. */
@@ -148,6 +150,7 @@ export function linkPart(
   Object.assign(plan.externs, part.externs);
   Object.assign(plan.data, part.data);
   Object.assign(plan.town, part.town);
+  Object.assign(plan.disc, part.disc);
   return part;
 }
 
