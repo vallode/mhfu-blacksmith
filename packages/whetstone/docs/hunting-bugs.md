@@ -117,6 +117,7 @@ menus:
     pnpm --filter whetstone hunt party endless
     pnpm --filter whetstone hunt party elites --seed 1
     pnpm --filter whetstone hunt party hud-display
+    pnpm --filter whetstone hunt party herd-breaker
     pnpm --filter whetstone hunt party hunt-share
     pnpm --filter whetstone hunt party layered-armor --whetstone <folder>
 
@@ -193,6 +194,9 @@ posts the quest.
 
 `hud-display` has a hunter each on ALWAYS and HOLD L and two on AUTO, hurts one of those two, and
 checks which of the HUD's parts every game shows: at rest, at 60% and 30% health, healed, and with L.
+
+`herd-breaker` puts a Bullfango's charge on each of two hunters, without the Guild perk and with it,
+and checks that the guest reacts as the host does.
 
 `hunt-share` links two hunters to made-up Discord accounts in the test's own server, hurts the monster
 in the game that runs it, has the second hunter faint to it, and reads both hunts
