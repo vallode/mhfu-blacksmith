@@ -633,9 +633,12 @@ test("wishlist: a material's Used by lists seven entries, or six and how many mo
 
 test("wishlist: mid-hunt pickup toast fires when a needed material increases and shows Ready when met", () => {
   const MIDDLE = 0x0933f000;
-  const h = makeHarness([], { rf_show_items_middle: MIDDLE });
+  const SONGS = MIDDLE + 8;
+  const h = makeHarness([], { rf_show_items_top: MIDDLE, rf_horn_songs_open: SONGS });
   const { cpu } = h;
   let middle = 0;
+  let songs = 0;
+  cpu.native.set(SONGS, () => songs);
   cpu.native.set(MIDDLE, () => middle);
   h.setQuest(true);
 
@@ -668,11 +671,33 @@ test("wishlist: mid-hunt pickup toast fires when a needed material increases and
   );
   const lowest = () => Math.max(...h.fills.filter((f) => f.rgb === 0xffd21e).map((f) => f.y));
   const corner = lowest();
-  middle = 1;
+  middle = 200;
   h.fills.length = 0;
   h.hudDraw();
   // Its bottom from 238 to 198, over an item bar in the middle.
   assert.equal(corner - lowest(), 40);
+  // A gunner's ammo is over the bar, and the toast over that.
+  middle = 184;
+  h.fills.length = 0;
+  h.hudDraw();
+  assert.equal(corner - lowest(), 56);
+  // With L their list takes the room, or a horn's songs do: the toast waits, however long that is.
+  for (const [top, open] of [
+    [122, 0],
+    [0, 1],
+  ] as const) {
+    [middle, songs] = [top, open];
+    h.fills.length = 0;
+    for (let i = 0; i < 400; i++) (h.hudDraw(), h.questTick());
+    assert.equal(h.fills.length, 0);
+  }
+  [middle, songs] = [184, 0];
+  h.hudDraw();
+  assert.equal(corner - lowest(), 56, "and shows once they're closed");
+  for (let i = 0; i < 200; i++) (h.hudDraw(), h.questTick());
+  h.fills.length = 0;
+  h.hudDraw();
+  assert.equal(h.fills.length, 0, "then goes when its time is up");
 });
 
 test("wishlist: Quest Reward screen stamps gold star on needed rewards and draws hover Wishlist box", () => {

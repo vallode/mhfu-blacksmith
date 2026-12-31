@@ -91,3 +91,14 @@ is under it, as it is under the bar in the corner. The bar keeps the middle
 whatever else is there: a Hunting Horn's [song list](hud.md#horn-songs), which L
 opens too, is drawn narrower to end before it, and the wishlist's pickup notice
 goes over it.
+
+A gunner's bar is taller: the shots or coatings in hand are over it, from y 184
+rather than 200, and with L a list of them, from 122. A hidden bar slides that
+much further, and the notice sits over the shots. There's no room for it over
+the list, nor beside a Hunting Horn's songs, wherever the bar is: it waits for
+either to close, and its time with it.
+
+## Testing it
+
+`hunt party hud-display` ([Parties](hunting-bugs.md)) puts a hunter on each setting in one
+quest, and hurts one of them.

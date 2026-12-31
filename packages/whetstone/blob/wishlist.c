@@ -203,7 +203,8 @@ enum { WL_EMPTY = 0, WL_MELEE = 1, WL_RANGED = 2, WL_ARMOR = 3, WL_DECO = 4 };
 #define TOAST_Y 196
 #define TOAST_W 228
 #define TOAST_H 42
-#define BAR_TOP 198 /* the quest's item bar's, less a gap */
+#define TOAST_GAP 2 /* over an item bar in the middle */
+#define TOAST_TOP 134 /* no higher: under the party's names */
 #define HUD_HIDDEN 2
 
 typedef const char *(*name_fn)(u8 *, u32);
@@ -1793,6 +1794,7 @@ static u16 toast_have;
 static u16 toast_need;
 static s16 toast_ready_entry; /* >= 0 if an entry just became craftable */
 static u16 toast_timer;
+static u8 toast_waits; /* no room for it now: its time stands still */
 
 /* Quest HUD toast state. */
 
@@ -1812,7 +1814,7 @@ static void seed_quest_tracker(void) {
 static void quest_frame(u8 *arg) {
   (void)arg;
   if (!save) return;
-  if (toast_timer) toast_timer--;
+  if (toast_timer && !toast_waits) toast_timer--;
   if (!entry_count()) return;
   if (!quest_seeded) {
     seed_quest_tracker();
@@ -1865,15 +1867,26 @@ static void quest_frame(u8 *arg) {
   }
 }
 
-__attribute__((weak)) int rf_show_items_middle(void); /* hud-show.c */
+__attribute__((weak)) u32 rf_show_items_top(const u8 *hunter); /* hud-show.c */
+__attribute__((weak)) int rf_horn_songs_open(void);            /* horn-songs.c */
 static void draw_toast(u8 *h) {
+  toast_waits = 0;
   if (!toast_timer || !toast_item || ui_open) return;
   if (h[HUD_OFF_NOW] || (*(const u32 *)(h + HUD_FLAGS) & HUD_HIDDEN)) return;
   u8 *printer = *rf_printer;
   if (!printer) return;
   const u32 hgt = toast_ready_entry >= 0 ? TOAST_H : 24;
-  /* Over an item bar in the middle (hud.itemBarPlace), which it would reach. */
-  const u32 y = rf_show_items_middle && rf_show_items_middle() ? BAR_TOP - hgt : TOAST_Y;
+  /*
+   * Over an item bar in the middle (hud.itemBarPlace), which it would reach. A
+   * gunner's open list goes up to the names, and a Hunting Horn's songs are in
+   * the toast's corner: it waits for those to close.
+   */
+  const u32 bar = rf_show_items_top ? rf_show_items_top(*(const u8 *const *)(h + HUD_HUNTER)) : 0;
+  if ((bar && bar < TOAST_TOP + TOAST_GAP + hgt) || (rf_horn_songs_open && rf_horn_songs_open())) {
+    toast_waits = 1;
+    return;
+  }
+  const u32 y = bar ? bar - TOAST_GAP - hgt : TOAST_Y;
   const rf_rect r = {TOAST_X, (u16)y, TOAST_W, (u16)hgt, SMALL, SMALL, WHITE, 0, TOAST_X + 8,
                      (s16)(y + 6), 14, {0}};
   rf_draw_window(h, &r, 0, 0xe8);
