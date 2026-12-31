@@ -543,22 +543,25 @@ the stand and meat went with the hunter and the fire stayed; with those nodes
 out, the fire goes too. A disc without the draw found hides the hunter only.
 
 Gesture (`blob/photo-gesture.c`) has the hunter make a gesture over and over
-while everything else stands still, whatever Time is set to, so a picture can be
-timed to it. The pause skips the hunter's whole update; this runs the parts of
-it that make a pose: the animator's step (EU 0x088D5C7C, which loads the motion
-asked for and goes a frame on), the skeleton's update (EU 0x088D2894, turned
-round after for Left-handed), and the update of the armor's hanging parts (EU
-0x088D2E04). The weapon hangs from the bones, so it follows. Wave, Cheer, Dance
-and most others loop by themselves, Despair once the hunter is down; Bow, Greet,
-Shake Hd and Shrug play once and are started again. Nothing of it reaches the
-game: the hunter's animation and bones (12.6 KB) are kept as they were and put
-back when it's turned off, when photo mode ends, and for each frame Time lets
-run, in which the hunter goes on with what they were doing. It starts from any
-pose, a drawn weapon's too. Other players don't see it. Seen on EU in PPSSPP
-(headless, 2026-12-31): all 13 in town and some in a quest, with Time stopped
-and at Normal; with the gesture off again, the hunter's memory was as before but
-for the hanging parts, which settle by themselves. The code is found on every
-disc ("Photo mode's gestures: not applied" where it isn't, and there's no row).
+while everything else stands still, whatever Time is set to, so a picture can
+be timed to it. The pause skips the hunter's whole update; this runs the parts
+of it that make a pose: the animator's step (EU 0x088D5C7C, which loads the
+motion asked for and goes a frame on), the skeleton's update (EU 0x088D2894,
+turned round after for Left-handed), and the update of the armor's hanging
+parts (EU 0x088D2E04). The weapon hangs from the bones, so it follows. Wave,
+Cheer, Dance and most others loop by themselves, Despair once the hunter is
+down; Bow, Greet, Shake Hd and Shrug play once and are started again. Nothing
+of it reaches the game, or what looks at the hunter (the village's ghosts send
+the motion they're in): the gesture's animator, and how the hanging parts
+swing, are in the hunter only for its step. The bones, the armor's own and the
+world matrix stay for the draw; the game's are kept (19 KB) and put back when
+it's turned off, when photo mode ends, and for each frame Time lets run, in
+which the hunter goes on with what they were doing. It starts from any pose, a
+drawn weapon's too. Other players don't see it. Seen on EU in PPSSPP (headless,
+2026-12-31): all 13 in town and some in a quest, with Time stopped and at
+Normal; with the gesture off again, the hunter's memory and both skeletons were
+as before. The code is found on every disc ("Photo mode's gestures: not
+applied" where it isn't, and there's no row).
 
 The gear card (`blob/photo-card.c`) has the hunter's name, then a line a piece,
 the weapon first: its icon, its name and a swatch for its body's dye and its

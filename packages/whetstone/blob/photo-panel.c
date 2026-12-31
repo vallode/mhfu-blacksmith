@@ -190,10 +190,7 @@ static void play(u8 *r) {
   (void)r;
   ticks++;
   const u32 period = rate_period[rate];
-  if (!step_wanted && !(period && ticks % period == 0)) {
-    gesture_frame();
-    return;
-  }
+  if (!step_wanted && !(period && ticks % period == 0)) return;
   /* The game's frame with the hunter as it has them; the gesture's comes after it. */
   gesture_aside();
   step_wanted = 0;
