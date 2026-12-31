@@ -72,6 +72,21 @@ test("Winded: a monster engaged with another hunter, a dead one, or the quest ov
   assert.equal(recover(q), false, "the quest over");
 });
 
+test("Winded: leaving the monster's area brings the recovery back, though it stays engaged", () => {
+  const { q, m } = sealed(WINDED);
+  q.cpu.setU8(m + ENGAGED, 1);
+  q.cpu.setU16(m + AREA, 3);
+  q.cpu.setU16(HUNTER + AREA, 3);
+  q.frame();
+  assert.equal(recover(q), true, "in its area");
+  q.cpu.setU16(HUNTER + AREA, 2);
+  for (let k = 0; k < 4; k++) q.frame();
+  assert.equal(recover(q), false, "in another");
+  q.cpu.setU16(HUNTER + AREA, 3);
+  q.frame();
+  assert.equal(recover(q), true, "back in it");
+});
+
 test("Winded: a siege monster in the hunter's area holds it, one elsewhere doesn't", () => {
   const { q, m } = sealed(WINDED);
   q.cpu.setU8(EXTERNS.rf_em_chunks + SIEGE * 0x1d0 + 0x14f, 1); // a large monster's chunk, as the harness's own

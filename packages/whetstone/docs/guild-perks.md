@@ -189,6 +189,10 @@ The Tactician: Tactician makes Flash Bombs and Sonic Bombs always combine.
 Demolitionist makes barrel bombs hit 1.5 times as hard, as Bombardier does,
 and doesn't stack with it. Provoker has every large monster in the hunter's
 area go for them, and after five seconds of it asks the game for a rage.
+Online it does so only to a monster the hunter's own console runs
+(`+0x6DB`): on a copy of another console's, the target and the rage would be
+this console's alone, and the monster skipped its turns and jumped about as the
+other console's packets put it right.
 Hold the Line takes 30% off a hit while a large monster in the area is after
 the hunter. Long Roll is Evade Distance Up. Weighted Knives makes a thrown
 knife (Throwing, Poison, Sleep, Paralyze or Tranq) hit 1.5 times as hard to

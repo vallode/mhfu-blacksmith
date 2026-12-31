@@ -298,9 +298,11 @@ included, with the disc's option until a save is loaded and the save's after.
   lists those tests (generated): every instruction with an immediate holding
   one of the two bits (`andi`, `ori`, `xori`, `addiu` from `$zero`), lined up
   with the other disc's by the code around it, where the other disc's has the
-  bits traded. An EU or US disc has 739: 261 in the EBOOT, 262 in `lobby_task` (the
-  town, talking to people included), 40 in `game_sub`, 8 in `game_task`
-  (against its 67 the two discs share, the hunter's), 29 in `edit_task`, 76 in
+  bits traded. An EU or US disc has 740: 261 in the EBOOT, 262 in `lobby_task` (the
+  town, talking to people included), 40 in `game_sub`, 9 in `game_task`
+  (against its 66 the two discs share, the hunter's; one of the 9 is shared too,
+  and was added by hand: the Veggie Elder's text, which goes on at × on every
+  disc, and which a JP or FUComplete disc, with its 8, leaves alone), 29 in `edit_task`, 76 in
   `arcade_task` and the title's overlays: 7 in `demo_task` (Press START, the
   Game Menu and, on EU, the boot notice), 3 in `option_task`, 34 in
   `download_task` and 19 in `install_task`; a JP or FUComplete disc has 737

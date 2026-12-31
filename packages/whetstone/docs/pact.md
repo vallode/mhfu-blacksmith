@@ -225,7 +225,7 @@ Bloodthirst drains the hunter's health a point every two seconds (as
 Bleeding does) while a large monster sees them, as [Winded and
 Exhausted](#winded-and-exhausted) tell it, down to 1 (never a
 faint of its own: at 1, the next hit is one). It stops a few frames after
-the monster loses the hunter; Bleeding never does. The red health is held to
+the monster loses the hunter or they leave its area; Bleeding never does. The red health is held to
 the hunter's health, seen or not, so wounds don't heal by themselves. The
 drain counts the quest clock's ticks, so it stands still in a pause, a cut
 scene and the pact's window, and stops once the quest is over. The hunter's own hits on a living
@@ -241,7 +241,10 @@ from the hit hook damage numbers and monster wounds use (hook 7,
 `findHitSite`): a first callback notes the monster's part damage before the
 others add to the hit, and the heal is the last callback
 (`rf_pact_hits_init`, called after the perks' and wounds' in `rf_init`), so
-it sees what they added. Where the hook isn't found, Bloodthirst isn't
+it sees what they added. Online, the hunter's hits on a monster another
+console runs never reach that hook, and heal from hook 16's (`thirst_elsewhere`;
+[Code loader](code-loader.md)), up to the health that console last sent less
+what the hunter's hits took since. Where the hook isn't found, Bloodthirst isn't
 offered. It needs a large monster, and never comes with Glass or Bleeding,
 nor with Unseen, where being noticed fails the quest before it drains.
 
@@ -250,11 +253,12 @@ nor with Unseen, where being noticed fails the quest before it drains.
 Winded (weight 1) halves the hunter's stamina recovery, and the Exhausted
 jackpot cuts it to a fifth (80% less), while a large monster sees the
 hunter, so getting to it costs nothing. Seen is one alive and not
-captured whose engagement bits (`+0x503`) have the hunter's, as Unseen
-reads them, or a siege monster in the hunter's area (whether one ever
-engages a hunter isn't known). The bar keeps its length, so a roll, a
+captured, in the hunter's area (`+0x29A`), whose engagement bits (`+0x503`)
+have the hunter's, as Unseen reads them, or a siege monster there (whether
+one ever engages a hunter isn't known). The bits alone outlast an area
+change: a monster keeps them for a minute or more. The bar keeps its length, so a roll, a
 sprint or a guard still costs what it does; the recovery comes back once
-the monster loses the hunter, a few frames after, and an Energy Drink's or
+the monster loses the hunter or they leave its area, a few frames after, and an Energy Drink's or
 a rest's gain is the game's as ever. Both need a large monster, and only
 one comes in a window.
 
@@ -594,7 +598,8 @@ weapon.
   (activation 0x1F), or the weapon's own state (a charged swing), stops is
   set back to 0 in the hunter's byte but not the attack's, so the pact reads
   the hunter's on the hit hook (`clean_hit`): only a bounce the hunter sees
-  loses it. A bounce off a small monster's shell doesn't count. It needs the
+  loses it. The grade comes before the hit function stops for a monster another
+  console runs, so online hook 16 judges those hits the same. A bounce off a small monster's shell doesn't count. It needs the
   hit hook (as Bloodthirst does), and isn't offered to a hunter whose active
   skills hold Mind's Eye, which would make it free (`NEEDS_BOUNCE`; online,
   not if any voter's do). Dull and Brittle blade can

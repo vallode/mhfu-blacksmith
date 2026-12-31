@@ -28,6 +28,7 @@ const AGGRO = 0x554;
 const AWARE = 0x4b9;
 const AWARE_TIMER = 0x4be;
 const RESUME_FLAGS = 0x4c1;
+const CONTROLLED = 0x6db;
 
 /** Species 1 is large, with an aware time of 600 and an engagement time of 1800; 7 is a siege's. */
 const LARGE = 1;
@@ -90,6 +91,7 @@ function world(before = 0) {
     cpu.setU16(m + 0x29a, area);
     cpu.setU16(m + 0x2e4, hp);
     cpu.setU8(m + TARGET, 0xff);
+    cpu.setU8(m + CONTROLLED, 1);
     cpu.setU8(m + RESUME_FLAGS, 0xff);
     return m;
   };
@@ -217,6 +219,20 @@ test("a called monster stays on the hunter for 10 seconds, whoever it turns to",
   w.cpu.setU8(m + TARGET, 1);
   w.frame();
   assert.equal(w.cpu.u8(m + TARGET), 1, "let go after the hold");
+});
+
+test("online, a monster another console runs is left alone, until this one takes it over", () => {
+  const w = world();
+  const m = w.monster(0, 0x09b40000);
+  w.cpu.setU8(m + CONTROLLED, 0);
+  w.play();
+  w.frame();
+  assert.equal(w.cpu.u8(m + TARGET), 0xff);
+  assert.equal(w.cpu.u8(m + ENGAGED), 0);
+  assert.equal(w.cpu.u8(m + AWARE), 0);
+  w.cpu.setU8(m + CONTROLLED, 1);
+  w.frame();
+  assert.ok(w.goesFor(m, 2));
 });
 
 test("the hold doesn't count down while the game is paused", () => {

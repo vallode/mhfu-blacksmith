@@ -231,17 +231,18 @@ static void watch(u8 *m) {
 }
 
 /*
- * Winded, Exhausted and Bloodthirst: a living large monster engaged with the
- * hunter (as Unseen's), or a siege monster in their area (whether one ever
- * engages a hunter isn't known), holds the stamina recovery back, or lets the
- * drain run, for a few frames.
+ * Winded, Exhausted and Bloodthirst: a living large monster in the hunter's
+ * area that is engaged with them (as Unseen's), or any siege monster there
+ * (whether one ever engages a hunter isn't known), holds the stamina recovery
+ * back, or lets the drain run, for a few frames. A monster stays engaged for a
+ * minute or more after the hunter leaves its area, so the area is checked too.
  */
 static void seen_watch(u8 *m) {
   u8 *h = *(u8 **)(quest_seen + HUD_HUNTER);
   if (!rf_in_ram_words(h) || *(s16 *)(m + UNIT_HP) <= 0 || captured(m)) return;
+  if (*(u16 *)(m + UNIT_AREA) != *(u16 *)(h + UNIT_AREA)) return;
   const int engaged = m[MONSTER_ENGAGED] & (1u << (*(u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1)));
-  const int siege = rf_monster_is_siege(m) && *(u16 *)(m + UNIT_AREA) == *(u16 *)(h + UNIT_AREA);
-  if (engaged || siege) hunter_seen = SEEN_FRAMES;
+  if (engaged || rf_monster_is_siege(m)) hunter_seen = SEEN_FRAMES;
 }
 
 /*

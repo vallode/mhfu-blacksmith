@@ -26,7 +26,9 @@ page to the first, and the window says which filter shows.
 - The game's cursor (`+0x40`, the box slot) stays the real slot: the blob
   keeps its own place in the list, takes the d-pad, L and R from the pad
   hook while a filter is on, and sets `+0x40` to the slot under it each
-  frame, so × and △ act on the weapon shown.
+  frame, so × and △ act on the weapon shown. With □'s info open (`+0x22`)
+  the d-pad, L and R are the game's, to turn its pages, and SELECT does
+  nothing.
 - For the draw, `grid` gets the listed slots copied into the page it reads,
   the equipped pieces' marks moved with them, and the picker's cursor
   (`+0x42`) at the list's place; all of it is put back after.
