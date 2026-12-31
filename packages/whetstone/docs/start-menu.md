@@ -12,14 +12,14 @@ field of view (Normal, Wide, Wider, Widest), camera distance (Normal, Far,
 Farther, Farthest), camera tilt (Steps, Slow, Smooth, Fast), the target
 camera (Off, Tap, Follow), its mark (Off, On), photo mode (Off, On), the
 helmet (Shown, Hidden), the hunter silhouette (Off, White, Blue, Green, Gold,
-Red), the monster shadows (Off, On, Soft), the true raw and element (Off, On), the gathering icon (Off, On), the area exit glow (Off, On), the sharpness edge (Off, On) and climb by running (Off, Dash, Always). The disc's Whetstone version is at the right end of its title bar.
-The settings are in eight tabs: HUD (HUD size, minimap size, item bar position, HUD at edges,
-gathering icon, area exit glow, sharpness edge), HUD display ([when each part of
+Red), the shadows (Off, On, Soft), the true raw and element (Off, On), the gathering icon (Off, On), the area exit glow (Off, On), the sharpness edge (Off, On) and climb by running (Off, Dash, Always). The disc's Whetstone version is at the right end of its title bar.
+The settings are in nine tabs: HUD (HUD size, minimap size, item bar position, HUD at edges,
+gathering icon, sharpness edge), HUD display ([when each part of
 the HUD shows](hud-display.md)), Numbers (monster health, damage, status and Comrade
-numbers, attack hitboxes, true raw and element), Camera (screen ratio, field
+numbers, attack hitboxes, true raw and element), Camera (field
 of view, camera distance and tilt, starting tilt, through walls, target camera
-and its mark, photo mode, monster shadows),
-Hunter (helmet, silhouette, left-handed, climb by running), Sound (music and effects volume),
+and its mark, photo mode), Graphics (screen ratio, hunter silhouette, area exit glow, shadows, 60 FPS),
+Hunter (helmet, left-handed, climb by running), Sound (music and effects volume),
 Accessibility (light sensitivity,
 color-blind mode, button icons, Nighttime) and Online (Online, Auto-connect, Link to Discord, Share Hunt Stats,
 Village hunters, Signal bars). The

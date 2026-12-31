@@ -494,7 +494,7 @@ static const struct rf_setting setting = {
     CHOICES,
     chosen,
     set,
-    RF_GROUP_HUNTER,
+    RF_GROUP_GRAPHICS,
 };
 
 /* Left-handed's own row. */

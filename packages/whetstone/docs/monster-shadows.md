@@ -1,25 +1,27 @@
-# Monster shadows
+# Shadows
 
 `hud.monsterShadows` (on; `src/patches/monster-shadows.ts`,
-`blob/monster-shadows.c`; OFF, ON or SOFT under "Monster shadows" in the START menu): in a quest, a
-monster's shadow is its own shape, wings, tail and all, and moves as it does.
+`blob/monster-shadows.c`; OFF, ON or SOFT under "Shadows" in the START menu): in a quest, the
+shadow of a monster or a hunter is its own shape, wings, weapon and all, and moves as it does.
 It falls on the ground away from the area's light, and is fainter the higher
-the monster flies. The original lays one soft, round disc under every monster.
-Small monsters have them too; hunters and Comrades keep the game's, and so does
-Kirin, whose "shadow" is a glow on the ground.
+the monster flies. The original lays one soft, round disc under every monster,
+and a small one under each of a hunter's feet. Small monsters and every hunter in
+the party have them; Comrades keep the game's, and so does Kirin, whose "shadow"
+is a glow on the ground.
 
 ## What the game does
 
 A unit's shadow is an effect with an object in the scene's layer 6, after the
 ground and the solid things. Its draw lays a flat mesh of 208 vertices under
 the unit, level whatever the ground is, at a size and an alpha the unit gives.
+A hunter's lays a small one at each foot instead, from the one object.
 The addresses are in `src/patches/monster-shadows.ts`.
 
 ## How it draws
 
-- **In the disc's place.** Before the scene is drawn (hook 8), the monsters'
-  shadows are taken out of layer 6 and one object of ours goes in. It has each
-  monster drawn once more and rewrites the commands that makes, in place in
+- **In the disc's place.** Before the scene is drawn (hook 8), the monsters' and
+  hunters' shadows are taken out of layer 6 and one object of ours goes in. It has each
+  of them drawn once more and rewrites the commands that makes, in place in
   the frame's list: only what places and draws the mesh stays, so it needs no
   model of its own and is always in the monster's pose.
 - **Flattened.** Each world matrix is projected onto the ground along the
@@ -29,7 +31,8 @@ The addresses are in `src/patches/monster-shadows.ts`.
   where the shadow falls. A bump is eased into over a few frames; a step of
   more than `STEP`, as off a ledge, is another floor and is there at once. The
   shadow is drawn a little nearer the camera than it is, so uneven ground
-  doesn't cut it.
+  doesn't cut it: 40 units for a monster, 12 for a hunter, whose shadow starts at
+  their own feet and would cover them.
 - **Each pixel once.** The stencil (the framebuffer alpha's top bit, as
   [monster wounds](monsters.md#monster-wounds) use it) keeps overlapping limbs
   and overlapping monsters from darkening the ground twice. It's cleared
@@ -54,14 +57,14 @@ The addresses are in `src/patches/monster-shadows.ts`.
   and a pack), and then nothing would.
 
 The game's own disc is drawn where that can't be: no floor, a monster whose
-own place is in the ground (as swimmers'), ground seen from below, ground turned from the light, a thirteenth monster (the nearest twelve have shadows), or a display list
+own place is in the ground (as swimmers'), ground seen from below, ground turned from the light, a seventeenth unit (the nearest sixteen have shadows), or a display list
 over `ROOM` (176 KB of its 256), which only a crowd of large monsters gets near.
 
 ## Limits
 
 - The shadow is flat, so it doesn't climb a wall or bend over a ledge: past an
   edge it carries on at the ledge's height.
-- It lies over the feet of hunters and monsters standing in it, a little, and
+- A monster's lies over the feet of hunters and monsters standing in it, a little, and
   doesn't darken the rest of them.
 - Fur and manes made of flat sheets cast the whole sheet, so a Rajang's shadow
   has straight edges there.
@@ -77,3 +80,8 @@ with the game's discs, and the game stayed at 30 frames a second at 222 MHz:
 | ------------------------------------------ | --------- | --------- |
 | One large monster                          | 11 to 15% | 34 to 48% |
 | One with a pack of small monsters round it | 27%       | 71%       |
+
+The hunter's adds about as much as a large monster's: 10 to 12% on, 30 to 37%
+soft, for each hunter in view. Four of them and a large monster, all soft, would be
+some 2.6 million cycles a frame, of the 7.4 million there are at 222 MHz (added up,
+not played).

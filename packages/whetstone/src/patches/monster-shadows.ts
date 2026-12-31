@@ -1,6 +1,6 @@
 /**
- * Monster shadows (`hud.monsterShadows`, and a setting in Whetstone's START
- * menu entry): a monster's shadow is its own shape, cast on the ground. The
+ * Shadows (`hud.monsterShadows`, and a setting in Whetstone's START menu
+ * entry): a monster's or hunter's shadow is its own shape, cast on the ground. The
  * blob code is `blob/monster-shadows.c`; this finds the game's addresses it
  * uses, per disc. docs/monster-shadows.md has the design.
  *
@@ -9,7 +9,7 @@
  *
  * - A unit's shadow is an effect `game_sub` makes with it (0x09C57BA0): `+0xC`
  *   the unit, `+0x10` x, y, z on the ground under it, `+0x24` its kind (1 a
- *   hunter's, a small square a foot; 0 and 3 a monster's; 4 Kirin's, which only
+ *   hunter's, which lays a small square at each foot; 0 and 3 a monster's; 4 Kirin's, which only
  *   `em33.ovl` makes: a glow, with a mesh of its own).
  * - Its draw (0x09C57D08, the fifth entry of its table) lays a flat mesh of
  *   208 vertices on the ground, level whatever the ground is, scaled to a
@@ -23,6 +23,7 @@ import { decodeObjects } from "../blob/link.js";
 import { MONSTER_SHADOWS_OBJECTS } from "../blob/monster-shadows-object.js";
 import type { LoaderFeature } from "../mods.js";
 import { findStageCollision } from "./area-exits.js";
+import { findExtraHunter } from "./extra-hunter.js";
 import { findSwapCall } from "./frames60.js";
 import { codeSegment, findUnique, maskImmediates } from "./mips.js";
 import { findMonsterExterns } from "./monster-hp.js";
@@ -63,7 +64,7 @@ export function findShadowDraw(gameSub: Buffer, loadBase: number): number | stri
 export const monsterShadowObjects = () => decodeObjects(MONSTER_SHADOWS_OBJECTS);
 
 export const monsterShadows: LoaderFeature = {
-  title: "Monster shadows",
+  title: "Shadows",
   on: (settings) => settings["hud.monsterShadows"] !== "off",
   inGame: true,
   prepare: ({ game, settings }) => {
@@ -81,6 +82,8 @@ export const monsterShadows: LoaderFeature = {
     const { ovl } = game.gameTask;
     const monsters = findMonsterExterns(ovl.reader.buf, ovl);
     if (typeof monsters === "string") return monsters;
+    const hunters = findExtraHunter(game);
+    if (typeof hunters === "string") return hunters;
     return {
       objects: monsterShadowObjects(),
       externs: {
@@ -90,6 +93,7 @@ export const monsterShadows: LoaderFeature = {
         rf_shadows_swap: frame.swap,
         rf_shadows_draw: draw,
         rf_shadows_collision: collision,
+        rf_shadows_units: hunters.externs.rf_extra_units!,
         // Its place in the menu's choices, + 1: an extern's address is never 0 (`blob/monster-shadows.c`).
         rf_shadows_mode: ["off", "on", "soft"].indexOf(mode) + 1,
         rf_game_task: monsters.rf_game_task!,
@@ -98,12 +102,12 @@ export const monsterShadows: LoaderFeature = {
       calls: [...scene.calls, { call: frame.call, target: frame.swap }],
       ...(mode !== "off" && {
         report: {
-          title: "Monster shadows",
+          title: "Shadows",
           notes: [
-            "In a quest, monsters cast shadows of their own shape, not a round one; START → Whetstone → Monster shadows softens their edges or turns it off.",
+            "In a quest, monsters and hunters cast shadows of their own shape, not round ones; START → Whetstone → Shadows softens their edges or turns it off.",
           ],
           lines: [],
-          summary: `Monster shadows: ${mode} (change it in game)`,
+          summary: `Shadows: ${mode} (change it in game)`,
         },
       }),
     };
