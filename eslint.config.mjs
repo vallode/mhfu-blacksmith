@@ -46,9 +46,12 @@ export default tseslint.config(
             "packages/whetstone/scripts/dyes/data.ts",
             "packages/whetstone/scripts/dyes/page.ts",
             "packages/whetstone/scripts/dyes/page/app.ts",
+            "packages/whetstone/scripts/dyes/weapons.ts",
             "packages/whetstone/scripts/shortcuts/page/app.ts",
             "packages/whetstone/test/item-reference-data.test.ts",
           ],
+          // The files above: its limit is 8.
+          maximumDefaultProjectFileMatchCount_THIS_WILL_SLOW_DOWN_LINTING: 9,
         },
         tsconfigRootDir: import.meta.dirname,
       },

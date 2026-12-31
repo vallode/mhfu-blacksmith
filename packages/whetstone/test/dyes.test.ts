@@ -1,5 +1,5 @@
 /**
- * The dyes on layered armor (blob/dyes.c): the C against its reference
+ * The dyes on layered armor and weapons (blob/dyes.c): the C against its reference
  * (scripts/dyes/recolor.ts), and the hunters' loaded pieces dyed, dyed again
  * and put back. The armor's own textures are the game's, so these are made up.
  */
@@ -35,12 +35,15 @@ const data = Buffer.from(DYE_DATA, "base64");
 
 /** `struct dye_data`'s parts. */
 const RANGES = HUE_NAMES.length * RAMP_STEPS * 8;
-const SPLITS = RANGES + 2 * 5 * 4;
+const SPLITS = RANGES + (2 * 5 + 1) * 4;
+/** A look's weapon, after its five parts: the same for both sexes. */
+const WEAPON = 5;
+const rangeOf = (sex: number, part: number) => (part === WEAPON ? 10 : sex * 5 + part);
 const range = (sex: number, part: number) => {
-  const at = RANGES + (sex * 5 + part) * 4;
+  const at = RANGES + rangeOf(sex, part) * 4;
   return { first: data.readUInt16LE(at), count: data.readUInt16LE(at + 2) };
 };
-const models = range(1, 4).first + range(1, 4).count;
+const models = range(0, WEAPON).first + range(0, WEAPON).count;
 const MASKS = SPLITS + ((models + 1) & ~1) * 2;
 const splitOf = (sex: number, part: number, model: number) => {
   const split = data.readUInt16LE(SPLITS + (range(sex, part).first + model) * 2);
@@ -83,7 +86,7 @@ const usesOf = (pixels: Buffer) => {
 
 const files = dyeFiles("eu");
 const file = (sex: number, part: number, model: number) =>
-  files.readUInt16LE((sex * 5 + part) * 2) + model;
+  files.readUInt16LE(rangeOf(sex, part) * 2) + model;
 
 function boot() {
   const g = bootBlob({
@@ -107,14 +110,20 @@ function boot() {
   return { g, cpu, paint, flushes: () => flushes };
 }
 
-for (const wide of [false, true])
-  test(`a palette of ${wide ? "24-bit" : "15-bit"} colors is dyed as the reference dyes it`, () => {
+for (const [wide, weapon] of [
+  [false, false],
+  [true, false],
+  [false, true],
+  [true, true],
+] as const)
+  test(`${weapon ? "a weapon's" : "an armor's"} palette of ${wide ? "24-bit" : "15-bit"} colors is dyed as the reference dyes it`, () => {
     const { cpu, paint } = boot();
     const [pixelsAt, paletteAt] = [0x09500000, 0x09502000];
-    // The chest of models with a split of both sides.
+    // Weapons, or the chest, of models with a split of both sides.
+    const part = weapon ? WEAPON : 2;
     const picked = [];
     for (let model = 1; picked.length < 4; model += 37) {
-      const split = splitOf(1, 2, model);
+      const split = splitOf(1, part, model);
       const bits = split && [...split].reduce((s, b) => s + b.toString(2).split("1").length - 1, 0);
       if (split && bits! > 60 && bits! < 200) picked.push({ model, split });
     }
@@ -128,17 +137,25 @@ for (const wide of [false, true])
       };
       const isBody = (i: number) => ((split[i >> 3]! >> (i & 7)) & 1) === 1;
       for (let dye = 1; dye < DYES.length; dye++) {
-        const dyes = { body: dye, trim: k % 2 ? (dye % 10) + 1 : 0 };
+        const dyes = weapon
+          ? { body: 0, trim: dye }
+          : { body: dye, trim: k % 2 ? (dye % 10) + 1 : 0 };
         cpu.write(pixelsAt, pixels);
         colors.forEach(([r, gr, b], i) => {
           if (wide) cpu.setU32(paletteAt + i * 4, ((0x55 << 24) | (b << 16) | (gr << 8) | r) >>> 0);
           else cpu.setU16(paletteAt + i * 2, (i & 1 ? 0x8000 : 0) | (b << 10) | (gr << 5) | r);
         });
         assert.equal(
-          paint(file(1, 2, model), pixelsAt, paletteAt, wide ? 1 : 0, dyes.body | (dyes.trim << 4)),
+          paint(
+            file(1, part, model),
+            pixelsAt,
+            paletteAt,
+            wide ? 1 : 0,
+            dyes.body | (dyes.trim << 4),
+          ),
           1,
         );
-        const want = recolor(palette, isBody, dyes, ramps);
+        const want = recolor(palette, isBody, dyes, ramps, weapon);
         colors.forEach((was, i) => {
           const v = wide ? cpu.u32(paletteAt + i * 4) : cpu.u16(paletteAt + i * 2);
           assert.equal(wide ? v >>> 24 : v >> 15, wide ? 0x55 : i & 1, "alpha stays");
@@ -155,11 +172,12 @@ for (const wide of [false, true])
     assert.ok(worst < (wide ? 1.2 : 0.6), `off by ${worst}`);
   });
 
-test("a file that isn't armor, or a model no armor uses, is left alone", () => {
+test("a file that isn't armor or a weapon, or a model no armor uses, is left alone", () => {
   const { paint } = boot();
   const dye = (f: number) => paint(f, TMH, TMH + 4096, 0, 1);
   assert.equal(dye(1), 0);
   assert.equal(dye(4000), 0);
+  assert.equal(dye(file(0, WEAPON, 553)), 0, "past the last weapon");
   let unused = -1;
   for (let m = 0; m < range(0, 0).count && unused < 0; m++) if (!splitOf(0, 0, m)) unused = m;
   assert.equal(dye(file(0, 0, unused)), 0);
@@ -170,7 +188,7 @@ function pieces() {
   const b = boot();
   const { cpu, g } = b;
   cpu.setU32(PIECES_GLOBAL, PIECES);
-  const slotOf = (n: number, p: number) => n * 8 + [0, 2, 3, 4, 5][p]!;
+  const slotOf = (n: number, p: number) => n * 8 + [0, 2, 3, 4, 5, 6][p]!;
   /** What the Wardrobe says of a hunter's part. */
   const dyed = new Map<string, { dye: number; sex: number; models: [number, number] }>();
   cpu.native.set(DYED_PIECE, () => {
@@ -278,6 +296,23 @@ test("a piece the site leaves out has a split too: the women's Pink Metal Boots"
   assert.ok(splitOf(1, 0, 6));
 });
 
+test("a hunter's weapon takes its dye, the first model too, whichever the hunter's sex", () => {
+  for (const [sex, model] of [
+    [0, 0],
+    [1, 552],
+  ] as const) {
+    const b = pieces();
+    b.load(2, WEAPON, file(sex, WEAPON, model), 5);
+    const own = b.colors(2, WEAPON);
+    b.dyed.set(`2,${WEAPON}`, { dye: 0x30, sex, models: [model, model] });
+    b.frame();
+    assert.notEqual(b.colors(2, WEAPON), own);
+    b.dyed.set(`2,${WEAPON}`, { dye: 0x30, sex, models: [7, 7] });
+    b.frame();
+    assert.equal(b.colors(2, WEAPON), own, "a shop's preview of another");
+  }
+});
+
 test("a hue's missing shades fade from the nearest the game has, evenly", () => {
   // A red in one shade only.
   const rgb = Array.from({ length: 256 }, (): Rgb => [170, 70, 60]);
@@ -340,21 +375,21 @@ test("a piece the hunter isn't drawn in, as a shop's preview, isn't dyed", () =>
   assert.equal(b.colors(0, 0), own);
 });
 
-test("all 20 pieces of 4 hunters are dyed and go back, also after a piece is read over a dyed one", () => {
+test("all 24 pieces of 4 hunters are dyed and go back, also after a piece is read over a dyed one", () => {
   const b = pieces();
   const own: string[] = [];
-  for (let k = 0; k < 20; k++) {
-    const [hunter, p] = [Math.floor(k / 5), k % 5];
+  for (let k = 0; k < 24; k++) {
+    const [hunter, p] = [Math.floor(k / 6), k % 6];
     b.load(hunter, p, file(0, p, 30), 100 + k);
     own.push(b.colors(hunter, p));
     b.dyed.set(`${hunter},${p}`, { dye: 0x90, sex: 0, models: [30, 30] });
   }
   const dyedNow = () =>
-    own.filter((colors, k) => b.colors(Math.floor(k / 5), k % 5) !== colors).length;
+    own.filter((colors, k) => b.colors(Math.floor(k / 6), k % 6) !== colors).length;
   b.frame();
   assert.equal(dyedNow(), 2, "two a frame");
-  for (let k = 0; k < 9; k++) b.frame();
-  assert.equal(dyedNow(), 20);
+  for (let k = 0; k < 11; k++) b.frame();
+  assert.equal(dyedNow(), 24);
   b.load(2, 3, file(0, 3, 31), 999); // another piece in its place
   const other = b.colors(2, 3);
   b.dyed.set("2,3", { dye: 0x06, sex: 0, models: [31, 31] });
@@ -362,11 +397,11 @@ test("all 20 pieces of 4 hunters are dyed and go back, also after a piece is rea
   assert.notEqual(b.colors(2, 3), other);
   b.dyed.clear();
   b.frame();
-  own[13] = other;
-  own.forEach((colors, k) => assert.equal(b.colors(Math.floor(k / 5), k % 5), colors, `${k}`));
+  own[2 * 6 + 3] = other;
+  own.forEach((colors, k) => assert.equal(b.colors(Math.floor(k / 6), k % 6), colors, `${k}`));
 });
 
-test("every model with a split is an armor file, in the order the disc has them, on each region", () => {
+test("every model with a split is its armor's or weapon's file, in the order the disc has them, on each region", () => {
   for (const region of ["eu", "us", "jp"] as const) {
     const names = loadFileList(region);
     const first = dyeFiles(region);
@@ -379,5 +414,10 @@ test("every model with a split is an armor file, in the order the disc has them,
         }
       }),
     );
+    for (let model = 0; model < range(0, WEAPON).count; model++) {
+      assert.ok(splitOf(0, WEAPON, model), `weapon ${model}`);
+      const at = first.readUInt16LE(rangeOf(0, WEAPON) * 2) + model;
+      assert.equal(names.get(at), `weapon/we${String(model).padStart(3, "0")}.pac`);
+    }
   }
 });

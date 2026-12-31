@@ -32,7 +32,7 @@ export const SLOTS = Object.keys(ARMOR_MODEL_LAYOUT) as SiteArmorSlot[];
 export const SEXES = ["f", "m"] as const;
 export type Sex = (typeof SEXES)[number];
 
-/** A model by its file: `f/reg/f_reg178`. */
+/** A model by its file: `f/reg/f_reg178`, or a weapon's, `weapon/we012` (`weapons.ts`). */
 export type ModelFile = string;
 export const modelFile = (slot: SiteArmorSlot, sex: Sex, id: number): ModelFile =>
   armorModelPath(slot, sex, id).slice("player/".length, -".pac".length);
@@ -43,9 +43,12 @@ export function readModelFile(file: ModelFile): { slot: SiteArmorSlot; sex: Sex;
   return { slot, sex, id: Number(file.slice(-3)) };
 }
 
-const playerDir = () => path.join(cachePaths().unpacked, "data-bin", "player");
-export const readModel = (file: ModelFile) =>
-  readPac(readFileSync(path.join(playerDir(), `${file}.pac`)));
+export const isWeapon = (file: ModelFile) => file.startsWith("weapon/");
+const dataBin = () => path.join(cachePaths().unpacked, "data-bin");
+const playerDir = () => path.join(dataBin(), "player");
+const pathOf = (file: ModelFile) =>
+  path.join(isWeapon(file) ? dataBin() : playerDir(), `${file}.pac`);
+export const readModel = (file: ModelFile) => readPac(readFileSync(pathOf(file)));
 
 /** Every model with a texture, by file. */
 function readTextures(): Map<ModelFile, Texture> {
@@ -56,8 +59,8 @@ function readTextures(): Map<ModelFile, Texture> {
       for (const name of readdirSync(path.join(playerDir(), folder)).sort()) {
         if (!name.endsWith(".pac")) continue;
         const file = `${folder}/${name.slice(0, -".pac".length)}`;
-        const tmh = tmhOf(file);
-        if (tmh) out.set(file, readTexture(tmh));
+        const texture = readTextureOf(file);
+        if (texture) out.set(file, texture);
       }
     }
   return out;
@@ -66,10 +69,15 @@ function readTextures(): Map<ModelFile, Texture> {
 const HEADER_BYTES = 0x1240;
 /** A model's texture as the disc has it; a few files are empty. */
 export function tmhOf(file: ModelFile): Buffer | undefined {
-  const buf = readFileSync(path.join(playerDir(), `${file}.pac`));
+  const buf = readFileSync(pathOf(file));
   if (buf.length < HEADER_BYTES) return undefined;
   const tmh = readPac(buf).find((e) => e.data.toString("latin1", 0, 8) === ".TMH0.14")?.data;
   return tmh && tmh.length >= HEADER_BYTES ? tmh : undefined;
+}
+
+export function readTextureOf(file: ModelFile): Texture | undefined {
+  const tmh = tmhOf(file);
+  return tmh && readTexture(tmh);
 }
 
 /** A pick from the tuning page: which palette entries' colors are body, a bit each. */
@@ -190,7 +198,7 @@ function readRecords(): {
   };
 }
 
-/** Judges every model, about ten seconds' work. */
+/** Judges every armor model, about ten seconds' work. */
 export function judgeArmor(picks: Picks): Armor {
   const textures = readTextures();
   const { ranks, modelOf, idsOf } = readRecords();
@@ -259,8 +267,6 @@ export function judgeArmor(picks: Picks): Armor {
     const split = pick ? pickedSplit(piece, pick, body) : splitPiece(piece, body);
     models.set(file, { file, piece, body, split, outfit, fit, picked: !!pick });
   }
-  const unknown = Object.keys(picks).filter((file) => !models.has(file));
-  if (unknown.length) throw new Error(`picks for models no armor uses: ${unknown.join(", ")}`);
 
   const female = [...textures].filter(([file]) => file.startsWith("f/"));
   return { models, names, ramps: learnRamps(female.map(([, t]) => t.palette)) };

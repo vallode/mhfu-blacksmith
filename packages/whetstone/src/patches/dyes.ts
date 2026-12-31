@@ -1,9 +1,8 @@
 /**
- * What the dyes on layered armor need of a disc (`blob/dyes.c`; the
- * Wardrobe's, `wardrobe.ts`): where the hunters' armor pieces are once
+ * What the dyes on layered armor and weapons need of a disc (`blob/dyes.c`;
+ * the Wardrobe's, `wardrobe.ts`): where the hunters' pieces are once
  * loaded, which files they are, and the splits of every model's colors into
- * body and trim (`dye-data.ts`), the same on every disc, as the armor's
- * textures are.
+ * body and trim (`dye-data.ts`), the same on every disc, as the textures are.
  */
 import { loadFileList } from "mhfu-extract/src/container/filelist.js";
 import { armorModelPath, type SiteArmorSlot } from "mhfu-extract/src/tables/armor-models.js";
@@ -18,6 +17,8 @@ export const dyesObjects = () => decodeObjects(DYES_OBJECTS);
 /** A look's parts, in its order. */
 const PARTS: readonly SiteArmorSlot[] = ["leggings", "helmet", "plate", "gauntlets", "waist"];
 const SEXES = ["m", "f"] as const;
+/** The weapons' models, `weapon/we000.pac` on. */
+export const WEAPON_MODELS = 553;
 const JAL = 3;
 const LUI = 0x0f;
 const LW = 0x23;
@@ -56,10 +57,13 @@ export function findDyePieces(at: (vaddr: number) => number, loader: number): nu
   return luiLwAddress(hi, lo);
 }
 
-/** `rf_dye_files`: male then female, a part each, the file its first model's would be after. */
+/**
+ * `rf_dye_files`: male then female, a part each, the file its model 0 would be, as armor's
+ * models start at 1; then the weapons' model 0, which is one.
+ */
 export function dyeFiles(region: FeatureContext["game"]["region"]): Buffer {
   const files = new Map([...loadFileList(region)].map(([index, name]) => [name, index]));
-  const out = Buffer.alloc(SEXES.length * PARTS.length * 2);
+  const out = Buffer.alloc((SEXES.length * PARTS.length + 1) * 2);
   SEXES.forEach((sex, s) =>
     PARTS.forEach((part, p) => {
       const first = files.get(armorModelPath(part, sex, 1));
@@ -67,6 +71,9 @@ export function dyeFiles(region: FeatureContext["game"]["region"]): Buffer {
       out.writeUInt16LE(first - 1, (s * PARTS.length + p) * 2);
     }),
   );
+  const weapons = files.get("weapon/we000.pac");
+  if (weapons === undefined) throw new Error("no weapons in DATA.BIN's file list");
+  out.writeUInt16LE(weapons, SEXES.length * PARTS.length * 2);
   return out;
 }
 

@@ -1,7 +1,7 @@
 /* @fpu: color math */
 /*
- * Dyes on layered armor (box.wardrobe). An armor piece's file holds one
- * picture of 256 colors, so dyeing a piece is rewriting those once, after the
+ * Dyes on layered armor and weapons (box.wardrobe). An armor piece's file, and a
+ * weapon's, holds one picture of 256 colors, so dyeing a piece is rewriting those once, after the
  * game loads it: nothing is drawn differently, and it costs nothing after.
  *
  * Which of the colors are the piece's body and which its trim is worked out
@@ -13,7 +13,7 @@
  * (*rf_dye_pieces), 48 slots, a hunter's 8 from n * 8. A slot has the
  * file's number, its state and where it was read to. A dyed one is marked in
  * a word of its texture's header the game doesn't use (0 in every armor
- * file), which goes with it when the game reads another file there or hands
+ * and weapon file), which goes with it when the game reads another file there or hands
  * the slot to another hunter.
  */
 #include "dyes.h"
@@ -21,11 +21,11 @@
 
 extern u8 *const rf_dye_pieces[];  /* the pieces' object's global */
 extern const u8 rf_dye_data[];     /* struct dye_data */
-extern const u16 rf_dye_files[2][5]; /* male, female: the file before each part's first model's, legs, head, chest, arms, waist */
+extern const u16 rf_dye_files[];   /* the file model 0 of each of RANGES is, or would be */
 void sceKernelDcacheWritebackAll(void);
 
 #define HUNTERS 4
-#define PARTS 5
+#define PIECES DYE_PIECES
 #define STATES 0x803d8 /* a byte a slot */
 #define FILES 0x80408  /* a u16 */
 #define DATA 0x80258   /* a pointer */
@@ -34,19 +34,23 @@ void sceKernelDcacheWritebackAll(void);
 #define COLORS 256
 #define TEXELS 4096
 
+/* Whose models there are, in the data's order: a man's armor (legs, head, chest, arms, waist), a woman's, the weapons. */
+#define RANGES (2 * DYE_WEAPON + 1)
+static u32 range_of(u32 sex, u32 p) { return p == DYE_WEAPON ? RANGES - 1 : (sex ? DYE_WEAPON : 0) + p; }
+
 #define HUES 8
 #define SHADES 11
 struct dye_data {
   float ramps[HUES][SHADES][2]; /* each hue's a and b, dark to light (color.ts, learnRamps) */
   struct {
     u16 first, count;
-  } ranges[2][PARTS]; /* in `splits` */
+  } ranges[RANGES]; /* in `splits` */
   u16 splits[];       /* a model each; then each split's 32 bytes, a bit a color, set for body */
 };
 #define THE_DATA ((const struct dye_data *)rf_dye_data)
 
-/* The object's part numbers, in a look's order. */
-static const u8 slot_part[PARTS] = {0, 2, 3, 4, 5};
+/* The object's part numbers, in a look's order, then the weapon's. */
+static const u8 slot_part[PIECES] = {0, 2, 3, 4, 5, 6};
 
 /* --- Math. The dyes need about 1 part in 1,000. --- */
 
@@ -181,10 +185,11 @@ static struct lab labs[COLORS]; /* the palette being dyed */
 static u16 uses[COLORS];        /* how many of the picture's texels have each color */
 static float linear5[32];       /* linear() of each 5-bit shade, worked out once */
 
-/* What a whole palette says of the piece, before any dye. */
+/* What a palette says of the piece, before any dye: all of an armor's, a weapon's trim alone. */
 struct piece {
   float chroma;         /* its mean */
   float main_x, main_y; /* its main hue, as a direction */
+  float stray;          /* how much of a color's distance from that hue it keeps */
   float middle[2];      /* the middle lightness of its trim and its body */
 };
 
@@ -208,16 +213,17 @@ static float middle(const u8 *order, const u8 *split, int side) {
   return 0.4f;
 }
 
-static void measure(const u8 *split, struct piece *out) {
+static void measure(const u8 *split, int weapon, struct piece *out) {
   static u8 order[COLORS];
   float n = 0.0f, a = 0.0f, b = 0.0f, chroma = 0.0f;
   for (u32 i = 0; i < COLORS; i++) {
+    order[i] = (u8)i;
+    if (weapon && is_body(split, i)) continue;
     const float c = chroma_of(&labs[i]), w = (float)uses[i];
     n += w;
     chroma += w * c;
     a += w * c * labs[i].a;
     b += w * c * labs[i].b;
-    order[i] = (u8)i;
   }
   for (u32 gap = 121; gap; gap /= 3)
     for (u32 i = gap; i < COLORS; i++) {
@@ -230,6 +236,7 @@ static void measure(const u8 *split, struct piece *out) {
   out->chroma = chroma / (n > 0.0f ? n : 1.0f);
   out->main_x = length > 0.0f ? a / length : 1.0f;
   out->main_y = length > 0.0f ? b / length : 0.0f;
+  out->stray = weapon ? 0.15f : 0.4f;
   out->middle[0] = middle(order, split, 0);
   out->middle[1] = middle(order, split, 1);
 }
@@ -271,7 +278,7 @@ static void dye_color(struct lab *c, u32 dye, float middle, const struct piece *
   /* How far its hue strays from the main one, -PI to PI. */
   const float stray =
       angle(c->b * p->main_x - c->a * p->main_y, c->a * p->main_x + c->b * p->main_y);
-  const float turned = (float)hue_at[dye - 1] * (PI / 180) + stray * 0.4f;
+  const float turned = (float)hue_at[dye - 1] * (PI / 180) + stray * p->stray;
   const float w = smoothstep(p->chroma, 0.022f, 0.05f);
   c->a = chroma * sine(turned + PI / 2) * w + own_a * (1.0f - w);
   c->b = chroma * sine(turned) * w + own_b * (1.0f - w);
@@ -280,15 +287,14 @@ static void dye_color(struct lab *c, u32 dye, float middle, const struct piece *
 /* The split of the model that's DATA.BIN's file `file`, or 0. */
 static const u8 *split_of(u32 file) {
   const struct dye_data *d = THE_DATA;
-  const u32 last = d->ranges[1][PARTS - 1].first + d->ranges[1][PARTS - 1].count;
+  const u32 last = d->ranges[RANGES - 1].first + d->ranges[RANGES - 1].count;
   const u8 *splits = (const u8 *)(d->splits + ((last + 1) & ~1u));
-  for (u32 sex = 0; sex < 2; sex++)
-    for (u32 p = 0; p < PARTS; p++) {
-      const u32 model = file - rf_dye_files[sex][p];
-      if (model >= d->ranges[sex][p].count) continue;
-      const u32 split = d->splits[d->ranges[sex][p].first + model];
-      return split == NO_SPLIT ? 0 : splits + split * (COLORS / 8);
-    }
+  for (u32 r = 0; r < RANGES; r++) {
+    const u32 model = file - rf_dye_files[r];
+    if (model >= d->ranges[r].count) continue;
+    const u32 split = d->splits[d->ranges[r].first + model];
+    return split == NO_SPLIT ? 0 : splits + split * (COLORS / 8);
+  }
   return 0;
 }
 
@@ -308,7 +314,7 @@ int rf_dye_palette(u32 file, const u8 *pixels, void *palette, int wide, u32 dye)
     to_lab(c, &labs[i]);
   }
   struct piece p;
-  measure(split, &p);
+  measure(split, file - rf_dye_files[RANGES - 1] < THE_DATA->ranges[RANGES - 1].count, &p);
   for (u32 i = 0; i < COLORS; i++) {
     const int body = is_body(split, i);
     const u32 with = body ? DYE_BODY(dye) : DYE_TRIM(dye);
@@ -330,7 +336,7 @@ int rf_dye_palette(u32 file, const u8 *pixels, void *palette, int wide, u32 dye)
 /* --- The hunters' pieces. --- */
 
 #define TMH_MAGIC 0x484d542e /* ".TMH" */
-#define TMH_MARK 0xc         /* 0 in every armor file: where a dyed one is marked */
+#define TMH_MARK 0xc         /* 0 in every file: where a dyed one is marked */
 #define TMH_PIXELS 0x30
 #define TMH_FORMAT 0x1038
 #define TMH_PALETTE 0x1040
@@ -352,15 +358,15 @@ int rf_dye_palette(u32 file, const u8 *pixels, void *palette, int wide, u32 dye)
  * loaded or backed out of, and the village reads each piece from the disc again.
  * Until then Load Game's keep the dyes they have, which are the save's.
  */
-#define KEPT (HUNTERS * PARTS)
+#define KEPT (HUNTERS * PIECES)
 static struct {
   u32 file;
   u32 palette[COLORS];
 } kept[KEPT];
 
 /*
- * Pieces recolored a frame at most, of 20: one takes some 2 ms on a PSP, and
- * the first row of the Wardrobe's dyes changes 5 at once.
+ * Pieces recolored a frame at most, of 24: one takes some 2 ms on a PSP, and
+ * the first row of the Wardrobe's dyes changes 6 at once.
  */
 #define A_FRAME 2
 
@@ -392,7 +398,7 @@ static u32 mark_of(const u8 *tmh) {
 static u32 spare(u8 *pieces) {
   u32 taken = 0;
   for (u32 n = 0; n < HUNTERS; n++)
-    for (u32 p = 0; p < PARTS; p++) {
+    for (u32 p = 0; p < PIECES; p++) {
       const u8 *tmh = slot_texture(pieces, n, p);
       const u32 mark = tmh ? mark_of(tmh) : 0;
       if (mark) taken |= 1u << MARK_KEPT(mark);
@@ -413,7 +419,7 @@ void rf_dyes_frame(void) {
   static u32 made[COLORS];
   u32 wrote = 0, dyed = 0;
   for (u32 n = 0; n < HUNTERS; n++)
-    for (u32 p = 0; p < PARTS; p++) {
+    for (u32 p = 0; p < PIECES; p++) {
       u8 *tmh = slot_texture(pieces, n, p);
       if (!tmh) continue;
       const u32 file = *(const u16 *)(pieces + FILES + (n * 8 + slot_part[p]) * 2);
@@ -422,7 +428,7 @@ void rf_dyes_frame(void) {
       u32 dye = 0;
       /* Only the piece the hunter is drawn in: a shop's preview goes in the same slot. */
       if (rf_wardrobe_dyed(n, p, &is)) {
-        const u32 first = rf_dye_files[is.sex][p];
+        const u32 first = rf_dye_files[range_of(is.sex, p)];
         if ((file == first + is.models[0] || file == first + is.models[1]) && split_of(file)) dye = is.dye;
       }
       if (dye == (mark ? MARK_DYE(mark) : 0) || (dye && dyed == A_FRAME)) continue;

@@ -59,6 +59,9 @@ function drawn(owner: GameView, sight: Sight, there: string, armory: Armory): st
             : `${type === weapon.type ? "another" : "a"} ${typeName(type)}`) +
           `; expected file ${weapon.file}, not ${file}`,
       );
+    } else {
+      const [is, dye] = [sight.dyes[FILES.indexOf("weapon")]!, owner.dyes[PARTS.length]!];
+      if (is !== dye) wrong.push(`${whose}: weapon dyed ${hex(is)}; expected ${hex(dye)}`);
     }
     if (sight.weaponClass !== weapon.type)
       wrong.push(`${whose}: holds a ${typeName(weapon.type)} as a ${typeName(sight.weaponClass)}`);

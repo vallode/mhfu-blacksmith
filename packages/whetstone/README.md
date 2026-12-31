@@ -354,7 +354,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [Poogie's luck](docs/poogie.md): Poogie's Pen; Poogie follows
 - [Smithy](docs/smithy.md): Improve pips; Weapon tree; Wishlist; New gear; Decoration names; Merchant sells more gear; Weapon names
 - [Items and the farm](docs/items.md): Harvest all; Farm upgrades; Bulk combine; Item sets; Easier gathering; Rare item sound; Favorite equipment; Quick equipment change; Wardrobe
-- [Layered armor dyes](docs/dyes.md): the Wardrobe's dyes: how a piece is recolored, its body and trim told apart, the tuning page
+- [Layered armor and weapon dyes](docs/dyes.md): the Wardrobe's dyes: how a piece or weapon is recolored, its body and trim told apart, the tuning page
 - [The Item Box](docs/item-box.md): Put all; Combine by result; Item filters; Quick item transfers
 - [Flutes](docs/flutes.md): The Flute calls monsters; what the game's flutes do
 - [More pouch slots](docs/pouch-slots.md): design note; testing option (not a setting): pouchSlots
