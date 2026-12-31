@@ -16,6 +16,18 @@
           }
         ]
       }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|mcp__t3-code__pull_request_(create|update|merge)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR:-.}/scripts/no-attribution-hook.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }
