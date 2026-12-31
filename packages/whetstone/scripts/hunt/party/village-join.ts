@@ -64,6 +64,14 @@ export const villageJoin: PartyTest = {
       console.log(`  ${line}`);
       if (on > most) slow.push(line);
     };
+    /**
+     * The next join does without the 1 s scan only if the server has answered
+     * in this session, which may be after its hunters are drawn.
+     */
+    const answered = (m: Member) => {
+      const at = m.variable("village-ghosts.c answered_now");
+      return m.until("answer from the server", async () => (await m.psp.u32(at)) === 1);
+    };
     const off = async (m: Member) => {
       await want(m, false);
       await m.until("Online off", async () => (await net(m)) === 0, 60);
@@ -75,9 +83,11 @@ export const villageJoin: PartyTest = {
       await bobby!.wait(3);
       await want(bobby!, true);
       await joins("first", bobby!, FIRST_SECONDS, anna);
+      await answered(bobby!);
       await off(bobby!);
       await want(bobby!, true);
       await joins("again", bobby!, AGAIN_SECONDS, anna);
+      await answered(bobby!);
       await bobby!.joinHall();
       await bobby!.wait(3);
       await bobby!.leaveHall();

@@ -10,14 +10,17 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { exits } from "../exits.js";
 import { findBox, NET_ON, readBox, WANT } from "../online-ghosts.js";
-import { AT } from "../layout.js";
+import { AT, GAME } from "../layout.js";
 import { isPointer, readUnit } from "../world.js";
 import { CHARACTER, CHARACTER_GEAR, ownUnit, SAVE, SLOT } from "./game.js";
 import type { Member } from "./member.js";
 import type { PartyTest } from "./tests.js";
 
-/** The endless hunt, as endless.ts posts it. */
-const QUEST = { stars: 5, left: 1 };
+/**
+ * On EU 5★'s last, the endless hunt, as endless.ts posts it. On the others
+ * 3★'s last: FUComplete's save, which JP borrows, has no 5★ yet.
+ */
+const QUEST = GAME === "eu" ? { stars: 5, left: 1 } : { stars: 3, left: 1 };
 /** `rf_save_data`'s fields (blob/rf.h). */
 const SAVE_DATA = SAVE + 0x666e0;
 const DISCORD_ID = SAVE_DATA + 3029;
@@ -28,6 +31,10 @@ const HUNTS_SHARED = SAVE_DATA + 3744;
 const CARD = 4216;
 const HUNTS_KEPT = SAVE_DATA - 5 * CARD + 12;
 const HEALTH = 0x2e4;
+/** The hunter's poison: its time left, and its bit in the flags (blob/two-comrades.c). */
+const POISON_TIME = 0x388;
+const PERSON_FLAGS = 0x111c;
+const POISONED = 0x8000;
 /** The monster manager's slots. */
 const MONSTERS = 0x1220;
 const SLOTS = 20;
@@ -135,17 +142,21 @@ async function follows(m: Member): Promise<void> {
   throw new Error(`${m.name} never got to the monster`);
 }
 
-/** Stands by the monster at 1 health until it knocks the hunter out. */
+/** Stands by the monster at 1 health until it knocks the hunter out: not its poison, nor a small one. */
 async function faints(m: Member): Promise<void> {
   const end = m.now + HIT_WITHIN;
   while ((await health(m)) > 0) {
     if (m.now > end) throw new Error(`${m.name} wasn't hit in ${HIT_WITHIN} s`);
     await follows(m);
     const { x, y, z, kind } = await monster(m);
-    await clearsSmall(m, kind);
     await m.stand({ x: x + 150, y: y + 20, z });
     for (let k = 0; k < 10 && (await health(m)) > 0; k++) {
-      await m.psp.write((await ownUnit(m.psp)) + HEALTH, short(1));
+      await clearsSmall(m, kind);
+      const own = await ownUnit(m.psp);
+      const flags = await m.psp.u32(own + PERSON_FLAGS);
+      await m.psp.write(own + PERSON_FLAGS, word((flags & ~POISONED) >>> 0));
+      await m.psp.write(own + POISON_TIME, short(0));
+      await m.psp.write(own + HEALTH, short(1));
       await m.wait(0.2);
     }
   }
