@@ -11,6 +11,7 @@ import { route } from "../src/cloudflare/routes";
 import { CARD_FONT, CARD_FONT_PATH } from "../src/lib/card-tree";
 import {
   HOUR_COUNT,
+  LANGUAGES,
   ONLINE_CARD,
   onlineCardPath,
   onlineCardTree,
@@ -91,6 +92,9 @@ it("the online card lays out, empty and full", async () => {
   const fonts = [{ name: CARD_FONT, data, weight: 400 as const, style: "normal" as const }];
   for (const card of [busy, empty, full]) {
     const tree = onlineCardTree(card, assets);
+    const codes = JSON.stringify(tree).match(/"(EN|ES|JA|AR)"/g) ?? [];
+    const listed = card.halls.flatMap((t) => t.languages ?? []).map((n) => `"${LANGUAGES[n - 1]}"`);
+    assert.deepEqual(codes, listed);
     const svg = await satori(tree as never, { ...ONLINE_CARD, fonts });
     assert.match(svg, /width="1152" height="1440"/);
   }

@@ -332,6 +332,40 @@ test("leaving the hall forgets the others'; one's own shows in the village, onli
   assert.equal(g.sent[0]?.mask, EN, "a new hall is told");
 });
 
+test("one who left is forgotten, not one still saying it", () => {
+  const g = boot();
+  g.frames(1);
+  g.hear(THEIR_MAC, said(ES));
+  for (let k = 0; k < 6; k++) {
+    g.frames(150);
+    g.hear(THEIR_MAC, said(ES));
+  }
+  g.frames(400);
+  assert.equal(codes(g.tag(1)), "ES");
+  g.frames(150);
+  assert.deepEqual(g.tag(1), [], "gone, and back with none ticked");
+});
+
+test("none is told to a new hall if some were to the last, as the server may have those", () => {
+  const g = boot(EN);
+  g.frames(60);
+  g.hall(false);
+  g.frames(1);
+  g.speak(0);
+  g.hall(true);
+  g.sent.length = 0;
+  g.frames(400);
+  assert.deepEqual(
+    g.sent.map((s) => s.mask),
+    [0, 0, 0],
+  );
+  g.hall(false);
+  g.frames(1);
+  g.hall(true);
+  g.frames(400);
+  assert.equal(g.sent.length, 3, "and once is enough");
+});
+
 test("the row says which are ticked, in nine columns", () => {
   const g = boot();
   assert.deepEqual(g.row(), { name: "Languages", value: "Choose" });

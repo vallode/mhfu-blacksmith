@@ -36,15 +36,17 @@ const HELD_IP = BEACON_IP + 1;
 /** In PPSSPP's chat as "Guild Joined". */
 export const BEACON_NAME = new Uint8Array(NICKNAME_LEN).map((_, i) => "Guild".charCodeAt(i) || 0);
 
-/** What's known of a hunter out on a quest, whose disc says its name in the hall alone. */
-const huntOf = ({ hallTaker, outAt, quest, lastQuest, huntingAt, hallName }: Hunt): Hunt => ({
-  ...{ hallTaker, outAt, quest, lastQuest, huntingAt, hallName },
-});
+/** What's known of a hunter out on a quest, whose disc says its name and languages in the hall alone. */
+const huntOf = (hunt: Hunt): Hunt => {
+  const { hallTaker, outAt, quest, lastQuest, huntingAt, hallName, languages } = hunt;
+  return { hallTaker, outAt, quest, lastQuest, huntingAt, hallName, languages };
+};
 /** What's kept, with what its disc has said since. */
 export const takeUp = (conn: Conn, hunt: Hunt) =>
   Object.assign(conn, hunt, {
     hallState: OUT,
     hallName: conn.hallName ?? hunt.hallName,
+    languages: conn.languages ?? hunt.languages,
     quest: hunt.quest ?? conn.quest,
     huntingAt: hunt.huntingAt ?? conn.huntingAt,
   });

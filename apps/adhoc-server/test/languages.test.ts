@@ -133,6 +133,18 @@ test("a scan lists them before all else, from a broadcast or the beacon's copy, 
   assert.deepEqual(listed(scan()), { 3: [2] });
   says(a.po, 0);
   assert.deepEqual(shown(), { out: [] });
+  says(a.po, EN);
+  says(b.po, ES);
+  w.closed(a.ctl);
+  assert.deepEqual(listed(scan()), { 3: [2] });
+});
+
+test("a server restarted keeps them, its own hunters' and the others'", () => {
+  const { w, enter, scan, says } = world(2);
+  says(enter(1, hallGroup(0), 0).po, JA);
+  says(enter(2, hallGroup(0), 1).po, EN | JA);
+  w.restart(0);
+  assert.deepEqual(listed(scan(0)), { 0: [9, 1] });
 });
 
 test("a disc in a hall is told them only if it asks", () => {

@@ -54,6 +54,7 @@ u32 rf_languages_own(void) { return data ? data->languages & KNOWN : 0; }
 #define SAY_EVERY 150 /* 5 s */
 #define SAY_AGAIN 10  /* a change is said this many frames apart ... */
 #define SAY_TIMES 3   /* ... this many times: real PSPs lose packets */
+#define UNHEARD 500   /* one not heard for this long has left, or unticked theirs elsewhere */
 #define HEARD 16
 
 struct languages_packet {
@@ -62,12 +63,14 @@ struct languages_packet {
 };
 
 static u32 seen;  /* rf_net_ready's */
-static u32 said;  /* what the hall was last told */
+static u32 said;  /* what was last told, in this hall or the last */
+static u32 told;  /* and this hall was, or has nothing to be */
 static u32 since; /* frames since */
 static u32 again; /* times it's still to be said soon */
 static struct {
   u8 mac[6];
   u16 mask; /* 0 for a free place */
+  u16 left; /* frames until it's forgotten */
 } heard[HEARD];
 
 static u32 heard_from(const u8 *mac) {
@@ -88,6 +91,7 @@ static void hear(const u8 *mac, u32 mask) {
     if (!again && rf_languages_own()) again = 1;
   }
   heard[slot].mask = (u16)mask;
+  heard[slot].left = UNHEARD;
 }
 
 /* Says this player's, and takes the others'. */
@@ -95,15 +99,23 @@ static void hall(u8 *ctrl) {
   (void)ctrl;
   const u32 ready = rf_net_up() ? rf_net_ready(&seen) : 0;
   if (ready != 1) { /* offline, or another hall: nobody has been told, nobody heard */
-    said = since = again = 0;
+    told = 0;
     for (u32 k = 0; k < HEARD; k++) heard[k].mask = 0;
   }
+  if (!ready) return;
   /* Not from a hunt: nothing shows them there, and the server keeps what it was told. */
-  if (!ready || !rf_town_ready()) return;
+  if (!rf_town_ready()) {
+    since = SAY_EVERY; /* they may have been forgotten by the time they're back */
+    return;
+  }
+  for (u32 k = 0; k < HEARD; k++)
+    if (heard[k].left && !--heard[k].left) heard[k].mask = 0;
   const u32 own = rf_languages_own();
-  if (own != said) {
+  /* None is said too after some were: the server may have those still. */
+  if (own != said || !told) {
+    again = own || said ? SAY_TIMES : 0;
     said = own;
-    again = SAY_TIMES;
+    told = 1;
     since = SAY_AGAIN;
   }
   since++;
@@ -313,8 +325,9 @@ const struct rf_panel rf_languages_panel = {draw, buttons};
 
 /* --- The rows. --- */
 
-/* Its one value: the codes, "EN ES PT", or with more "EN ES+2": 9 columns at most. */
-static char value[12];
+/* Its one value: the codes, "EN ES PT", or with more "EN ES+2": 9 columns at most, or a translated "Choose". */
+#define VALUE_BYTES 28 /* 9 columns of 3-byte letters, and the end (locale-limits.ts) */
+static char value[VALUE_BYTES];
 static const char *const choices[] = {value};
 
 static u32 get(void) {

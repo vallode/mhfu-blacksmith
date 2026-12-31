@@ -205,11 +205,11 @@ export class Halls {
       }
       const held = this.hub.groups.held(`${game}/${hallGroup(hall)}`);
       // With nobody there, only where it can't be walked into.
-      if (group || held.length >= HALL_ROOM)
-        for (const { hallName, nickname } of held)
-          halls[hall]!.push({ name: hallName ?? nicknameName(nickname), state: OUT });
+      const listedHeld = group || held.length >= HALL_ROOM ? held : [];
+      for (const { hallName, nickname } of listedHeld)
+        halls[hall]!.push({ name: hallName ?? nicknameName(nickname), state: OUT });
       parties.push(this.partiesOut([...(group?.members ?? [])]));
-      spoken.push([...(group?.members ?? [])].map((m) => m.languages));
+      spoken.push([...(group?.members ?? []), ...listedHeld].map((h) => h.languages));
     }
     const roster = rosterEntries(halls);
     // A hall the roster has no room for has nobody the disc could name.

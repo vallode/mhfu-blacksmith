@@ -116,9 +116,9 @@ function textAt(p: Uint8Array, at: number, chars: number): string {
 function namesIn(payload: Uint8Array): NameAt[] {
   const kind = ghostKind(payload);
   if (kind === V1 || kind === IDENTITY) {
-    const bytes = ghostName(payload, kind);
-    const [at, chars] = [bytes.byteOffset - payload.byteOffset, bytes.length / 2];
-    return [{ text: textAt(payload, at, chars), at, chars }];
+    // Only what a disc reads of it: an identity's last word is the languages its player speaks.
+    const at = ghostName(payload, kind).byteOffset - payload.byteOffset;
+    return [{ text: textAt(payload, at, NAME_CHARS), at, chars: NAME_CHARS }];
   }
   if (hallNamed(payload))
     return [

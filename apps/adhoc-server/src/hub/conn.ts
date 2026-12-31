@@ -35,7 +35,7 @@ export interface Group {
 /** What's known of a hunter out on a quest. */
 export type Hunt = Pick<
   Conn,
-  "hallTaker" | "outAt" | "quest" | "lastQuest" | "huntingAt" | "hallName"
+  "hallTaker" | "outAt" | "quest" | "lastQuest" | "huntingAt" | "hallName" | "languages"
 >;
 
 export class Conn {

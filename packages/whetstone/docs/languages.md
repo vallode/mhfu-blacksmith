@@ -10,7 +10,7 @@ others online see them as two-letter codes, those both speak in yellow:
   the shared ones first, then the most spoken. The hall under the cursor has up
   to seven, at the right of its name in the window beside the list;
 - in Discord, on [Mossie's online card](../../../apps/mossie/README.md#the-server-status):
-  the two most spoken in each hall.
+  the two most spoken in each hall, all in yellow, as nobody's own are known there.
 
 Nobody has any ticked to start with, and nothing shows for a player until they
 tick one, nor for one on an older Whetstone. Language tags, the row under
@@ -54,12 +54,15 @@ let go.
   discs and servers never read it. It goes out again as soon as it changes.
 - **In the hall** on the [shared socket](online-hall.md#the-features-shared-socket),
   broadcast to the hall: `LNG1` and a u32, a bit a language. Three times, 10
-  frames apart, when it changes, every 5 seconds while any is ticked, and once
-  as someone new is heard. Not from a quest, where nothing shows it. What was
-  heard is forgotten with the socket, as a hall is left.
+  frames apart, on entering a hall and when it changes, every 5 seconds while
+  any is ticked, and once as someone new is heard. With none ticked it's said
+  only if the last said weren't none, as the server may have those still. Not
+  from a quest, where nothing shows it. What was heard is forgotten with the
+  socket, as a hall is left, and a hunter's when they haven't been heard for 16
+  seconds, as they've left.
 - **On the list of halls** by the server, a peer in each hall
-  (`apps/adhoc-server/src/languages.ts`): it keeps each login's and tells the
-  linked servers, and adds an entry a hall to the
+  (`apps/adhoc-server/src/languages.ts`): it keeps each login's, that of one
+  lost in the middle of a quest until they're back, tells the linked servers, and adds an entry a hall to the
   [roster](online-hall.md#whos-in-each-hall), its group name up to eight
   languages by their numbers from 1. A server from before this sends none, and
   the list has none; name tags don't need it. It says them on `/status` too, by

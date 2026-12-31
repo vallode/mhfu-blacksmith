@@ -1666,6 +1666,15 @@ test("□ opens the languages in the list's place, with the buttons kept from th
   assert.equal(drawn()[0], "Online Gathering Hall");
   assert.equal(g.press(0), 0);
   assert.equal(g.press(CIRCLE), CIRCLE);
+  // The pad's other bits, as the wireless switch's on a PSP, are never let go: they hold nothing up.
+  const WIRELESS = 0x40000;
+  g.press(WIRELESS);
+  drawn();
+  g.press(WIRELESS | SQUARE);
+  assert.equal(drawn()[0], "Languages you speak");
+  assert.equal(g.press(WIRELESS | CIRCLE), WIRELESS);
+  assert.equal(g.press(WIRELESS), WIRELESS);
+  assert.equal(g.press(WIRELESS | CIRCLE), WIRELESS | CIRCLE);
   // The list closing takes it along.
   g.press(0);
   drawn();

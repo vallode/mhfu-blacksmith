@@ -956,11 +956,13 @@ static void draw_keys(u32 can_refresh) {
  * game, until it closes and those still held are let go.
  */
 static u32 picking;
+/* The game's buttons: the pad's other bits (the wireless switch, HOLD) are never let go. */
+#define PAD_BUTTONS 0xf3f9u
 
 static void pick(u32 *buttons) {
   static u32 held;
   if (!rf_languages_open) return;
-  const u32 now = *buttons, pressed = now & ~held;
+  const u32 now = *buttons & PAD_BUTTONS, pressed = now & ~held;
   held = now;
   if (!open || undrawn >= AWAY) picking = 0; /* the list has closed */
   else if (picking == 1 && rf_languages_panel.buttons(pressed)) picking = 2;
@@ -970,7 +972,7 @@ static void pick(u32 *buttons) {
     picking = 1;
   }
   if (picking == 2 && !now) picking = 0;
-  if (picking) *buttons = 0;
+  if (picking) *buttons &= ~PAD_BUTTONS;
 }
 
 static void side(s32 to) {

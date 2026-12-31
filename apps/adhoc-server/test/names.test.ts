@@ -82,6 +82,13 @@ test("vouched: a village packet's name is replaced in a copy, the rest kept", ()
       packet,
     );
   }
+  // The languages its player speaks, after the name's end (village-ghosts.c, LANGUAGES_WORD).
+  const speaking = identityPacket("Vallode");
+  speaking[4 + 18] = 5;
+  assert.equal(vouched(speaking, () => false)[4 + 18], 5);
+  // A disc shows 8 characters, so what comes after them doesn't make it another name.
+  const longer = identityPacket("Vallodesx");
+  assert.equal(text(vouched(longer, (n) => n !== "Vallodes"), 4, 8), "Hunter"); // prettier-ignore
   const state = statePacket(1, 1, 1, 0, 0);
   assert.equal(
     vouched(state, () => false),

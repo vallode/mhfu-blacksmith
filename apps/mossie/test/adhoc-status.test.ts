@@ -209,6 +209,8 @@ test("a server that doesn't answer, or answers nonsense, is down", async () => {
     { ...full, hours: [1, "2"] },
     { ...full, halls: [{ hall: 1, hunters: 1, out: [{ hunters: 1 }] }] },
     { ...full, halls: [{ hall: 1, hunters: 1, out: [], lastRank: 4 }] },
+    { ...full, halls: [{ hall: 1, hunters: 1, out: [], languages: "EN" }] },
+    { ...full, halls: [{ hall: 1, hunters: 1, out: [], languages: [-1] }] },
   ])
     assert.equal(await fetchCounts("http://x/status", world({ status }).fetcher), undefined);
   const error = (async () => new Response("", { status: 500 })) as typeof fetch;
@@ -311,6 +313,7 @@ test("the message shows the card once the site has drawn it, or all of it as tex
       const { message } = await reply(fails);
       assert.equal(message.components[0]?.type, ComponentType.Container);
       assert.match(said(message), /^### 9 hunters online\n/);
+      assert.match(said(message), /^`02` \*\*2\*\* ES EN JA$/m);
     }
   } finally {
     console.error = log;

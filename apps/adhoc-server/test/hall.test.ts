@@ -1544,7 +1544,7 @@ test("a player who changes state or quest without end is told of to linked serve
   assert.deepEqual(listedOn(world, 1), ["1: 0, 0, Reckless Bulldrome Hunter (68, 1, 21, 50, 1)"]);
 });
 
-test("one back on their quest is listed by their hunter's name still, on every server", () => {
+test("one back on their quest is listed by their hunter's name still, and with their languages, on every server", () => {
   const enter = (world: World) => {
     const ctl = world.open("ctl", 0);
     world.data(ctl, login(mac(1), "user123", "WHST00002"));
@@ -1553,14 +1553,14 @@ test("one back on their quest is listed by their hunter's name still, on every s
     world.data(po, init(mac(1), 20000));
     return { ctl, po };
   };
-  const names = (world: World, server: number) => {
+  const listed = (world: World, server: number) => {
     const ctl = world.open("ctl", server);
     world.data(ctl, login(mac(99), "Scanner", "WHST00002"));
     ctl.take();
     world.data(ctl, Uint8Array.of(OPCODE_SCAN));
-    const listed = roster(ctl.take());
+    const got = ctl.take();
     world.closed(ctl);
-    return listed;
+    return [...roster(got), ...spokenIn(scanEntries(got))];
   };
   // Their last login gone first, unseen by the other server, or only after the new one.
   for (const gone of ["first", "unseen", "after"]) {
@@ -1568,6 +1568,7 @@ test("one back on their quest is listed by their hunter's name still, on every s
     const world = new World(2, clock);
     const { ctl, po } = enter(world);
     world.data(po, pdp(BEACON_BSSID, 20000, card("Bobby")));
+    world.data(po, pdp(BEACON_BSSID, 20109, SPEAKS_JA));
     world.data(po, taken(5, 1));
     clock.now += 180_000;
     if (gone === "unseen") world.part(0, 1);
@@ -1577,9 +1578,17 @@ test("one back on their quest is listed by their hunter's name still, on every s
     world.data(enter(world).po, taken(5, 1));
     if (gone === "after") world.closed(ctl);
     for (const server of [0, 1])
-      assert.deepEqual(names(world, server), ["1:Bobby:5"], `${gone}, ${server}`);
+      assert.deepEqual(listed(world, server), ["1:Bobby:5", "1: 9"], `${gone}, ${server}`);
   }
 });
+
+/** Japanese ticked (languages.ts). */
+const SPEAKS_JA = Uint8Array.of(...new TextEncoder().encode("LNG1"), 0, 1, 0, 0);
+/** The halls' languages among a scan's entries: "hall: numbers". */
+const spokenIn = (entries: [Uint8Array, Uint8Array][]) =>
+  entries
+    .filter(([, bssid]) => bssid[0] === 0x06 && bssid[2] === 0x20)
+    .map(([name, bssid]) => `${bssid[1]}: ${name.filter(Boolean).join(" ")}`);
 
 /** What a disc that gets its hunter back into a quest says on one (blob/hunt-rejoin.c). */
 const ABLE = new Uint8Array(12);
@@ -1608,8 +1617,10 @@ test("a lost hunter's place in a full hall is held, listed too, until they're ba
   for (const back of [true, false]) {
     const h = hunting();
     h.hub.data(h.lost.po, pdp(BEACON_BSSID, 20109, ABLE));
+    h.hub.data(h.lost.po, pdp(BEACON_BSSID, 20109, SPEAKS_JA));
     h.hub.closed(h.lost.ctl);
     assert.deepEqual(inHall1(h.hub), [5, 5]);
+    assert.deepEqual(spokenIn(scanEntries(scan(h.hub, "WHST00002"))), ["1: 9"]);
     // There's room for two more: they're told of who's there alone, or they'd wait to hear from the lost one.
     assert.deepEqual(peers(player(h.hub, 3, "MHP2Q001").ctl.take()), [2, 0]);
     assert.deepEqual(peers(player(h.hub, 4, "MHP2Q001").ctl.take()), [2, 3, 0]);

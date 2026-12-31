@@ -111,12 +111,12 @@ export class Federation {
 
   /** What another server is told of a login's hunter in its hall, if anything is known. */
   hallOf(conn: Conn): PeerMessage[] {
-    const { hallState: state, hallTaker: taker } = conn;
+    const { hallState: state, hallTaker: taker, quest, languages } = conn;
     if (!conn.group || !state || !taker) return [];
     // For how long, too: a party long in its quest isn't one just leaving for it (heldUp).
     const ago = (at?: number) => (at === undefined ? undefined : this.hub.now() - at);
     const [ref, outFor] = [this.hub.sessions.loginRef(conn), ago(conn.outAt)];
-    const said: PeerMessage[] = [{ t: "hall", ...ref, state, taker, outFor, quest: conn.quest }];
+    const said: PeerMessage[] = [{ t: "hall", ...ref, state, taker, outFor, quest, languages }];
     if (conn.huntingAt !== undefined)
       said.push({ t: "hunting", ...ref, for: ago(conn.huntingAt), rejoins: conn.rejoins });
     return said;

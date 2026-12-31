@@ -258,9 +258,7 @@
         "OFF",
         "ON"
       ],
-      "last-played.o": [
-        "~C05Last played~C00"
-      ],
+      "last-played.o": ["~C05Last played~C00"],
       "light-sensitivity.o": [
         "Light sensitivity",
         "Hides full-screen whiteouts\nlike Flash Bombs and\nGypceros's flash.",
@@ -313,9 +311,7 @@
         "Accessibility",
         "Online"
       ],
-      "mitigation.o": [
-        "DMG Mit"
-      ],
+      "mitigation.o": ["DMG Mit"],
       "monster-hp.o": [
         "Monster health",
         "A health gauge for the large\nmonster you hit last, along\nthe bottom; before a hit, the\nnearest that has spotted you.\nON MAP: while a Paintball\nmark shows it on the map.",
@@ -330,9 +326,7 @@
         "ON",
         "SOFT"
       ],
-      "new-gestures.o": [
-        "Shrug"
-      ],
+      "new-gestures.o": ["Shrug"],
       "photo.o": [
         "Off",
         "Wave",
@@ -1331,10 +1325,7 @@
       ]
     },
     "smithy": {
-      "decoration-names.o": [
-        "Names",
-        "Skills"
-      ],
+      "decoration-names.o": ["Names", "Skills"],
       "improve-pips.o": [
         "Sort",
         "Show: ~C05%s~C00",
@@ -1345,10 +1336,7 @@
         "~C05Can improve~C00",
         "~C05Can temper~C00"
       ],
-      "new-gear.o": [
-        "NEW",
-        "New Armor"
-      ],
+      "new-gear.o": ["NEW", "New Armor"],
       "weapon-rite.o": [
         "Temper",
         "Hold on a moment!\nThat weapon of yours\nhas seen some\nreal hunting.",
@@ -1505,12 +1493,7 @@
         "Result:",
         "Materials:"
       ],
-      "combine.o": [
-        "Failed:",
-        " of ",
-        " combinations failed.",
-        "How many?"
-      ],
+      "combine.o": ["Failed:", " of ", " combinations failed.", "How many?"],
       "farm-upgrades.o": [
         "Seed Shed",
         "Emptied field rows\nare resown with\nseed from the box.",
@@ -1732,10 +1715,7 @@
         "Male",
         "Female"
       ],
-      "felyne-rename.o": [
-        " ~B07Rename",
-        "Name your Felyne"
-      ],
+      "felyne-rename.o": [" ~B07Rename", "Name your Felyne"],
       "hall-meals.o": [
         "~C05Meal Effect~C00",
         "\n~C10No effect~C00",
@@ -1932,10 +1912,7 @@
         "Requests",
         "View your active village and\nGuild requests."
       ],
-      "save-anywhere.o": [
-        "Save game",
-        "Save your game."
-      ],
+      "save-anywhere.o": ["Save game", "Save your game."],
       "village-bird.o": [
         "Tweet! Hello, hunter!\nI'm Vallode. I make\nthis mod you're\nplaying!",
         "Make sure to check\nout our website.\n~C05whetstone.vallode.com~C00",
@@ -2189,9 +2166,7 @@
         " Yes    ~C02[No]~C00",
         "~C02[Yes]~C00    No "
       ],
-      "quest-time.o": [
-        "TimeSpent:"
-      ],
+      "quest-time.o": ["TimeSpent:"],
       "reward-colors.o": [
         "~C22Quest Reward~C00",
         "~C05Bonus Reward~C00",
