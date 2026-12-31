@@ -1359,7 +1359,7 @@ test("capture or nothing stocks a trap that works for every monster", () => {
     // A Server Quest swarm.
     { ems: [PURPLE], goals: [[PURPLE, 6]], traps: pits(6), tranqs: 12 },
     { ems: [BOTH], goals: [[BOTH, 1]], traps: [...pits(1), ...shocks(1)], tranqs: 2 },
-    { ems: [BOTH], goals: [[BOTH, 3]], traps: [...pits(2), ...shocks(1)], tranqs: 6 },
+    { ems: [BOTH], goals: [[BOTH, 3]], traps: [...pits(1), ...shocks(1), ...pits(1)], tranqs: 6 },
     {
       ems: [PIT_ONLY, BOTH],
       goals: [
