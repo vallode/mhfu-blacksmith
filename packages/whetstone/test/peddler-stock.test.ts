@@ -34,6 +34,10 @@ const EXTERNS = {
   rf_peddler_hud: 0x089cbbec,
   rf_peddler_stock_at: STOCK,
 };
+const PRINTER_AT = 0x08a631a8;
+const PRINTER = 0x09b22000;
+const PRINT = 0x08891474;
+const ROWS = 0x09b23000;
 const SHOP = 0x09b20000;
 const NPC = 0x09b21000;
 const SOUND = 0x08883988;
@@ -63,6 +67,8 @@ function shop(options: { today?: number; bonus?: number; stocks?: number[][] } =
       ...EXTERNS,
       rf_peddler_bonus: bonus,
       rf_window: 0x0882fc50,
+      rf_printer: PRINTER_AT,
+      rf_print: PRINT,
       rf_box: 0x08830000,
       rf_sound: SOUND,
       rf_sound_object: SOUND_OBJECT,
@@ -84,6 +90,8 @@ function shop(options: { today?: number; bonus?: number; stocks?: number[][] } =
   cpu.setU8(SHOP + 0x21, 6);
   cpu.setU8(SAVE + STOCK, today);
   cpu.setU32(EXTERNS.rf_peddler_hud, HUD);
+  cpu.setU32(PRINTER_AT, PRINTER);
+  cpu.setU32(SHOP + 0x10, ROWS);
 
   let buttons = 0;
   let list = 0;
@@ -120,6 +128,17 @@ function shop(options: { today?: number; bonus?: number; stocks?: number[][] } =
     });
     return 0;
   });
+  const tags: number[][] = [];
+  cpu.native.set(PRINT, () => {
+    assert.equal(cpu.string(cpu.reg[8]! >>> 0), "-50%");
+    return (tags.push([cpu.reg[5]!, cpu.reg[6]!, cpu.u8(PRINTER + 0x12e)]), 0);
+  });
+  /** The rows the game made: every item of the list, on `page`. */
+  const lay = (items: number[], page = 0) => {
+    items.forEach((item, k) => cpu.setU16(ROWS + k * 16 + 12, item));
+    cpu.setU32(SHOP + 0x48, items.length);
+    cpu.setU16(SHOP + 0x32, page);
+  };
   g.init();
   const open = () => {
     list = cpu.call(callOf(GAME.list), []) >>> 0;
@@ -130,7 +149,7 @@ function shop(options: { today?: number; bonus?: number; stocks?: number[][] } =
     result = gives;
     const before = picks;
     const got = cpu.call(callOf(GAME.pick), [SHOP]);
-    labels.length = lists.length = 0;
+    labels.length = lists.length = tags.length = 0;
     cpu.call(callOf(GAME.draw), [SHOP]);
     return { got, game: picks > before, label: labels.at(-1), list: lists.at(-1) };
   };
@@ -144,7 +163,7 @@ function shop(options: { today?: number; bonus?: number; stocks?: number[][] } =
     for (let k = 0; k < Math.abs(steps); k++) frame(steps > 0 ? DOWN : UP);
     return frame(CROSS);
   };
-  return { cpu, open, frame, half, choose, rows, read };
+  return { cpu, open, frame, half, choose, rows, read, lay, tags };
 }
 
 test("she sells all five stocks, today's first and each item once", () => {
@@ -174,6 +193,35 @@ test("half price is for today's items, on her two sale days alone", () => {
       assert.equal(s.half(item), sale ? 1 : 0, `item ${item} with stock ${today + 1}`);
     }
   }
+});
+
+test("what's half price says so by its price, on the page that shows", () => {
+  const s = shop({ today: 3 });
+  s.lay(s.open()); // Herb, Worm and Yambug are today's
+  s.cpu.setU8(PRINTER + 0x12e, 9);
+  s.frame();
+  assert.deepEqual(s.tags, [
+    [396, 48, 5],
+    [396, 64, 5],
+    [396, 80, 5],
+  ]);
+  assert.equal(s.cpu.u8(PRINTER + 0x12e), 9, "the printer's colour is put back");
+  s.lay([...Array<number>(8).fill(HERB), BONE, WORM], 1);
+  s.frame();
+  assert.deepEqual(s.tags, [[396, 64, 5]], "none past the last row");
+  s.cpu.setU32(ROWS + 9 * 16, 9999);
+  s.frame();
+  assert.deepEqual(s.tags, [[396, 64, 5]], "four digits fit");
+  s.cpu.setU32(ROWS + 9 * 16, 18000);
+  s.frame();
+  assert.deepEqual(s.tags, [[389, 64, 5]], "a fifth digit moves it left (randomfu's stocks)");
+  s.cpu.setU8(SHOP + 0x24, 1);
+  s.frame();
+  assert.deepEqual(s.tags, [], "Sell has none");
+  const ordinary = shop({ today: 1 });
+  ordinary.lay(ordinary.open());
+  ordinary.frame();
+  assert.deepEqual(ordinary.tags, []);
 });
 
 test("SELECT's list has the kinds she sells, and one shows its items from the first", () => {
