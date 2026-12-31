@@ -85,3 +85,11 @@ The hunter's adds about as much as a large monster's: 10 to 12% on, 30 to 37%
 soft, for each hunter in view. Four of them and a large monster, all soft, would be
 some 2.6 million cycles a frame, of the 7.4 million there are at 222 MHz (added up,
 not played).
+
+On the CPU, going through a monster's commands is most of it: thousands of words a frame, so
+each is looked up in a table (`becomes`), in one pass; only the few before the first mesh are
+read before that too, for the light. In a fight of four
+online (2026-12-31, EU, a Tigrex, 222 MHz) the feature's own code took 6.9% of the CPU
+before that and 2.5% since, of the 33 to 39% a fight keeps busy. The game's work to draw the
+monster again comes on top of both, and all of it was before hunters
+had shadows of their own. It tells on a phone that can't keep up, most of all in a party.

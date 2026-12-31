@@ -408,6 +408,17 @@ test("a glow, added to what's behind it, casts none", () => {
   assert.deepEqual(calls, [0x0a100000, 0x0a200000, 0x0a400000]);
 });
 
+test("a jump or a list's end among a monster's commands leaves it the disc", () => {
+  for (const command of [0x08, 0x09, 0x0b, 0x0c, 0x0f]) {
+    const g = quest();
+    const { discs } = g.draw();
+    g.more((command << 24) >>> 0, 0x0a100000);
+    const { commands, discs: now } = g.draw();
+    assert.equal(now, discs + 1);
+    assert.deepEqual(commands, []);
+  }
+});
+
 test("they're drawn where the nearest monster's disc was, by the depth", () => {
   const q = quest();
   const far = 0x09a14400;
