@@ -72,8 +72,6 @@ struct node {
 };
 #define DRAW 3 /* its draw's place in the vtable */
 
-/* The projection, 4 × 4: the term its depth comes from, with the point's own. */
-#define PROJECTION_DEPTH 0xc38
 /*
  * How far in front of the hunter a thing has to be to hide them: the ground
  * and grass their feet sink in don't count, nor what they lean on.

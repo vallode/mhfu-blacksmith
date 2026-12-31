@@ -137,6 +137,7 @@ export const OBJECT_DOMAINS: Readonly<Record<string, LocaleDomain>> = {
   "menu.o": "menu",
   "mitigation.o": "menu",
   "monster-hp.o": "menu",
+  "monster-shadows.o": "menu",
   "photo.o": "menu",
   "ppsspp-setup.o": "menu",
   "ppsspp-text.o": "menu",

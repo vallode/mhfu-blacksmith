@@ -286,6 +286,13 @@
       "ON MAP": "ON MAP",
       "ALWAYS": "ALWAYS"
     },
+    "monster-shadows.o": {
+      "Monster shadows": "Monster shadows",
+      "Monsters cast shadows of\ntheir own shape. Off: the\ngame's round ones. Soft:\nsofter edges, but slower.": "Monsters cast shadows of\ntheir own shape. Off: the\ngame's round ones. Soft:\nsofter edges, but slower.",
+      "OFF": "OFF",
+      "ON": "ON",
+      "SOFT": "SOFT"
+    },
     "new-gestures.o": {
       "Shrug": "Shrug"
     },

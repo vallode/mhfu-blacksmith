@@ -106,6 +106,12 @@ int rf_pact_cloaked(const u8 *monster) {
   return k < MANAGER_SLOTS && cloak_hidden[k];
 }
 
+/* How much of `monster` shows, of 0xFF: its shadow (monster-shadows.c) is as faint. */
+u32 rf_pact_cloak_shown(const u8 *monster) {
+  const u32 k = cloaking ? cloak_slot(monster) : MANAGER_SLOTS;
+  return k < MANAGER_SLOTS ? cloak_level[k] : CLOAK_SHOWN;
+}
+
 /* --- The draw. --- */
 
 /* An object of the scene (silhouette.c's): its draw is its vtable's fourth. */
