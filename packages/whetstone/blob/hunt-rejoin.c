@@ -256,6 +256,7 @@ u32 rf_rejoin_failed; /* the stage it gave up in (not static: only the tests rea
 static u32 frames; /* in this stage, or for LINKING to READY in this try */
 static u32 steady, rest, said_in;
 static u32 able_in; /* frames until it says again that it has this */
+static u32 begun;   /* the quest itself runs: the party has met before that, on the loading screen */
 static u32 able;    /* a bit a player whose disc has this too, */
 static u32 quit;    /* and one whose hasn't, and who is out of the hunt */
 static u32 lost;    /* those to bring back in this try */
@@ -1173,7 +1174,7 @@ static void pad(u8 *ctrl) {
     } else if (alone) sign_in();
     if (!on_quest()) {
       faints = 0, paid = 0;
-      able = quit = able_in = 0;
+      able = quit = able_in = begun = 0;
       rf_zero(players, sizeof players); /* heard on the last quest, they may not be on the next */
       hud_forget();
     }
@@ -1204,7 +1205,11 @@ static void pad(u8 *ctrl) {
     return;
   }
   if (net == 2) able_in = 0; /* the server knows nothing of a new login */
-  if (!able_in--) {
+  /*
+   * The server takes it for the whole party being in the quest, and no longer lets one go
+   * who's silent as it loads (CTL_LOADING_IDLE_MS), whom the others' games wait for.
+   */
+  if (begun && !able_in--) {
     say_able();
     able_in = ABLE_EVERY;
   }
@@ -1337,12 +1342,18 @@ static void connecting(u8 *arg) {
   for (u32 k = 0; k < 8; k++) hall[RF_SCAN_NAME + k] = name[k];
 }
 
+static void quest_frame(u8 *hud) {
+  (void)hud;
+  begun = 1;
+}
+
 void rf_hunt_rejoin_init(u32 reason, u8 *at) {
   (void)reason;
   (void)at;
   forget();
   sign_in_no_more();
   rf_on(RF_HOOK_PAD, pad);
+  rf_on(RF_HOOK_QUEST_FRAME, quest_frame);
   rf_on(RF_HOOK_MENU, gossip);
   rf_on(RF_HOOK_MENU, packet);
   rf_on(RF_HOOK_MENU, settling);

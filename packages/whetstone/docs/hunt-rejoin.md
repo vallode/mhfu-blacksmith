@@ -116,7 +116,7 @@ was cut off as the party voted, or where one was settled in one half alone.
 ### Other discs in the party
 
 A disc without this, or with another version of the packets (`VERSION`), takes nobody back, so the party
-can't be whole again while its hunter is on the quest. Each disc says it has it (`HRJ0`, every 5 seconds of a quest,
+can't be whole again while its hunter is on the quest. Each disc says it has it (`HRJ0`, every 5 seconds of a quest once its loading is over,
 at once on a new login, and to one it hears it from for the first time). With one that hasn't said so:
 
 - nobody is told to wait: no plate stays for one who was dropped, and the lost hunter reads only
