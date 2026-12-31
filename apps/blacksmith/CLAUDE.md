@@ -8,8 +8,7 @@ layout); paths below are relative to it. It reads its game data from the root
 `data/` (`DATA_DIR`, `src/lib/paths.ts`) with `readData` from
 `packages/game-data`, never by parsing the files itself.
 
-Checks (from `apps/blacksmith`): `pnpm lint`, `pnpm typecheck`, `pnpm test`;
-and `pnpm format:check` from the repository root.
+Checks: the root `CLAUDE.md` says what to run before a PR; CI runs the rest.
 
 ## Styling
 
@@ -141,7 +140,7 @@ scale's names, so `text-main` and `text-gold` don't replace each other, and
   They may differ from the old `rgba(…)` values by 1–2/255 in screenshots.
 - **Prettier sorts classes:** the codebase is formatted with Prettier and
   `prettier-plugin-tailwindcss`, which also sorts classes in `cn()` calls.
-  Run `pnpm format` (from the root) before committing.
+  Run `pnpm exec prettier --write <files>` on what you changed before committing.
 
 ### Checking styling changes
 
