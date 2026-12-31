@@ -122,6 +122,10 @@ function readBoards(region: Region, dataBin: DataBin): BoardFile[] {
   return boards;
 }
 
+/** Where an EU or US EBOOT has its table of monster names. */
+export const monsterNameIndexes = (region: Region) =>
+  region === "us" ? MONSTER_NAME_INDEXES_US : MONSTER_NAME_INDEXES;
+
 /**
  * The EU disc's monster names (mhfu-extract `discMonsterNames`), or why
  * they can't be read: the names only label hints and the spoiler log, so
@@ -283,13 +287,7 @@ export async function loadGame(source: RandomAccessSource, iso: Iso9660Reader): 
   }
 
   const monsterNames =
-    region === "jp"
-      ? null
-      : readDiscMonsterNames(
-          dataBin,
-          eboot,
-          region === "us" ? MONSTER_NAME_INDEXES_US : MONSTER_NAME_INDEXES,
-        );
+    region === "jp" ? null : readDiscMonsterNames(dataBin, eboot, monsterNameIndexes(region));
   return {
     region,
     discId,

@@ -5,7 +5,14 @@
  * them.
  */
 import { getNameResolver, type NameTable } from "mhfu-extract/src/strings/names.js";
-import type { GameData, LoadedQuest } from "./game/load.js";
+import { MONSTER_NAME_FILE } from "mhfu-extract/src/strings/monster-names.js";
+import {
+  monsterNameIndexes,
+  readDiscMonsterNames,
+  type GameData,
+  type LoadedQuest,
+} from "./game/load.js";
+import { LOCALE_INFO, type Locale } from "./locale.js";
 
 const names = getNameResolver();
 
@@ -20,6 +27,23 @@ export const builtInMonsterNames: MonsterNames = (emId) =>
 export function monsterNames(game: Pick<GameData, "monsterNames">): MonsterNames {
   const disc = game.monsterNames;
   return disc ? (emId) => disc[emId] ?? `Monster ${emId}` : builtInMonsterNames;
+}
+
+/**
+ * Monsters named in `locale`, by the message file EU and US discs have for it;
+ * as `monsterNames` where the disc has none.
+ */
+export function localizedMonsterNames(
+  game: Pick<GameData, "monsterNames"> & Partial<Pick<GameData, "region" | "dataBin" | "eboot">>,
+  locale: Locale,
+): MonsterNames {
+  const fallback = monsterNames(game);
+  const { region, dataBin, eboot } = game;
+  const file = LOCALE_INFO[locale].messageFile;
+  if (!region || region === "jp" || !dataBin || !eboot || !file || file === MONSTER_NAME_FILE)
+    return fallback;
+  const { names } = readDiscMonsterNames(dataBin, eboot, monsterNameIndexes(region), file);
+  return names ? (emId) => names[emId] ?? fallback(emId) : fallback;
 }
 
 export function itemName(id: number): string {

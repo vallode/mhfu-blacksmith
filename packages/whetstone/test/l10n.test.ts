@@ -116,7 +116,7 @@ describe("locale validation", () => {
 
   test("a language's place on the disc: EU message files and quest slots, or none", () => {
     assert.deepEqual(
-      LOCALES.map((l) => [l, LOCALE_INFO[l].euMessageFile, LOCALE_INFO[l].questSlot]),
+      LOCALES.map((l) => [l, LOCALE_INFO[l].messageFile, LOCALE_INFO[l].questSlot]),
       [
         ["en", 19, 1],
         ["es", 23, 4],

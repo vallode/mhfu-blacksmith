@@ -32,7 +32,9 @@ Unlike the Bestiary nothing is hidden until it's bought or found.
 
 - `scripts/item-reference-data.ts` writes `src/item-reference-data.ts` from
   `data/` with the site's own modules (`apps/blacksmith/src/lib`), so the two
-  agree on sources, order and names. Run it when either changes;
+  agree on sources, order and names, but for
+  [Japan's event rewards](quests.md#japans-event-rewards), which the patched
+  discs pay and the site's data, the EU disc's, hasn't. Run it when either changes;
   `test/item-reference-data.test.ts` fails until then. The two are checked
   under `tsconfig.site.json`, with the site's compiler settings.
 - The table is 90 KB, in English and the same on every disc. An item is a run
