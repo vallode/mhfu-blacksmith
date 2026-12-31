@@ -70,6 +70,11 @@ INIT(sleep_grace)
 /* Before them too: it says which hits are primed, which they show, and count, with their third more. */
 INIT(primer)
 INIT(damage)
+/*
+ * Before the others that add to the scene's layer 6 (hitboxes, the area exits' glow), at its end: a
+ * shadow goes after all it finds there but effects, and that's to be the stage's ground alone.
+ */
+INIT(monster_shadows)
 INIT(hitboxes)
 INIT(camera)
 INIT(target_camera)
@@ -142,8 +147,6 @@ INIT(weapon_tree)
 INIT(silhouette)
 INIT(village_night)
 INIT(village_bird)
-/* Before the area exits' glow, which goes last in the same layer: a shadow goes after what's in it but effects. */
-INIT(monster_shadows)
 INIT(area_exits)
 INIT(wounds)
 INIT(small_hits)

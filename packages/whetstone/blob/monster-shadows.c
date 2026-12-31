@@ -65,7 +65,7 @@ struct node {
 #define LAYER 6
 #define BUCKETS 8
 #define MAX_OBJECTS 256
-#define MAX_SHADOWS 16
+#define MAX_SHADOWS (MANAGER_SLOTS + PLAYERS_COUNT) /* every unit there can be */
 
 /* The look. */
 #define STRENGTH 138.0f   /* of 255, right under it */
@@ -165,7 +165,7 @@ static struct ground {
   float dark; /* how dark its shadow was, of 255 */
   u32 seen; /* the frame it was drawn */
   u32 cast; /* and the last its shadow was, not the disc */
-} grounds[MANAGER_SLOTS + PLAYERS_COUNT];
+} grounds[MAX_SHADOWS];
 #define GROUNDS (sizeof grounds / sizeof *grounds)
 static u32 frames;
 
@@ -321,7 +321,8 @@ static struct ground *ground_of(const u8 *m, float lean_x, float lean_z) {
   const float up = at[1] > y ? at[1] - y : 0.0f;
   float x = at[0] + lean_x * up, z = at[2] + lean_z * up;
   float there;
-  u32 leans = up > (g->unit == m && g->leans ? LEANS_TO : LEANS_FROM);
+  const int afresh = g->unit != m || frames - g->seen > 2;
+  const u32 leans = up > (!afresh && g->leans ? LEANS_TO : LEANS_FROM);
   /* Never over its feet: that's the top of a cliff the light leans into. */
   if (leans && height(floor, x, z, at[1], &there) && there <= at[1]) {
     y = there;
@@ -347,7 +348,6 @@ static struct ground *ground_of(const u8 *m, float lean_x, float lean_z) {
     slope_z = slope(floor, x, z, 0.0f, reach, at[1], y);
   }
 
-  const int afresh = g->unit != m || frames - g->seen > 2;
   /* The plane's height straight under the monster. */
   y += slope_x * (at[0] - x) + slope_z * (at[2] - z);
   const float mx = at[0] - g->x, mz = at[2] - g->z;
@@ -699,15 +699,14 @@ static void scene(u8 *arg) {
   u32 nearest = 0; /* the nearest's bucket */
   /* Ours is never among them: the game fills them anew each frame, in photo mode and menus too. */
   u32 left = MAX_OBJECTS;
-  /* The farthest bucket is first, and the nearest units are the ones to have shadows: from the last. */
-  for (u32 b = BUCKETS; b-- > 0;) {
+  for (u32 b = 0; b < BUCKETS; b++) { /* the farthest first */
     for (struct node **at = &buckets[b]; *at && left; left--) {
       struct node *n = *at;
       u8 *unit = shadow_of(n);
       u32 k = 0;
       while (k < count && taken[k].unit != unit) k++;
       const int out = unit && unit == mine && hides;
-      if (!unit || (!out && (off || k == MAX_SHADOWS))) {
+      if (!unit || (off && !out)) {
         at = &n->next;
         continue;
       }
@@ -717,7 +716,7 @@ static void scene(u8 *arg) {
       if (k == count) taken[count++] = (struct taken){0, unit};
       n->next = taken[k].node;
       taken[k].node = n;
-      if (b > nearest) nearest = b;
+      nearest = b;
     }
   }
   if (!count) return;
@@ -727,7 +726,7 @@ static void scene(u8 *arg) {
    * ground, and a shadow drawn after them would be over them too.
    */
   struct node **place = &buckets[0];
-  const void *const *const effects = taken[0].node->vtable;
+  const void *const *const effects = taken[0].node->vtable; /* one for them all, a shadow's too */
   left = MAX_OBJECTS;
   for (u32 b = 0; b <= nearest; b++)
     for (struct node *n = buckets[b]; n && left; n = n->next, left--)

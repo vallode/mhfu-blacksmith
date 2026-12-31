@@ -65,7 +65,7 @@ The addresses are in `src/patches/monster-shadows.ts`.
   and a pack), and then nothing would.
 
 The game's own disc is drawn where that can't be: no floor, a monster whose
-own place is in the ground (as swimmers'), ground seen from below, a seventeenth unit (the nearest sixteen have shadows), or a display list
+own place is in the ground (as swimmers'), ground seen from below, or a display list
 over `ROOM` (176 KB of its 256), which only a crowd of large monsters gets near.
 
 ## Limits

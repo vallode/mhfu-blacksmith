@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 import { PatchableImage } from "../src/disc/image.js";
 import { Edits } from "../src/edits.js";
@@ -623,6 +624,21 @@ test("one up a cliff the light leans into has its shadow at the foot of it", () 
   near(landed(q.draw().matrix, 3000), 0);
 });
 
+test("one seen again low over a cliff's edge has its shadow under it, wherever it was before", () => {
+  const q = quest({ y: 1300, camera: 3000 });
+  levels(q, { from: 495, to: 20000, height: 1000 }, { from: 0, to: 495, height: 0 });
+  const over = (y: number) => {
+    q.place(y);
+    q.joints(0, 50, 100, 150);
+    return landed(q.draw().matrix, 3000);
+  };
+  near(over(1300), 0);
+  near(over(1065), 0); // coming down, till it's nearly there
+  over(1300);
+  for (let k = 0; k < 5; k++) q.away();
+  near(over(1065), 1000);
+});
+
 test("one a little over the ground has its shadow there, whatever the light leans to", () => {
   // Hopping 20 up at 1,000, by a step up of 30, by a cliff's edge and with a path under it all.
   for (const beside of [[{ from: 0, to: 495, height: 1030 }], []]) {
@@ -741,6 +757,20 @@ test("shadows are drawn after the layer's ground and before its dust", () => {
   assert.equal(order(6, 6), "ground ours dust", "in the hunter's own bucket");
   assert.equal(order(3, 6), "dust ground ours", "the ground would cover it");
   assert.equal(order(4, 7), "ours dust ground", "nearer than any shadow");
+});
+
+test("they're put in the layer before anything else of ours is", () => {
+  const blob = new URL("../blob/", import.meta.url);
+  const read = (name: string) => readFileSync(new URL(name, blob), "utf8");
+  const inits = [...read("inits.h").matchAll(/^INIT\((\w+)\)/gm)].map((m) => m[1]!);
+  const others = readdirSync(blob).filter(
+    (name) => /\.c$/.test(name) && /^#define GROUND 6\b/m.test(read(name)),
+  );
+  assert.ok(others.includes("hitboxes.c") && others.includes("area-exits.c"));
+  for (const name of others) {
+    const init = name.slice(0, -2).replaceAll("-", "_");
+    assert.ok(inits.indexOf("monster_shadows") < inits.indexOf(init), name);
+  }
 });
 
 test("a hunter up the last of a ledge has their shadow on the floor under them", () => {
