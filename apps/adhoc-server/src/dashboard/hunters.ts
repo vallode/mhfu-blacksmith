@@ -1,7 +1,7 @@
 /** The Hunters tab: who's on, what's wrong with them, and the places they are in. */
 import { byId, set } from "./page.js";
 import { me, serverOf, serverTag, servers, several, state } from "./state.js";
-import { bytes, duration, esc, macText, place, rate } from "./text.js";
+import { bytes, duration, esc, macText, place, rate, or } from "./text.js";
 import type { ClientStats } from "../hub.js";
 
 export function drawHunters(): void {
@@ -84,18 +84,19 @@ export function drawHunters(): void {
               // Only its own server knows a player's traffic, and that may not say.
               const known = c.server === undefined || c.heardAt !== undefined;
               const on = c.server === undefined ? me() : serverOf(c.server);
+              // With no picture before this one there's no telling yet, which isn't 0.
               const inRate =
                 c.inRate !== undefined
                   ? c.inRate
                   : p
                     ? Math.max(c.bytesIn - p.bytesIn, 0) / secs
-                    : 0;
+                    : undefined;
               const outRate =
                 c.outRate !== undefined
                   ? c.outRate
                   : p
                     ? Math.max(c.bytesOut - p.bytesOut, 0) / secs
-                    : 0;
+                    : undefined;
               const logins = loginsOf(c);
               const often = dropsOften(logins);
               const more =
@@ -124,11 +125,11 @@ export function drawHunters(): void {
                 "</td>" +
                 (known
                   ? '<td class="n">' +
-                    rate(inRate) +
+                    or(inRate, rate) +
                     '<span class="sub">' +
                     bytes(c.bytesIn) +
                     '</span></td><td class="n">' +
-                    rate(outRate) +
+                    or(outRate, rate) +
                     '<span class="sub">' +
                     bytes(c.bytesOut) +
                     "</span></td>"

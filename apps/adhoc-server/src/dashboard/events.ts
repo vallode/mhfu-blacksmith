@@ -16,6 +16,9 @@ export interface LiveView {
   /** Hunters logged in. */
   users: number;
   connections: number;
+  /** Everyone, and those in the village, as the newest sample has them; undefined before the first. */
+  hunters?: number;
+  village?: number;
   /** `name` is the game's product code, a slash and the group's own name. */
   groups: { name: string; members: number }[];
   halls: { hall: number; hunters: number }[];
