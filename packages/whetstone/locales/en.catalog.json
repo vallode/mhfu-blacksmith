@@ -294,6 +294,7 @@
         "HUD display",
         "Numbers",
         "Camera",
+        "Graphics",
         "Hunter",
         "Sound",
         "Accessibility",
@@ -308,8 +309,8 @@
         "ALWAYS"
       ],
       "monster-shadows.o": [
-        "Monster shadows",
-        "Monsters cast shadows of\ntheir own shape. Off: the\ngame's round ones. Soft:\nsofter edges, but slower.",
+        "Shadows",
+        "Hunters and monsters cast\nshadows of their own shape.\nOff: the game's round ones.\nSoft: softer, but slower.",
         "OFF",
         "ON",
         "SOFT"

@@ -653,7 +653,7 @@ test("the START menu's row: its choices, on the Hunter tab, and what each climbs
     [w.cpu.string(word(0)), ...names],
     ["Climb by running", "OFF", "DASH", "ALWAYS"],
   );
-  assert.equal(word(24), 4, "RF_GROUP_HUNTER");
+  assert.equal(word(24), 5, "RF_GROUP_HUNTER");
   const get = () => w.cpu.call(word(16), []) >>> 0;
   const set = (choice: number) => w.cpu.call(word(20), [choice]);
   assert.equal(get(), OFF, "the disc's");
