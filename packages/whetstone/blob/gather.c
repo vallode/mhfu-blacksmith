@@ -105,7 +105,6 @@ __attribute__((weak)) u32 rf_pouch_size(void);
 #define HUNTER_SHOWN 0x1d7 /* a gather's item is carried in both hands: the carry action follows */
 #define HUNTER_FRAMES 0x3f4
 #define HUNTER_NO_ITEM 0x641 /* a byte that bars the item in hand's use */
-#define HUNTER_RATE 0x94
 #define RATE_USUAL 0x400ccccd /* 2.2f; positive floats order as integers */
 #define MOTION_HAND 0x195
 #define MOTION_MINE 0x19f
@@ -418,7 +417,7 @@ static void carve(u32 *buttons, u32 down, u8 *hunter, u32 motion) {
     return;
   }
   const int skill = fast_gatherer(hunter);
-  const int fast = *(u32 *)(hunter + HUNTER_RATE) > RATE_USUAL;
+  const int fast = *(u32 *)(hunter + UNIT_MOTION_SPEED) > RATE_USUAL;
   const int hand = motion == MOTION_HAND;
   if (wait < (skill || fast || (hand && crouched) ? WAIT_CARVE_FAST : WAIT_CARVE)) {
     wait++;
@@ -494,7 +493,7 @@ static void pad(u8 *ctrl) {
     stop(buttons, down, hand);
     return;
   }
-  const int fast = *(u32 *)(hunter + HUNTER_RATE) > RATE_USUAL;
+  const int fast = *(u32 *)(hunter + UNIT_MOTION_SPEED) > RATE_USUAL;
   if (wait < (!hand ? WAIT_TOOL : fast ? WAIT_HAND_FAST : WAIT_HAND)) {
     wait++;
     return;
