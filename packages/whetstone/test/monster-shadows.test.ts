@@ -788,6 +788,43 @@ test("nor is their shadow tipped as the ledge's top is", () => {
   near(hunter(q)().matrix![1]!, 0, 0.001);
 });
 
+test("when there's room for one, the nearer has their own shadow", () => {
+  const q = quest();
+  const { cpu } = q;
+  const feet = shadow(q, 0x09a14500, HUNTER, 1);
+  hunter(q);
+  const at = (monster: number, own: number, used = 0) =>
+    q.draw({
+      used,
+      then: () => {
+        cpu.fill(BUCKETS, 8 * 4, 0);
+        cpu.setU32(NODE + 8, 0);
+        cpu.setU32(BUCKETS + monster * 4, NODE);
+        feet(own);
+      },
+    });
+  // The list has room as the first begins, and none by its end.
+  const used = 0x2c000 - q.draw().commands.length * 2;
+  for (const [monster, own, back] of [
+    [1, 6, 12],
+    [6, 1, 40],
+  ] as const) {
+    assert.equal(meshes(at(monster, own).commands), 2);
+    const { commands, discs } = at(monster, own, used);
+    assert.deepEqual([meshes(commands), discs], [1, 1]);
+    near(nearer(commands), 4500 / (4500 - back), 0.0005);
+  }
+});
+
+test("a hunter who isn't drawn leaves no shadow", () => {
+  const q = quest();
+  const draws = hunter(q);
+  q.cpu.setU32(HUNTER + 4, 1 | 4);
+  assert.deepEqual(draws(), { commands: [], discs: 0, matrix: null });
+  q.cpu.setU32(HUNTER + 4, 1);
+  assert.equal(meshes(draws().commands), 1);
+});
+
 test("a hunter hidden in photo mode leaves no shadow", () => {
   const HIDES = 0x09a13500;
   const q = quest({ pact: { rf_photo_hides_hunter: HIDES } });

@@ -337,7 +337,7 @@ static struct ground *ground_of(const u8 *m, float lean_x, float lean_z) {
     slope_x = -n[0] / n[1];
     slope_z = -n[2] / n[1];
     if (!goes_on(floor, x, z, at[1], y, slope_x, slope_z)) {
-      /* But a kerb's or a riser's, over in a step. */
+      /* But a kerb's or a riser's, over in a step: from one side of them to the other. */
       slope_x = slope(floor, x, z, BESIDE, 0.0f, at[1], y);
       slope_z = slope(floor, x, z, 0.0f, BESIDE, at[1], y);
     }
@@ -699,24 +699,25 @@ static void scene(u8 *arg) {
   u32 nearest = 0; /* the nearest's bucket */
   /* Ours is never among them: the game fills them anew each frame, in photo mode and menus too. */
   u32 left = MAX_OBJECTS;
-  for (u32 b = 0; b < BUCKETS; b++) { /* the farthest first */
+  /* From the last, the nearest's: when the list hasn't room for all, they're the ones to have shadows. */
+  for (u32 b = BUCKETS; b-- > 0;) {
     for (struct node **at = &buckets[b]; *at && left; left--) {
       struct node *n = *at;
       u8 *unit = shadow_of(n);
       u32 k = 0;
       while (k < count && taken[k].unit != unit) k++;
-      const int out = unit && unit == mine && hides;
+      const int out = unit && ((unit == mine && hides) || (is_hunter(unit) && unit[UNIT_FLAGS] & UNIT_HIDDEN));
       if (!unit || (off && !out)) {
         at = &n->next;
         continue;
       }
       *at = n->next;
-      /* Out of the photo: nor is their shadow in it. */
+      /* Out of the photo, or not let in yet (hunt-rejoin.c): nor is there a shadow of them. */
       if (out) continue;
       if (k == count) taken[count++] = (struct taken){0, unit};
       n->next = taken[k].node;
       taken[k].node = n;
-      nearest = b;
+      if (b > nearest) nearest = b;
     }
   }
   if (!count) return;
