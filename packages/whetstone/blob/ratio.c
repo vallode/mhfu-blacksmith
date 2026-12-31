@@ -128,6 +128,11 @@
 #define LEFT (-1) /* and the side it goes towards, on a wider screen */
 #define RIGHT 1
 #define HUD_SCOPE 0x57b /* s8: 0 while the ammo is drawn in the scope */
+/* The scope's shots, a row centred under its cross, which is from y 92 to 180. */
+#define SCOPE_SHOTS 195
+#define SCOPE_SHOTS_END 209
+#define SCOPE_CROSS 90
+#define SCOPE_CROSS_END 181
 
 /* GE commands, by their top byte. */
 #define GE_VADDR 0x01
@@ -1052,6 +1057,24 @@ void rf_ratio_bars_drawn(void) {
 }
 void rf_ratio_blade_next(void) { panel_part(BLADE); }
 
+/*
+ * An item bar in the middle, or its open list, reaches the scope's shots: they
+ * go up over it, or over the cross if there's no room between the two. The same
+ * call draws a sign on the cross while there's nothing to fire (RELOAD), by the
+ * tests here (EU 0x088428EC), and that one stays.
+ */
+static s32 scope_shots(const u8 *hud) {
+  const u8 *hunter = *(const u8 *const *)(hud + HUD_HUNTER);
+  const s32 full = (s32)rf_show_items_top(hunter);
+  if (!full || rf_show_out(SHOW_ITEMS) == SHOW_OUT) return 0;
+  const u32 motion = *(const u16 *)(hunter + UNIT_MOTION);
+  if (!hunter[HUNTER_SHOTS_IN] || !*(const s16 *)(hunter + HUNTER_SHOTS_LEFT)) return 0;
+  if (motion == 1404 || motion == 1422 || motion == 1423) return 0; /* reloading */
+  const s32 up = SCOPE_SHOTS_END + 1 - squash(full, parts[ITEMS].y, sizes[hud_size()]);
+  if (up <= 0) return 0;
+  return SCOPE_SHOTS - up > SCOPE_CROSS_END ? -up : SCOPE_CROSS - SCOPE_SHOTS_END;
+}
+
 static void pin(u8 *arg) {
   /* The panel, the minimap's two, the item bar, the names over the world, the scope, the ammo's two, the item bar's cursor, the clock, the name plates. */
   static const u8 calls[PINS] = {PANEL, MAP, MAP, ITEMS, REST, REST, AMMO, AMMO, ITEMS, VITALS, NAMES};
@@ -1071,6 +1094,7 @@ static void pin(u8 *arg) {
     rf_show_step(SHOW_NAMES, hud);
     part_leave(VITALS, rf_show_step(SHOW_VITALS, hud), &next);
   }
+  if (calls[k] == AMMO && part == REST) next.dy = (s16)scope_shots(hud);
   if (k == PIN_SHOTS && part == BLADE) part_leave(BLADE, rf_show_out(SHOW_BLADE), &next);
   if (k == PIN_NAMES) part_leave(NAMES, rf_show_out(SHOW_NAMES), &next);
   if (k == PIN_MAP) part_leave(MAP, rf_show_step(SHOW_MAP, hud), &next);
