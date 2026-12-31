@@ -77,6 +77,18 @@ DB="$tmp/links.db" node --input-type=module -e '
 install -d -o adhoc -g adhoc -m 700 "$DIR"
 # Written before the server stops, so what's left after is only renaming.
 install -o adhoc -g adhoc -m 600 "$tmp/links.db" "$DIR/links.db.restoring"
+# No release or change of settings starts it meanwhile: they hold this lock too (receive.sh, lib.sh).
+root=/opt/adhoc-server
+if [ -d "$root" ]; then
+  # (Made as deploy, whose folder it is: root would follow a link there.)
+  if [ -e "$root/.lock" ]; then chown -h deploy:deploy "$root/.lock"; fi
+  runuser -u deploy -- touch "$root/.lock"
+  exec 9< "$root/.lock"
+  flock -w 300 9 || {
+    echo "a release has been coming in for 5 minutes: try again" >&2
+    exit 1
+  }
+fi
 # Whatever its state: one that keeps crashing is between two starts, not active.
 stopped=1
 systemctl stop adhoc-server
