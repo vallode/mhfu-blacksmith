@@ -94,7 +94,8 @@ Look here before writing it again in a feature:
   `rf_draw_window`. `rf.h` has `RF_BUTTON_*`.
 - `blob/who.h`: who a hunter on screen is: a unit slot's unit, a unit's
   MAC on the network, a quest name plate's hunter. Its patch spreads
-  `findWho(game).externs` (`src/patches/hunter-marks.ts`) into its externs.
+  `findWho(game).externs` (`src/patches/hunter-marks.ts`) into its externs; for `rf_who_unit` alone,
+  `rf_who_units: findUnits(game)` (`src/patches/extra-hunter.ts`) will do.
 - `blob/net.h`: whether the game is online, and the online features' one PDP
   socket (`blob/net-share.c`): a feature sends on `rf_net_sock`, walks the
   frame's packets with `rf_net_next`, and tells its own by their first word;

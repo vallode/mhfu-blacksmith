@@ -64,7 +64,7 @@ export const SILHOUETTES: readonly Silhouette[] = ["off", "white", "blue", "gree
 /**
  * The buckets of the layers the blob adds to: 5 for the silhouette
  * (`blob/silhouette.c`'s SOLID), 6 for the area exit glow
- * (`blob/area-exits.c`'s GROUND) and the monster shadows
+ * (`blob/area-exits.c`'s GROUND) and the shadows
  * (`blob/monster-shadows.c`'s LAYER).
  */
 const LAYER_BUCKETS = [

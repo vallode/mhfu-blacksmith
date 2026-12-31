@@ -607,8 +607,8 @@ const OPTIONS = [
   {
     key: "hud.monsterShadows",
     section: "HUD",
-    label: "Monster shadows",
-    help: "In a quest, a monster's shadow is its own shape and moves as it does, wings, tail and all, and falls away from the light. The original lays the same round one under every monster.",
+    label: "Shadows",
+    help: "In a quest, the shadows of monsters and hunters are their own shape and move as they do, wings, weapon and all, and fall away from the light. The original lays the same round one under every monster, and a small one under each of a hunter's feet.",
     inGame: true,
     type: {
       kind: "choice",
