@@ -86,6 +86,9 @@ Look here before writing it again in a feature:
 
 - `blob/game.h`: offsets of the game's structs, IDs and table sizes. One that a
   second feature needs moves here; one feature's own stay in its file.
+  `test/shared-offsets.test.ts` fails on one defined in two files, as far as it
+  can tell by the names: start an offset's name with its struct (`UNIT_`,
+  `HUNTER_`, `MONSTER_`, `QUEST_` ...).
 - `blob/rf-util.h`: text, sounds, buttons by disc, and `rf_rect` with
   `rf_draw_window`. `rf.h` has `RF_BUTTON_*`.
 - `blob/who.h`: who a hunter on screen is: a unit slot's unit, a unit's
