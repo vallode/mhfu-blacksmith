@@ -63,9 +63,8 @@ u32 rf_gesture_of(const u8 *h) {
 /* Gesture `g`'s lower body motion. */
 static u32 motion_id(u32 g) { return g == RF_GESTURES ? RF_GESTURE_RISE : RF_GESTURE_FIRST - 1 + g; }
 
-u32 rf_gesture_find(u8 *h, u32 g, struct rf_gesture_run *run) {
-  if (!g || g > RF_GESTURES) return 0;
-  const u8 *m = motion_of(h, motion_id(g));
+u32 rf_motion_find(u8 *h, u32 id, struct rf_gesture_run *run) {
+  const u8 *m = motion_of(h, id);
   if (!m) return 0;
   u32 end = 0;
   const u8 *bone = m + MOTION_FIRST;
@@ -79,13 +78,19 @@ u32 rf_gesture_find(u8 *h, u32 g, struct rf_gesture_run *run) {
     }
     bone += *(const u32 *)(bone + BONE_SIZE);
   }
-  run->from = g == RF_GESTURES ? RF_GESTURE_RISE_FROM : 0;
+  run->from = 0;
   run->end = (u16)end;
   run->loop = RF_GESTURE_ONCE;
   if (*(const u32 *)(m + MOTION_LOOPS)) {
     const u32 to = (u32)(s32) * (const float *)(m + MOTION_LOOP_TO);
     run->loop = (u16)(to < end ? to : 0);
   }
+  return 1;
+}
+
+u32 rf_gesture_find(u8 *h, u32 g, struct rf_gesture_run *run) {
+  if (!g || g > RF_GESTURES || !rf_motion_find(h, motion_id(g), run)) return 0;
+  if (g == RF_GESTURES) run->from = RF_GESTURE_RISE_FROM;
   return 1;
 }
 
@@ -139,13 +144,13 @@ static void own_matrix(const float *v, float *m) {
   }
 }
 
-u32 rf_gesture_pose(u8 *h, u32 g, float frame, float weight, const float (*base)[12], float (*out)[12]) {
+u32 rf_motion_pose(u8 *h, u32 id, float frame, float (*out)[12]) {
   const u8 *joints = *(const u8 *const *)(h + UNIT_JOINTS);
-  if (!joints || !g || g > RF_GESTURES) return 0;
+  if (!joints) return 0;
   const u8 *bone[PARTS];
   u32 left[PARTS];
   for (u32 p = 0; p < PARTS; p++) {
-    const u8 *m = motion_of(h, motion_id(g) + p * UNIT_MOTION_UPPER);
+    const u8 *m = motion_of(h, id + p * UNIT_MOTION_UPPER);
     if (!m) return 0;
     bone[p] = m + MOTION_FIRST;
     left[p] = *(const u32 *)(m + MOTION_BONES);
@@ -187,6 +192,11 @@ u32 rf_gesture_pose(u8 *h, u32 g, float frame, float weight, const float (*base)
       }
     }
   }
+  return 1;
+}
+
+u32 rf_gesture_pose(u8 *h, u32 g, float frame, float weight, const float (*base)[12], float (*out)[12]) {
+  if (!g || g > RF_GESTURES || !rf_motion_pose(h, motion_id(g), frame, out)) return 0;
   if (weight >= 1.0f) return 1;
   for (u32 j = 0; j < RF_GESTURE_JOINTS; j++) {
     for (u32 k = 0; k < 12; k++) out[j][k] = base[j][k] + (out[j][k] - base[j][k]) * weight;

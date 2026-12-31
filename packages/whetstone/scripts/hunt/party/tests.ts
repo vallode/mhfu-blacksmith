@@ -27,6 +27,7 @@ import { elites } from "./elites.js";
 import { endless } from "./endless.js";
 import { huntShare } from "./hunt-share.js";
 import { joinRace } from "./races.js";
+import { villageGenders } from "./village-genders.js";
 import { villageJoin } from "./village-join.js";
 import { villageQuest } from "./village-quest.js";
 
@@ -1193,5 +1194,6 @@ export const TESTS = [
   huntShare,
   villageDyes,
   villageQuest,
+  villageGenders,
   villageJoin,
 ];
