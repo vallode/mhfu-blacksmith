@@ -336,6 +336,7 @@ export class Relay {
       if (isHallMove(payload)) return;
       const rejoin = rejoinPacket(payload);
       if (rejoin === "able" && voice) this.hub.halls.canRejoin(voice);
+      if (rejoin === "left" && voice) this.hub.halls.cantRejoin(voice);
       if (rejoin) return;
       if (isPact(payload)) this.hub.halls.onQuest(conn, payload);
       // A ping is of this server, and every server knows who's in the halls; the rest is the home's.

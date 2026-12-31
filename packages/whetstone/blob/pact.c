@@ -1227,12 +1227,12 @@ void rf_pact_deal_late(const struct rf_pact_deal *deal) {
   state = VOTING;
 }
 
-void rf_pact_captured(u32 em) {
+void rf_pact_captured(u32 em, u32 index) {
   u8 *manager = *rf_monsters;
   if (!rf_in_ram_words(manager)) return;
   for (u32 k = 0; k < MANAGER_SLOTS; k++) {
     const u8 *m = ((u8 **)(manager + MANAGER_MONSTERS))[k];
-    if (rf_in_ram_words(m) && m[UNIT_TYPE] == em) spared |= BIT(k);
+    if (rf_in_ram_words(m) && m[UNIT_TYPE] == em && *(const s16 *)(m + MONSTER_RECORD) == (s16)index) spared |= BIT(k);
   }
 }
 

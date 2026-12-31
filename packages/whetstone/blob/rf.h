@@ -920,7 +920,7 @@ __attribute__((weak)) void rf_pact_deal(struct rf_pact_deal *out);
 __attribute__((weak)) void rf_pact_deal_late(const struct rf_pact_deal *deal);
 __attribute__((weak)) u32 rf_vote_late(const struct rf_pact_deal *deal);
 /* Monsters of this species that fall now were captured in another copy of the quest: no kill for Capture or nothing. */
-__attribute__((weak)) void rf_pact_captured(u32 em);
+__attribute__((weak)) void rf_pact_captured(u32 em, u32 index);
 /*
  * What this hunter's pacts are doing, for the server's log (pact-share.c; hunt-stats.c sends it):
  * the cards taken (bits 0-2), those that still hold (8-10), and those whose item or piece was put in

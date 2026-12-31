@@ -457,6 +457,17 @@ export class Halls {
     });
   }
 
+  /** Its quest is over for it, though it isn't in the hall yet: no place is kept from now on. */
+  cantRejoin(conn: Conn): void {
+    if (!conn.rejoins) return;
+    conn.rejoins = false;
+    this.hub.federation.tell({
+      t: "hunting",
+      ...this.hub.sessions.loginRef(conn),
+      rejoins: false,
+    });
+  }
+
   /** The hunters in every Gathering Hall of a login's game, on any server. */
   inHalls(ctl: Conn): number {
     return this.hallHunters.get(ctl.group?.game ?? gameKey(ctl.product!)) ?? 0;

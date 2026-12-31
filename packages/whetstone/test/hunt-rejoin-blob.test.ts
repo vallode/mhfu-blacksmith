@@ -520,6 +520,7 @@ test("one captured once the party is whole isn't taken for slain while its own g
 
 test("one captured is taken in though two others say how many are left differently", () => {
   const h = met(0, 5, true);
+  h.state(2, HERE);
   const { cpu } = h;
   const from: number[] = [];
   cpu.native.set(AT.rf_rejoin_hear, () => {
@@ -1170,6 +1171,119 @@ test("a disc answers one it hears from for the first time: the last to load miss
   assert.equal(h.able.length, 2);
 });
 
+/**
+ * A party split three ways, each at one of three monsters that come one after another, and back
+ * in one: the game of who's at `own`. `run` is whether it runs the monster out, and who does.
+ */
+function threeWays(own: number, tracks: number[]) {
+  const others = [0, 1, 2].filter((n) => n !== own);
+  const h = hunt({ own, him: others[0]! });
+  const { cpu } = h;
+  const monster = UNIT + 0x8000;
+  const moves = (n: number, to: number) => {
+    tracks[n] = to;
+    if (n !== own) return;
+    cpu.setU16(monster + 0x4ac, to);
+    cpu.setU16(QUEST + 0x768 + 0x1e, 3 | (to << 8));
+    cpu.setU8(monster + 0x6db, 1);
+  };
+  cpu.setU32(MONSTERS + 0x1220, monster);
+  cpu.setU32(monster + 0x638, 2);
+  cpu.setU16(monster + 0x2e4, 500);
+  moves(own, tracks[own]!);
+  h.meets();
+  cpu.native.set(AT.rf_rejoin_meet, () => {
+    for (const n of others) cpu.setU32(LINKS + n * 0x20, 6);
+    return 1;
+  });
+  cpu.native.set(AT.rf_rejoin_create, () => {
+    cpu.setU32(UNITS + 0xc + cpu.reg[5]! * 4, UNIT);
+    return UNIT;
+  });
+  h.seconds(2, h.ping);
+  for (const n of others) h.state(n, GONE);
+  let stage = APART;
+  let silent = -1;
+  const all = () => {
+    h.ping();
+    for (const who of others) {
+      if (who === silent) continue;
+      h.bobby(stage, stage === APART ? 1 << who : 7, who, 0, 7);
+      if (stage >= READY)
+        h.told(0, 5, false, Number(stage !== READY), 0, undefined, { who, track: tracks[who]! });
+    }
+  };
+  h.seconds(3, all);
+  stage = READY;
+  h.seconds(1, all);
+  assert.deepEqual(others.map((n) => cpu.u8(SESSION + 0x68 + n)), [HERE, HERE]); // prettier-ignore
+  stage = BACK;
+  return {
+    ...{ ...h, all, moves },
+    loses: (n: number) => ((silent = n), h.state(n, GONE)),
+    run: () => [cpu.u8(monster + 0x6db), cpu.u8(monster + 0x6dc)],
+  };
+}
+
+test("split three ways, each at another monster: one who gets to the next is given whose it is there", () => {
+  const h = threeWays(0, [0, 1, 2]);
+  h.seconds(20, h.all);
+  assert.equal(h.run()[0], 1, "nobody else is at the first");
+  h.moves(0, 1);
+  h.seconds(2, h.all);
+  assert.deepEqual(h.run(), [0, 1], "Bobby's, not Carla's, who's past it");
+  assert.equal(h.said.at(-1), BACK, "it waits for Carla's yet");
+  assert.deepEqual([h.packet(1), h.packet(2)], [true, false]);
+  h.moves(1, 2);
+  h.moves(0, 2);
+  h.seconds(2, h.all);
+  assert.deepEqual(h.run(), [0, 2]);
+  assert.equal(h.said.at(-1), WHOLE);
+});
+
+test("a monster isn't touched by one behind it, whoever of those at it runs it", () => {
+  const h = threeWays(1, [1, 1, 0]);
+  h.seconds(20, h.all);
+  assert.deepEqual(h.run(), [0, 0], "Anna's");
+  assert.deepEqual([h.packet(0), h.packet(2)], [true, false]);
+});
+
+test("another lost again: the two left still see to the monsters they aren't both at", () => {
+  const h = threeWays(0, [0, 1, 0]);
+  h.seconds(15, h.all);
+  h.loses(2);
+  h.seconds(5, h.all);
+  assert.equal(h.said.at(-1), BACK);
+  assert.equal(h.packet(1), false);
+  h.moves(0, 1);
+  h.seconds(2, h.all);
+  assert.equal(h.said.at(-1), APART);
+  assert.deepEqual([h.packet(1), ...h.run()], [true, 0, 1]);
+});
+
+test("a hunter cut off isn't signed in again for a disc without this that their game dropped first", () => {
+  for (const order of [
+    [1, 2],
+    [2, 1],
+  ]) {
+    // prettier-ignore
+    const h = hunt({ old: [2] });
+    let joins = 0;
+    h.cpu.native.set(AT.sceNetAdhocctlJoin, () => (joins++, 0));
+    h.cpu.native.set(AT.sceNetAdhocctlGetState, () => (h.cpu.setU32(h.cpu.reg[4]! >>> 0, 0), 0));
+    h.cpu.native.set(AT.rf_hall_peer_list, () => (h.cpu.setU32(h.cpu.reg[4]! >>> 0, 0), 0));
+    h.inHall();
+    h.seconds(2, () => (h.ping(), h.hears(1), h.hears(2)));
+    h.seconds(6, () => {});
+    for (const n of order) {
+      h.state(n, GONE);
+      h.seconds(1, () => {});
+    }
+    h.seconds(30, () => {});
+    assert.deepEqual([joins, h.shown()], [0, []], String(order));
+  }
+});
+
 test("with a disc without this in the party nobody is told to wait, nor signed in again", () => {
   for (const old of [[], [2]]) {
     const h = hunt({ old });
@@ -1245,7 +1359,13 @@ test("a part broken in the other copy is here before its monster falls, and a ca
   const { cpu } = h;
   const BROKEN = QUEST + 0x5c2 + 7;
   let fell: number[] | null = null;
+  let [frame, spared, falls] = [0, 0, 0];
+  cpu.native.set(
+    PACTS.rf_pact_captured,
+    () => (h.pact.captured.push(cpu.reg[4]!), (spared ||= frame), 0),
+  );
   cpu.native.set(AT.rf_rejoin_hear, () => {
+    if (cpu.u8(cpu.reg[6]! >>> 0) === 7) falls ||= frame;
     if (cpu.u8(cpu.reg[6]! >>> 0) === 7) fell ??= [cpu.u8(BROKEN), ...h.pact.captured.slice(0, 1)];
     return 0;
   });
@@ -1259,7 +1379,8 @@ test("a part broken in the other copy is here before its monster falls, and a ca
   cpu.setU16(file + 0x10 + 0x2e, 2);
   cpu.setU16(file + 0x10 + 0x3c, 0xffff);
   Object.assign(h.theirs, { captured: true, more: { broken: 1, deal: 0xabcd } });
-  h.seconds(11, h.both);
+  h.seconds(11, () => (frame++, h.both()));
   assert.deepEqual(fell, [0b10, 20]);
+  assert.ok(spared && falls - spared >= 12, "known at once: it may fall in another's game first");
   assert.ok(h.pact.late.includes(0xabcd), "and its pacts are");
 });

@@ -17,7 +17,14 @@ import {
 } from "../protocol.js";
 import { ENCODER } from "./bytes.js";
 import { type Group, Conn, type Hunt, who } from "./conn.js";
-import { AWAY_MS, HALL_ROOM, LINK_GROUP, LOADING_MS, MAX_GROUP_PER_ADDRESS, OUT } from "./constants.js";
+import {
+  AWAY_MS,
+  HALL_ROOM,
+  LINK_GROUP,
+  LOADING_MS,
+  MAX_GROUP_PER_ADDRESS,
+  OUT,
+} from "./constants.js";
 import type { HubCore } from "./core.js";
 import { increment, decrement, remember } from "./maps.js";
 
@@ -119,8 +126,8 @@ export class Groups {
     }
     // A hall that's full with those it holds a place for: the disc counts its peers as it comes in,
     // and turns back. Where there's still room nobody is told, as the disc would wait to hear from them.
-    // One who's back has theirs.
-    const own = this.away.get(who(conn))?.group === key;
+    // One who's back has theirs, their last login still there or not.
+    const own = this.away.get(who(conn))?.group === key || !!this.lastLogin(conn, group);
     const held = group.hall >= 0 && !own ? this.held(key, conn) : [];
     const room = HALL_ROOM - group.members.size;
     if (room > 0 && held.length >= room)
@@ -249,10 +256,17 @@ export class Groups {
       conn.rejoins ||= was.rejoins; // its disc says so again only on the quest
       this.hub.options.quests?.back(conn.mac!, name);
     } else {
-      const last = [...group.members].filter((m) => who(m) === name && this.midHunt(m)).at(-1);
+      const last = this.lastLogin(conn, group);
       if (last) conn.onItIf = huntOf(last);
+      conn.rejoins ||= last?.rejoins;
     }
     conn.hallName ??= conn.onItIf?.hallName;
+  }
+
+  /** A hunter's other login in a hall, on the quest still and not known to be dead yet. */
+  private lastLogin(conn: Conn, group: Group): Conn | undefined {
+    if (group.hall < 0) return undefined;
+    return [...group.members].filter((m) => who(m) === who(conn) && this.midHunt(m)).at(-1);
   }
 
   /**

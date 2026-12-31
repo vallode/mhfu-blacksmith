@@ -513,7 +513,7 @@ export const huntRejoinVote: PartyTest = {
   what: "a hunter cut off as the party votes on its pacts: back in it, they hunt under the same ones",
   hunters: 3,
   testing: "huntRejoin",
-  /** Odd seeds lose a guest. The host's vote is what decides, so it's never lost. */
+  /** The seed picks the guest who's lost. The host's vote is what decides, so it's never lost. */
   async run(party, _check, seed) {
     const [host, ...guests] = party.members;
     const lost = guests[seed % 2]!;
@@ -633,7 +633,9 @@ export const huntRejoinMixed: PartyTest = {
     party.clears(lost);
     await party.wait(20);
     for (const m of able)
-      if ((await stage(m)) !== "apart") wrong.push(`${m.name} is ${await stage(m)}`);
+      // One who can't be taken back isn't waited for.
+      if ((await stage(m)) !== (lost === plain ? "whole" : "apart"))
+        wrong.push(`${m.name} is ${await stage(m)}`);
     await party.pictures("mended");
     await party.each((m) => m.runOutOfTime());
     await party.each((m) => m.seesAll(3));

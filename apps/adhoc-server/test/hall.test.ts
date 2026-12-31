@@ -1657,6 +1657,32 @@ test("no place is held for a hunter whose disc can't get back into the quest, or
   }
 });
 
+test("one who's back before their last login is known to be dead is told of the hunters there alone, and keeps their place", () => {
+  const h = hunting();
+  const more = [3, 4].map((n) => player(h.hub, n, "MHP2Q001"));
+  for (const p of more) h.hub.data(p.po, taken(5, 1));
+  for (const p of [h.lost, h.other]) h.hub.data(p.po, pdp(BEACON_BSSID, 20109, ABLE));
+  h.hub.closed(h.lost.ctl);
+  const again = player(h.hub, 2, "MHP2Q001");
+  assert.ok(!peers(again.ctl.take()).includes(1), "not of the one lost");
+  h.hub.closed(h.other.ctl);
+  // Lost again before their disc says it can come back: the place is theirs still.
+  h.hub.data(again.po, taken(5, 1));
+  h.hub.closed(again.ctl);
+  assert.equal(inHall1(h.hub).length, 4);
+});
+
+test("no place is kept for one who says their quest is over", () => {
+  const h = hunting();
+  h.hub.data(h.lost.po, pdp(BEACON_BSSID, 20109, ABLE));
+  const left = new Uint8Array(20);
+  left.set(new TextEncoder().encode("HRJ1"));
+  left[15] = 6;
+  h.hub.data(h.lost.po, pdp(BEACON_BSSID, 20109, left));
+  h.hub.closed(h.lost.ctl);
+  assert.deepEqual(inHall1(h.hub), [5]);
+});
+
 test("a linked server holds the place too", () => {
   const clock = new Clock();
   const world = new World(2, clock);
