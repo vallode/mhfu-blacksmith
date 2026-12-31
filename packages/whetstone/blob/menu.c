@@ -607,12 +607,14 @@ static void draw(u8 *q) {
     if (s->kind != RF_ROW_CHOICE && x + wide > l.x + BUTTON_X) x = l.x + BUTTON_X - wide;
     if (s->kind == RF_ROW_SWITCH) tick_box(q, l.x + TICK_X, y + 2, choice);
     if (top + k == row && has_pips(s)) pips(q, l.x + VALUE_X, y + PIP_Y, s->count, choice);
-    if (s->kind == RF_ROW_OPENS) {
+    const int grey = s->grey && s->grey();
+    /* Grey, it opens nothing: no button to press. */
+    if (s->kind == RF_ROW_OPENS && !grey) {
       rf_call8(rf_print, (u32)printer, l.x + BUTTON_X, y, (u32)version_format,
                (u32)(rf_confirm_is_cross() ? button_cross : button_circle), 0, 0, 0);
     }
     const char *format = value_format;
-    if (s->grey && s->grey()) format = grey_format;
+    if (grey) format = grey_format;
     else if (s->kind == RF_ROW_SWITCH && !choice) format = version_format; /* OFF is white, ON yellow */
     rf_call8(rf_print, (u32)printer, x, y, (u32)format, (u32)value, 0, 0, 0);
   }

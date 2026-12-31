@@ -665,6 +665,15 @@ both("a switch has a tick box, one that opens a window a button, and a choice ar
   assert.deepEqual(sets, [], "only the button on its row opens it");
   g.run(g.entry, B.cross);
   assert.equal(sets.length, 1);
+  const GREY = FN + 0x60;
+  let grey = 1;
+  g.cpu.native.set(GREY, () => grey);
+  g.cpu.setU32(FN + 0x100 + 2 * 0x40 + 0x1c, GREY);
+  g.run(g.entry, 0);
+  assert.ok(!g.prints.includes("~B01"), "no button while it's grey");
+  grey = 0;
+  g.run(g.entry, 0);
+  assert.ok(g.prints.includes("~B01"));
 });
 
 both(

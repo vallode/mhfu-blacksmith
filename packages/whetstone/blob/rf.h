@@ -1383,7 +1383,7 @@ struct rf_setting {
   u32 (*get)(void);
   void (*set)(u32 choice);
   u32 group; /* its tab in the window: RF_GROUP_* */
-  int (*grey)(void); /* drawn grey while it says so, though it can still be changed; or 0 */
+  int (*grey)(void); /* drawn grey while it says so, though a choice can still be changed; one that opens a window shows no button then; or 0 */
   u32 kind; /* RF_ROW_*: how its value is drawn, which says what the buttons do to it */
 };
 #define RF_ROW_CHOICE 0 /* one of several: the arrows either side of it */
