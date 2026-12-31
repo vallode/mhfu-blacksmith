@@ -646,9 +646,9 @@ test("a hunter where a steep hillside bends has their shadow along it", () => {
     [1.3, 0.7],
   ] as const) {
     const q = quest({ y: 1000, camera: 3000, light: [0, 1, 0] });
-    levels(q, { from: 0, to: 505, height: 1000 }, { from: 505, to: 20000, height: 1000 });
+    levels(q, { from: 0, to: 501, height: 1000 }, { from: 501, to: 20000, height: 1000 });
     [below, below, over, over].forEach((slope, k) =>
-      [-slope, 1, 0, slope * 505 - 1003].forEach((v, i) =>
+      [-slope, 1, 0, slope * 501 - 1000 - below].forEach((v, i) =>
         q.cpu.setU32(TRIANGLES + 0x80 + k * 0x40 + 0x28 + i * 4, bits(v)),
       ),
     );
