@@ -1,0 +1,529 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { PatchableImage } from "../src/disc/image.js";
+import { Edits } from "../src/edits.js";
+import { loadGame } from "../src/game/load.js";
+import { applyMods } from "../src/mods.js";
+import { findShadowDraw, monsterShadowObjects } from "../src/patches/monster-shadows.js";
+import { applyWhetstoneSettings, defaultWhetstoneSettings } from "../src/settings.js";
+import { HUD, HUNTER, bootBlob } from "./game.js";
+import { openDisc, realDisc, type Region } from "./real-discs.js";
+import { saved } from "./save-data.js";
+
+const GAME_TASK = 0x09a5f200;
+const RENDERER = 0x09998d30;
+const SCENE = 0x09a10000;
+const BUCKETS = 0x09a11000;
+const MENU = 0x09a12000;
+const TABLE = 0x09a13000; // the monster's object table
+const MONSTER_DRAW = 0x09a13100; // its draw (native)
+const ALPHA = 0x09a13104; // its shadow's alpha (native)
+const SHADOW_TABLE = 0x09a13200; // a shadow effect's table
+const NODE_TABLE = 0x09a13300;
+const NODE_DRAW = 0x09a13400; // the scene's draw of the disc (native)
+const NODE = 0x09a14000;
+const EFFECT = 0x09a14100;
+const FEET = 0x09a14200; // a hunter's shadow
+const FEET_EFFECT = 0x09a14300;
+const COLLISION = 0x09a15000;
+const FLOOR = 0x09a15400;
+const GRID = 0x09a15500;
+const CELL = 0x09a15600;
+const TRIANGLES = 0x09a15700;
+const MANAGER = 0x09c10f20;
+const MONSTER = 0x090bdfd0;
+const GFX = 0x090f0000;
+const LIST = GFX + 0x198;
+const SAVED = saved("monster_shadows");
+const EXTERNS = {
+  rf_shadows_list: 0x089cc000,
+  rf_shadows_camera: 0x089cbbe4,
+  rf_shadows_scene: 0x0884bb58,
+  rf_shadows_swap: 0x08859000,
+  rf_shadows_draw: 0x09c57d08,
+  rf_shadows_collision: 0x089cbc00,
+  rf_shadows_mode: 2, // on (+ 1)
+  rf_game_task: GAME_TASK,
+  rf_monsters: 0x09c121b0,
+};
+const JOINTS = 0x09a16000;
+/** Over the ground, in the blob. */
+const LIFT = 6;
+
+const bits = (v: number) => {
+  const b = Buffer.alloc(4);
+  b.writeFloatLE(v);
+  return b.readUInt32LE();
+};
+const ge = (command: number, v: number) => ((command << 24) | (bits(v) >>> 8)) >>> 0;
+const geFloat = (w: number) => {
+  const b = Buffer.alloc(4);
+  b.writeUInt32LE((w << 8) >>> 0);
+  return b.readFloatLE();
+};
+
+/** A quest with one monster at (500, `y`, 500) over a floor, seen from (0, `camera`, 5000). */
+function quest({
+  y = 0,
+  camera = 1000,
+  floor = 0 as number | null,
+  light = [0.5, 1, 0],
+  pact = {},
+} = {}) {
+  const g = bootBlob({ objects: monsterShadowObjects(), externs: { ...EXTERNS, ...pact } });
+  const { cpu } = g;
+  let discs = 0;
+  cpu.write(GAME_TASK + 0x20, Buffer.from("game_task.ovl\0"));
+  cpu.setU32(HUD + 0x530, HUNTER);
+  cpu.setU32(EXTERNS.rf_monsters, MANAGER);
+  cpu.setU32(MANAGER + 0x1220, MONSTER);
+  cpu.setU32(EXTERNS.rf_shadows_camera, RENDERER);
+  [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -camera, -5000, 1].forEach((v, k) =>
+    cpu.setU32(RENDERER + 0xb80 + k * 4, bits(v)),
+  );
+  cpu.setU32(RENDERER + 0xc38, bits(-60));
+  cpu.setU32(SCENE + 0x1bc + 6 * 4, BUCKETS);
+  cpu.setU32(GFX + 4, 0);
+
+  const place = (height: number) =>
+    [500, height, 500].forEach((v, k) => cpu.setU32(MONSTER + 0x200 + k * 4, bits(v)));
+  place(y);
+  cpu.setU32(MONSTER, TABLE);
+  cpu.setU32(MONSTER + 0x220, bits(1));
+  cpu.setU32(TABLE + 0xc, MONSTER_DRAW);
+  cpu.setU32(TABLE + 0x30, ALPHA);
+  cpu.native.set(ALPHA, () => 255);
+
+  // The floor: two triangles over the grid's one cell.
+  cpu.setU32(EXTERNS.rf_shadows_collision, COLLISION);
+  cpu.setU32(COLLISION + 0x214, FLOOR);
+  [20000, 20000, 1, 1].forEach((v, k) => cpu.setU32(FLOOR + k * 4, v));
+  cpu.setU32(FLOOR + 0x18, GRID);
+  cpu.setU32(GRID, CELL);
+  /** The ground at `height`, rising `slope` for each unit of x; none for null. */
+  const ground = (height: number | null, slope = 0) => {
+    [TRIANGLES, TRIANGLES + 0x40, 0xffffffff].forEach((v, k) =>
+      cpu.setU32(CELL + k * 4, height === null ? 0xffffffff : v),
+    );
+    if (height === null) return;
+    const corners = [
+      [0, 0, 20000, 0, 0, 20000],
+      [20000, 0, 20000, 20000, 0, 20000],
+    ];
+    corners.forEach((c, t) => {
+      const at = TRIANGLES + t * 0x40;
+      for (let p = 0; p < 3; p++)
+        [c[p * 2]!, height + c[p * 2]! * slope, c[p * 2 + 1]!].forEach((v, k) =>
+          cpu.setU32(at + 4 + (p * 3 + k) * 4, bits(v)),
+        );
+      const n = Math.hypot(1, slope);
+      [-slope / n, 1 / n, 0, -height / n].forEach((v, k) => cpu.setU32(at + 0x28 + k * 4, bits(v)));
+    });
+  };
+  ground(floor);
+
+  // The monster's draw: lights, a material, its matrix 300 over its place, a texture and a mesh.
+  let parts: number[] = [];
+  const drawWords = () => [
+    ...light.map((v, k) => ge(0x63 + k, v)),
+    0x17000001,
+    0x1e000001,
+    ...Array<number>(8).fill(0x55808080),
+    0x3a000000,
+    ...[1, 0, 0, 0, 1, 0, 0, 0, 1].map((v) => ge(0x3b, v)),
+    ...[500, geY() + 300 - camera, 500 - 5000].map((v) => ge(0x3b, v)),
+    0xa0123456,
+    0x10040000,
+    0x0a100000,
+    ...parts,
+  ];
+  const geY = () => {
+    const b = Buffer.alloc(4);
+    b.writeUInt32LE(cpu.u32(MONSTER + 0x204));
+    return b.readFloatLE();
+  };
+  cpu.native.set(MONSTER_DRAW, (c) => {
+    let at = c.u32(EXTERNS.rf_shadows_list);
+    for (const w of drawWords()) {
+      c.setU32(at, w);
+      at += 4;
+    }
+    c.setU32(EXTERNS.rf_shadows_list, at);
+    return 0;
+  });
+  cpu.native.set(NODE_DRAW, () => {
+    discs++;
+    return 0;
+  });
+  cpu.setU32(NODE_TABLE + 0xc, NODE_DRAW);
+  cpu.setU32(SHADOW_TABLE + 0x10, EXTERNS.rf_shadows_draw);
+  for (const [node, effect, unit] of [
+    [NODE, EFFECT, MONSTER],
+    [FEET, FEET_EFFECT, HUNTER],
+  ] as const) {
+    cpu.setU32(node, NODE_TABLE);
+    cpu.setU32(node + 0x24, effect);
+    cpu.setU32(effect, SHADOW_TABLE);
+    cpu.setU32(effect + 0xc, unit);
+  }
+  g.init();
+
+  const hook8 = (game: number, arg: number) => {
+    cpu.setU32(MENU, arg);
+    cpu.setU32(MENU + 28, game);
+    cpu.call(g.symbol("rf_hook8"), [MENU]);
+  };
+  /** A frame: what layer 6 draws, as the game goes through it, and the discs among it. */
+  const draw = ({ quest = true, used = 0, then = () => {} } = {}) => {
+    discs = 0;
+    hook8(EXTERNS.rf_shadows_swap, GFX);
+    if (quest) cpu.call(g.symbol("rf_hook0"), [HUD]);
+    cpu.fill(BUCKETS, 8 * 4, 0);
+    cpu.setU32(BUCKETS + 3 * 4, FEET);
+    cpu.setU32(FEET + 8, NODE);
+    cpu.setU32(NODE + 8, 0);
+    then();
+    hook8(EXTERNS.rf_shadows_scene, SCENE);
+    const list = LIST + used;
+    cpu.setU32(EXTERNS.rf_shadows_list, list);
+    for (let n = cpu.u32(BUCKETS + 3 * 4), next = 0; n; n = next) {
+      next = cpu.u32(n + 8);
+      cpu.call(cpu.u32(cpu.u32(n) + 0xc), [n]);
+    }
+    const commands: number[] = [];
+    for (let at = list; at < cpu.u32(EXTERNS.rf_shadows_list); at += 4) commands.push(cpu.u32(at));
+    const world = commands.indexOf(0x3a000000);
+    const matrix = world < 0 ? null : commands.slice(world + 1, world + 13).map(geFloat);
+    return { commands, discs, matrix };
+  };
+  /** Its joints' heights over its place. */
+  const joints = (...heights: number[]) => jointsAt(...heights.map((h) => [0, h] as const));
+  const jointsAt = (...places: (readonly [number, number])[]) => {
+    cpu.setU32(MONSTER + 0x190, JOINTS);
+    cpu.setU32(MONSTER + 0x1a4, places.length);
+    places.forEach(([x, h], k) =>
+      [500 + x, y + h, 500].forEach((v, i) =>
+        cpu.setU32(JOINTS + k * 0x250 + 0xd0 + (12 + i) * 4, bits(v)),
+      ),
+    );
+  };
+  /** A frame of a quest with no shadow in it. */
+  const away = () => {
+    cpu.call(g.symbol("rf_hook0"), [HUD]);
+    cpu.fill(BUCKETS, 8 * 4, 0);
+    hook8(EXTERNS.rf_shadows_scene, SCENE);
+  };
+  return {
+    cpu,
+    draw,
+    ground,
+    place,
+    joints,
+    jointsAt,
+    away,
+    more: (...w: number[]) => (parts = w),
+  };
+}
+
+const near = (a: number, b: number, by = 0.5) =>
+  assert.ok(Math.abs(a - b) < by, `${a} is not ${b}`);
+
+test("a monster's mesh is laid flat on the ground, away from the light, for its disc", () => {
+  const { discs, matrix, commands } = quest().draw();
+  assert.equal(discs, 1, "only the hunter's own shadow is the game's");
+  assert.ok(matrix);
+  for (const k of [1, 4, 7]) near(matrix[k]!, 0, 0.001);
+  near(matrix[3]!, -0.5, 0.001); // a unit up falls half a unit from the light
+  near(matrix[9]!, 500 - (300 - LIFT) * 0.5);
+  near(matrix[10]!, LIFT - 1000);
+  near(matrix[11]!, -4500);
+  assert.ok(commands.includes(0x0a100000), "its mesh is drawn");
+  for (const w of [0x17000001, 0x55808080, 0xa0123456])
+    assert.ok(
+      commands.lastIndexOf(w) < 0 || commands.lastIndexOf(w) > commands.indexOf(0x0a100000),
+    );
+  assert.equal(commands.filter((w) => w >>> 24 === 0xd3).length, 2, "the marks are cleared");
+});
+
+test("the setting, and a scene that isn't a quest's, leave the game's discs", () => {
+  const q = quest();
+  assert.equal(q.draw({ quest: false }).discs, 2);
+  q.cpu.setU8(SAVED, 1);
+  assert.deepEqual(q.draw(), { commands: [], discs: 2, matrix: null });
+  q.cpu.setU8(SAVED, 2);
+  assert.equal(q.draw().discs, 1);
+});
+
+test("the disc is drawn where a shadow can't be", () => {
+  assert.equal(quest({ floor: null }).draw().discs, 2, "no floor");
+  assert.equal(quest({ y: -200 }).draw().discs, 2, "a monster in the ground");
+  assert.equal(quest({ camera: -100 }).draw().discs, 2, "the ground seen from under it");
+  const full = quest().draw({ used: 0x30000 });
+  assert.deepEqual(full, { commands: [], discs: 2, matrix: null }, "a list nearly full");
+});
+
+test("on a slope it lies along the ground", () => {
+  const q = quest({ light: [0, 1, 0] });
+  q.ground(-100, 0.2);
+  const { matrix } = q.draw();
+  near(matrix![1]!, 0.2, 0.01); // along x it rises with the ground
+  near(matrix![10]!, LIFT - 1000, 1);
+});
+
+const strengths = (commands: number[]) =>
+  commands.filter((w) => w >>> 24 === 0x58).map((w) => w & 0xff);
+
+/** The projection's term a shadow is drawn with, over the scene's own. */
+const nearer = (commands: number[]) => geFloat(commands[commands.indexOf(0x3e00000e) + 1]!) / -60;
+
+test("it's drawn 40 nearer than it is, and its far parts little more", () => {
+  const { commands } = quest().draw(); // some 4,500 away
+  near(nearer(commands), 4500 / 4460, 0.001);
+  const q = quest();
+  for (const z of [-400, -100, 100]) {
+    q.cpu.setU32(RENDERER + 0xb80 + 14 * 4, bits(z - 500));
+    near(nearer(q.draw().commands), 1.1, 0.001);
+  }
+});
+
+test("a light on the horizon or under it leans the most, and no light not at all", () => {
+  for (const rise of [0.1, 0.005, 0, -0.2])
+    near(quest({ light: [1, rise, 0] }).draw().matrix![3]!, -0.55, 0.001);
+  near(quest({ light: [0, 0, 0] }).draw().matrix![3]!, 0, 0.001);
+});
+
+test("a cloaked monster's shadow is as faint as it is", () => {
+  const CLOAK = 0x09a13500;
+  const q = quest({ pact: { rf_pact_cloak_shown: CLOAK } });
+  let level = 255;
+  q.cpu.native.set(CLOAK, () => level);
+  const [whole] = strengths(q.draw().commands);
+  level = 0x20;
+  assert.equal(strengths(q.draw().commands)[0], Math.floor((whole! * 0x20) / 255));
+});
+
+test("a cloaked monster has no disc where its shadow can't be", () => {
+  const CLOAK = 0x09a13500;
+  const q = quest({ floor: null, pact: { rf_pact_cloak_shown: CLOAK } });
+  let level = 255;
+  q.cpu.native.set(CLOAK, () => level);
+  assert.equal(q.draw().discs, 2);
+  level = 0x20;
+  assert.equal(q.draw().discs, 1, "only the hunter's");
+});
+
+test("Kirin's glow stays the game's", () => {
+  const q = quest();
+  q.cpu.setU8(EFFECT + 0x24, 4);
+  assert.deepEqual(q.draw(), { commands: [], discs: 2, matrix: null });
+});
+
+test("one coming up from under the ground gets its shadow little by little", () => {
+  for (const under of [100, 1000]) {
+    const q = quest();
+    const [whole] = strengths(q.draw().commands);
+    q.place(-under);
+    assert.equal(q.draw().discs, 2);
+    q.place(0);
+    const [first] = strengths(q.draw().commands);
+    assert.ok(first! < whole! / 6, `${first} of ${whole} at once, from ${under} under`);
+    for (let k = 0; k < 15; k++) q.draw();
+    assert.equal(strengths(q.draw().commands)[0], whole);
+  }
+});
+
+test("a bump in the ground is eased into, and another floor is there at once", () => {
+  const q = quest({ y: 600, light: [0, 1, 0] });
+  near(q.draw().matrix![10]!, LIFT - 1000);
+  q.ground(40);
+  near(q.draw().matrix![10]!, 10 + LIFT - 1000);
+  q.ground(400);
+  near(q.draw().matrix![10]!, 400 + LIFT - 1000);
+});
+
+test("a soft one is drawn three times, each part as dark, with the light moved", () => {
+  const q = quest();
+  const [dark] = strengths(q.draw().commands);
+  q.cpu.setU8(SAVED, 3);
+  q.draw();
+  const { commands, discs } = q.draw();
+  assert.equal(discs, 1);
+  const meshes = commands.flatMap((w, k) => (w === 0x3a000000 ? [k] : []));
+  assert.equal(meshes.length, 3);
+  assert.equal(new Set(meshes.map((k) => geFloat(commands[k + 10]!).toFixed(1))).size, 2);
+  assert.equal(new Set(meshes.map((k) => geFloat(commands[k + 12]!).toFixed(1))).size, 3);
+  const each = strengths(commands).filter((s) => s && s !== 0xff);
+  assert.deepEqual(each, Array(3).fill(Math.floor(dark! / 3)));
+  assert.equal(commands.filter((w) => w === 0xd3000201).length, 3, "the marks cleared each time");
+});
+
+test("a soft one is drawn fewer times as the list fills, and more only with room to spare", () => {
+  const q = quest();
+  q.cpu.setU8(SAVED, 3);
+  const times = (left: number) =>
+    q.draw({ used: 0x2c000 - left }).commands.filter((w) => w === 0x3a000000).length;
+  const one = q.draw({ used: 0x2c000 - 0x8000 }).commands.length;
+  const pass = (one / 3) * 4;
+  assert.equal(times(0x8000), 3);
+  assert.equal(times(pass * 2.5), 2);
+  assert.equal(times(pass * 3.5), 2, "three would fit, but only just");
+  assert.equal(times(pass * 1.5), 1);
+  assert.equal(times(0x8000), 3);
+});
+
+test("a monster mostly in the ground has no shadow, and gets it back once all of it is out", () => {
+  const q = quest();
+  const [whole] = strengths(q.draw().commands);
+  q.joints(0, -300, -300, -400);
+  assert.deepEqual(q.draw(), { commands: [], discs: 1, matrix: null });
+  q.joints(0, 300, 300, 400, 400, 400, -100);
+  for (let k = 0; k < 15; k++) q.draw();
+  const [first] = strengths(q.draw().commands);
+  assert.ok(first! > 0 && first! < whole! / 6, `${first} with a wing still under`);
+  q.joints(0, 300, 300, 400);
+  for (let k = 0; k < 15; k++) q.draw();
+  assert.equal(strengths(q.draw().commands)[0], whole);
+  // Met again standing, after frames without it: at once.
+  q.joints(0, -300, -300, -400);
+  q.draw();
+  for (let k = 0; k < 4; k++) q.away();
+  q.joints(0, 300, 300, 400);
+  assert.equal(strengths(q.draw().commands)[0], whole);
+});
+
+test("a glow, added to what's behind it, casts none", () => {
+  const q = quest();
+  // A wing by the game's blend, a glow, and a part with none after it.
+  q.more(0x21000001, 0xdf000032, 0x0a200000, 0xdf0000a2, 0x0a300000, 0x21000000, 0x0a400000);
+  const calls = q.draw().commands.filter((w) => w >>> 24 === 0x0a);
+  assert.deepEqual(calls, [0x0a100000, 0x0a200000, 0x0a400000]);
+});
+
+test("they're drawn where the nearest monster's disc was, by the depth", () => {
+  const q = quest();
+  const far = 0x09a14400;
+  const ground = 0x09a14480;
+  for (let k = 0; k < 0x28; k += 4) q.cpu.setU32(far + k, q.cpu.u32(NODE + k));
+  q.cpu.setU32(ground, NODE_TABLE);
+  q.cpu.setU32(ground + 0x24, 0);
+  const { commands } = q.draw({
+    then: () => {
+      q.cpu.setU32(BUCKETS, far); // the farthest bucket
+      q.cpu.setU32(far + 8, 0);
+      q.cpu.setU32(BUCKETS + 2 * 4, ground); // between them, some of the stage
+      q.cpu.setU32(ground + 8, 0);
+    },
+  });
+  assert.equal(q.cpu.u32(BUCKETS), 0);
+  assert.notEqual(q.cpu.u32(FEET + 8), 0, "ours, in the nearest's place");
+  assert.ok(commands.length);
+  assert.ok(commands.indexOf(0x23000001) < commands.indexOf(0x0a100000), "depth tested");
+});
+
+/** A second monster whose shadow's alpha is `alpha()`: drawn by a mesh of its own. */
+function second(q: ReturnType<typeof quest>, alpha: () => number) {
+  const { cpu } = q;
+  const [unit, table, node, effect] = [0x090c0000, 0x09a13600, 0x09a14500, 0x09a14580];
+  for (let k = 0; k < 0x300; k += 4) cpu.setU32(unit + k, cpu.u32(MONSTER + k));
+  cpu.setU32(unit, table);
+  cpu.setU32(table + 0xc, table + 0x80);
+  cpu.setU32(table + 0x30, table + 0x84);
+  cpu.native.set(table + 0x80, () => {
+    const at = cpu.u32(EXTERNS.rf_shadows_list);
+    const words = [
+      ...[0.5, 1, 0].map((v, k) => ge(0x63 + k, v)),
+      ...Array<number>(12).fill(0x55808080),
+      0x3a000000,
+      ...[1, 0, 0, 0, 1, 0, 0, 0, 1, 500, -700, -4500].map((v) => ge(0x3b, v)),
+      0x0a900000,
+    ];
+    words.forEach((w, k) => cpu.setU32(at + k * 4, w));
+    cpu.setU32(EXTERNS.rf_shadows_list, at + words.length * 4);
+    return 0;
+  });
+  cpu.native.set(table + 0x84, alpha);
+  cpu.setU32(MANAGER + 0x1224, unit);
+  cpu.setU32(node, NODE_TABLE);
+  cpu.setU32(node + 0x24, effect);
+  cpu.setU32(effect, SHADOW_TABLE);
+  cpu.setU32(effect + 0xc, unit);
+  /** The meshes drawn, in turn: true for the second's. */
+  return () => {
+    const { commands, discs } = q.draw({
+      then: () => {
+        cpu.setU32(BUCKETS + 3 * 4, node); // the first taken
+        cpu.setU32(node + 8, FEET);
+      },
+    });
+    assert.equal(discs, 1);
+    return commands.filter((w) => w >>> 24 === 0x0a).map((w) => w === 0x0a900000);
+  };
+}
+
+test("a faint shadow is drawn after a dark one, and one unseen not at all", () => {
+  const q = quest();
+  let alpha = 255;
+  const draws = second(q, () => alpha);
+  assert.deepEqual(draws(), [true, false], "as dark: as they come");
+  alpha = 40;
+  draws();
+  assert.deepEqual(draws(), [false, true], "it would leave its shape pale in the other");
+  alpha = 0;
+  assert.deepEqual(draws(), [false]);
+});
+
+test("near a full list a shadow stays what it was: its own shape, or the disc", () => {
+  const q = quest();
+  const near = { used: 0x2c000 - 0x2000 };
+  assert.equal(q.draw(near).discs, 2, "the disc");
+  assert.equal(q.draw(near).discs, 2);
+  assert.equal(q.draw().discs, 1, "its own, with room to spare");
+  assert.equal(q.draw(near).discs, 1);
+  assert.equal(q.draw({ used: 0x2c004 }).discs, 2);
+});
+
+test("up a slope, a monster's low parts aren't in the ground", () => {
+  const q = quest({ light: [0, 1, 0] });
+  q.ground(-200, 0.4);
+  const [whole] = strengths(q.draw().commands);
+  // A tail and feet level with it, where the ground is 160 higher.
+  q.jointsAt([0, 5], [400, 5], [400, 10], [400, 20]);
+  assert.equal(strengths(q.draw().commands)[0], whole);
+  q.jointsAt([0, 5], [400, -300], [-400, -300], [-400, -200]);
+  assert.equal(q.draw().commands.length, 0, "and it's in it all the same");
+});
+
+test("a soft one whose list grew too much for three is as dark in two", () => {
+  const q = quest();
+  const [dark] = strengths(q.draw().commands);
+  q.cpu.setU8(SAVED, 3);
+  q.draw();
+  const pass = (q.draw().commands.length * 4) / 3;
+  q.more(...Array<number>(600).fill(0x0a200000)); // each pass 2,400 bytes more
+  const { commands } = q.draw({ used: 0x2c000 - Math.floor(pass + 2400) * 2.5 });
+  assert.deepEqual(
+    strengths(commands).filter((s) => s && s !== 0xff),
+    [Math.floor((Math.floor(dark! / 3) * 3) / 2), Math.floor(dark! / 2)],
+  );
+});
+
+test("another game_sub is told apart", () => {
+  assert.equal(typeof findShadowDraw(Buffer.alloc(0x400), 0x09c00000), "string");
+});
+
+for (const region of ["EU", "US", "JP", "FUC"] as Region[]) {
+  const disc = realDisc(region);
+  test(`${region}: monster shadows go in`, { skip: disc.skip }, async () => {
+    const source = openDisc(disc.path);
+    const game = await loadGame(source, new PatchableImage(source).iso);
+    const settings = applyWhetstoneSettings(defaultWhetstoneSettings(), {
+      "hud.monsterShadows": "on",
+    });
+    const { reports } = applyMods(game, new Edits(game), settings, {});
+    const mine = reports.filter((r) => r.title === "Monster shadows");
+    assert.deepEqual(
+      mine.map((r) => r.summary),
+      ["Monster shadows: on (change it in game)"],
+    );
+  });
+}

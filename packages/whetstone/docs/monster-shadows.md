@@ -1,0 +1,79 @@
+# Monster shadows
+
+`hud.monsterShadows` (on; `src/patches/monster-shadows.ts`,
+`blob/monster-shadows.c`; OFF, ON or SOFT under "Monster shadows" in the START menu): in a quest, a
+monster's shadow is its own shape, wings, tail and all, and moves as it does.
+It falls on the ground away from the area's light, and is fainter the higher
+the monster flies. The original lays one soft, round disc under every monster.
+Small monsters have them too; hunters and Comrades keep the game's, and so does
+Kirin, whose "shadow" is a glow on the ground.
+
+## What the game does
+
+A unit's shadow is an effect with an object in the scene's layer 6, after the
+ground and the solid things. Its draw lays a flat mesh of 208 vertices under
+the unit, level whatever the ground is, at a size and an alpha the unit gives.
+The addresses are in `src/patches/monster-shadows.ts`.
+
+## How it draws
+
+- **In the disc's place.** Before the scene is drawn (hook 8), the monsters'
+  shadows are taken out of layer 6 and one object of ours goes in. It has each
+  monster drawn once more and rewrites the commands that makes, in place in
+  the frame's list: only what places and draws the mesh stays, so it needs no
+  model of its own and is always in the monster's pose.
+- **Flattened.** Each world matrix is projected onto the ground along the
+  area's first light, which is among the monster's own commands. A low light's
+  shadow leans no more than `SLANT`, so it stays by the monster.
+- **The ground** is a plane through the stage's floor (`blob/floor.h`) round
+  where the shadow falls. A bump is eased into over a few frames; a step of
+  more than `STEP`, as off a ledge, is another floor and is there at once. The
+  shadow is drawn a little nearer the camera than it is, so uneven ground
+  doesn't cut it.
+- **Each pixel once.** The stencil (the framebuffer alpha's top bit, as
+  [monster wounds](monsters.md#monster-wounds) use it) keeps overlapping limbs
+  and overlapping monsters from darkening the ground twice. It's cleared
+  after. The [hunter silhouette](hud.md#hunter-silhouette)'s marks keep a
+  shadow off your hunter, but not a soft one's later passes: the stencil is one
+  bit, so clearing it for them takes those off too. [Attack
+  hitboxes](hud.md#attack-hitboxes), drawn after, lie over their feet for the
+  same reason.
+- **Soft.** The same drawn three times, each a third as dark, with the light
+  moved a little each time (`SPREAD`): the edge blurs more the higher the part
+  that casts it. The stencil is cleared between them. When the list hasn't room
+  for all three, as with a pack of small monsters, it's drawn twice or once.
+- **In the ground.** A Basarios waiting as a rock has its wings and legs under
+  it, and flattened they'd lie round the rock. With under half its joints over
+  the ground a monster has no shadow, the game's disc neither. As it comes out
+  its shadow comes back, hardly at all until its last wing is out.
+- **[Cloaked](pact-monsters.md#cloaked)** monsters' shadows are as faint as they are, and they have no
+  disc where a shadow can't be.
+- **With [60 FPS](frame-rate.md#60-fps)** a shadow's place and the camera go
+  halfway in the added frames, but not its pose: its copies of a monster's bones
+  would fill what's kept of a list (2,136 matrices of 1,536 with soft shadows
+  and a pack), and then nothing would.
+
+The game's own disc is drawn where that can't be: no floor, a monster whose
+own place is in the ground (as swimmers'), ground seen from below, ground turned from the light, a thirteenth monster (the nearest twelve have shadows), or a display list
+over `ROOM` (176 KB of its 256), which only a crowd of large monsters gets near.
+
+## Limits
+
+- The shadow is flat, so it doesn't climb a wall or bend over a ledge: past an
+  edge it carries on at the ledge's height.
+- It lies over the feet of hunters and monsters standing in it, a little, and
+  doesn't darken the rest of them.
+- Fur and manes made of flat sheets cast the whole sheet, so a Rajang's shadow
+  has straight edges there.
+
+## Cost
+
+A monster's vertices go through the GE once more, or up to three times more
+for a soft shadow. In fights on 2026-12-31 (PPSSPP's estimate,
+`scripts/hunt/profile-ge.ts`) the frame's list took this much longer than
+with the game's discs, and the game stayed at 30 frames a second at 222 MHz:
+
+| Fight                                      | On        | Soft      |
+| ------------------------------------------ | --------- | --------- |
+| One large monster                          | 11 to 15% | 34 to 48% |
+| One with a pack of small monsters round it | 27%       | 71%       |

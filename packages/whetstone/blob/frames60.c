@@ -284,7 +284,7 @@ static inline __attribute__((always_inline)) u32 whole(const u32 *m, u32 op) {
  */
 static void walk(u32 *pc, struct walked *out, u32 seen) {
   u32 *const lo = (u32 *)(gfx + GFX_HEADS), *const hi = (u32 *)(gfx + GFX_END);
-  u32 base = 0, key = 0, seed = 0, n = 0, at = 0, count = 0, jumps = JUMPS, tagged = 0, free = 0;
+  u32 base = 0, key = 0, seed = 0, n = 0, at = 0, count = 0, jumps = JUMPS, tagged = 0, free = 0, still = 0;
   u16 tails[HEADS];
   struct model *model = 0;
   for (u32 h = 0; h < HEADS; h++) out->heads[h] = 0;
@@ -300,6 +300,8 @@ static void walk(u32 *pc, struct walked *out, u32 seen) {
     if (kind == NOP) {
       /* A tag has its world matrix right behind it. */
       if (!(w & TAG && pc + 14 < hi && pc[1] >> 24 == GE_WORLD_AT && whole(pc + 2, GE_WORLD_AT + 1))) {
+        if (w == RF_FRAME_STILL) still = 1;
+        if (w == RF_FRAME_MOVING) still = 0;
         pc++;
         continue;
       }
@@ -339,10 +341,12 @@ static void walk(u32 *pc, struct walked *out, u32 seen) {
         seed = 0;
       }
       key = key * 33 + w;
+      const int kept = !still || w >> 24 == GE_WORLD_AT;
       while (m + 12 < hi && whole(m, data)) {
-        if (at + n < MATRICES) out->matrices[at + n] = m;
-        n++;
         m += 12;
+        if (!kept) continue;
+        if (at + n < MATRICES) out->matrices[at + n] = m - 12;
+        n++;
       }
       pc = m;
     } else if (kind == CALL || kind == PRIM) {

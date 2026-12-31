@@ -564,6 +564,32 @@ test("a list as full as is kept goes halfway to its last model", () => {
   assert.deepEqual(w.drawn.at(-1)!.placed, [15, 0, -500]);
 });
 
+test("a copy whose bones are said to be still goes halfway in place, and fills nothing", () => {
+  const draws = (at: number): Draw[] => [
+    { model: 0x100, tag: 0x1000, at: [at, 0, 0], place: [at, 0, -500] },
+    ...Array.from({ length: 4 }, (_, k) => ({
+      ...(k === 0 && { raw: 0x00534801 }), // RF_FRAME_STILL
+      model: 0x100,
+      tag: 0x2000 + k,
+      at: [at, 0, 0] as [number, number, number],
+      bones: 500,
+      place: [at, 1, -500] as [number, number, number],
+    })),
+    // RF_FRAME_MOVING
+    { raw: 0x00534800, model: 0x100, tag: 0x3000, at: [at, 0, 0], place: [at, 2, -500] },
+  ];
+  const last = (watch: number) => {
+    const w = world();
+    for (const at of [0, 10]) w.frame(draws(at), { camera: 0 });
+    w.frame(draws(20), { camera: 0, watch, see: watch });
+    return w.drawn.at(-1)!;
+  };
+  assert.deepEqual(last(0).seen, [15, 0, 0]);
+  assert.deepEqual(last(5).seen, [15, 0, 0], "one after them");
+  assert.deepEqual(last(2).placed, [15, 1, -500]);
+  assert.deepEqual(last(2).seen, [20, 0, 0], "its pose is the later frame's");
+});
+
 test("a feature's cut has nothing halfway, once, from the first list with its view", () => {
   const w = world();
   const draws = (x: number): Draw[] => [
