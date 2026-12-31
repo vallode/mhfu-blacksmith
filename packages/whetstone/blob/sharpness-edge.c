@@ -148,6 +148,7 @@ static const struct rf_setting setting = {
     chosen,
     set,
     RF_GROUP_HUD,
+    .kind = RF_ROW_SWITCH,
 };
 
 void rf_sharpness_edge_init(u32 reason, u8 *save) {

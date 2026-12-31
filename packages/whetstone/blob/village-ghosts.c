@@ -1381,6 +1381,7 @@ static struct rf_setting setting = {
     get_on,
     set_row,
     RF_GROUP_ONLINE,
+    .kind = RF_ROW_SWITCH,
 };
 static u32 get_on(void) {
   const u32 net = rf_ghost_box.net;
@@ -1458,6 +1459,7 @@ static const struct rf_setting auto_setting = {
     auto_connect,
     set_auto,
     RF_GROUP_ONLINE,
+    .kind = RF_ROW_SWITCH,
 };
 
 /* Whether peer `k` is to be seen here: heard from lately, in the village, in the same place. */

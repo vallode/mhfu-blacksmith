@@ -662,6 +662,7 @@ static const struct rf_setting status_setting = {
     get_status,
     set_status,
     RF_GROUP_NUMBERS,
+    .kind = RF_ROW_SWITCH,
 };
 
 static const char *const comrade_names[2] = {"OFF", "ON"};
@@ -678,6 +679,7 @@ static const struct rf_setting comrade_setting = {
     get_comrade,
     set_comrade,
     RF_GROUP_NUMBERS,
+    .kind = RF_ROW_SWITCH,
 };
 
 void rf_damage_init(u32 reason, u8 *save) {

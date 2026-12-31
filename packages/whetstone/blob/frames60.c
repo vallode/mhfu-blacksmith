@@ -245,6 +245,7 @@ static const struct rf_setting frames60_setting = {
     setting,
     set,
     RF_GROUP_CAMERA,
+    .kind = RF_ROW_SWITCH,
 };
 
 /* What a command is to the walk; most are nothing to it, and passed over. */

@@ -194,6 +194,7 @@ static const struct rf_setting setting = {
     chosen,
     set,
     RF_GROUP_ONLINE,
+    .kind = RF_ROW_SWITCH,
 };
 
 void rf_signal_bars_init(u32 reason, u8 *save) {

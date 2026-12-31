@@ -346,7 +346,7 @@ static void set(u32 choice) {
 }
 
 static const struct rf_setting setting = {"Link to Discord", help, choices, 2, get, set,
-                                         RF_GROUP_ONLINE};
+                                         RF_GROUP_ONLINE, .kind = RF_ROW_OPENS};
 
 /* --- village-ghosts.c's calls. --- */
 

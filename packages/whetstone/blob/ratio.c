@@ -1132,6 +1132,7 @@ const struct rf_setting rf_ratio_edges_setting = {
     edges_on,
     set_edges,
     RF_GROUP_HUD,
+    .kind = RF_ROW_SWITCH,
 };
 
 static const char *const size_names[SIZES] = {"100%", "75%", "50%"};
@@ -1269,6 +1270,7 @@ const struct rf_setting rf_ratio_width_setting = {
     width_choice,
     open_width,
     RF_GROUP_HUD,
+    .kind = RF_ROW_OPENS,
 };
 
 void rf_ratio_init(u32 reason, u8 *save) {

@@ -457,6 +457,7 @@ static const struct rf_setting cue_setting = {
     cue_chosen,
     cue_choose,
     RF_GROUP_HUD,
+    .kind = RF_ROW_SWITCH,
 };
 
 static void gather_cue_draw(u8 *hud, int was_shown);

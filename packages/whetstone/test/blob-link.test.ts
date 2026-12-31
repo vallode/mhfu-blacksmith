@@ -174,6 +174,25 @@ test("every feature's settings fit the START menu, with all of them linked", () 
   assert.ok(count <= room, `${count} of ${room}`);
 });
 
+test("every setting of OFF and ON is a switch in the START menu, and one that opens a panel says so", () => {
+  const blob = new URL("../blob/", import.meta.url);
+  let switches = 0;
+  for (const file of readdirSync(blob).filter((f) => f.endsWith(".c"))) {
+    const source = readFileSync(new URL(file, blob), "utf8");
+    const lists = [...source.matchAll(/const char \*const (\w+)\[\w*\] = \{"OFF", "ON"\};/g)];
+    for (const [setting, name] of source.matchAll(/struct rf_setting (\w+) = \{.*?\};/gs)) {
+      const fields = setting.replaceAll(/"(\\.|[^"\\])*"/g, "");
+      if (!lists.some(([, list]) => new RegExp(`\\b${list}\\b`).test(fields))) continue;
+      switches++;
+      assert.match(setting, /\.kind = RF_ROW_SWITCH/, `${file} ${name}`);
+    }
+    // ppsspp-setup.c's comes up by itself.
+    if (/ rf_menu_panel\(&/.test(source) && !["menu.c", "ppsspp-setup.c"].includes(file))
+      assert.match(source, /\.kind = RF_ROW_OPENS/, file);
+  }
+  assert.ok(switches > 15);
+});
+
 test("every feature's menu entries fit each START menu, with all of them linked", () => {
   const blob = new URL("../blob/", import.meta.url);
   const room = Number(
