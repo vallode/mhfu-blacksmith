@@ -596,28 +596,16 @@ static char title[40];
 static char items_title[RF_ITEM_SET_NAME + 56]; /* ~C05, the name, " ~C03(Loaded)", ~C00 */
 static char name[NAME_COLUMNS * 3 + 1];
 static char amount[12];
-static char help[128];
+static char help[192];
 
 /*
- * The help, with the confirm and back buttons' icons as the disc has them
- * (× and ○, or ○ and × on Japanese discs), filled in by rf_item_sets_init.
- * ~B00 is ○, ~B01 ×, ~B02 △, ~B03 □ and ~B07 SELECT.
+ * The help, as a disc that confirms on × has it: rf_copy_buttons gives it the
+ * disc's own. ~B00 is ○, ~B01 ×, ~B02 △, ~B03 □ and ~B07 SELECT.
  */
-#define CONFIRM_ICON '1'
-#define BACK_ICON '0'
-static char hints[] = "~B01Load  ~B02Register\n~B03Delete  ~B07Name";
-static char ask_register[] = "Register the pouch\nas this set?\n\n~B01Yes  ~B00No";
-static char ask_replace[] = "Replace this set\nwith the pouch?\n\n~B01Yes  ~B00No";
-static char ask_delete[] = "Delete this set?\n\n\n~B01Yes  ~B00No";
-
-/* Swaps the confirm and back icons in `s`, for a disc whose confirm is ○. */
-static void swap_icons(char *s) {
-  for (; *s; s++) {
-    if (s[0] != '~' || s[1] != 'B' || s[2] != '0') continue;
-    if (s[3] == CONFIRM_ICON) s[3] = BACK_ICON;
-    else if (s[3] == BACK_ICON) s[3] = CONFIRM_ICON;
-  }
-}
+static const char *const hints = "~B01Load  ~B02Register\n~B03Delete  ~B07Name";
+static const char *const ask_register = "Register the pouch\nas this set?\n\n~B01Yes  ~B00No";
+static const char *const ask_replace = "Replace this set\nwith the pouch?\n\n~B01Yes  ~B00No";
+static const char *const ask_delete = "Delete this set?\n\n\n~B01Yes  ~B00No";
 static const char *const empty_set = "~C10Empty~C00";
 static const char text_format[] = "%s";
 
@@ -709,13 +697,12 @@ static void draw(u8 *q) {
   const char *text = hints;
   if (view == ASK_DELETE) text = ask_delete;
   else if (view == ASK_REGISTER) text = count(cursor) ? ask_replace : ask_register;
-  else if (message) {
-    p = rf_copy(help, hints);
+  p = rf_copy_buttons(help, text, (u32)rf_box_confirm);
+  if (text == hints && message) {
     *p++ = '\n';
     *rf_copy(p, message) = 0;
-    text = help;
   }
-  rf_draw_window(hud, &help_rect, text, ALPHA);
+  rf_draw_window(hud, &help_rect, help, ALPHA);
 }
 
 static const char *const label = "Item Sets";
@@ -753,8 +740,5 @@ void rf_item_sets_init(u32 reason, u8 *s) {
   items_page = 0;
   stale = 1;
   message = 0;
-  if ((u32)rf_box_confirm == RF_BUTTON_CIRCLE && hints[3] == CONFIRM_ICON) {
-    swap_icons(hints), swap_icons(ask_register), swap_icons(ask_replace), swap_icons(ask_delete);
-  }
   rf_on(RF_HOOK_MENU, menu);
 }

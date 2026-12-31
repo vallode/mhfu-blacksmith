@@ -38,6 +38,7 @@
  */
 #include "rf.h"
 #include "rf-util.h"
+#include "text-now.h"
 #include "pad-lock.h"
 #include "captured.h"
 
@@ -1993,6 +1994,9 @@ static void island_list(u8 *hud) {
   const s32 sx = BX + (BW - w) / 2, sy = CHART_Y + (CHART_H - h) / 2;
   fill(hud, CX0 + 1, CY0 + 2, (u32)(CX1 - CX0 - 2), (u32)(CY1 - CY0 - 4), 0, 0, 0, 0x78);
   window(hud, (u32)sx, (u32)sy, (u32)w, (u32)h);
+  /* The printer keeps 128 runs of text a layer a frame, a run a colour, and ten rows alone are
+   * about that: what's queued is drawn as we go, or the last rows and the buttons wouldn't be. */
+  rf_text_now(*rf_printer);
   line_put(C_GOLD "Islands");
   line_print_shadow(sx + 14, sy + 8);
   fill(hud, sx + 12, sy + 24, (u32)(w - 24), 1, TRIM, 0xc0);
@@ -2021,6 +2025,7 @@ static void island_list(u8 *hud) {
       line_number(all);
       line_print_shadow_right(sx + w - 14, y);
     }
+    rf_text_now(*rf_printer);
     y += LIST_ROW;
   }
   if (list_top) list_arrow(hud, sx + w / 2, sy + 17, -1);

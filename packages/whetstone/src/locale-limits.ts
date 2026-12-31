@@ -500,6 +500,37 @@ export function limitForBlobString(objectName: string, english: string): StringL
     };
   }
 
+  // The Item Box's list screens (`item-sets.c`, `wardrobe.c`): help 160 px wide -> 20 cols inside
+  if (
+    (objectName === "item-sets.o" || objectName === "wardrobe.o") &&
+    enLines > 1 &&
+    !english.startsWith("\n")
+  ) {
+    // A result ("Set 1", "Registered.") goes under the buttons, so they leave it two lines.
+    const maxLines = (objectName === "wardrobe.o" ? 5 : 4) - (english.startsWith("~B") ? 2 : 0);
+    return {
+      maxCols: 20,
+      maxLines,
+      note: `Buttons or a question under the list (max 20 cols × ${maxLines} lines).`,
+    };
+  }
+  // The header over Change Equipment (`wardrobe.c`: HEADER_W = 240 -> 32 cols inside)
+  if (objectName === "wardrobe.o" && /^~B\d\d.*~B\d\d/.test(english)) {
+    return { maxCols: 32, maxLines: 1, note: "Buttons over the equipment (max 32 cols, 1 line)." };
+  }
+
+  // PPSSPP's setup (`ppsspp-text.c`): the window (as link.c's), its button, and the Online row's help
+  if (objectName === "ppsspp-text.o" && enLines > 1) {
+    const help = maxEnLineCols <= 28;
+    const [maxCols, maxLines] = help ? [28, 6] : [49, 8];
+    return {
+      maxCols,
+      maxLines,
+      wrap: true,
+      note: `PPSSPP setup ${help ? "help" : "window"} (max ${maxCols} cols × ${maxLines} lines).`,
+    };
+  }
+
   // Discord link modal (`link.c`: WIDTH = 360 -> 49 cols inside)
   if (objectName === "link.o" && enLines > 1) {
     const maxCols = maxEnLineCols <= 28 ? 28 : 49;

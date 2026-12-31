@@ -76,7 +76,11 @@
       "Name ": "Name ",
       "~C05Item Sets ": "~C05Item Sets ",
       "~C10Empty~C00": "~C10Empty~C00",
-      " ~C03(Loaded)": " ~C03(Loaded)"
+      " ~C03(Loaded)": " ~C03(Loaded)",
+      "~B01Load  ~B02Register\n~B03Delete  ~B07Name": "~B01Load  ~B02Register\n~B03Delete  ~B07Name",
+      "Delete this set?\n\n\n~B01Yes  ~B00No": "Delete this set?\n\n\n~B01Yes  ~B00No",
+      "Replace this set\nwith the pouch?\n\n~B01Yes  ~B00No": "Replace this set\nwith the pouch?\n\n~B01Yes  ~B00No",
+      "Register the pouch\nas this set?\n\n~B01Yes  ~B00No": "Register the pouch\nas this set?\n\n~B01Yes  ~B00No"
     },
     "put-all.o": {
       "Put all in Item Box": "Put all in Item Box",
@@ -104,9 +108,15 @@
       "~C03Worn~C00": "~C03Worn~C00",
       " ~C03(Worn)": " ~C03(Worn)",
       "Weapon": "Weapon",
+      "~B01Wear  ~B02Register\n~B03Delete  ~B07Name\n~B04Pieces  ~B05Dyes": "~B01Wear  ~B02Register\n~B03Delete  ~B07Name\n~B04Pieces  ~B05Dyes",
+      "~B01Wear  ~B02Register\n~B03Delete  ~B07Name\n~B05Dyes": "~B01Wear  ~B02Register\n~B03Delete  ~B07Name\n~B05Dyes",
+      "Delete this look?\n\n\n~B01Yes  ~B00No": "Delete this look?\n\n\n~B01Yes  ~B00No",
+      "Register what you\nwear as this look?\n\n~B01Yes  ~B00No": "Register what you\nwear as this look?\n\n~B01Yes  ~B00No",
+      "Replace this look\nwith what you\nwear?\n~B01Yes  ~B00No": "Replace this look\nwith what you\nwear?\n~B01Yes  ~B00No",
       "~C05Trim:~C00 ": "~C05Trim:~C00 ",
       "~C05Body:~C00 ": "~C05Body:~C00 ",
       "Mixed": "Mixed",
+      "~B01Next  ~B03Previous\n~B02Original  ~B00Back": "~B01Next  ~B03Previous\n~B02Original  ~B00Back",
       "\n~B04~B05Turn": "\n~B04~B05Turn",
       "Everything": "Everything",
       "Head": "Head",
@@ -125,6 +135,9 @@
       "Pink": "Pink",
       "White": "White",
       "Black": "Black",
+      "~B01Take off  ~B00Back": "~B01Take off  ~B00Back",
+      "~B01Wear  ~B03Take off  ~B00Back": "~B01Wear  ~B03Take off  ~B00Back",
+      "~B01Wear  ~B00Back": "~B01Wear  ~B00Back",
       "\n~B07Show: ": "\n~B07Show: ",
       "~C05Show~C00": "~C05Show~C00",
       "All": "All"

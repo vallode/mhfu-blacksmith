@@ -48,7 +48,7 @@ import type { LoadedOverlay } from "../game/load.js";
 import type { LoaderPlan } from "../loader-plan.js";
 import { notApplied, type Report } from "../report.js";
 import { type CallGroup, callTrack, type HookCall, type HookSites } from "./game-hooks.js";
-import { findTextExterns, RGBA_SPRITE_TABLE } from "./hud-text.js";
+import { findTextDraw, findTextExterns, RGBA_SPRITE_TABLE } from "./hud-text.js";
 import { findSpriteExterns } from "./monster-hp.js";
 import { prepareAcclimation } from "./perks-acclimation.js";
 import { MITHRIDATISM_OFF, prepareMithridatism } from "./perks-mithridatism.js";
@@ -316,6 +316,8 @@ export function preparePerks(
 
   const text = findTextExterns(vanillaEboot, sites);
   if (typeof text === "string") return text;
+  const textDraw = findTextDraw(vanillaEboot, segment);
+  if (typeof textDraw === "string") return textDraw;
   const sound = findSoundExterns(vanillaEboot, segment);
   if (typeof sound === "string") return sound;
   const sprites = findSpriteExterns(vanillaEboot, segment) ?? {
@@ -337,6 +339,7 @@ export function preparePerks(
     ...text,
     ...sound,
     ...sprites,
+    rf_text_draw: textDraw,
     rf_chat_talk: talk,
     rf_show_message: showMessage,
     rf_town_hud: hud,
