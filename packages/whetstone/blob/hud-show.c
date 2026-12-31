@@ -102,6 +102,11 @@ static u32 mode_of(u32 part) {
   return own && *own && *own <= MODES ? *own - 1u : every_mode();
 }
 int rf_show_items_middle(void) { return items_place() == 1; }
+u32 rf_show_items_top(const u8 *hunter) {
+  if (!rf_show_items_middle()) return 0;
+  if (!hunter || hunter[HUNTER_WEAPON_KIND] == EQUIPMENT_MELEE) return BAR_TOP;
+  return *(const u32 *)(hunter + UNIT_MOTION_FLAGS) & ITEM_BARRED ? BAR_TOP_AMMO_LIST : BAR_TOP_AMMO;
+}
 
 /* Frames the map should stay for what's new since the last one: each is looked at every frame. */
 static u32 map_news(const u8 *hud, const u8 *hunter) {

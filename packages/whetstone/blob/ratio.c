@@ -965,7 +965,7 @@ static const struct {
 } parts[] = {
     [PANEL] = {TOP, LEFT, 8, 8, hud_size, 8, 6, 200, 46},
     [MAP] = {TOP, RIGHT, 468, 32, map_size, 316, 32, 468, 184}, /* drawn 152 x 152 at (316, 32) */
-    [ITEMS] = {BOTTOM, RIGHT, 472, 260, hud_size, 312, 200, 472, 262},
+    [ITEMS] = {BOTTOM, RIGHT, 472, 260, hud_size, 312, BAR_TOP, 472, 262},
     /* Ours, across from the item bar (rf_ratio_corner): not always there, so not in the width's panel. */
     [CORNER] = {BOTTOM, LEFT, 8, 260, hud_size, 0, 0, 0, 0},
     /* Ours, centred along the bottom edge (rf_ratio_bottom: monster health): stays centred on wider screens. */
@@ -1006,8 +1006,10 @@ static void part_leave(u32 part, u32 out, struct place *p) {
                                          : MIDDLE_Y;
   const s32 end = (back ? 0 : across ? WIDTH : HEIGHT) - home;
   const s32 edge = home + (s32)((float)end * (across ? back_x : back_y)) + (back ? -LEAVE_PAST : LEAVE_PAST);
+  /* The item bar with a gunner's ammo over it, whoever's it is; its list only shows with the bar in place. */
+  const s32 top = part == ITEMS ? BAR_TOP_AMMO : parts[part].top;
   const s32 from = across ? squash(back ? parts[part].right : parts[part].left, p->x, p->size) + p->dx
-                          : squash(back ? parts[part].bottom : parts[part].top, p->y, p->size) + p->dy;
+                          : squash(back ? parts[part].bottom : top, p->y, p->size) + p->dy;
   const s32 by = (edge - from) * (s32)(out * out) / (SHOW_OUT * SHOW_OUT);
   if (across) p->dx = (s16)(p->dx + by);
   else p->dy = (s16)(p->dy + by);

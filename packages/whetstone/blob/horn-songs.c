@@ -55,6 +55,9 @@ __attribute__((weak)) int rf_show_items_middle(void); /* hud-show.c */
 
 static const u8 *save;
 static u32 held; /* frames L has been held */
+static u8 listed_now;
+/* Whether the list is on screen: the wishlist's notice, in the same corner, waits for it to go. */
+int rf_horn_songs_open(void) { return listed_now; }
 
 static u32 chosen(void) {
   const struct rf_save_data *d = rf_save_data();
@@ -201,6 +204,7 @@ static void notes(u8 *hud, const struct listing *l, u32 x, u32 y, u32 step) {
 
 static void draw(u8 *hud) {
   const u32 mode = chosen();
+  listed_now = 0;
   if (mode == OFF || held < HOLD || !*rf_printer) return;
   if ((*(const u32 *)(hud + HUD_FLAGS) & HUD_HIDDEN) || hud[HUD_MENU_OPEN] || rf_paused(save)) return;
   const u8 *hunter = *(u8 *const *)(hud + HUD_HUNTER);
@@ -223,6 +227,7 @@ static void draw(u8 *hud) {
     count++;
   }
   if (!count) return;
+  listed_now = 1;
 
   /* Placed and sized as the item bar in the other corner is, so that they stay level. */
   if (rf_ratio_corner) rf_ratio_corner();
@@ -288,7 +293,7 @@ static const struct rf_setting setting = {
 void rf_horn_songs_init(u32 reason, u8 *s) {
   (void)reason;
   save = s;
-  held = 0;
+  held = listed_now = 0;
   if (rf_add_setting) rf_add_setting(&setting);
   rf_on(RF_HOOK_HUD, draw);
   rf_on(RF_HOOK_PAD, pad);

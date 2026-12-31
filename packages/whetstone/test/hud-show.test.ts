@@ -300,6 +300,33 @@ test("MIDDLE: the item bar's middle is the screen's, at every size and on a wide
     }
 });
 
+test("a hidden item bar takes a gunner's ammo over it off the screen too", () => {
+  for (const size of [0, 1, 2])
+    for (const place of [1, 2]) {
+      const g = on({ items: HELD, place, size });
+      const ammo: [number, number][] = [
+        [312, 184],
+        [472, 200],
+      ];
+      assert.ok(g.settle(ITEMS, ammo, OUT + 1)[0]![1]! >= 272, `size ${size}, place ${place}`);
+    }
+});
+
+test("where a bar in the middle starts, for what goes over it", () => {
+  const top = (place: number) => {
+    const g = on({ place });
+    return () => g.blobCall("rf_show_items_top", [HUNTER]) >>> 0;
+  };
+  assert.equal(top(1)(), 0, "in the corner nothing's over it");
+  const g = on({ place: 2 });
+  const at = () => g.blobCall("rf_show_items_top", [HUNTER]) >>> 0;
+  assert.equal(at(), 200);
+  g.cpu.setU8(HUNTER + BOX_TYPE, 6);
+  assert.equal(at(), 184, "a gunner's ammo");
+  g.cpu.setU32(MOTION, 1);
+  assert.equal(at(), 122, "and their list, with L");
+});
+
 test("the text the item bar queues goes where it does", () => {
   const g = on({ place: 2 });
   assert.equal(queued(g, ITEMS, "AB").at[0], 354 - 152);
