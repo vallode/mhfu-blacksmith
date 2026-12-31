@@ -9,6 +9,7 @@ import {
   offers,
   QUEST,
   quest,
+  REWARD_BOX,
   setInfest,
   take,
   TABLES,
@@ -74,7 +75,8 @@ function emergencyQuest(draws = false, stake?: number) {
 }
 
 const pactOpen = (q: Quest) => q.cpu.call(q.symbol("rf_pact_open"), []) >>> 0;
-const again = (q: Quest, em: number) => q.cpu.call(q.symbol("rf_pact_again"), [HUD, em]);
+const again = (q: Quest, em: number, count = 1) =>
+  q.cpu.call(q.symbol("rf_pact_again"), [HUD, em, count]);
 const owed = (q: Quest, times: number) => q.cpu.call(q.symbol("rf_pact_owed"), [times]);
 const timeShare = (q: Quest) => q.cpu.call(q.symbol("rf_pact_time_share"), []) >>> 0;
 /** The Kris as the equipment box's slot `s` has it: [owned, type 5, id 40, 0]. */
@@ -169,6 +171,40 @@ test("rf_pact_again keeps Capture or nothing for a monster that can be captured"
   e.q.cpu.setU16(m + 0x2e4, 0);
   assert.ok(e.q.frame().includes("Killed, not captured: no pay"));
   assert.equal(e.q.cpu.u32(QUEST + 0x14), 0, "the kill is no clear's pay");
+});
+
+test("rf_pact_again stocks the supply box for Capture or nothing's second hunt", () => {
+  const SHOCK = [868, 1];
+  const bombs = (n: number) => [74, n];
+  const box = (q: Quest) =>
+    Array.from({ length: 32 }, (_, k) => [
+      q.cpu.u16(REWARD_BOX + k * 4),
+      q.cpu.u16(REWARD_BOX + k * 4 + 2),
+    ])
+      .filter(([item]) => item)
+      .reverse();
+  const sealedWith = (pact: typeof CAPTURE) => {
+    const { q } = emergencyQuest();
+    questOffering(pact, 1, "hunt", q);
+    q.cpu.write(REWARD_BOX, Buffer.alloc(32 * 4));
+    take(q, pact);
+    return q;
+  };
+  const q = sealedWith(CAPTURE);
+  const first = [SHOCK, bombs(2)];
+  assert.deepEqual(box(q), first);
+  q.cpu.setU32(REWARD_BOX + 0x80, 0xc0000000); // both taken: they stay listed
+  again(q, LARGE);
+  assert.deepEqual(box(q), [...first, SHOCK, bombs(2)], "a trap and bombs of its own");
+  const pack = sealedWith(CAPTURE);
+  again(pack, LARGE, 3);
+  assert.deepEqual(box(pack), [...first, SHOCK, bombs(4), SHOCK, bombs(2), SHOCK], "a pack's");
+  const elder = sealedWith(CAPTURE);
+  again(elder, 7);
+  assert.deepEqual(box(elder), first, "none for one that can't be captured");
+  const other = sealedWith(BLEEDING);
+  again(other, LARGE);
+  assert.deepEqual(box(other), [], "nor under another pact");
 });
 
 test("one of a pack killed under Capture or nothing leaves its faints, then only the first hunt's stake", () => {

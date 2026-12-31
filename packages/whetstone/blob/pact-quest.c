@@ -124,29 +124,21 @@ static void add_supply(u32 item, u32 amount) {
   }
 }
 
-static void stock_capture(u8 *header) {
-  if (!save) return;
-  const u8 *r[LARGE_MAX];
-  const u32 n = large_records(header, r);
-  u32 traps[2] = {0, 0}, either = 0, bombs = 0, seen[3] = {0, 0, 0}; /* traps: pitfall, shock */
-  for (u32 i = 0; i < n; i++) {
-    const u32 em = *(const u16 *)r[i];
-    if (!em || em >= 96 || (seen[em >> 5] >> (em & 31) & 1)) continue;
-    seen[em >> 5] |= 1u << (em & 31);
-    /*
-     * A species counts as often as the goals hunt it, however often it's listed. One no goal hunts counts too: Hunt
-     * all of the Large Monsters (2126, 60024) has the last for its only goal.
-     */
-    u32 count = goal_count(header, em);
-    if (!count) count = 1;
-    if (!i && rf_swarm_extras) count += rf_swarm_extras(); /* a swarm's are the first's species, and not in the file's goals */
-    if (count > CAPTURES_MAX) count = CAPTURES_MAX;
-    bombs += TRANQ_PER_MONSTER * count;
-    if (trap_works(em, 0) && trap_works(em, 1)) either += count;
-    else if (trap_works(em, 0)) traps[0] += count;
-    else if (trap_works(em, 1)) traps[1] += count;
-  }
-  if (!bombs) return;
+/* What captures need: monsters only a pitfall works on, only a shock trap, or either; and the bombs. */
+struct captures {
+  u32 traps[2], either, bombs;
+};
+
+static void want_captures(struct captures *w, u32 em, u32 count) {
+  if (count > CAPTURES_MAX) count = CAPTURES_MAX;
+  w->bombs += TRANQ_PER_MONSTER * count;
+  if (trap_works(em, 0) && trap_works(em, 1)) w->either += count;
+  else if (trap_works(em, 0)) w->traps[0] += count;
+  else if (trap_works(em, 1)) w->traps[1] += count;
+}
+
+static void stock(const struct captures *w) {
+  u32 traps[2] = {w->traps[0], w->traps[1]}, either = w->either, bombs = w->bombs;
   /* Neither works on a monster the table doesn't know: both. */
   if (!traps[0] && !traps[1] && !either) either = 1;
   /* The kind some monster can't do without goes in first; where both work, the kind there are fewer of, and one of each at least. */
@@ -154,10 +146,6 @@ static void stock_capture(u8 *header) {
   for (u32 j = 0; j < either; j++) traps[traps[1] < traps[0]]++;
   for (u32 k = 0; either && k < 2; k++) {
     if (!traps[k]) traps[k] = 1;
-  }
-  const u16 *box = (const u16 *)(save + SAVE_REWARDS);
-  for (u32 s = 0; s < REWARD_SLOTS; s++) {
-    if (box[s * 2] == TRANQ_BOMB) bombs -= box[s * 2 + 1] < bombs ? box[s * 2 + 1] : bombs;
   }
   /* In turn, so that a box with few slots left has some of each. */
   while (bombs || traps[0] || traps[1]) {
@@ -170,6 +158,41 @@ static void stock_capture(u8 *header) {
       bombs -= some;
     }
   }
+}
+
+/* An emergency's second hunt: its own, whatever the box still has, as what was taken stays listed in it. */
+static void stock_second(u32 em, u32 count) {
+  struct captures w = {{0, 0}, 0, 0};
+  if (!save) return;
+  want_captures(&w, em, count ? count : 1);
+  stock(&w);
+}
+
+static void stock_capture(u8 *header) {
+  if (!save) return;
+  const u8 *r[LARGE_MAX];
+  const u32 n = large_records(header, r);
+  struct captures w = {{0, 0}, 0, 0};
+  u32 seen[3] = {0, 0, 0};
+  for (u32 i = 0; i < n; i++) {
+    const u32 em = *(const u16 *)r[i];
+    if (!em || em >= 96 || (seen[em >> 5] >> (em & 31) & 1)) continue;
+    seen[em >> 5] |= 1u << (em & 31);
+    /*
+     * A species counts as often as the goals hunt it, however often it's listed. One no goal hunts counts too: Hunt
+     * all of the Large Monsters (2126, 60024) has the last for its only goal.
+     */
+    u32 count = goal_count(header, em);
+    if (!count) count = 1;
+    if (!i && rf_swarm_extras) count += rf_swarm_extras(); /* a swarm's are the first's species, and not in the file's goals */
+    want_captures(&w, em, count);
+  }
+  if (!w.bombs) return;
+  const u16 *box = (const u16 *)(save + SAVE_REWARDS);
+  for (u32 s = 0; s < REWARD_SLOTS; s++) {
+    if (box[s * 2] == TRANQ_BOMB) w.bombs -= box[s * 2 + 1] < w.bombs ? box[s * 2 + 1] : w.bombs;
+  }
+  stock(&w);
 }
 
 /* The colour `sharpness` is on the hunter's weapon's bar. */
