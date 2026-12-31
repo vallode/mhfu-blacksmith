@@ -396,13 +396,14 @@ can stand in for them. On top:
   writes it to `crash.txt` in the `StateDirectory`, `CRASH_FILE` elsewhere,
   and the next start reports and removes it); the first caught error at
   once and then a count every 10 minutes while they go on; the event loop
-  held up over 250 ms for 5 s running or 2 s at once; hunters logged in but
-  nothing read for 60 s; a mean of 85% of a core over a minute; a server over 300 MB of memory for a
+  held up over 250 ms for 5 s running or 2 s at once; the control or relay
+  port not answering the server's own check, every 30 s, twice running (`src/server/self-check.ts`),
+  the linked servers' too, then once more when it does again; a mean of 85% of a core over a minute; a server over 300 MB of memory for a
   minute, the linked ones too, as only the home has a webhook; and the link to
   another server down for 60 s, then once more when it has been back for as long (a deploy
   breaks it for a second or so, which says nothing; both ends
   post, if both have a webhook, as either may be the one that's gone). Each
-  kind but errors and links says itself at most every 30 minutes (CPU, and each server's memory, every 6 hours).
+  kind but errors, ports and links says itself at most every 30 minutes (CPU, and each server's memory, every 6 hours).
   It can't say the server is down: Mossie does, from outside
   ([When the ad hoc server breaks](../../docs/adhoc-recovery.md)). Error
   lines carry MACs, so make the channel private.

@@ -2,6 +2,7 @@
  * What the server does by the clock. Started only once it has all it goes on
  * with, so an heir looks at nothing before it has what the last server had.
  */
+import type net from "node:net";
 import { BACKUP_CHECK_MS } from "../backup.js";
 import type { Hub } from "../hub.js";
 import { LATENCY_EVERY_MS } from "../latency.js";
@@ -10,6 +11,7 @@ import type { openStateFile } from "../state-file.js";
 import type { Presence, Tracker } from "../stats.js";
 import type { Context } from "./context.js";
 import type { Monitoring } from "./monitoring.js";
+import { answers, CHECK_EVERY_MS } from "./self-check.js";
 
 /** How often the event quests' folder is read again. */
 const EVENTS_EVERY_MS = 60_000;
@@ -35,6 +37,7 @@ export function sampleBoards(
 
 export class Timers {
   private readonly running: ReturnType<typeof setInterval>[] = [];
+  private stopped = false;
   /** The first reading of the event quests, under way once these have started. */
   eventsRead: Promise<void> | undefined;
 
@@ -51,8 +54,22 @@ export class Timers {
   }
 
   start(): void {
-    const { options, hub, pacts, quests, kept, events, releases, tracker, backups, pings } =
-      this.context;
+    const {
+      options,
+      hub,
+      pacts,
+      quests,
+      kept,
+      events,
+      releases,
+      tracker,
+      backups,
+      pings,
+      alerts,
+      peers,
+      ports,
+      sockets,
+    } = this.context;
     if (events) {
       this.eventsRead = events.reload();
       this.every(EVENTS_EVERY_MS, () => void events.reload());
@@ -76,6 +93,22 @@ export class Timers {
         pings.sampleLatency(kept).catch((error) => hub.failed(error, undefined, "latency"));
       });
     }
+    // Of use to this server's alerts, or the home's (monitoring.ts).
+    if (alerts || peers) {
+      const ms = options.checkMs ?? CHECK_EVERY_MS;
+      const check = async (name: string, server: net.Server) => {
+        const answered = await answers(server, ms / 3);
+        // One under way as the ports are handed over, or closed, says nothing of them.
+        if (!this.stopped) ports.add(name, answered);
+      };
+      this.every(ms, () => {
+        for (const [name, server] of [
+          ["control", sockets.ctl],
+          ["relay", sockets.po],
+        ] as const)
+          check(name, server).catch((error) => hub.failed(error, undefined, "port check"));
+      });
+    }
     this.monitoring?.monitor.start();
     if (tracker) this.running.push(sampleBoards(tracker, () => hub.linkedPresence(), hub));
     this.saved?.start();
@@ -86,6 +119,7 @@ export class Timers {
   }
 
   stop(): void {
+    this.stopped = true;
     this.monitoring?.stop();
     this.saved?.stop();
     for (const timer of this.running) clearInterval(timer);
