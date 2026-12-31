@@ -575,6 +575,7 @@ enum {
 /* the reward box; during a quest, the supply box's copy: BOX_SLOTS of { u16 item, u16 amount } */
 #define BOX_SLOTS 32
 #define SAVE_REWARDS 0x390
+#define SAVE_SUPPLIES 0x410 /* u32[2]: a bit a slot taken from the supply box, which keeps its item */
 /* where what a save file holds starts: the character (its sex, voice and face) */
 #define SAVE_FILE 0x4a0
 #define SAVE_FILE_BYTES 0x6a938     /* and how much of the save from there is in its file */

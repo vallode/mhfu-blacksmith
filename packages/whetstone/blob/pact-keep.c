@@ -941,7 +941,7 @@ void rf_pact_again(u8 *q, u32 em, u32 count) {
     if (((sealed >> k) & 1) && (offer[k].penalty == CURSE || offer[k].penalty == CURSE2)) cursed = curses[curse].skill;
   }
   if (!capturable(em)) capture_only = 0;
-  if (capture_only) stock_second(em, count);
+  if (capture_only) stock_second(q, header_of(q), em, count);
   seen_alive = 0;
   see_reward(*(s32 *)(q + HUD_QUEST + QUEST_REWARD)); /* or a faint was cut as the first hunt ended */
   thirst_clock = -1;

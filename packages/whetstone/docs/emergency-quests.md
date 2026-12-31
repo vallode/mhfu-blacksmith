@@ -141,8 +141,12 @@ The pacts sealed on the first hunt stay in force in the second, which gets
 no [pact](pact.md) window of its own. What was about the first hunt's
 monster is over: the Break a part pact's part counts as broken, Capture or
 nothing lets go of a monster that can't be captured. For one that can, a trap
-that works and 2 Tranq Bombs, for each of a pack, go in the supply box's empty
-slots, as [at the first hunt's start](pact.md). A curse, which the
+that works and 2 Tranq Bombs, for each of a pack, go in the supply box as
+[at the first hunt's start](pact.md), and the box opens at once, though most
+of these quests' supplies come late (the quest's `+0x12D`, which refuses
+every take until then). Offline no other game goes by its slots, so what was
+taken and the first hunt's traps are cleared from it, then spare copies of
+its supplies where there's still no room. A curse, which the
 first hunt's end lifts, is laid again, and the quest's zenny
 is put back as the hunt left it: a faint cut in its last frame counts, a bonus
 as it ended doesn't. The quest's reward draws are rolled again,
