@@ -375,7 +375,7 @@
         "Only on screens wider than 16:9.",
         "FULL",
         "HUD size",
-        "How big your health,\nsharpness, name and item\nbar are in a quest. Each\nstays where it is.",
+        "How big your health,\nsharpness, name and item\nbar are in a quest. Each\nstays in its corner.",
         "Minimap size",
         "How big the minimap is in\na quest. It stays in the\ntop right corner."
       ],
