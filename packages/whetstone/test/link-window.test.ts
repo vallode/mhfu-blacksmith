@@ -113,9 +113,12 @@ function linkWindow({ log = false } = {}) {
     cpu.call(cpu.u32(setting + 0x10), []);
     return cpu.string(cpu.u32(setting + 4));
   };
+  /** Whether the row is grey: it can't be used. */
+  const grey = () => cpu.call(cpu.u32(setting + 0x1c), []) !== 0;
   const share = (on: number) => cpu.write(saved("share_hunts"), Buffer.from([on]));
   const shares = () => cpu.u8(saved("share_hunts"));
   return {
+    grey,
     share,
     shares,
     open,
@@ -133,6 +136,14 @@ function linkWindow({ log = false } = {}) {
     goOffline,
   };
 }
+
+test("the row is grey while pressing it opens nothing: with Online off", () => {
+  const w = linkWindow();
+  assert.equal(w.grey(), false);
+  w.open();
+  w.goOffline();
+  assert.equal(w.grey(), true);
+});
 
 test("the entered sequence goes out once, then again every RESEND_EVERY frames until its answer", () => {
   const w = linkWindow();

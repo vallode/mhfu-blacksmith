@@ -122,6 +122,10 @@ Both fail if a disc with the defaults leaves something out, anything didn't
 fit in the blob's room, or a FUComplete disc changes a word FUComplete's
 loader rewrites as the code loads (`packages/whetstone/src/patches/fucomplete.ts`).
 
+The user plays a branch with `pnpm play`, a button in T3 Code: it builds the
+checkout's disc and opens it in PPSSPP. Don't build a disc for them to try
+unless they ask for one, or it needs something the defaults don't have.
+
 Never commit a disc image or an unpacked dump of one (see `.gitignore`).
 
 Each disc image is close to 1 GB, and nothing clears temp folders or

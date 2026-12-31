@@ -1243,12 +1243,13 @@ above the rest, the way the village's Options draws (EU 0x08839824):
   232, y 40, 32 columns wide, a title), 16 higher. `names` 3 takes the names as string
   pointers (the others are message IDs for the game's getters); box() ends
   the list early at a u16 0xFFFF, so `menu.c` keeps the names 4-aligned.
-  Cursor -1 draws no cursor bar, as Options.
-- Each value is printed in colour 5, centred on the list's x + 0xC4 at 7
+  Cursor -1 draws no cursor bar, as Options: the bar is as green as the arrows, which
+  can't be seen on it. The cursor is an arrow of fills in the column before the names, and its name in colour 5.
+- Each value is printed in colour 5, a switch's OFF in white, centred on the list's x + 191 (5 left of the game's, for what's right of them) at 7
   pixels a column.
 - `arrows(hud, x, y, w, alpha)` (EU 0x0882E6F0, `ARROWS_SIGNATURE`) draws
-  the pulsing green arrows either side of the cursor's value, at the text's
-  x + 0x92, 0x46 wide, alpha 0xF0.
+  the pulsing green arrows either side of the cursor's value, if it's a choice of several, at the text's
+  x + 141 (the game's is 0x92), 0x46 wide, alpha 0xF0.
 - The setting's help is in window(), in the help bar's frame (0) but left
   of the list (8, 24, 216 by 112: 28 columns, 6 lines), so the list can run
   down the screen; the village's Options puts it under its list (EU

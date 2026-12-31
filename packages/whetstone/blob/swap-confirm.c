@@ -224,6 +224,7 @@ static const struct rf_setting swap_confirm_setting = {
     setting,
     set,
     RF_GROUP_ACCESS,
+    .kind = RF_ROW_SWITCH,
 };
 
 void rf_swap_confirm_init(u32 reason, u8 *save) {

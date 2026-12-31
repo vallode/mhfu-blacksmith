@@ -587,6 +587,7 @@ static const struct rf_setting setting = {
     on,
     set_on,
     RF_GROUP_NUMBERS,
+    .kind = RF_ROW_SWITCH,
 };
 
 void rf_hitboxes_init(u32 reason, u8 *s) {

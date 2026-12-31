@@ -722,11 +722,11 @@ __attribute__((weak)) s32 rf_pact_spent(void);
 __attribute__((weak)) u32 rf_pact_open(void);
 /*
  * The pacts in an emergency quest (emergency.c). They stay in force through
- * its second hunt, which starts with rf_pact_again(hud, em); their share of
- * its clock is 1 / rf_pact_time_share(). Equipment they pay is held with the
- * other rewards, until rf_pact_owed gives it `times` over (0: it's lost).
+ * its second hunt, which starts with rf_pact_again(hud, em, count): `count`
+ * of `em` to hunt. Their share of its clock is 1 / rf_pact_time_share().
+ * Equipment they pay is held with the other rewards, until rf_pact_owed gives it `times` over (0: it's lost).
  */
-__attribute__((weak)) void rf_pact_again(u8 *hud, u32 em);
+__attribute__((weak)) void rf_pact_again(u8 *hud, u32 em, u32 count);
 __attribute__((weak)) u32 rf_pact_time_share(void);
 __attribute__((weak)) void rf_pact_owed(u32 times);
 /*
@@ -1369,7 +1369,8 @@ u32 rf_swap_mask(u32 mask); /* runtime.c */
 /*
  * A setting in Whetstone's START menu entry (menu.c): a name, its help
  * (lines of up to 28 columns, split by '\n', at most 6) and its choices,
- * which left, right and × step through. `get` and `set` keep the
+ * which left, right and × step through, or by its `kind` a tick box or a
+ * window to open. `get` and `set` keep the
  * choice, in the feature's field of rf_save_data so it lasts. A feature
  * adds its settings from its init; menu.c is only linked in when a disc has
  * the menu hook, so call it through a weak declaration and check it.
@@ -1382,8 +1383,12 @@ struct rf_setting {
   u32 (*get)(void);
   void (*set)(u32 choice);
   u32 group; /* its tab in the window: RF_GROUP_* */
-  int (*grey)(void); /* drawn grey while it says so, though it can still be changed; or 0 */
+  int (*grey)(void); /* drawn grey while it says so, though a choice can still be changed; one that opens a window shows no button then; or 0 */
+  u32 kind; /* RF_ROW_*: how its value is drawn, which says what the buttons do to it */
 };
+#define RF_ROW_CHOICE 0 /* one of several: the arrows either side of it */
+#define RF_ROW_SWITCH 1 /* off (choice 0) or on: a tick box */
+#define RF_ROW_OPENS 2  /* a window, by its `set`: the confirm button's icon, and only that button does */
 /* The Whetstone window's tabs, in order (menu.c names them). */
 #define RF_GROUP_HUD 0
 #define RF_GROUP_SHOW 1
