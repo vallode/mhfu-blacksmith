@@ -419,7 +419,7 @@ test("a jump or a list's end among a monster's commands leaves it the disc", () 
   }
 });
 
-test("they're drawn where the nearest monster's disc was, by the depth", () => {
+test("they're drawn once, by the depth", () => {
   const q = quest();
   const far = 0x09a14400;
   const ground = 0x09a14480;
@@ -434,9 +434,7 @@ test("they're drawn where the nearest monster's disc was, by the depth", () => {
       q.cpu.setU32(ground + 8, 0);
     },
   });
-  assert.equal(q.cpu.u32(BUCKETS), 0);
-  assert.notEqual(q.cpu.u32(FEET + 8), 0, "ours, in the nearest's place");
-  assert.ok(commands.length);
+  assert.equal(meshes(commands), 1);
   assert.ok(commands.indexOf(0x23000001) < commands.indexOf(0x0a100000), "depth tested");
 });
 
@@ -706,39 +704,58 @@ test("on ground that turns from the light a shadow isn't drawn out", () => {
   }
 });
 
-test("a far monster's shadow is drawn in its own place, not with the hunter's", () => {
-  const { cpu, ...q } = quest();
-  const feet = shadow({ cpu, ...q }, 0x09a14500, HUNTER, 1);
-  hunter({ cpu, ...q });
-  /** What's in the monster's bucket and the hunter's once ours are in, and the meshes drawn. */
-  const at = (monster: number, own: number, used = 0) => {
-    const { commands, discs } = q.draw({
-      used,
+test("shadows are drawn after the layer's ground and before its dust", () => {
+  const q = quest();
+  const { cpu } = q;
+  const feet = shadow(q, 0x09a14500, HUNTER, 1);
+  hunter(q);
+  const [GROUND, DUST, GROUND_TABLE, EFFECT] = [0x09a14600, 0x09a14640, 0x09a14680, 0x09a146c0];
+  cpu.setU32(GROUND, GROUND_TABLE);
+  cpu.setU32(GROUND_TABLE + 0xc, cpu.u32(NODE_TABLE + 0xc));
+  cpu.setU32(DUST, NODE_TABLE);
+  cpu.setU32(DUST + 0x24, EFFECT);
+  const put = (node: number, bucket: number) => {
+    cpu.setU32(node + 8, cpu.u32(BUCKETS + bucket * 4));
+    cpu.setU32(BUCKETS + bucket * 4, node);
+  };
+  /** The layer in the order it's drawn, with a monster far off and the hunter close. */
+  const order = (dust: number, ground?: number) => {
+    q.draw({
       then: () => {
         cpu.fill(BUCKETS, 8 * 4, 0);
         cpu.setU32(NODE + 8, 0);
-        cpu.setU32(BUCKETS + monster * 4, NODE);
-        feet(own);
+        cpu.setU32(BUCKETS + 1 * 4, NODE);
+        put(DUST, dust);
+        if (ground != null) put(GROUND, ground);
+        feet(6);
       },
     });
-    const ours = [monster, own].map((b) => cpu.u32(BUCKETS + b * 4) !== 0);
-    return { ours, discs, meshes: meshes(commands) };
+    const names: string[] = [];
+    for (let b = 0; b < 8; b++)
+      for (let n = cpu.u32(BUCKETS + b * 4); n; n = cpu.u32(n + 8))
+        names.push(n === DUST ? "dust" : n === GROUND ? "ground" : "ours");
+    return names.join(" ");
   };
-  assert.deepEqual(at(1, 6), { ours: [true, true], discs: 0, meshes: 2 });
-  assert.deepEqual(at(5, 6), { ours: [false, true], discs: 0, meshes: 2 }, "close by: together");
-  assert.deepEqual(at(6, 1), { ours: [true, true], discs: 0, meshes: 2 }, "nor the other way");
-  // With room for one, the nearer has it.
-  cpu.setU8(SAVED, 2);
-  const one = q.draw().commands.length * 4;
-  at(1, 6);
-  const tight = at(1, 6, 0x2c000 - (one >> 3) * 4);
-  assert.deepEqual([tight.meshes, tight.discs], [1, 1]);
+  assert.equal(order(4), "ours dust");
+  assert.equal(order(4, 2), "ground ours dust");
+  assert.equal(order(6, 6), "ground ours dust", "in the hunter's own bucket");
+  assert.equal(order(3, 6), "dust ground ours", "the ground would cover it");
+  assert.equal(order(4, 7), "ours dust ground", "nearer than any shadow");
 });
 
 test("a hunter up the last of a ledge has their shadow on the floor under them", () => {
   const q = quest({ y: 1000, camera: 3000 });
   levels(q, { from: 0, to: 20000, height: 1090 });
   near(landed(hunter(q)().matrix, 3000), 0);
+});
+
+test("nor is their shadow tipped as the ledge's top is", () => {
+  const q = quest({ y: 1000, camera: 3000, light: [0, 1, 0] });
+  // Its top slopes, and is 90 over them; there's level floor at their feet.
+  levels(q, { from: 0, to: 20000, height: 1000 }, { from: 0, to: 20000, height: 1090 });
+  for (const at of [TRIANGLES + 0x80 + 0x80, TRIANGLES + 0x80 + 0xc0])
+    [0.3, 1, 0, -1090 - 0.3 * 500].forEach((v, k) => q.cpu.setU32(at + 0x28 + k * 4, bits(v)));
+  near(hunter(q)().matrix![1]!, 0, 0.001);
 });
 
 test("a hunter hidden in photo mode leaves no shadow", () => {
@@ -751,6 +768,11 @@ test("a hunter hidden in photo mode leaves no shadow", () => {
   hides = 1;
   const { commands, discs } = draws(true);
   assert.deepEqual([meshes(commands), discs], [1, 0], "the monster's alone");
+  // With it off too: the game's own.
+  q.cpu.setU8(SAVED, 1);
+  assert.deepEqual(draws(true), { commands: [], discs: 1, matrix: null });
+  hides = 0;
+  assert.equal(draws(true).discs, 2);
 });
 
 test("each part has a 60 FPS tag of its own, a pass's apart", () => {

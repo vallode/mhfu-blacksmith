@@ -8,8 +8,8 @@
  *
  * The game's shadows are objects of the scene, in a layer after the ground and
  * the solid things. Before the scene is drawn, the monsters' and hunters' are
- * taken out and an object of ours goes in the nearest one's place, and another for those
- * well behind it. For each it has the unit drawn once more, there, and rewrites the commands that makes in the
+ * taken out and one object of ours goes in, once the layer's own ground is drawn. For each it has
+ * the unit drawn once more, there, and rewrites the commands that makes in the
  * frame's list: only what places and draws the mesh stays, and its world
  * matrix is flattened onto the ground along the area's own first light. Black,
  * blended, and each pixel once: the stencil keeps a shadow's overlapping parts,
@@ -152,7 +152,6 @@ struct node {
 static struct taken {
   struct node *node; /* the game's, and by its `next` any other of the same unit */
   u8 *unit;
-  u32 group;
 } taken[MAX_SHADOWS];
 static u32 count;
 
@@ -170,17 +169,8 @@ static struct ground {
 #define GROUNDS (sizeof grounds / sizeof *grounds)
 static u32 frames;
 
-/*
- * They're drawn as two: those well behind the nearest, then the rest. An effect (dust, smoke)
- * writes no depth, so a far one's shadow drawn with the hunter's would be over any between them.
- */
-enum { FAR_ONES, NEAR_ONES, GROUPS };
-#define WITH_NEAREST 1 /* buckets from the nearest's: closer than that, one's shadow may be on another's */
-static struct group {
-  u32 pass_bytes;  /* what the last frame's first pass took of the list */
-  u32 soft_passes; /* how many a soft shadow had in it */
-} groups[GROUPS];
-static u32 list_room; /* ROOM, less what's for those drawn after */
+static u32 pass_bytes;  /* what the last frame's first pass took of the list */
+static u32 soft_passes; /* how many a soft shadow had in it */
 
 static const u8 *gfx;
 static u32 in_quest;
@@ -341,7 +331,7 @@ static struct ground *ground_of(const u8 *m, float lean_x, float lean_z) {
   }
   float slope_x, slope_z;
   const float *n;
-  if (is_hunter(m) && (n = floor_under(floor, x, z, at[1] - BELOW, at[1] + ABOVE, &there))) {
+  if (is_hunter(m) && (n = floor_under(floor, x, z, at[1] - BELOW, y + 1.0f, &there))) {
     /* A hunter stands on one piece of the floor, a hillside's or a stair's: its slope is theirs. */
     slope_x = -n[0] / n[1];
     slope_z = -n[2] / n[1];
@@ -436,7 +426,7 @@ static int cast(u8 *m, const float *view, float term, u32 pass, u32 passes) {
   const u32 *const lists = list_start();
   /* One that had the disc last needs room to spare, so it doesn't go back and forth. */
   const struct ground *was = known(m);
-  const u32 room = was && frames - was->cast <= 2 ? list_room : list_room - SPARE;
+  const u32 room = was && frames - was->cast <= 2 ? ROOM : ROOM - SPARE;
   if (begun < lists || (u32)begun - (u32)lists > room) return 0;
   const void *const *table = *(const void *const **)m;
   if (!rf_in_ram_words(table)) return 0;
@@ -549,13 +539,13 @@ static u32 *put_all(u32 *out, const u32 *words, u32 n) {
 }
 
 /* How many times to draw a soft shadow: as many as the list has room for after `at`. */
-static u32 passes_for(struct group *g, const u8 *at) {
+static u32 passes_for(const u8 *at) {
   if (!rf_in_ram_words(gfx)) return 1;
   const u32 used = (u32)at - (u32)list_start();
   u32 n = PASSES;
   /* One more than last time only with room to spare, so it doesn't go back and forth. */
-  while (n > 1 && used + g->pass_bytes * n + (n > g->soft_passes ? SPARE : 0) > list_room) n--;
-  return g->soft_passes = n;
+  while (n > 1 && used + pass_bytes * n + (n > soft_passes ? SPARE : 0) > ROOM) n--;
+  return soft_passes = n;
 }
 
 /*
@@ -612,23 +602,21 @@ static const u32 after[] = {
 };
 #define WORDS(a) (sizeof(a) / sizeof *(a))
 
-static void draw_group(u32 which) {
-  struct group *const group = &groups[which];
-  list_room = ROOM;
-  if (which == FAR_ONES) list_room -= groups[NEAR_ONES].pass_bytes < ROOM / 2 ? groups[NEAR_ONES].pass_bytes : ROOM / 2;
+/* Our object's draw, called by the game with the object in $a0, which it takes none of. */
+static void draw_shadows(void) {
   const u8 *renderer = *rf_shadows_camera;
   const float *view = (const float *)(renderer + CAMERA_VIEW);
   const float term = *(const float *)(renderer + PROJECTION_DEPTH);
   u32 done = 0;
   sort();
-  u32 passes = chosen() == SOFT ? passes_for(group, (const u8 *)*rf_shadows_list) : 1;
+  u32 passes = chosen() == SOFT ? passes_for((const u8 *)*rf_shadows_list) : 1;
   for (u32 pass = 0; pass < passes; pass++) {
     u32 *const begun = *rf_shadows_list;
     u32 *const first = put_all(begun, before, WORDS(before));
     *rf_shadows_list = first;
     for (u32 k = 0; k < count; k++) {
       /* What the first pass left to the game's disc stays so. */
-      if (taken[k].group != which || (pass && !(done >> k & 1))) continue;
+      if (pass && !(done >> k & 1)) continue;
       if (cast(taken[k].unit, view, term, pass, passes)) done |= 1u << k;
     }
     u32 *const drawn = *rf_shadows_list, *out = drawn;
@@ -656,31 +644,26 @@ static void draw_group(u32 which) {
     *out++ = BASE | GAME_BASE;
     *rf_shadows_list = out;
     if (pass) continue;
-    group->pass_bytes = (u32)out - (u32)begun;
+    pass_bytes = (u32)out - (u32)begun;
     if (passes == 1) continue;
     /* More monsters than the last frame's, and not as many passes fit: each is darker for it. */
-    const u32 fit = passes_for(group, (const u8 *)begun);
+    const u32 fit = passes_for((const u8 *)begun);
     if (fit < passes) {
       for (u32 *c = first; c < drawn; c++)
         if (*c >> 24 == MATERIAL_ALPHA >> 24) *c = MATERIAL_ALPHA | (*c & 0xff) * passes / fit;
       passes = fit;
     }
-    group->soft_passes = passes;
+    soft_passes = passes;
   }
   for (u32 k = 0; k < count; k++) {
-    if (taken[k].group != which || done >> k & 1 || hidden(taken[k].unit)) continue;
+    if (done >> k & 1 || hidden(taken[k].unit)) continue;
     for (struct node *n = taken[k].node; n; n = n->next) ((void (*)(struct node *))n->vtable[DRAW])(n);
   }
+  count = 0;
 }
 
-/* Our objects' draws, called by the game with the object in $a0, which they take none of. */
-static void draw_far(void) { draw_group(FAR_ONES); }
-static void draw_near(void) { draw_group(NEAR_ONES); }
-static const void *const vtables[GROUPS][DRAW + 1] = {
-    {0, 0, 0, (const void *)draw_far},
-    {0, 0, 0, (const void *)draw_near},
-};
-static struct node ours[GROUPS] = {{vtables[FAR_ONES], 0, 0, 0.0f}, {vtables[NEAR_ONES], 0, 0, 0.0f}};
+static const void *const vtable[DRAW + 1] = {0, 0, 0, (const void *)draw_shadows};
+static struct node ours = {vtable, 0, 0, 0.0f};
 
 /* The monster or hunter an object of the scene is the shadow of, or 0. */
 static u8 *shadow_of(const struct node *n) {
@@ -709,12 +692,12 @@ static void scene(u8 *arg) {
   frames++; /* with no shadow in it too: a monster met again is met afresh */
   const u32 on = in_quest;
   in_quest = count = 0;
-  if (!on || chosen() == OFF || !rf_game_task_loaded() || !rf_in_ram_words(*rf_shadows_camera)) return;
+  const int hides = rf_photo_hides_hunter && rf_photo_hides_hunter(), off = chosen() == OFF;
+  if (!on || (off && !hides) || !rf_game_task_loaded() || !rf_in_ram_words(*rf_shadows_camera)) return;
   struct node **buckets = *(struct node ***)(c->args[0] + SCENE_BUCKETS + LAYER * 4);
   if (!rf_in_ram_words(buckets)) return;
-  struct node **place[GROUPS] = {0, 0};
-  u32 nearest[GROUPS] = {0, 0}; /* `place`'s bucket */
-  /* Ours are never among them: the game fills them anew each frame, in photo mode and menus too. */
+  u32 nearest = 0; /* the nearest's bucket */
+  /* Ours is never among them: the game fills them anew each frame, in photo mode and menus too. */
   u32 left = MAX_OBJECTS;
   /* The farthest bucket is first, and the nearest units are the ones to have shadows: from the last. */
   for (u32 b = BUCKETS; b-- > 0;) {
@@ -723,32 +706,34 @@ static void scene(u8 *arg) {
       u8 *unit = shadow_of(n);
       u32 k = 0;
       while (k < count && taken[k].unit != unit) k++;
-      if (!unit || k == MAX_SHADOWS) {
+      const int out = unit && unit == mine && hides;
+      if (!unit || (!out && (off || k == MAX_SHADOWS))) {
         at = &n->next;
         continue;
       }
       *at = n->next;
       /* Out of the photo: nor is their shadow in it. */
-      if (unit == mine && rf_photo_hides_hunter && rf_photo_hides_hunter()) continue;
-      if (k == count) {
-        const u32 far = place[NEAR_ONES] && nearest[NEAR_ONES] - b > WITH_NEAREST;
-        taken[count++] = (struct taken){0, unit, far ? FAR_ONES : NEAR_ONES};
-      }
-      const u32 g = taken[k].group;
+      if (out) continue;
+      if (k == count) taken[count++] = (struct taken){0, unit};
       n->next = taken[k].node;
       taken[k].node = n;
-      /* The nearest's: the layer has ground too (a wet beach), which would cover a shadow drawn before it. */
-      if (!place[g] || b == nearest[g]) {
-        place[g] = at;
-        nearest[g] = b;
-      }
+      if (b > nearest) nearest = b;
     }
   }
-  for (u32 g = 0; g < GROUPS; g++) {
-    if (!place[g]) continue;
-    ours[g].next = *place[g];
-    *place[g] = &ours[g];
-  }
+  if (!count) return;
+  /*
+   * After the layer's ground, up to the nearest's: a wet beach would cover a shadow drawn before
+   * it. But before what's left of its effects: dust and smoke, which write no depth, are over the
+   * ground, and a shadow drawn after them would be over them too.
+   */
+  struct node **place = &buckets[0];
+  const void *const *const effects = taken[0].node->vtable;
+  left = MAX_OBJECTS;
+  for (u32 b = 0; b <= nearest; b++)
+    for (struct node *n = buckets[b]; n && left; n = n->next, left--)
+      if (n->vtable != effects) place = &n->next;
+  ours.next = *place;
+  *place = &ours;
 }
 
 /* Every frame of a quest, before its scene is drawn. */

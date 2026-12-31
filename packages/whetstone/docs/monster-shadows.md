@@ -20,9 +20,10 @@ The addresses are in `src/patches/monster-shadows.ts`.
 ## How it draws
 
 - **In the disc's place.** Before the scene is drawn (hook 8), the monsters' and
-  hunters' shadows are taken out of layer 6 and an object of ours goes in the nearest's
-  place, with another for those more than a bucket behind it, so a far one's shadow
-  isn't drawn over dust or smoke in front of it. Ours has each
+  hunters' shadows are taken out of layer 6 and one object of ours goes in. It's after the layer's
+  ground (the stage's second model, as a wet beach), up to the nearest one's
+  bucket, which would cover it; and before the layer's effects, as dust and smoke
+  are over the ground. Ours has each
   of them drawn once more and rewrites the commands that makes, in place in
   the frame's list: only what places and draws the mesh stays, so it needs no
   model of its own and is always in the monster's pose.
@@ -69,6 +70,8 @@ over `ROOM` (176 KB of its 256), which only a crowd of large monsters gets near.
 
 ## Limits
 
+- Where the layer has ground close by, dust and smoke farther off are drawn before
+  it, and so before the shadows, which darken them a little.
 - The shadow is flat, so it doesn't climb a wall or bend over a ledge: past an
   edge it carries on at the ledge's height.
 - A monster's lies over the feet of hunters and monsters standing in it, a little, and

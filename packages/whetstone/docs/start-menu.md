@@ -18,7 +18,7 @@ gathering icon, sharpness edge), HUD display ([when each part of
 the HUD shows](hud-display.md)), Numbers (monster health, damage, status and Comrade
 numbers, attack hitboxes, true raw and element), Camera (field
 of view, camera distance and tilt, starting tilt, through walls, target camera
-and its mark, photo mode), Graphics (screen ratio, hunter silhouette, area exit glow, shadows, 60 FPS),
+and its mark, photo mode), Graphics (screen ratio, hunter silhouette, shadows, area exit glow, 60 FPS),
 Hunter (helmet, left-handed, climb by running), Sound (music and effects volume),
 Accessibility (light sensitivity,
 color-blind mode, button icons, Nighttime) and Online (Online, Auto-connect, Link to Discord, Share Hunt Stats,
