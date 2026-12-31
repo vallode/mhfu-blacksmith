@@ -36,7 +36,7 @@ export interface StringLimit {
 
 /**
  * Blob objects whose settings register in Whetstone's START menu (`menu.c`):
- * - Setting name: `NAME_ROOM = 24` (23 UTF-8 bytes) and fits left of arrows (20 cols)
+ * - Setting name: `NAME_BYTES = 23` (UTF-8) and fits left of arrows (20 cols)
  * - Setting help: `help_rect` is 216×112 -> 28 cols × 6 lines
  * - Setting value: between `◀ ▶` (`ARROWS_W = 0x46`) -> 9 cols
  */
@@ -52,6 +52,7 @@ const MENU_SETTING_OBJECTS = new Set([
   "helmet.o",
   "hitboxes.o",
   "horn-songs.o",
+  "hud-show.o",
   "hunt-share.o",
   "light-sensitivity.o",
   "lost-stamina.o",
@@ -362,7 +363,7 @@ export function limitForBlobString(objectName: string, english: string): StringL
       maxCols: 20,
       maxLines: 1,
       maxBytes: 23,
-      note: "START → Whetstone setting label (NAME_ROOM=24: max 20 cols, 23 UTF-8 bytes).",
+      note: "START → Whetstone setting label (NAME_BYTES=23: max 20 cols, 23 UTF-8 bytes).",
     };
   }
 

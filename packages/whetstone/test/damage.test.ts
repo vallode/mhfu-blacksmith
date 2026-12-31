@@ -104,6 +104,8 @@ function quest(
         rf_ratio_pins: PIN_SITE,
         rf_ratio_edges: 2,
         rf_hud_width: 1,
+        rf_show_mode: 1,
+        rf_show_items_place: 1,
         rf_minimap_size: 1,
         rf_hud_size: size + 1,
       }),

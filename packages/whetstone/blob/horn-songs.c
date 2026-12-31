@@ -36,6 +36,7 @@ extern const u8 rf_horn_note_draw[];
 extern const u8 rf_horn_songs_mode[];
 
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
+__attribute__((weak)) int rf_show_items_middle(void); /* hud-show.c */
 
 #define NOTE_SET 0x5f5 /* u8: the horn's note set */
 #define NOTE_SETS 20
@@ -54,6 +55,9 @@ __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 
 static const u8 *save;
 static u32 held; /* frames L has been held */
+static u8 listed_now;
+/* Whether the list is on screen: the wishlist's notice, in the same corner, waits for it to go. */
+int rf_horn_songs_open(void) { return listed_now; }
 
 static u32 chosen(void) {
   const struct rf_save_data *d = rf_save_data();
@@ -112,21 +116,31 @@ static const char *const effects[] = {
 static const char *const tints[COLOURS] = {"~C00", "~C00", "~C16", "~C22",
                                            "~C18", "~C19", "~C20", "~C04"};
 
-/* The window: at the bottom left, a title, then a song a row. */
+/*
+ * The window: at the bottom left, a title, then a song a row, its bottom edge
+ * level with the item bar's. L opens the item bar too, and one in the middle
+ * (hud-show.c) keeps the middle: a list that would reach it is drawn tighter,
+ * with narrower letters, until it ends before it.
+ */
 #define GLYPH 12
 #define COLUMN 6
+#define COLUMN_LEAST 4
 #define LINE 14
 #define PAD 8
+#define PAD_TIGHT 4
+#define ROOM 148 /* from LEFT to an item bar in the middle, at 160, less a gap */
+#define FULL_SIZE 0x10000 /* rf_ratio_size's: smaller, the list and the bar don't meet */
 #define TITLE_Y 7
 #define ROWS_Y (TITLE_Y + LINE + 2)
 #define LEFT 8
-#define BOTTOM 260
+#define BOTTOM 264
 #define ALPHA 0xc0
 #define MAX_ROWS 12
 #define ROW_BYTES 96
-/* A note sprite in a row: the staff's 12x16, at three quarters, two columns a note. */
+/* A note sprite in a row: the staff's 12x16, at three quarters, two columns a note, or side by side where it's tight. */
 #define NOTE_W 9
 #define NOTE_H 12
+#define NOTE_SPACE 3 /* from the notes to the effect, where it's tight */
 #define NOTE_ALPHA 0xff
 
 static const char *const title = "~C05Songs~C00";
@@ -179,9 +193,9 @@ static u32 row(char *out, const struct listing *l, const u8 *set, u32 at, u32 nu
   return columns + rf_columns(name);
 }
 
-/* A song's notes as the staff's sprites, from (x, y). */
-static void notes(u8 *hud, const struct listing *l, u32 x, u32 y) {
-  for (u32 k = 0; k < l->count; k++, x += 2 * COLUMN) {
+/* A song's notes as the staff's sprites, from (x, y), `step` apart. */
+static void notes(u8 *hud, const struct listing *l, u32 x, u32 y, u32 step) {
+  for (u32 k = 0; k < l->count; k++, x += step) {
     const u8 *c = rf_horn_note_colours + l->notes[k] * 4;
     rf_call10(rf_horn_note_draw, (u32)hud, x, y, NOTE_W, NOTE_H, c[0], c[1], c[2], NOTE_ALPHA,
               (u32)rf_horn_note_sprite);
@@ -190,7 +204,8 @@ static void notes(u8 *hud, const struct listing *l, u32 x, u32 y) {
 
 static void draw(u8 *hud) {
   const u32 mode = chosen();
-  if (held < HOLD || mode == OFF || !*rf_printer) return;
+  listed_now = 0;
+  if (mode == OFF || held < HOLD || !*rf_printer) return;
   if ((*(const u32 *)(hud + HUD_FLAGS) & HUD_HIDDEN) || hud[HUD_MENU_OPEN] || rf_paused(save)) return;
   const u8 *hunter = *(u8 *const *)(hud + HUD_HUNTER);
   if (!rf_in_ram_words(hunter) || hunter[UNIT_TYPE] != HH) return;
@@ -202,41 +217,55 @@ static void draw(u8 *hud) {
   const u8 *ids = rf_horn_songs + (songs + 1) * SONG_BYTES;
   static struct listing listed[MAX_ROWS];
   /* The effects line up after the longest song's notes (each note has its space). */
-  u32 count = 0, at = 0;
+  u32 count = 0, longest = 0;
   for (u32 s = 0; s < songs && count < MAX_ROWS; s++) {
     struct listing *l = &listed[count];
     l->count = (u8)playable(rf_horn_songs + s * SONG_BYTES, set, l->notes);
     if (!l->count) continue;
     l->effect = ids[s];
-    if (l->count * 2u > at) at = l->count * 2u;
+    if (l->count > longest) longest = l->count;
     count++;
   }
   if (!count) return;
-  if (mode == NOTES_DRAWN) at++; /* a sprite fills its two columns: a space before the effect */
+  listed_now = 1;
 
+  /* Placed and sized as the item bar in the other corner is, so that they stay level. */
+  if (rf_ratio_corner) rf_ratio_corner();
+  const int tight = rf_show_items_middle && rf_show_items_middle() &&
+                    (!rf_ratio_size || rf_ratio_size() == FULL_SIZE);
   static char rows[MAX_ROWS][ROW_BYTES];
-  u32 widest = rf_columns(title);
-  for (u32 k = 0; k < count; k++) {
-    const u32 columns = row(rows[k], &listed[k], set, at, mode == NUMBERS);
-    if (columns > widest) widest = columns;
+  u32 column = COLUMN, side = PAD, step = 2 * COLUMN, width;
+  for (;; column--, side = PAD_TIGHT, step = NOTE_W) {
+    u32 at = longest * 2;
+    /* A sprite fills its two columns: a space before the effect. */
+    if (mode == NOTES_DRAWN)
+      at = column == COLUMN ? at + 1 : (longest * NOTE_W + NOTE_SPACE + column - 1) / column;
+    u32 widest = rf_columns(title);
+    for (u32 k = 0; k < count; k++) {
+      const u32 columns = row(rows[k], &listed[k], set, at, mode == NUMBERS);
+      if (columns > widest) widest = columns;
+    }
+    width = widest * column + 2 * side;
+    if (!tight || width <= ROOM || column == COLUMN_LEAST) break;
   }
 
   rf_rect r;
-  r.w = (u16)(widest * COLUMN + 2 * PAD);
+  r.w = (u16)width;
   r.h = (u16)(ROWS_Y + count * LINE + PAD / 2);
   r.x = LEFT;
   r.y = (u16)(BOTTOM - r.h);
-  r.glyph_w = r.glyph_h = GLYPH;
+  r.glyph_w = (u8)(2 * column), r.glyph_h = GLYPH;
   r.colour = 0, r.style = 0;
-  r.text_x = (s16)(r.x + PAD), r.text_y = (s16)(r.y + TITLE_Y);
+  r.text_x = (s16)(r.x + side), r.text_y = (s16)(r.y + TITLE_Y);
   r.line_height = LINE;
   r.pad[0] = r.pad[1] = r.pad[2] = 0;
   rf_draw_window(hud, &r, title, ALPHA);
   for (u32 k = 0; k < count; k++) {
     const u32 y = r.y + ROWS_Y + k * LINE;
-    if (mode == NOTES_DRAWN) notes(hud, &listed[k], r.x + PAD, y);
-    rf_call8(rf_print, (u32)*rf_printer, (u32)(r.x + PAD), y, (u32) "%s", (u32)rows[k], 0, 0, 0);
+    if (mode == NOTES_DRAWN) notes(hud, &listed[k], r.x + side, y, step);
+    rf_call8(rf_print, (u32)*rf_printer, (u32)(r.x + side), y, (u32) "%s", (u32)rows[k], 0, 0, 0);
   }
+  if (rf_ratio_middle_done) rf_ratio_middle_done();
 }
 
 static void pad(u8 *ctrl) {
@@ -264,7 +293,7 @@ static const struct rf_setting setting = {
 void rf_horn_songs_init(u32 reason, u8 *s) {
   (void)reason;
   save = s;
-  held = 0;
+  held = listed_now = 0;
   if (rf_add_setting) rf_add_setting(&setting);
   rf_on(RF_HOOK_HUD, draw);
   rf_on(RF_HOOK_PAD, pad);

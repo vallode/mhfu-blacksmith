@@ -39,6 +39,7 @@ import { hallCrowd, hallList, hallQuests } from "./hall-quests.js";
 import { questBoard } from "./quest-board.js";
 import { elites } from "./elites.js";
 import { endless } from "./endless.js";
+import { hudDisplay } from "./hud-display.js";
 import { huntShare } from "./hunt-share.js";
 import { joinRace } from "./races.js";
 import { outOfTouch } from "./touch.js";
@@ -1243,6 +1244,7 @@ export const TESTS = [
   awayHunters,
   endless,
   elites,
+  hudDisplay,
   huntShare,
   villageDyes,
   villageQuest,

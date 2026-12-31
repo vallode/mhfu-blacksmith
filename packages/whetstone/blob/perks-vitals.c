@@ -207,7 +207,9 @@ static void vitals_draw(u8 *hud) {
   if ((u32)rf_perks_vitals != 1 || !hud) return;
   if (*(u32 *)(hud + HUD_FLAGS) & VITALS_HUD_GAUGES_HIDDEN) return;
   if (!vitals_game_task_loaded()) return;
+  if (rf_ratio_names) rf_ratio_names();
   comrade_gauge_draw(hud);
+  if (rf_ratio_names && rf_ratio_middle_done) rf_ratio_middle_done();
   if (rf_monster_gauges) return;
   u8 *manager = *rf_perks_vitals_monsters;
   u8 *hunter = *(u8 **)(hud + HUD_HUNTER);

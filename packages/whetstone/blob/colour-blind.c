@@ -93,6 +93,7 @@ static void draw(u8 *hud) {
                         hunter, *(const s16 *)(hunter + HUNTER_SHARPNESS)) & 0xff;
   if (level >= LEVELS) return;
   char letter[2] = {"ROYGBWP"[level], 0};
+  if (rf_ratio_blade) rf_ratio_blade();
   rf_call9(rf_fill, (u32)hud, BOX_X, BOX_Y, BOX_W, BOX_H, 0, 0, 0, 0xb0);
   const u8 w = printer[PRINTER_GLYPH_W], h = printer[PRINTER_GLYPH_H], colour = printer[PRINTER_COLOUR];
   printer[PRINTER_GLYPH_W] = printer[PRINTER_GLYPH_H] = GLYPH;
@@ -101,6 +102,7 @@ static void draw(u8 *hud) {
   printer[PRINTER_GLYPH_W] = w;
   printer[PRINTER_GLYPH_H] = h;
   printer[PRINTER_COLOUR] = colour;
+  if (rf_ratio_blade && rf_ratio_middle_done) rf_ratio_middle_done();
 }
 
 void rf_colour_blind_init(u32 reason, u8 *save) {

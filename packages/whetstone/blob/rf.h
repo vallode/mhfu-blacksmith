@@ -328,6 +328,19 @@ struct rf_save_data {
   u32 cook_off_hunt;
   /* Monster shadows (monster-shadows.c): off 0, on 1 or soft 2, + 1; 0 for the disc's default */
   u8 monster_shadows;
+  /*
+   * When the HUD's parts show (hud-show.c): always 0, as needed 1 or while L is held 2, + 1;
+   * and the item bar's place, right 0 or middle 1, + 1; 0 for the disc's
+   */
+  u8 show_map;
+  u8 show_items;
+  u8 show_items_place;
+  /* Health and stamina, sharpness and ammo, names and buffs: as show_map */
+  u8 show_vitals;
+  u8 show_blade;
+  u8 show_names;
+  /* The whole HUD's: a part's 0 is as this one */
+  u8 show_hud;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /* The Request Board's postings (requests.h names the values). */
@@ -505,6 +518,13 @@ RF_SAVE_AT(combine_by_item, 3773);
 RF_SAVE_AT(gather_icon, 3774);
 RF_SAVE_AT(emergency_waits, 3775);
 RF_SAVE_AT(cook_off_hunt, 3776);
+RF_SAVE_AT(show_map, 3781);
+RF_SAVE_AT(show_items, 3782);
+RF_SAVE_AT(show_items_place, 3783);
+RF_SAVE_AT(show_vitals, 3784);
+RF_SAVE_AT(show_blade, 3785);
+RF_SAVE_AT(show_names, 3786);
+RF_SAVE_AT(show_hud, 3787);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \
@@ -1268,6 +1288,17 @@ __attribute__((weak)) void rf_ratio_out(s32 *x, s32 *y);
 __attribute__((weak)) void rf_ratio_middle(void);
 __attribute__((weak)) void rf_ratio_full(void);
 __attribute__((weak)) void rf_ratio_corner(void);
+/*
+ * With a part of the hunter's panel, off the screen when that's hidden
+ * (hud-show.c), until rf_ratio_middle_done: the health and stamina bars, the
+ * sharpness, and the name plates.
+ */
+__attribute__((weak)) void rf_ratio_vitals(void);
+__attribute__((weak)) void rf_ratio_blade(void);
+__attribute__((weak)) void rf_ratio_names(void);
+/* runtime.c, round the HUD hook: the bars are drawn, and the sharpness is next. */
+__attribute__((weak)) void rf_ratio_bars_drawn(void);
+__attribute__((weak)) void rf_ratio_blade_next(void);
 __attribute__((weak)) void rf_ratio_bottom(void);
 __attribute__((weak)) void rf_ratio_middle_done(void);
 /*
@@ -1350,16 +1381,18 @@ struct rf_setting {
   u32 (*get)(void);
   void (*set)(u32 choice);
   u32 group; /* its tab in the window: RF_GROUP_* */
+  int (*grey)(void); /* drawn grey while it says so, though it can still be changed; or 0 */
 };
 /* The Whetstone window's tabs, in order (menu.c names them). */
 #define RF_GROUP_HUD 0
-#define RF_GROUP_NUMBERS 1
-#define RF_GROUP_CAMERA 2
-#define RF_GROUP_HUNTER 3
-#define RF_GROUP_SOUND 4
-#define RF_GROUP_ACCESS 5
-#define RF_GROUP_ONLINE 6
-#define RF_GROUPS 7
+#define RF_GROUP_SHOW 1
+#define RF_GROUP_NUMBERS 2
+#define RF_GROUP_CAMERA 3
+#define RF_GROUP_HUNTER 4
+#define RF_GROUP_SOUND 5
+#define RF_GROUP_ACCESS 6
+#define RF_GROUP_ONLINE 7
+#define RF_GROUPS 8
 void rf_add_setting(const struct rf_setting *setting);
 
 /*

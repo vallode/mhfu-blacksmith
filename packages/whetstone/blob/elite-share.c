@@ -7,6 +7,9 @@
  *
  * Who that is, the game keeps: each hunter in the net manager's lists has the
  * MAC of the one whose quest they've taken, their own if they posted it.
+ *
+ * The Quest Board's page of a posted quest has the counter card's band, in the
+ * same round. A poster not heard, as one whose disc says nothing, has none.
  */
 #include "elite-share.h"
 
@@ -15,6 +18,12 @@
 #include "rf-util.h"
 
 extern u8 *const rf_who_members[]; /* the net manager's global */
+/* page(board): draws the posted quest the Quest Board asks about, each frame; 1 where it wasn't found. */
+extern const u8 rf_elite_page[];
+
+/* The board's object: the quest it asks about, and its poster's MAC. */
+#define BOARD_QUEST 4
+#define BOARD_POSTER 0x1c
 
 /* In a member of its lists: the MAC of the hunter who posted the quest they have taken, 0s with none. */
 #define MEMBER_POSTER 0xb8
@@ -58,6 +67,22 @@ static void hear(const u8 *mac, u32 round) {
   heard[k].left = FORGET;
 }
 
+/* `poster`'s round, 0 while it's another hunter who hasn't been heard. */
+static u32 round_of(const u8 *poster) {
+  return rf_same(poster, rf_net_own_mac, 6) ? rf_elite_round() : heard_round(poster);
+}
+
+static void page(u8 *arg) {
+  struct rf_menu *call = (struct rf_menu *)arg;
+  if (call->handled || call->game != rf_elite_page) return;
+  const u8 *board = (const u8 *)call->args[0];
+  call->handled = 1;
+  call->result = (s32)rf_forward(call, call->args[0], call->args[1], call->args[2], call->args[3]);
+  const u8 *poster = *(u8 *const *)(board + BOARD_POSTER);
+  const u32 round = poster ? round_of(poster) : 0;
+  if (round) rf_elite_band(*(const u16 *)(board + BOARD_QUEST), round);
+}
+
 static void pad(u8 *ctrl) {
   (void)ctrl;
   for (u32 k = 0; k < PLACES; k++)
@@ -93,8 +118,7 @@ u32 rf_elite_party_round(void) {
   for (u32 m = 0; m < NET_MEMBERS; m++) {
     const u8 *member = net + lists[0] + m * NET_MEMBER_BYTES;
     if (!rf_same(member, rf_net_own_mac, 6)) continue;
-    const u8 *poster = member + MEMBER_POSTER;
-    return rf_same(poster, rf_net_own_mac, 6) ? rf_elite_round() : heard_round(poster);
+    return round_of(member + MEMBER_POSTER);
   }
   return 0;
 }
@@ -103,4 +127,5 @@ void rf_elite_share_init(u32 reason, u8 *save) {
   (void)reason;
   (void)save;
   rf_on(RF_HOOK_PAD, pad);
+  rf_on(RF_HOOK_MENU, page);
 }

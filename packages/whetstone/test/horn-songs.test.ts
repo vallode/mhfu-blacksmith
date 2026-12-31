@@ -27,6 +27,8 @@ const WINDOW = 0x09320400;
 const SETS = 0x09330000;
 const SONGS = 0x09340000;
 const SPRITE_RGBA = 0x09320500;
+const ITEMS_MIDDLE = 0x09320600;
+const HUD_SIZE = 0x09320700;
 const COLOURS = 0x09350000;
 const NOTE_SPRITE = 0x177;
 /** The modes on the disc: off, notes, numbers, + 1. */
@@ -67,9 +69,13 @@ interface Drawn {
   /** The window: x, y, w, h, and its title. */
   window: number[] | null;
   title: string;
+  /** How wide its letters are. */
+  glyph: number;
 }
 
-function horn(options: { mode?: number; chosen?: number; count?: number } = {}) {
+function horn(
+  options: { mode?: number; chosen?: number; count?: number; middle?: boolean; size?: number } = {},
+) {
   const g = bootBlob({
     objects: hornSongsObjects(),
     externs: {
@@ -83,6 +89,7 @@ function horn(options: { mode?: number; chosen?: number; count?: number } = {}) 
       rf_window: WINDOW,
       rf_printer: PRINTER_GLOBAL,
       rf_print: PRINT,
+      ...(options.middle && { rf_show_items_middle: ITEMS_MIDDLE, rf_ratio_size: HUD_SIZE }),
     },
   });
   const { cpu } = g;
@@ -98,7 +105,9 @@ function horn(options: { mode?: number; chosen?: number; count?: number } = {}) 
   // A colour's r, g, b, a: its number in r, ten times it in g.
   for (let c = 0; c < 8; c++)
     [c, c * 10, 200, 255].forEach((v, k) => cpu.setU8(COLOURS + c * 4 + k, v));
-  let drawn: Drawn = { rows: [], notes: [], window: null, title: "" };
+  cpu.native.set(ITEMS_MIDDLE, () => 1);
+  cpu.native.set(HUD_SIZE, () => options.size ?? 0x10000);
+  let drawn: Drawn = { rows: [], notes: [], window: null, title: "", glyph: 0 };
   cpu.native.set(SPRITE_RGBA, (c) => {
     assert.equal(c.reg[4]! >>> 0, HUD);
     const sp = c.reg[29]! >>> 0;
@@ -109,6 +118,7 @@ function horn(options: { mode?: number; chosen?: number; count?: number } = {}) 
   cpu.native.set(WINDOW, (c) => {
     const rect = c.reg[5]! >>> 0;
     drawn.window = [0, 2, 4, 6].map((o) => c.u16(rect + o));
+    drawn.glyph = c.u8(rect + 8);
     drawn.title = c.string(c.reg[6]! >>> 0);
     return 0;
   });
@@ -121,7 +131,7 @@ function horn(options: { mode?: number; chosen?: number; count?: number } = {}) 
   };
   /** One HUD frame: what it drew. */
   const frame = () => {
-    drawn = { rows: [], notes: [], window: null, title: "" };
+    drawn = { rows: [], notes: [], window: null, title: "", glyph: 0 };
     g.hook(1, HUD);
     return drawn;
   };
@@ -143,7 +153,7 @@ test("holding L with a horn lists its songs: numbered notes in their colours, th
   // At the bottom left: four rows under the title, as wide as the widest row (8 + 17 columns).
   const [x, y, w, hgt] = d.window!;
   assert.equal(x, 8);
-  assert.equal(y! + hgt!, 260);
+  assert.equal(y! + hgt!, 264);
   assert.equal(hgt, 7 + 16 + 4 * 14 + 4);
   assert.equal(w, (8 + 17) * 6 + 16);
   assert.deepEqual(h.frame().notes, []);
@@ -186,6 +196,38 @@ test("with notes, each note is the staff's sprite in its colour, where its numbe
     note(B, 0, 3),
     note(B, 1, 3),
   ]);
+});
+
+test("with the item bar in the middle, a list that would reach it is tighter", () => {
+  /** Four notes, then the longest name, as wide as a horn's list gets. */
+  const longest = (h: ReturnType<typeof horn>) =>
+    h.cpu.setU8(SONGS + (TABLE.length + 1) * 4 + 3, 11);
+  for (const mode of [NOTES, NUMBERS]) {
+    const list = (options: { middle?: boolean; size?: number }) => {
+      const h = horn({ mode, ...options });
+      longest(h);
+      h.hold(L, 10);
+      return h.frame();
+    };
+    const wide = list({});
+    assert.ok(wide.window![0]! + wide.window![2]! > 160, "it would reach the bar");
+    assert.equal(wide.glyph, 12);
+    const tight = list({ middle: true });
+    assert.equal(tight.window![0], 8);
+    assert.equal(tight.window![0]! + tight.window![2]!, 156, "clear of the bar, at 160");
+    assert.equal(tight.window![1], wide.window![1], "as low, and as tall");
+    assert.equal(tight.glyph, 10);
+    // The notes sit side by side, and end before the effect's column.
+    const row = tight.rows[2]!.replace(/~C\d\d/g, "");
+    assert.equal(row.search(/[A-Z]/), 8);
+    if (mode === NOTES)
+      assert.deepEqual(
+        tight.notes.slice(4, 8).map((n) => n[0]),
+        [12, 21, 30, 39],
+      );
+    // A smaller HUD's list doesn't reach the bar.
+    assert.deepEqual(list({ middle: true, size: 0xc000 }), wide);
+  }
 });
 
 test("the list waits a third of a second of L, and goes when L does", () => {

@@ -12,7 +12,7 @@ import type { CalmSites } from "./patches/calm-smalls.js";
 import type { HookSites, LoaderCall, MenuSites, PadSites } from "./patches/game-hooks.js";
 import type { PauseSites } from "./patches/photo.js";
 import type { Perks } from "./patches/perks.js";
-import type { hudSizesSet, RatioSites } from "./patches/ratio.js";
+import type { hudChoices, RatioSites } from "./patches/ratio.js";
 import type { RewardColors } from "./patches/reward-colors.js";
 import type { TargetCamera } from "./patches/target-camera.js";
 import type { TownSites } from "./patches/town-bank.js";
@@ -85,12 +85,14 @@ export interface LoaderPlan {
   ratio: RatioSites | null;
   ratioWhy: string | null;
   ratioWanted: boolean;
-  hudSizes: ReturnType<typeof hudSizesSet>;
+  hudChoices: ReturnType<typeof hudChoices>;
   elites: boolean;
   /** The AI ops (`06` and `3F`) elites and Hunted follow by (`chase.ts`), shared with `roam.c` when on. */
   chaseCalls: LoaderCall[];
   /** The monster update's area test, where elites or the pact link the shared monster code (`monster-sight.ts`). */
   sightCalls: LoaderCall[];
+  /** The Quest Board's page of a posted quest, which elites mark online. */
+  boardPageCalls: LoaderCall[];
   /** The quest counter's card and its call, where elites mark it and key quests don't. */
   questCard?: { call: number; card: number };
   aggressionIdle: boolean;

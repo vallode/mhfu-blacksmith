@@ -116,6 +116,7 @@ menus:
     pnpm --filter whetstone hunt party hall-moves --others <folder>
     pnpm --filter whetstone hunt party endless
     pnpm --filter whetstone hunt party elites --seed 1
+    pnpm --filter whetstone hunt party hud-display
     pnpm --filter whetstone hunt party hunt-share
     pnpm --filter whetstone hunt party layered-armor --whetstone <folder>
 
@@ -185,8 +186,13 @@ inside a hall, and has it follow as the other hunter leaves. `hall-crowd` fills 
 that have no game (`stand-ins.ts`), more than the server can name, and reads how many are in each.
 
 `elites` gives two hunters saves that roll differently, and checks that both games have the host's
-elite, or with an even seed none, with all of its health. From seed 3 the second hunter
+elite, or with an even seed none, with all of its health. Before they leave, it
+checks that the guest's Quest Board has the purple band on the quest's page, or hasn't, in its
+pictures (`page-…`, always kept). From seed 3 the second hunter
 posts the quest.
+
+`hud-display` has a hunter each on ALWAYS and HOLD L and two on AUTO, hurts one of those two, and
+checks which of the HUD's parts every game shows: at rest, at 60% and 30% health, healed, and with L.
 
 `hunt-share` links two hunters to made-up Discord accounts in the test's own server, hurts the monster
 in the game that runs it, has the second hunter faint to it, and reads both hunts

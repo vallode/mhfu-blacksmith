@@ -13,7 +13,7 @@ import type { PartyTest } from "./tests.js";
 /** The board's own object in the town's (EU `lobby_task` 0x09A8E188): its step, and the quest it last fetched whole. */
 const BOARD = 0xa780;
 const LIST = 4;
-const ASKS = 7;
+export const ASKS = 7;
 /** It couldn't fetch the quest. */
 const FAILED = 0x13;
 /** What a player waits at most. */
@@ -22,7 +22,8 @@ const SECONDS = 30;
 /** The quest picked: its ID. */
 const PICKED = 4;
 
-async function step(m: Member): Promise<number> {
+/** The board's step, -1 with no town. */
+export async function step(m: Member): Promise<number> {
   const town = await townObject(m.psp);
   return town ? (await m.psp.read(town + BOARD, 1))[0]! : -1;
 }

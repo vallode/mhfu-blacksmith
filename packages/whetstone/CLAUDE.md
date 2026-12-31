@@ -158,6 +158,7 @@ patches for `"area.someName"`. The ones named otherwise:
 | `quests.keyLabel`                                                 | `key-quests.ts`                                         | `key-quests.c`                                                              |
 | `camera.fov`, `.distance`, `.tilt`                                | `camera.ts`                                             | `camera.c`                                                                  |
 | `camera.aspect`, `camera.hudEdges`, `hud.size`, `hud.minimapSize` | `ratio.ts` (with `camera.ts`)                           | `ratio.c`                                                                   |
+| `hud.show`, `hud.itemBarPlace`                                    | `ratio.ts`                                              | `hud-show.c`, `ratio.c`                                                     |
 | `camera.target`                                                   | `target-camera.ts`                                      | `target-camera.c`                                                           |
 | `camera.photoMode`                                                | `photo.ts`                                              | `photo.c`                                                                   |
 | `hud.damageNumbers`                                               | `damage.ts`                                             | `damage.c`                                                                  |

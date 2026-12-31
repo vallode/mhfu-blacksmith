@@ -120,6 +120,8 @@ function quest({ found = true, pactOpen }: { found?: boolean; pactOpen?: () => b
     gameMap = 0;
     return [0, 1, 2].map((k) => cpu.call(hooks.calls[k]!, [HUD, MONSTER]) >>> 0);
   };
+  /** What the blob says of the monster as last set. */
+  const onMap = () => cpu.call(g.blob.symbols.get("rf_perks_on_map")!, [HUD, MONSTER]) >>> 0;
   /** The capture icon's check: what it answers, and where the monster is. */
   const captor = (species: number, game = 0) => {
     cpu.setU8(MONSTER + 0x1e8, species);
@@ -128,6 +130,7 @@ function quest({ found = true, pactOpen }: { found?: boolean; pactOpen?: () => b
     return cpu.call(hooks.calls[3]!, [HUNTER, 0x5a]) >>> 0;
   };
   return {
+    onMap,
     cpu,
     own,
     frame,
@@ -211,7 +214,9 @@ test("Tracks shows its monster for the whole quest, and a new quest starts Sight
   for (let k = 1; k < 400; k++) t.frame();
   assert.deepEqual(t.map(1), [1, 1, 1], "Tracks after Sighting's time");
   assert.deepEqual(t.map(1, { area: 101 }), [1, 1, 1], "Tracks in another area");
+  assert.equal(t.onMap(), 1, "as the HUD display's minimap asks");
   assert.deepEqual(t.map(1, { active: false }), [0, 0, 0], "inactive");
+  assert.equal(t.onMap(), 0);
   assert.deepEqual(t.map(11), [0, 0, 0], "Rathalos isn't covered");
 });
 

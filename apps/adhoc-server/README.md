@@ -154,7 +154,9 @@ can stand in for them. On top:
   hunters, each to their own server. It's read about once a minute, so it can lag
   the counts, and it's left out while fewer than three are online or could be
   measured, as it would be about those few's own connections. The Discord bot
-  shows it ([`apps/mossie`](../mossie/README.md)).
+  shows it ([`apps/mossie`](../mossie/README.md)), and Whetstone's site passes
+  most of it on over HTTPS at `/online.json`
+  ([`online.ts`](../whetstone/cloudflare/online.ts)), for its page and for widgets.
 - **Batching.** A connection that was sent nothing for `FLUSH_MS` (3 ms) gets what
   comes at once; what follows within that time goes out in one write.
 - **Errors.** A throw while the server handles a connection's bytes, its

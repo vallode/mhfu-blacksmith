@@ -2,7 +2,7 @@
  * Keeps the HUD, menus and text in shape on another screen ratio
  * (`camera.aspect`), pins the quest HUD to a narrower screen's top and bottom
  * (`camera.hudEdges`) and draws the quest HUD smaller (`hud.size`,
- * `hud.minimapSize`): two hooks and eight calls for `blob/ratio.c`, found here
+ * `hud.minimapSize`): two hooks and eleven calls for `blob/ratio.c`, found here
  * on each disc.
  *
  * What the game does (EU addresses; the code is the same on every disc):
@@ -38,6 +38,10 @@
  * flat shrinks towards its top right corner, (468, 32). The routine draws the
  * map 152 × 152 at (316, 32), in both views, and prints nothing.
  *
+ * The clock's call and the name plates' (0x0883FA60, 0x0883FA78) let those
+ * parts of the panel leave on their own (`hud.show`), as the HUD
+ * hook between them does the sharpness: `blob/hud-show.c`.
+ *
  * The panel and the item bar do the same towards (8, 8) and (472, 260)
  * (`hud.size`), with the text they queue: a string's 12 bytes are x and y
  * (s16), its glyphs' width and height (u8), its colour, its line height and
@@ -45,6 +49,7 @@
  * button icon's 8 are x, y and its size (s16), its colour and a byte more.
  */
 import { decodeObjects } from "../blob/link.js";
+import { HUD_SHOW_OBJECTS } from "../blob/hud-show-object.js";
 import { RATIO_OBJECTS } from "../blob/ratio-object.js";
 import type { LoaderPlan } from "../loader-plan.js";
 import { notApplied, type Report } from "../report.js";
@@ -52,6 +57,7 @@ import type { WhetstoneSettings } from "../settings.js";
 import { PROJECT_SIGNATURE } from "./damage.js";
 import { HOOK, type EntryHook, type HookCall, type HookSites } from "./game-hooks.js";
 import { findPrinter } from "./hud-text.js";
+import { findUnitManager } from "./two-comrades.js";
 import {
   codeSegment,
   findUnique,
@@ -129,6 +135,9 @@ const PANEL_GAUGES = 0x70;
 export const PANEL_PROLOGUE = [0x27bdfff0, 0xafbf000c, 0xafb00008];
 /** From `jal gauges` to the call that draws the names over the world. */
 const GAUGES_NAMES = 0x18;
+/** And to the clock's call before it, and the name plates' after it. */
+const GAUGES_CLOCK = -0x08;
+const GAUGES_PLATES = 0x10;
 const MOVE_A0_S0 = 0x02002021;
 /** Calls in the panel's routine, from its start: the scope's overlay and the shots with the HUD off. */
 const PANEL_SCOPE = 0x4c;
@@ -146,7 +155,8 @@ export const MAP_SIGNATURE = [
 
 /**
  * The calls `blob/ratio.c` pins the HUD by, in its order: the panel, the
- * minimap's two, the item bar, the names, the scope, the shots' two and the selection's overlay.
+ * minimap's two, the item bar, the names over the world, the scope, the shots' two, the
+ * selection's overlay, the clock and the name plates.
  */
 function findPins(eboot: Buffer, segment: Segment, gauges: number): HookCall[] | string {
   const at = segmentWords(eboot, segment);
@@ -155,6 +165,8 @@ function findPins(eboot: Buffer, segment: Segment, gauges: number): HookCall[] |
     jalsTo(eboot, segment, target).map((call) => ({ call, target }));
   const panel = gauges - PANEL_GAUGES;
   const names = gauges + GAUGES_NAMES;
+  const clock = gauges + GAUGES_CLOCK;
+  const plates = gauges + GAUGES_PLATES;
   const call = (vaddr: number): HookCall => ({
     call: vaddr,
     target: jumpTarget(at(vaddr), vaddr),
@@ -162,7 +174,7 @@ function findPins(eboot: Buffer, segment: Segment, gauges: number): HookCall[] |
   const scope = panel + PANEL_SCOPE;
   const hidden = panel + PANEL_SHOTS;
   const sharpness = gauges + GAUGES_SHARPNESS;
-  if (![names, scope, hidden, sharpness].every((vaddr) => isCall(at(vaddr)))) {
+  if (![names, scope, hidden, sharpness, clock, plates].every((vaddr) => isCall(at(vaddr)))) {
     return "this EBOOT's HUD code doesn't match";
   }
   const shots = call(sharpness).target + SHARPNESS_SHOTS;
@@ -171,7 +183,7 @@ function findPins(eboot: Buffer, segment: Segment, gauges: number): HookCall[] |
   if (
     PANEL_PROLOGUE.some((w, k) => at(panel + k * 4) !== w) ||
     panelCalls.length !== 1 ||
-    at(names + 4) !== MOVE_A0_S0 ||
+    [names, clock, plates].some((vaddr) => at(vaddr + 4) !== MOVE_A0_S0) ||
     at(scope + 4) !== MOVE_A0_S0 ||
     at(shots - 4) !== MOVE_A0_S1 ||
     at(shots) !== at(hidden) ||
@@ -190,7 +202,7 @@ function findPins(eboot: Buffer, segment: Segment, gauges: number): HookCall[] |
     ...maps,
     items[0]!,
     ...[names, scope, hidden, shots].map(call),
-    call(selection),
+    ...[selection, clock, plates].map(call),
   ];
 }
 
@@ -250,7 +262,10 @@ export function findRatioSites(
   };
 }
 
-export const ratioObjects = () => decodeObjects(RATIO_OBJECTS);
+export const ratioObjects = () => [
+  ...decodeObjects(RATIO_OBJECTS),
+  ...decodeObjects(HUD_SHOW_OBJECTS),
+];
 
 type HudSize = WhetstoneSettings["hud.size"];
 /** The HUD's sizes as `blob/ratio.c`'s `sizes` has them: the save keeps a place here + 1. */
@@ -263,7 +278,7 @@ const HUD_PARTS = [
     key: "hud.size",
     title: "HUD size",
     note: (size: HudSize) =>
-      `In a quest, the hunter's health, sharpness and name are drawn at ${size}% of their size in the top left corner, and the item bar in the bottom right.`,
+      `In a quest, the hunter's health, sharpness and name are drawn at ${size}% of their size, and so is the item bar.`,
   },
   {
     key: "hud.minimapSize",
@@ -273,24 +288,53 @@ const HUD_PARTS = [
   },
 ] as const;
 
-export interface HudSizeSet {
+type HudShow = WhetstoneSettings["hud.show"];
+/** When a part shows, as `blob/hud-show.c`'s MODE_* have it: the save keeps a place here + 1. */
+export const HUD_SHOWS: readonly HudShow[] = ["always", "auto", "held"];
+type ItemBarPlace = WhetstoneSettings["hud.itemBarPlace"];
+/** The item bar's places, the same. */
+export const ITEM_BAR_PLACES: readonly ItemBarPlace[] = ["right", "middle"];
+
+export interface HudChoice {
   title: string;
-  size: HudSize;
+  choice: string;
   note: string;
 }
 
-/** The parts the settings draw at another size than the game's. */
-export const hudSizesSet = (settings: WhetstoneSettings): HudSizeSet[] =>
-  HUD_PARTS.filter(({ key }) => settings[key] !== "100").map(({ key, title, note }) => ({
+/** What the settings change of the quest HUD: a part's size, when it shows, the item bar's place. */
+export const hudChoices = (settings: WhetstoneSettings): HudChoice[] => [
+  ...HUD_PARTS.filter(({ key }) => settings[key] !== "100").map(({ key, title, note }) => ({
     title,
-    size: settings[key],
+    choice: `${settings[key]}%`,
     note: note(settings[key]),
-  }));
+  })),
+  ...(settings["hud.show"] !== "always"
+    ? [
+        {
+          title: "HUD display",
+          choice: settings["hud.show"] === "auto" ? "auto" : "while L is held",
+          note:
+            settings["hud.show"] === "auto"
+              ? "In a quest, each part of the HUD shows as it's needed, and all of them while L is held."
+              : "In a quest, the HUD shows only while L is held.",
+        },
+      ]
+    : []),
+  ...(settings["hud.itemBarPlace"] === "middle"
+    ? [
+        {
+          title: "Item bar position",
+          choice: "middle",
+          note: "In a quest, the item bar sits in the middle of the screen's bottom.",
+        },
+      ]
+    : []),
+];
 
-export function hudSizeReport({ title, size, note }: HudSizeSet, inGame: boolean): Report {
+export function hudChoiceReport({ title, choice, note }: HudChoice, inGame: boolean): Report {
   return {
     title,
-    summary: `${title}: ${size}%`,
+    summary: `${title}: ${choice}`,
     notes: [
       note,
       ...(inGame ? ["It can be changed in game, from the START menu's Whetstone entry."] : []),
@@ -308,21 +352,26 @@ export function prepareScreenRatio(plan: LoaderPlan) {
   const { game, settings } = plan.context;
   const { sites, externs, reports } = plan;
   if (typeof sites === "string") {
-    for (const { title } of plan.hudSizes) reports.push(notApplied(title, sites));
+    for (const { title } of plan.hudChoices) reports.push(notApplied(title, sites));
     return;
   }
   const found = findRatioSites(game.eboot!, sites);
   if (typeof found === "string") {
     plan.ratioWhy = found;
-    for (const { title } of plan.hudSizes) reports.push(notApplied(title, found));
+    for (const { title } of plan.hudChoices) reports.push(notApplied(title, found));
     return;
   }
   plan.ratio = found;
   Object.assign(externs, found.externs);
+  // Without it the names don't show for a hurt partner; the rest does.
+  const units = findUnitManager(game.gameTask);
+  if (units !== null) externs.rf_show_units = units;
   // The disc's choice + 1: an extern's address is never 0 (`blob/ratio.c`).
   externs.rf_ratio_edges = settings["camera.hudEdges"] ? 2 : 1;
   externs.rf_hud_width = hudWidthStep(settings["camera.hudWidth"]) + 1;
   externs.rf_minimap_size = hudSizeChoice(settings["hud.minimapSize"]) + 1;
   externs.rf_hud_size = hudSizeChoice(settings["hud.size"]) + 1;
+  externs.rf_show_mode = HUD_SHOWS.indexOf(settings["hud.show"]) + 1;
+  externs.rf_show_items_place = ITEM_BAR_PLACES.indexOf(settings["hud.itemBarPlace"]) + 1;
   (plan.ratioWanted ? plan.objects : plan.optional).push(...ratioObjects());
 }

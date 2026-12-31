@@ -67,8 +67,9 @@ Worker on port 3461. `dist/` is a plain static site: host it anywhere. On
 Cloudflare, it's deployed as a Worker configured by `wrangler.jsonc` here
 (see `docs/deploying.md` for how deploys run). Every page and script is
 a free static asset; the Worker script (`cloudflare/worker.ts`) only runs for
-the online count (`/online.json`), the builder's events (`/e`) and addresses
-no asset answers.
+who's online (`/online.json`: the ad hoc server's hunter count, and its
+`village`, `halls`, `training`, `pingMs` and `hours` for widgets), the
+builder's events (`/e`) and addresses no asset answers.
 Response headers for static assets are in `_headers`, which `build.mjs`
 copies into `dist/`. `head.html` sets every page's Content-Security-Policy:
 a page loads only the site's own scripts, styles and images. The one
