@@ -1,4 +1,5 @@
 /** The Overview's charts, drawn as SVG. */
+import { MEMORY_GUIDE } from "../memory.js";
 import { byId, color, refreshColors } from "./page.js";
 import { fold, group, groupLine } from "./samples.js";
 import { RECENT, currentMinute, serverColor, servers, state, storeOf } from "./state.js";
@@ -152,8 +153,9 @@ const SPECS: ChartSpec[] = [
   {
     id: "rss",
     title: "Memory",
-    sub: "Resident set size",
-    minTop: 1e7,
+    sub: "Resident set size. Past the dashed line, a deploy may push the server into swap, slow for everyone on it",
+    minTop: MEMORY_GUIDE,
+    guide: { at: MEMORY_GUIDE, label: "Too much for a reload" },
     fmt: bytes,
     usual: 120e6,
     axis: bytes,
