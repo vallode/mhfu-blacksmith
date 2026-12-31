@@ -765,6 +765,7 @@ static u8 noticed;       /* frames left of the notice of why the quest is failin
 static const char *notice;
 /* Break: the part asked for, the health it takes off, and its name on the card. */
 static u8 break_em, break_bit, break_less;
+static u8 break_told, less_told; /* the party's (rf_pact_deal's part and less), to a hunter who takes its pacts up late */
 static char break_name[40];
 static u8 breaking; /* sealed, the part not yet broken or the quest failed */
 static u8 whole_for; /* frames its monster has been down with the part whole */
@@ -1208,6 +1209,7 @@ void rf_pact_deal(struct rf_pact_deal *out) {
   out->kinds = vote->kinds;
   out->taken = vote->taken;
   out->dealt = vote->dealt != 0;
+  if (vote->kinds & NEEDS_BREAK) out->part = break_bit + 1, out->less = break_less;
   for (u32 k = 0; k < OFFERS; k++) out->cards[k] = vote->cards[k];
 }
 
@@ -1224,6 +1226,8 @@ void rf_pact_deal_late(const struct rf_pact_deal *deal) {
   drawn_mask = 0;
   voted = 1;
   deal_seen = deal_wait = deal_mine = 0;
+  break_told = deal->part;
+  less_told = deal->less;
   state = VOTING;
 }
 

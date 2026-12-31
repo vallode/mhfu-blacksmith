@@ -913,7 +913,7 @@ __attribute__((weak)) void rf_vote_end(void);
 struct rf_pact_deal {
   u32 seed, kinds;
   u8 taken, dealt; /* dealt: `cards` is what the host's pay */
-  u16 pad;
+  u8 part, less; /* Break's: its bit, one up, and the health taken off for it; 0 with none */
   struct rf_vote_card cards[RF_VOTE_CARDS];
 };
 __attribute__((weak)) void rf_pact_deal(struct rf_pact_deal *out);

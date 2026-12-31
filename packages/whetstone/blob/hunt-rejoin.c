@@ -59,6 +59,7 @@ extern const u8 rf_rejoin_close[];       /* close(s32 *socket): -1 in its place 
 extern const u8 rf_rejoin_gossip_site[]; /* gossip(session, states)'s call: a member's word of who's gone */
 extern const u8 rf_rejoin_packet_site[]; /* apply(m, player, packet)'s call: a monster's packet, to the one in its slot */
 extern const u8 rf_rejoin_settle_site[]; /* a monster's settling of who runs it */
+extern const u8 rf_rejoin_news_site[];   /* rf_rejoin_hear's call, with what another's game says of the quest */
 extern const u8 rf_rejoin_unload[];      /* unload(units, n): a player's gear files */
 extern const u8 rf_rejoin_gear[];        /* gear(units, n): a step of their loading; 1 when done */
 extern const u8 rf_rejoin_motions[];     /* motions(units, n): asks for their weapon's motions */
@@ -228,13 +229,15 @@ struct told {
   u32 met_over;       /* a bit a monster slot: slain or captured, and lying there */
   s8 met_track[TRACKS];
   u8 back, version;
-  u16 at_it[TRACKS];  /* how long who's in the track's slot has been, and RUNS */
+  u16 at_it[TRACKS];  /* how long who's in the track's slot has been, RUNS and FALLEN */
   struct goal goals[2];
   struct { u16 item; s16 count; } delivered[4];
   struct rf_pact_deal pact; /* the pacts it hunts under, voted on */
   struct slain slain[MOST_SLAIN];
 };
-#define RUNS 0x8000 /* its game runs it */
+#define RUNS 0x8000   /* its game runs it */
+#define FALLEN 0x4000 /* slain or captured there */
+#define AGED 0x3fff
 #define TOLD_HEAD ((u32)&((struct told *)0)->slain)
 
 __attribute__((weak)) extern u32 rf_supplies_early; /* perks-starter.c's: Early Delivery brought them, to its hunter alone */
@@ -747,10 +750,10 @@ static void tell(void) {
   out.met_over = met.over;
   for (u32 t = 0; t < TRACKS; t++) out.met_track[t] = met.track[t];
   for (u32 t = 0; t < TRACKS; t++) {
-    const u8 *m = monster(t);
+    u8 *m = monster(t);
     out.track[t] = (s8)(track(t)[T_COUNT] ? track(t)[T_CURRENT] : -1);
     out.out[t] = m ? m[MONSTER_RECORD] : 0xff;
-    out.at_it[t] = (u16)(at_it[t].age | (m && m[MONSTER_CONTROLLED] ? RUNS : 0));
+    out.at_it[t] = (u16)(at_it[t].age | (m && m[MONSTER_CONTROLLED] ? RUNS : 0) | (m && slain_or_captured(m) ? FALLEN : 0));
     out.supplies[t] = ((const u32 *)(save() + SAVE_SUPPLIES))[t];
     out.goals[t] = ((const struct goal *)(q + QUEST_GOALS))[t];
   }
@@ -945,21 +948,20 @@ static void watch_tracks(void) {
     const u8 *m = monster(t);
     const s32 who = m ? *(const s16 *)(m + MONSTER_RECORD) : -1;
     if (at_it[t].who != who) at_it[t].who = (s16)who, at_it[t].age = 0;
-    else if (at_it[t].age < RUNS - 1) at_it[t].age++;
+    else if (at_it[t].age < AGED) at_it[t].age++;
   }
 }
-/* The others there who are at this copy's monster of a track, or (`at` 0) at another, a bit a player. */
-static u32 with(u32 t, u32 at) {
+/* The others there who have this copy's monster of a track out, or (`it` 0) another or none yet, a bit a player. */
+static u32 with(u32 t, u32 it) {
   u32 bits = 0;
   for (u32 n = 0; tracked(t) && n < count(); n++) {
     if (n == own() || !(have() & ~left & 1u << n) || !players[n].tells) continue;
     const struct told *is = &players[n].quest;
-    const u32 same = is->track[t] == (s8)track(t)[T_CURRENT];
-    if (at ? same && is->out[t] == (u8)at_it[t].who : !same) bits |= 1u << n;
+    if ((is->track[t] == (s8)track(t)[T_CURRENT] && is->out[t] == (u8)at_it[t].who) == it) bits |= 1u << n;
   }
   return bits;
 }
-static s32 age_of(u32 t, u32 n) { return n == own() ? at_it[t].age : players[n].quest.at_it[t] & (RUNS - 1); }
+static s32 age_of(u32 t, u32 n) { return n == own() ? at_it[t].age : players[n].quest.at_it[t] & AGED; }
 /* Who has had it the longest: what they say is some frames old, so about as long is the first player. */
 static u32 eldest(u32 t, u32 among) {
   u32 who = first_of(among);
@@ -984,26 +986,32 @@ static void one_runs_it(u32 t) {
   }
   if (!m) return;
   const u32 mine = m[MONSTER_CONTROLLED];
-  const u32 two = mine && by && eldest(t, by | me) != own();
-  const u32 none = !mine && !by && eldest(t, there | me) == own();
-  if (!two && !none) at_it[t].wrong = 0;
-  else if (two ? at_it[t].age < HANDOVER || ++at_it[t].wrong >= HANDOVER : ++at_it[t].wrong >= HANDOVER) {
+  if (mine ? !by : by) {
     at_it[t].wrong = 0;
-    if (two) return run_by(m, eldest(t, by));
+    return;
+  }
+  const u32 wrong = ++at_it[t].wrong;
+  if (!mine) {
+    if (wrong < HANDOVER || eldest(t, there | me) != own()) return;
     m[MONSTER_CONTROLLED] = 1;
     m[MONSTER_OWNER] = (u8)own();
     say_mine(m);
-  }
+  } else if (eldest(t, by | me) != own() ? at_it[t].age < HANDOVER || wrong >= HANDOVER : wrong >= 2 * HANDOVER && first_of(by) < own()) {
+    /* Each may take itself for the eldest, by words some frames old: then it's the first player's. */
+    run_by(m, first_of(by));
+  } else return;
+  at_it[t].wrong = 0;
 }
-/* Everyone is at the same monster of each track, and one game runs it. */
+/* Everyone is at the same monster of each track, alive or not, and one game runs it and has said how it is. */
 static u32 level_now(void) {
   for (u32 t = 0; t < TRACKS; t++) {
-    if (!tracked(t)) continue;
-    const u8 *m = monster(t);
+    u8 *m = monster(t);
+    if (with(t, 0)) return 0;
     const u32 there = with(t, 1);
+    if (!m || !there) continue;
+    if (bits_in(runs(t, there)) + (m[MONSTER_CONTROLLED] != 0) != 1) return 0;
     for (u32 n = 0; n < count(); n++)
-      if (n != own() && have() & ~left & 1u << n && players[n].tells && !(there >> n & 1)) return 0;
-    if (m && there && bits_in(runs(t, there)) + (m[MONSTER_CONTROLLED] != 0) != 1) return 0;
+      if (there >> n & 1 && (at_it[t].with[n] < TELL_AGAIN || !(players[n].quest.at_it[t] & FALLEN) != !slain_or_captured(m))) return 0;
   }
   return 1;
 }
@@ -1264,7 +1272,7 @@ static void packet(u8 *arg) {
   if (c->handled || c->site != (u32)rf_rejoin_packet_site || stage < READY || stage > BACK || !on_quest()) return;
   const u32 n = c->args[1] & 0xff, slot = ((const u8 *)c->args[2])[PACKET_SLOT];
   if (slot >= TRACKS || n >= count() || !players[n].tells || !track(slot)[T_COUNT]) return;
-  if (players[n].quest.track[slot] == (s8)track(slot)[T_CURRENT]) return;
+  if (players[n].quest.track[slot] == (s8)track(slot)[T_CURRENT] && monster(slot)) return; /* nor while it's still coming out */
   c->handled = 1;
   c->result = 0;
 }
@@ -1279,8 +1287,9 @@ static void settling(u8 *arg) {
   u8 *m = (u8 *)c->args[0];
   u32 t = 0;
   while (t < TRACKS && monster(t) != m) t++;
-  if (t == TRACKS || !with(t, 0)) return;
-  const u32 away = have() & ~(with(t, 1) | 1u << own());
+  const u32 away = t < TRACKS ? with(t, 0) : 0, by = runs(t, t < TRACKS ? with(t, 1) : 0);
+  if (!away) return;
+  if (by && !m[MONSTER_CONTROLLED]) m[MONSTER_OWNER] = (u8)first_of(by); /* or it's claimed as it comes out, and said to be whole */
   u8 was[PARTY];
   for (u32 n = 0; n < PARTY; n++) {
     was[n] = record(n)[0];
@@ -1289,6 +1298,22 @@ static void settling(u8 *arg) {
   ((void (*)(u8 *))c->game)(m);
   for (u32 n = 0; n < PARTY; n++) record(n)[0] = was[n];
   c->handled = 1;
+}
+
+/*
+ * Another's game says that a monster was slain. One of a track that isn't out here yet would count at once, and come out
+ * all the same: it falls once it's out (take_in).
+ */
+static void news(u8 *arg) {
+  struct rf_menu *c = (struct rf_menu *)arg;
+  if (c->handled || c->site != (u32)rf_rejoin_news_site || stage != BACK || !on_quest()) return;
+  const struct news *is = (const struct news *)c->args[2];
+  if (is->kind != NEWS_SLAIN) return;
+  for (u32 t = 0; t < TRACKS; t++)
+    for (u32 at = 0; at < track(t)[T_COUNT] && at < WAVES; at++) {
+      const u8 *r = ((const u8 *const *)(track(t) + T_RECORD))[at];
+      if (*(const u16 *)(r + SPAWN_INDEX) == (u16)is->a && r[SPAWN_STATE] & SPAWN_NEXT && still_to_come(r)) c->handled = 1;
+    }
 }
 
 /* The hall's group, as the game connects to it: hall-marks.c may have handled the call, so whether or not it has. */
@@ -1313,6 +1338,7 @@ void rf_hunt_rejoin_init(u32 reason, u8 *at) {
   rf_on(RF_HOOK_MENU, gossip);
   rf_on(RF_HOOK_MENU, packet);
   rf_on(RF_HOOK_MENU, settling);
+  rf_on(RF_HOOK_MENU, news);
   rf_on(RF_HOOK_MENU, connecting);
   hud_forget();
   rf_on(RF_HOOK_HUD, show);

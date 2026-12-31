@@ -20,7 +20,12 @@ const FUNCTIONS = [
   ...["rf_rejoin_plate", "rf_hall_netconf", "rf_hall_peer_list", "rf_ghost_disconnect"],
   ...["sceNetAdhocctlJoin", "sceNetAdhocctlGetState", "rf_fill", "rf_window", "rf_print"],
   ...["rf_spawn_record", "rf_rejoin_adhoc_term", "rf_rejoin_adhoc_init"],
-  ...["sceNetAdhocGetPdpStat", "rf_rejoin_packet_site", "rf_rejoin_settle_site"],
+  ...[
+    "sceNetAdhocGetPdpStat",
+    "rf_rejoin_packet_site",
+    "rf_rejoin_settle_site",
+    "rf_rejoin_news_site",
+  ],
 ] as const;
 type Name = (typeof FUNCTIONS)[number];
 const AT = Object.fromEntries(FUNCTIONS.map((n, k) => [n, CODE + k * 0x10])) as Record<
@@ -217,6 +222,7 @@ function hunt({
         state = 8,
         age = 9000,
         runs = false,
+        fallen = false,
       } = {},
     ) => {
       const data = Buffer.alloc(captured ? 132 : 124);
@@ -247,7 +253,7 @@ function hunt({
       // How far it is with the monsters that come one after another, the record of who's out, for how long, and whether it runs it.
       if (track >= 0) {
         data[13] = data[24] = data[36] = track;
-        data.writeUInt16LE(age | (runs ? 0x8000 : 0), 40);
+        data.writeUInt16LE(age | (runs ? 0x8000 : 0) | (fallen ? 0x4000 : 0), 40);
       }
       inbox.push({ from: mac(who), data });
     },
@@ -556,6 +562,49 @@ test("one captured is taken in though two others say how many are left different
     h.told(0, 5, true, 1, 0, 0x7f, { who: 2, slain: 1 });
   });
   assert.ok(from.includes(1) && from.includes(2));
+});
+
+test("a monster of a track slain in the other copy as this one gets to it: neither is done until it falls here", () => {
+  const h = met(0, 5, false, false, 1);
+  const { cpu } = h;
+  const monster = UNIT + 0x8000;
+  cpu.setU32(MONSTERS + 0x1220, monster);
+  cpu.setU32(monster + 0x638, 2);
+  cpu.setU16(monster + 0x2e4, 500);
+  cpu.setU16(monster + 0x4ac, 1);
+  h.theirs.more = { track: 1, runs: true, fallen: true };
+  h.seconds(30, h.both);
+  assert.equal(h.said.at(-1), BACK, "it's alive here");
+  cpu.setU16(monster + 0x2e4, 0);
+  h.seconds(1, h.both);
+  assert.equal(h.said.at(-1), WHOLE);
+});
+
+test("the game's word that a monster was slain waits for it to be out, of one that comes after another", () => {
+  const h = met(0, 5, false, false, 1);
+  const { cpu } = h;
+  const record = UNIT + 0x6010;
+  const news = MENU + 0x700;
+  cpu.setU16(record + 0x2c, 2);
+  cpu.setU16(record + 0x2e, 2);
+  cpu.setU32(QUEST + 0x768 + 8, record);
+  for (const k of [0, 1]) cpu.setU32(QUEST + 0x768 + k * 4, UNIT + 0x7000);
+  /** Whether the game is let hear of this kind about this monster. */
+  const hears = (kind: number, index: number) => {
+    const args = MENU + 0x600;
+    cpu.setU8(news, kind);
+    cpu.setU16(news + 4, index);
+    cpu.setU32(args + 8, news);
+    cpu.setU32(args + 24, AT.rf_rejoin_news_site);
+    cpu.setU32(args + 32, 0);
+    h.hooks(args);
+    return cpu.u32(args + 32) === 0;
+  };
+  h.seconds(1, h.both);
+  cpu.setU8(record + 0x34, 0xff);
+  assert.deepEqual([hears(7, 2), hears(7, 5), hears(9, 2)], [false, true, true]);
+  cpu.setU8(record + 0x34, 0);
+  assert.equal(hears(7, 2), true, "it's out");
 });
 
 test("a monster of a track slain in the other copy falls once it's out, not before", () => {
@@ -1348,6 +1397,29 @@ test("a monster that nobody at it runs is taken up, by who's had it the longest"
   assert.equal(h.run()[0], 0, "a handover may be on its way");
   h.seconds(2, h.all);
   assert.deepEqual(h.run(), [1, 2]);
+});
+
+test("two who both take themselves for the first at a monster: it's the first player's", () => {
+  for (const own of [0, 1]) {
+    // Each has the other's as some frames newer than its own.
+    const h = threeWays(own, [1, 1, 0]);
+    h.cpu.setU8(UNIT + 0x8000 + 0x6db, 1);
+    h.runs(1 - own);
+    h.seconds(3, h.all);
+    h.cpu.setU8(UNIT + 0x8000 + 0x6db, 1);
+    h.seconds(5, h.all);
+    assert.equal(h.run()[0], Number(own === 0));
+  }
+});
+
+test("one who gets to a monster doesn't claim it from who runs it as it comes out", () => {
+  const h = threeWays(1, [2, 0, 1]);
+  h.seconds(5, h.all);
+  h.moves(1, 1);
+  h.seconds(0.5, h.all);
+  h.cpu.setU8(UNIT + 0x8000 + 0x6dc, 0);
+  assert.deepEqual(h.settles(() => {}), [1, 2]); // prettier-ignore
+  assert.deepEqual(h.run(), [0, 2], "Carla's, who's there");
 });
 
 test("a handover between two who are at a monster is left as it is", () => {

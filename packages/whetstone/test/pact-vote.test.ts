@@ -1500,3 +1500,49 @@ test("pacts of its own vote, or a vote the party had none in, are left as they a
     assert.deepEqual(d.q.windows(), []);
   }
 });
+
+test("a hunter who takes the pacts up late has the party's part to break, whatever they've fought since", () => {
+  setPartBreaks([
+    { emId: LARGE, bit: 1, flinches: 2, all: false, parts: [6], name: "head" },
+    { emId: LARGE, bit: 2, flinches: 2, all: false, parts: [7], name: "tail" },
+  ]);
+  const discs = [online(), online()] as const;
+  setPartBreaks([]);
+  let breaks = 0;
+  for (let n = 1; n <= 24; n++) {
+    const [party, lost] = discs;
+    const goal = (d: ReturnType<typeof online>) => d.q.cpu.u32(QUEST + 0x728 + 12);
+    for (const d of discs) {
+      const { q } = d;
+      q.setUpQuest(91000 + n);
+      q.cpu.setU16(HEADER + 0x64, 1000 + n);
+      for (const at of [0x728, 0x738]) q.cpu.load(QUEST + at, [0x11, LARGE | (1 << 16), 0, 0]);
+      q.cpu.setU8(QUEST + 0x67c, 1);
+      q.cpu.setU8(QUEST + 0x5c2 + LARGE, 0);
+      const m = q.monster(0, 3000, 1.5);
+      q.cpu.setU16(m + 0x580 + 6 * 8, 300);
+      q.cpu.setU16(m + 0x580 + 7 * 8, 3000); // too tough, but for one who has fought it
+      q.settle();
+      const before = d.sent.length;
+      for (let k = 0; k < 4 && d.sent.length === before; k++) q.frame();
+      if (d === lost) {
+        for (let k = 0; k < 310; k++) q.frame();
+        q.cpu.setU16(m + 0x580 + 6 * 8, 3000);
+        q.cpu.setU16(m + 0x580 + 7 * 8, 300);
+      }
+    }
+    party.state(Phase.Decided, { seed: 0x9e000 + n * 7919, kinds: 1 | 1024, taken: 0b111 });
+    for (let k = 0; k < 3; k++) party.q.frame();
+    const sealed = penalties(party.q).filter((p) => p.startsWith("Break"));
+    party.q.cpu.call(party.q.symbol("rf_pact_deal"), [DEAL]);
+    const theirs = Buffer.from(Array.from({ length: 48 }, (_, k) => party.q.cpu.u8(DEAL + k)));
+    lost.q.cpu.write(DEAL, theirs);
+    lost.q.cpu.call(lost.q.symbol("rf_pact_deal_late"), [DEAL]);
+    for (let k = 0; k < 3; k++) lost.q.frame();
+    assert.deepEqual(penalties(lost.q).filter((p) => p.startsWith("Break")), sealed, `quest ${n}`); // prettier-ignore
+    for (const d of discs) closeWindow(d.q);
+    assert.equal(goal(lost), goal(party));
+    breaks += sealed.length;
+  }
+  assert.ok(breaks >= 3, `Break dealt on ${breaks} quests`);
+});
