@@ -507,7 +507,7 @@ Players use `adhoc.vallode.com`, which the DNS answers with the closest that's u
   hunters are in the halls for the Online row's help
   (another server's hunter shows with the way between the two added). `LINK_SECRET`,
   `EVENT_QUESTS_DIR` and the bot's address are for the home only; `TEAM_ACCOUNTS`
-  has to be the same on all. `/status` says the same everywhere.
+  has to be the same on all (`servers status` says if it isn't). `/status` says the same everywhere.
 - **A link that drops** isn't the end of it (`src/peer-session.ts`): what has to
   arrive is kept and sent again on the next connection, and datagrams meanwhile are lost. After 20 s
   without one (`RESUME_MS`) each server tells its players that the other's have left, and all of it is told again
@@ -681,8 +681,8 @@ It runs on three machines, as a systemd service on each: the home is a small Het
 machine in Nuremberg (1 core, 1 GB), Singapore a Hetzner CPX02, and Miami a Vultr `vc2-1c-1gb` ([Linked servers](#linked-servers)). Nothing else
 runs on any of them, so another service's hole can't let anyone at players' keys and accounts. Every push to main that changes
 `apps/adhoc-server` deploys itself, unless it changes only Markdown, `test/`,
-`deploy/` (the machines get that from `setup.sh`; `release.sh` runs on GitHub, from the next deploy on) or the testing scripts
-(`scripts/differential.ts`, `load.ts`, `soak.ts`)
+`deploy/` (the machines get that from [`servers apply`](#keeping-the-machines-alike); `release.sh` runs on GitHub, from the next deploy on) or the testing scripts
+(`scripts/differential.ts`, `load.ts`, `soak.ts`, `servers.ts`)
 (`.github/workflows/deploy.yml`; Actions › Deploy › Run workflow with
 `adhoc-server` does it on demand, as after a failed deploy whose fix is only in
 those files). The job tests the server, bundles it
@@ -737,6 +737,54 @@ doesn't answer, systemd doesn't call it active, or a link it had before is gone.
   `WIRE_VERSION` parts Singapore's players from the others for all that time, not for seconds, and isn't stopped for it.
 - The workflow's logs are public, and `status` has players' names and addresses in it, so the script prints counts only.
 
+### Keeping the machines alike
+
+A release is the server alone. The rest of a machine (the systemd unit, `receive.sh`, Node, apt's, sudo's, sshd's and TCP's settings,
+2 GB of swap, the server's own settings) is described here, and one command compares all three machines with that and puts them right
+(`scripts/servers.ts`). It runs on your own machine, with your SSH key, as root.
+
+```bash
+pnpm --filter adhoc-server servers status            # how each is, and where it differs
+pnpm --filter adhoc-server servers apply             # put right what differs
+pnpm --filter adhoc-server servers set PEER_SECRET   # a secret, on every server that has it
+pnpm --filter adhoc-server servers patch             # Debian's and Node's updates, now
+pnpm --filter adhoc-server servers patch --reboot    # and reboot those that wait for it
+```
+
+| To change                    | Edit                                                                            | Then                                                                                                                   |
+| ---------------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| a file on every machine      | it in `deploy/`; a new one gets a line in `deploy/files.txt`                    | `servers apply`                                                                                                        |
+| a setting on every server    | `SHARED` in `scripts/servers/list.ts`                                           | `servers apply`                                                                                                        |
+| one server's setting         | its entry there                                                                 | `servers apply`                                                                                                        |
+| a secret                     | nothing: `list.ts` only names it, as this repository is public                  | `servers set <NAME>`                                                                                                   |
+| Node's major version         | `deploy/files/nodesource.sources`, and `node-version` in `deploy.yml`, `ci.yml` | `servers apply`                                                                                                        |
+| a file that's to go          | its line in `deploy/files.txt`, and an `rm -f` in `deploy/setup.sh`             | `servers apply --again`                                                                                                |
+| the deploy key               | nothing                                                                         | `setup.sh` by hand with the new one, and its other half on GitHub ([Setting it up, once](#setting-it-up-once), 1 to 3) |
+| anything else on the machine | `deploy/setup.sh`                                                               | `servers apply --again`                                                                                                |
+
+- **One at a time**, Singapore first and the home last. Each has to be well before the next is touched: it answers,
+  runs its release, has the links it had, and reloaded rather than started afresh. `--only sg,us` picks some.
+- **Nobody is dropped** by `apply`, `set` or `patch`: they reload the server, and only if its unit, settings or Node
+  changed. If it won't take them, it runs on with its unit and settings from before.
+- **Stopped halfway**, a machine still works, and running the same command again does the rest. What runs there is a service of its own
+  (`adhoc-servers`), so it goes on to its end if the connection is lost or you press Ctrl-C, and a second one doesn't
+  start beside it. A file is replaced whole or not at all, and the service's unit and settings come last.
+- **A secret** is set on all its servers within seconds, with nothing else changed: a new `PEER_SECRET` parts the servers until the last has it.
+  If that fails on the way, it says which have it: run it again with the same value. With a machine gone, `--only` names the others.
+- **A server somebody stopped** stays stopped, until a reboot.
+- **A reboot drops everyone** on the machine, so `--reboot` leaves one with hunters on it alone, unless `--drop-players` is given. A
+  new kernel needs one, and so do the unit's sandbox lines (`Protect...`), which a reload keeps as they were (`status` asks for one after any change to the unit).
+  None is rebooted, nor are `PEER_SECRET` or `PEERS` changed, within 20 minutes of a release, whose watch would take it for a crash and put the release back.
+- **`patch` takes what the machines take by themselves** every day (`unattended-upgrades`), all at the same time. Packages from
+  other sources aren't among them: `updates left` counts those, to be updated by hand. `apply` updates nothing: it installs what's missing.
+- **`apply` runs `setup.sh`** on the machines that differ. It can't see a change to what `setup.sh` does besides what `status` checks:
+  `--again` runs it on the others too.
+- **`status` fails** if a machine doesn't answer, differs or isn't well: files (with their owner and mode), settings, the kernel's TCP values as they are now, swap, password logins,
+  Node's major version, daily updates, the release lock's owner, the deploy key's file, links. A setting that's on a machine but not in `list.ts` is named; `servers unset <NAME>` takes it out. Release, kernel and Node are only
+  shown side by side, with a `*` at the odd one out.
+- **What it doesn't see**: the hosts' own firewalls (Hetzner's, Vultr's), DNS, Route 53 and the tunnel.
+- It takes no secret off a machine: `status` compares hashes, salted afresh each time.
+
 ### Nobody is dropped
 
 `systemctl reload adhoc-server`, which every deploy uses, changes the server
@@ -760,7 +808,7 @@ in the kernel, and nothing is lost.
   `test/handover.test.ts` fails if a change forgets to. A new part of the
   server with something to hand on is added to `PartStates`, and the type
   check names the places it's missing from.
-- A crash, `systemctl restart`, running setup.sh or rebooting still drop
+- A crash, `systemctl restart` or rebooting still drop
   everyone: discs in the village rejoin, but a hall or a quest is over.
   What the parts keep in memory isn't lost with them, though:
   `src/state-file.ts` writes their handover states (pact votes, Soullink's
@@ -784,15 +832,16 @@ in the kernel, and nothing is lost.
    ssh-keygen -t ed25519 -N "" -C adhoc-server-deploy -f adhoc-server-deploy
    ```
 
-2. Set up the server (Ubuntu 22.04 or later, or Debian 12 or later), as root. It installs
+2. Set up the server (Debian 12 or later; not Ubuntu, whose `needrestart` restarts the server at its daily updates), as root. It installs
    Node 26 from NodeSource's apt repository and curl, the users, the systemd unit and
    the key; if sshd only lets listed users in (`AllowUsers`),
-   it adds `deploy` to the list; and it prints the machine's host key. With
-   root logins off, through sudo:
+   it adds `deploy` and `root` to the list; and it prints the machine's host key. Root
+   needs your SSH key on it, as `servers` logs in as root: password logins end here, and a `PermitRootLogin no` gives way to root's with a key:
 
    ```bash
-   scp -r apps/adhoc-server/deploy <you>@<server>:adhoc-deploy
-   ssh -t <you>@<server> "sudo sh adhoc-deploy/setup.sh '$(cat adhoc-server-deploy.pub)'"
+   ssh root@<server> rm -rf adhoc-deploy
+   scp -r apps/adhoc-server/deploy root@<server>:adhoc-deploy
+   ssh root@<server> "sh adhoc-deploy/setup.sh '$(cat adhoc-server-deploy.pub)'"
    ```
 
 3. In GitHub, Settings › Environments, make an environment named
@@ -807,11 +856,13 @@ in the kernel, and nothing is lost.
    `ssh -L 8888:127.0.0.1:8888 <you>@<server>` reads the stats, and opens the
    dashboard at `http://localhost:8888/`; or put it behind Cloudflare Access
    ([The dashboard from anywhere](#the-dashboard-from-anywhere)).
-5. Run the workflow once (Actions › Deploy › Run workflow, `adhoc-server`).
-6. Give it a name of its own, as `eu.adhoc.vallode.com`: an `A` record to the server's IPv4
+5. Give it a name of its own, as `eu.adhoc.vallode.com`: an `A` record to the server's IPv4
    and an `AAAA` to its IPv6 (Hetzner's `/64` with `::1` on the end). On
    Cloudflare DNS they must be **DNS only** (grey cloud): Cloudflare's proxy
    carries HTTP, not these ports.
+6. Add it to `scripts/servers/list.ts` (its host key is the line setup.sh printed), then give it its settings: `servers apply`, and
+   `servers set` for each secret ([Keeping the machines alike](#keeping-the-machines-alike)).
+   Then run the workflow once (Actions › Deploy › Run workflow, `adhoc-server`).
 7. Check from another machine: `nc -vz eu.adhoc.vallode.com 27312` (and with
    `-6`), then two PPSSPPs on different networks joining the village.
 
@@ -820,9 +871,7 @@ Mossie comes through the tunnel ([below](#mossies-way-in)) and nothing it says h
 internet in the clear.
 
 Linking needs `LINK_SECRET` (any long random string, the bot's
-`ADHOC_API_SECRET`) and `DISCORD_APPLICATION_ID` in `/etc/adhoc-server.env`,
-and the unit's `StateDirectory=` (`/var/lib/adhoc-server`, for `links.db`):
-run setup.sh again for that.
+`ADHOC_API_SECRET`) and `DISCORD_APPLICATION_ID` in `/etc/adhoc-server.env`.
 
 `links.db` is copied every hour (`src/backup.ts`): a day's copies stay in
 `/var/lib/adhoc-server/backups`, and with `BACKUP_URL` each goes to Mossie, which keeps
@@ -830,9 +879,8 @@ them in Cloudflare R2. `deploy/restore.sh` puts one back.
 [When the ad hoc server breaks](../../docs/adhoc-recovery.md) has that, a lost
 machine and the rest.
 
-Settings such as `INTEREST_NEAREST=16` go in `/etc/adhoc-server.env` on the
-server, then `systemctl reload adhoc-server`, which drops nobody (addresses
-and ports are the exception: those need `restart`). `journalctl -u adhoc-server`
+Settings such as `INTEREST_NEAREST=16` go in `scripts/servers/list.ts`, then `servers apply`, which drops nobody (addresses
+and ports are the exception: those need `systemctl restart adhoc-server` after it). On the machine they're in `/etc/adhoc-server.env`. `journalctl -u adhoc-server`
 shows its log (`sudo journalctl -u adhoc-server --since -1h | grep <MAC>` for
 one player; the dashboard's log and `curl -s 'http://127.0.0.1:8888/log?q=<MAC>'`
 need no sudo), a line for each step a player takes getting online:
@@ -885,9 +933,7 @@ entered`: a link asked for with no `enter` line never reached the server
   most, the next with how many were left out.
 
 `ssh -i adhoc-server-deploy deploy@<server> status`, with the
-deploy key, shows the running release and its stats. Running setup.sh again
-is safe, and is how a changed `receive.sh` or unit, or a new key, gets there;
-it restarts the server, so do it when nobody is on.
+deploy key, shows the running release and its stats.
 
 ### The names
 
@@ -941,8 +987,8 @@ Free on Cloudflare's Zero Trust plan, up to 50 people.
    in a private window: Access's login should come first.
 
 5. Have the server check Access's login itself, so a mistake in those settings shows nobody the
-   page: in `/etc/adhoc-server.env`, `ACCESS_TEAM=<team>.cloudflareaccess.com` and `ACCESS_AUD=`
-   the application's audience tag (its Overview), then `systemctl reload adhoc-server`. Requests
+   page: `servers set ACCESS_TEAM` with `<team>.cloudflareaccess.com`, and `servers set ACCESS_AUD` with
+   the application's audience tag (its Overview). Requests
    made on the machine itself, and through an SSH tunnel, need no login (`src/server/access.ts`).
 
 The page shows player names, MACs and addresses, so never add the hostname without the
@@ -1036,6 +1082,18 @@ From 27 December only what follows a write within `FLUSH_MS` waits, and that is
 3 ms. **Measured** then, in a Linux container on this Mac (8 cores), 64 moving players: p50 from 10 to
 5 ms, CPU from 20-25% to 27% of a core, writes from about 4,000 to 11,600 a second. Four
 players sending at random times, on macOS: 9.7 ms on average before, 0.6 now.
+
+**Cubic or BBR** (`deploy/files/sysctl.conf`), **measured** on 30 December 2026 in a VM with the machines' kernel (6.12.122), twice: 60 packets
+of 100 or 400 bytes a second to each player, 85 ms each way, about 9,800 packets a figure. How late they came, in ms (the lower and the higher run):
+
+| Loss | Cubic: half within | 99.9% within | Over 190 ms   | BBR: half within | 99.9% within | Over 190 ms   |
+| ---- | ------------------ | ------------ | ------------- | ---------------- | ------------ | ------------- |
+| none | 87                 | 99 to 108    | none          | 87               | 195 to 215   | 0.14 to 0.27% |
+| 1%   | 88 to 89           | 323 to 387   | 6.0 to 6.8%   | 87 to 88         | 315 to 432   | 7.6 to 8.9%   |
+| 3%   | 110 to 130         | 494 to 797   | 17.2 to 31.0% | 88 to 89         | 459 to 496   | 19.9 to 22.3% |
+
+BBR holds packets up now and then on a way that loses none, and is better only on a bad one. Players' resends
+were about 0.01% on 28 and 29 December (**measured**), so the machines use cubic, Debian's own. Miami had BBR from Vultr's image until then.
 
 ### Earlier, one server
 

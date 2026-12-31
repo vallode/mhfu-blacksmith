@@ -68,15 +68,13 @@ backup is linked again when it's put back; one unlinked is gone from every backu
 
 3. Deploy Mossie, if it hasn't been since the bucket was made (its README, "Setting it up").
 
-4. On the home, add Mossie's address to `/etc/adhoc-server.env`, then
-   `sudo systemctl reload adhoc-server`, which drops nobody:
+4. Give the home Mossie's address, `https://mhfu-discord-bot.<account>.workers.dev/backup`, which drops nobody:
 
-   ```
-   BACKUP_URL=https://mhfu-discord-bot.<account>.workers.dev/backup
+   ```bash
+   pnpm --filter adhoc-server servers set BACKUP_URL
    ```
 
-5. The settings hold secrets: `sudo chmod 600 /etc/adhoc-server.env` on both servers.
-6. Check one arrived, and that it can be read (below, "Getting a backup", then
+5. Check one arrived, and that it can be read (below, "Getting a backup", then
    `sh restore.sh --check`). Do this again every few months: a backup nobody has opened is a hope.
 
 ## Getting a backup
@@ -150,14 +148,18 @@ anywhere else:
 
 1. A machine with Debian 13 and a public IPv4 and IPv6. TCP 27312–27314 open to all, 27315 to
    Singapore's and Miami's addresses only.
-2. A new deploy key and `setup.sh` (the server's README, "Setting it up, once", 1 and 2).
+2. A new deploy key and `setup.sh` (the server's README, "Setting it up, once", 1 and 2), and the new machine's host key in
+   `apps/adhoc-server/scripts/servers/list.ts`, with its address as `host` until step 6.
 3. `/etc/adhoc-server.env` from your password manager, then `chmod 600` it. Without a copy:
    - `PEER_SECRET`: it's in Singapore's `/etc/adhoc-server.env`.
    - `LINK_SECRET`: make a new one (`openssl rand -hex 32`) and give it to Mossie too:
      `cd apps/mossie && pnpx wrangler@4.152.0 secret put ADHOC_API_SECRET`. Players' links don't depend on it.
    - `DISCORD_APPLICATION_ID`: the Developer Portal. `ALERT_WEBHOOK`: the Discord channel's
-     Integrations. `BACKUP_URL`: above. `EVENT_QUESTS_DIR=/var/lib/adhoc-server/event-quests`. `TEAM_ACCOUNTS`, if it was set (the
+     Integrations. `BACKUP_URL`: above. `ACCESS_TEAM` and `ACCESS_AUD`: Cloudflare (the server's README, "The dashboard from anywhere"). `TEAM_ACCOUNTS`, if it was set (the
      server's README, "Protected names"): the same as Singapore's.
+
+   Then `pnpm --filter adhoc-server servers apply --only eu` for the settings that aren't secret, and `servers status --only eu` says what's missing.
+
 4. The newest backup from R2, put back with `restore.sh` (it doesn't need a release yet).
 5. The GitHub environment `adhoc-server`: its three secrets, from the new machine. Then Actions ›
    Deploy › Run workflow, `adhoc-server`.
@@ -183,10 +185,10 @@ as known. Take none of them, and no program, from the old machine.
 2. Compare the newest backup with one from before it happened: a linked hunter's `key` and `discord_id` never change.
 3. Wait for a running deploy to end, then put the new machine's three secrets in the GitHub environment.
 4. Stop and disable the old server and its `cloudflared`, and put its last `links.db` on the new one, compared the same way.
-5. The new `PEER_SECRET` on the other servers, and `systemctl reload adhoc-server`. Until the DNS has changed, give them the home's address in
-   `PEERS` rather than its name. `ADHOC_API_SECRET` on Mossie.
+5. In `apps/adhoc-server/scripts/servers/list.ts`, the new home's host key, and until the DNS has changed its address rather than its name: as its `host`, and in
+   the others' `PEERS`. Then `pnpm --filter adhoc-server servers apply`, and `servers set PEER_SECRET`. `ADHOC_API_SECRET` on Mossie.
 6. A new secret for the tunnel (Zero Trust › Networks › Tunnels), its old connections cut, then `tunnel.sh`.
-7. The DNS, Route 53's health check too. Players go to another server until then.
+7. The DNS, Route 53's health check too. Players go to another server until then. Then the name again in `list.ts`, and `servers apply`.
 8. A new alerts webhook, on the home and Mossie; delete the old one.
 9. Take a snapshot of the old machine and power it off.
 
@@ -196,15 +198,19 @@ The other machines' `PEER_SECRET` gives no login to them, but look at theirs too
 ## Singapore's machine is gone
 
 Nothing is lost, but releases go to Singapore first, so none gets out until then: run Actions › Deploy by hand with
-another machine as the first. Its players use Germany until there's a new one: steps 1, 2, 5, 6 and 7 with
-its own names (`adhoc-server-sg`, `sg.`), and `SERVER_ID=1`, `PEERS=0=eu.adhoc.vallode.com` and the home's
-`PEER_SECRET` as its settings, with the home's `TEAM_ACCOUNTS` if it has any. Open 27315 on the home to the new address, and on
+another machine as the first. Its players use Germany until there's a new one, in this order, with its own names (`adhoc-server-sg`, `sg.`):
+
+1. The home's steps 1, 2 and 6: the machine, its key and `setup.sh`, and `sg.`'s addresses.
+2. Its settings, **before** its first release, which won't start with half of them: `pnpm --filter adhoc-server servers apply --only sg`, then
+   `servers set PEER_SECRET` and `servers set TEAM_ACCOUNTS` if the home has one, with what's in its `/etc/adhoc-server.env`.
+3. The home's steps 5 and 7: the release, and Route 53.
+
+Open 27315 on the home to the new address, and on
 the new one to Miami's.
 
 ## Miami's machine is gone
 
-The same, with `adhoc-server-us`, `us.`, `SERVER_ID=2` and
-`PEERS=0=eu.adhoc.vallode.com,1=sg.adhoc.vallode.com`. It's at Vultr, whose own firewall (`adhoc-us`) opens 22 and
+The same, with `adhoc-server-us`, `us.` and `--only us`. It's at Vultr, whose own firewall (`adhoc-us`) opens 22 and
 27312–27314. Open 27315 to the new address on the home and on Singapore.
 
 ## The DNS is broken

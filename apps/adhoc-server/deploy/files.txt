@@ -1,0 +1,12 @@
+# The files that are the same on every machine: mode, file here, where it goes. setup.sh puts them
+# there, root's; `pnpm --filter adhoc-server servers status` says which machine's differ.
+644 files/nodesource.asc /etc/apt/keyrings/nodesource.asc
+644 files/nodesource.sources /etc/apt/sources.list.d/nodesource.sources
+644 files/nodesource.pref /etc/apt/preferences.d/nodesource
+644 files/unattended-upgrades.conf /etc/apt/apt.conf.d/52adhoc-server
+644 files/auto-upgrades.conf /etc/apt/apt.conf.d/20auto-upgrades
+440 files/sudoers /etc/sudoers.d/adhoc-server
+644 files/sysctl.conf /etc/sysctl.d/99-zz-adhoc-server.conf
+644 files/sshd-keys-only.conf /etc/ssh/sshd_config.d/00-keys-only.conf
+755 receive.sh /usr/local/bin/adhoc-server-receive
+644 adhoc-server.service /etc/systemd/system/adhoc-server.service

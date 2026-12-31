@@ -64,8 +64,10 @@
 # checks it answers, switching back if not. Players stay connected: the old
 # release hands them to the new one (the app's README, "Nobody is dropped").
 #
-# Each machine is set up once with apps/adhoc-server/deploy/setup.sh (see the
-# app's README, "Deploy"). Its job runs in its own environment, named in
+# What's on a machine besides the release comes from apps/adhoc-server/deploy too,
+# with `pnpm --filter adhoc-server servers apply`, not from here (see the app's
+# README, "Keeping the machines alike"). A new one is set up once with setup.sh,
+# and is named in scripts/servers/list.ts as well as below. Its job runs in its own environment, named in
 # `first` and `server` below, which only main may use, with its secrets:
 # - ADHOC_SERVER_HOST: the machine's host name or IP.
 # - ADHOC_SERVER_SSH_KEY: the deploy key's private half, a key per machine.
@@ -79,8 +81,8 @@ on:
   push:
     branches: [main]
     # Each deploy pauses everyone playing, so what can't change the running
-    # server is left out: docs, tests, the scripts only testing runs, and
-    # deploy/, which reaches a machine through setup.sh, not a release (but
+    # server is left out: docs, tests, the scripts no release has in it, and
+    # deploy/, which reaches a machine through `servers apply`, not a release (but
     # release.sh, which runs here and is used from the next deploy on). The
     # last pattern to match a file wins, so the exclusions stay below the
     # folder; a push with any file left in deploys. So after a failed deploy,
@@ -95,6 +97,8 @@ on:
       - "!apps/adhoc-server/scripts/differential.ts"
       - "!apps/adhoc-server/scripts/load.ts"
       - "!apps/adhoc-server/scripts/soak.ts"
+      - "!apps/adhoc-server/scripts/servers.ts"
+      - "!apps/adhoc-server/scripts/servers/**"
   workflow_dispatch:
     inputs:
       site:

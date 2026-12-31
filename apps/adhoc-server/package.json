@@ -13,7 +13,8 @@
     "test": "tsx --test test/**/*.test.ts",
     "load": "tsx scripts/load.ts",
     "differential": "tsx scripts/differential.ts",
-    "soak": "tsx scripts/soak.ts"
+    "soak": "tsx scripts/soak.ts",
+    "servers": "tsx scripts/servers.ts"
   },
   "devDependencies": {
     "@types/node": "^26",
