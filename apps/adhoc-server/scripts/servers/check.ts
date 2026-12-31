@@ -176,7 +176,7 @@ export function driftOf(
     drift.push({ what: "an update waits for a reboot", fix: "patch --reboot" });
   if (facts.values.has("old-unit"))
     drift.push({
-      what: "its unit is newer than the service's start: the sandbox in it waits for a restart",
+      what: "the server was started with older unit lines (its sandbox, say), which a reload keeps",
       fix: "patch --reboot",
     });
   return drift;

@@ -24,17 +24,28 @@ reload=
 pending=1
 undo() {
   pending=
-  put_back "$UNIT" || echo "COULDN'T PUT BACK $UNIT" >&2
   put_back "$ENV" || echo "COULDN'T PUT BACK $ENV" >&2
   # The server may take the change yet (cut off, or slow to answer): settings newer than its start
   # have it reloaded by the next run (stale, in lib.sh).
   if [ -e "$ENV" ]; then touch "$ENV"; fi
-  systemctl daemon-reload
+  put_back "$UNIT" || echo "COULDN'T PUT BACK $UNIT" >&2
+  systemctl daemon-reload || echo "systemd didn't read its units again (systemctl daemon-reload)" >&2
 }
 trap '[ -z "$pending" ] || undo; rm -rf "$old"' EXIT
 
 if [ "${1:-}" != settings ]; then
+  # A server started before the unit kept $STARTED itself: with no rights at all (CapBnd) it has the
+  # sandbox of the unit that's here. Goes once each machine's server has been started since.
+  pid="$(systemctl show -p MainPID --value adhoc-server)"
+  if [ ! -e "$STARTED" ] && [ -e "$UNIT" ] && grep -Eqs '^CapBnd:[[:space:]]*0+$' "/proc/$pid/status"; then
+    install -m 644 "$UNIT" "$STARTED"
+  fi
   put 644 "$here/adhoc-server.service" "$UNIT"
+  if [ -n "$changed" ]; then
+    systemctl daemon-reload
+    # One that crashed and came back between these two has the old unit, and a copy of the new.
+    [ "$(systemctl show -p MainPID --value adhoc-server)" = "$pid" ] || rm -f "$STARTED"
+  fi
   reload="$changed"
 fi
 

@@ -15,6 +15,9 @@ ConditionPathExists=/opt/adhoc-server/current/server.mjs
 [Service]
 User=adhoc
 WorkingDirectory=/opt/adhoc-server
+# What it was started with, for deploy/lib.sh's old_unit: a reload doesn't come by here. (install
+# takes the old copy away first, so one that fails leaves none.)
+ExecStartPre=-+/usr/bin/install -m 644 /etc/systemd/system/adhoc-server.service /run/adhoc-server.started
 ExecStart=/usr/bin/node /opt/adhoc-server/current/server.mjs
 # Waits until the next server has taken over; fails, with the old one still
 # running, if it doesn't start.
