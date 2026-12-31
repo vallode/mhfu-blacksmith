@@ -82,29 +82,45 @@ static int targets_capturable(u8 *header) {
   return any;
 }
 
+/* How many of `em` the file's goals hunt. */
+static u32 goal_count(u8 *header, u32 em) {
+  u32 n = 0;
+  for (u32 k = 0; k < GOALS; k++) {
+    const s32 count = *(const s16 *)(header + QFILE_GOAL + k * 8 + 6);
+    if (goal_em(header, k) == em && count > 0) n += (u32)count;
+  }
+  return n;
+}
+
 /*
  * What a capture needs in the supply box, which a pouch lost or a supply box
- * taken away must not cost: the traps the quest's large monsters take (the
- * box's own, as a capture quest gives) and tranquilizer bombs.
+ * taken away must not cost: a trap that works for each of the quest's large
+ * monsters (the box's own, as a capture quest gives) and tranquilizer bombs.
+ *
+ * It goes in slots the box has empty, from the last back, and nowhere else.
+ * The party shares which slots were taken, by number alone (save +0x410), so
+ * what's in a slot has to be the same in every game: one that seals late, as
+ * a hunter gets back in, sees slots taken that weren't at the party's seal,
+ * and one whose hunter the pact spares adds nothing. And a slot is taken
+ * once, whatever it held past what the hunter carries (EU 0x08847B74), or
+ * not at all where it holds more than fits beside the pouch's (0x088479D4):
+ * a trap, carried one of a kind, has its own, and bombs come a few in each.
  */
 #define PRTBL_SHOCK_TRAP 868
 #define SPLY_PITFALL_TRAP 871
 #define TRANQ_BOMB 74
 #define TRANQ_PER_MONSTER 2
+#define TRANQ_PER_SLOT 4 /* 8 are carried */
+#define CAPTURES_MAX 20 /* of a species, stocked for: the monster manager's slots, which a Server Quest's swarm can fill */
 
-/* Adds `amount` of `item` to the supply copy: onto its stack, else a free slot. */
+/* Puts `amount` of `item` in the supply copy's last empty slot, if there is one. */
 static void add_supply(u32 item, u32 amount) {
-  u16 *box = (u16 *)(save + SAVE_REWARDS), *free_at = 0;
-  for (u32 s = 0; s < REWARD_SLOTS; s++, box += 2) {
-    if (box[0] == item) {
-      box[1] = (u16)(box[1] + amount > 99 ? 99 : box[1] + amount);
-      return;
-    }
-    if (!box[0] && !free_at) free_at = box;
-  }
-  if (free_at) {
-    free_at[0] = (u16)item;
-    free_at[1] = (u16)amount;
+  u16 *box = (u16 *)(save + SAVE_REWARDS);
+  for (u32 s = REWARD_SLOTS; s--;) {
+    if (box[s * 2]) continue;
+    box[s * 2] = (u16)item;
+    box[s * 2 + 1] = (u16)amount;
+    return;
   }
 }
 
@@ -112,22 +128,48 @@ static void stock_capture(u8 *header) {
   if (!save) return;
   const u8 *r[LARGE_MAX];
   const u32 n = large_records(header, r);
-  u32 pit = 0, shock = 0, monsters = 0, seen[3] = {0, 0, 0}; /* a monster listed twice counts once */
+  u32 traps[2] = {0, 0}, either = 0, bombs = 0, seen[3] = {0, 0, 0}; /* traps: pitfall, shock */
   for (u32 i = 0; i < n; i++) {
-    const u8 *m = r[i];
-    const u32 em = *(const u16 *)m;
+    const u32 em = *(const u16 *)r[i];
     if (!em || em >= 96 || (seen[em >> 5] >> (em & 31) & 1)) continue;
     seen[em >> 5] |= 1u << (em & 31);
-    monsters++;
-    pit |= trap_works(em, 0);
-    shock |= trap_works(em, 1);
+    /*
+     * A species counts as often as the goals hunt it, however often it's listed. One no goal hunts counts too: Hunt
+     * all of the Large Monsters (2126, 60024) has the last for its only goal.
+     */
+    u32 count = goal_count(header, em);
+    if (!count) count = 1;
+    if (!i && rf_swarm_extras) count += rf_swarm_extras(); /* a swarm's are the first's species, and not in the file's goals */
+    if (count > CAPTURES_MAX) count = CAPTURES_MAX;
+    bombs += TRANQ_PER_MONSTER * count;
+    if (trap_works(em, 0) && trap_works(em, 1)) either += count;
+    else if (trap_works(em, 0)) traps[0] += count;
+    else if (trap_works(em, 1)) traps[1] += count;
   }
-  if (!monsters) return;
+  if (!bombs) return;
   /* Neither works on a monster the table doesn't know: both. */
-  if (!pit && !shock) pit = shock = 1;
-  if (pit) add_supply(SPLY_PITFALL_TRAP, 1);
-  if (shock) add_supply(PRTBL_SHOCK_TRAP, 1);
-  add_supply(TRANQ_BOMB, TRANQ_PER_MONSTER * monsters);
+  if (!traps[0] && !traps[1] && !either) either = 1;
+  /* The kind some monster can't do without goes in first; where both work, the kind there are fewer of, and one of each at least. */
+  const u32 first = !traps[0] && traps[1];
+  for (u32 j = 0; j < either; j++) traps[traps[1] < traps[0]]++;
+  for (u32 k = 0; either && k < 2; k++) {
+    if (!traps[k]) traps[k] = 1;
+  }
+  const u16 *box = (const u16 *)(save + SAVE_REWARDS);
+  for (u32 s = 0; s < REWARD_SLOTS; s++) {
+    if (box[s * 2] == TRANQ_BOMB) bombs -= box[s * 2 + 1] < bombs ? box[s * 2 + 1] : bombs;
+  }
+  /* In turn, so that a box with few slots left has some of each. */
+  while (bombs || traps[0] || traps[1]) {
+    for (u32 j = 0; j < 2; j++) {
+      const u32 k = j ^ first;
+      if (traps[k]) traps[k]--, add_supply(k ? PRTBL_SHOCK_TRAP : SPLY_PITFALL_TRAP, 1);
+      if (j || !bombs) continue;
+      const u32 some = bombs < TRANQ_PER_SLOT ? bombs : TRANQ_PER_SLOT;
+      add_supply(TRANQ_BOMB, some);
+      bombs -= some;
+    }
+  }
 }
 
 /* The colour `sharpness` is on the hunter's weapon's bar. */
