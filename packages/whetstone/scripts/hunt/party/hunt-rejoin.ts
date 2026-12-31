@@ -28,6 +28,9 @@ const [TRACKS, TRACK_BYTES, TRACK_COUNT] = [0x768, 0x2c, 0x1e];
 const states = async (m: Member, count: number) => [
   ...(await m.psp.read(AT.party + STATES, count)),
 ];
+/** How many of a party of `count` a game has lost. */
+export const gone = async (m: Member, count: number) =>
+  (await states(m, count)).filter((s) => s === GONE).length;
 /** Its number in the party, which goes by who the game seated first, not by the test's order. */
 const number = async (m: Member) => (await m.psp.read(AT.party + OWN, 1))[0]!;
 const stage = async (m: Member) => STAGES[await m.psp.u32(m.variable("hunt-rejoin.c stage"))];
@@ -115,8 +118,7 @@ async function split(
   await party.each((m) =>
     m.until(
       "party to split",
-      async () =>
-        (await states(m, count)).filter((s) => s === GONE).length === (m === lost ? count - 1 : 1),
+      async () => (await gone(m, count)) === (m === lost ? count - 1 : 1),
       30,
     ),
   );

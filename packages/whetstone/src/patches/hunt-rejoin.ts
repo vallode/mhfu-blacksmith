@@ -42,11 +42,11 @@ import {
   jalTo,
   jumpTarget,
   luiLwAddress,
-  maskCall,
   maskImmediates,
   masked,
   segmentWords,
 } from "./mips.js";
+import { findNetSend } from "./net-send.js";
 import { ADHOC_STAT } from "./more-imports.js";
 import { findCaptureExterns, findMonsterExterns } from "./monster-hp.js";
 import {
@@ -143,21 +143,7 @@ const SETTLE = [
 const SETTLE_CLAIM = 46;
 const SETTLE_SEND = 52;
 
-/**
- * The game's one send of a datagram (EU 0x088AAFA4), which waits until it's gone: `li $t1, 0`, the
- * call, `li $t2, 0`. PPSSPP waits for as long as its relay is gone and the login isn't, and the
- * whole game with it. With 1 in $t2 the send fails instead. Both that call this can do with
- * that: one doesn't look, the other sends what it couldn't in a later frame.
- */
-const SEND = [
-  0x02602021, 0x02403021, 0x02203821, 0x27a50028, 0x02004021, 0x00004821, 0x0c000000, 0x00005021,
-] as const;
-const SEND_WAITS = 7;
-const DONT_WAIT = 0x240a0001; // li $t2, 1
-
 export interface HuntRejoinSites {
-  /** The instruction that has the game wait for a send. */
-  waits: number;
   externs: Record<string, number>;
   calls: LoaderCall[];
 }
@@ -195,8 +181,9 @@ export function findHuntRejoin(game: GameData): HuntRejoinSites | string {
   const gossipCall = GOSSIP_CALL[r];
   if (word(gossipCall) !== jalTo(gossip)) return "the session's word of who's gone doesn't match";
 
-  const [sending] = findUnique(game.eboot, segment, [SEND], maskCall);
-  if (sending == null) return "the game's sending doesn't match";
+  // A game that stands still without the relay can't be put back (net-send.ts has it play on).
+  const waits = findNetSend(game.eboot);
+  if (typeof waits === "string") return waits;
 
   const { reader, loadBase } = game.gameTask.ovl;
   const task = { offset: 0, vaddr: loadBase, size: reader.buf.length };
@@ -208,7 +195,6 @@ export function findHuntRejoin(game: GameData): HuntRejoinSites | string {
     return "this game's monster packets don't match";
 
   return {
-    waits: sending + SEND_WAITS * 4,
     externs: {
       ...externs,
       rf_rejoin_session: hiLo(word(session), word(session + 4)),
@@ -269,10 +255,6 @@ export const huntRejoin: LoaderFeature = {
       },
       calls: found.calls,
       imports: ADHOC_STAT,
-      patch: (edits) => {
-        const { vaddr, offset } = codeSegment(game.eboot)!;
-        edits.eboot().writeUInt32LE(DONT_WAIT, found.waits - vaddr + offset);
-      },
       finish: report,
     };
   },

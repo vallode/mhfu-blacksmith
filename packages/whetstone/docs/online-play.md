@@ -58,6 +58,27 @@ a quest 90 seconds.
   send each other all through it, and otherwise only for a moment as they
   leave.
 
+## A hunter whose PPSSPP loses the relay
+
+PPSSPP keeps a login and a packet relay, and the relay can go by itself. A send
+then waits until it's back, and the game waits for its own sends, with no limit:
+it stood still, for good once PPSSPP gives the relay up after 15 seconds.
+`blob/net-send.c` takes the game's one send of a datagram and gives it a quarter of
+a second. Once one has run into that, the next on its socket aren't tried, but for one a
+second that has a hundredth of one, until one goes at once.
+
+- The party still loses that hunter, and they hunt on alone: only
+  [a testing option](hunt-rejoin.md) brings them back together.
+- The game is told what didn't go. The hall keeps those packets in its queue and
+  sends them once the relay is back, up to 7 KB: past that the newest are left out. In a quest the rest are the hunters' own
+  movements, broadcast all the time, each making up for the last. Hits, monsters,
+  faints and the rest of the quest go over the links between the games, which are
+  sent as before.
+- PPSSPP 2.0 says a broadcast went whether it did or not, so how long it took is what
+  tells. Older versions say so, but time it on the computer's clock, not the game's.
+- Only with `online.play`: the testing options that keep the network without it don't
+  have this. A PSP's own broadcasts never wait, so nothing changes there.
+
 ## A hunter who leaves as the quest departs
 
 Leaving on a quest, each game connects to every other of the party, and one who

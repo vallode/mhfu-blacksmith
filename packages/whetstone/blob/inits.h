@@ -180,6 +180,8 @@ INIT(event_quests)
 INIT(quest_board)
 /* Its call (another hunter's follow code, by its target) is its own: its place doesn't matter. */
 INIT(hall_moves)
+/* Its call (the game's send of a packet, by its target) is its own: its place doesn't matter. */
+INIT(net_send)
 INIT(hall_entry)
 /* Its calls (the quest boards', by their sites) are its own: its place doesn't matter. */
 INIT(dlc_quests)
