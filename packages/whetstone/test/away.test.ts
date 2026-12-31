@@ -6,8 +6,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { AWAY_OBJECTS } from "../src/blob/away-object.js";
 import { decodeObjects } from "../src/blob/link.js";
+import { PatchableImage } from "../src/disc/image.js";
+import { loadGame } from "../src/game/load.js";
 import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
+import { FILL_SIGNATURE } from "../src/patches/hud-text.js";
+import { codeSegment } from "../src/patches/mips.js";
 import { NET_EXTERNS_AT, SAVE, SHARED_PORT, bootBlob, netShareObjects } from "./game.js";
+import { openDisc, realDisc } from "./real-discs.js";
 
 const PRINT = 0x088912bc;
 const PAD_READ = 0x08868f50;
@@ -44,6 +49,55 @@ const said = (away: number, magic = "WAY1") => {
   out.writeUInt32LE(away, 4);
   return out;
 };
+
+/**
+ * What the HUD fill (hud-text.ts's) does with its `hud` ($a0) before it
+ * overwrites $a0: the offsets it loads, and whether $a0 escapes (copied,
+ * stored, passed to a call or returned with). The z's give it a HUD
+ * of one byte, its layer.
+ */
+function fillReadsOfHud(eboot: Buffer): { loads: number[]; escapes: boolean } {
+  const segment = codeSegment(eboot)!;
+  const word = (at: number) => eboot.readUInt32LE(segment.offset + at);
+  let start = -1;
+  for (let at = 0; at + FILL_SIGNATURE.length * 4 <= segment.size; at += 4) {
+    if (FILL_SIGNATURE.every((w, k) => word(at + k * 4) === w)) {
+      assert.equal(start, -1, "one fill");
+      start = at;
+    }
+  }
+  assert.notEqual(start, -1, "the fill is found");
+  const loads: number[] = [];
+  let escapes = false;
+  for (let at = start; ; at += 4) {
+    const w = word(at);
+    const op = w >>> 26;
+    const rs = (w >>> 21) & 31;
+    const rt = (w >>> 16) & 31;
+    const rd = (w >>> 11) & 31;
+    if (op === 3 || w === 0x03e00008) return { loads, escapes: true };
+    const load = op >= 0x20 && op <= 0x27;
+    const immediate = op >= 0x08 && op <= 0x0f;
+    if (load && rs === 4) loads.push(w & 0xffff);
+    else if (op >= 0x28 && op <= 0x2e && (rs === 4 || rt === 4)) escapes = true;
+    else if (op === 0 && (rs === 4 || rt === 4)) escapes = true;
+    else if (immediate && rs === 4) escapes = true;
+    if (op === 0 ? rd === 4 : (load || immediate) && rt === 4) return { loads, escapes };
+  }
+}
+
+for (const region of ["EU", "US", "JP", "FUC"] as const) {
+  const disc = realDisc(region);
+  test(
+    `the HUD fill reads only its HUD's layer byte on the ${region} disc`,
+    { skip: disc.skip },
+    async () => {
+      const source = openDisc(disc.path);
+      const game = await loadGame(source, new PatchableImage(source).iso);
+      assert.deepEqual(fillReadsOfHud(game.eboot), { loads: [0x534], escapes: false });
+    },
+  );
+}
 
 function boot() {
   const g = bootBlob({

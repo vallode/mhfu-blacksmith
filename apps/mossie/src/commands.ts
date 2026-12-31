@@ -4,6 +4,7 @@
  * Descriptions are what Discord shows under each command.
  */
 import { ONLINE_COMMAND } from "./adhoc-status.js";
+import { BUG_HUNTER_COMMANDS } from "./bug-hunter.js";
 import { BUG_COMMAND } from "./bug-report.js";
 import { CommandType, OptionType } from "./discord.js";
 import {
@@ -150,4 +151,6 @@ export const COMMANDS = [
   ...SHORTCUT_COMMANDS,
   // /close, for moderators in bug report and suggestion threads (close-thread.ts).
   ...CLOSE_COMMANDS,
+  // /bughunter, for moderators (bug-hunter.ts).
+  ...BUG_HUNTER_COMMANDS,
 ] as const;

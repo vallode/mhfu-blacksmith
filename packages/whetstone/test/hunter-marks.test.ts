@@ -5,8 +5,8 @@ import { loadGame } from "../src/game/load.js";
 import { decodeObjects } from "../src/blob/link.js";
 import { HUNTER_MARKS_OBJECTS } from "../src/blob/hunter-marks-object.js";
 import { FIRST_CALL_SITE, HOOK } from "../src/patches/game-hooks.js";
-import { findIconCall, findPlateIcon } from "../src/patches/hunter-marks.js";
-import { FILL_SIGNATURE, findTextDraw } from "../src/patches/hud-text.js";
+import { findIconCall, findMarkDraw, findPlateIcon } from "../src/patches/hunter-marks.js";
+import { findTextDraw } from "../src/patches/hud-text.js";
 import { codeSegment } from "../src/patches/mips.js";
 import { HUD, SAVE, BLOB, NET_EXTERNS_AT, bootBlob, netShareObjects } from "./game.js";
 import { openDisc, realDisc, type Region } from "./real-discs.js";
@@ -62,51 +62,24 @@ for (const region of Object.keys(TEXT_DRAW) as Region[]) {
   );
 }
 
-/**
- * What the HUD fill (hud-text.ts's) does with its `hud` ($a0) before it
- * overwrites $a0: the offsets it loads, and whether $a0 escapes (copied,
- * stored, passed to a call or returned with). The village's marks give it a
- * HUD of one byte, its layer.
- */
-function fillReadsOfHud(eboot: Buffer): { loads: number[]; escapes: boolean } {
-  const segment = codeSegment(eboot)!;
-  const word = (at: number) => eboot.readUInt32LE(segment.offset + at);
-  let start = -1;
-  for (let at = 0; at + FILL_SIGNATURE.length * 4 <= segment.size; at += 4) {
-    if (FILL_SIGNATURE.every((w, k) => word(at + k * 4) === w)) {
-      assert.equal(start, -1, "one fill");
-      start = at;
-    }
-  }
-  assert.notEqual(start, -1, "the fill is found");
-  const loads: number[] = [];
-  let escapes = false;
-  for (let at = start; ; at += 4) {
-    const w = word(at);
-    const op = w >>> 26;
-    const rs = (w >>> 21) & 31;
-    const rt = (w >>> 16) & 31;
-    const rd = (w >>> 11) & 31;
-    if (op === 3 || w === 0x03e00008) return { loads, escapes: true };
-    const load = op >= 0x20 && op <= 0x27;
-    const immediate = op >= 0x08 && op <= 0x0f;
-    if (load && rs === 4) loads.push(w & 0xffff);
-    else if (op >= 0x28 && op <= 0x2e && (rs === 4 || rt === 4)) escapes = true;
-    else if (op === 0 && (rs === 4 || rt === 4)) escapes = true;
-    else if (immediate && rs === 4) escapes = true;
-    if (op === 0 ? rd === 4 : (load || immediate) && rt === 4) return { loads, escapes };
-  }
-}
-
-for (const region of Object.keys(EXPECTED) as Region[]) {
+/** Where a flat draw goes on each disc: the lists' global and the routine that links a block. */
+const DRAW: Record<Region, { fill: number; lists: number; link: number }> = {
+  EU: { fill: 0x0882d8dc, lists: 0x08a62c40, link: 0x088596c8 },
+  US: { fill: 0x0882d8dc, lists: 0x08a62d60, link: 0x088596c8 },
+  JP: { fill: 0x0882db20, lists: 0x08a5dd10, link: 0x088595e8 },
+  FUC: { fill: 0x0882db20, lists: 0x08a5dd10, link: 0x088595e8 },
+};
+for (const region of Object.keys(DRAW) as Region[]) {
   const disc = realDisc(region);
   test(
-    `the HUD fill reads only its HUD's layer byte on the ${region} disc`,
+    `the frame's lists and their linking are found on the ${region} disc`,
     { skip: disc.skip },
     async () => {
       const source = openDisc(disc.path);
-      const game = await loadGame(source, new PatchableImage(source).iso);
-      assert.deepEqual(fillReadsOfHud(game.eboot), { loads: [0x534], escapes: false });
+      const { eboot } = await loadGame(source, new PatchableImage(source).iso);
+      const { fill, ...found } = DRAW[region];
+      assert.deepEqual(findMarkDraw(eboot, fill), found);
+      assert.equal(typeof findMarkDraw(eboot, fill + 4), "string", "another place is refused");
     },
   );
 }
@@ -128,7 +101,8 @@ const NET = {
   rf_marks_site: FIRST_CALL_SITE,
   rf_marks_plate_site: FIRST_CALL_SITE + 2,
   rf_who_plate_colours: COLOURS,
-  rf_fill: 0x0882e000,
+  rf_marks_lists: 0x08a70110,
+  rf_marks_link: 0x088596c8,
   rf_who_players: 0x08a70100,
   rf_who_units: 0x08a70104,
   rf_who_members: 0x08a70108,
@@ -141,6 +115,10 @@ const NET = {
   rf_text_draw: 0x08a80080,
 };
 const PRINTER = 0x09a49000;
+/** The frame's display lists, the second buffer being filled. */
+const LISTS = 0x09c00000;
+const BUFFER = LISTS + 0x198 + 0x40000;
+const FILLED = LISTS + 0x80198;
 const STATE = 0x09a30000;
 const PLAYERS = 0x09a50000;
 const UNITS = 0x09a4f07c;
@@ -171,6 +149,59 @@ function marksAnswer(entries: [number[], number][]) {
     body[4 + k * 8 + 6] = mark;
   });
   return linkPacket(12, body);
+}
+
+interface Sprite {
+  layer: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Its pixels, a row a string: `.` clear, `#` the outline, a letter any other colour. */
+  rows: string[];
+}
+
+/** What the GE makes of a block's commands: one sprite off a 4-bit sheet. */
+function readSprite(cpu: ReturnType<typeof bootBlob>["cpu"], at: number, words: number) {
+  const command = new Map<number, number>();
+  for (let k = 0; k < words; k++) {
+    const w = cpu.u32(at + k * 4);
+    command.set(w >>> 24, k === words - 2 ? (command.get(0x10) ?? 0) : w & 0xffffff);
+  }
+  const has = (op: number) => command.get(op) ?? assert.fail(`no command ${op.toString(16)}`);
+  const last = [cpu.u32(at + (words - 2) * 4), cpu.u32(at + (words - 1) * 4)];
+  assert.deepEqual(last, [0x10000000, 0x08000000], "link()'s two words come last");
+  assert.deepEqual([has(0x1e), has(0x12), has(0x04)], [1, 0x800116, 0x060002]);
+  assert.deepEqual([has(0xc2), has(0xc3), has(0xc5) & 0xff, has(0xc4)], [0, 4, 3, 2]);
+  assert.equal(has(0xc6), 0, "sharp, whatever the text before it left");
+  const vertices = ((has(0x10) << 8) | has(0x01)) >>> 0;
+  assert.equal(vertices, at - 24, "the vertices are in the list's buffer, before the commands");
+  const s16 = (k: number) => (cpu.u16(vertices + k * 2) << 16) >> 16;
+  const [u, v, white, x, y] = [s16(0), s16(1), s16(2), s16(3), s16(4)];
+  const [w, h] = [s16(6) - u!, s16(7) - v!];
+  assert.equal(white, -1);
+  assert.deepEqual(
+    [s16(9) - x!, s16(10) - y!],
+    [w, h],
+    "a pixel of the sheet a pixel of the screen",
+  );
+  const pixels = (((has(0xa8) & 0xff0000) << 8) | has(0xa0)) >>> 0;
+  const palette = ((has(0xb1) << 8) | has(0xb0)) >>> 0;
+  assert.deepEqual([pixels % 16, palette % 16], [0, 0], "aligned as the GE reads them");
+  const width = has(0xa8) & 0xffff;
+  assert.equal(1 << (has(0xb8) & 0xff), width);
+  assert.ok(u! + w <= width && v! + h <= 1 << (has(0xb8) >> 8), "on the sheet");
+  const rows = Array.from({ length: h }, (_, j) =>
+    Array.from({ length: w }, (_, i) => {
+      const n = (v! + j) * width + u! + i;
+      const colour = (cpu.u8(pixels + (n >> 1)) >> ((n & 1) * 4)) & 15;
+      const rgba = cpu.u32(palette + colour * 4);
+      if (rgba >>> 24 === 0) return ".";
+      assert.equal(rgba >>> 24, 0xff);
+      return rgba === 0xff141414 ? "#" : String.fromCharCode(96 + colour);
+    }).join(""),
+  );
+  return { x: x!, y: y!, w, h, rows };
 }
 
 function marksBlob({ village = false } = {}) {
@@ -260,19 +291,15 @@ function marksBlob({ village = false } = {}) {
     cpu.setU8(PRINTER + 0x136, queued() + 2);
     return 0;
   });
-  let fills = 0;
-  const fillAt: { layer: number; x: number; y: number; w: number; h: number; red: number }[] = [];
-  cpu.native.set(NET.rf_fill, () => {
-    if (!fills++) order.push("mark");
-    // The fill reads only its HUD's layer byte.
-    fillAt.push({
-      layer: cpu.bytes(arg(0) + 0x534, 1)[0]!,
-      x: arg(1),
-      y: arg(2),
-      w: arg(3),
-      h: arg(4),
-      red: arg(5),
-    });
+  cpu.setU32(NET.rf_marks_lists, LISTS);
+  cpu.setU32(LISTS + 4, 1);
+  cpu.setU32(FILLED, BUFFER + 0x100);
+  const sprites: Sprite[] = [];
+  cpu.native.set(NET.rf_marks_link, () => {
+    order.push("mark");
+    assert.equal(arg(0), LISTS);
+    assert.equal(arg(1) + arg(2) * 4, cpu.u32(FILLED), "the lists' pointer is past the block");
+    sprites.push({ layer: arg(3), ...readSprite(cpu, arg(1), arg(2)) });
     return 0;
   });
   const caps: number[] = [];
@@ -291,27 +318,37 @@ function marksBlob({ village = false } = {}) {
     },
     /** The tag of unit slot `slot` through `call` (0: the tag's, 1: another): "mark" or "icon". */
     tag: (slot: number, call = 0) => {
-      fills = 0;
+      sprites.length = 0;
       caps.length = 0;
       cpu.reg[18] = slot;
       cpu.call(hooks.calls[call]!, [HUD, 100, 50, 0x77]);
-      return fills > 0 && !caps.length ? "mark" : caps.length && !fills ? "icon" : "both";
+      return sprites.length === 1 && !caps.length
+        ? "mark"
+        : caps.length && !sprites.length
+          ? "icon"
+          : caps.length
+            ? "both"
+            : "neither";
     },
     /** The quest name plate of player `n` (its colour in $s0): "mark" or "icon", and the mark's corner. */
     plate: (n: number) => {
-      fills = 0;
+      sprites.length = 0;
       caps.length = 0;
-      fillAt.length = 0;
       cpu.reg[16] = COLOURS + n * 4;
       cpu.reg[8] = 0xff; // g, b, the sprite, 0
       cpu.reg[9] = 0xff;
       cpu.reg[10] = 0x1e0;
       cpu.reg[11] = 0;
       cpu.call(hooks.calls[2]!, [HUD, 40, 60, 0xff]);
-      const what = fills > 0 && !caps.length ? "mark" : caps.length && !fills ? "icon" : "both";
-      return what === "mark"
-        ? { what, x: Math.min(...fillAt.map((f) => f.x)), y: Math.min(...fillAt.map((f) => f.y)) }
-        : { what };
+      const what =
+        sprites.length === 1 && !caps.length
+          ? "mark"
+          : caps.length && !sprites.length
+            ? "icon"
+            : caps.length
+              ? "both"
+              : "neither";
+      return what === "mark" ? { what, x: sprites[0]!.x, y: sprites[0]!.y } : { what };
     },
     /** Unit slot `slot`'s player number, type and flags. */
     unit: (slot: number, player: number, type = 0, flags = 1) => {
@@ -320,23 +357,17 @@ function marksBlob({ village = false } = {}) {
       cpu.setU8(UNIT(slot) + 0x1e8, type);
       cpu.setU32(UNIT(slot) + 4, flags);
     },
-    /** A ghost's tag in the village (rf_marks_tag): its fills' layers and top-left corner, if a mark was drawn. */
+    /** A ghost's tag in the village (rf_marks_tag): the sprite, if a mark was drawn. */
     ghostTag: (mac: number[], layer = 11, x = 100, y = 50, glyphW = 16) => {
-      fillAt.length = 0;
+      sprites.length = 0;
       const at = 0x09a48000;
       cpu.write(at, Buffer.from(mac));
       cpu.setU32((cpu.reg[29]! >>> 0) + 0x10, glyphW); // the fifth argument, on the stack
       cpu.call(g.symbol("rf_marks_tag"), [layer, at, x, y]);
-      if (!fillAt.length) return undefined;
-      return {
-        layers: [...new Set(fillAt.map((f) => f.layer))],
-        x: Math.min(...fillAt.map((f) => f.x)),
-        y: Math.min(...fillAt.map((f) => f.y)),
-        right: Math.max(...fillAt.map((f) => f.x + f.w)),
-        bottom: Math.max(...fillAt.map((f) => f.y + f.h)),
-        outline: fillAt.filter((f) => f.red === 0x14).length,
-      };
+      assert.ok(sprites.length <= 1);
+      return sprites[0];
     },
+    sprites,
     /** The game goes online for the hall; the ghosts' net goes down with it. */
     toHall: () => {
       ghostsOn = false;
@@ -516,13 +547,13 @@ test("in the village, more than MARKS_MAX tags are capped at 16, with the packet
   }
 });
 
-test("the last mark with an icon (Team, 3) is drawn; a newer one keeps the weapon icon", () => {
+test("the last mark with an icon (Bug Hunter, 4) is drawn; a newer one keeps the weapon icon", () => {
   const b = marksBlob();
   b.frames(30);
-  b.inbox.push(marksAnswer([[THEIR_MAC, 3]]));
+  b.inbox.push(marksAnswer([[THEIR_MAC, 4]]));
   b.frames(1);
   assert.equal(b.tag(1), "mark");
-  b.inbox.push(marksAnswer([[THEIR_MAC, 4]]));
+  b.inbox.push(marksAnswer([[THEIR_MAC, 5]]));
   b.frames(1);
   assert.equal(b.tag(1), "icon");
 });
@@ -541,15 +572,63 @@ test("in the village, a ghost's tag is asked about soon after it's first drawn, 
   // The hall's icon is 14 left of the name and 2 up, 12x16; the 18x18 mark is centred on it.
   const mark = b.ghostTag(THEIR_MAC, 12, 100, 50);
   assert.ok(mark, "drawn");
-  assert.deepEqual(mark.layers, [12], "in the name's layer");
+  assert.equal(mark.layer, 12, "in the name's layer");
   assert.deepEqual([mark.x, mark.y], [100 - 14 - 3, 50 - 2 - 1]);
-  assert.deepEqual([mark.right, mark.bottom], [mark.x + 18, mark.y + 18]);
+  assert.deepEqual([mark.w, mark.h], [18, 18]);
   // Far away the name's glyphs are 10 wide, not 16: the mark and its place shrink with them.
   const far = b.ghostTag(THEIR_MAC, 12, 100, 50, 10);
   assert.ok(far, "drawn");
-  assert.deepEqual([far.x, far.y, far.right, far.bottom], [89, 48, 100, 59], "11x11");
-  assert.equal(far.outline, mark.outline, "no piece of the outline is left out");
+  assert.deepEqual([far.x, far.y, far.w, far.h], [89, 48, 11, 11], "11x11");
   assert.equal(b.ghostTag(OWN_MAC), undefined, "a tag with no mark");
+});
+
+test("every mark is on the sheet whole, outlined all round, at each size a village name is drawn at", () => {
+  const b = marksBlob({ village: true });
+  b.frames(1);
+  b.ghostTag(THEIR_MAC);
+  b.frames(40);
+  for (const n of [1, 2, 3, 4]) {
+    b.inbox.push(marksAnswer([[THEIR_MAC, n]]));
+    b.frames(1);
+    for (const [glyphW, size] of [
+      [16, 18],
+      [14, 16],
+      [12, 14],
+      [10, 11],
+    ] as const) {
+      const mark = b.ghostTag(THEIR_MAC, 11, 100, 50, glyphW)!;
+      assert.deepEqual([mark.w, mark.h], [size, size]);
+      const at = (x: number, y: number) => mark.rows[y]?.[x] ?? ".";
+      const beside = (x: number, y: number) => [
+        at(x - 1, y),
+        at(x + 1, y),
+        at(x, y - 1),
+        at(x, y + 1),
+      ];
+      let inside = 0;
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          if (at(x, y) === "." || at(x, y) === "#") continue;
+          inside++;
+          assert.ok(!beside(x, y).includes("."), `mark ${n} at ${size}: open at ${x}, ${y}`);
+        }
+      }
+      assert.ok(inside > size, `mark ${n} at ${size} has its colours`);
+    }
+  }
+});
+
+test("a mark isn't drawn when the frame's list is full", () => {
+  const b = marksBlob();
+  b.frames(30);
+  b.inbox.push(marksAnswer([[THEIR_MAC, 4]]));
+  b.frames(1);
+  const end = BUFFER + 0x40000;
+  b.cpu.setU32(FILLED, end - 26 * 4);
+  assert.equal(b.tag(1), "neither", "nor the icon, which the full list has no room for");
+  assert.equal(b.cpu.u32(FILLED), end - 26 * 4);
+  b.cpu.setU32(FILLED, end - 27 * 4);
+  assert.equal(b.tag(1), "mark");
 });
 
 test("in the village, the asks name only the tags drawn lately, and repeat every 3 s", () => {
