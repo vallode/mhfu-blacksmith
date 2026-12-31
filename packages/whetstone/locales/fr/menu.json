@@ -235,7 +235,6 @@
       "Link to Discord": "Link to Discord",
       "Link": "Link",
       "Linked": "Linked",
-      "your account": "your account",
       "Linked to Discord": "Linked to Discord",
       " as\n": " as\n",
       "\n\nTo move it to another\naccount, use /link there\nand press ": "\n\nTo move it to another\naccount, use /link there\nand press ",
@@ -251,6 +250,7 @@
       "\n\n~B07 Undo   ~B06 Cancel": "\n\n~B07 Undo   ~B06 Cancel",
       "Checking...\n\n~B06 Cancel": "Checking...\n\n~B06 Cancel",
       "~C06Linked to ": "~C06Linked to ",
+      "your account": "your account",
       ".~C00\nSave your game to keep the link.\n": ".~C00\nSave your game to keep the link.\n",
       "Too many tries. Try again in 10 minutes.\n\n": "Too many tries. Try again in 10 minutes.\n\n",
       "No answer from the server. Try again.\n\n": "No answer from the server. Try again.\n\n",
@@ -285,6 +285,13 @@
       "OFF": "OFF",
       "ON MAP": "ON MAP",
       "ALWAYS": "ALWAYS"
+    },
+    "monster-shadows.o": {
+      "Monster shadows": "Monster shadows",
+      "Monsters cast shadows of\ntheir own shape. Off: the\ngame's round ones. Soft:\nsofter edges, but slower.": "Monsters cast shadows of\ntheir own shape. Off: the\ngame's round ones. Soft:\nsofter edges, but slower.",
+      "OFF": "OFF",
+      "ON": "ON",
+      "SOFT": "SOFT"
     },
     "new-gestures.o": {
       "Shrug": "Shrug"
