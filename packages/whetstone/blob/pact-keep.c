@@ -472,8 +472,8 @@ static void no_shots_frame(u8 *hunter) {
   drop_spread((u16 *)(hunter + HUNTER_POUCH), POUCH_SLOTS);
   drop_spread(live_pouch(), pouch_slots());
   if (hunter[HUNTER_SHOT] >= CRAG_FIRST && hunter[HUNTER_SHOT] <= CLUST_LAST) {
-    hunter[LOADED] = 0;
-    *(s16 *)(hunter + RESERVE) = 0;
+    hunter[HUNTER_SHOTS_IN] = 0;
+    *(s16 *)(hunter + HUNTER_SHOTS_LEFT) = 0;
   }
 }
 
@@ -488,7 +488,7 @@ static void jam_frame(u8 *hunter) {
     jam_clip = hunter[CLIP] > 1 ? (u8)(hunter[CLIP] - 1) : 1;
     hunter[CLIP] = jam_clip;
   }
-  if (hunter[LOADED] > hunter[CLIP]) hunter[LOADED] = hunter[CLIP];
+  if (hunter[HUNTER_SHOTS_IN] > hunter[CLIP]) hunter[HUNTER_SHOTS_IN] = hunter[CLIP];
 }
 
 /* A blade pact's penalty, on a hunter that can be read. */
