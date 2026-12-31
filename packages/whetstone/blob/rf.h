@@ -905,6 +905,23 @@ __attribute__((weak)) void rf_vote_cast(u32 votes);
 __attribute__((weak)) void rf_vote_deal(const struct rf_vote_card *cards);
 __attribute__((weak)) void rf_vote_end(void);
 /*
+ * A party's pacts, for one of it who was cut off as they were voted on (hunt-rejoin.c): the vote as it was
+ * decided. rf_pact_deal gives this hunter's, `taken` 0 with none sealed; rf_pact_deal_late has
+ * one whose own vote was lost take them up, as one who loads late does; rf_vote_late is pact-vote.c's
+ * part, 0 where they don't fit this hunter.
+ */
+struct rf_pact_deal {
+  u32 seed, kinds;
+  u8 taken, dealt; /* dealt: `cards` is what the host's pay */
+  u8 part, less; /* Break's: its bit, one up, and the health taken off for it; 0 with none */
+  struct rf_vote_card cards[RF_VOTE_CARDS];
+};
+__attribute__((weak)) void rf_pact_deal(struct rf_pact_deal *out);
+__attribute__((weak)) void rf_pact_deal_late(const struct rf_pact_deal *deal);
+__attribute__((weak)) u32 rf_vote_late(const struct rf_pact_deal *deal);
+/* Monsters of this species that fall now were captured in another copy of the quest: no kill for Capture or nothing. */
+__attribute__((weak)) void rf_pact_captured(u32 em, u32 index);
+/*
  * What this hunter's pacts are doing, for the server's log (pact-share.c; hunt-stats.c sends it):
  * the cards taken (bits 0-2), those that still hold (8-10), and those whose item or piece was put in
  * the rewards (16-18); then what lost the jackpot (24-25, RF_JACKPOT_LOST_*), and RF_PACT_SAID_*.

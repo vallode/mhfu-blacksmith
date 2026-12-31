@@ -25,8 +25,13 @@ import {
   gone,
   huntRejoin,
   huntRejoinApart,
+  huntRejoinFull,
+  huntRejoinMixed,
+  huntRejoinNext,
   huntRejoinShown,
   huntRejoinShownTwo,
+  huntRejoinThird,
+  huntRejoinVote,
 } from "./hunt-rejoin.js";
 import { hallMoves } from "./hall-moves.js";
 import { hallEntry } from "./hall-entry.js";
@@ -50,12 +55,14 @@ export interface PartyTest {
   what: string;
   /** Hunters the test needs; 4 when left out. */
   hunters?: number;
-  /** The server hands out an Event Quest (event-quest.ts), so there's one to post whatever the save has. */
-  eventQuest?: boolean;
+  /** The server hands out an Event Quest (event-quest.ts), so there's one to post whatever the save has: a Bulldrome's, or a copy of the disc's quest of this ID. */
+  eventQuest?: boolean | number;
   /** The server keeps its links and hunts in the run's links.db, for the test to write and read. */
   linkFile?: boolean;
   /** One of Whetstone's testing options (`ModsOptions`), for what isn't on players' discs. */
   testing?: string;
+  /** The hunters past the first two play on a disc without `testing`. */
+  plain?: boolean;
   /** `check` waits for the games to agree, and notes what's wrong under `when`. */
   run(party: Party, check: Check, seed: number): Promise<void>;
 }
@@ -1212,6 +1219,11 @@ export const TESTS = [
   huntRejoinApart,
   huntRejoinShown,
   huntRejoinShownTwo,
+  huntRejoinNext,
+  huntRejoinThird,
+  huntRejoinVote,
+  huntRejoinFull,
+  huntRejoinMixed,
   wideAreaShares,
   villageGone,
   hideHelmet,

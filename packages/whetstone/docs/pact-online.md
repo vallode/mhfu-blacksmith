@@ -58,6 +58,8 @@ who took the quest, as the hall's state packets say
   while the rest of the party keeps what was decided (a slow link, whose
   late answers would otherwise hold the hunter in the window for minutes).
   Later answers don't put the countdown back up.
+- A hunter cut off during the vote who gets back in the party takes up what it decided
+  ([a testing option](hunt-rejoin.md#pacts)).
 
 ## The cards
 

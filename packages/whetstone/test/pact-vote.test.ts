@@ -1429,3 +1429,120 @@ test("a guest with a full equipment box keeps its own reward in place of a piece
   assert.match(reward(false), /Bone Kris/);
   assert.doesNotMatch(reward(true), /Bone Kris/);
 });
+
+/** `struct rf_pact_deal`, as a hunter of the party hands it to one who's back with it. */
+function deal(taken: number, kinds: number, seed = 0x1234567) {
+  const p = Buffer.alloc(48, 0xff);
+  p.writeUInt32LE(seed, 0);
+  p.writeUInt32LE(kinds, 4);
+  p.set([taken, 0], 8);
+  return p;
+}
+const DEAL = 0x09f00000;
+
+test("a hunter cut off as the party voted takes its pacts up once they're back with it", () => {
+  const party = online();
+  begin(party);
+  party.state(Phase.Decided, { taken: 0b101 });
+  for (let k = 0; k < 3; k++) party.q.frame();
+  const sealed = penalties(party.q);
+  assert.equal(sealed.length, 2);
+  closeWindow(party.q);
+  party.q.cpu.call(party.q.symbol("rf_pact_deal"), [DEAL]);
+  const theirs = Buffer.from(Array.from({ length: 48 }, (_, k) => party.q.cpu.u8(DEAL + k)));
+  assert.equal(theirs.readUInt32LE(0), party.seed());
+  assert.equal(theirs[8], 0b101);
+
+  const hand = (d: ReturnType<typeof online>, bytes: Buffer) => {
+    d.q.cpu.write(DEAL, bytes);
+    d.q.cpu.call(d.q.symbol("rf_pact_deal_late"), [DEAL]);
+    for (let k = 0; k < 3; k++) d.q.frame();
+  };
+  const lost = () => {
+    const d = online();
+    begin(d);
+    for (let k = 0; k < 310; k++) d.q.frame();
+    d.q.cpu.call(d.q.symbol("rf_pact_deal"), [DEAL]);
+    assert.equal(d.q.cpu.u8(DEAL + 8), 0, "it has none to hand on");
+    return d;
+  };
+  const back = lost();
+  hand(back, theirs);
+  assert.deepEqual(penalties(back.q), sealed, "the same two");
+  closeWindow(back.q);
+  const said = back.q.cpu.call(back.q.symbol("rf_pact_said"), []) >>> 0;
+  assert.equal(said & (2 ** 30), 0, "no lost vote for the log any more");
+  // It's handed on every second: once is enough.
+  hand(back, theirs);
+  assert.deepEqual(back.q.windows(), []);
+  // None sealed there, or one this hunter couldn't take: none here.
+  for (const other of [deal(0, theirs.readUInt32LE(4)), deal(1, 0xffffffff)]) {
+    const none = lost();
+    hand(none, other);
+    assert.deepEqual(none.q.windows(), []);
+  }
+});
+
+test("pacts of its own vote, or a vote the party had none in, are left as they are", () => {
+  const own = online();
+  begin(own);
+  own.state(Phase.Decided, { taken: 0b001 });
+  for (let k = 0; k < 3; k++) own.q.frame();
+  closeWindow(own.q);
+  const none = online();
+  begin(none);
+  none.state(Phase.None, { seed: 0 });
+  for (const d of [own, none]) {
+    for (let k = 0; k < 5; k++) d.q.frame();
+    d.q.cpu.write(DEAL, deal(0b101, d.sent.at(-1)!.kinds));
+    d.q.cpu.call(d.q.symbol("rf_pact_deal_late"), [DEAL]);
+    for (let k = 0; k < 5; k++) d.q.frame();
+    assert.deepEqual(d.q.windows(), []);
+  }
+});
+
+test("a hunter who takes the pacts up late has the party's part to break, whatever they've fought since", () => {
+  setPartBreaks([
+    { emId: LARGE, bit: 1, flinches: 2, all: false, parts: [6], name: "head" },
+    { emId: LARGE, bit: 2, flinches: 2, all: false, parts: [7], name: "tail" },
+  ]);
+  const discs = [online(), online()] as const;
+  setPartBreaks([]);
+  let breaks = 0;
+  for (let n = 1; n <= 24; n++) {
+    const [party, lost] = discs;
+    const goal = (d: ReturnType<typeof online>) => d.q.cpu.u32(QUEST + 0x728 + 12);
+    for (const d of discs) {
+      const { q } = d;
+      q.setUpQuest(91000 + n);
+      q.cpu.setU16(HEADER + 0x64, 1000 + n);
+      for (const at of [0x728, 0x738]) q.cpu.load(QUEST + at, [0x11, LARGE | (1 << 16), 0, 0]);
+      q.cpu.setU8(QUEST + 0x67c, 1);
+      q.cpu.setU8(QUEST + 0x5c2 + LARGE, 0);
+      const m = q.monster(0, 3000, 1.5);
+      q.cpu.setU16(m + 0x580 + 6 * 8, 300);
+      q.cpu.setU16(m + 0x580 + 7 * 8, 3000); // too tough, but for one who has fought it
+      q.settle();
+      const before = d.sent.length;
+      for (let k = 0; k < 4 && d.sent.length === before; k++) q.frame();
+      if (d === lost) {
+        for (let k = 0; k < 310; k++) q.frame();
+        q.cpu.setU16(m + 0x580 + 6 * 8, 3000);
+        q.cpu.setU16(m + 0x580 + 7 * 8, 300);
+      }
+    }
+    party.state(Phase.Decided, { seed: 0x9e000 + n * 7919, kinds: 1 | 1024, taken: 0b111 });
+    for (let k = 0; k < 3; k++) party.q.frame();
+    const sealed = penalties(party.q).filter((p) => p.startsWith("Break"));
+    party.q.cpu.call(party.q.symbol("rf_pact_deal"), [DEAL]);
+    const theirs = Buffer.from(Array.from({ length: 48 }, (_, k) => party.q.cpu.u8(DEAL + k)));
+    lost.q.cpu.write(DEAL, theirs);
+    lost.q.cpu.call(lost.q.symbol("rf_pact_deal_late"), [DEAL]);
+    for (let k = 0; k < 3; k++) lost.q.frame();
+    assert.deepEqual(penalties(lost.q).filter((p) => p.startsWith("Break")), sealed, `quest ${n}`); // prettier-ignore
+    for (const d of discs) closeWindow(d.q);
+    assert.equal(goal(lost), goal(party));
+    breaks += sealed.length;
+  }
+  assert.ok(breaks >= 3, `Break dealt on ${breaks} quests`);
+});

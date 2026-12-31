@@ -87,6 +87,11 @@ menus:
     pnpm --filter whetstone hunt party hunt-rejoin-apart --seed 1
     pnpm --filter whetstone hunt party hunt-rejoin-shown --seed 1
     pnpm --filter whetstone hunt party hunt-rejoin-shown-two --seed 1
+    pnpm --filter whetstone hunt party hunt-rejoin-next --seed 1
+    pnpm --filter whetstone hunt party hunt-rejoin-third --seed 1
+    pnpm --filter whetstone hunt party hunt-rejoin-vote --seed 1
+    pnpm --filter whetstone hunt party hunt-rejoin-full
+    pnpm --filter whetstone hunt party hunt-rejoin-mixed --seed 1
     pnpm --filter whetstone hunt party pact
     pnpm --filter whetstone hunt party pact-cutscene
     pnpm --filter whetstone hunt party wide-area
@@ -164,6 +169,9 @@ up, so they come home to a hall without one. Their quest clock must run on every
 a disc built with a testing option ([Joining a hunt that's under way](hunt-rejoin.md#testing-it)).
 `hunt-rejoin-apart` does it once, after each half went its own way. `hunt-rejoin-shown`,
 and `-two` with a party of two, check what each hunter is told meanwhile, with pictures.
+`hunt-rejoin-next` has the halves a monster apart, `hunt-rejoin-third` two, `hunt-rejoin-vote` a hunter cut off as the party
+votes on its pacts, `hunt-rejoin-full` another hunter at the hall meanwhile, and `hunt-rejoin-mixed` one whose
+disc hasn't the option.
 
 `quest-board` times the Quest Board with three hunters: how long it takes to open,
 in an empty hall and with the others there, one of them with no quest, and how

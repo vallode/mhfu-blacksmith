@@ -39,11 +39,10 @@ async function run(
   const given = process.env.HUNT_TESTING;
   if (test.testing) process.env.HUNT_TESTING = [given, test.testing].filter(Boolean).join(",");
   const { dir: build, base } = await buildOf(options.whetstone);
-  const others = options.others
-    ? { ...(await buildOf(options.others)), whetstone: options.others }
-    : undefined;
   if (given === undefined) delete process.env.HUNT_TESTING;
   else process.env.HUNT_TESTING = given;
+  const folder = options.others ?? (test.plain ? options.whetstone : undefined);
+  const others = folder ? { ...(await buildOf(folder)), whetstone: folder } : undefined;
   const dir = outputFolder(
     "party",
     `${path.basename(build)}-${test.name}-${options.seed}${options.servers > 1 ? `-${options.servers}x${options.apart}` : ""}${others ? `-with-${path.basename(others.dir)}` : ""}`,

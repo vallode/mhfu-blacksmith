@@ -68,6 +68,8 @@ static u32 note_for;
 static u32 noted;   /* a bit a player it names */
 static const char *noted_as; /* and what it says of them */
 
+static u32 held_up(void);
+
 static void hud_forget(void) {
   rf_zero(seen_of, sizeof seen_of);
   left = packets = cut = unheard = note_for = 0;
@@ -216,6 +218,7 @@ static void plates(u8 *hud) {
   for (u32 n = 0; n < count(); n++) {
     u8 *u = unit(n);
     if (n == own() || !u || record(n)[0] || left & 1u << n || !seen_of[n].there) continue;
+    if (!(able & 1u << n) || held_up()) continue; /* they won't be back */
     if ((seen_of[n].away < LATE && !seen_of[n].told) || !seen_of[n].away || seen_of[n].away > HOLD) continue;
     /* Put away or on its way, their unit still has all the plate reads. */
     s16 *hp = (s16 *)(u + UNIT_HP);
@@ -257,14 +260,15 @@ static void show(u8 *hud) {
     plates(hud);
     if (rf_ratio_names && rf_ratio_middle_done) rf_ratio_middle_done();
   }
-  if (cut || note_for) {
+  if (cut ? !held_up() || cut < WHOLE_WINDOW : note_for) {
     if (rf_ratio_middle) rf_ratio_middle();
     hud[HUD_LAYER] = TOP_LAYER;
     printer[PRINTER_LAYER] = TOP_TEXT_LAYER;
     printer[PRINTER_GLYPH_W] = printer[PRINTER_GLYPH_H] = GLYPH;
     printer[PRINTER_COLOUR] = 0;
     const s32 y = LINE_Y + (rf_pact_strip && rf_pact_strip() ? LINE_H + 4 : 0);
-    if (cut) framed(hud, y, cut < WHOLE_WINDOW ? "~C05You lost connection" : 0, deaf < LIVE ? "Rejoining the party" : "Reconnecting", 1);
+    if (cut && held_up()) framed(hud, y, 0, "You lost connection", 0);
+    else if (cut) framed(hud, y, cut < WHOLE_WINDOW ? "~C05You lost connection" : 0, deaf < LIVE ? "Rejoining the party" : "Reconnecting", 1);
     else framed(hud, y, 0, note, 0);
     if (rf_ratio_middle_done) rf_ratio_middle_done();
   }

@@ -833,7 +833,7 @@ test("capture or nothing isn't offered without a large monster to hunt in the go
 test("capture or nothing: only the quest's targets are kills, the Added monster's goal among them", () => {
   const capture = penalty(/^Capture/);
   /** Capture or nothing sealed, Rathalos killed, with `second` as the quest's second goal (left and as set). */
-  const kill = (second: number[] | null) => {
+  const kill = (second: number[] | null, captured = false, index = 0) => {
     const { q } = questOffering(capture);
     makeLarge(q.cpu, RATHALOS);
     const m = q.monster(1, 3000, 1);
@@ -843,6 +843,7 @@ test("capture or nothing: only the quest's targets are kills, the Added monster'
     if (second) for (const at of [0x730, 0x740]) q.cpu.load(QUEST + at, second);
     q.frame();
     const sealed = q.cpu.u32(QUEST + 0x14);
+    if (captured) q.cpu.call(q.symbol("rf_pact_captured"), [RATHALOS, index]);
     q.cpu.setU16(m + 0x2e4, 0);
     const lines = q.frame();
     return {
@@ -865,6 +866,12 @@ test("capture or nothing: only the quest's targets are kills, the Added monster'
   assert.ok(added.sealed > 0);
   assert.equal(added.now, 0);
   assert.ok(added.toast);
+  // Captured in the other half of a party that was split, so it falls here: no kill.
+  const apart = kill([0x11, RATHALOS | (1 << 16)], true);
+  assert.equal(apart.now, apart.sealed);
+  assert.ok(!apart.toast);
+  // Another of its kind was: this one's a kill.
+  assert.ok(kill([0x11, RATHALOS | (1 << 16)], true, 1).toast);
 });
 
 test("a jackpot shows its item's icon and no more words; zenny alone where the rank has no rare item", () => {
