@@ -1119,7 +1119,7 @@ static void set_hud(u32 choice) {
 }
 static const struct rf_setting hud_setting = {
     "HUD size",
-    "How big your health,\nsharpness, name and item\nbar are in a quest. Each\nstays in its corner.",
+    "How big your health,\nsharpness, name and item\nbar are in a quest. Each\nstays where it is.",
     size_names,
     SIZES,
     hud_size,

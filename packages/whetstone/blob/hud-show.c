@@ -31,7 +31,7 @@ __attribute__((weak)) extern u8 *const rf_monsters[];
 __attribute__((weak)) extern const u8 rf_map_shows[]; /* the map's test: does it show this monster? (hud, m) */
 __attribute__((weak)) int rf_pact_cloaked(const u8 *monster);
 __attribute__((weak)) u16 *rf_pouch_live(void);
-__attribute__((weak)) extern u8 *const rf_felyne_units[]; /* felyne-fling.ts: the unit manager */
+__attribute__((weak)) extern u8 *const rf_show_units[]; /* the unit manager */
 __attribute__((weak)) extern const u32 rf_edge_level_fn[]; /* sharpness-edge.ts: level(hunter, sharpness), or 0 */
 __attribute__((weak)) int rf_buffs_ending(void);           /* buff-timers.c */
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
@@ -165,7 +165,7 @@ static u32 blade_news(const u8 *hunter) {
 
 /* Another hunter or a Comrade under half health. */
 static int party_hurt(const u8 *hunter) {
-  const u8 *units = rf_felyne_units ? *rf_felyne_units : 0;
+  const u8 *units = rf_show_units ? *rf_show_units : 0;
   if (!rf_in_ram_words(units)) return 0;
   for (u32 k = 0; k < UNITS; k++) {
     const u8 *u = *(const u8 *const *)(units + UNITS_SLOTS + k * 4);

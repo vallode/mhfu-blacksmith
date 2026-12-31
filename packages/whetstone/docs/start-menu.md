@@ -40,7 +40,7 @@ too (`monster_hp`, `damage_numbers`, `hitboxes`, `camera_aspect`,
 `camera_fov`, `camera_distance`, `camera_tilt`, `camera_start`,
 `camera_target`, `camera_mark`, `photo_mode`, `helmet`, `silhouette`,
 `left_handed`, `true_values`, `area_exits`, `sharpness_edge`, `button_icons`,
-`share_hunts`, `village_hunters`, `signal_bars`, `auto_climb`, `auto_connect`, `gather_icon` and `monster_shadows` in `struct rf_save_data`).
+`share_hunts`, `village_hunters`, `signal_bars`, `auto_climb`, `auto_connect`, `gather_icon`, `monster_shadows`, `show_hud`, `show_vitals`, `show_blade`, `show_names`, `show_map`, `show_items` and `show_items_place` in `struct rf_save_data`).
 Other Modifications can add their settings to the same window
 (`rf_add_setting`, `blob/menu.c`).
 

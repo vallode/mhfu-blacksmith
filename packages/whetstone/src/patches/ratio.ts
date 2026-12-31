@@ -57,6 +57,7 @@ import type { WhetstoneSettings } from "../settings.js";
 import { PROJECT_SIGNATURE } from "./damage.js";
 import { HOOK, type EntryHook, type HookCall, type HookSites } from "./game-hooks.js";
 import { findPrinter } from "./hud-text.js";
+import { findUnitManager } from "./two-comrades.js";
 import {
   codeSegment,
   findUnique,
@@ -277,7 +278,7 @@ const HUD_PARTS = [
     key: "hud.size",
     title: "HUD size",
     note: (size: HudSize) =>
-      `In a quest, the hunter's health, sharpness and name are drawn at ${size}% of their size in the top left corner, and the item bar in the bottom right.`,
+      `In a quest, the hunter's health, sharpness and name are drawn at ${size}% of their size, and so is the item bar.`,
   },
   {
     key: "hud.minimapSize",
@@ -362,6 +363,9 @@ export function prepareScreenRatio(plan: LoaderPlan) {
   }
   plan.ratio = found;
   Object.assign(externs, found.externs);
+  // Without it the names don't show for a hurt partner; the rest does.
+  const units = findUnitManager(game.gameTask);
+  if (units !== null) externs.rf_show_units = units;
   // The disc's choice + 1: an extern's address is never 0 (`blob/ratio.c`).
   externs.rf_ratio_edges = settings["camera.hudEdges"] ? 2 : 1;
   externs.rf_hud_width = hudWidthStep(settings["camera.hudWidth"]) + 1;

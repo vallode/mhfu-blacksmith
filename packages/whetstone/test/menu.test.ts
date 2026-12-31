@@ -470,21 +470,28 @@ both("a setting that says it's grey is, and only it", (menu) => {
   const value = GET + 0x40;
   g.cpu.write(value, Buffer.from("ON\0"));
   g.cpu.setU32(value + 8, value);
-  const at = GET + 0x100;
-  g.cpu.write(at + 0x20, Buffer.from("Twenty columns wide.\0"));
-  [at + 0x20, 0, value + 8, 1, GET, GET, 0, GREY].forEach((v, i) => g.cpu.setU32(at + i * 4, v));
   let grey = 1;
   g.cpu.native.set(GET, () => 0);
   g.cpu.native.set(GREY, () => grey);
-  g.cpu.call(g.blob.symbols.get("rf_add_setting")!, [at]);
+  ["Twenty columns wide.", "Short"].forEach((name, k) => {
+    const at = GET + 0x100 + k * 0x40;
+    g.cpu.write(at + 0x20, Buffer.from(`${name}\0`));
+    // The HUD tab's, and the Camera tab's: the same row.
+    [at + 0x20, 0, value + 8, 1, GET, GET, k * 3, GREY].forEach((v, i) =>
+      g.cpu.setU32(at + i * 4, v),
+    );
+    g.cpu.call(g.blob.symbols.get("rf_add_setting")!, [at]);
+  });
   g.select(g.entry);
   g.open();
   g.run(g.entry, 0);
   // Its colour ends with it: the next thing printed would keep it.
   assert.ok(g.prints.includes("~C10Twenty columns wide.~C00"));
+  for (let k = 0; k < 8 && !g.prints.some((p) => p.includes("Short")); k++) g.run(g.entry, B.r);
+  assert.ok(g.prints.includes("~C10Short~C00"), "with none of the longer name's letters after it");
   grey = 0;
   g.run(g.entry, 0);
-  assert.ok(g.prints.includes("Twenty columns wide."));
+  assert.ok(g.prints.includes("Short"));
 });
 
 both(

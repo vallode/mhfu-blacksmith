@@ -44,6 +44,10 @@ const SLOT = HUNTER + 0x648;
 const POUCH = SAVE + 0x6aea6;
 const PAD = 0x09338000;
 const ADD_SETTING = 0x0933f000;
+/** The global holding the unit manager, it, and a second unit. */
+const UNITS = 0x0933e000;
+const MANAGER = UNITS + 0x100;
+const PARTNER = 0x09334000;
 const HP = 0x2e4;
 const HP_MOST = 0x41e;
 const STAMINA = 0x55a;
@@ -111,6 +115,7 @@ function on({
     externs: {
       rf_hud_width: (more.width ?? 0) + 1,
       rf_show_mode: hud,
+      rf_show_units: UNITS,
       rf_show_items_place: place,
       ...(added && { rf_add_setting: ADD_SETTING }),
     },
@@ -354,6 +359,24 @@ test("AUTO: what brings each of the panel's parts, and that it goes again", () =
     assert.deepEqual(g.panels(40)[part], home[part], `${label}, a moment more`);
     assert.ok(gone(g.panels()[part], side[part]), `${label}, then gone`);
   }
+});
+
+test("AUTO: the names show for as long as a partner is under half health", () => {
+  const g = on({ names: NEEDED });
+  const partner = (hp: number, there = 1) => {
+    g.cpu.setU32(PARTNER + 4, there);
+    g.cpu.setU32(PARTNER + HP, hp);
+    g.cpu.setU32(PARTNER + (HP_MOST & ~3), 100 << 16);
+  };
+  g.cpu.setU32(UNITS, MANAGER);
+  g.cpu.setU32(MANAGER + 0xc, HUNTER);
+  g.cpu.setU32(MANAGER + 0x10, PARTNER);
+  partner(50);
+  assert.ok(gone(g.panels().plates, "left"), "half");
+  partner(49);
+  assert.deepEqual(g.panels().plates, PLATE_BOX);
+  partner(49, 0);
+  assert.ok(gone(g.panels().plates, "left"), "left the quest");
 });
 
 test("AUTO: a buff or a song that starts shows the names for a moment", () => {

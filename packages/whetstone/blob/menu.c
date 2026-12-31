@@ -500,9 +500,9 @@ static void draw(u8 *q) {
     char *to = names[k + 1];
     if (grey) to = rf_copy(to, GREY);
     for (u32 c = 0; s->name[c] && c < NAME_BYTES; c++) *to++ = s->name[c];
-    *to = 0;
     /* The colour would go on to what's printed next. */
-    if (grey) rf_copy(to, "~C00");
+    if (grey) to = rf_copy(to, "~C00");
+    *to = 0; /* rf_copy leaves it to us, and another tab's longer name may be there */
     name_list[k + 1] = names[k + 1];
   }
   const u32 width = RF_LIST_WIDTH(LIST_COLUMNS);
