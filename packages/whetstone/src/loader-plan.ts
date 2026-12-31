@@ -91,6 +91,8 @@ export interface LoaderPlan {
   chaseCalls: LoaderCall[];
   /** The monster update's area test, where elites or the pact link the shared monster code (`monster-sight.ts`). */
   sightCalls: LoaderCall[];
+  /** The Quest Board's page of a posted quest, which elites mark online. */
+  boardPageCalls: LoaderCall[];
   /** The quest counter's card and its call, where elites mark it and key quests don't. */
   questCard?: { call: number; card: number };
   aggressionIdle: boolean;

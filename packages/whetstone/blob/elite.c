@@ -9,7 +9,8 @@
  * Training School's quests, which the patch leaves out of the table): the same
  * until the hunter sleeps or a quest ends (online, a party's quest rolls in
  * the round of whoever posted it: elite-share.c), so the quest counters' cards
- * show it beforehand, a faint purple band behind the quest's name. An elite
+ * show it beforehand, a faint purple band behind the quest's name, as does the
+ * Quest Board's page of one another hunter posted. An elite
  * has more health, hits harder, moves faster, pauses less between moves,
  * recovers and turns faster, enrages sooner and for longer, and is bigger,
  * and its hide has a faint purple pulse. The
@@ -314,16 +315,16 @@ static const u16 *quest_entry(u32 id) {
 }
 
 /*
- * Whether quest `id`'s card says it has an elite this round: one that's there
+ * Whether quest `id`'s card says it has an elite in `round`: one that's there
  * from the start. Those that come back on a record later aren't told of, as
  * the quest may well end before them.
  */
-static int quest_has_elite(u32 id) {
+static int quest_has_elite(u32 id, u32 round) {
   const u16 *e = quest_entry(id);
   if (!e) return 0;
   const u32 permille = chance_permille(e[1] >> 8, id, e[1] & 0xff);
   for (u32 k = 0; k < e[2]; k++) {
-    if (rolls_elite(id, k, e[4 + 2 * k], permille, rf_elite_round())) return 1;
+    if (rolls_elite(id, k, e[4 + 2 * k], permille, round)) return 1;
   }
   return 0;
 }
@@ -370,13 +371,16 @@ u32 rf_elite_is(u8 *m, u32 roll) {
   return spawn_is_elite(m, round) ? RF_ELITE_YES : RF_ELITE_NO;
 }
 
-/* The card's band, behind the quest's name, when the quest it shows has an elite. */
-static void card(u8 *counter) {
-  (void)counter;
+void rf_elite_band(u32 id, u32 round) {
   u8 *hud = *rf_card_hud;
-  if (!hud || !quest_has_elite(*(const u16 *)(rf_card_record + RECORD_QUEST_ID))) return;
+  if (!hud || !quest_has_elite(id, round)) return;
   rf_call9(rf_fill, (u32)hud, (u32)rf_elite_band_x, (u32)rf_elite_band_y, (u32)rf_elite_band_w,
            BAND_H, BAND[0], BAND[1], BAND[2], BAND_ALPHA);
+}
+
+static void card(u8 *counter) {
+  (void)counter;
+  rf_elite_band(*(const u16 *)(rf_card_record + RECORD_QUEST_ID), rf_elite_round());
 }
 
 static u16 *item_chance(u32 k) {

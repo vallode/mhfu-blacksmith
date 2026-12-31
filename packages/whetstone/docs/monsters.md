@@ -535,8 +535,12 @@ this says nothing, and then each hunter's quest rolls in their own round, as it 
 The record counts by its place among the quest's large monsters and not by its offset in the
 file: those are the same on every disc, the offsets differ between EU or US and
 JP or FUComplete, which play together. The card's band is of the hunter's own round, so it
-holds for the quests they post: not for one they join, whose page on the Quest Board
-has no band. `hunt party elites` checks it with two hunters.
+holds for the quests they post. The Quest Board's page of a posted quest has the
+same band in its poster's round, so it holds for one they join: the board draws that page itself
+(EU 0x09A90858, `findBoardPage`), in the card's place, each frame while it asks whether to
+join, with the quest's ID at `+4` of its object and a pointer to the poster's MAC at `+0x1C`. A
+poster whose disc says no round has no band there. `hunt party elites` checks both with two
+hunters: the elites themselves, and the band by the page's colours.
 
 A monster packet has the health left as it is on the console that runs the
 monster, and never the most it can have (EU 0x09ACD758 sends it, 0x09ACE878

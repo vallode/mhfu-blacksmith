@@ -5,6 +5,8 @@
 
 /* elite.c's: the round this hunter's own quests are rolled in. */
 u32 rf_elite_round(void);
+/* elite.c's: the band behind the quest's name on its card, where quest `id` has an elite in `round`. */
+void rf_elite_band(u32 id, u32 round);
 /*
  * elite-share.c's: the round of the hunter whose quest this one has taken; 0
  * if it's their own, offline, or while that hunter hasn't been heard.
