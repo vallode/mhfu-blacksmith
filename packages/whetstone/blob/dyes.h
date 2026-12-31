@@ -1,4 +1,4 @@
-/* The dyes on layered armor (dyes.c), for the Wardrobe and the village's ghosts. */
+/* The dyes on layered armor and weapons (dyes.c), for the Wardrobe and the village's ghosts. */
 #ifndef DYES_H
 #define DYES_H
 #include "rf.h"
@@ -18,6 +18,10 @@ static inline u32 dye_known(u32 dye) {
   return (body < DYE_COUNT ? body : 0) | (trim < DYE_COUNT ? trim : 0) << 4;
 }
 
+/* What takes a dye: a look's five armor parts, legs first, then its weapon. */
+#define DYE_WEAPON 5
+#define DYE_PIECES 6
+
 /* A ghost's equipment slot with a dye: the dye byte where its first decoration was, then this (rf_wardrobe_dress). */
 #define DYE_SLOT 4
 #define DYED 0xde
@@ -25,14 +29,14 @@ static inline u32 dye_known(u32 dye) {
 /*
  * Dyes a 64x64 texture's palette of 256 colors (`wide`: 8888, else 5551) in
  * place. `file` is the piece's in DATA.BIN. 0, and nothing changed, for a
- * file that isn't armor.
+ * file that isn't armor or a weapon.
  */
 int rf_dye_palette(u32 file, const u8 *pixels, void *palette, int wide, u32 dye);
 
-/* What hunter n is drawn in as part p (wardrobe.c). */
+/* What hunter n is drawn in as part p, or holds as DYE_WEAPON (wardrobe.c). */
 struct dyed_piece {
   u32 dye;
-  u32 sex;
+  u32 sex; /* of the armor's models */
   u32 models[2]; /* the piece's model by the record, and for the local hunter by the save */
 };
 /* Fills `out`; 0 when that part has no dye. */

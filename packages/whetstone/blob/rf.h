@@ -373,6 +373,8 @@ struct rf_save_more {
   u8 wardrobe_dyes[RF_WARDROBE_LOOKS + RF_WARDROBE_MORE][RF_WARDROBE_PARTS];
   /* Meal forecast (meal-dreams.c): counts meals eaten and worn off by turns, so odd after a meal */
   u8 meal_turn;
+  /* Wardrobe (wardrobe.c): every look's weapon's dye, as wardrobe_dyes', but the trim's only */
+  u8 wardrobe_weapon_dyes[RF_WARDROBE_LOOKS + RF_WARDROBE_MORE];
 };
 _Static_assert(sizeof(struct rf_save_more) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /*
@@ -523,6 +525,7 @@ RF_MORE_AT(requests_by_kind, 2608);
 RF_MORE_AT(requests, 2620);
 RF_MORE_AT(wardrobe_dyes, 2680);
 RF_MORE_AT(meal_turn, 2840);
+RF_MORE_AT(wardrobe_weapon_dyes, 2841);
 #undef RF_MORE_AT
 /*
  * The welcome window's `intro`: due when rf_init sets the data up (a new

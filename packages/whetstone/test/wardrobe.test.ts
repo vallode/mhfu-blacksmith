@@ -647,7 +647,7 @@ for (const [when, reason] of [
   test(`the character select screen: each slot's look and dyes from its own save, ${when}`, () => {
     const b = wardrobeBox({ reason });
     const { cpu } = b;
-    const MORE = { looks: 1352, weapons: 1592, dyes: 2680 };
+    const MORE = { looks: 1352, weapons: 1592, dyes: 2680, weaponDyes: 2841 };
     for (const n of [0, 1, 2]) {
       cpu.setU8(RECORD(n) + 0x10, 0); // male
       RECORD_ID.forEach((o, p) => cpu.setU16(RECORD(n) + o, NARGA[p]!));
@@ -663,6 +663,7 @@ for (const [when, reason] of [
     cpu.setU16(slotMore(1, MORE.looks + (1 * 5 + 2) * 2), 32);
     cpu.setU16(slotMore(1, MORE.weapons + 1 * 2), W(5, 11));
     cpu.setU8(slotMore(1, MORE.dyes + 9 * 5 + 2), 0x36);
+    cpu.setU8(slotMore(1, MORE.weaponDyes + 9), 0x70);
     // The save loaded before wears another, as the local hunter, player 1.
     if (!reason) {
       b.setLook(0, MIXED);
@@ -686,6 +687,7 @@ for (const [when, reason] of [
       assert.equal(drawn(2), null, "a slot Whetstone never saved");
       assert.equal(dyed(0, 2), 0);
       assert.deepEqual(dyed(1, 2), [0x36, 0, 0x20, 0x20], "the look's chest, by its model");
+      assert.deepEqual(dyed(1, 5), [0x70, 0, 101, 101], "and its weapon");
       assert.equal(dyed(1, 1), 0);
       for (let f = 0; f < 8; f++) b.pad();
       assert.deepEqual([0, 1, 2].map(drawn), before, "gone some frames after its last call");
@@ -1127,8 +1129,11 @@ test(
 
 /** Every look's dyes, a part each, in `struct rf_save_more` (blob/rf.h). */
 const SAVED_DYES = SAVE + RF.RF_SAVE_DATA! - 2 * RF.RF_SAVE_DATA_BYTES! + 2680;
+/** And its weapon's, apart. */
+const SAVED_WEAPON_DYES = SAVED_DYES - 2680 + 2841;
 const dyesOf = (b: ReturnType<typeof wardrobeBox>, k: number) => [
   ...b.cpu.bytes(SAVED_DYES + k * 5, 5),
+  b.cpu.u8(SAVED_WEAPON_DYES + k),
 ];
 
 test("R opens the highlighted look's dyes and wears it; × and □ step a side's dye, on every piece from the first row", () => {
@@ -1140,23 +1145,27 @@ test("R opens the highlighted look's dyes and wears it; × and □ step a side's
   assert.equal(b.reloads.length, 1);
   assert.ok(
     b.drawn.some((s) =>
-      s.startsWith("~C05Look 1~C00: >Everything, Head, Chest, Arms, Waist, Legs"),
+      s.startsWith("~C05Look 1~C00: >Everything, Weapon, Head, Chest, Arms, Waist, Legs"),
     ),
   );
   assert.ok(b.drawn.includes("Original"));
   b.frame(B.confirm);
-  assert.deepEqual(dyesOf(b, 0), [1, 1, 1, 1, 1], "the body, Red");
+  assert.deepEqual(dyesOf(b, 0), [1, 1, 1, 1, 1, 0], "the body, Red: a weapon keeps its own");
   assert.ok(b.drawn.includes("Red"));
   b.frame(B.right);
   b.frame(B.square);
-  assert.deepEqual(dyesOf(b, 0), [0xa1, 0xa1, 0xa1, 0xa1, 0xa1], "the trim, Black: the last");
+  assert.deepEqual(dyesOf(b, 0), [0xa1, 0xa1, 0xa1, 0xa1, 0xa1, 0xa0], "the trim, Black: the last");
+  b.frame(B.down); // the weapon, kept after a look's parts
+  b.frame(B.confirm);
+  assert.deepEqual(dyesOf(b, 0), [0xa1, 0xa1, 0xa1, 0xa1, 0xa1, 0], "Original again");
   b.frame(B.down); // the head, the second of a look's parts
   b.frame(B.confirm);
-  assert.deepEqual(dyesOf(b, 0), [0xa1, 0x01, 0xa1, 0xa1, 0xa1], "past Black, Original again");
+  assert.deepEqual(dyesOf(b, 0), [0xa1, 0x01, 0xa1, 0xa1, 0xa1, 0], "past Black");
+  b.frame(B.up);
   b.frame(B.up);
   assert.ok(b.drawn.includes("Mixed"));
   b.frame(B.triangle);
-  assert.deepEqual(dyesOf(b, 0), [1, 1, 1, 1, 1]);
+  assert.deepEqual(dyesOf(b, 0), [1, 1, 1, 1, 1, 0]);
   b.frame(B.back);
   assert.ok(
     b.drawn.some((s) => s.includes("Wardrobe 1/4")),
@@ -1190,13 +1199,13 @@ test("a look's dyes go when it's deleted or registered over", () => {
   b.frame(B.back);
   b.frame(B.triangle);
   b.frame(B.confirm);
-  assert.deepEqual(dyesOf(b, 0), [0, 0, 0, 0, 0]);
+  assert.deepEqual(dyesOf(b, 0), [0, 0, 0, 0, 0, 0]);
   b.frame(B.r);
   b.frame(B.confirm);
   b.frame(B.back);
   b.frame(B.square);
   b.frame(B.confirm);
-  assert.deepEqual(dyesOf(b, 0), [0, 0, 0, 0, 0]);
+  assert.deepEqual(dyesOf(b, 0), [0, 0, 0, 0, 0, 0]);
 });
 
 const CHANGE_DRAW = 0x09ae4a80;
@@ -1345,16 +1354,17 @@ test("an empty look is made up from its pieces; with the last taken off it's emp
   assert.deepEqual(b.look(0), [0, 252, 0, 0, 0]);
   assert.equal(b.worn(), 1);
   b.cpu.setU8(SAVED_DYES + 1, 3);
+  b.cpu.setU8(SAVED_WEAPON_DYES, 0x40);
   b.frame(B.confirm);
   assert.deepEqual(b.look(0), [0, 0, 0, 0, 0]);
   assert.equal(b.worn(), 0);
   assert.equal(b.reloads.length, 2, "drawn in the real armour again");
   b.frame(B.confirm);
-  assert.deepEqual(dyesOf(b, 0), [0, 3, 0, 0, 0], "put back on in its dye");
+  assert.deepEqual(dyesOf(b, 0), [0, 3, 0, 0, 0, 0x40], "put back on in its dye");
   b.frame(B.confirm);
   b.frame(B.back);
   b.frame(B.l);
-  assert.deepEqual(dyesOf(b, 0), [0, 0, 0, 0, 0], "started again without");
+  assert.deepEqual(dyesOf(b, 0), [0, 0, 0, 0, 0, 0], "started again without");
 });
 
 test("emptying a look that isn't worn leaves the one worn on", () => {
@@ -1667,6 +1677,12 @@ test("the village's ghosts are sent each piece's dye in its first decoration, an
   dress();
   assert.equal(b.cpu.u16(slot(1) + 4), 0xde26);
   assert.equal(b.cpu.u16(slot(2) + 4), 0x1111);
+  // The weapon's goes in its own slot, whichever weapon shows.
+  assert.equal(b.cpu.u16(gear + 4), 0x1111);
+  b.cpu.setU8(SAVED_WEAPON_DYES, 0x05);
+  pads(50);
+  dress();
+  assert.equal(b.cpu.u16(gear + 4), 0xde05);
   // Stepping through dyes: told only the one stopped at.
   for (const dye of [0x27, 0x28, 0x29]) {
     b.cpu.setU8(SAVED_DYES + 1, dye);
@@ -1910,11 +1926,12 @@ test("the look's dyes go in a packet of their own, and a change of them alone is
   const at = SAVED_DYES;
   n.cpu.setU8(at, 0x26);
   n.cpu.setU8(at + 4, 0x90);
+  n.cpu.setU8(SAVED_WEAPON_DYES, 0x07);
   n.frames(1);
   assert.equal(n.saidDyes.length, 2);
   const { data, port } = n.saidDyes[1]!;
   assert.equal(port, SHARED_PORT);
-  assert.deepEqual([...data], [...Buffer.from("WRD2"), ...OWN_ID, 0x26, 0, 0, 0, 0x90, 0, 0, 0]);
+  assert.deepEqual([...data], [...Buffer.from("WRD2"), ...OWN_ID, 0x26, 0, 0, 0, 0x90, 7, 0, 0]);
   n.frames(1);
   assert.equal(n.saidDyes.length, 2, "the same: not said again yet");
 });
@@ -1954,6 +1971,43 @@ test("another hunter's dyes heard are kept with their look, with nobody respawne
   n.inbox.push(packet(THEIR_ID, null));
   n.frames(1);
   assert.equal(dyed(1), null, "their real armor isn't dyed");
+});
+
+test("a weapon is dyed as the look draws it: the look's over one of its type, else the real one", () => {
+  const n = netBox();
+  const { cpu } = n;
+  const hold = (slot: number, id: number) => {
+    cpu.setU8(slot, 1);
+    cpu.setU8(slot + 1, 5);
+    cpu.setU16(slot + 2, id);
+  };
+  const dyed = (player: number) => {
+    const out = 0x09b61000;
+    const yes = cpu.call(n.g.symbol("rf_wardrobe_dyed"), [player, 5, out]);
+    return yes ? [0, 8, 12].map((o) => cpu.u32(out + o)) : null;
+  };
+  // The local hunter, player 1: the record's weapon, and the save's.
+  n.setLook(0, NARGA);
+  cpu.setU8(saved("wardrobe_worn"), 1);
+  hold(RECORD(1) + 0x30, 10);
+  hold(SAVE + 0x4c0, 12);
+  assert.equal(dyed(1), null);
+  cpu.setU8(SAVED_WEAPON_DYES, 0x31);
+  assert.deepEqual(dyed(1), [0x31, 100, 102], "a look with no weapon: the ones held");
+  cpu.setU16(saved("wardrobe_weapons"), W(5, 11));
+  assert.deepEqual(dyed(1), [0x31, 101, 102], "over a great sword, not over a long sword");
+  cpu.setU8(SAVE + 0x4c0, 0);
+  assert.deepEqual(dyed(1), [0x31, 101, 0xffff], "no weapon held");
+  // Another hunter, from what they say; a disc before weapons had dyes says 0.
+  hold(RECORD(2) + 0x30, 10);
+  const said = (dye: number) =>
+    Buffer.concat([Buffer.from("WRD2"), Buffer.from([...THEIR_ID, 0, 1, 0, 0, 0, dye, 0, 0])]);
+  n.inbox.push(packet(THEIR_ID, NARGA, MAGIC, W(5, 11)), said(0));
+  n.frames(1);
+  assert.equal(dyed(2), null);
+  n.inbox.push(said(0x08));
+  n.frames(1);
+  assert.deepEqual(dyed(2), [0x08, 101, 101]);
 });
 
 test("another hunter's dyes stay on while the socket is closed between a hall and its quest", () => {

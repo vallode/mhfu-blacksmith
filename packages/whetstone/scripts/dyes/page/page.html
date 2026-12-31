@@ -3,7 +3,7 @@
   <meta charset="utf-8" /><meta
     name="viewport"
     content="width=device-width,initial-scale=1"
-  /><title>Armor dyes: body or trim?</title>
+  /><title>Dyes: body or trim?</title>
   <style>
     :root {
       color-scheme: light dark;
@@ -253,7 +253,7 @@
       }
     }
   </style>
-  <main id="load">Loading the armor…</main>
+  <main id="load">Loading the pieces…</main>
   <div id="app" hidden>
     <header class="bar">
       <progress id="prog" aria-labelledby="progt"></progress
@@ -272,13 +272,14 @@
           <option value="asked for">asked for</option>
         </select></label
       >
-      <select id="fslot" aria-label="Armor slot">
+      <select id="fslot" aria-label="Slot">
         <option value="">all slots</option>
         <option>helmet</option>
         <option>plate</option>
         <option>gauntlets</option>
         <option>waist</option>
-        <option>leggings</option></select
+        <option>leggings</option>
+        <option>weapon</option></select
       ><span class="grow"></span>
       <label class="file"
         >Load picks<input id="up" type="file" accept=".json,application/json" /></label

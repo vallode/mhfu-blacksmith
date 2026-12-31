@@ -51,7 +51,13 @@ function party(anna: Partial<GameView>, seen: Partial<Sight> = {}, bobbys = seen
   });
   const other = ["5:1", "0:1", "1:3", "2:1", "3:1", "4:1"];
   const bobby = { record: other, unit: other, members: [other] };
-  const none = { sex: 0, look: null, dyes: [0, 0, 0, 0, 0], lookWeapon: "-", hidesHelmet: false };
+  const none = {
+    sex: 0,
+    look: null,
+    dyes: [0, 0, 0, 0, 0, 0],
+    lookWeapon: "-",
+    hidesHelmet: false,
+  };
   return [
     {
       name: "Anna",
@@ -85,7 +91,7 @@ test("a look must show over what's worn, in every game", () => {
 test("a look's dyes must be on each piece, in every game", () => {
   const look = [2, 3, 2, 2, 2];
   const right = { files: files(look, 1), dyes: [0x06, 0, 0x36, 0, 0x90, 0, 0, 0] };
-  const anna = { look, dyes: [0x06, 0x36, 0, 0x90, 0] };
+  const anna = { look, dyes: [0x06, 0x36, 0, 0x90, 0, 0] };
   assert.deepEqual(judge(party(anna, right), armory), []);
   assert.deepEqual(
     judge(party(anna, right, { ...right, dyes: [0x06, 0, 0x36, 0x01, 0, 0, 0, 0] }), armory),
