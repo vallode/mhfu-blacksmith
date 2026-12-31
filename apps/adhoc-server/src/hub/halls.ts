@@ -4,6 +4,7 @@ import {
   type RosterHunter,
   type RosterParty,
   nicknameName,
+  countsEntries,
   rosterEntries,
   partyEntries,
   partyRoom,
@@ -215,10 +216,14 @@ export class Halls {
     return {
       halls: every,
       hunters: roster,
-      parties: partyEntries(
-        parties.map((out, hall) => (listed.has(hall) ? out : [])),
-        partyRoom(roster.length, others.length),
-      ),
+      // The counts first of all: a disc from before them has no room for them, and loses nothing else.
+      parties: [
+        ...countsEntries(halls),
+        ...partyEntries(
+          parties.map((out, hall) => (listed.has(hall) ? out : [])),
+          partyRoom(roster.length, others.length),
+        ),
+      ],
     };
   }
 

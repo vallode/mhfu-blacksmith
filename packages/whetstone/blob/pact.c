@@ -842,6 +842,9 @@ static void hud_back(void);
 static u8 thirst_ticks;   /* clock ticks since it last took health */
 static s32 thirst_clock;  /* the quest's clock as of the last frame; -1 not yet read */
 static s32 thirst_parts;  /* the hit's monster's part damage this frame, before the other hit callbacks added to it */
+static const u8 *thirst_far; /* online, the last monster hit that another console runs, */
+static s16 thirst_far_hp;     /* its health as last sent, */
+static u32 thirst_far_took;   /* and what the hunter's hits took off it since */
 static u8 thirst_owed;    /* health taken off monsters since the last point healed, under THIRST_SHARE */
 static u8 capture_only;   /* Capture or nothing is sealed, and no kill yet */
 static u32 seen_alive;    /* Capture or nothing: bit n, the monster in slot n was seen alive while the quest was under way */
@@ -1445,12 +1448,22 @@ static void menu_hook(u8 *arg) {
   }
 }
 
+/*
+ * Online, a hit on a monster another console runs, which RF_HOOK_HIT never gets: Bloodthirst's heal, and
+ * Clean cuts' bounce (the hit function grades the hit before it stops there).
+ */
+static void pact_hit_elsewhere(u8 *arg) {
+  thirst_elsewhere(arg);
+  clean_hit(arg);
+}
+
 /* Bloodthirst's heal, after the hit callbacks that add to the hit's damage (runtime.c's order), and Clean cuts' bounce. */
 void rf_pact_hits_init(u32 reason, u8 *s) {
   (void)reason;
   (void)s;
   rf_on(RF_HOOK_HIT, thirst_hit);
   rf_on(RF_HOOK_HIT, clean_hit);
+  rf_on_hit_elsewhere(pact_hit_elsewhere);
 }
 
 void rf_pact_init(u32 reason, u8 *s) {

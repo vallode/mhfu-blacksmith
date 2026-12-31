@@ -3,7 +3,7 @@
  * then each second's sample and each log line, to everyone who has it open.
  */
 import type http from "node:http";
-import type { DashboardEvents, SampleList } from "../dashboard/events.js";
+import type { DashboardEvents, Hello, SampleList } from "../dashboard/events.js";
 import type { Context } from "./context.js";
 import {
   type EventKind,
@@ -52,10 +52,17 @@ export class DashboardStream {
     for (const pass of this.viewers) pass(kind, frame, key);
   }
 
+  /** What's so now, but for the history. */
+  hello(): Hello {
+    const { startedAt, everyMs } = this.monitoring;
+    const live = this.monitoring.live(Date.now());
+    return { release: this.context.options.release, startedAt, everyMs, live };
+  }
+
   /** Answers a request for it. What comes during the history waits for the hello. */
   open(res: http.ServerResponse): void {
     const { options, hub, book, servers } = this.context;
-    const { monitor, startedAt, everyMs } = this.monitoring;
+    const { monitor } = this.monitoring;
     res.writeHead(200, {
       "Content-Type": "text/event-stream",
       "Cache-Control": "no-store",
@@ -88,14 +95,11 @@ export class DashboardStream {
       // The empty lists are for a page an older release served, reconnecting after a deploy:
       // it reads them here, and passes over the pieces.
       const hello: DashboardEvents["hello"] & Record<SampleList | "log", []> = {
-        release: options.release,
-        startedAt,
-        everyMs,
+        ...this.hello(),
         recent: [],
         minutes: [],
         hours: [],
         log: [],
-        live: this.monitoring.live(Date.now()),
       };
       if (!sendRaw(frame("hello", hello))) return stop();
       if (!held.drain(sendRaw)) stop();

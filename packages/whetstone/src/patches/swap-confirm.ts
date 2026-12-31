@@ -19,7 +19,8 @@
  *   (`swap-confirm-sites.ts`), the tests whose bits differ between the EU and
  *   JP code, found by lining the two up. They're some 680 a disc: 261 in the
  *   EBOOT, 262 in `lobby_task` (the town, talking to people included), 8 in
- *   `game_task` against its 67 tests the two discs share (the hunter's), and
+ *   `game_task` against its 67 tests the two discs share (the hunter's; EU and
+ *   US trade one of those too, the Veggie Elder's, added by hand), and
  *   the rest in `game_sub`, `edit_task` and `arcade_task`. The blob gets
  *   each site's address and the button the disc has in it (`rf_swap_sites`)
  *   and, every frame before the game reads the pad, writes the word with its

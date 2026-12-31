@@ -374,13 +374,17 @@ static void pad(u8 *ctrl) {
     *buttons = 0;
     return;
   }
-  if (pressed & RF_BUTTON_SELECT) {
+  if (pressed & RF_BUTTON_SELECT && !smithy[SMITHY_INFO]) {
     choosing = 1;
     choice = filter;
     sound(SFX_CONFIRM);
   }
   *buttons &= ~(u32)RF_BUTTON_SELECT;
-  if (filter == ALL) return;
+  /* With □'s info open the d-pad turns its pages: the game's, which keeps the box's cursor still. */
+  if (filter == ALL || smithy[SMITHY_INFO]) {
+    held_for = 0;
+    return;
+  }
   /* Newly pressed, and held: again after a wait, then every few frames. */
   u32 b = pressed & STEERS;
   if (now & DIRECTIONS && !b) {

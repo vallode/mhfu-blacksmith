@@ -1,8 +1,7 @@
 /**
  * Writes blob/duel-pan.h: the frying pan the Chef cook-off's ingredients are served in. It's drawn
  * here on a grid of big square pixels, a letter a colour, and kept as the rectangles of one colour
- * that make it up, since the blob draws it with the HUD's fills (as scripts/mark-icons.mjs does the
- * hunter marks).
+ * that make it up, since the blob draws it with the HUD's fills.
  *
  *   pnpm --filter whetstone exec tsx scripts/duel-pan.ts
  */

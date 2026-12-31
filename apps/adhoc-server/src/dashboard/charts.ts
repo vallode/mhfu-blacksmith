@@ -2,7 +2,7 @@
 import { byId, color, refreshColors } from "./page.js";
 import { fold, group, groupLine } from "./samples.js";
 import { RECENT, currentMinute, serverColor, servers, state, storeOf } from "./state.js";
-import { bytes, clock, compact, day, esc, int, ms, pct, rate, skelBar } from "./text.js";
+import { bytes, clock, compact, day, esc, int, ms, pct, rate, skelText } from "./text.js";
 import { DAY, HOUR, MINUTE, hourOf, shiftDays, timeTicks } from "./time.js";
 import type { Sample } from "../monitor.js";
 import type { ServerView } from "../servers.js";
@@ -52,6 +52,8 @@ interface ChartSpec {
   named?: boolean;
   minTop: number;
   fmt: (n: number) => string;
+  /** A usual figure, for the legend's width until there are any. */
+  usual: number;
   axis?: (n: number) => string;
   bars?: boolean;
   area?: boolean;
@@ -96,6 +98,7 @@ const SPECS: ChartSpec[] = [
     most: true,
     minTop: 4,
     fmt: int,
+    usual: 10,
     each: "ownHunters",
     all: { k: "hunters", label: "All", c: "--color-gem-white" },
     series: [
@@ -111,6 +114,7 @@ const SPECS: ChartSpec[] = [
     sub: "Bytes a second, all players",
     minTop: 1000,
     fmt: rate,
+    usual: 50e3,
     axis: (n) => bytes(n),
     series: [
       { k: "bytesIn", label: "In", c: "--color-gem-cyan" },
@@ -125,6 +129,7 @@ const SPECS: ChartSpec[] = [
     int: true,
     minTop: 4,
     fmt: int,
+    usual: 10,
     bars: true,
     series: [
       { k: "logins", label: "In", c: "--color-gem-cyan" },
@@ -138,6 +143,7 @@ const SPECS: ChartSpec[] = [
     sub: "Share of one core",
     minTop: 0.1,
     fmt: pct,
+    usual: 0.05,
     axis: (n) => Math.round(n * 100) + "%",
     area: true,
     each: "cpu",
@@ -149,6 +155,7 @@ const SPECS: ChartSpec[] = [
     sub: "Resident set size",
     minTop: 1e7,
     fmt: bytes,
+    usual: 120e6,
     axis: bytes,
     area: true,
     most: true,
@@ -165,6 +172,7 @@ const SPECS: ChartSpec[] = [
     minTop: 100,
     guide: { at: 100, label: "Players may notice" },
     fmt: ms,
+    usual: 1,
     axis: (n) => Math.round(n) + " ms",
     area: true,
     named: true,
@@ -178,16 +186,16 @@ const SPECS: ChartSpec[] = [
 ];
 export const root = byId("charts");
 
-function legendSkeleton(ch: ChartSpec): string {
-  return ch.series
+function legendSkeleton(ch: ChartSpec, series: Series[]): string {
+  return series
     .map(
       (se) =>
         '<span><span class="key" style="background:var(' +
         se.c +
         ')"></span>' +
-        (ch.series.length > 1 ? se.label + " " : "") +
+        (series.length > 1 ? esc(se.label) + " " : "") +
         "<b>" +
-        skelBar("3.2rem") +
+        skelText(ch.fmt(ch.usual)) +
         "</b></span>",
     )
     .join("");
@@ -203,7 +211,7 @@ const CHARTS = SPECS.map((spec, idx): Chart => {
     spec.title +
     "</h3>" +
     '<div class="legend">' +
-    legendSkeleton(spec) +
+    legendSkeleton(spec, spec.series) +
     '</div></div><div class="plot"><div class="svg"></div><div class="tip"></div></div>';
   root.appendChild(card);
   const part = (name: string) => card.querySelector<HTMLElement>("." + name)!;
@@ -399,8 +407,12 @@ function draw(ch: Chart): void {
   const w = ch.plot.clientWidth;
   const h = ch.plot.clientHeight;
   const m = { l: 58, r: 8, t: 8, b: 24 };
+  const shown = charted();
+  const many = shown.length > 1;
+  const series = seriesOf(ch, shown);
+  ch.name.textContent = (many && ch.allTitle) || ch.title;
   if (!state.startedAt) {
-    ch.legend.innerHTML = legendSkeleton(ch);
+    ch.legend.innerHTML = legendSkeleton(ch, series);
     ch.plot.classList.add("loading");
     ch.geo = null;
     ch.tip.style.display = "none";
@@ -416,16 +428,12 @@ function draw(ch: Chart): void {
   const unit = groupUnit(d, pw, ch.bars ? BAR_PX : LINE_PX);
   const grouped = !ch.bars && unit > d.step;
   const prepare = (l: Sample[]) => (ch.bars ? group(l, unit) : grouped ? groupLine(l, unit) : l);
-  const shown = charted();
-  const many = shown.length > 1;
-  const series = seriesOf(ch, shown);
   let list = combine(
     prepare(d.list),
     shown,
     shown.map((v) => prepare(data(storeOf(v)).list)),
     ch.bars ? 0 : unit * 1.5,
   );
-  ch.name.textContent = (many && ch.allTitle) || ch.title;
   const now = list[list.length - 1];
   const newest = now ? now.at : Date.now();
   // The oldest group of a line is cut short by where the samples start, a false dip: leave it out.

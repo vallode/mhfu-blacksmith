@@ -28,6 +28,9 @@ recompiled objects.
 - A translation is copied whole, so a fixed buffer in C needs room for more
   than the English: leave plenty, or give the text a `maxBytes`
   (`src/locale-limits.ts`).
+- An array (`static char hints[] = "..."`) isn't a literal and can't be
+  translated. Text whose confirm and back icons depend on the disc is a literal
+  too, copied with `rf_copy_buttons` (`blob/rf-util.h`).
 - A string that isn't words (a file's tag, a name code compares) mustn't be a
   literal there, or translators are asked for it: compare characters.
 - When `linkBlob` is given a `BlobStrings` callback (`makeBlobStrings` in
@@ -86,13 +89,13 @@ language 1, Japanese, on every disc (EU `0x08892E7C`, JP `0x0889293C`): that's
 
 - **Game text getters** (`decoration-names`, `item-list` item/weapon/armor
   names, `weapon-tree`, `wardrobe`) call the game's own message lookup stubs,
-  so they automatically follow the disc's in-game language on EU discs.
+  so they automatically follow the disc's in-game language on EU and US discs.
 - **Bestiary (`src/patches/bestiary.ts`) & Hunt stats
-  (`src/patches/hunt-stats.ts`)**: on EU discs, official localized monster
+  (`src/patches/hunt-stats.ts`)**: on EU and US discs, official localized monster
   names and Bestiary descriptions are read directly from `DATA.BIN`'s language
-  message file (`LOCALE_INFO[locale].euMessageFile`, e.g. file 23 for Spanish),
-  falling back to English file 19 / `BESTIARY_TEXT`. A language the EU disc
-  lacks (Portuguese, Japanese) has the English names, on every disc. Bestiary family names and
+  message file (`LOCALE_INFO[locale].messageFile`, e.g. file 23 for Spanish),
+  falling back to English file 19 / `BESTIARY_TEXT`. A language those discs
+  lack (Portuguese, Japanese) has the English names, on every disc. Bestiary family names and
   body part names come from `locales/<lang>/quests.json`.
 - **Custom quests (`src/patches/endless.ts`, `src/patches/overrun.ts`)**:
   quest card text and labels come from `locales/<lang>/quests.json` (falling

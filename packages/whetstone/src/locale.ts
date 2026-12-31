@@ -28,12 +28,12 @@ export interface LocaleInfo {
   /** The language's English name, for logs and reports. */
   englishName: string;
   /**
-   * EU disc DATA.BIN message file index holding official game strings
-   * (monster/item/equipment/skill names and Bestiary descriptions), if the
-   * EU disc includes it (en 19, fr 20, de 21, it 22, es 23). Without one, the
+   * EU and US discs' DATA.BIN message file index holding official game strings
+   * (monster/item/equipment/skill names and Bestiary descriptions), if they
+   * have it (en 19, fr 20, de 21, it 22, es 23). Without one, the
    * game's own names are the English ones.
    */
-  euMessageFile?: number;
+  messageFile?: number;
   /**
    * Quest `LangPTRs` slot index (0 ja, 1 en, 2 de, 3 fr, 4 es, 5 it, 6 ko), if
    * the game has one for it. The custom quests need none: they write their
@@ -47,35 +47,35 @@ export const LOCALE_INFO: Readonly<Record<Locale, LocaleInfo>> = {
     code: "en",
     nativeName: "English",
     englishName: "English",
-    euMessageFile: 19,
+    messageFile: 19,
     questSlot: 1,
   },
   es: {
     code: "es",
     nativeName: "Español",
     englishName: "Spanish",
-    euMessageFile: 23,
+    messageFile: 23,
     questSlot: 4,
   },
   fr: {
     code: "fr",
     nativeName: "Français",
     englishName: "French",
-    euMessageFile: 20,
+    messageFile: 20,
     questSlot: 3,
   },
   de: {
     code: "de",
     nativeName: "Deutsch",
     englishName: "German",
-    euMessageFile: 21,
+    messageFile: 21,
     questSlot: 2,
   },
   it: {
     code: "it",
     nativeName: "Italiano",
     englishName: "Italian",
-    euMessageFile: 22,
+    messageFile: 22,
     questSlot: 5,
   },
   // The game was never released in Portuguese, so it has neither.
@@ -139,6 +139,7 @@ export const OBJECT_DOMAINS: Readonly<Record<string, LocaleDomain>> = {
   "monster-hp.o": "menu",
   "photo.o": "menu",
   "ppsspp-setup.o": "menu",
+  "ppsspp-text.o": "menu",
   "ratio.o": "menu",
   "release-notice.o": "menu",
   "save-check.o": "menu",

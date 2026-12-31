@@ -23,6 +23,8 @@
 import type { Edits } from "./edits.js";
 import { loadEmOverlays, type GameData } from "./game/load.js";
 import { patchShortcuts } from "./patches/shortcuts.js";
+import { patchJapanNames } from "./patches/japan-names.js";
+import { patchJapanRewards } from "./patches/japan-rewards.js";
 import { makeBlobStrings, type LocaleBundle } from "./locale.js";
 import { monsterNames } from "./names.js";
 import { type BlobTable, decodeObjects, hasTownSections } from "./blob/link.js";
@@ -850,6 +852,16 @@ const DISC_MODS: readonly StaticMod<LateContext>[] = [
   // The smithy and shop load their previews by themselves, as the game does with an install.
   {
     apply: ({ game, edits }) => equipmentPreviewsReport(patchEquipmentPreviews(game, edits)),
+  },
+  // EU and US discs call the Japanese collaborations' gear and items "dummy".
+  {
+    on: ({ game }) => game.region !== "jp",
+    apply: ({ game, edits }) => patchJapanNames(game, edits),
+  },
+  // … and leave some of what it's made from out of the quests that pay it in Japan.
+  {
+    on: ({ game }) => game.region !== "jp",
+    apply: ({ game, edits }) => patchJapanRewards(game, edits),
   },
   // The EBOOT's busy wait for the graphics chip and its slow search for a quest's ID.
   {

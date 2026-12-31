@@ -198,13 +198,25 @@ function gestures() {
     cpu.setU32(at + 0x144, j ? JOINTS_AT + parentOf(j) * JOINT_BYTES : 0);
   }
   for (let k = 0; k < JOINTS * 12; k++) cpu.write(BASE + k * 4, float(k));
+  const find = (name: string) => (n: number) => {
+    const found = cpu.call(symbol(name), [UNIT, n, RUN]);
+    return found ? { from: cpu.u16(RUN), end: cpu.u16(RUN + 2), loop: cpu.u16(RUN + 4) } : null;
+  };
+  const joints = () => {
+    const out = cpu.bytes(OUT, JOINTS * 48);
+    return Array.from({ length: JOINTS }, (_, j) =>
+      Array.from({ length: 12 }, (_, k) => out.readFloatLE(j * 48 + k * 4)),
+    );
+  };
   return {
     cpu,
     motions,
     has,
-    find: (n: number) => {
-      const found = cpu.call(symbol("rf_gesture_find"), [UNIT, n, RUN]);
-      return found ? { from: cpu.u16(RUN), end: cpu.u16(RUN + 2), loop: cpu.u16(RUN + 4) } : null;
+    find: find("rf_gesture_find"),
+    findMotion: find("rf_motion_find"),
+    poseMotion: (id: number, frame: number) => {
+      const args = [UNIT, id, float(frame).readInt32LE(0), OUT];
+      return cpu.call(symbol("rf_motion_pose"), args) ? joints() : null;
     },
     pose: (n: number, frame: number, weight = 1) => {
       // The blob's calls carry floats after a pointer in $a2 and $a3.
@@ -213,10 +225,7 @@ function gestures() {
       cpu.setU32(STACK + 20, OUT);
       const args = [UNIT, n, float(frame).readInt32LE(0), float(weight).readInt32LE(0)];
       if (!cpu.call(symbol("rf_gesture_pose"), args)) return null;
-      const out = cpu.bytes(OUT, JOINTS * 48);
-      return Array.from({ length: JOINTS }, (_, j) =>
-        Array.from({ length: 12 }, (_, k) => out.readFloatLE(j * 48 + k * 4)),
-      );
+      return joints();
     },
   };
 }
@@ -287,6 +296,16 @@ test("how a gesture runs: to its last key, then back to where it loops, if it do
     { from: 60, end: 50, loop: ONCE },
     "up from Despair: the roll's end",
   );
+});
+
+test("any motion is posed by its own ID, as a walk is, and runs from its start", () => {
+  const g = gestures();
+  g.has(64, motion(legs, 24));
+  g.has(164, motion(upper));
+  assert.deepEqual(g.findMotion(64), { from: 0, end: 50, loop: 24 });
+  assert.equal(g.findMotion(2), null);
+  near(g.poseMotion(64, 33), expected(33));
+  assert.equal(g.poseMotion(2, 33), null);
 });
 
 test("what can't be posed isn't: no such gesture, motion or skeleton", () => {

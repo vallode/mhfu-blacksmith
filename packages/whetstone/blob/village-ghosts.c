@@ -272,6 +272,8 @@ static u16 live[PEERS];
 struct template {
   u32 waiting; /* frames with no unit since the queue was done with its spawn */
   u8 spawned;
+  u8 sex;  /* the sex it was spawned with: the local hunter's then */
+  u8 kept; /* the sex its kept joints are of */
 };
 static struct template templates[TEMPLATES];
 /*
@@ -1511,7 +1513,7 @@ extern const u8 rf_ghost_layer_add[];   /* add(layers, layer, unit, position, al
 #define LIST_BYTES 0x40000
 #define LISTS_AT 0x198 /* the engine object's first list */
 #define SEXES 2
-#define MAX_VERTS 1800
+#define MAX_VERTS 1760
 #define MAX_STRIPS 1024
 #define MAX_LOD_STRIPS 512
 #define RECORD_BYTES 32
@@ -1581,6 +1583,23 @@ static const struct pose poses[POSES] = {{0, 0}, {1, 0}, {1, 15}, {2, 0}, {2, 9}
 static const u8 ring_size[TEMPLATES] = {1, 16, 10};
 static const u8 ring_at[TEMPLATES] = {0, 1, 17};
 #define RING_FRAMES 27
+/*
+ * Men and women stand and walk in motions of their own, which the game picks by
+ * a unit's sex (EU 0x09AAAC60, 0x09AAAD60); they run in the same. The templates
+ * are the local hunter's sex, so the other's are sampled (rf_motion_pose), each
+ * run on by a clock here: the first GAIT_POSES poses, of the first GAITS templates.
+ * Standing is for both: every menu takes the idle template away, and a woman's
+ * comes back in the men's stance, which the game has her leave after 8 seconds.
+ * A copy is in her own from the start: a sex has one buffer to stand in.
+ */
+#define GAITS 2
+#define GAIT_POSES 3
+/* Where a pose's joints are in rf_gait_joints: standing's a sex, then the walk's. */
+#define GAIT_AT(pose, sex) ((pose) ? (pose) + 1 : (sex))
+#define TRAVEL 1 /* the joint a motion's way forward is on, every other but the first under it */
+static const u16 gaits[GAITS][2] = {{1, 63}, {2, 64}}; /* the lower body's motion: a man's, a woman's */
+static struct rf_gesture_run gait_runs[GAITS][2];       /* `end` 0 until one is drawn */
+static u16 gait_clock[GAITS][2];                        /* the frame each is at */
 RF_TOWN_BEGIN
 static float ring[RING_FRAMES][JOINTS][12];
 
@@ -1598,7 +1617,9 @@ static u32 calls[SEXES][(MAX_STRIPS + MAX_LOD_STRIPS) * 2 + 2];
 _Static_assert(SEXES * POSES == RF_BUFFERS, "a buffer a pose of each sex");
 static u8 buffers[SEXES][POSES][MAX_VERTS * VERTEX_BYTES] __attribute__((aligned(16)));
 static u32 looks_made;
+float rf_gait_joints[GAIT_POSES + 1][JOINTS][12]; /* by GAIT_AT; not static for the tests */
 RF_TOWN_END
+static u32 gaits_posed; /* which of rf_gait_joints are this frame's, a bit each */
 static u32 crowd; /* the crowd is drawn this frame */
 /* Where the crowd's commands start in the local hunter's draw (photo mode hides the hunter's own). */
 u32 *rf_ghost_crowd_at;
@@ -1692,23 +1713,73 @@ static void keep(u32 t, u8 *g, u32 p0, u32 p1) {
       }
     }
     kept[t]++;
+    templates[t].kept = templates[t].sex;
   }
   u32 *seg = (u32 *)p0;
   u32 words = ((p1 - p0) & (LIST_BYTES - 1)) / 4;
   for (u32 k = 0; k < words; k++) seg[k] = 0; /* NOP */
 }
 
-/* A pose's joints: its template's, `delay` of its frames ago. */
-static float (*joints_of(const struct pose *pose))[12] {
+#define FRAME_STEP 2 /* a motion's frames in one of the game's */
+
+/* How `sex` stands (gait 0) or walks (1), or 0 without the motion. */
+static const struct rf_gesture_run *gait_run(u8 *own, u32 gait, u32 sex) {
+  struct rf_gesture_run *run = &gait_runs[gait][sex];
+  if (run->end) return run;
+  if (!rf_motion_find(own, gaits[gait][sex], run)) return 0;
+  if (run->loop == RF_GESTURE_ONCE) run->loop = 0;
+  gait_clock[gait][sex] = run->loop; /* never in what leads up to it, so a pose behind it is always in the lap */
+  return run->end ? run : 0;
+}
+
+/* A frame of the game: the gaits sampled so far go on. */
+static void gaits_on(void) {
+  for (u32 t = 0; t < GAITS; t++) {
+    for (u32 sex = 0; sex < SEXES; sex++) {
+      const struct rf_gesture_run *run = &gait_runs[t][sex];
+      if (!run->end) continue; /* nobody has been drawn in it */
+      gait_clock[t][sex] += FRAME_STEP;
+      if (gait_clock[t][sex] > run->end) gait_clock[t][sex] = run->loop;
+    }
+  }
+}
+
+/* Pose `p`'s joints for `sex`, sampled once a frame; 0 if they can't be. */
+static float (*gait_of(u32 p, u32 sex))[12] {
+  const u32 t = poses[p].template, at = GAIT_AT(p, sex);
+  float(*joints)[12] = rf_gait_joints[at];
+  if (gaits_posed & 1u << at) return joints;
+  u8 *own = unit(own_slot);
+  const struct rf_gesture_run *run = own ? gait_run(own, t, sex) : 0;
+  if (!run) return 0;
+  s32 frame = gait_clock[t][sex] - poses[p].delay * FRAME_STEP;
+  if (frame < run->loop) frame += run->end - run->loop + FRAME_STEP; /* the end of the lap before */
+  if (!rf_motion_pose(own, gaits[t][sex], (float)frame, joints)) return 0;
+  /* The motion carries the hunter on, at joint 1: the game moves the unit by that, and keeps the joint at its feet. */
+  const float on = joints[TRAVEL][11];
+  for (u32 j = TRAVEL; j < JOINTS; j++) joints[j][11] -= on;
+  gaits_posed |= 1u << at;
+  return joints;
+}
+
+/* Pose `p`'s joints for a hunter of `sex`: its template's, `delay` of its frames ago, or sampled. */
+static float (*joints_of(u32 p, u32 sex))[12] {
+  const struct pose *pose = &poses[p];
   const u32 t = pose->template, frames = kept[t];
+  if (!p || (p < GAIT_POSES && sex != templates[t].kept)) {
+    float(*sampled)[12] = gait_of(p, sex);
+    if (sampled) return sampled;
+  }
+  if (p && !frames) return joints_of(0, sex); /* a gesture's, from a walk whose template hasn't drawn */
   u32 back = pose->delay < frames ? pose->delay : frames - 1;
   return ring[ring_at[t] + (frames - 1 - back) % ring_size[t]];
 }
 
 /*
  * The skinning matrices of the joints `W`: each joint's inverse bind, then its pose (row
- * vectors). The templates are the local hunter's sex; the two sexes'
- * skeletons are the same to 2 units (the arms), so either mesh takes them.
+ * vectors). They may be of the other sex's skeleton (a run's, or sampled on the
+ * local hunter's): the two are the same to 2 units (the arms), so either mesh
+ * takes them.
  */
 static void skinning(const struct mesh *m, const float (*W)[12], float S[JOINTS][12]) {
   const float *inv = (const float *)(rf_ghost_meshes + m->inv);
@@ -1806,7 +1877,6 @@ static u32 pose_of(u32 k) {
  * goes straight over.
  */
 #define FADE 5
-#define FRAME_STEP 2 /* the motion's frames in one of the game's */
 struct acting {
   struct rf_gesture_run run;
   u16 frame;
@@ -1847,6 +1917,7 @@ static void act(u32 k) {
 
 /* Each peer here, eased towards where it is by now: on its way since its last packet. */
 static void ease(void) {
+  gaits_on();
   for (u32 k = 0; k < PEERS; k++) {
     struct shown *s = &shown[k];
     if (!here(k)) {
@@ -1890,7 +1961,7 @@ static struct copy copies[PEERS];
 static const float (*posed(const struct copy *c, float (*room)[12]))[12] {
   const struct acting *a = &acting[c->peer];
   /* In from what it did before, out to what it does now. */
-  const float(*base)[12] = (const float(*)[12])joints_of(&poses[a->heard ? a->pose : c->pose]);
+  const float(*base)[12] = (const float(*)[12])joints_of(a->heard ? a->pose : c->pose, c->sex);
   u8 *own = unit(own_slot);
   if (!a->weight || !own) return base;
   if (!rf_gesture_pose(own, a->gesture, (float)a->frame, (float)a->weight * (1.0f / FADE), base, room)) return base;
@@ -2007,6 +2078,7 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
   u32 *end = (u32 *)(((u32)out - lists & ~(LIST_BYTES - 1)) + lists + LIST_BYTES);
   const float *V = (const float *)(*rf_ghost_camera + VIEW);
   rf_ghost_box.frames++;
+  gaits_posed = 0;
   /* The copies in view, nearest first. */
   u32 n = 0, seen = 0, behind = 0;
   u8 beside[PEERS]; /* the copies, nearest the local hunter first */
@@ -2015,7 +2087,9 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
     seen++;
     const struct rf_ghost_peer *peer = &rf_ghost_box.peers[k];
     u32 sex = peer->sex ? 1 : 0, pose = pose_of(k);
-    if (!looks[sex].mesh || !kept[poses[pose].template]) continue;
+    if (!looks[sex].mesh) continue;
+    /* Standing is sampled: it needn't wait for its template, which a menu keeps away. */
+    if (!kept[poses[pose].template] && (pose || !gait_of(0, sex))) continue;
     const struct shown *s = &shown[k];
     struct copy *c = &copies[n];
     for (u32 r = 0; r < 3; r++) c->t[r] = s->x * V[r] + s->y * V[4 + r] + s->z * V[8 + r] + V[12 + r];
@@ -2146,7 +2220,7 @@ static void draw_crowd(const u32 *seg, u32 words, u32 *out) {
     const struct look *l = &looks[b / POSES];
     u32 nv = whole & 1u << b ? l->mesh->nv : l->far_verts;
     const float(*W)[12] = lent_to[b] ? posed(lent_to[b], room_for)
-                                       : (const float(*)[12])joints_of(&poses[b % POSES]);
+                                       : (const float(*)[12])joints_of(b % POSES, b / POSES);
     skin(l->mesh, W, nv, buffers[b / POSES][b % POSES]);
   }
   for (u32 k = 0; k < first; k++) *o++ = seg[k]; /* its lights and the rest */
@@ -2314,8 +2388,8 @@ static void out_of_view(const float *own, float *at) {
  * town object's state, 0 while the hunter walks about). Their weapon previews
  * load into player 1's buffers, and hall-rebuild.c keeps them out of those
  * while unit 1 has a hunter: the preview would show what that hunter holds.
- * So the idle template, unit 1, goes meanwhile, and idle copies hold the pose
- * last kept from it.
+ * So the idle template, unit 1, goes meanwhile: standing copies are sampled,
+ * and only without the game's motion hold the pose last kept from it.
  */
 static u32 in_menu(void) {
   const u8 *town = *rf_ghost_town;
@@ -2363,6 +2437,7 @@ static void crowd_frame(u8 *table, u8 *own, u32 bank) {
       if (!tp->spawned && queue_free()) {
         spawn(table, p, (u8)sex);
         tp->spawned = 1;
+        tp->sex = (u8)sex;
         tp->waiting = 0;
         if (t) kept[t] = 0; /* idle's one pose stands in until the new one draws */
       }

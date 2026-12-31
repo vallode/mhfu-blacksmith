@@ -36,10 +36,17 @@ function ordered(quests: readonly DlcQuest[]): Buffer[] {
   });
 }
 
-/** A Japan-only quest with its English text in place of the Japanese. */
-function translated(q: DlcQuest): DlcQuest {
+/**
+ * The Challenge Quests whose gear, items or points differ in the Japanese
+ * set. FUComplete has the English set's, so JP gets those too: every disc
+ * then plays the same challenge.
+ */
+const EVENED = new Set([61001, 61003, 61004, 61009, 61014]);
+
+/** A quest with `from`'s text, its own unless given, in every language's place. */
+function withText(q: DlcQuest, from = q): DlcQuest {
   const header = readQuestHeader(new BinaryReader(q.payload));
-  const texts = STRING_FIELDS.map((f) => q.parsed.strings![f]);
+  const texts = STRING_FIELDS.map((f) => from.parsed.strings![f]);
   return { ...q, payload: writeQuestText(q.payload, header, texts) };
 }
 
@@ -49,10 +56,18 @@ const read = (region: "eu" | "jp") => {
   return quests;
 };
 const english = read("eu");
+const japanese = read("jp").map((q) =>
+  EVENED.has(id(q))
+    ? withText(
+        english.find((e) => id(e) === id(q))!,
+        q,
+      )
+    : q,
+);
 const sets = {
   // The US game has the EU's build of them.
-  en: ordered([...english, ...readJapanOnlyQuests(source, "eu").quests.map(translated)]),
-  jp: ordered(read("jp")),
+  en: ordered([...english, ...readJapanOnlyQuests(source, "eu").quests.map((q) => withText(q))]),
+  jp: ordered(japanese),
 };
 
 const render = (quests: Buffer[]) => quests.map((q) => `    "${q.toString("base64")}",`).join("\n");

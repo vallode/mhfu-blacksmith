@@ -110,7 +110,11 @@ static void provoke(u8 *h) {
   const u32 hi = *(const u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1);
   for (u32 slot = 0; slot < MANAGER_SLOTS; slot++) {
     u8 *m = large_at(manager, slot, h);
-    if (!m) {
+    /*
+     * Online, only the console that runs the monster: on another's copy the target
+     * and the rage would be this console's alone, and fight what that one sends.
+     */
+    if (!m || !m[MONSTER_CONTROLLED]) {
       moves_tracked[slot] = 0;
       went[slot] = 0;
       continue;

@@ -9,6 +9,7 @@ import { questId } from "../quest.js";
 import {
   CHARACTER,
   dyesAt,
+  weaponDyeAt,
   HIDE_HELMET,
   HUNTER_ID,
   LOOK_WORN,
@@ -22,13 +23,14 @@ import { crowd, rejoin, slowJoin } from "./crowd.js";
 import { huntRejoin, huntRejoinApart, huntRejoinShown, huntRejoinShownTwo } from "./hunt-rejoin.js";
 import { hallMoves } from "./hall-moves.js";
 import { hallEntry } from "./hall-entry.js";
-import { hallList, hallQuests } from "./hall-quests.js";
+import { hallCrowd, hallList, hallQuests } from "./hall-quests.js";
 import { questBoard } from "./quest-board.js";
 import { elites } from "./elites.js";
 import { endless } from "./endless.js";
 import { huntShare } from "./hunt-share.js";
 import { joinRace } from "./races.js";
 import { outOfTouch } from "./touch.js";
+import { villageGenders } from "./village-genders.js";
 import { villageJoin } from "./village-join.js";
 import { villageQuest } from "./village-quest.js";
 
@@ -87,12 +89,19 @@ const DYES = [
   [0x00, 0x90, 0x09, 0x04, 0x74],
 ];
 
+/** And each look's weapon's, its trim's only, over whichever weapon shows. */
+const WEAPON_DYES = [0x30, 0x90, 0x40];
+
 /** The boxes and looks, as if collected: before the hall, so everyone joins with them. */
 async function supply(party: Party, dyes?: number[][]): Promise<void> {
   await party.each(async (m) => {
     await m.give([...WEAPONS, ...ARMOR]);
     for (const [k, look] of LOOKS.entries()) await m.plantLook(k, look, LOOK_WEAPONS[k]!);
-    if (dyes) for (const [k, of] of dyes.entries()) await m.psp.write(dyesAt(k), Buffer.from(of));
+    if (dyes)
+      for (const [k, of] of dyes.entries()) {
+        await m.psp.write(dyesAt(k), Buffer.from(of));
+        await m.psp.write(weaponDyeAt(k), Buffer.from([WEAPON_DYES[k]!]));
+      }
     // The save may wear one, which wearLook would take off.
     await m.psp.write(LOOK_WORN, Buffer.alloc(1));
   });
@@ -127,6 +136,7 @@ const layeredArmor: PartyTest = {
       dyesAt(GUNNER_LOOK),
       Buffer.from([0x88, 0x00, 0x05, 0x50, 0xa9]),
     );
+    await party.members[0]!.psp.write(weaponDyeAt(GUNNER_LOOK), Buffer.from([0x70]));
     await check("other dyes on the host's look");
     await party.hunt();
     await check("in the quest");
@@ -438,9 +448,18 @@ const pact: PartyTest = {
     await party.arrive();
     const sealed = await Promise.all(party.members.map((m) => m.pacts()));
     // Decided, the host's are read back as the others' are: one item, one place.
+    // `value` is an item's place in its disc's own pool, which moves between versions:
+    // --others' hunters, past the first two, hold theirs against each other's. That it's
+    // the right item there, a run of that version by itself checks.
+    const paid = (cards: Pact[]) => JSON.stringify(cards.map((c) => ({ ...c, value: 0 })));
+    const places = (cards: Pact[]) => cards.map((c) => c.value).join("/");
     for (const [k, cards] of sealed.entries()) {
-      if (JSON.stringify(cards) !== JSON.stringify(sealed[0]))
-        throw new Error(`${party.members[k]!.name} sealed other cards than the host`);
+      const { name } = party.members[k]!;
+      if (paid(cards) !== paid(sealed[0]!))
+        throw new Error(`${name} sealed other cards than the host`);
+      const first = party.options.others && k >= 2 ? 2 : 0;
+      if (places(cards) !== places(sealed[first]!))
+        throw new Error(`${name} sealed other items than ${party.members[first]!.name}`);
     }
     await check("in the quest, the pact sealed");
   },
@@ -1085,11 +1104,14 @@ const villageDyes: PartyTest = {
     await supply(party, DYES);
     const [anna, bobby] = party.members as [Member, Member];
     const box = await findBox(anna.psp);
-    const dye = (byte: number) => bobby.psp.write(dyesAt(ANY_LOOK), Buffer.alloc(5, byte));
+    const dye = async (byte: number, weapon: number) => {
+      await bobby.psp.write(dyesAt(ANY_LOOK), Buffer.alloc(5, byte));
+      await bobby.psp.write(weaponDyeAt(ANY_LOOK), Buffer.from([weapon]));
+    };
     const loads = () => anna.psp.u32(anna.variable("ghost-gear.c rf_gear_stats") + LOADS);
     const worn = async () => (await anna.psp.u32(box + BOX_WORN)) === 1;
     await anna.psp.write(VILLAGE_HUNTERS, Buffer.from([2])); // solid: see-through hides colors
-    await dye(0);
+    await dye(0, 0);
     await bobby.psp.write(LOOK_WORN, Buffer.from([ANY_LOOK + 1]));
     await party.each(async (m) => {
       const at = await findBox(m.psp);
@@ -1102,9 +1124,14 @@ const villageDyes: PartyTest = {
     await party.each((m) => m.until("the ghost's armor", worn, 20), [anna]);
     await party.wait(3);
     await party.pictures("undyed");
-    for (const byte of [0x06, 0x36, 0x09, 0x1a]) {
+    for (const [byte, weapon] of [
+      [0x06, 0x60],
+      [0x36, 0x30],
+      [0x09, 0x90],
+      [0x1a, 0xa0],
+    ] as const) {
       const before = await loads();
-      await dye(byte);
+      await dye(byte, weapon);
       let bare = 0;
       for (let k = 0; k < 40; k++) {
         await party.wait(0.1);
@@ -1112,7 +1139,7 @@ const villageDyes: PartyTest = {
       }
       if (bare)
         throw new Error(`Bobby was out of their armor ${bare} times in 40 as they dyed it.`);
-      if ((await loads()) < before + 5) throw new Error("Anna's game didn't read the new dye.");
+      if ((await loads()) < before + 6) throw new Error("Anna's game didn't read the new dye.");
       await party.pictures(`dye-${byte.toString(16).padStart(2, "0")}`);
     }
     party.log("ok: dyed four times, in their armor all along");
@@ -1148,6 +1175,7 @@ export const TESTS = [
   hallEntry,
   hallQuests,
   hallList,
+  hallCrowd,
   newGestures,
   unknownGesture,
   awayHunters,
@@ -1156,5 +1184,6 @@ export const TESTS = [
   huntShare,
   villageDyes,
   villageQuest,
+  villageGenders,
   villageJoin,
 ];

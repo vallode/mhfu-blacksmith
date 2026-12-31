@@ -764,9 +764,9 @@ test("the village ghosts touch the bank only while it's ready", () => {
 });
 
 /** The village with ghosts to draw: `draw` gives the crowd's commands after the hunter's own. */
-function crowdVillage(disc: number, choice: number) {
+function crowdVillage(disc: number, choice: number, motions = new Map<number, Buffer>()) {
   const LISTS = 0x08d00000; // its two lists, clear of the rest
-  const at = { template: 0x08c90000, model: 0x08c91000, camera: 0x08c93000 };
+  const at = { template: 0x08c90000, model: 0x08c91000, camera: 0x08c93000, hunters: 0x08c94000 };
   const { g, externs, arrive } = bankedGhosts({
     rf_ghost_solid: disc,
     rf_add_setting: ADD_SETTING,
@@ -785,6 +785,26 @@ function crowdVillage(disc: number, choice: number) {
   for (let k = 0; k < 4; k++) view(k * 5, 1); // looks down -z
   cpu.setU32(at.template + 0x190, at.model);
   cpu.setU8(at.template + UNIT_SLOT, 1);
+  // The hunters' class, whose motion(unit, id) has none: standing copies take the template's joints.
+  cpu.setU32(G.own, at.hunters);
+  cpu.setU32(at.hunters + 0x20, at.hunters + 0x100);
+  // Its skeleton: a chain, each joint on the last.
+  const skeleton = 0x08cb0000;
+  cpu.setU32(G.own + 0x190, skeleton);
+  for (let j = 0; j < 21; j++) {
+    const joint = skeleton + j * 0x250;
+    cpu.setU16(joint + 0x114, j < 9 ? 0 : 1);
+    for (let k = 0; k < 3; k++) f32(joint + 0x120 + k * 4, 1); // its scale
+    cpu.setU32(joint + 0x144, j ? joint - 0x250 : 0);
+  }
+  const loaded = new Map<number, number>();
+  for (const [id, record] of motions) {
+    const to = 0x08c98000 + loaded.size * 0x100;
+    assert.ok(record.length <= 0x100);
+    cpu.write(to, record);
+    loaded.set(id, to);
+  }
+  cpu.native.set(at.hunters + 0x100, () => loaded.get(g.arg(1)) ?? 0);
   // A hunter's draw: a light, its world matrix, its alpha test, material, and the texture switch that ends it.
   cpu.native.set(ext("rf_ghost_hunter_draw"), () => {
     const from = cpu.u32(ext("rf_ghost_list"));
@@ -821,6 +841,7 @@ function crowdVillage(disc: number, choice: number) {
   };
   const drawUnit = (unit: number) => cpu.call(cpu.u32(ext("rf_ghost_draw_slot")), [unit]);
   let begun = false;
+  const walkers: number[] = [];
   const draw = () => {
     if (!begun) {
       frames(25); // the idle template is queued
@@ -831,12 +852,35 @@ function crowdVillage(disc: number, choice: number) {
     frames(1);
     cpu.setU32(ext("rf_ghost_list"), LISTS);
     drawUnit(at.template);
+    walkers.forEach(drawUnit);
     drawUnit(G.own);
     const from = cpu.u32(symbol("rf_ghost_crowd_at"));
     const to = cpu.u32(ext("rf_ghost_list"));
     return Array.from({ length: (to - from) / 4 }, (_, k) => cpu.u32(from + k * 4) >>> 0);
   };
-  return { place, frames, draw, view, setting, copies: () => cpu.u32(box + 0xcf8) };
+  /** The walking template comes, and draws with the rest. */
+  const walks = () => {
+    const walker = at.template + 0x800;
+    cpu.setU32(walker + 0x190, at.model);
+    cpu.setU8(walker + UNIT_SLOT, 2);
+    cpu.setU32(G.units + 0xc + 8, walker);
+    walkers.push(walker);
+  };
+  const drawOwn = () => {
+    cpu.setU32(ext("rf_ghost_list"), LISTS);
+    drawUnit(G.own);
+  };
+  return {
+    walks,
+    drawOwn,
+    g,
+    place,
+    frames,
+    draw,
+    view,
+    setting,
+    copies: () => cpu.u32(box + 0xcf8),
+  };
 }
 /** The game's alpha tests for an opaque hunter and for one fading in, as the local hunter here is. */
 const OPAQUE_TEST = 0xdbffc007;
@@ -879,6 +923,135 @@ test("Village hunters: ghosts are blended at half alpha, normal ones drawn as th
     assert.equal(setting.saved(), normal ? GHOSTS : NORMAL, name);
     setting.set(2);
     assert.equal(setting.saved(), normal ? GHOSTS : NORMAL, "a choice past the last is ignored");
+  }
+});
+
+/**
+ * A motion of 21 joints' `bones` for one part. The legs' joint 1 goes forward 10
+ * a frame, as a walk's does, and joint 2 up from `mark` by 1 a frame, which
+ * tells whose motion a pose is of, and when.
+ */
+function marked(bones: number, end: number, loop: number, mark?: number): Buffer {
+  const line = (bit: number, from: number, slope: number) => {
+    const b = Buffer.alloc(28);
+    b.writeUInt16LE(1 << bit, 0);
+    b.writeUInt32LE(2, 4);
+    b.writeUInt32LE(28, 8);
+    [0, end].forEach((frame, k) => {
+      b.writeInt16LE((from + slope * frame) * 16, 12 + k * 8);
+      b.writeUInt16LE(frame, 14 + k * 8);
+      b.writeInt16LE(slope * 16, 16 + k * 8);
+      b.writeInt16LE(slope * 16, 18 + k * 8);
+    });
+    return b;
+  };
+  const head = Buffer.alloc(0x14);
+  head.writeUInt32LE(0x80000002, 0);
+  head.writeUInt32LE(bones, 4);
+  head.writeUInt32LE(1, 12);
+  head.writeFloatLE(loop, 16);
+  const records = Array.from({ length: bones }, (_, bone) => {
+    const channels: Buffer[] = [];
+    if (mark !== undefined && bone === 1) channels.push(line(8, 0, 10));
+    if (mark !== undefined && bone === 2) channels.push(line(7, mark, 1));
+    const own = Buffer.alloc(12);
+    own.writeUInt32LE(channels.length, 4);
+    own.writeUInt32LE(12 + channels.length * 28, 8);
+    return Buffer.concat([own, ...channels]);
+  });
+  return Buffer.concat([head, ...records]);
+}
+
+test("men and women stand and walk in their own sex's motions, whatever the local hunter's is", () => {
+  const [END, LOOP] = [80, 20];
+  const motions = new Map<number, Buffer>();
+  // A man's stance and walk, a woman's: marked 100, 200, 300 and 400.
+  [1, 2, 63, 64].forEach((id, k) => {
+    motions.set(id, marked(9, END, LOOP, (k + 1) * 100));
+    motions.set(id + 100, marked(12, END, LOOP));
+  });
+  const v = crowdVillage(GHOSTS, 0, motions);
+  const { cpu, symbol } = v.g;
+  const peer = (k: number) => symbol("rf_ghost_box") + 0x2c + k * 0x20;
+  /** Joint 2's place, [forward, up], in a pose: standing's a sex, then the walk's two. */
+  const joint2 = (slot: number) => {
+    const at = symbol("rf_gait_joints") + (slot * 21 + 2) * 48;
+    return [44, 40].map((o) => Math.round(cpu.bytes(at + o, 4).readFloatLE(0) * 100) / 100);
+  };
+  v.place(0, -50, -300);
+  v.place(1, 50, -300);
+  cpu.setU8(peer(1) + 5, 1);
+  // The local hunter is a man: his kind's template stands there, and isn't what's drawn.
+  for (const frame of [20, 22, 24]) {
+    v.draw();
+    assert.equal(v.copies(), 2);
+    assert.deepEqual(
+      [joint2(0), joint2(1)],
+      [
+        [0, 100 + frame],
+        [0, 300 + frame],
+      ],
+    );
+  }
+  v.frames(28); // 80 is the last
+  v.draw();
+  assert.deepEqual(
+    [joint2(0), joint2(1)],
+    [
+      [0, 120],
+      [0, 320],
+    ],
+    "round to the loop's first frame",
+  );
+  cpu.setU8(peer(0) + 4, 0);
+  assert.equal(v.draw().length > 0 && v.copies(), 1);
+
+  // Walking women: peer 2 in step, peer 1 15 frames (30 of the motion's) behind.
+  v.walks();
+  for (const k of [1, 2]) {
+    v.place(k, k * 50, -300);
+    cpu.setU8(peer(k) + 5, 1);
+    cpu.setU8(peer(k) + 7, 2);
+    cpu.setU32(peer(k) + 28, 0x40a00000); // 5 a frame
+  }
+  v.draw();
+  assert.equal(v.copies(), 2);
+  assert.deepEqual(joint2(2), [0, 420]);
+  assert.deepEqual(joint2(3), [0, 452], "the end of the lap before");
+  v.frames(19);
+  v.draw();
+  assert.deepEqual(
+    [joint2(2), joint2(3)],
+    [
+      [0, 460],
+      [0, 430],
+    ],
+  );
+  v.frames(9);
+  v.draw();
+  assert.deepEqual(
+    [joint2(2), joint2(3)],
+    [
+      [0, 480],
+      [0, 450],
+    ],
+  );
+});
+
+test("one who comes while a menu is open is seen: standing doesn't wait for the template it keeps away", () => {
+  const motions = new Map([
+    [1, marked(9, 80, 20, 100)],
+    [101, marked(12, 80, 20)],
+  ]);
+  for (const [has, copies] of [
+    [motions, 1],
+    [new Map<number, Buffer>(), 0],
+  ] as const) {
+    const v = crowdVillage(GHOSTS, 0, has);
+    v.place(0, 0, -300);
+    v.frames(25);
+    v.drawOwn();
+    assert.equal(v.copies(), copies, "without the motion it waits for the template");
   }
 });
 

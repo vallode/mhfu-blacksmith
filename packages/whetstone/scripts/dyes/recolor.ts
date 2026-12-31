@@ -19,11 +19,16 @@ import {
   type Rgb,
 } from "./color.js";
 
-/** What a whole palette says of the piece, before any dye. */
-function measure({ rgb, uses }: Palette, isBody: (i: number) => boolean) {
+/**
+ * What a palette says of the piece, before any dye: all of an armor's, and a
+ * weapon's trim alone, which is all that's dyed of it. Against the body's hue
+ * a trim of another strayed so far that red came out yellow or purple.
+ */
+function measure({ rgb, uses }: Palette, isBody: (i: number) => boolean, weapon: boolean) {
   const labs = rgb.map(toLab);
   let [n, a, b, chroma] = [0, 0, 0, 0];
   labs.forEach((l, i) => {
+    if (weapon && isBody(i)) return;
     const c = Math.hypot(l[1], l[2]);
     n += uses[i]!;
     chroma += uses[i]! * c;
@@ -47,7 +52,13 @@ function measure({ rgb, uses }: Palette, isBody: (i: number) => boolean) {
     }
     return 0.4;
   };
-  return { labs, chroma, main: hueOf(a, b), middle: [middle(false), middle(true)] as const };
+  return {
+    labs,
+    chroma,
+    main: hueOf(a, b),
+    middle: [middle(false), middle(true)] as const,
+    stray: weapon ? WEAPON_STRAY : STRAY,
+  };
 }
 
 /** White and black: the same piece in more or less light, every shade in its place. */
@@ -60,12 +71,14 @@ const deep = (L: number, middle: number) =>
 
 /** How far a stray hue keeps from the dye's: the piece's own differences, toned down. */
 const STRAY = 0.4;
+/** A weapon's trim is often several colors far apart, and all of it is to be the one picked. */
+const WEAPON_STRAY = 0.15;
 
 function dyed(
   [L, a, b]: Lab,
   dye: Dye,
   middle: number,
-  piece: { chroma: number; main: number },
+  piece: { chroma: number; main: number; stray: number },
   ramps: Ramps,
 ): Lab {
   if (dye === "White") return [pale(L, middle), a * 0.18 + 0.002, b * 0.18 + 0.004];
@@ -81,7 +94,7 @@ function dyed(
   );
   // The piece's own color, turned to the dye's hue.
   const stray = ((((hueOf(a, b) - piece.main + 540) % 360) + 360) % 360) - 180;
-  const turned = ((HUES[dye as Hue] + stray * STRAY) * Math.PI) / 180;
+  const turned = ((HUES[dye as Hue] + stray * piece.stray) * Math.PI) / 180;
   // Turning does for a piece that has color; a gray one takes the game's.
   const w = smoothstep(piece.chroma, 0.022, 0.05);
   return [
@@ -91,14 +104,15 @@ function dyed(
   ];
 }
 
-/** `palette` with a dye on its body and one on its trim (`DYES`' numbers, 0 for none). */
+/** `palette` with a dye on its body and one on its trim (`DYES`' numbers, 0 for none). A `weapon` has only the trim's. */
 export function recolor(
   palette: Palette,
   isBody: (i: number) => boolean,
   dyes: { body: number; trim: number },
   ramps: Ramps,
+  weapon = false,
 ): Rgb[] {
-  const piece = measure(palette, isBody);
+  const piece = measure(palette, isBody, weapon);
   return palette.rgb.map((rgb, i) => {
     const side = isBody(i);
     const dye = DYES[side ? dyes.body : dyes.trim]!;

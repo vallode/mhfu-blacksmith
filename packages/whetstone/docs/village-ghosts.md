@@ -136,8 +136,8 @@ is a world matrix and a call.
   it, and the follow code never walks a running hunter, so the walking one
   gets a target of 0 (a stop) while it runs.
 - While a menu has the town (the town object's state, 0 while the hunter walks
-  about), the idle template, player 1, is despawned, and idle copies hold the
-  pose last kept. The smithy's and shop's weapon previews are queued preloads,
+  about), the idle template, player 1, is despawned; standing copies are sampled
+  (below), so they go on, and one who comes meanwhile is seen. The smithy's and shop's weapon previews are queued preloads,
   read back from player 1's buffers, which [Hall
   equipment](village.md#hall-equipment) keeps them out of while unit 1 has a
   hunter: they showed the template's weapon.
@@ -165,6 +165,18 @@ is a world matrix and a call.
   is drawn in is skinned only as far as the far mesh reaches: its vertices
   come first in the table (618 of the male's 1641, 570 of the female's
   1727), so that's about a third of the CPU's work for that buffer.
+- Men and women stand and walk in motions of their own (1 and 2, women 63 and
+  64; both run in 3), which the game picks by the unit's sex (`+0x4E0`). The
+  templates have only the local hunter's, so everyone stood and walked as that
+  hunter's sex does. And as every menu (a save's too) takes the idle template
+  away, on a woman's screen they all went over to the men's stance after one, and
+  back 8 seconds later: the game has a woman stand in 1 first, then in 63. So how
+  each sex stands, and the walk of the one the templates aren't, are sampled from
+  the game's motions, as [gestures](#gestures) are, at most four poses a frame. A
+  woman's copy is in 63 as soon as she stops: a sex has one buffer to stand in. A walk's motion carries joint 1 forward (300 units a
+  lap), which the game takes out and moves the unit by; so does the blob.
+  `hunt party village-genders` compares each with the other hunter's own game:
+  within 2 units, where the wrong sex's is 18 off.
 - Each peer in view gets its pose's buffer with its own world matrix: its
   heading, its place and the camera's view (the camera's global 0x089CBBE4,
   the matrix at `+0xBC0`). The nearest 16 get the whole mesh, the rest a far
@@ -195,8 +207,8 @@ is a world matrix and a call.
   are moved to the front of the table, in their order, then the rest in
   theirs, and both meshes' indices renumbered to match; each far entry gives
   their count (`far_verts`). The table is
-  198 KB. It, the equipment's table, the vertex buffers (252 KB) and the
-  strip calls, about 517 KB, are in the [town bank](code-loader.md#the-town-bank),
+  198 KB. It, the equipment's table, the vertex buffers (246 KB), the
+  strip calls and the joints kept and sampled, about 517 KB, are in the [town bank](code-loader.md#the-town-bank),
   read in each time the town loads, not in the blob's room, and nothing
   touches them unless `rf_town_ready()`.
 - The game's GE engine object (`*0x08A62C40`) has the two 256 KB lists at
@@ -340,7 +352,7 @@ Where the equipment comes from:
   (u16) and the decorations. The slots are legs, head, chest, arms and waist,
   whose kinds are 0 to 4 in that order; a weapon's is 5 for a Blademaster's
   and 6 for a Gunner's. A weapon that is
-  present says the identity has come: every hunter has one. A piece under a
+  present says the identity has come: every hunter has one. A piece or weapon under a
   [dyed](dyes.md) look has its dye in its first decoration's place.
 - A slot that is empty, or whose piece has no model on the disc, is drawn as
   the bare hunter's clothes: the hairstyle for a missing helmet, and the

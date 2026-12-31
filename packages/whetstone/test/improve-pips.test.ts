@@ -402,6 +402,31 @@ test("Can improve shows only the weapons that can be improved, packed from the f
   assert.deepEqual(f.list, { cursor: 1, names: ["All", "~C05Can improve~C00"] });
 });
 
+test("with □'s info open the d-pad is the game's, to turn its pages, and the weapon stays", () => {
+  const p = stocked();
+  p.box(1);
+  p.frame();
+  show(p, 1);
+  p.frame(RIGHT);
+  p.frame(0);
+  for (const info of [1, 2]) {
+    p.cpu.setU8(SHOP + 0x22, info); // shown, then on its way out
+    const f = p.frame(RIGHT);
+    assert.equal(f.left, RIGHT, "the game's");
+    assert.equal(f.cursor, 15);
+    assert.deepEqual(f.sounds, []);
+    p.frame(0);
+    const s = p.frame(SELECT);
+    assert.equal(s.list, undefined, "SELECT opens no list over it");
+    assert.equal(s.left, 0);
+    p.frame(0);
+  }
+  p.cpu.setU8(SHOP + 0x22, 0);
+  const f = p.frame(RIGHT);
+  assert.equal(f.left, 0, "closed: the filter's again");
+  assert.equal(f.cursor, 0);
+});
+
 test("the list: ○ or SELECT closes it as it was, All shows the box, and leaving Improve clears it", () => {
   const p = stocked();
   p.box(1);

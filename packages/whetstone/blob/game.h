@@ -523,6 +523,7 @@ enum {
 #define SMITHY_STEP_MENU1 1
 #define SMITHY_STEP_MENU2 2
 #define SMITHY_STEP_LIST 6
+#define SMITHY_INFO 0x22        /* □'s info window over the list or box: 1 shown, 2 on its way out */
 #define SMITHY_SCREEN 0x23
 #define SMITHY_DECORATIONS 3   /* a SMITHY_SCREEN */
 #define SMITHY_MENU1 0x24      /* the first menu's cursor: 0 Weaponcraft, 1 Armorcraft */

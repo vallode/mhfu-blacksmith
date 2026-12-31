@@ -205,16 +205,19 @@ export class Control {
     // First, so last on the disc's list: what its buffer has no room for is these.
     for (const [name, bssid] of roster?.parties ?? [])
       this.hub.outbox.queue(conn, scanPacket(name, bssid));
-    for (const group of this.hub.groups.groups.values()) {
-      if (group.game === game && !(roster && group.hall >= 0))
+    const village = WHETSTONE_PRODUCT.test(conn.product!) ? `${game}/${LINK_GROUP}` : undefined;
+    for (const [key, group] of this.hub.groups.groups) {
+      if (group.game === game && key !== village && !(roster && group.hall >= 0))
         this.hub.outbox.queue(conn, scanPacket(group.name, group.bssid));
     }
     // The village's group is listed with nobody in it too: a disc that saw it listed joins
     // it with a dialog that rescans until it's listed again, for good if its last hunter
-    // left meanwhile (PPSSPP's never closes by itself). Joining makes it.
-    const village = `${game}/${LINK_GROUP}`;
-    if (WHETSTONE_PRODUCT.test(conn.product!) && !this.hub.groups.groups.has(village))
-      this.hub.outbox.queue(conn, scanPacket(ENCODER.encode(LINK_GROUP), groupBssid(village)));
+    // left meanwhile (PPSSPP's never closes by itself). Joining makes it. After the other
+    // groups, so a full buffer loses those first.
+    if (village) {
+      const bssid = this.hub.groups.groups.get(village)?.bssid ?? groupBssid(village);
+      this.hub.outbox.queue(conn, scanPacket(ENCODER.encode(LINK_GROUP), bssid));
+    }
     for (const [name, bssid] of [...(roster?.halls ?? []), ...(roster?.hunters ?? [])])
       this.hub.outbox.queue(conn, scanPacket(name, bssid));
     // Last, so it's first in the scan's list: PPSSPP puts each new group in front.

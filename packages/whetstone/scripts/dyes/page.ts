@@ -15,8 +15,10 @@ import {
   type HunterPiece,
 } from "mhfu-extract/src/models/hunter.js";
 import { FACE_MASK, FACE_MASKS, facePath } from "mhfu-extract/src/models/look.js";
+import { isPmo, readPmo, type Pmo } from "mhfu-extract/src/models/pmo.js";
 import type { TmhImage } from "mhfu-extract/src/models/tmh.js";
 import {
+  isWeapon,
   maskBytes,
   readModel,
   readModelFile,
@@ -52,8 +54,17 @@ const POSITION_ONE = 200;
 const clamp16 = (v: number) => Math.max(-32767, Math.min(32767, Math.round(v)));
 
 /** A piece in the player's pose. Textures from `own` up are the skin's. */
-function geometry(blob: Blob, piece: HunterPiece, skeleton: Bone[], own: number): Geometry {
-  const { pmo } = composeHunter([piece], skeleton);
+const posed = (blob: Blob, piece: HunterPiece, skeleton: Bone[], own: number) =>
+  geometry(blob, composeHunter([piece], skeleton).pmo, own);
+
+/** A weapon as its file has it, folded. */
+function weapon(blob: Blob, file: ModelFile): Geometry {
+  const mesh = readModel(file).find((e) => isPmo(e.data));
+  if (!mesh) throw new Error("no mesh");
+  return geometry(blob, readPmo(mesh.data), 1);
+}
+
+function geometry(blob: Blob, pmo: Pmo, own: number): Geometry {
   const { scale } = pmo;
   const vertices: Buffer[] = [];
   const triangles: { own: number[]; skin: number[] } = { own: [], skin: [] };
@@ -90,7 +101,7 @@ function geometry(blob: Blob, piece: HunterPiece, skeleton: Bone[], own: number)
 const HAS_TRIM = 0.05;
 
 /** Why a split is worth a look; nothing for one that's fine. */
-function doubts({ split, fit, piece }: Judged): string[] {
+function doubts({ file, split, fit, piece }: Judged): string[] {
   const why: string[] = [];
   if (split.splotch > 0.05) why.push("splotchy");
   if (split.share < 0.12) why.push("little body");
@@ -102,7 +113,11 @@ function doubts({ split, fit, piece }: Judged): string[] {
         const hue = (g.hue * Math.PI) / 180;
         return [g.chroma * Math.cos(hue), g.chroma * Math.sin(hue)] as const;
       });
-    if (colors.some((p) => colors.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) > HAS_TRIM)))
+    // A weapon's trim is all that's dyed: with none, a dye does nothing.
+    if (
+      isWeapon(file) ||
+      colors.some((p) => colors.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) > HAS_TRIM))
+    )
       why.push("almost no trim");
   }
   return why;
@@ -135,7 +150,7 @@ function ask({ models, names }: Armor, wanted: readonly string[]): Question[] {
   asked.sort((a, b) => b.m.split.splotch - a.m.split.splotch);
   const groups: { folder: string; light: Float32Array; question: Question }[] = [];
   for (const { m, why } of asked) {
-    const folder = m.file.split("/")[1]!;
+    const folder = isWeapon(m.file) ? "weapon" : m.file.split("/")[1]!;
     const light = lightness(m);
     const like = groups.find(
       (g) => g.folder === folder && g.light.reduce((s, v, i) => s + v * light[i]!, 0) > LOOK_ALIKE,
@@ -164,7 +179,9 @@ function pack(armor: Armor, questions: Question[]): Buffer {
   const add = (file: ModelFile) => {
     if (data.pieces[file]) return;
     const { piece, body, split } = models.get(file)!;
-    const { slot, sex } = readModelFile(file);
+    const { slot, sex } = isWeapon(file)
+      ? { slot: "weapon" as const, sex: "" }
+      : readModelFile(file);
     const { rgb } = piece.texture.palette;
     const { alpha, wide } = paletteAlpha(file);
     const palette = Buffer.alloc(COLORS * 4);
@@ -174,8 +191,10 @@ function pack(armor: Armor, questions: Question[]): Buffer {
     });
     let mesh: Geometry | null = null;
     try {
-      const read = readHunterPiece(slot, readModel(file), SKIN);
-      mesh = geometry(blob, read, skeletons[sex], 1);
+      mesh =
+        slot === "weapon"
+          ? weapon(blob, file)
+          : posed(blob, readHunterPiece(slot, readModel(file), SKIN), skeletons[sex as Sex], 1);
     } catch (e) {
       console.warn(`${file}: no model (${e instanceof Error ? e.message : String(e)})`);
     }
@@ -200,7 +219,7 @@ function pack(armor: Armor, questions: Question[]): Buffer {
   for (const sex of SEXES) {
     const face = facePath(sex, 0).slice("player/".length, -".pac".length);
     data.faces[sex] = {
-      geometry: geometry(blob, readHunterPiece("face", readModel(face), SKIN), skeletons[sex], 0),
+      geometry: posed(blob, readHunterPiece("face", readModel(face), SKIN), skeletons[sex], 0),
       hiddenBy: Object.entries(FACE_MASKS[sex])
         .filter(([, mask]) => mask & FACE_MASK.ALL)
         .map(([id]) => Number(id)),

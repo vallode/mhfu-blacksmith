@@ -43,6 +43,12 @@ const VILLAGE: Row[] = [
   ["village-peddler-buy", "village-peddler", "cross:1.5"],
   ["village-peddler-filters", "village-peddler-buy", "select:0.5"],
   ["village-peddler-filtered", "village-peddler-filters", "down*4 cross:0.5"],
+  // With her fourth stock (the save's byte +0x44BD), which is half price.
+  [
+    "village-peddler-sale",
+    "village",
+    "save:-401955=03 " + talk("9439,-688,8903,237") + " cross:1.5 cross:1.5",
+  ],
   ["village-comrades", "village", talk("11000,-3,11811,180") + " cross:1.5"],
   ["village-comrades-hire", "village-comrades", "cross:1.5"],
 ];
@@ -150,11 +156,11 @@ const BOX: Row[] = [
   ["box-layered-armor-pieces", "box-layered-armor", "ltrigger:0.7"],
   ["box-layered-armor-chest", "box-layered-armor-pieces", "select:0.5 down*3 cross:0.7"],
   ["box-layered-armor-weapon", "box-layered-armor-pieces", "select:0.5 down cross:0.7"],
-  // A Tigrex look, dyed blue with yellow trim, the hunter turned to face the camera.
+  // A Tigrex look, dyed blue with yellow trim, its weapon's too, the hunter turned to face the camera.
   [
     "box-layered-armor-dyes",
     "box-layered-armor",
-    "save:3064=0d011d010f010a010801 rtrigger:4 rtrigger*3:0.4 save:-5752=3636363636 wait:0.5",
+    "save:3064=0d011d010f010a010801 rtrigger:4 rtrigger*3:0.4 save:-5752=3636363636 save:-5591=30 wait:0.5",
   ],
 ];
 

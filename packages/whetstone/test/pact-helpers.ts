@@ -47,6 +47,21 @@ export function hookHit(q: Quest, m: number, damage: number, hunter = HUNTER) {
   q.cpu.call(q.symbol("rf_hook7"), [HIT]);
 }
 
+/**
+ * The same online on a monster another console runs, for hook 16 (`struct rf_hit_elsewhere`):
+ * `power` is the attack's, which the runtime works the damage out from, here all of it.
+ */
+export function hookHitElsewhere(q: Quest, m: number, power: number, hunter = HUNTER) {
+  const attack = HIT + 0x40;
+  for (let k = 0; k < 0x80; k += 4) q.cpu.setU32(attack + k, 0);
+  q.cpu.setU8(attack + 0x1e, power);
+  q.cpu.setU8(attack + 0x77, 100);
+  [m, attack, hunter, 0, 0, 0, 0, 0, 0, float(1), float(1), 0].forEach((v, k) =>
+    q.cpu.setU32(HIT + k * 4, v),
+  );
+  q.cpu.call(q.symbol("rf_hook16"), [HIT]);
+}
+
 /** As `questOffering`, in a quest already set up (its own pool, say). */
 export function questOfferingIn(
   q: Quest,

@@ -41,6 +41,7 @@ const EXTERNS = {
   rf_fill: 0x0882d8dc,
   rf_item_icon: 0x0882e2c0,
   rf_hud_sprite: 0x0882d500,
+  rf_text_draw: 0x08891a28,
   rf_hud_sprites: 0x08982000,
   rf_sound: 0x08883988,
   rf_sound_object: 0x08a62d8c,
@@ -320,7 +321,17 @@ function hall({
     if (text.startsWith("~C01")) {
       assert.ok(!text.includes("~B"), `shadow pass must not duplicate button icons: ${text}`);
       shadows.push(text);
-    } else lines.push(text);
+    }
+    // The printer's queue: 128 runs a layer, a run a colour, and what's past them isn't drawn.
+    const queued = PRINTER + 0x134 + 5;
+    const runs = cpu.u8(queued) + 1 + (text.match(/~C/g)?.length ?? 0);
+    if (runs > 128) return 0;
+    cpu.setU8(queued, runs);
+    if (!text.startsWith("~C01")) lines.push(text);
+    return 0;
+  });
+  cpu.native.set(EXTERNS.rf_text_draw, () => {
+    assert.deepEqual([arg(4), arg(5)], [PRINTER, 5]);
     return 0;
   });
   const sounds: number[] = [];
@@ -385,6 +396,7 @@ function hall({
     sprites.length = 0;
     lines.length = 0;
     shadows.length = 0;
+    cpu.setU8(PRINTER + 0x134 + 5, 0); // the frame's start
     const v0 = cpu.call(hooks.calls[0]!, [TALK]) >>> 0;
     assert.deepEqual(layers(), [11, 0], "the layers as they were");
     assert.equal(cpu.u8(PRINTER + 0x12c), 12, "the printer as it was");

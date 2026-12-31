@@ -1033,6 +1033,19 @@ static u8 *own_large_hit(const struct rf_hit *h) {
   return *(const s16 *)(m + UNIT_HP) > 0 && rf_monster_is_large(m) ? hunter : 0;
 }
 
+/* An eighth of the health a hit took, to the hunter, up to their health's top; the rest of a point waits for the next. */
+static void thirst_heal(u8 *hunter, u32 took) {
+  s16 *hp = (s16 *)(hunter + UNIT_HP);
+  const s16 top = *(s16 *)(hunter + UNIT_HP_MAX);
+  if (*hp <= 0 || *hp >= top) return;
+  const u32 owed = thirst_owed + took;
+  const u32 heal = owed / THIRST_SHARE;
+  thirst_owed = (u8)(owed % THIRST_SHARE);
+  if (!heal) return;
+  *hp = (s16)((u32)(top - *hp) < heal ? top : *hp + (s16)heal);
+  if (*(s16 *)(hunter + UNIT_HP_RED) < *hp) *(s16 *)(hunter + UNIT_HP_RED) = *hp;
+}
+
 /*
  * RF_HOOK_HIT, last of the hit callbacks (rf_pact_hits_init), Bloodthirst:
  * the hunter's own hits on a living large monster heal them an eighth of what
@@ -1048,10 +1061,7 @@ static void thirst_hit(u8 *arg) {
   if (!thirst || h->damage <= 0) return;
   u8 *hunter = own_large_hit(h);
   if (!hunter) return;
-  u8 *m = h->monster;
-  s16 *hp = (s16 *)(hunter + UNIT_HP);
-  const s16 top = *(s16 *)(hunter + UNIT_HP_MAX);
-  if (*hp <= 0 || *hp >= top) return;
+  const u8 *m = h->monster;
   /* The frame's damage before this hit (the game added it before thirst_seen), and what came after. */
   const s32 before = thirst_parts - h->damage;
   const s32 added = part_damage(m) - thirst_parts;
@@ -1060,12 +1070,31 @@ static void thirst_hit(u8 *arg) {
   if (left <= 0) return;
   u32 took = thirst_taken(m, (u32)h->damage + (u32)(added > 0 ? added : 0));
   if (took > (u32)left) took = (u32)left;
-  const u32 owed = thirst_owed + took;
-  const u32 heal = owed / THIRST_SHARE;
-  thirst_owed = (u8)(owed % THIRST_SHARE);
-  if (!heal) return;
-  *hp = (s16)((u32)(top - *hp) < heal ? top : *hp + (s16)heal);
-  if (*(s16 *)(hunter + UNIT_HP_RED) < *hp) *(s16 *)(hunter + UNIT_HP_RED) = *hp;
+  thirst_heal(hunter, took);
+}
+
+/*
+ * The same online, for a hit on a monster another console runs, which thirst_hit
+ * never gets (rf_on_hit_elsewhere): this console has none of the monster's part
+ * damage, so what's left of its health is as that console last sent it, less
+ * what the hunter's hits took since.
+ */
+static void thirst_elsewhere(u8 *arg) {
+  const struct rf_hit *h = (const struct rf_hit *)arg;
+  if (!thirst || h->damage <= 0) return;
+  u8 *hunter = own_large_hit(h);
+  if (!hunter) return;
+  const s16 hp = *(const s16 *)(h->monster + UNIT_HP);
+  if (thirst_far != h->monster || thirst_far_hp != hp) {
+    thirst_far = h->monster;
+    thirst_far_hp = hp;
+    thirst_far_took = 0;
+  }
+  const u32 left = (u32)hp - thirst_far_took;
+  u32 took = thirst_taken(h->monster, (u32)h->damage + (u32)(h->added > 0 ? h->added : 0));
+  if (took > left) took = left;
+  thirst_far_took += took;
+  thirst_heal(hunter, took);
 }
 
 /*

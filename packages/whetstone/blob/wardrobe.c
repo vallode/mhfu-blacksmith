@@ -10,7 +10,7 @@
  * (each asks first when it would lose a look) and SELECT names it with the
  * game's keyboard, as Item Sets does. R opens the look's dyes: a color for the
  * body and one for the trim of each piece, which dyes.c puts on the hunter as
- * they're picked. L opens its pieces on the game's own Change Equipment
+ * they're picked, and one for the weapon's trim. L opens its pieces on the game's own Change Equipment
  * screen, to change one at a time for any the hunter owns, Blademaster's and
  * Gunner's together. See src/patches/wardrobe.ts, which
  * finds the game's addresses below on each disc and adds the row to the
@@ -161,6 +161,7 @@ static u8 shadow_slot[12] __attribute__((aligned(4)));
  */
 #define WEAPON PARTS
 #define LOOK_WORDS (PARTS + 1)
+_Static_assert(WEAPON == DYE_WEAPON && LOOK_WORDS == DYE_PIECES, "a look's pieces are the dyes'");
 #define RECORD_WEAPON 0x30
 #define CHARACTER_WEAPON 0x20
 #define KIND_MELEE 5
@@ -172,13 +173,17 @@ static u8 shadow_slot[12] __attribute__((aligned(4)));
 #define MODELS 553
 #define NO_TYPE 0xff
 
+/* A weapon's model; 0xffff for none. */
+static u32 weapon_model(u32 kind, u32 id) {
+  if (kind == KIND_MELEE && id < MELEE_IDS) return *(const u16 *)(rf_wardrobe_melee + id * MELEE_ROW);
+  if (kind == KIND_RANGED && id < RANGED_IDS)
+    return *(const u16 *)(rf_wardrobe_ranged + id * RANGED_ROW);
+  return 0xffff;
+}
+
 /* A weapon's type, by its model; NO_TYPE for none. */
 static u32 weapon_type(u32 kind, u32 id) {
-  u32 model;
-  if (kind == KIND_MELEE && id < MELEE_IDS) model = *(const u16 *)(rf_wardrobe_melee + id * MELEE_ROW);
-  else if (kind == KIND_RANGED && id < RANGED_IDS)
-    model = *(const u16 *)(rf_wardrobe_ranged + id * RANGED_ROW);
-  else return NO_TYPE;
+  const u32 model = weapon_model(kind, id);
   return model < MODELS ? rf_wardrobe_model_type[model] : NO_TYPE;
 }
 
@@ -233,7 +238,14 @@ static char *look_name(u32 k) {
   return k < FIRST ? rf_save_data()->wardrobe_names[k] : rf_save_more()->wardrobe_names[k - FIRST];
 }
 
-static u8 *dyes_of(u32 k) { return rf_save_more()->wardrobe_dyes[k]; }
+/* Look k's dye for a part, or its weapon. */
+static u8 *dye_of(u32 k, u32 p) {
+  struct rf_save_more *m = rf_save_more();
+  return p == WEAPON ? &m->wardrobe_weapon_dyes[k] : &m->wardrobe_dyes[k][p];
+}
+static void undye(u32 k) {
+  for (u32 p = 0; p < LOOK_WORDS; p++) *dye_of(k, p) = 0;
+}
 
 /* Look k, its parts then its weapon, into `out`. */
 static const u16 *look_at(u32 k, u16 *out) {
@@ -251,9 +263,9 @@ static u32 worn_look(void) { return worn_in(rf_save_data()); }
 
 /*
  * The look worn in the save at `s`, one of the character select screen's
- * (rf_save_preview), into `out`, and its dyes into *dyes (0 if it can't have any); 0 for none.
+ * (rf_save_preview), into `out`, and its dyes into `dyes`; 0 for none.
  */
-static const u16 *previewed(const u8 *s, u16 *out, const u8 **dyes) {
+static const u16 *previewed(const u8 *s, u16 *out, u8 *dyes) {
   const struct rf_save_data *d = rf_preview_data(s);
   const struct rf_save_more *more = rf_preview_more(s);
   const u32 k = worn_in(d);
@@ -261,7 +273,8 @@ static const u16 *previewed(const u8 *s, u16 *out, const u8 **dyes) {
   const u16 *look = k < FIRST ? d->wardrobe_looks[k] : more->wardrobe_looks[k - FIRST];
   for (u32 p = 0; p < PARTS; p++) out[p] = look[p];
   out[WEAPON] = k < FIRST ? d->wardrobe_weapons[k] : more->wardrobe_weapons[k - FIRST];
-  *dyes = more ? more->wardrobe_dyes[k] : 0;
+  for (u32 p = 0; p < LOOK_WORDS; p++)
+    dyes[p] = !more ? 0 : p == WEAPON ? more->wardrobe_weapon_dyes[k] : more->wardrobe_dyes[k][p];
   return out;
 }
 
@@ -345,7 +358,7 @@ static struct {
   u8 id[PLAYER_ID_BYTES];
   u8 bits[LOOK_BYTES];
   u16 weapon; /* the look's weapon, as kept in the save */
-  u8 dyes[PARTS];
+  u8 dyes[LOOK_WORDS];
   u8 used;
   u8 redraw; /* changed: their hunter waits to be respawned */
   u32 at;    /* the frame it was last heard, to forget the oldest when full */
@@ -432,8 +445,16 @@ static const u8 *their_dyes(const u8 *record) {
   return 0;
 }
 
+/* The model of the weapon in an equipment slot, under a look's weapon `w` if that fits it; 0xffff for none. */
+static u32 armed_model(const u8 *slot, u32 w) {
+  u32 kind = slot[1], id = slot[2] | slot[3] << 8;
+  if (!slot[0]) return 0xffff;
+  if (weapon_fits(w, kind, id)) kind = w >> 12, id = w & 0xfff;
+  return weapon_model(kind, id);
+}
+
 /*
- * What dyes.c asks: part p of hunter n, and which model it's drawn with. A
+ * What dyes.c asks: part p of hunter n (or the weapon), and which model it's drawn with. A
  * piece the look leaves as it is, or that doesn't fit, is the real one, dyed
  * all the same: the dyes are the look's, over whatever shows. The local
  * hunter is built from the record or from the save (rf_hook14, rf_hook15).
@@ -446,20 +467,30 @@ int rf_wardrobe_dyed(u32 n, u32 p, struct dyed_piece *out) {
   const int own = !preview && n == players[SAVE_HUNTER];
   u16 theirs[LOOK_WORDS];
   const u16 *look;
-  const u8 *dyes = 0;
+  u32 dye;
   if (preview) {
-    look = previewed(preview, theirs, &dyes);
+    u8 dyes[LOOK_WORDS];
+    look = previewed(preview, theirs, dyes);
     if (!look) return 0;
+    dye = dyes[p];
   } else if (own) {
     look = worn();
-    dyes = look ? dyes_of(worn_look()) : 0;
+    if (!look) return 0;
+    dye = *dye_of(worn_look(), p);
   } else {
-    dyes = their_dyes(record); /* first: most hunters have none */
+    const u8 *dyes = their_dyes(record); /* first: most hunters have none */
     if (!dyes || !dyes[p] || !their_look((u8 *)record, theirs)) return 0;
     look = theirs;
+    dye = dyes[p];
   }
-  if (!dyes || !(out->dye = dye_known(dyes[p]))) return 0;
+  if (!(out->dye = dye_known(dye))) return 0;
   const u8 *character = players + SAVE_FILE;
+  if (p == WEAPON) {
+    out->sex = 0;
+    out->models[0] = armed_model(record + RECORD_WEAPON, look[WEAPON]);
+    out->models[1] = own ? armed_model(character + CHARACTER_WEAPON, look[WEAPON]) : out->models[0];
+    return 1;
+  }
   const u16 real[2] = {*(const u16 *)(record + record_id[p]), *(const u16 *)(character + saved_id[p])};
   out->sex = own ? character[SAVED_SEX] != 0 : record[RECORD_SEX] != 0;
   for (u32 k = 0; k < 2; k++) {
@@ -488,7 +519,7 @@ int rf_wardrobe_dyed(u32 n, u32 p, struct dyed_piece *out) {
  * stepping through ten would have them all do it ten times.
  */
 #define SETTLE 45
-static u8 told_dyes[PARTS], last_dyes[PARTS];
+static u8 told_dyes[LOOK_WORDS], last_dyes[LOOK_WORDS];
 static u16 told_pieces[LOOK_WORDS], last_pieces[LOOK_WORDS];
 static u32 told_look = LOOKS, settled;
 static int empty(u32 k);
@@ -504,20 +535,19 @@ static void settle(void) {
     told_look = LOOKS;
     return;
   }
-  const u8 *is = dyes_of(k);
   u16 look[LOOK_WORDS];
   look_at(k, look);
   if (settled < SETTLE) settled++;
   for (u32 p = 0; p < LOOK_WORDS; p++) {
-    if (last_pieces[p] != look[p] || (p < PARTS && last_dyes[p] != is[p])) settled = 0;
+    const u8 dye = *dye_of(k, p);
+    if (last_pieces[p] != look[p] || last_dyes[p] != dye) settled = 0;
     last_pieces[p] = look[p];
-    if (p < PARTS) last_dyes[p] = is[p];
+    last_dyes[p] = dye;
   }
   if (told_look == k && settled < SETTLE) return;
   told_look = k;
   if (worn_look() == LOOKS) told_look = LOOKS; /* emptied, and left so */
-  for (u32 p = 0; p < LOOK_WORDS; p++) told_pieces[p] = look[p];
-  for (u32 p = 0; p < PARTS; p++) told_dyes[p] = is[p];
+  for (u32 p = 0; p < LOOK_WORDS; p++) told_pieces[p] = look[p], told_dyes[p] = last_dyes[p];
 }
 
 /* The look worn as the others are told it, or 0. */
@@ -526,11 +556,14 @@ static const u16 *told(void) {
 }
 
 #define GEAR_FROM 0x30 /* the record's weapon, where `gear` starts */
+static void dress_dye(u8 *slot, u32 dye) {
+  if (dye_known(dye)) slot[DYE_SLOT] = (u8)dye_known(dye), slot[DYE_SLOT + 1] = DYED;
+}
 static const u8 part_kinds[PARTS] = {3, 4, 0, 1, 2};
 void rf_wardrobe_dress(u8 *gear, u32 sex) {
   const u16 *look = told();
   if (!look) return;
-  const u8 *dyes = told_look == told_of() ? told_dyes : dyes_of(worn_look());
+  const int settled_on = told_look == told_of();
   for (u32 p = 0; p < PARTS; p++) {
     u8 *slot = gear + (record_id[p] - 2 - GEAR_FROM);
     if (fits(p, look[p], sex)) {
@@ -540,9 +573,10 @@ void rf_wardrobe_dress(u8 *gear, u32 sex) {
       }
       *(u16 *)(slot + 2) = look[p];
     }
-    if (dye_known(dyes[p])) slot[DYE_SLOT] = (u8)dye_known(dyes[p]), slot[DYE_SLOT + 1] = DYED;
+    dress_dye(slot, settled_on ? told_dyes[p] : *dye_of(worn_look(), p));
   }
   arm(gear, look[WEAPON]); /* gear starts at the weapon */
+  dress_dye(gear, settled_on ? told_dyes[WEAPON] : *dye_of(worn_look(), WEAPON));
 }
 
 /* model(), has_model(players, n, part), the row byte getter and the weapon's model(players, n): $a0
@@ -553,8 +587,9 @@ void rf_hook14(u32 *r) {
   const u32 n = r[1] & 0xff;
   u8 *record = players + PLAYERS_FIRST + n * PLAYER_BYTES;
   u16 theirs[LOOK_WORDS];
-  const u8 *preview = rf_save_preview(n), *dyes;
-  const u16 *look = preview                    ? previewed(preview, theirs, &dyes)
+  u8 dyes[LOOK_WORDS];
+  const u8 *preview = rf_save_preview(n);
+  const u16 *look = preview                    ? previewed(preview, theirs, dyes)
                     : n == players[SAVE_HUNTER] ? worn()
                     : their_look(record, theirs) ? theirs
                                                  : 0;
@@ -612,15 +647,16 @@ struct look_packet {
 struct dyes_packet {
   u32 magic;
   u8 id[PLAYER_ID_BYTES];
-  u8 dyes[PARTS];
-  u8 pad[3];
+  u8 dyes[LOOK_WORDS]; /* the weapon's 0 from discs before it, where this was padding */
+  u8 pad[2];
 };
+_Static_assert(sizeof(struct dyes_packet) == 20, "other hunters' discs take WRD2 at this size");
 
 static u32 seen; /* rf_net_ready's */
 static u32 look_frames;
 static u8 said[LOOK_BYTES];
 static u16 said_weapon;
-static u8 said_dyes[PARTS];
+static u8 said_dyes[LOOK_WORDS];
 static u8 said_any;
 
 static u8 *unit(u32 n) {
@@ -686,8 +722,8 @@ static void say_look(u8 *players, const u8 *own) {
   out.weapon = look ? look[WEAPON] : 0;
   changed |= out.weapon != said_weapon;
   static struct dyes_packet dyes;
-  for (u32 p = 0; p < PARTS; p++) {
-    dyes.dyes[p] = look ? dyes_of(told_of())[p] : 0;
+  for (u32 p = 0; p < LOOK_WORDS; p++) {
+    dyes.dyes[p] = look ? *dye_of(told_of(), p) : 0;
     changed |= dyes.dyes[p] != said_dyes[p];
   }
   if (!changed && look_frames % SAY_EVERY) return;
@@ -698,7 +734,7 @@ static void say_look(u8 *players, const u8 *own) {
     for (u32 k = 0; k < PLAYER_ID_BYTES; k++) dyes.id[k] = out.id[k];
     rf_net_send(rf_net_sock, everyone, NET_PORT_SHARED, &dyes, sizeof dyes);
   }
-  for (u32 p = 0; p < PARTS; p++) said_dyes[p] = dyes.dyes[p];
+  for (u32 p = 0; p < LOOK_WORDS; p++) said_dyes[p] = dyes.dyes[p];
   for (u32 k = 0; k < LOOK_BYTES; k++) said[k] = out.bits[k];
   said_weapon = out.weapon;
   said_any = 1;
@@ -734,7 +770,7 @@ static void hear(const struct look_packet *in) {
   if (same && known) return;
   /* The last look's dyes aren't this one's: its own come in the next packet, or with the next repeat. */
   const int kept = same_id(heard[slot].id, in->id) && same_armor(heard[slot].bits, in->bits);
-  for (u32 p = 0; !kept && p < PARTS; p++) heard[slot].dyes[p] = 0;
+  for (u32 p = 0; !kept && p < LOOK_WORDS; p++) heard[slot].dyes[p] = 0;
   for (u32 k = 0; k < PLAYER_ID_BYTES; k++) heard[slot].id[k] = in->id[k];
   for (u32 k = 0; k < LOOK_BYTES; k++) heard[slot].bits[k] = in->bits[k];
   heard[slot].weapon = in->weapon;
@@ -746,7 +782,7 @@ static void hear(const struct look_packet *in) {
 static void hear_dyes(const struct dyes_packet *in) {
   for (u32 h = 0; h < HEARD; h++) {
     if (!heard[h].used || !same_id(heard[h].id, in->id)) continue;
-    for (u32 p = 0; p < PARTS; p++) heard[h].dyes[p] = in->dyes[p];
+    for (u32 p = 0; p < LOOK_WORDS; p++) heard[h].dyes[p] = in->dyes[p];
   }
 }
 
@@ -862,7 +898,7 @@ static void register_look(u32 k) {
   wearing(look);
   for (u32 p = 0; p < PARTS; p++) look_of(k)[p] = look[p];
   *weapon_of(k) = look[WEAPON];
-  for (u32 p = 0; p < PARTS; p++) dyes_of(k)[p] = 0;
+  undye(k);
   told_look = LOOKS; /* with the new armor, not after it */
   if (rf_save_data()->wardrobe_worn == k + 1) pending = 1;
   say(k, "~C03", "Registered.");
@@ -873,7 +909,7 @@ static void delete_look(u32 k) {
   struct rf_save_data *d = rf_save_data();
   for (u32 p = 0; p < PARTS; p++) look_of(k)[p] = 0;
   *weapon_of(k) = 0;
-  for (u32 p = 0; p < PARTS; p++) dyes_of(k)[p] = 0;
+  undye(k);
   say(k, "~C03", "Deleted.");
   look_name(k)[0] = 0;
   told_look = LOOKS;
@@ -912,11 +948,14 @@ static void ask(u32 what) {
 }
 
 /*
- * The dyes of the look worn: a row for every piece at once, then one a piece,
- * each with its body's dye and its trim's. Opening them wears the look, so what's
- * picked shows on the hunter, who L and R turn.
+ * The dyes of the look worn: a row for everything at once, then the weapon's and one a piece,
+ * each with its body's dye and its trim's. A weapon has only the trim's: its body keeps
+ * its own colors. Opening them wears the look, so what's picked shows on the hunter, who
+ * L and R turn.
  */
-#define DYE_ROWS (PARTS + 1)
+#define DYE_ROWS (LOOK_WORDS + 1)
+/* The parts in the order they're listed: the weapon, then from the head down. */
+static const u8 picked_parts[LOOK_WORDS] = {WEAPON, 1, 2, 3, 4, 0};
 #define TURN 0x2000 /* an eighth */
 static u32 dye_row, dye_side; /* side 0 the body, 1 the trim */
 static u16 heading;           /* the hunter's, before L and R turned them: the game turns them to it over a few frames */
@@ -927,24 +966,28 @@ static const char *const dye_names[DYE_COUNT] = {"Original", "Red",    "Orange",
 
 static u8 *own_unit(void) { return (u32)rf_wardrobe_sync_on ? unit(save[SAVE_HUNTER]) : 0; }
 
+static int weapon_row(u32 row) { return row && picked_parts[row - 1] == WEAPON; }
+/* The side picked on the row picked: a weapon's is its trim, and the next row's is again what it was. */
+static u32 side_picked(void) { return weapon_row(dye_row) ? 1 : dye_side; }
+
 static u32 side_of(u32 dye, u32 side) { return side ? DYE_TRIM(dye) : DYE_BODY(dye); }
 
 /* A row's dye on a side, or DYE_COUNT where the first row's pieces differ. */
 static u32 dye_at(u32 row, u32 side) {
-  const u8 *dyes = dyes_of(cursor);
-  if (row) return side_of(dye_known(dyes[shown_parts[row - 1]]), side);
-  const u32 first = side_of(dye_known(dyes[0]), side);
-  for (u32 p = 1; p < PARTS; p++)
-    if (side_of(dye_known(dyes[p]), side) != first) return DYE_COUNT;
+  if (row) return side_of(dye_known(*dye_of(cursor, picked_parts[row - 1])), side);
+  const u32 first = side_of(dye_known(*dye_of(cursor, 0)), side);
+  for (u32 p = 1; p < (side ? LOOK_WORDS : PARTS); p++)
+    if (side_of(dye_known(*dye_of(cursor, p)), side) != first) return DYE_COUNT;
   return first;
 }
 
 static void set_dye(u32 dye) {
-  u8 *dyes = dyes_of(cursor);
+  const u32 side = side_picked();
   for (u32 row = dye_row ? dye_row : 1; row < (dye_row ? dye_row + 1 : DYE_ROWS); row++) {
-    u8 *at = &dyes[shown_parts[row - 1]];
+    u8 *at = dye_of(cursor, picked_parts[row - 1]);
     const u32 is = dye_known(*at);
-    *at = (u8)(dye_side ? DYE_BODY(is) | dye << 4 : (is & 0xf0) | dye);
+    if (!weapon_row(row)) *at = (u8)(side ? DYE_BODY(is) | dye << 4 : (is & 0xf0) | dye);
+    else if (side) *at = (u8)(dye << 4);
   }
   rf_play_sound(SOUND_MOVED);
 }
@@ -968,11 +1011,12 @@ static void dyeing(u32 b, u32 confirm, u32 back) {
     dye_row = (dye_row + (b & RF_BUTTON_UP ? DYE_ROWS - 1 : 1)) % DYE_ROWS;
     rf_play_sound(SOUND_MOVE);
   } else if (b & (RF_BUTTON_LEFT | RF_BUTTON_RIGHT)) {
+    if (weapon_row(dye_row)) return;
     dye_side ^= 1;
     rf_play_sound(SOUND_MOVE);
   } else if (b & (confirm | RF_BUTTON_SQUARE)) {
     /* Pieces that differ all take what's picked, from Original on. */
-    const u32 is = dye_at(dye_row, dye_side);
+    const u32 is = dye_at(dye_row, side_picked());
     const u32 by = b & confirm ? 1 : DYE_COUNT - 1;
     set_dye(is == DYE_COUNT ? 0 : (is + by) % DYE_COUNT);
   } else if (b & RF_BUTTON_TRIANGLE) {
@@ -1003,7 +1047,6 @@ static void dyeing(u32 b, u32 confirm, u32 back) {
  */
 #define ALL_PARTS 0 /* `shown`: every part's, or picked_parts[shown - 1]'s */
 #define SHOWN (LOOK_WORDS + 1)
-static const u8 picked_parts[LOOK_WORDS] = {WEAPON, 1, 2, 3, 4, 0};
 #define NO_SLOT 0xffff
 static u16 picks[EQUIPMENT_SLOTS]; /* the box slots shown */
 static u16 picks_worn[EQUIPPED_PIECES];
@@ -1122,7 +1165,7 @@ static void open_pieces(u8 *q) {
   view = PICKING;
   q[CARD_PAGE] = 0;
   if (empty(cursor)) /* the dyes of pieces since taken off */
-    for (u32 p = 0; p < PARTS; p++) dyes_of(cursor)[p] = 0;
+    undye(cursor);
   mark_worn();
   set_cards(q);
   rf_play_sound(SOUND_CHOOSE);
@@ -1284,35 +1327,22 @@ static const char *list_names[PAGE];
 static char title[32]; /* "Wardrobe 1/4" */
 static char pieces_title[RF_ITEM_SET_NAME + 40]; /* ~C05, the name, " ~C03(Worn)", ~C00 */
 static char piece[PIECE_COLUMNS * 3 + 16];
-static char help[160];
+static char help[224];
 
-/*
- * The help, with the confirm and back buttons' icons as the disc has them
- * (× and ○, or ○ and × on Japanese discs), filled in by rf_wardrobe_init.
- */
-#define CONFIRM_ICON '1'
-#define BACK_ICON '0'
-static char hints[] = "~B01Wear  ~B02Register\n~B03Delete  ~B07Name\n~B05Dyes";
-static char pieces_hints[] = "~B01Wear  ~B02Register\n~B03Delete  ~B07Name\n~B04Pieces  ~B05Dyes";
-static char pick_hints[] = "~B01Wear  ~B00Back";
-static char swap_hints[] = "~B01Wear  ~B03Take off  ~B00Back"; /* the look has another on that part */
-static char off_hints[] = "~B01Take off  ~B00Back";
-static char dye_hints[] = "~B01Next  ~B03Previous\n~B02Original  ~B00Back";
+/* The help, as a disc that confirms on × has it: rf_copy_buttons gives it the disc's own. */
+static const char *const hints = "~B01Wear  ~B02Register\n~B03Delete  ~B07Name\n~B05Dyes";
+static const char *const pieces_hints = "~B01Wear  ~B02Register\n~B03Delete  ~B07Name\n~B04Pieces  ~B05Dyes";
+static const char *const pick_hints = "~B01Wear  ~B00Back";
+static const char *const swap_hints = "~B01Wear  ~B03Take off  ~B00Back"; /* the look has another on that part */
+static const char *const off_hints = "~B01Take off  ~B00Back";
+static const char *const dye_hints = "~B01Next  ~B03Previous\n~B02Original  ~B00Back";
 static const char *const turn_hint = "\n~B04~B05Turn";
-static char ask_register[] = "Register what you\nwear as this look?\n\n~B01Yes  ~B00No";
-static char ask_replace[] = "Replace this look\nwith what you\nwear?\n~B01Yes  ~B00No";
-static char ask_delete[] = "Delete this look?\n\n\n~B01Yes  ~B00No";
+static const char *const ask_register = "Register what you\nwear as this look?\n\n~B01Yes  ~B00No";
+static const char *const ask_replace = "Replace this look\nwith what you\nwear?\n~B01Yes  ~B00No";
+static const char *const ask_delete = "Delete this look?\n\n\n~B01Yes  ~B00No";
 static const char *const empty_look = "~C10Empty~C00";
 static const char *const worn_mark = "~C03Worn~C00";
 static const char text_format[] = "%s";
-
-static void swap_icons(char *s) {
-  for (; *s; s++) {
-    if (s[0] != '~' || s[1] != 'B' || s[2] != '0') continue;
-    if (s[3] == CONFIRM_ICON) s[3] = BACK_ICON;
-    else if (s[3] == BACK_ICON) s[3] = CONFIRM_ICON;
-  }
-}
 
 /* `s`, cut to `columns` (a UTF-8 character a column), after `p`. */
 static char *cut(char *p, const char *s, u32 columns) {
@@ -1335,7 +1365,7 @@ static void print(u8 *printer, u32 x, u32 y, const char *text) {
 #define SWATCH_STEP 38
 #define SWATCH_W 30
 #define SWATCH_H 10
-static const char *const dye_rows[DYE_ROWS] = {"Everything", "Head", "Chest", "Arms", "Waist", "Legs"};
+static const char *const dye_rows[DYE_ROWS] = {"Everything", "Weapon", "Head", "Chest", "Arms", "Waist", "Legs"};
 /* A dye's swatch: a piece takes its own shades of it. */
 static const u32 dye_rgb[DYE_COUNT] = {0x3a3630, 0xb3392f, 0xb9672a, 0xb8962f, 0x5d8a3a, 0x2f8a86,
                                        0x3d6cb4, 0x7a55ad, 0xb8557f, 0xdcdad3, 0x1c1b20};
@@ -1354,19 +1384,19 @@ static void swatch(u8 *hud, u32 x, u32 y, u32 dye, int on) {
 }
 
 static void draw_dyes(u8 *hud, u8 *printer) {
-  const u32 top = *(const u16 *)(rf_box_template + TEMPLATE_TOP);
+  const u32 top = *(const u16 *)(rf_box_template + TEMPLATE_TOP), picked = side_picked();
   *rf_copy(name_of(rf_copy(pieces_title, "~C05"), cursor), "~C00") = 0;
   rf_list_window(hud, LIST_X, top, DYES_W, DYE_ROWS + 1, DYE_ROWS, dye_rows, pieces_title, dye_row);
   for (u32 row = 0; row < DYE_ROWS; row++)
-    for (u32 side = 0; side < 2; side++)
+    for (u32 side = weapon_row(row); side < 2; side++)
       swatch(hud, SWATCH_X + side * SWATCH_STEP, top + 0x19 + row * LINE + 2, dye_at(row, side),
-             row == dye_row && side == dye_side);
-  const u32 is = dye_at(dye_row, dye_side);
-  char *p = rf_copy(help, dye_side ? "~C05Trim:~C00 " : "~C05Body:~C00 ");
+             row == dye_row && side == picked);
+  const u32 is = dye_at(dye_row, picked);
+  char *p = rf_copy(help, picked ? "~C05Trim:~C00 " : "~C05Body:~C00 ");
   *p++ = 0;
   print(printer, LIST_X + 8, top + 0x19 + DYE_ROWS * LINE, help);
   print(printer, SWATCH_X, top + 0x19 + DYE_ROWS * LINE, is < DYE_COUNT ? dye_names[is] : "Mixed");
-  p = rf_copy(help, dye_hints);
+  p = rf_copy_buttons(help, dye_hints, (u32)rf_box_confirm);
   *rf_copy(p, own_unit() ? turn_hint : "") = 0;
   const u32 y = top + LINE * (DYE_ROWS + 2) + 0x10 + 4;
   dyes_rect.y = (u16)y, dyes_rect.text_y = (s16)(y + 9);
@@ -1386,8 +1416,10 @@ static void draw_picking(u8 *q, u8 *hud) {
   ((void (*)(u8 *))rf_wardrobe_change_draw)(q);
   rf_box_view = 0;
   char *p = name_of(rf_copy(help, "~C05"), cursor);
-  p = rf_copy(rf_copy(p, "~C00\n"), !*(const u32 *)(q + BOX_MENU_CARD) ? off_hints
-                                     : *word_of(cursor, part_of(box_slot(picks[picks_view.at]))) ? swap_hints : pick_hints);
+  p = rf_copy_buttons(rf_copy(p, "~C00\n"),
+                      !*(const u32 *)(q + BOX_MENU_CARD) ? off_hints
+                      : *word_of(cursor, part_of(box_slot(picks[picks_view.at]))) ? swap_hints : pick_hints,
+                      (u32)rf_box_confirm);
   *rf_copy(rf_copy(p, "\n~B07Show: "), show_names[shown]) = 0;
   rf_draw_window(hud, &header_rect, help, ALPHA);
   if (!choosing) return;
@@ -1477,13 +1509,12 @@ static void draw(u8 *q) {
   const char *text = buttons;
   if (view == ASK_DELETE) text = ask_delete;
   else if (view == ASK_REGISTER) text = empty(cursor) ? ask_register : ask_replace;
-  else if (message) {
-    char *p = rf_copy(help, buttons);
+  char *p = rf_copy_buttons(help, text, (u32)rf_box_confirm);
+  if (text == buttons && message) {
     *p++ = '\n';
     *rf_copy(p, message) = 0;
-    text = help;
   }
-  rf_draw_window(hud, &help_rect, text, ALPHA);
+  rf_draw_window(hud, &help_rect, help, ALPHA);
 }
 
 static const char *const label = "Wardrobe";
@@ -1541,10 +1572,6 @@ void rf_wardrobe_init(u32 reason, u8 *s) {
   message = 0;
   told_look = LOOKS;
   rf_box_view = 0;
-  if ((u32)rf_box_confirm == RF_BUTTON_CIRCLE && hints[3] == CONFIRM_ICON) {
-    swap_icons(hints), swap_icons(ask_register), swap_icons(ask_replace), swap_icons(ask_delete),
-        swap_icons(dye_hints), swap_icons(pieces_hints), swap_icons(pick_hints), swap_icons(swap_hints), swap_icons(off_hints);
-  }
   rf_on(RF_HOOK_MENU, menu);
   rf_on(RF_HOOK_PAD, dyes);
   if ((u32)rf_wardrobe_sync_on) rf_on(RF_HOOK_PAD, looks_online);

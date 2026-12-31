@@ -23,11 +23,11 @@ import { saved } from "./save-data.js";
 
 /* --- The sites' table and the patch (src/patches/swap-confirm.ts). --- */
 
-/** Sites a disc, by file: the same in both families but the title's (the EU boot notice, Options' second back). */
+/** Sites a disc, by file: the same in both families but the title's (the EU boot notice, Options' second back) and the Veggie Elder's. */
 const COUNTS = {
   "EBOOT.BIN": [261, 261],
   "game_sub.ovl": [40, 40],
-  "game_task.ovl": [8, 8],
+  "game_task.ovl": [9, 8],
   "lobby_task.ovl": [262, 262],
   "edit_task.ovl": [29, 29],
   "arcade_task.ovl": [76, 76],
@@ -36,7 +36,7 @@ const COUNTS = {
   "download_task.ovl": [34, 34],
   "install_task.ovl": [19, 19],
 } as const;
-const TOTAL = { eu: 739, jp: 737 };
+const TOTAL = { eu: 740, jp: 737 };
 /** Those in a branch's delay slot, on every disc. */
 const SLOTS = 282;
 
@@ -122,7 +122,7 @@ test("swap × and ○ gives the blob each site's address and the disc's button, 
   assert.equal(all[261]!.address, GAME_SUB_BASE + subFirst, "an overlay's from its load address");
   const lobby = swapSiteOffsets(SWAP_SITES.eu["lobby_task.ovl"]);
   assert.deepEqual(
-    all.slice(261 + 40 + 8, 261 + 40 + 8 + 262).map((s) => s.address),
+    all.slice(261 + 40 + 9, 261 + 40 + 9 + 262).map((s) => s.address),
     lobby.map((o) => OVERLAY_BASE + o),
     "every site, gaps past an entry's reach included",
   );
@@ -152,7 +152,7 @@ test("swap × and ○ gives each site the disc's whole word, each word once", ()
     [SITE, SITE | 1, SITE | 2],
   );
   assert.equal(all[260]!.word, SITE | 60, "the list goes on from file to file");
-  assert.equal(all[738]!.word, SITE | (738 % 100));
+  assert.equal(all[739]!.word, SITE | (739 % 100));
 });
 
 test("swap × and ○ refuses a disc with more words in its tests than the table tells apart", () => {
@@ -168,7 +168,7 @@ test("swap × and ○ marks which sites have ○ on the disc", () => {
   const at = swapSiteOffsets(SWAP_SITES.eu["edit_task.ovl"]);
   game.editTask!.ovl.reader.buf.writeUInt32LE(0x30622000, at[1]!); // andi ○
   const table = swapSites(game) as Buffer;
-  const edit = readSwapSites(table).slice(261 + 40 + 8 + 262, 261 + 40 + 8 + 262 + 29);
+  const edit = readSwapSites(table).slice(261 + 40 + 9 + 262, 261 + 40 + 9 + 262 + 29);
   assert.deepEqual(
     edit.map((s) => s.cross),
     edit.map((_, k) => k !== 1),
@@ -192,7 +192,7 @@ test("swap × and ○ gives the blob the branch before each site in a delay slot
     all.flatMap((s, k) => (s.branch === undefined ? [] : [[k, s.branch]])),
     [
       [0, beqzl],
-      [261 + 40 + 8 + 262 + 1, jal],
+      [261 + 40 + 9 + 262 + 1, jal],
     ],
   );
 });
@@ -245,8 +245,8 @@ test("swap × and ○ leaves out a site FUComplete's loader rewrites, on a FUCom
   const fuc = addresses(true);
   assert.equal(fuc.length, TOTAL.eu - 2);
   // The EBOOT's 261 and game_sub's 40, then game_task's and lobby_task's, one fewer each.
-  assert.ok(!fuc.slice(301, 308).includes(task), "game_task's");
-  assert.ok(!fuc.slice(308, 308 + 261).includes(lobby), "lobby_task's");
+  assert.ok(!fuc.slice(301, 309).includes(task), "game_task's");
+  assert.ok(!fuc.slice(309, 309 + 261).includes(lobby), "lobby_task's");
   assert.equal(addresses(false).length, TOTAL.eu, "another disc's loader rewrites nothing");
 });
 
@@ -259,7 +259,7 @@ test("swap × and ○ leaves out a site in a delay slot whose branch FUComplete'
   const all = readSwapSites(swapSites(game, writes) as Buffer).map((s) => s.address);
   assert.equal(all.length, TOTAL.eu - 1);
   // The overlays share addresses: lobby_task's sites are after the EBOOT's, game_sub's and game_task's.
-  const lobby = all.slice(309, 309 + 261);
+  const lobby = all.slice(310, 310 + 261);
   assert.ok(!lobby.includes(slot), "the blob would put the branch back");
   assert.ok(lobby.includes(plain), "the word before one that isn't in a delay slot is left alone");
 });

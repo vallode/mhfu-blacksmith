@@ -25,6 +25,7 @@ import {
   float,
   hitHooked,
   hookHit,
+  hookHitElsewhere,
   penalty,
   questOfferingIn,
 } from "./pact-helpers.js";
@@ -94,6 +95,19 @@ test("clean cuts pays as Bleeding does, and a bounce on a large monster loses it
   const kept = q.cpu.call(q.symbol("rf_pact_record"), []) >>> 0;
   assert.equal((kept >>> 24) & 7 & jackpot, jackpot, "the hunt's record: taken");
   assert.equal((kept >>> 28) & jackpot, 0, "but not held");
+});
+
+test("clean cuts online: a bounce on a monster another console runs loses it too, the hunter's own only", () => {
+  const { q, m } = clean();
+  const elsewhere = (quality: number, hunter = HUNTER) => {
+    q.cpu.setU8(QUALITY, quality);
+    hookHitElsewhere(q, m, 30, hunter);
+    q.frame();
+    return q.cpu.u32(REWARD);
+  };
+  assert.equal(elsewhere(2), 900 + 5500);
+  assert.equal(elsewhere(1, OTHER_HUNTER), 900 + 5500, "another hunter's hit");
+  assert.equal(elsewhere(1), 900, "the bounce lost it");
 });
 
 test("a bounce in the frame of a faint takes the jackpot alone, not the faint back", () => {

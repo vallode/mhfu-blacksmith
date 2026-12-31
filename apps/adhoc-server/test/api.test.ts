@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { handleApi, isId, parseJsonObject, sign, verify, MAX_SKEW_S } from "../src/api.js";
 import { Linker, MemoryStore, SEQUENCE_MS, type HunterRow } from "../src/link.js";
-import { EARLY_TESTER, Marks } from "../src/marks.js";
+import { BUG_HUNTER, EARLY_TESTER, Marks } from "../src/marks.js";
 
 const SECRET = "a shared secret";
 const BODY = '{"discordId":"42"}';
@@ -217,6 +217,23 @@ test("handleApi /marks: `playtester` gives Early Tester past the cutoff, linked 
   });
   assert.deepEqual(ask({ discordId: "42" }), given, "kept without the role");
   assert.deepEqual(ask({ discordId: "43", playtester: true }), { ...given, linked: false });
+});
+
+test("handleApi /marks: `bugHunter` gives Bug Hunter, linked or not, for good", () => {
+  const { store, linker } = makeLinker();
+  const marks = new Marks({ links: store, store, earlyTesterUntil: 0 });
+  const ask = (input: Record<string, unknown>) =>
+    handleApi(linker, "/marks", json({ discordId: "42", ...input }), undefined, marks).json;
+
+  const none = { linked: false, marks: [], shown: 0 };
+  for (const bugHunter of [false, "true", 1, null])
+    assert.deepEqual(ask({ bugHunter }), none, JSON.stringify(bugHunter));
+  const given = { linked: false, marks: [BUG_HUNTER], shown: BUG_HUNTER };
+  assert.deepEqual(ask({ bugHunter: true }), given);
+  assert.deepEqual(ask({ bugHunter: true }), given, "again is no change");
+  store.put(row("aa".repeat(16)));
+  assert.deepEqual(ask({}), { ...given, linked: true }, "there once a hunter is linked");
+  assert.equal(marks.markOf("aa".repeat(16)), BUG_HUNTER);
 });
 
 test("isId: a string of up to 24 digits", () => {

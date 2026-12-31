@@ -52,8 +52,11 @@ import { readTmh, type TmhImage } from "mhfu-extract/src/models/tmh.js";
 import { armorModelPath } from "mhfu-extract/src/tables/armor-models.js";
 import type { GameData } from "../game/load.js";
 
-/** Room the blob keeps for one hunter's vertices and strips. */
-export const GHOST_MAX_VERTS = 1800;
+/**
+ * Room the blob keeps for one hunter's vertices and strips. The larger mesh has
+ * 1727 vertices, and room for one more takes 140 bytes of the town bank.
+ */
+export const GHOST_MAX_VERTS = 1760;
 export const GHOST_MAX_STRIPS = 1024;
 
 const ATLAS_W = 256;

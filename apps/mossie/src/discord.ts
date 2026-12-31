@@ -142,6 +142,7 @@ export interface DiscordUser {
   username: string;
   /** The name they show, if they set one. */
   global_name?: string | null;
+  bot?: boolean;
 }
 
 export interface DiscordMessage {

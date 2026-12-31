@@ -121,6 +121,7 @@
       "This isn't Whetstone's ad hoc server.\nClose the game. In PPSSPP's or the\ngame's Networking set adhoc.vallode.com\nand packet relay (1.20+) to Yes.": "This isn't Whetstone's ad hoc server.\nClose the game. In PPSSPP's or the\ngame's Networking set adhoc.vallode.com\nand packet relay (1.20+) to Yes.",
       "Online Gathering Hall": "Online Gathering Hall",
       "Hall ": "Hall ",
+      "Hunters: ": "Hunters: ",
       "Hunters inside": "Hunters inside",
       "Empty": "Empty",
       "In the hall": "In the hall",
@@ -329,6 +330,12 @@
       "ON": "ON",
       "Time stops and the camera flies:\nSTART ends it.": "Time stops and the camera flies:\nSTART ends it.",
       " mm": " mm"
+    },
+    "ppsspp-text.o": {
+      "~C06PPSSPP is set up for online play.~C00\n\nSave, close the game and start it again from the\nlist in PPSSPP 1.20 or later. Then go online.\n\nWhetstone now has PPSSPP settings of its own:\nchange them in its Game Settings.": "~C06PPSSPP is set up for online play.~C00\n\nSave, close the game and start it again from the\nlist in PPSSPP 1.20 or later. Then go online.\n\nWhetstone now has PPSSPP settings of its own:\nchange them in its Game Settings.",
+      "~C11The settings couldn't be written.~C00\n\nClose the game, then in PPSSPP's Networking\nsettings turn networking on, set the ad hoc\nserver to adhoc.vallode.com, and set packet\nrelay to Yes. That needs PPSSPP 1.20 or later.": "~C11The settings couldn't be written.~C00\n\nClose the game, then in PPSSPP's Networking\nsettings turn networking on, set the ad hoc\nserver to adhoc.vallode.com, and set packet\nrelay to Yes. That needs PPSSPP 1.20 or later.",
+      " Close": " Close",
+      "PPSSPP is set up. Save,\nclose the game and start\nit again from the list in\nPPSSPP 1.20 or later.": "PPSSPP is set up. Save,\nclose the game and start\nit again from the list in\nPPSSPP 1.20 or later."
     },
     "ratio.o": {
       "HUD at edges": "HUD at edges",

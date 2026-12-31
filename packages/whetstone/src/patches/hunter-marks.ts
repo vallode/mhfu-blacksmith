@@ -30,7 +30,18 @@ import { HUNTER_MARKS_OBJECTS } from "../blob/hunter-marks-object.js";
 import type { GameData } from "../game/load.js";
 import type { LoaderFeature } from "../mods.js";
 import type { Report } from "../report.js";
-import { codeSegment, findUnique, hiLo, jumpTarget, masked, maskImmediates } from "./mips.js";
+import {
+  codeSegment,
+  findUnique,
+  hiLo,
+  jalTo,
+  jumpTarget,
+  luiLwAddress,
+  masked,
+  maskImmediates,
+  maskWord,
+} from "./mips.js";
+import { LINK_SIGNATURE } from "./ratio.js";
 import { PLATE_SIGNATURE } from "./two-comrades.js";
 import { findTextDraw, findTextExterns } from "./hud-text.js";
 import { findExtraHunter } from "./extra-hunter.js";
@@ -62,6 +73,41 @@ export function findIconCall(
     return "the name tags' weapon icon call doesn't match";
   }
   return { call, cap: jumpTarget(word(call), call), table: hiLo(word(at + 8), word(at + 12)) };
+}
+
+/**
+ * The fill's own drawing (hud-text.ts's, EU 0x0882D8DC), which goes into the
+ * frame's lists as every flat draw does: `lui $v1, hi; sw; lw $a0, lo($v1)`
+ * loads the global holding the lists object, and its last call links the
+ * block, `link(lists, commands, words, layer)` (ratio.ts's, EU 0x088596C8).
+ */
+const FILL_LISTS_LUI = 0xb8;
+const FILL_LISTS_LW = 0xc0;
+const FILL_LINK_CALL = 0x1d0;
+const LUI_V1 = 0x3c03;
+const LW_A0_V1 = 0x8c64;
+
+/** Where the blob links the marks' sprites: the lists' global and `link`, from the fill at `fill`; or why not. */
+export function findMarkDraw(
+  eboot: Buffer,
+  fill: number,
+): { lists: number; link: number } | string {
+  const segment = codeSegment(eboot);
+  if (!segment) return "the EBOOT isn't an ELF";
+  const word = wordsOf(eboot.subarray(segment.offset), segment.vaddr);
+  const lui = word(fill + FILL_LISTS_LUI);
+  const lw = word(fill + FILL_LISTS_LW);
+  const call = fill + FILL_LINK_CALL;
+  const [link] = findUnique(eboot, segment, [LINK_SIGNATURE.map(maskWord)]);
+  if (
+    lui >>> 16 !== LUI_V1 ||
+    lw >>> 16 !== LW_A0_V1 ||
+    link == null ||
+    word(call) !== jalTo(link)
+  ) {
+    return "the HUD's drawing code doesn't match";
+  }
+  return { lists: luiLwAddress(lui, lw), link };
 }
 
 /** The plate's weapon icon (EU 0x08841BF4): its sprite from the class table, its colour from `$s0`, the coloured sprite's call. */
@@ -165,13 +211,16 @@ export const hunterMarks: LoaderFeature = {
     if (typeof text === "string") return text;
     const draw = findTextDraw(game.eboot, sites.segment);
     if (typeof draw === "string") return draw;
+    const sheet = findMarkDraw(game.eboot, text.rf_fill!);
+    if (typeof sheet === "string") return sheet;
     const net = findGhostNet(game);
     if (typeof net === "string") return net;
     return {
       objects: [...decodeObjects(HUNTER_MARKS_OBJECTS), ...netShareObjects()],
       externs: {
         rf_marks_cap: icon.cap,
-        rf_fill: text.rf_fill!,
+        rf_marks_lists: sheet.lists,
+        rf_marks_link: sheet.link,
         rf_printer: text.rf_printer!,
         rf_text_draw: draw,
         ...netExterns(net),

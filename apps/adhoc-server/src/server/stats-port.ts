@@ -1,6 +1,6 @@
 /** The stats port, for whoever runs the server: the dashboard, its events, /stats and the records. */
 import http from "node:http";
-import { DASHBOARD_HTML } from "../dashboard.js";
+import { dashboardPage } from "../dashboard.js";
 import { handleRecords, RECORDS_PATHS } from "../records-api.js";
 import type { Context } from "./context.js";
 import { Access } from "./access.js";
@@ -38,7 +38,7 @@ export function statsPort(context: Context, monitoring: Monitoring): http.Server
     if (req.url === "/") {
       res.setHeader("Content-Type", "text/html; charset=utf-8");
       res.setHeader("Cache-Control", "no-store");
-      res.end(DASHBOARD_HTML);
+      res.end(dashboardPage(stream.hello()));
       return;
     }
     if (req.url === "/events") {

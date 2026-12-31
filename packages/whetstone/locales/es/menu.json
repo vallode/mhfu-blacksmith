@@ -119,19 +119,20 @@
     "hall-marks.o": {
       "PPSSPP is set up for online play, from\nthe next start on. Save, close the\ngame and start it again, in PPSSPP\n1.20 or later.": "PPSSPP está listo para jugar online\ndesde el próximo inicio. Guarda, cierra\nel juego y vuelve a abrirlo, en PPSSPP\n1.20 o superior.",
       "This isn't Whetstone's ad hoc server.\nClose the game. In PPSSPP's or the\ngame's Networking set adhoc.vallode.com\nand packet relay (1.20+) to Yes.": "Este no es el servidor ad hoc de\nWhetstone. Cierra el juego. En los ajustes\nde red, pon adhoc.vallode.com y activa la\nretransmisión de paquetes (1.20+).",
+      "Online Gathering Hall": "Sala de reunión online",
+      "Hall ": "Sala ",
+      "Hunters: ": "Cazadores: ",
       "Hunters inside": "Cazadores dentro",
       "Empty": "Vacío",
       "In the hall": "En la sala",
       "Out on a quest": "En una misión",
+      " min": " min",
       "~B00 Back": "~B00 Atrás",
       "~B01 Back": "~B01 Atrás",
       "~B01 Join": "~B01 Unirse",
       "~B00 Join": "~B00 Unirse",
       "   ~B07 Refreshing...": "   ~B07 Actualizando",
-      "   ~B07 Refresh": "   ~B07 Actualizar",
-      "Online Gathering Hall": "Sala de reunión online",
-      "Hall ": "Sala ",
-      " min": " min"
+      "   ~B07 Refresh": "   ~B07 Actualizar"
     },
     "helmet.o": {
       "Hide helmet": "Ocultar casco",
@@ -320,6 +321,12 @@
       "Time stops and the camera flies:\nSTART ends it.": "El tiempo se para y la cámara\nvuela: START para salir.",
       " mm": ""
     },
+    "ppsspp-text.o": {
+      "~C06PPSSPP is set up for online play.~C00\n\nSave, close the game and start it again from the\nlist in PPSSPP 1.20 or later. Then go online.\n\nWhetstone now has PPSSPP settings of its own:\nchange them in its Game Settings.": "~C06PPSSPP está listo para jugar online.~C00\n\nGuarda, cierra el juego y ábrelo de nuevo desde\nla lista de PPSSPP 1.20 o más. Luego conéctate.\n\nWhetstone ya tiene ajustes de PPSSPP propios:\ncámbialos en los ajustes del juego.",
+      "~C11The settings couldn't be written.~C00\n\nClose the game, then in PPSSPP's Networking\nsettings turn networking on, set the ad hoc\nserver to adhoc.vallode.com, and set packet\nrelay to Yes. That needs PPSSPP 1.20 or later.": "~C11No se pudieron guardar los ajustes.~C00\n\nCierra el juego y, en los ajustes de red de\nPPSSPP, activa la red, pon adhoc.vallode.com\ncomo servidor ad hoc y pon la retransmisión de\npaquetes en Sí. Hace falta PPSSPP 1.20 o más.",
+      " Close": " Cerrar",
+      "PPSSPP is set up. Save,\nclose the game and start\nit again from the list in\nPPSSPP 1.20 or later.": "PPSSPP está listo. Guarda,\ncierra el juego y ábrelo de\nnuevo desde la lista, en\nPPSSPP 1.20 o posterior."
+    },
     "ratio.o": {
       "HUD at edges": "HUD en los bordes",
       "On a screen narrower\nthan 16:9, keep the quest\nHUD at the top and the\nbottom.": "En pantallas más estrechas\nque 16:9, mantiene el HUD de\nmisión arriba y abajo del\ntodo.",
@@ -327,15 +334,15 @@
       "On a screen wider than\n16:9, how far out to its\nsides the HUD and menus\nsit. Press to move them\nand see where they go.": "En pantallas más anchas que\n16:9, cuánto se separan\nhacia los lados el HUD y los\nmenús. Pulsa para moverlos y\nver dónde quedan.",
       "OFF": "NO",
       "ON": "SÍ",
+      "~C05HUD width~C00   ": "~C05Anchura del HUD~C00   ",
       "~B09 Move   ~B01 OK   ~B00 Cancel\n": "~B09 Mover  ~B01 OK  ~B00 Cancelar\n",
       "~B09 Move   ~B00 OK   ~B01 Cancel\n": "~B09 Mover  ~B00 OK  ~B01 Cancelar\n",
+      "Only on screens wider than 16:9.": "Solo en pantallas de más de 16:9.",
       "FULL": "TOTAL",
       "HUD size": "Tamaño del HUD",
       "How big your health,\nsharpness, name and item\nbar are in a quest. Each\nstays in its corner.": "Tamaño de la salud, el\nafilado, el nombre y la\nbarra de objetos en misión.\nCada uno sigue en su\nesquina.",
       "Minimap size": "Tamaño del minimapa",
-      "How big the minimap is in\na quest. It stays in the\ntop right corner.": "Tamaño del minimapa en\nmisión. Sigue en la esquina\nsuperior derecha.",
-      "~C05HUD width~C00   ": "~C05Anchura del HUD~C00   ",
-      "Only on screens wider than 16:9.": "Solo en pantallas de más de 16:9."
+      "How big the minimap is in\na quest. It stays in the\ntop right corner.": "Tamaño del minimapa en\nmisión. Sigue en la esquina\nsuperior derecha."
     },
     "see-through.o": {
       "Wall transparency": "Muros transparentes",

@@ -61,8 +61,11 @@ online.
 - **Senses and targets are every console's own.** What a monster sees, whom
   it's engaged with, its aggro and its target (`+0x513`, `+0x503`, `+0x514`,
   `+0x554`, `+0x511`) are worked out on each console from the hunters it
-  has, and never sent. So the writes matter on the console that runs the
-  monster, and do nothing harmful elsewhere. A remote hunter's hits add
+  has, and never sent. So the writes matter only on the console that runs the
+  monster, and are made only there (`+0x6DB`): on a copy they'd fight the
+  actions that console sends, as Provoker's did ([Guild perks](guild-perks.md)).
+  The hold is kept on every console, so it goes on if another takes the
+  monster over. A remote hunter's hits add
   their aggro the same way: the console running the monster sees the
   hunter's attack land itself.
 - **The gap:** a console skips a remote hunter's update while that hunter is

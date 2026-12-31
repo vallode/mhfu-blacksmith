@@ -15,7 +15,9 @@ export interface Geometry {
 
 export interface PagePiece {
   names: string[];
+  /** An armor slot, or "weapon". */
   slot: string;
+  /** "f" or "m", or "" for a weapon. */
   sex: string;
   /** Its palette is 5 bits a color: the page gives it back exactly. */
   fiveBit: boolean;
