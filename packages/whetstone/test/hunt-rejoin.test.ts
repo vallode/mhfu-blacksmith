@@ -46,13 +46,13 @@ for (const [region, expected] of Object.entries(ON_DISC)) {
     // It goes in with the system call the game doesn't import.
     const edits = new Edits(game);
     const settings = defaultWhetstoneSettings();
-    const { testing } = applyMods(game, edits, settings, { huntRejoin: true });
-    assert.equal(testing.length, 1);
-    assert.match(testing[0]!, /gets back into it/);
-    // Off with online play, it isn't there.
+    const goesIn = (reports: { summary?: string }[]) =>
+      reports.some((r) => r.summary === "Back into a hunt: on");
+    assert.ok(goesIn(applyMods(game, edits, settings).reports));
+    // Off, or with online play off, it isn't there.
     if (region === "EU") {
-      const offline = { ...settings, "online.play": false };
-      assert.deepEqual(applyMods(game, new Edits(game), offline, { huntRejoin: true }).testing, []);
+      for (const key of ["online.play", "online.huntRejoin"] as const)
+        assert.ok(!goesIn(applyMods(game, new Edits(game), { ...settings, [key]: false }).reports));
     }
     const out = edits.eboot();
     const imports = findImports(out, codeSegment(out)!);

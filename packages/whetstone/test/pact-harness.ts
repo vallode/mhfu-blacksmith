@@ -100,6 +100,7 @@ export const EXTERNS = {
   rf_pact_heat: DRAIN_FROM.heat,
   rf_pact_lava: DRAIN_FROM.lava,
   rf_pact_rest: 0x09a6a1d0, // stamina_add (EU): Winded and Exhausted
+  rf_pact_elder_clock: 0x0886a35c, // quest_time (EU), as an elder dragon's goal asks it for the limit
   rf_pact_village_roll: 0x08855428, // roll(save) (EU): the village's roll after a quest, the round's turn
   rf_pact_perks: 0x08a70000,
   rf_pact_hunt: 2,

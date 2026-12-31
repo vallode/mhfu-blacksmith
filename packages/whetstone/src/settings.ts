@@ -1426,6 +1426,14 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "online.huntRejoin",
+    section: "Online",
+    label: "Back into a hunt",
+    help: "An online quest goes on when a hunter loses connection, and they get back into it by themselves once they're reachable again: the monsters, the clock and the pacts are put together from both sides, and nobody is asked. Their place in the Online Gathering Hall is kept for 5 minutes. Everyone in the party needs a Whetstone that has it. Only with Online on.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "quests.downloads",
     section: "Challenge quests",
     label: "Download quests",

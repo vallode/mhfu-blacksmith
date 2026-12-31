@@ -1472,6 +1472,17 @@ test("a hunter cut off as the party voted takes its pacts up once they're back w
   closeWindow(back.q);
   const said = back.q.cpu.call(back.q.symbol("rf_pact_said"), []) >>> 0;
   assert.equal(said & (2 ** 30), 0, "no lost vote for the log any more");
+  // Past half the quest, the time gone isn't taken for another's Time limit (see_clock).
+  const late = lost();
+  for (const left of [60000, 40000]) {
+    late.q.cpu.setU32(QUEST + 0x10, left);
+    late.q.frame();
+  }
+  hand(late, theirs);
+  closeWindow(late.q);
+  const share = late.q.cpu.call(late.q.symbol("rf_pact_time_share"), []);
+  assert.equal(share, 1, "no Time limit among them");
+  assert.equal(late.q.call(EXTERNS.rf_pact_elder_clock, QUEST, 1), false);
   // It's handed on every second: once is enough.
   hand(back, theirs);
   assert.deepEqual(back.q.windows(), []);

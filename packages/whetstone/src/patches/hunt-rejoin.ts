@@ -1,8 +1,8 @@
 /**
- * Hunt rejoin (for testing in game, `ModsOptions.huntRejoin`): a party that a
+ * Hunt rejoin (`online.huntRejoin`, with `online.play`): a party that a
  * lost connection split in two is put back together in the middle of its
  * quest. The blob code is `blob/hunt-rejoin.c`; `docs/hunt-rejoin.md` has the
- * design, and what's left before players can have it.
+ * design.
  *
  * What the game does (EU addresses; the EBOOT's code is the same on every
  * disc but for where it is):
@@ -58,7 +58,7 @@ import {
   wordsOf,
 } from "./village-ghosts.js";
 
-const TITLE = "Hunt rejoin (testing)";
+const TITLE = "Back into a hunt";
 
 /** The session's setup, where it clears it and what each member has sent: `lui $a0; addiu $a0` each. */
 const SETUP = site(0x088a9914, 0x088a9914, 0x088ac798);
@@ -256,12 +256,12 @@ const report = (applied: boolean): Report => ({
       : "Not on this disc: the code loader isn't on it.",
   ],
   lines: [],
-  summary: applied ? "Hunt rejoin: on (testing)" : "Hunt rejoin: not applied",
+  summary: applied ? "Back into a hunt: on" : "Back into a hunt: not applied",
 });
 
 export const huntRejoin: LoaderFeature = {
   title: TITLE,
-  on: (settings) => settings["online.play"],
+  on: (settings) => settings["online.huntRejoin"] && settings["online.play"],
   prepare: ({ game, sites }) => {
     if (typeof sites === "string") return sites;
     const found = findHuntRejoin(game);

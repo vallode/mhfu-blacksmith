@@ -151,16 +151,21 @@ function hunt({
   cpu.native.set(AT.rf_print, () => (lines.push(cpu.string(arg(4))), 0));
   g.init();
 
+  /** Whether it's still on the loading screen, though the party has met. */
+  const loading = { on: false };
   let heard = 0;
   /** One second at a time: what comes in, then the frames. */
   const seconds = (count: number, comes: () => void) => {
     for (let k = 0; k < count * 2; k++) {
       comes();
-      for (let f = 0; f < 15; f++) g.hook(HOOK.pad, CTRL);
+      for (let f = 0; f < 15; f++) {
+        g.hook(HOOK.pad, CTRL);
+        if (!loading.on) g.hook(HOOK.questFrame, HUD);
+      }
     }
   };
   return {
-    ...{ cpu, state, seconds, said, able, net, pact },
+    ...{ cpu, state, seconds, said, able, net, pact, loading },
     tells: () => tells,
     hooks: (args: number) => g.hook(8, args),
     /** The features' shared socket's number. */
@@ -1251,6 +1256,16 @@ test("each disc says it has this every few seconds of a quest, and at once on a 
   h.quests(true);
   h.seconds(10, h.ping);
   assert.equal(h.able.length, 5);
+});
+
+test("a disc says nothing of it on the loading screen, where the server lets a silent hunter go", () => {
+  const h = hunt();
+  h.loading.on = true;
+  h.seconds(10, h.ping);
+  assert.deepEqual(h.able, []);
+  h.loading.on = false;
+  h.seconds(1, h.ping);
+  assert.deepEqual(h.able, [VERSION, VERSION]); // and once more, to those it hears from
 });
 
 test("a disc answers one it hears from for the first time: the last to load missed what was said", () => {

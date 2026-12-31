@@ -50,6 +50,8 @@ __attribute__((weak)) extern const u8 rf_pact_heat[];
 __attribute__((weak)) extern const u8 rf_pact_lava[];
 /* Winded and Exhausted (src/patches/pact-rest.ts): stamina_add, the hunter's stamina recovery's target, or 0 where it isn't found */
 __attribute__((weak)) extern const u8 rf_pact_rest[]; /* weak, so a 0 reads as none */
+/* Time limit (src/patches/pact.ts, findElderClock): quest_time, as an elder dragon's goal asks it for the limit, or 0 where it isn't found */
+__attribute__((weak)) extern const u8 rf_pact_elder_clock[]; /* weak, so a 0 reads as none */
 /*
  * The village's roll after a quest (src/patches/stay-in-bed.ts, findVillageRoll),
  * the round's turn, or 0 where it isn't found: then a quest cleared turns it.
@@ -711,6 +713,15 @@ static s32 time_seen; /* the clock when the quest frame hook last ran */
 static s32 held_time; /* the clock while the window is open */
 /* The time played when a pact failed the quest (Quest Info's time spent from then on), or -1. */
 static s32 failed_spent = -1;
+/*
+ * Online, another hunter's game took this one's clock down (see_clock in pact-keep.c): the clock and the
+ * file's limit as last seen (0: not yet), and by what.
+ */
+static s32 clock_was, limit_was;
+static u8 clock_taken;
+#define TAKEN_CUT 1  /* a Time limit this hunter has no part in */
+#define TAKEN_DOWN 2 /* a pact failed the quest */
+static void see_clock(u8 *q);
 static u8 stopped;    /* the pact paused the game */
 static s32 pays;      /* the quest's reward zenny when the window opened, before any pact */
 static u8 closing;    /* the pact was sealed: its cards show it, then the window closes */
@@ -1257,9 +1268,11 @@ static void quest_frame(u8 *q) {
   if (state == IDLE || rf_clock_restarted(t, time_seen)) {
     forget();
     faint_cause = 0; /* never an old quest's for a new faint */
+    clock_was = limit_was = clock_taken = 0; /* the quest's, not its pacts': not in forget, which a late deal calls midway */
     state = SETTLING;
     settle = 0;
   }
+  see_clock(q);
   /*
    * Online, asking starts the vote, whose time the server counts: not before the quest's opening
    * cutscene is over (Lao-Shan Lung's is a minute long), as no window shows during it.

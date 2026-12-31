@@ -734,8 +734,6 @@ export interface ModsOptions {
   duelTest?: boolean | "kitchen";
   /** For testing in game: a copy of the hunter goes on every quest in the fifth player slot (`src/patches/extra-hunter.ts`). */
   extraHunter?: boolean;
-  /** For testing online: a party split by a lost connection is put back together in its quest (`src/patches/hunt-rejoin.ts`). */
-  huntRejoin?: boolean;
   /**
    * For testing in game: the item pouch has this many slots (a multiple of 8, 24 to 48) on every
    * save (`src/patches/pouch-slots.ts`), not the Guild perks' (Belt Pouch and on).
@@ -1310,7 +1308,7 @@ function addMenuFeatures(plan: LoaderPlan, group: MenuGroup) {
 
 /**
  * A randomizer's own blob features (`ModsOptions.features`), the testing
- * hunter and pouch slots, and the Hunter's Pact after them, as it always has been.
+ * hunter, hunt rejoin and pouch slots, and the Hunter's Pact after them, as it always has been.
  */
 function prepareOwnFeatures(plan: LoaderPlan) {
   const { game, edits, settings, options } = plan.context;
@@ -1320,7 +1318,7 @@ function prepareOwnFeatures(plan: LoaderPlan) {
   for (const feature of [
     ...(options.features ?? []),
     ...(options.extraHunter ? [extraHunter] : []),
-    ...(options.huntRejoin ? [huntRejoin] : []),
+    huntRejoin,
     // The pouch's slots: the Guild perks' (perks-pouch.c), or for testing a number for every save.
     ...(options.pouchSlots || settings["guild.perks"] ? [pouchSlots(options.pouchSlots ?? 0)] : []),
     ...(pact ? [pact] : []),
@@ -1846,11 +1844,6 @@ function testingNotes(options: ModsOptions, blob: LinkedBlob): string[] {
   if (blob.pactIn && options.pactTest) {
     notes.push(
       "Pact test: the Hunter's Pact's marks (600), kept jackpots (10) and Guild Points (1,000,000) start high. This disc is not for play.",
-    );
-  }
-  if (options.huntRejoin && blob.prepared.has(huntRejoin)) {
-    notes.push(
-      "Hunt rejoin: a hunter whose connection was lost in a quest gets back into it. This disc is not for play.",
     );
   }
   return notes;
