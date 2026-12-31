@@ -17,6 +17,7 @@ import {
   eliteObjects,
   eliteQuests,
   encodeEliteQuests,
+  findBoardPage,
   findEliteCard,
   findMonsterBase,
   rendererExterns,
@@ -100,6 +101,10 @@ const EXTERNS = {
 const CARD = 0x09a8ca40;
 const TOWN_HUD = 0x09a04ba0;
 const COUNTER = 0x09b0ffc0;
+/* The Quest Board's page of a posted quest, its object, and the poster's MAC it points at. */
+const PAGE = 0x09a90858;
+const BOARD = 0x09b10100;
+const BOARD_POSTER = 0x09b10300;
 /** Where monster slot k's spawn record is in the quest file: one a slot. */
 const RECORDS = 0x400;
 const RECORD_BYTES = 60;
@@ -233,7 +238,7 @@ function quest(
         rf_rejoin_zenny_moved: REJOIN,
       }),
       ...(fortune && { rf_perks_fortune_again: FORTUNE_AGAIN }),
-      ...(online && { ...NET_EXTERNS_AT, rf_who_members: MEMBERS_GLOBAL }),
+      ...(online && { ...NET_EXTERNS_AT, rf_who_members: MEMBERS_GLOBAL, rf_elite_page: PAGE }),
       ...(emergency && { rf_emergency_on: EMERGENCY_ON, rf_emergency_second: EMERGENCY_SECOND }),
     },
     data: {
@@ -402,16 +407,11 @@ function quest(
     cpu.call(hooks.stubs[2]!, [COUNTER]);
     return [...bands];
   };
-  /** Back to the village after a quest, as its end is: the next round. */
-  const village = () => {
-    task("lobby_task");
-    frame();
-    task("game_task");
-  };
+  /** One of hook 8's calls of `fn(a, b)`: the hook, then the game's own if it left it. */
   const MENU_ARG = 0x09f10200;
-  const invokeOp = (fn: number, m: number, pc: number) => {
-    cpu.setU32(MENU_ARG, m);
-    cpu.setU32(MENU_ARG + 4, pc);
+  const menuCall = (fn: number, a: number, b = 0) => {
+    cpu.setU32(MENU_ARG, a);
+    cpu.setU32(MENU_ARG + 4, b);
     cpu.setU32(MENU_ARG + 8, 0);
     cpu.setU32(MENU_ARG + 12, 0);
     cpu.setU32(MENU_ARG + 28, fn);
@@ -419,24 +419,31 @@ function quest(
     cpu.setU32(MENU_ARG + 36, 0);
     g.hook(8, MENU_ARG);
     if (cpu.u32(MENU_ARG + 32) === 1) return cpu.u32(MENU_ARG + 36);
-    return cpu.call(fn, [m, pc]);
+    return cpu.call(fn, [a, b]);
+  };
+  /** Back to the village after a quest, as its end is: the next round. */
+  const village = () => {
+    task("lobby_task");
+    frame();
+    task("game_task");
   };
   const rested = () => cpu.call(g.symbol("rf_elite_rested"), []);
   const callRoute = (m: number, bytes: number[]) => {
     const pc = 0x09f10000;
     bytes.forEach((b, k) => cpu.setU8(pc + k, b));
-    return invokeOp(OP_ROUTE, m, pc);
+    return menuCall(OP_ROUTE, m, pc);
   };
   const callMove = (m: number, area: number, speed = 0x0a) => {
     const pc = 0x09f10100;
     cpu.setU8(pc, (area >> 8) & 0xff);
     cpu.setU8(pc + 1, area & 0xff);
     cpu.setU8(pc + 2, speed);
-    return invokeOp(OP_MOVE, m, pc);
+    return menuCall(OP_MOVE, m, pc);
   };
   return {
     ...{ cpu, g, frame, monster, load, clock, task, resized, draws, chances, header },
     ...{ card, village, rested, opCalls, callRoute, callMove, capture, goals },
+    ...{ menuCall, bands },
     /** Whether an emergency's second hunt is under way, as `rf_emergency_on` answers. */
     setEmergency: (on: boolean) => (emergencyOn = on ? 1 : 0),
   };
@@ -1292,7 +1299,24 @@ function party(chance = 50) {
     q.frame();
     return cpu.u16(m + 0x41e) === 720;
   };
-  return { ...q, said, takes, tookBefore, hears, plays, online };
+  let pages = 0;
+  cpu.native.set(PAGE, () => {
+    assert.equal(arg(0), BOARD);
+    assert.equal(q.bands.length, 0, "the band goes on after the page");
+    return pages++;
+  });
+  /** The Quest Board's page of quest `id`, which `poster` posted (null: none yet): the band's fills. */
+  const page = (id: number, poster: Buffer | null) => {
+    q.bands.length = 0;
+    cpu.setU16(BOARD + 4, id);
+    cpu.setU32(BOARD + 0x1c, poster ? BOARD_POSTER : 0);
+    if (poster) cpu.write(BOARD_POSTER, poster);
+    const drawn = pages;
+    q.menuCall(PAGE, BOARD);
+    assert.equal(pages, drawn + 1, "the game's page is drawn once");
+    return [...q.bands];
+  };
+  return { ...q, said, takes, tookBefore, hears, plays, online, page };
 }
 
 /** Whether ONE_MONSTER's is an elite in rounds 1, 2, 3 and so on, as their own hunter's card says. */
@@ -1318,6 +1342,31 @@ test("online, a quest has the elites of the hunter who posted it, not each hunte
     if (rounds[round - 1] !== rounds[q.said.at(-1)! - 1]) apart++;
   }
   assert.ok(apart > 5, "this hunter's own rounds rolled otherwise");
+});
+
+test("the Quest Board's page of a posted quest has the card's band, in its poster's round", () => {
+  const rounds = byRound(40);
+  const own = quest(100).card(ONE_MONSTER.id);
+  assert.equal(own.length, 1);
+  const q = party();
+  q.task("lobby_task");
+  q.frame();
+  assert.deepEqual(q.page(ONE_MONSTER.id, MAC.host), [], "the host hasn't been heard");
+  let apart = 0;
+  for (const [k, elite] of rounds.entries()) {
+    q.hears(MAC.host, k + 1);
+    q.hears(MAC.other, k + 2);
+    q.frame();
+    assert.deepEqual(q.page(ONE_MONSTER.id, MAC.host), elite ? own : [], `round ${k + 1}`);
+    if (elite !== rounds[0]) apart++;
+  }
+  assert.ok(apart > 5, "this hunter's own round, 1, rolls otherwise");
+  for (const round of [1, 2, 3, 4, 5, 6]) {
+    q.cpu.setU32(ROUND, round);
+    assert.deepEqual(q.page(ONE_MONSTER.id, MAC.own), q.card(ONE_MONSTER.id), "their own");
+  }
+  assert.deepEqual(q.page(ONE_MONSTER.id, null), [], "no poster");
+  assert.deepEqual(q.page(9999, MAC.host), [], "a quest with no elites");
 });
 
 test("online, health another console sent before it scaled an elite is scaled as it's heard", () => {
@@ -3458,6 +3507,8 @@ test("elites follow only where the renderer was found, on the stage lists and AI
 
 /* The card's town HUD and layout, on each disc: JP's loads the HUD earlier in the card. */
 const CARD_HUDS = { EU: 0x089cbbec, US: 0x089cbd0c, JP: 0x089c6cbc, FUC: 0x089c6cbc };
+/* The Quest Board's page of a posted quest. */
+const BOARD_PAGES = { EU: 0x09a90858, US: 0x09a90958, JP: 0x09a8b8d8, FUC: 0x09a8b8d8 };
 for (const region of ["EU", "US", "JP", "FUC"] as const) {
   const disc = realDisc(region);
   test(
@@ -3472,6 +3523,16 @@ for (const region of ["EU", "US", "JP", "FUC"] as const) {
       assert.equal(card.externs.rf_card_hud, CARD_HUDS[region]);
       const { rf_elite_band_x: x, rf_elite_band_y: y, rf_elite_band_w: w } = card.externs;
       assert.deepEqual([x, y, w], [236, 59, 232]);
+      const find = (externs: Record<string, number>) =>
+        findBoardPage(ovl.reader.buf, ovl.loadBase, externs);
+      const page = find(card.externs);
+      assert.ok(typeof page !== "string", String(page));
+      assert.equal(page.target, BOARD_PAGES[region]);
+      assert.equal(
+        typeof find({ ...card.externs, rf_elite_band_y: 60 }),
+        "string",
+        "laid out alike",
+      );
       const ops = findChaseOps(game.gameTask);
       assert.ok(typeof ops !== "string", String(ops));
       assert.equal(ops.calls.length, 2);

@@ -1,11 +1,14 @@
 /**
  * Elites in a party's quest (`blob/elite-share.c`): every game has the ones of
- * the hunter who posted it, whatever each one's own save would have rolled.
+ * the hunter who posted it, whatever each one's own save would have rolled,
+ * and so has the Quest Board's page of it the purple band, or not.
  */
+import sharp from "sharp";
 import { AT, GAME } from "../layout.js";
 import { questId } from "../quest.js";
 import { isPointer } from "../world.js";
 import type { Member } from "./member.js";
+import { ASKS, step } from "./quest-board.js";
 import type { PartyTest } from "./tests.js";
 
 /** Low Rank's chance in a thousand, which the quest has. */
@@ -42,6 +45,18 @@ async function look(
   };
 }
 
+/** How much purpler than grey a part of a picture is, clear of the page's text: red and blue over green. */
+async function purple(file: string, top: number): Promise<number> {
+  const part = sharp(file).extract({ left: 240, top, width: 40, height: 10 });
+  // Made into a picture first: stats() reads the whole of the file it was given.
+  const { channels } = await sharp(await part.png().toBuffer()).stats();
+  const [r, g, b] = channels.map((c) => c.mean);
+  return (r! + b!) / 2 - g!;
+}
+
+/** Whether the Quest Board's page in a picture has the band: its title's row against the empty one under it. */
+const hasBand = async (file: string) => (await purple(file, 64)) - (await purple(file, 122)) > 8;
+
 /** The quest a party posts (`HUNT`): EU's Tigrex, or 3★'s last. */
 const QUEST = GAME === "eu" ? 1201 : 1022;
 
@@ -58,7 +73,18 @@ export const elites: PartyTest = {
     for (const m of guests) await m.eliteRound(roundWhere(QUEST, !elite, 2000 + m.index * 1000));
     await party.gather();
     await party.each((m) => m.postQuest(), [host]);
-    await party.each((m) => m.joinQuest(), guests);
+    await party.each(async (m) => {
+      await m.openBoard();
+      await m.pressUntil("cross", "the quest's page", async () => (await step(m)) === ASKS);
+      await m.wait(1);
+    }, guests);
+    const pages = await party.pictures("page");
+    for (const m of guests) {
+      const page = pages[m.index]!;
+      if ((await hasBand(page)) !== elite)
+        throw new Error(`${m.name}'s Quest Board has ${elite ? "no" : "a"} purple band: ${page}`);
+    }
+    await party.each((m) => m.takesQuest(), guests);
     await party.each((m) => (m === host ? m.depart() : m.ready()));
     await party.arrive();
     const id = await questId(host);

@@ -1257,6 +1257,7 @@ function newLoaderPlan(context: StaticContext, reports: Report[]): LoaderPlan {
     elites: false,
     chaseCalls: [],
     sightCalls: [],
+    boardPageCalls: [],
     aggressionIdle: false,
     calmSites: null,
     boosts: {
@@ -1570,7 +1571,16 @@ function hitSite({ pactPart }: LoaderPlan, cut: LoaderCut): HitSite | undefined 
 
 /** Hook 8's calls in the order they're numbered, which is part of the disc. */
 function hookEightCalls(
-  { fixedParts, calmSites, chaseCalls, sightCalls, onlineParts, parts, rewardColors }: LoaderPlan,
+  {
+    fixedParts,
+    calmSites,
+    chaseCalls,
+    sightCalls,
+    boardPageCalls,
+    onlineParts,
+    parts,
+    rewardColors,
+  }: LoaderPlan,
   menuCalls: readonly CallGroup[],
   cut: LoaderCut,
   town: LoaderCall | null,
@@ -1604,6 +1614,8 @@ function hookEightCalls(
     },
     // The pact's and a randomizer's features' calls.
     { calls: parts.flatMap((p) => p.calls ?? []), share: "file" },
+    // elite-share.c knows its call by its target.
+    { calls: boardPageCalls },
     // The town bank's read, after the overlay loader's (runtime.c knows it by its target): last,
     // so a disc with a bank moves no other call's site.
     { calls: town ? [town] : [] },
