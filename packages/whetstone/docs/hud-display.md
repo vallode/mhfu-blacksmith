@@ -98,6 +98,13 @@ much further, and the notice sits over the shots. There's no room for it over
 the list, nor beside a Hunting Horn's songs, wherever the bar is: it waits for
 either to close, and its time with it.
 
+The shots drawn under a bowgun's scope (y 195 to 209) would be behind that bar,
+so they go up over it: between it and the cross on a smaller HUD, over the cross
+at full size or with the list open. The same routine (EU 0x088428EC) prints
+RELOAD or LOADING on the cross while there's nothing to fire: no shots in the gun
+(hunter `+0x67c`), none left to load (`+0x646`), or a reload playing (motions
+1404, 1422 and 1423). The signs stay there.
+
 ## Testing it
 
 `hunt party hud-display` ([Parties](hunting-bugs.md)) puts a hunter on each setting in one
