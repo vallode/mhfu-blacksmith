@@ -58,6 +58,8 @@ static int standing(const u8 *h) {
 
 /* Monster `m` goes for hunter `h`. */
 static void call_to(u8 *m, const u8 *h) {
+  /* Online, only where it's run, as Provoker's: on a copy these would fight what the console that runs it sends. */
+  if (!m[MONSTER_CONTROLLED]) return;
   const u32 hi = *(const u16 *)(h + HUNTER_INDEX) & (MAX_HUNTERS - 1);
   const u8 *chunk = rf_em_chunks + m[UNIT_TYPE] * EM_CHUNK_BYTES;
   if (m[MONSTER_AWARE] != 1) {

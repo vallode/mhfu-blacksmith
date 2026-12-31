@@ -145,7 +145,13 @@ test("so do the readers of hits on a monster another console runs", () => {
   const readers = readdirSync(blob)
     .filter((f) => f.endsWith(".c"))
     .filter((f) => / rf_on_hit_elsewhere\(\w+\);/.test(read(f)));
-  assert.deepEqual(readers.sort(), ["damage.c", "hunt-stats.c", "monster-hp.c", "sleep-grace.c"]);
+  assert.deepEqual(readers.sort(), [
+    "damage.c",
+    "hunt-stats.c",
+    "monster-hp.c",
+    "pact.c",
+    "sleep-grace.c",
+  ]);
   assert.ok(readers.length <= room);
 });
 

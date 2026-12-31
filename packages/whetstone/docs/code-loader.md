@@ -1039,8 +1039,9 @@ rf_hit_elsewhere` to the runtime's `rf_hook16`, which does the rest of the funct
 (`+0x3CF` 2, `+0x4C0` run out), 1.1 times for `+0x3CF` 3 and 4, by `$f29` and
 `$f27`, a quarter from a monster, at least 1, then the element and Felyne
 Constructor (`rf_damage_elsewhere`, `blob/hit-sum.h`). It hands the hit to the
-readers `rf_on_hit_elsewhere` registered: damage numbers, monster health and
-hunt statistics. `$fp` isn't 0 for a hit that does none. The answer matches the
+readers `rf_on_hit_elsewhere` registered: damage numbers, monster health,
+hunt statistics, sleep grace and the Hunter's Pact (Bloodthirst's heal and Clean
+cuts' bounce). `$fp` isn't 0 for a hit that does none. The answer matches the
 other console's: the affinity in the power, and the swings that carry a
 status, come from the hunter's `+0x322`, rolled as a move starts (EU
 0x09A67584) and sent in its packet (EU 0x09A71BB4, 0x09A72250).

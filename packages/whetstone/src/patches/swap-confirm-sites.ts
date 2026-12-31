@@ -21,7 +21,10 @@
  * boot, with the build's setting until a save is loaded. A few sites are in one
  * disc's overlay only (the EU boot notice's confirm in `demo_task`, and a second
  * test of Options' back in `option_task`); they're the EU release's own, and
- * trade like the rest.
+ * trade like the rest. One was added by hand, in the EU's `game_task` only: the
+ * Veggie Elder's text (EU 0x09A702CC), which goes on at × on the Japanese disc
+ * too, so comparing the discs doesn't find it. Left alone there, × is what
+ * the swap makes confirm.
  */
 export const SWAP_SITE_FILES = [
   "EBOOT.BIN",
@@ -44,7 +47,7 @@ export const SWAP_SITES: Readonly<Record<"eu" | "jp", Readonly<Record<SwapSiteFi
       "lez 2 28 7 16 h 2 2 5w 3 a 19 c l 3 1h 1z 39 f 3 a t 5 p 3 11 3 c 53 7 2 1l t 1g d 2 36 2 4t b 2 6 3 26 i 10 3p d i 2n 4 15 2j u 44y 2 2l 3w 2p 2c 1r 2 3c r 4 37i 1i 2 d p 2 1l 2 9ee 11 q 3o3 22 u6 2r k 4 cq 2 33 cq 1k 4t 2 51 1n 2 1j l fz 3 7 u 1z dm 11a 3p 2 d p 2 1l 2 6sg 40 n9 dc x 2 1m e4 78 5 ypn 6n 3p 2q cg 1d hx 23 27g 15 kl 1j g4 r2 ag i0 10 cb 1c izi 3n e 1c srv j h 23 2 5r l 2e j h cr j h 2m j h 21 1e j h 3b j h nb q 5u j h 33 8x j h 74 j h 85 j h 2m j h 8p 1s 15 j h 4r 5a j h 2n j h 2t 14 4 24 13 h 1rd m 36 j h z 1z j h 8p q 3a j h z 1z j h 100p cu 2d z 21 1w 4 1m 1k 1a 5s 2 60 2 3a 39 c 2 3r c 2 2s 5h z 1r p 1t 4 25 w w w p 3 4v 34 1w 22 1g 4 j as 11",
     "game_sub.ovl":
       "2zl 2 21 2 1c c 2hi 2 52 2 3y 2 6j 2 5z 2 8e 1f gc 2 3h 2 21 5a 2f 1a 23 b 1i 5 gj 3 2p b 1i b b 1p 6ms 2",
-    "game_task.ovl": "126 vg 1far 10q 27 5i8 40o7 1a",
+    "game_task.ovl": "126 vg bjd 13re 10q 27 5i8 40o7 1a",
     "lobby_task.ovl":
       "4l 2 5l 2 1c 2 2g 2 9v 11 9l 2 3h 5 2v 1m 5 cp 2 1z 6n 2 3p 15d 2 2l 4r 2 x8 2 1i 2 nk 2 hr 2 3h b 1wl 2 68 2 1n 2 2b 2 26 2 2m 2 2i 2 1y 5 y 2 2n 2 9i 2 1j 1d s 2 4fc 2l 3q go 2f 4e 2 bv 2 h 4j 7ll 23 34d 2 2l 2 4f 2 cd 1g 3j 2 60r ce 2 mh 2 38 br 2t 1p 143 3fn z f 5j 2 8c 2 1vg 2e om 2 fw 2 jg 2 lg 2 1s 2 86p 2 6o 2 z1 2 2q 2 1s2 2 1cq 2 2cg 2 li 2 40 2 28s 1c9 6f 4m 25 j 323 1e 5 26 1j i 1c0 k0 sh vh3 a 3h 7 q 2i 2 3d 2 25 22 s 6i 2 d p 5d 2 2o 2 28 3 2f 4o 2 4j 2 4a 2 5t 8 1u q 3x 6 2 1q 2f 37 2 13 3n 6l 8 65 3 23 1q n 3g 2i 2o 17 5i 1 2t 2 2n 2 3a 2 4u 2c 2 3v 1p 2 7f 2l 2 22 1g 1y 8f 2 8 26 7 e2 20 2 10 2 3w 22 15 m 3a r 12 1a 2vg 5 zs 2 d 5 e f c 2 3 p f 4 33k 2 2rf 2 8h d 3k 2",
     "edit_task.ovl": "2p m d5 2 26 i 2 20 2 28 2 bu 2 1r 5o 2 1q 4c 2 18 cq by 5 3 2 2t2 16 4z 2",

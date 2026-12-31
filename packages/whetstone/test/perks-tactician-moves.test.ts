@@ -115,13 +115,14 @@ function world() {
   const monster = (
     slot: number,
     m: number,
-    { area = 7, hp = 100, flags = 1, species = 1 } = {},
+    { area = 7, hp = 100, flags = 1, species = 1, controlled = 1 } = {},
   ) => {
     cpu.setU32(MANAGER + 0x1220 + slot * 4, m);
     cpu.setU8(m + 0x1e8, species);
     cpu.setU8(m + 0x4, flags);
     cpu.setU16(m + 0x29a, area);
     cpu.setU16(m + 0x2e4, hp);
+    cpu.setU8(m + 0x6db, controlled); // whether this console runs it: always, offline
   };
   const frame = () => cpu.call(hooks.stubs[0]!, [HUD]);
   const hit = (site: number, dmg = 0) => {
@@ -243,6 +244,25 @@ test("Provoker leaves monsters in other areas and small monsters alone", () => {
   w.frame();
   assert.equal(w.cpu.u8(MONSTER + 0x511), 0);
   assert.equal(w.cpu.u8(MONSTER + 0x503), 0);
+});
+
+test("Provoker leaves a monster another console runs alone, and starts its wait once this one does", () => {
+  const w = world();
+  w.own("Provoker");
+  w.monster(0, MONSTER, { controlled: 0 });
+  w.cpu.setU8(MONSTER + 0x511, 2);
+  for (let k = 0; k < 200; k++) w.frame();
+  assert.equal(w.cpu.u8(MONSTER + 0x511), 2, "the target that console sent");
+  assert.equal(w.cpu.u8(MONSTER + 0x503), 0);
+  assert.equal(w.cpu.u32(MONSTER + 0x554), 0);
+  assert.equal(w.cpu.u32(MONSTER + 0x638) & 0x400, 0, "no rage of its own");
+
+  w.cpu.setU8(MONSTER + 0x6db, 1);
+  for (let k = 0; k < 149; k++) w.frame();
+  assert.equal(w.cpu.u8(MONSTER + 0x511), 0);
+  assert.equal(w.cpu.u32(MONSTER + 0x638) & 0x400, 0, "the full wait");
+  w.frame();
+  assert.equal(w.cpu.u32(MONSTER + 0x638) & 0x400, 0x400);
 });
 
 test("Provoker waits again after a rage, and doesn't ask for one during it", () => {

@@ -100,7 +100,6 @@ enum { WL_EMPTY = 0, WL_MELEE = 1, WL_RANGED = 2, WL_ARMOR = 3, WL_DECO = 4 };
 /* Smithy object fields (weapon-tree.c / new-gear.c / decoration-names.c). */
 #define STEP_TARGETS 7
 #define STEP_ASK 8
-#define S_INFO 0x22
 #define S_WHO 0x30
 #define S_INFO_SLIDE 0x38
 #define S_MESSAGE 0x08 /* where the menus' fields start */
@@ -928,7 +927,7 @@ static u32 ask_to_make(u8 *o, u32 idx) {
   *(u32 *)(o + S_MENU) = (u32)(deco ? rf_wl_menu_deco : armor ? rf_wl_menu_armor : rf_wl_menu_weapon);
   o[S_PART] = deco ? 0 : (u8)class_row(kind, flags, id);
   o[S_WHO] = 0; /* Blademaster's and Gunner's */
-  o[S_INFO] = o[S_NO] = 0;
+  o[SMITHY_INFO] = o[S_NO] = 0;
   o[SMITHY_QUIET] = 1;
   *(s32 *)(o + S_SLOT) = slot;
   *(s32 *)(o + SMITHY_CURSOR) = 0;
@@ -1756,7 +1755,7 @@ static void smithy_draw_over(const u8 *o) {
       print_right(BAR_X + BAR_W - 6, y + 6, AMBER, SMALL);
     }
   } else if ((is_armor_create(o) || is_improve_targets(o) || is_deco_create(o)) &&
-             o[SMITHY_SLIDE] == SLID_IN && !o[S_INFO] && !o[S_INFO_SLIDE]) {
+             o[SMITHY_SLIDE] == SLID_IN && !o[SMITHY_INFO] && !o[S_INFO_SLIDE]) {
     /* Gold star on each wishlisted row + START hint in the top-left window. */
     const s32 count = *(const s32 *)(o + SMITHY_COUNT);
     const s32 page = *(const s16 *)(o + SMITHY_LIST_PAGE);

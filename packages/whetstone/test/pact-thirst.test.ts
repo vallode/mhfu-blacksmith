@@ -13,6 +13,7 @@ import {
   float,
   hitHooked,
   hookHit,
+  hookHitElsewhere,
   penalty,
   questOffering,
   weightOf,
@@ -21,6 +22,7 @@ import {
 const THIRST = /^Bloodthirst/;
 /** The monster's engagement bits, one a hunter. */
 const ENGAGED = 0x503;
+const AREA = 0x29a;
 
 /**
  * A quest with Bloodthirst sealed (and nothing else), its large monster in slot 0 engaged with
@@ -133,6 +135,12 @@ test("bloodthirst drains only while a large monster sees the hunter", () => {
   q.cpu.setU8(m + ENGAGED, 1);
   run(q, 30);
   assert.equal(q.cpu.u16(HP), 111);
+  // In another area than the monster's, still engaged: it stops.
+  q.cpu.setU16(m + AREA, 3);
+  run(q, 3);
+  run(q, 600);
+  assert.equal(q.cpu.u16(HP), 111, "left its area");
+  q.cpu.setU16(m + AREA, q.cpu.u16(HUNTER + AREA));
   // Dead, it sees no one.
   q.cpu.setU16(m + 0x2e4, 0);
   run(q, 3);
@@ -201,6 +209,28 @@ test("bloodthirst counts a hit's HP as the game takes it off: a float product, a
     update(q, m);
   }
   assert.equal(q.cpu.u16(HP), 58);
+});
+
+test("bloodthirst online: the hunter's hits on a monster another console runs heal them too", () => {
+  const { q, m } = thirsty(50);
+  hookHitElsewhere(q, m, 200);
+  assert.equal(q.cpu.u16(HP), 75);
+  assert.equal(q.cpu.u16(RED), 75);
+  // Its defense, and no more than its health as last sent.
+  q.cpu.setU32(m + 0x384, float(0.5));
+  hookHitElsewhere(q, m, 80);
+  assert.equal(q.cpu.u16(HP), 80);
+  q.cpu.setU16(m + 0x2e4, 16);
+  hookHitElsewhere(q, m, 200);
+  assert.equal(q.cpu.u16(HP), 82);
+  hookHitElsewhere(q, m, 200);
+  assert.equal(q.cpu.u16(HP), 82, "nothing left of it, before its health is sent again");
+  q.cpu.setU16(m + 0x2e4, 3000);
+  hookHitElsewhere(q, m, 200, OTHER_HUNTER);
+  assert.equal(q.cpu.u16(HP), 82, "another hunter's hit");
+  q.cpu.setU8(m + 0x1e8, SMALL);
+  hookHitElsewhere(q, m, 200);
+  assert.equal(q.cpu.u16(HP), 82, "a small monster");
 });
 
 test("bloodthirst: no heal from another's hit, a small monster, a dead one, nothing, or at 0 health", () => {
