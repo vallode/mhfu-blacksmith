@@ -643,9 +643,11 @@ fits beside the same item in the pouch isn't given (`0x088479D4`). So each trap,
 carried one of a kind, has a slot of its own, and the bombs come up to 4 in one.
 The party shares those bits by slot number, so what a slot holds must be the
 same in every game, one that seals late or doesn't stock included: only slots
-the quest leaves empty are used, from the last back, whatever was taken (an [emergency](emergency-quests.md#the-pacts)'s second hunt, offline, also makes room). The
-menu shows all 32 (8 by 4), gaps too. A nearly full box gets what fits, the
-trap a monster can't do without and bombs first: quests 2126 and 60024 have two
+the quest leaves empty are used, from the last back, whatever was taken (an
+[emergency](emergency-quests.md#the-pacts)'s second hunt, offline, also makes
+room). The menu shows all 32 (8 by 4), gaps too. A nearly full box gets what
+fits, the trap a monster can't do without and bombs first:
+quests 2126 and 60024 have two
 slots left, so one trap for their two and three monsters.
 
 Each pays an item of the rank's hardest grade, that many times what a hard
