@@ -79,6 +79,7 @@ A quest's monsters that come one after another all stand in the same slot, and a
 names only that. So while two copies are at different ones, each leaves the other's packets for
 the slot alone (`apply`, EU `0x09AB3540`): taken, a slain monster gets up again with the next one's health. The
 copy that's behind goes on running its own, whose body lies there for over a minute before the next comes.
+One slain ahead falls here only once it's out: told of it before, the game still brings it out, and nothing makes it fall.
 The hunters are back together all that time; only the monster ahead isn't seen in both.
 
 A party split three ways may be at three of them: each is run by one of those who are at it. One hunter lost

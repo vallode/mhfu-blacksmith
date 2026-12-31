@@ -206,14 +206,22 @@ function hunt({
       back = 0,
       over = 0,
       at = 0x7f,
-      { who = him, slain = 0, version = VERSION, broken = -1, deal = 0, track = -1 } = {},
+      {
+        who = him,
+        slain = 0,
+        version = VERSION,
+        broken = -1,
+        deal = 0,
+        track = -1,
+        state = 8,
+      } = {},
     ) => {
       const data = Buffer.alloc(captured ? 128 : 120);
       if (captured) {
         data[15] = 1;
         data.writeInt16LE(20, 120);
         data[126] = slain;
-        data[127] = 8;
+        data[127] = state;
       }
       data.writeUInt32LE(HRJ2, 0);
       data.writeUInt32LE(hunt, 4);
@@ -542,6 +550,35 @@ test("one captured is taken in though two others say how many are left different
     h.told(0, 5, true, 1, 0, 0x7f, { who: 2, slain: 1 });
   });
   assert.ok(from.includes(1) && from.includes(2));
+});
+
+test("a monster of a track slain in the other copy falls once it's out, not before", () => {
+  const h = met(0, 5, false, false, 1);
+  const { cpu } = h;
+  let slain = 0;
+  cpu.native.set(AT.rf_rejoin_hear, () => {
+    if (cpu.u8(cpu.reg[6]! >>> 0) === 7) slain++;
+    return 0;
+  });
+  const [list, file] = [UNIT + 0x5000, UNIT + 0x6000];
+  const record = file + 0x10;
+  cpu.setU32(QUEST + 0x71c, list);
+  cpu.setU32(QUEST + 0x50, file);
+  cpu.setU32(list + 8, 1);
+  cpu.setU32(list + 12, 0x10);
+  cpu.setU16(record, 20);
+  cpu.setU8(record + 4, 1);
+  cpu.setU16(record + 0x2e, 2);
+  cpu.setU16(record + 0x3c, 0xffff);
+  // It's the third of the first track; `captured` is what gives the other copy's word of it.
+  cpu.setU32(QUEST + 0x768 + 8, record);
+  cpu.setU8(record + 0x34, 0xff);
+  Object.assign(h.theirs, { captured: true, more: { track: 2, state: 1 } });
+  h.seconds(11, h.both);
+  assert.equal(slain, 0);
+  cpu.setU8(record + 0x34, 0);
+  h.seconds(1, h.both);
+  assert.ok(slain > 0);
 });
 
 test("two faints in one frame are two, and taken from no other copy again", () => {

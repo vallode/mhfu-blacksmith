@@ -705,6 +705,15 @@ static u32 same_record(u8 *r, void *with) {
   return *(const s16 *)(r + SPAWN_EM) == s->em && *(const u16 *)(r + SPAWN_INDEX) == s->index;
 }
 
+/* One of a track that isn't out yet: slain by a word of it now, it would still come out, and never fall. */
+static u32 still_to_come(const u8 *r) {
+  if (r[SPAWN_SLOT] != 0xff) return 0;
+  for (u32 t = 0; t < TRACKS; t++)
+    for (u32 at = 0; at < track(t)[T_COUNT] && at < WAVES; at++)
+      if (((const u8 *const *)(track(t) + T_RECORD))[at] == r) return 1;
+  return 0;
+}
+
 /* How far this copy is with each monster: which lie slain or captured, and the tracks. */
 static void how_far(void) {
   met.over = 0;
@@ -813,7 +822,7 @@ static void take_in(u32 n) {
   for (u32 k = 0; k < t->records; k++) {
     const struct slain *s = &t->slain[k];
     const u8 *r = records(same_record, (void *)s);
-    if (!r || *(const s8 *)(r + SPAWN_LEFT) <= s->left || !(r[SPAWN_STATE] & SPAWN_NEXT)) continue;
+    if (!r || *(const s8 *)(r + SPAWN_LEFT) <= s->left || !(r[SPAWN_STATE] & SPAWN_NEXT) || still_to_come(r)) continue;
     if (s->state & SPAWN_CAPTURED) { /* its game says so first (settle) */
       if (rf_pact_captured) rf_pact_captured((u32)s->em, s->index); /* at once: another's game may have it fall first */
       if (!caught[n][k].at || caught[n][k].left != s->left) caught[n][k].at = frames, caught[n][k].left = s->left;
@@ -938,7 +947,6 @@ static void share_out(void) {
     u32 there = 0;
     for (u32 n = 0; n < count(); n++) {
       if (n == own() || !players[n].tells) continue;
-      if (players[n].quest.track[k] >= track(k)[T_COUNT]) behind &= ~(1u << (k * PARTY + n));
       if (!m || slain_or_captured(m) || players[n].quest.out[k] != m[MONSTER_RECORD]) continue;
       if (behind >> (k * PARTY + n) & 1 && players[n].quest.track[k] == (s8)track(k)[T_CURRENT]) there |= 1u << n;
       if (waits & 1u << (k * PARTY + n)) {
