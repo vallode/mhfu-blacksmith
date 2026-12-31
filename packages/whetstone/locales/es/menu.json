@@ -235,7 +235,6 @@
       "Link to Discord": "Vincular a Discord",
       "Link": "Vincular",
       "Linked": "Vinculado",
-      "your account": "tu cuenta",
       "Linked to Discord": "Vinculado a Discord",
       " as\n": " como\n",
       "\n\nTo move it to another\naccount, use /link there\nand press ": "\n\nPara pasarlo a otra\ncuenta, usa /link allí\ny pulsa ",
@@ -251,6 +250,7 @@
       "\n\n~B07 Undo   ~B06 Cancel": "\n\n~B07 Borrar   ~B06 Cancelar",
       "Checking...\n\n~B06 Cancel": "Comprobando...\n\n~B06 Cancelar",
       "~C06Linked to ": "~C06Vinculado a ",
+      "your account": "tu cuenta",
       ".~C00\nSave your game to keep the link.\n": ".~C00\nGuarda la partida para conservar el vínculo.\n",
       "Too many tries. Try again in 10 minutes.\n\n": "Demasiados intentos. Prueba en 10 minutos.\n\n",
       "No answer from the server. Try again.\n\n": "El servidor no responde. Prueba otra vez.\n\n",
@@ -285,6 +285,13 @@
       "OFF": "NO",
       "ON MAP": "EN MAPA",
       "ALWAYS": "SIEMPRE"
+    },
+    "monster-shadows.o": {
+      "Monster shadows": "Monster shadows",
+      "Monsters cast shadows of\ntheir own shape. Off: the\ngame's round ones. Soft:\nsofter edges, but slower.": "Monsters cast shadows of\ntheir own shape. Off: the\ngame's round ones. Soft:\nsofter edges, but slower.",
+      "OFF": "OFF",
+      "ON": "ON",
+      "SOFT": "SOFT"
     },
     "new-gestures.o": {
       "Shrug": "Resignarse"
