@@ -773,7 +773,7 @@ pnpm --filter adhoc-server servers patch --reboot    # and reboot those that wai
   If that fails on the way, it says which have it: run it again with the same value. With a machine gone, `--only` names the others.
 - **A server somebody stopped** stays stopped, until a reboot.
 - **A reboot drops everyone** on the machine, so `--reboot` leaves one with hunters on it alone, unless `--drop-players` is given. A
-  new kernel needs one, and so do the unit's sandbox lines (`Protect...`), which a reload keeps as they were (`status` asks for one after any change to the unit).
+  new kernel needs one, and so do the unit's sandbox lines (`Protect...`), which a reload keeps as they were (`status` compares the unit with the one the server was started with, `/run/adhoc-server.started`).
   None is rebooted, nor are `PEER_SECRET` or `PEERS` changed, within 20 minutes of a release, whose watch would take it for a crash and put the release back.
 - **`patch` takes what the machines take by themselves** every day (`unattended-upgrades`), all at the same time. Packages from
   other sources aren't among them: `updates left` counts those, to be updated by hand. `apply` updates nothing: it installs what's missing.

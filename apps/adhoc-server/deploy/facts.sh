@@ -54,9 +54,7 @@ echo "service $(systemctl is-active adhoc-server || true)"
 case "$(systemctl is-active adhoc-servers || true)" in active | activating) echo "busy yes" ;; esac
 echo "enabled $(systemctl is-enabled adhoc-server 2> /dev/null || true)"
 echo "stale $(stale | xargs)"
-# A reload keeps the sandbox the service was started in (ProtectClock= and such).
-since="$(systemctl show --timestamp=unix -p ActiveEnterTimestamp --value adhoc-server | tr -d @)"
-if [ -n "$since" ] && [ -e "$UNIT" ] && [ "$since" -lt "$(stat -c %Y "$UNIT")" ]; then echo "old-unit yes"; fi
+if old_unit; then echo "old-unit yes"; fi
 if [ -L "$ROOT/current" ]; then
   echo "current $(basename "$(readlink "$ROOT/current")")"
   echo "released $(($(date +%s) - $(stat -c %Y "$ROOT/current")))"
