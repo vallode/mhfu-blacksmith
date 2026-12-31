@@ -13,6 +13,8 @@ import {
   weaponDyeAt,
   HIDE_HELMET,
   HUNTER_ID,
+  LANGUAGE_TAGS_HIDDEN,
+  LANGUAGES,
   LOOK_WORN,
   ownUnit,
   unitOf,
@@ -1149,6 +1151,107 @@ const awayHunters: PartyTest = {
   },
 };
 
+/** languages.c's numbers, as a mask. */
+const [EN, ES, PT, JA] = [1 << 0, 1 << 1, 1 << 2, 1 << 8];
+
+const languages: PartyTest = {
+  name: "languages",
+  what: "the languages hunters tick, over their names in the village and a hall and on the list of halls, and ticked there with □",
+  hunters: 3,
+  async run(party) {
+    const [anna, bobby, carol] = party.members as [Member, Member, Member];
+    const speaks = (m: Member, mask: number) => {
+      const bytes = Buffer.alloc(2);
+      bytes.writeUInt16LE(mask);
+      return m.psp.write(LANGUAGES, bytes);
+    };
+    const seen = (what: string, who: Member[], look: (m: Member) => Promise<boolean>) =>
+      party.each((m) => m.until(what, () => look(m), 20), who);
+    await speaks(anna, EN | ES);
+    await speaks(bobby, EN | ES | PT | JA);
+    // Carol has ticked none.
+    for (const m of party.members)
+      await m.psp.write((await findBox(m.psp)) + WANT, Buffer.from([1, 0, 0, 0]));
+    await party.each(async (m) => {
+      const box = await findBox(m.psp);
+      await m.until("village", async () => (await readBox(m.psp, box)).net === NET_ON, 30);
+      const at = await m.psp.read((await ownUnit(m.psp)) + 0x40, 12);
+      const [x, y, z] = [0, 4, 8].map((k) => at.readFloatLE(k)) as [number, number, number];
+      await m.stand({ x: x + m.index * 160, y, z, facing: 0 });
+    });
+    const inVillage = async (m: Member) => {
+      const b = await m.psp.read(m.variable("village-ghosts.c rf_ghost_languages"), 2 * 63);
+      return Array.from({ length: 63 }, (_, k) => b.readUInt16LE(k * 2));
+    };
+    await seen("Bobby's in the village", [anna, carol], async (m) =>
+      (await inVillage(m)).includes(EN | ES | PT | JA),
+    );
+    await party.wait(3);
+    await party.pictures("village");
+    const ONLINE = 7;
+    await party.each((m) => m.openSetting(ONLINE, m.variable("languages.c setting")), [anna]);
+    await party.wait(0.5);
+    await party.pictures("menu");
+    await party.each((m) => m.press("cross", 1), [anna]);
+    await party.pictures("menu-window");
+    await party.each((m) => m.closeMenus(), [anna]);
+
+    await party.each((m) => m.joinHall(), [anna]);
+    await party.each((m) => m.joinHall(), [bobby]);
+    await party.each((m) => m.seesAll(2), [anna, bobby]);
+    const inHall = async (m: Member) => {
+      const b = await m.psp.read(m.variable("languages.c heard"), 8 * 16);
+      return Array.from({ length: 16 }, (_, k) => b.readUInt16LE(k * 8 + 6));
+    };
+    await seen("Anna's in the hall", [bobby], async (m) => (await inHall(m)).includes(EN | ES));
+    await seen("Bobby's in the hall", [anna], async (m) =>
+      (await inHall(m)).includes(EN | ES | PT | JA),
+    );
+    await party.each(
+      async (m) => {
+        const at = await m.psp.read((await ownUnit(m.psp)) + 0x40, 12);
+        const [x, y, z] = [0, 4, 8].map((k) => at.readFloatLE(k)) as [number, number, number];
+        await m.stand({ x: x - m.index * 160, y, z, facing: 0 });
+      },
+      [anna, bobby],
+    );
+    await party.wait(3);
+    await party.pictures("hall");
+    await anna.psp.write(LANGUAGE_TAGS_HIDDEN, Buffer.from([1]));
+    await party.wait(0.5);
+    await party.pictures("hall-no-tags");
+    await anna.psp.write(LANGUAGE_TAGS_HIDDEN, Buffer.from([0]));
+
+    const listed = async (m: Member) =>
+      [...(await m.psp.read(m.variable("hall-marks.c spoken"), 8))].filter(Boolean).join();
+    await party.each((m) => m.openHalls(), [carol]);
+    await party.each((m) => m.openHallsInside(), [anna]);
+    await seen(
+      "the hall's on the list",
+      [anna, carol],
+      async (m) => (await listed(m)) === "1,2,3,9",
+    );
+    await party.wait(1);
+    await party.pictures("list");
+    await party.each(
+      async (m) => {
+        await m.press("square", 0.8);
+        await m.press("down", 0.4);
+        await m.press("cross", 0.6);
+      },
+      [carol],
+    );
+    if ((await carol.psp.read(LANGUAGES, 2)).readUInt16LE(0) !== ES)
+      throw new Error("Spanish isn't ticked.");
+    await party.pictures("window");
+    await party.each((m) => m.press("circle", 1), [carol]);
+    await party.pictures("list-after");
+    // One more on the list as Bobby unticks all but Japanese, with Anna's still open.
+    await speaks(bobby, JA);
+    await seen("the change on the list", [anna], async (m) => (await listed(m)) === "1,2,9");
+  },
+};
+
 /** `rf_ghost_box.worn`: ghosts drawn in their equipment last frame (blob/village-ghosts.c). */
 const BOX_WORN = 0x1ecc;
 /** `rf_gear_stats.loads` (blob/ghost-gear.h). */
@@ -1243,6 +1346,7 @@ export const TESTS = [
   newGestures,
   unknownGesture,
   awayHunters,
+  languages,
   endless,
   elites,
   hudDisplay,

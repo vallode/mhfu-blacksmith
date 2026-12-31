@@ -33,7 +33,7 @@ const full: Counts = {
   ...{ hunters: 9, village: 1, training: 0, pingMs: 53 },
   halls: [
     { hall: 12, hunters: 4, out: [{ hunters: 3, minutes: 8, quest: "Kirin", monster: 26 }] },
-    { hall: 2, hunters: 2, out: [], lastRank: 3 },
+    { hall: 2, hunters: 2, out: [], lastRank: 3, languages: [2, 99, 1, 9] },
   ],
   hours: Array.from({ length: 24 }, (_, i) => i),
 };
@@ -235,7 +235,7 @@ test("the card shows each hall's largest party, and rounds the ping", () => {
   })!;
   assert.equal(card.ping, 55);
   assert.deepEqual(card.halls, [
-    { hall: 2, hunters: 2, out: 0, rank: 3 },
+    { hall: 2, hunters: 2, out: 0, rank: 3, languages: [2, 1] },
     { hall: 5, hunters: 5, out: 5, rank: 2, monster: 2 },
     { hall: 12, hunters: 4, out: 3, monster: 26 },
   ]);
@@ -296,7 +296,7 @@ test("the message shows the card once the site has drawn it, or all of it as tex
       {
         media: { url },
         description:
-          "9 hunters online. 1 in Pokke Village, 6 in the Gathering Halls. Hunters by hall: 12: 4, 02: 2.",
+          "9 hunters online. 1 in Pokke Village, 6 in the Gathering Halls. Hunters by hall: 12: 4, 02: 2 ES EN JA.",
       },
     ],
   });

@@ -22,7 +22,7 @@ hub it's one. Two packets, little endian:
   a second while it stands, and at once when it starts, stops, changes
   place or makes a gesture.
 - An identity, 96 bytes, `GHI2`: `+4` the hunter's name (10 u16s, ended by a
-  0), `+24` its equipment: its players-table record's bytes `+0x30` to
+  0; the last, which no name reaches, is the [languages](languages.md) its player speaks), `+24` its equipment: its players-table record's bytes `+0x30` to
   `+0x78`, the weapon and the five armour slots. Every 4 seconds, at once
   when the net comes up, and a half second at most after the name or
   equipment changes. It's kept for each peer, after the box's other fields,

@@ -12,7 +12,9 @@
 import {
   HALL_COUNT,
   HOUR_COUNT,
+  LANGUAGES,
   onlineCardPath,
+  TILE_LANGUAGES,
   type OnlineCard,
   type OnlineHall,
   type Rank,
@@ -50,6 +52,8 @@ export interface Hall {
   out?: Party[];
   /** The rank of the last quest anyone in it came back from. */
   lastRank?: Rank;
+  /** What its hunters speak, the most spoken first, by LANGUAGES' numbers; not there when nobody has said. */
+  languages?: number[];
 }
 
 export interface Counts {
@@ -92,7 +96,8 @@ const isHall = (h: Hall) =>
   isCount(h.hall) &&
   isCount(h.hunters) &&
   (h.out === undefined || (Array.isArray(h.out) && h.out.every(isParty))) &&
-  isRank(h.lastRank);
+  isRank(h.lastRank) &&
+  (h.languages === undefined || (Array.isArray(h.languages) && h.languages.every(isCount)));
 
 /** The server's counts, or undefined if it doesn't answer twice running. */
 export async function fetchCounts(
@@ -126,8 +131,18 @@ const isListed = (h: Hall) => h.hall >= 1 && h.hall <= HALL_COUNT && h.hunters >
 const hallNumber = (hall: number) => String(hall).padStart(2, "0");
 const people = (n: number) => `${n || "No"} ${n === 1 ? "hunter" : "hunters"} online`;
 
+/** What's spoken in a hall, by number, but for a language newer than this list. */
+const spokenIn = ({ languages = [] }: Hall) => languages.filter((n) => LANGUAGES[n - 1]);
+/** The same as text, " EN ES", or nothing. */
+const codesOf = (h: Hall) =>
+  spokenIn(h)
+    .map((n) => ` ${LANGUAGES[n - 1]}`)
+    .join("");
+
 /** A hall's tile on the card: its largest party's quest, of equals the one out longest. */
-function tileOf({ hall, hunters, out = [], lastRank }: Hall): OnlineHall {
+function tileOf(h: Hall): OnlineHall {
+  const { hall, hunters, out = [], lastRank } = h;
+  const languages = spokenIn(h).slice(0, TILE_LANGUAGES);
   const most = Math.max(...out.map((p) => p.hunters));
   const party = out.find((p) => p.hunters === most);
   const away = out.reduce((sum, p) => sum + p.hunters, 0);
@@ -136,6 +151,7 @@ function tileOf({ hall, hunters, out = [], lastRank }: Hall): OnlineHall {
     ...{ hall, hunters, out: Math.min(away, hunters) },
     ...(rank ? { rank } : {}),
     ...(party?.monster ? { monster: party.monster } : {}),
+    ...(languages.length ? { languages } : {}),
   };
 }
 
@@ -220,7 +236,7 @@ export function statusMessage(
   const listed = quests ? [textOf(quests)] : [];
   const busy = counts.halls.filter(isListed);
   if (cardUrl) {
-    const halls = busy.map((h) => `${hallNumber(h.hall)}: ${h.hunters}`).join(", ");
+    const halls = busy.map((h) => `${hallNumber(h.hall)}: ${h.hunters}${codesOf(h)}`).join(", ");
     const description = [
       `${people(counts.hunters)}. ${counts.village} in Pokke Village, ${inHalls(counts)} in the Gathering Halls.`,
       ...(halls ? [`Hunters by hall: ${halls}.`] : []),
@@ -234,7 +250,7 @@ export function statusMessage(
     `🏛️ Gathering Halls: **${inHalls(counts)}**`,
     ...(counts.training === undefined ? [] : [`🎓 Training School: **${counts.training}**`]),
     ...(counts.pingMs === undefined ? [] : [`📶 Average ping: **${counts.pingMs} ms**`]),
-    ...busy.map((h) => `\`${hallNumber(h.hall)}\` **${h.hunters}**`),
+    ...busy.map((h) => `\`${hallNumber(h.hall)}\` **${h.hunters}**${codesOf(h)}`),
   ];
   return boxed(ONLINE_COLOR, textOf(lines.join("\n")), ...listed);
 }

@@ -54,6 +54,7 @@ const MENU_SETTING_OBJECTS = new Set([
   "horn-songs.o",
   "hud-show.o",
   "hunt-share.o",
+  "languages.o",
   "light-sensitivity.o",
   "lost-stamina.o",
   "monster-hp.o",

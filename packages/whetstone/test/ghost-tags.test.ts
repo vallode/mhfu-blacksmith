@@ -20,12 +20,24 @@ const AWAY_NOW = 0x08a90000;
 const AWAY_COLOUR = 0x08a90040;
 const AWAY_MARK = 0x08a90080;
 const MARK = 0x08a900c0;
+const LANGUAGES = 0x08a90100;
 const SELF_Z = 0x10; // the box's magic, then seq, four bytes, x, y, z
 const [GLYPH_W, GLYPH_H, COLOUR] = [0x12c, 0x12d, 0x12e];
 const PRINTER = Buffer.from([16, 14, 9]);
 
 /** Tags a hunter `away` from the camera; its own is at `own`; `was` is the tag's last width. The camera looks along +z from 0. */
-function tag(away: number, { own = 500, name = "Bertrand", x = 240, was = 0, idle = false } = {}) {
+function tag(
+  away: number,
+  {
+    own = 500,
+    name = "Bertrand",
+    x = 240,
+    was = 0,
+    idle = false,
+    spoken = 0,
+    spoke = [] as number[][],
+  } = {},
+) {
   const marks: number[][] = [];
   const { cpu, symbol, arg } = bootGhosts(
     {
@@ -33,6 +45,7 @@ function tag(away: number, { own = 500, name = "Bertrand", x = 240, was = 0, idl
       rf_away_colour: AWAY_COLOUR,
       rf_away_mark: AWAY_MARK,
       rf_marks_tag: MARK,
+      rf_languages_tag: LANGUAGES,
       rf_net_online: 0x10,
       rf_ghost_players: PLAYERS_AT,
       rf_ghost_camera: CAMERA_AT,
@@ -60,6 +73,7 @@ function tag(away: number, { own = 500, name = "Bertrand", x = 240, was = 0, idl
     assert.equal(prints.length, 0, "the mark, then the name over it");
     return 0;
   });
+  cpu.native.set(LANGUAGES, () => (spoke.push([arg(1), arg(2) | 0, arg(3) | 0]), 0));
   const prints: { x: number; y: number; w: number; h: number; colour: number }[] = [];
   cpu.native.set(PRINT, () => {
     assert.equal(arg(3), NAME);
@@ -82,6 +96,7 @@ function tag(away: number, { own = 500, name = "Bertrand", x = 240, was = 0, idl
   cpu.reg[29] = STACK;
   cpu.setU32(STACK + 16, WIDTH); // the fifth argument
   cpu.setU32(STACK + 20, idle ? 1 : 0);
+  cpu.setU32(STACK + 24, spoken);
   cpu.call(symbol("rf_ghost_tag"), [HUD, FEET, NAME, MAC]);
   assert.deepEqual(cpu.bytes(HUD + GLYPH_W, 3), PRINTER, "the printer is left as it was");
   assert.ok(GLYPH_H === GLYPH_W + 1 && COLOUR === GLYPH_W + 2);
@@ -144,4 +159,12 @@ test("an away hunter's name is in the dimmed colour, its shadow as ever", () => 
   );
   assert.equal(tag(4500, { idle: true })[1]!.w, 10);
   assert.deepEqual(tag(-100, { idle: true }), []);
+});
+
+test("a tag at its full size has its player's languages over the middle of the name; a smaller one hasn't", () => {
+  const spoke: number[][] = [];
+  tag(500, { spoken: 5, spoke });
+  assert.deepEqual(spoke, [[5, 240, 100]]);
+  tag(5000, { spoken: 5, spoke });
+  assert.equal(spoke.length, 1);
 });

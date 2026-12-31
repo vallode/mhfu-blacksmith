@@ -51,6 +51,7 @@
 #include "ghost-gear.h"
 #include "ghost-gesture.h"
 #include "away.h"
+#include "languages.h"
 #include "net.h"
 
 /* Found per disc. */
@@ -263,6 +264,7 @@ struct news {
 };
 static struct news news[PEERS];
 u8 rf_ghost_away[PEERS]; /* each peer's player is away (away.h). Not static for the tests. */
+u16 rf_ghost_languages[PEERS]; /* what each peer's player speaks (languages.h). Not static for the tests. */
 /* Frames each peer still counts as online for, seen or not. */
 static u16 live[PEERS];
 
@@ -396,9 +398,11 @@ struct state {
  */
 #define HEADING_AWAY 64
 #define HEADING_HERE 96
+#define LANGUAGES_WORD (NAME_WORDS - 1) /* the languages its player speaks (languages.h): 0 from a disc from before them */
+_Static_assert(LANGUAGES_WORD > NAME_CHARS, "a name and its end, before the languages");
 struct identity {
   u32 magic;            /* 'GHI2' */
-  u16 name[NAME_WORDS]; /* the sender's hunter name */
+  u16 name[NAME_WORDS]; /* the sender's hunter name, ended; its last word, which no name reaches, is LANGUAGES_WORD */
   u8 gear[GEAR_BYTES];  /* its record's equipment */
 };
 _Static_assert(sizeof(struct state) == 24, "state");
@@ -713,6 +717,7 @@ static void heard(const u8 *mac, const struct state *p) {
     for (u32 k = 0; k < 6; k++) macs[slot][k] = mac[k];
     for (u32 k = 0; k < NAME_WORDS; k++) rf_ghost_box.names[slot][k] = 0;
     for (u32 k = 0; k < GEAR_BYTES; k++) rf_ghost_box.gear[slot][k] = 0;
+    rf_ghost_languages[slot] = 0;
     news[slot].seq = p->seq;
     news[slot].quiet = 0;
     unshow((u32)slot);
@@ -741,6 +746,7 @@ static void heard_identity(const u8 *mac, const struct identity *p) {
   for (u32 k = 0; k < PEERS; k++) {
     if (!same_mac(macs[k], mac)) continue;
     take_name(rf_ghost_box.names[k], p->name);
+    rf_ghost_languages[k] = p->name[LANGUAGES_WORD];
     for (u32 b = 0; b < GEAR_BYTES; b++) rf_ghost_box.gear[k][b] = p->gear[b];
     return;
   }
@@ -797,6 +803,7 @@ static void tell(void) {
   struct identity now;
   now.magic = IDENTITY_MAGIC;
   own_name(now.name);
+  if (rf_languages_own) now.name[LANGUAGES_WORD] = (u16)rf_languages_own();
   const u8 *own = record((u8 *)table, table[SAVE_HUNTER]);
   for (u32 k = 0; k < GEAR_BYTES; k++) now.gear[k] = own[PLAYER_EQUIPMENT + k];
   if (rf_wardrobe_dress) rf_wardrobe_dress(now.gear, own[PLAYER_SEX]); /* in the look worn, if Wardrobe has one */
@@ -2613,8 +2620,8 @@ static float tag_point(const float *feet, float *out) {
   rf_call8(rf_ghost_project, (u32)*rf_ghost_camera, (u32)out, (u32)in, 0, 0, 0, 0, 0);
   return out[3];
 }
-/* Prints a copy's tag and its mark, dimmed with z's if its player `is_away`, its glyphs' width kept in `width`; the printer is left as it was. Not static for the tests. */
-void rf_ghost_tag(u8 *hud, const float *feet, const u16 *name, const u8 *mac, u8 *width, u32 is_away) {
+/* Prints a copy's tag, its mark and its `languages`, dimmed with z's if its player `is_away`, its glyphs' width kept in `width`; the printer is left as it was. Not static for the tests. */
+void rf_ghost_tag(u8 *hud, const float *feet, const u16 *name, const u8 *mac, u8 *width, u32 is_away, u32 languages) {
   static const u8 colours[9] = {5, 6, 7, 7, 2, 2, 0x18, 0x18, 0x17};
   s32 length = 0;
   while (length < NAME_CHARS && name[length]) length++;
@@ -2648,6 +2655,8 @@ void rf_ghost_tag(u8 *hud, const float *feet, const u16 *name, const u8 *mac, u8
   hud[PRINTER_COLOUR] = pen;
   hud[PRINTER_GLYPH_W] = glyph_w;
   hud[PRINTER_GLYPH_H] = glyph_h;
+  /* A smaller tag's couldn't be read. */
+  if (rf_languages_tag && w >= TAG_GLYPH_W) rf_languages_tag(hud, languages, (s32)out[0], y);
 }
 /*
  * The copies' tags, the furthest first, so that a nearer one goes over it.
@@ -2660,7 +2669,7 @@ void rf_ghost_tags(u8 *hud) {
   if (!n || !hud || !*rf_ghost_players || !*rf_ghost_camera) return;
   for (u32 i = n; i--;) {
     const u32 k = tag_peer[i];
-    if (shown[k].known) rf_ghost_tag(hud, &shown[k].x, rf_ghost_box.names[k], macs[k], &shown[k].tag_w, rf_ghost_away[k]);
+    if (shown[k].known) rf_ghost_tag(hud, &shown[k].x, rf_ghost_box.names[k], macs[k], &shown[k].tag_w, rf_ghost_away[k], rf_ghost_languages[k]);
   }
 }
 
