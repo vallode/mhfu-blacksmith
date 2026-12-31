@@ -629,10 +629,18 @@ weapon.
 
 A capture must stay possible. Capture or nothing, and Lost pouch on a quest
 with a capture goal, add to the supply box (the game's copy
-in the save, after No supply box has emptied it) a trap each large monster
-takes, a Portable Shock Trap or a Supply Pitfall Trap or both, and 2
-Tranq Bombs for each different large monster. They stack onto what's there, up to 99,
-and go in a free slot; a full box gets nothing.
+in the save, after No supply box has emptied it) a trap that works for each
+large monster and 2 Tranq Bombs for each. A species counts as many times as
+the goals hunt it (Hunt 2 Purple Gypceros lists one record), up to 20. A
+monster only one trap works on gets that one (a Supply Pitfall Trap for each
+Gypceros, a Portable Shock Trap for each Giadrome); where both work, the box
+has at least one of each. Each trap goes in a free slot of its own, as in the
+disc's boxes, since a hunter carries one of a kind; with none free, onto its
+stack. Tranq Bombs stack onto what's there, up to 99. A box can be nearly
+full (30 of its 32 slots in quests 2126 and 60024), so the bombs go in first,
+then one of each trap some monster can't do without, then the rest; where
+either trap works, the one that still fits. A full box gets nothing it has no
+stack of.
 
 Each pays an item of the rank's hardest grade, that many times what a hard
 pact gives (Rathalos Plate ×5 rather than ×1 for Glass, at most 99), and
