@@ -132,7 +132,8 @@
       "~B01 Join": "~B01 Unirse",
       "~B00 Join": "~B00 Unirse",
       "   ~B07 Refreshing...": "   ~B07 Actualizando",
-      "   ~B07 Refresh": "   ~B07 Actualizar"
+      "   ~B07 Refresh": "   ~B07 Actualizar",
+      "   ~B03 Languages": "   ~B03 Languages"
     },
     "helmet.o": {
       "Hide helmet": "Ocultar casco",
@@ -243,6 +244,17 @@
       "your savefile.": "con tu partida.",
       " :Close": " :Cerrar",
       "~C10Whetstone %s~C00": "~C10Whetstone %s~C00"
+    },
+    "languages.o": {
+      "Languages you speak": "Languages you speak",
+      "~B01 Tick   ~B00 Back": "~B01 Tick   ~B00 Back",
+      "Languages": "Languages",
+      "Tick the languages you\nspeak. Others online see\nthem over your name and on\nthe list of halls. The ones\nyou both speak are yellow.": "Tick the languages you\nspeak. Others online see\nthem over your name and on\nthe list of halls. The ones\nyou both speak are yellow.",
+      "Choose": "Choose",
+      "Language tags": "Language tags",
+      "Show the languages hunters\nspeak over their names.\nOFF hides them on your\nscreen, not on others'. The\nlist of halls keeps them.": "Show the languages hunters\nspeak over their names.\nOFF hides them on your\nscreen, not on others'. The\nlist of halls keeps them.",
+      "OFF": "OFF",
+      "ON": "ON"
     },
     "last-played.o": {
       "~C05Last played~C00": "~C05Última partida~C00"
