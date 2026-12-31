@@ -140,6 +140,13 @@ const SETTLE = [
   0x27bdffe0, 0xafbf000c, 0xafb20008, 0xafb10004, 0xafb00000, 0x8c830638, 0x30630002, 0x0003182b,
   0x106000c8, 0x00809021, 0x924306db, 0x14600037, 0x00000000, 0x3c03089d, 0x8c65c438, 0x924406dc,
 ] as const;
+/** A monster's packet to the monster in its slot (`game_task`, EU 0x09AB3540), to its call: `apply(m, player, packet)`. */
+const RECEIVE = [
+  0x27bdffe0, 0xafbf000c, 0xafb20008, 0xafb10004, 0xafb00000, 0x00809021, 0x00a08821, 0x00c08021,
+  0x27a4001e, 0x0e22ad40, 0x27a5001f, 0x92040004, 0x04820009, 0x00002021, 0x28830014, 0x54600004,
+  0x00041880, 0x00002021, 0x10000003, 0x00000000, 0x00721821, 0x8c641220, 0x50800006, 0x93a4001f,
+  0x02202821,
+] as const;
 const SETTLE_CLAIM = 46;
 const SETTLE_SEND = 52;
 
@@ -194,6 +201,11 @@ export function findHuntRejoin(game: GameData): HuntRejoinSites | string {
   if (at(settle + SETTLE_CLAIM * 4) !== 0x24050004 || at(send) >>> 26 !== 3)
     return "this game's monster packets don't match";
 
+  const [receive] = findUnique(reader.buf, task, [masked(RECEIVE)], maskImmediates);
+  if (receive == null) return "this game's monster packets don't match";
+  const apply = receive + RECEIVE.length * 4;
+  if (at(apply) >>> 26 !== 3) return "this game's monster packets don't match";
+
   return {
     externs: {
       ...externs,
@@ -204,7 +216,15 @@ export function findHuntRejoin(game: GameData): HuntRejoinSites | string {
       rf_rejoin_files: luiLwAddress(word(free), word(free + 4)),
       rf_rejoin_monster: jumpTarget(at(send), send),
     },
-    calls: [{ call: gossipCall, target: gossip, site: "rf_rejoin_gossip_site" }],
+    calls: [
+      { call: gossipCall, target: gossip, site: "rf_rejoin_gossip_site" },
+      {
+        call: apply,
+        target: jumpTarget(at(apply), apply),
+        site: "rf_rejoin_packet_site",
+        overlay: game.gameTask,
+      },
+    ],
   };
 }
 

@@ -148,6 +148,8 @@ export class Conn {
   /** Since then, its game's current run of places, and when that showed it's in the quest (PLACES_MS). */
   places?: { from: number; to: number };
   huntingAt?: number;
+  /** Its disc gets a hunter who lost connection back into their quest (Halls.canRejoin). */
+  rejoins?: boolean;
   /** Its pact socket (pacts.ts): the relay socket its last PACT came from, and that socket's port. */
   pactSocket?: { conn: Conn; port: number };
   // po

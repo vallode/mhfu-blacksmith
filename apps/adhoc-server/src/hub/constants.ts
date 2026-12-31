@@ -124,6 +124,9 @@ export const CTL_LOADING_IDLE_MS = 10_000;
  */
 export const AWAY_MS = 5 * 60_000;
 
+/** Hunters a hall has room for, as the game counts those there when one comes in. */
+export const HALL_ROOM = 4;
+
 /**
  * How long after a hunter of the party goes out on a quest the party may still be loading, unless
  * its games say where their hunters are first (PLACES_MS): the quest begins for all of them at once.

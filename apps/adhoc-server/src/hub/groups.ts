@@ -13,21 +13,24 @@ import {
   BEACON_BSSID,
   bssidPacket,
   disconnectPacket,
+  macBytes,
 } from "../protocol.js";
 import { ENCODER } from "./bytes.js";
 import { type Group, Conn, type Hunt, who } from "./conn.js";
-import { AWAY_MS, LINK_GROUP, LOADING_MS, MAX_GROUP_PER_ADDRESS, OUT } from "./constants.js";
+import { AWAY_MS, HALL_ROOM, LINK_GROUP, LOADING_MS, MAX_GROUP_PER_ADDRESS, OUT } from "./constants.js";
 import type { HubCore } from "./core.js";
 import { increment, decrement, remember } from "./maps.js";
 
 /** The beacon's address as a peer: TEST-NET-1, which no player has and nothing answers. */
 export const BEACON_IP = 0xc0000201;
+/** And of the first hunter a full hall's place is held for (Groups.held). */
+const HELD_IP = BEACON_IP + 1;
 
 /** In PPSSPP's chat as "Guild Joined". */
 export const BEACON_NAME = new Uint8Array(NICKNAME_LEN).map((_, i) => "Guild".charCodeAt(i) || 0);
 
 /** What's known of a hunter out on a quest, whose disc says its name in the hall alone. */
-const huntOf = ({ hallTaker, outAt, quest, lastQuest, huntingAt, hallName }: Conn): Hunt => ({
+const huntOf = ({ hallTaker, outAt, quest, lastQuest, huntingAt, hallName }: Hunt): Hunt => ({
   ...{ hallTaker, outAt, quest, lastQuest, huntingAt, hallName },
 });
 /** What's kept, with what its disc has said since. */
@@ -52,6 +55,9 @@ export interface Away extends Hunt {
   at: number;
   mac: string;
   addrKey?: string;
+  /** Their place in the hall is held for them (Groups.held), under this nickname. None in what an older release handed over. */
+  rejoins?: boolean;
+  nickname?: Uint8Array;
 }
 
 /**
@@ -111,6 +117,16 @@ export class Groups {
           connectPacket(this.hub.identities.nickname(peer), peer.macRaw!, peer.ip),
         );
     }
+    // A hall that's full with those it holds a place for: the disc counts its peers as it comes in,
+    // and turns back. Where there's still room nobody is told, as the disc would wait to hear from them.
+    // One who's back has theirs.
+    const own = this.away.get(who(conn))?.group === key;
+    const held = group.hall >= 0 && !own ? this.held(key, conn) : [];
+    const room = HALL_ROOM - group.members.size;
+    if (room > 0 && held.length >= room)
+      held.slice(0, room).forEach(({ mac, nickname }, k) => {
+        this.hub.outbox.queue(conn, connectPacket(nickname, macBytes(mac), HELD_IP + k));
+      });
     // The beacon, for any packet to it (link.ts, releases.ts and the rest) to reach it.
     if (text === LINK_GROUP && WHETSTONE_PRODUCT.test(conn.product!))
       this.hub.outbox.queue(conn, connectPacket(BEACON_NAME, BEACON_BSSID, BEACON_IP));
@@ -207,6 +223,8 @@ export class Groups {
       mac: conn.mac!,
       addrKey: conn.addrKey,
       at: this.hub.now(),
+      rejoins: conn.rejoins,
+      nickname: this.hub.identities.nickname(conn),
       ...huntOf(conn),
     };
     remember(this.away, who(conn), was, undefined, (name, oldest) => this.gone(name, oldest));
@@ -227,14 +245,31 @@ export class Groups {
     if (was && (was.group !== group.key || this.hub.now() - was.at >= AWAY_MS))
       this.gone(name, was);
     else if (was) {
-      const { group: _, mac: __, at: ___, addrKey: ____, ...hunt } = was;
-      conn.onItIf = hunt;
+      conn.onItIf = huntOf(was);
+      conn.rejoins ||= was.rejoins; // its disc says so again only on the quest
       this.hub.options.quests?.back(conn.mac!, name);
     } else {
       const last = [...group.members].filter((m) => who(m) === name && this.midHunt(m)).at(-1);
       if (last) conn.onItIf = huntOf(last);
     }
     conn.hallName ??= conn.onItIf?.hallName;
+  }
+
+  /**
+   * The hunters a hall's place is held for, for AWAY_MS: lost in the middle of a quest with a disc
+   * that gets them back into it. Without that they're home by the time they're back, as ever. Not
+   * `but`'s own, nor one who's back as another login.
+   */
+  held(key: string, but?: Conn): (Away & { nickname: Uint8Array })[] {
+    const there = new Set([...(this.groups.get(key)?.members ?? [])].map((m) => m.mac));
+    if (but) there.add(but.mac);
+    const held: (Away & { nickname: Uint8Array })[] = [];
+    for (const was of this.away.values()) {
+      const { group, rejoins, nickname, mac, at } = was;
+      if (group !== key || !rejoins || !nickname || there.has(mac)) continue;
+      if (this.hub.now() - at < AWAY_MS) held.push({ ...was, nickname });
+    }
+    return held;
   }
 
   /** Those lost who haven't come back in time (Hub.sweep). */
@@ -247,6 +282,7 @@ export class Groups {
   }
 
   private gone(name: string, { mac, group }: Away): void {
+    this.hub.halls.rosters.delete(group.slice(0, group.indexOf("/")));
     this.hub.options.quests?.gone(mac, name);
     if (!this.groups.has(group)) this.forgetHunts(group);
   }

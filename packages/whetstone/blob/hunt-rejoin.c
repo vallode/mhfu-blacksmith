@@ -21,6 +21,12 @@
  *   BACK     in one party again; the settling of the quest's differences
  *   LEFT     said by one who has ended or left the quest: nobody waits for them
  *
+ * Not every disc in a party may have this, or the same version of it, and then
+ * a half with one that hasn't can't be put back together. So each says it has
+ * (HRJ0) every few seconds of a quest, and nobody is told to wait for what won't
+ * come (held_up). The server hears it too, and holds the place in the hall of one
+ * who's lost.
+ *
  * One whose own login went with its connection hears nobody, and the ad hoc
  * network lists nobody to it: PPSSPP logs in again only when it's asked to
  * join a group, so APART has it join its hall's again (sign_in).
@@ -51,6 +57,7 @@ extern u8 rf_rejoin_links[];             /* the connects' table, which the sessi
 extern const u8 rf_rejoin_meet[];        /* meet(session): a step of every connect that isn't done; 1 when all are */
 extern const u8 rf_rejoin_close[];       /* close(s32 *socket): -1 in its place */
 extern const u8 rf_rejoin_gossip_site[]; /* gossip(session, states)'s call: a member's word of who's gone */
+extern const u8 rf_rejoin_packet_site[]; /* apply(m, player, packet)'s call: a monster's packet, to the one in its slot */
 extern const u8 rf_rejoin_unload[];      /* unload(units, n): a player's gear files */
 extern const u8 rf_rejoin_gear[];        /* gear(units, n): a step of their loading; 1 when done */
 extern const u8 rf_rejoin_motions[];     /* motions(units, n): asks for their weapon's motions */
@@ -144,9 +151,12 @@ struct news {
 #define NEWS_GOAL 20      /* c: which, d: -1 */
 #define NEWS_TRACK 21     /* a: the track, b: how far it is */
 
+#define VERSION 1 /* of the packets: another's are heard only as they say they've left */
+#define MAGIC_ABLE 0x304a5248 /* 'HRJ0' */
 #define MAGIC 0x314a5248 /* 'HRJ1' */
 #define MAGIC_QUEST 0x324a5248 /* 'HRJ2' */
 #define SAY_EVERY 15
+#define ABLE_EVERY (5 * SECOND)
 #define BYES 10
 #define FRESH (3 * SECOND)    /* heard within this */
 #define STEADY SECOND         /* everyone has heard everyone for this long */
@@ -158,7 +168,7 @@ struct news {
 #define TELL_AGAIN 60
 #define GOALS_AT 300          /* also: a monster that falls has counted by now, so what's left to count isn't counted twice */
 #define CAUGHT_BY 254         /* since it was told: one captured has lain down, which is when it counts, or its unit was gone before they met */
-#define CATCH_UP (150 * SECOND) /* longest in BACK: a carcass stays for a minute before a track's next comes */
+#define CATCH_UP (300 * SECOND) /* longest in BACK: a carcass stays for over a minute before a track's next comes, and a half may be two behind */
 
 /* Signing in again: hearing nobody for this long, then twice as long each time, as the game stands still for it. */
 #define SIGN_IN_FIRST (5 * SECOND)
@@ -169,6 +179,13 @@ struct news {
 
 enum { WHOLE, APART, LINKING, LOADING, READY, BACK, LEFT };
 
+struct able {
+  u32 magic;
+  u32 hunt;
+  u8 player, version;
+  u8 pad[2];
+};
+
 struct said {
   u32 magic;
   u32 hunt;   /* hunt_key */
@@ -178,7 +195,8 @@ struct said {
   u8 hears;   /* a bit a player it has heard lately, itself too */
   u8 stage;
   u8 left;    /* a bit a player who left the quest: one cut off then never heard them say so */
-  u8 pad[3];
+  u8 version;
+  u8 pad[2];
 };
 
 /* What a copy of the quest came to. */
@@ -207,9 +225,10 @@ struct told {
   /* As it let the others in, once it has (back), so all share the monsters out from the same words. */
   u32 met_over;       /* a bit a monster slot: slain or captured, and lying there */
   s8 met_track[TRACKS];
-  u8 back, pad;
+  u8 back, version;
   struct goal goals[2];
   struct { u16 item; s16 count; } delivered[4];
+  struct rf_pact_deal pact; /* the pacts it hunts under, voted on */
   struct slain slain[MOST_SLAIN];
 };
 #define TOLD_HEAD ((u32)&((struct told *)0)->slain)
@@ -229,6 +248,9 @@ static u32 stage;
 u32 rf_rejoin_failed; /* the stage it gave up in (not static: only the tests read it) */
 static u32 frames; /* in this stage, or for LINKING to READY in this try */
 static u32 steady, rest, said_in;
+static u32 able_in; /* frames until it says again that it has this */
+static u32 able;    /* a bit a player whose disc has this too, */
+static u32 quit;    /* and one whose hasn't, and who is out of the hunt */
 static u32 lost;    /* those to bring back in this try */
 static u32 keep;    /* the half that goes on */
 static u32 missing; /* loading: those still to be made */
@@ -322,8 +344,35 @@ static u32 first_of(u32 bits) {
 
 #include "hunt-rejoin-hud.c"
 
-/* Those gone who didn't leave by themselves. */
-static u32 missed(void) { return gone() & ~left; }
+/* Those gone who didn't leave by themselves, and may be back. */
+static u32 missed(void) { return gone() & ~(left | (quit & ~able)); }
+
+/*
+ * Whether someone without this is on the hunt still, as far as is known: their game can't take
+ * a lost one back, so nobody's does. One of those is out of it only once another says so, or still
+ * has others of the party: to one who lost everybody it was their own connection.
+ */
+static void look_who_can(void) {
+  for (u32 n = 0; n < count(); n++) {
+    if (n == own() || *state(n) != GONE) {
+      quit &= ~(1u << n);
+      continue;
+    }
+    u32 said = have() & ~(1u << own()), there = 0;
+    for (u32 k = 0; k < count(); k++) {
+      if (k == own() || !fresh(k)) continue;
+      said = 1;
+      there |= players[k].last.have >> n & 1;
+    }
+    if (there) quit &= ~(1u << n);
+    else if (said) quit |= 1u << n;
+  }
+}
+static u32 held_up(void) {
+  for (u32 n = 0; n < count(); n++)
+    if (n != own() && seen_of[n].there && !((able | quit | left) >> n & 1)) return 1;
+  return 0;
+}
 
 /* One of those who met is lost again, not another who was gone before that. */
 static u32 lost_again(void) {
@@ -676,6 +725,8 @@ static void tell(void) {
   out.late = q[QUEST_LATE] || (&rf_supplies_early && rf_supplies_early);
   out.helped = q[Q_HELPED];
   out.faints = faints;
+  if (rf_pact_deal) rf_pact_deal(&out.pact);
+  out.version = VERSION;
   if (stage != BACK) how_far();
   out.back = stage != READY;
   out.met_over = met.over;
@@ -748,6 +799,13 @@ static void take_in(u32 n) {
     }
   for (u32 k = 0; k < 4; k++)
     if (t->delivered[k].item) hear(n, NEWS_DELIVERED, t->delivered[k].item, t->delivered[k].count, 0);
+  /* The part a pact asks for: before its monster falls here, or it fell with the part whole (watch_break). */
+  for (u32 k = 0; k < 2; k++) {
+    const struct goal *g = &t->goals[k];
+    if ((g->flags & GOAL_BREAK) == GOAL_BREAK && g->flags & GOAL_MET && (u32)g->left < 8 && g->id < EM_SPECIES)
+      q[QUEST_BROKEN + g->id] |= (u8)(1u << g->left);
+  }
+  if (rf_pact_deal_late) rf_pact_deal_late(&t->pact);
   /* Before a slain monster is, so its track waits for nobody who's past it. */
   for (u32 k = 0; k < TRACKS; k++)
     for (s32 at = 0; at <= t->track[k] && at < track(k)[T_COUNT]; at++) hear(n, NEWS_TRACK, (s32)k, at, 0);
@@ -758,6 +816,7 @@ static void take_in(u32 n) {
     if (s->state & SPAWN_CAPTURED) { /* its game says so first (settle) */
       if (!caught[n][k].at || caught[n][k].left != s->left) caught[n][k].at = frames, caught[n][k].left = s->left;
       if (frames - caught[n][k].at < CAUGHT_BY) continue;
+      if (rf_pact_captured) rf_pact_captured((u32)s->em);
     }
     hear(n, NEWS_SLAIN, s->index, (s32)((u32)(u8)s->left << 8 | (s->area & 0xff)), 0);
   }
@@ -809,8 +868,11 @@ static void even_out(void) {
   }
 }
 
-/* Whose game runs the monster in a slot: one whose copy is further on with it, else the half that goes on. */
-static u32 runner(u32 slot) {
+/*
+ * Whose game runs the monster in a slot: one whose copy is further on with it, else the half that goes on.
+ * With `here`, only of those at the same monster of its track as this copy.
+ */
+static u32 runner(u32 slot, u32 here) {
   s32 best = -1;
   u32 who = first_of(keep);
   for (u32 n = 0; n < count(); n++) {
@@ -819,6 +881,7 @@ static u32 runner(u32 slot) {
     if (n != own() && !players[n].tells) continue;
     is += (n == own() ? met.over : players[n].quest.met_over) >> slot & 1 ? 2 : 0;
     const s32 at = slot >= TRACKS ? 0 : n == own() ? met.track[slot] : players[n].quest.met_track[slot];
+    if (here && slot < TRACKS && at != met.track[slot]) continue;
     if (at > 0) is += 4 * at;
     if (is > best) best = is, who = n;
   }
@@ -845,9 +908,11 @@ static void share_out(void) {
   const u32 since = frames - shared + 1;
   for (u32 k = 0; k < MANAGER_SLOTS; k++) {
     u8 *m = monster(k);
-    if (since == 1) by[k] = (u8)runner(k);
+    if (since == 1) by[k] = (u8)runner(k, 0);
     const u32 mine = halves[own()] >> by[k] & 1;
-    if (m && !mine && since == 1 && m[MONSTER_CONTROLLED]) run_by(m, by[k]);
+    /* One that's the last for others is still to fall and go here, which takes a game that runs it. */
+    const u32 now = since == 1 && m && m[MONSTER_CONTROLLED] ? runner(k, 1) : own();
+    if (!(halves[own()] >> now & 1)) run_by(m, now);
     if (m && mine && m[MONSTER_CONTROLLED] && (since == TELL_AT || since == TELL_AGAIN)) say_mine(m);
     if (k >= TRACKS || since != 1) continue;
     for (u32 n = 0; n < count(); n++) {
@@ -867,7 +932,7 @@ static void share_out(void) {
     if (!m || slain_or_captured(m)) continue;
     for (u32 n = 0; n < count(); n++) {
       if (n == own() || !players[n].tells || players[n].quest.out[k] != m[MONSTER_RECORD]) continue;
-      if (behind >> k * PARTY & ((1u << PARTY) - 1) && players[n].quest.track[k] == (s8)track(k)[T_CURRENT]) {
+      if (behind & 1u << (k * PARTY + n) && players[n].quest.track[k] == (s8)track(k)[T_CURRENT]) {
         behind &= ~(((1u << PARTY) - 1) << k * PARTY);
         if (m[MONSTER_CONTROLLED]) run_by(m, by[k]);
       }
@@ -946,6 +1011,14 @@ static void say_left(void) {
   rf_net_send(rf_net_sock, all, NET_PORT_SHARED, &out, sizeof out);
 }
 
+static void say_able(void) {
+  static const u8 all[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+  static struct able me = {MAGIC_ABLE, 0, 0, VERSION, {0, 0}};
+  me.hunt = hunt_key();
+  me.player = (u8)own();
+  rf_net_send(rf_net_sock, all, NET_PORT_SHARED, &me, sizeof me);
+}
+
 static const u8 server[6] = RF_BEACON_BSSID;
 static void listen(void) {
   const u32 key = hunt_key();
@@ -956,10 +1029,18 @@ static void listen(void) {
     if (p->length >= TOLD_HEAD && t->magic == MAGIC_QUEST) {
       if (t->hunt != key || !key || t->player >= count() || t->player == own()) continue;
       if (t->records > MOST_SLAIN || p->length != TOLD_HEAD + t->records * sizeof *t->slain) continue;
-      if (stage < LINKING || !rf_same(p->mac, mac(t->player), 6)) continue;
+      if (t->version != VERSION || stage < LINKING || !rf_same(p->mac, mac(t->player), 6)) continue;
       for (u32 k = 0; k < p->length / 4; k++) ((u32 *)&players[t->player].quest)[k] = p->data[k];
       players[t->player].tells = 1;
       took |= 1u << t->player;
+      continue;
+    }
+    const struct able *is = (const struct able *)p->data;
+    if (p->length == sizeof *is && is->magic == MAGIC_ABLE) {
+      if (is->hunt == key && key && is->player < count() && is->version == VERSION && rf_same(p->mac, mac(is->player), 6)) {
+        if (!(able & 1u << is->player)) able_in = 0; /* they may have come after this last said it */
+        able |= 1u << is->player;
+      }
       continue;
     }
     const struct said *in = (const struct said *)p->data;
@@ -970,6 +1051,8 @@ static void listen(void) {
       players[in->player].speaks = 0;
       continue;
     }
+    if (in->version != VERSION) continue;
+    able |= 1u << in->player;
     left &= ~(1u << in->player);
     for (u32 n = 0; n < count(); n++) /* but for one this game has, or hears itself */
       if (in->left & gone() & 1u << n && !fresh(n)) left |= 1u << n;
@@ -1013,6 +1096,7 @@ static void pad(u8 *ctrl) {
     } else if (alone) sign_in();
     if (!on_quest()) {
       faints = 0, paid = 0;
+      able = quit = able_in = 0;
       rf_zero(players, sizeof players); /* heard on the last quest, they may not be on the next */
       hud_forget();
     }
@@ -1023,6 +1107,7 @@ static void pad(u8 *ctrl) {
   watch();
   byes = BYES;
   out.magic = MAGIC;
+  out.version = VERSION;
   out.hunt = hunt_key();
   out.player = (u8)own();
   for (u32 n = 0; n < PARTY; n++)
@@ -1033,13 +1118,20 @@ static void pad(u8 *ctrl) {
    * with no relay. Only with Whetstone's server, which is always listed: on another
    * nobody is once the others have gone. And once every link is gone, as it closes them.
    */
-  if (stage < LINKING && (alone || (packets >= KNOWN && hears() == 1u << own() && have() == 1u << own() && (missed() || cut)))) sign_in();
-  if (!rf_net_ready(&seen)) { /* what was heard ages all the same, and a try's time runs */
+  if (stage < LINKING && !held_up() && (alone || (packets >= KNOWN && hears() == 1u << own() && have() == 1u << own() && (missed() || cut)))) sign_in();
+  const u32 net = rf_net_ready(&seen);
+  if (!net) { /* what was heard ages all the same, and a try's time runs */
     steady = 0;
     if (stage >= LINKING && stage < BACK && ++frames >= GIVE_UP) give_up();
     return;
   }
+  if (net == 2) able_in = 0; /* the server knows nothing of a new login */
+  if (!able_in--) {
+    say_able();
+    able_in = ABLE_EVERY;
+  }
   listen();
+  look_who_can();
   frames++;
   if (stage >= LINKING && stage < BACK && lost & left) give_up(); /* one of them has gone home */
   switch (stage) {
@@ -1098,6 +1190,21 @@ static void gossip(u8 *arg) {
     if (states[n] == GONE) states[n] = HERE;
 }
 
+/*
+ * A packet of a monster names no more than its slot. From a copy at another monster of the track it's of
+ * another one than stands there: it would have a slain one up again with that one's health.
+ */
+#define PACKET_SLOT 4
+static void packet(u8 *arg) {
+  struct rf_menu *c = (struct rf_menu *)arg;
+  if (c->handled || c->site != (u32)rf_rejoin_packet_site || stage < READY || stage > BACK || !on_quest()) return;
+  const u32 n = c->args[1] & 0xff, slot = ((const u8 *)c->args[2])[PACKET_SLOT];
+  if (slot >= TRACKS || n >= count() || !players[n].tells || !track(slot)[T_COUNT]) return;
+  if (players[n].quest.track[slot] == (s8)track(slot)[T_CURRENT]) return;
+  c->handled = 1;
+  c->result = 0;
+}
+
 /* The hall's group, as the game connects to it: hall-marks.c may have handled the call, so whether or not it has. */
 static void connecting(u8 *arg) {
   struct rf_menu *c = (struct rf_menu *)arg;
@@ -1118,6 +1225,7 @@ void rf_hunt_rejoin_init(u32 reason, u8 *at) {
   sign_in_no_more();
   rf_on(RF_HOOK_PAD, pad);
   rf_on(RF_HOOK_MENU, gossip);
+  rf_on(RF_HOOK_MENU, packet);
   rf_on(RF_HOOK_MENU, connecting);
   hud_forget();
   rf_on(RF_HOOK_HUD, show);

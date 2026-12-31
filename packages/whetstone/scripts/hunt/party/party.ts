@@ -53,7 +53,7 @@ export interface PartyOptions {
   /** ... and the round trip between them, in ms. */
   apart?: number;
   /** The servers hand out an Event Quest (event-quest.ts). */
-  eventQuest?: boolean;
+  eventQuest?: boolean | number;
   /** The first server keeps its links and hunts in `dir`'s links.db. */
   linkFile?: boolean;
 }
@@ -207,7 +207,8 @@ export class Party {
     this.weather = await Weather.open(this.front, this.behind.ports);
     if (this.options.eventQuest) {
       const quests = path.join(dir, "event-quests");
-      await writeEventQuest(base.iso, quests);
+      const { eventQuest } = this.options;
+      await writeEventQuest(base.iso, quests, eventQuest === true ? undefined : eventQuest);
       for (const { env } of this.servers) env.EVENT_QUESTS_DIR = quests;
     }
     await this.startServers();

@@ -20,6 +20,9 @@ const ON_DISC = {
   FUC: [0x09a19310, 0x09a0dc30, 0x088ab7dc, 0x09ac8a28],
 } as const;
 
+/** The call that hands a monster the packet of its slot. */
+const RECEIVED = { EU: 0x09ab35a4, US: 0x09ab36a4, JP: 0x09aae874, FUC: 0x09aae874 };
+
 for (const [region, expected] of Object.entries(ON_DISC)) {
   const disc = realDisc(region as keyof typeof ON_DISC);
   test(`${region}: a quest's party and its parts are found`, { skip: disc.skip }, async () => {
@@ -32,19 +35,18 @@ for (const [region, expected] of Object.entries(ON_DISC)) {
       [rf_rejoin_session, rf_rejoin_links, found.calls[0]!.call, rf_rejoin_monster],
       expected,
     );
+    assert.equal(found.calls[1]!.call, RECEIVED[region as keyof typeof RECEIVED]);
 
     // It goes in with the system call the game doesn't import.
     const edits = new Edits(game);
-    const { testing } = applyMods(game, edits, defaultWhetstoneSettings(), { huntRejoin: true });
-    assert.equal(testing.length, 2);
-    assert.match(testing[0]!, /Item List is left out/);
-    assert.match(testing[1]!, /gets back into it/);
-    // Off with online play, it takes no room, so nothing makes way for it.
+    const settings = defaultWhetstoneSettings();
+    const { testing } = applyMods(game, edits, settings, { huntRejoin: true });
+    assert.equal(testing.length, 1);
+    assert.match(testing[0]!, /gets back into it/);
+    // Off with online play, it isn't there.
     if (region === "EU") {
-      const settings = { ...defaultWhetstoneSettings(), "online.play": false };
-      const { reports, testing } = applyMods(game, new Edits(game), settings, { huntRejoin: true });
-      assert.ok(reports.some((r) => r.title === "Item List"));
-      assert.deepEqual(testing, []);
+      const offline = { ...settings, "online.play": false };
+      assert.deepEqual(applyMods(game, new Edits(game), offline, { huntRejoin: true }).testing, []);
     }
     const out = edits.eboot();
     const imports = findImports(out, codeSegment(out)!);

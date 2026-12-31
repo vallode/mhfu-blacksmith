@@ -53,25 +53,69 @@ once both have held for 3 seconds. From `READY` on, each game says
 what its copy came to (`HRJ2`, twice a second), and the others hand it to the
 game's own reading of quest messages (`0x088702F0`).
 
-| What                                 | Together                                                                                                      |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| Clock                                | The lowest. It must never go up: pacts, elites and others take that for a new quest                           |
-| A large monster slain in one copy    | It falls in the others                                                                                        |
-| One captured in one copy             | It's captured in the others, once it has lain down there. If its body is gone by then, it falls there instead |
-| One alive in all                     | As in the half that goes on: more hunters, or else the hunter who comes first                                 |
-| Monsters that come one after another | The copy that's further on runs the next, once the others get to it                                           |
-| Faints, and the reward they cost     | The most in any copy, not all together: a quest is never failed by meeting again                              |
-| Goals, and what's left of a count    | Met if met in any, and the fewest left                                                                        |
-| Deliveries                           | Each hunter's own, said again                                                                                 |
-| Supply box                           | A stack taken in any copy is gone. Supplies that came in one have come                                        |
-| Small monsters                       | Each game has its own of these anyway                                                                         |
-| Broken parts                         | The monster's, as in the copy it's taken from                                                                 |
+| What                                 | Together                                                                                                                   |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| Clock                                | The lowest. It must never go up: pacts, elites and others take that for a new quest                                        |
+| A large monster slain in one copy    | It falls in the others                                                                                                     |
+| One captured in one copy             | It's captured in the others, once it has lain down there. If its body is gone by then, it falls there instead              |
+| One alive in all                     | As in the half that goes on: more hunters, or else the hunter who comes first                                              |
+| Monsters that come one after another | One slain in one copy falls in the others, which get to the next by themselves. The copy that's further on runs it for all |
+| Faints, and the reward they cost     | The most in any copy, not all together: a quest is never failed by meeting again                                           |
+| Goals, and what's left of a count    | Met if met in any, and the fewest left                                                                                     |
+| Deliveries                           | Each hunter's own, said again                                                                                              |
+| Supply box                           | A stack taken in any copy is gone. Supplies that came in one have come                                                     |
+| Small monsters                       | Each game has its own of these anyway                                                                                      |
+| Broken parts                         | The monster's, as in the copy it's taken from                                                                              |
 
 - A quest that's over in one half (cleared, failed or left) isn't gone back to.
 - An endless hunt isn't put together: each half may be at another monster, with a clock of its own.
 - A small monsters' count is the furthest half's, not both halves' together.
 - Elites, Soullink and hunt statistics see a kill or a faint that's taken in as any other of the
-  party's. Pacts whose own rounds went apart aren't put together.
+  party's.
+
+### A monster behind
+
+A quest's monsters that come one after another all stand in the same slot, and a monster's packet
+names only that. So while two copies are at different ones, each leaves the other's packets for
+the slot alone (`apply`, EU `0x09AB3540`): taken, a slain monster gets up again with the next one's health. The
+copy that's behind goes on running its own, whose body lies there for over a minute before the next comes.
+The hunters are back together all that time; only the monster ahead isn't seen in both.
+
+### Pacts
+
+An online quest has one vote, as it starts, so its halves hunt under other pacts only where a hunter
+was cut off as the party voted, or where one was settled in one half alone.
+
+- `HRJ2` carries the vote as it was decided. A hunter whose own vote was lost takes it up
+  (`rf_pact_deal_late`) as one who loads late does: the window shows what was taken, and seals it. Only
+  where they may have pacts, and all of those.
+- Break's part, broken in one copy, is broken in the others before its monster falls there.
+- A monster captured in one copy that only falls in another is no kill for Capture or nothing.
+- A Time limit's cut is in the clock, which is the lowest.
+- Soullink leaves a hunter the server hasn't heard for 20 seconds without it and its pay, and they stay
+  so once they're back.
+- Two halves that each voted, with pacts of their own, keep them. It takes a party split in the vote's 20 seconds.
+
+### Other discs in the party
+
+A disc without this, or with another version of the packets (`VERSION`), takes nobody back, so the party
+can't be whole again while its hunter is on the quest. Each disc says it has it (`HRJ0`, every 5 seconds of a quest,
+at once on a new login, and to one it hears it from for the first time). With one that hasn't said so:
+
+- nobody is told to wait: no plate stays for one who was dropped, and the lost hunter reads only
+  "You lost connection", for 8 seconds;
+- nobody signs in again in the middle of the quest;
+- once that hunter has left the quest, the rest can be put back together.
+
+Another version's packets are heard only as they say someone has left.
+
+### Their place in the hall
+
+The hall holds four, and the game counts those in its group as it enters. The server keeps the place of a hunter
+lost on a quest for 5 minutes, if their disc has said it can take it up again (`HRJ0`): to the others
+the hall is full for as long, even if the party's quest ends sooner. See `apps/adhoc-server`'s README.
+
+### Signing in again
 
 A lost login: PPSSPP signs in again only when it's asked to join a group, and
 the system's network dialog can't open in a quest. The disc joins the hall's
@@ -117,20 +161,25 @@ lost hunter, then by the others; 5 and 6 are 1 and 2 with the carcass gone befor
 takes a picture of every game at each step and checks what it's told ([below](#whats-shown)); then a
 hunter abandons the quest, who must show as nothing. `hunt-rejoin-shown-two` is a party of two.
 
+    pnpm --filter whetstone hunt party hunt-rejoin-next --seed 1
+
+is on a quest of two monsters that come one after another, with one half at the second as they meet: the
+lost hunter's with odd seeds. With 3 and 4 the first one's body is still there. `hunt-rejoin-third` has them two
+monsters apart, on a quest of three; a run is 12 minutes.
+
+    pnpm --filter whetstone hunt party hunt-rejoin-vote --seed 1
+
+cuts a guest off as the party votes on its pacts, who must have the same ones once they're back.
+
+    pnpm --filter whetstone hunt party hunt-rejoin-full
+
+has another hunter try the hall while a lost one's place in it is kept, and `hunt-rejoin-mixed` has a hunter whose disc
+is without this: seed 1 loses another, 2 loses them, and with 3 they leave the quest first.
+
 ## Before players can have it
 
-1. **Pacts' own rounds**, where one was offered or settled in one half only.
-2. **Other discs in the party.** One without this never answers, so nobody is
-   brought back. Once it's on for everyone, the packet needs a version.
-3. **Monsters that come one after another**, with one half a monster ahead: no test has it yet.
-4. **Real networks and a PSP.** Seen only headless so far. How long the game stands still
-   as PPSSPP signs in to a server it can't reach needs a look on a phone.
-
-5. **A full hall.** Someone may walk into the place of a lost hunter, whose disc then makes five in the hall.
-   The game counts those in the group as it enters, so the place would have to be held there.
-
-6. **Room.** Its code is 17 KB, which didn't fit when it was written, so the testing disc leaves the Item List
-   out for it. There's room for both since (`docs/code-loader.md`, "Room").
+**Real networks and a PSP.** Seen only headless so far. How long the game stands still
+as PPSSPP signs in to a server it can't reach needs a look on a phone.
 
 The server's part is done (`apps/adhoc-server`, `src/hub/groups.ts`): a hunter lost in the middle of
 a quest is on it still if they're back in the hall within 5 minutes, and the quest log says

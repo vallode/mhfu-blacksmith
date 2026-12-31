@@ -1429,3 +1429,74 @@ test("a guest with a full equipment box keeps its own reward in place of a piece
   assert.match(reward(false), /Bone Kris/);
   assert.doesNotMatch(reward(true), /Bone Kris/);
 });
+
+/** `struct rf_pact_deal`, as a hunter of the party hands it to one who's back with it. */
+function deal(taken: number, kinds: number, seed = 0x1234567) {
+  const p = Buffer.alloc(48, 0xff);
+  p.writeUInt32LE(seed, 0);
+  p.writeUInt32LE(kinds, 4);
+  p.set([taken, 0], 8);
+  return p;
+}
+const DEAL = 0x09f00000;
+
+test("a hunter cut off as the party voted takes its pacts up once they're back with it", () => {
+  const party = online();
+  begin(party);
+  party.state(Phase.Decided, { taken: 0b101 });
+  for (let k = 0; k < 3; k++) party.q.frame();
+  const sealed = penalties(party.q);
+  assert.equal(sealed.length, 2);
+  closeWindow(party.q);
+  party.q.cpu.call(party.q.symbol("rf_pact_deal"), [DEAL]);
+  const theirs = Buffer.from(Array.from({ length: 48 }, (_, k) => party.q.cpu.u8(DEAL + k)));
+  assert.equal(theirs.readUInt32LE(0), party.seed());
+  assert.equal(theirs[8], 0b101);
+
+  const hand = (d: ReturnType<typeof online>, bytes: Buffer) => {
+    d.q.cpu.write(DEAL, bytes);
+    d.q.cpu.call(d.q.symbol("rf_pact_deal_late"), [DEAL]);
+    for (let k = 0; k < 3; k++) d.q.frame();
+  };
+  const lost = () => {
+    const d = online();
+    begin(d);
+    for (let k = 0; k < 310; k++) d.q.frame();
+    d.q.cpu.call(d.q.symbol("rf_pact_deal"), [DEAL]);
+    assert.equal(d.q.cpu.u8(DEAL + 8), 0, "it has none to hand on");
+    return d;
+  };
+  const back = lost();
+  hand(back, theirs);
+  assert.deepEqual(penalties(back.q), sealed, "the same two");
+  closeWindow(back.q);
+  const said = back.q.cpu.call(back.q.symbol("rf_pact_said"), []) >>> 0;
+  assert.equal(said & (2 ** 30), 0, "no lost vote for the log any more");
+  // It's handed on every second: once is enough.
+  hand(back, theirs);
+  assert.deepEqual(back.q.windows(), []);
+  // None sealed there, or one this hunter couldn't take: none here.
+  for (const other of [deal(0, theirs.readUInt32LE(4)), deal(1, 0xffffffff)]) {
+    const none = lost();
+    hand(none, other);
+    assert.deepEqual(none.q.windows(), []);
+  }
+});
+
+test("pacts of its own vote, or a vote the party had none in, are left as they are", () => {
+  const own = online();
+  begin(own);
+  own.state(Phase.Decided, { taken: 0b001 });
+  for (let k = 0; k < 3; k++) own.q.frame();
+  closeWindow(own.q);
+  const none = online();
+  begin(none);
+  none.state(Phase.None, { seed: 0 });
+  for (const d of [own, none]) {
+    for (let k = 0; k < 5; k++) d.q.frame();
+    d.q.cpu.write(DEAL, deal(0b101, d.sent.at(-1)!.kinds));
+    d.q.cpu.call(d.q.symbol("rf_pact_deal_late"), [DEAL]);
+    for (let k = 0; k < 5; k++) d.q.frame();
+    assert.deepEqual(d.q.windows(), []);
+  }
+});

@@ -117,7 +117,7 @@ export class Federation {
     const ago = (at?: number) => (at === undefined ? undefined : this.hub.now() - at);
     const [ref, outFor] = [this.hub.sessions.loginRef(conn), ago(conn.outAt)];
     const said: PeerMessage[] = [{ t: "hall", ...ref, state, taker, outFor, quest: conn.quest }];
-    if (conn.huntingAt !== undefined) said.push({ t: "hunting", ...ref, for: ago(conn.huntingAt) });
+    if (conn.huntingAt !== undefined) said.push({ t: "hunting", ...ref, for: ago(conn.huntingAt), rejoins: conn.rejoins });
     return said;
   }
 
@@ -327,6 +327,7 @@ export class Federation {
       case "hunting": {
         const conn = this.hub.sessions.loginAt(message);
         if (conn?.hallState === OUT) conn.huntingAt ??= this.hub.now() - (message.for ?? 0);
+        if (conn && message.rejoins) conn.rejoins = true;
         return;
       }
       case "told": {

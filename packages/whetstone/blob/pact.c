@@ -221,7 +221,6 @@ extern const u8 rf_em_chunks[] __attribute__((aligned(4)));
 #define Q_GOALS_SET (HUD_QUEST + QUEST_GOALS_SET)
 #define Q_GOAL_COUNT (HUD_QUEST + QUEST_GOALS_NEEDED)
 #define GOAL_USED 0x10
-#define GOAL_BREAK 0x4004
 #define PARTS 9
 #define BREAK_HP_SHARE 2   /* Break's part needs at most 1/this of the monster's health */
 #define BREAK_LESS 25      /* percent of health it takes off, as far as that share allows */
@@ -846,6 +845,7 @@ static s16 thirst_far_hp;     /* its health as last sent, */
 static u32 thirst_far_took;   /* and what the hunter's hits took off it since */
 static u8 thirst_owed;    /* health taken off monsters since the last point healed, under THIRST_SHARE */
 static u8 capture_only;   /* Capture or nothing is sealed, and no kill yet */
+static u32 spared;        /* and: it was captured in another copy of the quest (rf_pact_captured), so its fall is no kill */
 static u32 seen_alive;    /* Capture or nothing: bit n, the monster in slot n was seen alive while the quest was under way */
 static u8 *quest_seen;    /* the quest state the quest frame hook was last handed */
 static u8 edge_capped;    /* Dull blade: sharpness held at edge_cap */
@@ -1200,6 +1200,42 @@ static void follow_vote(void) {
   rf_vote_end();
   voted = 0;
   state = SKIPPED;
+}
+
+/* The pacts the party voted on, as they were decided. */
+void rf_pact_deal(struct rf_pact_deal *out) {
+  rf_zero(out, sizeof *out);
+  if (state != SEALED || !voted || !taken) return;
+  out->seed = vote->seed;
+  out->kinds = vote->kinds;
+  out->taken = vote->taken;
+  out->dealt = vote->dealt != 0;
+  for (u32 k = 0; k < OFFERS; k++) out->cards[k] = vote->cards[k];
+}
+
+/*
+ * This hunter was cut off as the party voted, and is back with it: the vote is one decided before
+ * they saw it open (follow_vote). The window shows what was taken, and seals it; the game goes on.
+ */
+void rf_pact_deal_late(const struct rf_pact_deal *deal) {
+  if (!deal->taken || !vote_lost || !is_online() || !rf_vote_late) return;
+  if (state != SKIPPED && (state != SEALED || taken)) return;
+  if (!rf_vote_late(deal)) return;
+  forget();
+  offer[OFFERS - 1].reward = REWARDS;
+  drawn_mask = 0;
+  voted = 1;
+  deal_seen = deal_wait = deal_mine = 0;
+  state = VOTING;
+}
+
+void rf_pact_captured(u32 em) {
+  u8 *manager = *rf_monsters;
+  if (!rf_in_ram_words(manager)) return;
+  for (u32 k = 0; k < MANAGER_SLOTS; k++) {
+    const u8 *m = ((u8 **)(manager + MANAGER_MONSTERS))[k];
+    if (rf_in_ram_words(m) && m[UNIT_TYPE] == em) spared |= BIT(k);
+  }
 }
 
 u32 rf_pact_open(void) {

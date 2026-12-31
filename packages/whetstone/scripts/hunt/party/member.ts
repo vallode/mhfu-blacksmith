@@ -91,7 +91,8 @@ const CUTSCENE_PLAYING = 0x88;
  * the one the save last looked at, and the presses left from that level's
  * first quest (0), round to its last. Or the first Event Quest.
  */
-export type Posted = { stars: number; left?: number } | { event: true };
+export type Posted =
+  { stars: number; left?: number } | { event: true; right?: number; left?: number };
 
 /**
  * The hunt posted when a test names none: Tigrex on EU, and on FUComplete's
@@ -654,7 +655,8 @@ export class Member {
   async postQuest(quest: Posted = HUNT): Promise<void> {
     const event = "event" in quest;
     const row = event ? EVENT_QUEST : quest.stars - 1;
-    const left = event ? 0 : (quest.left ?? 0);
+    const left = quest.left ?? 0;
+    const right = event ? (quest.right ?? 0) : 0;
     await this.stand(DESK);
     await this.pressUntil("cross", "quest desk", async () => (await this.town()) === AT_DESK);
     await this.wait(1.5);
@@ -671,6 +673,7 @@ export class Member {
     await this.press("cross", event ? 5 : 1.5);
     await this.press("cross", 1.5);
     for (let k = 0; k < left; k++) await this.press("left", 0.5);
+    for (let k = 0; k < right; k++) await this.press("right", 0.5);
     for (let k = 0; k < 3; k++) await this.press("cross", 1.5);
     for (let k = 0; k < 3; k++) await this.press("down", 0.2);
     await this.pressUntil("cross", "quest posted", () => this.hasQuest(), { every: 1.5 });

@@ -282,7 +282,7 @@ static void forget(void) {
   meal_due = 0;
   thirst_clock = -1;
   capture_only = 0;
-  seen_alive = 0;
+  seen_alive = spared = 0;
   edge_capped = brittle = 0;
   blade_due = 0;
   sealed = counted = 0;

@@ -6,20 +6,20 @@ import { OverlaySource, PatchableImage } from "../../../src/disc/image.js";
 import { buildEventQuest } from "../../../src/event-quest.js";
 import { loadGame } from "../../../src/game/load.js";
 
-const EVENT_QUEST_ID = 60100;
+export const EVENT_QUEST_ID = 60100;
 /** Reckless Bulldrome Hunter. */
-const BASE = 2;
+export const BULLDROME = 2;
 
-export async function writeEventQuest(iso: string, dir: string): Promise<void> {
+export async function writeEventQuest(iso: string, dir: string, quest = BULLDROME): Promise<void> {
   const file = new FileSource(iso);
   try {
     const source = new OverlaySource(file);
     const { quests } = await loadGame(source, new PatchableImage(source).iso);
-    const base = quests.find((q) => q.parsed.header.questId === BASE);
-    if (!base) throw new Error(`No quest ${BASE} on ${iso}.`);
+    const base = quests.find((q) => q.parsed.header.questId === quest);
+    if (!base) throw new Error(`No quest ${quest} on ${iso}.`);
     const { payload } = buildEventQuest(base.file.payload, {
       id: EVENT_QUEST_ID,
-      text: { title: "Weekly: Bulldrome!" },
+      text: { title: quest === BULLDROME ? "Weekly: Bulldrome!" : "Weekly" },
     });
     mkdirSync(dir, { recursive: true });
     const out = path.join(dir, "weekly.mib");

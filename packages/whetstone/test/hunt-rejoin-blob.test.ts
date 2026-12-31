@@ -20,7 +20,7 @@ const FUNCTIONS = [
   ...["rf_rejoin_plate", "rf_hall_netconf", "rf_hall_peer_list", "rf_ghost_disconnect"],
   ...["sceNetAdhocctlJoin", "sceNetAdhocctlGetState", "rf_fill", "rf_window", "rf_print"],
   ...["rf_spawn_record", "rf_rejoin_adhoc_term", "rf_rejoin_adhoc_init"],
-  ...["sceNetAdhocGetPdpStat"],
+  ...["sceNetAdhocGetPdpStat", "rf_rejoin_packet_site"],
 ] as const;
 type Name = (typeof FUNCTIONS)[number];
 const AT = Object.fromEntries(FUNCTIONS.map((n, k) => [n, CODE + k * 0x10])) as Record<
@@ -42,12 +42,21 @@ const EXTERNS = {
 };
 const [HERE, GONE] = [3, 6];
 const [WHOLE, APART, LINKING, READY, BACK, LEFT] = [0, 1, 2, 4, 5, 6];
+const VERSION = 1;
+const GOAL_MET = 0x20;
+const HRJ0 = 0x304a5248;
 const HRJ1 = 0x314a5248;
 const HRJ2 = 0x324a5248;
 /** Whetstone's server, whose PINGS these stand for. */
 const SERVER = Buffer.from([0x3e, 0x5d, 0x1a, 0xbe, 0x7b, 0xd8]);
 const UNIT = 0x09200000;
 const ENDLESS = CODE + 0x1000;
+/** pact.c's part in it. */
+const PACTS = {
+  rf_pact_deal: CODE + 0x1010,
+  rf_pact_deal_late: CODE + 0x1020,
+  rf_pact_captured: CODE + 0x1030,
+};
 /** perks-starter.c's word that Early Delivery brought the supplies. */
 const EARLY = 0x091c0000;
 /** The quest's reward, what a faint costs, and its first goal: 5 of monster 7 to slay. */
@@ -59,11 +68,22 @@ const EVENTS = NET_EXTERNS_AT.rf_net_link + 0x10;
 const HEARD_DISCONNECT = 4;
 
 /** The game of who's at `own`; `bobby` is who's at `him`. */
-function hunt({ own = 0, him = 1, endless = false, early = false } = {}) {
+function hunt({
+  own = 0,
+  him = 1,
+  endless = false,
+  early = false,
+  pacts = false,
+  old = [] as number[],
+} = {}) {
   const both = (1 << own) | (1 << him);
   const g = bootBlob({
     objects: [...decodeObjects(HUNT_REJOIN_OBJECTS), ...netShareObjects()],
-    externs: { ...EXTERNS, ...(endless && { rf_endless_on: ENDLESS }), rf_supplies_early: EARLY },
+    externs: {
+      ...{ ...EXTERNS, rf_supplies_early: EARLY },
+      ...(endless && { rf_endless_on: ENDLESS }),
+      ...(pacts && PACTS),
+    },
   });
   const { cpu, arg } = g;
   stubAll(cpu, FUNCTIONS.map((n) => AT[n])); // prettier-ignore
@@ -89,6 +109,11 @@ function hunt({ own = 0, him = 1, endless = false, early = false } = {}) {
 
   cpu.setU32(EARLY, Number(early));
   if (endless) cpu.native.set(ENDLESS, () => 1);
+  /** The seeds of the pacts it was handed, and the monsters it was told were captured. */
+  const pact = { late: [] as number[], captured: [] as number[] };
+  cpu.native.set(PACTS.rf_pact_deal, () => 0);
+  cpu.native.set(PACTS.rf_pact_deal_late, () => (pact.late.push(cpu.u32(arg(0))), 0));
+  cpu.native.set(PACTS.rf_pact_captured, () => (pact.captured.push(arg(0)), 0));
   cpu.native.set(EXTERNS.rf_net_ether, () => 0);
   cpu.native.set(AT.sceNetAdhocGetPdpStat, () => (cpu.setU32(arg(0), 0), 0));
   const net = { down: false };
@@ -96,9 +121,12 @@ function hunt({ own = 0, him = 1, endless = false, early = false } = {}) {
   cpu.native.set(EXTERNS.rf_net_pdp_delete, () => 0);
   let hunt = 0;
   const said: number[] = [];
+  /** The versions it said it has the rejoin in. */
+  const able: number[] = [];
   let [tells, faints, gone, late] = [0, 0, 0, 0];
   cpu.native.set(EXTERNS.rf_net_pdp_send, () => {
-    if (cpu.u32(arg(3)) === HRJ1)
+    if (cpu.u32(arg(3)) === HRJ0) (able.push(cpu.u8(arg(3) + 9)), (hunt = cpu.u32(arg(3) + 4)));
+    else if (cpu.u32(arg(3)) === HRJ1)
       (said.push(cpu.u8(arg(3) + 15)), (gone = cpu.u8(arg(3) + 16)), (hunt = cpu.u32(arg(3) + 4)));
     else if (cpu.u32(arg(3)) === HRJ2)
       (tells++, (faints = cpu.u8(arg(3) + 12)), (late = cpu.u8(arg(3) + 10)));
@@ -127,12 +155,15 @@ function hunt({ own = 0, him = 1, endless = false, early = false } = {}) {
     }
   };
   return {
-    ...{ cpu, state, seconds, said, net },
+    ...{ cpu, state, seconds, said, able, net, pact },
     tells: () => tells,
     /** The features' shared socket's number. */
     shares: (id: number) => cpu.setU32(g.symbol("rf_net_sock"), id),
     /** The features' shared socket, as they count it: another number is a new one to them. */
     opened: () => cpu.u32(g.symbol("rf_net_opened")),
+    reopens: () => cpu.setU32(g.symbol("rf_net_opened"), cpu.u32(g.symbol("rf_net_opened")) + 1),
+    /** The game itself hears another, whose disc may say nothing. */
+    hears: (n: number) => cpu.setU32(SESSION + 0xe0 + n * 4, ++heard),
     /** Those it last said have left. */
     gone: () => gone,
     /** Whether Anna's copy last said the supplies are still to come. */
@@ -146,13 +177,24 @@ function hunt({ own = 0, him = 1, endless = false, early = false } = {}) {
       cpu.setU32(PENALTY, penalty);
       cpu.call(g.symbol("rf_rejoin_zenny_moved"), [was]);
     },
-    ping: () => inbox.push({ from: SERVER, data: Buffer.alloc(16) }),
+    /** The server's PINGS, and that the others' discs have this too, but for those of `old`. */
+    ping: () => {
+      inbox.push({ from: SERVER, data: Buffer.alloc(16) });
+      for (const n of [0, 1, 2]) {
+        if (n === own || old.includes(n)) continue;
+        const data = Buffer.alloc(12);
+        data.writeUInt32LE(HRJ0, 0);
+        data.writeUInt32LE(hunt, 4);
+        data.set([n, VERSION], 8);
+        inbox.push({ from: mac(n), data });
+      }
+    },
     /** Bobby's word, as he has Anna and himself or not, and that the game heard him. */
-    bobby: (stage = APART, have = both, who = him, left = 0, hears = both) => {
+    bobby: (stage = APART, have = both, who = him, left = 0, hears = both, version = VERSION) => {
       const data = Buffer.alloc(20);
       data.writeUInt32LE(HRJ1, 0);
       data.writeUInt32LE(hunt, 4);
-      data.set([who, have, hears, stage, left], 12);
+      data.set([who, have, hears, stage, left, version], 12);
       inbox.push({ from: mac(who), data });
       cpu.setU32(SESSION + 0xe0 + who * 4, ++heard);
     },
@@ -164,14 +206,14 @@ function hunt({ own = 0, him = 1, endless = false, early = false } = {}) {
       back = 0,
       over = 0,
       at = 0x7f,
-      { who = him, slain = 0 } = {},
+      { who = him, slain = 0, version = VERSION, broken = -1, deal = 0, track = -1 } = {},
     ) => {
-      const data = Buffer.alloc(captured ? 80 : 72);
+      const data = Buffer.alloc(captured ? 128 : 120);
       if (captured) {
         data[15] = 1;
-        data.writeInt16LE(20, 72);
-        data[78] = slain;
-        data[79] = 8;
+        data.writeInt16LE(20, 120);
+        data[126] = slain;
+        data[127] = 8;
       }
       data.writeUInt32LE(HRJ2, 0);
       data.writeUInt32LE(hunt, 4);
@@ -180,10 +222,19 @@ function hunt({ own = 0, him = 1, endless = false, early = false } = {}) {
       data.fill(0x7f, 26, 32);
       data[26] = at;
       data.writeUInt32LE(over, 32);
-      data.set([0xff, 0xff, back], 36);
+      data.set([0xff, 0xff, back, version], 36);
       data.writeUInt32LE(0x11, 40);
       data.writeUInt16LE(7, 44);
       data.writeInt16LE(left, 46);
+      if (broken >= 0) {
+        // Its second goal is a part of monster 7 to break, and it's broken there.
+        data.writeUInt32LE(0x4014 | GOAL_MET, 48);
+        data.writeUInt16LE(7, 52);
+        data.writeInt16LE(broken, 54);
+      }
+      data.writeUInt32LE(deal, 72);
+      // How far it is with the monsters that come one after another, and the record of who's out.
+      if (track >= 0) [13, 24, 36].forEach((k) => (data[k] = track));
       inbox.push({ from: mac(who), data });
     },
     /** The game's connects and loaders, all done at once, and a quest under way. */
@@ -220,6 +271,16 @@ function hunt({ own = 0, him = 1, endless = false, early = false } = {}) {
       cpu.setU32(0x30, 2);
       cpu.setU32(0x34, MENU + 0x300);
       g.hook(8, MENU);
+    },
+    /** Whether a packet of `who`'s about the monster in the first slot gets to it. */
+    packet: (who: number) => {
+      const [args, data] = [MENU + 0x400, MENU + 0x500];
+      cpu.setU8(data + 4, 0);
+      [UNIT + 0x8000, who, data].forEach((is, k) => cpu.setU32(args + k * 4, is));
+      cpu.setU32(args + 24, AT.rf_rejoin_packet_site);
+      cpu.setU32(args + 32, 0);
+      g.hook(8, args);
+      return cpu.u32(args + 32) === 0;
     },
     quests: (over: boolean) => cpu.setU8(QUEST + 6, over ? 3 : 0),
   };
@@ -313,8 +374,8 @@ test("without Whetstone's server nobody is told it's their connection, nor signe
  * Anna and Bobby lost each other, and are back in one party; both say so every half second. Carla
  * isn't in it, or is gone for good.
  */
-function met(faints: number, left: number, carla = false, early = false, track = 0) {
-  const h = hunt({ early });
+function met(faints: number, left: number, carla = false, early = false, track = 0, options = {}) {
+  const h = hunt({ early, ...options });
   // Anna's copy is at this one of three monsters that come one after another.
   if (track) h.cpu.setU16(QUEST + 0x768 + 0x1e, 3 | (track << 8));
   if (carla) h.state(2, GONE);
@@ -323,12 +384,15 @@ function met(faints: number, left: number, carla = false, early = false, track =
   h.seconds(2, h.ping);
   h.state(1, GONE);
   let at = APART;
-  const theirs = { faints, left, captured: false, over: 0 };
+  const theirs = { faints, left, captured: false, over: 0, more: {} };
   const both = () => {
     h.ping();
     h.bobby(at, at === APART ? 0b010 : 0b011);
     if (at >= READY)
-      h.told(theirs.faints, theirs.left, theirs.captured, Number(at !== READY), theirs.over);
+      h.told(
+        ...([theirs.faints, theirs.left, theirs.captured] as const),
+        ...([Number(at !== READY), theirs.over, undefined, theirs.more] as const),
+      );
   };
   h.seconds(3, both);
   at = READY;
@@ -756,6 +820,50 @@ test("one let in who leaves the quest at once is waited for no more", () => {
   }
 });
 
+test("a monster behind with another as far behind: it's the one ahead who is waited for", () => {
+  const h = hunt();
+  const { cpu } = h;
+  const at = (n: number) => cpu.setU16(QUEST + 0x768 + 0x1e, 2 | (n << 8));
+  const monster = UNIT + 0x8000;
+  const RECORD = 0x4ac;
+  cpu.setU32(MONSTERS + 0x1220, monster);
+  cpu.setU32(monster + 0x638, 2);
+  cpu.setU16(monster + 0x2e4, 500);
+  const CONTROLLED = 0x6db;
+  cpu.setU8(monster + CONTROLLED, 1);
+  at(0);
+  h.meets();
+  h.seconds(2, h.ping);
+  h.state(1, GONE);
+  let stage = APART;
+  // Bobby is at the second monster; Carla, with Anna all along, at the first.
+  const all = (carla = 0) => {
+    h.ping();
+    h.bobby(stage, stage === APART ? 0b010 : 0b111, 1, 0, 0b111);
+    h.bobby(stage, stage === APART ? 0b101 : 0b111, 2, 0, 0b111);
+    if (stage < READY) return;
+    const back = Number(stage !== READY);
+    h.told(0, 5, false, back, 0, undefined, { who: 1, track: 1 });
+    h.told(0, 5, false, back, 0, undefined, { who: 2, track: carla });
+  };
+  h.seconds(3, all);
+  stage = READY;
+  h.seconds(1, all);
+  assert.equal(cpu.u8(SESSION + 0x69), HERE, "let in");
+  stage = BACK;
+  h.seconds(30, all);
+  assert.equal(h.said.at(-1), BACK, "it waits for the next");
+  // Bobby's are of the second, which isn't here yet: the first would get up as it.
+  assert.deepEqual([h.packet(1), h.packet(2)], [false, true]);
+  assert.equal(cpu.u8(monster + CONTROLLED), 1, "its body goes only where it's run");
+  at(1);
+  cpu.setU16(monster + RECORD, 1);
+  h.seconds(5, () => all(1));
+  assert.equal(h.said.at(-1), WHOLE);
+  assert.deepEqual([h.packet(1), h.packet(2)], [true, true]);
+  assert.deepEqual([cpu.u8(monster + CONTROLLED), cpu.u8(monster + CONTROLLED + 1)], [0, 1]);
+});
+
 test("all lost or back at once are named", () => {
   const h = hunt();
   h.seconds(2, h.ping);
@@ -1035,4 +1143,123 @@ test("one still signed in that nothing comes in for is signed in again, once PPS
   h.login.back = true;
   h.seconds(20, () => {});
   assert.equal(h.login.joins, 1);
+});
+
+test("each disc says it has this every few seconds of a quest, and at once on a new login", () => {
+  const h = hunt();
+  h.seconds(1, h.ping);
+  assert.deepEqual(h.able, [VERSION, VERSION]);
+  h.seconds(10, h.ping);
+  assert.equal(h.able.length, 4);
+  // The server knows nothing of a new login yet.
+  h.reopens();
+  h.seconds(1, h.ping);
+  assert.equal(h.able.length, 5);
+  h.quests(true);
+  h.seconds(10, h.ping);
+  assert.equal(h.able.length, 5);
+});
+
+test("a disc answers one it hears from for the first time: the last to load missed what was said", () => {
+  const h = hunt();
+  h.seconds(1, () => {});
+  assert.equal(h.able.length, 1);
+  h.seconds(1, h.ping);
+  assert.equal(h.able.length, 2);
+  h.seconds(3, h.ping);
+  assert.equal(h.able.length, 2);
+});
+
+test("with a disc without this in the party nobody is told to wait, nor signed in again", () => {
+  for (const old of [[], [2]]) {
+    const h = hunt({ old });
+    let [joins, plates, listed] = [0, 0, true];
+    h.cpu.native.set(AT.sceNetAdhocctlJoin, () => (joins++, 0));
+    h.cpu.native.set(AT.rf_rejoin_plate, () => (plates++, 0));
+    h.cpu.native.set(AT.sceNetAdhocctlGetState, () => (h.cpu.setU32(h.cpu.reg[4]! >>> 0, 0), 0));
+    h.cpu.native.set(AT.rf_hall_peer_list, () => {
+      h.cpu.setU32(h.cpu.reg[4]! >>> 0, listed ? 0x98 : 0);
+      return 0;
+    });
+    h.cpu.setU32(UNITS + 0xc + 1 * 4, UNIT);
+    h.inHall();
+    h.seconds(2, () => (h.ping(), h.hears(1), h.hears(2)));
+    // Bobby's is lost: said, but his place isn't kept on the screen.
+    h.state(1, GONE);
+    h.seconds(4, () => (h.ping(), h.hears(2)));
+    assert.deepEqual(h.shown(), ["Bobby lost connection"]);
+    assert.equal(plates, Number(!old.length));
+    // Then this one's.
+    h.state(2, GONE);
+    listed = false;
+    h.seconds(6, () => {});
+    assert.deepEqual(
+      h.shown(),
+      old.length ? ["You lost connection"] : ["~C05You lost connection", "Reconnecting"],
+    );
+    h.seconds(20, () => {});
+    assert.equal(h.shown().length, Number(!old.length));
+    assert.equal(joins > 0, !old.length);
+  }
+});
+
+test("once the one whose disc is without this has quit, the others can be put together", () => {
+  const h = hunt({ old: [2] });
+  let plates = 0;
+  h.cpu.native.set(AT.rf_rejoin_plate, () => (plates++, 0));
+  h.cpu.setU32(UNITS + 0xc + 1 * 4, UNIT);
+  h.seconds(2, () => (h.ping(), h.bobby()));
+  h.state(2, GONE);
+  h.seconds(4, () => (h.ping(), h.bobby()));
+  h.seconds(4, () => (h.ping(), h.hears(1)));
+  h.said.length = 0;
+  h.seconds(3, () => (h.ping(), h.hears(1)));
+  assert.deepEqual(h.said, [], "the party is whole without them");
+  h.state(1, GONE);
+  h.seconds(4, h.ping);
+  h.shown();
+  assert.equal(plates, 1);
+});
+
+test("another version's words are heard only as they say one has left", () => {
+  const h = hunt({ old: [1] });
+  h.cpu.setU8(SESSION + 0x22, 2);
+  h.meets();
+  h.seconds(2, h.ping);
+  h.state(1, GONE);
+  h.seconds(3, () => (h.ping(), h.bobby(APART, 0b010, 1, 0, 0b011, VERSION + 1)));
+  h.seconds(3, () => (h.ping(), h.bobby(READY, 0b011, 1, 0, 0b011, VERSION + 1)));
+  assert.equal(h.cpu.u8(SESSION + 0x69), GONE, "not let in");
+  assert.ok(!h.said.includes(LINKING));
+  assert.deepEqual(h.shown(), ["Bobby lost connection"]);
+  h.said.length = 0;
+  h.seconds(1, () => (h.ping(), h.bobby(LEFT, 0, 1, 0, 0, VERSION + 1)));
+  h.seconds(10, h.ping);
+  h.said.length = 0;
+  h.seconds(3, h.ping);
+  assert.deepEqual(h.said, [], "nobody is waited for");
+});
+
+test("a part broken in the other copy is here before its monster falls, and a captured one is no kill", () => {
+  const h = met(0, 5, false, false, 0, { pacts: true });
+  const { cpu } = h;
+  const BROKEN = QUEST + 0x5c2 + 7;
+  let fell: number[] | null = null;
+  cpu.native.set(AT.rf_rejoin_hear, () => {
+    if (cpu.u8(cpu.reg[6]! >>> 0) === 7) fell ??= [cpu.u8(BROKEN), ...h.pact.captured.slice(0, 1)];
+    return 0;
+  });
+  const [list, file] = [UNIT + 0x5000, UNIT + 0x6000];
+  cpu.setU32(QUEST + 0x71c, list);
+  cpu.setU32(QUEST + 0x50, file);
+  cpu.setU32(list + 8, 1);
+  cpu.setU32(list + 12, 0x10);
+  cpu.setU16(file + 0x10, 20);
+  cpu.setU8(file + 0x14, 1);
+  cpu.setU16(file + 0x10 + 0x2e, 2);
+  cpu.setU16(file + 0x10 + 0x3c, 0xffff);
+  Object.assign(h.theirs, { captured: true, more: { broken: 1, deal: 0xabcd } });
+  h.seconds(11, h.both);
+  assert.deepEqual(fell, [0b10, 20]);
+  assert.ok(h.pact.late.includes(0xabcd), "and its pacts are");
 });

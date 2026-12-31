@@ -768,12 +768,9 @@ export interface ModsResult {
 export function applyMods(
   game: GameData,
   edits: Edits,
-  given: ModSettings,
+  settings: ModSettings,
   options: ModsOptions = {},
 ): ModsResult {
-  // Its code doesn't fit beside every feature (BLOB_ROOM): the Item List's table makes the room.
-  const settings =
-    options.huntRejoin && given["online.play"] ? { ...given, "monsterList.items": false } : given;
   const reports: Report[] = [];
   const context: StaticContext = { game, edits, settings, options };
   const ai = patchMonsterAi(context, reports);
@@ -790,7 +787,7 @@ export function applyMods(
     const clashes = fucompleteClashes(game, edits);
     if (clashes.length > 0) reports.push(fucompleteReport(clashes));
   }
-  return { reports, testing: testingNotes(options, blob, settings !== given) };
+  return { reports, testing: testingNotes(options, blob) };
 }
 
 /** What one that goes after the code loader is given: also what went in with it. */
@@ -1807,9 +1804,8 @@ function noteMonsterBoosts(settings: ModSettings, ai: MonsterAi, { boosts }: Lin
 }
 
 /** The testing options that changed this disc, for the log, in this order. */
-function testingNotes(options: ModsOptions, blob: LinkedBlob, noItemList: boolean): string[] {
+function testingNotes(options: ModsOptions, blob: LinkedBlob): string[] {
   const notes: string[] = [];
-  if (noItemList) notes.push("Hunt rejoin: the Item List is left out, to make room.");
   if (blob.perksIn && options.perksBoard) {
     notes.push(
       "Perks design board: the Guild Hall Felyne opens the design board, every perk is for sale and the gates are met in part. This disc is not for play.",

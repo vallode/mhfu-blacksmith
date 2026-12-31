@@ -128,6 +128,21 @@ void rf_vote_end(void) {
   if (!souling) close_socket();
 }
 
+u32 rf_vote_late(const struct rf_pact_deal *deal) {
+  if (!deal->seed || !(flags & RF_VOTE_ELIGIBLE) || (kinds & deal->kinds) != deal->kinds) return 0;
+  asking = 0;
+  vote.phase = RF_VOTE_DECIDED;
+  vote.count = 0;
+  vote.host = vote.me = RF_VOTE_NOBODY;
+  vote.left = 0;
+  vote.seed = deal->seed;
+  vote.kinds = deal->kinds;
+  vote.taken = deal->taken & 7;
+  vote.dealt = deal->dealt;
+  copy_cards(vote.cards, deal->cards);
+  return 1;
+}
+
 struct rf_soul *rf_soul_begin(u32 seed) {
   soul_seed = seed;
   soul_sum = 0;

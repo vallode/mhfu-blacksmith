@@ -107,6 +107,9 @@ can stand in for them. On top:
   minutes and the quest's longer idle limit. In another group, out on another quest, or later, it's
   over. The hall's Soullink is kept for them too, and its round of pacts for as long as any is
   (2 minutes from its vote's end: their disc keeps the pacts it took), but an open vote goes on without them.
+  Where their disc gets them back into the quest (it says so on one, `HRJ0`, every few seconds), the hall holds their
+  place for those 5 minutes: they're still in its list, and one who comes in as the hall is full with them is told of
+  them as a peer, so their game counts four others and says it's full. With room left nobody is told, as a game waits to hear from each peer.
 - **Ghost versions.** Released discs send 56-byte `GHS1` ghost packets, a
   copy per peer; newer ones send `GHS2` state (24 bytes) and `GHI2` identity
   (96 bytes: name and equipment) to the hub (`src/ghost.ts` has the

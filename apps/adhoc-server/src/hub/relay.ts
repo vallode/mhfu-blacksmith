@@ -1,5 +1,5 @@
 import { ghostKind, OPAQUE, V1, STATE, readGhost } from "../ghost.js";
-import { HALL_PORT, isHallMove, isRosterAsk } from "../hall.js";
+import { HALL_PORT, isHallMove, isRosterAsk, rejoinPacket } from "../hall.js";
 import { isPact } from "../pacts.js";
 import { gamePort } from "../ports.js";
 import {
@@ -334,6 +334,9 @@ export class Relay {
       if (hall >= 0 && gamePort(dport, conn.offset ?? 0) === HALL_PORT) return;
       // Its copy of what a hunter broadcasts to the hall; the link packets' count isn't for it.
       if (isHallMove(payload)) return;
+      const rejoin = rejoinPacket(payload);
+      if (rejoin === "able" && voice) this.hub.halls.canRejoin(voice);
+      if (rejoin) return;
       if (isPact(payload)) this.hub.halls.onQuest(conn, payload);
       // A ping is of this server, and every server knows who's in the halls; the rest is the home's.
       if (isPing(payload)) this.hub.beacon.ping(conn, dport, payload);

@@ -19,6 +19,7 @@ import {
   LOADING_MS,
   CTL_LOADING_IDLE_MS,
   VOUCH_MS,
+  HALL_ROOM,
   LINK_GROUP,
   OUT,
   HALL_NEWS_PER_SECOND,
@@ -198,6 +199,11 @@ export class Halls {
           state: member.hallState,
         });
       }
+      const held = this.hub.groups.held(`${game}/${hallGroup(hall)}`);
+      // With nobody there, only where it can't be walked into.
+      if (group || held.length >= HALL_ROOM)
+        for (const { hallName, nickname } of held)
+          halls[hall]!.push({ name: hallName ?? nicknameName(nickname), state: OUT });
       parties.push(this.partiesOut([...(group?.members ?? [])]));
     }
     const roster = rosterEntries(halls);
@@ -434,6 +440,21 @@ export class Halls {
     if (now - conn.places.from < PLACES_MS) return;
     conn.huntingAt = now;
     this.hub.federation.tell({ t: "hunting", ...this.hub.sessions.loginRef(conn) });
+  }
+
+  /**
+   * A hunter's disc says it's on a quest, and can get them back into it: their place in the hall is
+   * held should they be lost (Groups.held). Its game says so once the whole party is in the quest.
+   */
+  canRejoin(conn: Conn): void {
+    if (conn.hallState !== OUT || (conn.rejoins && conn.huntingAt !== undefined)) return;
+    conn.rejoins = true;
+    conn.huntingAt ??= this.hub.now();
+    this.hub.federation.tell({
+      t: "hunting",
+      ...this.hub.sessions.loginRef(conn),
+      rejoins: true,
+    });
   }
 
   /** The hunters in every Gathering Hall of a login's game, on any server. */

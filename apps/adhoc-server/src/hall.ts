@@ -93,6 +93,16 @@ export function hallGroup(hall: number): string {
 export const HALL_VERSION = 2;
 
 /** Whether a Whetstone product code is one that reads the hall roster. */
+/**
+ * What a disc that gets a lost hunter back into their quest says to its party, and so to the
+ * beacon (packages/whetstone/blob/hunt-rejoin.c): HRJ0 every few seconds of a quest, that it can.
+ * The rest (HRJ1, HRJ2) is the party's own.
+ */
+export function rejoinPacket(payload: Uint8Array): "able" | "other" | undefined {
+  if (payload[0] !== 0x48 || payload[1] !== 0x52 || payload[2] !== 0x4a) return undefined;
+  return payload[3] === 0x30 ? "able" : "other";
+}
+
 export function readsRoster(product: string): boolean {
   return /^WHST\d{5}$/.test(product) && Number(product.slice(4)) >= HALL_VERSION;
 }

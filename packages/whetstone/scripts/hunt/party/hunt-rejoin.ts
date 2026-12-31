@@ -5,6 +5,7 @@
 import { AT, GAME } from "../layout.js";
 import { questId } from "../quest.js";
 import { isMonster, isPointer, readUnit } from "../world.js";
+import { EVENT_QUEST_ID } from "./event-quest.js";
 import type { Member } from "./member.js";
 import type { Party } from "./party.js";
 import type { PartyTest } from "./tests.js";
@@ -106,45 +107,59 @@ async function split(
   how: "stalls" | "breaks" | "breaksRelay",
   seconds = 8,
   silent?: () => Promise<void>,
+  members = party.members,
 ): Promise<void> {
-  const count = party.members.length;
   // The game's silence is a minute with net-patience.ts: a few seconds do as well here.
   const patience = Buffer.alloc(4);
   patience.writeFloatLE(seconds);
-  const was = await Promise.all(party.members.map((m) => m.psp.read(AT.party + PATIENCE, 4)));
-  for (const m of party.members) await m.psp.write(AT.party + PATIENCE, patience);
+  const was = await Promise.all(members.map((m) => m.psp.read(AT.party + PATIENCE, 4)));
+  const before = await Promise.all(members.map((m) => gone(m, party.members.length)));
+  for (const m of members) await m.psp.write(AT.party + PATIENCE, patience);
   party[how](lost);
   await silent?.();
-  await party.each((m) =>
-    m.until(
-      "party to split",
-      async () => (await gone(m, count)) === (m === lost ? count - 1 : 1),
-      30,
-    ),
+  await party.each(
+    (m) =>
+      m.until(
+        "party to split",
+        async () =>
+          (await gone(m, party.members.length)) - before[members.indexOf(m)]! ===
+          (m === lost ? members.length - 1 : 1),
+        30,
+      ),
+    members,
   );
-  for (const [k, m] of party.members.entries()) await m.psp.write(AT.party + PATIENCE, was[k]!);
+  for (const [k, m] of members.entries()) await m.psp.write(AT.party + PATIENCE, was[k]!);
 }
 
 /** The network back, until every game is whole again. */
-async function mend(party: Party, lost: Member, within = 90): Promise<void> {
-  const count = party.members.length;
+async function mend(
+  party: Party,
+  lost: Member,
+  within = 90,
+  members = party.members,
+): Promise<void> {
   party.clears(lost);
   const from = party.now;
   const seen = new Map<Member, string | undefined>();
-  await party.each((m) =>
-    m.until(
-      "party to be whole",
-      async () => {
-        const now = await stage(m);
-        if (seen.get(m) !== now)
-          party.log(`${m.name}: ${now} (${(party.now - from).toFixed(1)} s), ${await waiting(m)}`);
-        seen.set(m, now);
-        if (now !== "whole") return false;
-        const own = await number(m);
-        return (await states(m, count)).every((s, n) => n === own || s === HERE);
-      },
-      within,
-    ),
+  await party.each(
+    (m) =>
+      m.until(
+        "party to be whole",
+        async () => {
+          const now = await stage(m);
+          if (seen.get(m) !== now)
+            party.log(
+              `${m.name}: ${now} (${(party.now - from).toFixed(1)} s), ${await waiting(m)}`,
+            );
+          seen.set(m, now);
+          if (now !== "whole") return false;
+          const own = await number(m);
+          const all = await states(m, party.members.length);
+          return all.filter((s, n) => n !== own && s === HERE).length === members.length - 1;
+        },
+        within,
+      ),
+    members,
   );
   const took = `whole again ${(party.now - from).toFixed(1)} s after the network was back`;
   party.log(took);
@@ -418,6 +433,213 @@ const shown = (hunters: number): PartyTest => ({
     if (wrong.length) throw new Error(`${wrong.join("; ")}.`);
   },
 });
+
+/** The Guild's of a Daimyo Hermitaur, then a Shogun Ceanataur, and of three: 7★ and 8★, which the save hasn't, so they're Event Quests. */
+const [NEXT_QUEST, THREE_QUEST] = [2127, 2236];
+/** The server's quest is after the five the save has downloaded; FUComplete's board has its own first. */
+const NEXT_POSTED = { event: true, ...(GAME === "fuc" ? { left: 1 } : { right: 5 }) } as const;
+/** pact.c's `state` once the quest's pacts are settled. */
+const SEALED = 4;
+
+/** Which monster of the first track a game is at, and who's in its slot, if they live. */
+async function next(m: Member) {
+  const quest = await m.psp.u32(AT.quest);
+  const at = await m.byte(quest + TRACKS + TRACK_COUNT + 1);
+  const unit = await m.psp.u32((await m.psp.u32(AT.monsters)) + SLOTS);
+  const out = isPointer(unit) && readUnit(await m.psp.read(unit, 0x700), unit).health > 0;
+  return { at, unit: out ? unit : 0 };
+}
+
+/** One half's at the quest's monster `further` past the other's. */
+const past = (name: string, quest: number, further: number): PartyTest => ({
+  name,
+  what: `a party put back together with one half ${further === 1 ? "a monster" : `${further} monsters`} further on in a quest of several`,
+  hunters: 3,
+  testing: "huntRejoin",
+  eventQuest: quest,
+  /** Odd seeds have the lost hunter ahead, even ones the others. With 3 and 4 the next isn't out yet as they're back. */
+  async run(party, _check, seed) {
+    const lost = party.members[2]!;
+    const rest = party.members.slice(0, 2);
+    const ahead = seed % 2 ? [lost] : rest;
+    await party.gather();
+    const board = party.members[0]!;
+    const has = async () =>
+      (await board.psp.read(board.variable("event-quests.c shown"), 2)).readUInt16LE();
+    await party.each(
+      (m) => m.until("server's quest", async () => (await has()) !== 0, 40),
+      [board],
+    );
+    await party.departs(NEXT_POSTED);
+    await party.arrive();
+    const id = await questId(party.members[0]!);
+    if (id !== EVENT_QUEST_ID) throw new Error(`they're on quest ${id}`);
+    const asked = await pacts(party);
+    await split(party, lost, "stalls");
+    await party.wait(2);
+    const isAt = async (m: Member, at: number) => {
+      const is = await next(m);
+      return is.at === at && !!is.unit;
+    };
+    for (let at = 1; at <= further; at++) {
+      for (const m of ahead) {
+        const { unit } = await next(m);
+        if (!unit) throw new Error("no monster is out");
+        if (await m.byte(unit + MINE)) await m.psp.write(unit + HEALTH, u16(0));
+      }
+      if (at < further || seed % 4 === 1 || seed % 4 === 2) {
+        await party.each((m) => m.until("next monster", () => isAt(m, at), 120), ahead);
+        await party.wait(3);
+      } else await party.wait(10);
+    }
+    for (const m of party.members) party.log(`${m.name}, apart: ${JSON.stringify(await next(m))}`);
+    await quarrels(party);
+    await party.pictures("split");
+    await mend(party, lost, 30 + 120 * further);
+    await party.each((m) => m.until("next monster, together", () => isAt(m, further), 120));
+    await party.wait(3);
+    const wrong = await flaws(party, asked);
+    if (wrong.length) throw new Error(`At the next monster: ${wrong.join("; ")}.`);
+    await party.pictures("next");
+    await party.goHome();
+  },
+});
+
+export const huntRejoinNext = past("hunt-rejoin-next", NEXT_QUEST, 1);
+export const huntRejoinThird = past("hunt-rejoin-third", THREE_QUEST, 2);
+
+export const huntRejoinVote: PartyTest = {
+  name: "hunt-rejoin-vote",
+  what: "a hunter cut off as the party votes on its pacts: back in it, they hunt under the same ones",
+  hunters: 3,
+  testing: "huntRejoin",
+  /** Odd seeds lose a guest. The host's vote is what decides, so it's never lost. */
+  async run(party, _check, seed) {
+    const [host, ...guests] = party.members;
+    const lost = guests[seed % 2]!;
+    await party.each((m) => m.dealFrom(seed * 10 + m.index));
+    await party.gather();
+    await party.departs();
+    await party.each((m) => m.seesPacts());
+    await party.wait(2);
+    await split(party, lost, "stalls", 8, async () => {
+      await party.wait(1);
+      await party.each((m) => m.sealFirstPact(), [host!]);
+    });
+    const state = (m: Member) => m.byte(m.variable("pact.c state"));
+    const voteLost = (m: Member) => m.byte(m.variable("pact.c vote_lost"));
+    await party.each((m) =>
+      m.until(
+        "vote to be over",
+        async () => (m === lost ? (await voteLost(m)) !== 0 : (await state(m)) === SEALED),
+        40,
+      ),
+    );
+    const cards = (m: Member) => m.pacts().then((all) => JSON.stringify(all));
+    party.log(`apart: the host's ${await cards(host!)}, ${lost.name}'s ${await cards(lost)}`);
+    await party.wait(3);
+    await mend(party, lost);
+    await party.pictures("handed");
+    const [want, got] = [await cards(host!), await cards(lost)];
+    party.log(`together: ${lost.name}'s ${got}`);
+    if (want !== got) throw new Error(`${lost.name}'s pacts are ${got}, not ${want}.`);
+    await party.each((m) => m.until("window to go", async () => (await state(m)) === SEALED, 20));
+    await party.wait(2);
+    const wrong = await flaws(party, [SEALED, SEALED, SEALED]);
+    if (wrong.length) throw new Error(`Together again: ${wrong.join("; ")}.`);
+    await party.pictures("back");
+    await party.goHome();
+  },
+};
+
+export const huntRejoinFull: PartyTest = {
+  name: "hunt-rejoin-full",
+  what: "a hall with the place of a hunter lost on a quest kept: full to another, and theirs as they're back",
+  hunters: 3,
+  testing: "huntRejoin",
+  async run(party) {
+    const [host, lost, other] = party.members as [Member, Member, Member];
+    const two = [host, lost];
+    await party.each((m) => m.joinHall(), [host]);
+    await party.each((m) => m.joinHall(), [lost]);
+    await party.each((m) => m.seesAll(2), two);
+    await party.each((m) => m.postQuest(), [host]);
+    await party.each((m) => m.joinQuest(), [lost]);
+    await party.each((m) => (m === host ? m.depart() : m.ready()), two);
+    await party.each((m) => m.arrives(2), two);
+    await party.wait(6); // both have said they can come back
+    party.breaks(lost);
+    await party.each(
+      (m) => m.until("party to split", async () => (await gone(m, 2)) === 1, 90),
+      two,
+    );
+    // Two with no game take the places left in their hall.
+    party.fillHalls([2]);
+    await party.wait(3);
+    await party.each(
+      async (m) => {
+        await m.listsHalls();
+        await m.until("a full hall", async () => (await m.hallHunters(0)).length === 4, 10);
+        party.log(`the hall has ${(await m.hallHunters(0)).join(", ")}`);
+        for (let k = 0; k < 4; k++) await m.press("cross", 3);
+        if (await m.inHall()) throw new Error("another took the place");
+      },
+      [other],
+    );
+    await party.pictures("full");
+    await mend(party, lost, 90, two);
+    await party.pictures("back");
+  },
+};
+
+/** One of whose discs is without it (`plain`): `party.members[2]`'s. */
+export const huntRejoinMixed: PartyTest = {
+  name: "hunt-rejoin-mixed",
+  what: "a party with a disc that can't take a hunter back: nobody is told to wait, and two that can are put together once it has gone",
+  hunters: 3,
+  testing: "huntRejoin",
+  plain: true,
+  /** Seed 1 loses a hunter whose disc has it, 2 the one whose hasn't, who leaves the quest with 3 before another is lost. */
+  async run(party, _check, seed) {
+    const [host, guest, plain] = party.members as [Member, Member, Member];
+    const wrong: string[] = [];
+    const u32of = (m: Member, name: string) => m.psp.u32(m.variable(`hunt-rejoin.c ${name}`));
+    await party.gather();
+    await party.hunt();
+    await party.wait(6);
+    if (seed % 3 === 0) {
+      await party.each((m) => abandon(m), [plain]);
+      await party.each(
+        (m) => m.pressUntil("cross", "way home", () => m.inHall(), { seconds: 90, every: 1 }),
+        [plain],
+      );
+      await party.wait(5);
+      await split(party, guest, "stalls", 8, undefined, [host, guest]);
+      await party.wait(5);
+      await party.pictures("split");
+      await mend(party, guest, 90, [host, guest]);
+      await party.pictures("back");
+      return;
+    }
+    const lost = seed % 3 === 1 ? guest : plain;
+    const able = [host, guest];
+    await split(party, lost, "stalls");
+    await party.wait(12);
+    await party.pictures("split");
+    for (const m of able) {
+      party.log(`${m.name}: ${await stage(m)}, able ${await u32of(m, "able")}`);
+      if (m !== lost && (await u32of(m, "cut"))) wrong.push(`${m.name} is told it's theirs`);
+    }
+    party.clears(lost);
+    await party.wait(20);
+    for (const m of able)
+      if ((await stage(m)) !== "apart") wrong.push(`${m.name} is ${await stage(m)}`);
+    await party.pictures("mended");
+    await party.each((m) => m.runOutOfTime());
+    await party.each((m) => m.seesAll(3));
+    if (wrong.length) throw new Error(`${wrong.join("; ")}.`);
+  },
+};
 
 export const huntRejoinShown = shown(3);
 export const huntRejoinShownTwo = shown(2);

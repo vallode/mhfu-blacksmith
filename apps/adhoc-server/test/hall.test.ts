@@ -1580,3 +1580,98 @@ test("one back on their quest is listed by their hunter's name still, on every s
       assert.deepEqual(names(world, server), ["1:Bobby:5"], `${gone}, ${server}`);
   }
 });
+
+/** What a disc that gets its hunter back into a quest says on one (blob/hunt-rejoin.c). */
+const ABLE = new Uint8Array(12);
+ABLE.set(new TextEncoder().encode("HRJ0"));
+
+/** The MACs of the peers a control link was told of, by their last byte; the beacon as 0. */
+function peers(bytes: Uint8Array): number[] {
+  const out: number[] = [];
+  for (let at = 0; at < bytes.length;) {
+    if (bytes[at] === OPCODE_CONNECT) {
+      const m = bytes.subarray(at + 129, at + 135);
+      out.push(m.every((b, k) => b === BEACON_BSSID[k]) ? 0 : m[5]!);
+      at += 139;
+    } else at += bytes[at] === OPCODE_CONNECT_BSSID ? 7 : bytes[at] === OPCODE_DISCONNECT ? 5 : 1e9;
+  }
+  return out;
+}
+
+/** The hunters listed in hall 1, by their state. */
+const inHall1 = (hub: Hub) =>
+  roster(scan(hub, "WHST00002"))
+    .filter((r) => r.startsWith("1:"))
+    .map((r) => Number(r.split(":")[2]));
+
+test("a lost hunter's place in a full hall is held, listed too, until they're back or for AWAY_MS", () => {
+  for (const back of [true, false]) {
+    const h = hunting();
+    h.hub.data(h.lost.po, pdp(BEACON_BSSID, 20109, ABLE));
+    h.hub.closed(h.lost.ctl);
+    assert.deepEqual(inHall1(h.hub), [5, 5]);
+    // There's room for two more: they're told of who's there alone, or they'd wait to hear from the lost one.
+    assert.deepEqual(peers(player(h.hub, 3, "MHP2Q001").ctl.take()), [2, 0]);
+    assert.deepEqual(peers(player(h.hub, 4, "MHP2Q001").ctl.take()), [2, 3, 0]);
+    assert.equal(inHall1(h.hub).length, 4);
+    // Four others, before the beacon that ends the list: the disc says the hall is full.
+    const fifth = player(h.hub, 5, "MHP2Q001");
+    assert.deepEqual(peers(fifth.ctl.take()), [2, 3, 4, 1, 0]);
+    // The lost hunter comes in all the same, though the fifth hasn't left yet.
+    if (back) {
+      assert.deepEqual(peers(player(h.hub, 1, "MHP2Q001").ctl.take()), [2, 3, 4, 5, 0]);
+      h.hub.closed(fifth.ctl);
+      assert.equal(inHall1(h.hub).length, 4);
+      continue;
+    }
+    h.hub.closed(fifth.ctl);
+    h.tick(AWAY_MS - 1);
+    // Only a hall's own; and the others' logins are long silent, so they're in it anew.
+    assert.deepEqual(peers(player(h.hub, 6, "MHP2Q002").ctl.take()), [0]);
+    assert.deepEqual(inHall1(h.hub), [5, 5]);
+    h.tick(1);
+    assert.deepEqual(inHall1(h.hub), [5]);
+  }
+});
+
+test("a hall whose whole party was lost at once is held for them, though nobody is there", () => {
+  const h = hunting();
+  const more = [3, 4].map((n) => player(h.hub, n, "MHP2Q001"));
+  for (const p of more) h.hub.data(p.po, taken(5, 1));
+  const all = [h.lost, h.other, ...more];
+  for (const p of all) h.hub.data(p.po, pdp(BEACON_BSSID, 20109, ABLE));
+  for (const p of all.slice(0, 3)) h.hub.closed(p.ctl);
+  assert.equal(inHall1(h.hub).length, 4);
+  h.hub.closed(all[3]!.ctl);
+  assert.deepEqual(inHall1(h.hub), [5, 5, 5, 5]);
+  assert.deepEqual(peers(player(h.hub, 5, "MHP2Q001").ctl.take()), [1, 2, 3, 4, 0]);
+});
+
+test("no place is held for a hunter whose disc can't get back into the quest, or who wasn't on one", () => {
+  for (const able of [false, true]) {
+    const { hub, hunters, to } = party([[able ? 2 : 5, 1], [5, 1], [5, 1], [5, 1]]); // prettier-ignore
+    if (able) hub.data(hunters[0]!.po, pdp(BEACON_BSSID, 20109, ABLE));
+    else to(LOADING_MS);
+    hub.closed(hunters[0]!.ctl);
+    assert.deepEqual(peers(player(hub, 9, "MHP2Q009").ctl.take()), [2, 3, 4, 0]);
+  }
+});
+
+test("a linked server holds the place too", () => {
+  const clock = new Clock();
+  const world = new World(2, clock);
+  const enter = (n: number, at: number) => {
+    const ctl = world.open("ctl", at);
+    world.data(ctl, login(mac(n), `P${n}`, "WHST00002"));
+    world.data(ctl, connect("MHP2Q001"));
+    const po = world.open("po", at);
+    world.data(po, init(mac(n), 20000));
+    return { ctl, po };
+  };
+  const party = [1, 2, 3, 4].map((n) => enter(n, 0));
+  for (const p of party) world.data(p.po, taken(5, 1));
+  world.data(party[0]!.po, pdp(BEACON_BSSID, 20109, ABLE));
+  world.closed(party[0]!.ctl);
+  for (const at of [0, 1])
+    assert.deepEqual(peers(enter(5 + at, at).ctl.take()).slice(0, 4).sort(), at ? [2, 3, 4, 5] : [1, 2, 3, 4]); // prettier-ignore
+});

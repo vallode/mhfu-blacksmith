@@ -138,6 +138,7 @@ static inline u8 rf_warnings_left(s32 ticks) {
 #define QFILE_GOAL 0x6c     /* two of, as the game reads them: {u32 flags, u16 id, s16 count} */
 #define GOALS 2             /* how many: the file's and the quest object's */
 #define GOAL_HUNT 1          /* a goal's flags: a monster's, by kill or capture */
+#define GOAL_BREAK 0x4004    /* ... and a part to break: `id` the species, its count the bit of QUEST_BROKEN */
 #define GOAL_SET 0x10        /* in the quest object's: the goal is there */
 #define GOAL_DELIVERY_FILE 2 /* the file's flags for a delivery */
 #define QFILE_GOALS_NEEDED 0x6a /* u8: 1 the first, 2 both; 3 either (src/patches/alternative-goals.ts) */

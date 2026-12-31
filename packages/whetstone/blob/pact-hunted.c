@@ -360,12 +360,12 @@ static void boost(u8 *m, u32 slot, rf_boost *b) {
    * the quest is over by the frame its health is read at 0.
    */
   if (!capture_only || state != SEALED || !quest_seen || slot >= 32) return;
-  if (rf_monster_is_new(slot)) seen_alive &= ~BIT(slot);
+  if (rf_monster_is_new(slot)) seen_alive &= ~BIT(slot), spared &= ~BIT(slot);
   if (!quest_target(quest_seen, m[UNIT_TYPE])) return;
   if (*(s16 *)(m + UNIT_HP) > 0) {
     if (!quest_seen[HUD_QUEST + QUEST_STATE]) seen_alive |= BIT(slot);
     else seen_alive &= ~BIT(slot); /* one left alive once the quest is over is no kill of the pact's */
-  } else if (seen_alive & BIT(slot)) {
+  } else if (seen_alive & ~spared & BIT(slot)) {
     capture_only = 0;
     no_pay(quest_seen, TOAST_KILLED);
   }

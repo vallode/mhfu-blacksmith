@@ -95,8 +95,11 @@ export type PeerMessage =
       outFor?: number;
       quest?: QuestOn;
     } & LoginRef)
-  /** A player's game is in its quest (hub/constants.ts, PLACES_MS), and has been for so many ms. */
-  | ({ t: "hunting"; for?: number } & LoginRef)
+  /**
+   * A player's game is in its quest (hub/constants.ts, PLACES_MS), and has been for so many ms;
+   * `rejoins`: its disc gets its hunter back into it (Conn.rejoins).
+   */
+  | ({ t: "hunting"; for?: number; rejoins?: boolean } & LoginRef)
   /** A player's round trip to its server (signal.ts). */
   | ({ t: "told"; ms: number } & LoginRef)
   /**
