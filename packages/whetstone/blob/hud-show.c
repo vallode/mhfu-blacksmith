@@ -53,6 +53,8 @@ __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 #define STAY_NAMES 120
 
 #define UNITS 6
+/* In HUNTER_CONTROL: from the draw to the sheathe, through every swing and roll. */
+#define WEAPON_OUT 8
 /* The weapons with more there than sharpness: shots, coatings, shells, notes, the spirit gauge. */
 #define COUNTING (1u << HBG | 1u << LBG | 1u << BOW | 1u << GL | 1u << HH | 1u << LS)
 /* UNIT_STATUSES' ailments: poison, 1 to 3 asleep and such, defense down, the sweating face. */
@@ -230,11 +232,15 @@ static void set_mode(u32 part, u32 choice) {
   u8 *own = own_mode(part);
   if (own && choice < MODES) *own = choice == every_mode() ? 0 : (u8)(choice + 1);
 }
-/* A part's setting: grey while it's as the whole HUD is. */
+static int follows(u32 part) {
+  const u8 *own = own_mode(part);
+  return !own || !*own || *own > MODES;
+}
+/* A part's setting: grey while it follows the whole HUD. */
 #define PART(name, part)                                        \
   static u32 name##_mode(void) { return mode_of(part); }        \
   static void set_##name(u32 choice) { set_mode(part, choice); } \
-  static int name##_follows(void) { return mode_of(part) == every_mode(); }
+  static int name##_follows(void) { return follows(part); }
 PART(vitals, SHOW_VITALS)
 PART(blade, SHOW_BLADE)
 PART(names, SHOW_NAMES)

@@ -6,7 +6,7 @@ while L is `held` (HOLD L). L brings every part back, in either of the last two.
 A hidden part slides off the screen in 6 frames and back in as many.
 
 The tab's first row, **Whole HUD**, is every part's. The parts under it are grey
-while they do the same, and one that's changed is lit and keeps its own choice
+while they follow it, and one that's changed is lit and keeps its own choice
 whatever the whole HUD's becomes. Setting it back to the whole HUD's lets it
 follow again. The save keeps 0 for a part that follows.
 

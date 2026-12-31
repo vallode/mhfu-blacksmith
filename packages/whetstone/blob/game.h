@@ -16,9 +16,6 @@
 #define PRINTER_COLOURS 0x168  /* u32 each, red first, no alpha: the colours by number, up to 47 drawn */
 
 /* The HUD object (the global rf_hud and the like; the hooks' argument). */
-/* u32: bit 1, the item bar has drawn its open list this frame, and its arrows are to come */
-#define HUD_DRAWN 0x528
-#define HUD_DRAWN_LIST 2
 #define HUD_HUNTER 0x530        /* the hunter the HUD shows */
 #define HUD_LAYER 0x534         /* the layer the HUD draws into: 9 to 14, drawn in order */
 #define HUD_LAYER_FIRST 9       /* the HUD's first layer, the printer's layer 0 */
@@ -314,7 +311,6 @@ enum {
 #define HUNTER_WEAPON_ID 0x4ea      /* u16: the equipped weapon's ID in its class */
 #define HUNTER_POINT 0x554          /* the interaction point it's at, in town */
 #define HUNTER_CONTROL 0x410        /* u32 */
-#define WEAPON_OUT 8                /* one of its bits: from the draw to the sheathe, through every swing and roll */
 #define HUNTER_STAMINA 0x55a        /* s16 */
 /* s16: the bar's length; set at the quest's start and after a cart */
 #define HUNTER_SHARPNESS_MAX 0x60c

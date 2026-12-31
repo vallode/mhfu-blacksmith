@@ -300,6 +300,26 @@ test("the panel's parts: with the defaults nothing moves, and each hides alone",
   assert.deepEqual({ ...names, plates: PLATE_BOX }, whole);
 });
 
+test("what the HUD hook draws beside the names moves with them, frame for frame", () => {
+  const g = on({ names: HELD });
+  const frame = () => {
+    g.draw(CLOCK, VITALS_BOX);
+    g.blobCall("rf_ratio_bars_drawn");
+    g.blobCall("rf_ratio_names");
+    const b = block(g.cpu, PLATE_BOX);
+    b.link();
+    const beside = b.drawn();
+    g.blobCall("rf_ratio_middle_done");
+    assert.deepEqual(beside, g.draw(PLATES, PLATE_BOX));
+    return beside;
+  };
+  const out = Array.from({ length: OUT + 1 }, frame);
+  assert.ok(gone(out.at(-1)!, "left"));
+  g.pad(BUTTON.l, HOLD);
+  const back = Array.from({ length: OUT }, frame);
+  assert.deepEqual(back.at(-1), PLATE_BOX);
+});
+
 test("HOLD L brings the panel's parts back, whatever they'd be needed for", () => {
   const g = on({ vitals: HELD, blade: HELD, names: HELD });
   g.half(HP, 20);
@@ -440,7 +460,7 @@ test("the parts do as the whole HUD does, each until it's set on its own", () =>
     "only the one that's set",
   );
   every.step();
-  assert.deepEqual(all(), Array(5).fill([2, 1]), "the same as the whole HUD again");
+  assert.deepEqual([map!.get(), map!.grey(), items!.grey()], [2, 0, 1], "its own, the same or not");
   every.step();
   assert.deepEqual([map!.get(), map!.grey(), items!.get()], [2, 0, 0], "and it kept its own");
   assert.equal(map!.step(), 0);

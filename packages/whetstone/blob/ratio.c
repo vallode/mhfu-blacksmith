@@ -111,6 +111,10 @@
 
 /* The pinned calls, in src/patches/ratio.ts's order, and where each one goes. */
 #define PINS 11
+/* The HUD object's. */
+/* u32: bit 1, the item bar has drawn its open list this frame, and its arrows are to come */
+#define HUD_DRAWN 0x528
+#define HUD_DRAWN_LIST 2
 #define PIN_MAP 2 /* the minimap's under way; 1's is drawn alone, whatever the settings */
 #define PIN_ITEMS 3
 #define PIN_SHOTS 7 /* drawn from the sharpness's routine */
@@ -1060,11 +1064,13 @@ static void pin(u8 *arg) {
   if (part != REST) part_place(part, &next);
   const u8 *hud = (const u8 *)m->args[0];
   if (k == PIN_CLOCK) {
+    /* The names too: the hook, before their call, draws beside them (rf_ratio_names). */
     rf_show_step(SHOW_BLADE, hud);
+    rf_show_step(SHOW_NAMES, hud);
     part_leave(VITALS, rf_show_step(SHOW_VITALS, hud), &next);
   }
   if (k == PIN_SHOTS && part == BLADE) part_leave(BLADE, rf_show_out(SHOW_BLADE), &next);
-  if (k == PIN_NAMES) part_leave(NAMES, rf_show_step(SHOW_NAMES, hud), &next);
+  if (k == PIN_NAMES) part_leave(NAMES, rf_show_out(SHOW_NAMES), &next);
   if (k == PIN_MAP) part_leave(MAP, rf_show_step(SHOW_MAP, hud), &next);
   if (k == PIN_ITEMS) part_leave(ITEMS, rf_show_step(SHOW_ITEMS, hud), &next);
   if (k == PIN_LIST) {
