@@ -737,6 +737,9 @@ static void open_window(u8 *q) {
   lock(1); /* from the next pad read on */
 }
 
+/* For hunt-rejoin.c's line, which goes under a strip that shows. */
+u32 rf_pact_strip(void) { return noticed || (toast_frames && state == SEALED && !closing); }
+
 /* The HUD shows: the window opens, and is drawn from here unless the game is stopped. */
 static void hud_hook(u8 *q) {
   if (!rf_game_task_loaded()) return;

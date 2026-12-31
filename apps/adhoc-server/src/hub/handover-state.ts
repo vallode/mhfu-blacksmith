@@ -3,6 +3,7 @@ import { Conn, type Group, macKeyAt } from "./conn.js";
 import { INIT_LIMIT_MS, PTP_CONNECT_LIMIT_MS } from "./constants.js";
 import type { HubCore } from "./core.js";
 import { newPeer } from "./federation.js";
+import type { Away } from "./groups.js";
 import type { Vouch } from "./identities.js";
 import { increment } from "./maps.js";
 import type { Link } from "./options.js";
@@ -64,6 +65,7 @@ export interface HubState {
   rates?: Map<string, AddressRates>;
   nextId?: number;
   nextStream?: number;
+  away?: Map<string, Away>;
 }
 
 /**
@@ -107,6 +109,7 @@ export class Handover {
       rates: this.hub.throttle.rates,
       nextId: this.hub.registry.nextId,
       nextStream: this.hub.ptp.nextStream,
+      away: this.hub.groups.away,
       groups: [...this.hub.groups.groups.values()].map((g) => ({
         ...g,
         members: places(g.members),
@@ -146,6 +149,7 @@ export class Handover {
     for (const conn of conns) conn.cameFrom(conn.addr);
     this.hub.registry.nextId = state.nextId ?? 1;
     this.hub.ptp.nextStream = state.nextStream ?? 1;
+    this.hub.groups.away = state.away ?? new Map();
     for (const [id, hunter] of state.hunters ?? []) this.hub.identities.hunters.set(id, hunter);
     states.forEach(({ peer, pactSocket }, k) => {
       const conn = conns[k]!;

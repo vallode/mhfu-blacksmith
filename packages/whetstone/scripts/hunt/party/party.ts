@@ -23,7 +23,7 @@ import {
   pidOf,
   writeSettings,
 } from "../online-net.js";
-import type { AdhocPorts } from "../ports.js";
+import { networkDown, type AdhocPorts } from "../ports.js";
 import { type CrashInfo, crashIn, Psp } from "../psp.js";
 import { symbolsFor } from "../symbols.js";
 import { type Armory, readArmory } from "./armory.js";
@@ -223,6 +223,8 @@ export class Party {
           state: base.state,
           dir: own,
           graphics: true,
+          // Or one hunter's game would be 15 s ahead of the others'.
+          missed: TICK,
           adhoc: this.front,
           args: [
             // The GPU's, not the software renderer's: four games have to keep up with their packets.
@@ -306,7 +308,22 @@ export class Party {
     this.log(`${m.name}'s network stalls`);
   }
 
+  /** A hunter's connections break, their login with them, and none can be made until `clears`. */
+  breaks(m: Member): void {
+    writeFileSync(networkDown(this.dirOf(m.index)), "");
+    this.weather!.break(m.name);
+    this.log(`${m.name}'s connections break`);
+  }
+
+  /** The same for the relay's connections alone: they stay signed in. */
+  breaksRelay(m: Member): void {
+    writeFileSync(networkDown(this.dirOf(m.index)), "relay");
+    this.weather!.break(m.name, "relay");
+    this.log(`${m.name}'s relay connections break`);
+  }
+
   clears(m: Member): void {
+    rmSync(networkDown(this.dirOf(m.index)), { force: true });
     this.weather!.clear(m.name);
     this.log(`${m.name}'s network is back`);
   }

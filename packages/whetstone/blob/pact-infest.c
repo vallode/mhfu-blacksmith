@@ -66,8 +66,7 @@ __attribute__((weak)) extern const u8 rf_pact_infest[];
 #define TRIGGER_MONSTER 1
 /* The quest object: the spawn sets, and the set in use. */
 #define Q_SMALL_SETS 0x718
-#define Q_SMALL_SET 0x20
-/* A record's fields (REC_BYTES, pact-added.c, before this file). */
+/* A record's fields (SPAWN_BYTES). */
 #define REC_COUNT 4
 #define REC_STAGE 8
 #define REC_SIZE 0x30
@@ -88,7 +87,7 @@ __attribute__((weak)) extern const u8 rf_pact_infest[];
 static u32 infest_sets[INFEST_SETS + 1];
 static u32 infest_lists[INFEST_SETS][(INFEST_AREAS + 1) * 4];
 static u32 infest_preload[INFEST_DONORS][4];
-static u8 infest_records[INFEST_DONORS][INFEST_RECORDS * REC_BYTES + 4] __attribute__((aligned(4)));
+static u8 infest_records[INFEST_DONORS][INFEST_RECORDS * SPAWN_BYTES + 4] __attribute__((aligned(4)));
 static struct {
   u8 *rec;
   s32 due; /* the quest clock it comes out at (it counts down) */
@@ -130,7 +129,7 @@ static int infest_calm(u32 em) {
 }
 
 /* The donor after `entry`: each is as long as its records. */
-static const u8 *infest_next(const u8 *entry) { return entry + INFEST_HEAD + entry[3] * REC_BYTES; }
+static const u8 *infest_next(const u8 *entry) { return entry + INFEST_HEAD + entry[3] * SPAWN_BYTES; }
 
 /* The file's offset as a pointer: the game's offsets wrap round to the blob's memory, as the copies' do. */
 static u8 *at_file(u8 *file, u32 off) { return file + off; }
@@ -149,10 +148,10 @@ static void each_record(u8 *file, const u32 *entry, void (*fn)(u8 *rec, u32 arg,
   u8 *first = area_records(file, entry);
   if (!rf_in_ram(first)) return;
   u32 n = 0;
-  while (n < INFEST_WALK && *(u16 *)(first + n * REC_BYTES) != SMALL_END && *(u16 *)(first + n * REC_BYTES) != SMALL_NEXT) n++;
+  while (n < INFEST_WALK && *(u16 *)(first + n * SPAWN_BYTES) != SMALL_END && *(u16 *)(first + n * SPAWN_BYTES) != SMALL_NEXT) n++;
   if (n == INFEST_WALK) return;
-  const int last = *(u16 *)(first + n * REC_BYTES) == SMALL_END;
-  for (u32 k = 0; k < n; k++) fn(first + k * REC_BYTES, arg, last);
+  const int last = *(u16 *)(first + n * SPAWN_BYTES) == SMALL_END;
+  for (u32 k = 0; k < n; k++) fn(first + k * SPAWN_BYTES, arg, last);
 }
 
 /* The Base Camp: the map's first area, where Hunted's stage lists were found; 0 none known. */
@@ -297,7 +296,7 @@ static void swap_area(u8 *file, const u32 *entry) {
   u8 *rec = area_records(file, entry);
   if (!infest_to || !rf_in_ram(rec)) return;
   u32 groups = 1;
-  for (u32 k = 0; k < INFEST_WALK; k++, rec += REC_BYTES) {
+  for (u32 k = 0; k < INFEST_WALK; k++, rec += SPAWN_BYTES) {
     const u32 em = *(u16 *)rec;
     if (em == SMALL_END) break;
     if (em == SMALL_NEXT) groups++;
@@ -313,9 +312,9 @@ static u32 infest_take(const u8 *entry, u32 d) {
   swap_preload(infest_preload[d]);
   const u32 n = entry[3] <= INFEST_RECORDS ? entry[3] : INFEST_RECORDS;
   u8 *rec = infest_records[d];
-  for (u32 k = 0; k < n; k++, rec += REC_BYTES) {
-    const u8 *from = entry + INFEST_HEAD + k * REC_BYTES;
-    for (u32 b = 0; b < REC_BYTES; b++) rec[b] = from[b];
+  for (u32 k = 0; k < n; k++, rec += SPAWN_BYTES) {
+    const u8 *from = entry + INFEST_HEAD + k * SPAWN_BYTES;
+    for (u32 b = 0; b < SPAWN_BYTES; b++) rec[b] = from[b];
     const u32 em = *(u16 *)rec;
     *(s16 *)(rec + SPAWN_STATE) = STATE_OUT;
     *(s16 *)(rec + SPAWN_HP) = -1;
@@ -400,7 +399,7 @@ static void infest_seal(u8 *q) {
 
 /* The hunter's area in the set in use: its entry in the copy, or 0. */
 static const u32 *infest_area(u8 *quest, u32 stage) {
-  const s32 set = (s8)quest[Q_SMALL_SET];
+  const s32 set = (s8)quest[Q_PHASE];
   if (set < 0 || set >= INFEST_SETS || !infest_sets[set]) return 0;
   const u32 *e = infest_lists[set];
   for (u32 a = 0; a < INFEST_AREAS && e[0]; a++, e += 4) {

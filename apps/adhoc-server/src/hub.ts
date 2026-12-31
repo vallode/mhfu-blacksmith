@@ -75,6 +75,7 @@ import type { Presence } from "./stats.js";
 
 export { type Link, type HubOptions, type InterestOptions, type PeerPort } from "./hub/options.js";
 export {
+  AWAY_MS,
   MEASURE_MS,
   PLACE_PORT,
   PLACE_SIZE,
@@ -192,6 +193,7 @@ export class Hub {
    */
   sweep(): void {
     const now = this.core.now();
+    this.core.guard(undefined, () => this.core.groups.sweepAway(now));
     for (const conn of this.core.registry.conns.values()) {
       if (conn.kind === "ctl" && !conn.mac) {
         if (now - conn.openedAt >= LOGIN_LIMIT_MS)

@@ -391,6 +391,7 @@ static u32 percent_up(u32 value, u32 pct, u32 cap) {
 /* pact-keep.c's and perks-starter.c's: the reward moved, and the faint's penalty with it, which is no faint. */
 __attribute__((weak)) void rf_pact_reward_moved(s32 was, s32 now);
 __attribute__((weak)) void rf_perks_zenny_cut(s32 reward, s32 penalty);
+__attribute__((weak)) void rf_rejoin_zenny_moved(s32 was); /* hunt-rejoin.c's */
 
 /*
  * The quest object's reward, by `add`. The game copied the file's there as the
@@ -414,6 +415,7 @@ static void move_zenny(u8 *qs, s32 add) {
   quest.seen = now;
   if (rf_pact_reward_moved) rf_pact_reward_moved(was, now);
   if (rf_perks_zenny_cut) rf_perks_zenny_cut(was - now, cut - *penalty);
+  if (rf_rejoin_zenny_moved) rf_rejoin_zenny_moved(was);
 }
 
 /* The reward fell to `now` by faints alone: each took the elites' part of its penalty. */

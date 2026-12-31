@@ -85,8 +85,6 @@ extern u8 *const rf_entry_net[];     /* the net manager's global */
 #define DIALOG_CLOSED 0
 #define DIALOG_OPENING 1
 
-#define DISCONNECTED 0
-#define CONNECTED 1
 #define SCANNING 2
 /*
  * Frames for a join, half a second and a round trip; past it, the dialog
@@ -144,7 +142,7 @@ static void scan(struct rf_menu *call) {
 
 /* Joins the group, unless a join is still under way: 1 if one has started. */
 static u32 join(void) {
-  return state() == DISCONNECTED && sceNetAdhocctlJoin(group) >= 0;
+  return state() == CTL_DISCONNECTED && sceNetAdhocctlJoin(group) >= 0;
 }
 
 /*
@@ -226,7 +224,7 @@ static void status(struct rf_menu *call) {
   if (!joining) return;
   call->handled = 1;
   call->result = DIALOG_OPENING;
-  if (joined && state() == CONNECTED) {
+  if (joined && state() == CTL_CONNECTED) {
     call->result = DIALOG_CLOSED;
     joining = 0;
     return;

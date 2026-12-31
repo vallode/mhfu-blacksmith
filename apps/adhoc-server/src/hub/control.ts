@@ -153,7 +153,7 @@ export class Control {
           if (!conn.group) conn.strayLeaves++;
           else {
             conn.left = { group: conn.group.text, at: this.hub.now() };
-            this.hub.groups.leave(conn);
+            this.hub.groups.leave(conn, true);
             this.hub.federation.tell({ t: "leave", id: conn.id });
           }
           break;

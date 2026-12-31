@@ -109,6 +109,18 @@ export class Federation {
     } as const;
   }
 
+  /** What another server is told of a login's hunter in its hall, if anything is known. */
+  hallOf(conn: Conn): PeerMessage[] {
+    const { hallState: state, hallTaker: taker } = conn;
+    if (!conn.group || !state || !taker) return [];
+    // For how long, too: a party long in its quest isn't one just leaving for it (heldUp).
+    const ago = (at?: number) => (at === undefined ? undefined : this.hub.now() - at);
+    const [ref, outFor] = [this.hub.sessions.loginRef(conn), ago(conn.outAt)];
+    const said: PeerMessage[] = [{ t: "hall", ...ref, state, taker, outFor, quest: conn.quest }];
+    if (conn.huntingAt !== undefined) said.push({ t: "hunting", ...ref, for: ago(conn.huntingAt) });
+    return said;
+  }
+
   /** There's a session with a server: it's told of everyone here. */
   peerUp(id: number): void {
     this.peerDown(id);
@@ -126,13 +138,7 @@ export class Federation {
           here: conn.offsetHere || undefined,
         });
       if (conn.group) say({ t: "join", id: conn.id, group: conn.group.text, already: true });
-      const { hallState: state, hallTaker: taker } = conn;
-      if (!conn.group || !state || !taker) continue;
-      // For how long, too: a party long in its quest isn't one just leaving for it (heldUp).
-      const ago = (at?: number) => (at === undefined ? undefined : this.hub.now() - at);
-      const [ref, outFor] = [this.hub.sessions.loginRef(conn), ago(conn.outAt)];
-      say({ t: "hall", ...ref, state, taker, outFor, quest: conn.quest });
-      if (conn.huntingAt !== undefined) say({ t: "hunting", ...ref, for: ago(conn.huntingAt) });
+      this.hallOf(conn).forEach(say);
     }
     for (const conn of this.hub.registry.conns.values())
       if (isToldOf(conn)) say({ t: "socket", ...this.socketOfConn(conn) });
@@ -268,7 +274,7 @@ export class Federation {
       }
       case "leave": {
         const conn = peer.conns.get(message.id);
-        if (conn) this.hub.groups.leave(conn);
+        if (conn) this.hub.groups.leave(conn, true);
         return;
       }
       case "offset": {
@@ -301,7 +307,7 @@ export class Federation {
         const { name, state, taker, outFor, quest } = message;
         if (conn && name) this.hub.halls.inHall(conn, { name });
         if (conn?.group && state !== undefined && taker)
-          this.hub.halls.inHall(conn, { state, taker });
+          this.hub.halls.inHall(conn, { state, taker, outFor });
         // After the state, which may be the one that forgets the last quest.
         if (conn?.group && quest) {
           // The ID alone, from its server, may come after the name the home gave it.

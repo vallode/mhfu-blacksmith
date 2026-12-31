@@ -83,13 +83,11 @@ struct added_map {
 #define TIER_EMS 96
 
 /* The quest object (HUD + HUD_QUEST): track 1's count, current wave, species and "load requested". */
-#define TRACK_BYTES 0x2c
-#define T1_RECORD (QUEST_TRACK + TRACK_BYTES)
+#define T1_RECORD (QUEST_TRACK + QUEST_TRACK_BYTES)
 #define T1_EM (T1_RECORD + 0x14)
 #define T1_COUNT (T1_RECORD + 0x1e)
 #define T1_CURRENT (T1_RECORD + 0x1f)
 #define T1_REQUESTED (T1_RECORD + 0x25)
-#define REC_BYTES 60
 #define REC_LEVEL 5
 #define REC_QUANTITY 4
 #define REC_INDEX 0x2c
@@ -111,8 +109,8 @@ static struct {
 /* The copy of the tables: waves, the first wave's preload list and its two records. */
 static u32 added_tables[WAVES_MAX * 4 + 4];
 static u32 added_list[LIST_ENTRIES];
-static u8 added_records[2 * REC_BYTES + 4] __attribute__((aligned(4)));
-#define ADDED_RECORD (added_records + REC_BYTES)
+static u8 added_records[2 * SPAWN_BYTES + 4] __attribute__((aligned(4)));
+#define ADDED_RECORD (added_records + SPAWN_BYTES)
 
 static int unlocked(void);
 static int pass_goal(u8 *header);
@@ -165,7 +163,7 @@ static u32 large_records(u8 *header, const u8 **out) {
   for (u32 t = 0; t < WAVES_MAX && *(const u16 *)table; t++, table += 16) {
     const u8 *m = large_at(header, *(const u32 *)(table + 12), 1);
     if (!m) continue;
-    for (u32 k = 0; k < 8 && *(const u16 *)m != 0xffff && n < LARGE_MAX; k++, m += REC_BYTES) {
+    for (u32 k = 0; k < 8 && *(const u16 *)m != 0xffff && n < LARGE_MAX; k++, m += SPAWN_BYTES) {
       if (m == ADDED_RECORD && added.phase != ADDED_OUT) continue;
       out[n++] = m;
     }
@@ -297,7 +295,7 @@ static u32 tracks_room(const struct added_head *h, const u8 *header, u32 map, u3
         const u8 *rec = file_span(header, e[3], 2, 1);
         if (!rec) return 0;
         u32 groups = 1, k = 0;
-        for (; k < SMALL_RECORDS; k++, rec += REC_BYTES) {
+        for (; k < SMALL_RECORDS; k++, rec += SPAWN_BYTES) {
           if (!file_span(header, (u32)(rec - header), 2, 1)) return 0;
           const u32 em = *(const u16 *)rec;
           if (em == 0xffff) break;
@@ -348,7 +346,7 @@ static int add_monster(u8 *header) {
     if (data < 0x80 || data >= QUEST_BYTES || (data & 1)) return 0;
     const u8 *m = header + data;
     const u32 em = *(const u16 *)m;
-    if (!em || em >= SPECIES || *(const u16 *)(m + REC_BYTES) != 0xffff) return 0;
+    if (!em || em >= SPECIES || *(const u16 *)(m + SPAWN_BYTES) != 0xffff) return 0;
     if (added_size(h, em, 0) == 0xffffffff || added_size(h, em, 1) == 0xffffffff) return 0; /* sizes not known */
     species[waves] = em;
     const u32 i = *(const u16 *)(m + REC_INDEX);
@@ -408,11 +406,11 @@ static int add_monster(u8 *header) {
   for (u32 e = 0; e < LIST_ENTRIES; e++) added_list[e] = *(const u32 *)(header + list + e * 4);
   added_list[free] = entry[0];
   const u8 *first = header + *(const u32 *)(tables + 12);
-  for (u32 b = 0; b < REC_BYTES; b++) added_records[b] = first[b], ADDED_RECORD[b] = entry[4 + b];
+  for (u32 b = 0; b < SPAWN_BYTES; b++) added_records[b] = first[b], ADDED_RECORD[b] = entry[4 + b];
   ADDED_RECORD[REC_QUANTITY] = 1;
   ADDED_RECORD[REC_LEVEL] = first[REC_LEVEL];
   *(u16 *)(ADDED_RECORD + REC_INDEX) = (u16)(index + 1);
-  *(u16 *)(added_records + 2 * REC_BYTES) = 0xffff;
+  *(u16 *)(added_records + 2 * SPAWN_BYTES) = 0xffff;
   added_tables[2] = (u32)added_list - (u32)header;
   added_tables[3] = (u32)added_records - (u32)header;
   *(u32 *)(header + QFILE_LARGE) = (u32)added_tables - (u32)header;

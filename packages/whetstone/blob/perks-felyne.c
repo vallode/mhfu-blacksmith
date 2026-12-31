@@ -107,7 +107,6 @@ enum { KITCHEN_HAND = 1, SOUS_CHEF, HEAD_CHEF };
 #define CS_KINDS (0xffu << CS_FIRE) /* the element and status bits */
 #define ATTACK_ELEMENTS 0x10 /* the attack's type: statuses 1, 2, 4; elements from 0x10 */
 /* The monster: its id, species, hitzone table, statuses (threshold, buildup) and those active. */
-#define MONSTER_ID 0x4ac
 #define ZONE_ROW 10 /* bytes 4-8: fire, water, ice, thunder, dragon */
 
 static int felyne_same(const char *a, const char *b) {
@@ -374,7 +373,7 @@ static u8 *comrade_target(const u8 *c) {
   if (id < 0 || !manager) return 0;
   for (u32 i = 0; i < MANAGER_SLOTS; i++) {
     u8 *m = *(u8 **)(manager + MANAGER_MONSTERS + 4 * i);
-    if (m && *(s16 *)(m + MONSTER_ID) == id) return m;
+    if (m && *(s16 *)(m + MONSTER_RECORD) == id) return m;
   }
   return 0;
 }

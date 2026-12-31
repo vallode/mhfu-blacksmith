@@ -104,6 +104,18 @@ function voting() {
   return { ...s, answer };
 }
 
+test("a hall left with some who may be back keeps what was decided, not a vote under way", () => {
+  for (const decided of [true, false]) {
+    const s = setup();
+    s.pacts.ask(HALL, out(A), A, ask({ votes: decided ? SEALED : 0 }), A);
+    s.pacts.ask(HALL, out(A), A, ask({ votes: decided ? SEALED : 0 }), A);
+    s.pacts.forgetVote(HALL);
+    s.tick(VOTE_MS + 1000);
+    const late = read(s.pacts.ask(HALL, out(A, B), B, ask(), B)!.packet);
+    assert.equal(late.phase === DECIDED, decided);
+  }
+});
+
 test("readPact reads a PACT, and nothing else", () => {
   const packet = new Uint8Array(PACT_SIZE);
   const view = new DataView(packet.buffer);

@@ -281,10 +281,12 @@ export class Lifecycle {
   }
 
   async close(): Promise<void> {
-    const { hub, pacts, kept, servers, peers, backups, sockets } = this.context;
+    const { hub, pacts, quests, kept, servers, peers, backups, sockets } = this.context;
     // First, while the groups are whole: their sockets' ends empty them, and their rounds go.
     pacts.sweep();
     this.saved?.save();
+    // Before their ends too, or the log says each lost their connection.
+    quests.close();
     // The others wait for this server a while: it may be back (a restart).
     peers?.stop();
     for (const socket of sockets.open.values()) socket.destroy();

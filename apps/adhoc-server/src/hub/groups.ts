@@ -15,10 +15,10 @@ import {
   disconnectPacket,
 } from "../protocol.js";
 import { ENCODER } from "./bytes.js";
-import { type Group, Conn, who } from "./conn.js";
-import { MAX_GROUP_PER_ADDRESS, LINK_GROUP } from "./constants.js";
+import { type Group, Conn, type Hunt, who } from "./conn.js";
+import { AWAY_MS, LINK_GROUP, LOADING_MS, MAX_GROUP_PER_ADDRESS, OUT } from "./constants.js";
 import type { HubCore } from "./core.js";
-import { increment, decrement } from "./maps.js";
+import { increment, decrement, remember } from "./maps.js";
 
 /** The beacon's address as a peer: TEST-NET-1, which no player has and nothing answers. */
 export const BEACON_IP = 0xc0000201;
@@ -26,11 +26,41 @@ export const BEACON_IP = 0xc0000201;
 /** In PPSSPP's chat as "Guild Joined". */
 export const BEACON_NAME = new Uint8Array(NICKNAME_LEN).map((_, i) => "Guild".charCodeAt(i) || 0);
 
+/** What's known of a hunter out on a quest, whose disc says its name in the hall alone. */
+const huntOf = ({ hallTaker, outAt, quest, lastQuest, huntingAt, hallName }: Conn): Hunt => ({
+  ...{ hallTaker, outAt, quest, lastQuest, huntingAt, hallName },
+});
+/** What's kept, with what its disc has said since. */
+export const takeUp = (conn: Conn, hunt: Hunt) =>
+  Object.assign(conn, hunt, {
+    hallState: OUT,
+    hallName: conn.hallName ?? hunt.hallName,
+    quest: hunt.quest ?? conn.quest,
+    huntingAt: hunt.huntingAt ?? conn.huntingAt,
+  });
+
+const OFF_QUEST = {
+  hallState: 0,
+  ...{ hallTaker: undefined, outAt: undefined, quest: undefined, lastQuest: undefined },
+  ...{ places: undefined, huntingAt: undefined, onItIf: undefined },
+} satisfies Partial<Conn>;
+
+/** ... kept while they're gone from their hall. */
+export interface Away extends Hunt {
+  /** Their hall's group (Group.key), and when they went. */
+  group: string;
+  at: number;
+  mac: string;
+  addrKey?: string;
+}
+
 /**
  * The groups players are in, and joining and leaving them.
  */
 export class Groups {
   groups = new Map<string, Group>();
+  /** Those lost in the middle of a quest, for AWAY_MS: by MAC and name (who), as two players can share a MAC. */
+  away = new Map<string, Away>();
 
   constructor(private readonly hub: HubCore) {}
 
@@ -89,6 +119,7 @@ export class Groups {
       this.hub.outbox.queue(conn, connectPacket(BEACON_NAME, BEACON_BSSID, BEACON_IP));
     conn.scanOwed = false; // it has gone on without it
     conn.hallState = 0;
+    this.welcomeBack(conn, group);
     group.members.add(conn);
     if (group.hall >= 0) increment(this.hub.halls.hallHunters, game);
     this.hub.halls.rosters.delete(game);
@@ -101,35 +132,130 @@ export class Groups {
         () => `join ${who(conn)} ${text} (${group.members.size} in it)`,
       );
     this.hub.outbox.queue(conn, bssidPacket(group.bssid));
-    if (conn.server === undefined)
+    if (conn.server === undefined) {
       this.hub.federation.tell({ t: "join", id: conn.id, group: text });
+      // Not every server may have kept what's known of one who's back.
+      if (conn.onItIf && conn.hallName)
+        this.hub.federation.tell({
+          t: "hall",
+          ...this.hub.sessions.loginRef(conn),
+          name: conn.hallName,
+        });
+    }
   }
 
-  leave(conn: Conn): void {
+  /** `itself`: its disc said so, as one does on its way back to the hall, or to join again. */
+  leave(conn: Conn, itself = false): void {
     const group = conn.group;
     if (!group) return;
+    if (conn.onItIf) takeUp(conn, conn.onItIf); // again, before its disc said a thing
     group.members.delete(conn);
     if (group.hall >= 0) decrement(this.hub.halls.hallHunters, group.game);
     this.hub.halls.rosters.delete(group.game);
-    // Not by an older login on its MAC, nor as the link to its server is lost, where it plays on.
+    // Not by an older login on its MAC, nor as the link to its server is lost, where it may play on.
     const cutOff = conn.server !== undefined && !this.hub.federation.peers.has(conn.server);
-    if (group.hall >= 0 && this.hub.sessions.users.get(conn.mac!) === conn && !cutOff)
-      this.hub.options.quests?.end(conn.mac!);
+    if (group.hall >= 0 && !cutOff) {
+      const now = this.hub.sessions.users.get(conn.mac!);
+      // A newer login of theirs that's in no group yet is on the way back to it.
+      const newer = now !== conn && now?.group && who(now) === who(conn) ? now : undefined;
+      if (newer && this.midHunt(conn)) {
+        // That has the quest already, or will once its disc says so (welcomeBack): home, it's over.
+        if (!newer.onItIf && newer.hallState !== OUT) this.hub.options.quests?.end(conn.mac!);
+      } else if (this.midHunt(conn)) this.keep(conn, group.key, itself);
+      // Nor as one that came and went while their last, on the quest, is there.
+      else if (
+        now === conn &&
+        ![...group.members].some((m) => who(m) === who(conn) && this.midHunt(m))
+      )
+        this.hub.options.quests?.end(conn.mac!);
+    } else if (cutOff && this.midHunt(conn) && this.hub.sessions.users.get(conn.mac!) === conn) {
+      // Or it's down, and they come to another. They're on it only once their disc says so, or their server.
+      this.putAway(conn, group.key);
+      this.hub.options.quests?.lost(conn.mac!, who(conn), "was cut off with their server");
+    }
     conn.group = undefined;
-    // Out on a quest too: one whose connection drops doesn't come back to its hall or its quest.
-    conn.hallState = 0;
-    conn.hallTaker = undefined;
-    conn.outAt = undefined;
-    conn.quest = undefined;
-    conn.lastQuest = undefined;
-    conn.places = undefined;
-    conn.huntingAt = undefined;
+    Object.assign(conn, OFF_QUEST);
     conn.pactSocket = undefined;
     for (const peer of group.members) this.hub.outbox.queue(peer, disconnectPacket(conn.ip));
     if (group.members.size === 0) {
       this.groups.delete(group.key);
-      this.hub.options.pacts?.forget(group.key);
-      this.hub.options.souls?.forget(group.key);
+      this.forgetHunts(group.key);
     }
+  }
+
+  /**
+   * In its quest, not on the way there: a party still loading goes without the one it lost, whose
+   * game then has no quest to come back to. A disc that doesn't read the roster is left out, as it
+   * wouldn't say it's in the hall with nobody there. Whether one has the rejoining isn't known:
+   * without it they never come back, and their quest is over after AWAY_MS.
+   */
+  private midHunt(conn: Conn): boolean {
+    if (conn.hallState !== OUT || !readsRoster(conn.product!)) return false;
+    return conn.huntingAt !== undefined || this.hub.now() - (conn.outAt ?? -Infinity) >= LOADING_MS;
+  }
+
+  /** Every server does this for itself, of its own players and the others': one may come back to another. */
+  private keep(conn: Conn, group: string, itself: boolean): void {
+    this.putAway(conn, group);
+    const how = itself ? "left the hall's group" : "lost their connection";
+    this.hub.options.quests?.lost(conn.mac!, who(conn), how);
+  }
+
+  private putAway(conn: Conn, group: string): void {
+    const was = {
+      group,
+      mac: conn.mac!,
+      addrKey: conn.addrKey,
+      at: this.hub.now(),
+      ...huntOf(conn),
+    };
+    remember(this.away, who(conn), was, undefined, (name, oldest) => this.gone(name, oldest));
+  }
+
+  /**
+   * One lost in the middle of a quest who joins the same hall again is on it still, once their disc
+   * says it's out (Halls.inHall): it may be home, or out on another by then. Anywhere else their
+   * quest is over. Their last login may still be there, not known to be dead yet. Another player on
+   * the same MAC, who has another name, has no part in it.
+   */
+  private welcomeBack(conn: Conn, group: Group): void {
+    const name = who(conn);
+    const was = this.away.get(name);
+    // Another's, with the same MAC (PPSSPP's extra windows) and nickname: theirs waits on.
+    if (was && was.group !== group.key && was.addrKey !== conn.addrKey) return;
+    this.away.delete(name);
+    if (was && (was.group !== group.key || this.hub.now() - was.at >= AWAY_MS))
+      this.gone(name, was);
+    else if (was) {
+      const { group: _, mac: __, at: ___, addrKey: ____, ...hunt } = was;
+      conn.onItIf = hunt;
+      this.hub.options.quests?.back(conn.mac!, name);
+    } else {
+      const last = [...group.members].filter((m) => who(m) === name && this.midHunt(m)).at(-1);
+      if (last) conn.onItIf = huntOf(last);
+    }
+    conn.hallName ??= conn.onItIf?.hallName;
+  }
+
+  /** Those lost who haven't come back in time (Hub.sweep). */
+  sweepAway(now: number): void {
+    for (const [name, was] of this.away) {
+      if (now - was.at < AWAY_MS) continue;
+      this.away.delete(name);
+      this.gone(name, was);
+    }
+  }
+
+  private gone(name: string, { mac, group }: Away): void {
+    this.hub.options.quests?.gone(mac, name);
+    if (!this.groups.has(group)) this.forgetHunts(group);
+  }
+
+  /** What's kept for a hall's hunts goes with its last hunter, but for one who may be back. */
+  private forgetHunts(key: string): void {
+    for (const { group } of this.away.values())
+      if (group === key) return this.hub.options.pacts?.forgetVote(key);
+    this.hub.options.pacts?.forget(key);
+    this.hub.options.souls?.forget(key);
   }
 }
