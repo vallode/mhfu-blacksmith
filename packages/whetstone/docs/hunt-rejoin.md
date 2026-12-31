@@ -90,9 +90,8 @@ That closes every socket, and the game takes a missing one for the end of its ne
 they're opened again at once, each under its old number. Once signed in, the other features take the
 shared socket for a new one (`rf_net_opened`), as the server knows nothing of the new login.
 
-The relay can also go without the login. PPSSPP then has a send wait until the relay is back, and the
-game, which waits for its own, stands still, for good after those 15 seconds. The disc has the game not wait
-(`SEND` in `src/patches/hunt-rejoin.ts`). Discs without the option still stand still.
+The relay can also go without the login. The game plays on through that on every disc with online play
+([online play](online-play.md#a-hunter-whose-ppsspp-loses-the-relay)).
 
 ## Testing it
 

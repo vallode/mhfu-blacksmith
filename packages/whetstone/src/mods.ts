@@ -178,6 +178,7 @@ import { villageNight } from "./patches/village-night.js";
 import { villageBird } from "./patches/village-bird.js";
 import { disableOnline, offlineReport } from "./patches/no-online.js";
 import { netPatienceReport, patchNetPatience } from "./patches/net-patience.js";
+import { netSend } from "./patches/net-send.js";
 import { onlineReport, prepareOnlinePlay } from "./patches/online.js";
 import { patchCoverArt } from "./patches/icon.js";
 import { discIdReport, patchDiscId } from "./patches/disc-id.js";
@@ -471,6 +472,7 @@ export const MENU_FEATURES = {
     signalBars,
     awayHunters,
     hallMoves,
+    netSend,
     newGestures,
     eventQuests,
     dlcQuests,
@@ -662,6 +664,8 @@ export const CALL_ORDER = [
   newGestures,
   // hall-moves.c knows its call by its target.
   hallMoves,
+  // net-send.c knows its call by its target.
+  netSend,
 ] as const satisfies readonly (LoaderFeature | keyof OtherCalls)[];
 
 /**
