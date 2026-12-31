@@ -219,6 +219,16 @@ describe("strict line-wrapping and string limits", () => {
     assert.ok(validateLimits("Caza infinita especial", limitForQuestField("label")).length > 0);
   });
 
+  test("Languages' value fits its row, and its window's buttons have the window's room", () => {
+    const fits = (english: string, text: string) =>
+      validateLimits(text, limitForBlobString("languages.o", english)).length === 0;
+    assert.ok(fits("Choose", "Elegir"));
+    assert.ok(!fits("Choose", "Sélectionner"));
+    assert.ok(!fits("Choose", "選んでください"));
+    assert.ok(fits("~B01 Tick   ~B00 Back", "~B01 Marcar   ~B00 Volver"));
+    assert.ok(fits("~B01 Tick   ~B00 Back", "~B01 選択   ~B00 もどる"));
+  });
+
   test("wrapToColumns reflows prose cleanly and returns null when text cannot fit", () => {
     const wrapped = wrapToColumns(
       "Muestra el resto hasta 150 tras tu barra de resistencia con marcas por ración.",

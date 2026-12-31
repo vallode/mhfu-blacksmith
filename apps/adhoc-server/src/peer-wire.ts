@@ -53,6 +53,7 @@ export type PeerMessage =
       stamp: number;
       hunter?: PeerHunter;
       hallName?: Uint8Array;
+      languages?: number;
       strangers?: string[];
       offsetHere?: boolean;
     }
@@ -83,9 +84,10 @@ export type PeerMessage =
   /** A PDP socket's ghost version or identity changed. */
   | { t: "ghost"; id: number; version: 1 | 2; identity?: Uint8Array }
   /**
-   * What a player's packets said of its hunter (hall.ts): a name, or a state and its quest's
-   * taker; to a server just linked, also how many ms ago it last left on a quest. Or the
-   * quest it's on (QuestOn): its server says the ID, and the home the name of one of its own.
+   * What a player's packets said of its hunter (hall.ts): a name, or the languages they speak
+   * (languages.ts), or a state and its quest's taker; to a server just linked, also how many ms
+   * ago it last left on a quest. Or the quest it's on (QuestOn): its server says the ID, and the
+   * home the name of one of its own.
    */
   | ({
       t: "hall";
@@ -94,6 +96,7 @@ export type PeerMessage =
       taker?: string;
       outFor?: number;
       quest?: QuestOn;
+      languages?: number;
     } & LoginRef)
   /**
    * A player's game is in its quest (hub/constants.ts, PLACES_MS), and has been for so many ms;

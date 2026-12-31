@@ -341,6 +341,9 @@ struct rf_save_data {
   u8 show_names;
   /* The whole HUD's: a part's 0 is as this one */
   u8 show_hud;
+  /* Languages (languages.c): a bit each this player has ticked, by its number there; 0 for none said */
+  u16 languages;
+  u8 language_tags_hidden; /* 1: no languages over names on this screen (languages.c) */
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /* The Request Board's postings (requests.h names the values). */
@@ -525,6 +528,8 @@ RF_SAVE_AT(show_vitals, 3784);
 RF_SAVE_AT(show_blade, 3785);
 RF_SAVE_AT(show_names, 3786);
 RF_SAVE_AT(show_hud, 3787);
+RF_SAVE_AT(languages, 3788);
+RF_SAVE_AT(language_tags_hidden, 3790);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \

@@ -1,0 +1,2 @@
+feature: Languages: tick the languages you speak in START → Whetstone → Online, or with □ on the list of halls. They show over your name in Pokke Village and the Online Gathering Hall. Language tags, in the same menu, hides them over names on your screen.
+feature: Online Gathering Hall: the list of halls shows the languages spoken in each hall, the ones you speak too first and in yellow. Mossie's online card in Discord shows the two most spoken in each.

@@ -2,8 +2,17 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decodeObjects } from "../src/blob/link.js";
 import { HALL_MARKS_OBJECTS } from "../src/blob/hall-marks-object.js";
+import { LANGUAGES_OBJECTS } from "../src/blob/languages-object.js";
 import { FIRST_CALL_SITE } from "../src/patches/game-hooks.js";
-import { bootBlob, NET_EXTERNS_AT, netShareObjects, SAVE, SHARED_PORT } from "./game.js";
+import {
+  bootBlob,
+  NET_EXTERNS_AT,
+  netShareObjects,
+  type Objects,
+  SAVE,
+  SHARED_PORT,
+} from "./game.js";
+import { saved } from "./save-data.js";
 
 // The EU disc's, as src/patches/hall-marks.ts finds them.
 const DRAW = 0x09a78f30;
@@ -118,6 +127,16 @@ function hunter(h: number, slot: number, name: string, state: number): Entry[] {
 }
 
 /** A NUL-ended UTF-8 string in the CPU's memory. */
+const CODES = /^[A-Z]{2}( (~C00)?[A-Z]{2})*$/;
+/** Languages as printed, with a * before each in yellow. */
+function starred(text: string, colour: number): string {
+  let yellow = colour === 5;
+  return text
+    .split(" ")
+    .map((code) => ((yellow &&= !code.startsWith("~C00")) ? "*" : "") + code.replace("~C00", ""))
+    .join(" ");
+}
+
 function utf8(cpu: { u8(a: number): number }, at: number): string {
   const bytes: number[] = [];
   for (let c = cpu.u8(at); c !== 0; c = cpu.u8(++at)) bytes.push(c);
@@ -127,9 +146,9 @@ function utf8(cpu: { u8(a: number): number }, at: number): string {
 /** The option by which the hunter picks a hall, not the game. */
 const HALL_PICKED = SAVE + 0x6ade3;
 
-function game(more: Record<string, number> = {}) {
+function game(more: Record<string, number> = {}, objects: Objects = []) {
   const g = bootBlob({
-    objects: [...decodeObjects(HALL_MARKS_OBJECTS), ...netShareObjects()],
+    objects: [...decodeObjects(HALL_MARKS_OBJECTS), ...objects, ...netShareObjects()],
     externs: { ...EXTERNS, rf_hall_list_site: FIRST_CALL_SITE + OWN, ...more },
     hooks: { calls: CALLS.map((target, k) => ({ call: 0x08900000 + k * 8, target })) },
     names: { DRAW, SCAN_INFO, PEER_LIST, NETCONF, MESSAGE, PRINT, BEGIN, MEET },
@@ -166,7 +185,7 @@ function game(more: Record<string, number> = {}) {
   let scanError = 0;
   let peerError = 0;
   const scanCalls: number[] = [];
-  let printed: { x: number; y: number; text: string; colour: number }[] = [];
+  let printed: { x: number; y: number; text: string; colour: number; glyph: number }[] = [];
   let icons: number[][] = [];
   let fills: number[][] = [];
   const scans: string[] = [];
@@ -228,7 +247,10 @@ function game(more: Record<string, number> = {}) {
   cpu.native.set(MESSAGE, () => (arg(1) === FULL ? FULL_TEXT : GAME_HEADING));
   cpu.native.set(PRINT, () => {
     assert.equal(utf8(cpu, arg(3)), "%s");
-    printed.push({ x: arg(1), y: arg(2), text: utf8(cpu, arg(4)), colour: cpu.u8(COLOUR) });
+    printed.push({
+      ...{ x: arg(1), y: arg(2), text: utf8(cpu, arg(4)) },
+      ...{ colour: cpu.u8(COLOUR), glyph: cpu.u8(PRINTER + 0x12c) },
+    });
     return 0;
   });
   cpu.native.set(NETCONF, () => (actions.push(cpu.u32(PARAMS + 0x30)), 0));
@@ -341,19 +363,37 @@ function game(more: Record<string, number> = {}) {
       const arrow = [drawn[0]![0]! + 10, drawn[0]![1]! - 1];
       assert.equal(drawn.length, 5, "one arrow");
       let row = 0;
-      for (const { x, y, text, colour } of rest) {
+      for (const { x, y, text: raw, colour, glyph } of rest) {
+        const codes = CODES.test(raw);
+        const text = codes ? starred(raw, colour) : raw;
         assert.ok(y >= 24 && (y <= 225 || y >= 250), `${text} at ${y}`);
-        assert.ok(x >= 8 && x + [...text].length * 7 <= (text.startsWith("~B") ? 480 : 466), text);
+        assert.ok(
+          x >= 8 &&
+            x + [...raw.replaceAll(/~C\d\d/g, "")].length * 7 <=
+              (text.startsWith("~B") ? 480 : 466),
+          text,
+        );
         if (y >= 250) keys = text;
         else if (x >= 232) lines.set(y, lines.has(y) ? `${lines.get(y)} | ${text}` : text);
-        else if (text.startsWith("Hall ")) {
-          row = Number(text.slice(5)) - 1;
+        else if (/^\d\d$/.test(text)) {
+          row = Number(text) - 1;
           const chosen = colour === 5;
           assert.equal(chosen, x === arrow[0] && y === arrow[1], "yellow, by the arrow");
           rows[row] = (chosen ? "▶" : colour === 10 ? "-" : "") + text;
-        } else rows[row] += (rows[row]!.endsWith("●") ? "" : " ") + text;
+        } else {
+          assert.equal(glyph, codes ? 14 : 10);
+          const right = x + (codes ? raw.replaceAll("~C00", "").length * 7 : text.length * 10);
+          assert.ok(right <= (codes ? (row < 12 ? 120 : 228) : (row < 12 ? 22 : 130) + 61), text);
+          rows[row] += " " + text;
+        }
       }
       return { title: title!.text, rows, lines: [...lines.values()], keys, icons };
+    },
+    /** What was printed since the last `frame`, cleared. */
+    printed: () => {
+      const was = printed;
+      printed = [];
+      return was;
     },
     /** The last text of the frame in yellow. */
     yellow: () => printed.filter((p) => p.colour === 5).at(-1)!.text,
@@ -430,12 +470,12 @@ test("every hall is listed, with a dot for each hunter, out on a quest or not", 
   g.scan();
   const { title, rows } = g.frame(1);
   assert.equal(title, "Online Gathering Hall");
-  assert.equal(rows[0], "Hall 01 ●");
-  assert.equal(rows[1], "▶Hall 02");
-  assert.equal(rows[2], "Hall 03 ●●");
-  assert.equal(rows[3], "-Hall 04");
-  assert.equal(rows[5], "Hall 06 ●●");
-  assert.equal(rows[23], "-Hall 24");
+  assert.equal(rows[0], "01 ●");
+  assert.equal(rows[1], "▶02");
+  assert.equal(rows[2], "03 ●●");
+  assert.equal(rows[3], "-04");
+  assert.equal(rows[5], "06 ●●");
+  assert.equal(rows[23], "-24");
   // Another call of the game's draws the same list, with no Refresh.
   assert.deepEqual(g.frame(1, OTHER).rows, rows);
 });
@@ -454,8 +494,8 @@ test("more than four in a hall are four dots", () => {
   ];
   g.scan();
   const { rows } = g.frame(0);
-  assert.equal(rows[0], "▶Hall 01 ●●●●");
-  assert.equal(rows[1], "Hall 02 ●●●●");
+  assert.equal(rows[0], "▶01 ●●●●");
+  assert.equal(rows[1], "02 ●●●●");
 });
 
 test("beside the list, the cursor's hall's hunters: in it, and out on a quest", () => {
@@ -887,8 +927,8 @@ test("a roster short of what its header says: the halls in use have one dot, and
   ];
   assert.deepEqual(g.scan(), ["WHTSTN01", "MHP2Q000", "MHP2Q001"]);
   const { rows } = g.frame(0);
-  assert.equal(rows[0], "▶Hall 01 ●");
-  assert.equal(rows[1], "Hall 02 ●");
+  assert.equal(rows[0], "▶01 ●");
+  assert.equal(rows[1], "02 ●");
   assert.deepEqual(g.shown(0), ["Hall 01", "Hunters inside"]);
   assert.deepEqual(g.shown(1), ["Hall 02", "Hunters inside"]);
 });
@@ -905,9 +945,9 @@ test("a hall in use that the roster left out still has a dot", () => {
   ];
   assert.deepEqual(g.scan(), ["WHTSTN01", "MHP2Q000", "MHP2Q009"]);
   const { rows } = g.frame(0);
-  assert.equal(rows[0], "▶Hall 01 ●");
-  assert.equal(rows[1], "-Hall 02");
-  assert.equal(rows[9], "Hall 10 ●");
+  assert.equal(rows[0], "▶01 ●");
+  assert.equal(rows[1], "-02");
+  assert.equal(rows[9], "10 ●");
   assert.deepEqual(g.shown(9), ["Hall 10", "Hunters inside"]);
 });
 
@@ -931,10 +971,10 @@ test("a hall the roster left out has a dot for each hunter, and says how many", 
   g.list = full;
   assert.deepEqual(g.scan(), ["WHTSTN01", hall(0), hall(9), hall(22), hall(23)], "not the game's");
   const { rows } = g.frame(0);
-  assert.equal(rows[0], "▶Hall 01 ●");
-  assert.equal(rows[9], "Hall 10 ●●●●");
-  assert.equal(rows[22], "Hall 23 ●●●");
-  assert.equal(rows[23], "Hall 24 ●●●●");
+  assert.equal(rows[0], "▶01 ●");
+  assert.equal(rows[9], "10 ●●●●");
+  assert.equal(rows[22], "23 ●●●");
+  assert.equal(rows[23], "24 ●●●●");
   assert.deepEqual(g.shown(0), ["Hall 01", "In the hall", "ellis"]);
   assert.deepEqual(g.shown(9), ["Hall 10", "Hunters: 4"]);
   assert.deepEqual(g.shown(1), ["Hall 02", "Empty"]);
@@ -948,8 +988,8 @@ test("a hall the roster left out has a dot for each hunter, and says how many", 
   // The next scan's roster has room for all: the counts are gone with the last one.
   g.list = [BEACON, header([9], 1), ...halls, ...hunter(9, 0, "Dan", 2)];
   g.scan();
-  assert.equal(g.frame(0).rows[9], "Hall 10 ●");
-  assert.equal(g.frame(0).rows[23], "-Hall 24");
+  assert.equal(g.frame(0).rows[9], "10 ●");
+  assert.equal(g.frame(0).rows[23], "-24");
 });
 
 test("all eight of a hall are named, however long their names are in UTF-8", () => {
@@ -965,7 +1005,7 @@ test("a name without its start shows ?", () => {
   const g = game();
   g.list = [BEACON, header([0], 1), [hall(0), [2, 0, 0, 0, 0, 1]], ...hunter(0, 0, "", 2)];
   g.scan();
-  assert.equal(g.frame(0).rows[0], "▶Hall 01 ●");
+  assert.equal(g.frame(0).rows[0], "▶01 ●");
   assert.deepEqual(g.shown(0), ["Hall 01", "In the hall", "?"]);
 });
 
@@ -973,7 +1013,7 @@ test("a server without the roster: the halls it lists have one dot, and nobody i
   const g = game();
   g.list = [BEACON, [hall(3), [2, 0, 0, 0, 0, 3]]];
   assert.deepEqual(g.scan(), ["WHTSTN01", "MHP2Q003"]);
-  assert.equal(g.frame(3).rows[3], "▶Hall 04 ●");
+  assert.equal(g.frame(3).rows[3], "▶04 ●");
   assert.deepEqual(g.shown(3), ["Hall 04", "Hunters inside"]);
 });
 
@@ -1052,7 +1092,7 @@ test("a scan that fails says nothing of who's in, and forgets the last one's hal
   assert.equal(g.connect(hall(5)), 2);
   g.cpu.fill(TABLE, 24 * 16, 0); // as the game's scan end clears it
   assert.deepEqual(g.shown(5), ["Hall 06"]);
-  assert.equal(g.frame(5).rows[0], "Hall 01", "not grey: nobody has said it's empty");
+  assert.equal(g.frame(5).rows[0], "01", "not grey: nobody has said it's empty");
 });
 
 test("a hall the scan listed is joined, not looked for; anything else connects as it did", () => {
@@ -1370,9 +1410,9 @@ test("in a hall the list asks the server who's in, and shows nothing of the old 
     ...answers(g.number(), [...NOW, ...party(6, 0, [1], 12, "Reckless Bulldrome Hunter")]),
   );
   const { rows } = g.frames(1, 6);
-  assert.equal(rows[0], "-Hall 01", "the scan had one in");
-  assert.equal(rows[2], "Hall 03 ●");
-  assert.equal(rows[6], "▶Hall 07 ●●");
+  assert.equal(rows[0], "-01", "the scan had one in");
+  assert.equal(rows[2], "03 ●");
+  assert.equal(rows[6], "▶07 ●●");
   assert.equal(g.connect(hall(3)), 5, "the halls the scan listed are still there to join");
   assert.equal(g.entry.joins.at(-1)!.hall, hall(3), "by their entries in it");
   assert.deepEqual(g.shown(6), [
@@ -1458,7 +1498,7 @@ test("a hunter named as a hall's group is a hunter, and the hall is joined by it
   ];
   assert.deepEqual(g.scan(), ["WHTSTN01", "MHP2Q002", "POKKE"]);
   assert.match(g.shown(2)[2]!, /, Bravo$/);
-  assert.equal(g.frame(2).rows[2], "▶Hall 03 ●●");
+  assert.equal(g.frame(2).rows[2], "▶03 ●●");
   assert.equal(g.connect(hall(5)), 5);
   assert.equal(g.entry.bssid, 0x02, "not the hunter's");
 });
@@ -1499,7 +1539,7 @@ test("an answer to another ask, in part, malformed or not the server's changes n
     ...answers(n, NOW, [2, 2, 2, 2, 2, 2]),
     bad(9, 2),
     bad(10, 0),
-    bad(10, 3),
+    bad(10, 4),
     bad(11, 71),
     bad(11, 73),
     { from: BEACON[1], data: first!.data.subarray(0, 900) },
@@ -1511,6 +1551,134 @@ test("an answer to another ask, in part, malformed or not the server's changes n
   // The rest of it, the parts out of order.
   g.inbox.push(first!);
   const { rows } = g.frames(1, 6);
-  assert.equal(rows[7], "Hall 08 ●●●●");
+  assert.equal(rows[7], "08 ●●●●");
   assert.match(g.shown(7)[2]!, /^H70, H71/);
+});
+
+/** What the server says a hall speaks (apps/adhoc-server/src/languages.ts): languages by their numbers from 1. */
+const speaks = (h: number, ...numbers: number[]): Entry => [
+  Buffer.from([...numbers, ...Array<number>(8 - numbers.length).fill(0)]),
+  [6, h, 0x20, 0, 0, 0x57],
+];
+const SPOKEN: Entry[] = [...ROSTERED, speaks(2, 2, 1), speaks(5, 9, 40, 1)];
+const SQUARE = 0x8000;
+const START = 0x0008;
+const SAVED = saved("languages");
+const HIDDEN = saved("language_tags_hidden");
+
+/** With languages.c in too. */
+function speaking() {
+  const more = {
+    ...{ rf_languages_site: 0xffff, rf_window: 0x0882d000, rf_text_draw: 0x08a80040 },
+    ...{ rf_who_plate_colours: 0x0893abac, rf_who_players: 0x08a70100 },
+    ...{ rf_who_units: 0x08a70104, rf_who_members: 0x08a70108 },
+  };
+  const g = game(more, decodeObjects(LANGUAGES_OBJECTS));
+  g.cpu.native.set(more.rf_window, () => 0);
+  return g;
+}
+
+test("each hall's languages are after its dots, the two that say most, and all by its name", () => {
+  const g = speaking();
+  g.cpu.setU16(SAVED, 1);
+  g.list = SPOKEN;
+  assert.deepEqual(g.scan(), ["WHTSTN01", "MHP2Q000", "MHP2Q002", "MHP2Q005", "POKKE"]);
+  const { rows, lines } = g.frame(0);
+  assert.equal(lines[0], "Hall 01");
+  assert.equal(rows[0], "▶01 ●", "nobody there has said");
+  assert.equal(rows[2], "03 ●● *EN ES", "the one this player speaks first, in yellow");
+  assert.equal(rows[5], "06 ●● *EN JA", "one it doesn't know is left out");
+  assert.equal(g.frame(2).lines[0], "Hall 03 | *EN ES");
+  g.list = [...ROSTERED, speaks(2, 2, 3, 4, 5, 1, 6, 7, 8)];
+  g.scan();
+  assert.equal(g.frame(2).rows[2], "▶03 ●● *EN ES");
+  assert.equal(g.frame(2).lines[0], "Hall 03 | *EN ES PT FR DE IT PL");
+  g.cpu.setU16(SAVED, 0x82);
+  assert.equal(g.frame(2).rows[2], "▶03 ●● *ES *RU");
+  g.cpu.setU16(SAVED, 0);
+  assert.equal(g.frame(2).rows[2], "▶03 ●● ES PT");
+  g.cpu.setU8(HIDDEN, 1);
+  assert.equal(g.frame(2).rows[2], "▶03 ●● ES PT", "Language tags is of names");
+  g.list = ROSTERED;
+  g.scan();
+  assert.equal(g.frame(2).rows[2], "▶03 ●●", "only the last scan's");
+  assert.equal(g.frame(2).lines[0], "Hall 03");
+});
+
+test("a list with more text than the printer keeps is drawn as it goes", () => {
+  const g = speaking();
+  let drawn = 0;
+  g.cpu.native.set(0x08a80040, () => (drawn++, 0));
+  g.list = SPOKEN;
+  g.scan();
+  g.frame(2);
+  assert.equal(drawn, 0);
+  g.cpu.setU8(PRINTER + 0x134 + 4, 100);
+  g.frame(2);
+  assert.equal(drawn, 1);
+});
+
+test("a disc without Languages lists the halls as ever, and says it doesn't take them", () => {
+  const g = game();
+  g.list = SPOKEN;
+  assert.deepEqual(g.scan(), ["WHTSTN01", "MHP2Q000", "MHP2Q002", "MHP2Q005", "POKKE"]);
+  assert.deepEqual(g.shown(2), ["Hall 03", "In the hall", "Bravo, Carlotta"]);
+  assert.ok(!g.frame(2).keys.includes("~B03"));
+  assert.equal(g.press(SQUARE), SQUARE, "□ is the game's");
+});
+
+test("in a hall it asks for them too, and takes an answer in three parts", () => {
+  const g = speaking();
+  g.online();
+  for (let k = 0; k < 2; k++) {
+    g.frame(2);
+    g.pad();
+  }
+  const ask = g.sent.find((s) => s[4] === 26)!;
+  assert.deepEqual([...ask.subarray(8)], [ask[8], 1, 0, 0]);
+  const filler = Array.from({ length: 146 }, (_, k): Entry => [`X${k}`, [2, 0, 0, 0, 0, k]]);
+  const parts = answers(ask[8]!, [...NOW, ...filler, speaks(6, 9)]);
+  assert.equal(parts.length, 3);
+  g.inbox.push(...parts);
+  g.pad();
+  assert.equal(g.frame(6).lines[0], "Hall 07 | JA");
+});
+
+test("□ opens the languages in the list's place, with the buttons kept from the game until they're let go", () => {
+  const g = speaking();
+  g.list = ROSTERED;
+  g.scan();
+  assert.ok(g.frame(2).keys.endsWith("   ~B03 Languages"));
+  assert.equal(g.press(SQUARE), 0);
+  const drawn = () => {
+    g.printed();
+    g.call(DRAW, [OBJECT, 2]);
+    return g.printed().map((p) => p.text);
+  };
+  assert.equal(drawn()[0], "Languages you speak");
+  assert.equal(g.press(SQUARE | CROSS), 0);
+  assert.equal(g.cpu.u16(SAVED), 1, "English, ticked");
+  assert.equal(g.press(SELECT), 0);
+  drawn();
+  assert.deepEqual(g.scans, [], "no refresh meanwhile");
+  assert.equal(g.press(CIRCLE), 0);
+  assert.equal(g.press(CIRCLE), 0, "still held: the game would leave the list");
+  assert.equal(drawn()[0], "Online Gathering Hall");
+  assert.equal(g.press(0), 0);
+  assert.equal(g.press(CIRCLE), CIRCLE);
+  // The pad's other bits, as the wireless switch's on a PSP, are never let go: they hold nothing up.
+  const WIRELESS = 0x40000;
+  g.press(WIRELESS);
+  drawn();
+  g.press(WIRELESS | SQUARE);
+  assert.equal(drawn()[0], "Languages you speak");
+  assert.equal(g.press(WIRELESS | CIRCLE), WIRELESS);
+  assert.equal(g.press(WIRELESS), WIRELESS);
+  assert.equal(g.press(WIRELESS | CIRCLE), WIRELESS | CIRCLE);
+  // The list closing takes it along.
+  g.press(0);
+  drawn();
+  g.press(SQUARE);
+  for (let k = 0; k < 4; k++) g.press(0);
+  assert.equal(g.press(START), START);
 });
