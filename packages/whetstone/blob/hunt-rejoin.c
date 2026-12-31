@@ -961,6 +961,11 @@ static u32 with(u32 t, u32 it) {
   }
   return bits;
 }
+/* The one in a track's slot is the last one's still, out of sight: it stays until every hunter there has the next one's files. */
+static u32 left_over(u32 t) {
+  const u8 *r = track(t)[T_CURRENT] < WAVES ? ((const u8 *const *)(track(t) + T_RECORD))[track(t)[T_CURRENT]] : 0;
+  return rf_in_ram_words(r) && at_it[t].who != (s16) * (const u16 *)(r + SPAWN_INDEX);
+}
 static s32 age_of(u32 t, u32 n) { return n == own() ? at_it[t].age : players[n].quest.at_it[t] & AGED; }
 /* Who has had it the longest: what they say is some frames old, so about as long is the first player. */
 static u32 eldest(u32 t, u32 among) {
@@ -978,6 +983,7 @@ static u32 runs(u32 t, u32 among) {
 static void one_runs_it(u32 t) {
   if (!tracked(t)) return;
   u8 *m = monster(t);
+  if (m && left_over(t)) m = 0;
   const u32 there = m ? with(t, 1) : 0, by = runs(t, there), me = 1u << own();
   for (u32 n = 0; n < count(); n++) {
     u16 *since = &at_it[t].with[n];
@@ -1009,6 +1015,7 @@ static u32 level_now(void) {
     if (with(t, 0)) return 0;
     const u32 there = with(t, 1);
     if (!m || !there) continue;
+    if (left_over(t)) return 0;
     if (bits_in(runs(t, there)) + (m[MONSTER_CONTROLLED] != 0) != 1) return 0;
     for (u32 n = 0; n < count(); n++)
       if (there >> n & 1 && (at_it[t].with[n] < TELL_AGAIN || !(players[n].quest.at_it[t] & FALLEN) != !slain_or_captured(m))) return 0;
@@ -1272,7 +1279,8 @@ static void packet(u8 *arg) {
   if (c->handled || c->site != (u32)rf_rejoin_packet_site || stage < READY || stage > BACK || !on_quest()) return;
   const u32 n = c->args[1] & 0xff, slot = ((const u8 *)c->args[2])[PACKET_SLOT];
   if (slot >= TRACKS || n >= count() || !players[n].tells || !track(slot)[T_COUNT]) return;
-  if (players[n].quest.track[slot] == (s8)track(slot)[T_CURRENT] && monster(slot)) return; /* nor while it's still coming out */
+  const u8 *m = monster(slot); /* nor to the last one, while the next is still coming out */
+  if (m && players[n].quest.track[slot] == (s8)track(slot)[T_CURRENT] && players[n].quest.out[slot] == (u8)m[MONSTER_RECORD]) return;
   c->handled = 1;
   c->result = 0;
 }

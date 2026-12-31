@@ -1412,6 +1412,27 @@ test("two who both take themselves for the first at a monster: it's the first pl
   }
 });
 
+test("the last monster's body, there until the next is out, is nobody's to run nor to hear of", () => {
+  const h = threeWays(1, [2, 1, 0]);
+  const { cpu } = h;
+  for (const n of [0, 1, 2]) {
+    cpu.setU32(QUEST + 0x768 + n * 4, UNIT + 0x6000 + n * 0x40);
+    cpu.setU16(UNIT + 0x6000 + n * 0x40 + 0x2c, n);
+  }
+  let sent = 0;
+  cpu.native.set(AT.rf_rejoin_monster, () => (sent++, 0));
+  h.seconds(5, h.all);
+  h.moves(1, 2);
+  cpu.setU16(UNIT + 0x8000 + 0x4ac, 1); // the second's yet
+  h.gives(0);
+  sent = 0;
+  h.seconds(5, h.all);
+  assert.deepEqual([h.run()[0], sent, h.packet(0)], [0, 0, false]);
+  cpu.setU16(UNIT + 0x8000 + 0x4ac, 2);
+  h.seconds(1, h.all);
+  assert.equal(h.packet(0), true);
+});
+
 test("one who gets to a monster doesn't claim it from who runs it as it comes out", () => {
   const h = threeWays(1, [2, 0, 1]);
   h.seconds(5, h.all);

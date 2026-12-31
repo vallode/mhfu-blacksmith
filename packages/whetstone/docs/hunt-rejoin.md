@@ -95,6 +95,10 @@ whoever stands in its area. A body run by nobody never goes, and the next monste
 It goes on until all are at the same one, up to 400 seconds. A party split three ways may be at three. One hunter lost
 again meanwhile is let back in once the others are at the same one.
 
+Not for a hunt whose same monster comes back again and again (ten Daimyo Hermitaur, say): each return has the same
+record, so two halves with other numbers left count as being at the same one. One that falls to even them out may be got up
+again by the other half's packets, and they may go on with other counts.
+
 ### Pacts
 
 An online quest has one vote, as it starts, so its halves hunt under other pacts only where a hunter
