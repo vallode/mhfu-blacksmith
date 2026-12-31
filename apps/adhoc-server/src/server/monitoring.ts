@@ -206,10 +206,13 @@ export class Monitoring {
     if (!alerts) return;
     this.monitor.subscribe((sample) => {
       alerts.sample(sample);
+      alerts.memory(sample.rss, servers?.shortName());
       if (!servers) return;
       const links = servers.links(peers!.stats());
       alerts.links(links.map((l) => ({ name: servers.linkName(l), connected: l.connected })));
     });
+    // The others' too: only the home has a webhook.
+    servers?.subscribe((id, sample) => alerts.memory(sample.rss, servers.shortName(id)));
   }
 
   private feedPeers(): void {

@@ -452,6 +452,11 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
     /Worst <b>3\.0 ms<\/b>.*99% <b>1\.2 ms<\/b>.*Average <b>0\.4 ms<\/b>/,
   );
   assert.match(lag.querySelector(".svg")!.innerHTML, /class="guide"[\s\S]*Players may notice/);
+  // So does memory, on the chart however little is in use.
+  assert.match(
+    charts.children[4]!.querySelector(".svg")!.innerHTML,
+    />300 MB<[\s\S]*class="guide"[\s\S]*Too much for a reload/,
+  );
   const figuresTable = () => byId.get("figures")!.innerHTML;
   const row = (name: string) =>
     new RegExp(`<td[^>]*>${name}</td>(.*?)</tr>`)

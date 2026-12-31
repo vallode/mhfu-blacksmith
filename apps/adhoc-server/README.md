@@ -332,7 +332,7 @@ can stand in for them. On top:
   at most once a day per player: where to find others on Discord
   (`whetstone.vallode.com/link`). `WELCOME` changes it; empty turns it off.
 - **Dashboard.** `GET /` on the stats port is a live page: hunters online and
-  where, traffic, CPU and memory, the event loop's delay (how long a packet
+  where, traffic, CPU and memory (with a line at 300 MB, `src/memory.ts`: past it a reload, two servers at once, may not fit in `MemoryMax` and swaps), the event loop's delay (how long a packet
   waited to be read: at worst, all but 1% of the time, and on average, with a line at 100 ms, about where players may notice), and logins, logouts and caught errors, charted over the
   last 10 minutes, 24 hours or 30 days, with every group and every player
   (PPSSPP nickname, their hunter's name in brackets if it differs, MAC, place,
@@ -388,11 +388,12 @@ can stand in for them. On top:
   and the next start reports and removes it); the first caught error at
   once and then a count every 10 minutes while they go on; the event loop
   held up over 250 ms for 5 s running or 2 s at once; hunters logged in but
-  nothing read for 60 s; a mean of 85% of a core over a minute; and the link to
+  nothing read for 60 s; a mean of 85% of a core over a minute; a server over 300 MB of memory for a
+  minute, the linked ones too, as only the home has a webhook; and the link to
   another server down for 60 s, then once more when it has been back for as long (a deploy
   breaks it for a second or so, which says nothing; both ends
   post, if both have a webhook, as either may be the one that's gone). Each
-  kind but errors and links says itself at most every 30 minutes (CPU every 6 hours).
+  kind but errors and links says itself at most every 30 minutes (CPU, and each server's memory, every 6 hours).
   It can't say the server is down: Mossie does, from outside
   ([When the ad hoc server breaks](../../docs/adhoc-recovery.md)). Error
   lines carry MACs, so make the channel private.
