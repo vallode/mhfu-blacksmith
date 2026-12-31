@@ -4,6 +4,8 @@
 ROOT=/opt/adhoc-server
 ENV=/etc/adhoc-server.env
 UNIT=/etc/systemd/system/adhoc-server.service
+# The unit as it was when the server was last started, rather than reloaded (its ExecStartPre).
+STARTED=/run/adhoc-server.started
 SWAP=/swapfile
 SWAP_MB=2048
 old=
@@ -125,4 +127,22 @@ stale() {
   if [ "$(systemctl show -p NeedDaemonReload --value adhoc-server)" = yes ] \
     || [ "$(stat -c %Y "$UNIT" 2> /dev/null || echo 0)" -gt "$since" ]; then echo unit; fi
   if [ "$(stat -c %Y "$ENV" 2> /dev/null || echo 0)" -gt "$since" ]; then echo settings; fi
+}
+
+# The lines of a unit that a reload leaves as they were when the server was started: all of [Service]
+# but those that systemd or the reload applies. (Not ExecStart=: the next server is started with the
+# running one's Node and flags. Whole names: MemoryDenyWriteExecute= isn't one. A new
+# line counts until it's added here.)
+start_lines() {
+  sed -n '/^\[Service\]/,/^\[Install\]/p' "$1" \
+    | grep -Ev '^(#|$|\[|(ExecStartPre|ExecReload|PIDFile|Environment|EnvironmentFile|Restart|RestartSec|MemoryMax)=)'
+}
+
+# Whether the running server was started with other such lines than its unit has now: its sandbox, say.
+old_unit() {
+  [ "$(systemctl show -p MainPID --value adhoc-server)" != 0 ] || return 1
+  # A unit from before it kept that: a restart wouldn't tell either, and `apply` comes first.
+  grep -qs "^ExecStartPre=.*$STARTED" "$UNIT" || return 1
+  [ -e "$STARTED" ] || return 0
+  [ "$(start_lines "$STARTED")" != "$(start_lines "$UNIT")" ]
 }

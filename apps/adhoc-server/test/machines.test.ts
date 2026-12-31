@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
@@ -134,9 +136,75 @@ test("what differs is named, with what puts it right", () => {
       "apply: sshd runs",
       "apply: the server",
       "patch --reboot: an update",
-      "patch --reboot: its unit",
+      "patch --reboot: the server",
     ],
   );
+});
+
+test("a unit's lines wait for a restart, but for those a reload applies", (t) => {
+  const unit = readFileSync(at("../deploy/adhoc-server.service"), "utf8");
+  const lib = readFileSync(at("../deploy/lib.sh"), "utf8");
+  const startLines = lib.match(/^start_lines\(\) \{\n[^]*?^\}/m)![0];
+  const dir = mkdtempSync(join(tmpdir(), "unit-lines-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const lines = (text: string) => {
+    // A file: Linux can't open a socket, which a child's stdin is, through /dev/stdin.
+    writeFileSync(join(dir, "unit"), text);
+    return spawnSync("sh", ["-c", `${startLines}\nstart_lines "$1"`, "sh", join(dir, "unit")], {
+      encoding: "utf8",
+    }).stdout;
+  };
+  const waits = (from: RegExp | string, to: string) => {
+    const changed = unit.replace(from, to);
+    assert.notEqual(changed, unit);
+    return lines(changed) !== lines(unit);
+  };
+  assert.match(lines(unit), /^ProtectSystem=strict$/m);
+  assert.ok(waits(" AF_NETLINK\n", "\n"));
+  assert.ok(waits("ExecStart=/usr/bin/node", "ExecStart=/usr/bin/node --max-old-space-size=512"));
+  assert.ok(waits("User=adhoc", "User=other"));
+  assert.ok(waits("ProtectHome=true", "ProtectHome=read-only"));
+  assert.ok(waits("StateDirectory=adhoc-server", "StateDirectory=adhoc-server more"));
+  assert.ok(waits("[Install]", "ProtectProc=invisible\n\n[Install]"));
+  assert.ok(waits("[Install]", "MemoryDenyWriteExecute=true\n\n[Install]"));
+  assert.ok(waits("[Install]", "ExecPaths=/usr\n\n[Install]"));
+  assert.ok(!waits("[Install]", "Environment=A=1\n\n[Install]"));
+  assert.ok(!waits("MemoryMax=60%", "MemoryMax=50%"));
+  assert.ok(!waits(/^ExecStartPre=.*\n/m, ""));
+  assert.ok(!waits("Restart=always", "Restart=no"));
+  assert.ok(!waits("[Unit]", "# Said otherwise.\n[Unit]"));
+});
+
+test("a server waits for a restart if it was started with another unit, or before the unit said", (t) => {
+  const text = readFileSync(at("../deploy/adhoc-server.service"), "utf8");
+  const lib = readFileSync(at("../deploy/lib.sh"), "utf8");
+  const [, installed, copy] = text.match(/^ExecStartPre=.* (\S+) (\S+)$/m)!;
+  assert.equal(lib.match(/^UNIT=(.*)$/m)![1], installed);
+  assert.equal(lib.match(/^STARTED=(.*)$/m)![1], copy);
+  const functions = lib.match(/^(start_lines|old_unit)\(\) \{\n[^]*?^\}/gm)!.join("\n");
+  const dir = mkdtempSync(join(tmpdir(), "old-unit-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const waits = (unit: string, started?: string, pid = 1) => {
+    // The path in the unit is the one it's looked for by.
+    const [UNIT, STARTED] = [join(dir, "unit"), join(dir, "started")];
+    writeFileSync(UNIT, unit.replaceAll(copy!, STARTED));
+    rmSync(STARTED, { force: true });
+    if (started !== undefined) writeFileSync(STARTED, started);
+    return (
+      spawnSync("sh", ["-c", `systemctl() { echo ${pid}; }\n${functions}\nold_unit`], {
+        env: { ...process.env, UNIT, STARTED },
+      }).status === 0
+    );
+  };
+  const before = text.replace(/^ExecStartPre=.*\n/m, "");
+  const other = text.replace("ProtectHome=true\n", "");
+  assert.equal(waits(text, text), false);
+  assert.equal(waits(text, before), false);
+  assert.equal(waits(text, other), true);
+  assert.equal(waits(text), true);
+  // Stopped: it starts with the unit as it is. And one from before the copy: `apply` comes first.
+  assert.equal(waits(text, other, 0), false);
+  assert.equal(waits(before), false);
 });
 
 test("facts.sh gives the server's stats as they are, whatever a hunter is called", () => {
