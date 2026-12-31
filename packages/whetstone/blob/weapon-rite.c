@@ -14,6 +14,7 @@
  * close it draws the box as the task's end would. On the card, two calls:
  * one with the piece the card is of, then the one that looks its name up.
  */
+/* @small: the smithy's screens and Status */
 #include "keyboard.h"
 #include "rf-util.h"
 #include "weapon-history.h"

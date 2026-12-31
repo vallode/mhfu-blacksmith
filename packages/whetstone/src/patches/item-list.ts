@@ -21,7 +21,8 @@
  *   With one open that isn't the first three rows', nothing.
  *
  * Hook 8 takes those five calls. The table (`rf_items`) is the same on every
- * disc: `scripts/item-reference-data.ts` makes it from `data/`. The items'
+ * disc: `scripts/item-reference-data.ts` makes it from `data/`. The items' lines
+ * stay on the disc (`rf_items_lines`), read a block at a time (`disc-page.ts`). The items'
  * names, descriptions and values, and the recipes, are the disc's own,
  * read from the game's memory.
  */
@@ -31,9 +32,10 @@ import { equipmentCreateLayout } from "mhfu-extract/src/tables/recipes.js";
 import { decodeObjects } from "../blob/link.js";
 import { ITEM_LIST_OBJECTS } from "../blob/item-list-object.js";
 import type { GameData } from "../game/load.js";
-import { ITEM_REFERENCE } from "../item-reference-data.js";
+import { ITEM_REFERENCE, ITEM_REFERENCE_LINES } from "../item-reference-data.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
 import { LIST_DRAW_CODE, LIST_RUN_CODE } from "./bestiary.js";
+import { discPageReader } from "./disc-page.js";
 import { TEXT_GROUPS } from "./game-sites.js";
 import {
   codeSegment,
@@ -195,6 +197,7 @@ function findTables(game: Pick<GameData, "eboot" | "resolver">): Record<string, 
 
 export const itemListObjects = () => decodeObjects(ITEM_LIST_OBJECTS);
 export const itemListTable = () => Buffer.from(ITEM_REFERENCE, "base64");
+export const itemListLines = () => Buffer.from(ITEM_REFERENCE_LINES, "base64");
 
 export const itemList: LoaderFeature = {
   title: "Item List",
@@ -210,17 +213,22 @@ export const itemList: LoaderFeature = {
     if (typeof tables === "string") return tables;
     const helpRect = findHelpRect(eboot, sites.segment);
     if (helpRect == null) return "this EBOOT's help bar wasn't found";
+    const reader = discPageReader(eboot);
+    if (typeof reader === "string") return reader;
     const table = itemListTable();
+    const lines = itemListLines();
     return {
-      objects: itemListObjects(),
+      objects: [...itemListObjects(), ...reader.objects],
       externs: {
         ...(findSpriteExterns(eboot, sites.segment) ?? {}),
+        ...reader.externs,
         ...names,
         ...tables,
         rf_help_rect: helpRect,
         rf_game_task: game.gameTask.ovl.loadBase,
       },
       data: { rf_items: table },
+      disc: { rf_items_lines: lines },
       calls: found.calls,
       patch: (edits) => {
         edits.eboot().writeUInt16LE(ROWS + 1, found.rowsAt);
@@ -231,7 +239,7 @@ export const itemList: LoaderFeature = {
           "Reference (START) has a fourth row, Item List: every item with its description, rarity, price and how many you have, where it comes from (monster drops, quest rewards, gathering points, shops, gifts, the Veggie Elder's trades and combinations, with each one's chance) and the gear it makes.",
         ],
         lines: [],
-        summary: `Item List: every item's sources and uses (${table.length} bytes)`,
+        summary: `Item List: every item's sources and uses (${table.length} bytes, ${lines.length} on the disc)`,
       },
     };
   },

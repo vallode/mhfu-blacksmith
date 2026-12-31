@@ -56,7 +56,6 @@ const CHECKS: {
 const SHT_SYMTAB = 2;
 const SHT_REL = 9;
 const STB_WEAK = 2;
-const R_MIPS_HI16 = 5;
 const R_MIPS_LO16 = 6;
 
 /** Each symbol's binding, and how often code compares its address with 0. */
@@ -89,18 +88,12 @@ function zeroTests(data: Buffer): { weak: Set<string>; tests: Map<string, number
     const word = (offset: number) => data.readUInt32LE(code.offset + offset);
     for (let at = rel.offset; at < rel.offset + rel.size; at += 8) {
       const info = data.readUInt32LE(at + 4);
-      if ((info & 0xff) !== R_MIPS_HI16) continue;
+      // The address's `addiu`, whose register then holds it. Each is looked at
+      // once: a HI16 can be listed after its own LO16, so it can't lead here.
+      if ((info & 0xff) !== R_MIPS_LO16) continue;
       const name = names[info >>> 8]!;
-      // Its LO16: the address's `addiu`, whose register then holds it.
-      let lo = -1;
-      for (let next = at + 8; next < rel.offset + rel.size; next += 8) {
-        const i = data.readUInt32LE(next + 4);
-        if ((i & 0xff) === R_MIPS_LO16 && i >>> 8 === info >>> 8) {
-          lo = data.readUInt32LE(next);
-          break;
-        }
-      }
-      if (lo < 0 || word(lo) >>> 26 !== 0x09) continue;
+      const lo = data.readUInt32LE(at);
+      if (word(lo) >>> 26 !== 0x09) continue;
       const reg = (word(lo) >>> 16) & 31;
       for (let k = 1; k <= 3 && lo + k * 4 < code.size; k++) {
         const w = word(lo + k * 4);

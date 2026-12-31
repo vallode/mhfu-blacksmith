@@ -55,9 +55,10 @@ A blob over `BLOB_ROOM`, or a loader past the Guild Card cave's free words
 app shows it. Nothing is left out to make it fit. Two checks catch it first:
 
 - `test/blob-room.test.ts` (in CI) adds up every committed object and
-  requires 423 KB to be left for the tables and hook code built per disc (422.6 KB
-  with the defaults on 2026-12-30, the Bestiary 84 KB of it, the [Item
-  List](item-list.md)'s 90 KB and the [dyes](dyes.md)' 106 KB). The first was 430 KB
+  requires 271 KB to be left for the tables and hook code built per disc (270.4 KB
+  with the defaults on 2026-12-31, the [dyes](dyes.md) 106 KB of it). It was 423 KB
+  until the Bestiary's and the [Item List](item-list.md)'s pages [stayed on the
+  disc](#tables-read-from-the-disc). The first was 430 KB
   until the village ghosts' meshes (198 KB) and equipment went to [the town
   bank](#the-town-bank), which the test holds to its own room, and 404 KB
   before that, which let an overflow through. It can't see a per-disc table
@@ -92,10 +93,30 @@ Of EU's 607,112 with every randomfu option on:
 - hook code, header and padding, 4 KB.
 
 The zeroed buffers are in `WHTSTN.BIN` and count against the room like the
-rest. If the room runs short again: first the features and buffers only the town
-uses, which can go in [the town bank](#the-town-bank), then the hitboxes'
-buffers (149 KB), which only a quest uses, then the Bestiary's and the Item
-List's tables (174 KB), which could be read from the disc as they open.
+rest.
+
+On 2026-12-31 both the blob and the bank were nearly full. Reading the
+Bestiary's and the Item List's pages [from the disc](#tables-read-from-the-disc)
+and [smaller code](#toolchain) made room, with the defaults, in bytes:
+
+|              |      Blob |    Free | Town bank |    Free |
+| ------------ | --------: | ------: | --------: | ------: |
+| Before, EU   | 1,955,840 |  10,240 | 1,002,448 |   2,288 |
+| After, EU/US | 1,765,376 | 200,704 |   982,480 |  22,256 |
+| After, JP    | 1,765,376 | 200,704 |   937,616 |  68,656 |
+| After, FUC   | 1,764,608 | 201,472 |   759,120 | 247,152 |
+
+If it runs short again, what's left to do, none of it tried:
+
+- **Buffers only a quest uses** (the hitboxes', 149 KB, and the area exits',
+  30 KB) could share their place with data only the town uses, as the two are
+  never loaded at once. The download quests' table, moved there, would leave
+  its place in the bank to town features that are in the blob: village night,
+  the hall's marks.
+- **The dyes' table** (106 KB) could stay on the disc, read a piece at a time as
+  armor loads: about 98 KB, but the reads come while playing, other hunters'
+  armor online among them.
+- **The download quests** pack to under half (223 KB to 99 KB): room in the bank.
 
 ### The town bank
 
@@ -192,6 +213,30 @@ put its object in the list and, if it has them, its per-disc tables in
 
 A read that fails leaves these features off until a later try works.
 `test/town-bank.test.ts` holds the list to the hooks and their room.
+
+### Tables read from the disc
+
+A table that's shown a page at a time needn't be in memory: `LoaderPart.disc`
+puts it in `WHTSTN.BIN` after the image and the town bank, in no room at all.
+The Bestiary's monsters (82 KB) and the Item List's lines (74 KB) are there; their
+indexes, 2 and 18 KB, are in the blob.
+
+- `linkBlob` gives the table's name the place it starts in the file, not an
+  address, and the build id covers it. The image is padded to 256 bytes as with
+  a bank, so the loader's read stops short of it.
+- `rf_disc_page(at, bytes, check)` (`blob/disc-page.c`) reads a page, up to 5 KB
+  (`RF_DISC_PAGE_BYTES`), into one buffer every such table shares, and gives it
+  back at once while it's still there. A feature asks for its page each frame it
+  uses it, or copies out what it needs, as the Item List does.
+- It opens, seeks, reads and closes on the main thread, as the bank's read
+  does: only do it where a screen opens or a cursor moves, never each frame of a
+  hunt.
+- The index has each page's checksum. A read cut short, or a page of another
+  build (a savestate from before the disc was patched again), isn't used:
+  `rf_disc_page` gives 0, tries again every 30 frames it's asked, and the book says meanwhile that
+  it can't be read, and to restart the game if it was patched again.
+
+A feature takes the reader from `discPageReader` (`src/patches/disc-page.ts`).
 
 ## The cave
 
@@ -928,6 +973,15 @@ Two routes were weighed:
   work. It isn't installed here, it's a much larger dependency, and
   Allegrex-specific instructions (`ext`, `ins`, `min`, `max`, VFPU) aren't
   needed yet.
+
+**Size.** Every file is built with `-Os` and with clang's delay slot filler
+searching past the branch too, which it doesn't by default (`FILL_DELAY_SLOTS`,
+`blob/compile.mjs`): 25 KB less in the blob, 5 KB in the bank, and never more
+instructions run. A file with a line `/* @small: why */` before its first
+`#include` is built with `-Oz`: another 16 KB and 15 KB from the 14 that have it.
+That's slower: built so, all the code runs 12% more instructions (over the tests'
+runs), the perks 16% and the pact 14%. So it's for screens and windows, not for
+what works each frame of a hunt (a glance at the buttons each frame is fine).
 
 **Calling convention.** clang's MIPS targets are O32, N32 and N64; it has no
 EABI, which PSP code uses (arguments 5–8 in `$t0`–`$t3`, no argument area

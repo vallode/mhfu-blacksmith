@@ -44,6 +44,26 @@ const FLAGS = [
 ];
 
 /**
+ * How the IR becomes code: the instruction after a branch, which runs whether
+ * it's taken or not, is filled from the code after it or where it goes to, not
+ * only from before it. clang leaves those searches off, and a nop there: with
+ * them the code is smaller and never runs more instructions.
+ */
+const FILL_DELAY_SLOTS = [
+  ...["-mllvm", "-disable-mips-df-forward-search=false"],
+  ...["-mllvm", "-disable-mips-df-succbb-search=false"],
+];
+
+/**
+ * A line like this one before a file's first #include builds it as small as
+ * clang can, for code that isn't run each frame of a hunt: it takes an eighth
+ * more instructions or so (docs/code-loader.md, "Toolchain").
+ *
+ *   /* @small: why *\/
+ */
+export const SMALL = /^\/\* @small\b.*\*\/$/m;
+
+/**
  * A string literal in clang's IR. A translated disc swaps the text of these as
  * it links (`src/blob/link.ts`), so the code may not know what they say.
  */
@@ -57,12 +77,13 @@ const LITERAL = /^(@(?:\.str|__const\.)\S* = private unnamed_addr )(constant \[\
  */
 function compileObject(clang, input, out, extra) {
   const ir = `${out}.ll`;
+  const flags = SMALL.test(readFileSync(input, "utf8")) ? [...FLAGS, "-Oz"] : FLAGS;
   const unoptimized = ["-S", "-emit-llvm", "-Xclang", "-disable-llvm-passes"];
-  execFileSync(clang, [...FLAGS, `-I${here}`, ...extra, ...unoptimized, input, "-o", ir], {
+  execFileSync(clang, [...flags, `-I${here}`, ...extra, ...unoptimized, input, "-o", ir], {
     stdio: "pipe",
   });
   writeFileSync(ir, readFileSync(ir, "utf8").replace(LITERAL, "$1externally_initialized $2"));
-  execFileSync(clang, [...FLAGS, "-c", ir, "-o", out], { stdio: "pipe" });
+  execFileSync(clang, [...flags, ...FILL_DELAY_SLOTS, "-c", ir, "-o", out], { stdio: "pipe" });
 }
 
 function findClang() {

@@ -45,10 +45,10 @@
       "Attack +4%": "Attack +4%",
       "Affinity +15%": "Affinity +15%",
       "Element +15%": "Element +15%",
+      "RARE-": "RARE-",
       "Atk": "Atk",
       "Aff": "Aff",
-      "Elem": "Elem",
-      "RARE-": "RARE-"
+      "Elem": "Elem"
     },
     "weapon-tree.o": {
       "Weapon Tree": "Weapon Tree",

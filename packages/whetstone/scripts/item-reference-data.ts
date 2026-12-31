@@ -56,6 +56,7 @@ import {
   type VeggieTradesFile,
 } from "blacksmith/src/lib/veggie-trades.js";
 import { readData } from "game-data";
+import { DISC_PAGE_BYTES, pageCheck } from "../src/patches/disc-page.js";
 import { JAPAN_REWARDS } from "../src/patches/japan-rewards.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -531,22 +532,25 @@ export function pack(src: readonly number[]): number[] {
 }
 
 /**
- * The table `rf_items`, little-endian, every offset from its start:
+ * The table `rf_items`, little-endian, every offset from its start, and the
+ * lines it leaves on the disc, `rf_items_lines`:
  *
  *   u16 items (the last ID + 1), categories, blocks, 0
  *   u32 item index, block index, strings
  *   categories: u16 name, ranges; MAX_RANGES of u16 {from, to}
  *   item index: a u16 per item ID and one more: its first line
- *   block index: per block and one more, u32 where it is, u32 its first line
- *   blocks: whole items' lines, packed (`pack`)
+ *   block index: per block and one more, u32 where it is in the lines, u32 its
+ *     first line, u32 its checksum (`pageCheck`)
  *   strings: NUL-ended; the first is empty
+ *   the lines: blocks of whole items' lines, packed (`pack`), each a page
+ *     (`src/patches/disc-page.ts`)
  *
  * A line is u16 name, u16 detail (each a string's offset in the strings, or
  * an item ID), u8 chance or MARK, u8 amount (AMOUNT). A tab's lines follow
  * one with its number (into TABS) as the name. Gathering points are packed
  * into the numbers (`pointsLine`).
  */
-export function encode(): Buffer {
+export function encode(): { table: Buffer; lines: Buffer } {
   const pages = itemPages();
   const count = Math.max(...pages.keys()) + 1;
   let strings = "\0";
@@ -643,36 +647,41 @@ export function encode(): Buffer {
   const blocksAt = itemsAt + items.length;
   const packed = blocks.map((b) => Buffer.from(pack(b.bytes)));
   const index: number[] = [];
-  let end = blocksAt + (blocks.length + 1) * 8;
+  let end = 0;
   packed.forEach((b, k) => {
-    index.push(end, blocks[k]!.first);
+    if (b.length > DISC_PAGE_BYTES) throw new Error(`block ${k} is past a page`);
+    index.push(end, blocks[k]!.first, pageCheck(b));
     end += b.length;
   });
-  index.push(end, lines);
-  return Buffer.concat([
+  index.push(end, lines, 0);
+  const table = Buffer.concat([
     u16s([count, categories.length, blocks.length, 0]),
-    u32s([itemsAt, blocksAt, end]),
+    u32s([itemsAt, blocksAt, blocksAt + index.length * 4]),
     cats,
     items,
     u32s(index),
-    ...packed,
     Buffer.from(strings, "latin1"),
   ]);
+  return { table, lines: Buffer.concat(packed) };
 }
 
-export function render(table: Buffer): string {
+export function render({ table, lines }: ReturnType<typeof encode>): string {
   return `/**
  * What the Item List (\`blob/item-list.c\`) says of every item, written by
  * \`scripts/item-reference-data.ts\` from \`data/\`: don't edit. Its layout is
- * described there (\`encode\`).
+ * described there (\`encode\`): the table, and the lines that stay on the disc.
  */
 export const ITEM_REFERENCE =
   "${table.toString("base64")}";
+export const ITEM_REFERENCE_LINES =
+  "${lines.toString("base64")}";
 `;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const table = encode();
-  writeFileSync(path.join(here, "../src/item-reference-data.ts"), render(table));
-  console.log(`src/item-reference-data.ts: ${table.length} bytes`);
+  const encoded = encode();
+  writeFileSync(path.join(here, "../src/item-reference-data.ts"), render(encoded));
+  console.log(
+    `src/item-reference-data.ts: ${encoded.table.length} bytes, ${encoded.lines.length} on the disc`,
+  );
 }

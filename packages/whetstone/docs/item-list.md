@@ -37,16 +37,18 @@ Unlike the Bestiary nothing is hidden until it's bought or found.
   discs pay and the site's data, the EU disc's, hasn't. Run it when either changes;
   `test/item-reference-data.test.ts` fails until then. The two are checked
   under `tsconfig.site.json`, with the site's compiler settings.
-- The table is 90 KB, in English and the same on every disc. An item is a run
-  of 6-byte lines; whole items are packed (LZSS) in blocks of up to 8 KB, and
-  the blob unpacks the one it shows (`blob/item-list.c`). `encode` describes
-  the layout.
+- The table is 92 KB, in English and the same on every disc. An item is a run
+  of 6-byte lines; whole items are packed (LZSS) in blocks of up to 8 KB. The
+  blocks (74 KB) stay on the disc: as an item's page opens the blob reads the
+  one it's in, if it isn't there yet, and unpacks it (`blob/item-list.c`, [Tables
+  read from the disc](code-loader.md#tables-read-from-the-disc)). The
+  categories, indexes and text are in memory. `encode` describes the layout.
 - Names, descriptions, rarity, carry limits, prices and the recipes under
   Uses are read from the game's own tables, in memory in the village and in
   quests, so they're the disc's language. Recipes for what the disc doesn't
   have (it names them "dummy") are left out.
 
-With its code, buffers and table the option takes about 120 KB of the blob's
+With its code, buffers and what's in memory of the table the option takes about 45 KB of the blob's
 room ([Room](code-loader.md#room)).
 
 ## What the game does

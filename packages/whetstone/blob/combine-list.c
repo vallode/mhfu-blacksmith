@@ -16,6 +16,7 @@
  * As in the game's Combo List, a combination that hasn't been made yet has
  * its rate, amount and description unknown.
  */
+/* @small: screens only */
 #include "rf-util.h"
 #include "pouch.h"
 
