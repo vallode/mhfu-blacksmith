@@ -708,7 +708,7 @@ const OPTIONS = [
     key: "hud.size",
     section: "HUD",
     label: "HUD size",
-    help: "How big the hunter's health, sharpness and name, and the item bar, are drawn in a quest. Each stays in its own corner.",
+    help: "How big the hunter's health, sharpness and name, and the item bar, are drawn in a quest. Each keeps its own place.",
     points: [
       "Monster health and the other gauges under your name shrink with it",
       "The minimap has its own size",

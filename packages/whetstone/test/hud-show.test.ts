@@ -48,6 +48,13 @@ const ADD_SETTING = 0x0933f000;
 const UNITS = 0x0933e000;
 const MANAGER = UNITS + 0x100;
 const PARTNER = 0x09334000;
+/** The global holding the monster manager, it, and a monster; game_task's name; the map's tests. */
+const MONSTERS = 0x0933d000;
+const MONSTER_MANAGER = 0x0933a000;
+const MONSTER = 0x09335000;
+const GAME_TASK = 0x0933e800;
+const MAP_SHOWS = ADD_SETTING + 8;
+const PERKS_ON_MAP = ADD_SETTING + 16;
 const HP = 0x2e4;
 const HP_MOST = 0x41e;
 const STAMINA = 0x55a;
@@ -93,6 +100,7 @@ function on({
   hud = ALWAYS,
   place = 1,
   added,
+  monsters,
   ratio = "16:9" as const,
   size = 0,
   ...more
@@ -104,6 +112,8 @@ function on({
   items?: number;
   vitals?: number;
   added?: number[];
+  /** Whether the game's map, and the Guild perks, show the monster in the first slot. */
+  monsters?: { game: boolean; perks: boolean };
   blade?: number;
   names?: number;
   place?: number;
@@ -119,9 +129,22 @@ function on({
       rf_show_units: UNITS,
       rf_show_items_place: place,
       ...(added && { rf_add_setting: ADD_SETTING }),
+      ...(monsters && {
+        rf_monsters: MONSTERS,
+        rf_game_task: GAME_TASK,
+        rf_map_shows: MAP_SHOWS,
+        rf_perks_on_map: PERKS_ON_MAP,
+      }),
     },
   });
   if (added) g.cpu.native.set(ADD_SETTING, (c) => (added.push(c.reg[4]! >>> 0), 0));
+  if (monsters) {
+    g.cpu.native.set(MAP_SHOWS, () => Number(monsters.game));
+    g.cpu.native.set(PERKS_ON_MAP, () => Number(monsters.perks));
+    g.cpu.write(GAME_TASK + 0x20, Buffer.from("game_task"));
+    g.cpu.setU32(MONSTERS, MONSTER_MANAGER);
+    g.cpu.setU32(MONSTER_MANAGER + 0x1220, MONSTER);
+  }
   g.load();
   for (const part of PARTS) if (more[part]) g.cpu.setU8(saved(`show_${part}`), more[part]);
   g.set(aspectFactor(ratio));
@@ -237,6 +260,22 @@ test("AUTO: coming into an area shows the map for a while; HOLD L doesn't", () =
     if (shows) assert.deepEqual(at, MAP_BOX);
     else assert.ok(at[0]![0]! >= 480);
     assert.ok(g.settle(MAP, MAP_BOX)[0]![0]! >= 480);
+  }
+});
+
+test("AUTO: a monster the game's map or a Guild perk shows brings the map back as it moves area", () => {
+  for (const [monsters, shows] of [
+    [{ game: true, perks: false }, true],
+    [{ game: false, perks: true }, true],
+    [{ game: false, perks: false }, false],
+  ] as const) {
+    const g = on({ map: NEEDED, monsters });
+    assert.ok(g.settle(MAP, MAP_BOX)[0]![0]! >= 480, "gone while it stays");
+    g.cpu.setU8(MONSTER + 0x29a, 7);
+    const at = g.settle(MAP, MAP_BOX, 60);
+    if (shows) assert.deepEqual(at, MAP_BOX, JSON.stringify(monsters));
+    else assert.ok(at[0]![0]! >= 480);
+    assert.ok(g.settle(MAP, MAP_BOX)[0]![0]! >= 480, "and gone again");
   }
 });
 

@@ -2,9 +2,10 @@
  * The HUD's parts, shown when they're needed (hud.show) and the item bar's
  * place (hud.itemBarPlace). The HUD always shows, as the game has it, or each
  * part as it's needed, or only while L is held; L brings every one back. A
- * part does as the whole HUD does, unless it's set on its own in game. ratio.c draws the HUD's parts through its pinned calls and
- * asks here how far off the screen each one is: the game goes on drawing them,
- * so what their routines keep up to date is still kept.
+ * part does as the whole HUD does, unless it's set on its own in game. ratio.c
+ * draws the HUD's parts through its pinned calls and asks here how far off the
+ * screen each one is: the game goes on drawing them, so what their routines
+ * keep up to date is still kept.
  *
  * What needs a part, past L:
  *   the minimap: the hunter comes into an area, or a monster the map shows
@@ -29,6 +30,7 @@ extern const u8 rf_show_items_place[];
 /* The monster gauges' (src/patches/monster-hp.ts); without them the map doesn't come back for a mark. */
 __attribute__((weak)) extern u8 *const rf_monsters[];
 __attribute__((weak)) extern const u8 rf_map_shows[]; /* the map's test: does it show this monster? (hud, m) */
+__attribute__((weak)) int rf_perks_on_map(const u8 *hud, const u8 *monster); /* perks-monster-hud.c */
 __attribute__((weak)) int rf_pact_cloaked(const u8 *monster);
 __attribute__((weak)) u16 *rf_pouch_live(void);
 __attribute__((weak)) extern u8 *const rf_show_units[]; /* the unit manager */
@@ -110,7 +112,8 @@ static u32 map_news(const u8 *hud, const u8 *hunter) {
     u8 *m = manager ? *(u8 *const *)(manager + MANAGER_MONSTERS + k * 4) : 0;
     /* The Hunter's Pact's Cloaked hides it from the map: nor does the map give it away. */
     const int shown = m && !(rf_pact_cloaked && rf_pact_cloaked(m)) &&
-                      (u8)((u32(*)(const u8 *, u8 *))rf_map_shows)(hud, m);
+                      ((u8)((u32(*)(const u8 *, u8 *))rf_map_shows)(hud, m) ||
+                       (rf_perks_on_map && rf_perks_on_map(hud, m)));
     const u16 mark = shown ? (u16)(*(const u16 *)(m + UNIT_AREA) + 1) : 0;
     if (mark && mark != marks[k]) stay = STAY_MARK;
     marks[k] = mark;
@@ -196,8 +199,8 @@ static u32 news_of(u32 part, const u8 *hud, const u8 *hunter) {
 u32 rf_show_step(u32 part, const u8 *hud) {
   const u8 *hunter = *(const u8 *const *)(hud + HUD_HUNTER);
   const u32 mode = mode_of(part);
-  u32 stay = hunter ? news_of(part, hud, hunter) : 0;
-  if (mode != MODE_NEEDED) stay = 0;
+  /* Only AUTO looks: a part switched to it may show for a moment, for what changed before. */
+  u32 stay = hunter && mode == MODE_NEEDED ? news_of(part, hud, hunter) : 0;
   if (held >= HOLD && stay < STAY_HELD) stay = STAY_HELD;
   int in = mode == MODE_ALWAYS;
   if (part == SHOW_ITEMS && hunter && (*(const u32 *)(hunter + UNIT_MOTION_FLAGS) & ITEM_BARRED)) in = 1;

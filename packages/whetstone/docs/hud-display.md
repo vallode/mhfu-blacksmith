@@ -60,7 +60,9 @@ part as the hook ends. What features draw from the hook itself stays in place.
 AUTO shows it for 5 seconds as the hunter comes into an
 area, and for 4 when a monster the map shows gets its mark or moves to another
 area. That's the map's own test (EU 0x08844578, which only reads), so a mark
-from a Paintball or a skill both count, and a monster the Hunter's Pact's
+from a Paintball or a skill both count. The Guild perks Sighting and Tracks
+answer at the map's own calls, not in that test, so `rf_perks_on_map` is asked
+too, and a monster the Hunter's Pact's
 [Cloaked](pact-monsters.md#cloaked) hides isn't given away. A marked monster
 fighting in the hunter's area doesn't hold the map there: it would be up for the
 whole fight.
