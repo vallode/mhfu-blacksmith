@@ -1819,6 +1819,12 @@ test("a ROSTER_ASK in a hall is answered with who's in every hall, two a second;
   assert.equal(send(a).length, 0, "a third in the second");
   clock += 1000;
   assert.equal(send(a).length, 2);
+  // Past the 64 it names, how many are in each hall comes after them.
+  for (let n = 0; n < 24; n++) disc(100 + n, hallGroup(15 + (n >> 3)));
+  clock += 1000;
+  a.po.take();
+  const counts = send(a).at(-1)!.payload.subarray(-14);
+  assert.deepEqual([...counts], [0, 0, 2, 0, 0, 0x88, 0x88, 0x88, 6, 0xfe, 0x88, 0, 0, 0]);
   assert.equal(send(village).length, 0, "the village scans");
   hub.data(a.po, pdp(BEACON_BSSID, SHARED, ask.subarray(0, ROSTER_ASK_SIZE - 1)));
   assert.equal(a.po.take().length, 0, "too short");

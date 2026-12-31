@@ -102,6 +102,7 @@ menus:
     pnpm --filter whetstone hunt party hall-entry
     pnpm --filter whetstone hunt party hall-quests
     pnpm --filter whetstone hunt party hall-list
+    pnpm --filter whetstone hunt party hall-crowd
     pnpm --filter whetstone hunt party hall-moves --others <folder>
     pnpm --filter whetstone hunt party endless
     pnpm --filter whetstone hunt party elites --seed 1
@@ -158,7 +159,8 @@ server hands out (`party/event-quest.ts`). With `--whetstone` it times another c
 same way. `hall-entry` times the list of halls and entering one, empty and not, fails past 1 and 2
 seconds, and has hunters leave as soon as they're in and come back. `hall-quests` sends two hunters out on a quest while a third has the
 list of halls up, reads the quest off it after SELECT, and joins the hall. `hall-list` opens the list from
-inside a hall, and has it follow as the other hunter leaves.
+inside a hall, and has it follow as the other hunter leaves. `hall-crowd` fills the halls with 91 hunters
+that have no game (`stand-ins.ts`), more than the server can name, and reads how many are in each.
 
 `elites` gives two hunters saves that roll differently, and checks that both games have the host's
 elite, or with an even seed none, with all of its health. From seed 3 the second hunter

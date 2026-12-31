@@ -22,7 +22,7 @@ import type { Party } from "./party.js";
 import { crowd, rejoin, slowJoin } from "./crowd.js";
 import { hallMoves } from "./hall-moves.js";
 import { hallEntry } from "./hall-entry.js";
-import { hallList, hallQuests } from "./hall-quests.js";
+import { hallCrowd, hallList, hallQuests } from "./hall-quests.js";
 import { questBoard } from "./quest-board.js";
 import { elites } from "./elites.js";
 import { endless } from "./endless.js";
@@ -1212,6 +1212,7 @@ export const TESTS = [
   hallEntry,
   hallQuests,
   hallList,
+  hallCrowd,
   newGestures,
   unknownGesture,
   awayHunters,

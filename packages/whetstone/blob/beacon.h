@@ -24,9 +24,10 @@
  * The scan's room, which hall-marks.c's Online Gathering Hall and
  * village-ghosts.c's Online share (online play links both, and their scans
  * never overlap): every hall, the roster's header, the beacon, 64 hunters'
- * two entries, and 6 more.
+ * two entries, and 6 more, which the server fills up to 160; and past those
+ * the halls' totals, sent when there are more hunters.
  */
-#define RF_SCAN_ROOM 160
+#define RF_SCAN_ROOM 161
 extern u8 rf_online_scan[RF_SCAN_ROOM * RF_SCAN_BYTES];
 /* A roster entry (apps/adhoc-server/src/hall.ts): its BSSID starts 0x06 and ends 'W'; the name is a hunter's. */
 static inline u32 rf_scan_roster_like(const u8 *e) {

@@ -35,7 +35,8 @@
  * hunter: the name's halves in the group name, which hall, which hunter, which
  * half and the state in the BSSID. Before them all goes what each party out is
  * on, and for how long (`partyEntries`), as far as the disc's buffer has room:
- * the first sent are the first a full one loses.
+ * the first sent are the first a full one loses. And before those, with more
+ * hunters than it names, how many are in every hall (`countsEntries`).
  *
  * In a hall, Select Destination opens the same list, and a disc can't scan
  * while it's in a group. So it asks for the same entries over the features'
@@ -220,12 +221,15 @@ export interface RosterParty {
 
 /** A roster entry's BSSID: locally administered and unicast, then hall, hunter, half, state, and 'W'. */
 const ENTRY = 0x06;
+/** The totals' BSSID: ENTRY, then this, where the others have a hall or 0xFF. */
+const COUNTS = 0xfe;
 const HEADER_NAME = ENCODER.encode("WHSTHALL");
 /** At most this many hunters a hall, and in all: an entry is 28 bytes of the disc's buffer. */
 export const ROSTER_PER_HALL = 8;
 export const ROSTER_MAX = 64;
 /**
- * Entries the disc's buffer takes (blob/beacon.h, RF_SCAN_ROOM), and those a
+ * Entries the disc's buffer takes (blob/beacon.h, RF_SCAN_ROOM, has one more
+ * for countsEntries), and those a
  * scan needs besides the roster and the parties: the halls, the header, the
  * beacon and the village's group (and any other, like the Training School's).
  */
@@ -274,6 +278,27 @@ export function rosterEntries(halls: RosterHunter[][]): [Uint8Array, Uint8Array]
   }
   out.push([HEADER_NAME, Uint8Array.of(ENTRY, 0xff, ...occupied, count)]);
   return out;
+}
+
+/**
+ * With more hunters than the roster names, how many are in every hall, so the
+ * disc can still tell which are full: a scan entry of four bits a hall, the lower ones
+ * first, over the group name (halls 0-15) and the BSSID's last four bytes.
+ * ROSTER_PER_HALL at most, so no two spell a hall's group name. A disc from
+ * before it takes it for another group, which it has no use for; one that
+ * reads it has room for it past SCAN_ROOM, so it takes none of the parties'.
+ * It's sent before everything else, so with SCAN_ROOM full an older disc loses only this.
+ */
+export function countsEntries(halls: RosterHunter[][]): [Uint8Array, Uint8Array][] {
+  const bytes = new Uint8Array(HALLS / 2);
+  let all = 0;
+  halls.slice(0, HALLS).forEach((hunters, hall) => {
+    const n = Math.min(hunters.length, ROSTER_PER_HALL);
+    bytes[hall >> 1]! |= n << (4 * (hall & 1));
+    all += n;
+  });
+  if (all <= ROSTER_MAX) return [];
+  return [[bytes.slice(0, GROUP_LEN), Uint8Array.of(ENTRY, COUNTS, ...bytes.subarray(GROUP_LEN))]];
 }
 
 /** `text` in UTF-8, cut to at most `max` bytes between two characters. */
