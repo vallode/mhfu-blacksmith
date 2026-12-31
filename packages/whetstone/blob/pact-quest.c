@@ -133,7 +133,10 @@ static void stock_capture(u8 *header) {
     const u32 em = *(const u16 *)r[i];
     if (!em || em >= 96 || (seen[em >> 5] >> (em & 31) & 1)) continue;
     seen[em >> 5] |= 1u << (em & 31);
-    /* A species counts as often as the goals hunt it, not as it's listed: Hunt 2 Purple Gypceros lists one record. */
+    /*
+     * A species counts as often as the goals hunt it, however often it's listed. One no goal hunts counts too: Hunt
+     * all of the Large Monsters (2126, 60024) has the last for its only goal.
+     */
     u32 count = goal_count(header, em);
     if (!count) count = 1;
     if (!i && rf_swarm_extras) count += rf_swarm_extras(); /* a swarm's are the first's species, and not in the file's goals */
@@ -158,16 +161,13 @@ static void stock_capture(u8 *header) {
   }
   /* In turn, so that a box with few slots left has some of each. */
   while (bombs || traps[0] || traps[1]) {
-    if (bombs) {
+    for (u32 j = 0; j < 2; j++) {
+      const u32 k = j ^ first;
+      if (traps[k]) traps[k]--, add_supply(k ? PRTBL_SHOCK_TRAP : SPLY_PITFALL_TRAP, 1);
+      if (j || !bombs) continue;
       const u32 some = bombs < TRANQ_PER_SLOT ? bombs : TRANQ_PER_SLOT;
       add_supply(TRANQ_BOMB, some);
       bombs -= some;
-    }
-    for (u32 j = 0; j < 2; j++) {
-      const u32 k = j ^ first;
-      if (!traps[k]) continue;
-      add_supply(k ? PRTBL_SHOCK_TRAP : SPLY_PITFALL_TRAP, 1);
-      traps[k]--;
     }
   }
 }
