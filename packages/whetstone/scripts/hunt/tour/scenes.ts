@@ -124,6 +124,7 @@ const START_MENU: Row[] = [
   ["start-hunt-statistics-quest", "start-hunt-statistics-monsters", "ltrigger:1"],
   ["start-requests", "start-added", "up cross:1.5"],
   ["start-photo-mode", "start-added", "cross:2"],
+  ["start-photo-mode-gear", "start-photo-mode", "down*4 right:0.5"],
   ["whetstone-hud", "start-page-2", "down*6 cross:1.5"],
   ["whetstone-hud-display", "whetstone-hud", "rtrigger:0.7"],
   ["whetstone-numbers", "whetstone-hud-display", "rtrigger:0.7"],

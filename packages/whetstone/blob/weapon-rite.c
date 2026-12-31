@@ -565,6 +565,8 @@ static const char *equipped_name(u32 type, u32 id) {
   if (!piece[0] || piece[1] != type || *(const u16 *)(piece + 2) != id) return 0;
   return given_name(piece);
 }
+/* For photo mode's gear card. */
+const char *rf_weapon_given_name(u32 type, u32 id) { return save ? equipped_name(type, id) : 0; }
 
 static void hook(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;

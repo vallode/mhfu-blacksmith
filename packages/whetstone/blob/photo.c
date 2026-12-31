@@ -66,7 +66,8 @@
  *   272), in a lens's stops; the roll, the projection turned about the
  *   screen's middle once look() has built it (so the culling turns with it);
  *   how fast the camera flies; the hunter shown or hidden (photo-look.c);
- *   and the camera back where it started.
+ *   the gear card, in a lower corner of the picture (photo-card.c); and the
+ *   camera back where it started.
  * - Time: stopped, or the game let run one frame in 8, 4 or 2, or every
  *   frame, the camera staying the player's; or one frame on. In a quest a
  *   frame runs by the pause byte being 0 from the pad read until hook 0,
@@ -81,6 +82,7 @@
  */
 /* @fpu */
 #include "rf.h"
+#include "dyes.h"
 #include "rf-util.h"
 
 /* The HUD's text and windows, the game's list window and its ◀ ▶ (hud-text.ts, menu.ts); weak:
@@ -156,7 +158,7 @@ extern const void *const rf_photo_town[TOWN_CALLS];
 #define WIDE (480.0f / 272.0f) /* the screen's width over its height */
 #define PI 3.14159265f
 
-static u8 *save;
+static u8 *save; /* the players table is at its start */
 static u8 *hud;      /* the HUD, as hook 0 last passed it */
 static u32 frames;   /* pad hook calls */
 static u32 quest_at; /* the frame hook 0 last ran */
@@ -180,7 +182,7 @@ static float start_focus[3], start_offset[3], start_fov;
 
 /* The panel's settings. The looks and the speed stay from one photo to the next. */
 static struct {
-  s8 filter, exposure, contrast, highlights, vignette, grain, bars, hunter_hidden;
+  s8 filter, exposure, contrast, highlights, vignette, grain, bars, hunter_hidden, card;
 } looks;
 static s8 roll;          /* degrees */
 static u8 speed = 1;     /* Slow, Normal, Fast */
@@ -454,7 +456,9 @@ static void end(u8 *r, u8 *p) {
 }
 
 #include "photo-look.c"
+static int has_card(void);
 #include "photo-panel.c"
+#include "photo-card.c"
 
 static u32 setting(void);
 
@@ -481,6 +485,7 @@ static void quest_frame(u8 *arg) {
   if (!on) return;
   if (rf_in_ram_words(arg)) scene_hunter = *(u8 **)(arg + HUD_HUNTER);
   if (running && !in_town) ran();
+  draw_card(arg);
   if (panel) draw_panel(arg);
 }
 
@@ -506,6 +511,7 @@ static void town_call(u8 *arg) {
     }
     if (k == TOWN_HUD && rf_in_ram_words((void *)call->args[0])) {
       if (on) scene_hunter = *(u8 **)((u8 *)call->args[0] + HUD_HUNTER);
+      if (on && in_town) draw_card((u8 *)call->args[0]);
       if (on && in_town && panel) draw_panel((u8 *)call->args[0]);
     }
     /* A frame let run: all but the camera's and the HUD's. */

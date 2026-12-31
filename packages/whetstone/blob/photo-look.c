@@ -124,6 +124,9 @@ struct node {
 /* The looks: filters, from Normal. */
 enum { NORMAL, WARM, COOL, FADED, MONO, SEPIA, NOIR, FILTERS };
 #define BARS 5 /* Off, 2.39:1, 2:1, 4:3, 1:1 */
+/* Each setting's bars: top and bottom (letterbox), or from FIRST_PILLARBOX left and right. */
+#define FIRST_PILLARBOX 3
+static const u8 bar_size[BARS] = {0, 35, 16, 58, 104};
 
 static u32 clut_rgb[3][32] __attribute__((aligned(64)));
 static u32 clut_mono[256] __attribute__((aligned(64)));
@@ -267,9 +270,7 @@ static u32 *tone_pass(u32 *out, const u32 *clut, u32 entries, u32 shift, u32 mas
 
 /* The bars' sprites for the setting, into `m`; how many vertices. */
 static u32 bars(struct moving *m) {
-  /* Each setting's bars: top and bottom (letterbox) or left and right (pillarbox). */
-  static const u8 size[BARS] = {0, 35, 16, 58, 104};
-  const u32 s = size[looks.bars], across = looks.bars >= 3;
+  const u32 s = bar_size[looks.bars], across = looks.bars >= FIRST_PILLARBOX;
   if (!s) return 0;
   for (u32 k = 0; k < 4; k++) {
     m->bars[k].colour = 0xff000000u;

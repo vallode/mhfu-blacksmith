@@ -92,6 +92,33 @@ const JAL = 3;
 
 type Game = FeatureContext["game"];
 
+/** The armour names' getters, `name(_, id)`, a part each, or why not. */
+export function findArmourNames(eboot: Buffer): Record<string, number> | string {
+  const segment = codeSegment(eboot);
+  if (!segment) return "the EBOOT isn't an ELF";
+  const at = segmentWordsOr0(eboot, segment);
+  // Stubs at fixed places after the text getter's group 0.
+  const [groups] = findUnique(eboot, segment, [TEXT_GROUPS.map((w) => w ?? 0x08000000)], (w) =>
+    op(w) === 2 ? 0x08000000 : w,
+  );
+  if (groups == null) return "this EBOOT's text lookups don't match";
+  const text = jumpTarget(at(groups + 4), groups + 4);
+  const names: Record<string, number> = {};
+  for (const [part, [group, offset]] of Object.entries(NAME_STUBS)) {
+    const stub = groups + offset;
+    if (
+      at(stub) !== TEXT_GROUPS[0] ||
+      op(at(stub + 4)) !== 2 ||
+      jumpTarget(at(stub + 4), stub + 4) !== text ||
+      at(stub + 8) !== (0x24050000 | group)
+    ) {
+      return "this EBOOT's armour names don't match";
+    }
+    names[`rf_wardrobe_${part}_name`] = stub;
+  }
+  return names;
+}
+
 /** The six getters' entry hooks and the look's externs, or why not. */
 export function findWardrobeLook(
   game: Game,
@@ -148,25 +175,8 @@ export function findWardrobeLook(
     resume: [at(site), jTo(site + 8), at(site + 4)],
   });
 
-  // The armour names: stubs at fixed places after the text getter's group 0.
-  const [groups] = findUnique(eboot, segment, [TEXT_GROUPS.map((w) => w ?? 0x08000000)], (w) =>
-    op(w) === 2 ? 0x08000000 : w,
-  );
-  if (groups == null) return "this EBOOT's text lookups don't match";
-  const text = jumpTarget(at(groups + 4), groups + 4);
-  const names: Record<string, number> = {};
-  for (const [part, [group, offset]] of Object.entries(NAME_STUBS)) {
-    const stub = groups + offset;
-    if (
-      at(stub) !== TEXT_GROUPS[0] ||
-      op(at(stub + 4)) !== 2 ||
-      jumpTarget(at(stub + 4), stub + 4) !== text ||
-      at(stub + 8) !== (0x24050000 | group)
-    ) {
-      return "this EBOOT's armour names don't match";
-    }
-    names[`rf_wardrobe_${part}_name`] = stub;
-  }
+  const names = findArmourNames(eboot);
+  if (typeof names === "string") return names;
   const tables: Record<string, number> = {};
   for (const [part, k] of Object.entries(MODEL_TABLES)) {
     const [hi, lo] = [at(model + k), at(model + k + 4)];

@@ -936,6 +936,11 @@ test("Equipment Details' list and card show the equipped weapon's name", () => {
   assert.equal(list(5, 8), 0);
   assert.equal(list(6, 7), 0);
   assert.equal(list(5, 7, 0), 0, "another lookup");
+  // Photo mode's gear card asks the same.
+  const given = (type: number, id: number) =>
+    g.cpu.call(g.symbol("rf_weapon_given_name"), [type, id]) >>> 0;
+  assert.equal(g.cpu.string(given(5, 7)), "Mercy");
+  assert.equal(given(5, 8), 0);
   // A card of a copy, as Equipment Details opens it, and one that isn't.
   const COPY = 0x09a70000;
   g.cpu.write(COPY, g.cpu.bytes(BOX + 3 * 12, 12));

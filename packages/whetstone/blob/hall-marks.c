@@ -535,24 +535,6 @@ static void connecting(struct rf_menu *call) {
   call->result = 0;
 }
 
-/* `name` (UTF-16) onto `out` as UTF-8, which the game prints; returns the end. */
-static char *put_name(char *out, const u16 *name) {
-  for (u32 k = 0; k < NAME_CHARS && name[k]; k++) {
-    const u32 c = name[k];
-    if (c < 0x80) {
-      *out++ = (char)c;
-    } else if (c < 0x800) {
-      *out++ = (char)(0xc0 | c >> 6);
-      *out++ = (char)(0x80 | (c & 0x3f));
-    } else {
-      *out++ = (char)(0xe0 | c >> 12);
-      *out++ = (char)(0x80 | (c >> 6 & 0x3f));
-      *out++ = (char)(0x80 | (c & 0x3f));
-    }
-  }
-  return out;
-}
-
 /*
  * SELECT scans again with the list up. The game's scan only touches the net
  * manager, whose busy bit it clears at its end, by when `scanned` has read
@@ -718,7 +700,7 @@ static void put_names(u32 hall, u32 who, u32 more) {
     if (out + 3 * NAME_CHARS + 3 > text + sizeof text) break;
     if (out != text) out = rf_copy(out, more ? " " : ", ");
     more = 0;
-    out = names[hall][s][0] ? put_name(out, names[hall][s]) : rf_copy(out, "?");
+    out = names[hall][s][0] ? rf_put_utf8(out, names[hall][s], NAME_CHARS) : rf_copy(out, "?");
   }
   *out = 0;
 }

@@ -72,6 +72,8 @@ static u8 pending;
 static u8 built;
 
 static u32 drawn(void) { return built ? (u32)built - 1 : hidden(); }
+/* Whether the local hunter is drawn without their helmet, for photo mode's gear card. */
+u32 rf_helmet_hidden(void) { return rf_save_data() ? drawn() : 0; }
 
 /* Whether reload() has a free request to queue the rebuild in. */
 static int room(void) {

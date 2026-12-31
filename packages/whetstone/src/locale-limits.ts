@@ -88,6 +88,7 @@ const PHOTO_ROW_NAMES = new Set([
   "Roll",
   "Camera speed",
   "Hunter",
+  "Gear card",
   "Reset camera",
   "Time",
   "Next frame",
