@@ -126,7 +126,6 @@ const TESTING = [
   "duelTest",
   "endlessTest",
   "extraHunter",
-  "huntRejoin",
   "online",
   "overrunTest",
   "pactTest",
@@ -142,8 +141,14 @@ export function testing(env = process.env): Record<string, true> {
   return Object.fromEntries(names.map((name) => [name, true as const]));
 }
 
+/** The settings HUNT_OFF turns off, by key with commas between: for a party with a disc that hasn't got something. */
+export function turnedOff(env = process.env): Record<string, false> {
+  const keys = (env.HUNT_OFF ?? "").split(",").filter(Boolean).sort();
+  return Object.fromEntries(keys.map((key) => [key, false as const]));
+}
+
 /**
- * What tells a build from another of the same source: the game, its testing options, and the disc
+ * What tells a build from another of the same source: the game, its testing options, what's turned off, and the disc
  * and save it was made from where HUNT_DISC and HUNT_SAVE name others. Empty
  * for EU's own. The game's own save goes on being played: that makes no new one.
  */
@@ -151,6 +156,8 @@ export function variant(env = process.env, saveFrom = SAVE_FROM): string {
   const parts: string[] = GAME === "eu" ? [] : [GAME];
   const options = Object.keys(testing(env));
   if (options.length) parts.push(`testing ${options.join(",")}`);
+  const off = Object.keys(turnedOff(env));
+  if (off.length) parts.push(`without ${off.join(",")}`);
   if (env.HUNT_DISC) {
     const { size, mtimeMs } = statSync(env.HUNT_DISC);
     parts.push(`disc ${path.resolve(env.HUNT_DISC)} ${size} ${mtimeMs}`);

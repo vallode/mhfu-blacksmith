@@ -1,8 +1,7 @@
 # Joining a hunt that's under way
 
-Design note, and a testing option (not a setting): `huntRejoin`
-(`src/patches/hunt-rejoin.ts`, `blob/hunt-rejoin.c`), also in `RunOptions`. It
-puts back together a party that a lost connection split in the middle of its
+`online.huntRejoin` (on, with `online.play`; `src/patches/hunt-rejoin.ts`,
+`blob/hunt-rejoin.c`) puts back together a party that a lost connection split in the middle of its
 quest. Joining from outside the quest, after the game was closed or as someone
 new, builds on the same code and isn't built: [below](#from-outside-the-quest).
 
@@ -117,7 +116,7 @@ was cut off as the party voted, or where one was settled in one half alone.
 ### Other discs in the party
 
 A disc without this, or with another version of the packets (`VERSION`), takes nobody back, so the party
-can't be whole again while its hunter is on the quest. Each disc says it has it (`HRJ0`, every 5 seconds of a quest,
+can't be whole again while its hunter is on the quest. Each disc says it has it (`HRJ0`, every 5 seconds of a quest once its loading is over,
 at once on a new login, and to one it hears it from for the first time). With one that hasn't said so:
 
 - nobody is told to wait: no plate stays for one who was dropped, and the lost hunter reads only
@@ -160,8 +159,7 @@ The relay can also go without the login. The game plays on through that on every
 
     pnpm --filter whetstone hunt party hunt-rejoin --seed 1
 
-It builds the disc with the option by itself (`HUNT_TESTING=huntRejoin` does so for
-any other hunt). Three hunters, and two rounds a run. Seeds 1 and 2 have a guest's
+Three hunters, and two rounds a run. Seeds 1 and 2 have a guest's
 or the host's network go quiet; 3 and 4 break it for 20 seconds, with the login: nothing connects meanwhile (`ports.c`).
 Seeds 5 and 6 do that to the relay alone, and the login stays.
 It checks that the party did split, that everyone sees everyone move
@@ -193,14 +191,11 @@ cuts a guest off as the party votes on its pacts, who must have the same ones on
     pnpm --filter whetstone hunt party hunt-rejoin-full
 
 has another hunter try the hall while a lost one's place in it is kept, and `hunt-rejoin-mixed` has a hunter whose disc
-is without this: seed 1 loses another, 2 loses them, and with 3 they leave the quest first.
+is without this (`HUNT_OFF=online.huntRejoin` builds one): seed 1 loses another, 2 loses them, and with 3 they leave the quest first.
 
-## Before players can have it
+## The server's part
 
-**Real networks and a PSP.** Seen only headless so far. How long the game stands still
-as PPSSPP signs in to a server it can't reach needs a look on a phone.
-
-The server's part is done (`apps/adhoc-server`, `src/hub/groups.ts`): a hunter lost in the middle of
+In `apps/adhoc-server` (`src/hub/groups.ts`), a hunter lost in the middle of
 a quest is on it still if they're back in the hall within 5 minutes, and the quest log says
 they were lost and are back.
 

@@ -1,6 +1,6 @@
 /**
  * A party split in the middle of its quest, and put back together
- * (blob/hunt-rejoin.c, on a disc built with the testing option).
+ * (blob/hunt-rejoin.c).
  */
 import { AT, GAME } from "../layout.js";
 import { questId } from "../quest.js";
@@ -181,7 +181,7 @@ export const huntRejoin: PartyTest = {
   name: "hunt-rejoin",
   what: "a hunter whose network was gone too long for the game, back in the party in the middle of the quest",
   hunters: 3,
-  testing: "huntRejoin",
+  sameDiscs: true,
   /** Even seeds lose the host. Seeds 1 and 2 have their network go quiet; with 3 and 4 it breaks, and their login is lost; with 5 and 6 the relay alone does. */
   async run(party, _check, seed) {
     const lost = party.members[seed % 2 ? party.members.length - 1 : 0]!;
@@ -273,7 +273,7 @@ export const huntRejoinApart: PartyTest = {
   name: "hunt-rejoin-apart",
   what: "a party put back together after each half went its own way: a monster gone in one, a faint in the other",
   hunters: 3,
-  testing: "huntRejoin",
+  sameDiscs: true,
   /**
    * Odd seeds slay the monster and even ones capture it: the lost hunter's half with 1, 2, 5 and 6,
    * the others' with 3 and 4. With 5 and 6 they're apart until its carcass is gone.
@@ -372,7 +372,7 @@ const shown = (hunters: number): PartyTest => ({
   name: hunters === 2 ? "hunt-rejoin-shown-two" : "hunt-rejoin-shown",
   what: "what a party and the hunter it lost are shown, silent, gone and back, and nothing of one who abandons the quest",
   hunters,
-  testing: "huntRejoin",
+  sameDiscs: true,
   /** Seed 1 has a guest's network go quiet, 2 the host's, 3 and 4 break the same two's; the last hunter there abandons. */
   async run(party, _check, seed) {
     const lost = party.members[seed % 2 ? 1 : 0]!;
@@ -453,7 +453,7 @@ const past = (name: string, quest: number, further: number): PartyTest => ({
   name,
   what: `a party put back together with one half ${further === 1 ? "a monster" : `${further} monsters`} further on in a quest of several`,
   hunters: 3,
-  testing: "huntRejoin",
+  sameDiscs: true,
   eventQuest: quest,
   /** Odd seeds have the lost hunter ahead, even ones the others. With 3 and 4 the next isn't out
    *  yet as they're back. With 5 and 6 the body left behind lies where one of the others stands. */
@@ -527,7 +527,7 @@ export const huntRejoinVote: PartyTest = {
   name: "hunt-rejoin-vote",
   what: "a hunter cut off as the party votes on its pacts: back in it, they hunt under the same ones",
   hunters: 3,
-  testing: "huntRejoin",
+  sameDiscs: true,
   /** The seed picks the guest who's lost. The host's vote is what decides, so it's never lost. */
   async run(party, _check, seed) {
     const [host, ...guests] = party.members;
@@ -571,7 +571,7 @@ export const huntRejoinFull: PartyTest = {
   name: "hunt-rejoin-full",
   what: "a hall with the place of a hunter lost on a quest kept: full to another, and theirs as they're back",
   hunters: 3,
-  testing: "huntRejoin",
+  sameDiscs: true,
   async run(party) {
     const [host, lost, other] = party.members as [Member, Member, Member];
     const two = [host, lost];
@@ -607,13 +607,13 @@ export const huntRejoinFull: PartyTest = {
   },
 };
 
-/** One of whose discs is without it (`plain`): `party.members[2]`'s. */
+/** One of whose discs is without it (`without`): `party.members[2]`'s. */
 export const huntRejoinMixed: PartyTest = {
   name: "hunt-rejoin-mixed",
   what: "a party with a disc that can't take a hunter back: nobody is told to wait, and two that can are put together once it has gone",
   hunters: 3,
-  testing: "huntRejoin",
-  plain: true,
+  sameDiscs: true,
+  without: "online.huntRejoin",
   /** Seed 1 loses a hunter whose disc has it, 2 the one whose hasn't, who leaves the quest with 3 before another is lost. */
   async run(party, _check, seed) {
     const [host, guest, plain] = party.members as [Member, Member, Member];
