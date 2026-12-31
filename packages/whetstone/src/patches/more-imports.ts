@@ -111,6 +111,13 @@ export function writeMoreImports(
   });
 }
 
+/** The PDP sockets open now (hunt-rejoin.c). */
+export const ADHOC_STAT: MoreImports = {
+  library: "sceNetAdhoc",
+  beside: 0xe1d621d7, // sceNetAdhocInit
+  add: { sceNetAdhocGetPdpStat: 0xc7c1fc57 },
+};
+
 /** What joins a group from the scan's list, and says when that's through: the game has the system's dialog do both. */
 export const ADHOC_JOIN: MoreImports = {
   library: "sceNetAdhocctl",

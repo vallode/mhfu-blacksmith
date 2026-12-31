@@ -70,16 +70,20 @@
  * until a kind of 0xFFFF
  */
 #define QUEST_REWARDS 0x5c
+#define QUEST_LATE 0x12d       /* s8: the supplies' SupplyCond while they wait */
 #define QUEST_SLAIN 0x29c      /* u16 per emID */
 #define QUEST_CAPTURED 0x350   /* u16 per emID */
 #define QUEST_BROKEN 0x5c2     /* u8 per emID: its break bits */
 #define QUEST_COUNTDOWN 0x710  /* s32: frames, 30 a second */
 /* {u32 1, u32 0, u32 small records, u32 large records}, offsets from the file; to +8 == 0 */
 #define QUEST_LOAD_LIST 0x71c
+#define QUEST_LOAD_WORDS 4
 #define QUEST_GOALS 0x728      /* four: left, then as set; {u32 flags, u16 id, s16 count} */
 #define QUEST_GOALS_SET 0x738  /* the two as set */
 #define QUEST_GOALS_NEEDED 0x67c /* u8: the file's QFILE_GOALS_NEEDED */
 #define QUEST_TRACK 0x768      /* track 0: T_* */
+#define QUEST_TRACK_BYTES 0x2c /* and track 1 after it */
+#define Q_PHASE 0x20    /* s8: which of the quest's monsters are out, the set of small ones too */
 #define Q_WARNINGS 0x83 /* the time warnings left (at 10 and 5 minutes) */
 #define WARNING_TICKS 9000
 /* What the game has it at for a clock of `ticks`. */
@@ -149,6 +153,7 @@ static inline u8 rf_warnings_left(s32 ticks) {
 #define SPAWN_CAPTURED 8  /* set by a capture */
 #define SPAWN_HP 0x32
 #define SPAWN_SLOT 0x34   /* the unit slot it's out in, 0xff before */
+#define SPAWN_BYTES 0x3c
 
 /* The monster manager: up to 20 monsters in the hunter's area, large and small, and the clouds. */
 #define MANAGER_SLOTS 20
@@ -180,6 +185,7 @@ static inline u8 rf_warnings_left(s32 ticks) {
 
 /* A unit: monsters, hunters and Comrades share the layout. */
 #define UNIT_FLAGS 0x4           /* bit 0: active in the hunter's area (the map's test checks it) */
+#define UNIT_HIDDEN 0x4          /* of them: not drawn */
 #define UNIT_PLACE 0x40          /* f32 x, y, z: where code puts it */
 #define UNIT_JOINTS 0x190        /* its joints' array, JOINT_BYTES each */
 #define UNIT_JOINT_COUNT 0x1a4   /* u32: how many (rf_monster_joints, monsters.h) */
@@ -255,6 +261,7 @@ static inline u8 rf_warnings_left(s32 ticks) {
 #define HUNTER_MOTION_SPEED 0x69c
 #define UNIT_HP_RED 0x41c        /* s16: the red bar, which a heal raises with the health */
 #define UNIT_HP_MAX 0x41e        /* s16: the most health */
+#define UNIT_STATUSES 0x424      /* u16: a bit each (buff-timers.c); a quest's name plate reads a u32 */
 #define UNIT_HP_MAX_OWN 0x1142   /* s16: the most without a horn's song, put back as one ends (EU 0x09A69DF0) */
 #define PERSON_FLAGS 0x111c      /* u32, a hunter's and a Comrade's (not UNIT_FLAGS) */
 #define PERSON_UNDERGROUND 0x400 /* a Comrade's: burrowed away, to rest or beaten; no flute reaches it */
@@ -347,6 +354,7 @@ enum {
  * don't build, no hit wakes it or gets a reaction, and it can't be killed
  */
 #define MONSTER_STATUS_PAUSE 0x4c0
+#define MONSTER_RECORD 0x4ac        /* s16: its record's SPAWN_INDEX */
 /* s16: what a frame's hits built of each status, and how much it takes for it (below 1: immune) */
 #define MONSTER_SLEEP 0x38c
 #define MONSTER_POISON 0x390
@@ -473,6 +481,15 @@ enum {
 #define NET_MEMBER_LISTS {0x57c, 0x89c, 0xbc0}
 #define NET_MEMBERS 4
 #define NET_MEMBER_BYTES 0xc8
+/* The game's session with its party on an online quest. */
+#define SESSION_HUNTERS 0x22 /* u8: as it began */
+#define SESSION_OWN 0x23     /* u8: this game's place */
+#define SESSION_NOW 0x78     /* f32: seconds */
+/* A quest departing: the table of the connects to its hunters, one each. */
+#define LINK_BYTES 0x20
+#define LINK_BEGAN 8 /* f32 */
+#define LINK_MAC 0xc
+#define LINK_UP 6 /* its state, the first word */
 #define NET_MEMBER_RECORD 0x10
 #define NET_JOIN_RECORD 0x28
 /* The net manager's word of requests under way, one of them joining; and its byte that the net failed: the hall says so and walks the hunter out. */
@@ -494,6 +511,10 @@ enum {
 #define LOBBY_RECORD_FROM 0x10  /* the part of the player record the queue carries */
 #define LOBBY_RECORD_TO 0x8c    /* past the hunter ID's last byte, +0x88 */
 #define LOBBY_CLASS_DRAW 0xc    /* the lobby hunter's vtable: its draw slot */
+
+/* sceNetAdhocctlGetState's. */
+#define CTL_DISCONNECTED 0
+#define CTL_CONNECTED 1
 
 /* The netconf dialog's parameters (pspUtilityNetconfData). */
 #define NETCONF_ACTION 0x30

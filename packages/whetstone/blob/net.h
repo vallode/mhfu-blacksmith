@@ -79,7 +79,7 @@ static inline s32 rf_net_close(s32 sock) {
  * have lost what it said; rf_net_ready tells it.
  */
 extern s32 rf_net_sock;
-extern u32 rf_net_opened;     /* times it has opened */
+extern u32 rf_net_opened;     /* times it has, or was signed in anew under it (hunt-rejoin.c) */
 extern u8 rf_net_own_mac[6];  /* this console's, from its opening */
 extern u8 rf_net_village;     /* open in the village too, while the ghosts' net is up */
 

@@ -32,6 +32,12 @@ export interface Group {
   hall: number;
 }
 
+/** What's known of a hunter out on a quest. */
+export type Hunt = Pick<
+  Conn,
+  "hallTaker" | "outAt" | "quest" | "lastQuest" | "huntingAt" | "hallName"
+>;
+
 export class Conn {
   inbuf: Uint8Array = EMPTY;
   /** When the hub last answered this connection's MARKS_ASK (marks.ts). */
@@ -137,6 +143,8 @@ export class Conn {
   quest?: QuestOn;
   /** The last one it came back to this hall from, and when (hub clock), for /status (Halls.shown). */
   lastQuest?: QuestOn & { at: number };
+  /** The quest its hunter was lost on, which it's on if that's what its disc says first (Groups.welcomeBack). */
+  onItIf?: Hunt;
   /** Since then, its game's current run of places, and when that showed it's in the quest (PLACES_MS). */
   places?: { from: number; to: number };
   huntingAt?: number;

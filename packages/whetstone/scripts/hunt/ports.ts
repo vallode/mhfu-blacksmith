@@ -33,13 +33,17 @@ export function portsLibrary(home = TOURS): string {
   return library;
 }
 
-/** What goes before a program's own command line for its ad hoc server to be on `ports`. */
-export function through(ports: AdhocPorts, home = TOURS): string[] {
+/** In a game's folder: while it's there, the game can't connect to its ad hoc server, or with "relay" in it, to the relay. */
+export const networkDown = (dir: string) => path.join(dir, "network-down");
+
+/** What goes before the command line of a program run in `dir` for its ad hoc server to be on `ports`. */
+export function through(ports: AdhocPorts, dir: string, home = TOURS): string[] {
   return [
     // Set here and not on the sandbox before it, which macOS strips it from.
     "/usr/bin/env",
     `DYLD_INSERT_LIBRARIES=${portsLibrary(home)}`,
     `HUNT_PORTS=${ports.ctl},${ports.relay}`,
+    `HUNT_DOWN=${networkDown(dir)}`,
   ];
 }
 

@@ -117,6 +117,7 @@ import { chefBubbles } from "./patches/chef-bubble.js";
 import { chefDuel } from "./patches/chef-duel.js";
 import { merchantGear } from "./patches/merchant-gear.js";
 import { extraHunter } from "./patches/extra-hunter.js";
+import { huntRejoin } from "./patches/hunt-rejoin.js";
 import { pouchSlots } from "./patches/pouch-slots.js";
 import { huntStats } from "./patches/hunt-stats.js";
 import { hunterMarks } from "./patches/hunter-marks.js";
@@ -292,7 +293,7 @@ export interface LoaderPart {
   calls?: readonly LoaderCall[];
   /** System calls the game doesn't import that it uses, where they can be added: its externs for them are weak. */
   imports?: MoreImports;
-  /** Its changes to the game's own files, made when it went in, for a feature of `MENU_FEATURES`. */
+  /** Its changes to the game's own files, made when it went in, for a feature of `MENU_FEATURES` or a testing option's. */
   patch?: (edits: Edits) => void;
   /** Its report when it went in, for a feature of `MENU_FEATURES`: `applyMods` says why when it didn't. */
   report?: Report;
@@ -724,6 +725,8 @@ export interface ModsOptions {
   duelTest?: boolean | "kitchen";
   /** For testing in game: a copy of the hunter goes on every quest in the fifth player slot (`src/patches/extra-hunter.ts`). */
   extraHunter?: boolean;
+  /** For testing online: a party split by a lost connection is put back together in its quest (`src/patches/hunt-rejoin.ts`). */
+  huntRejoin?: boolean;
   /**
    * For testing in game: the item pouch has this many slots (a multiple of 8, 24 to 48) on every
    * save (`src/patches/pouch-slots.ts`), not the Guild perks' (Belt Pouch and on).
@@ -756,9 +759,12 @@ export interface ModsResult {
 export function applyMods(
   game: GameData,
   edits: Edits,
-  settings: ModSettings,
+  given: ModSettings,
   options: ModsOptions = {},
 ): ModsResult {
+  // Its code doesn't fit beside every feature (BLOB_ROOM): the Item List's table makes the room.
+  const settings =
+    options.huntRejoin && given["online.play"] ? { ...given, "monsterList.items": false } : given;
   const reports: Report[] = [];
   const context: StaticContext = { game, edits, settings, options };
   const ai = patchMonsterAi(context, reports);
@@ -775,7 +781,7 @@ export function applyMods(
     const clashes = fucompleteClashes(game, edits);
     if (clashes.length > 0) reports.push(fucompleteReport(clashes));
   }
-  return { reports, testing: testingNotes(options, blob) };
+  return { reports, testing: testingNotes(options, blob, settings !== given) };
 }
 
 /** What one that goes after the code loader is given: also what went in with it. */
@@ -1307,6 +1313,7 @@ function prepareOwnFeatures(plan: LoaderPlan) {
   for (const feature of [
     ...(options.features ?? []),
     ...(options.extraHunter ? [extraHunter] : []),
+    ...(options.huntRejoin ? [huntRejoin] : []),
     // The pouch's slots: the Guild perks' (perks-pouch.c), or for testing a number for every save.
     ...(options.pouchSlots || settings["guild.perks"] ? [pouchSlots(options.pouchSlots ?? 0)] : []),
     ...(pact ? [pact] : []),
@@ -1483,9 +1490,11 @@ function loaderOptions(
     data: bank ? data : { ...data, ...town },
     disc,
     strings: makeBlobStrings(plan.context.options.localeBundle),
-    imports: [...plan.standaloneParts.values(), ...plan.menuParts.values()].flatMap(
-      (part) => part.imports ?? [],
-    ),
+    imports: [
+      ...plan.standaloneParts.values(),
+      ...plan.menuParts.values(),
+      ...plan.parts, // a testing option's
+    ].flatMap((part) => part.imports ?? []),
     ...(bank && { town: { lobbyTask: game.lobbyTask, tables: town } }),
   };
 }
@@ -1653,7 +1662,7 @@ function loaderOutcome(plan: LoaderPlan, { applied }: InstalledLoader): LoaderOu
 function patchWithLoader(edits: Edits, plan: LoaderPlan, { applied }: LoaderOutcome) {
   const { ratio, pause } = plan;
   if (ratio && applied) ratio.patch(edits.eboot());
-  if (applied) for (const part of plan.menuParts.values()) part.patch?.(edits);
+  if (applied) for (const part of [...plan.menuParts.values(), ...plan.parts]) part.patch?.(edits);
   const dim = dimsPause({
     loader: applied,
     photo: plan.standaloneParts.has(photoMode),
@@ -1789,8 +1798,9 @@ function noteMonsterBoosts(settings: ModSettings, ai: MonsterAi, { boosts }: Lin
 }
 
 /** The testing options that changed this disc, for the log, in this order. */
-function testingNotes(options: ModsOptions, blob: LinkedBlob): string[] {
+function testingNotes(options: ModsOptions, blob: LinkedBlob, noItemList: boolean): string[] {
   const notes: string[] = [];
+  if (noItemList) notes.push("Hunt rejoin: the Item List is left out, to make room.");
   if (blob.perksIn && options.perksBoard) {
     notes.push(
       "Perks design board: the Guild Hall Felyne opens the design board, every perk is for sale and the gates are met in part. This disc is not for play.",
@@ -1819,6 +1829,11 @@ function testingNotes(options: ModsOptions, blob: LinkedBlob): string[] {
   if (blob.pactIn && options.pactTest) {
     notes.push(
       "Pact test: the Hunter's Pact's marks (600), kept jackpots (10) and Guild Points (1,000,000) start high. This disc is not for play.",
+    );
+  }
+  if (options.huntRejoin && blob.prepared.has(huntRejoin)) {
+    notes.push(
+      "Hunt rejoin: a hunter whose connection was lost in a quest gets back into it. This disc is not for play.",
     );
   }
   return notes;

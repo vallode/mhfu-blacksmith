@@ -16,6 +16,7 @@ const HOST = "127.0.0.1";
 interface Pair {
   game: Socket;
   server: Socket;
+  kind: "ctl" | "relay";
   mac?: string;
   /** What the game sent as it was found to be a stalled hunter's, for the server on `clear`. */
   late?: Buffer;
@@ -26,6 +27,8 @@ export class Weather {
   private readonly pairs = new Set<Pair>();
   private readonly macs = new Map<string, string>();
   private readonly stalled = new Set<string>();
+  /** Those whose connections break, and whether the login does too. */
+  private readonly cut = new Map<string, "all" | "relay">();
   /** Which of the servers each hunter is on. */
   private readonly places = new Map<string, number>();
 
@@ -73,7 +76,7 @@ export class Weather {
     kind: "ctl" | "relay",
     open: (mac: string) => void,
   ): void {
-    const pair: Pair = { game, server };
+    const pair: Pair = { game, server, kind };
     this.pairs.add(pair);
     game.setNoDelay(true);
     server.setNoDelay(true);
@@ -89,6 +92,7 @@ export class Weather {
           const name = head.subarray(7, 7 + 128);
           this.macs.set(name.toString("utf8", 0, name.indexOf(0)), pair.mac);
         }
+        if (this.breaks(pair)) return this.reset(pair);
         open(pair.mac);
         if (this.stalled.has(pair.mac)) {
           this.hold(pair);
@@ -110,6 +114,11 @@ export class Weather {
         else other.destroySoon();
       });
     }
+  }
+
+  private breaks({ mac, kind }: Pair): boolean {
+    const what = this.cut.get(mac ?? "");
+    return what === "all" || what === kind;
   }
 
   private reset(pair: Pair): void {
@@ -135,8 +144,16 @@ export class Weather {
     for (const pair of this.pairs) if (pair.mac === mac) this.hold(pair);
   }
 
+  /** `name`'s connections break, and new ones do too until `clear`: their login is lost, but for the relay's alone. */
+  break(name: string, what: "all" | "relay" = "all"): void {
+    const mac = this.of(name);
+    this.cut.set(mac, what);
+    for (const pair of this.pairs) if (pair.mac === mac && this.breaks(pair)) this.reset(pair);
+  }
+
   clear(name: string): void {
     const mac = this.of(name);
+    this.cut.delete(mac);
     this.stalled.delete(mac);
     for (const pair of this.pairs) {
       if (pair.mac !== mac) continue;

@@ -20,9 +20,10 @@ import type { HubCore } from "./core.js";
 import { questTaker } from "./halls.js";
 import { allow } from "./per-second.js";
 
-/** Where a player in a group last sent a PACT or SOUL from: of those on a shared MAC, one that has. */
+/** Where a player in a group last sent a PACT or SOUL from: of those on a shared MAC, one that has, and not from a login that's dead but for its end. */
 export function pactSocketOf(group: Group, mac: string): Conn["pactSocket"] {
-  for (const m of group.members) if (m.mac === mac && m.pactSocket) return m.pactSocket;
+  for (const m of group.members)
+    if (m.mac === mac && m.pactSocket && !m.pactSocket.conn.closed) return m.pactSocket;
   return undefined;
 }
 

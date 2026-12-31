@@ -416,17 +416,10 @@ u32 rf_hall_listed(void) {
  * it has run, a float. And a hunter's link in it: its state, the session's
  * seconds as its connect began, and the hunter's MAC. The game tries a link
  * in the states between LINK_NONE and LINK_UP for 60 seconds, then has it
- * LINK_FAILED, which closes its socket and goes on without the hunter.
+ * LINK_TIMED_OUT, which closes its socket and goes on without the hunter.
  */
-#define SESSION_HUNTERS 0x22
-#define SESSION_OWN 0x23
-#define SESSION_NOW 0x78
-#define LINK_BYTES 0x20
-#define LINK_BEGAN 8
-#define LINK_MAC 0xc
 #define LINK_NONE 0
-#define LINK_UP 6
-#define LINK_FAILED 7
+#define LINK_TIMED_OUT 7
 #define MEMBERS 4
 /* At least this long off the peer list, in seconds, on a clock cut to whole ones: a gap in the list isn't a leave. */
 #define GONE_AFTER 4
@@ -464,7 +457,7 @@ static void meeting(const u8 *session) {
     }
     /* From before this quest's connects, or none yet. */
     if (since[k] < rf_ftoi(*(u32 *)(link + LINK_BEGAN)) || since[k] > now) since[k] = now;
-    if (now - since[k] > GONE_AFTER) *state = LINK_FAILED;
+    if (now - since[k] > GONE_AFTER) *state = LINK_TIMED_OUT;
   }
 }
 

@@ -41,7 +41,7 @@ const TOWN_SECTION = /^\.town(\.|$)/;
  * Objects only a test build links (the testing `ModsOptions`), never a
  * player's disc: such a build's own log says whether its blob fit.
  */
-const TESTING_ONLY = new Set(["extra-hunter.o"]);
+const TESTING_ONLY = new Set(["extra-hunter.o", "hunt-rejoin.o"]);
 
 const SHT_PROGBITS = 1;
 const SHT_NOBITS = 8;

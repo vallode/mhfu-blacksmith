@@ -52,10 +52,8 @@ static const u8 elders[ELDERS] = {54, 60, 64, 65, 59};
 static const u8 packs[] = {27, 28, 31, 77, 68, 6, 38, 48};
 #define PACK_MAX 4
 
-#define RECORD_BYTES 60
 #define PLACE_BYTES 16 /* SPAWN_PLACE's */
 #define POOL_MAPS 64
-#define TABLE_WORDS 4
 #define LIST_WORDS 4
 #define NO_FIT 0xffffffff
 #define NO_GROUP 0xff
@@ -76,9 +74,9 @@ static struct {
   u8 by;      /* and the wave has been put by */
   u32 tables; /* the file's own */
 } next;
-static u32 tables[(WAVES + 1) * TABLE_WORDS];
+static u32 tables[(WAVES + 1) * QUEST_LOAD_WORDS];
 static u32 load_species[LIST_WORDS];
-static u8 records[PACK_MAX * RECORD_BYTES + 4] __attribute__((aligned(4)));
+static u8 records[PACK_MAX * SPAWN_BYTES + 4] __attribute__((aligned(4)));
 /* The hunt kit sets this, to a kind, for one of it wherever it fits. */
 static volatile u8 want;
 
@@ -121,11 +119,11 @@ static int read_quest(const u8 *header, struct quest_room *r) {
   r->ranks = header[QFILE_RANK] == RANK_G ? 4 : 2;
   r->tables = (const u32 *)(header + *(const u32 *)(header + QFILE_LARGE));
   if (!rf_in_ram_words(r->tables)) return 0;
-  while (*(const u16 *)(r->tables + r->waves * TABLE_WORDS)) {
+  while (*(const u16 *)(r->tables + r->waves * QUEST_LOAD_WORDS)) {
     if (r->waves == WAVES - 1) return 0;
-    const u8 *m = header + r->tables[r->waves * TABLE_WORDS + 3];
+    const u8 *m = header + r->tables[r->waves * QUEST_LOAD_WORDS + 3];
     if (!rf_in_ram_words(m)) return 0;
-    for (u32 k = 0; k < 8 && *(const u16 *)m != 0xffff; k++, m += RECORD_BYTES) {
+    for (u32 k = 0; k < 8 && *(const u16 *)m != 0xffff; k++, m += SPAWN_BYTES) {
       const u32 em = *(const u16 *)m;
       const u32 model = rf_pact_size ? rf_pact_size(em, 0) : NO_FIT, sound = rf_pact_size ? rf_pact_size(em, 1) : NO_FIT;
       u32 *most = k ? &r->model1 : &r->model;
@@ -287,8 +285,8 @@ static void choose(u8 *header) {
   next.count = kind != PACK ? 1 : listed(packs, RAPTORS, next.em) ? 4 : 3;
   if (record == r.record || !next.due) return;
   for (u32 n = 0; n < next.count; n++) {
-    u8 *to = records + n * RECORD_BYTES;
-    for (u32 b = 0; b < RECORD_BYTES; b++) to[b] = record[b];
+    u8 *to = records + n * SPAWN_BYTES;
+    for (u32 b = 0; b < SPAWN_BYTES; b++) to[b] = record[b];
     if (place[kind]) {
       *(u16 *)(to + SPAWN_STAGE) = *(const u16 *)(place[kind] + SPAWN_STAGE);
       for (u32 b = 0; b < PLACE_BYTES; b++) to[SPAWN_PLACE + b] = place[kind][SPAWN_PLACE + b];
@@ -298,16 +296,16 @@ static void choose(u8 *header) {
     *(u16 *)(to + SPAWN_INDEX) = (u16)(r.index + 1 + n);
   }
   /* One a wave as the quest loads: reopen() ends the list after the rest of a pack. */
-  *(u16 *)(records + RECORD_BYTES) = 0xffff;
-  for (u32 w = 0; w < (r.waves + 1) * TABLE_WORDS; w++) tables[w] = r.tables[w];
-  u32 *t = tables + r.waves * TABLE_WORDS;
+  *(u16 *)(records + SPAWN_BYTES) = 0xffff;
+  for (u32 w = 0; w < (r.waves + 1) * QUEST_LOAD_WORDS; w++) tables[w] = r.tables[w];
+  u32 *t = tables + r.waves * QUEST_LOAD_WORDS;
   load_species[0] = next.em;
   for (u32 k = 1; k < LIST_WORDS; k++) load_species[k] = 0xffffffff;
   t[0] = 1;
   t[1] = 0;
   t[2] = (u32)load_species - (u32)header;
   t[3] = (u32)records - (u32)header;
-  for (u32 k = 0; k < TABLE_WORDS; k++) t[TABLE_WORDS + k] = 0;
+  for (u32 k = 0; k < QUEST_LOAD_WORDS; k++) t[QUEST_LOAD_WORDS + k] = 0;
   next.tables = *(const u32 *)(header + QFILE_LARGE);
   *(u32 *)(header + QFILE_LARGE) = (u32)tables - (u32)header;
   next.in_file = 1;
@@ -330,13 +328,13 @@ static u8 *next_record(u8 *last) {
   if (next.by) {
     /* The game may have set up what it read of the list; the rest is a copy of that. */
     for (u32 n = 1; n < next.count; n++) {
-      u8 *to = records + n * RECORD_BYTES;
+      u8 *to = records + n * SPAWN_BYTES;
       const u16 index = (u16)(*(u16 *)(records + SPAWN_INDEX) + n);
-      for (u32 b = 0; b < RECORD_BYTES; b++) to[b] = records[b];
+      for (u32 b = 0; b < SPAWN_BYTES; b++) to[b] = records[b];
       *(u16 *)(to + SPAWN_INDEX) = index;
       to_come(to);
     }
-    *(u16 *)(records + next.count * RECORD_BYTES) = 0xffff;
+    *(u16 *)(records + next.count * SPAWN_BYTES) = 0xffff;
     record = records;
   }
   to_come(record);
@@ -363,7 +361,7 @@ static void let_pack_out(u8 *q) {
   if (!first || ++tries > PACK_TRIES) return;
   if (!out) out = 1;
   if (out >= next.count || (rf_swarm_free && rf_swarm_free() < PACK_NEED)) return;
-  u8 *record = records + out * RECORD_BYTES;
+  u8 *record = records + out * SPAWN_BYTES;
   u8 *m = ((u8 * (*)(u8 *, u8 *)) rf_emergency_spawn)(*rf_monsters, record);
   if (!m) return;
   m[MONSTER_ROW] = first[MONSTER_ROW];

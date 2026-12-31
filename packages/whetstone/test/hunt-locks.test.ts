@@ -273,7 +273,12 @@ test(
     const code = `const { connect } = require("node:net");
       for (const port of [27312, 27313, ${plain}])
         connect(port, "127.0.0.1").on("data", (d) => console.log(port + " " + d));`;
-    const [command, ...args] = [...through(ports, tempDir()), process.execPath, "-e", code];
+    const [command, ...args] = [
+      ...through(ports, tempDir(), tempDir()),
+      process.execPath,
+      "-e",
+      code,
+    ];
     const child = spawn(command!, args, { stdio: ["ignore", "pipe", "pipe"] });
     let [out, log] = ["", ""];
     child.stdout.on("data", (d) => (out += String(d)));

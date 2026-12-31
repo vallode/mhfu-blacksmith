@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { SAVE_FOLDER, variant } from "../scripts/hunt/layout.js";
+import { SAVE_FOLDER, testing, variant } from "../scripts/hunt/layout.js";
 import { tempDir } from "./temp.js";
 
 const OWN = path.join("saves", SAVE_FOLDER);
@@ -31,4 +31,12 @@ test("HUNT_DISC is told by its file, and again once that's another", () => {
   assert.notEqual(first, "");
   writeFileSync(disc, "another disc");
   assert.notEqual(variant({ HUNT_DISC: disc }, OWN), first);
+});
+
+test("HUNT_TESTING takes the testing options there are, and no other name", () => {
+  assert.deepEqual(testing({ HUNT_TESTING: "online,huntRejoin" }), {
+    huntRejoin: true,
+    online: true,
+  });
+  assert.throws(() => testing({ HUNT_TESTING: "huntrejoin" }), /no huntrejoin/);
 });

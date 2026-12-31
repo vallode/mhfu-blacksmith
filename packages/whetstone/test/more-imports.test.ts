@@ -7,6 +7,7 @@ import { findImports } from "../src/patches/code-loader.js";
 import { codeSegment, jTo, segmentOffset } from "../src/patches/mips.js";
 import {
   ADHOC_JOIN,
+  ADHOC_STAT,
   findLibrary,
   type MoreImports,
   moreImportsCode,
@@ -101,7 +102,7 @@ for (const region of ["EU", "US", "JP", "FUC"] as const) {
     const source = new OverlaySource(new FileSource(disc.path));
     const { eboot } = await loadGame(source, new PatchableImage(source).iso);
     const imports = findImports(eboot!, codeSegment(eboot!)!);
-    for (const more of [POWER_CLOCK, ADHOC_JOIN]) {
+    for (const more of [POWER_CLOCK, ADHOC_JOIN, ADHOC_STAT]) {
       const found = findLibrary(eboot!, more);
       assert.ok(typeof found !== "string", String(found));
       found.nids.forEach((nid, k) => assert.equal(imports.get(nid), found.stubs + k * 8));

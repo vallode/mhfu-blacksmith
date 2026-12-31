@@ -100,7 +100,6 @@ static int starter_built(u32 p) {
 }
 
 /* The HUD-relative quest fields (the quest object is HUD + 0x1220). */
-#define ST_LATE 0x134d    /* u8: quest + 0x12D, the supplies' SupplyCond while they wait */
 #define ST_SUPPLY_COND 0x46
 #define ST_DELIVERY 2
 #define ST_SUPPLIES_MAX 64
@@ -153,6 +152,12 @@ static int st_won_by_supply(const u8 *header) {
 __attribute__((weak)) void rf_elite_zenny_raised(s32 was, s32 now);
 __attribute__((weak)) void rf_pact_reward_raised(s32 was, s32 now);
 
+/*
+ * This game's supplies came by its hunter's own perk, not the quest's doing: hunt-rejoin.c tells the
+ * others. Its game waits for no condition then, so whether that was met too isn't known.
+ */
+u32 rf_supplies_early;
+
 /* Once, STARTER_SETTLE frames into a quest. */
 static void st_start(u8 *hud) {
   u8 *header = *(u8 **)(hud + HUD_QUEST + QUEST_HEADER);
@@ -165,8 +170,10 @@ static void st_start(u8 *hud) {
       st_supply(ST_FIRST_AID, 2);
     }
   }
-  if (starter_has(ST_EARLY) && hud[ST_LATE] && rf_in_ram(header) && header[ST_SUPPLY_COND] && !st_won_by_supply(header)) {
-    hud[ST_LATE] = 0;
+  rf_supplies_early = 0;
+  if (starter_has(ST_EARLY) && hud[HUD_QUEST + QUEST_LATE] && rf_in_ram(header) && header[ST_SUPPLY_COND] && !st_won_by_supply(header)) {
+    hud[HUD_QUEST + QUEST_LATE] = 0;
+    rf_supplies_early = 1;
   }
   if (starter_has(ST_CONNECTIONS)) {
     s32 *reward = (s32 *)(hud + HUD_QUEST + QUEST_REWARD), *penalty = (s32 *)(hud + HUD_QUEST + QUEST_PENALTY);

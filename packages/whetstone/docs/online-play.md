@@ -36,7 +36,7 @@ nearest N peers and the rest twice a second, a third of the download at 64.
 
 The games in a party count for themselves how long each of the others has been
 silent, and drop one for good past a limit: the hunt goes on in two halves that
-can't meet again. The game's limit is 20 seconds; `src/patches/net-patience.ts`
+can't meet again ([a testing option](hunt-rejoin.md) brings them back together). The game's limit is 20 seconds; `src/patches/net-patience.ts`
 makes it 60 on every disc, so a short outage that
 its connections outlive costs nothing but the wait. The server gives a hunter on
 a quest 90 seconds.

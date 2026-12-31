@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import type { TestingOptions } from "../../src/mods.js";
 
 const EU = {
   frames: 0x09a06a54,
@@ -17,6 +18,8 @@ const EU = {
   net: 0x09a0b544,
   /** The network session's own members, which the net manager's hall list is copied from. */
   session: 0x09a1fe98,
+  /** A quest's session with its party. */
+  party: 0x09a1d5d0,
   scene: 0x08e9f818,
   hud: 0x089cbbec,
   renderer: 0x089cbbe4,
@@ -56,6 +59,7 @@ const JP: typeof EU = {
   arena: EU.arena - SAVED,
   net: EU.net - SAVED,
   session: 0x09a1bbd4,
+  party: EU.party - SAVED,
   scene: 0x08e9b558,
   hud: 0x089c6cbc,
   renderer: 0x089c6cb4,
@@ -117,13 +121,36 @@ export const SAVE_FROM =
     .find((dir) => existsSync(dir)) ??
   path.join(SAVES, SAVE_FOLDER);
 
+/** Those that are only on or off. */
+const TESTING = [
+  "duelTest",
+  "endlessTest",
+  "extraHunter",
+  "huntRejoin",
+  "online",
+  "overrunTest",
+  "pactTest",
+  "perksBoard",
+  "sixHunters",
+] as const satisfies readonly (keyof TestingOptions)[];
+
+/** Whetstone's testing options (`ModsOptions`) HUNT_TESTING turns on, by name with commas between. */
+export function testing(env = process.env): Record<string, true> {
+  const names = (env.HUNT_TESTING ?? "").split(",").filter(Boolean).sort();
+  const unknown = names.find((name) => !(TESTING as readonly string[]).includes(name));
+  if (unknown) throw new Error(`HUNT_TESTING has no ${unknown}: only ${TESTING.join(", ")}.`);
+  return Object.fromEntries(names.map((name) => [name, true as const]));
+}
+
 /**
- * What tells a build from another of the same source: the game, and the disc
+ * What tells a build from another of the same source: the game, its testing options, and the disc
  * and save it was made from where HUNT_DISC and HUNT_SAVE name others. Empty
  * for EU's own. The game's own save goes on being played: that makes no new one.
  */
 export function variant(env = process.env, saveFrom = SAVE_FROM): string {
   const parts: string[] = GAME === "eu" ? [] : [GAME];
+  const options = Object.keys(testing(env));
+  if (options.length) parts.push(`testing ${options.join(",")}`);
   if (env.HUNT_DISC) {
     const { size, mtimeMs } = statSync(env.HUNT_DISC);
     parts.push(`disc ${path.resolve(env.HUNT_DISC)} ${size} ${mtimeMs}`);

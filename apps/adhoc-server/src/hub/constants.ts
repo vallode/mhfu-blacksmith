@@ -117,6 +117,14 @@ export const CTL_QUEST_IDLE_MS = 90_000;
 export const CTL_LOADING_IDLE_MS = 10_000;
 
 /**
+ * How long what's known of a hunter lost in the middle of a quest is kept (Groups.away): a disc
+ * whose connection is back joins its hall's group again, and goes on with its party
+ * (`packages/whetstone/docs/hunt-rejoin.md`). Quests are over in 50 minutes, but one lost for this
+ * long has most likely stopped playing.
+ */
+export const AWAY_MS = 5 * 60_000;
+
+/**
  * How long after a hunter of the party goes out on a quest the party may still be loading, unless
  * its games say where their hunters are first (PLACES_MS): the quest begins for all of them at once.
  */

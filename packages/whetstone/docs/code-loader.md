@@ -102,9 +102,9 @@ and [smaller code](#toolchain) made room, with the defaults, in bytes:
 |              |      Blob |    Free | Town bank |    Free |
 | ------------ | --------: | ------: | --------: | ------: |
 | Before, EU   | 1,955,840 |  10,240 | 1,002,448 |   2,288 |
-| After, EU/US | 1,765,120 | 200,960 |   982,480 |  22,256 |
-| After, JP    | 1,765,120 | 200,960 |   937,616 |  68,656 |
-| After, FUC   | 1,764,352 | 201,728 |   759,120 | 247,152 |
+| After, EU/US | 1,765,376 | 200,704 |   982,480 |  22,256 |
+| After, JP    | 1,765,376 | 200,704 |   937,616 |  68,656 |
+| After, FUC   | 1,764,608 | 201,472 |   759,120 | 247,152 |
 
 If it runs short again, what's left to do, none of it tried:
 
