@@ -11,6 +11,7 @@ import { saved } from "./save-data.js";
 const STEP_GAME = 0x08910300;
 const HUD_UPDATE = 0x08910400;
 const HUNTER = 0x09b70000;
+const OTHER_HUNTER = 0x09b78000;
 const MANAGER_GLOBAL = 0x09c121b0;
 const MANAGER = 0x09c20000;
 const UNITS_GLOBAL = 0x09c121c0;
@@ -333,4 +334,23 @@ test("Herd Breaker leaves other hits, no hit, other calls and an unowned perk al
   const novitals = quest({ vitals: 0 });
   novitals.own("Herd Breaker");
   assert.equal(novitals.hit(BULLFANGO_UNIT, 3), 3, "the monster manager wasn't found");
+});
+
+test("Herd Breaker is the console's own hunter's, whatever their place in the party", () => {
+  const q = quest();
+  q.own("Herd Breaker");
+  // Joined another's quest: the host is in slot 0, this console's hunter in slot 2.
+  q.cpu.setU8(SAVE + 0x28, 2);
+  q.cpu.setU32(UNITS + 0xc, OTHER_HUNTER);
+  q.cpu.setU32(UNITS + 0xc + 8, HUNTER);
+  q.cpu.setU8(OTHER_HUNTER + 0x285, 2);
+  q.cpu.setU32(OTHER_HUNTER + 0x2f4, BULLFANGO_UNIT);
+  q.cpu.setU16(OTHER_HUNTER + 0x3ca, 3);
+  assert.equal(q.hit(BULLFANGO_UNIT, 3), 1, "their own");
+  assert.equal(q.cpu.u16(OTHER_HUNTER + 0x3ca), 3, "the host's left alone");
+  // No unit in their slot, and a place past the table.
+  q.cpu.setU32(UNITS + 0xc + 8, 0);
+  assert.equal(q.hit(BULLFANGO_UNIT, 3), 3, "no hunter there");
+  q.cpu.setU8(SAVE + 0x28, 0xff);
+  assert.equal(q.hit(BULLFANGO_UNIT, 3), 3, "no such place");
 });

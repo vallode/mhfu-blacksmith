@@ -182,7 +182,7 @@ static inline u8 rf_warnings_left(s32 ticks) {
 #define TOWN_FREE 0
 
 /* The unit manager. */
-#define UNITS_SLOTS 0xc  /* 6 unit pointers, the hunter's first */
+#define UNITS_SLOTS 0xc  /* 6 unit pointers, by place in the party: the player's own is SAVE_HUNTER's, 0 offline */
 
 /* A unit: monsters, hunters and Comrades share the layout. */
 #define UNIT_FLAGS 0x4           /* bit 0: active in the hunter's area (the map's test checks it) */
