@@ -129,7 +129,8 @@ function quest({ found = true, pactOpen }: { found?: boolean; pactOpen?: () => b
     cpu.reg[16] = MONSTER;
     return cpu.call(hooks.calls[3]!, [HUNTER, 0x5a]) >>> 0;
   };
-  return { onMap,
+  return {
+    onMap,
     cpu,
     own,
     frame,

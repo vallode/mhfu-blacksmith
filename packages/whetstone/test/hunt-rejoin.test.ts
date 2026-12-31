@@ -8,6 +8,7 @@ import { applyMods } from "../src/mods.js";
 import { findImports } from "../src/patches/code-loader.js";
 import { codeSegment } from "../src/patches/mips.js";
 import { ADHOC_STAT } from "../src/patches/more-imports.js";
+import { findNetSend } from "../src/patches/net-send.js";
 import { defaultWhetstoneSettings } from "../src/settings.js";
 import { openDisc, realDisc } from "./real-discs.js";
 
@@ -49,11 +50,6 @@ for (const [region, expected] of Object.entries(ON_DISC)) {
     const imports = findImports(out, codeSegment(out)!);
     assert.ok(imports.get(ADHOC_STAT.add.sceNetAdhocGetPdpStat!));
 
-    // A send that can't go doesn't hold the game up: `li $t2, 0` was in the call's delay slot.
-    const code = codeSegment(out)!;
-    const at = (from: Buffer) => from.readUInt32LE(found.waits - code.vaddr + code.offset);
-    assert.deepEqual([at(game.eboot), at(out)], [0x00005021, 0x240a0001]);
-
     // The gossip's call going anywhere else is a disc this doesn't know.
     const without = (at: number, word: number) => {
       const other = { ...game, eboot: Buffer.from(game.eboot) };
@@ -63,6 +59,10 @@ for (const [region, expected] of Object.entries(ON_DISC)) {
       return findHuntRejoin(other);
     };
     assert.equal(typeof without(found.calls[0]!.call, 0), "string");
+    // Nor without the send that net-send.ts gives a limit.
+    const send = findNetSend(game.eboot);
+    if (typeof send === "string") assert.fail(send);
+    assert.match(String(without(send.call - 4, 0)), /sending a packet/);
     // As is one with another function where one of those it calls should be.
     for (const name of ["rf_rejoin_gear", "rf_rejoin_destroy", "rf_rejoin_create"])
       assert.equal(without(found.externs[name]! + 8, 0x00001021), `${name} doesn't match`);

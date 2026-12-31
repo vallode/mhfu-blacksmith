@@ -4,6 +4,7 @@
  * says. To add one, write its steps here; `hunt party <name>` runs it.
  */
 import { findBox, NET_ON, readBox, WANT } from "../online-ghosts.js";
+import { AT } from "../layout.js";
 import { seeded } from "../player.js";
 import { questId } from "../quest.js";
 import {
@@ -20,7 +21,13 @@ import {
 import type { DealtPact, Item, Member, Pact } from "./member.js";
 import type { Party } from "./party.js";
 import { crowd, rejoin, slowJoin } from "./crowd.js";
-import { huntRejoin, huntRejoinApart, huntRejoinShown, huntRejoinShownTwo } from "./hunt-rejoin.js";
+import {
+  gone,
+  huntRejoin,
+  huntRejoinApart,
+  huntRejoinShown,
+  huntRejoinShownTwo,
+} from "./hunt-rejoin.js";
 import { hallMoves } from "./hall-moves.js";
 import { hallEntry } from "./hall-entry.js";
 import { hallCrowd, hallList, hallQuests } from "./hall-quests.js";
@@ -415,6 +422,48 @@ const silence: PartyTest = {
       throw new Error(`The quest's end took ${took.toFixed(0)} s without ${quiet.name}.`);
     party.clears(quiet);
     await party.pictures("silence");
+  },
+};
+
+/** How long the relay is gone: PPSSPP finds it again in the first, and gives it up after 15 s. */
+const RELAY_GONE = [8, 25];
+
+const relayLost: PartyTest = {
+  name: "relay-lost",
+  what: "a hunter's game playing on in a quest with PPSSPP's relay gone but not its login",
+  hunters: 2,
+  async run(party, _check, seed) {
+    // The host with an even seed. The third and fourth seeds lose it for longer.
+    const lost = party.members[seed % 2 ? 1 : 0]!;
+    const seconds = RELAY_GONE[Math.floor((seed + 3) / 2) % 2]!;
+    await party.gather();
+    await party.hunt();
+    const clock = () => lost.psp.u32(AT.questTime);
+    /** The quest's clock runs at 30 ticks a second through `span`, with no second standing still. */
+    const playsOn = async (when: string, span: number) => {
+      const ticks: number[] = [];
+      for (let was = await clock(); ticks.length < span;) {
+        await party.wait(1);
+        const now = await clock();
+        ticks.push(was - now);
+        was = now;
+      }
+      const said = `${when}: ${lost.name}'s clock ran ${ticks.join(", ")} ticks a second`;
+      party.log(said);
+      const all = ticks.reduce((sum, n) => sum + n, 0);
+      if (Math.min(...ticks) < 10 || all < span * 28) throw new Error(said);
+    };
+    await playsOn("before", 2);
+    party.breaksRelay(lost);
+    await playsOn("without the relay", seconds);
+    // Or nothing was lost, and it proves nothing.
+    for (const m of party.members)
+      if ((await gone(m, party.members.length)) !== 1)
+        throw new Error(`${m.name} still has everyone: the relay wasn't lost.`);
+    party.clears(lost);
+    await playsOn("after", 10);
+    await party.pictures("relay-lost");
+    await party.each((m) => m.runOutOfTime());
   },
 };
 
@@ -1157,6 +1206,7 @@ export const TESTS = [
   dropout,
   quitter,
   silence,
+  relayLost,
   huntRejoin,
   huntRejoinApart,
   huntRejoinShown,

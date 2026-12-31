@@ -82,6 +82,7 @@ menus:
     pnpm --filter whetstone hunt party dropout --seed 1
     pnpm --filter whetstone hunt party quitter --seed 1
     pnpm --filter whetstone hunt party silence --seed 1
+    pnpm --filter whetstone hunt party relay-lost --seed 1
     pnpm --filter whetstone hunt party hunt-rejoin --seed 1
     pnpm --filter whetstone hunt party hunt-rejoin-apart --seed 1
     pnpm --filter whetstone hunt party hunt-rejoin-shown --seed 1
@@ -153,6 +154,10 @@ with an even seed, the host's, by a proxy between the games and the server
 (`party/weather.ts`). After 45 s of it every game must still show the others
 where they stand; then the quest ends with that hunter quiet, and the rest must
 be home within 60 s.
+
+`relay-lost` breaks one hunter's relay connections in a quest and leaves the login:
+8 seconds of it with seeds 1 and 2, 25 with 3 and 4, past where PPSSPP gives the relay
+up, so they come home to a hall without one. Their quest clock must run on every second, the party must have split, and everyone must get home.
 
 `hunt-rejoin` splits a party in its quest and has it put back together, twice, on
 a disc built with a testing option ([Joining a hunt that's under way](hunt-rejoin.md#testing-it)).
