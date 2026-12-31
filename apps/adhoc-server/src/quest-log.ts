@@ -338,9 +338,9 @@ export class QuestLog {
 
   /**
    * The hunter is gone from the hall in the middle of their quest: it's over only if they don't come
-   * back (`end`). `itself`: their disc left the group, as it does going home from a quest, or to join again.
+   * back (`end`). `how` they went: their disc may have left the group itself, as it does going home from a quest, or to join again.
    */
-  lost(mac: string, who: string, itself = false): void {
+  lost(mac: string, who: string, how: string): void {
     const hunt = this.hunts.get(mac);
     if (hunt?.who !== who || hunt.away) return;
     // Gone at the rewards, say: there's nothing to come back to.
@@ -348,7 +348,7 @@ export class QuestLog {
     hunt.away = true;
     if (hunt.lostAt !== undefined) return; // again, before its disc said anything
     hunt.lostAt = this.now();
-    this.say(mac, hunt, itself ? "left the hall's group" : "lost their connection");
+    this.say(mac, hunt, how);
   }
 
   /** One lost didn't come back: not the quest of another player on their MAC. */

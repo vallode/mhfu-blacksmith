@@ -37,6 +37,12 @@ for (const [region, expected] of Object.entries(ON_DISC)) {
     const { testing } = applyMods(game, edits, defaultWhetstoneSettings(), { huntRejoin: true });
     assert.equal(testing.length, 1);
     assert.match(testing[0]!, /^Hunt rejoin: /);
+    // Off with online play, it takes no room, so nothing makes way for it.
+    if (region === "EU") {
+      const settings = { ...defaultWhetstoneSettings(), "online.play": false };
+      const { reports } = applyMods(game, new Edits(game), settings, { huntRejoin: true });
+      assert.ok(reports.some((r) => r.title === "Item List"));
+    }
     const out = edits.eboot();
     const imports = findImports(out, codeSegment(out)!);
     assert.ok(imports.get(ADHOC_STAT.add.sceNetAdhocGetPdpStat!));

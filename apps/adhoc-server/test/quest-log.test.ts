@@ -463,12 +463,12 @@ test("the hub logs no quests from the village", () => {
 
 test("a hunter lost in the middle of a quest is said to be, and to be back; it's the hub that ends it", () => {
   const s = setup();
-  s.quests.lost(A, WHO);
+  s.quests.lost(A, WHO, "lost their connection");
   assert.deepEqual(s.took(), [], "on no quest");
   s.say(stats({ time: 30 }));
   s.took();
-  s.quests.lost(A, WHO);
-  s.quests.lost(A, WHO);
+  s.quests.lost(A, WHO, "lost their connection");
+  s.quests.lost(A, WHO, "lost their connection");
   assert.deepEqual(s.took(), ["lost their connection"]);
   s.tick(SILENT_MS + 5000);
   s.quests.sweep();
@@ -484,7 +484,7 @@ test("a hunter lost in the middle of a quest is said to be, and to be back; it's
 test("another player on a lost hunter's MAC isn't them back, nor is their quest over with the lost one's", () => {
   const s = setup();
   s.say(stats({ time: 30 }));
-  s.quests.lost(A, WHO);
+  s.quests.lost(A, WHO, "lost their connection");
   s.took();
   s.quests.packet(A, `${A} "Somebody"`, HALL, stats({ time: 30 }));
   const [done, ...rest] = s.took();
@@ -502,7 +502,7 @@ test("one gone once their quest is over is done, not lost", () => {
     const s = setup();
     s.say(r);
     s.took();
-    s.quests.lost(A, WHO);
+    s.quests.lost(A, WHO, "lost their connection");
     const lines = s.took();
     assert.equal(lines.length, 1);
     assert.match(lines[0]!, new RegExp(`^done.*${how}`));

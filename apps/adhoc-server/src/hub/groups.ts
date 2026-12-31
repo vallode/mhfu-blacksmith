@@ -170,6 +170,7 @@ export class Groups {
     } else if (cutOff && this.midHunt(conn) && this.hub.sessions.users.get(conn.mac!) === conn) {
       // Or it's down, and they come to another. They're on it only once their disc says so, or their server.
       this.putAway(conn, group.key);
+      this.hub.options.quests?.lost(conn.mac!, who(conn), "was cut off with their server");
     }
     conn.group = undefined;
     Object.assign(conn, OFF_QUEST);
@@ -195,7 +196,8 @@ export class Groups {
   /** Every server does this for itself, of its own players and the others': one may come back to another. */
   private keep(conn: Conn, group: string, itself: boolean): void {
     this.putAway(conn, group);
-    this.hub.options.quests?.lost(conn.mac!, who(conn), itself);
+    const how = itself ? "left the hall's group" : "lost their connection";
+    this.hub.options.quests?.lost(conn.mac!, who(conn), how);
   }
 
   private putAway(conn: Conn, group: string): void {

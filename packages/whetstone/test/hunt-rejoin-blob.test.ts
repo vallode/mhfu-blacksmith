@@ -718,6 +718,31 @@ test("one who left the quest since the try began isn't who answers for the suppl
   assert.equal(h.cpu.u8(PLAYERS + 0x420), 1);
 });
 
+test("a word that comes after the monsters were shared out has them shared again", () => {
+  const h = met(0, 5);
+  const [monster, CONTROLLED] = [UNIT + 0x8000, 0x6db];
+  h.cpu.setU32(MONSTERS + 0x1220, monster);
+  h.cpu.setU32(monster + 0x638, 2);
+  h.cpu.setU16(monster + 0x2e4, 500);
+  h.cpu.setU8(monster + CONTROLLED, 1);
+  h.theirs.over = 1;
+  h.seconds(6, () => (h.ping(), h.bobby(BACK, 0b011)));
+  assert.equal(h.cpu.u8(monster + CONTROLLED), 1, "none said it lies there");
+  h.seconds(2, h.both);
+  assert.equal(h.cpu.u8(monster + CONTROLLED), 0);
+});
+
+test("a quest that ends as they're signed in again: the game leaves the group, if they're in it", () => {
+  for (const back of [false, true]) {
+    const h = cutOff();
+    h.login.listed = back;
+    h.cpu.setU32(EVENTS, HEARD_DISCONNECT);
+    h.cpu.setU8(NET_EXTERNS_AT.rf_net_link + 5, 0);
+    h.seconds(0.5, () => {});
+    assert.equal(h.cpu.u32(EVENTS), back ? 0 : HEARD_DISCONNECT);
+  }
+});
+
 test("one let in who leaves the quest at once is waited for no more", () => {
   // Before their first word from the party, or a monster behind on the quest's track.
   for (const track of [0, 1]) {

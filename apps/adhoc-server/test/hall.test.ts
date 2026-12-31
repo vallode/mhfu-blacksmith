@@ -1282,6 +1282,33 @@ test("one whose server goes down is on their quest still on the one they come to
   assert.deepEqual(listedOn(world, 1), was);
 });
 
+test("one cut off with their server isn't done with their quest in the log", () => {
+  const clock = new Clock();
+  const lines: string[] = [];
+  const quests = new QuestLog({ log: (line) => lines.push(line), now: () => clock.now });
+  const world = new World(2, clock, (server) => (server ? { quests } : {}));
+  const ctl = world.open("ctl", 0);
+  world.data(ctl, login(mac(1), "P1", "WHST00002"));
+  world.data(ctl, connect("MHP2Q001"));
+  const po = world.open("po", 0);
+  world.data(po, init(mac(1), 20000));
+  world.data(po, taken(5, 1));
+  world.data(po, pact(2));
+  const stats = new Uint8Array(32 + 40 * 4);
+  new DataView(stats.buffer).setUint32(0, 0x32545348, true);
+  new DataView(stats.buffer).setUint16(4, 2, true);
+  clock.now += 180_000;
+  quests.packet("020000000001", '020000000001 "P1"', "MHP2Q001", stats);
+  world.part(0, 1);
+  clock.now += SILENT_MS + 10_000;
+  quests.sweep();
+  world.join(0, 1);
+  quests.packet("020000000001", '020000000001 "P1"', "MHP2Q001", stats);
+  assert.equal(lines.length, 2, String(lines));
+  assert.match(lines[0]!, /was cut off with their server$/);
+  assert.match(lines[1]!, /back after 1:50$/);
+});
+
 test("an older disc's hunter back in the hall has no quest to be back on", () => {
   const h = hunting("WHST00001");
   h.said();

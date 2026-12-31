@@ -436,7 +436,7 @@ ssh <you>@<server> "curl -s '127.0.0.1:8888/log?days=2&q=<MAC>'"
     `decided` line's, the host's never reached them. \*
   - `fainted 4:32 in (1 so far)`.
   - `lost their connection`, or `left the hall's group` where their game says
-    so (going home from a quest, too). Then `back after 1:35`, or the `done`
+    so (going home from a quest, too), or `was cut off with their server` as the link to it goes. Then `back after 1:35`, or the `done`
     line: once they're in the hall, or 5 minutes later.
   - `lost the jackpot to a faint` (or a bounce), \*
     `kept the jackpot with Second Wind`, \*

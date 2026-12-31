@@ -241,6 +241,7 @@ static u32 waits;   /* and as many: this game runs it, and they've yet to get th
 static struct { u32 at; s32 left; } caught[PARTY][MOST_SLAIN]; /* by who says so and record: the frame one was first told to be captured, and its count then */
 static struct { u32 over; s8 track[TRACKS]; } met; /* this copy's, as it let them in */
 static u32 shared;  /* the frame in BACK the monsters were shared out in, 0 not yet */
+static u32 knew;    /* whose word of where they were that went by, a bit a player */
 static u32 owing;   /* another copy's faints or goals are further on (even_out) */
 static struct { s32 mine, theirs; u32 since; } between[3]; /* and for how long */
 static u32 took;    /* players whose word has been taken in */
@@ -878,15 +879,26 @@ static void share_out(void) {
   }
 }
 
-/* Everyone who met has said how far they were as they let the others in. */
-static u32 all_back(void) {
-  for (u32 n = 0; n < count(); n++)
-    if (n != own() && halves[n] && !(left & 1u << n) && !(players[n].tells && players[n].quest.back)) return 0;
-  return 1;
+/* Those who met, but for this hunter and any who has left, and which of them have said how far they were as they let the others in. */
+static u32 back_of(u32 *met_with) {
+  u32 said = 0;
+  *met_with = 0;
+  for (u32 n = 0; n < count(); n++) {
+    if (n == own() || !halves[n] || left & 1u << n) continue;
+    *met_with |= 1u << n;
+    if (players[n].tells && players[n].quest.back) said |= 1u << n;
+  }
+  return said;
 }
 
 static void settle(void) {
-  if (!shared && (all_back() || frames >= SHARE_BY)) shared = frames;
+  u32 met_with;
+  const u32 said = back_of(&met_with);
+  /* Again for a word that was late: every game is to go by the same ones. */
+  if (shared ? said & ~knew : said == met_with || frames >= SHARE_BY) {
+    shared = frames;
+    knew = said;
+  }
   for (u32 k = 0; k < TRACKS; k++) { /* nor for one who has left since */
     behind &= ~(left << k * PARTY);
     waits &= ~(left << k * PARTY);
@@ -994,8 +1006,11 @@ static void pad(u8 *ctrl) {
     if (stage) forget();
     /* Signing in still, on the way back to the hall too, for as long as the net is up: it may have left the group already. */
     if (rf_net_ready(&seen) && rf_net_next(0)) deaf = 0;
-    if (!rf_net_up()) sign_in_no_more();
-    else if (alone) sign_in();
+    if (!rf_net_up()) {
+      /* On its way down since a try that has worked: the game is to leave the group (signed_in). */
+      if (tried && !listed_nobody()) *(u32 *)(rf_net_link + NET_EVENTS) &= ~HEARD_DISCONNECT;
+      sign_in_no_more();
+    } else if (alone) sign_in();
     if (!on_quest()) {
       faints = 0, paid = 0;
       rf_zero(players, sizeof players); /* heard on the last quest, they may not be on the next */

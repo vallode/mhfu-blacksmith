@@ -658,7 +658,7 @@ test("a server that stops says what the quests under way came to", async () => {
   new DataView(stats.buffer).setUint32(0, 0x32545348, true);
   new DataView(stats.buffer).setUint16(4, 2, true);
   quests.packet("020000000009", "P9", "MHP2Q000", stats);
-  quests.lost("020000000009", "P9");
+  quests.lost("020000000009", "P9", "lost their connection");
   // Another is out on theirs, connected.
   const p = await player(server, 1);
   p.ctl.write(Buffer.concat([Buffer.of(3), Buffer.of(2), Buffer.from("MHP2Q000")]));

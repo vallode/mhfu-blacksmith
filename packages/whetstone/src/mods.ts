@@ -754,7 +754,8 @@ export function applyMods(
   options: ModsOptions = {},
 ): ModsResult {
   // Its code doesn't fit beside every feature (BLOB_ROOM): the Item List's table makes the room.
-  const settings = options.huntRejoin ? { ...given, "monsterList.items": false } : given;
+  const settings =
+    options.huntRejoin && given["online.play"] ? { ...given, "monsterList.items": false } : given;
   const reports: Report[] = [];
   const context: StaticContext = { game, edits, settings, options };
   const ai = patchMonsterAi(context, reports);
