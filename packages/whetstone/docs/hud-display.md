@@ -85,6 +85,7 @@ draws move with the bar.
 `hud.itemBarPlace` (**Item bar position**, on the HUD tab): `middle` puts the bar's middle, 392
 of the 480 across, on the screen's. A phone's touch buttons cover the right
 corner. The [monster health](hud.md#monster-health) gauge, along the same edge,
-is under it, as it is under the bar in the corner. With a Hunting
-Horn it sits a little further right, clear of the [song list](hud.md#horn-songs)
-that L opens too, and the wishlist's pickup notice goes over it.
+is under it, as it is under the bar in the corner. The bar keeps the middle
+whatever else is there: a Hunting Horn's [song list](hud.md#horn-songs), which L
+opens too, is drawn narrower to end before it, and the wishlist's pickup notice
+goes over it.
