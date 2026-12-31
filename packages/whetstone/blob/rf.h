@@ -75,7 +75,8 @@ typedef signed char s8;
 #define RF_POUCH_MAX 48
 #define RF_POUCH_ROOM 49 /* RF_POUCH_MAX and the marker */
 #define RF_WARDROBE_PARTS 5 /* legs, head, chest, arms, waist */
-#define RF_ITEM_SET_NAME 40 /* a set's name: UTF-8, up to 12 characters (3 bytes each), then 0 */
+#define RF_SET_CHARS 20     /* the most characters in an item set's or a look's name */
+#define RF_ITEM_SET_NAME 40 /* and its UTF-8, then 0: 19 letters of 2 bytes, or 13 of 3 */
 #define RF_WISHLIST_MAX 32  /* wishlist entries kept in rf_save_more (wishlist.c) */
 struct rf_save_data {
   u32 empty; /* always 0: an empty Guild Card slot to the game */

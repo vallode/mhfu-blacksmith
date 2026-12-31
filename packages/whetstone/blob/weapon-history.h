@@ -28,7 +28,8 @@
 #define NAMEABLE 10    /* notches: a weapon can be named, and its record is kept */
 #define NOTCHES_2 30   /* the second boon's */
 #define NOTCHES_3 60   /* and the third's */
-#define WEAPON_NAME 25 /* UTF-8, up to 12 characters, then 0 */
+#define NAME_CHARS 20  /* a given name's most, as the game's own longest names, which its windows fit */
+#define WEAPON_NAME 25 /* its UTF-8, then 0: accented letters take 2 bytes, so over 4 of them leave room for fewer */
 
 typedef struct {
   u16 slot; /* the box slot + 1, 0 for a free record */

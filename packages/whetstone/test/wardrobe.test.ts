@@ -562,13 +562,30 @@ test("SELECT names a look with the game's keyboard; deleting clears the name", (
   assert.deepEqual(b.keyboards, ["Name Look 1"]);
   b.frame();
   assert.equal(b.name(0), "");
-  b.finishKeyboard("Narga");
+  b.finishKeyboard("~Narga");
   b.frame();
-  assert.equal(b.name(0), "Narga");
+  assert.equal(b.name(0), "Narga", "without what the game would read as its own");
   assert.ok(b.drawn.some((d) => d.startsWith("~C05Wardrobe 1/4~C00: >Narga")));
   b.frame(B.square);
   b.frame(B.confirm);
   assert.equal(b.name(0), "");
+});
+
+test("a 20-letter name shows whole in the list, and cut beside Worn and Empty", () => {
+  const b = wardrobeBox();
+  const names = ["Tigrex Speed Kit No1", "Narga Travel Clothes", "Dragon Hunting Set A"];
+  names.forEach((name, k) => {
+    if (k < 2) b.setLook(k, NARGA);
+    b.cpu.write(saved("wardrobe_names") + k * 40, Buffer.from(`${name}\0`));
+  });
+  b.cpu.setU8(saved("wardrobe_worn"), 2);
+  b.open();
+  b.frame();
+  assert.ok(
+    b.drawn.some((d) =>
+      d.includes(": >Tigrex Speed Kit No1, Narga Travel .., Dragon Hunti.., Look 4"),
+    ),
+  );
 });
 
 test("a piece the hunter's sex can't wear is grey in the pieces window", () => {

@@ -552,6 +552,9 @@ shows them.
   slot: it follows Arrange's swap and Sort ([favorite
   equipment](items.md)'s calls), stays through Improve, and goes once the slot
   is empty or holds armor.
+- A given name is up to 20 characters, the length of the game's own longest
+  weapon names, which its windows fit. It's kept in 24 bytes of UTF-8, so one
+  with more than four accented letters (2 bytes each) may be cut shorter.
 - 50 records of 84 bytes in the [slot before Whetstone's save
   data](code-loader.md#save-data), each with its name and its 24 most hunted
   monsters (up to 255 each). When all are in use, a new weapon takes the one

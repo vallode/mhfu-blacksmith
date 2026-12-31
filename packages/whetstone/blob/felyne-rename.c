@@ -11,10 +11,13 @@
  * it's chosen, and here when it's renamed.
  */
 #include "keyboard.h"
+#include "rf-util.h"
 
 /* Found per disc (src/patches/felyne-rename.ts, menu.ts, item-sets.ts). */
 extern const u8 rf_rename_list_site[];  /* the Comrade list's update call */
 extern const u8 rf_rename_row_site[];   /* the buttons' box's text lookup */
+extern const u8 rf_rename_plate_site[]; /* a Comrade's quest name plate, printing its name */
+extern const u8 rf_rename_plate_columns[]; /* what the plate fits before its icon */
 extern const u8 rf_rename_pressed[];    /* pressed(save): the buttons pressed this frame */
 extern const u16 rf_rename_messages[];  /* town data: each name byte's message */
 extern const u8 rf_rename_first[];      /* the first of them, as the disc has it */
@@ -39,7 +42,7 @@ void sceKernelIcacheInvalidateAll(void);
 #define LIST_CURSOR 0x154
 #define LIST_SHOWN 0x157  /* bit 2: the buttons' box is drawn */
 #define LIST_ASKING 0x160 /* a window over the list */
-#define CHARS 12
+#define CHARS 16 /* what the Comrade list's windows fit; the save's copy holds 19 bytes */
 
 /* The buttons' box, as the game has it, and widened leftwards for a third button. */
 #define ROW_X 312
@@ -58,6 +61,9 @@ static u8 listed;                /* the list ran this frame */
 static s32 naming = -1;          /* the record the keyboard is up for */
 static u16 title[24], text[CHARS + 1], out[CHARS + 1];
 static char row[96]; /* the buttons' text, with SELECT's */
+/* A plate's name each: the printer keeps the pointer until the frame is drawn. */
+static char plates[2][RF_FELYNE_NAME + 4];
+static u32 next_plate;
 
 static u8 *record(u32 i) { return save + SAVE_COMRADES + FELYNE_BYTES * i; }
 
@@ -147,18 +153,6 @@ static void start(u8 *group, u32 i) {
   if (keyboard_open(title, text, out, CHARS)) naming = (s32)i;
 }
 
-/*
- * Drops `%` and `~`: the game prints a Comrade's name as the format itself,
- * where they ask for arguments that aren't there, or start a colour or icon.
- */
-static void plain(u16 *s) {
-  u32 n = 0;
-  for (u32 k = 0; k < CHARS && s[k]; k++) {
-    if (s[k] != '%' && s[k] != '~') s[n++] = s[k];
-  }
-  s[n] = 0;
-}
-
 /* The keyboard is down: the name it gave, or the game's own for an empty one. */
 static void finish(u8 *group) {
   const u32 i = (u32)naming;
@@ -168,8 +162,7 @@ static void finish(u8 *group) {
   const s32 e = find(id);
   if (id >= NAMES || e < 0) return;
   char name[RF_FELYNE_NAME];
-  plain(out);
-  from_ucs2(name, sizeof name, out, CHARS);
+  name_from_ucs2(name, sizeof name, out, CHARS, 1);
   data->felyne_ids[e] = id;
   copy_name((u8 *)data->felyne_names[e], name);
   apply(group);
@@ -234,9 +227,20 @@ static void list_frame(struct rf_menu *m) {
   if (hint && (((u32 (*)(u8 *))rf_rename_pressed)(save) & RF_BUTTON_SELECT)) start(group, (u32)i);
 }
 
+/* print(printer, name) in a Comrade's quest name plate, which is narrower than the list. */
+static void plate_text(struct rf_menu *m) {
+  const char *name = (const char *)m->args[1];
+  if (!name || rf_columns(name) <= (u32)rf_rename_plate_columns) return;
+  char *s = plates[next_plate++ & 1];
+  copy_name((u8 *)s, name);
+  rf_fit(s, s + rf_length(s), (u32)rf_rename_plate_columns);
+  m->args[1] = (u32)s;
+}
+
 static void call(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   if (!save) return;
+  if (m->site == (u32)rf_rename_plate_site) plate_text(m);
   if (m->site == (u32)rf_rename_row_site) row_text(m);
   if (m->site == (u32)rf_rename_list_site) list_frame(m);
 }

@@ -1042,9 +1042,13 @@ static void put_comrade(u32 nth) {
     put("Comrade");
     return;
   }
-  for (u32 k = 0; k < COMRADE_NAME && name[k] && wide < NAME_WIDE; k++) {
-    if (name[k] >= 0x20 && name[k] < 0x80 && name[k] != '~') letter(name[k]);
+  char shown[COMRADE_NAME + 4];
+  u32 n = 0;
+  for (u32 k = 0; k < COMRADE_NAME - 1 && name[k]; k++) {
+    if (name[k] >= 0x20 && name[k] != '~') shown[n++] = (char)name[k];
   }
+  rf_fit(shown, shown + n, NAME_WIDE);
+  put(shown);
 }
 
 /*

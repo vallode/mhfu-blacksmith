@@ -285,6 +285,15 @@ static inline u32 rf_columns(const char *s) {
   }
   return cols;
 }
+/* The text from `s` to `end`, cut to `columns` with ".." when it's wider; its new end. */
+static inline __attribute__((noinline)) char *rf_fit(char *s, char *end, u32 columns) {
+  *end = 0;
+  if (rf_columns(s) <= columns) return end;
+  for (u32 cols = 0; (cols += rf_utf8_col(s)) <= columns - 2;) s += rf_utf8_step(s);
+  *s++ = '.', *s++ = '.';
+  *s = 0;
+  return s;
+}
 /* One loop an object, not one a call: the blob and the town bank are short of room. */
 static inline __attribute__((noinline)) char *rf_copy(char *p, const char *s) {
   while (*s) *p++ = *s++;

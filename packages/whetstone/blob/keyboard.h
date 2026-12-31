@@ -61,6 +61,19 @@ __attribute__((unused)) static void from_ucs2(char *out, u32 bytes, const u16 *t
 }
 
 /*
+ * from_ucs2 for a name, without `~`, which the game's printing would read as
+ * its own colour code or icon, nor `%` for one it prints as the format itself.
+ */
+__attribute__((unused)) static void name_from_ucs2(char *out, u32 bytes, u16 *text, u32 chars, int format) {
+  u32 n = 0;
+  for (u32 k = 0; k < chars && text[k]; k++) {
+    if (text[k] != '~' && !(format && text[k] == '%')) text[n++] = text[k];
+  }
+  text[n] = 0;
+  from_ucs2(out, bytes, text, chars);
+}
+
+/*
  * Opens the keyboard on `text` under `title`, for up to `chars` characters
  * into `out` (chars + 1 long); 0 if it's busy, missing or didn't come up.
  */
