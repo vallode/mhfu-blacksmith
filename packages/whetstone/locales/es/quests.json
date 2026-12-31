@@ -3,6 +3,7 @@
     "bestiary.o": {
       "Buy monster Info books in the village": "Compra libros de datos en la aldea",
       "to fill the Bestiary.": "para llenar el Bestiario.",
+      "Can't read this page from the disc. If you\npatched it again, restart the game.": "Can't read this page from the disc. If you\npatched it again, restart the game.",
       "Bestiary": "Bestiario",
       "Overview": "Resumen",
       "Hitzones": "Zonas golpe",
@@ -211,6 +212,7 @@
       "Rare ": "Raro ",
       "Carry ": "Llevas ",
       "Owned ": "Tienes ",
+      "Can't read this page from the disc. If you\npatched it again, restart the game.": "Can't read this page from the disc. If you\npatched it again, restart the game.",
       "Nothing gives it, and nothing takes it.": "Nada lo da y nada lo usa.",
       "Forge weapons": "Forjar armas",
       "Upgrade to": "Mejorar a",
