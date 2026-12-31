@@ -320,6 +320,12 @@
       "Time stops and the camera flies:\nSTART ends it.": "El tiempo se para y la cámara\nvuela: START para salir.",
       " mm": " mm"
     },
+    "ppsspp-text.o": {
+      "~C06PPSSPP is set up for online play.~C00\n\nSave, close the game and start it again from the\nlist in PPSSPP 1.20 or later. Then go online.\n\nWhetstone now has PPSSPP settings of its own:\nchange them in its Game Settings.": "~C06PPSSPP is set up for online play.~C00\n\nSave, close the game and start it again from the\nlist in PPSSPP 1.20 or later. Then go online.\n\nWhetstone now has PPSSPP settings of its own:\nchange them in its Game Settings.",
+      "~C11The settings couldn't be written.~C00\n\nClose the game, then in PPSSPP's Networking\nsettings turn networking on, set the ad hoc\nserver to adhoc.vallode.com, and set packet\nrelay to Yes. That needs PPSSPP 1.20 or later.": "~C11The settings couldn't be written.~C00\n\nClose the game, then in PPSSPP's Networking\nsettings turn networking on, set the ad hoc\nserver to adhoc.vallode.com, and set packet\nrelay to Yes. That needs PPSSPP 1.20 or later.",
+      " Close": " Close",
+      "PPSSPP is set up. Save,\nclose the game and start\nit again from the list in\nPPSSPP 1.20 or later.": "PPSSPP is set up. Save,\nclose the game and start\nit again from the list in\nPPSSPP 1.20 or later."
+    },
     "ratio.o": {
       "HUD at edges": "HUD en los bordes",
       "On a screen narrower\nthan 16:9, keep the quest\nHUD at the top and the\nbottom.": "En pantallas más estrechas\nque 16:9, mantiene el HUD de\nmisión arriba y abajo del\ntodo.",
