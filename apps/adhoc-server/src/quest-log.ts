@@ -66,10 +66,10 @@ const LOST = [
 
 /**
  * How long a disc says nothing before its quest is taken for over. It says something every second,
- * but one paused in the background may still come back: its party is kept as long
- * (hub/constants.ts's CTL_QUEST_IDLE_MS).
+ * but one paused in the background may still come back. Longer than the hub keeps its login
+ * (hub/constants.ts's CTL_QUEST_IDLE_MS), which then says it's lost.
  */
-export const SILENT_MS = 90_000;
+export const SILENT_MS = 100_000;
 /** Lines a player's packets may log a minute, and as many more that end a quest: a disc has a few a quest, however often it faints. */
 export const LINES_PER_MINUTE = 20;
 const TICKS = 30;
@@ -115,6 +115,10 @@ interface Hunt {
   newer?: boolean;
   /** When it last said something. */
   at: number;
+  /** Its connection was lost then, and it may be back (hub/groups.ts's Away). */
+  lostAt?: number;
+  /** ... and it's the hub that ends it, until the hunter is back in the hall. */
+  away?: boolean;
 }
 
 /** What QuestLog.handOver gives. */
@@ -180,6 +184,10 @@ const clock = (seconds: number) =>
 
 /** Why the game says a quest failed. */
 const REASONS: Record<number, string> = { 5: "out of time", 6: "on faints" };
+
+/** Whether a hunter's last REPORT is of a quest that's over. */
+const isOver = (r: Report) =>
+  r.result === CLEARED || r.result === FAILED || !!(r.failed || r.state || r.flags & PACT_FAILED);
 
 /** How a quest ended, from a hunter's last REPORT. */
 function ending(r: Report): string {
@@ -307,23 +315,60 @@ export class QuestLog {
     if (lost && lost !== LOST[(was?.flags ?? 0) & 3]) say(lost);
   }
 
-  /** The hunter's quest under way; another than the one it had ends that one. */
+  /**
+   * The hunter's quest under way; another than the one it had ends that one, and so does another
+   * player on the MAC of one who's lost.
+   */
   private hunt(mac: string, who: string, hall: string, quest: number): Hunt {
     const now = this.now();
     let hunt = this.hunts.get(mac);
-    if (hunt && (hunt.quest !== quest || hunt.hall !== hall)) {
+    if (hunt && (hunt.quest !== quest || hunt.hall !== hall || (hunt.away && hunt.who !== who))) {
       this.end(mac);
       hunt = undefined;
     }
     if (!hunt) this.hunts.set(mac, (hunt = { hall, who, quest, at: now }));
     hunt.at = now;
+    if (hunt.lostAt !== undefined) {
+      this.say(mac, hunt, `back after ${clock((now - hunt.lostAt) / 1000)}`);
+      hunt.lostAt = undefined;
+      hunt.away = undefined;
+    }
     return hunt;
   }
 
-  /** The hunter's quest is over, or they left it: what it came to. Nothing if they weren't on one. */
-  end(mac: string): void {
+  /**
+   * The hunter is gone from the hall in the middle of their quest: it's over only if they don't come
+   * back (`end`). `itself`: their disc left the group, as it does going home from a quest, or to join again.
+   */
+  lost(mac: string, who: string, itself = false): void {
     const hunt = this.hunts.get(mac);
-    if (!hunt) return;
+    if (hunt?.who !== who || hunt.away) return;
+    // Gone at the rewards, say: there's nothing to come back to.
+    if (hunt.report && isOver(hunt.report)) return this.end(mac);
+    hunt.away = true;
+    if (hunt.lostAt !== undefined) return; // again, before its disc said anything
+    hunt.lostAt = this.now();
+    this.say(mac, hunt, itself ? "left the hall's group" : "lost their connection");
+  }
+
+  /** One lost didn't come back: not the quest of another player on their MAC. */
+  gone(mac: string, who: string): void {
+    const hunt = this.hunts.get(mac);
+    if (hunt?.away && hunt.who === who) this.end(mac);
+  }
+
+  /** They're back in the hall: on their quest only if their disc says so before SILENT_MS. */
+  back(mac: string, who: string): void {
+    const hunt = this.hunts.get(mac);
+    if (!hunt?.away || hunt.who !== who) return;
+    hunt.away = undefined;
+    hunt.at = this.now();
+  }
+
+  /** The hunter's quest is over, or they left it: what it came to. Nothing if they weren't on one, or on another than `quest`. */
+  end(mac: string, quest?: number): void {
+    const hunt = this.hunts.get(mac);
+    if (!hunt || (quest !== undefined && hunt.quest !== quest)) return;
     this.hunts.delete(mac);
     const { stats, report: r } = hunt;
     const took = stats ? ` after ${clock(stats.time / TICKS)}` : "";
@@ -337,10 +382,16 @@ export class QuestLog {
     this.say(mac, hunt, `done${took}: ${text}`, 2 * LINES_PER_MINUTE);
   }
 
-  /** Ends the quests of discs gone silent (server.ts, every second). */
+  /** The server stops: every quest under way is said as it stands, those lost too, as nothing of them is kept. */
+  close(): void {
+    for (const mac of [...this.hunts.keys()]) this.end(mac);
+  }
+
+  /** Ends the quests of discs gone silent (server.ts, every second); those lost are the hub's to end. */
   sweep(): void {
     const now = this.now();
-    for (const [mac, hunt] of this.hunts) if (now - hunt.at >= SILENT_MS) this.end(mac);
+    for (const [mac, hunt] of this.hunts)
+      if (!hunt.away && now - hunt.at >= SILENT_MS) this.end(mac);
     const minute = Math.floor(now / 60_000);
     for (const [mac, said] of this.said) if (said.minute !== minute) this.said.delete(mac);
   }

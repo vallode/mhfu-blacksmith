@@ -195,6 +195,16 @@
       "Dragon Res Up [Hi]": "Dragon Res Up [Hi]",
       "High-Frequency": "High-Frequency"
     },
+    "hunt-rejoin.o": {
+      "You're back with the party": "You're back with the party",
+      " lost connection": " lost connection",
+      " is back": " is back",
+      " are back": " are back",
+      "A hunter": "A hunter",
+      "~C05You lost connection": "~C05You lost connection",
+      "Rejoining the party": "Rejoining the party",
+      "Reconnecting": "Reconnecting"
+    },
     "intro.o": {
       "~C05Whetstone ": "~C05Whetstone ",
       " is out~C00": " is out~C00",

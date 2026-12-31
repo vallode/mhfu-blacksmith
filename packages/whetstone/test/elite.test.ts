@@ -165,6 +165,8 @@ const OVER = 1;
 /** The Hunter's Pact's and the Guild perks' answers to an elite's zenny, stubbed. */
 const RAISED = 0x09f00a00;
 const CUT = 0x09f00b00;
+/** Hunt rejoin's, which counts faints by the reward. */
+const REJOIN = 0x09f00d00;
 /** Fortune's doubled chances put back, stubbed. */
 const FORTUNE_AGAIN = 0x09f00c00;
 const POINTS = 400;
@@ -205,7 +207,7 @@ function quest(
     /** Link what the discs of an online party tell each other. */
     online?: boolean;
     table?: Buffer;
-    /** Stand in for the pact and the perks, which are told of the zenny (RAISED, CUT). */
+    /** Stand in for the pact and the perks, which are told of the zenny (RAISED, CUT), and hunt rejoin (REJOIN). */
     told?: boolean;
     /** Stand in for Fortune's perks, which double the rare rewards' chances (FORTUNE_AGAIN). */
     fortune?: boolean;
@@ -226,7 +228,10 @@ function quest(
       rf_elite_idle: eliteIdle + 1,
       ...(aggression && aggressionExterns(aggression)),
       ...(rewardColors && REWARD_COLORS_EXTERNS),
-      ...(told && { rf_pact_reward_moved: RAISED, rf_perks_zenny_cut: CUT }),
+      ...(told && {
+        ...{ rf_pact_reward_moved: RAISED, rf_perks_zenny_cut: CUT },
+        rf_rejoin_zenny_moved: REJOIN,
+      }),
       ...(fortune && { rf_perks_fortune_again: FORTUNE_AGAIN }),
       ...(online && { ...NET_EXTERNS_AT, rf_who_members: MEMBERS_GLOBAL }),
       ...(emergency && { rf_emergency_on: EMERGENCY_ON, rf_emergency_second: EMERGENCY_SECOND }),
@@ -832,14 +837,17 @@ test("an elite's zenny stops at six digits, and brings nothing back to a quest t
   assert.deepEqual(pays(none), [0, PENALTY]);
 });
 
-test("the pact and the perks are told of an elite's zenny, which isn't a faint", () => {
+test("the pact, the perks and hunt rejoin are told of an elite's zenny, which isn't a faint", () => {
   const q = quest(100, { told: true });
   const said: [string, number, number][] = [];
   const say = (who: string) => () => (said.push([who, q.cpu.reg[4]! | 0, q.cpu.reg[5]! | 0]), 0);
   q.cpu.native.set(RAISED, say("pact"));
   q.cpu.native.set(CUT, say("perks"));
+  const rejoin: number[] = [];
+  q.cpu.native.set(REJOIN, () => (rejoin.push(q.cpu.reg[4]! | 0), 0));
   q.monster(0);
   q.frame();
+  assert.deepEqual(rejoin, [ZENNY]);
   assert.deepEqual(said, [
     ["pact", ZENNY, ZENNY * 1.5],
     ["perks", -ZENNY / 2, -PENALTY / 2],

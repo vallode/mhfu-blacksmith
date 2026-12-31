@@ -321,9 +321,11 @@ static void undraw(u32 n) {
  * faints are counted by the zenny, so that goes once it's over.
  */
 static void no_zenny(u8 *q) {
+  const s32 was = *(s32 *)(q + HUD_QUEST + QUEST_REWARD);
   *(s32 *)(q + HUD_QUEST + QUEST_REWARD) = rf_emergency_stake ? (s32)rf_emergency_stake() : 0;
   *(s32 *)(q + HUD_QUEST + QUEST_PENALTY) = 0;
   if (rf_perks_zenny_lost) rf_perks_zenny_lost();
+  if (rf_rejoin_zenny_moved) rf_rejoin_zenny_moved(was);
 }
 static void no_pay(u8 *q, u32 why) {
   if (rf_emergency_second && rf_emergency_second() && !q[HUD_QUEST + QUEST_STATE]) no_pay_due = 1;
@@ -759,6 +761,7 @@ static void soul_unpay(u8 *q) {
     reward_seen = *reward;
     if (rf_perks_zenny_cut) rf_perks_zenny_cut(paid - *reward, cost - *penalty);
     if (rf_elite_zenny_moved) rf_elite_zenny_moved(paid);
+    if (rf_rejoin_zenny_moved) rf_rejoin_zenny_moved(paid);
   }
   undraw(soul_draws);
   soul_zenny = 0;
@@ -930,6 +933,7 @@ static void lose_jackpot(u8 *q, u32 why) {
   *reward = reward_seen = left;
   *penalty = jackpot_penalty;
   if (rf_elite_zenny_moved) rf_elite_zenny_moved(was);
+  if (rf_rejoin_zenny_moved) rf_rejoin_zenny_moved(was);
 }
 
 /*

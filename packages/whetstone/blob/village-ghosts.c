@@ -138,7 +138,6 @@ void rf_release_packet(const u8 *in, u32 size);
 #define TAGS 8            /* copies named: the nearest drawn (a tag is two of the printer's 128 runs a layer) */
 
 /* A unit. */
-#define HIDDEN 0x4
 #define QUEUED 0x2            /* FLAGS: queued to draw this frame */
 #define SEE_THROUGH_LAYER 7   /* the draw layer of see-through hunters */
 #define ALPHA 0x230
@@ -535,7 +534,7 @@ static void despawn(u32 p) {
  * itself (queue_templates).
  */
 static void hold(u8 *g, u32 kind, const float *at) {
-  *(u32 *)(g + UNIT_FLAGS) |= HIDDEN;
+  *(u32 *)(g + UNIT_FLAGS) |= UNIT_HIDDEN;
   g[ALPHA] = GHOST_ALPHA - FADE_STEP; /* the game's fade adds a step before drawing */
   for (u32 k = 0; k < POSITIONS; k++) {
     float *to = (float *)(g + positions[k]);

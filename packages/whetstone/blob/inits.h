@@ -160,6 +160,8 @@ INIT(weapon_history)
 INIT(weapon_boon)
 INIT(intro)
 INIT(extra_hunter)
+/* Its call (the session's, by its site) is its own: its place doesn't matter. */
+INIT(hunt_rejoin)
 INIT(pouch_slots)
 INIT(village_ghosts)
 INIT(hall_marks)

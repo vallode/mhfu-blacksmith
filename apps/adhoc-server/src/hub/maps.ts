@@ -6,19 +6,21 @@ import { REMEMBERED_MAX } from "./constants.js";
 /**
  * Keeps a value under a player's key as the newest, and lets go of the oldest: those that `old` says
  * have had their time, and any past REMEMBERED_MAX. A Map goes by when a key was last put in, so
- * it only ever looks at the front.
+ * it only ever looks at the front. `lost` is told of each let go.
  */
 export function remember<T>(
   map: Map<string, T>,
   key: string,
   value: T,
   old: (value: T) => boolean = () => false,
+  lost?: (key: string, value: T) => void,
 ): void {
   map.delete(key);
   map.set(key, value);
   for (const [first, kept] of map) {
     if (map.size <= REMEMBERED_MAX && !old(kept)) return;
     map.delete(first);
+    lost?.(first, kept);
   }
 }
 

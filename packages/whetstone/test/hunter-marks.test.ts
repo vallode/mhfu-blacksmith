@@ -19,12 +19,15 @@ const EXPECTED: Record<Region, { call: number; cap: number; table: number }> = {
   JP: { call: 0x088357f0, cap: 0x0882b078, table: 0x089383b0 },
   FUC: { call: 0x088357f0, cap: 0x0882b078, table: 0x089383b0 },
 };
-/** The quest name plate's weapon icon call, its coloured sprite routine and the plate's colours. */
-const PLATE_EXPECTED: Record<Region, { call: number; sprite: number; colours: number }> = {
-  EU: { call: 0x08841c30, sprite: 0x0882b624, colours: 0x0893abac },
-  US: { call: 0x08841c30, sprite: 0x0882b624, colours: 0x0893accc },
-  JP: { call: 0x08841c4c, sprite: 0x0882b868, colours: 0x089380f4 },
-  FUC: { call: 0x08841c4c, sprite: 0x0882b868, colours: 0x089380f4 },
+/** The quest name plate's routine, its weapon icon call, its coloured sprite routine and the plate's colours. */
+const PLATE_EXPECTED: Record<
+  Region,
+  { start: number; call: number; sprite: number; colours: number }
+> = {
+  EU: { start: 0x08841ab4, call: 0x08841c30, sprite: 0x0882b624, colours: 0x0893abac },
+  US: { start: 0x08841ab4, call: 0x08841c30, sprite: 0x0882b624, colours: 0x0893accc },
+  JP: { start: 0x08841ad0, call: 0x08841c4c, sprite: 0x0882b868, colours: 0x089380f4 },
+  FUC: { start: 0x08841ad0, call: 0x08841c4c, sprite: 0x0882b868, colours: 0x089380f4 },
 };
 
 for (const region of Object.keys(EXPECTED) as Region[]) {

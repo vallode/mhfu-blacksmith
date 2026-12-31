@@ -13,7 +13,7 @@ import { G_RANK, questName, questMonster, questStars, questPlace } from "../labe
 import { readPact } from "../pacts.js";
 import { groupBssid, gameKey } from "../protocol.js";
 import { ENCODER, sameBytes } from "./bytes.js";
-import { Conn, type Group } from "./conn.js";
+import { Conn, type Group, type Hunt, who } from "./conn.js";
 import {
   LOADING_MS,
   CTL_LOADING_IDLE_MS,
@@ -25,6 +25,7 @@ import {
   PLACES_MS,
 } from "./constants.js";
 import type { HubCore } from "./core.js";
+import { takeUp } from "./groups.js";
 import { allow } from "./per-second.js";
 
 /**
@@ -236,7 +237,12 @@ export class Halls {
     for (const { taker, outAt, slot } of out.sort((a, b) => a.outAt - b.outAt)) {
       const party = parties.find((p) => p.taker === taker && outAt - p.last < LEFT_TOGETHER_MS);
       if (party) {
-        party.hunters.push(slot);
+        // One hunter still, whose last login isn't known to be dead yet: at the newer one's place.
+        const last = party.hunters.findIndex(
+          (other) => who(members[other]!) === who(members[slot]!),
+        );
+        if (last < 0) party.hunters.push(slot);
+        else party.hunters[last] = Math.max(party.hunters[last]!, slot);
         party.last = outAt;
       } else parties.push({ taker, from: outAt, last: outAt, hunters: [slot] });
     }
@@ -314,8 +320,14 @@ export class Halls {
       if (sameBytes(conn.hallName, news.name)) return;
       if (this.tooMuchNews(conn)) return;
       this.hub.federation.tell({ t: "hall", ...this.hub.sessions.loginRef(conn), name: news.name });
-    } else if (news.state !== conn.hallState || news.taker !== conn.hallTaker) {
+    } else if (conn.onItIf || news.state !== conn.hallState || news.taker !== conn.hallTaker) {
       if (this.tooMuchNews(conn)) return;
+      if (conn.onItIf) {
+        // Another server may not have kept their quest.
+        this.inHall(conn, news);
+        for (const message of this.hub.federation.hallOf(conn)) this.hub.federation.tell(message);
+        return;
+      }
       this.hub.federation.tell({
         t: "hall",
         ...this.hub.sessions.loginRef(conn),
@@ -326,30 +338,83 @@ export class Halls {
     this.inHall(conn, news);
   }
 
+  /**
+   * When a hunter whose disc now says they're out went. One who's in the hall first leaves now; one who
+   * says so from the start is back on a quest that's under way, with nothing kept of it (AWAY_MS).
+   */
+  private wentOut(conn: Conn, taker: string): number {
+    const now = this.hub.now();
+    if (conn.hallState) return now;
+    const party = [...conn.group!.members].filter(
+      (m) => m !== conn && m.hallState === OUT && m.hallTaker === taker,
+    );
+    const outAt = Math.max(...party.map((m) => m.outAt ?? -Infinity));
+    return now - outAt >= LOADING_MS && Number.isFinite(outAt) ? outAt : now;
+  }
+
   /** What's known of a login's hunter in its hall, from its packets or its server. */
-  inHall(conn: Conn, news: { name: Uint8Array } | { state: number; taker: string }): void {
+  inHall(
+    conn: Conn,
+    news: { name: Uint8Array } | { state: number; taker: string; outFor?: number },
+  ): void {
     if ("name" in news) {
       if (sameBytes(conn.hallName, news.name)) return;
       conn.hallName = news.name;
       this.staleRoster(conn);
     } else {
+      const was = conn.onItIf;
+      conn.onItIf = undefined;
+      const on = was && !this.onAnother(conn, was, news) ? was : undefined;
+      if (on) takeUp(conn, on);
+      else if (was) {
+        if (was.quest) conn.lastQuest = { ...was.quest, at: this.hub.now() };
+        this.endsQuest(conn, was.quest?.id);
+      }
+      if (was) this.staleRoster(conn);
       // Said again every 2 seconds, mostly the same.
       if (news.state === conn.hallState && news.taker === conn.hallTaker) return;
       this.staleRoster(conn);
-      if (news.state === OUT && conn.hallState !== OUT) conn.outAt = this.hub.now();
+      if (news.state === OUT && conn.hallState !== OUT)
+        conn.outAt = was ? this.hub.now() : this.wentOut(conn, news.taker);
       // Back in the hall it isn't hunting, though it may be at the gate for the next quest.
       if (news.state !== conn.hallState) {
         conn.places = undefined;
         conn.huntingAt = undefined;
-        if (news.state < AT_GATE) {
+        // One just back in the group whose quest is over: its first word may be from the gate.
+        if (news.state < AT_GATE || on) {
           if (conn.hallState === OUT && conn.quest)
             conn.lastQuest = { ...conn.quest, at: this.hub.now() };
+          if (conn.hallState === OUT) this.endsQuest(conn);
           conn.quest = undefined;
         }
       }
       conn.hallState = news.state;
       conn.hallTaker = news.taker;
     }
+  }
+
+  /** In the log, the one with this ID if it's given: it may know of the next already. Not another player's on the same MAC. */
+  private endsQuest(conn: Conn, quest?: number): void {
+    // Nor while their last login is on it, not known to be dead yet: it's over as that goes (Groups.leave).
+    const last = [...conn.group!.members].some(
+      (m) => m !== conn && m.hallState === OUT && who(m) === who(conn),
+    );
+    if (!last && this.hub.sessions.users.get(conn.mac!) === conn)
+      this.hub.options.quests?.end(conn.mac!, quest);
+  }
+
+  /** Whether one back in the group is out on another quest than they left it on (Conn.onItIf). */
+  private onAnother(
+    conn: Conn,
+    was: Hunt,
+    { state, taker, outFor }: { state: number; taker: string; outFor?: number },
+  ): boolean {
+    if (state !== OUT) return false;
+    if (taker !== was.hallTaker || (conn.quest && was.quest && conn.quest.id !== was.quest.id))
+      return true;
+    return (
+      outFor !== undefined && this.hub.now() - outFor - (was.outAt ?? -Infinity) >= LEFT_TOGETHER_MS
+    );
   }
 
   /** A hunter's place, from a game out on a quest (PLACES_MS). */

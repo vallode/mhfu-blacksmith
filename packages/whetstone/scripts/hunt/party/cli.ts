@@ -35,10 +35,15 @@ async function run(
     apart: number;
   },
 ): Promise<boolean> {
+  // Part of what tells a build from another (layout.ts), so it's this test's alone.
+  const given = process.env.HUNT_TESTING;
+  if (test.testing) process.env.HUNT_TESTING = [given, test.testing].filter(Boolean).join(",");
   const { dir: build, base } = await buildOf(options.whetstone);
   const others = options.others
     ? { ...(await buildOf(options.others)), whetstone: options.others }
     : undefined;
+  if (given === undefined) delete process.env.HUNT_TESTING;
+  else process.env.HUNT_TESTING = given;
   const dir = outputFolder(
     "party",
     `${path.basename(build)}-${test.name}-${options.seed}${options.servers > 1 ? `-${options.servers}x${options.apart}` : ""}${others ? `-with-${path.basename(others.dir)}` : ""}`,
@@ -155,10 +160,11 @@ export async function partyMain(argv: string[]): Promise<number> {
     if (!existsSync(path.join(folder, "src/run.ts")))
       throw new Usage(`${folder} isn't a packages/whetstone folder.`);
   }
-  // The others are the hunters past the first two.
-  const mixes = (t: PartyTest) => !others || (t.hunters ?? 4) > 2;
+  // The others are the hunters past the first two; an older folder may not have a testing option.
+  const mixes = (t: PartyTest) => !others || ((t.hunters ?? 4) > 2 && !t.testing);
   const small = names.find((n) => !mixes(TESTS.find((t) => t.name === n)!));
-  if (small !== undefined) throw new Usage(`${small} has two hunters: none for --others.`);
+  if (small !== undefined)
+    throw new Usage(`${small} has two hunters or a testing option: not with --others.`);
   let passed = true;
   for (const test of TESTS.filter((t) => (names.length ? names.includes(t.name) : mixes(t)))) {
     // A test at a time: between two of them, whoever waits gets a turn.

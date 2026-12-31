@@ -1011,7 +1011,11 @@ test("a jackpot lost tells Guild Insurance and the elites what it took back, whi
   const exhausted = penalty(/^Exhausted: seen, -80% stamina regen$/);
   const CUT = 0x08b0ee00;
   const MOVED = 0x08b0ee80;
-  const externs = { ...EXTERNS, rf_perks_zenny_cut: CUT, rf_elite_zenny_moved: MOVED };
+  const REJOIN = 0x08b0ef00;
+  const externs = {
+    ...{ ...EXTERNS, rf_perks_zenny_cut: CUT, rf_elite_zenny_moved: MOVED },
+    rf_rejoin_zenny_moved: REJOIN,
+  };
   const { q } = questOffering(
     exhausted,
     1,
@@ -1022,6 +1026,8 @@ test("a jackpot lost tells Guild Insurance and the elites what it took back, whi
   q.cpu.native.set(CUT, () => (told.push([q.cpu.reg[4]! | 0, q.cpu.reg[5]! | 0]), 0));
   const was: number[] = [];
   q.cpu.native.set(MOVED, () => (was.push(q.cpu.reg[4]! | 0), 0));
+  const rejoin: number[] = [];
+  q.cpu.native.set(REJOIN, () => (rejoin.push(q.cpu.reg[4]! | 0), 0));
   const zenny = () => [q.cpu.u32(QUEST + 0x14), q.cpu.u32(QUEST + 0x18)] as const;
   const plain = zenny();
   take(q, exhausted);
@@ -1033,6 +1039,7 @@ test("a jackpot lost tells Guild Insurance and the elites what it took back, whi
   assert.deepEqual(zenny(), [plain[0] - plain[1], plain[1]]);
   assert.deepEqual(told, [[carted[0] - zenny()[0], carted[1] - zenny()[1]]]);
   assert.deepEqual(was, [carted[0]], "and the elites, what was there before");
+  assert.deepEqual(rejoin, [carted[0]], "and hunt rejoin");
 });
 
 test("an elite that comes after the seal keeps its zenny when the jackpot is lost", () => {
@@ -1230,6 +1237,28 @@ test("capture or nothing: a kill is no pay, a capture keeps it", () => {
   again.frame();
   assert.equal(again.cpu.u32(QUEST + 0x14), was);
   assert.ok(was > 0);
+});
+
+test("no pay tells hunt rejoin what it took, which isn't faints", () => {
+  const capture = penalty(/^Capture/);
+  const REJOIN = 0x08b0ef00;
+  const externs = { ...EXTERNS, rf_rejoin_zenny_moved: REJOIN };
+  const { q } = questOffering(
+    capture,
+    1,
+    "hunt",
+    quest(POOL, [LARGE], ANY_LEVEL, DEFAULT_DROPS, LEVEL_FN, 800, FREE_SLOT_FN, externs),
+  );
+  const was: number[] = [];
+  q.cpu.native.set(REJOIN, () => (was.push(q.cpu.reg[4]! | 0), 0));
+  const m = q.monster(0, 3000, 1);
+  take(q, capture);
+  q.frame();
+  const sealed = q.cpu.u32(QUEST + 0x14);
+  q.cpu.setU16(m + 0x2e4, 0);
+  q.frame();
+  assert.equal(q.cpu.u32(QUEST + 0x14), 0);
+  assert.deepEqual(was, [sealed]);
 });
 
 test("capture or nothing: the kill that completes the quest is no pay; one after it is", () => {

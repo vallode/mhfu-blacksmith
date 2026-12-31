@@ -215,7 +215,11 @@ export class Psp {
     const out = openSync(logFile, "w");
     const port = await freePort();
     const { adhoc } = options;
-    const [command, ...rest] = [...LOCAL_ONLY, ...(adhoc ? through(adhoc) : []), HEADLESS];
+    const [command, ...rest] = [
+      ...LOCAL_ONLY,
+      ...(adhoc ? through(adhoc, options.dir) : []),
+      HEADLESS,
+    ];
     const child = spawn(
       command!,
       [

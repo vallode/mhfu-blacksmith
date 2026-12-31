@@ -329,6 +329,15 @@ export class Pacts {
     return { to, packet, ...(news.length && { news: news.join("; ") }) };
   }
 
+  /**
+   * The hall's group is gone, but some of it may be back: a round decided is theirs still, for KEEP_MS. A vote
+   * under way isn't, as whoever departs next from the hall would find its time up.
+   */
+  forgetVote(group: string): void {
+    const phase = this.rounds.get(group)?.phase;
+    if (phase === GATHERING || phase === VOTING) this.rounds.delete(group);
+  }
+
   /** The hall's group is gone: its round with it. */
   forget(group: string): void {
     this.rounds.delete(group);

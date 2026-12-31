@@ -82,6 +82,10 @@ menus:
     pnpm --filter whetstone hunt party dropout --seed 1
     pnpm --filter whetstone hunt party quitter --seed 1
     pnpm --filter whetstone hunt party silence --seed 1
+    pnpm --filter whetstone hunt party hunt-rejoin --seed 1
+    pnpm --filter whetstone hunt party hunt-rejoin-apart --seed 1
+    pnpm --filter whetstone hunt party hunt-rejoin-shown --seed 1
+    pnpm --filter whetstone hunt party hunt-rejoin-shown-two --seed 1
     pnpm --filter whetstone hunt party pact
     pnpm --filter whetstone hunt party pact-cutscene
     pnpm --filter whetstone hunt party wide-area
@@ -147,6 +151,11 @@ with an even seed, the host's, by a proxy between the games and the server
 (`party/weather.ts`). After 45 s of it every game must still show the others
 where they stand; then the quest ends with that hunter quiet, and the rest must
 be home within 60 s.
+
+`hunt-rejoin` splits a party in its quest and has it put back together, twice, on
+a disc built with a testing option ([Joining a hunt that's under way](hunt-rejoin.md#testing-it)).
+`hunt-rejoin-apart` does it once, after each half went its own way. `hunt-rejoin-shown`,
+and `-two` with a party of two, check what each hunter is told meanwhile, with pictures.
 
 `quest-board` times the Quest Board with three hunters: how long it takes to open,
 in an empty hall and with the others there, one of them with no quest, and how

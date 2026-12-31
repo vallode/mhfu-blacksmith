@@ -646,6 +646,34 @@ test("a server stopping, a player leaving and one that stopped reading are told 
   for (const p of [a, b, c]) (p.ctl.destroy(), p.po.destroy());
 });
 
+test("a server that stops says what the quests under way came to", async () => {
+  const lines: string[] = [];
+  const server = await startServer({
+    ...{ host: "127.0.0.1", ctlPort: 0, poPort: 0, statsHost: "127.0.0.1", flushMs: 0 },
+    log: (l) => lines.push(l),
+  });
+  const core = coreOf(server.hub);
+  const quests = core.options.quests!;
+  const stats = new Uint8Array(32 + 40 * 4);
+  new DataView(stats.buffer).setUint32(0, 0x32545348, true);
+  new DataView(stats.buffer).setUint16(4, 2, true);
+  quests.packet("020000000009", "P9", "MHP2Q000", stats);
+  quests.lost("020000000009", "P9");
+  // Another is out on theirs, connected.
+  const p = await player(server, 1);
+  p.ctl.write(Buffer.concat([Buffer.of(3), Buffer.of(2), Buffer.from("MHP2Q000")]));
+  const conn = [...core.registry.conns.values()].find((c) => c.kind === "ctl")!;
+  await until("the hall", () => conn.group?.text === "MHP2Q000");
+  Object.assign(conn, { product: "WHST00001", hallState: 5, huntingAt: Date.now() });
+  quests.packet(conn.mac!, "P1", "MHP2Q000", stats);
+  await server.close();
+  for (const name of ["P1", "P9"])
+    assert.equal(lines.filter((l) => new RegExp(`${name} done`).test(l)).length, 1);
+  assert.ok(!lines.some((l) => /P1.*lost their connection/.test(l)));
+  p.ctl.destroy();
+  p.po.destroy();
+});
+
 test("with no folder for records, /latency and /days aren't there and /log is the memory's", async () => {
   const server = await startServer({
     ...{ host: "127.0.0.1", ctlPort: 0, poPort: 0, statsHost: "127.0.0.1", statsPort: 0 },

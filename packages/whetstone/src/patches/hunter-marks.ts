@@ -87,7 +87,7 @@ const PLATE_ICON_SEARCH = 0x300;
 export function findPlateIcon(
   game: GameData,
   hallTable: number,
-): { call: number; sprite: number; colours: number } | string {
+): { start: number; call: number; sprite: number; colours: number } | string {
   const segment = codeSegment(game.eboot);
   if (!segment) return "the EBOOT isn't an ELF";
   const [plate] = findUnique(game.eboot, segment, [masked(PLATE_SIGNATURE)], maskImmediates);
@@ -109,6 +109,7 @@ export function findPlateIcon(
   if (table !== hallTable) return "the quest name plates' weapon icons aren't the name tags'";
   const call = found + PLATE_ICON_CALL * 4;
   return {
+    start: plate,
     call,
     sprite: jumpTarget(word(call), call),
     colours: hiLo(word(plate + PLATE_COLOURS_LUI * 4), word(plate + PLATE_COLOURS_ADDIU * 4)),
@@ -137,7 +138,7 @@ export function findWho(game: GameData) {
       rf_who_plate_colours: plate.colours,
     },
     icon,
-    plate: { call: plate.call, sprite: plate.sprite },
+    plate: { start: plate.start, call: plate.call, sprite: plate.sprite },
   };
 }
 

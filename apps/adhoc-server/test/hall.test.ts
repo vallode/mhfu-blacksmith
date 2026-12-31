@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  AWAY_MS,
   CTL_HALL_IDLE_MS,
   CTL_LOADING_IDLE_MS,
   CTL_QUEST_IDLE_MS,
@@ -29,10 +30,14 @@ import {
   type RosterParty,
 } from "../src/hall.js";
 import { EventQuests } from "../src/events.js";
+import { QuestLog, SILENT_MS } from "../src/quest-log.js";
 import { identityPacket } from "../src/ghost.js";
-import { PACT, PACT_SIZE, PACT_VERSION } from "../src/pacts.js";
+import { PACT, PACT_SIZE, PACT_VERSION, Pacts } from "../src/pacts.js";
 import { HEADER, packet } from "../src/link.js";
 import { World, Clock } from "./linked.js";
+import { coreOf } from "./core-of.js";
+import { pactSocketOf } from "../src/hub/beacon.js";
+import { REMEMBERED_MAX } from "../src/hub/constants.js";
 import { questName } from "../src/labels.js";
 import {
   BEACON,
@@ -106,14 +111,24 @@ function pdp(dst: Uint8Array, dport: number, payload: Uint8Array): Uint8Array {
   return out;
 }
 
-function player(hub: Hub, n: number, group: string, product = "WHST00002", nick = `P${n}`) {
+function player(
+  hub: Hub,
+  n: number,
+  group: string,
+  product = "WHST00002",
+  nick = `P${n}`,
+  ip?: string,
+  port = 20000,
+) {
   const ctl = new FakeLink();
+  ctl.ip = ip;
   hub.open("ctl", ctl);
   hub.data(ctl, login(mac(n), nick, product));
   hub.data(ctl, connect(group));
   const po = new FakeLink();
+  po.ip = ip;
   hub.open("po", po);
-  hub.data(po, init(mac(n), 20000));
+  hub.data(po, init(mac(n), port));
   return { ctl, po };
 }
 
@@ -810,6 +825,496 @@ test("a taker back early and out again with others is another party than the fir
   ]);
 });
 
+/** Two hunters 2 minutes into a quest, and what's said of it. */
+function hunting(product?: string, ip?: string) {
+  let now = 0;
+  const lines: string[] = [];
+  const quests = new QuestLog({ log: (line) => lines.push(line), now: () => now });
+  const forgot: string[] = [];
+  const pacts = new Pacts();
+  pacts.forget = (key) => void forgot.push(key);
+  const hub = new Hub({ flushMs: 0, now: () => now, quests, pacts });
+  const hunters = [1, 2].map((n) => player(hub, n, "MHP2Q001", product, undefined, ip));
+  const stats = new Uint8Array(32 + 40 * 4);
+  new DataView(stats.buffer).setUint32(0, 0x32545348, true);
+  new DataView(stats.buffer).setUint16(4, 2, true);
+  const says = (p: ReturnType<typeof player>) => hub.data(p.po, pdp(BEACON_BSSID, 20109, stats));
+  for (const p of hunters) {
+    hub.data(p.po, taken(5, 1));
+    hub.data(p.po, pact(2));
+    says(p);
+  }
+  const tick = (ms: number) => {
+    now += ms;
+    // The other plays on.
+    hub.data(hunters[1]!.ctl, Uint8Array.of(OPCODE_PING));
+    says(hunters[1]!);
+    hub.sweep();
+    quests.sweep();
+  };
+  tick(LOADING_MS);
+  hunters.forEach(says);
+  hub.data(hunters[0]!.ctl, Uint8Array.of(OPCODE_PING));
+  tick(LOADING_MS);
+  return {
+    ...{ hub, tick, says, forgot },
+    lost: hunters[0]!,
+    other: hunters[1]!,
+    out: () =>
+      hub
+        .shownHalls()
+        .get(1)
+        ?.out.map((o) => [o.hunters, o.minutes, o.quest]),
+    said: () => lines.splice(0).map((line) => line.slice(line.indexOf('"P') + 5).split(":")[0]!),
+  };
+}
+
+test("a hunter lost in the middle of a quest is on it still once back in the hall", () => {
+  const ways: Record<string, (hub: Hub, p: ReturnType<typeof player>) => void> = {
+    "their connection closed": (hub, p) => hub.closed(p.ctl),
+    "their disc left the group to join it again": (hub, p) =>
+      hub.data(p.ctl, Uint8Array.of(OPCODE_DISCONNECT)),
+  };
+  for (const [name, way] of Object.entries(ways)) {
+    const h = hunting();
+    const was = h.out();
+    assert.deepEqual(was, [[2, 2, questName(2)]]);
+    h.said();
+    way(h.hub, h.lost);
+    assert.deepEqual(h.out(), [[1, 2, questName(2)]], name);
+    const says = name.includes("closed") ? "lost their connection" : "left the hall's group";
+    assert.deepEqual(h.said(), [says], name);
+    h.tick(CTL_QUEST_IDLE_MS + 30_000);
+    assert.deepEqual(h.said().filter((line) => line.startsWith("done")).length, 0, name);
+    const back = name.includes("closed") ? player(h.hub, 1, "MHP2Q001") : h.lost;
+    if (back === h.lost) h.hub.data(back.ctl, connect("MHP2Q001"));
+    assert.deepEqual(h.out(), [[1, 4, questName(2)]], "or it may be home");
+    h.hub.data(back.po, taken(5, 1));
+    assert.deepEqual(h.out(), [[2, 4, questName(2)]], name);
+    h.says(back);
+    assert.deepEqual(h.said(), ["back after 2"], name);
+  }
+});
+
+test("a hunter back before their last login is known to be dead is on their quest too", () => {
+  // Silent for a minute, its last login goes as the new one comes; heard from just now, it stays.
+  for (const silent of [true, false]) {
+    const h = hunting();
+    if (!silent) h.hub.data(h.lost.ctl, Uint8Array.of(OPCODE_PING));
+    const back = player(h.hub, 1, "MHP2Q001");
+    assert.equal(h.lost.ctl.closedWith !== undefined, silent);
+    h.hub.data(back.po, taken(5, 1));
+    assert.deepEqual(h.out(), [[2, 2, questName(2)]], "once");
+    h.hub.closed(h.lost.ctl);
+    assert.deepEqual(h.out(), [[2, 2, questName(2)]]);
+    h.says(back);
+    h.tick(1000);
+    assert.ok(!h.said().some((line) => line.startsWith("done")));
+  }
+});
+
+test("a lost hunter's quest is over when they don't come back in time, or go elsewhere", () => {
+  const late = hunting();
+  late.said();
+  late.hub.closed(late.lost.ctl);
+  late.tick(AWAY_MS - 1);
+  assert.ok(!late.said().some((line) => line.startsWith("done")));
+  late.tick(1);
+  assert.equal(late.said().filter((line) => line.startsWith("done")).length, 1);
+  player(late.hub, 1, "MHP2Q001");
+  assert.equal(late.out()![0]![0], 1, "in the hall, on no quest");
+
+  const gone = hunting();
+  gone.said();
+  gone.hub.closed(gone.lost.ctl);
+  gone.said();
+  player(gone.hub, 1, "POKKE");
+  assert.match(gone.said()[0]!, /^done/);
+  player(gone.hub, 1, "MHP2Q001");
+  assert.equal(gone.out()![0]![0], 1);
+});
+
+test("a lost hunter back in the hall whose disc says nothing of the quest is on it no more", () => {
+  const h = hunting();
+  h.said();
+  h.hub.closed(h.lost.ctl);
+  const back = player(h.hub, 1, "MHP2Q001");
+  for (let ms = 0; ms < SILENT_MS - 1000; ms += 1000) {
+    h.hub.data(back.ctl, Uint8Array.of(OPCODE_PING));
+    h.tick(1000);
+  }
+  assert.deepEqual(h.said(), ["lost their connection"]);
+  h.hub.data(back.ctl, Uint8Array.of(OPCODE_PING));
+  h.tick(1000);
+  assert.match(h.said()[0]!, /^done/);
+});
+
+test("one whose disc leaves the group twice before it says a thing is on its quest still", () => {
+  const h = hunting();
+  for (let k = 0; k < 2; k++) {
+    h.hub.data(h.lost.ctl, Uint8Array.of(OPCODE_DISCONNECT));
+    h.hub.data(h.lost.ctl, connect("MHP2Q001"));
+  }
+  h.hub.data(h.lost.po, taken(5, 1));
+  assert.deepEqual(h.out(), [[2, 2, questName(2)]]);
+});
+
+test("one who left their quest is done with it as their disc says it's in the hall", () => {
+  const h = hunting();
+  h.said();
+  h.hub.data(h.lost.ctl, Uint8Array.of(OPCODE_DISCONNECT));
+  h.hub.data(h.lost.ctl, connect("MHP2Q001"));
+  assert.deepEqual(h.said(), ["left the hall's group"]);
+  h.hub.data(h.lost.po, taken(1, 1));
+  assert.match(h.said()[0]!, /^done/);
+});
+
+test("one whose quest is over is done with it though their first word is from the gate", () => {
+  for (const cut of [false, true]) {
+    const h = hunting();
+    h.said();
+    if (cut) h.hub.closed(h.lost.ctl);
+    else h.hub.data(h.lost.ctl, Uint8Array.of(OPCODE_DISCONNECT));
+    const back = cut ? player(h.hub, 1, "MHP2Q001") : h.lost;
+    if (!cut) h.hub.data(back.ctl, connect("MHP2Q001"));
+    assert.equal(h.said().length, 1);
+    h.hub.data(back.po, taken(4, 1));
+    assert.match(h.said()[0]!, /^done/);
+    h.hub.closed(h.other.ctl);
+    h.hub.data(back.po, taken(5, 1));
+    assert.deepEqual(h.out(), [[1, 0, undefined]], "out on another");
+  }
+});
+
+test("one with two logins is answered at the newer, not at the closed relay of the last", () => {
+  const h = hunting();
+  h.hub.data(h.lost.ctl, Uint8Array.of(OPCODE_PING));
+  const back = player(h.hub, 1, "MHP2Q001");
+  h.hub.data(back.po, pact(2));
+  assert.equal(h.lost.ctl.closedWith, undefined);
+  const core = coreOf(h.hub);
+  const socket = pactSocketOf(
+    core.groups.groups.get(core.sessions.users.get("020000000001")!.group!.key)!,
+    "020000000001",
+  );
+  assert.equal(socket?.conn.closed, false);
+});
+
+test("one out on another quest stays on it as their last login goes", () => {
+  const h = hunting();
+  h.hub.data(h.lost.ctl, Uint8Array.of(OPCODE_PING));
+  const back = player(h.hub, 1, "MHP2Q001");
+  h.hub.data(back.po, taken(1, 1));
+  h.hub.data(back.po, pact(3));
+  h.hub.data(back.po, taken(5, 1));
+  h.hub.closed(h.lost.ctl);
+  h.hub.closed(h.other.ctl);
+  assert.deepEqual(
+    h.out()!.map(([, , quest]) => quest),
+    [questName(3)],
+  );
+});
+
+test("a quest the server never heard of is known once its hunter is back and says it", () => {
+  const h = hunting();
+  const users = coreOf(h.hub).sessions.users;
+  users.get("020000000001")!.quest = undefined;
+  h.hub.closed(h.lost.ctl);
+  const back = player(h.hub, 1, "MHP2Q001");
+  h.hub.data(back.po, pact(2));
+  h.hub.data(back.po, taken(5, 1));
+  assert.equal(users.get("020000000001")!.quest?.id, 2);
+});
+
+test("one whose disc left the group and is out on another quest isn't put back on the last", () => {
+  const left = () => {
+    const h = hunting();
+    h.said();
+    h.hub.data(h.lost.ctl, Uint8Array.of(OPCODE_DISCONNECT));
+    h.hub.data(h.lost.ctl, connect("MHP2Q001"));
+    return h;
+  };
+  // Another hunter's, or the same one's with its PACT heard first.
+  const other = left();
+  other.hub.data(other.lost.po, taken(5, 9));
+  assert.deepEqual(other.out(), [
+    [1, 2, questName(2)],
+    [1, 0, undefined],
+  ]);
+  assert.match(other.said().at(-1)!, /^done/);
+  const again = left();
+  again.hub.data(again.lost.po, pact(3));
+  again.hub.data(again.lost.po, taken(5, 1));
+  assert.equal(coreOf(again.hub).sessions.users.get("020000000001")?.quest?.id, 3);
+  assert.deepEqual(again.out(), [
+    [1, 2, questName(2)],
+    [1, 0, questName(3)],
+  ]);
+  assert.match(again.said().at(-1)!, /^done/);
+});
+
+test("one a linked server missed going out on another quest isn't put back on the last there", () => {
+  for (const same of [true, false]) {
+    const clock = new Clock();
+    const world = new World(2, clock);
+    const ctl = world.open("ctl", 0);
+    world.data(ctl, login(mac(1), "P1", "WHST00002"));
+    world.data(ctl, connect("MHP2Q001"));
+    const po = world.open("po", 0);
+    world.data(po, init(mac(1), 20000));
+    world.data(po, taken(5, 1));
+    world.data(po, pact(2));
+    clock.now += 180_000;
+    world.part(0, 1);
+    clock.now += 60_000;
+    if (!same) {
+      world.data(po, taken(1, 1));
+      world.data(po, taken(5, 1));
+    }
+    clock.now += 60_000;
+    world.join(0, 1);
+    assert.match(listedOn(world, 0)[0]!, same ? /5/ : /1/);
+    assert.deepEqual(listedOn(world, 1), listedOn(world, 0), String(same));
+  }
+});
+
+test("those kept who may be back are only so many, and one let go is done with their quest", () => {
+  const h = hunting();
+  h.said();
+  h.hub.closed(h.lost.ctl);
+  h.said();
+  const { away } = coreOf(h.hub).groups;
+  const [was] = away.values();
+  for (let n = 0; n < REMEMBERED_MAX; n++) away.set(`other ${n}`, { ...was!, mac: `${n}` });
+  h.tick(LOADING_MS);
+  h.hub.closed(h.other.ctl);
+  assert.equal(away.size, REMEMBERED_MAX);
+  assert.ok(h.said().some((line) => line.startsWith("done")));
+});
+
+test("a hunter with two logins is one of their party, till the last is known to be dead", () => {
+  const h = hunting();
+  h.hub.data(h.lost.ctl, Uint8Array.of(OPCODE_PING));
+  const back = player(h.hub, 1, "MHP2Q001");
+  h.hub.data(back.po, taken(5, 1));
+  assert.equal(h.lost.ctl.closedWith, undefined);
+  assert.deepEqual(h.out(), [[2, 2, questName(2)]]);
+});
+
+test("one back in the hall doesn't end the quest of another player on their MAC", () => {
+  const h = hunting(undefined, "10.0.0.1");
+  h.hub.data(h.lost.ctl, Uint8Array.of(OPCODE_PING));
+  const other = player(h.hub, 1, "MHP2Q001", "WHST00002", "Somebody", "10.0.0.2", 20001);
+  h.hub.data(other.po, taken(5, 3));
+  h.says(other);
+  h.said();
+  const hunters = () => h.out()!.map(([hunters]) => hunters);
+  assert.deepEqual(hunters(), [2, 1]);
+  h.hub.data(h.lost.po, taken(1, 1));
+  assert.deepEqual(hunters(), [1, 1], "the first is in the hall");
+  assert.ok(!h.said().some((line) => line.startsWith("done")));
+});
+
+test("one back after too long isn't taken for one who just left with the party", () => {
+  const h = hunting();
+  h.hub.closed(h.lost.ctl);
+  h.tick(AWAY_MS);
+  const was = h.out();
+  const back = player(h.hub, 1, "MHP2Q001");
+  h.hub.data(back.po, taken(5, 1));
+  assert.deepEqual(h.out(), [[2, ...was![0]!.slice(1)]], "one party, out as long");
+  // Silent for longer than one may be as its party loads.
+  for (let ms = 0; ms < CTL_LOADING_IDLE_MS + 5000; ms += 1000) h.tick(1000);
+  assert.equal(back.ctl.closedWith, undefined);
+});
+
+test("one lost whose newer login is home already is done with their quest", () => {
+  for (const home of [true, false]) {
+    const h = hunting();
+    h.said();
+    h.hub.data(h.lost.ctl, Uint8Array.of(OPCODE_PING));
+    const newer = player(h.hub, 1, home ? "MHP2Q001" : "POKKE");
+    if (home) h.hub.data(newer.po, taken(1, 1));
+    h.said();
+    h.hub.closed(h.lost.ctl);
+    assert.equal(h.said().filter((line) => line.startsWith("done")).length, 1);
+  }
+});
+
+test("another player on a hunter's MAC isn't put on their quest", () => {
+  for (const lost of [false, true]) {
+    const h = hunting();
+    if (lost) h.hub.closed(h.lost.ctl);
+    else h.hub.data(h.lost.ctl, Uint8Array.of(OPCODE_PING));
+    const was = h.out();
+    const other = player(h.hub, 1, "MHP2Q001", "WHST00002", "Somebody");
+    assert.deepEqual(h.out(), was);
+    if (!lost) continue;
+    h.hub.closed(other.ctl);
+    h.hub.data(player(h.hub, 1, "MHP2Q001").po, taken(5, 1));
+    assert.equal(h.out()![0]![0], 2, "it's kept for the one it's of");
+  }
+});
+
+test("one whose last two logins both went, and the first is still there, stays on their quest", () => {
+  const h = hunting();
+  const ping = (p: ReturnType<typeof player>) => h.hub.data(p.ctl, Uint8Array.of(OPCODE_PING));
+  ping(h.lost);
+  const second = player(h.hub, 1, "MHP2Q001");
+  h.hub.closed(second.ctl);
+  ping(h.lost);
+  const third = player(h.hub, 1, "MHP2Q001");
+  h.hub.closed(h.lost.ctl);
+  h.says(third);
+  h.said();
+  for (let ms = 0; ms <= AWAY_MS; ms += 10_000) {
+    ping(third);
+    h.says(third);
+    h.tick(10_000);
+  }
+  assert.ok(!h.said().some((line) => line.startsWith("done")));
+});
+
+test("a linked server that didn't see a hunter go is told they're back on their quest", () => {
+  const clock = new Clock();
+  const world = new World(2, clock);
+  const enter = () => {
+    const ctl = world.open("ctl", 0);
+    world.data(ctl, login(mac(1), "P1", "WHST00002"));
+    world.data(ctl, connect("MHP2Q001"));
+    const po = world.open("po", 0);
+    world.data(po, init(mac(1), 20000));
+    return { ctl, po };
+  };
+  const { ctl, po } = enter();
+  world.data(po, taken(5, 1));
+  world.data(po, pact(2));
+  clock.now += 180_000;
+  const was = listedOn(world, 0);
+  assert.equal(was.length, 1);
+  world.part(0, 1);
+  world.closed(ctl);
+  world.join(0, 1);
+  assert.deepEqual(listedOn(world, 1), []);
+  const back = enter();
+  // The same as ever, so it's no news to its own server.
+  world.data(back.po, taken(5, 1));
+  assert.deepEqual(listedOn(world, 0), was);
+  assert.deepEqual(listedOn(world, 1), was);
+});
+
+test("a linked server that didn't see a hunter's disc leave the group is told of their quest again", () => {
+  const clock = new Clock();
+  const world = new World(2, clock);
+  const ctl = world.open("ctl", 0);
+  world.data(ctl, login(mac(1), "P1", "WHST00002"));
+  world.data(ctl, connect("MHP2Q001"));
+  const po = world.open("po", 0);
+  world.data(po, init(mac(1), 20000));
+  world.data(po, taken(5, 1));
+  world.data(po, pact(2));
+  clock.now += 180_000;
+  const was = listedOn(world, 0);
+  world.part(0, 1);
+  world.data(ctl, Uint8Array.of(OPCODE_DISCONNECT));
+  world.join(0, 1);
+  world.data(ctl, connect("MHP2Q001"));
+  world.data(po, taken(5, 1));
+  assert.deepEqual(listedOn(world, 0), was);
+  assert.deepEqual(listedOn(world, 1), was);
+});
+
+test("one whose server goes down is on their quest still on the one they come to", () => {
+  const clock = new Clock();
+  const world = new World(2, clock);
+  const enter = (at: number) => {
+    const ctl = world.open("ctl", at);
+    world.data(ctl, login(mac(1), "P1", "WHST00002"));
+    world.data(ctl, connect("MHP2Q001"));
+    const po = world.open("po", at);
+    world.data(po, init(mac(1), 20000));
+    return po;
+  };
+  const po = enter(0);
+  world.data(po, taken(5, 1));
+  world.data(po, pact(2));
+  clock.now += 180_000;
+  const was = listedOn(world, 1);
+  assert.equal(was.length, 1);
+  world.part(0, 1);
+  const back = enter(1);
+  assert.deepEqual(listedOn(world, 1), [], "or it may be home");
+  world.data(back, taken(5, 1));
+  assert.deepEqual(listedOn(world, 1), was);
+});
+
+test("an older disc's hunter back in the hall has no quest to be back on", () => {
+  const h = hunting("WHST00001");
+  h.said();
+  h.hub.closed(h.lost.ctl);
+  assert.match(h.said()[0]!, /^done/);
+  player(h.hub, 1, "MHP2Q001", "WHST00001");
+  assert.equal(h.out()![0]![0], 1);
+});
+
+test("one more with a hunter's MAC and name doesn't take their quest while they're there", () => {
+  const h = hunting();
+  h.hub.data(h.lost.ctl, Uint8Array.of(OPCODE_PING));
+  const was = h.out();
+  const other = player(h.hub, 1, "MHP2Q001");
+  assert.deepEqual(h.out(), was);
+  h.hub.data(other.po, taken(2, 1));
+  h.hub.closed(h.lost.ctl);
+  assert.equal(h.out()![0]![0], 1, "nor once they're gone, in the hall");
+});
+
+test("two players on one MAC are each kept on their own quest", () => {
+  const h = hunting();
+  h.hub.data(h.lost.ctl, Uint8Array.of(OPCODE_PING));
+  // One in the village doesn't take the lost hunter's place.
+  const other = player(h.hub, 1, "POKKE", "WHST00002", "Somebody");
+  h.hub.closed(h.lost.ctl);
+  const back = player(h.hub, 1, "MHP2Q001");
+  h.hub.data(back.po, taken(5, 1));
+  assert.equal(h.out()![0]![0], 2);
+  // Both lost, one after the other.
+  h.hub.data(other.ctl, connect("MHP2Q001"));
+  h.hub.closed(other.po);
+  const po = new FakeLink();
+  h.hub.open("po", po);
+  h.hub.data(po, init(mac(1), 20000));
+  h.hub.closed(back.ctl);
+  h.hub.closed(other.ctl);
+  h.hub.data(player(h.hub, 1, "MHP2Q001").po, taken(5, 1));
+  assert.equal(h.out()![0]![0], 2);
+});
+
+test("a hunter whose network goes quiet is said to be lost, not done", () => {
+  const h = hunting();
+  h.says(h.lost);
+  h.tick(1500);
+  h.hub.data(h.lost.ctl, Uint8Array.of(OPCODE_PING));
+  h.said();
+  for (let ms = 0; ms < CTL_QUEST_IDLE_MS + 5000; ms += 1000) h.tick(1000);
+  assert.deepEqual(h.said(), ["lost their connection"]);
+});
+
+test("a hunter lost on the way into a quest has none to come back to", () => {
+  const { hub, lost } = party([[5, 2], [5, 2]]); // prettier-ignore
+  hub.closed(lost.ctl);
+  player(hub, 1, "MHP2Q009");
+  assert.equal(hub.shownHalls().get(9)!.out[0]!.hunters, 1);
+});
+
+test("what's kept for a hall's hunts outlasts its hunters while one may be back", () => {
+  const h = hunting();
+  h.hub.closed(h.lost.ctl);
+  h.hub.closed(h.other.ctl);
+  assert.deepEqual(h.forgot, []);
+  h.tick(AWAY_MS);
+  assert.deepEqual(h.forgot, [`${gameKey("WHST00002")}/MHP2Q001`]);
+});
+
 test("the public halls say each party's quest and the rank of the last one, and no names", () => {
   let now = 0;
   const events = new EventQuests([
@@ -962,4 +1467,41 @@ test("a player who changes state or quest without end is told of to linked serve
   world.data(po, taken(5, 1));
   world.data(po, pact(2));
   assert.deepEqual(listedOn(world, 1), ["1: 0, 0, Reckless Bulldrome Hunter (68, 1, 21, 50, 1)"]);
+});
+
+test("one back on their quest is listed by their hunter's name still, on every server", () => {
+  const enter = (world: World) => {
+    const ctl = world.open("ctl", 0);
+    world.data(ctl, login(mac(1), "user123", "WHST00002"));
+    world.data(ctl, connect("MHP2Q001"));
+    const po = world.open("po", 0);
+    world.data(po, init(mac(1), 20000));
+    return { ctl, po };
+  };
+  const names = (world: World, server: number) => {
+    const ctl = world.open("ctl", server);
+    world.data(ctl, login(mac(99), "Scanner", "WHST00002"));
+    ctl.take();
+    world.data(ctl, Uint8Array.of(OPCODE_SCAN));
+    const listed = roster(ctl.take());
+    world.closed(ctl);
+    return listed;
+  };
+  // Their last login gone first, unseen by the other server, or only after the new one.
+  for (const gone of ["first", "unseen", "after"]) {
+    const clock = new Clock();
+    const world = new World(2, clock);
+    const { ctl, po } = enter(world);
+    world.data(po, pdp(BEACON_BSSID, 20000, card("Bobby")));
+    world.data(po, taken(5, 1));
+    clock.now += 180_000;
+    if (gone === "unseen") world.part(0, 1);
+    if (gone === "after") world.data(ctl, Uint8Array.of(OPCODE_PING));
+    else world.closed(ctl);
+    if (gone === "unseen") world.join(0, 1);
+    world.data(enter(world).po, taken(5, 1));
+    if (gone === "after") world.closed(ctl);
+    for (const server of [0, 1])
+      assert.deepEqual(names(world, server), ["1:Bobby:5"], `${gone}, ${server}`);
+  }
 });

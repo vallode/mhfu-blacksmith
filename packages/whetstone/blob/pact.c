@@ -298,6 +298,8 @@ __attribute__((weak)) void rf_lost_health_anew(void);
 __attribute__((weak)) void rf_perks_zenny_cut(s32 reward, s32 penalty);
 /* elite.c's: and it leaves the elites' zenny in the reward, which was `was`. */
 __attribute__((weak)) void rf_elite_zenny_moved(s32 was);
+/* hunt-rejoin.c's, the same: it counts the party's faints by the reward. */
+__attribute__((weak)) void rf_rejoin_zenny_moved(s32 was);
 /* A pact took the whole pay: no faint's cut comes back on what an emergency leaves of it. */
 __attribute__((weak)) void rf_perks_zenny_lost(void);
 

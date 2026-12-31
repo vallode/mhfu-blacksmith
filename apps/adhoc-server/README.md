@@ -98,6 +98,14 @@ can stand in for them. On top:
   oldest's place), an address 64 and the server 1000; past those, and for
   PTP, it's dropped as before. A held one is replaced by one opened again
   from the same address on the same port.
+- **Lost in the middle of a quest.** A hunter whose login ends out on a quest, past its
+  loading, may be back: a disc joins its hall's group again by itself
+  ([Whetstone's side](../../packages/whetstone/docs/hunt-rejoin.md)). For 5
+  minutes (`AWAY_MS`; `src/hub/groups.ts`) each server keeps what it knew of
+  their quest by their MAC and name, and in the same hall they're on it again once their disc says it's out on it: their party, its
+  minutes and the quest's longer idle limit. In another group, out on another quest, or later, it's
+  over. The hall's Soullink is kept for them too, and its round of pacts for as long as any is
+  (2 minutes from its vote's end: their disc keeps the pacts it took), but an open vote goes on without them.
 - **Ghost versions.** Released discs send 56-byte `GHS1` ghost packets, a
   copy per peer; newer ones send `GHS2` state (24 bytes) and `GHI2` identity
   (96 bytes: name and equipment) to the hub (`src/ghost.ts` has the
@@ -424,6 +432,9 @@ ssh <you>@<server> "curl -s '127.0.0.1:8888/log?days=2&q=<MAC>'"
   - `sealed …`: the cards as this hunter has them. If they differ from the
     `decided` line's, the host's never reached them. \*
   - `fainted 4:32 in (1 so far)`.
+  - `lost their connection`, or `left the hall's group` where their game says
+    so (going home from a quest, too). Then `back after 1:35`, or the `done`
+    line: once they're in the hall, or 5 minutes later.
   - `lost the jackpot to a faint` (or a bounce), \*
     `kept the jackpot with Second Wind`, \*
     `gets no pay: a pact wasn't met`, \*

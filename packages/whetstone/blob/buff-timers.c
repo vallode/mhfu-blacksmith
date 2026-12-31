@@ -37,7 +37,6 @@ extern const u8 rf_buff_mode[];
 
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 
-#define STATUSES 0x424 /* u16 */
 #define STATUS_BITS 13
 #define SONGS 0x6cc /* u32 */
 #define SONG_BITS 19
@@ -144,7 +143,7 @@ _Static_assert(STATUS_BITS + SONG_BITS <= 32, "a buff is a bit of a u32");
 /* Every active buff into `buffs`, by its bit; the bits. Reads every timer, active or not, to know when it rises. */
 static u32 gather(const u8 *unit) {
   static const u8 white[3] = {255, 255, 255};
-  const u32 statuses = *(const u16 *)(unit + STATUSES) & ((1u << STATUS_BITS) - 1);
+  const u32 statuses = *(const u16 *)(unit + UNIT_STATUSES) & ((1u << STATUS_BITS) - 1);
   const u32 songs = *(const u32 *)(unit + SONGS) & ((1u << SONG_BITS) - 1);
   for (u32 b = 0; b < STATUS_BITS; b++)
     buffs[b] = (struct buff){rf_buff_status_sprites[b], white, 0, 0};

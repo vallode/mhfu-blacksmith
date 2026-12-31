@@ -369,6 +369,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [Joining the village online](docs/village-join.md): how Online gets there, and Auto-connect
 - [Village ghosts](docs/village-ghosts.md): the other hunters online in the village: the packets, the crowd, ghosts or normal, their equipment
 - [Online play and more hunters](docs/multiplayer.md): Online play; Linking to Discord; New release notices; Wide Area shares more items; testing options (not settings): Online; Six hunters in a hall room; A fifth hunter on a quest
+- [Joining a hunt under way](docs/hunt-rejoin.md): design note; testing option (not a setting): huntRejoin
 - [Online Gathering Hall](docs/online-hall.md): the hall list, who's in each hall, hunter marks, event quests, joining
 - [Away hunters](docs/away-hunters.md): the dimmed name and z's of a hunter who has pressed nothing for 3 minutes
 - [Hunters on time](docs/hall-moves.md): the others in the Online Gathering Hall seen to start, walk and stop when they do

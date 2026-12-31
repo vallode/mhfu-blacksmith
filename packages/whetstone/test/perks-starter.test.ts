@@ -175,9 +175,15 @@ test("Early Delivery: supplies that come later are in the box from the start", (
   const g = game();
   g.depart({ cond: 1 });
   assert.equal(g.cpu.u8(LATE), 1, "not owned");
+  const early = () => g.cpu.u32(g.symbol("rf_supplies_early"));
+  assert.equal(early(), 0);
   g.own(BIT.early);
   g.depart({ cond: 2 });
   assert.equal(g.cpu.u8(LATE), 0);
+  // hunt-rejoin.c is told they're the hunter's own, on that quest alone.
+  assert.equal(early(), 1);
+  g.depart({ cond: 0 });
+  assert.equal(early(), 0);
 });
 
 test("Early Delivery leaves a quest won by delivering what its box holds: the horde quests' Paw Pass Ticket", () => {
