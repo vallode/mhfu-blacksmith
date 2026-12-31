@@ -326,6 +326,8 @@ struct rf_save_data {
   u8 emergency_waits;
   /* The chef cook-off (chef-duel.c): the last hunt a win has used, by its number: only later ones' parts are found */
   u32 cook_off_hunt;
+  /* Monster shadows (monster-shadows.c): off 0, on 1 or soft 2, + 1; 0 for the disc's default */
+  u8 monster_shadows;
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /* The Request Board's postings (requests.h names the values). */
@@ -1586,5 +1588,11 @@ void rf_button_hint(u8 *printer, u32 x, u32 y, const char *icon, u32 text_x, con
  */
 #define RF_FRAME_TAG_BIT 0x00800000u
 #define RF_FRAME_TAG(of) (RF_FRAME_TAG_BIT | (((u32)(of) >> 2) & (RF_FRAME_TAG_BIT - 1)))
+/*
+ * Between these two, also no-ops, models go halfway in place but not in pose:
+ * their bones aren't kept, so copies of a monster don't fill its tables.
+ */
+#define RF_FRAME_STILL 0x00534801u
+#define RF_FRAME_MOVING 0x00534800u
 
 #endif

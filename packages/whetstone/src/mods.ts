@@ -223,6 +223,7 @@ import { soundLevels } from "./patches/sound-levels.js";
 import { autoClimb } from "./patches/auto-climb.js";
 import { sharpenStrokes } from "./patches/sharpen-strokes.js";
 import { huntingHorn } from "./patches/horn.js";
+import { monsterShadows } from "./patches/monster-shadows.js";
 import { silhouette } from "./patches/silhouette.js";
 import { endlessHunt } from "./patches/endless.js";
 import { overrun } from "./patches/overrun.js";
@@ -428,6 +429,7 @@ export const MENU_FEATURES = {
     villageNight,
     villageBird,
     areaExits,
+    monsterShadows,
     monsterWounds,
     smallHits,
     sleepGrace,
@@ -571,6 +573,8 @@ export const CALL_ORDER = [
   areaExits,
   // wounds.c knows it by its target too: the same call.
   monsterWounds,
+  // monster-shadows.c knows its calls (the scene's draw, the lists' swap) by their targets, shared too.
+  monsterShadows,
   // hitboxes.c knows it by its target too: the same call.
   attackHitboxes,
   // No calls.

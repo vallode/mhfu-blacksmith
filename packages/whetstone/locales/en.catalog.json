@@ -284,6 +284,13 @@
         "ON MAP",
         "ALWAYS"
       ],
+      "monster-shadows.o": [
+        "Monster shadows",
+        "Monsters cast shadows of\ntheir own shape. Off: the\ngame's round ones. Soft:\nsofter edges, but slower.",
+        "OFF",
+        "ON",
+        "SOFT"
+      ],
       "new-gestures.o": ["Shrug"],
       "photo.o": [
         "~B09 Choose        ~B08 Move\n~B02~B01 Height    ~B03~B00 Distance\n~B07 Hide panel    ~B06 End",
