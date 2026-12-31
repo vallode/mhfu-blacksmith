@@ -313,6 +313,12 @@ static u32 hears(void) {
   return bits;
 }
 
+static u32 first_of(u32 bits) {
+  u32 n = 0;
+  while (n < PARTY - 1 && !(bits & 1u << n)) n++;
+  return n;
+}
+
 #include "hunt-rejoin-hud.c"
 
 /* Those gone who didn't leave by themselves. */
@@ -360,11 +366,6 @@ static u32 main_half(u32 all) {
     if (bits_in(half) > bits_in(best)) best = half;
   }
   return best;
-}
-static u32 first_of(u32 bits) {
-  u32 n = 0;
-  while (n < PARTY - 1 && !(bits & 1u << n)) n++;
-  return n;
 }
 
 /* Whether the ad hoc network lists nobody, or says it's in no group: a hall's has the server's beacon at least. */

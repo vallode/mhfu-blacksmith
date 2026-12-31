@@ -1020,6 +1020,20 @@ test("one with two logins is answered at the newer, not at the closed relay of t
   assert.equal(socket?.conn.closed, false);
 });
 
+test("the quest one is out on next isn't said to be done as the last, never known, is over", () => {
+  const h = hunting();
+  coreOf(h.hub).sessions.users.get("020000000001")!.quest = undefined;
+  h.said();
+  h.hub.closed(h.lost.ctl);
+  const back = player(h.hub, 1, "MHP2Q001");
+  const stats = new Uint8Array(32 + 40 * 4);
+  new DataView(stats.buffer).setUint32(0, 0x32545348, true);
+  new DataView(stats.buffer).setUint16(4, 3, true);
+  h.hub.data(back.po, pdp(BEACON_BSSID, 20109, stats));
+  h.hub.data(back.po, taken(5, 9));
+  assert.equal(h.said().filter((line) => line.startsWith("done")).length, 1);
+});
+
 test("one out on another quest stays on it as their last login goes", () => {
   const h = hunting();
   h.hub.data(h.lost.ctl, Uint8Array.of(OPCODE_PING));

@@ -130,6 +130,9 @@ hunter abandons the quest, who must show as nothing. `hunt-rejoin-shown-two` is 
 5. **A full hall.** Someone may walk into the place of a lost hunter, whose disc then makes five in the hall.
    The game counts those in the group as it enters, so the place would have to be held there.
 
+6. **Room.** Its code is 17 KB, and the blob with every feature has 3 KB left (`BLOB_ROOM`). The testing disc
+   leaves the Item List out for it.
+
 The server's part is done (`apps/adhoc-server`, `src/hub/groups.ts`): a hunter lost in the middle of
 a quest is on it still if they're back in the hall within 5 minutes, and the quest log says
 they were lost and are back.

@@ -28,6 +28,7 @@
 #define NOTE (5 * SECOND)
 #define NOTE_COLUMNS 40    /* a line without its names, translated too: at most 3 bytes a column */
 #define WHOLE_WINDOW (8 * SECOND)
+#define LINE_COLUMNS 62    /* the longest line there's room for across the screen */
 
 #define PLATE_X 8
 #define PLATE_Y 56
@@ -96,7 +97,15 @@ static void say_of(u32 n, const char *what, const char *of_all) {
   char *p = note;
   for (u32 k = 0; k < PARTY; k++)
     if (noted & 1u << k) p = rf_copy(p == note ? p : rf_copy(p, ", "), name_of(k));
-  rf_copy(p, noted & (noted - 1) ? of_all : what)[0] = 0;
+  *p = 0;
+  const char *text = noted & (noted - 1) ? of_all : what;
+  if (noted & (noted - 1) && rf_columns(note) + rf_columns(text) > LINE_COLUMNS) { /* "Bobby +2" */
+    u32 more = 0;
+    for (u32 rest = noted & (noted - 1); rest; rest &= rest - 1) more++;
+    p = rf_copy(rf_copy(note, name_of(first_of(noted))), " +");
+    *p++ = (char)('0' + more);
+  }
+  rf_copy(p, text)[0] = 0;
   note_for = NOTE;
 }
 

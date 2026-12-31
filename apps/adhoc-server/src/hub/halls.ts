@@ -372,8 +372,11 @@ export class Halls {
       const on = was && !this.onAnother(conn, was, news) ? was : undefined;
       if (on) takeUp(conn, on);
       else if (was) {
-        if (was.quest) conn.lastQuest = { ...was.quest, at: this.hub.now() };
-        this.endsQuest(conn, was.quest?.id);
+        // One never known is over in the log as it hears of this one.
+        if (was.quest) {
+          conn.lastQuest = { ...was.quest, at: this.hub.now() };
+          this.endsQuest(conn, was.quest.id);
+        }
       }
       if (was) this.staleRoster(conn);
       // Said again every 2 seconds, mostly the same.

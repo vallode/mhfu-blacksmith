@@ -750,9 +750,11 @@ export interface ModsResult {
 export function applyMods(
   game: GameData,
   edits: Edits,
-  settings: ModSettings,
+  given: ModSettings,
   options: ModsOptions = {},
 ): ModsResult {
+  // Its code doesn't fit beside every feature (BLOB_ROOM): the Item List's table makes the room.
+  const settings = options.huntRejoin ? { ...given, "monsterList.items": false } : given;
   const reports: Report[] = [];
   const context: StaticContext = { game, edits, settings, options };
   const ai = patchMonsterAi(context, reports);
@@ -1818,7 +1820,7 @@ function testingNotes(options: ModsOptions, blob: LinkedBlob): string[] {
   }
   if (options.huntRejoin && blob.prepared.has(huntRejoin)) {
     notes.push(
-      "Hunt rejoin: a hunter whose connection was lost in a quest gets back into it. This disc is not for play.",
+      "Hunt rejoin: a hunter whose connection was lost in a quest gets back into it. The Item List is left out, to make room. This disc is not for play.",
     );
   }
   return notes;

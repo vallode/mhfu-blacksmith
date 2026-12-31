@@ -743,6 +743,18 @@ test("all lost or back at once are named", () => {
   h.state(2, HERE);
   h.seconds(1, h.ping);
   assert.deepEqual(h.shown(), ["Bobby, Carla are back"]);
+  // Names too long for the screen together: the first, and how many more.
+  const wide = hunt();
+  for (const n of [1, 2])
+    wide.cpu.write(MEMBERS + 0xbc8 + n * 0xc8, Buffer.from("ハンターハンター\0", "utf16le"));
+  wide.cpu.setU8(SESSION + 0x22, 4);
+  wide.cpu.write(MEMBERS + 0xbc8 + 3 * 0xc8, Buffer.from("ハンターハンター\0", "utf16le"));
+  wide.state(3, HERE);
+  wide.seconds(2, wide.ping);
+  for (const n of [1, 2, 3]) wide.state(n, GONE);
+  wide.seconds(4, wide.ping);
+  const shown = wide.shown().map((line) => Buffer.from(line, "latin1").toString());
+  assert.deepEqual(shown, ["ハンターハンター +2 lost connection"]);
 });
 
 test("one alone on the quest with their connection up looks at who's there once a second", () => {
