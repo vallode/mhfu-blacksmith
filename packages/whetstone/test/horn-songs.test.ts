@@ -23,7 +23,6 @@ const CTRL = 0x09320000;
 const PRINTER_GLOBAL = 0x09320100;
 const PRINTER = 0x09320200;
 const PRINT = 0x09320300;
-const MIDDLE = 0x09320600;
 const WINDOW = 0x09320400;
 const SETS = 0x09330000;
 const SONGS = 0x09340000;
@@ -84,7 +83,6 @@ function horn(options: { mode?: number; chosen?: number; count?: number; middle?
       rf_window: WINDOW,
       rf_printer: PRINTER_GLOBAL,
       rf_print: PRINT,
-      ...(options.middle !== undefined && { rf_show_items_middle: MIDDLE }),
     },
   });
   const { cpu } = g;
@@ -114,7 +112,6 @@ function horn(options: { mode?: number; chosen?: number; count?: number; middle?
     drawn.title = c.string(c.reg[6]! >>> 0);
     return 0;
   });
-  cpu.native.set(MIDDLE, () => options.middle!);
   g.init(0, SAVE);
   if (options.chosen !== undefined) cpu.setU8(saved("horn_songs", SAVE), options.chosen);
   /** `frames` pad frames with `buttons` held. */
@@ -128,7 +125,9 @@ function horn(options: { mode?: number; chosen?: number; count?: number; middle?
     g.hook(1, HUD);
     return drawn;
   };
-  return { cpu, hold, frame };
+  /** What one of the blob's functions says. */
+  const symbol = (name: string) => cpu.call(g.blob.symbols.get(name)!, []) >>> 0;
+  return { cpu, hold, frame, symbol };
 }
 
 test("holding L with a horn lists its songs: numbered notes in their colours, then the effect", () => {
@@ -355,25 +354,20 @@ test("refuses a game whose note routine, song check, songs or note sets don't ma
 
 // --- On the EU disc: every horn's list is the site's. ---
 
-test("with the item bar in the middle the list sits over it, and under the hunter's name", () => {
-  const bottom = (d: Drawn) => d.window![1]! + d.window![3]!;
-  for (const [middle, end] of [
-    [0, 260],
-    [1, 198],
-  ] as const) {
-    const h = horn({ middle });
-    h.hold(L, 10);
-    assert.equal(bottom(h.frame()), end);
-  }
-  // The longest list of a horn's: eight songs.
-  const h = horn({ middle: 1, count: 8 });
-  h.cpu.fill(SONGS, 0x100, 0);
-  for (let s = 0; s < 8; s++) h.cpu.setU8(SONGS + s * 4, W);
+test("it says where its list ends, held open or not, for an item bar in the middle", () => {
+  const h = horn();
+  h.frame();
+  const right = () => h.symbol("rf_horn_songs_right");
+  const closed = right();
   h.hold(L, 10);
-  const d = h.frame();
-  assert.equal(d.rows.length, 8);
-  assert.equal(bottom(d), 198);
-  assert.ok(d.window![1]! >= 72);
+  const [x, , w] = h.frame().window!;
+  assert.equal(closed, x! + w!);
+  h.cpu.setU8(HUNTER + 0x1e8, 7);
+  h.frame();
+  assert.equal(right(), 0, "with another weapon");
+  const off = horn({ mode: OFF });
+  off.frame();
+  assert.equal(off.symbol("rf_horn_songs_right"), 0);
 });
 
 const eu = realDisc("EU");

@@ -203,6 +203,7 @@ enum { WL_EMPTY = 0, WL_MELEE = 1, WL_RANGED = 2, WL_ARMOR = 3, WL_DECO = 4 };
 #define TOAST_Y 196
 #define TOAST_W 228
 #define TOAST_H 42
+#define BAR_TOP 198 /* the quest's item bar's, less a gap */
 #define HUD_HIDDEN 2
 
 typedef const char *(*name_fn)(u8 *, u32);
@@ -1864,32 +1865,35 @@ static void quest_frame(u8 *arg) {
   }
 }
 
+__attribute__((weak)) int rf_show_items_middle(void); /* hud-show.c */
 static void draw_toast(u8 *h) {
   if (!toast_timer || !toast_item || ui_open) return;
   if (h[HUD_OFF_NOW] || (*(const u32 *)(h + HUD_FLAGS) & HUD_HIDDEN)) return;
   u8 *printer = *rf_printer;
   if (!printer) return;
   const u32 hgt = toast_ready_entry >= 0 ? TOAST_H : 24;
-  const rf_rect r = {TOAST_X, TOAST_Y, TOAST_W, (u16)hgt, SMALL, SMALL, WHITE, 0, TOAST_X + 8,
-                     TOAST_Y + 6, 14, {0}};
+  /* Over an item bar in the middle (hud.itemBarPlace), which it would reach. */
+  const u32 y = rf_show_items_middle && rf_show_items_middle() ? BAR_TOP - hgt : TOAST_Y;
+  const rf_rect r = {TOAST_X, (u16)y, TOAST_W, (u16)hgt, SMALL, SMALL, WHITE, 0, TOAST_X + 8,
+                     (s16)(y + 6), 14, {0}};
   rf_draw_window(h, &r, 0, 0xe8);
-  rf_wishlist_star(h, TOAST_X + 8, TOAST_Y + 8, ALPHA);
+  rf_wishlist_star(h, TOAST_X + 8, y + 8, ALPHA);
 
   const u8 gw = printer[PRINTER_GLYPH_W], gh = printer[PRINTER_GLYPH_H], col = printer[PRINTER_COLOUR];
   reset_line();
   put_cut(item_name(toast_item), 20);
-  print_at(TOAST_X + 20, TOAST_Y + 6, WHITE, SMALL);
+  print_at(TOAST_X + 20, y + 6, WHITE, SMALL);
   reset_line();
   put_num(toast_have);
   put("/");
   put_num(toast_need);
-  print_right(TOAST_X + TOAST_W - 8, TOAST_Y + 6, toast_have >= toast_need ? GREEN : AMBER, SMALL);
+  print_right(TOAST_X + TOAST_W - 8, y + 6, toast_have >= toast_need ? GREEN : AMBER, SMALL);
 
   if (toast_ready_entry >= 0) {
     reset_line();
     put("Ready: ");
     put_cut(entry_name((u32)toast_ready_entry), 24);
-    print_at(TOAST_X + 10, TOAST_Y + 22, BRIGHT_YELLOW, SMALL);
+    print_at(TOAST_X + 10, y + 22, BRIGHT_YELLOW, SMALL);
   }
   printer[PRINTER_GLYPH_W] = gw, printer[PRINTER_GLYPH_H] = gh, printer[PRINTER_COLOUR] = col;
 }

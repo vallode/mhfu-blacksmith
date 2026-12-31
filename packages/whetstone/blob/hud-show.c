@@ -322,6 +322,7 @@ void rf_hud_show_init(u32 reason, u8 *s) {
   (void)reason;
   save = s;
   held = 0;
+  rf_zero(parts, sizeof parts);
   rf_on(RF_HOOK_PAD, pad);
   if (rf_add_setting) {
     rf_add_setting(&every_setting);

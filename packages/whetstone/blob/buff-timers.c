@@ -252,7 +252,7 @@ void rf_buff_timers_init(u32 reason, u8 *save) {
   (void)reason;
   (void)save;
   for (u32 k = 0; k < TIMERS + SONG_BITS; k++) full[k] = last[k] = 0;
-  shown = 31, wait = held = open = turn = 0;
+  shown = 31, wait = held = open = turn = ending = 0;
   if (rf_add_setting) rf_add_setting(&setting);
   rf_on(RF_HOOK_MENU, plate);
   rf_on(RF_HOOK_PAD, pad);

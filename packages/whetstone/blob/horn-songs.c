@@ -35,7 +35,6 @@ extern const u8 rf_horn_note_draw[];
 /* A constant, not an address: off 0, notes 1 or numbers 2, + 1. */
 extern const u8 rf_horn_songs_mode[];
 
-__attribute__((weak)) int rf_show_items_middle(void); /* hud-show.c */
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 
 #define NOTE_SET 0x5f5 /* u8: the horn's note set */
@@ -122,10 +121,6 @@ static const char *const tints[COLOURS] = {"~C00", "~C00", "~C16", "~C22",
 #define ROWS_Y (TITLE_Y + LINE + 2)
 #define LEFT 8
 #define BOTTOM 260
-/* Over the item bar, where that's in the middle (hud.itemBarPlace): every horn's list would reach it. */
-#define BAR_TOP 198
-#define PLATE_END 73 /* under the hunter's name, the longest lists closer set */
-#define LINE_CLOSE 12
 #define ALPHA 0xc0
 #define MAX_ROWS 12
 #define ROW_BYTES 96
@@ -193,9 +188,14 @@ static void notes(u8 *hud, const struct listing *l, u32 x, u32 y) {
   }
 }
 
+/* Where this hunter's list ends, held open or not, 0 with none: an item bar in the middle keeps clear of it (ratio.c). */
+static u32 right;
+u32 rf_horn_songs_right(void) { return right; }
+
 static void draw(u8 *hud) {
   const u32 mode = chosen();
-  if (held < HOLD || mode == OFF || !*rf_printer) return;
+  right = 0;
+  if (mode == OFF || !*rf_printer) return;
   if ((*(const u32 *)(hud + HUD_FLAGS) & HUD_HIDDEN) || hud[HUD_MENU_OPEN] || rf_paused(save)) return;
   const u8 *hunter = *(u8 *const *)(hud + HUD_HUNTER);
   if (!rf_in_ram_words(hunter) || hunter[UNIT_TYPE] != HH) return;
@@ -228,19 +228,19 @@ static void draw(u8 *hud) {
 
   rf_rect r;
   r.w = (u16)(widest * COLUMN + 2 * PAD);
-  const u32 bottom = rf_show_items_middle && rf_show_items_middle() ? BAR_TOP : BOTTOM;
-  const u32 line = bottom == BAR_TOP && ROWS_Y + count * LINE + PAD / 2 > BAR_TOP - PLATE_END ? LINE_CLOSE : LINE;
-  r.h = (u16)(ROWS_Y + count * line + PAD / 2);
+  right = LEFT + r.w;
+  if (held < HOLD) return;
+  r.h = (u16)(ROWS_Y + count * LINE + PAD / 2);
   r.x = LEFT;
-  r.y = (u16)(bottom - r.h);
+  r.y = (u16)(BOTTOM - r.h);
   r.glyph_w = r.glyph_h = GLYPH;
   r.colour = 0, r.style = 0;
   r.text_x = (s16)(r.x + PAD), r.text_y = (s16)(r.y + TITLE_Y);
-  r.line_height = (u16)line;
+  r.line_height = LINE;
   r.pad[0] = r.pad[1] = r.pad[2] = 0;
   rf_draw_window(hud, &r, title, ALPHA);
   for (u32 k = 0; k < count; k++) {
-    const u32 y = r.y + ROWS_Y + k * line;
+    const u32 y = r.y + ROWS_Y + k * LINE;
     if (mode == NOTES_DRAWN) notes(hud, &listed[k], r.x + PAD, y);
     rf_call8(rf_print, (u32)*rf_printer, (u32)(r.x + PAD), y, (u32) "%s", (u32)rows[k], 0, 0, 0);
   }
@@ -271,7 +271,7 @@ static const struct rf_setting setting = {
 void rf_horn_songs_init(u32 reason, u8 *s) {
   (void)reason;
   save = s;
-  held = 0;
+  held = right = 0;
   if (rf_add_setting) rf_add_setting(&setting);
   rf_on(RF_HOOK_HUD, draw);
   rf_on(RF_HOOK_PAD, pad);

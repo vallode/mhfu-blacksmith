@@ -44,6 +44,7 @@ const SLOT = HUNTER + 0x648;
 const POUCH = SAVE + 0x6aea6;
 const PAD = 0x09338000;
 const ADD_SETTING = 0x0933f000;
+const SONGS_RIGHT = ADD_SETTING + 8;
 /** The global holding the unit manager, it, and a second unit. */
 const UNITS = 0x0933e000;
 const MANAGER = UNITS + 0x100;
@@ -77,9 +78,10 @@ const VITALS_BOX: [number, number][] = [
   [8, 8],
   [440, 50],
 ];
+/** As wide as a Hunting Horn's staff. */
 const BLADE_BOX: [number, number][] = [
   [60, 29],
-  [160, 45],
+  [248, 50],
 ];
 const PLATE_BOX: [number, number][] = [
   [8, 56],
@@ -92,6 +94,7 @@ function on({
   hud = ALWAYS,
   place = 1,
   added,
+  songs,
   ratio = "16:9" as const,
   size = 0,
   ...more
@@ -103,6 +106,8 @@ function on({
   items?: number;
   vitals?: number;
   added?: number[];
+  /** Where a Hunting Horn's song list ends. */
+  songs?: number;
   blade?: number;
   names?: number;
   place?: number;
@@ -117,9 +122,11 @@ function on({
       rf_show_mode: hud,
       rf_show_units: UNITS,
       rf_show_items_place: place,
+      ...(songs && { rf_horn_songs_right: SONGS_RIGHT }),
       ...(added && { rf_add_setting: ADD_SETTING }),
     },
   });
+  if (songs) g.cpu.native.set(SONGS_RIGHT, () => songs);
   if (added) g.cpu.native.set(ADD_SETTING, (c) => (added.push(c.reg[4]! >>> 0), 0));
   g.load();
   for (const part of PARTS) if (more[part]) g.cpu.setU8(saved(`show_${part}`), more[part]);
@@ -258,6 +265,17 @@ test("MIDDLE: the item bar's middle is the screen's, at every size and on a wide
       const [a, b] = g.bar();
       assert.ok(Math.abs((a![0]! + b![0]!) / 2 - 240) < 0.6, `${ratio} at size ${size}`);
     }
+});
+
+test("MIDDLE: the item bar sits right of a Hunting Horn's songs, at every size", () => {
+  for (const size of [0, 1, 2]) {
+    const g = on({ place: 2, size, songs: 198 });
+    const songs = 8 + (198 - 8) * [1, 0.75, 0.5][size]!;
+    const [a, b] = g.bar();
+    assert.ok(a![0]! >= songs + 3, `size ${size}`);
+    assert.ok(b![0]! <= 362, "and still clear of the corner");
+  }
+  assert.equal(on({ songs: 198 }).bar()[0]![0], 312, "in the corner it stays there");
 });
 
 test("the text the item bar queues goes where it does", () => {

@@ -121,6 +121,7 @@
 #define PIN_LIST 8
 #define PIN_CLOCK 9
 #define PIN_NAMES 10 /* the name plates, not the names over the world */
+#define BAR_GAP 4 /* between a Hunting Horn's songs and an item bar in the middle */
 #define LEAVE_PAST 4 /* how far past the screen's edge a hidden part goes */
 #define TOP (-1)
 #define MIDDLE 0
@@ -972,11 +973,12 @@ static const struct {
     [BOTTOM_CENTER] = {BOTTOM, 0, MIDDLE_X, 269, hud_size, 0, 0, 0, 0},
     /* The panel's own, each hidden on its own (hud-show.c): the bars and the clock, the sharpness or shots, the names. */
     [VITALS] = {TOP, LEFT, 8, 8, hud_size, 8, 6, 460, 56},
-    [BLADE] = {TOP, LEFT, 8, 8, hud_size, 56, 28, 240, 56},
+    [BLADE] = {TOP, LEFT, 8, 8, hud_size, 56, 28, 256, 56}, /* a Hunting Horn's staff reaches the furthest, 248 */
     [NAMES] = {TOP, LEFT, 8, 8, hud_size, 8, 54, 264, 140},
 };
 
 /* How one of the HUD's parts is placed, by the settings. */
+__attribute__((weak)) u32 rf_horn_songs_right(void); /* horn-songs.c */
 static void part_place(u32 part, struct place *p) {
   p->edge = edges_on() ? parts[part].edge : MIDDLE;
   p->side = parts[part].side;
@@ -987,7 +989,15 @@ static void part_place(u32 part, struct place *p) {
   p->dx = p->dy = 0;
   if (part == ITEMS && rf_show_items_middle()) {
     p->side = 0;
-    p->dx = (s16)(MIDDLE_X - squash((parts[ITEMS].left + parts[ITEMS].right) / 2, p->x, p->size));
+    s32 dx = MIDDLE_X - squash((parts[ITEMS].left + parts[ITEMS].right) / 2, p->x, p->size);
+    /* Right of a Hunting Horn's songs, which L opens too, in the panel's size and place. */
+    const s32 songs = rf_horn_songs_right ? (s32)rf_horn_songs_right() : 0;
+    if (songs) {
+      const s32 end = squash(songs, parts[PANEL].x, sizes[parts[PANEL].size()]) + BAR_GAP;
+      const s32 clear = end - squash(parts[ITEMS].left, p->x, p->size);
+      if (dx < clear) dx = clear;
+    }
+    p->dx = (s16)dx;
   }
 }
 
