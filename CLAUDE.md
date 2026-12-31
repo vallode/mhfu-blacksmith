@@ -51,6 +51,12 @@ run and in scripts, docs and CI you write. Run a dependency's binary with
 `pnpm --filter <name> exec <bin>`, and a tool the repo doesn't depend on with
 `pnpx <tool>@<version>`. `pnpm-lock.yaml` is the only lockfile.
 
+## Commits and pull requests
+
+Never credit Claude Code in a commit message or a PR title or body: no
+"Generated with" footer, no Claude co-author trailer, no session link, even
+where recent history has them. `scripts/no-attribution-hook.mjs` refuses them.
+
 ## Datamining: the disc and its cache
 
 `packages/mhfu-extract` reads a disc image into its own `.cache/` directory
