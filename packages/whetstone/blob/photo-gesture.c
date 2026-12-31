@@ -40,7 +40,6 @@ static const struct {
  * else the animator reads.
  */
 #define UNIT_MOTION_END 0x9c      /* f32 */
-#define UNIT_MOTION_BLENDING 0xbe /* s8: not 0 while it blends in */
 #define UNIT_MOTION_OVERLAYS 0x1a8 /* u8 a part: a second motion over it */
 #define UNIT_MOTION_STOPPED 0x33c  /* u8: frames a hit holds it still */
 #define UNIT_MOTION_SLOWED 0x558   /* u8: frames it's slowed */

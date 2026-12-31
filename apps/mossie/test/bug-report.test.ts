@@ -111,6 +111,22 @@ function stubFetch(handlers: {
   return { fetcher, calls, reply: () => editedReply };
 }
 
+/** The body of the GitHub issue a report with these fields opens. */
+async function issueBody(fields: Record<string, string>): Promise<string> {
+  const stub = stubFetch({});
+  const ctx = context();
+  await call(
+    modalSubmit({ summary: "Freeze", details: "Froze.", ...fields }),
+    { GITHUB_TOKEN: "ghp_test" },
+    { fetcher: stub.fetcher },
+    ctx,
+  );
+  await ctx.done();
+  const issue = stub.calls.find((c) => c.url.includes("api.github.com"));
+  assert.ok(issue);
+  return (issue.body as { body: string }).body;
+}
+
 describe("/bug", () => {
   it("is registered as a server-only slash command", () => {
     const cmd = COMMANDS.find((c) => c.name === BUG_COMMAND);
@@ -122,11 +138,11 @@ describe("/bug", () => {
     const res = await call(interaction(InteractionType.ApplicationCommand, BUG_COMMAND));
     assert.equal(res.type, ResponseType.Modal);
     assert.equal(res.data.custom_id, BUG_MODAL_ID);
-    assert.equal(res.data.components.length, 4);
+    assert.equal(res.data.components.length, 5);
     const ids = res.data.components.map((row) =>
       "component" in row ? row.component.custom_id : row.components[0]?.custom_id,
     );
-    assert.deepEqual(ids, ["area", "summary", "details", "build"]);
+    assert.deepEqual(ids, ["area", "summary", "details", "setup", "quest"]);
   });
 
   it("tells the user when bug reporting is not configured", async () => {
@@ -154,7 +170,9 @@ describe("/bug", () => {
       modalSubmit({
         summary: "Crash on quest depart",
         details: "Departing on Rathalos quest crashes.",
-        build: "commit abc1234, FOV + HUD",
+        setup:
+          "Release (START > Whetstone): 2026.12.31\nDisc (EU, US, JP or FUC): EU\nOnline or offline: ",
+        quest: "Absolute Power, area 6",
       }),
       {
         DISCORD_BOT_TOKEN: "bot_tok",
@@ -172,11 +190,26 @@ describe("/bug", () => {
     assert.ok(gh);
     const ghBody = gh.body as { title: string; body: string; labels: string[] };
     assert.equal(ghBody.title, "[Whetstone] Crash on quest depart");
-    assert.match(ghBody.body, /commit abc1234, FOV \+ HUD/);
+    assert.match(
+      ghBody.body,
+      /Whetstone\): 2026\.12\.31\nDisc \(EU, US, JP or FUC\): EU\nOnline or offline:\n```/,
+    );
+    assert.match(ghBody.body, /Absolute Power, area 6/);
     assert.deepEqual(ghBody.labels, ["bug", "whetstone"]);
 
     const msg = stub.calls.find((c) => c.url.endsWith("/channels/999/messages"));
     assert.ok(msg);
+    const { embeds } = msg.body as MessageData;
+    assert.deepEqual(
+      embeds?.[0]?.fields?.slice(2, 4).map((f) => [f.name, f.value]),
+      [
+        [
+          "Setup",
+          "Release (START > Whetstone): 2026.12.31\nDisc (EU, US, JP or FUC): EU\nOnline or offline:",
+        ],
+        ["Quest", "Absolute Power, area 6"],
+      ],
+    );
     const thread = stub.calls.find((c) => c.url.endsWith("/channels/999/messages/555/threads"));
     assert.ok(thread);
 
@@ -184,6 +217,74 @@ describe("/bug", () => {
     assert.ok(reply);
     assert.match(reply.content ?? "", /https:\/\/discord\.com\/channels\/100\/666/);
     assert.match(reply.content ?? "", /#77/);
+    assert.match(reply.content ?? "", /savestates or saves.*only to a moderator/);
+  });
+
+  it("posts the setup as typed once any of it is filled in", async () => {
+    for (const setup of [
+      "Release (START > Whetstone): \nDisc (EU, US, JP or FUC): EU\nOnline or offline:",
+      "Disc (EU, US, JP or FUC):\n\nJP\nOnline or offline:\nonline",
+      "Disc: EU",
+    ]) {
+      const body = await issueBody({ setup });
+      assert.ok(body.endsWith(`### Setup\n\`\`\`\n${setup}\n\`\`\``), body);
+    }
+  });
+
+  it("keeps indented and blank lines pasted into the setup", async () => {
+    const body = await issueBody({
+      setup: "Settings:\n[Network]\n  Relay = True\n\n[CPU]",
+    });
+    assert.match(body, /```\nSettings:\n\[Network\]\n  Relay = True\n\n\[CPU\]\n```/);
+  });
+
+  it("puts all the reporter typed in code blocks on GitHub that nothing in them ends", async () => {
+    const body = await issueBody({
+      details: "Log, @someone:\n```\nerror",
+      setup: "````\nlog\n````",
+      quest: "Absolute Power, area #6",
+    });
+    assert.ok(body.includes("### Details\n````\nLog, @someone:\n```\nerror\n````\n\n### Setup"));
+    assert.ok(body.includes("### Setup\n`````\n````\nlog\n````\n`````\n\n### Quest"));
+    assert.ok(body.endsWith("### Quest\n```\nAbsolute Power, area #6\n```"));
+    assert.match(body, /`hunter` \(Discord ID: 42\)/);
+  });
+
+  it("wraps long lines in the GitHub issue, losing no words", async () => {
+    const words = Array.from({ length: 60 }, (_, i) => `word${i}`).join(" ");
+    const link = `https://example.com/${"a".repeat(150)}`;
+    const body = await issueBody({ details: `${words}\n${link}\nshort line` });
+    const lines = body.split("### Details\n```\n")[1]!.split("\n```")[0]!.split("\n");
+    assert.ok(lines.every((line) => line.length <= 100 || line === link));
+    assert.equal(lines.join(" "), `${words} ${link} short line`);
+
+    const japanese = "アイテムボックスを開くとゲームが止まります。".repeat(12);
+    const wrapped = (await issueBody({ details: japanese })).split("```\n")[1]!.split("\n");
+    assert.ok(wrapped.length > 2 && wrapped.every((line) => line.length <= 100));
+    assert.equal(wrapped.join("").replace("```", ""), japanese);
+  });
+
+  it("posts no setup when its lines are left as they came", async () => {
+    const opened = await call(interaction(InteractionType.ApplicationCommand, BUG_COMMAND));
+    assert.equal(opened.type, ResponseType.Modal);
+    const setup = opened.data.components
+      .flatMap((row) => ("components" in row ? row.components : []))
+      .find((c) => c.custom_id === "setup");
+    assert.ok(setup && "value" in setup && setup.value);
+
+    const stub = stubFetch({ channelType: 0 });
+    const ctx = context();
+    await call(
+      modalSubmit({ summary: "Broken filter", details: "Breaks.", setup: setup.value }, "website"),
+      { DISCORD_BOT_TOKEN: "bot_tok", BUG_REPORT_CHANNEL_ID: "999" },
+      { fetcher: stub.fetcher },
+      ctx,
+    );
+    await ctx.done();
+    const msg = stub.calls.find((c) => c.url.endsWith("/channels/999/messages"));
+    assert.ok(msg);
+    const names = (msg.body as MessageData).embeds?.[0]?.fields?.map((f) => f.name);
+    assert.deepEqual(names, ["Reporter", "Area"]);
   });
 
   it("posts directly as a forum thread when the target channel is a forum", async () => {

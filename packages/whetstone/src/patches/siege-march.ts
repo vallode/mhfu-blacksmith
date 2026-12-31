@@ -12,8 +12,8 @@
  *   any other. On the Town (map 12) Shen Gaoren's data names one area only.
  * - Each frame it steps the animation by its speed, then looks for the
  *   moments of the move (FRAME_AT, EU 0x08864348) in a window as wide as
- *   that, so the blob moves the animation by the difference as it changes
- *   the bonus (`pace`, `blob/siege-march.c`), or moments would be lost.
+ *   that, so the blob moves the animation back by the difference as it raises
+ *   the bonus (`blob/monster-pace.h`), or moments would be lost.
  * - Area 12 is where the Fortress stands. The quest fails if it falls, or if
  *   the time runs out.
  */

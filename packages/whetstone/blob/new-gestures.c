@@ -44,7 +44,6 @@ _Static_assert(NAMES <= 3, "the free bytes after the game's actions, and one row
 #define GAMES 12               /* the game's gestures, a page of them */
 #define CURSOR 0x57f           /* the HUD's cursor on the page */
 #define HUNTER_GESTURE 0x565   /* the choice, from 1, for a frame */
-#define UNIT_STEP 0x1d5        /* the running action's step: 0 until its first frame */
 #define ACTION_BOW 0x09
 #define ACTION_FIRST 0x20      /* ours: past every gesture's of the game's */
 #define MOTION_FIRST 634       /* empty on every disc, to 639, and 100 on for the upper bodies */

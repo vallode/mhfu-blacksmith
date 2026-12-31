@@ -24,16 +24,19 @@ What the game does (EU, watched in headless PPSSPP):
   is quickened by the monster's own speed bonus (`+0x769`, percent), as any
   monster's animations are ([Elite monsters](monsters.md#elite-monsters)).
   Some of Shen Gaoren's moves on the way last as long as before.
-- Each frame it moves the animation on by its speed, then looks for the
+- Each frame it moves the animation on by its speed, and looks for the
   moments of the move (footsteps, the move's next step; `FRAME_AT`, EU
-  0x08864348) in a window as wide as that speed. A changed bonus alone makes
-  the next step longer or shorter than the window, so moments are lost or
-  come twice. So the blob also moves the animation back or on by the
-  difference (`pace`, `blob/siege-march.c`), and in the first frames of a
-  move, with no room to go back, waits.
+  0x08864348) in a window as wide as that speed. A raised bonus alone makes
+  the next step longer than the window, so moments are lost. So the blob also
+  moves the animation back by the difference (`blob/monster-pace.h`), and in
+  the first frames of a motion, with no room to go back, waits.
   Every check of that kind, logged over a whole march each: none lost and none
   twice for Lao-Shan Lung (6,074 moments) and Shen Gaoren (5,084); with the
   bonus alone, Lao-Shan Lung lost one at the start of 14 of its walks.
+  (Logged before 2026-12-31, when each motion's first step went back to the
+  game's own speed; Lao-Shan Lung's times below are the same since.)
+  As a hunter comes in the bonus alone is put back: none can be lost, but one
+  in the last step may come twice.
 - The quest fails if the Fortress falls or the 35 minutes run out.
 
 Times into the quest each area is reached, with nobody fighting it, one run

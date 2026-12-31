@@ -33,6 +33,7 @@ import {
   next,
 } from "./pact-harness.js";
 import {
+  float,
   questOffering,
   penalty,
   reward,
@@ -700,6 +701,12 @@ test("Hunted keeps a monster on the hunter, and out of Base Camp", () => {
   q.roam();
   questOffering(penalty(HUNTED), 1, "hunt", q);
   const m = q.monster(0, 3000, 1.5);
+  // Partway through an animation: the speed bonus waits for a move's first step.
+  q.cpu.setU32(m + 0x90, float(50));
+  q.cpu.setU32(m + 0x94, float(2));
+  q.cpu.setU16(m + 0xbc, 1);
+  q.cpu.setU8(m + 0x1d5, 1);
+  q.cpu.setU32(m + 0x4b0, float(1));
   const chunk = EXTERNS.rf_em_chunks + LARGE * 0x1d0;
   q.cpu.setU16(chunk + 0x146, 1800);
   q.cpu.setU16(chunk + 0x148, 900);

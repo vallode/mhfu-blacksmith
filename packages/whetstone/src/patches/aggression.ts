@@ -134,12 +134,15 @@ const SIEGE_SPECIES = new Set([7, 50, 55]);
  * frame the code checks, 2026-12-16.
  *
  * The code waits on a motion frame with FRAME_AT (EU 0x08864348): true while
- * the frame is in [frame, frame + speed), with the speed the update stored
- * the tick before. The update stores the new speed after the moves' code
- * and then advances by it, so on the tick the blob raises `+0x769` the
- * frames from frame + old speed to frame + new speed are never checked:
- * at 1.0x, listed frame + 2 (and + 3 at `relentless`). A spawn there is
- * lost; rage (`+0x4B0`) moves the band, so it's lost only sometimes.
+ * that is in [frame, frame + speed). Each tick the action's code looks, the
+ * update stores the speed and steps the frame by it, then the attacks' code
+ * looks. When these were found the blob raised `+0x769` by itself, so the
+ * frames from frame + old speed to frame + new speed were never checked: at
+ * 1.0x, listed frame + 2 (and + 3 at `relentless`). A spawn there was lost;
+ * rage (`+0x4B0`) moves the band, so it was lost only sometimes.
+ * `blob/monster-pace.h` closes that gap for every change of speed now
+ * (2026-12-31); these are left out all the same, as none has been tried in
+ * game sped up since.
  *
  * Lost at the listed frame + 2:
  * - Plesioth, Green Plesioth (21, 46) 47: the land beam's jet, at 78 of 76
@@ -150,6 +153,12 @@ const SIEGE_SPECIES = new Set([7, 50, 55]);
  * - Kushala Daora, Rusted (54, 60) 46: the breath's hit, at 78 of 76.
  * - Rajang, Furious Rajang (53, 89) 80: the beam, at 84 of 82.
  * - The Fatalis (2, 36, 71) 3 and 4: the effect at 94 of 92.
+ *
+ * Could come twice, as the speed-up looks at the last frame again
+ * (`blob/monster-pace.h`). The only one that matters: the same run of every
+ * action function lists the frames checked around where each speed-up starts,
+ * as listed and later for an elite (1.1 times) and in rage, 2026-12-31.
+ * - The Fatalis 15: its wing beats are counted, one of them at 140 of 140.
  *
  * Hits the action code makes after the listed frame (the sweep sees only
  * the per-frame spawner's), whose wind-up or hit the speed-up would cut:
@@ -163,13 +172,13 @@ const SIEGE_SPECIES = new Set([7, 50, 55]);
  * - Akantor (76) 55, from 168 of 46; Ukanlos (88) 55, from 122 of 46.
  */
 export const CODE_SPAWNED_TAILS: Readonly<Record<number, readonly number[]>> = {
-  2: [3, 4, 13, 14],
+  2: [3, 4, 13, 14, 15],
   8: [47, 112],
   15: [47],
   21: [47],
   33: [24],
   34: [47, 112],
-  36: [3, 4, 13, 14],
+  36: [3, 4, 13, 14, 15],
   45: [47],
   46: [47],
   53: [80],
@@ -177,7 +186,7 @@ export const CODE_SPAWNED_TAILS: Readonly<Record<number, readonly number[]>> = {
   60: [46, 47],
   64: [43, 47],
   65: [43, 47],
-  71: [3, 4, 10, 13, 14],
+  71: [3, 4, 10, 13, 14, 15],
   76: [55],
   83: [47],
   88: [55],
