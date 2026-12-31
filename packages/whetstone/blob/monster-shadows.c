@@ -101,6 +101,9 @@ struct node {
 #define SMOOTH 0.25f      /* how much of the way the plane goes in a frame */
 #define STEP 80.0f        /* ground this much higher or lower is another floor: the plane is there at once */
 #define LEANS_FROM STEP   /* over the ground by less, hopping or by an edge, its shadow is on the floor under it */
+#define LEANS_TO 50.0f    /* and once it's higher, until by less than this */
+#define BESIDE 30.0f      /* a hunter's steep ground has to go on this far each way */
+#define UNEVEN 15.0f      /* to within this */
 #define FAR_MOVE 400.0f   /* a monster that moved this far in a frame starts afresh */
 
 /* The list's bytes there may be when another shadow goes in: the rest is for what's drawn after. */
@@ -158,6 +161,7 @@ static struct ground {
   float x, z; /* where the monster was */
   float y, slope_x, slope_z;
   float out; /* how much of the monster is over it, 0 to 1 */
+  u32 leans; /* whether it's the ground the light leans to, not that straight under it */
   float dark; /* how dark its shadow was, of 255 */
   u32 seen; /* the frame it was drawn */
   u32 cast; /* and the last its shadow was, not the disc */
@@ -245,6 +249,20 @@ static float slope(const u8 *floor, float x, float z, float dx, float dz, float 
   return sides == 2 ? sum * 0.5f : sum;
 }
 
+/* Whether the floor is a hunter's piece of it, BESIDE them each way too; a gentle one needn't be. */
+static int goes_on(const u8 *floor, float x, float z, float feet, float y, float slope_x, float slope_z) {
+  static const s8 ways[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+  if (slope_x <= STEEPEST && slope_x >= -STEEPEST && slope_z <= STEEPEST && slope_z >= -STEEPEST) return 1;
+  for (u32 k = 0; k < 4; k++) {
+    const float dx = (float)ways[k][0] * BESIDE, dz = (float)ways[k][1] * BESIDE;
+    float near;
+    if (!height(floor, x + dx, z + dz, feet, &near)) return 0;
+    const float off = near - (y + slope_x * dx + slope_z * dz);
+    if (off > UNEVEN || off < -UNEVEN) return 0;
+  }
+  return 1;
+}
+
 /*
  * How much of a monster is over the ground, from its joints: a Basarios waiting as a rock has its
  * wings and legs under it, which flattened would lie round the rock.
@@ -301,8 +319,9 @@ static struct ground *ground_of(const u8 *m, float lean_x, float lean_z) {
   const float up = at[1] > y ? at[1] - y : 0.0f;
   float x = at[0] + lean_x * up, z = at[2] + lean_z * up;
   float there;
+  u32 leans = up > (g->unit == m && g->leans ? LEANS_TO : LEANS_FROM);
   /* Never over its feet: that's the top of a cliff the light leans into. */
-  if (up > LEANS_FROM && height(floor, x, z, at[1], &there) && there <= at[1]) {
+  if (leans && height(floor, x, z, at[1], &there) && there <= at[1]) {
     y = there;
   } else {
     x = at[0];
@@ -314,6 +333,11 @@ static struct ground *ground_of(const u8 *m, float lean_x, float lean_z) {
     /* A hunter stands on one piece of the floor, a hillside's or a stair's: its slope is theirs. */
     slope_x = -n[0] / n[1];
     slope_z = -n[2] / n[1];
+    if (!goes_on(floor, x, z, at[1], y, slope_x, slope_z)) {
+      /* But a kerb's or a riser's, over in a step. */
+      slope_x = slope(floor, x, z, BESIDE, 0.0f, at[1], y);
+      slope_z = slope(floor, x, z, 0.0f, BESIDE, at[1], y);
+    }
   } else {
     const float scale = *(const float *)(m + UNIT_SCALE);
     const float reach = REACH * (scale > 0.3f && scale < 4.0f ? scale : 1.0f);
@@ -342,6 +366,11 @@ static struct ground *ground_of(const u8 *m, float lean_x, float lean_z) {
   g->x = at[0];
   g->z = at[2];
   g->seen = frames;
+  g->leans = leans;
+  if (is_hunter(m)) {
+    g->out = 1.0f; /* they don't dig */
+    return g;
+  }
   int deep;
   const float out = out_of(m, g, &deep), most = g->out + (deep ? COMES_SLOWLY : COMES_BY);
   g->out = afresh || out < most ? out : most;

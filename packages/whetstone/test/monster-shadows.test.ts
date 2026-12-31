@@ -652,6 +652,48 @@ test("a hunter's shadow lies along the piece of floor they're on, a hillside's o
   near(hunter(stair)().matrix![1]!, 0, 0.001);
 });
 
+test("a kerb under a hunter doesn't tip their shadow up", () => {
+  const q = quest({ light: [0, 1, 0], y: 1015, camera: 3000 });
+  levels(q, { from: 0, to: 495, height: 1000 }, { from: 505, to: 1000, height: 1030 });
+  // The kerb between them, 10 wide: up at a slope of 3.
+  const at = TRIANGLES + 0x80 + 4 * 0x40;
+  [495, 1000, 0, 495, 1000, 20000, 505, 1030, 0].forEach((v, k) =>
+    q.cpu.setU32(at + 4 + k * 4, bits(v)),
+  );
+  const n = Math.hypot(3, 1);
+  [-3 / n, 1 / n, 0, (3 * 495 - 1000) / n].forEach((v, k) =>
+    q.cpu.setU32(at + 0x28 + k * 4, bits(v)),
+  );
+  q.cpu.setU32(CELL + 8 + 4 * 4, at);
+  q.cpu.setU32(CELL + 8 + 5 * 4, 0xffffffff);
+  const { matrix, discs } = hunter(q)();
+  assert.equal(discs, 0);
+  assert.ok(Math.abs(matrix![1]!) <= 0.6, `a slope of ${matrix![1]}`);
+});
+
+test("a hunter up over a ledge has their whole shadow at once", () => {
+  const q = quest({ y: -70 });
+  const draws = hunter(q);
+  const lift = (y: number) => q.cpu.setU32(HUNTER + 0x204, bits(y));
+  assert.equal(draws().discs, 1, "under the floor, the game's");
+  lift(0);
+  const [first] = strengths(draws().commands);
+  for (let k = 0; k < 20; k++) draws();
+  assert.equal(first, strengths(draws().commands)[0]);
+});
+
+test("one bobbing by a cliff's edge keeps its shadow on one of the floors", () => {
+  const q = quest({ y: 1100, camera: 3000 });
+  levels(q, { from: 480, to: 20000, height: 1000 });
+  near(landed(q.draw().matrix, 3000), 0);
+  for (const y of [1078, 1082, 1070, 1085]) {
+    q.place(y);
+    near(landed(q.draw().matrix, 3000), 0);
+  }
+  q.place(1040);
+  near(landed(q.draw().matrix, 3000), 1000);
+});
+
 test("on ground that turns from the light a shadow isn't drawn out", () => {
   // The light leans to -x, down the hill.
   for (const slope of [0.8, 1.2, 1.6, 2.5]) {

@@ -35,7 +35,8 @@ The addresses are in `src/patches/monster-shadows.ts`.
   their own feet and would cover them.
   Within `LEANS_FROM` of the floor it's the one straight below; from higher, the one the light
   leans to, if that isn't over its feet. A hunter's plane is the very piece of floor
-  there, so stairs and steep hillsides are right too. On ground that turns from the light the
+  there, so stairs and steep hillsides are right too; a steep piece
+  that doesn't go on (`BESIDE`), as a kerb's, is left out. On ground that turns from the light the
   shadow leans less (`SQUAREST`), or it would be drawn out far down the slope.
 - **Each pixel once.** The stencil (the framebuffer alpha's top bit, as
   [monster wounds](monsters.md#monster-wounds) use it) keeps overlapping limbs

@@ -1,7 +1,8 @@
 /*
  * The stage's floor, from its collision: the height of the ground under a
  * point. Read by the area exit glow (area-exits.c), which lays its outlines
- * on it, and attack hitboxes (hitboxes.c), whose footprints lie on it. The
+ * on it, attack hitboxes (hitboxes.c), whose footprints lie on it, and the
+ * shadows (monster-shadows.c), which take a hunter's slope from it too. The
  * collision is behind a global its patch finds (COLLISION_SIGNATURE,
  * src/patches/area-exits.ts); its floor is at COLLISION_FLOOR.
  */
