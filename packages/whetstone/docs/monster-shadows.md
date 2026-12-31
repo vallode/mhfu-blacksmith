@@ -77,3 +77,10 @@ with the game's discs, and the game stayed at 30 frames a second at 222 MHz:
 | ------------------------------------------ | --------- | --------- |
 | One large monster                          | 11 to 15% | 34 to 48% |
 | One with a pack of small monsters round it | 27%       | 71%       |
+
+On the CPU, going through a monster's commands is most of it: thousands of words a frame, so
+each is looked up in a table (`becomes`), in one pass; only the few before the first mesh are
+read before that too, for the light. In a fight of four
+online (2026-12-31, EU, a Tigrex, 222 MHz) the feature's own code took 6.9% of the CPU
+before that and 2.5% since, of the 33 to 39% a fight keeps busy. The game's work to draw the
+monster again comes on top of both. It tells on a phone that can't keep up, most of all in a party.
