@@ -64,8 +64,6 @@ extern const u16 rf_boon_materials[];
 #define RITE_LAYER 13
 #define RITE_TEXT_LAYER 4
 
-#define NAME_CHARS 12
-
 /* The layout (480 x 272): two windows on the left, the list on the right. */
 #define TITLE_X 220
 #define TITLE_W 140
@@ -399,21 +397,6 @@ static void draw(void) {
   printer[PRINTER_GLYPH_W] = w, printer[PRINTER_GLYPH_H] = h, printer[PRINTER_COLOUR] = colour;
 }
 
-/*
- * The keyboard's text as the weapon's name, without '~' and '%', which the
- * printer would read. Nothing left takes the name off.
- */
-static void take_name(char *name) {
-  char typed[WEAPON_NAME];
-  from_ucs2(typed, sizeof typed, keyboard_out, NAME_CHARS);
-  char *p = name;
-  for (const char *s = typed; *s; s++) {
-    if (*s != '~' && *s != '%') *p++ = *s;
-  }
-  while (p > name && p[-1] == ' ') p--;
-  *p = 0;
-}
-
 static int start_naming(const weapon_record *r) {
   to_ucs2(keyboard_title, "Name your weapon", sizeof keyboard_title / 2 - 1);
   to_ucs2(keyboard_text, r->name, NAME_CHARS);
@@ -484,7 +467,10 @@ static void run(u8 *object, u32 buttons) {
   if (view == NAMING) {
     if (keyboard_up()) return;
     view = CHOOSE;
-    if (keyboard_changed()) take_name(data()->records[current].name);
+    if (keyboard_changed()) {
+      /* Nothing left takes the name off. */
+      name_from_ucs2(data()->records[current].name, WEAPON_NAME, keyboard_out, NAME_CHARS, 1);
+    }
     return;
   }
   run_weapon(object, buttons);

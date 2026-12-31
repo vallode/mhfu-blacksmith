@@ -913,8 +913,11 @@ What it found (`lobby_task.ovl`, EU addresses):
 
 `house.renameComrades`: in the Comrade list (Comrade Board, Active/Reserve,
 SelComrade), SELECT on a Comrade whose Fondness is full opens the game's
-keyboard, for up to 12 characters. An empty name gives the game's own back. A
-dismissed Comrade's name goes with it. It's blob code (`blob/felyne-rename.c`);
+keyboard, for up to 16 characters, what the list's windows fit. The game's copy
+of the name in the save holds 19 bytes, so one with more than three accented
+letters (2 bytes each) may be cut shorter. A quest's name plate has room for 11
+before its icon (14 of the Japanese build's narrower letters) and shows a longer
+one cut short. An empty name gives the game's own back. A dismissed Comrade's name goes with it. It's blob code (`blob/felyne-rename.c`);
 `src/patches/felyne-rename.ts` has what it found in the game.
 
 Names are kept in Whetstone's save data by the record's name byte. The town

@@ -167,6 +167,9 @@ const SPAWN_UNITS_LW = 15;
  */
 const PLATE_SEARCH = 0x400;
 const PLATE_TEXT = 0xc;
+/** From the `jal print` back to `addiu $a1, $zero, 10`, the width of the Japanese build's letters. */
+const PLATE_GLYPH = 0x24;
+const NARROW_GLYPH = 0x2405000a;
 /** The Comrade award's start in the results step, in bytes from it. */
 const AWARD_TAIL = 0x568;
 /** The taught skills' call, in words from its signature. */
@@ -242,6 +245,33 @@ const call = (code: Code, pc: number): LoaderCall => ({
   target: jumpTarget(at(code, pc), pc),
   ...(code.overlay && { overlay: code.overlay }),
 });
+
+/**
+ * A quest name plate's one call (EU 0x08841AB4) and its print of a Comrade's
+ * name, and the columns a name has there before the icon after it, or why not.
+ * The icon is 78 px from the text and a column 7 px, but in the Japanese
+ * discs' build 70 and 5, which sets narrower letters for a Comrade's.
+ */
+export function findComradePlate(
+  elf: Buffer,
+): { draw: number; text: number; columns: number } | string {
+  const mismatch = "this EBOOT's name plates don't match";
+  const segment = codeSegment(elf);
+  if (!segment) return "the EBOOT isn't an ELF";
+  const eboot: Code = { buf: elf, segment };
+  const plate = find(eboot, PLATE_SIGNATURE);
+  const draw = plate === null ? null : onlyCall(eboot, plate);
+  if (plate === null || draw === null) return mismatch;
+  for (let k = 0; k < PLATE_SEARCH; k += 4) {
+    if (at(eboot, plate + k) !== NAME_WORD) continue;
+    const text = plate + k + PLATE_TEXT;
+    if (!isJal(at(eboot, text))) return mismatch;
+    const narrow =
+      at(eboot, text - PLATE_GLYPH) === NARROW_GLYPH && isJal(at(eboot, text - PLATE_GLYPH + 4));
+    return { draw, text, columns: narrow ? 14 : 11 };
+  }
+  return mismatch;
+}
 
 /** The global holding the unit manager (`rf_comrades_units`), found in the quest load, or null. */
 export function findUnitManager(gameTask: LoadedOverlay): number | null {
@@ -335,18 +365,8 @@ export function prepareTwoComrades(
   const coatCall = coat === null ? null : onlyCall(task, coat);
   if (spawn === null || coatCall === null) return "this game's quest Comrade code doesn't match";
 
-  const plate = find(eboot, PLATE_SIGNATURE);
-  const plateCall = plate === null ? null : onlyCall(eboot, plate);
-  let text: number | null = null;
-  for (let k = 0; plate !== null && k < PLATE_SEARCH; k += 4) {
-    if (at(eboot, plate + k) === NAME_WORD) {
-      text = plate + k + PLATE_TEXT;
-      break;
-    }
-  }
-  if (plateCall === null || text === null || !isJal(at(eboot, text))) {
-    return "this EBOOT's name plates don't match";
-  }
+  const plate = findComradePlate(game.eboot);
+  if (typeof plate === "string") return plate;
 
   const award = find(eboot, AWARD_SIGNATURE);
   const awardCall = award === null ? null : onlyCall(eboot, award);
@@ -402,8 +422,8 @@ export function prepareTwoComrades(
   const calls: LoaderCall[] = [
     { ...call(task, spawn + SPAWN_CALL * 4), site: "rf_comrades_site" },
     call(task, coatCall),
-    call(eboot, plateCall),
-    call(eboot, text),
+    call(eboot, plate.draw),
+    call(eboot, plate.text),
     call(eboot, awardCall),
     call(eboot, taught + TAUGHT_CALL * 4),
     call(sub, list + LIST_INPUT),

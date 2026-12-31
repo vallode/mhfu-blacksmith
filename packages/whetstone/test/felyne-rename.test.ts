@@ -24,15 +24,18 @@ const BUTTONS = 0x09b35000;
 const PAD_READ = GAME + 0x120;
 const FIRST_MESSAGE = 601;
 const SELECT = 1;
-const CALLS = [0, 1].map((k) => ({ call: 0x09a60000 + k * 8, target: GAME + k * 8 }));
+const PLATE_COLUMNS = 11;
+const CALLS = [0, 1, 2].map((k) => ({ call: 0x09a60000 + k * 8, target: GAME + k * 8 }));
 const NAMES = ["Wanamaker", "Remy", "Satin"];
 
-function setup() {
+function setup(columns = PLATE_COLUMNS) {
   const g = bootBlob({
     objects: felyneRenameObjects(),
     externs: {
       rf_rename_list_site: FIRST_CALL_SITE,
       rf_rename_row_site: FIRST_CALL_SITE + 1,
+      rf_rename_plate_site: FIRST_CALL_SITE + 2,
+      rf_rename_plate_columns: columns,
       rf_rename_pressed: PRESSED,
       rf_rename_messages: MESSAGES,
       rf_rename_first: FIRST_MESSAGE,
@@ -82,7 +85,7 @@ function setup() {
   cpu.setU32(KEYBOARD + 0x34, KEYBOARD_DATA);
   let buttons = 0;
   cpu.write(BUTTONS, Buffer.from("~B01Select ~B00Cancel\0"));
-  let opened = { text: "", out: 0 };
+  let opened = { text: "", out: 0, chars: 0 };
   const ucs2 = (a: number) => {
     let s = "";
     for (let k = a; cpu.u8(k) || cpu.u8(k + 1); k += 2) {
@@ -95,12 +98,16 @@ function setup() {
   cpu.native.set(FLUSH, () => 0);
   cpu.native.set(FLUSH + 8, () => 0);
   cpu.native.set(OPEN, () => {
-    opened = { text: ucs2(arg(3)), out: cpu.reg[8]! >>> 0 };
+    opened = { text: ucs2(arg(3)), out: cpu.reg[8]! >>> 0, chars: cpu.reg[9]! >>> 0 };
     cpu.setU8(KEYBOARD + 0x74, 1);
     return 0;
   });
   cpu.native.set(CALLS[0]!.target, () => 7);
   cpu.native.set(CALLS[1]!.target, () => BUTTONS);
+  let plate = 0;
+  cpu.native.set(CALLS[2]!.target, () => ((plate = arg(1)), 0));
+  /** Where a quest's name plate prints the save's name from. */
+  const plated = () => (cpu.call(hooks.calls[2]!, [0, NAME]), plate);
 
   g.init();
   NAMES.forEach((_, i) => {
@@ -147,6 +154,7 @@ function setup() {
     shown,
     loadTown,
     opened: () => opened,
+    plated,
   };
 }
 
@@ -181,6 +189,38 @@ test("once the list stops running, the box is the game's again", () => {
   assert.deepEqual(row(), [248, 224, 258, "~B01Select ~B00Cancel ~B07Rename"]);
   frame();
   assert.deepEqual(row(), [312, 160, 322, "~B01Select ~B00Cancel"]);
+});
+
+test("a name holds 16 characters, in the save's copy too, fewer when many are accented", () => {
+  const { cpu, record, rename, shown, opened } = setup();
+  cpu.setU8(record(0), 0x4a);
+  rename(0, "Sir Whiskers Jun");
+  assert.equal(opened().chars, 17, "with its 0");
+  assert.equal(shown(0), "Sir Whiskers Jun");
+  assert.equal(cpu.string(NAME), "Sir Whiskers Jun");
+  rename(0, "é".repeat(16));
+  assert.equal(Buffer.from(shown(0), "latin1").toString(), "é".repeat(9), "whole letters only");
+});
+
+test("a quest's name plate cuts a name wider than it, each plate's its own", () => {
+  const { cpu, plated } = setup();
+  const name = (text: string) => {
+    cpu.write(NAME, Buffer.from(`${text}\0`));
+    return plated();
+  };
+  const read = (at: number) => Buffer.from(cpu.string(at), "latin1").toString();
+  assert.equal(name("Eleven chrs"), NAME, "one that fits is the game's own print");
+  const first = name("Sir Whiskers Jun");
+  const second = name("Éléonore été");
+  assert.equal(read(first), "Sir Whisk..");
+  assert.equal(read(second), "Éléonore ..");
+  assert.equal(read(NAME), "Éléonore été", "the save's stays whole");
+});
+
+test("the Japanese build's plate fits its own names whole", () => {
+  const { cpu, plated } = setup(14);
+  cpu.write(NAME, Buffer.from("スコーピオン\0"));
+  assert.equal(plated(), NAME);
 });
 
 test("a name keeps no % or ~, which the game would read as its own", () => {

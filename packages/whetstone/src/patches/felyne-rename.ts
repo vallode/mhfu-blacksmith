@@ -1,8 +1,9 @@
 /**
  * Rename Felyne Comrades (`house.renameComrades`): in the Comrade list, SELECT
  * on a Comrade whose Fondness is full opens the game's keyboard. The blob code
- * is `blob/felyne-rename.c`, on two calls of hook 8 and the pad hook; this
- * finds the calls and the game's addresses per disc.
+ * is `blob/felyne-rename.c`, on three calls of hook 8 (the quest name
+ * plate's is shared with Second Comrade, whose callback runs first) and the
+ * pad hook; this finds the calls and the game's addresses per disc.
  *
  * What the game does (EU addresses; `two-comrades.ts` has the list and the
  * records):
@@ -19,6 +20,8 @@
  *   0x09C25DA0) takes its place from instructions and its text from one
  *   lookup, which is hooked: for a Comrade that can be named, the blob widens
  *   the box and adds SELECT to the text.
+ * - A quest's name plate prints the save's copy of the name, with room for 11
+ *   letters (14 of the Japanese build's) before its icon: the blob cuts it.
  * - Hiring rolls a name byte again while a Comrade or candidate has it (EU
  *   0x09C1E9F8), so a name is one Comrade's.
  */
@@ -36,8 +39,9 @@ import {
   luiLwAddress,
   maskImmediates,
   op,
+  segmentWordsOr0,
 } from "./mips.js";
-import { LIST_HELP_SIGNATURE, LIST_SIGNATURE } from "./two-comrades.js";
+import { LIST_HELP_SIGNATURE, LIST_SIGNATURE, findComradePlate } from "./two-comrades.js";
 
 /** Name bytes: the table's length, its messages in a row. */
 const NAMES = 192;
@@ -128,9 +132,13 @@ export function prepareFelyneRename(
     return "this game's Comrade list windows don't match";
   }
 
+  const plate = findComradePlate(game.eboot);
+  if (typeof plate === "string") return plate;
+
   return {
     externs: {
       ...keyboard,
+      rf_rename_plate_columns: plate.columns,
       rf_rename_pressed: target(list + PRESSED),
       rf_rename_messages: messages,
       rf_rename_first: first,
@@ -152,6 +160,13 @@ export function prepareFelyneRename(
         target: getter,
         overlay: game.gameSub,
         site: "rf_rename_row_site",
+      },
+      // Second Comrade's too, which puts the second one's name there.
+      {
+        call: plate.text,
+        target: jumpTarget(segmentWordsOr0(game.eboot, segment)(plate.text), plate.text),
+        site: "rf_rename_plate_site",
+        siteWhenShared: true,
       },
     ],
   };

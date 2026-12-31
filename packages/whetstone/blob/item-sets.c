@@ -64,7 +64,7 @@ extern const u8 rf_sprite_draw[];
 #define NO_ICON 0xff
 #define BOX_STACK 99
 
-#define NAME_CHARS 12
+#define NAME_CHARS RF_SET_CHARS
 
 /* The game's sound as an item moves (the rest are game.h's). */
 #define SOUND_MOVED 25
@@ -89,7 +89,7 @@ static u8 lacks[SETS];
 static u32 stale; /* the box, the pouch or a set changed since `lacking` */
 static const char *message;
 static char message_line[RF_ITEM_SET_NAME + 40];
-static u16 keyboard_title[24]; /* UCS-2, as the keyboard reads and writes */
+static u16 keyboard_title[32]; /* UCS-2, as the keyboard reads and writes */
 static u16 keyboard_text[NAME_CHARS + 1];
 static u16 keyboard_out[NAME_CHARS + 1];
 
@@ -302,7 +302,7 @@ static void naming(void) {
   if (keyboard_up()) return;
   view = LIST;
   if (!keyboard_changed()) return;
-  from_ucs2(set_name(cursor), RF_ITEM_SET_NAME, keyboard_out, NAME_CHARS);
+  name_from_ucs2(set_name(cursor), RF_ITEM_SET_NAME, keyboard_out, NAME_CHARS, 0);
   say(cursor, "~C03", "Named.");
   rf_play_sound(SOUND_MOVED);
 }
@@ -583,6 +583,7 @@ const char *rf_item_sets_reload(void) {
 #define COLUMN_W ((ITEMS_W - 16 - 8) / 2) /* two, 8 px apart, inside the frame's 8 px */
 #define ICON 16 /* the game's small item icons, as the pouch's */
 #define NAME_X (ICON + 2)
+#define LIST_COLUMNS ((LIST_W - 16) / ADVANCE) /* a set's name in the list */
 #define NAME_COLUMNS 13 /* then a gap and three digits */
 
 /* Their tops follow the list's (draw). */
@@ -649,9 +650,9 @@ static void draw(u8 *q) {
   for (u32 k = 0; k < PAGE; k++) {
     const u32 set = page * PAGE + k;
     /* A set the pouch and the box can't fill is red. */
-    char *n = shown_names[set];
-    if (lacks[set]) *rf_copy(name_of(rf_copy(n, "~C02"), set), "~C00") = 0;
-    else *name_of(n, set) = 0;
+    char *n = rf_copy(shown_names[set], lacks[set] ? "~C02" : "");
+    n = rf_fit(n, name_of(n, set), count(set) ? LIST_COLUMNS : LIST_COLUMNS - rf_columns(empty_set) - 1);
+    *rf_copy(n, lacks[set] ? "~C00" : "") = 0;
     page_names[k] = shown_names[set];
   }
   const u32 top = *(const u16 *)(rf_box_template + TEMPLATE_TOP);
