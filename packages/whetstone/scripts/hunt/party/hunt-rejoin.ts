@@ -36,18 +36,15 @@ export const gone = async (m: Member, count: number) =>
 const number = async (m: Member) => (await m.psp.read(AT.party + OWN, 1))[0]!;
 const stage = async (m: Member) => STAGES[await m.psp.u32(m.variable("hunt-rejoin.c stage"))];
 
-/** What it waits for before it's whole: the quest's tracks, and those of another copy. */
+/** How far it is with the quest's tracks, which are to be the same in all before it's whole. */
 async function waiting(m: Member) {
-  const [behind, waits] = await Promise.all(
-    ["behind", "waits"].map((name) => m.psp.u32(m.variable(`hunt-rejoin.c ${name}`))),
-  );
   const quest = await m.psp.u32(AT.quest);
   const tracks = await m.psp.read(quest + TRACKS, TRACK_BYTES * 2);
   const at = [0, 1].map((k) => {
     const [count, now] = tracks.subarray(k * TRACK_BYTES + TRACK_COUNT);
     return `${now} of ${count}`;
   });
-  return `tracks at ${at.join(" and ")}, behind ${behind}, waits ${waits}`;
+  return `tracks at ${at.join(" and ")}`;
 }
 
 /** The monsters one game runs for all, as this one has them. */

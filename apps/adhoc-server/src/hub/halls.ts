@@ -448,6 +448,7 @@ export class Halls {
    */
   canRejoin(conn: Conn): void {
     if (conn.hallState !== OUT || (conn.rejoins && conn.huntingAt !== undefined)) return;
+    if (this.tooMuchNews(conn)) return;
     conn.rejoins = true;
     conn.huntingAt ??= this.hub.now();
     this.hub.federation.tell({
@@ -459,7 +460,7 @@ export class Halls {
 
   /** Its quest is over for it, though it isn't in the hall yet: no place is kept from now on. */
   cantRejoin(conn: Conn): void {
-    if (!conn.rejoins) return;
+    if (!conn.rejoins || this.tooMuchNews(conn)) return; // it says so again
     conn.rejoins = false;
     this.hub.federation.tell({
       t: "hunting",

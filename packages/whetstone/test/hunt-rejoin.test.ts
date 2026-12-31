@@ -20,6 +20,8 @@ const ON_DISC = {
   FUC: [0x09a19310, 0x09a0dc30, 0x088ab7dc, 0x09ac8a28],
 } as const;
 
+/** The call that settles who runs a monster. */
+const SETTLED = { EU: 0x09ac5b44, US: 0x09ac5c44, JP: 0x09ac0e14, FUC: 0x09ac0e14 };
 /** The call that hands a monster the packet of its slot. */
 const RECEIVED = { EU: 0x09ab35a4, US: 0x09ab36a4, JP: 0x09aae874, FUC: 0x09aae874 };
 
@@ -36,6 +38,7 @@ for (const [region, expected] of Object.entries(ON_DISC)) {
       expected,
     );
     assert.equal(found.calls[1]!.call, RECEIVED[region as keyof typeof RECEIVED]);
+    assert.equal(found.calls[2]!.call, SETTLED[region as keyof typeof SETTLED]);
 
     // It goes in with the system call the game doesn't import.
     const edits = new Edits(game);

@@ -82,7 +82,16 @@ copy that's behind goes on running its own, whose body lies there for over a min
 One slain ahead falls here only once it's out: told of it before, the game still brings it out, and nothing makes it fall.
 The hunters are back together all that time; only the monster ahead isn't seen in both.
 
-A party split three ways may be at three of them: each is run by one of those who are at it. One hunter lost
+Of those at the same one, one game runs it: whoever had it first. The game's own rules
+(EU `0x09AC6EF8`, every frame) don't know of tracks: each monster comes out as the first player's, and is handed to
+whoever stands in its area. A body run by nobody never goes, and the next monster never comes. So:
+
+- Each game says which one it has out, for how long, and whether it runs it (`HRJ2`, `at_it`).
+- The game settles who runs one as if those at another weren't there.
+- Two who run the same one: the one who had it later lets go, at once if it has only just come. One that nobody
+  runs for 2 seconds is taken up by the one who has had it the longest.
+
+It goes on until all are at the same one, up to 400 seconds. A party split three ways may be at three. One hunter lost
 again meanwhile is let back in once the others are at the same one.
 
 ### Pacts

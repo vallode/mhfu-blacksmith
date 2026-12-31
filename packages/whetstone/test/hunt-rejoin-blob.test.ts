@@ -20,7 +20,7 @@ const FUNCTIONS = [
   ...["rf_rejoin_plate", "rf_hall_netconf", "rf_hall_peer_list", "rf_ghost_disconnect"],
   ...["sceNetAdhocctlJoin", "sceNetAdhocctlGetState", "rf_fill", "rf_window", "rf_print"],
   ...["rf_spawn_record", "rf_rejoin_adhoc_term", "rf_rejoin_adhoc_init"],
-  ...["sceNetAdhocGetPdpStat", "rf_rejoin_packet_site"],
+  ...["sceNetAdhocGetPdpStat", "rf_rejoin_packet_site", "rf_rejoin_settle_site"],
 ] as const;
 type Name = (typeof FUNCTIONS)[number];
 const AT = Object.fromEntries(FUNCTIONS.map((n, k) => [n, CODE + k * 0x10])) as Record<
@@ -157,6 +157,7 @@ function hunt({
   return {
     ...{ cpu, state, seconds, said, able, net, pact },
     tells: () => tells,
+    hooks: (args: number) => g.hook(8, args),
     /** The features' shared socket's number. */
     shares: (id: number) => cpu.setU32(g.symbol("rf_net_sock"), id),
     /** The features' shared socket, as they count it: another number is a new one to them. */
@@ -214,14 +215,16 @@ function hunt({
         deal = 0,
         track = -1,
         state = 8,
+        age = 9000,
+        runs = false,
       } = {},
     ) => {
-      const data = Buffer.alloc(captured ? 128 : 120);
+      const data = Buffer.alloc(captured ? 132 : 124);
       if (captured) {
         data[15] = 1;
-        data.writeInt16LE(20, 120);
-        data[126] = slain;
-        data[127] = state;
+        data.writeInt16LE(20, 124);
+        data[130] = slain;
+        data[131] = state;
       }
       data.writeUInt32LE(HRJ2, 0);
       data.writeUInt32LE(hunt, 4);
@@ -231,18 +234,21 @@ function hunt({
       data[26] = at;
       data.writeUInt32LE(over, 32);
       data.set([0xff, 0xff, back, version], 36);
-      data.writeUInt32LE(0x11, 40);
-      data.writeUInt16LE(7, 44);
-      data.writeInt16LE(left, 46);
+      data.writeUInt32LE(0x11, 44);
+      data.writeUInt16LE(7, 48);
+      data.writeInt16LE(left, 50);
       if (broken >= 0) {
         // Its second goal is a part of monster 7 to break, and it's broken there.
-        data.writeUInt32LE(0x4014 | GOAL_MET, 48);
-        data.writeUInt16LE(7, 52);
-        data.writeInt16LE(broken, 54);
+        data.writeUInt32LE(0x4014 | GOAL_MET, 52);
+        data.writeUInt16LE(7, 56);
+        data.writeInt16LE(broken, 58);
       }
-      data.writeUInt32LE(deal, 72);
-      // How far it is with the monsters that come one after another, and the record of who's out.
-      if (track >= 0) [13, 24, 36].forEach((k) => (data[k] = track));
+      data.writeUInt32LE(deal, 76);
+      // How far it is with the monsters that come one after another, the record of who's out, for how long, and whether it runs it.
+      if (track >= 0) {
+        data[13] = data[24] = data[36] = track;
+        data.writeUInt16LE(age | (runs ? 0x8000 : 0), 40);
+      }
       inbox.push({ from: mac(who), data });
     },
     /** The game's connects and loaders, all done at once, and a quest under way. */
@@ -881,7 +887,7 @@ test("a monster behind with another as far behind: it's the one ahead who is wai
     h.bobby(stage, stage === APART ? 0b101 : 0b111, 2, 0, 0b111);
     if (stage < READY) return;
     const back = Number(stage !== READY);
-    h.told(0, 5, false, back, 0, undefined, { who: 1, track: 1 });
+    h.told(0, 5, false, back, 0, undefined, { who: 1, track: 1, runs: true });
     h.told(0, 5, false, back, 0, undefined, { who: 2, track: carla });
   };
   h.seconds(3, all);
@@ -1217,12 +1223,21 @@ function threeWays(own: number, tracks: number[]) {
   const h = hunt({ own, him: others[0]! });
   const { cpu } = h;
   const monster = UNIT + 0x8000;
+  /** Who was at each monster first: it's run there. A game that gets to the next makes it anew. */
+  const first: (number | undefined)[] = [];
+  tracks.forEach((at, n) => (first[at] ??= n));
+  const since = [0, 0, 0];
+  let now = 0;
   const moves = (n: number, to: number) => {
     tracks[n] = to;
+    first[to] ??= n;
+    since[n] = now;
     if (n !== own) return;
     cpu.setU16(monster + 0x4ac, to);
     cpu.setU16(QUEST + 0x768 + 0x1e, 3 | (to << 8));
-    cpu.setU8(monster + 0x6db, 1);
+    // It comes out as the first player's.
+    cpu.setU8(monster + 0x6db, Number(own === 0 || !now));
+    cpu.setU8(monster + 0x6dc, now ? 0 : own);
   };
   cpu.setU32(MONSTERS + 0x1220, monster);
   cpu.setU32(monster + 0x638, 2);
@@ -1243,11 +1258,15 @@ function threeWays(own: number, tracks: number[]) {
   let silent = -1;
   const all = () => {
     h.ping();
+    now += 15;
     for (const who of others) {
       if (who === silent) continue;
       h.bobby(stage, stage === APART ? 1 << who : 7, who, 0, 7);
       if (stage >= READY)
-        h.told(0, 5, false, Number(stage !== READY), 0, undefined, { who, track: tracks[who]! });
+        h.told(0, 5, false, Number(stage !== READY), 0, undefined, {
+          ...{ who, track: tracks[who]!, age: now - since[who]! },
+          runs: first[tracks[who]!] === who,
+        });
     }
   };
   h.seconds(3, all);
@@ -1259,6 +1278,27 @@ function threeWays(own: number, tracks: number[]) {
     ...{ ...h, all, moves },
     loses: (n: number) => ((silent = n), h.state(n, GONE)),
     run: () => [cpu.u8(monster + 0x6db), cpu.u8(monster + 0x6dc)],
+    /** The game's own settling of who runs it, as it has the players' records then: null if it isn't asked to do so by itself. */
+    settles: (with_: (present: number[]) => void) => {
+      const args = MENU + 0x600;
+      const present = () => [0, 1, 2].filter((n) => cpu.u8(PLAYERS + 0x30 + n * 0x8c));
+      let asked: number[] | null = null;
+      for (const n of [0, 1, 2]) cpu.setU8(PLAYERS + 0x30 + n * 0x8c, 1);
+      cpu.native.set(AT.rf_rejoin_settle_site, () => (with_((asked = present())), 0));
+      cpu.setU32(args, monster);
+      cpu.setU32(args + 24, AT.rf_rejoin_settle_site);
+      cpu.setU32(args + 28, AT.rf_rejoin_settle_site);
+      cpu.setU32(args + 32, 0);
+      h.hooks(args);
+      assert.deepEqual(present(), [0, 1, 2]);
+      return asked;
+    },
+    /** Another now runs the one a player is at. */
+    runs: (n: number) => (first[tracks[n]!] = n),
+    gives: (to: number) => {
+      cpu.setU8(monster + 0x6db, 0);
+      cpu.setU8(monster + 0x6dc, to);
+    },
   };
 }
 
@@ -1276,6 +1316,48 @@ test("split three ways, each at another monster: one who gets to the next is giv
   h.seconds(2, h.all);
   assert.deepEqual(h.run(), [0, 2]);
   assert.equal(h.said.at(-1), WHOLE);
+});
+
+test("the game hands a monster only to those who are at it, and lets those claim it", () => {
+  const h = threeWays(0, [0, 1, 0]);
+  h.seconds(5, h.all);
+  assert.deepEqual(h.settles(() => {}), [0, 2]); // prettier-ignore
+  h.moves(2, 1);
+  h.seconds(1, h.all);
+  assert.deepEqual(h.settles(() => {}), [0]); // prettier-ignore
+  h.moves(0, 1);
+  h.seconds(3, h.all);
+  assert.equal(
+    h.settles(() => {}),
+    null,
+    "together, it's the game's alone",
+  );
+});
+
+test("a monster that nobody at it runs is taken up, by who's had it the longest", () => {
+  // Carla gets to the second, which comes out as Anna's, who's past it.
+  const h = threeWays(2, [2, 2, 0]);
+  h.seconds(5, h.all);
+  h.moves(2, 1);
+  assert.deepEqual(h.run(), [0, 0]);
+  h.seconds(3, h.all);
+  assert.deepEqual(h.run(), [1, 2]);
+  // Given to one who isn't there, before this knew.
+  h.gives(0);
+  h.seconds(1, h.all);
+  assert.equal(h.run()[0], 0, "a handover may be on its way");
+  h.seconds(2, h.all);
+  assert.deepEqual(h.run(), [1, 2]);
+});
+
+test("a handover between two who are at a monster is left as it is", () => {
+  const h = threeWays(0, [1, 2, 1]);
+  h.seconds(5, h.all);
+  h.gives(2);
+  h.seconds(1, h.all); // Carla's last words may be from before it
+  h.runs(2);
+  h.seconds(10, h.all);
+  assert.deepEqual(h.run(), [0, 2]);
 });
 
 test("a monster isn't touched by one behind it, whoever of those at it runs it", () => {

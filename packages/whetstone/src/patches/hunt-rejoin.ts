@@ -201,6 +201,12 @@ export function findHuntRejoin(game: GameData): HuntRejoinSites | string {
   if (at(settle + SETTLE_CLAIM * 4) !== 0x24050004 || at(send) >>> 26 !== 3)
     return "this game's monster packets don't match";
 
+  // Its one caller, a monster's every frame.
+  const settles: number[] = [];
+  for (let a = loadBase; a < loadBase + reader.buf.length - 3; a += 4)
+    if (at(a) === jalTo(settle)) settles.push(a);
+  if (settles.length !== 1) return "this game's monsters don't settle who runs them as expected";
+
   const [receive] = findUnique(reader.buf, task, [masked(RECEIVE)], maskImmediates);
   if (receive == null) return "this game's monster packets don't match";
   const apply = receive + RECEIVE.length * 4;
@@ -222,6 +228,12 @@ export function findHuntRejoin(game: GameData): HuntRejoinSites | string {
         call: apply,
         target: jumpTarget(at(apply), apply),
         site: "rf_rejoin_packet_site",
+        overlay: game.gameTask,
+      },
+      {
+        call: settles[0]!,
+        target: settle,
+        site: "rf_rejoin_settle_site",
         overlay: game.gameTask,
       },
     ],

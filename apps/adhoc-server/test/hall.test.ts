@@ -1683,21 +1683,43 @@ test("no place is kept for one who says their quest is over", () => {
   assert.deepEqual(inHall1(h.hub), [5]);
 });
 
-test("a linked server holds the place too", () => {
-  const clock = new Clock();
-  const world = new World(2, clock);
-  const enter = (n: number, at: number) => {
-    const ctl = world.open("ctl", at);
-    world.data(ctl, login(mac(n), `P${n}`, "WHST00002"));
-    world.data(ctl, connect("MHP2Q001"));
-    const po = world.open("po", at);
-    world.data(po, init(mac(n), 20000));
-    return { ctl, po };
-  };
-  const party = [1, 2, 3, 4].map((n) => enter(n, 0));
-  for (const p of party) world.data(p.po, taken(5, 1));
-  world.data(party[0]!.po, pdp(BEACON_BSSID, 20109, ABLE));
-  world.closed(party[0]!.ctl);
-  for (const at of [0, 1])
-    assert.deepEqual(peers(enter(5 + at, at).ctl.take()).slice(0, 4).sort(), at ? [2, 3, 4, 5] : [1, 2, 3, 4]); // prettier-ignore
+test("a linked server holds the place too, linked as they were lost or after they said they can come back", () => {
+  for (const late of [false, true]) {
+    const world = new World(2, new Clock());
+    if (late) world.part(0, 1);
+    const enter = (n: number, at: number) => {
+      const ctl = world.open("ctl", at);
+      world.data(ctl, login(mac(n), `P${n}`, "WHST00002"));
+      world.data(ctl, connect("MHP2Q001"));
+      const po = world.open("po", at);
+      world.data(po, init(mac(n), 20000));
+      return { ctl, po };
+    };
+    const party = [1, 2, 3, 4].map((n) => enter(n, 0));
+    for (const p of party) world.data(p.po, taken(5, 1));
+    world.data(party[0]!.po, pdp(BEACON_BSSID, 20109, ABLE));
+    if (late) world.join(0, 1);
+    world.closed(party[0]!.ctl);
+    assert.deepEqual(peers(enter(5, 1).ctl.take()).slice(0, 4).sort(), [1, 2, 3, 4], String(late));
+  }
+});
+
+test("one who says it can and can't come back by turns isn't passed on each time", () => {
+  const world = new World(2, new Clock());
+  const ctl = world.open("ctl", 0);
+  world.data(ctl, login(mac(1), "P1", "WHST00002"));
+  world.data(ctl, connect("MHP2Q001"));
+  const po = world.open("po", 0);
+  world.data(po, init(mac(1), 20000));
+  world.data(po, taken(5, 1));
+  const left = new Uint8Array(20);
+  left.set(new TextEncoder().encode("HRJ1"));
+  left[15] = 6;
+  let frames = 0;
+  const hub = world.hubs[1]!;
+  const peerFrame = hub.peerFrame.bind(hub);
+  hub.peerFrame = (from, bytes) => (frames++, peerFrame(from, bytes));
+  for (let k = 0; k < 100; k++)
+    for (const word of [ABLE, left]) world.data(po, pdp(BEACON_BSSID, 20109, word));
+  assert.ok(frames > 0 && frames <= HALL_NEWS_PER_SECOND, `${frames} frames`);
 });

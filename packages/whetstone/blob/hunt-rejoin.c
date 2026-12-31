@@ -58,6 +58,7 @@ extern const u8 rf_rejoin_meet[];        /* meet(session): a step of every conne
 extern const u8 rf_rejoin_close[];       /* close(s32 *socket): -1 in its place */
 extern const u8 rf_rejoin_gossip_site[]; /* gossip(session, states)'s call: a member's word of who's gone */
 extern const u8 rf_rejoin_packet_site[]; /* apply(m, player, packet)'s call: a monster's packet, to the one in its slot */
+extern const u8 rf_rejoin_settle_site[]; /* a monster's settling of who runs it */
 extern const u8 rf_rejoin_unload[];      /* unload(units, n): a player's gear files */
 extern const u8 rf_rejoin_gear[];        /* gear(units, n): a step of their loading; 1 when done */
 extern const u8 rf_rejoin_motions[];     /* motions(units, n): asks for their weapon's motions */
@@ -131,7 +132,6 @@ __attribute__((weak)) s32 sceNetAdhocGetPdpStat(s32 *bytes, void *sockets);
 #define MACHINES 6
 #define AT_MACHINE 0x80
 #define NOBODY_AT 0x7f
-#define EVERYONE ((1u << PARTY) - 1)
 #define TRACKS 2          /* QUEST_TRACK: monsters that come one after another, each track's in the slot of its number */
 #define GOAL_MET 0x20
 #define GOAL_OVER 0x60    /* met or failed */
@@ -169,7 +169,8 @@ struct news {
 #define TELL_AGAIN 60
 #define GOALS_AT 300          /* also: a monster that falls has counted by now, so what's left to count isn't counted twice */
 #define CAUGHT_BY 254         /* since it was told: one captured has lain down, which is when it counts, or its unit was gone before they met */
-#define CATCH_UP (300 * SECOND) /* longest in BACK: a carcass stays for over a minute before a track's next comes, and a half may be two behind */
+#define CATCH_UP (400 * SECOND) /* longest in BACK: a carcass stays for 80 seconds before a track's next comes, and a half may be WAVES - 1 behind */
+#define HANDOVER (2 * SECOND) /* the game hands a monster from one game to another meanwhile: two may run it, or none, by their last words */
 
 /* Signing in again: hearing nobody for this long, then twice as long each time, as the game stands still for it. */
 #define SIGN_IN_FIRST (5 * SECOND)
@@ -227,11 +228,13 @@ struct told {
   u32 met_over;       /* a bit a monster slot: slain or captured, and lying there */
   s8 met_track[TRACKS];
   u8 back, version;
+  u16 at_it[TRACKS];  /* how long who's in the track's slot has been, and RUNS */
   struct goal goals[2];
   struct { u16 item; s16 count; } delivered[4];
   struct rf_pact_deal pact; /* the pacts it hunts under, voted on */
   struct slain slain[MOST_SLAIN];
 };
+#define RUNS 0x8000 /* its game runs it */
 #define TOLD_HEAD ((u32)&((struct told *)0)->slain)
 
 __attribute__((weak)) extern u32 rf_supplies_early; /* perks-starter.c's: Early Delivery brought them, to its hunter alone */
@@ -259,8 +262,8 @@ static u32 asked;   /* and those whose files are asked for */
 static u32 made;    /* units made, not let in yet */
 static u32 seen;    /* rf_net_ready's */
 static u8 halves[PARTY]; /* whom each had as they met */
-static u32 behind;  /* a bit a player for each track (4 a track): their copy is further, so what comes next is run there */
-static u32 waits;   /* and as many: this copy is, and they've yet to get there */
+/* Who's in each track's slot: the record's index, for how many frames, for how many it has been run by two games or none, and a player's has been there too. */
+static struct { s16 who; u16 age, wrong, with[PARTY]; } at_it[TRACKS];
 static struct { u32 at; s32 left; } caught[PARTY][MOST_SLAIN]; /* by who says so and record: the frame one was first told to be captured, and its count then */
 static struct { u32 over; s8 track[TRACKS]; } met; /* this copy's, as it let them in */
 static u32 shared;  /* the frame in BACK the monsters were shared out in, 0 not yet */
@@ -565,7 +568,8 @@ static void give_up(void) {
 static void begin(u32 all) {
   lost = gone() & all;
   keep = main_half(all);
-  took = behind = waits = owing = 0;
+  took = owing = 0;
+  for (u32 t = 0; t < TRACKS; t++) at_it[t].wrong = 0, rf_zero(at_it[t].with, sizeof at_it[t].with);
   rf_zero(between, sizeof between);
   rf_zero(caught, sizeof caught);
   for (u32 n = 0; n < count(); n++) {
@@ -671,6 +675,7 @@ static void let_in(void) {
  * of it goes one way, so taking it twice, or a late one, does nothing.
  */
 static const u8 *track(u32 t) { return *rf_quest + QUEST_TRACK + t * QUEST_TRACK_BYTES; }
+static u32 tracked(u32 slot) { return slot < TRACKS && track(slot)[T_COUNT]; }
 static u8 *monster(u32 slot) {
   u8 *m = ((u8 **)(*rf_monsters + MANAGER_MONSTERS))[slot];
   return rf_in_ram_words(m) && *(const u32 *)(m + MONSTER_FLAGS) & MONSTER_SHARED ? m : 0;
@@ -745,6 +750,7 @@ static void tell(void) {
     const u8 *m = monster(t);
     out.track[t] = (s8)(track(t)[T_COUNT] ? track(t)[T_CURRENT] : -1);
     out.out[t] = m ? m[MONSTER_RECORD] : 0xff;
+    out.at_it[t] = (u16)(at_it[t].age | (m && m[MONSTER_CONTROLLED] ? RUNS : 0));
     out.supplies[t] = ((const u32 *)(save() + SAVE_SUPPLIES))[t];
     out.goals[t] = ((const struct goal *)(q + QUEST_GOALS))[t];
   }
@@ -915,48 +921,91 @@ static void say_mine(u8 *m) {
   if (slain_or_captured(m)) send(m, PACKET_REACTION, 0, &me); /* which doesn't say its area */
 }
 
-/*
- * Each large monster one game runs: the others stop, and it says how it is. One of a track is
- * shared by those at the same one: a body goes only where a game runs it, and there it's another's.
- */
+/* As they met, each large monster one game runs: the others stop, and it says how it is. */
 static void share_out(void) {
-  static u8 by[MANAGER_SLOTS];
   const u32 since = frames - shared + 1;
   for (u32 k = 0; k < MANAGER_SLOTS; k++) {
     u8 *m = monster(k);
-    if (since == 1) by[k] = (u8)runner(k, level(k));
-    const u32 mine = halves[own()] >> by[k] & 1;
-    if (since == 1 && m && m[MONSTER_CONTROLLED] && !mine) run_by(m, by[k]);
-    if (m && mine && m[MONSTER_CONTROLLED] && (since == TELL_AT || since == TELL_AGAIN)) say_mine(m);
-    if (k >= TRACKS || since != 1) continue;
-    for (u32 n = 0; n < count(); n++) {
-      if (n == own() || !halves[n] || !players[n].tells) continue;
-      const s32 ahead = players[n].quest.met_track[k] - met.track[k];
-      /* Past its last monster there's nobody to wait for. */
-      if (ahead > 0 && players[n].quest.met_track[k] < track(k)[T_COUNT]) behind |= 1u << (k * PARTY + n);
-      if (ahead < 0 && met.track[k] < track(k)[T_COUNT]) waits |= 1u << (k * PARTY + n);
-    }
+    if (!m || !m[MONSTER_CONTROLLED]) continue;
+    if (since == 1) {
+      const u32 by = runner(k, level(k));
+      if (!(halves[own()] >> by & 1)) run_by(m, by);
+    } else if (!tracked(k) && (since == TELL_AT || since == TELL_AGAIN)) say_mine(m);
   }
-  /*
-   * A copy a monster behind on its track gets to the next by itself, once the
-   * last one's carcass is gone: then it's told whose that is. Three may each be at another.
-   */
-  for (u32 k = 0; k < TRACKS; k++) {
-    u8 *m = monster(k);
-    if (track(k)[T_CURRENT] >= track(k)[T_COUNT]) waits &= ~(EVERYONE << k * PARTY);
-    u32 there = 0;
-    for (u32 n = 0; n < count(); n++) {
-      if (n == own() || !players[n].tells) continue;
-      if (!m || slain_or_captured(m) || players[n].quest.out[k] != m[MONSTER_RECORD]) continue;
-      if (behind >> (k * PARTY + n) & 1 && players[n].quest.track[k] == (s8)track(k)[T_CURRENT]) there |= 1u << n;
-      if (waits & 1u << (k * PARTY + n)) {
-        waits &= ~(1u << (k * PARTY + n));
-        if (m[MONSTER_CONTROLLED]) say_mine(m);
-      }
-    }
-    behind &= ~(there << k * PARTY);
-    if (there && m[MONSTER_CONTROLLED]) run_by(m, runner(k, there));
+}
+
+/*
+ * The monsters that come one after another, while not everyone is at the same one. Each game gets
+ * to the next by itself, once the last one's body is gone, which only happens where it's run. The
+ * game's own rules of who runs one don't know of that: it comes out as the first player's, and is
+ * handed to whoever stands in its area. So of those at the same one, one runs it: who had it first.
+ */
+static void watch_tracks(void) {
+  for (u32 t = 0; t < TRACKS; t++) {
+    const u8 *m = monster(t);
+    const s32 who = m ? *(const s16 *)(m + MONSTER_RECORD) : -1;
+    if (at_it[t].who != who) at_it[t].who = (s16)who, at_it[t].age = 0;
+    else if (at_it[t].age < RUNS - 1) at_it[t].age++;
   }
+}
+/* The others there who are at this copy's monster of a track, or (`at` 0) at another, a bit a player. */
+static u32 with(u32 t, u32 at) {
+  u32 bits = 0;
+  for (u32 n = 0; tracked(t) && n < count(); n++) {
+    if (n == own() || !(have() & ~left & 1u << n) || !players[n].tells) continue;
+    const struct told *is = &players[n].quest;
+    const u32 same = is->track[t] == (s8)track(t)[T_CURRENT];
+    if (at ? same && is->out[t] == (u8)at_it[t].who : !same) bits |= 1u << n;
+  }
+  return bits;
+}
+static s32 age_of(u32 t, u32 n) { return n == own() ? at_it[t].age : players[n].quest.at_it[t] & (RUNS - 1); }
+/* Who has had it the longest: what they say is some frames old, so about as long is the first player. */
+static u32 eldest(u32 t, u32 among) {
+  u32 who = first_of(among);
+  for (u32 n = who + 1; n < count(); n++)
+    if (among >> n & 1 && age_of(t, n) > age_of(t, who) + HANDOVER) who = n;
+  return who;
+}
+static u32 runs(u32 t, u32 among) {
+  u32 bits = 0;
+  for (u32 n = 0; n < count(); n++)
+    if (among >> n & 1 && players[n].quest.at_it[t] & RUNS) bits |= 1u << n;
+  return bits;
+}
+static void one_runs_it(u32 t) {
+  if (!tracked(t)) return;
+  u8 *m = monster(t);
+  const u32 there = m ? with(t, 1) : 0, by = runs(t, there), me = 1u << own();
+  for (u32 n = 0; n < count(); n++) {
+    u16 *since = &at_it[t].with[n];
+    if (!(there >> n & 1)) *since = 0;
+    else if (*since < TELL_AGAIN && (++*since == TELL_AT || *since == TELL_AGAIN) && m[MONSTER_CONTROLLED]) say_mine(m);
+  }
+  if (!m) return;
+  const u32 mine = m[MONSTER_CONTROLLED];
+  const u32 two = mine && by && eldest(t, by | me) != own();
+  const u32 none = !mine && !by && eldest(t, there | me) == own();
+  if (!two && !none) at_it[t].wrong = 0;
+  else if (two ? at_it[t].age < HANDOVER || ++at_it[t].wrong >= HANDOVER : ++at_it[t].wrong >= HANDOVER) {
+    at_it[t].wrong = 0;
+    if (two) return run_by(m, eldest(t, by));
+    m[MONSTER_CONTROLLED] = 1;
+    m[MONSTER_OWNER] = (u8)own();
+    say_mine(m);
+  }
+}
+/* Everyone is at the same monster of each track, and one game runs it. */
+static u32 level_now(void) {
+  for (u32 t = 0; t < TRACKS; t++) {
+    if (!tracked(t)) continue;
+    const u8 *m = monster(t);
+    const u32 there = with(t, 1);
+    for (u32 n = 0; n < count(); n++)
+      if (n != own() && have() & ~left & 1u << n && players[n].tells && !(there >> n & 1)) return 0;
+    if (m && there && bits_in(runs(t, there)) + (m[MONSTER_CONTROLLED] != 0) != 1) return 0;
+  }
+  return 1;
 }
 
 /* Those who met, but for this hunter and any who has left, and which of them have said how far they were as they let the others in. */
@@ -979,12 +1028,9 @@ static void settle(void) {
     shared = frames;
     knew = said;
   }
-  for (u32 k = 0; k < TRACKS; k++) { /* nor for one who has left since, or is lost again */
-    behind &= ~((left | gone()) << k * PARTY);
-    waits &= ~((left | gone()) << k * PARTY);
-  }
   if (shared) {
     share_out();
+    for (u32 t = 0; t < TRACKS; t++) one_runs_it(t);
     for (u32 n = 0; n < count(); n++)
       if (took & 1u << n) take_in(n);
     took = 0;
@@ -1083,7 +1129,7 @@ static void forget(void) {
   stage = WHOLE;
   rf_rejoin_failed = 0;
   frames = steady = rest = said_in = lost = keep = missing = asked = made = 0;
-  behind = waits = took = owing = 0;
+  took = owing = 0;
 }
 
 /* Whether anyone it hears is past a stage. */
@@ -1120,6 +1166,7 @@ static void pad(u8 *ctrl) {
     return;
   }
   watch_faints();
+  watch_tracks();
   watch();
   byes = BYES;
   out.magic = MAGIC;
@@ -1182,7 +1229,7 @@ static void pad(u8 *ctrl) {
     case BACK:
       settle();
       /* With one lost again the others see to the monsters they aren't both at first: they'd be taken for each other's. */
-      if (shared && frames >= shared + AFTER && ((!(behind | waits) && (!owing || lost_again())) || frames >= CATCH_UP)) to(missed() ? APART : WHOLE);
+      if (shared && frames >= shared + AFTER && ((level_now() && (!owing || lost_again())) || frames >= CATCH_UP)) to(missed() ? APART : WHOLE);
       break;
   }
   if (stage >= LINKING && stage < BACK && frames >= GIVE_UP) give_up();
@@ -1222,6 +1269,28 @@ static void packet(u8 *arg) {
   c->result = 0;
 }
 
+/*
+ * The game's own settling of who runs a monster, every frame for each: a claim where its last one is
+ * gone, and a handover to whoever is in its area. For those at another monster of the track it's as if they weren't there.
+ */
+static void settling(u8 *arg) {
+  struct rf_menu *c = (struct rf_menu *)arg;
+  if (c->handled || c->site != (u32)rf_rejoin_settle_site || stage != BACK || !on_quest()) return;
+  u8 *m = (u8 *)c->args[0];
+  u32 t = 0;
+  while (t < TRACKS && monster(t) != m) t++;
+  if (t == TRACKS || !with(t, 0)) return;
+  const u32 away = have() & ~(with(t, 1) | 1u << own());
+  u8 was[PARTY];
+  for (u32 n = 0; n < PARTY; n++) {
+    was[n] = record(n)[0];
+    if (away >> n & 1) record(n)[0] = 0;
+  }
+  ((void (*)(u8 *))c->game)(m);
+  for (u32 n = 0; n < PARTY; n++) record(n)[0] = was[n];
+  c->handled = 1;
+}
+
 /* The hall's group, as the game connects to it: hall-marks.c may have handled the call, so whether or not it has. */
 static void connecting(u8 *arg) {
   struct rf_menu *c = (struct rf_menu *)arg;
@@ -1243,6 +1312,7 @@ void rf_hunt_rejoin_init(u32 reason, u8 *at) {
   rf_on(RF_HOOK_PAD, pad);
   rf_on(RF_HOOK_MENU, gossip);
   rf_on(RF_HOOK_MENU, packet);
+  rf_on(RF_HOOK_MENU, settling);
   rf_on(RF_HOOK_MENU, connecting);
   hud_forget();
   rf_on(RF_HOOK_HUD, show);
