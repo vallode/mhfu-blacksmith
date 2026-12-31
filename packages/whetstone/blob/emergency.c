@@ -378,7 +378,7 @@ static void reopen(u8 *q) {
   q[QUEST_STEP] = 0;
   q[QUEST_STATE] = 0;
   save[SAVE_PHASE] = HUNTING;
-  if (rf_pact_again) rf_pact_again(q - HUD_QUEST, em.em);
+  if (rf_pact_again) rf_pact_again(q - HUD_QUEST, em.em, next.count);
 }
 
 #include "emergency-window.c"

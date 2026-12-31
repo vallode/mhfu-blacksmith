@@ -97,7 +97,8 @@ static u32 goal_count(u8 *header, u32 em) {
  * taken away must not cost: a trap that works for each of the quest's large
  * monsters (the box's own, as a capture quest gives) and tranquilizer bombs.
  *
- * It goes in slots the box has empty, from the last back, and nowhere else.
+ * It goes in slots the box has empty, from the last back, and nowhere else
+ * (but for an emergency's, stock_second).
  * The party shares which slots were taken, by number alone (save +0x410), so
  * what's in a slot has to be the same in every game: one that seals late, as
  * a hunter gets back in, sees slots taken that weren't at the party's seal,
@@ -124,29 +125,21 @@ static void add_supply(u32 item, u32 amount) {
   }
 }
 
-static void stock_capture(u8 *header) {
-  if (!save) return;
-  const u8 *r[LARGE_MAX];
-  const u32 n = large_records(header, r);
-  u32 traps[2] = {0, 0}, either = 0, bombs = 0, seen[3] = {0, 0, 0}; /* traps: pitfall, shock */
-  for (u32 i = 0; i < n; i++) {
-    const u32 em = *(const u16 *)r[i];
-    if (!em || em >= 96 || (seen[em >> 5] >> (em & 31) & 1)) continue;
-    seen[em >> 5] |= 1u << (em & 31);
-    /*
-     * A species counts as often as the goals hunt it, however often it's listed. One no goal hunts counts too: Hunt
-     * all of the Large Monsters (2126, 60024) has the last for its only goal.
-     */
-    u32 count = goal_count(header, em);
-    if (!count) count = 1;
-    if (!i && rf_swarm_extras) count += rf_swarm_extras(); /* a swarm's are the first's species, and not in the file's goals */
-    if (count > CAPTURES_MAX) count = CAPTURES_MAX;
-    bombs += TRANQ_PER_MONSTER * count;
-    if (trap_works(em, 0) && trap_works(em, 1)) either += count;
-    else if (trap_works(em, 0)) traps[0] += count;
-    else if (trap_works(em, 1)) traps[1] += count;
-  }
-  if (!bombs) return;
+/* What captures need: monsters only a pitfall works on, only a shock trap, or either; and the bombs. */
+struct captures {
+  u32 traps[2], either, bombs;
+};
+
+static void want_captures(struct captures *w, u32 em, u32 count) {
+  if (count > CAPTURES_MAX) count = CAPTURES_MAX;
+  w->bombs += TRANQ_PER_MONSTER * count;
+  if (trap_works(em, 0) && trap_works(em, 1)) w->either += count;
+  else if (trap_works(em, 0)) w->traps[0] += count;
+  else if (trap_works(em, 1)) w->traps[1] += count;
+}
+
+static void stock(const struct captures *w) {
+  u32 traps[2] = {w->traps[0], w->traps[1]}, either = w->either, bombs = w->bombs;
   /* Neither works on a monster the table doesn't know: both. */
   if (!traps[0] && !traps[1] && !either) either = 1;
   /* The kind some monster can't do without goes in first; where both work, the kind there are fewer of, and one of each at least. */
@@ -155,6 +148,7 @@ static void stock_capture(u8 *header) {
   for (u32 k = 0; either && k < 2; k++) {
     if (!traps[k]) traps[k] = 1;
   }
+  /* The box's own bombs count. */
   const u16 *box = (const u16 *)(save + SAVE_REWARDS);
   for (u32 s = 0; s < REWARD_SLOTS; s++) {
     if (box[s * 2] == TRANQ_BOMB) bombs -= box[s * 2 + 1] < bombs ? box[s * 2 + 1] : bombs;
@@ -170,6 +164,63 @@ static void stock_capture(u8 *header) {
       bombs -= some;
     }
   }
+}
+
+static int key_item(u8 *header, u32 item);
+
+/*
+ * An emergency's second hunt, which is offline only: nobody else's game goes
+ * by the slots, so what was taken and the first hunt's traps make way, then
+ * from the last back what the box has another of (most are there four times,
+ * once a hunter), until `count` traps and the bombs fit. The box opens too:
+ * most of these quests' supplies come late, and nothing can be taken before.
+ */
+static void stock_second(u8 *q, u8 *header, u32 em, u32 count) {
+  struct captures w = {{0, 0}, 0, 0};
+  if (!save || !header) return;
+  u32 *box = (u32 *)(save + SAVE_REWARDS), *gone = (u32 *)(save + SAVE_SUPPLIES); /* box: u16 item, u16 amount */
+  u32 empty = 0;
+  for (u32 s = 0; s < REWARD_SLOTS; s++) {
+    const u32 item = box[s] & 0xffff;
+    if ((gone[s >> 5] >> (s & 31) & 1) || item == SPLY_PITFALL_TRAP || item == PRTBL_SHOCK_TRAP) box[s] = 0;
+    gone[s >> 5] &= ~BIT(s & 31);
+    if (!(box[s] & 0xffff)) empty++;
+  }
+  if (!count) count = 1;
+  /* The bombs' slots, two at most for a pack of four, and one monster's other trap. */
+  for (u32 s = REWARD_SLOTS; s-- && empty < count + 2;) {
+    const u32 item = box[s] & 0xffff;
+    if (!item || item == TRANQ_BOMB || key_item(header, item)) continue;
+    u32 k = 0;
+    while (k < s && (box[k] & 0xffff) != item) k++;
+    if (k < s) box[s] = 0, empty++;
+  }
+  q[HUD_QUEST + QUEST_LATE] = 0;
+  want_captures(&w, em, count);
+  stock(&w);
+}
+
+static void stock_capture(u8 *header) {
+  if (!save) return;
+  const u8 *r[LARGE_MAX];
+  const u32 n = large_records(header, r);
+  struct captures w = {{0, 0}, 0, 0};
+  u32 seen[3] = {0, 0, 0};
+  for (u32 i = 0; i < n; i++) {
+    const u32 em = *(const u16 *)r[i];
+    if (!em || em >= 96 || (seen[em >> 5] >> (em & 31) & 1)) continue;
+    seen[em >> 5] |= 1u << (em & 31);
+    /*
+     * A species counts as often as the goals hunt it, however often it's listed. One no goal hunts counts too: Hunt
+     * all of the Large Monsters (2126, 60024) has the last for its only goal.
+     */
+    u32 count = goal_count(header, em);
+    if (!count) count = 1;
+    if (!i && rf_swarm_extras) count += rf_swarm_extras(); /* a swarm's are the first's species, and not in the file's goals */
+    want_captures(&w, em, count);
+  }
+  if (!w.bombs) return;
+  stock(&w);
 }
 
 /* The colour `sharpness` is on the hunter's weapon's bar. */
