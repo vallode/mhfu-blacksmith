@@ -26,6 +26,274 @@ export interface Release extends ReleaseMeta {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.31",
+    savesCarryOver: true,
+    changes: [
+      {
+        kind: "feature",
+        text: "HUD display: the quest HUD can now show each part only as needed, or only while you hold L.",
+      },
+      {
+        kind: "feature",
+        text: "Item bar: can now sit in the middle of the screen, clear of touch buttons.",
+      },
+      {
+        kind: "feature",
+        text: "Monster shadows: monsters can now cast shadows of their own shape, with two looks.",
+      },
+      { kind: "feature", text: "Paint Coating: now loads as soon as you pick it." },
+      {
+        kind: "feature",
+        text: "Paint Coating: your earlier coating comes back once the paint hits a large monster.",
+      },
+      {
+        kind: "feature",
+        text: "Paint Coating: marks the part it hits for 55 seconds, with a splat.",
+      },
+      {
+        kind: "feature",
+        text: "Paint Coating: Poison, Paralysis and Sleep Coatings build 33% more on the marked part.",
+      },
+      { kind: "feature", text: "Wardrobe: weapons can be dyed" },
+      {
+        kind: "feature",
+        text: "Photo mode: a gear overlay can now show what your hunter wears, with layered armor and dyes",
+      },
+      {
+        kind: "feature",
+        text: "Photo mode: Gesture on the Camera page has your hunter repeat a gesture while time stands still.",
+      },
+      { kind: "feature", text: "Spanish: WIP draft translation." },
+      {
+        kind: "feature",
+        text: "Crabs: Hermitaurs, Ceanataurs, Shen Gaoren and their wounds bleed blue.",
+      },
+      {
+        kind: "feature",
+        text: "Peddling Granny: on her sale days, items at half price now show -50% by their price.",
+      },
+      {
+        kind: "feature",
+        text: "Online quests: a hunter who loses connection now gets back into the hunt, as long as everyone in the party has this version",
+      },
+      {
+        kind: "change",
+        text: "Chef cook-off: chance for a win to find a monster's part reduced from one in four to one in eight.",
+      },
+      {
+        kind: "change",
+        text: "Chef cook-off: rarest part is no longer favored over other rare parts.",
+      },
+      {
+        kind: "change",
+        text: "Pact: Winded, Exhausted and Bloodthirst now stop as soon as you leave the monster's area.",
+      },
+      {
+        kind: "change",
+        text: "Elite monsters: the Quest Board now shows the purple band on a quest another hunter posted.",
+      },
+      {
+        kind: "change",
+        text: "Share Hunt Stats: also sends your build, rank, faints and monsters' health.",
+      },
+      {
+        kind: "change",
+        text: "Hunter's Pact: your pacts are now part of the hunts Share Hunt Stats sends.",
+      },
+      { kind: "change", text: "Weapon names: maximum length increased from 12 to 20 characters" },
+      { kind: "change", text: "Item Sets: maximum name length increased from 12 to 20 characters" },
+      {
+        kind: "change",
+        text: "Wardrobe: maximum name length of a look increased from 12 to 20 characters",
+      },
+      {
+        kind: "change",
+        text: "Rename Felyne Comrades: maximum name length increased from 12 to 16 characters",
+      },
+      { kind: "change", text: "Layered armor dyes: Teal is now stronger, no longer nearly gray" },
+      { kind: "change", text: "Layered armor dyes: Red and Orange are now easier to tell apart" },
+      { kind: "change", text: "Link to Discord: takes eight buttons as a code now." },
+      {
+        kind: "fix",
+        text: "Guild perk: Second Comrade: a Felyne Comrade's horn now helps the other Comrade in the same area too.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perk: Fortune now doubles a quest's rare rewards with an elite in it too.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perk: Rare Scent now finds the rare rewards that Fortune or an elite makes likelier.",
+      },
+      { kind: "fix", text: "Guild perk: Connections still pays its tenth after a lost jackpot." },
+      { kind: "fix", text: "Guild perk: Connections no longer allows a fourth faint." },
+      {
+        kind: "fix",
+        text: "Guild perk: Provoker no longer makes a monster skip its turns and jump about online.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perk: Herd Breaker now also works online on a quest another hunter posted.",
+      },
+      {
+        kind: "fix",
+        text: "Elite monsters: online, an elite now always starts with all of its health.",
+      },
+      {
+        kind: "fix",
+        text: "Elite monsters: one that isn't the quest's target now adds to the reward only when slain or captured.",
+      },
+      {
+        kind: "fix",
+        text: "Elite monsters: each one now adds half the quest's zenny to its reward.",
+      },
+      { kind: "fix", text: "Elite monsters: captured monsters no longer counted twice." },
+      {
+        kind: "fix",
+        text: "Elite monsters: a Plesioth leaping out of the water no longer drifts towards you in the air and gets stuck.",
+      },
+      {
+        kind: "fix",
+        text: "Pact: Break a part: online, a monster at full health no longer loses it twice.",
+      },
+      {
+        kind: "fix",
+        text: "Pact: Infested no longer comes on a hunt that has an emergency quest's monster waiting. This prevents a crash.",
+      },
+      {
+        kind: "fix",
+        text: "Pact: Bloodthirst now heals every hunter online, not only the one whose game runs the monster.",
+      },
+      {
+        kind: "fix",
+        text: "Pact: Clean cuts now counts your own bounces online, whichever game runs the monster.",
+      },
+      {
+        kind: "fix",
+        text: "Pact: Time limit: a wounded elder dragon now stays until the last 10 seconds.",
+      },
+      {
+        kind: "fix",
+        text: "Poogie: a lucky pick now keeps the rarer reward with Fortune or an elite too.",
+      },
+      {
+        kind: "fix",
+        text: "Hunter's Pact: losing a jackpot no longer gives back a faint's zenny.",
+      },
+      {
+        kind: "fix",
+        text: "Hunter's Pact: what happens between a hunt and its emergency quest no longer breaks a pact.",
+      },
+      {
+        kind: "fix",
+        text: "Hunter's Pact: light and medium pacts no longer pay piles of rarely dropped monster parts.",
+      },
+      {
+        kind: "fix",
+        text: "Hunter's Pact: failing a pact now fails an elder dragon quest too, however wounded the dragon is.",
+      },
+      {
+        kind: "fix",
+        text: "Emergency quests: fainting before the second hunt begins now calls it off, and you keep the first hunt's rewards.",
+      },
+      {
+        kind: "fix",
+        text: "Emergency quests: no monster comes to a one-area map it can't move around in.",
+      },
+      {
+        kind: "fix",
+        text: "Japan's event rewards: 11 quests, such as Go Fish Goldenfish!, now also pay event tickets and shells on EU and US discs.",
+      },
+      {
+        kind: "fix",
+        text: "Challenge Quests: the gear, items and points are now the same on JP discs as on the others.",
+      },
+      {
+        kind: "fix",
+        text: "Bestiary: monsters and descriptions are in the chosen language on US discs too.",
+      },
+      {
+        kind: "fix",
+        text: "Hunt statistics: monster names are in the chosen language on US discs too.",
+      },
+      {
+        kind: "fix",
+        text: "FUComplete: the Gathering Hall's Event Quest board no longer crashes the game after you've been back to the title screen.",
+      },
+      {
+        kind: "fix",
+        text: "Online Gathering Hall: with more than 64 hunters inside, the list now shows how many are in every hall.",
+      },
+      { kind: "fix", text: "Hunt Statistics: a faint is no longer counted twice." },
+      {
+        kind: "fix",
+        text: "Hunt Statistics: an elite that falls while you are in another area is counted.",
+      },
+      { kind: "fix", text: "Hunt statistics: a Comrade's name now shows its accented letters" },
+      {
+        kind: "fix",
+        text: "Weapon Tree: weapons from Japan's event quests, such as Amezari Bowgun G, can now be made on EU and US discs.",
+      },
+      {
+        kind: "fix",
+        text: 'Japan\'s event gear: weapons, armor and items have their names on EU and US discs, no longer "dummy".',
+      },
+      {
+        kind: "fix",
+        text: "Loading screen: button icons no longer appear on the NOW LOADING picture.",
+      },
+      {
+        kind: "fix",
+        text: "Language: Item Sets', the Wardrobe's and the PPSSPP setup window's buttons and text can now be translated.",
+      },
+      {
+        kind: "fix",
+        text: "Language: translated text no longer starts with a wrong letter or gets cut short.",
+      },
+      {
+        kind: "fix",
+        text: "Guild perks: the Islands list again shows its last islands and buttons.",
+      },
+      {
+        kind: "fix",
+        text: "START menu: the menu, its help and Whetstone's settings now sit a little higher.",
+      },
+      {
+        kind: "fix",
+        text: "Pokke Village: the game no longer stutters just after you enter a place.",
+      },
+      {
+        kind: "fix",
+        text: "Online in the village: hunters now stand and walk as their own gender does, after a save too.",
+      },
+      {
+        kind: "fix",
+        text: "Smithy: with Can improve or Can temper on, left and right now turn the pages of a weapon's info.",
+      },
+      { kind: "fix", text: "Monster wounds: now show on Blangonga, Rajang and all of Congalala." },
+      {
+        kind: "fix",
+        text: "Monster wounds: two wounded monsters in other areas no longer hide one in yours.",
+      },
+      {
+        kind: "fix",
+        text: "Flute: it no longer makes a monster jump about online for the hunters whose game isn't running it.",
+      },
+      {
+        kind: "fix",
+        text: "Online: losing the connection to other hunters no longer freezes the game.",
+      },
+      {
+        kind: "fix",
+        text: "Swap × and ○: the Veggie Elder's text now goes on with ○ too on EU and US discs.",
+      },
+      {
+        kind: "fix",
+        text: "Wishlist: the pickup notice no longer covers a Hunting Horn's song list.",
+      },
+    ],
+  },
+  {
     version: "2026.12.29",
     savesCarryOver: true,
     changes: [

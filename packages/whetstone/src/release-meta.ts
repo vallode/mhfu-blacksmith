@@ -17,6 +17,7 @@ export interface ReleaseMeta {
 }
 
 export const RELEASE_META: readonly ReleaseMeta[] = [
+  { version: "2026.12.31", savesCarryOver: true },
   { version: "2026.12.29", savesCarryOver: true },
   { version: "2026.12.27", savesCarryOver: true },
   { version: "2026.12.24.3", savesCarryOver: true },
