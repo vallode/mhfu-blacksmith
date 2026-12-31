@@ -223,6 +223,8 @@ export class Party {
           state: base.state,
           dir: own,
           graphics: true,
+          // Or one hunter's game would be 15 s ahead of the others'.
+          missed: TICK,
           adhoc: this.front,
           args: [
             // The GPU's, not the software renderer's: four games have to keep up with their packets.

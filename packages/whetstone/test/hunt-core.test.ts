@@ -237,4 +237,6 @@ test("a dropped stop is made up for 15 s later, or as many times that as it was 
   // Already there is too late to stop at.
   assert.equal(afterMissedStop(target, target + 15e6), target + 30e6);
   assert.equal(afterMissedStop(target, target + 44e6), target + 45e6);
+  // A party's games can't be that far apart.
+  assert.equal(afterMissedStop(target, target + 250_000, 1e5), target + 3e5);
 });

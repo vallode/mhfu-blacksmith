@@ -384,7 +384,12 @@ const shown = (hunters: number): PartyTest => ({
     await party.wait(2);
     await look("whole", false, "");
     await split(party, lost, quiet ? "stalls" : "breaks", 16, async () => {
-      await party.wait(7);
+      const since = party.now;
+      await party.wait(5);
+      await party.each(async (m) => {
+        await m.until("line", async () => (await note(m)) !== "", 7);
+        party.log(`${m.name} is told ${(party.now - since).toFixed(1)} s on`);
+      }, others);
       await look("silent", true, /lost connection$/);
     });
     await party.wait(8);

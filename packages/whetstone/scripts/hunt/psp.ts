@@ -77,8 +77,8 @@ const MISSED_US = 15e6;
 const MISSED_LOOK_MS = 5;
 
 /** Where to stop after a stop dropped at `target`, noticed at `now`: always whole steps later. */
-export function afterMissedStop(target: number, now: number): number {
-  return target + MISSED_US * Math.max(1, Math.floor((now - target) / MISSED_US) + 1);
+export function afterMissedStop(target: number, now: number, step = MISSED_US): number {
+  return target + step * Math.max(1, Math.floor((now - target) / step) + 1);
 }
 
 export interface PspOptions {
@@ -91,6 +91,8 @@ export interface PspOptions {
   graphics?: boolean;
   /** Start at a whole multiple of this many emulated seconds: at least one passes first. */
   align?: number;
+  /** How many emulated seconds later a dropped stop is made up for, where MISSED_US is too long. */
+  missed?: number;
   /** Where the ad hoc server is that it goes online on. */
   adhoc?: AdhocPorts;
   /** More PPSSPPHeadless arguments. */
@@ -201,6 +203,7 @@ export class Psp {
     private readonly child: ChildProcess,
     private readonly socket: WebSocket,
     readonly logFile: string,
+    private readonly missedUs: number | undefined,
   ) {
     socket.addEventListener("message", (e) => this.receive(JSON.parse(String(e.data)) as Message));
     socket.addEventListener("close", () => this.lost());
@@ -239,7 +242,12 @@ export class Psp {
     closeSync(out);
     endWithUs(child);
     try {
-      const psp = new Psp(child, await connect(port, child), logFile);
+      const psp = new Psp(
+        child,
+        await connect(port, child),
+        logFile,
+        options.missed && options.missed * 1e6,
+      );
       if (options.state) await psp.loaded();
       await psp.halt();
       // Before it goes online: the ports it has built in may be another hunt's server.
@@ -365,7 +373,7 @@ export class Psp {
       // The stop's timer is still waiting for this one: halting answers it.
       await this.stop(stopped);
       const now = Number((await this.request("cpu.status")).us);
-      return this.until(afterMissedStop(target, now));
+      return this.until(afterMissedStop(target, now, this.missedUs));
     }
     this.us = target;
   }
