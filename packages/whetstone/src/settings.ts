@@ -1418,6 +1418,14 @@ const OPTIONS = [
     default: true,
   },
   {
+    key: "online.languages",
+    section: "Online",
+    label: "Languages",
+    help: "Tick the languages you speak, in game: START, Whetstone, Online, or □ on the Online Gathering Hall's list of halls. Hunters who have ticked any show them as short codes, such as EN or ES, over their name in Pokke Village and the hall, and the list of halls shows those spoken in each: two after its dots, and up to seven beside the one under the cursor. The ones you speak too are first, in yellow. Nothing shows for you until you tick one, and Language tags, in the same menu, hides the codes over names on your screen. A hunter on an older Whetstone shows none. Only with Online on.",
+    type: { kind: "boolean" },
+    default: true,
+  },
+  {
     key: "online.hallMoves",
     section: "Online",
     label: "Hall hunters on time",

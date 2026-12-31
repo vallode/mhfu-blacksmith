@@ -47,6 +47,13 @@ can stand in for them. On top:
   deploy on.
   A disc in a hall can't scan, so it asks for the same entries with
   `ROSTER_ASK` on port 20109, answered with `ROSTER` in a hall only, at most two a second.
+- **The languages of a hall** (`src/languages.ts`). A disc in a hall tells the
+  hall which languages its player speaks, as bits, on port 20109. The server
+  keeps them on the login and tells the linked ones, and lists each hall's
+  most spoken eight in an entry of the roster, sent before all the rest: a disc
+  from before them takes it for another group, and a full buffer loses it first.
+  In a hall a disc says in its `ROSTER_ASK` whether it takes them. The server
+  doesn't know which bit is which language: the list is the disc's.
 - **The hub.** Everyone in the village group `POKKE` is told of one more
   peer, which no player is: MAC `02:57:48:53:54:00`, nickname `Pokke`,
   IP 10.255.255.254 (no login is given it). It is told of it first on joining
@@ -140,11 +147,13 @@ can stand in for them. On top:
   their first state turns everything on again, and each peer's next state
   comes with its current identity.
 - **Status.** `GET /status` is counts, quests and an average, with no names or addresses:
-  `{"hunters":4,"village":1,"halls":[{"hall":1,"hunters":2,"out":[{"hunters":2,"minutes":8,"quest":"…","monster":26,"stars":8,"rank":2,"limit":50}]}],"training":1,"pingMs":42,"hours":[…]}`.
+  `{"hunters":4,"village":1,"halls":[{"hall":1,"hunters":2,"out":[{"hunters":2,"minutes":8,"quest":"…","monster":26,"stars":8,"rank":2,"limit":50}],"languages":[1,2]}],"training":1,"pingMs":42,"hours":[…]}`.
   A hall's `out` is its parties on a quest, longest out first, with what the
   server knows of the quest: none of it for one it can't name, and no `rank`
   for the server's own event quests. `rank` is 1 low, 2 high, 3 G, and
   `lastRank` that of the last quest anyone still in the hall came back from.
+  `languages` is what its hunters speak, by the disc's numbers for them, the most
+  spoken first and up to eight; it isn't there when nobody has said.
   `hours` is the most hunters on in each of the last 24 clock hours, the
   current one last; it isn't there when the server keeps no records.
   `training` is the Pokke Training School's Group Training, the game's own
@@ -387,13 +396,14 @@ can stand in for them. On top:
   writes it to `crash.txt` in the `StateDirectory`, `CRASH_FILE` elsewhere,
   and the next start reports and removes it); the first caught error at
   once and then a count every 10 minutes while they go on; the event loop
-  held up over 250 ms for 5 s running or 2 s at once; hunters logged in but
-  nothing read for 60 s; a mean of 85% of a core over a minute; a server over 300 MB of memory for a
+  held up over 250 ms for 5 s running or 2 s at once; the control or relay
+  port not answering the server's own check, every 30 s, twice running (`src/server/self-check.ts`),
+  the linked servers' too, then once more when it does again; a mean of 85% of a core over a minute; a server over 300 MB of memory for a
   minute, the linked ones too, as only the home has a webhook; and the link to
   another server down for 60 s, then once more when it has been back for as long (a deploy
   breaks it for a second or so, which says nothing; both ends
   post, if both have a webhook, as either may be the one that's gone). Each
-  kind but errors and links says itself at most every 30 minutes (CPU, and each server's memory, every 6 hours).
+  kind but errors, ports and links says itself at most every 30 minutes (CPU, and each server's memory, every 6 hours).
   It can't say the server is down: Mossie does, from outside
   ([When the ad hoc server breaks](../../docs/adhoc-recovery.md)). Error
   lines carry MACs, so make the channel private.

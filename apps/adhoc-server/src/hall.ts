@@ -42,7 +42,8 @@
  * while it's in a group. So it asks for the same entries over the features'
  * shared socket, from when the list opens until it closes, with link.ts's header:
  *
- *   ROSTER_ASK  game    a number of the disc's u8, 0 [3]
+ *   ROSTER_ASK  game    a number of the disc's u8, whether it takes the halls'
+ *                       languages (languages.ts) u8, 0 [2]
  *   ROSTER      server  that number u8, which part u8, how many parts u8,
  *                       entries u8, then each entry: group name [8], BSSID [6]
  *
@@ -234,6 +235,9 @@ export interface RosterParty {
 
 /** A roster entry's BSSID: locally administered and unicast, then hall, hunter, half, state, and 'W'. */
 const ENTRY = 0x06;
+export const HALL_ENTRY = ENTRY;
+/** ... and its last byte. */
+export const HALL_ENTRY_END = 0x57;
 /** The totals' BSSID: ENTRY, then this, where the others have a hall or 0xFF. */
 const COUNTS = 0xfe;
 const HEADER_NAME = ENCODER.encode("WHSTHALL");
@@ -374,6 +378,12 @@ export function partyEntries(halls: RosterParty[][], room: number): [Uint8Array,
 export const ROSTER_ASK = 26;
 export const ROSTER = 27;
 export const ROSTER_ASK_SIZE = LINK_HEADER + 4;
+
+/** Whether a ROSTER_ASK's disc takes the halls' languages: one from before them refuses an answer that long. */
+export function asksLanguages(ask: Uint8Array): boolean {
+  return ask[LINK_HEADER + 1] !== 0;
+}
+
 /** ROSTER_ASKs a login may send a second; more aren't answered. */
 export const ROSTER_ASKS_PER_SECOND = 2;
 /** Entries a ROSTER carries: a packet the disc's shared socket takes (blob/net-share.c, LONGEST). */

@@ -2,7 +2,7 @@
  * Alerts to a Discord channel through a webhook (ALERT_WEBHOOK), so trouble is
  * heard of without the dashboard open: a cold start (everyone was dropped),
  * after a crash with its stack; caught errors; the event loop running slow;
- * the server hearing nothing while hunters are on; and most of a core in use
+ * one of the players' ports, here or on a linked server, not answering (server/self-check.ts), then answering again; and most of a core in use
  * for a minute; a server, this one or a linked one, over MEMORY_GUIDE for a minute; and the link
  * between two servers down (servers.ts), then back. Each kind says itself at most once in its
  * cooldown, memory once for each server. It reads the servers' second samples and the log's error
@@ -15,6 +15,7 @@
 import type { LogLine } from "./logbook.js";
 import { MEMORY_GUIDE } from "./memory.js";
 import type { Sample } from "./monitor.js";
+import type { PortStates } from "./server/self-check.js";
 
 export const ALERT_RULES = {
   /** The event loop slower than this (ms) ... */
@@ -22,8 +23,6 @@ export const ALERT_RULES = {
   /** ... for this many seconds running, or any one delay this long, is said. */
   lagSeconds: 5,
   lagNowMs: 2000,
-  /** Hunters online but not a byte read for this many seconds. */
-  quietSeconds: 60,
   /** The mean share of a core over the last minute. */
   cpu: 0.85,
   /** A server over MEMORY_GUIDE for this long is said ... */
@@ -42,9 +41,13 @@ export const ALERT_RULES = {
 /** How long each kind keeps quiet after saying itself. */
 const COOLDOWN_MS = {
   lag: 30 * 60_000,
-  quiet: 30 * 60_000,
   cpu: 6 * 3_600_000,
   memory: 6 * 3_600_000,
+};
+/** What a port that doesn't answer means. */
+const DEAF: Record<string, string> = {
+  control: "nobody can log in",
+  relay: "hunters can't see or play with each other",
 };
 /** What a code block may hold: with its few words around it, under Discord's 2000. */
 const MAX_BLOCK = 1700;
@@ -69,6 +72,8 @@ export interface AlertsState {
    * Optional: an older release's state has none.
    */
   memories?: Map<string, { at: number; since?: number; saidAt?: number }>;
+  /** The players' ports said not to answer, and when. Optional, likewise. */
+  deaf?: Map<string, number>;
 }
 
 export class Alerts {
@@ -76,7 +81,7 @@ export class Alerts {
   private readonly now: () => number;
   private said = new Map<keyof typeof COOLDOWN_MS, number>();
   private slowFor = 0;
-  private quietFor = 0;
+  private deaf: NonNullable<AlertsState["deaf"]> = new Map();
   private cpu: number[] = [];
   private memories: NonNullable<AlertsState["memories"]> = new Map();
   private errorSaidAt = -Infinity;
@@ -135,12 +140,29 @@ export class Alerts {
 
   /** For the next process, so a reload doesn't start the waits again, or say again what's been said of another server. */
   handOver(): AlertsState {
-    return { links: this.down, memories: this.memories };
+    return { links: this.down, memories: this.memories, deaf: this.deaf };
   }
 
   takeOver(state: AlertsState): void {
     this.down = state.links;
     this.memories = state.memories ?? new Map();
+    this.deaf = state.deaf ?? new Map();
+  }
+
+  /** Whether each of a server's players' ports answers, each second; `server` is what it's called, if there are several. */
+  ports(states: PortStates, server = ""): void {
+    const now = this.now();
+    for (const [name, answers] of Object.entries(states)) {
+      const port = `${server || "the server"}'s ${name} port`;
+      const since = this.deaf.get(port);
+      if (answers && since !== undefined) {
+        this.deaf.delete(port);
+        this.post(`answering again: ${port}, said deaf ${span(now - since)} ago`);
+      } else if (!answers && since === undefined) {
+        this.deaf.set(port, now);
+        this.post(`deaf: ${port} doesn't answer, so ${DEAF[name] ?? "players can't use it"}`);
+      }
+    }
   }
 
   /** A second's sample from the monitor. */
@@ -164,13 +186,6 @@ export class Alerts {
         `slow: the event loop was held up ${Math.round(s.lag)} ms` +
           (this.slowFor > 1 ? ` (over ${ALERT_RULES.lagMs} ms for ${this.slowFor} s)` : "") +
           `, with ${hunters(on)} on and CPU at ${Math.round(s.cpu * 100)}%`,
-      );
-
-    this.quietFor = on > 0 && s.msgsIn === 0 ? this.quietFor + 1 : 0;
-    if (this.quietFor >= ALERT_RULES.quietSeconds)
-      this.once(
-        "quiet",
-        `quiet: ${hunters(on)} logged in, but nothing read from anyone for ${this.quietFor} s`,
       );
 
     this.cpu.push(s.cpu);
@@ -203,7 +218,7 @@ export class Alerts {
     );
   }
 
-  private once(kind: "lag" | "quiet" | "cpu", text: string): void {
+  private once(kind: "lag" | "cpu", text: string): void {
     const now = this.now();
     if (now - (this.said.get(kind) ?? -Infinity) < COOLDOWN_MS[kind]) return;
     this.said.set(kind, now);

@@ -70,7 +70,7 @@ import { increment } from "./hub/maps.js";
 import type { HubOptions, Link } from "./hub/options.js";
 import { addressKey } from "./link.js";
 import type { FarPlayer, PingFigures } from "./ping.js";
-import { concat } from "./protocol.js";
+import { CHECK_BYTE, concat } from "./protocol.js";
 import type { Presence } from "./stats.js";
 
 export { type Link, type HubOptions, type InterestOptions, type PeerPort } from "./hub/options.js";
@@ -143,7 +143,10 @@ export class Hub {
     const here = addr === undefined ? 0 : (this.core.registry.perIp.get(addressKey(addr)) ?? 0);
     if (
       here >= limits.perIp ||
-      (this.core.registry.conns.size >= limits.conns && !this.core.registry.makeRoom(here))
+      // The check takes nobody's place.
+      (this.core.registry.conns.size >= limits.conns &&
+        !link.own &&
+        !this.core.registry.makeRoom(here))
     ) {
       this.core.totals.refused++;
       this.core.journal.logStranger(
@@ -169,6 +172,13 @@ export class Hub {
   data(link: Link, data: Uint8Array): void {
     const conn = this.core.registry.conns.get(link);
     if (!conn || conn.closed) return;
+    if (link.own && data[0] === CHECK_BYTE && !conn.mac && !conn.inbuf.length) {
+      this.core.guard(conn, () => {
+        link.send(Uint8Array.of(CHECK_BYTE));
+        this.core.kick(conn, "checked");
+      });
+      return;
+    }
     conn.heardAt = this.core.now();
     conn.counters.msgsIn++;
     conn.counters.bytesIn += data.length;
