@@ -13,7 +13,9 @@
  *   ahead of the quest's step (Cat Overboard's call, felyne-fling.c), where
  *   a hit landed last frame waits with its reaction (UNIT_REACTION) not yet
  *   played: the knockback and knockdown ones (2 to 4) are made the flinch
- *   (1) when the hit is from a Bullfango in the monster manager.
+ *   (1) when the hit is from a Bullfango in the monster manager. Only this
+ *   console's own hunter, in the unit slot of their place in the party: slot 0
+ *   is theirs offline, but online it's the host's.
  * - Truffle Snout, the keystone, is a gathering perk: perks-gathering.c.
  *
  * Old saves: until 2026-12 the island had seven perks, at the same places
@@ -91,7 +93,9 @@ static void bulldrome_call(struct rf_menu *m) {
   u8 *units = *rf_felyne_units;
   u8 *manager = bulldrome_manager();
   if (!rf_in_ram_words(units) || !manager) return;
-  u8 *h = *(u8 **)(units + UNITS_SLOTS);
+  const u32 own = save[SAVE_HUNTER];
+  if (own >= PLAYERS_COUNT) return;
+  u8 *h = ((u8 **)(units + UNITS_SLOTS))[own];
   if (!rf_in_ram_words(h) || !h[UNIT_HIT]) return;
   u8 *by = *(u8 **)(h + UNIT_HIT_BY);
   if (!rf_in_ram_words(by) || by[UNIT_TYPE] != HERD_BULLFANGO || !bulldrome_monster(manager, by)) return;

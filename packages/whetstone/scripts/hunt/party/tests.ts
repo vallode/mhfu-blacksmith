@@ -39,6 +39,7 @@ import { hallCrowd, hallList, hallQuests } from "./hall-quests.js";
 import { questBoard } from "./quest-board.js";
 import { elites } from "./elites.js";
 import { endless } from "./endless.js";
+import { herdBreaker } from "./herd-breaker.js";
 import { hudDisplay } from "./hud-display.js";
 import { huntShare } from "./hunt-share.js";
 import { joinRace } from "./races.js";
@@ -1245,6 +1246,7 @@ export const TESTS = [
   endless,
   elites,
   hudDisplay,
+  herdBreaker,
   huntShare,
   villageDyes,
   villageQuest,

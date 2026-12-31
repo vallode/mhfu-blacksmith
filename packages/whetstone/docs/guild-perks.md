@@ -669,7 +669,9 @@ boars root out mushrooms.
 - Herd Breaker: on Cat Overboard's call ahead of the quest's step (EU
   `game_task` 0x09A6B0F8's caller), a hit waiting on the hunter (`+0x285`)
   from a Bullfango (emID 5) in the monster manager with reaction (`+0x3CA`)
-  2, 3 or 4, the game's knockback and knockdown, is made 1, the flinch. It
+  2, 3 or 4, the game's knockback and knockdown, is made 1, the flinch. Only
+  the console's own hunter's, in the unit slot of their place in the party
+  (the save's `+0x28`; slot 0 is the host's online). It
   needs Cat Overboard's call and the monster manager found.
 - Truffle Snout: one of the Forager tree's extra gathers (Bone Picker,
   Honey Hands), in the gathering track: a hand point whose likeliest item
