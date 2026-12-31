@@ -1386,7 +1386,7 @@ static struct rf_setting setting = {
 static u32 get_on(void) {
   const u32 net = rf_ghost_box.net;
   const u32 no_relay = rf_ghost_no_relay();
-  values[1] = trouble == BAD_SERVER ? "REFUSED" /* up to 8 letters fit between the arrows */
+  values[1] = trouble == BAD_SERVER ? "REFUSED" /* up to 9 columns fit before the tick box */
               : trouble == FAILED   ? "RETRYING"
               : no_relay            ? "NO RELAY"
               : net == NET_ON || hall_online ? "ON"
@@ -1408,6 +1408,7 @@ static u32 get_on(void) {
                  : departed && rf_ghost_box.want && !hall_online ? help_quest
                  : net != NET_ON && rf_ghost_box.want && (!town_now || hall_online) ? help_wait
                                                       : help_off;
+  /* Refused is still on, ticked, though it isn't trying: a press turns it OFF, as the box says. */
   return rf_ghost_box.want || trouble != FINE;
 }
 

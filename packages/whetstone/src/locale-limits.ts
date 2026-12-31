@@ -352,7 +352,7 @@ export function limitForBlobString(objectName: string, english: string): StringL
       return {
         maxCols: 9,
         maxLines: 1,
-        note: "Whetstone setting value between ◀ ▶ arrows (max 9 cols, 1 line).",
+        note: "Whetstone setting value, between ◀ ▶ arrows or before a tick box or button (max 9 cols, 1 line).",
       };
     }
     if (english.startsWith("~C")) {
