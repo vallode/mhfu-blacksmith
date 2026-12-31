@@ -45,6 +45,34 @@ test("huntersIn takes a whole, non-negative count and nothing else", () => {
   assert.equal(huntersIn(null), null);
 });
 
+test("passes on where hunters are and what they hunt, and no other field of the answer", async () => {
+  const status = {
+    hunters: 3,
+    village: 1,
+    halls: [
+      { hall: 8, hunters: 2, out: [{ hunters: 2, minutes: 4, quest: "Sandstorm Summoner" }] },
+    ],
+    training: 0,
+    pingMs: 75,
+    hours: [1, 3],
+  };
+  const res = await handleOnline(get(), {}, answering({ ...status, secret: "x" }));
+  assert.deepEqual(await res.json(), status);
+  // No count, no details: the server's answer isn't one.
+  const broken = await handleOnline(get(), {}, answering({ ...status, hunters: "3" }));
+  assert.deepEqual(await broken.json(), { hunters: null });
+});
+
+test("a full server's answer fits", async () => {
+  const party = { hunters: 1, minutes: 50, quest: "Q".repeat(60), monster: 41, stars: 8, rank: 2 };
+  const halls = Array.from({ length: 24 }, (_, i) => ({
+    ...{ hall: i + 1, hunters: 16, lastRank: 3 },
+    out: Array.from({ length: 16 }, () => ({ ...party, limit: 50 })),
+  }));
+  const res = await handleOnline(get(), {}, answering({ hunters: 384, village: 0, halls }));
+  assert.equal(((await res.json()) as { hunters: number }).hunters, 384);
+});
+
 test("passes on the server's hunter count and caches it", async () => {
   const { held, cache } = memoryCache();
   let asked = "";
@@ -59,7 +87,7 @@ test("passes on the server's hunter count and caches it", async () => {
     cache,
   );
   assert.equal(asked, "http://example.test/status");
-  assert.deepEqual(await res.json(), { hunters: 4 });
+  assert.deepEqual(await res.json(), { hunters: 4, village: 2, halls: [] });
   assert.match(res.headers.get("cache-control")!, /max-age=30/);
   assert.equal(res.headers.get("content-type"), "application/json; charset=utf-8");
   secure(res);

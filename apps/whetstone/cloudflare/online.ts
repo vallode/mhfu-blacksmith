@@ -1,9 +1,10 @@
 /**
  * `/online.json`: how many hunters are on Whetstone's ad hoc server, for the
- * builder's Play online block. The server's `/status` is plain HTTP on its
- * own port (apps/adhoc-server), which an HTTPS page can't fetch, so the Worker
- * fetches it and passes on the one count the page shows, cached for a while
- * so a busy page asks the server at most twice a minute.
+ * builder's Play online block, and where they are and what they hunt, for
+ * widgets. The server's `/status` is plain HTTP on its own port
+ * (apps/adhoc-server), which an HTTPS page can't fetch, so the Worker fetches
+ * it and passes on what's in DETAILS, cached for a while so a busy page asks
+ * the server at most twice a minute.
  */
 
 export const ONLINE_PATH = "/online.json";
@@ -14,8 +15,16 @@ const CACHE_SECONDS = 30;
 export const ERROR_TTL = 10;
 /** How long the server may take to answer. */
 const ANSWER_MS = 3000;
-/** The most of the server's answer is read, before parsing it. */
-export const MAX_BODY_BYTES = 4096;
+/**
+ * The most of the server's answer is read, before parsing it: a hall lists every
+ * game's parties together, and 24 halls full of lone hunters in all four games fit.
+ */
+export const MAX_BODY_BYTES = 65_536;
+/**
+ * What's passed on of `/status` besides the count, as the server says it (its README,
+ * "Status"). Not checked or picked through: the server is ours and all of it is public.
+ */
+const DETAILS = ["village", "halls", "training", "pingMs", "hours"] as const;
 
 /** Headers every Worker answer carries (cloudflare/worker.ts). */
 const SECURITY_HEADERS = {
@@ -28,15 +37,24 @@ export interface OnlineEnv {
   ADHOC_STATUS_URL?: string;
 }
 
-/** What the page gets: the count, or null when the server didn't answer. */
-export interface Online {
-  hunters: number | null;
-}
+/** What the page gets: the count, or null alone when the server didn't answer. */
+export type Online = { hunters: number | null } & Partial<
+  Record<(typeof DETAILS)[number], unknown>
+>;
 
 /** The hunter count in a /status answer, or null if it isn't one. */
 export function huntersIn(status: unknown): number | null {
   const hunters = (status as { hunters?: unknown } | null)?.hunters;
   return Number.isInteger(hunters) && (hunters as number) >= 0 ? (hunters as number) : null;
+}
+
+/** What's passed on of a /status answer; the count alone from a server that says no more. */
+export function onlineIn(status: unknown): Online {
+  const hunters = huntersIn(status);
+  if (hunters === null) return { hunters };
+  const said = status as Record<string, unknown>;
+  const details = DETAILS.filter((name) => said[name] !== undefined);
+  return { hunters, ...Object.fromEntries(details.map((name) => [name, said[name]])) };
 }
 
 /**
@@ -110,21 +128,20 @@ export async function handleOnline(
       headers,
     });
   }
-  let hunters: number | null = null;
+  let online: Online = { hunters: null };
   try {
     const res = await fetcher(env.ADHOC_STATUS_URL || DEFAULT_STATUS_URL, {
       signal: AbortSignal.timeout(ANSWER_MS),
     });
     if (res.ok) {
       const body = await readBody(res, MAX_BODY_BYTES);
-      if (body !== null) hunters = huntersIn(JSON.parse(body));
+      if (body !== null) online = onlineIn(JSON.parse(body));
     }
   } catch {
     // Unreachable, too slow, too big, or not JSON: the page says nothing.
   }
-  const body: Online = { hunters };
-  const ttl = hunters === null ? ERROR_TTL : CACHE_SECONDS;
-  const response = new Response(JSON.stringify(body), {
+  const ttl = online.hunters === null ? ERROR_TTL : CACHE_SECONDS;
+  const response = new Response(JSON.stringify(online), {
     headers: {
       "content-type": "application/json; charset=utf-8",
       "cache-control": `public, max-age=${ttl}`,

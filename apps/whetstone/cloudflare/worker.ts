@@ -1,7 +1,7 @@
 /**
  * Whetstone's Cloudflare Worker (wrangler.jsonc). Every page, script and image
  * is a free static asset; only `/online.json` and `/e` (`run_worker_first`), and
- * addresses no asset answers, run this script: the online count in online.ts
+ * addresses no asset answers, run this script: who's online in online.ts
  * and the builder's events in ../analytics/worker.ts.
  */
 import { EVENT_PATH } from "../analytics/events.js";
