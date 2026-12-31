@@ -150,7 +150,8 @@ Infested isn't offered on a quest that has an emergency's monster loaded,
 whose room it would need.
 
 The Time limit pact cuts the 20 minutes as it does a quest's own: to 7
-minutes where it leaves a third, 4 where it leaves a fifth.
+minutes where it leaves a third, 4 where it leaves a fifth. An elder then
+[stays until the last seconds](pact.md), not half of them.
 
 A pact's equipment reward is staked with the rest: paid twice on a win,
 once on going home, and lost with everything else on a loss.
