@@ -271,7 +271,7 @@ u32 rf_swarm_free(void) {
 }
 
 u32 rf_swarm_on(void) { return run.phase != OFF; }
-/* How many it lets out beside the quest's own, whether they're out yet or not. */
+/* How many the quest asks for beside its own, the same in every game: fewer come out where the heap is short. */
 u32 rf_swarm_extras(void) { return run.phase != OFF ? run.extras : 0; }
 
 void rf_swarm_init(u32 reason, u8 *s) {
