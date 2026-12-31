@@ -321,6 +321,11 @@ export class Servers {
     return this.options.names.get(id) ?? { short: `#${id}`, name: `Server ${id}` };
   }
 
+  /** "EU", for the alerts; this server's own without an `id`. */
+  shortName(id = this.options.self): string {
+    return this.nameOf(id).short;
+  }
+
   /** Every server, by number, this one too. */
   view(peers: PeerStats[], own: { release?: string; startedAt: number }): ServerView[] {
     const { self } = this.options;
@@ -405,7 +410,7 @@ export class Servers {
 
   /** "EU–SG", for the alerts. */
   linkName({ a, b }: LinkView): string {
-    return `${this.nameOf(a).short}–${this.nameOf(b).short}`;
+    return `${this.shortName(a)}–${this.shortName(b)}`;
   }
 
   /**

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ALERT_RULES, Alerts, webhookPoster } from "../src/alerts.js";
 import type { LogLine } from "../src/logbook.js";
+import { MEMORY_GUIDE } from "../src/memory.js";
 import type { Sample } from "../src/monitor.js";
 
 function sample(overrides: Partial<Sample> = {}): Sample {
@@ -269,6 +270,77 @@ test("cpu does not post before 60 samples, and only the last 60 count", () => {
   assert.deepEqual(shiftedPosted, []);
   shifted.sample(sample({ cpu: 1 }));
   assert.equal(shiftedPosted.length, 1);
+});
+
+/** Seconds of samples of a server's memory. */
+function remember({ alerts, advance }: ReturnType<typeof alertsAt>) {
+  return (seconds: number, rss: number, server?: string) => {
+    for (let i = 0; i < seconds; i++) {
+      advance(1000);
+      alerts.memory(rss, server);
+    }
+  };
+}
+
+test("memory posts after a minute over the guide, and a dip starts it again", () => {
+  const world = alertsAt();
+  const { posted } = world;
+  const run = remember(world);
+  run(120, MEMORY_GUIDE);
+  run(60, MEMORY_GUIDE + 20e6);
+  run(1, MEMORY_GUIDE);
+  run(60, MEMORY_GUIDE + 20e6);
+  assert.deepEqual(posted, []);
+  run(1, MEMORY_GUIDE + 20e6);
+  assert.deepEqual(posted, [
+    "memory: the server is at 320 MB, over 300 MB for 60 s. " +
+      "A deploy may push it into swap, slow for everyone on it",
+  ]);
+  // Said again six hours on, if it's still so.
+  run(6 * 3600 - 1, MEMORY_GUIDE + 20e6);
+  assert.equal(posted.length, 1);
+  run(1, MEMORY_GUIDE + 20e6);
+  assert.match(posted[1]!, /over 300 MB for 6 h 1 min\./);
+});
+
+test("memory is each server's own, and what it was while unheard isn't guessed", () => {
+  const world = alertsAt();
+  const { posted, advance } = world;
+  const run = remember(world);
+  for (let i = 0; i < 90; i++) {
+    run(1, MEMORY_GUIDE + 1e6, "EU");
+    world.alerts.memory(MEMORY_GUIDE - 1e6, "US");
+  }
+  assert.equal(posted.length, 1);
+  assert.match(posted[0]!, /^memory: EU is at 301 MB/);
+  // Its cooldown isn't another's.
+  run(50, MEMORY_GUIDE + 1e6, "SG");
+  advance(2 * H);
+  run(60, MEMORY_GUIDE + 1e6, "SG");
+  assert.equal(posted.length, 1);
+  run(1, MEMORY_GUIDE + 1e6, "SG");
+  assert.match(posted[1]!, /^memory: SG is at 301 MB, over 300 MB for 60 s/);
+});
+
+test("memory's waits and cooldowns go on in the next process, also from a release without them", () => {
+  const before = alertsAt();
+  remember(before)(61, MEMORY_GUIDE + 1e6, "SG");
+  remember(before)(5, MEMORY_GUIDE + 1e6, "US");
+  assert.equal(before.posted.length, 1);
+  const after = alertsAt(1_000_000 + 66_000);
+  after.alerts.takeOver(structuredClone(before.alerts.handOver()));
+  for (let i = 0; i < 56; i++) {
+    after.advance(1000);
+    after.alerts.memory(MEMORY_GUIDE + 1e6, "SG");
+    after.alerts.memory(MEMORY_GUIDE + 1e6, "US");
+  }
+  assert.equal(after.posted.length, 1);
+  assert.match(after.posted[0]!, /^memory: US/);
+
+  const older = alertsAt();
+  older.alerts.takeOver({ links: new Map() });
+  remember(older)(61, MEMORY_GUIDE + 1e6);
+  assert.equal(older.posted.length, 1);
 });
 
 test("cpu's cooldown allows another alert after six hours", () => {

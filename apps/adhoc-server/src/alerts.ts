@@ -3,15 +3,17 @@
  * heard of without the dashboard open: a cold start (everyone was dropped),
  * after a crash with its stack; caught errors; the event loop running slow;
  * the server hearing nothing while hunters are on; and most of a core in use
- * for a minute; and the link between two servers down (servers.ts), then back. Each kind says itself at most once in its cooldown. It reads
- * the monitor's second samples and the log's error lines, and sets no timers
- * of its own. What it can't see is the server down or the machine unreachable:
+ * for a minute; a server, this one or a linked one, over MEMORY_GUIDE for a minute; and the link
+ * between two servers down (servers.ts), then back. Each kind says itself at most once in its
+ * cooldown, memory once for each server. It reads the servers' second samples and the log's error
+ * lines, and sets no timers of its own. What it can't see is the server down or the machine unreachable:
  * that needs a check from outside.
  *
  * The channel sees MACs in the error lines, so keep it private.
  */
 
 import type { LogLine } from "./logbook.js";
+import { MEMORY_GUIDE } from "./memory.js";
 import type { Sample } from "./monitor.js";
 
 export const ALERT_RULES = {
@@ -24,6 +26,10 @@ export const ALERT_RULES = {
   quietSeconds: 60,
   /** The mean share of a core over the last minute. */
   cpu: 0.85,
+  /** A server over MEMORY_GUIDE for this long is said ... */
+  memoryMs: 60_000,
+  /** ... if it was heard from all along: no longer than this between two samples. */
+  memoryGapMs: 10_000,
   /** Errors after the first are summed and said once this long has passed. */
   errorWindowMs: 10 * 60_000,
   /**
@@ -38,6 +44,7 @@ const COOLDOWN_MS = {
   lag: 30 * 60_000,
   quiet: 30 * 60_000,
   cpu: 6 * 3_600_000,
+  memory: 6 * 3_600_000,
 };
 /** What a code block may hold: with its few words around it, under Discord's 2000. */
 const MAX_BLOCK = 1700;
@@ -54,9 +61,14 @@ export interface LinkState {
   connected: boolean;
 }
 
-/** The links that are down, or were and aren't said to be back: since when, up again since when, and whether it's been said. */
 export interface AlertsState {
+  /** Those down, or that were and aren't said to be back: since when, up again since when, and whether it's been said. */
   links: Map<string, { downAt: number; upAt?: number; said: boolean }>;
+  /**
+   * By server: its last sample, since when it's been over MEMORY_GUIDE, and when that was last said.
+   * Optional: an older release's state has none.
+   */
+  memories?: Map<string, { at: number; since?: number; saidAt?: number }>;
 }
 
 export class Alerts {
@@ -66,6 +78,7 @@ export class Alerts {
   private slowFor = 0;
   private quietFor = 0;
   private cpu: number[] = [];
+  private memories: NonNullable<AlertsState["memories"]> = new Map();
   private errorSaidAt = -Infinity;
   private errorsSince = 0;
   private lastError?: string;
@@ -120,13 +133,14 @@ export class Alerts {
     }
   }
 
-  /** For the next process, so a reload doesn't start the wait again. */
+  /** For the next process, so a reload doesn't start the waits again, or say again what's been said of another server. */
   handOver(): AlertsState {
-    return { links: this.down };
+    return { links: this.down, memories: this.memories };
   }
 
   takeOver(state: AlertsState): void {
     this.down = state.links;
+    this.memories = state.memories ?? new Map();
   }
 
   /** A second's sample from the monitor. */
@@ -169,7 +183,27 @@ export class Alerts {
       );
   }
 
-  private once(kind: keyof typeof COOLDOWN_MS, text: string): void {
+  /** A server's memory in its second's sample; `server` is what it's called, if there are several. */
+  memory(rss: number, server = ""): void {
+    const now = this.now();
+    let of = this.memories.get(server);
+    if (!of) this.memories.set(server, (of = { at: now }));
+    // What it had while it wasn't heard from isn't known: the wait starts again.
+    if (rss <= MEMORY_GUIDE || now - of.at > ALERT_RULES.memoryGapMs) of.since = undefined;
+    of.at = now;
+    if (rss <= MEMORY_GUIDE) return;
+    of.since ??= now;
+    if (now - of.since < ALERT_RULES.memoryMs) return;
+    if (now - (of.saidAt ?? -Infinity) < COOLDOWN_MS.memory) return;
+    of.saidAt = now;
+    this.post(
+      `memory: ${server || "the server"} is at ${Math.round(rss / 1e6)} MB, over ` +
+        `${MEMORY_GUIDE / 1e6} MB for ${span(now - of.since)}. ` +
+        "A deploy may push it into swap, slow for everyone on it",
+    );
+  }
+
+  private once(kind: "lag" | "quiet" | "cpu", text: string): void {
     const now = this.now();
     if (now - (this.said.get(kind) ?? -Infinity) < COOLDOWN_MS[kind]) return;
     this.said.set(kind, now);

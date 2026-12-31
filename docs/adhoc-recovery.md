@@ -21,7 +21,8 @@ once (**measured**, 23–27 December 2026), and one person to fix things.
 In the alerts' Discord channel:
 
 - **The servers** post their own trouble: a crash, errors, slowness, the link down
-  (`ALERT_WEBHOOK` in `/etc/adhoc-server.env`).
+  (`ALERT_WEBHOOK` in `/etc/adhoc-server.env`). The home, the one with a webhook, also says when any of
+  them has been over 300 MB of memory for a minute.
 - **Mossie** posts what they can't, from Cloudflare (`apps/mossie/src/watch.ts`): a server
   that hasn't answered 3 checks in a row, a minute apart, and no new backup for 3 hours; then once more when
   it's over. It asks each server by its own name (`eu.`, `sg.`, `us.`), as `adhoc.vallode.com` goes to
