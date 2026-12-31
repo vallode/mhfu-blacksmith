@@ -63,10 +63,18 @@ static int monster_hud_shown(u32 species) {
   return quest_frame < SIGHTING_FRAMES && monster_hud_covers(species, SIGHTING);
 }
 /* The map's condition: the monster is active and the HUD shows a hunter. */
-static int monster_hud_on_map(u8 *hud, u8 *monster) {
-  u8 *hunter = *(u8 **)(hud + HUD_HUNTER);
+static int monster_hud_on_map(const u8 *hud, const u8 *monster) {
+  const u8 *hunter = *(const u8 *const *)(hud + HUD_HUNTER);
   if (!hunter) return 0;
   return (monster[UNIT_FLAGS] & 1) != 0;
+}
+/*
+ * Whether Sighting or Tracks has the monster on the map: they answer at the
+ * map's own calls, so asking its test directly leaves them out (hud-show.c).
+ */
+int rf_perks_on_map(const u8 *hud, const u8 *monster) {
+  return (u32)rf_perks_monster_hud == 1 && monster_hud_on_map(hud, monster) &&
+         monster_hud_shown(monster[UNIT_TYPE]);
 }
 
 /* The map's test and the capture icon's skill check, when their sites come. */
@@ -78,8 +86,7 @@ static int monster_hud_call(struct rf_menu *m) {
     u8 *monster = (u8 *)m->args[1];
     /* Answered already: the Hunter's Pact's Cloaked hides it (pact-cloak.c). */
     if (m->handled) return 1;
-    if (hud && monster && monster_hud_on_map(hud, monster) &&
-        monster_hud_shown(monster[UNIT_TYPE])) {
+    if (hud && monster && rf_perks_on_map(hud, monster)) {
       m->result = 1;
       m->handled = 1;
     }

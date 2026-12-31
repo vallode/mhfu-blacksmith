@@ -632,8 +632,11 @@ test("wishlist: a material's Used by lists seven entries, or six and how many mo
 });
 
 test("wishlist: mid-hunt pickup toast fires when a needed material increases and shows Ready when met", () => {
-  const h = makeHarness();
+  const MIDDLE = 0x0933f000;
+  const h = makeHarness([], { rf_show_items_middle: MIDDLE });
   const { cpu } = h;
+  let middle = 0;
+  cpu.native.set(MIDDLE, () => middle);
   h.setQuest(true);
 
   // Pin Rathalos Soul Helm: needs 1 Ruby(10) and 4 Scale+(11). Hunter starts with 0 Ruby, 4 Scale+.
@@ -663,6 +666,13 @@ test("wishlist: mid-hunt pickup toast fires when a needed material increases and
     h.fills.some((f) => f.rgb === 0xffd21e),
     "toast draws gold star",
   );
+  const lowest = () => Math.max(...h.fills.filter((f) => f.rgb === 0xffd21e).map((f) => f.y));
+  const corner = lowest();
+  middle = 1;
+  h.fills.length = 0;
+  h.hudDraw();
+  // Its bottom from 238 to 198, over an item bar in the middle.
+  assert.equal(corner - lowest(), 40);
 });
 
 test("wishlist: Quest Reward screen stamps gold star on needed rewards and draws hover Wishlist box", () => {

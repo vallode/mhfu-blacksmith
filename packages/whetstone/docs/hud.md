@@ -493,7 +493,9 @@ pact's cap is `rf_pact_health_cap` (`blob/pact-keep.c`). See
 `hud.hornSongs` ("Horn songs" in the START menu, `notes` by default):
 in a quest with a Hunting Horn, holding L for a third of a second lists the
 songs the horn can play in a window at the bottom left, as MHP3rd does, until
-L is let go. Each song is its notes in playing order, then the song's effect.
+L is let go. Its bottom edge is level with the item bar's, at every HUD size, and with
+[the bar in the middle](hud-display.md#the-item-bars-place) its letters are
+narrowed so that it ends before the bar. Each song is its notes in playing order, then the song's effect.
 The setting picks how the notes are drawn, and the START menu switches it at
 any time:
 

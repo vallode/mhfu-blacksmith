@@ -38,7 +38,6 @@ extern const u8 rf_buff_mode[];
 __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 
 #define STATUS_BITS 13
-#define SONGS 0x6cc /* u32 */
 #define SONG_BITS 19
 #define SONG_TIMERS 0x6a0 /* s16 by effect: a bit's effect is its own up to 4, then two on */
 #define SONGS_IN_STEP 5
@@ -144,7 +143,7 @@ _Static_assert(STATUS_BITS + SONG_BITS <= 32, "a buff is a bit of a u32");
 static u32 gather(const u8 *unit) {
   static const u8 white[3] = {255, 255, 255};
   const u32 statuses = *(const u16 *)(unit + UNIT_STATUSES) & ((1u << STATUS_BITS) - 1);
-  const u32 songs = *(const u32 *)(unit + SONGS) & ((1u << SONG_BITS) - 1);
+  const u32 songs = *(const u32 *)(unit + UNIT_SONGS) & ((1u << SONG_BITS) - 1);
   for (u32 b = 0; b < STATUS_BITS; b++)
     buffs[b] = (struct buff){rf_buff_status_sprites[b], white, 0, 0};
   for (u32 k = 0; k < TIMERS; k++) {
@@ -163,6 +162,10 @@ static u32 gather(const u8 *unit) {
   return statuses | songs << STATUS_BITS;
 }
 
+static u32 ending; /* whether one of them is in its last seconds, as last drawn */
+
+int rf_buffs_ending(void) { return chosen() && ending; }
+
 static void show(u32 hud, u32 x, u32 y, u32 bit) {
   const struct buff *b = &buffs[bit];
   icon(hud, x, y, b->sprite, b->tint, b->left, b->most);
@@ -171,6 +174,10 @@ static void show(u32 hud, u32 x, u32 y, u32 bit) {
 /* The hunter's buffs from (x, y): one of them, or as far as they've unfurled. */
 static void draw(u32 hud, const u8 *unit, u32 x, u32 y) {
   const u32 all = gather(unit);
+  ending = 0;
+  for (u32 b = 0; b < STATUS_BITS + SONG_BITS; b++) {
+    if ((all >> b & 1) && buffs[b].left && buffs[b].left <= LAST) ending = 1;
+  }
   if (held >= HOLD) open += open < UNFURL;
   else open -= open > 0;
   if (!all) return;
@@ -245,7 +252,7 @@ void rf_buff_timers_init(u32 reason, u8 *save) {
   (void)reason;
   (void)save;
   for (u32 k = 0; k < TIMERS + SONG_BITS; k++) full[k] = last[k] = 0;
-  shown = 31, wait = held = open = turn = 0;
+  shown = 31, wait = held = open = turn = ending = 0;
   if (rf_add_setting) rf_add_setting(&setting);
   rf_on(RF_HOOK_MENU, plate);
   rf_on(RF_HOOK_PAD, pad);

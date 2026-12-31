@@ -135,9 +135,11 @@ static void draw(u8 *hud) {
   s32 top = peak;
   const s32 cap = rf_pact_health_cap ? rf_pact_health_cap() : 0;
   if (cap > 0 && top > cap) top = cap;
+  if (rf_ratio_vitals) rf_ratio_vitals();
   track(hud, &rf_lost_layout[HEALTH_ROW], hp_max, top, 0, 0.01f, HEALTH_CAP, HEALTH_FILL_Y, 1);
   track(hud, &rf_lost_layout[STAMINA_ROW], *(const s16 *)(hunter + HUNTER_STAMINA_MAX), STAMINA_TOP,
         RATION, 1.0f / 300.0f, STAMINA_CAP, STAMINA_FILL_Y, 0);
+  if (rf_ratio_vitals && rf_ratio_middle_done) rf_ratio_middle_done();
 }
 
 /* Empty stomach (pact-keep.c) took the meal's health, as if it was never eaten: the most starts again. */

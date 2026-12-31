@@ -50,7 +50,6 @@ extern const u8 rf_auto_climb_mode[];
 #define MODES 3
 
 #define HUNTER_CONTACT 0x278 /* u32: a bit for each 32nd of a turn a wall is touched on */
-#define HUNTER_CONTROL 0x410 /* u32 */
 #define CONTROL_TAKEN 0x4    /* the pad's code started an action this frame (by EU 0x09A67778: not every one) */
 #define HUNTER_BUTTONS 0x480 /* u32: held */
 #define HUNTER_STICK_WAY 0x49c /* u16: the way the stick is over, on the screen */

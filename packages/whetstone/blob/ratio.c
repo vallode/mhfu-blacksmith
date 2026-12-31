@@ -73,7 +73,7 @@
  * Built with the FPU (single precision only), like camera.c.
  */
 /* @fpu */
-#include "rf.h"
+#include "hud-show.h"
 #include "rf-util.h"
 
 #define ONE 0x10000 /* 16.16 */
@@ -110,7 +110,18 @@
 #define ICON_BYTES 8
 
 /* The pinned calls, in src/patches/ratio.ts's order, and where each one goes. */
-#define PINS 9
+#define PINS 11
+/* The HUD object's. */
+/* u32: bit 1, the item bar has drawn its open list this frame, and its arrows are to come */
+#define HUD_DRAWN 0x528
+#define HUD_DRAWN_LIST 2
+#define PIN_MAP 2 /* the minimap's under way; 1's is drawn alone, whatever the settings */
+#define PIN_ITEMS 3
+#define PIN_SHOTS 7 /* drawn from the sharpness's routine */
+#define PIN_LIST 8
+#define PIN_CLOCK 9
+#define PIN_NAMES 10 /* the name plates, not the names over the world */
+#define LEAVE_PAST 4 /* how far past the screen's edge a hidden part goes */
 #define TOP (-1)
 #define MIDDLE 0
 #define BOTTOM 1
@@ -149,11 +160,12 @@ struct place {
   s8 part;  /* one of the HUD's parts: its vertices take floats */
   s8 fixed; /* placed on purpose: menus' windows don't go out (a pinned call, rf_ratio_middle) */
   u32 size;
-  s32 x, y;
+  s16 x, y;
+  s16 dx, dy; /* and how far it's moved once shrunk: the item bar to the middle, a part off the screen */
 }; /* 16 bytes, copied inline: the blob has no memcpy */
-static const struct place middle = {MIDDLE, 0, 0, 0, ONE, 0, 0};
-static const struct place kept = {MIDDLE, 0, 0, 1, ONE, 0, 0};
-static struct place at = {MIDDLE, 0, 0, 0, ONE, 0, 0};
+static const struct place middle = {MIDDLE, 0, 0, 0, ONE, 0, 0, 0, 0};
+static const struct place kept = {MIDDLE, 0, 0, 1, ONE, 0, 0, 0, 0};
+static struct place at = {MIDDLE, 0, 0, 0, ONE, 0, 0, 0, 0};
 static u8 holding; /* between rf_ratio_hold or rf_ratio_about and rf_ratio_done */
 static u32 apart; /* rf_ratio_about: drawn at its own size */
 static u8 seen[2][LAYERS];           /* the queues' lengths at the last turn */
@@ -224,9 +236,13 @@ static s32 squash(s32 v, s32 middle, u32 k) {
 
 /* Where a flat draw's x and y go. */
 static u32 size(void) { return apart ? ONE : at.size; }
-static s32 placed_x(s32 x) { return squash(squash(x, at.x, size()), about_x, kx); }
-static s32 placed_y(s32 y) { return squash(squash(y, at.y, size()), about_y, ky); }
-static int as_drawn(void) { return kx == ONE && ky == ONE && size() == ONE; }
+static s32 moved_x(void) { return apart ? 0 : at.dx; }
+static s32 moved_y(void) { return apart ? 0 : at.dy; }
+static s32 placed_x(s32 x) { return squash(squash(x, at.x, size()) + moved_x(), about_x, kx); }
+static s32 placed_y(s32 y) { return squash(squash(y, at.y, size()) + moved_y(), about_y, ky); }
+static int as_drawn(void) {
+  return kx == ONE && ky == ONE && size() == ONE && !moved_x() && !moved_y();
+}
 
 /* A through vertex's stride, and where its position starts. */
 static u32 layout(u32 type, u32 *position) {
@@ -373,8 +389,8 @@ static u32 take(u32 bytes) {
 }
 
 /* Where a shrunk draw's x or y goes, to the fraction of a pixel. */
-static float fine(s32 v, s32 corner, s32 about, float k) {
-  const float shrunk = (float)corner + (float)(v - corner) * ((float)at.size / (float)ONE);
+static float fine(s32 v, s32 corner, s32 by, s32 about, float k) {
+  const float shrunk = (float)(corner + by) + (float)(v - corner) * ((float)at.size / (float)ONE);
   return (float)about + (shrunk - (float)about) * k;
 }
 
@@ -443,8 +459,8 @@ static u32 refine(u32 lists, u32 *commands, u32 words, u32 to) {
           for (u32 b = textured ? 4 : 0; b < from_at; b++) f[textured ? b + 4 : b] = v[b];
           const s16 *p = (const s16 *)(v + from_at);
           float *q = (float *)(f + to_at);
-          q[0] = fine(p[0], at.x, about_x, across);
-          q[1] = fine(p[1], at.y, about_y, down);
+          q[0] = fine(p[0], at.x, at.dx, about_x, across);
+          q[1] = fine(p[1], at.y, at.dy, about_y, down);
           q[2] = (float)(s32)(u16)p[2];
           if (textured && (k & 1) && ((c >> 16) & 7) == SPRITES) {
             float *end = (float *)f, *start = (float *)(f - to_stride);
@@ -555,12 +571,12 @@ static void settle_list(u8 *list, u32 bytes, u8 *from, u32 count, void (*shrink)
                         u32 which, u32 layer) {
   /* The queues start again each frame: so does what was kept. */
   if (count < *from) kept_count = 0;
-  const s32 by = at.edge * shift;
-  if (list && (by || shift_x || at.size != ONE)) {
+  const s32 across = shift_x + at.dx, by = at.edge * shift + at.dy;
+  if (list && (by || across || at.size != ONE)) {
     for (u32 k = *from; k < count; k++) {
       u8 *queued = list + k * bytes;
       if (at.size != ONE) shrink(queued);
-      *(s16 *)queued += (s16)shift_x;
+      *(s16 *)queued += (s16)across;
       *(s16 *)(queued + 2) += (s16)by;
     }
   }
@@ -938,9 +954,9 @@ static u32 width_choice(void) {
 /*
  * The HUD's parts: the edge each goes to, the corner it shrinks towards, its
  * size's setting, the side it goes towards, and a box round where the game
- * draws it, for the width's panel to show.
+ * draws it, for the width's panel to show and to know when it's off the screen.
  */
-enum { PANEL, MAP, ITEMS, CORNER, BOTTOM_CENTER, REST, AMMO };
+enum { PANEL, MAP, ITEMS, CORNER, BOTTOM_CENTER, VITALS, BLADE, NAMES, REST, AMMO };
 static const struct {
   signed char edge, side;
   s16 x, y;
@@ -949,11 +965,15 @@ static const struct {
 } parts[] = {
     [PANEL] = {TOP, LEFT, 8, 8, hud_size, 8, 6, 200, 46},
     [MAP] = {TOP, RIGHT, 468, 32, map_size, 316, 32, 468, 184}, /* drawn 152 x 152 at (316, 32) */
-    [ITEMS] = {BOTTOM, RIGHT, 472, 260, hud_size, 384, 222, 472, 260},
+    [ITEMS] = {BOTTOM, RIGHT, 472, 260, hud_size, 312, 200, 472, 262},
     /* Ours, across from the item bar (rf_ratio_corner): not always there, so not in the width's panel. */
     [CORNER] = {BOTTOM, LEFT, 8, 260, hud_size, 0, 0, 0, 0},
     /* Ours, centred along the bottom edge (rf_ratio_bottom: monster health): stays centred on wider screens. */
     [BOTTOM_CENTER] = {BOTTOM, 0, MIDDLE_X, 269, hud_size, 0, 0, 0, 0},
+    /* The panel's own, each hidden on its own (hud-show.c): the bars and the clock, the sharpness or shots, the names. */
+    [VITALS] = {TOP, LEFT, 8, 8, hud_size, 8, 6, 460, 56},
+    [BLADE] = {TOP, LEFT, 8, 8, hud_size, 56, 28, 256, 56}, /* a Hunting Horn's staff reaches the furthest, 248 */
+    [NAMES] = {TOP, LEFT, 8, 8, hud_size, 8, 54, 264, 140},
 };
 
 /* How one of the HUD's parts is placed, by the settings. */
@@ -964,6 +984,33 @@ static void part_place(u32 part, struct place *p) {
   p->size = sizes[parts[part].size()];
   p->x = parts[part].x;
   p->y = parts[part].y;
+  p->dx = p->dy = 0;
+  if (part == ITEMS && rf_show_items_middle()) {
+    p->side = 0;
+    p->dx = (s16)(MIDDLE_X - squash((parts[ITEMS].left + parts[ITEMS].right) / 2, p->x, p->size));
+  }
+}
+
+/*
+ * Moves a part off the screen's nearest edge, `out` of the way (hud-show.c):
+ * slow by its place, fast by the edge. The minimap goes right, the item bar
+ * down, the bars up, and the sharpness and names left. The screen's edge is
+ * where the squash towards the part's own puts it.
+ */
+static void part_leave(u32 part, u32 out, struct place *p) {
+  if (!out) return;
+  const int across = part != ITEMS && part != VITALS, back = part != MAP && part != ITEMS;
+  const s32 home = across                ? MIDDLE_X + p->side * reach()
+                   : p->edge == TOP      ? 0
+                   : p->edge == BOTTOM   ? HEIGHT
+                                         : MIDDLE_Y;
+  const s32 end = (back ? 0 : across ? WIDTH : HEIGHT) - home;
+  const s32 edge = home + (s32)((float)end * (across ? back_x : back_y)) + (back ? -LEAVE_PAST : LEAVE_PAST);
+  const s32 from = across ? squash(back ? parts[part].right : parts[part].left, p->x, p->size) + p->dx
+                          : squash(back ? parts[part].bottom : parts[part].top, p->y, p->size) + p->dy;
+  const s32 by = (edge - from) * (s32)(out * out) / (SHOW_OUT * SHOW_OUT);
+  if (across) p->dx = (s16)(p->dx + by);
+  else p->dy = (s16)(p->dy + by);
 }
 
 void rf_ratio_corner(void) {
@@ -980,9 +1027,32 @@ void rf_ratio_bottom(void) {
   turn(&bottom);
 }
 
+/* A part of the panel as it is this frame. */
+static void panel_part(u32 part) {
+  struct place next;
+  part_place(part, &next);
+  part_leave(part, rf_show_out(part == VITALS ? SHOW_VITALS : part == BLADE ? SHOW_BLADE : SHOW_NAMES), &next);
+  turn(&next);
+}
+void rf_ratio_vitals(void) { outer = at, panel_part(VITALS); }
+void rf_ratio_blade(void) { outer = at, panel_part(BLADE); }
+void rf_ratio_names(void) { outer = at, panel_part(NAMES); }
+
+/*
+ * The panel's routine draws the clock, the bars (then our HUD hook), the
+ * sharpness and the names in a row. The clock's call and the names' are
+ * pinned, and the hook is between the other two.
+ */
+void rf_ratio_bars_drawn(void) {
+  struct place panel;
+  part_place(PANEL, &panel);
+  turn(&panel);
+}
+void rf_ratio_blade_next(void) { panel_part(BLADE); }
+
 static void pin(u8 *arg) {
-  /* The panel, the minimap's two, the item bar, the names, the scope, the ammo's two, the item bar's cursor. */
-  static const u8 calls[PINS] = {PANEL, MAP, MAP, ITEMS, REST, REST, AMMO, AMMO, ITEMS};
+  /* The panel, the minimap's two, the item bar, the names over the world, the scope, the ammo's two, the item bar's cursor, the clock, the name plates. */
+  static const u8 calls[PINS] = {PANEL, MAP, MAP, ITEMS, REST, REST, AMMO, AMMO, ITEMS, VITALS, NAMES};
   struct rf_menu *m = (struct rf_menu *)arg;
   const u32 k = m->site - (u32)rf_ratio_pins;
   if (k >= PINS || m->handled) return;
@@ -990,12 +1060,34 @@ static void pin(u8 *arg) {
   struct place next = middle;
   u32 part = calls[k];
   /* The gunner's loaded shots: in the panel, or mid-screen in the scope. */
-  if (part == AMMO) part = ((const signed char *)m->args[0])[HUD_SCOPE] ? PANEL : REST;
+  if (part == AMMO) part = ((const signed char *)m->args[0])[HUD_SCOPE] ? k == PIN_SHOTS ? BLADE : PANEL : REST;
   if (part != REST) part_place(part, &next);
+  const u8 *hud = (const u8 *)m->args[0];
+  if (k == PIN_CLOCK) {
+    /* The names too: the hook, before their call, draws beside them (rf_ratio_names). */
+    rf_show_step(SHOW_BLADE, hud);
+    rf_show_step(SHOW_NAMES, hud);
+    part_leave(VITALS, rf_show_step(SHOW_VITALS, hud), &next);
+  }
+  if (k == PIN_SHOTS && part == BLADE) part_leave(BLADE, rf_show_out(SHOW_BLADE), &next);
+  if (k == PIN_NAMES) part_leave(NAMES, rf_show_out(SHOW_NAMES), &next);
+  if (k == PIN_MAP) part_leave(MAP, rf_show_step(SHOW_MAP, hud), &next);
+  if (k == PIN_ITEMS) part_leave(ITEMS, rf_show_step(SHOW_ITEMS, hud), &next);
+  if (k == PIN_LIST) {
+    /* The open list's arrows go with the bar. What else that layer draws (the supply box) doesn't. */
+    if (*(const u32 *)(hud + HUD_DRAWN) & HUD_DRAWN_LIST) {
+      part_leave(ITEMS, rf_show_out(SHOW_ITEMS), &next);
+    } else {
+      next.side = parts[ITEMS].side;
+      next.dx = 0;
+    }
+  }
   next.fixed = 1;
   turn(&next);
   m->result = (s32)rf_forward(m, m->args[0], m->args[1], m->args[2], m->args[3]);
-  turn(&was);
+  /* The bars are next after the clock, with it. After the names, the panel again. */
+  if (k == PIN_NAMES) rf_ratio_bars_drawn();
+  else if (k != PIN_CLOCK) turn(&was);
   m->handled = 1;
 }
 
@@ -1063,8 +1155,8 @@ static void set_width(u32 choice) {
 static char width_text[160];
 
 /* Where a part's x lands in the frame on this screen: shrunk, then squashed towards its side. */
-static s32 part_x(u32 part, s32 x) {
-  return squash(squash(x, parts[part].x, sizes[parts[part].size()]), MIDDLE_X + parts[part].side * reach(), kx);
+static s32 part_x(const struct place *p, s32 x) {
+  return squash(squash(x, p->x, p->size) + p->dx, MIDDLE_X + p->side * reach(), kx);
 }
 static s32 part_y(u32 part, s32 y) { return squash(y, parts[part].y, sizes[parts[part].size()]); }
 
@@ -1088,7 +1180,9 @@ static void draw_width(u8 *hud, u8 *printer) {
   fill(hud, outer_x, 0, LINE_W, HEIGHT, 0xf0b040, 0xff);
   fill(hud, WIDTH - outer_x - LINE_W, 0, LINE_W, HEIGHT, 0xf0b040, 0xff);
   for (u32 k = PANEL; k <= ITEMS; k++) {
-    const s32 left = part_x(k, parts[k].left), right = part_x(k, parts[k].right);
+    struct place p;
+    part_place(k, &p);
+    const s32 left = part_x(&p, parts[k].left), right = part_x(&p, parts[k].right);
     const s32 top = part_y(k, parts[k].top), bottom = part_y(k, parts[k].bottom);
     fill(hud, left, top, right - left, bottom - top, 0xf0b040, 0x70);
   }

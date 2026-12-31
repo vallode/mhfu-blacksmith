@@ -607,7 +607,7 @@ describe("community locale files and catalog", () => {
       runQa({
         source: "Hide helmet",
         translation: "áéíóúáéíóúáéíóúáéí",
-        context: "START → Whetstone setting label (NAME_ROOM=24: max 20 cols, 23 UTF-8 bytes).",
+        context: "START → Whetstone setting label (NAME_BYTES=23: max 20 cols, 23 UTF-8 bytes).",
       }).success,
       false,
     );

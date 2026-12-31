@@ -199,7 +199,7 @@ test("the Sound tab has both levels, with help that fits its frame", () => {
   assert.equal(g.music.get(), 3);
   assert.equal(g.effects.get(), 5);
   for (const s of [g.music, g.effects]) {
-    assert.equal(s.group, 4);
+    assert.equal(s.group, 5);
     assert.deepEqual(s.choices, ["OFF", "1", "2", "3", "4", "5", "6", "7"]);
     const lines = s.help.split("\n");
     assert.ok(lines.length <= 6 && lines.every((l) => l.length <= 28), s.help);

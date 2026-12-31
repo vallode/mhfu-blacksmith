@@ -262,6 +262,7 @@ static inline u8 rf_warnings_left(s32 ticks) {
 #define UNIT_HP_RED 0x41c        /* s16: the red bar, which a heal raises with the health */
 #define UNIT_HP_MAX 0x41e        /* s16: the most health */
 #define UNIT_STATUSES 0x424      /* u16: a bit each (buff-timers.c); a quest's name plate reads a u32 */
+#define UNIT_SONGS 0x6cc         /* u32: a bit a horn song (buff-timers.c) */
 #define UNIT_HP_MAX_OWN 0x1142   /* s16: the most without a horn's song, put back as one ends (EU 0x09A69DF0) */
 #define PERSON_FLAGS 0x111c      /* u32, a hunter's and a Comrade's (not UNIT_FLAGS) */
 #define PERSON_UNDERGROUND 0x400 /* a Comrade's: burrowed away, to rest or beaten; no flute reaches it */
@@ -309,6 +310,7 @@ enum {
 #define HUNTER_WEAPON_KIND 0x4e9
 #define HUNTER_WEAPON_ID 0x4ea      /* u16: the equipped weapon's ID in its class */
 #define HUNTER_POINT 0x554          /* the interaction point it's at, in town */
+#define HUNTER_CONTROL 0x410        /* u32 */
 #define HUNTER_STAMINA 0x55a        /* s16 */
 /* s16: the bar's length; set at the quest's start and after a cart */
 #define HUNTER_SHARPNESS_MAX 0x60c

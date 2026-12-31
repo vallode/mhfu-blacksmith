@@ -39,6 +39,7 @@ INIT(menu)
 /* Its setting, which the menu's init would have emptied: its pad callback is registered first of all. */
 INIT(swap_confirm_menu)
 INIT(ratio)
+INIT(hud_show)
 INIT(monster_hp)
 INIT(pact)
 /* After the Hunter's Pact, whose Added monster is in the quest's tables before an emergency's goes in. */
