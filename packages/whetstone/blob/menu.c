@@ -601,17 +601,20 @@ static void draw(u8 *q) {
     u32 choice = s->get();
     if (choice >= s->count) choice = 0;
     const char *value = s->choices[choice];
-    const u32 x = l.x + VALUE_X - rf_columns(value) * GLYPH_ADVANCE / 2, y = l.text_y + (k + 1) * line;
+    const u32 wide = rf_columns(value) * GLYPH_ADVANCE, y = l.text_y + (k + 1) * line;
+    u32 x = l.x + VALUE_X - wide / 2;
+    /* A long one ends where a box or an icon starts. */
+    if (s->kind != RF_ROW_CHOICE && x + wide > l.x + BUTTON_X) x = l.x + BUTTON_X - wide;
     if (s->kind == RF_ROW_SWITCH) tick_box(q, l.x + TICK_X, y + 2, choice);
     if (top + k == row && has_pips(s)) pips(q, l.x + VALUE_X, y + PIP_Y, s->count, choice);
     if (s->kind == RF_ROW_OPENS) {
       rf_call8(rf_print, (u32)printer, l.x + BUTTON_X, y, (u32)version_format,
-               (u32)(rf_disc_confirm() == RF_BUTTON_CROSS ? button_cross : button_circle), 0, 0, 0);
+               (u32)(rf_confirm_is_cross() ? button_cross : button_circle), 0, 0, 0);
     }
-    rf_call8(rf_print, (u32)printer, x, y, (u32)(s->grey && s->grey()                    ? grey_format
-                   : s->kind == RF_ROW_SWITCH && !choice ? version_format /* OFF is white, ON yellow */
-                                                         : value_format),
-             (u32)value, 0, 0, 0);
+    const char *format = value_format;
+    if (s->grey && s->grey()) format = grey_format;
+    else if (s->kind == RF_ROW_SWITCH && !choice) format = version_format; /* OFF is white, ON yellow */
+    rf_call8(rf_print, (u32)printer, x, y, (u32)format, (u32)value, 0, 0, 0);
   }
   /* The cursor, drawn: a "▶" is tiny in FUComplete's font. */
   for (u32 k = 0; k < CURSOR_W; k++) {

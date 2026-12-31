@@ -12,6 +12,7 @@ import {
 } from "../src/blob/link.js";
 import { COMMON_TEST_OBJECTS } from "./common-test-object.js";
 import { LINK_TEST_OBJECTS } from "./link-test-object.js";
+import { SWITCH_NAMES } from "../src/locale-limits.js";
 import { BLOB as BASE, SAVE } from "./game.js";
 import { Cpu } from "./mips-cpu.js";
 
@@ -172,6 +173,20 @@ test("every feature's settings fit the START menu, with all of them linked", () 
   assert.ok(count > 0);
   // rf_add_setting drops a setting past the room without a word.
   assert.ok(count <= room, `${count} of ${room}`);
+});
+
+test("a setting's name that can be 20 columns is a switch's: the arrows start at the 20th", () => {
+  const blob = new URL("../blob/", import.meta.url);
+  const source = readdirSync(blob)
+    .filter((f) => f.endsWith(".c"))
+    .map((f) => readFileSync(new URL(f, blob), "utf8"))
+    .join("\n");
+  for (const name of SWITCH_NAMES) {
+    const setting = source.match(
+      new RegExp(`struct rf_setting \\w+ = \\{\\s*"${name}",[^;]*?\\};`),
+    )?.[0];
+    assert.match(setting ?? "", /\.kind = RF_ROW_SWITCH/, name);
+  }
 });
 
 test("every setting of OFF and ON is a switch in the START menu, and one that opens a panel says so", () => {

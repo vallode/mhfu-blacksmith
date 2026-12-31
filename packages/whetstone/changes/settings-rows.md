@@ -1,1 +1,3 @@
-feature: START → Whetstone: settings that are ON or OFF have a tick box, those that open a window show the button that opens it, and the one you're on shows a small mark for each of its choices when there are more than two.
+feature: START → Whetstone: settings that are ON or OFF now have a tick box.
+feature: START → Whetstone: settings that open a window now show the button that opens it.
+feature: START → Whetstone: the selected setting now has a small mark for each of its choices.

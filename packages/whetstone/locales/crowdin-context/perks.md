@@ -9,4 +9,4 @@ Strict PSP HUD rules (enforced automatically on every PR):
 
 ## Object limits in this file
 
-- **`perks.o`** (706 strings): Guild perk name, region or milestone label (max 30 cols, 1 line). · Guild perk effect description (single line, max 64 cols). · Guild perks notice / dialog (max 36 cols × 6 lines). · Guild perks notice / dialog (max 36 cols × 2 lines). · START → Whetstone setting label (NAME_BYTES=23: max 20 cols, 23 UTF-8 bytes). · START → Whetstone help box (max 28 cols × 6 lines). · Whetstone setting value between ◀ ▶ arrows (max 9 cols, 1 line).
+- **`perks.o`** (706 strings): Guild perk name, region or milestone label (max 30 cols, 1 line). · Guild perk effect description (single line, max 64 cols). · Guild perks notice / dialog (max 36 cols × 6 lines). · Guild perks notice / dialog (max 36 cols × 2 lines). · START → Whetstone setting label (NAME_BYTES=23: max 19 cols, 23 UTF-8 bytes). · START → Whetstone help box (max 28 cols × 6 lines). · Whetstone setting value between ◀ ▶ arrows (max 9 cols, 1 line).

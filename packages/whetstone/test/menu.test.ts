@@ -126,19 +126,22 @@ function game(menu: number, o: { bare?: boolean; loaded?: boolean; hp?: boolean 
     return 0x1234;
   });
   const prints: string[] = [];
+  /** Each print's x, by its text. */
+  const placed = new Map<string, number>();
   const windows: number[] = [];
   cpu.native.set(EXTERNS.rf_print, () => {
     prints.push(cpu.string(cpu.reg[8]! >>> 0));
+    placed.set(prints.at(-1)!, arg(1));
     return 0;
   });
   /** The rows' y, where box() lays them out. */
   const rows: number[] = [];
   const arrows: number[] = [];
   let cursor = -1;
-  /** The switches' boxes: each its y, and whether it's ticked. */
   /** The name in yellow, the cursor's. */
   let named = "";
   const pips: { y: number; on: boolean }[] = [];
+  /** The switches' boxes: each its y, and whether it's ticked. */
   const boxes: { y: number; on: boolean }[] = [];
   cpu.native.set(EXTERNS.rf_box, () => {
     const list = arg(1);
@@ -222,6 +225,7 @@ function game(menu: number, o: { bare?: boolean; loaded?: boolean; hp?: boolean 
       open,
       calls,
       prints,
+      placed,
       windows,
       rows,
       arrows,
@@ -548,6 +552,41 @@ both("the row you're on has a pip for each of its values when they're more than 
   g.run(g.entry, B.down);
   assert.deepEqual(g.pips, [], "a switch has none");
 });
+
+both(
+  "a value of 9 columns ends where its row's box or icon starts, and a short one is centred",
+  (menu) => {
+    const g = game(menu);
+    const FN = 0x09b10000;
+    // Spanish's Vinculado and RECHAZADO are 9 columns.
+    const rows = [
+      ["CHOICE999", 0],
+      ["SWITCH999", 1],
+      ["OPENED999", 2],
+      ["SHORT", 1],
+    ] as const;
+    g.cpu.native.set(FN, () => 0);
+    rows.forEach(([value, kind], i) => {
+      const at = FN + 0x100 + i * 0x80;
+      g.cpu.write(at + 0x24, Buffer.from(`Row ${i}\0`));
+      g.cpu.write(at + 0x60, Buffer.from(`${value}\0`));
+      g.cpu.setU32(at + 0x40, at + 0x60);
+      [at + 0x24, 0, at + 0x40, 1, FN, FN, 0, 0, kind].forEach((v, k) =>
+        g.cpu.setU32(at + k * 4, v),
+      );
+      g.cpu.call(g.blob.symbols.get("rf_add_setting")!, [at]);
+    });
+    g.select(g.entry);
+    g.open();
+    g.run(g.entry, 0);
+    const icon = g.placed.get("~B01")!;
+    const middle = 232 + 191;
+    assert.deepEqual(
+      rows.map(([value]) => g.placed.get(value)),
+      [middle - 31, icon - 63, icon - 63, middle - 17],
+    );
+  },
+);
 
 both("a percentage or a volume has no pips", (menu) => {
   const g = game(menu);

@@ -343,7 +343,7 @@ its own `~C` colour codes. These aren't the bookshelf rules in
   bright yellow (`~C18`) and red (`~C19`); a negative one is light grey
   (`~C09`).
 - The START menu window is drawn like the game's Options: its title on the
-  light bar, each value in `~C05`, the setting's help left of the list
+  light bar, each value in `~C05` (a switch's OFF in white), the setting's help left of the list
   (`docs/start-menu.md`, "The START menu entry").
 - Only the code-reading print (`window`'s, `rf_print`) reads `~C` colours and
   `~B` button icons; the plain one doesn't.
