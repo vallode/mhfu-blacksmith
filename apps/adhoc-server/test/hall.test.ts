@@ -22,6 +22,7 @@ import {
   QUEST_NAME_BYTES,
   readHallPacket,
   readsRoster,
+  countsEntries,
   rosterEntries,
   ROSTER_MAX,
   ROSTER_PER_HALL,
@@ -274,6 +275,12 @@ test("roster entries: capped by whole halls, every hall in use still in the head
   assert.ok(!per.has(8));
   const header = entries[entries.length - 1]![1];
   assert.deepEqual([...header], [0x06, 0xff, 0xff, 0xff, 0xff, total]);
+  // How many are in each hall, named or not, 8 at most; not sent when all are named.
+  const [[low, high], ...more] = countsEntries(halls) as [[Uint8Array, Uint8Array]];
+  assert.deepEqual([...low], [0x85, ...Array<number>(7).fill(0x88)]);
+  assert.deepEqual([...high], [0x06, 0xfe, 0x88, 0x88, 0x88, 0x18]);
+  assert.equal(more.length, 0);
+  assert.deepEqual(countsEntries(halls.slice(0, 8)), []);
   // Each BSSID once: PPSSPP keeps one group a BSSID.
   const bssids = new Set(entries.map(([, b]) => Buffer.from(b).toString("hex")));
   assert.equal(bssids.size, entries.length);
@@ -779,13 +786,26 @@ test("the scan's room for parties goes to those of hunters it lists, and leaves 
   // 63 in all: these 4 don't fit the roster's 64, and the last one does.
   out(fill(8, 4)[0]!, 64);
   out(fill(9, 1)[0]!, 68);
-  const entries = () => scanEntries(scan(hub, "WHST00002"));
+  player(hub, ++n, "POKKE");
+  const all = () => scanEntries(scan(hub, "WHST00002"));
+  const isCounts = ([, b]: [Uint8Array, Uint8Array]) => b[0] === 0x06 && b[1] === 0xfe;
+  // The halls' totals are one more, which a disc that reads them has the room for.
+  const entries = () => all().filter((e) => !isCounts(e));
+  assert.equal(all().filter(isCounts).length, 1);
+  assert.ok(isCounts(all()[0]!), "sent first: the one an older disc loses");
   assert.deepEqual(parties(entries()), ["9: 0, 0, Reckless Bulldrome Hunter (68, 1, 21, 50, 1)"]);
   assert.ok(entries().length <= SCAN_ROOM);
   // Two Training School rooms take what the party had.
   for (const room of ["MHP2A000", "MHP2A001"]) player(hub, ++n, room);
   assert.deepEqual(parties(entries()), []);
   assert.ok(entries().length <= SCAN_ROOM);
+  // Past the disc's room, the rooms go before the village: the first sent are at the list's end.
+  const names = entries().map(([name]) => text(name));
+  assert.ok(names.indexOf("POKKE") > names.indexOf("MHP2A001"));
+});
+
+test("no group's BSSID is one of the roster's, whatever its name", () => {
+  for (let k = 0; k < 10_000; k++) assert.notEqual(groupBssid(`WHST/X${k}`)[0], 0x06);
 });
 
 test("a taker back early and out again with others is another party than the first ones still out", () => {

@@ -129,6 +129,7 @@ static u32 rostered; /* the server sent a roster's header: `occupied` is which h
 static u32 occupied; /* a bit a hall with anyone in it, from the header */
 static u32 counted;  /* ... and all of its hunters: `count` is how many are in each */
 static u8 count[HALLS];
+static u8 totals[HALLS]; /* how many are in each, named or not; 0s from a server that named them all */
 static u8 states[HALLS][PER_HALL];
 static u16 names[HALLS][PER_HALL][NAME_CHARS];
 static u8 present[HALLS][PER_HALL]; /* a bit a half seen */
@@ -161,6 +162,23 @@ static s32 hall_entry(const u8 *e) { return rf_scan_roster_like(e) ? -1 : hall_o
 static u32 is_header(const u8 *e) {
   const u8 *b = e + RF_SCAN_BSSID;
   return same(e + RF_SCAN_NAME, "WHSTHALL", 8) && b[0] == ENTRY && b[1] == 0xff;
+}
+
+/*
+ * How many are in each hall, sent when the roster has no room to name them all: four bits a hall, the
+ * lower ones first, over the name's 8 bytes and the 4 after the BSSID's ENTRY and COUNTS.
+ */
+#define COUNTS 0xfe
+static u32 is_counts(const u8 *e) {
+  const u8 *b = e + RF_SCAN_BSSID;
+  return b[0] == ENTRY && b[1] == COUNTS;
+}
+
+static void read_counts(const u8 *e) {
+  for (u32 h = 0; h < HALLS; h++) {
+    const u8 two = h < 16 ? e[RF_SCAN_NAME + h / 2] : e[RF_SCAN_BSSID + 2 + (h - 16) / 2];
+    totals[h] = h & 1 ? two >> 4 : two & 15;
+  }
 }
 
 /* A roster entry: the hunter's name's half and its state. */
@@ -231,7 +249,7 @@ static u32 unanswered;     /* asks since the last answer */
 static void forget_roster(void) {
   rostered = counted = occupied = 0;
   for (u32 h = 0; h < HALLS; h++) {
-    count[h] = 0;
+    count[h] = totals[h] = 0;
     for (u32 s = 0; s < PER_HALL; s++) present[h][s] = 0;
     for (u32 k = 0; k < PARTIES; k++) party_parts[h][k] = NO_PARTY;
   }
@@ -254,6 +272,8 @@ static void read_entries(const u8 *e, s32 n, u32 bytes) {
       rostered = 1;
       occupied = (b[2] | b[3] << 8 | (u32)b[4] << 16) & ((1u << HALLS) - 1);
       listed_hunters = b[5];
+    } else if (is_counts(e)) {
+      read_counts(e);
     } else if (is_roster(e)) {
       read_roster(e);
     } else if (is_party(e)) {
@@ -361,7 +381,7 @@ static void scanned(struct rf_menu *call) {
   for (s32 k = 0; k < n && (kept + 1) * RF_SCAN_BYTES <= room; k++) {
     const u8 *e = rf_online_scan + k * RF_SCAN_BYTES;
     const s32 hall = hall_entry(e);
-    if (hall < 0 && (is_header(e) || is_roster(e) || is_party(e))) continue;
+    if (hall < 0 && (is_header(e) || is_counts(e) || is_roster(e) || is_party(e))) continue;
     if (hall >= 0 && rostered && !(occupied >> hall & 1)) continue;
     u8 *to = entries + kept * RF_SCAN_BYTES;
     for (u32 b = 0; b < RF_SCAN_BYTES; b++) to[b] = e[b];
@@ -488,9 +508,10 @@ static const u8 *entry_of(s32 hall) {
   return 0;
 }
 
-/* Whether the roster says a hall has a place. It leaves out halls past the hunters it takes. */
+/* Whether the server says a hall has a place. The roster leaves out halls past the hunters it takes, but not their totals. */
 static u32 has_place(u32 hall) {
-  return counted && (count[hall] ? count[hall] < MEMBERS : !(occupied >> hall & 1));
+  const u32 n = count[hall] ? count[hall] : totals[hall];
+  return counted && (n ? n < MEMBERS : !(occupied >> hall & 1));
 }
 
 /*
@@ -760,7 +781,7 @@ static void draw_halls(u32 cursor) {
     print(x, y, text, hall == cursor ? YELLOW : used || source == STALE ? WHITE : GREY);
     u32 away, n = bits(who_is(hall, &away));
     n += bits(away);
-    if (used && !n) n = 1; /* someone, but not who or how many */
+    if (used && !n) n = totals[hall] ? totals[hall] : 1; /* someone, but not who, or even how many */
     dots(x + DOTS_X, y, n < MOST_DOTS ? n : MOST_DOTS);
   }
 }
@@ -903,7 +924,12 @@ static void draw_hall(u32 hall) {
   u32 away;
   const u32 in = who_is(hall, &away);
   if (!in && !away) {
-    print(IN_X, HUNTERS_Y, in_use(hall) ? "Hunters inside" : "Empty", GREY);
+    /* A total has those out on a quest too. */
+    const u32 n = in_use(hall) ? totals[hall] : 0;
+    char *out = rf_copy(text, n ? "Hunters: " : in_use(hall) ? "Hunters inside" : "Empty");
+    if (n) out = rf_number(out, n);
+    *out = 0;
+    print(IN_X, HUNTERS_Y, text, GREY);
     return;
   }
   u32 how = WHOLE;

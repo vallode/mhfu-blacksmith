@@ -32,6 +32,7 @@ import * as game from "./game.js";
 import { incoherent, judge } from "./judge.js";
 import { writeEventQuest } from "./event-quest.js";
 import { Member, type Posted } from "./member.js";
+import { STAND_IN, StandIns } from "./stand-ins.js";
 import { ocean, Weather } from "./weather.js";
 
 /** Emulated seconds between looks at the open sockets, which take real time. */
@@ -82,6 +83,7 @@ export class Party {
   private readonly servers: AdhocServer[];
   private readonly oceans: Server[] = [];
   private weather: Weather | null = null;
+  private extras: StandIns | null = null;
   private guardAt = 0;
   /** Real time the games have run for. */
   private ranMs = 0;
@@ -265,6 +267,12 @@ export class Party {
     }
   }
 
+  /** Fills the halls of the first server with hunters that have no game: how many in each, from the first hall. */
+  fillHalls(hunters: readonly number[]): void {
+    this.extras?.close();
+    this.extras = new StandIns(this.behind.ports[0]!.ctl, hunters);
+  }
+
   /** Everyone whose game still runs. */
   get present(): Member[] {
     return this.members.filter((m) => !this.frozen.has(m));
@@ -439,6 +447,7 @@ export class Party {
       if (pid) process.kill(pid, "SIGKILL");
     }
     for (const { psp } of this.members) await psp.close();
+    this.extras?.close();
     await this.weather?.close();
     for (const server of this.servers) await server.stop();
     for (const sea of this.oceans) sea.close();
@@ -448,7 +457,9 @@ export class Party {
   strangers(): string[] {
     const log = this.serverLogs();
     const names = [...log.matchAll(/^login \S+ "(.*?)"/gm)].map((m) => m[1]!);
-    return [...new Set(names)].filter((name) => !NAMES.includes(name));
+    return [...new Set(names)].filter(
+      (name) => !NAMES.includes(name) && !name.startsWith(STAND_IN),
+    );
   }
 
   /** How many were in `group` each time `name` joined it, themself included, from the server's log. */

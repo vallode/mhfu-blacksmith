@@ -33,7 +33,8 @@ can stand in for them. On top:
 - **The hall roster** (`src/hall.ts`). To a version 2 disc a scan also lists
   all 24 halls, two entries a hunter (the name in the group name, the hall,
   place and quest state in the BSSID; whole halls, 64 hunters at most) and a
-  `WHSTHALL` header (the halls in use and how many hunters are listed), read
+  `WHSTHALL` header (the halls in use and how many hunters are listed), and how
+  many are in each hall when some were left out; all read
   from the hall's packets the relay passes on; a name may also come from
   Whetstone's village packets, before the hunter's first in the hall. In a hall, such a disc is told of
   the beacon as a peer, so a hunter alone still sends their packets here;
@@ -41,7 +42,7 @@ can stand in for them. On top:
   buffer loses, it lists what each party out is on and for how long: the quest's ID is in the PACTs (`src/pacts.ts`) its discs
   send, its name from `data/` (`src/labels.ts`) or the event quest's own file
   (`src/quest-names.ts`), which the home server tells the linked ones, and it
-  stays within the disc's 160 entries. The names from `data/` are the build's:
+  stays within 160 entries, the counts aside. The names from `data/` are the build's:
   a change there alone doesn't deploy the server, so it shows from its next
   deploy on.
   A disc in a hall can't scan, so it asks for the same entries with

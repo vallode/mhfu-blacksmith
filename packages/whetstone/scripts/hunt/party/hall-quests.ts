@@ -141,3 +141,53 @@ export const hallList: PartyTest = {
     await party.pictures("next");
   },
 };
+
+export const hallCrowd: PartyTest = {
+  name: "hall-crowd",
+  what: "the list of halls with more hunters than the server can name: how many are in each, still",
+  hunters: 2,
+  async run(party) {
+    const [reader, inside] = party.members;
+    // Hall 01 is left to the one who goes in. 91 more in the others: 64 is all a list can name.
+    const halls = [0, ...Array<number>(22).fill(4), 3];
+    party.fillHalls(halls);
+    const says = (m: Member, first: number) =>
+      m.until(
+        "how many are in every hall",
+        async () => {
+          const at = (name: string) => m.psp.read(m.variable(`hall-marks.c ${name}`), 24);
+          const [named, totals] = [await at("count"), await at("totals")];
+          const shown = halls.map((_, h) => named[h] || totals[h]);
+          if (shown.join() !== [first, ...halls.slice(1)].join()) return false;
+          const unnamed = [...named].filter((n, h) => !n && halls[h]).length;
+          if (!unnamed) throw new Error("the server named everyone, so this shows nothing");
+          if (!named[0] || !named[1]) throw new Error("nobody is named");
+          m.log(`${unnamed} halls' hunters not named, but counted`);
+          return true;
+        },
+        20,
+      );
+    await party.each((m) => m.joinHall(), [inside!]);
+    await party.each(
+      async (m) => {
+        await m.openHalls();
+        await says(m, 1);
+        // To Hall 21, past those named.
+        await m.press("right");
+        for (let k = 0; k < 8; k++) await m.press("down");
+        await m.wait(1);
+      },
+      [reader!],
+    );
+    // The same by the server's answer, as a disc in a hall can't scan.
+    await party.each(
+      async (m) => {
+        await m.openHallsInside();
+        await says(m, 1);
+        await m.wait(1);
+      },
+      [inside!],
+    );
+    await party.pictures("crowd");
+  },
+};

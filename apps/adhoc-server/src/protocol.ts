@@ -170,7 +170,10 @@ export function ptpConnectPacket(mac: Uint8Array, port: number): Uint8Array {
   return out;
 }
 
-/** A group's BSSID, the same each time the group is made (so a restart keeps it). */
+/**
+ * A group's BSSID, the same each time the group is made (so a restart keeps it).
+ * Never one that starts 06: those are the hall roster's (hall.ts), and any client may name a group.
+ */
 export function groupBssid(key: string): Uint8Array {
   let h = 0x811c9dc5;
   for (let k = 0; k < key.length; k++) h = Math.imul(h ^ key.charCodeAt(k), 0x01000193);
@@ -180,6 +183,7 @@ export function groupBssid(key: string): Uint8Array {
     out[k] = h >>> 24;
   }
   out[0] = (out[0]! & 0xfc) | 0x02; // locally administered, unicast
+  if (out[0] === 0x06) out[0] = 0x0a;
   return out;
 }
 

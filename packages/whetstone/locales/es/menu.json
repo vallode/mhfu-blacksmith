@@ -121,6 +121,7 @@
       "This isn't Whetstone's ad hoc server.\nClose the game. In PPSSPP's or the\ngame's Networking set adhoc.vallode.com\nand packet relay (1.20+) to Yes.": "Este no es el servidor ad hoc de\nWhetstone. Cierra el juego. En los ajustes\nde red, pon adhoc.vallode.com y activa la\nretransmisión de paquetes (1.20+).",
       "Online Gathering Hall": "Sala de reunión online",
       "Hall ": "Sala ",
+      "Hunters: ": "Cazadores: ",
       "Hunters inside": "Cazadores dentro",
       "Empty": "Vacío",
       "In the hall": "En la sala",
