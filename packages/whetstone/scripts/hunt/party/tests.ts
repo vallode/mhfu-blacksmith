@@ -1188,7 +1188,7 @@ const languages: PartyTest = {
     );
     await party.wait(3);
     await party.pictures("village");
-    const ONLINE = 7;
+    const ONLINE = 8;
     await party.each((m) => m.openSetting(ONLINE, m.variable("languages.c setting")), [anna]);
     await party.wait(0.5);
     await party.pictures("menu");
