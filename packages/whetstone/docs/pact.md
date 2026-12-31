@@ -396,7 +396,8 @@ clock down to its last tick, and keeps the time played until then (the
 loaded file's time limit, `+0x5C`, less the time left) for Quest Info's
 time spent. The limit is left alone: the game measures from it too (the
 HUD's clock dial, the quest card), and the clock run down already shows the
-quest's end.
+quest's end. Nor does a hurt elder dragon leave then, as it would with the
+time gone, which would win the quest.
 
 Capture or nothing: a kill is no pay, as a missed Quota is: neither the
 quest's zenny nor any pact's reward (the draws added to the main table are
@@ -455,6 +456,16 @@ time played as the limit less the time left. So Quest Info's quest card
 shows the third or the fifth, and its time spent the time actually played.
 Where that share of the limit has already gone, the clock keeps that share
 of what's left and the limit loses the same ticks.
+An elder dragon hurt enough leaves, which wins the quest, once half the limit
+is gone (EU 0x0886E478, one of the 8 calls): 25 minutes of 50, but 5 of a
+fifth's 10. So under a time limit pact that call, through hook 8, has it stay
+until the last 10 seconds (`elder_call` in `blob/pact-keep.c`): the hunter has
+all of the cut limit to slay it, and one hurt enough still counts at the end.
+Online, one game's goal met is the whole party's, and each game takes a lower
+clock from another's, so this also holds for a hunter without the pact, or one
+who isn't the one who failed it: a clock that falls at once by more than half
+the limit, or to its end, was taken down by another's pact (`see_clock`). A
+hunter on a release from before this still ends it early for everyone.
 No supply box empties the box of
 everything but the quest's key items (the Paw Pass Ticket and Limited Paw
 Pass, Ballista S and Cannon S, and any item its goals ask for), both

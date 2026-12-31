@@ -253,8 +253,52 @@ static void drain_call(struct rf_menu *m) {
   m->result = 0;
 }
 
-/* Hook 8, the sealed pact's calls: Dry's, the stamina recovery's and the health drain's. */
+#define ELDER_LEAVES 300 /* 10 seconds: time for the clear before the clock runs out */
+/*
+ * Online each game takes a lower clock from another's (EU 0x0887039C), so a
+ * pact's cut, or a failed pact's run down, reaches a hunter whose own game
+ * knows of neither: one without the pact, or not the one who failed it. The
+ * clock then falls at once, by more than half the limit (a party votes as the
+ * quest starts, when a cut takes two thirds of it or more) or to its end, and the limit stays; a quest that sets both
+ * (cut_time, an endless hunt's next monster) isn't that. The limit is the
+ * clock the quest started with, for a cut that came before the first look.
+ */
+static void see_clock(u8 *q) {
+  const u8 *header = header_of(q);
+  const s32 limit = header ? *(const s32 *)(header + QFILE_TIME) : 0;
+  if (limit <= 0) return;
+  const s32 left = *(const s32 *)(q + HUD_QUEST + QUEST_TIME);
+  if (!limit_was) limit_was = clock_was = limit;
+  if (limit == limit_was) {
+    const s32 fell = clock_was - left;
+    if (left <= 1 && fell >= ELDER_LEAVES) clock_taken = TAKEN_DOWN;
+    else if (fell > limit / 2 && !clock_taken) clock_taken = TAKEN_CUT;
+  }
+  limit_was = limit;
+  clock_was = left;
+}
+
+/*
+ * Hook 8: an elder dragon's goal asking for the quest's limit,
+ * quest_time(quest, 1). A dragon hurt enough leaves, and the quest is won,
+ * once no more than half of it is left. Of a cut limit that's a few minutes
+ * in, so under Time limit it stays to fight until ELDER_LEAVES is left. Where
+ * a pact failed the quest, the clock run down is no half gone: it never
+ * leaves. One game's goal met is the whole party's (EU 0x0886E130), so this
+ * holds in every hunter's game, whoever's pact it is.
+ */
+static void elder_call(struct rf_menu *m) {
+  if (m->handled || !(u32)rf_pact_elder_clock || m->game != (const void *)rf_pact_elder_clock) return;
+  see_clock((u8 *)m->args[0] - HUD_QUEST); /* the clock may have come since the quest's frame */
+  const int failed = failed_spent >= 0 || clock_taken == TAKEN_DOWN;
+  if (!failed && !clock_taken && rf_pact_time_share() == 1) return;
+  m->handled = 1;
+  m->result = failed ? -2 : 2 * ELDER_LEAVES; /* the game halves it */
+}
+
+/* Hook 8, the sealed pact's calls: Dry's, the stamina recovery's, the health drain's and an elder's goal's. */
 static void keep_calls(u8 *arg) {
+  elder_call((struct rf_menu *)arg);
   drain_call((struct rf_menu *)arg);
   dry_call(arg);
   rest_call((struct rf_menu *)arg);
@@ -888,6 +932,9 @@ u32 rf_pact_time_share(void) {
 void rf_pact_again(u8 *q, u32 em) {
   if (state != SEALED) return;
   breaking = whole_for = break_less = 0;
+  /* A pact that failed as the first hunt was won doesn't fail this one, whose clock is its own. */
+  failed_spent = -1;
+  clock_was = limit_was = clock_taken = 0;
   for (u32 k = 0; k < OFFERS && curse != NO_CURSE; k++) {
     /* The first hunt's end took it out of the list. */
     if (((sealed >> k) & 1) && (offer[k].penalty == CURSE || offer[k].penalty == CURSE2)) cursed = curses[curse].skill;

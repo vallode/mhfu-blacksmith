@@ -756,6 +756,34 @@ export function findDrain(gameTask: LoadedOverlay): Drain | string {
   };
 }
 
+/**
+ * In the per-frame goal check (EU 0x0886E468), an elder dragon's goal (flags
+ * `0x18004`): with `0x10000`, `quest_time(quest, 1) / 2` (the limit) must be
+ * no less than `quest_time(quest, 0)` (what's left) before the dragon,
+ * hurt enough, leaves and the goal is met.
+ */
+const ELDER_CLOCK_SIGNATURE = [
+  0x00a31824, 0x50600000, 0x8e430000, 0x02402021, 0x0c000000, 0x24050000, 0x04410000, 0x00029843,
+  0x24420000, 0x00029843, 0x02402021, 0x0c000000, 0x00002821, 0x0262082a,
+];
+/** The limit's call and the time left's, in words from its start. */
+const ELDER_CLOCK = { limit: 4, left: 11 };
+/** `addiu $a1, $zero, 1`: the first call's delay slot, the limit. */
+const WHICH_LIMIT = 0x24050001;
+
+/** The elder's goal's call for the quest's limit, or why it can't be had. */
+export function findElderClock(eboot: Buffer, segment: Segment): LoaderCall | string {
+  const why = "this EBOOT's elder dragon goal doesn't match";
+  const [start] = findUnique(eboot, segment, [ELDER_CLOCK_SIGNATURE], maskImmediates);
+  if (start == null) return why;
+  const at = segmentWords(eboot, segment);
+  const call = start + ELDER_CLOCK.limit * 4;
+  const left = start + ELDER_CLOCK.left * 4;
+  const target = jumpTarget(at(call), call);
+  if (at(call + 4) !== WHICH_LIMIT || jumpTarget(at(left), left) !== target) return why;
+  return { call, target };
+}
+
 export interface DryHooks {
   entryHooks: EntryHook[];
   calls: LoaderCall[];
@@ -1061,6 +1089,12 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
         typeof village === "string"
           ? []
           : [{ call: village.farmCall + 12, target: village.roll, overlay: game.gameTask }];
+      // An elder dragon's goal, which Time limit has wait and a failed pact never meets; without it, a hurt one leaves at half the cut limit, or as a pact fails.
+      const elder = typeof sites === "string" ? sites : findElderClock(game.eboot!, sites.segment);
+      if (typeof elder === "string")
+        reports.push(
+          notApplied("Hunter's Pact Time limit and failed pacts on elder dragons", elder),
+        );
       if (typeof rest === "string")
         reports.push(notApplied("Hunter's Pact Winded and Exhausted", rest));
       return {
@@ -1076,6 +1110,7 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
           rf_pact_lava: typeof drain === "string" ? 0 : drain.from.lava,
           rf_pact_thirst: typeof hit === "string" ? 1 : 2,
           rf_pact_rest: typeof rest === "string" ? 0 : rest.target,
+          rf_pact_elder_clock: typeof elder === "string" ? 0 : elder.target,
           rf_pact_village_roll: typeof village === "string" ? 0 : village.roll,
           ...(typeof added !== "string" && { rf_pact_default_buf: added.questLoad.defaultBuffer }),
           ...(typeof cloak === "string" ? NO_CLOAK : cloak.externs),
@@ -1093,6 +1128,7 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
           typeof added !== "string" ||
           typeof rest !== "string" ||
           typeof drain !== "string" ||
+          typeof elder !== "string" ||
           villageCall.length > 0) && {
           calls: [
             ...(units !== null ? [despawn!] : []),
@@ -1103,6 +1139,7 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
             ...(typeof rest !== "string" ? rest.calls : []),
             ...(typeof drain !== "string" ? drain.calls : []),
             ...villageCall,
+            ...(typeof elder !== "string" ? [elder] : []),
           ],
         }),
       };
