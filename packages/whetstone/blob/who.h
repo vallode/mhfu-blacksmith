@@ -3,7 +3,8 @@
  * network, and the hunter whose quest name plate is being drawn. Shared by
  * the features that show something per hunter online (hunter-marks.c,
  * signal-bars.c, away.c). Their patch spreads `findWho(game)`'s externs
- * (src/patches/hunter-marks.ts) into theirs.
+ * (src/patches/hunter-marks.ts) into theirs; the shadows (monster-shadows.c), which only ask
+ * for `rf_who_unit`, give `rf_who_units` alone (`findUnits`, src/patches/extra-hunter.ts).
  *
  * A unit's player number (+0x1E6) gives the player's record (players + 0x30
  * + n × 0x8C), whose hunter ID (+0x81) is matched against the net manager's
