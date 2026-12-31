@@ -80,6 +80,7 @@ names only that. So while two copies are at different ones, each leaves the othe
 the slot alone (`apply`, EU `0x09AB3540`): taken, a slain monster gets up again with the next one's health. The
 copy that's behind goes on running its own, whose body lies there for over a minute before the next comes.
 One slain ahead falls here only once it's out: told of it before, the game still brings it out, and nothing makes it fall.
+So the game's own word of it (`0x088AB918`) is left alone until then, as `HRJ2` says it again.
 The hunters are back together all that time; only the monster ahead isn't seen in both.
 
 Of those at the same one, one game runs it: whoever had it first. The game's own rules
@@ -101,7 +102,7 @@ was cut off as the party voted, or where one was settled in one half alone.
 
 - `HRJ2` carries the vote as it was decided. A hunter whose own vote was lost takes it up
   (`rf_pact_deal_late`) as one who loads late does: the window shows what was taken, and seals it. Only
-  where they may have pacts, and all of those.
+  where they may have pacts, and all of those. Break's part comes with it: it's picked by the monster's flinch counters, which they may have fought down since.
 - Break's part, broken in one copy, is broken in the others before its monster falls there.
 - A monster captured in one copy that only falls in another is no kill for Capture or nothing.
 - A Time limit's cut is in the clock, which is the lowest.
