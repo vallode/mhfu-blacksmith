@@ -14,10 +14,11 @@ import {
   itemPages,
   pack,
 } from "../scripts/item-reference-data.js";
-import { ITEM_REFERENCE } from "../src/item-reference-data.js";
+import { ITEM_REFERENCE, ITEM_REFERENCE_LINES } from "../src/item-reference-data.js";
+import { DISC_PAGE_BYTES, pageCheck } from "../src/patches/disc-page.js";
 
 const pages = itemPages();
-const table = encode();
+const { table, lines: packedLines } = encode();
 
 /** `pack`'s other way, as blob/item-list.c's `unpack` does it. */
 function unpack(packed: Buffer): Buffer {
@@ -40,7 +41,8 @@ function unpack(packed: Buffer): Buffer {
 
 test("the committed table is the generator's", () => {
   assert.ok(
-    Buffer.from(ITEM_REFERENCE, "base64").equals(table),
+    Buffer.from(ITEM_REFERENCE, "base64").equals(table) &&
+      Buffer.from(ITEM_REFERENCE_LINES, "base64").equals(packedLines),
     "data/ or the site's item pages changed: pnpm --filter whetstone exec tsx scripts/item-reference-data.ts",
   );
 });
@@ -56,12 +58,16 @@ test("every item's lines are in one block, with its tabs in order", () => {
   const blocks = table.readUInt16LE(4);
   const [index, blockIndex, strings] = [8, 12, 16].map((at) => table.readUInt32LE(at));
   const block = (k: number) => ({
-    at: table.readUInt32LE(blockIndex + k * 8),
-    first: table.readUInt32LE(blockIndex + k * 8 + 4),
+    at: table.readUInt32LE(blockIndex + k * 12),
+    first: table.readUInt32LE(blockIndex + k * 12 + 4),
+    check: table.readUInt32LE(blockIndex + k * 12 + 8),
   });
   const lines = Buffer.concat(
     Array.from({ length: blocks }, (_, k) => {
-      const bytes = unpack(table.subarray(block(k).at, block(k + 1).at));
+      const page = packedLines.subarray(block(k).at, block(k + 1).at);
+      assert.ok(page.length <= DISC_PAGE_BYTES);
+      assert.equal(block(k).check, pageCheck(page));
+      const bytes = unpack(page);
       assert.ok(bytes.length <= BLOCK_BYTES);
       assert.equal(bytes.length, (block(k + 1).first - block(k).first) * LINE_BYTES);
       return bytes;

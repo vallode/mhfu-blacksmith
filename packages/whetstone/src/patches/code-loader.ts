@@ -392,6 +392,8 @@ export interface CodeLoaderOptions {
   imports?: readonly MoreImports[];
   /** Tables built per disc, linked after the code under these names (`linkBlob`). */
   data?: Readonly<Record<string, BlobTable>>;
+  /** Tables that stay on the disc, read a page at a time (`disc-page.ts`). */
+  disc?: Readonly<Record<string, Buffer>>;
   /** Localized replacements for C blob string literals (`linkBlob`). */
   strings?: BlobStrings;
   /**
@@ -536,6 +538,7 @@ export function addCodeLoader(
           guarded: TOWN_GUARDED,
         },
       options.strings,
+      options.disc,
     );
   } catch (error) {
     // A bank too big for its room is a blob too big for its own.

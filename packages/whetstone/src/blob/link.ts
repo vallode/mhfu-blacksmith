@@ -18,6 +18,9 @@
  * and all, when the bank names them (`TownBank.objects`), and then nothing
  * outside them may refer to them. Without a bank they're all linked with the
  * rest.
+ *
+ * Tables that stay on the disc (`disc`) follow both in the file, in no memory
+ * at all: code reads their pages as it needs them (`src/patches/disc-page.ts`).
  */
 import { fnv1a } from "../hash.js";
 
@@ -35,7 +38,7 @@ export const TOWN_HEADER_BYTES = 0x20;
 export const TOWN_MAGIC = 0x31544652;
 /** Header words: magic, the main image's build id, bytes stored in the file, bytes in memory, its address. */
 export const TOWN_HEADER = { magic: 0, build: 4, stored: 8, bytes: 12, at: 16 } as const;
-/** The file's main image ends on this boundary when a bank follows it: the loader reads whole units. */
+/** The file's main image ends on this boundary when a bank or a table follows it: the loader reads whole units. */
 export const TOWN_FILE_ALIGN = 0x100;
 /** The bank's tables start on a 16-byte boundary, as the GE wants a texture's. */
 const TOWN_TABLE_ALIGN = 16;
@@ -279,10 +282,10 @@ export interface TownBank {
 export interface LinkedBlob {
   /**
    * What the loader reads: header, then the code and data; padded to
-   * `TOWN_FILE_ALIGN` when a bank follows, so the header's size is what it reads.
+   * `TOWN_FILE_ALIGN` when anything follows, so the header's size is what it reads.
    */
   image: Buffer;
-  /** The disc's file: the image, then the bank's stored part. */
+  /** The disc's file: the image, the bank's stored part, then the tables that stay on the disc. */
   file: Buffer;
   /** Global symbols' addresses. */
   symbols: Map<string, number>;
@@ -302,8 +305,11 @@ export interface LinkedBlob {
 /** The town bank past its room: the caller treats it as a blob too big for its own. */
 export class TownRoomError extends Error {}
 
-/** FNV-1a over the image, then the bank's stored part, each with its build field zero; never 0. */
-function buildId(image: Buffer, bank?: Buffer): number {
+/**
+ * FNV-1a over the image, then the bank's stored part, each with its build
+ * field zero, then the tables that stay on the disc; never 0.
+ */
+function buildId(image: Buffer, bank: Buffer | undefined, disc: Buffer): number {
   const bytes = function* () {
     for (const [buf, field] of [
       [image, HEADER.build],
@@ -311,6 +317,7 @@ function buildId(image: Buffer, bank?: Buffer): number {
     ] as const) {
       for (let k = 0; k < buf.length; k++) yield k >= field && k < field + 4 ? 0 : buf[k]!;
     }
+    yield* disc;
   };
   return fnv1a(bytes()) || 1;
 }
@@ -350,6 +357,9 @@ export function decodeObjects(
  * symbols `rf_town_at`, `rf_town_stored`, `rf_town_bytes` and `rf_town_file`
  * say where it is, what's read from the file and where in it; a blob linked
  * without one sees them as 0 (weak). A bank nothing goes in isn't made.
+ *
+ * `disc` tables go in the file only, last, each on a word: the symbol of one
+ * is where it starts in the file.
  */
 export function linkBlob(
   objects: readonly { name: string; data: Buffer }[],
@@ -359,6 +369,7 @@ export function linkBlob(
   data: Readonly<Record<string, BlobTable>> = {},
   town?: TownBank,
   strings?: BlobStrings,
+  disc: Readonly<Record<string, Buffer>> = {},
 ): LinkedBlob {
   const files = objects.map((o) => parse(o.name, o.data));
 
@@ -539,8 +550,11 @@ export function linkBlob(
     throw new TownRoomError(`The town bank is ${bankBytes} bytes, room for ${bank.room}`);
   }
 
+  const discTables = Object.entries(disc);
   const image = Buffer.alloc(
-    bank ? Math.ceil((end - base) / TOWN_FILE_ALIGN) * TOWN_FILE_ALIGN : end - base,
+    bank || discTables.length > 0
+      ? Math.ceil((end - base) / TOWN_FILE_ALIGN) * TOWN_FILE_ALIGN
+      : end - base,
   );
   if (image.length > maxBytes) {
     throw new Error(`The blob is ${image.length} bytes, room for ${maxBytes}`);
@@ -577,6 +591,17 @@ export function linkBlob(
       globals.set(name, value);
     }
   }
+  const discPieces: Buffer[] = [];
+  let fileEnd = image.length + (bankStored?.length ?? 0);
+  for (const [name, bytes] of discTables) {
+    if (strong.has(name)) throw new Error(`${name} is defined twice`);
+    strong.add(name);
+    globals.set(name, fileEnd);
+    const piece = Buffer.concat([bytes, Buffer.alloc(-bytes.length & 3)]);
+    discPieces.push(piece);
+    fileEnd += piece.length;
+  }
+  const discBytes = Buffer.concat(discPieces);
   const valueOf = (file: ObjectFile, sym: Sym): number | null => {
     const remapped = remappedSyms.get(sym);
     if (remapped) {
@@ -737,12 +762,12 @@ export function linkBlob(
     bankStored.writeUInt32LE(bankBytes, TOWN_HEADER.bytes);
     bankStored.writeUInt32LE(bank!.at, TOWN_HEADER.at);
   }
-  const build = buildId(image, bankStored ?? undefined);
+  const build = buildId(image, bankStored ?? undefined, discBytes);
   image.writeUInt32LE(build, HEADER.build);
   bankStored?.writeUInt32LE(build, TOWN_HEADER.build);
   return {
     image,
-    file: bankStored ? Buffer.concat([image, bankStored]) : image,
+    file: Buffer.concat([image, ...(bankStored ? [bankStored] : []), discBytes]),
     symbols: globals,
     build,
     ...(bank &&

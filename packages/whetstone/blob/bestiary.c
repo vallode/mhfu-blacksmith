@@ -30,24 +30,28 @@
  * src/patches/bestiary.ts: hitzones and tolerances from the disc's
  * game_task (only in memory during a quest), names, descriptions and
  * stylized monster icon UVs from the disc, and the cutaways from
- * src/bestiary-art.ts. Cut, impact and shot show as icons
+ * src/bestiary-art.ts. The list is in memory; each monster's page stays on
+ * the disc and is read as it's shown (disc-page.h). Cut, impact and shot show as icons
  * (bestiary-icons.h). The HUD's draw list takes about 3,600 fills a frame;
  * this stays well below 2,500 on every page.
  */
+/* @small: a screen of its own */
 #include "rf.h"
 #include "book.h"
 #include "bestiary-icons.h"
+#include "disc-page.h"
 
 /* Found per disc (src/patches/menu.ts, src/patches/bestiary.ts). */
 /* Weak: left out on a disc whose crown code isn't found (src/patches/monster-hp.ts), and then no crowns show. */
 __attribute__((weak)) extern const u8 rf_crowns[];              /* the Guild Card's crown table */
 __attribute__((weak)) extern const u8 *const rf_crown_groups[]; /* by emID: its group's emIDs */
 /* Built per disc (src/patches/bestiary.ts). */
-extern const u8 rf_bestiary[];
+extern const u8 rf_bestiary[];       /* the list */
+extern const u8 rf_bestiary_pages[]; /* where the monsters' pages start in the blob's file (disc-page.h) */
 /* Hook 8's site for the list's run call; its draw call's follows. */
 extern const u8 rf_bestiary_site[];
 
-/* --- The table: entry, part and header must match src/patches/bestiary.ts. --- */
+/* --- The table: monster, entry, part and header must match src/patches/bestiary.ts. --- */
 #define FAMILIES 8
 #define ZONE_ROWS 8
 #define MAX_PARTS 8
@@ -56,18 +60,28 @@ struct part {
   u32 name;
   u8 row, table, values[COLUMNS], pad;
 };
+/* A monster in the index, which is in memory: what the list needs, and where its page is. */
+struct monster {
+  u32 name;        /* from the table's start */
+  u32 page, check; /* `page` from rf_bestiary_pages */
+  u16 bytes;
+  u8 family;
+  u8 book[2]; /* the Info books that unlock it: item ID - 830 (Lynian Info is 1), 0 for none; either opens it */
+  u8 pad[3];
+};
+/* Its page, read from the disc as it's shown: this, then its text and cutaway. */
 struct entry {
-  u32 name, desc, art; /* offsets from the table's start; desc 0 for none */
-  u8 em, family, parts, rows;
+  u32 desc, art; /* offsets from the page's start, as a part's name; desc 0 for none */
+  u8 em, parts, rows, pad;
   u16 hp;
   u16 status[4][3]; /* poison, paralysis, sleep, KO: initial, increase, duration (poison: damage) */
   u8 zone[ZONE_ROWS][COLUMNS];
-  u8 book[2]; /* the Info books that unlock it: item ID - 830 (Lynian Info is 1), 0 for none; either opens it */
-  u8 icon_u, icon_v, icon_has, pad; /* stylized 36x36 monster icon cell on texture 0x8002 set 11 */
+  u8 icon_u, icon_v, icon_has, pad2[3]; /* stylized 36x36 monster icon cell on texture 0x8002 set 11 */
   struct part part[MAX_PARTS];
 };
 _Static_assert(sizeof(struct part) == 16, "part");
-_Static_assert(sizeof(struct entry) == 248, "entry");
+_Static_assert(sizeof(struct monster) == 20, "monster");
+_Static_assert(sizeof(struct entry) == 244, "entry");
 struct header {
   u16 count, families;
   u32 family_name[FAMILIES];
@@ -88,10 +102,11 @@ struct header {
 
 static u8 *save;
 static const struct header *table(void) { return (const struct header *)rf_bestiary; }
-static const struct entry *entry(u32 k) {
-  return (const struct entry *)(rf_bestiary + sizeof(struct header)) + k;
+static const struct monster *monster(u32 k) {
+  return (const struct monster *)(rf_bestiary + sizeof(struct header)) + k;
 }
 static const char *str(u32 offset) { return (const char *)rf_bestiary + offset; }
+static const char *in_page(const struct entry *e, u32 offset) { return (const char *)e + offset; }
 
 /* --- The book's state. --- */
 #define MAX_MONSTERS 96
@@ -114,7 +129,7 @@ static const char *const kind_names[] = {"Cut", "Impact", "Shot", "Fire", "Water
 
 /* Whether the hunter has bought a book for entry `k`; a monster without one is always known. */
 static u32 known(u32 k) {
-  const struct entry *e = entry(k);
+  const struct monster *e = monster(k);
   if (!e->book[0] && !e->book[1]) return 1;
   for (u32 i = 0; i < 2; i++) {
     const u32 id = e->book[i] + BOOK_FIRST;
@@ -131,7 +146,7 @@ static void sort(void) {
   for (u32 f = 0; f < FAMILIES; f++) {
     family_start[f] = (u8)total;
     for (u32 k = 0; k < count; k++) {
-      if (entry(k)->family == f) order[total++] = (u8)k;
+      if (monster(k)->family == f) order[total++] = (u8)k;
     }
   }
   family_start[FAMILIES] = (u8)total;
@@ -300,7 +315,7 @@ static void draw_list(void) {
         draw_chosen(y);
       }
       if (visible(k)) {
-        put(str(entry(order[k])->name));
+        put(str(monster(order[k])->name));
         print(LIST_X + 20, y, k == cursor ? YELLOW : WHITE);
       } else {
         put("???");
@@ -326,7 +341,7 @@ static const u32 tiers[5] = {0x6c7078, 0xa8a088, 0xe0b440, 0xe07020, 0xc02418};
 /* The cutaway: the monster's cells, each its row's tier for the kind of damage chosen. */
 #define CELL 2
 static void cutaway(const struct entry *e, s32 x0, s32 y0) {
-  const u8 *art = rf_bestiary + e->art;
+  const u8 *art = (const u8 *)e + e->art;
   const u32 column = kinds[kind];
   for (u32 y = 0; y < ART_H; y++) {
     const u32 runs = *art++;
@@ -354,7 +369,7 @@ static u32 stars(const struct entry *e, u32 column) {
   return t > 1 ? t - 1 : 0;
 }
 
-static void draw_overview(const struct entry *e) {
+static void draw_overview(const struct monster *m, const struct entry *e) {
   const int spr = has_sprites();
   const u32 title_c = spr ? YELLOW : CRIMSON;
   const u32 body_c = spr ? WHITE : INK;
@@ -364,15 +379,15 @@ static void draw_overview(const struct entry *e) {
   const char *c_label = spr ? C_PEACH : C_TAUPE;
 
   s32 y = PAGE_Y + 24;
-  put(str(e->name));
+  put(str(m->name));
   print_shadow_in(PAGE_IN, y, title_c, LARGE);
-  const char *family = str(table()->family_name[e->family]);
+  const char *family = str(table()->family_name[m->family]);
   put(family);
   print_shadow(PAGE_X + PAGE_W - 10 - (s32)rf_columns(family) * COL, y + 2, label_c);
   y += 20;
   /* The game's description, a line at a time. */
   if (e->desc) {
-    const char *s = str(e->desc);
+    const char *s = in_page(e, e->desc);
     while (*s) {
       while (*s && *s != '\n' && used < sizeof line - 1) line[used++] = *s++;
       line[used] = 0;
@@ -458,10 +473,10 @@ static void draw_overview(const struct entry *e) {
     const char *weak_label = "Weak spot ";
     put(weak_label);
     put(c_body);
-    put(str(e->part[best].name));
+    put(in_page(e, e->part[best].name));
     print_shadow(PAGE_IN, y, label_c);
     /* After the name, the cut icon and the value. */
-    const s32 x = PAGE_IN + ((s32)rf_columns(weak_label) + (s32)rf_columns(str(e->part[best].name))) * COL + 6;
+    const s32 x = PAGE_IN + ((s32)rf_columns(weak_label) + (s32)rf_columns(in_page(e, e->part[best].name))) * COL + 6;
     icon(0, x, y - 2, 0xff);
     number(e->part[best].values[0]);
     print_shadow(x + ICON_SIZE + 4, y, spr ? YELLOW : INK);
@@ -536,7 +551,7 @@ static void draw_hitzones(const struct entry *e) {
   for (u32 p = 0; p < e->parts; p++, y += 13) {
     if (p & 1) fill(PAGE_IN - 2, y - 1, PAGE_W - 16, 13, spr ? 0x18120c : BAND, spr ? 0x48 : 0xff);
     const struct part *part = &e->part[p];
-    const char *name = str(part->name);
+    const char *name = in_page(e, part->name);
     u32 cols = 0;
     while (*name) {
       u32 step = rf_utf8_step(name);
@@ -642,8 +657,13 @@ static void draw(u8 *q) {
     put("to fill the Bestiary.");
     print_shadow(PAGE_IN, 54, note_c);
   } else if (total) {
-    const struct entry *e = entry(order[cursor]);
-    if (page == PAGE_OVERVIEW) draw_overview(e);
+    const struct monster *m = monster(order[cursor]);
+    const struct entry *e =
+        (const struct entry *)rf_disc_page((u32)rf_bestiary_pages + m->page, m->bytes, m->check);
+    if (!e) {
+      put("Can't read this page from the disc. If you\npatched it again, restart the game.");
+      print_shadow(PAGE_IN, 40, has_sprites() ? WHITE : GREY);
+    } else if (page == PAGE_OVERVIEW) draw_overview(m, e);
     else if (page == PAGE_HITZONES) draw_hitzones(e);
     else draw_status(e);
   }

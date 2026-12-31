@@ -14,6 +14,7 @@
  * only changes the buttons the call gets, as bulk combine and favorites take
  * the same calls after it.
  */
+/* @small: the box's screens */
 #include "rf.h"
 #include "rf-util.h"
 #include "item-kinds.h"

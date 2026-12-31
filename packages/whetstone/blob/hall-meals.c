@@ -24,6 +24,7 @@
  * make room. Over them, what the chefs make of the pair: meal-dreams.c.
  */
 /* @fpu: meal-dreams.c moves the chefs and finds them on the screen */
+/* @small: a menu of the hall's */
 #include "rf.h"
 #include "rf-util.h"
 #include "game.h"

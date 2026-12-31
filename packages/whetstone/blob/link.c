@@ -26,6 +26,7 @@
  * (apps/adhoc-server/src/link.ts): an 8-byte header, the magic 'LNK1', a
  * type byte and three zeros, then the body.
  */
+/* @small: a window of the START menu */
 #include "beacon.h"
 #include "rf.h"
 #include "rf-util.h"

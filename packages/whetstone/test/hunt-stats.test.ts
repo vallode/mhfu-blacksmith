@@ -127,6 +127,23 @@ test("a Comrade has a column, with nothing in the rows a Comrade can't have", ()
   assert.deepEqual(t.row(shown, "Critical hits"), ["0%", "-"]);
 });
 
+test("a Comrade's name keeps its accents, and is cut to its column", () => {
+  const t = hunt();
+  t.cpu.setU32(UNITS + 0x10, COMRADE);
+  t.cpu.setU8(COMRADE + 0x1e8, 12);
+  t.cpu.setU8(COMRADE + 0x1e9, 0);
+  for (const [name, shown] of [
+    ["Éléonore", "Éléonore"],
+    ["Sir Whiskers Jun", "Sir Whis.."],
+  ] as const) {
+    t.cpu.write(SAVE + 0x6a210, Buffer.from(`${name}\0`));
+    t.frames();
+    const page = t.page();
+    assert.ok(page.includes(shown), page.join());
+    t.press(BUTTON.circle);
+  }
+});
+
 test("health lost is a blow or a drain, won back is recovery, and none left is a faint", () => {
   const t = hunt();
   const health = (hp: number, n = 1) => {

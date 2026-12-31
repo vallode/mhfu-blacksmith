@@ -269,6 +269,11 @@ export interface LoaderPart {
    * unless `rf_town_ready()`.
    */
   town?: Record<string, BlobTable>;
+  /**
+   * Tables that stay on the disc, for code that reads them a page at a time
+   * (`disc-page.ts`): its extern for one is where it starts in the blob's file.
+   */
+  disc?: Record<string, Buffer>;
   /** Routines of the game's whose entry it hooks, for a feature of `STANDALONE_FEATURES`. */
   entryHooks?: readonly EntryHook[];
   /** The hunter's hits (hook 7), for damage numbers, monster wounds and the pact: the same site. */
@@ -543,7 +548,6 @@ export const CALL_ORDER = [
   wardrobe,
   // put-all.c knows its call by its site.
   putAll,
-  felyneRename,
   quickEquip,
   bestiary,
   // item-list.c knows its calls by their sites.
@@ -623,6 +627,8 @@ export const CALL_ORDER = [
   buttonIconsFeature,
   // A group per track (`Perks.calls`).
   "Guild perks",
+  // felyne-rename.c knows its calls by their sites; it shares Second Comrade's name plate print.
+  felyneRename,
   // After the welcome window and the perks, whose town and gathering calls it shares; hunt-stats.c
   // knows its calls by their targets.
   huntStats,
@@ -1218,6 +1224,7 @@ function newLoaderPlan(context: StaticContext, reports: Report[]): LoaderPlan {
     externs: {},
     data: {},
     town: {},
+    disc: {},
     townSites: game.eboot ? findTownSites(game.eboot) : "the EBOOT wasn't loaded",
     sites,
     hookSites: typeof sites !== "string" ? sites : game.eboot ? findPadSites(game.eboot) : sites,
@@ -1459,7 +1466,7 @@ function loaderOptions(
   hookSites: HookSites | PadSites,
   menuCalls: readonly CallGroup[],
 ): CodeLoaderOptions {
-  const { objects, optional, externs, data, town, townSites } = plan;
+  const { objects, optional, externs, data, town, disc, townSites } = plan;
   const cut = loaderCut(plan);
   const all = [...objects, ...optional];
   // Elites and the pact both bring the shared monster boosts: link them once.
@@ -1482,6 +1489,7 @@ function loaderOptions(
       ...bank?.externs,
     },
     data: bank ? data : { ...data, ...town },
+    disc,
     strings: makeBlobStrings(plan.context.options.localeBundle),
     imports: [
       ...plan.standaloneParts.values(),

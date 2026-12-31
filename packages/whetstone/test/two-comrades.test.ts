@@ -9,6 +9,7 @@ import {
   findComradeDespawn,
   prepareTwoComrades,
   twoComradesObjects,
+  findComradePlate,
 } from "../src/patches/two-comrades.js";
 import { BLOB, SAVE, bootBlob } from "./game.js";
 import { openDisc, realDisc } from "./real-discs.js";
@@ -750,3 +751,15 @@ test("the Comrade despawn isn't found on code that doesn't match", () => {
   // Two calls: which is the quest end's isn't known.
   assert.equal(findComradeDespawn(despawnGame(DESPAWN_CODE, [QUEST_END, QUEST_END + 0x40])), null);
 });
+
+for (const [name, disc] of Object.entries(DISCS) as [
+  keyof typeof DISCS,
+  ReturnType<typeof realDisc>,
+][]) {
+  test(`${name}: what a Comrade's quest name plate fits`, { skip: disc.skip }, async () => {
+    const found = findComradePlate((await loadDisc(disc.path)).eboot!);
+    assert.ok(typeof found !== "string", String(found));
+    const japanese = name === "JP" || name === "FUC";
+    assert.deepEqual([found.text, found.columns], japanese ? [0x08841e28, 14] : [0x08841df8, 11]);
+  });
+}

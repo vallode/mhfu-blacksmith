@@ -25,6 +25,7 @@
  * frames, reads the buttons and keeps them from the game with the pad's input
  * lock while it shows.
  */
+/* @small: a window shown once */
 #include "rf.h"
 #include "rf-util.h"
 #include "pad-lock.h"

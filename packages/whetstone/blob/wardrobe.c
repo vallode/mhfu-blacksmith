@@ -127,7 +127,7 @@ extern const u8 rf_wardrobe_ranged_name[];
 #define PAGE 8
 #define PAGES (LOOKS / PAGE)
 #define PARTS RF_WARDROBE_PARTS
-#define NAME_CHARS 12
+#define NAME_CHARS RF_SET_CHARS
 #define ROW 40 /* an armour model table's row */
 #define CHARACTER_BYTES 0x80
 #define RECORD_SEX 0x10
@@ -820,7 +820,7 @@ static u8 pending; /* the hunter waits to be rebuilt */
 static u8 leaving; /* back was pressed: the row closes once the rebuild is queued */
 static const char *message;
 static char message_line[RF_ITEM_SET_NAME + 40];
-static u16 keyboard_title[24];
+static u16 keyboard_title[32];
 static u16 keyboard_text[NAME_CHARS + 1];
 static u16 keyboard_out[NAME_CHARS + 1];
 
@@ -929,7 +929,7 @@ static void naming(void) {
   if (keyboard_up()) return;
   view = LIST;
   if (!keyboard_changed()) return;
-  from_ucs2(look_name(cursor), RF_ITEM_SET_NAME, keyboard_out, NAME_CHARS);
+  name_from_ucs2(look_name(cursor), RF_ITEM_SET_NAME, keyboard_out, NAME_CHARS, 0);
   say(cursor, "~C03", "Named.");
   rf_play_sound(SOUND_MOVED);
 }
@@ -1315,6 +1315,7 @@ static u32 run(u8 *q, u32 b) {
 #define PIECES_H (LINE * (LOOK_WORDS + 1) + 0x10)
 #define PART_W (7 * ADVANCE)
 #define PIECE_COLUMNS 32
+#define LIST_COLUMNS ((LIST_W - 16) / ADVANCE) /* a look's name in the list */
 
 /* Their tops follow the list's (draw). */
 static rf_rect help_rect = {LIST_X, 0, LIST_W, LINE * 5 + 0x10, GLYPH, GLYPH, 0, 0, LIST_X + 8, 0,
@@ -1444,7 +1445,9 @@ static void draw(u8 *q) {
   char *t = rf_number(rf_copy(title, "~C05Wardrobe "), page + 1);
   *rf_copy(rf_number(rf_copy(t, "/"), PAGES), "~C00") = 0;
   for (u32 k = 0; k < PAGE; k++) {
-    *name_of(shown_names[k], page * PAGE + k) = 0;
+    const u32 at = page * PAGE + k;
+    const char *mark = empty(at) ? empty_look : on == at + 1 ? worn_mark : 0;
+    rf_fit(shown_names[k], name_of(shown_names[k], at), mark ? LIST_COLUMNS - rf_columns(mark) - 1 : LIST_COLUMNS);
     list_names[k] = shown_names[k];
   }
   const u32 top = *(const u16 *)(rf_box_template + TEMPLATE_TOP);

@@ -99,6 +99,8 @@ export type BootOptions = {
   maxBytes?: number;
   /** A town bank to link (`linkBlob`); it's left for the blob to read from `blob.file`. */
   town?: TownBank;
+  /** Tables that stay on the disc: the reads of them are served from `blob.file` (`BootDisc`). */
+  disc?: Readonly<Record<string, Buffer>>;
   /** Assembles the game hooks into memory. */
   hooks?: HookOptions;
   /** Game functions that just return: an address each (returning 0), or address → $v0. */
@@ -117,13 +119,59 @@ export function stubAll(cpu: Cpu, addresses: Iterable<number> | ReadonlyMap<numb
   else for (const at of addresses as Iterable<number>) cpu.native.set(at, () => 0);
 }
 
+/** The file calls and the reader's seek (`blob/disc-page.c`), for a blob with `disc` tables. */
+export const DISC_IO = {
+  sceIoOpen: 0x0890e200,
+  sceIoRead: 0x0890e208,
+  sceIoClose: 0x0890e210,
+  rf_disc_lseek: 0x0890e218,
+};
+
+/** The disc a blob with `disc` tables reads: what's in its file, whether it opens, and the reads of it. */
+export interface BootDisc {
+  file: Buffer;
+  opens: boolean;
+  /** Bytes short each read is. */
+  short: number;
+  reads: { at: number; bytes: number }[];
+}
+
+function serveDisc(cpu: Cpu, file: Buffer): BootDisc {
+  const disc: BootDisc = { file: Buffer.from(file), opens: true, short: 0, reads: [] };
+  const FD = 5;
+  let from = 0;
+  let open = false;
+  cpu.native.set(DISC_IO.sceIoOpen, () => {
+    assert.equal(cpu.string(cpu.reg[4]! >>> 0), "disc0:/WHTSTN.BIN");
+    assert.ok(!open, "one file at a time");
+    open = disc.opens;
+    return open ? FD : -1;
+  });
+  cpu.native.set(DISC_IO.rf_disc_lseek, () => {
+    assert.deepEqual([cpu.reg[4], cpu.reg[7]], [FD, 0]);
+    return (from = cpu.reg[6]!);
+  });
+  cpu.native.set(DISC_IO.sceIoRead, () => {
+    const bytes = cpu.reg[6]!;
+    disc.reads.push({ at: from, bytes });
+    const got = disc.file.subarray(from, from + bytes - disc.short);
+    cpu.write(cpu.reg[5]! >>> 0, got);
+    return got.length;
+  });
+  cpu.native.set(DISC_IO.sceIoClose, () => {
+    open = false;
+    return 0;
+  });
+  return disc;
+}
+
 /** The loader's word for the blob (`STATUS.kept`), past anything a test puts in memory. */
 export const KEPT = 0x09fffff0;
 
 /** The blob linked at `base` (`BLOB` by default), in a CPU, with the hooks assembled if asked; `init` runs rf_init. */
 export function bootBlob(o: BootOptions) {
   const base = o.base ?? BLOB;
-  const externs = o.externs ?? {};
+  const externs = { ...(o.disc && DISC_IO), ...o.externs };
   const blob: LinkedBlob = linkBlob(
     [...(o.runtime === false ? [] : runtimeObjects()), ...o.objects],
     base,
@@ -131,6 +179,8 @@ export function bootBlob(o: BootOptions) {
     o.maxBytes ?? Infinity,
     o.data ?? {},
     o.town,
+    undefined,
+    o.disc,
   );
   const cpu = new Cpu({ strict: o.strict ?? true });
   // A game's stack isn't zeroed: text the blob builds there must end itself.
@@ -158,6 +208,7 @@ export function bootBlob(o: BootOptions) {
     cpu.load(at, hooks.code);
   }
   if (o.stubs) stubAll(cpu, o.stubs);
+  const disc = o.disc && serveDisc(cpu, blob.file);
   const symbol = (name: string) => {
     const at = blob.symbols.get(name);
     if (at === undefined) throw new Error(`the blob has no ${name}`);
@@ -167,6 +218,8 @@ export function bootBlob(o: BootOptions) {
     cpu,
     blob,
     hooks,
+    /** With `disc` tables. */
+    disc,
     symbol,
     /** `$a0`… as a native sees them. */
     arg: (k: number) => cpu.reg[4 + k]! >>> 0,

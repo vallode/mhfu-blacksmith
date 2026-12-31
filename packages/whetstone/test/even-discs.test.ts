@@ -25,9 +25,10 @@ test(
       const names = largeMonsterNames(a, locale);
       assert.ok(Buffer.isBuffer(names));
       assert.deepEqual(largeMonsterNames(b, locale), names, locale);
-      const data = (prepareBestiary(a, locale) as Bestiary).data;
-      assert.deepEqual((prepareBestiary(b, locale) as Bestiary).data, data, locale);
-      seen.add(data.toString("base64"));
+      const { data, pages } = prepareBestiary(a, locale) as Bestiary;
+      const other = prepareBestiary(b, locale) as Bestiary;
+      assert.deepEqual([other.data, other.pages], [data, pages], locale);
+      seen.add(pages.toString("base64"));
     }
     // Portuguese and Japanese aren't on the discs: they're as English.
     assert.equal(seen.size, 5);

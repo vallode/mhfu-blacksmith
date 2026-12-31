@@ -47,6 +47,7 @@
  * names are right. The grid's page number asks `pages` how many there are,
  * which says the filter's while it draws.
  */
+/* @small: the box's screens */
 #include "rf.h"
 #include "rf-util.h"
 
