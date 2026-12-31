@@ -303,11 +303,10 @@ __attribute__((weak)) void rf_perks_zenny_lost(void);
 
 /* Entities (monsters and the hunter). */
 #define BOWGUN 6          /* the same byte for a bowgun; a bow is another */
-#define SHOT 0x55c        /* u8: the loaded shot, a ShotCoat bit: item SHOT_ITEM + it */
 #define RESERVE 0x646     /* s16: what the game counts of that shot to reload from */
 #define LOADED 0x67c      /* u8: shots in the gun */
 #define CLIP 0x67d        /* u8: how many a clip holds, set from the weapon's shot table */
-#define SHOT_ITEM 96      /* Normal S Lv1; the 32 shots follow, to Armor S (127) */
+#define SHOT_ITEM 96      /* Normal S Lv1, HUNTER_SHOT's 0; the 32 shots follow, to Armor S (127) */
 #define SHOT_ITEMS 32
 #define CRAG_FIRST 9      /* Crag S Lv1..3, Clust S Lv1..3 are bits 9 to 14 */
 #define CLUST_LAST 14

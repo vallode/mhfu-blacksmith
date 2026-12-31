@@ -312,11 +312,6 @@ static void fold(u32 n) {
   }
 }
 
-/* The hunter's slots of W the game's sort keeps selected (its item found again after). */
-#define HUNTER_BAR 0x686  /* u16, 0xFF for none */
-#define HUNTER_PICK 0x5f6 /* u8, 0xFF for none */
-#define NO_SLOT 0xff
-
 /* The first slot of W's `n` holding `item`, or `n`. */
 static u32 slot_of(u16 (*w)[2], u32 n, u32 item) {
   for (u32 k = 0; k < n; k++) {
@@ -345,7 +340,7 @@ static void sort_all(int from_p) {
   if (!town && hud_at && rf_in_ram_words(hud_at)) h = *(u8 **)(hud_at + HUD_HUNTER);
   if (h && !rf_in_ram_words(h)) h = 0;
   if (h) {
-    const u32 at[3] = {*(u16 *)(h + HUNTER_POUCH_SLOT), *(u16 *)(h + HUNTER_BAR) & 0xff, h[HUNTER_PICK]};
+    const u32 at[3] = {*(u16 *)(h + HUNTER_POUCH_SLOT), *(u16 *)(h + HUNTER_SHOT_CHOSEN) & 0xff, h[HUNTER_SHOT_LOADED]};
     for (u32 k = 0; k < 3; k++) items[k] = at[k] < n ? w[at[k]][0] : 0;
   }
   u32 kept = 0;
@@ -378,8 +373,8 @@ static void sort_all(int from_p) {
     const u32 bar = items[1] ? slot_of(w, n, items[1]) : n;
     const u32 pick = items[2] ? slot_of(w, n, items[2]) : n;
     if (slot < n) *(u16 *)(h + HUNTER_POUCH_SLOT) = (u16)slot;
-    if (bar < n) *(u16 *)(h + HUNTER_BAR) = (u16)bar;
-    if (pick < n) h[HUNTER_PICK] = (u8)pick;
+    if (bar < n) *(u16 *)(h + HUNTER_SHOT_CHOSEN) = (u16)bar;
+    if (pick < n) h[HUNTER_SHOT_LOADED] = (u8)pick;
   }
   if (town) {
     for (u32 k = 0; k < POUCH_SLOTS; k++) p[k][0] = w[off + k][0], p[k][1] = w[off + k][1];

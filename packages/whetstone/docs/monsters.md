@@ -423,11 +423,14 @@ icon or a glow.
   `+6` the flinch part), their ends placed on their joints (`+0x190`, 0x250
   a joint, the matrix at `+0xD0`), radii times the model's size (`+0x220`),
   leaving out the body's collision records (flags 5 and 0x300) and those
-  placed by code (joint 0x7D and up). A hit with no hunter to remember
+  placed by code (joint 0x7D and up). A part with no other record keeps the
+  flagged ones: every one of Blangonga's and Rajang's, and Congalala's parts
+  2 and 3, has flags 0x101, and hits land on them. A hit with no hunter to remember
   leaves the side that faces the camera as it's first drawn.
 - Where on the hide, baked: as it's first drawn, the blob reads the
   monster's mesh as the GE would draw it and finds where a ray from outside
-  that side of the capsule (twice its radius out) meets hide facing it. It
+  that side of the capsule (from twice its radius out to its far side; over
+  its middle, then toward either end) meets hide facing it. It
   then keeps the wound in the UV space of the texture drawn there: the GE
   makes the wound texture's coordinates from each vertex's own UV (`TMAP`
   `0xC0000101`, the texgen matrix on the unscaled UV) by a matrix fixed for
@@ -438,7 +441,10 @@ icon or a glow.
   across times the model's size, turned up to 0.35 radians and mirrored by
   a seed taken as it opens. A wound whose ray meets no hide (a thin wing
   seen edge on) is projected from the model's positions every frame
-  instead, which can slide a little as the monster moves.
+  instead, which can slide a little as the monster moves. So is one on hide
+  whose texture repeats close by (every tuft of Blangonga's tail is the same
+  patch of fur) or is mirrored there, or it would show on each; the mesh is
+  read once more for that, the frame after.
 - Reading the mesh (Yian Kut-Ku on EU): the monster's draw sets the world
   matrix (`0x3A`/`0x3B`, model to camera: the GE's view is the identity),
   the texture (`0xA0`/`0xA8`), up to 8 bone matrices (`0x2A`, then 12
@@ -449,7 +455,7 @@ icon or a glow.
   the CPU as the GE does (the sum of each weight times the position by its
   bone), then taken by the world matrix; normals the same way, without the
   moves, to keep only hide facing the ray. It's done once a wound, a few
-  thousand vertices.
+  thousand vertices, and once a frame more for each ray that misses.
 - How it's drawn: for the frame, the wounded monster's object table (its
   first word) is swapped for a copy whose draw (the fourth entry) records
   the GE commands the game's own draw adds, then given back. An object of
@@ -473,8 +479,8 @@ icon or a glow.
   over 0x2000 words, or passes over
   0x4000 words in all, has no wound drawn that frame.
 - A box round the wound keeps it to its side of the part: from 0.4 of the
-  capsule's radius inside its middle out past its hide, 0.6 of the wound's
-  width each way. Its far faces mark the stencil where something is in front
+  capsule's radius inside its middle (or under the hide it's on, where that's
+  past the middle) out past its hide, 0.6 of the wound's width each way. Its far faces mark the stencil where something is in front
   of them (`DE:6`), its near faces unmark what's in front of them, the wound
   draws only where marked, and the far faces clear it after. The stencil is
   the framebuffer's alpha: the pass writes only its top bit (GE `0xE9`

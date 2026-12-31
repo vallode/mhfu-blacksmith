@@ -150,8 +150,13 @@ test("so do the readers of hits on a monster another console runs", () => {
     "hunt-stats.c",
     "monster-hp.c",
     "pact.c",
+    "primer.c",
     "sleep-grace.c",
   ]);
+  // The primer says whether a hit was primed, which the two that count its status ask.
+  const inits = read("inits.h");
+  for (const reader of ["damage", "hunt_stats_hits"])
+    assert.ok(inits.indexOf("INIT(primer)") < inits.indexOf(`INIT(${reader})`), reader);
   assert.ok(readers.length <= room);
 });
 

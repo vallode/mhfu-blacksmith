@@ -10,11 +10,13 @@ import {
   type HitSite,
 } from "../src/patches/game-hooks.js";
 import { lightSensitivityObjects } from "../src/patches/light-sensitivity.js";
+import { primerObjects } from "../src/patches/primer.js";
 import { HUD_SIZES, ratioObjects } from "../src/patches/ratio.js";
 import { GAME_TASK, HUD, HUNTER, bootBlob } from "./game.js";
 import { openDisc, realDisc } from "./real-discs.js";
 import { saved } from "./save-data.js";
 
+const CHUNKS = 0x09bb89b0; // game_task's per-species table
 const HUD_UPDATE = 0x0883f270;
 const GAUGES = 0x088405e4;
 const STATUS_BUILDUP = 0x09c44f08;
@@ -77,7 +79,7 @@ const PIN_SITE = 8;
 /**
  * The blob, the hooks and a quest with a monster in a CPU; `light` links light sensitivity, off 1 or on 2.
  * With a HUD `size`, the hook runs inside the panel's call, and what's printed is as the call leaves it queued.
- * `status`: status numbers, off 1 or on 2. `kitchenSkill`: the check's extern, 1 where it wasn't found.
+ * `primer` links the Paint Coating primer. `status`: status numbers, off 1 or on 2. `kitchenSkill`: the check's extern, 1 where it wasn't found.
  */
 function quest(
   mode: number,
@@ -86,8 +88,10 @@ function quest(
   status = 1,
   kitchenSkill = EXTERNS.rf_kitchen_skill,
   comrade = 1,
+  primer = false,
 ) {
   const objects = [...damageObjects()];
+  if (primer) objects.push(...primerObjects());
   if (light) objects.push(...lightSensitivityObjects());
   if (size !== undefined) objects.push(...ratioObjects());
   const g = bootBlob({
@@ -107,6 +111,12 @@ function quest(
       rf_damage_status: status,
       rf_damage_comrade: comrade,
       ...(light && { rf_light_sensitivity: light }),
+      ...(primer && {
+        rf_em_chunks: CHUNKS,
+        rf_primer_scroll: 0,
+        rf_primer_scroll_site: 1,
+        rf_primer_start_site: 2,
+      }),
     },
     hooks: {
       originals: [
@@ -969,6 +979,28 @@ test("a status the hit builds follows its number, as + and the amount in its col
   assert.equal(q.buildups.calls, 2, "the blob's run, then the game's own");
   assert.equal(counter(q, 0x390), 25, "the counters are put back for the game's call");
   for (const [, at] of COUNTERS.filter(([flag]) => flag !== 2)) assert.equal(counter(q, at), 0);
+});
+
+test("a primed coating's status shows with its third more, as much as the monster builds", () => {
+  const q = quest(MODE.total, 0, undefined, 2, undefined, 1, true);
+  const [table, coatingOf] = [0x090c3000, 0x09b66000];
+  q.cpu.setU32(ATTACK, table);
+  q.cpu.setU32(table + 0x18, coatingOf);
+  q.cpu.setU8(HUNTER + 0x1e8, 10); // a Bow
+  q.cpu.setU8(MONSTER + 0x1e8, 6);
+  q.cpu.setU8(CHUNKS + 6 * 0x1d0 + 0x14f, 3); // a large monster
+  let coating = 6; // Paint, then Poison
+  q.cpu.native.set(coatingOf, () => coating);
+  q.hit(40);
+  q.frame(60);
+  coating = 2;
+  q.hit(40, { flags: 2, value: 6 });
+  assert.equal(q.frame(5).at(-1)!.text, "~C23+8");
+  assert.equal(counter(q, 0x390), 8, "the game's own and the primer's");
+  q.frame(60);
+  for (let k = 0; k < 1660; k++) q.frame(1); // past the mark
+  q.hit(40, { flags: 2, value: 6 });
+  assert.equal(q.frame(5).at(-1)!.text, "~C23+6");
 });
 
 test("a status is what the buildup adds as the game calls it, the attacker in $s4 (Element by motion value)", () => {
