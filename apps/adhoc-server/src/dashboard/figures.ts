@@ -1,8 +1,17 @@
 /** The Overview's table: each server's figures, the last 24 hours of each as a line, and their tips. */
 import { around, byId } from "./page.js";
 import { fold, one, pinged, sumOf, weighed } from "./samples.js";
-import { lately, serverColor, serverTag, servers, state, storeOf, total } from "./state.js";
-import { bytes, clock, duration, esc, int, ms, or, pct, rate, skelBar } from "./text.js";
+import {
+  lately,
+  serverColor,
+  serverTag,
+  servers,
+  several,
+  state,
+  storeOf,
+  total,
+} from "./state.js";
+import { bytes, clock, duration, esc, int, ms, or, pct, rate, skelBar, skelText } from "./text.js";
 import { DAY, HOUR, MINUTE, minuteOf } from "./time.js";
 import type { Sample } from "../monitor.js";
 import type { Returning, UniqueView } from "../unique.js";
@@ -474,6 +483,47 @@ function standing(v: ServerView): ["bad" | "warn", string] | null {
   return null;
 }
 
+/** A column for the names and one for each of the figures', and with several servers their heads. told: how many say how they are. */
+function tableHead(told: number): string {
+  const all = servers();
+  const many = all.length > 1;
+  const columns = all.length + (many && told ? 1 : 0);
+  const now = Date.now();
+  const cols = "<colgroup><col>" + "<col>".repeat(columns) + "</colgroup>";
+  const head = many
+    ? '<thead><tr><th><span class="sub">Lines: 24 hours</span></th>' +
+      (told
+        ? '<th title="Every server that says how it is">All' +
+          (told < all.length
+            ? '<span class="sub warn">' + told + " of " + all.length + "</span>"
+            : "") +
+          "</th>"
+        : "") +
+      all
+        .map((v) => {
+          const st = standing(v);
+          const time = timeAt(v.zone, now);
+          const more =
+            v.name +
+            (v.rttMs === undefined ? "" : ", " + int(v.rttMs) + " ms away") +
+            (v.release ? ", release " + v.release.slice(0, 7) : "") +
+            (v.startedAt ? ", up " + duration(now - v.startedAt) : "");
+          return (
+            '<th title="' +
+            esc(more) +
+            '">' +
+            serverTag({ id: v.id, short: v.short, name: more }) +
+            (time ? '<span class="sub">' + esc(time) + "</span>" : "") +
+            (st ? '<span class="sub ' + st[0] + '">' + esc(st[1]) + "</span>" : "") +
+            "</th>"
+          );
+        })
+        .join("") +
+      "</tr></thead>"
+    : "";
+  return ' style="--columns:' + columns + '">' + cols + head;
+}
+
 export function drawFigures(): void {
   const all = servers();
   const many = all.length > 1;
@@ -533,41 +583,9 @@ export function drawFigures(): void {
       }),
   );
   state.figures = { rows, columns: shown, lines, end };
-  const now = Date.now();
-  const head = many
-    ? '<thead><tr><th><span class="sub">Lines: 24 hours</span></th>' +
-      (sum
-        ? '<th title="Every server that says how it is">All' +
-          (told.length < all.length
-            ? '<span class="sub warn">' + told.length + " of " + all.length + "</span>"
-            : "") +
-          "</th>"
-        : "") +
-      all
-        .map((v) => {
-          const st = standing(v);
-          const time = timeAt(v.zone, now);
-          const more =
-            v.name +
-            (v.rttMs === undefined ? "" : ", " + int(v.rttMs) + " ms away") +
-            (v.release ? ", release " + v.release.slice(0, 7) : "") +
-            (v.startedAt ? ", up " + duration(now - v.startedAt) : "");
-          return (
-            '<th title="' +
-            esc(more) +
-            '">' +
-            serverTag({ id: v.id, short: v.short, name: more }) +
-            (time ? '<span class="sub">' + esc(time) + "</span>" : "") +
-            (st ? '<span class="sub ' + st[0] + '">' + esc(st[1]) + "</span>" : "") +
-            "</th>"
-          );
-        })
-        .join("") +
-      "</tr></thead>"
-    : "";
   byId("figures").innerHTML =
-    '<table class="figures">' +
-    head +
+    '<table class="figures"' +
+    tableHead(told.length) +
     "<tbody>" +
     rows
       .map((r, i) => {
@@ -739,18 +757,27 @@ byId("more-figures").addEventListener("click", () => {
 });
 
 export function figuresConnecting(): void {
+  const told = servers().filter((v) => v.fresh).length;
+  const columns = servers().length + (several() && told ? 1 : 0);
+  // Of what's under a figure, only this is known before the samples.
+  const known = { returning: state.live?.unique?.returning } as Figures;
   byId("figures").innerHTML =
-    '<table class="figures" aria-hidden="true"><tbody>' +
+    '<table class="figures"' +
+    tableHead(told) +
+    '<tbody aria-hidden="true">' +
     rowsShown([])
-      .map(
-        (r) =>
-          "<tr><td>" +
-          r.name +
-          "</td><td>" +
-          skelBar("6rem") +
-          (r.k ? '<span class="spark"></span>' : "") +
-          "</td></tr>",
-      )
+      .map((r) => {
+        const note = r.note ? r.note(known) : "";
+        let cells = "";
+        for (let i = 0; i < columns; i++)
+          cells +=
+            "<td>" +
+            skelBar("5rem") +
+            (note && !i ? '<span class="sub">' + skelText(note) + "</span>" : "") +
+            (r.k ? '<span class="spark"></span>' : "") +
+            "</td>";
+        return "<tr><td>" + r.name + "</td>" + cells + "</tr>";
+      })
       .join("") +
     "</tbody></table>";
 }

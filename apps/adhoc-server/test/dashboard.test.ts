@@ -8,11 +8,12 @@ import { join } from "node:path";
 import vm from "node:vm";
 import { build } from "esbuild";
 import { BUNDLE } from "../scripts/build.js";
-import { DASHBOARD_HTML } from "../src/dashboard.js";
+import { DASHBOARD_HTML, dashboardPage } from "../src/dashboard.js";
 import { parseLine } from "../src/history.js";
 import { LOOK, SPRITES, themeTokens, utilityImage } from "../src/look.js";
 import { group, groupLine } from "../src/dashboard/samples.js";
 import { timeTicks } from "../src/dashboard/time.js";
+import type { ClientStats } from "../src/hub.js";
 import type { Sample } from "../src/monitor.js";
 import {
   eventSender,
@@ -75,7 +76,7 @@ test("every token, frame and sprite the dashboard names is in its look", () => {
 });
 
 /** The page's script run on a stand-in for the browser, with its stream's listeners to feed. */
-function openPage() {
+function openPage(first?: object) {
   const script = /<script>([\s\S]*)<\/script>/.exec(DASHBOARD_HTML)?.[1];
   assert.ok(script);
 
@@ -210,6 +211,7 @@ function openPage() {
     makeEl(m[2]!, cls, `<span class="skel"></span>`, m[1]!);
   }
   byId.get("log-follow")!.checked = true;
+  if (first) byId.get("first")!.textContent = JSON.stringify(first);
 
   const listeners = new Map<string, (e: { data: string }) => void>();
   let source!: { onerror?: () => void };
@@ -232,7 +234,7 @@ function openPage() {
   const context: Record<string, unknown> = {
     window: windowMock,
     document: {
-      documentElement: {},
+      documentElement: { classList: { add: () => {} } },
       title: "",
       getElementById: (id: string) => byId.get(id) ?? makeEl(id),
       createElement: (tag: string) => makeEl("", "", "", tag),
@@ -599,6 +601,67 @@ test("a hunter's row keeps to what's wrong, and its button opens the rest", () =
   assert.match(about(), /last hour\|+\u2013\|.*Linked\|+Yes\|/);
 });
 
+test("the skeleton has the linked servers the page was served with", () => {
+  const server = (id: number, short: string, more = {}) => ({
+    ...{ id, short, name: "</script>" + short, connected: true, fresh: true, ...more },
+  });
+  const player: Partial<ClientStats> = { name: "A", conns: 3, logins: 1, bytesIn: 9, bytesOut: 9 };
+  const first = {
+    ...{ release: "abc1234", startedAt: Date.now() - 65_000, everyMs: 1000 },
+    live: {
+      ...{ at: Date.now(), users: 12, hunters: 12, village: 7, connections: 30 },
+      clients: { "0200000000aa": player as ClientStats },
+      ...{ groups: [], halls: [{ hall: 1, hunters: 2 }] },
+      servers: [
+        server(0, "EU", { self: true as const }),
+        server(1, "SG"),
+        server(2, "US", { connected: false }),
+      ],
+      links: [{ a: 0, b: 1, connected: true, rttMs: 171 }],
+      unique: { all: [5, 40, 97], servers: {}, returning: { came: 40, back: 13 } },
+    },
+  };
+  // A name can't end the element it's in.
+  const text = /id="first">(.*?)<\/script>/.exec(dashboardPage(first))![1]!;
+  assert.deepEqual(JSON.parse(text), first);
+
+  const { byId, showTab, intervals, source } = openPage(first);
+  showTab("overview");
+  const page = byId.get("page-overview")!.classList;
+  assert.ok(page.has("linked") && page.has("many"));
+  const table = byId.get("figures")!.innerHTML;
+  assert.equal(table.split("<th ").length - 1, 4);
+  const hunters = /<tr><td>Hunters<.*?<\/tr>/.exec(table)![0];
+  assert.equal(hunters.split('class="skel"').length - 1, 4);
+  assert.match(table, />13 of 40</);
+  assert.match(byId.get("pick")!.innerHTML, />All<.*>EU<.*>SG<.*>US</);
+  assert.match(byId.get("far-links")!.innerHTML, /171 ms/);
+  assert.equal(byId.get("release")!.textContent, "EU, release abc1234");
+  assert.match(byId.get("uptime")!.textContent, /^up 1m/);
+  assert.equal(byId.get("t-halls-sub")!.textContent, "Halls, 1 open");
+  assert.equal(byId.get("hunters")!.textContent, "12");
+  assert.equal(byId.get("t-village")!.textContent, "7");
+  assert.equal(byId.get("t-halls")!.textContent, "2");
+  assert.equal(byId.get("t-training")!.textContent, "0");
+  const [chart, traffic] = byId.get("charts")!.children;
+  assert.equal(chart!.querySelector(".legend")!.innerHTML.split('class="key"').length - 1, 4);
+  assert.equal(traffic!.querySelector(".title")!.textContent, "Traffic, all");
+  assert.match(byId.get("peak")!.innerHTML, /^Without US: no link\. <span class="skel"/);
+  // The servers' clocks go on while it waits.
+  byId.get("figures")!.innerHTML = "";
+  for (const tick of intervals) tick();
+  assert.match(byId.get("figures")!.innerHTML, /class="skel"/);
+  // A player's rate takes two pictures: until then it isn't 0.
+  showTab("hunters");
+  const row = byId.get("clients")!.innerHTML;
+  assert.match(row, /<td class="n">\u2013<span class="sub">9 B</);
+  assert.doesNotMatch(row, /B\/s/);
+  // Only the first connecting goes without words on a phone.
+  assert.ok(byId.get("live")!.classList.has("opening"));
+  source.onerror!();
+  assert.ok(!byId.get("live")!.classList.has("opening"));
+});
+
 test("linked servers: a column and a line each, all of them together, and what can't be known as a dash", () => {
   const { byId, listeners, context, showTab } = openPage();
   showTab("overview");
@@ -963,7 +1026,7 @@ test("hidden tabs are skipped on updates and drawn from current state when switc
     log: [],
   });
   assert.equal(byId.get("hunters")!.textContent, "2");
-  assert.match(byId.get("figures")!.innerHTML, /<table class="figures">/);
+  assert.match(byId.get("figures")!.innerHTML, /<table class="figures"[^>]*>/);
   assert.match(byId.get("charts")!.children[0]!.querySelector(".svg")!.innerHTML, /<svg/);
   assert.match(byId.get("clients")!.innerHTML, /class="skel"/);
   assert.match(byId.get("places")!.innerHTML, /class="skel"/);
@@ -1270,7 +1333,13 @@ test("the stats port serves the dashboard, its events and the stats", async () =
     const page = await get(server.statsPort, "/");
     assert.equal(page.status, 200);
     assert.equal(page.type, "text/html; charset=utf-8");
-    assert.equal(page.body, DASHBOARD_HTML);
+    const first = /id="first">(.*?)<\/script>/.exec(page.body)![1]!;
+    assert.equal(JSON.parse(first).release, "abc1234");
+    assert.deepEqual(JSON.parse(first).live.groups, []);
+    assert.equal(
+      page.body.replace(first, () => "null"),
+      DASHBOARD_HTML,
+    );
 
     const stats = await get(server.statsPort, "/stats");
     assert.equal(JSON.parse(stats.body).release, "abc1234");
