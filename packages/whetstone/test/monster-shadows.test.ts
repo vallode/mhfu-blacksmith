@@ -706,6 +706,41 @@ test("on ground that turns from the light a shadow isn't drawn out", () => {
   }
 });
 
+test("a far monster's shadow is drawn in its own place, not with the hunter's", () => {
+  const { cpu, ...q } = quest();
+  const feet = shadow({ cpu, ...q }, 0x09a14500, HUNTER, 1);
+  hunter({ cpu, ...q });
+  /** What's in the monster's bucket and the hunter's once ours are in, and the meshes drawn. */
+  const at = (monster: number, own: number, used = 0) => {
+    const { commands, discs } = q.draw({
+      used,
+      then: () => {
+        cpu.fill(BUCKETS, 8 * 4, 0);
+        cpu.setU32(NODE + 8, 0);
+        cpu.setU32(BUCKETS + monster * 4, NODE);
+        feet(own);
+      },
+    });
+    const ours = [monster, own].map((b) => cpu.u32(BUCKETS + b * 4) !== 0);
+    return { ours, discs, meshes: meshes(commands) };
+  };
+  assert.deepEqual(at(1, 6), { ours: [true, true], discs: 0, meshes: 2 });
+  assert.deepEqual(at(5, 6), { ours: [false, true], discs: 0, meshes: 2 }, "close by: together");
+  assert.deepEqual(at(6, 1), { ours: [true, true], discs: 0, meshes: 2 }, "nor the other way");
+  // With room for one, the nearer has it.
+  cpu.setU8(SAVED, 2);
+  const one = q.draw().commands.length * 4;
+  at(1, 6);
+  const tight = at(1, 6, 0x2c000 - (one >> 3) * 4);
+  assert.deepEqual([tight.meshes, tight.discs], [1, 1]);
+});
+
+test("a hunter up the last of a ledge has their shadow on the floor under them", () => {
+  const q = quest({ y: 1000, camera: 3000 });
+  levels(q, { from: 0, to: 20000, height: 1090 });
+  near(landed(hunter(q)().matrix, 3000), 0);
+});
+
 test("a hunter hidden in photo mode leaves no shadow", () => {
   const HIDES = 0x09a13500;
   const q = quest({ pact: { rf_photo_hides_hunter: HIDES } });

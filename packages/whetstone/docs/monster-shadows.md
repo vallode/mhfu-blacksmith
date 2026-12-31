@@ -20,7 +20,9 @@ The addresses are in `src/patches/monster-shadows.ts`.
 ## How it draws
 
 - **In the disc's place.** Before the scene is drawn (hook 8), the monsters' and
-  hunters' shadows are taken out of layer 6 and one object of ours goes in. It has each
+  hunters' shadows are taken out of layer 6 and an object of ours goes in the nearest's
+  place, with another for those more than a bucket behind it, so a far one's shadow
+  isn't drawn over dust or smoke in front of it. Ours has each
   of them drawn once more and rewrites the commands that makes, in place in
   the frame's list: only what places and draws the mesh stays, so it needs no
   model of its own and is always in the monster's pose.
