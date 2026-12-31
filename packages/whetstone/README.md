@@ -58,7 +58,7 @@ off. A mod without blob code is a `StaticMod` in `EARLY_MODS`, `DISC_MODS`
 or `DATA_MODS`. Adding a mod means adding it to its list; the lists' order
 is the link and report order, and another order is another disc. The mods
 that need something of each other's (the camera, screen ratio and target
-camera; elites, Aggression's pauses and calm small monsters; online play;
+camera; Dire monsters, Aggression's pauses and calm small monsters; online play;
 reward screen categories, the START menu entry and the Guild perks)
 each have a step of their own in `prepareLoader` (`prepareCameraCode`,
 `prepareElites` and the like), each in its mod's patch file; they share a
@@ -217,8 +217,8 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`hud.minimapSize`](docs/hud.md#minimap-size)                                   | `100`    | The quest's minimap at `75` or `50` percent of its size, in the top right corner                                                                                                                                                                                                                       |
 | [`hud.show`](docs/hud-display.md)                                               | `always` | When the quest's HUD shows: `auto` shows each part as it's needed, `held` only while L is held. L shows every part, and each can be set on its own in game                                                                                                                                             |
 | [`hud.itemBarPlace`](docs/hud-display.md#the-item-bars-place)                   | `right`  | `middle` puts the item bar in the middle of the screen's bottom, clear of a phone's touch buttons                                                                                                                                                                                                      |
-| [`elites.enabled`](docs/monsters.md#elite-monsters)                             | on       | Some large monsters are stronger elites, and hunting one pays more                                                                                                                                                                                                                                     |
-| [`elites.chance`](docs/monsters.md#elite-monsters)                              | 12       | Each large monster's chance of being an elite, in percent                                                                                                                                                                                                                                              |
+| [`elites.enabled`](docs/monsters.md#dire-monsters)                              | on       | Some large monsters are Dire: stronger, some scarred, and hunting one pays more                                                                                                                                                                                                                        |
+| [`elites.chance`](docs/monsters.md#dire-monsters)                               | 12       | Each large monster's chance of being a Dire monster, in percent                                                                                                                                                                                                                                        |
 | [`pact.enabled`](docs/pact.md)                                                  | on       | Hunter's Pact: penalties at each quest's start, each paying a reward                                                                                                                                                                                                                                   |
 | [`quests.keyLabel`](docs/quests.md#key-quests)                                  | on       | A yellow ★ in the quest counter's card's top right corner when it shows a key quest                                                                                                                                                                                                                    |
 | [`quests.endless`](docs/quests.md#endless-hunts)                                | on       | Endless hunts on the Guild's 5★, 8★ and G★3 boards: monsters keep coming until you end it, the rewards paid in one pile; off in randomfu                                                                                                                                                               |
@@ -341,7 +341,8 @@ was found in the game files for it. The pages, and the sections on them:
 - [Paint Coating primer](docs/paint-coating.md)
 - [Moving around](docs/moving.md): Climb by running; Faster climbing; New gestures; Shortcuts
 - [Blood](docs/blood.md): Blue crab blood
-- [Monsters](docs/monsters.md): Monster aggression; Monster reach; Khezu hunts by scent; Dung Bombs drive monsters off; Small monster bodies stay longer; Elite monsters; Monster List; Bestiary
+- [Monsters](docs/monsters.md): Monster aggression; Monster reach; Khezu hunts by scent; Dung Bombs drive monsters off; Small monster bodies stay longer; Dire monsters; Monster List; Bestiary
+- [Dire monsters' scars](docs/dire.md): Tigrex's blind eye, Khezu's shredded wings, and adding a species
 - [Monster status](docs/monster-status.md): Sleep holds through a few hits
 - [Sieges](docs/sieges.md): Siege monsters march faster; Slain anywhere (on every disc, not an option)
 - [Item List](docs/item-list.md)

@@ -11,14 +11,14 @@ Hunted keeps every large monster in the quest after the hunter: it knows of
 them without seeing them, comes to their area, quicker on the way, and stays
 while they're there. It sets off as soon as the hunter leaves Base Camp,
 whatever it was at, though one in the air lands first. Base Camp is safe, from
-elites that follow too. One setting off after the hunter as they come back is turned
+Dire monsters that follow too. One setting off after the hunter as they come back is turned
 back ([Turned back](monster-chase.md#turned-back)). A monster whose species has no path to the hunter's
 area (the dromes keep to three areas of a map) goes about its own business
 until they're somewhere it can go, and one that hasn't reached them in a minute
 and a half leaves off until they change area. It isn't offered on a map that's only
 a camp and one area, nor against the fortress siege monsters or Yama Tsukami, whose script waits on
 its quest. Online, only the console that runs a monster (`+0x6DB`,
-[Flutes](flutes.md)) sends it anywhere, for elites too.
+[Flutes](flutes.md)) sends it anywhere, for Dire monsters too.
 
 Three things of the game's kept a monster from setting off (watched live,
 headless, on the EU disc):
@@ -46,7 +46,7 @@ Basarios, disguised as a rock, isn't after the hunter until it's woken: the
 script it hides by forgets them each time round (op `40 00`), and never leaves.
 
 The exit such a monster takes (op `3F`) is changed to the one on the shortest
-way to the hunter, as for elites (`blob/chase.c`).
+way to the hunter, as for Dire monsters (`blob/chase.c`).
 
 While it's after the hunter, the game's own calls for a monster to move on to
 another area are held off: its call priority (`+0x53D`) is kept at 0xFF,
@@ -70,10 +70,10 @@ blinds it (`monster-ai.md`, [Out of its areas](monster-ai.md#out-of-its-areas)).
 ## Frenzied
 
 Frenzied makes every large monster that enrages do so sooner and stay enraged
-longer, as an elite's rage does (`monsters.md`, "Elite monsters"): its rage
+longer, as a Dire monster's rage does (`monsters.md`, "Dire monsters"): its rage
 meter needs half (2) or a quarter (3) of its usual threshold, and the rage
 lasts half again (2) or twice (3) as long. Monsters that don't enrage are
-unchanged, and it's only offered where one is in the quest. With an elite, the
+unchanged, and it's only offered where one is in the quest. With a Dire monster, the
 lower threshold stands and the rage lengths multiply. No window holds two
 Frenzied.
 

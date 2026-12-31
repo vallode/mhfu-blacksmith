@@ -903,7 +903,7 @@ const REWARD_LABELS = [
   "~C03Capture Reward~C00",
   "~C11Break Reward~C00",
   "~C13Pact Reward~C00",
-  "~C16Elite Reward~C00",
+  "~C16Dire Reward~C00",
 ];
 
 const REWARD_TINTS = [

@@ -20,11 +20,11 @@ A monster's `emChunk` (`MonChunk[90]` in `game_task`, stride 0x1D0, EU
 0x09BB89B0; mhfu-extract `monsters/hitzones.ts`) holds 28 pointers at
 `+0x158` (`emPTRTable` in the vendored hexpats):
 
-| Pointer | What                                                                 |
-| ------- | -------------------------------------------------------------------- |
-| 0       | Targeting and movement table, used by op `05`                        |
-| 3–19    | AI script roots, one per map                                         |
-| 21      | Rage (`+0x1AC`): duration, attack and defense multipliers (elite.ts) |
+| Pointer | What                                                                   |
+| ------- | ---------------------------------------------------------------------- |
+| 0       | Targeting and movement table, used by op `05`                          |
+| 3–19    | AI script roots, one per map                                           |
+| 21      | Rage (`+0x1AC`): duration, attack and defense multipliers (`elite.ts`) |
 
 A switch at 0x09ABAAC0 picks the root by a byte at save `+0x6AF10` and
 stores it in the monster at `+0x4C8`.
@@ -296,7 +296,7 @@ turning to its next move prompted it; the same code is on FUC.
 - Motion slot 1 is a looping idle for every monster the site has, so
   "group 0 (`+0x298`) and motion 1001 (`+0x324`)" finds an idle without
   species code. `blob/monsters.c` ends it after a cap (Monster aggression,
-  elites).
+  Dire monsters).
 - No "has seen a hunter" flag was found: `+0x506` takes several values in
   Tigrex's scripts (3, 6, 10), and `+0x500` is the script state (op `07`
   sets it, op `04` clears it).
@@ -451,7 +451,7 @@ runners, burrowers and leapers (the dromes, Diablos, Gravios, Hermitaur,
 Ceanataur, Cephadrome, Plesioth, Kirin, Rajang, Bulldrome, and partially
 Blangonga and Congalala) use op `3F` (mode 9, `+0x4FC` saving the resume
 pc) over the 1-hop exit table at species data `+0x18` (`emChunk` `+0x158`).
-How elites and Hunted monsters are made to follow is in
+How Dire monsters and Hunted monsters are made to follow is in
 [Monsters following the hunter](monster-chase.md).
 
 ### Off the floor
@@ -464,7 +464,7 @@ doesn't go, the place it arrives at can be off the floor (seen on FUC in
 Forest and Hills, 750 above the hunter's ground), and it did that on the
 spot over and over. While a chased monster is in the air with its hunter's
 area and no floor, it's slid towards the hunter (`rf_monster_to_floor` in
-`blob/monsters.c`), for elites and the Hunted pact. It isn't while it flies
+`blob/monsters.c`), for Dire monsters and the Hunted pact. It isn't while it flies
 by a route (mode 3), which may be out to turn; one that takes to the fight
 instead is, or it circles off the map for twice as long as usual.
 
@@ -473,7 +473,7 @@ when they leap out of the water or lava they live in, and their script for it
 dives (1.2, 2.16) where the flyers' takes off, hovers and lands. Other species
 with no walks between areas are: Gravios, Black Gravios and Basarios fly like
 Yian Kut-Ku here. A Plesioth startled by a Sonic Bomb (action 4.17) goes
-straight up and down, but an elite one was slid ashore as it did, up to 2,000
+straight up and down, but a Dire one was slid ashore as it did, up to 2,000
 units. Its last step waits to sink below the floor, which held it up, so it
 stayed there in its swimming pose. On the EU disc's Desert area 6, 16 of 43
 such leaps by the shore ended on land, all but one stuck; none of 42 did
@@ -499,7 +499,7 @@ units until the next action, when:
 - the route changes only after the action was sent. `rf_chase_recall` turns
   one whose stored route names another area as well as one whose destination
   does, before it flies out, and gives other consoles' copies the hunter's area
-  to come in at. An elite is called back once a meeting, on
+  to come in at. A Dire monster is called back once a meeting, on
   each console by the first flight out it sees. Hunted isn't offered online.
 - the species' code picks a place itself. Rathalos's attack flight (3/21)
   takes one from its list for the area (AI root `+8`); in an area it isn't
@@ -516,7 +516,7 @@ on this map: the first word of its `emChunk` entry points to a list per map
 matched through 0x09CE5008/0x09CE5220. Out of the list, or in the hunter's
 area with no floor under it, the answer is no, and the update skips its
 senses ("Senses" below), vtable `+0x90` and sight with them. The game only
-sends a monster through such areas, but an elite's chase or the Hunted pact
+sends a monster through such areas, but a Dire monster's chase or the Hunted pact
 can bring one there to fight (a Rathalos in Forest and Hills' Area 1), and
 a Flash Bomb is checked in the sight (0x09AD3DF8, from 0x09ACAFF8), so it
 was never blinded there. `blob/monsters.c` goes around the call

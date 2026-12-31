@@ -33,11 +33,15 @@
  * drawn the same way: a wound's place and pass, with a texture of its own,
  * as a glaze and then a tint of the hide, and none of a wound's rules.
  *
+ * It wraps a Dire monster's draw too, for its scars (dire.c), which are among
+ * its own commands and in none of this.
+ *
  * Built with the FPU (single precision only), like hitboxes.c.
  */
 /* @fpu */
 #include "rf.h"
 #include "rf-util.h"
+#include "dire.h"
 
 typedef struct {
   float x, y, z;
@@ -95,6 +99,7 @@ __attribute__((weak)) int rf_primer_mark(const u8 *m, u32 *part, u32 *seed, cons
 
 #define NONE 0xff
 #define MAX_DRAWN 2 /* monsters whose marks are drawn at once */
+#define MAX_WRAPPED 4 /* and whose draws are wrapped, with the Dire ones with no marks */
 
 static struct wound {
   u8 *monster;      /* whose this is; another in the slot starts afresh */
@@ -616,22 +621,27 @@ static struct drawn {
   const void *const *table; /* its own */
   const void *copy[TABLE_WORDS];
   u32 *from, *to;           /* its commands this frame */
-} drawn[MAX_DRAWN];
+  u32 dire;                 /* it has a Dire monster's scars */
+} drawn[MAX_WRAPPED]; /* those with marks first */
 
 static void record(u32 k) {
   struct drawn *d = &drawn[k];
   d->from = *rf_wounds_list;
   ((draw_fn)d->table[DRAW])(d->monster);
   d->to = *rf_wounds_list;
+  if (d->dire) *rf_wounds_list = d->to = rf_dire_drawn(d->monster, d->from, d->to);
 }
 /* Called by the game with the monster in $a0; each takes none, as the game's caller has no room for an O32 callee's. */
 static void record0(void) { record(0); }
 static void record1(void) { record(1); }
-static const void *const recorders[MAX_DRAWN] = {(const void *)record0, (const void *)record1};
+static void record2(void) { record(2); }
+static void record3(void) { record(3); }
+static const void *const recorders[MAX_WRAPPED] = {(const void *)record0, (const void *)record1, (const void *)record2,
+                                                   (const void *)record3};
 
 /* Gives each monster we wrapped its own table back. */
 static void unwrap(void) {
-  for (u32 k = 0; k < MAX_DRAWN; k++) {
+  for (u32 k = 0; k < MAX_WRAPPED; k++) {
     struct drawn *d = &drawn[k];
     if (d->monster && rf_in_ram_words(d->monster) && *(const void *const **)d->monster == d->copy)
       *(const void *const **)d->monster = d->table;
@@ -1376,6 +1386,9 @@ static u32 *wound_pass(u32 *out, u32 k, const float *view, u32 coats) {
     /* Baked, only what's drawn with the texture of the hide it's on: its UVs mean nothing on another's. */
     u32 texture_now = 0;
     for (const u32 *c = d->from; c < d->to; c++) {
+      if (*c == DIRE_BEGIN) /* a scar's patch is over hide that's drawn already */
+        while (c < d->to && *c != DIRE_END) c++;
+      if (c == d->to) break;
       const u32 command = *c >> 24;
       texture_now = texture_from(texture_now, *c);
       if (baked && (command == CALL || command == 0x04) && texture_now != w->texture) continue;
@@ -1534,9 +1547,11 @@ static void scene(u8 *arg) {
   u8 *manager = *rf_monsters;
   if (!rf_game_task_loaded()) {
     forget();
+    if (rf_dire_frame) rf_dire_frame(0, 0);
     return;
   }
   if (!rf_in_ram_words(manager)) return;
+  if (rf_dire_frame) rf_dire_frame(1, area);
   /* One whose monster is gone is free again. */
   for (u32 j = 0; j < MAX_DRAWN; j++) {
     u32 k = 0;
@@ -1550,15 +1565,21 @@ static void scene(u8 *arg) {
     u8 *m = *(u8 **)(manager + MANAGER_MONSTERS + k * 4);
     painted[k] = rf_in_ram_words(m) ? splat_of(m, *(const u16 *)(m + UNIT_AREA) == area) : 0;
   }
-  /* The wounded first, then those with only a splat; the game draws none in another area. */
+  /* The wounded first, then those with only a splat, then the Dire with neither; the game draws none in another area. */
   u32 used = 0;
-  for (u32 j = 0; j < 2 * MANAGER_SLOTS && used < MAX_DRAWN; j++) {
+  for (u32 j = 0; j < 3 * MANAGER_SLOTS && used < MAX_WRAPPED; j++) {
     const u32 k = j % MANAGER_SLOTS;
     struct wound *w = &wounds[k], *splat = painted[k];
     u8 *m = *(u8 **)(manager + MANAGER_MONSTERS + k * 4);
     if (!rf_in_ram_words(m) || *(const u16 *)(m + UNIT_AREA) != area) continue;
     if (w->monster != m || (w->part == NONE && !(w->flash && w->flash_part != NONE))) w = 0;
-    if (j < MANAGER_SLOTS ? !w : w || !splat) continue;
+    const int dire = rf_dire_scarred && rf_dire_scarred(k, m);
+    if (j < 2 * MANAGER_SLOTS) {
+      if (used == MAX_DRAWN || (j < MANAGER_SLOTS ? !w : w || !splat)) continue;
+    } else {
+      if (!dire || *(const void *const **)m == drawn[0].copy || *(const void *const **)m == drawn[1].copy) continue;
+      w = splat = 0;
+    }
     const void *const *table = *(const void *const **)m;
     if (!rf_in_ram_words(table)) continue;
     struct drawn *d = &drawn[used];
@@ -1568,6 +1589,7 @@ static void scene(u8 *arg) {
     d->monster = m;
     d->marks[0] = w;
     d->marks[1] = splat;
+    d->dire = (u32)dire;
     d->from = d->to = 0;
     *(const void *const **)m = d->copy;
     used++;

@@ -132,7 +132,7 @@ frames }` pairs, then `{ -1, default }`), plus 0 to 3 minutes the game
   the hunter is out of sight, after which it decides to walk or fly off to
   another area. It's 1800 frames (60 s) for most, 900 for the dromes and
   2700 for Yian Garuga; `less` doubles it and `rarely` quadruples it (at
-  most 32767). Elites change with their species.
+  most 32767). Dire monsters change with their species.
 - A file's flights change only if its choices and their vanilla weights
   hash to what the data was made from; the EU and FUC discs both match. The
   area times and engagement time change on any disc where they read.
@@ -495,19 +495,19 @@ icon or a glow.
   wounding those flanks. Drawn again this way, a wounded monster costs its
   mesh's drawing twice.
 
-## Elite monsters
+## Dire monsters
 
-`elites.enabled` makes some large monsters elites, in the spirit of
+`elites.enabled` makes some large monsters Dire, in the spirit of
 World's Tempered and Sunbreak's Afflicted monsters. Each of a quest's
-large monsters is an elite at `elites.chance` percent (12 by default) in
-High and G Rank. Low Rank's elites are rare: 1% (never more than
+large monsters is Dire at `elites.chance` percent (12 by default) in
+High and G Rank. Low Rank's Dire monsters are rare: 1% (never more than
 `elites.chance`), from the Village's 2★ and the Gathering Hall's 1★, and
 none in the Village's 1★. The rank and stars are the quest file's own
 (`+0x44`: 2 High Rank, 5 G Rank, else Low; `+0x66` the stars), and a
 Village quest is one numbered 10000 to 11999.
 
-Which monsters are elites is settled before the quest, so the quest card
-can tell: a quest with an elite in it has a faint purple band behind its
+Which monsters are Dire is settled before the quest, so the quest card
+can tell: a quest with one in it has a faint purple band behind its
 name on the quest counter's card, on each of its pages. The roll is a hash
 of the quest, which of its large monsters' records it is, how many of that
 record are left and a round kept in the save (`elite_round`), which moves on when a quest ends (game_task
@@ -516,15 +516,15 @@ and each night, and a retried quest rolls again. In a quest whose monster
 comes back after each kill (10 Blangonga, on one record), each rolls on its
 own: a kill or capture takes one off the record's quantity (`+0x4`), which is
 in the hash. The card's band counts only the first of them, as the quest may
-end before a later one: one of those can be an elite unannounced. The patch lists each quest's large monster records
+end before a later one: one of those can be a Dire monster unannounced. The patch lists each quest's large monster records
 (`rf_elite_quests`: siege monsters left out), read from the quests on the
 disc as patched. The Training School's quests are left out too: they
 lend the gear and are set up for it. A quest not among the disc's own quest files
-(the Event and Challenge Quests, server quests, the endless hunts) has no elites. The card's band needs the quest card hook Key quests uses
-(`findKeyQuestSites`); without it, elites still roll, unannounced.
+(the Event and Challenge Quests, server quests, the endless hunts) has no Dire monsters. The card's band needs the quest card hook Key quests uses
+(`findKeyQuestSites`); without it, Dire monsters still roll, unannounced.
 
 Online, a party's quest rolls in the round of the hunter who posted it, so it
-has the same elites, and pays for them, on every screen (`blob/elite-share.c`).
+has the same Dire monsters, and pays for them, on every screen (`blob/elite-share.c`).
 Each disc in an Online Gathering Hall and on its quests broadcasts its round on
 the [shared socket](online-hall.md#the-features-shared-socket) (`ELT1`, 8
 bytes), at once, when it changes and every 2 seconds. Who posted the quest the game
@@ -540,21 +540,21 @@ same band in its poster's round, so it holds for one they join: the board draws 
 (EU 0x09A90858, `findBoardPage`), in the card's place, each frame while it asks whether to
 join, with the quest's ID at `+4` of its object and a pointer to the poster's MAC at `+0x1C`. A
 poster whose disc says no round has no band there. `hunt party elites` checks both with two
-hunters: the elites themselves, and the band by the page's colours.
+hunters: the Dire monsters themselves, and the band by the page's colours.
 
 A monster packet has the health left as it is on the console that runs the
 monster, and never the most it can have (EU 0x09ACD758 sends it, 0x09ACE878
 writes it). That console's first goes out as the monster is set up, before its
-blob scales it, and could reach a console that had: an elite at two thirds of
+blob scales it, and could reach a console that had: a Dire monster at two thirds of
 its health there (4400 of 6600, seen on EU), and for everyone if that console took it over
-before the next packet. So for 30 seconds after `blob/monsters.c` scales an
-elite another console runs, its exact full health from before is taken for the
+before the next packet. So for 30 seconds after `blob/monsters.c` scales a
+Dire monster another console runs, its exact full health from before is taken for the
 scaled one, until its health is anything else or this console has taken it
-over. That's only for an elite rolled in its poster's round, as another's
+over. That's only for a Dire monster rolled in its poster's round, as another's
 disc may not have it as one.
 
-It runs as blob code on the code loader. An
-elite:
+It runs as blob code on the code loader. A
+Dire monster:
 
 - has half again its health (at most 32767), and hits 30% harder;
 - moves 10% faster: its animations run 10% faster, except during moves
@@ -584,51 +584,51 @@ elite:
   species cannot enter are safe: it won't chase you there or leave its own
   area early, but it stays after you for that time and follows once you
   come back into an area it can reach. Once it's limping it's left alone to
-  limp off to rest, and a wounded elite resting in its nest stays there
+  limp off to rest, and a wounded Dire monster resting in its nest stays there
   unless it heals above its limp threshold;
 - never walks out of a fight: while it's after you in its area, its time
   there doesn't run out, so it leaves only when it's limping;
 - is 15% bigger than the quest made it (at most 250%), which the Guild
   Card doesn't record: its size records stay what the quest rolled;
-- has a faint purple pulse, like World's tempered monsters: its hide turns
-  a little redder and bluer and darker in green every five seconds or so,
-  and back. Other monsters of its species keep
+- has a very faint purple sheen: its hide turns 2% redder, 3% bluer and 4%
+  darker in green at most, every five seconds or so, and half back. Other monsters of its species keep
   their colours, the next of a quest with several too: the game sets it up in
   the same body with the materials and the damage it takes to enrage as they
-  were, so an elite's are taken off it first.
+  were, so a Dire monster's are taken off it first;
+- has scars of its own if it's a Tigrex or a Khezu ([Dire monsters' scars](dire.md)).
 
 The game itself makes each monster that comes back in such a quest stronger
 than the last: 5% bigger, up to its species' largest (EU 0x0886A8AC), and a
-step up in health and attack. That goes for elites and others alike.
+step up in health and attack. That goes for Dire monsters and others alike.
 
-Each elite in a quest adds a draw to the main reward (on top of what's
+Each Dire monster in a quest adds a draw to the main reward (on top of what's
 there, so the Hunter's Pact's extra draws stay: the pact offers only draws
-that fit in the game's 9, so where both don't, it's the elite's that's
+that fit in the game's 9, so where both don't, it's the Dire monster's that's
 lost) and half the quest's zenny and points again; the first also makes
 the main reward's rarer items (those below the average chance) half again
-as likely. An elite the quest's goals name
+as likely. A Dire monster the quest's goals name
 (`rf_needed_monster`: to hunt, or to drive off as an elder dragon is) adds them as it shows up, and
 so does an emergency's second monster. Another adds them once it's slain or captured, while the hunt is on: about
 three in ten quests with a large monster have one the goals don't name, and the hunter may never meet
 it (Slay 50 Hornetaurs' Daimyo Hermitaur). The earlier monsters of a "Hunt all" quest are such ones
 too, as its goal names only the last: they've all paid by its end. The pact's offers leave its draw room
-if it's out by then (`rf_elite_owed`), as they do a target's. A monster's [Fortune](guild-perks.md) doubles what an elite made of the
+if it's out by then (`rf_elite_owed`), as they do a target's. A monster's [Fortune](guild-perks.md) doubles what a Dire monster made of the
 chances, whichever comes first, and tells the rare rewards by the quest's own (`rf_elite_unraised`), as Poogie's luck does. The quest object has its own copy of
 the zenny (`+0x14`), which is what's paid, made with the faint's penalty
-(`+0x18`) as the quest is set up (EU 0x08869DC0), before any monster: the elite's
+(`+0x18`) as the quest is set up (EU 0x08869DC0), before any monster: the Dire monster's
 share goes on that, up to 999,999z, and on the file's, which has no say in the pay.
 The loader is made to read the file again next time, so a retry starts from the quest's own.
-The penalty goes up by the same share, so an elite, early or in a later wave,
+The penalty goes up by the same share, so a Dire monster, early or in a later wave,
 leaves the hunter as many faints as before (the quest fails when one leaves no zenny).
 An [emergency's](emergency-quests.md) second hunt starts from the zenny the first one's faints left,
-and its elites' is taken back off that: the stake pays it already.
+and its Dire monsters' is taken back off that: the stake pays it already.
 The Hunter's Pact is told (`rf_pact_reward_moved`), so a jackpot lost later leaves
-the elite's zenny, and tells back what it took (`rf_elite_zenny_moved`); so is Guild
-Insurance. Connections' tenth goes on the elites' zenny too, whenever they come. On the reward screen, the draws
-the elites added are tinted purple, labelled **Elite Reward** and stamped
+the Dire monster's zenny, and tells back what it took (`rf_elite_zenny_moved`); so is Guild
+Insurance. Connections' tenth goes on the Dire monsters' zenny too, whenever they come. On the reward screen, the draws
+the Dire monsters added are tinted purple, labelled **Dire Reward** and stamped
 with a purple gem ([Reward screen categories](quests.md#reward-screen-categories));
 on an arena quest, whose roll makes a fixed number of draws, none would be
-(only the Training School has those, and it has no elites).
+(only the Training School has those, and it has no Dire monsters).
 
 Health and attack go through the monster boosts the Hunter's Pact
 shares (`blob/monsters.c`), so the two compose, and all of it multiplies whatever

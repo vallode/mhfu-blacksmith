@@ -15,7 +15,7 @@ others.
 The Wardrobe's looks, [hall equipment](village.md#hall-equipment), [hunt
 statistics](hunt-stats.md), [hunter marks](#hunter-marks), [signal
 bars](#signal-bars), [event quests](#event-quests-from-the-server), [pact
-votes](pact-online.md), [elites](monsters.md#elite-monsters), [away hunters](away-hunters.md), [hunters on time](hall-moves.md) and
+votes](pact-online.md), [Dire monsters](monsters.md#dire-monsters), [away hunters](away-hunters.md), [hunters on time](hall-moves.md) and
 [the list of halls opened in one](#from-inside-a-hall) share one PDP socket, port 20109 (PPSSPP adds its
 offset), `blob/net-share.c`. It is open while the game's ad hoc net is up
 (the hall and its quests), tried again every second if it won't open. In the
@@ -646,7 +646,7 @@ afresh at quest `+0x7C1` (`draws` × 32/32, then Luck's chance of more, ten
 at most), a Slay list's is EU 0x089A7F84 (32, 32, 32, 32, 22, 22) after
 0x088701D8(quest) counts a slain monster of the quest, and an extra list's
 EU 0x089A7F64 (32). Every passing pick fills the next of 16 slots.
-Whetstone's reward hooks that change a main list (pact, elites, Hoard)
+Whetstone's reward hooks that change a main list (pact, Dire monsters, Hoard)
 change the first one only, and the reward colours label the lists after it
 Bonus.
 

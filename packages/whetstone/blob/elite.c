@@ -13,7 +13,7 @@
  * Quest Board's page of one another hunter posted. An elite
  * has more health, hits harder, moves faster, pauses less between moves,
  * recovers and turns faster, enrages sooner and for longer, and is bigger,
- * and its hide has a faint purple pulse. The
+ * and its hide has a barely there purple sheen. The
  * quest pays out more for it, from the start if it's what the quest is for,
  * else once it's slain or captured, and the reward screen marks its draws with
  * a purple gem (reward-colors.c).
@@ -140,9 +140,9 @@ static const u8 BAND[3] = {0xb8, 0x38, 0xd8};
 /*
  * The tint: each colour channel times (256 + TINT[c] × pulse / 256) / 256,
  * pulse rising and falling between PULSE_LOW and 256 every PULSE_FRAMES:
- * purple, more red and blue and darker in green.
+ * a hint of purple, a few percent at most, that leaves the hide its own colour.
  */
-static const s16 TINT[3] = {30, -60, 40};
+static const s16 TINT[3] = {5, -10, 7};
 #define PULSE_LOW 128
 #define PULSE_FRAMES 150
 /* What an elite adds to its quest: draws, zenny and points per elite, and rarer items' odds once. */
@@ -356,6 +356,10 @@ static int spawn_is_elite(u8 *m, u32 round) {
   }
   return 0;
 }
+
+/* Whether a manager slot's monster is one, for its scars (dire.c): on its carcass too, which the hook's `who` leaves. */
+int rf_elite_slot(u32 k);
+int rf_elite_slot(u32 k) { return k < MANAGER_SLOTS && slots[k].elite; }
 
 /* For Hunt Statistics: a monster the hunter hasn't met too, by the roll meeting it would make. */
 u32 rf_elite_is(u8 *m, u32 roll) {

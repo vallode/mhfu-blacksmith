@@ -19,6 +19,7 @@ import { decodeObjects } from "../blob/link.js";
 import { WOUNDS_OBJECTS } from "../blob/wounds-object.js";
 import type { LoaderFeature } from "../mods.js";
 import { findBloodColours } from "./crab-blood.js";
+import { direScars } from "./dire.js";
 import { findHitSite } from "./game-hooks.js";
 import { findMonsterExterns } from "./monster-hp.js";
 import { prepareSilhouette } from "./silhouette.js";
@@ -37,9 +38,14 @@ export const monsterWounds: LoaderFeature = {
     const { ovl } = game.gameTask;
     const monsters = findMonsterExterns(ovl.reader.buf, ovl);
     if (typeof monsters === "string") return monsters;
+    // A Dire monster's scars, drawn by the same code.
+    const dire = settings["elites.enabled"] ? direScars(game.eboot!) : null;
+    const scars = typeof dire === "string" ? null : dire;
     return {
-      objects: woundObjects(),
+      objects: [...woundObjects(), ...(scars?.objects ?? [])],
+      ...(scars && { data: scars.data, disc: scars.disc }),
       externs: {
+        ...scars?.externs,
         // 2: a carapaceon's wound bleeds blue (crab-blood.ts); 1: red, as every other's.
         // Red too when the hits' blood stays as the game has it.
         rf_wounds_blue:
@@ -60,7 +66,8 @@ export const monsterWounds: LoaderFeature = {
         notes: [
           "A large monster's part that flinches three times is wounded, its hide scored or its shell cracked on the side it was hit from; hits there do 15% more, and its next flinch bursts the wound for that flinch's threshold in bonus damage, with no extra flinch.",
         ],
-        lines: [],
+        lines:
+          typeof dire === "string" ? [{ where: "Dire monsters", text: `no scars: ${dire}` }] : [],
         summary: "Monster wounds: on",
       },
     };

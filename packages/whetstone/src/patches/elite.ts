@@ -1,5 +1,5 @@
 /**
- * Elite monsters (`elites.enabled`): now and then a large monster in a quest is a
+ * Dire monsters (`elites.enabled`): now and then a large monster in a quest is a
  * stronger version of itself, and its quest pays more. Blob code
  * (`blob/elite.c`) runs on the shared monster boosts (`blob/monsters.c`, on
  * the code loader's quest frame hook), which scale its health and attack;
@@ -400,7 +400,7 @@ export function findMonsterBase(plan: LoaderPlan): Record<string, number> | stri
   return { ...found, ...findCaptureExterns(game.eboot!, segment, ovl.reader.buf, ovl) };
 }
 
-/** Elite monsters. Returns whether their quicker recoveries need the motion tails' table. */
+/** Dire monsters. Returns whether their quicker recoveries need the motion tails' table. */
 export function prepareElites(
   plan: LoaderPlan,
   base: Record<string, number> | string | null,
@@ -420,7 +420,7 @@ export function prepareElites(
           : { ...found, ...elite };
   }
   if (typeof found === "string") {
-    reports.push(notApplied("Elite monsters", found));
+    reports.push(notApplied("Dire monsters", found));
     return false;
   }
   // The quest counter's card: a band behind the name of a quest with an elite.
@@ -429,10 +429,7 @@ export function prepareElites(
   const text = typeof sites === "string" ? sites : findTextExterns(game.eboot!, sites);
   if (typeof card === "string" || typeof text === "string") {
     reports.push(
-      notApplied(
-        "Elite monsters on the quest card",
-        typeof card === "string" ? card : String(text),
-      ),
+      notApplied("Dire monsters on the quest card", typeof card === "string" ? card : String(text)),
     );
     // Never read without the card: any address will do.
     const fallback = found.rf_quest!;
@@ -466,7 +463,7 @@ export function prepareElites(
       // Without it, no call's target is 1.
       plan.externs.rf_elite_page = typeof page === "string" ? 1 : page.target;
       if (typeof page === "string") {
-        reports.push(notApplied("Elite monsters on the Quest Board", page));
+        reports.push(notApplied("Dire monsters on the Quest Board", page));
       } else {
         plan.boardPageCalls = [{ ...page, overlay: game.lobbyTask }];
       }
@@ -474,8 +471,8 @@ export function prepareElites(
   }
   plan.elites = true;
   const idleWhy = idleCapProblem(ovl.reader.buf);
-  if (idleWhy) reports.push(notApplied("Elite monsters' shorter pauses", idleWhy));
+  if (idleWhy) reports.push(notApplied("Dire monsters' shorter pauses", idleWhy));
   const tailWhy = tailSpeedProblem(ovl.reader.buf);
-  if (tailWhy) reports.push(notApplied("Elite monsters' quicker recoveries", tailWhy));
+  if (tailWhy) reports.push(notApplied("Dire monsters' quicker recoveries", tailWhy));
   return !tailWhy;
 }

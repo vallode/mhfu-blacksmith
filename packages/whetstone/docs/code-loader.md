@@ -86,7 +86,7 @@ Of EU's 607,112 with every randomfu option on:
 - code, 258 KB: 257,664;
 - zeroed buffers, 118 KB: 118,402, mostly `ratio.c` (32,828) and the area
   exits (29,964), then the weapon tree, item sets, new gear, favorites and
-  elites (4 to 10 KB each);
+  Dire monsters (4 to 10 KB each);
 - read-only data, 75 KB: 74,898, of which the Guild perks' is 62,713;
 - per-disc tables, 152 KB: 152,160, of which the Bestiary's is 83 KB, then
   the Unknown Monster quests' (26 KB) and the pact's (23 KB);
@@ -224,7 +224,7 @@ indexes, 2 and 18 KB, are in the blob.
 - `linkBlob` gives the table's name the place it starts in the file, not an
   address, and the build id covers it. The image is padded to 256 bytes as with
   a bank, so the loader's read stops short of it.
-- `rf_disc_page(at, bytes, check)` (`blob/disc-page.c`) reads a page, up to 5 KB
+- `rf_disc_page(at, bytes, check)` (`blob/disc-page.c`) reads a page, up to 12 KB
   (`RF_DISC_PAGE_BYTES`), into one buffer every such table shares, and gives it
   back at once while it's still there. A feature asks for its page each frame it
   uses it, or copies out what it needs, as the Item List does.
@@ -838,7 +838,7 @@ hooks 0, 1, 2 and 4, with `monsters.c`, and a reward pool made per seed
 `packages/whetstone/test/pact*.test.ts` run it in the interpreter against a fake quest, HUD,
 hunter, pad, printer and save.
 
-## Elite monsters
+## Dire monsters
 
 `blob/elite.c` registers a booster with the shared monster boosts
 (`blob/monsters.c`, from randomfu's Hunter's Pact), which ask it once a frame,
@@ -857,9 +857,9 @@ health's manager and species table:
 | `rf_elite_chance` | the chance in percent (a constant)               |            |            | the setting                          |
 
 A monster rolls the first frame the shared boosts see it set up and alive
-([Elite monsters](monsters.md#elite-monsters) has what the roll is made
+([Dire monsters](monsters.md#dire-monsters) has what the roll is made
 from; the random streams only start a save's first round); a new monster in
-its slot, or a new quest, rolls again. For an elite the booster adds 50%
+its slot, or a new quest, rolls again. For a Dire monster the booster adds 50%
 HP and 30% attack, and writes the rest whenever the game has written it
 anew: the speed bonus (`+0x769`) when it's 0; the rage threshold (`+0x570`)
 when it equals the species' (`+0x1AC` of its table entry, then `+0`); the
