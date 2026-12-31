@@ -21,7 +21,7 @@
  * overlay has the same word at the same ten places (JP 0x09A80E1C to
  * 0x09A9FCC0) already.
  *
- * Two of the game's own bugs, which that brings out, are fixed on every disc:
+ * The game's own bugs there are fixed on every disc:
  *
  * - The models load through the lobby's queue of eight requests, which also
  *   has other hunters arriving (type 1) and leaving (2) and the hunter's own
@@ -32,6 +32,11 @@
  * - △ (whose armor) puts the cursor back on the first row, and with the
  *   cursor there already the model stayed the last list's. It counts as a
  *   move now.
+ * - The model is drawn over the scene's depth, which its draw (0x09AB5790)
+ *   first covers with a clear sprite at the farthest depth. It set neither the
+ *   depth writes nor an alpha test that lets a clear sprite by, so with either
+ *   as something drawn before left it, the hunters and the ground behind the
+ *   window cut through the model. It sets both now.
  */
 import type { Edits } from "../edits.js";
 import type { LoadedOverlay } from "../game/load.js";
@@ -72,6 +77,24 @@ const WHOSE = [0xa680003a, 0xa6800032, 0xa680003c, 0xae800040, 0xa680003c, 0x240
 const WHOSE_AGAIN = 4;
 /** `li $s0, -1`: the cursor's place as the step began, which its end compares with the new one. */
 const LI_S0_NONE = 0x2410ffff;
+
+/**
+ * The sprite's state in the model's draw: its alpha test (`lui; ori 6`, above
+ * 0), blending on, and the blend's mode. That mode is spare: the game opens the
+ * last HUD layer (14) with the same one every frame, whatever is in it, and
+ * nothing is drawn between that layer and the model's (16).
+ */
+const COVER = [
+  ...[0x3c06dbff, 0x34dec007, null, 0x25070004, null, 0x34c50006, 0xad050004, null, null],
+  ...[0x3c062100, null, 0x25070004, null, 0x34c50001, 0xad050004, null, null],
+  ...[0x3c07df00, 0x34e70032, null, 0x25280004, null, 0xad270004],
+];
+/** The test becomes `ori 1`, always, and the mode the depth writes, on. */
+const COVERED: readonly Write[] = [
+  [5 * 4, 0x34c50001],
+  [17 * 4, 0x3c07e700],
+  [18 * 4, 0x34e70000],
+];
 
 /** One word written: its place in the overlay, and what goes there. */
 type Write = readonly [at: number, word: number];
@@ -121,11 +144,14 @@ function previewWrites(lobbyTask: LoadedOverlay, fucomplete: boolean): Write[] |
   ) {
     return "the lists' steps don't match";
   }
+  const [cover, ...covers] = find(COVER);
+  if (cover === undefined || covers.length) return "the model's draw doesn't match";
   return [
     ...reads.map((at): Write => [at, (INSTALLED | (rt(buf.readUInt32LE(at)) << 16)) >>> 0]),
     ...requests.flatMap((at) => requestWhenFree(buf, at)),
     ...forgets.map((at): Write => [at + FORGET_CLEAR * 4, NOP]),
     [whose[0]! + WHOSE_AGAIN * 4, LI_S0_NONE],
+    ...COVERED.map(([at, word]): Write => [cover + at, word]),
   ];
 }
 
