@@ -258,7 +258,7 @@ load is `li …, 1`, so the lists also keep taking buttons while a model loads.
 The option itself stays off. FUComplete has the same words in the same places
 already.
 
-Two of the game's bugs come out with it, fixed on every disc, FUComplete's too:
+The game's bugs there are fixed on every disc, FUComplete's too:
 
 - A model loads through the lobby's queue (`*0x09B23690`, eight requests of
   0x84 bytes, a type first), which also has hunters arriving (1) and leaving
@@ -270,6 +270,13 @@ Two of the game's bugs come out with it, fixed on every disc, FUComplete's too:
 - △ in Create Armor (whose armor) goes to the first row, and a model is asked
   for only when the row changes: from the first row, the last list's piece
   stayed. △ now counts as a move.
+- The model could be cut by the hunters and the ground behind its window. It's
+  drawn over the scene's depth, which its draw (EU 0x09AB5790) first covers with
+  a clear sprite at the farthest depth, trusting what was drawn before to have
+  left depth writes on and the alpha test off. HUD text in the last layer leaves
+  the test on, which drops a clear sprite. The draw now writes depth and passes
+  any alpha itself. A player's screenshot showed the cut; what set it off there
+  isn't known, but either state left wrong gives the same picture on EU.
 
 In the Gathering Hall's smithy online, nothing is shown while the hall's second
 hunter is there or arriving (the Weapon Tree's □ opens on the stats). The viewer
