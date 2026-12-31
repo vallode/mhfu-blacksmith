@@ -242,13 +242,16 @@ static inline u8 rf_warnings_left(s32 ticks) {
 #define GROUP_DOWN 3             /* a hunter fainted, until the cart has given the health back */
 #define GROUP_GESTURE 6          /* a hunter's Wave, Bow and the rest */
 #define UNIT_ACTION 0x299        /* u8: the action's ID */
+#define UNIT_STEP 0x1d5          /* u8: the running action's step: 0 until its first frame, which starts its motion */
 #define UNIT_AREA 0x29a          /* u16: its area, the stage ID: AREA_* out of a quest */
 #define UNIT_HP 0x2e4            /* s16: health */
 #define UNIT_ROLL 0x322          /* u16: its action's or move's random number, sent with it online */
 #define UNIT_MOTION_FRAME 0x90   /* f32: its first animation channel's frame, two a game frame as a rule */
+#define UNIT_MOTION_SPEED 0x94   /* f32: how far that channel goes a frame */
 #define UNIT_MOTION_STATE 0xbc   /* u16, that channel's: */
 #define UNIT_MOTION_PLAYING 1    /* of it: the animator is playing a motion */
 #define UNIT_MOTION_LOOPS 2      /* of it: the motion loops */
+#define UNIT_MOTION_BLENDING 0xbe /* s8: not 0 while the last motion blends into it, at its first frame */
 /* u16: the motion record + 1000; a hunter's lower body, then upper */
 #define UNIT_MOTION 0x324
 /* A hunter's motion, as the game's motion call (EU 0x088D5C34) sets it: the upper body's ID is

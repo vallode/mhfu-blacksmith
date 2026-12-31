@@ -69,6 +69,8 @@ function world({ species = LAO, area = 30, hunters = [START] } = {}) {
     }
   };
   animation(50);
+  cpu.setU16(MONSTER + 0xbc, 3);
+  cpu.setU8(MONSTER + 0x1d5, 1);
   const go = (at: number) => cpu.setU16(MONSTER + 0x29a, at);
   go(area);
   const hunter = (place: number, at: number, active = 1) => {
@@ -199,30 +201,43 @@ test("an empty slot, no manager, a bad pointer or no quest: nothing happens", ()
 });
 
 /**
- * The frames of a move the game looks at: each frame it steps the animation by
- * the speed its bonus makes, then looks from there to a step ahead.
+ * Each tick the move's action looks for its moments from the frame it's at to
+ * a step ahead, the animation is stepped by the speed the bonus makes, and the
+ * move's attacks look the same way.
  */
-test("no moment of a move is lost, or comes twice, as its pace changes", () => {
+test("no moment of a move is lost as its pace changes, and once only for its attacks as it's raised, its action as it slows", () => {
   const w = world();
   w.animation(0);
-  const seen: number[] = [];
+  const read = (at: number) => {
+    const buf = Buffer.alloc(4);
+    buf.writeUInt32LE(w.cpu.u32(at) >>> 0);
+    return buf.readFloatLE();
+  };
+  const seen = { action: 0, attack: 2 };
+  let raised = 0;
+  let slowed = 0;
   for (let k = 0; k < 60; k++) {
+    const before = w.frames()[0]!;
+    assert.ok(before <= seen.action, `the action's look ${k}`);
+    if (slowed) assert.equal(before, seen.action);
+    seen.action = before + read(FRAMES[0]! + 4);
     const speed = (2 * (100 + w.cpu.u8(BONUS))) / 100;
-    const at = w.frames()[0]! + speed;
+    const at = before + speed;
     w.animation(at, speed);
-    for (let f = at; f < at + speed; f++) seen.push(f);
+    assert.ok(at <= seen.attack, `the attacks' look ${k}`);
+    if (raised) assert.equal(at, seen.attack);
+    seen.attack = at + speed;
     if (k % 7 === 3) w.hunter(0, 30);
     if (k % 7 === 6) w.hunter(0, START);
-    w.frame();
+    const was = w.cpu.u8(BONUS);
+    const now = w.frame();
+    raised = now > was ? 1 : 0;
+    slowed = now < was ? 1 : slowed && now === was ? 1 : 0;
   }
-  assert.ok(seen.length > 150);
-  assert.deepEqual(
-    seen,
-    seen.map((_, k) => 2 + k),
-  );
+  assert.ok(seen.attack > 150);
 });
 
-test("its animations go back by the step it gains, and on by the one it loses", () => {
+test("its animations go back by the step it gains, and stay as it slows", () => {
   const w = world();
   w.cpu.setU8(BONUS, 50);
   w.cpu.setU32(RATE, bits(2));
@@ -234,7 +249,7 @@ test("its animations go back by the step it gains, and on by the one it loses", 
   w.animation(56, 8);
   w.hunter(0, 30);
   assert.equal(w.frame(), 50);
-  assert.deepEqual(w.frames(), [58, 58, 58, 58]);
+  assert.deepEqual(w.frames(), [56, 56, 56, 56]);
 });
 
 test("a move too young to go back in waits; an animation it isn't using stays at 0", () => {
@@ -245,6 +260,47 @@ test("a move too young to go back in waits; an animation it isn't using stays at
   w.cpu.setU32(FRAMES[3]!, 0);
   assert.equal(w.frame(), 100);
   assert.deepEqual(w.frames(), [0, 0, 0, 0]);
+});
+
+test("a hunter who comes as its walk starts over gets its own speed at once", () => {
+  const w = world();
+  w.cpu.setU8(BONUS, 20);
+  assert.equal(w.frame(), 100);
+  w.animation(0, 4);
+  w.hunter(0, 30);
+  assert.equal(w.frame(), 20);
+  assert.equal(w.frame(), 20);
+});
+
+test("a motion's first step is the game's own, alone or not", () => {
+  // The last motion is over (+0xBC: not playing, not a loop), blends into the next (+0xBE), or
+  // is still on as a new action, yet to start its own, was picked (+0x1D5, its step).
+  for (const [state, blends, step] of [
+    [4, 0, 1],
+    [7, 1, 1],
+    [7, 0, 0],
+  ] as const) {
+    for (const area of [START, 30]) {
+      const w = world();
+      w.cpu.setU8(BONUS, 20);
+      assert.equal(w.frame(), 100);
+      w.hunter(0, area);
+      w.animation(60, 4);
+      w.cpu.setU16(MONSTER + 0xbc, state);
+      w.cpu.setU8(MONSTER + 0xbe, blends);
+      w.cpu.setU8(MONSTER + 0x1d5, step);
+      assert.equal(w.frame(), 20);
+      assert.equal(w.frame(), 20);
+      assert.deepEqual(w.frames(), [60, 60, 60, 60]);
+      w.cpu.setU16(MONSTER + 0xbc, 7);
+      w.cpu.setU8(MONSTER + 0xbe, 0);
+      w.cpu.setU8(MONSTER + 0x1d5, 1);
+      w.animation(2.4, 2.4);
+      w.frame();
+      w.animation(4.8, 2.4);
+      assert.equal(w.frame(), area === START ? 100 : 20);
+    }
+  }
 });
 
 test("its animations are left alone when its bonus is", () => {
