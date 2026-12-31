@@ -479,7 +479,6 @@ static void ran(void) {
   running = 0;
   if (save[PAUSE]) return;
   save[PAUSE] = PHOTO;
-  gesture_frame();
   u8 *r = renderer();
   if (r) {
     write_camera(r);
@@ -493,6 +492,7 @@ static void quest_frame(u8 *arg) {
   if (!on) return;
   if (rf_in_ram_words(arg)) scene_hunter = *(u8 **)(arg + HUD_HUNTER);
   if (running && !in_town) ran();
+  if (!in_town && save[PAUSE] == PHOTO) gesture_frame();
   draw_card(arg);
   if (panel) draw_panel(arg);
 }
@@ -519,7 +519,7 @@ static void town_call(u8 *arg) {
     }
     if (k == TOWN_HUD && rf_in_ram_words((void *)call->args[0])) {
       if (on) scene_hunter = *(u8 **)((u8 *)call->args[0] + HUD_HUNTER);
-      if (on && in_town && running) gesture_frame();
+      if (on && in_town) gesture_frame();
       if (on && in_town) draw_card((u8 *)call->args[0]);
       if (on && in_town && panel) draw_panel((u8 *)call->args[0]);
     }

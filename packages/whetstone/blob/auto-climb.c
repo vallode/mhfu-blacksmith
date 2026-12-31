@@ -53,7 +53,6 @@ extern const u8 rf_auto_climb_mode[];
 #define CONTROL_TAKEN 0x4    /* the pad's code started an action this frame (by EU 0x09A67778: not every one) */
 #define HUNTER_BUTTONS 0x480 /* u32: held */
 #define HUNTER_STICK_WAY 0x49c /* u16: the way the stick is over, on the screen */
-#define MOTION_RUNNING 0xbc /* u16: bit 0, the animator is playing a motion */
 /* The stick, on the screen. */
 #define STICK_UP 0x100000
 #define STICK_DOWN 0x400000
@@ -214,7 +213,7 @@ static void frame(u8 *hud) {
   if (*(u8 **)(hud + HUD_HUNTER) != climber || mode() == MODE_OFF) inwards = 0;
   if (inwards && still_in() && !climber[UNIT_ACTION_GROUP] &&
       climber[UNIT_ACTION] == ACTION_CLIMB_HIGH)
-    *(u16 *)(climber + MOTION_RUNNING) &= ~1;
+    *(u16 *)(climber + UNIT_MOTION_STATE) &= ~UNIT_MOTION_PLAYING;
   if (missed) stuck = 0;
   missed = 1;
 }

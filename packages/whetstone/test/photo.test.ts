@@ -1314,8 +1314,9 @@ test("a D-pad held while the panel was hidden doesn't repeat when it's shown aga
 });
 
 /** The hunter with an animator: what each of its steps was given, and the game's own state to compare. */
-function gesturing() {
-  const g = game({ gestures: true });
+function gesturing(inTown = false) {
+  const all = game({ gestures: true });
+  const g = inTown ? { ...all, frame: all.town } : all;
   const { cpu } = g;
   const HUNTER = 0x09a31000;
   const BONES = 0x09a60000;
@@ -1327,14 +1328,15 @@ function gesturing() {
   cpu.setU32(HUNTER + 0x200, bits(100));
   for (let k = 0; k < 21 * 0x250; k += 4) cpu.setU32(BONES + k, k);
   const state = () => {
-    const words = [0x90, 0x9c, 0xbc, 0x200, 0x324, 0x32c, 0x334, 0x614, 0x68c, 0x69c];
+    const words = [0x90, 0x9c, 0xbc, 0x200, 0x324, 0x32c, 0x334, 0x614, 0x68c, 0x69c, 0x700];
     return [
       ...words.map((at) => cpu.u32(HUNTER + at)),
       ...Array.from({ length: (21 * 0x250) / 4 }, (_, k) => cpu.u32(BONES + k * 4)),
+      ...Array.from({ length: (7 * 0x250) / 4 }, (_, k) => cpu.u32(0x09a70000 + k * 4)),
     ];
   };
   /** Each step: the motion it ran, and whether it loaded it. */
-  const steps: { motion: number; loaded: boolean }[] = [];
+  const steps: { motion: number; loaded: boolean; speed: number }[] = [];
   const places: number[] = [];
   // As the game's: a motion of 3 steps, which only Wave (620) loops, moving the hunter 5 a step.
   cpu.native.set(ANIMATE, (c) => {
@@ -1346,7 +1348,7 @@ function gesturing() {
     c.setU32(HUNTER + 0xbc, motion === 620 ? 3 : 1);
     c.setU32(HUNTER + 0x90, bits(motion === 620 ? frame % 6 : Math.min(frame, 6)));
     c.setU32(HUNTER + 0x200, bits(float(c.u32(HUNTER + 0x200)) + 5));
-    steps.push({ motion, loaded });
+    steps.push({ motion, loaded, speed: float(c.u32(HUNTER + 0x69c)) });
     return 0;
   });
   cpu.native.set(SKELETON, (c) => {
@@ -1354,13 +1356,30 @@ function gesturing() {
     for (let k = 0; k < 21; k++) c.setU32(BONES + k * 0x250 + 0xd0, 0xdead);
     return 0;
   });
-  cpu.native.set(HANGING, () => 0);
+  // The hanging parts: their swing, in the hunter, and their skeleton, each moved on from where it is.
+  const ARMOR = 0x09a70000;
+  cpu.setU32(HUNTER + 0xb20, ARMOR);
+  cpu.setU32(HUNTER + 0xb34, 7);
+  for (let k = 0; k < 7 * 0x250; k += 4) cpu.setU32(ARMOR + k, k);
+  cpu.setU32(HUNTER + 4, 3);
+  cpu.setU32(HUNTER + 0x410, 0x200);
+  cpu.setU32(HUNTER + 0x700, 1000);
+  const swings: number[] = [];
+  const last = ARMOR + 6 * 0x250 + 0x100;
+  cpu.native.set(HANGING, (c) => {
+    for (const at of [HUNTER + 0x700, last]) c.setU32(at, c.u32(at) + 1);
+    swings.push(c.u32(HUNTER + 0x700));
+    assert.equal(c.u32(last) - 6 * 0x250 - 0x100, swings.at(-1)! - 1000, "both the gesture's");
+    return 0;
+  });
   const before = state();
   g.frame();
   g.frame(L | R | START);
   g.frame();
   for (let k = 0; k < 4; k++) press(g, DOWN);
-  return { ...g, state, before, steps, places };
+  /** A pad read with no frame of the quest's or the town's after it. */
+  const padOnly = () => all.frame(0, 128, 128, false);
+  return { ...g, padOnly, state, before, steps, places, swings };
 }
 
 test("Gesture has the hunter make one over and over with the game stopped, and leaves nothing behind", () => {
@@ -1374,6 +1393,14 @@ test("Gesture has the hunter make one over and over with the game stopped, and l
   assert.equal(g.steps.filter((s) => s.loaded).length, 1, "it loops by itself");
   assert.equal(float(g.state()[3]!), 100, "the hunter hasn't moved");
   assert.ok(g.places.at(-1)! > g.places[0]!, "but for the pose");
+  // Between its steps only the bones are the gesture's: what looks at the hunter's motion (the
+  // village's ghosts, which send it) or sets its speed (Quick Sheathe) has the game's.
+  assert.deepEqual(g.state().slice(0, 11), g.before.slice(0, 11));
+  assert.notDeepEqual(g.state().slice(11), g.before.slice(11));
+  g.cpu.setU32(0x09a31000 + 0x69c, bits(1.3));
+  g.frame();
+  assert.equal(g.steps.at(-1)!.speed, 1, "nor does theirs reach the gesture");
+  g.cpu.setU32(0x09a31000 + 0x69c, g.before[9]!);
 
   // Bow plays once: started again each time it's over.
   g.steps.length = 0;
@@ -1382,6 +1409,8 @@ test("Gesture has the hunter make one over and over with the game stopped, and l
   assert.ok(g.steps.every((s) => s.motion === 621));
   assert.ok(g.steps.filter((s) => s.loaded).length >= 3);
 
+  // The hanging parts swing for the gesture from where they were, apart from the game's.
+  assert.equal(g.swings.at(-1), 1000 + g.swings.length);
   press(g, LEFT);
   press(g, LEFT);
   assert.deepEqual(g.state(), g.before, "Off");
@@ -1404,9 +1433,100 @@ test("a frame Time lets run has the hunter as the game left them, the gesture af
   assert.equal(g.cpu.u8(PAUSE), 0);
   assert.deepEqual(g.state(), g.before);
   g.steps.length = 0;
+  // The quest's frame a pad read late: the hunter stays the game's until it has run.
+  g.frame(0, 128, 128, false);
+  assert.equal(g.cpu.u8(PAUSE), 0);
+  assert.deepEqual(g.state(), g.before);
+  assert.equal(g.steps.length, 0);
   g.hud();
-  assert.deepEqual(g.steps, [{ motion: 620, loaded: false }], "it goes on from where it was");
+  assert.deepEqual(
+    g.steps,
+    [{ motion: 620, loaded: false, speed: 1 }],
+    "it goes on from where it was",
+  );
   assert.notDeepEqual(g.state(), g.before);
+});
+
+test("a new armor skeleton is taken afresh, the old one's memory left alone", () => {
+  const g = gesturing();
+  const HUNTER = 0x09a31000;
+  const [OLD, NEW] = [0x09a70000, 0x09a80000];
+  const words = (at: number) => Array.from({ length: 0x250 / 4 }, (_, k) => g.cpu.u32(at + k * 4));
+  press(g, RIGHT);
+  press(g, R); // Time
+  press(g, DOWN); // Next frame
+  // The frame let run loads other armor, and what was the old one's is another's.
+  g.frame(RIGHT, 128, 128, false);
+  g.cpu.setU32(HUNTER + 0xb20, NEW);
+  for (let k = 0; k < 7 * 0x250; k += 4) {
+    g.cpu.setU32(NEW + k, k);
+    g.cpu.setU32(OLD + k, 0x5a5a);
+  }
+  g.cpu.native.set(HANGING, (c) => (c.setU32(NEW, 0xbeef), 0));
+  g.hud();
+  g.frame();
+  assert.equal(g.cpu.u32(NEW), 0xbeef);
+  g.frame(START);
+  assert.equal(g.cpu.u32(NEW), 0, "the new one is put back");
+  assert.ok(words(OLD).every((w) => w === 0x5a5a));
+});
+
+test("hanging parts wait while the hunter isn't drawn, and swing once they are", () => {
+  const g = gesturing();
+  g.cpu.setU32(0x09a31004, 1);
+  press(g, RIGHT);
+  assert.equal(g.swings.length, 0);
+  g.cpu.setU32(0x09a31004, 3);
+  g.frame();
+  assert.equal(g.swings.length, 1);
+  g.frame(START);
+  assert.deepEqual(g.state(), g.before);
+});
+
+test("another hunter in the first one's place: the first gets their pose back", () => {
+  const g = gesturing();
+  press(g, RIGHT);
+  assert.notDeepEqual(g.state(), g.before);
+  g.cpu.setU32(HUD + 0x530, 0x09a90000);
+  g.cpu.setU32(0x09a90000 + 0x190, 0x09aa0000);
+  g.cpu.setU32(0x09a90000 + 0x1a4, 21);
+  g.cpu.native.set(ANIMATE, () => 0);
+  g.cpu.native.set(SKELETON, () => 0);
+  g.frame();
+  assert.deepEqual(g.state(), g.before);
+});
+
+test("in town the gesture is a step a frame of the town's, and none once it has gone", () => {
+  const g = gesturing(true);
+  press(g, RIGHT);
+  g.steps.length = 0;
+  g.frame();
+  g.frame();
+  assert.deepEqual(
+    g.steps.map((s) => s.motion),
+    [620, 620],
+  );
+  const loaded = g.state();
+  g.padOnly();
+  assert.equal(g.steps.length, 2);
+  assert.deepEqual(g.state(), loaded);
+  press(g, LEFT);
+  assert.deepEqual(g.state(), g.before, "Off");
+  press(g, RIGHT);
+  assert.notDeepEqual(g.state(), g.before);
+  g.frame(START);
+  assert.deepEqual(g.state(), g.before, "and as photo mode ends");
+});
+
+test("once the quest's frames stop, the hunter's memory, which may be another's, is left alone", () => {
+  const g = gesturing();
+  press(g, RIGHT);
+  g.steps.length = 0;
+  const loaded = g.state(); // what's there now
+  for (let k = 0; k < 3; k++) g.frame(0, 128, 128, false);
+  assert.equal(g.steps.length, 0);
+  g.frame(START, 128, 128, false);
+  assert.deepEqual(g.state(), loaded);
 });
 
 test("without the hunter's animator Gesture isn't on the page", () => {
