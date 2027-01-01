@@ -7,6 +7,10 @@
 #ifndef RF_GAME_H
 #define RF_GAME_H
 
+/* The table of texture files that stay loaded (its base in a global): {u32 set, file, bytes} each. */
+#define RESIDENT_SETS_AT 0x83c030u
+#define RESIDENT_SETS 512u
+
 /* The text printer (the HUD's print routines take it). */
 #define PRINTER_GLYPH_W 0x12c
 #define PRINTER_GLYPH_H 0x12d

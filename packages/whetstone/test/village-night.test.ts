@@ -40,6 +40,8 @@ const LIST_GLOBAL = 0x089cc000;
 const CAMERA_GLOBAL = 0x089cbbe4;
 const DRAW_TARGET = 0x0884bb58;
 const TOWN_TARGET = 0x088346c0;
+const PHOTO_ON = 0x08871000;
+const PHOTO_HELD = 0x08871100;
 const INIT_PAC_TARGET = 0x088c6df8;
 const QUEST_FRAME_TARGET = 0x0883f270;
 const CALL_DRAW = 0x0888fdb0;
@@ -61,6 +63,8 @@ const MUSIC_GLOBAL = 0x08a62d8c;
 const MUSIC = 0x09300000;
 const PLAY_TARGET = 0x08882e24;
 const STOP_TARGET = 0x08882f58;
+const VOLUME_TARGET = 0x08882c24;
+const CALL_VOLUME = 0x09a78140;
 const CALL_PLAY = 0x09a74920;
 // The music's tracks: the global holding them, and the village's in its slot (EU's 9th).
 const TRACKS_GLOBAL = 0x08a62d94;
@@ -201,8 +205,9 @@ function makeMinimalTmh(count: number): Buffer {
 
 function makeSyntheticSt139Pac(
   shape = { staticMeshes: 22, dynamicMeshes: 20, textures: 42 },
-  /** Static mesh 4's vertices, in place of the Item Shop's two. */
+  /** Static mesh `roomMesh`'s vertices, in place of the Item Shop's two. */
   roomVertices?: { color: number; pos: [number, number, number] }[],
+  roomMesh = 4,
 ): {
   pac: Buffer;
   shopVertOff: number;
@@ -215,21 +220,26 @@ function makeSyntheticSt139Pac(
     new Map([
       [0, { blend: 0xdf000032, vertices: [{ color: 0xffff, pos: [0, 1000, 0] }] }],
       [
-        4,
+        roomMesh,
         {
           blend: 0xdf000032,
           vertices: roomVertices ?? [
-            { color: 0xfccc, pos: [10960, -600, 9208] }, // Item Shop interior (below max_y -480)
-            { color: 0xfccc, pos: [10960, -250, 9208] }, // Shop roof (above max_y -480)
+            { color: 0xfccc, pos: [10960, -600, 9208] }, // Item Shop interior (below max_y -200)
+            { color: 0xfccc, pos: [10960, -150, 9208] }, // Shop roof (above max_y -200)
           ],
         },
       ],
     ]),
   );
-  const dynamicPmo = makeMinimalPmo(
-    shape.dynamicMeshes,
-    new Map([[0, { blend: 0xdf000032, vertices: [{ color: 0xffff, pos: [0, 0, 0] }] }]]),
-  );
+  const dynamicMeshes: Parameters<typeof makeMinimalPmo>[1] = new Map([
+    [0, { blend: 0xdf000032, vertices: [{ color: 0xffff, pos: [0, 0, 0] }] }],
+  ]);
+  if (shape.dynamicMeshes > 32) {
+    // The Farm's clouds and the haze over its sky.
+    dynamicMeshes.set(31, { blend: 0xdf000032, vertices: [{ color: 0x8355, pos: [0, 9000, 0] }] });
+    dynamicMeshes.set(32, { blend: 0xdf0000a2, vertices: [{ color: 0x5999, pos: [0, 9000, 0] }] });
+  }
+  const dynamicPmo = makeMinimalPmo(shape.dynamicMeshes, dynamicMeshes);
   const tmh = makeMinimalTmh(shape.textures);
   const lgt = Buffer.alloc(0xaa);
   lgt.writeUInt16LE(2, 0);
@@ -258,7 +268,7 @@ function makeSyntheticSt139Pac(
   });
   const dlBase = staticPmo.readUInt32LE(0x34);
   const vgTbl = staticPmo.readUInt32LE(0x24);
-  const m4Dl = offs[0]! + dlBase + staticPmo.readUInt32LE(vgTbl + 4 * 16 + 4);
+  const m4Dl = offs[0]! + dlBase + staticPmo.readUInt32LE(vgTbl + roomMesh * 16 + 4);
   return {
     pac,
     shopVertOff: m4Dl + 24 + 4,
@@ -285,6 +295,8 @@ function setupRuntime(mode = 1, collision = 1) {
       rf_night_draw: DRAW_TARGET,
       rf_night_collision: collision,
       rf_night_town: TOWN_TARGET,
+      rf_photo_on: PHOTO_ON,
+      rf_photo_held: PHOTO_HELD,
       rf_night_init_pac: INIT_PAC_TARGET,
       rf_night_bed_poll: 1,
       rf_night_school_alloc: SCHOOL_ALLOC_TARGET,
@@ -294,6 +306,7 @@ function setupRuntime(mode = 1, collision = 1) {
       rf_night_music: MUSIC_GLOBAL,
       rf_night_play: PLAY_TARGET,
       rf_night_stop: STOP_TARGET,
+      rf_night_volume: VOLUME_TARGET,
       rf_night_tracks: TRACKS_GLOBAL,
       rf_night_track: VILLAGE_TRACK,
       rf_night_riff: NIGHT_FILE.readUInt32LE(4),
@@ -315,6 +328,7 @@ function setupRuntime(mode = 1, collision = 1) {
         { call: CALL_LIGHTS_A, target: LIGHTS_A_TARGET },
         { call: CALL_LIGHTS_B, target: LIGHTS_B_TARGET },
         { call: CALL_PLAY, target: PLAY_TARGET },
+        { call: CALL_VOLUME, target: VOLUME_TARGET },
       ],
     },
     stubs: [DRAW_TARGET, TOWN_TARGET, INIT_PAC_TARGET, QUEST_FRAME_TARGET, SCHOOL_READY_TARGET],
@@ -322,6 +336,8 @@ function setupRuntime(mode = 1, collision = 1) {
   const { cpu, blob } = g;
   const hooks = g.hooks!;
   cpu.native.set(SCHOOL_ALLOC_TARGET, () => SCHOOL_BUF);
+  cpu.native.set(PHOTO_ON, () => 0);
+  cpu.native.set(PHOTO_HELD, () => 0);
   let nighttime = 0;
   cpu.native.set(ADD_SETTING, (c) => {
     nighttime = c.reg[4]! >>> 0;
@@ -337,7 +353,7 @@ function setupRuntime(mode = 1, collision = 1) {
   }
   // The music's calls, as [target, $a0-$a3].
   const music: number[][] = [];
-  for (const t of [PLAY_TARGET, STOP_TARGET]) {
+  for (const t of [PLAY_TARGET, STOP_TARGET, VOLUME_TARGET]) {
     cpu.native.set(t, (c) => {
       music.push([t, ...[4, 5, 6, 7].map((r) => c.reg[r]! >>> 0)]);
       return 0;
@@ -453,7 +469,7 @@ test("village-night.c transforms st139.pac in RAM at night with ceiling-clipped 
     if (cpu.u8(PAC_ADDR + sample.lgtOff + 2) === NIGHT_FOG_RED) break;
   }
   assert.equal(cpu.u8(PAC_ADDR + sample.lgtOff + 2), NIGHT_FOG_RED);
-  // Item Shop interior vertex (y = -610 < -480) warms (R > B).
+  // Item Shop interior vertex (y = -600 < -200) warms (R > B).
   const shopCol = cpu.u16(PAC_ADDR + sample.shopVertOff);
   const roofCol = cpu.u16(PAC_ADDR + sample.roofVertOff);
   assert.ok((shopCol & 0xf) > ((shopCol >> 8) & 0xf), "shop interior should glow warm");
@@ -476,11 +492,13 @@ test("village-night.c transforms st139.pac in RAM at night with ceiling-clipped 
   const pal = (image: number, entry: number) => [
     ...cpu.bytes(PAC_ADDR + sample.tmhOff + 16 + image * IMAGE_BYTES + PALETTE_AT + entry * 4, 3),
   ];
-  const dark = pal(0, 0);
-  const light = pal(0, 15);
+  const dark = pal(3, 0);
+  const light = pal(3, 15);
   assert.ok(dark[1]! / 140 < (light[1]! / 245) * 0.75, "dark colours are crushed harder");
   assert.ok(dark[2]! - dark[0]! < (200 - 120) / 2, "the night palette is desaturated");
   assert.ok(light[2]! > light[0]!, "what is bright by night is cool");
+  // A wall the fires light keeps a bright palette: its dark is in its vertices.
+  assert.ok(pal(0, 0)[1]! > dark[1]! * 2 && pal(0, 15)[1]! > light[1]!, "walls stay bright");
   // Embers stay lit; the flowers beside them in the same texture don't.
   assert.deepEqual(pal(14, 0), [0xe5, 0x89, 0x3b]);
   const flower = pal(14, 1);
@@ -492,7 +510,14 @@ test("village-night.c transforms st139.pac in RAM at night with ceiling-clipped 
   assert.deepEqual(pal(6, 0), [255, 160, 40]);
 
   // Now enter Hunter's House (0x42) while night is still active: indoor lighting untouched, tex[37] sunbeams zeroed.
-  const houseSample = makeSyntheticSt139Pac();
+  const houseSample = makeSyntheticSt139Pac(
+    undefined,
+    [
+      { color: 0xfccc, pos: [1926, 50, 781] }, // at the hearth
+      { color: 0xf000, pos: [3400, 50, 1000] }, // across the room, black by day's bake
+    ],
+    19,
+  );
   cpu.write(PAC_ADDR, houseSample.pac);
   cpu.setU16(SAVE + SAVE_STAGE, 0x42);
   cpu.call(initPacStub, [0, PAC_ADDR, 1]);
@@ -501,11 +526,47 @@ test("village-night.c transforms st139.pac in RAM at night with ceiling-clipped 
     0xdd,
     "House indoor fog/lighting stays warm",
   );
+  for (const at of [0x8a, 0x8e, 0x92, 0x96])
+    assert.equal(cpu.u8(PAC_ADDR + houseSample.lgtOff + at + 3), 0, "no daylight glare indoors");
+  // Out of the fires' reach a corner keeps a little light, with no tint; the hearth is far brighter.
+  assert.equal(cpu.u16(PAC_ADDR + houseSample.roofVertOff), 0xf222, "a dark corner of the House");
+  assert.ok((cpu.u16(PAC_ADDR + houseSample.shopVertOff) & 0xf) > 12, "the hearth's light");
   // tex[37] palette entry 0 (each minimal image is 128 bytes: 16 + 32 + 80, palette data at +64).
   const tex37Pal0 = PAC_ADDR + houseSample.tmhOff + 16 + 37 * 128 + 64;
   assert.equal(cpu.u8(tex37Pal0), 0);
   assert.equal(cpu.u8(tex37Pal0 + 1), 0);
   assert.equal(cpu.u8(tex37Pal0 + 2), 0);
+});
+
+test("village-night.c puts a wall's dark and its firelight in its vertices, and lights none past the fires' reach", () => {
+  const { cpu, blob, hooks } = setupRuntime(2);
+  nightVillage(cpu, blob, hooks.calls[2]!);
+  /** An evenly lit vertex by night, at each of two places, on a mesh with this texture. */
+  const shade = (texture: number) => {
+    const { pac, shopVertOff, roofVertOff } = makeSyntheticSt139Pac(undefined, [
+      { color: 0xfccc, pos: [10800, -560, 9400] }, // in the Item Shop
+      { color: 0xfccc, pos: [9700, -560, 10300] }, // out in the square
+    ]);
+    const pmo = pac.readUInt32LE(4);
+    const materials = pac.readUInt32LE(pmo + 0x30);
+    pac.writeUInt32LE(materials, pmo + 0x2c);
+    pac.writeUInt32LE(texture, pmo + materials + 8);
+    cpu.write(PAC_ADDR, pac);
+    cpu.setU16(SAVE + SAVE_STAGE, 0x8b);
+    cpu.call(hooks.calls[2]!, [0, PAC_ADDR, 1]);
+    return [shopVertOff, roofVertOff].map((at) => {
+      const c = cpu.u16(PAC_ADDR + at);
+      return [c & 0xf, (c >> 4) & 0xf, (c >> 8) & 0xf] as const;
+    });
+  };
+  const [near, far] = shade(0); // plaster and timber
+  assert.ok(near![0] >= 10 && near![0] > near![1] && near![1] > near![2], "gold by the fire");
+  assert.ok(
+    far![0] <= 4 && far![0] === far![1] && far![1] === far![2],
+    "dark and grey away from it",
+  );
+  const [, cliff] = shade(3); // its dark is in its palette
+  assert.ok(cliff![0] > far![0], "another texture's vertex keeps more");
 });
 
 test("village-night.c moves the first pixel of each graded texture to its nearest colour, so an HD pack's daytime art doesn't cover it", () => {
@@ -609,6 +670,119 @@ test("village-night.c's Nighttime setting switches it in game, over the disc's, 
   assert.equal(cpu.call(get, []), 0);
 });
 
+test("village-night.c draws the night by the pack that's loaded, whatever Nighttime says since", () => {
+  const { cpu, hooks, setting } = setupRuntime(1);
+  const set = cpu.u32(setting()! + 20);
+  const load = (stage: number, shape?: Parameters<typeof makeSyntheticSt139Pac>[0]) => {
+    cpu.write(PAC_ADDR, makeSyntheticSt139Pac(shape).pac);
+    cpu.setU16(SAVE + SAVE_STAGE, stage);
+    cpu.call(hooks.calls[2]!, [0, PAC_ADDR, 1]);
+  };
+  const sky = (stage: number) => {
+    frame(cpu, hooks, stage, [10509, -700, 8600]);
+    return cpu.u32(SKY_BUCKETS) !== 0;
+  };
+  const NIGHT = 1;
+  const DAY = 2;
+  for (const [stage, shape] of [
+    [0x8b, undefined],
+    [0x42, undefined],
+    [0x2e, { staticMeshes: 9, dynamicMeshes: 73, textures: 44 }],
+  ] as const) {
+    cpu.call(set, [NIGHT]);
+    load(stage, shape);
+    assert.ok(sky(stage), "night");
+    cpu.call(set, [DAY]);
+    assert.ok(sky(stage), "its own sky is gone from the pack, so ours stays");
+    load(stage, shape);
+    assert.ok(!sky(stage), "day, once it loads");
+    cpu.call(set, [NIGHT]);
+    assert.ok(!sky(stage), "no night over a day's pack");
+  }
+  // Nor over a pack it doesn't know, which it leaves as by day.
+  load(0x2e, { staticMeshes: 10, dynamicMeshes: 73, textures: 44 });
+  assert.ok(!sky(0x2e), "a stage pack of another shape");
+});
+
+test("village-night.c keeps the night while photo mode skips the town's HUD, and only then", () => {
+  const { cpu, hooks } = setupRuntime(2);
+  /** A scene drawn with no town HUD before it: whether it has the sky. */
+  const drawnAlone = () => {
+    cpu.setU32(SKY_BUCKETS, 0);
+    for (let b = 0; b < 32; b++) cpu.setU32(BUCKETS + b * 4, 0);
+    cpu.call(hooks.calls[0]!, [SCENE]);
+    return cpu.u32(SKY_BUCKETS) !== 0;
+  };
+  for (const [stage, shape] of [
+    [0x8b, undefined],
+    [0x2e, { staticMeshes: 9, dynamicMeshes: 73, textures: 44 }],
+  ] as const) {
+    cpu.write(PAC_ADDR, makeSyntheticSt139Pac(shape).pac);
+    cpu.setU16(SAVE + SAVE_STAGE, stage);
+    cpu.call(hooks.calls[2]!, [0, PAC_ADDR, 1]);
+    frame(cpu, hooks, stage, [10509, -700, 8600]);
+    assert.ok(!drawnAlone(), "no sky where the town's HUD doesn't draw: a quest");
+    cpu.native.set(PHOTO_ON, () => 1);
+    assert.ok(!drawnAlone(), "nor in photo mode there");
+    cpu.native.set(PHOTO_ON, () => 0);
+    frame(cpu, hooks, stage, [10509, -700, 8600]);
+    cpu.native.set(PHOTO_ON, () => 1);
+    for (let f = 0; f < 3; f++) assert.ok(drawnAlone(), `photo mode's frame ${f}`);
+    cpu.native.set(PHOTO_ON, () => 0);
+    assert.ok(!drawnAlone(), "over with photo mode");
+  }
+});
+
+test("village-night.c gives the Farm the village's sky, mirrored, in place of its dome and haze", () => {
+  const { cpu, hooks } = setupRuntime(2);
+  const shape = { staticMeshes: 9, dynamicMeshes: 73, textures: 44 };
+  const load = (stage: number, pac: Buffer) => {
+    cpu.write(PAC_ADDR, pac);
+    cpu.setU16(SAVE + SAVE_STAGE, stage);
+    cpu.call(hooks.calls[2]!, [0, PAC_ADDR, 1]);
+  };
+  /** The sky's world matrix, as the Layer 2 node writes it. */
+  const world = (stage: number) => {
+    frame(cpu, hooks, stage, [10509, -700, 8600]);
+    const node = cpu.u32(SKY_BUCKETS);
+    cpu.setU32(LIST_GLOBAL, LIST);
+    cpu.call(cpu.u32(cpu.u32(node) + 12), [node]);
+    const words = listWords(cpu);
+    const at = words.indexOf(0x3a000000);
+    return words.slice(at + 1, at + 10).map((w) => f24(w));
+  };
+  load(0x8b, makeSyntheticSt139Pac().pac);
+  const village = world(0x8b);
+  assert.ok(village.slice(6).some((v) => v !== 0));
+
+  const { pac } = makeSyntheticSt139Pac(shape);
+  const [stat, dyn] = [pac.readUInt32LE(4), pac.readUInt32LE(20)];
+  /** A mesh's table entry, and its display list's PRIM. */
+  const mesh = (pmo: number, m: number) => pmo + pac.readUInt32LE(pmo + 0x20) + m * 0x18;
+  const prim = (pmo: number, m: number) => {
+    const group = pmo + pac.readUInt32LE(pmo + 0x24) + pac.readUInt16LE(mesh(pmo, m) + 22) * 16;
+    return pmo + pac.readUInt32LE(pmo + 0x34) + pac.readUInt32LE(group + 4) + 12;
+  };
+  const colour = (pmo: number, m: number) => prim(pmo, m) - 12 + 24 + 4;
+  pac.writeUInt32LE(0x80000006, mesh(stat, 1) + 8);
+  pac.writeUInt32LE(0x80000006, mesh(stat, 2) + 8);
+  load(0x2e, pac);
+  const farm = world(0x2e);
+  assert.deepEqual(farm.slice(0, 6), village.slice(0, 6));
+  farm
+    .slice(6)
+    .forEach((v, k) => assert.ok(v === -village[6 + k]! || (v === 0 && village[6 + k] === 0)));
+
+  assert.equal(pac.readUInt32LE(prim(stat, 0)) >>> 24, 0x04);
+  assert.equal(cpu.u32(PAC_ADDR + prim(stat, 0)), 0, "the dome is not drawn");
+  assert.equal(pac.readUInt32LE(prim(dyn, 32)) >>> 24, 0x04);
+  assert.equal(cpu.u32(PAC_ADDR + prim(dyn, 32)), 0, "nor the haze");
+  assert.notEqual(cpu.u32(PAC_ADDR + prim(dyn, 31)), 0, "the clouds are");
+  assert.equal(cpu.u16(PAC_ADDR + colour(dyn, 31)), 0x8fff, "in one shade, as solid as by day");
+  assert.equal(cpu.u32(PAC_ADDR + mesh(stat, 1) + 8), 0x80000004, "the peaks stand out of the fog");
+  assert.equal(cpu.u32(PAC_ADDR + mesh(stat, 2) + 8), 0x80000006, "the shore doesn't");
+});
+
 test("village-night.c emits the third-nearest fire on GE Light 3 and 3D starfield+moon in Pokke Village, and stars-only in House", () => {
   const { cpu, blob, hooks } = setupRuntime();
   const drawStub = hooks.calls[0]!;
@@ -651,16 +825,16 @@ test("village-night.c emits the third-nearest fire on GE Light 3 and 3D starfiel
   for (let p = LIST; p < end; p += 4) cmds.push(cpu.u32(p));
   assert.ok(cmds.includes(0x1b000001), "should enable GE Light 3");
   assert.ok(cmds.includes(0x1b000000), "should disable GE Light 3 after Layer 5");
-  assert.ok(cmds.includes(0x0403018c), "should emit GU_TRIANGLES for 396 star+moon vertices");
+  assert.ok(cmds.includes(0x040303c0), "should emit GU_TRIANGLES for 960 star+moon vertices");
   assert.ok(cmds.includes(0x040300b4), "should emit GU_TRIANGLES for the 6 halos' 180 vertices");
   // The 5 ground pools: 50 triangles each, as indices into 31 points each.
   assert.ok(cmds.includes(0x040302ee), "should emit GU_TRIANGLES for the 5 pools' 750 indices");
 
-  // The ground mist: one sheet of 12 x 12 cells (864 indices), drawn at two heights.
-  assert.equal(cmds.filter((c) => c === 0x04030360).length, 2, "two sheets of ground mist");
+  // The ground mist: one sheet of 12 x 12 cells (864 indices).
+  assert.equal(cmds.filter((c) => c === 0x04030360).length, 1, "one sheet of ground mist");
   assert.ok(cmds.includes(0x1200091c), "the mist is drawn with u8 indices");
 
-  // Light 3 is a point light at the third-nearest source: past the shop and the Armory, the Smithy.
+  // Light 3 is a point light at the third-nearest source: past the shop and the Smithy, the Armory.
   const lt3 = cmds.indexOf(0x62000100);
   assert.ok(lt3 >= 0, "light 3 is a point light");
   const float = (w: number) => {
@@ -668,7 +842,7 @@ test("village-night.c emits the third-nearest fire on GE Light 3 and 3D starfiel
     b.writeUInt32LE((w & 0xffffff) << 8);
     return b.readFloatLE(0);
   };
-  assert.ok(Math.abs(float(cmds[lt3 + 1]!) - 11600) < 2, "at the Smithy's x");
+  assert.ok(Math.abs(float(cmds[lt3 + 1]!) - 11400) < 2, "at the Armory's x");
 
   // Now check Hunter's House (0x42): stars drawn in Layer 2, and no Light 3: its two sources take 0 and 1.
   cpu.setU16(HUNTER + 0x29a, 0x42);
@@ -688,7 +862,7 @@ test("village-night.c emits the third-nearest fire on GE Light 3 and 3D starfiel
   const houseCmds: number[] = [];
   for (let p = LIST; p < houseEnd; p += 4) houseCmds.push(cpu.u32(p));
   assert.ok(!houseCmds.includes(0x1b000001), "the House leaves Light 3 off");
-  assert.ok(houseCmds.includes(0x0403018c), "House should draw 3D starfield+moon through window");
+  assert.ok(houseCmds.includes(0x040303c0), "House should draw 3D starfield+moon through window");
   assert.ok(!houseCmds.includes(0x04030360), "House should not draw the village's mist");
   assert.ok(!houseCmds.includes(0x040300b4), "House should not draw outdoor village halos");
   assert.ok(!houseCmds.includes(0x040302ee), "House should not draw the village's pools");
@@ -740,7 +914,12 @@ test("village-night.c takes the Farm, the Felyne Kitchen and the Gathering Hall 
   assert.equal(f32(PAC_ADDR + farm.lgtOff + 0x0a), 26000);
   assert.ok(pal(farm, 3, 15)[0]! < 120, "the Farm's ground textures are graded");
   assert.ok(pal(farm, 1, 15)[2]! < 40, "the Farm's sky is near black");
-  assert.ok(pal(farm, 19, 15)[1]! < 60, "the Farm's far peaks are dark");
+  assert.ok(pal(farm, 19, 15)[1]! < 100, "the Farm's far peaks are dim");
+  // The day's glare over the screen, a colour a corner, is clear in all four.
+  for (const at of [0x8a, 0x8e, 0x92, 0x96])
+    assert.equal(cpu.u8(PAC_ADDR + farm.lgtOff + at + 3), 0, `glare at 0x${at.toString(16)}`);
+  // The moon hangs over the lake, at +z, and its light comes from there.
+  assert.ok(f32(PAC_ADDR + farm.lgtOff + 0x16) < 0, "the moon's light comes off the lake");
   assert.deepEqual(pal(farm, 36, 15), [0, 0, 0], "the rainbow is gone");
   assert.equal(
     cpu.u8(PAC_ADDR + farm.tmhOff + 16 + 36 * IMAGE_BYTES + PALETTE_AT + 15 * 4 + 3),
@@ -866,6 +1045,8 @@ test("village-night.c takes the Farm, the Felyne Kitchen and the Gathering Hall 
   // daylight go dark.
   const hallPack = load(0x55, { staticMeshes: 4, dynamicMeshes: 9, textures: 29 });
   assert.equal(cpu.u8(PAC_ADDR + hallPack.lgtOff + 2), 0xdd, "the Hall's fog stays");
+  for (const at of [0x8a, 0x8e, 0x92, 0x96])
+    assert.equal(cpu.u8(PAC_ADDR + hallPack.lgtOff + at + 3), 0, "no haze over the Hall");
   assert.ok(f32(PAC_ADDR + hallPack.lgtOff + 0x7e) > 100000);
   assert.ok(pal(hallPack, 1, 15)[1]! < 60, "the mountains past the Hall's doorway are dark");
   assert.ok(pal(hallPack, 20, 15)[0]! < 120, "the snow outside is graded");
@@ -1108,7 +1289,7 @@ test("village-night.c lights each character by the fires nearest it, once its wo
   cpu.setU32(LIST_GLOBAL, cpu.u32(LIST_GLOBAL) + 4);
   worldMatrix(cpu, [8900, -650, 9100]);
   cpu.call(lightsB, [0, 1]);
-  assert.ok(Math.abs(lightAt(cpu, LIST, 0).x - 8880) < 2, "light 0 is the Gathering Hall's");
+  assert.ok(Math.abs(lightAt(cpu, LIST, 0).x - 8950) < 2, "light 0 is the Gathering Hall's");
   assert.ok(Math.abs(lightAt(cpu, LIST, 1).x - 10509) < 2, "light 1 the campfire");
 
   // Found as well when the next character's lights come first, or at Layer 5's tail.
@@ -1123,7 +1304,7 @@ test("village-night.c lights each character by the fires nearest it, once its wo
   cpu.call(lightsA, [0, 0]);
   worldMatrix(cpu, [11600, -650, 9300]);
   cpu.call(cpu.u32(cpu.u32(tail) + 12), [tail]);
-  assert.ok(Math.abs(lightAt(cpu, LIST, 0).x - 11600) < 2, "the Smithy's, at the tail");
+  assert.ok(Math.abs(lightAt(cpu, LIST, 0).x - 11490) < 2, "the Smithy's, at the tail");
 
   // A matrix that isn't whole, or comes too late, leaves the hunter's.
   cpu.setU32(LIST_GLOBAL, LIST);
@@ -1216,7 +1397,7 @@ test("village-night.c sprinkles blinking fireflies over the Farm at night, and n
   const levels: number[][] = [];
   for (let f = 0; f < 200; f++) {
     frame(cpu, hooks, 0x2e, [3000, -200, 4000]);
-    assert.equal(cpu.u32(SKY_BUCKETS), 0, "no stars over the Farm's clouds");
+    assert.ok(cpu.u32(SKY_BUCKETS) !== 0, "the night's sky behind the Farm");
     const node = cpu.u32(BUCKETS + 31 * 4);
     assert.ok(node !== 0, "fireflies at Layer 5's tail");
     cpu.setU32(LIST_GLOBAL, LIST);
@@ -1328,17 +1509,58 @@ test("village-night.c lights each character on the Farm by the firefly that ligh
   assert.ok(!layer.includes(0x5f000100) && !layer.includes(0x60000100));
 });
 
+test("village-night.c keeps the characters' lights in place as photo mode's camera moves, with time stopped", () => {
+  const { cpu, blob, hooks } = setupRuntime();
+  nightVillage(cpu, blob, hooks.calls[2]!);
+  for (const [stage, light, at] of [
+    [0x8b, 0x5f000100, [10509, -700, 8600]],
+    [0x2e, 0x62000100, [3000, -200, 4000]],
+  ] as const) {
+    for (let f = 0; f < 30; f++) frame(cpu, hooks, stage, [...at]);
+    const place = () => {
+      cpu.setU32(LIST_GLOBAL, LIST);
+      cpu.call(hooks.calls[5]!, [0, 0]);
+      const words = listWords(cpu);
+      const k = words.indexOf(light);
+      return [1, 2, 3].map((n) => f24(words[k + n]!));
+    };
+    // A last drop in height, which the fireflies would still be following.
+    frame(cpu, hooks, stage, [at[0], at[1] - 300, at[2]]);
+    cpu.native.set(PHOTO_ON, () => 1);
+    cpu.native.set(PHOTO_HELD, () => 1);
+    const scene = () => {
+      cpu.setU32(SKY_BUCKETS, 0);
+      for (let b = 0; b < 32; b++) cpu.setU32(BUCKETS + b * 4, 0);
+      cpu.call(hooks.calls[0]!, [SCENE]);
+    };
+    scene();
+    const [x, y, z] = place();
+    for (let f = 0; f < 20; f++) scene();
+    assert.deepEqual(place(), [x, y, z], "still while time is");
+    // The view's translation moves everything 500 along x.
+    const shift = cpu.u32(CAMERA_GLOBAL) + 0xb80 + 12 * 4;
+    const was = cpu.u32(shift);
+    cpu.setU32(shift, fbits(500));
+    scene();
+    const moved = place();
+    assert.ok(Math.abs(moved[0]! - x! - 500) < 2, `moved with the view: ${x} to ${moved[0]}`);
+    cpu.setU32(shift, was);
+    cpu.native.set(PHOTO_ON, () => 0);
+    cpu.native.set(PHOTO_HELD, () => 0);
+  }
+});
+
 test("village-night.c fades a fire's light out before it gives its place to the next", () => {
   const { cpu, blob, hooks } = setupRuntime();
   nightVillage(cpu, blob, hooks.calls[2]!);
   // The village's sources, as village-night.c has them.
   const sources = [
     [10509, -720, 8533],
-    [10960, -600, 9208],
-    [11500, -600, 9614],
-    [11600, -610, 9240],
-    [8880, -620, 9080],
-    [10120, -140, 11450],
+    [10800, -530, 9440],
+    [11400, -530, 9860],
+    [11490, -590, 9430],
+    [8950, -610, 9130],
+    [10120, -130, 11460],
   ];
   const y = -650;
   /** How much nearer the third source is than the fourth, from (x, z). */
@@ -1414,7 +1636,8 @@ test("findStageMusic finds each stage's start of its track and the music's volum
   const volume = 0x08882c24;
   const start = [0x00403821, 0x3c0208a6, 0x8c442d8c, 0x02203021, jalTo(play), 0x00002821];
   const back = [0x3c0308a6, 0x8c642d8c, 0x00002821, 0x24060010, jalTo(volume), 0x00403821];
-  const lobby = makeFakeLobbyTask(GAME_TASK, [...start, 0, ...back, 0, ...start]);
+  const begin = [0x00403821, 0x3c0208a6, 0x8c442d8c, 0x00002821, jalTo(volume), 0x24060010];
+  const lobby = makeFakeLobbyTask(GAME_TASK, [...start, 0, ...back, 0, ...start, 0, ...begin]);
   const found = findStageMusic(lobby);
   assert.notEqual(typeof found, "string");
   if (typeof found === "string") return;
@@ -1428,8 +1651,19 @@ test("findStageMusic finds each stage's start of its track and the music's volum
     ],
   );
 
-  const refuses = (words: number[]) =>
+  assert.deepEqual(
+    found.volumeCalls.map((c) => [c.call, c.target]),
+    [
+      [GAME_TASK + 0x100 + 21 * 4 + 16, volume],
+      [GAME_TASK + 0x100 + 7 * 4 + 16, volume],
+    ],
+  );
+
+  const refusesAlone = (words: number[]) =>
     assert.equal(typeof findStageMusic(makeFakeLobbyTask(GAME_TASK, words)), "string");
+  refusesAlone([...start, 0, ...back]); // no volume at a stage's start
+  refusesAlone([...start, 0, ...back, 0, ...begin.slice(0, 4), jalTo(volume + 8), begin[5]!]);
+  const refuses = (words: number[]) => refusesAlone([...words, 0, ...begin]);
   refuses([...back]); // no start
   refuses([...start]); // no volume
   refuses([...start, 0, ...back.slice(0, 4), 0, back[5]!]); // the volume's call isn't a call
@@ -1539,6 +1773,10 @@ test("village-night.c doesn't start the village's track while neither track is w
   cpu.setU32(SLOT_DATA + 4, 0); // what a failed read leaves
   cpu.call(play, [MUSIC, 0, VILLAGE_TRACK, 100]);
   assert.deepEqual(music.splice(0), []);
+  // The game takes it as started and only sets the volume from then on: it starts once one reads.
+  disc.set("disc0:/WSDAY.AT3", DAY_FILE);
+  cpu.call(hooks.calls[8]!, [MUSIC, 0, 16, 55]);
+  assert.deepEqual(music.splice(0), [[PLAY_TARGET, MUSIC, 0, VILLAGE_TRACK, 55]]);
 });
 
 test("village-night.c stops the village's track when sleeping turns the hour it plays for", () => {
@@ -1574,6 +1812,57 @@ test("village-night.c stops the village's track when sleeping turns the hour it 
   assert.deepEqual(music.splice(0), []);
 });
 
+test("village-night.c keeps the music's hour when Nighttime is switched, until a stage loads or the hunter sleeps", () => {
+  const g = setupRuntime(1);
+  const { cpu, hooks, music, setting } = g;
+  const play = hooks.calls[7]!;
+  const set = cpu.u32(setting()! + 20);
+  const [SOMETIMES, NIGHT, DAY] = [0, 1, 2];
+  const stopped = [[STOP_TARGET, MUSIC, 0, 0, 0]];
+  const load = (stage: number) => {
+    cpu.write(PAC_ADDR, makeSyntheticSt139Pac().pac);
+    cpu.setU16(SAVE + SAVE_STAGE, stage);
+    cpu.call(hooks.calls[2]!, [0, PAC_ADDR, 1]);
+  };
+  const start = () => {
+    cpu.call(play, [MUSIC, 0, VILLAGE_TRACK, 55]);
+    music.splice(0);
+  };
+  cpu.setU32(TRACKS + 4, VILLAGE_SLOT); // channel 0 plays the village's track
+  cpu.setU8(saved("village_night"), 0);
+  load(0x8b);
+  // Day to night: it plays on, and starts again as the day's, until the House loads.
+  cpu.call(set, [NIGHT]);
+  assert.deepEqual(music.splice(0), []);
+  start();
+  assert.deepEqual(g.reads.splice(0), [], "still the day's, as it was loaded");
+  load(0x42);
+  assert.deepEqual(music.splice(0), stopped);
+  // The House has the village's track, so it only sets the volume: the track starts there, once.
+  const volume = () => {
+    cpu.call(hooks.calls[8]!, [MUSIC, 0, 16, 55]);
+    return music.splice(0);
+  };
+  assert.deepEqual(volume(), [[PLAY_TARGET, MUSIC, 0, VILLAGE_TRACK, 55]]);
+  assert.ok(slotHolds(cpu, NIGHT_FILE), "the night's, with the night");
+  assert.deepEqual(volume(), [[VOLUME_TARGET, MUSIC, 0, 16, 55]], "left alone after");
+  // Switched there and back before a load: nothing to change.
+  cpu.call(set, [DAY]);
+  cpu.call(set, [NIGHT]);
+  load(0x8b);
+  assert.deepEqual(music.splice(0), []);
+  // Sometimes, with a day in the save: the same wait.
+  cpu.call(set, [SOMETIMES]);
+  cpu.setU8(saved("village_night"), 0);
+  start();
+  assert.ok(slotHolds(cpu, NIGHT_FILE));
+  // Sleeping doesn't wait.
+  rollTo(g, false);
+  assert.deepEqual(music.splice(0), stopped);
+  start();
+  assert.ok(slotHolds(cpu, DAY_FILE));
+});
+
 for (const region of ["EU", "US", "JP", "FUC"] as const) {
   const disc = realDisc(region);
   test(
@@ -1584,6 +1873,7 @@ for (const region of ["EU", "US", "JP", "FUC"] as const) {
       const game = await loadGame(source, new PatchableImage(source).iso);
       const music = findStageMusic(game.lobbyTask);
       if (typeof music === "string") throw new Error(music);
+      assert.equal(music.volumeCalls.length, 3, "a stage's start, and two more");
       const found = findVillageTrack(game, new Edits(game), music.calls[0]!.target);
       if (typeof found === "string") throw new Error(found);
       assert.equal(found.id, region === "JP" || region === "FUC" ? 6330 : 6382);

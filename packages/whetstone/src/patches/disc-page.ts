@@ -13,7 +13,7 @@ import { codeSegment } from "./mips.js";
 import { SCE_IO_LSEEK } from "./town-bank.js";
 
 /** The longest page: `RF_DISC_PAGE_BYTES` in `blob/disc-page.h`. */
-export const DISC_PAGE_BYTES = 5120;
+export const DISC_PAGE_BYTES = 12288;
 
 /** A page's checksum, as `rf_disc_page` works it out. */
 export const pageCheck = (page: Uint8Array): number => fnv1a(page);

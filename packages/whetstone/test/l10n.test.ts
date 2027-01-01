@@ -167,6 +167,9 @@ describe("strict line-wrapping and string limits", () => {
     assert.ok(validateLimits("Fue", fireLimit).length > 0);
 
     // Beside "Out on a quest" in the list of halls.
+    const win = limitForBlobString("emergency.o", "Quest rewards x 2, and");
+    assert.equal(win.maxCols, 23, "the emergency card's win line ends at the card's edge");
+
     const minutes = limitForBlobString("hall-marks.o", " min");
     assert.deepEqual(validateLimits(" Min", minutes), []);
     assert.ok(validateLimits(" minutos", minutes).length > 0);
@@ -217,6 +220,16 @@ describe("strict line-wrapping and string limits", () => {
 
     assert.deepEqual(validateLimits("Caza sin fin", limitForQuestField("label")), []);
     assert.ok(validateLimits("Caza infinita especial", limitForQuestField("label")).length > 0);
+  });
+
+  test("Languages' value fits its row, and its window's buttons have the window's room", () => {
+    const fits = (english: string, text: string) =>
+      validateLimits(text, limitForBlobString("languages.o", english)).length === 0;
+    assert.ok(fits("Choose", "Elegir"));
+    assert.ok(!fits("Choose", "Sélectionner"));
+    assert.ok(!fits("Choose", "選んでください"));
+    assert.ok(fits("~B01 Tick   ~B00 Back", "~B01 Marcar   ~B00 Volver"));
+    assert.ok(fits("~B01 Tick   ~B00 Back", "~B01 選択   ~B00 もどる"));
   });
 
   test("wrapToColumns reflows prose cleanly and returns null when text cannot fit", () => {
@@ -725,4 +738,13 @@ test("every START menu setting's name is held to its row's room (MENU_SETTING_OB
   for (const value of ["Link", "Linked"]) {
     assert.equal(limitForBlobString("link.o", value).maxCols, 9, `link.o: ${value}`);
   }
+});
+
+test("every row of photo mode's panel is held to the room its name is copied into", () => {
+  const source = readFileSync(new URL("../blob/photo-panel.c", import.meta.url), "utf8");
+  const table = /row_names\[ROWS\] = \{([^}]*)\}/.exec(source);
+  assert.ok(table, "the panel's row names");
+  const names = [...table[1]!.matchAll(/"([^"]+)"/g)].map((match) => match[1]!);
+  assert.ok(names.includes("Gesture") && names.includes("Card border"));
+  for (const name of names) assert.equal(limitForBlobString("photo.o", name).maxBytes, 15, name);
 });

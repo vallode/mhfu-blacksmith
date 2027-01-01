@@ -7,7 +7,8 @@ offers the second hunt over the quest's card, on the same map.
 
 The first hunt's rewards are the stake. Stay and win, and they're paid
 twice over, with the second hunt's own rewards and one of the second
-monster's four rarest parts at that rank on top. Stay and lose, and
+monster's four rarest parts at that rank on top. Items and equipment from a
+[pact](#the-pacts) are paid once. Stay and lose, and
 nothing is paid: the hunter goes home as from any failed quest. The first
 quest counts as cleared either way.
 
@@ -19,7 +20,7 @@ can't have one doesn't count. There's one offer a quest.
 Staying means a hunt of 20 minutes on the same map, and the faints already
 used still count: the game counts faints by cutting the quest's reward
 money, and the second hunt starts with what was left, without what the
-first one's [elites](monsters.md#elite-monsters) added, which the stake has. Going home pays the
+first one's [Dire monsters](monsters.md#dire-monsters) added, which the stake has. Going home pays the
 first hunt's rewards as usual, and so does a hunter who falls while the first
 monster's body is still being cleared away; from then on a faint is the second hunt's. The zenny of a win stops at 999,999, the
 screens' six digits.
@@ -48,17 +49,17 @@ Five kinds of second hunt. Which one comes is drawn by odds among those
 that fit in memory; a kind that doesn't fit is left out, and its share
 goes to the rest.
 
-| What comes   | Of 100 | How much tougher than the quest's own        |
-| ------------ | ------ | -------------------------------------------- |
-| The mate     | 35     | 30% more health, 20% more attack             |
-| The intruder | 20     | 30% more health, 20% more attack             |
-| The elite    | 25     | an elite's own, which is more                |
-| The pack     | 17     | each as tough, 20% more attack               |
-| The elder    | 3      | the health it was left with, 20% more attack |
+| What comes       | Of 100 | How much tougher than the quest's own        |
+| ---------------- | ------ | -------------------------------------------- |
+| The mate         | 35     | 30% more health, 20% more attack             |
+| The intruder     | 20     | 30% more health, 20% more attack             |
+| The Dire monster | 25     | a Dire monster's own, which is more          |
+| The pack         | 17     | each as tough, 20% more attack               |
+| The elder        | 3      | the health it was left with, 20% more attack |
 
 What fits is what the Hunter's Pact's [Added monster](pact-monsters.md) is
 held to: the monster's model and sounds must fit beside the quest's own on
-its first track. Without the pact's tables there's only the elite. Each
+its first track. Without the pact's tables there's only the Dire monster. Each
 comes at the quest's own difficulty: the record's level is the quest's own
 last monster's.
 
@@ -73,9 +74,9 @@ last monster's.
   Tigrex, Nargacuga or Diablos, walked in the same way. A monster walked
   in starts where the quest's own monster does, or where any other on the
   map does.
-- **The elite** is a monster of the map's own at the hunt's ranks, or the
+- **The Dire monster** is a monster of the map's own at the hunt's ranks, or the
   quest's own last monster, and is always an
-  [elite](monsters.md#elite-monsters): its boost is its own, which is more
+  [Dire monster](monsters.md#dire-monsters): its boost is its own, which is more
   than the others get. The quest's own doesn't come again where it's one the
   Added monster leaves out (the Fatalis).
 - **The pack** is three or four of a smaller monster at once: the dromes
@@ -159,8 +160,11 @@ The Time limit pact cuts the 20 minutes as it does a quest's own: to 7
 minutes where it leaves a third, 4 where it leaves a fifth. An elder then
 [stays until the last seconds](pact.md), not half of them.
 
-A pact's equipment reward is staked with the rest: paid twice on a win,
-once on going home, and lost with everything else on a loss.
+What the reward screen tints as the pact's (its items, and the quest rewards
+it adds, which the second hunt's roll has again) and the pact's equipment are
+staked with the rest, but not doubled: paid once on a win or on going home,
+and lost with everything else on a loss. The zenny a pact pays is part of the
+quest's, and doubles with it.
 
 ## The offer
 
@@ -169,7 +173,7 @@ does, and the buttons are kept from the game while it's up. The card, on
 the game's parchment, has the monster's name and portrait, the map's name,
 the time limit, the faints left, and the quest-giver's words for what came
 ("An elder dragon is passing! Drive it off, and we are all safe. Will you
-stay?"). Its win line reads "Everything x 2, and" the rare part by its
+stay?"). Its win line reads "Quest rewards x 2, and" the rare part by its
 icon, with four "?" beside it.
 
 The first hunt's rewards sit beside the card as the reward screen lays
@@ -196,15 +200,15 @@ monster comes as a later wave of the quest's first track, as an endless
 hunt's does: its models and sounds are the quest's own. The first
 monster's body is taken away first, as the game does at a body's own end,
 or waited for up to three seconds. The quest file's pay goes back to what
-it was before [elites](monsters.md#elite-monsters) added to it, and the
+it was before [Dire monsters](monsters.md#dire-monsters) added to it, and the
 first hunt's captures and broken parts are put aside, so the second hunt's
 roll is its own; both are put back for the records at the end. The clear
 is marked before the second hunt, so a loss can't take it back.
 
 At the real end the game rolls the quest's rewards again: those are the
-second hunt's. The pile held is paid twice over on a win, on the endless
-hunts' bigger grid past the box's 32 kinds, and the zenny and points
-likewise. The other features' callbacks don't run for it either way
+second hunt's. The pile held is paid twice over on a win (`rf_endless_pay`,
+which pays what's tagged Pact once), on the endless hunts' bigger grid past
+the box's 32 kinds, and the zenny and points likewise. The other features' callbacks don't run for it either way
 (`rf_emergency_rewards` in runtime.c): they've counted this clear. What
 the perks pay for the second monster itself (carves left out of reach,
 Victory Spoils, a Hoard) is paid on its own (`rf_perks_second_rewards`).

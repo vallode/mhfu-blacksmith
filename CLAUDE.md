@@ -9,6 +9,9 @@ workspace:
   design tokens and sprites at build time (`build.mjs`).
 - `apps/whetstone`: Whetstone's static web app (esbuild). Borrows the site's
   design tokens and sprites at build time, as `apps/randomfu` does.
+  `.claude/launch.json`'s `whetstone` entry builds and serves `dist/` on
+  port 3460 (static, no Worker); `whetstone-worker` runs the Cloudflare
+  Worker on port 3461.
 - `apps/mossie`: Mossie, the Discord bot, as a Cloudflare Worker on Discord's HTTP
   interactions endpoint, answering from an index built from `data/`. Its
   `README.md` covers setup and design.
@@ -57,6 +60,13 @@ Never credit Claude Code in a commit message or a PR title or body: no
 "Generated with" footer, no Claude co-author trailer, no session link, even
 where recent history has them. `scripts/no-attribution-hook.mjs` refuses them.
 
+## Documentation
+
+Keep agent instructions, behavioral guardrails (such as when to run a check or
+a flag) and agent-only tooling (such as `pnpm clean:discs` or
+`.claude/launch.json`) in `CLAUDE.md`, not in `README.md`, `docs/` or package
+READMEs, which are for players and human contributors.
+
 ## Datamining: the disc and its cache
 
 `packages/mhfu-extract` reads a disc image into its own `.cache/` directory
@@ -80,20 +90,31 @@ worktree starts without one.
 - Read that manifest and `extracted/` rather than searching the filesystem for
   datamining inputs.
 
-While iterating, run only the affected package's checks:
-`pnpm --filter <name> <script>` (`blacksmith`, `randomfu-web`,
-`whetstone-web`, `mossie`, `adhoc-server`, `mhfu-extract`, `randomfu`,
-`whetstone`, `game-data`), for example
-`pnpm --filter blacksmith test`. The root-wide `pnpm lint`,
-`pnpm typecheck`, `pnpm test` and `pnpm format:check` are all-or-nothing.
-Save the full set for before a PR; CI (`.github/workflows/ci.yml`) runs it
-on every PR, with a check that the blob objects match their C.
-`pnpm test` leaves out randomfu's tests (`randomfu`, `randomfu-web`), as
-randomfu isn't being worked on; `pnpm test:randomfu` runs them, only when
-asked.
+CI (`.github/workflows/ci.yml`) runs every check on every PR in about two
+minutes, and a PR can't merge until it passes. So don't run the root-wide
+`pnpm lint`, `pnpm typecheck`, `pnpm test` or `pnpm format:check` locally, before
+a PR or after merging main into one: with several agents on one machine they
+take many minutes. Before pushing code, run only:
 
-CI has no disc images, so changes to Whetstone or randomfu are also checked
-against the local ones. Pick by what the change should do to the discs:
+- the affected package's typecheck: `pnpm --filter <name> typecheck`
+  (`blacksmith`, `randomfu-web`, `whetstone-web`, `mossie`, `adhoc-server`,
+  `mhfu-extract`, `randomfu`, `whetstone`, `game-data`), and that of a package
+  importing what you changed, if you changed its exports;
+- the test files covering the change:
+  `pnpm --filter <name> exec tsx --test test/<file>.test.ts`;
+- Prettier on the files you changed: `pnpm exec prettier --write <files>`.
+
+Don't repeat a check that passed on the same code. A change to docs alone
+needs only Prettier. If CI fails on a PR you opened, read the failed job's log,
+fix it and push, without being asked.
+
+CI has no disc images, so a change to what goes on the disc (Whetstone's or
+randomfu's `src/` or `blob/`) is also checked against the local ones. Run it
+once, on the final code before the PR, not while iterating: one run goes at a
+time on the machine, so agents queue for it. Skip it when nothing on the disc
+changed (tests, docs, scripts, the web apps). After merging main in, run it
+again only if the merge conflicted in those folders. Pick by what the change
+should do to the discs:
 
 - A refactor, which must change none: `pnpm check:discs` requires the same
   discs as main. It makes only what players get, Whetstone's defaults on each
@@ -133,8 +154,6 @@ context save the most time and money.
   things over a run of one-line probes.
 - Read a file whole, or `grep -n` it first and then read one range. Don't
   page through it with many small `sed -n` slices.
-- Test one file while iterating:
-  `pnpm --filter <name> exec tsx --test test/<file>.test.ts`.
 - Check pages in the browser with `read_page`, `find` or JavaScript first.
   Take a screenshot only for visual proof, since every image stays in
   context for the rest of the session.

@@ -55,15 +55,19 @@ A blob over `BLOB_ROOM`, or a loader past the Guild Card cave's free words
 app shows it. Nothing is left out to make it fit. Two checks catch it first:
 
 - `test/blob-room.test.ts` (in CI) adds up every committed object and
-  requires 271 KB to be left for the tables and hook code built per disc (270.4 KB
-  with the defaults on 2026-12-31, the [dyes](dyes.md) 106 KB of it). It was 423 KB
+  requires 329 KB to be left for the tables and hook code built per disc (328.7 KB
+  with the defaults on 2026-12-31, the [dyes](dyes.md) 106 KB of it), which leaves
+  22 KB of the room with the [Dire monsters' scars](dire.md) in. It was 271 KB until the Hunter's Pact's pool held every
+  [piece](pact.md) of equipment and photo mode had the Guild Card's
+  [borders](camera.md), and 423 KB
   until the Bestiary's and the [Item List](item-list.md)'s pages [stayed on the
   disc](#tables-read-from-the-disc). The first was 430 KB
   until the village ghosts' meshes (198 KB) and equipment went to [the town
   bank](#the-town-bank), which the test holds to its own room, and 404 KB
   before that, which let an overflow through. It can't see a per-disc table
   that grows, so raise it when one does. randomfu's test of the same name
-  adds its own objects, and runs only with `pnpm test:randomfu`.
+  adds its own objects, and runs in CI (`test-randomfu`) and with
+  `pnpm test:randomfu`.
 - `pnpm check:discs` fails on any disc that isn't made, and on a disc with
   the defaults that leaves anything out.
 
@@ -86,7 +90,7 @@ Of EU's 607,112 with every randomfu option on:
 - code, 258 KB: 257,664;
 - zeroed buffers, 118 KB: 118,402, mostly `ratio.c` (32,828) and the area
   exits (29,964), then the weapon tree, item sets, new gear, favorites and
-  elites (4 to 10 KB each);
+  Dire monsters (4 to 10 KB each);
 - read-only data, 75 KB: 74,898, of which the Guild perks' is 62,713;
 - per-disc tables, 152 KB: 152,160, of which the Bestiary's is 83 KB, then
   the Unknown Monster quests' (26 KB) and the pact's (23 KB);
@@ -110,7 +114,8 @@ If it runs short again, what's left to do, none of it tried:
 
 - **Buffers only a quest uses** (the hitboxes', 149 KB, and the area exits',
   30 KB) could share their place with data only the town uses, as the two are
-  never loaded at once. The download quests' table, moved there, would leave
+  never loaded at once. The Dire monsters' palettes and Pokke night's buffers do
+  (`rf_stage_room`, `blob/rf.h`). The download quests' table, moved there, would leave
   its place in the bank to town features that are in the blob: village night,
   the hall's marks.
 - **The dyes' table** (106 KB) could stay on the disc, read a piece at a time as
@@ -224,7 +229,7 @@ indexes, 2 and 18 KB, are in the blob.
 - `linkBlob` gives the table's name the place it starts in the file, not an
   address, and the build id covers it. The image is padded to 256 bytes as with
   a bank, so the loader's read stops short of it.
-- `rf_disc_page(at, bytes, check)` (`blob/disc-page.c`) reads a page, up to 5 KB
+- `rf_disc_page(at, bytes, check)` (`blob/disc-page.c`) reads a page, up to 12 KB
   (`RF_DISC_PAGE_BYTES`), into one buffer every such table shares, and gives it
   back at once while it's still there. A feature asks for its page each frame it
   uses it, or copies out what it needs, as the Item List does.
@@ -745,7 +750,7 @@ walk in the interpreter.
 ## Hunter's Pact
 
 Whetstone's `blob/pact.c` (with the parts it includes, `blob/pact-*.c`) on
-hooks 0, 1, 2 and 4, with `monsters.c`, and a reward pool made per seed
+hooks 0, 1, 2 and 4, with `monsters.c`, and a reward pool made per disc
 (`pactPool` in `src/patches/pact-pool.ts`; `pactFeature` in
 `src/patches/pact.ts` hands it to `applyMods` as a `LoaderFeature`), linked in as
 `rf_pact_pool` (`linkBlob`'s `data`).
@@ -838,7 +843,7 @@ hooks 0, 1, 2 and 4, with `monsters.c`, and a reward pool made per seed
 `packages/whetstone/test/pact*.test.ts` run it in the interpreter against a fake quest, HUD,
 hunter, pad, printer and save.
 
-## Elite monsters
+## Dire monsters
 
 `blob/elite.c` registers a booster with the shared monster boosts
 (`blob/monsters.c`, from randomfu's Hunter's Pact), which ask it once a frame,
@@ -857,9 +862,9 @@ health's manager and species table:
 | `rf_elite_chance` | the chance in percent (a constant)               |            |            | the setting                          |
 
 A monster rolls the first frame the shared boosts see it set up and alive
-([Elite monsters](monsters.md#elite-monsters) has what the roll is made
+([Dire monsters](monsters.md#dire-monsters) has what the roll is made
 from; the random streams only start a save's first round); a new monster in
-its slot, or a new quest, rolls again. For an elite the booster adds 50%
+its slot, or a new quest, rolls again. For a Dire monster the booster adds 50%
 HP and 30% attack, and writes the rest whenever the game has written it
 anew: the speed bonus (`+0x769`) when it's 0; the rage threshold (`+0x570`)
 when it equals the species' (`+0x1AC` of its table entry, then `+0`); the

@@ -227,7 +227,7 @@ struct words {
 static const struct words words[KINDS] = {
     [MATE] = {"Wrath of ", {"Hold on! Its mate is here,", "and no one else is close.", "Will you stay and hunt it?"}},
     [INTRUDER] = {"Intruder: ", {"Hold on! Something is here", "that has never come so far.", "Will you stay and hunt it?"}},
-    [ELITE] = {"Elite ", {"Hold on! A far stronger one", "has been seen close by.", "Will you stay and hunt it?"}},
+    [ELITE] = {"Dire ", {"Hold on! A far stronger one", "has been seen close by.", "Will you stay and hunt it?"}},
     [PACK] = {"Pack: ", {"Hold on! The noise has drawn", "a whole pack of them.", "Will you stay and hunt all?"}},
     [ELDER] = {"Elder: ", {"An elder dragon is passing!", "Drive it off, and we are", "all safe. Will you stay?"}},
 };
@@ -257,7 +257,7 @@ static void draw_card(void) {
   fact(2, "Faints Left:", text);
   for (s32 k = 0; k < 3; k++) ink(LEFT + 12, CARD_Y + 90 + k * 13, INK_WHITE, w->says[k]);
   ink(LEFT + 12, CARD_Y + 133, INK_PEACH, "Win:");
-  ink(LEFT + 12 + 5 * COLUMN, CARD_Y + 133, INK_WHITE, "Everything x 2, and");
+  ink(LEFT + 12 + 5 * COLUMN, CARD_Y + 133, INK_WHITE, "Quest rewards x 2, and");
   for (s32 k = 0; k < PRIZES; k++) {
     const s32 x = LEFT + 14 + k * 27, y = CARD_Y + 151;
     fill(x, y, CELL, CELL, 0x0c0805, 0x80);

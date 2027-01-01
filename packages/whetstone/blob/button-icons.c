@@ -41,9 +41,7 @@
 #define BOT_BYTES (BOT_W * ICON_H)
 #define SET_BYTES (TOP_BYTES + BOT_BYTES)
 
-/* The resident texture table, from its base. */
-#define SETS_AT 0x83c030u
-#define SETS 512u
+/* The HUD sheet's file in the resident texture table. */
 #define HUD_SET 0u
 /* An image's u16 width and height, at +0x1C. */
 #define PICTURE_SIZE 0x012801e0u /* the first's, NOW LOADING: 480 x 296 */
@@ -96,8 +94,8 @@ static u32 wanted(void) { return chosen() + (rf_swap_confirm_on && rf_swap_confi
 static u8 *find_file(void) {
   const u8 *sets = rf_button_icons_sets[0];
   if (!sets) return 0;
-  const u32 *entry = (const u32 *)(sets + SETS_AT);
-  for (u32 i = 0; i < SETS; i++, entry += 3) {
+  const u32 *entry = (const u32 *)(sets + RESIDENT_SETS_AT);
+  for (u32 i = 0; i < RESIDENT_SETS; i++, entry += 3) {
     if (entry[0] == HUD_SET) return (u8 *)entry[1];
   }
   return 0;

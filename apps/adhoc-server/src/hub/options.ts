@@ -17,6 +17,8 @@ import type { Limits } from "./constants.js";
 export interface Link {
   /** Where it came from, for the per-address limit. */
   ip?: string;
+  /** From this machine itself: the server's own check of its ports. */
+  own?: boolean;
   send(data: Uint8Array): void;
   close(reason: string): void;
 }

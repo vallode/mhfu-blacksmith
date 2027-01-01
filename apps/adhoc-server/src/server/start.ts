@@ -9,6 +9,7 @@ import { Names } from "../names.js";
 import { Pacts } from "../pacts.js";
 import { Peers } from "../peers.js";
 import { summarise } from "../ping.js";
+import { hunterPart } from "../hunter-file.js";
 import { QuestLog } from "../quest-log.js";
 import { Releases, releasesReader } from "../releases.js";
 import { DEFAULT_SERVER_NAMES, parseServerNames, Servers } from "../servers.js";
@@ -21,6 +22,7 @@ import { openLinking } from "./linking.js";
 import { Monitoring } from "./monitoring.js";
 import type { Server, ServerOptions } from "./options.js";
 import { Pings } from "./pings.js";
+import { PortChecks } from "./self-check.js";
 import { Sockets } from "./sockets.js";
 import { statsPort } from "./stats-port.js";
 import { statusPort } from "./status-port.js";
@@ -102,6 +104,7 @@ function assemble(given: ServerOptions, heir: boolean): Context {
         down: (id) => hub.peerDown(id),
         frame: (id, bytes) => hub.peerFrame(id, bytes),
         figures: (id, data) => servers!.take(id, data),
+        hunter: async (mac) => kept && hunterPart(mac, kept, Date.now()),
         failed: (error, where) => hub.failed(error, undefined, where),
         log,
       })
@@ -134,6 +137,7 @@ function assemble(given: ServerOptions, heir: boolean): Context {
   const pings = new Pings(hub, sockets, options.tcpInfo);
   return {
     ...{ options, heir, log, onHistoryError, book, hub, sockets, pings, pacts, souls, quests },
+    ports: new PortChecks(),
     ...{ kept, alerts, linking, tracker, backups, events, releases, servers, peers },
   };
 }

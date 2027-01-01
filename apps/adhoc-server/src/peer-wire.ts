@@ -10,6 +10,7 @@
  * server gave it (`stream`); `ours` says whether that's the server that sends the frame.
  */
 
+import type { HeldWeapon } from "./quest-log.js";
 import type { PingFigures } from "./ping.js";
 
 /** Raise this when a server of the version before couldn't make sense of what's sent: the two then don't link. */
@@ -53,6 +54,7 @@ export type PeerMessage =
       stamp: number;
       hunter?: PeerHunter;
       hallName?: Uint8Array;
+      languages?: number;
       strangers?: string[];
       offsetHere?: boolean;
     }
@@ -83,9 +85,10 @@ export type PeerMessage =
   /** A PDP socket's ghost version or identity changed. */
   | { t: "ghost"; id: number; version: 1 | 2; identity?: Uint8Array }
   /**
-   * What a player's packets said of its hunter (hall.ts): a name, or a state and its quest's
-   * taker; to a server just linked, also how many ms ago it last left on a quest. Or the
-   * quest it's on (QuestOn): its server says the ID, and the home the name of one of its own.
+   * What a player's packets said of its hunter (hall.ts): a name, or the languages they speak
+   * (languages.ts), or a state and its quest's taker; to a server just linked, also how many ms
+   * ago it last left on a quest. Or the quest it's on (QuestOn): its server says the ID, and the
+   * home the name of one of its own.
    */
   | ({
       t: "hall";
@@ -94,6 +97,8 @@ export type PeerMessage =
       taker?: string;
       outFor?: number;
       quest?: QuestOn;
+      weapon?: HeldWeapon;
+      languages?: number;
     } & LoginRef)
   /**
    * A player's game is in its quest (hub/constants.ts, PLACES_MS), and has been for so many ms;

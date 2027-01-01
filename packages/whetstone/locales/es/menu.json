@@ -336,8 +336,8 @@
       "How big your health,\nsharpness, name and item\nbar are in a quest. Each\nstays in its corner.": "Tamaño de la salud, el\nafilado, el nombre y la\nbarra de objetos en misión.\nCada uno sigue en su\nesquina.",
       "Minimap size": "Tamaño del minimapa",
       "How big the minimap is in\na quest. It stays in the\ntop right corner.": "Tamaño del minimapa en\nmisión. Sigue en la esquina\nsuperior derecha.",
-      "~B09 Move  ~B01 OK": "~B09 Mover  ~B01 OK",
-      "~B09 Move  ~B00 OK": "~B09 Mover  ~B00 OK"
+      "~B09 Move  ~B01 Keep": "~B09 Mover  ~B01 Guardar",
+      "~B09 Move  ~B00 Keep": "~B09 Mover  ~B00 Guardar"
     },
     "see-through.o": {
       "Wall transparency": "Muros transparentes",

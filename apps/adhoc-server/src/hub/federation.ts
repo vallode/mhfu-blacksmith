@@ -77,13 +77,13 @@ export class Federation {
   }
 
   loginOfConn(conn: Conn) {
-    const { id, name, product, ip, addr, stamp, hallName } = conn;
+    const { id, name, product, ip, addr, stamp, hallName, languages } = conn;
     const hunter = conn.hunter ? this.hub.identities.hunterOf(conn.hunter) : undefined;
     const strangers = conn.strangers?.size ? [...conn.strangers] : undefined;
     const offsetHere = conn.offsetHere || undefined;
     return {
       ...{ id, mac: conn.mac!, name: name!, product: product!, ip, addr, stamp },
-      ...{ hunter, hallName, strangers, offsetHere },
+      ...{ hunter, hallName, languages, strangers, offsetHere },
     };
   }
 
@@ -111,12 +111,14 @@ export class Federation {
 
   /** What another server is told of a login's hunter in its hall, if anything is known. */
   hallOf(conn: Conn): PeerMessage[] {
-    const { hallState: state, hallTaker: taker } = conn;
+    const { hallState: state, hallTaker: taker, quest, weapon, languages } = conn;
     if (!conn.group || !state || !taker) return [];
     // For how long, too: a party long in its quest isn't one just leaving for it (heldUp).
     const ago = (at?: number) => (at === undefined ? undefined : this.hub.now() - at);
     const [ref, outFor] = [this.hub.sessions.loginRef(conn), ago(conn.outAt)];
-    const said: PeerMessage[] = [{ t: "hall", ...ref, state, taker, outFor, quest: conn.quest }];
+    const said: PeerMessage[] = [
+      { t: "hall", ...ref, state, taker, outFor, quest, weapon, languages },
+    ];
     if (conn.huntingAt !== undefined)
       said.push({ t: "hunting", ...ref, for: ago(conn.huntingAt), rejoins: conn.rejoins });
     return said;
@@ -205,10 +207,10 @@ export class Federation {
   private peerMessage(peer: Peer, message: PeerMessage): void {
     switch (message.t) {
       case "login": {
-        const { mac, name, product, ip, addr, stamp, hunter, hallName, strangers, offsetHere } =
-          message;
+        const { mac, name, product, ip, addr, stamp, hunter, strangers, offsetHere } = message;
+        const { hallName, languages } = message;
         const conn = this.mirror(peer, "ctl", { id: message.id, mac, addr, stamp });
-        Object.assign(conn, { name, product, ip, hallName });
+        Object.assign(conn, { name, product, ip, hallName, languages });
         for (const s of strangers ?? []) this.hub.sessions.rememberStranger(conn, addressKey(s));
         if (offsetHere) conn.offsetHere = true;
         if (hunter)
@@ -307,9 +309,11 @@ export class Federation {
         const conn = this.hub.sessions.loginAt(message);
         const { name, state, taker, outFor, quest } = message;
         if (conn && name) this.hub.halls.inHall(conn, { name });
+        if (conn && message.languages !== undefined) this.hub.halls.speaks(conn, message.languages);
         if (conn?.group && state !== undefined && taker)
           this.hub.halls.inHall(conn, { state, taker, outFor });
         // After the state, which may be the one that forgets the last quest.
+        if (conn?.group && message.weapon) conn.weapon = message.weapon;
         if (conn?.group && quest) {
           // The ID alone, from its server, may come after the name the home gave it.
           const name = quest.name ?? (conn.quest?.id === quest.id ? conn.quest.name : undefined);

@@ -4,8 +4,9 @@
  * round trip a minute (latency-<day>.jsonl, latency.ts) and who played
  * (players-<day>.json, days.ts). They hold player names, MACs and IP
  * addresses, so only the server's user may read them, and only the local
- * stats port hands them out, but for the MACs of each day's players, which the linked servers send
- * each other over their own link (servers.ts).
+ * stats port hands them out, but for what the linked servers send each other over their own link:
+ * the MACs of each day's players (servers.ts), and for a dashboard all there is of one player, their
+ * log lines too (hunter-file.ts).
  *
  * Nothing here holds the relay up: lines are gathered for FLUSH_MS and
  * appended asynchronously, and a day past the keep window goes by deleting
@@ -209,8 +210,11 @@ export class Records {
     for (const [file, text] of state.whole) if (!this.whole.has(file)) this.whole.set(file, text);
   }
 
-  /** The values these days' lines hold, oldest first; a line a crash cut short is passed over. */
-  async *read(kind: "log" | "latency", days: string[]): AsyncGenerator<unknown> {
+  /**
+   * The values these days' lines hold, oldest first; a line a crash cut short is passed over. With
+   * `having`, only of the lines with that text in them: the rest aren't parsed.
+   */
+  async *read(kind: "log" | "latency", days: string[], having = ""): AsyncGenerator<unknown> {
     await this.flush();
     for (const day of days) {
       let rest = "";
@@ -220,6 +224,7 @@ export class Records {
           const lines = (rest + (chunk as string)).split("\n");
           rest = lines.pop()!;
           for (const line of lines) {
+            if (!line.includes(having)) continue;
             let value: unknown;
             try {
               value = JSON.parse(line);

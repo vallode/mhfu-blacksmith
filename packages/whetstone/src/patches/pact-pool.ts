@@ -1,7 +1,7 @@
 /**
  * The Hunter's Pact's reward pool (`pact.ts`): what each penalty's grade is
  * worth and pays, the items and equipment each rank offers, and the pieces
- * made from a quest's own materials. `pactPool` draws it; `pact-tables.ts`
+ * made from a quest's own materials. `pactPool` makes it; `pact-tables.ts`
  * writes it for the blob.
  */
 import { displayRarity, rankFromRarity } from "mhfu-extract/src/emit/common.js";
@@ -11,7 +11,6 @@ import { ITEM_ENTRY_SIZE } from "mhfu-extract/src/tables/offsets.js";
 import { isNeverDrawn } from "../game/quest-fields.js";
 import { type Band, type Tier } from "../game/tiers.js";
 import { itemName } from "../names.js";
-import { Rng } from "../rng.js";
 import { ACCOUNT_ITEM_BIT, FLAGS_FIELD, STACK_FIELD, type ItemTable } from "../game/item-table.js";
 
 /** Somewhere in the pool: items by grade (1 to 3), or equipment. */
@@ -24,27 +23,17 @@ export const PIECE_BYTES = 3;
 export const MOST_LIMIT = 31;
 /** An item reward's entry type; equipment has the equipment box's. */
 const ITEM_TYPE = 0xff;
-/** Equipment pieces per rarity, at least (where the game has them). */
-const EQUIPMENT_PER_RARITY = 12;
-/** Pieces made from a quest's own materials the pool holds for it, where the game has them. */
-export const RELATED_PIECES = 3;
-/** The same for a gathering quest: more, as they all share the same few dozen. */
-export const GATHERED_PIECES = 10;
-/** A piece serves a quest when its recipe takes nearly as much from it as the last of the best it needs. */
-const SHARE_NEAR = 0.6;
-/** Materials kept for a piece, at most: `blob/pact.c`'s too. */
-export const PIECE_MATERIALS = 4;
 /** Marks a piece's material as a gathering quest's (`blob/pact.c`). */
 export const GATHERED = 0x8000;
-/** Gathered materials kept for a piece, at most: the rest are for hunts, which read only unmarked ones. */
-const GATHERED_MATERIALS = 2;
+/** Marks the last of a piece's materials in `rf_pact_materials` (`blob/pact.c`). */
+export const LAST = 0x4000;
 /**
  * A material is distinctive when at most this share of its rank's quests
  * give it: Rathalos Plate, not the ores and bones half the board pays.
  */
 const DISTINCTIVE_SHARE = 0.1;
-/** Equipment pieces per rank, at most: `blob/pact.c`'s `had` bits. */
-export const RANK_PIECES = 256;
+/** Equipment pieces per rank, at most: `blob/pact.c`'s `had` bits. The discs have some 1,150. */
+export const RANK_PIECES = 2048;
 /**
  * At most this share of what every recipe needs of an item, in one reward
  * (jackpots too, `blob/pact.c`): a niche material never comes in a pile
@@ -70,7 +59,7 @@ export const GRADE_VALUES: Record<Band, readonly [number, number, number]> = {
 /**
  * How many of an item each grade gives, least and most: a handful of
  * something common for a light penalty, one or two rare things for a hard one.
- * What seldom drops comes in fewer for a middling one (`scarceCaps`).
+ * What seldom drops is for a hard one alone (`scarceParts`).
  */
 export const GRADE_AMOUNTS: readonly (readonly [number, number])[] = [
   [3, 10],
@@ -87,13 +76,12 @@ export const PILE_AMOUNTS = [4, 10] as const;
 /** The least of grade 3's value such a pile is worth. */
 const PILE_WORTH = 1 / 3;
 /**
- * How many percent of drop chance allow one of an item in a middling
- * penalty's reward (`scarceCaps`): a price says nothing of how seldom a thing
- * drops. A Bullfango Head costs 1300z and is a 10% drop at best, so 2.
+ * The best chance, in percent, of what seldom drops (`scarceParts`): a price
+ * says nothing of that. A Bullfango Head costs 1300z and is a 10% drop at best.
  */
-const CHANCE_EACH = 5;
-/** The best chance, in percent, of what seldom drops: anything likelier has no such limit. */
 const SCARCE_CHANCE = 15;
+/** Marks an item's entry as one that seldom drops (`blob/pact.c`). */
+export const RARE_ITEM = 0x8000;
 /** Marks a piece that takes a boss's parts (`PactPoolEntry.boss`) in its type (`blob/pact.c`). */
 export const BOSS_PIECE = 0x80;
 /** A monster's own parts: those at most this many species drop at a rank. */
@@ -136,7 +124,7 @@ export interface PactQuest extends Tier {
   gathered?: ReadonlySet<number>;
   /** A hunt's: its monsters' own parts (`ownParts`), which its equipment is made from first. */
   own?: ReadonlySet<number>;
-  /** A slaying of small monsters: it pays its rank's top rarity next to never (`paidRarities`). */
+  /** A slaying of small monsters: it pays its rank's top rarity next to never (`TOP_ODDS`, `blob/pact.c`). */
   slaying?: boolean;
 }
 
@@ -173,17 +161,17 @@ export interface ItemChance {
 }
 
 /**
- * The most of each seldom dropped (`SCARCE_CHANCE`) monster part a middling penalty gives, by rank:
- * one for every `CHANCE_EACH` percent of its best chance, from `drops` or the
- * quests' `rewards`, at that rank or a lower one (High Rank can still hunt
- * Low Rank's). None for what no monster drops, or what gathering points give
- * (`gathered`) at one of those ranks: there's another way to those.
+ * The monster parts that seldom drop, by rank, which only a hard penalty or a
+ * jackpot gives: those whose best chance is `SCARCE_CHANCE` or less, from
+ * `drops` or the quests' `rewards`, at that rank or a lower one (High Rank can
+ * still hunt Low Rank's). Not what no monster drops, or what gathering points
+ * give (`gathered`) at one of those ranks: there's another way to those.
  */
-export function scarceCaps(
+export function scarceParts(
   drops: readonly ItemChance[],
   rewards: readonly ItemChance[],
   gathered: ReadonlyMap<Band, ReadonlySet<number>>,
-): Map<Band, Map<number, number>> {
+): Map<Band, Set<number>> {
   const parts = new Set(drops.map((d) => d.itemId));
   const best = new Map<number, number>();
   return new Map(
@@ -193,10 +181,8 @@ export function scarceCaps(
         best.set(itemId, Math.max(best.get(itemId) ?? 0, chance));
       }
       for (const id of gathered.get(band) ?? []) parts.delete(id);
-      const caps = [...best]
-        .filter(([id, chance]) => parts.has(id) && chance <= SCARCE_CHANCE)
-        .map(([id, chance]) => [id, Math.max(1, Math.floor(chance / CHANCE_EACH))] as const);
-      return [band, new Map(caps)];
+      const scarce = [...best].filter(([id, chance]) => parts.has(id) && chance <= SCARCE_CHANCE);
+      return [band, new Set(scarce.map(([id]) => id))];
     }),
   );
 }
@@ -244,8 +230,10 @@ export interface PactPoolEntry {
   type: number;
   amount: number;
   name: string;
-  /** An item's: the most one reward gives (`demandCaps`, or `scarceCaps` in the first two grades), 0 for no limit. */
+  /** An item's: the most one reward gives (`demandCaps`), 0 for no limit. */
   most?: number;
+  /** An item that seldom drops (`scarceParts`), in the hardest grade: only a hard penalty or a jackpot pays it. */
+  rare?: boolean;
   /** A piece's rarity, as shown (`displayRarity`). */
   rarity?: number;
   /** A piece's materials that tie it to quests: distinctive ones, and gathered ones marked `GATHERED`. */
@@ -254,17 +242,14 @@ export interface PactPoolEntry {
   boss?: boolean;
 }
 
+/** The order of a rank's pieces, which the blob searches by (`find_had`, `blob/pact-offers.c`). */
+export const comparePieces = (
+  a: Pick<PactPoolEntry, "type" | "id">,
+  b: Pick<PactPoolEntry, "type" | "id">,
+) => a.type - b.type || a.id - b.id;
+
 /** The reward pool, by band and kind (items of grade 1 to 3, then equipment). */
 export type PactPool = PactPoolEntry[][][];
-
-function sample<T>(list: readonly T[], n: number, rng: Rng): T[] {
-  const copy = [...list];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = rng.int(i + 1);
-    [copy[i], copy[j]] = [copy[j]!, copy[i]!];
-  }
-  return copy.slice(0, n);
-}
 
 const ascii = (name: string) =>
   name
@@ -272,12 +257,12 @@ const ascii = (name: string) =>
     .replace(/[^\x20-\x7e]/g, "")
     .slice(0, NAME_BYTES);
 
-/** How many of a rank's `quests` give each of the materials few of them do (`DISTINCTIVE_SHARE`). */
-function distinctiveMaterials(quests: readonly PactQuest[]): Map<number, number> {
+/** The materials few of a rank's `quests` give (`DISTINCTIVE_SHARE`). */
+function distinctiveMaterials(quests: readonly PactQuest[]): Set<number> {
   const given = new Map<number, number>();
   for (const { items } of quests) for (const id of items) given.set(id, (given.get(id) ?? 0) + 1);
   const most = Math.max(1, quests.length * DISTINCTIVE_SHARE);
-  return new Map([...given].filter(([, n]) => n <= most));
+  return new Set([...given].filter(([, n]) => n <= most).map(([id]) => id));
 }
 
 /**
@@ -285,7 +270,7 @@ function distinctiveMaterials(quests: readonly PactQuest[]): Map<number, number>
  * recipes, the monster's with the most. Kaiser Crown takes a Rathalos Plate,
  * but is Teostra's.
  */
-function mainParts(materials: ReadonlySet<number>, hunts: readonly ReadonlySet<number>[]) {
+export function mainParts(materials: ReadonlySet<number>, hunts: readonly ReadonlySet<number>[]) {
   const most = new Map<number, number>();
   for (const own of hunts) {
     const taken = [...own].filter((id) => materials.has(id));
@@ -297,136 +282,66 @@ function mainParts(materials: ReadonlySet<number>, hunts: readonly ReadonlySet<n
 }
 
 /**
- * What ties a piece to its rank's quests. For gathering quests, of a piece
- * with nothing only monsters drop (`dropped`, and not in `gathered`, any
- * rank's): up to two materials the rank's points give (`points`, how many
- * quests give each), marked `GATHERED`. For hunts, as many of the hunted
- * monsters' own parts (`mainParts`), then its other distinctive ones. The
- * fewest quests' come first of each, and one that's both is there twice.
+ * What ties a piece to its rank's quests: any quest that gives one of these is
+ * the piece's. For gathering quests, of a piece with nothing only monsters
+ * drop (`dropped`, and not in `gathered`, any rank's): the materials the
+ * rank's points give (`points`), marked `GATHERED`. For the other quests, of a
+ * hunted monster's piece (or several's) their own parts (`mainParts`) alone, so
+ * a hunt that gives a fang it takes too doesn't pay it; of nobody's, the
+ * distinctive ones. One that's both is there twice. All of them: with some
+ * left out, a quest that gives only those would never pay the piece.
  */
 function tyingMaterials(
   materials: ReadonlySet<number>,
-  distinctive: ReadonlyMap<number, number>,
-  points: ReadonlyMap<number, number>,
+  distinctive: ReadonlySet<number>,
+  points: ReadonlySet<number>,
   gathered: ReadonlySet<number>,
   dropped: ReadonlySet<number>,
   hunts: readonly ReadonlySet<number>[],
 ): number[] {
-  const all = [...materials];
+  const all = [...materials].sort((a, b) => a - b);
   const parts = mainParts(materials, hunts);
-  const isPart = (id: number) => hunts.some((own) => own.has(id));
-  const own = all
-    .filter((id) => parts.has(id) || (distinctive.has(id) && !isPart(id)))
-    .sort(
-      (a, b) =>
-        Number(parts.has(b)) - Number(parts.has(a)) ||
-        (distinctive.get(a) ?? Infinity) - (distinctive.get(b) ?? Infinity) ||
-        a - b,
-    );
-  const picked = all.some((id) => dropped.has(id) && !gathered.has(id))
-    ? []
-    : all
-        .filter((id) => points.has(id))
-        .sort((a, b) => points.get(a)! - points.get(b)! || a - b)
-        .slice(0, GATHERED_MATERIALS);
-  return [
-    ...picked.map((id) => id | GATHERED),
-    ...own.slice(0, PIECE_MATERIALS - GATHERED_MATERIALS),
-  ];
-}
-
-/**
- * Pieces of `gear` such that each quest has `RELATED_PIECES` (a gathering quest `GATHERED_PIECES`) that fit its
- * stars and are made from its materials, and as many made from its monsters' own parts, or all there are; and
- * as many again of its jackpots' rarities (`jackpotRarities`), `most` in all: each time the one
- * that serves the most quests still short, the first in `gear` of equals,
- * every quest's own stars before any jackpot's. A
- * quest's are the ones whose recipes take most from it, as far as it needs.
- */
-function relatedPieces<T extends { rarity: number; materials: readonly number[]; recipe: number }>(
-  gear: readonly T[],
-  quests: readonly PactQuest[],
-  levels: Buffer,
-  most: number,
-): Set<T> {
-  const paid = quests.flatMap((q) => shortOf(q, paidRarities(q, levels)));
-  const jackpots = quests.flatMap((q) => (q.slaying ? [] : shortOf(q, jackpotRarities(q, levels))));
-  function shortOf(q: PactQuest, [least, most]: [number, number]) {
-    const made = (from: (id: number) => boolean, need: number) => {
-      const fits = gear
-        .filter((e) => e.rarity >= least && e.rarity <= most)
-        .map((e) => ({ e, share: e.materials.filter(from).length / e.recipe }))
-        .filter(({ share }) => share > 0)
-        .sort((a, b) => b.share - a.share);
-      const near = (fits[Math.min(need, fits.length) - 1]?.share ?? 0) * SHARE_NEAR;
-      return {
-        fits: new Map(fits.filter(({ share }) => share >= near).map(({ e, share }) => [e, share])),
-        need,
-      };
-    };
-    const { items, gathered, own } = q;
-    if (gathered) {
-      return [made((id) => (id & GATHERED) !== 0 && gathered.has(id & ~GATHERED), GATHERED_PIECES)];
-    }
-    const related = made((id) => items.has(id), RELATED_PIECES);
-    if (!own) return [related];
-    const parts = made((id) => own.has(id), RELATED_PIECES);
-    return parts.fits.size < RELATED_PIECES ? [parts, related] : [parts];
-  }
-  const taken = new Set<T>();
-  // The quests' own stars first, then their jackpots': a jackpot's piece never crowds out a card's.
-  for (const short of [paid, jackpots]) {
-    while (taken.size < most) {
-      const serves = new Map<T, number>();
-      for (const { fits, need } of short) {
-        if (need > 0) for (const [e, share] of fits) serves.set(e, (serves.get(e) ?? 0) + share);
-      }
-      let best: T | undefined;
-      for (const e of gear) {
-        if ((serves.get(e) ?? 0) > (best ? serves.get(best)! : 0)) best = e;
-      }
-      if (!best) break;
-      taken.add(best);
-      for (const q of [...paid, ...jackpots]) if (q.fits.delete(best)) q.need--;
-    }
-  }
-  return taken;
+  // A monster's piece isn't tied by the rest it takes, even where that leaves a quest none: Lao-Shan
+  // Lung's 4★ hunt gives the Commendation of a Teddybear, which is another monster's by its Black Pearl.
+  const hunted = all.filter((id) => (parts.size ? parts : distinctive).has(id));
+  const monsters = all.some((id) => dropped.has(id) && !gathered.has(id));
+  const picked = monsters ? [] : all.filter((id) => points.has(id));
+  return [...picked.map((id) => id | GATHERED), ...hunted];
 }
 
 /**
  * The pact's rewards for each rank: the items some quest at that rank can be
  * tied to (`tiedItems`), in three grades by what they're worth
  * (`GRADE_VALUES`, in the amounts `GRADE_AMOUNTS` allows, and no more than
- * `demand` lets one reward give), and equipment of that rank's rarities, by
- * rarity: pieces made from what each of `quests` gives (`relatedPieces`),
- * and some of each rarity whatever they're made from (the blob offers those
- * that fit the quest's stars, `pactLevels`, and mostly the related ones).
+ * `demand` lets one reward give), and every piece of equipment of that rank's
+ * rarities, by type and ID (`comparePieces`), with what ties it to `quests`
+ * (`tyingMaterials`): the blob offers those that fit the quest's stars
+ * (`pactLevels`), mostly the related ones, each as likely. None is left out
+ * for room: a quest would then never pay it, however often it's played.
  * A piece that takes any of `bosses` (`bossParts`) no gathering quest gives
- * is there only for the quests that give one.
+ * is paid only by the quests that give one, and left out where none does.
  * Account Items (`ItemValue.account`) are never in it, so no reward or
  * jackpot pays one. `dropped` is every item monsters drop: a piece that
  * takes one no gathering quest gives isn't a gathering quest's. An item can be in more than one grade, in different
  * amounts. The blob offers only the current quest's own tied items
  * (`blob/pact.c`, `tie_quest`), never another quest's nor one no quest is
  * tied to. `tokens` (`trainingTokens`) are in Low Rank's hardest grade, one
- * at a time, for the training quests' jackpots. `scarce` (`scarceCaps`) holds
- * what seldom drops down to a few in the middle grade, worth it for how seldom
- * they drop, whatever they cost, and keeps it out of the lightest.
+ * at a time, for the training quests' jackpots. `scarce` (`scarceParts`) is
+ * what seldom drops, in the hardest grade alone and marked there, as Master's
+ * Due pays a middling penalty from that grade too.
  */
 export function pactPool(
   itemValues: ReadonlyMap<number, ItemValue>,
   equipment: readonly PoolEquipment[],
-  rng: Rng,
   demand: ReadonlyMap<number, number> = new Map(),
   tied: ReadonlyMap<Band, ReadonlySet<number>> = new Map(),
   quests: readonly PactQuest[] = [],
   dropped: ReadonlySet<number> = new Set(),
   tokens: ReadonlySet<number> = new Set(),
   bosses: ReadonlySet<number> = new Set(),
-  scarce: ReadonlyMap<Band, ReadonlyMap<number, number>> = new Map(),
+  scarce: ReadonlyMap<Band, ReadonlySet<number>> = new Map(),
 ): PactPool {
   const gathered = new Set(quests.flatMap((q) => [...(q.gathered ?? [])]));
-  const levels = pactLevels(quests);
   const { male, female } = HUNTER_TYPE_BITS;
   const drawable = (id: number) =>
     id > 0 &&
@@ -437,10 +352,7 @@ export function pactPool(
   return POOL_BANDS.map((band) => {
     const items = [...(tied.get(band) ?? [])].filter(drawable).sort((a, b) => a - b);
     const ranked = quests.filter((q) => q.band === band);
-    const points = new Map<number, number>();
-    for (const { gathered: given } of ranked) {
-      for (const id of given ?? []) points.set(id, (points.get(id) ?? 0) + 1);
-    }
+    const points = new Set(ranked.flatMap((q) => [...(q.gathered ?? [])]));
     const hunts = ranked.flatMap((q) => (q.own ? [q.own] : []));
     const amountOf = (id: number, item: ItemValue, value: number, g: number) =>
       rewardAmount(item, value, g) ?? (g === 2 && points.has(id) ? pileAmount(item, value) : null);
@@ -452,25 +364,23 @@ export function pactPool(
           const token = band === "low" && g === 2 && tokens.has(id);
           const amount = token ? 1 : item && amountOf(id, { ...item, most }, value, g);
           if (!amount) return [];
-          // The hardest grade is for what's rare: only the others' amounts are held down. Not what
-          // no recipe takes (armor spheres): nobody hunts for those, so their price says enough.
-          const few = g < 2 && most !== undefined ? scarce.get(band)?.get(id) : undefined;
-          if (few === undefined) return [{ id, amount, most: most ?? 0 }];
-          if (g === 0) return [];
-          // Its limit too, so a hard penalty short of its own grade's never pays this one's twice over (`items_of`).
-          return [{ id, amount: Math.min(amount, few), most: Math.min(most ?? Infinity, few) }];
+          // Not what no recipe takes (armor spheres): nobody hunts for those, so their price says enough.
+          const rare = most !== undefined && !!scarce.get(band)?.has(id);
+          if (rare && g < 2) return [];
+          return [{ id, amount, most: most ?? 0, rare }];
         })
         .sort((a, b) => a.id - b.id)
-        .map(({ id, amount, most }) => ({
+        .map(({ id, amount, most, rare }) => ({
           id,
           type: ITEM_TYPE,
           amount,
           name: ascii(itemName(id)),
           most,
+          ...(rare && { rare }),
         })),
     );
     const distinctive = distinctiveMaterials(ranked);
-    const fitting = equipment
+    const pieces = equipment
       .filter(
         (e) =>
           rankFromRarity(displayRarity(e.rarity)) === `${band}-rank` &&
@@ -494,62 +404,17 @@ export function pactPool(
             dropped,
             hunts,
           ),
-          recipe: recipe.size,
           boss: parts.size > 0,
         };
-      });
-    const gear = sample(fitting, fitting.length, rng);
-    // As many as leave room in the rank's RANK_PIECES for EQUIPMENT_PER_RARITY of every rarity.
-    const [lo, hi] = BAND_RARITIES[band];
-    const taken = relatedPieces(
-      gear,
-      ranked,
-      levels,
-      RANK_PIECES - (hi - lo + 1) * EQUIPMENT_PER_RARITY,
-    );
-    const count = new Map<number, number>();
-    for (const e of taken) {
-      if (!e.boss) count.set(e.rarity, (count.get(e.rarity) ?? 0) + 1);
-    }
-    for (const e of gear) {
-      const n = count.get(e.rarity) ?? 0;
-      if (e.boss || taken.has(e) || n >= EQUIPMENT_PER_RARITY) continue;
-      taken.add(e);
-      count.set(e.rarity, n + 1);
-    }
-    const pieces = [...taken].sort((a, b) => a.rarity - b.rarity || a.type - b.type || a.id - b.id);
+      })
+      .filter((e) => !e.boss || e.materials.length > 0)
+      .sort(comparePieces);
     return [...grades, pieces];
   });
 }
 
 /** Star levels `pactLevels` covers; a quest's stars past it count as the last. */
 export const LEVEL_STARS = 16;
-
-/** Where `pactLevels` holds a tier's rarities. */
-const levelAt = ({ band, stars }: Tier) =>
-  POOL_BANDS.indexOf(band) * LEVEL_STARS + Math.min(stars, LEVEL_STARS - 1);
-
-/**
- * The rarities a quest's pieces have (`pactLevels`), least and most: a
- * slaying of small monsters stops one short of its rank's top, but for the
- * rare card that doesn't (`TOP_ODDS`, `blob/pact.c`, `fits_level`).
- */
-function paidRarities(quest: PactQuest, levels: Buffer): [number, number] {
-  const level = levels[levelAt(quest)]!;
-  const most = quest.slaying ? BAND_RARITIES[quest.band][1] - 1 : Infinity;
-  return [Math.min(level & 15, most), Math.min(level >> 4, most)];
-}
-
-/**
- * The rarities a quest's jackpot pieces have: one or two above the most its
- * stars pay (`pactLevels`), as far as the rank's top (`blob/pact-offers.c`,
- * `jackpot_piece`). A slaying of small monsters' jackpots pay none.
- */
-export function jackpotRarities(quest: PactQuest, levels: Buffer): [number, number] {
-  const most = BAND_RARITIES[quest.band][1];
-  const above = levels[levelAt(quest)]! >> 4;
-  return [Math.min(above + 1, most), Math.min(above + 2, most)];
-}
 
 /**
  * The rarities a piece of equipment may have, for each rank and star level,

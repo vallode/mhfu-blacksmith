@@ -60,9 +60,7 @@ log only.
 (`packages/whetstone/src/mods.ts`) on what they left: the AI scripts as the
 reroll left them, the quests as the monster shuffles left them, and
 randomfu's own blob feature (the Unknown Monster quests), handed over as a
-`LoaderFeature` so it links into the one code loader with Whetstone's. It
-hands the Hunter's Pact a stream of the seed (`pactRng`) to draw its reward
-pool from. The bookshelf guides go in through its `late` hook.
+`LoaderFeature` so it links into the one code loader with Whetstone's. The bookshelf guides go in through its `late` hook.
 
 The same disc, seed and settings always give the same output. Each shuffle
 draws from its own random stream, so turning one on or off doesn't change
@@ -89,7 +87,7 @@ before the split still load.
 The table below lists randomfu's own options. Whetstone's (element by
 motion value, monster aggression and reach, nodes on the map, paint, button
 icons, the camera, photo mode, the HUD options, Poogie's luck,
-elite monsters, the key quest label, Send All to Item Box, the weapon tree,
+Dire monsters, the key quest label, Send All to Item Box, the weapon tree,
 harvest all, bulk combine, the Monster List and a faster start) are in
 [its README](../whetstone/README.md#options).
 
@@ -229,7 +227,7 @@ trades. Turn those on yourself once you've tried them on your disc. Armor
 stats are the exception: the presets turn on all four, though only defense has
 been played. Resistances, slots and rarity have only been run over the EU
 disc's tables, and what the game reads armor rarity for hasn't been checked.
-Elite monsters, the Unknown Monster quests and the key quest label are off in
+Dire monsters, the Unknown Monster quests and the key quest label are off in
 every preset. Monster health, attack hitboxes, damage numbers and the hunter
 silhouette are off too,
 but their code goes on every disc so they can be turned on in game
@@ -1309,19 +1307,19 @@ starting in a stage their kind never starts in, four or five carved
 deliveries with nothing to carve, up to three slay goals short of
 monsters, and one or two monsters past 32767 HP. With them, none.
 
-| Risk                                                            | Kept from happening by                                                                |
-| --------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| A delivery's item is found nowhere in the quest                 | Gathering and carves keep it (gathering points, carves of the quest's monsters)       |
-| Too few carves for a delivery                                   | Small monster counts never lower the monsters it's carved from                        |
-| A "Slay N" goal asks for more small monsters than the quest has | Small monster counts keep the goal's species at least at its count                    |
-| A goal's small monster is swapped or moved away                 | Small monster species and quest maps leave the goal's monsters and quest              |
-| A swap leaves a goal naming a monster the quest no longer has   | Swaps move both goals and the board's copy with the monster                           |
-| A goal asks to capture a monster that can't be captured         | Capture goals only name monsters some quest on the disc hunts with flag 1             |
-| A new goal asks for more monsters than the quest has            | Quest goals count the quest's own records; small monster counts keep the goal's count |
-| A goal names a monster that arrives late, or in a later wave    | Quest goals only name monsters there from the start, in quests with one group         |
-| A monster starts where it can't stand (water, sand, a nest)     | Swaps and Unknown Monster quests only start monsters where the disc starts their kind |
-| A monster's HP wraps past 32767                                 | Base HP, swaps and difficulty stay where HP fits; the pact and elites cap their own   |
-| The Paw Pass Ticket goes missing on a gathering quest           | Its supply box stack always stays                                                     |
+| Risk                                                            | Kept from happening by                                                                     |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| A delivery's item is found nowhere in the quest                 | Gathering and carves keep it (gathering points, carves of the quest's monsters)            |
+| Too few carves for a delivery                                   | Small monster counts never lower the monsters it's carved from                             |
+| A "Slay N" goal asks for more small monsters than the quest has | Small monster counts keep the goal's species at least at its count                         |
+| A goal's small monster is swapped or moved away                 | Small monster species and quest maps leave the goal's monsters and quest                   |
+| A swap leaves a goal naming a monster the quest no longer has   | Swaps move both goals and the board's copy with the monster                                |
+| A goal asks to capture a monster that can't be captured         | Capture goals only name monsters some quest on the disc hunts with flag 1                  |
+| A new goal asks for more monsters than the quest has            | Quest goals count the quest's own records; small monster counts keep the goal's count      |
+| A goal names a monster that arrives late, or in a later wave    | Quest goals only name monsters there from the start, in quests with one group              |
+| A monster starts where it can't stand (water, sand, a nest)     | Swaps and Unknown Monster quests only start monsters where the disc starts their kind      |
+| A monster's HP wraps past 32767                                 | Base HP, swaps and difficulty stay where HP fits; the pact and Dire monsters cap their own |
+| The Paw Pass Ticket goes missing on a gathering quest           | Its supply box stack always stays                                                          |
 
 Not covered: what a player chooses (a Hunter's Pact penalty, turning
 `supplies.keepEssentials` or `shops.keepEssentials` off), and odds (a

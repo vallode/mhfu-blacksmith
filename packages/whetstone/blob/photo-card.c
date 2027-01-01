@@ -1,6 +1,6 @@
 /*
  * Photo mode's gear card: the hunter's name over what they're drawn in, a piece a line with its icon and its dyes, in a lower corner of the
- * picture. Included by photo.c, whose state it reads.
+ * picture, in one of the game's own borders. Included by photo.c, whose state it reads.
  *
  * A piece is the look's where wardrobe.c draws it, else the one worn
  * (rf_wardrobe_shown); a helmet Hide helmet has taken off isn't listed, nor an
@@ -24,21 +24,48 @@ __attribute__((weak)) void rf_wardrobe_shown(u32 p, u32 real, u32 sex, struct sh
 __attribute__((weak)) u32 rf_helmet_hidden(void);
 __attribute__((weak)) const char *rf_weapon_given_name(u32 type, u32 id);
 
-enum { CARD_OFF, CARD_LEFT, CARD_RIGHT, CARDS };
+/*
+ * The borders' (card-borders.ts), weak too. The frame routine, frame(hud, x, y, w, h, alpha, sprite),
+ * draws nine 16 x 8 sprites in a row in the HUD's table: the corners, and the edges and the
+ * middle repeated between them. The Guild Card's designs are on a sheet the game has only in
+ * town (resident set 13; asking for it in a quest crashes), so the blob has a copy of their
+ * pieces, as a texture file (card-borders.ts).
+ */
+__attribute__((weak)) extern const u8 rf_photo_frame[];
+__attribute__((weak)) extern const u8 rf_photo_sprites[]; /* the HUD's sprite table */
+__attribute__((weak)) extern u8 *const rf_photo_sets[];   /* the global with the resident sets' table */
+__attribute__((weak)) extern const u8 rf_photo_card_art[]; /* from the next multiple of 16 */
 
 #define CARD_EDGE 8 /* from the picture's edges */
 #define CARD_PAD 8
+/* A border's piece, repeated along a side: one that isn't whole pieces cuts the last short. */
+#define CARD_PIECE_W 16
+#define CARD_PIECE_H 8
 #define CARD_ICON 14
 #define CARD_NAME_X (CARD_ICON + 4)
 #define CARD_COLUMNS 23 /* of a piece's name; a longer one is cut */
 #define CARD_NAME_BYTES (CARD_COLUMNS * 3 + 24)
 #define CARD_SWATCH 8
 #define CARD_SWATCHES (4 + 2 * (CARD_SWATCH + 2))
-#define CARD_HEAD (LINE + 4) /* the hunter's name, and the line under it */
+#define CARD_HEAD (LINE + 8) /* the hunter's name, and the line under it */
+_Static_assert((CARD_HEAD + 2 * CARD_PAD) % CARD_PIECE_H == 0 && LINE % CARD_PIECE_H == 0, "the card's height");
 #define CARD_ALPHA 0xff
 #define CARD_RULE 0x8a7748
 #define CARD_NAME_CHARS 8
 #define CARD_HEAD_PART 1 /* the helmet's place in the parts' order: legs first */
+
+/* The borders, as border_names has them: the HUD's, then the Guild Card's, as many as the copy has. */
+static const u16 hud_borders[] = {64, 158, 469};
+#define BORDER_GREEN 3 /* window()'s style 4, drawn by a routine of its own */
+#define BORDER_CARD 4
+#define STYLE_GREEN 4
+#define STYLE_NONE 5 /* window() sets the text's size and draws no frame */
+#define OWN_SET 0x7263 /* no set of the game's */
+/* The sprites of the design drawn. */
+static struct {
+  s16 u, v, w, h;
+  u16 texture, set;
+} piece[9] __attribute__((aligned(4)));
 
 static struct {
   char name[CARD_NAME_BYTES];
@@ -53,6 +80,32 @@ static const u8 card_types[DYE_WEAPON] = {3, 4, 0, 1, 2};
 
 static int has_card(void) {
   return has_panel() && rf_equipment_icon && rf_fill && rf_wardrobe_legs_name && rf_wardrobe_melee_name;
+}
+
+/* How many borders there are to pick from; 1 is the window's own, with no row. */
+static u32 borders(void) {
+  if (!rf_photo_frame) return 1;
+  return rf_photo_card_art && rf_photo_sprites && rf_photo_sets && rf_in_ram_words(*rf_photo_sets) ? BORDERS
+                                                                                                   : BORDER_CARD;
+}
+
+/* A Guild Card design's frame: its sprites from the blob's copy, which the game's lookup finds as
+ * the last resident set while the frame is drawn. */
+static void card_design(u8 *q, u32 design, u32 x, u32 y, u32 w, u32 h) {
+  for (u32 k = 0; k < 9; k++) {
+    /* The designs' cells, 64 x 32, are two across; the routine takes the middle last. */
+    const u32 n = k == 8 ? 4 : k + (k > 3);
+    piece[k].u = (s16)(design % 2 * 64 + n % 3 * 16), piece[k].v = (s16)(design / 2 * 32 + n / 3 * 8);
+    piece[k].w = 16, piece[k].h = 8;
+    piece[k].texture = 0x8000, piece[k].set = OWN_SET;
+  }
+  /* The number whose place in the game's table is `piece`: 12 times it, in 32 bits. */
+  const u32 first = ((u32)piece - (u32)rf_photo_sprites) / 4 * 0xaaaaaaabu;
+  u32 *entry = (u32 *)(*rf_photo_sets + RESIDENT_SETS_AT + (RESIDENT_SETS - 1) * 12);
+  const u32 set = entry[0], file = entry[1];
+  entry[0] = OWN_SET, entry[1] = ((u32)rf_photo_card_art + 15) & ~15u;
+  rf_call8(rf_photo_frame, (u32)q, x, y, w, h, CARD_ALPHA, first, 0);
+  entry[0] = set, entry[1] = file;
 }
 
 static const u8 *card_getter(u32 p, u32 type) {
@@ -126,7 +179,9 @@ static void draw_card(u8 *q) {
   u32 inside = CARD_NAME_X + names * ADVANCE + (dyed ? CARD_SWATCHES : 0);
   const u32 name_w = rf_columns(card_name) * ADVANCE;
   if (inside < name_w) inside = name_w;
-  const u32 w = inside + 2 * CARD_PAD, h = CARD_HEAD + n * LINE + 2 * CARD_PAD;
+  const u32 w = (inside + 2 * CARD_PAD + CARD_PIECE_W - 1) & ~(u32)(CARD_PIECE_W - 1);
+  const u32 h = CARD_HEAD + n * LINE + 2 * CARD_PAD;
+  inside = w - 2 * CARD_PAD;
 
   if (rf_ratio_middle) rf_ratio_middle();
   /*
@@ -147,13 +202,17 @@ static void draw_card(u8 *q) {
   q[HUD_LAYER] = TOP_LAYER;
   printer[PRINTER_LAYER] = TOP_TEXT_LAYER;
 
-  const rf_rect rect = {(u16)x, (u16)y, (u16)w, (u16)h, GLYPH, GLYPH, 0, 0,
+  const u32 border = (u32)looks.border < borders() ? (u32)looks.border : 0;
+  const u8 style = !border ? 0 : border == BORDER_GREEN ? STYLE_GREEN : STYLE_NONE;
+  const rf_rect rect = {(u16)x, (u16)y, (u16)w, (u16)h, GLYPH, GLYPH, 0, style,
                         (s16)(x + CARD_PAD), (s16)(y + CARD_PAD), LINE, {0}};
   rf_draw_window(q, &rect, 0, CARD_ALPHA);
+  if (border >= BORDER_CARD) card_design(q, border - BORDER_CARD, rect.x, rect.y, w, h);
+  else if (style == STYLE_NONE) rf_call8(rf_photo_frame, (u32)q, rect.x, rect.y, w, h, CARD_ALPHA, hud_borders[border], 0);
   const u32 left = (u32)x + CARD_PAD, right = left + inside;
   u32 at = (u32)y + CARD_PAD;
   rf_call8(rf_print, (u32)printer, left, at, (u32)value_format, (u32)card_name, 0, 0, 0);
-  card_fill(q, left, at + LINE, inside, 1, CARD_RULE);
+  card_fill(q, left, at + LINE + 1, inside, 1, CARD_RULE);
   at += CARD_HEAD;
   for (u32 k = 0; k < n; k++, at += LINE) {
     rf_call9(rf_equipment_icon, (u32)q, card[k].type, card[k].id, left, at, CARD_ICON, CARD_ICON, 0xff, 0);

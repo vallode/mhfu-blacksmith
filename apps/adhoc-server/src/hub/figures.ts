@@ -1,7 +1,8 @@
 import type { Online } from "../days.js";
 import { isTraining, nameText } from "../hall.js";
-import type { FarPlayer } from "../ping.js";
+import type { FarPlayer, PingFigures } from "../ping.js";
 import { fieldText, NICKNAME_LEN } from "../protocol.js";
+import type { HeldWeapon } from "../quest-log.js";
 import type { Presence } from "../stats.js";
 import { type Counters, Conn, groupName } from "./conn.js";
 import { LINK_GROUP, HOUR_MS } from "./constants.js";
@@ -52,6 +53,12 @@ export interface ClientStats extends Counters {
   server?: number;
   /** Logins on this MAC in the last hour (LOGINS_KEPT at most). */
   loginsHour: number;
+  /** The quest they're out on from a hall, by name; "" when it isn't known which. */
+  quest?: string;
+  /** What they hunt with, once their disc has said (quest-log.ts). */
+  weapon?: HeldWeapon;
+  /** Their round trip as last read, once a minute (server/pings.ts). */
+  ping?: PingFigures;
 }
 
 /**
@@ -217,6 +224,10 @@ export class Figures {
           c.name = conn.name ? fieldText(conn.name, 0, NICKNAME_LEN) : undefined;
           c.character = conn.hallName && nameText(conn.hallName);
           c.group = conn.group?.text;
+          const quest = this.hub.halls.questOf(conn);
+          if (quest === undefined) delete c.quest;
+          else c.quest = quest;
+          c.weapon = quest === undefined ? undefined : conn.weapon;
           c.since = conn.openedAt;
           c.addr = conn.addr;
           c.product = conn.product;

@@ -875,9 +875,9 @@ static void give_equipment(u32 k) {
   paid |= (u8)(1u << k);
 }
 
-void rf_pact_owed(u32 times) {
-  for (u32 k = 0; k < OFFERS; k++) {
-    for (u32 n = 0; ((owed >> k) & 1) && n < times; n++) give_equipment(k);
+void rf_pact_owed(u32 give) {
+  for (u32 k = 0; k < OFFERS && give; k++) {
+    if ((owed >> k) & 1) give_equipment(k);
   }
   owed = 0;
 }

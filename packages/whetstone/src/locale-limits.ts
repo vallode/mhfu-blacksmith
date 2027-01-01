@@ -54,6 +54,7 @@ const MENU_SETTING_OBJECTS = new Set([
   "horn-songs.o",
   "hud-show.o",
   "hunt-share.o",
+  "languages.o",
   "light-sensitivity.o",
   "lost-stamina.o",
   "monster-hp.o",
@@ -91,7 +92,9 @@ const PHOTO_ROW_NAMES = new Set([
   "Roll",
   "Camera speed",
   "Hunter",
+  "Gesture",
   "Gear card",
+  "Card border",
   "Reset camera",
   "Time",
   "Next frame",
@@ -124,6 +127,13 @@ export function limitForBlobString(objectName: string, english: string): StringL
   // The prizes' text starts five columns on, wherever this ends (`draw_card`, `emergency-window.c`).
   if (objectName === "emergency.o" && english === "Win:") {
     return { maxCols: 4, maxLines: 1, note: "Before the prizes (max 4 cols, 1 line)." };
+  }
+  if (objectName === "emergency.o" && english === "Quest rewards x 2, and") {
+    return {
+      maxCols: 23,
+      maxLines: 1,
+      note: 'After "Win:", to the card\'s edge (max 23 cols, 1 line).',
+    };
   }
 
   // START menu shell (`menu.c`)
@@ -309,6 +319,18 @@ export function limitForBlobString(objectName: string, english: string): StringL
   const linkRow = linkValue || (objectName === "link.o" && english === "Link to Discord");
   // The gathering icon's row there; the rest of `perks.o` is Guild perks' own (below).
   const gatherRow = objectName === "perks.o" && GATHER_ICON_ROW.test(english);
+  // Languages' own window (`languages.c`: 336 wide with 14 at each side, `keys[64]`), and its row's value (`VALUE_BYTES`).
+  const languagesWindow =
+    objectName === "languages.o" && (english === "Languages you speak" || english.startsWith("~B"));
+  if (languagesWindow) {
+    return {
+      maxCols: 44,
+      maxLines: 1,
+      maxBytes: 63,
+      note: "Languages window's title or buttons (max 44 cols, 1 line, 63 UTF-8 bytes).",
+    };
+  }
+  const languagesValue = objectName === "languages.o" && english === "Choose";
   // START menu settings (`menu.c` window: names 19 cols / 23 bytes, values 9 cols, help 28 cols × 6 lines)
   if (MENU_SETTING_OBJECTS.has(objectName) || linkRow || gatherRow) {
     // `ratio.c` HUD width preview panel (`WINDOW_W = 256` -> 34 cols inside, `width_text[160]`).
@@ -348,7 +370,7 @@ export function limitForBlobString(objectName: string, english: string): StringL
         note: "Hunting Horn song name in HUD overlay (max 24 cols, 1 line).",
       };
     }
-    if (linkValue || (UPPERCASE_CHOICE.test(english) && english !== "60 FPS")) {
+    if (linkValue || languagesValue || (UPPERCASE_CHOICE.test(english) && english !== "60 FPS")) {
       return {
         maxCols: 9,
         maxLines: 1,

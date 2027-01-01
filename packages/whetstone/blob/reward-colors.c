@@ -172,7 +172,7 @@ static const char *const labels[7] = {
     "~C03Capture Reward~C00",
     "~C11Break Reward~C00",
     "~C13Pact Reward~C00",
-    "~C16Elite Reward~C00",
+    "~C16Dire Reward~C00",
 };
 
 static u8 *save;

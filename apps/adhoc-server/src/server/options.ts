@@ -70,6 +70,8 @@ export interface ServerOptions extends Omit<HubOptions, "peers"> {
   eventsOutLimit?: number;
   /** A Discord webhook for alerts (alerts.ts); undefined: none. */
   alertWebhook?: string;
+  /** How often the players' ports are checked, for the alerts (default CHECK_EVERY_MS). */
+  checkMs?: number;
   /** Where a crash left its stack (main writes it): reported, and removed, on a cold start. */
   crashFile?: string;
 }

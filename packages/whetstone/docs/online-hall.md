@@ -15,7 +15,7 @@ others.
 The Wardrobe's looks, [hall equipment](village.md#hall-equipment), [hunt
 statistics](hunt-stats.md), [hunter marks](#hunter-marks), [signal
 bars](#signal-bars), [event quests](#event-quests-from-the-server), [pact
-votes](pact-online.md), [elites](monsters.md#elite-monsters), [away hunters](away-hunters.md), [hunters on time](hall-moves.md) and
+votes](pact-online.md), [Dire monsters](monsters.md#dire-monsters), [away hunters](away-hunters.md), [languages](languages.md), [hunters on time](hall-moves.md) and
 [the list of halls opened in one](#from-inside-a-hall) share one PDP socket, port 20109 (PPSSPP adds its
 offset), `blob/net-share.c`. It is open while the game's ad hoc net is up
 (the hall and its quests), tried again every second if it won't open. In the
@@ -112,6 +112,8 @@ alone) is listed by their PPSSPP nickname.
 To a disc of this version, a scan lists more, sent in this order (PPSSPP puts
 each new group in front, so the last sent is listed first):
 
+- the [languages](languages.md) spoken in each hall: BSSID `06`, the hall, `20 00 00 57`. A disc
+  from before them takes them for other groups, and loses them first when full;
 - with more hunters in the halls than the 64 named below, how many are in every hall, up to 8:
   BSSID `06 FE`, and four bits a hall, the lower ones first, over the group name (halls 0-15)
   and the BSSID's other four bytes. A disc from before it takes it for another group, and with
@@ -130,10 +132,10 @@ each new group in front, so the last sent is listed first):
 - the beacon, last as before.
 
 The first sent are at the end of the list, so a short buffer loses the
-counts, then the parties, before anything else, then the other groups.
+languages, then the counts, then the parties, before anything else, then the other groups.
 
 The blob takes the scan's `sceNetAdhocctlGetScanInfo` call through hook 8 and
-makes its own, with room for 160 entries and the counts (154 at most
+makes its own, with room for 160 entries, the counts and the languages (154 at most
 without the parties and Group Training's groups; the parties fill what's left), and
 keeps the roster: each hall's hunters, their names and states. A hunter
 counts once both halves of its name are there, and the counts are used only
@@ -153,8 +155,10 @@ bar:
 
 - **Left, the halls:** all 24, in the game's order and its two columns, so the
   D-pad moves as it did. A hall in use is white, an empty one grey, and after
-  its name is a "●" for each hunter, those out on a quest (state 5) too. At most four dots.
-  The cursor is a drawn arrow (FUComplete's font has a tiny "▶") and its hall's name in yellow.
+  its number is a "●" for each hunter, those out on a quest (state 5) too, at most four, and two of the
+  [languages](languages.md) spoken there, the ones this player speaks first and in yellow. The rows have
+  only the hall's number, "01": with "Hall" there'd be no room for them at a size that can be read.
+  The cursor is a drawn arrow (FUComplete's font has a tiny "▶") and its hall's number in yellow.
 - **Right, the hall under the cursor:** "In the hall" and the names of those in
   it, then "Out on a quest" for each party: its minutes and the quest's time
   limit ("6/50 min"), its monster's icon, the Request Board's, then the
@@ -163,7 +167,9 @@ bar:
   last. What doesn't fit whole is drawn without the maps, and if that's still
   too much, as three parties or more often are, under one "Out on a quest"
   with only each party's quest, minutes and hunters, a long quest name cut with "..." if even that doesn't fit. An empty hall says "Empty".
-- **Under them, the buttons,** as on the game's own screens.
+  At the right of the hall's name are up to seven [languages](languages.md) spoken there.
+- **Under them, the buttons,** as on the game's own screens, and □ for
+  [Languages](languages.md#the-window).
 
 Names go from UTF-16 to UTF-8, which the print takes; a `~` in one, which
 starts the print's codes, is a "-".
@@ -196,7 +202,7 @@ roster over the [shared socket](#the-features-shared-socket)
 - ROSTER (27), at once, in a hall only, to two asks a second at most: the
   number, the part, how many parts, how many entries, then each as in a
   scan, the group name and BSSID (14 bytes). They're the hunters', the header,
-  the counts and the parties', at most 72 a packet, so two packets for a busy server. The
+  the counts, the parties' and the languages', at most 72 a packet, so two packets for a busy server, or three. An ask says in its second byte (1) that its disc takes the languages: one from before them refuses an answer in three parts. The
   blob reads them as it does a scan's once every part of its last ask is in, but
   keeps them apart: the hall picked is joined by its entry in the scan. The dots then come from the header's halls in use,
   not the game's table.
@@ -646,7 +652,7 @@ afresh at quest `+0x7C1` (`draws` × 32/32, then Luck's chance of more, ten
 at most), a Slay list's is EU 0x089A7F84 (32, 32, 32, 32, 22, 22) after
 0x088701D8(quest) counts a slain monster of the quest, and an extra list's
 EU 0x089A7F64 (32). Every passing pick fills the next of 16 slots.
-Whetstone's reward hooks that change a main list (pact, elites, Hoard)
+Whetstone's reward hooks that change a main list (pact, Dire monsters, Hoard)
 change the first one only, and the reward colours label the lists after it
 Bonus.
 

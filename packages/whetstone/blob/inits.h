@@ -173,12 +173,16 @@ INIT(extra_hunter)
 INIT(hunt_rejoin)
 INIT(pouch_slots)
 INIT(village_ghosts)
+/* After it, whose rows its own goes under. */
+INIT(languages)
 INIT(hall_marks)
 /* Before Hunter marks: on a quest name plate the bars take the icon's place, and a mark only shows with them switched off. */
 INIT(signal_bars)
 INIT(hunter_marks)
 /* After the village ghosts, which handle their templates' tags. */
 INIT(away_tag)
+/* After it too, and for the same reason: its codes go over the name. */
+INIT(languages_tag)
 /* Its calls (the Gestures page's and the gestures') are its own: its place doesn't matter. */
 INIT(new_gestures)
 INIT(event_quests)

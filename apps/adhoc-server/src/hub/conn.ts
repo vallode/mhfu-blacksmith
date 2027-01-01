@@ -1,6 +1,7 @@
 /**
  * A connection as the hub knows it, the group it's in, and what can be told of it alone.
  */
+import type { HeldWeapon } from "../quest-log.js";
 import type { Ghost } from "../ghost.js";
 import { addressKey } from "../link.js";
 import type { QuestOn } from "../peer-wire.js";
@@ -35,7 +36,7 @@ export interface Group {
 /** What's known of a hunter out on a quest. */
 export type Hunt = Pick<
   Conn,
-  "hallTaker" | "outAt" | "quest" | "lastQuest" | "huntingAt" | "hallName"
+  "hallTaker" | "outAt" | "quest" | "weapon" | "lastQuest" | "huntingAt" | "hallName" | "languages"
 >;
 
 export class Conn {
@@ -131,6 +132,8 @@ export class Conn {
   unsure = false;
   /** On a login: its hunter's name, from its hall (hall.ts) or village (ghost.ts) packets: UTF-16, 8 characters. */
   hallName?: Uint8Array;
+  /** On a login: the languages its hunter's player speaks, a bit each, from its hall (languages.ts). */
+  languages?: number;
   /** Its hunter's state in the hall it's in, from its hall packets; 0 when not known. */
   hallState = 0;
   /** The MAC of the hunter who took its quest, from its hall packets (hall.ts). */
@@ -141,6 +144,8 @@ export class Conn {
   ghostTold?: { version: 1 | 2; gen: number };
   /** The quest it's out on, as it was called when it left (partiesOut). */
   quest?: QuestOn;
+  /** What it hunts with on it, as its disc's REPORT says (quest-log.ts). */
+  weapon?: HeldWeapon;
   /** The last one it came back to this hall from, and when (hub clock), for /status (Halls.shown). */
   lastQuest?: QuestOn & { at: number };
   /** The quest its hunter was lost on, which it's on if that's what its disc says first (Groups.welcomeBack). */

@@ -40,8 +40,8 @@ static int offered(u32 k, u32 value) {
   return 0;
 }
 
-/* Whether a piece of equipment fits the quest's stars, and is under the rank's top rarity unless top_too. */
-static int fits_level(rf_entry e) {
+/* Whether a piece of equipment's rarity fits the quest's stars, and is under the rank's top rarity unless top_too. */
+static int fits_level(u32 rarity) {
   u32 least = level & 15, most = level >> 4;
   if (!top_too) {
     /* The rank's last star level pays its top (pactLevels). */
@@ -49,13 +49,13 @@ static int fits_level(rf_entry e) {
     if (least > under) least = under;
     if (most > under) most = under;
   }
-  return e.extra >= least && e.extra <= most;
+  return rarity >= least && rarity <= most;
 }
 
 /*
  * Marks the rank's pieces the hunter already has: all are in the box, the
- * worn ones too. A full box is 1000 slots by some 150 pieces, so it reads
- * the pool's packed pieces as they are, not by entry().
+ * worn ones too. A full box is 1000 slots and a rank some 1,150 pieces, so
+ * each slot's is searched for, in the order the pool has them (type, then ID).
  */
 static void find_had(void) {
   for (u32 j = 0; j < RANK_PIECES / 32; j++) had[j] = 0;
@@ -64,9 +64,18 @@ static void find_had(void) {
   const u8 *first = piece_at(s->first), *box = save + SAVE_EQUIPMENT;
   for (u32 i = 0; i < EQUIPMENT_SLOTS; i++, box += EQUIPMENT_BYTES) {
     if (!box[0]) continue;
-    const u8 *p = first;
-    for (u32 j = 0; j < s->count; j++, p += PIECE_BYTES) {
-      if (p[0] == box[2] && (p[1] & 15) == box[3] && (p[2] & ~BOSS_PIECE) == box[1]) had[j >> 5] |= 1u << (j & 31);
+    const u32 want = (u32)box[1] << 16 | (u32)box[3] << 8 | box[2];
+    u32 low = 0, high = s->count;
+    while (low < high) {
+      const u32 j = (low + high) / 2;
+      const u8 *p = first + j * PIECE_BYTES;
+      const u32 is = (u32)(p[2] & ~BOSS_PIECE) << 16 | (u32)(p[1] & 15) << 8 | p[0];
+      if (is == want) {
+        had[j >> 5] |= 1u << (j & 31);
+        break;
+      }
+      if (is < want) low = j + 1;
+      else high = j;
     }
   }
 }
@@ -79,13 +88,13 @@ static void find_had(void) {
  */
 static int is_related(u32 j, int how) {
   const u16 *first = (const u16 *)rf_pact_materials;
-  const u16 *m = first + BANDS + (first[band] + j) * PIECE_MATERIALS;
-  for (u32 i = 0; i < PIECE_MATERIALS; i++) {
+  for (const u16 *m = first + first[BANDS + first[band] + j];; m++) {
+    const u32 id = *m & ~LAST_MATERIAL;
     if (how == FROM_PARTS) {
-      if (m[i] < TIED_ITEMS && (own[m[i] >> 5] >> (m[i] & 31)) & 1) return 1;
-    } else if (gathering ? (m[i] & GATHERED) && is_gathered(m[i] & ~GATHERED) : is_tied(m[i])) return 1;
+      if (id < TIED_ITEMS && (own[id >> 5] >> (id & 31)) & 1) return 1;
+    } else if (gathering ? (id & GATHERED) && is_gathered(id & ~GATHERED) : is_tied(id)) return 1;
+    if (*m & LAST_MATERIAL) return 0;
   }
-  return 0;
 }
 
 /*
@@ -94,8 +103,9 @@ static int is_related(u32 j, int how) {
  * gives none of (a White Fatalis bow from a Remobra slaying).
  */
 static int piece_fits(u32 j) {
-  const rf_entry e = entry(span(band, EQUIPMENT_KIND)->first + j);
-  if (!fits_level(e) || ((e.boss || only_gathered()) && !is_related(j, FROM_REST))) return 0;
+  /* Packed as it is, not by entry(): most of the rank's are turned down by their rarity. */
+  const u8 *p = piece_at(span(band, EQUIPMENT_KIND)->first + j);
+  if (!fits_level(p[1] >> 4) || (((p[2] & BOSS_PIECE) || only_gathered()) && !is_related(j, FROM_REST))) return 0;
   return had_too || !((had[j >> 5] >> (j & 31)) & 1);
 }
 
@@ -129,25 +139,41 @@ static int is_from(u32 n, int where) {
   return is_related(n, where) && (where == FROM_PARTS || !is_related(n, FROM_PARTS));
 }
 
-static u8 doubled; /* the card pays the grade below its own, twice as many (items_of) */
+static u8 doubled; /* the card pays the grade below its penalty's weight, twice as many (items_of) */
 /* Whether a reward can give more of an item than its entry does: its limit is past that (pactPool). */
 static int has_more(const rf_entry *e) { return !e->extra || e->extra > e->amount; }
+static u8 no_rare; /* the card's penalty isn't a hard one: nothing that seldom drops (items_of) */
+/* Whether the card can pay the item entry `v`: the quest's, and one its penalty may (items_of). */
+static int item_payable(u32 v) {
+  const rf_entry e = entry(v);
+  return item_fits(v) && (!doubled || has_more(&e)) && (!no_rare || !e.rare);
+}
 
 /* Whether offer k can give entry `n` of `s`: an item tied to this quest or a piece that fits, no other offer's. */
 static int can_give(u32 k, const rf_span *s, u32 n, int where) {
-  const rf_entry e_at = entry(s->first + n), *e = &e_at;
-  if (e->type == ITEM ? !item_fits(s->first + n) || (doubled && !has_more(e)) : !piece_fits(n) || !is_from(n, where)) return 0;
-  return !offered(k, s->first + n);
+  const u32 v = s->first + n;
+  if (v >= pool_head()->entries) {
+    if (!piece_fits(n) || !is_from(n, where)) return 0;
+  } else if (!item_payable(v)) {
+    return 0;
+  }
+  return !offered(k, v);
 }
 
 /* One of the entries of `s` offer k can give, each as likely, or NONE; a piece, one from `where`. */
 static u32 draw_entry(u32 k, const rf_span *s, int where) {
+  /* Those it can, a bit each, so the whole rank is asked once. A grade's items are each there once, so they fit too. */
+  _Static_assert(RANK_PIECES >= TIED_ITEMS, "a bit for each entry of any span");
+  static u32 can[RANK_PIECES / 32];
   u32 n = 0;
-  for (u32 j = 0; j < s->count; j++) n += can_give(k, s, j, where);
+  for (u32 j = 0; j < RANK_PIECES / 32; j++) can[j] = 0;
+  for (u32 j = 0; j < s->count; j++) {
+    if (can_give(k, s, j, where)) can[j >> 5] |= 1u << (j & 31), n++;
+  }
   if (!n) return NONE;
   n = random(n);
   for (u32 j = 0;; j++) {
-    if (can_give(k, s, j, where) && !n--) return s->first + j;
+    if ((can[j >> 5] >> (j & 31)) & 1 && !n--) return s->first + j;
   }
 }
 
@@ -168,26 +194,29 @@ static int items_fit(u32 k, u32 grade) {
   const rf_span *s = span(band, grade);
   for (u32 j = 0; j < s->count; j++) {
     const u32 v = s->first + j;
-    const rf_entry e = entry(v);
-    if (item_fits(v) && (!doubled || has_more(&e)) && !offered(k, v)) return 1;
+    if (item_payable(v) && !offered(k, v)) return 1;
   }
   return 0;
 }
 
 /*
- * The items offer k pays for penalty `p`: its grade's, or where the quest has
- * none left, the grade below's, more of them (item_amount), so none already at
- * its limit: a hard penalty never pays the one skull a middling one does. 0 for
- * none. Sets `doubled`, for the draw from them (pay_as).
+ * The items offer k pays for penalty `p`: from its grade down, the first grade
+ * the quest has one left in, to the one below the penalty's own weight. Below
+ * that weight it pays more of them (item_amount), so none already at its limit:
+ * a hard penalty never pays the one skull a middling one does. What seldom
+ * drops is for the hard penalties (by weight) and the jackpots. All by weight,
+ * so Master's Due, which only starts a grade higher, never costs a card its
+ * item. 0 for none. Sets `doubled` and `no_rare`, for the draw from them (pay_as).
  */
 static const rf_span *items_of(u32 k, u32 p) {
-  const u32 g = grade(p) - 1;
+  const u32 own = penalty[p].weight - 1, least = own ? own - 1 : 0;
+  no_rare = penalty[p].weight < 3;
+  for (u32 g = grade(p); g-- > least;) {
+    doubled = g < own;
+    if (items_fit(k, g)) return span(band, g);
+  }
   doubled = 0;
-  if (items_fit(k, g)) return span(band, g);
-  doubled = 1;
-  const rf_span *s = g && items_fit(k, g - 1) ? span(band, g - 1) : 0;
-  if (!s) doubled = 0;
-  return s;
+  return 0;
 }
 
 /*
@@ -207,7 +236,7 @@ static rf_offer pay_as(u32 k, u32 p, u32 kind, u32 used) {
   if (kind == R_ITEM) {
     const rf_span *s = items_of(k, p);
     if (s) v = draw_entry(k, s, FROM_ANY);
-    doubled = 0;
+    doubled = no_rare = 0;
   }
   if (kind == R_EQUIPMENT && piece_room(k)) v = choose_piece(k);
   if (v != NONE) {
@@ -228,7 +257,7 @@ static rf_offer pick(u32 k, u32 p, u32 *used) {
   if (draws_of(p) <= room && !(*used & (1u << R_DRAWS))) options[n++] = R_DRAWS;
   /* Things to get come up twice as often as bonuses. */
   if (items_of(k, p)) options[n++] = R_ITEM, options[n++] = R_ITEM;
-  doubled = 0;
+  doubled = no_rare = 0;
   while (n) {
     const u32 kind = options[random(n)];
     const rf_offer o = pay_as(k, p, kind, *used);

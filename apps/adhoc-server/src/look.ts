@@ -21,8 +21,14 @@ export const SPRITES: Record<string, string> = {
   // The panels' titles.
   star: "images/star.png",
   helmet: "images/helmet.png",
-  ticket: "images/ticket.png",
   note: "images/note.png",
+  // What a hunter hunts with.
+  ...Object.fromEntries(
+    [
+      ...["great-sword", "long-sword", "sword-and-shield", "dual-blades", "hammer", "hunting-horn"],
+      ...["lance", "gunlance", "light-bowgun", "heavy-bowgun", "bow"],
+    ].map((name) => [name, `images/${name}.png`]),
+  ),
   // The game's cursor, by the chosen tab and range.
   arrow: "images/arrow.png",
   loading: "images/loading.gif",

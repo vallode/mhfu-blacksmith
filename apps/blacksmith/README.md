@@ -1,7 +1,8 @@
 # MHFU Blacksmith
 
-The site: a statically exported [Next.js](https://nextjs.org/) app. See the root
-`README.md` for setup and the repository layout; commands below run from
+The site: a statically exported [Next.js](https://nextjs.org/) app. See
+[development](../../docs/development.md) and the
+[repository layout](../../docs/repository-layout.md); commands below run from
 `apps/blacksmith`.
 
 ```sh

@@ -1229,7 +1229,7 @@ static void draw_width(u8 *hud, u8 *printer) {
   box.line_height = WINDOW_ROW;
   rf_draw_window(hud, &box, width_text, 0xff);
   rf_hints(printer, box.x + WINDOW_W - 8u, box.text_y + (WINDOW_LINES - 1) * WINDOW_ROW,
-           rf_confirm_is_cross() ? "~B09 Move  ~B01 OK" : "~B09 Move  ~B00 OK");
+           rf_confirm_is_cross() ? "~B09 Move  ~B01 Keep" : "~B09 Move  ~B00 Keep");
 }
 
 /* Left and right move the sides; confirm or START keeps them, back puts them as they were. */

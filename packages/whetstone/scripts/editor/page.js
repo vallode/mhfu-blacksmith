@@ -73,11 +73,18 @@ function dropDraft(v = data.versions) {
   localStorage.removeItem(draftKey(v));
   localStorage.removeItem(baseKey(v));
 }
-/** Sets in `target` what `mine` changed from `base`, value by value; how many. */
-function reapply(base, mine, target) {
+/**
+ * Sets in `target` what `mine` changed from `base`, value by value; how many.
+ * Not a list or object where there's now a number, or the other way round: the code's table changed shape. Those go in `lost`.
+ */
+function reapply(base, mine, target, lost) {
   let n = 0;
   for (const k of Object.keys(mine)) {
     if (!(k in target) || JSON.stringify(base?.[k]) === JSON.stringify(mine[k])) continue;
+    if (mine[k] !== null && target[k] !== null && typeof mine[k] !== typeof target[k]) {
+      lost.push(k);
+      continue;
+    }
     const deeper =
       mine[k] &&
       typeof mine[k] === "object" &&
@@ -88,7 +95,7 @@ function reapply(base, mine, target) {
       Array.isArray(mine[k]) === Array.isArray(target[k]) &&
       (!Array.isArray(mine[k]) ||
         (mine[k].length === base[k].length && mine[k].length === target[k].length));
-    if (deeper) n += reapply(base[k], mine[k], target[k]);
+    if (deeper) n += reapply(base[k], mine[k], target[k], lost);
     else ((target[k] = clone(mine[k])), n++);
   }
   return n;
@@ -2986,14 +2993,14 @@ function renderPact() {
     <div class="legend"><span><i style="background:var(--faded)"></i>same group</span><span><i style="background:#b89870"></i>kept out by bars()</span><span><i style="background:repeating-linear-gradient(45deg,#d9c49a 0 3px,transparent 3px 6px)"></i>never the same quest</span><span><i style="background:#6a3a9a"></i>jackpot leaves out</span><span><i></i>can meet</span></div>
     ${matrix}
     <h2>Rewards and odds</h2>
-    <p class="lede">Zenny: a percent of the rank's pay for the quest's stars (rank_pay), by weight; a quest of no rank (Training School, Treasure Hunting, Subjugation, Challenge) pays a share of its own. Pieces: cards in 100 that pay a piece of equipment, without and with the Armory perk.</p>
+    <p class="lede">Zenny: a percent of the rank's pay for the quest's stars (rank_pay), by weight; a quest of no rank (Training School, Treasure Hunting, Subjugation, Challenge) pays a share of its own. Pieces: heavy pacts in 100 that pay a piece of equipment (no other does, jackpots aside), without and with the Armory perk.</p>
     <h3>bonus_percent (by weight)</h3>${numGrid("bonus_percent", [""], ["0", "1", "2", "3"])}
     <h3>rank_pay (by stars)</h3>${numGrid(
       "rank_pay",
       ["Low", "High", "G"],
       Array.from({ length: 12 }, (_, i) => `${i}★`),
     )}
-    <h3>piece_percent</h3>${numGrid("piece_percent", ["Without Armory", "With Armory"], ["Light", "Medium", "Heavy"])}
+    <h3>piece_percent</h3>${numGrid("piece_percent", [""], ["Without Armory", "With Armory"])}
     <h3>Tuning</h3>
     <table class="grid">${cur.pact.tuning
       .map(
@@ -4087,11 +4094,16 @@ async function start() {
       const old = localStorage.getItem(key);
       if (base && old && base !== old) {
         const next = clone(cur);
-        const n = reapply(JSON.parse(base), JSON.parse(old), next);
+        const lost = [];
+        const n = reapply(JSON.parse(base), JSON.parse(old), next, lost);
+        const gone = lost.length
+          ? ` ${lost.length} more no longer fit${lost.length === 1 ? "s" : ""} the code's tables and can't be put back.`
+          : "";
+        if (!n && gone) alert(`The files changed on disk since your last visit.${gone}`);
         if (
           n &&
           confirm(
-            `The files changed on disk since your last visit. Put your ${n} unsaved edit${n === 1 ? "" : "s"} back on top of them?`,
+            `The files changed on disk since your last visit. Put your ${n} unsaved edit${n === 1 ? "" : "s"} back on top of them?${gone}`,
           )
         ) {
           undo.push(JSON.stringify(cur));

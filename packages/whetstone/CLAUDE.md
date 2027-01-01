@@ -151,7 +151,7 @@ patches for `"area.someName"`. The ones named otherwise:
 | ----------------------------------------------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------- |
 | `monsterAi.aggression`                                            | `monster-ai.ts`, `aggression.ts`, `calm-smalls.ts`      | `aggression.c`, `monsters.c`, `calm-smalls.c`                               |
 | `monsterAi.reach`                                                 | `monster-ai.ts`, `monster-reach.ts`, `calm-smalls.ts`   | `calm-smalls.c`                                                             |
-| `elites.enabled`, `elites.chance`                                 | `elite.ts`, `chase.ts`                                  | `elite.c`, `elite-share.c`, `chase.c`, `monsters.c`                         |
+| `elites.enabled`, `elites.chance`                                 | `elite.ts`, `chase.ts`, `dire.ts`                       | `elite.c`, `elite-share.c`, `chase.c`, `monsters.c`; scars `dire.c`         |
 | `pact.enabled`                                                    | `pact.ts`, `pact-pool.ts`, `pact-tables.ts`, `chase.ts` | `pact.c`, which `#include`s every `pact-*.c` (one `pact` object), `chase.c` |
 | `guild.perks`                                                     | `perks.ts`, `perks-*.ts`                                | `perks.c`, which `#include`s every `perks-*.c` (one `perks` object)         |
 | `poogie.enabled`                                                  | `poogie-luck.ts`                                        | `poogie.c`                                                                  |
@@ -266,8 +266,11 @@ gives pictures of a section. A new kind of piece gets a section there.
 
 ## Showing a change
 
-Anything a player will see (a menu, a window, the HUD, a model) ends with
-pictures of it, before and after, without being asked:
+A clearly visual change (a new screen or window, a layout, the HUD's look, a
+model, an effect, colours or icons) ends with pictures of it, before and after,
+without being asked. Skip them for wording, numbers, behaviour and small
+tweaks, unless the user asks. If longer text might not fit its window, look at
+one `hunt shot` yourself. For a visual change:
 
 1. `pnpm --filter whetstone blob` if `blob/` changed, then
    `pnpm --filter whetstone hunt compare <scenes>` for the screens you touched
@@ -285,14 +288,15 @@ get you to a screen to test on.
 
 ## Which check to run
 
-- `pnpm --filter whetstone typecheck`, `lint` and `test` (one file while
-  iterating).
+- `pnpm --filter whetstone typecheck`, and the test files covering the
+  change. Not the whole suite: it takes minutes here, and CI runs it in shards.
 - After changing `blob/*.c` or `*.h`: `pnpm --filter whetstone blob`, then
   commit the objects; `blob:check` is what CI runs. A header change also
   needs `pnpm --filter randomfu blob`.
 - Discs: a refactor runs `pnpm check:discs`, a feature or fix
-  `pnpm check:discs --fit` (root `CLAUDE.md`, README "Tests"). One run goes
-  at a time on the machine; another, from any worktree, waits for it.
+  `pnpm check:discs --fit`, once, on the final code, and only if what goes on
+  the disc changed (root `CLAUDE.md`, README "Tests"). One run goes at a time
+  on the machine; another, from any worktree, waits for it.
 
 ## Releases
 

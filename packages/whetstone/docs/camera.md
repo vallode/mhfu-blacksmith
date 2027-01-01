@@ -514,24 +514,25 @@ Camera page, puts the camera back where it started. On a disc where the list
 window or the HUD's text isn't found there's no panel, and SELECT puts the
 camera back instead (reported as "Photo mode's panel: not applied").
 
-| Page   | Row          | Values                                                                                                                  |
-| ------ | ------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| Camera | Focal length | 10 to 400 mm in a lens's stops, as a 35 mm camera's of the same view across                                             |
-|        | Roll         | -45° to 45°, the picture turned about the screen's middle                                                               |
-|        | Camera speed | Slow, Normal, Fast: how fast the stick and buttons fly it                                                               |
-|        | Hunter       | Shown or Hidden (the village's online ghosts stay); Hidden takes the hunter's own particles too, as the BBQ Spit's fire |
-|        | Gesture      | Off, or one of the game's gestures (and Shrug), made over and over                                                      |
-|        | Gear card    | Off, Left or Right: what the hunter is drawn in, in that lower corner of the picture                                    |
-|        | Reset camera | where it started, its focal length and no roll                                                                          |
-| Time   | Time         | Stopped, 1/8, 1/4, 1/2 or Normal: the game runs one frame in 8, 4 or 2, or every frame, the camera the player's         |
-|        | Next frame   | one frame on                                                                                                            |
-| Effect | Filter       | Normal, Warm, Cool, Faded, Mono, Sepia, Noir                                                                            |
-|        | Exposure     | -5 to 5, a fifth of a stop each                                                                                         |
-|        | Contrast     | -5 to 5                                                                                                                 |
-|        | Highlights   | -5 to 5, the brighter half only                                                                                         |
-|        | Vignette     | Off, 1 to 5                                                                                                             |
-|        | Grain        | Off, 1 to 5, moving as the game's frames run                                                                            |
-|        | Frame        | Off, 2.39:1, 2:1, 4:3, 1:1: black bars                                                                                  |
+| Page   | Row          | Values                                                                                                                                             |
+| ------ | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Camera | Focal length | 10 to 400 mm in a lens's stops, as a 35 mm camera's of the same view across                                                                        |
+|        | Roll         | -45° to 45°, the picture turned about the screen's middle                                                                                          |
+|        | Camera speed | SLOW, NORMAL, FAST: how fast the stick and buttons fly it                                                                                          |
+|        | Hunter       | SHOWN or HIDDEN (the village's online ghosts stay); HIDDEN takes the hunter's own particles too, as the BBQ Spit's fire                            |
+|        | Gesture      | OFF, or one of the game's gestures (and Shrug), made over and over                                                                                 |
+|        | Gear card    | OFF, LEFT or RIGHT: what the hunter is drawn in, in that lower corner of the picture                                                               |
+|        | Card border  | the gear card's border: ORANGE, STRIPED, BLUE, GREEN, or a Guild Card design: BRONZE, NAVY, STEEL, GOLD, SCALES, GLASS; picking one shows the card |
+|        | Reset camera | where it started, its focal length and no roll                                                                                                     |
+| Time   | Time         | STOPPED, 1/8, 1/4, 1/2 or NORMAL: the game runs one frame in 8, 4 or 2, or every frame, the camera the player's                                    |
+|        | Next frame   | one frame on                                                                                                                                       |
+| Effect | Filter       | NORMAL, WARM, COOL, FADED, MONO, SEPIA, NOIR                                                                                                       |
+|        | Exposure     | -5 to 5, a fifth of a stop each                                                                                                                    |
+|        | Contrast     | -5 to 5                                                                                                                                            |
+|        | Highlights   | -5 to 5, the brighter half only                                                                                                                    |
+|        | Vignette     | OFF, 1 to 5                                                                                                                                        |
+|        | Grain        | OFF, 1 to 5, moving as the game's frames run                                                                                                       |
+|        | Frame        | OFF, 2.39:1, 2:1, 4:3, 1:1: black bars                                                                                                             |
 
 Hidden is the hunter's draw turned into nothing; the particles they made (the
 BBQ Spit's fire and smoke) are scene nodes of their own in layers 5 to 7, each
@@ -568,12 +569,27 @@ the weapon first: its icon, its name and a swatch for its body's dye and its
 trim's. A piece is the layered armor's where the [Wardrobe](items.md#wardrobe)
 draws it, else the one worn, a weapon by [the name it was
 given](smithy.md#weapon-names); a helmet [Hide helmet](hunter.md#hide-helmet)
-hides and an empty slot aren't listed. It's as wide as its longest line, keeps
-inside the Frame's bars, and stays clear of the panel while that shows. The
-pieces are the player record's (`+0x30`, 12 bytes each: the weapon, legs, head,
-chest, arms, waist). The card's choice stays set for the next photo. On a disc
-where the armor names aren't found the row isn't there ("Photo mode's gear
-card: not applied").
+hides and an empty slot aren't listed. It's as wide as its longest line, and
+its sides are whole numbers of its border's 16x8 pieces. It keeps inside
+the Frame's bars, and stays clear of the panel while that shows. The pieces are
+the player record's (`+0x30`, 12 bytes each: the weapon, legs, head, chest,
+arms, waist). The card's choice stays set for the next photo. On a disc where
+the armor names aren't found the row isn't there ("Photo mode's gear card: not
+applied").
+
+Its borders (`src/patches/card-borders.ts`) are the game's own. One routine
+(EU 0x0882DCB0) draws a frame from nine 16x8 sprites in a row in the HUD's
+sprite table; the HUD's windows use rows 64, 158 and 469, and the green squares
+are the window's style 4. The Guild Card's seven designs are rows too, on
+`cockpit/guild.tmh`, which the game loads only in town: drawn in a quest they
+read address 0 and crash. So the patch cuts six of them (the first is Orange's
+again) from the player's disc into a 17 KB texture of the blob's own, which
+takes the last place in the game's table of loaded textures while the card is
+drawn. The sheet and the sprites are the same on all four discs. Where they
+aren't found, only the first four borders are there ("Photo mode's Guild Card
+borders: not applied"), and without the frame routine no row ("Photo mode's
+card borders: not applied"). Seen on EU in
+PPSSPP (headless, 2026-12-31), all ten, in a quest.
 
 Hunter and the Effect page are there only where the disc's scene draw was found
 (every disc so far). The looks and the camera speed stay set for the next

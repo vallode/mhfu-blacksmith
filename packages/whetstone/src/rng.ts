@@ -1,7 +1,7 @@
 /**
  * Seeded random numbers. The same seed always gives the same output, on any
  * machine, so a seed plus settings fully describes a randomized game (randomfu's
- * shuffles, and what Whetstone draws per disc, such as the Hunter's Pact's rewards).
+ * shuffles).
  *
  * xoshiro128** seeded from SHA-256 of the seed string. Each part draws
  * from its own stream (`fork`), so turning one setting on or off doesn't

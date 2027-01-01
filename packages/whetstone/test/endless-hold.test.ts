@@ -502,7 +502,7 @@ test("pay doubles the pile's amounts, merges what's in the box and fills the box
       [100, 3],
       [200, 4],
     ],
-    [4, 5],
+    [4, 6],
     2,
   );
 
@@ -518,9 +518,77 @@ test("pay doubles the pile's amounts, merges what's in the box and fills the box
   assert.deepEqual(tags, [
     [0, 1],
     [1, 2],
-    [2, 5],
+    [2, 6],
   ]);
   assert.equal(pileOf(cpu, symbol).count, 0, "32 or fewer kinds stay in the box");
+});
+
+test("pay counts a pact's items once, whatever the rest is paid", () => {
+  const PACT = 5;
+  const { cpu, symbol } = harness();
+  payRewards(
+    cpu,
+    symbol,
+    [
+      [100, 3],
+      [200, 2],
+      [300, 1],
+    ],
+    [1, PACT, 4],
+    2,
+  );
+  assert.deepEqual(
+    [0, 1, 2].map((k) => boxSlot(cpu, k)).sort(([a], [b]) => a! - b!),
+    [
+      [100, 6],
+      [200, 2],
+      [300, 2],
+    ],
+  );
+});
+
+test("a pact's stack stays apart from the quest's own of the same item", () => {
+  const PACT = 5;
+  const { cpu, symbol, externs } = harness();
+  const cats = Array<number>(32).fill(1);
+  cats[1] = PACT;
+  categorise(cpu, externs.rf_reward_category!, cats);
+  // A full box, so the carves added go through the pile while the rewards are being held.
+  writePairs(
+    cpu,
+    BOX,
+    Array.from({ length: 32 }, (_, k) => [k < 2 ? 100 : 200 + k, k === 1 ? 2 : 1] as const),
+  );
+  addRewards(cpu, symbol, [[500, 1]], 2);
+  const held = holdRewards(cpu, symbol).items;
+  assert.deepEqual(
+    held.filter((h) => h.item === 100),
+    [
+      { item: 100, amount: 1, category: 1 },
+      { item: 100, amount: 2, category: PACT },
+    ],
+  );
+  writePairs(
+    cpu,
+    BOX,
+    Array.from({ length: 32 }, () => [0, 0] as const),
+  );
+  payRewards(
+    cpu,
+    symbol,
+    held.map((h) => [h.item, h.amount] as const),
+    held.map((h) => h.category),
+    2,
+  );
+  const { at, count } = pileOf(cpu, symbol);
+  const scales = Array.from({ length: count }, (_, k) => pileSlot(cpu, at, k)).filter(
+    ([item]) => item === 100,
+  );
+  assert.deepEqual(
+    scales.map(([, n]) => n),
+    [2, 2],
+    "the quest's one doubled, the pact's two as they were",
+  );
 });
 
 test("pay skips empty items and zero or negative amounts", () => {
@@ -700,7 +768,7 @@ test("add_rewards past the box's room merges into 32 or fewer and returns to the
       [600, 1],
       [601, 1],
     ],
-    5,
+    2,
   );
   assert.equal(pileOf(cpu, symbol).count, 0, "merged to 32 kinds: the box holds them");
   assert.equal(tags.length, 32);
@@ -712,7 +780,7 @@ test("add_rewards past the box's room merges into 32 or fewer and returns to the
     tags.some(([, c]) => c === 4),
     "box categories kept",
   );
-  assert.equal(tags.filter(([, c]) => c === 5).length, 2, "new kinds kept their category");
+  assert.equal(tags.filter(([, c]) => c === 2).length, 2, "new kinds kept their category");
   const slot = (item: number) => {
     for (let k = 0; k < 32; k++) {
       const [i, amount] = boxSlot(cpu, k);
@@ -903,7 +971,7 @@ const REWARD_LABELS = [
   "~C03Capture Reward~C00",
   "~C11Break Reward~C00",
   "~C13Pact Reward~C00",
-  "~C16Elite Reward~C00",
+  "~C16Dire Reward~C00",
 ];
 
 const REWARD_TINTS = [

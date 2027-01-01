@@ -130,7 +130,8 @@
       "~B01 Join": "~B01 Join",
       "~B00 Join": "~B00 Join",
       "   ~B07 Refreshing...": "   ~B07 Refreshing...",
-      "   ~B07 Refresh": "   ~B07 Refresh"
+      "   ~B07 Refresh": "   ~B07 Refresh",
+      "   ~B03 Languages": "   ~B03 Languages"
     },
     "helmet.o": {
       "Hide helmet": "Hide helmet",
@@ -241,6 +242,17 @@
       "your savefile.": "your savefile.",
       "~C10Whetstone %s~C00": "~C10Whetstone %s~C00"
     },
+    "languages.o": {
+      "Languages you speak": "Languages you speak",
+      "~B01 Tick": "~B01 Tick",
+      "Languages": "Languages",
+      "Tick the languages you\nspeak. Others online see\nthem over your name and on\nthe list of halls. The ones\nyou both speak are yellow.": "Tick the languages you\nspeak. Others online see\nthem over your name and on\nthe list of halls. The ones\nyou both speak are yellow.",
+      "Choose": "Choose",
+      "Language tags": "Language tags",
+      "Show the languages hunters\nspeak over their names.\nOFF hides them on your\nscreen, not on others'. The\nlist of halls keeps them.": "Show the languages hunters\nspeak over their names.\nOFF hides them on your\nscreen, not on others'. The\nlist of halls keeps them.",
+      "OFF": "OFF",
+      "ON": "ON"
+    },
     "last-played.o": {
       "~C05Last played~C00": "~C05Last played~C00"
     },
@@ -339,6 +351,7 @@
       "Hunter": "Hunter",
       "Gesture": "Gesture",
       "Gear card": "Gear card",
+      "Card border": "Card border",
       "Reset camera": "Reset camera",
       "Time": "Time",
       "Next frame": "Next frame",
@@ -360,6 +373,16 @@
       "FAST": "FAST",
       "LEFT": "LEFT",
       "RIGHT": "RIGHT",
+      "ORANGE": "ORANGE",
+      "STRIPED": "STRIPED",
+      "BLUE": "BLUE",
+      "GREEN": "GREEN",
+      "BRONZE": "BRONZE",
+      "NAVY": "NAVY",
+      "STEEL": "STEEL",
+      "GOLD": "GOLD",
+      "SCALES": "SCALES",
+      "GLASS": "GLASS",
       "STOPPED": "STOPPED",
       "WARM": "WARM",
       "COOL": "COOL",
@@ -387,8 +410,8 @@
       "ON": "ON",
       "~C05HUD width~C00   ": "~C05HUD width~C00   ",
       "Only on screens wider than 16:9.": "Only on screens wider than 16:9.",
-      "~B09 Move  ~B01 OK": "~B09 Move  ~B01 OK",
-      "~B09 Move  ~B00 OK": "~B09 Move  ~B00 OK",
+      "~B09 Move  ~B01 Keep": "~B09 Move  ~B01 Keep",
+      "~B09 Move  ~B00 Keep": "~B09 Move  ~B00 Keep",
       "FULL": "FULL",
       "HUD size": "HUD size",
       "How big your health,\nsharpness, name and item\nbar are in a quest. Each\nstays in its corner.": "How big your health,\nsharpness, name and item\nbar are in a quest. Each\nstays in its corner.",

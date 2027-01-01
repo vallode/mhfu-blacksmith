@@ -341,6 +341,9 @@ struct rf_save_data {
   u8 show_names;
   /* The whole HUD's: a part's 0 is as this one */
   u8 show_hud;
+  /* Languages (languages.c): a bit each this player has ticked, by its number there; 0 for none said */
+  u16 languages;
+  u8 language_tags_hidden; /* 1: no languages over names on this screen (languages.c) */
 };
 _Static_assert(sizeof(struct rf_save_data) <= RF_SAVE_DATA_BYTES, "Whetstone's save data is full");
 /* The Request Board's postings (requests.h names the values). */
@@ -525,6 +528,8 @@ RF_SAVE_AT(show_vitals, 3784);
 RF_SAVE_AT(show_blade, 3785);
 RF_SAVE_AT(show_names, 3786);
 RF_SAVE_AT(show_hud, 3787);
+RF_SAVE_AT(languages, 3788);
+RF_SAVE_AT(language_tags_hidden, 3790);
 #undef RF_SAVE_AT
 #define RF_MORE_AT(field, at)                                          \
   _Static_assert(__builtin_offsetof(struct rf_save_more, field) == at, \
@@ -599,6 +604,8 @@ __attribute__((weak)) u32 rf_swap_confirm_on(void);
 __attribute__((weak)) void rf_button_icons_refresh(void);
 /* village-night.c, when it's in the blob: roll whether Pokke Village is at night next. */
 __attribute__((weak)) void rf_village_night_roll(void);
+/* The same (weak: never, otherwise): whether the loaded stage is made up for night, whatever was rolled since. */
+__attribute__((weak)) u32 rf_village_night_shown(void);
 /* perks-felyne.c (weak: 0 otherwise): whether the Head Chef perk makes every chef's skill trigger. */
 __attribute__((weak)) u32 rf_felyne_always_cook(void);
 __attribute__((weak)) u32 rf_true_values_on(void);
@@ -724,11 +731,11 @@ __attribute__((weak)) u32 rf_pact_open(void);
  * The pacts in an emergency quest (emergency.c). They stay in force through
  * its second hunt, which starts with rf_pact_again(hud, em, count): `count`
  * of `em` to hunt. Their share of its clock is 1 / rf_pact_time_share().
- * Equipment they pay is held with the other rewards, until rf_pact_owed gives it `times` over (0: it's lost).
+ * Equipment they pay is held with the other rewards, until rf_pact_owed gives it (0: it's lost).
  */
 __attribute__((weak)) void rf_pact_again(u8 *hud, u32 em, u32 count);
 __attribute__((weak)) u32 rf_pact_time_share(void);
-__attribute__((weak)) void rf_pact_owed(u32 times);
+__attribute__((weak)) void rf_pact_owed(u32 give);
 /*
  * What another large monster takes (pact-added.c): the KB the quest's areas
  * leave its two tracks, with `slots` model slots for small monsters (0: not
@@ -757,7 +764,7 @@ __attribute__((weak)) void rf_endless_add_rewards(const u16 *items, u32 n, u8 ca
 /*
  * The rolled rewards taken out of the game's hands and paid back later
  * (emergency.c): _hold copies them, up to RF_PILE kinds with their categories;
- * _pay adds them `times` over to what's in the reward box then.
+ * _pay adds them `times` over, what's tagged Pact once, to what's in the reward box then.
  */
 #define RF_PILE 91
 typedef struct {
@@ -826,7 +833,7 @@ enum {
   RF_PACT_FATE,      /* Fate's Favour: a jackpot in every window */
   RF_PACT_HAUL,      /* Heavy Haul: items one more */
   RF_PACT_POCKETS,   /* Deep Pockets: quest rewards one more draw */
-  RF_PACT_ARMORY,    /* Armory: pieces more often */
+  RF_PACT_ARMORY,    /* Armory: hard pacts pay pieces more often */
   RF_PACT_DUE,       /* Master's Due: a grade up, hard pacts twice */
   RF_PACT_LOOK,      /* Second Look: a redraw a quest */
   RF_PACT_GAMBLER,   /* Gambler's Eye: a redraw can be a jackpot */
@@ -1006,6 +1013,14 @@ int rf_town_ready(void);
  * loaded on a disc with the bundled quests: for data it reads too.
  */
 int rf_town_held(void);
+
+/*
+ * Room in the blob for what only a quest has or only the town does, one at a time (runtime.c): the
+ * Dire monsters' palettes and patches (dire.c), or what village-night.c builds. Whoever takes it finds
+ * the other's bytes there: it writes its own first, each time a quest or the town loads.
+ */
+#define RF_STAGE_ROOM_BYTES 18432
+extern u8 rf_stage_room[RF_STAGE_ROOM_BYTES];
 
 /*
  * The features only the town has go in the bank whole, code and all: those in

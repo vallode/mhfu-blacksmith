@@ -223,7 +223,7 @@ test("the panel draws the bounds where the HUD's sides go, in the frame's own pi
   assert.equal(fills, 6, "the dimming, the HUD's sides and the three parts");
   assert.match(text, /Only on screens wider than 16:9/);
   assert.match(text, /FULL/);
-  assert.equal(hint, "~B09 Move  ~B01 OK");
+  assert.equal(hint, "~B09 Move  ~B01 Keep");
 });
 
 /** A menu's window piece (or a glyph) drawn on `layer`, each in a place of its own in the buffer. */

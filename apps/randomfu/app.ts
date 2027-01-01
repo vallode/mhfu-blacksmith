@@ -107,7 +107,7 @@ const OPTION_STEPS: Step[] = [
     id: "gameplay",
     title: "Gameplay",
     icon: "dragon",
-    sections: ["Poogie", "Hunter's Pact", "Elite monsters", "Unknown Monster?! quests"],
+    sections: ["Poogie", "Hunter's Pact", "Dire monsters", "Unknown Monster?! quests"],
     intro:
       "New rules for the game, from new code. Those marked In game can be switched any time from the START menu's randomfu entry.",
   },
@@ -189,7 +189,7 @@ const SECTION_ICONS: Record<string, Sprite> = {
   Poogie: { icon: "meat", tint: "var(--color-gem-pink)" },
   "Quest monsters": { icon: "monsters/flying-wyvern", tint: "var(--color-gem-orange)" },
   "Monster stats": { icon: "ko" },
-  "Elite monsters": { icon: "monsters/elder-dragon", tint: "var(--color-gem-slate)" },
+  "Dire monsters": { icon: "monsters/elder-dragon", tint: "var(--color-gem-slate)" },
   "Unknown Monster?! quests": { icon: "ukwn", tint: "var(--color-gem-cyan)" },
   "Key quests": { icon: "ticket", tint: "var(--color-gem-yellow)" },
   "Smithy menus": { icon: "great-sword", tint: "var(--color-gem-orange)" },

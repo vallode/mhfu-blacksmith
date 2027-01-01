@@ -15,7 +15,8 @@ import { type HistoryFile, openHistory, openHistoryAsync, parseSample } from "./
 import type { ClientStats } from "./hub.js";
 import { type Sample, Samples, type SamplesState } from "./monitor.js";
 import type { PeerStats } from "./peers.js";
-import type { AveragePing } from "./ping.js";
+import type { PortStates } from "./server/self-check.js";
+import type { AveragePing, PingFigures } from "./ping.js";
 import { dayOf, KEEP_DAYS, lastDays } from "./records.js";
 import type { DayOf, DayOn, PlayersOf } from "./unique.js";
 
@@ -40,6 +41,8 @@ export interface PlayerFigures {
   noRelay: boolean;
   heardAgo: number;
   onlineFor: number;
+  /** As ClientStats has them; not from a release before them. */
+  ping?: PingFigures;
 }
 
 /** What a server says of itself. */
@@ -49,6 +52,8 @@ export interface Figures {
   sample: Sample;
   /** Its links to every server, the receiver too. */
   links: PeerStats[];
+  /** Whether its players' ports answer; not from a release before it. */
+  ports?: PortStates;
   /** By MAC; not in every one. */
   players?: Record<string, PlayerFigures>;
   /** A day's players; not from a release before it. */
@@ -180,7 +185,7 @@ function filed(own: string): number[] {
 
 export class Servers {
   private readonly others = new Map<number, Other>();
-  private readonly listeners = new Set<(id: number, sample: Sample) => void>();
+  private readonly listeners = new Set<(id: number, sample: Sample, ports: PortStates) => void>();
   private readonly now: () => number;
   /** Handed over: what still comes is the next process's to hear. */
   private over = false;
@@ -289,11 +294,14 @@ export class Servers {
     }
     if (!other.samples.add(sample)) return;
     other.buffered?.push(sample);
-    for (const fn of this.listeners) fn(id, sample);
+    const ports: PortStates = {};
+    for (const [name, answers] of Object.entries(given.ports ?? {}))
+      if (typeof answers === "boolean") ports[name] = answers;
+    for (const fn of this.listeners) fn(id, sample, ports);
   }
 
-  /** Calls `fn` with each sample of another server's; returns the unsubscribe. */
-  subscribe(fn: (id: number, sample: Sample) => void): () => void {
+  /** Calls `fn` with each sample of another server's, and whether its ports answer; returns the unsubscribe. */
+  subscribe(fn: (id: number, sample: Sample, ports: PortStates) => void): () => void {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
   }
@@ -425,8 +433,9 @@ export class Servers {
       delete c.since;
       delete c.heardAt;
       if (!p) continue;
-      const { bytesIn, bytesOut, inRate, outRate, conns, noRelay } = p;
+      const { bytesIn, bytesOut, inRate, outRate, conns, noRelay, ping } = p;
       Object.assign(c, { bytesIn, bytesOut, inRate, outRate, conns, noRelay });
+      if (ping) c.ping = ping;
       c.heardAt = players!.at - p.heardAgo;
       c.since = players!.at - p.onlineFor;
       // Here, those it made here before it moved.
@@ -502,7 +511,7 @@ export class PlayerReport {
     const out: Record<string, PlayerFigures> = {};
     const next: typeof this.last = new Map();
     for (const [mac, c] of Object.entries(this.clients())) {
-      const { bytesIn, bytesOut, conns, loginsHour, noRelay = false } = c;
+      const { bytesIn, bytesOut, conns, loginsHour, noRelay = false, ping } = c;
       const was = this.last.get(mac);
       // Fewer than before: a connection has closed.
       const rate = (n: number, before?: number) =>
@@ -512,6 +521,7 @@ export class PlayerReport {
         ...{ bytesIn, bytesOut, conns, loginsHour, noRelay },
         ...{ inRate: rate(bytesIn, was?.bytesIn), outRate: rate(bytesOut, was?.bytesOut) },
         ...{ heardAgo: now - (c.heardAt ?? now), onlineFor: now - (c.since ?? now) },
+        ...(ping && { ping }),
       };
     }
     this.last = next;

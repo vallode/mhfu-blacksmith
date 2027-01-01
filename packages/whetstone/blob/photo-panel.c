@@ -11,6 +11,7 @@ enum {
   HUNTER,
   GESTURE,
   CARD,
+  BORDER,
   RESET,
   TIME,
   STEP,
@@ -24,15 +25,15 @@ enum {
   ROWS
 };
 #define PAGES 3
-#define PAGE_ROWS 7
+#define PAGE_ROWS 8
 static const char *const page_titles[PAGES] = {"Camera", "Time", "Effect"};
 static const u8 page_rows[PAGES][PAGE_ROWS + 1] = {
-    {FOCAL, ROLL, SPEED, HUNTER, GESTURE, CARD, RESET, ROWS},
+    {FOCAL, ROLL, SPEED, HUNTER, GESTURE, CARD, BORDER, RESET, ROWS},
     {TIME, STEP, ROWS},
     {FILTER, EXPOSURE, CONTRAST, HIGHLIGHTS, VIGNETTE, GRAIN, FRAME, ROWS},
 };
 static const char *const row_names[ROWS] = {
-    "Focal length", "Roll", "Camera speed", "Hunter", "Gesture", "Gear card", "Reset camera", "Time",
+    "Focal length", "Roll", "Camera speed", "Hunter", "Gesture", "Gear card", "Card border", "Reset camera", "Time",
     "Next frame", "Filter", "Exposure", "Contrast", "Highlights", "Vignette", "Grain", "Frame",
 };
 static const char *const speed_names[3] = {"SLOW", "NORMAL", "FAST"};
@@ -42,7 +43,12 @@ static const u8 rate_period[5] = {0, 8, 4, 2, 1};
 static const char *const filter_names[FILTERS] = {"NORMAL", "WARM", "COOL", "FADED",
                                                   "MONO", "SEPIA", "NOIR"};
 static const char *const bar_names[BARS] = {"OFF", "2.39:1", "2:1", "4:3", "1:1"};
-static const char *const card_names[3] = {"OFF", "LEFT", "RIGHT"};
+enum { CARD_OFF, CARD_LEFT, CARD_RIGHT, CARDS };
+static const char *const card_names[CARDS] = {"OFF", "LEFT", "RIGHT"};
+#define BORDERS 10
+/* The HUD's windows' borders, then the Guild Card's designs, but its first, which is Orange too. */
+static const char *const border_names[BORDERS] = {"ORANGE", "STRIPED", "BLUE", "GREEN", "BRONZE",
+                                                  "NAVY", "STEEL", "GOLD", "SCALES", "GLASS"};
 #define MAX_ROLL 45
 #define LEVELS 5 /* exposure, contrast, highlights: -5 to 5; vignette and grain: 0 to 5 */
 
@@ -52,11 +58,11 @@ static int looks_ready(void) { return scene_seen && (u32)rf_photo_lists > 1; }
 static u32 pages(void) { return looks_ready() ? PAGES : PAGES - 1; }
 
 /* The page's rows, into `out`; how many. Hunter only where the scene's draw is ours, and Gesture
- * and Gear card where the disc has what they need. */
+ * and the Gear card's two where the disc has what they need. */
 static u32 rows_of(u32 page, u8 *out) {
   u32 n = 0;
   for (const u8 *r = page_rows[page]; *r != ROWS; r++)
-    if (*r == HUNTER ? scene_seen : *r == GESTURE ? has_gestures() : *r != CARD || has_card()) out[n++] = *r;
+    if (*r == HUNTER ? scene_seen : *r == GESTURE ? has_gestures() : *r == CARD ? has_card() : *r != BORDER || (has_card() && borders() > 1)) out[n++] = *r;
   return n;
 }
 
@@ -73,7 +79,12 @@ static void change(u32 row, s32 by) {
     case SPEED: speed = (u8)step_in((s8)speed, by, 0, 2); break;
     case HUNTER: looks.hunter_hidden = by > 0; break;
     case GESTURE: choose_gesture(by); break;
-    case CARD: looks.card = step_in(looks.card, by, 0, 2); break;
+    case CARD: looks.card = step_in(looks.card, by, 0, CARDS - 1); break;
+    case BORDER:
+      /* With the card off, the first press shows it, in the border it has. */
+      if (!looks.card) looks.card = CARD_LEFT;
+      else looks.border = step_in(looks.border, by, 0, (s32)borders() - 1);
+      break;
     case RESET:
       to_start();
       roll = 0;
@@ -253,6 +264,7 @@ static const char *value_of(u32 row) {
     case HUNTER: return looks.hunter_hidden ? "HIDDEN" : "SHOWN";
     case GESTURE: return gestures[gesture].name;
     case CARD: return card_names[looks.card];
+    case BORDER: return border_names[looks.border];
     case RESET: return "RESET";
     case TIME: return rate_names[rate];
     case STEP: return "STEP";

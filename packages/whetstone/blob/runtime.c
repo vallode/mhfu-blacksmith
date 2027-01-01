@@ -287,6 +287,8 @@ __attribute__((weak)) s32 sceIoClose(s32 fd);
 #define TOWN_RETRY 300
 #define TOWN_TRIES 3
 
+u8 rf_stage_room[RF_STAGE_ROOM_BYTES] __attribute__((aligned(64)));
+
 static const char lobby_name[16] __attribute__((aligned(4))) = "lobby_task.ovl";
 static u32 town_loaded; /* the bank holds what was read for this load of lobby_task */
 static u32 town_tries, town_wait;

@@ -193,61 +193,63 @@ test("lag keeps quiet during its cooldown and posts again once it has passed", (
   assert.ok(posted[1]!.startsWith("slow:"));
 });
 
-test("quiet posts after quietSeconds with hunters on and nothing read", () => {
+test("a port that stops answering is said once, then once more when it answers", () => {
   const { alerts, posted, advance } = alertsAt();
-  for (let i = 0; i < ALERT_RULES.quietSeconds - 1; i++) {
-    advance(1000);
-    alerts.sample(sample({ hunters: 2, msgsIn: 0 }));
-  }
-  assert.deepEqual(posted, []);
-  advance(1000);
-  alerts.sample(sample({ hunters: 2, msgsIn: 0 }));
-  assert.deepEqual(posted, [
-    `quiet: 2 hunters logged in, but nothing read from anyone for ${ALERT_RULES.quietSeconds} s`,
-  ]);
-});
-
-test("quiet resets when a message comes in or when no hunters are on", () => {
-  const { alerts, posted, advance } = alertsAt();
-  const run = (n: number, s: Partial<Sample>) => {
-    for (let i = 0; i < n; i++) {
+  const run = (seconds: number, states: Record<string, boolean>, server?: string) => {
+    for (let k = 0; k < seconds; k++) {
       advance(1000);
-      alerts.sample(sample(s));
+      alerts.ports(states, server);
     }
   };
+  run(10, {});
+  run(10, { control: true, relay: true });
+  assert.deepEqual(posted, []);
+  run(121, { control: false, relay: true });
+  run(10, { control: true }, "SG");
+  assert.deepEqual(posted, [
+    "deaf: the server's control port doesn't answer, so nobody can log in",
+  ]);
+  run(10, { control: true, relay: true });
+  assert.deepEqual(posted.slice(1), [
+    "answering again: the server's control port, said deaf 2 min ago",
+  ]);
+  run(10, { relay: false }, "SG");
+  assert.match(posted[2]!, /^deaf: SG's relay port/);
+});
 
-  run(ALERT_RULES.quietSeconds - 1, { hunters: 2, msgsIn: 0 });
-  run(1, { hunters: 2, msgsIn: 1 });
-  run(ALERT_RULES.quietSeconds - 1, { hunters: 2, msgsIn: 0 });
-  assert.equal(posted.length, 0);
-
-  run(1, { hunters: 0, msgsIn: 0 });
-  run(ALERT_RULES.quietSeconds - 1, { hunters: 2, msgsIn: 0 });
-  assert.equal(posted.length, 0);
-
-  run(1, { hunters: 2, msgsIn: 0 });
-  assert.equal(posted.length, 1);
-  assert.ok(posted[0]!.startsWith("quiet: 2 hunters logged in"));
+test("a deaf port isn't said again by the next process, also from a release without it", () => {
+  const before = alertsAt();
+  before.alerts.ports({ relay: false });
+  assert.equal(before.posted.length, 1);
+  const state = structuredClone(before.alerts.handOver());
+  const after = alertsAt();
+  after.alerts.takeOver(state);
+  after.alerts.ports({}); // not known yet
+  after.alerts.ports({ relay: false });
+  assert.deepEqual(after.posted, []);
+  after.alerts.ports({ relay: true });
+  assert.match(after.posted.join(), /^answering again: the server's relay port/);
+  const old = alertsAt();
+  old.alerts.takeOver({ links: state.links });
+  old.alerts.ports({ relay: true });
+  assert.deepEqual(old.posted, []);
 });
 
 test("cpu posts only after 60 samples whose mean is at or over the limit", () => {
-  const quietFree = { hunters: 1, msgsIn: 1 };
+  const on = { hunters: 1 };
 
   const below = alertsAt();
-  for (let i = 0; i < 60; i++)
-    below.alerts.sample(sample({ ...quietFree, cpu: ALERT_RULES.cpu - 0.01 }));
+  for (let i = 0; i < 60; i++) below.alerts.sample(sample({ ...on, cpu: ALERT_RULES.cpu - 0.01 }));
   assert.deepEqual(below.posted, []);
 
   const high = alertsAt();
-  for (let i = 0; i < 60; i++)
-    high.alerts.sample(sample({ ...quietFree, cpu: ALERT_RULES.cpu + 0.05 }));
+  for (let i = 0; i < 60; i++) high.alerts.sample(sample({ ...on, cpu: ALERT_RULES.cpu + 0.05 }));
   assert.deepEqual(high.posted, [
     `busy: ${Math.round((ALERT_RULES.cpu + 0.05) * 100)}% of a core for a minute, with 1 hunter on`,
   ]);
 
   const atLimit = alertsAt();
-  for (let i = 0; i < 60; i++)
-    atLimit.alerts.sample(sample({ ...quietFree, cpu: ALERT_RULES.cpu }));
+  for (let i = 0; i < 60; i++) atLimit.alerts.sample(sample({ ...on, cpu: ALERT_RULES.cpu }));
   assert.equal(atLimit.posted.length, 1);
 });
 
@@ -483,12 +485,4 @@ test("a link's wait goes on in the next process, and one nobody tells of stays a
   assert.deepEqual(after.posted, []);
   after.alerts.links([{ name: "SG–US", connected: false }]);
   assert.equal(after.posted.length, 1);
-});
-
-test("quiet counts only this server's hunters: the others' aren't heard here", () => {
-  const { alerts, posted } = alertsAt();
-  for (let k = 0; k < 100; k++) alerts.sample(sample({ hunters: 12, ownHunters: 0 }));
-  assert.deepEqual(posted, []);
-  for (let k = 0; k < 60; k++) alerts.sample(sample({ hunters: 12, ownHunters: 2 }));
-  assert.match(posted[0]!, /^quiet: 2 hunters/);
 });

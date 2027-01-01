@@ -16,6 +16,8 @@
  *   PING   a time of the sender's (f64), sent back as a PONG
  *   FIGURES  what a server says of itself for the others' dashboards (servers.ts, JSON). Sent only
  *          to one whose HELLO says it reads them, so a release from before them never gets one
+ *   ASK    asks for a player's part of their file (hunter-file.ts, JSON: a number and the MAC), for a
+ *          dashboard. Like its ANSWER, only between releases that do, and lost if it can't go now
  *
  * Whether to go on is worked out by each side from the two HELLOs alone, by the same rule, so
  * they always agree. A session's name (epoch) is new with each one: a side that never heard the
@@ -30,12 +32,14 @@ const ACK = 17;
 const PING = 18;
 const PONG = 19;
 const FIGURES = 20;
+const ASK = 21;
+const ANSWER = 22;
 /**
  * What this release takes that not all of WIRE_VERSION do, in its HELLO: older ones pass over the
  * field, so something new that may go unsaid needs no new version, which would part the servers
  * during a deploy.
  */
-const READS = ["figures", "measure"] as const;
+const READS = ["figures", "measure", "hunter"] as const;
 export type Reads = (typeof READS)[number];
 
 /** A session with no connection for this long is over. Under the minute a game waits for a silent hunter. */
@@ -72,8 +76,22 @@ export interface SessionOptions {
   frame(bytes: Uint8Array): void;
   /** What the other side says of itself (FIGURES). */
   figures?(data: unknown): void;
+  /** The other side asks for a player's file, or answers. */
+  asked?(ask: HunterAsk): void;
+  answered?(answer: HunterAnswer): void;
   log?: (line: string, level?: "warn" | "error") => void;
   now?: () => number;
+}
+
+/** `n` tells an ask's answer from others'. */
+export interface HunterAsk {
+  n: number;
+  mac: string;
+}
+export interface HunterAnswer {
+  n: number;
+  /** A HunterPart; none if it has none. */
+  part?: unknown;
 }
 
 interface Hello {
@@ -246,6 +264,21 @@ export class PeerSession {
     if (this.readsFigures && this.transport!.buffered() < LOOSE_MAX) this.writeFrame(frame);
   }
 
+  /** Asks for a player's file; whether it could. */
+  ask(ask: HunterAsk): boolean {
+    return this.sendHunter(ASK, ask);
+  }
+
+  answer(answer: HunterAnswer): boolean {
+    return this.sendHunter(ANSWER, answer);
+  }
+
+  private sendHunter(type: number, data: HunterAsk | HunterAnswer): boolean {
+    if (!this.takes("hunter") || this.transport!.buffered() >= LOOSE_MAX) return false;
+    this.write(type, Buffer.from(JSON.stringify(data)));
+    return true;
+  }
+
   /** Every so often (a few times a second): pings, acks, and gives up on what's gone. */
   tick(): void {
     const now = this.now();
@@ -337,6 +370,12 @@ export class PeerSession {
         return;
       case FIGURES:
         this.options.figures?.(JSON.parse(frame.toString("utf8", 1)));
+        return;
+      case ASK:
+        this.options.asked?.(JSON.parse(frame.toString("utf8", 1)) as HunterAsk);
+        return;
+      case ANSWER:
+        this.options.answered?.(JSON.parse(frame.toString("utf8", 1)) as HunterAnswer);
         return;
       default:
         // Counted first: should handling it end up handing over, it isn't sent again.

@@ -1,5 +1,11 @@
 import { isEventsPacket, EVENTS_PER_SECOND } from "../events.js";
-import { nicknameName, readsRoster, ROSTER_ASKS_PER_SECOND, rosterPackets } from "../hall.js";
+import {
+  asksLanguages,
+  nicknameName,
+  readsRoster,
+  ROSTER_ASKS_PER_SECOND,
+  rosterPackets,
+} from "../hall.js";
 import { HUNT } from "../hunts.js";
 import { LINK_MAGIC, HELLO, PROOF, ENTER } from "../link.js";
 import { isMarksAsk, MARKS_ASK_GAP_MS, askedMacs, macHex } from "../marks.js";
@@ -189,8 +195,9 @@ export class Beacon {
     if (!ctl || conn.closed || (ctl.group?.hall ?? -1) < 0 || !readsRoster(ctl.product!)) return;
     const asker = this.hub.sessions.voiceOf(conn) ?? conn;
     if (!allow(asker, "rosters", ROSTER_ASKS_PER_SECOND, this.hub.now())) return;
-    const { hunters, parties } = this.hub.halls.roster(gameKey(ctl.product!));
-    for (const part of rosterPackets(payload, [...hunters, ...parties]))
+    const { hunters, parties, languages } = this.hub.halls.roster(gameKey(ctl.product!));
+    const entries = [...hunters, ...parties, ...(asksLanguages(payload) ? languages : [])];
+    for (const part of rosterPackets(payload, entries))
       this.hub.outbox.datagram(BEACON_BSSID, port, conn, part);
   }
 

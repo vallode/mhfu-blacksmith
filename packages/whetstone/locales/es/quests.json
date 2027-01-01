@@ -48,7 +48,7 @@
       "Time Limit:": "Lím. tiempo:",
       "Faints Left:": "Desmayos:",
       "Win:": "Hay:",
-      "Everything x 2, and": "Todo x 2, y",
+      "Quest rewards x 2, and": "Recomp. misión x 2, y",
       "Wrath of ": "Ira de ",
       "Hold on! Its mate is here,": "¡Espera! Su pareja está aquí",
       "and no one else is close.": "y no hay nadie más cerca.",
@@ -56,7 +56,7 @@
       "Intruder: ": "Intruso: ",
       "Hold on! Something is here": "¡Espera! Hay algo aquí que",
       "that has never come so far.": "nunca había llegado tan lejos.",
-      "Elite ": "Élite ",
+      "Dire ": "Temible ",
       "Hold on! A far stronger one": "¡Espera! Han visto cerca",
       "has been seen close by.": "a uno mucho más fuerte.",
       "Pack: ": "Manada: ",
@@ -179,7 +179,7 @@
       "Average time": "Tiempo medio",
       "Large monsters slain": "Grandes monstruos caz.",
       "Monsters captured": "Monstruos capturados",
-      "Elites slain or captured": "Élites cazados o capturados",
+      "Dire monsters hunted": "Monstruos temibles caz.",
       "Parts broken": "Partes rotas",
       "Rewards": "Recomp.",
       "Time taken": "Tiempo usado",
@@ -243,7 +243,7 @@
       "~C03Capture Reward~C00": "~C03Recomp. captura~C00",
       "~C11Break Reward~C00": "~C11Recomp. rotura~C00",
       "~C13Pact Reward~C00": "~C13Recomp. pacto~C00",
-      "~C16Elite Reward~C00": "~C16Recomp. élite~C00"
+      "~C16Dire Reward~C00": "~C16Recomp. temible~C00"
     },
     "send-all.o": {
       "Send All to Item Box": "Todo a Caja objetos",

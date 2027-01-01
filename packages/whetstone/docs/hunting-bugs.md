@@ -105,6 +105,7 @@ menus:
     pnpm --filter whetstone hunt party village-genders
     pnpm --filter whetstone hunt party village-join
     pnpm --filter whetstone hunt party away
+    pnpm --filter whetstone hunt party languages
     pnpm --filter whetstone hunt party hall-smithy
     pnpm --filter whetstone hunt party crowd --seed 1
     pnpm --filter whetstone hunt party rejoin
@@ -187,7 +188,7 @@ inside a hall, and has it follow as the other hunter leaves. `hall-crowd` fills 
 that have no game (`stand-ins.ts`), more than the server can name, and reads how many are in each.
 
 `elites` gives two hunters saves that roll differently, and checks that both games have the host's
-elite, or with an even seed none, with all of its health. Before they leave, it
+Dire monster, or with an even seed none, with all of its health. Before they leave, it
 checks that the guest's Quest Board has the purple band on the quest's page, or hasn't, in its
 pictures (`page-…`, always kept). From seed 3 the second hunter
 posts the quest.

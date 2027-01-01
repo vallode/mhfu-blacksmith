@@ -1,7 +1,7 @@
 /*
  * The Online Gathering Hall (the Online setting, online.play): it opens only
  * on Whetstone's ad hoc server; its list of halls is Whetstone's own, with a
- * dot for each hunter in each, those out on a quest too, and beside it who's in the hall under the cursor, who's out on a quest, which
+ * dot for each hunter in each, those out on a quest too, and the languages spoken there (languages.c), and beside it who's in the hall under the cursor, who's out on a quest, which
  * one and for how long; it can scan again while it's up; and joining a hall is
  * quicker. src/patches/hall-marks.ts finds the addresses below.
  *
@@ -57,6 +57,7 @@
  */
 #include "beacon.h"
 #include "game.h"
+#include "languages.h"
 #include "net.h"
 #include "rf-util.h"
 #include "soft-float.h"
@@ -100,6 +101,7 @@ extern const u8 rf_hall_begin[];     /* begin(type, product): the net's bring-up
 #define PARTY_PARTS 5         /* entries a party at most: its hunters' bits, its minutes, the quest's name, a 0, its monster, stars, map, time limit and who posted it */
 #define PARTY_BYTES (PARTY_PARTS * 8)
 #define PARTY_ROOM (PARTY_BYTES + 6) /* and 0s: a name ends in one, and what the server didn't send after it is 0 */
+#define LANGUAGES 0x20        /* a hall's languages: this, there too (apps/adhoc-server/src/languages.ts) */
 #define G_RANK 0x10           /* with its stars: G-rank's */
 #define ON_A_QUEST 5          /* a hunter's state: out on its quest (2 in the hall, 3 with one taken) */
 
@@ -136,6 +138,7 @@ static u8 present[HALLS][PER_HALL]; /* a bit a half seen */
 static u8 parties[HALLS][PARTIES][PARTY_ROOM];
 static u8 party_parts[HALLS][PARTIES];              /* a bit an entry still to come; NO_PARTY: none has */
 #define NO_PARTY 0xff
+static u8 spoken[HALLS][8]; /* each hall's languages, by their numbers from 1, the most spoken first, then 0s */
 /* The blob's own scan, village-ghosts.c's too (beacon.h). */
 u8 rf_online_scan[RF_SCAN_ROOM * RF_SCAN_BYTES] __attribute__((aligned(4)));
 static u8 peers[PEER_ROOM * PEER_BYTES] __attribute__((aligned(4)));
@@ -215,9 +218,14 @@ static void read_party(const u8 *e) {
   for (u32 n = 0; n < 8; n++) parties[hall][k][part * 8 + n] = e[RF_SCAN_NAME + n];
 }
 
+static u32 is_languages(const u8 *e) {
+  const u8 *b = e + RF_SCAN_BSSID;
+  return b[0] == ENTRY && b[5] == ENTRY_END && b[1] < HALLS && b[2] == LANGUAGES;
+}
+
 /*
- * The list with no scan of its own. ROSTER_ASK is a number of ours and three
- * zeros after link.ts's header; ROSTER that number, which part, of how many,
+ * The list with no scan of its own. ROSTER_ASK is a number of ours, 1 to be
+ * told the halls' languages too and two zeros after link.ts's header; ROSTER that number, which part, of how many,
  * the entries in it, and then each: a group's name and its BSSID.
  */
 #define ROSTER_ASK 26
@@ -225,7 +233,7 @@ static void read_party(const u8 *e) {
 #define ROSTER_HEAD (RF_LINK_HEADER + 4)
 #define ROSTER_BYTES 14 /* an entry */
 #define ROSTER_PART 72  /* entries in each part but the last */
-#define ROSTER_PARTS (RF_SCAN_ROOM / ROSTER_PART)
+#define ROSTER_PARTS ((RF_SCAN_ROOM + ROSTER_PART - 1) / ROSTER_PART)
 #define CLOSED_AFTER 15 /* frames without the list drawn */
 /*
  * Frames to the next ask: before the first answer 2 s, after one 3 s. Each
@@ -252,6 +260,7 @@ static void forget_roster(void) {
     count[h] = totals[h] = 0;
     for (u32 s = 0; s < PER_HALL; s++) present[h][s] = 0;
     for (u32 k = 0; k < PARTIES; k++) party_parts[h][k] = NO_PARTY;
+    for (u32 k = 0; k < sizeof *spoken; k++) spoken[h][k] = 0;
   }
 }
 
@@ -278,6 +287,8 @@ static void read_entries(const u8 *e, s32 n, u32 bytes) {
       read_roster(e);
     } else if (is_party(e)) {
       read_party(e);
+    } else if (is_languages(e)) {
+      for (u32 b = 0; b < sizeof *spoken; b++) spoken[e[RF_SCAN_BSSID + 1]][b] = e[RF_SCAN_NAME + b];
     }
   }
   /* A hunter counts with both halves of the name; the counts only if every one the header says came. */
@@ -346,7 +357,7 @@ static void keep_up(void) {
   if (unanswered++ >= LOST_AFTER) source = STALE;
   static u32 out[ROSTER_HEAD / 4]; /* static: the pad hook's stack is the game's */
   rf_link_header((u8 *)out, ROSTER_ASK);
-  out[2] = ++asked;
+  out[2] = ++asked | (rf_languages_print ? 1 << 8 : 0);
   parts_in = 0;
   rf_net_send(rf_net_sock, beacon, NET_PORT_SHARED, out, sizeof out);
   ask_in = (source == ASKED ? ASK_EVERY : RETRY_EVERY) * (unanswered < WAITS_MOST ? unanswered : WAITS_MOST);
@@ -381,7 +392,7 @@ static void scanned(struct rf_menu *call) {
   for (s32 k = 0; k < n && (kept + 1) * RF_SCAN_BYTES <= room; k++) {
     const u8 *e = rf_online_scan + k * RF_SCAN_BYTES;
     const s32 hall = hall_entry(e);
-    if (hall < 0 && (is_header(e) || is_counts(e) || is_roster(e) || is_party(e))) continue;
+    if (hall < 0 && (is_header(e) || is_counts(e) || is_roster(e) || is_party(e) || is_languages(e))) continue;
     if (hall >= 0 && rostered && !(occupied >> hall & 1)) continue;
     u8 *to = entries + kept * RF_SCAN_BYTES;
     for (u32 b = 0; b < RF_SCAN_BYTES; b++) to[b] = e[b];
@@ -608,10 +619,13 @@ static void refresh_pad(u32 *buttons) {
 #define ARROW_X 10    /* to the left of the name */
 #define ARROW_YELLOW 0xffff50 /* YELLOW's */
 #define HALL_W 108   /* from a column to the next */
-#define DOTS_X 54    /* from the hall's name */
+#define DOTS_X 18    /* from the hall's number */
+#define SPOKEN_X 61  /* and its languages', past the dots */
+#define SPOKEN_IN_ROW 2 /* more would reach the next column's arrow */
 #define MOST_DOTS 4  /* a hall is full with 4 */
 #define IN_X (SHOWN_X + 12)
 #define IN_RIGHT (SHOWN_X + SHOWN_W - 12)
+#define SPOKEN_MOST 7 /* languages: more would reach the hall's name */
 #define ICON 36
 #define ICON_GAP 10
 #define LINE_H 15
@@ -684,9 +698,9 @@ static s32 print_wrapped(s32 x, s32 y, s32 room, s32 indent, u32 colour) {
   return y + LINE_H;
 }
 
-/* "Hall 01", into `text`. */
-static void put_hall(u32 hall) {
-  char *out = rf_copy(text, "Hall ");
+/* "Hall 01", into `text`, or its number alone. */
+static void put_hall(u32 hall, u32 alone) {
+  char *out = rf_copy(text, alone ? "" : "Hall ");
   *out++ = (char)('0' + (hall + 1) / 10);
   *out++ = (char)('0' + (hall + 1) % 10);
   *out = 0;
@@ -751,13 +765,17 @@ static void draw_halls(u32 cursor) {
       for (s32 k = 0; k < ARROW_W; k++)
         fill(x - ARROW_X + k, y + 1 + k, 1, 2 * (ARROW_W - k) - 1, ARROW_YELLOW, ALPHA);
     }
-    put_hall(hall);
+    put_hall(hall, 1);
     const u32 used = in_use(hall);
     print(x, y, text, hall == cursor ? YELLOW : used || source == STALE ? WHITE : GREY);
     u32 away, n = bits(who_is(hall, &away));
     n += bits(away);
     if (used && !n) n = totals[hall] ? totals[hall] : 1; /* someone, but not who, or even how many */
     dots(x + DOTS_X, y, n < MOST_DOTS ? n : MOST_DOTS);
+    if (rf_languages_print && used) {
+      printer[PRINTER_GLYPH_W] = printer[PRINTER_GLYPH_H] = GLYPH;
+      rf_languages_print(printer, spoken[hall], SPOKEN_IN_ROW, x + SPOKEN_X, y, 0);
+    }
   }
 }
 
@@ -893,9 +911,11 @@ static s32 draw_hunters(u32 hall, u32 in, u32 away, u32 how) {
 
 static void draw_hall(u32 hall) {
   rf_call8(rf_hall_frame, (u32)hud, SHOWN_X, TOP_Y, SHOWN_W, WINDOW_H, ALPHA, 0, 0);
-  put_hall(hall);
+  put_hall(hall, 0);
   print(IN_X, ROWS_Y, text, WHITE);
   if (source == STALE) return; /* nobody has said */
+  /* All they speak, at the right of its name. */
+  if (rf_languages_print) rf_languages_print(printer, spoken[hall], SPOKEN_MOST, IN_RIGHT, ROWS_Y, 1);
   u32 away;
   const u32 in = who_is(hall, &away);
   if (!in && !away) {
@@ -920,12 +940,48 @@ static void draw_keys(u32 can_refresh) {
   if (scanning >= SCAN_FRAMES) return; /* only the way out is left (refresh_pad) */
   char *out = rf_copy(text, cross ? "~B01 Join" : "~B00 Join");
   if (can_refresh) out = rf_copy(out, wanted || scanning ? "   ~B07 Refreshing..." : "   ~B07 Refresh");
+  if (rf_languages_open) out = rf_copy(out, "   ~B03 Languages");
   *out = 0;
   print(SHOWN_X + SHOWN_W - 8 - columns(text, out) * COLUMN, KEYS_Y + 3, text, WHITE);
 }
 
+/*
+ * Languages' window (languages.c), opened with □: drawn in the list's place,
+ * whose text would show through it. It has the buttons, all kept from the
+ * game, until it closes and those still held are let go.
+ */
+static u32 picking;
+/* The game's buttons: the pad's other bits (the wireless switch, HOLD) are never let go. */
+#define PAD_BUTTONS 0xf3f9u
+
+static void pick(u32 *buttons) {
+  static u32 held;
+  if (!rf_languages_open) return;
+  const u32 now = *buttons & PAD_BUTTONS, pressed = now & ~held;
+  held = now;
+  if (!open || undrawn >= AWAY) picking = 0; /* the list has closed */
+  else if (picking == 1 && rf_languages_panel.buttons(pressed)) picking = 2;
+  else if (!picking && (pressed & RF_BUTTON_SQUARE) && !wanted && !scanning) {
+    rf_languages_open();
+    rf_play_sound(SOUND_CHOOSE);
+    picking = 1;
+  }
+  if (picking == 2 && !now) picking = 0;
+  if (picking) *buttons &= ~PAD_BUTTONS;
+}
+
 static void side(s32 to) {
   if (rf_ratio_side) rf_ratio_side(to);
+}
+
+static void draw_shown(s32 cursor, u32 can_refresh) {
+  char *const end = rf_copy(text, "Online Gathering Hall");
+  *end = 0;
+  rf_call8(rf_hall_title_bar, (u32)hud, (480 - TITLE_W) / 2, 0, TITLE_W, TITLE_H, ALPHA, 0, 0);
+  print((480 - columns(text, end) * COLUMN) / 2, 4, text, WHITE);
+  draw_halls((u32)cursor);
+  draw_hall((u32)cursor);
+  draw_keys(can_refresh);
 }
 
 static void draw_list(s32 cursor, u32 can_refresh) {
@@ -937,13 +993,11 @@ static void draw_list(s32 cursor, u32 can_refresh) {
   hud[HUD_LAYER] = LAYER;
   printer[PRINTER_LAYER] = TEXT_LAYER;
   side(0);
-  char *const end = rf_copy(text, "Online Gathering Hall");
-  *end = 0;
-  rf_call8(rf_hall_title_bar, (u32)hud, (480 - TITLE_W) / 2, 0, TITLE_W, TITLE_H, ALPHA, 0, 0);
-  print((480 - columns(text, end) * COLUMN) / 2, 4, text, WHITE);
-  draw_halls((u32)cursor);
-  draw_hall((u32)cursor);
-  draw_keys(can_refresh);
+  if (picking == 1) {
+    rf_languages_panel.draw(hud, printer);
+  } else {
+    draw_shown(cursor, can_refresh);
+  }
   side(RF_RATIO_AUTO);
   printer[PRINTER_GLYPH_W] = gw, printer[PRINTER_GLYPH_H] = gh, printer[PRINTER_COLOUR] = colour;
   hud[HUD_LAYER] = hud_layer;
@@ -961,6 +1015,7 @@ static void pad(u8 *ctrl) {
   const u8 *net = *rf_hall_net;
   if (refused && (!net || !net[NET_FAILED])) refused = 0;
   keep_up();
+  pick((u32 *)(ctrl + CTRL_BUTTONS));
   refresh_pad((u32 *)(ctrl + CTRL_BUTTONS));
 }
 
@@ -1016,7 +1071,7 @@ void rf_hall_marks_init(u32 reason, u8 *save) {
   forget();
   source = STALE;
   open = 0;
-  scanning = wanted = 0;
+  scanning = wanted = picking = 0;
   unseen = AWAY;
   rf_on(RF_HOOK_MENU, hook);
   rf_on(RF_HOOK_PAD, pad);

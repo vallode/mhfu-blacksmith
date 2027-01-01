@@ -123,6 +123,7 @@ import { huntStats } from "./patches/hunt-stats.js";
 import { hunterMarks } from "./patches/hunter-marks.js";
 import { signalBars } from "./patches/signal-bars.js";
 import { awayHunters } from "./patches/away.js";
+import { languages } from "./patches/languages.js";
 import { hallMoves } from "./patches/hall-moves.js";
 import { newGestures } from "./patches/new-gestures.js";
 import { downloadBonusesReport, patchDownloadBonuses } from "./patches/download-bonuses.js";
@@ -248,7 +249,6 @@ import {
 } from "./loader-plan.js";
 import { pactFeature } from "./patches/pact.js";
 import { pactVote } from "./patches/pact-vote.js";
-import type { Rng } from "./rng.js";
 import type { ExtraModSettings, WhetstoneSettings } from "./settings.js";
 
 /** Relocatable blob objects, as `decodeObjects` gives them. */
@@ -471,6 +471,7 @@ export const MENU_FEATURES = {
     hunterMarks,
     signalBars,
     awayHunters,
+    languages,
     hallMoves,
     netSend,
     newGestures,
@@ -660,6 +661,8 @@ export const CALL_ORDER = [
   hallEntry,
   // away.c knows its call, the village ghosts' too, by its site.
   awayHunters,
+  // languages.c knows its call, the village ghosts' too, by its site.
+  languages,
   // new-gestures.c knows its calls by their targets, the look-up of a name by its site.
   newGestures,
   // hall-moves.c knows its call by its target.
@@ -719,8 +722,6 @@ export interface ModsOptions {
   quests?: readonly { largeMonsters: readonly { monsterId: number }[] }[];
   /** A randomizer's blob features, linked with the mods'. */
   features?: readonly LoaderFeature[];
-  /** The Hunter's Pact's reward pool's draw: a randomizer's seed; one fixed draw otherwise. */
-  pactRng?: Rng;
   /** For testing in game: the Hunter's Pact's milestones and Guild Points start high. */
   pactTest?: boolean;
   /** For testing in game: the endless hunts are first on the Village Chief's 6★ board (easier to reach than the Guild's), roll their rewards four times and every monster's once. */
@@ -754,7 +755,7 @@ export interface ModsOptions {
 /** The testing options of `ModsOptions`: the ones a randomizer doesn't hand over. */
 export type TestingOptions = Omit<
   ModsOptions,
-  "scripts" | "quests" | "features" | "pactRng" | "late" | "progress"
+  "scripts" | "quests" | "features" | "late" | "progress"
 >;
 
 export interface ModsResult {
@@ -1200,7 +1201,7 @@ function prepareChase(plan: LoaderPlan) {
       : findChase(game.eboot!, plan.sites.segment, game.gameTask);
   const missing = typeof found === "string";
   if (plan.elites && (missing || plan.externs.rf_elite_chase !== 2)) {
-    plan.reports.push(notApplied("Elite monsters following you", CHASE_PROBLEM));
+    plan.reports.push(notApplied("Dire monsters following you", CHASE_PROBLEM));
   }
   if (missing && plan.objects.some((o) => o.name === "pact.o")) {
     plan.reports.push(notApplied("Hunted monsters following you", CHASE_PROBLEM));
@@ -1313,7 +1314,7 @@ function addMenuFeatures(plan: LoaderPlan, group: MenuGroup) {
 function prepareOwnFeatures(plan: LoaderPlan) {
   const { game, edits, settings, options } = plan.context;
   const pact = settings["pact.enabled"]
-    ? pactFeature(game, edits, { rng: options.pactRng, pause: plan.pause, test: options.pactTest })
+    ? pactFeature(game, edits, { pause: plan.pause, test: options.pactTest })
     : null;
   for (const feature of [
     ...(options.features ?? []),
@@ -1795,9 +1796,11 @@ function noteMonsterBoosts(settings: ModSettings, ai: MonsterAi, { boosts }: Lin
   // Where an elite's own is better, it says so.
   const elitesOn = settings["elites.enabled"];
   const eliteIdle =
-    elitesOn && ELITE_IDLE_FRAMES < frames ? `; an elite's is ${ELITE_IDLE_FRAMES} frames` : "";
+    elitesOn && ELITE_IDLE_FRAMES < frames
+      ? `; a Dire monster's is ${ELITE_IDLE_FRAMES} frames`
+      : "";
   const eliteSpeed =
-    elitesOn && ELITE_TAIL_SPEED > speed ? ` (an elite's ${ELITE_TAIL_SPEED}%)` : "";
+    elitesOn && ELITE_TAIL_SPEED > speed ? ` (a Dire monster's ${ELITE_TAIL_SPEED}%)` : "";
   aggressionReport.notes.push(
     pausesWhy === null
       ? `Between moves, a large monster stands in its idle at most ${frames} frames (${Math.round((frames / 30) * 100) / 100} s${eliteIdle}).`

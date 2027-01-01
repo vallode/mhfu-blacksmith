@@ -46,16 +46,26 @@ async function check(iso: File): Promise<Response> {
   return { type: "checked", ...checkDisc(new Iso9660Reader(new BlobSource(iso))) };
 }
 
-/** Fetches the build's cover art for the shared code, which reads it as a file. */
-async function loadCoverArt(): Promise<void> {
-  const response = await fetch("images/ICON0.PNG");
-  if (!response.ok) throw new Error("Couldn't load the cover art. Reload the page and try again.");
-  provideFile("assets/ICON0.PNG", new Uint8Array(await response.arrayBuffer()));
+/** Fetches a file of the build, for the shared code to read as a file. */
+async function fetchAsset(url: string, what: string): Promise<Uint8Array> {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Couldn't load ${what}. Reload the page and try again.`);
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+/** Fetches the build's cover art and Pokke Village's night music for the shared code. */
+async function loadAssets(): Promise<void> {
+  const [icon, night] = await Promise.all([
+    fetchAsset("images/ICON0.PNG", "the cover art"),
+    fetchAsset("audio/pokke-night.at3", "the night music"),
+  ]);
+  provideFile("assets/ICON0.PNG", icon);
+  provideFile("assets/pokke-night.at3", night);
 }
 
 async function run(request: Extract<Request, { type: "run" }>): Promise<Response> {
   const settings = applySettings(defaultSettings(request.settings.seed), { ...request.settings });
-  await loadCoverArt();
+  await loadAssets();
   const result = await runRandomizer(
     new BlobSource(request.iso),
     settings,

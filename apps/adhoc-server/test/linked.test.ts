@@ -12,6 +12,7 @@ import { Names } from "../src/names.js";
 import { PACT, PACT_SIZE, PACT_VERSION, Pacts } from "../src/pacts.js";
 import { BEACON_BSSID, HUB_MAC, macKey } from "../src/protocol.js";
 import { PING, PING_SIZE } from "../src/signal.js";
+import { REPORT, REPORT_SIZE, REPORT_VERSION } from "../src/quest-log.js";
 import { SOUL, SOUL_SIZE, SOUL_VERSION, Souls } from "../src/souls.js";
 import { Clock, type Sink, World } from "./linked.js";
 import { coreOf } from "./core-of.js";
@@ -481,6 +482,29 @@ function questParty(relay: number, places: number) {
   }
   return { world, hunters, place };
 }
+
+test("every server knows what a hunter on a quest hunts with, told at once or as they link", () => {
+  const { world, hunters } = questParty(1, 1);
+  const body = new Uint8Array(REPORT_SIZE - 8);
+  body[2] = REPORT_VERSION;
+  body[14] = 7;
+  const weapons = () =>
+    world.hubs.map((hub) => Object.values(hub.stats().clients).map((c) => c.weapon?.kind));
+  for (const { po } of hunters) world.data(po, pdp(BEACON_BSSID, 20109, service(REPORT, body)));
+  assert.deepEqual(weapons(), [
+    [7, 7],
+    [7, 7],
+  ]);
+  world.part(0, 1);
+  world.join(0, 1);
+  assert.deepEqual(weapons(), [
+    [7, 7],
+    [7, 7],
+  ]);
+  // Back in the hall.
+  for (const { po } of hunters) world.data(po, pdp(EVERYONE, 20000, hallState(2, mac(1))));
+  assert.deepEqual(weapons().flat(), [undefined, undefined, undefined, undefined]);
+});
 
 test("a party long in its quest isn't one leaving for it to servers that lost each other", () => {
   const { world, hunters } = questParty(1, 10);

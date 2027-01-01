@@ -902,6 +902,27 @@ test("figures cross a link, not to a release from before them, and are never kep
   assert.equal(old.connection!.ends[0].sent.length, before);
 });
 
+test("a player's file is asked for and answered, but not of a release from before it", () => {
+  const r = new Rig();
+  const got: unknown[] = [];
+  r.s1.options.asked = (ask) => got.push(ask);
+  r.s0.options.answered = (answer) => got.push(answer);
+  assert.equal(r.s0.session.ask({ n: 1, mac: "aa" }), false); // no connection
+  r.connect();
+  r.drain();
+  assert.equal(r.s0.session.ask({ n: 2, mac: "aa" }), true);
+  assert.equal(r.s1.session.answer({ n: 2, part: { days: [] } }), true);
+  r.drain();
+  assert.deepEqual(got, [
+    { n: 2, mac: "aa" },
+    { n: 2, part: { days: [] } },
+  ]);
+  const old = new Rig();
+  old.connect();
+  old.feed(0, helloFrame());
+  assert.equal(old.s0.session.ask({ n: 1, mac: "aa" }), false);
+});
+
 test("how long there has been no connection goes on over failed tries and a handover", () => {
   const r = new Rig();
   r.advance(1000);

@@ -10,8 +10,10 @@ import {
   partyRoom,
   readHallPacket,
 } from "../hall.js";
+import { languageEntries, mostSpoken } from "../languages.js";
 import { G_RANK, questName, questMonster, questStars, questPlace } from "../labels.js";
 import { readPact } from "../pacts.js";
+import { heldWeapon } from "../quest-log.js";
 import { groupBssid, gameKey } from "../protocol.js";
 import { ENCODER, sameBytes } from "./bytes.js";
 import { Conn, type Group, type Hunt, who } from "./conn.js";
@@ -39,7 +41,7 @@ export const LEFT_TOGETHER_MS = 30_000;
 export type ScanEntry = [name: Uint8Array, bssid: Uint8Array];
 
 /** What a scan says of the halls (Halls.roster). */
-export type Roster = Record<"halls" | "hunters" | "parties", ScanEntry[]>;
+export type Roster = Record<"halls" | "hunters" | "parties" | "languages", ScanEntry[]>;
 
 /** A game's roster as last made, and what it holds for (Halls.roster). */
 export interface MadeRoster {
@@ -75,6 +77,8 @@ export interface ShownHall {
   out: ShownParty[];
   /** The rank of the last quest anyone in it came back from. */
   lastRank?: ShownRank;
+  /** What they speak, the most spoken first, by the languages' numbers from 1 (languages.ts). */
+  languages?: number[];
 }
 
 /** A Guild quest's rank by its stars (labels.ts's questStars): high from 6. */
@@ -189,6 +193,7 @@ export class Halls {
   makeRoster(game: string): Roster {
     const halls: RosterHunter[][] = Array.from({ length: HALLS }, () => []);
     const parties: RosterParty[][] = [];
+    const spoken: (number | undefined)[][] = [];
     const groups: (Group | undefined)[] = [];
     for (let hall = 0; hall < HALLS; hall++) {
       const group = this.hub.groups.groups.get(`${game}/${hallGroup(hall)}`);
@@ -201,10 +206,11 @@ export class Halls {
       }
       const held = this.hub.groups.held(`${game}/${hallGroup(hall)}`);
       // With nobody there, only where it can't be walked into.
-      if (group || held.length >= HALL_ROOM)
-        for (const { hallName, nickname } of held)
-          halls[hall]!.push({ name: hallName ?? nicknameName(nickname), state: OUT });
+      const listedHeld = group || held.length >= HALL_ROOM ? held : [];
+      for (const { hallName, nickname } of listedHeld)
+        halls[hall]!.push({ name: hallName ?? nicknameName(nickname), state: OUT });
       parties.push(this.partiesOut([...(group?.members ?? [])]));
+      spoken.push([...(group?.members ?? []), ...listedHeld].map((h) => h.languages));
     }
     const roster = rosterEntries(halls);
     // A hall the roster has no room for has nobody the disc could name.
@@ -222,6 +228,7 @@ export class Halls {
     return {
       halls: every,
       hunters: roster,
+      languages: languageEntries(spoken),
       // The counts first of all: a disc from before them has no room for them, and loses nothing else.
       parties: [
         ...countsEntries(halls),
@@ -274,14 +281,25 @@ export class Halls {
       .sort((a, b) => b.minutes - a.minutes);
   }
 
+  /** The quest a login's hunter is out on, by name, or their party's; "" if none of them said which, undefined in the hall. */
+  questOf(conn: Conn): string | undefined {
+    if (!conn.group || conn.group.hall < 0 || conn.hallState !== OUT) return undefined;
+    if (conn.quest) return conn.quest.name ?? questName(conn.quest.id) ?? "";
+    const members = [...conn.group.members];
+    const slot = members.indexOf(conn);
+    return this.partiesOut(members).find((p) => p.hunters.includes(slot))?.quest ?? "";
+  }
+
   /** What the public status page says of the halls with hunters in, by number from 0: every game's together. */
   shown(): Map<number, ShownHall> {
     const halls = new Map<number, ShownHall>();
     const backAt = new Map<number, number>();
+    const spoken = new Map<number, (number | undefined)[]>();
     for (const { hall, members } of this.hub.groups.groups.values()) {
       if (hall < 0) continue;
       const shown = halls.get(hall) ?? { out: [] };
       halls.set(hall, shown);
+      spoken.set(hall, [...(spoken.get(hall) ?? []), ...[...members].map((m) => m.languages)]);
       for (const party of this.partiesOut([...members])) {
         const { hunters, minutes, quest, monster, stars, limit } = party;
         shown.out.push({
@@ -296,6 +314,10 @@ export class Halls {
         shown.lastRank =
           lastQuest.name === undefined ? rankOf(questStars(lastQuest.id)) : undefined;
       }
+    }
+    for (const [hall, shown] of halls) {
+      const languages = mostSpoken(spoken.get(hall)!);
+      if (languages.length) shown.languages = languages;
     }
     return halls;
   }
@@ -315,12 +337,36 @@ export class Halls {
     });
   }
 
+  /** What a player's REPORT says they hunt with, for the dashboards: as with onQuest. */
+  onReport(conn: Conn, payload: Uint8Array): void {
+    const owner = this.hub.sessions.voiceOf(conn);
+    const weapon = heldWeapon(payload);
+    if (!owner?.group || owner.group.hall < 0 || !weapon || owner.weapon?.name === weapon.name)
+      return;
+    if (this.tooMuchNews(owner)) return;
+    owner.weapon = weapon;
+    this.hub.federation.tell({ t: "hall", ...this.hub.sessions.loginRef(owner), weapon });
+  }
+
   /**
    * Counts one more thing new of a login's hunter, or of a socket that doesn't speak for one
    * (voiceOf); whether it's past HALL_NEWS_PER_SECOND.
    */
   tooMuchNews(conn: Conn): boolean {
     return !allow(conn, "news", HALL_NEWS_PER_SECOND, this.hub.now());
+  }
+
+  /** What a hunter in a hall says they speak (languages.ts), again every few seconds. */
+  said(conn: Conn, languages: number): void {
+    if (languages === (conn.languages ?? 0) || this.tooMuchNews(conn)) return;
+    this.speaks(conn, languages);
+    this.hub.federation.tell({ t: "hall", ...this.hub.sessions.loginRef(conn), languages });
+  }
+
+  /** The same, as its server has it. */
+  speaks(conn: Conn, languages: number): void {
+    conn.languages = languages;
+    this.staleRoster(conn);
   }
 
   /** What a hall packet from a player's PDP socket says of its hunter. */
@@ -376,7 +422,8 @@ export class Halls {
       const was = conn.onItIf;
       conn.onItIf = undefined;
       const on = was && !this.onAnother(conn, was, news) ? was : undefined;
-      if (on) takeUp(conn, on);
+      // Home already, its disc says its languages itself, or has none to say.
+      if (on) takeUp(conn, news.state === OUT ? on : { ...on, languages: undefined });
       else if (was) {
         // One never known is over in the log as it hears of this one.
         if (was.quest) {
@@ -400,6 +447,7 @@ export class Halls {
             conn.lastQuest = { ...conn.quest, at: this.hub.now() };
           if (conn.hallState === OUT) this.endsQuest(conn);
           conn.quest = undefined;
+          conn.weapon = undefined;
         }
       }
       conn.hallState = news.state;

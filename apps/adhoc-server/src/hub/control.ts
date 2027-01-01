@@ -203,7 +203,7 @@ export class Control {
     const game = gameKey(conn.product!);
     const roster = readsRoster(conn.product!) ? this.hub.halls.roster(game) : undefined;
     // First, so last on the disc's list: what its buffer has no room for is these.
-    for (const [name, bssid] of roster?.parties ?? [])
+    for (const [name, bssid] of [...(roster?.languages ?? []), ...(roster?.parties ?? [])])
       this.hub.outbox.queue(conn, scanPacket(name, bssid));
     const village = WHETSTONE_PRODUCT.test(conn.product!) ? `${game}/${LINK_GROUP}` : undefined;
     for (const [key, group] of this.hub.groups.groups) {

@@ -330,8 +330,8 @@
       "How big your health,\nsharpness, name and item\nbar are in a quest. Each\nstays in its corner.": "",
       "Minimap size": "",
       "How big the minimap is in\na quest. It stays in the\ntop right corner.": "",
-      "~B09 Move  ~B01 OK": "",
-      "~B09 Move  ~B00 OK": ""
+      "~B09 Move  ~B01 Keep": "",
+      "~B09 Move  ~B00 Keep": ""
     },
     "see-through.o": {
       "Wall transparency": "",

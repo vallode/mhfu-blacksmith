@@ -15,6 +15,7 @@ import type { Kept } from "./kept.js";
 import type { Linking } from "./linking.js";
 import type { ServerOptions } from "./options.js";
 import type { Pings } from "./pings.js";
+import type { PortChecks } from "./self-check.js";
 import type { Sockets } from "./sockets.js";
 
 /** A line for the journal, and the book behind the dashboard. */
@@ -31,6 +32,7 @@ export interface Context {
   hub: Hub;
   sockets: Sockets;
   pings: Pings;
+  ports: PortChecks;
   pacts: Pacts;
   souls: Souls;
   quests: QuestLog;

@@ -128,8 +128,8 @@ only to the moderator. It's `src/close-thread.ts`.
 `/online` and a status message read the ad hoc server's counts from
 `ADHOC_STATUS_URL` ([`apps/adhoc-server`](../adhoc-server/README.md)). They
 show a card the site draws (`src/lib/online-card.ts` in `apps/blacksmith`)
-from what its address says, with the quests hunters are out on as text under
-it. Mossie asks the site for the card first; when it doesn't draw one, or the
+from what its address says, the two languages most spoken in each hall among
+it, with the quests hunters are out on as text under it. Mossie asks the site for the card first; when it doesn't draw one, or the
 server is too old to say enough for it, the message is all text. A cron
 edits the message every minute, and names its channel after the count:
 `online-5`, or `offline` when the server doesn't answer. Discord takes about

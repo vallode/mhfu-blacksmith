@@ -1,12 +1,13 @@
 {
   "name": "mhfu",
   "private": true,
+  "description": "Monster Hunter Freedom Unite (MHP2G) mods and tools: Whetstone overhaul mod, Blacksmith database, Mossie Discord bot, ad hoc multiplayer server, and datamining pipeline.",
   "scripts": {
     "dev": "pnpm --filter blacksmith dev",
     "build": "pnpm --filter blacksmith build",
     "lint": "pnpm -r lint",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r --filter '!randomfu' --filter '!randomfu-web' test",
+    "test": "pnpm -r test",
     "test:randomfu": "pnpm --filter randomfu --filter randomfu-web test",
     "format": "prettier --write --cache --cache-strategy content .",
     "format:check": "prettier --check --cache --cache-strategy content .",
