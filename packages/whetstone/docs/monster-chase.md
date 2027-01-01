@@ -14,8 +14,8 @@ hunter's area is reachable for that species and finds the shortest first hop.
 For op `3F`, the operand is rewritten to that 1-hop neighbour (even when the
 script passes `0xFFFF` for nearest exit, as the dromes and Kirin do); for op
 `06` mode 3, `+0x53E` (`CAME_FROM`) is cleared and the hunter's area is passed
-directly, with `+0x540` (`ROUTE_GOAL`) updated mid-flight if the hunter moves
-to another reachable area so a flyer lands there instead of flying past.
+directly, and a Dire monster is then kept on the shortest way there as it flies
+([In flight](#in-flight)).
 Unreachable areas (Base Camp, caves, or areas outside the species' movement
 graph) aren't chased into and don't cut `+0x550`, keeping the Dire monster engaged
 until the hunter returns to a reachable area.
@@ -37,6 +37,29 @@ limping monster (`+0x546`) is left to the game, held and followed neither, and
 a nest-limping species (`emChunk` `+0x1A8` non-null) that has limped into its
 nest stays there while still at or below its limp HP so it isn't lured out only
 to limp straight back.
+
+## In flight
+
+A flight by op `06` mode 3 (Congalala's leap is one: actions 2/8, 2/11 and 2/9)
+ends where the area it's coming to (`+0x2E0`) is its goal (`+0x540`). Short of
+that the game takes it into that area in the air and on to another, which
+0x09ACFFD0 picks: the goal if it's next door, else whichever neighbour lies most
+its way, but never the one it came from (`+0x53E`).
+
+So `rf_chase_redirect` changes both as the hunter moves, or where the script had
+it set off elsewhere (the roaming op `17` isn't hooked): the next area to the
+first on the shortest way through `walks`, as the map has it by day or night,
+and the goal to the hunter's. With the goal alone changed, a Dire Congalala in
+the Jungle setting off the wrong way flew right round the map, 40 s in the air,
+to a hunter in the area it had left. With the hunter always in the area it had
+last left, it never landed: 2 minutes of it, until the run ended, in 8 runs of 8
+headless on the EU disc, against 18 s at most in 4 since. Yian Kut-Ku did the
+same. The game never does by itself, as its scripts name the area next door.
+
+Online only the console that runs it does this, and the others aren't told at
+once: they have it bound for the old area until the next action starts, which
+is as it crosses. Their copy then goes to the area the packet has: between two
+linked games on the EU disc, 0.1 s after the running one, as any crossing.
 
 ## Turned back
 
