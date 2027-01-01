@@ -11,12 +11,13 @@ import { SHADOW_MESH_SPECIES, shadowMeshes } from "../src/patches/monster-shadow
 import {
   batches,
   keptOf,
+  lookOf,
   packageModel,
   packKept,
   parts,
   SHADOW_MESH_BATCH,
   SHADOW_MESH_HEAD,
-  SHADOW_MESH_PART,
+  SHADOW_MESH_LOOK,
   SHADOW_MESH_POOL,
   shadowMesh,
   shadowModel,
@@ -144,39 +145,49 @@ test("a mesh the game may hide has draws of its own", () => {
   );
 });
 
-test("materials the game may hide have draws of their own, those hidden at once together", () => {
+test("looks the game may hide have draws of their own, those hidden at once together", () => {
   const model = ribbon(20, 3);
   model.materialOf = model.triangles.map((_, i) => [40, 1, 2, 3][i % 4]!);
-  const hidden = [[1, 2], [3], [9]];
-  const table = shadowMesh(model, picked([1], packKept(model.triangles.map(() => true)), hidden));
+  // The first mesh's 1 and 2 together with the second's 2, and the first's 3: not the second's 1 or 3.
+  const hidden = [[lookOf(0, 1), lookOf(0, 2), lookOf(1, 2)], [lookOf(0, 3)], [lookOf(0, 9)]];
+  const table = shadowMesh(model, picked([], packKept(model.triangles.map(() => true)), hidden));
+  assert.equal(table.readUInt32LE(12), 3);
   const at = SHADOW_MESH_HEAD + table.readUInt32LE(8) * SHADOW_MESH_BATCH;
-  const found = Array.from({ length: table.readUInt32LE(16) }, (_, k) => {
-    const from = at + k * SHADOW_MESH_PART;
-    return [table.readUInt32LE(from), table.readUInt32LE(from + 4), table[from + 8]];
+  const looks = Array.from({ length: table.readUInt32LE(16) }, (_, k) => {
+    const from = at + k * SHADOW_MESH_LOOK;
+    return [0, 4]
+      .map((o) => table.readUInt32LE(from + o))
+      .concat(table[from + 8]!, table[from + 9]!);
   });
-  assert.deepEqual(found[0], [0, 1 << 8, 0xff], "what's always there is the first");
+  assert.deepEqual(looks, [
+    [0, 1 << 8, 0, 0],
+    [(1 << 1) | (1 << 3), 1 << 8, 1, 0],
+    [(1 << 1) | (1 << 2), 0, 0, 1],
+    [1 << 2, 0, 1, 1],
+    [1 << 3, 0, 0, 2],
+  ]);
+  for (const part of [0, 1, 2]) {
+    const its = (i: number) =>
+      looks.some(
+        ([low, high, mesh, of]) =>
+          of === part &&
+          mesh === model.meshOf[i] &&
+          (model.materialOf[i]! < 32 ? low! >>> model.materialOf[i]! : high! >>> 8) & 1,
+      );
+    assert.deepEqual(drawn(table, part), corners(model, its));
+  }
+});
+
+test("a mesh apart has parts of its own", () => {
+  const model = ribbon(20, 3);
+  const own = parts(model, { apart: [1], hidden: [[lookOf(0, 0), lookOf(1, 0)]] });
   assert.deepEqual(
-    found.map(String).sort(),
+    own.map(({ mesh, triangles }) => [mesh, triangles.length]),
     [
-      [0, 1 << 8, 0xff],
-      [6, 0, 0xff],
-      [8, 0, 0xff],
-      [0, 1 << 8, 1],
-      [6, 0, 1],
-      [8, 0, 1],
-    ]
-      .map(String)
-      .sort(),
-  );
-  found.forEach(([low, high, mesh], k) =>
-    assert.deepEqual(
-      drawn(table, k),
-      corners(model, (i) => {
-        const m = model.materialOf[i]!;
-        const its = m < 32 ? low! >>> m : high! >>> (m - 32);
-        return its & 1 && (model.meshOf[i] === 1) === (mesh === 1);
-      }),
-    ),
+      [0xff, 0],
+      [0xff, 34],
+      [1, 6],
+    ],
   );
 });
 

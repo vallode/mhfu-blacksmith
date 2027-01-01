@@ -32,6 +32,7 @@ import { isPmo, readPmo } from "mhfu-extract/src/models/pmo.js";
 import { packageModel as rigged } from "mhfu-extract/src/models/rig.js";
 import { encodePng } from "mhfu-extract/src/models/png.js";
 import {
+  lookOf,
   modelHash,
   packKept,
   parts,
@@ -164,13 +165,14 @@ function apartOf(id: number, pmo: Buffer, bones: Parameters<typeof detachedBoneC
 const materials = new ShadowMaterials(opt.from);
 
 /**
- * The materials the game hides, by those hidden together; less any that's most of the model, as of one that
+ * The looks the game hides, by those hidden together; less any that's most of the model, as of one that
  * goes unseen: with that gone the blob has the monster's own draw cast what's left.
  */
-function hiddenOf(id: number, { materialOf }: ReturnType<typeof shadowModel>) {
+function hiddenOf(id: number, { meshOf, materialOf }: ReturnType<typeof shadowModel>) {
+  const looks = materialOf.map((material, i) => lookOf(meshOf[i]!, material));
   return materials
     .hidden(id)
-    .filter((of) => materialOf.filter((m) => of.includes(m)).length * 2 < materialOf.length);
+    .filter((of) => looks.filter((look) => of.includes(look)).length * 2 < looks.length);
 }
 
 function load(id: number) {
@@ -296,7 +298,7 @@ function build(species: number[], picture?: string, poses = FITTED): ShadowKept 
   console.log(
     `em${species.join("/")}: ${kept.filter(Boolean).length} of ${kept.length} triangles, ${cost.vertices} vertices ` +
       `(${every.vertices} whole) in ${cost.draws} draws on ${cost.bones} bones, ${cost.weights} weights; ` +
-      `apart [${apart.join()}], ${hidden.length} kinds of materials, ${(shadowMesh(model, mesh).length / 1024).toFixed(1)} KB; its shadow is ${((100 * held.reduce((s, v) => s + v, 0)) / held.length).toFixed(2)}% there, ` +
+      `apart [${apart.join()}], ${hidden.length} kinds of looks, ${(shadowMesh(model, mesh).length / 1024).toFixed(1)} KB; its shadow is ${((100 * held.reduce((s, v) => s + v, 0)) / held.length).toFixed(2)}% there, ` +
       `${(100 * Math.min(...held)).toFixed(2)}% at least`,
   );
   if (picture) {

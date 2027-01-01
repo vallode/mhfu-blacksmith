@@ -26,11 +26,11 @@ const STRIP = 4;
 const TOGETHER = 0xff;
 /** The most of them the blob has in memory at once, in bytes: `POOL` in blob/monster-shadows.c. */
 export const SHADOW_MESH_POOL = 80 * 1024;
-/** A mesh's head: its joints, its meshes, its draws, a bit a mesh that's drawn together and its parts; then for each draw its list, its bones and its part. */
+/** A mesh's head: its joints, its meshes, its draws, a bit a mesh that's drawn together and its looks; then for each draw its list, its bones and its part. */
 export const SHADOW_MESH_HEAD = 20;
 export const SHADOW_MESH_BATCH = 16;
-/** After the draws, a part each: its materials, a bit each, and the mesh it's of when that's drawn apart. */
-export const SHADOW_MESH_PART = 12;
+/** After the draws, for each part and mesh it's of: that mesh's materials in it, a bit each, the mesh and the part. */
+export const SHADOW_MESH_LOOK = 12;
 /** As many parts as the blob has bits for, and materials. */
 const PARTS = 32;
 const MATERIALS = 64;
@@ -61,7 +61,7 @@ export interface ShadowKept {
   joints: number;
   /** Meshes the game may hide, as a severed tail: drawn by themselves, and nothing goes for being behind them. */
   apart: readonly number[];
-  /** Materials the game may hide, those hidden at once together: each of these is drawn by itself too. */
+  /** Looks (`lookOf`) the game may hide, those hidden at once together: each of these is drawn by itself too. */
   hidden: readonly (readonly number[])[];
   kept: string;
 }
@@ -237,6 +237,9 @@ export function strips(triangles: readonly (readonly [number, number, number])[]
   }
 }
 
+/** A mesh's material, as one number: what the game shows or hides. */
+export const lookOf = (mesh: number, material: number) => mesh * MATERIALS + material;
+
 /** What's shown or hidden at once: all but what's apart is the first. */
 export interface Part {
   /** The mesh it's of, when that's drawn apart; TOGETHER for the rest. */
@@ -252,7 +255,7 @@ export function parts(
   const all = new Map<string, Part>([["255/-1", { mesh: TOGETHER, triangles: [] }]]);
   meshOf.forEach((m, i) => {
     const mesh = apart.includes(m) ? m : TOGETHER;
-    const key = `${mesh}/${hidden.findIndex((of) => of.includes(materialOf[i]!))}`;
+    const key = `${mesh}/${hidden.findIndex((of) => of.includes(lookOf(m, materialOf[i]!)))}`;
     const part = all.get(key) ?? { mesh, triangles: [] };
     part.triangles.push(i);
     all.set(key, part);
@@ -409,7 +412,7 @@ function batchData(model: ShadowModel, { bones, strips }: Batch): Buffer {
   return out;
 }
 
-/** A monster's mesh as the blob reads it: SHADOW_MESH_HEAD, SHADOW_MESH_BATCH a draw, SHADOW_MESH_PART a part, then the draws' lists. */
+/** A monster's mesh as the blob reads it: SHADOW_MESH_HEAD, SHADOW_MESH_BATCH a draw, SHADOW_MESH_LOOK a part's mesh, then the draws' lists. */
 export function shadowMesh(model: ShadowModel, kept: ShadowKept): Buffer {
   const of = keptParts(model, kept);
   const all = batches(model, of);
@@ -417,15 +420,26 @@ export function shadowMesh(model: ShadowModel, kept: ShadowKept): Buffer {
   if (model.meshes > 32 || of.length > PARTS || Math.max(...model.materialOf) >= MATERIALS) {
     throw new Error("more meshes, parts or materials than the blob has bits for");
   }
-  const partsAt = SHADOW_MESH_HEAD + all.length * SHADOW_MESH_BATCH;
-  const head = Buffer.alloc(partsAt + of.length * SHADOW_MESH_PART);
+  const looks = of.flatMap(({ triangles }, part) =>
+    [...new Set(triangles.map((i) => model.meshOf[i]!))].map((mesh) => {
+      const look = Buffer.alloc(SHADOW_MESH_LOOK);
+      for (const i of triangles) {
+        const m = model.materialOf[i]!;
+        if (model.meshOf[i] === mesh) look[m >> 3]! |= 1 << (m & 7);
+      }
+      look.set([mesh, part], 8);
+      return look;
+    }),
+  );
+  const looksAt = SHADOW_MESH_HEAD + all.length * SHADOW_MESH_BATCH;
+  const head = Buffer.alloc(looksAt + looks.length * SHADOW_MESH_LOOK);
   const together = new Set(
     of.flatMap(({ mesh, triangles }) =>
       mesh === TOGETHER ? triangles.map((i) => model.meshOf[i]!) : [],
     ),
   );
   const bits = [...together].reduce((n, m) => n | (1 << m), 0) >>> 0;
-  [kept.joints, model.meshes, all.length, bits, of.length].forEach((v, k) =>
+  [kept.joints, model.meshes, all.length, bits, looks.length].forEach((v, k) =>
     head.writeUInt32LE(v, k * 4),
   );
   let at = head.length;
@@ -437,13 +451,7 @@ export function shadowMesh(model: ShadowModel, kept: ShadowKept): Buffer {
     bones.forEach((b, i) => head.writeUInt8(b, from + 8 + i));
     at += lists[k]!.length;
   });
-  of.forEach(({ mesh, triangles }, k) => {
-    const from = partsAt + k * SHADOW_MESH_PART;
-    for (const m of new Set(triangles.map((i) => model.materialOf[i]!))) {
-      head[from + (m >> 3)]! |= 1 << (m & 7);
-    }
-    head.writeUInt8(mesh, from + 8);
-  });
+  Buffer.concat(looks).copy(head, looksAt);
   return Buffer.concat([head, ...lists]);
 }
 

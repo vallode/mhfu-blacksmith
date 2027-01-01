@@ -429,13 +429,14 @@ test("a monster mostly in the ground has no shadow, and gets it back once all of
 /**
  * A monster of two joints and two meshes with a shadow mesh, its draw's runs counted, on a disc of the
  * meshes of `sizes`, species 48 on. Each of `parts` is a draw, from a list of its own: the second mesh of its
- * model is drawn apart. Its materials, `alphas` of them, are as the game leaves them before each mesh.
+ * model is drawn apart. Its materials, `alphas` of them, are as the game leaves them before each mesh, `second`
+ * before the second when there are any.
  */
 function meshed(
   sizes = [128],
   together = 1,
   parts = [
-    { mesh: 0xff, materials: 1 },
+    { mesh: 0, materials: 1 },
     { mesh: 1, materials: 2 },
   ],
 ) {
@@ -447,7 +448,7 @@ function meshed(
     mesh.writeUInt32LE(lists + k * 8, batch);
     mesh.set([k ? 1 : 2, k, 0, 0, ...(k ? [1] : [0, 1])], batch + 4);
     mesh.writeUInt32LE(materials, 20 + parts.length * 16 + k * 12);
-    mesh.writeUInt8(of, 20 + parts.length * 16 + k * 12 + 8);
+    mesh.set([of, k], 20 + parts.length * 16 + k * 12 + 8);
     mesh.writeUInt32LE(0x0b000000, lists + k * 8 + 4);
   });
   const table = Buffer.alloc(128 + sizes.length * 12);
@@ -470,10 +471,13 @@ function meshed(
   cpu.setU32(TABLE + 0x70, SHOWS);
   cpu.native.set(SHOWS, () => 1);
   const alphas = [255, 255, 255, 255];
+  const second: number[] = [];
   cpu.setU32(MONSTER + 0x58, MATERIALS);
   cpu.setU32(TABLE + 0x6c, DRESSES);
-  cpu.native.set(DRESSES, () => {
-    alphas.forEach((alpha, k) => cpu.setU8(MATERIALS + k * 16 + 3, alpha));
+  cpu.native.set(DRESSES, (c) => {
+    (c.reg[5] && second.length ? second : alphas).forEach((alpha, k) =>
+      cpu.setU8(MATERIALS + k * 16 + 3, alpha),
+    );
     // As some monsters' do, onto the list.
     const at = cpu.u32(EXTERNS.rf_shadows_list);
     cpu.setU32(at, 0x4a000000);
@@ -493,7 +497,7 @@ function meshed(
     runs++;
     return own(c);
   });
-  return { ...q, runs: () => runs, alphas };
+  return { ...q, runs: () => runs, alphas, second };
 }
 
 test("a monster with a shadow mesh has it drawn on its joints, where its own would lie", () => {
@@ -618,7 +622,7 @@ test("a part drawn apart goes when the game hides it, and with any other gone it
 
 test("one whose meshes are all drawn apart, and all hidden, is its own draw's every frame", () => {
   const q = meshed([128], 0, [
-    { mesh: 0xff, materials: 0 },
+    { mesh: 0, materials: 0 },
     { mesh: 1, materials: 2 },
   ]);
   for (let k = 0; k < 2; k++) q.draw();
@@ -632,9 +636,9 @@ const calls = (commands: number[]) => commands.filter((w) => w >>> 24 === 0x0a);
 
 test("a material the game hides casts nothing, and one it shows again does", () => {
   const q = meshed([160], 1, [
-    { mesh: 0xff, materials: 1 },
+    { mesh: 0, materials: 1 },
     { mesh: 1, materials: 2 },
-    { mesh: 0xff, materials: 4 | 8 },
+    { mesh: 0, materials: 4 | 8 },
   ]);
   for (let k = 0; k < 2; k++) q.draw();
   const drawn = () => {
@@ -649,6 +653,26 @@ test("a material the game hides casts nothing, and one it shows again does", () 
   assert.equal(with_(255, 255, 255, 0), "whole", "some of what goes together");
   assert.equal(with_(0, 255, 255, 255), "whole", "one that's always there");
   assert.equal(with_(255, 255, 255, 255), 3);
+});
+
+test("a material two meshes share is as it is when each is drawn", () => {
+  const q = meshed([160], 3, [
+    { mesh: 0, materials: 1 },
+    { mesh: 0, materials: 2 },
+    { mesh: 1, materials: 2 },
+  ]);
+  for (let k = 0; k < 2; k++) q.draw();
+  const lists = () => {
+    const { commands } = q.draw();
+    assert.ok(!commands.includes(0x0a100000));
+    return calls(commands);
+  };
+  const [all, first, other] = lists();
+  q.second.push(255, 0, 255, 255);
+  assert.deepEqual(lists(), [all, first], "shown in the first alone");
+  q.alphas[1] = 0;
+  q.second[1] = 255;
+  assert.deepEqual(lists(), [all, other], "and in the second");
 });
 
 /** Whether a monster of `species` has its own mesh in a frame. */

@@ -51,21 +51,23 @@ extern const u8 rf_shadows_mode[];
 struct mesh {
   u32 joints, meshes, count;
   u32 together; /* the model's meshes that are drawn as one, a bit each: with one of them gone, this won't do */
-  u32 parts;    /* how many it has, 32 at most, after the draws: a struct part each */
+  u32 looks;    /* how many struct look there are after the draws */
   struct batch {
     u32 list; /* its display list, from the mesh's start */
     u8 bones;
-    u8 of; /* its part's place among them */
+    u8 of; /* its part */
     u8 unused[2];
     u8 bone[8]; /* the joint in each of the GE's bone matrices */
   } batches[];
 };
-/* What's shown or hidden at once. The first is all that's always there: with some of it gone, this won't do. */
-struct part {
-  u32 materials[2]; /* the model's that it's of, a bit each */
-  u8 mesh;          /* the one mesh it's of, or TOGETHER */
+/*
+ * What's shown or hidden at once is a part, 32 at most; the first is all that's always there: with some of it gone, this
+ * won't do. One is of materials of one mesh or more, a look for each: two meshes may share one, and only one show it.
+ */
+struct look {
+  u32 materials[2]; /* the model's, a bit each */
+  u8 mesh, part;
 };
-#define TOGETHER 0xff
 /* Where they are on the disc (LoaderPart.disc), from rf_shadow_mesh_file; not on every disc. */
 #define SPECIES 128 /* src/patches/monster-shadows.ts' SHADOW_MESH_SPECIES */
 struct meshes {
@@ -619,23 +621,18 @@ static const struct mesh *held_mesh(u32 which) {
   return 0;
 }
 
-/* Which of a mesh's parts are shown, a bit each; 0 for none, or if the game shows some of one and not the rest. */
-static u32 parts_shown(const struct mesh *mesh, const u8 *m, u32 meshes) {
-  const struct part *part = (const struct part *)&mesh->batches[mesh->count];
+/* As a mesh's draw would find it: its looks' parts are added to those with something `seen` and something not. */
+static void look_at(const struct mesh *mesh, const u8 *m, u32 which, u32 *seen, u32 *unseen) {
+  const struct look *look = (const struct look *)&mesh->batches[mesh->count];
   const u8 *materials = *(const u8 *const *)(m + UNIT_MATERIALS);
-  u32 parts = 0;
-  for (u32 k = 0; k < mesh->parts; k++, part++) {
-    if (part->mesh != TOGETHER && !(meshes >> part->mesh & 1)) continue;
-    u32 seen = 0, unseen = 0;
+  for (u32 k = 0; k < mesh->looks; k++, look++) {
+    if (look->mesh != which) continue;
     for (u32 word = 0; word < 2; word++) {
       const u8 *alpha = materials + word * 32 * MATERIAL_BYTES + MATERIAL_OPACITY;
-      for (u32 left = part->materials[word]; left; left >>= 1, alpha += MATERIAL_BYTES)
-        if (left & 1) *(*alpha ? &seen : &unseen) = 1;
+      for (u32 left = look->materials[word]; left; left >>= 1, alpha += MATERIAL_BYTES)
+        if (left & 1) *(*alpha ? seen : unseen) |= 1u << look->part;
     }
-    if (unseen && (seen || !k)) return 0;
-    if (seen) parts |= 1u << k;
   }
-  return parts;
 }
 
 /* The mesh for m's shadow, and which of its parts are drawn, if there's one that will do: else its own draw is. */
@@ -649,16 +646,19 @@ static const struct mesh *mesh_of(u8 *m, u32 *shown) {
   if (!mesh || *(const u32 *)(m + UNIT_JOINT_COUNT) != mesh->joints) return 0;
   const void *const *table = *(const void *const **)m;
   u32 *const begun = *rf_shadows_list;
-  u32 meshes = 0;
+  u32 meshes = 0, seen = 0, unseen = 0;
   /* Nothing else keeps a monster's draw from drawing it: it doesn't look at UNIT_HIDDEN, as a hunter's does. */
   for (u32 k = 0; k < mesh->meshes; k++) {
     if (!m[MONSTER_SHOWN + k] || !(((u32(*)(u8 *, s32))table[UNIT_SHOWS])(m, (s32)k) & 0xff)) continue;
     ((void (*)(u8 *, s32))table[UNIT_DRESSES])(m, (s32)k);
+    look_at(mesh, m, k, &seen, &unseen);
     meshes |= 1u << k;
   }
   *rf_shadows_list = begun;
-  *shown = mesh->together & ~meshes ? 0 : parts_shown(mesh, m, meshes);
-  return *shown ? mesh : 0;
+  /* Not with some of a part gone and not the rest. */
+  if (mesh->together & ~meshes || unseen & (seen | 1)) return 0;
+  *shown = seen;
+  return seen ? mesh : 0;
 }
 
 /* A world matrix's rows, laid on the plane along the light. */

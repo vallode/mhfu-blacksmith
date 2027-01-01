@@ -98,7 +98,8 @@ kind in it and one shown), Kirin (the game's glow) and the Great Thunderbug (136
   which sets the materials' alphas (`*(unit + 0x58)`, 16 bytes each, at `+3`) by the state it's in; those at 0 are left out. Most large
   monsters have a whole and a broken horn, wing or claw as two materials, and Nargacuga's spikes come and go so.
   `scripts/shadow-materials.ts` runs those routines over 4,000 states to find which are hidden, and which always at once:
-  each of those is a part, drawn by itself, less what's always behind the rest. The blob calls the routine each frame and draws
+  each of those is a part, drawn by itself, less what's always behind the rest. A few have a material in two meshes
+  and show it in one (Plesioth, Yian Garuga), so each is looked at right after its own mesh's call. The blob calls the routines each frame and draws
   the parts that are shown; if some of one is hidden and not all, or some of what's always there, the whole draw makes the shadow.
 - **On the disc.** The meshes are 2 MB, 5 to 58 KB each, and stay
   [on the disc](code-loader.md#tables-read-from-the-disc). A kind's is read as one comes into view, 8 KB a frame (`PIECE`), into a
@@ -120,12 +121,12 @@ PPSSPP's count, which leaves the bones out; not timed on a PSP):
 | Khezu                |         28% |
 | Lao-Shan Lung        |         23% |
 | Rathalos             | 21% and 17% |
-| Yian Garuga          |         20% |
+| Yian Garuga          |         16% |
 | Kushala Daora        |         18% |
 | Rusted Kushala Daora |         18% |
 | Silver Rathalos      |         17% |
-| Daimyo Hermitaur     |         15% |
-| Nargacuga            |         12% |
+| Daimyo Hermitaur     |         16% |
+| Nargacuga            |         9% |
 
 ## Limits
 

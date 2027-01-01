@@ -1,4 +1,4 @@
-// Which of a monster's materials the game hides, for scripts/shadow-mesh.ts: a broken horn's whole one,
+// Which of a monster's looks (a mesh's material) the game hides, for scripts/shadow-mesh.ts: a broken horn's whole one,
 // Nargacuga's spikes. Before each mesh of a model its draw calls a routine of the monster's own (+0x6C of its
 // table) that gives the mesh's materials their alphas by the state it's in, and leaves out those at 0. That
 // routine is run here, in the tests' CPU, over many states.
@@ -8,7 +8,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { readPmo } from "mhfu-extract/src/models/pmo.js";
-import { packageModel } from "../src/patches/shadow-mesh.js";
+import { lookOf, packageModel } from "../src/patches/shadow-mesh.js";
 import { Cpu } from "../test/mips-cpu.js";
 
 /** `game_task`'s table of where its monster maker goes, by species; and a monster's draw, 4th in its table. */
@@ -86,7 +86,10 @@ export class ShadowMaterials {
     throw new Error(`em${id}: no overlay has its routine`);
   }
 
-  /** The materials that are hidden in some state, those always hidden at once together. */
+  /**
+   * The looks that are hidden in some state, those always hidden at once together. Each is as it is when its mesh is
+   * drawn: on a few monsters two meshes have a material in common, and only one of them shows it.
+   */
   hidden(id: number): number[][] {
     const routine = this.routines.get(id);
     if (!routine) return []; // none the game ever makes
@@ -116,7 +119,13 @@ export class ShadowMaterials {
       return Math.floor(((seed >>> 8) / 0x1000000) * below);
     };
     const floats = [1, 100, -1, 0.5, 512];
-    const seen = materials.map(() => new Uint8Array(STATES));
+    const looks = meshes.map(({ primitives }, mesh) =>
+      [...new Set(primitives.map((p) => p.materialIndex))].map((material) => ({
+        material,
+        look: lookOf(mesh, material),
+        seen: new Uint8Array(STATES),
+      })),
+    );
     const float = Buffer.alloc(4);
     for (let state = 0; state < STATES; state++) {
       cpu.fill(UNIT, UNIT_BYTES, 0);
@@ -138,15 +147,17 @@ export class ShadowMaterials {
       cpu.setU16(SCRATCH + 0x1c, random(0x10000));
       cpu.setU32(LIST, SCRATCH + 0x1000);
       materials.forEach(({ diffuse }, k) => cpu.setU32(MATERIALS + k * 16, diffuse));
-      for (let mesh = 0; mesh < meshes.length; mesh++) cpu.call(routine, [UNIT, mesh], 20_000);
-      seen.forEach((of, k) => (of[state] = cpu.u8(MATERIALS + k * 16 + 3) ? 0 : 1));
+      looks.forEach((own, mesh) => {
+        cpu.call(routine, [UNIT, mesh], 20_000);
+        for (const { material, seen } of own) seen[state] = cpu.u8(MATERIALS + material * 16 + 3);
+      });
     }
     const classes = new Map<string, number[]>();
-    seen.forEach((of, k) => {
-      if (!of.includes(1)) return;
-      const key = Buffer.from(of).toString("latin1");
-      classes.set(key, [...(classes.get(key) ?? []), k]);
-    });
+    for (const { look, seen } of looks.flat()) {
+      if (!seen.includes(0)) continue;
+      const key = Buffer.from(seen.map((alpha) => (alpha ? 1 : 0))).toString("latin1");
+      classes.set(key, [...(classes.get(key) ?? []), look]);
+    }
     return [...classes.values()];
   }
 }
