@@ -729,11 +729,11 @@ __attribute__((weak)) u32 rf_pact_open(void);
  * The pacts in an emergency quest (emergency.c). They stay in force through
  * its second hunt, which starts with rf_pact_again(hud, em, count): `count`
  * of `em` to hunt. Their share of its clock is 1 / rf_pact_time_share().
- * Equipment they pay is held with the other rewards, until rf_pact_owed gives it `times` over (0: it's lost).
+ * Equipment they pay is held with the other rewards, until rf_pact_owed gives it (0: it's lost).
  */
 __attribute__((weak)) void rf_pact_again(u8 *hud, u32 em, u32 count);
 __attribute__((weak)) u32 rf_pact_time_share(void);
-__attribute__((weak)) void rf_pact_owed(u32 times);
+__attribute__((weak)) void rf_pact_owed(u32 give);
 /*
  * What another large monster takes (pact-added.c): the KB the quest's areas
  * leave its two tracks, with `slots` model slots for small monsters (0: not
@@ -762,7 +762,7 @@ __attribute__((weak)) void rf_endless_add_rewards(const u16 *items, u32 n, u8 ca
 /*
  * The rolled rewards taken out of the game's hands and paid back later
  * (emergency.c): _hold copies them, up to RF_PILE kinds with their categories;
- * _pay adds them `times` over to what's in the reward box then.
+ * _pay adds them `times` over, what's tagged Pact once, to what's in the reward box then.
  */
 #define RF_PILE 91
 typedef struct {

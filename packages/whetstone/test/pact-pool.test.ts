@@ -1506,6 +1506,14 @@ test("a middling penalty gives few of what seldom drops, a light one none", () =
       [[3, 1, 30]],
     ],
   );
+  assert.deepEqual(
+    pool[0]!.slice(0, 3).map((grade) => grade.map((e) => e.few)),
+    [[undefined], [undefined, undefined, undefined], [1]],
+    "the hardest grade's keeps its amount, and says what a middling one raised to it gives",
+  );
+  const packed = encodePactPool(pool);
+  const plate = packed.readUInt16LE(56 + packed.readUInt16LE(2 * 4) * 2);
+  assert.deepEqual([plate >> 15, (plate >> 2) & 3, plate & 3], [1, 1, 1]);
   const unused = new Map<number, number>();
   const loose = pactPool(values, [], unused, tied, [], none, none, none, caps);
   assert.equal(
