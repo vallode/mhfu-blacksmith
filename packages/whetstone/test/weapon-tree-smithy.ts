@@ -228,6 +228,12 @@ const POUCH_EXTERNS = {
 const POUCH_LIVE = 0x09f60000;
 const HALL_HELD = 0x09b64030;
 
+const WISHLIST_EXTERNS = {
+  rf_wishlist_has_weapon: 0x08892f00,
+  rf_wishlist_toggle_weapon: 0x08892f10,
+};
+const RATIO_SIDE = 0x08892f20;
+
 export function smithy(
   options: {
     melee?: Weapon[];
@@ -257,6 +263,10 @@ export function smithy(
     tail?: [number, number][];
     /** The hall's smithy in the blob: whether its previews wait for another hunter. */
     held?: () => boolean;
+    /** The wishlist in the blob, with nothing on it. */
+    wishlist?: boolean;
+    /** HUD width in the blob: told each side the windows drawn next go to. */
+    onSide?: (to: number) => void;
   } = {},
 ) {
   const MELEE_TABLE = options.melee ?? MELEE;
@@ -276,10 +286,15 @@ export function smithy(
       ...(options.newGear ? NEW_GEAR_EXTERNS : {}),
       ...(options.tail ? POUCH_EXTERNS : {}),
       ...(options.held ? { rf_hall_smithy_held: HALL_HELD } : {}),
+      ...(options.wishlist ? WISHLIST_EXTERNS : {}),
+      ...(options.onSide ? { rf_ratio_side: RATIO_SIDE } : {}),
     },
     hooks: { calls },
   });
   const { cpu, arg } = g;
+  if (options.wishlist)
+    for (const at of Object.values(WISHLIST_EXTERNS)) cpu.native.set(at, () => 0);
+  if (options.onSide) cpu.native.set(RATIO_SIDE, () => (options.onSide!(arg(0) | 0), 0));
   if (options.tail) {
     cpu.native.set(POUCH_EXTERNS.rf_pouch_live, () => POUCH_LIVE);
     cpu.native.set(POUCH_EXTERNS.rf_pouch_size, () => 32);

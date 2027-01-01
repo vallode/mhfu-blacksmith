@@ -1282,7 +1282,7 @@ enum { HUNTS, CLEARED, FAILED, LEFT, RATE, TIME, MEAN, SLAIN, CAPTURED, ELITES, 
 #define FACT_H 14 /* a pixel closer than ROW_H: all of them fit over the hints */
 static const char *const fact_names[FACTS] = {
     "Hunts",         "Cleared",    "Failed",        "Abandoned",         "Clear rate", "Time on quests", "Average time",
-    "Large monsters slain", "Monsters captured", "Elites slain or captured", "Parts broken",
+    "Large monsters slain", "Monsters captured", "Dire monsters hunted", "Parts broken",
     "Small monsters slain", "Rewards",
 };
 
@@ -1336,7 +1336,7 @@ static void draw_quest(u8 *q) {
   fact(q, k++, "Monsters captured");
   if (rf_elite_is) {
     number(columns[own()].v[S_ELITES]);
-    fact(q, k++, "Elites slain or captured");
+    fact(q, k++, "Dire monsters hunted");
   }
   number(quest.parts);
   fact(q, k++, "Parts broken");
@@ -1409,8 +1409,9 @@ static void page(u8 *q, u32 where) {
   for (u32 k = 0; k < tabs_shown(); k++) {
     const s32 x = TABS_X + (s32)k * step;
     const int on = k == tab;
-    fill(q, x, TAB_Y, tab_w, 16, on ? 0xe0a030 : 0xffffff, on ? 0x70 : 0x18);
     put(tabs[k].name);
+    const s32 under = (s32)wide * SMALL_W + 8;
+    if (on) fill(q, x + (tab_w - under) / 2, TAB_Y + 15, under, 2, 0xf0d040, 0xff);
     print(x + (tab_w - (s32)wide * SMALL_W) / 2, TAB_Y + 2, on ? C_YELLOW : C_WHITE);
   }
   put("~B04");
@@ -1429,21 +1430,26 @@ static void page(u8 *q, u32 where) {
     print(IN + 4, FOOT_Y, C_WHITE);
   }
   printer[PRINTER_COLOUR] = C_WHITE;
-  if (where == TOWN && ready)
-    rf_button_hint(printer, IN + 4, FOOT_Y - 2, "~B02", 16, all ? "Last hunt" : "All hunts");
+  /* The buttons, bottom right: △ last, and what the D-pad turns before it. */
+  u32 right = SCREEN_W - IN - 4;
+  if (where == TOWN && ready) {
+    const char *const other = all ? "Last hunt" : "All hunts";
+    right -= rf_columns(other) * 7 + RF_HINT_TEXT_X;
+    rf_button_hint(printer, right, FOOT_Y - 2, "~B02", RF_HINT_TEXT_X, other);
+    right -= 14;
+  }
   if (tab == MONSTERS_TAB) {
     if (monster_pages() > 1) {
       put("Page ");
       number(monster_page + 1);
       put("/");
       number(monster_pages());
-      rf_button_hint(printer, IN + 110, FOOT_Y - 2, "~B09", 20, line);
+      rf_button_hint(printer, right - rf_columns(line) * 7 - 20, FOOT_Y - 2, "~B09", 20, line);
       used = wide = 0;
     }
   } else if (all) {
-    rf_button_hint(printer, IN + 110, FOOT_Y - 2, "~B09", 20, "Weapon");
+    rf_button_hint(printer, right - rf_columns("Weapon") * 7 - 20, FOOT_Y - 2, "~B09", 20, "Weapon");
   }
-  rf_button_hint(printer, SCREEN_W - IN - 62, FOOT_Y - 2, rf_confirm_is_cross() ? "~B01" : "~B00", 16, "Close");
   if (rf_ratio_middle_done) rf_ratio_middle_done();
   done(q, printer);
 }

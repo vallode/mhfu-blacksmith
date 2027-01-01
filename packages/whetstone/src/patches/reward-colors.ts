@@ -292,8 +292,8 @@ export const rewardColorsObjects = () => decodeObjects(REWARD_COLORS_OBJECTS);
 export const rewardColorsReport = (): Report => ({
   title: "Reward screen categories",
   notes: [
-    "Quest reward cells are tinted by source (blue Quest, gold Bonus, green Capture, orange Break, crimson Pact, purple Elite), with a matching source label above the reward box for the hovered item.",
-    "A pig snout stamped on a reward's corner marks one Poogie's luck made rarer, and a purple gem one an elite monster added.",
+    "Quest reward cells are tinted by source (blue Quest, gold Bonus, green Capture, orange Break, crimson Pact, purple Dire), with a matching source label above the reward box for the hovered item.",
+    "A pig snout stamped on a reward's corner marks one Poogie's luck made rarer, and a purple gem one a Dire monster added.",
   ],
   lines: [],
   summary: "Reward screen categories: on",

@@ -61,7 +61,7 @@ A distance of 100 world units is written as a metre. Time in combat is the
 time within ten seconds of a hit given or taken.
 
 Quest: its time, the monsters slain and captured and the parts broken, the
-party's totals and the reward. With [elites](monsters.md#elite-monsters) on, also the elite
+party's totals and the reward. With [Dire monsters](monsters.md#dire-monsters) on, also the Dire
 monsters the party slew or captured (`blob/hunt-foes.h`, by `rf_elite_is`),
 which all hunts add up too.
 
@@ -225,7 +225,7 @@ row on a disc without hunt statistics.
 - **What's sent** is the hunt's record, the file's 128 bytes, and
   [more of it](#more-of-a-hunt), 32 bytes (the hunter's rank and village stars,
   armor, defense, skills and how many Guild perks they own, what they fainted to, the health
-  left on each monster and which were elites), with the hunter's
+  left on each monster and which were Dire monsters), with the hunter's
   ID, the console's clock, the disc's region and the file's ID
   ([packet](../../../docs/leaderboards.md#hunt-game--server-type-9)). Turning the
   row on sets `hunts_shared` in the save to the last hunt so far, so none from
@@ -303,7 +303,7 @@ totals heard.
 A party's discs are often of different releases, so a `HST2` packet counts with
 any number of counters, and a disc takes the ones it knows: they're only added
 at the end. Releases to 2026.12.22 say and take only `HST1`, the same without
-the last counter (elites), so each disc says that too and takes both.
+the last counter (Dire monsters), so each disc says that too and takes both.
 2026.12.23 and 2026.12.23.2 take only `HST2` with exactly their 34 counters, so
 they show no one from 2026.12.22 or before, and one more counter would hide newer
 discs from them. Releases to 2026.12.22 don't take `HSC1` either: such a

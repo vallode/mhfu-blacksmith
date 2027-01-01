@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
 import sharp from "sharp";
+import { parseShot, pick, readPage, slug, toHtml } from "../scripts/hunt/tour/book.js";
 import { changeBetween } from "../scripts/hunt/tour/compare.js";
 import { SCENES } from "../scripts/hunt/tour/scenes.js";
 import { parseSteps } from "../scripts/hunt/tour/steps.js";
@@ -96,4 +97,56 @@ test("what changed between two pictures", async () => {
     share: (48 * 27) / (480 * 272),
     box: { left: 100, top: 20, width: 48, height: 27 },
   });
+});
+
+test("the UI book's pictures are of scenes there are, and its links of its own sections", () => {
+  const all = readPage();
+  const names = new Set(SCENES.map((s) => s.name));
+  for (const { title, shots } of all)
+    for (const { scene } of shots) assert.ok(names.has(scene), `${title}: no scene ${scene}`);
+  assert.ok(all.some((s) => s.shots.length));
+  const titles = new Set(all.map((s) => slug(s.title)));
+  for (const { lines } of all)
+    for (const [, to] of lines.join("\n").matchAll(/\]\(#([^)]+)\)/g))
+      assert.ok(titles.has(to!), `no section #${to}`);
+  assert.deepEqual(
+    pick(all, ["list window"]).map((s) => s.title),
+    ["List window"],
+  );
+  assert.throws(() => pick(all, ["no such thing"]), /No section/);
+});
+
+test("a shot past the screen's edge, or misspelt, is said", () => {
+  assert.deepEqual(parseShot("<!-- shot: start 10,20,30,40: **A.** One -->"), {
+    scene: "start",
+    left: 10,
+    top: 20,
+    width: 30,
+    height: 40,
+    caption: "**A.** One",
+  });
+  assert.equal(parseShot("text"), null);
+  assert.throws(() => parseShot("<!-- shot: start 300,0,200,40 -->"), /Past the edge/);
+  assert.throws(() => parseShot("<!-- shot start -->"), /Not a shot/);
+});
+
+test("the UI book's markdown as a page", () => {
+  const html = toHtml(
+    [
+      "A `<b>` **c**",
+      "",
+      "<!-- shot: start 0,0,8,8: Its caption -->",
+      "",
+      "- one",
+      "  more",
+      "- two",
+    ],
+    ({ scene }) => `[${scene}]`,
+  );
+  assert.equal(
+    html,
+    "<p>A <code>&lt;b&gt;</code> <b>c</b></p>\n" +
+      "<figure>[start]<figcaption>Its caption</figcaption></figure>\n" +
+      "<ul><li>one more</li><li>two</li></ul>",
+  );
 });

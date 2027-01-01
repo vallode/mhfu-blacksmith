@@ -151,7 +151,7 @@ patches for `"area.someName"`. The ones named otherwise:
 | ----------------------------------------------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------- |
 | `monsterAi.aggression`                                            | `monster-ai.ts`, `aggression.ts`, `calm-smalls.ts`      | `aggression.c`, `monsters.c`, `calm-smalls.c`                               |
 | `monsterAi.reach`                                                 | `monster-ai.ts`, `monster-reach.ts`, `calm-smalls.ts`   | `calm-smalls.c`                                                             |
-| `elites.enabled`, `elites.chance`                                 | `elite.ts`, `chase.ts`                                  | `elite.c`, `elite-share.c`, `chase.c`, `monsters.c`                         |
+| `elites.enabled`, `elites.chance`                                 | `elite.ts`, `chase.ts`, `dire.ts`                       | `elite.c`, `elite-share.c`, `chase.c`, `monsters.c`; scars `dire.c`         |
 | `pact.enabled`                                                    | `pact.ts`, `pact-pool.ts`, `pact-tables.ts`, `chase.ts` | `pact.c`, which `#include`s every `pact-*.c` (one `pact` object), `chase.c` |
 | `guild.perks`                                                     | `perks.ts`, `perks-*.ts`                                | `perks.c`, which `#include`s every `perks-*.c` (one `perks` object)         |
 | `poogie.enabled`                                                  | `poogie-luck.ts`                                        | `poogie.c`                                                                  |
@@ -256,6 +256,13 @@ each was made on. PPSSPP's own slots are saved over all the time.
   in its menu), so the code you inject is there when the screen opens.
 - Headless presses on the EU disc: × (`0x4000`) talks to an NPC, □ (`0x8000`)
   opens a box or departs, ○ (`0x2000`) backs out of a menu.
+
+## Drawing in the game
+
+Before adding or changing a window, a menu, a notice or a HUD mark, read
+[`docs/ui.md`](docs/ui.md), the UI book: which surface to use, the shared code
+that draws it, and the colours, buttons and limits. `pnpm --filter whetstone hunt book <word>`
+gives pictures of a section. A new kind of piece gets a section there.
 
 ## Showing a change
 

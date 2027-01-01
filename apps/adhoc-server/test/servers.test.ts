@@ -143,8 +143,13 @@ test("a mirrored player's own figures come from its server, and are absent witho
   assert.deepEqual(clients.aa, all().aa);
   assert.equal(clients.bb.since, undefined);
 
+  const more = {
+    ping: { ms: 50, jitterMs: 2, lowMs: 41, resent: 0 },
+  };
   // The other server's own table, its clock an hour ahead.
-  const theirs = PlayerReportOf({ bb: client({ bytesIn: 1000, conns: 4, loginsHour: 2 }) });
+  const theirs = PlayerReportOf({
+    bb: client({ bytesIn: 1000, conns: 4, loginsHour: 2, ...more }),
+  });
   servers.take(1, figures(now, { players: theirs(now + 3_600_000, { heard: 200, since: 9000 }) }));
   now += 1000;
   servers.take(1, figures(now)); // without players: the last ones stand
@@ -155,6 +160,7 @@ test("a mirrored player's own figures come from its server, and are absent witho
   assert.equal(clients.bb.bytesIn, 1000);
   assert.equal(clients.bb.conns, 4);
   assert.equal(clients.bb.loginsHour, 3);
+  assert.deepEqual(clients.bb.ping, more.ping);
   assert.equal(clients.cc.heardAt, undefined);
 
   now += FRESH_MS;

@@ -503,7 +503,6 @@ static void music_off(void) {
 }
 
 static const char *confirm_icon(void) { return rf_confirm_is_cross() ? "~B01" : "~B00"; }
-static const char *back_icon(void) { return rf_confirm_is_cross() ? "~B00" : "~B01"; }
 
 /* Text: a buffer appended to. */
 static NOINLINE char *put(char *p, const char *end, const char *s) {
@@ -1770,11 +1769,13 @@ static void chef_list(u8 *hud) {
     c.record = choices[k];
     c.name = record(c.record)[CHEF_NAME];
     c.type = record(c.record)[CHEF_TYPE];
-    if (k == choice) fill(hud, LIST_X + 6, y - 3, LIST_W - 12, LIST_ROW - 2, 0xd0a040, 0x60);
+    if (k == choice) fill(hud, LIST_X + 6, y - 3, LIST_W - 12, LIST_ROW - 2, 0x109c42, 0xff); /* the game's bar */
     char buf[48];
     char *p = put(buf, buf + sizeof buf, k == choice ? "~C05" : "~C00");
     p = put(p, buf + sizeof buf, chef_name(&c));
+    char *const level = p;
     p = put(p, buf + sizeof buf, "~C10 Lv");
+    if (k == choice) level[2] = '0'; /* white: grey can't be read on the green */
     p = put_number(p, buf + sizeof buf, record(c.record)[CHEF_LEVEL]);
     put(p, buf + sizeof buf, "~C00");
     print(LIST_X + 14, y + 1, buf);
@@ -1792,9 +1793,7 @@ static void chef_list(u8 *hud) {
   }
   char hb[48];
   char *p = put(hb, hb + sizeof hb, confirm_icon());
-  p = put(p, hb + sizeof hb, " Cook   ");
-  p = put(p, hb + sizeof hb, back_icon());
-  put(p, hb + sizeof hb, " Back   ~B02 Rules");
+  put(p, hb + sizeof hb, " Cook   ~B02 Rules");
   print(LIST_X + LIST_W - 12 - (s32)columns(hb) * COLUMN, LIST_Y + h - 22, hb);
 }
 

@@ -38,6 +38,7 @@ type Hooks = {
   frame?: (id: number, bytes: Uint8Array) => void;
   failed?: (error: unknown, where: string) => void;
   figures?: (id: number, data: unknown) => void;
+  hunter?: (mac: string) => Promise<unknown>;
   log?: (line: string, level?: "warn" | "error") => void;
 };
 
@@ -63,6 +64,7 @@ function make(t: TestContext, self: number, below: PeerAddress[] = [], hooks: Ho
       hooks.frame?.(id, bytes);
     },
     figures: hooks.figures,
+    hunter: hooks.hunter,
     failed: (error, where) => {
       seen.failed.push({ error, where });
       hooks.failed?.(error, where);
@@ -566,4 +568,29 @@ test("a server expected, or named in PEERS, is listed as down until it comes", a
   const [stats] = home.peers.stats();
   assert.equal(stats!.connected, false);
   assert.ok(stats!.downMs! >= 0);
+});
+
+test("a player's file is asked of another server; none from one that can't say, or isn't there", async (t) => {
+  const broken = new Error("no disk");
+  const a = make(t, 0, [], { hunter: async (mac) => ({ of: mac }) });
+  await a.peers.start();
+  const b = make(t, 1, [{ id: 0, host: HOST, port: a.peers.port! }], {
+    hunter: () => Promise.reject(broken),
+  });
+  await b.peers.start();
+  await until("the link", () => a.seen.ups.length > 0 && b.seen.ups.length > 0);
+  // Each ask gets its own answer.
+  assert.deepEqual(await Promise.all(["m1", "m2"].map((mac) => b.peers.askHunter(0, mac))), [
+    { of: "m1" },
+    { of: "m2" },
+  ]);
+  assert.equal(await a.peers.askHunter(1, "m1"), undefined);
+  assert.deepEqual(b.seen.failed, [{ error: broken, where: "peer 0 hunter" }]);
+  assert.equal(await a.peers.askHunter(7, "m1"), undefined);
+  // Not an ask at all, as of a later release's: a failure noted, and the link stays.
+  (b.peers as unknown as { sessions: Map<number, { ask(a: unknown): boolean }> }).sessions
+    .get(0)!
+    .ask(null);
+  await until("the failure", () => a.seen.failed.length === 1);
+  assert.deepEqual(await b.peers.askHunter(0, "m3"), { of: "m3" });
 });

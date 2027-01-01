@@ -94,9 +94,9 @@ const optionSteps: Step[] = [
     id: "monsters",
     title: "Monsters",
     icon: "dragon",
-    sections: ["Monster stats", "Elite monsters", "Hunter's Pact", "Weapons"],
+    sections: ["Monster stats", "Dire monsters", "Hunter's Pact", "Weapons"],
     intro:
-      "How monsters fight, the odd elite, pacts for bigger rewards, and element on heavy hits.",
+      "How monsters fight, the odd Dire one, pacts for bigger rewards, and element on heavy hits.",
   },
   {
     id: "boot",
@@ -137,7 +137,7 @@ export const SECTION_ICONS: Record<string, Sprite> = {
   "Key quests": { icon: "star", tint: "var(--color-gem-yellow)" },
   "Monster List": { icon: "scroll", tint: "var(--color-gem-orange)" },
   "Monster stats": { icon: "ko" },
-  "Elite monsters": { icon: "monsters/elder-dragon", tint: "var(--color-gem-slate)" },
+  "Dire monsters": { icon: "monsters/elder-dragon", tint: "var(--color-gem-slate)" },
   "Hunter's Pact": { icon: "scale", tint: "var(--color-gem-slate)" },
   Weapons: { icon: "fire" },
   Language: { icon: "scroll", tint: "var(--color-gem-cyan)" },
@@ -159,7 +159,7 @@ export const PRESETS: readonly Preset[] = [
     name: "Recommended",
     points: [
       "Every mod Whetstone has, from Guild perks and hall meals to the Bestiary and the Item List, and a ★ on the key quests",
-      "More aggressive monsters that spend less time out of reach, with elites and the Hunter's Pact",
+      "More aggressive monsters that spend less time out of reach, with Dire ones and the Hunter's Pact",
       "Heavy hits carry more element",
       "Straight to the title screen",
     ],

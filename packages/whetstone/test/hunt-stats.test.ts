@@ -446,7 +446,7 @@ test("with elites on, the quest's tab and every hunt count those downed", () => 
   t.frames();
   t.page();
   const shown = t.press(BUTTON.l);
-  assert.equal(shown[shown.indexOf("Elites slain or captured") - 1], "2");
+  assert.equal(shown[shown.indexOf("Dire monsters hunted") - 1], "2");
   t.press(BUTTON.cross);
   t.home();
   for (const nth of [0, 1, 2]) t.cpu.setU32(MANAGER + 0x1220 + (PLACE + nth) * 4, 0);
@@ -459,14 +459,14 @@ test("with elites on, the quest's tab and every hunt count those downed", () => 
   t.press(BUTTON.triangle, t.town);
   t.press(BUTTON.l, t.town); // the Monsters tab
   const all = t.press(BUTTON.l, t.town);
-  assert.equal(t.row(all, "Elites slain or captured")[0], "3");
+  assert.equal(t.row(all, "Dire monsters hunted")[0], "3");
 });
 
 test("without elites, there is no row for them", () => {
   const t = hunt();
   t.frames();
   t.page();
-  assert.ok(!t.press(BUTTON.l).includes("Elites slain or captured"));
+  assert.ok(!t.press(BUTTON.l).includes("Dire monsters hunted"));
 });
 
 test("the rewards come up without it, saying SELECT opens it, with the buttons the game's", () => {
@@ -1217,7 +1217,7 @@ test("each elite of a body is counted once, whatever its roll", () => {
   monster(t, { hp: 0 });
   t.page();
   const shown = t.press(BUTTON.l);
-  assert.equal(shown[shown.indexOf("Elites slain or captured") - 1], "2");
+  assert.equal(shown[shown.indexOf("Dire monsters hunted") - 1], "2");
 });
 
 test("the next quest starts with no monster's health", () => {
@@ -1363,7 +1363,7 @@ test("online, health said before a monster fell, and heard after, doesn't bring 
     }
     guest.page();
     const shown = guest.press(BUTTON.l);
-    assert.equal(shown[shown.indexOf("Elites slain or captured") - 1], next ? "2" : "1");
+    assert.equal(shown[shown.indexOf("Dire monsters hunted") - 1], next ? "2" : "1");
   }
 });
 

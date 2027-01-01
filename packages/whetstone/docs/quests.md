@@ -682,7 +682,7 @@ where the reward came from — blue **Quest** (main table `0x8000`), gold
 **Bonus** (extra `0x8001`, conditional tables, Guild perks' Elder Hoard), green
 **Capture**, orange **Break**, crimson **Pact** (Hunter's Pact: its items, and
 the main table's draws its quest rewards added) and purple
-**Elite** (the draws [elite monsters](monsters.md#elite-monsters) add) — and a
+**Dire monster** (the draws [Dire monsters](monsters.md#dire-monsters) add) — and a
 matching source label box with a colour swatch sits above the reward box beside
 the Zenny box (`x = 216, y = 4, w = 140, h = 24`) for the hovered item.
 A pig snout stamped on a slot's bottom-right corner marks a reward
@@ -690,10 +690,10 @@ A pig snout stamped on a slot's bottom-right corner marks a reward
 rarer item than the first roll did, so without the luck the reward would
 have been a commoner one. A lucky roll that drew nothing rarer, or only the
 same item at another amount, gets no stamp. A purple gem on a slot's
-top-left corner marks a draw an elite monster added: `elite.c` tells
+top-left corner marks a draw a Dire monster added: `elite.c` tells
 `reward-colors.c` which of the main table's draws are its own
 (`rf_reward_elite_draws`, bit k for the kth), and the roll tags those
-Elite as it makes them, then forgets them for the next quest.
+**Dire monster** as it makes them, then forgets them for the next quest.
 
 What it found (EU; matched by signature in `src/patches/reward-colors.ts`,
 blob `blob/reward-colors.c`):

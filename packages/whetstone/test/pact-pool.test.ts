@@ -23,8 +23,9 @@ import {
   pactPool,
   POOL_BANDS,
   RANK_PIECES,
+  RARE_ITEM,
   readItemValues,
-  scarceCaps,
+  scarceParts,
   tiedItems,
   trainingTokens,
   type PactPool,
@@ -1442,9 +1443,9 @@ test("an item a list has twice is as likely as both together", () => {
   );
 });
 
-test("a middling penalty gives few of what seldom drops, a light one none", () => {
+test("what seldom drops is in the hardest grade alone, and marked there", () => {
   const at = (band: "low" | "high", itemId: number, chance: number) => ({ band, itemId, chance });
-  const caps = scarceCaps(
+  const caps = scarceParts(
     [
       at("low", 1, 5),
       at("low", 2, 60),
@@ -1462,24 +1463,17 @@ test("a middling penalty gives few of what seldom drops, a light one none", () =
   );
   assert.deepEqual(
     [...caps.get("low")!],
-    [
-      [1, 2],
-      [3, 1],
-      [6, 1],
-      [7, 3],
-    ],
+    [1, 3, 6, 7],
     "the best chance; not what drops often (2), is gathered (4) or no monster drops (5)",
   );
-  assert.equal(caps.get("high")!.get(1), 3);
-  assert.equal(caps.get("high")!.get(4), undefined, "gathered in Low Rank");
-  assert.equal(caps.get("high")!.get(6), undefined, "gathered from High Rank on: scarce in Low");
-  assert.equal(caps.get("high")!.get(2), undefined, "still easy to get in Low Rank");
+  // Not 4 (gathered in Low Rank), 6 (gathered from High Rank on) or 2 (still easy to get in Low Rank).
+  assert.deepEqual([...caps.get("high")!], [1, 3, 7]);
 
   const values = new Map([
     [1, { price: 1300, carry: 99 }], // a Bullfango Head: 3 in grade 1, 5 in grade 2 by price
     [2, { price: 1300, carry: 99 }],
     [3, { price: 35000, carry: 99 }], // a plate
-    [7, { price: 1300, carry: 99 }], // 3 at most: as many as a light one would give
+    [7, { price: 10000, carry: 99 }], // in the two hardest grades by price
   ]);
   const tied = tiedItems([1, 2, 3, 7].map((itemId) => ({ band: "low" as const, itemId })));
   const none = new Set<number>();
@@ -1495,25 +1489,22 @@ test("a middling penalty gives few of what seldom drops, a light one none", () =
     caps,
   );
   assert.deepEqual(
-    pool[0]!.slice(0, 3).map((grade) => grade.map((e) => [e.id, e.amount, e.most])),
+    pool[0]!.slice(0, 3).map((grade) => grade.map((e) => [e.id, e.amount, e.rare ?? false])),
     [
-      [[2, 3, 30]],
+      [[2, 3, false]],
+      [[2, 5, false]],
       [
-        [1, 2, 2],
-        [2, 5, 30],
-        [7, 3, 3],
+        [3, 1, true],
+        [7, 3, true],
       ],
-      [[3, 1, 30]],
     ],
   );
+  const bytes = encodePactPool(pool);
+  const first = bytes.readUInt16LE(2 * 4);
   assert.deepEqual(
-    pool[0]!.slice(0, 3).map((grade) => grade.map((e) => e.few)),
-    [[undefined], [undefined, undefined, undefined], [1]],
-    "the hardest grade's keeps its amount, and says what a middling one raised to it gives",
+    [0, first].map((k) => bytes.readUInt16LE(56 + k * 2) & RARE_ITEM),
+    [0, RARE_ITEM],
   );
-  const packed = encodePactPool(pool);
-  const plate = packed.readUInt16LE(56 + packed.readUInt16LE(2 * 4) * 2);
-  assert.deepEqual([plate >> 15, (plate >> 2) & 3, plate & 3], [1, 1, 1]);
   const unused = new Map<number, number>();
   const loose = pactPool(values, [], unused, tied, [], none, none, none, caps);
   assert.equal(
@@ -2054,15 +2045,16 @@ for (const region of ["EU", "US", "JP", "FUC"] as const) {
   );
 
   test(
-    `${region}: a Bullfango Head, which seldom drops, comes at most 2 at a time in Low Rank`,
+    `${region}: what seldom drops is in the hardest grade alone: a Rathalos Plate, never a Bullfango Head`,
     { skip: disc.skip },
     async () => {
       const game = await load();
       const { pool } = readPactPool(game, new Edits(game), findItemTable(game)!);
-      const [light, middling, hard] = pool[0]!.map((grade) => grade.find((e) => e.id === 323));
-      assert.equal(light, undefined);
-      assert.deepEqual([middling?.amount, middling?.most], [2, 2]);
-      assert.equal(hard, undefined);
+      const low = pool[0]!.slice(0, 3);
+      const rare = (name: string) => low.map((g) => g.find((e) => e.name === name)?.rare);
+      assert.deepEqual(rare("Rathalos Plate"), [undefined, undefined, true]);
+      // Worth too little for a hard penalty, so no pact pays it.
+      assert.ok(low.every((g) => !g.some((e) => e.id === 323)));
     },
   );
 

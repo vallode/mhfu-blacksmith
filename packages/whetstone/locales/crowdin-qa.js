@@ -16,7 +16,7 @@
 
 function displayColumns(text) {
   let cols = 0;
-  for (let i = 0; i < text.length; ) {
+  for (let i = 0; i < text.length;) {
     if (text[i] === "~" && i + 3 < text.length) {
       const kind = text[i + 1];
       if (kind === "C") {
@@ -66,7 +66,7 @@ function controlCodes(text) {
 
 function utf8ByteLength(text) {
   let bytes = 0;
-  for (let i = 0; i < text.length; ) {
+  for (let i = 0; i < text.length;) {
     const cp = text.codePointAt(i);
     i += cp > 0xffff ? 2 : 1;
     if (cp <= 0x7f) bytes += 1;
@@ -99,7 +99,25 @@ function fitsRuntimeWrap(text, maxCols, maxLines) {
   return lines <= maxLines;
 }
 
-const ALLOWED_EXTRA = new Set(["\n", "★", "☆", "●", "○", "△", "□", "…", "—", "–", "−", "▶", "◀", "™", "œ", "Œ", "Ÿ"]);
+const ALLOWED_EXTRA = new Set([
+  "\n",
+  "★",
+  "☆",
+  "●",
+  "○",
+  "△",
+  "□",
+  "…",
+  "—",
+  "–",
+  "−",
+  "▶",
+  "◀",
+  "™",
+  "œ",
+  "Œ",
+  "Ÿ",
+]);
 
 // Kana, kanji, Japanese punctuation and full-width letters. CI also turns down the rare kanji
 // outside JIS X 0208, which the PSP's font may not have.
@@ -158,7 +176,11 @@ function checkWhetstone() {
   // 3. Supported PSP font characters
   for (const ch of translation) {
     const cp = ch.codePointAt(0);
-    const ok = (cp >= 0x20 && cp <= 0x7e) || (cp >= 0x00a0 && cp <= 0x00ff) || ALLOWED_EXTRA.has(ch) || (japanese && isJapanese(cp));
+    const ok =
+      (cp >= 0x20 && cp <= 0x7e) ||
+      (cp >= 0x00a0 && cp <= 0x00ff) ||
+      ALLOWED_EXTRA.has(ch) ||
+      (japanese && isJapanese(cp));
     if (!ok) {
       return {
         success: false,

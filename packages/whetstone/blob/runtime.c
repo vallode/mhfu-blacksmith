@@ -287,6 +287,8 @@ __attribute__((weak)) s32 sceIoClose(s32 fd);
 #define TOWN_RETRY 300
 #define TOWN_TRIES 3
 
+u8 rf_stage_room[RF_STAGE_ROOM_BYTES] __attribute__((aligned(64)));
+
 static const char lobby_name[16] __attribute__((aligned(4))) = "lobby_task.ovl";
 static u32 town_loaded; /* the bank holds what was read for this load of lobby_task */
 static u32 town_tries, town_wait;
@@ -496,6 +498,33 @@ void rf_button_hint(u8 *printer, u32 x, u32 y, const char *icon, u32 text_x, con
   rf_call8(rf_print, (u32)printer, x, y, (u32)"%s", (u32)icon, 0, 0, 0);
   printer[PRINTER_GLYPH_H] = 14;
   rf_call8(rf_print, (u32)printer, x + text_x, y, (u32)"%s", (u32)text, 0, 0, 0);
+}
+
+#define HINT_LINE 16
+#define HINT_ADVANCE 7
+void rf_hints(u8 *printer, u32 right, u32 y, const char *text) {
+  static char line[96];
+  const u8 w = printer[PRINTER_GLYPH_W], h = printer[PRINTER_GLYPH_H], colour = printer[PRINTER_COLOUR];
+  for (const char *s = text; *s; s++) y -= *s == '\n' ? HINT_LINE : 0;
+  printer[PRINTER_GLYPH_W] = printer[PRINTER_GLYPH_H] = 14;
+  printer[PRINTER_COLOUR] = 0;
+  while (*text) {
+    u32 n = 0;
+    for (; *text && *text != '\n'; text++)
+      if (n < sizeof line - 1) line[n++] = *text;
+    line[n] = 0;
+    if (*text) text++;
+    rf_call8(rf_print, (u32)printer, right - rf_columns(line) * HINT_ADVANCE, y, (u32)"%s", (u32)line, 0, 0, 0);
+    y += HINT_LINE;
+  }
+  printer[PRINTER_GLYPH_W] = w, printer[PRINTER_GLYPH_H] = h, printer[PRINTER_COLOUR] = colour;
+}
+
+const char *rf_answers(u32 no) { return no ? " Yes    ~C02[No]~C00" : "~C02[Yes]~C00    No "; }
+
+u32 rf_answer_step(u32 no, u32 b) {
+  if (b & (RF_BUTTON_RIGHT | RF_BUTTON_DOWN)) return 1;
+  return b & (RF_BUTTON_LEFT | RF_BUTTON_UP) ? 0 : no;
 }
 
 /*

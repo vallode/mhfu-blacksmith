@@ -6,12 +6,12 @@ on reaches it with relay mode on, so players need no special build. It carries
 Whetstone's online play: village ghosts and the Online Gathering Hall; [Online play](../../packages/whetstone/docs/online-play.md)
 is the short version.
 
-| Port           | Stream                                                                                                                             |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| TCP 27312      | PRO ad hoc control: log in, join a group, hear who's in it                                                                         |
-| TCP 27313      | aemu_postoffice relay: one connection per PDP socket, PTP listener or PTP link                                                     |
-| TCP 27314      | `GET /status`: how many hunters are online, where, on what quests, and their average ping, for anyone                              |
-| 127.0.0.1:8888 | `GET /`: the live dashboard; `/stats`: its counters as JSON; `/log`, `/latency`, `/days`: [the records](#the-records) (local only) |
+| Port           | Stream                                                                                                                                        |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| TCP 27312      | PRO ad hoc control: log in, join a group, hear who's in it                                                                                    |
+| TCP 27313      | aemu_postoffice relay: one connection per PDP socket, PTP listener or PTP link                                                                |
+| TCP 27314      | `GET /status`: how many hunters are online, where, on what quests, and their average ping, for anyone                                         |
+| 127.0.0.1:8888 | `GET /`: the live dashboard; `/stats`: its counters as JSON; `/log`, `/latency`, `/days`, `/hunter`: [the records](#the-records) (local only) |
 
 The protocols are the stock servers' byte for byte (`src/protocol.ts`), so it
 can stand in for them. On top:
@@ -343,9 +343,9 @@ can stand in for them. On top:
 - **Dashboard.** `GET /` on the stats port is a live page: hunters online and
   where, traffic, CPU and memory (with a line at 300 MB, `src/memory.ts`: past it a reload, two servers at once, may not fit in `MemoryMax` and swaps), the event loop's delay (how long a packet
   waited to be read: at worst, all but 1% of the time, and on average, with a line at 100 ms, about where players may notice), and logins, logouts and caught errors, charted over the
-  last 10 minutes, 24 hours or 30 days, with every group and every player
+  last 10 minutes, 24 hours or 30 days, with every player
   (PPSSPP nickname, their hunter's name in brackets if it differs, MAC, place,
-  time online, traffic). Beside the charts is the players' average ping: each player's round trip as the
+  quest, time online and ping). Beside the charts is the players' average ping: each player's round trip as the
   kernel measures it, the lowest of the last few minutes (`ss`, as for `/ping`; Linux only), read once a
   minute, dashboard open or not, as starting `ss` holds the server up for some 4 ms. There too is how many different
   players there were today, in 7 days and in 30 (`src/unique.ts`): by MAC, over whole UTC days, from [the records](#the-records), so
@@ -361,9 +361,12 @@ can stand in for them. On top:
   when the server caught an error in the last 10 minutes. Each player is
   flagged for what the server can see is wrong: **Shared MAC** (two logins
   open on it), **No relay** (10 s in a group, no relay socket: PPSSPP's relay is
-  off, or the port is blocked) and **Quiet** (nothing heard for 30 s). The arrow
-  at the end of a player's row opens the rest: their names and MAC whole, their logins in the last hour (from 3 the
-  arrow is yellow: a connection that keeps dropping), their PPSSPP port offset, and whether they're linked.
+  off, or the port is blocked), **Drops out** (6 logins or more in the last hour: a connection that keeps
+  dropping, or many short village quests, as a disc logs in again after each) and **Quiet** (nothing heard for 30 s). The Hunters tab lists everyone, those in the village, in halls, on a quest or with
+  something wrong, and finds them by name, MAC, place or quest. Pick one for their file: what's wrong and why, ping, share sent again, logins,
+  weapon, traffic, port offset and whether they're linked, then from [the records](#the-records) their ping
+  over the last 24 hours, their hours on each of the last 30 days, and their last 30 lines of the log since yesterday.
+  One who leaves stays there until another is picked.
   With [linked servers](#linked-servers) it has each one's figures as well as everyone's, under its local time.
   Under most figures is a small line of the last 24 hours, by the half hour, on one scale across the row; pointing at it gives the
   values, and the 10-minute average where there is one. **More figures** adds the rows seldom needed (players in 7 days, connections, memory, the other delays, datagrams).
@@ -385,9 +388,9 @@ can stand in for them. On top:
   outside ([The dashboard from anywhere](#the-dashboard-from-anywhere)).
 - **The log, without sudo.** `src/logbook.ts` keeps the log's last 5,000
   lines in memory too, handed over on a deploy (a restart starts it empty;
-  [the records](#the-records) go back 30 days). The dashboard shows them live under the
-  tables: type words or a MAC to search the whole book, or click a player's
-  name for their lines. `GET /log` gives them as text, one a line as in the
+  [the records](#the-records) go back 30 days). The dashboard shows them live in its
+  Log tab: type words or a MAC to search the whole book, or press **In the log** in a
+  hunter's file for their lines. `GET /log` gives them as text, one a line as in the
   journal (`?q=words&level=warn|error&limit=n`, `&format=json` for JSON);
   with `days=` or `day=`, from the records on disk.
 - **Alerts** (with `ALERT_WEBHOOK`, a Discord webhook URL, in `/etc/adhoc-server.env`; `src/alerts.ts`).
@@ -423,6 +426,7 @@ sudo (`src/records.ts`):
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `/log?days=7&q=<MAC>`          | the log's lines, oldest first; also `day=2026-12-23`, `level`, `limit`, `format=json`                                                                  |
 | `/latency?days=30`, `&q=<MAC>` | each player's median ping and time to a confirmation, lowest ping and share sent again, and the median ping over players                               |
+| `/hunter?mac=<MAC>`            | a hunter's file as JSON: 24 hours of pings, 30 days of time online, latest log lines, from every linked server                                         |
 | `/days?days=30`                | each day (UTC): players, logins, hours played, most hunters at once, how many had no relay (`relayOff`) and how many of those got it on (`relayFixed`) |
 | `/days?day=2026-12-23`         | one day, with its players (`who`)                                                                                                                      |
 
@@ -479,7 +483,8 @@ nothing is kept), readable by the service's user only:
 `log-<day>.jsonl`, `latency-<day>.jsonl` and `players-<day>.json`. A day's
 files are deleted after 30 days (`KEEP_DAYS`), and one stops growing at 32 MB.
 None of it is on the public status port. [Linked servers](#linked-servers) send each other the MACs of each day's
-players, over their encrypted link, and keep them in memory only. The dashboard's hostname carries the
+players, over their encrypted link, and keep them in memory only. They also send what their records have of one player when a dashboard
+opens that hunter's file, which isn't kept. The dashboard's hostname carries the
 stats port, so whoever Cloudflare Access lets in can read it all.
 
 Across a deploy one process writes at a time: the old release stops writing and
@@ -544,7 +549,7 @@ Players use `adhoc.vallode.com`, which the DNS answers with the closest that's u
 - **The same player on two servers** (moving, or two PPSSPPs that share a MAC) is as on one:
   the newest login has the MAC, by a stamp every server compares alike.
 - **Figures** (`src/servers.ts`). Each server sends the others its sample of every second, and every
-  5 s what only it knows of its players (traffic, connections, when each was last heard). They go over the
+  5 s what only it knows of its players (traffic, connections, ping, when each was last heard). They go over the
   link, so the stats port stays closed. Any server's dashboard then shows all of them:
   a column a server beside one for all together, each link's state and round trip, each
   hunter's server, and graphs of all or of one. In the column for all, counts, traffic and memory are added up,
@@ -556,7 +561,8 @@ Players use `adhoc.vallode.com`, which the DNS answers with the closest that's u
   has no figures, rather than zeros. Its minutes are kept beside this server's, in `history-<id>.jsonl`; one not heard of
   for 7 days is no longer shown.
 - **Each server's own**: the log, the records, welcome lines and rate limits, so the
-  dashboard's Log is the server's it is opened on. `/stats` has every player, with `server` on
+  dashboard's Log is the server's it is opened on. A hunter's file is the exception (`src/hunter-file.ts`): each server is asked for
+  its part, and one that doesn't answer in 4 s, or whose release can't, is named in the file. `/stats` has every player, with `server` on
   another's, and the links under `peers`: `rttMs`, `downMs` while one is down, and
   `older` for a release that doesn't send figures.
 - **Releases may differ** while a deploy goes from one server to the next, for [minutes](#one-machine-first), as long as `WIRE_VERSION`

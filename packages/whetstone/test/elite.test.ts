@@ -1784,7 +1784,7 @@ test("Low Rank's chance is never above elites.chance", () => {
   assert.equal(eliteShare(0, { rank: 1, id: 1201, stars: 5 }, 300), 0);
 });
 
-test("an elite's own materials pulse a little purple; the game's alpha, textures and other monsters stay", () => {
+test("an elite's own materials have a hint of purple; the game's alpha, textures and other monsters stay", () => {
   const q = quest(100);
   const m = q.monster(0);
   const other = q.monster(1, SMALL, 50, 50);
@@ -1800,11 +1800,17 @@ test("an elite's own materials pulse a little purple; the game's alpha, textures
     reds.every((r) => r === 255),
     "red goes full",
   );
-  assert.ok(Math.min(...greens) < 200 && Math.max(...greens) > 220, `greens ${greens}`);
+  assert.ok(
+    Math.min(...greens) < 250 && Math.min(...greens) > 240 && Math.max(...greens) < 255,
+    `greens ${greens}`,
+  );
   const ambient = seen.map((c) => c[3]!);
-  assert.ok(Math.max(...ambient) > 140, "the ambient red brightens");
-  assert.ok(Math.max(...seen.map((c) => c[5]!)) > 140, "and its blue");
-  assert.ok(Math.min(...seen.map((c) => c[4]!)) < 0x7f * 0.8, "and its green darkens");
+  assert.ok(
+    Math.max(...ambient) > 0x7f && Math.max(...ambient) < 0x7f * 1.04,
+    "the ambient red brightens",
+  );
+  assert.ok(Math.max(...seen.map((c) => c[5]!)) > 0x7f, "and its blue");
+  assert.ok(Math.min(...seen.map((c) => c[4]!)) < 0x7f, "and its green darkens");
   for (let k = 0; k < 12; k++) {
     const at = m + 0x830 + k * 16;
     assert.equal(q.cpu.u8(at + 3), 0xff, "alpha");
@@ -3517,6 +3523,61 @@ test("walks monsters don't chase into areas outside their walks graph", () => {
   assert.equal(q.cpu.u16(m + 0x550), 60, "reachable area cuts timer");
   q.callRoute(m, [3, 0, 0, 34]);
   assert.equal(q.cpu.u16(m + 0x504), 40, "op 06 redirected to hunter's reachable area");
+});
+
+test("an elite in flight takes the shortest way to a hunter next door, not right round the map", () => {
+  const TWINS: Record<number, number> = { 156: 70, 157: 71, 158: 72, 159: 73, 160: 75, 153: 67 };
+  for (const night of [false, true]) {
+    const q = quest(100);
+    const m = q.monster(0);
+    const here = (area: number) => (night ? TWINS[area]! : area);
+    // Congalala's in the Jungle: a ring with a spur, by day whatever the time.
+    writeWalksGraph(q, LARGE, {
+      153: [160],
+      156: [157, 159],
+      157: [156, 158],
+      158: [157, 160],
+      159: [156, 160],
+      160: [153, 158, 159],
+    });
+    for (const [day, dark] of Object.entries(TWINS)) {
+      q.cpu.setU16(STAGE_TWINS + Number(day) * 2, dark);
+      q.cpu.setU16(STAGE_TWINS + dark * 2, Number(day));
+    }
+    const list = EXTERNS.rf_chase_stage_lists + MAP * 8;
+    const stages = 0x09f50000;
+    const all = [151, ...Object.keys(TWINS).map((a) => here(Number(a)))];
+    q.cpu.setU32(list - 4, all.length);
+    q.cpu.setU32(list, stages);
+    all.forEach((area, k) => q.cpu.setU16(stages + k * 2, area));
+    q.cpu.setU16(EXTERNS.rf_em_chunks + LARGE * 0x1d0 + 0x146, 1800);
+    q.frame();
+
+    const fly = (from: number, to: number, goal: number, hunter: number) => {
+      q.cpu.setU16(m + 0x29a, here(from));
+      q.cpu.setU16(HUNTER + 0x29a, here(hunter));
+      q.cpu.setU8(m + 0x503, 1);
+      q.cpu.setU8(m + 0x298, 2);
+      q.cpu.setU8(m + 0x280, 2);
+      q.cpu.setU16(m + 0x506, 3);
+      for (const at of [0x504, 0x2e0]) q.cpu.setU16(m + at, here(to));
+      for (const at of [0x508, 0x540]) q.cpu.setU16(m + at, here(goal));
+      q.frame();
+      assert.equal(q.cpu.u16(m + 0x504), q.cpu.u16(m + 0x2e0));
+      assert.equal(q.cpu.u16(m + 0x508), q.cpu.u16(m + 0x540));
+      return [q.cpu.u16(m + 0x2e0), q.cpu.u16(m + 0x540)];
+    };
+    const ways = (...areas: number[]) => areas.map(here);
+    const when = night ? "by night" : "by day";
+    // The hunter is where it came from: it lands there, as its next area is its goal.
+    assert.deepEqual(fly(157, 158, 158, 156), ways(156, 156), when);
+    // Its goal is the hunter's area already, but it's going the long way.
+    assert.deepEqual(fly(157, 158, 156, 156), ways(156, 156), when);
+    // Two areas off: by the nearer side of the ring.
+    assert.deepEqual(fly(156, 157, 157, 160), ways(159, 160), when);
+    // On the right way: as it was.
+    assert.deepEqual(fly(158, 160, 153, 153), ways(160, 153), when);
+  }
 });
 
 test("a nest-limping elite stays in its nest while still wounded, and chases again if it heals", () => {

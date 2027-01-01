@@ -236,10 +236,13 @@ struct sky_vert {
 #define SKY_VERTS (STAR_COUNT * 3u + MOON_SEGMENTS * 6u)
 #define SKY_RADIUS 1000.0f
 
+/* In the town bank, which is zeroed as the town loads: the sky and the fireflies are built anew then. */
+RF_TOWN_BEGIN
 static struct sky_vert sky_verts[SKY_VERTS] __attribute__((aligned(16)));
+static u8 sky_built, fly_built;
+RF_TOWN_END
 static u8 star_r[STAR_COUNT], star_g[STAR_COUNT], star_b[STAR_COUNT];
 static u8 star_phase[STAR_COUNT], star_speed[STAR_COUNT];
-static u8 sky_built;
 static u8 sky_mirrored; /* the Farm's: north to south, for its moon to hang over the lake */
 
 /*
@@ -362,16 +365,17 @@ struct node {
  * One room for two: the bitset is only used while a stage's pack is graded, before anything of the
  * stage is drawn, and the fireflies are built anew after. The GE is long done with the Farm's last
  * frame by then: the game waits for it every frame, and reads the pack over many. Read and written past
- * the data cache only.
+ * the data cache only. Only the town has either, so a quest has the room for its own (rf.h).
  */
-static union {
+union room {
   u32 seen_bits[SEEN_WORDS];
   struct {
     struct sky_vert verts[FLY_VERTS];
     u16 index[FLY_INDICES];
   } flies;
-} shared __attribute__((aligned(64)));
-static u8 fly_built;
+};
+_Static_assert(sizeof(union room) <= RF_STAGE_ROOM_BYTES, "the stage room is too small");
+#define shared (*(union room *)rf_stage_room)
 
 static u8 *game_save;
 static u16 town_stage;
@@ -1873,7 +1877,7 @@ static void update_star_twinkle(void) {
 
 static void emit_stars(u32 mirrored) {
   const u8 *cam = *rf_night_camera;
-  if (!cam) return;
+  if (!cam || !rf_town_ready()) return;
   if (!sky_built) build_sky_geometry();
   update_star_twinkle();
 
@@ -2346,7 +2350,7 @@ static void update_flies(void) {
 static void choose_fly(const float *at, struct slots *s) {
   s->count = 0u;
   const u8 *cam = *rf_night_camera;
-  if (!cam) return;
+  if (!cam || !rf_town_ready()) return;
   update_flies();
   if (!fly_viewed) {
     fly_viewed = 1u;
@@ -2394,7 +2398,7 @@ static void emit_fireflies(void) {
   static const float cx[FLY_SEGMENTS] = {1.0f, 0.5f, -0.5f, -1.0f, -0.5f, 0.5f};
   static const float sy[FLY_SEGMENTS] = {0.0f, 0.866f, 0.866f, 0.0f, -0.866f, -0.866f};
   const u8 *cam = *rf_night_camera;
-  if (!cam) return;
+  if (!cam || !rf_town_ready()) return;
   update_flies();
   const float *V = (const float *)(cam + CAMERA_VIEW);
   float rx = V[0], ry = V[4], rz = V[8];
@@ -2601,7 +2605,7 @@ static void on_menu(u8 *arg) {
     u8 *pac = (u8 *)m->args[1];
     u32 reload = m->args[2];
     if (pac && reload) {
-      pack_at_night = game_save && is_night() && apply_night_pac(pac, get_u16(game_save + SAVE_STAGE));
+      pack_at_night = game_save && rf_town_ready() && is_night() && apply_night_pac(pac, get_u16(game_save + SAVE_STAGE));
     }
     night_doors();
     return;
@@ -2662,7 +2666,7 @@ static void on_menu(u8 *arg) {
    * By the loaded pack, not the setting or a new roll, which wait for the next load: a pack
    * graded for night has no sky of its own, and one that isn't keeps its day.
    */
-  if (!pack_at_night) return;
+  if (!pack_at_night || !rf_town_ready()) return;
   if (stage == AREA_FARM) {
     /* The Farm has no fire: only the sky, and the fireflies. */
     add_sky(m->args[0], stage);
@@ -2750,11 +2754,9 @@ void rf_village_night_init(u32 reason, u8 *save) {
   src_placed = 0u;
   pending_lights = 0;
   was_in_quest = 0u;
-  sky_built = 0u;
   mist_built = 0u;
   ground_read = 0u;
   ground_floor = 0;
-  fly_built = 0u;
   fly_ground_set = 0u;
   fly_lit = 0u;
   fly_frame = 0xffffffffu;

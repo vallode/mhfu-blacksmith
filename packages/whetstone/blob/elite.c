@@ -13,7 +13,7 @@
  * Quest Board's page of one another hunter posted. An elite
  * has more health, hits harder, moves faster, pauses less between moves,
  * recovers and turns faster, enrages sooner and for longer, and is bigger,
- * and its hide has a faint purple pulse. The
+ * and its hide has a barely there purple sheen. The
  * quest pays out more for it, from the start if it's what the quest is for,
  * else once it's slain or captured, and the reward screen marks its draws with
  * a purple gem (reward-colors.c).
@@ -138,9 +138,9 @@ static const u8 BAND[3] = {0xb8, 0x38, 0xd8};
 /*
  * The tint: each colour channel times (256 + TINT[c] × pulse / 256) / 256,
  * pulse rising and falling between PULSE_LOW and 256 every PULSE_FRAMES:
- * purple, more red and blue and darker in green.
+ * a hint of purple, a few percent at most, that leaves the hide its own colour.
  */
-static const s16 TINT[3] = {30, -60, 40};
+static const s16 TINT[3] = {5, -10, 7};
 #define PULSE_LOW 128
 #define PULSE_FRAMES 150
 /* What an elite adds to its quest: draws, zenny and points per elite, and rarer items' odds once. */
@@ -354,6 +354,10 @@ static int spawn_is_elite(u8 *m, u32 round) {
   }
   return 0;
 }
+
+/* Whether a manager slot's monster is one, for its scars (dire.c): on its carcass too, which the hook's `who` leaves. */
+int rf_elite_slot(u32 k);
+int rf_elite_slot(u32 k) { return k < MANAGER_SLOTS && slots[k].elite; }
 
 /* For Hunt Statistics: a monster the hunter hasn't met too, by the roll meeting it would make. */
 u32 rf_elite_is(u8 *m, u32 roll) {
@@ -870,10 +874,9 @@ static int chase(u8 *m, struct slot *s) {
     rf_monster_pace(m, CHASE_SPEED);
   }
   /*
-   * Mid-flight destination tracking: if the hunter moved to another reachable
-   * area while a flyer is already en route, update ROUTE_GOAL so it lands
-   * there or re-routes cleanly at the next area boundary. Online, by the
-   * console that runs it.
+   * One flying is kept on the shortest way to the hunter, wherever its script
+   * or the hunter's last area had it bound, and lands with them. Online, by
+   * the console that runs it.
    */
   if (mode == MODE_AREA && m[MONSTER_CONTROLLED]) {
     u16 *rg = (u16 *)(m + MONSTER_ROUTE_GOAL);
@@ -881,8 +884,8 @@ static int chase(u8 *m, struct slot *s) {
     if (rf_chase_turning(m)) {
       rf_chase_route(m, goal);
       *rg = goal; /* so it's kept up with as below */
-    } else if (!rf_chase_downed(m) && *rg < MAX_AREA && !rf_chase_same_stage(*rg, goal)) {
-      *rg = goal;
+    } else if (!rf_chase_downed(m)) {
+      rf_chase_redirect(m, goal);
     }
   }
   if (*stay > 0 || s->apart <= linger) return 0;

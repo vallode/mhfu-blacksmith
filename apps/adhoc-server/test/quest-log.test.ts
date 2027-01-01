@@ -19,6 +19,7 @@ import {
   SECOND_WIND,
   SILENT_MS,
   VOTE_LOST,
+  heldWeapon,
   isQuestPacket,
   readReport,
   readStats,
@@ -196,6 +197,8 @@ test("a REPORT says what they went out with, what they sealed, and what the pact
   const weapon = weaponLabel(7, 1);
   assert.match(weapon, /^Long Sword /);
   assert.deepEqual(s.took(), [`out with ${weapon}, Whetstone 20261227 EU`]);
+  assert.deepEqual(heldWeapon(report()), { kind: 7, name: weapon });
+  assert.equal(heldWeapon(stats({})), undefined);
   s.say(report({ taken: 0b101 }));
   s.say(report({ taken: 0b101 }));
   assert.deepEqual(s.took(), [

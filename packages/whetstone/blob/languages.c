@@ -302,8 +302,8 @@ static void draw(u8 *hud, u8 *printer) {
     print(printer, x + CODE_X, y, codes[k], on ? 5 : 10);
     print(printer, x + NAME_X, y, names[k], k == cursor ? 5 : 0);
   }
-  rf_copy_buttons(keys, "~B01 Tick   ~B00 Back", rf_disc_confirm());
-  print(printer, LIST_X, KEYS_Y, keys, 0);
+  rf_copy_buttons(keys, "~B01 Tick", rf_disc_confirm());
+  rf_hints(printer, BOX_X + WIDTH - 14, KEYS_Y, keys);
   printer[PRINTER_GLYPH_W] = w, printer[PRINTER_GLYPH_H] = h, printer[PRINTER_COLOUR] = colour;
 }
 

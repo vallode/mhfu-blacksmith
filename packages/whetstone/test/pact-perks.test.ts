@@ -218,7 +218,7 @@ test("Deep Pockets: quest rewards one more draw, where they all fit", () => {
   assert.equal(q.cpu.u8(TABLES + 3), 3 + amount(more), `quest ${n}`);
 });
 
-test("Armory: pieces come up more often; Master's Due leaves their odds alone", () => {
+test("Armory: hard pacts pay pieces more often; Master's Due leaves their odds alone", () => {
   /** Of 1500 windows' light, medium and hard pacts, how many in 1000 pay the piece (a rate: how many of each weight are drawn varies). */
   const pieces = (mask: number) => {
     const q = perked(mask);
@@ -236,9 +236,9 @@ test("Armory: pieces come up more often; Master's Due leaves their odds alone", 
   const armory = pieces(PERK.armory);
   const due = pieces(PERK.due);
   const all = JSON.stringify({ plain, armory, due });
-  assert.ok(armory[1] > plain[1] * 1.5 && armory[2] > plain[2], all);
-  assert.ok(armory[0] < armory[1] && armory[1] < armory[2], all);
-  assert.ok(due[0] < due[1] && due[1] * 2 < due[2], all);
+  for (const [light, medium] of [plain, armory, due])
+    assert.deepEqual([light, medium], [0, 0], all);
+  assert.ok(armory[2] > plain[2] * 1.25, all);
   assert.ok(Math.abs(due[2] - plain[2]) < plain[2] / 4, all);
 });
 
@@ -250,8 +250,8 @@ test("Master's Due: every pact pays a grade up, and a hard one twice over", () =
       if (jackpot(o)) continue;
       const w = weightOf(o);
       seen.add(`${w} ${o.reward.replace(/\d+z$/, "")}`);
-      // The easy grade only as twice as many, where the middle one's is offered already.
-      if (/^Iron Ore/.test(o.reward)) assert.equal(`${w} ${o.reward}`, "1 Iron Ore x20");
+      // The easy grade only as twice as many, where the ones above are offered already; never for a hard pact.
+      if (/^Iron Ore/.test(o.reward)) assert.match(`${w} ${o.reward}`, /^[12] Iron Ore x20$/);
       if (/^Machalite/.test(o.reward)) assert.equal(amount(o), [5, 10, 20][w - 1]);
       if (/^Dragonite/.test(o.reward))
         assert.equal(o.reward, w === 3 ? "Dragonite Ore x4" : "Dragonite Ore x2");
@@ -618,23 +618,114 @@ test("Master's Due doubles an item only as far as the recipes' share, never belo
   }
 });
 
-test("Master's Due gives no more of what seldom drops: a middling pact the middle grade's few, a hard one its own", () => {
-  const scale = { id: 203, type: 0xff, amount: 2, name: "Heavenly Scale", most: 11 };
-  for (const [mask, few, shown] of [
-    [PERK.due, 1, ["2 x1", "3 x2"]],
-    [PERK.due | PERK.haul, 1, ["2 x2", "3 x3"]],
-    [PERK.due, 3, ["2 x2", "3 x2"]], // never more than the entry's own
-    [PERK.due, undefined, ["2 x2", "3 x4"]], // one that drops often
-    [0, 1, ["3 x2"]],
-  ] as const) {
-    const q = perked(mask, [[[], [], [{ ...scale, few }], []], POOL[1]!, POOL[2]!]);
+test("what seldom drops comes from hard pacts and jackpots alone, Master's Due or not", () => {
+  const scale = { id: 203, type: 0xff, amount: 1, name: "Heavenly Scale", rare: true };
+  const common = { id: 204, type: 0xff, amount: 2, name: "Dragonite Ore" };
+  for (const mask of [0, PERK.due, PERK.due | PERK.terms]) {
+    const q = perked(mask, [[[], [common], [scale, common], []], POOL[1]!, POOL[2]!]);
     const seen = new Set<string>();
-    for (let n = 1; n < 200; n++) {
-      for (const o of next(q, n).filter(reward(/^Heavenly/))) {
-        if (!jackpot(o)) seen.add(`${weightOf(o)} x${amount(o)}`);
+    const note = (list: ReturnType<typeof offers>) => {
+      for (const o of list.filter(reward(/^Heavenly/))) {
+        seen.add(jackpot(o) ? "jackpot" : `weight ${weightOf(o)}`);
+      }
+    };
+    for (let n = 1; n < 400; n++) {
+      note(next(q, n));
+      if (mask & PERK.terms) {
+        q.press(B.r);
+        note(offers(q.frame()));
       }
     }
-    assert.deepEqual([...seen].sort(), [...shown], `perks ${mask}, few ${few}`);
+    assert.deepEqual([...seen].sort(), ["jackpot", "weight 3"], `perks ${mask}`);
+  }
+});
+
+test("Master's Due never costs a middling pact its item: with only rare ones above, the light grade's, doubled", () => {
+  const item = (id: number, name: string, amount: number) => ({ id, type: 0xff, amount, name });
+  const light = item(202, "Iron Ore", 3);
+  const skull = { ...item(203, "Iodrome Skull", 3), rare: true };
+  const low = [[light], [], [skull], []];
+  for (const mask of [0, PERK.due]) {
+    const q = perked(mask, [low, POOL[1]!, POOL[2]!]);
+    const seen = new Set<string>();
+    for (let n = 1; n < 300; n++) {
+      for (const o of next(q, n).filter((o) => !jackpot(o) && /^I/.test(o.reward))) {
+        seen.add(`${weightOf(o)} ${o.reward}`);
+      }
+    }
+    // A hard one still goes no lower than the middle grade.
+    const lightly = mask ? "1 Iron Ore x6" : "1 Iron Ore x3";
+    assert.deepEqual(
+      [...seen].sort(),
+      [lightly, "2 Iron Ore x6", "3 Iodrome Skull x3"],
+      `perks ${mask}`,
+    );
+  }
+});
+
+test("Master's Due never costs a pact its item, whatever its grades hold", () => {
+  const item = (id: number, name: string, most: number, rare = false) => ({
+    ...{ id, type: 0xff, amount: 2, name, most },
+    ...(rare && { rare }),
+  });
+  const capped = (g: number) => item(202 + g, `Ore ${g}`, 2);
+  const more = (g: number) => item(202 + g, `Ore ${g}`, 0);
+  const skull = item(202, "Ore skull", 2, true);
+  const paid = (mask: number, low: PactPool[number]) => {
+    const q = perked(mask, [low, POOL[1]!, POOL[2]!]);
+    const weights = new Set<number>();
+    for (let n = 1; n < 120; n++) {
+      for (const o of next(q, n))
+        if (!jackpot(o) && /^Ore/.test(o.reward)) weights.add(weightOf(o));
+    }
+    return [...weights].sort();
+  };
+  for (const [low, weights] of [
+    [[[capped(1)], [], [], []], [1]],
+    [
+      [[more(1)], [], [], []],
+      [1, 2],
+    ],
+    [[[], [capped(2)], [], []], [2]],
+    [
+      [[], [capped(2)], [skull], []],
+      [2, 3],
+    ],
+    [
+      [[more(1)], [], [skull], []],
+      [1, 2, 3],
+    ],
+    [
+      [[capped(1)], [more(2)], [], []],
+      [1, 2, 3],
+    ],
+  ] as [PactPool[number], number[]][]) {
+    const names = JSON.stringify(low.map((g) => g.map((e) => [e.name, e.most])));
+    assert.deepEqual(paid(0, low), weights, `without, ${names}`);
+    const due = paid(PERK.due, low);
+    assert.ok(
+      weights.every((w) => due.includes(w)),
+      `with ${due}, ${names}`,
+    );
+  }
+});
+
+test("Master's Due doesn't double what seldom drops; Heavy Haul still gives one more", () => {
+  const scale = { id: 203, type: 0xff, amount: 2, name: "Heavenly Scale", most: 11 };
+  for (const [mask, rare, shown] of [
+    [0, true, 2],
+    [PERK.due, true, 2],
+    [PERK.due | PERK.haul, true, 3],
+    [PERK.due, false, 4],
+  ] as const) {
+    const q = perked(mask, [[[], [], [{ ...scale, rare }], []], POOL[1]!, POOL[2]!]);
+    const seen = new Set<number>();
+    for (let n = 1; n < 200; n++) {
+      for (const o of next(q, n).filter(reward(/^Heavenly/))) {
+        if (!jackpot(o) && weightOf(o) === 3) seen.add(amount(o));
+      }
+    }
+    assert.deepEqual([...seen], [shown], `perks ${mask}, rare ${rare}`);
   }
 });
 

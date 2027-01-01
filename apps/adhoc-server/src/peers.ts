@@ -15,7 +15,13 @@
 import { hkdfSync } from "node:crypto";
 import net from "node:net";
 import tls from "node:tls";
-import { encodeFigures, PeerSession, type SessionState, type Transport } from "./peer-session.js";
+import {
+  encodeFigures,
+  type HunterAsk,
+  PeerSession,
+  type SessionState,
+  type Transport,
+} from "./peer-session.js";
 
 /** The home server's number. */
 export const HOME = 0;
@@ -45,6 +51,8 @@ export interface PeersOptions {
   frame(id: number, bytes: Uint8Array): void;
   /** What a server says of itself (servers.ts). */
   figures?(id: number, data: unknown): void;
+  /** What this server knows of a player, for another's dashboard (hunter-file.ts). */
+  hunter?(mac: string): Promise<unknown>;
   /** A throw while the hub handled a frame. */
   failed(error: unknown, where: string): void;
   log?: (line: string, level?: "warn" | "error") => void;
@@ -78,6 +86,14 @@ const TICK_MS = 200;
 const RETRY_MS = 100;
 const RETRY_MAX_MS = 5000;
 const LASTED_MS = 2000;
+/** Throws on what isn't an ask. */
+function readAsk({ n, mac }: HunterAsk): HunterAsk {
+  if (typeof n !== "number" || typeof mac !== "string") throw new Error("not an ask");
+  return { n, mac };
+}
+
+/** How long another server has to say what it knows of a player. */
+const ASK_MS = 4000;
 
 function keyFor(secret: string, from: number, to: number): Buffer {
   return Buffer.from(hkdfSync("sha256", secret, "", `mhfu adhoc peers ${from}>${to}`, 32));
@@ -117,6 +133,10 @@ export class Peers {
   private listenRetry?: ReturnType<typeof setTimeout>;
   private ticker?: ReturnType<typeof setInterval>;
   private stopped = false;
+  /** Who waits for what was asked of other servers, by its number. */
+  private readonly asked = new Map<number, { id: number; done: (part: unknown) => void }>();
+  /** From anywhere: a link outlives a handover, and an answer to the old process is no answer to this one. */
+  private asks = Math.floor(Math.random() * 2 ** 32);
 
   constructor(private readonly options: PeersOptions) {
     this.server = tls.createServer(
@@ -176,6 +196,33 @@ export class Peers {
   /** Whether a server can be asked to measure a player (peer-wire.ts, `measure`) now. */
   measures(id: number): boolean {
     return this.sessions.get(id)?.takes("measure") ?? false;
+  }
+
+  /** What a server knows of a player (hunter-file.ts); undefined if it can't say, or doesn't in time. */
+  askHunter(id: number, mac: string): Promise<unknown> {
+    const n = ++this.asks;
+    return new Promise((resolve) => {
+      const done = (part: unknown) => {
+        clearTimeout(timer);
+        this.asked.delete(n);
+        resolve(part);
+      };
+      const timer = setTimeout(() => done(undefined), ASK_MS);
+      timer.unref();
+      this.asked.set(n, { id, done });
+      if (!this.sessions.get(id)?.ask({ n, mac })) done(undefined);
+    });
+  }
+
+  /** Another server's ask, answered once the records are read: with nothing, if they can't be. */
+  private async answerHunter(id: number, { n, mac }: HunterAsk): Promise<void> {
+    let part: unknown;
+    try {
+      part = await this.options.hunter?.(mac);
+    } catch (error) {
+      this.options.failed(error, `peer ${id} hunter`);
+    }
+    this.sessions.get(id)?.answer({ n, part });
   }
 
   /** Tells every server that takes them this one's figures; `make` is asked only if one does. */
@@ -258,6 +305,12 @@ export class Peers {
       },
       frame: (bytes) => guard("frame", () => frame(id, bytes)),
       figures: (data) => guard("figures", () => figures?.(id, data)),
+      asked: (ask) => guard("hunter", () => void this.answerHunter(id, readAsk(ask))),
+      answered: (answer) =>
+        guard("hunter", () => {
+          const ask = this.asked.get(answer.n);
+          if (ask?.id === id) ask.done(answer.part);
+        }),
     });
     this.sessions.set(id, session);
     return session;

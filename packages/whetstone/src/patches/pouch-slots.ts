@@ -567,6 +567,13 @@ export const EBOOT_PANEL_CALLS = 4;
 const SPEND = { first: 0x27bd, words: 40, hash: 0x70944cd4 };
 /** Its calls, each a material of what the smithy makes or improves. */
 export const SPEND_CALLS = 6;
+/**
+ * The EBOOT's `no_bullets(hunter)` (`addiu $sp`): whether a bowgun has none it can fire in P,
+ * which the town warns of as a quest is taken.
+ */
+const NO_BULLETS = { first: 0x27bd, words: 69, hash: 0xb19c39fa };
+/** lobby_task's calls to it: the village's quests and the Guild Hall's. */
+export const NO_BULLETS_CALLS = 2;
 
 export interface ShopSites {
   count: number;
@@ -575,6 +582,7 @@ export interface ShopSites {
   take: number;
   sort: number;
   spend: number;
+  noBullets: number;
   /** The calls hook 8 takes, in lobby_task. */
   calls: { call: number; target: number }[];
   /** And in the EBOOT. */
@@ -661,6 +669,10 @@ export function findShopSites(game: GameData): ShopSites | string {
   const spends = spend === null ? [] : callsOf(lobby, [spend]);
   if (spend === null || spends.length !== SPEND_CALLS)
     return "this game's smithy spend doesn't match";
+  const noBullets = leaf(eboot, NO_BULLETS);
+  const warnings = noBullets === null ? [] : callsOf(lobby, [noBullets]);
+  if (noBullets === null || warnings.length !== NO_BULLETS_CALLS)
+    return "this game's check for bullets doesn't match";
   return {
     count,
     room,
@@ -668,6 +680,7 @@ export function findShopSites(game: GameData): ShopSites | string {
     take,
     sort,
     spend,
+    noBullets,
     ebootCalls: [
       ...sorts.map((call) => ({ call, target: sort })),
       ...ebootPanels.map((call) => ({ call, target: count })),
@@ -679,6 +692,7 @@ export function findShopSites(game: GameData): ShopSites | string {
       ...takes.map((call) => ({ call, target: take })),
       ...panels.map((call) => ({ call, target: count })),
       ...spends.map((call) => ({ call, target: spend })),
+      ...warnings.map((call) => ({ call, target: noBullets })),
     ],
   };
 }
@@ -928,6 +942,7 @@ export function pouchSlots(slots: number): LoaderFeature {
           rf_pouch_take: shop.take,
           rf_pouch_sort: shop.sort,
           rf_pouch_spend: shop.spend,
+          rf_pouch_no_bullets: shop.noBullets,
         },
         data: {
           rf_pouch_eboot: boundTable({ buf: game.eboot, segment }, found.eboot.bounds),

@@ -10,7 +10,8 @@ static const char percent_s[] = "%s";
  * jackpot) under a floating title/payout row and above a notched foot strip.
  * Each card shows its tier at the top (1 to 3 gold stars, or the gold crown
  * for a jackpot), its reward's icon directly on the parchment, the reward's
- * name, a rule, and the penalty in shadowed red. Taking a pact slams the
+ * name, a rule with a red cross on it, and the penalty in white (red can't be
+ * read on the parchment). Taking a pact slams the
  * game's crimson paw stamp onto its top-right corner; the cursor lifts its
  * card in a pulsing yellow frame. Sealing drops untaken cards away, lifts the
  * taken ones and sweeps a gleam across each in turn, then fades out.
@@ -74,8 +75,6 @@ static int calm_ui(void) { return rf_light_sensitivity_on && rf_light_sensitivit
 #define C_YELLOW "~C05"
 #define C_PEACH "~C06"
 #define C_GREY "~C10"
-#define C_BRIGHT "~C18"
-#define C_RED "~C19"
 #define I_DPAD "~B09"
 #define I_SQUARE "~B03"
 #define I_R "~B05"
@@ -90,6 +89,7 @@ static int calm_ui(void) { return rf_light_sensitivity_on && rf_light_sensitivit
 #define BOX_EDGE 0x8a7a5a
 #define TICK_RED 0xb8281c
 #define TICK_EDGE 0xf0a090
+#define MARK_RED 0xe83030
 #define CURSOR 0xf0d040
 #define GOLD_EDGE 0xf0c040
 #define GOLD_OUTER 0x8a6010
@@ -442,6 +442,18 @@ static void legend(u8 *q) {
   }
 }
 
+/* A red cross on the card's rule, centred at (cx, y): what's under it is the price. */
+static void penalty_mark(u8 *q, s32 cx, s32 y) {
+  for (u32 dark = 2; dark--;) {
+    for (s32 i = -3; i <= 3; i++) {
+      for (s32 side = -1; side <= 1; side += 2) {
+        if (dark) fill(q, cx + i * side - 2, y + i - 1, 4, 3, 0x000000, 0xc0);
+        else fill(q, cx + i * side - 1, y + i, 2, 1, MARK_RED, 0xff);
+      }
+    }
+  }
+}
+
 static void card(u8 *q, u32 k, u32 fading, u32 alpha) {
   const rf_offer *o = &offer[k];
   const u32 on = (taken >> k) & 1, jack = o->reward == R_JACKPOT;
@@ -509,8 +521,9 @@ static void card(u8 *q, u32 k, u32 fading, u32 alpha) {
   block(cx, y + NAME_Y, on ? C_YELLOW : C_WHITE, sprites);
   fill(q, x + 16, y + RULE_Y, CARD_W - 32, 1, jack ? GOLD_EDGE : sprites ? RULE_SEPIA : BRONZE,
        jack ? 0x90 : 0x70);
+  penalty_mark(q, cx, y + RULE_Y);
   put_penalty(o->penalty);
-  block(cx, y + PENALTY_Y, jack ? C_BRIGHT : sprites ? C_RED : C_SOFT_RED, sprites);
+  block(cx, y + PENALTY_Y, C_WHITE, sprites);
   /* Taken mark: slam the game's crimson paw stamp onto the top-right corner, clear of the penalty text. */
   u32 card_flash = flash_age[k] < 5 ? (5 - flash_age[k]) * 20 : 0;
   if (sprites) {
@@ -692,9 +705,9 @@ static void draw(u8 *q) {
   if (!closing) {
     /* The Guild perks' buttons in place of the D-pad's, where they're owned. */
     const int terms_here = has_terms() && cursor < OFFERS && offer[cursor].reward < R_JACKPOT;
-    if (terms_here) put(I_R C_GREY " Terms  ");
+    if (terms_here) put(I_R C_WHITE " Terms  ");
     if (redraws && cursor < OFFERS) {
-      put(I_SQUARE C_GREY " Redraw ");
+      put(I_SQUARE C_WHITE " Redraw ");
       put_number(redraws);
       put("  ");
     }
@@ -712,7 +725,7 @@ static void draw(u8 *q) {
       put_number((vote->left + 29) / 30);
       put("s  ");
     } else if (!terms_here && !(redraws && cursor < OFFERS)) {
-      put(I_DPAD C_GREY " Choose  ");
+      put(I_DPAD C_WHITE " Choose  ");
     }
     put(confirm_icon());
     put(C_WHITE);

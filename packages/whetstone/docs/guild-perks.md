@@ -2,8 +2,7 @@
 
 `guild.perks`: Guild Points, which the game otherwise only counts (towards
 an award, and the Village board's elder dragon quests), buy perks that last. The Guild Hall Felyne keeps them: talking to
-her, she greets the hunter in her dialogue box ("× See the perks", "○
-Leave"; ○ and × swap on JP), then opens the tree, drawn as an azure sea chart
+her, she greets the hunter in her dialogue box ("× See the perks"; ○ on JP), then opens the tree, drawn as an azure sea chart
 framed underneath MHFU's crenellated card border (0x8001 window-border sprites),
 with translucent latitude/longitude lines, turquoise coastal shoals, and a
 compass in its corner. Each branch is a region of its own, apart from the
@@ -68,7 +67,7 @@ Rank, the Village Elder's key quests of a star, a deposit of items from the
 Item Box, or a milestone (a monster hunted, quests in an area, area charts
 owned, monsters captured, pickaxes or bug nets broken, quests done with no
 armor, meals eaten, drinks or heals taken, and more), whose count shows beside it in the panel ("Hunted 12/15"). × on a perk with a deposit opens a slip saying
-what it takes and what's left in the box; × there pays and buys. A refund
+what it takes and what's left in the box, with the cursor on No; Yes pays and buys. A refund
 gives back the Guild Points, not the deposit. A secret perk shows as a
 locked seal with a question mark, its name and effect hidden until its
 conditions are met.
@@ -362,7 +361,7 @@ hard 3, a jackpot 6), and some jackpots kept too:
 | Fate's Favour | 600 marks, 10 jackpots | a jackpot in every window with a large monster                                                  |
 | Heavy Haul    | 10 marks               | an item pact or jackpot gives one more                                                          |
 | Deep Pockets  | 100 marks              | more quest rewards draw one more                                                                |
-| Armory        | 200 marks              | pacts pay a weapon or armor piece more often                                                    |
+| Armory        | 200 marks              | hard pacts pay a weapon or armor piece more often                                               |
 | Master's Due  | 600 marks              | every pact pays a grade up, a hard one twice over, but [no more of rare parts](pact.md)         |
 | Second Look   | 10 marks               | □ draws the chosen card again, once a quest                                                     |
 | Gambler's Eye | 200 marks, 1 jackpot   | a card drawn again can be a jackpot                                                             |
