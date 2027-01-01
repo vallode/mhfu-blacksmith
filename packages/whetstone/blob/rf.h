@@ -1660,7 +1660,6 @@ void rf_hints(u8 *printer, u32 right, u32 y, const char *text);
  * A question's answers, as the game's own draws them, with the cursor on No
  * or on Yes, and where the cursor is after the buttons `b` (runtime.c).
  */
-#define RF_ANSWER_COLUMNS 13
 const char *rf_answers(u32 no);
 u32 rf_answer_step(u32 no, u32 b);
 

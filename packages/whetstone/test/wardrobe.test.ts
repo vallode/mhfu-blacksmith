@@ -454,6 +454,11 @@ test("with no armour worn, registering is refused; an empty look's confirm asks 
   b.frame(B.back);
   assert.deepEqual(b.look(0), [0, 0, 0, 0, 0], "back cancels");
   b.frame(B.confirm);
+  assert.ok(b.drawn.includes(" Yes    ~C02[No]~C00"));
+  b.frame(B.confirm);
+  assert.deepEqual(b.look(0), [0, 0, 0, 0, 0], "on No: pressed twice, nothing is registered");
+  b.frame(B.confirm);
+  b.frame(B.left);
   b.frame(B.confirm);
   assert.deepEqual(b.look(0), [0, 252, 0, 0, 0], "a part with nothing on stays the real piece");
 });

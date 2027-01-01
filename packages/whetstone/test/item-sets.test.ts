@@ -450,6 +450,22 @@ test("a full box keeps what it can't take, and that slot stays out of the set", 
   assert.ok(b.drawn.some((d) => d.endsWith("~C02Set 1\nSome items stay.~C00")));
 });
 
+test("confirm on an empty set asks from No, so pressing it twice registers nothing", () => {
+  const b = itemBox();
+  b.put(0, POTION, 3);
+  b.open();
+  b.frame(B.confirm);
+  assert.ok(b.drawn.some((d) => d.startsWith("Register the pouch")));
+  assert.ok(b.drawn.includes(" Yes    ~C02[No]~C00"));
+  b.frame(B.confirm);
+  assert.ok(b.drawn.includes("~C10Empty~C00") && !b.drawn.includes("Potion"));
+  b.frame(B.confirm);
+  b.frame(B.left);
+  assert.ok(b.drawn.includes("~C02[Yes]~C00    No "));
+  b.frame(B.confirm);
+  assert.ok(b.drawn.includes("Potion"));
+});
+
 test("registering over a set and deleting one ask first; back cancels", () => {
   const b = itemBox();
   b.put(0, POTION, 3);

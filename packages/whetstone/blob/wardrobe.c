@@ -954,8 +954,12 @@ static void refuse(const char *why) {
   rf_play_sound(SOUND_REFUSED);
 }
 
+static u32 no; /* its answers' cursor, when confirm opened it: on No */
+/* Confirm registers only into an empty look; △ and □ open the others, answered by the buttons themselves. */
+static int by_confirm(void) { return view == ASK_REGISTER && empty(cursor); }
 static void ask(u32 what) {
   view = what;
+  no = 1;
   message = 0;
   rf_play_sound(SOUND_CHOOSE);
 }
@@ -1265,6 +1269,12 @@ static u32 run(u8 *q, u32 b) {
   } else if (view == PICKING) {
     picking(q, b, confirm, back);
   } else if (view != LIST) {
+    if (by_confirm()) {
+      const u32 was = no;
+      no = rf_answer_step(no, b);
+      if (no != was) rf_play_sound(SOUND_MOVE);
+      if (no && (b & confirm)) b = back;
+    }
     if (b & confirm) {
       if (view == ASK_DELETE) delete_look(cursor);
       else register_look(cursor);
@@ -1351,7 +1361,7 @@ static const char *const swap_hints = "~B01 Wear  ~B03 Take off"; /* the look ha
 static const char *const off_hints = "~B01 Take off";
 static const char *const dye_hints = "~B01 Next  ~B03 Previous\n~B02 Original";
 static const char *const turn_hint = "\n~B04~B05 Turn";
-static const char *const ask_register = "Register what you\nwear as this look?\n\n~B01 Yes  ~B00 No";
+static const char *const ask_register = "Register what you\nwear as this look?";
 static const char *const ask_replace = "Replace this look\nwith what you\nwear?\n~B01 Yes  ~B00 No";
 static const char *const ask_delete = "Delete this look?\n\n\n~B01 Yes  ~B00 No";
 static const char *const empty_look = "~C10Empty~C00";
@@ -1528,6 +1538,7 @@ static void draw(u8 *q) {
   rf_copy_buttons(help, text, (u32)rf_box_confirm);
   rf_draw_window(hud, &help_rect, text != buttons ? help : message ? message : "", ALPHA);
   if (text == buttons) rf_hints(printer, LIST_X + LIST_W - 8, HELP_Y(top) + 9 + 4 * LINE, help);
+  if (by_confirm()) print(printer, LIST_X + 8, HELP_Y(top) + 9 + 3 * LINE, rf_answers(no));
 }
 
 static const char *const label = "Wardrobe";

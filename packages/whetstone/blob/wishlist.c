@@ -231,7 +231,7 @@ static void put_cut(const char *s, s32 cols) {
   while (*s && cols > 0 && used + 1 < sizeof line) {
     const u8 c = (u8)*s;
     const u32 bytes = c < 0x80 ? 1 : c < 0xe0 ? 2 : c < 0xf0 ? 3 : 4;
-    const s32 w = c < 0x80 ? 1 : 2;
+    const s32 w = (s32)rf_utf8_col(s);
     if (w > cols || used + bytes >= sizeof line) break;
     for (u32 k = 0; k < bytes && *s; k++) line[used++] = *s++;
     cols -= w;

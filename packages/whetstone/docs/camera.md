@@ -363,7 +363,7 @@ see-through by itself, so the stage is drawn again:
   radius and flags, and takes the split depth from there. The stage it's
   against is the global the EBOOT's calls of the sweep load (EU 0x09D1A060);
   not found, the walls stay solid in photo mode. They do too while its Hunter
-  is Hidden: there's no one to clear them for.
+  is HIDDEN: there's no one to clear them for.
 - After the second pass, blending and depth writing are put back as the
   scene's list last had them.
 
@@ -737,7 +737,7 @@ The panel's time and looks (`blob/photo-panel.c`, `blob/photo-look.c`):
   noise texture added and taken away) and the bars, then the GE state put
   back as the HUD expects it (with the palette's whole index). The hunter is
   layer 5's object at the HUD's `+0x530`: a stand-in takes its place that
-  calls its draw and, while Hidden, turns the primitives and calls it wrote
+  calls its draw and, while HIDDEN, turns the primitives and calls it wrote
   into NOPs (past the data a JUMP skips). The village's online ghosts' crowd
   is drawn from that draw too, after the hunter's own commands;
   `village-ghosts.c` notes where it starts (`rf_ghost_crowd_at`) and those

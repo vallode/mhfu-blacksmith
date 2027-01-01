@@ -137,26 +137,18 @@ static const rf_rect ask_rect = {
 };
 static const char *const ask = "Go on to the rewards now?\nAnything not carved or\ngathered yet is left behind.";
 
-static void centred(s32 y, const char *s, s32 columns) {
-  print(ASK_X + (ASK_W - columns * COLUMN) / 2, y, s);
-}
-
-static s32 length(const char *s) {
-  s32 n = 0;
-  while (s[n]) n++;
-  return n;
-}
+static s32 middle(const char *s) { return ASK_X + (ASK_W - (s32)rf_columns(s) * COLUMN) / 2; }
+static void centred(s32 y, const char *s) { print(middle(s), y, s); }
 
 static void question(u8 *q) {
   rf_draw_window(q, &ask_rect, row ? row->ask : ask, 0xff);
   if (row) {
-    const s32 n = length(row->title);
-    rf_call8(rf_print, (u32)*rf_printer, (u32)(ASK_X + (ASK_W - n * COLUMN) / 2),
+    rf_call8(rf_print, (u32)*rf_printer, (u32)middle(row->title),
              (u32)(ASK_Y + 10), (u32) "~C05%s~C00", (u32)row->title, 0, 0, 0);
   } else {
-    centred(ASK_Y + 10, "~C05End Quest~C00", 9);
+    centred(ASK_Y + 10, "~C05End Quest~C00");
   }
-  centred(ASK_Y + 10 + 6 * ASK_LINE, rf_answers(no), RF_ANSWER_COLUMNS);
+  centred(ASK_Y + 10 + 6 * ASK_LINE, rf_answers(no));
 }
 
 /* The question's frame with `b` pressed: run()'s result, 0 while it's still up. */

@@ -1554,7 +1554,7 @@
         "~B01 Load  ~B02 Register\n~B03 Delete  ~B07 Name",
         "Delete this set?\n\n\n~B01 Yes  ~B00 No",
         "Replace this set\nwith the pouch?\n\n~B01 Yes  ~B00 No",
-        "Register the pouch\nas this set?\n\n~B01 Yes  ~B00 No"
+        "Register the pouch\nas this set?"
       ],
       "put-all.o": [
         "Put all in Item Box",
@@ -1585,7 +1585,7 @@
         "~B01 Wear  ~B02 Register\n~B03 Delete  ~B07 Name\n~B04 Pieces  ~B05 Dyes",
         "~B01 Wear  ~B02 Register\n~B03 Delete  ~B07 Name\n~B05 Dyes",
         "Delete this look?\n\n\n~B01 Yes  ~B00 No",
-        "Register what you\nwear as this look?\n\n~B01 Yes  ~B00 No",
+        "Register what you\nwear as this look?",
         "Replace this look\nwith what you\nwear?\n~B01 Yes  ~B00 No",
         "~C05Trim:~C00 ",
         "~C05Body:~C00 ",

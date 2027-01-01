@@ -79,7 +79,7 @@
       "~B01 Load  ~B02 Register\n~B03 Delete  ~B07 Name": "~B01 Cargar ~B02 Guardar\n~B03 Borrar  ~B07 Nombre",
       "Delete this set?\n\n\n~B01 Yes  ~B00 No": "¿Borrar este set?\n\n\n~B01 Sí  ~B00 No",
       "Replace this set\nwith the pouch?\n\n~B01 Yes  ~B00 No": "¿Cambiar este set\npor la bolsa?\n\n~B01 Sí  ~B00 No",
-      "Register the pouch\nas this set?\n\n~B01 Yes  ~B00 No": "¿Registrar la bolsa\ncomo este set?\n\n~B01 Sí  ~B00 No"
+      "Register the pouch\nas this set?": "¿Registrar la bolsa\ncomo este set?"
     },
     "put-all.o": {
       "Put all in Item Box": "Todo a Caja de objetos",
@@ -132,7 +132,7 @@
       "~B01 Wear  ~B02 Register\n~B03 Delete  ~B07 Name\n~B04 Pieces  ~B05 Dyes": "~B01 Poner  ~B02 Guardar\n~B03 Borrar  ~B07 Nombre\n~B04 Piezas  ~B05 Tintes",
       "~B01 Wear  ~B02 Register\n~B03 Delete  ~B07 Name\n~B05 Dyes": "~B01 Poner  ~B02 Guardar\n~B03 Borrar  ~B07 Nombre\n~B05 Tintes",
       "Delete this look?\n\n\n~B01 Yes  ~B00 No": "¿Borrar este estilo?\n\n\n~B01 Sí  ~B00 No",
-      "Register what you\nwear as this look?\n\n~B01 Yes  ~B00 No": "¿Registrar lo que\nllevas como estilo?\n\n~B01 Sí  ~B00 No",
+      "Register what you\nwear as this look?": "¿Registrar lo que\nllevas como estilo?",
       "Replace this look\nwith what you\nwear?\n~B01 Yes  ~B00 No": "¿Cambiar este estilo\npor lo que llevas?\n\n~B01 Sí  ~B00 No",
       "~B01 Next  ~B03 Previous\n~B02 Original": "~B01 Siguiente\n~B03 Anterior\n~B02 Original",
       "\n~B04~B05 Turn": "\n~B04~B05 Girar",

@@ -588,7 +588,6 @@ static void on_open(struct rf_menu *m) {
 static u32 body_colour(void) { return has_sprites() ? WHITE : INK; }
 static u32 dim_colour(void) { return has_sprites() ? TAUPE : GREY; }
 
-/* Visible display columns for centering: ~Cxx is 0 wide, ~Bxx button glyph is 2 cols. */
 static void text(s32 x, s32 y, u32 colour, const char *s) {
   put(s);
   print_shadow(x, y, colour);

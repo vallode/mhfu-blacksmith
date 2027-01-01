@@ -122,6 +122,10 @@ static u32 count(u32 set) {
   return n;
 }
 
+static u32 no; /* the answers' cursor of a question confirm opened: on No */
+/* Confirm registers only into an empty set; △ and □ open the others, answered by the buttons themselves. */
+static int by_confirm(void) { return view == ASK_REGISTER && !count(cursor); }
+
 /* A set's name: its own (bounded to RF_ITEM_SET_NAME - 1), or "Set 3". */
 static char *name_of(char *p, u32 set) {
   const char *s = set_name(set);
@@ -479,6 +483,12 @@ static u32 run(u8 *q, u32 b) {
     return 0;
   }
   if (view != LIST) {
+    if (by_confirm()) {
+      const u32 was = no;
+      no = rf_answer_step(no, b);
+      if (no != was) rf_play_sound(SOUND_MOVE);
+      if (no && (b & confirm)) b = back;
+    }
     if (b & confirm) {
       if (view == ASK_DELETE) delete_set(cursor);
       else save_pouch(cursor);
@@ -520,6 +530,7 @@ static u32 run(u8 *q, u32 b) {
       rf_play_sound(SOUND_REFUSED);
     } else {
       view = ASK_REGISTER;
+      no = 1;
       message = 0;
       rf_play_sound(SOUND_CHOOSE);
     }
@@ -605,7 +616,7 @@ static char help[192];
  * disc's own. ~B00 is ○, ~B01 ×, ~B02 △, ~B03 □ and ~B07 SELECT.
  */
 static const char *const hints = "~B01 Load  ~B02 Register\n~B03 Delete  ~B07 Name";
-static const char *const ask_register = "Register the pouch\nas this set?\n\n~B01 Yes  ~B00 No";
+static const char *const ask_register = "Register the pouch\nas this set?";
 static const char *const ask_replace = "Replace this set\nwith the pouch?\n\n~B01 Yes  ~B00 No";
 static const char *const ask_delete = "Delete this set?\n\n\n~B01 Yes  ~B00 No";
 static const char *const empty_set = "~C10Empty~C00";
@@ -702,6 +713,7 @@ static void draw(u8 *q) {
   rf_copy_buttons(help, text, (u32)rf_box_confirm);
   rf_draw_window(hud, &help_rect, text != hints ? help : message ? message : "", ALPHA);
   if (text == hints) rf_hints(printer, LIST_X + LIST_W - 8, HELP_Y(top) + 9 + 3 * LINE, help);
+  if (by_confirm()) print(printer, LIST_X + 8, HELP_Y(top) + 9 + 3 * LINE, text_format, rf_answers(no));
 }
 
 static const char *const label = "Item Sets";
