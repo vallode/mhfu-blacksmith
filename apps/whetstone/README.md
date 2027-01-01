@@ -61,9 +61,7 @@ draws. The tags need absolute URLs, so `build.mjs` fills in `%SITE_URL%`: the
 set (for a build served elsewhere, such as a preview),
 `https://whetstone.vallode.com` otherwise.
 
-`.claude/launch.json`'s `whetstone` entry builds and serves `dist/` on
-port 3460 (static, no Worker); `whetstone-worker` runs the Cloudflare
-Worker on port 3461. `dist/` is a plain static site: host it anywhere. On
+`dist/` is a plain static site: host it anywhere. On
 Cloudflare, it's deployed as a Worker configured by `wrangler.jsonc` here
 (see `docs/deploying.md` for how deploys run). Every page and script is
 a free static asset; the Worker script (`cloudflare/worker.ts`) only runs for
