@@ -10,8 +10,7 @@
       "spent. Wrong, two whisks drop. A bluffing rival looks shifty.": "carta. Si fallas, pierdes dos. Un rival que miente disimula.",
       "~C05Which Chef cooks?~C00": "~C05¿Qué chef cocina?~C00",
       "~C10 Lv": "~C10 NV",
-      " Cook   ": " Cocinar   ",
-      " Back   ~B02 Rules": " Atrás   ~B02 Reglas",
+      " Cook   ~B02 Rules": " Cook   ~B02 Rules",
       "Chef": "Chef",
       "COOK-OFF!": "¡DUELO!",
       "So this is Pokke's famous kitchen?\nI've tasted better at a hot spring stall!": "¿Esta es la famosa cocina de Pokke?\n¡He comido mejor en un puesto termal!",
@@ -78,6 +77,7 @@
       "That's your gender now.": "Ese ya es tu género.",
       "That's the voice you have now.": "Esa es la voz que ya tienes.",
       "Your hunter can't change now.\nTry again in a moment.": "Tu cazador no puede cambiar\nahora. Prueba en un momento.",
+      "Your name": "Tu nombre",
       "Enter your new name.": "Escribe tu nuevo nombre.",
       "Your name has been changed.": "Tu nombre ha cambiado.",
       "That name can't be used.": "Ese nombre no se puede usar.",
@@ -91,8 +91,7 @@
       "Gender": "Género",
       "Voice List ": "Lista de voces ",
       "Male": "Hombre",
-      "Female": "Mujer",
-      "Your name": "Tu nombre"
+      "Female": "Mujer"
     },
     "felyne-rename.o": {
       " ~B07Rename": " ~B07Renombrar",
@@ -160,7 +159,6 @@
       "In progress (": "En curso (",
       "Request fulfilled!": "¡Encargo cumplido!",
       "Sent to your Item Box:": "Enviado a tu Caja de objetos:",
-      " OK": " OK",
       "Deliver from Item Box?": "¿Entregar desde la Caja?",
       "Post fresh requests?": "¿Poner nuevos encargos?",
       "Slips with progress stay up.": "Los ya empezados se quedan.",
