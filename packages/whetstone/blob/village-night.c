@@ -53,6 +53,7 @@
  *    On Pokke Farm the Layer 5 tail draws fireflies instead (`emit_fireflies`),
  *    and through Layer 5 GE light 3 is a small green point light at the fly
  *    that lights each character the most (`choose_fly`); the moon keeps 0-2.
+ *    Its sky is the village's, mirrored so the moon hangs over the lake.
  * 3. Night music in Pokke Village and the House: the town loads the
  *    village's track (`rf_night_track`) whole into a slot of the music's
  *    tracks, and plays it from there. Before a stage starts it (hook 8 on
@@ -63,9 +64,9 @@
  *    changes the night while that track plays (sleeping in the House) stops
  *    it, so the stage starts it again, as the other one.
  * 4. Real 3D twinkling starfield + glowing silver moon drawn via PSP GE in
- *    Layer 5 at far sky distance (`62000`) with depth test ON and depth write
- *    OFF, so mountains, pine trees, roofs, and the Hunter's House window frame
- *    naturally occlude the stars and moon.
+ *    Layer 2 before the stage, with depth test and depth write OFF, so
+ *    mountains, pine trees, roofs, and the Hunter's House window frame are all
+ *    drawn over the stars and moon.
  *
  * Built with the FPU (single precision only), like silhouette.c and area-exits.c.
  */
@@ -90,6 +91,7 @@ extern const u8 rf_night_lights_b[];
 /* The town's music (lobby_task's stage tracks; 5 and 6 if not found). */
 extern u8 *const rf_night_music[];   /* global holding the music object */
 extern const u8 rf_night_play[];     /* play(music, channel, track, volume) */
+extern const u8 rf_night_volume[];   /* volume(music, channel, frames, volume) */
 extern const u8 rf_night_stop[];     /* stop(music, channel); 7 if not found */
 extern u8 *const rf_night_tracks[];  /* global holding the music's tracks in memory */
 extern const u8 rf_night_track[];    /* its value: the village's track, its ID */
@@ -115,18 +117,25 @@ extern u8 rf_night_door_b[];
  * each, and a faint tint added to it rounds to bands of green and purple on the snow.
  */
 #define MIST_GREY 40u
+/* The Farm's clouds, in 256ths of their day's strength: the moon and the stars show through. */
+#define FARM_CLOUDS 120u
+/* The Farm has no fires, only the moon: its ground is a little lighter than the village's. */
+#define FARM_GAIN 1.4f
 /* The fog: the colour of the sky's dark end. */
 #define FOG_R 0x04u
 #define FOG_G 0x06u
 #define FOG_B 0x10u
 #define FOG_NEAR 500.0f
 #define FOG_FAR 9000.0f
-/* The Farm's far shore and peaks are much further off than anything in the village. */
+/* The Farm's far shore is much further off than anything in the village. */
 #define FARM_FOG_FAR 26000.0f
 /* The way the first directional light travels (vanilla's sun: -1, -1, 1): down from the moon in the sky. */
 #define MOON_DIR 0.42f, -0.60f, 0.84f
 /* The second one's: a faint fill from the other side, so a back turned to the moon isn't black. */
 #define FILL_DIR -0.30f, -0.50f, -1.0f
+/* The Farm's two: its sky is mirrored north to south, so the moon hangs over the lake. */
+#define FARM_MOON_DIR 0.42f, -0.60f, -0.84f
+#define FARM_FILL_DIR -0.30f, -0.50f, 1.0f
 
 /* PSP GE command opcodes. */
 #define GE_VADDR 0x01u
@@ -231,6 +240,7 @@ static struct sky_vert sky_verts[SKY_VERTS] __attribute__((aligned(16)));
 static u8 star_r[STAR_COUNT], star_g[STAR_COUNT], star_b[STAR_COUNT];
 static u8 star_phase[STAR_COUNT], star_speed[STAR_COUNT];
 static u8 sky_built;
+static u8 sky_mirrored; /* the Farm's: north to south, for its moon to hang over the lake */
 
 /*
  * The night sky of Pokke Village and the House: rings of points at these heights (the sine of
@@ -365,6 +375,7 @@ static u8 fly_built;
 
 static u8 *game_save;
 static u16 town_stage;
+static u16 drawn_stage; /* the last scene's */
 static float hunter_pos[3];
 static u8 was_in_quest;
 static u32 frame_tick;
@@ -570,7 +581,7 @@ struct slots {
 };
 
 /* This frame's sources in view space, their lift above the flame, and their colour at full. */
-static u32 src_frame = 0xffffffffu;
+static u8 src_placed; /* for this scene draw: the camera moves under photo mode, where frame_tick stands */
 static u32 src_count;
 static float src_view[MAX_LIGHTS][3];
 static float src_lift[3];
@@ -611,8 +622,8 @@ static void choose_slots(const float *at, struct slots *s) {
 
 /* Once a frame: the sources in view space at their levels, and the hunter's three. */
 static void place_sources(void) {
-  if (src_frame == frame_tick) return;
-  src_frame = frame_tick;
+  if (src_placed) return;
+  src_placed = 1u;
   src_count = 0u;
   hunter_slots.count = 0u;
   const u8 *cam = *rf_night_camera;
@@ -727,6 +738,8 @@ static void resolve_pending(void) {
 /* Whether the loaded map pack was graded for night. */
 static u8 pack_at_night;
 
+u32 rf_village_night_shown(void) { return pack_at_night; }
+
 /*
  * The Village <-> House doors share the loaded map pack by day, as on a plain
  * disc. While the pack is graded for night, or a night is rolled, each stage
@@ -797,9 +810,21 @@ static u32 read_track(u8 *e, const char *path, u32 riff) {
   return 0;
 }
 
+/*
+ * The hour the music keeps after Nighttime is switched, until a stage loads: 1 day, 2 night, or 0
+ * for none kept. Sleep and quests roll an hour the music follows at once.
+ */
+static u8 music_kept;
+/*
+ * Whether the village's track was stopped and hasn't started since. A stage starts its track only
+ * if the last stage's was another: between the village and the House it only sets the volume.
+ */
+static u8 track_owed;
+static u32 music_night(void) { return music_kept ? music_kept == 2u : is_night(); }
+
 /* Whether Pokke Village or the House (the stage being entered, as the save names it) is at night. */
 static u32 home_at_night(void) {
-  if (!game_save || !is_night()) return 0;
+  if (!game_save || !music_night()) return 0;
   u16 stage = get_u16(game_save + SAVE_STAGE);
   return stage == AREA_POKKE || stage == AREA_HOUSE;
 }
@@ -818,7 +843,10 @@ static u32 track_ready(void) {
   return read_track(e, DAY_TRACK_PATH, (u32)rf_day_riff);
 }
 
-/* After a roll: the village's track stops if it plays as the other hour's, so the stage starts it again. */
+/*
+ * After a roll, or the load a switch of Nighttime waited for: the village's track stops if it
+ * plays as the other hour's, so the stage starts it again.
+ */
 static void track_follow_roll(void) {
   u32 i;
   u8 *e = village_track(&i);
@@ -826,13 +854,14 @@ static void track_follow_roll(void) {
   u16 stage = get_u16(game_save + SAVE_STAGE);
   if (stage != AREA_POKKE && stage != AREA_HOUSE) return;
   if (get_u32(*rf_night_tracks + CHANNEL_TRACK) != i) return;
-  u32 night = is_night() && !track_failed;
+  u32 night = music_night() && !track_failed;
   if ((holds(e) == (u32)rf_night_riff) == night) return;
   rf_call8(rf_night_stop, (u32)*rf_night_music, 0, 0, 0, 0, 0, 0, 0);
+  track_owed = 1u;
 }
 
 /* Roll a 1-in-3 chance for Pokke Village to be at night next visit (or keep it at night or day, by Nighttime). */
-void rf_village_night_roll(void) {
+static void roll_hour(void) {
   struct rf_save_data *d = rf_save_data();
   if (!d) return;
   u32 mix = frame_tick ^ (game_save ? get_u32(game_save) : 0u) ^ 0x9e3779b9u;
@@ -844,6 +873,12 @@ void rf_village_night_roll(void) {
   u32 when = night_when();
   d->village_night = when == 2u ? 1u : when == 3u ? 0u : (rng_state % 3u == 0u) ? 1u : 0u;
   night_doors();
+}
+
+/* After a quest or a sleep: the music follows at once. */
+void rf_village_night_roll(void) {
+  roll_hour();
+  music_kept = 0u;
   track_follow_roll();
 }
 
@@ -853,6 +888,15 @@ static void write_rgb(u8 *lgt, u32 off, float r, float g, float b) {
   put_f32(lgt + off, r);
   put_f32(lgt + off + 4u, g);
   put_f32(lgt + off + 8u, b);
+}
+
+/*
+ * The daylight's glare, laid over the whole screen, a colour a corner (RGBA, its strength in the
+ * alpha): a pale haze at the top in the village, the House and the Kitchen, a fainter one all over
+ * the Gathering Hall, pink in all four on the Farm. By night there is none.
+ */
+static void clear_glare(u8 *lgt) {
+  for (u32 at = 0x8au; at <= 0x96u; at += 4u) put_u32(lgt + at, 0x00ffffffu);
 }
 
 static void apply_night_lighting(u8 *lgt, float fog_far, u32 fires) {
@@ -875,9 +919,14 @@ static void apply_night_lighting(u8 *lgt, float fog_far, u32 fires) {
    * stay low and close to neutral, so the unlit side of armour reads as dark
    * and not as blue.
    */
-  write_rgb(lgt, 0x0e, MOON_DIR);
+  if (fires) {
+    write_rgb(lgt, 0x0e, MOON_DIR);
+    write_rgb(lgt, 0x1a, FILL_DIR);
+  } else {
+    write_rgb(lgt, 0x0e, FARM_MOON_DIR);
+    write_rgb(lgt, 0x1a, FARM_FILL_DIR);
+  }
   write_rgb(lgt, 0x32, 0.42f, 0.50f, 0.66f);
-  write_rgb(lgt, 0x1a, FILL_DIR);
   write_rgb(lgt, 0x3e, 0.14f, 0.17f, 0.23f);
   write_rgb(lgt, 0x4a, 0.03f, 0.04f, 0.06f);
   write_rgb(lgt, 0x56, 0.035f, 0.04f, 0.05f);
@@ -891,6 +940,11 @@ static void apply_night_lighting(u8 *lgt, float fog_far, u32 fires) {
      */
     write_rgb(lgt, 0x26, MOON_DIR);
     write_rgb(lgt, 0x4a, 0.34f, 0.40f, 0.56f);
+  } else {
+    /* As the hunter faces the Farm's lake the moon is beyond them, and the camera sees
+       their unlit back: the fill alone leaves it a black shape. */
+    write_rgb(lgt, 0x26, MOON_DIR);
+    write_rgb(lgt, 0x4a, 0.24f, 0.29f, 0.38f);
   }
 
   /*
@@ -900,8 +954,7 @@ static void apply_night_lighting(u8 *lgt, float fog_far, u32 fires) {
    * sets how dark they are.
    */
   put_f32(lgt + 0x7e, 1.0e6f);
-  put_u32(lgt + 0x92, 0x00ffffffu);
-  put_u32(lgt + 0x96, 0x00ffffffu);
+  clear_glare(lgt);
 }
 
 /*
@@ -920,6 +973,7 @@ static void apply_kitchen_night_lighting(u8 *lgt) {
   write_rgb(lgt, 0x62, 0.05f, 0.045f, 0.045f);
   write_rgb(lgt, 0x6e, 0.07f, 0.06f, 0.06f);
   put_f32(lgt + 0x7e, 1.0e6f);
+  clear_glare(lgt);
 }
 
 static void apply_house_night_lighting(u8 *lgt) {
@@ -936,6 +990,13 @@ static void apply_house_night_lighting(u8 *lgt) {
   write_rgb(lgt, 0x56, 0.14f, 0.12f, 0.13f);
   write_rgb(lgt, 0x62, 0.12f, 0.10f, 0.11f);
   write_rgb(lgt, 0x6e, 0.12f, 0.10f, 0.11f);
+  clear_glare(lgt);
+}
+
+/* The Gathering Hall is torchlit by day already: its fog and its lights stay. */
+static void apply_hall_night_lighting(u8 *lgt) {
+  put_f32(lgt + 0x7e, 1.0e6f);
+  clear_glare(lgt);
 }
 
 /*
@@ -964,11 +1025,11 @@ static void night_grade(u8 *p, float gain) {
  * silver-blue. It holds the whole of the cool tint, as the village's vertex colours are shaded
  * without one: 4 bits a channel, a tint there rounds to patches of green and purple on the snow.
  */
-static void village_grade(u8 *p) {
+static void village_grade(u8 *p, float gain) {
   float r = p[0], g = p[1], b = p[2];
   float l = 0.299f * r + 0.587f * g + 0.114f * b;
   float t = l * (1.0f / 255.0f);
-  float k = 0.115f + 0.24f * t + 0.16f * t * t * t;
+  float k = (0.115f + 0.24f * t + 0.16f * t * t * t) * gain;
   r = (l + (r - l) * 0.35f) * k;
   g = (l + (g - l) * 0.35f) * k;
   b = (l + (b - l) * 0.35f) * k;
@@ -1028,7 +1089,7 @@ static u32 texture_role(u32 stage, u32 i) {
   if (stage == AREA_FARM) {
     if (i == 1u) return ROLE_SKY;
     if (i == 19u || i == 20u) return ROLE_FAR;
-    if (i == 21u || i == 33u) return ROLE_CLOUD;
+    if (i == 33u) return ROLE_CLOUD;
     if (i == 38u) return ROLE_FLARE;
     if (i == 36u) return ROLE_BLACK; /* the rainbow */
     return ROLE_GRADE;
@@ -1173,8 +1234,8 @@ static void apply_night_palettes(u8 *tmh, u32 tmh_len, u32 stage) {
       } else if (role == ROLE_FAR) {
         /* Mountains go dark at night: a shape a little off the sky, the snow a dim grey-blue. */
         float t = l * (1.0f / 255.0f);
-        if (stage == AREA_POKKE) {
-          /* The village's stand out of the fog (`VILLAGE_PEAKS`): moonlit snow over slopes the sky's colour. */
+        if (stage == AREA_POKKE || stage == AREA_FARM) {
+          /* The village's and the Farm's stand out of the fog (`VILLAGE_PEAKS`): moonlit snow over slopes the sky's colour. */
           float k = l * (0.05f + 0.33f * t);
           p[0] = clamp_u8(k * 0.66f + 5.0f);
           p[1] = clamp_u8(k * 0.82f + 10.0f);
@@ -1186,11 +1247,17 @@ static void apply_night_palettes(u8 *tmh, u32 tmh_len, u32 stage) {
           p[2] = clamp_u8(k + 6.0f);
         }
       } else if (role == ROLE_CLOUD) {
-        /* Close to the sky's own colour low down, where the village's cloud sheet has hard edges. */
-        u32 low = stage == AREA_POKKE || stage == AREA_HOUSE;
-        p[0] = clamp_u8(low ? l * 0.034f + 5.0f : l * 0.050f + 2.0f);
-        p[1] = clamp_u8(low ? l * 0.054f + 10.0f : l * 0.065f + 3.0f);
-        p[2] = clamp_u8(low ? l * 0.085f + 20.0f : l * 0.095f + 8.0f);
+        /* Close to the sky's own colour behind them, as the sheets have hard edges. */
+        if (stage == AREA_FARM) {
+          p[0] = clamp_u8(l * 0.030f + 3.0f);
+          p[1] = clamp_u8(l * 0.056f + 7.0f);
+          p[2] = clamp_u8(l * 0.090f + 18.0f);
+          p[3] = (u8)((p[3] * FARM_CLOUDS) >> 8);
+        } else {
+          p[0] = clamp_u8(l * 0.034f + 5.0f);
+          p[1] = clamp_u8(l * 0.054f + 10.0f);
+          p[2] = clamp_u8(l * 0.085f + 20.0f);
+        }
       } else if (role == ROLE_FLARE) {
         p[0] = clamp_u8(p[0] * 0.08f);
         p[1] = clamp_u8(p[1] * 0.12f);
@@ -1216,7 +1283,7 @@ static void apply_night_palettes(u8 *tmh, u32 tmh_len, u32 stage) {
         p[2] = 6u;
         p[3] = (u8)((p[3] * SHADOW_KEEP) >> 8);
       } else if (role != ROLE_EMBERS || !is_ember(p[0], p[1], p[2])) {
-        if (stage == AREA_POKKE) village_grade(p);
+        if (stage == AREA_POKKE || stage == AREA_FARM) village_grade(p, stage == AREA_FARM ? FARM_GAIN : 1.0f);
         else night_grade(p, 1.0f);
       }
       write_entry(pal, fmt, c, p);
@@ -1337,15 +1404,20 @@ enum {
   MESH_VILLAGE, /* and the village's firelight pools */
   MESH_HOUSE,   /* the House's room: dim, lit from the hearth and the candles */
   MESH_ROOM,    /* the Kitchen's room: a little dimmer and warmer */
+  MESH_CLOUD,   /* the Farm's clouds: one even shade, as by day those to the south are dark */
   MESH_GLARE,   /* daylight drawn as a glow: down to a trace of moonlight */
 };
 
 /* The village's far mountains, and the bit of a mesh's flags that fogs it. */
 #define VILLAGE_PEAKS 8u
+#define FARM_PEAKS 1u
+/* The Farm's haze: an additive sheet over the sky, which by night only tints it. */
+#define FARM_HAZE 32u
 #define MESH_FOGGED 2u
 
 static u32 mesh_mode(u32 stage, u32 dynamic, u32 m, u32 blend) {
   if (dynamic) {
+    if (stage == AREA_FARM && (m == 30u || m == 31u)) return MESH_CLOUD;
     /* The Gathering Hall's first is the daylight glaring in at its doorway. */
     if (stage == AREA_HALL) return m == 0u ? MESH_GLARE : MESH_SKIP;
     /* Moving props: outdoors only, and never the additive glows. */
@@ -1375,6 +1447,10 @@ static void drop_mesh(u8 *pmo, u32 pmo_len, u32 m) {
   }
 }
 
+/* The least light in the House: two of the 15 steps of a 4-bit channel, the same in each, as one
+   more in any would tint the dark. */
+#define HOUSE_FLOOR (2.0f / 15.0f)
+
 /* Above this is no ground a fire lights, only roofs: the House stands higher than the square. */
 #define SNOW_LINE(x, z) ((z) > 10700.0f && (x) < 10700.0f ? 20.0f : -480.0f)
 
@@ -1396,7 +1472,7 @@ static void grade_pmo_vertices(u8 *pmo, u32 pmo_len, u32 stage, u32 dynamic) {
     if (mo + 0x18u > pmo_len) break;
     u32 blend = get_u32(pmo + mo + 12u);
     u32 mode = mesh_mode(stage, dynamic, m, blend);
-    if (stage == AREA_POKKE && !dynamic && m == VILLAGE_PEAKS) put_u32(pmo + mo + 8u, get_u32(pmo + mo + 8u) & ~MESH_FOGGED);
+    if (!dynamic && ((stage == AREA_POKKE && m == VILLAGE_PEAKS) || (stage == AREA_FARM && m == FARM_PEAKS))) put_u32(pmo + mo + 8u, get_u32(pmo + mo + 8u) & ~MESH_FOGGED);
     if (mode == MESH_SKIP) continue;
 
     u32 vg_cnt = get_u16(pmo + mo + 20u);
@@ -1498,6 +1574,12 @@ static void grade_pmo_vertices(u8 *pmo, u32 pmo_len, u32 stage, u32 dynamic) {
                 kr = 0.03f;
                 kg = 0.04f;
                 kb = 0.07f;
+              } else if (house_interior) {
+                /* Out of the fires' reach, their light thrown back by the walls: a warm share of the
+                   day's shade, and `HOUSE_FLOOR` where that is dark by day too. */
+                kr = 0.68f;
+                kg = 0.58f;
+                kb = 0.54f;
               } else if (mode == MESH_ROOM) {
                 kr = 0.66f;
                 kg = 0.58f;
@@ -1511,11 +1593,18 @@ static void grade_pmo_vertices(u8 *pmo, u32 pmo_len, u32 stage, u32 dynamic) {
               float rc = (float)(nib ? val & 0xfu : pmo[col_at]);
               float gc = (float)(nib ? (val >> 4) & 0xfu : pmo[col_at + 1u]);
               float bc = (float)(nib ? (val >> 8) & 0xfu : pmo[col_at + 2u]);
+              if (mode == MESH_CLOUD) {
+                kr = kg = kb = 1.0f;
+                rc = gc = bc = full;
+              }
               if (baked) baked_shade(rc, gc, bc, 1.0f / full, &kr, &kg, &kb);
-              if (baked && stage == AREA_POKKE) kr = kg = kb; /* `village_grade` has the tint */
+              if (baked && (stage == AREA_POKKE || stage == AREA_FARM)) kr = kg = kb; /* `village_grade` has the tint */
               if (mode == MESH_ROOM) room_shade(&rc, &gc, &bc, 1.0f / full);
               float add[3];
               fire_light(house_interior, warmth, mottle, &kr, &kg, &kb, add);
+              if (house_interior) {
+                for (u32 i = 0; i < 3u; i++) add[i] += HOUSE_FLOOR * (1.0f - warmth);
+              }
               if (lit) {
                 float out[3];
                 night_shade(warmth, rc, 1.0f / full, out);
@@ -1560,17 +1649,18 @@ static const struct pack_shape pack_shapes[] = {
     {AREA_HALL, 4u, 9u, 29u},
 };
 
-static void apply_night_pac(u8 *pac, u32 stage) {
+/* Whether it did: a pack it doesn't know stays as by day. */
+static u32 apply_night_pac(u8 *pac, u32 stage) {
   u32 count = get_u32(pac);
-  if (count < 4u || count > 32u) return;
+  if (count < 4u || count > 32u) return 0u;
   u32 o0 = get_u32(pac + 4u), l0 = get_u32(pac + 8u);
   u32 o1 = get_u32(pac + 12u), l1 = get_u32(pac + 16u);
   u32 o2 = get_u32(pac + 20u), l2 = get_u32(pac + 24u);
   u32 o3 = get_u32(pac + 28u), l3 = get_u32(pac + 32u);
-  if (l0 < 0x40u || get_u32(pac + o0) != 0x006f6d70u) return;
-  if (l1 < 0x20u || get_u32(pac + o1) != 0x484d542eu) return;
-  if (l2 < 0x40u || get_u32(pac + o2) != 0x006f6d70u) return;
-  if (l3 < 0xaau || get_u16(pac + o3) != 2u) return;
+  if (l0 < 0x40u || get_u32(pac + o0) != 0x006f6d70u) return 0u;
+  if (l1 < 0x20u || get_u32(pac + o1) != 0x484d542eu) return 0u;
+  if (l2 < 0x40u || get_u32(pac + o2) != 0x006f6d70u) return 0u;
+  if (l3 < 0xaau || get_u16(pac + o3) != 2u) return 0u;
   /*
    * Which stage the pack is, by its counts. Only the village's and the House's
    * are the same pack, told apart by the save's stage, which names the stage
@@ -1585,22 +1675,24 @@ static void apply_night_pac(u8 *pac, u32 stage) {
     shape = s;
     break;
   }
-  if (!shape) return;
+  if (!shape) return 0u;
   if (shape->stage != AREA_POKKE) stage = shape->stage;
-  else if (stage != AREA_POKKE && stage != AREA_HOUSE) return;
+  else if (stage != AREA_POKKE && stage != AREA_HOUSE) return 0u;
 
   if (stage == AREA_HOUSE) apply_house_night_lighting(pac + o3);
   else if (stage == AREA_KITCHEN) apply_kitchen_night_lighting(pac + o3);
-  else if (stage == AREA_HALL) put_f32(pac + o3 + 0x7e, 1.0e6f); /* its fog and torchlight stay */
+  else if (stage == AREA_HALL) apply_hall_night_lighting(pac + o3);
   else if (stage == AREA_FARM) apply_night_lighting(pac + o3, FARM_FOG_FAR, 0u);
   else apply_night_lighting(pac + o3, FOG_FAR, 1u);
   apply_night_palettes(pac + o1, l1, stage);
   grade_pmo_vertices(pac + o0, l0, stage, 0u);
-  if (shape->stage == AREA_POKKE) drop_mesh(pac + o0, l0, 0u); /* the sky dome: `glow_rings` instead */
+  if (shape->stage == AREA_POKKE || stage == AREA_FARM) drop_mesh(pac + o0, l0, 0u); /* the sky dome: `glow_rings` instead */
+  if (stage == AREA_FARM) drop_mesh(pac + o2, l2, FARM_HAZE);
   grade_pmo_vertices(pac + o2, l2, stage, 1u);
+  return 1u;
 }
 
-/* --- 3D Starfield & Moon (drawn in Layer 5 at far sky distance) --- */
+/* --- 3D Starfield & Moon (drawn in Layer 2, before the stage) --- */
 
 static u32 sky_seed;
 static u32 sky_rand(void) {
@@ -1779,7 +1871,7 @@ static void update_star_twinkle(void) {
   }
 }
 
-static void emit_stars(void) {
+static void emit_stars(u32 mirrored) {
   const u8 *cam = *rf_night_camera;
   if (!cam) return;
   if (!sky_built) build_sky_geometry();
@@ -1806,7 +1898,7 @@ static void emit_stars(void) {
   *out++ = cmd(GE_WORLD_NUM, 0u);
   for (u32 row = 0; row < 3u; row++) {
     for (u32 col = 0; col < 3u; col++) {
-      *out++ = fcmd(GE_WORLD_DATA, V[row * 4u + col] * SKY_RADIUS);
+      *out++ = fcmd(GE_WORLD_DATA, V[row * 4u + col] * (mirrored && row == 2u ? -SKY_RADIUS : SKY_RADIUS));
     }
   }
   *out++ = fcmd(GE_WORLD_DATA, 0.0f);
@@ -2157,7 +2249,7 @@ static u32 fly_frame = 0xffffffffu;
 static float fly_rel[FLY_COUNT][3];
 static float fly_glow[FLY_COUNT];
 /* And in view space, for the characters' light. */
-static u32 fly_view_frame = 0xffffffffu;
+static u8 fly_viewed; /* for this scene draw, as `src_placed` */
 static float fly_view[FLY_COUNT][3];
 
 static void build_fireflies(void) {
@@ -2256,8 +2348,8 @@ static void choose_fly(const float *at, struct slots *s) {
   const u8 *cam = *rf_night_camera;
   if (!cam) return;
   update_flies();
-  if (fly_view_frame != frame_tick) {
-    fly_view_frame = frame_tick;
+  if (!fly_viewed) {
+    fly_viewed = 1u;
     const float *V = (const float *)(cam + CAMERA_VIEW);
     for (u32 i = 0; i < FLY_COUNT; i++) {
       float wx = hunter_pos[0] + fly_rel[i][0];
@@ -2391,7 +2483,7 @@ static void draw_fire_off_and_halos(struct node *self) {
 
 static void draw_stars_only(struct node *self) {
   (void)self;
-  emit_stars();
+  emit_stars(sky_mirrored);
 }
 
 /* Layer 5's head on the Farm: light 3 on, as the fly nearest the hunter, until a character's own. */
@@ -2457,11 +2549,31 @@ static void roll_after_quest(void) {
   rf_village_night_roll();
 }
 
+/* Layer 2, before the stage: the night's own sky, its stars and its moon, behind mountains, pines and roofs. */
+static void add_sky(u32 scene, u32 stage) {
+  sky_mirrored = stage == AREA_FARM;
+  struct node **buckets = *(struct node ***)(scene + SCENE_BUCKETS + SKY_LAYER * 4);
+  if (!buckets) return;
+  struct node **at = &buckets[0];
+  while (*at) at = &(*at)->next;
+  stars_only.next = 0;
+  *at = &stars_only;
+}
+
 static void on_menu(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
+  if (m->game == rf_night_volume) {
+    if (m->handled || m->args[1] || !track_owed || !track_ready()) return;
+    track_owed = 0u;
+    m->handled = 1;
+    m->result = (s32)rf_call8(rf_night_play, m->args[0], 0, (u32)rf_night_track, m->args[3], 0, 0, 0, 0);
+    return;
+  }
   if (m->game == rf_night_play) {
+    if (!m->args[1]) track_owed = 0u;
     /* The village's track: the night's at night, the day's by day; not started if neither is whole. */
     if (m->handled || m->args[2] != (u32)rf_night_track || track_ready()) return;
+    track_owed = 1u; /* the game takes it as started: tried again at the next door */
     m->handled = 1;
     m->result = 0;
     return;
@@ -2482,11 +2594,14 @@ static void on_menu(u8 *arg) {
   }
   if (m->game == rf_night_init_pac) {
     roll_after_quest();
+    if (music_kept) {
+      music_kept = 0u;
+      track_follow_roll();
+    }
     u8 *pac = (u8 *)m->args[1];
     u32 reload = m->args[2];
     if (pac && reload) {
-      pack_at_night = game_save && is_night();
-      if (pack_at_night) apply_night_pac(pac, get_u16(game_save + SAVE_STAGE));
+      pack_at_night = game_save && is_night() && apply_night_pac(pac, get_u16(game_save + SAVE_STAGE));
     }
     night_doors();
     return;
@@ -2533,16 +2648,26 @@ static void on_menu(u8 *arg) {
   if (m->game != rf_night_draw) return;
   if (!rf_photo_holds()) frame_tick++; /* fires, stars, mist and fireflies still under photo mode */
   pending_lights = 0;
+  src_placed = 0u;
+  fly_viewed = 0u;
   u16 stage = town_stage;
   town_stage = 0u;
+  /* Photo mode skips the town's HUD: the stage is still the last one drawn before it. */
+  if (rf_photo_on && rf_photo_on()) stage = drawn_stage;
+  drawn_stage = stage;
   lit_stage = 0u;
   fly_lit = 0u;
   if (stage != AREA_FARM) fly_ground_set = 0u;
-  if (!is_night()) return;
+  /*
+   * By the loaded pack, not the setting or a new roll, which wait for the next load: a pack
+   * graded for night has no sky of its own, and one that isn't keeps its day.
+   */
+  if (!pack_at_night) return;
   if (stage == AREA_FARM) {
-    /* The Farm has no fire, and nothing of the sky shows through its clouds: only the fireflies. */
+    /* The Farm has no fire: only the sky, and the fireflies. */
+    add_sky(m->args[0], stage);
     if (!fly_ground_set) fly_ground = hunter_pos[1];
-    fly_ground += (hunter_pos[1] - fly_ground) * 0.03f;
+    if (!rf_photo_holds()) fly_ground += (hunter_pos[1] - fly_ground) * 0.03f;
     fly_ground_set = 1u;
     struct node **fb = *(struct node ***)(m->args[0] + SCENE_BUCKETS + SOLID * 4);
     if (!fb) return;
@@ -2560,14 +2685,7 @@ static void on_menu(u8 *arg) {
   lit_stage = stage;
   update_light_levels(stage);
 
-  /* Layer 2, before the stage: the night's own sky, its stars and its moon, behind mountains, pines and roofs. */
-  struct node **sky_buckets = *(struct node ***)(m->args[0] + SCENE_BUCKETS + SKY_LAYER * 4);
-  if (sky_buckets) {
-    struct node **st = &sky_buckets[0];
-    while (*st) st = &(*st)->next;
-    stars_only.next = 0;
-    *st = &stars_only;
-  }
+  add_sky(m->args[0], stage);
 
   struct node **buckets = *(struct node ***)(m->args[0] + SCENE_BUCKETS + SOLID * 4);
   if (!buckets) return;
@@ -2600,16 +2718,15 @@ static const char *const when_names[WHENS] = {"SOMETIMES", "NIGHT", "DAY"};
 
 static u32 when_get(void) { return night_when() - 1u; }
 
-/* A forced night or day is rolled at once, and the doors reload the village's pack for it. */
+/* A forced night or day is rolled at once, and the doors reload the village's pack for it; what's seen and heard waits. */
 static void when_set(u32 c) {
   struct rf_save_data *d = rf_save_data();
   if (!d || c >= WHENS) return;
+  u32 playing = music_night();
   d->night_when = (u8)(c + 1u);
-  if (c) rf_village_night_roll();
-  else {
-    night_doors();
-    track_follow_roll();
-  }
+  if (c) roll_hour();
+  else night_doors();
+  music_kept = playing ? 2u : 1u;
 }
 
 static const struct rf_setting when_setting = {
@@ -2625,9 +2742,12 @@ static const struct rf_setting when_setting = {
 void rf_village_night_init(u32 reason, u8 *save) {
   (void)reason;
   game_save = save;
+  music_kept = 0u;
+  track_owed = 0u;
   town_stage = 0u;
+  drawn_stage = 0u;
   lit_stage = 0u;
-  src_frame = 0xffffffffu;
+  src_placed = 0u;
   pending_lights = 0;
   was_in_quest = 0u;
   sky_built = 0u;
@@ -2638,7 +2758,7 @@ void rf_village_night_init(u32 reason, u8 *save) {
   fly_ground_set = 0u;
   fly_lit = 0u;
   fly_frame = 0xffffffffu;
-  fly_view_frame = 0xffffffffu;
+  fly_viewed = 0u;
   if (rf_add_setting) rf_add_setting(&when_setting);
   rf_on(RF_HOOK_MENU, on_menu);
   rf_on(RF_HOOK_QUEST_FRAME, on_quest_frame);

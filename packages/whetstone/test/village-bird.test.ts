@@ -30,9 +30,11 @@ const EXTERNS = {
   rf_window: 0x0882e2a0,
   rf_sound: 0x08890000,
   rf_sound_object: 0x089cbbf8,
+  rf_village_night_shown: 0x08891800,
+  rf_photo_on: 0x08891900,
+  rf_photo_held: 0x08891a00,
 };
 const MAGIC = saved("magic");
-const NIGHT = saved("village_night");
 
 /** Where it sits (`blob/village-bird.c`), and Pokke Village's stage. */
 const BIRD = { x: 9463.6, y: -622.4, z: 9972.3 };
@@ -74,6 +76,9 @@ function setup() {
     messages.push({ hud: reg(4), text: cpu.string(reg(5)), progress: reg(6) | 0, kind: reg(7) });
     return 0;
   });
+  cpu.native.set(EXTERNS.rf_village_night_shown, () => 0);
+  cpu.native.set(EXTERNS.rf_photo_on, () => 0);
+  cpu.native.set(EXTERNS.rf_photo_held, () => 0);
   const sounds: number[] = [];
   cpu.native.set(EXTERNS.rf_sound, () => {
     sounds.push(reg(6));
@@ -87,6 +92,11 @@ function setup() {
     cpu.setU32(HUNTER + 0x204, f32(y));
     cpu.setU32(HUNTER + 0x208, f32(z));
   };
+  /** The scene's draw alone, as where the town's HUD doesn't draw. */
+  const scene = () => {
+    for (let b = 0; b < 32; b++) cpu.setU32(BUCKETS + b * 4, 0);
+    cpu.call(hooks.calls[0]!, [SCENE]);
+  };
   /** A frame: the pad read with `buttons` held, the town's HUD, then the scene's draw. */
   const pad = (buttons = 0) => {
     cpu.setU32(CTRL + 4, buttons);
@@ -94,9 +104,8 @@ function setup() {
   };
   const frame = (buttons = 0) => {
     pad(buttons);
-    for (let b = 0; b < 32; b++) cpu.setU32(BUCKETS + b * 4, 0);
     cpu.call(hooks.calls[1]!, [HUD]);
-    cpu.call(hooks.calls[0]!, [SCENE]);
+    scene();
   };
   /** The GE commands the bird's node writes, or null when it wasn't added. */
   const draw = (): number[] | null => {
@@ -114,7 +123,7 @@ function setup() {
     frame(buttons);
     frame(0);
   };
-  return { cpu, place, pad, frame, draw, press, messages, sounds };
+  return { cpu, place, pad, frame, scene, draw, press, messages, sounds };
 }
 
 /** Near enough to talk, and far. */
@@ -406,10 +415,28 @@ test("the town stopping its HUD closes the talk and gives the hunter back", () =
   );
 });
 
+test("it stays, and still, while photo mode skips the town's HUD", () => {
+  const t = setup();
+  t.place(FAR.x, FAR.z);
+  t.frame();
+  t.cpu.native.set(EXTERNS.rf_photo_on, () => 1);
+  t.cpu.native.set(EXTERNS.rf_photo_held, () => 1);
+  t.scene();
+  const first = t.draw();
+  assert.ok(first, "drawn in photo mode");
+  for (let f = 0; f < 90; f++) {
+    t.scene();
+    assert.deepEqual(t.draw(), first, `the same pose at frame ${f}`);
+  }
+  t.cpu.native.set(EXTERNS.rf_photo_on, () => 0);
+  t.scene();
+  assert.equal(t.draw(), null, "gone where the town's HUD doesn't draw");
+});
+
 test("at night its colours are dimmer", () => {
   const read = (night: number) => {
     const t = setup();
-    t.cpu.setU8(NIGHT, night);
+    t.cpu.native.set(EXTERNS.rf_village_night_shown, () => night);
     t.place(FAR.x, FAR.z);
     t.frame();
     const words = t.draw()!;
