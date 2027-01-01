@@ -736,3 +736,12 @@ test("every START menu setting's name is held to its row's room (MENU_SETTING_OB
     assert.equal(limitForBlobString("link.o", value).maxCols, 9, `link.o: ${value}`);
   }
 });
+
+test("every row of photo mode's panel is held to the room its name is copied into", () => {
+  const source = readFileSync(new URL("../blob/photo-panel.c", import.meta.url), "utf8");
+  const table = /row_names\[ROWS\] = \{([^}]*)\}/.exec(source);
+  assert.ok(table, "the panel's row names");
+  const names = [...table[1]!.matchAll(/"([^"]+)"/g)].map((match) => match[1]!);
+  assert.ok(names.includes("Gesture") && names.includes("Card border"));
+  for (const name of names) assert.equal(limitForBlobString("photo.o", name).maxBytes, 15, name);
+});

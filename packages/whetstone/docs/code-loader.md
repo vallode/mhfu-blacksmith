@@ -55,10 +55,11 @@ A blob over `BLOB_ROOM`, or a loader past the Guild Card cave's free words
 app shows it. Nothing is left out to make it fit. Two checks catch it first:
 
 - `test/blob-room.test.ts` (in CI) adds up every committed object and
-  requires 315 KB to be left for the tables and hook code built per disc (314.4 KB
+  requires 329 KB to be left for the tables and hook code built per disc (328.7 KB
   with the defaults on 2026-12-31, the [dyes](dyes.md) 106 KB of it), which leaves
-  65 KB of the room. It was 271 KB until the Hunter's Pact's pool held every
-  [piece](pact.md) of equipment, and 423 KB
+  40 KB of the room. It was 271 KB until the Hunter's Pact's pool held every
+  [piece](pact.md) of equipment and photo mode had the Guild Card's
+  [borders](camera.md), and 423 KB
   until the Bestiary's and the [Item List](item-list.md)'s pages [stayed on the
   disc](#tables-read-from-the-disc). The first was 430 KB
   until the village ghosts' meshes (198 KB) and equipment went to [the town
