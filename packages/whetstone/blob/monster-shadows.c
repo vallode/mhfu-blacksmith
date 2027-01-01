@@ -321,7 +321,10 @@ static u32 chosen(void) {
 
 /* --- The ground. --- */
 
-static int height(const u8 *floor, float x, float z, float feet, float *y) {
+/* Copied into every caller, these and the ones marked below would take room the blob hasn't (docs/code-loader.md). */
+#define NOINLINE __attribute__((noinline))
+
+NOINLINE static int height(const u8 *floor, float x, float z, float feet, float *y) {
   return floor_at(floor, x, z, feet - BELOW, feet + ABOVE, y);
 }
 
@@ -393,7 +396,7 @@ static int moved_far(const struct ground *g, const u8 *m) {
   return x * x + z * z > FAR_MOVE * FAR_MOVE;
 }
 
-static struct ground *known(const u8 *m) {
+NOINLINE static struct ground *known(const u8 *m) {
   for (u32 k = 0; k < GROUNDS; k++)
     if (grounds[k].unit == m) return &grounds[k];
   return 0;
