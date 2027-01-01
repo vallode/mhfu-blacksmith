@@ -662,8 +662,8 @@ At the odds in the table ("A piece instead", `jackpots[].piece`), it pays a
 piece of equipment in place of that item (`jackpot_piece`): one or two
 rarities above the most the quest's stars pay, as far as the rank's top, from
 where any card's piece comes (the quest's own parts, the rest of it, rarely any piece).
-A Low Rank 2★ Rathian hunt's ordinary cards pay Hide Belt; its jackpot
-Rathian Guards. Where the quest's own have no piece that high (High Rank
+A Low Rank 2★ Rathian hunt's ordinary cards pay none of her gear, which is
+rarity 3 and up; its jackpot does, Rathian Guards say. Where the quest's own have no piece that high (High Rank
 Nargacuga's gear stops at rarity 7, its 8★ hunts' jackpots want 8), it pays
 the best of its own there is, down to the rarities its stars pay: a Hidden
 weapon. Where it has none at all, or another card already pays a piece, it
@@ -839,18 +839,14 @@ with no price that stacks (`trainingTokens`) can't be graded, so it's in Low
 Rank's hardest grade, one at a time, for the jackpots. Eggs are never a
 pact's item.
 
-Equipment comes from the quest's rank (Low, High or G), drawn per seed on
-a randomfu disc (one fixed draw on Whetstone's own, `pactFeature`):
-weapons and armor of that rank's rarities (armor both sexes can wear). The
-pool holds 3 pieces for each quest made from its own materials (10 for a
-gathering quest), or all there are (`relatedPieces`), as many again of its
-jackpots' rarities (`jackpotRarities`) where there's room once every quest
-has its own (256 a rank, less 12 for each of its rarities), and at least 12 of
-each rarity, whatever they're made from, which a quest offers only where
-made from its own materials, but for the rare card that draws from every
-piece. Those 3 are ones whose recipes take
-most from the quest, and made from its monsters' own parts where there are
-enough. A monster's own parts are what at most two species drop at the rank
+Equipment comes from the quest's rank (Low, High or G). The pool holds every
+weapon and armor of that rank's rarities (armor both sexes can wear; not what
+takes a boss's parts that no quest of the rank gives, as above), some
+1,150 a rank, and what ties each to the quests; the blob picks among those that
+fit the quest, each as likely. (Until 2026-12-31 it held 3 pieces for each
+quest, picked as the disc was made, so an 11★ Yama Tsukami paid
+AncientDrgnwoodCan as its only weapon, of the 14 its parts make.)
+A monster's own parts are what at most two species drop at the rank
 (`ownParts`, marked in `rf_pact_drops`): Rathalos Scale, not Monster Bone+.
 A piece that takes several monsters' parts is the one's it takes most of. A
 slaying of
@@ -861,9 +857,10 @@ Queen's quests fill with her Vespoids. A piece is made from a hunt's
 materials when its crafting or upgrade recipe, as randomfu's shuffles left
 it, takes something the quest's items are tied to (above) that at most a
 tenth of the rank's quests give: Tigrex parts count, ores and bones half the
-board pays don't. It's a gathering quest's when its recipes take something
+board pays don't. Where some of it is hunted monsters' own parts, only the parts
+of the one it takes most of count (of each, where it takes as many of several). It's a gathering quest's when its recipes take something
 the quest's points give and nothing only monsters drop. Each piece carries
-up to 2 such materials for hunts and 2 for gathering quests, marked
+all such materials, a gathering quest's marked
 (`rf_pact_materials`), which the blob checks against the quest's. The few hunts with nothing made from what they give offer a
 piece only on that rare card.
 

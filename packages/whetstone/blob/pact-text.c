@@ -21,7 +21,23 @@ static const char *pool_string(u32 offset, u32 n) {
 }
 /* A pool entry's name, its bytes from 0x80 written out from the dictionary. */
 static void put_name(const rf_entry *e) {
-  for (const u8 *s = (const u8 *)pool_string(pool_head()->names, e->name); *s; s++) {
+  /*
+   * The last two pieces' names, kept: a card writes its own every frame, and it's
+   * up to 3,300 names in (the items' few come first). A window has one piece at
+   * most; two where this hunter's own card stays beside the host's (take_hosts).
+   */
+  static const char *kept[2];
+  static u16 kept_name[2];
+  static u8 oldest;
+  const char *name = 0;
+  for (u32 i = 0; i < 2; i++) {
+    if (e->type != ITEM && kept[i] && kept_name[i] == e->name) name = kept[i];
+  }
+  if (!name) {
+    name = pool_string(pool_head()->names, e->name);
+    if (e->type != ITEM) kept[oldest] = name, kept_name[oldest] = e->name, oldest ^= 1;
+  }
+  for (const u8 *s = (const u8 *)name; *s; s++) {
     const char one[2] = {(char)*s, 0};
     put(*s & 0x80 ? pool_string(pool_head()->dictionary, *s & 0x7f) : one);
   }
