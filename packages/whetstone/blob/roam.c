@@ -13,7 +13,9 @@
  *
  * So around each of those ops, for such a monster only, the map is its
  * root's own map and each area of this map is one of its areas there; what
- * the op names afterwards is an area of this map again. Stepping between
+ * the op names afterwards is an area of this map again, the same one until
+ * the monster is there; for its stay that one is the area its AI named,
+ * whatever it stands for otherwise. Stepping between
  * areas and arriving (outside the AI) see the real areas. The root's own map
  * is the one its route lists name, and its areas are the ones they name, so
  * a species with no route lists is left alone.
@@ -32,6 +34,7 @@
  * twin) is never touched: src/patches/roam.ts lists those per species, and
  * finds the rest.
  */
+#include "chase.h"
 #include "monsters.h"
 #include "rf-util.h"
 
@@ -61,17 +64,20 @@ extern const u8 rf_roam_stage_bounds[];
 #define MAX_LIST 16
 #define MAX_EXITS 64
 #define OP_DIG 1   /* rf_roam_ops: op 3F, the dig path */
+#define OP_ROUTE 2 /* op 06, by its first operand's mode */
+#define OP_LIST 5  /* and op 18, along a route list */
 #define BOUNDS_WIDTH 0x10
 #define BOUNDS_DEPTH 0x14
 #define BELOW 0xc47a0000u /* -1000.0f: underground, as the game's own paths arrive */
 #define REACH 0x43fa0000u /* 500.0f: how near a path's point is reached */
 
-/* The fields an op may read an area from, or name one in. */
+/* The fields an op may name an area in, none of which it reads first: the last two by the route's mode. */
 #define FIELDS 4
-static const u16 FIELD[FIELDS] = {MONSTER_ROUTE_GOAL, MONSTER_ROUTE_AREA, MONSTER_ROUTE_AREA2,
-                                  MONSTER_DEST_AREA};
+#define ALWAYS_AREAS 2
+static const u16 FIELD[FIELDS] = {MONSTER_ROUTE_GOAL, MONSTER_DEST_AREA, MONSTER_ROUTE_AREA,
+                                  MONSTER_ROUTE_AREA2};
 
-#define CACHE 8
+#define CACHE MANAGER_SLOTS /* as many as there can be at once: a roamer's goal is only kept here */
 #define MAX_REFS 24
 static struct roamer {
   u8 *m;
@@ -82,7 +88,10 @@ static struct roamer {
   u8 nrefs, nareas;
   u8 home; /* the root's own map */
   u8 digs;  /* its areas are its dig paths' */
-  u16 last_area, seed;
+  u16 seed;
+  u16 area, area_home; /* where it is, and the area of its own map that is to its AI */
+  u16 came, came_home; /* and the one before */
+  u16 goal, goal_home; /* the area it was last sent to, and the one its AI named; 0xFFFF for none */
   u16 refs[MAX_REFS];          /* its root's areas on its own map */
   u16 areas[RF_MAP_STAGES];    /* this map's, Base Camp left out */
 } cache[CACHE] __attribute__((aligned(4)));
@@ -152,7 +161,8 @@ static void learn(struct roamer *r, u8 *m) {
   r->home = 0;
   r->digs = 0;
   r->seed = 0;
-  r->last_area = *(u16 *)(m + UNIT_AREA);
+  r->goal = 0xffff;
+  r->area = r->area_home = 0xffff; /* the call enters it */
   if (r->em >= ROAM_SPECIES || r->map >= ROAM_MAPS || (rf_roam_native[r->em] >> r->map) & 1) return;
   if (!rf_em_is_large(rf_em_chunks, r->em) || rf_monster_is_siege(m) || r->em == EM_YAMA_TSUKAMI)
     return;
@@ -227,6 +237,8 @@ static struct roamer *roamer(u8 *m) {
       learn(r, m);
     return r;
   }
+  /* One this isn't for makes way first: the dead keep theirs. */
+  for (u32 i = 0; i < CACHE && cache[next % CACHE].m && cache[next % CACHE].foreign; i++) next++;
   struct roamer *r = &cache[next++ % CACHE];
   learn(r, m);
   return r;
@@ -263,6 +275,43 @@ static u16 to_here(const struct roamer *r, u16 area) {
   u16 here = r->areas[i];
   if (here == *(const u16 *)(r->m + UNIT_AREA)) here = r->areas[(i + 1) % r->nareas];
   return here;
+}
+
+/*
+ * The monster is in `area` now: what its AI takes it for, the same for its whole
+ * stay and as where it came from after. That's the area its AI named where it's
+ * the one it was sent to: on a small map, or for a name not in its root's areas,
+ * the numbering alone would have it never arrive.
+ */
+static void enter(struct roamer *r, u16 area) {
+  const int arrived = area < MAX_AREA && area == r->goal;
+  r->came = r->area;
+  r->came_home = r->area_home;
+  r->area = area;
+  r->area_home = arrived ? r->goal_home : to_home(r, area);
+  if (arrived) r->goal = 0xffff;
+}
+
+/*
+ * The area of this map a monster told to go to `area` goes to, kept until it
+ * has been there: a route list names its area again in each on the way.
+ */
+static u16 go_to(struct roamer *r, u16 area) {
+  if (area >= MAX_AREA || on_map(area, r->map)) return area;
+  const u16 named = at_this_time(area, r->map);
+  if (r->goal < MAX_AREA && r->goal_home == named) return r->goal;
+  r->goal = to_here(r, area);
+  r->goal_home = named;
+  return r->goal;
+}
+
+/*
+ * How many of FIELD are areas now. In the other modes the route's two are a
+ * list of the species' places and an index in it, or a unit: made an area, the
+ * list was read far past the species' few, and the game crashed.
+ */
+static u32 area_fields(const u8 *m) {
+  return *(const u16 *)(m + MONSTER_ROUTE_MODE) == MODE_AREA ? FIELDS : ALWAYS_AREAS;
 }
 
 static int ours(const void *fn) {
@@ -336,11 +385,11 @@ static void lookup(struct rf_menu *c) {
  * Op 3F (`3F area.hi area.lo speed`) with the area it names as one of this
  * map's, by a copy of it; where its script goes on is the script's again.
  */
-static void dig(struct rf_menu *c, const struct roamer *r) {
+static void dig(struct rf_menu *c, struct roamer *r) {
   const u8 *pc = (const u8 *)c->args[1];
   u8 copy[4];
   u16 area = (u16)(pc[0] << 8 | pc[1]);
-  if (area != 0xffff) area = to_here(r, area);
+  area = go_to(r, area);
   copy[0] = (u8)(area >> 8);
   copy[1] = (u8)area;
   copy[2] = pc[2];
@@ -369,8 +418,8 @@ static void call(u8 *p) {
   if (!r->foreign) return;
   u16 *area = (u16 *)(m + UNIT_AREA);
   u16 *came = (u16 *)(m + MONSTER_CAME_FROM);
-  if (*area != r->last_area) {
-    r->last_area = *area;
+  if (*area != r->area) {
+    enter(r, *area);
     r->seed = (u16)(r->seed * 5 + 3 + *(const u16 *)(m + UNIT_ROLL));
   }
   if (r->digs && c->game == (const void *)rf_roam_ops[OP_DIG]) {
@@ -378,15 +427,13 @@ static void call(u8 *p) {
     return;
   }
   const u16 real = *area, real_came = *came;
-  u16 was[FIELDS], wrote[FIELDS];
-  for (u32 i = 0; i < FIELDS; i++) {
-    u16 *f = (u16 *)(m + FIELD[i]);
-    was[i] = *f;
-    *f = wrote[i] = to_home(r, *f);
-  }
-  const u16 home_area = to_home(r, real);
+  u16 was[FIELDS];
+  const u32 before = area_fields(m);
+  for (u32 i = 0; i < FIELDS; i++) was[i] = *(const u16 *)(m + FIELD[i]);
+  const u16 home_area = r->area_home;
+  const u16 home_came = real_came == r->came ? r->came_home : to_home(r, real_came);
   *area = home_area;
-  *came = to_home(r, real_came);
+  *came = home_came;
   u8 *save = *rf_roam_save;
   const u8 map = save ? save[SAVE_MAP] : 0;
   if (save && c->game == (const void *)rf_roam_ops[0]) save[SAVE_MAP] = r->home;
@@ -394,10 +441,20 @@ static void call(u8 *p) {
   c->handled = 1;
   if (save) save[SAVE_MAP] = map;
   if (*area == home_area) *area = real;
-  *came = real_came;
-  for (u32 i = 0; i < FIELDS; i++) {
+  if (*came == home_came) *came = real_came; /* op 18 forgets it */
+  const u32 after = area_fields(m);
+  /*
+   * A route list come to its end, or a route to a unit's area with no unit,
+   * names the area it's in. The list may end short of the goal, in another area
+   * that is the one it names to the AI: it has arrived.
+   */
+  const int arrives = c->game == (const void *)rf_roam_ops[OP_LIST] ||
+                      (c->game == (const void *)rf_roam_ops[OP_ROUTE] &&
+                       *(const u8 *)c->args[1] == OPERAND_UNIT_AREA);
+  for (u32 i = 0; i < after; i++) {
     u16 *f = (u16 *)(m + FIELD[i]);
-    *f = *f == wrote[i] ? was[i] : to_here(r, *f);
+    if (i < before && *f == was[i]) continue;
+    *f = arrives && *f == home_area ? real : go_to(r, *f);
   }
 }
 

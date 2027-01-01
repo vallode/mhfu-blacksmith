@@ -394,9 +394,9 @@ enum {
 #define MONSTER_3F_RESUME 0x4fc     /* where its AI goes on after an op 3F exit path */
 #define MONSTER_AI_STATE 0x500      /* u16: its AI's state */
 #define MONSTER_ENGAGED 0x503       /* u8: a bit per hunter it's engaged with */
-#define MONSTER_ROUTE_AREA 0x504    /* u16: the area the route op names */
-#define MONSTER_ROUTE_MODE 0x506    /* u16: the route op's mode: 2 stepping, 3 an explicit area */
-#define MONSTER_ROUTE_AREA2 0x508   /* u16: the same, kept for the step op */
+#define MONSTER_ROUTE_AREA 0x504    /* u16: the area the route op names, in mode 3 only: else an index in MONSTER_ROUTE_AREA2's list, or a unit */
+#define MONSTER_ROUTE_MODE 0x506    /* u16: the route op's mode: 2 a place in the area, 3 an area (chase.h) */
+#define MONSTER_ROUTE_AREA2 0x508   /* u16: the same, kept for the step op: else which of the species' lists, read with no check */
 #define MONSTER_SEEN 0x513          /* u8: a bit per hunter */
 /* s16 by hunter: frames until it gives up if it can't see them */
 #define MONSTER_ENGAGE_TIMER 0x514

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { nativeMaps, roamObjects } from "../src/patches/roam.js";
+import { nativeMaps, ROAM_OPS, roamObjects } from "../src/patches/roam.js";
 import type { LoadedQuest } from "../src/game/load.js";
 import { bootBlob } from "./game.js";
 
@@ -27,6 +27,8 @@ const EXTERNS = {
 const MAP_TEST = 0x09ac3cd0;
 const AREA_TEST = 0x09abc500;
 const GO_TO = 0x09ab8d48;
+/** Op 18, along a route list. */
+const LIST = 0x09abd718;
 /** Op 3F, the dig path, and the movement table lookup it and the game call. */
 const DIG = 0x09abbc90;
 const LOOKUP = EXTERNS.rf_roam_lookup;
@@ -56,8 +58,15 @@ function quest({
 } = {}) {
   const native = Buffer.alloc(96 * 4);
   if (nativeOnSnowy) native.writeUInt32LE(1 << SNOWY, TIGREX * 4);
-  const ops = Buffer.alloc(20);
-  [MAP_TEST, DIG, AREA_TEST, GO_TO].forEach((fn, k) => ops.writeUInt32LE(fn, k * 4));
+  const ops = Buffer.alloc((ROAM_OPS.length + 1) * 4);
+  const fns: Partial<Record<number, number>> = {
+    0x7a: MAP_TEST,
+    0x3f: DIG,
+    0x0e: AREA_TEST,
+    0x06: GO_TO,
+    0x18: LIST,
+  };
+  ROAM_OPS.forEach((op, k) => ops.writeUInt32LE(fns[op] ?? 0x09abf000 + op * 4, k * 4));
   const g = bootBlob({
     objects: roamObjects(),
     externs: EXTERNS,
@@ -104,15 +113,13 @@ function quest({
   cpu.setU16(MONSTER + 0x53e, 0xffff);
   for (const f of [0x540, 0x504, 0x508, 0x2e0]) cpu.setU16(MONSTER + f, 0xffff);
 
-  const seen: { area: number; map: number }[] = [];
-  cpu.native.set(
-    MAP_TEST,
-    () => (seen.push({ area: cpu.u16(MONSTER + 0x29a), map: cpu.u8(SAVE + 0x6af10) }), 0x1234),
-  );
-  cpu.native.set(
-    AREA_TEST,
-    () => (seen.push({ area: cpu.u16(MONSTER + 0x29a), map: cpu.u8(SAVE + 0x6af10) }), 0x1234),
-  );
+  const seen: { area: number; came: number; map: number }[] = [];
+  for (const fn of [MAP_TEST, AREA_TEST])
+    cpu.native.set(fn, () => {
+      const [area, came] = [0x29a, 0x53e].map((f) => cpu.u16(MONSTER + f)) as [number, number];
+      seen.push({ area, came, map: cpu.u8(SAVE + 0x6af10) });
+      return 0x1234;
+    });
   // Op 3F: it reads `area.hi area.lo speed`, keeps where its script goes on and gives a move script.
   const dug: number[] = [];
   let moveScript = 0;
@@ -125,17 +132,32 @@ function quest({
   const looked: number[] = [];
   cpu.native.set(LOOKUP, () => (looked.push(cpu.reg[5]! >>> 0), 0x1234));
   let named = 97;
+  let route: [mode: number, list: number, place: number] | null = null;
+  let follows = 0;
   cpu.native.set(GO_TO, () => {
-    cpu.setU16(MONSTER + 0x506, 3);
-    cpu.setU16(MONSTER + 0x504, named);
-    cpu.setU16(MONSTER + 0x508, named);
+    const [mode, a2, a] = route ?? [3, named, named];
+    // Mode 10 takes a unit's area, its own where it has no target, and is kept as 3.
+    cpu.setU16(MONSTER + 0x506, mode === 10 ? 3 : mode);
+    const unit = follows || cpu.u16(MONSTER + 0x29a);
+    cpu.setU16(MONSTER + 0x504, mode === 10 ? unit : a);
+    cpu.setU16(MONSTER + 0x508, mode === 10 ? unit : a2);
+    if (mode === 3 || mode === 10) {
+      cpu.setU16(MONSTER + 0x2e0, cpu.u16(MONSTER + 0x504));
+      cpu.setU16(MONSTER + 0x540, 0xffff);
+    }
+    return 0x1234;
+  });
+  // Op 18 names its list's area as the goal alone, and forgets where the monster came from.
+  cpu.native.set(LIST, () => {
+    cpu.setU16(MONSTER + 0x53e, 0xffff);
+    cpu.setU16(MONSTER + 0x540, named);
     return 0x1234;
   });
   g.init(0, SAVE);
 
   /** The AI's call of `fn` for the monster: whether the blob went round it. */
-  const op = (fn: number, arg1 = SCRIPT) => {
-    cpu.setU32(ARG, MONSTER);
+  const op = (fn: number, arg1 = SCRIPT, monster = MONSTER) => {
+    cpu.setU32(ARG, monster);
     cpu.setU32(ARG + 4, arg1);
     cpu.setU32(ARG + 28, fn);
     cpu.setU32(ARG + 32, 0);
@@ -155,6 +177,13 @@ function quest({
     dug,
     looked,
     name: (s: number) => (named = s),
+    /** What op 06 sets the route to, instead of an area: its mode, `+0x508` and `+0x504`. */
+    goes: (...to: [mode: number, list: number, place: number]) => {
+      route = to;
+      cpu.setU8(SCRIPT, to[0]);
+    },
+    /** The area of the unit mode 10 goes to. */
+    follow: (area: number) => (follows = area),
     moveTo: (pc: number) => (moveScript = pc),
   };
 }
@@ -199,6 +228,241 @@ test("an area its AI names is one of this map's, never the one it's in", () => {
     assert.notEqual(to, 154);
     assert.equal(q.cpu.u16(MONSTER + 0x508), to);
   }
+});
+
+test("a route by a list of places keeps the list and the place its AI names", () => {
+  const q = quest();
+  const route = () => [0x506, 0x508, 0x504].map((f) => q.cpu.u16(MONSTER + f));
+  // From having wandered by another list, and from a route to an area.
+  for (const from of [
+    [2, 1, 3],
+    [3, 155, 155],
+    [3, 153, 0xff],
+  ]) {
+    for (const [mode, list, place] of [
+      [2, 0, 0],
+      [2, 5, 2],
+      [1, 0, 0xff],
+    ] as const) {
+      [0x506, 0x508, 0x504].forEach((f, k) => q.cpu.setU16(MONSTER + f, from[k]!));
+      q.goes(mode, list, place);
+      assert.equal(q.op(GO_TO), true);
+      assert.deepEqual(route(), [mode, list, place], `from ${from.join()}`);
+    }
+  }
+  // Nor is a list it's going by taken for an area as another op asks where it is.
+  q.op(AREA_TEST);
+  assert.deepEqual(route(), [1, 0, 0xff]);
+});
+
+const ROUTE_AREAS = [0x504, 0x508, 0x2e0];
+
+test("a monster told to go to a unit's area goes to it, and with none stays in its own", () => {
+  const q = quest();
+  const areas = () => ROUTE_AREAS.map((f) => q.cpu.u16(MONSTER + f));
+  q.goes(10, 0, 0);
+  // After wandering by a list, and after a route to where it is.
+  for (const mode of [2, 3]) {
+    q.cpu.setU16(MONSTER + 0x506, mode);
+    for (const f of ROUTE_AREAS) q.cpu.setU16(MONSTER + f, mode === 2 ? 1 : 154);
+    q.op(GO_TO);
+    assert.deepEqual(areas(), [154, 154, 154]);
+  }
+  q.follow(156);
+  q.op(GO_TO);
+  assert.deepEqual(areas(), [156, 156, 156]);
+});
+
+test("one that came by a route to its area isn't sent to it again", () => {
+  const q = quest();
+  q.op(AREA_TEST);
+  q.name(q.seen[0]!.area); // its own area, as its AI has it
+  q.cpu.setU16(MONSTER + 0x506, 3);
+  for (const f of ROUTE_AREAS) q.cpu.setU16(MONSTER + f, 154);
+  q.op(GO_TO);
+  for (const f of ROUTE_AREAS) {
+    const to = q.cpu.u16(MONSTER + f);
+    assert.ok(SWAMP_AREAS.includes(to) && to !== 154, `+0x${f.toString(16)} became ${to}`);
+  }
+});
+
+/** The area the monster's AI takes `area` for. */
+function homeOf(q: ReturnType<typeof quest>, area: number) {
+  const real = q.cpu.u16(MONSTER + 0x29a);
+  q.cpu.setU16(MONSTER + 0x29a, area);
+  q.op(AREA_TEST);
+  q.cpu.setU16(MONSTER + 0x29a, real);
+  return q.seen[0]!.area;
+}
+
+test("a route list's goal stays the same area until it's there, then is its own", () => {
+  // Two areas of its own map, so each stands for several here.
+  const q = quest({ routes: [[100, 96]] });
+  const goal = () => q.cpu.u16(MONSTER + 0x540);
+  q.name(96);
+  q.op(LIST);
+  const to = goal();
+  assert.ok(SWAMP_AREAS.includes(to) && to !== 154);
+  // Each area on the way, as its roll changes with it.
+  SWAMP_AREAS.filter((a) => a !== to && homeOf(q, a) === 100).forEach((area, k) => {
+    q.cpu.setU16(MONSTER + 0x29a, area);
+    q.cpu.setU16(MONSTER + 0x322, k + 1);
+    q.op(LIST);
+    assert.equal(goal(), to, `in ${area}`);
+  });
+  q.cpu.setU16(MONSTER + 0x29a, to);
+  q.op(LIST);
+  assert.equal(goal(), to, "the list's end");
+  // Its own too where its goal was another area.
+  q.cpu.setU16(MONSTER + 0x540, 0xffff);
+  q.op(LIST);
+  assert.equal(goal(), to);
+});
+
+test("a route named again midway keeps one goal in every field", () => {
+  const q = quest({ routes: [[100, 96]] });
+  q.name(96);
+  q.op(GO_TO);
+  const goal = q.cpu.u16(MONSTER + 0x504);
+  SWAMP_AREAS.filter((a) => a !== 154 && a !== goal).forEach((hop, k) => {
+    // The game's next step on the way.
+    for (const f of [0x504, 0x2e0]) q.cpu.setU16(MONSTER + f, hop);
+    q.cpu.setU16(MONSTER + 0x29a, hop);
+    q.cpu.setU16(MONSTER + 0x322, k + 1);
+    q.op(GO_TO);
+    for (const f of ROUTE_AREAS) assert.equal(q.cpu.u16(MONSTER + f), goal, `by ${hop}`);
+  });
+});
+
+test("where the map has fewer areas than its AI names, it arrives at each it's sent to", () => {
+  const q = quest();
+  q.cpu.setU32(LISTS + SWAMP * 8 - 4, 4); // the camp and three
+  for (const named of [...SNOWY_AREAS, ...SNOWY_AREAS]) {
+    q.name(named);
+    const from = q.cpu.u16(MONSTER + 0x29a);
+    q.op(LIST);
+    const to = q.cpu.u16(MONSTER + 0x540);
+    assert.ok([152, 153, 154].includes(to) && to !== from, `${named} became ${to}`);
+    q.cpu.setU16(MONSTER + 0x29a, to);
+    q.op(AREA_TEST);
+    assert.equal(q.seen[0]!.area, named, "the area its AI sent it to");
+  }
+});
+
+test("an area is the same one to its AI for its whole stay, and as where it came from", () => {
+  const q = quest();
+  q.cpu.setU32(LISTS + SWAMP * 8 - 4, 4); // the camp and three
+  q.op(AREA_TEST);
+  let home = q.seen[0]!.area;
+  for (const named of [94, 100, 99, 96, 97, 94, 96]) {
+    const from = q.cpu.u16(MONSTER + 0x29a);
+    q.name(named);
+    q.op(GO_TO);
+    q.op(AREA_TEST);
+    assert.equal(q.seen[0]!.area, home, `still in ${from}, sent to ${named}`);
+    q.cpu.setU16(MONSTER + 0x53e, from);
+    q.cpu.setU16(MONSTER + 0x29a, q.cpu.u16(MONSTER + 0x504));
+    q.op(AREA_TEST);
+    assert.equal(q.seen[0]!.area, named, "arrived");
+    assert.equal(q.seen[0]!.came, home, "from where it was");
+    assert.equal(q.cpu.u16(MONSTER + 0x53e), from);
+    home = named;
+  }
+});
+
+test("a crowd of other monsters thinking doesn't make it forget where it's going", () => {
+  const q = quest();
+  q.cpu.setU32(LISTS + SWAMP * 8 - 4, 4); // the camp and three
+  q.name(99); // which none of the three is by its number
+  q.op(LIST);
+  for (let i = 1; i <= 20; i++) {
+    const other = MONSTER + i * 0x1000;
+    q.cpu.setU8(other + 0x1e8, 1); // not a large monster
+    assert.equal(q.op(AREA_TEST, SCRIPT, other), false);
+  }
+  q.cpu.setU16(MONSTER + 0x29a, q.cpu.u16(MONSTER + 0x540));
+  q.op(AREA_TEST);
+  assert.equal(q.seen[0]!.area, 99, "arrived");
+});
+
+test("as many roamers as the game has room for each keep where they're going", () => {
+  const q = quest();
+  q.cpu.setU32(LISTS + SWAMP * 8 - 4, 4); // the camp and three
+  const all = Array.from({ length: 20 }, (_, i) => MONSTER + i * 0x1000);
+  const body = Buffer.from(Array.from({ length: 0x600 }, (_, i) => q.cpu.u8(MONSTER + i)));
+  for (const m of all) q.cpu.write(m, body);
+  const goals = all.map((m) => {
+    q.cpu.setU16(m + 0x540, 0xffff);
+    q.cpu.native.set(LIST, () => (q.cpu.setU16(m + 0x540, 99), 0x1234));
+    assert.equal(q.op(LIST, SCRIPT, m), true);
+    return q.cpu.u16(m + 0x540);
+  });
+  all.forEach((m, i) => {
+    let seen = 0;
+    q.cpu.native.set(AREA_TEST, () => ((seen = q.cpu.u16(m + 0x29a)), 0x1234));
+    q.cpu.setU16(m + 0x29a, goals[i]!);
+    q.op(AREA_TEST, SCRIPT, m);
+    assert.equal(seen, 99, `monster ${i} arrived`);
+  });
+});
+
+test("by night, an area it was sent to is the night's to its AI, by a route list or a dig path", () => {
+  const night = (q: ReturnType<typeof quest>, days: number[]) => {
+    q.cpu.setU32(LISTS + SWAMP * 8 - 4, 4); // the camp and three
+    q.cpu.setU16(TABLES + SWAMP * 2, 1); // a night map, by its day twin
+    for (const day of days) {
+      q.cpu.setU16(EXTERNS.rf_roam_stage_times + (day + 100) * 2, 1);
+      q.cpu.setU16(EXTERNS.rf_roam_stage_twins + day * 2, day + 100);
+      q.cpu.setU16(EXTERNS.rf_roam_stage_twins + (day + 100) * 2, day);
+    }
+    return q;
+  };
+  const walks = night(quest(), SNOWY_AREAS);
+  walks.name(199);
+  walks.op(LIST);
+  walks.cpu.setU16(MONSTER + 0x29a, walks.cpu.u16(MONSTER + 0x540));
+  walks.op(AREA_TEST);
+  assert.equal(walks.seen[0]!.area, 199);
+  // Its script names the day's.
+  const digs = night(burrower(145), DESERT_AREAS);
+  digs.op(DIG);
+  digs.cpu.setU16(MONSTER + 0x29a, digs.dug[0]!);
+  digs.op(AREA_TEST);
+  assert.equal(digs.seen[0]!.area, 245);
+});
+
+test("a route list ends in any area that's the one it names to the AI", () => {
+  const q = quest({ routes: [[100, 96]] });
+  q.name(96);
+  q.op(LIST);
+  const goal = q.cpu.u16(MONSTER + 0x540);
+  const other = SWAMP_AREAS.find((a) => a !== 154 && a !== goal && homeOf(q, a) === 96)!;
+  q.cpu.setU16(MONSTER + 0x29a, other);
+  q.op(LIST);
+  assert.equal(q.cpu.u16(MONSTER + 0x540), other);
+});
+
+test("the ops the blob takes by their place are in it", () => {
+  assert.deepEqual(
+    [0, 1, 2, 5].map((k) => ROAM_OPS[k]),
+    [0x7a, 0x3f, 0x06, 0x18],
+  );
+});
+
+test("the area it came from is its own map's for the op, and forgotten if the op forgets it", () => {
+  const q = quest();
+  q.cpu.setU16(MONSTER + 0x53e, 153);
+  q.op(AREA_TEST);
+  assert.equal(q.cpu.u16(MONSTER + 0x53e), 153);
+  q.op(LIST);
+  assert.equal(q.cpu.u16(MONSTER + 0x53e), 0xffff);
+});
+
+test("fields no op has set yet are left as they are", () => {
+  const q = quest();
+  for (const f of [...ROUTE_AREAS, 0x506, 0x540]) q.cpu.setU16(MONSTER + f, 0);
+  q.op(AREA_TEST);
+  for (const f of [...ROUTE_AREAS, 0x540]) assert.equal(q.cpu.u16(MONSTER + f), 0);
 });
 
 test("each area of this map stands for one of its own", () => {

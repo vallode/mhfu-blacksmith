@@ -576,6 +576,11 @@ nothing in it matches. EU disc, `game_task`:
   (`+0x504`/`+0x508`); ops `17`/`18`/`19` walk one of the root's lists of
   areas (root `+0x14`), `18` taking each at the map's time of day
   (per-stage tables EU 0x09CE5008, time, and 0x09CE5220, twin).
+- Op `06` by mode 10 takes a unit's area, its own with no target, and keeps
+  mode 3. In its other modes but 3, `+0x508` and `+0x504` aren't areas
+  but one of the species' lists of places and an index in it, or a unit.
+  0x09AB9070 looks the list up with no check, so an area there reads far past
+  the species' few (a crash, seen on Diablos in the Forest and Hills).
 - Tigrex's way out of an area (state 2, the root's first table) is
   `7A`: on the Desert, then `15`/`0E` per area and `06 03` to the next; on
   the Snowy Mountains likewise. In the Swamp no branch is taken: it stays
@@ -591,7 +596,10 @@ The blob goes around those ops' calls (the loader's hook 8). For a monster
 whose AI doesn't know the map, while the op runs the map is the one its
 route lists name and each area of this map (Base Camp aside) is one of the
 areas they name, in turn; an area the op names is turned back into one of
-the areas of this map that stand for it. Played on EU (headless, an event
+the areas of this map that stand for it, and stays that one until the monster
+is there. That area then is the one the AI named, for the monster's whole stay
+and as where it came from after, so it arrives on a map with fewer areas than
+the AI names too. Played on EU (headless, an event
 quest in slot 6): Tigrex in the Swamp leaves its area when its time is out,
 flies 156 → 154 → 157 → 158, lands in the hunter's area on the floor and
 charges; Rathalos in the Swamp walks area 156 and flies between 157 and
