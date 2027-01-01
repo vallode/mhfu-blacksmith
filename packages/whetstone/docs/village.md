@@ -681,7 +681,7 @@ after saving in bed or finishing a quest and returning to town, with zero
     ember red at the edge, where the shade's blue is taken out so the two don't
     make purple. The shops' lights hang at the front of their roofs, 500 units
     in reach: further, and it shows on the outside of the huts' walls. The
-    House keeps more gold in its firelight than the village, and its room is
+    House's firelight is a deeper amber than the village's, and its room is
     never black: out of the fires' reach it keeps a warm share of the day's
     shade, and at least two of a 4-bit channel's 15 steps (`HOUSE_FLOOR`).
   - The village's far mountains (static `mesh[8]`) lose their fog flag (bit 2

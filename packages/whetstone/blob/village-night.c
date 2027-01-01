@@ -219,7 +219,7 @@ static const struct warm_light warm_lights[WARM_LIGHT_COUNT] = {
 #define HOUSE_LIGHT_COUNT 2u
 static const struct warm_light house_lights[HOUSE_LIGHT_COUNT] = {
     /* House fireplace hearth (`dyn mesh[14/15]`). */
-    {1926.0f, 50.0f, 781.0f, 520.0f, 350.0f, 0.95f, LIGHT_FIRE, 0u, 0u, 0u},
+    {1926.0f, 50.0f, 781.0f, 620.0f, 350.0f, 0.95f, LIGHT_FIRE, 0u, 0u, 0u},
     /* House red dresser candles (`dyn mesh[17]`). */
     {1917.0f, 45.0f, 1176.0f, 380.0f, 350.0f, 0.88f, LIGHT_CANDLE, 0u, 0u, 0u},
 };
@@ -1365,19 +1365,19 @@ static void room_shade(float *r, float *g, float *b, float unit) {
  * shade it keeps. The light reddens as it weakens, from pale gold at a fire's
  * heart to deep ember red at its edge. The moon's blue goes where it falls, and
  * some of the green with it: blue alone would leave lit snow yellow-green.
- * The House's (`indoors`) has no snow and keeps more gold. `mottle` scales the
+ * The House's (`indoors`) is a deeper amber, with less blue at its heart. `mottle` scales the
  * shade only.
  */
 static void fire_light(u32 indoors, float w, float mottle, float *kr, float *kg, float *kb, float add[3]) {
   float edge = w * 2.0f;
   if (edge > 1.0f) edge = 1.0f;
   *kr *= mottle;
-  *kg *= mottle * (1.0f - (indoors ? 0.30f : 0.42f) * edge);
+  *kg *= mottle * (1.0f - 0.42f * edge);
   *kb *= mottle * (1.0f - (indoors ? 0.80f : 0.74f) * edge);
   float r = w * 1.7f;
   add[0] = r > 1.0f ? 1.0f : r;
-  add[1] = indoors ? 0.78f * w * (0.25f + 0.75f * w) : 0.54f * w * (0.30f + 0.70f * w);
-  add[2] = (indoors ? 0.47f : 0.40f) * w * w * w;
+  add[1] = indoors ? 0.56f * w * (0.38f + 0.62f * w) : 0.54f * w * (0.30f + 0.70f * w);
+  add[2] = (indoors ? 0.26f : 0.40f) * w * w * w;
 }
 
 /*
@@ -1577,9 +1577,9 @@ static void grade_pmo_vertices(u8 *pmo, u32 pmo_len, u32 stage, u32 dynamic) {
               } else if (house_interior) {
                 /* Out of the fires' reach, their light thrown back by the walls: a warm share of the
                    day's shade, and `HOUSE_FLOOR` where that is dark by day too. */
-                kr = 0.68f;
-                kg = 0.58f;
-                kb = 0.54f;
+                kr = 0.74f;
+                kg = 0.56f;
+                kb = 0.42f;
               } else if (mode == MESH_ROOM) {
                 kr = 0.66f;
                 kg = 0.58f;
