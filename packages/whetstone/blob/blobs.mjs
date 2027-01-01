@@ -23,6 +23,7 @@ const BUNDLES = [
     "release-notice.c",
     "ghost-gear.c",
     "ghost-gesture.c",
+    "net-keep.c",
   ],
 ];
 

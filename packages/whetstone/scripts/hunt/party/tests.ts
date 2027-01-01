@@ -38,6 +38,7 @@ import {
 import { hallMoves } from "./hall-moves.js";
 import { hallEntry } from "./hall-entry.js";
 import { hallCrowd, hallList, hallQuests } from "./hall-quests.js";
+import { oneLogin, oneLoginQuest } from "./one-login.js";
 import { questBoard } from "./quest-board.js";
 import { elites } from "./elites.js";
 import { endless } from "./endless.js";
@@ -1356,4 +1357,6 @@ export const TESTS = [
   villageQuest,
   villageGenders,
   villageJoin,
+  oneLogin,
+  oneLoginQuest,
 ];

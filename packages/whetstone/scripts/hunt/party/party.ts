@@ -488,6 +488,11 @@ export class Party {
       .map((m) => Number(m[3]));
   }
 
+  /** What the first server has of everyone. */
+  stats() {
+    return this.servers[0]!.stats();
+  }
+
   /** Crashes PPSSPP logged, survived or not, by hunter. */
   crashes(): [string, CrashInfo][] {
     return this.members.flatMap(({ name, psp }) => {

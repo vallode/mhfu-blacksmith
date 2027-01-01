@@ -157,6 +157,11 @@ lost track of them, which it must find again. Each must be alone on the quest.
 `village-join` times Online coming on in the village: by Auto-connect, by hand, again in the
 same session, and back from a hall. It fails past 2.5 seconds the first time and 1.5 after that.
 
+`one-login` takes two hunters from the village to the list of halls, a hall and back, twice,
+then turns Online off for one and breaks the other's login. `one-login-quest` has them hunt from
+the hall. Both fail if the server counts more [logins](village-join.md#one-login) than it should,
+or a relay socket stays open.
+
 `silence` holds back one hunter's connections in a quest, the last guest's or,
 with an even seed, the host's, by a proxy between the games and the server
 (`party/weather.ts`). After 45 s of it every game must still show the others
