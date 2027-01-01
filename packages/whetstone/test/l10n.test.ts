@@ -167,6 +167,9 @@ describe("strict line-wrapping and string limits", () => {
     assert.ok(validateLimits("Fue", fireLimit).length > 0);
 
     // Beside "Out on a quest" in the list of halls.
+    const win = limitForBlobString("emergency.o", "Quest rewards x 2, and");
+    assert.equal(win.maxCols, 23, "the emergency card's win line ends at the card's edge");
+
     const minutes = limitForBlobString("hall-marks.o", " min");
     assert.deepEqual(validateLimits(" Min", minutes), []);
     assert.ok(validateLimits(" minutos", minutes).length > 0);

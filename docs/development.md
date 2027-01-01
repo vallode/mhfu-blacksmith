@@ -27,7 +27,12 @@ pnpm screenshots:optimize   # oxipng the docs/screenshots captures and check 960
 
 Run any package's own scripts with `pnpm --filter <package> <script>`.
 More: [the repository layout](repository-layout.md),
-[the site's workflow](../apps/blacksmith/README.md) (data, crafting trees,
-3D models), [the game data format](../packages/game-data/README.md),
-[deployment](deploying.md) (Cloudflare), and [in-game
-screenshots](screenshots/README.md) kept as design reference.
+[Whetstone mods & docs](../packages/whetstone/README.md),
+[Whetstone web app](../apps/whetstone/README.md),
+[Blacksmith workflow](../apps/blacksmith/README.md) (data, crafting trees, 3D models),
+[Mossie Discord bot](../apps/mossie/README.md),
+[ad hoc server](../apps/adhoc-server/README.md),
+[datamining pipeline](../packages/mhfu-extract/README.md),
+[game data format](../packages/game-data/README.md),
+[deployment](deploying.md) (Cloudflare), and
+[in-game screenshots](screenshots/README.md) kept as design reference.

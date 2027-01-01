@@ -2169,9 +2169,9 @@ test("declining more kinds than the box holds pays them once through the endless
   );
 });
 
-test("the pact is paid its share: twice on a win, once going home, nothing on a loss", () => {
+test("a pact's equipment is paid once on a win or going home, and not on a loss", () => {
   for (const [end, times] of [
-    ["win", 2],
+    ["win", 1],
     ["home", 1],
     ["lose", 0],
   ] as const) {

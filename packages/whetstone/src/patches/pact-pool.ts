@@ -235,6 +235,8 @@ export interface PactPoolEntry {
   name: string;
   /** An item's: the most one reward gives (`demandCaps`, or `scarceCaps` in the first two grades), 0 for no limit. */
   most?: number;
+  /** The hardest grade's, of what seldom drops: what a middling penalty raised to it gives (`scarceCaps`, Master's Due). */
+  few?: number;
   /** A piece's rarity, as shown (`displayRarity`). */
   rarity?: number;
   /** A piece's materials that tie it to quests: distinctive ones, and gathered ones marked `GATHERED`. */
@@ -359,7 +361,7 @@ export function pactPool(
       rewardAmount(item, value, g) ?? (g === 2 && points.has(id) ? pileAmount(item, value) : null);
     const grades = GRADE_VALUES[band].map((value, g) =>
       items
-        .flatMap((id) => {
+        .flatMap((id): Pick<PactPoolEntry, "id" | "amount" | "most" | "few">[] => {
           const item = itemValues.get(id);
           const most = demand.get(id);
           const token = band === "low" && g === 2 && tokens.has(id);
@@ -367,19 +369,20 @@ export function pactPool(
           if (!amount) return [];
           // The hardest grade is for what's rare: only the others' amounts are held down. Not what
           // no recipe takes (armor spheres): nobody hunts for those, so their price says enough.
-          const few = g < 2 && most !== undefined ? scarce.get(band)?.get(id) : undefined;
+          const few = most !== undefined ? scarce.get(band)?.get(id) : undefined;
           if (few === undefined) return [{ id, amount, most: most ?? 0 }];
           if (g === 0) return [];
+          // But for a middling penalty Master's Due raises to it, and for what the perk doubles (`item_amount`).
+          if (g === 2) return [{ id, amount, most: most ?? 0, few }];
           // Its limit too, so a hard penalty short of its own grade's never pays this one's twice over (`items_of`).
           return [{ id, amount: Math.min(amount, few), most: Math.min(most ?? Infinity, few) }];
         })
         .sort((a, b) => a.id - b.id)
-        .map(({ id, amount, most }) => ({
+        .map(({ id, ...rest }) => ({
           id,
           type: ITEM_TYPE,
-          amount,
           name: ascii(itemName(id)),
-          most,
+          ...rest,
         })),
     );
     const distinctive = distinctiveMaterials(ranked);
