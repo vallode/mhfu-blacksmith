@@ -38,6 +38,8 @@ export interface PlayerFigures {
   outRate: number;
   conns: number;
   loginsHour: number;
+  /** As ClientStats has it; not from a release before it. */
+  dropsHour?: number;
   noRelay: boolean;
   heardAgo: number;
   onlineFor: number;
@@ -440,6 +442,7 @@ export class Servers {
       c.since = players!.at - p.onlineFor;
       // Here, those it made here before it moved.
       c.loginsHour += p.loginsHour;
+      c.dropsHour += p.dropsHour ?? 0;
     }
   }
 
@@ -511,14 +514,14 @@ export class PlayerReport {
     const out: Record<string, PlayerFigures> = {};
     const next: typeof this.last = new Map();
     for (const [mac, c] of Object.entries(this.clients())) {
-      const { bytesIn, bytesOut, conns, loginsHour, noRelay = false, ping } = c;
+      const { bytesIn, bytesOut, conns, loginsHour, dropsHour, noRelay = false, ping } = c;
       const was = this.last.get(mac);
       // Fewer than before: a connection has closed.
       const rate = (n: number, before?: number) =>
         before === undefined ? 0 : Math.round(Math.max(n - before, 0) / seconds);
       next.set(mac, { bytesIn, bytesOut });
       out[mac] = {
-        ...{ bytesIn, bytesOut, conns, loginsHour, noRelay },
+        ...{ bytesIn, bytesOut, conns, loginsHour, dropsHour, noRelay },
         ...{ inRate: rate(bytesIn, was?.bytesIn), outRate: rate(bytesOut, was?.bytesOut) },
         ...{ heardAgo: now - (c.heardAt ?? now), onlineFor: now - (c.since ?? now) },
         ...(ping && { ping }),

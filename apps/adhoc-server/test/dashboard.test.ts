@@ -404,6 +404,7 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
             conns: 1,
             logins: 1,
             loginsHour: 1,
+            dropsHour: 0,
             heardAt: now,
           },
           "0200000000bb": {
@@ -412,6 +413,7 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
             conns: 1,
             logins: 1,
             loginsHour: 1,
+            dropsHour: 0,
             heardAt: now,
           },
           "0200000000cc": {
@@ -420,6 +422,7 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
             conns: 1,
             logins: 1,
             loginsHour: 1,
+            dropsHour: 0,
             heardAt: now,
           },
         },
@@ -575,17 +578,25 @@ test("the list finds hunters by place, quest, trouble and words, and a press ope
         group: "MHP2Q001",
         quest: "Sinking <Feeling>",
       },
-      ...{ loginsHour: 1, offset: 5000, hunter: true },
+      ...{ loginsHour: 1, dropsHour: 0, offset: 5000, hunter: true },
       ...{ ping: { lowMs: 42 }, weapon: { kind: 7, name: "Long Sword <x>" } },
     },
     "0200000000bb": {
-      ...{ ...player, name: "B", noRelay: true, loginsHour: 10, hunter: false, group: "POKKE" },
+      ...{
+        ...player,
+        name: "B",
+        noRelay: true,
+        loginsHour: 10,
+        dropsHour: 3,
+        hunter: false,
+        group: "POKKE",
+      },
       ping: { lowMs: 250 },
     },
     // Only relay sockets, and one on a server that says nothing of its players.
-    "0200000000cc": { ...player, logins: 0, loginsHour: 0 },
+    "0200000000cc": { ...player, logins: 0, loginsHour: 0, dropsHour: 0 },
     "0200000000dd": {
-      ...{ ...player, heardAt: undefined, name: "D", server: 1, loginsHour: 0 },
+      ...{ ...player, heardAt: undefined, name: "D", server: 1, loginsHour: 0, dropsHour: 0 },
       ...{ group: "MHP2A001", hunter: true },
     },
   };
@@ -617,6 +628,7 @@ test("the list finds hunters by place, quest, trouble and words, and a press ope
   assert.match(byId.get("file-now")!.innerHTML, /<strong>No relay<\/strong>.*<strong>Drops out</);
   let about = fileOf(byId);
   assert.equal(about["Logins, 1 h"], "10");
+  assert.equal(about["Drops, 1 h"], "3");
   assert.equal(about.Ping, "250 ms");
   assert.equal(about["Port offset"], "\u2013");
   assert.equal(about.Linked, "No");
@@ -629,7 +641,8 @@ test("the list finds hunters by place, quest, trouble and words, and a press ope
   };
   set("0200000000bb", { loginsHour: 20 });
   assert.equal(fileOf(byId)["Logins, 1 h"], "20+");
-  set("0200000000bb", { loginsHour: 2 });
+  // Nor are many logins a connection that drops.
+  set("0200000000bb", { dropsHour: 2 });
   assert.doesNotMatch(byId.get("file-now")!.innerHTML, /Drops out/);
 
   const press = (mac: string) =>
@@ -766,7 +779,15 @@ test("linked servers: a column and a line each, all of them together, and what c
   const server = (id: number, short: string, name: string, more = {}) => ({
     ...{ id, short, name, connected: true, fresh: true, ...more },
   });
-  const client = { name: "A", conns: 3, logins: 1, loginsHour: 1, bytesIn: 9, bytesOut: 9 };
+  const client = {
+    name: "A",
+    conns: 3,
+    logins: 1,
+    loginsHour: 1,
+    dropsHour: 0,
+    bytesIn: 9,
+    bytesOut: 9,
+  };
   const live = (more: object, clients: object = {}) => ({
     ...{ at: now, users: 5, halls: [], groups: [], clients },
     servers: [
@@ -1086,6 +1107,7 @@ test("hidden tabs are skipped on updates and drawn from current state when switc
     conns: 1,
     logins: 1,
     loginsHour: 1,
+    dropsHour: 0,
     heardAt: at,
     bytesIn: 1,
     bytesOut: 1,

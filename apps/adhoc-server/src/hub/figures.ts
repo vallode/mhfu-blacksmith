@@ -5,7 +5,7 @@ import { fieldText, NICKNAME_LEN } from "../protocol.js";
 import type { HeldWeapon } from "../quest-log.js";
 import type { Presence } from "../stats.js";
 import { type Counters, Conn, groupName } from "./conn.js";
-import { LINK_GROUP, HOUR_MS } from "./constants.js";
+import { LINK_GROUP } from "./constants.js";
 import type { HubCore } from "./core.js";
 import type { Link } from "./options.js";
 
@@ -20,7 +20,7 @@ export interface Counts {
 
 /**
  * A player in /stats, by MAC: their connections' counters summed, and what
- * the dashboard flags (no relay, a shared MAC, a reconnect loop, gone quiet).
+ * the dashboard flags (no relay, a shared MAC, a connection that keeps dropping, gone quiet).
  */
 export interface ClientStats extends Counters {
   /** Their PPSSPP nickname. */
@@ -53,6 +53,8 @@ export interface ClientStats extends Counters {
   server?: number;
   /** Logins on this MAC in the last hour (LOGINS_KEPT at most). */
   loginsHour: number;
+  /** How many of their logins were cut off in the last hour (sessions.ts's wasCutOff; LOGINS_KEPT at most). */
+  dropsHour: number;
   /** The quest they're out on from a hall, by name; "" when it isn't known which. */
   quest?: string;
   /** What they hunt with, once their disc has said (quest-log.ts). */
@@ -196,7 +198,6 @@ export class Figures {
   }
 
   private clientsOf(conns: Iterable<Conn>): Record<string, ClientStats> {
-    const now = this.hub.now();
     const clients: Record<string, ClientStats> = {};
     for (const conn of conns) {
       if (!conn.mac || conn.stream) continue;
@@ -209,6 +210,7 @@ export class Figures {
         logins: 0,
         relays: 0,
         loginsHour: 0,
+        dropsHour: 0,
       });
       c.conns++;
       c.msgsIn += conn.counters.msgsIn;
@@ -235,9 +237,9 @@ export class Figures {
           c.server = conn.server;
           c.noRelay = conn.noRelay;
           if (conn.offset !== undefined) c.offset = conn.offset;
-          c.loginsHour = (this.hub.sessions.loginsOf.get(conn.mac) ?? []).filter(
-            (at) => now - at < HOUR_MS,
-          ).length;
+          const { sessions } = this.hub;
+          c.loginsHour = sessions.inLastHour(sessions.loginsOf, conn.mac);
+          c.dropsHour = sessions.inLastHour(sessions.dropsOf, conn.mac);
         }
       } else c.relays++;
     }

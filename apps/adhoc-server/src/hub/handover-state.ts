@@ -54,6 +54,7 @@ export interface HubState {
   totals: HubCore["totals"];
   /** Optional: an older release's state has none. */
   loginsOf?: Map<string, number[]>;
+  dropsOf?: Map<string, number[]>;
   /** Optional, likewise. */
   relayHelped?: Map<string, number>;
   /** Other servers' players; places past the end of `conns` are in here. */
@@ -126,6 +127,7 @@ export class Handover {
       welcomed: this.hub.chat.welcomed,
       totals: { ...this.hub.totals },
       loginsOf: this.hub.sessions.loginsOf,
+      dropsOf: this.hub.sessions.dropsOf,
       relayHelped: this.hub.chat.relayHelped,
     };
     this.hub.registry.conns.clear();
@@ -200,6 +202,7 @@ export class Handover {
     for (const ports of this.hub.seats.pdps.values())
       this.hub.offsets.reoffset([...ports.values()][0]!);
     for (const [mac, times] of state.loginsOf ?? []) this.hub.sessions.loginsOf.set(mac, times);
+    for (const [mac, times] of state.dropsOf ?? []) this.hub.sessions.dropsOf.set(mac, times);
     for (const [mac, at] of state.relayHelped ?? []) this.hub.chat.relayHelped.set(mac, at);
     // Optional too: an older release's state has none of these.
     for (const [mac, vouch] of state.vouches ?? []) this.hub.identities.vouches.set(mac, vouch);

@@ -145,6 +145,7 @@ export class HubCore {
           ...(reason === "logged in again" && { replaced: true }),
         });
       else if (isToldOf(conn)) this.federation.tell({ t: "gone", id: conn.id });
+      if (conn.kind === "ctl" && conn.mac) this.sessions.noteEnd(conn, reason);
       this.journal.logDrop(conn, reason);
     }
     this.outbox.pending.delete(conn);

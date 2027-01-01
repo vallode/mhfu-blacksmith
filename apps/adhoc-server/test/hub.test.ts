@@ -2248,6 +2248,42 @@ test("stats: each player's logins, relay sockets, recent logins, offset and when
   assert.equal(hub.stats().clients["020000000001"]!.loginsHour, 0);
 });
 
+test("stats: a login that was cut off is a drop, one the game ended after leaving isn't", () => {
+  let now = 1_000;
+  const make = () => new Hub({ flushMs: 0, now: () => now });
+  const first = make();
+  const drops = (hub = first) => hub.stats().clients["020000000001"]!.dropsHour;
+  const end = (group: boolean, leave: boolean, reason?: string) => {
+    const ctl = logIn(first, 1)[0]!;
+    if (group) first.data(ctl, connect("POKKE"));
+    if (leave) first.data(ctl, Uint8Array.of(OPCODE_DISCONNECT));
+    now += 1_000;
+    first.closed(ctl, reason);
+  };
+  // To a hall or off to a quest, then a look at the list of halls.
+  end(true, true);
+  end(false, false);
+  // PPSSPP closed in the village, a lost connection, a phone in the background; then this server's own doing.
+  end(true, false);
+  end(true, false, "connection reset (ECONNRESET)");
+  end(false, false, "silent for 180 s");
+  end(true, false, "the server stopped");
+  logIn(first, 1);
+  assert.equal(first.stats().clients["020000000001"]!.loginsHour, 7);
+  assert.equal(drops(), 3);
+
+  // The next release's process goes on from there.
+  const { state, links } = first.handOver();
+  const next = make();
+  next.takeOver(
+    state,
+    links.map(() => new FakeLink()),
+  );
+  assert.equal(drops(next), 3);
+  now += 3_600_000;
+  assert.equal(drops(next), 0);
+});
+
 test("stats: two open logins on one MAC show as two, the newest's name and place", () => {
   const hub = new Hub({ flushMs: 0 });
   logIn(hub, 1);
