@@ -53,6 +53,7 @@
 #include "away.h"
 #include "languages.h"
 #include "net.h"
+#include "net-keep.h"
 
 /* Found per disc. */
 extern u8 *const rf_ghost_players[]; /* the players table's global */
@@ -898,8 +899,10 @@ static void talk(void) {
  * The Gathering Hall's own bring-up (online) starts over the ghosts' net,
  * clearing the net code's state; its sceNetInit is a tick or more later, so
  * a pad frame comes between. Everything the ghosts brought up goes down at
- * once here, so the hall's bring-up finds it down.
+ * once here, so the hall's bring-up finds it down; but for the login, which
+ * it takes over (net-keep.c).
  */
+u32 rf_ghost_net_off(void) { return rf_ghost_box.net == NET_OFF; }
 static void drop_scan_handler(void);
 static void hand_over(void) {
   close_socket();
@@ -908,9 +911,12 @@ static void hand_over(void) {
     ((call_fn)rf_ghost_disconnect)();
     ((handler_fn)rf_ghost_del_handler)(handler);
   }
-  if (progress >= 3) ((call_fn)rf_ghost_ctl_term)();
-  if (progress >= 2) ((call_fn)rf_ghost_adhoc_term)();
-  if (progress >= 1) ((call_fn)rf_ghost_net_term)();
+  /* Out of its group, a net that was on stays logged in for the hall's. */
+  if (!rf_keep_end() && (rf_ghost_box.net != NET_ON || !rf_keep_now())) {
+    if (progress >= 3) ((call_fn)rf_ghost_ctl_term)();
+    if (progress >= 2) ((call_fn)rf_ghost_adhoc_term)();
+    if (progress >= 1) ((call_fn)rf_ghost_net_term)();
+  }
   progress = 0;
   direct = 0;
   rf_ghost_box.net = NET_OFF; /* `want` kept: the row stays ON, and the net comes up again after the hall */
@@ -1203,7 +1209,7 @@ static void network(u32 town) {
       go_down(FINE); /* off to a quest meanwhile: up again in the village */
       return;
     }
-    if (net_frames < LOGIN_WAIT || join_direct()) return;
+    if ((net_frames < LOGIN_WAIT && !rf_keep_used()) || join_direct()) return;
     if (start_scan() < 0) {
       give_up(FAILED);
       return;
@@ -2541,6 +2547,7 @@ static void town(u8 *table) {
       if (!rf_ghost_box.want && !(*rf_kept & RF_KEPT_OFFLINE)) set_on(1);
     }
   }
+  rf_keep_frame(hall_online || (rf_ghost_box.want && !departed));
   network(town_now);
   crowd = 0;
   if (!village) {
@@ -2777,6 +2784,7 @@ void rf_village_ghosts_init(u32 reason, u8 *save) {
   rf_ghost_box.net = NET_OFF;
   rf_ghost_box.want = 0;
   trouble = FINE;
+  rf_keep_init();
   /*
    * Left at the bed for the title while online, the net is still up as a save
    * loads, and all that says so here is wiped (every feature's statics are, as

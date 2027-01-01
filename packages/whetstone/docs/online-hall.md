@@ -335,7 +335,8 @@ y, sprite)` (EU 0x0882A9DC, JP and FUC 0x0882B078), called from EU
   takes the icon's place as in the hall. The loop's other tags in the village are the
   ghosts' templates', which are left alone. link.c has proven the
   village login on the ghosts' socket, so no HELLO goes out on this one.
-- **Proof.** The hall is a server login of its own, after the village's, and
+- **Proof.** The hall can be a server login of its own, as it is with Online
+  off in the village ([one login](village-join.md#one-login) otherwise), and
   the server knows whose mark is whose by the linked hunter a login has
   proven. So once the first MARKS comes back, a linked save sends HELLO on
   this socket (at once, then every 10 seconds, 30 at most, until KNOWN or

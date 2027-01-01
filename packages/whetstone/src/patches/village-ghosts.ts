@@ -61,7 +61,16 @@ import { findQuestTown } from "./contract-fee.js";
 import { findQuestLoadSites, type HookCall } from "./game-hooks.js";
 import { ADHOC_JOIN } from "./more-imports.js";
 import { ppssppSetupTable } from "./ppsspp-setup.js";
-import { codeSegment, jalTo, jalsTo, luiLwAddress, maskImmediates, type Segment } from "./mips.js";
+import {
+  codeSegment,
+  jalTo,
+  jalsTo,
+  jumpTarget,
+  luiLwAddress,
+  maskImmediates,
+  type Segment,
+  segmentWords,
+} from "./mips.js";
 import { findExtraHunter } from "./extra-hunter.js";
 import { buildGhostGear } from "./ghost-gear.js";
 import { buildGhostMeshes } from "./ghost-mesh.js";
@@ -104,6 +113,10 @@ const IMPORTS = {
   rf_ghost_ctl_term: 0x9d689e13, // sceNetAdhocctlTerm
   rf_ghost_adhoc_term: 0xa62c6f57, // sceNetAdhocTerm
   rf_ghost_net_term: 0x281928a9, // sceNetTerm
+  // What starts each of those, which net-keep.c answers on a login that was kept.
+  rf_keep_net_init: 0x39af39a6, // sceNetInit
+  rf_keep_adhoc_init: 0xe1d621d7, // sceNetAdhocInit
+  rf_keep_ctl_init: 0xe26f226e, // sceNetAdhocctlInit
   rf_ghost_scan: 0x08fff7a0, // sceNetAdhocctlScan
   rf_ghost_scan_info: 0x81aee1be, // sceNetAdhocctlGetScanInfo
   rf_ghost_add_handler: 0x20b317a0, // sceNetAdhocctlAddHandler
@@ -361,6 +374,39 @@ export function netconfCall(game: GameData): { call: number; target: number } | 
   return { call: calls[0]!, target };
 }
 
+/** The net code's call of its bring-up's step (EU 0x088ACB60), from its tick. */
+const UP_STEP = 0x44;
+
+/**
+ * The net code's one call of each library's start and end, and of the
+ * bring-up's step, all hooked to keep a login from place to place
+ * (`blob/net-keep.c`), and that step.
+ */
+function keepCalls(
+  eboot: Buffer,
+  segment: Segment,
+  externs: Record<string, number>,
+): { calls: HookCall[]; up: number } | string {
+  const words = segmentWords(eboot, segment);
+  const at = externs.rf_ghost_tick! + UP_STEP;
+  const up = jumpTarget(words(at), at);
+  const calls: HookCall[] = [];
+  for (const target of [
+    up,
+    externs.rf_keep_net_init!,
+    externs.rf_keep_adhoc_init!,
+    externs.rf_keep_ctl_init!,
+    externs.rf_ghost_ctl_term!,
+    externs.rf_ghost_adhoc_term!,
+    externs.rf_ghost_net_term!,
+  ]) {
+    const [call, ...more] = jalsTo(eboot, segment, target);
+    if (call === undefined || more.length) return "the net code's start and end don't match";
+    calls.push({ call, target });
+  }
+  return calls[0]!.call === at ? { calls, up } : "the net code's bring-up doesn't match";
+}
+
 /** Every EBOOT call to the game's save and message dialog init and status functions. */
 function dialogCalls(
   eboot: Buffer,
@@ -439,6 +485,8 @@ export const villageGhosts: LoaderFeature = {
     if (typeof netconf === "string") return netconf;
     const dialogs = dialogCalls(game.eboot, sites.segment, externs);
     if (typeof dialogs === "string") return dialogs;
+    const keep = keepCalls(game.eboot, sites.segment, externs);
+    if (typeof keep === "string") return keep;
     // The equipment's cache is the end of the load arena, given back when the game runs out of it.
     const heap = findHeapAlloc(game.eboot, game.lobbyTask);
     if (typeof heap === "string") return heap;
@@ -447,6 +495,7 @@ export const villageGhosts: LoaderFeature = {
       externs: {
         ...externs,
         ...heap.externs,
+        rf_keep_up: keep.up,
         rf_ghost_solid: settings["online.villageHunters"] === "normal" ? 2 : 1,
         rf_ghost_auto: settings["online.autoConnect"] ? 2 : 1,
       },
@@ -461,6 +510,7 @@ export const villageGhosts: LoaderFeature = {
         netconf,
         ...dialogs,
         heap.call,
+        ...keep.calls,
       ],
       finish: (applied, inMenu) =>
         onlinePartReport(

@@ -11,7 +11,8 @@ back from a hall. `hunt party village-join` times it on a local server.
 1. **Bring-up.** The game's own net code starts the libraries. PPSSPP logs in
    to the server on a thread of its own meanwhile, and a scan or a join
    stops the game until that's done, so the blob gives it 6 frames
-   (`NET_LOGIN`, `LOGIN_WAIT`).
+   (`NET_LOGIN`, `LOGIN_WAIT`). On a login [kept from the last place](#one-login)
+   there's nothing to wait for.
 2. **Scan**, for the beacon, which only Whetstone's server lists
    (`sceNetAdhocctlScan`, with an adhocctl handler of the blob's own that hears
    its end: PPSSPP leaves the scanning state only with that event, a second in,
@@ -52,6 +53,37 @@ this one in the village, not a second.
 
 **After a hall** the net waits for the game's own to be down for 5 frames
 (`AFTER_DOWN`), or 4 seconds at most (`AFTER_HALL`), where it always waited the 4.
+
+## One login
+
+The village, the list of Online Gathering Halls and each hall bring the net up
+from nothing and take it all down again, and PPSSPP logs out of the server and in
+again each time. From the village to the list, a hall, its quests and back is now
+one login (`blob/net-keep.c`); it was a login for each of them but the quests.
+
+The net code still goes through all its steps, and leaves its group, its handler
+and its sockets behind in each place. Only its calls that end the libraries
+(`sceNetAdhocctlTerm`, `sceNetAdhocTerm`, `sceNetTerm`) and start them again
+(`sceNetInit`, `sceNetAdhocInit`, `sceNetAdhocctlInit`) are answered without
+being made. All six have to be: any of them ends PPSSPP's login. The next bring-up
+waits for the last group to be left (`sceNetAdhocctlGetState`, about 4 frames), as
+PPSSPP refuses a scan or a join before that.
+
+A login is kept when the net left its group with no error, and had got
+through to Whetstone's server. It ends, all the way down:
+
+- with Online off, as soon as no hall is in the way;
+- on a village quest;
+- 20 seconds after the last net went down, if no other came up (`HOLD`);
+- after 40 nets (`MOST`): PPSSPP remembers everyone met on a login, 256 at
+  most, and then hears of nobody new;
+- when the village's Online takes the net down by itself: a failure, a silent
+  server, or the player;
+- when a save is loaded.
+
+A login lost while it's kept is one PPSSPP makes again by itself with the next
+scan or join. `hunt party one-login` and `one-login-quest` count the logins on a
+local server, and the sockets left open.
 
 ## Auto-connect
 
