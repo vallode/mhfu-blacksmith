@@ -416,7 +416,7 @@ test("the window ticks and unticks the one under the cursor, and wraps round", (
   assert.equal(texts.length, 2 + 16 * 2);
   for (const name of ["English", "Español", "Français", "Русский", "日本語", "中文"])
     assert.ok(texts.includes(name), name);
-  assert.equal(texts.at(-1), "~B01 Tick   ~B00 Back");
+  assert.equal(texts.at(-1), "~B01 Tick");
   assert.equal(w.ticked(), 1);
   assert.equal(w.press(BUTTON.cross), 0);
   assert.equal(g.own(), EN | JA);

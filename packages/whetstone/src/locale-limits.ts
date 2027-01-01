@@ -156,6 +156,20 @@ export function limitForBlobString(objectName: string, english: string): StringL
   if (objectName === "hall-entry.o") {
     return { maxCols: 24, maxLines: 1, note: "A map's name (max 24 cols, 1 line)." };
   }
+  // The Wishlist's tabs, then how many materials are short, up to the page's arrows (`draw_right_list`).
+  const wishlistTabs: Record<string, number> = { Items: 5, Mats: 4, " short": 7 };
+  if (objectName === "wishlist.o" && wishlistTabs[english]) {
+    const maxCols = wishlistTabs[english];
+    return {
+      maxCols,
+      maxLines: 1,
+      note: `Wishlist tab, or how many materials are short, side by side (max ${maxCols} cols, 1 line).`,
+    };
+  }
+  // A question's answers (`rf_answers`), on the Request Board's strip, 112 wide.
+  if (objectName === "runtime.o" && english.includes("[")) {
+    return { maxCols: 16, maxLines: 1, note: "A question's answers (max 16 cols, 1 line)." };
+  }
   // Gathering Hall markers & server error box (`hall-marks.c`)
   if (objectName === "hall-marks.o") {
     if (enLines > 1) {
@@ -403,6 +417,10 @@ export function limitForBlobString(objectName: string, english: string): StringL
         wrap: canAutoWrap,
         note: `Guild perks notice / dialog (max ${Math.max(36, maxEnLineCols + 2)} cols × ${enLines} lines).`,
       };
+    }
+    // On the deposit slip's last line, 40 columns, before the answers.
+    if (english === "~C00Deposit and buy?") {
+      return { maxCols: 23, maxLines: 1, note: "Deposit question (max 23 cols, 1 line)." };
     }
     // `scripts/editor/page.js`: EFFECT_COLUMNS = 64 for single-line perk descriptions.
     if (english.endsWith(".") || maxEnLineCols > 26) {

@@ -257,6 +257,13 @@ each was made on. PPSSPP's own slots are saved over all the time.
 - Headless presses on the EU disc: × (`0x4000`) talks to an NPC, □ (`0x8000`)
   opens a box or departs, ○ (`0x2000`) backs out of a menu.
 
+## Drawing in the game
+
+Before adding or changing a window, a menu, a notice or a HUD mark, read
+[`docs/ui.md`](docs/ui.md), the UI book: which surface to use, the shared code
+that draws it, and the colours, buttons and limits. `pnpm --filter whetstone hunt book <word>`
+gives pictures of a section. A new kind of piece gets a section there.
+
 ## Showing a change
 
 A clearly visual change (a new screen or window, a layout, the HUD's look, a

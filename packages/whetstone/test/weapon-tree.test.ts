@@ -515,7 +515,7 @@ test("the weapon card's rarity colour, slots and sharpness gauge, and the list i
     assert.ok(d.args[3]! + 16 <= edge, "the icons");
   }
   assert.ok(
-    f.rects.every((r) => r.y + r.h <= edge),
+    f.rects.every((r) => r.y + r.h <= edge || r.y >= f.box.bottom), // under it, the buttons' strip
     "the lines and scroll bar",
   );
 
@@ -981,6 +981,33 @@ test("the help names what □ opens on: the weapon itself, or its stats if they 
   s.frame(SELECT);
   s.frame(SQUARE);
   assert.match(help(), /~B03 Stats$/);
+});
+
+test("the help keeps inside the screen: with every button's word in it, the D-pad's goes", () => {
+  const sides: number[] = [];
+  const s = smithy({
+    melee: MELEE.map((w) => (w.id === 4 ? { ...w, create: [[100, 1]] } : w)),
+    creates: [{ kind: KIND_MELEE, id: 4, type: GS, create: [[101, 2]] }],
+    wishlist: true,
+    onSide: (to) => sides.push(to),
+  });
+  s.cpu.setU16(SAVE + 0x342c, 101);
+  s.cpu.setU16(SAVE + 0x342e, 2);
+  const help = (pressed: number) => {
+    const line = s.frame(pressed).placed.at(-1)!;
+    const columns = line.text.replaceAll(/~B\d\d/g, "..").length;
+    assert.equal(line.x + columns * 6, 468, "it ends at the windows' right edge");
+    assert.ok(line.x >= 14, line.text);
+    return line.text;
+  };
+  assert.match(help(CROSS), /^~B09 Move {2}~B04~B05 Class .*~B06 Favorite$/, "room for all");
+  help(B.down); // Buster Sword: three ways to make it
+  assert.match(help(TRIANGLE), /^~B04~B05 Class .*~B02 Materials .*~B06 Favorite$/);
+  assert.deepEqual(
+    sides.slice(-4),
+    [1, -1, 1, 2],
+    "under the right window, where HUD width puts it",
+  );
 });
 
 test("× on a bowgun in the box that can be made again makes another; △ goes to its Improve list", () => {

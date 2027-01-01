@@ -1,5 +1,5 @@
 /**
- * `hunt scenes | tour | shot | compare`: pictures of the game's screens, of
+ * `hunt scenes | tour | shot | compare | book`: pictures of the game's screens, of
  * this checkout's Whetstone and of the one it left main at.
  */
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { FLAT_OUT, SHARES, takeRoom, TOURS } from "../room.js";
+import { pick, readPage, writeBook } from "./book.js";
 import {
   branchPoint,
   type Build,
@@ -22,11 +23,12 @@ import { shoot } from "./shoot.js";
 import { parseSteps } from "./steps.js";
 import { asked, chosen, pictureOf, stateOf, tour } from "./tour.js";
 
-export const TOUR_COMMANDS = ["scenes", "tour", "shot", "compare"];
+export const TOUR_COMMANDS = ["scenes", "tour", "shot", "compare", "book"];
 export const TOUR_USAGE = `hunt scenes
 hunt tour [scene | family-]... [--jobs 8]
 hunt shot <scene> "<steps>" [--every] [--out picture.png]
-hunt compare [scene | family-]... [--steps "..." [--name n]] [--against ref] [--out folder] [--jobs 8]`;
+hunt compare [scene | family-]... [--steps "..." [--name n]] [--against ref] [--out folder] [--jobs 8]
+hunt book [word of a section]... [--out folder] [--jobs 8]`;
 
 /** Less than this of a picture changed, and it's most likely a cloud or a villager. */
 const SLIGHT = 0.005;
@@ -87,6 +89,20 @@ export async function tourMain(argv: string[]): Promise<number> {
         every: values.every,
       });
       console.log(png);
+      return 0;
+    });
+  }
+
+  if (command === "book") {
+    const parts = pick(readPage(), names);
+    const wanted = new Set(parts.flatMap((s) => s.shots.map((shot) => shot.scene)));
+    const out = values.out ? typed(values.out) : path.join(TOURS, "book", CHECKOUT);
+    const build = await buildOf(OWN);
+    return withPictures(build, async () => {
+      const failed = wanted.size ? await take(build, chosen([...wanted]), jobs) : new Map();
+      say(failed);
+      if (failed.size) return 1;
+      console.log(await writeBook(parts, (scene) => pictureOf(build.dir, scene), out));
       return 0;
     });
   }

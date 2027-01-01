@@ -330,6 +330,8 @@ static void draw_choices(u8 *hud, u8 *printer, const weapon_record *r) {
   }
 }
 
+static u8 no; /* the question's cursor is on No */
+
 /* The window under the question: what the row does, and what it takes. */
 static void draw_help(u8 *hud, u8 *printer, const weapon_record *r) {
   const s32 y = HELP_Y + 10;
@@ -360,7 +362,7 @@ static void draw_help(u8 *hud, u8 *printer, const weapon_record *r) {
     say_at(printer, LEFT_IN, y + 4 * ROW_H, RED, "Not enough zenny.");
   } else if (view == CONFIRM) {
     start();
-    put(rf_confirm_is_cross() ? "~B01 Yes  ~B00 No" : "~B00 Yes  ~B01 No");
+    put(rf_answers(no));
     print(printer, LEFT_IN, y + 4 * ROW_H, WHITE);
   }
 }
@@ -412,7 +414,15 @@ static void run_weapon(u8 *object, u32 buttons) {
     return;
   }
   if (view == CONFIRM) {
+    const u32 to = rf_answer_step(no, buttons);
+    if (to != no) sound(object, SOUND_MOVE);
+    no = (u8)to;
     if (!(buttons & rf_confirm_button())) return;
+    if (no) {
+      view = CHOOSE;
+      sound(object, SOUND_BACK);
+      return;
+    }
     const u32 held = boons_held(r);
     if (!affordable(r)) {
       sound(object, SOUND_REFUSED);
@@ -440,6 +450,7 @@ static void run_weapon(u8 *object, u32 buttons) {
       return;
     }
     view = CONFIRM;
+    no = 1; /* a second press of confirm spends nothing */
   } else if (start_naming(r)) {
     view = NAMING;
   } else {

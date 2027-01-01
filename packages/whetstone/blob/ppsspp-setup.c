@@ -77,7 +77,6 @@ static char out[4096]; /* more than the file, as a rule: it goes in one write; w
 static char in[4096]; /* ppsspp.ini is some 40 KB, and PPSSPP takes 100 us or more a read */
 static u32 in_at, in_size;
 static char line[1024];
-static char shown[640]; /* a translation is longer, and in Japanese three bytes a character */
 RF_TOWN_END
 static u32 out_size;
 static u32 failed;
@@ -360,17 +359,10 @@ static u32 buttons(u32 b) {
 
 void rf_link_window(u8 *hud, const char *shown); /* link.c's */
 
-#define BUTTON_ROW 8 /* the ninth, link.c's last */
 static void draw(u8 *hud, u8 *printer) {
   (void)printer;
   if (!rf_town_ready()) return;
-  char *p = rf_copy(shown, rf_setup_says[written() ? SAYS_WRITTEN : SAYS_NOT_WRITTEN]);
-  /* The button on the window's last line, however many the text takes. */
-  u32 row = 0;
-  for (const char *s = shown; s < p; s++) row += *s == '\n';
-  for (; row < BUTTON_ROW; row++) *p++ = '\n';
-  *rf_copy(rf_copy(p, rf_confirm_is_cross() ? "~B01" : "~B00"), rf_setup_says[SAYS_CLOSE]) = 0;
-  rf_link_window(hud, shown);
+  rf_link_window(hud, rf_setup_says[written() ? SAYS_WRITTEN : SAYS_NOT_WRITTEN]);
 }
 static const struct rf_panel panel = {draw, buttons};
 

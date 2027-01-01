@@ -265,8 +265,8 @@ static inline u32 rf_utf8_col(const char *s) {
   if ((c & 0xe0) == 0xc0) return 1; /* Latin-1 Supplement (á, é, í, ó, ú, ñ, ü, ¡, ¿, …) */
   return 2;
 }
-/* Display columns `s` takes, skipping ~Cxx colour codes and counting ~Bxx/~Ixx icons as 2. */
-static inline u32 rf_columns(const char *s) {
+/* Display columns `s` takes, skipping ~Cxx colour codes and counting ~Bxx/~Ixx icons as 2. Once an object, as rf_copy. */
+static inline __attribute__((noinline)) u32 rf_columns(const char *s) {
   u32 cols = 0;
   while (*s) {
     if (s[0] == '~' && s[1] && s[2] && s[3]) {

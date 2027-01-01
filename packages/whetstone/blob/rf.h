@@ -1650,6 +1650,18 @@ static inline int rf_smithy_improve_box(const u8 *smithy) {
 }
 #define RF_HINT_TEXT_X_SELECT 22
 void rf_button_hint(u8 *printer, u32 x, u32 y, const char *icon, u32 text_x, const char *text);
+/*
+ * What a window's buttons do ("~B01 Wear  ~B03 Take off"), a line or more:
+ * white, each line ending at `right`, the last at `y` (runtime.c). Back is never
+ * said: it's the same button everywhere (docs/ui.md).
+ */
+void rf_hints(u8 *printer, u32 right, u32 y, const char *text);
+/*
+ * A question's answers, as the game's own draws them, with the cursor on No
+ * or on Yes, and where the cursor is after the buttons `b` (runtime.c).
+ */
+const char *rf_answers(u32 no);
+u32 rf_answer_step(u32 no, u32 b);
 
 /*
  * 60 FPS (frames60.c) tells one model from another, between two frames'

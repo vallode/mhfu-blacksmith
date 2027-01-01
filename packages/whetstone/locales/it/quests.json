@@ -62,7 +62,6 @@
       "All hunts": "",
       "Page ": "",
       "Weapon": "",
-      "Close": "",
       "Attack": "",
       "Effects": "",
       "Defense": "",
@@ -147,9 +146,6 @@
     "item-list.o": {
       "Every item, and where to find it.": "",
       "Item List": "",
-      "Look up ": "",
-      "See item ": "",
-      "Back": "",
       "Monsters": "",
       "Quests": "",
       "Gather": "",
@@ -177,16 +173,16 @@
       " points, ": "",
       " each": "",
       " time": "",
-      " times": ""
+      " times": "",
+      " Look up": "",
+      " See item": ""
     },
     "quest-end.o": {
       "~B06 End Quest": "",
       "End Quest": "",
       "Finish the quest now and\ngo on to the rewards.": "",
       "Go on to the rewards now?\nAnything not carved or\ngathered yet is left behind.": "",
-      "~C05End Quest~C00": "",
-      " Yes    ~C02[No]~C00": "",
-      "~C02[Yes]~C00    No ": ""
+      "~C05End Quest~C00": ""
     },
     "quest-time.o": {
       "TimeSpent:": ""
