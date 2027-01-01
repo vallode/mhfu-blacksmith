@@ -42,6 +42,7 @@ const FREE_FN = 0x08852df8;
 const TAKE_FN = 0x09ae7e30;
 const SORT_FN = 0x088292ac;
 const SPEND_FN = 0x09aa5c80;
+const NO_BULLETS_FN = 0x088da1b0;
 const RESTORE_FN = 0x088741d4;
 const UNLEND_FN = 0x0887eb20;
 const UNLEND_SCHOOL_FN = 0x0887ea88;
@@ -94,6 +95,7 @@ function boot(o: { slots?: number; quest?: boolean } = {}) {
       rf_pouch_take: TAKE_FN,
       rf_pouch_sort: SORT_FN,
       rf_pouch_spend: SPEND_FN,
+      rf_pouch_no_bullets: NO_BULLETS_FN,
       rf_pouch_restore: RESTORE_FN,
       rf_pouch_unlend: UNLEND_FN,
       rf_pouch_unlend_school: UNLEND_SCHOOL_FN,
@@ -993,6 +995,45 @@ test("the smithy's spend takes what the save's first stack lacks from the other 
   assert.deepEqual(g24.ask(SPEND_FN, 5, 4), { handled: 0, result: 0, amount: 4 });
 });
 
+/** The game's no_bullets: 1 unless one of P's 24 slots holds the item it fires. */
+const firing = (g: ReturnType<typeof boot>, item: number) =>
+  g.cpu.native.set(NO_BULLETS_FN, () =>
+    range(0, 24).some((k) => g.slot(POUCH, k)[0] === item) ? 0 : 1,
+  );
+
+test("the town's no bullets warning looks in every slot, and leaves the window", () => {
+  for (const slots of [32, 40, 48]) {
+    const g = boot({ slots, quest: false });
+    g.init(0, SAVE);
+    for (const k of range(0, 24)) g.setSlot(POUCH, k, 100 + k, 1);
+    for (const k of range(24, slots - 24)) g.setSlot(W, k, 200 + k, 2);
+    for (const k of range(0, slots)) {
+      firing(g, k < 24 ? 100 + k : 200 + k);
+      const { handled, result } = g.ask(NO_BULLETS_FN, 0);
+      assert.deepEqual([handled, result], [1, 0], `slot ${k} of ${slots}`);
+      assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(0));
+    }
+    assert.deepEqual(pItems(g), range(100, 24), "P as it was");
+    firing(g, 77);
+    assert.deepEqual(g.ask(NO_BULLETS_FN, 0), { handled: 1, result: 1, amount: 0 });
+    // From a window moved on, slots before it count, and it stays there.
+    g.ask(ROOM_FN, 200 + slots - 1);
+    firing(g, 100);
+    assert.equal(g.ask(NO_BULLETS_FN, 0).result, 0);
+    assert.equal(g.cpu.u32(ORI) >>> 0, oriAt(slots - 24));
+  }
+  // 24 slots: the game's.
+  const g24 = boot({ slots: 24, quest: false });
+  g24.init(0, SAVE);
+  assert.equal(g24.ask(NO_BULLETS_FN, 0).handled, 0);
+  // Each slot asked about once where the windows don't overlap.
+  const g = boot({ slots: 48, quest: false });
+  g.init(0, SAVE);
+  firing(g, 77);
+  g.ask(NO_BULLETS_FN, 0);
+  assert.equal(g.cpu.calls.filter((c) => c.address === NO_BULLETS_FN).length, 2);
+});
+
 // The finder, on code made up for it.
 
 const BASE = 0x09a60000;
@@ -1192,6 +1233,7 @@ test(
     assert.equal(found.take, TAKE_FN);
     assert.equal(found.sort, SORT_FN);
     assert.equal(found.spend, SPEND_FN);
+    assert.equal(found.noBullets, NO_BULLETS_FN);
     assert.deepEqual(found.ebootCalls, [
       { call: 0x0881cc54, target: SORT_FN },
       { call: 0x0881dc80, target: SORT_FN },
@@ -1221,6 +1263,8 @@ test(
         call,
         target: SPEND_FN,
       })),
+      { call: 0x09a867b8, target: NO_BULLETS_FN },
+      { call: 0x09a8e330, target: NO_BULLETS_FN },
     ]);
   },
 );
@@ -1250,6 +1294,8 @@ test("findShopSites says why on a game whose code differs", { skip: EU.skip }, a
     ["counts with the box's don't match", changed(game, "eboot", 0x0885e100, 0)],
     ["smithy spend doesn't match", lobby(0x09aa5cec, 0)],
     ["smithy spend doesn't match", lobby(0x09aa5c5c, 0)],
+    ["check for bullets doesn't match", changed(game, "eboot", 0x088da278, 0)],
+    ["check for bullets doesn't match", lobby(0x09a8e330, 0)],
     ["sort of the pouch doesn't match", changed(game, "eboot", 0x088292b4, 0)],
     ["sort of the pouch doesn't match", changed(game, "eboot", 0x0881dc80, 0)],
     ["sort of the pouch doesn't match", lobby(0x09ade948, 0)],

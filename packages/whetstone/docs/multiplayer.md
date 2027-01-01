@@ -240,7 +240,7 @@ opens a window over the Whetstone window (`rf_menu_panel`, `blob/menu.c`)
 that takes every button (a face button is just a wrong entry, as the server
 only asks for directions): △ ○ × □ and the d-pad fill eight slots, drawn with the
 disc's own icons (`~B` codes, so Xbox icons show as A B X Y) and the font's
-arrows; SELECT takes the last back and START cancels. The sixth press sends
+arrows; SELECT takes the last back and START cancels. The eighth press sends
 them to the server, which links the hunter to the account that asked and
 answers with an ID and a key; the window says "Linked to _name_" and to save,
 and the server edits the Discord reply itself. While the window waits for the
@@ -250,7 +250,10 @@ that overflowed loses a packet: the server answers the same player's copy as
 it did the first, with the same ID and key, or with a WRONG that costs no
 second try (`RESENT_MS`). An answer that comes after the window gave up is
 still taken. With no relay (above) the window says so as it opens, and takes no
-buttons; the row's help points to Online's.
+buttons; the row's help points to Online's. While it waits, the back button
+and START close it; once it has its answer, confirm does too. For half a second
+after the eighth press only START does (`SETTLE`), as one press too many
+would close the window on its answer.
 
 - **Save data.** `discord_id` and `discord_key`, 16 bytes each, zero when not
   linked (`struct rf_save_data`). Not saving loses the link, and linking

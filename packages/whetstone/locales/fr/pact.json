@@ -83,12 +83,9 @@
       "Sealing...": "",
       "Ready": "",
       "Ready?": "",
-      "~B05~C10 Terms  ": "",
-      "~B03~C10 Redraw ": "",
       "You decide  ": "",
       "Host decides  ": "",
       " ready  ": "",
-      "~B09~C10 Choose  ": "",
       " Seal": "",
       " Hunt": "",
       " Not yet": "",
@@ -105,7 +102,10 @@
       "~C02Killed, not captured: no pay": "",
       "~C02Butterfingers: dropped": "",
       "~C02It fell unbroken: the pact fails the quest": "",
-      "~C02You were noticed: the pact fails the quest": ""
+      "~C02You were noticed: the pact fails the quest": "",
+      "~B05~C00 Terms  ": "",
+      "~B03~C00 Redraw ": "",
+      "~B09~C00 Choose  ": ""
     }
   }
 }

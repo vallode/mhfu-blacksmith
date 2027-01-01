@@ -61,6 +61,9 @@ int rf_chase_recall(u8 *m, u16 area);
 void rf_chase_aim(u8 *m);
 /* `m`, on its way by op 06, sent to `goal` instead. */
 void rf_chase_route(u8 *m, u16 goal);
+/* `m`, on its way by op 06, made to follow a hunter now in `goal`, by the shortest way from where
+ * it is. Not one with no goal. */
+void rf_chase_redirect(u8 *m, u16 goal);
 static inline int rf_chase_turned(const u8 *m) {
   return *(const u16 *)(m + MONSTER_ROUTE_MODE) == MODE_AREA &&
          *(const u16 *)(m + MONSTER_ROUTE_GOAL) == *(const u16 *)(m + UNIT_AREA);

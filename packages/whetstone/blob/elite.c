@@ -94,10 +94,8 @@ extern const u8 rf_elite_card[];
 #define ARRIVE_FRAMES 60 /* a called elite is watched for so long once it's in the next area */
 #define CHASE_SPEED 60    /* percent added to its animation speed while it follows */
 #define EM_CHUNK_LIMP_AREAS 0x1a8 /* s16 * of nest areas (-1 ends), or 0 */
-/* Its model's materials, its own copy: 16 bytes each from MATERIALS up to MATERIALS_END. */
-#define MATERIALS 0x58
+/* Its model's materials, its own copy: 16 bytes each from UNIT_MATERIALS up to MATERIALS_END. */
 #define MATERIALS_END 0x5c
-#define MATERIAL_BYTES 16
 #define MAX_MATERIALS 16
 #define ENTITY_BYTES 0x53b0
 /* A material's colours: diffuse RGB at +0 (then alpha), ambient RGB at +4. */
@@ -635,7 +633,7 @@ static u32 pulse(void) {
 /* Monster `m`'s own materials, and how many (0 where they aren't in it). */
 static u32 materials(u8 *m, u8 **mats) {
   u8 *end = *(u8 **)(m + MATERIALS_END);
-  *mats = *(u8 **)(m + MATERIALS);
+  *mats = *(u8 **)(m + UNIT_MATERIALS);
   if (*mats < m || end <= *mats || end > m + ENTITY_BYTES) return 0;
   u32 count = (u32)(end - *mats) / MATERIAL_BYTES;
   return count > MAX_MATERIALS ? MAX_MATERIALS : count;
@@ -876,10 +874,9 @@ static int chase(u8 *m, struct slot *s) {
     rf_monster_pace(m, CHASE_SPEED);
   }
   /*
-   * Mid-flight destination tracking: if the hunter moved to another reachable
-   * area while a flyer is already en route, update ROUTE_GOAL so it lands
-   * there or re-routes cleanly at the next area boundary. Online, by the
-   * console that runs it.
+   * One flying is kept on the shortest way to the hunter, wherever its script
+   * or the hunter's last area had it bound, and lands with them. Online, by
+   * the console that runs it.
    */
   if (mode == MODE_AREA && m[MONSTER_CONTROLLED]) {
     u16 *rg = (u16 *)(m + MONSTER_ROUTE_GOAL);
@@ -887,8 +884,8 @@ static int chase(u8 *m, struct slot *s) {
     if (rf_chase_turning(m)) {
       rf_chase_route(m, goal);
       *rg = goal; /* so it's kept up with as below */
-    } else if (!rf_chase_downed(m) && *rg < MAX_AREA && !rf_chase_same_stage(*rg, goal)) {
-      *rg = goal;
+    } else if (!rf_chase_downed(m)) {
+      rf_chase_redirect(m, goal);
     }
   }
   if (*stay > 0 || s->apart <= linger) return 0;

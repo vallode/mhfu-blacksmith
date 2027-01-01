@@ -231,23 +231,12 @@ static void put_cut(const char *s, s32 cols) {
   while (*s && cols > 0 && used + 1 < sizeof line) {
     const u8 c = (u8)*s;
     const u32 bytes = c < 0x80 ? 1 : c < 0xe0 ? 2 : c < 0xf0 ? 3 : 4;
-    const s32 w = c < 0x80 ? 1 : 2;
+    const s32 w = (s32)rf_utf8_col(s);
     if (w > cols || used + bytes >= sizeof line) break;
     for (u32 k = 0; k < bytes && *s; k++) line[used++] = *s++;
     cols -= w;
   }
   line[used] = 0;
-}
-/* Its width in columns, as put_cut counts them. */
-static s32 columns(const char *s) {
-  s32 n = 0;
-  while (*s) {
-    const u8 c = (u8)*s;
-    u32 bytes = c < 0x80 ? 1 : c < 0xe0 ? 2 : c < 0xf0 ? 3 : 4;
-    n += c < 0x80 ? 1 : 2;
-    while (bytes-- && *s) s++;
-  }
-  return n;
 }
 static void put_num(u32 n) {
   char d[10];
@@ -1145,7 +1134,7 @@ static void draw_items_left(u8 *h, u32 n) {
   const s32 room = LEFT_W - 28 - 10 - (s32)used * SMALL_ADV - 6;
   print_right(LEFT_X + LEFT_W - 10, y, hunter_zenny() >= fee ? WHITE : RED, SMALL);
   const char *name = entry_name(idx);
-  const u32 size = columns(name) * ADVANCE <= room ? GLYPH : SMALL;
+  const u32 size = (s32)rf_columns(name) * ADVANCE <= room ? GLYPH : SMALL;
   put_cut(name, room / (size == GLYPH ? ADVANCE : SMALL_ADV));
   print_at(LEFT_X + 28, y, WHITE, size);
   y += 24;
@@ -1327,10 +1316,21 @@ static void draw_right_list(u8 *h) {
   l.title_x = RIGHT_X + 8, l.title_y = LIST_Y + 8;
   rf_call8(rf_box, (u32)h, (u32)&l, 0, n ? ui_cursor - first : (u32)-1, ALPHA, 0, 0, 0);
 
-  /* The tabs, how many materials are short, and the page. */
+  /* The tabs, how many materials are short, and the page: locale-limits.ts keeps the words from touching. */
   reset_line();
-  put(ui_tab == TAB_ITEMS ? "~B04~C05Items~C00  ~C09Mats~C00~B05" : "~B04~C09Items~C00  ~C05Mats~C00~B05");
+  put("~B04");
   print_at(RIGHT_X + 8, LIST_Y + 8, WHITE, SMALL);
+  s32 tab_x = RIGHT_X + 22;
+  for (u32 k = 0; k < 2; k++) {
+    const u32 on = ui_tab == (k ? TAB_MATS : TAB_ITEMS);
+    put(k ? "Mats" : "Items");
+    const s32 w = (s32)rf_columns(line) * SMALL_ADV;
+    if (on) fill_rgb(h, tab_x - 3, LIST_Y + 21, (u32)w + 6, 2, 0xf0d040, ALPHA);
+    print_at(tab_x, LIST_Y + 8, on ? YELLOW : WHITE, SMALL);
+    tab_x += w + 6;
+  }
+  put("~B05");
+  print_at(tab_x - 5, LIST_Y + 8, WHITE, SMALL);
   if (ui_tab == TAB_MATS) {
     u32 short_n = 0;
     while (short_n < mat_count && mats[short_n].have < mats[short_n].need) short_n++;
@@ -1433,8 +1433,7 @@ static void draw_ui(u8 *h) {
 
   /* Bottom help line. */
   reset_line();
-  put("~B09 Move  ~B04~B05 ");
-  put(ui_tab == TAB_ITEMS ? "Materials" : "Items");
+  put("~B09 Move");
   if (ui_tab == TAB_MATS) {
     put(mats_only ? "  ~B07 Show All" : "  ~B07 Missing Only");
   } else if (entry_count()) {
@@ -1444,7 +1443,10 @@ static void draw_ui(u8 *h) {
     else if (kind == WL_MELEE || kind == WL_RANGED) put("  ~B02 Recipe");
     put("  ~B07 Remove");
   }
-  print_at(LEFT_X, HELP_Y, WHITE, SMALL);
+  draw_side(RF_RATIO_RIGHT);
+  const s32 help_x = RIGHT_X + RIGHT_W - 4 - (s32)rf_columns(line) * SMALL_ADV;
+  fill_rgb(h, help_x - 6, HELP_Y - 2, (u32)(RIGHT_X + RIGHT_W - help_x + 6), SMALL + 4, 0x253912, 0xec);
+  print_at(help_x, HELP_Y, WHITE, SMALL);
   draw_side(RF_RATIO_AUTO);
   if (asking && ui_tab == TAB_ITEMS && entry_count()) draw_question(h, printer);
 

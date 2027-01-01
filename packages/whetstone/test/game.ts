@@ -156,6 +156,7 @@ function serveDisc(cpu: Cpu, file: Buffer): BootDisc {
     disc.reads.push({ at: from, bytes });
     const got = disc.file.subarray(from, from + bytes - disc.short);
     cpu.write(cpu.reg[5]! >>> 0, got);
+    from += got.length;
     return got.length;
   });
   cpu.native.set(DISC_IO.sceIoClose, () => {

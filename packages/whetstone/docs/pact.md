@@ -14,7 +14,7 @@ parchment (an item or piece of equipment with its own, as the pouch and
 equipment box show it at twice the size; zenny the game's coin icon, Tigrex
 Coin's in gold, and more quest rewards its "?", item 883's in white; item
 IDs are the same on every disc), the reward's name, a rule, and the penalty
-in soft red. Text too long for a card breaks into two
+in white under a small red cross. Text too long for a card breaks into two
 lines where its phrase does: after a colon or comma, else before a value
 ("Monsters' attack" over "+60%"). Left and right (or the stick) go along
 the cards, round from one end to the other, and do nothing on the bottom

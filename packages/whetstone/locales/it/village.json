@@ -10,8 +10,6 @@
       "spent. Wrong, two whisks drop. A bluffing rival looks shifty.": "",
       "~C05Which Chef cooks?~C00": "",
       "~C10 Lv": "",
-      " Cook   ": "",
-      " Back   ~B02 Rules": "",
       "Chef": "",
       "COOK-OFF!": "",
       "So this is Pokke's famous kitchen?\nI've tasted better at a hot spring stall!": "",
@@ -52,7 +50,8 @@
       "Pit one of your Chefs against\na rival chef in a cook-off.\nYour Chef earns experience.": "",
       "Opens once you clear the\nVillage's 3-star urgent quest.": "",
       "A cook-off needs two Chefs in\nthe kitchen: yours, and one to\nplay the rival.": "",
-      "Your Chefs need a break. Sleep\nin your House or end a quest\nfor another cook-off.": ""
+      "Your Chefs need a break. Sleep\nin your House or end a quest\nfor another cook-off.": "",
+      " Cook   ~B02 Rules": ""
     },
     "early-tigrex.o": {
       "Oh my! That Tigrex...\nThe one that came\ndown on the Snowy\nMountains? You\nbrought it down!": "",
@@ -160,7 +159,6 @@
       "In progress (": "",
       "Request fulfilled!": "",
       "Sent to your Item Box:": "",
-      " OK": "",
       "Deliver from Item Box?": "",
       "Post fresh requests?": "",
       "Slips with progress stay up.": "",

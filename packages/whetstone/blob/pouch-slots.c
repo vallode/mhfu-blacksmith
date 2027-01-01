@@ -49,7 +49,8 @@
  * the smithy's materials, which `creatable` and Improve's check count, and a
  * material line's "pouch (box)") is of every slot, and the smithy's spend of
  * a material takes what the save's 24 don't have from the other slots before
- * the box.
+ * the box. Taking a quest with a bowgun, the game warns of no bullets it can fire
+ * from P alone: its check is asked of each window of the pouch.
  */
 #include "rf.h"
 #include "rf-util.h"
@@ -88,6 +89,11 @@ extern const u8 rf_pouch_sort[];
  * first stack of it (count, then add), and the rest from the box. Its calls come through hook 8.
  */
 extern const u8 rf_pouch_spend[];
+/*
+ * The game's "no bullets" check as a quest is taken: nonzero for a bowgun with none it can
+ * fire in P. lobby_task's calls to it come through hook 8.
+ */
+u32 rf_pouch_no_bullets(u32 hunter);
 /*
  * The game's copy of the hunter's slots, as they left with them, back to P: only an abandoned
  * quest's ending calls it, and through hook 8.
@@ -426,6 +432,23 @@ static void seek(u32 item) {
   shift(to);
 }
 
+/*
+ * Whether the hunter's bowgun has no bullets it can fire in any slot: the game's check of P,
+ * with each 24 of the pouch in the window in turn, which then goes back where it was.
+ */
+static u32 no_bullets(u32 hunter) {
+  const u32 was = off, last = slots() - POUCH_SLOTS;
+  u32 none = 1;
+  for (u32 to = 0; none; to += POUCH_SLOTS) {
+    if (to > last) to = last;
+    if (to != off) shift(to);
+    none = rf_pouch_no_bullets(hunter);
+    if (to == last) break;
+  }
+  if (off != was) shift(was);
+  return none;
+}
+
 /* A quest's bounds, the window back at 0 for it, when game_task is in. */
 static void quest_bounds(void) {
   if (!quest_in()) {
@@ -546,6 +569,12 @@ static void header(u8 *arg) {
   }
   if (m->game == rf_pouch_room_of) {
     seek(m->args[1] & 0xffff);
+    return;
+  }
+  if (m->game == (const void *)rf_pouch_no_bullets) {
+    if (slots() == POUCH_SLOTS || quest_in()) return;
+    m->result = (s32)no_bullets(m->args[0]);
+    m->handled = 1;
     return;
   }
   if (m->game == rf_pouch_free) {

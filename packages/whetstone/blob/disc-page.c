@@ -20,17 +20,22 @@ static u32 held;         /* where in the file what's in it is from; 0 for nothin
 static u32 failed, wait; /* the page that couldn't be read, and how long until it's tried again */
 
 /* FNV-1a (src/hash.ts). */
-static u32 checksum(const u8 *p, u32 bytes) {
-  u32 h = 0x811c9dc5;
+u32 rf_disc_check(u32 h, const u8 *p, u32 bytes) {
   while (bytes--) h = (h ^ *p++) * 0x01000193;
   return h;
 }
 
-static u32 read(u32 at, u32 bytes) {
+s32 rf_disc_open(u32 at) {
   const s32 fd = sceIoOpen(PATH, 1, 0);
-  if (fd < 0) return 0;
+  if (fd < 0) return fd;
   /* The offset is 64 bits, which the PSP passes in $a2 and $a3. */
   rf_call8(rf_disc_lseek, (u32)fd, 0, at, 0, 0, 0, 0, 0);
+  return fd;
+}
+
+static int read(u32 at, u32 bytes) {
+  const s32 fd = rf_disc_open(at);
+  if (fd < 0) return 0;
   const s32 got = sceIoRead(fd, page, bytes);
   sceIoClose(fd);
   return got == (s32)bytes;
@@ -44,7 +49,7 @@ const u8 *rf_disc_page(u32 at, u32 bytes, u32 check) {
     return 0;
   }
   held = 0;
-  if (read(at, bytes) && checksum(page, bytes) == check) {
+  if (read(at, bytes) && rf_disc_check(RF_DISC_CHECK, page, bytes) == check) {
     held = at;
     failed = 0;
     return page;

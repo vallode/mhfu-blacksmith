@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import sharp from "sharp";
+import { parseShot, pick, readPage, slug, toHtml, writeBook } from "../scripts/hunt/tour/book.js";
 import { changeBetween } from "../scripts/hunt/tour/compare.js";
 import { SCENES } from "../scripts/hunt/tour/scenes.js";
 import { parseSteps } from "../scripts/hunt/tour/steps.js";
@@ -96,4 +98,103 @@ test("what changed between two pictures", async () => {
     share: (48 * 27) / (480 * 272),
     box: { left: 100, top: 20, width: 48, height: 27 },
   });
+});
+
+test("the UI book's pictures are of scenes there are, and its links of its own sections", () => {
+  const all = readPage();
+  const names = new Set(SCENES.map((s) => s.name));
+  for (const { title, shots } of all)
+    for (const { scene } of shots) assert.ok(names.has(scene), `${title}: no scene ${scene}`);
+  assert.ok(all.some((s) => s.shots.length));
+  const titles = new Set(all.map((s) => slug(s.title)));
+  for (const { lines } of all)
+    for (const [, to] of lines.join("\n").matchAll(/\]\(#([^)]+)\)/g))
+      assert.ok(titles.has(to!), `no section #${to}`);
+  assert.deepEqual(
+    pick(all, ["list window"]).map((s) => s.title),
+    ["List window"],
+  );
+  assert.throws(
+    () => pick(all, ["no such thing"]),
+    (err: unknown) => {
+      assert.ok(err instanceof Error);
+      assert.match(err.message, /No section of docs\/ui\.md has "no such thing" in its title\./);
+      for (const { title } of all) assert.ok(err.message.includes(title), `missing ${title}`);
+      return true;
+    },
+  );
+});
+
+test("a shot past the screen's edge, or misspelt, is said", () => {
+  assert.deepEqual(parseShot("<!-- shot: start 10,20,30,40: **A.** One -->"), {
+    scene: "start",
+    left: 10,
+    top: 20,
+    width: 30,
+    height: 40,
+    caption: "**A.** One",
+  });
+  assert.equal(parseShot("text"), null);
+  assert.throws(() => parseShot("<!-- shot: start 300,0,200,40 -->"), /Past the edge/);
+  assert.throws(() => parseShot("<!-- shot start -->"), /Not a shot/);
+});
+
+test("the UI book's markdown as a page", () => {
+  const html = toHtml(
+    [
+      "A `<b>` **c**",
+      "",
+      "<!-- shot: start 0,0,8,8: Its caption -->",
+      "",
+      "- one",
+      "  more",
+      "- two",
+    ],
+    ({ scene }) => `[${scene}]`,
+  );
+  assert.equal(
+    html,
+    "<p>A <code>&lt;b&gt;</code> <b>c</b></p>\n" +
+      "<figure>[start]<figcaption>Its caption</figcaption></figure>\n" +
+      "<ul><li>one more</li><li>two</li></ul>",
+  );
+});
+
+test("writeBook labels the browser overview separately from the png crops", async () => {
+  const dir = tempDir();
+  const scene = path.join(dir, "start.png");
+  await sharp({ create: { width: 480, height: 272, channels: 3, background: "#000" } })
+    .png()
+    .toFile(scene);
+
+  const out = path.join(dir, "out");
+  const lines: string[] = [];
+  const html = await writeBook(
+    [
+      {
+        title: "List window",
+        lines: ["<!-- shot: start 0,0,10,10: Example -->"],
+        shots: [{ scene: "start", left: 0, top: 0, width: 10, height: 10, caption: "Example" }],
+      },
+    ],
+    () => scene,
+    out,
+    (line) => lines.push(line),
+  );
+  assert.equal(html, path.join(out, "book.html"));
+  assert.ok(existsSync(html));
+  assert.ok(existsSync(path.join(out, "list-window-1.png")));
+  assert.equal(lines.length, 2);
+  assert.match(lines[0]!, /List window: Example \(start\)\n {2}.*list-window-1\.png$/);
+  assert.match(lines[1]!, /Browser overview .*base64 PNGs.*\.png crops.*\n {2}.*book\.html$/);
+
+  const emptyLines: string[] = [];
+  await writeBook(
+    [{ title: "Notice", lines: ["No picture yet."], shots: [] }],
+    () => scene,
+    path.join(dir, "empty"),
+    (line) => emptyLines.push(line),
+  );
+  assert.equal(emptyLines.length, 1);
+  assert.match(emptyLines[0]!, /Browser overview .*no \.png crops.*\n {2}.*book\.html$/);
 });

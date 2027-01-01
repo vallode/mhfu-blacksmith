@@ -42,6 +42,7 @@
 import { OVL_HEADER_SIZE, type OvlFile } from "mhfu-extract/src/container/ovl.js";
 import { decodeObjects } from "../blob/link.js";
 import { HITBOXES_OBJECTS } from "../blob/hitboxes-object.js";
+import { QUEST_ROOM_OBJECTS } from "../blob/quest-room-object.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
 import { findMonsterExterns } from "./monster-hp.js";
 import { COLLISION_SIGNATURE } from "./area-exits.js";
@@ -177,7 +178,10 @@ export function findHitboxExterns(
   };
 }
 
-export const hitboxObjects = () => decodeObjects(HITBOXES_OBJECTS);
+export const hitboxObjects = () => [
+  ...decodeObjects(HITBOXES_OBJECTS),
+  ...decodeObjects(QUEST_ROOM_OBJECTS),
+];
 
 export const attackHitboxes: LoaderFeature = {
   title: "Attack hitboxes",
