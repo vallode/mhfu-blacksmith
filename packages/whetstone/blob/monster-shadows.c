@@ -680,7 +680,7 @@ static int cast(u8 *m, const float *view, float term, u32 pass, u32 passes) {
   vec3 light;
   /* One that's suddenly elsewhere may be in another area. Each has its turn by its place, so a pack isn't all at once. */
   const int known_light = mesh && was && was->lit && frames - was->seen <= 2 && !moved_far(was, m);
-  const int lit = known_light && (was->lit == frames || (*(const float *)(m + UNIT_Y) - was->y < HIGH &&
+  const int lit = known_light && (pass || (*(const float *)(m + UNIT_Y) - was->y < HIGH &&
                                                          (frames + (u32)(was - grounds)) % LIT_FOR));
   if (lit) {
     /* As its own draw does first: the game runs that only for one in view, and its shadow may be when it isn't. */

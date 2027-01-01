@@ -19,7 +19,7 @@ import { TOWN_OBJECTS } from "../src/patches/town-bank.js";
 /**
  * For the tables built per disc and the hook code: the built blob less what
  * this adds up for its objects, on every disc with the defaults, rounded up
- * (328.7 KB on 2026-12-31). The dyes' (`src/dye-data.ts`) is 106 KB of it, the
+ * (329.6 KB on 2026-12-31). The dyes' (`src/dye-data.ts`) is 106 KB of it, the
  * Hunter's Pact's pool and what its pieces are made from 65 KB. The
  * Bestiary's and the Item List's pages stay on the disc
  * (`src/patches/disc-page.ts`), and the village ghosts' meshes
