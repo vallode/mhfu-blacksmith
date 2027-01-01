@@ -21,6 +21,7 @@
  */
 import { decodeObjects } from "../blob/link.js";
 import { MONSTER_SHADOWS_OBJECTS } from "../blob/monster-shadows-object.js";
+import { QUEST_ROOM_OBJECTS } from "../blob/quest-room-object.js";
 import { loadFileList } from "mhfu-extract/src/container/filelist.js";
 import { fnv1a } from "../hash.js";
 import type { FeatureContext, LoaderFeature } from "../mods.js";
@@ -124,7 +125,10 @@ export function shadowMeshes({ game, edits }: Pick<FeatureContext, "game" | "edi
   };
 }
 
-export const monsterShadowObjects = () => decodeObjects(MONSTER_SHADOWS_OBJECTS);
+export const monsterShadowObjects = () => [
+  ...decodeObjects(MONSTER_SHADOWS_OBJECTS),
+  ...decodeObjects(QUEST_ROOM_OBJECTS),
+];
 
 export const monsterShadows: LoaderFeature = {
   title: "Shadows",

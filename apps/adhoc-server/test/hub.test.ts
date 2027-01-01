@@ -32,6 +32,7 @@ import {
   OPCODE_SCAN,
   OPCODE_SCAN_COMPLETE,
   BEACON,
+  CHECK_BYTE,
   BEACON_BSSID,
 } from "../src/protocol.js";
 import { Names } from "../src/names.js";
@@ -771,6 +772,30 @@ test("sweep: a control connection goes after 3 minutes of silence, 1 in a hall; 
   now = 180_000;
   hub.sweep();
   assert.equal(village.closedWith, "silent for 180 s");
+});
+
+test("the server's own check is answered, takes nobody's place on a full server, and isn't logged; a stranger's is", () => {
+  const lines: string[] = [];
+  const limits = { conns: 40, perIp: 256, perMac: 20 };
+  const hub = new Hub({ flushMs: 0, limits, log: (line) => lines.push(line) });
+  const open = (kind: "ctl" | "po", ip: string, own = false) => {
+    const link: FakeLink & { own?: boolean } = new FakeLink();
+    Object.assign(link, { ip, own });
+    hub.open(kind, link);
+    return link;
+  };
+  const crowd = Array.from({ length: 40 }, () => open("ctl", "192.0.2.1"));
+  for (const kind of ["ctl", "po"] as const) {
+    const check = open(kind, "127.0.0.1", true);
+    hub.data(check, Uint8Array.of(CHECK_BYTE));
+    assert.deepEqual([...check.take()], [CHECK_BYTE]);
+    assert.equal(check.closedWith, "checked");
+  }
+  assert.ok(crowd.every((link) => link.closedWith === undefined));
+  assert.deepEqual(lines, []);
+  hub.data(crowd[0]!, Uint8Array.of(CHECK_BYTE));
+  assert.equal(crowd[0]!.take().length, 0);
+  assert.match(lines.join(), /unknown opcode 127/);
 });
 
 test("sweep: a relay socket left behind by its player's login goes once it's silent too", () => {

@@ -219,8 +219,8 @@ function makeSyntheticSt139Pac(
         {
           blend: 0xdf000032,
           vertices: roomVertices ?? [
-            { color: 0xfccc, pos: [10960, -600, 9208] }, // Item Shop interior (below max_y -480)
-            { color: 0xfccc, pos: [10960, -250, 9208] }, // Shop roof (above max_y -480)
+            { color: 0xfccc, pos: [10960, -600, 9208] }, // Item Shop interior (below max_y -200)
+            { color: 0xfccc, pos: [10960, -150, 9208] }, // Shop roof (above max_y -200)
           ],
         },
       ],
@@ -453,7 +453,7 @@ test("village-night.c transforms st139.pac in RAM at night with ceiling-clipped 
     if (cpu.u8(PAC_ADDR + sample.lgtOff + 2) === NIGHT_FOG_RED) break;
   }
   assert.equal(cpu.u8(PAC_ADDR + sample.lgtOff + 2), NIGHT_FOG_RED);
-  // Item Shop interior vertex (y = -610 < -480) warms (R > B).
+  // Item Shop interior vertex (y = -600 < -200) warms (R > B).
   const shopCol = cpu.u16(PAC_ADDR + sample.shopVertOff);
   const roofCol = cpu.u16(PAC_ADDR + sample.roofVertOff);
   assert.ok((shopCol & 0xf) > ((shopCol >> 8) & 0xf), "shop interior should glow warm");
@@ -476,11 +476,13 @@ test("village-night.c transforms st139.pac in RAM at night with ceiling-clipped 
   const pal = (image: number, entry: number) => [
     ...cpu.bytes(PAC_ADDR + sample.tmhOff + 16 + image * IMAGE_BYTES + PALETTE_AT + entry * 4, 3),
   ];
-  const dark = pal(0, 0);
-  const light = pal(0, 15);
+  const dark = pal(3, 0);
+  const light = pal(3, 15);
   assert.ok(dark[1]! / 140 < (light[1]! / 245) * 0.75, "dark colours are crushed harder");
   assert.ok(dark[2]! - dark[0]! < (200 - 120) / 2, "the night palette is desaturated");
   assert.ok(light[2]! > light[0]!, "what is bright by night is cool");
+  // A wall the fires light keeps a bright palette: its dark is in its vertices.
+  assert.ok(pal(0, 0)[1]! > dark[1]! * 2 && pal(0, 15)[1]! > light[1]!, "walls stay bright");
   // Embers stay lit; the flowers beside them in the same texture don't.
   assert.deepEqual(pal(14, 0), [0xe5, 0x89, 0x3b]);
   const flower = pal(14, 1);
@@ -506,6 +508,37 @@ test("village-night.c transforms st139.pac in RAM at night with ceiling-clipped 
   assert.equal(cpu.u8(tex37Pal0), 0);
   assert.equal(cpu.u8(tex37Pal0 + 1), 0);
   assert.equal(cpu.u8(tex37Pal0 + 2), 0);
+});
+
+test("village-night.c puts a wall's dark and its firelight in its vertices, and lights none past the fires' reach", () => {
+  const { cpu, blob, hooks } = setupRuntime(2);
+  nightVillage(cpu, blob, hooks.calls[2]!);
+  /** An evenly lit vertex by night, at each of two places, on a mesh with this texture. */
+  const shade = (texture: number) => {
+    const { pac, shopVertOff, roofVertOff } = makeSyntheticSt139Pac(undefined, [
+      { color: 0xfccc, pos: [10800, -560, 9400] }, // in the Item Shop
+      { color: 0xfccc, pos: [9700, -560, 10300] }, // out in the square
+    ]);
+    const pmo = pac.readUInt32LE(4);
+    const materials = pac.readUInt32LE(pmo + 0x30);
+    pac.writeUInt32LE(materials, pmo + 0x2c);
+    pac.writeUInt32LE(texture, pmo + materials + 8);
+    cpu.write(PAC_ADDR, pac);
+    cpu.setU16(SAVE + SAVE_STAGE, 0x8b);
+    cpu.call(hooks.calls[2]!, [0, PAC_ADDR, 1]);
+    return [shopVertOff, roofVertOff].map((at) => {
+      const c = cpu.u16(PAC_ADDR + at);
+      return [c & 0xf, (c >> 4) & 0xf, (c >> 8) & 0xf] as const;
+    });
+  };
+  const [near, far] = shade(0); // plaster and timber
+  assert.ok(near![0] >= 10 && near![0] > near![1] && near![1] > near![2], "gold by the fire");
+  assert.ok(
+    far![0] <= 4 && far![0] === far![1] && far![1] === far![2],
+    "dark and grey away from it",
+  );
+  const [, cliff] = shade(3); // its dark is in its palette
+  assert.ok(cliff![0] > far![0], "another texture's vertex keeps more");
 });
 
 test("village-night.c moves the first pixel of each graded texture to its nearest colour, so an HD pack's daytime art doesn't cover it", () => {
@@ -651,16 +684,16 @@ test("village-night.c emits the third-nearest fire on GE Light 3 and 3D starfiel
   for (let p = LIST; p < end; p += 4) cmds.push(cpu.u32(p));
   assert.ok(cmds.includes(0x1b000001), "should enable GE Light 3");
   assert.ok(cmds.includes(0x1b000000), "should disable GE Light 3 after Layer 5");
-  assert.ok(cmds.includes(0x0403018c), "should emit GU_TRIANGLES for 396 star+moon vertices");
+  assert.ok(cmds.includes(0x040303c0), "should emit GU_TRIANGLES for 960 star+moon vertices");
   assert.ok(cmds.includes(0x040300b4), "should emit GU_TRIANGLES for the 6 halos' 180 vertices");
   // The 5 ground pools: 50 triangles each, as indices into 31 points each.
   assert.ok(cmds.includes(0x040302ee), "should emit GU_TRIANGLES for the 5 pools' 750 indices");
 
-  // The ground mist: one sheet of 12 x 12 cells (864 indices), drawn at two heights.
-  assert.equal(cmds.filter((c) => c === 0x04030360).length, 2, "two sheets of ground mist");
+  // The ground mist: one sheet of 12 x 12 cells (864 indices).
+  assert.equal(cmds.filter((c) => c === 0x04030360).length, 1, "one sheet of ground mist");
   assert.ok(cmds.includes(0x1200091c), "the mist is drawn with u8 indices");
 
-  // Light 3 is a point light at the third-nearest source: past the shop and the Armory, the Smithy.
+  // Light 3 is a point light at the third-nearest source: past the shop and the Smithy, the Armory.
   const lt3 = cmds.indexOf(0x62000100);
   assert.ok(lt3 >= 0, "light 3 is a point light");
   const float = (w: number) => {
@@ -668,7 +701,7 @@ test("village-night.c emits the third-nearest fire on GE Light 3 and 3D starfiel
     b.writeUInt32LE((w & 0xffffff) << 8);
     return b.readFloatLE(0);
   };
-  assert.ok(Math.abs(float(cmds[lt3 + 1]!) - 11600) < 2, "at the Smithy's x");
+  assert.ok(Math.abs(float(cmds[lt3 + 1]!) - 11400) < 2, "at the Armory's x");
 
   // Now check Hunter's House (0x42): stars drawn in Layer 2, and no Light 3: its two sources take 0 and 1.
   cpu.setU16(HUNTER + 0x29a, 0x42);
@@ -688,7 +721,7 @@ test("village-night.c emits the third-nearest fire on GE Light 3 and 3D starfiel
   const houseCmds: number[] = [];
   for (let p = LIST; p < houseEnd; p += 4) houseCmds.push(cpu.u32(p));
   assert.ok(!houseCmds.includes(0x1b000001), "the House leaves Light 3 off");
-  assert.ok(houseCmds.includes(0x0403018c), "House should draw 3D starfield+moon through window");
+  assert.ok(houseCmds.includes(0x040303c0), "House should draw 3D starfield+moon through window");
   assert.ok(!houseCmds.includes(0x04030360), "House should not draw the village's mist");
   assert.ok(!houseCmds.includes(0x040300b4), "House should not draw outdoor village halos");
   assert.ok(!houseCmds.includes(0x040302ee), "House should not draw the village's pools");
@@ -1108,7 +1141,7 @@ test("village-night.c lights each character by the fires nearest it, once its wo
   cpu.setU32(LIST_GLOBAL, cpu.u32(LIST_GLOBAL) + 4);
   worldMatrix(cpu, [8900, -650, 9100]);
   cpu.call(lightsB, [0, 1]);
-  assert.ok(Math.abs(lightAt(cpu, LIST, 0).x - 8880) < 2, "light 0 is the Gathering Hall's");
+  assert.ok(Math.abs(lightAt(cpu, LIST, 0).x - 8950) < 2, "light 0 is the Gathering Hall's");
   assert.ok(Math.abs(lightAt(cpu, LIST, 1).x - 10509) < 2, "light 1 the campfire");
 
   // Found as well when the next character's lights come first, or at Layer 5's tail.
@@ -1123,7 +1156,7 @@ test("village-night.c lights each character by the fires nearest it, once its wo
   cpu.call(lightsA, [0, 0]);
   worldMatrix(cpu, [11600, -650, 9300]);
   cpu.call(cpu.u32(cpu.u32(tail) + 12), [tail]);
-  assert.ok(Math.abs(lightAt(cpu, LIST, 0).x - 11600) < 2, "the Smithy's, at the tail");
+  assert.ok(Math.abs(lightAt(cpu, LIST, 0).x - 11490) < 2, "the Smithy's, at the tail");
 
   // A matrix that isn't whole, or comes too late, leaves the hunter's.
   cpu.setU32(LIST_GLOBAL, LIST);
@@ -1334,11 +1367,11 @@ test("village-night.c fades a fire's light out before it gives its place to the 
   // The village's sources, as village-night.c has them.
   const sources = [
     [10509, -720, 8533],
-    [10960, -600, 9208],
-    [11500, -600, 9614],
-    [11600, -610, 9240],
-    [8880, -620, 9080],
-    [10120, -140, 11450],
+    [10800, -530, 9440],
+    [11400, -530, 9860],
+    [11490, -590, 9430],
+    [8950, -610, 9130],
+    [10120, -130, 11460],
   ];
   const y = -650;
   /** How much nearer the third source is than the fourth, from (x, z). */

@@ -88,7 +88,7 @@ kind in it and one shown), Kirin (the game's glow) and the Great Thunderbug (136
   about 12 a monster, but 2.4 times the work on vertices.
 - **The pose** is the game's own: a joint's matrix at `+0x50` is what the game gives the GE for it, and the
   unit's world matrix is at `+0x10`. So the monster's draw needn't be run again, but for
-  the light: that's kept as the world has it, and read anew every 4 frames (`LIT_FOR`), in turns: it changes as a monster goes about a cave, and one high up has its shadow moved far by a little of it.
+  the light: that's kept as the world has it, and read anew every 4 frames (`LIT_FOR`), in turns: it changes as a monster goes about a cave, and one high up has its shadow moved far by a little of it. Over 500 up (`HIGH`) it's read every frame.
 - **A part that's gone.** A monster's draw skips a mesh whose byte at `+0x2FF` is 0, or that its
   table's `+0x70` turns down. The game does it to a severed tail's tip, one of two looks of em18, and
   Nargacuga's first mesh. Those are drawn apart from the rest, and nothing is dropped for being behind them. With any
@@ -96,8 +96,11 @@ kind in it and one shown), Kirin (the game's glow) and the Great Thunderbug (136
 - **On the disc.** The meshes are 1.8 MB, 5 to 54 KB each, and stay
   [on the disc](code-loader.md#tables-read-from-the-disc). A kind's is read as one comes into view, 8 KB a frame (`PIECE`), into a
   pool of 80 KB (`POOL`), where it takes the place of what was last in view longest ago, and never of
-  one seen in the last 150 frames. One that's another build's three times in a row isn't asked for again. Until it's read, if it can't
+  one seen in the last 150 frames. One that's another build's, or past the file's end, three times in a row isn't asked for again. Until it's read, if it can't
   be, or with no room for it, the shadow is made from the whole draw, which looks the same.
+- **The pool's room** is the [attack hitboxes](hud.md)' buffer (`blob/quest-room.c`), as the blob hasn't 80 KB more. While
+  that setting is on (it's off at first) every shadow is made from the whole draw. Either has the room only once the other has
+  let it be for two frames, as the GE may be a frame behind.
 
 Over the 71 shapes the meshes have 24% fewer vertices than the models, 44% at most, and half the bones' parts of
 vertices for the GE to work out, 21% less at least. In poses they weren't fitted to they have 98% of the shadow at least, 99.98% on average.

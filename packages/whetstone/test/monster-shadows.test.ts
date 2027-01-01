@@ -245,6 +245,7 @@ function quest({
   return {
     cpu,
     disc: g.disc,
+    symbol: g.symbol,
     draw,
     ground,
     place,
@@ -638,6 +639,41 @@ test("two meshes leave the pool's room in one piece", () => {
   for (let k = 0; k < 10; k++) ownMesh(q, 50);
   assert.ok(ownMesh(q, 50), "it goes where the first was");
   assert.ok(ownMesh(q, 49));
+});
+
+test("while the attack hitboxes are on the room is theirs, and the meshes are read anew after", () => {
+  const q = meshed([20 * 1024]);
+  const { cpu } = q;
+  const tick = (on: number) => cpu.call(q.symbol("rf_quest_room_tick"), [on]);
+  const take = (who: number) => cpu.call(q.symbol("rf_quest_room_take"), [who]);
+  const frame = (on: number) => (tick(on), ownMesh(q));
+  for (let k = 0; k < 4; k++) frame(0);
+  assert.ok(frame(0));
+  const held = q.disc!.reads.length;
+  // The GE may be running last frame's list: theirs only from the third on.
+  const given = [1, 1, 1, 1].map((on) => {
+    assert.ok(!frame(on), "its own draw casts it");
+    return take(1);
+  });
+  assert.deepEqual(given, [0, 0, 1, 1]);
+  assert.equal(q.disc!.reads.length, held);
+  const back = [0, 0, 0].map((on) => (tick(on), take(0)));
+  assert.deepEqual(back, [0, 0, 1]);
+  for (let k = 0; k < 5; k++) frame(0);
+  assert.ok(frame(0));
+  assert.ok(q.disc!.reads.length > held, "what they wrote over isn't taken for a mesh");
+});
+
+test("a mesh half read as the hitboxes go on is read from its start once they're off", () => {
+  const q = meshed([20 * 1024]);
+  const tick = (on: number) => q.cpu.call(q.symbol("rf_quest_room_tick"), [on]);
+  for (let k = 0; k < 2; k++) assert.ok(!(tick(0), ownMesh(q)));
+  assert.equal(q.disc!.reads.length, 1);
+  for (let k = 0; k < 5; k++) assert.ok(!(tick(1), ownMesh(q)));
+  assert.equal(q.disc!.reads.length, 1);
+  for (let k = 0; k < 8; k++) (tick(0), ownMesh(q));
+  assert.ok(ownMesh(q));
+  assert.equal(q.disc!.reads[1]!.at, q.disc!.reads[0]!.at);
 });
 
 test("a mesh that failed now and then, but not in a row, is still asked for", () => {

@@ -202,21 +202,25 @@ export class Monitoring {
   }
 
   private feedAlerts(): void {
-    const { alerts, servers, peers } = this.context;
+    const { alerts, ports, servers, peers } = this.context;
     if (!alerts) return;
     this.monitor.subscribe((sample) => {
       alerts.sample(sample);
       alerts.memory(sample.rss, servers?.shortName());
+      alerts.ports(ports.states, servers?.shortName());
       if (!servers) return;
       const links = servers.links(peers!.stats());
       alerts.links(links.map((l) => ({ name: servers.linkName(l), connected: l.connected })));
     });
     // The others' too: only the home has a webhook.
-    servers?.subscribe((id, sample) => alerts.memory(sample.rss, servers.shortName(id)));
+    servers?.subscribe((id, sample, states) => {
+      alerts.memory(sample.rss, servers.shortName(id));
+      alerts.ports(states, servers.shortName(id));
+    });
   }
 
   private feedPeers(): void {
-    const { hub, options, peers } = this.context;
+    const { hub, options, peers, ports } = this.context;
     if (!peers) return;
     const report = new PlayerReport(() => hub.ownClients());
     const seen = new SeenReport(this.dayOn);
@@ -226,6 +230,7 @@ export class Monitoring {
         startedAt: this.startedAt,
         sample,
         links: peers.stats(),
+        ports: ports.states,
         players: report.take(sample.at),
         seen: seen.take(sample.at),
       })),

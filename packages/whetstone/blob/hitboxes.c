@@ -28,6 +28,7 @@
 #include "rf.h"
 #include "rf-util.h"
 #include "floor.h"
+#include "quest-room.h"
 
 /* Found per disc (src/patches/hitboxes.ts). */
 extern u8 *const rf_attacks[];          /* the global holding the attack objects' pool */
@@ -146,8 +147,10 @@ struct vertex {
   u32 colour;
   s16 x, y, z, pad;
 };
-/* Two sets, a frame each: the GE reads a frame's list while the next is built. */
-static struct vertex vertices[2][MAX_DRAWN][MAX_RINGS][OUTLINE] __attribute__((aligned(16)));
+/* Two sets, a frame each: the GE reads a frame's list while the next is built. In the room the shadows' meshes have while these are off. */
+typedef struct vertex vertex_set[MAX_DRAWN][MAX_RINGS][OUTLINE];
+#define vertices ((vertex_set *)rf_quest_room)
+_Static_assert(sizeof(vertex_set[2]) == RF_QUEST_ROOM_BYTES, "the room is two sets");
 static u32 buffer;
 /* The strips between each two rings, as indices into a footprint's vertices. */
 static u8 strips[MAX_RINGS - 1][OUTLINE * 2] __attribute__((aligned(16)));
@@ -553,10 +556,12 @@ static void scene(u8 *arg) {
   if (m->game != rf_hitboxes_draw) return;
   const u32 fresh = seen;
   seen = 0;
+  rf_quest_room_tick(on() == 1);
   if (!fresh) {
     for (u32 f = 0; f < TRAIL; f++) print_count[f] = 0;
     return;
   }
+  if (!rf_quest_room_take(RF_ROOM_HITBOXES)) return;
   build();
   if (!drawn) return;
   struct node **buckets = *(struct node ***)(m->args[0] + SCENE_BUCKETS + GROUND * 4);

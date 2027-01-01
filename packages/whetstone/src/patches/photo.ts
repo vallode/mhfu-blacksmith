@@ -67,6 +67,7 @@ import { PHOTO_OBJECTS } from "../blob/photo-object.js";
 import type { LoaderFeature } from "../mods.js";
 import { notApplied, type Report } from "../report.js";
 import type { HookCall, HookSites } from "./game-hooks.js";
+import { findCardBorders } from "./card-borders.js";
 import { findRendererGlobal } from "./hitboxes.js";
 import { findTextExterns } from "./hud-text.js";
 import { ARROWS_SIGNATURE, BOX_SIGNATURE } from "./menu.js";
@@ -654,6 +655,18 @@ export const photoMode: LoaderFeature = {
     if (typeof card === "string" && settings["camera.photoMode"]) {
       reports.push(notApplied("Photo mode's gear card", card));
     }
+    // Without them, the card keeps the window's border, or has the HUD's alone.
+    const borders =
+      typeof card === "string" || typeof panel === "string"
+        ? null
+        : findCardBorders(game, sites.segment, panel.rf_window!);
+    if (borders && settings["camera.photoMode"]) {
+      if (typeof borders === "string") {
+        reports.push(notApplied("Photo mode's card borders", borders));
+      } else if (borders.missing) {
+        reports.push(notApplied("Photo mode's Guild Card borders", borders.missing));
+      }
+    }
     const gesture = findGestureExterns(game.eboot!, sites.segment);
     if (typeof gesture === "string" && settings["camera.photoMode"]) {
       reports.push(notApplied("Photo mode's gestures", gesture));
@@ -681,6 +694,7 @@ export const photoMode: LoaderFeature = {
         ...externs,
         ...(typeof panel === "string" ? {} : panel),
         ...(typeof card === "string" ? {} : card),
+        ...(borders && typeof borders === "object" ? borders.externs : {}),
         ...(typeof gesture === "string" ? {} : gesture),
         rf_photo_scene_draw: lookSites?.draw ?? 1,
         rf_photo_ge_list: lookSites?.list ?? 1,
@@ -693,6 +707,7 @@ export const photoMode: LoaderFeature = {
       data: {
         rf_photo_town: sitesInTown?.targets ?? Buffer.alloc(TOWN_SKIPPED.length * 4),
         rf_photo_buffers: buffers,
+        ...(borders && typeof borders === "object" ? borders.data : {}),
       },
       calls: [...(sitesInTown?.calls ?? []), ...(lookSites?.calls ?? [])],
       // Hook 8's calls go in with the START menu entry.

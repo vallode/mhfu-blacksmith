@@ -31,6 +31,7 @@
 #include "floor.h"
 #include "who.h"
 #include "disc-page.h"
+#include "quest-room.h"
 
 typedef struct {
   float x, y, z;
@@ -224,7 +225,9 @@ static u32 frames;
 #define OUT_OF_VIEW 150
 #define LINE 64u
 #define PIECE (8 * 1024u)
-static u8 pool[POOL] __attribute__((aligned(64)));
+#define pool rf_quest_room /* the attack hitboxes' while they're on: then every shadow is its monster's own draw's */
+_Static_assert(POOL <= RF_QUEST_ROOM_BYTES, "the pool fits the room");
+static int pool_ours; /* this frame */
 static struct held {
   u32 which; /* + 1; 0 for none */
   u32 from, to;
@@ -542,6 +545,16 @@ static void read_on(void) {
   reading = 0;
 }
 
+/* The pool is the hitboxes': what was in it is gone. */
+static void let_go(void) {
+  if (reading) {
+    sceIoClose(read_fd);
+    sceKernelDcacheWritebackAll(); /* or what was read could land on theirs later */
+    reading = 0;
+  }
+  for (u32 k = 0; k < HELD; k++) held[k].which = 0;
+}
+
 /* The mesh at that place of rf_shadow_meshes, read if it isn't in the pool; 0 while it isn't there. */
 static const struct mesh *held_mesh(u32 which) {
   for (u32 k = 0; k < HELD; k++)
@@ -593,7 +606,7 @@ static const struct mesh *held_mesh(u32 which) {
 
 /* The mesh for m's shadow, and which of its model's meshes are drawn, if there's one that will do: else its own draw is. */
 static const struct mesh *mesh_of(u8 *m, u32 *shown) {
-  if (!rf_shadow_meshes || !rf_disc_open || is_hunter(m) || m[UNIT_TYPE] >= SPECIES) return 0;
+  if (!rf_shadow_meshes || !rf_disc_open || !pool_ours || is_hunter(m) || m[UNIT_TYPE] >= SPECIES) return 0;
   const u32 which = rf_shadow_meshes->of[m[UNIT_TYPE]];
   if (!which || !rf_in_ram_words(*(const u8 *const *)(m + UNIT_JOINTS))) return 0;
   const struct mesh *mesh = held_mesh(which - 1);
@@ -927,6 +940,8 @@ static void scene(u8 *arg) {
     return;
   }
   if (c->game != rf_shadows_scene) return;
+  pool_ours = rf_quest_room_take(RF_ROOM_SHADOWS);
+  if (!pool_ours) let_go();
   if (reading) read_on();
   if (wait) wait--;
   frames++; /* with no shadow in it too: a monster met again is met afresh */

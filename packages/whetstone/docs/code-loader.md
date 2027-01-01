@@ -55,8 +55,11 @@ A blob over `BLOB_ROOM`, or a loader past the Guild Card cave's free words
 app shows it. Nothing is left out to make it fit. Two checks catch it first:
 
 - `test/blob-room.test.ts` (in CI) adds up every committed object and
-  requires 272 KB to be left for the tables and hook code built per disc (271.1 KB
-  with the defaults on 2026-12-31, the [dyes](dyes.md) 106 KB of it). It was 423 KB
+  requires 329 KB to be left for the tables and hook code built per disc (328.7 KB
+  with the defaults on 2026-12-31, the [dyes](dyes.md) 106 KB of it), which leaves
+  40 KB of the room. It was 271 KB until the Hunter's Pact's pool held every
+  [piece](pact.md) of equipment and photo mode had the Guild Card's
+  [borders](camera.md), and 423 KB
   until the Bestiary's and the [Item List](item-list.md)'s pages [stayed on the
   disc](#tables-read-from-the-disc). The first was 430 KB
   until the village ghosts' meshes (198 KB) and equipment went to [the town
@@ -108,7 +111,8 @@ and [smaller code](#toolchain) made room, with the defaults, in bytes:
 
 If it runs short again, what's left to do, none of it tried:
 
-- **Buffers only a quest uses** (the hitboxes', 149 KB, and the area exits',
+- **Buffers only a quest uses** (the hitboxes', 149 KB, 128 KB of it
+  [shared with the shadows' meshes](monster-shadows.md#shadow-meshes), and the area exits',
   30 KB) could share their place with data only the town uses, as the two are
   never loaded at once. The download quests' table, moved there, would leave
   its place in the bank to town features that are in the blob: village night,
@@ -750,7 +754,7 @@ walk in the interpreter.
 ## Hunter's Pact
 
 Whetstone's `blob/pact.c` (with the parts it includes, `blob/pact-*.c`) on
-hooks 0, 1, 2 and 4, with `monsters.c`, and a reward pool made per seed
+hooks 0, 1, 2 and 4, with `monsters.c`, and a reward pool made per disc
 (`pactPool` in `src/patches/pact-pool.ts`; `pactFeature` in
 `src/patches/pact.ts` hands it to `applyMods` as a `LoaderFeature`), linked in as
 `rf_pact_pool` (`linkBlob`'s `data`).

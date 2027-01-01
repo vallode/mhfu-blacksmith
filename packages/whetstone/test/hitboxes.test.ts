@@ -237,7 +237,7 @@ function quest({ floor = true } = {}) {
       air: offAgain < 0 ? [] : prints(commands, on, offAgain),
     };
   };
-  return { cpu, frame, shapes, floats, joint, camera };
+  return { cpu, frame, shapes, floats, joint, camera, symbol: g.symbol };
 }
 
 /** A ring's reach in x, y and z, and its heights. */
@@ -573,4 +573,15 @@ test("off in the START menu's setting draws nothing, and on again draws", () => 
   assert.equal(q.frame(), null);
   q.cpu.setU8(setting, 2);
   assert.ok(q.frame());
+});
+
+test("their rings wait for the shadows' meshes to be let go: the GE may be a frame behind", () => {
+  const q = quest();
+  q.shapes([SPHERE]);
+  q.cpu.call(q.symbol("rf_quest_room_tick"), [0]);
+  assert.equal(q.cpu.call(q.symbol("rf_quest_room_take"), [0]), 1);
+  assert.deepEqual(
+    [0, 1, 2].map(() => q.frame() !== null),
+    [false, false, true],
+  );
 });
