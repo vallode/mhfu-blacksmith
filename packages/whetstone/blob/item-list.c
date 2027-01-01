@@ -745,8 +745,7 @@ static void draw_rows(void) {
     const int chosen = reading && k == row;
     u32 colour = body;
     if (chosen) {
-      fill(PAGE_IN - 4, y - 1, PAGE_W - 12, ROW_H, MENU_SEL, 0xd0);
-      fill(PAGE_IN - 4, y - 1, 2, ROW_H, 0xf0d040, 0xff);
+      fill(PAGE_IN - 4, y - 1, PAGE_W - 12, ROW_H, MENU_SEL, 0xff);
     } else if (k & 1) {
       fill(PAGE_IN - 4, y - 1, PAGE_W - 12, ROW_H, spr ? 0x18120c : BAND, spr ? 0x48 : 0xff);
     }

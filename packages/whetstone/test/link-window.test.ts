@@ -172,15 +172,39 @@ test("a press too many right after the eighth doesn't close the window on its an
     w.frame();
     w.enter();
     assert.equal(w.press(button), false, "checking");
+    for (let k = 0; k < 15; k++) w.text();
+    assert.equal(w.press(BUTTON.cross), false, "confirm isn't back");
     w.answer(
       LINKED,
       Array.from({ length: 16 }, (_, k) => 0x40 + k),
     );
-    assert.equal(w.press(button), false, "its answer has only just come");
-    for (let k = 0; k < 30; k++) w.text(); // drawn: half a second or more
     assert.match(w.text(), /Save your game to keep the link/);
     assert.equal(w.press(button), true);
   }
+});
+
+test("an answer that comes at once isn't closed by a press too many; after a wrong one every press counts", () => {
+  const w = linkWindow();
+  w.frame();
+  w.enter();
+  w.answer(WRONG, [3]);
+  for (const button of SEQUENCE) w.press(button);
+  assert.equal(w.sent.length, 2, "entered again at once, none of it dropped");
+  w.answer(
+    LINKED,
+    Array.from({ length: 16 }, (_, k) => 0x40 + k),
+  );
+  assert.equal(w.press(BUTTON.circle), false);
+  for (let k = 0; k < 15; k++) w.text();
+  assert.equal(w.press(BUTTON.circle), true);
+});
+
+test("while it checks, the back button closes it", () => {
+  const w = linkWindow();
+  w.frame();
+  w.enter();
+  for (let k = 0; k < 15; k++) w.text();
+  assert.equal(w.press(BUTTON.circle), true);
 });
 
 test("past ANSWER_WAIT it stops sending, and a LINKED that comes late is still taken", () => {

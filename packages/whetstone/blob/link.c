@@ -135,8 +135,8 @@ static u8 presses[PRESSES];
 static u32 pressed;
 static u32 tries_left; /* from the last WRONG, shown until the next press; 0 for none */
 static u32 sent_at;
-/* Frames after the last press when only START is taken: one press too many would close the window on its answer. */
-#define SETTLE 30
+/* Frames after the eighth press when only START is taken: one press too many would close the window on its answer. */
+#define SETTLE 15 /* half a second */
 static u32 settle;
 /* The ENTER sent, for its copies. */
 static u32 sent[(RF_LINK_HEADER + 8 + ID_LEN + NAME_WORDS * 2) / 4];
@@ -175,7 +175,6 @@ static void enter(void) {
 }
 
 static u32 buttons(u32 b) {
-  if (settle) return (b & RF_BUTTON_START) != 0;
   if (state == ENTERING) {
     if (b & RF_BUTTON_START) return 1;
     if ((b & RF_BUTTON_SELECT) && pressed) pressed--;
@@ -187,6 +186,8 @@ static u32 buttons(u32 b) {
     if (pressed == PRESSES) enter();
     return 0;
   }
+  if (settle) return (b & RF_BUTTON_START) != 0;
+  if (state == CHECKING) return (b & (rf_back_button() | RF_BUTTON_START)) != 0; /* not confirm: there's an answer to read */
   return (b & (rf_confirm_button() | RF_BUTTON_CIRCLE | RF_BUTTON_CROSS | RF_BUTTON_START)) != 0;
 }
 

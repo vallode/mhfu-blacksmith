@@ -157,6 +157,17 @@ export function limitForBlobString(objectName: string, english: string): StringL
     return { maxCols: 24, maxLines: 1, note: "A map's name (max 24 cols, 1 line)." };
   }
   // Gathering Hall markers & server error box (`hall-marks.c`)
+  // The Wishlist's tabs, then how many materials are short, up to the page's arrows (`draw_right_list`).
+  const wishlistTabs: Record<string, number> = { Items: 5, Mats: 4, " short": 7 };
+  if (objectName === "wishlist.o" && wishlistTabs[english]) {
+    const maxCols = wishlistTabs[english];
+    return {
+      maxCols,
+      maxLines: 1,
+      note: `Wishlist tab, or how many materials are short, side by side (max ${maxCols} cols, 1 line).`,
+    };
+  }
+
   if (objectName === "hall-marks.o") {
     if (enLines > 1) {
       return {

@@ -67,7 +67,7 @@ Rank, the Village Elder's key quests of a star, a deposit of items from the
 Item Box, or a milestone (a monster hunted, quests in an area, area charts
 owned, monsters captured, pickaxes or bug nets broken, quests done with no
 armor, meals eaten, drinks or heals taken, and more), whose count shows beside it in the panel ("Hunted 12/15"). × on a perk with a deposit opens a slip saying
-what it takes and what's left in the box; × there pays and buys. A refund
+what it takes and what's left in the box, with the cursor on No; Yes pays and buys. A refund
 gives back the Guild Points, not the deposit. A secret perk shows as a
 locked seal with a question mark, its name and effect hidden until its
 conditions are met.

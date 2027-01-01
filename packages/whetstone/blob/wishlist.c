@@ -1327,18 +1327,18 @@ static void draw_right_list(u8 *h) {
   l.title_x = RIGHT_X + 8, l.title_y = LIST_Y + 8;
   rf_call8(rf_box, (u32)h, (u32)&l, 0, n ? ui_cursor - first : (u32)-1, ALPHA, 0, 0, 0);
 
-  /* The tabs, how many materials are short, and the page. */
+  /* The tabs, how many materials are short, and the page: locale-limits.ts keeps the words from touching. */
   reset_line();
   put("~B04");
   print_at(RIGHT_X + 8, LIST_Y + 8, WHITE, SMALL);
-  s32 tab_x = RIGHT_X + 24;
+  s32 tab_x = RIGHT_X + 22;
   for (u32 k = 0; k < 2; k++) {
     const u32 on = ui_tab == (k ? TAB_MATS : TAB_ITEMS);
     put(k ? "Mats" : "Items");
     const s32 w = columns(line) * SMALL_ADV;
     if (on) fill_rgb(h, tab_x - 3, LIST_Y + 21, (u32)w + 6, 2, 0xf0d040, ALPHA);
     print_at(tab_x, LIST_Y + 8, on ? YELLOW : WHITE, SMALL);
-    tab_x += w + 8;
+    tab_x += w + 6;
   }
   put("~B05");
   print_at(tab_x - 5, LIST_Y + 8, WHITE, SMALL);
