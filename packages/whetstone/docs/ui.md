@@ -16,9 +16,6 @@ the tour ([Pictures of the game's screens](screenshots.md)) and a crop of it,
 game has a menu for the thing, extend that menu. If it has a piece for it, use
 the piece. Something new is for when it has neither.
 
-Something the page doesn't settle is the user's to decide: show them pictures of the
-choices, then write the answer here.
-
 ## Which surface
 
 | It is                                                 | Draw it as                        |
@@ -150,9 +147,11 @@ hide them when the HUD is hidden.
 - 14-pixel glyphs, 7 a column, lines 16 apart. Where a full screen needs more, 12-pixel
   glyphs, 6 a column (`SMALL`). Nothing smaller.
 - Measure in columns with `rf_columns` and cut with `rf_fit`, never by `strlen`: an icon or a
-  symbol takes two columns, a colour code none.
+  symbol takes two columns, a colour code none. Place whatever follows a translated string
+  by measuring it at draw time, never at a fixed pixel offset.
 - English on every disc, translated by `localization.md`'s files. Keep each phrase one
-  string, so it can be.
+  string, so it can be, and set its column and line budget in `src/locale-limits.ts` where
+  neighbours (tabs, counts) can touch.
 - Text on parchment has the 1-pixel black shadow (`print_shadow`).
 - Names in the game's own words: Item Box, Comrade, faint, zenny as `900z`.
 
@@ -193,8 +192,10 @@ box is filled as well as yellow.
 | Refused |                                                               | `SOUND_REFUSED`                                                  |
 
 - × confirms on EU and US, ○ on JP, and a setting swaps them. Read the pad with
-  `rf_confirm_button()` and `rf_back_button()`, and pick the icon with
-  `rf_confirm_is_cross()`. Never write `~B01` for confirm by itself.
+  `rf_confirm_button()` and `rf_back_button()`. Pick the icon with `rf_confirm_is_cross()`,
+  or copy a translated string holding `~B01`/`~B00` through `rf_copy_buttons`
+  (`blob/rf-util.h`: `blob/item-sets.c`, `blob/wardrobe.c`). Never write `~B01` for confirm
+  by itself.
 - A window that takes buttons holds the pad (`blob/pad-lock.h`).
 
 ## Limits
@@ -203,6 +204,11 @@ box is filled as well as yellow.
 - **128 text runs a layer a frame.** A line is one, and each colour change another.
 - **About 3,600 fills a frame**, the game's included. Draw a sprite, not a shape made of fills.
 - Put back what you change of the printer's (glyph size, colour, layer) and the HUD's layer.
+- Anchor touching full-screen windows and bottom-right button hints with `rf_ratio_side`
+  (`RF_RATIO_LEFT`, `RF_RATIO_RIGHT`, and `RF_RATIO_AUTO` after: `blob/weapon-tree.c`,
+  `blob/wishlist.c`), or wrap a single centred screen in `rf_ratio_middle` and
+  `rf_ratio_middle_done` (`blob/hunt-stats.c`), so widescreen and adjusted HUD widths keep
+  them aligned.
 - Keep 16 pixels clear at the foot of the screen: a phone's navigation bar covers about 11.
 
 ## Tabs
@@ -242,7 +248,9 @@ What opened the question decides its look, so that no double press can answer it
 
 - **Confirm opened it:** the game's `[Yes]` and `[No]` with a cursor, starting on No.
   `rf_answers` draws them and `rf_answer_step` moves the cursor (`blob/rf.h`).
-- **Another button opened it** (△ Register, □ Delete, SELECT Remove): × Yes, ○ No.
+- **Another button opened it** (△ Register, □ Delete, SELECT Remove): × Yes, ○ No,
+  copied through `rf_copy_buttons` (`blob/item-sets.c`, `blob/wardrobe.c`) or chosen with
+  `rf_confirm_is_cross()` so JP discs and the swap setting show the right icons.
 
 Always "Yes" and "No", and the question names what's lost. On parchment, put the
 answers on a dark strip: `[No]`'s red can't be read on the paper.

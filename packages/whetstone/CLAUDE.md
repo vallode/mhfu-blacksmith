@@ -266,7 +266,8 @@ checking how a pattern looks, run `pnpm --filter whetstone hunt book <word>`
 with specific section title words from `docs/ui.md` rather than rendering the
 whole book. Inspect the printed `.png` crop files, not `book.html` (which
 embeds base64 PNGs for viewing in a browser). A new kind of piece gets a
-section there.
+section there. Something the book doesn't settle is the user's to decide: show
+them pictures of the choices, then write the answer there.
 
 ## Showing a change
 
@@ -344,25 +345,20 @@ only to preview the patch notes page, revert `src/releases.ts`,
 
 ## HUD text in the blob
 
-The blob (`blob/*.c`: damage numbers, the START menu's window, photo mode's
-help, bulk combine's count) prints with the HUD's own routines and writes
-its own `~C` colour codes. These aren't the bookshelf rules in
-`packages/randomfu/CLAUDE.md`, which are for the books' pages:
+The blob (`blob/*.c`) prints with the HUD's own routines and `~C` colour codes.
+UI text, colours and settings rows follow [`docs/ui.md`](docs/ui.md)
+([Text](docs/ui.md#text), [Colour](docs/ui.md#colour),
+[Settings rows](docs/ui.md#settings-rows)), not the bookshelf rules in
+`packages/randomfu/CLAUDE.md` (which are for the books' pages). Blob-specific
+notes:
 
-- Colour codes are the ones listed in randomfu's
-  `packages/randomfu/src/hints/style.ts` (seen to render on the EU disc in
-  PPSSPP); end a coloured run with `~C00`.
+- The full table of `~C` codes seen to render on the EU disc in PPSSPP is in
+  `packages/randomfu/src/hints/style.ts`; end a coloured run with `~C00`.
 - Damage numbers' black drop shadow (`~C01`, which the game doesn't use on
-  the HUD) is deliberate, as are their colours: white, orange (`~C11`) on a
-  weak point, and the element colours red fire, blue water, yellow thunder,
-  cyan ice, magenta dragon (`docs/hud.md`, "Damage numbers"). A critical strobes
-  bright yellow (`~C18`) and red (`~C19`); a negative one is light grey
-  (`~C09`).
-- The START menu window is drawn like the game's Options: its title on the
-  light bar, each value in `~C05` (a switch's OFF in white), the setting's help left of the list
-  (`docs/start-menu.md`, "The START menu entry").
+  the HUD) is deliberate, as are their hit codes (`~C11` weak point,
+  `~C18`/`~C19` critical strobe, `~C09` negative critical; see
+  [`docs/hud.md`](docs/hud.md#damage-numbers)).
 - Only the code-reading print (`window`'s, `rf_print`) reads `~C` colours and
   `~B` button icons; the plain one doesn't.
-- Text the blob writes is English on every disc.
 - Keep the blob's `rf_` names and `rf.h`: they're from before the split.
   The disc file is `WHTSTN.BIN`.
