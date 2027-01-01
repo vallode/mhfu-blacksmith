@@ -4,6 +4,7 @@
  */
 import type { PmoGroupRecord } from "mhfu-extract/src/models/pmo-write.js";
 import type { Body, Triangle } from "./render.js";
+import { diablos } from "./diablos.js";
 import { khezu } from "./khezu.js";
 import { tigrex } from "./tigrex.js";
 
@@ -14,7 +15,8 @@ export interface Layer {
   /**
    * `left` and `right`: draws of that side alone, all of whose triangles have
    * it. `patch`: just the triangles of `on`, drawn once more over the
-   * texture's own look, for a side that shares its draws with the other.
+   * texture's own look, for a side that shares its draws with the other. Where the
+   * draw's side has a look too, the patch is what the other side has instead of it.
    * `cut`: `groups`' draws, made again as `body` has them now (`snap`).
    */
   where: "left" | "right" | "patch" | "cut";
@@ -30,6 +32,7 @@ export interface Skin {
 }
 
 export const SKINS: readonly Skin[] = [
+  { em: 14, name: "Diablos", scar: diablos },
   { em: 15, name: "Khezu", scar: khezu },
   { em: 75, name: "Tigrex", scar: tigrex },
 ];

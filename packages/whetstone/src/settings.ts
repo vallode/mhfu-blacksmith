@@ -786,7 +786,7 @@ const OPTIONS = [
     key: "elites.enabled",
     section: "Dire monsters",
     label: "Dire monsters",
-    help: "Now and then a large monster is a Dire one, with a very faint purple sheen. Dire Tigrex and Khezu have scars of their own. Its quest has a faint purple band on the quest card.",
+    help: "Now and then a large monster is a Dire one, with a very faint purple sheen. Dire Diablos, Khezu and Tigrex have scars of their own. Its quest has a faint purple band on the quest card.",
     points: [
       "+50% health, +30% damage, +10% speed, longer rages",
       "Shorter pauses between moves, quicker turns and recoveries",
