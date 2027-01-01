@@ -439,7 +439,7 @@ test("the window waits for the quest to settle, and for its file", () => {
   assert.equal(q.frame()[0], "Hunter's Pact");
 });
 
-test("rewards match the penalty: light ones pay little, hard ones equipment far more", () => {
+test("rewards match the penalty: only hard ones pay equipment", () => {
   const q = quest();
   const cards = [0, 0, 0];
   const pieces = [0, 0, 0];
@@ -458,7 +458,7 @@ test("rewards match the penalty: light ones pay little, hard ones equipment far 
     }
   }
   const percent = pieces.map((n, k) => (100 * n) / cards[k]!);
-  assert.ok(percent[0]! < 2 && percent[1]! < 5, `light and medium: ${percent.join(", ")}`);
+  assert.deepEqual(pieces.slice(0, 2), [0, 0], "light and medium");
   // 20 in 100, a few less where another card has the piece.
   assert.ok(percent[2]! > 14 && percent[2]! < 24, `hard: ${percent.join(", ")}`);
 });
