@@ -367,14 +367,14 @@ function game(more: Record<string, number> = {}, objects: Objects = []) {
         const codes = CODES.test(raw);
         const text = codes ? starred(raw, colour) : raw;
         assert.ok(y >= 24 && (y <= 225 || y >= 250), `${text} at ${y}`);
-        assert.ok(
-          x >= 8 &&
-            x + [...raw.replaceAll(/~C\d\d/g, "")].length * 7 <=
-              (text.startsWith("~B") ? 480 : 466),
-          text,
-        );
-        if (y >= 250) keys = text;
-        else if (x >= 232) lines.set(y, lines.has(y) ? `${lines.get(y)} | ${text}` : text);
+        const keyed = text.startsWith("~B"); // its icons are two columns each: measured below
+        const ends = x + [...raw.replaceAll(/~C\d\d/g, "")].length * 7;
+        assert.ok(x >= 8 && (keyed || ends <= 466), text);
+        if (y >= 250) {
+          keys = text;
+          const columns = raw.replaceAll(/~B\d\d/g, "..").length;
+          assert.equal(x + columns * 7, 468, "the keys end at the window's right edge");
+        } else if (x >= 232) lines.set(y, lines.has(y) ? `${lines.get(y)} | ${text}` : text);
         else if (/^\d\d$/.test(text)) {
           row = Number(text) - 1;
           const chosen = colour === 5;

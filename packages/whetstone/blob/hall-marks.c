@@ -942,7 +942,7 @@ static void draw_keys(u32 can_refresh) {
   if (can_refresh) out = rf_copy(out, wanted || scanning ? "   ~B07 Refreshing..." : "   ~B07 Refresh");
   if (rf_languages_open) out = rf_copy(out, "   ~B03 Languages");
   *out = 0;
-  print(SHOWN_X + SHOWN_W - 8 - columns(text, out) * COLUMN, KEYS_Y + 3, text, WHITE);
+  print(SHOWN_X + SHOWN_W - 8 - (s32)rf_columns(text) * COLUMN, KEYS_Y + 3, text, WHITE);
 }
 
 /*

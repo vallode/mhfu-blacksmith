@@ -1364,6 +1364,7 @@ static s32 list_x; /* the list's left edge: 216, or 248 right of the info */
 #define COST_Y (LIST_Y + LIST_H - 26) /* what × takes, in the window's bottom corners */
 #define HELP_Y 258
 #define HELP_RIGHT 472 /* the windows' right edge */
+#define HELP_COLUMNS 75 /* from there to the left one's */
 #define ALPHA 0xff
 
 static void weapon_icon(u32 id, s32 x, s32 y, u32 size, u32 dim) {
@@ -1761,6 +1762,7 @@ static void draw_info(void) {
 static void draw_help(void) {
   const u32 pages = info && shown_count ? info_pages(tree.rows[tree.shown[cursor]].id) : 0;
   put(!info ? "~B09 Move" : pages > 1 && !previewing() ? "~B09 Page" : "~B09 Weapon");
+  const u32 dpad = used;
   put("  ~B04~B05 Class");
   put(rf_confirm_is_cross() ? "  ~B01 Make" : "  ~B00 Make");
   /* Where × has another way to make it: what △ goes to. */
@@ -1779,6 +1781,12 @@ static void draw_help(void) {
   }
   if (rf_wishlist_toggle_weapon && shown_count && !is_shard(tree.rows[tree.shown[cursor]].id)) {
     put("  ~B06 Favorite"); /* on or off: the star by its name says which */
+  }
+  /* All of them at once are wider than the screen: the D-pad's goes. */
+  if (rf_columns(line) > HELP_COLUMNS) {
+    const char *s = line + dpad;
+    while (*s == ' ') s++;
+    for (used = 0; (line[used] = *s); s++) used++;
   }
   /* Bottom right, on a dark strip: the scene behind may be bright. */
   const s32 x = HELP_RIGHT - 4 - (s32)rf_columns(line) * (SMALL / 2);
@@ -1810,6 +1818,7 @@ static void draw_windows(void) {
   if (view) draw_preview(town + TOWN_SMITHY);
   else if (more) draw_more();
   else draw_info();
+  side(view ? 0 : RF_RATIO_RIGHT);
   draw_help();
   side(RF_RATIO_AUTO);
 }

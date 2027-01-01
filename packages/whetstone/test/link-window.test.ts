@@ -99,6 +99,7 @@ function linkWindow({ log = false } = {}) {
     cpu.call(g.symbol("rf_link_packet"), [PACKET, packet.length]);
   };
   /** The window's buttons: whether START, the one that closes it while it checks, would close it. */
+  const press = (button: number) => cpu.call(cpu.u32(panel + 4), [button]) !== 0;
   const closesOnStart = () => cpu.call(cpu.u32(panel + 4), [BUTTON.start]) !== 0;
   const id = () => [...cpu.bytes(saved("discord_id"), 16)];
   const goOffline = () => (online = false);
@@ -133,6 +134,7 @@ function linkWindow({ log = false } = {}) {
     sent,
     id,
     closesOnStart,
+    press,
     goOffline,
   };
 }
@@ -162,6 +164,23 @@ test("the entered sequence goes out once, then again every RESEND_EVERY frames u
   w.answer(WRONG, [3]);
   for (let k = 0; k < 2 * RESEND_EVERY; k++) w.frame();
   assert.equal(w.sent.length, 2, "nothing more once it's answered");
+});
+
+test("a press too many right after the eighth doesn't close the window on its answer; a later one does", () => {
+  for (const button of [BUTTON.circle, BUTTON.cross]) {
+    const w = linkWindow();
+    w.frame();
+    w.enter();
+    assert.equal(w.press(button), false, "checking");
+    w.answer(
+      LINKED,
+      Array.from({ length: 16 }, (_, k) => 0x40 + k),
+    );
+    assert.equal(w.press(button), false, "its answer has only just come");
+    for (let k = 0; k < 30; k++) w.text(); // drawn: half a second or more
+    assert.match(w.text(), /Save your game to keep the link/);
+    assert.equal(w.press(button), true);
+  }
 });
 
 test("past ANSWER_WAIT it stops sending, and a LINKED that comes late is still taken", () => {

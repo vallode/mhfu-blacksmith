@@ -2341,11 +2341,7 @@ static void tree_input(u32 p) {
     list_input(p);
     return;
   }
-  if (p & RF_BUTTON_SELECT) {
-    list_open();
-    return;
-  }
-  if (slip) {
+  if (slip) { /* before SELECT: the list would move the cursor off the perk it asks about */
     /* The deposit slip: Yes pays the items (from the Item Box) and buys; No and back close it. */
     const u32 no = rf_answer_step(slip_no, p);
     if (no != slip_no) {
@@ -2354,6 +2350,7 @@ static void tree_input(u32 p) {
     }
     if (p & confirm_button() && slip_no) {
       slip = 0;
+      sound(SOUND_BACK);
     } else if (p & confirm_button()) {
       const gate_t *g = deposit_of(cursor);
       if (board_disc()) {
@@ -2366,7 +2363,12 @@ static void tree_input(u32 p) {
       slip = 0;
     } else if (p & back_button()) {
       slip = 0;
+      sound(SOUND_BACK);
     }
+    return;
+  }
+  if (p & RF_BUTTON_SELECT) {
+    list_open();
     return;
   }
   move(p);

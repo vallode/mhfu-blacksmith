@@ -181,6 +181,7 @@ const RIGHT = 0x20;
 const LEFT = 0x80;
 const DOWN = 0x40;
 const SELECT = 0x1;
+const SOUND_BACK = 0x14;
 /** The header's line: L and R zoom, SELECT lists the islands (their icons dropped). */
 const HEADER = " Zoom   Islands";
 
@@ -1324,10 +1325,15 @@ test("the design board: the seals, the gates' marks, and a page of fills; × goe
   assert.ok(h.shown().includes("Item Box 120, leaving 21"));
   assert.ok(runsClosed(h.raw()), h.raw().join(" | "));
   assert.equal(h.perks().length, 2, "not yet");
+  h.press(SELECT);
+  assert.ok(h.shown().includes("Deposit"), "the islands don't open over the question");
   assert.equal(h.press(CIRCLE), 2, "back closes the slip, not the talk");
   assert.ok(!h.shown().includes("Deposit"));
+  assert.equal(h.sounds.at(-1), SOUND_BACK);
   h.press(CROSS);
+  h.sounds.length = 0;
   h.press(CROSS);
+  assert.deepEqual(h.sounds, [SOUND_BACK]);
   assert.equal(h.perks().length, 2, "on No: pressed twice, nothing is paid");
   assert.ok(!h.shown().includes("Deposit"));
   h.press(CROSS);

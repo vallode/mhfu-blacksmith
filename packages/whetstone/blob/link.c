@@ -128,13 +128,16 @@ static void prove(const u8 *nonce) {
 
 /* --- The window. --- */
 
-/* Past CHECKING it has ended: no buttons are taken or shown. */
+/* Past CHECKING it has ended: no buttons are entered or shown. */
 enum { CLOSED, ENTERING, CHECKING, DONE_LINKED, DONE_LOCKED, NO_ANSWER, NO_RELAY, OFFLINE };
 static u32 state;
 static u8 presses[PRESSES];
 static u32 pressed;
 static u32 tries_left; /* from the last WRONG, shown until the next press; 0 for none */
 static u32 sent_at;
+/* Frames after the last press when only START is taken: one press too many would close the window on its answer. */
+#define SETTLE 30
+static u32 settle;
 /* The ENTER sent, for its copies. */
 static u32 sent[(RF_LINK_HEADER + 8 + ID_LEN + NAME_WORDS * 2) / 4];
 
@@ -157,6 +160,7 @@ static const char *confirm_glyph(void) {
 }
 
 static void enter(void) {
+  settle = SETTLE;
   u8 *p = (u8 *)sent;
   rf_link_header(p, ENTER);
   copy(p + RF_LINK_HEADER, presses, PRESSES);
@@ -171,6 +175,7 @@ static void enter(void) {
 }
 
 static u32 buttons(u32 b) {
+  if (settle) return (b & RF_BUTTON_START) != 0;
   if (state == ENTERING) {
     if (b & RF_BUTTON_START) return 1;
     if ((b & RF_BUTTON_SELECT) && pressed) pressed--;
@@ -223,6 +228,7 @@ void rf_link_window(u8 *hud, const char *shown) {
 
 static void draw(u8 *hud, u8 *printer) {
   (void)printer;
+  if (settle) settle--;
   if (state == CHECKING && !rf_ghost_online_now()) state = OFFLINE;
   if (!rf_town_ready()) return;
   char *p = text;
@@ -340,6 +346,7 @@ static void set(u32 choice) {
   state = rf_ghost_no_relay() ? NO_RELAY : ENTERING; /* the buttons wouldn't reach the server */
   pressed = 0;
   tries_left = 0;
+  settle = 0;
   rf_menu_panel(&panel);
 }
 

@@ -2,8 +2,7 @@
 
 `guild.perks`: Guild Points, which the game otherwise only counts (towards
 an award, and the Village board's elder dragon quests), buy perks that last. The Guild Hall Felyne keeps them: talking to
-her, she greets the hunter in her dialogue box ("× See the perks", "○
-Leave"; ○ and × swap on JP), then opens the tree, drawn as an azure sea chart
+her, she greets the hunter in her dialogue box ("× See the perks"; ○ on JP), then opens the tree, drawn as an azure sea chart
 framed underneath MHFU's crenellated card border (0x8001 window-border sprites),
 with translucent latitude/longitude lines, turquoise coastal shoals, and a
 compass in its corner. Each branch is a region of its own, apart from the

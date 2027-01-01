@@ -534,7 +534,7 @@ camera back instead (reported as "Photo mode's panel: not applied").
 |        | Grain        | OFF, 1 to 5, moving as the game's frames run                                                                                                       |
 |        | Frame        | OFF, 2.39:1, 2:1, 4:3, 1:1: black bars                                                                                                             |
 
-Hidden is the hunter's draw turned into nothing; the particles they made (the
+HIDDEN is the hunter's draw turned into nothing; the particles they made (the
 BBQ Spit's fire and smoke) are scene nodes of their own in layers 5 to 7, each
 drawn through an emitter whose `+0xC` is who made it (EU: the node's draw is
 `0x09C56DC0`, in game_sub, found by `PARTICLE_DRAW_SIGNATURE`; the emitter is
