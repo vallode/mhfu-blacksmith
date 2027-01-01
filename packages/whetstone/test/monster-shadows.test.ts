@@ -117,6 +117,7 @@ function quest({
   place(y);
   cpu.setU32(MONSTER, TABLE);
   cpu.setU32(MONSTER + 0x220, bits(1));
+  cpu.setU16(MONSTER + 0x2e4, 100);
   cpu.setU32(TABLE + 0xc, MONSTER_DRAW);
   cpu.setU32(TABLE + 0x30, ALPHA);
   cpu.native.set(ALPHA, () => 255);
@@ -321,23 +322,42 @@ test("it's drawn 40 nearer than it is, and its far parts little more", () => {
   }
 });
 
-test("the lower a carcass lies the less nearer it is, as it would be over its own body", () => {
-  for (const [top, by] of [
-    [60, 12],
-    [200, 24],
-    [600, 40],
-  ] as const) {
-    const q = quest();
-    q.joints(0, top, top / 2, 10);
-    near(nearer(q.draw().commands), 4500 / (4500 - by), 0.0005);
-    q.cpu.setU16(MONSTER + 0x2e4, 100);
-    near(nearer(q.draw().commands), 4500 / 4460, 0.0005);
-  }
-  // Along a hillside, its head 200 up it.
-  const q = quest({ light: [0, 1, 0] });
-  q.ground(-200, 0.4);
-  q.jointsAt([0, 20], [500, 230], [-500, -180]);
-  near(nearer(q.draw().commands), 4500 / 4488, 0.0005);
+test("a carcass is marked in the stencil before its shadow, which goes round it, and a living one isn't", () => {
+  const MARKS = [0xe8ffffff, 0x24000001, 0xdc80ff01, 0xdd020000];
+  const CLEAR = 0xd3000201;
+  const q = quest();
+  assert.ok(!q.draw().commands.includes(MARKS[2]!));
+  q.cpu.setU16(MONSTER + 0x2e4, 0);
+  const shadowless = (commands: number[]) => commands.slice(0, commands.indexOf(0xe8000000));
+  const { commands } = q.draw();
+  const at = commands.indexOf(MARKS[0]!);
+  assert.deepEqual(commands.slice(at, at + 4), MARKS);
+  const own = shadowless(commands);
+  assert.ok(own.includes(0x0a100000), "its own draw, whole and where it is");
+  near(geFloat(own[own.indexOf(0x3a000000) + 11]!), 300 - 1000, 0.1);
+  // Then colours are kept again, and the shadow is only where there's no mark.
+  const rest = commands.slice(own.length);
+  assert.ok(rest.includes(0xdc80ff03) && rest.includes(0x0a100000));
+  near(nearer(commands), 4500 / 4460, 0.001);
+
+  // A soft one's marks are cleared with each pass, and made again.
+  const soft = quest();
+  soft.cpu.setU8(SAVED, 3);
+  soft.cpu.setU16(MONSTER + 0x2e4, 0);
+  soft.draw();
+  const order = soft
+    .draw()
+    .commands.filter((w) => w === MARKS[2] || w === 0xdc80ff03 || w === CLEAR);
+  assert.deepEqual(order, Array(3).fill([MARKS[2], 0xdc80ff03, CLEAR]).flat());
+});
+
+test("with no room in the list for its marks a carcass's shadow is hardly nearer", () => {
+  const q = quest();
+  q.cpu.setU16(MONSTER + 0x2e4, 0);
+  q.draw();
+  const { commands } = q.draw({ used: 0x2c000 - 0x3f00 });
+  assert.ok(!commands.includes(0xdc80ff01));
+  near(nearer(commands), 4500 / 4488, 0.0005);
 });
 
 test("a light on the horizon or under it leans the most, and no light not at all", () => {

@@ -36,8 +36,7 @@ The addresses are in `src/patches/monster-shadows.ts`.
   where the shadow falls. A bump is eased into over a few frames (a hunter's only in its slope); a step of
   more than `STEP`, as off a ledge, is another floor and is there at once. The
   shadow is drawn a little nearer the camera than it is, so uneven ground
-  doesn't cut it: 40 units for a monster, but for a carcass an eighth of how high its highest joint is (12 at least),
-  or its side would be dark; 12 for a hunter, whose shadow starts at their own feet and would cover them.
+  doesn't cut it: 40 units for a monster; 12 for a hunter, whose shadow starts at their own feet and would cover them.
   A hunter's plane is the very piece of floor
   there, so stairs and steep hillsides are right too; a steep piece
   that doesn't go on, as a kerb's or one past the edge they were thrown from, isn't: then it's the slope from one side of them to the other (`BESIDE`). On ground that turns from the light the
@@ -50,6 +49,9 @@ The addresses are in `src/patches/monster-shadows.ts`.
   bit, so clearing it for them takes those off too. [Attack
   hitboxes](hud.md#attack-hitboxes), drawn after, lie over their feet for the
   same reason.
+- **Never on a carcass.** One lies in its own shadow, which those 40 units would put over its side. So a dead monster is
+  drawn once more first, where it is and into the stencil alone (`mark`): no shadow goes over its marks. With no room for that in the
+  display list, its shadow is as little nearer as a hunter's.
 - **Soft.** The same drawn three times, each a third as dark, with the light
   moved a little each time (`SPREAD`): the edge blurs more the higher the part
   that casts it. The stencil is cleared between them. When the list hasn't room

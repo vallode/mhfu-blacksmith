@@ -127,8 +127,7 @@ struct node {
 #define SQUAREST 0.5f     /* and less on ground that turns from the light, which would draw it out: this is the least it falls square on */
 #define LIFT 6.0f         /* over the ground */
 #define NEARER_BY 40.0f   /* toward the camera at its middle, so bumps in the ground don't cut it */
-#define NEARER_PART 0.12f /* but at most this much of how high a carcass's highest joint is: it would be half covered */
-#define HUNTER_NEARER_BY 12.0f /* a hunter's, which starts at their own feet and would cover them; and no carcass's is less */
+#define HUNTER_NEARER_BY 12.0f /* a hunter's, which starts at their own feet and would cover them */
 #define NEARER_MOST 1.1f  /* and at most this many times nearer, or its far parts would show through things */
 /* The settings, by their place in `names`. */
 #define OFF 0
@@ -193,6 +192,8 @@ struct node {
 #define DEPTH_TEST 0xde000000
 #define BLEND_MODE 0xdf000000
 #define DEPTH_KEEP 0xe7000000
+#define COLOUR_KEEP 0xe8000000
+#define ALWAYS 0x80ff01
 #define NOT_SET 0x80ff03
 #define SET 0x020000
 #define NEARER 5
@@ -217,7 +218,6 @@ static struct ground {
   float x, z; /* where the monster was */
   float y, slope_x, slope_z;
   float out; /* how much of the monster is over it, 0 to 1 */
-  float tall; /* how high over it the monster's highest joint is */
   float dark; /* how dark its shadow was, of 255 */
   u32 seen; /* the frame it was drawn */
   u32 cast; /* and the last its shadow was, not the disc */
@@ -366,7 +366,6 @@ static float out_of(const u8 *m, struct ground *g, int *deep) {
   const u8 *joints;
   const u32 joint_count = rf_monster_joints(m, &joints);
   *deep = 0;
-  g->tall = joint_count ? 0.0f : NEARER_BY / NEARER_PART;
   if (!joint_count) return 1.0f;
   u32 over = 0;
   for (u32 k = 0; k < joint_count; k++) {
@@ -374,7 +373,6 @@ static float out_of(const u8 *m, struct ground *g, int *deep) {
     /* Up a slope the plane rises over a tail or a foot that's level with the rest: not under it, then. */
     const float rise = g->slope_x * (p[0] - g->x) + g->slope_z * (p[2] - g->z);
     const float up = p[1] - (g->y + (rise < 0.0f ? rise : 0.0f));
-    if (p[1] - g->y - rise > g->tall) g->tall = p[1] - g->y - rise;
     if (up > -UNDER) over++;
     if (up < -DEEP) *deep = 1;
   }
@@ -384,6 +382,8 @@ static float out_of(const u8 *m, struct ground *g, int *deep) {
 
 /* Of the units that are taken: a Comrade isn't one. */
 static int is_hunter(const u8 *unit) { return unit[UNIT_KIND] == 0; }
+
+static int is_carcass(const u8 *unit) { return !is_hunter(unit) && *(const s16 *)(unit + UNIT_HP) <= 0; }
 
 static int moved_far(const struct ground *g, const u8 *m) {
   const float *at = (const float *)(m + UNIT_POSITION);
@@ -697,6 +697,35 @@ NOINLINE static float squared(vec3 *light, const struct ground *g) {
   return -SQUAREST;
 }
 
+/*
+ * A carcass lies in its own shadow, which NEARER_BY puts over its side. So before any shadow it's drawn once more
+ * where it is, into the stencil alone: none goes over its marks. A soft one's passes each need them anew.
+ */
+static const u32 marks[] = {
+    RF_FRAME_STILL,
+    DEPTH_TESTED | 1,
+    DEPTH_TEST | NEARER,
+    DEPTH_KEEP | 1,
+    COLOUR_KEEP | 0xffffff,
+    STENCIL | 1,
+    STENCIL_TEST | ALWAYS,
+    STENCIL_OP | SET,
+};
+static int marked; /* whether every carcass is */
+static void mark(u8 *m, u32 pass) {
+  u32 *const begun = *rf_shadows_list;
+  const void *const *table = *(const void *const **)m;
+  if (!rf_in_ram_words(gfx) || !rf_in_ram_words(table) || (u32)begun - (u32)list_start() > ROOM - SPARE) {
+    marked = 0;
+    return;
+  }
+  u32 *c = *rf_shadows_list = put_all(begun, marks, sizeof marks / sizeof *marks);
+  ((void (*)(u8 *))table[DRAW])(m);
+  /* 60 FPS's tags: not the carcass's own, nor its shadow's (`cast`). */
+  for (; c < *rf_shadows_list; c++)
+    if (*c >> 24 == 0 && *c & RF_FRAME_TAG_BIT) *c += 1 + PASSES + pass;
+}
+
 /* One monster's shadow, in place of its disc, or one of a soft one's passes: 0 when it can't be. */
 static int cast(u8 *m, const float *view, float term, u32 pass, u32 passes) {
   u32 *const begun = *rf_shadows_list;
@@ -778,8 +807,7 @@ static int cast(u8 *m, const float *view, float term, u32 pass, u32 passes) {
   u32 set = 0;
   state[set++] = MATERIAL_ALPHA | strength;
   float by = NEARER_BY;
-  if (*(const s16 *)(m + UNIT_HP) <= 0 && g->tall * NEARER_PART < by) by = g->tall * NEARER_PART;
-  if (is_hunter(m) || by < HUNTER_NEARER_BY) by = HUNTER_NEARER_BY;
+  if (is_hunter(m) || (is_carcass(m) && !marked)) by = HUNTER_NEARER_BY;
   const float nearer = away * (NEARER_MOST - 1.0f) > by * NEARER_MOST ? away / (away - by) : NEARER_MOST;
   state[set++] = PROJECTION_NUMBER | 14;
   state[set++] = PROJECTION_DATA | bits(term * nearer);
@@ -867,6 +895,7 @@ static void sort(void) {
 
 static const u32 before[] = {
     RF_FRAME_STILL,
+    COLOUR_KEEP,
     LIGHTING,
     TEXTURE,
     ALPHA_TEST,
@@ -911,7 +940,10 @@ static void draw_shadows(void) {
   u32 passes = chosen() == SOFT ? passes_for((const u8 *)*rf_shadows_list) : 1;
   for (u32 pass = 0; pass < passes; pass++) {
     u32 *const begun = *rf_shadows_list;
-    u32 *const first = put_all(begun, before, WORDS(before));
+    marked = 1;
+    for (u32 k = 0; k < count; k++)
+      if (is_carcass(taken[k].unit) && (!pass || done >> k & 1)) mark(taken[k].unit, pass);
+    u32 *const first = put_all(*rf_shadows_list, before, WORDS(before));
     *rf_shadows_list = first;
     for (u32 k = 0; k < count; k++) {
       /* What the first pass left to the game's disc stays so. */
