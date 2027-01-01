@@ -2,7 +2,14 @@
 import type net from "node:net";
 import type { Hub } from "../hub.js";
 import { LATENCY_EVERY_MS } from "../latency.js";
-import { averagePing, readTcpInfo } from "../ping.js";
+import {
+  averagePing,
+  type Peer,
+  type PingFigures,
+  readTcpInfo,
+  summarise,
+  type TcpInfo,
+} from "../ping.js";
 import type { Kept } from "./kept.js";
 import type { Sockets } from "./sockets.js";
 
@@ -17,6 +24,8 @@ export class Pings {
   /** The players' average round trip as last read, for the dashboard and /status, and when that reading started. */
   private average: ReturnType<typeof averagePing>;
   private pingAt = -Infinity;
+  /** Each player's figures at that reading, by MAC. */
+  private figures = new Map<string, PingFigures>();
   private reading: ReturnType<typeof readTcpInfo> | undefined;
 
   constructor(
@@ -40,7 +49,22 @@ export class Pings {
 
   private async sample(): Promise<void> {
     const info = await this.tcpInfo();
-    this.average = averagePing(this.playerPeers(), info);
+    this.took(this.playerPeers(), info);
+  }
+
+  private took(players: { mac: string; peers: Peer[] }[], info: Map<string, TcpInfo>): void {
+    this.average = averagePing(players, info);
+    this.figures = new Map(
+      players.flatMap(({ mac, peers }) => {
+        const figures = summarise(peers, info);
+        return figures ? [[mac, figures] as const] : [];
+      }),
+    );
+  }
+
+  /** A player's round trip as last read; undefined before they were there for one. */
+  of(mac: string): PingFigures | undefined {
+    return this.figures.get(mac);
   }
 
   /**
@@ -52,6 +76,7 @@ export class Pings {
   now(at: number, hunters: number): ReturnType<typeof averagePing> {
     if (!hunters) {
       this.average = undefined;
+      this.figures.clear();
       this.pingAt = -Infinity;
     } else if (at - this.pingAt >= PING_EVERY_MS) {
       this.pingAt = at;
@@ -66,7 +91,7 @@ export class Pings {
     this.pingAt = Date.now();
     const info = await this.tcpInfo();
     const players = this.playerPeers();
-    this.average = averagePing(players, info);
+    this.took(players, info);
     const at = Date.now();
     for (const line of latency.sample(at, players, info)) records.add("latency", at, line);
   }

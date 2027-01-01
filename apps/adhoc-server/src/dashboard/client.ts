@@ -5,11 +5,13 @@
  */
 import { drawCharts, root } from "./charts.js";
 import { closeCell, drawFigures, figuresConnecting } from "./figures.js";
-import { clientsHead, drawHunters, opened, placesHead } from "./hunters.js";
+import { pick, pickedMac } from "./file.js";
+import { clientsHead, drawHunters, view, type Shown } from "./hunters.js";
 import {
   LOG_KEEP,
   addLine,
   drawLog,
+  logBad,
   logEl,
   logQ,
   logSkeleton,
@@ -31,7 +33,7 @@ import {
   state,
   withOwn,
 } from "./state.js";
-import { duration, int, skelBar } from "./text.js";
+import { duration, int, macText, skelBar } from "./text.js";
 import type { LogLine } from "../logbook.js";
 import type { Sample } from "../monitor.js";
 import type { DashboardEvents, Hello, SampleList } from "./events.js";
@@ -104,19 +106,34 @@ function retitle(): void {
 }
 
 byId("clients").addEventListener("click", (e) => {
-  const more = around(e, ".more");
-  if (more) {
-    const mac = more.dataset.more!;
-    if (opened[mac]) delete opened[mac];
-    else opened[mac] = true;
-    render();
-    return;
-  }
   const who = around(e, ".who");
   if (!who) return;
-  logQ.value = who.dataset.mac!;
+  pick(who.dataset.mac!);
+  drawHunters();
+  // Under the list, where the panels are stacked.
+  byId("file").scrollIntoView({ block: "nearest" });
+});
+byId("file-log").addEventListener("click", () => {
+  const mac = pickedMac();
+  if (!mac) return;
+  logQ.value = macText(mac);
+  logBad.checked = false;
   searchLog();
   location.hash = "log";
+});
+const hunterQ = byId<HTMLInputElement>("hunter-q");
+hunterQ.addEventListener("input", () => {
+  view.words = hunterQ.value.trim();
+  drawHunters();
+});
+document.querySelectorAll<HTMLElement>("[data-shown]").forEach((b) => {
+  b.addEventListener("click", () => {
+    view.shown = b.dataset.shown as Shown;
+    document.querySelectorAll("[data-shown]").forEach((o) => {
+      o.setAttribute("aria-pressed", String(o === b));
+    });
+    drawHunters();
+  });
 });
 
 /** The tabs: one page at a time, named in the address. */
@@ -241,30 +258,20 @@ document.querySelectorAll<HTMLElement>("[data-range]").forEach((b) => {
 function renderConnecting(): void {
   figuresConnecting();
   const clientRows = ["10rem", "13rem", "8rem", "12rem", "9rem"]
-    .map((w, i) => {
-      const pw = ["11rem", "9rem", "13rem", "10rem", "11rem"][i]!;
-      return (
+    .map(
+      (w, i) =>
         "<tr><td>" +
         skelBar(w) +
-        '<span class="mono sub">' +
+        '<div class="id"><span class="mono sub">' +
         skelBar("14rem") +
-        "</span></td><td>" +
-        skelBar(pw) +
-        "</td><td>" +
+        "</span></div></td><td>" +
+        skelBar(["11rem", "9rem", "13rem", "10rem", "11rem"][i]!) +
+        '</td><td class="n online">' +
         skelBar("5rem") +
         '</td><td class="n">' +
-        skelBar("6rem") +
-        '<span class="sub">' +
-        skelBar("5rem") +
-        '</span></td><td class="n">' +
-        skelBar("6rem") +
-        '<span class="sub">' +
-        skelBar("5rem") +
-        '</span></td><td class="n">' +
-        skelBar("2rem") +
-        "</td><td></td></tr>"
-      );
-    })
+        skelBar("4rem") +
+        '</td><td class="bars"></td></tr>',
+    )
     .join("");
   byId("clients").innerHTML =
     '<table class="fixed" aria-hidden="true">' +
@@ -272,24 +279,7 @@ function renderConnecting(): void {
     "<tbody>" +
     clientRows +
     "</tbody></table>";
-  const placeRows = ["11rem", "13rem", "10rem", "12rem"]
-    .map(
-      (w) =>
-        "<tr><td>" +
-        skelBar(w) +
-        '</td><td class="mono">' +
-        skelBar("8rem") +
-        '</td><td class="n">' +
-        skelBar("2rem") +
-        "</td></tr>",
-    )
-    .join("");
-  byId("places").innerHTML =
-    '<table class="fixed" aria-hidden="true">' +
-    placesHead() +
-    "<tbody>" +
-    placeRows +
-    "</tbody></table>";
+  byId("file-now").innerHTML = skelBar("16rem");
   logEl.innerHTML = logSkeleton();
 }
 /** What the page was served with (dashboardPage): all but the samples and the log, so only those have skeletons. */

@@ -13,6 +13,7 @@ import {
 import { languageEntries, mostSpoken } from "../languages.js";
 import { G_RANK, questName, questMonster, questStars, questPlace } from "../labels.js";
 import { readPact } from "../pacts.js";
+import { heldWeapon } from "../quest-log.js";
 import { groupBssid, gameKey } from "../protocol.js";
 import { ENCODER, sameBytes } from "./bytes.js";
 import { Conn, type Group, type Hunt, who } from "./conn.js";
@@ -280,6 +281,15 @@ export class Halls {
       .sort((a, b) => b.minutes - a.minutes);
   }
 
+  /** The quest a login's hunter is out on, by name, or their party's; "" if none of them said which, undefined in the hall. */
+  questOf(conn: Conn): string | undefined {
+    if (!conn.group || conn.group.hall < 0 || conn.hallState !== OUT) return undefined;
+    if (conn.quest) return conn.quest.name ?? questName(conn.quest.id) ?? "";
+    const members = [...conn.group.members];
+    const slot = members.indexOf(conn);
+    return this.partiesOut(members).find((p) => p.hunters.includes(slot))?.quest ?? "";
+  }
+
   /** What the public status page says of the halls with hunters in, by number from 0: every game's together. */
   shown(): Map<number, ShownHall> {
     const halls = new Map<number, ShownHall>();
@@ -325,6 +335,17 @@ export class Halls {
       ...this.hub.sessions.loginRef(owner),
       quest: owner.quest,
     });
+  }
+
+  /** What a player's REPORT says they hunt with, for the dashboards: as with onQuest. */
+  onReport(conn: Conn, payload: Uint8Array): void {
+    const owner = this.hub.sessions.voiceOf(conn);
+    const weapon = heldWeapon(payload);
+    if (!owner?.group || owner.group.hall < 0 || !weapon || owner.weapon?.name === weapon.name)
+      return;
+    if (this.tooMuchNews(owner)) return;
+    owner.weapon = weapon;
+    this.hub.federation.tell({ t: "hall", ...this.hub.sessions.loginRef(owner), weapon });
   }
 
   /**
@@ -426,6 +447,7 @@ export class Halls {
             conn.lastQuest = { ...conn.quest, at: this.hub.now() };
           if (conn.hallState === OUT) this.endsQuest(conn);
           conn.quest = undefined;
+          conn.weapon = undefined;
         }
       }
       conn.hallState = news.state;

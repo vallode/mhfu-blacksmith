@@ -508,6 +508,10 @@ test("the log, round trips and the day's players are on disk, on the stats port 
   assert.equal((await json<{ medianMs: number }>("/latency?days=1")).medianMs, 100);
   const ping = () => server.monitor!.history().recent.at(-1)?.ping;
   await until("the dashboard's average ping", () => ping() === 100);
+  const { clients } = await json<{ clients: Record<string, { ping?: { lowMs: number } }> }>(
+    "/stats",
+  );
+  assert.equal(clients["020000000001"]!.ping!.lowMs, 100);
   const lines = await json<{ mac: string; ip?: string; address?: string }[]>(
     "/latency?q=02:00:00:00:00:01",
   );

@@ -9,6 +9,7 @@ import { Names } from "../names.js";
 import { Pacts } from "../pacts.js";
 import { Peers } from "../peers.js";
 import { summarise } from "../ping.js";
+import { hunterPart } from "../hunter-file.js";
 import { QuestLog } from "../quest-log.js";
 import { Releases, releasesReader } from "../releases.js";
 import { DEFAULT_SERVER_NAMES, parseServerNames, Servers } from "../servers.js";
@@ -103,6 +104,7 @@ function assemble(given: ServerOptions, heir: boolean): Context {
         down: (id) => hub.peerDown(id),
         frame: (id, bytes) => hub.peerFrame(id, bytes),
         figures: (id, data) => servers!.take(id, data),
+        hunter: async (mac) => kept && hunterPart(mac, kept, Date.now()),
         failed: (error, where) => hub.failed(error, undefined, where),
         log,
       })

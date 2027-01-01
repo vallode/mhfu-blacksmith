@@ -18,6 +18,7 @@ import {
   BROADCAST_NUMBER,
   HUB_GROUP,
 } from "../protocol.js";
+import { isQuestPacket } from "../quest-log.js";
 import { isPing } from "../signal.js";
 import { isLinkAsk } from "./beacon.js";
 import { withoutDatagrams, initType, initPort, isPdp, EMPTY, pdpSize } from "./bytes.js";
@@ -346,6 +347,7 @@ export class Relay {
       if (rejoin === "left" && voice) this.hub.halls.cantRejoin(voice);
       if (rejoin) return;
       if (isPact(payload)) this.hub.halls.onQuest(conn, payload);
+      else if (isQuestPacket(payload)) this.hub.halls.onReport(conn, payload);
       // A ping is of this server, and every server knows who's in the halls; the rest is the home's.
       if (isPing(payload)) this.hub.beacon.ping(conn, dport, payload);
       else if (isRosterAsk(payload)) this.hub.beacon.rosterAsked(conn, dport, payload);

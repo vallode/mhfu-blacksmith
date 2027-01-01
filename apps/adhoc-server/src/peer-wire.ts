@@ -10,6 +10,7 @@
  * server gave it (`stream`); `ours` says whether that's the server that sends the frame.
  */
 
+import type { HeldWeapon } from "./quest-log.js";
 import type { PingFigures } from "./ping.js";
 
 /** Raise this when a server of the version before couldn't make sense of what's sent: the two then don't link. */
@@ -96,6 +97,7 @@ export type PeerMessage =
       taker?: string;
       outFor?: number;
       quest?: QuestOn;
+      weapon?: HeldWeapon;
       languages?: number;
     } & LoginRef)
   /**

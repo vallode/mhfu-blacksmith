@@ -16,7 +16,7 @@ import type { ClientStats } from "./hub.js";
 import { type Sample, Samples, type SamplesState } from "./monitor.js";
 import type { PeerStats } from "./peers.js";
 import type { PortStates } from "./server/self-check.js";
-import type { AveragePing } from "./ping.js";
+import type { AveragePing, PingFigures } from "./ping.js";
 import { dayOf, KEEP_DAYS, lastDays } from "./records.js";
 import type { DayOf, DayOn, PlayersOf } from "./unique.js";
 
@@ -41,6 +41,8 @@ export interface PlayerFigures {
   noRelay: boolean;
   heardAgo: number;
   onlineFor: number;
+  /** As ClientStats has them; not from a release before them. */
+  ping?: PingFigures;
 }
 
 /** What a server says of itself. */
@@ -431,8 +433,9 @@ export class Servers {
       delete c.since;
       delete c.heardAt;
       if (!p) continue;
-      const { bytesIn, bytesOut, inRate, outRate, conns, noRelay } = p;
+      const { bytesIn, bytesOut, inRate, outRate, conns, noRelay, ping } = p;
       Object.assign(c, { bytesIn, bytesOut, inRate, outRate, conns, noRelay });
+      if (ping) c.ping = ping;
       c.heardAt = players!.at - p.heardAgo;
       c.since = players!.at - p.onlineFor;
       // Here, those it made here before it moved.
@@ -508,7 +511,7 @@ export class PlayerReport {
     const out: Record<string, PlayerFigures> = {};
     const next: typeof this.last = new Map();
     for (const [mac, c] of Object.entries(this.clients())) {
-      const { bytesIn, bytesOut, conns, loginsHour, noRelay = false } = c;
+      const { bytesIn, bytesOut, conns, loginsHour, noRelay = false, ping } = c;
       const was = this.last.get(mac);
       // Fewer than before: a connection has closed.
       const rate = (n: number, before?: number) =>
@@ -518,6 +521,7 @@ export class PlayerReport {
         ...{ bytesIn, bytesOut, conns, loginsHour, noRelay },
         ...{ inRate: rate(bytesIn, was?.bytesIn), outRate: rate(bytesOut, was?.bytesOut) },
         ...{ heardAgo: now - (c.heardAt ?? now), onlineFor: now - (c.since ?? now) },
+        ...(ping && { ping }),
       };
     }
     this.last = next;
