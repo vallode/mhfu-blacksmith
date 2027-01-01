@@ -2,14 +2,14 @@
   "blob": {
     "combine-list.o": {
       "By result": "Por result.",
+      "Nothing to combine": "Nada que combinar",
+      "Combine": "Combinar",
+      "By material": "Por mater.",
       "Amount:": "Cantidad:",
       "SuccessRt:": "Índ.éxito:",
       "~C09Unknown~C00": "~C09?????~C00",
       "Result:": "Resultado:",
-      "Materials:": "Materiales:",
-      "Nothing to combine": "Nada que combinar",
-      "Combine": "Combinar",
-      "By material": "Por mater."
+      "Materials:": "Materiales:"
     },
     "combine.o": {
       "Failed:": "Fallidas:",
@@ -43,7 +43,6 @@
       "...and ": "...y ",
       " more kind": " tipo más",
       " more kinds": " tipos más",
-      "~B01 :Close": "~B01 :Cerrar",
       "~C02Item Box full, ": "~C02Caja llena, quedan ",
       " left~C00": "~C00"
     },
@@ -77,10 +76,10 @@
       "~C05Item Sets ": "~C05Sets objetos ",
       "~C10Empty~C00": "~C10Vacío~C00",
       " ~C03(Loaded)": " ~C03(Cargado)",
-      "~B01Load  ~B02Register\n~B03Delete  ~B07Name": "~B01Cargar ~B02Registrar\n~B03Borrar  ~B07Nombre",
-      "Delete this set?\n\n\n~B01Yes  ~B00No": "¿Borrar este set?\n\n\n~B01Sí  ~B00No",
-      "Replace this set\nwith the pouch?\n\n~B01Yes  ~B00No": "¿Cambiar este set\npor la bolsa?\n\n~B01Sí  ~B00No",
-      "Register the pouch\nas this set?\n\n~B01Yes  ~B00No": "¿Registrar la bolsa\ncomo este set?\n\n~B01Sí  ~B00No"
+      "~B01 Load  ~B02 Register\n~B03 Delete  ~B07 Name": "~B01 Load  ~B02 Register\n~B03 Delete  ~B07 Name",
+      "Delete this set?\n\n\n~B01 Yes  ~B00 No": "Delete this set?\n\n\n~B01 Yes  ~B00 No",
+      "Replace this set\nwith the pouch?\n\n~B01 Yes  ~B00 No": "Replace this set\nwith the pouch?\n\n~B01 Yes  ~B00 No",
+      "Register the pouch\nas this set?": "Register the pouch\nas this set?"
     },
     "put-all.o": {
       "Put all in Item Box": "Todo a Caja de objetos",
@@ -108,16 +107,16 @@
       "~C03Worn~C00": "~C03Puesto~C00",
       " ~C03(Worn)": " ~C03(Puesto)",
       "Weapon": "Arma",
-      "~B01Wear  ~B02Register\n~B03Delete  ~B07Name\n~B04Pieces  ~B05Dyes": "~B01Poner  ~B02Registrar\n~B03Borrar  ~B07Nombre\n~B04Piezas  ~B05Tintes",
-      "~B01Wear  ~B02Register\n~B03Delete  ~B07Name\n~B05Dyes": "~B01Poner  ~B02Registrar\n~B03Borrar  ~B07Nombre\n~B05Tintes",
-      "Delete this look?\n\n\n~B01Yes  ~B00No": "¿Borrar este estilo?\n\n\n~B01Sí  ~B00No",
-      "Register what you\nwear as this look?\n\n~B01Yes  ~B00No": "¿Registrar lo que\nllevas como estilo?\n\n~B01Sí  ~B00No",
-      "Replace this look\nwith what you\nwear?\n~B01Yes  ~B00No": "¿Cambiar este estilo\npor lo que llevas?\n\n~B01Sí  ~B00No",
+      "~B01 Wear  ~B02 Register\n~B03 Delete  ~B07 Name\n~B04 Pieces  ~B05 Dyes": "~B01 Wear  ~B02 Register\n~B03 Delete  ~B07 Name\n~B04 Pieces  ~B05 Dyes",
+      "~B01 Wear  ~B02 Register\n~B03 Delete  ~B07 Name\n~B05 Dyes": "~B01 Wear  ~B02 Register\n~B03 Delete  ~B07 Name\n~B05 Dyes",
+      "Delete this look?\n\n\n~B01 Yes  ~B00 No": "Delete this look?\n\n\n~B01 Yes  ~B00 No",
+      "Register what you\nwear as this look?": "Register what you\nwear as this look?",
+      "Replace this look\nwith what you\nwear?\n~B01 Yes  ~B00 No": "Replace this look\nwith what you\nwear?\n~B01 Yes  ~B00 No",
       "~C05Trim:~C00 ": "~C05Borde:~C00 ",
       "~C05Body:~C00 ": "~C05Cuerpo:~C00 ",
       "Mixed": "Mixto",
-      "~B01Next  ~B03Previous\n~B02Original  ~B00Back": "~B01Siguiente\n~B03Anterior\n~B02Original  ~B00Atrás",
-      "\n~B04~B05Turn": "\n~B04~B05Girar",
+      "~B01 Next  ~B03 Previous\n~B02 Original": "~B01 Next  ~B03 Previous\n~B02 Original",
+      "\n~B04~B05 Turn": "\n~B04~B05 Turn",
       "Everything": "Todo",
       "Head": "Cabeza",
       "Chest": "Pecho",
@@ -135,10 +134,10 @@
       "Pink": "Rosa",
       "White": "Blanco",
       "Black": "Negro",
-      "~B01Take off  ~B00Back": "~B01Quitar  ~B00Atrás",
-      "~B01Wear  ~B03Take off  ~B00Back": "~B01Poner  ~B03Quitar  ~B00Atrás",
-      "~B01Wear  ~B00Back": "~B01Poner  ~B00Atrás",
-      "\n~B07Show: ": "\n~B07Ver: ",
+      "~B01 Take off": "~B01 Take off",
+      "~B01 Wear  ~B03 Take off": "~B01 Wear  ~B03 Take off",
+      "~B01 Wear": "~B01 Wear",
+      "\n~B07 Show: ": "\n~B07 Show: ",
       "~C05Show~C00": "~C05Ver~C00",
       "All": "Todo"
     }
