@@ -16,28 +16,54 @@ This project makes heavy use of AI/LLMs, if you want more information feel free 
 Thank you to all the people below, and anyone I missed, for the invaluable help with this project:
 
 - Aino
+- Aly
+- AndroidMuleto
 - Arxx
 - Assis
 - Athena
+- Auhan
+- BrianNazziTV
+- creberust
 - Danzell
 - Darkcola
+- ellis
 - Emanon
 - endurance_2.0
 - FUC contributors
+- Garussy
+- Gehrman Sparrow
 - Hay_AJ
 - HeadHunter
+- HenryChess
 - Hunsterverse contributors
 - Ice Cream
 - Jely
 - kpworthi
+- Kusha
 - kushala
+- Light Freeze
 - lirkas
+- Luminox
+- Mag
+- ManuelV
+- Marsh
+- Maya
+- MillerWhite
+- mogeko
+- Moon
 - Mustard
+- R4YZX
 - rafaellum
+- Rage Burner
+- RareHotDog
+- Rishabh4453
 - sarissa
 - Shiro
+- Speer
 - TrebReal
+- V
 - Vid (Firaga)
+- wargod_susanoo
 - WillTheHunter
 - Yaas
 - Zack
@@ -80,8 +106,8 @@ pnpm dev                    # the site's dev server on http://localhost:3000
 pnpm build                  # regenerate the site's data + static export to apps/blacksmith/out/
 pnpm lint                   # ESLint
 pnpm typecheck              # tsc in every package
-pnpm test                   # every package's tests but randomfu's
-pnpm test:randomfu          # randomfu's tests (not in pnpm test or CI while it isn't worked on)
+pnpm test                   # every package's tests
+pnpm test:randomfu          # randomfu's tests alone
 pnpm format                 # Prettier, for the whole repository
 pnpm format:check           # Prettier, check only
 pnpm link:cache             # link this worktree to the main checkout's datamining cache
