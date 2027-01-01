@@ -229,6 +229,12 @@ window to the pouch's first slot with the item, or its first free one, first:
 the take lands where a quest's does. Buy (to Box) doesn't touch the
 pouch.
 
+**The "no bullets" warning** as a quest is taken with a bowgun is
+`no_bullets(hunter)` (EU 0x088DA1B0) over P: 1 if no slot holds ammo the gun
+can fire. lobby_task's 2 calls (the village's quests and the Guild Hall's) go
+through hook 8, which asks it with each 24 slots of the pouch in the window,
+then puts the window back.
+
 **Sorting** (SELECT on a list of the pouch) sorts every slot. The game's
 sort is `sort(menu, from_save)` (EU 0x088292AC): it squeezes the empty
 slots out of 24, of W through `pouch_slot` (from_save 0: the START menu's
@@ -259,7 +265,7 @@ and FUComplete:
   still holds the game's word (lobby_task shares the address). With N = 24
   every word is the game's own;
 - the pouch lists' header call, the town's frame, lobby_task's calls to
-  count, room, has_free, Take Out's check and the sort, and the EBOOT's to
+  count, room, has_free, Take Out's check, the bullets check and the sort, and the EBOOT's to
   the sort, for hook 8 (above; the START menu's run calls already go
   through it);
 - the delivery list's and the picks' words that give their arrays room for

@@ -756,6 +756,7 @@ function offering(id: number, hunts: number, pouch?: number) {
 function temper(g: ReturnType<typeof offering>, downs: number) {
   for (let k = 0; k < downs; k++) g.shop(DOWN);
   g.shop(CROSS);
+  g.shop(UP);
   g.shop(CROSS);
 }
 
@@ -782,6 +783,10 @@ test("a tempering takes the material and zenny, and the boon is on the stats", (
   assert.match(g.shop(DOWN).text, new RegExp(`Attack \\+4%[\\s\\S]*material ${RATHALOS_PLATE} x1`));
   assert.match(g.shop(CROSS).text, /can't be undone/);
   g.shop(CROSS);
+  assert.equal(g.cpu.u32(ZENNY), 100000, "on No: pressed twice, nothing is spent");
+  g.shop(CROSS);
+  g.shop(UP);
+  g.shop(CROSS);
   assert.equal(g.cpu.u32(ZENNY), 95000);
   assert.equal(g.cpu.u16(ITEM_BOX + 5 * 4 + 2), 5);
   assert.deepEqual(g.stats(0), { attack: 260, affinity: 10, element: 22 });
@@ -807,6 +812,7 @@ test("an ore is asked in larger amounts, from the Item Box and then the pouch", 
   g.cpu.setU16(POUCH, MACHALITE);
   g.cpu.setU16(POUCH + 2, 5);
   g.shop(CROSS);
+  g.shop(UP);
   g.shop(CROSS);
   assert.equal(g.cpu.u16(ITEM_BOX + 6 * 4), 0);
   assert.equal(g.cpu.u16(POUCH + 2), 4);
@@ -823,6 +829,7 @@ test("with more pouch slots, the material counts and is taken past the save's 24
   g.shop(DOWN);
   g.shop(CROSS);
   assert.match(g.shop().text, /can't be undone/, "4 held: enough");
+  g.shop(UP);
   g.shop(CROSS);
   assert.equal(g.cpu.u16(ITEM_BOX + 6 * 4), 0, "the box's first");
   assert.equal(g.cpu.u16(POUCH), 0, "then the save's pouch");
@@ -842,6 +849,7 @@ test("with more pouch slots, the material counts and is taken past the save's 24
   h.shop(DOWN);
   h.shop(CROSS);
   assert.match(h.shop().text, /can't be undone/);
+  h.shop(UP);
   h.shop(CROSS);
   assert.equal(h.cpu.u16(LIVE + 30 * 4), 0, "slot 30 emptied");
   // 24 slots, or no pouch code: slot 30 isn't the pouch.
@@ -868,6 +876,7 @@ test("no boon without the zenny or before its hunts", () => {
   assert.equal(poor.cpu.u16(ITEM_BOX + 5 * 4 + 2), 6);
   poor.cpu.setU32(ZENNY, 5000);
   poor.shop(CROSS);
+  poor.shop(UP);
   poor.shop(CROSS);
   assert.equal(poor.cpu.u16(ITEM_BOX + 5 * 4 + 2), 5);
   assert.match(poor.shop(DOWN).text, /needs more hunts/);

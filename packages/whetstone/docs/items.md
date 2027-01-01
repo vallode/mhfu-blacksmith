@@ -10,7 +10,7 @@ the seed and fertiliser of each field plot it empties, as the game's own
 harvest does (with [Farm upgrades](#farm-upgrades) it leaves them bare, to sow with
 anything else; the restock replants them, with the Seed Shed built), and shows a card (a game window) of the items
 sent, in two columns with an icon, name and count for each kind (up to 18, then
-how many more); × closes it, and it goes when the hunter leaves the box. △ also fishes
+how many more); × or ○ closes it, and it goes when the hunter leaves the box. △ also fishes
 the Fishing Pier's two spots with the pier's own bait (3, 6 or 9 a quest by the pier's
 level, as its "Bait: Remaining" says, never the hunter's): a fish from the pier level's
 table for each bait left. With the

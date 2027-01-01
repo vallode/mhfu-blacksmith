@@ -363,7 +363,7 @@ see-through by itself, so the stage is drawn again:
   radius and flags, and takes the split depth from there. The stage it's
   against is the global the EBOOT's calls of the sweep load (EU 0x09D1A060);
   not found, the walls stay solid in photo mode. They do too while its Hunter
-  is Hidden: there's no one to clear them for.
+  is HIDDEN: there's no one to clear them for.
 - After the second pass, blending and depth writing are put back as the
   scene's list last had them.
 
@@ -518,23 +518,23 @@ camera back instead (reported as "Photo mode's panel: not applied").
 | ------ | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Camera | Focal length | 10 to 400 mm in a lens's stops, as a 35 mm camera's of the same view across                                                                        |
 |        | Roll         | -45° to 45°, the picture turned about the screen's middle                                                                                          |
-|        | Camera speed | Slow, Normal, Fast: how fast the stick and buttons fly it                                                                                          |
-|        | Hunter       | Shown or Hidden (the village's online ghosts stay); Hidden takes the hunter's own particles too, as the BBQ Spit's fire                            |
-|        | Gesture      | Off, or one of the game's gestures (and Shrug), made over and over                                                                                 |
-|        | Gear card    | Off, Left or Right: what the hunter is drawn in, in that lower corner of the picture                                                               |
-|        | Card border  | the gear card's border: Orange, Striped, Blue, Green, or a Guild Card design: Bronze, Navy, Steel, Gold, Scales, Glass; picking one shows the card |
+|        | Camera speed | SLOW, NORMAL, FAST: how fast the stick and buttons fly it                                                                                          |
+|        | Hunter       | SHOWN or HIDDEN (the village's online ghosts stay); HIDDEN takes the hunter's own particles too, as the BBQ Spit's fire                            |
+|        | Gesture      | OFF, or one of the game's gestures (and Shrug), made over and over                                                                                 |
+|        | Gear card    | OFF, LEFT or RIGHT: what the hunter is drawn in, in that lower corner of the picture                                                               |
+|        | Card border  | the gear card's border: ORANGE, STRIPED, BLUE, GREEN, or a Guild Card design: BRONZE, NAVY, STEEL, GOLD, SCALES, GLASS; picking one shows the card |
 |        | Reset camera | where it started, its focal length and no roll                                                                                                     |
-| Time   | Time         | Stopped, 1/8, 1/4, 1/2 or Normal: the game runs one frame in 8, 4 or 2, or every frame, the camera the player's                                    |
+| Time   | Time         | STOPPED, 1/8, 1/4, 1/2 or NORMAL: the game runs one frame in 8, 4 or 2, or every frame, the camera the player's                                    |
 |        | Next frame   | one frame on                                                                                                                                       |
-| Effect | Filter       | Normal, Warm, Cool, Faded, Mono, Sepia, Noir                                                                                                       |
+| Effect | Filter       | NORMAL, WARM, COOL, FADED, MONO, SEPIA, NOIR                                                                                                       |
 |        | Exposure     | -5 to 5, a fifth of a stop each                                                                                                                    |
 |        | Contrast     | -5 to 5                                                                                                                                            |
 |        | Highlights   | -5 to 5, the brighter half only                                                                                                                    |
-|        | Vignette     | Off, 1 to 5                                                                                                                                        |
-|        | Grain        | Off, 1 to 5, moving as the game's frames run                                                                                                       |
-|        | Frame        | Off, 2.39:1, 2:1, 4:3, 1:1: black bars                                                                                                             |
+|        | Vignette     | OFF, 1 to 5                                                                                                                                        |
+|        | Grain        | OFF, 1 to 5, moving as the game's frames run                                                                                                       |
+|        | Frame        | OFF, 2.39:1, 2:1, 4:3, 1:1: black bars                                                                                                             |
 
-Hidden is the hunter's draw turned into nothing; the particles they made (the
+HIDDEN is the hunter's draw turned into nothing; the particles they made (the
 BBQ Spit's fire and smoke) are scene nodes of their own in layers 5 to 7, each
 drawn through an emitter whose `+0xC` is who made it (EU: the node's draw is
 `0x09C56DC0`, in game_sub, found by `PARTICLE_DRAW_SIGNATURE`; the emitter is
@@ -737,7 +737,7 @@ The panel's time and looks (`blob/photo-panel.c`, `blob/photo-look.c`):
   noise texture added and taken away) and the bars, then the GE state put
   back as the HUD expects it (with the palette's whole index). The hunter is
   layer 5's object at the HUD's `+0x530`: a stand-in takes its place that
-  calls its draw and, while Hidden, turns the primitives and calls it wrote
+  calls its draw and, while HIDDEN, turns the primitives and calls it wrote
   into NOPs (past the data a JUMP skips). The village's online ghosts' crowd
   is drawn from that draw too, after the hunter's own commands;
   `village-ghosts.c` notes where it starts (`rf_ghost_crowd_at`) and those

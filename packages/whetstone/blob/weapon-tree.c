@@ -1363,6 +1363,8 @@ static s32 list_x; /* the list's left edge: 216, or 248 right of the info */
 #define INFO_RIGHT (INFO_X + INFO_W - 8)
 #define COST_Y (LIST_Y + LIST_H - 26) /* what × takes, in the window's bottom corners */
 #define HELP_Y 258
+#define HELP_RIGHT 472 /* the windows' right edge */
+#define HELP_COLUMNS 75 /* from there to the left one's */
 #define ALPHA 0xff
 
 static void weapon_icon(u32 id, s32 x, s32 y, u32 size, u32 dim) {
@@ -1762,6 +1764,13 @@ static void draw_help(void) {
   put(!info ? "~B09 Move" : pages > 1 && !previewing() ? "~B09 Page" : "~B09 Weapon");
   put("  ~B04~B05 Class");
   put(rf_confirm_is_cross() ? "  ~B01 Make" : "  ~B00 Make");
+  /* Where × has another way to make it: what △ goes to. */
+  if (shown_count) {
+    const struct row *row = &tree.rows[tree.shown[cursor]];
+    const s32 way = way_of(row), next = next_way(row);
+    if (next != way) put(next == IMPROVE ? "  ~B02 Improve" : next == UPGRADE ? "  ~B02 Upgrade" : way == IMPROVE || way == UPGRADE ? "  ~B02 Create" : "  ~B02 Materials");
+  }
+  if (!info) put(previewing() ? "  ~B03 View" : "  ~B03 Stats"); /* what □ opens on */
   if (info) {
     if (can_preview()) put(preview ? "  ~B07 Stats" : "  ~B07 View");
   } else if (new_on() || wl_on()) {
@@ -1772,14 +1781,18 @@ static void draw_help(void) {
   if (rf_wishlist_toggle_weapon && shown_count && !is_shard(tree.rows[tree.shown[cursor]].id)) {
     put("  ~B06 Favorite"); /* on or off: the star by its name says which */
   }
-  /* Where × has another way to make it: what △ goes to. */
-  if (shown_count) {
-    const struct row *row = &tree.rows[tree.shown[cursor]];
-    const s32 way = way_of(row), next = next_way(row);
-    if (next != way) put(next == IMPROVE ? "  ~B02 Improve" : next == UPGRADE ? "  ~B02 Upgrade" : way == IMPROVE || way == UPGRADE ? "  ~B02 Create" : "  ~B02 Materials");
+  /* All of them at once are wider than the screen: the first go, the D-pad's before the rest. */
+  const char *from = line;
+  while (rf_columns(from) > HELP_COLUMNS) {
+    while (*from && *from != ' ') from++; /* past the icon, and its word */
+    while (*from == ' ') from++;
+    while (*from && *from != '~') from++;
   }
-  if (!info) put(previewing() ? "  ~B03 View" : "  ~B03 Stats"); /* what □ opens on */
-  print_in(INFO_X, HELP_Y, WHITE, SMALL);
+  for (used = 0; (line[used] = from[used]); used++) {}
+  /* Bottom right, on a dark strip: the scene behind may be bright. */
+  const s32 x = HELP_RIGHT - 4 - (s32)rf_columns(line) * (SMALL / 2);
+  fill(x - 6, HELP_Y - 2, HELP_RIGHT - x + 6, SMALL + 4, 0x253912);
+  print_in(x, HELP_Y, WHITE, SMALL);
 }
 
 /*
@@ -1806,6 +1819,7 @@ static void draw_windows(void) {
   if (view) draw_preview(town + TOWN_SMITHY);
   else if (more) draw_more();
   else draw_info();
+  side(view ? 0 : RF_RATIO_RIGHT);
   draw_help();
   side(RF_RATIO_AUTO);
 }

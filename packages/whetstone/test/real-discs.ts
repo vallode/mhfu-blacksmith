@@ -13,6 +13,9 @@ const NAMES: Record<Region, RegExp> = {
   JP: /Japan|Portable 2nd G|ULJM/i,
 };
 
+/** A disc Whetstone or randomfu made, by file name: the finders look for the game's own code. */
+const PATCHED = /whetstone|randomfu/i;
+
 /** The disc images on this machine, found as `scripts/check-discs.mjs` finds them. */
 function candidates(): string[] {
   const found: string[] = [];
@@ -32,7 +35,7 @@ function candidates(): string[] {
   }
   if (dir && existsSync(dir)) {
     for (const name of readdirSync(dir).sort()) {
-      if (/\.iso$/i.test(name)) found.push(path.join(dir, name));
+      if (/\.iso$/i.test(name) && !PATCHED.test(name)) found.push(path.join(dir, name));
     }
   }
   return found.filter((file) => existsSync(file));

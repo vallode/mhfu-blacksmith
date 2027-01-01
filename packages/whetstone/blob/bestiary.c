@@ -319,7 +319,7 @@ static void draw_list(void) {
         print(LIST_X + 20, y, k == cursor ? YELLOW : WHITE);
       } else {
         put("???");
-        print(LIST_X + 20, y, GREY);
+        print(LIST_X + 20, y, k == cursor ? WHITE : GREY); /* grey can't be read on the bar */
       }
     }
   }

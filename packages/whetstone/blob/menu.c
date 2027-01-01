@@ -23,6 +23,7 @@
  * the menu's layer, above the rest of the HUD, while the menu has the entry
  * open. Every other call goes on to the game's.
  */
+/* @small: windows of the START menus */
 #include "rf.h"
 #include "rf-util.h"
 

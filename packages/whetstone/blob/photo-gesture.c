@@ -29,7 +29,7 @@ static const struct {
   const char *name;
   u16 motion;
 } gestures[] = {
-    {"Off", 0},        {"Wave", 620},     {"Bow", 621},      {"Greet", 640},   {"Call", 633},
+    {"OFF", 0},        {"Wave", 620},     {"Bow", 621},      {"Greet", 640},   {"Call", 633},
     {"Dance", 630},    {"Cheer", 622},    {"Nod Head", 632}, {"Praise", 627},  {"Taunt", 628},
     {"Frustrtd", 625}, {"Shake Hd", 631}, {"Despair", 623},  {"Shrug", 634},
 };
@@ -52,7 +52,6 @@ static const struct {
 #define HUNTER_ARMOR_JOINT_COUNT 0xb34
 #define ARMOR_JOINTS 11 /* kept: the game's table of hanging parts goes up to joint 10 */
 #define UNIT_DRAWN 2               /* of UNIT_FLAGS */
-#define UNIT_WORLD (UNIT_PLACE - 0x30) /* its world matrix, whose last row the place is */
 #define GESTURE_BLEND 6
 #define HUNTER_JOINTS 21
 

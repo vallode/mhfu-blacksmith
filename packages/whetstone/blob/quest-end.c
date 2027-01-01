@@ -137,34 +137,25 @@ static const rf_rect ask_rect = {
 };
 static const char *const ask = "Go on to the rewards now?\nAnything not carved or\ngathered yet is left behind.";
 
-static void centred(s32 y, const char *s, s32 columns) {
-  print(ASK_X + (ASK_W - columns * COLUMN) / 2, y, s);
-}
-
-static s32 length(const char *s) {
-  s32 n = 0;
-  while (s[n]) n++;
-  return n;
-}
+static s32 middle(const char *s) { return ASK_X + (ASK_W - (s32)rf_columns(s) * COLUMN) / 2; }
+static void centred(s32 y, const char *s) { print(middle(s), y, s); }
 
 static void question(u8 *q) {
   rf_draw_window(q, &ask_rect, row ? row->ask : ask, 0xff);
   if (row) {
-    const s32 n = length(row->title);
-    rf_call8(rf_print, (u32)*rf_printer, (u32)(ASK_X + (ASK_W - n * COLUMN) / 2),
+    rf_call8(rf_print, (u32)*rf_printer, (u32)middle(row->title),
              (u32)(ASK_Y + 10), (u32) "~C05%s~C00", (u32)row->title, 0, 0, 0);
   } else {
-    centred(ASK_Y + 10, "~C05End Quest~C00", 9);
+    centred(ASK_Y + 10, "~C05End Quest~C00");
   }
-  centred(ASK_Y + 10 + 6 * ASK_LINE, no ? " Yes    ~C02[No]~C00" : "~C02[Yes]~C00    No ", 13);
+  centred(ASK_Y + 10 + 6 * ASK_LINE, rf_answers(no));
 }
 
 /* The question's frame with `b` pressed: run()'s result, 0 while it's still up. */
 static s32 answer(u8 *q, u32 b) {
   const u32 back = rf_swap_mask((u32)rf_menu_back);
   const u8 was = no;
-  if (b & (RF_BUTTON_RIGHT | RF_BUTTON_DOWN)) no = 1;
-  else if (b & (RF_BUTTON_LEFT | RF_BUTTON_UP)) no = 0;
+  no = (u8)rf_answer_step(no, b);
   if (no != was) rf_play_sound(SOUND_MENU_MOVE);
   if (b & rf_swap_mask((u32)rf_menu_confirm)) {
     if (no) return (s32)back;

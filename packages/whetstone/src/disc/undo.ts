@@ -82,7 +82,7 @@ export const MAX_UNDO_BYTES = 64 << 20;
  * zeros between it and the files before it. Those grow with nearly every
  * release (WHTSTN.BIN), and would move the record, most of what Whetstone
  * adds, each time: updating a disc in place would write all of it again.
- * They come to about 6.5 MB (December 2026). Readers find the record by its
+ * They come to about 9 MB (December 2026), in the second step since the shadow meshes. Readers find the record by its
  * directory entry, so where it is isn't part of the format.
  */
 export const UNDO_STEP = 8 << 20;

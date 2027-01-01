@@ -40,8 +40,6 @@
       "There's nothing to\ntemper it with.": "",
       "Requires": "",
       "Not enough zenny.": "",
-      "~B01 Yes  ~B00 No": "",
-      "~B00 Yes  ~B01 No": "",
       "Attack +4%": "",
       "Affinity +15%": "",
       "Element +15%": "",
@@ -120,8 +118,6 @@
       "Not enough materials": "",
       "Not enough zenny": "",
       "Wishlist ": "",
-      "~B09 Move  ~B04~B05 ": "",
-      "Materials": "",
       "Items": "",
       "  ~B07 Show All": "",
       "  ~B07 Missing Only": "",
@@ -130,8 +126,6 @@
       "  ~B02 Qty": "",
       "  ~B02 Recipe": "",
       "  ~B07 Remove": "",
-      "~B04~C05Items~C00  ~C09Mats~C00~B05": "",
-      "~B04~C09Items~C00  ~C05Mats~C00~B05": "",
       " short": "",
       "READY": "",
       "No items on wishlist.": "",
@@ -159,7 +153,9 @@
       "Ready: ": "",
       "Wishlist": "",
       "~B06 Wishlist": "",
-      "Wishlisted gear and jewels, and\nthe materials they still need.": ""
+      "Wishlisted gear and jewels, and\nthe materials they still need.": "",
+      "~B09 Move": "",
+      "Mats": ""
     }
   }
 }
