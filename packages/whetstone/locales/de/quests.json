@@ -113,7 +113,6 @@
       "All hunts": "All hunts",
       "Page ": "Page ",
       "Weapon": "Weapon",
-      "Close": "Close",
       "Attack": "Attack",
       "Effects": "Effects",
       "Defense": "Defense",
@@ -198,9 +197,8 @@
     "item-list.o": {
       "Every item, and where to find it.": "Every item, and where to find it.",
       "Item List": "Item List",
-      "Look up ": "Look up ",
-      "See item ": "See item ",
-      "Back": "Back",
+      " Look up": " Look up",
+      " See item": " See item",
       "Monsters": "Monsters",
       "Quests": "Quests",
       "Gather": "Gather",
@@ -236,9 +234,7 @@
       "End Quest": "End Quest",
       "Finish the quest now and\ngo on to the rewards.": "Finish the quest now and\ngo on to the rewards.",
       "Go on to the rewards now?\nAnything not carved or\ngathered yet is left behind.": "Go on to the rewards now?\nAnything not carved or\ngathered yet is left behind.",
-      "~C05End Quest~C00": "~C05End Quest~C00",
-      " Yes    ~C02[No]~C00": " Yes    ~C02[No]~C00",
-      "~C02[Yes]~C00    No ": "~C02[Yes]~C00    No "
+      "~C05End Quest~C00": "~C05End Quest~C00"
     },
     "quest-time.o": {
       "TimeSpent:": "TimeSpent:"
