@@ -1,9 +1,15 @@
-# Vallode's FU Mods and Tools
+# Vallode's MHFU Mods and Tools
+
+Monster Hunter Freedom Unite / Portable 2nd G overhaul mod, database website, Discord bot, ad hoc multiplayer server, and datamining tools. The repository keeps its original `mhfu-blacksmith` name, while housing all of the projects below.
+
+- **[MHFU Whetstone](https://whetstone.vallode.com/)** — An overhaul mod for Monster Hunter Freedom Unite / Portable 2nd G (EU, US, JP, and FUComplete), patched into your own disc in the browser: camera, HUD, quality of life, monster behavior, Guild perks, Hunter's Pacts, and online play.
+  - [Patch your game](https://whetstone.vallode.com/build) · [FAQ](https://whetstone.vallode.com/faq) · [Patch notes](https://whetstone.vallode.com/patch-notes) · [Pacts](https://whetstone.vallode.com/pacts) · [Perks](https://whetstone.vallode.com/perks) · [Roadmap](https://whetstone.vallode.com/roadmap) · [Mod docs](packages/whetstone/README.md)
+- **[MHFU Blacksmith](https://mhfu.vallode.com/)** — Detailed weapon trees, armor lists, quests, 3D models, set builder, and monster information in the style of the in-game UI. ([Source](apps/blacksmith/README.md))
+- **[Discord](https://whetstone.vallode.com/link)** — Find hunting parties, report bugs, follow releases, and use **[Mossie](apps/mossie/README.md)**, the Discord bot for game lookups, online status, hunter linking, and leaderboards.
+- **[Ad hoc multiplayer server](apps/adhoc-server/README.md)** (`adhoc.vallode.com`) — PRO ad hoc server and `aemu_postoffice` relay for Whetstone online play in PPSSPP 1.20+.
+- **[Datamining pipeline](packages/mhfu-extract/README.md)** (`packages/mhfu-extract`) — Extracts game data and 3D models directly from a PSP disc image into [`data/`](data).
 
 This project makes heavy use of AI/LLMs, if you want more information feel free to ask me, if that is not your thing that's perfectly fine!
-
-- [MHFU Whetstone](https://whetstone.vallode.com/) - A overhaul mod for FU.
-- [MHFU Blacksmith](https://mhfu.vallode.com/) - Detailed weapon trees, armor lists, and monster information for Monster Hunter Freedom Unite / P2G in the style of the in-game UI!
 
 ## Credits
 
