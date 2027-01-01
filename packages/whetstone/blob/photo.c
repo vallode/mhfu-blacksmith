@@ -67,8 +67,8 @@
  *   screen's middle once look() has built it (so the culling turns with it);
  *   how fast the camera flies; the hunter shown or hidden (photo-look.c);
  *   a gesture they make over and over, whatever Time does (photo-gesture.c);
- *   the gear card, in a lower corner of the picture (photo-card.c); and the
- *   camera back where it started.
+ *   the gear card, in a lower corner of the picture, and its border
+ *   (photo-card.c); and the camera back where it started.
  * - Time: stopped, or the game let run one frame in 8, 4 or 2, or every
  *   frame, the camera staying the player's; or one frame on. In a quest a
  *   frame runs by the pause byte being 0 from the pad read until hook 0,
@@ -183,7 +183,7 @@ static float start_focus[3], start_offset[3], start_fov;
 
 /* The panel's settings. The looks and the speed stay from one photo to the next. */
 static struct {
-  s8 filter, exposure, contrast, highlights, vignette, grain, bars, hunter_hidden, card;
+  s8 filter, exposure, contrast, highlights, vignette, grain, bars, hunter_hidden, card, border;
 } looks;
 static s8 roll;          /* degrees */
 static u8 speed = 1;     /* Slow, Normal, Fast */
@@ -462,6 +462,7 @@ static void end(u8 *r, u8 *p) {
 
 #include "photo-look.c"
 static int has_card(void);
+static u32 borders(void);
 static s8 step_in(s8 v, s32 by, s32 lo, s32 hi);
 #include "photo-gesture.c"
 #include "photo-panel.c"

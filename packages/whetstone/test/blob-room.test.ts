@@ -19,14 +19,14 @@ import { TOWN_OBJECTS } from "../src/patches/town-bank.js";
 /**
  * For the tables built per disc and the hook code: the built blob less what
  * this adds up for its objects, on every disc with the defaults, rounded up
- * (270.4 KB on 2026-12-31). The dyes' (`src/dye-data.ts`) is 106 KB of it. The
+ * (287.3 KB on 2026-12-31). The dyes' (`src/dye-data.ts`) is 106 KB of it. The
  * Bestiary's and the Item List's pages stay on the disc
  * (`src/patches/disc-page.ts`), and the village ghosts' meshes
  * (198 KB) and equipment aren't in it: they're in the town bank. Keep it that
  * close: an allowance under what the discs take lets through a blob that
  * makes no disc. Raise it when a per-disc table grows: CI can't see one.
  */
-export const PER_DISC = 271 * 1024;
+export const PER_DISC = 288 * 1024;
 
 /**
  * The town bank's room on the smallest (EU and US: lobby_task's end to

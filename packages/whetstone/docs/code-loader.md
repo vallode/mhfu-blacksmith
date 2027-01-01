@@ -55,7 +55,7 @@ A blob over `BLOB_ROOM`, or a loader past the Guild Card cave's free words
 app shows it. Nothing is left out to make it fit. Two checks catch it first:
 
 - `test/blob-room.test.ts` (in CI) adds up every committed object and
-  requires 271 KB to be left for the tables and hook code built per disc (270.4 KB
+  requires 288 KB to be left for the tables and hook code built per disc (287.3 KB
   with the defaults on 2026-12-31, the [dyes](dyes.md) 106 KB of it). It was 423 KB
   until the Bestiary's and the [Item List](item-list.md)'s pages [stayed on the
   disc](#tables-read-from-the-disc). The first was 430 KB
