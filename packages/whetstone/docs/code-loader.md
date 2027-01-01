@@ -66,7 +66,8 @@ app shows it. Nothing is left out to make it fit. Two checks catch it first:
   bank](#the-town-bank), which the test holds to its own room, and 404 KB
   before that, which let an overflow through. It can't see a per-disc table
   that grows, so raise it when one does. randomfu's test of the same name
-  adds its own objects, and runs only with `pnpm test:randomfu`.
+  adds its own objects, and runs in CI (`test-randomfu`) and with
+  `pnpm test:randomfu`.
 - `pnpm check:discs` fails on any disc that isn't made, and on a disc with
   the defaults that leaves anything out.
 

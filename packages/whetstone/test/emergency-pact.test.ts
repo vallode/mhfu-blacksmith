@@ -77,7 +77,7 @@ function emergencyQuest(draws = false, stake?: number) {
 const pactOpen = (q: Quest) => q.cpu.call(q.symbol("rf_pact_open"), []) >>> 0;
 const again = (q: Quest, em: number, count = 1) =>
   q.cpu.call(q.symbol("rf_pact_again"), [HUD, em, count]);
-const owed = (q: Quest, times: number) => q.cpu.call(q.symbol("rf_pact_owed"), [times]);
+const owed = (q: Quest, give: number) => q.cpu.call(q.symbol("rf_pact_owed"), [give]);
 const timeShare = (q: Quest) => q.cpu.call(q.symbol("rf_pact_time_share"), []) >>> 0;
 /** The Kris as the equipment box's slot `s` has it: [owned, type 5, id 40, 0]. */
 const inSlot = (q: Quest, s: number) => q.cpu.u32(EQUIPMENT_BOX + s * 12);
@@ -321,7 +321,7 @@ test("rf_pact_owed(0) loses the owed equipment", () => {
   e.holding(false);
   owed(e.q, 0); // the stake, lost
   assert.equal(inSlot(e.q, 0), 0, "nothing is given");
-  owed(e.q, 2);
+  owed(e.q, 1);
   assert.equal(inSlot(e.q, 0), 0, "and nothing is owed any more");
 });
 
@@ -332,23 +332,10 @@ test("rf_pact_owed(1) gives the owed equipment once, and only once", () => {
   e.holding(true);
   e.q.complete();
   e.holding(false);
-  owed(e.q, 1); // going home with the stake
+  owed(e.q, 1); // a win, or going home with the stake
   assert.equal(inSlot(e.q, 0), KRIS_WORDS, "the Kris, in the first slot");
   owed(e.q, 1);
   assert.equal(inSlot(e.q, 1), 0, "nothing more is owed");
-});
-
-test("rf_pact_owed(2) gives the owed equipment twice", () => {
-  const e = emergencyQuest();
-  questOffering(KRIS, 1, "hunt", e.q);
-  take(e.q, KRIS);
-  e.holding(true);
-  e.q.complete();
-  e.holding(false);
-  owed(e.q, 2); // a win: everything twice over
-  assert.equal(inSlot(e.q, 0), KRIS_WORDS);
-  assert.equal(inSlot(e.q, 1), KRIS_WORDS, "the second Kris beside it");
-  assert.equal(inSlot(e.q, 2), 0);
 });
 
 test("a new quest forgets what a hunt's rewards owed", () => {
@@ -361,7 +348,7 @@ test("a new quest forgets what a hunt's rewards owed", () => {
   e.q.setUpQuest(time + 1); // the quest after: its clock is fuller than the last one's
   e.q.settle();
   e.q.frame();
-  owed(e.q, 2);
+  owed(e.q, 1);
   assert.equal(inSlot(e.q, 0), 0, "no equipment of the last quest's pacts");
   assert.equal(inSlot(e.q, 1), 0);
 });

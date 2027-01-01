@@ -75,13 +75,16 @@ function dropDraft(v = data.versions) {
 }
 /**
  * Sets in `target` what `mine` changed from `base`, value by value; how many.
- * Not a list or object where there's now a number, or the other way round: the code's table changed shape.
+ * Not a list or object where there's now a number, or the other way round: the code's table changed shape. Those go in `lost`.
  */
-function reapply(base, mine, target) {
+function reapply(base, mine, target, lost) {
   let n = 0;
   for (const k of Object.keys(mine)) {
     if (!(k in target) || JSON.stringify(base?.[k]) === JSON.stringify(mine[k])) continue;
-    if (mine[k] !== null && target[k] !== null && typeof mine[k] !== typeof target[k]) continue;
+    if (mine[k] !== null && target[k] !== null && typeof mine[k] !== typeof target[k]) {
+      lost.push(k);
+      continue;
+    }
     const deeper =
       mine[k] &&
       typeof mine[k] === "object" &&
@@ -92,7 +95,7 @@ function reapply(base, mine, target) {
       Array.isArray(mine[k]) === Array.isArray(target[k]) &&
       (!Array.isArray(mine[k]) ||
         (mine[k].length === base[k].length && mine[k].length === target[k].length));
-    if (deeper) n += reapply(base[k], mine[k], target[k]);
+    if (deeper) n += reapply(base[k], mine[k], target[k], lost);
     else ((target[k] = clone(mine[k])), n++);
   }
   return n;
@@ -4091,11 +4094,16 @@ async function start() {
       const old = localStorage.getItem(key);
       if (base && old && base !== old) {
         const next = clone(cur);
-        const n = reapply(JSON.parse(base), JSON.parse(old), next);
+        const lost = [];
+        const n = reapply(JSON.parse(base), JSON.parse(old), next, lost);
+        const gone = lost.length
+          ? ` ${lost.length} more no longer fit${lost.length === 1 ? "s" : ""} the code's tables and can't be put back.`
+          : "";
+        if (!n && gone) alert(`The files changed on disk since your last visit.${gone}`);
         if (
           n &&
           confirm(
-            `The files changed on disk since your last visit. Put your ${n} unsaved edit${n === 1 ? "" : "s"} back on top of them?`,
+            `The files changed on disk since your last visit. Put your ${n} unsaved edit${n === 1 ? "" : "s"} back on top of them?${gone}`,
           )
         ) {
           undo.push(JSON.stringify(cur));

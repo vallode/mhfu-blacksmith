@@ -537,7 +537,9 @@ which pays zenny on top of its item), or give the same item. Where the quest
 has no item left of a pact's grade, it pays one of the grade below's, twice
 as many, of those whose limit (below) allows any more. No doubling passes it.
 A pact Master's Due raises a grade goes down as far as it would without the
-perk, so a middling one can still pay a light one's item, twice as many.
+perk, so a middling one can still pay a light one's item, twice as many. From
+its own grade it pays as it would without the perk's raise: at the item's
+limit too, and no further past it.
 
 A piece comes from the hunted monsters' own parts, from the rest of what the
 quest gives, or, rarely, from every piece that fits, weighted 70, 30 and 5
