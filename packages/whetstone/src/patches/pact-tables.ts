@@ -16,6 +16,7 @@ import {
   type PactPool,
   type PactPoolEntry,
   RANK_PIECES,
+  RARE_ITEM,
   SPAN_BYTES,
   TIED_ITEMS,
   type TiedItem,
@@ -218,10 +219,10 @@ export function encodePactPool(pool: PactPool): Buffer {
   );
   entries.forEach((e, k) => {
     const { index } = items.get(itemKey(e))!;
-    if (index > 0xfff || e.amount > 15) {
+    if (index > 0x7ff || e.amount > 15) {
       throw new RangeError(`Hunter's Pact can't pack ${e.amount} of ${e.name}, its item ${index}`);
     }
-    head.writeUInt16LE((index << 4) | e.amount, entriesAt + k * 2);
+    head.writeUInt16LE((e.rare ? RARE_ITEM : 0) | (index << 4) | e.amount, entriesAt + k * 2);
   });
   for (const { index, entry: e } of items.values()) {
     if (e.id >= TIED_ITEMS) throw new RangeError(`Hunter's Pact can't pack item ${e.id}`);
