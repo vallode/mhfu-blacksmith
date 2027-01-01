@@ -127,7 +127,8 @@ struct node {
 #define SQUAREST 0.5f     /* and less on ground that turns from the light, which would draw it out: this is the least it falls square on */
 #define LIFT 6.0f         /* over the ground */
 #define NEARER_BY 40.0f   /* toward the camera at its middle, so bumps in the ground don't cut it */
-#define HUNTER_NEARER_BY 12.0f /* a hunter's, which starts at their own feet and would cover them */
+#define NEARER_PART 0.12f /* but at most this much of how high a carcass's highest joint is: it would be half covered */
+#define HUNTER_NEARER_BY 12.0f /* a hunter's, which starts at their own feet and would cover them; and no carcass's is less */
 #define NEARER_MOST 1.1f  /* and at most this many times nearer, or its far parts would show through things */
 /* The settings, by their place in `names`. */
 #define OFF 0
@@ -153,14 +154,10 @@ struct node {
 #define DEEPEST 1500.0f   /* and no further under than this */
 #define SMOOTH 0.25f      /* how much of the way the plane goes in a frame */
 #define STEP 80.0f        /* ground this much higher or lower is another floor: the plane is there at once */
-#define LEANS_FROM STEP   /* over the ground by less, hopping or by an edge, its shadow is on the floor under it */
-#define LEANS_TO 50.0f    /* and once it's higher, until by less than this */
 #define BESIDE 30.0f      /* a hunter's steep ground has to go on this far each way */
 #define UNEVEN 15.0f      /* to within this */
-/* The light is taken from a unit's own draw again after this many frames: it changes as they go about a cave, and
-   the shadow of one high up moves far for a little of it. Over HIGH it's taken every frame, or its shadow would go in steps. */
+/* The light is taken from a unit's own draw again after this many frames: it changes as they go about a cave. */
 #define LIT_FOR 4
-#define HIGH 500.0f
 #define FAR_MOVE 400.0f   /* a monster that moved this far in a frame starts afresh */
 
 /* The list's bytes there may be when another shadow goes in: the rest is for what's drawn after. */
@@ -220,7 +217,7 @@ static struct ground {
   float x, z; /* where the monster was */
   float y, slope_x, slope_z;
   float out; /* how much of the monster is over it, 0 to 1 */
-  u32 leans; /* whether it's the ground the light leans to, not that straight under it */
+  float tall; /* how high over it the monster's highest joint is */
   float dark; /* how dark its shadow was, of 255 */
   u32 seen; /* the frame it was drawn */
   u32 cast; /* and the last its shadow was, not the disc */
@@ -346,33 +343,30 @@ static float slope(const u8 *floor, float x, float z, float dx, float dz, float 
 /*
  * Whether the floor is a hunter's piece of it, BESIDE (x, z) too, to one side or the other along x and
  * along z: a hillside's may bend there, a kerb's is over both ways. A gentle one needn't be.
- * And half the way back to under them, `at`, when it's off to the side: past a steep bank's top its
- * plane is far over the floor, and their shadow, which leans less there, would fall on that.
  */
-static int goes_on(const u8 *floor, float x, float z, const float *at, float y, float slope_x, float slope_z) {
+static int goes_on(const u8 *floor, float x, float z, float feet, float y, float slope_x, float slope_z) {
   static const s8 ways[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
   if (slope_x <= STEEPEST && slope_x >= -STEEPEST && slope_z <= STEEPEST && slope_z >= -STEEPEST) return 1;
   u32 on = 0;
-  for (u32 k = 0; k < 5; k++) {
-    const float dx = k < 4 ? (float)ways[k][0] * BESIDE : (at[0] - x) * 0.5f;
-    const float dz = k < 4 ? (float)ways[k][1] * BESIDE : (at[2] - z) * 0.5f;
-    const float uneven = k < 4 ? UNEVEN : STEP;
+  for (u32 k = 0; k < 4; k++) {
+    const float dx = (float)ways[k][0] * BESIDE, dz = (float)ways[k][1] * BESIDE;
     float near;
-    if (!height(floor, x + dx, z + dz, at[1], &near)) continue;
+    if (!height(floor, x + dx, z + dz, feet, &near)) continue;
     const float off = near - (y + slope_x * dx + slope_z * dz);
-    if (off <= uneven && off >= -uneven) on |= 1u << k;
+    if (off <= UNEVEN && off >= -UNEVEN) on |= 1u << k;
   }
-  return on & 3 && on & 12 && on & 16;
+  return on & 3 && on & 12;
 }
 
 /*
  * How much of a monster is over the ground, from its joints: a Basarios waiting as a rock has its
  * wings and legs under it, which flattened would lie round the rock.
  */
-static float out_of(const u8 *m, const struct ground *g, int *deep) {
+static float out_of(const u8 *m, struct ground *g, int *deep) {
   const u8 *joints;
   const u32 joint_count = rf_monster_joints(m, &joints);
   *deep = 0;
+  g->tall = joint_count ? 0.0f : NEARER_BY / NEARER_PART;
   if (!joint_count) return 1.0f;
   u32 over = 0;
   for (u32 k = 0; k < joint_count; k++) {
@@ -380,6 +374,7 @@ static float out_of(const u8 *m, const struct ground *g, int *deep) {
     /* Up a slope the plane rises over a tail or a foot that's level with the rest: not under it, then. */
     const float rise = g->slope_x * (p[0] - g->x) + g->slope_z * (p[2] - g->z);
     const float up = p[1] - (g->y + (rise < 0.0f ? rise : 0.0f));
+    if (p[1] - g->y - rise > g->tall) g->tall = p[1] - g->y - rise;
     if (up > -UNDER) over++;
     if (up < -DEEP) *deep = 1;
   }
@@ -402,8 +397,8 @@ NOINLINE static struct ground *known(const u8 *m) {
   return 0;
 }
 
-/* The plane under m, where light leaning (lean_x, lean_z) a unit down takes its middle; 0 if there's none. */
-static struct ground *ground_of(const u8 *m, float lean_x, float lean_z) {
+/* The plane straight under m; 0 if there's none. */
+static struct ground *ground_of(const u8 *m) {
   /* Found already for this frame: a soft shadow's other passes. */
   struct ground *g = known(m);
   if (g && g->seen == frames) return g;
@@ -427,26 +422,16 @@ static struct ground *ground_of(const u8 *m, float lean_x, float lean_z) {
                          .cast = old.cast, .light = old.light, .lit = old.lit};
     return 0;
   }
-  /* In the air, the ground its shadow falls on is some way off. */
-  const float up = at[1] > y ? at[1] - y : 0.0f;
-  float x = at[0] + lean_x * up, z = at[2] + lean_z * up;
+  const float x = at[0], z = at[2];
   float there;
   const int afresh = g->unit != m || frames - g->seen > 2;
-  const u32 leans = up > (!afresh && g->leans ? LEANS_TO : LEANS_FROM);
-  /* Never over its feet: that's the top of a cliff the light leans into. */
-  if (leans && height(floor, x, z, at[1], &there) && there <= at[1]) {
-    y = there;
-  } else {
-    x = at[0];
-    z = at[2];
-  }
   float slope_x, slope_z;
   const float *n;
   if (is_hunter(m) && (n = floor_under(floor, x, z, at[1] - BELOW, y + 1.0f, &there))) {
     /* A hunter stands on one piece of the floor, a hillside's or a stair's: its slope is theirs. */
     slope_x = -n[0] / n[1];
     slope_z = -n[2] / n[1];
-    if (!goes_on(floor, x, z, at, y, slope_x, slope_z)) {
+    if (!goes_on(floor, x, z, at[1], y, slope_x, slope_z)) {
       /* But a kerb's or a riser's, over in a step: from one side of them to the other. */
       slope_x = slope(floor, x, z, BESIDE, 0.0f, at[1], y);
       slope_z = slope(floor, x, z, 0.0f, BESIDE, at[1], y);
@@ -458,8 +443,6 @@ static struct ground *ground_of(const u8 *m, float lean_x, float lean_z) {
     slope_z = slope(floor, x, z, 0.0f, reach, at[1], y);
   }
 
-  /* The plane's height straight under the monster. */
-  y += slope_x * (at[0] - x) + slope_z * (at[2] - z);
   const float mx = at[0] - g->x, mz = at[2] - g->z;
   /* What it was, where the monster is now. */
   const float was = g->y + g->slope_x * mx + g->slope_z * mz;
@@ -479,7 +462,6 @@ static struct ground *ground_of(const u8 *m, float lean_x, float lean_z) {
   g->x = at[0];
   g->z = at[2];
   g->seen = frames;
-  g->leans = leans;
   if (is_hunter(m)) {
     g->out = 1.0f; /* they don't dig */
     return g;
@@ -699,6 +681,22 @@ static u32 *put_mesh(u32 *out, const struct mesh *mesh, u32 shown, const u8 *m) 
   return out;
 }
 
+/* A way in the world, as the camera at `view` has it. */
+NOINLINE static vec3 seen_from(const float *view, float x, float y, float z) {
+  return (vec3){x * view[0] + y * view[4] + z * view[8], x * view[1] + y * view[5] + z * view[9],
+                x * view[2] + y * view[6] + z * view[10]};
+}
+
+/* How squarely the light falls on g's ground: -1 is straight on. */
+NOINLINE static float squared(vec3 *light, const struct ground *g) {
+  const float falls = light->y - g->slope_x * light->x - g->slope_z * light->z;
+  if (falls <= -SQUAREST) return falls;
+  /* It leans less where the ground turns from it. Straight down it's -1, and between the two it goes evenly. */
+  const float part = (1.0f - SQUAREST) / (falls + 1.0f);
+  *light = (vec3){light->x * part, (light->y + 1.0f) * part - 1.0f, light->z * part};
+  return -SQUAREST;
+}
+
 /* One monster's shadow, in place of its disc, or one of a soft one's passes: 0 when it can't be. */
 static int cast(u8 *m, const float *view, float term, u32 pass, u32 passes) {
   u32 *const begun = *rf_shadows_list;
@@ -713,19 +711,17 @@ static int cast(u8 *m, const float *view, float term, u32 pass, u32 passes) {
   float alpha = (float)(((u32(*)(u8 *))table[UNIT_ALPHA])(m) & 0xff);
   if (rf_pact_cloak_shown) alpha *= (float)rf_pact_cloak_shown(m) / 255.0f;
 
-  const vec3 rx = {view[0], view[1], view[2]}, up = {view[4], view[5], view[6]}, rz = {view[8], view[9], view[10]};
   u32 shown;
   const struct mesh *const mesh = mesh_of(m, &shown);
   const u32 *end = begun;
-  vec3 light;
+  vec3 falling; /* the light, in the world */
   /* One that's suddenly elsewhere may be in another area. Each has its turn by its place, so a pack isn't all at once. */
   const int known_light = mesh && was && was->lit && frames - was->seen <= 2 && !moved_far(was, m);
-  const int lit = known_light && (pass || (*(const float *)(m + UNIT_Y) - was->y < HIGH &&
-                                                         (frames + (u32)(was - grounds)) % LIT_FOR));
+  const int lit = known_light && (pass || (frames + (u32)(was - grounds)) % LIT_FOR);
   if (lit) {
     /* As its own draw does first: the game runs that only for one in view, and its shadow may be when it isn't. */
     if (!pass) ((void (*)(u8 *))(u32)rf_shadows_skin)(m + UNIT_MODEL);
-    light = add(add(add((vec3){0.0f, 0.0f, 0.0f}, rx, was->light.x), up, was->light.y), rz, was->light.z);
+    falling = was->light;
   } else {
     ((void (*)(u8 *))table[DRAW])(m);
     end = *rf_shadows_list;
@@ -734,33 +730,37 @@ static int cast(u8 *m, const float *view, float term, u32 pass, u32 passes) {
     const u32 *first = begun;
     while (first < end && *first >> 24 != CALL) first++;
     if (first == end) return 0;
-    light = light_of(begun, first, up);
+    const vec3 light = light_of(begun, first, seen_from(view, 0.0f, 1.0f, 0.0f));
+    falling = (vec3){dot(light, seen_from(view, 1.0f, 0.0f, 0.0f)), dot(light, seen_from(view, 0.0f, 1.0f, 0.0f)),
+                     dot(light, seen_from(view, 0.0f, 0.0f, 1.0f))};
   }
-  struct ground *g = ground_of(m, dot(light, rx), dot(light, rz));
+  struct ground *g = ground_of(m);
   struct ground *const its = known(m); /* in the ground too, where it has none to lie on */
   if (!lit && its) {
-    its->light = (vec3){dot(light, rx), dot(light, up), dot(light, rz)};
+    its->light = falling;
     its->lit = frames;
   }
   if (!g) return 0;
-  if (passes > 1) light = add(add(light, rx, ring[passes][pass][0]), rz, ring[passes][pass][1]);
-  /* The plane, as the camera has it. */
-  const vec3 normal = add(add(up, rx, -g->slope_x), rz, -g->slope_z);
-  const float y = g->y + LIFT;
-  const vec3 on = {g->x * rx.x + y * up.x + g->z * rz.x + view[12], g->x * rx.y + y * up.y + g->z * rz.y + view[13],
-                   g->x * rx.z + y * up.z + g->z * rz.z + view[14]};
-  const float away = -on.z;
-  float falls = dot(normal, light);
-  if (falls > -SQUAREST) {
-    /* Straight down it's -1, and between the two it goes evenly. */
-    light = add(add(light, up, 1.0f), add(light, up, 1.0f), (1.0f - SQUAREST) / (falls + 1.0f) - 1.0f);
-    light = add(light, up, -1.0f);
-    falls = -SQUAREST;
+  /*
+   * From the air too it lies straight under the monster, as the game's disc does: players go by it for where one will
+   * land. The light would take it far off. It only leans the shape, and for a soft one's passes spreads it.
+   */
+  const float above = *(const float *)(m + UNIT_Y) - g->y, high = above > 0.0f ? above : 0.0f;
+  const float down = high / squared(&falling, g);
+  const vec3 under = seen_from(view, falling.x * down, falling.y * down - high, falling.z * down);
+  if (passes > 1) {
+    falling.x += ring[passes][pass][0];
+    falling.z += ring[passes][pass][1];
   }
+  const float falls = squared(&falling, g);
+  const vec3 light = seen_from(view, falling.x, falling.y, falling.z);
+  /* The plane, as the camera has it. */
+  const vec3 normal = seen_from(view, -g->slope_x, 1.0f, -g->slope_z);
+  const vec3 eye = {view[12], view[13], view[14]}, on = add(eye, seen_from(view, g->x, g->y + LIFT, g->z), 1.0f);
+  const float away = -on.z;
   /* Seen from under it, as from below a ledge. Down a steep bank too: its face is turned away, over the brow. */
   if (dot(normal, on) >= 0.0f) return 0;
-  const float high = *(const float *)(m + UNIT_Y) - g->y;
-  g->dark = STRENGTH * g->out * alpha / 255.0f / (1.0f + (high > 0.0f ? high : 0.0f) / FADE_HEIGHT);
+  g->dark = STRENGTH * g->out * alpha / 255.0f / (1.0f + high / FADE_HEIGHT);
   const u32 strength = (u32)(g->dark / (float)passes);
   /* Unseen, or most of it in the ground: no shadow, nor the game's, nor marks that would keep another's off.
      Its commands aren't looked through for one the game never makes (UNKNOWN): none of them are kept. */
@@ -777,15 +777,17 @@ static int cast(u8 *m, const float *view, float term, u32 pass, u32 passes) {
   u32 state[3];
   u32 set = 0;
   state[set++] = MATERIAL_ALPHA | strength;
-  const float by = is_hunter(m) ? HUNTER_NEARER_BY : NEARER_BY;
+  float by = NEARER_BY;
+  if (*(const s16 *)(m + UNIT_HP) <= 0 && g->tall * NEARER_PART < by) by = g->tall * NEARER_PART;
+  if (is_hunter(m) || by < HUNTER_NEARER_BY) by = HUNTER_NEARER_BY;
   const float nearer = away * (NEARER_MOST - 1.0f) > by * NEARER_MOST ? away / (away - by) : NEARER_MOST;
   state[set++] = PROJECTION_NUMBER | 14;
   state[set++] = PROJECTION_DATA | bits(term * nearer);
   if (mesh) {
     const float *w = (const float *)(m + UNIT_WORLD);
     vec3 rows[4];
-    for (u32 k = 0; k < 4; k++, w += 4) rows[k] = add(add(add((vec3){0.0f, 0.0f, 0.0f}, rx, w[0]), up, w[1]), rz, w[2]);
-    rows[3] = add(rows[3], (vec3){view[12], view[13], view[14]}, 1.0f);
+    for (u32 k = 0; k < 4; k++, w += 4) rows[k] = seen_from(view, w[0], w[1], w[2]);
+    rows[3] = add(add(rows[3], eye, 1.0f), under, 1.0f);
     u32 *to = put_all(begun, state, set);
     *to++ = RF_FRAME_TAG(m + UNIT_WORLD) + 1 + pass; /* 60 FPS's, as below */
     *rf_shadows_list = put_mesh(put_flat(to, rows, on, normal, light, falls), mesh, shown, m);
@@ -810,6 +812,7 @@ static int cast(u8 *m, const float *view, float term, u32 pass, u32 passes) {
       u32 k = 0;
       for (; k < 12 && c < end && *c >> 24 == WORLD_DATA; k++) r[k] = from_bits(*c++ & 0xffffff);
       if (k != 12) continue;
+      rows[3] = add(rows[3], under, 1.0f);
       while (pending < set && out < c - 13) *out++ = state[pending++];
       /*
        * 60 FPS's tag (frames60.c), a part's own, so one of two blades isn't taken for the other. It's

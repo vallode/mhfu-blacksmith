@@ -321,6 +321,25 @@ test("it's drawn 40 nearer than it is, and its far parts little more", () => {
   }
 });
 
+test("the lower a carcass lies the less nearer it is, as it would be over its own body", () => {
+  for (const [top, by] of [
+    [60, 12],
+    [200, 24],
+    [600, 40],
+  ] as const) {
+    const q = quest();
+    q.joints(0, top, top / 2, 10);
+    near(nearer(q.draw().commands), 4500 / (4500 - by), 0.0005);
+    q.cpu.setU16(MONSTER + 0x2e4, 100);
+    near(nearer(q.draw().commands), 4500 / 4460, 0.0005);
+  }
+  // Along a hillside, its head 200 up it.
+  const q = quest({ light: [0, 1, 0] });
+  q.ground(-200, 0.4);
+  q.jointsAt([0, 20], [500, 230], [-500, -180]);
+  near(nearer(q.draw().commands), 4500 / 4488, 0.0005);
+});
+
 test("a light on the horizon or under it leans the most, and no light not at all", () => {
   for (const rise of [0.1, 0.005, 0, -0.2])
     near(quest({ light: [1, rise, 0] }).draw().matrix![3]!, -0.55, 0.001);
@@ -558,7 +577,7 @@ test("its own draw is run for the light alone, every fourth frame", () => {
   assert.equal(q.runs() - before, 7);
 });
 
-test("the light of one high up is taken every frame, and once for all of a soft one's passes", () => {
+test("the light of one high up is taken as seldom, and once for all of a soft one's passes", () => {
   const q = meshed();
   q.cpu.setU8(SAVED, 3);
   for (let k = 0; k < 2; k++) q.draw();
@@ -566,7 +585,7 @@ test("the light of one high up is taken every frame, and once for all of a soft 
   q.draw();
   const before = q.runs();
   for (let k = 0; k < 20; k++) q.draw();
-  assert.equal(q.runs() - before, 20);
+  assert.equal(q.runs() - before, 5);
 });
 
 test("however many there are, each has its light read anew", () => {
@@ -1092,32 +1111,50 @@ test("a hunter's shadow goes up and down a step with them", () => {
   }
 });
 
-test("one seen again low over a cliff's edge has its shadow under it, wherever it was before", () => {
-  const q = quest({ y: 1300, camera: 3000 });
-  levels(q, { from: 495, to: 20000, height: 1000 }, { from: 0, to: 495, height: 0 });
-  const over = (y: number) => {
-    q.place(y);
-    q.joints(0, 50, 100, 150);
-    return landed(q.draw().matrix, 3000);
-  };
-  near(over(1300), 0);
-  near(over(1065), 0); // coming down, till it's nearly there
-  over(1300);
-  for (let k = 0; k < 5; k++) q.away();
-  near(over(1065), 1000);
+test("one in the air has its shadow straight under it, whichever way the light leans", () => {
+  /** Where its place falls, from the mesh's own, 300 over it. */
+  const under = (m: number[]) => [0, 1, 2].map((k) => m[9 + k]! - 300 * m[3 + k]!);
+  for (const slope of [0, 0.2, -0.3])
+    for (const light of [
+      [0.5, 1, 0],
+      [-1, 0.1, 0.4],
+    ])
+      for (const up of [0, 30, 400, 2000]) {
+        const y = 500 * slope;
+        const q = quest({ y: y + up, camera: 4000, light });
+        q.ground(0, slope);
+        const { matrix } = q.draw();
+        const [x, height, z] = under(matrix!);
+        // On the ground it's what's over LIFT that leans.
+        near(x!, 500, 7);
+        near(height! + 4000, y + LIFT, 3);
+        near(z!, 500 - 5000, 7);
+      }
+  const mesh = meshed();
+  for (let k = 0; k < 2; k++) mesh.draw();
+  const low = mesh.draw().matrix!;
+  mesh.cpu.setU32(MONSTER + 0x204, bits(1000));
+  const high = mesh.draw().matrix!;
+  assert.deepEqual(high.slice(0, 9), low.slice(0, 9), "its shape leans as it did");
 });
 
-test("one a little over the ground has its shadow there, whatever the light leans to", () => {
+test("a soft one's passes are as far apart as it's high", () => {
+  const q = quest({ y: 1000, camera: 3000 });
+  q.cpu.setU8(SAVED, 3);
+  const { commands } = q.draw();
+  const xs = commands.flatMap((w, k) =>
+    w === 0x3a000000 ? [geFloat(commands[k + 10]!) - 300 * geFloat(commands[k + 4]!)] : [],
+  );
+  near(xs[0]! - xs[1]!, 1000 * 0.05 * 1.5, 1);
+});
+
+test("one a little over the ground has its shadow there, whatever's beside it", () => {
   // Hopping 20 up at 1,000, by a step up of 30, by a cliff's edge and with a path under it all.
   for (const beside of [[{ from: 0, to: 495, height: 1030 }], []]) {
     const q = quest({ y: 1020, camera: 3000 });
     levels(q, { from: 495, to: 20000, height: 1000 }, ...beside);
     near(landed(hunter(q)().matrix, 3000), 1000);
   }
-  // A monster far enough up has it on the ground below the edge, where the light takes it.
-  const q = quest({ y: 1400, camera: 3000 });
-  levels(q, { from: 495, to: 20000, height: 1000 });
-  near(landed(q.draw().matrix, 3000), 0);
 });
 
 test("a hunter's shadow lies along the piece of floor they're on, a hillside's or a stair's", () => {
@@ -1164,16 +1201,13 @@ test("a hunter up over a ledge has their whole shadow at once", () => {
   assert.equal(first, strengths(draws().commands)[0]);
 });
 
-test("one bobbing by a cliff's edge keeps its shadow on one of the floors", () => {
+test("one over a cliff's edge keeps its shadow on the floor under it, however high it is", () => {
   const q = quest({ y: 1100, camera: 3000 });
   levels(q, { from: 480, to: 20000, height: 1000 });
-  near(landed(q.draw().matrix, 3000), 0);
-  for (const y of [1078, 1082, 1070, 1085]) {
+  for (const y of [1400, 1078, 1082, 1020, 1085]) {
     q.place(y);
-    near(landed(q.draw().matrix, 3000), 0);
+    near(landed(q.draw().matrix, 3000), 1000);
   }
-  q.place(1040);
-  near(landed(q.draw().matrix, 3000), 1000);
 });
 
 test("on ground that turns from the light a shadow isn't drawn out", () => {

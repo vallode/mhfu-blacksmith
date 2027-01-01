@@ -3,7 +3,7 @@
 `hud.monsterShadows` (on; `src/patches/monster-shadows.ts`,
 `blob/monster-shadows.c`; OFF, ON or SOFT under "Shadows" in the START menu): in a quest, the
 shadow of a monster or a hunter is its own shape, wings, weapon and all, and moves as it does.
-It falls on the ground away from the area's light, and is fainter the higher
+It lies under the monster, leaning away from the area's light, and is fainter the higher
 the monster flies. The original lays one soft, round disc under every monster,
 and a small one under each of a hunter's feet. Small monsters and every hunter in
 the party have them; a hunter hidden in photo mode has none. Comrades keep the game's, and so does Kirin, whose "shadow"
@@ -30,14 +30,15 @@ The addresses are in `src/patches/monster-shadows.ts`.
 - **Flattened.** Each world matrix is projected onto the ground along the
   area's first light, which is among the monster's own commands. A low light's
   shadow leans no more than `SLANT`, so it stays by the monster.
+- **Straight under it.** From the air too a shadow lies where the game's disc does, under the unit's own place: players go by it
+  for where a monster will land. The light only leans the shape (`under`).
 - **The ground** is a plane through the stage's floor (`blob/floor.h`) round
   where the shadow falls. A bump is eased into over a few frames (a hunter's only in its slope); a step of
   more than `STEP`, as off a ledge, is another floor and is there at once. The
   shadow is drawn a little nearer the camera than it is, so uneven ground
-  doesn't cut it: 40 units for a monster, 12 for a hunter, whose shadow starts at
-  their own feet and would cover them.
-  Within `LEANS_FROM` of the floor it's the one straight below; from higher, the one the light
-  leans to, if that isn't over its feet. A hunter's plane is the very piece of floor
+  doesn't cut it: 40 units for a monster, but for a carcass an eighth of how high its highest joint is (12 at least),
+  or its side would be dark; 12 for a hunter, whose shadow starts at their own feet and would cover them.
+  A hunter's plane is the very piece of floor
   there, so stairs and steep hillsides are right too; a steep piece
   that doesn't go on, as a kerb's or one past the edge they were thrown from, isn't: then it's the slope from one side of them to the other (`BESIDE`). On ground that turns from the light the
   shadow leans less (`SQUAREST`), or it would be drawn out far down the slope.
@@ -89,7 +90,7 @@ kind in it and one shown), Kirin (the game's glow) and the Great Thunderbug (136
 - **The pose** is the game's own: a joint's matrix at `+0x50` is what the game gives the GE for it, and the
   unit's world matrix is at `+0x10`. So the monster's draw needn't be run again (only the game's `skin`, EU `0x088641C0`, its first step, which
   works the joints' `+0x50` out from the pose: the game runs the draw only for a monster in view), but for
-  the light: that's kept as the world has it, and read anew every 4 frames (`LIT_FOR`), in turns: it changes as a monster goes about a cave, and one high up has its shadow moved far by a little of it. Over 500 up (`HIGH`) it's read every frame.
+  the light: that's kept as the world has it, and read anew every 4 frames (`LIT_FOR`), in turns: it changes as a monster goes about a cave.
 - **A part that's gone.** A monster's draw skips a mesh whose byte at `+0x2FF` is 0, or that its
   table's `+0x70` turns down. The game does it to a severed tail's tip, one of two looks of em18, and
   Nargacuga's first mesh. Those are drawn apart from the rest, and nothing is dropped for being behind them. With any
