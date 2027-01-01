@@ -298,6 +298,15 @@ const STAGE_MUSIC_VOLUME: readonly (number | null)[] = [
   null,
   0x00403821,
 ];
+/** The same at a stage's start (EU 0x09A6DC08), compiled in another order. */
+const STAGE_START_VOLUME: readonly (number | null)[] = [
+  0x00403821,
+  0x3c020000,
+  0x8c440000,
+  0x00002821,
+  null,
+  0x24060010,
+];
 const LUI_LW_MASK = (w: number, k: number) => (k === 1 || k === 2 ? (w & 0xffff0000) >>> 0 : w);
 
 export interface StageMusic {
@@ -307,6 +316,8 @@ export interface StageMusic {
   volume: number;
   /** Every stage's start of its own track on channel 0. */
   calls: LoaderCall[];
+  /** Where a stage whose track plays already, as the village's from the House, sets its volume alone. */
+  volumeCalls: LoaderCall[];
 }
 
 /** Finds where the town starts each stage's music, and the music's volume, or why they don't match. */
@@ -318,7 +329,8 @@ export function findStageMusic(lobbyTask: LoadedOverlay): StageMusic | string {
   const plays = findAll(code, STAGE_MUSIC_PLAY, 0, code.length, LUI_LW_MASK);
   const volumeMask = (w: number, k: number) => (k === 0 || k === 1 ? (w & 0xffff0000) >>> 0 : w);
   const volumes = findAll(code, STAGE_MUSIC_VOLUME, 0, code.length, volumeMask);
-  if (plays.length === 0 || volumes.length === 0) return why;
+  const starts = findAll(code, STAGE_START_VOLUME, 0, code.length, LUI_LW_MASK);
+  if (plays.length === 0 || volumes.length === 0 || starts.length === 0) return why;
   const music = luiLwAddress(at(plays[0]! + 4), at(plays[0]! + 8));
   const jal = (off: number) => {
     const w = at(off);
@@ -333,12 +345,17 @@ export function findStageMusic(lobbyTask: LoadedOverlay): StageMusic | string {
   for (const off of volumes) {
     if (luiLwAddress(at(off), at(off + 4)) !== music || jal(off + 16) !== volume) return why;
   }
-  const calls = plays.map((off) => ({
-    call: (base + off + 16) >>> 0,
-    target: play,
-    overlay: lobbyTask,
-  }));
-  return { music, volume, calls };
+  for (const off of starts) {
+    if (luiLwAddress(at(off + 4), at(off + 8)) !== music || jal(off + 16) !== volume) return why;
+  }
+  const callsAt = (offs: number[], target: number) =>
+    offs.map((off) => ({ call: (base + off + 16) >>> 0, target, overlay: lobbyTask }));
+  return {
+    music,
+    volume,
+    calls: callsAt(plays, play),
+    volumeCalls: callsAt([...starts, ...volumes], volume),
+  };
 }
 
 /** The night's track (`scripts/night-track.ts`), which the blob reads from the disc at night. */
@@ -561,7 +578,7 @@ export const villageNight: LoaderFeature = {
       townCall,
       { call: initPac.call, target: initPac.target, overlay: game.lobbyTask },
       ...(typeof lights === "string" ? [] : lights.calls),
-      ...(typeof music === "string" ? [] : music.calls),
+      ...(typeof music === "string" ? [] : [...music.calls, ...music.volumeCalls]),
     ];
     let bedPollTarget = 1;
     // If stay-in-bed is off, hook the bed poll directly so saving in bed still rolls night/day.
@@ -600,6 +617,7 @@ export const villageNight: LoaderFeature = {
         rf_night_lights_b: typeof lights === "string" ? 4 : lights.b,
         rf_night_music: typeof music === "string" ? 0 : music.music,
         rf_night_play: typeof music === "string" ? 5 : music.calls[0]!.target,
+        rf_night_volume: typeof music === "string" ? 6 : music.volume,
         rf_night_stop: typeof track === "string" ? 7 : track.stop,
         rf_night_tracks: typeof track === "string" ? 0 : track.tracks,
         rf_night_track: typeof track === "string" ? 0 : track.id,
