@@ -94,10 +94,8 @@ extern const u8 rf_elite_card[];
 #define ARRIVE_FRAMES 60 /* a called elite is watched for so long once it's in the next area */
 #define CHASE_SPEED 60    /* percent added to its animation speed while it follows */
 #define EM_CHUNK_LIMP_AREAS 0x1a8 /* s16 * of nest areas (-1 ends), or 0 */
-/* Its model's materials, its own copy: 16 bytes each from MATERIALS up to MATERIALS_END. */
-#define MATERIALS 0x58
+/* Its model's materials, its own copy: 16 bytes each from UNIT_MATERIALS up to MATERIALS_END. */
 #define MATERIALS_END 0x5c
-#define MATERIAL_BYTES 16
 #define MAX_MATERIALS 16
 #define ENTITY_BYTES 0x53b0
 /* A material's colours: diffuse RGB at +0 (then alpha), ambient RGB at +4. */
@@ -635,7 +633,7 @@ static u32 pulse(void) {
 /* Monster `m`'s own materials, and how many (0 where they aren't in it). */
 static u32 materials(u8 *m, u8 **mats) {
   u8 *end = *(u8 **)(m + MATERIALS_END);
-  *mats = *(u8 **)(m + MATERIALS);
+  *mats = *(u8 **)(m + UNIT_MATERIALS);
   if (*mats < m || end <= *mats || end > m + ENTITY_BYTES) return 0;
   u32 count = (u32)(end - *mats) / MATERIAL_BYTES;
   return count > MAX_MATERIALS ? MAX_MATERIALS : count;

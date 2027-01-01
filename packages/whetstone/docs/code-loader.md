@@ -55,9 +55,9 @@ A blob over `BLOB_ROOM`, or a loader past the Guild Card cave's free words
 app shows it. Nothing is left out to make it fit. Two checks catch it first:
 
 - `test/blob-room.test.ts` (in CI) adds up every committed object and
-  requires 329 KB to be left for the tables and hook code built per disc (328.7 KB
+  requires 330 KB to be left for the tables and hook code built per disc (329.6 KB
   with the defaults on 2026-12-31, the [dyes](dyes.md) 106 KB of it), which leaves
-  22 KB of the room with the [Dire monsters' scars](dire.md) in. It was 271 KB until the Hunter's Pact's pool held every
+  20 KB of the room with the [Dire monsters' scars](dire.md) in. It was 271 KB until the Hunter's Pact's pool held every
   [piece](pact.md) of equipment and photo mode had the Guild Card's
   [borders](camera.md), and 423 KB
   until the Bestiary's and the [Item List](item-list.md)'s pages [stayed on the
@@ -112,7 +112,8 @@ and [smaller code](#toolchain) made room, with the defaults, in bytes:
 
 If it runs short again, what's left to do, none of it tried:
 
-- **Buffers only a quest uses** (the hitboxes', 149 KB, and the area exits',
+- **Buffers only a quest uses** (the hitboxes', 149 KB, 128 KB of it
+  [shared with the shadows' meshes](monster-shadows.md#shadow-meshes), and the area exits',
   30 KB) could share their place with data only the town uses, as the two are
   never loaded at once. The Dire monsters' palettes and Pokke night's buffers do
   (`rf_stage_room`, `blob/rf.h`). The download quests' table, moved there, would leave
@@ -224,7 +225,8 @@ A read that fails leaves these features off until a later try works.
 A table that's shown a page at a time needn't be in memory: `LoaderPart.disc`
 puts it in `WHTSTN.BIN` after the image and the town bank, in no room at all.
 The Bestiary's monsters (82 KB) and the Item List's lines (74 KB) are there; their
-indexes, 2 and 18 KB, are in the blob.
+indexes, 2 and 18 KB, are in the blob. So are the monsters'
+[shadow meshes](monster-shadows.md#shadow-meshes) (2 MB; index 1 KB).
 
 - `linkBlob` gives the table's name the place it starts in the file, not an
   address, and the build id covers it. The image is padded to 256 bytes as with
@@ -236,6 +238,10 @@ indexes, 2 and 18 KB, are in the blob.
 - It opens, seeks, reads and closes on the main thread, as the bank's read
   does: only do it where a screen opens or a cursor moves, never each frame of a
   hunt.
+- `rf_disc_open(at)` is the open file, for a feature that keeps what it reads in a buffer of its own: the
+  shadow meshes, 8 KB a frame as a kind of monster comes into view. That's in a hunt, but a patched
+  disc is never a UMD, and the file is opened once a mesh.
+  `rf_disc_check` is the checksum, of the pieces in turn.
 - The index has each page's checksum. A read cut short, or a page of another
   build (a savestate from before the disc was patched again), isn't used:
   `rf_disc_page` gives 0, tries again every 30 frames it's asked, and the book says meanwhile that
@@ -983,7 +989,7 @@ Two routes were weighed:
 searching past the branch too, which it doesn't by default (`FILL_DELAY_SLOTS`,
 `blob/compile.mjs`): 25 KB less in the blob, 5 KB in the bank, and never more
 instructions run. A file with a line `/* @small: why */` before its first
-`#include` is built with `-Oz`: another 16 KB and 15 KB from the 14 that have it.
+`#include` is built with `-Oz`: another 17 KB and 15 KB from the 16 that have it.
 That's slower: built so, all the code runs 12% more instructions (over the tests'
 runs), the perks 16% and the pact 14%. So it's for screens and windows, not for
 what works each frame of a hunt (a glance at the buttons each frame is fine).

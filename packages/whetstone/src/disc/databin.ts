@@ -101,12 +101,17 @@ export class DataBin {
 
   /** File `index`, decrypted. Callers must copy before editing. */
   read(index: number): Buffer {
+    const data = this.readOnce(index);
+    this.cache.set(index, data);
+    return data;
+  }
+
+  /** As `read`, but not kept: for going through many files, which would fill a phone's memory. */
+  readOnce(index: number): Buffer {
     const cached = this.cache.get(index);
     if (cached) return cached;
     const raw = this.readAt(this.offsetOf(index), this.lengthOf(index));
-    const data = this.storedRaw(index) ? raw : decryptDataBinBlock(raw, this.startLba(index));
-    this.cache.set(index, data);
-    return data;
+    return this.storedRaw(index) ? raw : decryptDataBinBlock(raw, this.startLba(index));
   }
 
   /**

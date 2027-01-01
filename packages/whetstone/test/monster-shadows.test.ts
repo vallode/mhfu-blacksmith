@@ -1,13 +1,22 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
+import { DISC_PAGE_OBJECTS } from "../src/blob/disc-page-object.js";
+import { decodeObjects } from "../src/blob/link.js";
 import { PatchableImage } from "../src/disc/image.js";
 import { Edits } from "../src/edits.js";
 import { loadGame } from "../src/game/load.js";
+import { fnv1a } from "../src/hash.js";
 import { applyMods } from "../src/mods.js";
-import { findShadowDraw, monsterShadowObjects } from "../src/patches/monster-shadows.js";
+import {
+  findShadowDraw,
+  monsterShadowObjects,
+  SHADOW_MESH_SPECIES,
+} from "../src/patches/monster-shadows.js";
+import { SHADOW_MESH_POOL } from "../src/patches/shadow-mesh.js";
+import { SHADOW_MESHES } from "../src/shadow-mesh-data.js";
 import { applyWhetstoneSettings, defaultWhetstoneSettings } from "../src/settings.js";
-import { HUD, HUNTER, bootBlob } from "./game.js";
+import { DISC_IO, HUD, HUNTER, bootBlob } from "./game.js";
 import { openDisc, realDisc, type Region } from "./real-discs.js";
 import { saved } from "./save-data.js";
 
@@ -39,6 +48,7 @@ const GFX = 0x090f0000;
 const LIST = GFX + 0x198;
 const SAVED = saved("monster_shadows");
 const EXTERNS = {
+  ...DISC_IO,
   rf_shadows_list: 0x089cc000,
   rf_shadows_camera: 0x089cbbe4,
   rf_shadows_scene: 0x0884bb58,
@@ -46,11 +56,15 @@ const EXTERNS = {
   rf_shadows_draw: 0x09c57d08,
   rf_shadows_collision: 0x089cbc00,
   rf_shadows_mode: 2, // on (+ 1)
+  rf_shadows_skin: 0x088641c0,
   rf_game_task: GAME_TASK,
   rf_monsters: 0x09c121b0,
   rf_who_units: 0x089cbd00,
+  sceKernelDcacheWritebackAll: 0x0890e300,
 };
 const JOINTS = 0x09a16000;
+const MATERIALS = 0x09a17000;
+const DRESSES = 0x09a13600; // what its draw does before each mesh (native)
 /** Over the ground, in the blob. */
 const LIFT = 6;
 
@@ -73,10 +87,19 @@ function quest({
   floor = 0 as number | null,
   light = [0.5, 1, 0],
   pact = {},
+  data = {} as Record<string, Buffer>,
+  disc = undefined as Record<string, Buffer> | undefined,
 } = {}) {
-  const g = bootBlob({ objects: monsterShadowObjects(), externs: { ...EXTERNS, ...pact } });
+  const g = bootBlob({
+    objects: [...monsterShadowObjects(), ...(disc ? decodeObjects(DISC_PAGE_OBJECTS) : [])],
+    externs: { ...EXTERNS, ...pact },
+    data,
+    disc,
+  });
   const { cpu } = g;
   let discs = 0;
+  cpu.native.set(EXTERNS.sceKernelDcacheWritebackAll, () => 0);
+  cpu.native.set(EXTERNS.rf_shadows_skin, () => 0);
   cpu.write(GAME_TASK + 0x20, Buffer.from("game_task.ovl\0"));
   cpu.setU32(HUD + 0x530, HUNTER);
   cpu.setU32(EXTERNS.rf_monsters, MANAGER);
@@ -225,6 +248,8 @@ function quest({
   };
   return {
     cpu,
+    disc: g.disc,
+    symbol: g.symbol,
     draw,
     ground,
     place,
@@ -399,6 +424,407 @@ test("a monster mostly in the ground has no shadow, and gets it back once all of
   for (let k = 0; k < 4; k++) q.away();
   q.joints(0, 300, 300, 400);
   assert.equal(strengths(q.draw().commands)[0], whole);
+});
+
+/**
+ * A monster of two joints and two meshes with a shadow mesh, its draw's runs counted, on a disc of the
+ * meshes of `sizes`, species 48 on. Each of `parts` is a draw, from a list of its own: the second mesh of its
+ * model is drawn apart. Its materials, `alphas` of them, are as the game leaves them before each mesh, `second`
+ * before the second when there are any.
+ */
+function meshed(
+  sizes = [128],
+  together = 1,
+  parts = [
+    { mesh: 0, materials: 1 },
+    { mesh: 1, materials: 2 },
+  ],
+) {
+  const lists = 20 + parts.length * 28;
+  const mesh = Buffer.alloc(lists + parts.length * 8);
+  [2, 2, parts.length, together, parts.length].forEach((v, k) => mesh.writeUInt32LE(v, k * 4));
+  parts.forEach(({ mesh: of, materials }, k) => {
+    const batch = 20 + k * 16;
+    mesh.writeUInt32LE(lists + k * 8, batch);
+    mesh.set([k ? 1 : 2, k, 0, 0, ...(k ? [1] : [0, 1])], batch + 4);
+    mesh.writeUInt32LE(materials, 20 + parts.length * 16 + k * 12);
+    mesh.set([of, k], 20 + parts.length * 16 + k * 12 + 8);
+    mesh.writeUInt32LE(0x0b000000, lists + k * 8 + 4);
+  });
+  const table = Buffer.alloc(128 + sizes.length * 12);
+  const files = sizes.map((bytes) => Buffer.concat([mesh, Buffer.alloc(bytes - mesh.length)]));
+  let from = 0;
+  files.forEach((file, k) => {
+    table[48 + k] = k + 1;
+    [from, file.length, fnv1a(file)].forEach((v, i) =>
+      table.writeUInt32LE(v, 128 + k * 12 + i * 4),
+    );
+    from += file.length;
+  });
+  const q = quest({
+    data: { rf_shadow_meshes: table },
+    disc: { rf_shadow_mesh_file: Buffer.concat(files) },
+  });
+  const { cpu } = q;
+  const SHOWS = 0x09a13500;
+  cpu.write(MONSTER + 0x1e8, Buffer.from([48, 1]));
+  cpu.setU32(TABLE + 0x70, SHOWS);
+  cpu.native.set(SHOWS, () => 1);
+  const alphas = [255, 255, 255, 255];
+  const second: number[] = [];
+  cpu.setU32(MONSTER + 0x58, MATERIALS);
+  cpu.setU32(TABLE + 0x6c, DRESSES);
+  cpu.native.set(DRESSES, (c) => {
+    (c.reg[5] && second.length ? second : alphas).forEach((alpha, k) =>
+      cpu.setU8(MATERIALS + k * 16 + 3, alpha),
+    );
+    // As some monsters' do, onto the list.
+    const at = cpu.u32(EXTERNS.rf_shadows_list);
+    cpu.setU32(at, 0x4a000000);
+    cpu.setU32(EXTERNS.rf_shadows_list, at + 4);
+    return 0;
+  });
+  cpu.write(MONSTER + 0x2ff, Buffer.from([1, 1]));
+  [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 500, 300, 500, 1].forEach((v, k) =>
+    cpu.setU32(MONSTER + 0x10 + k * 4, bits(v)),
+  );
+  q.joints(300, 300);
+  for (const j of [0, 1])
+    for (let k = 0; k < 16; k++) cpu.setU32(JOINTS + j * 0x250 + 0x50 + k * 4, bits(j * 100 + k));
+  let runs = 0;
+  const own = cpu.native.get(MONSTER_DRAW)!;
+  cpu.native.set(MONSTER_DRAW, (c) => {
+    runs++;
+    return own(c);
+  });
+  return { ...q, runs: () => runs, alphas, second };
+}
+
+test("a monster with a shadow mesh has it drawn on its joints, where its own would lie", () => {
+  const whole = quest();
+  whole.joints(300, 300);
+  const q = meshed();
+  q.draw();
+  const { commands, matrix, discs } = q.draw();
+  assert.equal(discs, 1, "the Comrade's alone");
+  whole.draw().matrix!.forEach((v, k) => near(matrix![k]!, v, 0.1));
+  const bone = commands.indexOf(0x2a00000c);
+  assert.deepEqual(
+    commands.slice(bone + 1, bone + 13),
+    [0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14].map((k) => ge(0x2b, 100 + k)),
+  );
+  const calls = commands.filter((w) => w >>> 24 === 0x0a);
+  assert.equal(calls.length, 2);
+  assert.ok(!calls.includes(0x0a100000), "the model's own list");
+});
+
+test("its joints are worked out every frame, as the game does only for one in view", () => {
+  const q = meshed();
+  q.cpu.setU8(SAVED, 3);
+  // Both the game's routine and, in the draw's first step, its own call of it.
+  let pose = 0;
+  let skins = 0;
+  const skin = () => {
+    skins++;
+    for (let k = 0; k < 16; k++) q.cpu.setU32(JOINTS + 0x250 + 0x50 + k * 4, bits(pose));
+  };
+  q.cpu.native.set(EXTERNS.rf_shadows_skin, (c) => {
+    assert.equal(c.reg[4]! >>> 0, MONSTER + 0x80);
+    skin();
+    return 0;
+  });
+  const own = q.cpu.native.get(MONSTER_DRAW)!;
+  q.cpu.native.set(MONSTER_DRAW, (c) => (skin(), own(c)));
+  for (let k = 0; k < 2; k++) q.draw();
+  skins = 0;
+  for (pose = 1; pose <= 8; pose++) {
+    const { commands } = q.draw();
+    assert.equal(commands[commands.indexOf(0x2a00000c) + 1], ge(0x2b, pose));
+  }
+  assert.equal(skins, 8, "once for all of a soft one's passes");
+});
+
+test("its own draw is run for the light alone, every fourth frame", () => {
+  const q = meshed();
+  const first = q.draw().matrix; // the mesh is being read
+  q.draw();
+  const before = q.runs();
+  for (let k = 0; k < 20; k++) assert.deepEqual(q.draw().matrix, first);
+  assert.equal(q.runs() - before, 5);
+  // In another place, maybe another area, with a light of its own.
+  while (q.runs() === before + 5) q.draw();
+  q.cpu.setU32(MONSTER + 0x200, bits(2000));
+  q.draw();
+  assert.equal(q.runs() - before, 7);
+});
+
+test("the light of one high up is taken every frame, and once for all of a soft one's passes", () => {
+  const q = meshed();
+  q.cpu.setU8(SAVED, 3);
+  for (let k = 0; k < 2; k++) q.draw();
+  q.cpu.setU32(MONSTER + 0x204, bits(1000));
+  q.draw();
+  const before = q.runs();
+  for (let k = 0; k < 20; k++) q.draw();
+  assert.equal(q.runs() - before, 20);
+});
+
+test("however many there are, each has its light read anew", () => {
+  const q = meshed();
+  const more = [1, 2, 3, 4, 5, 6].map((k) => MONSTER + k * 0x2000);
+  const runs = new Map<number, number>();
+  const own = q.cpu.native.get(MONSTER_DRAW)!;
+  q.cpu.native.set(MONSTER_DRAW, (c) => {
+    const unit = c.reg[4]! >>> 0;
+    runs.set(unit, (runs.get(unit) ?? 0) + 1);
+    return own(c);
+  });
+  const nodeOf = (k: number) => 0x09a18000 + k * 0x100;
+  more.forEach((unit, k) => {
+    for (let at = 0; at < 0x400; at += 4) q.cpu.setU32(unit + at, q.cpu.u32(MONSTER + at));
+    q.cpu.setU32(MANAGER + 0x1224 + k * 4, unit);
+    const effect = nodeOf(k) + 0x80;
+    for (let at = 0; at < 0x28; at += 4) {
+      q.cpu.setU32(nodeOf(k) + at, q.cpu.u32(NODE + at));
+      q.cpu.setU32(effect + at, q.cpu.u32(EFFECT + at));
+    }
+    q.cpu.setU32(nodeOf(k) + 0x24, effect);
+    q.cpu.setU32(effect + 0xc, unit);
+  });
+  const frame = () =>
+    q.draw({
+      then: () => {
+        q.cpu.setU32(BUCKETS + 4 * 4, nodeOf(0));
+        more.forEach((_, k) =>
+          q.cpu.setU32(nodeOf(k) + 8, k + 1 < more.length ? nodeOf(k + 1) : 0),
+        );
+      },
+    });
+  for (let k = 0; k < 3; k++) frame();
+  runs.clear();
+  for (let k = 0; k < 40; k++) frame();
+  assert.deepEqual(
+    [MONSTER, ...more].map((unit) => runs.get(unit)),
+    Array(7).fill(10),
+  );
+});
+
+test("a part drawn apart goes when the game hides it, and with any other gone its own draw casts its shadow", () => {
+  const q = meshed();
+  q.draw();
+  q.cpu.write(MONSTER + 0x300, Buffer.from([0]));
+  const { commands } = q.draw();
+  assert.equal(calls(commands).length, 1);
+  assert.ok(!commands.includes(0x0a100000));
+  q.cpu.write(MONSTER + 0x2ff, Buffer.from([0, 1]));
+  assert.deepEqual(calls(q.draw().commands), [0x0a100000]);
+});
+
+test("one whose meshes are all drawn apart, and all hidden, is its own draw's every frame", () => {
+  const q = meshed([128], 0, [
+    { mesh: 0, materials: 0 },
+    { mesh: 1, materials: 2 },
+  ]);
+  for (let k = 0; k < 2; k++) q.draw();
+  q.cpu.write(MONSTER + 0x2ff, Buffer.from([0, 0]));
+  const before = q.runs();
+  for (let k = 0; k < 8; k++) q.draw();
+  assert.equal(q.runs() - before, 8);
+});
+
+const calls = (commands: number[]) => commands.filter((w) => w >>> 24 === 0x0a);
+
+test("a material the game hides casts nothing, and one it shows again does", () => {
+  const q = meshed([160], 1, [
+    { mesh: 0, materials: 1 },
+    { mesh: 1, materials: 2 },
+    { mesh: 0, materials: 4 | 8 },
+  ]);
+  for (let k = 0; k < 2; k++) q.draw();
+  const drawn = () => {
+    const { commands } = q.draw();
+    assert.ok(!commands.includes(0x4a000000), "what the step put on the list is gone");
+    return commands.includes(0x0a100000) ? "whole" : calls(commands).length;
+  };
+  const with_ = (...own: number[]) => (q.alphas.splice(0, 4, ...own), drawn());
+  assert.equal(with_(255, 255, 255, 255), 3);
+  assert.equal(with_(255, 255, 0, 0), 2, "a broken horn's whole one");
+  assert.equal(with_(255, 0, 1, 1), 2, "one of a mesh apart");
+  assert.equal(with_(255, 255, 255, 0), "whole", "some of what goes together");
+  assert.equal(with_(0, 255, 255, 255), "whole", "one that's always there");
+  assert.equal(with_(255, 255, 255, 255), 3);
+});
+
+test("a material two meshes share is as it is when each is drawn", () => {
+  const q = meshed([160], 3, [
+    { mesh: 0, materials: 1 },
+    { mesh: 0, materials: 2 },
+    { mesh: 1, materials: 2 },
+  ]);
+  for (let k = 0; k < 2; k++) q.draw();
+  const lists = () => {
+    const { commands } = q.draw();
+    assert.ok(!commands.includes(0x0a100000));
+    return calls(commands);
+  };
+  const [all, first, other] = lists();
+  q.second.push(255, 0, 255, 255);
+  assert.deepEqual(lists(), [all, first], "shown in the first alone");
+  q.alphas[1] = 0;
+  q.second[1] = 255;
+  assert.deepEqual(lists(), [all, other], "and in the second");
+});
+
+/** Whether a monster of `species` has its own mesh in a frame. */
+const ownMesh = (q: ReturnType<typeof meshed>, species = 48) => {
+  q.cpu.write(MONSTER + 0x1e8, Buffer.from([species]));
+  return !q.draw().commands.includes(0x0a100000);
+};
+
+test("meshes are read a piece a frame, and one takes another's place once that's been out of view", () => {
+  const q = meshed([60 * 1024, 30 * 1024, 20 * 1024 - 4]);
+  const own = (species: number) => ownMesh(q, species);
+  const { reads } = q.disc!;
+  const frames = (species: number) => {
+    let n = 0;
+    while (!own(species)) assert.ok(++n < 300);
+    return n;
+  };
+  assert.equal(frames(48), 8, "its own draw casts it until the mesh is whole");
+  assert.deepEqual(
+    reads.map((r) => r.bytes),
+    [...Array<number>(7).fill(8192), 4096],
+  );
+  assert.ok(own(48));
+  assert.equal(frames(50), 3, "there's room for both");
+  assert.equal(reads.length, 11);
+  assert.ok(!own(49), "in view a moment ago: they stay");
+  for (let k = 0; k < 150; k++) assert.ok(own(50));
+  assert.equal(reads.length, 11);
+  assert.equal(frames(49), 4);
+  assert.ok(own(50), "it had no need to go");
+  assert.equal(reads.length, 15);
+});
+
+test("a mesh that can't be read is asked for again a little later, and another meanwhile isn't held up for long", () => {
+  const q = meshed([128, 128]);
+  q.disc!.opens = false;
+  assert.ok(!ownMesh(q));
+  q.disc!.opens = true;
+  for (let k = 0; k < 29; k++) assert.ok(!ownMesh(q));
+  for (let k = 0; k < 2; k++) ownMesh(q);
+  assert.ok(ownMesh(q));
+  ownMesh(q, 49);
+  assert.ok(ownMesh(q, 49));
+});
+
+test("another build's file is read three times, and no more", () => {
+  const q = meshed();
+  q.disc!.file.fill(0xff);
+  for (let k = 0; k < 1000; k++) assert.ok(!ownMesh(q));
+  assert.equal(q.disc!.reads.length, 3);
+});
+
+test("so is one past the file's end", () => {
+  const q = meshed();
+  q.disc!.short = 1;
+  for (let k = 0; k < 1000; k++) assert.ok(!ownMesh(q));
+  assert.equal(q.disc!.reads.length, 3);
+});
+
+test("two meshes leave the pool's room in one piece", () => {
+  const q = meshed([20 * 1024, 15 * 1024, 50 * 1024]);
+  const until = (species: number) => {
+    for (let k = 0; !ownMesh(q, species); k++) assert.ok(k < 300, `${species} never came`);
+  };
+  until(48);
+  until(49);
+  for (let k = 0; k < 151; k++) assert.ok(ownMesh(q, 49));
+  for (let k = 0; k < 10; k++) ownMesh(q, 50);
+  assert.ok(ownMesh(q, 50), "it goes where the first was");
+  assert.ok(ownMesh(q, 49));
+});
+
+test("while the attack hitboxes are on the room is theirs, and the meshes are read anew after", () => {
+  const q = meshed([20 * 1024]);
+  const { cpu } = q;
+  const tick = (on: number) => cpu.call(q.symbol("rf_quest_room_tick"), [on]);
+  const take = (who: number) => cpu.call(q.symbol("rf_quest_room_take"), [who]);
+  const frame = (on: number) => (tick(on), ownMesh(q));
+  for (let k = 0; k < 4; k++) frame(0);
+  assert.ok(frame(0));
+  const held = q.disc!.reads.length;
+  // The GE may be running last frame's list: theirs only from the third on.
+  const given = [1, 1, 1, 1].map((on) => {
+    assert.ok(!frame(on), "its own draw casts it");
+    return take(1);
+  });
+  assert.deepEqual(given, [0, 0, 1, 1]);
+  assert.equal(q.disc!.reads.length, held);
+  const back = [0, 0, 0].map((on) => (tick(on), take(0)));
+  assert.deepEqual(back, [0, 0, 1]);
+  for (let k = 0; k < 5; k++) frame(0);
+  assert.ok(frame(0));
+  assert.ok(q.disc!.reads.length > held, "what they wrote over isn't taken for a mesh");
+});
+
+test("a mesh half read as the hitboxes go on is read from its start once they're off", () => {
+  const q = meshed([20 * 1024]);
+  const tick = (on: number) => q.cpu.call(q.symbol("rf_quest_room_tick"), [on]);
+  for (let k = 0; k < 2; k++) assert.ok(!(tick(0), ownMesh(q)));
+  assert.equal(q.disc!.reads.length, 1);
+  for (let k = 0; k < 5; k++) assert.ok(!(tick(1), ownMesh(q)));
+  assert.equal(q.disc!.reads.length, 1);
+  for (let k = 0; k < 8; k++) (tick(0), ownMesh(q));
+  assert.ok(ownMesh(q));
+  assert.equal(q.disc!.reads[1]!.at, q.disc!.reads[0]!.at);
+});
+
+test("a mesh that failed now and then, but not in a row, is still asked for", () => {
+  const q = meshed([60 * 1024, 60 * 1024]);
+  const until = (species: number) => {
+    for (let k = 0; !ownMesh(q, species); k++) assert.ok(k < 300, `${species} never came`);
+  };
+  for (let round = 0; round < 4; round++) {
+    until(48);
+    for (let k = 0; k < 151; k++) ownMesh(q, 20);
+    q.disc!.opens = false;
+    assert.ok(!ownMesh(q, 49));
+    assert.ok(ownMesh(q, 48), "what it would go over stays until it's open");
+    for (let k = 0; k < 151; k++) ownMesh(q, 20);
+    q.disc!.opens = true;
+    until(49);
+    for (let k = 0; k < 151; k++) ownMesh(q, 20);
+  }
+});
+
+test("one in the ground has its draw run only for the light", () => {
+  const q = meshed();
+  q.draw();
+  q.ground(500);
+  const before = q.runs();
+  for (let k = 0; k < 60; k++) assert.equal(q.draw().discs, 2);
+  assert.ok(q.runs() - before <= 15, `${q.runs() - before} runs`);
+});
+
+test("a soft one from its mesh is drawn three times, with the light moved", () => {
+  const q = meshed();
+  q.cpu.setU8(SAVED, 3);
+  for (let k = 0; k < 2; k++) q.draw();
+  const before = q.runs();
+  const { commands } = q.draw();
+  assert.equal(q.runs(), before);
+  const worlds = commands.flatMap((w, k) => (w === 0x3a000000 ? [k] : []));
+  assert.equal(worlds.length, 3);
+  assert.equal(new Set(worlds.map((k) => geFloat(commands[k + 12]!).toFixed(1))).size, 3);
+  const tags = worlds.map((k) => commands[k - 1]!);
+  assert.deepEqual(tags, [tags[0]!, tags[0]! + 1, tags[0]! + 2]);
+});
+
+test("the header's pool and species are the patch's", () => {
+  const c = readFileSync(new URL("../blob/monster-shadows.c", import.meta.url), "utf8");
+  assert.equal(Number(/#define POOL \((\d+) \* 1024\)/.exec(c)![1]) * 1024, SHADOW_MESH_POOL);
+  assert.equal(Number(/#define SPECIES (\d+)/.exec(c)![1]), SHADOW_MESH_SPECIES);
 });
 
 test("a glow, added to what's behind it, casts none", () => {
@@ -916,9 +1342,13 @@ for (const region of ["EU", "US", "JP", "FUC"] as Region[]) {
     });
     const { reports } = applyMods(game, new Edits(game), settings, {});
     const mine = reports.filter((r) => r.title === "Shadows");
-    assert.deepEqual(
-      mine.map((r) => r.summary),
-      ["Shadows: on (change it in game)"],
+    const species = SHADOW_MESHES.flatMap((m) => m.species).length;
+    assert.equal(mine.length, 1);
+    assert.match(
+      mine[0]!.summary ?? "",
+      new RegExp(
+        `^Shadows: on \\(change it in game\\), ${species} of ${species} monsters' from meshes`,
+      ),
     );
   });
 }
