@@ -912,6 +912,13 @@ jackpots, which are for rare things, don't have the limit, nor do items no
 recipe takes (armor spheres), nor does what gathering points at that rank or
 below also give. Heavy Haul's one more comes on top.
 
+Master's Due doesn't get round it. A light penalty it raises to grade 2 can
+give such a part, at that grade's limit. A middling penalty it raises to grade 3
+still gives at most one of a part for every 5% of its chance, and a hard one
+isn't paid twice in what seldom drops: a Heavenly Rathalos Scale (4% at best)
+comes as 1 and 2, where it was 2 and 4. The pool says so with each of grade
+3's entries (`few`, packed with its amount), and `item_amount` holds to it.
+
 | Rank | Value (grade 1/2/3)     | For example                                               |
 | ---- | ----------------------- | --------------------------------------------------------- |
 | Low  | 3000 / 10000 / 35000    | Iron Ore ×5, Rathian Scale ×2, Rathalos Plate ×1          |

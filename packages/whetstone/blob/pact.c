@@ -612,7 +612,8 @@ static const u32 rank_pay[3][PAY_STARS] = {
 /*
  * The reward pool, per disc: a header of spans (first entry, count), per
  * rank (Low, High, G) and kind (items of grade 1 to 3, then equipment), and
- * the rf_pool counts; the item entries, u16 each (which item << 4 | amount);
+ * the rf_pool counts; the item entries, u16 each (which item << 4 | amount; with the
+ * top bit, which item << 4 | few << 2 | amount, see entry());
  * the items, u16 each (its most in one reward, 0 for no limit, << 11 | ID);
  * the pieces, 3 bytes each (ID, 12 bits; rarity, 4 bits; type, BOSS_PIECE
  * set for one made from a boss's parts), a rank's in order of type and ID; the names,
@@ -633,6 +634,7 @@ typedef struct {
   u16 name;  /* which of the names */
   u16 extra; /* an item's most in one reward (0: no limit); a piece's rarity */
   u8 boss; /* a piece made from a boss's parts: only a quest that gives one pays it */
+  u8 few;  /* the hardest grade's items that seldom drop: the most a middling pact gives (item_amount); else 0 */
 } rf_entry;
 #define ITEM 0xff
 #define BOSS_PIECE 0x80 /* as src/patches/pact-pool.ts */
@@ -658,10 +660,12 @@ static rf_entry entry(u32 index) {
   if (index >= h->entries) {
     const u8 *p = piece_at(index);
     const u16 id = (u16)(p[0] | (p[1] & 15) << 8);
-    return (rf_entry){id, p[2] & ~BOSS_PIECE, 1, (u16)(h->items + index - h->entries), p[1] >> 4, p[2] & BOSS_PIECE};
+    return (rf_entry){id, p[2] & ~BOSS_PIECE, 1, (u16)(h->items + index - h->entries), p[1] >> 4, p[2] & BOSS_PIECE, 0};
   }
-  const u32 i = packed[index] >> 4;
-  return (rf_entry){items[i] & 0x7ff, ITEM, packed[index] & 15, (u16)i, items[i] >> 11, 0};
+  const u32 w = packed[index], i = (w >> 4) & 0x7ff;
+  /* With the top bit, two numbers of up to 3: `few`, then the amount. */
+  const u32 few = w & 0x8000 ? (w >> 2) & 3 : 0;
+  return (rf_entry){items[i] & 0x7ff, ITEM, few ? w & 3 : w & 15, (u16)i, items[i] >> 11, 0, (u8)few};
 }
 
 #define OFFERS 3
@@ -1021,7 +1025,7 @@ static u32 grade(u32 p) {
   const u32 g = penalty[p].weight + HAS(RF_PACT_DUE);
   return g > 3 ? 3 : g;
 }
-/* Master's Due: a hard pact pays its zenny and items twice. */
+/* Master's Due: a hard pact pays its zenny and items twice (but what seldom drops, item_amount). */
 static u32 twice(u32 p) { return HAS(RF_PACT_DUE) && penalty[p].weight == 3 ? 2 : 1; }
 /* The quest rewards a pact adds: one a grade, one more with Deep Pockets. */
 static u32 draws_of(u32 p) { return grade(p) + HAS(RF_PACT_POCKETS); }

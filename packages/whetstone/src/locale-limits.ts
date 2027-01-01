@@ -128,6 +128,13 @@ export function limitForBlobString(objectName: string, english: string): StringL
   if (objectName === "emergency.o" && english === "Win:") {
     return { maxCols: 4, maxLines: 1, note: "Before the prizes (max 4 cols, 1 line)." };
   }
+  if (objectName === "emergency.o" && english === "Quest rewards x 2, and") {
+    return {
+      maxCols: 23,
+      maxLines: 1,
+      note: 'After "Win:", to the card\'s edge (max 23 cols, 1 line).',
+    };
+  }
 
   // START menu shell (`menu.c`)
   if (objectName === "menu.o") {

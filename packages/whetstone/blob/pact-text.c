@@ -98,11 +98,15 @@ static u32 jackpot_amount(const rf_offer *o, const rf_entry *e) {
 /*
  * How many of its item an item pact gives: twice with Master's Due on a hard
  * pact, and twice where the quest had none of its grade and it's the grade
- * below's (items_of); one more with Heavy Haul.
+ * below's (items_of); one more with Heavy Haul. What seldom drops (`few`),
+ * Master's Due neither doubles nor gives a middling pact more of than the
+ * middle grade would: a Heavenly Scale is a 4% drop at best.
  */
 static u32 item_amount(const rf_offer *o, const rf_entry *e) {
   if (o->hosts) return o->amount;
-  u32 n = e->amount * twice(o->penalty);
+  u32 n = e->amount;
+  if (!e->few) n *= twice(o->penalty);
+  else if (penalty[o->penalty].weight < 3 && n > e->few) n = e->few;
   if (o->value < span(band, grade(o->penalty) - 1)->first) n *= 2;
   n = within_share(n, e) + HAS(RF_PACT_HAUL);
   return n > STACK ? STACK : n;
