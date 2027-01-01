@@ -9,7 +9,7 @@
 #define RF_DISC_PAGE_H
 
 /* The longest page: src/patches/disc-page.ts' DISC_PAGE_BYTES. */
-#define RF_DISC_PAGE_BYTES 5120
+#define RF_DISC_PAGE_BYTES 12288
 
 /*
  * The page at `at` in the file, or 0 if it can't be read (yet): ask again each

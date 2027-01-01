@@ -454,6 +454,11 @@ test("with no armour worn, registering is refused; an empty look's confirm asks 
   b.frame(B.back);
   assert.deepEqual(b.look(0), [0, 0, 0, 0, 0], "back cancels");
   b.frame(B.confirm);
+  assert.ok(b.drawn.includes(" Yes    ~C02[No]~C00"));
+  b.frame(B.confirm);
+  assert.deepEqual(b.look(0), [0, 0, 0, 0, 0], "on No: pressed twice, nothing is registered");
+  b.frame(B.confirm);
+  b.frame(B.left);
   b.frame(B.confirm);
   assert.deepEqual(b.look(0), [0, 252, 0, 0, 0], "a part with nothing on stays the real piece");
 });
@@ -612,7 +617,7 @@ test("on a disc whose confirm is ○, the help's icons swap", () => {
   const b = wardrobeBox({ externs: { rf_box_confirm: 0x2000, rf_box_back: 0x4000 } });
   b.open();
   b.frame();
-  assert.ok(b.drawn.includes("~B00Wear  ~B02Register\n~B03Delete  ~B07Name\n~B05Dyes"));
+  assert.ok(b.drawn.includes("~B00 Wear  ~B02 Register") && b.drawn.includes("~B05 Dyes"));
 });
 
 test("the save's getters see the look worn, in a shadow of the character; a piece that doesn't fit stays", () => {
@@ -1298,7 +1303,10 @@ function pieceBox(pieces: readonly (readonly [number, number, number?])[]) {
   };
   return { ...b, screen, hold, arm: b.hold, view: () => cpu.u32(b.g.symbol("rf_box_view")) };
 }
-const header = (b: { drawn: string[] }) => b.drawn.find((s) => s.includes("Show: "));
+const header = (b: { drawn: string[] }) =>
+  b.drawn.find((s, k) => b.drawn[k + 1]?.includes("Show: "));
+/** The line under it: whose pieces SELECT shows. */
+const shows = (b: { drawn: string[] }) => b.drawn.find((s) => s.includes("Show: ")) ?? "";
 
 test("L opens a look's pieces on Change Equipment's screen: every armor owned that fits, the look's marked worn", () => {
   const b = pieceBox([
@@ -1428,7 +1436,7 @@ test("the grid has the weapons of the held one's type: one goes on the look, and
   b.frame(B.down);
   b.frame(B.confirm);
   assert.deepEqual(b.screen.slots, [0, 2]);
-  assert.ok(header(b)!.includes("Show: Weapon"));
+  assert.ok(shows(b).includes("Show: Weapon"));
 });
 
 test("a look's weapon of another type than the one held is in the grid too, to be taken off", () => {
@@ -1496,7 +1504,7 @@ test("SELECT shows one part's pieces, the cursor staying on its piece; a part wi
   b.frame(B.confirm);
   assert.deepEqual(b.screen.slots, [0, 2]);
   assert.equal(b.screen.cursor, 2);
-  assert.ok(header(b)!.includes("Show: Chest"));
+  assert.ok(shows(b).includes("Show: Chest"));
   assert.ok(!b.drawn.some((s) => s.startsWith("~C05Show~C00")), "the list closed");
   b.frame(B.select);
   b.frame(B.up);

@@ -111,12 +111,14 @@ export class Federation {
 
   /** What another server is told of a login's hunter in its hall, if anything is known. */
   hallOf(conn: Conn): PeerMessage[] {
-    const { hallState: state, hallTaker: taker, quest, languages } = conn;
+    const { hallState: state, hallTaker: taker, quest, weapon, languages } = conn;
     if (!conn.group || !state || !taker) return [];
     // For how long, too: a party long in its quest isn't one just leaving for it (heldUp).
     const ago = (at?: number) => (at === undefined ? undefined : this.hub.now() - at);
     const [ref, outFor] = [this.hub.sessions.loginRef(conn), ago(conn.outAt)];
-    const said: PeerMessage[] = [{ t: "hall", ...ref, state, taker, outFor, quest, languages }];
+    const said: PeerMessage[] = [
+      { t: "hall", ...ref, state, taker, outFor, quest, weapon, languages },
+    ];
     if (conn.huntingAt !== undefined)
       said.push({ t: "hunting", ...ref, for: ago(conn.huntingAt), rejoins: conn.rejoins });
     return said;
@@ -311,6 +313,7 @@ export class Federation {
         if (conn?.group && state !== undefined && taker)
           this.hub.halls.inHall(conn, { state, taker, outFor });
         // After the state, which may be the one that forgets the last quest.
+        if (conn?.group && message.weapon) conn.weapon = message.weapon;
         if (conn?.group && quest) {
           // The ID alone, from its server, may come after the name the home gave it.
           const name = quest.name ?? (conn.quest?.id === quest.id ? conn.quest.name : undefined);

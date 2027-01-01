@@ -38,8 +38,8 @@ export const BEACON_NAME = new Uint8Array(NICKNAME_LEN).map((_, i) => "Guild".ch
 
 /** What's known of a hunter out on a quest, whose disc says its name and languages in the hall alone. */
 const huntOf = (hunt: Hunt): Hunt => {
-  const { hallTaker, outAt, quest, lastQuest, huntingAt, hallName, languages } = hunt;
-  return { hallTaker, outAt, quest, lastQuest, huntingAt, hallName, languages };
+  const { hallTaker, outAt, quest, weapon, lastQuest, huntingAt, hallName, languages } = hunt;
+  return { hallTaker, outAt, quest, weapon, lastQuest, huntingAt, hallName, languages };
 };
 /** What's kept, with what its disc has said since. */
 export const takeUp = (conn: Conn, hunt: Hunt) =>
@@ -48,12 +48,14 @@ export const takeUp = (conn: Conn, hunt: Hunt) =>
     hallName: conn.hallName ?? hunt.hallName,
     languages: conn.languages ?? hunt.languages,
     quest: hunt.quest ?? conn.quest,
+    weapon: conn.weapon ?? hunt.weapon,
     huntingAt: hunt.huntingAt ?? conn.huntingAt,
   });
 
 const OFF_QUEST = {
   hallState: 0,
   ...{ hallTaker: undefined, outAt: undefined, quest: undefined, lastQuest: undefined },
+  weapon: undefined,
   ...{ places: undefined, huntingAt: undefined, onItIf: undefined },
 } satisfies Partial<Conn>;
 

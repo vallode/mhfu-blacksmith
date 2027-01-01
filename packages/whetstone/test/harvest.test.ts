@@ -94,7 +94,6 @@ test("△ sends every spot the farm has to the Item Box", () => {
     ...row(121, 2),
     ...row(122, 1),
     ...row(130, 2),
-    "~B01 :Close",
   ]);
   // It stays on the following frames, until × closes it.
   f.prompt();
@@ -141,7 +140,6 @@ test("Dung that doesn't fit stays on the farm", () => {
   assert.deepEqual(f.card, [
     "window Harvested",
     "Nothing fit in the Item Box.",
-    "~B01 :Close",
     "~C02Item Box full, 1 left~C00",
   ]);
   f.prompt();
@@ -162,7 +160,6 @@ test("what doesn't fit stays at the front of its spot", () => {
   assert.deepEqual(f.card, [
     "window Harvested",
     ...[140, "Item 140", `~C05${TIMES}3~C00`],
-    "~B01 :Close",
     "~C02Item Box full, 5 left~C00",
   ]);
 });
@@ -176,7 +173,6 @@ test("a full box: nothing taken, and the card says so", () => {
   assert.deepEqual(f.card, [
     "window Harvested",
     "Nothing fit in the Item Box.",
-    "~B01 :Close",
     "~C02Item Box full, 2 left~C00",
   ]);
   assert.deepEqual(f.sounds, []);
@@ -198,8 +194,7 @@ test("more kinds than the card holds: two columns of nine, the rest counted", ()
   assert.deepEqual(at(217), [240, 208]);
   // The box full too: both are said, on rows of their own.
   assert.deepEqual(at("...and 2 more kinds"), [28, 225]);
-  assert.deepEqual(at("~B01 :Close"), [28, 241]);
-  assert.deepEqual(at("~C02Item Box full, 2 left~C00"), [240, 241]);
+  assert.deepEqual(at("~C02Item Box full, 2 left~C00"), [28, 241]);
 });
 
 test("replants each emptied field plot with its last planted seed from the Item Box", () => {

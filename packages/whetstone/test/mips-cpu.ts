@@ -99,6 +99,13 @@ export class Cpu {
     return this.pages[address >>> 16] ?? ZERO_PAGE;
   }
 
+  /** `address`'s 64 KB page is the same memory through the uncached mirror too; elsewhere the two are apart. */
+  mirror(address: number): void {
+    const key = address >>> 16;
+    const page = this.page(address);
+    this.pages[key | 0x4000] = page;
+    this.words[key | 0x4000] = this.words[key];
+  }
   private page(address: number): Buffer {
     const key = address >>> 16;
     let page = this.pages[key];

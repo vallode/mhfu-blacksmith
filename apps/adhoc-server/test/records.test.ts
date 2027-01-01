@@ -68,6 +68,9 @@ test("a line longer than a read's chunk comes whole; junk and a cut line are pas
   await records.flush();
   appendFileSync(join(dir, "log-2026-12-23.jsonl"), 'junk\n7\nnull\n{"k":2}\n{"k":');
   assert.deepEqual(await read("log", ["2026-12-23"]), [{ long }, { k: 2 }]);
+  const having: unknown[] = [];
+  for await (const value of records.read("log", ["2026-12-23"], '"k"')) having.push(value);
+  assert.deepEqual(having, [{ k: 2 }]);
 });
 
 test("a day's whole file is replaced, and one that isn't there is undefined", async () => {

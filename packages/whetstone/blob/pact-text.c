@@ -84,7 +84,7 @@ static void put_penalty(u32 p) {
   put(" gathers, or no pay");
 }
 
-/* `n` of an item, no more than its limit (pactPool: its share of what the recipes need, or fewer of what seldom drops), nor less than its entry's own. */
+/* `n` of an item, no more than its limit (pactPool: its share of what the recipes need), nor less than its entry's own. */
 static u32 within_share(u32 n, const rf_entry *e) {
   const u32 most = e->extra;
   return !most || n <= most ? n : most > e->amount ? most : e->amount;
@@ -97,16 +97,13 @@ static u32 jackpot_amount(const rf_offer *o, const rf_entry *e) {
 }
 /*
  * How many of its item an item pact gives: twice with Master's Due on a hard
- * pact, and twice where the quest had none of its grade and it's the grade
- * below's (items_of); one more with Heavy Haul. What seldom drops (`few`),
- * Master's Due neither doubles nor gives a middling pact more of than the
- * middle grade would: a Heavenly Scale is a 4% drop at best.
+ * pact, and twice where the quest had none of its grade and it's one
+ * below's (items_of), within its limit; one more with Heavy Haul. Master's Due doesn't double
+ * what seldom drops: a Heavenly Scale is a 4% drop at best.
  */
 static u32 item_amount(const rf_offer *o, const rf_entry *e) {
   if (o->hosts) return o->amount;
-  u32 n = e->amount;
-  if (!e->few) n *= twice(o->penalty);
-  else if (penalty[o->penalty].weight < 3 && n > e->few) n = e->few;
+  u32 n = e->rare ? e->amount : e->amount * twice(o->penalty);
   if (o->value < span(band, grade(o->penalty) - 1)->first) n *= 2;
   n = within_share(n, e) + HAS(RF_PACT_HAUL);
   return n > STACK ? STACK : n;

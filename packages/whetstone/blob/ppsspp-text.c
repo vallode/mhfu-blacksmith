@@ -14,7 +14,6 @@ const char *const rf_setup_says[SETUP_SAYS] = {
     "~C11The settings couldn't be written.~C00\n\n"
     "Close the game, then in PPSSPP's Networking\nsettings turn networking on, set the ad hoc\n"
     "server to adhoc.vallode.com, and set packet\nrelay to Yes. That needs PPSSPP 1.20 or later.",
-    " Close",
     /* The Online row's help: 6 lines of 26 columns. */
     "PPSSPP is set up. Save,\nclose the game and start\nit again from the list in\nPPSSPP 1.20 or later.",
 };

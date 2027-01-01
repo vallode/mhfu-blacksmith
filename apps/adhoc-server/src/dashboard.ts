@@ -22,8 +22,8 @@
  * under 14px, on the game's character pitch; white for what's read, 70%
  * white for what's beside it.
  * Three tabs, each the whole window with no page scroll on a screen big
- * enough: Overview (the figures and the charts), Hunters (the players and
- * the places) and Log. The tab is kept in the address (#hunters, #log).
+ * enough: Overview (the figures and the charts), Hunters (the players, and
+ * the picked one's file: dashboard/file.ts) and Log. The tab is kept in the address (#hunters, #log).
  * The page's title carries the errors of the last 10 minutes and who's
  * online, so a background tab shows how things stand.
  *
@@ -109,7 +109,7 @@ html:not(.drawn) .page{visibility:hidden}
 #page-overview.linked{grid-template-columns:minmax(46rem,56rem) minmax(0,1fr)}
 #page-overview.many{grid-template-columns:minmax(56rem,68rem) minmax(0,1fr)}
 #page-overview.linked .charts{grid-template-columns:repeat(2,minmax(0,1fr))}
-#page-hunters{grid-template-columns:minmax(0,1fr) minmax(32rem,44rem)}
+#page-hunters{grid-template-columns:minmax(0,1fr) minmax(46rem,58rem)}
 #page-log{grid-template-columns:minmax(0,1fr)}
 
 /* A panel in the sites' teal in-game frame (card-frame-teal). Longhands: Safari doesn't
@@ -205,13 +205,31 @@ td .sub{display:block;line-height:1.3;font-size:var(--text-fine)}
 .mono{font-size:var(--text-fine);color:var(--dim)}
 tbody tr.who{cursor:pointer}
 @media (hover:hover){tbody tr.who:hover{background:var(--gradient-hover-glow)}}
-/* The hunters and the places keep their columns' widths whatever is in them: the first takes what's left. */
+/* The hunters keep their columns' widths whatever is in them: the first takes what's left. */
 .fixed{table-layout:fixed}
 .fixed td,.fixed th{overflow:hidden;text-overflow:ellipsis}
-#clients .fixed{min-width:92rem}
-#places .fixed{min-width:37.8rem}
+/* They hold the longest of each: "Training School 24", "23h 59m", "999 ms". */
+col.server{width:7.6rem}
+col.place{width:29rem}
+col.online{width:9.4rem}
+col.ping{width:8.6rem}
+col.bars{width:4.6rem}
+.who.picked td{background:rgb(255 255 255 / .1)}
+.who .name{display:block;max-width:100%;padding:0;border:0;background:none;text-align:left;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.who .name:focus-visible{outline:2px solid #fff;outline-offset:-2px}
+.who .quest{display:block;overflow:hidden;text-overflow:ellipsis;line-height:1.3;font-size:var(--text-fine);color:var(--color-gem-orange)}
+/* The game's signal bars. */
+.signal{display:flex;align-items:flex-end;gap:.2rem;height:1.5rem}
+.signal i{width:.5rem;height:33%;background:rgb(255 255 255 / .2)}
+.signal i:nth-child(2){height:66%}
+.signal i:nth-child(3){height:100%}
+.signal .lit{background:currentColor}
+.finder{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:.6rem 2.4rem;margin-bottom:.8rem}
+.finder input{flex:0 1 30rem;min-width:0;margin-left:auto}
+#trouble-n{font-weight:normal;color:var(--color-gem-yellow)}
+#trouble-n:empty{display:none}
 /* What's wrong with a player, after their MAC on a line of one height, so a flag that comes or goes moves nothing.
-   Short of room, the MAC gives way first, then the flags; both are whole in the row the arrow opens. */
+   Short of room, the MAC gives way first, then the flags; both are whole in their file. */
 .id{display:flex;align-items:center;gap:.8rem;height:2rem}
 .id .mono{flex:0 1000 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .flags{display:flex;gap:.4rem;min-width:0}
@@ -219,32 +237,53 @@ tbody tr.who{cursor:pointer}
 .flag{display:inline-block;padding:0 .5rem;border:1px solid currentColor;font-size:var(--text-fine);line-height:1.2;white-space:nowrap;cursor:help}
 .flag.crit{color:var(--color-negative)}
 .flag.warn{color:var(--color-gem-yellow)}
-/* The button that opens the rest of what's known of a player, in a row under theirs: the game's cursor, turned down while it's open. */
-.more{display:block;width:2.4rem;height:2.4rem;margin:0 auto;padding:0;border:0;background:none;opacity:.5;cursor:pointer}
-.more::before{content:"";display:block;width:100%;height:100%;background:var(--sprite-arrow) center/1rem 1.4rem no-repeat;image-rendering:pixelated;transform:scaleX(-1)}
-.more[aria-expanded=true]::before{transform:rotate(-90deg)}
-/* Yellow for a player who keeps logging in. */
-.more.warn::before{background:var(--color-gem-yellow);-webkit-mask:var(--sprite-arrow) center/1rem 1.4rem no-repeat;mask:var(--sprite-arrow) center/1rem 1.4rem no-repeat}
-.more.warn,.more[aria-expanded=true]{opacity:1}
-.more:focus-visible{outline:2px solid #fff;outline-offset:-2px;opacity:1}
-@media (hover:hover){.more:hover{opacity:1}}
-tr.who.open td{border-bottom-color:transparent}
-/* As wide as what's in sight, and there however far the table is scrolled sideways. */
-#clients{container-type:inline-size}
-#clients td.rest{overflow:visible}
-.about{position:sticky;left:.8rem;max-width:calc(100cqw - 1.6rem);white-space:normal}
-.about .flags{flex-wrap:wrap;margin-bottom:.4rem}
-.about dl{display:flex;flex-wrap:wrap;gap:.4rem 2.8rem;margin:0 0 .4rem;font-size:var(--text-fine)}
-.about dl div{display:flex;gap:.8rem;min-width:0;cursor:help}
-.about dt{color:var(--dim)}
-.about dd{margin:0;min-width:0;overflow-wrap:anywhere}
-.about .warn{color:var(--color-gem-yellow)}
+/* A hunter's file. */
+#file .fill{padding:0 .4rem}
+.who-top{display:flex;align-items:center;gap:1.2rem;margin-bottom:1.2rem}
+.who-top>div{flex:1;min-width:0}
+.who-top .name{font-size:var(--text-main);line-height:1.2;overflow-wrap:anywhere;color:var(--color-stat);text-shadow:var(--shadow)}
+#file .alert{margin-bottom:1rem;font-size:var(--text-fine)}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.8rem}
+.tiles div{padding:.6rem 1rem;background:rgb(0 0 0 / .35);border:1px solid var(--color-line);font-size:var(--text-fine);letter-spacing:.04em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dim);cursor:help}
+.tiles b{display:block;font-weight:normal;font-size:var(--text-sub);line-height:1.3;color:#fff;font-variant-numeric:tabular-nums}
+#file .warn b,#file b.warn,#file dd.warn{color:var(--color-gem-yellow)}
+#file dl{display:flex;flex-wrap:wrap;gap:.4rem 2.4rem;margin:1.2rem 0 0;font-size:var(--text-fine)}
+#file dl div{display:flex;gap:.8rem;min-width:0;cursor:help}
+#file dt{color:var(--dim)}
+#file dd{margin:0;min-width:0;overflow-wrap:anywhere}
+#file h3{display:flex;align-items:baseline;gap:1rem;margin:2.2rem 0 1rem;padding-bottom:.3rem;border-bottom:1px solid var(--rule);font-size:var(--text-small);color:var(--color-warm)}
+#file h3[title]{cursor:help}
+#file h3 span{margin-left:auto;font-size:var(--text-fine);color:var(--dim)}
+.without{margin-top:1.6rem}
+.graph{position:relative;height:10rem;border-bottom:1px solid var(--color-hr)}
+.graph.days{height:7rem}
+.graph svg{display:block;width:100%;height:100%}
+.graph path{fill:none;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+.graph .ping{stroke:var(--color-gem-cyan);stroke-width:2}
+.graph .worst{stroke:var(--color-gem-cyan);stroke-width:1;stroke-opacity:.4}
+.graph path.high{stroke:var(--color-gem-yellow);stroke-opacity:.5;stroke-dasharray:4 4}
+.graph span.high{position:absolute;left:0;transform:translateY(-100%);font-size:var(--text-fine);letter-spacing:.04em;color:var(--color-gem-yellow);pointer-events:none;text-shadow:0 0 .3rem #000}
+.graph rect{fill:transparent}
+.graph .bar{fill:var(--color-gem-green)}
+.graph .today .bar{fill:var(--color-gem-yellow)}
+@media (hover:hover){.graph rect:hover{fill:rgb(255 255 255 / .12)}}
+.ends{display:flex;justify-content:space-between;padding-top:.3rem;font-size:var(--text-fine);letter-spacing:.04em;color:var(--dim)}
+.lines{font-size:var(--text-fine);letter-spacing:.02em}
+.lines div{display:flex;gap:1.2rem;padding:.4rem 0;border-bottom:1px solid var(--rule)}
+.lines time{flex:none;color:var(--dim)}
+.lines span{min-width:0;overflow-wrap:anywhere}
+.lines .warn span{color:var(--color-gem-yellow)}
+.lines .error span{color:var(--color-negative)}
+.head .link{margin-left:auto;padding:0;border:0;background:none;cursor:pointer;font-size:var(--text-fine);color:rgb(255 255 255 / .8);text-shadow:var(--shadow)}
+.head .link:focus-visible{outline:2px solid #fff;outline-offset:2px}
+@media (hover:hover){.head .link:hover{color:#fff}}
 
 /* The log. */
 .logbar{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:.6rem 1.4rem;margin-bottom:.8rem;font-size:var(--text-fine)}
-.logbar input[type=search]{flex:0 1 48rem;min-width:0;padding:.5rem .9rem;border:1px solid var(--color-hr);background:rgb(0 0 0 / .5);font-size:var(--text-fine)}
-.logbar input[type=search]::placeholder{color:rgb(255 255 255 / .4)}
-.logbar input[type=search]:focus-visible{outline:2px solid var(--color-hr);outline-offset:0}
+.logbar input[type=search]{flex:0 1 48rem;min-width:0}
+input[type=search]{padding:.5rem .9rem;border:1px solid var(--color-hr);background:rgb(0 0 0 / .5);font-size:var(--text-fine)}
+input[type=search]::placeholder{color:rgb(255 255 255 / .4)}
+input[type=search]:focus-visible{outline:2px solid var(--color-hr);outline-offset:0}
 .logbar label{display:inline-flex;align-items:center;gap:.6rem;color:var(--dim);cursor:pointer}
 .logbar input[type=checkbox]{accent-color:var(--color-accent);margin:0}
 .log{padding:.6rem .8rem;background:rgb(0 0 0 / .5);border:1px solid var(--color-line);font-size:var(--text-fine);line-height:1.5;letter-spacing:.02em}
@@ -253,22 +292,22 @@ tr.who.open td{border-bottom-color:transparent}
 .log .warn{border-left-color:var(--color-gem-yellow)}
 .log .error{border-left-color:var(--color-negative);color:var(--color-negative)}
 
-/* Where the hunters scroll sideways, the arrow stays in sight. */
-@media (max-width:1459px){
-  #clients th:last-child,#clients .who td:last-child{position:sticky;right:0;padding:0;background:var(--color-sheet)}
-}
 /* Narrower screens: two charts across. */
-@media (max-width:1499px){.charts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:1499px){.charts{grid-template-columns:repeat(2,minmax(0,1fr))} #page-hunters{grid-template-columns:minmax(0,1fr) 50rem} col.place{width:21.6rem} .tiles div{padding-inline:.8rem;letter-spacing:0}}
+/* A hunter's time online is in their file too. */
+@media (min-width:1100px) and (max-width:1299px),(max-width:820px){.online{display:none}}
+@media (min-width:1100px) and (max-width:1199px){#page-hunters{grid-template-columns:minmax(0,1fr) 42rem} #clients .bars,col.bars{display:none} .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 /* Too small for a page to fit: its panels stack and the page scrolls. */
 @media (max-width:1099px),(max-height:619px){
   body{height:auto;min-height:100vh;overflow:visible}
   #page-overview,#page-overview.linked,#page-overview.many,#page-hunters{grid-template-columns:minmax(0,1fr);grid-template-rows:none}
   .history{height:80rem}
-  .hunters,.places,.logs{height:80vh}
+  .hunters,.logs{height:80vh}
   .side .fill{overflow:auto visible}
 }
 @media (max-width:820px){
   .tabs{order:3;width:100%;margin-left:0}
+  #clients .server,col.server{display:none}
 }
 @media (max-width:640px){
   body{padding:.6rem}
@@ -286,6 +325,17 @@ tr.who.open td{border-bottom-color:transparent}
   .figures td,.figures th{padding:.35rem .3rem;letter-spacing:0}
   .figures td .sub{font-size:1.2rem}
   .figures td:first-child{white-space:normal}
+  /* The list keeps who, where and the ping; the rest is in the file under it. */
+  #clients .bars,col.bars{display:none}
+  #clients td,#clients th{padding-inline:.5rem;letter-spacing:0}
+  #clients .place{white-space:normal}
+  col.place{width:15rem}
+  col.ping{width:6.4rem}
+  .id{height:auto;flex-wrap:wrap;gap:.2rem .8rem}
+  .finder .ranges{flex-wrap:wrap;gap:.4rem 1.4rem}
+  .finder button{white-space:nowrap}
+  .finder input{flex:1 1 100%}
+  .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 </style>
 </head>
@@ -351,11 +401,21 @@ tr.who.open td{border-bottom-color:transparent}
 <main class="page" id="page-hunters" role="tabpanel" aria-labelledby="tab-hunters" hidden>
   <section class="panel hunters" aria-label="Hunters">
     <div class="head"><span class="icon" style="--icon:var(--sprite-helmet);--tint:var(--color-gem-pink)" aria-hidden="true"></span><h2>Hunters</h2><span class="aside" id="clients-count"><span class="skel" style="width:7rem" aria-hidden="true"></span></span></div>
+    <div class="finder">
+      <div class="ranges" role="group" aria-label="Show">
+        <button type="button" data-shown="all" aria-pressed="true">All</button>
+        <button type="button" data-shown="village" aria-pressed="false">Village</button>
+        <button type="button" data-shown="halls" aria-pressed="false">Halls</button>
+        <button type="button" data-shown="quest" aria-pressed="false">On a quest</button>
+        <button type="button" data-shown="trouble" aria-pressed="false">Trouble <b id="trouble-n"></b></button>
+      </div>
+      <input type="search" id="hunter-q" placeholder="Name, MAC or place" aria-label="Find a hunter">
+    </div>
     <div class="fill" id="clients"></div>
   </section>
-  <section class="panel places" aria-label="Places">
-    <div class="head"><span class="icon" style="--icon:var(--sprite-ticket);--tint:var(--color-gem-green)" aria-hidden="true"></span><h2>Places</h2><span class="aside" id="places-count"><span class="skel" style="width:6rem" aria-hidden="true"></span></span></div>
-    <div class="fill" id="places"></div>
+  <section class="panel" id="file" aria-label="Hunter file">
+    <div class="head"><span class="icon" style="--icon:var(--sprite-note);--tint:var(--color-gem-slate)" aria-hidden="true"></span><h2>Hunter file</h2><button type="button" class="link" id="file-log" title="Their lines in this server's log, of its last 5,000">In the log</button></div>
+    <div class="fill" id="file-body"><div id="file-now"></div><div id="file-past"></div></div>
   </section>
 </main>
 
@@ -363,7 +423,7 @@ tr.who.open td{border-bottom-color:transparent}
   <section class="panel logs" aria-label="Log">
     <div class="head"><span class="icon" style="--icon:var(--sprite-note);--tint:var(--color-gem-slate)" aria-hidden="true"></span><h2>Log</h2><span class="aside" id="log-count"><span class="skel" style="width:7rem" aria-hidden="true"></span></span></div>
     <div class="logbar">
-      <input type="search" id="log-q" placeholder="Find words or a MAC (click a hunter)" aria-label="Find in the log">
+      <input type="search" id="log-q" placeholder="Find words or a MAC" aria-label="Find in the log">
       <label><input type="checkbox" id="log-bad"> Warnings and errors only</label>
       <label><input type="checkbox" id="log-follow" checked> Follow</label>
     </div>

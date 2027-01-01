@@ -127,8 +127,6 @@
       "In the hall": "",
       "Out on a quest": "",
       " min": "",
-      "~B00 Back": "",
-      "~B01 Back": "",
       "~B01 Join": "",
       "~B00 Join": "",
       "   ~B07 Refreshing...": "",
@@ -209,7 +207,6 @@
       "~C06Settings~C00  Press ~B06 and choose ~C05Whetstone~C00, the last entry": "",
       "on the menu's second page. Your preferences are part of": "",
       "your savefile.": "",
-      " :Close": "",
       "~C10Whetstone %s~C00": ""
     },
     "last-played.o": {
@@ -238,7 +235,6 @@
       "Press the eight buttons Discord shows you.\n\n": "",
       "~C11Not that one.~C00 Tries left: ": "",
       "\n\n~B07 Undo   ~B06 Cancel": "",
-      "Checking...\n\n~B06 Cancel": "",
       "~C06Linked to ": "",
       "your account": "",
       ".~C00\nSave your game to keep the link.\n": "",
@@ -247,7 +243,7 @@
       "PPSSPP is set up, from the next start on. Save,\nclose the game, start it again in 1.20 or later.\n": "",
       "Relay off or blocked, or PPSSPP older than 1.20.\nSee Online's help in the Whetstone window.\n": "",
       "Online went off. Turn it on and try again.\n\n": "",
-      " Close": ""
+      "Checking...": ""
     },
     "lost-stamina.o": {
       "Lost stamina": "",
@@ -296,29 +292,29 @@
       "Vignette": "",
       "Grain": "",
       "Frame": "",
-      " Camera~C00": "",
-      " Time~C00": "",
-      " Effect~C00": "",
-      "Hidden": "",
-      "Shown": "",
-      "Reset": "",
-      "Step": "",
-      "Off": "",
-      "Slow": "",
-      "Normal": "",
-      "Fast": "",
-      "Stopped": "",
-      "Warm": "",
-      "Cool": "",
-      "Faded": "",
-      "Mono": "",
-      "Sepia": "",
-      "Noir": "",
       "Photo mode": "",
       "Hold L+R, press START:\ntime stops and the\ncamera flies. SELECT shows\nits lens, time and\neffects; START ends it.": "",
       "OFF": "",
       "ON": "",
-      "Time stops and the camera flies:\nSTART ends it.": ""
+      "Time stops and the camera flies:\nSTART ends it.": "",
+      "Camera": "",
+      "Effect": "",
+      "HIDDEN": "",
+      "SHOWN": "",
+      "RESET": "",
+      "STEP": "",
+      "SLOW": "",
+      "NORMAL": "",
+      "FAST": "",
+      "LEFT": "",
+      "RIGHT": "",
+      "STOPPED": "",
+      "WARM": "",
+      "COOL": "",
+      "FADED": "",
+      "MONO": "",
+      "SEPIA": "",
+      "NOIR": ""
     },
     "ratio.o": {
       "HUD at edges": "",
@@ -328,14 +324,14 @@
       "OFF": "",
       "ON": "",
       "~C05HUD width~C00   ": "",
-      "~B09 Move   ~B01 OK   ~B00 Cancel\n": "",
-      "~B09 Move   ~B00 OK   ~B01 Cancel\n": "",
       "Only on screens wider than 16:9.": "",
       "FULL": "",
       "HUD size": "",
       "How big your health,\nsharpness, name and item\nbar are in a quest. Each\nstays in its corner.": "",
       "Minimap size": "",
-      "How big the minimap is in\na quest. It stays in the\ntop right corner.": ""
+      "How big the minimap is in\na quest. It stays in the\ntop right corner.": "",
+      "~B09 Move  ~B01 Keep": "",
+      "~B09 Move  ~B00 Keep": ""
     },
     "see-through.o": {
       "Wall transparency": "",
@@ -428,6 +424,10 @@
       "SOMETIMES": "",
       "NIGHT": "",
       "DAY": ""
+    },
+    "runtime.o": {
+      " Yes    ~C02[No]~C00": "",
+      "~C02[Yes]~C00    No ": ""
     }
   }
 }

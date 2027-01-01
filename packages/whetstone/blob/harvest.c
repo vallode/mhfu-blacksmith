@@ -213,7 +213,6 @@ static char names[SHOWN][56], counts[SHOWN][16], more_line[32], full_line[48];
 static const char *const prompt = "Harvest All to Item Box";
 static const char *const card_title = "Harvested";
 static const char text_format[] = "%s";
-static const char *const close_text = "~B01 :Close";
 static const char *const none_text = "Nothing fit in the Item Box.";
 
 /* `s` up to `n` columns and what fits `out`, in whole UTF-8 characters. */
@@ -236,7 +235,7 @@ static void draw_card(u8 *hud, u8 *printer) {
   const u32 rows = shown ? (shown + 1) / 2 : 1;
   /* A row of its own for the kinds not shown when the footer says the box is full. */
   const u32 apart = more && left;
-  const u32 h = 18 + (rows + apart + 2) * ROW; /* title, the rows, the footer */
+  const u32 h = 18 + (rows + apart + 1 + (left || more)) * ROW; /* title, the rows, what was left */
   const u32 y = CARD_Y;
   const rf_rect box = {CARD_X, y, CARD_W, h, GLYPH, GLYPH, 0, 0, CARD_X + 8, y + 9, ROW, {0}};
   const u8 hud_layer = hud[HUD_LAYER], text_layer = printer[PRINTER_LAYER];
@@ -272,15 +271,14 @@ static void draw_card(u8 *hud, u8 *printer) {
     rf_call8(rf_print, (u32)printer, CARD_X + 8, y + 9 + (rows + 1) * ROW, (u32)text_format,
              (u32)more_line, 0, 0, 0);
   }
-  /* The footer: the close hint, and on its right what didn't fit, in the box or on the card. */
+  /* What didn't fit, in the box or on the card. */
   const u32 fy = y + 9 + (rows + apart + 1) * ROW;
-  rf_call8(rf_print, (u32)printer, CARD_X + 8, fy, (u32)text_format, (u32)close_text, 0, 0, 0);
   if (left) {
     char *p = rf_number(rf_copy(full_line, "~C02Item Box full, "), left);
     *rf_copy(p, " left~C00") = 0;
   }
   if (left || more) {
-    rf_call8(rf_print, (u32)printer, CARD_X + 8 + COLUMN_W, fy, (u32)text_format,
+    rf_call8(rf_print, (u32)printer, CARD_X + 8, fy, (u32)text_format,
              (u32)(left ? full_line : more_line), 0, 0, 0);
   }
   if (rf_ratio_middle_done) rf_ratio_middle_done();
@@ -659,7 +657,7 @@ static void menu(u8 *arg) {
   u8 *hud = *rf_log_object, *printer = *rf_printer;
   if (!hud || !printer) return;
   const u32 pressed = ((u32(*)(u8 *))rf_buttons)(save);
-  if (card_open && (pressed & rf_swap_mask(RF_BUTTON_CROSS))) card_open = 0;
+  if (card_open && (pressed & (rf_confirm_button() | rf_back_button()))) card_open = 0;
   if (holds) {
     /* The game's " :" after the button, from the same messages. */
     const u32 prefix = rf_call8(m->game, m->args[0], *(const u16 *)rf_prompt_prefix, 0, 0, 0, 0, 0, 0);

@@ -329,6 +329,42 @@ void rf_chase_route(u8 *m, u16 goal) {
   *(u16 *)(m + MONSTER_ROUTE_GOAL) = 0xffff;
 }
 
+/* `stage` as this map has it, by day or by night: walks name each map's by day. */
+static u16 stage_here(u16 stage) {
+  u16 camp;
+  const u32 n = rf_chase_stages(&camp);
+  const u16 *stages =
+      n ? *(const u16 *const *)(rf_chase_stage_lists + rf_quest_map(rf_chase_stage_manager) * 8) : 0;
+  for (u32 k = 0; k < n; k++) {
+    if (rf_chase_same_stage(stages[k], stage)) return stages[k];
+  }
+  return stage;
+}
+
+/*
+ * The game lands a flight only where the area it's coming to is its goal.
+ * Short of that it flies on, to the goal if that's next door, else to whichever
+ * area lies most its way, never the one it came from. So with its goal alone
+ * changed, as the hunter moved or its script had named another area, one bound
+ * the other way flew right round the map to a hunter next door, and on and on
+ * after one who kept moving. The area it's coming to is changed as well. Only
+ * here: the other consoles are told of it as the next action starts, which is
+ * as it crosses.
+ */
+void rf_chase_redirect(u8 *m, u16 goal) {
+  u16 *to = (u16 *)(m + MONSTER_ROUTE_GOAL);
+  if (*to >= MAX_AREA) return;
+  int in_walks = 0;
+  u16 hop = walks_next_hop(m, *(const u16 *)(m + UNIT_AREA), goal, &in_walks);
+  if (hop != 0xffff) {
+    hop = rf_chase_same_stage(hop, goal) ? goal : stage_here(hop);
+    *(u16 *)(m + MONSTER_ROUTE_AREA) = hop;
+    *(u16 *)(m + MONSTER_ROUTE_AREA2) = goal;
+    *(u16 *)(m + MONSTER_DEST_AREA) = hop;
+  }
+  *to = goal;
+}
+
 /*
  * A monster on its way out of the area the hunter is in, as it had set off
  * after them before they came back, made to stay: left to go, it was out

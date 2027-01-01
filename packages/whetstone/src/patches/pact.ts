@@ -193,7 +193,7 @@ import {
   pactLevels,
   pactPool,
   readItemValues,
-  scarceCaps,
+  scarceParts,
   tiedItems,
   trainingTokens,
   type ItemChance,
@@ -930,7 +930,7 @@ export function readPactPool(game: GameData, edits: Edits, table: ItemTable) {
     new Set(drops.map((d) => d.itemId)),
     tokens,
     bossParts(drops),
-    scarceCaps(
+    scarceParts(
       drops.map((d) => ({ ...d, chance: d.inAll })),
       rewardChances,
       tiedItems(

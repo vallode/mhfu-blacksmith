@@ -784,9 +784,9 @@ const OPTIONS = [
   },
   {
     key: "elites.enabled",
-    section: "Elite monsters",
-    label: "Elite monsters",
-    help: "Now and then a large monster is an elite, with a faint purple pulse. Its quest has a faint purple band on the quest card.",
+    section: "Dire monsters",
+    label: "Dire monsters",
+    help: "Now and then a large monster is a Dire one, with a very faint purple sheen. Dire Diablos, Khezu and Tigrex have scars of their own. Its quest has a faint purple band on the quest card.",
     points: [
       "+50% health, +30% damage, +10% speed, longer rages",
       "Shorter pauses between moves, quicker turns and recoveries",
@@ -797,9 +797,9 @@ const OPTIONS = [
   },
   {
     key: "elites.chance",
-    section: "Elite monsters",
-    label: "Elite chance",
-    help: "Each large monster's chance of being an elite in High and G Rank. Low Rank's is 1%, and none in the Village's 1★ or the Training School.",
+    section: "Dire monsters",
+    label: "Dire chance",
+    help: "Each large monster's chance of being Dire in High and G Rank. Low Rank's is 1%, and none in the Village's 1★ or the Training School.",
     type: { kind: "number", min: 1, max: 100, step: 1, chance: true },
     default: 12,
     enabledBy: "elites.enabled",

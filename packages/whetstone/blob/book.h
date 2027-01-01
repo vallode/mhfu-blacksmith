@@ -164,7 +164,7 @@ static void print_shadow(s32 x, s32 y, u32 colour) { print_shadow_in(x, y, colou
 #define LEATHER_DARK 0x2e1e12
 #define TRIM 0x8a6a40
 #define BAR 0x7a5430
-#define MENU_SEL 0x226834
+#define MENU_SEL 0x109c42 /* the bar of the game's own lists */
 #define MOTIF_OLIVE 0x2d4a18
 #define PAPER 0xefe0bc
 #define PAPER_BACK 0xdcc89e
@@ -224,7 +224,6 @@ static void draw_panel(const char *title) {
 /* The bar under the list's chosen row, whose text is at `y`. */
 static void draw_chosen(s32 y) {
   box(LIST_X + 6, y - 1, LIST_W - 14, LIST_ROW, rf_window ? MENU_SEL : BAR);
-  box(LIST_X + 6, y - 1, 2, LIST_ROW, 0xf0d040);
 }
 /* That there's more above the list's rows, which start at `y`, or below its `rows`. */
 static void draw_more(s32 y, u32 rows, int above, int below) {

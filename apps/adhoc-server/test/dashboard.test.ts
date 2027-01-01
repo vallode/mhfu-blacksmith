@@ -113,6 +113,7 @@ function openPage(first?: object) {
     querySelector: (s: string) => El | null;
     getBoundingClientRect: () => { left: number };
     focus: () => void;
+    scrollIntoView: () => void;
     _innerHTML: string;
     innerHTML: string;
   };
@@ -185,6 +186,7 @@ function openPage(first?: object) {
       },
       getBoundingClientRect: () => ({ left: 0 }),
       focus: () => {},
+      scrollIntoView: () => {},
       _innerHTML: initialHtml,
       get innerHTML() {
         if (el.children.length) return el.children.map(outerHtml).join("");
@@ -300,7 +302,6 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
     "t-training",
     "figures",
     "clients-count",
-    "places-count",
     "log-count",
   ]) {
     assert.match(
@@ -325,7 +326,7 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
     assert.match(card.querySelector(".legend")!.innerHTML, /class="skel"/);
   }
   assert.match(byId.get("clients")!.innerHTML, /<table[^>]*>[\s\S]*class="skel"/);
-  assert.match(byId.get("places")!.innerHTML, /<table[^>]*>[\s\S]*class="skel"/);
+  assert.match(byId.get("file-now")!.innerHTML, /class="skel"/);
 
   // First hello event clears skeletons and populates live views.
   const now = Date.now();
@@ -484,15 +485,11 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
 
   // The Hunters tab was hidden: it draws from the current state when switched to.
   showTab("hunters");
-  const places = byId.get("places")!.innerHTML;
-  for (const name of ["Gathering Hall 1", "Training School 1", "Training School 24", "MHP2A024"])
-    assert.ok(places.includes(`<td>${name}</td>`), name);
   // The hunter's name only where the nickname isn't it.
   const names = byId.get("clients")!.innerHTML;
   assert.match(names, /PPSSPP <span class="as"[^>]*>\(&lt;Ellis&gt;\)<\/span>/);
   assert.equal(names.match(/class="as"/g)?.length, 1);
   assert.doesNotMatch(names, /class="skel"/);
-  assert.doesNotMatch(places, /class="skel"/);
   assert.doesNotMatch(names, /<th>Server/);
 
   // Everyone gone, while Overview is in sight: no ping now, though the 10 minutes still have some.
@@ -523,87 +520,172 @@ test("connecting skeletons fill every dynamic slot before data arrives and clear
   }
 });
 
-test("a hunter's row keeps to what's wrong, and its button opens the rest", () => {
-  const { byId, listeners, showTab } = openPage();
+/** What each of the file's details or tiles says, by its name. */
+function fileOf(byId: ReturnType<typeof openPage>["byId"]): Record<string, string> {
+  const html = byId.get("file-now")!.innerHTML;
+  return Object.fromEntries([
+    ...[...html.matchAll(/<dt>(.*?)<\/dt><dd[^>]*>(.*?)<\/dd>/g)].map((m) => [m[1], m[2]]),
+    ...[...html.matchAll(/<b[^>]*>([^<]*)<\/b>([^<]*)<\/div>/g)].map((m) => [m[2], m[1]]),
+  ]) as Record<string, string>;
+}
+
+/** Long enough for a pick to be asked for. */
+const settled = () => new Promise((resolve) => setTimeout(resolve, 300));
+
+test("the list finds hunters by place, quest, trouble and words, and a press opens their file", async () => {
+  const { byId, listeners, showTab, context } = openPage();
+  const asked: string[] = [];
+  const day = (n: number) => `2026-12-${String(n + 1).padStart(2, "0")}`;
+  const file = {
+    pings: [
+      // From before the chart begins: not in its range either.
+      {
+        at: Math.floor(Date.now() / 600_000) * 600_000 - 86_400_000,
+        ms: 900,
+        worst: 900,
+        sent: 1,
+        again: 0,
+      },
+      { at: Date.now() - 1_200_000, ms: 42, worst: 230, sent: 100, again: 3 },
+    ],
+    days: Array.from({ length: 30 }, (_, n) => ({
+      day: day(n),
+      seconds: n === 29 ? 5400 : 0,
+      logins: n === 29 ? 2 : 0,
+    })),
+    lines: [
+      { at: Date.now(), level: "info", text: 'login 0200000000aa "A" from EU <x>, group none' },
+    ],
+    resent: 0.03,
+    missing: [0],
+  };
+  let ok = true;
+  context.fetch = (path: string) => {
+    asked.push(path);
+    return Promise.resolve({ ok, json: () => Promise.resolve(file) });
+  };
   const now = Date.now();
   const player = { conns: 3, logins: 1, heardAt: now, since: now, bytesIn: 9, bytesOut: 9 };
-  const live = {
-    ...{ at: now, users: 2, halls: [], groups: [] },
-    clients: {
-      "0200000000aa": {
+  const clients: Record<string, object> = {
+    "0200000000aa": {
+      ...{
         ...player,
         name: "A",
         character: "<Ann>",
-        loginsHour: 10,
-        offset: 5000,
-        hunter: true,
+        group: "MHP2Q001",
+        quest: "Sinking <Feeling>",
       },
-      "0200000000bb": { ...player, name: "B", noRelay: true, loginsHour: 1, hunter: false },
-      // Only relay sockets, and one on a server that says nothing of its players.
-      "0200000000cc": { ...player, logins: 0, loginsHour: 0 },
-      "0200000000dd": {
-        ...{ ...player, heardAt: undefined, name: "D", server: 1 },
-        ...{ loginsHour: 0, hunter: true },
-      },
+      ...{ loginsHour: 1, offset: 5000, hunter: true },
+      ...{ ping: { lowMs: 42 }, weapon: { kind: 7, name: "Long Sword <x>" } },
+    },
+    "0200000000bb": {
+      ...{ ...player, name: "B", noRelay: true, loginsHour: 10, hunter: false, group: "POKKE" },
+      ping: { lowMs: 250 },
+    },
+    // Only relay sockets, and one on a server that says nothing of its players.
+    "0200000000cc": { ...player, logins: 0, loginsHour: 0 },
+    "0200000000dd": {
+      ...{ ...player, heardAt: undefined, name: "D", server: 1, loginsHour: 0 },
+      ...{ group: "MHP2A001", hunter: true },
     },
   };
+  const live = { ...{ at: now, users: 4, halls: [], groups: [] }, clients };
   const send = (event: string, data: unknown) =>
     listeners.get(event)!({ data: JSON.stringify(data) });
+  const redraw = () => send("sample", { sample: { at: now + 1000 }, live });
   send("hello", {
     ...{ release: "abc1234", startedAt: now, everyMs: 1000, live },
     ...{ recent: [], minutes: [], hours: [], log: [] },
   });
   showTab("hunters");
   const el = byId.get("clients")!;
+  const listed = () => [...el.innerHTML.matchAll(/data-mac="\d+(\w\w)"/g)].map((m) => m[1]);
+  const picked = () => /class="who picked" data-key="\d+(\w\w)"/.exec(el.innerHTML)?.[1];
   assert.match(el.innerHTML, /^<table class="fixed"><colgroup>/);
-  assert.equal(el.innerHTML.match(/class="flag /g)?.length, 1);
-  assert.match(el.innerHTML, />No relay</);
-  assert.doesNotMatch(el.innerHTML, /Port offset|Linked/);
+  assert.deepEqual(listed(), ["cc", "aa", "bb", "dd"]);
+  assert.deepEqual(
+    [...el.innerHTML.matchAll(/class="flag [^>]*>([^<]*)/g)].map((m) => m[1]),
+    ["No relay", "Drops out"],
+  );
+  assert.match(el.innerHTML, /<span class="quest">Sinking &lt;Feeling&gt;</);
+  assert.equal(byId.get("trouble-n")!.textContent, "1");
+
+  // The one with something wrong is there from the start.
+  assert.equal(picked(), "bb");
+  assert.deepEqual(asked, []);
+  assert.match(byId.get("file-past")!.innerHTML, /class="skel"/);
+  assert.match(byId.get("file-now")!.innerHTML, /<strong>No relay<\/strong>.*<strong>Drops out</);
+  let about = fileOf(byId);
+  assert.equal(about["Logins, 1 h"], "10");
+  assert.equal(about.Ping, "250 ms");
+  assert.equal(about["Port offset"], "\u2013");
+  assert.equal(about.Linked, "No");
+  assert.equal(about.Quest, undefined);
+
+  // The hub counts 20 logins at most, so that's "or more".
+  const set = (mac: string, more: object) => {
+    clients[mac] = { ...clients[mac], ...more };
+    redraw();
+  };
+  set("0200000000bb", { loginsHour: 20 });
+  assert.equal(fileOf(byId)["Logins, 1 h"], "20+");
+  set("0200000000bb", { loginsHour: 2 });
+  assert.doesNotMatch(byId.get("file-now")!.innerHTML, /Drops out/);
 
   const press = (mac: string) =>
     el.on.get("click")!({
-      target: { closest: (s: string) => (s === ".more" ? { dataset: { more: mac } } : null) },
+      target: { closest: (s: string) => (s === ".who" ? { dataset: { mac } } : null) },
     });
+  await settled();
+  assert.deepEqual(asked, ["hunter?mac=0200000000bb"]);
+  // One only passed by isn't asked for.
+  press("0200000000cc");
   press("0200000000aa");
-  const about = () => /<dl.*?<\/dl>/.exec(el.innerHTML)?.[0].replace(/<[^>]+>/g, "|") ?? "";
-  assert.match(about(), /Name\|+A\|+Hunter\|+&lt;Ann&gt;\|+MAC\|+02:00:00:00:00:aa\|/);
-  assert.match(about(), /last hour\|+10\|.*Port offset\|+5000\|.*Linked\|+Yes\|/);
-  assert.match(el.innerHTML, /<dd class="warn">10</);
+  assert.equal(picked(), "aa");
+  // Not the last one's records, while these are on their way.
+  assert.match(byId.get("file-past")!.innerHTML, /class="skel"/);
+  await settled();
+  about = fileOf(byId);
+  assert.match(byId.get("file-now")!.innerHTML, /A <span class="as"[^>]*>\(&lt;Ann&gt;\)/);
+  assert.match(byId.get("file-now")!.innerHTML, /02:00:00:00:00:aa[\s\S]*?class="tiles"/);
+  assert.match(byId.get("file-now")!.innerHTML, /--sprite-long-sword/);
+  assert.equal(about.Place, "Gathering Hall 2");
+  assert.equal(about.Quest, "Sinking &lt;Feeling&gt;");
+  assert.equal(about.Weapon, "Long Sword &lt;x&gt;");
+  assert.equal(about["Sent again"], "3.0%");
+  assert.equal(about["Port offset"], "5000");
+  assert.equal(about.Linked, "Yes");
+  const past = byId.get("file-past")!.innerHTML;
+  assert.match(past, /42 to 230 ms/);
+  assert.match(past, /1\.5 h on 1 day</);
+  assert.match(past, /Without the records of this server\./);
+  assert.match(past, />Logged in</);
 
-  // Its arrow is marked, open or not, and no one else's is.
-  const marked = () => el.innerHTML.match(/class="more warn"[^>]*title="[^"]*"/g) ?? [];
-  assert.equal(marked().length, 1);
-  assert.match(marked()[0]!, /title="More about this hunter: 10 logins in the last hour"/);
+  // Asked for again only once a minute, however often the list is drawn.
+  redraw();
+  assert.deepEqual(asked.slice(1), ["hunter?mac=0200000000aa"]);
 
-  // It stays open as the table is drawn again. The hub counts 20 logins at most, so that's "or more".
-  const redraw = (loginsHour: number) => {
-    live.clients["0200000000aa"].loginsHour = loginsHour;
-    send("sample", { sample: { at: now + 1000 }, live });
-  };
-  redraw(20);
-  assert.match(about(), /last hour\|+20\+\|/);
-  redraw(19);
-  assert.match(about(), /last hour\|+19\|/);
-  redraw(3);
-  assert.equal(marked().length, 1);
-  redraw(2);
-  assert.match(about(), /last hour\|+2\|/);
-  assert.equal(marked().length, 0);
-  assert.doesNotMatch(el.innerHTML, /<dd class="warn">/);
-
-  press("0200000000aa");
-  assert.equal(about(), "");
-  // Another's, with no offset known and not linked.
-  press("0200000000bb");
-  assert.match(about(), /Port offset\|+\u2013\|.*Linked\|+No\|/);
-  press("0200000000bb");
   // What isn't known is a dash, not a 0 or a No.
   press("0200000000cc");
-  assert.doesNotMatch(about(), /Name|Hunter/);
-  assert.match(about(), /last hour\|+\u2013\|.*Linked\|+\u2013\|/);
-  press("0200000000cc");
+  about = fileOf(byId);
+  assert.equal(about["Logins, 1 h"], "\u2013");
+  assert.equal(about.Linked, "\u2013");
   press("0200000000dd");
-  assert.match(about(), /last hour\|+\u2013\|.*Linked\|+Yes\|/);
+  about = fileOf(byId);
+  assert.equal(about["Logins, 1 h"], "\u2013");
+  assert.equal(about.In, undefined);
+  assert.equal(about.Ping, "\u2013");
+
+  // One whose records can't be read says so; one who leaves stays, as they were.
+  ok = false;
+  press("0200000000aa");
+  await settled();
+  assert.match(byId.get("file-past")!.innerHTML, /couldn't be read/);
+  delete clients["0200000000aa"];
+  redraw();
+  assert.deepEqual(listed(), ["cc", "bb", "dd"]);
+  assert.equal(fileOf(byId).Now, "Offline");
+  assert.match(byId.get("file-now")!.innerHTML, /&lt;Ann&gt;/);
 });
 
 test("the skeleton has the linked servers the page was served with", () => {
@@ -658,9 +740,7 @@ test("the skeleton has the linked servers the page was served with", () => {
   assert.match(byId.get("figures")!.innerHTML, /class="skel"/);
   // A player's rate takes two pictures: until then it isn't 0.
   showTab("hunters");
-  const row = byId.get("clients")!.innerHTML;
-  assert.match(row, /<td class="n">\u2013<span class="sub">9 B</);
-  assert.doesNotMatch(row, /B\/s/);
+  assert.equal(fileOf(byId).In, "\u2013, 9 B in all");
   // Only the first connecting goes without words on a phone.
   assert.ok(byId.get("live")!.classList.has("opening"));
   source.onerror!();
@@ -768,11 +848,12 @@ test("linked servers: a column and a line each, all of them together, and what c
   const clients = byId.get("clients")!.innerHTML.split("<tr ").slice(1);
   assert.match(clients[0]!, /title="Germany"/);
   assert.doesNotMatch(clients[0]!, /Quiet/);
-  assert.match(clients[1]!, /title="Singapore".*321 B\/s/);
+  assert.match(clients[1]!, /title="Singapore"/);
   assert.match(clients[1]!, /Quiet 41 s/);
-  assert.match(clients[2]!, /<td class="n as">–/);
   assert.doesNotMatch(clients[2]!, /Quiet/);
   assert.equal(byId.get("clients-count")!.textContent, "EU 1, SG 1, US 1");
+  // The quiet one's file, with its own server's word for the traffic.
+  assert.equal(fileOf(byId).In, "321 B/s, 9 B in all");
   showTab("overview");
 
   // The charts: everyone and each server's; one server's alone once it's picked.
@@ -1034,7 +1115,6 @@ test("hidden tabs are skipped on updates and drawn from current state when switc
   assert.match(byId.get("figures")!.innerHTML, /<table class="figures"[^>]*>/);
   assert.match(byId.get("charts")!.children[0]!.querySelector(".svg")!.innerHTML, /<svg/);
   assert.match(byId.get("clients")!.innerHTML, /class="skel"/);
-  assert.match(byId.get("places")!.innerHTML, /class="skel"/);
   assert.match(byId.get("log")!.innerHTML, /class="skel"/);
   // A sample while Overview is in sight leaves the hidden tabs alone.
   send("sample", { sample: sample(now + 1000, 5), live: live(now + 1000, "Bo") });
@@ -1045,12 +1125,11 @@ test("hidden tabs are skipped on updates and drawn from current state when switc
   // Switching to Hunters draws the current sample, not the one when it was hidden.
   showTab("hunters");
   assert.doesNotMatch(byId.get("clients")!.innerHTML, /class="skel"/);
-  assert.match(byId.get("clients")!.innerHTML, /Bo<div class="id">/);
-  assert.match(byId.get("places")!.innerHTML, /Gathering Hall 1/);
+  assert.match(byId.get("clients")!.innerHTML, /Bo<\/button><div class="id">/);
   const figuresBefore = byId.get("figures")!.innerHTML;
   // A sample while Hunters is in sight leaves the hidden Overview alone.
   send("sample", { sample: sample(now + 2000, 7), live: live(now + 2000, "Cid") });
-  assert.match(byId.get("clients")!.innerHTML, /Cid<div class="id">/);
+  assert.match(byId.get("clients")!.innerHTML, /Cid<\/button><div class="id">/);
   assert.equal(byId.get("figures")!.innerHTML, figuresBefore);
   assert.equal(byId.get("hunters")!.textContent, "5");
 

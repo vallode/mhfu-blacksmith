@@ -143,7 +143,7 @@ test("a save new to Whetstone gets the window once the town is calm, over the re
     const columns = line.replace(/~C\d\d/g, "").replace(/~B\d\d/g, "  ").length;
     assert.ok(columns <= 60, `"${line}" fits`);
   }
-  assert.deepEqual(t.prints, ["~C10Whetstone 2026.12.04~C00", "~B01 :Close"]);
+  assert.deepEqual(t.prints, ["~C10Whetstone 2026.12.04~C00"]);
   assert.equal(t.cpu.u8(PAD + 0x17), 1, "the hunter keeps still");
 });
 

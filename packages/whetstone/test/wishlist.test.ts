@@ -5,6 +5,7 @@
  * Quest Reward screen gold star pips.
  */
 import assert from "node:assert/strict";
+import { limitForBlobString } from "../src/locale-limits.js";
 import { test } from "node:test";
 import { HOOK } from "../src/patches/game-hooks.js";
 import { rewardColorsObjects } from "../src/patches/reward-colors.js";
@@ -152,6 +153,8 @@ function writeUpgradeEntry(cpu: Cpu, base: number, id: number, mats: [number, nu
 interface Harness {
   cpu: Cpu;
   prints: string[];
+  /** Where each was printed. */
+  xs: number[];
   fills: { x: number; y: number; w: number; h: number; rgb: number }[];
   sfx: number[];
   setTrigger: (buttons: number) => void;
@@ -171,6 +174,7 @@ function makeHarness(
 ): Harness {
   let trig = 0;
   const prints: string[] = [];
+  const xs: number[] = [];
   const fills: { x: number; y: number; w: number; h: number; rgb: number }[] = [];
   const sfx: number[] = [];
   const itemNames = new Map<number, string>([
@@ -354,6 +358,7 @@ function makeHarness(
   });
   cpu.native.set(PRINT, (c) => {
     const fmt = readCString(c, c.reg[7]!);
+    xs.push(c.reg[5]!);
     prints.push(fmt === "%s" ? readCString(c, c.reg[8]!) : fmt);
     return 0;
   });
@@ -394,6 +399,7 @@ function makeHarness(
   return {
     cpu,
     prints,
+    xs,
     fills,
     sfx,
     setTrigger: (b) => {
@@ -557,11 +563,22 @@ test("wishlist: Smithy 4th bar opens UI with Items and aggregated Materials tabs
 
   // Press R to switch to Materials tab: total Firecell needed = 3 + 4 = 7 (have 2), Ruby = 2 (have 1).
   h.prints.length = 0;
+  h.xs.length = 0;
   h.setTrigger(BTN_R);
   h.callMenu(SMITHY_TASK);
   assert.ok(h.prints.includes("1/2"), "Ruby summed across Helm + Firesword as 1/2");
   assert.ok(h.prints.includes("2/7"), "Firecell summed across Firesword + Jewel x2 as 2/7");
   assert.ok(h.prints.includes("4/4"), "Scale+ shown as met 4/4");
+  // With the tabs' and the count's longest translations, the count starts right of R's icon.
+  const limit = (word: string) => limitForBlobString("wishlist.o", word).maxCols;
+  const longer = limit("Items") - "Items".length + limit("Mats") - "Mats".length;
+  const iconEnd = h.xs[h.prints.indexOf("~B05")]! + 12 + longer * 6;
+  const short = h.prints.findIndex((p) => p.endsWith(" short"));
+  const countEnd = h.xs[short]! + h.prints[short]!.length * 6;
+  assert.ok(
+    iconEnd <= countEnd - ("99".length + limit(" short")) * 6,
+    `R's icon ends at ${iconEnd}`,
+  );
 
   // Press SELECT to filter Missing Only: Scale+ (4/4) disappears.
   h.prints.length = 0;

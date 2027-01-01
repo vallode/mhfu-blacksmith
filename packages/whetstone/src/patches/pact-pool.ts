@@ -59,7 +59,7 @@ export const GRADE_VALUES: Record<Band, readonly [number, number, number]> = {
 /**
  * How many of an item each grade gives, least and most: a handful of
  * something common for a light penalty, one or two rare things for a hard one.
- * What seldom drops comes in fewer for a middling one (`scarceCaps`).
+ * What seldom drops is for a hard one alone (`scarceParts`).
  */
 export const GRADE_AMOUNTS: readonly (readonly [number, number])[] = [
   [3, 10],
@@ -76,13 +76,12 @@ export const PILE_AMOUNTS = [4, 10] as const;
 /** The least of grade 3's value such a pile is worth. */
 const PILE_WORTH = 1 / 3;
 /**
- * How many percent of drop chance allow one of an item in a middling
- * penalty's reward (`scarceCaps`): a price says nothing of how seldom a thing
- * drops. A Bullfango Head costs 1300z and is a 10% drop at best, so 2.
+ * The best chance, in percent, of what seldom drops (`scarceParts`): a price
+ * says nothing of that. A Bullfango Head costs 1300z and is a 10% drop at best.
  */
-const CHANCE_EACH = 5;
-/** The best chance, in percent, of what seldom drops: anything likelier has no such limit. */
 const SCARCE_CHANCE = 15;
+/** Marks an item's entry as one that seldom drops (`blob/pact.c`). */
+export const RARE_ITEM = 0x8000;
 /** Marks a piece that takes a boss's parts (`PactPoolEntry.boss`) in its type (`blob/pact.c`). */
 export const BOSS_PIECE = 0x80;
 /** A monster's own parts: those at most this many species drop at a rank. */
@@ -162,17 +161,17 @@ export interface ItemChance {
 }
 
 /**
- * The most of each seldom dropped (`SCARCE_CHANCE`) monster part a middling penalty gives, by rank:
- * one for every `CHANCE_EACH` percent of its best chance, from `drops` or the
- * quests' `rewards`, at that rank or a lower one (High Rank can still hunt
- * Low Rank's). None for what no monster drops, or what gathering points give
- * (`gathered`) at one of those ranks: there's another way to those.
+ * The monster parts that seldom drop, by rank, which only a hard penalty or a
+ * jackpot gives: those whose best chance is `SCARCE_CHANCE` or less, from
+ * `drops` or the quests' `rewards`, at that rank or a lower one (High Rank can
+ * still hunt Low Rank's). Not what no monster drops, or what gathering points
+ * give (`gathered`) at one of those ranks: there's another way to those.
  */
-export function scarceCaps(
+export function scarceParts(
   drops: readonly ItemChance[],
   rewards: readonly ItemChance[],
   gathered: ReadonlyMap<Band, ReadonlySet<number>>,
-): Map<Band, Map<number, number>> {
+): Map<Band, Set<number>> {
   const parts = new Set(drops.map((d) => d.itemId));
   const best = new Map<number, number>();
   return new Map(
@@ -182,10 +181,8 @@ export function scarceCaps(
         best.set(itemId, Math.max(best.get(itemId) ?? 0, chance));
       }
       for (const id of gathered.get(band) ?? []) parts.delete(id);
-      const caps = [...best]
-        .filter(([id, chance]) => parts.has(id) && chance <= SCARCE_CHANCE)
-        .map(([id, chance]) => [id, Math.max(1, Math.floor(chance / CHANCE_EACH))] as const);
-      return [band, new Map(caps)];
+      const scarce = [...best].filter(([id, chance]) => parts.has(id) && chance <= SCARCE_CHANCE);
+      return [band, new Set(scarce.map(([id]) => id))];
     }),
   );
 }
@@ -233,10 +230,10 @@ export interface PactPoolEntry {
   type: number;
   amount: number;
   name: string;
-  /** An item's: the most one reward gives (`demandCaps`, or `scarceCaps` in the first two grades), 0 for no limit. */
+  /** An item's: the most one reward gives (`demandCaps`), 0 for no limit. */
   most?: number;
-  /** The hardest grade's, of what seldom drops: what a middling penalty raised to it gives (`scarceCaps`, Master's Due). */
-  few?: number;
+  /** An item that seldom drops (`scarceParts`), in the hardest grade: only a hard penalty or a jackpot pays it. */
+  rare?: boolean;
   /** A piece's rarity, as shown (`displayRarity`). */
   rarity?: number;
   /** A piece's materials that tie it to quests: distinctive ones, and gathered ones marked `GATHERED`. */
@@ -329,9 +326,9 @@ function tyingMaterials(
  * amounts. The blob offers only the current quest's own tied items
  * (`blob/pact.c`, `tie_quest`), never another quest's nor one no quest is
  * tied to. `tokens` (`trainingTokens`) are in Low Rank's hardest grade, one
- * at a time, for the training quests' jackpots. `scarce` (`scarceCaps`) holds
- * what seldom drops down to a few in the middle grade, worth it for how seldom
- * they drop, whatever they cost, and keeps it out of the lightest.
+ * at a time, for the training quests' jackpots. `scarce` (`scarceParts`) is
+ * what seldom drops, in the hardest grade alone and marked there, as Master's
+ * Due pays a middling penalty from that grade too.
  */
 export function pactPool(
   itemValues: ReadonlyMap<number, ItemValue>,
@@ -342,7 +339,7 @@ export function pactPool(
   dropped: ReadonlySet<number> = new Set(),
   tokens: ReadonlySet<number> = new Set(),
   bosses: ReadonlySet<number> = new Set(),
-  scarce: ReadonlyMap<Band, ReadonlyMap<number, number>> = new Map(),
+  scarce: ReadonlyMap<Band, ReadonlySet<number>> = new Map(),
 ): PactPool {
   const gathered = new Set(quests.flatMap((q) => [...(q.gathered ?? [])]));
   const { male, female } = HUNTER_TYPE_BITS;
@@ -361,28 +358,25 @@ export function pactPool(
       rewardAmount(item, value, g) ?? (g === 2 && points.has(id) ? pileAmount(item, value) : null);
     const grades = GRADE_VALUES[band].map((value, g) =>
       items
-        .flatMap((id): Pick<PactPoolEntry, "id" | "amount" | "most" | "few">[] => {
+        .flatMap((id) => {
           const item = itemValues.get(id);
           const most = demand.get(id);
           const token = band === "low" && g === 2 && tokens.has(id);
           const amount = token ? 1 : item && amountOf(id, { ...item, most }, value, g);
           if (!amount) return [];
-          // The hardest grade is for what's rare: only the others' amounts are held down. Not what
-          // no recipe takes (armor spheres): nobody hunts for those, so their price says enough.
-          const few = most !== undefined ? scarce.get(band)?.get(id) : undefined;
-          if (few === undefined) return [{ id, amount, most: most ?? 0 }];
-          if (g === 0) return [];
-          // But for a middling penalty Master's Due raises to it, and for what the perk doubles (`item_amount`).
-          if (g === 2) return [{ id, amount, most: most ?? 0, few }];
-          // Its limit too, so a hard penalty short of its own grade's never pays this one's twice over (`items_of`).
-          return [{ id, amount: Math.min(amount, few), most: Math.min(most ?? Infinity, few) }];
+          // Not what no recipe takes (armor spheres): nobody hunts for those, so their price says enough.
+          const rare = most !== undefined && !!scarce.get(band)?.has(id);
+          if (rare && g < 2) return [];
+          return [{ id, amount, most: most ?? 0, rare }];
         })
         .sort((a, b) => a.id - b.id)
-        .map(({ id, ...rest }) => ({
+        .map(({ id, amount, most, rare }) => ({
           id,
           type: ITEM_TYPE,
+          amount,
           name: ascii(itemName(id)),
-          ...rest,
+          most,
+          ...(rare && { rare }),
         })),
     );
     const distinctive = distinctiveMaterials(ranked);

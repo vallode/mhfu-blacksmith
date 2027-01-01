@@ -668,7 +668,6 @@ static void append_number(char *buf, u32 *len, u32 cap, u32 n) {
 /* The disc's icons: ~B00 and ~B01 draw the traded buttons while Swap × and ○ is on. */
 static int cross_confirms(void) { return (u32)rf_reward_confirm == RF_BUTTON_CROSS; }
 static const char *confirm_icon(void) { return cross_confirms() ? "~B01" : "~B00"; }
-static const char *back_icon(void) { return cross_confirms() ? "~B00" : "~B01"; }
 #define I_TRIANGLE "~B02"
 #define I_L "~B04"
 #define I_R "~B05"
@@ -679,7 +678,7 @@ static char text[192];
 static void greeting(void) {
   u32 at = 0;
   const char *parts[] = {C_TITLE "Guild Perks\n" C_WHITE "Meow! Spend your Guild\nPoints on perks that\nlast, hunter.\n\n",
-                         confirm_icon(), " See the perks\n", back_icon(), " Leave"};
+                         confirm_icon(), " See the perks"};
   for (u32 k = 0; k < sizeof parts / sizeof parts[0]; k++) {
     for (const char *s = parts[k]; *s && at < sizeof text - 1; s++) text[at++] = *s;
   }
@@ -890,8 +889,7 @@ static void restore(u8 *hud, u8 *printer) {
 #define FAINT 0x5a, 0x82, 0x98
 #define CURSOR 0xf8, 0xd4, 0x4c
 #define CURSOR_SH 0x14, 0x10, 0x08
-#define SEL_BG 0x22, 0x68, 0x34
-#define SEL_BAR 0xe8, 0xc0, 0x48
+#define SEL_BG 0x10, 0x9c, 0x42 /* the bar of the game's own lists */
 
 /* Vibrant biome palettes for the Azure Sea Chart (coast, land, inland), indexed by blob.style. */
 static const u8 sea_land_styles[STYLES][3][3] = {
@@ -1934,7 +1932,7 @@ static void chips(u8 *hud, u32 p, s32 y) {
 
 /* The deposit slip: a native notched MHFU window over a dimmed chart, before a deposit perk is
  * bought. */
-static u8 slip;
+static u8 slip, slip_no; /* it's open, and its cursor is on No */
 static void deposit_slip(u8 *hud, u32 p) {
   const gate_t *g = deposit_of(p);
   const s32 w = 308, h = 110, sx = BX + (BW - w) / 2, sy = CHART_Y + (CHART_H - h) / 2;
@@ -1960,15 +1958,13 @@ static void deposit_slip(u8 *hud, u32 p) {
   line_print_shadow(sx + 14, sy + 52);
   line_put(C_MUTED "A refund doesn't give it back.");
   line_print_shadow(sx + 14, sy + 68);
-  line_put(confirm_icon());
-  line_put(C_WHITE " Deposit and buy  ");
-  line_put(back_icon());
-  line_put(C_WHITE " Back");
+  line_put(C_WHITE "Deposit and buy?");
+  line_print_shadow(sx + 14, sy + 88);
+  line_put(rf_answers(slip_no));
   line_print_shadow_right(sx + w - 14, sy + 88);
 }
 
-/* The island list (SELECT, list_input()): a native notched MHFU window with forest-green selection
- * and gold accent bar, matching the Bestiary index. */
+/* The island list (SELECT, list_input()): a native notched MHFU window with the game's green bar. */
 static int region_shown(u32 r) { return shown(regions[r].entry); }
 #define LIST_W 248
 #define LIST_ROW 15
@@ -2012,8 +2008,7 @@ static void island_list(u8 *hud) {
       have += owned(q) ? 1 : 0;
     }
     if (r == list_row) {
-      fill(hud, sx + 10, y - 1, (u32)(w - 20), LIST_ROW, SEL_BG, 0xd8);
-      fill(hud, sx + 10, y - 1, 3, LIST_ROW, SEL_BAR, 0xff);
+      fill(hud, sx + 10, y - 1, (u32)(w - 20), LIST_ROW, SEL_BG, 0xff);
     }
     line_put(r == list_row ? C_GOLD : C_WHITE);
     line_put(regions[r].name);
@@ -2021,7 +2016,8 @@ static void island_list(u8 *hud) {
     if (all) {
       line_put(C_WHITE);
       line_number(have);
-      line_put(C_MUTED "/");
+      if (r != list_row) line_put(C_MUTED);
+      line_put("/");
       line_number(all);
       line_print_shadow_right(sx + w - 14, y);
     }
@@ -2031,9 +2027,7 @@ static void island_list(u8 *hud) {
   if (list_top) list_arrow(hud, sx + w / 2, sy + 17, -1);
   if (list_top + LIST_ROWS < rows) list_arrow(hud, sx + w / 2, sy + h - 21, 1);
   line_put(confirm_icon());
-  line_put(C_WHITE " Go  ");
-  line_put(back_icon());
-  line_put(C_WHITE " Back");
+  line_put(C_WHITE " Go");
   line_print_shadow_right(sx + w - 14, sy + h - 20);
 }
 
@@ -2118,8 +2112,10 @@ static void tree(u8 *hud, int opened) {
   line_put(C_MUTED "Guild Points " C_WHITE);
   line_number(guild_balance());
   line_print_shadow_right(RIGHT, BY + 6);
-  line_put(I_L I_R C_MUTED " Zoom  " I_SELECT C_MUTED " Islands");
-  line_print_shadow(x + 112, BY + 6);
+  if (!slip && !listing) { /* neither works under the window over the chart */
+    line_put(I_L I_R C_WHITE " Zoom  " I_SELECT C_WHITE " Islands");
+    line_print_shadow(x + 112, BY + 6);
+  }
 
   if (listing) {
     island_list(hud);
@@ -2149,19 +2145,19 @@ static void tree(u8 *hud, int opened) {
   line_put(C_WHITE);
   line_put(hidden(p) ? "Kept secret until its conditions are met." : perks[p].effect);
   line_print_shadow(x + 2, PANEL_Y + 26);
-  if (open_to_buy(p) && for_sale(p)) {
+  const int buys = open_to_buy(p) && for_sale(p) && !slip; /* the slip has its own answers */
+  if (buys) {
     line_put(confirm_icon());
-    line_put(C_WHITE " Buy  ");
+    line_put(C_WHITE " Buy");
   }
+  if (buys && (at_edge(p) || pouch_kept(p))) line_put("  ");
   if (at_edge(p)) {
     line_put(I_TRIANGLE C_WHITE " Refund ");
     line_number(perks[p].cost);
-    line_put(deposit_of(p) ? " GP, not the deposit  " : " GP  ");
+    line_put(deposit_of(p) ? " GP, not the deposit" : " GP");
   } else if (pouch_kept(p)) {
-    line_put(C_MUTED "Empty its 8 slots to refund  ");
+    line_put(C_MUTED "Empty its 8 slots to refund");
   }
-  line_put(back_icon());
-  line_put(C_WHITE " Leave");
   line_print_shadow_right(RIGHT - 2, BY + BH - 22);
   if (slip) deposit_slip(hud, p);
   unclipped = 0;
@@ -2222,7 +2218,7 @@ static void board(u8 *hud) {
     line_put(C_MUTED "Font: " C_WHITE "\xe2\x98\x85 \xe2\x98\x86 \xe2\x9c\x93 \xe2\x9c\x97 \xe2\x86\x92 \xe2\x97\x8f \xe2\x97\x86 \xe2\x99\xaa \xc3\x97 \xe2\x80\xa6");
     line_print_shadow(x0 + 2, PANEL_Y + 8);
     line_put(confirm_icon());
-    line_put(C_WHITE " The chart  ");
+    line_put(C_WHITE " The chart");
   } else if (page == SEALS_PAGE) {
     static const char *const kinds[] = {"Keystone", "Small", "Notable"};
     static const char *const states[] = {"Owned", "Open", "Locked"};
@@ -2243,7 +2239,7 @@ static void board(u8 *hud) {
       line_print_shadow(x0, BY + rows[d] - 7);
     }
     line_put(confirm_icon());
-    line_put(C_WHITE " The chart  ");
+    line_put(C_WHITE " The chart");
   } else {
     /* The fill page: 2-pixel squares, 144 a row, each FILL_STEP a colour. */
     board_fills = drawn;
@@ -2259,10 +2255,8 @@ static void board(u8 *hud) {
     line_print_shadow(x0 + 2, PANEL_Y + 8);
     line_put(I_TRIANGLE C_WHITE " ");
     line_number(FILL_STEP);
-    line_put(" more  ");
+    line_put(" more");
   }
-  line_put(back_icon());
-  line_put(C_WHITE " Leave");
   line_print_shadow_right(RIGHT - 2, BY + BH - 22);
   restore(hud, printer);
 }
@@ -2349,13 +2343,17 @@ static void tree_input(u32 p) {
     list_input(p);
     return;
   }
-  if (p & RF_BUTTON_SELECT) {
-    list_open();
-    return;
-  }
-  if (slip) {
-    /* The deposit slip: × pays the items (from the Item Box) and buys; back closes it. */
-    if (p & confirm_button()) {
+  if (slip) { /* before SELECT: the list would move the cursor off the perk it asks about */
+    /* The deposit slip: Yes pays the items (from the Item Box) and buys; No and back close it. */
+    const u32 no = rf_answer_step(slip_no, p);
+    if (no != slip_no) {
+      slip_no = (u8)no;
+      sound(SOUND_MOVE);
+    }
+    if (p & confirm_button() && slip_no) {
+      slip = 0;
+      sound(SOUND_BACK);
+    } else if (p & confirm_button()) {
       const gate_t *g = deposit_of(cursor);
       if (board_disc()) {
         u16 *have = box_slot(g->what);
@@ -2367,7 +2365,12 @@ static void tree_input(u32 p) {
       slip = 0;
     } else if (p & back_button()) {
       slip = 0;
+      sound(SOUND_BACK);
     }
+    return;
+  }
+  if (p & RF_BUTTON_SELECT) {
+    list_open();
     return;
   }
   move(p);
@@ -2383,7 +2386,7 @@ static void tree_input(u32 p) {
       return;
     }
     if (deposit_of(cursor)) {
-      slip = 1; /* its deposit asked first */
+      slip = slip_no = 1; /* its deposit asked first */
       return;
     }
     buy();

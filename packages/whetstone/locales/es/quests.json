@@ -56,7 +56,7 @@
       "Intruder: ": "Intruso: ",
       "Hold on! Something is here": "¡Espera! Hay algo aquí que",
       "that has never come so far.": "nunca había llegado tan lejos.",
-      "Elite ": "Élite ",
+      "Dire ": "Temible ",
       "Hold on! A far stronger one": "¡Espera! Han visto cerca",
       "has been seen close by.": "a uno mucho más fuerte.",
       "Pack: ": "Manada: ",
@@ -112,7 +112,6 @@
       "All hunts": "Todas",
       "Page ": "Pág. ",
       "Weapon": "Arma",
-      "Close": "Cerrar",
       "Attack": "Ataque",
       "Effects": "Efectos",
       "Defense": "Defensa",
@@ -180,7 +179,7 @@
       "Average time": "Tiempo medio",
       "Large monsters slain": "Grandes monstruos caz.",
       "Monsters captured": "Monstruos capturados",
-      "Elites slain or captured": "Élites cazados o capturados",
+      "Dire monsters hunted": "Monstruos temibles caz.",
       "Parts broken": "Partes rotas",
       "Rewards": "Recomp.",
       "Time taken": "Tiempo usado",
@@ -197,9 +196,6 @@
     "item-list.o": {
       "Every item, and where to find it.": "Todos los objetos, y dónde encontrarlos.",
       "Item List": "Objetos",
-      "Look up ": "Buscar ",
-      "See item ": "Ver objeto ",
-      "Back": "Atrás",
       "Monsters": "Monstruos",
       "Quests": "Misiones",
       "Gather": "Recogida",
@@ -227,16 +223,16 @@
       " points, ": " puntos, ",
       " each": " cada uno",
       " time": " vez",
-      " times": " veces"
+      " times": " veces",
+      " Look up": " Buscar",
+      " See item": " Ver objeto"
     },
     "quest-end.o": {
       "~B06 End Quest": "~B06 Acabar",
       "End Quest": "Acabar misión",
       "Finish the quest now and\ngo on to the rewards.": "Acaba la misión ya y pasa a las\nrecompensas.",
       "Go on to the rewards now?\nAnything not carved or\ngathered yet is left behind.": "¿Pasar ya a las recompensas? Lo\nque no hayas despiezado o\nrecogido se queda atrás.",
-      "~C05End Quest~C00": "~C05Acabar~C00",
-      " Yes    ~C02[No]~C00": " Sí    ~C02[No]~C00",
-      "~C02[Yes]~C00    No ": "~C02[Sí]~C00    No "
+      "~C05End Quest~C00": "~C05Acabar~C00"
     },
     "quest-time.o": {
       "TimeSpent:": "T. usado:"
@@ -247,7 +243,7 @@
       "~C03Capture Reward~C00": "~C03Recomp. captura~C00",
       "~C11Break Reward~C00": "~C11Recomp. rotura~C00",
       "~C13Pact Reward~C00": "~C13Recomp. pacto~C00",
-      "~C16Elite Reward~C00": "~C16Recomp. élite~C00"
+      "~C16Dire Reward~C00": "~C16Recomp. temible~C00"
     },
     "send-all.o": {
       "Send All to Item Box": "Todo a Caja objetos",

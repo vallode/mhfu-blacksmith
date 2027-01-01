@@ -156,6 +156,7 @@ const BOX: Row[] = [
   ["box-equipment-sets", "box-equipment", "down cross:1.5"],
   ["box-sort", "box-change-equipment", "select:1.5"],
   ["box-item-sets", "box", "down*6 cross:1"],
+  ["box-item-sets-ask", "box-item-sets", "down cross:1"],
   ["box-layered-armor", "box", "down*7 cross:1.5"],
   ["box-layered-armor-pieces", "box-layered-armor", "ltrigger:0.7"],
   ["box-layered-armor-chest", "box-layered-armor-pieces", "select:0.5 down*3 cross:0.7"],

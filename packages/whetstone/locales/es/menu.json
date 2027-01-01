@@ -127,8 +127,6 @@
       "In the hall": "En la sala",
       "Out on a quest": "En una misión",
       " min": " min",
-      "~B00 Back": "~B00 Atrás",
-      "~B01 Back": "~B01 Atrás",
       "~B01 Join": "~B01 Unirse",
       "~B00 Join": "~B00 Unirse",
       "   ~B07 Refreshing...": "   ~B07 Actualizando",
@@ -209,7 +207,6 @@
       "~C06Settings~C00  Press ~B06 and choose ~C05Whetstone~C00, the last entry": "~C06Ajustes~C00  Pulsa ~B06 y elige ~C05Whetstone~C00, la última opción",
       "on the menu's second page. Your preferences are part of": "de la segunda página del menú. Tus preferencias se guardan",
       "your savefile.": "con tu partida.",
-      " :Close": " :Cerrar",
       "~C10Whetstone %s~C00": "~C10Whetstone %s~C00"
     },
     "last-played.o": {
@@ -239,7 +236,6 @@
       "Press the eight buttons Discord shows you.\n\n": "Pulsa los ocho botones que te muestra Discord.\n\n",
       "~C11Not that one.~C00 Tries left: ": "~C11Ese no es.~C00 Intentos: ",
       "\n\n~B07 Undo   ~B06 Cancel": "\n\n~B07 Borrar   ~B06 Cancelar",
-      "Checking...\n\n~B06 Cancel": "Comprobando...\n\n~B06 Cancelar",
       "~C06Linked to ": "~C06Vinculado a ",
       ".~C00\nSave your game to keep the link.\n": ".~C00\nGuarda la partida para conservar el vínculo.\n",
       "Too many tries. Try again in 10 minutes.\n\n": "Demasiados intentos. Prueba en 10 minutos.\n\n",
@@ -247,7 +243,7 @@
       "PPSSPP is set up, from the next start on. Save,\nclose the game, start it again in 1.20 or later.\n": "PPSSPP estará listo desde el próximo inicio.\nGuarda, cierra y abre el juego en 1.20 o más.\n",
       "Relay off or blocked, or PPSSPP older than 1.20.\nSee Online's help in the Whetstone window.\n": "Retransmisión bloqueada o PPSSPP anterior a 1.20.\nMira la ayuda de Online en Whetstone.\n",
       "Online went off. Turn it on and try again.\n\n": "Online se desactivó. Actívalo y prueba otra vez.\n\n",
-      " Close": " Cerrar"
+      "Checking...": "Comprobando..."
     },
     "lost-stamina.o": {
       "Lost stamina": "Resistencia perdida",
@@ -296,35 +292,34 @@
       "Vignette": "Viñeta",
       "Grain": "Grano",
       "Frame": "Marco",
-      " Camera~C00": " Cámara~C00",
-      " Time~C00": " Tiempo~C00",
-      " Effect~C00": " Efecto~C00",
-      "Hidden": "Oculto",
-      "Shown": "Visible",
-      "Reset": "Reiniciar",
-      "Step": "Avanzar",
-      "Off": "No",
-      "Slow": "Lento",
-      "Normal": "Normal",
-      "Fast": "Rápido",
-      "Stopped": "Detenido",
-      "Warm": "Cálido",
-      "Cool": "Frío",
-      "Faded": "Apagado",
-      "Mono": "Monocromo",
-      "Sepia": "Sepia",
-      "Noir": "Noir",
       "Photo mode": "Modo foto",
       "Hold L+R, press START:\ntime stops and the\ncamera flies. SELECT shows\nits lens, time and\neffects; START ends it.": "Mantén L+R y pulsa START: el\ntiempo se para y la cámara\nvuela. SELECT muestra lente,\ntiempo y efectos; START\nsale.",
       "OFF": "NO",
       "ON": "SÍ",
       "Time stops and the camera flies:\nSTART ends it.": "El tiempo se para y la cámara\nvuela: START para salir.",
-      " mm": ""
+      " mm": "",
+      "Camera": "Cámara",
+      "Effect": "Efecto",
+      "HIDDEN": "OCULTO",
+      "SHOWN": "VISIBLE",
+      "RESET": "REINICIAR",
+      "STEP": "AVANZAR",
+      "SLOW": "LENTO",
+      "NORMAL": "NORMAL",
+      "FAST": "RÁPIDO",
+      "LEFT": "",
+      "RIGHT": "",
+      "STOPPED": "DETENIDO",
+      "WARM": "CÁLIDO",
+      "COOL": "FRÍO",
+      "FADED": "APAGADO",
+      "MONO": "MONOCROMO",
+      "SEPIA": "SEPIA",
+      "NOIR": "NOIR"
     },
     "ppsspp-text.o": {
       "~C06PPSSPP is set up for online play.~C00\n\nSave, close the game and start it again from the\nlist in PPSSPP 1.20 or later. Then go online.\n\nWhetstone now has PPSSPP settings of its own:\nchange them in its Game Settings.": "~C06PPSSPP está listo para jugar online.~C00\n\nGuarda, cierra el juego y ábrelo de nuevo desde\nla lista de PPSSPP 1.20 o más. Luego conéctate.\n\nWhetstone ya tiene ajustes de PPSSPP propios:\ncámbialos en los ajustes del juego.",
       "~C11The settings couldn't be written.~C00\n\nClose the game, then in PPSSPP's Networking\nsettings turn networking on, set the ad hoc\nserver to adhoc.vallode.com, and set packet\nrelay to Yes. That needs PPSSPP 1.20 or later.": "~C11No se pudieron guardar los ajustes.~C00\n\nCierra el juego y, en los ajustes de red de\nPPSSPP, activa la red, pon adhoc.vallode.com\ncomo servidor ad hoc y pon la retransmisión de\npaquetes en Sí. Hace falta PPSSPP 1.20 o más.",
-      " Close": " Cerrar",
       "PPSSPP is set up. Save,\nclose the game and start\nit again from the list in\nPPSSPP 1.20 or later.": "PPSSPP está listo. Guarda,\ncierra el juego y ábrelo de\nnuevo desde la lista, en\nPPSSPP 1.20 o posterior."
     },
     "ratio.o": {
@@ -335,14 +330,14 @@
       "OFF": "NO",
       "ON": "SÍ",
       "~C05HUD width~C00   ": "~C05Anchura del HUD~C00   ",
-      "~B09 Move   ~B01 OK   ~B00 Cancel\n": "~B09 Mover  ~B01 OK  ~B00 Cancelar\n",
-      "~B09 Move   ~B00 OK   ~B01 Cancel\n": "~B09 Mover  ~B00 OK  ~B01 Cancelar\n",
       "Only on screens wider than 16:9.": "Solo en pantallas de más de 16:9.",
       "FULL": "TOTAL",
       "HUD size": "Tamaño del HUD",
       "How big your health,\nsharpness, name and item\nbar are in a quest. Each\nstays in its corner.": "Tamaño de la salud, el\nafilado, el nombre y la\nbarra de objetos en misión.\nCada uno sigue en su\nesquina.",
       "Minimap size": "Tamaño del minimapa",
-      "How big the minimap is in\na quest. It stays in the\ntop right corner.": "Tamaño del minimapa en\nmisión. Sigue en la esquina\nsuperior derecha."
+      "How big the minimap is in\na quest. It stays in the\ntop right corner.": "Tamaño del minimapa en\nmisión. Sigue en la esquina\nsuperior derecha.",
+      "~B09 Move  ~B01 Keep": "~B09 Mover  ~B01 Guardar",
+      "~B09 Move  ~B00 Keep": "~B09 Mover  ~B00 Guardar"
     },
     "see-through.o": {
       "Wall transparency": "Muros transparentes",
@@ -437,6 +432,10 @@
       "SOMETIMES": "A VECES",
       "NIGHT": "NOCHE",
       "DAY": "DÍA"
+    },
+    "runtime.o": {
+      " Yes    ~C02[No]~C00": " Sí    ~C02[No]~C00",
+      "~C02[Yes]~C00    No ": "~C02[Sí]~C00    No "
     }
   }
 }

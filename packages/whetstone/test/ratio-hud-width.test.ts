@@ -28,16 +28,18 @@ const MAP = 1;
 const ITEMS = 3;
 const NAMES = 4;
 
-/** Natives standing in for the HUD's fill and window, for the panel's draw. */
+/** Natives standing in for the HUD's fill, window and text, for the panel's draw. */
 const FILL = 0x09340000;
 const WINDOW = 0x09340100;
+const PRINT = 0x09340200;
 
 /** A game on `ratio` with the disc's width at `step`. */
 function on(ratio: Parameters<typeof aspectFactor>[0], step = 0) {
   const g = game(true, 0, 0, {
     objects: [],
-    externs: { rf_hud_width: step + 1, rf_fill: FILL, rf_window: WINDOW },
+    externs: { rf_hud_width: step + 1, rf_fill: FILL, rf_window: WINDOW, rf_print: PRINT },
   });
+  g.cpu.native.set(PRINT, () => 0);
   g.load();
   g.set(aspectFactor(ratio));
   printer(g.cpu);
@@ -136,7 +138,7 @@ function setting(g: ReturnType<typeof game>) {
     count: () => g.cpu.u32(s + 12),
     get: () => g.cpu.call(g.cpu.u32(s + 16), []),
     set: (c: number) => g.cpu.call(g.cpu.u32(s + 20), [c]),
-    draw: () => g.cpu.call(g.cpu.u32(p), [0x09350000, 0]),
+    draw: () => g.cpu.call(g.cpu.u32(p), [0x09350000, PRINTER]),
     press: (b: number) => g.cpu.call(g.cpu.u32(p + 4), [b]),
   };
 }
@@ -205,6 +207,12 @@ test("the panel draws the bounds where the HUD's sides go, in the frame's own pi
   const g = on("16:9", 10);
   let fills = 0;
   let text = "";
+  let hint = "";
+  g.cpu.native.set(PRINT, (cpu) => {
+    const at = cpu.reg[8]!;
+    for (let k = 0; g.cpu.u8(at + k); k++) hint += String.fromCharCode(g.cpu.u8(at + k));
+    return 0;
+  });
   g.cpu.native.set(FILL, () => (fills++, 0));
   g.cpu.native.set(WINDOW, (cpu) => {
     const at = cpu.reg[6]!;
@@ -215,6 +223,7 @@ test("the panel draws the bounds where the HUD's sides go, in the frame's own pi
   assert.equal(fills, 6, "the dimming, the HUD's sides and the three parts");
   assert.match(text, /Only on screens wider than 16:9/);
   assert.match(text, /FULL/);
+  assert.equal(hint, "~B09 Move  ~B01 Keep");
 });
 
 /** A menu's window piece (or a glyph) drawn on `layer`, each in a place of its own in the buffer. */
