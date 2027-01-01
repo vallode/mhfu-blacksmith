@@ -2,7 +2,7 @@
 
 ## 60 FPS
 
-`camera.frames60` (off by default; "60 FPS" in the START menu's Camera tab): a
+`camera.frames60` (off by default; "60 FPS" in the START menu's Graphics tab): a
 frame is drawn between each two of the game's, so hunters, monsters and the
 camera move 60 times a second. The game itself runs as it did, 30 times a
 second: its timers, speeds, hitboxes and online play are untouched, which is
@@ -128,7 +128,7 @@ Found in the EU EBOOT and in savestates' memory (EU addresses):
   list in 17 savestates (the smithy) used 77 KB.
 - Models between the no-ops `RF_FRAME_STILL` and `RF_FRAME_MOVING`
   (`blob/rf.h`) go halfway by their world matrix alone, and their bones aren't
-  kept: [monster shadows](monster-shadows.md), which copy a monster's up to three
+  kept: [shadows](monster-shadows.md), which copy a monster's or hunter's up to three
   times.
 - A list that sets a framebuffer itself (`0x9C`) gets no in-between frame, since it
   can't be drawn into another. None of those 17 savestates' lists has one:

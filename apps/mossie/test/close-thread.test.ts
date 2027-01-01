@@ -89,6 +89,13 @@ describe("the GitHub issue a report links to", () => {
   it("is read from the report's GitHub Issue field", () => {
     assert.equal(linkedIssue(post(`[#42](https://github.com/${REPO}/issues/42)`), REPO), 42);
   });
+  it("isn't one the reporter typed", () => {
+    const report = post(`[#42](https://github.com/${REPO}/issues/42)`);
+    const typed = { name: "Quest", value: `same as https://github.com/${REPO}/issues/12` };
+    report.embeds[0]!.fields.unshift(typed);
+    assert.equal(linkedIssue(report, REPO), 42);
+    assert.equal(linkedIssue({ id: "1", embeds: [{ fields: [typed] }] }, REPO), undefined);
+  });
   it("is only one on the bot's repository", () => {
     assert.equal(
       linkedIssue(post("[#42](https://github.com/someone/else/issues/42)"), REPO),

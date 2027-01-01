@@ -105,6 +105,7 @@ menus:
     pnpm --filter whetstone hunt party village-genders
     pnpm --filter whetstone hunt party village-join
     pnpm --filter whetstone hunt party away
+    pnpm --filter whetstone hunt party languages
     pnpm --filter whetstone hunt party hall-smithy
     pnpm --filter whetstone hunt party crowd --seed 1
     pnpm --filter whetstone hunt party rejoin

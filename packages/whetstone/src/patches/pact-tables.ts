@@ -7,10 +7,10 @@ import {
   BOSS_PIECE,
   CAPTURABLE_BITS,
   ITEM_BYTES,
+  LAST,
   MOST_LIMIT,
   OWN,
   PIECE_BYTES,
-  PIECE_MATERIALS,
   POOL_BANDS,
   POOL_KINDS,
   type PactPool,
@@ -19,6 +19,7 @@ import {
   SPAN_BYTES,
   TIED_ITEMS,
   type TiedItem,
+  comparePieces,
   ownParts,
 } from "./pact-pool.js";
 
@@ -171,6 +172,9 @@ export function encodePactPool(pool: PactPool): Buffer {
     if (count > RANK_PIECES) {
       throw new RangeError(`Hunter's Pact has ${count} pieces for a rank, past its ${RANK_PIECES}`);
     }
+    if (kinds[POOL_KINDS - 1]!.some((e, k, all) => k > 0 && comparePieces(all[k - 1]!, e) >= 0)) {
+      throw new RangeError("Hunter's Pact's pieces aren't in order, by type and ID");
+    }
   }
   const lists = pool.flat(1);
   const isPieces = (k: number) => k % POOL_KINDS === POOL_KINDS - 1;
@@ -214,10 +218,15 @@ export function encodePactPool(pool: PactPool): Buffer {
   );
   entries.forEach((e, k) => {
     const { index } = items.get(itemKey(e))!;
-    if (index > 0xfff || e.amount > 15) {
+    const few = e.few ?? 0;
+    // Of what seldom drops, the top bit, and its `few` over its amount: both 3 at most.
+    if (index > 0x7ff || e.amount > (few ? 3 : 15) || few > 3) {
       throw new RangeError(`Hunter's Pact can't pack ${e.amount} of ${e.name}, its item ${index}`);
     }
-    head.writeUInt16LE((index << 4) | e.amount, entriesAt + k * 2);
+    head.writeUInt16LE(
+      (few ? 0x8000 : 0) | (index << 4) | (few << 2) | e.amount,
+      entriesAt + k * 2,
+    );
   });
   for (const { index, entry: e } of items.values()) {
     if (e.id >= TIED_ITEMS) throw new RangeError(`Hunter's Pact can't pack item ${e.id}`);
@@ -237,21 +246,34 @@ export function encodePactPool(pool: PactPool): Buffer {
 }
 
 /**
- * What the pool's pieces are made from, as `blob/pact.c` reads it
- * (`rf_pact_materials`): each rank's first piece, u16 each, then
- * `PIECE_MATERIALS` u16 item IDs a piece, 0 for none.
+ * What ties the pool's pieces to quests (`PactPoolEntry.materials`), as
+ * `blob/pact.c` reads it (`rf_pact_materials`), all u16: each rank's first
+ * piece, where each piece's list starts (counted in u16 from the table's
+ * start), then the lists of item IDs, the last of each marked `LAST` (a lone 0
+ * for none). Pieces with the same share one: an upgrade, a Blademaster's and a Gunner's.
  */
 export function encodePieceMaterials(pool: PactPool): Buffer {
   const ranks = pool.map((kinds) => kinds[POOL_KINDS - 1]!);
-  const out = Buffer.alloc((ranks.length + ranks.flat().length * PIECE_MATERIALS) * 2);
-  let piece = 0;
-  ranks.forEach((pieces, b) => {
-    out.writeUInt16LE(piece, b * 2);
-    for (const { materials = [] } of pieces) {
-      const at = (ranks.length + piece++ * PIECE_MATERIALS) * 2;
-      materials.slice(0, PIECE_MATERIALS).forEach((id, k) => out.writeUInt16LE(id, at + k * 2));
-    }
+  const pieces = ranks.flat();
+  const listsAt = ranks.length + pieces.length;
+  const firsts = ranks.map((_, b) => ranks.slice(0, b).flat().length);
+  const lists: number[] = [];
+  const starts = new Map<string, number>();
+  const startOf = pieces.map(({ materials = [] }) => {
+    const list = materials.length ? materials : [0];
+    const known = starts.get(list.join());
+    if (known !== undefined) return known;
+    const start = listsAt + lists.length;
+    starts.set(list.join(), start);
+    lists.push(...list.slice(0, -1), list.at(-1)! | LAST);
+    return start;
   });
+  if (listsAt + lists.length > 0xffff) {
+    throw new RangeError("Hunter's Pact's materials are past their u16 offsets");
+  }
+  const words = [...firsts, ...startOf, ...lists];
+  const out = Buffer.alloc(words.length * 2);
+  words.forEach((word, k) => out.writeUInt16LE(word, k * 2));
   return out;
 }
 

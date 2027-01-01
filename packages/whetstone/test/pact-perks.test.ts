@@ -33,6 +33,7 @@ import {
   next,
 } from "./pact-harness.js";
 import {
+  float,
   questOffering,
   penalty,
   reward,
@@ -617,6 +618,26 @@ test("Master's Due doubles an item only as far as the recipes' share, never belo
   }
 });
 
+test("Master's Due gives no more of what seldom drops: a middling pact the middle grade's few, a hard one its own", () => {
+  const scale = { id: 203, type: 0xff, amount: 2, name: "Heavenly Scale", most: 11 };
+  for (const [mask, few, shown] of [
+    [PERK.due, 1, ["2 x1", "3 x2"]],
+    [PERK.due | PERK.haul, 1, ["2 x2", "3 x3"]],
+    [PERK.due, 3, ["2 x2", "3 x2"]], // never more than the entry's own
+    [PERK.due, undefined, ["2 x2", "3 x4"]], // one that drops often
+    [0, 1, ["3 x2"]],
+  ] as const) {
+    const q = perked(mask, [[[], [], [{ ...scale, few }], []], POOL[1]!, POOL[2]!]);
+    const seen = new Set<string>();
+    for (let n = 1; n < 200; n++) {
+      for (const o of next(q, n).filter(reward(/^Heavenly/))) {
+        if (!jackpot(o)) seen.add(`${weightOf(o)} x${amount(o)}`);
+      }
+    }
+    assert.deepEqual([...seen].sort(), [...shown], `perks ${mask}, few ${few}`);
+  }
+});
+
 test("a completed quest counts its pacts: marks by weight, a kept jackpot 6 and one more kept", () => {
   const q = quest();
   const list = take(q, () => true);
@@ -700,6 +721,12 @@ test("Hunted keeps a monster on the hunter, and out of Base Camp", () => {
   q.roam();
   questOffering(penalty(HUNTED), 1, "hunt", q);
   const m = q.monster(0, 3000, 1.5);
+  // Partway through an animation: the speed bonus waits for a move's first step.
+  q.cpu.setU32(m + 0x90, float(50));
+  q.cpu.setU32(m + 0x94, float(2));
+  q.cpu.setU16(m + 0xbc, 1);
+  q.cpu.setU8(m + 0x1d5, 1);
+  q.cpu.setU32(m + 0x4b0, float(1));
   const chunk = EXTERNS.rf_em_chunks + LARGE * 0x1d0;
   q.cpu.setU16(chunk + 0x146, 1800);
   q.cpu.setU16(chunk + 0x148, 900);

@@ -1,7 +1,7 @@
 /*
  * The online features' one PDP socket (net.h's rf_net_sock), on
  * NET_PORT_SHARED: Wardrobe looks, hall equipment, hunt statistics, hunter
- * marks, event quests, pact votes and Soullink, elites, signal bars, away hunters, hunters on time, and
+ * marks, event quests, pact votes and Soullink, elites, signal bars, away hunters, languages, hunters on time, and
  * the list of halls opened in one. Linked
  * with any of them (each patch lists this object; the link keeps one).
  *

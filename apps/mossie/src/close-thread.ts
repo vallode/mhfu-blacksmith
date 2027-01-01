@@ -16,7 +16,7 @@
  * can Manage Threads see the command, and the bot checks that again.
  */
 import { giveBugHunter, reporterOf } from "./bug-hunter.js";
-import { DEFAULT_GITHUB_REPO } from "./bug-report.js";
+import { DEFAULT_GITHUB_REPO, ISSUE_FIELD } from "./bug-report.js";
 import {
   API,
   clip,
@@ -130,10 +130,14 @@ export function closedTags(
   return { tags: [...kept.slice(0, MAX_TAGS - 1), tag.id], tag };
 }
 
-/** The GitHub issue a /bug report's post links to, if it's on `repo`. */
+/**
+ * The GitHub issue a /bug report's post links to, if it's on `repo`. Only from
+ * the bot's own field: the others hold what the reporter typed.
+ */
 export function linkedIssue(message: DiscordMessage | undefined, repo: string): number | undefined {
   for (const embed of message?.embeds ?? []) {
     for (const field of embed.fields ?? []) {
+      if (field.name !== ISSUE_FIELD) continue;
       const m = /github\.com\/([^/\s]+\/[^/\s)]+)\/issues\/(\d+)/.exec(field.value);
       if (m && m[1]!.toLowerCase() === repo.toLowerCase()) return Number(m[2]);
     }

@@ -21,7 +21,23 @@ static const char *pool_string(u32 offset, u32 n) {
 }
 /* A pool entry's name, its bytes from 0x80 written out from the dictionary. */
 static void put_name(const rf_entry *e) {
-  for (const u8 *s = (const u8 *)pool_string(pool_head()->names, e->name); *s; s++) {
+  /*
+   * The last two pieces' names, kept: a card writes its own every frame, and it's
+   * up to 3,300 names in (the items' few come first). A window has one piece at
+   * most; two where this hunter's own card stays beside the host's (take_hosts).
+   */
+  static const char *kept[2];
+  static u16 kept_name[2];
+  static u8 oldest;
+  const char *name = 0;
+  for (u32 i = 0; i < 2; i++) {
+    if (e->type != ITEM && kept[i] && kept_name[i] == e->name) name = kept[i];
+  }
+  if (!name) {
+    name = pool_string(pool_head()->names, e->name);
+    if (e->type != ITEM) kept[oldest] = name, kept_name[oldest] = e->name, oldest ^= 1;
+  }
+  for (const u8 *s = (const u8 *)name; *s; s++) {
     const char one[2] = {(char)*s, 0};
     put(*s & 0x80 ? pool_string(pool_head()->dictionary, *s & 0x7f) : one);
   }
@@ -82,11 +98,15 @@ static u32 jackpot_amount(const rf_offer *o, const rf_entry *e) {
 /*
  * How many of its item an item pact gives: twice with Master's Due on a hard
  * pact, and twice where the quest had none of its grade and it's the grade
- * below's (items_of); one more with Heavy Haul.
+ * below's (items_of); one more with Heavy Haul. What seldom drops (`few`),
+ * Master's Due neither doubles nor gives a middling pact more of than the
+ * middle grade would: a Heavenly Scale is a 4% drop at best.
  */
 static u32 item_amount(const rf_offer *o, const rf_entry *e) {
   if (o->hosts) return o->amount;
-  u32 n = e->amount * twice(o->penalty);
+  u32 n = e->amount;
+  if (!e->few) n *= twice(o->penalty);
+  else if (penalty[o->penalty].weight < 3 && n > e->few) n = e->few;
   if (o->value < span(band, grade(o->penalty) - 1)->first) n *= 2;
   n = within_share(n, e) + HAS(RF_PACT_HAUL);
   return n > STACK ? STACK : n;

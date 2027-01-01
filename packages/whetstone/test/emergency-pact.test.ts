@@ -9,6 +9,7 @@ import {
   offers,
   QUEST,
   quest,
+  REWARD_BOX,
   setInfest,
   take,
   TABLES,
@@ -74,8 +75,9 @@ function emergencyQuest(draws = false, stake?: number) {
 }
 
 const pactOpen = (q: Quest) => q.cpu.call(q.symbol("rf_pact_open"), []) >>> 0;
-const again = (q: Quest, em: number) => q.cpu.call(q.symbol("rf_pact_again"), [HUD, em]);
-const owed = (q: Quest, times: number) => q.cpu.call(q.symbol("rf_pact_owed"), [times]);
+const again = (q: Quest, em: number, count = 1) =>
+  q.cpu.call(q.symbol("rf_pact_again"), [HUD, em, count]);
+const owed = (q: Quest, give: number) => q.cpu.call(q.symbol("rf_pact_owed"), [give]);
 const timeShare = (q: Quest) => q.cpu.call(q.symbol("rf_pact_time_share"), []) >>> 0;
 /** The Kris as the equipment box's slot `s` has it: [owned, type 5, id 40, 0]. */
 const inSlot = (q: Quest, s: number) => q.cpu.u32(EQUIPMENT_BOX + s * 12);
@@ -171,6 +173,62 @@ test("rf_pact_again keeps Capture or nothing for a monster that can be captured"
   assert.equal(e.q.cpu.u32(QUEST + 0x14), 0, "the kill is no clear's pay");
 });
 
+/** The quest's supplies still to come (blob/game.h, QUEST_LATE). */
+const LATE = 0x12d;
+
+test("rf_pact_again stocks the supply box for Capture or nothing's second hunt", () => {
+  const SHOCK = [868, 1];
+  const bombs = (n: number) => [74, n];
+  const box = (q: Quest) =>
+    Array.from({ length: 32 }, (_, k) => [
+      q.cpu.u16(REWARD_BOX + k * 4),
+      q.cpu.u16(REWARD_BOX + k * 4 + 2),
+    ])
+      .filter(([item]) => item)
+      .reverse();
+  const sealedWith = (pact: typeof CAPTURE) => {
+    const { q } = emergencyQuest();
+    questOffering(pact, 1, "hunt", q);
+    q.cpu.write(REWARD_BOX, Buffer.alloc(32 * 4));
+    take(q, pact);
+    return q;
+  };
+  const q = sealedWith(CAPTURE);
+  const first = [SHOCK, bombs(2)];
+  assert.deepEqual(box(q), first);
+  q.cpu.setU8(QUEST + LATE, 1);
+  again(q, LARGE);
+  assert.deepEqual(box(q), first, "a trap again; the bombs left there count");
+  assert.equal(q.cpu.u8(QUEST + LATE), 0, "the box opens, its supplies late or not");
+  // What was taken stays listed, and makes way.
+  const full = sealedWith(CAPTURE);
+  for (let k = 0; k < 32; k++) full.cpu.setU32(REWARD_BOX + k * 4, (3 << 16) | (k ? 74 : 200));
+  full.cpu.setU32(REWARD_BOX + 0x80, 0xfffffffe);
+  again(full, LARGE, 3);
+  assert.deepEqual(box(full), [SHOCK, bombs(4), SHOCK, bombs(2), SHOCK, [200, 3]]);
+  assert.equal(full.cpu.u32(REWARD_BOX + 0x80), 0, "and can be taken again");
+  // Nothing taken, two slots free (2126): spare copies make way for a pack, as many as it needs.
+  const spares = sealedWith(CAPTURE);
+  const listed = Array.from({ length: 30 }, (_, k) => 200 + Math.floor(k / 4));
+  listed.forEach((item, k) => spares.cpu.setU32(REWARD_BOX + k * 4, (1 << 16) | item));
+  spares.cpu.setU32(REWARD_BOX + 30 * 4, 0);
+  spares.cpu.setU32(REWARD_BOX + 31 * 4, 0);
+  again(spares, LARGE, 4);
+  const after = box(spares);
+  assert.deepEqual(
+    after.filter(([item]) => item === 868 || item === 74),
+    [SHOCK, bombs(4), SHOCK, bombs(4), SHOCK, SHOCK],
+  );
+  assert.equal(after.length, 32);
+  assert.equal(new Set(after.map(([item]) => item)).size, new Set(listed).size + 2, "none is lost");
+  const elder = sealedWith(CAPTURE);
+  again(elder, 7);
+  assert.deepEqual(box(elder), first, "none for one that can't be captured");
+  const other = sealedWith(BLEEDING);
+  again(other, LARGE);
+  assert.deepEqual(box(other), [], "nor under another pact");
+});
+
 test("one of a pack killed under Capture or nothing leaves its faints, then only the first hunt's stake", () => {
   const e = emergencyQuest(false, 1800);
   questOffering(CAPTURE, 1, "hunt", e.q);
@@ -263,7 +321,7 @@ test("rf_pact_owed(0) loses the owed equipment", () => {
   e.holding(false);
   owed(e.q, 0); // the stake, lost
   assert.equal(inSlot(e.q, 0), 0, "nothing is given");
-  owed(e.q, 2);
+  owed(e.q, 1);
   assert.equal(inSlot(e.q, 0), 0, "and nothing is owed any more");
 });
 
@@ -274,23 +332,10 @@ test("rf_pact_owed(1) gives the owed equipment once, and only once", () => {
   e.holding(true);
   e.q.complete();
   e.holding(false);
-  owed(e.q, 1); // going home with the stake
+  owed(e.q, 1); // a win, or going home with the stake
   assert.equal(inSlot(e.q, 0), KRIS_WORDS, "the Kris, in the first slot");
   owed(e.q, 1);
   assert.equal(inSlot(e.q, 1), 0, "nothing more is owed");
-});
-
-test("rf_pact_owed(2) gives the owed equipment twice", () => {
-  const e = emergencyQuest();
-  questOffering(KRIS, 1, "hunt", e.q);
-  take(e.q, KRIS);
-  e.holding(true);
-  e.q.complete();
-  e.holding(false);
-  owed(e.q, 2); // a win: everything twice over
-  assert.equal(inSlot(e.q, 0), KRIS_WORDS);
-  assert.equal(inSlot(e.q, 1), KRIS_WORDS, "the second Kris beside it");
-  assert.equal(inSlot(e.q, 2), 0);
 });
 
 test("a new quest forgets what a hunt's rewards owed", () => {
@@ -303,7 +348,7 @@ test("a new quest forgets what a hunt's rewards owed", () => {
   e.q.setUpQuest(time + 1); // the quest after: its clock is fuller than the last one's
   e.q.settle();
   e.q.frame();
-  owed(e.q, 2);
+  owed(e.q, 1);
   assert.equal(inSlot(e.q, 0), 0, "no equipment of the last quest's pacts");
   assert.equal(inSlot(e.q, 1), 0);
 });

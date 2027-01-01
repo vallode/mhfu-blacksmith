@@ -4,10 +4,11 @@
  * and this applies them all once, so two features compose instead of
  * fighting over the same fields. See monsters.h.
  */
-/* @fpu: a chased monster is slid back over the floor */
+/* @fpu: a chased monster is slid back over the floor, and its pace changed */
 #include "captured.h"
 #include "chase.h"
 #include "monsters.h"
+#include "monster-pace.h"
 #include "rf-util.h"
 
 extern const u8 rf_em_chunks[]; /* game_task's per-species table */
@@ -74,6 +75,9 @@ static u32 base[MANAGER_SLOTS][2], written[MANAGER_SLOTS][2];
 static u16 idled[MANAGER_SLOTS];
 /* The speed bonus written over the game's, and the game's under it. */
 static u8 sped[MANAGER_SLOTS], unsped[MANAGER_SLOTS];
+/* The speed bonus as the last frame left it, whichever feature raised it, and the last the game set. */
+static u8 bonus_left[MANAGER_SLOTS], bonus_game[MANAGER_SLOTS];
+static u16 acted[MANAGER_SLOTS]; /* the action it was in then */
 
 void rf_add_booster(rf_booster fn) {
   for (u32 k = 0; k < BOOSTERS; k++) {
@@ -85,6 +89,8 @@ void rf_add_booster(rf_booster fn) {
 }
 
 int rf_monster_is_new(u32 slot) { return slot < MANAGER_SLOTS && fresh[slot]; }
+
+int rf_monster_pace(u8 *m, u32 bonus) { return monster_pace(m, (u8)bonus); }
 
 int rf_monster_is_large(const u8 *m) {
   u32 em = m[UNIT_TYPE];
@@ -208,10 +214,8 @@ static int in_tail(const u8 *m, u32 bonus) {
 /*
  * Its animation `percent` faster while past its last hit, half `percent`
  * faster during a turn (so facing the hunter is snappier without erasing
- * turn telegraphs): over the game's own bonus, which is put back after. A
- * game write is seen only as a value other than ours: if a move set exactly
- * the bonus written, the old one comes back when the tail ends (the moves
- * seen set 20 or 30).
+ * turn telegraphs): over the game's own bonus, which is put back after. Where it can't be raised yet (rf_monster_pace), the
+ * next frame tries again.
  */
 static void speed_up(u8 *m, u32 slot, u32 percent) {
   u8 now = m[MONSTER_SPEED_BONUS];
@@ -229,13 +233,32 @@ static void speed_up(u8 *m, u32 slot, u32 percent) {
   }
   if (want > 255) want = 255;
   if (want == game) {
-    if (sped[slot]) m[MONSTER_SPEED_BONUS] = game;
+    if (sped[slot]) rf_monster_pace(m, game);
     sped[slot] = 0;
     return;
   }
+  if (now != want && !rf_monster_pace(m, want)) return;
   unsped[slot] = game;
   sped[slot] = (u8)want;
-  m[MONSTER_SPEED_BONUS] = (u8)want;
+}
+
+/*
+ * A motion's first step is at the game's own speed (monster-pace.h), so it's
+ * back between motions. A new action begins with the bonus cleared, so what's
+ * there is the game's even if it's what the blob left (some set 25, 50 or
+ * 100), online too.
+ * An action that sets exactly that for its next motion isn't told apart, and
+ * plays that motion without it.
+ */
+static void first_step(u8 *m, u32 slot) {
+  u8 *bonus = m + MONSTER_SPEED_BONUS;
+  const u16 action = (u16)(m[UNIT_ACTION_GROUP] << 8 | m[UNIT_ACTION]);
+  if (*bonus != bonus_left[slot] || action != acted[slot]) {
+    bonus_game[slot] = *bonus;
+    sped[slot] = 0;
+  }
+  acted[slot] = action;
+  if (monster_between_motions(m)) *bonus = bonus_game[slot];
 }
 
 /* Health heard from before the boost, boosted as the rest was (LATE_FRAMES). */
@@ -285,6 +308,7 @@ static void frame(u8 *hud) {
       late_left[slot] = 0;
       fresh[slot] = 1;
     }
+    first_step(m, slot);
     scale_late(m, slot);
     alive[slot] = living;
     rf_boost b = {0, 0, 0, 0, 0, 0, 0};
@@ -320,6 +344,7 @@ static void frame(u8 *hud) {
     if (b.defense || written[slot][1]) rescale(m, MONSTER_DEFENSE, slot, 1, b.defense, 1);
     cut_idle(m, slot, b.idle, advancing);
     speed_up(m, slot, b.speed);
+    bonus_left[slot] = m[MONSTER_SPEED_BONUS];
   }
 }
 

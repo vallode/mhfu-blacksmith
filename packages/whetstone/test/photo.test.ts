@@ -30,6 +30,7 @@ import {
   patchDim,
   photoObjects,
 } from "../src/patches/photo.js";
+import { findCardBorders } from "../src/patches/card-borders.js";
 import { findWardrobeLook } from "../src/patches/wardrobe.js";
 import { Cpu } from "./mips-cpu.js";
 import { GAME_TASK, HUD, SAVE, VADDR, bootBlob, elfWith as elf, overlayOf } from "./game.js";
@@ -296,6 +297,10 @@ const CARD_EXTERNS = {
   rf_wardrobe_ranged_name: 0x088902c0,
   rf_equipment_icon: 0x088902e0,
   rf_fill: 0x08890300,
+  rf_photo_frame: 0x08890320,
+  rf_photo_sprites: 0x08891000,
+  rf_photo_sets: 0x08890340,
+  rf_photo_card_art: 0x08892004,
   rf_wardrobe_shown: 0x09a71200,
   rf_helmet_hidden: 0x09a71220,
   rf_weapon_given_name: 0x09a71240,
@@ -1691,6 +1696,7 @@ test("the gear card lists what the hunter is drawn in, in a corner inside the ba
       number,
     ];
     if (!c.reg[6]) cards.push({ x, y, w, h }); // the panel's help has its text
+    assert.deepEqual(c.reg[6] ? [0, 0] : [w % 16, h % 8], [0, 0], "whole pieces of the border");
     return 0;
   });
   // The hunter: a melee weapon, a helmet and legs, no arms or waist; the second record.
@@ -1763,6 +1769,69 @@ test("the gear card lists what the hunter is drawn in, in a corner inside the ba
   assert.ok(g.drawn.printed.includes("melee 300") && !g.drawn.printed.includes("Mercy"));
 });
 
+test("the gear card's borders are the window's, the HUD's and the Guild Card's", () => {
+  const g = started({ card: true });
+  const { cpu } = g;
+  const SETS = 0x09200000;
+  const LAST = SETS + 0x83c030 + 511 * 12;
+  cpu.setU32(CARD_EXTERNS.rf_photo_sets, SETS);
+  cpu.setU32(LAST, 21);
+  cpu.setU32(LAST + 4, 0x1234);
+  for (const name of ["legs", "head", "chest", "arms", "waist", "melee", "ranged"] as const)
+    cpu.native.set(CARD_EXTERNS[`rf_wardrobe_${name}_name`], () => 0);
+  cpu.native.set(CARD_EXTERNS.rf_equipment_icon, () => 0);
+  cpu.native.set(CARD_EXTERNS.rf_fill, () => 0);
+  cpu.native.set(CARD_EXTERNS.rf_helmet_hidden, () => 1);
+  cpu.native.set(CARD_EXTERNS.rf_wardrobe_shown, () => 0);
+  cpu.native.set(CARD_EXTERNS.rf_weapon_given_name, () => 0);
+  cpu.native.set(CARD_EXTERNS.rf_ratio_out, () => 0);
+  let style = -1;
+  cpu.native.set(WINDOW, (c) => {
+    if (!c.reg[6]) style = cpu.u8((c.reg[5]! >>> 0) + 11);
+    return 0;
+  });
+  let drawn: string | number | null = null;
+  cpu.native.set(CARD_EXTERNS.rf_photo_frame, (c) => {
+    const sprite = c.reg[10]! >>> 0;
+    if (sprite < 1000) return ((drawn = sprite), 0);
+    // The blob's own: what the game's lookup finds them by, and its corner's and its middle's places.
+    const at = (CARD_EXTERNS.rf_photo_sprites + Math.imul(sprite, 12)) >>> 0;
+    const place = (k: number) => `${cpu.u16(at + k * 12)},${cpu.u16(at + k * 12 + 2)}`;
+    assert.equal(cpu.u16(at + 8), 0x8000);
+    assert.equal(cpu.u16(at + 10), cpu.u32(LAST), "its set is in the table");
+    assert.equal(cpu.u32(LAST + 4), 0x08892010, "the copy, from a multiple of 16");
+    drawn = `${place(0)} ${place(8)}`;
+    return 0;
+  });
+  for (let k = 0; k < 5; k++) press(g, DOWN);
+  g.frame();
+  assert.equal(style, -1, "off until it's picked");
+  press(g, RIGHT); // the card shows, in the border it has
+  const seen: [string, number, string | number | null][] = [];
+  const NAMES = "Orange Striped Blue Green Bronze Navy Steel Gold Scales Glass".split(" ");
+  for (let k = 0; k < NAMES.length + 1; k++) {
+    drawn = null;
+    g.drawn.printed.length = 0;
+    g.frame();
+    seen.push([NAMES.find((name) => g.drawn.printed.includes(name))!, style, drawn]);
+    assert.deepEqual([cpu.u32(LAST), cpu.u32(LAST + 4)], [21, 0x1234], "the table is as it was");
+    press(g, RIGHT);
+  }
+  assert.deepEqual(seen, [
+    ["Orange", 0, null],
+    ["Striped", 5, 158],
+    ["Blue", 5, 469],
+    ["Green", 4, null],
+    ["Bronze", 5, "0,0 16,8"],
+    ["Navy", 5, "64,0 80,8"],
+    ["Steel", 5, "0,32 16,40"],
+    ["Gold", 5, "64,32 80,40"],
+    ["Scales", 5, "0,64 16,72"],
+    ["Glass", 5, "64,64 80,72"],
+    ["Glass", 5, "64,64 80,72"],
+  ]);
+});
+
 test("without what the gear card draws with, its row isn't there", () => {
   const g = started();
   for (let k = 0; k < 4; k++) press(g, DOWN);
@@ -1804,6 +1873,21 @@ for (const region of ["EU", "US", "JP", "FUC"] as const) {
       assert.ok(typeof panel !== "string", String(panel));
       const card = findCardExterns(eboot, sites);
       assert.ok(typeof card !== "string", String(card));
+      const borders = findCardBorders(game, segment, panel.rf_window!);
+      assert.ok(typeof borders !== "string", String(borders));
+      assert.equal(borders.missing, null);
+      if (region === "EU")
+        assert.deepEqual(borders.externs, {
+          rf_photo_frame: 0x0882dcb0,
+          rf_photo_sprites: 0x089391a8,
+          rf_photo_sets: 0x09a0b540,
+        });
+      const art = borders.data.rf_photo_card_art;
+      assert.ok(typeof art === "function");
+      for (const at of [0x1000, 0x1004, 0x100c]) {
+        const start = ((at + 15) & ~15) - at;
+        assert.equal(art(at).toString("latin1", start, start + 8), ".TMH0.14");
+      }
       const gesture = findGestureExterns(eboot, segment);
       assert.ok(typeof gesture !== "string", String(gesture));
       if (region === "EU") {

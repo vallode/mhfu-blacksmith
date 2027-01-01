@@ -7,6 +7,10 @@
 #ifndef RF_GAME_H
 #define RF_GAME_H
 
+/* The table of texture files that stay loaded (its base in a global): {u32 set, file, bytes} each. */
+#define RESIDENT_SETS_AT 0x83c030u
+#define RESIDENT_SETS 512u
+
 /* The text printer (the HUD's print routines take it). */
 #define PRINTER_GLYPH_W 0x12c
 #define PRINTER_GLYPH_H 0x12d
@@ -242,13 +246,16 @@ static inline u8 rf_warnings_left(s32 ticks) {
 #define GROUP_DOWN 3             /* a hunter fainted, until the cart has given the health back */
 #define GROUP_GESTURE 6          /* a hunter's Wave, Bow and the rest */
 #define UNIT_ACTION 0x299        /* u8: the action's ID */
+#define UNIT_STEP 0x1d5          /* u8: the running action's step: 0 until its first frame, which starts its motion */
 #define UNIT_AREA 0x29a          /* u16: its area, the stage ID: AREA_* out of a quest */
 #define UNIT_HP 0x2e4            /* s16: health */
 #define UNIT_ROLL 0x322          /* u16: its action's or move's random number, sent with it online */
 #define UNIT_MOTION_FRAME 0x90   /* f32: its first animation channel's frame, two a game frame as a rule */
+#define UNIT_MOTION_SPEED 0x94   /* f32: how far that channel goes a frame */
 #define UNIT_MOTION_STATE 0xbc   /* u16, that channel's: */
 #define UNIT_MOTION_PLAYING 1    /* of it: the animator is playing a motion */
 #define UNIT_MOTION_LOOPS 2      /* of it: the motion loops */
+#define UNIT_MOTION_BLENDING 0xbe /* s8: not 0 while the last motion blends into it, at its first frame */
 /* u16: the motion record + 1000; a hunter's lower body, then upper */
 #define UNIT_MOTION 0x324
 /* A hunter's motion, as the game's motion call (EU 0x088D5C34) sets it: the upper body's ID is
@@ -572,6 +579,7 @@ enum {
 /* the reward box; during a quest, the supply box's copy: BOX_SLOTS of { u16 item, u16 amount } */
 #define BOX_SLOTS 32
 #define SAVE_REWARDS 0x390
+#define SAVE_SUPPLIES 0x410 /* u32[2]: a bit a slot taken from the supply box, which keeps its item */
 /* where what a save file holds starts: the character (its sex, voice and face) */
 #define SAVE_FILE 0x4a0
 #define SAVE_FILE_BYTES 0x6a938     /* and how much of the save from there is in its file */

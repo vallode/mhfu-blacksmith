@@ -171,6 +171,7 @@ static const struct rf_setting setting = {
     hidden,
     set_mode,
     RF_GROUP_HUNTER,
+    .kind = RF_ROW_SWITCH,
 };
 
 /* At boot too (runtime.c), for the character select screen. */

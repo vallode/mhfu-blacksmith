@@ -51,6 +51,7 @@ export class Sockets {
     };
     const link: Link = {
       ip: socket.remoteAddress,
+      own: socket.remoteAddress !== undefined && socket.remoteAddress === socket.localAddress,
       send(data) {
         if (socket.writableLength > OUT_LIMIT) {
           stop(socket, "stopped reading");

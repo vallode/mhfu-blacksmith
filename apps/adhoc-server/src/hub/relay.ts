@@ -1,5 +1,6 @@
 import { ghostKind, OPAQUE, V1, STATE, readGhost } from "../ghost.js";
 import { HALL_PORT, isHallMove, isRosterAsk, rejoinPacket } from "../hall.js";
+import { readLanguages } from "../languages.js";
 import { isPact } from "../pacts.js";
 import { gamePort } from "../ports.js";
 import {
@@ -327,6 +328,12 @@ export class Relay {
       this.hub.halls.hallPacket(voice, payload);
     if (voice && payload.length === PLACE_SIZE && gamePort(dport, conn.offset ?? 0) === PLACE_PORT)
       this.hub.halls.placed(voice);
+    // Said to the whole hall: by a copy to each peer, the beacon's among them, or as one broadcast.
+    const languages = readLanguages(payload);
+    if (languages !== undefined) {
+      if (voice?.group && voice.group.hall >= 0) this.hub.halls.said(voice, languages);
+      if (dmac === BEACON_NUMBER) return;
+    }
     if (dmac === BEACON_NUMBER) {
       // The server's own: no player has the beacon's MAC. In a hall, the game's
       // packets came to it only to be read, above; linking still goes to the linker.

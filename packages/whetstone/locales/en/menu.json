@@ -132,7 +132,8 @@
       "~B01 Join": "~B01 Join",
       "~B00 Join": "~B00 Join",
       "   ~B07 Refreshing...": "   ~B07 Refreshing...",
-      "   ~B07 Refresh": "   ~B07 Refresh"
+      "   ~B07 Refresh": "   ~B07 Refresh",
+      "   ~B03 Languages": "   ~B03 Languages"
     },
     "helmet.o": {
       "Hide helmet": "Hide helmet",
@@ -244,6 +245,17 @@
       " :Close": " :Close",
       "~C10Whetstone %s~C00": "~C10Whetstone %s~C00"
     },
+    "languages.o": {
+      "Languages you speak": "Languages you speak",
+      "~B01 Tick   ~B00 Back": "~B01 Tick   ~B00 Back",
+      "Languages": "Languages",
+      "Tick the languages you\nspeak. Others online see\nthem over your name and on\nthe list of halls. The ones\nyou both speak are yellow.": "Tick the languages you\nspeak. Others online see\nthem over your name and on\nthe list of halls. The ones\nyou both speak are yellow.",
+      "Choose": "Choose",
+      "Language tags": "Language tags",
+      "Show the languages hunters\nspeak over their names.\nOFF hides them on your\nscreen, not on others'. The\nlist of halls keeps them.": "Show the languages hunters\nspeak over their names.\nOFF hides them on your\nscreen, not on others'. The\nlist of halls keeps them.",
+      "OFF": "OFF",
+      "ON": "ON"
+    },
     "last-played.o": {
       "~C05Last played~C00": "~C05Last played~C00"
     },
@@ -294,6 +306,7 @@
       "HUD display": "HUD display",
       "Numbers": "Numbers",
       "Camera": "Camera",
+      "Graphics": "Graphics",
       "Hunter": "Hunter",
       "Sound": "Sound",
       "Accessibility": "Accessibility",
@@ -310,8 +323,8 @@
       "ALWAYS": "ALWAYS"
     },
     "monster-shadows.o": {
-      "Monster shadows": "Monster shadows",
-      "Monsters cast shadows of\ntheir own shape. Off: the\ngame's round ones. Soft:\nsofter edges, but slower.": "Monsters cast shadows of\ntheir own shape. Off: the\ngame's round ones. Soft:\nsofter edges, but slower.",
+      "Shadows": "Shadows",
+      "Hunters and monsters cast\nshadows of their own shape.\nOff: the game's round ones.\nSoft: softer, but slower.": "Hunters and monsters cast\nshadows of their own shape.\nOff: the game's round ones.\nSoft: softer, but slower.",
       "OFF": "OFF",
       "ON": "ON",
       "SOFT": "SOFT"
@@ -342,6 +355,7 @@
       "Hunter": "Hunter",
       "Gesture": "Gesture",
       "Gear card": "Gear card",
+      "Card border": "Card border",
       "Reset camera": "Reset camera",
       "Time": "Time",
       "Next frame": "Next frame",
@@ -364,6 +378,16 @@
       "Fast": "Fast",
       "Left": "Left",
       "Right": "Right",
+      "Orange": "Orange",
+      "Striped": "Striped",
+      "Blue": "Blue",
+      "Green": "Green",
+      "Bronze": "Bronze",
+      "Navy": "Navy",
+      "Steel": "Steel",
+      "Gold": "Gold",
+      "Scales": "Scales",
+      "Glass": "Glass",
       "Stopped": "Stopped",
       "Warm": "Warm",
       "Cool": "Cool",

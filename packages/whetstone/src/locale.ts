@@ -130,6 +130,7 @@ export const OBJECT_DOMAINS: Readonly<Record<string, LocaleDomain>> = {
   "horn-songs.o": "menu",
   "hunter-marks.o": "menu",
   "intro.o": "menu",
+  "languages.o": "menu",
   "last-played.o": "menu",
   "light-sensitivity.o": "menu",
   "link.o": "menu",

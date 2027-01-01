@@ -629,10 +629,26 @@ weapon.
 
 A capture must stay possible. Capture or nothing, and Lost pouch on a quest
 with a capture goal, add to the supply box (the game's copy
-in the save, after No supply box has emptied it) a trap each large monster
-takes, a Portable Shock Trap or a Supply Pitfall Trap or both, and 2
-Tranq Bombs for each different large monster. They stack onto what's there, up to 99,
-and go in a free slot; a full box gets nothing.
+in the save, after No supply box has emptied it) a trap that works for each
+large monster and 2 Tranq Bombs for each. A species counts as many times as
+the goals hunt it (two for Hunt 2 Purple Gypceros), a Server Quest's
+swarm on top. A monster only one trap works on gets that one (a Supply Pitfall
+Trap for each Gypceros, a Portable Shock Trap for each Giadrome); where both
+work, the two in turn, and at least one of each. Tranq Bombs the box has
+already count.
+
+A slot of the supply box is taken once (EU `0x08847B74`, a bit a slot at save
+`+0x410`): what the hunter can't carry of it is lost, and one with more than
+fits beside the same item in the pouch isn't given (`0x088479D4`). So each trap,
+carried one of a kind, has a slot of its own, and the bombs come up to 4 in one.
+The party shares those bits by slot number, so what a slot holds must be the
+same in every game, one that seals late or doesn't stock included: only slots
+the quest leaves empty are used, from the last back, whatever was taken (an
+[emergency](emergency-quests.md#the-pacts)'s second hunt, offline, also makes
+room). The menu shows all 32 (8 by 4), gaps too. A nearly full box gets what
+fits, the trap a monster can't do without and bombs first:
+quests 2126 and 60024 have two
+slots left, so one trap for their two and three monsters.
 
 Each pays an item of the rank's hardest grade, that many times what a hard
 pact gives (Rathalos Plate ×5 rather than ×1 for Glass, at most 99), and
@@ -646,8 +662,8 @@ At the odds in the table ("A piece instead", `jackpots[].piece`), it pays a
 piece of equipment in place of that item (`jackpot_piece`): one or two
 rarities above the most the quest's stars pay, as far as the rank's top, from
 where any card's piece comes (the quest's own parts, the rest of it, rarely any piece).
-A Low Rank 2★ Rathian hunt's ordinary cards pay Hide Belt; its jackpot
-Rathian Guards. Where the quest's own have no piece that high (High Rank
+A Low Rank 2★ Rathian hunt's ordinary cards pay none of her gear, which is
+rarity 3 and up; its jackpot does, Rathian Guards say. Where the quest's own have no piece that high (High Rank
 Nargacuga's gear stops at rarity 7, its 8★ hunts' jackpots want 8), it pays
 the best of its own there is, down to the rarities its stars pay: a Hidden
 weapon. Where it has none at all, or another card already pays a piece, it
@@ -823,18 +839,14 @@ with no price that stacks (`trainingTokens`) can't be graded, so it's in Low
 Rank's hardest grade, one at a time, for the jackpots. Eggs are never a
 pact's item.
 
-Equipment comes from the quest's rank (Low, High or G), drawn per seed on
-a randomfu disc (one fixed draw on Whetstone's own, `pactFeature`):
-weapons and armor of that rank's rarities (armor both sexes can wear). The
-pool holds 3 pieces for each quest made from its own materials (10 for a
-gathering quest), or all there are (`relatedPieces`), as many again of its
-jackpots' rarities (`jackpotRarities`) where there's room once every quest
-has its own (256 a rank, less 12 for each of its rarities), and at least 12 of
-each rarity, whatever they're made from, which a quest offers only where
-made from its own materials, but for the rare card that draws from every
-piece. Those 3 are ones whose recipes take
-most from the quest, and made from its monsters' own parts where there are
-enough. A monster's own parts are what at most two species drop at the rank
+Equipment comes from the quest's rank (Low, High or G). The pool holds every
+weapon and armor of that rank's rarities (armor both sexes can wear; not what
+takes a boss's parts that no quest of the rank gives, as above), some
+1,150 a rank, and what ties each to the quests; the blob picks among those that
+fit the quest, each as likely. (Until 2026-12-31 it held 3 pieces for each
+quest, picked as the disc was made, so an 11★ Yama Tsukami paid
+AncientDrgnwoodCan as its only weapon, of the 14 its parts make.)
+A monster's own parts are what at most two species drop at the rank
 (`ownParts`, marked in `rf_pact_drops`): Rathalos Scale, not Monster Bone+.
 A piece that takes several monsters' parts is the one's it takes most of. A
 slaying of
@@ -845,9 +857,10 @@ Queen's quests fill with her Vespoids. A piece is made from a hunt's
 materials when its crafting or upgrade recipe, as randomfu's shuffles left
 it, takes something the quest's items are tied to (above) that at most a
 tenth of the rank's quests give: Tigrex parts count, ores and bones half the
-board pays don't. It's a gathering quest's when its recipes take something
+board pays don't. Where some of it is hunted monsters' own parts, only the parts
+of the one it takes most of count (of each, where it takes as many of several). It's a gathering quest's when its recipes take something
 the quest's points give and nothing only monsters drop. Each piece carries
-up to 2 such materials for hunts and 2 for gathering quests, marked
+all such materials, a gathering quest's marked
 (`rf_pact_materials`), which the blob checks against the quest's. The few hunts with nothing made from what they give offer a
 piece only on that rare card.
 
@@ -898,6 +911,13 @@ at its limit, as it couldn't give more than a middling one. Grade 3 and the
 jackpots, which are for rare things, don't have the limit, nor do items no
 recipe takes (armor spheres), nor does what gathering points at that rank or
 below also give. Heavy Haul's one more comes on top.
+
+Master's Due doesn't get round it. A light penalty it raises to grade 2 can
+give such a part, at that grade's limit. A middling penalty it raises to grade 3
+still gives at most one of a part for every 5% of its chance, and a hard one
+isn't paid twice in what seldom drops: a Heavenly Rathalos Scale (4% at best)
+comes as 1 and 2, where it was 2 and 4. The pool says so with each of grade
+3's entries (`few`, packed with its amount), and `item_amount` holds to it.
 
 | Rank | Value (grade 1/2/3)     | For example                                               |
 | ---- | ----------------------- | --------------------------------------------------------- |

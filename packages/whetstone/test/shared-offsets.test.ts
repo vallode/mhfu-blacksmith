@@ -108,7 +108,6 @@ const OLD = new Set<string>([
   "frames60.c GFX_END = game.h GFX_LIST_END",
   "frames60.c VIEW_AT = village-ghosts.c VIEW",
   "game.h GOAL_SET = pact.c GOAL_USED",
-  "game.h HUNTER_STEP = new-gestures.c UNIT_STEP",
   "game.h NPC_ROLE = poogie-follow.c NPC_ID",
   "game.h NPC_ROLE = town-felyne.h PERSON",
   "poogie-follow.c NPC_ID = town-felyne.h PERSON",

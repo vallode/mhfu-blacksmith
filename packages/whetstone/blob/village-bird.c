@@ -99,6 +99,7 @@ static u16 arrow_ix[ARROW_INDICES] __attribute__((aligned(16)));
 static u32 built_dim; /* the brightness the buffers hold, in 256ths; 0 before the first build */
 
 static u16 town_stage; /* the hunter's area as the town HUD last drew; 0 once a scene draw has used it */
+static u16 drawn_stage; /* the last scene's */
 static float hunter[3];
 static u32 frame_tick;
 
@@ -297,7 +298,7 @@ static void update_pose(u32 talking) {
     const float s = sin_u((s32)(t * 10u));
     hop = s > 0.0f ? 2.5f * s : 0.0f;
   }
-  look_pitch = ease(look_pitch, aim_pitch, 0.25f);
+  if (!rf_photo_holds()) look_pitch = ease(look_pitch, aim_pitch, 0.25f);
   pose_now.pitch = (s32)(look_pitch + (talking ? 0.0f : breathe));
   pose_now.hop = hop;
 }
@@ -324,10 +325,7 @@ static u32 *emit_mesh(u32 *out, const float *V, const struct m3 *m, float scale,
   return out;
 }
 
-static u32 is_night(void) {
-  const struct rf_save_data *d = rf_save_data();
-  return d && d->village_night != 0;
-}
+static u32 is_night(void) { return rf_village_night_shown && rf_village_night_shown(); }
 
 static void emit_bird(void) {
   const u8 *cam = *rf_bird_camera;
@@ -494,9 +492,12 @@ static void on_menu(u8 *arg) {
     return;
   }
   if (m->game != rf_bird_draw) return;
-  frame_tick++;
-  const u16 stage = town_stage;
+  if (!rf_photo_holds()) frame_tick++; /* still under photo mode */
+  u16 stage = town_stage;
   town_stage = 0u;
+  /* Photo mode skips the town's HUD: the stage is still the last one drawn before it. */
+  if (rf_photo_on && rf_photo_on()) stage = drawn_stage;
+  drawn_stage = stage;
   if (stage != AREA_POKKE) return;
   struct node **buckets = *(struct node ***)(m->args[0] + SCENE_BUCKETS + SOLID * 4);
   if (!buckets) return;
@@ -510,6 +511,7 @@ void rf_village_bird_init(u32 reason, u8 *save) {
   (void)reason;
   (void)save;
   town_stage = 0u;
+  drawn_stage = 0u;
   built_dim = 0u;
   open = can_talk = swallow = pad_locked = closing = 0;
   held = 0;

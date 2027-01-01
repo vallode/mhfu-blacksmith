@@ -145,7 +145,7 @@ static const struct rf_setting setting = {
     "Share Hunt Stats",
     "Puts each new hunt, pacts,\nyour build, rank, faints\nand name on Whetstone's\n"
     "boards and charts. Link\nto Discord first. /unlink\nthere deletes them.",
-    choices, 2, get, set, RF_GROUP_ONLINE};
+    choices, 2, get, set, RF_GROUP_ONLINE, .kind = RF_ROW_SWITCH};
 
 void rf_share_init(void) {
   data = rf_save_data();

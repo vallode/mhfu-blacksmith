@@ -1,19 +1,30 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { readRawData } from "game-data";
 import { codeSegment } from "../src/patches/mips.js";
-import { findFreeSlot, findSharpnessLevel, readPactPool, slaysSmall } from "../src/patches/pact.js";
+import {
+  findFreeSlot,
+  findSharpnessLevel,
+  pieceKey,
+  pieceMaterials,
+  readPactPool,
+  slaysSmall,
+} from "../src/patches/pact.js";
 import {
   GATHERED,
+  LAST,
   OWN,
   bossParts,
   demandCaps,
+  mainParts,
   pactLevels,
   pactPool,
+  POOL_BANDS,
   RANK_PIECES,
   readItemValues,
   scarceCaps,
-  RELATED_PIECES,
   tiedItems,
   trainingTokens,
   type PactPool,
@@ -35,7 +46,6 @@ import {
   TEXT_SETTERS,
   WINDOW_SIGNATURE,
 } from "../src/patches/hud-text.js";
-import { Rng } from "../src/rng.js";
 import { PatchableImage } from "../src/disc/image.js";
 import { loadGame } from "../src/game/load.js";
 import { inAll } from "../src/game/monster-rewards.js";
@@ -89,6 +99,8 @@ import {
   TIGREX_DROPS,
   PERK,
 } from "./pact-helpers.js";
+
+const DATA = fileURLToPath(new URL("../../../data", import.meta.url));
 
 /** A quest over a box of `boxSlots`, searched by the game's routine, or by the blob where it's null. */
 const boxQuest = (boxSlots = 800, freeSlotFn: number | null = FREE_SLOT_FN) =>
@@ -146,6 +158,36 @@ test("equipment is offered only while the box has room for it", () => {
     assert.deepEqual([...q.cpu.bytes(EQUIPMENT_BOX, 799 * 12)], before.slice(0, 799 * 12));
     assert.equal(q.cpu.u32(EQUIPMENT_BOX + 799 * 12), 0);
   }
+});
+
+test("each of a rank's owned pieces is found among many, whatever its type", () => {
+  const pieces = [0, 4, 5, 6].flatMap((type) =>
+    Array.from({ length: 75 }, (_, k) => ({
+      ...POOL[0]![3]![0]!,
+      type,
+      id: 3 + k * 7,
+      name: `Piece ${type}-${k + 100}`,
+      materials: [202],
+    })),
+  );
+  const pool: PactPool = [[[], [], [], pieces], POOL[1]!, POOL[2]!];
+  const q = quest(pool);
+  q.perks(PERK.armory);
+  const left = [0, 149, 299]; // the first, one between and the last
+  pieces.forEach((e, k) => {
+    if (left.includes(k)) return;
+    q.cpu.setU32(EQUIPMENT_BOX + k * 12, 1 | (e.type << 8) | (e.id << 16));
+  });
+  const seen = { new: 0, had: 0 };
+  for (let n = 1; n <= 400; n++) {
+    q.setUpQuest(90000 + n);
+    q.settle();
+    for (const o of offers(q.frame())) {
+      const at = pieces.findIndex((e) => o.reward.startsWith(e.name) && !JACKPOT.test(o.penalty));
+      if (at >= 0) seen[left.includes(at) ? "new" : "had"]++;
+    }
+  }
+  assert.ok(seen.new > 20 && seen.had < seen.new / 3, JSON.stringify(seen));
 });
 
 test("a piece the hunter already has comes up far less than a new one", () => {
@@ -347,7 +389,6 @@ test("the pool has a boss's pieces for its own quests alone, tied by its parts",
     pactPool(
       new Map(),
       gear,
-      new Rng("fatalis"),
       new Map(),
       new Map(),
       quests,
@@ -406,30 +447,6 @@ test("a slaying of small monsters pays its rank's top rarity next to never, a hu
     last.good > 200 && last.top > 0 && last.top < last.good / 20,
     `at the rank's last stars, the rarity below: ${JSON.stringify(last)}`,
   );
-});
-
-test("the pool's pieces for a slaying of small monsters stop short of the rank's top rarity", () => {
-  const blade = (id: number, rarity: number, material: number) => ({
-    type: 5,
-    id,
-    name: `Blade ${id}`,
-    rarity: rarity - 1,
-    materials: [material],
-  });
-  const gear = [
-    ...[4, 4, 4, 4, 5, 5, 5, 5].map((rarity, k) => blade(1 + k, rarity, 10)),
-    // Enough of nobody's that a rarity isn't filled with the quest's own.
-    ...Array.from({ length: 200 }, (_, k) => blade(100 + k, 4, 99)),
-  ];
-  const tied = (slaying: boolean) => {
-    const pool = pactPool(new Map(), gear, new Rng("slay"), new Map(), new Map(), [
-      { band: "low", stars: 1, items: new Set([1]) },
-      { band: "low", stars: 5, items: new Set([10]), slaying },
-    ]);
-    return pool[0]![3]!.filter((e) => e.materials!.includes(10)).map((e) => e.rarity);
-  };
-  assert.ok(tied(true).filter((r) => r === 4).length >= RELATED_PIECES);
-  assert.ok(!tied(false).includes(4), "a hunt at those stars has the top's alone");
 });
 
 test("a jackpot on a slaying of small monsters pays its item, never a piece", () => {
@@ -554,7 +571,7 @@ test("what's gathered comes in piles where a few of it aren't worth a hard penal
   const quests = [
     { band: "low" as const, stars: 1, items: new Set([4]), gathered: new Set([1, 2, 3]) },
   ];
-  const pool = pactPool(values, [], new Rng("piles"), new Map(), tied, quests);
+  const pool = pactPool(values, [], new Map(), tied, quests);
   assert.deepEqual(
     pool[0]![2]!.map((e) => [e.id, e.amount]),
     [
@@ -581,11 +598,61 @@ test("a piece is the monster's whose parts it takes most of, and each hunt has i
   });
   // 1 takes a part of the first monster's, but more of the second's.
   const equipment = [blade(1, [10, 20, 21]), blade(2, [10, 11]), blade(3, [50])];
-  const pool = pactPool(new Map(), equipment, new Rng("parts"), new Map(), new Map(), quests);
+  const pool = pactPool(new Map(), equipment, new Map(), new Map(), quests);
   assert.deepEqual(
     pool[0]![3]!.map((e) => [...e.materials!].sort()),
     [[20, 21], [10, 11], []],
   );
+});
+
+test("a piece keeps everything that ties it to a quest, however many", () => {
+  const low = { band: "low" as const, stars: 1 };
+  const hunt = (...ids: number[]) => ({ ...low, items: new Set(ids), own: new Set(ids) });
+  const quests = [
+    ...[10, 20, 30, 40, 50].map((id) => hunt(id)),
+    { ...low, items: new Set([60]), slaying: true },
+    { ...low, items: new Set([70]), gathered: new Set([1, 2]) },
+    { ...low, items: new Set([70]), gathered: new Set([3]) },
+  ];
+  const materials = [1, 2, 3, 10, 20, 30, 40, 50, 60];
+  const blade = { type: 5, id: 1, name: "Blade", rarity: 0, materials };
+  const pool = pactPool(new Map(), [blade], new Map(), new Map(), quests);
+  assert.deepEqual(pool[0]![3]![0]!.materials, [
+    ...[1, 2, 3].map((id) => id | GATHERED),
+    ...[10, 20, 30, 40, 50], // not 60, the slaying's: the piece is the five monsters'
+  ]);
+  const nobodys = pactPool(
+    new Map(),
+    [{ ...blade, materials: [1, 60, 70] }],
+    new Map(),
+    new Map(),
+    quests,
+  );
+  assert.deepEqual(
+    nobodys[0]![3]![0]!.materials,
+    [1 | GATHERED, 60],
+    "no monster's: what few quests give, not what many do",
+  );
+});
+
+test("the blob reads a piece's list of materials to its last, and no further", () => {
+  const piece = (id: number, name: string, materials: number[]) => ({
+    ...POOL[0]![3]![0]!,
+    id,
+    name,
+    materials,
+  });
+  // Only 202 is the hunt's; the next list starts with it.
+  const pieces = [
+    piece(40, "Long List", [900, 901, 902, 903, 904, 202]),
+    piece(41, "Not Its", [905, 906]),
+    piece(42, "Its Own", [202, 907]),
+  ];
+  const q = quest([[[], [], [], pieces], POOL[1]!, POOL[2]!]);
+  q.perks(PERK.armory);
+  const seen = tally(q, 800, { long: "Long List", not: "Not Its", own: "Its Own" });
+  assert.ok(seen.long > 20 && seen.own > 20, JSON.stringify(seen));
+  assert.ok(seen.not * 8 < seen.long, `only the rare card's: ${JSON.stringify(seen)}`);
 });
 
 test("a gathering quest pays what its points give and pieces made from it, seldom its large monster's", () => {
@@ -663,7 +730,6 @@ test("a gathering quest's pieces take what's gathered, and no monster's parts", 
   const pool = pactPool(
     new Map(),
     [blade(1, [10, 12]), blade(2, [10, 60]), blade(3, [11, 70])],
-    new Rng("gathered"),
     new Map(),
     new Map(),
     quests,
@@ -675,7 +741,7 @@ test("a gathering quest's pieces take what's gathered, and no monster's parts", 
   );
 });
 
-test("a piece keeps its monster's parts where they can be gathered too, and its rank's rarest gathered materials", () => {
+test("a piece keeps its monster's parts where they can be gathered too, and all its rank's gathered materials", () => {
   const low = { band: "low" as const, stars: 1 };
   const pool = pactPool(
     new Map(),
@@ -683,7 +749,6 @@ test("a piece keeps its monster's parts where they can be gathered too, and its 
       { type: 5, id: 1, name: "Scale Blade", rarity: 0, materials: [60, 61] },
       { type: 5, id: 2, name: "Ore Blade", rarity: 0, materials: [5, 10, 11, 12] },
     ],
-    new Rng("both"),
     new Map(),
     new Map(),
     [
@@ -699,7 +764,7 @@ test("a piece keeps its monster's parts where they can be gathered too, and its 
     pool[0]![3]!.map((e) => e.materials),
     [
       [60 | GATHERED, 61 | GATHERED, 60, 61],
-      [11 | GATHERED, 12 | GATHERED],
+      [10 | GATHERED, 11 | GATHERED, 12 | GATHERED],
     ],
   );
 });
@@ -720,11 +785,11 @@ test("the pool has pieces made from each quest's materials, and tells the blob w
       materials: [50, 100 + n],
     })),
   );
-  const pool = pactPool(new Map(), equipment, new Rng("kin"), new Map(), new Map(), quests);
+  const pool = pactPool(new Map(), equipment, new Map(), new Map(), quests);
   const pieces = pool[0]![3]!;
   for (const n of quests.keys()) {
     const related = pieces.filter((e) => e.materials!.includes(100 + n));
-    assert.equal(related.length, RELATED_PIECES, `hunt ${n}`);
+    assert.equal(related.length, 10, `hunt ${n}: every piece, none left out`);
   }
   assert.ok(
     pieces.every((e) => !e.materials!.includes(50)),
@@ -733,12 +798,13 @@ test("the pool has pieces made from each quest's materials, and tells the blob w
 
   const piece = { id: 1, type: 5, amount: 1, name: "A" };
   const bytes = encodePieceMaterials([
-    [[], [], [], [piece, { ...piece, materials: [7, 8] }]],
+    [[], [], [], [piece, { ...piece, materials: [7, 8] }, { ...piece, materials: [7, 8] }]],
     [[], [], [], [{ ...piece, materials: [9] }]],
     [[], [], [], []],
   ]);
   const words = Array.from({ length: bytes.length / 2 }, (_, k) => bytes.readUInt16LE(k * 2));
-  assert.deepEqual(words, [0, 2, 3, 0, 0, 0, 0, 7, 8, 0, 0, 9, 0, 0, 0]);
+  // The ranks' first pieces, where each piece's list starts, then the lists.
+  assert.deepEqual(words, [0, 3, 4, 7, 8, 8, 10, LAST, 7, 8 | LAST, 9 | LAST]);
 });
 
 test("an item reward goes past the quest's own 16 reward slots when they're full", () => {
@@ -1289,7 +1355,7 @@ test("the pool: items by rank and worth, equipment by rarity, wearable by anyone
     ...[1, 2, 3, 5, 6, 7].map((itemId) => ({ band: "low" as const, itemId })),
     { band: "high" as const, itemId: 4 },
   ]);
-  const pool = pactPool(values, equipment, new Rng("pool"), new Map(), tied);
+  const pool = pactPool(values, equipment, new Map(), tied);
   const ids = (b: number, k: number) => pool[b]![k]!.map((e) => e.id);
   assert.deepEqual(
     [0, 1, 2].map((g) => ids(0, g)),
@@ -1343,7 +1409,6 @@ test("no reward gives more than a third of what the recipes need of an item", ()
   const pool = pactPool(
     values,
     [],
-    new Rng("demand"),
     new Map([
       [1, 2],
       [2, 1],
@@ -1356,7 +1421,7 @@ test("no reward gives more than a third of what the recipes need of an item", ()
     [],
     "nor where 1 is worth too little",
   );
-  const loose = pactPool(values, [], new Rng("demand"), new Map([[2, 5]]), tied);
+  const loose = pactPool(values, [], new Map([[2, 5]]), tied);
   assert.deepEqual(
     loose[0]![2]!.map((e) => [e.id, e.amount, e.most]),
     [[2, 3, 5]],
@@ -1421,7 +1486,6 @@ test("a middling penalty gives few of what seldom drops, a light one none", () =
   const pool = pactPool(
     values,
     [],
-    new Rng("scarce"),
     new Map([1, 2, 3, 7].map((id) => [id, 30])),
     tied,
     [],
@@ -1442,8 +1506,16 @@ test("a middling penalty gives few of what seldom drops, a light one none", () =
       [[3, 1, 30]],
     ],
   );
+  assert.deepEqual(
+    pool[0]!.slice(0, 3).map((grade) => grade.map((e) => e.few)),
+    [[undefined], [undefined, undefined, undefined], [1]],
+    "the hardest grade's keeps its amount, and says what a middling one raised to it gives",
+  );
+  const packed = encodePactPool(pool);
+  const plate = packed.readUInt16LE(56 + packed.readUInt16LE(2 * 4) * 2);
+  assert.deepEqual([plate >> 15, (plate >> 2) & 3, plate & 3], [1, 1, 1]);
   const unused = new Map<number, number>();
-  const loose = pactPool(values, [], new Rng("s"), unused, tied, [], none, none, none, caps);
+  const loose = pactPool(values, [], unused, tied, [], none, none, none, caps);
   assert.equal(
     loose[0]![1]!.find((e) => e.id === 1)?.amount,
     5,
@@ -1583,7 +1655,7 @@ test("the pool keeps every tied item that fits a grade, whatever rank it's from"
     { band: "low", itemId: 5000 }, // past the tied bits: left out
   ]);
   assert.deepEqual([...tied.get("low")!].sort(), [1, 2]);
-  const pool = pactPool(values, [], new Rng("tied"), new Map(), tied);
+  const pool = pactPool(values, [], new Map(), tied);
   const grade1 = pool[0]![0]!.map((e) => e.id);
   assert.deepEqual(grade1, [1, 2], "both tied items, and only them");
 
@@ -1629,7 +1701,7 @@ test("the Training School's tokens: what it gives with no price that stacks, in 
     ["low", both],
     ["high", both],
   ] as const);
-  const pool = pactPool(values, [], new Rng("tokens"), new Map(), tied, [], new Set(), tokens);
+  const pool = pactPool(values, [], new Map(), tied, [], new Set(), tokens);
   const ids = (band: number, g: number) => pool[band]![g]!.map((e) => [e.id, e.amount]);
   assert.deepEqual(ids(0, 0), [[884, 3]]);
   assert.deepEqual(ids(0, 1), []);
@@ -1846,22 +1918,32 @@ test("names that share words are packed, and read the same on the cards", () => 
 });
 
 test("the pool keeps every tied item, and stays within its u16 offsets", () => {
-  // The widest a seed can make it: every named item tied at every rank,
-  // priced to fit a grade, and 12 pieces of every rarity.
+  // Wider than any disc's: every named item tied at every rank, priced to fit
+  // a grade, and every weapon and armor of the game by its own name.
   const ids = Array.from({ length: 1116 }, (_, k) => k + 1);
   const values = new Map(ids.map((id) => [id, { price: 4800, carry: 99 }]));
   const tied = tiedItems(
     (["low", "high", "g"] as const).flatMap((band) => ids.map((itemId) => ({ band, itemId }))),
   );
-  const equipment = Array.from({ length: 11 }, (_, rarity) =>
-    Array.from({ length: 12 }, (_, k) => ({
-      type: 5,
-      id: 1000 + rarity * 12 + k,
-      name: `Piece ${rarity} ${k} of a long name`.slice(0, 28),
-      rarity,
+  const strings = readRawData<Record<string, Record<string, string>>>(DATA, "strings", "en.json");
+  const equipment = [
+    "leggings",
+    "helmet",
+    "plate",
+    "gauntlets",
+    "waist",
+    "melee",
+    "ranged",
+  ].flatMap((table, type) =>
+    Object.entries(strings[table]!).map(([id, name]) => ({
+      type,
+      id: Number(id),
+      name,
+      rarity: Number(id) % 10,
     })),
-  ).flat();
-  const pool = pactPool(values, equipment, new Rng("cap"), new Map(), tied);
+  );
+  assert.ok(equipment.length > 3400, `${equipment.length} pieces`);
+  const pool = pactPool(values, equipment, new Map(), tied);
   const grade = pool[1]![0]!;
   assert.ok(grade.length > 200, `${grade.length} tied items, none sampled out`);
   assert.equal(new Set(grade.map((e) => e.id)).size, grade.length, "each item once");
@@ -1877,7 +1959,8 @@ test("the pool keeps every tied item, and stays within its u16 offsets", () => {
   assert.throws(() => encodePactPool([[huge, [], [], []]]), /64 KB/);
   // Nor more pieces for a rank than the blob can mark as owned.
   const pieces = huge.slice(0, RANK_PIECES + 1).map((e) => ({ ...e, type: 5 }));
-  assert.throws(() => encodePactPool([[[], [], [], pieces]]), /past its 256/);
+  assert.throws(() => encodePactPool([[[], [], [], [pieces[1]!, pieces[0]!]]]), /in order/);
+  assert.throws(() => encodePactPool([[[], [], [], pieces]]), /past its 2048/);
 });
 
 test("an item's record marks it an Account Item by its flag bit alone", () => {
@@ -1904,7 +1987,7 @@ test("an Account Item is never in the pool, at any grade, so no reward or jackpo
     [262, { price: 2500, carry: 99 }], // as much, not one
   ]);
   const tied = tiedItems([261, 262].map((itemId) => ({ band: "low" as const, itemId })));
-  const pool = pactPool(values, [], new Rng("account"), new Map(), tied);
+  const pool = pactPool(values, [], new Map(), tied);
   const items = pool[0]!
     .slice(0, 3)
     .flat()
@@ -1930,6 +2013,43 @@ for (const region of ["EU", "US", "JP", "FUC"] as const) {
       const values = readItemValues(game.eboot, findItemTable(game)!);
       const marked = [...values].filter(([, v]) => v.account).map(([id]) => id);
       assert.deepEqual(marked, ACCOUNT_ITEMS);
+    },
+  );
+
+  test(
+    `${region}: a hunt's pact can pay every piece made from its monster's parts: Yama Tsukami's`,
+    { skip: disc.skip },
+    async () => {
+      const game = await load();
+      const { pool, quests } = readPactPool(game, new Edits(game), findItemTable(game)!);
+      assert.ok(encodePactPool(pool).length < 0xf000, "well within its 64 KB");
+      const materials = encodePieceMaterials(pool).length;
+      assert.ok(
+        materials < 18 * 1024,
+        `${materials} bytes: PER_DISC (blob-room.test.ts) counts them`,
+      );
+      const { own } = quests.find((q) => q.band === "g" && q.own?.has(770))!; // AncientDrgnwood
+      const top = pool[2]![3]!.filter(
+        (e) => e.rarity === 10 && e.materials!.some((id) => own!.has(id)),
+      );
+      // Every piece, by its recipes, for every hunt.
+      const made = pieceMaterials(game.eboot, game.resolver);
+      pool.forEach((kinds, b) => {
+        const hunts = quests.flatMap((q) => (q.own && q.band === POOL_BANDS[b] ? [q.own] : []));
+        for (const e of kinds[3]!.filter((e) => !e.boss)) {
+          const parts = mainParts(new Set(made.get(pieceKey(e.type, e.id))), hunts);
+          for (const own of hunts.filter((h) => [...parts].some((id) => h.has(id)))) {
+            assert.ok(
+              e.materials!.some((id) => own.has(id)),
+              `${e.name}: a hunt never pays it`,
+            );
+          }
+        }
+      });
+      // The longsword, lance, gunlance and horn among the first; the bow and heavy bowgun the others.
+      assert.ok(top.filter((e) => e.type === 5).length >= 8, `${top.length} pieces`);
+      assert.ok(top.filter((e) => e.type === 6).length >= 4);
+      assert.deepEqual([...new Set(top.map((e) => e.type))], [0, 1, 2, 3, 4, 5, 6]);
     },
   );
 

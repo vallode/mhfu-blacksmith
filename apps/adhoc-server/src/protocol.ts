@@ -23,6 +23,11 @@ export const OPCODE_SCAN = 4;
 export const OPCODE_SCAN_COMPLETE = 5;
 export const OPCODE_CONNECT_BSSID = 6;
 export const OPCODE_CHAT = 7;
+/**
+ * The server's own check of its ports (server/self-check.ts), as the first byte on either: sent back
+ * to this machine alone, and the connection closed. PPSSPP begins neither with it.
+ */
+export const CHECK_BYTE = 0x7f;
 
 export const NICKNAME_LEN = 128;
 export const GROUP_LEN = 8;

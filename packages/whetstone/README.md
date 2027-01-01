@@ -205,7 +205,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`hud.statusNumbers`](docs/hud.md#damage-numbers)                               | `false`  | With damage numbers, the poison, paralysis, sleep and KO each hit builds, as `+` amounts after its number                                                                                                                                                                                              |
 | [`hud.comradeNumbers`](docs/hud.md#damage-numbers)                              | `false`  | With damage numbers, your Felyne Comrade's hits show too, smaller and in green                                                                                                                                                                                                                         |
 | [`hud.attackHitboxes`](docs/hud.md#attack-hitboxes)                             | off      | Ring every monster attack that can hit right now: on the ground, with a trail, or in the air                                                                                                                                                                                                           |
-| [`hud.monsterShadows`](docs/monster-shadows.md)                                 | `on`     | In a quest, a monster's shadow is its own shape and moves as it does, where the game lays one round one under every monster; `soft`: softer edges, `off`                                                                                                                                               |
+| [`hud.monsterShadows`](docs/monster-shadows.md)                                 | `on`     | In a quest, a monster's or hunter's shadow is its own shape and moves as it does, where the game lays round ones; `soft`: softer edges, `off`                                                                                                                                                          |
 | [`hud.silhouette`](docs/hud.md#hunter-silhouette)                               | `off`    | Your hunter shows faintly where something solid hides them: `white`, `blue`, `green`, `gold` or `red`                                                                                                                                                                                                  |
 | [`hud.areaExits`](docs/hud.md#area-exit-glow)                                   | `false`  | The ground glows where you pass into the next area                                                                                                                                                                                                                                                     |
 | [`hud.sharpnessEdge`](docs/hud.md#sharpness-edge)                               | `false`  | The blade's edge shows how much of the current sharpness colour is left                                                                                                                                                                                                                                |
@@ -222,7 +222,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`pact.enabled`](docs/pact.md)                                                  | on       | Hunter's Pact: penalties at each quest's start, each paying a reward                                                                                                                                                                                                                                   |
 | [`quests.keyLabel`](docs/quests.md#key-quests)                                  | on       | A yellow ★ in the quest counter's card's top right corner when it shows a key quest                                                                                                                                                                                                                    |
 | [`quests.endless`](docs/quests.md#endless-hunts)                                | on       | Endless hunts on the Guild's 5★, 8★ and G★3 boards: monsters keep coming until you end it, the rewards paid in one pile; off in randomfu                                                                                                                                                               |
-| [`quests.emergency`](docs/emergency-quests.md)                                  | on       | A High or G Rank hunt may end with an offer of a second, harder one: its rewards are the stake, paid twice on a win and gone on a loss; off in randomfu                                                                                                                                                |
+| [`quests.emergency`](docs/emergency-quests.md)                                  | on       | A High or G Rank hunt may end with an offer of a second, harder one: its rewards are the stake, paid twice on a win (a pact's items once) and gone on a loss; off in randomfu                                                                                                                          |
 | [`quests.liverOfLegend`](docs/quests.md#liver-of-legend)                        | on       | The Village 2★ Liver of Legend! is no longer a key quest; Cephalos come at you instead of swimming off, and carve twice; off in randomfu                                                                                                                                                               |
 | [`quests.alternativeGoals`](docs/quests.md#alternative-goals)                   | on       | Sinking Feeling (Village 1★) clears when its Tigrex is hunted as well as by its delivery; off in randomfu                                                                                                                                                                                              |
 | [`quests.earlyTigrex`](docs/urgent-quests.md#early-tigrex)                      | on       | Once Sinking Feeling's Tigrex is hunted, the Village Chief offers to count Absolute Power (Village 5★) as cleared; off in randomfu                                                                                                                                                                     |
@@ -290,6 +290,7 @@ Several mods run as blob code on the code loader (see "Code loader").
 | [`online.marks`](docs/online-hall.md#hunter-marks)                              | on       | A mark from Whetstone's server, such as Early Tester or Hall Regular, on a linked hunter's name tag online in place of the weapon icon, on its quest name plate too while Signal bars is off, and on its tag in the village                                                                            |
 | [`online.signal`](docs/online-hall.md#signal-bars)                              | on       | In an online quest, three bars in place of the weapon icon on each hunter's name plate show their round trip to Whetstone's server, timed by each disc itself; switchable in game (START → Whetstone). Off, the others still see your bars                                                             |
 | [`online.away`](docs/away-hunters.md)                                           | on       | In the village and the Online Gathering Hall, a hunter whose player has pressed nothing for 3 minutes has a dimmed name with small z's after it                                                                                                                                                        |
+| [`online.languages`](docs/languages.md)                                         | on       | Players tick the languages they speak (START → Whetstone → Online, or □ on the list of halls): short codes over their name in the village and the hall (Language tags hides them), and each hall's on the list of halls and Mossie's card, the shared ones in yellow                                   |
 | [`online.hallMoves`](docs/hall-moves.md)                                        | on       | In the Online Gathering Hall, other hunters are seen starting, walking and stopping about when they do, not two thirds of a second later                                                                                                                                                               |
 | [`online.huntRejoin`](docs/hunt-rejoin.md)                                      | on       | A hunter who loses connection in an online quest gets back into it by themselves once they're reachable again, while the hunt goes on; their place in the hall is kept for 5 minutes. Everyone in the party needs a disc that has it                                                                   |
 | [`online.eventQuests`](docs/online-hall.md#event-quests-from-the-server)        | on       | The Event Quest board also lists the quests Whetstone's server hands out, such as weekly challenges, while Online is on                                                                                                                                                                                |
@@ -334,7 +335,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [Buff timers](docs/buff-timers.md)
 - [When the HUD shows](docs/hud-display.md): Health and stamina; Sharpness and ammo; Names and buffs; The minimap; The item bar; The item bar's place
 - [HUD and area map](docs/hud.md): Monster health; Damage numbers; HUD size; Minimap size; Attack hitboxes; Hunter silhouette; Area exit glow; Sharpness edge; Nodes on the map; Paint
-- [Monster shadows](docs/monster-shadows.md): shadows of a monster's own shape, how they're drawn and what they cost
+- [Shadows](docs/monster-shadows.md): monsters' and hunters' shadows of their own shape, how they're drawn and what they cost
 - [START menu, buttons and accessibility](docs/start-menu.md): The START menu entry; Sound volume; Welcome window; Button icons; Light sensitivity mode; Colour-blind mode
 - [Localization](docs/localization.md): community-driven in-game translations, link-time string pools, `l10n` CLI and font rules
 - [The hunter](docs/hunter.md): Element by motion value; Hunting Horn rework; Sharpening strokes; Loaded Gunlance; Damage mitigation; True raw and element; Face, gender, voice and name; Hide helmet; Left-handed
@@ -381,6 +382,7 @@ was found in the game files for it. The pages, and the sections on them:
 - [Joining a hunt under way](docs/hunt-rejoin.md): Back into a hunt
 - [Online Gathering Hall](docs/online-hall.md): the hall list, who's in each hall, hunter marks, event quests, joining
 - [Away hunters](docs/away-hunters.md): the dimmed name and z's of a hunter who has pressed nothing for 3 minutes
+- [Languages](docs/languages.md): the languages a player speaks, over their name and on the list of halls
 - [Hunters on time](docs/hall-moves.md): the others in the Online Gathering Hall seen to start, walk and stop when they do
 
 ## Making event quests
@@ -546,6 +548,12 @@ toolchain and what else was tried.
   file; a new one takes the next format number and the old ones stay
   readable.
 
+## Playing a checkout
+
+`pnpm play` builds the disc of the checkout it's run in, uncommitted changes
+included, and opens it in PPSSPP (macOS) with your own save: `scripts/play.ts`.
+It's FUComplete's; `pnpm play eu` and `pnpm play jp` are the others.
+
 ## Hunting bugs
 
 `pnpm hunt run` lets bots loose on the EU disc in headless PPSSPP and keeps a
@@ -583,11 +591,9 @@ rebuild it too after changing a header (`pnpm --filter randomfu blob`).
 A refactor shouldn't change a byte of any disc. `pnpm check:discs` makes the
 disc players get, Whetstone's defaults, from each of your own disc images, in
 this checkout and in the commit the branch left `origin/main` at, and compares
-their hashes and logs. That is the whole check: players get only the
-defaults, and randomfu isn't being worked on. `--all`, which makes about 130
-discs from each instead (each mod alone, everything on and off, randomfu's
-presets on two seeds) and takes several minutes, is run only when the user
-asks for it. It writes no discs; `scripts/check-discs.mjs` has its
+their hashes and logs. `--all` makes about 130 discs from each instead (each
+mod alone, everything on and off, randomfu's presets on two seeds) and takes
+several minutes. It writes no discs; `scripts/check-discs.mjs` has its
 options. A change meant to alter the discs runs `pnpm check:discs --fit`
 instead, which only checks that the disc with the defaults (and with `--all`,
 with everything on) is made, with nothing left out.
