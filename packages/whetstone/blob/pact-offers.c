@@ -139,18 +139,23 @@ static int is_from(u32 n, int where) {
   return is_related(n, where) && (where == FROM_PARTS || !is_related(n, FROM_PARTS));
 }
 
-static u8 doubled; /* the card pays the grade below its own, twice as many (items_of) */
+static u8 doubled; /* the card pays the grade below its penalty's weight, twice as many (items_of) */
 /* Whether a reward can give more of an item than its entry does: its limit is past that (pactPool). */
 static int has_more(const rf_entry *e) { return !e->extra || e->extra > e->amount; }
+static u8 no_rare; /* the card's penalty isn't a hard one: nothing that seldom drops (items_of) */
+/* Whether the card can pay the item entry `v`: the quest's, and one its penalty may (items_of). */
+static int item_payable(u32 v) {
+  const rf_entry e = entry(v);
+  return item_fits(v) && (!doubled || has_more(&e)) && (!no_rare || !e.rare);
+}
 
 /* Whether offer k can give entry `n` of `s`: an item tied to this quest or a piece that fits, no other offer's. */
 static int can_give(u32 k, const rf_span *s, u32 n, int where) {
   const u32 v = s->first + n;
   if (v >= pool_head()->entries) {
     if (!piece_fits(n) || !is_from(n, where)) return 0;
-  } else {
-    const rf_entry e = entry(v);
-    if (!item_fits(v) || (doubled && !has_more(&e))) return 0;
+  } else if (!item_payable(v)) {
+    return 0;
   }
   return !offered(k, v);
 }
@@ -189,26 +194,29 @@ static int items_fit(u32 k, u32 grade) {
   const rf_span *s = span(band, grade);
   for (u32 j = 0; j < s->count; j++) {
     const u32 v = s->first + j;
-    const rf_entry e = entry(v);
-    if (item_fits(v) && (!doubled || has_more(&e)) && !offered(k, v)) return 1;
+    if (item_payable(v) && !offered(k, v)) return 1;
   }
   return 0;
 }
 
 /*
- * The items offer k pays for penalty `p`: its grade's, or where the quest has
- * none left, the grade below's, more of them (item_amount), so none already at
- * its limit: a hard penalty never pays the one skull a middling one does. 0 for
- * none. Sets `doubled`, for the draw from them (pay_as).
+ * The items offer k pays for penalty `p`: from its grade down, the first grade
+ * the quest has one left in, to the one below the penalty's own weight. Below
+ * that weight it pays more of them (item_amount), so none already at its limit:
+ * a hard penalty never pays the one skull a middling one does. What seldom
+ * drops is for the hard penalties (by weight) and the jackpots. All by weight,
+ * so Master's Due, which only starts a grade higher, never costs a card its
+ * item. 0 for none. Sets `doubled` and `no_rare`, for the draw from them (pay_as).
  */
 static const rf_span *items_of(u32 k, u32 p) {
-  const u32 g = grade(p) - 1;
+  const u32 own = penalty[p].weight - 1, least = own ? own - 1 : 0;
+  no_rare = penalty[p].weight < 3;
+  for (u32 g = grade(p); g-- > least;) {
+    doubled = g < own;
+    if (items_fit(k, g)) return span(band, g);
+  }
   doubled = 0;
-  if (items_fit(k, g)) return span(band, g);
-  doubled = 1;
-  const rf_span *s = g && items_fit(k, g - 1) ? span(band, g - 1) : 0;
-  if (!s) doubled = 0;
-  return s;
+  return 0;
 }
 
 /*
@@ -228,7 +236,7 @@ static rf_offer pay_as(u32 k, u32 p, u32 kind, u32 used) {
   if (kind == R_ITEM) {
     const rf_span *s = items_of(k, p);
     if (s) v = draw_entry(k, s, FROM_ANY);
-    doubled = 0;
+    doubled = no_rare = 0;
   }
   if (kind == R_EQUIPMENT && piece_room(k)) v = choose_piece(k);
   if (v != NONE) {
@@ -249,7 +257,7 @@ static rf_offer pick(u32 k, u32 p, u32 *used) {
   if (draws_of(p) <= room && !(*used & (1u << R_DRAWS))) options[n++] = R_DRAWS;
   /* Things to get come up twice as often as bonuses. */
   if (items_of(k, p)) options[n++] = R_ITEM, options[n++] = R_ITEM;
-  doubled = 0;
+  doubled = no_rare = 0;
   while (n) {
     const u32 kind = options[random(n)];
     const rf_offer o = pay_as(k, p, kind, *used);
