@@ -582,8 +582,9 @@ Dire monster:
   can enter, it leaves within two seconds and takes the shortest route to
   yours (a bit quicker than usual), whether its species flies between areas
   or moves along exit paths (the dromes, Diablos, Gravios, Hermitaur,
-  Ceanataur, Kirin, Rajang, Bulldrome and the rest). Flyers update their
-  destination mid-flight if you move to another area they can reach. If it's
+  Ceanataur, Kirin, Rajang, Bulldrome and the rest). One that flies or leaps
+  there keeps to the shortest way as you move to other areas
+  ([In flight](monster-chase.md#in-flight)). If it's
   the one that walked off, leaving you in the area you fought in, it waits
   ten seconds instead, as you're likely on your way after it. If you walk
   into an area it's waiting in, it stays there with you, and one on its way

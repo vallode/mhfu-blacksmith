@@ -876,10 +876,9 @@ static int chase(u8 *m, struct slot *s) {
     rf_monster_pace(m, CHASE_SPEED);
   }
   /*
-   * Mid-flight destination tracking: if the hunter moved to another reachable
-   * area while a flyer is already en route, update ROUTE_GOAL so it lands
-   * there or re-routes cleanly at the next area boundary. Online, by the
-   * console that runs it.
+   * One flying is kept on the shortest way to the hunter, wherever its script
+   * or the hunter's last area had it bound, and lands with them. Online, by
+   * the console that runs it.
    */
   if (mode == MODE_AREA && m[MONSTER_CONTROLLED]) {
     u16 *rg = (u16 *)(m + MONSTER_ROUTE_GOAL);
@@ -887,8 +886,8 @@ static int chase(u8 *m, struct slot *s) {
     if (rf_chase_turning(m)) {
       rf_chase_route(m, goal);
       *rg = goal; /* so it's kept up with as below */
-    } else if (!rf_chase_downed(m) && *rg < MAX_AREA && !rf_chase_same_stage(*rg, goal)) {
-      *rg = goal;
+    } else if (!rf_chase_downed(m)) {
+      rf_chase_redirect(m, goal);
     }
   }
   if (*stay > 0 || s->apart <= linger) return 0;
