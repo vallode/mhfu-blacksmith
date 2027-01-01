@@ -2,8 +2,9 @@
  * `node:fs` for the browser build. The randomizer reads two kinds of
  * vendored files at run time (the DATA.BIN file list and the name table);
  * the build embeds them and this serves them by the end of their path.
- * Binary files of the build (the cover art) are fetched by the worker and
- * handed over with `provideFile`. Anything else isn't available in the browser.
+ * Binary files of the build (the cover art and Pokke Village's night music)
+ * are fetched by the worker and handed over with `provideFile`. Anything else
+ * isn't available in the browser.
  */
 import filelist from "mhfu-extract/vendor/fuctool/filelist.csv";
 import names from "mhfu-extract/src/strings/names-en.json" with { type: "json" };
