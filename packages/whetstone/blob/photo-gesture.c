@@ -52,7 +52,6 @@ static const struct {
 #define HUNTER_ARMOR_JOINT_COUNT 0xb34
 #define ARMOR_JOINTS 11 /* kept: the game's table of hanging parts goes up to joint 10 */
 #define UNIT_DRAWN 2               /* of UNIT_FLAGS */
-#define UNIT_WORLD (UNIT_PLACE - 0x30) /* its world matrix, whose last row the place is */
 #define GESTURE_BLEND 6
 #define HUNTER_JOINTS 21
 

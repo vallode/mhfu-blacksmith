@@ -187,6 +187,7 @@ static inline u8 rf_warnings_left(s32 ticks) {
 /* A unit: monsters, hunters and Comrades share the layout. */
 #define UNIT_FLAGS 0x4           /* bit 0: active in the hunter's area (the map's test checks it) */
 #define UNIT_HIDDEN 0x4          /* of them: not drawn */
+#define UNIT_WORLD (UNIT_PLACE - 0x30) /* its world matrix, 4 x 4, row vectors: its last row is the place */
 #define UNIT_PLACE 0x40          /* f32 x, y, z: where code puts it */
 #define UNIT_JOINTS 0x190        /* its joints' array, JOINT_BYTES each */
 #define UNIT_JOINT_COUNT 0x1a4   /* u32: how many (rf_monster_joints, monsters.h) */

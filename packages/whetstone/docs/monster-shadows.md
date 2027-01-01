@@ -25,8 +25,8 @@ The addresses are in `src/patches/monster-shadows.ts`.
   bucket, which would cover it; and before the layer's effects, as dust and smoke
   are over the ground. Ours has each
   of them drawn once more and rewrites the commands that makes, in place in
-  the frame's list: only what places and draws the mesh stays, so it needs no
-  model of its own and is always in the monster's pose.
+  the frame's list: only what places and draws the mesh stays, so it's always in the unit's
+  pose. That's a hunter's way, and a monster's while its [shadow mesh](#shadow-meshes) can't be used.
 - **Flattened.** Each world matrix is projected onto the ground along the
   area's first light, which is among the monster's own commands. A low light's
   shadow leans no more than `SLANT`, so it stays by the monster.
@@ -69,8 +69,56 @@ own place is in the ground (as swimmers'), ground seen from below, or a display 
 over `ROOM` (176 KB of its 256), which only a crowd of large monsters gets near: then the darkest have shadows,
 and the nearest of those as dark.
 
+## Shadow meshes
+
+Laid flat, a body covers most of its shadow twice or more. So a monster's shadow is drawn from a mesh of
+its own: its model's triangles less those that never show, and with nothing but places and bones
+(`src/patches/shadow-mesh.ts`). Every monster has one but the Rocks (em29, a model with every
+kind in it and one shown), Kirin (the game's glow) and the Great Thunderbug (136 triangles, all of which show). Hunters have none.
+
+- **Which triangles** is worked out ahead: `scripts/shadow-mesh.ts` poses each model by
+  120 moments of its own motions, lays each flat along light from another side, and drops a triangle when
+  all it covers in every one is covered by others. It then holds what's left to 240
+  other poses, each part drawn apart by itself, and starts over with twice as many if one has under 98% of its shadow. Only a bit a triangle is
+  committed (`src/shadow-mesh-data.ts`); the mesh is built from the model on the player's disc, and left out if
+  that's another shape. A monster's other colours share its mesh.
+- **Joined up.** With no textures to tell them apart, a model's pieces are fewer draws: 27 a monster on average, where the
+  models have about 150. The GE works a vertex out over every bone of its draw, needed or not, so two draws are joined only where
+  that costs less than another draw and its bones would (`DRAW_COST`, `BONE_COST`). On as many bones as fit (8) there'd be
+  about 12 a monster, but 2.4 times the work on vertices.
+- **The pose** is the game's own: a joint's matrix at `+0x50` is what the game gives the GE for it, and the
+  unit's world matrix is at `+0x10`. So the monster's draw needn't be run again, but for
+  the light: that's kept as the world has it, and read anew every 4 frames (`LIT_FOR`), in turns: it changes as a monster goes about a cave, and one high up has its shadow moved far by a little of it.
+- **A part that's gone.** A monster's draw skips a mesh whose byte at `+0x2FF` is 0, or that its
+  table's `+0x70` turns down. The game does it to a severed tail's tip, one of two looks of em18, and
+  Nargacuga's first mesh. Those are drawn apart from the rest, and nothing is dropped for being behind them. With any
+  other mesh skipped, the shadow is made from the whole draw.
+- **On the disc.** The meshes are 1.8 MB, 5 to 54 KB each, and stay
+  [on the disc](code-loader.md#tables-read-from-the-disc). A kind's is read as one comes into view, 8 KB a frame (`PIECE`), into a
+  pool of 80 KB (`POOL`), where it takes the place of what was last in view longest ago, and never of
+  one seen in the last 150 frames. One that's another build's three times in a row isn't asked for again. Until it's read, if it can't
+  be, or with no room for it, the shadow is made from the whole draw, which looks the same.
+
+Over the 71 shapes the meshes have 24% fewer vertices than the models, 44% at most, and half the bones' parts of
+vertices for the GE to work out, 21% less at least. In poses they weren't fitted to they have 98% of the shadow at least, 99.98% on average.
+What all the shadows in view add to the display list's cost (EU, 2026-12-31, the same frames with and without them, by
+PPSSPP's count, which leaves the bones out; not timed on a PSP):
+
+| Fight                       | Less |
+| --------------------------- | ---: |
+| Khezu, Kelbi                |  26% |
+| Lao-Shan Lung               |  25% |
+| Rathalos, Remobras          |  22% |
+| Rathalos, Rathian, Vespoids |  18% |
+| Kushala Daora               |  17% |
+| Rusted Kushala Daora        |  17% |
+| Daimyo Hermitaur, Congas    |  11% |
+| Nargacuga, Kelbi            |  11% |
+
 ## Limits
 
+- The GE leaves out a triangle that reaches too far past the camera. In a shadow mesh there's no other behind it, so a
+  shadow right under the camera can lack a bit at the screen's edge.
 - Where the layer has ground close by, dust and smoke farther off are drawn before
   it, and so before the shadows, which darken them a little.
 - The shadow is flat, so it doesn't climb a wall or bend over a ledge: past an

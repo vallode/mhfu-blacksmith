@@ -21,12 +21,24 @@
  */
 import { decodeObjects } from "../blob/link.js";
 import { MONSTER_SHADOWS_OBJECTS } from "../blob/monster-shadows-object.js";
-import type { LoaderFeature } from "../mods.js";
+import { loadFileList } from "mhfu-extract/src/container/filelist.js";
+import { fnv1a } from "../hash.js";
+import type { FeatureContext, LoaderFeature } from "../mods.js";
+import { SHADOW_MESHES } from "../shadow-mesh-data.js";
 import { findStageCollision } from "./area-exits.js";
 import { findUnits } from "./extra-hunter.js";
 import { findSwapCall } from "./frames60.js";
 import { codeSegment, findUnique, maskImmediates } from "./mips.js";
 import { findMonsterExterns } from "./monster-hp.js";
+import { discPageReader } from "./disc-page.js";
+import {
+  modelHash,
+  packageModel,
+  SHADOW_MESH_POOL,
+  shadowMesh,
+  shadowModel,
+  type ShadowModel,
+} from "./shadow-mesh.js";
 import { prepareSilhouette } from "./silhouette.js";
 
 /**
@@ -61,13 +73,64 @@ export function findShadowDraw(gameSub: Buffer, loadBase: number): number | stri
   return draw;
 }
 
+/** The table of the blob's `rf_shadow_meshes`: a byte a species, its `SPECIES`, before the places. */
+export const SHADOW_MESH_SPECIES = 128;
+
+/** A package's model; null for one that can't be read, or has what a mesh can't: another's than the game's. */
+function modelOf(pac: Buffer): ShadowModel | null {
+  try {
+    const pmo = packageModel(pac);
+    return pmo && shadowModel(pmo);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The blob's `rf_shadow_meshes` and the file they're places in, from the
+ * disc's own models; less any whose model isn't the one its triangles were picked on
+ * (`src/shadow-mesh-data.ts`): that monster's whole model casts its shadow.
+ */
+export function shadowMeshes({ game, edits }: Pick<FeatureContext, "game" | "edits">) {
+  const files = new Map([...loadFileList(game.region)].map(([index, name]) => [name, index]));
+  const of = Buffer.alloc(SHADOW_MESH_SPECIES);
+  const places: number[] = [];
+  const meshes: Buffer[] = [];
+  let from = 0;
+  for (const picked of SHADOW_MESHES) {
+    let model: ShadowModel | undefined;
+    const same = picked.species.filter((id) => {
+      const file = files.get(`emmodel/em${String(id).padStart(2, "0")}.pac`);
+      if (file === undefined || file >= game.dataBin.fileCount) return false;
+      const own = modelOf(edits.dataFileOnce(file));
+      if (!own || modelHash(own) !== picked.hash) return false;
+      model = own;
+      return true;
+    });
+    if (!model) continue;
+    const mesh = shadowMesh(model, picked);
+    if (mesh.length > SHADOW_MESH_POOL) continue;
+    places.push(from, mesh.length, fnv1a(mesh));
+    for (const id of same) of[id] = places.length / 3;
+    meshes.push(mesh);
+    from += mesh.length;
+  }
+  const at = Buffer.alloc(places.length * 4);
+  places.forEach((v, k) => at.writeUInt32LE(v, k * 4));
+  return {
+    table: Buffer.concat([of, at]),
+    file: Buffer.concat(meshes),
+    species: of.filter(Boolean).length,
+  };
+}
+
 export const monsterShadowObjects = () => decodeObjects(MONSTER_SHADOWS_OBJECTS);
 
 export const monsterShadows: LoaderFeature = {
   title: "Shadows",
   on: (settings) => settings["hud.monsterShadows"] !== "off",
   inGame: true,
-  prepare: ({ game, settings }) => {
+  prepare: ({ game, settings, edits }) => {
     const mode = settings["hud.monsterShadows"];
     const eboot = game.eboot!;
     const scene = prepareSilhouette(eboot, "off");
@@ -84,9 +147,18 @@ export const monsterShadows: LoaderFeature = {
     if (typeof monsters === "string") return monsters;
     const units = findUnits(game);
     if (typeof units === "string") return units;
+    // Without the reader every monster's whole model casts its shadow.
+    const reader = discPageReader(eboot);
+    const read = typeof reader !== "string";
+    const meshes = read ? shadowMeshes({ game, edits }) : null;
     return {
-      objects: monsterShadowObjects(),
+      objects: [...monsterShadowObjects(), ...(read ? reader.objects : [])],
+      ...(meshes && {
+        data: { rf_shadow_meshes: meshes.table },
+        disc: { rf_shadow_mesh_file: meshes.file },
+      }),
       externs: {
+        ...(read && reader.externs),
         rf_shadows_list: scene.externs.rf_silhouette_list!,
         rf_shadows_camera: scene.externs.rf_silhouette_camera!,
         rf_shadows_scene: scene.externs.rf_silhouette_draw!,
@@ -107,7 +179,7 @@ export const monsterShadows: LoaderFeature = {
             "In a quest, monsters and hunters cast shadows of their own shape, not round ones; START → Whetstone → Shadows softens their edges or turns it off.",
           ],
           lines: [],
-          summary: `Shadows: ${mode} (change it in game)`,
+          summary: `Shadows: ${mode} (change it in game), ${meshes ? `${meshes.species} of ${SHADOW_MESHES.flatMap((m) => m.species).length} monsters' from meshes of their own (${meshes.file.length} bytes on the disc)` : `none from meshes of their own (${reader as string})`}`,
         },
       }),
     };

@@ -81,6 +81,11 @@ export class Edits {
     return this.files.get(index) ?? this.game.dataBin.read(index);
   }
 
+  /** As `dataFileNow`, but not kept in memory (`DataBin.readOnce`). */
+  dataFileOnce(index: number): Buffer {
+    return this.files.get(index) ?? this.game.dataBin.readOnce(index);
+  }
+
   /** Adds a file to the disc, or replaces one, outside DATA.BIN (an ISO path). */
   discFile(path: string, data: Buffer): void {
     this.discFiles.set(path, data);

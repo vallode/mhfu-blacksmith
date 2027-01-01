@@ -16,6 +16,11 @@
  * and overlapping shadows, from darkening it twice. A soft one is the same drawn
  * up to PASSES times, each a part as dark and from light a little to one side.
  *
+ * A monster with a shadow mesh (rf_shadow_meshes, src/patches/shadow-mesh.ts) is drawn from that
+ * instead: its model's own triangles but those a shadow never shows, on its joints' own matrices.
+ * The unit's draw is run only every few frames, for the light. The meshes stay on the disc, and those of
+ * the monsters in view are read into a pool.
+ *
  * The ground is a plane through the floor's heights round the monster
  * (floor.h). With no floor there, a monster in the ground, or a list nearly
  * full, the game's own disc is drawn.
@@ -25,6 +30,7 @@
 #include "rf-util.h"
 #include "floor.h"
 #include "who.h"
+#include "disc-page.h"
 
 typedef struct {
   float x, y, z;
@@ -39,6 +45,33 @@ extern const u8 rf_shadows_draw[];       /* the game's draw of a shadow */
 extern u8 *const rf_shadows_collision[]; /* the global holding the stage's collision */
 /* A constant, not an address: the disc's default, an index of `names`, + 1. */
 extern const u8 rf_shadows_mode[];
+
+/* A monster's shadow mesh, and what follows its head. */
+struct mesh {
+  u32 joints, meshes, count;
+  u32 together; /* the model's meshes that are drawn as one, a bit each: with one of them gone, this won't do */
+  struct batch {
+    u32 list; /* its display list, from the mesh's start */
+    u8 bones;
+    u8 of; /* the one mesh it's of, or TOGETHER */
+    u8 unused[2];
+    u8 bone[8]; /* the joint in each of the GE's bone matrices */
+  } batches[];
+};
+#define TOGETHER 0xff
+/* Where they are on the disc (LoaderPart.disc), from rf_shadow_mesh_file; not on every disc. */
+#define SPECIES 128 /* src/patches/monster-shadows.ts' SHADOW_MESH_SPECIES */
+struct meshes {
+  u8 of[SPECIES]; /* a species' place in `at`, + 1; 0 for one with none */
+  struct {
+    u32 from, bytes, check;
+  } at[];
+};
+extern const struct meshes rf_shadow_meshes[] __attribute__((weak));
+extern const u8 rf_shadow_mesh_file[] __attribute__((weak));
+__attribute__((weak)) s32 rf_disc_open(u32 at);
+__attribute__((weak)) u32 rf_disc_check(u32 from, const u8 *p, u32 bytes);
+void sceKernelDcacheWritebackAll(void);
 
 /* The Hunter's Pact's Cloaked (pact-cloak.c), when the disc has it. */
 __attribute__((weak)) u32 rf_pact_cloak_shown(const u8 *monster);
@@ -60,6 +93,10 @@ struct node {
 #define GLOW 4 /* Kirin's: light on the ground, which stays the game's */
 /* A unit's table: u8 alpha(unit), what its shadow is faded by. */
 #define UNIT_ALPHA (0x30 / 4)
+/* And int shows(unit, mesh): whether its draw draws the mesh, on top of MONSTER_SHOWN. */
+#define UNIT_SHOWS (0x70 / 4)
+#define MONSTER_SHOWN 0x2ff     /* u8 a mesh of its model: 0 for one that isn't drawn */
+#define JOINT_SKIN 0x50         /* a joint's matrix from the model's own vertices, as the GE is given it */
 
 /* The layers a shadow can be in, by the buckets each has (silhouette.ts checks). */
 #define LAYER 6
@@ -104,6 +141,10 @@ struct node {
 #define LEANS_TO 50.0f    /* and once it's higher, until by less than this */
 #define BESIDE 30.0f      /* a hunter's steep ground has to go on this far each way */
 #define UNEVEN 15.0f      /* to within this */
+/* The light is taken from a unit's own draw again after this many frames: it changes as they go about a cave, and
+   the shadow of one high up moves far for a little of it. Over HIGH it's taken every frame, or its shadow would go in steps. */
+#define LIT_FOR 4
+#define HIGH 500.0f
 #define FAR_MOVE 400.0f   /* a monster that moved this far in a frame starts afresh */
 
 /* The list's bytes there may be when another shadow goes in: the rest is for what's drawn after. */
@@ -121,6 +162,8 @@ struct node {
 #define ALPHA_TEST 0x22000000
 #define DEPTH_TESTED 0x23000000
 #define STENCIL 0x24000000
+#define BONE_NUMBER 0x2a000000
+#define BONE_DATA 0x2b000000
 #define WORLD_NUMBER 0x3a
 #define WORLD_DATA 0x3b
 #define PROJECTION_NUMBER 0x3e000000
@@ -165,9 +208,39 @@ static struct ground {
   float dark; /* how dark its shadow was, of 255 */
   u32 seen; /* the frame it was drawn */
   u32 cast; /* and the last its shadow was, not the disc */
+  vec3 light; /* the way light falls, in the world */
+  u32 lit;    /* the frame that was found; 0 for never */
 } grounds[MAX_SHADOWS];
 #define GROUNDS (sizeof grounds / sizeof *grounds)
 static u32 frames;
+
+/*
+ * The meshes in memory, by place in rf_shadow_meshes: those in view, and what they've left room for. One is
+ * put over others only once those are out of view this long, as the GE may be a frame behind. It's
+ * read a piece a frame, so a hunt doesn't wait for it: till it's whole the monster's own draw will do.
+ */
+#define POOL (80 * 1024) /* src/patches/shadow-mesh.ts' SHADOW_MESH_POOL */
+#define HELD 16 /* as many as fit: the smallest is 5 KB */
+#define OUT_OF_VIEW 150
+#define LINE 64u
+#define PIECE (8 * 1024u)
+static u8 pool[POOL] __attribute__((aligned(64)));
+static struct held {
+  u32 which; /* + 1; 0 for none */
+  u32 from, to;
+  u32 used; /* the frame it last was */
+} held[HELD];
+static struct held *reading; /* the one that isn't whole yet */
+static s32 read_fd;
+static u32 read_bytes, read_check; /* of it so far */
+/*
+ * After one that failed none is read for RETRY frames, and one that was something else, or past the file's end, TRIES times in
+ * a row never is again: a savestate from before the disc was patched again has another file's places.
+ */
+#define RETRY 30
+#define TRIES 3
+static u8 fails[SPECIES];
+static u32 wait;
 
 static u32 pass_bytes;  /* what the last frame's first pass took of the list */
 static u32 soft_passes; /* how many a soft shadow had in it */
@@ -296,6 +369,12 @@ static float out_of(const u8 *m, const struct ground *g, int *deep) {
 /* Of the units that are taken: a Comrade isn't one. */
 static int is_hunter(const u8 *unit) { return unit[UNIT_KIND] == 0; }
 
+static int moved_far(const struct ground *g, const u8 *m) {
+  const float *at = (const float *)(m + UNIT_POSITION);
+  const float x = at[0] - g->x, z = at[2] - g->z;
+  return x * x + z * z > FAR_MOVE * FAR_MOVE;
+}
+
 static struct ground *known(const u8 *m) {
   for (u32 k = 0; k < GROUNDS; k++)
     if (grounds[k].unit == m) return &grounds[k];
@@ -322,7 +401,9 @@ static struct ground *ground_of(const u8 *m, float lean_x, float lean_z) {
   }
   if (under || at[1] < y - SUNK) {
     /* As it comes up its shadow eases in, as one's does whose joints alone were under. */
-    *g = (struct ground){.unit = m, .x = at[0], .z = at[2], .y = y, .seen = frames, .cast = g->unit == m ? g->cast : 0};
+    const struct ground old = g->unit == m ? *g : (struct ground){0};
+    *g = (struct ground){.unit = m, .x = at[0], .z = at[2], .y = y, .seen = frames,
+                         .cast = old.cast, .light = old.light, .lit = old.lit};
     return 0;
   }
   /* In the air, the ground its shadow falls on is some way off. */
@@ -361,7 +442,7 @@ static struct ground *ground_of(const u8 *m, float lean_x, float lean_z) {
   const float mx = at[0] - g->x, mz = at[2] - g->z;
   /* What it was, where the monster is now. */
   const float was = g->y + g->slope_x * mx + g->slope_z * mz;
-  if (afresh || mx * mx + mz * mz > FAR_MOVE * FAR_MOVE || y - was > STEP ||
+  if (afresh || moved_far(g, m) || y - was > STEP ||
       was - y > STEP) {
     g->unit = m;
     g->slope_x = slope_x;
@@ -428,6 +509,140 @@ static const float ring[PASSES + 1][PASSES][2] = {
 /* Faded by Cloaked: the game's disc, which can't be faint, would give it away. */
 static int hidden(const u8 *m) { return rf_pact_cloak_shown && rf_pact_cloak_shown(m) < 0x80; }
 
+static u32 *put_all(u32 *out, const u32 *words, u32 n) {
+  for (u32 k = 0; k < n; k++) *out++ = words[k];
+  return out;
+}
+
+static int in_view(const struct held *h) { return h->which && frames - h->used < OUT_OF_VIEW; }
+
+/* The next piece of the one being read, each frame till it's whole: in view or not, the file is open. */
+static void read_on(void) {
+  const u32 which = reading->which - 1, bytes = rf_shadow_meshes->at[which].bytes;
+  const u32 left = bytes - read_bytes, piece = left < PIECE ? left : PIECE;
+  u8 *const to = pool + reading->from + read_bytes;
+  const s32 got = sceIoRead(read_fd, to, piece);
+  int ok = got == (s32)piece, another = got >= 0 && !ok;
+  if (ok) {
+    read_check = rf_disc_check(read_check, to, piece);
+    read_bytes += piece;
+    if (read_bytes < bytes) return;
+    ok = read_check == rf_shadow_meshes->at[which].check;
+    another = !ok;
+  }
+  sceIoClose(read_fd);
+  if (ok) {
+    sceKernelDcacheWritebackAll(); /* the GE reads memory, not the cache */
+    fails[which] = 0;
+  } else {
+    reading->which = 0;
+    fails[which] += another;
+    wait = RETRY;
+  }
+  reading = 0;
+}
+
+/* The mesh at that place of rf_shadow_meshes, read if it isn't in the pool; 0 while it isn't there. */
+static const struct mesh *held_mesh(u32 which) {
+  for (u32 k = 0; k < HELD; k++)
+    if (held[k].which == which + 1) {
+      held[k].used = frames;
+      return &held[k] == reading ? 0 : (const struct mesh *)(pool + held[k].from);
+    }
+  if (reading || wait || fails[which] == TRIES) return 0;
+  const u32 bytes = rf_shadow_meshes->at[which].bytes;
+  /* At the pool's start or end or after another, where what it would go over was last in view the longest ago: the ends
+     first, so that the room left is in one piece. */
+  u32 best = POOL, longest = 0;
+  for (u32 k = 0; k < HELD + 2; k++) {
+    if (k > 1 && !held[k - 2].which) continue;
+    const u32 from = !k ? 0 : k == 1 ? (POOL - bytes) & ~(LINE - 1) : held[k - 2].to, to = from + bytes;
+    if (to > POOL) continue;
+    u32 since = ~0u;
+    for (u32 j = 0; j < HELD; j++) {
+      const struct held *h = &held[j];
+      if (!h->which || h->from >= to || h->to <= from) continue;
+      const u32 out = in_view(h) ? 0 : frames - h->used;
+      if (out < since) since = out;
+    }
+    if (since > longest) {
+      longest = since;
+      best = from;
+    }
+  }
+  if (best == POOL) return 0;
+  struct held *slot = 0;
+#define GOES(h) ((h)->which && (h)->from < best + bytes && (h)->to > best)
+  for (u32 k = 0; k < HELD; k++)
+    if (!held[k].which || GOES(&held[k])) slot = &held[k];
+  if (!slot) return 0;
+  read_fd = rf_disc_open((u32)rf_shadow_mesh_file + rf_shadow_meshes->at[which].from);
+  if (read_fd < 0) {
+    wait = RETRY;
+    return 0;
+  }
+  for (u32 k = 0; k < HELD; k++)
+    if (GOES(&held[k])) held[k].which = 0;
+#undef GOES
+  *slot = (struct held){which + 1, best, (best + bytes + LINE - 1) & ~(LINE - 1), frames};
+  reading = slot; /* from the next frame on */
+  read_bytes = 0;
+  read_check = RF_DISC_CHECK;
+  return 0;
+}
+
+/* The mesh for m's shadow, and which of its model's meshes are drawn, if there's one that will do: else its own draw is. */
+static const struct mesh *mesh_of(u8 *m, u32 *shown) {
+  if (!rf_shadow_meshes || !rf_disc_open || is_hunter(m) || m[UNIT_TYPE] >= SPECIES) return 0;
+  const u32 which = rf_shadow_meshes->of[m[UNIT_TYPE]];
+  if (!which || !rf_in_ram_words(*(const u8 *const *)(m + UNIT_JOINTS))) return 0;
+  const struct mesh *mesh = held_mesh(which - 1);
+  if (!mesh || *(const u32 *)(m + UNIT_JOINT_COUNT) != mesh->joints) return 0;
+  const void *const *table = *(const void *const **)m;
+  *shown = 0;
+  /* Nothing else keeps a monster's draw from drawing it: it doesn't look at UNIT_HIDDEN, as a hunter's does. */
+  for (u32 k = 0; k < mesh->meshes; k++)
+    if (m[MONSTER_SHOWN + k] && ((u32(*)(u8 *, s32))table[UNIT_SHOWS])(m, (s32)k) & 0xff) *shown |= 1u << k;
+  return !*shown || mesh->together & ~*shown ? 0 : mesh;
+}
+
+/* A world matrix's rows, laid on the plane along the light. */
+static u32 *put_flat(u32 *out, const vec3 rows[4], vec3 on, vec3 normal, vec3 light, float falls) {
+  *out++ = WORLD_NUMBER << 24;
+  for (u32 k = 0; k < 4; k++) {
+    const float back = (k == 3 ? dot(normal, add(rows[k], on, -1.0f)) : dot(normal, rows[k])) / falls;
+    const vec3 q = add(rows[k], light, -back);
+    *out++ = WORLD_DATA << 24 | bits(q.x);
+    *out++ = WORLD_DATA << 24 | bits(q.y);
+    *out++ = WORLD_DATA << 24 | bits(q.z);
+  }
+  return out;
+}
+
+/* The mesh's draws, on m's joints. */
+static u32 *put_mesh(u32 *out, const struct mesh *mesh, u32 shown, const u8 *m) {
+  const u8 *joints = *(const u8 *const *)(m + UNIT_JOINTS);
+  for (u32 b = 0; b < mesh->count; b++) {
+    const struct batch *batch = &mesh->batches[b];
+    if (batch->of != TOGETHER && !(shown >> batch->of & 1)) continue;
+    for (u32 k = 0; k < batch->bones; k++) {
+      const u32 *from = (const u32 *)(joints + batch->bone[k] * JOINT_BYTES + JOINT_SKIN);
+      *out++ = BONE_NUMBER | k * 12;
+#pragma clang loop unroll(full)
+      for (u32 row = 0; row < 4; row++, from += 4) {
+        *out++ = BONE_DATA | from[0] >> 8;
+        *out++ = BONE_DATA | from[1] >> 8;
+        *out++ = BONE_DATA | from[2] >> 8;
+      }
+    }
+    const u32 list = (u32)mesh + batch->list;
+    *out++ = BASE | (list >> 8 & 0x0f0000);
+    *out++ = CALL << 24 | (list & 0xffffff);
+  }
+  *out++ = BASE | GAME_BASE; /* as the next one's own draw counts on */
+  return out;
+}
+
 /* One monster's shadow, in place of its disc, or one of a soft one's passes: 0 when it can't be. */
 static int cast(u8 *m, const float *view, float term, u32 pass, u32 passes) {
   u32 *const begun = *rf_shadows_list;
@@ -442,17 +657,33 @@ static int cast(u8 *m, const float *view, float term, u32 pass, u32 passes) {
   float alpha = (float)(((u32(*)(u8 *))table[UNIT_ALPHA])(m) & 0xff);
   if (rf_pact_cloak_shown) alpha *= (float)rf_pact_cloak_shown(m) / 255.0f;
 
-  ((void (*)(u8 *))table[DRAW])(m);
-  const u32 *const end = *rf_shadows_list;
-  *rf_shadows_list = begun;
-  if (end <= begun) return 0;
-  const u32 *mesh = begun;
-  while (mesh < end && *mesh >> 24 != CALL) mesh++;
-  if (mesh == end) return 0;
-
   const vec3 rx = {view[0], view[1], view[2]}, up = {view[4], view[5], view[6]}, rz = {view[8], view[9], view[10]};
-  vec3 light = light_of(begun, mesh, up);
+  u32 shown;
+  const struct mesh *const mesh = mesh_of(m, &shown);
+  const u32 *end = begun;
+  vec3 light;
+  /* One that's suddenly elsewhere may be in another area. Each has its turn by its place, so a pack isn't all at once. */
+  const int known_light = mesh && was && was->lit && frames - was->seen <= 2 && !moved_far(was, m);
+  const int lit = known_light && (was->lit == frames || (*(const float *)(m + UNIT_Y) - was->y < HIGH &&
+                                                         (frames + (u32)(was - grounds)) % LIT_FOR));
+  if (lit) {
+    light = add(add(add((vec3){0.0f, 0.0f, 0.0f}, rx, was->light.x), up, was->light.y), rz, was->light.z);
+  } else {
+    ((void (*)(u8 *))table[DRAW])(m);
+    end = *rf_shadows_list;
+    *rf_shadows_list = begun;
+    if (end <= begun) return 0;
+    const u32 *first = begun;
+    while (first < end && *first >> 24 != CALL) first++;
+    if (first == end) return 0;
+    light = light_of(begun, first, up);
+  }
   struct ground *g = ground_of(m, dot(light, rx), dot(light, rz));
+  struct ground *const its = known(m); /* in the ground too, where it has none to lie on */
+  if (!lit && its) {
+    its->light = (vec3){dot(light, rx), dot(light, up), dot(light, rz)};
+    its->lit = frames;
+  }
   if (!g) return 0;
   if (passes > 1) light = add(add(light, rx, ring[passes][pass][0]), rz, ring[passes][pass][1]);
   /* The plane, as the camera has it. */
@@ -492,6 +723,17 @@ static int cast(u8 *m, const float *view, float term, u32 pass, u32 passes) {
   const float nearer = away * (NEARER_MOST - 1.0f) > by * NEARER_MOST ? away / (away - by) : NEARER_MOST;
   state[set++] = PROJECTION_NUMBER | 14;
   state[set++] = PROJECTION_DATA | bits(term * nearer);
+  if (mesh) {
+    const float *w = (const float *)(m + UNIT_WORLD);
+    vec3 rows[4];
+    for (u32 k = 0; k < 4; k++, w += 4) rows[k] = add(add(add((vec3){0.0f, 0.0f, 0.0f}, rx, w[0]), up, w[1]), rz, w[2]);
+    rows[3] = add(rows[3], (vec3){view[12], view[13], view[14]}, 1.0f);
+    u32 *to = put_all(begun, state, set);
+    *to++ = RF_FRAME_TAG(m + UNIT_WORLD) + 1 + pass; /* 60 FPS's, as below */
+    *rf_shadows_list = put_mesh(put_flat(to, rows, on, normal, light, falls), mesh, shown, m);
+    g->cast = frames;
+    return 1;
+  }
   u32 *out = begun;
   const u32 *c = begun;
   u32 pending = 0, blend = 0, mode = BY_ALPHA, tag = 0;
@@ -505,18 +747,11 @@ static int cast(u8 *m, const float *view, float term, u32 pass, u32 passes) {
       /* A glow, added to what's behind it, casts none. */
       if (!blend || mode == BY_ALPHA) *out++ = w;
     } else if (what == WORLD) {
-      float r[12];
+      vec3 rows[4];
+      float *r = &rows[0].x;
       u32 k = 0;
       for (; k < 12 && c < end && *c >> 24 == WORLD_DATA; k++) r[k] = from_bits(*c++ & 0xffffff);
       if (k != 12) continue;
-      for (k = 0; k < 12; k += 3) {
-        const vec3 p = {r[k], r[k + 1], r[k + 2]};
-        const float back = (k == 9 ? dot(normal, add(p, on, -1.0f)) : dot(normal, p)) / falls;
-        const vec3 q = add(p, light, -back);
-        r[k] = q.x;
-        r[k + 1] = q.y;
-        r[k + 2] = q.z;
-      }
       while (pending < set && out < c - 13) *out++ = state[pending++];
       /*
        * 60 FPS's tag (frames60.c), a part's own, so one of two blades isn't taken for the other. It's
@@ -524,8 +759,7 @@ static int cast(u8 *m, const float *view, float term, u32 pass, u32 passes) {
        */
       if (tag && out < c - 13) *out++ = tag + 1 + pass;
       tag = 0;
-      *out++ = WORLD_NUMBER << 24;
-      for (k = 0; k < 12; k++) *out++ = WORLD_DATA << 24 | bits(r[k]);
+      out = put_flat(out, rows, on, normal, light, falls);
     } else if (what == TAGS) {
       if (w & RF_FRAME_TAG_BIT) tag = w;
     } else if (what == BLENDS) {
@@ -540,11 +774,6 @@ static int cast(u8 *m, const float *view, float term, u32 pass, u32 passes) {
   g->cast = frames;
   *rf_shadows_list = out;
   return 1;
-}
-
-static u32 *put_all(u32 *out, const u32 *words, u32 n) {
-  for (u32 k = 0; k < n; k++) *out++ = words[k];
-  return out;
 }
 
 /* How many times to draw a soft shadow: as many as the list has room for after `at`. */
@@ -698,6 +927,8 @@ static void scene(u8 *arg) {
     return;
   }
   if (c->game != rf_shadows_scene) return;
+  if (reading) read_on();
+  if (wait) wait--;
   frames++; /* with no shadow in it too: a monster met again is met afresh */
   const u32 on = in_quest;
   in_quest = count = 0;

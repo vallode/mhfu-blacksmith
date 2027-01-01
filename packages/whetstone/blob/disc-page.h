@@ -19,4 +19,14 @@
  */
 const u8 *rf_disc_page(u32 at, u32 bytes, u32 check);
 
+/*
+ * The file, open at `at`, for a feature that reads into a buffer of its own, on cache lines of its own: a
+ * few KB a frame (sceIoRead), as it's on the calling thread, then sceIoClose. Less than 0 if it can't be.
+ */
+s32 rf_disc_open(u32 at);
+
+/* The checksum an index has for what was read, of all its pieces in turn: the first goes on from RF_DISC_CHECK. */
+#define RF_DISC_CHECK 0x811c9dc5u
+u32 rf_disc_check(u32 from, const u8 *p, u32 bytes);
+
 #endif

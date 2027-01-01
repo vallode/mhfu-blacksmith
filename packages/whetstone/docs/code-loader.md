@@ -55,7 +55,7 @@ A blob over `BLOB_ROOM`, or a loader past the Guild Card cave's free words
 app shows it. Nothing is left out to make it fit. Two checks catch it first:
 
 - `test/blob-room.test.ts` (in CI) adds up every committed object and
-  requires 271 KB to be left for the tables and hook code built per disc (270.4 KB
+  requires 272 KB to be left for the tables and hook code built per disc (271.1 KB
   with the defaults on 2026-12-31, the [dyes](dyes.md) 106 KB of it). It was 423 KB
   until the Bestiary's and the [Item List](item-list.md)'s pages [stayed on the
   disc](#tables-read-from-the-disc). The first was 430 KB
@@ -219,7 +219,8 @@ A read that fails leaves these features off until a later try works.
 A table that's shown a page at a time needn't be in memory: `LoaderPart.disc`
 puts it in `WHTSTN.BIN` after the image and the town bank, in no room at all.
 The Bestiary's monsters (82 KB) and the Item List's lines (74 KB) are there; their
-indexes, 2 and 18 KB, are in the blob.
+indexes, 2 and 18 KB, are in the blob. So are the monsters'
+[shadow meshes](monster-shadows.md#shadow-meshes) (1.8 MB; index 1 KB).
 
 - `linkBlob` gives the table's name the place it starts in the file, not an
   address, and the build id covers it. The image is padded to 256 bytes as with
@@ -231,6 +232,10 @@ indexes, 2 and 18 KB, are in the blob.
 - It opens, seeks, reads and closes on the main thread, as the bank's read
   does: only do it where a screen opens or a cursor moves, never each frame of a
   hunt.
+- `rf_disc_open(at)` is the open file, for a feature that keeps what it reads in a buffer of its own: the
+  shadow meshes, 8 KB a frame as a kind of monster comes into view. That's in a hunt, but a patched
+  disc is never a UMD, and the file is opened once a mesh.
+  `rf_disc_check` is the checksum, of the pieces in turn.
 - The index has each page's checksum. A read cut short, or a page of another
   build (a savestate from before the disc was patched again), isn't used:
   `rf_disc_page` gives 0, tries again every 30 frames it's asked, and the book says meanwhile that
