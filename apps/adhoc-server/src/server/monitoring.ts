@@ -12,7 +12,7 @@ import { HOME, type PeerStats } from "../peers.js";
 import { PlayerReport, SeenReport } from "../servers.js";
 import { type DayOf, type UniqueView, uniqueView } from "../unique.js";
 import type { LiveView } from "../dashboard/events.js";
-import type { Hub } from "../hub.js";
+import type { ClientStats, Hub } from "../hub.js";
 import type { Context } from "./context.js";
 
 /** The event loop delay histogram's resolution (ms), which every reading includes. */
@@ -126,8 +126,20 @@ export class Monitoring {
   /** With what the other servers say of their players. */
   private hubStats() {
     const s = this.context.hub.stats();
+    this.own(s.clients);
     this.context.servers?.complete(s.clients);
     return s;
+  }
+
+  /** With this server's players' pings, which aren't the hub's to know. */
+  private own(clients: Record<string, ClientStats>): Record<string, ClientStats> {
+    const { pings } = this.context;
+    for (const [mac, c] of Object.entries(clients)) {
+      if (c.server !== undefined) continue;
+      const ping = pings.of(mac);
+      if (ping) c.ping = ping;
+    }
+    return clients;
   }
 
   private readLive(): LiveView & { totals: ReturnType<Hub["stats"]>["totals"] } {
@@ -222,7 +234,7 @@ export class Monitoring {
   private feedPeers(): void {
     const { hub, options, peers, ports } = this.context;
     if (!peers) return;
-    const report = new PlayerReport(() => hub.ownClients());
+    const report = new PlayerReport(() => this.own(hub.ownClients()));
     const seen = new SeenReport(this.dayOn);
     this.monitor.subscribe((sample) =>
       peers.sendFigures(() => ({

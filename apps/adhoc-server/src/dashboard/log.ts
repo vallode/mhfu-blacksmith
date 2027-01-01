@@ -38,7 +38,7 @@ let logView: {
 } | null = null;
 export const logEl = byId("log");
 export const logQ = byId<HTMLInputElement>("log-q");
-const logBad = byId<HTMLInputElement>("log-bad");
+export const logBad = byId<HTMLInputElement>("log-bad");
 const logFollow = byId<HTMLInputElement>("log-follow");
 function logWords(): string[] {
   return logState.q

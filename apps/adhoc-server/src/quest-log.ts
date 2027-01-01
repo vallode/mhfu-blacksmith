@@ -103,6 +103,12 @@ export interface Report {
   cards: Uint8Array;
 }
 
+/** What a hunter hunts with: the weapon's class as the game numbers it, and its name. */
+export interface HeldWeapon {
+  kind: number;
+  name: string;
+}
+
 /** A hunter's quest, as far as it's known. */
 interface Hunt {
   /** The hall's group and the hunter, as the lines name them. */
@@ -184,6 +190,13 @@ const clock = (seconds: number) =>
 
 /** Why the game says a quest failed. */
 const REASONS: Record<number, string> = { 5: "out of time", 6: "on faints" };
+
+/** What a packet says its hunter hunts with; undefined for any but a REPORT. */
+export function heldWeapon(payload: Uint8Array): HeldWeapon | undefined {
+  if (payload[4] !== REPORT || magicOf(payload) !== LINK_MAGIC) return undefined;
+  const r = readReport(payload);
+  return r && { kind: r.weaponClass, name: weaponLabel(r.weaponClass, r.weapon) };
+}
 
 /** Whether a hunter's last REPORT is of a quest that's over. */
 const isOver = (r: Report) =>

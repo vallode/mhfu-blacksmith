@@ -31,7 +31,7 @@ import {
   type RosterParty,
 } from "../src/hall.js";
 import { EventQuests } from "../src/events.js";
-import { QuestLog, SILENT_MS } from "../src/quest-log.js";
+import { QuestLog, REPORT, REPORT_SIZE, REPORT_VERSION, SILENT_MS } from "../src/quest-log.js";
 import { identityPacket } from "../src/ghost.js";
 import { PACT, PACT_SIZE, PACT_VERSION, Pacts } from "../src/pacts.js";
 import { HEADER, packet } from "../src/link.js";
@@ -971,12 +971,20 @@ test("a lost hunter back in the hall whose disc says nothing of the quest is on 
 
 test("one whose disc leaves the group twice before it says a thing is on its quest still", () => {
   const h = hunting();
+  const report = packet(REPORT, REPORT_SIZE).out;
+  report.set([REPORT_VERSION], HEADER + 2);
+  report.set([7], HEADER + 14);
+  h.hub.data(h.lost.po, pdp(BEACON_BSSID, 20109, report));
+  const weapon = () => h.hub.stats().clients["020000000001"]!.weapon?.kind;
+  assert.equal(weapon(), 7);
   for (let k = 0; k < 2; k++) {
     h.hub.data(h.lost.ctl, Uint8Array.of(OPCODE_DISCONNECT));
     h.hub.data(h.lost.ctl, connect("MHP2Q001"));
   }
+  assert.equal(weapon(), undefined);
   h.hub.data(h.lost.po, taken(5, 1));
   assert.deepEqual(h.out(), [[2, 2, questName(2)]]);
+  assert.equal(weapon(), 7);
 });
 
 test("one who left their quest is done with it as their disc says it's in the hall", () => {
@@ -1429,6 +1437,34 @@ test("the public halls say each party's quest and the rank of the last one, and 
   now += 1000;
   hub.data(c!.po, taken(2, 3)); // a quest of the server's own has none
   assert.equal(hall()!.lastRank, undefined);
+});
+
+test("the dashboard's players have the quest they're out on, or their party's", () => {
+  let now = 0;
+  const hub = new Hub({ flushMs: 0, now: () => now });
+  const on = (n: number, group: string, ip: string) =>
+    player(hub, n, group, "WHST00002", `P${n}`, ip);
+  const [a, b, c] = [1, 2, 3].map((n) => on(n, "MHP2Q001", `10.0.0.${n}`));
+  player(hub, 4, "POKKE");
+  const quests = () => Object.values(hub.stats().clients).map((p) => p.quest);
+  assert.deepEqual(quests(), [undefined, undefined, undefined, undefined]);
+  hub.data(a!.po, taken(5, 1));
+  hub.data(a!.po, pact(3101));
+  hub.data(b!.po, taken(5, 1)); // their disc hasn't said which
+  hub.data(c!.po, taken(5, 3)); // nor this one's, alone
+  assert.deepEqual(quests(), [questName(3101), questName(3101), "", undefined]);
+  // Its taker back early and out again with others: those aren't on the first quest.
+  hub.data(c!.po, taken(2, 3));
+  hub.data(b!.po, taken(2, 1));
+  now += LOADING_MS;
+  for (const p of [b, c]) hub.data(p!.po, taken(5, 1));
+  assert.deepEqual(quests(), [questName(3101), "", "", undefined]);
+  // A newer login on their MAC is in the village, the older one still heard.
+  hub.data(a!.ctl, Uint8Array.of(0));
+  hub.data(a!.po, taken(5, 1));
+  on(1, "POKKE", "10.0.0.9");
+  const { group, logins, quest } = hub.stats().clients["020000000001"]!;
+  assert.deepEqual([group, logins, quest], ["POKKE", 2, undefined]);
 });
 
 test("a PACT outside a hall says nothing of its hunter's quest", () => {
