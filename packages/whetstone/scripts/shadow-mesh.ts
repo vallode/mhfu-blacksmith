@@ -5,7 +5,7 @@
 //
 //   pnpm --filter whetstone exec tsx scripts/shadow-mesh.ts [<emID>...] [--from <data-bin dir>] [--check] [--picture out.png]
 //
-// Every monster takes about a minute; with emIDs, those and the others in their shape. --picture is one's, and
+// Every monster takes some minutes; with emIDs, those and the others in their shape. --picture is one's, and
 // writes nothing else.
 //
 // The data-bin dir is an `unpack` output (default: mhfu-extract's .cache). --check fails if the
@@ -34,12 +34,14 @@ import { encodePng } from "mhfu-extract/src/models/png.js";
 import {
   modelHash,
   packKept,
+  parts,
   SHADOW_MESH_POOL,
   shadowMesh,
   shadowMeshCost,
   shadowModel,
   type ShadowKept,
 } from "../src/patches/shadow-mesh.js";
+import { ShadowMaterials } from "./shadow-materials.js";
 import { SHADOW_MESHES } from "../src/shadow-mesh-data.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -159,6 +161,18 @@ function apartOf(id: number, pmo: Buffer, bones: Parameters<typeof detachedBoneC
   return apart;
 }
 
+const materials = new ShadowMaterials(opt.from);
+
+/**
+ * The materials the game hides, by those hidden together; less any that's most of the model, as of one that
+ * goes unseen: with that gone the blob has the monster's own draw cast what's left.
+ */
+function hiddenOf(id: number, { materialOf }: ReturnType<typeof shadowModel>) {
+  return materials
+    .hidden(id)
+    .filter((of) => materialOf.filter((m) => of.includes(m)).length * 2 < materialOf.length);
+}
+
 function load(id: number) {
   const file = readFileSync(path.join(opt.from, `emmodel/em${String(id).padStart(2, "0")}.pac`));
   const entries = readPac(file);
@@ -177,6 +191,10 @@ function build(species: number[], picture?: string, poses = FITTED): ShadowKept 
   const model = shadowModel(data);
   const { scale } = readPmo(data);
   const apart = apartOf(id, data, bones);
+  const hidden = hiddenOf(id, model);
+  const of = parts(model, { apart, hidden });
+  /** One of the model's own meshes, seen with all that's always there; else by itself. */
+  const among = (k: number) => k > 0 && !apart.includes(of[k]!.mesh);
   const inverse = bindMatrices(bones).map(invertAffine);
   const whole = species.flatMap((s) => load(s).clips);
   if (!whole.length) throw new Error(`em${id} has no motions`);
@@ -210,39 +228,42 @@ function build(species: number[], picture?: string, poses = FITTED): ShadowKept 
     return [x, y, Math.max(Math.max(...xs) - x, Math.max(...ys) - y)];
   };
 
-  // How many triangles cover each point of each shadow; then each goes that no point needs, the least first.
-  const { triangles, meshOf } = model;
+  // How many triangles cover each point of each shadow; then each goes that no point needs, the least first. What's
+  // always there first, which the parts that aren't may be behind; a mesh apart by itself, as it may be shown
+  // where it isn't in the model.
+  const { triangles } = model;
   const kept = triangles.map(() => true);
   const fitted = flat(poses, 0).map((points) => {
     const box = boxOf(points);
-    // One apart by itself, as it may be gone, or shown where it isn't in the model.
-    const together = new Uint16Array(SIZE * SIZE);
-    const cover = Array.from({ length: model.meshes }, (_, m) =>
-      apart.includes(m) ? new Uint16Array(SIZE * SIZE) : together,
-    );
-    const of = triangles.map((t, i) => {
-      const list: number[] = [];
-      covers(points, box, t, list);
-      for (const p of list) cover[meshOf[i]!]![p]!++;
-      return Uint32Array.from(list);
-    });
-    return { cover, of };
+    return {
+      together: new Uint16Array(SIZE * SIZE),
+      of: triangles.map((t) => {
+        const list: number[] = [];
+        covers(points, box, t, list);
+        return Uint32Array.from(list);
+      }),
+    };
   });
   const area = triangles.map((_, i) => fitted.reduce((s, f) => s + f.of[i]!.length, 0));
-  for (const i of [...triangles.keys()].sort((a, b) => area[a]! - area[b]!)) {
-    if (fitted.some(({ cover, of }) => of[i]!.some((p) => cover[meshOf[i]!]![p] === 1))) continue;
-    kept[i] = false;
-    for (const { cover, of } of fitted) for (const p of of[i]!) cover[meshOf[i]!]![p]!--;
-  }
+  of.forEach((part, k) => {
+    const shadows = fitted.map(({ together, of }) => {
+      const cover = !k ? together : among(k) ? together.slice() : new Uint16Array(SIZE * SIZE);
+      for (const i of part.triangles) for (const p of of[i]!) cover[p]!++;
+      return { cover, of };
+    });
+    for (const i of [...part.triangles].sort((a, b) => area[a]! - area[b]!)) {
+      if (shadows.some(({ cover, of }) => of[i]!.some((p) => cover[p] === 1))) continue;
+      kept[i] = false;
+      for (const { cover, of } of shadows) for (const p of of[i]!) cover[p]!--;
+    }
+  });
 
-  // One apart by itself here too: what it covers in the model, it may not in the game.
-  const groups = [-1, ...apart];
-  const groupOf = (i: number) => (apart.includes(meshOf[i]!) ? meshOf[i]! : -1);
-  const fill = (points: readonly Point[], box: Box, every: boolean, group: number) => {
+  const fill = (points: readonly Point[], box: Box, every: boolean, k: number) => {
     const list: number[] = [];
-    triangles.forEach(
-      (t, i) => groupOf(i) === group && (every || kept[i]) && covers(points, box, t, list),
-    );
+    for (const part of among(k) ? [of[0]!, of[k]!] : [of[k]!]) {
+      for (const i of part.triangles)
+        if (every || kept[i]) covers(points, box, triangles[i]!, list);
+    }
     const out = new Uint8Array(SIZE * SIZE);
     for (const p of list) out[p] = 1;
     return out;
@@ -251,9 +272,9 @@ function build(species: number[], picture?: string, poses = FITTED): ShadowKept 
   const held = flat(HELD, 0.41).flatMap((points) => {
     const box = boxOf(points);
     const count = (g: Uint8Array) => g.reduce((s, v) => s + v, 0);
-    return groups.map((group) => {
-      const [all, ours] = [fill(points, box, true, group), fill(points, box, false, group)];
-      if (group < 0 && pictures.length < 8) pictures.push(all, ours);
+    return of.map((_, k) => {
+      const [all, ours] = [fill(points, box, true, k), fill(points, box, false, k)];
+      if (!k && pictures.length < 8) pictures.push(all, ours);
       return count(all) ? count(ours) / count(all) : 1;
     });
   });
@@ -262,6 +283,7 @@ function build(species: number[], picture?: string, poses = FITTED): ShadowKept 
     hash: modelHash(model),
     joints: bones.length,
     apart,
+    hidden,
     kept: packKept(kept),
   };
   if (Math.min(...held) < LEAST) {
@@ -274,7 +296,7 @@ function build(species: number[], picture?: string, poses = FITTED): ShadowKept 
   console.log(
     `em${species.join("/")}: ${kept.filter(Boolean).length} of ${kept.length} triangles, ${cost.vertices} vertices ` +
       `(${every.vertices} whole) in ${cost.draws} draws on ${cost.bones} bones, ${cost.weights} weights; ` +
-      `apart [${apart.join()}], ${(shadowMesh(model, mesh).length / 1024).toFixed(1)} KB; its shadow is ${((100 * held.reduce((s, v) => s + v, 0)) / held.length).toFixed(2)}% there, ` +
+      `apart [${apart.join()}], ${hidden.length} kinds of materials, ${(shadowMesh(model, mesh).length / 1024).toFixed(1)} KB; its shadow is ${((100 * held.reduce((s, v) => s + v, 0)) / held.length).toFixed(2)}% there, ` +
       `${(100 * Math.min(...held)).toFixed(2)}% at least`,
   );
   if (picture) {
@@ -300,7 +322,13 @@ function shapes(): number[][] {
     const id = Number(/^em(\d+)\.pac$/.exec(name)?.[1] ?? 0);
     if (!id || LEFT_OUT.has(id)) continue;
     const { data, bones } = load(id);
-    const key = `${modelHash(shadowModel(data))} ${bones.length} ${apartOf(id, data, bones)}`;
+    const model = shadowModel(data);
+    const key = JSON.stringify([
+      modelHash(model),
+      bones.length,
+      apartOf(id, data, bones),
+      hiddenOf(id, model),
+    ]);
     by.set(key, [...(by.get(key) ?? []), id]);
   }
   return [...by.values()];
@@ -362,7 +390,7 @@ export const SHADOW_MESHES: readonly ShadowKept[] = [
 ${meshes
   .map(
     (m) =>
-      `{ species: [${m.species.join(", ")}], hash: 0x${m.hash.toString(16).padStart(8, "0")}, joints: ${m.joints}, apart: [${m.apart.join(", ")}], kept: "${m.kept}" },\n`,
+      `{ species: [${m.species.join(", ")}], hash: 0x${m.hash.toString(16).padStart(8, "0")}, joints: ${m.joints}, apart: [${m.apart.join(", ")}], hidden: ${JSON.stringify(m.hidden)}, kept: "${m.kept}" },\n`,
   )
   .join("")}];
 `,

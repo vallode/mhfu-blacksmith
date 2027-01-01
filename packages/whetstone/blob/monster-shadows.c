@@ -51,13 +51,19 @@ extern const u8 rf_shadows_mode[];
 struct mesh {
   u32 joints, meshes, count;
   u32 together; /* the model's meshes that are drawn as one, a bit each: with one of them gone, this won't do */
+  u32 parts;    /* how many it has, 32 at most, after the draws: a struct part each */
   struct batch {
     u32 list; /* its display list, from the mesh's start */
     u8 bones;
-    u8 of; /* the one mesh it's of, or TOGETHER */
+    u8 of; /* its part's place among them */
     u8 unused[2];
     u8 bone[8]; /* the joint in each of the GE's bone matrices */
   } batches[];
+};
+/* What's shown or hidden at once. The first is all that's always there: with some of it gone, this won't do. */
+struct part {
+  u32 materials[2]; /* the model's that it's of, a bit each */
+  u8 mesh;          /* the one mesh it's of, or TOGETHER */
 };
 #define TOGETHER 0xff
 /* Where they are on the disc (LoaderPart.disc), from rf_shadow_mesh_file; not on every disc. */
@@ -98,6 +104,12 @@ struct node {
 #define UNIT_ALPHA (0x30 / 4)
 /* And int shows(unit, mesh): whether its draw draws the mesh, on top of MONSTER_SHOWN. */
 #define UNIT_SHOWS (0x70 / 4)
+/* And void dresses(unit, mesh): its draw's step before a mesh, which gives its materials their alphas by the monster's
+   state, 0 for one that's hidden: a broken horn's whole one. Some add commands to the list. */
+#define UNIT_DRESSES (0x6c / 4)
+#define UNIT_MATERIALS 0x58     /* its model's, MATERIAL_BYTES each, with the alpha in MATERIAL_OPACITY */
+#define MATERIAL_BYTES 16
+#define MATERIAL_OPACITY 3
 #define MONSTER_SHOWN 0x2ff     /* u8 a mesh of its model: 0 for one that isn't drawn */
 #define UNIT_MODEL 0x80         /* a unit's joints and what they hang from, as skin() takes it */
 #define JOINT_SKIN 0x50         /* a joint's matrix from the model's own vertices, as the GE is given it */
@@ -607,19 +619,46 @@ static const struct mesh *held_mesh(u32 which) {
   return 0;
 }
 
-/* The mesh for m's shadow, and which of its model's meshes are drawn, if there's one that will do: else its own draw is. */
+/* Which of a mesh's parts are shown, a bit each; 0 for none, or if the game shows some of one and not the rest. */
+static u32 parts_shown(const struct mesh *mesh, const u8 *m, u32 meshes) {
+  const struct part *part = (const struct part *)&mesh->batches[mesh->count];
+  const u8 *materials = *(const u8 *const *)(m + UNIT_MATERIALS);
+  u32 parts = 0;
+  for (u32 k = 0; k < mesh->parts; k++, part++) {
+    if (part->mesh != TOGETHER && !(meshes >> part->mesh & 1)) continue;
+    u32 seen = 0, unseen = 0;
+    for (u32 word = 0; word < 2; word++) {
+      const u8 *alpha = materials + word * 32 * MATERIAL_BYTES + MATERIAL_OPACITY;
+      for (u32 left = part->materials[word]; left; left >>= 1, alpha += MATERIAL_BYTES)
+        if (left & 1) *(*alpha ? &seen : &unseen) = 1;
+    }
+    if (unseen && (seen || !k)) return 0;
+    if (seen) parts |= 1u << k;
+  }
+  return parts;
+}
+
+/* The mesh for m's shadow, and which of its parts are drawn, if there's one that will do: else its own draw is. */
 static const struct mesh *mesh_of(u8 *m, u32 *shown) {
   if (!rf_shadow_meshes || !rf_disc_open || !pool_ours || is_hunter(m) || m[UNIT_TYPE] >= SPECIES) return 0;
   const u32 which = rf_shadow_meshes->of[m[UNIT_TYPE]];
-  if (!which || !rf_in_ram_words(*(const u8 *const *)(m + UNIT_JOINTS))) return 0;
+  if (!which || !rf_in_ram_words(*(const u8 *const *)(m + UNIT_JOINTS)) ||
+      !rf_in_ram_words(*(const u8 *const *)(m + UNIT_MATERIALS)))
+    return 0;
   const struct mesh *mesh = held_mesh(which - 1);
   if (!mesh || *(const u32 *)(m + UNIT_JOINT_COUNT) != mesh->joints) return 0;
   const void *const *table = *(const void *const **)m;
-  *shown = 0;
+  u32 *const begun = *rf_shadows_list;
+  u32 meshes = 0;
   /* Nothing else keeps a monster's draw from drawing it: it doesn't look at UNIT_HIDDEN, as a hunter's does. */
-  for (u32 k = 0; k < mesh->meshes; k++)
-    if (m[MONSTER_SHOWN + k] && ((u32(*)(u8 *, s32))table[UNIT_SHOWS])(m, (s32)k) & 0xff) *shown |= 1u << k;
-  return !*shown || mesh->together & ~*shown ? 0 : mesh;
+  for (u32 k = 0; k < mesh->meshes; k++) {
+    if (!m[MONSTER_SHOWN + k] || !(((u32(*)(u8 *, s32))table[UNIT_SHOWS])(m, (s32)k) & 0xff)) continue;
+    ((void (*)(u8 *, s32))table[UNIT_DRESSES])(m, (s32)k);
+    meshes |= 1u << k;
+  }
+  *rf_shadows_list = begun;
+  *shown = mesh->together & ~meshes ? 0 : parts_shown(mesh, m, meshes);
+  return *shown ? mesh : 0;
 }
 
 /* A world matrix's rows, laid on the plane along the light. */
@@ -640,7 +679,7 @@ static u32 *put_mesh(u32 *out, const struct mesh *mesh, u32 shown, const u8 *m) 
   const u8 *joints = *(const u8 *const *)(m + UNIT_JOINTS);
   for (u32 b = 0; b < mesh->count; b++) {
     const struct batch *batch = &mesh->batches[b];
-    if (batch->of != TOGETHER && !(shown >> batch->of & 1)) continue;
+    if (!(shown >> batch->of & 1)) continue;
     for (u32 k = 0; k < batch->bones; k++) {
       const u32 *from = (const u32 *)(joints + batch->bone[k] * JOINT_BYTES + JOINT_SKIN);
       *out++ = BONE_NUMBER | k * 12;

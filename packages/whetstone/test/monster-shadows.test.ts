@@ -63,6 +63,8 @@ const EXTERNS = {
   sceKernelDcacheWritebackAll: 0x0890e300,
 };
 const JOINTS = 0x09a16000;
+const MATERIALS = 0x09a17000;
+const DRESSES = 0x09a13600; // what its draw does before each mesh (native)
 /** Over the ground, in the blob. */
 const LIFT = 6;
 
@@ -426,13 +428,28 @@ test("a monster mostly in the ground has no shadow, and gets it back once all of
 
 /**
  * A monster of two joints and two meshes with a shadow mesh, its draw's runs counted, on a disc of the
- * meshes of `sizes`, species 48 on. The second mesh of its model is drawn apart, from a list of its own.
+ * meshes of `sizes`, species 48 on. Each of `parts` is a draw, from a list of its own: the second mesh of its
+ * model is drawn apart. Its materials, `alphas` of them, are as the game leaves them before each mesh.
  */
-function meshed(sizes = [64], together = 1) {
-  const mesh = Buffer.alloc(16 + 32 + 16);
-  [2, 2, 2, together, 48, 0xff02, 0x0100, 0, 56, 0x0101, 1, 0, 0x0b000000, 0, 0x0b000000].forEach(
-    (v, k) => mesh.writeUInt32LE(v, k * 4),
-  );
+function meshed(
+  sizes = [128],
+  together = 1,
+  parts = [
+    { mesh: 0xff, materials: 1 },
+    { mesh: 1, materials: 2 },
+  ],
+) {
+  const lists = 20 + parts.length * 28;
+  const mesh = Buffer.alloc(lists + parts.length * 8);
+  [2, 2, parts.length, together, parts.length].forEach((v, k) => mesh.writeUInt32LE(v, k * 4));
+  parts.forEach(({ mesh: of, materials }, k) => {
+    const batch = 20 + k * 16;
+    mesh.writeUInt32LE(lists + k * 8, batch);
+    mesh.set([k ? 1 : 2, k, 0, 0, ...(k ? [1] : [0, 1])], batch + 4);
+    mesh.writeUInt32LE(materials, 20 + parts.length * 16 + k * 12);
+    mesh.writeUInt8(of, 20 + parts.length * 16 + k * 12 + 8);
+    mesh.writeUInt32LE(0x0b000000, lists + k * 8 + 4);
+  });
   const table = Buffer.alloc(128 + sizes.length * 12);
   const files = sizes.map((bytes) => Buffer.concat([mesh, Buffer.alloc(bytes - mesh.length)]));
   let from = 0;
@@ -452,6 +469,17 @@ function meshed(sizes = [64], together = 1) {
   cpu.write(MONSTER + 0x1e8, Buffer.from([48, 1]));
   cpu.setU32(TABLE + 0x70, SHOWS);
   cpu.native.set(SHOWS, () => 1);
+  const alphas = [255, 255, 255, 255];
+  cpu.setU32(MONSTER + 0x58, MATERIALS);
+  cpu.setU32(TABLE + 0x6c, DRESSES);
+  cpu.native.set(DRESSES, () => {
+    alphas.forEach((alpha, k) => cpu.setU8(MATERIALS + k * 16 + 3, alpha));
+    // As some monsters' do, onto the list.
+    const at = cpu.u32(EXTERNS.rf_shadows_list);
+    cpu.setU32(at, 0x4a000000);
+    cpu.setU32(EXTERNS.rf_shadows_list, at + 4);
+    return 0;
+  });
   cpu.write(MONSTER + 0x2ff, Buffer.from([1, 1]));
   [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 500, 300, 500, 1].forEach((v, k) =>
     cpu.setU32(MONSTER + 0x10 + k * 4, bits(v)),
@@ -465,7 +493,7 @@ function meshed(sizes = [64], together = 1) {
     runs++;
     return own(c);
   });
-  return { ...q, runs: () => runs };
+  return { ...q, runs: () => runs, alphas };
 }
 
 test("a monster with a shadow mesh has it drawn on its joints, where its own would lie", () => {
@@ -577,8 +605,6 @@ test("however many there are, each has its light read anew", () => {
   );
 });
 
-const calls = (commands: number[]) => commands.filter((w) => w >>> 24 === 0x0a);
-
 test("a part drawn apart goes when the game hides it, and with any other gone its own draw casts its shadow", () => {
   const q = meshed();
   q.draw();
@@ -591,12 +617,38 @@ test("a part drawn apart goes when the game hides it, and with any other gone it
 });
 
 test("one whose meshes are all drawn apart, and all hidden, is its own draw's every frame", () => {
-  const q = meshed([64], 0);
+  const q = meshed([128], 0, [
+    { mesh: 0xff, materials: 0 },
+    { mesh: 1, materials: 2 },
+  ]);
   for (let k = 0; k < 2; k++) q.draw();
   q.cpu.write(MONSTER + 0x2ff, Buffer.from([0, 0]));
   const before = q.runs();
   for (let k = 0; k < 8; k++) q.draw();
   assert.equal(q.runs() - before, 8);
+});
+
+const calls = (commands: number[]) => commands.filter((w) => w >>> 24 === 0x0a);
+
+test("a material the game hides casts nothing, and one it shows again does", () => {
+  const q = meshed([160], 1, [
+    { mesh: 0xff, materials: 1 },
+    { mesh: 1, materials: 2 },
+    { mesh: 0xff, materials: 4 | 8 },
+  ]);
+  for (let k = 0; k < 2; k++) q.draw();
+  const drawn = () => {
+    const { commands } = q.draw();
+    assert.ok(!commands.includes(0x4a000000), "what the step put on the list is gone");
+    return commands.includes(0x0a100000) ? "whole" : calls(commands).length;
+  };
+  const with_ = (...own: number[]) => (q.alphas.splice(0, 4, ...own), drawn());
+  assert.equal(with_(255, 255, 255, 255), 3);
+  assert.equal(with_(255, 255, 0, 0), 2, "a broken horn's whole one");
+  assert.equal(with_(255, 0, 1, 1), 2, "one of a mesh apart");
+  assert.equal(with_(255, 255, 255, 0), "whole", "some of what goes together");
+  assert.equal(with_(0, 255, 255, 255), "whole", "one that's always there");
+  assert.equal(with_(255, 255, 255, 255), 3);
 });
 
 /** Whether a monster of `species` has its own mesh in a frame. */
@@ -631,7 +683,7 @@ test("meshes are read a piece a frame, and one takes another's place once that's
 });
 
 test("a mesh that can't be read is asked for again a little later, and another meanwhile isn't held up for long", () => {
-  const q = meshed([64, 64]);
+  const q = meshed([128, 128]);
   q.disc!.opens = false;
   assert.ok(!ownMesh(q));
   q.disc!.opens = true;

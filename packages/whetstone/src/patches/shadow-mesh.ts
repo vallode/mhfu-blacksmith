@@ -26,9 +26,14 @@ const STRIP = 4;
 const TOGETHER = 0xff;
 /** The most of them the blob has in memory at once, in bytes: `POOL` in blob/monster-shadows.c. */
 export const SHADOW_MESH_POOL = 80 * 1024;
-/** A mesh's head: its joints, its meshes, its draws and a bit a mesh that's drawn together; then for each draw its list, its bones and its mesh. */
-export const SHADOW_MESH_HEAD = 16;
+/** A mesh's head: its joints, its meshes, its draws, a bit a mesh that's drawn together and its parts; then for each draw its list, its bones and its part. */
+export const SHADOW_MESH_HEAD = 20;
 export const SHADOW_MESH_BATCH = 16;
+/** After the draws, a part each: its materials, a bit each, and the mesh it's of when that's drawn apart. */
+export const SHADOW_MESH_PART = 12;
+/** As many parts as the blob has bits for, and materials. */
+const PARTS = 32;
+const MATERIALS = 64;
 
 export interface ShadowVertex {
   /** As the model has it, 16 bits each: the skinning matrix scales it. */
@@ -43,6 +48,8 @@ export interface ShadowModel {
   /** The mesh each triangle is of: the game shows and hides them whole, as parts break. */
   meshOf: number[];
   meshes: number;
+  /** And its material: the game leaves out those whose alpha is 0, as a horn's once it's broken. */
+  materialOf: number[];
 }
 
 /** What the committed bits were worked out from, and them. */
@@ -54,6 +61,8 @@ export interface ShadowKept {
   joints: number;
   /** Meshes the game may hide, as a severed tail: drawn by themselves, and nothing goes for being behind them. */
   apart: readonly number[];
+  /** Materials the game may hide, those hidden at once together: each of these is drawn by itself too. */
+  hidden: readonly (readonly number[])[];
   kept: string;
 }
 
@@ -64,14 +73,20 @@ export function packageModel(pac: Buffer): Buffer | null {
 }
 
 /** Of its shape alone: a monster's other colours are the same. */
-export function modelHash({ vertices, triangles, meshOf, meshes }: ShadowModel): number {
+export function modelHash({
+  vertices,
+  triangles,
+  meshOf,
+  meshes,
+  materialOf,
+}: ShadowModel): number {
   const words = [meshes];
   for (const { position, weights } of vertices) {
     words.push(...position, weights.length);
     for (const w of weights) words.push(...w);
   }
   for (const t of triangles) words.push(...t);
-  words.push(...meshOf);
+  words.push(...meshOf, ...materialOf);
   return fnv1a(new Uint8Array(Int32Array.from(words).buffer));
 }
 
@@ -83,6 +98,7 @@ export function shadowModel(pmo: Buffer): ShadowModel {
   const vertices: ShadowVertex[] = [];
   const triangles: ShadowModel["triangles"] = [];
   const meshOf: number[] = [];
+  const materialOf: number[] = [];
   const known = new Map<string, number>();
   const model = readPmo(pmo);
   model.meshes.forEach((mesh, m) => {
@@ -118,18 +134,14 @@ export function shadowModel(pmo: Buffer): ShadowModel {
         if (new Set(corners).size < 3) continue;
         triangles.push(corners);
         meshOf.push(m);
+        materialOf.push(materialIndex);
       }
     }
   });
-  return inOrder(vertices, triangles, meshOf, model.meshes.length);
+  return inOrder({ vertices, triangles, meshOf, materialOf, meshes: model.meshes.length });
 }
 
-function inOrder(
-  vertices: ShadowVertex[],
-  triangles: ShadowModel["triangles"],
-  meshOf: number[],
-  meshes: number,
-): ShadowModel {
+function inOrder({ vertices, triangles, meshOf, materialOf, meshes }: ShadowModel): ShadowModel {
   const words = vertices.map((v) => [...v.position, ...v.weights.flat()]);
   const compare = (a: readonly number[], b: readonly number[]) => {
     for (let k = 0; k < a.length && k < b.length; k++) if (a[k] !== b[k]) return a[k]! - b[k]!;
@@ -143,13 +155,14 @@ function inOrder(
     const [a, b, c] = t.map((v) => place[v]!) as [number, number, number];
     const low = Math.min(a, b, c);
     const turned = low === a ? [a, b, c] : low === b ? [b, c, a] : [c, a, b];
-    return [meshOf[i]!, ...turned] as [number, number, number, number];
+    return [meshOf[i]!, ...turned, materialOf[i]!] as [number, number, number, number, number];
   });
   all.sort(compare);
   return {
     vertices: order.map((v) => vertices[v]!),
-    triangles: all.map(([, ...t]) => t),
+    triangles: all.map(([, a, b, c]) => [a, b, c]),
     meshOf: all.map(([m]) => m),
+    materialOf: all.map((t) => t[4]),
     meshes,
   };
 }
@@ -224,31 +237,53 @@ export function strips(triangles: readonly (readonly [number, number, number])[]
   }
 }
 
-interface Batch {
+/** What's shown or hidden at once: all but what's apart is the first. */
+export interface Part {
   /** The mesh it's of, when that's drawn apart; TOGETHER for the rest. */
   mesh: number;
+  triangles: number[];
+}
+
+/** A model's triangles by the part they're in. */
+export function parts(
+  { meshOf, materialOf }: Pick<ShadowModel, "meshOf" | "materialOf">,
+  { apart, hidden }: Pick<ShadowKept, "apart" | "hidden">,
+): Part[] {
+  const all = new Map<string, Part>([["255/-1", { mesh: TOGETHER, triangles: [] }]]);
+  meshOf.forEach((m, i) => {
+    const mesh = apart.includes(m) ? m : TOGETHER;
+    const key = `${mesh}/${hidden.findIndex((of) => of.includes(materialOf[i]!))}`;
+    const part = all.get(key) ?? { mesh, triangles: [] };
+    part.triangles.push(i);
+    all.set(key, part);
+  });
+  return [...all.values()];
+}
+
+interface Batch {
+  /** Its place among the parts. */
+  part: number;
   bones: number[];
   strips: number[][];
 }
 
-/** The triangles in the draws that cost the GE least, each on the bones it has at once: those of a mesh in `apart` by themselves. */
-export function batches(model: ShadowModel, kept: Uint8Array, apart: readonly number[]): Batch[] {
-  const of = (own: (mesh: number) => boolean) =>
-    model.triangles.filter((_, i) => kept[i] && own(model.meshOf[i]!));
-  return [
-    ...draws(
+/** The triangles that are kept in the draws that cost the GE least, each on the bones it has at once: each part's by themselves. */
+export function batches(model: ShadowModel, of: readonly Part[]): Batch[] {
+  return of.flatMap(({ triangles }, part) =>
+    draws(
       model,
-      of((m) => !apart.includes(m)),
-      TOGETHER,
+      triangles.map((i) => model.triangles[i]!),
+      part,
     ),
-    ...apart.flatMap((mesh) =>
-      draws(
-        model,
-        of((m) => m === mesh),
-        mesh,
-      ),
-    ),
-  ];
+  );
+}
+
+/** The parts of the triangles that are kept, less those with none left: what one covers, others do. */
+function keptParts(model: ShadowModel, mesh: ShadowKept): Part[] {
+  const own = keptOf(model, mesh.kept);
+  return parts(model, mesh)
+    .map((part) => ({ ...part, triangles: part.triangles.filter((i) => own[i]) }))
+    .filter((part, k) => !k || part.triangles.length);
 }
 
 /** Triangles on the same bones. */
@@ -257,7 +292,7 @@ interface Kind {
   bones: number[];
 }
 
-function draws(model: ShadowModel, kept: ShadowModel["triangles"], mesh: number): Batch[] {
+function draws(model: ShadowModel, kept: ShadowModel["triangles"], part: number): Batch[] {
   // By the bones they're on, of which there are far fewer kinds than triangles.
   const kinds = new Map<string, Kind>();
   kept.forEach((t, i) => {
@@ -318,7 +353,7 @@ function draws(model: ShadowModel, kept: ShadowModel["triangles"], mesh: number)
   return all
     .flatMap((kind) => kind ?? [])
     .map(({ bones, triangles }) => ({
-      mesh,
+      part,
       bones,
       strips: strips(triangles.sort((a, b) => a - b).map((i) => kept[i]!)),
     }));
@@ -374,32 +409,47 @@ function batchData(model: ShadowModel, { bones, strips }: Batch): Buffer {
   return out;
 }
 
-/** A monster's mesh as the blob reads it: SHADOW_MESH_HEAD, SHADOW_MESH_BATCH a draw, then their lists. */
-export function shadowMesh(model: ShadowModel, { joints, apart, kept }: ShadowKept): Buffer {
-  const own = keptOf(model, kept);
-  const all = batches(model, own, apart);
+/** A monster's mesh as the blob reads it: SHADOW_MESH_HEAD, SHADOW_MESH_BATCH a draw, SHADOW_MESH_PART a part, then the draws' lists. */
+export function shadowMesh(model: ShadowModel, kept: ShadowKept): Buffer {
+  const of = keptParts(model, kept);
+  const all = batches(model, of);
   const lists = all.map((b) => batchData(model, b));
-  if (model.meshes > 32) throw new Error("more meshes than the blob has bits for");
-  const head = Buffer.alloc(SHADOW_MESH_HEAD + all.length * SHADOW_MESH_BATCH);
-  // One with nothing left to draw may go: what it covers, others do.
-  const together = new Set(model.meshOf.filter((m, i) => own[i] && !apart.includes(m)));
+  if (model.meshes > 32 || of.length > PARTS || Math.max(...model.materialOf) >= MATERIALS) {
+    throw new Error("more meshes, parts or materials than the blob has bits for");
+  }
+  const partsAt = SHADOW_MESH_HEAD + all.length * SHADOW_MESH_BATCH;
+  const head = Buffer.alloc(partsAt + of.length * SHADOW_MESH_PART);
+  const together = new Set(
+    of.flatMap(({ mesh, triangles }) =>
+      mesh === TOGETHER ? triangles.map((i) => model.meshOf[i]!) : [],
+    ),
+  );
   const bits = [...together].reduce((n, m) => n | (1 << m), 0) >>> 0;
-  [joints, model.meshes, all.length, bits].forEach((v, k) => head.writeUInt32LE(v, k * 4));
+  [kept.joints, model.meshes, all.length, bits, of.length].forEach((v, k) =>
+    head.writeUInt32LE(v, k * 4),
+  );
   let at = head.length;
-  all.forEach(({ bones, mesh }, k) => {
+  all.forEach(({ bones, part }, k) => {
     const from = SHADOW_MESH_HEAD + k * SHADOW_MESH_BATCH;
     head.writeUInt32LE(at, from);
     head.writeUInt8(bones.length, from + 4);
-    head.writeUInt8(mesh, from + 5);
+    head.writeUInt8(part, from + 5);
     bones.forEach((b, i) => head.writeUInt8(b, from + 8 + i));
     at += lists[k]!.length;
+  });
+  of.forEach(({ mesh, triangles }, k) => {
+    const from = partsAt + k * SHADOW_MESH_PART;
+    for (const m of new Set(triangles.map((i) => model.materialOf[i]!))) {
+      head[from + (m >> 3)]! |= 1 << (m & 7);
+    }
+    head.writeUInt8(mesh, from + 8);
   });
   return Buffer.concat([head, ...lists]);
 }
 
 /** What the GE is given for a mesh: for its script. */
 export function shadowMeshCost(model: ShadowModel, mesh: ShadowKept) {
-  const all = batches(model, keptOf(model, mesh.kept), mesh.apart);
+  const all = batches(model, keptParts(model, mesh));
   const drawn = all.map((b) => b.strips.reduce((n, s) => n + s.length, 0));
   return {
     draws: all.length,

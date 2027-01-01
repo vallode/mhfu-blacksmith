@@ -224,7 +224,7 @@ A table that's shown a page at a time needn't be in memory: `LoaderPart.disc`
 puts it in `WHTSTN.BIN` after the image and the town bank, in no room at all.
 The Bestiary's monsters (82 KB) and the Item List's lines (74 KB) are there; their
 indexes, 2 and 18 KB, are in the blob. So are the monsters'
-[shadow meshes](monster-shadows.md#shadow-meshes) (1.8 MB; index 1 KB).
+[shadow meshes](monster-shadows.md#shadow-meshes) (2 MB; index 1 KB).
 
 - `linkBlob` gives the table's name the place it starts in the file, not an
   address, and the build id covers it. The image is padded to 256 bytes as with

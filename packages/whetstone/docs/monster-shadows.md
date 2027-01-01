@@ -79,10 +79,10 @@ kind in it and one shown), Kirin (the game's glow) and the Great Thunderbug (136
 - **Which triangles** is worked out ahead: `scripts/shadow-mesh.ts` poses each model by
   120 moments of its own motions, lays each flat along light from another side, and drops a triangle when
   all it covers in every one is covered by others. It then holds what's left to 240
-  other poses, each part drawn apart by itself, and starts over with twice as many if one has under 98% of its shadow. Only a bit a triangle is
+  other poses, each part drawn apart too, and starts over with twice as many if one has under 98% of its shadow. Only a bit a triangle is
   committed (`src/shadow-mesh-data.ts`); the mesh is built from the model on the player's disc, and left out if
   that's another shape. A monster's other colours share its mesh.
-- **Joined up.** With no textures to tell them apart, a model's pieces are fewer draws: 27 a monster on average, where the
+- **Joined up.** With no textures to tell them apart, a model's pieces are fewer draws: 31 a monster on average, where the
   models have about 150. The GE works a vertex out over every bone of its draw, needed or not, so two draws are joined only where
   that costs less than another draw and its bones would (`DRAW_COST`, `BONE_COST`). On as many bones as fit (8) there'd be
   about 12 a monster, but 2.4 times the work on vertices.
@@ -94,7 +94,13 @@ kind in it and one shown), Kirin (the game's glow) and the Great Thunderbug (136
   table's `+0x70` turns down. The game does it to a severed tail's tip, one of two looks of em18, and
   Nargacuga's first mesh. Those are drawn apart from the rest, and nothing is dropped for being behind them. With any
   other mesh skipped, the shadow is made from the whole draw.
-- **On the disc.** The meshes are 1.8 MB, 5 to 54 KB each, and stay
+- **A material that's hidden.** Before each mesh the draw calls its table's `+0x6C`, a routine of the monster's own on most,
+  which sets the materials' alphas (`*(unit + 0x58)`, 16 bytes each, at `+3`) by the state it's in; those at 0 are left out. Most large
+  monsters have a whole and a broken horn, wing or claw as two materials, and Nargacuga's spikes come and go so.
+  `scripts/shadow-materials.ts` runs those routines over 4,000 states to find which are hidden, and which always at once:
+  each of those is a part, drawn by itself, less what's always behind the rest. The blob calls the routine each frame and draws
+  the parts that are shown; if some of one is hidden and not all, or some of what's always there, the whole draw makes the shadow.
+- **On the disc.** The meshes are 2 MB, 5 to 58 KB each, and stay
   [on the disc](code-loader.md#tables-read-from-the-disc). A kind's is read as one comes into view, 8 KB a frame (`PIECE`), into a
   pool of 80 KB (`POOL`), where it takes the place of what was last in view longest ago, and never of
   one seen in the last 150 frames. One that's another build's, or past the file's end, three times in a row isn't asked for again. Until it's read, if it can't
@@ -103,21 +109,23 @@ kind in it and one shown), Kirin (the game's glow) and the Great Thunderbug (136
   that setting is on (it's off at first) every shadow is made from the whole draw. Either has the room only once the other has
   let it be for two frames, as the GE may be a frame behind.
 
-Over the 71 shapes the meshes have 24% fewer vertices than the models, 44% at most, and half the bones' parts of
-vertices for the GE to work out, 21% less at least. In poses they weren't fitted to they have 98% of the shadow at least, 99.98% on average.
+Over the 78 shapes the meshes draw 28% fewer vertices than the models, and give the GE 19% less to work out over their
+bones; on ten small monsters that's up to 18% more, for a fifth of the draws. In poses they weren't fitted to they have 98% of
+the shadow at least, 99.98% on average.
 What all the shadows in view add to the display list's cost (EU, 2026-12-31, the same frames with and without them, by
 PPSSPP's count, which leaves the bones out; not timed on a PSP):
 
-| Fight                       | Less |
-| --------------------------- | ---: |
-| Khezu, Kelbi                |  26% |
-| Lao-Shan Lung               |  25% |
-| Rathalos, Remobras          |  22% |
-| Rathalos, Rathian, Vespoids |  18% |
-| Kushala Daora               |  17% |
-| Rusted Kushala Daora        |  17% |
-| Daimyo Hermitaur, Congas    |  11% |
-| Nargacuga, Kelbi            |  11% |
+| Fight                |        Less |
+| -------------------- | ----------: |
+| Khezu                |         28% |
+| Lao-Shan Lung        |         23% |
+| Rathalos             | 21% and 17% |
+| Yian Garuga          |         20% |
+| Kushala Daora        |         18% |
+| Rusted Kushala Daora |         18% |
+| Silver Rathalos      |         17% |
+| Daimyo Hermitaur     |         15% |
+| Nargacuga            |         12% |
 
 ## Limits
 

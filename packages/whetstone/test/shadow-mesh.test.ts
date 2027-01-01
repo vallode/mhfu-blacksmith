@@ -13,8 +13,10 @@ import {
   keptOf,
   packageModel,
   packKept,
+  parts,
   SHADOW_MESH_BATCH,
   SHADOW_MESH_HEAD,
+  SHADOW_MESH_PART,
   SHADOW_MESH_POOL,
   shadowMesh,
   shadowModel,
@@ -43,7 +45,8 @@ function ribbon(n: number, tail = 0): ShadowModel {
     }
   }
   const meshOf = triangles.map((_, i) => (i >= (n - tail) * 2 ? 1 : 0));
-  return { vertices, triangles, meshOf, meshes: tail ? 2 : 1 };
+  const materialOf = meshOf.map(() => 0);
+  return { vertices, triangles, meshOf, meshes: tail ? 2 : 1, materialOf };
 }
 
 const sorted = (triangles: readonly (readonly number[])[]) =>
@@ -83,7 +86,7 @@ test("strips cover every triangle once", () => {
 
 test("a draw has no more bones than the GE does", () => {
   const model = ribbon(20);
-  const all = batches(model, new Uint8Array(40).fill(1), []);
+  const all = batches(model, parts(model, { apart: [], hidden: [] }));
   assert.ok(all.length >= 3);
   for (const b of all) assert.ok(b.bones.length <= 8);
 });
@@ -102,11 +105,12 @@ const corners = (model: ShadowModel, which: (i: number) => unknown) =>
         .join(" / "),
     )
     .sort();
-const picked = (apart: number[], kept: string): ShadowKept => ({
+const picked = (apart: number[], kept: string, hidden: number[][] = []): ShadowKept => ({
   species: [48],
   hash: 0,
   joints: 20,
   apart,
+  hidden,
   kept,
 });
 
@@ -115,8 +119,8 @@ test("a mesh draws the triangles that are kept, on their own bones, and no other
   const packed = packKept(model.triangles.map((_, i) => i % 3 !== 0));
   const table = shadowMesh(model, picked([], packed));
   assert.deepEqual(
-    [0, 4, 12].map((at) => table.readUInt32LE(at)),
-    [20, 1, 1],
+    [0, 4, 12, 16].map((at) => table.readUInt32LE(at)),
+    [20, 1, 1, 1],
   );
   const kept = keptOf(model, packed);
   assert.deepEqual(
@@ -135,8 +139,44 @@ test("a mesh the game may hide has draws of its own", () => {
     corners(model, (i) => model.meshOf[i] === 1),
   );
   assert.deepEqual(
-    drawn(table, 0xff),
+    drawn(table, 0),
     corners(model, (i) => model.meshOf[i] === 0),
+  );
+});
+
+test("materials the game may hide have draws of their own, those hidden at once together", () => {
+  const model = ribbon(20, 3);
+  model.materialOf = model.triangles.map((_, i) => [40, 1, 2, 3][i % 4]!);
+  const hidden = [[1, 2], [3], [9]];
+  const table = shadowMesh(model, picked([1], packKept(model.triangles.map(() => true)), hidden));
+  const at = SHADOW_MESH_HEAD + table.readUInt32LE(8) * SHADOW_MESH_BATCH;
+  const found = Array.from({ length: table.readUInt32LE(16) }, (_, k) => {
+    const from = at + k * SHADOW_MESH_PART;
+    return [table.readUInt32LE(from), table.readUInt32LE(from + 4), table[from + 8]];
+  });
+  assert.deepEqual(found[0], [0, 1 << 8, 0xff], "what's always there is the first");
+  assert.deepEqual(
+    found.map(String).sort(),
+    [
+      [0, 1 << 8, 0xff],
+      [6, 0, 0xff],
+      [8, 0, 0xff],
+      [0, 1 << 8, 1],
+      [6, 0, 1],
+      [8, 0, 1],
+    ]
+      .map(String)
+      .sort(),
+  );
+  found.forEach(([low, high, mesh], k) =>
+    assert.deepEqual(
+      drawn(table, k),
+      corners(model, (i) => {
+        const m = model.materialOf[i]!;
+        const its = m < 32 ? low! >>> m : high! >>> (m - 32);
+        return its & 1 && (model.meshOf[i] === 1) === (mesh === 1);
+      }),
+    ),
   );
 });
 
