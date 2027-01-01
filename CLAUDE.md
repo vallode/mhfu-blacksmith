@@ -108,9 +108,6 @@ Don't repeat a check that passed on the same code. A change to docs alone
 needs only Prettier. If CI fails on a PR you opened, read the failed job's log,
 fix it and push, without being asked.
 
-CI leaves out randomfu's tests (`randomfu`, `randomfu-web`), as randomfu isn't
-being worked on; `pnpm test:randomfu` runs them, only when asked.
-
 CI has no disc images, so a change to what goes on the disc (Whetstone's or
 randomfu's `src/` or `blob/`) is also checked against the local ones. Run it
 once, on the final code before the PR, not while iterating: one run goes at a

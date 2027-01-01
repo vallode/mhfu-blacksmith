@@ -10,28 +10,54 @@ This project makes heavy use of AI/LLMs, if you want more information feel free 
 Thank you to all the people below, and anyone I missed, for the invaluable help with this project:
 
 - Aino
+- Aly
+- AndroidMuleto
 - Arxx
 - Assis
 - Athena
+- Auhan
+- BrianNazziTV
+- creberust
 - Danzell
 - Darkcola
+- ellis
 - Emanon
 - endurance_2.0
 - FUC contributors
+- Garussy
+- Gehrman Sparrow
 - Hay_AJ
 - HeadHunter
+- HenryChess
 - Hunsterverse contributors
 - Ice Cream
 - Jely
 - kpworthi
+- Kusha
 - kushala
+- Light Freeze
 - lirkas
+- Luminox
+- Mag
+- ManuelV
+- Marsh
+- Maya
+- MillerWhite
+- mogeko
+- Moon
 - Mustard
+- R4YZX
 - rafaellum
+- Rage Burner
+- RareHotDog
+- Rishabh4453
 - sarissa
 - Shiro
+- Speer
 - TrebReal
+- V
 - Vid (Firaga)
+- wargod_susanoo
 - WillTheHunter
 - Yaas
 - Zack
