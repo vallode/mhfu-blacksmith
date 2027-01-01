@@ -16,9 +16,6 @@ the tour ([Pictures of the game's screens](screenshots.md)) and a crop of it,
 game has a menu for the thing, extend that menu. If it has a piece for it, use
 the piece. Something new is for when it has neither.
 
-Something the page doesn't settle is the user's to decide: show them pictures of the
-choices, then write the answer here.
-
 ## Which surface
 
 | It is                                                 | Draw it as                        |
