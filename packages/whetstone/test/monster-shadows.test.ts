@@ -322,6 +322,9 @@ test("it's drawn 40 nearer than it is, and its far parts little more", () => {
   }
 });
 
+/** The stencil test a mark is drawn with: always. */
+const MARKED = 0xdc80ff01;
+
 test("a carcass is marked in the stencil before its shadow, which goes round it, and a living one isn't", () => {
   const MARKS = [0xe8ffffff, 0x24000001, 0xdc80ff01, 0xdd020000];
   const CLEAR = 0xd3000201;
@@ -351,13 +354,106 @@ test("a carcass is marked in the stencil before its shadow, which goes round it,
   assert.deepEqual(order, Array(3).fill([MARKS[2], 0xdc80ff03, CLEAR]).flat());
 });
 
-test("with no room in the list for its marks a carcass's shadow is hardly nearer", () => {
+test("one captured, asleep or knocked out is marked too, but none that's seen through", () => {
+  const RECORD = 0x09a18000;
+  const marked = (q: ReturnType<typeof quest>) => q.draw().commands.includes(MARKED);
+  const q = quest({ pact: { rf_quest: RECORD - 0x10, rf_spawn_record: RECORD - 0x20 } });
+  q.cpu.setU32(RECORD - 0x10, RECORD);
+  q.cpu.native.set(RECORD - 0x20, () => RECORD);
+  assert.ok(!marked(q));
+  q.cpu.setU16(RECORD + 0x2e, 8);
+  assert.ok(marked(q), "captured");
+  q.cpu.setU16(RECORD + 0x2e, 0);
+  q.cpu.setU8(MONSTER + 0x521, 2);
+  assert.ok(marked(q), "asleep");
+  q.cpu.setU8(MONSTER + 0x521, 4);
+  assert.ok(!marked(q), "paralysed, it stands");
+  q.cpu.setU8(MONSTER + 0x521, 5);
+  assert.ok(marked(q), "knocked out");
+  q.cpu.native.set(ALPHA, () => 100);
+  assert.ok(!marked(q), "the ground shows through it");
+});
+
+test("a soft shadow's every pass keeps off a carcass that has none of its own", () => {
+  const q = quest();
+  q.cpu.setU8(SAVED, 3);
+  second(q, () => 255)();
+  q.cpu.setU16(MONSTER + 0x2e4, 0);
+  q.cpu.setU32(MONSTER + 0x204, bits(-400)); // in the ground: the disc
+  const { commands, discs } = q.draw({ then: takeSecond(q) });
+  assert.equal(discs, 2);
+  assert.equal(commands.filter((w) => w === MARKED).length, 3);
+});
+
+test("the marks leave the shadows their room, and stay what they were near its end", () => {
   const q = quest();
   q.cpu.setU16(MONSTER + 0x2e4, 0);
+  const at = (used: number) => {
+    const { commands } = q.draw({ used });
+    return [commands.includes(MARKED), nearer(commands)] as const;
+  };
+  const ROOM = 0x2c000;
   q.draw();
-  const { commands } = q.draw({ used: 0x2c000 - 0x3f00 });
-  assert.ok(!commands.includes(0xdc80ff01));
-  near(nearer(commands), 4500 / 4488, 0.0005);
+  const near40 = 4500 / 4460;
+  let [marked, by] = at(ROOM - 0x2000);
+  assert.ok(marked, "there last frame");
+  near(by, near40, 0.0005);
+  [marked, by] = at(ROOM - 0x80);
+  assert.ok(!marked, "the shadow's room");
+  near(by, 4500 / 4488, 0.0005);
+  [marked] = at(ROOM - 0x2000);
+  assert.ok(!marked, "not till there's room to spare");
+  [marked] = at(0);
+  assert.ok(marked);
+  // Full, nothing of it is even drawn: it could go past the list's end.
+  let draws = 0;
+  q.cpu.native.set(MONSTER_DRAW, () => draws++ * 0);
+  for (const used of [ROOM + 4, 0x30000, 0x3ff00]) at(used);
+  assert.equal(draws, 0);
+});
+
+test("a monster in the ground needs none of the marks' room, and one refused its shadow for room does", () => {
+  const q = quest();
+  second(q, () => 255);
+  const other = 0x090c0000;
+  q.cpu.setU32(other + 0x204, bits(-400));
+  q.cpu.setU16(MONSTER + 0x2e4, 0);
+  const marked = (used: number) => q.draw({ used, then: takeSecond(q) }).commands.includes(MARKED);
+  const spare = 0x2c000 - 0x4400;
+  assert.ok(marked(0) && marked(spare));
+  q.cpu.setU32(other + 0x204, bits(0));
+  assert.ok(marked(0) && marked(0x2c000 - 0x200), "as the last frame's shadows went");
+  q.draw({ used: 0x2c004, then: takeSecond(q) });
+  assert.ok(!marked(spare), "one had no room");
+});
+
+test("60 FPS has the marks move by tags of their own, and leaves their poses", () => {
+  const q = quest();
+  q.cpu.setU8(SAVED, 3);
+  const TAG = 0x00812345;
+  q.cpu.native.set(MONSTER_DRAW, (c) => {
+    const at = c.u32(EXTERNS.rf_shadows_list);
+    const words = [
+      ...[0.5, 1, 0].map((v, k) => ge(0x63 + k, v)),
+      ...Array<number>(12).fill(0x55808080),
+      TAG,
+      0x3a000000,
+      ...[1, 0, 0, 0, 1, 0, 0, 0, 1, 500, -700, -4500].map((v) => ge(0x3b, v)),
+      0x0a100000,
+    ];
+    words.forEach((w, k) => c.setU32(at + k * 4, w));
+    c.setU32(EXTERNS.rf_shadows_list, at + words.length * 4);
+    return 0;
+  });
+  const draws = second(q, () => 255);
+  q.cpu.setU16(MONSTER + 0x2e4, 0);
+  draws();
+  const { commands } = q.draw({ then: takeSecond(q) });
+  const tags = commands.filter((w) => w >>> 24 === 0 && w & 0x800000);
+  assert.equal(tags.length, 6);
+  assert.equal(new Set([TAG, ...tags]).size, 7, "none twice, nor the body's");
+  const marks = commands.flatMap((w, k) => (w === MARKED ? [commands[k - 6]!] : []));
+  assert.deepEqual(marks, Array(3).fill(0x00534801));
 });
 
 test("a light on the horizon or under it leans the most, and no light not at all", () => {
@@ -872,6 +968,10 @@ test("a glow, added to what's behind it, casts none", () => {
   q.more(0x21000001, 0xdf000032, 0x0a200000, 0xdf0000a2, 0x0a300000, 0x21000000, 0x0a400000);
   const calls = q.draw().commands.filter((w) => w >>> 24 === 0x0a);
   assert.deepEqual(calls, [0x0a100000, 0x0a200000, 0x0a400000]);
+  // Nor is one of a carcass's marks: the shadow shows through it.
+  q.cpu.setU16(MONSTER + 0x2e4, 0);
+  const both = q.draw().commands.filter((w) => w >>> 24 === 0x0a);
+  assert.deepEqual(both, [...calls, ...calls]);
 });
 
 test("a jump or a list's end among a monster's commands leaves it the disc", () => {
@@ -903,6 +1003,14 @@ test("they're drawn once, by the depth", () => {
   assert.equal(meshes(commands), 1);
   assert.ok(commands.indexOf(0x23000001) < commands.indexOf(0x0a100000), "depth tested");
 });
+
+/** For a frame with the one of `second` in it, the first taken. */
+const takeSecond =
+  ({ cpu }: ReturnType<typeof quest>) =>
+  () => {
+    cpu.setU32(BUCKETS + 3 * 4, 0x09a14500);
+    cpu.setU32(0x09a14508, FEET);
+  };
 
 /** A second monster whose shadow's alpha is `alpha()`: drawn by a mesh of its own. */
 function second(q: ReturnType<typeof quest>, alpha: () => number) {

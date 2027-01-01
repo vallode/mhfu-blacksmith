@@ -32,6 +32,7 @@
 #include "who.h"
 #include "disc-page.h"
 #include "quest-room.h"
+#include "captured.h"
 
 typedef struct {
   float x, y, z;
@@ -211,6 +212,7 @@ static struct taken {
   u8 *unit;
 } taken[MAX_SHADOWS];
 static u32 count;
+static u32 marked; /* those no shadow goes over this frame (`mark`), a bit each */
 
 /* The ground under each of them, as it's drawn: its height at the monster's middle and its slopes. */
 static struct ground {
@@ -259,6 +261,7 @@ static u32 wait;
 
 static u32 pass_bytes;  /* what the last frame's first pass took of the list */
 static u32 soft_passes; /* how many a soft shadow had in it */
+static u32 shadow_bytes; /* what its first pass's shadows took; all there is, with one that had no room */
 
 static const u8 *gfx;
 static u32 in_quest;
@@ -321,6 +324,7 @@ static u32 chosen(void) {
 /* Copied into every caller, these and the ones marked below would take room the blob hasn't (docs/code-loader.md). */
 #define NOINLINE __attribute__((noinline))
 
+NOINLINE static int in_ram(const void *p) { return rf_in_ram_words(p); }
 NOINLINE static int height(const u8 *floor, float x, float z, float feet, float *y) {
   return floor_at(floor, x, z, feet - BELOW, feet + ABOVE, y);
 }
@@ -383,7 +387,12 @@ static float out_of(const u8 *m, struct ground *g, int *deep) {
 /* Of the units that are taken: a Comrade isn't one. */
 static int is_hunter(const u8 *unit) { return unit[UNIT_KIND] == 0; }
 
-static int is_carcass(const u8 *unit) { return !is_hunter(unit) && *(const s16 *)(unit + UNIT_HP) <= 0; }
+/* Dead, captured, put to sleep or knocked out: on the ground, in its own shadow. */
+NOINLINE static int lies(u8 *unit) {
+  const u8 ailment = unit[MONSTER_AILMENT];
+  return !is_hunter(unit) &&
+         (*(const s16 *)(unit + UNIT_HP) <= 0 || ailment == AILMENT_ASLEEP || ailment == AILMENT_OUT || captured(unit));
+}
 
 static int moved_far(const struct ground *g, const u8 *m) {
   const float *at = (const float *)(m + UNIT_POSITION);
@@ -403,8 +412,8 @@ static struct ground *ground_of(const u8 *m) {
   struct ground *g = known(m);
   if (g && g->seen == frames) return g;
   const u8 *collision = *rf_shadows_collision;
-  const u8 *floor = rf_in_ram_words(collision) ? *(const u8 *const *)(collision + COLLISION_FLOOR) : 0;
-  if (!rf_in_ram_words(floor)) return 0;
+  const u8 *floor = in_ram(collision) ? *(const u8 *const *)(collision + COLLISION_FLOOR) : 0;
+  if (!in_ram(floor)) return 0;
   const float *at = (const float *)(m + UNIT_POSITION);
   float y;
   /* One down in the ground has its floor over it: a Diablos's place is 1,000 under. */
@@ -512,7 +521,7 @@ static const float ring[PASSES + 1][PASSES][2] = {
 /* Faded by Cloaked: the game's disc, which can't be faint, would give it away. */
 static int hidden(const u8 *m) { return rf_pact_cloak_shown && rf_pact_cloak_shown(m) < 0x80; }
 
-static u32 *put_all(u32 *out, const u32 *words, u32 n) {
+NOINLINE static u32 *put_all(u32 *out, const u32 *words, u32 n) {
   for (u32 k = 0; k < n; k++) *out++ = words[k];
   return out;
 }
@@ -622,8 +631,8 @@ static void look_at(const struct mesh *mesh, const u8 *m, u32 which, u32 *seen, 
 static const struct mesh *mesh_of(u8 *m, u32 *shown) {
   if (!rf_shadow_meshes || !rf_disc_open || !pool_ours || is_hunter(m) || m[UNIT_TYPE] >= SPECIES) return 0;
   const u32 which = rf_shadow_meshes->of[m[UNIT_TYPE]];
-  if (!which || !rf_in_ram_words(*(const u8 *const *)(m + UNIT_JOINTS)) ||
-      !rf_in_ram_words(*(const u8 *const *)(m + UNIT_MATERIALS)))
+  if (!which || !in_ram(*(const u8 *const *)(m + UNIT_JOINTS)) ||
+      !in_ram(*(const u8 *const *)(m + UNIT_MATERIALS)))
     return 0;
   const struct mesh *mesh = held_mesh(which - 1);
   if (!mesh || *(const u32 *)(m + UNIT_JOINT_COUNT) != mesh->joints) return 0;
@@ -697,11 +706,22 @@ NOINLINE static float squared(vec3 *light, const struct ground *g) {
   return -SQUAREST;
 }
 
+/* How much of a unit is to be seen, of 255. */
+NOINLINE static float alpha_of(u8 *m) {
+  const void *const *table = *(const void *const **)m;
+  const float alpha = (float)(((u32(*)(u8 *))table[UNIT_ALPHA])(m) & 0xff);
+  return rf_pact_cloak_shown ? alpha * (float)rf_pact_cloak_shown(m) / 255.0f : alpha;
+}
+
 /*
- * A carcass lies in its own shadow, which NEARER_BY puts over its side. So before any shadow it's drawn once more
- * where it is, into the stencil alone: none goes over its marks. A soft one's passes each need them anew.
+ * One that `lies` is in its own shadow, which NEARER_BY puts over its side. So before any shadow it's drawn once more
+ * where it is, into the stencil alone: none goes over its marks. A soft one's passes each need them anew. Not one
+ * that's seen through, as the ground behind it is in shadow too; nor with no room in the list for it and all the
+ * shadows, which come first. What the first pass did the others do. Of what its draw sets the rest stays so after: the
+ * layer's effects come after a monster's in the game too.
  */
 static const u32 marks[] = {
+    /* Their poses would be too much for 60 FPS in a swarm. Without, a fall's added frames differ in 430 pixels at most. */
     RF_FRAME_STILL,
     DEPTH_TESTED | 1,
     DEPTH_TEST | NEARER,
@@ -711,34 +731,54 @@ static const u32 marks[] = {
     STENCIL_TEST | ALWAYS,
     STENCIL_OP | SET,
 };
-static int marked; /* whether every carcass is */
-static void mark(u8 *m, u32 pass) {
+static u32 drawn_marks, last_marks; /* how many are marked, this frame so far and the last */
+/* One more than last frame needs room to spare, so they don't go back and forth. */
+NOINLINE static int no_room(void) {
+  return (u32)*rf_shadows_list - (u32)list_start() + shadow_bytes + (drawn_marks < last_marks ? 0 : SPARE) > ROOM;
+}
+NOINLINE static void mark(u32 k, u32 pass) {
+  u8 *const m = taken[k].unit;
   u32 *const begun = *rf_shadows_list;
   const void *const *table = *(const void *const **)m;
-  if (!rf_in_ram_words(gfx) || !rf_in_ram_words(table) || (u32)begun - (u32)list_start() > ROOM - SPARE) {
-    marked = 0;
-    return;
-  }
+  if (pass ? !(marked >> k & 1) : !in_ram(table) || !lies(m) || alpha_of(m) < 128.0f || no_room()) return;
   u32 *c = *rf_shadows_list = put_all(begun, marks, sizeof marks / sizeof *marks);
   ((void (*)(u8 *))table[DRAW])(m);
-  /* 60 FPS's tags: not the carcass's own, nor its shadow's (`cast`). */
-  for (; c < *rf_shadows_list; c++)
-    if (*c >> 24 == 0 && *c & RF_FRAME_TAG_BIT) *c += 1 + PASSES + pass;
+  if (!pass) {
+    if (no_room()) {
+      *rf_shadows_list = begun;
+      return;
+    }
+    marked |= 1u << k;
+    drawn_marks++;
+  }
+  u32 blend = 0, mode = BY_ALPHA;
+#pragma clang loop unroll(disable)
+  for (; c < *rf_shadows_list; c++) {
+    const u32 w = *c, what = becomes[w >> 24];
+    /* 60 FPS's tags: not the body's own, nor its shadow's (`cast`). */
+    if (what == TAGS && w & RF_FRAME_TAG_BIT) *c += 1 + PASSES + pass;
+    /* A glow, added to what's behind it, hides none of it. */
+    if (what == HOW_BLENDS) mode = w & 0xffffff;
+    if (what == BLENDS) blend = w & 1;
+    if (what == DRAWS && blend && mode != BY_ALPHA) *c = 0;
+  }
 }
 
 /* One monster's shadow, in place of its disc, or one of a soft one's passes: 0 when it can't be. */
-static int cast(u8 *m, const float *view, float term, u32 pass, u32 passes) {
+static int cast(u32 k, const float *view, float term, u32 pass, u32 passes) {
+  u8 *const m = taken[k].unit;
   u32 *const begun = *rf_shadows_list;
-  if (!rf_in_ram_words(gfx)) return 0;
   const u32 *const lists = list_start();
   /* One that had the disc last needs room to spare, so it doesn't go back and forth. */
   const struct ground *was = known(m);
   const u32 room = was && frames - was->cast <= 2 ? ROOM : ROOM - SPARE;
-  if (begun < lists || (u32)begun - (u32)lists > room) return 0;
+  if (begun < lists || (u32)begun - (u32)lists > room) {
+    shadow_bytes = ROOM;
+    return 0;
+  }
   const void *const *table = *(const void *const **)m;
-  if (!rf_in_ram_words(table)) return 0;
-  float alpha = (float)(((u32(*)(u8 *))table[UNIT_ALPHA])(m) & 0xff);
-  if (rf_pact_cloak_shown) alpha *= (float)rf_pact_cloak_shown(m) / 255.0f;
+  if (!in_ram(table)) return 0;
+  const float alpha = alpha_of(m);
 
   u32 shown;
   const struct mesh *const mesh = mesh_of(m, &shown);
@@ -807,7 +847,7 @@ static int cast(u8 *m, const float *view, float term, u32 pass, u32 passes) {
   u32 set = 0;
   state[set++] = MATERIAL_ALPHA | strength;
   float by = NEARER_BY;
-  if (is_hunter(m) || (is_carcass(m) && !marked)) by = HUNTER_NEARER_BY;
+  if (is_hunter(m) || (!(marked >> k & 1) && lies(m))) by = HUNTER_NEARER_BY;
   const float nearer = away * (NEARER_MOST - 1.0f) > by * NEARER_MOST ? away / (away - by) : NEARER_MOST;
   state[set++] = PROJECTION_NUMBER | 14;
   state[set++] = PROJECTION_DATA | bits(term * nearer);
@@ -867,7 +907,6 @@ static int cast(u8 *m, const float *view, float term, u32 pass, u32 passes) {
 
 /* How many times to draw a soft shadow: as many as the list has room for after `at`. */
 static u32 passes_for(const u8 *at) {
-  if (!rf_in_ram_words(gfx)) return 1;
   const u32 used = (u32)at - (u32)list_start();
   u32 n = PASSES;
   /* One more than last time only with room to spare, so it doesn't go back and forth. */
@@ -936,21 +975,23 @@ static void draw_shadows(void) {
   const float *view = (const float *)(renderer + CAMERA_VIEW);
   const float term = *(const float *)(renderer + PROJECTION_DEPTH);
   u32 done = 0;
+  marked = drawn_marks = 0;
   sort();
   u32 passes = chosen() == SOFT ? passes_for((const u8 *)*rf_shadows_list) : 1;
   for (u32 pass = 0; pass < passes; pass++) {
     u32 *const begun = *rf_shadows_list;
-    marked = 1;
-    for (u32 k = 0; k < count; k++)
-      if (is_carcass(taken[k].unit) && (!pass || done >> k & 1)) mark(taken[k].unit, pass);
+    for (u32 k = 0; k < count; k++) mark(k, pass);
+    last_marks = drawn_marks;
     u32 *const first = put_all(*rf_shadows_list, before, WORDS(before));
     *rf_shadows_list = first;
+    if (!pass) shadow_bytes = 0;
     for (u32 k = 0; k < count; k++) {
       /* What the first pass left to the game's disc stays so. */
       if (pass && !(done >> k & 1)) continue;
-      if (cast(taken[k].unit, view, term, pass, passes)) done |= 1u << k;
+      if (cast(k, view, term, pass, passes)) done |= 1u << k;
     }
     u32 *const drawn = *rf_shadows_list, *out = drawn;
+    if (!pass) shadow_bytes += (u32)drawn - (u32)first;
     if (out == first) {
       *rf_shadows_list = begun;
       break;
@@ -999,14 +1040,14 @@ static struct node ours = {vtable, 0, 0, 0.0f};
 /* The monster or hunter an object of the scene is the shadow of, or 0. */
 static u8 *shadow_of(const struct node *n) {
   const u8 *effect = *(const u8 *const *)((const u8 *)n + NODE_EFFECT);
-  if (!rf_in_ram_words(effect)) return 0;
+  if (!in_ram(effect)) return 0;
   const void *const *table = *(const void *const *const *)effect;
-  if (!rf_in_ram_words(table) || table[EFFECT_DRAW] != (const void *)rf_shadows_draw || effect[SHADOW_KIND] == GLOW)
+  if (!in_ram(table) || table[EFFECT_DRAW] != (const void *)rf_shadows_draw || effect[SHADOW_KIND] == GLOW)
     return 0;
   u8 *unit = *(u8 *const *)(effect + SHADOW_UNIT);
   const u8 *manager = *rf_monsters;
-  if (!rf_in_ram_words(unit)) return 0;
-  for (u32 k = 0; k < MANAGER_SLOTS && rf_in_ram_words(manager); k++)
+  if (!in_ram(unit)) return 0;
+  for (u32 k = 0; k < MANAGER_SLOTS && in_ram(manager); k++)
     if (*(u8 *const *)(manager + MANAGER_MONSTERS + k * 4) == unit) return unit;
   for (u32 k = 0; k < PLAYERS_COUNT; k++)
     if (rf_who_unit(k) == unit) return unit[UNIT_TYPE] == TYPE_COMRADE ? 0 : unit;
@@ -1028,9 +1069,9 @@ static void scene(u8 *arg) {
   const u32 on = in_quest;
   in_quest = count = 0;
   const int hides = rf_photo_hides_hunter && rf_photo_hides_hunter(), off = chosen() == OFF;
-  if (!on || !rf_game_task_loaded() || !rf_in_ram_words(*rf_shadows_camera)) return;
+  if (!on || !rf_game_task_loaded() || !in_ram(*rf_shadows_camera) || !in_ram(gfx)) return;
   struct node **buckets = *(struct node ***)(c->args[0] + SCENE_BUCKETS + LAYER * 4);
-  if (!rf_in_ram_words(buckets)) return;
+  if (!in_ram(buckets)) return;
   u32 nearest = 0; /* the nearest's bucket */
   /* Ours is never among them: the game fills them anew each frame, in photo mode and menus too. */
   u32 left = MAX_OBJECTS;

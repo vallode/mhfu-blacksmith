@@ -49,9 +49,11 @@ The addresses are in `src/patches/monster-shadows.ts`.
   bit, so clearing it for them takes those off too. [Attack
   hitboxes](hud.md#attack-hitboxes), drawn after, lie over their feet for the
   same reason.
-- **Never on a carcass.** One lies in its own shadow, which those 40 units would put over its side. So a dead monster is
-  drawn once more first, where it is and into the stencil alone (`mark`): no shadow goes over its marks. With no room for that in the
-  display list, its shadow is as little nearer as a hunter's.
+- **Never on one that lies there.** A monster that's dead, captured, put to sleep or knocked out lies in its own shadow, which those 40 units
+  would put over its side. So it's drawn once more first, where it is and into the stencil alone (`mark`): no shadow goes over
+  its marks. Not its glows, nor one that's seen through. That takes some 13 KB of the display list, so it isn't done where a shadow would
+  be the disc for it: then its own is as little nearer as a hunter's. A soft one's passes may be fewer for it. One that rests by itself or
+  trips isn't told from one on its feet, and Kirin, whose glow isn't ours, isn't marked.
 - **Soft.** The same drawn three times, each a third as dark, with the light
   moved a little each time (`SPREAD`): the edge blurs more the higher the part
   that casts it. The stencil is cleared between them. When the list hasn't room
@@ -155,6 +157,9 @@ with the game's discs, and the game stayed at 30 frames a second at 222 MHz:
 | ------------------------------------------ | --------- | --------- |
 | One large monster                          | 11 to 15% | 34 to 48% |
 | One with a pack of small monsters round it | 27%       | 71%       |
+
+One that lies there is drawn whole once more for its marks, and three times for a soft shadow: 10 to 14% more of the list, and 22 to
+31% soft (a Blango, a Blangonga and a Rathalos, 2027-01-01, counted the same way), 2.9 million cycles at most.
 
 The hunter's adds about as much as a large monster's: 10 to 12% on, 30 to 37%
 soft, for each hunter in view. Four of them and a large monster, all soft, would be
