@@ -9,6 +9,9 @@ workspace:
   design tokens and sprites at build time (`build.mjs`).
 - `apps/whetstone`: Whetstone's static web app (esbuild). Borrows the site's
   design tokens and sprites at build time, as `apps/randomfu` does.
+  `.claude/launch.json`'s `whetstone` entry builds and serves `dist/` on
+  port 3460 (static, no Worker); `whetstone-worker` runs the Cloudflare
+  Worker on port 3461.
 - `apps/mossie`: Mossie, the Discord bot, as a Cloudflare Worker on Discord's HTTP
   interactions endpoint, answering from an index built from `data/`. Its
   `README.md` covers setup and design.
@@ -57,6 +60,13 @@ Never credit Claude Code in a commit message or a PR title or body: no
 "Generated with" footer, no Claude co-author trailer, no session link, even
 where recent history has them. `scripts/no-attribution-hook.mjs` refuses them.
 
+## Documentation
+
+Keep agent instructions, behavioral guardrails (such as when to run a check or
+a flag) and agent-only tooling (such as `pnpm clean:discs` or
+`.claude/launch.json`) in `CLAUDE.md`, not in `README.md`, `docs/` or package
+READMEs, which are for players and human contributors.
+
 ## Datamining: the disc and its cache
 
 `packages/mhfu-extract` reads a disc image into its own `.cache/` directory
@@ -97,9 +107,6 @@ take many minutes. Before pushing code, run only:
 Don't repeat a check that passed on the same code. A change to docs alone
 needs only Prettier. If CI fails on a PR you opened, read the failed job's log,
 fix it and push, without being asked.
-
-CI leaves out randomfu's tests (`randomfu`, `randomfu-web`), as randomfu isn't
-being worked on; `pnpm test:randomfu` runs them, only when asked.
 
 CI has no disc images, so a change to what goes on the disc (Whetstone's or
 randomfu's `src/` or `blob/`) is also checked against the local ones. Run it

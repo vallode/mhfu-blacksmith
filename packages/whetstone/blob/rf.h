@@ -604,6 +604,8 @@ __attribute__((weak)) u32 rf_swap_confirm_on(void);
 __attribute__((weak)) void rf_button_icons_refresh(void);
 /* village-night.c, when it's in the blob: roll whether Pokke Village is at night next. */
 __attribute__((weak)) void rf_village_night_roll(void);
+/* The same (weak: never, otherwise): whether the loaded stage is made up for night, whatever was rolled since. */
+__attribute__((weak)) u32 rf_village_night_shown(void);
 /* perks-felyne.c (weak: 0 otherwise): whether the Head Chef perk makes every chef's skill trigger. */
 __attribute__((weak)) u32 rf_felyne_always_cook(void);
 __attribute__((weak)) u32 rf_true_values_on(void);
