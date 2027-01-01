@@ -502,11 +502,11 @@ Master Surveyor reads the same), and Quota reads them there:
   so.
   Each penalty's weight picks its reward:
 
-| Weight | Rewards                                                                                 |
-| ------ | --------------------------------------------------------------------------------------- |
-| 1      | zenny (40%), quest rewards +1, 3 to 10 of a common item                                 |
-| 2      | zenny (80%), quest rewards +2, 2 to 5 of an uncommon item (1 to 3 of what seldom drops) |
-| 3      | zenny (160%), quest rewards +3, 1 to 3 of a rare item                                   |
+| Weight | Rewards                                                                                |
+| ------ | -------------------------------------------------------------------------------------- |
+| 1      | zenny (40%), quest rewards +1, 3 to 10 of a common item                                |
+| 2      | zenny (80%), quest rewards +2, 2 to 5 of an uncommon item                              |
+| 3      | zenny (160%), quest rewards +3, 1 to 3 of a rare item, parts that seldom drop included |
 
 Zenny is a set amount for the quest's rank and stars (`rank_pay`), about
 what its quests of those stars pay, so a gathering quest that pays 12z and a
@@ -523,14 +523,10 @@ A quest of no rank (the Training School, Treasure Hunting, Subjugation
 Training and the Challenge quests) pays a share of its own pay instead:
 40%, 80% or 160% of it.
 
-A piece of equipment is worth several hunts' materials, so it's rolled for
-first, at odds of its own (`piece_percent`), by the penalty's own weight,
-which Master's Due doesn't raise. A window has one piece at most:
-
-| Weight      | 1   | 2   | 3   |
-| ----------- | --- | --- | --- |
-| A piece     | 1%  | 3%  | 20% |
-| With Armory | 2%  | 8%  | 25% |
+A piece of equipment is worth several hunts' materials, so only a hard
+penalty (or a jackpot, below) pays one: weight 3 of its own, which Master's Due
+doesn't raise a middling one to. It's rolled for first, at odds of its own
+(`piece_percent`): 20%, or 30% with Armory. A window has one piece at most.
 
 A gathering quest (a delivery whose map has gathering points) never offers
 quest rewards: its pacts pay zenny, items or a piece.
@@ -540,6 +536,10 @@ pacts in a window pay zenny or quest rewards alike (the jackpot below aside,
 which pays zenny on top of its item), or give the same item. Where the quest
 has no item left of a pact's grade, it pays one of the grade below's, twice
 as many, of those whose limit (below) allows any more. No doubling passes it.
+A pact Master's Due raises a grade goes down as far as it would without the
+perk, so a middling one can still pay a light one's item, twice as many. From
+its own grade it pays as it would without the perk's raise: at the item's
+limit too, and no further past it.
 
 A piece comes from the hunted monsters' own parts, from the rest of what the
 quest gives, or, rarely, from every piece that fits, weighted 70, 30 and 5
@@ -629,10 +629,26 @@ weapon.
 
 A capture must stay possible. Capture or nothing, and Lost pouch on a quest
 with a capture goal, add to the supply box (the game's copy
-in the save, after No supply box has emptied it) a trap each large monster
-takes, a Portable Shock Trap or a Supply Pitfall Trap or both, and 2
-Tranq Bombs for each different large monster. They stack onto what's there, up to 99,
-and go in a free slot; a full box gets nothing.
+in the save, after No supply box has emptied it) a trap that works for each
+large monster and 2 Tranq Bombs for each. A species counts as many times as
+the goals hunt it (two for Hunt 2 Purple Gypceros), a Server Quest's
+swarm on top. A monster only one trap works on gets that one (a Supply Pitfall
+Trap for each Gypceros, a Portable Shock Trap for each Giadrome); where both
+work, the two in turn, and at least one of each. Tranq Bombs the box has
+already count.
+
+A slot of the supply box is taken once (EU `0x08847B74`, a bit a slot at save
+`+0x410`): what the hunter can't carry of it is lost, and one with more than
+fits beside the same item in the pouch isn't given (`0x088479D4`). So each trap,
+carried one of a kind, has a slot of its own, and the bombs come up to 4 in one.
+The party shares those bits by slot number, so what a slot holds must be the
+same in every game, one that seals late or doesn't stock included: only slots
+the quest leaves empty are used, from the last back, whatever was taken (an
+[emergency](emergency-quests.md#the-pacts)'s second hunt, offline, also makes
+room). The menu shows all 32 (8 by 4), gaps too. A nearly full box gets what
+fits, the trap a monster can't do without and bombs first:
+quests 2126 and 60024 have two
+slots left, so one trap for their two and three monsters.
 
 Each pays an item of the rank's hardest grade, that many times what a hard
 pact gives (Rathalos Plate ×5 rather than ×1 for Glass, at most 99), and
@@ -646,8 +662,8 @@ At the odds in the table ("A piece instead", `jackpots[].piece`), it pays a
 piece of equipment in place of that item (`jackpot_piece`): one or two
 rarities above the most the quest's stars pay, as far as the rank's top, from
 where any card's piece comes (the quest's own parts, the rest of it, rarely any piece).
-A Low Rank 2★ Rathian hunt's ordinary cards pay Hide Belt; its jackpot
-Rathian Guards. Where the quest's own have no piece that high (High Rank
+A Low Rank 2★ Rathian hunt's ordinary cards pay none of her gear, which is
+rarity 3 and up; its jackpot does, Rathian Guards say. Where the quest's own have no piece that high (High Rank
 Nargacuga's gear stops at rarity 7, its 8★ hunts' jackpots want 8), it pays
 the best of its own there is, down to the rarities its stars pay: a Hidden
 weapon. Where it has none at all, or another card already pays a piece, it
@@ -674,8 +690,8 @@ island ([Guild perks](guild-perks.md)), whose perks the pact reads as
 it draws each window: zenny a quarter higher (not a jackpot's); jackpots one window in 8, in
 6, or every window with a large monster; a jackpot outlasting the first
 faint (its speed bonus goes instead); one more of an item or jackpot item,
-one more quest reward draw; pieces more often; every pact a grade
-up, a hard one paying twice (its zenny and items); □ to draw the chosen
+one more quest reward draw; pieces from hard pacts more often; every pact a grade
+up, a hard one paying twice (its zenny and items, but not rare parts); □ to draw the chosen
 card again once a quest, which with Gambler's Eye can turn up a jackpot at
 the window's jackpot odds; and R to turn a card's reward to another kind
 it could pay (never equipment, and not a jackpot's). The bottom strip shows □ and R where
@@ -775,7 +791,8 @@ file, marks those items (`tie_quest`, from `rf_pact_drops`: each species'
 drops by rank), and offers one of them. The pool (`tiedItems`, whatever
 rank an item is first found at) holds every item any quest at that rank can
 be tied to; the blob picks this quest's own, and only those. Where the
-quest has none for a grade, nor for the one below, it offers no item reward
+quest has none for a grade, nor for those below it goes down to (one, or two
+for a middling pact with Master's Due), it offers no item reward
 at all, never another quest's item and never one no quest is tied to.
 
 On a gathering quest (any delivery, header `+0x4C` 2), the quest's own are
@@ -823,18 +840,14 @@ with no price that stacks (`trainingTokens`) can't be graded, so it's in Low
 Rank's hardest grade, one at a time, for the jackpots. Eggs are never a
 pact's item.
 
-Equipment comes from the quest's rank (Low, High or G), drawn per seed on
-a randomfu disc (one fixed draw on Whetstone's own, `pactFeature`):
-weapons and armor of that rank's rarities (armor both sexes can wear). The
-pool holds 3 pieces for each quest made from its own materials (10 for a
-gathering quest), or all there are (`relatedPieces`), as many again of its
-jackpots' rarities (`jackpotRarities`) where there's room once every quest
-has its own (256 a rank, less 12 for each of its rarities), and at least 12 of
-each rarity, whatever they're made from, which a quest offers only where
-made from its own materials, but for the rare card that draws from every
-piece. Those 3 are ones whose recipes take
-most from the quest, and made from its monsters' own parts where there are
-enough. A monster's own parts are what at most two species drop at the rank
+Equipment comes from the quest's rank (Low, High or G). The pool holds every
+weapon and armor of that rank's rarities (armor both sexes can wear; not what
+takes a boss's parts that no quest of the rank gives, as above), some
+1,150 a rank, and what ties each to the quests; the blob picks among those that
+fit the quest, each as likely. (Until 2026-12-31 it held 3 pieces for each
+quest, picked as the disc was made, so an 11★ Yama Tsukami paid
+AncientDrgnwoodCan as its only weapon, of the 14 its parts make.)
+A monster's own parts are what at most two species drop at the rank
 (`ownParts`, marked in `rf_pact_drops`): Rathalos Scale, not Monster Bone+.
 A piece that takes several monsters' parts is the one's it takes most of. A
 slaying of
@@ -845,9 +858,10 @@ Queen's quests fill with her Vespoids. A piece is made from a hunt's
 materials when its crafting or upgrade recipe, as randomfu's shuffles left
 it, takes something the quest's items are tied to (above) that at most a
 tenth of the rank's quests give: Tigrex parts count, ores and bones half the
-board pays don't. It's a gathering quest's when its recipes take something
+board pays don't. Where some of it is hunted monsters' own parts, only the parts
+of the one it takes most of count (of each, where it takes as many of several). It's a gathering quest's when its recipes take something
 the quest's points give and nothing only monsters drop. Each piece carries
-up to 2 such materials for hunts and 2 for gathering quests, marked
+all such materials, a gathering quest's marked
 (`rf_pact_materials`), which the blob checks against the quest's. The few hunts with nothing made from what they give offer a
 piece only on that rare card.
 
@@ -874,7 +888,7 @@ An item's grade is what it's worth, by the item table's price (the
 general store's for what it sells, and on the same scale for materials:
 Iron Ore 600, Rathalos Plate 48500). Each grade aims at a value per rank,
 and an item is in it if some amount within the grade's range comes within
-60% to 160% of that value (but for what seldom drops, below). So a hard penalty never pays a pile of
+60% to 160% of that value. So a hard penalty never pays a pile of
 something cheap (but for what's gathered on a gathering quest, above), and a light one never a plate. An item can be in more
 than one grade, in different amounts. Items with no price (supplies,
 Commendations) or that don't stack (eggs) are never rewards.
@@ -887,17 +901,20 @@ covers every craft it's for: Lost Umbrella, which seven light bowguns need
 can't come in enough for its grade within that isn't in the grade. Items no
 recipe needs (they only sell) have no such limit.
 
-A price doesn't say how seldom something drops, so grade 2 also holds
-a monster's part that seldom drops (15% at best, of any drop or quest reward
-at that rank or below) to one for every 5% of that chance, at least 1
-(`scarceCaps`). Bullfango Head costs 1300, but is a 10% drop at best in Low
-Rank: a middling penalty gives 2, where its price alone made it 5, though 2
-are worth less than 60% of the grade's value. A light one never gives such a
-part. A hard penalty short of its own grade's items never pays one
-at its limit, as it couldn't give more than a middling one. Grade 3 and the
-jackpots, which are for rare things, don't have the limit, nor do items no
-recipe takes (armor spheres), nor does what gathering points at that rank or
-below also give. Heavy Haul's one more comes on top.
+A price doesn't say how seldom something drops, so a monster's part that
+seldom drops (15% at best, of any drop or quest reward at that rank or below)
+is in grade 3 alone (`scarceParts`), for hard penalties and jackpots: a
+Rathalos Plate, a Rathian Ruby. The pool marks it there (`RARE_ITEM`), as
+Master's Due pays a middling penalty from grade 3 too, which then gets one of
+the grade's other items, or where the quest has none, one of the grade below's
+(`no_rare`, `items_of`). Nor does it pay a hard one twice in them
+(`item_amount`): a Heavenly Rathalos Scale (4% at best) comes as 2, not 4.
+Heavy Haul's one more still comes on top. One worth too little
+for its rank's grade 3 no pact or jackpot pays: Bullfango Head (1300z, a 10%
+drop in Low Rank), or a Rathalos Plate in G Rank, where Rubies are in it. Items no recipe takes
+(armor spheres) don't count as rare, nor does what gathering points at that
+rank or below also give. Quest rewards +N draw from the quest's own rewards as
+ever, rare ones included.
 
 | Rank | Value (grade 1/2/3)     | For example                                               |
 | ---- | ----------------------- | --------------------------------------------------------- |

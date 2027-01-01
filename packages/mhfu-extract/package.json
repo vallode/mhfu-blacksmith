@@ -2,7 +2,7 @@
   "name": "mhfu-extract",
   "version": "0.1.0",
   "private": true,
-  "description": "Datamining pipeline that extracts weapon/armor/item/decoration/monster/quest data directly from an MHFU (MHP2G) PSP ISO and emits the mhfu-blacksmith data/ JSON schema.",
+  "description": "Datamining pipeline that extracts weapon/armor/item/decoration/monster/quest data and 3D models directly from an MHFU (MHP2G) PSP ISO into the shared data/ JSON schema.",
   "license": "GPL-3.0-or-later",
   "type": "module",
   "scripts": {

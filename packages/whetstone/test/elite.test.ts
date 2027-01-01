@@ -381,6 +381,11 @@ function quest(
     cpu.setU16(at + 0x274, 100);
     cpu.setU32(at + 0x380, f32(1.0));
     cpu.setU32(at + 0x4b0, f32(1.0));
+    // A move under way: its first animation's frame, and its step.
+    cpu.setU32(at + 0x90, f32(50));
+    cpu.setU32(at + 0x94, f32(2));
+    cpu.setU16(at + 0xbc, 1);
+    cpu.setU8(at + 0x1d5, 1);
     cpu.setU8(at + 0x4b9, 1);
     cpu.setU16(at + 0x570, em === LARGE ? 300 : 0);
     // Its own materials, as Giadrome's: 12 of them inside the entity.
@@ -1955,7 +1960,7 @@ test("an elite recovers from a move 50% faster past its last hit, and turns 25% 
   play(q, m, 7, 120);
   q.frame();
   assert.equal(q.cpu.u8(m + 0x769), 10);
-  play(q, m, 2, 0);
+  play(q, m, 2, 4);
   q.frame();
   assert.equal(q.cpu.u8(m + 0x769), 25, "a turn gets half the recovery boost");
   // A move's own bonus that's faster stays.
@@ -1978,13 +1983,125 @@ test("the game's new bonus wins over the one written, and a dead monster isn't s
   q.cpu.setU8(m + 0x769, 0);
   q.frame();
   assert.equal(q.cpu.u8(m + 0x769), 50);
-  play(q, m, 8, 0);
+  play(q, m, 8, 4);
   q.frame();
   assert.equal(q.cpu.u8(m + 0x769), 10, "what the elite wrote is put back, not the cleared 0");
   q.cpu.setU16(m + 0x2e4, 0);
   play(q, m, 5, 150);
   q.frame();
   assert.notEqual(q.cpu.u8(m + 0x769), 50);
+});
+
+/**
+ * Each tick the action's code looks for its moments from the frame it's at to
+ * a step ahead, the game steps the animation by its speed, then the attacks'
+ * code looks the same way. While the last move blends into it (+0xBE) it stays
+ * at its first frame and every look says no.
+ */
+test("no moment of a move is lost as an elite's speed changes, and its attacks' come once", () => {
+  for (const rate of [1, 1.3]) {
+    const q = quest(100, { tails: TAILS });
+    const m = q.monster(0);
+    const { cpu } = q;
+    cpu.setU32(m + 0x4b0, f32(rate));
+    play(q, m, 5, 0);
+    const looks: [number, number][] = [];
+    const bonuses = new Set<number>();
+    let action = 0;
+    let blends = 2;
+    // The last move's bonus was still in its step as this one began.
+    cpu.setU32(m + 0x94, f32(3));
+    cpu.setU8(m + 0xbe, 1);
+    q.frame();
+    for (let k = 0; k < 90; k++) {
+      const speed = (2 * rate * (100 + cpu.u8(m + 0x769))) / 100;
+      const [from, step] = [fromF32(cpu.u32(m + 0x90)), fromF32(cpu.u32(m + 0x94))];
+      if (looks.length) {
+        assert.ok(from < action + 1e-3 && from > action - rate, `the action's look ${k}`);
+        action = from + step;
+      }
+      cpu.setU32(m + 0x94, f32(speed));
+      if (blends) blends--;
+      else {
+        cpu.setU8(m + 0xbe, 0);
+        const at = fromF32(cpu.u32(m + 0x90)) + speed;
+        cpu.setU32(m + 0x90, f32(at));
+        if (!looks.length) action = at; // it said no until now
+        looks.push([at, at + speed]);
+      }
+      q.frame();
+      bonuses.add(cpu.u8(m + 0x769));
+    }
+    assert.deepEqual([...bonuses], [0, 10, 50]);
+    near(looks[0]![0], 2 * rate); // the game's own first step: Khezu's discharge spawns there
+    looks.slice(1).forEach(([from], k) => assert.ok(Math.abs(from - looks[k]![1]) < 1e-3, `${k}`));
+  }
+});
+
+test("a move's next motion takes its first step at the game's own speed", () => {
+  // The last motion is over (+0xBC: not playing, not a loop), blends into the next (+0xBE), or
+  // is still on as a new action, yet to start its own, was picked (+0x1D5, its step).
+  for (const [state, blends, step] of [
+    [4, 0, 1],
+    [7, 1, 1],
+    [7, 0, 0],
+  ] as const) {
+    for (const own of [0, 20]) {
+      const q = quest(100, { tails: TAILS });
+      const m = q.monster(0);
+      const { cpu } = q;
+      cpu.setU8(m + 0x769, own);
+      play(q, m, 5, 150);
+      q.frame();
+      q.frame();
+      assert.equal(cpu.u8(m + 0x769), 50, "its recovery");
+      cpu.setU16(m + 0xbc, state);
+      cpu.setU8(m + 0xbe, blends);
+      cpu.setU8(m + 0x1d5, step);
+      const at = cpu.u32(m + 0x90);
+      for (let k = 0; k < 3; k++) {
+        q.frame();
+        assert.equal(cpu.u8(m + 0x769), own);
+      }
+      assert.equal(cpu.u32(m + 0x90), at);
+      // The same move goes on to another motion.
+      cpu.setU16(m + 0xbc, 7);
+      cpu.setU8(m + 0xbe, 0);
+      cpu.setU8(m + 0x1d5, 1);
+      play(q, m, 5, 4);
+      q.frame();
+      assert.equal(cpu.u8(m + 0x769), own || 10);
+    }
+  }
+});
+
+test("a new action's own speed is the game's even when it's what the blob left", () => {
+  for (const controlled of [1, 0]) {
+    const q = quest(100, { tails: TAILS });
+    const m = q.monster(0);
+    const { cpu } = q;
+    cpu.setU8(m + 0x6db, controlled);
+    play(q, m, 5, 150);
+    q.frame();
+    q.frame();
+    assert.equal(cpu.u8(m + 0x769), 50);
+    // The game cleared it for this action, which set 50: another console's too.
+    cpu.setU8(m + 0x299, cpu.u8(m + 0x299) + 1);
+    cpu.setU8(m + 0xbe, 1);
+    q.frame();
+    assert.equal(cpu.u8(m + 0x769), 50);
+  }
+});
+
+test("a recovery's speed goes even where it couldn't be raised", () => {
+  const q = quest(100, { tails: TAILS });
+  const m = q.monster(0);
+  play(q, m, 5, 150);
+  q.frame();
+  assert.equal(q.cpu.u8(m + 0x769), 50);
+  play(q, m, 5, 0); // it loops
+  q.frame();
+  assert.equal(q.cpu.u8(m + 0x769), 10);
 });
 
 test("aggression speeds every large monster's recoveries, the faster of it and an elite's winning", () => {

@@ -69,9 +69,14 @@ enum { LEFT, RIGHT, PATCH };
 #define PATCH_BYTES 2048
 #define UNCACHED 0x40000000
 
-static struct skin {
+/* What the GE reads of a skin, in the room a quest shares with the town (rf.h): written anew by take() and scar(). */
+struct drawn {
   u32 palettes[PALETTES][COLOURS]; /* on 64 bytes, as the GE needs */
   u8 patches[PATCH_BYTES] __attribute__((aligned(4)));
+};
+_Static_assert(sizeof(struct drawn) % 64 == 0 && sizeof(struct drawn) * SKINS <= RF_STAGE_ROOM_BYTES, "the stage room is too small");
+
+static struct skin {
   struct {
     u32 at;            /* the scarred texture, 0 while it isn't */
     const u32 *mark;   /* a word of it that's scarred, and what that is: the game loading it again undoes it */
@@ -82,7 +87,8 @@ static struct skin {
   u8 many;     /* its textures */
   u8 patched;  /* its patches */
   u8 failed;   /* its page or texture isn't what this was made for */
-} skins[SKINS] __attribute__((aligned(64)));
+} skins[SKINS];
+static struct drawn *drawn_of(const struct skin *s) { return (struct drawn *)rf_stage_room + (s - skins); }
 
 static const struct entry *entry_of(u32 em) {
   for (const struct entry *e = rf_dire_index; e->em; e++)
@@ -143,7 +149,7 @@ static void take(struct skin *s, const u8 *page) {
     at += sizeof *h + looks * h->entries * 4u + ((h->entries + h->runs + 3u) & ~3u);
   }
   s->patched = page[2];
-  for (u32 k = 0; k < PATCH_BYTES; k++) ((u8 *)((u32)s->patches | UNCACHED))[k] = 0;
+  for (u32 k = 0; k < PATCH_BYTES; k++) ((u8 *)((u32)drawn_of(s)->patches | UNCACHED))[k] = 0;
   const u8 *end = at;
   for (u32 k = 0; k < s->patched; k++) end += (sizeof(struct patch) + ((const struct patch *)end)->count + 3u) & ~3u;
   if (end - at > PATCH_BYTES || look > PALETTES) {
@@ -151,7 +157,7 @@ static void take(struct skin *s, const u8 *page) {
     return;
   }
   /* The GE reads its indices, past the cache. */
-  for (u32 k = 0; at + k < end; k++) ((u8 *)((u32)s->patches | UNCACHED))[k] = at[k];
+  for (u32 k = 0; at + k < end; k++) ((u8 *)((u32)drawn_of(s)->patches | UNCACHED))[k] = at[k];
 }
 
 /*
@@ -219,7 +225,7 @@ static void scar(struct skin *s, u32 at, u32 palette) {
     const u32 *look = colours;
     for (u32 l = 0; l < LOOKS; l++) {
       if (!s->textures[t].look[l]) continue;
-      u32 *mine = (u32 *)((u32)s->palettes[s->textures[t].look[l] - 1] | UNCACHED);
+      u32 *mine = (u32 *)((u32)drawn_of(s)->palettes[s->textures[t].look[l] - 1] | UNCACHED);
       look += h->entries;
       for (u32 c = 0; c < COLOURS; c++) mine[c] = own[c];
       for (u32 e = 0; e < h->entries; e++) mine[numbers[e]] = look[e];
@@ -369,7 +375,7 @@ u32 *rf_dire_drawn(const u8 *m, u32 *from, u32 *to) {
       const s16 *v = first_vertex();
       const u8 *look = s->textures[t].look;
       if (v && (look[LEFT] || look[RIGHT])) {
-        const u32 mine = look[v[0] > 0 ? LEFT : RIGHT], palette = mine ? (u32)s->palettes[mine - 1] : clut;
+        const u32 mine = look[v[0] > 0 ? LEFT : RIGHT], palette = mine ? (u32)drawn_of(s)->palettes[mine - 1] : clut;
         if (palette != using) {
           if (many == MOST_ADDED) return to;
           added[many++] = (struct added){c, palette, 0, 0, 0};
@@ -378,12 +384,12 @@ u32 *rf_dire_drawn(const u8 *m, u32 *from, u32 *to) {
         }
       }
       u32 k = 0;
-      const u8 *p = s->patches;
+      const u8 *p = drawn_of(s)->patches;
       for (const struct patch *x; (x = patch_here(s, t, &k, &p));) {
         const int replaces = x->texture & REPLACES;
         if (!replaces && !look[PATCH]) continue;
         if (many == MOST_ADDED) return to;
-        added[many++] = (struct added){c + 1, replaces ? 0 : (u32)s->palettes[look[PATCH] - 1], using, list.vertices, x};
+        added[many++] = (struct added){c + 1, replaces ? 0 : (u32)drawn_of(s)->palettes[look[PATCH] - 1], using, list.vertices, x};
         grow += replaces ? REPLACE_WORDS : PATCH_WORDS;
       }
     }

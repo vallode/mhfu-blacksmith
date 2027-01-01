@@ -7,8 +7,8 @@
  * `blob/pact.c`, on the code loader's pad, quest frame, HUD and rewards hooks
  * (`game-hooks.ts`), with its parts in `blob/pact-*.c`; this finds the
  * game's addresses it uses, per disc, and links it with the reward pool
- * (`pactPool`, in `pact-pool.ts`, packed by `pact-tables.ts`): per seed on a
- * randomfu disc, one fixed draw on Whetstone's own (`pactFeature`).
+ * (`pactPool`, in `pact-pool.ts`, packed by `pact-tables.ts`), made
+ * per disc: nothing in it is drawn at random.
  *
  * What the game does (found on the EU and JP discs):
  *
@@ -179,7 +179,6 @@ import { collectWeaponStats } from "../game/weapons.js";
 import type { Edits } from "../edits.js";
 import type { LoaderCall, LoaderFeature } from "../mods.js";
 import { notApplied } from "../report.js";
-import { Rng } from "../rng.js";
 import { findItemTable, type ItemTable } from "../game/item-table.js";
 import {
   ARMOR_BOX_TYPE,
@@ -194,7 +193,7 @@ import {
   pactLevels,
   pactPool,
   readItemValues,
-  scarceCaps,
+  scarceParts,
   tiedItems,
   trainingTokens,
   type ItemChance,
@@ -572,7 +571,7 @@ export function slaysSmall(payload: Buffer, quest: ParsedQuest): boolean {
 }
 
 /** What each piece's recipes take, crafting and upgrades, by box type and ID (`pieceKey`). */
-function pieceMaterials(
+export function pieceMaterials(
   eboot: Buffer,
   resolver: TableAddressResolver | undefined,
 ): Map<string, Set<number>> {
@@ -600,7 +599,7 @@ function pieceMaterials(
   return out;
 }
 
-const pieceKey = (type: number, id: number) => `${type}:${id}`;
+export const pieceKey = (type: number, id: number) => `${type}:${id}`;
 const MELEE_SECTIONS = [
   "greatSwordLongSword",
   "lanceGunlance",
@@ -612,11 +611,6 @@ const RANGED_SECTIONS = ["lightBowgun", "heavyBowgun", "bow", "ancientRustGunner
 
 export interface PactOptions {
   /**
-   * The reward pool's draw: a randomizer's own stream, so its seed decides
-   * it. Whetstone alone draws the same pool every time.
-   */
-  rng?: Rng;
-  /**
    * The game's pause (`findPauseSites`), which stops the game while the window
    * is open, or why it wasn't found: then only the clock and the hunter stand
    * still. Its dimming has to be patched too (`patchDim`).
@@ -625,9 +619,6 @@ export interface PactOptions {
   /** For testing in game: the pact's milestones and Guild Points start high. */
   test?: boolean;
 }
-
-/** Whetstone alone: one fixed draw, so the same disc and settings give the same pool. */
-const WHETSTONE_POOL_SEED = "whetstone\u0000pact-pool";
 
 /**
  * Dry's two hooks: the item icon (EU 0x0882E0D0, `icon(hud, item, x, y, w, h,
@@ -861,7 +852,7 @@ export function trainingRewards(game: Pick<GameData, "quests">, edits: Pick<Edit
 }
 
 /** The reward pool (`pactPool`), its tokens, and the monsters' drops and quests it was made from, as `edits` leave the disc. */
-export function readPactPool(game: GameData, edits: Edits, table: ItemTable, seeded?: Rng) {
+export function readPactPool(game: GameData, edits: Edits, table: ItemTable) {
   const out = edits.eboot();
   const made = pieceMaterials(out, game.resolver);
   const equipment = [
@@ -930,18 +921,16 @@ export function readPactPool(game: GameData, edits: Edits, table: ItemTable, see
     ...training.map((itemId) => ({ band: "low" as const, itemId })),
   ]);
   const tokens = trainingTokens(training, values);
-  const rng = seeded ?? new Rng(WHETSTONE_POOL_SEED);
   const pool = pactPool(
     values,
     equipment,
-    rng,
     demand,
     tied,
     quests,
     new Set(drops.map((d) => d.itemId)),
     tokens,
     bossParts(drops),
-    scarceCaps(
+    scarceParts(
       drops.map((d) => ({ ...d, chance: d.inAll })),
       rewardChances,
       tiedItems(
@@ -974,7 +963,7 @@ export function pactFeature(game: GameData, edits: Edits, options: PactOptions):
       const table = findItemTable(game);
       if (!table) return "this disc's item table couldn't be read";
       const data: Record<string, Buffer> = {};
-      const { pool, tokens, drops, quests } = readPactPool(game, edits, table, options.rng);
+      const { pool, tokens, drops, quests } = readPactPool(game, edits, table);
       data.rf_pact_pool = encodePactPool(pool);
       data.rf_pact_tokens = encodeTokens(tokens);
       data.rf_pact_materials = encodePieceMaterials(pool);

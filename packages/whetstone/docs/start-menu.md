@@ -12,22 +12,27 @@ field of view (Normal, Wide, Wider, Widest), camera distance (Normal, Far,
 Farther, Farthest), camera tilt (Steps, Slow, Smooth, Fast), the target
 camera (Off, Tap, Follow), its mark (Off, On), photo mode (Off, On), the
 helmet (Shown, Hidden), the hunter silhouette (Off, White, Blue, Green, Gold,
-Red), the monster shadows (Off, On, Soft), the true raw and element (Off, On), the gathering icon (Off, On), the area exit glow (Off, On), the sharpness edge (Off, On) and climb by running (Off, Dash, Always). The disc's Whetstone version is at the right end of its title bar.
-The settings are in eight tabs: HUD (HUD size, minimap size, item bar position, HUD at edges,
-gathering icon, area exit glow, sharpness edge), HUD display ([when each part of
+Red), the shadows (Off, On, Soft), the true raw and element (Off, On), the gathering icon (Off, On), the area exit glow (Off, On), the sharpness edge (Off, On) and climb by running (Off, Dash, Always). The disc's Whetstone version is at the right end of its title bar.
+The settings are in nine tabs: HUD (HUD size, minimap size, item bar position, HUD at edges,
+gathering icon, sharpness edge), HUD display ([when each part of
 the HUD shows](hud-display.md)), Numbers (monster health, damage, status and Comrade
-numbers, attack hitboxes, true raw and element), Camera (screen ratio, field
+numbers, attack hitboxes, true raw and element), Camera (field
 of view, camera distance and tilt, starting tilt, through walls, target camera
-and its mark, photo mode, monster shadows),
-Hunter (helmet, silhouette, left-handed, climb by running), Sound (music and effects volume),
+and its mark, photo mode), Graphics (shadows, screen ratio, hunter silhouette, area exit glow, 60 FPS),
+Hunter (helmet, left-handed, climb by running), Sound (music and effects volume),
 Accessibility (light sensitivity,
 color-blind mode, button icons, Nighttime) and Online (Online, Auto-connect, Link to Discord, Share Hunt Stats,
-Village hunters, Signal bars). The
+Village hunters, Languages, Language tags, Signal bars). The
 row under the title bar names the tab, which of how many it is, and L and R
 either side: L and R turn the tabs, round, skipping any with nothing in it,
 and keep the cursor on the same line (or the tab's last). Up and down pick a
-setting in the tab, round; left, right and × change it; ○ goes back to the
-menu and START closes it. The window is as tall as the tallest tab, so it
+setting in the tab, round, a small yellow arrow by its name, which is yellow too; ○ goes back to the
+menu and START closes it. A row's look says what it takes (its `kind`, `RF_ROW_*`):
+a switch has a tick box right of its ON or OFF, which left, right and × turn over; one that
+opens a window (Languages, Link to Discord, HUD width) has the confirm button's icon, and only that button
+opens it (Link to Discord is grey, with no icon, while it can't be used: with Online off, or out of town); and a choice of several has the game's green arrows while the cursor is on it. One of
+more than two has, while you're on its row, a pip for each value under the one shown, the one it's on in yellow. Percentages and volumes have none: the number says where you are.
+The boxes, the icons and the right arrow are under the tab row's R. The window is as tall as the tallest tab, so it
 doesn't change size from tab to tab, and the tab stays the one last open
 until the game is loaded again. A tab holds 11 rows a page; one with more
 goes on into a second page as up and down reach it. The window has room for

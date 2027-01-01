@@ -894,10 +894,11 @@ static u32 write_set(u8 *at, u32 file, const u8 *set) {
   return 1;
 }
 
+/* A pact's stacks stay apart from the same item's others: an emergency's win pays them once (rf_endless_pay). */
 static void add_to_pile(u32 item, s32 amount, u8 category) {
   if (!item || amount <= 0) return;
   for (u32 k = 0; k < kinds; k++) {
-    if (pile[k].item == item) {
+    if (pile[k].item == item && (pile_cat[k] == RF_REWARD_PACT) == (category == RF_REWARD_PACT)) {
       s32 sum = pile[k].amount + amount;
       pile[k].amount = (s16)(sum > 9999 ? 9999 : sum);
       return;
@@ -1365,7 +1366,7 @@ u32 rf_endless_hold(rf_reward *items, u8 *cats) {
   return held;
 }
 
-/* What rf_endless_hold held, `times` over, with what's in the box now. */
+/* What rf_endless_hold held, `times` over but for what's tagged Pact (its items, and the quest rewards it adds: the second hunt's roll has those again), with what's in the box now. */
 void rf_endless_pay(const rf_reward *items, const u8 *cats, u32 n, u32 times) {
   const slot_t *box = (const slot_t *)(save + SAVE_REWARDS);
   run.lost = 0; /* an endless hunt's before: this pile is another quest's */
@@ -1375,7 +1376,11 @@ void rf_endless_pay(const rf_reward *items, const u8 *cats, u32 n, u32 times) {
     const u8 c = rf_reward_category ? rf_reward_category(b) : 0;
     add_to_pile(box[b].item, box[b].amount, c ? c : RF_REWARD_QUEST);
   }
-  for (u32 k = 0; k < n; k++) add_to_pile(items[k].item, items[k].amount * (s32)times, cats[k]);
+  for (u32 k = 0; k < n; k++) {
+    /* The tags are reward-colors.c's, which every disc gets. */
+    const s32 by = cats[k] == RF_REWARD_PACT ? 1 : (s32)times;
+    add_to_pile(items[k].item, items[k].amount * by, cats[k]);
+  }
   show_pile();
   rewards_live = big;
 }

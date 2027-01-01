@@ -101,7 +101,7 @@ static int pursue(u8 *m, u32 slot) {
   /* Only on the way: moves with a speed of their own (attacks, flinches) keep it. */
   if ((mode == MODE_STEP || mode == MODE_AREA || mode == MODE_MOVE) && (group == 1 || group == 2) &&
       m[MONSTER_SPEED_BONUS] < HUNT_SPEED) {
-    m[MONSTER_SPEED_BONUS] = HUNT_SPEED;
+    rf_monster_pace(m, HUNT_SPEED);
   }
   if (runs && mode == MODE_AREA && *(u16 *)(m + MONSTER_ROUTE_AREA) != goal) {
     rf_chase_route(m, goal);

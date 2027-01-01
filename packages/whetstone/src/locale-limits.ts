@@ -36,7 +36,7 @@ export interface StringLimit {
 
 /**
  * Blob objects whose settings register in Whetstone's START menu (`menu.c`):
- * - Setting name: `NAME_BYTES = 23` (UTF-8) and fits left of arrows (20 cols)
+ * - Setting name: `NAME_BYTES = 23` (UTF-8) and fits left of arrows (19 cols; `SWITCH_NAMES` 20)
  * - Setting help: `help_rect` is 216×112 -> 28 cols × 6 lines
  * - Setting value: between `◀ ▶` (`ARROWS_W = 0x46`) -> 9 cols
  */
@@ -54,6 +54,7 @@ const MENU_SETTING_OBJECTS = new Set([
   "horn-songs.o",
   "hud-show.o",
   "hunt-share.o",
+  "languages.o",
   "light-sensitivity.o",
   "lost-stamina.o",
   "monster-hp.o",
@@ -70,6 +71,9 @@ const MENU_SETTING_OBJECTS = new Set([
   "village-ghosts.o",
   "village-night.o",
 ]);
+
+/** Names whose rows are switches (`RF_ROW_SWITCH`), with no arrow after them: they can be 20 columns. */
+export const SWITCH_NAMES = new Set(["True raw and element", "Comrade numbers"]);
 
 /** The gathering icon's setting (`perks-gathering.c`): its name, help and values. */
 const GATHER_ICON_ROW = /^(Gathering icon|The icon over your head\n[^]*|OFF|ON)$/;
@@ -88,7 +92,9 @@ const PHOTO_ROW_NAMES = new Set([
   "Roll",
   "Camera speed",
   "Hunter",
+  "Gesture",
   "Gear card",
+  "Card border",
   "Reset camera",
   "Time",
   "Next frame",
@@ -121,6 +127,13 @@ export function limitForBlobString(objectName: string, english: string): StringL
   // The prizes' text starts five columns on, wherever this ends (`draw_card`, `emergency-window.c`).
   if (objectName === "emergency.o" && english === "Win:") {
     return { maxCols: 4, maxLines: 1, note: "Before the prizes (max 4 cols, 1 line)." };
+  }
+  if (objectName === "emergency.o" && english === "Quest rewards x 2, and") {
+    return {
+      maxCols: 23,
+      maxLines: 1,
+      note: 'After "Win:", to the card\'s edge (max 23 cols, 1 line).',
+    };
   }
 
   // START menu shell (`menu.c`)
@@ -265,10 +278,10 @@ export function limitForBlobString(objectName: string, english: string): StringL
     }
     if (english === "Photo mode") {
       return {
-        maxCols: 20,
+        maxCols: 19,
         maxLines: 1,
         maxBytes: 23,
-        note: "Whetstone setting name (max 20 cols, 23 UTF-8 bytes).",
+        note: "Whetstone setting name (max 19 cols, 23 UTF-8 bytes).",
       };
     }
     if (enLines > 1) {
@@ -306,7 +319,19 @@ export function limitForBlobString(objectName: string, english: string): StringL
   const linkRow = linkValue || (objectName === "link.o" && english === "Link to Discord");
   // The gathering icon's row there; the rest of `perks.o` is Guild perks' own (below).
   const gatherRow = objectName === "perks.o" && GATHER_ICON_ROW.test(english);
-  // START menu settings (`menu.c` window: names 20 cols / 23 bytes, values 9 cols, help 28 cols × 6 lines)
+  // Languages' own window (`languages.c`: 336 wide with 14 at each side, `keys[64]`), and its row's value (`VALUE_BYTES`).
+  const languagesWindow =
+    objectName === "languages.o" && (english === "Languages you speak" || english.startsWith("~B"));
+  if (languagesWindow) {
+    return {
+      maxCols: 44,
+      maxLines: 1,
+      maxBytes: 63,
+      note: "Languages window's title or buttons (max 44 cols, 1 line, 63 UTF-8 bytes).",
+    };
+  }
+  const languagesValue = objectName === "languages.o" && english === "Choose";
+  // START menu settings (`menu.c` window: names 19 cols / 23 bytes, values 9 cols, help 28 cols × 6 lines)
   if (MENU_SETTING_OBJECTS.has(objectName) || linkRow || gatherRow) {
     // `ratio.c` HUD width preview panel (`WINDOW_W = 256` -> 34 cols inside, `width_text[160]`).
     if (
@@ -345,11 +370,11 @@ export function limitForBlobString(objectName: string, english: string): StringL
         note: "Hunting Horn song name in HUD overlay (max 24 cols, 1 line).",
       };
     }
-    if (linkValue || (UPPERCASE_CHOICE.test(english) && english !== "60 FPS")) {
+    if (linkValue || languagesValue || (UPPERCASE_CHOICE.test(english) && english !== "60 FPS")) {
       return {
         maxCols: 9,
         maxLines: 1,
-        note: "Whetstone setting value between ◀ ▶ arrows (max 9 cols, 1 line).",
+        note: "Whetstone setting value, between ◀ ▶ arrows or before a tick box or button (max 9 cols, 1 line).",
       };
     }
     if (english.startsWith("~C")) {
@@ -360,11 +385,12 @@ export function limitForBlobString(objectName: string, english: string): StringL
         note: `HUD / menu coloured heading (max ${maxCols} cols, 1 line).`,
       };
     }
+    const maxCols = SWITCH_NAMES.has(english) ? 20 : 19;
     return {
-      maxCols: 20,
+      maxCols,
       maxLines: 1,
       maxBytes: 23,
-      note: "START → Whetstone setting label (NAME_BYTES=23: max 20 cols, 23 UTF-8 bytes).",
+      note: `START → Whetstone setting label (NAME_BYTES=23: max ${maxCols} cols, 23 UTF-8 bytes).`,
     };
   }
 

@@ -625,13 +625,15 @@ after saving in bed or finishing a quest and returning to town, with zero
   - `entry[3]` (170-byte lighting, fog and glare block): fog the colour of
     the sky's dark end from well past the hunter (`#040610`, range
     `500..9000`; vanilla has none to speak of, `0..100000`), so far roofs
-    sink into the dark and not into a blue haze, and cleared daytime sun
-    lens glare alpha. `+0x7a` is where the sun is, for the lens flare and
+    sink into the dark and not into a blue haze, and the daylight's glare over
+    the screen cleared (`clear_glare`: RGBA a corner at `+0x8a..+0x96`, a pale
+    haze at the top in the village, the House and the Kitchen, a fainter one all
+    over the Gathering Hall, pink in all four corners on the Farm). `+0x7a` is where the sun is, for the lens flare and
     for characters' shadows, which fall away from it at one short length
     whatever its height; by night it stands far above the stage, so
     the hard-edged shadows gather under the feet. Nothing in the block sets
-    how dark they are (the 4 bytes at `+0x86` and the eight colours after
-    them are the flare's). The block's character lights are three directions the
+    how dark they are (the 4 bytes at `+0x86` and the four colours from
+    `+0x9a` are the flare's). The block's character lights are three directions the
     light travels in (`+0x0e`, `+0x1a`, `+0x26`; the sun is `(-1, -1, 1)`),
     their colours (`+0x32`, `+0x3e`, `+0x4a`) and three ambient terms the
     game adds together (`+0x56`, `+0x62`, `+0x6e`). By night the first is a
@@ -641,37 +643,51 @@ after saving in bed or finishing a quest and returning to town, with zero
     village the fires take the first two over (below), so the moon is also
     written to the third, a little dimmer.
   - `entry[1]` (`.TMH0.14`, 42 indexed `RGBA8888` palettes): a near-black
-    indigo sky dome (`tex[15]`, its own range of brightness mapped onto a
-    few dark steps), clouds barely lighter than it (`tex[40]`), far slopes
-    and peaks as dark shapes a little off the sky (`tex[16..17]`), dimmed
-    sun flare (`tex[38]`), and untouched warm campfire flames (`tex[6]`), sparks
+    indigo sky dome (`tex[15]`, its own range of brightness mapped onto a few
+    dark steps), clouds barely lighter than it (`tex[40]`), far slopes and
+    peaks as dark shapes a little off the sky (`tex[16..17]`), dimmed sun flare
+    (`tex[38]`), and untouched warm campfire flames (`tex[6]`), sparks
     (`tex[34]`) and warm glow halos (`tex[35]`). Every other palette goes
-    through one curve (`night_grade`), not a flat blue multiply, which only
-    tints the day scene: colours keep about a third of their saturation,
-    dark colours are crushed towards black much harder than light ones
-    (a tenth of their brightness against a half), and the cool tint grows
-    with brightness, so only snow and pale stone read as moonlit. In
-    `tex[14]`, which holds the campfire's logs beside the foliage, the
-    orange embers stay lit (red well over green); its yellow flowers are
-    graded with the rest. `tex[30]` is the shadows the sun casts off the
-    buildings, a dark texture whose alpha (up to `0x7f`) is their strength:
-    it keeps under a third of it, since moonlight throws a far fainter
-    shadow, and from the other side of the sky.
-  - `entry[0]` (static PMO) and `entry[2]` (dynamic PMO): the vertex
-    colours are the stage's baked daylight, and by night the baked shade
-    deepens (`baked_shade`): a vertex that was dim by day goes to about a
-    third, one in the open stays close to full. In the village each
-    vertex's shade is also a few percent darker or lighter by a hash of its
-    position, like moonlight through broken cloud. On top, ceiling-clipped
-    warm light pools (so snowy roofs stay moonlit) at the village campfire,
-    Item Shop, Weapon/Armory Shop, Smithy forge, Gathering Hall doorway
-    and House doorway, leaving `entry[0]` `mesh[0]` (sky dome) and
-    `entry[2]` additive glow meshes (`0xdf0000a2`) untouched. A pool falls
-    off as `(1 - q)² / (1 + 3q)`, with `q` the squared distance over the
-    squared radius: a hot heart and a long faint edge, so the dark between
-    the fires stays. Its light is added to the shade (`fire_light`) and
-    reddens as it weakens, pale gold at the heart and ember red at the
-    edge, where the shade's blue is taken out so the two don't make purple.
+    through one curve (`night_grade`; the village's own, `village_grade`, is
+    darker and holds all of the cool tint, as a tint in 4-bit vertex colours
+    rounds to green and purple patches), not a flat blue multiply, which only
+    tints the day scene: colours keep about a third of their saturation, dark
+    colours are crushed towards black much harder than light ones (a tenth of
+    their brightness against a half), and the cool tint grows with brightness,
+    so only snow and pale stone read as moonlit. In `tex[14]`, which holds the
+    campfire's logs beside the foliage, the orange embers stay lit (red well
+    over green); its yellow flowers are graded with the rest. `tex[30]` is the
+    shadows the sun casts off the buildings, a dark texture whose alpha (up to
+    `0x7f`) is their strength: it keeps under a third of it, since moonlight
+    throws a far fainter shadow, and from the other side of the sky. The
+    village's walls, doors, curtains, food and stone (`LIT_TEXTURES`,
+    `ROLE_LIT`) keep a bright palette instead: vertex colours can only darken a
+    texture, so a near-black one can't be lit.
+  - `entry[0]` (static PMO) and `entry[2]` (dynamic PMO): the vertex colours
+    are the stage's baked daylight, and by night the baked shade deepens
+    (`baked_shade`): a vertex that was dim by day goes to about a third, one in
+    the open stays close to full. In the village each vertex's shade is also a
+    few percent darker or lighter by a hash of its position, like moonlight
+    through broken cloud. The bright-palette textures get all their dark here
+    (`night_shade`), a neutral grey of one to four of the 15 steps, and their
+    firelight. On top, ceiling-clipped warm light pools (snow on the roofs,
+    above `SNOW_LINE`, stays moonlit) at the village campfire, Item Shop,
+    Weapon/Armory Shop, Smithy forge, Gathering Hall doorway and House doorway,
+    leaving `entry[0]` `mesh[0]` (sky dome) and `entry[2]` additive glow meshes
+    (`0xdf0000a2`) untouched. A pool falls off as `(1 - q)² / (1 + 3q)`, with
+    `q` the squared distance over the squared radius: a hot heart and a long
+    faint edge, so the dark between the fires stays. Its light is added to the
+    shade (`fire_light`) and reddens as it weakens, pale gold at the heart and
+    ember red at the edge, where the shade's blue is taken out so the two don't
+    make purple. The shops' lights hang at the front of their roofs, 500 units
+    in reach: further, and it shows on the outside of the huts' walls. The
+    House's firelight is a deeper amber than the village's, and its room is
+    never black: out of the fires' reach it keeps a warm share of the day's
+    shade, and at least two of a 4-bit channel's 15 steps (`HOUSE_FLOOR`).
+  - The village's far mountains (static `mesh[8]`) lose their fog flag (bit 2
+    of the mesh's flags), so their snow stands out of the dark, and its sky
+    dome (`mesh[0]`), which covers only the north, is dropped (`drop_mesh`)
+    for one the blob draws.
 - Characters are lit by the fires. The GE has four lights. The game turns
   lights 0-2 on once at boot (EU `0x0884B828`) and, before each
   character's draw, writes all three as directional lights (type,
@@ -712,29 +728,32 @@ after saving in bed or finishing a quest and returning to town, with zero
   A dimming flame also reddens: its green goes with the square of its
   level and its blue with the cube. The halos and the ground pools burn at
   the same levels as the characters' lights.
-- `blob/village-night.c` (hook 8 on `draw(scene)` and the town HUD draw):
-  while in Pokke Village at night, inserts nodes around Layer 5 (solid
-  moving entities) for light 3, then draws warm additive halos at the six
-  sources and five pools of firelight just above the ground (the
-  campfire, and outside the Item Shop, Armory, Smithy and Gathering Hall):
-  the night palettes leave the ground too dark for its vertex colours alone
-  to show a doorway's light. A pool is three rings of ten points round its
-  middle, and the mist's grid below has a point every 340 units; each lies
-  on the stage's floor, read from its collision once a load (the global
-  that `hud.areaExits` and `hud.attackHitboxes` find, `findStageCollision`),
-  14 units above it for a pool and 24 for the mist. A point with no floor
-  under it, past the cliff's edge, is dark. They once hung level at the
-  campfire's height, and a rise of the ground higher than that hid them, so
-  the grass patch round the fire showed as a dark green triangle with hard
-  edges, in the middle of its glow. Without a collision, or with none under
-  the square, they hang level as before. Last comes the ground mist: a 13
-  by 13 grid of additive triangles over the square, drawn at two heights
-  half a cell apart. Each grid point drifts between two random
-  brightnesses at its own pace, the rim is always clear, and near a fire
-  the pale grey takes the fire's colour. Layer 2's tail draws a 3D twinkling starfield (112 stars
-  across 3 magnitudes) and glowing silver moon at sky distance (`62000`)
-  with depth test ON and depth write OFF so mountains, pines, roofs, and
-  the House window frame naturally occlude them.
+- `blob/village-night.c` (hook 8 on `draw(scene)` and the town HUD draw): while
+  in Pokke Village at night, inserts nodes around Layer 5 (solid moving
+  entities) for light 3, then draws warm additive halos at the six sources
+  (each brought 130 units towards the camera, so the walls round it don't cut
+  it off in straight lines) and five pools of firelight just above the ground
+  (the campfire, and outside the Item Shop, Armory, Smithy and Gathering Hall):
+  the night palettes leave the ground too dark for its vertex colours alone to
+  show a doorway's light. A pool is three rings of ten points round its middle,
+  and the mist's grid below has a point every 340 units; each lies on the
+  stage's floor, read from its collision once a load (the global that
+  `hud.areaExits` and `hud.attackHitboxes` find, `findStageCollision`), 14
+  units above it for a pool and 24 for the mist. A point with no floor under
+  it, past the cliff's edge, is dark. They once hung level at the campfire's
+  height, and a rise of the ground higher than that hid them, so the grass
+  patch round the fire showed as a dark green triangle with hard edges, in the
+  middle of its glow. Without a collision, or with none under the square, they
+  hang level as before. Last comes the ground mist: a 13 by 13 grid of additive
+  triangles over the square, in one neutral grey sheet (two, or a bluish one,
+  band in the 16-bit frame). Each grid point drifts between two random
+  brightnesses at its own pace, the rim is always clear, and near a fire the
+  pale grey takes the fire's colour. Layer 2's tail draws the village's sky
+  (`glow_rings`: seven rings from a blue horizon to a near-black zenith,
+  brighter towards the moon), before the stage so everything stands in front of
+  it, then a 3D twinkling starfield (300 stars across 3 magnitudes) and glowing
+  silver moon, with depth test and depth write OFF, so mountains, pines, roofs,
+  and the House window frame are all drawn over them.
 - Pokke Farm (`0x2e`), the Felyne Kitchen (`0x0d`) and the Gathering Hall
   (`0x55`) go into the night through the same hook, each by its own table
   of what its textures and meshes are (`texture_role`, `mesh_mode`). A pack
@@ -743,33 +762,39 @@ after saving in bed or finishing a quest and returning to town, with zero
   4, 9 and 29 for `st085.pac`); only the village and the House, which
   share a pack, are told apart by the save's stage, which names the stage
   being entered by the time its pack loads.
-  - The Farm is outdoors: the village's fog (ending at 26000, since its
-    far shore and peaks are much further off), moonlight and palette curve
-    on everything, with its sky dome `tex[1]`, far slopes `tex[19..20]`,
-    clouds `tex[21]` and `tex[33]`, sun flare `tex[38]` and rainbow
-    `tex[36]` (gone by night). The rainbow's alpha goes too, since it is
-    alpha blended. It has no fire, so no glows or mist, and no stars or
-    moon: its sky is overcast, and they don't show through it.
-    Fireflies take their place (`emit_fireflies`, Layer 5's tail): 48
+  - The Farm is outdoors: the village's fog (ending at 26000, since its far
+    shore is much further off), moonlight and palette curve, a little lighter
+    as it has no fires (`FARM_GAIN`), on everything, with its far slopes
+    `tex[19..20]`, clouds `tex[33]`, sun flare `tex[38]` and rainbow `tex[36]`
+    (gone by night). The rainbow's alpha goes too, since it is alpha blended.
+    Its peaks (static `mesh[1]`) come out of the fog as the village's do. The
+    blob draws the village's sky behind it, mirrored north to south so the
+    moon hangs over the lake, in place of its dome (static `mesh[0]`) and the
+    additive haze over that (dynamic `mesh[32]`). Its clouds (dynamic
+    `mesh[30..31]`) are thinned to let the stars and the moon through, in one
+    even shade near the sky's own (`MESH_CLOUD`), as their sheets have
+    straight edges. Characters mostly stand with the moon behind them, so a
+    second light comes from the other side. It has no fire, so no glows or
+    mist. Fireflies light it instead (`emit_fireflies`, Layer 5's tail): 48
     additive glows, a pale hot core in a soft green halo that widens as the
-    fly brightens, most of them about the hunter's head, many floating
-    higher, up to about twice the hunter's height, and a few low over the
-    grass, each drifting on smooth noise and flashing on its own beat
-    every three to five seconds, with a faint ember between flashes. They
-    keep their place in the world within a square 3200 units across that
-    wraps around the hunter, so walking passes them by; they fade out
-    towards its edge, where one leaving comes back on the far side. Their
-    height is taken over the hunter's feet, eased so a step up or down
-    doesn't lift them all at once. They light the characters too, on GE light 3, which
-    the game never uses (the moon keeps lights 0-2): Layer 5's head turns it
-    on as a green point light at the fly that lights the hunter the most,
-    and after each of the game's light writers it is that fly again until
-    the character's world matrix is in the list, when it becomes the fly
-    that lights that character the most (`choose_fly`), as the village's
-    fires do. The choice changes only where two flies light a character the
-    same, so the light never jumps in strength. It is half as strong 80
-    units from the fly and gone within a few metres, so only a fly close by
-    shows on armour. Layer 5's tail turns it off before drawing the flies.
+    fly brightens, most of them about the hunter's head, many floating higher,
+    up to about twice the hunter's height, and a few low over the grass, each
+    drifting on smooth noise and flashing on its own beat every three to five
+    seconds, with a faint ember between flashes. They keep their place in the
+    world within a square 3200 units across that wraps around the hunter, so
+    walking passes them by; they fade out towards its edge, where one leaving
+    comes back on the far side. Their height is taken over the hunter's feet,
+    eased so a step up or down doesn't lift them all at once. They light the
+    characters too, on GE light 3, which the game never uses (the moon keeps
+    lights 0-2): Layer 5's head turns it on as a green point light at the fly
+    that lights the hunter the most, and after each of the game's light
+    writers it is that fly again until the character's world matrix is in the
+    list, when it becomes the fly that lights that character the most
+    (`choose_fly`), as the village's fires do. The choice changes only where
+    two flies light a character the same, so the light never jumps in
+    strength. It is half as strong 80 units from the fly and gone within a few
+    metres, so only a fly close by shows on armour. Layer 5's tail turns it
+    off before drawing the flies.
   - The Kitchen keeps its fire and stays the warmest room. The view
     through its windows is graded (static `mesh[0..1]`: the mountain
     backdrop `tex[13]` and `tex[20..28]`), as are the icicles hanging
@@ -801,7 +826,7 @@ after saving in bed or finishing a quest and returning to town, with zero
     by day (fires, interiors) keeps the pack's. The change is the same every
     time, so a pack can name the night's textures and replace them too.
   - The Gathering Hall is torchlit by day already, so its fog and lights
-    stay. What goes dark is the daylight: the mountains past its doorways
+    stay, and only the faint haze over the screen is cleared. What goes dark is the daylight: the mountains past its doorways
     (`tex[1]`, static `mesh[0]`), the snow outside (`tex[20]`), the light
     shafts (`tex[27..28]`) and the glare in the doorway, which is the
     first dynamic mesh, an additive sheet whose vertex colors drop to a
@@ -859,13 +884,23 @@ after saving in bed or finishing a quest and returning to town, with zero
   Sometimes, or at Day when `village.night` is off (`rf_night_mode`, the
   choice + 1, an extern's address). `is_night()` answers 1 (Night) or 0 (Day)
   whatever the save's `village_night` byte says, so a save that was at day or
-  night before follows at once, and the roll writes the same byte. Choosing
+  night before follows, and the roll writes the same byte. The roll, the
+  doors and the next load go by `is_night()`. What's drawn (the sky,
+  the fires, the fireflies, the village bird's colours) goes by the pack that's
+  loaded (`pack_at_night`, `rf_village_night_shown` to other features), so it
+  always matches the stage it's drawn over. Choosing
   Night or Day rolls at once, which also puts the Village ↔ House doors'
   shared map pack right for it, so the village changes when it loads next:
   through a door, or back from a quest. Day is the game's own day with the
   night's hooks idle. Choosing Sometimes changes no roll, but can change
-  the hour (from a forced one to the save's), so it stops the village's
-  track as a roll does when that track plays as the other hour's.
+  the hour (from a forced one to the save's). Either way the music keeps the
+  hour it plays for (`music_kept`) until a stage loads; there the village's
+  track is stopped as a roll does, when it plays as the other hour's, and the
+  stage starts it again. A stage calls `play` only if the last stage's track
+  was another (the record at EU `*0x08A62D90`), so between the village and the
+  House it only sets the volume (`volume(music, 0, 16, volume)`, EU
+  `0x08882C24`), which leaves a stopped track silent. Hook 8 takes those calls
+  too, and starts the track there if one was stopped (`track_owed`). A roll from a sleep or a quest still changes it at once.
 - Rolling night/day: `rf_village_night_roll()` runs on any quest return
   (completed, failed, or abandoned via `RF_HOOK_QUEST_FRAME`) and when
   saving in bed (`stay-in-bed.c`'s `rested()`, or `rf_night_bed_poll` when

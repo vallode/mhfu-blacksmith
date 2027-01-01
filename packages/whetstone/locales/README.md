@@ -113,7 +113,7 @@ pnpm --filter whetstone l10n status
 Kana, kanji (JIS X 0208) and full-width letters and punctuation work on every
 disc, EU and US too, in Japanese only. Half-width katakana doesn't.
 
-- A character is **2 columns** and **3 bytes**. A setting's name, 20 columns and
+- A character is **2 columns** and **3 bytes**. A setting's name, 19 columns and
   23 bytes, is 7 characters.
 - Lines break only where there's a `\n`. `l10n wrap ja` puts them in, between
   characters, keeping `、` `。` `」` and the like off the start of a line.

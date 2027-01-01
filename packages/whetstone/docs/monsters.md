@@ -51,13 +51,23 @@ the same file).
   walks aren't listed, so they run as they did. Nor are the moves whose
   code does something after the sweep's last hit that a faster move
   loses or cuts short (`CODE_SPAWNED_TAILS` in `src/patches/aggression.ts`):
-  the game checks a frame against a window as wide as the speed it had the
-  frame before, so the frames just past where the speed-up starts are
-  never checked. Plesioth's land beam spawned its jet there and mostly
+  the game checks a frame against a window as wide as the speed it has, so
+  with the bonus alone raised the frames just past where the speed-up starts
+  are never checked. Plesioth's land beam spawned its jet there and mostly
   never fired; so did Cephadrome's and Cephalos's sand spit, Khezu's and
   Lavasioth's projectiles, Kushala Daora's breath, Rajang's beam and an
   effect of the Fatalis. Others, from Kirin's bolt to Akantor's and
-  Ukanlos's breath, hit after it. It goes in where
+  Ukanlos's breath, hit after it. Every raise of the bonus (an elite's, a
+  chase's, a siege monster's march) now goes through `blob/monster-pace.h`,
+  which moves the animation back by the difference so nothing is skipped, and
+  waits for the motion's own first step: an elite's 10%, set as a move began,
+  took that step past frame 2, where Khezu's discharge starts its
+  electricity, so an elite Khezu shocked with nothing to see. A move's next
+  motion begins with the bonus still on, so the game's own is put back once a
+  motion ends, as a new action is picked (its step, `+0x1D5`, is 0) and while
+  one blends in (`+0xBE`). One case is left: a move that
+  cuts a motion short for another with no blend takes that one's first step in
+  the same tick, before the blob runs, with the bonus on. It goes in where
   `game_task`'s speed code matches the EU code; elsewhere the report says
   so.
 

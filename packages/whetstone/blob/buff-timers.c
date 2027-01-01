@@ -246,6 +246,7 @@ static const struct rf_setting setting = {
     chosen,
     set,
     RF_GROUP_HUD,
+    .kind = RF_ROW_SWITCH,
 };
 
 void rf_buff_timers_init(u32 reason, u8 *save) {

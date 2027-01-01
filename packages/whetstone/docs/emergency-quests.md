@@ -7,7 +7,8 @@ offers the second hunt over the quest's card, on the same map.
 
 The first hunt's rewards are the stake. Stay and win, and they're paid
 twice over, with the second hunt's own rewards and one of the second
-monster's four rarest parts at that rank on top. Stay and lose, and
+monster's four rarest parts at that rank on top. Items and equipment from a
+[pact](#the-pacts) are paid once. Stay and lose, and
 nothing is paid: the hunter goes home as from any failed quest. The first
 quest counts as cleared either way.
 
@@ -140,7 +141,13 @@ table by the loader's code.
 The pacts sealed on the first hunt stay in force in the second, which gets
 no [pact](pact.md) window of its own. What was about the first hunt's
 monster is over: the Break a part pact's part counts as broken, Capture or
-nothing lets go of a monster that can't be captured. A curse, which the
+nothing lets go of a monster that can't be captured. For one that can, a trap
+that works and 2 Tranq Bombs, for each of a pack, go in the supply box as
+[at the first hunt's start](pact.md), and the box opens at once, though most
+of these quests' supplies come late (the quest's `+0x12D`, which refuses
+every take until then). Offline no other game goes by its slots, so what was
+taken and the first hunt's traps are cleared from it, then spare copies of
+its supplies where there's still no room. A curse, which the
 first hunt's end lifts, is laid again, and the quest's zenny
 is put back as the hunt left it: a faint cut in its last frame counts, a bonus
 as it ended doesn't. The quest's reward draws are rolled again,
@@ -153,8 +160,11 @@ The Time limit pact cuts the 20 minutes as it does a quest's own: to 7
 minutes where it leaves a third, 4 where it leaves a fifth. An elder then
 [stays until the last seconds](pact.md), not half of them.
 
-A pact's equipment reward is staked with the rest: paid twice on a win,
-once on going home, and lost with everything else on a loss.
+What the reward screen tints as the pact's (its items, and the quest rewards
+it adds, which the second hunt's roll has again) and the pact's equipment are
+staked with the rest, but not doubled: paid once on a win or on going home,
+and lost with everything else on a loss. The zenny a pact pays is part of the
+quest's, and doubles with it.
 
 ## The offer
 
@@ -163,7 +173,7 @@ does, and the buttons are kept from the game while it's up. The card, on
 the game's parchment, has the monster's name and portrait, the map's name,
 the time limit, the faints left, and the quest-giver's words for what came
 ("An elder dragon is passing! Drive it off, and we are all safe. Will you
-stay?"). Its win line reads "Everything x 2, and" the rare part by its
+stay?"). Its win line reads "Quest rewards x 2, and" the rare part by its
 icon, with four "?" beside it.
 
 The first hunt's rewards sit beside the card as the reward screen lays
@@ -196,9 +206,9 @@ roll is its own; both are put back for the records at the end. The clear
 is marked before the second hunt, so a loss can't take it back.
 
 At the real end the game rolls the quest's rewards again: those are the
-second hunt's. The pile held is paid twice over on a win, on the endless
-hunts' bigger grid past the box's 32 kinds, and the zenny and points
-likewise. The other features' callbacks don't run for it either way
+second hunt's. The pile held is paid twice over on a win (`rf_endless_pay`,
+which pays what's tagged Pact once), on the endless hunts' bigger grid past
+the box's 32 kinds, and the zenny and points likewise. The other features' callbacks don't run for it either way
 (`rf_emergency_rewards` in runtime.c): they've counted this clear. What
 the perks pay for the second monster itself (carves left out of reach,
 Victory Spoils, a Hoard) is paid on its own (`rf_perks_second_rewards`).

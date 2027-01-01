@@ -2,8 +2,8 @@
  * Emergency quests: once a High or G Rank hunt is over and its hunter goes on
  * to the rewards, the quest-giver may hold them back and offer a second,
  * harder hunt on the same map. The first hunt's rewards are the stake: won,
- * they're paid twice over with the second hunt's own on top; lost, the hunter
- * goes home as from any failed quest, with nothing.
+ * they're paid twice over (a pact's items and equipment once) with the second
+ * hunt's own on top; lost, the hunter goes home as from any failed quest, with nothing.
  *
  * The offer comes to 5% of such hunts, 3 points more for each one since the
  * last, and to every tenth (`rolls_due`). It's offline only: the party's games
@@ -378,7 +378,7 @@ static void reopen(u8 *q) {
   q[QUEST_STEP] = 0;
   q[QUEST_STATE] = 0;
   save[SAVE_PHASE] = HUNTING;
-  if (rf_pact_again) rf_pact_again(q - HUD_QUEST, em.em);
+  if (rf_pact_again) rf_pact_again(q - HUD_QUEST, em.em, next.count);
 }
 
 #include "emergency-window.c"
@@ -523,7 +523,7 @@ u32 rf_emergency_rewards(u8 *q) {
     }
     put_back_records(q);
   }
-  if (rf_pact_owed) rf_pact_owed(em.phase == WON ? 2 : 1);
+  if (rf_pact_owed) rf_pact_owed(1);
   if (rf_perks_village_points) rf_perks_village_points(q);
   if (rf_perks_fortune_again) rf_perks_fortune_again(); /* the file as it was, for the next quest that has it */
   em.phase = NONE;

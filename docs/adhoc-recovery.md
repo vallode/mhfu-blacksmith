@@ -22,13 +22,14 @@ In the alerts' Discord channel:
 
 - **The servers** post their own trouble: a crash, errors, slowness, the link down
   (`ALERT_WEBHOOK` in `/etc/adhoc-server.env`). The home, the one with a webhook, also says when any of
-  them has been over 300 MB of memory for a minute.
+  them has been over 300 MB of memory for a minute, or a player port of theirs doesn't answer its own server.
 - **Mossie** posts what they can't, from Cloudflare (`apps/mossie/src/watch.ts`): a server
   that hasn't answered 3 checks in a row, a minute apart, and no new backup for 3 hours; then once more when
   it's over. It asks each server by its own name (`eu.`, `sg.`, `us.`), as `adhoc.vallode.com` goes to
   whichever is up.
 
-If Mossie or Discord is down, nobody says anything. That's accepted.
+If Mossie or Discord is down, nobody says anything. Nor if the player ports (27312, 27313) can't be
+reached from outside while 27314, which Mossie asks, can, such as by a firewall's rule. That's accepted.
 
 ## What's backed up
 

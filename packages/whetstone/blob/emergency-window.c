@@ -257,7 +257,7 @@ static void draw_card(void) {
   fact(2, "Faints Left:", text);
   for (s32 k = 0; k < 3; k++) ink(LEFT + 12, CARD_Y + 90 + k * 13, INK_WHITE, w->says[k]);
   ink(LEFT + 12, CARD_Y + 133, INK_PEACH, "Win:");
-  ink(LEFT + 12 + 5 * COLUMN, CARD_Y + 133, INK_WHITE, "Everything x 2, and");
+  ink(LEFT + 12 + 5 * COLUMN, CARD_Y + 133, INK_WHITE, "Quest rewards x 2, and");
   for (s32 k = 0; k < PRIZES; k++) {
     const s32 x = LEFT + 14 + k * 27, y = CARD_Y + 151;
     fill(x, y, CELL, CELL, 0x0c0805, 0x80);

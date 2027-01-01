@@ -700,7 +700,7 @@ static void clean(u8 *m, struct slot *s) {
 static void boost(u8 *m, struct slot *s) {
   s->body = m;
   s->body_em = m[UNIT_TYPE];
-  if (m[MONSTER_SPEED_BONUS] == 0) m[MONSTER_SPEED_BONUS] = SPEED_PERCENT;
+  if (m[MONSTER_SPEED_BONUS] == 0) rf_monster_pace(m, SPEED_PERCENT);
 
   const u8 *rage = rage_of(m);
   if (rage) {
@@ -873,7 +873,7 @@ static int chase(u8 *m, struct slot *s) {
   const u8 group = m[UNIT_ACTION_GROUP];
   if ((mode == MODE_STEP || mode == MODE_AREA || mode == MODE_MOVE) && (group == 1 || group == 2) &&
       m[MONSTER_SPEED_BONUS] < CHASE_SPEED) {
-    m[MONSTER_SPEED_BONUS] = CHASE_SPEED;
+    rf_monster_pace(m, CHASE_SPEED);
   }
   /*
    * Mid-flight destination tracking: if the hunter moved to another reachable

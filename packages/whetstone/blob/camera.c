@@ -600,7 +600,7 @@ static const struct rf_setting aspect_setting = {
     RATIOS,
     aspect_in_menu,
     set_aspect,
-    RF_GROUP_CAMERA,
+    RF_GROUP_GRAPHICS,
 };
 static const struct rf_setting fov_setting = {
     "Field of view",
@@ -649,6 +649,7 @@ static const struct rf_setting through_setting = {
     through,
     set_through,
     RF_GROUP_CAMERA,
+    .kind = RF_ROW_SWITCH,
 };
 
 /* ratio.c's HUD at edges, added after the ratio; it shows in the HUD tab. */

@@ -34,6 +34,7 @@ const EXTERNS = {
   rf_window: 0x0882fc50,
   rf_box: 0x0882f580,
   rf_arrows: 0x0882e6f0,
+  rf_fill: 0x0882d000,
   rf_damage_mode: 2, // total (its mode + 1)
   // Monster health's, which only draws on hook 1 (not called here).
   rf_monsters: 0x09c121b0,
@@ -125,27 +126,47 @@ function game(menu: number, o: { bare?: boolean; loaded?: boolean; hp?: boolean 
     return 0x1234;
   });
   const prints: string[] = [];
+  /** Each print's x, by its text. */
+  const placed = new Map<string, number>();
   const windows: number[] = [];
   cpu.native.set(EXTERNS.rf_print, () => {
     prints.push(cpu.string(cpu.reg[8]! >>> 0));
+    placed.set(prints.at(-1)!, arg(1));
     return 0;
   });
   /** The rows' y, where box() lays them out. */
   const rows: number[] = [];
   const arrows: number[] = [];
+  let cursor = -1;
+  /** The name in yellow, the cursor's. */
+  let named = "";
+  const pips: { y: number; on: boolean }[] = [];
+  /** The switches' boxes: each its y, and whether it's ticked. */
+  const boxes: { y: number; on: boolean }[] = [];
   cpu.native.set(EXTERNS.rf_box, () => {
     const list = arg(1);
     windows.push(cpu.u8(list + 11)); // the frame style
     assert.equal(cpu.u8(HUD + 0x534), 14, "the window draws above the HUD");
-    assert.equal(arg(3) | 0, -1, "no cursor bar: the arrows are the cursor");
+    assert.equal(arg(3) | 0, -1, "no cursor bar: the small arrow is the cursor");
     assert.equal(cpu.reg[9], 3, "names as string pointers");
     prints.push(cpu.string(arg(2)));
     const names = cpu.u32(list + 0x14);
     rows.length = 0;
     for (let k = 0; k < cpu.u16(list + 0x12); k++) {
-      prints.push(cpu.string(cpu.u32(names + k * 4)));
+      const name = cpu.string(cpu.u32(names + k * 4));
+      if (name.startsWith(" ~C05")) named = name.slice(5, -4);
+      prints.push(name.replace(/^ (~C05(.*)~C00$)?/, "$2"));
       rows.push(cpu.u16(list + 0xe) + k * cpu.u16(list + 0x10));
     }
+    return 0;
+  });
+  cpu.native.set(EXTERNS.rf_fill, () => {
+    // The small arrow's first column, the tallest.
+    if (arg(3) === 1 && arg(4) === 11) cursor = arg(2) - 1;
+    if (arg(3) === 3)
+      pips.push({ y: arg(2) - 12, on: cpu.reg[9] === 0xff && cpu.reg[11] === 0x50 });
+    if (arg(3) === 9) boxes.push({ y: arg(2) - 2, on: false });
+    if (arg(3) === 5 && arg(4) === 5) boxes.at(-1)!.on = true;
     return 0;
   });
   cpu.native.set(EXTERNS.rf_arrows, () => {
@@ -182,7 +203,7 @@ function game(menu: number, o: { bare?: boolean; loaded?: boolean; hp?: boolean 
     const result = cpu.call(stubs.run, [HUD, entry, buttons]) | 0;
     prints.length = 0;
     windows.length = 0;
-    arrows.length = 0;
+    arrows.length = boxes.length = pips.length = 0;
     assert.equal(cpu.call(stubs.draw, [HUD]), 0x1234, "the draw's result is passed back");
     assert.equal(cpu.u8(HUD + 0x534), 10, "the HUD's layer is put back");
     assert.equal(cpu.u8(PRINTER + 0x12f), 3, "the printer's too");
@@ -204,9 +225,15 @@ function game(menu: number, o: { bare?: boolean; loaded?: boolean; hp?: boolean 
       open,
       calls,
       prints,
+      placed,
       windows,
       rows,
       arrows,
+      boxes,
+      pips,
+      /** The y of the cursor's row. */
+      at: () => cursor,
+      named: () => named,
       blob: g.blob,
       init: () => g.init(),
       drawMore,
@@ -369,7 +396,7 @@ both("each feature's setting is a row; up and down move the arrows and the help"
   assert.equal(g.cpu.u8(SAVED_MODE), 0, "damage numbers untouched");
   assert.ok(g.prints.includes("ON MAP"));
   g.run(g.entry, B.down);
-  assert.deepEqual(g.arrows, [g.rows[2]], "on damage numbers");
+  assert.deepEqual([g.arrows, g.at(), g.named()], [[g.rows[2]], g.rows[2], "Damage numbers"]);
   assert.ok(
     g.prints.some((p) => p.startsWith("Show the damage")),
     "with its help",
@@ -420,25 +447,25 @@ both("settings go in tabs by group, turned with L and R; a long tab has pages", 
   g.cpu.setU32(value + 8, value);
   const rows = [
     ...[0, 1].map((k) => [`Cam ${k}`, 3] as const),
-    ...Array.from({ length: 13 }, (_, k) => [`Hunt ${k}`, 4] as const),
+    ...Array.from({ length: 13 }, (_, k) => [`Hunt ${k}`, 5] as const),
   ];
   rows.forEach(([name, group], k) => {
     const at = SETTING + 0x100 + k * 0x40;
-    g.cpu.write(at + 0x20, Buffer.from(`${name}\0`));
-    // struct rf_setting: name, help, choices, count, get, set, group.
-    [at + 0x20, 0, value + 8, 1, SETTING, SETTING, group].forEach((v, i) =>
+    g.cpu.write(at + 0x24, Buffer.from(`${name}\0`));
+    // struct rf_setting: name, help, choices, count, get, set, group, grey, kind.
+    [at + 0x24, 0, value + 8, 1, SETTING, SETTING, group, 0, 0].forEach((v, i) =>
       g.cpu.setU32(at + i * 4, v),
     );
     g.cpu.call(add, [at]);
   });
   g.cpu.native.set(SETTING, () => 0);
   const named = new Set(["Damage numbers", "Comrade numbers", ...rows.map(([n]) => n)]);
-  /** The tab, its page's first and last row names, and the arrows' row, after `buttons`. */
+  /** The tab, its page's first and last row names, and the cursor's row, after `buttons`. */
   const page = (buttons: number) => {
     g.run(g.entry, buttons);
     const tab = g.prints.find((p) => ["Numbers", "Camera", "Hunter"].includes(p));
     const names = g.prints.filter((p) => named.has(p));
-    return [tab, names[0], names.at(-1), g.rows.indexOf(g.arrows[0]!) - 1];
+    return [tab, names[0], names.at(-1), g.rows.indexOf(g.at()) - 1];
   };
   assert.deepEqual(page(0), ["Numbers", "Damage numbers", "Comrade numbers", 0]);
   assert.ok(g.prints.includes("~B04") && g.prints.includes("~B05"), "L and R on the tab's row");
@@ -463,21 +490,156 @@ both("settings go in tabs by group, turned with L and R; a long tab has pages", 
   assert.deepEqual(page(B.r), ["Camera", "Cam 0", "Cam 1", 1], "a short tab's last row");
 });
 
-both("a setting that says it's grey is, and only it", (menu) => {
+both(
+  "a setting that says it's grey is, and only it; the cursor's name is yellow all the same",
+  (menu) => {
+    const g = game(menu);
+    const GET = 0x09b10000;
+    const GREY = GET + 8;
+    const value = GET + 0x40;
+    g.cpu.write(value, Buffer.from("ON\0"));
+    g.cpu.setU32(value + 8, value);
+    let grey = 1;
+    g.cpu.native.set(GET, () => 0);
+    g.cpu.native.set(GREY, () => grey);
+    // The HUD tab's, and the Camera tab's: the same rows.
+    const rows = [
+      ...[0, 3].flatMap((group) => [["First", group, 0] as const]),
+      ...[["Twenty columns wide.", 0, GREY] as const, ["Short", 3, GREY] as const],
+    ];
+    rows.forEach(([name, group, isGrey], k) => {
+      const at = GET + 0x100 + k * 0x40;
+      g.cpu.write(at + 0x24, Buffer.from(`${name}\0`));
+      [at + 0x24, 0, value + 8, 1, GET, GET, group, isGrey, 0].forEach((v, i) =>
+        g.cpu.setU32(at + i * 4, v),
+      );
+      g.cpu.call(g.blob.symbols.get("rf_add_setting")!, [at]);
+    });
+    g.select(g.entry);
+    g.open();
+    g.run(g.entry, 0);
+    // Its colour ends with it: the next thing printed would keep it.
+    assert.ok(g.prints.includes("~C10Twenty columns wide.~C00"));
+    g.run(g.entry, B.down);
+    assert.equal(g.named(), "Twenty columns wide.");
+    g.run(g.entry, B.up);
+    for (let k = 0; k < 8 && !g.prints.some((p) => p.includes("Short")); k++) g.run(g.entry, B.r);
+    assert.ok(
+      g.prints.includes("~C10Short~C00"),
+      "with none of the longer name's letters after it",
+    );
+    grey = 0;
+    g.run(g.entry, 0);
+    assert.ok(g.prints.includes("Short"));
+  },
+);
+
+both("the row you're on has a pip for each of its values when they're more than two", (menu) => {
+  const g = game(menu, { hp: true });
+  g.select(g.entry);
+  g.open();
+  g.run(g.entry, 0);
+  // Monster health and damage numbers have three, status and Comrade numbers are switches.
+  const at = (row: number) => g.pips.filter((p) => p.y === g.rows[row]).map((p) => p.on);
+  assert.deepEqual([1, 2, 3, 4].map(at), [[true, false, false], [], [], []]);
+  g.run(g.entry, B.right);
+  assert.deepEqual(at(1), [false, true, false]);
+  g.run(g.entry, B.left);
+  g.run(g.entry, B.left);
+  assert.deepEqual(at(1), [false, false, true], "round to the last");
+  g.run(g.entry, B.down);
+  assert.deepEqual([1, 2, 3, 4].map(at), [[], [false, true, false], [], []]);
+  g.run(g.entry, B.down);
+  assert.deepEqual(g.pips, [], "a switch has none");
+});
+
+both(
+  "a value of 9 columns ends where its row's box or icon starts, and a short one is centred",
+  (menu) => {
+    const g = game(menu);
+    const FN = 0x09b10000;
+    // Spanish's Vinculado and RECHAZADO are 9 columns.
+    const rows = [
+      ["CHOICE999", 0],
+      ["SWITCH999", 1],
+      ["OPENED999", 2],
+      ["SHORT", 1],
+    ] as const;
+    g.cpu.native.set(FN, () => 0);
+    rows.forEach(([value, kind], i) => {
+      const at = FN + 0x100 + i * 0x80;
+      g.cpu.write(at + 0x24, Buffer.from(`Row ${i}\0`));
+      g.cpu.write(at + 0x60, Buffer.from(`${value}\0`));
+      g.cpu.setU32(at + 0x40, at + 0x60);
+      [at + 0x24, 0, at + 0x40, 1, FN, FN, 0, 0, kind].forEach((v, k) =>
+        g.cpu.setU32(at + k * 4, v),
+      );
+      g.cpu.call(g.blob.symbols.get("rf_add_setting")!, [at]);
+    });
+    g.select(g.entry);
+    g.open();
+    g.run(g.entry, 0);
+    const icon = g.placed.get("~B01")!;
+    const middle = 232 + 191;
+    assert.deepEqual(
+      rows.map(([value]) => g.placed.get(value)),
+      [middle - 31, icon - 63, icon - 63, middle - 17],
+    );
+  },
+);
+
+both("a percentage or a volume has no pips", (menu) => {
   const g = game(menu);
-  const GET = 0x09b10000;
-  const GREY = GET + 8;
-  const value = GET + 0x40;
-  g.cpu.write(value, Buffer.from("ON\0"));
-  g.cpu.setU32(value + 8, value);
-  let grey = 1;
-  g.cpu.native.set(GET, () => 0);
-  g.cpu.native.set(GREY, () => grey);
-  ["Twenty columns wide.", "Short"].forEach((name, k) => {
-    const at = GET + 0x100 + k * 0x40;
-    g.cpu.write(at + 0x20, Buffer.from(`${name}\0`));
-    // The HUD tab's, and the Camera tab's: the same row.
-    [at + 0x20, 0, value + 8, 1, GET, GET, k * 3, GREY].forEach((v, i) =>
+  const FN = 0x09b10000;
+  const texts = [
+    ["LOW", "MID", "HIGH"],
+    ["0%", "50%", "100%"],
+    ["0", "1", "2"],
+  ];
+  g.cpu.native.set(FN, () => 1);
+  texts.forEach((choices, i) => {
+    const at = FN + 0x100 + i * 0x100;
+    g.cpu.write(at + 0x24, Buffer.from(`Row ${i}\0`));
+    choices.forEach((c, k) => {
+      g.cpu.write(at + 0x60 + k * 8, Buffer.from(`${c}\0`));
+      g.cpu.setU32(at + 0x40 + k * 4, at + 0x60 + k * 8);
+    });
+    [at + 0x24, 0, at + 0x40, 3, FN, FN, 0, 0, 0].forEach((v, k) => g.cpu.setU32(at + k * 4, v));
+    g.cpu.call(g.blob.symbols.get("rf_add_setting")!, [at]);
+  });
+  g.select(g.entry);
+  g.open();
+  g.run(g.entry, 0);
+  assert.deepEqual(
+    g.pips.map((p) => p.on),
+    [false, true, false],
+  );
+  for (const _ of [1, 2]) {
+    g.run(g.entry, B.down);
+    assert.deepEqual(g.pips, []);
+  }
+});
+
+both("a switch has a tick box, one that opens a window a button, and a choice arrows", (menu) => {
+  const g = game(menu);
+  const FN = 0x09b10000;
+  const text = FN + 0x80;
+  g.cpu.write(text, Buffer.from("OFF\0ON\0\0"));
+  g.cpu.setU32(text + 8, text);
+  g.cpu.setU32(text + 12, text + 4);
+  const choice = [0, 0, 0];
+  const sets: number[][] = [];
+  ["Choice", "Switch", "Opens"].forEach((name, kind) => {
+    const at = FN + 0x100 + kind * 0x40;
+    const [get, set] = [FN + kind * 8, FN + 0x40 + kind * 8];
+    g.cpu.native.set(get, () => choice[kind]!);
+    g.cpu.native.set(set, () => {
+      choice[kind] = g.cpu.reg[4]!;
+      sets.push([kind, choice[kind]]);
+      return 0;
+    });
+    g.cpu.write(at + 0x24, Buffer.from(`${name}\0`));
+    [at + 0x24, 0, text + 8, 2, get, set, 0, 0, kind].forEach((v, i) =>
       g.cpu.setU32(at + i * 4, v),
     );
     g.cpu.call(g.blob.symbols.get("rf_add_setting")!, [at]);
@@ -485,13 +647,33 @@ both("a setting that says it's grey is, and only it", (menu) => {
   g.select(g.entry);
   g.open();
   g.run(g.entry, 0);
-  // Its colour ends with it: the next thing printed would keep it.
-  assert.ok(g.prints.includes("~C10Twenty columns wide.~C00"));
-  for (let k = 0; k < 8 && !g.prints.some((p) => p.includes("Short")); k++) g.run(g.entry, B.r);
-  assert.ok(g.prints.includes("~C10Short~C00"), "with none of the longer name's letters after it");
+  assert.deepEqual(g.arrows, [g.rows[1]]);
+  assert.deepEqual(g.boxes, [{ y: g.rows[2], on: false }]);
+  assert.equal(g.prints.filter((p) => p === "~B01").length, 1);
+  g.run(g.entry, B.down);
+  assert.deepEqual([g.arrows, g.at()], [[], g.rows[2]]);
+  for (const b of [B.cross, B.left, B.right]) g.run(g.entry, b);
+  assert.deepEqual(g.boxes, [{ y: g.rows[2], on: true }]);
+  g.run(g.entry, B.down);
+  assert.deepEqual([g.arrows, g.at()], [[], g.rows[3]]);
+  assert.deepEqual(sets.splice(0), [
+    [1, 1],
+    [1, 0],
+    [1, 1],
+  ]);
+  for (const b of [B.left, B.right]) g.run(g.entry, b);
+  assert.deepEqual(sets, [], "only the button on its row opens it");
+  g.run(g.entry, B.cross);
+  assert.equal(sets.length, 1);
+  const GREY = FN + 0x60;
+  let grey = 1;
+  g.cpu.native.set(GREY, () => grey);
+  g.cpu.setU32(FN + 0x100 + 2 * 0x40 + 0x1c, GREY);
+  g.run(g.entry, 0);
+  assert.ok(!g.prints.includes("~B01"), "no button while it's grey");
   grey = 0;
   g.run(g.entry, 0);
-  assert.ok(g.prints.includes("Short"));
+  assert.ok(g.prints.includes("~B01"));
 });
 
 both(
@@ -504,11 +686,11 @@ both(
     g.cpu.write(value, Buffer.from("ON\0"));
     g.cpu.setU32(value + 8, value);
     const at = SETTING + 0x100;
-    g.cpu.write(at + 0x20, Buffer.from("Cam\0"));
+    g.cpu.write(at + 0x28, Buffer.from("Cam\0"));
     g.cpu.write(at + 0x30, Buffer.from("Its help\0"));
     g.cpu.native.set(SETTING, () => 0);
     const addCamera = () => g.cpu.call(g.blob.symbols.get("rf_add_setting")!, [at]);
-    [at + 0x20, at + 0x30, value + 8, 1, SETTING, SETTING, 3].forEach((v, i) =>
+    [at + 0x28, at + 0x30, value + 8, 1, SETTING, SETTING, 3, 0, 0].forEach((v, i) =>
       g.cpu.setU32(at + i * 4, v),
     );
     addCamera();
@@ -517,7 +699,7 @@ both(
     g.open();
     g.run(g.entry, B.down);
     assert.equal(tab(), "Numbers");
-    assert.deepEqual(g.arrows, [g.rows[2]]);
+    assert.equal(g.at(), g.rows[2]);
     g.run(g.entry, B.r);
     assert.equal(tab(), "Camera");
     assert.equal(g.run(g.entry, B.circle), 0x2000, "back to the menu");
@@ -525,7 +707,7 @@ both(
     g.open();
     g.run(g.entry, 0);
     assert.equal(tab(), "Camera", "the same tab");
-    assert.deepEqual(g.arrows, [g.rows[1]], "on its first row");
+    assert.equal(g.at(), g.rows[1], "on its first row");
     // The game loaded again: the features add their settings again, and the first tab opens.
     g.init();
     addCamera();

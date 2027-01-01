@@ -98,6 +98,7 @@ const functions = [
   "rf_item_icon",
   "rf_item_name",
   "rf_sound",
+  "rf_pact_again",
   "rf_pact_size",
   "rf_pact_overlay",
   "rf_pact_map_pool",
@@ -217,6 +218,7 @@ function makeHarness(options: { missing?: readonly string[] } = {}) {
     rf_item_icon: FN.rf_item_icon,
     rf_item_name: FN.rf_item_name,
     rf_sound: FN.rf_sound,
+    rf_pact_again: FN.rf_pact_again,
     rf_pact_size: FN.rf_pact_size,
     rf_pact_overlay: FN.rf_pact_overlay,
     rf_pact_map_pool: FN.rf_pact_map_pool,
@@ -308,6 +310,7 @@ function makeHarness(options: { missing?: readonly string[] } = {}) {
   cpu.native.set(FN.rf_item_icon, () => 0);
   cpu.native.set(FN.rf_item_name, () => ITEM_NAME_TEXT);
   cpu.native.set(FN.rf_sound, () => 0);
+  cpu.native.set(FN.rf_pact_again, () => 0);
   cpu.native.set(FN.rf_pact_size, (c) => {
     const em = c.reg[4]! >>> 0;
     return em === 1 ? 200 : 100;
@@ -690,7 +693,13 @@ test("a pack's added wave has copies of the first record with their own indices,
       ],
     });
     h.clearAndOffer();
+    let told: number[] = [];
+    cpu.native.set(FN.rf_pact_again, (c) => {
+      told = [c.reg[5]! >>> 0, c.reg[6]! >>> 0];
+      return 0;
+    });
     h.acceptAndReopen();
+    assert.deepEqual(told, [em, count], "the pact is told how many");
     const rec = h.recordsAt;
     for (let n = 0; n < count; n++) {
       const at = rec + n * RECORD_BYTES;

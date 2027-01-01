@@ -55,15 +55,19 @@ A blob over `BLOB_ROOM`, or a loader past the Guild Card cave's free words
 app shows it. Nothing is left out to make it fit. Two checks catch it first:
 
 - `test/blob-room.test.ts` (in CI) adds up every committed object and
-  requires 271 KB to be left for the tables and hook code built per disc (270.4 KB
-  with the defaults on 2026-12-31, the [dyes](dyes.md) 106 KB of it). It was 423 KB
+  requires 329 KB to be left for the tables and hook code built per disc (328.7 KB
+  with the defaults on 2026-12-31, the [dyes](dyes.md) 106 KB of it), which leaves
+  22 KB of the room with the [Dire monsters' scars](dire.md) in. It was 271 KB until the Hunter's Pact's pool held every
+  [piece](pact.md) of equipment and photo mode had the Guild Card's
+  [borders](camera.md), and 423 KB
   until the Bestiary's and the [Item List](item-list.md)'s pages [stayed on the
   disc](#tables-read-from-the-disc). The first was 430 KB
   until the village ghosts' meshes (198 KB) and equipment went to [the town
   bank](#the-town-bank), which the test holds to its own room, and 404 KB
   before that, which let an overflow through. It can't see a per-disc table
   that grows, so raise it when one does. randomfu's test of the same name
-  adds its own objects, and runs only with `pnpm test:randomfu`.
+  adds its own objects, and runs in CI (`test-randomfu`) and with
+  `pnpm test:randomfu`.
 - `pnpm check:discs` fails on any disc that isn't made, and on a disc with
   the defaults that leaves anything out.
 
@@ -110,7 +114,8 @@ If it runs short again, what's left to do, none of it tried:
 
 - **Buffers only a quest uses** (the hitboxes', 149 KB, and the area exits',
   30 KB) could share their place with data only the town uses, as the two are
-  never loaded at once. The download quests' table, moved there, would leave
+  never loaded at once. The Dire monsters' palettes and Pokke night's buffers do
+  (`rf_stage_room`, `blob/rf.h`). The download quests' table, moved there, would leave
   its place in the bank to town features that are in the blob: village night,
   the hall's marks.
 - **The dyes' table** (106 KB) could stay on the disc, read a piece at a time as
@@ -745,7 +750,7 @@ walk in the interpreter.
 ## Hunter's Pact
 
 Whetstone's `blob/pact.c` (with the parts it includes, `blob/pact-*.c`) on
-hooks 0, 1, 2 and 4, with `monsters.c`, and a reward pool made per seed
+hooks 0, 1, 2 and 4, with `monsters.c`, and a reward pool made per disc
 (`pactPool` in `src/patches/pact-pool.ts`; `pactFeature` in
 `src/patches/pact.ts` hands it to `applyMods` as a `LoaderFeature`), linked in as
 `rf_pact_pool` (`linkBlob`'s `data`).
@@ -1243,12 +1248,13 @@ above the rest, the way the village's Options draws (EU 0x08839824):
   232, y 40, 32 columns wide, a title), 16 higher. `names` 3 takes the names as string
   pointers (the others are message IDs for the game's getters); box() ends
   the list early at a u16 0xFFFF, so `menu.c` keeps the names 4-aligned.
-  Cursor -1 draws no cursor bar, as Options.
-- Each value is printed in colour 5, centred on the list's x + 0xC4 at 7
+  Cursor -1 draws no cursor bar, as Options: the bar is as green as the arrows, which
+  can't be seen on it. The cursor is an arrow of fills in the column before the names, and its name in colour 5.
+- Each value is printed in colour 5, a switch's OFF in white, centred on the list's x + 191 (5 left of the game's, for what's right of them) at 7
   pixels a column.
 - `arrows(hud, x, y, w, alpha)` (EU 0x0882E6F0, `ARROWS_SIGNATURE`) draws
-  the pulsing green arrows either side of the cursor's value, at the text's
-  x + 0x92, 0x46 wide, alpha 0xF0.
+  the pulsing green arrows either side of the cursor's value, if it's a choice of several, at the text's
+  x + 141 (the game's is 0x92), 0x46 wide, alpha 0xF0.
 - The setting's help is in window(), in the help bar's frame (0) but left
   of the list (8, 24, 216 by 112: 28 columns, 6 lines), so the list can run
   down the screen; the village's Options puts it under its list (EU

@@ -70,6 +70,11 @@ INIT(sleep_grace)
 /* Before them too: it says which hits are primed, which they show, and count, with their third more. */
 INIT(primer)
 INIT(damage)
+/*
+ * Before the others that add to the scene's layer 6 (hitboxes, the area exits' glow), at its end: a
+ * shadow goes after all it finds there but effects, and that's to be the stage's ground alone.
+ */
+INIT(monster_shadows)
 INIT(hitboxes)
 INIT(camera)
 INIT(target_camera)
@@ -144,7 +149,6 @@ INIT(village_night)
 INIT(village_bird)
 INIT(area_exits)
 INIT(wounds)
-INIT(monster_shadows)
 INIT(small_hits)
 INIT(siege_march)
 INIT(horn)
@@ -169,12 +173,16 @@ INIT(extra_hunter)
 INIT(hunt_rejoin)
 INIT(pouch_slots)
 INIT(village_ghosts)
+/* After it, whose rows its own goes under. */
+INIT(languages)
 INIT(hall_marks)
 /* Before Hunter marks: on a quest name plate the bars take the icon's place, and a mark only shows with them switched off. */
 INIT(signal_bars)
 INIT(hunter_marks)
 /* After the village ghosts, which handle their templates' tags. */
 INIT(away_tag)
+/* After it too, and for the same reason: its codes go over the name. */
+INIT(languages_tag)
 /* Its calls (the Gestures page's and the gestures') are its own: its place doesn't matter. */
 INIT(new_gestures)
 INIT(event_quests)

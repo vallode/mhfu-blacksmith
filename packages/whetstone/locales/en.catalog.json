@@ -134,7 +134,8 @@
         "~B01 Join",
         "~B00 Join",
         "   ~B07 Refreshing...",
-        "   ~B07 Refresh"
+        "   ~B07 Refresh",
+        "   ~B03 Languages"
       ],
       "helmet.o": [
         "Hide helmet",
@@ -246,6 +247,17 @@
         " :Close",
         "~C10Whetstone %s~C00"
       ],
+      "languages.o": [
+        "Languages you speak",
+        "~B01 Tick   ~B00 Back",
+        "Languages",
+        "Tick the languages you\nspeak. Others online see\nthem over your name and on\nthe list of halls. The ones\nyou both speak are yellow.",
+        "Choose",
+        "Language tags",
+        "Show the languages hunters\nspeak over their names.\nOFF hides them on your\nscreen, not on others'. The\nlist of halls keeps them.",
+        "OFF",
+        "ON"
+      ],
       "last-played.o": ["~C05Last played~C00"],
       "light-sensitivity.o": [
         "Light sensitivity",
@@ -294,6 +306,7 @@
         "HUD display",
         "Numbers",
         "Camera",
+        "Graphics",
         "Hunter",
         "Sound",
         "Accessibility",
@@ -308,8 +321,8 @@
         "ALWAYS"
       ],
       "monster-shadows.o": [
-        "Monster shadows",
-        "Monsters cast shadows of\ntheir own shape. Off: the\ngame's round ones. Soft:\nsofter edges, but slower.",
+        "Shadows",
+        "Hunters and monsters cast\nshadows of their own shape.\nOff: the game's round ones.\nSoft: softer, but slower.",
         "OFF",
         "ON",
         "SOFT"
@@ -338,6 +351,7 @@
         "Hunter",
         "Gesture",
         "Gear card",
+        "Card border",
         "Reset camera",
         "Time",
         "Next frame",
@@ -360,6 +374,16 @@
         "Fast",
         "Left",
         "Right",
+        "Orange",
+        "Striped",
+        "Blue",
+        "Green",
+        "Bronze",
+        "Navy",
+        "Steel",
+        "Gold",
+        "Scales",
+        "Glass",
         "Stopped",
         "Warm",
         "Cool",
@@ -989,9 +1013,9 @@
         "Deep Pockets",
         "Pacts that pay quest rewards draw one more.",
         "Armory",
-        "Pacts pay a weapon or armor piece more often.",
+        "Hard pacts pay a weapon or armor piece more often.",
         "Master's Due",
-        "Pacts pay a grade up; hard pacts pay twice.",
+        "Pacts pay a grade up; hard ones twice, but for rare parts.",
         "Second Look",
         "~B03 draws a pact card again, once a quest.",
         "Gambler's Eye",
@@ -1963,7 +1987,7 @@
         "Time Limit:",
         "Faints Left:",
         "Win:",
-        "Everything x 2, and",
+        "Quest rewards x 2, and",
         "Wrath of ",
         "Hold on! Its mate is here,",
         "and no one else is close.",

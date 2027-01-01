@@ -16,7 +16,7 @@ import { CARD_FONT, COLOR, h, text, type CardNode } from "./card-tree";
 import { GEM_COLORS } from "./embed-format";
 
 /** Bump when the card's look changes, so caches and Discord pick it up. */
-export const ONLINE_CARD_VERSION = 1;
+export const ONLINE_CARD_VERSION = 2;
 
 /**
  * The image. Discord shrinks one taller than about 1.29 times its width, so
@@ -40,6 +40,17 @@ const HALL_FULL = 4;
 /** The most dots a tile has room for. */
 const DOTS_MAX = 6;
 
+/**
+ * Whetstone's languages by their numbers, from 1: the list of its
+ * blob/languages.c, which its test compares with this one.
+ */
+export const LANGUAGES = [
+  ...["EN", "ES", "PT", "FR", "DE", "IT", "PL", "RU"],
+  ...["JA", "ZH", "KO", "ID", "TL", "VI", "TH", "AR"],
+] as const;
+/** The most a tile has room for. */
+export const TILE_LANGUAGES = 2;
+
 /** A quest's rank: low, high or G. */
 export type Rank = 1 | 2 | 3;
 
@@ -53,6 +64,8 @@ export interface OnlineHall {
   rank?: Rank;
   /** The game's number of the monster the quest is for. */
   monster?: number;
+  /** What's spoken there, the most spoken first, by number: TILE_LANGUAGES at most. */
+  languages?: number[];
 }
 
 export interface OnlineCard {
@@ -76,12 +89,17 @@ export interface OnlineCardAssets {
 
 // ——— The path ———
 
-/** "24.8.16.55~2.3.3.1.75_13.2.0.1.0~15.21.…": the counts, the halls, the hours; 0 for what isn't known. */
+/** "24.8.16.55~2.3.3.1.75-1-2_13.2.0.1.0~15.21.…": the counts, the halls with their languages, the hours; 0 for what isn't known. */
 function onlineCode(card: OnlineCard): string {
   const { hunters, village, inHalls, ping, halls, hours } = card;
   return [
     [hunters, village, inHalls, ping ?? 0].join("."),
-    halls.map((t) => [t.hall, t.hunters, t.out, t.rank ?? 0, t.monster ?? 0].join(".")).join("_"),
+    halls
+      .map((t) => {
+        const tile = [t.hall, t.hunters, t.out, t.rank ?? 0, t.monster ?? 0].join(".");
+        return [tile, ...(t.languages ?? [])].join("-");
+      })
+      .join("_"),
     hours.join("."),
   ].join("~");
 }
@@ -91,8 +109,9 @@ export const onlineCardPath = (card: OnlineCard) =>
 
 const NUMBER = "(?:0|[1-9]\\d{0,3})";
 const numbers = (count: number) => `${NUMBER}(?:\\.${NUMBER}){${count - 1}}`;
+const TILE_CODE = `${numbers(5)}(?:-${NUMBER}){0,${TILE_LANGUAGES}}`;
 const CODE = new RegExp(
-  `^/embed/cards/online/(${numbers(4)})~((?:${numbers(5)}(?:_${numbers(5)}){0,${HALL_COUNT - 1}})?)~(${numbers(HOUR_COUNT)})\\.png$`,
+  `^/embed/cards/online/(${numbers(4)})~((?:${TILE_CODE}(?:_${TILE_CODE}){0,${HALL_COUNT - 1}})?)~(${numbers(HOUR_COUNT)})\\.png$`,
 );
 const split = (s: string) => s.split(".").map(Number);
 
@@ -101,7 +120,8 @@ export function parseOnlineCardPath(pathname: string): OnlineCard | null {
   const m = pathname.match(CODE);
   if (!m) return null;
   const [hunters, village, inHalls, ping] = split(m[1]!) as [number, number, number, number];
-  const halls = (m[2] ? m[2].split("_") : []).map((tile): OnlineHall => {
+  const halls = (m[2] ? m[2].split("_") : []).map((code): OnlineHall => {
+    const [tile, ...languages] = code.split("-") as [string, ...string[]];
     const [hall, inIt, out, rank, monster] = split(tile) as [
       number,
       number,
@@ -113,6 +133,7 @@ export function parseOnlineCardPath(pathname: string): OnlineCard | null {
       ...{ hall, hunters: inIt, out },
       ...(rank ? { rank: rank as Rank } : {}),
       ...(monster ? { monster } : {}),
+      ...(languages.length ? { languages: languages.map(Number) } : {}),
     };
   });
   const valid = halls.every(
@@ -121,7 +142,8 @@ export function parseOnlineCardPath(pathname: string): OnlineCard | null {
       t.hall <= HALL_COUNT &&
       t.hunters > 0 &&
       t.out <= t.hunters &&
-      (t.rank ?? 1) <= 3,
+      (t.rank ?? 1) <= 3 &&
+      (t.languages ?? []).every((n, k, all) => LANGUAGES[n - 1] && all.indexOf(n) === k),
   );
   if (!valid) return null;
   return {
@@ -139,6 +161,8 @@ const TEXT = 48;
 const GAP = 12;
 const COLUMNS = 6;
 const TILE = { width: (WIDTH - (COLUMNS - 1) * GAP) / COLUMNS, height: 192 };
+/** A language's code, and the width its column takes from the tile's picture. */
+const LANGUAGE = { text: 44, line: 1.05, width: 52 };
 const DOT = 23;
 const CHART = 140;
 
@@ -174,6 +198,9 @@ function hallTile(hall: number, tile: OnlineHall | undefined, assets: OnlineCard
   const rank = tile?.rank && RANKS[tile.rank];
   const monster = tile?.monster === undefined ? undefined : assets.monsters[tile.monster];
   const [sprite, size] = monster ? [monster, ONLINE_SPRITE] : [assets.ticket, ONLINE_TICKET];
+  const languages = tile?.languages ?? [];
+  // The languages stand at the right, under the rank: the picture makes room for them.
+  const room = TILE.width - (languages.length ? LANGUAGE.width : 0);
   const at = { position: "absolute", lineHeight: 1.1, fontSize: TEXT };
   const dots = Array.from({ length: Math.min(tile?.hunters ?? 0, DOTS_MAX) }, () =>
     box({
@@ -206,10 +233,19 @@ function hallTile(hall: number, tile: OnlineHall | undefined, assets: OnlineCard
       ? h("img", {
           src: sprite,
           style: {
-            ...{ position: "absolute", left: (TILE.width - size) / 2, width: size, height: size },
+            ...{ position: "absolute", left: (room - size) / 2, width: size, height: size },
             top: 54 + (ONLINE_SPRITE - size) / 2,
           },
         })
+      : null,
+    languages.length
+      ? box(
+          {
+            ...{ position: "absolute", right: 9, top: 62, flexDirection: "column" },
+            ...{ alignItems: "flex-end", fontSize: LANGUAGE.text, lineHeight: LANGUAGE.line },
+          },
+          ...languages.map((n) => text({ color: COLOR.stat }, LANGUAGES[n - 1]!)),
+        )
       : null,
     box(
       { position: "absolute", left: 0, bottom: 10, width: TILE.width, justifyContent: "center" },

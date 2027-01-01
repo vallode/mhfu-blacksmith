@@ -20,7 +20,7 @@ the response as the reply, so there's no gateway process to keep running.
 | `/mark [show:]`                | Your hunter marks, the icons your linked hunters show in the Online Gathering Hall; `show` picks which one, or none (only to you); playtesters get Early Tester                                                                |
 | `/leaderboard stat:`           | Linked hunters' top 10 by time online, in halls, hunts and more, over 7 days, 30 days or all time ([docs](../../docs/leaderboards.md))                                                                                         |
 | `/stats [user:]`               | Your linked hunters' numbers (only to you), with a button to hide your name on leaderboards; someone else's unless they hid theirs                                                                                             |
-| `/bug`                         | Opens a bug report form (Whetstone, randomfu, website or bot; sets the forum tag) and posts it to the bug channel and/or GitHub Issues                                                                                         |
+| `/bug`                         | Opens a bug report form (Whetstone, randomfu, website or bot; sets the forum tag; asks for the release, disc, device and quest) and posts it to the bug channel and/or GitHub Issues                                           |
 | `/shortcut`                    | Moderators: make (`set`), remove or `list` the server's shortcut commands, like `/adhoc` and `/pacts`; see [Shortcuts](#shortcuts)                                                                                             |
 | Save as shortcut               | Moderators, on any message (right-click › Apps): opens `/shortcut set`'s form with that message's text as the answer                                                                                                           |
 | `/close as:`                   | Moderators, in a bug report or suggestion thread: tags it resolved or rejected, locks it, and closes its GitHub issue; a fixed bug's reporter gets the Bug Hunter mark; posts nothing; see [Closing threads](#closing-threads) |
@@ -128,8 +128,8 @@ only to the moderator. It's `src/close-thread.ts`.
 `/online` and a status message read the ad hoc server's counts from
 `ADHOC_STATUS_URL` ([`apps/adhoc-server`](../adhoc-server/README.md)). They
 show a card the site draws (`src/lib/online-card.ts` in `apps/blacksmith`)
-from what its address says, with the quests hunters are out on as text under
-it. Mossie asks the site for the card first; when it doesn't draw one, or the
+from what its address says, the two languages most spoken in each hall among
+it, with the quests hunters are out on as text under it. Mossie asks the site for the card first; when it doesn't draw one, or the
 server is too old to say enough for it, the message is all text. A cron
 edits the message every minute, and names its channel after the count:
 `online-5`, or `offline` when the server doesn't answer. Discord takes about
