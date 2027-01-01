@@ -1,9 +1,13 @@
-![Monster hunter freedom unite blacksmith](/apps/blacksmith/public/images/blacksmith-scaled.png)
+# Vallode's MHFU Mods and Tools
 
-# Vallode's FU Mods and Tools
+Monster Hunter Freedom Unite / Portable 2nd G overhaul mod, database website, Discord bot, ad hoc multiplayer server, and datamining tools. The repository keeps its original `mhfu-blacksmith` name, while housing all of the projects below.
 
-- [MHFU Blacksmith](https://mhfu.vallode.com/) - Detailed weapon trees, armor lists, and monster information for Monster Hunter Freedom Unite / P2G in the style of the in-game UI!
-- [MHFU Whetstone](https://whetstone.vallode.com/) - A overhaul mod for FU.
+- **[MHFU Whetstone](https://whetstone.vallode.com/)** — An overhaul mod for Monster Hunter Freedom Unite / Portable 2nd G (EU, US, JP, and FUComplete), patched into your own disc in the browser: camera, HUD, quality of life, monster behavior, Guild perks, Hunter's Pacts, and online play.
+  - [Patch your game](https://whetstone.vallode.com/build) · [FAQ](https://whetstone.vallode.com/faq) · [Patch notes](https://whetstone.vallode.com/patch-notes) · [Pacts](https://whetstone.vallode.com/pacts) · [Perks](https://whetstone.vallode.com/perks) · [Roadmap](https://whetstone.vallode.com/roadmap) · [Mod docs](packages/whetstone/README.md)
+- **[MHFU Blacksmith](https://mhfu.vallode.com/)** — Detailed weapon trees, armor lists, quests, 3D models, set builder, and monster information in the style of the in-game UI. ([Source](apps/blacksmith/README.md))
+- **[Discord](https://whetstone.vallode.com/link)** — Find hunting parties, report bugs, follow releases, and use **[Mossie](apps/mossie/README.md)**, the Discord bot for game lookups, online status, hunter linking, and leaderboards.
+- **[Ad hoc multiplayer server](apps/adhoc-server/README.md)** (`adhoc.vallode.com`) — PRO ad hoc server and `aemu_postoffice` relay for Whetstone online play in PPSSPP 1.20+.
+- **[Datamining pipeline](packages/mhfu-extract/README.md)** (`packages/mhfu-extract`) — Extracts game data and 3D models directly from a PSP disc image into [`data/`](data).
 
 This project makes heavy use of AI/LLMs, if you want more information feel free to ask me, if that is not your thing that's perfectly fine!
 
@@ -44,18 +48,18 @@ Weapon, armor and item names and stats, and skill trees with their activations, 
 
 This is a [pnpm workspace](https://pnpm.io/workspaces):
 
-| Path                    | Package         | What it is                                                                                                              |
-| ----------------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `apps/blacksmith`       | `blacksmith`    | The MHFU Blacksmith website, a statically exported [Next.js](https://nextjs.org/) app                                   |
-| `apps/randomfu`         | `randomfu-web`  | The randomizer as a static web app that runs in the browser (not deployed at the moment)                                |
-| `apps/whetstone`        | `whetstone-web` | Whetstone as a static web app that runs in the browser                                                                  |
-| `apps/mossie`           | `mossie`        | Mossie, the Discord bot (Cloudflare Worker) answering from the site's data                                              |
-| `apps/adhoc-server`     | `adhoc-server`  | Whetstone's ad hoc server for online play in PPSSPP (PRO ad hoc server and relay), a Node process on its own machine    |
-| `packages/mhfu-extract` | `mhfu-extract`  | Datamining pipeline: reads a disc image and emits `data/` and the site's 3D models                                      |
-| `packages/whetstone`    | `whetstone`     | Whetstone, mods patched into your own disc: camera, HUD, quality of life, monster behaviour; disc patching, code loader |
-| `packages/randomfu`     | `randomfu`      | The seeded randomizer behind `apps/randomfu`, built on Whetstone: options, shuffles, spoiler log                        |
-| `packages/game-data`    | `game-data`     | The one way into `data/`: `readData` for everything that reads it, `writeData` for writing                              |
-| `data`                  |                 | The game data the site is built from (JSON, validated by `data/schemas/`), shared by everything                         |
+| Path                                                       | Package         | What it is                                                                                                              |
+| ---------------------------------------------------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| [`apps/whetstone`](apps/whetstone/README.md)               | `whetstone-web` | Whetstone as a static web app that runs in the browser                                                                  |
+| [`apps/blacksmith`](apps/blacksmith/README.md)             | `blacksmith`    | The MHFU Blacksmith website, a statically exported [Next.js](https://nextjs.org/) app                                   |
+| [`apps/mossie`](apps/mossie/README.md)                     | `mossie`        | Mossie, the Discord bot (Cloudflare Worker) for game lookups, online status, hunter linking, and leaderboards           |
+| [`apps/adhoc-server`](apps/adhoc-server/README.md)         | `adhoc-server`  | Whetstone's ad hoc server for online play in PPSSPP (PRO ad hoc server and relay), a Node process on its own machines   |
+| [`apps/randomfu`](apps/randomfu/README.md)                 | `randomfu-web`  | The randomizer as a static web app that runs in the browser (not deployed at the moment)                                |
+| [`packages/whetstone`](packages/whetstone/README.md)       | `whetstone`     | Whetstone, mods patched into your own disc: camera, HUD, quality of life, monster behaviour; disc patching, code loader |
+| [`packages/mhfu-extract`](packages/mhfu-extract/README.md) | `mhfu-extract`  | Datamining pipeline: reads a disc image and emits `data/` and the site's 3D models                                      |
+| [`packages/game-data`](packages/game-data/README.md)       | `game-data`     | The one way into `data/`: `readData` for everything that reads it, `writeData` for writing                              |
+| [`packages/randomfu`](packages/randomfu/README.md)         | `randomfu`      | The seeded randomizer behind `apps/randomfu`, built on Whetstone: options, shuffles, spoiler log                        |
+| [`data`](data)                                             |                 | Shared game data (JSON, validated by `data/schemas/`), consumed across the apps and packages                            |
 
 Packages import each other by name (`import … from "mhfu-extract/src/container/image.js"`),
 declared as `workspace:*` dependencies.
@@ -89,7 +93,12 @@ pnpm screenshots:optimize   # oxipng the docs/screenshots captures and check 960
 ```
 
 Run any package's own scripts with `pnpm --filter <package> <script>`.
-More: [the site's workflow](apps/blacksmith/README.md) (data, crafting trees,
-3D models), [the game data format](packages/game-data/README.md),
-[deployment](docs/deploying.md) (Cloudflare), and [in-game
-screenshots](docs/screenshots/README.md) kept as design reference.
+More: [Whetstone mods & docs](packages/whetstone/README.md),
+[Whetstone web app](apps/whetstone/README.md),
+[Blacksmith workflow](apps/blacksmith/README.md) (data, crafting trees, 3D models),
+[Mossie Discord bot](apps/mossie/README.md),
+[ad hoc server](apps/adhoc-server/README.md),
+[datamining pipeline](packages/mhfu-extract/README.md),
+[game data format](packages/game-data/README.md),
+[deployment](docs/deploying.md) (Cloudflare), and
+[in-game screenshots](docs/screenshots/README.md) kept as design reference.
