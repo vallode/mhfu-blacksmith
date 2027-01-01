@@ -67,7 +67,10 @@ export function pick(all: Section[], words: string[]): Section[] {
   if (!words.length) return all;
   for (const word of words) {
     if (!all.some((s) => s.title.toLowerCase().includes(word.toLowerCase()))) {
-      throw new Error(`No section of docs/ui.md has "${word}" in its title.`);
+      const titles = all.map((s) => s.title).join(", ");
+      throw new Error(
+        `No section of docs/ui.md has "${word}" in its title.${titles ? ` Sections: ${titles}.` : ""}`,
+      );
     }
   }
   return all.filter((s) => words.some((w) => s.title.toLowerCase().includes(w.toLowerCase())));
@@ -165,6 +168,7 @@ export async function writeBook(
   chosen: Section[],
   sceneFile: (scene: string) => string,
   out: string,
+  log: (line: string) => void = console.log,
 ): Promise<string> {
   mkdirSync(out, { recursive: true });
   /** By what the shot says: the page is read again as it becomes HTML. */
@@ -181,7 +185,7 @@ export async function writeBook(
         .toBuffer();
       writeFileSync(file, big);
       cuts.set(JSON.stringify(shot), big.toString("base64"));
-      console.log(`${title}${caption && `: ${caption}`} (${scene})\n  ${file}`);
+      log(`${title}${caption && `: ${caption}`} (${scene})\n  ${file}`);
     }
   }
   const picture = (shot: Shot) =>
@@ -196,6 +200,11 @@ export async function writeBook(
   writeFileSync(
     html,
     `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>The UI book</title><style>${STYLE}</style><main><nav>${links.join("")}</nav>${body.join("\n")}</main></html>`,
+  );
+  log(
+    cuts.size
+      ? `Browser overview (for a browser, embeds base64 PNGs; inspect the .png crops above instead)\n  ${html}`
+      : `Browser overview (for a browser; no .png crops in these sections)\n  ${html}`,
   );
   return html;
 }

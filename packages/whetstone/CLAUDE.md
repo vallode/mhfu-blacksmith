@@ -261,8 +261,12 @@ each was made on. PPSSPP's own slots are saved over all the time.
 
 Before adding or changing a window, a menu, a notice or a HUD mark, read
 [`docs/ui.md`](docs/ui.md), the UI book: which surface to use, the shared code
-that draws it, and the colours, buttons and limits. `pnpm --filter whetstone hunt book <word>`
-gives pictures of a section. A new kind of piece gets a section there.
+that draws it, and the colours, buttons and limits. When designing a layout or
+checking how a pattern looks, run `pnpm --filter whetstone hunt book <word>`
+with specific section title words from `docs/ui.md` rather than rendering the
+whole book. Inspect the printed `.png` crop files, not `book.html` (which
+embeds base64 PNGs for viewing in a browser). A new kind of piece gets a
+section there.
 
 ## Showing a change
 

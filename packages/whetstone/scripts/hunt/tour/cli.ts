@@ -102,7 +102,7 @@ export async function tourMain(argv: string[]): Promise<number> {
       const failed = wanted.size ? await take(build, chosen([...wanted]), jobs) : new Map();
       say(failed);
       if (failed.size) return 1;
-      console.log(await writeBook(parts, (scene) => pictureOf(build.dir, scene), out));
+      await writeBook(parts, (scene) => pictureOf(build.dir, scene), out);
       return 0;
     });
   }
