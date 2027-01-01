@@ -60,9 +60,7 @@ log only.
 (`packages/whetstone/src/mods.ts`) on what they left: the AI scripts as the
 reroll left them, the quests as the monster shuffles left them, and
 randomfu's own blob feature (the Unknown Monster quests), handed over as a
-`LoaderFeature` so it links into the one code loader with Whetstone's. It
-hands the Hunter's Pact a stream of the seed (`pactRng`) to draw its reward
-pool from. The bookshelf guides go in through its `late` hook.
+`LoaderFeature` so it links into the one code loader with Whetstone's. The bookshelf guides go in through its `late` hook.
 
 The same disc, seed and settings always give the same output. Each shuffle
 draws from its own random stream, so turning one on or off doesn't change

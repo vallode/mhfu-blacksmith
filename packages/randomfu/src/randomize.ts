@@ -959,8 +959,6 @@ export function randomize(
     { ...settings, "online.play": false, "monsterList.items": false },
     {
       poogieTest: options.poogieTest,
-      // The Hunter's Pact's reward pool, drawn from the seed.
-      pactRng: rng.fork("pact-pool"),
       pactTest: options.pactTest,
       scripts,
       quests: questsAfter,
