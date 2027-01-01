@@ -9,6 +9,9 @@ workspace:
   design tokens and sprites at build time (`build.mjs`).
 - `apps/whetstone`: Whetstone's static web app (esbuild). Borrows the site's
   design tokens and sprites at build time, as `apps/randomfu` does.
+  `.claude/launch.json`'s `whetstone` entry builds and serves `dist/` on
+  port 3460 (static, no Worker); `whetstone-worker` runs the Cloudflare
+  Worker on port 3461.
 - `apps/mossie`: Mossie, the Discord bot, as a Cloudflare Worker on Discord's HTTP
   interactions endpoint, answering from an index built from `data/`. Its
   `README.md` covers setup and design.
@@ -56,6 +59,13 @@ run and in scripts, docs and CI you write. Run a dependency's binary with
 Never credit Claude Code in a commit message or a PR title or body: no
 "Generated with" footer, no Claude co-author trailer, no session link, even
 where recent history has them. `scripts/no-attribution-hook.mjs` refuses them.
+
+## Documentation
+
+Keep agent instructions, behavioral guardrails (such as when to run a check or
+a flag) and agent-only tooling (such as `pnpm clean:discs` or
+`.claude/launch.json`) in `CLAUDE.md`, not in `README.md`, `docs/` or package
+READMEs, which are for players and human contributors.
 
 ## Datamining: the disc and its cache
 
