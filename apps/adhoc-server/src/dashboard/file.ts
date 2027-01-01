@@ -3,7 +3,7 @@
  * the stream, and their last 24 hours and 30 days, asked for when they're picked and each minute
  * after (GET /hunter, hunter-file.ts). One who leaves stays there as they were.
  */
-import { loginsText, dropsOften, nameHtml, troubles } from "./players.js";
+import { dropsOften, dropsText, loginsText, nameHtml, troubles } from "./players.js";
 import { byId } from "./page.js";
 import { drawOver } from "./redraw.js";
 import { me, serverOf, serverTag, servers, several, state } from "./state.js";
@@ -216,9 +216,9 @@ function nowHtml(p: Picked, at: number): string {
       resent !== undefined && resent >= 0.02,
     ) +
     tile(
-      "Logins, 1 h",
-      loginsText(c),
-      "Logins in the last hour. Many are a connection that keeps dropping.",
+      "Drops, 1 h",
+      dropsText(c),
+      "How often they were cut off in the last hour: the connection was lost, or PPSSPP closed while they were in the village, a hall or a quest.",
       dropsOften(c),
     ) +
     "</div><dl>" +
@@ -234,6 +234,11 @@ function nowHtml(p: Picked, at: number): string {
         item("Out", or(outRate, rate) + ", " + bytes(c.bytesOut) + " in all", "What they're sent.")
       : "") +
     (p.on ? item("Connections", c.conns, "Logins and relay sockets.") : "") +
+    item(
+      "Logins, 1 h",
+      loginsText(c),
+      "Logins in the last hour. The game makes one for each hall, list of halls and quest, so many are nothing wrong.",
+    ) +
     (c.product
       ? item("Game", c.product, "The disc's code. Only players of one game meet in a place.")
       : "") +

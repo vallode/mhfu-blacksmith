@@ -361,9 +361,9 @@ can stand in for them. On top:
   when the server caught an error in the last 10 minutes. Each player is
   flagged for what the server can see is wrong: **Shared MAC** (two logins
   open on it), **No relay** (10 s in a group, no relay socket: PPSSPP's relay is
-  off, or the port is blocked), **Drops out** (6 logins or more in the last hour: a connection that keeps
-  dropping, or many short village quests, as a disc logs in again after each) and **Quiet** (nothing heard for 30 s). The Hunters tab lists everyone, those in the village, in halls, on a quest or with
-  something wrong, and finds them by name, MAC, place or quest. Pick one for their file: what's wrong and why, ping, share sent again, logins,
+  off, or the port is blocked), **Drops out** (cut off 3 times or more in the last hour: the connection was lost
+  or went silent, or closed with the player still in a group. Logins don't count, as the game makes one for each hall, list of halls and quest) and **Quiet** (nothing heard for 30 s). The Hunters tab lists everyone, those in the village, in halls, on a quest or with
+  something wrong, and finds them by name, MAC, place or quest. Pick one for their file: what's wrong and why, ping, share sent again, drops, logins,
   weapon, traffic, port offset and whether they're linked, then from [the records](#the-records) their ping
   over the last 24 hours, their hours on each of the last 30 days, and their last 30 lines of the log since yesterday.
   One who leaves stays there until another is picked.

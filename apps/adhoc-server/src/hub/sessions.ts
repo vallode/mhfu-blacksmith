@@ -17,6 +17,16 @@ export const STALE_LOGIN_MS = 10_000;
 export const LOGINS_KEPT = 20;
 
 /**
+ * Whether a login that ended was cut off: the connection was lost, went silent or was replaced, or
+ * closed with its player still in a group. A game leaves its group first, and it logs out and in
+ * again all the time: between the village and a hall, for the list of halls, and after a quest.
+ */
+export function wasCutOff(reason: string, inGroup: boolean): boolean {
+  if (reason === "closed by the player") return inGroup;
+  return /^(connection |silent |logged in again)/.test(reason);
+}
+
+/**
  * The logins open on each MAC, and which of them a relay socket is relayed and speaks for. Two
  * PPSSPPs can share a MAC, so the two are told apart by address.
  */
@@ -25,8 +35,10 @@ export class Sessions {
   /** Every login open on each MAC, this server's and the others', in the order they came. */
   logins = new Map<string, Set<Conn>>();
   nextIp = 1;
-  /** Each MAC's latest logins (hub clock), the newest LOGINS_KEPT, for spotting a reconnect loop. */
+  /** Each MAC's latest logins (hub clock), the newest LOGINS_KEPT. */
   loginsOf = new Map<string, number[]>();
+  /** Likewise, when its logins here were cut off (wasCutOff), for spotting a connection that keeps dropping. */
+  dropsOf = new Map<string, number[]>();
 
   constructor(private readonly hub: HubCore) {}
 
@@ -75,9 +87,24 @@ export class Sessions {
   }
 
   noteLogin(mac: string): void {
+    this.noteTime(this.loginsOf, mac);
+  }
+
+  /** A login of this server's that ended, before it's out of its group. */
+  noteEnd(conn: Conn, reason: string): void {
+    if (wasCutOff(reason, conn.group !== undefined)) this.noteTime(this.dropsOf, conn.mac!);
+  }
+
+  private noteTime(timesOf: Map<string, number[]>, mac: string): void {
     const now = this.hub.now();
-    const times = [...(this.loginsOf.get(mac) ?? []), now].slice(-LOGINS_KEPT);
-    remember(this.loginsOf, mac, times, (t) => now - t[t.length - 1]! >= HOUR_MS);
+    const times = [...(timesOf.get(mac) ?? []), now].slice(-LOGINS_KEPT);
+    remember(timesOf, mac, times, (t) => now - t[t.length - 1]! >= HOUR_MS);
+  }
+
+  /** How many of a MAC's times were in the last hour. */
+  inLastHour(timesOf: Map<string, number[]>, mac: string): number {
+    const now = this.hub.now();
+    return (timesOf.get(mac) ?? []).filter((at) => now - at < HOUR_MS).length;
   }
 
   addLogin(conn: Conn): void {

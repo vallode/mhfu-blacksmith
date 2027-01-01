@@ -9,23 +9,25 @@ export interface Trouble {
 }
 
 /**
- * Logins an hour that mark a connection that keeps dropping: a disc logs in again after each village
- * quest too, so fewer may be quests alone. And how many the hub counts at most (hub/sessions.ts's LOGINS_KEPT). */
-const OFTEN = 6;
+ * Drops an hour that mark a connection that keeps dropping: once or twice is PPSSPP closed and opened
+ * again. Logins say nothing of it, as a game makes one for each hall, list of halls and quest. And how
+ * many of either the hub counts at most (hub/sessions.ts's LOGINS_KEPT).
+ */
+const OFTEN = 3;
 const LOGINS_KEPT = 20;
 
 /** Another server's player has only the logins here until it says; one with only relay sockets has none to go by. */
-function loginsOf(c: ClientStats): number | undefined {
-  return c.logins && (c.server === undefined || c.heardAt !== undefined) ? c.loginsHour : undefined;
-}
+const counted = (c: ClientStats) =>
+  !!c.logins && (c.server === undefined || c.heardAt !== undefined);
 
-export function loginsText(c: ClientStats): string {
-  const n = loginsOf(c);
-  return n === undefined ? "\u2013" : n + (n >= LOGINS_KEPT ? "+" : "");
-}
+const countText = (c: ClientStats, n: number) =>
+  counted(c) ? n + (n >= LOGINS_KEPT ? "+" : "") : "\u2013";
+
+export const loginsText = (c: ClientStats): string => countText(c, c.loginsHour);
+export const dropsText = (c: ClientStats): string => countText(c, c.dropsHour);
 
 export function dropsOften(c: ClientStats): boolean {
-  return (loginsOf(c) || 0) >= OFTEN;
+  return counted(c) && c.dropsHour >= OFTEN;
 }
 
 /** What's wrong with a player, as far as the server can tell. */
@@ -51,8 +53,9 @@ export function troubles(c: ClientStats, at: number): Trouble[] {
       kind: "warn",
       text: "Drops out",
       title:
-        loginsText(c) +
-        " logins in the last hour: the connection keeps dropping (Wi-Fi, a phone sending PPSSPP to the background), or they play very short village quests, each of which is one more.",
+        "Cut off " +
+        dropsText(c) +
+        " times in the last hour: the connection keeps dropping (Wi-Fi, a phone sending PPSSPP to the background), or PPSSPP keeps closing.",
     });
   // Not known of a player on another server that doesn't say.
   if (c.heardAt !== undefined && at - c.heardAt > 30000)
