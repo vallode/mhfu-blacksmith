@@ -5,7 +5,7 @@ import { locateIndexedImage } from "mhfu-extract/src/models/tmh.js";
 import { decodeVertexType } from "mhfu-extract/src/models/ge.js";
 import type { PmoGroupRecord } from "mhfu-extract/src/models/pmo-write.js";
 import { fnv1a } from "../../src/hash.js";
-import { loadBody, type Body } from "./render.js";
+import { loadBody, type Body, type Triangle } from "./render.js";
 import { SKINS, type Layer, type Skin } from "./skins.js";
 
 /** Palette entries a texture's scars take, at most. */
@@ -129,52 +129,63 @@ function texturePage(body: Body, of: number, layers: Layer[]) {
   };
 }
 
-/** `REPLACES` (blob/dire.c). */
+/** `REPLACES`, `FROM_SHIFT` and `FROM_STEP` (blob/dire.c). */
 const REPLACES = 0x80;
+const FROM_SHIFT = 2;
+const FROM_STEP = 16;
 
 /** What a draw is known by: its vertex type, its first vertex and its first primitive. */
 const key = (g: PmoGroupRecord) => [g.vertexType, ...g.vertices[0]!.position, ...Object.values(g.faces.flatMap((f) => f.prims)[0]!), ...g.indices.slice(0, 4)].join(); // prettier-ignore
 
-/** `struct patch` (blob/dire.c): `corners` of a draw, over it or instead of it. */
-function patchOf(group: PmoGroupRecord, corners: number[], texture: number): Buffer {
-  if (Math.max(...corners) > 255 || corners.length > 255) throw new Error("a patch is too big");
+/** `struct patch` (blob/dire.c): `corners` of a draw, over it or instead of it (`REPLACES`), of texture `of`. */
+function patchOf(group: PmoGroupRecord, corners: number[], of: number, replaces = 0) {
+  // Corners are a byte each, counted from `from` steps on in a draw with more than 256.
+  const most = Math.max(...corners);
+  const from = most > 255 ? Math.floor(Math.min(...corners) / FROM_STEP) : 0;
+  if (most - from * FROM_STEP > 255 || from > 31 || corners.length > 255) throw new Error("a patch is too big"); // prettier-ignore
   const b = Buffer.alloc((20 + corners.length + 3) & ~3);
   const first = group.faces.flatMap((f) => f.prims)[0]!;
   b.writeUInt32LE(group.vertexType, 0);
   b.writeUInt32LE((0x04000000 | (first.type << 16) | first.count) >>> 0, 4);
   group.vertices[0]!.position.forEach((c, k) => b.writeInt16LE(c, 8 + k * 2));
   b.writeUInt8(corners.length, 14);
-  b.writeUInt8(texture, 15);
+  b.writeUInt8(replaces | (from << FROM_SHIFT), 15);
   // As the draw has them, a byte or two each; the patch's own are a byte.
   if (decodeVertexType(group.vertexType).indexSize === 2)
     group.indices.slice(0, 2).forEach((v, k) => b.writeUInt16LE(v, 16 + k * 2)); // prettier-ignore
   else Buffer.from(group.indices.slice(0, 4)).copy(b, 16);
-  Buffer.from(corners).copy(b, 20);
-  return b;
+  Buffer.from(corners.map((c) => c - from * FROM_STEP)).copy(b, 20);
+  return { b, of };
 }
 
 /** The draws that are made again without the triangles a `cut` took off them. */
-function cuts(body: Body, layers: Layer[]): Buffer[] {
+function cuts(body: Body, layers: Layer[]) {
   return layers.flatMap((l) =>
     [...(l.groups ?? [])].map((group) => {
       if (body.triangles.some((t) => t.group !== group && key(t.group) === key(group))) throw new Error("another draw looks like one that's cut"); // prettier-ignore
       const corners = body.triangles.filter((t) => t.group === group).flatMap((t) => t.corners);
       if (!corners.length) throw new Error("a cut leaves nothing of a draw");
-      return patchOf(group, corners, l.of | REPLACES);
+      return patchOf(group, corners, l.of, REPLACES);
     }),
   );
 }
 
 /** The draws a patch goes over, each with the triangles it takes there. */
-function patches(body: Body, layers: Layer[]): Buffer[] {
+function patches(body: Body, layers: Layer[]) {
   const on = layers.filter((l) => l.where === "patch");
   return on.flatMap((layer) => {
-    const own = body.textures[layer.of]!.rgba, mine = body.textures[layer.texture]!; // prettier-ignore
+    const mine = body.textures[layer.texture]!;
+    // What the patch goes over: the look of the draw's side (`rf_dire_drawn`), or the hide's own.
+    const under = ({ group }: Triangle) => {
+      const side = group.vertices[0]!.position[0]! > 0 ? "left" : "right";
+      return body.textures[layers.find((l) => l.of === layer.of && l.where === side)?.texture ?? layer.of]!.rgba; // prettier-ignore
+    };
     const draws = new Map<Body["triangles"][number]["group"], number[]>();
     for (const t of body.triangles) {
       if (!layer.on!(t)) continue;
       // Only a triangle that shows a changed texel, or one beside it, as the filter reads those.
       const [us, vs] = [0, 1].map((k) => t.uv.map((c) => c[k as 0 | 1] * 128)) as [number[], number[]]; // prettier-ignore
+      const own = under(t);
       let shows = false;
       for (let y = Math.floor(Math.min(...vs)) - 1; y <= Math.max(...vs) + 1 && !shows; y++)
         for (let x = Math.floor(Math.min(...us)) - 1; x <= Math.max(...us) + 1 && !shows; x++) {
@@ -208,9 +219,9 @@ export function encodeSkin(skin: Skin): { page: Buffer; notes: string[]; body: B
   const pages = textures.map((of) => texturePage(body, of, layers.filter((l) => l.of === of && l.where !== "cut"))); // prettier-ignore
   const over = [...cuts(body, layers), ...patches(body, layers)];
   // A patch names its texture by its place in the page.
-  for (const b of over) b.writeUInt8(textures.indexOf(b[15]! & 0x7f) | (b[15]! & REPLACES), 15);
+  for (const { b, of } of over) b.writeUInt8(textures.indexOf(of) | b[15]!, 15);
   const head = Buffer.from([skin.em, textures.length, over.length, 0]);
-  const page = Buffer.concat([head, ...pages.map((p) => p.bytes), ...over]);
+  const page = Buffer.concat([head, ...pages.map((p) => p.bytes), ...over.map(({ b }) => b)]);
   return { page, notes: [...pages.map((p) => p.note), `${over.length} draws patched, ${page.length} bytes`], body }; // prettier-ignore
 }
 

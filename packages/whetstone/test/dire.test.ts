@@ -30,8 +30,8 @@ const scarred = Buffer.from(plain).fill(200, 300, 303);
 const HIDE = 0xff112233;
 const [OF_LEFT, OF_RIGHT, OF_PATCH] = [0x00000000, 0xff0000aa, 0xff0000bb];
 
-/** `cut`: its face's draw is made again too, of two triangles. */
-function page(checksum = fnv1a(plain), cut = false) {
+/** `cut`: its face's draw is made again too, of two triangles. `from`: 16s its patch's corners count from. */
+function page(checksum = fnv1a(plain), cut = false, from = 0) {
   const runs = [255, 0, 45, 3, 200, 200, 200];
   const head = Buffer.alloc(16);
   head.writeUInt32LE(plain.readUInt32LE(PEEK), 0);
@@ -46,7 +46,7 @@ function page(checksum = fnv1a(plain), cut = false) {
   patch.writeUInt32LE(VTYPE, 0);
   patch.writeUInt32LE(STRIP, 4);
   [50, 7, 8].forEach((c, k) => patch.writeInt16LE(c, 8 + k * 2));
-  Buffer.from([3, 0, 0, 1, 2, 3, 2, 1, 3]).copy(patch, 14);
+  Buffer.from([3, from << 2, 0, 1, 2, 3, 2, 1, 3]).copy(patch, 14);
   const again = Buffer.alloc(28);
   patch.copy(again, 0, 0, 20);
   Buffer.from([6, 0x80]).copy(again, 14);
@@ -170,6 +170,16 @@ test("a draw with something broken off it is made again without it, and its patc
   assert.deepEqual(out.filter((w) => w >>> 24 === 0x04), [0x04030006, 0x04030003]); // prettier-ignore
   assert.ok(out.findIndex((w) => w >>> 24 === 0x04) < out.indexOf(BEGIN), "outside the marks, so a wound is on it too"); // prettier-ignore
   assert.equal(out.at(-1), words.at(-1));
+});
+
+test("a patch's corners count from further on in a draw of more than 256 vertices", () => {
+  const q = quest(page(fnv1a(plain), false, 3));
+  q.frame();
+  const { out } = q.draw();
+  assert.deepEqual(q.looks(out).at(-1), ["patch", OF_PATCH]);
+  const patch = out.slice(out.indexOf(BEGIN), out.indexOf(END));
+  // A vertex is two weights, two UVs, a normal of 3 bytes and a pad, and a place.
+  assert.ok(patch.includes(0x01000000 | ((FACE + 0x40 + 3 * 16 * 16) & 0xffffff)));
 });
 
 test("another of its species in the quest isn't scarred", () => {

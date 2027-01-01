@@ -5,6 +5,7 @@ made by hand for it, over the very faint purple sheen they all have:
 
 | Monster | Its scars                                                                                                                                                                                                                                                                                                        |
 | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Diablos | Old wounds, all healed: its left horn is snapped off halfway; a rival's horn went right through the right of its frill, and another into its right flank and up its shell                                                                                                                                        |
 | Khezu   | Its wings are in shreds, raw at the edges, each side torn its own way                                                                                                                                                                                                                                            |
 | Tigrex  | An old fighter, all of it healed: a cut from brow to lip through its left eye, blind white since; three claws' marks across its left flank; cuts on the right of its neck, its right thigh and arm and its tail; its right hand's middle claw and the big spine on its left shoulder broken off; torn wing skins |
 
@@ -30,6 +31,15 @@ wounded and scarred shows both.
   tail are patches too.
 - A part broken off (`snap`) is its draw made again without those triangles, plus one on
   points it has that closes the stump. That patch goes in the draw's place (`REPLACES`).
+- A hole in a draw both sides share (Diablos's frill): the draw's own side, that of
+  its first vertex, has a look with the hole, on both sides, and a patch draws the other
+  side whole again.
+- A patch's corners are a byte each, counted from a multiple of 16 in a draw of more than
+  256 vertices.
+- What a player breaks needs nothing more, if ours is in the draw the game stops showing
+  for its own stump: it draws a hidden part with a material of no alpha, and a patch
+  or a remade draw has the same. Diablos's horns are such draws (its head's flinch count,
+  `+0x5B2`: 1 breaks the right, 2 the left too). Its marks are all off the tail.
 - `blob/wounds.c` wraps the monster's draw for the frame, and the palettes and patches
   go in among the commands the game made. A wound or a splat of paint draws those commands
   again and skips the patches (`DIRE_BEGIN` to `DIRE_END`).

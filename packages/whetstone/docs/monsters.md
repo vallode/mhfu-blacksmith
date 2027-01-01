@@ -605,7 +605,7 @@ Dire monster:
   their colours, the next of a quest with several too: the game sets it up in
   the same body with the materials and the damage it takes to enrage as they
   were, so a Dire monster's are taken off it first;
-- has scars of its own if it's a Tigrex or a Khezu ([Dire monsters' scars](dire.md)).
+- has scars of its own if it's a Diablos, a Khezu or a Tigrex ([Dire monsters' scars](dire.md)).
 
 The game itself makes each monster that comes back in such a quest stronger
 than the last: 5% bigger, up to its species' largest (EU 0x0886A8AC), and a

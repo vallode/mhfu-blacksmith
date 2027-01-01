@@ -47,9 +47,10 @@ struct texture_head {
 struct patch {
   u32 vtype, prim; /* the draw it's over: its vertex type and first primitive, */
   s16 first[3];    /* its first vertex, */
-  u8 count, texture; /* the texture's number, and REPLACES if it's drawn instead of it, not over it */
+  u8 count;
+  u8 texture;      /* the texture's number; FROM; and REPLACES if it's drawn instead of it, not over it */
   u8 indices[4];   /* and its first indices' bytes */
-  u8 corners[];    /* `count` of them, three a triangle */
+  u8 corners[];    /* `count` of them, three a triangle, from the draw's vertex FROM on */
 };
 
 #define PEEK 0x1000
@@ -59,6 +60,10 @@ struct patch {
 #define LOOKS 3    /* a texture's */
 #define PALETTES 6 /* a species' looks, all told */
 #define REPLACES 0x80
+#define TEXTURE_BITS 3 /* of a patch's texture */
+#define FROM_SHIFT 2   /* and then the first vertex its corners count from, over FROM_STEP */
+#define FROM_BITS 31
+#define FROM_STEP 16
 enum { LEFT, RIGHT, PATCH };
 #define SKINS 2 /* species scarred at once */
 #define PATCH_BYTES 2048
@@ -287,11 +292,14 @@ static int read_list(u32 at) {
   return 0;
 }
 
-/* The first vertex's place, in whole numbers, where the model's are (8-bit weights, 16-bit UVs, 8-bit normals): or 0. */
+/* Bytes of a vertex before its place, where the model's are 8-bit weights, 16-bit UVs, 8-bit normals. */
+static u32 before_place(u32 vtype) { return (((vtype >> 14 & 7) + 2) & ~1u) + 8; }
+#define PLACE_BYTES 6
+
+/* The first vertex's place, in whole numbers, if the model's are laid out so: or 0. */
 static const s16 *first_vertex(void) {
   if ((list.vtype & 0x7ff) != 0x322) return 0;
-  const u32 weights = (list.vtype >> 14 & 7) + 1;
-  return (const s16 *)(list.vertices + ((weights + 1) & ~1u) + 8);
+  return (const s16 *)(list.vertices + before_place(list.vtype));
 }
 
 static u32 *swap(u32 *out, u32 palette) {
@@ -304,6 +312,7 @@ static u32 *swap(u32 *out, u32 palette) {
 static u32 *put(u32 *out, const struct added *a) {
   if (!a->patch) return swap(out, a->palette);
   const u32 corners = (u32)a->patch->corners;
+  const u32 base = a->base + (a->patch->texture >> FROM_SHIFT & FROM_BITS) * FROM_STEP * (before_place(a->patch->vtype) + PLACE_BYTES);
   /* One that replaces its draw is part of the monster like any other: what draws it again has it too. */
   const int over = !(a->patch->texture & REPLACES);
   if (over) {
@@ -314,8 +323,8 @@ static u32 *put(u32 *out, const struct added *a) {
   *out++ = VTYPE | (a->patch->vtype & ~INDEX_SIZE) | INDEX_BYTE;
   *out++ = BASE | (corners >> 24 & 0xf) << 16;
   *out++ = IADDR | (corners & 0xffffff);
-  *out++ = BASE | (a->base >> 24 & 0xf) << 16;
-  *out++ = VADDR | (a->base & 0xffffff);
+  *out++ = BASE | (base >> 24 & 0xf) << 16;
+  *out++ = VADDR | (base & 0xffffff);
   *out++ = TRIANGLES | a->patch->count;
   if (over) {
     out = swap(out, a->back);
@@ -332,7 +341,7 @@ static const struct patch *patch_here(const struct skin *s, u32 texture, u32 *k,
     const struct patch *x = (const struct patch *)*p;
     ++*k;
     *p += (sizeof *x + x->count + 3u) & ~3u;
-    if ((x->texture & ~REPLACES) != texture || x->vtype != list.vtype || x->prim != list.prim) continue;
+    if ((x->texture & TEXTURE_BITS) != texture || x->vtype != list.vtype || x->prim != list.prim) continue;
     if (x->first[0] != v[0] || x->first[1] != v[1] || x->first[2] != v[2]) continue;
     const u8 *i = (const u8 *)list.indices;
     if (i[0] == x->indices[0] && i[1] == x->indices[1] && i[2] == x->indices[2] && i[3] == x->indices[3]) return x;
