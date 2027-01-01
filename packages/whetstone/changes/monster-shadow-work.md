@@ -1,1 +1,1 @@
-change: Shadows: monsters' now take less work to draw
+change: Shadows: monsters' shadows now take less work to draw.

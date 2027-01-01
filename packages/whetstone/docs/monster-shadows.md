@@ -126,7 +126,7 @@ PPSSPP's count, which leaves the bones out; not timed on a PSP):
 | Rusted Kushala Daora |         18% |
 | Silver Rathalos      |         17% |
 | Daimyo Hermitaur     |         16% |
-| Nargacuga            |         9% |
+| Nargacuga            |          9% |
 
 ## Limits
 

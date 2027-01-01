@@ -109,8 +109,6 @@ struct node {
 /* And void dresses(unit, mesh): its draw's step before a mesh, which gives its materials their alphas by the monster's
    state, 0 for one that's hidden: a broken horn's whole one. Some add commands to the list. */
 #define UNIT_DRESSES (0x6c / 4)
-#define UNIT_MATERIALS 0x58     /* its model's, MATERIAL_BYTES each, with the alpha in MATERIAL_OPACITY */
-#define MATERIAL_BYTES 16
 #define MATERIAL_OPACITY 3
 #define MONSTER_SHOWN 0x2ff     /* u8 a mesh of its model: 0 for one that isn't drawn */
 #define UNIT_MODEL 0x80         /* a unit's joints and what they hang from, as skin() takes it */
