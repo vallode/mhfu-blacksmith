@@ -56,6 +56,23 @@ export const SHADOW_DRAW_WORDS = [
 /** Those with no address of the disc's in them, which must match whole. */
 const EXACT = [0, 4, 6, 16, 19, 26, 27, 28, 29];
 
+/**
+ * `skin(model)`, whole but for its call: for each of the joints at `+0x110` nothing hangs over (u16 `+0x120`
+ * of them), those matrices of it and all under it that the GE is given. EU 0x088641C0.
+ */
+const SKIN_WORDS = [
+  0x27bdfff0, 0xafbf000c, 0xafb20008, 0xafb10004, 0xafb00000, 0x94830120, 0x00809021, 0x18600009,
+  0x00008821, 0x02408021, 0x0c000000, 0x8e040110, 0x96430120, 0x26310001, 0x0223182a, 0x1460fffa,
+  0x26100004,
+] as const;
+const keepAllButCalls = (word: number) => (word >>> 26 === 3 ? 0x0c000000 : word);
+
+/** Where `skin` is in the EBOOT, or why it can't be found. */
+export function findSkin(eboot: Buffer): number | string {
+  const [skin] = findUnique(eboot, codeSegment(eboot)!, [SKIN_WORDS], keepAllButCalls);
+  return skin ?? "this EBOOT's joints don't match";
+}
+
 /** Where a shadow's draw is in `game_sub`, or why it can't be found. */
 export function findShadowDraw(gameSub: Buffer, loadBase: number): number | string {
   const segment = { offset: 0, vaddr: loadBase, size: gameSub.length & ~3 };
@@ -151,9 +168,10 @@ export const monsterShadows: LoaderFeature = {
     if (typeof monsters === "string") return monsters;
     const units = findUnits(game);
     if (typeof units === "string") return units;
-    // Without the reader every monster's whole model casts its shadow.
+    // Without either every monster's whole model casts its shadow.
     const reader = discPageReader(eboot);
-    const read = typeof reader !== "string";
+    const skin = findSkin(eboot);
+    const read = typeof reader !== "string" && typeof skin !== "string";
     const meshes = read ? shadowMeshes({ game, edits }) : null;
     return {
       objects: [...monsterShadowObjects(), ...(read ? reader.objects : [])],
@@ -162,7 +180,7 @@ export const monsterShadows: LoaderFeature = {
         disc: { rf_shadow_mesh_file: meshes.file },
       }),
       externs: {
-        ...(read && reader.externs),
+        ...(read && { ...reader.externs, rf_shadows_skin: skin }),
         rf_shadows_list: scene.externs.rf_silhouette_list!,
         rf_shadows_camera: scene.externs.rf_silhouette_camera!,
         rf_shadows_scene: scene.externs.rf_silhouette_draw!,
@@ -183,7 +201,7 @@ export const monsterShadows: LoaderFeature = {
             "In a quest, monsters and hunters cast shadows of their own shape, not round ones; START → Whetstone → Shadows softens their edges or turns it off.",
           ],
           lines: [],
-          summary: `Shadows: ${mode} (change it in game), ${meshes ? `${meshes.species} of ${SHADOW_MESHES.flatMap((m) => m.species).length} monsters' from meshes of their own (${meshes.file.length} bytes on the disc)` : `none from meshes of their own (${reader as string})`}`,
+          summary: `Shadows: ${mode} (change it in game), ${meshes ? `${meshes.species} of ${SHADOW_MESHES.flatMap((m) => m.species).length} monsters' from meshes of their own (${meshes.file.length} bytes on the disc)` : `none from meshes of their own (${typeof reader === "string" ? reader : skin})`}`,
         },
       }),
     };

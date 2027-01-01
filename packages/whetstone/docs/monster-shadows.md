@@ -87,7 +87,8 @@ kind in it and one shown), Kirin (the game's glow) and the Great Thunderbug (136
   that costs less than another draw and its bones would (`DRAW_COST`, `BONE_COST`). On as many bones as fit (8) there'd be
   about 12 a monster, but 2.4 times the work on vertices.
 - **The pose** is the game's own: a joint's matrix at `+0x50` is what the game gives the GE for it, and the
-  unit's world matrix is at `+0x10`. So the monster's draw needn't be run again, but for
+  unit's world matrix is at `+0x10`. So the monster's draw needn't be run again (only the game's `skin`, EU `0x088641C0`, its first step, which
+  works the joints' `+0x50` out from the pose: the game runs the draw only for a monster in view), but for
   the light: that's kept as the world has it, and read anew every 4 frames (`LIT_FOR`), in turns: it changes as a monster goes about a cave, and one high up has its shadow moved far by a little of it. Over 500 up (`HIGH`) it's read every frame.
 - **A part that's gone.** A monster's draw skips a mesh whose byte at `+0x2FF` is 0, or that its
   table's `+0x70` turns down. The game does it to a severed tail's tip, one of two looks of em18, and
@@ -98,7 +99,7 @@ kind in it and one shown), Kirin (the game's glow) and the Great Thunderbug (136
   pool of 80 KB (`POOL`), where it takes the place of what was last in view longest ago, and never of
   one seen in the last 150 frames. One that's another build's, or past the file's end, three times in a row isn't asked for again. Until it's read, if it can't
   be, or with no room for it, the shadow is made from the whole draw, which looks the same.
-- **The pool's room** is the [attack hitboxes](hud.md)' buffer (`blob/quest-room.c`), as the blob hasn't 80 KB more. While
+- **The pool's room** is the [attack hitboxes](hud.md#attack-hitboxes)' buffer (`blob/quest-room.c`), as the blob hasn't 80 KB more. While
   that setting is on (it's off at first) every shadow is made from the whole draw. Either has the room only once the other has
   let it be for two frames, as the GE may be a frame behind.
 

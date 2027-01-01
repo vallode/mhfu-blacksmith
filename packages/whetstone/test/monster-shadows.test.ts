@@ -56,6 +56,7 @@ const EXTERNS = {
   rf_shadows_draw: 0x09c57d08,
   rf_shadows_collision: 0x089cbc00,
   rf_shadows_mode: 2, // on (+ 1)
+  rf_shadows_skin: 0x088641c0,
   rf_game_task: GAME_TASK,
   rf_monsters: 0x09c121b0,
   rf_who_units: 0x089cbd00,
@@ -96,6 +97,7 @@ function quest({
   const { cpu } = g;
   let discs = 0;
   cpu.native.set(EXTERNS.sceKernelDcacheWritebackAll, () => 0);
+  cpu.native.set(EXTERNS.rf_shadows_skin, () => 0);
   cpu.write(GAME_TASK + 0x20, Buffer.from("game_task.ovl\0"));
   cpu.setU32(HUD + 0x530, HUNTER);
   cpu.setU32(EXTERNS.rf_monsters, MANAGER);
@@ -482,6 +484,32 @@ test("a monster with a shadow mesh has it drawn on its joints, where its own wou
   const calls = commands.filter((w) => w >>> 24 === 0x0a);
   assert.equal(calls.length, 2);
   assert.ok(!calls.includes(0x0a100000), "the model's own list");
+});
+
+test("its joints are worked out every frame, as the game does only for one in view", () => {
+  const q = meshed();
+  q.cpu.setU8(SAVED, 3);
+  // Both the game's routine and, in the draw's first step, its own call of it.
+  let pose = 0;
+  let skins = 0;
+  const skin = () => {
+    skins++;
+    for (let k = 0; k < 16; k++) q.cpu.setU32(JOINTS + 0x250 + 0x50 + k * 4, bits(pose));
+  };
+  q.cpu.native.set(EXTERNS.rf_shadows_skin, (c) => {
+    assert.equal(c.reg[4]! >>> 0, MONSTER + 0x80);
+    skin();
+    return 0;
+  });
+  const own = q.cpu.native.get(MONSTER_DRAW)!;
+  q.cpu.native.set(MONSTER_DRAW, (c) => (skin(), own(c)));
+  for (let k = 0; k < 2; k++) q.draw();
+  skins = 0;
+  for (pose = 1; pose <= 8; pose++) {
+    const { commands } = q.draw();
+    assert.equal(commands[commands.indexOf(0x2a00000c) + 1], ge(0x2b, pose));
+  }
+  assert.equal(skins, 8, "once for all of a soft one's passes");
 });
 
 test("its own draw is run for the light alone, every fourth frame", () => {

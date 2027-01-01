@@ -70,6 +70,8 @@ struct meshes {
 };
 extern const struct meshes rf_shadow_meshes[] __attribute__((weak));
 extern const u8 rf_shadow_mesh_file[] __attribute__((weak));
+/* skin(model) works out each joint's JOINT_SKIN from its pose, a model's first thing in its own draw. */
+extern const u8 rf_shadows_skin[] __attribute__((weak));
 __attribute__((weak)) s32 rf_disc_open(u32 at);
 __attribute__((weak)) u32 rf_disc_check(u32 from, const u8 *p, u32 bytes);
 void sceKernelDcacheWritebackAll(void);
@@ -97,6 +99,7 @@ struct node {
 /* And int shows(unit, mesh): whether its draw draws the mesh, on top of MONSTER_SHOWN. */
 #define UNIT_SHOWS (0x70 / 4)
 #define MONSTER_SHOWN 0x2ff     /* u8 a mesh of its model: 0 for one that isn't drawn */
+#define UNIT_MODEL 0x80         /* a unit's joints and what they hang from, as skin() takes it */
 #define JOINT_SKIN 0x50         /* a joint's matrix from the model's own vertices, as the GE is given it */
 
 /* The layers a shadow can be in, by the buckets each has (silhouette.ts checks). */
@@ -534,8 +537,8 @@ static void read_on(void) {
     another = !ok;
   }
   sceIoClose(read_fd);
+  sceKernelDcacheWritebackAll(); /* the GE reads memory, not the cache; and a failed one mustn't land on the hitboxes' later */
   if (ok) {
-    sceKernelDcacheWritebackAll(); /* the GE reads memory, not the cache */
     fails[which] = 0;
   } else {
     reading->which = 0;
@@ -680,6 +683,8 @@ static int cast(u8 *m, const float *view, float term, u32 pass, u32 passes) {
   const int lit = known_light && (was->lit == frames || (*(const float *)(m + UNIT_Y) - was->y < HIGH &&
                                                          (frames + (u32)(was - grounds)) % LIT_FOR));
   if (lit) {
+    /* As its own draw does first: the game runs that only for one in view, and its shadow may be when it isn't. */
+    if (!pass) ((void (*)(u8 *))(u32)rf_shadows_skin)(m + UNIT_MODEL);
     light = add(add(add((vec3){0.0f, 0.0f, 0.0f}, rx, was->light.x), up, was->light.y), rz, was->light.z);
   } else {
     ((void (*)(u8 *))table[DRAW])(m);
