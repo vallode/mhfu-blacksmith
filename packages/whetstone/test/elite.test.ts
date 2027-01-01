@@ -1784,7 +1784,7 @@ test("Low Rank's chance is never above elites.chance", () => {
   assert.equal(eliteShare(0, { rank: 1, id: 1201, stars: 5 }, 300), 0);
 });
 
-test("an elite's own materials pulse a little purple; the game's alpha, textures and other monsters stay", () => {
+test("an elite's own materials have a hint of purple; the game's alpha, textures and other monsters stay", () => {
   const q = quest(100);
   const m = q.monster(0);
   const other = q.monster(1, SMALL, 50, 50);
@@ -1800,11 +1800,17 @@ test("an elite's own materials pulse a little purple; the game's alpha, textures
     reds.every((r) => r === 255),
     "red goes full",
   );
-  assert.ok(Math.min(...greens) < 200 && Math.max(...greens) > 220, `greens ${greens}`);
+  assert.ok(
+    Math.min(...greens) < 250 && Math.min(...greens) > 240 && Math.max(...greens) < 255,
+    `greens ${greens}`,
+  );
   const ambient = seen.map((c) => c[3]!);
-  assert.ok(Math.max(...ambient) > 140, "the ambient red brightens");
-  assert.ok(Math.max(...seen.map((c) => c[5]!)) > 140, "and its blue");
-  assert.ok(Math.min(...seen.map((c) => c[4]!)) < 0x7f * 0.8, "and its green darkens");
+  assert.ok(
+    Math.max(...ambient) > 0x7f && Math.max(...ambient) < 0x7f * 1.04,
+    "the ambient red brightens",
+  );
+  assert.ok(Math.max(...seen.map((c) => c[5]!)) > 0x7f, "and its blue");
+  assert.ok(Math.min(...seen.map((c) => c[4]!)) < 0x7f, "and its green darkens");
   for (let k = 0; k < 12; k++) {
     const at = m + 0x830 + k * 16;
     assert.equal(q.cpu.u8(at + 3), 0xff, "alpha");

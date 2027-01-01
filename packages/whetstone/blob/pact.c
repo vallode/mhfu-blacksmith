@@ -612,8 +612,8 @@ static const u32 rank_pay[3][PAY_STARS] = {
 /*
  * The reward pool, per disc: a header of spans (first entry, count), per
  * rank (Low, High, G) and kind (items of grade 1 to 3, then equipment), and
- * the rf_pool counts; the item entries, u16 each (which item << 4 | amount; with the
- * top bit, which item << 4 | few << 2 | amount, see entry());
+ * the rf_pool counts; the item entries, u16 each (which item << 4 | amount,
+ * RARE_ITEM set for what seldom drops);
  * the items, u16 each (its most in one reward, 0 for no limit, << 11 | ID);
  * the pieces, 3 bytes each (ID, 12 bits; rarity, 4 bits; type, BOSS_PIECE
  * set for one made from a boss's parts), a rank's in order of type and ID; the names,
@@ -634,10 +634,11 @@ typedef struct {
   u16 name;  /* which of the names */
   u16 extra; /* an item's most in one reward (0: no limit); a piece's rarity */
   u8 boss; /* a piece made from a boss's parts: only a quest that gives one pays it */
-  u8 few;  /* the hardest grade's items that seldom drop: the most a middling pact gives (item_amount); else 0 */
+  u8 rare; /* an item that seldom drops: only a hard pact or a jackpot pays it */
 } rf_entry;
 #define ITEM 0xff
 #define BOSS_PIECE 0x80 /* as src/patches/pact-pool.ts */
+#define RARE_ITEM 0x8000 /* as src/patches/pact-pool.ts */
 static const rf_span *span(u32 band, u32 kind) {
   return (const rf_span *)rf_pact_pool + band * POOL_KINDS + kind;
 }
@@ -662,10 +663,8 @@ static rf_entry entry(u32 index) {
     const u16 id = (u16)(p[0] | (p[1] & 15) << 8);
     return (rf_entry){id, p[2] & ~BOSS_PIECE, 1, (u16)(h->items + index - h->entries), p[1] >> 4, p[2] & BOSS_PIECE, 0};
   }
-  const u32 w = packed[index], i = (w >> 4) & 0x7ff;
-  /* With the top bit, two numbers of up to 3: `few`, then the amount. */
-  const u32 few = w & 0x8000 ? (w >> 2) & 3 : 0;
-  return (rf_entry){items[i] & 0x7ff, ITEM, few ? w & 3 : w & 15, (u16)i, items[i] >> 11, 0, (u8)few};
+  const u32 w = packed[index], i = (w & ~RARE_ITEM) >> 4;
+  return (rf_entry){items[i] & 0x7ff, ITEM, w & 15, (u16)i, items[i] >> 11, 0, (w & RARE_ITEM) != 0};
 }
 
 #define OFFERS 3
@@ -939,7 +938,7 @@ static u8 from;
 #define TOP_ODDS 100
 static u8 slaying;
 static u8 top_too; /* this card may pay the rank's top rarity */
-static u8 piece_roll; /* 0 to 99: the card pays a piece where it's under its penalty's piece_percent */
+static u8 piece_roll; /* 0 to 99: the card pays a piece where it's hard and this is under piece_percent */
 
 static u32 random(u32 n) {
   seed ^= seed << 13;
@@ -1030,12 +1029,14 @@ static u32 twice(u32 p) { return HAS(RF_PACT_DUE) && penalty[p].weight == 3 ? 2 
 /* The quest rewards a pact adds: one a grade, one more with Deep Pockets. */
 static u32 draws_of(u32 p) { return grade(p) + HAS(RF_PACT_POCKETS); }
 /*
- * How many cards in 100 pay a piece of equipment, by the penalty's own weight
- * (not its grade: Master's Due doesn't raise it), and with Armory: a piece is
- * worth several hunts' materials.
+ * How many hard pacts in 100 pay a piece of equipment, and with Armory: a piece
+ * is worth several hunts' materials, so only a hard pact (by its own weight:
+ * Master's Due doesn't raise a middling one to it) or a jackpot pays one.
  */
-static const u8 piece_percent[2][3] = {{1, 3, 20}, {2, 8, 25}};
-static int pays_piece(u32 p) { return !training && piece_roll < piece_percent[HAS(RF_PACT_ARMORY)][penalty[p].weight - 1]; }
+static const u8 piece_percent[2] = {20, 30};
+static int pays_piece(u32 p) {
+  return !training && penalty[p].weight == 3 && piece_roll < piece_percent[HAS(RF_PACT_ARMORY)];
+}
 static u32 jackpot_odds(void) {
   return HAS(RF_PACT_FATE) ? 1 : HAS(RF_PACT_CLOVER) ? CLOVER_ODDS : HAS(RF_PACT_LUCKY) ? LUCKY_ODDS : JACKPOT_ODDS;
 }

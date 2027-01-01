@@ -227,7 +227,7 @@ struct words {
 static const struct words words[KINDS] = {
     [MATE] = {"Wrath of ", {"Hold on! Its mate is here,", "and no one else is close.", "Will you stay and hunt it?"}},
     [INTRUDER] = {"Intruder: ", {"Hold on! Something is here", "that has never come so far.", "Will you stay and hunt it?"}},
-    [ELITE] = {"Elite ", {"Hold on! A far stronger one", "has been seen close by.", "Will you stay and hunt it?"}},
+    [ELITE] = {"Dire ", {"Hold on! A far stronger one", "has been seen close by.", "Will you stay and hunt it?"}},
     [PACK] = {"Pack: ", {"Hold on! The noise has drawn", "a whole pack of them.", "Will you stay and hunt all?"}},
     [ELDER] = {"Elder: ", {"An elder dragon is passing!", "Drive it off, and we are", "all safe. Will you stay?"}},
 };

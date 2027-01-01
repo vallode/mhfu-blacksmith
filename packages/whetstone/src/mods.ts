@@ -1201,7 +1201,7 @@ function prepareChase(plan: LoaderPlan) {
       : findChase(game.eboot!, plan.sites.segment, game.gameTask);
   const missing = typeof found === "string";
   if (plan.elites && (missing || plan.externs.rf_elite_chase !== 2)) {
-    plan.reports.push(notApplied("Elite monsters following you", CHASE_PROBLEM));
+    plan.reports.push(notApplied("Dire monsters following you", CHASE_PROBLEM));
   }
   if (missing && plan.objects.some((o) => o.name === "pact.o")) {
     plan.reports.push(notApplied("Hunted monsters following you", CHASE_PROBLEM));
@@ -1796,9 +1796,11 @@ function noteMonsterBoosts(settings: ModSettings, ai: MonsterAi, { boosts }: Lin
   // Where an elite's own is better, it says so.
   const elitesOn = settings["elites.enabled"];
   const eliteIdle =
-    elitesOn && ELITE_IDLE_FRAMES < frames ? `; an elite's is ${ELITE_IDLE_FRAMES} frames` : "";
+    elitesOn && ELITE_IDLE_FRAMES < frames
+      ? `; a Dire monster's is ${ELITE_IDLE_FRAMES} frames`
+      : "";
   const eliteSpeed =
-    elitesOn && ELITE_TAIL_SPEED > speed ? ` (an elite's ${ELITE_TAIL_SPEED}%)` : "";
+    elitesOn && ELITE_TAIL_SPEED > speed ? ` (a Dire monster's ${ELITE_TAIL_SPEED}%)` : "";
   aggressionReport.notes.push(
     pausesWhy === null
       ? `Between moves, a large monster stands in its idle at most ${frames} frames (${Math.round((frames / 30) * 100) / 100} s${eliteIdle}).`

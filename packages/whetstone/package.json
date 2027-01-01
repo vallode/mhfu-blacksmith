@@ -14,6 +14,7 @@
     "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tsconfig.site.json",
     "dyes": "tsx scripts/dyes/cli.ts",
+    "dire": "tsx scripts/dire/cli.ts",
     "editor": "tsx scripts/editor/server.ts",
     "states": "node scripts/states.mjs",
     "event-quest": "tsx scripts/event-quest.ts",

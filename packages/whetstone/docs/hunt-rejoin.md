@@ -54,7 +54,7 @@ game's own reading of quest messages (`0x088702F0`).
 
 | What                                 | Together                                                                                                                |
 | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| Clock                                | The lowest. It must never go up: pacts, elites and others take that for a new quest                                     |
+| Clock                                | The lowest. It must never go up: pacts, Dire monsters and others take that for a new quest                              |
 | A large monster slain in one copy    | It falls in the others                                                                                                  |
 | One captured in one copy             | It's captured in the others, once it has lain down there. If its body is gone by then, it falls there instead           |
 | One alive in all                     | As in the half that goes on: more hunters, or else the hunter who comes first                                           |
@@ -69,7 +69,7 @@ game's own reading of quest messages (`0x088702F0`).
 - A quest that's over in one half (cleared, failed or left) isn't gone back to.
 - An endless hunt isn't put together: each half may be at another monster, with a clock of its own.
 - A small monsters' count is the furthest half's, not both halves' together.
-- Elites, Soullink and hunt statistics see a kill or a faint that's taken in as any other of the
+- Dire monsters, Soullink and hunt statistics see a kill or a faint that's taken in as any other of the
   party's.
 
 ### A monster behind

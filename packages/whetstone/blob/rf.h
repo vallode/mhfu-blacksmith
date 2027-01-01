@@ -833,7 +833,7 @@ enum {
   RF_PACT_FATE,      /* Fate's Favour: a jackpot in every window */
   RF_PACT_HAUL,      /* Heavy Haul: items one more */
   RF_PACT_POCKETS,   /* Deep Pockets: quest rewards one more draw */
-  RF_PACT_ARMORY,    /* Armory: pieces more often */
+  RF_PACT_ARMORY,    /* Armory: hard pacts pay pieces more often */
   RF_PACT_DUE,       /* Master's Due: a grade up, hard pacts twice */
   RF_PACT_LOOK,      /* Second Look: a redraw a quest */
   RF_PACT_GAMBLER,   /* Gambler's Eye: a redraw can be a jackpot */
@@ -1013,6 +1013,14 @@ int rf_town_ready(void);
  * loaded on a disc with the bundled quests: for data it reads too.
  */
 int rf_town_held(void);
+
+/*
+ * Room in the blob for what only a quest has or only the town does, one at a time (runtime.c): the
+ * Dire monsters' palettes and patches (dire.c), or what village-night.c builds. Whoever takes it finds
+ * the other's bytes there: it writes its own first, each time a quest or the town loads.
+ */
+#define RF_STAGE_ROOM_BYTES 18432
+extern u8 rf_stage_room[RF_STAGE_ROOM_BYTES];
 
 /*
  * The features only the town has go in the bank whole, code and all: those in
