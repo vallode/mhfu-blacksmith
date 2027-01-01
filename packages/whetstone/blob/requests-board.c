@@ -589,31 +589,18 @@ static u32 body_colour(void) { return has_sprites() ? WHITE : INK; }
 static u32 dim_colour(void) { return has_sprites() ? TAUPE : GREY; }
 
 /* Visible display columns for centering: ~Cxx is 0 wide, ~Bxx button glyph is 2 cols. */
-static u32 display_cols(const char *s) {
-  u32 cols = 0;
-  for (u32 k = 0; s[k]; k++) {
-    if (s[k] == '~' && s[k + 1] && s[k + 2] && s[k + 3]) {
-      if (s[k + 1] == 'B') cols += 2;
-      k += 3;
-      continue;
-    }
-    cols++;
-  }
-  return cols;
-}
-
 static void text(s32 x, s32 y, u32 colour, const char *s) {
   put(s);
   print_shadow(x, y, colour);
 }
 static void text_right(s32 right, s32 y, u32 colour, const char *s) {
-  text(right - (s32)display_cols(s) * COL, y, colour, s);
+  text(right - (s32)rf_columns(s) * COL, y, colour, s);
 }
 static void text_center(s32 cx, s32 y, u32 colour, const char *s) {
-  text(cx - (s32)(display_cols(s) * COL) / 2, y, colour, s);
+  text(cx - (s32)(rf_columns(s) * COL) / 2, y, colour, s);
 }
 static void print_centered(s32 cx, s32 y, u32 colour) {
-  print_shadow(cx - (s32)(display_cols(line) * COL) / 2, y, colour);
+  print_shadow(cx - (s32)(rf_columns(line) * COL) / 2, y, colour);
 }
 static void truncate_line(u32 max_cols) {
   if (used <= max_cols) return;
@@ -930,7 +917,7 @@ static void draw_keybinds(const struct rf_save_more *m) {
     char *p = rf_copy(act, confirm_glyph());
     p = rf_copy(p, claim_it ? " Claim Reward" : " Deliver from Box");
     *p = 0;
-    act_w = display_cols(act) * COL;
+    act_w = rf_columns(act) * COL;
   }
 
   char ref[32];
@@ -941,7 +928,7 @@ static void draw_keybinds(const struct rf_save_more *m) {
     p = rf_number(p, m->request_rerolls);
     *p++ = ')';
     *p = 0;
-    ref_w = display_cols(ref) * COL;
+    ref_w = rf_columns(ref) * COL;
   }
 
   fill(0, FOOT_Y, 480, 272 - FOOT_Y, 0x0a0806, 0x88);

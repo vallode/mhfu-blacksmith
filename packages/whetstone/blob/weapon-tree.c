@@ -1762,7 +1762,6 @@ static void draw_info(void) {
 static void draw_help(void) {
   const u32 pages = info && shown_count ? info_pages(tree.rows[tree.shown[cursor]].id) : 0;
   put(!info ? "~B09 Move" : pages > 1 && !previewing() ? "~B09 Page" : "~B09 Weapon");
-  const u32 dpad = used;
   put("  ~B04~B05 Class");
   put(rf_confirm_is_cross() ? "  ~B01 Make" : "  ~B00 Make");
   /* Where × has another way to make it: what △ goes to. */
@@ -1782,12 +1781,14 @@ static void draw_help(void) {
   if (rf_wishlist_toggle_weapon && shown_count && !is_shard(tree.rows[tree.shown[cursor]].id)) {
     put("  ~B06 Favorite"); /* on or off: the star by its name says which */
   }
-  /* All of them at once are wider than the screen: the D-pad's goes. */
-  if (rf_columns(line) > HELP_COLUMNS) {
-    const char *s = line + dpad;
-    while (*s == ' ') s++;
-    for (used = 0; (line[used] = *s); s++) used++;
+  /* All of them at once are wider than the screen: the first go, the D-pad's before the rest. */
+  const char *from = line;
+  while (rf_columns(from) > HELP_COLUMNS) {
+    while (*from && *from != ' ') from++; /* past the icon, and its word */
+    while (*from == ' ') from++;
+    while (*from && *from != '~') from++;
   }
+  for (used = 0; (line[used] = from[used]); used++) {}
   /* Bottom right, on a dark strip: the scene behind may be bright. */
   const s32 x = HELP_RIGHT - 4 - (s32)rf_columns(line) * (SMALL / 2);
   fill(x - 6, HELP_Y - 2, HELP_RIGHT - x + 6, SMALL + 4, 0x253912);

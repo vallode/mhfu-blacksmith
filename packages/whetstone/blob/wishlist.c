@@ -238,17 +238,6 @@ static void put_cut(const char *s, s32 cols) {
   }
   line[used] = 0;
 }
-/* Its width in columns, as put_cut counts them. */
-static s32 columns(const char *s) {
-  s32 n = 0;
-  while (*s) {
-    const u8 c = (u8)*s;
-    u32 bytes = c < 0x80 ? 1 : c < 0xe0 ? 2 : c < 0xf0 ? 3 : 4;
-    n += c < 0x80 ? 1 : 2;
-    while (bytes-- && *s) s++;
-  }
-  return n;
-}
 static void put_num(u32 n) {
   char d[10];
   u32 k = 0;
@@ -1145,7 +1134,7 @@ static void draw_items_left(u8 *h, u32 n) {
   const s32 room = LEFT_W - 28 - 10 - (s32)used * SMALL_ADV - 6;
   print_right(LEFT_X + LEFT_W - 10, y, hunter_zenny() >= fee ? WHITE : RED, SMALL);
   const char *name = entry_name(idx);
-  const u32 size = columns(name) * ADVANCE <= room ? GLYPH : SMALL;
+  const u32 size = (s32)rf_columns(name) * ADVANCE <= room ? GLYPH : SMALL;
   put_cut(name, room / (size == GLYPH ? ADVANCE : SMALL_ADV));
   print_at(LEFT_X + 28, y, WHITE, size);
   y += 24;
@@ -1335,7 +1324,7 @@ static void draw_right_list(u8 *h) {
   for (u32 k = 0; k < 2; k++) {
     const u32 on = ui_tab == (k ? TAB_MATS : TAB_ITEMS);
     put(k ? "Mats" : "Items");
-    const s32 w = columns(line) * SMALL_ADV;
+    const s32 w = (s32)rf_columns(line) * SMALL_ADV;
     if (on) fill_rgb(h, tab_x - 3, LIST_Y + 21, (u32)w + 6, 2, 0xf0d040, ALPHA);
     print_at(tab_x, LIST_Y + 8, on ? YELLOW : WHITE, SMALL);
     tab_x += w + 6;

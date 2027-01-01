@@ -1217,16 +1217,17 @@ test("the Camera page: focal length in a lens's stops, and the roll turns the pr
   for (let k = 0; k < 20; k++) g.frame(RIGHT);
   assert.ok(g.drawn.printed.includes("+4"), g.drawn.printed.slice(-8).join("|"));
 
-  // L and R turn the pages; Time's first row is Stopped.
-  press(g, R);
-  assert.ok(g.drawn.printed.includes("Time"));
+  // L and R turn the pages, round the ends; Time's first row is Stopped.
+  const turn = (button: number) => {
+    g.drawn.printed.length = 0;
+    press(g, button);
+    return ["Camera", "Time", "Effect"].filter((title) => g.drawn.printed.includes(title)).at(-1);
+  };
+  assert.equal(turn(R), "Time");
   assert.ok(g.drawn.printed.includes("STOPPED"));
-  press(g, R);
-  assert.ok(g.drawn.printed.includes("Effect"));
-  press(g, R);
-  assert.ok(g.drawn.printed.includes("Camera"));
-  press(g, L);
-  assert.ok(g.drawn.printed.includes("Effect"));
+  assert.equal(turn(R), "Effect");
+  assert.equal(turn(R), "Camera");
+  assert.equal(turn(L), "Effect");
   assert.ok(g.drawn.windows > 0, "the controls' help");
 });
 

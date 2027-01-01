@@ -1773,7 +1773,9 @@ static void chef_list(u8 *hud) {
     char buf[48];
     char *p = put(buf, buf + sizeof buf, k == choice ? "~C05" : "~C00");
     p = put(p, buf + sizeof buf, chef_name(&c));
+    char *const level = p;
     p = put(p, buf + sizeof buf, "~C10 Lv");
+    if (k == choice) level[2] = '0'; /* white: grey can't be read on the green */
     p = put_number(p, buf + sizeof buf, record(c.record)[CHEF_LEVEL]);
     put(p, buf + sizeof buf, "~C00");
     print(LIST_X + 14, y + 1, buf);

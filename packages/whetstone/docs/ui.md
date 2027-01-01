@@ -264,6 +264,8 @@ one, on a dark strip, as the scene behind may be bright.
   which says START: photo mode, and the Discord link while buttons are entered.
 - Name only what does something now. With nothing to name, there's no hint.
 - The order: D-pad, L and R, confirm, △, □, SELECT, START.
+- Added to one of the game's own rows of hints, one is written as they are: no space
+  (`~B02Favorite`), and the game's own Cancel stays.
 - One word, a verb, capitalised, a space after the icon. Leave the D-pad out when
   space or icons are short.
 

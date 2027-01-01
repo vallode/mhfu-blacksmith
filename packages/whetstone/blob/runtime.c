@@ -504,7 +504,7 @@ void rf_button_hint(u8 *printer, u32 x, u32 y, const char *icon, u32 text_x, con
 #define HINT_ADVANCE 7
 void rf_hints(u8 *printer, u32 right, u32 y, const char *text) {
   static char line[96];
-  const u8 colour = printer[PRINTER_COLOUR];
+  const u8 w = printer[PRINTER_GLYPH_W], h = printer[PRINTER_GLYPH_H], colour = printer[PRINTER_COLOUR];
   for (const char *s = text; *s; s++) y -= *s == '\n' ? HINT_LINE : 0;
   printer[PRINTER_GLYPH_W] = printer[PRINTER_GLYPH_H] = 14;
   printer[PRINTER_COLOUR] = 0;
@@ -517,7 +517,7 @@ void rf_hints(u8 *printer, u32 right, u32 y, const char *text) {
     rf_call8(rf_print, (u32)printer, right - rf_columns(line) * HINT_ADVANCE, y, (u32)"%s", (u32)line, 0, 0, 0);
     y += HINT_LINE;
   }
-  printer[PRINTER_COLOUR] = colour;
+  printer[PRINTER_GLYPH_W] = w, printer[PRINTER_GLYPH_H] = h, printer[PRINTER_COLOUR] = colour;
 }
 
 const char *rf_answers(u32 no) { return no ? " Yes    ~C02[No]~C00" : "~C02[Yes]~C00    No "; }

@@ -1021,9 +1021,9 @@ test("SELECT lists the islands; ○ or × goes to one's first perk, back closes 
   h.press(CROSS);
   h.press(SELECT);
   const s = h.shown();
-  assert.equal(s[2], HEADER);
-  assert.equal(s[3], "Islands");
-  assert.deepEqual(s.slice(4, 8), [
+  assert.ok(!s.includes(HEADER), "neither works under the list");
+  assert.equal(s[2], "Islands");
+  assert.deepEqual(s.slice(3, 7), [
     "Guild Hall",
     "0/10",
     "Bulldrome",
@@ -1327,6 +1327,7 @@ test("the design board: the seals, the gates' marks, and a page of fills; × goe
   assert.equal(h.perks().length, 2, "not yet");
   h.press(SELECT);
   assert.ok(h.shown().includes("Deposit"), "the islands don't open over the question");
+  assert.ok(!h.shown().includes(HEADER) && !h.shown().some((line) => line.endsWith(" Buy")));
   assert.equal(h.press(CIRCLE), 2, "back closes the slip, not the talk");
   assert.ok(!h.shown().includes("Deposit"));
   assert.equal(h.sounds.at(-1), SOUND_BACK);

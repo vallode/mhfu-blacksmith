@@ -937,12 +937,15 @@ static void draw_hall(u32 hall) {
 static void draw_keys(u32 can_refresh) {
   fill(LIST_X, KEYS_Y, LIST_W + SHOWN_W, KEYS_H, 0x253912, 0xec);
   const u32 cross = rf_confirm_is_cross();
-  if (scanning >= SCAN_FRAMES) return; /* only the way out is left (refresh_pad) */
-  char *out = rf_copy(text, cross ? "~B01 Join" : "~B00 Join");
+  /* A scan that never ends: joining stays off (refresh_pad). */
+  const u32 stuck = scanning >= SCAN_FRAMES;
+  char *out = stuck ? text : rf_copy(text, cross ? "~B01 Join" : "~B00 Join");
   if (can_refresh) out = rf_copy(out, wanted || scanning ? "   ~B07 Refreshing..." : "   ~B07 Refresh");
-  if (rf_languages_open) out = rf_copy(out, "   ~B03 Languages");
+  if (rf_languages_open && !stuck) out = rf_copy(out, "   ~B03 Languages");
   *out = 0;
-  print(SHOWN_X + SHOWN_W - 8 - (s32)rf_columns(text) * COLUMN, KEYS_Y + 3, text, WHITE);
+  const char *keys = text;
+  while (*keys == ' ') keys++;
+  print(SHOWN_X + SHOWN_W - 8 - (s32)rf_columns(keys) * COLUMN, KEYS_Y + 3, keys, WHITE);
 }
 
 /*

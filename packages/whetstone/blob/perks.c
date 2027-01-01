@@ -2112,8 +2112,10 @@ static void tree(u8 *hud, int opened) {
   line_put(C_MUTED "Guild Points " C_WHITE);
   line_number(guild_balance());
   line_print_shadow_right(RIGHT, BY + 6);
-  line_put(I_L I_R C_WHITE " Zoom  " I_SELECT C_WHITE " Islands");
-  line_print_shadow(x + 112, BY + 6);
+  if (!slip && !listing) { /* neither works under the window over the chart */
+    line_put(I_L I_R C_WHITE " Zoom  " I_SELECT C_WHITE " Islands");
+    line_print_shadow(x + 112, BY + 6);
+  }
 
   if (listing) {
     island_list(hud);
@@ -2143,7 +2145,7 @@ static void tree(u8 *hud, int opened) {
   line_put(C_WHITE);
   line_put(hidden(p) ? "Kept secret until its conditions are met." : perks[p].effect);
   line_print_shadow(x + 2, PANEL_Y + 26);
-  const int buys = open_to_buy(p) && for_sale(p);
+  const int buys = open_to_buy(p) && for_sale(p) && !slip; /* the slip has its own answers */
   if (buys) {
     line_put(confirm_icon());
     line_put(C_WHITE " Buy");
