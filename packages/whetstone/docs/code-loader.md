@@ -57,7 +57,7 @@ app shows it. Nothing is left out to make it fit. Two checks catch it first:
 - `test/blob-room.test.ts` (in CI) adds up every committed object and
   requires 329 KB to be left for the tables and hook code built per disc (328.7 KB
   with the defaults on 2026-12-31, the [dyes](dyes.md) 106 KB of it), which leaves
-  6 KB of the room with the [Dire monsters' scars](dire.md) in. It was 271 KB until the Hunter's Pact's pool held every
+  22 KB of the room with the [Dire monsters' scars](dire.md) in. It was 271 KB until the Hunter's Pact's pool held every
   [piece](pact.md) of equipment and photo mode had the Guild Card's
   [borders](camera.md), and 423 KB
   until the Bestiary's and the [Item List](item-list.md)'s pages [stayed on the
@@ -114,7 +114,8 @@ If it runs short again, what's left to do, none of it tried:
 
 - **Buffers only a quest uses** (the hitboxes', 149 KB, and the area exits',
   30 KB) could share their place with data only the town uses, as the two are
-  never loaded at once. The download quests' table, moved there, would leave
+  never loaded at once. The Dire monsters' palettes and Pokke night's buffers do
+  (`rf_stage_room`, `blob/rf.h`). The download quests' table, moved there, would leave
   its place in the bank to town features that are in the blob: village night,
   the hall's marks.
 - **The dyes' table** (106 KB) could stay on the disc, read a piece at a time as
