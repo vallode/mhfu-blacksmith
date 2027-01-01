@@ -32,6 +32,7 @@
 #include "who.h"
 #include "disc-page.h"
 #include "quest-room.h"
+#include "captured.h"
 
 typedef struct {
   float x, y, z;
@@ -153,14 +154,10 @@ struct node {
 #define DEEPEST 1500.0f   /* and no further under than this */
 #define SMOOTH 0.25f      /* how much of the way the plane goes in a frame */
 #define STEP 80.0f        /* ground this much higher or lower is another floor: the plane is there at once */
-#define LEANS_FROM STEP   /* over the ground by less, hopping or by an edge, its shadow is on the floor under it */
-#define LEANS_TO 50.0f    /* and once it's higher, until by less than this */
 #define BESIDE 30.0f      /* a hunter's steep ground has to go on this far each way */
 #define UNEVEN 15.0f      /* to within this */
-/* The light is taken from a unit's own draw again after this many frames: it changes as they go about a cave, and
-   the shadow of one high up moves far for a little of it. Over HIGH it's taken every frame, or its shadow would go in steps. */
+/* The light is taken from a unit's own draw again after this many frames: it changes as they go about a cave. */
 #define LIT_FOR 4
-#define HIGH 500.0f
 #define FAR_MOVE 400.0f   /* a monster that moved this far in a frame starts afresh */
 
 /* The list's bytes there may be when another shadow goes in: the rest is for what's drawn after. */
@@ -196,6 +193,8 @@ struct node {
 #define DEPTH_TEST 0xde000000
 #define BLEND_MODE 0xdf000000
 #define DEPTH_KEEP 0xe7000000
+#define COLOUR_KEEP 0xe8000000
+#define ALWAYS 0x80ff01
 #define NOT_SET 0x80ff03
 #define SET 0x020000
 #define NEARER 5
@@ -213,6 +212,7 @@ static struct taken {
   u8 *unit;
 } taken[MAX_SHADOWS];
 static u32 count;
+static u32 marked; /* those no shadow goes over this frame (`mark`), a bit each */
 
 /* The ground under each of them, as it's drawn: its height at the monster's middle and its slopes. */
 static struct ground {
@@ -220,7 +220,6 @@ static struct ground {
   float x, z; /* where the monster was */
   float y, slope_x, slope_z;
   float out; /* how much of the monster is over it, 0 to 1 */
-  u32 leans; /* whether it's the ground the light leans to, not that straight under it */
   float dark; /* how dark its shadow was, of 255 */
   u32 seen; /* the frame it was drawn */
   u32 cast; /* and the last its shadow was, not the disc */
@@ -262,6 +261,7 @@ static u32 wait;
 
 static u32 pass_bytes;  /* what the last frame's first pass took of the list */
 static u32 soft_passes; /* how many a soft shadow had in it */
+static u32 shadow_bytes; /* what its first pass's shadows took; all there is, with one that had no room */
 
 static const u8 *gfx;
 static u32 in_quest;
@@ -324,6 +324,7 @@ static u32 chosen(void) {
 /* Copied into every caller, these and the ones marked below would take room the blob hasn't (docs/code-loader.md). */
 #define NOINLINE __attribute__((noinline))
 
+NOINLINE static int in_ram(const void *p) { return rf_in_ram_words(p); }
 NOINLINE static int height(const u8 *floor, float x, float z, float feet, float *y) {
   return floor_at(floor, x, z, feet - BELOW, feet + ABOVE, y);
 }
@@ -346,30 +347,26 @@ static float slope(const u8 *floor, float x, float z, float dx, float dz, float 
 /*
  * Whether the floor is a hunter's piece of it, BESIDE (x, z) too, to one side or the other along x and
  * along z: a hillside's may bend there, a kerb's is over both ways. A gentle one needn't be.
- * And half the way back to under them, `at`, when it's off to the side: past a steep bank's top its
- * plane is far over the floor, and their shadow, which leans less there, would fall on that.
  */
-static int goes_on(const u8 *floor, float x, float z, const float *at, float y, float slope_x, float slope_z) {
+static int goes_on(const u8 *floor, float x, float z, float feet, float y, float slope_x, float slope_z) {
   static const s8 ways[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
   if (slope_x <= STEEPEST && slope_x >= -STEEPEST && slope_z <= STEEPEST && slope_z >= -STEEPEST) return 1;
   u32 on = 0;
-  for (u32 k = 0; k < 5; k++) {
-    const float dx = k < 4 ? (float)ways[k][0] * BESIDE : (at[0] - x) * 0.5f;
-    const float dz = k < 4 ? (float)ways[k][1] * BESIDE : (at[2] - z) * 0.5f;
-    const float uneven = k < 4 ? UNEVEN : STEP;
+  for (u32 k = 0; k < 4; k++) {
+    const float dx = (float)ways[k][0] * BESIDE, dz = (float)ways[k][1] * BESIDE;
     float near;
-    if (!height(floor, x + dx, z + dz, at[1], &near)) continue;
+    if (!height(floor, x + dx, z + dz, feet, &near)) continue;
     const float off = near - (y + slope_x * dx + slope_z * dz);
-    if (off <= uneven && off >= -uneven) on |= 1u << k;
+    if (off <= UNEVEN && off >= -UNEVEN) on |= 1u << k;
   }
-  return on & 3 && on & 12 && on & 16;
+  return on & 3 && on & 12;
 }
 
 /*
  * How much of a monster is over the ground, from its joints: a Basarios waiting as a rock has its
  * wings and legs under it, which flattened would lie round the rock.
  */
-static float out_of(const u8 *m, const struct ground *g, int *deep) {
+static float out_of(const u8 *m, struct ground *g, int *deep) {
   const u8 *joints;
   const u32 joint_count = rf_monster_joints(m, &joints);
   *deep = 0;
@@ -390,6 +387,13 @@ static float out_of(const u8 *m, const struct ground *g, int *deep) {
 /* Of the units that are taken: a Comrade isn't one. */
 static int is_hunter(const u8 *unit) { return unit[UNIT_KIND] == 0; }
 
+/* Dead, captured, put to sleep or knocked out: on the ground, in its own shadow. */
+NOINLINE static int lies(u8 *unit) {
+  const u8 ailment = unit[MONSTER_AILMENT];
+  return !is_hunter(unit) &&
+         (*(const s16 *)(unit + UNIT_HP) <= 0 || ailment == AILMENT_ASLEEP || ailment == AILMENT_OUT || captured(unit));
+}
+
 static int moved_far(const struct ground *g, const u8 *m) {
   const float *at = (const float *)(m + UNIT_POSITION);
   const float x = at[0] - g->x, z = at[2] - g->z;
@@ -402,14 +406,14 @@ NOINLINE static struct ground *known(const u8 *m) {
   return 0;
 }
 
-/* The plane under m, where light leaning (lean_x, lean_z) a unit down takes its middle; 0 if there's none. */
-static struct ground *ground_of(const u8 *m, float lean_x, float lean_z) {
+/* The plane straight under m; 0 if there's none. */
+static struct ground *ground_of(const u8 *m) {
   /* Found already for this frame: a soft shadow's other passes. */
   struct ground *g = known(m);
   if (g && g->seen == frames) return g;
   const u8 *collision = *rf_shadows_collision;
-  const u8 *floor = rf_in_ram_words(collision) ? *(const u8 *const *)(collision + COLLISION_FLOOR) : 0;
-  if (!rf_in_ram_words(floor)) return 0;
+  const u8 *floor = in_ram(collision) ? *(const u8 *const *)(collision + COLLISION_FLOOR) : 0;
+  if (!in_ram(floor)) return 0;
   const float *at = (const float *)(m + UNIT_POSITION);
   float y;
   /* One down in the ground has its floor over it: a Diablos's place is 1,000 under. */
@@ -427,26 +431,16 @@ static struct ground *ground_of(const u8 *m, float lean_x, float lean_z) {
                          .cast = old.cast, .light = old.light, .lit = old.lit};
     return 0;
   }
-  /* In the air, the ground its shadow falls on is some way off. */
-  const float up = at[1] > y ? at[1] - y : 0.0f;
-  float x = at[0] + lean_x * up, z = at[2] + lean_z * up;
+  const float x = at[0], z = at[2];
   float there;
   const int afresh = g->unit != m || frames - g->seen > 2;
-  const u32 leans = up > (!afresh && g->leans ? LEANS_TO : LEANS_FROM);
-  /* Never over its feet: that's the top of a cliff the light leans into. */
-  if (leans && height(floor, x, z, at[1], &there) && there <= at[1]) {
-    y = there;
-  } else {
-    x = at[0];
-    z = at[2];
-  }
   float slope_x, slope_z;
   const float *n;
   if (is_hunter(m) && (n = floor_under(floor, x, z, at[1] - BELOW, y + 1.0f, &there))) {
     /* A hunter stands on one piece of the floor, a hillside's or a stair's: its slope is theirs. */
     slope_x = -n[0] / n[1];
     slope_z = -n[2] / n[1];
-    if (!goes_on(floor, x, z, at, y, slope_x, slope_z)) {
+    if (!goes_on(floor, x, z, at[1], y, slope_x, slope_z)) {
       /* But a kerb's or a riser's, over in a step: from one side of them to the other. */
       slope_x = slope(floor, x, z, BESIDE, 0.0f, at[1], y);
       slope_z = slope(floor, x, z, 0.0f, BESIDE, at[1], y);
@@ -458,8 +452,6 @@ static struct ground *ground_of(const u8 *m, float lean_x, float lean_z) {
     slope_z = slope(floor, x, z, 0.0f, reach, at[1], y);
   }
 
-  /* The plane's height straight under the monster. */
-  y += slope_x * (at[0] - x) + slope_z * (at[2] - z);
   const float mx = at[0] - g->x, mz = at[2] - g->z;
   /* What it was, where the monster is now. */
   const float was = g->y + g->slope_x * mx + g->slope_z * mz;
@@ -479,7 +471,6 @@ static struct ground *ground_of(const u8 *m, float lean_x, float lean_z) {
   g->x = at[0];
   g->z = at[2];
   g->seen = frames;
-  g->leans = leans;
   if (is_hunter(m)) {
     g->out = 1.0f; /* they don't dig */
     return g;
@@ -530,7 +521,7 @@ static const float ring[PASSES + 1][PASSES][2] = {
 /* Faded by Cloaked: the game's disc, which can't be faint, would give it away. */
 static int hidden(const u8 *m) { return rf_pact_cloak_shown && rf_pact_cloak_shown(m) < 0x80; }
 
-static u32 *put_all(u32 *out, const u32 *words, u32 n) {
+NOINLINE static u32 *put_all(u32 *out, const u32 *words, u32 n) {
   for (u32 k = 0; k < n; k++) *out++ = words[k];
   return out;
 }
@@ -640,8 +631,8 @@ static void look_at(const struct mesh *mesh, const u8 *m, u32 which, u32 *seen, 
 static const struct mesh *mesh_of(u8 *m, u32 *shown) {
   if (!rf_shadow_meshes || !rf_disc_open || !pool_ours || is_hunter(m) || m[UNIT_TYPE] >= SPECIES) return 0;
   const u32 which = rf_shadow_meshes->of[m[UNIT_TYPE]];
-  if (!which || !rf_in_ram_words(*(const u8 *const *)(m + UNIT_JOINTS)) ||
-      !rf_in_ram_words(*(const u8 *const *)(m + UNIT_MATERIALS)))
+  if (!which || !in_ram(*(const u8 *const *)(m + UNIT_JOINTS)) ||
+      !in_ram(*(const u8 *const *)(m + UNIT_MATERIALS)))
     return 0;
   const struct mesh *mesh = held_mesh(which - 1);
   if (!mesh || *(const u32 *)(m + UNIT_JOINT_COUNT) != mesh->joints) return 0;
@@ -699,33 +690,107 @@ static u32 *put_mesh(u32 *out, const struct mesh *mesh, u32 shown, const u8 *m) 
   return out;
 }
 
-/* One monster's shadow, in place of its disc, or one of a soft one's passes: 0 when it can't be. */
-static int cast(u8 *m, const float *view, float term, u32 pass, u32 passes) {
+/* A way in the world, as the camera at `view` has it. */
+NOINLINE static vec3 seen_from(const float *view, float x, float y, float z) {
+  return (vec3){x * view[0] + y * view[4] + z * view[8], x * view[1] + y * view[5] + z * view[9],
+                x * view[2] + y * view[6] + z * view[10]};
+}
+
+/* How squarely the light falls on g's ground: -1 is straight on. */
+NOINLINE static float squared(vec3 *light, const struct ground *g) {
+  const float falls = light->y - g->slope_x * light->x - g->slope_z * light->z;
+  if (falls <= -SQUAREST) return falls;
+  /* It leans less where the ground turns from it. Straight down it's -1, and between the two it goes evenly. */
+  const float part = (1.0f - SQUAREST) / (falls + 1.0f);
+  *light = (vec3){light->x * part, (light->y + 1.0f) * part - 1.0f, light->z * part};
+  return -SQUAREST;
+}
+
+/* How much of a unit is to be seen, of 255. */
+NOINLINE static float alpha_of(u8 *m) {
+  const void *const *table = *(const void *const **)m;
+  const float alpha = (float)(((u32(*)(u8 *))table[UNIT_ALPHA])(m) & 0xff);
+  return rf_pact_cloak_shown ? alpha * (float)rf_pact_cloak_shown(m) / 255.0f : alpha;
+}
+
+/*
+ * One that `lies` is in its own shadow, which NEARER_BY puts over its side. So before any shadow it's drawn once more
+ * where it is, into the stencil alone: none goes over its marks. A soft one's passes each need them anew. Not one
+ * that's seen through, as the ground behind it is in shadow too; nor with no room in the list for it and all the
+ * shadows, which come first. What the first pass did the others do. Of what its draw sets the rest stays so after: the
+ * layer's effects come after a monster's in the game too.
+ */
+static const u32 marks[] = {
+    /* Their poses would be too much for 60 FPS in a swarm. Without, a fall's added frames differ in 430 pixels at most. */
+    RF_FRAME_STILL,
+    DEPTH_TESTED | 1,
+    DEPTH_TEST | NEARER,
+    DEPTH_KEEP | 1,
+    COLOUR_KEEP | 0xffffff,
+    STENCIL | 1,
+    STENCIL_TEST | ALWAYS,
+    STENCIL_OP | SET,
+};
+static u32 drawn_marks, last_marks; /* how many are marked, this frame so far and the last */
+/* One more than last frame needs room to spare, so they don't go back and forth. */
+NOINLINE static int no_room(void) {
+  return (u32)*rf_shadows_list - (u32)list_start() + shadow_bytes + (drawn_marks < last_marks ? 0 : SPARE) > ROOM;
+}
+NOINLINE static void mark(u32 k, u32 pass) {
+  u8 *const m = taken[k].unit;
   u32 *const begun = *rf_shadows_list;
-  if (!rf_in_ram_words(gfx)) return 0;
+  const void *const *table = *(const void *const **)m;
+  if (pass ? !(marked >> k & 1) : !in_ram(table) || !lies(m) || alpha_of(m) < 128.0f || no_room()) return;
+  u32 *c = *rf_shadows_list = put_all(begun, marks, sizeof marks / sizeof *marks);
+  ((void (*)(u8 *))table[DRAW])(m);
+  if (!pass) {
+    if (no_room()) {
+      *rf_shadows_list = begun;
+      return;
+    }
+    marked |= 1u << k;
+    drawn_marks++;
+  }
+  u32 blend = 0, mode = BY_ALPHA;
+#pragma clang loop unroll(disable)
+  for (; c < *rf_shadows_list; c++) {
+    const u32 w = *c, what = becomes[w >> 24];
+    /* 60 FPS's tags: not the body's own, nor its shadow's (`cast`). */
+    if (what == TAGS && w & RF_FRAME_TAG_BIT) *c += 1 + PASSES + pass;
+    /* A glow, added to what's behind it, hides none of it. */
+    if (what == HOW_BLENDS) mode = w & 0xffffff;
+    if (what == BLENDS) blend = w & 1;
+    if (what == DRAWS && blend && mode != BY_ALPHA) *c = 0;
+  }
+}
+
+/* One monster's shadow, in place of its disc, or one of a soft one's passes: 0 when it can't be. */
+static int cast(u32 k, const float *view, float term, u32 pass, u32 passes) {
+  u8 *const m = taken[k].unit;
+  u32 *const begun = *rf_shadows_list;
   const u32 *const lists = list_start();
   /* One that had the disc last needs room to spare, so it doesn't go back and forth. */
   const struct ground *was = known(m);
   const u32 room = was && frames - was->cast <= 2 ? ROOM : ROOM - SPARE;
-  if (begun < lists || (u32)begun - (u32)lists > room) return 0;
+  if (begun < lists || (u32)begun - (u32)lists > room) {
+    shadow_bytes = ROOM;
+    return 0;
+  }
   const void *const *table = *(const void *const **)m;
-  if (!rf_in_ram_words(table)) return 0;
-  float alpha = (float)(((u32(*)(u8 *))table[UNIT_ALPHA])(m) & 0xff);
-  if (rf_pact_cloak_shown) alpha *= (float)rf_pact_cloak_shown(m) / 255.0f;
+  if (!in_ram(table)) return 0;
+  const float alpha = alpha_of(m);
 
-  const vec3 rx = {view[0], view[1], view[2]}, up = {view[4], view[5], view[6]}, rz = {view[8], view[9], view[10]};
   u32 shown;
   const struct mesh *const mesh = mesh_of(m, &shown);
   const u32 *end = begun;
-  vec3 light;
+  vec3 falling; /* the light, in the world */
   /* One that's suddenly elsewhere may be in another area. Each has its turn by its place, so a pack isn't all at once. */
   const int known_light = mesh && was && was->lit && frames - was->seen <= 2 && !moved_far(was, m);
-  const int lit = known_light && (pass || (*(const float *)(m + UNIT_Y) - was->y < HIGH &&
-                                                         (frames + (u32)(was - grounds)) % LIT_FOR));
+  const int lit = known_light && (pass || (frames + (u32)(was - grounds)) % LIT_FOR);
   if (lit) {
     /* As its own draw does first: the game runs that only for one in view, and its shadow may be when it isn't. */
     if (!pass) ((void (*)(u8 *))(u32)rf_shadows_skin)(m + UNIT_MODEL);
-    light = add(add(add((vec3){0.0f, 0.0f, 0.0f}, rx, was->light.x), up, was->light.y), rz, was->light.z);
+    falling = was->light;
   } else {
     ((void (*)(u8 *))table[DRAW])(m);
     end = *rf_shadows_list;
@@ -734,33 +799,37 @@ static int cast(u8 *m, const float *view, float term, u32 pass, u32 passes) {
     const u32 *first = begun;
     while (first < end && *first >> 24 != CALL) first++;
     if (first == end) return 0;
-    light = light_of(begun, first, up);
+    const vec3 light = light_of(begun, first, seen_from(view, 0.0f, 1.0f, 0.0f));
+    falling = (vec3){dot(light, seen_from(view, 1.0f, 0.0f, 0.0f)), dot(light, seen_from(view, 0.0f, 1.0f, 0.0f)),
+                     dot(light, seen_from(view, 0.0f, 0.0f, 1.0f))};
   }
-  struct ground *g = ground_of(m, dot(light, rx), dot(light, rz));
+  struct ground *g = ground_of(m);
   struct ground *const its = known(m); /* in the ground too, where it has none to lie on */
   if (!lit && its) {
-    its->light = (vec3){dot(light, rx), dot(light, up), dot(light, rz)};
+    its->light = falling;
     its->lit = frames;
   }
   if (!g) return 0;
-  if (passes > 1) light = add(add(light, rx, ring[passes][pass][0]), rz, ring[passes][pass][1]);
-  /* The plane, as the camera has it. */
-  const vec3 normal = add(add(up, rx, -g->slope_x), rz, -g->slope_z);
-  const float y = g->y + LIFT;
-  const vec3 on = {g->x * rx.x + y * up.x + g->z * rz.x + view[12], g->x * rx.y + y * up.y + g->z * rz.y + view[13],
-                   g->x * rx.z + y * up.z + g->z * rz.z + view[14]};
-  const float away = -on.z;
-  float falls = dot(normal, light);
-  if (falls > -SQUAREST) {
-    /* Straight down it's -1, and between the two it goes evenly. */
-    light = add(add(light, up, 1.0f), add(light, up, 1.0f), (1.0f - SQUAREST) / (falls + 1.0f) - 1.0f);
-    light = add(light, up, -1.0f);
-    falls = -SQUAREST;
+  /*
+   * From the air too it lies straight under the monster, as the game's disc does: players go by it for where one will
+   * land. The light would take it far off. It only leans the shape, and for a soft one's passes spreads it.
+   */
+  const float above = *(const float *)(m + UNIT_Y) - g->y, high = above > 0.0f ? above : 0.0f;
+  const float down = high / squared(&falling, g);
+  const vec3 under = seen_from(view, falling.x * down, falling.y * down - high, falling.z * down);
+  if (passes > 1) {
+    falling.x += ring[passes][pass][0];
+    falling.z += ring[passes][pass][1];
   }
+  const float falls = squared(&falling, g);
+  const vec3 light = seen_from(view, falling.x, falling.y, falling.z);
+  /* The plane, as the camera has it. */
+  const vec3 normal = seen_from(view, -g->slope_x, 1.0f, -g->slope_z);
+  const vec3 eye = {view[12], view[13], view[14]}, on = add(eye, seen_from(view, g->x, g->y + LIFT, g->z), 1.0f);
+  const float away = -on.z;
   /* Seen from under it, as from below a ledge. Down a steep bank too: its face is turned away, over the brow. */
   if (dot(normal, on) >= 0.0f) return 0;
-  const float high = *(const float *)(m + UNIT_Y) - g->y;
-  g->dark = STRENGTH * g->out * alpha / 255.0f / (1.0f + (high > 0.0f ? high : 0.0f) / FADE_HEIGHT);
+  g->dark = STRENGTH * g->out * alpha / 255.0f / (1.0f + high / FADE_HEIGHT);
   const u32 strength = (u32)(g->dark / (float)passes);
   /* Unseen, or most of it in the ground: no shadow, nor the game's, nor marks that would keep another's off.
      Its commands aren't looked through for one the game never makes (UNKNOWN): none of them are kept. */
@@ -777,15 +846,16 @@ static int cast(u8 *m, const float *view, float term, u32 pass, u32 passes) {
   u32 state[3];
   u32 set = 0;
   state[set++] = MATERIAL_ALPHA | strength;
-  const float by = is_hunter(m) ? HUNTER_NEARER_BY : NEARER_BY;
+  float by = NEARER_BY;
+  if (is_hunter(m) || (!(marked >> k & 1) && lies(m))) by = HUNTER_NEARER_BY;
   const float nearer = away * (NEARER_MOST - 1.0f) > by * NEARER_MOST ? away / (away - by) : NEARER_MOST;
   state[set++] = PROJECTION_NUMBER | 14;
   state[set++] = PROJECTION_DATA | bits(term * nearer);
   if (mesh) {
     const float *w = (const float *)(m + UNIT_WORLD);
     vec3 rows[4];
-    for (u32 k = 0; k < 4; k++, w += 4) rows[k] = add(add(add((vec3){0.0f, 0.0f, 0.0f}, rx, w[0]), up, w[1]), rz, w[2]);
-    rows[3] = add(rows[3], (vec3){view[12], view[13], view[14]}, 1.0f);
+    for (u32 k = 0; k < 4; k++, w += 4) rows[k] = seen_from(view, w[0], w[1], w[2]);
+    rows[3] = add(add(rows[3], eye, 1.0f), under, 1.0f);
     u32 *to = put_all(begun, state, set);
     *to++ = RF_FRAME_TAG(m + UNIT_WORLD) + 1 + pass; /* 60 FPS's, as below */
     *rf_shadows_list = put_mesh(put_flat(to, rows, on, normal, light, falls), mesh, shown, m);
@@ -810,6 +880,7 @@ static int cast(u8 *m, const float *view, float term, u32 pass, u32 passes) {
       u32 k = 0;
       for (; k < 12 && c < end && *c >> 24 == WORLD_DATA; k++) r[k] = from_bits(*c++ & 0xffffff);
       if (k != 12) continue;
+      rows[3] = add(rows[3], under, 1.0f);
       while (pending < set && out < c - 13) *out++ = state[pending++];
       /*
        * 60 FPS's tag (frames60.c), a part's own, so one of two blades isn't taken for the other. It's
@@ -836,7 +907,6 @@ static int cast(u8 *m, const float *view, float term, u32 pass, u32 passes) {
 
 /* How many times to draw a soft shadow: as many as the list has room for after `at`. */
 static u32 passes_for(const u8 *at) {
-  if (!rf_in_ram_words(gfx)) return 1;
   const u32 used = (u32)at - (u32)list_start();
   u32 n = PASSES;
   /* One more than last time only with room to spare, so it doesn't go back and forth. */
@@ -864,6 +934,7 @@ static void sort(void) {
 
 static const u32 before[] = {
     RF_FRAME_STILL,
+    COLOUR_KEEP,
     LIGHTING,
     TEXTURE,
     ALPHA_TEST,
@@ -904,18 +975,23 @@ static void draw_shadows(void) {
   const float *view = (const float *)(renderer + CAMERA_VIEW);
   const float term = *(const float *)(renderer + PROJECTION_DEPTH);
   u32 done = 0;
+  marked = drawn_marks = 0;
   sort();
   u32 passes = chosen() == SOFT ? passes_for((const u8 *)*rf_shadows_list) : 1;
   for (u32 pass = 0; pass < passes; pass++) {
     u32 *const begun = *rf_shadows_list;
-    u32 *const first = put_all(begun, before, WORDS(before));
+    for (u32 k = 0; k < count; k++) mark(k, pass);
+    last_marks = drawn_marks;
+    u32 *const first = put_all(*rf_shadows_list, before, WORDS(before));
     *rf_shadows_list = first;
+    if (!pass) shadow_bytes = 0;
     for (u32 k = 0; k < count; k++) {
       /* What the first pass left to the game's disc stays so. */
       if (pass && !(done >> k & 1)) continue;
-      if (cast(taken[k].unit, view, term, pass, passes)) done |= 1u << k;
+      if (cast(k, view, term, pass, passes)) done |= 1u << k;
     }
     u32 *const drawn = *rf_shadows_list, *out = drawn;
+    if (!pass) shadow_bytes += (u32)drawn - (u32)first;
     if (out == first) {
       *rf_shadows_list = begun;
       break;
@@ -964,14 +1040,14 @@ static struct node ours = {vtable, 0, 0, 0.0f};
 /* The monster or hunter an object of the scene is the shadow of, or 0. */
 static u8 *shadow_of(const struct node *n) {
   const u8 *effect = *(const u8 *const *)((const u8 *)n + NODE_EFFECT);
-  if (!rf_in_ram_words(effect)) return 0;
+  if (!in_ram(effect)) return 0;
   const void *const *table = *(const void *const *const *)effect;
-  if (!rf_in_ram_words(table) || table[EFFECT_DRAW] != (const void *)rf_shadows_draw || effect[SHADOW_KIND] == GLOW)
+  if (!in_ram(table) || table[EFFECT_DRAW] != (const void *)rf_shadows_draw || effect[SHADOW_KIND] == GLOW)
     return 0;
   u8 *unit = *(u8 *const *)(effect + SHADOW_UNIT);
   const u8 *manager = *rf_monsters;
-  if (!rf_in_ram_words(unit)) return 0;
-  for (u32 k = 0; k < MANAGER_SLOTS && rf_in_ram_words(manager); k++)
+  if (!in_ram(unit)) return 0;
+  for (u32 k = 0; k < MANAGER_SLOTS && in_ram(manager); k++)
     if (*(u8 *const *)(manager + MANAGER_MONSTERS + k * 4) == unit) return unit;
   for (u32 k = 0; k < PLAYERS_COUNT; k++)
     if (rf_who_unit(k) == unit) return unit[UNIT_TYPE] == TYPE_COMRADE ? 0 : unit;
@@ -993,9 +1069,9 @@ static void scene(u8 *arg) {
   const u32 on = in_quest;
   in_quest = count = 0;
   const int hides = rf_photo_hides_hunter && rf_photo_hides_hunter(), off = chosen() == OFF;
-  if (!on || !rf_game_task_loaded() || !rf_in_ram_words(*rf_shadows_camera)) return;
+  if (!on || !rf_game_task_loaded() || !in_ram(*rf_shadows_camera) || !in_ram(gfx)) return;
   struct node **buckets = *(struct node ***)(c->args[0] + SCENE_BUCKETS + LAYER * 4);
-  if (!rf_in_ram_words(buckets)) return;
+  if (!in_ram(buckets)) return;
   u32 nearest = 0; /* the nearest's bucket */
   /* Ours is never among them: the game fills them anew each frame, in photo mode and menus too. */
   u32 left = MAX_OBJECTS;

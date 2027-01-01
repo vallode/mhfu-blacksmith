@@ -30,7 +30,7 @@ import { findStageCollision } from "./area-exits.js";
 import { findUnits } from "./extra-hunter.js";
 import { findSwapCall } from "./frames60.js";
 import { codeSegment, findUnique, maskImmediates } from "./mips.js";
-import { findMonsterExterns } from "./monster-hp.js";
+import { findCaptureExterns, findMonsterExterns } from "./monster-hp.js";
 import { discPageReader } from "./disc-page.js";
 import {
   modelHash,
@@ -181,6 +181,7 @@ export const monsterShadows: LoaderFeature = {
       }),
       externs: {
         ...(read && { ...reader.externs, rf_shadows_skin: skin }),
+        ...findCaptureExterns(eboot, codeSegment(eboot)!, ovl.reader.buf, ovl),
         rf_shadows_list: scene.externs.rf_silhouette_list!,
         rf_shadows_camera: scene.externs.rf_silhouette_camera!,
         rf_shadows_scene: scene.externs.rf_silhouette_draw!,

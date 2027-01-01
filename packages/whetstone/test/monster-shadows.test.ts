@@ -117,6 +117,7 @@ function quest({
   place(y);
   cpu.setU32(MONSTER, TABLE);
   cpu.setU32(MONSTER + 0x220, bits(1));
+  cpu.setU16(MONSTER + 0x2e4, 100);
   cpu.setU32(TABLE + 0xc, MONSTER_DRAW);
   cpu.setU32(TABLE + 0x30, ALPHA);
   cpu.native.set(ALPHA, () => 255);
@@ -319,6 +320,140 @@ test("it's drawn 40 nearer than it is, and its far parts little more", () => {
     q.cpu.setU32(RENDERER + 0xb80 + 14 * 4, bits(z - 500));
     near(nearer(q.draw().commands), 1.1, 0.001);
   }
+});
+
+/** The stencil test a mark is drawn with: always. */
+const MARKED = 0xdc80ff01;
+
+test("a carcass is marked in the stencil before its shadow, which goes round it, and a living one isn't", () => {
+  const MARKS = [0xe8ffffff, 0x24000001, 0xdc80ff01, 0xdd020000];
+  const CLEAR = 0xd3000201;
+  const q = quest();
+  assert.ok(!q.draw().commands.includes(MARKS[2]!));
+  q.cpu.setU16(MONSTER + 0x2e4, 0);
+  const shadowless = (commands: number[]) => commands.slice(0, commands.indexOf(0xe8000000));
+  const { commands } = q.draw();
+  const at = commands.indexOf(MARKS[0]!);
+  assert.deepEqual(commands.slice(at, at + 4), MARKS);
+  const own = shadowless(commands);
+  assert.ok(own.includes(0x0a100000), "its own draw, whole and where it is");
+  near(geFloat(own[own.indexOf(0x3a000000) + 11]!), 300 - 1000, 0.1);
+  // Then colours are kept again, and the shadow is only where there's no mark.
+  const rest = commands.slice(own.length);
+  assert.ok(rest.includes(0xdc80ff03) && rest.includes(0x0a100000));
+  near(nearer(commands), 4500 / 4460, 0.001);
+
+  // A soft one's marks are cleared with each pass, and made again.
+  const soft = quest();
+  soft.cpu.setU8(SAVED, 3);
+  soft.cpu.setU16(MONSTER + 0x2e4, 0);
+  soft.draw();
+  const order = soft
+    .draw()
+    .commands.filter((w) => w === MARKS[2] || w === 0xdc80ff03 || w === CLEAR);
+  assert.deepEqual(order, Array(3).fill([MARKS[2], 0xdc80ff03, CLEAR]).flat());
+});
+
+test("one captured, asleep or knocked out is marked too, but none that's seen through", () => {
+  const RECORD = 0x09a18000;
+  const marked = (q: ReturnType<typeof quest>) => q.draw().commands.includes(MARKED);
+  const q = quest({ pact: { rf_quest: RECORD - 0x10, rf_spawn_record: RECORD - 0x20 } });
+  q.cpu.setU32(RECORD - 0x10, RECORD);
+  q.cpu.native.set(RECORD - 0x20, () => RECORD);
+  assert.ok(!marked(q));
+  q.cpu.setU16(RECORD + 0x2e, 8);
+  assert.ok(marked(q), "captured");
+  q.cpu.setU16(RECORD + 0x2e, 0);
+  q.cpu.setU8(MONSTER + 0x521, 2);
+  assert.ok(marked(q), "asleep");
+  q.cpu.setU8(MONSTER + 0x521, 4);
+  assert.ok(!marked(q), "paralysed, it stands");
+  q.cpu.setU8(MONSTER + 0x521, 5);
+  assert.ok(marked(q), "knocked out");
+  q.cpu.native.set(ALPHA, () => 100);
+  assert.ok(!marked(q), "the ground shows through it");
+});
+
+test("a soft shadow's every pass keeps off a carcass that has none of its own", () => {
+  const q = quest();
+  q.cpu.setU8(SAVED, 3);
+  second(q, () => 255)();
+  q.cpu.setU16(MONSTER + 0x2e4, 0);
+  q.cpu.setU32(MONSTER + 0x204, bits(-400)); // in the ground: the disc
+  const { commands, discs } = q.draw({ then: takeSecond(q) });
+  assert.equal(discs, 2);
+  assert.equal(commands.filter((w) => w === MARKED).length, 3);
+});
+
+test("the marks leave the shadows their room, and stay what they were near its end", () => {
+  const q = quest();
+  q.cpu.setU16(MONSTER + 0x2e4, 0);
+  const at = (used: number) => {
+    const { commands } = q.draw({ used });
+    return [commands.includes(MARKED), nearer(commands)] as const;
+  };
+  const ROOM = 0x2c000;
+  q.draw();
+  const near40 = 4500 / 4460;
+  let [marked, by] = at(ROOM - 0x2000);
+  assert.ok(marked, "there last frame");
+  near(by, near40, 0.0005);
+  [marked, by] = at(ROOM - 0x80);
+  assert.ok(!marked, "the shadow's room");
+  near(by, 4500 / 4488, 0.0005);
+  [marked] = at(ROOM - 0x2000);
+  assert.ok(!marked, "not till there's room to spare");
+  [marked] = at(0);
+  assert.ok(marked);
+  // Full, nothing of it is even drawn: it could go past the list's end.
+  let draws = 0;
+  q.cpu.native.set(MONSTER_DRAW, () => draws++ * 0);
+  for (const used of [ROOM + 4, 0x30000, 0x3ff00]) at(used);
+  assert.equal(draws, 0);
+});
+
+test("a monster in the ground needs none of the marks' room, and one refused its shadow for room does", () => {
+  const q = quest();
+  second(q, () => 255);
+  const other = 0x090c0000;
+  q.cpu.setU32(other + 0x204, bits(-400));
+  q.cpu.setU16(MONSTER + 0x2e4, 0);
+  const marked = (used: number) => q.draw({ used, then: takeSecond(q) }).commands.includes(MARKED);
+  const spare = 0x2c000 - 0x4400;
+  assert.ok(marked(0) && marked(spare));
+  q.cpu.setU32(other + 0x204, bits(0));
+  assert.ok(marked(0) && marked(0x2c000 - 0x200), "as the last frame's shadows went");
+  q.draw({ used: 0x2c004, then: takeSecond(q) });
+  assert.ok(!marked(spare), "one had no room");
+});
+
+test("60 FPS has the marks move by tags of their own, and leaves their poses", () => {
+  const q = quest();
+  q.cpu.setU8(SAVED, 3);
+  const TAG = 0x00812345;
+  q.cpu.native.set(MONSTER_DRAW, (c) => {
+    const at = c.u32(EXTERNS.rf_shadows_list);
+    const words = [
+      ...[0.5, 1, 0].map((v, k) => ge(0x63 + k, v)),
+      ...Array<number>(12).fill(0x55808080),
+      TAG,
+      0x3a000000,
+      ...[1, 0, 0, 0, 1, 0, 0, 0, 1, 500, -700, -4500].map((v) => ge(0x3b, v)),
+      0x0a100000,
+    ];
+    words.forEach((w, k) => c.setU32(at + k * 4, w));
+    c.setU32(EXTERNS.rf_shadows_list, at + words.length * 4);
+    return 0;
+  });
+  const draws = second(q, () => 255);
+  q.cpu.setU16(MONSTER + 0x2e4, 0);
+  draws();
+  const { commands } = q.draw({ then: takeSecond(q) });
+  const tags = commands.filter((w) => w >>> 24 === 0 && w & 0x800000);
+  assert.equal(tags.length, 6);
+  assert.equal(new Set([TAG, ...tags]).size, 7, "none twice, nor the body's");
+  const marks = commands.flatMap((w, k) => (w === MARKED ? [commands[k - 6]!] : []));
+  assert.deepEqual(marks, Array(3).fill(0x00534801));
 });
 
 test("a light on the horizon or under it leans the most, and no light not at all", () => {
@@ -558,7 +693,7 @@ test("its own draw is run for the light alone, every fourth frame", () => {
   assert.equal(q.runs() - before, 7);
 });
 
-test("the light of one high up is taken every frame, and once for all of a soft one's passes", () => {
+test("the light of one high up is taken as seldom, and once for all of a soft one's passes", () => {
   const q = meshed();
   q.cpu.setU8(SAVED, 3);
   for (let k = 0; k < 2; k++) q.draw();
@@ -566,7 +701,7 @@ test("the light of one high up is taken every frame, and once for all of a soft 
   q.draw();
   const before = q.runs();
   for (let k = 0; k < 20; k++) q.draw();
-  assert.equal(q.runs() - before, 20);
+  assert.equal(q.runs() - before, 5);
 });
 
 test("however many there are, each has its light read anew", () => {
@@ -833,6 +968,10 @@ test("a glow, added to what's behind it, casts none", () => {
   q.more(0x21000001, 0xdf000032, 0x0a200000, 0xdf0000a2, 0x0a300000, 0x21000000, 0x0a400000);
   const calls = q.draw().commands.filter((w) => w >>> 24 === 0x0a);
   assert.deepEqual(calls, [0x0a100000, 0x0a200000, 0x0a400000]);
+  // Nor is one of a carcass's marks: the shadow shows through it.
+  q.cpu.setU16(MONSTER + 0x2e4, 0);
+  const both = q.draw().commands.filter((w) => w >>> 24 === 0x0a);
+  assert.deepEqual(both, [...calls, ...calls]);
 });
 
 test("a jump or a list's end among a monster's commands leaves it the disc", () => {
@@ -864,6 +1003,14 @@ test("they're drawn once, by the depth", () => {
   assert.equal(meshes(commands), 1);
   assert.ok(commands.indexOf(0x23000001) < commands.indexOf(0x0a100000), "depth tested");
 });
+
+/** For a frame with the one of `second` in it, the first taken. */
+const takeSecond =
+  ({ cpu }: ReturnType<typeof quest>) =>
+  () => {
+    cpu.setU32(BUCKETS + 3 * 4, 0x09a14500);
+    cpu.setU32(0x09a14508, FEET);
+  };
 
 /** A second monster whose shadow's alpha is `alpha()`: drawn by a mesh of its own. */
 function second(q: ReturnType<typeof quest>, alpha: () => number) {
@@ -1092,32 +1239,50 @@ test("a hunter's shadow goes up and down a step with them", () => {
   }
 });
 
-test("one seen again low over a cliff's edge has its shadow under it, wherever it was before", () => {
-  const q = quest({ y: 1300, camera: 3000 });
-  levels(q, { from: 495, to: 20000, height: 1000 }, { from: 0, to: 495, height: 0 });
-  const over = (y: number) => {
-    q.place(y);
-    q.joints(0, 50, 100, 150);
-    return landed(q.draw().matrix, 3000);
-  };
-  near(over(1300), 0);
-  near(over(1065), 0); // coming down, till it's nearly there
-  over(1300);
-  for (let k = 0; k < 5; k++) q.away();
-  near(over(1065), 1000);
+test("one in the air has its shadow straight under it, whichever way the light leans", () => {
+  /** Where its place falls, from the mesh's own, 300 over it. */
+  const under = (m: number[]) => [0, 1, 2].map((k) => m[9 + k]! - 300 * m[3 + k]!);
+  for (const slope of [0, 0.2, -0.3])
+    for (const light of [
+      [0.5, 1, 0],
+      [-1, 0.1, 0.4],
+    ])
+      for (const up of [0, 30, 400, 2000]) {
+        const y = 500 * slope;
+        const q = quest({ y: y + up, camera: 4000, light });
+        q.ground(0, slope);
+        const { matrix } = q.draw();
+        const [x, height, z] = under(matrix!);
+        // On the ground it's what's over LIFT that leans.
+        near(x!, 500, 7);
+        near(height! + 4000, y + LIFT, 3);
+        near(z!, 500 - 5000, 7);
+      }
+  const mesh = meshed();
+  for (let k = 0; k < 2; k++) mesh.draw();
+  const low = mesh.draw().matrix!;
+  mesh.cpu.setU32(MONSTER + 0x204, bits(1000));
+  const high = mesh.draw().matrix!;
+  assert.deepEqual(high.slice(0, 9), low.slice(0, 9), "its shape leans as it did");
 });
 
-test("one a little over the ground has its shadow there, whatever the light leans to", () => {
+test("a soft one's passes are as far apart as it's high", () => {
+  const q = quest({ y: 1000, camera: 3000 });
+  q.cpu.setU8(SAVED, 3);
+  const { commands } = q.draw();
+  const xs = commands.flatMap((w, k) =>
+    w === 0x3a000000 ? [geFloat(commands[k + 10]!) - 300 * geFloat(commands[k + 4]!)] : [],
+  );
+  near(xs[0]! - xs[1]!, 1000 * 0.05 * 1.5, 1);
+});
+
+test("one a little over the ground has its shadow there, whatever's beside it", () => {
   // Hopping 20 up at 1,000, by a step up of 30, by a cliff's edge and with a path under it all.
   for (const beside of [[{ from: 0, to: 495, height: 1030 }], []]) {
     const q = quest({ y: 1020, camera: 3000 });
     levels(q, { from: 495, to: 20000, height: 1000 }, ...beside);
     near(landed(hunter(q)().matrix, 3000), 1000);
   }
-  // A monster far enough up has it on the ground below the edge, where the light takes it.
-  const q = quest({ y: 1400, camera: 3000 });
-  levels(q, { from: 495, to: 20000, height: 1000 });
-  near(landed(q.draw().matrix, 3000), 0);
 });
 
 test("a hunter's shadow lies along the piece of floor they're on, a hillside's or a stair's", () => {
@@ -1164,16 +1329,13 @@ test("a hunter up over a ledge has their whole shadow at once", () => {
   assert.equal(first, strengths(draws().commands)[0]);
 });
 
-test("one bobbing by a cliff's edge keeps its shadow on one of the floors", () => {
+test("one over a cliff's edge keeps its shadow on the floor under it, however high it is", () => {
   const q = quest({ y: 1100, camera: 3000 });
   levels(q, { from: 480, to: 20000, height: 1000 });
-  near(landed(q.draw().matrix, 3000), 0);
-  for (const y of [1078, 1082, 1070, 1085]) {
+  for (const y of [1400, 1078, 1082, 1020, 1085]) {
     q.place(y);
-    near(landed(q.draw().matrix, 3000), 0);
+    near(landed(q.draw().matrix, 3000), 1000);
   }
-  q.place(1040);
-  near(landed(q.draw().matrix, 3000), 1000);
 });
 
 test("on ground that turns from the light a shadow isn't drawn out", () => {
