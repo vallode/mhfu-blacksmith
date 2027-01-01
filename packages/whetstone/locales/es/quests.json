@@ -113,7 +113,6 @@
       "All hunts": "Todas",
       "Page ": "Pág. ",
       "Weapon": "Arma",
-      "Close": "Cerrar",
       "Attack": "Ataque",
       "Effects": "Efectos",
       "Defense": "Defensa",
@@ -198,9 +197,8 @@
     "item-list.o": {
       "Every item, and where to find it.": "Todos los objetos, y dónde encontrarlos.",
       "Item List": "Objetos",
-      "Look up ": "Buscar ",
-      "See item ": "Ver objeto ",
-      "Back": "Atrás",
+      " Look up": " Look up",
+      " See item": " See item",
       "Monsters": "Monstruos",
       "Quests": "Misiones",
       "Gather": "Recogida",
@@ -236,9 +234,7 @@
       "End Quest": "Acabar misión",
       "Finish the quest now and\ngo on to the rewards.": "Acaba la misión ya y pasa a las\nrecompensas.",
       "Go on to the rewards now?\nAnything not carved or\ngathered yet is left behind.": "¿Pasar ya a las recompensas? Lo\nque no hayas despiezado o\nrecogido se queda atrás.",
-      "~C05End Quest~C00": "~C05Acabar~C00",
-      " Yes    ~C02[No]~C00": " Sí    ~C02[No]~C00",
-      "~C02[Yes]~C00    No ": "~C02[Sí]~C00    No "
+      "~C05End Quest~C00": "~C05Acabar~C00"
     },
     "quest-time.o": {
       "TimeSpent:": "T. usado:"
