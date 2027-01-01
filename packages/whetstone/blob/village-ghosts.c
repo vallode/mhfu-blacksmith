@@ -1969,7 +1969,9 @@ struct copy {
   u8 buffer; /* bare: the vertex buffer it's drawn from, its pose's or one lent (rf_gesture_buffers) */
   u16 apart; /* how far it is from the local hunter */
 };
-static struct copy copies[PEERS];
+RF_TOWN_BEGIN
+static struct copy copies[PEERS]; /* this draw's: only draw_crowd's */
+RF_TOWN_END
 
 /* The joints copy `c` is drawn in: its pose's, or its gesture's, which go in `room`. */
 static const float (*posed(const struct copy *c, float (*room)[12]))[12] {
@@ -2703,9 +2705,10 @@ static void gestures_row(struct rf_menu *m) {
   }
 }
 
-/* Hook 8: the copies get name tags, and the templates' tags aren't printed; and join's dialog, and save dialog deferral. */
+/* Hook 8: the copies get name tags, and the templates' tags aren't printed; and join's dialog, save dialog deferral, and net-keep.c's calls. */
 static void tag(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
+  rf_keep_call(m); /* its own of the net code's calls; none of those below */
   if (m->site >> 2 == RF_MENU_VILLAGE) {
     gestures_row(m);
     return;

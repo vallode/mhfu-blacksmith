@@ -8,6 +8,8 @@
 
 /* Starts over, as the blob is read in: a login kept before it ends. */
 void rf_keep_init(void);
+/* A call of hook 8's, from village-ghosts.c's callback: answered if it's one of the net code's that a kept login spares. */
+void rf_keep_call(struct rf_menu *m);
 /* Once a frame. `wanted`: someone will have the net again soon; else a kept login ends. */
 void rf_keep_frame(u32 wanted);
 /* The village's net, which has left its group, stays logged in for the hall's: 0 if it can't, and has to go down. */

@@ -102,8 +102,7 @@ static u32 keeps(void) {
   return through || (rf_hall_listed && rf_hall_listed());
 }
 
-static void hook(u8 *arg) {
-  struct rf_menu *m = (struct rf_menu *)arg;
+void rf_keep_call(struct rf_menu *m) {
   if (m->handled) return;
   const u8 *fn = m->game;
   if (fn == rf_ghost_ctl_term) {
@@ -158,5 +157,4 @@ void rf_keep_init(void) {
    * libraries that are up under a net code that's all down were kept.
    */
   if (!rf_net_link[NET_PROGRESS] && state() >= 0) down();
-  rf_on(RF_HOOK_MENU, hook);
 }
