@@ -965,7 +965,7 @@ What it found (EU and JP; `src/patches/pact.ts`, `pact-pool.ts` and
   main monsters and special conditions; level, goal and fail conditions;
   client and details.
 - The reward roll is handed the quest object and reads its reward tables
-  through the pointer at its `+0x5C` (the elites' quest state is the same
+  through the pointer at its `+0x5C` (the Dire monsters' quest state is the same
   object), drawing the main table as many times as its byte `+3` says. It's
   called once, when a quest is completed, and fills the save's reward box
   (32 slots), which the reward screen shows; the pact adds its items after

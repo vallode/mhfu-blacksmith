@@ -1015,6 +1015,14 @@ int rf_town_ready(void);
 int rf_town_held(void);
 
 /*
+ * Room in the blob for what only a quest has or only the town does, one at a time (runtime.c): the
+ * Dire monsters' palettes and patches (dire.c), or what village-night.c builds. Whoever takes it finds
+ * the other's bytes there: it writes its own first, each time a quest or the town loads.
+ */
+#define RF_STAGE_ROOM_BYTES 18432
+extern u8 rf_stage_room[RF_STAGE_ROOM_BYTES];
+
+/*
  * The features only the town has go in the bank whole, code and all: those in
  * TOWN_OBJECTS (src/patches/town-bank.ts). Their init runs again each time
  * the town loads, with everything of theirs fresh from the file, and their

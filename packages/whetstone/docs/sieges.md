@@ -22,7 +22,7 @@ What the game does (EU, watched in headless PPSSPP):
 - The monster walks stages 14 (where the hunters start; Base Camp is 10), 30, 28, 11 and 12 in turn,
   whether anyone is there or not, at the pace of its walking animation. That
   is quickened by the monster's own speed bonus (`+0x769`, percent), as any
-  monster's animations are ([Elite monsters](monsters.md#elite-monsters)).
+  monster's animations are ([Dire monsters](monsters.md#dire-monsters)).
   Some of Shen Gaoren's moves on the way last as long as before.
 - Each frame it moves the animation on by its speed, and looks for the
   moments of the move (footsteps, the move's next step; `FRAME_AT`, EU

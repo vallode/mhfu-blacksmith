@@ -357,7 +357,7 @@ across the whole wishlist, in town and on hunts.
   still needs shows a brief HUD toast in the bottom-left with the updated
   `have/need` total and announces when an entry becomes ready to craft. On the
   Quest Reward screen, needed drops are stamped with a gold star in the top
-  right of their cell (clear of Elite gems and Poogie snouts), and hovering a
+  right of their cell (clear of Dire monster gems and Poogie snouts), and hovering a
   wishlisted material shows live `Wishlist: have+take/need` progress beside the
   category box.
 

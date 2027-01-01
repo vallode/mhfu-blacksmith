@@ -110,15 +110,32 @@ function writeMesh(cpu: ReturnType<typeof bootBlob>["cpu"], at: number) {
   [0, 1, 2, 3].forEach((i) => cpu.setU8(at + 0xc0 + i, i));
 }
 
-function quest({ mesh = true, pad = 0, em = EM, blue = true, primer = false } = {}) {
+const [DIRE_FRAME, DIRE_SCARRED, DIRE_DRAWN] = [0x09a13200, 0x09a13210, 0x09a13220]; // dire.c's
+
+function quest({ mesh = true, pad = 0, em = EM, blue = true, primer = false, dire = false } = {}) {
   const externs = {
     ...EXTERNS,
     rf_wounds_blue: blue ? 2 : 1,
+    ...(dire && {
+      rf_dire_frame: DIRE_FRAME,
+      rf_dire_scarred: DIRE_SCARRED,
+      rf_dire_drawn: DIRE_DRAWN,
+    }),
     ...(primer && { rf_primer_scroll: 0, rf_primer_scroll_site: 1, rf_primer_start_site: 2 }),
   };
   const g = bootBlob({ objects: [...woundObjects(), ...(primer ? primerObjects() : [])], externs });
   const { cpu } = g;
   cpu.native.set(EXTERNS.rf_wounds_draw, () => 0);
+  cpu.native.set(DIRE_FRAME, () => 0);
+  cpu.native.set(DIRE_SCARRED, () => 1);
+  // A scar's patch: the mesh once more, marked.
+  cpu.native.set(DIRE_DRAWN, (c) => {
+    const to = c.reg[6]! >>> 0;
+    [0x00d12e01, 0x0a000000 | (MESH & 0xffffff), 0x00d12e02].forEach((w, k) =>
+      c.setU32(to + k * 4, w),
+    );
+    return to + 12;
+  });
   // game_task.ovl is loaded: its name at its load address + 0x20.
   cpu.write(GAME_TASK + 0x20, Buffer.from("game_task.ovl\0"));
   cpu.setU32(HUD + 0x530, HUNTER);
@@ -1079,4 +1096,16 @@ test("EU: monster wounds go in, with the hits through hook 7", { skip: eu.skip }
   assert.ok(on.applied, "Monster wounds went in");
   assert.notEqual(on.word, original, "the hit goes through hook 7");
   assert.equal(on.word >>> 26, 3, "a jal, to hook 7's stub");
+});
+
+test("a Dire monster's scars are drawn with no wound, and a wound isn't drawn over them again", () => {
+  const q = quest({ dire: true });
+  q.draw();
+  assert.equal(q.cpu.calls.filter((c) => c.address === DIRE_DRAWN).length, 1);
+  q.flinch(1, 3);
+  const plain = quest();
+  plain.flinch(1, 3);
+  const [scarred, wound] = [q.drawn()!, plain.drawn()!];
+  assert.ok(wound.calls.length > 0);
+  assert.deepEqual(scarred.calls, wound.calls);
 });

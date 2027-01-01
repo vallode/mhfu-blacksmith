@@ -409,7 +409,7 @@ function gemSlots(fills: FillCall[]) {
   return [...slots.keys()].sort((a, b) => a - b);
 }
 
-test("an elite's draws are tinted purple, labelled Elite and stamped with a gem, through the sort", () => {
+test("an elite's draws are tinted purple, labelled Dire and stamped with a gem, through the sort", () => {
   const h = harness();
   // The main table's third draw (bit 2) is the elite's.
   h.eliteDraws(1 << 2);
@@ -433,7 +433,7 @@ test("an elite's draws are tinted purple, labelled Elite and stamped with a gem,
   assert.deepEqual([cell(4).r, cell(4).g, cell(4).b], [0xb8, 0x38, 0xd8], "Elite: purple");
   assert.deepEqual([cell(0).r, cell(0).g, cell(0).b], [0x40, 0x80, 0xd0], "Quest");
   assert.deepEqual([cell(3).r, cell(3).g, cell(3).b], [0xd8, 0xa8, 0x20], "Bonus");
-  assert.equal(h.windows[0]!.text, "~C16Elite Reward~C00");
+  assert.equal(h.windows[0]!.text, "~C16Dire Reward~C00");
   // Its gem over the icons, beside Poogie's snout.
   assert.deepEqual(gemSlots(h.fills), [4]);
   assert.deepEqual(stampedSlots(h.fills.filter((f) => f.h === 1 && (f.y - 0x2c) % 0x18 >= 9)), [4]);

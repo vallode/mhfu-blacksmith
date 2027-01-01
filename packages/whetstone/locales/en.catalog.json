@@ -1995,7 +1995,7 @@
         "Intruder: ",
         "Hold on! Something is here",
         "that has never come so far.",
-        "Elite ",
+        "Dire ",
         "Hold on! A far stronger one",
         "has been seen close by.",
         "Pack: ",
@@ -2119,7 +2119,7 @@
         "Average time",
         "Large monsters slain",
         "Monsters captured",
-        "Elites slain or captured",
+        "Dire monsters hunted",
         "Parts broken",
         "Rewards",
         "Time taken",
@@ -2185,7 +2185,7 @@
         "~C03Capture Reward~C00",
         "~C11Break Reward~C00",
         "~C13Pact Reward~C00",
-        "~C16Elite Reward~C00"
+        "~C16Dire Reward~C00"
       ],
       "send-all.o": [
         "Send All to Item Box",

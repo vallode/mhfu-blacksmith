@@ -57,7 +57,7 @@
       "Intruder: ": "Intruder: ",
       "Hold on! Something is here": "Hold on! Something is here",
       "that has never come so far.": "that has never come so far.",
-      "Elite ": "Elite ",
+      "Dire ": "Dire ",
       "Hold on! A far stronger one": "Hold on! A far stronger one",
       "has been seen close by.": "has been seen close by.",
       "Pack: ": "Pack: ",
@@ -181,7 +181,7 @@
       "Average time": "Average time",
       "Large monsters slain": "Large monsters slain",
       "Monsters captured": "Monsters captured",
-      "Elites slain or captured": "Elites slain or captured",
+      "Dire monsters hunted": "Dire monsters hunted",
       "Parts broken": "Parts broken",
       "Rewards": "Rewards",
       "Time taken": "Time taken",
@@ -249,7 +249,7 @@
       "~C03Capture Reward~C00": "~C03Capture Reward~C00",
       "~C11Break Reward~C00": "~C11Break Reward~C00",
       "~C13Pact Reward~C00": "~C13Pact Reward~C00",
-      "~C16Elite Reward~C00": "~C16Elite Reward~C00"
+      "~C16Dire Reward~C00": "~C16Dire Reward~C00"
     },
     "send-all.o": {
       "Send All to Item Box": "Send All to Item Box",

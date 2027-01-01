@@ -1282,7 +1282,7 @@ enum { HUNTS, CLEARED, FAILED, LEFT, RATE, TIME, MEAN, SLAIN, CAPTURED, ELITES, 
 #define FACT_H 14 /* a pixel closer than ROW_H: all of them fit over the hints */
 static const char *const fact_names[FACTS] = {
     "Hunts",         "Cleared",    "Failed",        "Abandoned",         "Clear rate", "Time on quests", "Average time",
-    "Large monsters slain", "Monsters captured", "Elites slain or captured", "Parts broken",
+    "Large monsters slain", "Monsters captured", "Dire monsters hunted", "Parts broken",
     "Small monsters slain", "Rewards",
 };
 
@@ -1336,7 +1336,7 @@ static void draw_quest(u8 *q) {
   fact(q, k++, "Monsters captured");
   if (rf_elite_is) {
     number(columns[own()].v[S_ELITES]);
-    fact(q, k++, "Elites slain or captured");
+    fact(q, k++, "Dire monsters hunted");
   }
   number(quest.parts);
   fact(q, k++, "Parts broken");
