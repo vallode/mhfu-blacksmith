@@ -32,7 +32,6 @@
       "...and ": "",
       " more kind": "",
       " more kinds": "",
-      "~B01 :Close": "",
       "~C02Item Box full, ": "",
       " left~C00": ""
     },
@@ -65,7 +64,11 @@
       "Name ": "",
       "~C05Item Sets ": "",
       "~C10Empty~C00": "",
-      " ~C03(Loaded)": ""
+      " ~C03(Loaded)": "",
+      "~B01 Load  ~B02 Register\n~B03 Delete  ~B07 Name": "",
+      "Delete this set?\n\n\n~B01 Yes  ~B00 No": "",
+      "Replace this set\nwith the pouch?\n\n~B01 Yes  ~B00 No": "",
+      "Register the pouch\nas this set?\n\n~B01 Yes  ~B00 No": ""
     },
     "put-all.o": {
       "Put all in Item Box": "",
@@ -96,7 +99,6 @@
       "~C05Trim:~C00 ": "",
       "~C05Body:~C00 ": "",
       "Mixed": "",
-      "\n~B04~B05Turn": "",
       "Everything": "",
       "Head": "",
       "Chest": "",
@@ -113,7 +115,18 @@
       "Purple": "",
       "Pink": "",
       "White": "",
-      "Black": ""
+      "Black": "",
+      "~B01 Wear  ~B02 Register\n~B03 Delete  ~B07 Name\n~B04 Pieces  ~B05 Dyes": "",
+      "~B01 Wear  ~B02 Register\n~B03 Delete  ~B07 Name\n~B05 Dyes": "",
+      "Delete this look?\n\n\n~B01 Yes  ~B00 No": "",
+      "Register what you\nwear as this look?\n\n~B01 Yes  ~B00 No": "",
+      "Replace this look\nwith what you\nwear?\n~B01 Yes  ~B00 No": "",
+      "~B01 Next  ~B03 Previous\n~B02 Original": "",
+      "\n~B04~B05 Turn": "",
+      "~B01 Take off": "",
+      "~B01 Wear  ~B03 Take off": "",
+      "~B01 Wear": "",
+      "\n~B07 Show: ": ""
     }
   }
 }

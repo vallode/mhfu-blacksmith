@@ -1329,8 +1329,19 @@ static void draw_right_list(u8 *h) {
 
   /* The tabs, how many materials are short, and the page. */
   reset_line();
-  put(ui_tab == TAB_ITEMS ? "~B04~C05Items~C00  ~C09Mats~C00~B05" : "~B04~C09Items~C00  ~C05Mats~C00~B05");
+  put("~B04");
   print_at(RIGHT_X + 8, LIST_Y + 8, WHITE, SMALL);
+  s32 tab_x = RIGHT_X + 24;
+  for (u32 k = 0; k < 2; k++) {
+    const u32 on = ui_tab == (k ? TAB_MATS : TAB_ITEMS);
+    put(k ? "Mats" : "Items");
+    const s32 w = columns(line) * SMALL_ADV;
+    if (on) fill_rgb(h, tab_x - 3, LIST_Y + 21, (u32)w + 6, 2, 0xf0d040, ALPHA);
+    print_at(tab_x, LIST_Y + 8, on ? YELLOW : WHITE, SMALL);
+    tab_x += w + 8;
+  }
+  put("~B05");
+  print_at(tab_x - 5, LIST_Y + 8, WHITE, SMALL);
   if (ui_tab == TAB_MATS) {
     u32 short_n = 0;
     while (short_n < mat_count && mats[short_n].have < mats[short_n].need) short_n++;
@@ -1433,8 +1444,7 @@ static void draw_ui(u8 *h) {
 
   /* Bottom help line. */
   reset_line();
-  put("~B09 Move  ~B04~B05 ");
-  put(ui_tab == TAB_ITEMS ? "Materials" : "Items");
+  put("~B09 Move");
   if (ui_tab == TAB_MATS) {
     put(mats_only ? "  ~B07 Show All" : "  ~B07 Missing Only");
   } else if (entry_count()) {
@@ -1444,7 +1454,10 @@ static void draw_ui(u8 *h) {
     else if (kind == WL_MELEE || kind == WL_RANGED) put("  ~B02 Recipe");
     put("  ~B07 Remove");
   }
-  print_at(LEFT_X, HELP_Y, WHITE, SMALL);
+  draw_side(RF_RATIO_RIGHT);
+  const s32 help_x = RIGHT_X + RIGHT_W - 4 - (s32)rf_columns(line) * SMALL_ADV;
+  fill_rgb(h, help_x - 6, HELP_Y - 2, (u32)(RIGHT_X + RIGHT_W - help_x + 6), SMALL + 4, 0x253912, 0xec);
+  print_at(help_x, HELP_Y, WHITE, SMALL);
   draw_side(RF_RATIO_AUTO);
   if (asking && ui_tab == TAB_ITEMS && entry_count()) draw_question(h, printer);
 

@@ -494,7 +494,6 @@ static int press(u32 b) {
 }
 
 /* --- Drawing. --- */
-#define LIGHT_GREY 9 /* ~C09 */
 #define ICON 12
 #define ROW_H 13
 #define CATEGORY_Y (LIST_TOP + 1)
@@ -564,16 +563,14 @@ static void draw_items(void) {
   }
   draw_more(ITEMS_TOP, ITEM_ROWS, list_top > 0, list_top + ITEM_ROWS < n);
 
-  /* What confirm and back do. */
+  /* What confirm does. */
   const int cross = rf_confirm_is_cross();
-  const char *does = !reading ? (rows() ? "Look up " : 0) : link_of(row, side) ? "See item " : 0;
+  const char *does = !reading ? (rows() ? " Look up" : 0) : link_of(row, side) ? " See item" : 0;
   if (does) {
     put(cross ? "~B01" : "~B00");
     put(does);
+    print(LIST_X + LIST_W - 12 - (s32)rf_columns(line) * COL, LIST_Y + LIST_H - 14, WHITE);
   }
-  put(cross ? "~B00" : "~B01");
-  put("Back");
-  print(LIST_X + 12, LIST_Y + LIST_H - 14, LIGHT_GREY);
 }
 
 /* The game's description, its lines run together and wrapped to the page. */

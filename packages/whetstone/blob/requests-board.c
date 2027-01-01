@@ -74,6 +74,7 @@ enum { MODAL_NONE, MODAL_DELIVER, MODAL_REFRESH, MODAL_PAYOUT };
 static u8 *save;
 static u8 *town_object; /* the board's town object, from its open */
 static u32 ui, modal, cursor, choice;
+static u32 no_chosen; /* MODAL_DELIVER's cursor is on No */
 static u32 frames, last_drawn; /* the pad hook's count; the frame the town HUD last drew */
 static u32 swallow;            /* keep the buttons until they're all up */
 static u32 join;               /* open the game's board once they are */
@@ -944,10 +945,10 @@ static void draw_keybinds(const struct rf_save_more *m) {
   }
 
   fill(0, FOOT_Y, 480, 272 - FOOT_Y, 0x0a0806, 0x88);
-  const u32 gap = (act_w && ref_w) ? 30 : 0;
-  s32 x = 240 - (s32)(act_w + gap + ref_w) / 2;
+  const u32 gap = (act_w && ref_w) ? 2 * COL : 0;
+  s32 x = 472 - (s32)(act_w + gap + ref_w);
   if (act_w) {
-    text(x, FOOT_Y + 6, claim_it ? YELLOW : GLYPH_CYAN, act);
+    text(x, FOOT_Y + 6, WHITE, act);
     x += (s32)(act_w + gap);
   }
   if (ref_w) {
@@ -995,9 +996,6 @@ static void draw_modal(const struct rf_save_more *m) {
     text(RIGHT_IN, RIGHT_Y + 54, body, "Sent to your Item Box:");
     draw_stamp(r, paid);
     draw_crate(r, RIGHT_Y + 74);
-    put(confirm_glyph());
-    put(" OK");
-    print_centered(RIGHT_MID, STATUS_Y, YELLOW);
     return;
   }
   if (modal == MODAL_DELIVER) {
@@ -1009,6 +1007,11 @@ static void draw_modal(const struct rf_save_more *m) {
     put("x ");
     put(item_name(r->target));
     print_shadow(RIGHT_IN + 32, RIGHT_Y + 88, body);
+    /* On a dark strip: the answer's red can't be read on the paper. */
+    fill(RIGHT_MID - 56, RIGHT_Y + 125, 112, 18, 0x1a120c, 0xd0);
+    put(rf_answers(no_chosen));
+    print_centered(RIGHT_MID, RIGHT_Y + 128, WHITE);
+    return;
   } else {
     text_center(RIGHT_MID, RIGHT_Y + 56, YELLOW, "Post fresh requests?");
     text_center(RIGHT_MID, RIGHT_Y + 82, body, "Slips with progress stay up.");
@@ -1058,7 +1061,7 @@ static void draw_chooser(u8 *q) {
   backing(140, 104, 200, 56);
   for (u32 k = 0; k < 2; k++) {
     const s32 y = 114 + (s32)k * 20;
-    if (k == choice) fill(148, y - 2, 184, 17, MENU_SEL, 0xe0);
+    if (k == choice) fill(148, y - 2, 184, 17, MENU_SEL, 0xff);
     put(k ? "Request Board" : "Join Posted Quest");
     print(160, y + 1, k == choice ? YELLOW : WHITE);
   }
@@ -1113,7 +1116,11 @@ static void input(struct rf_save_more *m) {
     return;
   }
   if (modal != MODAL_NONE) {
-    if (no) {
+    if (modal == MODAL_DELIVER && rf_answer_step(no_chosen, buttons) != no_chosen) {
+      no_chosen ^= 1;
+      rf_play_sound(SOUND_MOVE);
+    }
+    if (no || (yes && modal == MODAL_DELIVER && no_chosen)) {
       modal = MODAL_NONE;
       rf_play_sound(SOUND_BACK);
     } else if (yes) {
@@ -1148,6 +1155,7 @@ static void input(struct rf_save_more *m) {
       claim(m, cursor);
     } else if (deliverable(r)) {
       modal = MODAL_DELIVER;
+      no_chosen = 1;
       notice = 0;
       rf_play_sound(SOUND_CHOOSE);
     }

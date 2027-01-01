@@ -1344,16 +1344,16 @@ static char piece[PIECE_COLUMNS * 3 + 16];
 static char help[224];
 
 /* The help, as a disc that confirms on × has it: rf_copy_buttons gives it the disc's own. */
-static const char *const hints = "~B01Wear  ~B02Register\n~B03Delete  ~B07Name\n~B05Dyes";
-static const char *const pieces_hints = "~B01Wear  ~B02Register\n~B03Delete  ~B07Name\n~B04Pieces  ~B05Dyes";
-static const char *const pick_hints = "~B01Wear  ~B00Back";
-static const char *const swap_hints = "~B01Wear  ~B03Take off  ~B00Back"; /* the look has another on that part */
-static const char *const off_hints = "~B01Take off  ~B00Back";
-static const char *const dye_hints = "~B01Next  ~B03Previous\n~B02Original  ~B00Back";
-static const char *const turn_hint = "\n~B04~B05Turn";
-static const char *const ask_register = "Register what you\nwear as this look?\n\n~B01Yes  ~B00No";
-static const char *const ask_replace = "Replace this look\nwith what you\nwear?\n~B01Yes  ~B00No";
-static const char *const ask_delete = "Delete this look?\n\n\n~B01Yes  ~B00No";
+static const char *const hints = "~B01 Wear  ~B02 Register\n~B03 Delete  ~B07 Name\n~B05 Dyes";
+static const char *const pieces_hints = "~B01 Wear  ~B02 Register\n~B03 Delete  ~B07 Name\n~B04 Pieces  ~B05 Dyes";
+static const char *const pick_hints = "~B01 Wear";
+static const char *const swap_hints = "~B01 Wear  ~B03 Take off"; /* the look has another on that part */
+static const char *const off_hints = "~B01 Take off";
+static const char *const dye_hints = "~B01 Next  ~B03 Previous\n~B02 Original";
+static const char *const turn_hint = "\n~B04~B05 Turn";
+static const char *const ask_register = "Register what you\nwear as this look?\n\n~B01 Yes  ~B00 No";
+static const char *const ask_replace = "Replace this look\nwith what you\nwear?\n~B01 Yes  ~B00 No";
+static const char *const ask_delete = "Delete this look?\n\n\n~B01 Yes  ~B00 No";
 static const char *const empty_look = "~C10Empty~C00";
 static const char *const worn_mark = "~C03Worn~C00";
 static const char text_format[] = "%s";
@@ -1380,7 +1380,7 @@ static void print(u8 *printer, u32 x, u32 y, const char *text) {
 #define SWATCH_W 30
 #define SWATCH_H 10
 static const char *const dye_rows[DYE_ROWS] = {"Everything", "Weapon", "Head", "Chest", "Arms", "Waist", "Legs"};
-static rf_rect dyes_rect = {LIST_X, 0, DYES_W, LINE * 5 + 0x10, GLYPH, GLYPH, 0, 0, LIST_X + 8, 0, LINE, {0}};
+static rf_rect dyes_rect = {LIST_X, 0, DYES_W, LINE * 4 + 0x10, GLYPH, GLYPH, 0, 0, LIST_X + 8, 0, LINE, {0}};
 
 static void fill(u8 *hud, u32 x, u32 y, u32 w, u32 h, u32 rgb) {
   rf_call9(rf_fill, (u32)hud, x, y, w, h, rgb >> 16, rgb >> 8 & 0xff, rgb & 0xff, 0xff);
@@ -1411,7 +1411,8 @@ static void draw_dyes(u8 *hud, u8 *printer) {
   *rf_copy(p, own_unit() ? turn_hint : "") = 0;
   const u32 y = top + LINE * (DYE_ROWS + 2) + 0x10 + 4;
   dyes_rect.y = (u16)y, dyes_rect.text_y = (s16)(y + 9);
-  rf_draw_window(hud, &dyes_rect, help, ALPHA);
+  rf_draw_window(hud, &dyes_rect, "", ALPHA);
+  rf_hints(printer, LIST_X + DYES_W - 8, y + 9 + 3 * LINE, help);
 }
 
 /* --- The pieces: Change Equipment's screen, its header the Wardrobe's. --- */
@@ -1427,12 +1428,14 @@ static void draw_picking(u8 *q, u8 *hud) {
   ((void (*)(u8 *))rf_wardrobe_change_draw)(q);
   rf_box_view = 0;
   char *p = name_of(rf_copy(help, "~C05"), cursor);
-  p = rf_copy_buttons(rf_copy(p, "~C00\n"),
+  *rf_copy(p, "~C00") = 0;
+  rf_draw_window(hud, &header_rect, help, ALPHA);
+  p = rf_copy_buttons(help,
                       !*(const u32 *)(q + BOX_MENU_CARD) ? off_hints
                       : *word_of(cursor, part_of(box_slot(picks[picks_view.at]))) ? swap_hints : pick_hints,
                       (u32)rf_box_confirm);
-  *rf_copy(rf_copy(p, "\n~B07Show: "), show_names[shown]) = 0;
-  rf_draw_window(hud, &header_rect, help, ALPHA);
+  *rf_copy(rf_copy(p, "\n~B07 Show: "), show_names[shown]) = 0;
+  rf_hints(*rf_printer, HEADER_W - 8, 8 + 2 * LINE, help);
   if (!choosing) return;
   const s16 *g = (const s16 *)(rf_grid_layouts + CHANGE_LAYOUT * BOX_GRID_LAYOUT_BYTES);
   rf_list_window(hud, (u32)(g[0] + g[4] * 2), (u32)(g[1] + g[5]), RF_LIST_WIDTH(12), SHOWN, SHOWN,
@@ -1522,12 +1525,9 @@ static void draw(u8 *q) {
   const char *text = buttons;
   if (view == ASK_DELETE) text = ask_delete;
   else if (view == ASK_REGISTER) text = empty(cursor) ? ask_register : ask_replace;
-  char *p = rf_copy_buttons(help, text, (u32)rf_box_confirm);
-  if (text == buttons && message) {
-    *p++ = '\n';
-    *rf_copy(p, message) = 0;
-  }
-  rf_draw_window(hud, &help_rect, help, ALPHA);
+  rf_copy_buttons(help, text, (u32)rf_box_confirm);
+  rf_draw_window(hud, &help_rect, text != buttons ? help : message ? message : "", ALPHA);
+  if (text == buttons) rf_hints(printer, LIST_X + LIST_W - 8, HELP_Y(top) + 9 + 4 * LINE, help);
 }
 
 static const char *const label = "Wardrobe";

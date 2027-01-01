@@ -515,7 +515,7 @@ test("the weapon card's rarity colour, slots and sharpness gauge, and the list i
     assert.ok(d.args[3]! + 16 <= edge, "the icons");
   }
   assert.ok(
-    f.rects.every((r) => r.y + r.h <= edge),
+    f.rects.every((r) => r.y + r.h <= edge || r.y >= f.box.bottom), // under it, the buttons' strip
     "the lines and scroll bar",
   );
 

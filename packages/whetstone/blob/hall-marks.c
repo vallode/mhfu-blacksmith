@@ -917,16 +917,11 @@ static void draw_hall(u32 hall) {
 static void draw_keys(u32 can_refresh) {
   fill(LIST_X, KEYS_Y, LIST_W + SHOWN_W, KEYS_H, 0x253912, 0xec);
   const u32 cross = rf_confirm_is_cross();
-  char *out;
-  if (scanning >= SCAN_FRAMES) { /* only the way out is left (refresh_pad) */
-    out = rf_copy(text, cross ? "~B00 Back" : "~B01 Back");
-    can_refresh = 0;
-  } else {
-    out = rf_copy(text, cross ? "~B01 Join" : "~B00 Join");
-  }
+  if (scanning >= SCAN_FRAMES) return; /* only the way out is left (refresh_pad) */
+  char *out = rf_copy(text, cross ? "~B01 Join" : "~B00 Join");
   if (can_refresh) out = rf_copy(out, wanted || scanning ? "   ~B07 Refreshing..." : "   ~B07 Refresh");
   *out = 0;
-  print(LIST_X + 8, KEYS_Y + 3, text, WHITE);
+  print(SHOWN_X + SHOWN_W - 8 - columns(text, out) * COLUMN, KEYS_Y + 3, text, WHITE);
 }
 
 static void side(s32 to) {

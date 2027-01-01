@@ -66,9 +66,7 @@ static u32 release_told;
 
 /* The window's text, built when it opens: up to 16 lines. */
 static char text[1024];
-static char footer[48];
 static u32 lines;
-static const char text_format[] = "%s";
 
 /* Copies `s`, ended with a 0 that the next put writes over; returns where that 0 is. */
 static char *put(char *p, const char *s) {
@@ -111,8 +109,6 @@ static void compose(void) {
     }
   }
   p[-1] = 0; /* no '\n' after the last */
-  char *f = put(footer, rf_confirm_is_cross() ? "~B01" : "~B00");
-  put(f, " :Close");
 }
 
 static void draw(u8 *hud) {
@@ -129,9 +125,6 @@ static void draw(u8 *hud) {
   rf_draw_window(hud, &box, text, 0xff);
   const u32 fy = y + 9 + (lines + 1) * ROW;
   rf_call8(rf_print, (u32)printer, X + 8, fy, (u32)"~C10Whetstone %s~C00", (u32)rf_version, 0, 0, 0);
-  /* The close hint at the right: its icon is two columns. */
-  rf_call8(rf_print, (u32)printer, X + WIDTH - 8 - 9 * ADVANCE, fy, (u32)text_format, (u32)footer,
-           0, 0, 0);
   if (rf_ratio_middle_done) rf_ratio_middle_done();
   hud[HUD_LAYER] = hud_layer;
   printer[PRINTER_LAYER] = text_layer;

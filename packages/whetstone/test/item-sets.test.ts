@@ -460,7 +460,7 @@ test("registering over a set and deleting one ask first; back cancels", () => {
   assert.ok(b.drawn.some((d) => d.startsWith("Replace this set")));
   b.frame(B.back);
   assert.ok(
-    b.drawn.some((d) => d.startsWith("~B01Load  ~B02Register")),
+    b.drawn.some((d) => d.startsWith("~B01 Load  ~B02 Register")),
     "back to the list",
   );
   b.frame(B.triangle);
@@ -584,7 +584,9 @@ test("on a disc whose confirm is ○, the help's icons swap", () => {
   const b = itemBox({ externs: { rf_box_confirm: 0x2000, rf_box_back: 0x4000 } });
   b.open();
   b.frame();
-  assert.ok(b.drawn.includes("~B00Load  ~B02Register\n~B03Delete  ~B07Name"));
+  assert.ok(
+    b.drawn.includes("~B00 Load  ~B02 Register") && b.drawn.includes("~B03 Delete  ~B07 Name"),
+  );
 });
 
 test("a set the pouch and the box can't fill is red, and so are the amounts they lack", () => {

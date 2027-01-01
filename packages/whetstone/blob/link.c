@@ -182,7 +182,6 @@ static u32 buttons(u32 b) {
     if (pressed == PRESSES) enter();
     return 0;
   }
-  if (state == CHECKING) return (b & RF_BUTTON_START) != 0;
   return (b & (rf_confirm_button() | RF_BUTTON_CIRCLE | RF_BUTTON_CROSS | RF_BUTTON_START)) != 0;
 }
 
@@ -258,7 +257,7 @@ static void draw(u8 *hud, u8 *printer) {
     p = put(p, "\n\n~B07 Undo   ~B06 Cancel");
     break;
   case CHECKING:
-    p = put(p, "Checking...\n\n~B06 Cancel");
+    p = put(p, "Checking...");
     break;
   case DONE_LINKED:
     p = put(p, "~C06Linked to ");
@@ -283,10 +282,6 @@ static void draw(u8 *hud, u8 *printer) {
   default:
     p = put(p, "Online went off. Turn it on and try again.\n\n");
     break;
-  }
-  if (state != ENTERING && state != CHECKING) {
-    p = put(p, confirm_glyph());
-    p = put(p, " Close");
   }
   *p = 0;
   rf_link_window(hud, text);

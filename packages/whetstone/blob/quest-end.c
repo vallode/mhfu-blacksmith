@@ -156,15 +156,14 @@ static void question(u8 *q) {
   } else {
     centred(ASK_Y + 10, "~C05End Quest~C00", 9);
   }
-  centred(ASK_Y + 10 + 6 * ASK_LINE, no ? " Yes    ~C02[No]~C00" : "~C02[Yes]~C00    No ", 13);
+  centred(ASK_Y + 10 + 6 * ASK_LINE, rf_answers(no), RF_ANSWER_COLUMNS);
 }
 
 /* The question's frame with `b` pressed: run()'s result, 0 while it's still up. */
 static s32 answer(u8 *q, u32 b) {
   const u32 back = rf_swap_mask((u32)rf_menu_back);
   const u8 was = no;
-  if (b & (RF_BUTTON_RIGHT | RF_BUTTON_DOWN)) no = 1;
-  else if (b & (RF_BUTTON_LEFT | RF_BUTTON_UP)) no = 0;
+  no = (u8)rf_answer_step(no, b);
   if (no != was) rf_play_sound(SOUND_MENU_MOVE);
   if (b & rf_swap_mask((u32)rf_menu_confirm)) {
     if (no) return (s32)back;

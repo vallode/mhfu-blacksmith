@@ -666,7 +666,7 @@ test("L+R+START pauses the quest and hands over the camera; START puts it back",
   near(g.looks.at(-1)!.eye, EYE, "held buttons");
   assert.ok(Math.abs(g.looks.at(-1)!.fov - FOV) < 1e-6);
   // The panel opens with it, on its Camera page; SELECT hides it, for the D-pad and L and R.
-  assert.equal(g.drawn.boxes.at(-1), " Camera~C00");
+  assert.ok(g.drawn.printed.includes("Camera"));
   g.frame(SELECT);
   const boxes = g.drawn.boxes.length;
   g.frame();
@@ -1094,17 +1094,17 @@ const press = (g: ReturnType<typeof game>, buttons: number) => {
   g.frame();
 };
 
-/** Photo mode started, the Hunter row on Hidden. */
+/** Photo mode started, the Hunter row on HIDDEN. */
 function hidden(options?: Parameters<typeof game>[0]) {
   const g = started(options); // on the Camera page
   for (let k = 0; k < 3; k++) press(g, DOWN);
   press(g, RIGHT);
-  assert.ok(g.drawn.printed.includes("Hidden"));
+  assert.ok(g.drawn.printed.includes("HIDDEN"));
   g.fillScene();
   return g;
 }
 
-test("Hunter: Hidden also takes out the particles the hunter made, such as the BBQ Spit's fire", () => {
+test("Hunter: HIDDEN also takes out the particles the hunter made, such as the BBQ Spit's fire", () => {
   const g = hidden();
   const own = [
     g.particle(7, 63),
@@ -1214,14 +1214,14 @@ test("the Camera page: focal length in a lens's stops, and the roll turns the pr
 
   // L and R turn the pages; Time's first row is Stopped.
   press(g, R);
-  assert.equal(g.drawn.boxes.at(-1), " Time~C00");
-  assert.ok(g.drawn.printed.includes("Stopped"));
+  assert.ok(g.drawn.printed.includes("Time"));
+  assert.ok(g.drawn.printed.includes("STOPPED"));
   press(g, R);
-  assert.equal(g.drawn.boxes.at(-1), " Effect~C00");
+  assert.ok(g.drawn.printed.includes("Effect"));
   press(g, R);
-  assert.equal(g.drawn.boxes.at(-1), " Camera~C00");
+  assert.ok(g.drawn.printed.includes("Camera"));
   press(g, L);
-  assert.equal(g.drawn.boxes.at(-1), " Effect~C00");
+  assert.ok(g.drawn.printed.includes("Effect"));
   assert.ok(g.drawn.windows > 0, "the controls' help");
 });
 
@@ -1384,7 +1384,7 @@ function gesturing(inTown = false) {
 
 test("Gesture has the hunter make one over and over with the game stopped, and leaves nothing behind", () => {
   const g = gesturing();
-  assert.ok(g.drawn.printed.includes("Off"));
+  assert.ok(g.drawn.printed.includes("OFF"));
   assert.equal(g.steps.length, 0);
   press(g, RIGHT);
   assert.ok(g.drawn.printed.includes("Wave"));
@@ -1594,7 +1594,7 @@ test("the Effect page draws its looks into the scene, and Hunter hides the hunte
   press(g, R);
   for (let k = 0; k < 3; k++) press(g, DOWN);
   press(g, RIGHT);
-  assert.ok(g.drawn.printed.includes("Hidden"));
+  assert.ok(g.drawn.printed.includes("HIDDEN"));
   g.fillScene();
   g.scene.crowd = true;
   g.scene.hunterCommands.length = 0;
@@ -1767,8 +1767,8 @@ test("without what the gear card draws with, its row isn't there", () => {
   const g = started();
   for (let k = 0; k < 4; k++) press(g, DOWN);
   press(g, RIGHT);
-  assert.ok(!g.drawn.printed.includes("Left"));
-  assert.ok(g.drawn.printed.includes("Reset"));
+  assert.ok(!g.drawn.printed.includes("LEFT"));
+  assert.ok(g.drawn.printed.includes("RESET"));
 });
 
 test("without the game's list window or the HUD's text SELECT puts the camera back, as before the panel", () => {

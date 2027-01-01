@@ -479,7 +479,7 @@ test("the Felyne greets the hunter in her box, and other NPCs talk as they do", 
   assert.equal(h.gameTalks(), 2);
   h.open();
   assert.match(h.text(), /^Guild Perks\nMeow! Spend your Guild\nPoints on perks that\n/);
-  assert.match(h.text(), /\n\n See the perks\n Leave$/, "a line each: the box is 22 columns");
+  assert.match(h.text(), /\n\n See the perks$/, "a line each: the box is 22 columns");
   assert.ok(
     h
       .text()
@@ -581,14 +581,14 @@ test("the chart: islands round the Guild Hall, and the chosen perk's panel", () 
   h.press(UP);
   assert.equal(h.shown().at(-4), "Connections");
   assert.match(h.shown().at(-2)!, /Quests pay 10% more zenny/);
-  assert.equal(h.shown().at(-1), " Buy   Leave");
+  assert.equal(h.shown().at(-1), " Buy");
   h.press(CROSS);
   assert.deepEqual(h.sounds, [21], "800 GP: too dear");
   // Resilience comes after Iron Skull, not owned: its price faded, no Buy.
   goTo(h, "Resilience", "Connections");
   assert.deepEqual(h.shown().slice(-4, -2), ["Resilience", "1,500 GP"]);
   assert.equal(h.raw().at(-3), "~C101,500 GP~C00");
-  assert.equal(h.shown().at(-1), " Leave");
+  assert.ok(!h.shown().includes(" Buy"), "no button does anything, so none is named");
 
   // Exploring: seals stay at full opacity all the way to the card border, and nothing is drawn
   // past it.
@@ -710,7 +710,7 @@ test("Master Surveyor wants every survey; bought, a refund gives its price back"
     "~C00Surveys 7/7  ~C00200,000 GP",
     "white met gate and affordable cost",
   );
-  assert.equal(h.shown().at(-1), " Buy   Leave");
+  assert.equal(h.shown().at(-1), " Buy");
   h.press(CROSS);
   assert.equal(h.points(), 50000);
   assert.equal(h.total(), 250000, "the game's count isn't spent: the Village board reads it");
@@ -719,7 +719,7 @@ test("Master Surveyor wants every survey; bought, a refund gives its price back"
   const s = h.shown();
   assert.equal(s[1], "Guild Points 50,000");
   assert.deepEqual(s.slice(-4, -2), ["Master Surveyor", "Owned"]);
-  assert.equal(s.at(-1), " Refund 200,000 GP   Leave");
+  assert.equal(s.at(-1), " Refund 200,000 GP");
   h.press(CROSS);
   assert.equal(h.points(), 50000, "owned: not bought again");
   assert.deepEqual(h.sounds, [21, 25, 21]);
@@ -730,7 +730,7 @@ test("Master Surveyor wants every survey; bought, a refund gives its price back"
     h.press(k % 4 < 2 ? UP : RIGHT);
   assert.match(h.chosen()!, /Survey$/);
   assert.notEqual(h.chosen(), "Volcano Survey");
-  assert.equal(h.shown().at(-1), " Leave", "no refund offered");
+  assert.ok(!h.shown().some((s) => /Refund/.test(s)), "no refund offered");
   h.press(TRIANGLE);
   assert.equal(h.points(), 50000);
   assert.deepEqual(h.sounds.slice(-1), [21]);
@@ -763,7 +763,7 @@ test("too few points: refused, the cost in red", () => {
   assert.equal(h.points(), 299);
   assert.deepEqual(h.perks(), []);
   assert.deepEqual(h.sounds, [21]);
-  assert.equal(h.shown().at(-1), " Buy   Leave");
+  assert.equal(h.shown().at(-1), " Buy");
 });
 
 test("a talk that ends without her (a load) lets go of the input", () => {
@@ -1031,7 +1031,7 @@ test("SELECT lists the islands; ○ or × goes to one's first perk, back closes 
   assert.ok(!s.includes("Hunter's Pact"), "the Pact's only with Hunter's Pact");
   assert.ok(s.includes("Quest Rewards"));
   assert.equal(h.icons.length, 0, "no seal's icon over the list");
-  assert.equal(s.at(-1), " Go   Back");
+  assert.equal(s.at(-1), " Go");
   // Down past the Guild Hall to the Field Pouch (the list's fourth), and there.
   for (const b of [DOWN, DOWN, DOWN]) h.press(b);
   h.press(CROSS);
@@ -1263,7 +1263,7 @@ test("the design board: the seals, the gates' marks, and a page of fills; × goe
   assert.equal(s[1], "Left and right turn the page  1 of 3");
   assert.deepEqual(s.slice(2, 5), ["Owned", "Open", "Locked"]);
   assert.ok(s.some((l) => /^Keystone \d+ fills$/.test(l)));
-  assert.equal(s.at(-1), " The chart   Leave");
+  assert.equal(s.at(-1), " The chart");
   assert.deepEqual(
     h.icons.map(([item, , , , alpha]) => [item, alpha]),
     [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x60, 0x60, 0x60].map((a) => [863, a]),
@@ -1314,7 +1314,7 @@ test("the design board: the seals, the gates' marks, and a page of fills; × goe
   assert.deepEqual(h.perks(), ["Field Pouch", "Fresh Paint"]);
   assert.equal(h.points(), 98000);
 
-  // Lasting Paint wants 99 Paintballs: the deposit slip first; back closes it, × pays.
+  // Lasting Paint wants 99 Paintballs: the deposit slip first; back or No closes it, Yes pays.
   goTo(h, "Lasting Paint", "Fresh Paint");
   assert.equal(h.shown().at(-3), "HR 4     120/99  39,000 GP", "the item's icon in the gap");
   assert.ok(h.icons.some(([item]) => item === 64));
@@ -1328,9 +1328,14 @@ test("the design board: the seals, the gates' marks, and a page of fills; × goe
   assert.ok(!h.shown().includes("Deposit"));
   h.press(CROSS);
   h.press(CROSS);
+  assert.equal(h.perks().length, 2, "on No: pressed twice, nothing is paid");
+  assert.ok(!h.shown().includes("Deposit"));
+  h.press(CROSS);
+  h.press(LEFT);
+  h.press(CROSS);
   assert.deepEqual(h.perks(), ["Field Pouch", "Fresh Paint", "Lasting Paint"]);
   assert.equal(h.points(), 59000);
-  assert.equal(h.shown().at(-1), " Refund 39,000 GP, not the deposit   Leave");
+  assert.equal(h.shown().at(-1), " Refund 39,000 GP, not the deposit");
   // Refunded: its price back, not the deposit; the next deposit wants more than is left.
   h.press(TRIANGLE);
   assert.equal(h.points(), 98000);

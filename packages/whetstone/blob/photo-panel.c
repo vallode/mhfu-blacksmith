@@ -25,7 +25,7 @@ enum {
 };
 #define PAGES 3
 #define PAGE_ROWS 7
-static const char *const page_titles[PAGES] = {" Camera~C00", " Time~C00", " Effect~C00"};
+static const char *const page_titles[PAGES] = {"Camera", "Time", "Effect"};
 static const u8 page_rows[PAGES][PAGE_ROWS + 1] = {
     {FOCAL, ROLL, SPEED, HUNTER, GESTURE, CARD, RESET, ROWS},
     {TIME, STEP, ROWS},
@@ -35,14 +35,14 @@ static const char *const row_names[ROWS] = {
     "Focal length", "Roll", "Camera speed", "Hunter", "Gesture", "Gear card", "Reset camera", "Time",
     "Next frame", "Filter", "Exposure", "Contrast", "Highlights", "Vignette", "Grain", "Frame",
 };
-static const char *const speed_names[3] = {"Slow", "Normal", "Fast"};
+static const char *const speed_names[3] = {"SLOW", "NORMAL", "FAST"};
 static const float speed_scale[3] = {0.35f, 1.0f, 2.5f};
-static const char *const rate_names[5] = {"Stopped", "1/8", "1/4", "1/2", "Normal"};
+static const char *const rate_names[5] = {"STOPPED", "1/8", "1/4", "1/2", "NORMAL"};
 static const u8 rate_period[5] = {0, 8, 4, 2, 1};
-static const char *const filter_names[FILTERS] = {"Normal", "Warm", "Cool", "Faded",
-                                                  "Mono", "Sepia", "Noir"};
-static const char *const bar_names[BARS] = {"Off", "2.39:1", "2:1", "4:3", "1:1"};
-static const char *const card_names[3] = {"Off", "Left", "Right"};
+static const char *const filter_names[FILTERS] = {"NORMAL", "WARM", "COOL", "FADED",
+                                                  "MONO", "SEPIA", "NOIR"};
+static const char *const bar_names[BARS] = {"OFF", "2.39:1", "2:1", "4:3", "1:1"};
+static const char *const card_names[3] = {"OFF", "LEFT", "RIGHT"};
 #define MAX_ROLL 45
 #define LEVELS 5 /* exposure, contrast, highlights: -5 to 5; vignette and grain: 0 to 5 */
 
@@ -219,7 +219,11 @@ static char row_text[PAGE_ROWS][NAME_ROOM] __attribute__((aligned(4)));
 static const char *name_list[PAGE_ROWS];
 static char value[16];
 static const char value_format[] = "~C05%s~C00";
-static const char pages_format[] = "~B04%d/%d~B05";
+static const char text_format[] = "%s";
+static const char no_title[] = "";
+static const char button_l[] = "~B04", button_r[] = "~B05";
+static const char tab_format[] = "~C05%s~C00  %d/%d"; /* as the settings' tabs */
+#define TAB_EXTRA 5 /* the columns after the name */
 /* The HUD draws 10 button icons a frame, the title's two among them: the help keeps to 8. */
 static const char *const help = "~B09 Choose        ~B08 Move\n~B02~B01 Height    ~B03~B00 Distance\n~B07 Hide panel    ~B06 End";
 /* The same while Swap × and ○ is on: the buttons stay, and ~B00 and ~B01 draw each other. */
@@ -246,18 +250,18 @@ static const char *value_of(u32 row) {
     }
     case ROLL: return number(roll, 1);
     case SPEED: return speed_names[speed];
-    case HUNTER: return looks.hunter_hidden ? "Hidden" : "Shown";
+    case HUNTER: return looks.hunter_hidden ? "HIDDEN" : "SHOWN";
     case GESTURE: return gestures[gesture].name;
     case CARD: return card_names[looks.card];
-    case RESET: return "Reset";
+    case RESET: return "RESET";
     case TIME: return rate_names[rate];
-    case STEP: return "Step";
+    case STEP: return "STEP";
     case FILTER: return filter_names[looks.filter];
     case EXPOSURE: return number(looks.exposure, 1);
     case CONTRAST: return number(looks.contrast, 1);
     case HIGHLIGHTS: return number(looks.highlights, 1);
-    case VIGNETTE: return looks.vignette ? number(looks.vignette, 0) : "Off";
-    case GRAIN: return looks.grain ? number(looks.grain, 0) : "Off";
+    case VIGNETTE: return looks.vignette ? number(looks.vignette, 0) : "OFF";
+    case GRAIN: return looks.grain ? number(looks.grain, 0) : "OFF";
     default: return bar_names[looks.bars];
   }
 }
@@ -293,9 +297,12 @@ static void draw_panel(u8 *q) {
     u32 x, y, w, h, text_x, text_y, title_y;
   } l = {LIST_X,     LIST_Y,        RF_LIST_WIDTH(LIST_COLUMNS), LINE * (tall + 1) + 0x10,
          LIST_X + 8, LIST_Y + 0x19, LIST_Y + RF_LIST_TITLE_Y};
-  rf_list_window(q, l.x, l.y, l.w, tall, n, name_list, page_titles[tab], (u32)-1);
-  rf_call8(rf_print, (u32)printer, (u32)(l.x + l.w - 8 - 5 * ADVANCE - 2 * GLYPH), l.title_y,
-           (u32)pages_format, tab + 1, pages(), 0, 0);
+  rf_list_window(q, l.x, l.y, l.w, tall, n, name_list, no_title, (u32)-1);
+  /* L, the page's name in the middle and which it is, R. */
+  rf_call8(rf_print, (u32)printer, l.x + 8, l.title_y, (u32)text_format, (u32)button_l, 0, 0, 0);
+  rf_call8(rf_print, (u32)printer, l.x + l.w / 2 - (rf_columns(page_titles[tab]) + TAB_EXTRA) * ADVANCE / 2,
+           l.title_y, (u32)tab_format, (u32)page_titles[tab], tab + 1, pages(), 0);
+  rf_call8(rf_print, (u32)printer, l.x + l.w - 8 - GLYPH, l.title_y, (u32)text_format, (u32)button_r, 0, 0, 0);
   for (u32 k = 0; k < n; k++) {
     const char *v = value_of(rows[k]);
     const u32 x = l.x + VALUE_X - rf_columns(v) * ADVANCE / 2;

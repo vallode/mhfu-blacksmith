@@ -557,6 +557,8 @@ It's FUComplete's; `pnpm play eu` and `pnpm play jp` are the others.
 replay of whatever breaks: [`docs/hunting-bugs.md`](docs/hunting-bugs.md).
 `pnpm hunt compare` takes pictures of the game's screens before and after a
 change: [`docs/screenshots.md`](docs/screenshots.md).
+What Whetstone draws in the game, and the standard for it, is in the UI book:
+[`docs/ui.md`](docs/ui.md), with pictures from `pnpm hunt book`.
 
 ## Tests
 

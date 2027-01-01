@@ -84,12 +84,9 @@
       "Sealing...": "Sellando...",
       "Ready": "Listo",
       "Ready?": "¿Listo?",
-      "~B05~C10 Terms  ": "~B05~C10 Pago  ",
-      "~B03~C10 Redraw ": "~B03~C10 Otra ",
       "You decide  ": "Tú decides  ",
       "Host decides  ": "Decide el anfitrión  ",
       " ready  ": " listos  ",
-      "~B09~C10 Choose  ": "~B09~C10 Elegir  ",
       " Seal": " Sellar",
       " Hunt": " Cazar",
       " Not yet": " Aún no",
@@ -106,7 +103,10 @@
       "~C02Killed, not captured: no pay": "~C02Muerto, no capturado: sin paga",
       "~C02Butterfingers: dropped": "~C02Manazas: se te cayó",
       "~C02It fell unbroken: the pact fails the quest": "~C02Cayó sin romperse: el pacto anula la misión",
-      "~C02You were noticed: the pact fails the quest": "~C02Te han visto: el pacto anula la misión"
+      "~C02You were noticed: the pact fails the quest": "~C02Te han visto: el pacto anula la misión",
+      "~B05~C00 Terms  ": "~B05~C00 Pago  ",
+      "~B03~C00 Redraw ": "~B03~C00 Otra ",
+      "~B09~C00 Choose  ": "~B09~C00 Elegir  "
     }
   }
 }

@@ -10,8 +10,6 @@
       "spent. Wrong, two whisks drop. A bluffing rival looks shifty.": "carta. Si fallas, pierdes dos. Un rival que miente disimula.",
       "~C05Which Chef cooks?~C00": "~C05¿Qué chef cocina?~C00",
       "~C10 Lv": "~C10 NV",
-      " Cook   ": " Cocinar   ",
-      " Back   ~B02 Rules": " Atrás   ~B02 Reglas",
       "Chef": "Chef",
       "COOK-OFF!": "¡DUELO!",
       "So this is Pokke's famous kitchen?\nI've tasted better at a hot spring stall!": "¿Esta es la famosa cocina de Pokke?\n¡He comido mejor en un puesto termal!",
@@ -52,7 +50,8 @@
       "Pit one of your Chefs against\na rival chef in a cook-off.\nYour Chef earns experience.": "Enfrenta a uno de tus chefs con\nun chef rival en un duelo. Tu\nchef gana experiencia.",
       "Opens once you clear the\nVillage's 3-star urgent quest.": "Se abre al superar la misión\nurgente de 3 estrellas de la\naldea.",
       "A cook-off needs two Chefs in\nthe kitchen: yours, and one to\nplay the rival.": "Un duelo necesita dos chefs en\nla cocina: el tuyo y otro que\nhaga de rival.",
-      "Your Chefs need a break. Sleep\nin your House or end a quest\nfor another cook-off.": "Tus chefs necesitan descansar.\nDuerme en casa o acaba una\nmisión para otro duelo."
+      "Your Chefs need a break. Sleep\nin your House or end a quest\nfor another cook-off.": "Tus chefs necesitan descansar.\nDuerme en casa o acaba una\nmisión para otro duelo.",
+      " Cook   ~B02 Rules": " Cocinar   ~B02 Reglas"
     },
     "early-tigrex.o": {
       "Oh my! That Tigrex...\nThe one that came\ndown on the Snowy\nMountains? You\nbrought it down!": "¡Vaya! Ese Tigrex... ¿El\nque bajó de las Montañas\nnevadas? ¡Has acabado con\nél!",
@@ -160,7 +159,6 @@
       "In progress (": "En curso (",
       "Request fulfilled!": "¡Encargo cumplido!",
       "Sent to your Item Box:": "Enviado a tu Caja de objetos:",
-      " OK": " OK",
       "Deliver from Item Box?": "¿Entregar desde la Caja?",
       "Post fresh requests?": "¿Poner nuevos encargos?",
       "Slips with progress stay up.": "Los ya empezados se quedan.",

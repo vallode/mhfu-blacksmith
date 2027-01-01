@@ -604,10 +604,10 @@ static char help[192];
  * The help, as a disc that confirms on × has it: rf_copy_buttons gives it the
  * disc's own. ~B00 is ○, ~B01 ×, ~B02 △, ~B03 □ and ~B07 SELECT.
  */
-static const char *const hints = "~B01Load  ~B02Register\n~B03Delete  ~B07Name";
-static const char *const ask_register = "Register the pouch\nas this set?\n\n~B01Yes  ~B00No";
-static const char *const ask_replace = "Replace this set\nwith the pouch?\n\n~B01Yes  ~B00No";
-static const char *const ask_delete = "Delete this set?\n\n\n~B01Yes  ~B00No";
+static const char *const hints = "~B01 Load  ~B02 Register\n~B03 Delete  ~B07 Name";
+static const char *const ask_register = "Register the pouch\nas this set?\n\n~B01 Yes  ~B00 No";
+static const char *const ask_replace = "Replace this set\nwith the pouch?\n\n~B01 Yes  ~B00 No";
+static const char *const ask_delete = "Delete this set?\n\n\n~B01 Yes  ~B00 No";
 static const char *const empty_set = "~C10Empty~C00";
 static const char text_format[] = "%s";
 
@@ -699,12 +699,9 @@ static void draw(u8 *q) {
   const char *text = hints;
   if (view == ASK_DELETE) text = ask_delete;
   else if (view == ASK_REGISTER) text = count(cursor) ? ask_replace : ask_register;
-  p = rf_copy_buttons(help, text, (u32)rf_box_confirm);
-  if (text == hints && message) {
-    *p++ = '\n';
-    *rf_copy(p, message) = 0;
-  }
-  rf_draw_window(hud, &help_rect, help, ALPHA);
+  rf_copy_buttons(help, text, (u32)rf_box_confirm);
+  rf_draw_window(hud, &help_rect, text != hints ? help : message ? message : "", ALPHA);
+  if (text == hints) rf_hints(printer, LIST_X + LIST_W - 8, HELP_Y(top) + 9 + 3 * LINE, help);
 }
 
 static const char *const label = "Item Sets";

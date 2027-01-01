@@ -1184,6 +1184,11 @@ test("a delivery takes exactly its count across stacks, then pays", () => {
   assert.ok(h.printed(/Deliver from Item Box\?/));
   assert.equal(h.added.length, 0, "asked first");
   h.press(BUTTON.cross);
+  assert.equal(h.added.length, 0, "on No: pressed twice, nothing goes");
+  assert.ok(h.printed(/Deliver from Box/));
+  h.press(BUTTON.cross);
+  h.press(BUTTON.left);
+  h.press(BUTTON.cross);
   assert.deepEqual(
     [h.box(0), h.box(1), h.box(2)],
     [
@@ -1209,6 +1214,7 @@ test("saying no, or the box running short, delivers nothing", () => {
   assert.ok(h.printed(/Deliver from Box/));
   h.press(BUTTON.cross);
   h.setBox(0, 520, 2);
+  h.press(BUTTON.left);
   h.press(BUTTON.cross);
   assert.deepEqual(h.box(0), [520, 2]);
   assert.equal(h.added.length, 0);
@@ -1235,6 +1241,7 @@ test("a delivery whose crate fits only after taking the delivered stack succeeds
   h.setBox(0, 520, 3); // exact stack: taking 3 frees slot 0 for the crate
   h.openBoard();
   h.press(BUTTON.cross);
+  h.press(BUTTON.left);
   h.press(BUTTON.cross);
   assert.deepEqual(h.box(0), [0, 0]);
   assert.deepEqual(h.added, [[206, 2]]);
@@ -1248,6 +1255,7 @@ test("a delivery whose crate won't fit keeps the items", () => {
   h.setBox(0, 520, 9);
   h.openBoard();
   h.press(BUTTON.cross);
+  h.press(BUTTON.left);
   h.press(BUTTON.cross);
   assert.deepEqual(h.box(0), [520, 9]);
   assert.equal(h.added.length, 0);

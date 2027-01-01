@@ -1193,7 +1193,6 @@ static void fill(u8 *hud, s32 x, s32 y, s32 w, s32 h, u32 rgb, u32 alpha) {
 }
 
 static void draw_width(u8 *hud, u8 *printer) {
-  (void)printer;
   const int wider = kx != ONE;
   /* In the frame's own pixels: the stretch puts its sides on the screen's. */
   rf_ratio_hold();
@@ -1218,8 +1217,6 @@ static void draw_width(u8 *hud, u8 *printer) {
   char *p = rf_copy(width_text, "~C05HUD width~C00   ");
   p = rf_copy(p, width_names[width_choice()]);
   p = rf_copy(p, "\n");
-  const int cross = rf_confirm_is_cross();
-  p = rf_copy(p, cross ? "~B09 Move   ~B01 OK   ~B00 Cancel\n" : "~B09 Move   ~B00 OK   ~B01 Cancel\n");
   if (!wider) p = rf_copy(p, "Only on screens wider than 16:9.");
   *p = 0;
   /* Field by field: an initializer with these sums would be a memcpy, which the blob hasn't. */
@@ -1231,6 +1228,8 @@ static void draw_width(u8 *hud, u8 *printer) {
   box.text_x = (s16)(box.x + 8), box.text_y = (s16)(box.y + 9);
   box.line_height = WINDOW_ROW;
   rf_draw_window(hud, &box, width_text, 0xff);
+  rf_hints(printer, box.x + WINDOW_W - 8u, box.text_y + (WINDOW_LINES - 1) * WINDOW_ROW,
+           rf_confirm_is_cross() ? "~B09 Move  ~B01 OK" : "~B09 Move  ~B00 OK");
 }
 
 /* Left and right move the sides; confirm or START keeps them, back puts them as they were. */

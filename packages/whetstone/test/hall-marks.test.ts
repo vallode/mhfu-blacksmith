@@ -820,7 +820,7 @@ test("on a disc where ○ confirms, × is the one given back", () => {
     g.frame(0);
   }
   assert.equal(g.press(CROSS | CIRCLE), CROSS);
-  assert.equal(g.frame(0).keys, "~B01 Back");
+  assert.equal(g.frame(0).keys, "", "joining is off, and back is never said");
 });
 
 test("a scan that never ends lets the hunter leave after ten seconds", () => {
@@ -835,7 +835,7 @@ test("a scan that never ends lets the hunter leave after ten seconds", () => {
   }
   assert.ok(frames > 280 && frames <= 300, `${frames} frames at 30 a second`);
   assert.equal(g.press(CROSS), 0);
-  assert.equal(g.frame(0).keys, "~B00 Back", "the one button that works");
+  assert.equal(g.frame(0).keys, "");
 });
 
 test("SELECT anywhere but on the list is the game's, and doesn't scan", () => {
