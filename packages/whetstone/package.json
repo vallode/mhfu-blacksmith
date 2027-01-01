@@ -30,13 +30,13 @@
   },
   "devDependencies": {
     "@types/node": "^22",
-    "@types/three": "^0.187.0",
+    "@types/three": "^0.188.0",
     "blacksmith": "workspace:*",
     "buffer": "6.0.3",
     "esbuild": "0.28.2",
     "game-data": "workspace:*",
     "sharp": "0.35.6",
-    "three": "^0.187.0",
+    "three": "^0.188.0",
     "tsx": "^4.23.16",
     "typescript": "^5"
   }
