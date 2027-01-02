@@ -120,6 +120,7 @@ menus:
     pnpm --filter whetstone hunt party hud-display
     pnpm --filter whetstone hunt party herd-breaker
     pnpm --filter whetstone hunt party hunt-share
+    pnpm --filter whetstone hunt party lan
     pnpm --filter whetstone hunt party layered-armor --whetstone <folder>
 
 A test takes about four minutes. After each part it checks that all four games
@@ -203,6 +204,12 @@ checks which of the HUD's parts every game shows: at rest, at 60% and 30% health
 
 `herd-breaker` puts a Bullfango's charge on each of two hunters, without the Guild perk and with it,
 and checks that the guest reacts as the host does.
+
+`lan` is [LAN play](online-play.md#lan-play): the local server has nothing of Whetstone's in it
+(`apps/adhoc-server/test/plain.ts`), and each `ppsspp.ini` names a local address. Four meet in a hall, hunt with no
+wait for a vote and come home; then one's settings name a public server, which the hall must refuse. The
+games' packets go through a relay: several PPSSPPs on one machine can't use direct connections, as LAN play
+should. With packet relay on Yes in those settings, the list of halls must warn of it.
 
 `hunt-share` links two hunters to made-up Discord accounts in the test's own server, hurts the monster
 in the game that runs it, has the second hunter faint to it, and reads both hunts

@@ -889,7 +889,7 @@ const DISC_MODS: readonly StaticMod<LateContext>[] = [
     apply: ({ game, edits }) => applySixHunters(game, edits),
   },
   // Every disc is offline, after the other patches so none of them reads it,
-  // but with online play (Whetstone's server only), or for testing more than
+  // but with online play (Whetstone's server or LAN), or for testing more than
   // four hunters online (`options.online`, six hunters), which keep it
   // whether or not they go in on this disc.
   {

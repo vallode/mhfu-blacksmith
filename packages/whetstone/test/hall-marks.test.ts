@@ -66,6 +66,7 @@ const EXTERNS = {
   rf_hall_links: LINKS,
   /** ppsspp-setup.c's: PPSSPP's settings are written, and wait for the next start. */
   rf_setup_waits: 0x08a8f000,
+  rf_setup_local: 0x08a8f008,
   /** hall-entry.c's: the join without a dialog, and whether the hall filled up meanwhile. */
   rf_hall_join: 0x08a8f010,
   rf_hall_filled: 0x08a8f020,
@@ -155,7 +156,9 @@ function game(more: Record<string, number> = {}, objects: Objects = []) {
   });
   const { cpu, arg } = g;
   let waits = 0;
+  let local = 0;
   cpu.native.set(EXTERNS.rf_setup_waits, () => waits);
+  cpu.native.set(EXTERNS.rf_setup_local, () => local);
   const hooks = g.hooks!;
   const stub = (target: number) => hooks.calls[CALLS.indexOf(target as (typeof CALLS)[number])]!;
   /** hall-entry.c's: whether it takes a join, those it was offered, and whether the hall filled up. */
@@ -308,6 +311,11 @@ function game(more: Record<string, number> = {}, objects: Objects = []) {
     set waits(value: number) {
       waits = value;
     },
+    set local(value: number) {
+      local = value;
+    },
+    lan: () => cpu.call(g.symbol("rf_online_lan"), []) !== 0,
+    judged: () => cpu.call(g.symbol("rf_online_judged"), []) !== 0,
     set list(entries: Entry[]) {
       list = entries;
     },
@@ -1299,6 +1307,81 @@ test("departing with this hunter's own login lost, an error or an empty list, no
   }
 });
 
+test("departing on a LAN, where nobody lists a beacon, an empty list means the last of the others has gone", () => {
+  const p = departing([3, 6]);
+  p.g.local = 1;
+  p.g.list = [];
+  p.g.scan();
+  assert.equal(p.g.lan(), true);
+  p.g.peers = [p.mac(0)];
+  assert.deepEqual(p.at(10), [3, 6]);
+  p.g.peers = [];
+  assert.deepEqual(p.at(13), [3, 6]);
+  assert.deepEqual(p.at(17), [3, 6]);
+  assert.deepEqual(p.at(18), [FAILED, 6]);
+});
+
+test("departing on a LAN, everyone off the list at once is this hunter's own login lost: nobody is given up on", () => {
+  const p = departing([3, 6, 3]);
+  p.g.local = 1;
+  p.g.list = [];
+  p.g.scan();
+  p.g.peers = [p.mac(0), p.mac(2)];
+  assert.deepEqual(p.at(10), [3, 6, 3]);
+  p.g.peers = [];
+  assert.deepEqual(p.at(12), [3, 6, 3]);
+  assert.deepEqual(p.at(40), [3, 6, 3]);
+});
+
+test("departing on a LAN with an empty list from the start, only a party's one other hunter has gone", () => {
+  const two = departing([3, 6]);
+  two.g.local = 1;
+  two.g.list = [];
+  two.g.scan();
+  two.g.peers = [];
+  assert.deepEqual(two.at(10), [3, 6]);
+  assert.deepEqual(two.at(15), [FAILED, 6]);
+  // In a party of three it's this hunter's own login, even straight after one of two.
+  const three = departing([3, 6, 3]);
+  three.g.local = 1;
+  three.g.list = [];
+  three.g.scan();
+  three.g.peers = [three.mac(0)];
+  three.at(10);
+  three.at(15);
+  three.depart(2);
+  three.g.peers = [];
+  for (const second of [2, 12, 16, 40]) assert.deepEqual(three.at(second), [3, 6, 3]);
+});
+
+test("departing on a LAN, one whose link is up and then leaves counts as gone too", () => {
+  const p = departing([6, 6, 3]);
+  p.g.local = 1;
+  p.g.list = [];
+  p.g.scan();
+  p.g.peers = [p.mac(0), p.mac(2)];
+  p.at(10);
+  p.g.peers = [p.mac(2)];
+  p.at(11);
+  p.g.peers = [];
+  assert.deepEqual(p.at(12), [6, 6, 3]);
+  assert.deepEqual(p.at(17), [6, 6, FAILED]);
+});
+
+test("departing on a LAN, hunters who leave one by one are all given up on", () => {
+  const p = departing([3, 6, 3]);
+  p.g.local = 1;
+  p.g.list = [];
+  p.g.scan();
+  p.g.peers = [p.mac(0), p.mac(2)];
+  p.at(10);
+  p.g.peers = [p.mac(2)];
+  assert.deepEqual(p.at(11), [3, 6, 3]);
+  p.g.peers = [];
+  assert.deepEqual(p.at(12), [3, 6, 3]);
+  assert.deepEqual(p.at(17), [FAILED, 6, FAILED]);
+});
+
 test("a wait from an earlier quest doesn't count in the next, its clock on or started over", () => {
   for (const next of [100, 2]) {
     const p = departing([3, 6]);
@@ -1681,4 +1764,77 @@ test("□ opens the languages in the list's place, with the buttons kept from th
   g.press(SQUARE);
   for (let k = 0; k < 4; k++) g.press(0);
   assert.equal(g.press(START), START);
+});
+
+test("without the beacon, a local ad hoc server opens the hall list with plain marks and sends no ROSTER_ASK", () => {
+  const g = game();
+  g.list = [
+    [hall(0), [2, 1, 2, 3, 4, 5]],
+    [hall(3), [2, 1, 2, 3, 4, 6]],
+  ];
+
+  // Public or missing server: still refused.
+  assert.equal(g.judged(), false);
+  assert.deepEqual(g.scan(), []);
+  assert.equal(g.judged(), true);
+  g.call(BEGIN, [1, 0x089b2840]);
+  assert.equal(g.judged(), false, "the next hall's net may be on another server");
+  assert.equal(g.cpu.u8(NET_FAILED), 1);
+  assert.equal(g.lan(), false);
+
+  // Local server: allowed on LAN, occupied marks fall back to the plain scan.
+  g.cpu.setU8(NET_FAILED, 0);
+  g.local = 1;
+  assert.deepEqual(g.scan(), ["MHP2Q000", "MHP2Q003"]);
+  assert.equal(g.cpu.u8(NET_FAILED), 0);
+  assert.equal(g.lan(), true);
+  const f = g.frame(0);
+  assert.equal(f.rows[0], "▶01 ●");
+  assert.equal(f.rows[1], "-02");
+  assert.equal(f.rows[3], "04 ●");
+  assert.deepEqual(f.lines, ["Hall 01", "Hunters inside"]);
+  assert.deepEqual(g.shown(1), ["Hall 02", "Empty"]);
+
+  // With packet relay on Yes, which PPSSPP's own server doesn't have, every hall's window says so.
+  g.call(BEGIN, [1, 0x089b2840]);
+  g.local = 2;
+  g.scan();
+  assert.equal(g.lan(), true);
+  const WARNING = [
+    "Packet relay is on",
+    "For LAN play, everyone should",
+    "turn it off: close the game and",
+    "set it to No in PPSSPP's",
+    "Networking settings.",
+  ];
+  assert.deepEqual(g.shown(0), ["Hall 01", "Hunters inside", ...WARNING]);
+  assert.deepEqual(g.shown(1), ["Hall 02", "Empty", ...WARNING]);
+  g.call(BEGIN, [1, 0x089b2840]);
+  g.local = 1;
+  g.scan();
+  assert.deepEqual(g.shown(1), ["Hall 02", "Empty"]);
+
+  // A refresh doesn't read PPSSPP's settings again; the hall's next net does.
+  g.local = 0;
+  assert.deepEqual(g.scan(), ["MHP2Q000", "MHP2Q003"]);
+  g.call(BEGIN, [1, 0x089b2840]);
+  assert.deepEqual(g.scan(), []);
+  g.cpu.setU8(NET_FAILED, 0);
+  g.local = 1;
+  assert.deepEqual(g.scan(), ["MHP2Q000", "MHP2Q003"]);
+
+  // Inside a LAN hall, Select Destination doesn't ask a missing server for a roster.
+  g.online();
+  for (let k = 0; k < 20; k++) g.press(0); // close the initial scan's list
+  for (let k = 0; k < 5; k++) {
+    g.frame(0, OTHER);
+    g.press(0);
+  }
+  assert.deepEqual(g.sent, []);
+
+  // A later scan with Whetstone's beacon present (e.g. local Node server) isn't LAN mode.
+  g.list = [BEACON, header([0], 1), ...hunter(0, 0, "Anna", 2), [hall(0), [2, 1, 2, 3, 4, 5]]];
+  assert.deepEqual(g.scan(), ["WHTSTN01", "MHP2Q000"]);
+  assert.equal(g.lan(), false);
+  assert.deepEqual(g.shown(0), ["Hall 01", "In the hall", "Anna"]);
 });
