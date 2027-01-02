@@ -8,7 +8,7 @@
  * equipment fills too.
  */
 
-/* The names' getters, name(_, id), by part (wardrobe.ts), and the HUD's icons and fill; weak: 0
+/* The names' getters, name(_, id), by part (wardrobe.ts), and the HUD's icons; weak: 0
  * where not found, and there's no card. */
 __attribute__((weak)) extern const u8 rf_wardrobe_legs_name[];
 __attribute__((weak)) extern const u8 rf_wardrobe_head_name[];
@@ -18,7 +18,6 @@ __attribute__((weak)) extern const u8 rf_wardrobe_waist_name[];
 __attribute__((weak)) extern const u8 rf_wardrobe_melee_name[];
 __attribute__((weak)) extern const u8 rf_wardrobe_ranged_name[];
 __attribute__((weak)) extern const u8 rf_equipment_icon[];
-__attribute__((weak)) extern const u8 rf_fill[];
 /* Wardrobe's, Hide helmet's and the smithy's weapon names', where they're on the disc. */
 __attribute__((weak)) void rf_wardrobe_shown(u32 p, u32 real, u32 sex, struct shown_piece *out);
 __attribute__((weak)) u32 rf_helmet_hidden(void);
@@ -79,7 +78,7 @@ static const u8 card_order[DYE_PIECES] = {DYE_WEAPON, 1, 2, 3, 4, 0};
 static const u8 card_types[DYE_WEAPON] = {3, 4, 0, 1, 2};
 
 static int has_card(void) {
-  return has_panel() && rf_equipment_icon && rf_fill && rf_wardrobe_legs_name && rf_wardrobe_melee_name;
+  return has_panel() && rf_equipment_icon && rf_wardrobe_legs_name && rf_wardrobe_melee_name;
 }
 
 /* How many borders there are to pick from; 1 is the window's own, with no row. */
@@ -158,10 +157,6 @@ static void card_print(u8 *printer, u32 x, u32 y, const char *text) {
   rf_call8(rf_print, (u32)printer, x, y, (u32)card_format, (u32)text, 0, 0, 0);
 }
 
-static void card_fill(u8 *q, u32 x, u32 y, u32 w, u32 h, u32 rgb) {
-  rf_call9(rf_fill, (u32)q, x, y, w, h, rgb >> 16 & 0xff, rgb >> 8 & 0xff, rgb & 0xff, 0xff);
-}
-
 static void draw_card(u8 *q) {
   if (!looks.card || !has_card()) return;
   u8 *printer = *rf_printer;
@@ -212,7 +207,7 @@ static void draw_card(u8 *q) {
   const u32 left = (u32)x + CARD_PAD, right = left + inside;
   u32 at = (u32)y + CARD_PAD;
   rf_call8(rf_print, (u32)printer, left, at, (u32)value_format, (u32)card_name, 0, 0, 0);
-  card_fill(q, left, at + LINE + 1, inside, 1, CARD_RULE);
+  row_fill(q, left, at + LINE + 1, inside, 1, CARD_RULE);
   at += CARD_HEAD;
   for (u32 k = 0; k < n; k++, at += LINE) {
     rf_call9(rf_equipment_icon, (u32)q, card[k].type, card[k].id, left, at, CARD_ICON, CARD_ICON, 0xff, 0);
@@ -221,8 +216,8 @@ static void draw_card(u8 *q) {
       const u32 color = card[k].colors[side];
       if (!color) continue;
       const u32 sx = right - (2 - side) * (CARD_SWATCH + 2) + 2, sy = at + (GLYPH - CARD_SWATCH) / 2;
-      card_fill(q, sx - 1, sy - 1, CARD_SWATCH + 2, CARD_SWATCH + 2, 0x100e0c);
-      card_fill(q, sx, sy, CARD_SWATCH, CARD_SWATCH, color);
+      row_fill(q, sx - 1, sy - 1, CARD_SWATCH + 2, CARD_SWATCH + 2, 0x100e0c);
+      row_fill(q, sx, sy, CARD_SWATCH, CARD_SWATCH, color);
     }
   }
 

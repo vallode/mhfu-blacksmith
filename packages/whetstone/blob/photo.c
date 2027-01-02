@@ -55,8 +55,8 @@
  *
  * The panel (SELECT shows and hides it; it opens with photo mode): the game's
  * list window, as Whetstone's settings are drawn (menu.c), a page each for
- * Camera, Time and Effect, L and R turning them, the D-pad choosing a row
- * and its value, with the controls' help under it. While it shows the D-pad
+ * Camera, Scene, Effect and Layout (those with a row on this disc), L and R
+ * turning them, the D-pad choosing a row and its value, with the controls' help under it. While it shows the D-pad
  * and L and R are its own; hidden, they turn and zoom the camera as before.
  * In a quest it's drawn from hook 0, which runs while paused; in town in the
  * place of the town HUD's update, which photo mode skips.
@@ -65,34 +65,44 @@
  *   view across (the field of view is the vertical's; the screen is 480 x
  *   272), in a lens's stops; the roll, the projection turned about the
  *   screen's middle once look() has built it (so the culling turns with it);
- *   how fast the camera flies; the hunter shown or hidden (photo-look.c);
- *   a gesture they make over and over, whatever Time does (photo-gesture.c);
- *   the gear card, in a lower corner of the picture, and its border
- *   (photo-card.c); and the camera back where it started.
- * - Time: stopped, or the game let run one frame in 8, 4 or 2, or every
+ *   how fast the camera flies; what it's anchored on, which it turns round
+ *   and stays with (photo-anchor.c); and the camera back where it started.
+ * - Scene: time stopped, or the game let run one frame in 8, 4 or 2, or every
  *   frame, the camera staying the player's; or one frame on. In a quest a
  *   frame runs by the pause byte being 0 from the pad read until hook 0,
  *   which puts photo mode's 2 back (before the HUD's layers test it, so they
  *   still don't draw), and the camera, which the game's own update moved,
  *   back where the player has it. In town the skipped calls run for the
- *   frame, but for the camera's and the HUD's.
- * - Effect: a filter, exposure, contrast, highlights, a vignette, grain and
- *   letterbox bars, drawn into the scene (photo-look.c).
+ *   frame, but for the camera's and the HUD's. Then the hunter shown or
+ *   hidden (photo-look.c), and a gesture they make over and over, whatever
+ *   Time does (photo-gesture.c).
+ * - Effect: a filter, exposure, contrast, highlights, a vignette and grain,
+ *   drawn into the scene (photo-look.c).
+ * - Layout: letterbox bars, drawn with the effects; the gear card, in a lower
+ *   corner of the picture, and its border (photo-card.c).
  *
  * Built with the FPU (single precision only), like camera.c.
  */
 /* @fpu */
 #include "rf.h"
 #include "dyes.h"
+/* game_task, its monsters and their species (rf-util.h's), for Anchor; weak: 0 where not found, and
+ * the camera anchors on the hunter alone. */
+__attribute__((weak)) extern const u8 rf_game_task[];
+__attribute__((weak)) extern u8 *const rf_monsters[];
+__attribute__((weak)) extern const u8 rf_em_chunks[];
 #include "rf-util.h"
+#include "captured.h"
+#include "rows.h"
 
-/* The HUD's text and windows, the game's list window and its ◀ ▶ (hud-text.ts, menu.ts); weak:
+/* The HUD's text, windows and fill, the game's list window and its ◀ ▶ (hud-text.ts, menu.ts); weak:
  * 0 where not found, and there's no panel. */
 __attribute__((weak)) extern u8 *const rf_printer[];
 __attribute__((weak)) extern const u8 rf_print[];
 __attribute__((weak)) extern const u8 rf_window[];
 __attribute__((weak)) extern const u8 rf_box[];
 __attribute__((weak)) extern const u8 rf_arrows[];
+__attribute__((weak)) extern const u8 rf_fill[];
 /* Where village-ghosts.c's crowd starts in the local hunter's draw, that frame (0: none); weak. */
 __attribute__((weak)) extern u32 *rf_ghost_crowd_at;
 /* The scene's draw (hook 8's `game`; 1 where not found), where its GE commands go, the global
@@ -100,7 +110,7 @@ __attribute__((weak)) extern u32 *rf_ghost_crowd_at;
  * found), and the two frame buffers' VRAM addresses (data). */
 extern const u8 rf_photo_scene_draw[];
 extern u32 *rf_photo_ge_list[];
-extern u8 *const rf_photo_lists[];
+extern const u8 rf_photo_lists[]; /* bytes: of a pointer array the compiler takes "over 1" as given */
 extern const u32 rf_photo_buffers[2];
 
 /* Found per disc (src/patches/photo.ts). */
@@ -179,6 +189,7 @@ static float kept_fov;
 static float focus[3];   /* what the camera looks at */
 static float offset[3];  /* the camera, from there */
 static float fov;
+static const u8 *anchored; /* the unit it stays with (photo-anchor.c), or 0: the camera is free */
 static float start_focus[3], start_offset[3], start_fov;
 
 /* The panel's settings. The looks and the speed stay from one photo to the next. */
@@ -190,7 +201,8 @@ static u8 speed = 1;     /* Slow, Normal, Fast */
 static u8 rate;          /* Stopped, 1/8, 1/4, 1/2, Normal */
 static u8 panel;         /* shown */
 static u8 tab;
-static u8 row_at[3];     /* each page's row */
+#define PAGES 4
+static u8 row_at[PAGES]; /* each page's row */
 static u32 held;         /* frames the D-pad's direction has been held */
 static u32 ticks;        /* frames photo mode has been on */
 static u32 step_wanted;  /* Next frame */
@@ -349,6 +361,7 @@ static void show_effects(void) {
 /* The camera, put back where it started: a cut for 60 FPS, which could be too near to tell. */
 static void to_start(void) {
   for (u32 k = 0; k < 3; k++) focus[k] = start_focus[k], offset[k] = start_offset[k];
+  anchored = 0;
   fov = start_fov;
   if (rf_frames60_cut) rf_frames60_cut();
 }
@@ -370,7 +383,7 @@ static void write_camera(u8 *r) {
 static void gesture_over(void);
 
 /* Whether the disc has what the panel draws with. */
-static int has_panel(void) { return rf_printer && rf_print && rf_window && rf_box && rf_arrows; }
+static int has_panel(void) { return rf_printer && rf_print && rf_window && rf_box && rf_arrows && rf_fill; }
 
 static void begin(u8 *r, u8 *p, u32 buttons) {
   const int town_now = frames - quest_at > 2;
@@ -405,12 +418,13 @@ static void begin(u8 *r, u8 *p, u32 buttons) {
   if (!(fov >= MIN_FOV && fov <= MAX_FOV)) fov = 0.8726646f;
   for (u32 k = 0; k < 3; k++) start_focus[k] = focus[k], start_offset[k] = offset[k];
   start_fov = fov;
+  anchored = 0;
   kept_count = 0;
   at_camera(keep_angles);
   panel = has_panel();
   played_at = played_frames;
   tab = 0;
-  row_at[0] = row_at[1] = row_at[2] = 0;
+  for (u32 p = 0; p < PAGES; p++) row_at[p] = 0;
   roll = 0;
   rate = 0;
   looks.hunter_hidden = 0;
@@ -430,6 +444,7 @@ static void begin(u8 *r, u8 *p, u32 buttons) {
  */
 static void end(u8 *r, u8 *p) {
   on = 0;
+  anchored = 0;
   gesture_over();
   if (r) {
     if (rf_frames60_cut) rf_frames60_cut();
@@ -465,6 +480,7 @@ static int has_card(void);
 static u32 borders(void);
 static s8 step_in(s8 v, s32 by, s32 lo, s32 hi);
 #include "photo-gesture.c"
+#include "photo-anchor.c"
 #include "photo-panel.c"
 #include "photo-card.c"
 
@@ -473,6 +489,15 @@ static u32 setting(void);
 u32 rf_photo_on(void) { return on != 0; }
 u32 rf_photo_held(void) { return on && let_run != frames; }
 
+/* A frame the game ran has moved things, and its own camera: the player's back, with its target. */
+static void follow_target(void) {
+  anchor_follow();
+  u8 *r = renderer();
+  if (!r) return;
+  write_camera(r);
+  at_camera(to_camera);
+}
+
 /* The frame the game ran is over: photo mode's 2 back before the HUD's layers test it, and the
  * camera as the player has it. If the game paused or unpaused itself in that frame, the byte is
  * its own: the pad hook ends photo mode. */
@@ -480,11 +505,7 @@ static void ran(void) {
   running = 0;
   if (save[PAUSE]) return;
   save[PAUSE] = PHOTO;
-  u8 *r = renderer();
-  if (r) {
-    write_camera(r);
-    at_camera(to_camera);
-  }
+  follow_target();
 }
 
 static void quest_frame(u8 *arg) {
@@ -524,6 +545,8 @@ static void town_call(u8 *arg) {
       if (on && in_town) draw_card((u8 *)call->args[0]);
       if (on && in_town && panel) draw_panel((u8 *)call->args[0]);
     }
+    /* The hunters have moved, as in the frame the camera's update has them. */
+    if (on && in_town && running && k == TOWN_CAMERA && anchored) follow_target();
     /* A frame let run: all but the camera's and the HUD's. */
     if (on && in_town && (!running || k == TOWN_CAMERA || k >= TOWN_HUD)) {
       call->handled = 1;

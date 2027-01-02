@@ -108,6 +108,7 @@ const PHOTO_ROW_NAMES = new Set([
   "Focal length",
   "Roll",
   "Camera speed",
+  "Anchor",
   "Hunter",
   "Gesture",
   "Gear card",
@@ -336,6 +337,14 @@ export function limitForBlobString(objectName: string, english: string): StringL
         maxCols: 9,
         maxLines: 1,
         note: "A gesture, as the game's own Gestures page names it (max 9 cols, 1 line).",
+      };
+    }
+    if (english === "TARGET") {
+      return {
+        maxCols: 7,
+        maxLines: 1,
+        maxBytes: 20,
+        note: "Anchor's value, before a monster's number: TARGET 1 (max 7 cols, 20 UTF-8 bytes).",
       };
     }
     if (UPPERCASE_CHOICE.test(english)) {

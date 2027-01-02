@@ -71,6 +71,7 @@ import { findCardBorders } from "./card-borders.js";
 import { findRendererGlobal } from "./hitboxes.js";
 import { findTextExterns } from "./hud-text.js";
 import { ARROWS_SIGNATURE, BOX_SIGNATURE } from "./menu.js";
+import { findCaptureExterns, findMonsterExterns } from "./monster-hp.js";
 import {
   codeSegment,
   findUnique,
@@ -542,12 +543,13 @@ export function findPanelExterns(
     rf_printer: text.rf_printer!,
     rf_print: text.rf_print!,
     rf_window: text.rf_window!,
+    rf_fill: text.rf_fill!,
     rf_box: box,
     rf_arrows: arrows,
   };
 }
 
-/** What the gear card draws with beside the panel's: the pieces' names, icons and a fill; or why not. */
+/** What the gear card draws with beside the panel's: the pieces' names and icons; or why not. */
 export function findCardExterns(
   vanillaEboot: Buffer,
   sites: HookSites,
@@ -563,7 +565,6 @@ export function findCardExterns(
     rf_wardrobe_melee_name: weapons.rf_tree_melee_name!,
     rf_wardrobe_ranged_name: weapons.rf_tree_ranged_name!,
     rf_equipment_icon: text.rf_equipment_icon!,
-    rf_fill: text.rf_fill!,
   };
 }
 
@@ -686,6 +687,12 @@ export const photoMode: LoaderFeature = {
     if (typeof particles === "string" && settings["camera.photoMode"]) {
       reports.push(notApplied("Photo mode hiding the hunter's effects", particles));
     }
+    // Without them, Anchor has the hunter alone.
+    const { ovl } = game.gameTask;
+    const monsters = findMonsterExterns(ovl.reader.buf, ovl);
+    if (typeof monsters === "string" && settings["camera.photoMode"]) {
+      reports.push(notApplied("Photo mode's anchor on monsters", monsters));
+    }
     const buffers = Buffer.alloc(8);
     lookSites?.frame.buffers.forEach((b, k) => buffers.writeUInt32LE(b, k * 4));
     return {
@@ -696,6 +703,12 @@ export const photoMode: LoaderFeature = {
         ...(typeof card === "string" ? {} : card),
         ...(borders && typeof borders === "object" ? borders.externs : {}),
         ...(typeof gesture === "string" ? {} : gesture),
+        ...(typeof monsters === "string"
+          ? {}
+          : {
+              ...monsters,
+              ...findCaptureExterns(game.eboot!, sites.segment, ovl.reader.buf, ovl),
+            }),
         rf_photo_scene_draw: lookSites?.draw ?? 1,
         rf_photo_ge_list: lookSites?.list ?? 1,
         rf_photo_lists: lookSites?.frame.lists ?? 1,
