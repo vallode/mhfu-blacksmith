@@ -12,7 +12,7 @@
 #include "monsters.h"
 
 /* A monster's route mode (MONSTER_ROUTE_MODE). */
-#define MODE_STEP 2
+#define MODE_STEP 2 /* to a place in its area: a list of the species' and an index, not areas */
 #define MODE_AREA 3
 #define MODE_MOVE 9 /* op 3F: following an exit path from its movement table */
 

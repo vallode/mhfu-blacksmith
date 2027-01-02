@@ -42,7 +42,7 @@ import { findUnique, hiLo, jumpTarget, luiLwAddress, signed16, type Segment } fr
 import { findMonsterExterns } from "./monster-hp.js";
 import { findStageGlobals } from "./perks-charts.js";
 
-/** The ops the blob goes around; the map test (`7A`) first and the dig path (`3F`) second, as `blob/roam.c` takes them. */
+/** The ops the blob goes around. `blob/roam.c` takes `7A`, `3F`, `06` and `18` by their place here (0, `OP_DIG`, `OP_ROUTE`, `OP_LIST`). */
 export const ROAM_OPS = [0x7a, 0x3f, 0x06, 0x0e, 0x15, 0x18, 0x1a, 0x3d, 0x3e] as const;
 /** How far into the AI its compare chain runs, in words. */
 const CHAIN_WORDS = 0x800;
