@@ -3,6 +3,7 @@
     "bestiary.o": {
       "Buy monster Info books in the village": "Compra libros de datos en la aldea",
       "to fill the Bestiary.": "para llenar el Bestiario.",
+      "Can't read this page from the disc. If you\npatched it again, restart the game.": "No se puede leer esta página del disco. Si\nlo has parcheado de nuevo, reinicia el juego.",
       "Bestiary": "Bestiario",
       "Overview": "Resumen",
       "Hitzones": "Zonas golpe",
@@ -196,6 +197,8 @@
     "item-list.o": {
       "Every item, and where to find it.": "Todos los objetos, y dónde encontrarlos.",
       "Item List": "Objetos",
+      " Look up": " Buscar",
+      " See item": " Ver objeto",
       "Monsters": "Monstruos",
       "Quests": "Misiones",
       "Gather": "Recogida",
@@ -207,6 +210,7 @@
       "Rare ": "Raro ",
       "Carry ": "Llevas ",
       "Owned ": "Tienes ",
+      "Can't read this page from the disc. If you\npatched it again, restart the game.": "No se puede leer esta página del disco. Si\nlo has parcheado de nuevo, reinicia el juego.",
       "Nothing gives it, and nothing takes it.": "Nada lo da y nada lo usa.",
       "Forge weapons": "Forjar armas",
       "Upgrade to": "Mejorar a",
@@ -223,9 +227,7 @@
       " points, ": " puntos, ",
       " each": " cada uno",
       " time": " vez",
-      " times": " veces",
-      " Look up": " Buscar",
-      " See item": " Ver objeto"
+      " times": " veces"
     },
     "quest-end.o": {
       "~B06 End Quest": "~B06 Acabar",

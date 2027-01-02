@@ -748,3 +748,12 @@ test("every row of photo mode's panel is held to the room its name is copied int
   assert.ok(names.includes("Gesture") && names.includes("Card border"));
   for (const name of names) assert.equal(limitForBlobString("photo.o", name).maxBytes, 15, name);
 });
+
+test("every gesture in photo mode is held to the room between its arrows", () => {
+  const source = readFileSync(new URL("../blob/photo-gesture.c", import.meta.url), "utf8");
+  const table = /\} gestures\[\] = \{([\s\S]*?)\n\};/.exec(source);
+  assert.ok(table, "the panel's gestures");
+  const names = [...table[1]!.matchAll(/"([^"]+)"/g)].map((match) => match[1]!);
+  assert.ok(names.includes("Wave") && names.includes("Shrug"));
+  for (const name of names) assert.equal(limitForBlobString("photo.o", name).maxCols, 9, name);
+});
