@@ -549,6 +549,8 @@ export function limitForBlobString(objectName: string, english: string): StringL
     return {
       maxCols,
       maxLines: Math.max(3, enLines),
+      // The cook-off's lines are copied (`LINE_BYTES`, `chef-duel.c`).
+      ...(objectName === "chef-duel.o" && { maxBytes: 255 }),
       wrap: canAutoWrap,
       note: `In-game help bar / confirmation prompt (max ${maxCols} cols × ${Math.max(3, enLines)} lines).`,
     };
