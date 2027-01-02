@@ -504,8 +504,8 @@ about is going on. In town the camera can turn to where a stage has nothing
 built, which the game's own camera never shows. Town needs the START menu
 entry on the disc; without it photo mode is the quests' alone.
 
-A panel opens with it, in the game's list window as Whetstone's settings are
-drawn, with the controls under it. L and R turn its pages, the D-pad picks a
+A panel opens with it, in the game's list window, its rows drawn as Whetstone's
+settings are (`blob/rows.h`: a tick box for Hunter, arrows and pips for a choice), with the controls under it. L and R turn its pages, the D-pad picks a
 row and changes its value (held, Roll, Exposure, Contrast, Highlights and Next
 frame repeat), and SELECT hides it and shows it again; hidden, the D-pad
 turns the camera round what it looks at (left and right orbit, up and down
@@ -526,7 +526,7 @@ camera back instead (reported as "Photo mode's panel: not applied").
 |        | Reset camera | where it started, its focal length and no roll                                                                                                     |
 | Time   | Time         | STOPPED, 1/8, 1/4, 1/2 or NORMAL: the game runs one frame in 8, 4 or 2, or every frame, the camera the player's                                    |
 |        | Next frame   | one frame on                                                                                                                                       |
-| Effect | Filter       | NORMAL, WARM, COOL, FADED, MONO, SEPIA, NOIR                                                                                                       |
+| Effect | Filter       | NORMAL, WARM, GOLDEN, COOL, MOONLIT, CINEMA, FADED, VINTAGE, MONO, SEPIA, NOIR, INK, CYAN, BLOOD, and round again                                  |
 |        | Exposure     | -5 to 5, a fifth of a stop each                                                                                                                    |
 |        | Contrast     | -5 to 5                                                                                                                                            |
 |        | Highlights   | -5 to 5, the brighter half only                                                                                                                    |
@@ -732,7 +732,7 @@ The panel's time and looks (`blob/photo-panel.c`, `blob/photo-look.c`):
   the frame buffer read back as a 16-bit indexed texture, through palettes
   of the filter, exposure, contrast and highlights (a pass a channel, the
   pixel mask keeping the others and the alpha bit, which is the stencil; one
-  pass of red's top 3 bits and green's 5 for the black and white filters),
+  pass of red's top 3 bits and green's 5 for the one-colour filters, MONO on),
   then the vignette (a 32 x 32 alpha texture stretched), the grain (a 64 x 64
   noise texture added and taken away) and the bars, then the GE state put
   back as the HUD expects it (with the palette's whole index). The hunter is

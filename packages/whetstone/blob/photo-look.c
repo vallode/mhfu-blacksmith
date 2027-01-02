@@ -11,7 +11,7 @@
  *   is 16 bits a pixel (5551), and a 16-bit indexed texture takes its index
  *   as (pixel >> shift) & mask: red's 5 bits, green's or blue's, each through
  *   a 32-entry palette of its curve, written to that channel alone (the
- *   pixel mask keeps the others); or, for the black and white looks, red's
+ *   pixel mask keeps the others); or, for the one-colour looks (MONO on), red's
  *   top 3 bits and green's 5 through a 256-entry palette of their luminance,
  *   written to all three. The alpha bit, which is the stencil, is kept. The
  *   frame buffers' VRAM addresses are in the game's clear lists, and the
@@ -122,7 +122,7 @@ struct node {
 #define MAX_OBJECTS 256
 
 /* The looks: filters, from Normal. */
-enum { NORMAL, WARM, COOL, FADED, MONO, SEPIA, NOIR, FILTERS };
+enum { NORMAL, WARM, GOLDEN, COOL, MOONLIT, CINEMA, FADED, VINTAGE, MONO, SEPIA, NOIR, INK, CYAN, BLOOD, FILTERS };
 #define BARS 5 /* Off, 2.39:1, 2:1, 4:3, 1:1 */
 /* Each setting's bars: top and bottom (letterbox), or from FIRST_PILLARBOX left and right. */
 #define FIRST_PILLARBOX 3
@@ -161,13 +161,49 @@ static float curve(float x) {
   return clamp01(x);
 }
 
+/*
+ * The filters. Up to VINTAGE each channel has a curve of its own; from MONO on, the picture's
+ * brightness picks the colour. Some are a gain and a lift a channel, red, green and blue (Normal,
+ * Mono and Noir are neither: as they come)...
+ */
+static const struct {
+  u32 filter;
+  float gain[3], lift[3];
+} linear[] = {
+    {WARM, {1.06f, 1.0f, 0.86f}, {0.02f, 0.0f, 0.0f}},
+    {COOL, {0.88f, 0.98f, 1.06f}, {0.0f, 0.01f, 0.03f}},
+    {FADED, {0.82f, 0.82f, 0.82f}, {0.1f, 0.1f, 0.11f}},
+    {SEPIA, {1.07f, 0.93f, 0.72f}, {0.03f, 0.02f, 0.0f}},
+};
+/* ... and the others colours from black to white, 0xRRGGBB, evenly spaced: `last` is the last one's index. */
+#define MAX_STOPS 7
+static const struct {
+  u32 filter, last, colour[MAX_STOPS];
+} stops[] = {
+    {GOLDEN, 4, {0x0a0308, 0x5c3d26, 0xa8804f, 0xe6bf7a, 0xffeda8}},
+    {MOONLIT, 4, {0x000312, 0x142445, 0x385280, 0x6687ba, 0xa8ccf5}},
+    {CINEMA, 4, {0x00081a, 0x2b4052, 0x80807d, 0xdbc2a3, 0xfff2d1}},
+    {VINTAGE, 4, {0x21172b, 0x54474f, 0x948575, 0xd1c29c, 0xf7e8bd}},
+    {INK, 6, {0x1e1b1d, 0x2f2c2b, 0x867e70, 0xd4c8af, 0xe7dbbf, 0xf2e6c7, 0xf2e6c7}},
+    {CYAN, 4, {0x06142e, 0x123d70, 0x3f7fae, 0x9fc6d8, 0xf2f6ee}},
+    {BLOOD, 4, {0x050203, 0x3a0509, 0x9c1216, 0xe2583a, 0xffe9cf}},
+};
+
 /* A channel's colour under the filter, from its curve: c is 0 red, 1 green, 2 blue. */
 static float tint(u32 c, float x) {
-  static const float gain[FADED + 1][3] = {
-      {1.0f, 1.0f, 1.0f}, {1.06f, 1.0f, 0.86f}, {0.88f, 0.98f, 1.06f}, {0.82f, 0.82f, 0.82f}};
-  static const float lift[FADED + 1][3] = {
-      {0.0f, 0.0f, 0.0f}, {0.02f, 0.0f, 0.0f}, {0.0f, 0.01f, 0.03f}, {0.1f, 0.1f, 0.11f}};
-  return clamp01(lift[looks.filter][c] + x * gain[looks.filter][c]);
+  const u32 filter = (u32)looks.filter;
+  for (u32 f = 0; f < sizeof linear / sizeof *linear; f++)
+    if (linear[f].filter == filter) return clamp01(linear[f].lift[c] + x * linear[f].gain[c]);
+  for (u32 f = 0; f < sizeof stops / sizeof *stops; f++) {
+    if (stops[f].filter != filter) continue;
+    const u32 last = stops[f].last, shift = 16 - 8 * c;
+    const float at = x * (float)last;
+    u32 k = (u32)at;
+    if (k >= last) k = last - 1;
+    const float from = (float)(stops[f].colour[k] >> shift & 0xff), to = (float)(stops[f].colour[k + 1] >> shift & 0xff);
+    return (from + (to - from) * (at - (float)k)) * (1.0f / 255.0f);
+  }
+  return x;
 }
 
 static u32 byte(float x) { return (u32)(clamp01(x) * 255.0f + 0.5f); }
@@ -184,9 +220,7 @@ static void grade(void) {
       const float r = (float)((i & 7) * 4 + 2) * (1.0f / 31.0f), g = (float)(i >> 3) * (1.0f / 31.0f);
       float l = curve((0.299f * r + 0.587f * g) * (1.0f / 0.886f));
       if (looks.filter == NOIR) l = clamp01((l - 0.5f) * 1.5f + 0.47f);
-      float cr = l, cg = l, cb = l;
-      if (looks.filter == SEPIA) cr = l * 1.07f + 0.03f, cg = l * 0.93f + 0.02f, cb = l * 0.72f;
-      out[i] = 0xff000000u | byte(cb) << 16 | byte(cg) << 8 | byte(cr);
+      out[i] = 0xff000000u | byte(tint(2, l)) << 16 | byte(tint(1, l)) << 8 | byte(tint(0, l));
     }
     return;
   }

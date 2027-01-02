@@ -542,12 +542,13 @@ export function findPanelExterns(
     rf_printer: text.rf_printer!,
     rf_print: text.rf_print!,
     rf_window: text.rf_window!,
+    rf_fill: text.rf_fill!,
     rf_box: box,
     rf_arrows: arrows,
   };
 }
 
-/** What the gear card draws with beside the panel's: the pieces' names, icons and a fill; or why not. */
+/** What the gear card draws with beside the panel's: the pieces' names and icons; or why not. */
 export function findCardExterns(
   vanillaEboot: Buffer,
   sites: HookSites,
@@ -563,7 +564,6 @@ export function findCardExterns(
     rf_wardrobe_melee_name: weapons.rf_tree_melee_name!,
     rf_wardrobe_ranged_name: weapons.rf_tree_ranged_name!,
     rf_equipment_icon: text.rf_equipment_icon!,
-    rf_fill: text.rf_fill!,
   };
 }
 

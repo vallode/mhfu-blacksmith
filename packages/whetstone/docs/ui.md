@@ -51,10 +51,12 @@ A list window whose rows have a value. The look of a row says what it takes
 (`RF_ROW_*`, `blob/rf.h`): a tick box is a switch, a button's icon opens a
 window, green arrows are a choice, with a pip for each value when there are more than
 two. Its help is a framed window to the left. A new setting goes in with
-`rf_add_setting` and gets all this from `blob/menu.c`; don't draw one.
+`rf_add_setting` and gets all this from `blob/menu.c`; don't draw one. A list of
+its own, as photo mode's panel is, draws the same rows with `blob/rows.h`.
 
 <!-- shot: whetstone-hud 0,20,480,220: Every kind of row but a grey one. -->
 <!-- shot: whetstone-online 232,20,248,220: Grey: can't be used now. -->
+<!-- shot: start-photo-mode 232,0,248,240: A panel's own list. -->
 
 ## Framed window
 

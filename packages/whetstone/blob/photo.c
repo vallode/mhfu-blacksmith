@@ -85,14 +85,16 @@
 #include "rf.h"
 #include "dyes.h"
 #include "rf-util.h"
+#include "rows.h"
 
-/* The HUD's text and windows, the game's list window and its ◀ ▶ (hud-text.ts, menu.ts); weak:
+/* The HUD's text, windows and fill, the game's list window and its ◀ ▶ (hud-text.ts, menu.ts); weak:
  * 0 where not found, and there's no panel. */
 __attribute__((weak)) extern u8 *const rf_printer[];
 __attribute__((weak)) extern const u8 rf_print[];
 __attribute__((weak)) extern const u8 rf_window[];
 __attribute__((weak)) extern const u8 rf_box[];
 __attribute__((weak)) extern const u8 rf_arrows[];
+__attribute__((weak)) extern const u8 rf_fill[];
 /* Where village-ghosts.c's crowd starts in the local hunter's draw, that frame (0: none); weak. */
 __attribute__((weak)) extern u32 *rf_ghost_crowd_at;
 /* The scene's draw (hook 8's `game`; 1 where not found), where its GE commands go, the global
@@ -370,7 +372,7 @@ static void write_camera(u8 *r) {
 static void gesture_over(void);
 
 /* Whether the disc has what the panel draws with. */
-static int has_panel(void) { return rf_printer && rf_print && rf_window && rf_box && rf_arrows; }
+static int has_panel(void) { return rf_printer && rf_print && rf_window && rf_box && rf_arrows && rf_fill; }
 
 static void begin(u8 *r, u8 *p, u32 buttons) {
   const int town_now = frames - quest_at > 2;

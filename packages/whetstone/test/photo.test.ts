@@ -260,6 +260,7 @@ const PRINTER = 0x09a10000;
 const PRINT = 0x08890000;
 const WINDOW = 0x08890100;
 const BOX = 0x0882f580;
+const FILL = 0x08890300;
 const ARROWS = 0x0882e6f0;
 const SCENE_DRAW = 0x0884bb58;
 const GE_LIST = 0x089cc000;
@@ -296,7 +297,6 @@ const CARD_EXTERNS = {
   rf_wardrobe_melee_name: 0x088902a0,
   rf_wardrobe_ranged_name: 0x088902c0,
   rf_equipment_icon: 0x088902e0,
-  rf_fill: 0x08890300,
   rf_photo_frame: 0x08890320,
   rf_photo_sprites: 0x08891000,
   rf_photo_sets: 0x08890340,
@@ -330,7 +330,7 @@ function game({
     ...(particles && { rf_photo_particle_draw: PARTICLE_DRAW }),
     ...(effects && { rf_photo_effects: EFFECTS, rf_photo_effects_update: EFFECTS_UPDATE }),
     ...(hudText && { rf_printer: PRINTER_GLOBAL, rf_print: PRINT, rf_window: WINDOW }),
-    ...(panel && { rf_box: BOX, rf_arrows: ARROWS }),
+    ...(panel && { rf_box: BOX, rf_arrows: ARROWS, rf_fill: FILL }),
     ...(card && CARD_EXTERNS),
     rf_ghost_crowd_at: CROWD_AT,
     rf_photo_scene_draw: SCENE_DRAW,
@@ -394,6 +394,7 @@ function game({
     drawn.boxes.push(text(c.reg[6]! >>> 0));
     return 0;
   });
+  cpu.native.set(FILL, () => 0);
   cpu.native.set(ARROWS, () => {
     drawn.arrows++;
     return 0;
@@ -1554,6 +1555,61 @@ test("in town a frame let run runs all but the camera's and the HUD's calls", ()
   assert.equal(g.cpu.u8(PAUSE), 2, "the town doesn't need the byte");
 });
 
+test("the filters go round, and each colours the picture from black to white its own way", () => {
+  const g = started();
+  press(g, L); // Effect
+  /** The palettes a frame's tone passes load, a list of 0xAABBGGRR each. */
+  const palettes = () => {
+    g.scene.commands.length = 0;
+    g.frame();
+    const out: number[][] = [];
+    let at = 0;
+    for (const c of g.scene.commands) {
+      if (c >>> 24 === 0xb0) at = c & 0xffffff;
+      if (c >>> 24 === 0xb1) at |= (c & 0xf0000) << 8;
+      if (c >>> 24 === 0xc4)
+        out.push(
+          Array.from({ length: (c & 0xff) * 8 }, (_, k) =>
+            g.cpu.u32(((at | 0x40000000) >>> 0) + k * 4),
+          ),
+        );
+    }
+    return out;
+  };
+  /** The colours black and white come out as, 0xRRGGBB. */
+  const ends = () => {
+    const p = palettes();
+    return [0, -1].map((k) => {
+      const v = p.reduce((sum, one) => sum | (one.at(k)! & 0xffffff), 0);
+      return (((v & 0xff) << 16) | (v & 0xff00) | (v >>> 16)).toString(16).padStart(6, "0");
+    });
+  };
+  const BLOOD_WHITE = "fee3c9";
+  const seen: Record<string, string[]> = {};
+  const NAMES = [
+    ...["WARM", "GOLDEN", "COOL", "MOONLIT", "CINEMA", "FADED", "VINTAGE"],
+    ...["MONO", "SEPIA", "NOIR", "INK", "CYAN", "BLOOD"],
+  ];
+  for (const name of NAMES) {
+    press(g, RIGHT);
+    g.drawn.printed.length = 0;
+    g.frame();
+    assert.ok(g.drawn.printed.includes(name), name);
+    seen[name] = ends();
+  }
+  assert.deepEqual(seen.WARM, ["050000", "ffffdb"]);
+  assert.deepEqual(seen.GOLDEN, ["0a0308", "ffeda8"]);
+  assert.deepEqual(seen.MOONLIT, ["000312", "a8ccf5"]);
+  // By red's top 3 bits, white is a hair under the last colour (0xf2f6ee and 0xffe9cf).
+  assert.equal(seen.CYAN![1], "eef4ed");
+  assert.equal(seen.BLOOD![1], BLOOD_WHITE);
+  assert.equal(new Set(Object.values(seen).map(String)).size >= NAMES.length - 1, true);
+  press(g, RIGHT); // round to Normal
+  assert.equal(palettes().length, 0);
+  press(g, LEFT); // and back to Blood
+  assert.equal(ends()[1], BLOOD_WHITE);
+});
+
 test("the Effect page draws its looks into the scene, and Hunter hides the hunter", () => {
   const g = started();
   assert.equal(g.scene.looks, 0, "nothing while every look is off");
@@ -1574,7 +1630,7 @@ test("the Effect page draws its looks into the scene, and Hunter hides the hunte
   assert.ok(has(0xc5, 3 | (0 << 2) | (0x1f << 8)));
 
   // Mono: one pass, of red's top bits and green's.
-  for (let k = 0; k < 3; k++) press(g, RIGHT);
+  for (let k = 0; k < 7; k++) press(g, RIGHT);
   g.scene.commands.length = 0;
   g.frame();
   assert.equal(g.scene.commands.filter((c) => c >>> 24 === 0x04).length, 1);
@@ -1656,7 +1712,8 @@ test("the gear card lists what the hunter is drawn in, in a corner inside the ba
     return 0;
   });
   let fills = 0;
-  cpu.native.set(CARD_EXTERNS.rf_fill, () => (fills++, 0));
+  const PANEL_X = 232; // the panel fills its rows' marks from there on
+  cpu.native.set(FILL, (c) => ((fills += Number(c.reg[5]! < PANEL_X)), 0));
   let hidden = 0;
   cpu.native.set(CARD_EXTERNS.rf_helmet_hidden, () => hidden);
   // Wardrobe: a look with another chest, dyed; the rest as worn.
@@ -1781,7 +1838,7 @@ test("the gear card's borders are the window's, the HUD's and the Guild Card's",
   for (const name of ["legs", "head", "chest", "arms", "waist", "melee", "ranged"] as const)
     cpu.native.set(CARD_EXTERNS[`rf_wardrobe_${name}_name`], () => 0);
   cpu.native.set(CARD_EXTERNS.rf_equipment_icon, () => 0);
-  cpu.native.set(CARD_EXTERNS.rf_fill, () => 0);
+  cpu.native.set(FILL, () => 0);
   cpu.native.set(CARD_EXTERNS.rf_helmet_hidden, () => 1);
   cpu.native.set(CARD_EXTERNS.rf_wardrobe_shown, () => 0);
   cpu.native.set(CARD_EXTERNS.rf_weapon_given_name, () => 0);

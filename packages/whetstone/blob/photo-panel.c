@@ -40,8 +40,9 @@ static const char *const speed_names[3] = {"SLOW", "NORMAL", "FAST"};
 static const float speed_scale[3] = {0.35f, 1.0f, 2.5f};
 static const char *const rate_names[5] = {"STOPPED", "1/8", "1/4", "1/2", "NORMAL"};
 static const u8 rate_period[5] = {0, 8, 4, 2, 1};
-static const char *const filter_names[FILTERS] = {"NORMAL", "WARM", "COOL", "FADED",
-                                                  "MONO", "SEPIA", "NOIR"};
+static const char *const filter_names[FILTERS] = {"NORMAL", "WARM", "GOLDEN", "COOL", "MOONLIT",
+                                                  "CINEMA", "FADED", "VINTAGE", "MONO", "SEPIA",
+                                                  "NOIR", "INK", "CYAN", "BLOOD"};
 static const char *const bar_names[BARS] = {"OFF", "2.39:1", "2:1", "4:3", "1:1"};
 enum { CARD_OFF, CARD_LEFT, CARD_RIGHT, CARDS };
 static const char *const card_names[CARDS] = {"OFF", "LEFT", "RIGHT"};
@@ -77,7 +78,7 @@ static void change(u32 row, s32 by) {
     case FOCAL: fov = next_stop(by); break;
     case ROLL: roll = step_in(roll, by, -MAX_ROLL, MAX_ROLL); break;
     case SPEED: speed = (u8)step_in((s8)speed, by, 0, 2); break;
-    case HUNTER: looks.hunter_hidden = by > 0; break;
+    case HUNTER: looks.hunter_hidden = !looks.hunter_hidden; break;
     case GESTURE: choose_gesture(by); break;
     case CARD: looks.card = step_in(looks.card, by, 0, CARDS - 1); break;
     case BORDER:
@@ -93,7 +94,7 @@ static void change(u32 row, s32 by) {
     case STEP:
       if (by > 0) step_wanted = 1;
       break;
-    case FILTER: looks.filter = step_in(looks.filter, by, 0, FILTERS - 1); break;
+    case FILTER: looks.filter = (s8)((looks.filter + FILTERS + by) % FILTERS); break; /* round from the last to Normal */
     case EXPOSURE: looks.exposure = step_in(looks.exposure, by, -LEVELS, LEVELS); break;
     case CONTRAST: looks.contrast = step_in(looks.contrast, by, -LEVELS, LEVELS); break;
     case HIGHLIGHTS: looks.highlights = step_in(looks.highlights, by, -LEVELS, LEVELS); break;
@@ -211,27 +212,23 @@ static void play(u8 *r) {
   if (!in_town) save[PAUSE] = 0; /* game_task's frame runs; hook 0 stops it again */
 }
 
-/* --- The panel, drawn like Whetstone's settings (menu.c). --- */
+/* --- The panel, its rows drawn as Whetstone's settings (menu.c, rows.h). --- */
 
 #define GLYPH 14
 #define LINE (GLYPH + 2)
 #define LIST_X 232
 #define LIST_Y 8
-#define LIST_COLUMNS 32
-#define VALUE_X 0xc4
-#define ARROWS_X 0x92
-#define ARROWS_W 0x46
-#define ARROWS_ALPHA 0xf0
 #define ADVANCE 7
 #define NAME_ROOM 16
+#define LABEL_ROOM (1 + 4 + NAME_ROOM + 4) /* the cursor's column and its row's colour, too */
 #define HELP_LINES 3
 
-static char row_text[PAGE_ROWS][NAME_ROOM] __attribute__((aligned(4)));
+static char row_text[PAGE_ROWS][(LABEL_ROOM + 3) & ~3] __attribute__((aligned(4)));
 static const char *name_list[PAGE_ROWS];
 static char value[16];
 static const char value_format[] = "~C05%s~C00";
 static const char text_format[] = "%s";
-static const char no_title[] = "";
+static const char no_title[] = "~C00"; /* the names after it are white */
 static const char button_l[] = "~B04", button_r[] = "~B05";
 static const char tab_format[] = "~C05%s~C00  %d/%d"; /* as the settings' tabs */
 #define TAB_EXTRA 5 /* the columns after the name */
@@ -278,6 +275,20 @@ static const char *value_of(u32 row) {
   }
 }
 
+/* How many named values a row picks from and which it's on; 0 for a number, a switch and an action. */
+static u32 choices_of(u32 row, u32 *at) {
+  switch (row) {
+    case SPEED: return *at = speed, 3;
+    case GESTURE: return *at = gesture, gesture_count();
+    case CARD: return *at = (u32)looks.card, CARDS;
+    case BORDER: return *at = (u32)looks.border, borders();
+    case TIME: return *at = rate, 5;
+    case FILTER: return *at = (u32)looks.filter, FILTERS;
+    case FRAME: return *at = (u32)looks.bars, BARS;
+    default: return 0;
+  }
+}
+
 static void draw_panel(u8 *q) {
   u8 *printer = *rf_printer;
   if (!rf_box || !rf_arrows || !rf_in_ram_words(printer) || !rf_in_ram_words(q)) return;
@@ -294,9 +305,12 @@ static void draw_panel(u8 *q) {
   }
   for (u32 k = 0; k < n; k++) {
     const char *from = row_names[rows[k]];
-    u32 c = 0;
-    while (from[c] && c < NAME_ROOM - 1) row_text[k][c] = from[c], c++;
-    row_text[k][c] = 0;
+    char *to = row_text[k];
+    *to++ = ' ';
+    if (k == row_at[tab]) to = rf_copy(to, "~C05");
+    for (u32 c = 0; from[c] && c < NAME_ROOM - 1; c++) *to++ = from[c];
+    if (k == row_at[tab]) to = rf_copy(to, "~C00");
+    *to = 0;
     name_list[k] = row_text[k];
   }
 
@@ -307,7 +321,7 @@ static void draw_panel(u8 *q) {
 
   const struct {
     u32 x, y, w, h, text_x, text_y, title_y;
-  } l = {LIST_X,     LIST_Y,        RF_LIST_WIDTH(LIST_COLUMNS), LINE * (tall + 1) + 0x10,
+  } l = {LIST_X,     LIST_Y,        RF_LIST_WIDTH(RF_ROW_COLUMNS), LINE * (tall + 1) + 0x10,
          LIST_X + 8, LIST_Y + 0x19, LIST_Y + RF_LIST_TITLE_Y};
   rf_list_window(q, l.x, l.y, l.w, tall, n, name_list, no_title, (u32)-1);
   /* L, the page's name in the middle and which it is, R. */
@@ -317,11 +331,21 @@ static void draw_panel(u8 *q) {
   rf_call8(rf_print, (u32)printer, l.x + l.w - 8 - GLYPH, l.title_y, (u32)text_format, (u32)button_r, 0, 0, 0);
   for (u32 k = 0; k < n; k++) {
     const char *v = value_of(rows[k]);
-    const u32 x = l.x + VALUE_X - rf_columns(v) * ADVANCE / 2;
-    rf_call8(rf_print, (u32)printer, x, (u32)(l.text_y + k * LINE), (u32)value_format, (u32)v, 0, 0, 0);
+    const u32 y = l.text_y + k * LINE, wide = rf_columns(v) * ADVANCE, here = k == row_at[tab];
+    const int tick = rows[k] == HUNTER, off = tick && looks.hunter_hidden;
+    u32 x = l.x + RF_ROW_VALUE_X - wide / 2, at;
+    /* A long one ends where the box starts. */
+    if (tick && x + wide > l.x + RF_ROW_BUTTON_X) x = l.x + RF_ROW_BUTTON_X - wide;
+    if (tick) row_tick(q, l.x + RF_ROW_TICK_X, y, !off);
+    const u32 choices = here ? choices_of(rows[k], &at) : 0;
+    if (choices > 2) row_pips(q, l.x + RF_ROW_VALUE_X, y, choices, at);
+    rf_call8(rf_print, (u32)printer, x, y, (u32)(off ? text_format : value_format), (u32)v, 0, 0, 0);
   }
-  rf_call8(rf_arrows, (u32)q, (u32)(l.text_x + ARROWS_X), (u32)(l.text_y + row_at[tab] * LINE), ARROWS_W,
-           ARROWS_ALPHA, 0, 0, 0);
+  const u32 row_y = l.text_y + row_at[tab] * LINE;
+  row_cursor(q, l.text_x, row_y);
+  if (rows[row_at[tab]] != HUNTER) {
+    rf_call8(rf_arrows, (u32)q, l.text_x + RF_ROW_ARROWS_X, row_y, RF_ROW_ARROWS_W, RF_ROW_ARROWS_ALPHA, 0, 0, 0);
+  }
 
   const rf_rect help_rect = {LIST_X, (u16)(l.y + l.h + 4), l.w, (u16)(HELP_LINES * LINE + 18), GLYPH, GLYPH,
                              0, 0, (s16)(LIST_X + 8), (s16)(l.y + l.h + 4 + 9), LINE, {0}};

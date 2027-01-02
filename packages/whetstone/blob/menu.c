@@ -26,6 +26,7 @@
 /* @small: windows of the START menus */
 #include "rf.h"
 #include "rf-util.h"
+#include "rows.h"
 
 /* Found per disc (src/patches/menu.ts). */
 extern const u8 rf_arrows[];   /* arrows(hud, x, y, w, alpha): the pulsing ◀ ▶ of a choice */
@@ -396,17 +397,7 @@ static void menu(u8 *arg) {
 #define ALPHA 0xff
 #define LIST_X 232
 #define LIST_Y (40 - MENU_UP)
-#define LIST_COLUMNS 32
 #define GLYPH 14
-#define VALUE_X 191   /* values centre at the list's x + this */
-#define ARROWS_X 141  /* from its text's x: 5 left of the game's, as the values are */
-#define ARROWS_W 0x46
-#define ARROWS_ALPHA 0xf0
-/* A switch's box and a button's icon, right of the longest value, both centred under R's: the list's x + these. */
-#define TICK_X (VALUE_X + 30)
-#define BUTTON_X (VALUE_X + 27)
-#define TICK 9
-#define CURSOR_W 6 /* the arrow, in the column before the names */
 #define GLYPH_ADVANCE 7 /* half the glyph: the game's centring */
 
 /*
@@ -475,32 +466,6 @@ static void describe(const u8 *q, u32 menu) {
   }
 }
 
-static void fill(u8 *q, u32 x, u32 y, u32 w, u32 h, u32 rgb) {
-  rf_call9(rf_fill, (u32)q, x, y, w, h, rgb >> 16, rgb >> 8 & 0xff, rgb & 0xff, ALPHA);
-}
-
-/* A switch's box. */
-static void tick_box(u8 *q, u32 x, u32 y, u32 on) {
-  fill(q, x, y, TICK, TICK, 0xc8c8b4);
-  fill(q, x + 1, y + 1, TICK - 2, TICK - 2, 0x1c2010);
-  if (on) fill(q, x + 2, y + 2, TICK - 4, TICK - 4, 0xffff50);
-}
-
-/*
- * A pip for each of a choice's values, centred under the value, the one it's on
- * brighter. The letters end at y + 10 and the row's line is at y + 14: a pip a
- * pixel tall is clear of both, with the value level with its name.
- */
-#define PIP_W 3
-#define PIP_STEP 5
-#define PIP_Y 12 /* from the row's text */
-static void pips(u8 *q, u32 middle, u32 y, u32 n, u32 at) {
-  u32 x = middle - (n * PIP_STEP - (PIP_STEP - PIP_W)) / 2;
-  for (u32 k = 0; k < n; k++, x += PIP_STEP) {
-    fill(q, x, y, PIP_W, 1, k == at ? 0xffff50 : 0x808478);
-  }
-}
-
 /* Two need no counting, and a percentage or a volume's digit says where it is itself. */
 static int has_pips(const struct rf_setting *s) {
   if (s->kind != RF_ROW_CHOICE || s->count < 3) return 0;
@@ -559,7 +524,7 @@ static void draw(u8 *q) {
     *to = 0; /* rf_copy leaves it to us, and another tab's longer name may be there */
     name_list[k + 1] = names[k + 1];
   }
-  const u32 width = RF_LIST_WIDTH(LIST_COLUMNS);
+  const u32 width = RF_LIST_WIDTH(RF_ROW_COLUMNS);
   /* On a wider screen with HUD width (ratio.c): the list goes right and its help left. */
   if (rf_ratio_side) rf_ratio_side(RF_RATIO_RIGHT);
   rf_list_window(q, LIST_X, LIST_Y, width, tall + 1, shown + 1, name_list, title, (u32)-1);
@@ -604,15 +569,15 @@ static void draw(u8 *q) {
     if (choice >= s->count) choice = 0;
     const char *value = s->choices[choice];
     const u32 wide = rf_columns(value) * GLYPH_ADVANCE, y = l.text_y + (k + 1) * line;
-    u32 x = l.x + VALUE_X - wide / 2;
+    u32 x = l.x + RF_ROW_VALUE_X - wide / 2;
     /* A long one ends where a box or an icon starts. */
-    if (s->kind != RF_ROW_CHOICE && x + wide > l.x + BUTTON_X) x = l.x + BUTTON_X - wide;
-    if (s->kind == RF_ROW_SWITCH) tick_box(q, l.x + TICK_X, y + 2, choice);
-    if (top + k == row && has_pips(s)) pips(q, l.x + VALUE_X, y + PIP_Y, s->count, choice);
+    if (s->kind != RF_ROW_CHOICE && x + wide > l.x + RF_ROW_BUTTON_X) x = l.x + RF_ROW_BUTTON_X - wide;
+    if (s->kind == RF_ROW_SWITCH) row_tick(q, l.x + RF_ROW_TICK_X, y, choice);
+    if (top + k == row && has_pips(s)) row_pips(q, l.x + RF_ROW_VALUE_X, y, s->count, choice);
     const int grey = s->grey && s->grey();
     /* Grey, it opens nothing: no button to press. */
     if (s->kind == RF_ROW_OPENS && !grey) {
-      rf_call8(rf_print, (u32)printer, l.x + BUTTON_X, y, (u32)version_format,
+      rf_call8(rf_print, (u32)printer, l.x + RF_ROW_BUTTON_X, y, (u32)version_format,
                (u32)(rf_confirm_is_cross() ? button_cross : button_circle), 0, 0, 0);
     }
     const char *format = value_format;
@@ -620,13 +585,10 @@ static void draw(u8 *q) {
     else if (s->kind == RF_ROW_SWITCH && !choice) format = version_format; /* OFF is white, ON yellow */
     rf_call8(rf_print, (u32)printer, x, y, (u32)format, (u32)value, 0, 0, 0);
   }
-  /* The cursor, drawn: a "▶" is tiny in FUComplete's font. */
-  for (u32 k = 0; k < CURSOR_W; k++) {
-    fill(q, l.text_x - 1 + k, l.text_y + (row - top + 1) * line + 1 + k, 1, 2 * (CURSOR_W - k) - 1, 0xffff50);
-  }
+  row_cursor(q, l.text_x, l.text_y + (row - top + 1) * line);
   if (shown_tab[row]->kind == RF_ROW_CHOICE) {
-    rf_call8(rf_arrows, (u32)q, (u32)(l.text_x + ARROWS_X),
-             (u32)(l.text_y + (row - top + 1) * line), ARROWS_W, ARROWS_ALPHA, 0, 0, 0);
+    rf_call8(rf_arrows, (u32)q, (u32)(l.text_x + RF_ROW_ARROWS_X),
+             (u32)(l.text_y + (row - top + 1) * line), RF_ROW_ARROWS_W, RF_ROW_ARROWS_ALPHA, 0, 0, 0);
   }
   if (rf_ratio_side) rf_ratio_side(RF_RATIO_LEFT);
   if (shown_tab[row]->help) {
