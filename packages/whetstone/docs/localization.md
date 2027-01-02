@@ -77,12 +77,17 @@ language 1, Japanese, on every disc (EU `0x08892E7C`, JP `0x0889293C`): that's
   counts `×`, `÷`, `…` and dashes as two where the game draws one, so a line
   with them is a little shorter than counted. (Changing it would change the
   English discs.)
+- **Half a character freezes the game:** the printer steps by a character's
+  length in bytes (EU `0x08816930`), which is 0 for one cut in two, so it never
+  gets past it. Code that draws text a letter at a time, or types it out, steps
+  by `rf_utf8_step`. (The cook-off's shouts didn't, and "¡DUELO!" froze every
+  Spanish disc.)
 - **Line breaks:** the printer breaks a line only at `\n`. Of our own code only
   the pact's cards wrap a translated string, at spaces (`split`,
   `blob/pact-window.c`).
 - **Centering:** a few windows count columns their own way, an accented letter as
-  two (`pact-window.c`, `perks.c`, `wishlist.c`) or by bytes (`chef-duel.c`,
-  `favorites.c`, `requests.c`), so their centred or right-aligned lines sit
+  two (`pact-window.c`, `perks.c`, `wishlist.c`) or by bytes (`favorites.c`,
+  `requests.c`), so their centred or right-aligned lines sit
   a little to the left in other languages.
 
 ### Disc-native & TypeScript-built text

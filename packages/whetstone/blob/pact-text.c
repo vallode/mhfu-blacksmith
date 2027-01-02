@@ -9,8 +9,10 @@
  */
 static char line[96];
 static u32 at;
+/* Whole characters: half of one freezes the game's printer (docs/localization.md, "The font"). */
 static void put(const char *s) {
-  while (*s && at < sizeof line - 1) line[at++] = *s++;
+  for (u32 n; *s && at + (n = rf_utf8_step(s)) < sizeof line;)
+    while (n--) line[at++] = *s++;
   line[at] = 0;
 }
 /* The `n`th of the strings at `offset` in the pool. */
@@ -182,7 +184,8 @@ static int find_break(u8 *q) {
     put("% HP");
   }
   u32 n = 0;
-  while (n < at && n < sizeof break_name - 1) break_name[n] = line[n], n++;
+  _Static_assert(sizeof break_name >= sizeof line, "the line whole");
+  while (n < at) break_name[n] = line[n], n++;
   break_name[n] = 0;
   at = 0;
   line[0] = 0;

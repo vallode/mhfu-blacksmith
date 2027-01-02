@@ -130,7 +130,8 @@
       "~B01 Join": "~B01 Unirse",
       "~B00 Join": "~B00 Unirse",
       "   ~B07 Refreshing...": "   ~B07 Actualizando",
-      "   ~B07 Refresh": "   ~B07 Actualizar"
+      "   ~B07 Refresh": "   ~B07 Actualizar",
+      "   ~B03 Languages": "   ~B03 Idiomas"
     },
     "helmet.o": {
       "Hide helmet": "Ocultar casco",
@@ -194,6 +195,38 @@
       "Dragon Res Up [Hi]": "Subir res. dragón [al]",
       "High-Frequency": "Alta frecuencia"
     },
+    "hud-show.o": {
+      "Whole HUD": "Todo el HUD",
+      "AUTO: each part shows as\nit's needed. Holding L\nshows them all. Change a\npart below to set it on\nits own.": "AUTO: cada parte aparece\ncuando hace falta. Mantener\nL las muestra todas. Cambia\nuna parte abajo para\najustarla por separado.",
+      "ALWAYS": "SIEMPRE",
+      "AUTO": "AUTO",
+      "HOLD L": "MANTÉN L",
+      "Health": "Salud",
+      "Health, stamina and the\nclock. AUTO: while either\nisn't full.": "Salud, resistencia y reloj.\nAUTO: mientras la salud o la\nresistencia no estén llenas.",
+      "Sharpness": "Afilado",
+      "Sharpness or ammo. AUTO:\nonce sharpness drops a\ncolor, or with a gun, bow,\nGunlance, Long Sword or\nHorn out.": "Afilado o munición. AUTO: si\nel afilado baja de color, o\nal empuñar ballesta, arco,\nLanza Pistola, Espada Larga\no Cuerno de caza.",
+      "Names": "Nombres",
+      "Names and buffs. AUTO: as\na buff starts or ends,\nwith an ailment, or when a\npartner is badly hurt.": "Nombres y mejoras. AUTO: al\nempezar o acabar una mejora,\ncon un estado alterado, o si\nun compañero está malherido.",
+      "Minimap": "Minimapa",
+      "AUTO: as you enter an\narea, or a marked monster\nmoves to another.": "AUTO: al entrar en un área,\no si un monstruo marcado\ncambia de área.",
+      "Item bar": "Barra de objetos",
+      "AUTO: as you pick or use\nan item.": "AUTO: al elegir o usar un\nobjeto.",
+      "Item bar position": "Pos. barra objetos",
+      "Where the item bar sits.\nMIDDLE is clear of a\nphone's touch buttons.": "Dónde va la barra de\nobjetos. CENTRO la aparta de\nlos botones táctiles de un\nmóvil.",
+      "RIGHT": "DERECHA",
+      "MIDDLE": "CENTRO"
+    },
+    "hunt-rejoin.o": {
+      "You're back with the party": "Has vuelto con el grupo",
+      " lost connection": " sin conexión",
+      " is back": " ha vuelto",
+      " are back": " han vuelto",
+      "A hunter": "Un cazador",
+      "You lost connection": "Conexión perdida",
+      "~C05You lost connection": "~C05Conexión perdida",
+      "Rejoining the party": "Volviendo al grupo",
+      "Reconnecting": "Reconectando"
+    },
     "intro.o": {
       "~C05Whetstone ": "~C05Whetstone ",
       " is out~C00": " ya está disponible~C00",
@@ -209,6 +242,17 @@
       "your savefile.": "con tu partida.",
       "~C10Whetstone %s~C00": "~C10Whetstone %s~C00"
     },
+    "languages.o": {
+      "Languages you speak": "Idiomas que hablas",
+      "~B01 Tick": "~B01 Marcar",
+      "Languages": "Idiomas",
+      "Tick the languages you\nspeak. Others online see\nthem over your name and on\nthe list of halls. The ones\nyou both speak are yellow.": "Marca los idiomas que\nhablas. Otros los ven online\nsobre tu nombre y en la\nlista de salas. Los idiomas\nen común salen en amarillo.",
+      "Choose": "Elegir",
+      "Language tags": "Ver idiomas",
+      "Show the languages hunters\nspeak over their names.\nOFF hides them on your\nscreen, not on others'. The\nlist of halls keeps them.": "Muestra sobre los nombres\nlos idiomas que habla cada\ncazador. NO: se ocultan,\npero solo en tu pantalla. La\nlista de salas los sigue\nmostrando.",
+      "OFF": "NO",
+      "ON": "SÍ"
+    },
     "last-played.o": {
       "~C05Last played~C00": "~C05Última partida~C00"
     },
@@ -222,7 +266,6 @@
       "Link to Discord": "Vincular a Discord",
       "Link": "Vincular",
       "Linked": "Vinculado",
-      "your account": "tu cuenta",
       "Linked to Discord": "Vinculado a Discord",
       " as\n": " como\n",
       "\n\nTo move it to another\naccount, use /link there\nand press ": "\n\nPara pasarlo a otra\ncuenta, usa /link allí\ny pulsa ",
@@ -236,14 +279,15 @@
       "Press the eight buttons Discord shows you.\n\n": "Pulsa los ocho botones que te muestra Discord.\n\n",
       "~C11Not that one.~C00 Tries left: ": "~C11Ese no es.~C00 Intentos: ",
       "\n\n~B07 Undo   ~B06 Cancel": "\n\n~B07 Borrar   ~B06 Cancelar",
+      "Checking...": "Comprobando...",
       "~C06Linked to ": "~C06Vinculado a ",
+      "your account": "tu cuenta",
       ".~C00\nSave your game to keep the link.\n": ".~C00\nGuarda la partida para conservar el vínculo.\n",
       "Too many tries. Try again in 10 minutes.\n\n": "Demasiados intentos. Prueba en 10 minutos.\n\n",
       "No answer from the server. Try again.\n\n": "El servidor no responde. Prueba otra vez.\n\n",
       "PPSSPP is set up, from the next start on. Save,\nclose the game, start it again in 1.20 or later.\n": "PPSSPP estará listo desde el próximo inicio.\nGuarda, cierra y abre el juego en 1.20 o más.\n",
       "Relay off or blocked, or PPSSPP older than 1.20.\nSee Online's help in the Whetstone window.\n": "Retransmisión bloqueada o PPSSPP anterior a 1.20.\nMira la ayuda de Online en Whetstone.\n",
-      "Online went off. Turn it on and try again.\n\n": "Online se desactivó. Actívalo y prueba otra vez.\n\n",
-      "Checking...": "Comprobando..."
+      "Online went off. Turn it on and try again.\n\n": "Online se desactivó. Actívalo y prueba otra vez.\n\n"
     },
     "lost-stamina.o": {
       "Lost stamina": "Resistencia perdida",
@@ -255,8 +299,10 @@
       "Change Whetstone's settings:": "Cambia los ajustes de Whetstone:",
       "the HUD, the camera and more.": "el HUD, la cámara y más.",
       "HUD": "HUD",
+      "HUD display": "Mostrar HUD",
       "Numbers": "Números",
       "Camera": "Cámara",
+      "Graphics": "Gráficos",
       "Hunter": "Cazador",
       "Sound": "Sonido",
       "Accessibility": "Accesibilidad",
@@ -272,16 +318,40 @@
       "ON MAP": "EN MAPA",
       "ALWAYS": "SIEMPRE"
     },
+    "monster-shadows.o": {
+      "Shadows": "Sombras",
+      "Hunters and monsters cast\nshadows of their own shape.\nOff: the game's round ones.\nSoft: softer, but slower.": "Cazadores y monstruos\nproyectan sombras con su\nforma. NO: las redondas del\njuego. SUAVE: más suaves,\npero más lentas.",
+      "OFF": "NO",
+      "ON": "SÍ",
+      "SOFT": "SUAVE"
+    },
     "new-gestures.o": {
       "Shrug": "Resignarse"
     },
     "photo.o": {
+      "OFF": "NO",
+      "Wave": "Mano",
+      "Bow": "Reveren.",
+      "Greet": "Saludo",
+      "Call": "Llamada",
+      "Dance": "Baile",
+      "Cheer": "Ovación",
+      "Nod Head": "Asentir",
+      "Praise": "Alabanz.",
+      "Taunt": "Provocar",
+      "Frustrtd": "Frustr.",
+      "Shake Hd": "MovCab.",
+      "Despair": "Desesp.",
+      "Shrug": "Resign.",
       "~B09 Choose        ~B08 Move\n~B02~B01 Height    ~B03~B00 Distance\n~B07 Hide panel    ~B06 End": "~B09 Elegir        ~B08 Mover\n~B02~B01 Altura    ~B03~B00 Distancia\n~B07 Ocultar panel ~B06 Salir",
       "~B09 Choose        ~B08 Move\n~B02~B00 Height    ~B03~B01 Distance\n~B07 Hide panel    ~B06 End": "~B09 Elegir        ~B08 Mover\n~B02~B00 Altura    ~B03~B01 Distancia\n~B07 Ocultar panel ~B06 Salir",
       "Focal length": "Focal",
       "Roll": "Inclinación",
       "Camera speed": "Vel. de cámara",
       "Hunter": "Cazador",
+      "Gesture": "Gesto",
+      "Gear card": "Ficha equipo",
+      "Card border": "Borde de ficha",
       "Reset camera": "Reiniciar cám.",
       "Time": "Tiempo",
       "Next frame": "Sig. fotograma",
@@ -292,12 +362,6 @@
       "Vignette": "Viñeta",
       "Grain": "Grano",
       "Frame": "Marco",
-      "Photo mode": "Modo foto",
-      "Hold L+R, press START:\ntime stops and the\ncamera flies. SELECT shows\nits lens, time and\neffects; START ends it.": "Mantén L+R y pulsa START: el\ntiempo se para y la cámara\nvuela. SELECT muestra lente,\ntiempo y efectos; START\nsale.",
-      "OFF": "NO",
-      "ON": "SÍ",
-      "Time stops and the camera flies:\nSTART ends it.": "El tiempo se para y la cámara\nvuela: START para salir.",
-      " mm": "",
       "Camera": "Cámara",
       "Effect": "Efecto",
       "HIDDEN": "OCULTO",
@@ -307,15 +371,30 @@
       "SLOW": "LENTO",
       "NORMAL": "NORMAL",
       "FAST": "RÁPIDO",
-      "LEFT": "",
-      "RIGHT": "",
+      "LEFT": "IZQUIERDA",
+      "RIGHT": "DERECHA",
+      "ORANGE": "NARANJA",
+      "STRIPED": "A RAYAS",
+      "BLUE": "AZUL",
+      "GREEN": "VERDE",
+      "BRONZE": "BRONCE",
+      "NAVY": "MARINO",
+      "STEEL": "ACERO",
+      "GOLD": "ORO",
+      "SCALES": "ESCAMAS",
+      "GLASS": "CRISTAL",
       "STOPPED": "DETENIDO",
       "WARM": "CÁLIDO",
       "COOL": "FRÍO",
       "FADED": "APAGADO",
       "MONO": "MONOCROMO",
       "SEPIA": "SEPIA",
-      "NOIR": "NOIR"
+      "NOIR": "NOIR",
+      "Photo mode": "Modo foto",
+      "Hold L+R, press START:\ntime stops and the\ncamera flies. SELECT shows\nits lens, time and\neffects; START ends it.": "Mantén L+R y pulsa START: el\ntiempo se para y la cámara\nvuela. SELECT muestra lente,\ntiempo y efectos; START\nsale.",
+      "ON": "SÍ",
+      "Time stops and the camera flies:\nSTART ends it.": "El tiempo se para y la cámara\nvuela: START para salir.",
+      " mm": " mm"
     },
     "ppsspp-text.o": {
       "~C06PPSSPP is set up for online play.~C00\n\nSave, close the game and start it again from the\nlist in PPSSPP 1.20 or later. Then go online.\n\nWhetstone now has PPSSPP settings of its own:\nchange them in its Game Settings.": "~C06PPSSPP está listo para jugar online.~C00\n\nGuarda, cierra el juego y ábrelo de nuevo desde\nla lista de PPSSPP 1.20 o más. Luego conéctate.\n\nWhetstone ya tiene ajustes de PPSSPP propios:\ncámbialos en los ajustes del juego.",
@@ -331,13 +410,17 @@
       "ON": "SÍ",
       "~C05HUD width~C00   ": "~C05Anchura del HUD~C00   ",
       "Only on screens wider than 16:9.": "Solo en pantallas de más de 16:9.",
+      "~B09 Move  ~B01 Keep": "~B09 Mover  ~B01 Guardar",
+      "~B09 Move  ~B00 Keep": "~B09 Mover  ~B00 Guardar",
       "FULL": "TOTAL",
       "HUD size": "Tamaño del HUD",
       "How big your health,\nsharpness, name and item\nbar are in a quest. Each\nstays in its corner.": "Tamaño de la salud, el\nafilado, el nombre y la\nbarra de objetos en misión.\nCada uno sigue en su\nesquina.",
       "Minimap size": "Tamaño del minimapa",
-      "How big the minimap is in\na quest. It stays in the\ntop right corner.": "Tamaño del minimapa en\nmisión. Sigue en la esquina\nsuperior derecha.",
-      "~B09 Move  ~B01 Keep": "~B09 Mover  ~B01 Guardar",
-      "~B09 Move  ~B00 Keep": "~B09 Mover  ~B00 Guardar"
+      "How big the minimap is in\na quest. It stays in the\ntop right corner.": "Tamaño del minimapa en\nmisión. Sigue en la esquina\nsuperior derecha."
+    },
+    "runtime.o": {
+      " Yes    ~C02[No]~C00": " Sí    ~C02[No]~C00",
+      "~C02[Yes]~C00    No ": "~C02[Sí]~C00    No "
     },
     "see-through.o": {
       "Wall transparency": "Muros transparentes",
@@ -432,10 +515,6 @@
       "SOMETIMES": "A VECES",
       "NIGHT": "NOCHE",
       "DAY": "DÍA"
-    },
-    "runtime.o": {
-      " Yes    ~C02[No]~C00": " Sí    ~C02[No]~C00",
-      "~C02[Yes]~C00    No ": "~C02[Sí]~C00    No "
     }
   }
 }

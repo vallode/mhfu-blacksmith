@@ -1135,8 +1135,8 @@ function breakQuest(q: Quest, n: number, hp: number) {
   return { m, list: offers(q.frame()) };
 }
 
-function breaking(hp: number) {
-  setPartBreaks([{ emId: LARGE, bit: 1, flinches: 2, all: false, parts: [6], name: "head" }]);
+function breaking(hp: number, name = "head") {
+  setPartBreaks([{ emId: LARGE, bit: 1, flinches: 2, all: false, parts: [6], name }]);
   const q = quest();
   setPartBreaks([]);
   let n = 1;
@@ -1164,6 +1164,12 @@ test("Break adds the part as a goal and takes health off, and the part broken ke
   q.cpu.setU16(m + 0x2e4, 0);
   for (let k = 0; k < 60; k++) q.frame();
   assert.equal(q.cpu.u32(QUEST + 0x10), time);
+});
+
+test("Break's card says the whole of its two lines", () => {
+  const name = "left hind leg tip"; // two full lines of the card
+  const { list } = breaking(3000, name);
+  assert.equal(list.find(penalty(BREAK))!.penalty, `Break ${name} or fail, -25% HP`);
 });
 
 test("online, Break takes a full monster's health off once, though the console running it was first", () => {

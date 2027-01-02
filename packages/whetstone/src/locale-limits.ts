@@ -86,6 +86,23 @@ const BESTIARY_EXACT_4 = new Set([" Fir", " Wtr", " Ice", " Thn", " Drg", "  KO"
 const BESTIARY_ELEMENTS = new Set(["Fire", "Water", "Thunder", "Ice", "Dragon"]);
 const BESTIARY_TABS = new Set(["Overview", "Hitzones", "Status"]);
 
+/** Photo mode's gestures (`gestures`, `photo-gesture.c`), drawn between arrows as its other values are. */
+const PHOTO_GESTURES = new Set([
+  "Wave",
+  "Bow",
+  "Greet",
+  "Call",
+  "Dance",
+  "Cheer",
+  "Nod Head",
+  "Praise",
+  "Taunt",
+  "Frustrtd",
+  "Shake Hd",
+  "Despair",
+  "Shrug",
+]);
+
 /** Photo panel row labels (`NAME_ROOM = 16` -> 15 UTF-8 bytes, 15 cols). */
 const PHOTO_ROW_NAMES = new Set([
   "Focal length",
@@ -312,6 +329,13 @@ export function limitForBlobString(objectName: string, english: string): StringL
         maxLines: 1,
         maxBytes: 15,
         note: "Photo panel row label (NAME_ROOM=16: max 15 cols, 15 UTF-8 bytes).",
+      };
+    }
+    if (PHOTO_GESTURES.has(english)) {
+      return {
+        maxCols: 9,
+        maxLines: 1,
+        note: "A gesture, as the game's own Gestures page names it (max 9 cols, 1 line).",
       };
     }
     if (UPPERCASE_CHOICE.test(english)) {
@@ -549,6 +573,8 @@ export function limitForBlobString(objectName: string, english: string): StringL
     return {
       maxCols,
       maxLines: Math.max(3, enLines),
+      // The cook-off's lines are copied (`LINE_BYTES`, `chef-duel.c`).
+      ...(objectName === "chef-duel.o" && { maxBytes: 255 }),
       wrap: canAutoWrap,
       note: `In-game help bar / confirmation prompt (max ${maxCols} cols × ${Math.max(3, enLines)} lines).`,
     };
