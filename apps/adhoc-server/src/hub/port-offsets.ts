@@ -1,4 +1,4 @@
-import { relayPort, gamePort, bridgedPort, offsetOf } from "../ports.js";
+import { DEFAULT_OFFSET, fits, relayPort, gamePort, bridgedPort, offsetOf } from "../ports.js";
 import { HUB_GROUP } from "../protocol.js";
 import { Conn, ownAddress, who } from "./conn.js";
 import type { HubCore } from "./core.js";
@@ -126,11 +126,21 @@ export class PortOffsets {
     if (login.server !== undefined) return;
     const own = sockets.filter((po) => po.port !== 0 && ownAddress(po, login));
     const here = own.length > 0;
+    // Kept as they close: an offset can't change while its player is logged in.
+    login.ownZero ||= own.some((po) => fits(po.port, 0) && !fits(po.port, DEFAULT_OFFSET));
+    login.nearDefault ||= sockets.some(
+      (po) =>
+        fits(po.port, DEFAULT_OFFSET) &&
+        !fits(po.port, 0) &&
+        this.hub.sessions.maybeCarriers(po, login),
+    );
     if (!here && login.offsetHere) return; // closed for now
     // What another address's sockets said doesn't count from here on, not even to settle a tie; what
     // these said of the login before this one, or on another server, does.
-    const known =
-      here && !login.offsetHere ? own.find((po) => po.offsetHere)?.offset : login.offset;
+    let known = here && !login.offsetHere ? own.find((po) => po.offsetHere)?.offset : login.offset;
+    // But for the default, over 0, as said near it: a carrier's player may have the game's 10000 alone
+    // here, which at the default is the hall's port at 0. Not once one of these could only be at 0.
+    if (here && !known && login.nearDefault && !login.ownZero) known = DEFAULT_OFFSET;
     const from = here ? own : sockets.filter((po) => this.hub.sessions.loginOf(po) === login);
     const offset = offsetOf(
       from.map((po) => po.port),

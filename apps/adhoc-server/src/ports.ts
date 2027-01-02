@@ -29,9 +29,15 @@ import { LINK_PORT } from "./link.js";
 import { MARKS_PORT } from "./marks.js";
 import { PACT_PORT } from "./pacts.js";
 
+/** The port offset a PPSSPP has unless its player changed it. */
+export const DEFAULT_OFFSET = 10000;
+
+/** The port the game sends its hall packets from, in the hall and on its quests. */
+export const SENDING_PORT = 10000;
+
 /** The game ports MHFU and Whetstone (NET_PORT_*, packages/whetstone/blob/net.h) open PDP sockets on. */
 export const GAME_PORTS: readonly number[] = [
-  10000, // the game's own
+  SENDING_PORT,
   HALL_PORT, // the Gathering Hall's packets
   20001, // the game's own
   LINK_PORT, // village ghosts and linking
@@ -96,6 +102,11 @@ export function relayPort(game: number, offset: number): number {
 /** A game port, from a port as the relay sees it and a player's offset; 0 stays 0, as in relayPort. */
 export function gamePort(port: number, offset: number): number {
   return port === 0 ? 0 : minus(port, offset);
+}
+
+/** Whether a port as the relay sees it is one of the game's at an offset. */
+export function fits(port: number, offset: number): boolean {
+  return GAME_PORTS.includes(gamePort(port, offset));
 }
 
 /** Trailing decimal zeros of a non-negative number; 0 counts as the roundest of all. */
