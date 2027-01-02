@@ -20,7 +20,8 @@
  * Gathering Hall does but with no dialog where it can (join_direct), and
  * opens a PDP socket on NET_PORT_GHOSTS. First it scans: Whetstone's server
  * lists a group of its own, the beacon (beacon.h), to a Whetstone disc, and on any other
- * server the row says REFUSED and the net goes down again. Each player sends its self (every other
+ * server the row says REFUSED, or LAN on a local one (ppsspp-setup.c), where
+ * only the hall works, and the net goes down again. Each player sends its self (every other
  * frame while it moves, twice a second while it stands) and, now and then,
  * its name and equipment to the server's hub, which passes them on to the
  * others, and reads everyone else's; a peer is known by its MAC. Off leaves
@@ -425,8 +426,11 @@ enum { NET_OFF, NET_UP, NET_SCAN, NET_JOIN, NET_ON, NET_DOWN, NET_SHUT, NET_LOGI
 /* What a join given up on with its dialog open does once NET_SHUT has run the dialog to its end. */
 enum { THEN_OFF, THEN_FAILED, THEN_CONNECT };
 static u32 shut_then;
-/* Why the net went down by itself, for the row: none, not Whetstone's server, or no connection. */
-enum { FINE, BAD_SERVER, FAILED };
+u32 rf_setup_local(void);
+__attribute__((weak)) u32 rf_online_lan(void);
+__attribute__((weak)) u32 rf_online_judged(void);
+/* Why the net went down by itself, for the row: none, not Whetstone's server, no connection, or a local server. */
+enum { FINE, BAD_SERVER, FAILED, LAN_SERVER };
 static u32 trouble;
 static u32 retry_after = RETRY_FIRST; /* frames the next failure waits */
 static u32 retry_wait;                /* frames left before the next try */
@@ -1050,7 +1054,7 @@ static void go_down(u32 why) {
   net_frames = 0;
 }
 
-/* The net goes down by itself: REFUSED waits for the player, FAILED tries again later. */
+/* The net goes down by itself: REFUSED and LAN wait for the player, FAILED tries again later. */
 static void give_up(u32 why) {
   group_known = 0;
   if (!rf_ghost_box.want) {
@@ -1058,7 +1062,7 @@ static void give_up(u32 why) {
     return;
   }
   go_down(why);
-  if (why == BAD_SERVER) {
+  if (why == BAD_SERVER || why == LAN_SERVER) {
     rf_ghost_box.want = 0; /* set again while it goes down, it comes up again once down */
     return;
   }
@@ -1231,7 +1235,12 @@ static void network(u32 town) {
       return;
     }
     if (!beacon_listed()) {
-      give_up(BAD_SERVER);
+      /* As a save loads, rf_setup_local can't tell before the town bank is in; if its reads all fail, RETRYING will do. */
+      if (!rf_town_ready()) {
+        if (net_frames > SCAN_WAIT) give_up(FAILED);
+        return;
+      }
+      give_up(rf_setup_local() ? LAN_SERVER : BAD_SERVER);
       return;
     }
     if (join_direct()) {
@@ -1329,7 +1338,7 @@ static void network(u32 town) {
 
 /*
  * The row: OFF, or ON as JOINING until the net's up, and after it went down
- * by itself, REFUSED until it's set again, or RETRYING until it's up again;
+ * by itself, REFUSED or LAN until it's set again, or RETRYING until it's up again;
  * PAUSED on a village quest; NO RELAY while it's on and hears nothing from the
  * server; with help saying what to do.
  */
@@ -1337,9 +1346,12 @@ static const char *values[] = {"OFF", "ON"};
 #define HELP_OFF "Other Whetstone hunters\nrun around the village.\nNeeds PPSSPP's ad hoc\nserver adhoc.vallode.com.\nFind hunters on Discord:\nwhetstone.vallode.com/link"
 static const char *const help_off = HELP_OFF;
 static const char *const help_bad = "PPSSPP's ad hoc server\nisn't Whetstone's. Close\nthe game. In PPSSPP's (or\nthe game's) Networking set\nadhoc.vallode.com, and\npacket relay (1.20+) Yes.";
+static const char *const help_lan = "On LAN only the Online\nGathering Hall works, with\npacket relay No for all.\nNot on LAN? Close the game\nand set adhoc.vallode.com\nand packet relay Yes.";
 static const char *const help_wait = "Joins in the village, with\nno quest taken.";
 static const char *const help_quest = "Off during a quest, so\nPPSSPP can fast-forward.\nJoins again back in the\nvillage.";
 static const char *const help_failed = "Couldn't connect; retrying\nby itself. With the game\nclosed, set in PPSSPP's or\nthe game's Networking: on,\nadhoc.vallode.com, and\npacket relay (1.20+) Yes.";
+/* PPSSPP's server is a local one: nobody hosts it now, or it's left from another game. */
+static const char *const help_no_host = "PPSSPP's ad hoc server is\non a local network. If you\naren't playing on LAN, set\nadhoc.vallode.com and\npacket relay (1.20+) Yes,\nwith the game closed.";
 static const char *const help_relay = "Online needs PPSSPP 1.20\nor later. Close the game.\nIn its or the game's\nNetworking set packet\nrelay to Yes. If it is,\nport 27313 is blocked.";
 /* While it's on: the others heard in the village, and everyone in the halls if the server says. */
 static char help_on[192];
@@ -1397,9 +1409,16 @@ static struct rf_setting setting = {
     .kind = RF_ROW_SWITCH,
 };
 static u32 get_on(void) {
+  /* Turned on in a hall too, before the village has looked. */
+  const u32 on_lan = trouble == LAN_SERVER || (rf_ghost_box.want && hall_online && rf_online_lan && rf_online_lan());
   const u32 net = rf_ghost_box.net;
   const u32 no_relay = rf_ghost_no_relay();
+  /* Once while it says RETRYING: PPSSPP reads its settings as the game starts. */
+  static u32 looked, on_local;
+  if (trouble != FAILED) looked = on_local = 0;
+  else if (!looked && rf_town_ready()) looked = 1, on_local = rf_setup_local();
   values[1] = trouble == BAD_SERVER ? "REFUSED" /* up to 9 columns fit before the tick box */
+              : on_lan              ? "LAN"
               : trouble == FAILED   ? "RETRYING"
               : no_relay            ? "NO RELAY"
               : net == NET_ON || hall_online ? "ON"
@@ -1415,7 +1434,8 @@ static u32 get_on(void) {
     return 1;
   }
   setting.help = trouble == BAD_SERVER ? help_bad
-                 : trouble == FAILED   ? help_failed
+                 : on_lan              ? help_lan
+                 : trouble == FAILED   ? (on_local && !rf_setup_no_network() ? help_no_host : help_failed)
                  : no_relay && rf_ghost_box.want ? help_relay
                  : net == NET_ON && rf_ghost_box.want ? help_on
                  : departed && rf_ghost_box.want && !hall_online ? help_quest
@@ -2521,7 +2541,8 @@ static void town(u8 *table) {
    */
   hall_online = *rf_net_state && NET_ONLINE(*rf_net_state);
   if (hall_online) {
-    trouble = FINE;
+    /* On a LAN it stays, unless the hall's scan, a while after it's online, finds another server. */
+    if (trouble != LAN_SERVER || !rf_online_judged || (rf_online_judged() && !rf_online_lan())) trouble = FINE;
     after_hall = AFTER_HALL;
     net_down = 0;
   } else if (after_hall && !frozen) {

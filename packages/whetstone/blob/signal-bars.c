@@ -80,6 +80,7 @@ __attribute__((weak)) void rf_add_setting(const struct rf_setting *setting);
 static u32 seen; /* rf_net_ready's */
 static u32 frames;
 static const u8 beacon[6] = RF_BEACON_BSSID;
+__attribute__((weak)) u32 rf_online_lan(void);
 static u32 rtt;      /* ms, smoothed, or NONE */
 static u32 heard_at; /* `frames` at the last answer */
 static u32 awaiting; /* a PING is unanswered */
@@ -147,7 +148,7 @@ static void answered(const u8 *in, u32 length) {
  */
 static void tick(u8 *ctrl) {
   (void)ctrl;
-  const u32 ready = rf_net_up() ? rf_net_ready(&seen) : 0;
+  const u32 ready = rf_net_up() && !(rf_online_lan && rf_online_lan()) ? rf_net_ready(&seen) : 0;
   if (!ready) {
     forget();
     late = was_late = awaiting = 0;
@@ -205,6 +206,7 @@ static void bars(u32 hud, s32 x, s32 y, u32 lit, u32 rgb) {
 static void plate(u8 *arg) {
   struct rf_menu *m = (struct rf_menu *)arg;
   if (m->handled || m->site != (u32)rf_signal_site || rf_net_sock < 0 || !seen || !chosen()) return;
+  if (rf_online_lan && rf_online_lan()) return; /* nobody to answer, though the first PINGs went before the scan said so */
   const u8 *mac = rf_who_mac(rf_who_plate_unit((u32)m->s0), rf_net_own_mac);
   if (!mac) return;
   u32 ms = own();

@@ -122,6 +122,14 @@ function setup(files: Record<string, string>, hunter = "") {
     kept: () => cpu.u32(KEPT),
     setKept: (word: number) => cpu.write(KEPT, Buffer.from(Uint32Array.of(word).buffer)),
     noNetwork: () => cpu.call(g.symbol("rf_setup_no_network"), []) !== 0,
+    isLocal: (server: string) => {
+      stick.set(SYSTEM + "ppsspp.ini", Buffer.from(ini("True", server, 0), "latin1"));
+      return cpu.call(g.symbol("rf_setup_local"), []) !== 0;
+    },
+    local: () => cpu.call(g.symbol("rf_setup_local"), []) !== 0,
+    /** 2 with the relay on Yes. */
+    lanKind: () => cpu.call(g.symbol("rf_setup_local"), []) >>> 0,
+    inSchool: () => cpu.native.set(g.symbol("rf_town_ready"), () => 0),
     /** The instructions the village's look takes. */
     villageSteps: () => (cpu.call(g.symbol("rf_setup_village"), []), cpu.steps),
     village: () => cpu.call(g.symbol("rf_setup_village"), []),
@@ -600,5 +608,268 @@ test("nothing is written while one of PPSSPP's files can't be opened", () => {
     g.state.locked = "";
     g.village();
     assert.ok(g.own()!.includes("1-38"), "and it is once it can");
+  }
+});
+
+test("strict local address parsing accepts private ranges, loopback and localhost only", () => {
+  const g = setup({});
+  for (const ok of [
+    "10.0.0.0",
+    "10.0.0.1",
+    "10.255.255.255",
+    "172.16.0.0",
+    "172.16.0.1",
+    "172.24.12.5",
+    "172.31.255.255",
+    "192.168.0.0",
+    "192.168.0.1",
+    "192.168.1.42",
+    "192.168.255.255",
+    "127.0.0.0",
+    "127.0.0.1",
+    "127.0.0.2",
+    "127.255.255.254",
+    "localhost",
+    "LOCALHOST",
+    "Localhost",
+  ]) {
+    assert.equal(g.isLocal(ok), true, ok);
+  }
+  for (const bad of [
+    "",
+    "adhoc.vallode.com",
+    "socom.cc",
+    "192.168.1.2.example.com",
+    "10.0.0.1.example.com",
+    "172.15.255.255",
+    "172.32.0.0",
+    "172.32.0.1",
+    "192.167.255.255",
+    "192.169.0.1",
+    "9.255.255.255",
+    "11.0.0.1",
+    "126.255.255.255",
+    "128.0.0.1",
+    "169.254.1.1",
+    "100.64.0.1",
+    "0.0.0.0",
+    "255.255.255.255",
+    "192.168.1.256",
+    "192.168.999.1",
+    "192.168.1",
+    "192.168.1.1.1",
+    "192.168..1",
+    ".192.168.1.1",
+    "192.168.1.1.",
+    "192.168.01.1",
+    "010.0.0.1",
+    "127.0.0.01",
+    "192.168.1.-1",
+    "192.168.1.+1",
+    "127.0.0.1:27312",
+    "192.168.1.1/24",
+    "localhost.local",
+    "localhost.example.com",
+    "localhost:27312",
+  ]) {
+    assert.equal(g.isLocal(bad), false, JSON.stringify(bad));
+  }
+});
+
+test("effective ad hoc server: the game's own ini overrides ppsspp.ini; missing or unreadable is refused", () => {
+  assert.equal(setup({}).local(), false, "no ppsspp.ini");
+  assert.equal(setup({ "ppsspp.ini": MAIN }).local(), false, "missing proAdhocServer");
+  assert.equal(
+    setup({
+      "ppsspp.ini": "[General]\nproAdhocServer = 127.0.0.1\n[Network]\nEnableWlan = True\n",
+    }).local(),
+    false,
+    "outside [Network]",
+  );
+  assert.equal(setup({ "ppsspp.ini": ini("True", "192.168.1.42", 0) }).local(), true);
+  assert.equal(
+    setup({ "ppsspp.ini": '[network]\r\nproAdhocServer = "10.0.0.5" # host\r\n' }).local(),
+    true,
+  );
+  assert.equal(setup({ "ppsspp.ini": ini("True", "socom.cc", 0) }).local(), false);
+
+  // Game ini overrides main ini in both directions, and falls back when it doesn't set proAdhocServer.
+  assert.equal(
+    setup({
+      "ppsspp.ini": ini("True", "socom.cc", 0),
+      "WHST00001_ppsspp.ini": "\ufeff[Network]\r\nproAdhocServer = 172.16.4.9\r\n",
+    }).local(),
+    true,
+    "game ini local over main public",
+  );
+  assert.equal(
+    setup({
+      "ppsspp.ini": ini("True", "192.168.1.42", 0),
+      "WHST00001_ppsspp.ini": `\ufeff[Network]\r\nproAdhocServer = ${OURS}\r\n`,
+    }).local(),
+    false,
+    "game ini public over main local",
+  );
+  assert.equal(
+    setup({
+      "ppsspp.ini": ini("True", "192.168.1.42", 0),
+      "WHST00001_ppsspp.ini": "\ufeff[Network]\r\nproAdhocServer = \r\n",
+    }).local(),
+    false,
+    "game ini empty value overrides main local",
+  );
+  assert.equal(
+    setup({
+      "ppsspp.ini": ini("True", "192.168.1.42", 0),
+      "WHST00001_ppsspp.ini":
+        "\ufeff[Graphics]\r\nInternalResolution = 4\r\n[Network]\r\nEnableWlan = True\r\n",
+    }).local(),
+    true,
+    "game ini without proAdhocServer falls back to ppsspp.ini",
+  );
+
+  // The Training School, for Group Training: the town bank is held there, though the town isn't loaded.
+  const school = setup({ "ppsspp.ini": ini("True", "192.168.1.42", 0) });
+  school.inSchool();
+  assert.equal(school.local(), true);
+
+  // Unreadable files, truncated lines and real PSPs are refused.
+  for (const which of ["WHST00001_ppsspp.ini", "ppsspp.ini"]) {
+    const locked = setup({ "ppsspp.ini": ini("True", "192.168.1.42", 0) });
+    locked.state.locked = which;
+    assert.equal(locked.local(), false, `locked ${which}`);
+    const broken = setup({
+      "ppsspp.ini": ini("True", "192.168.1.42", 0),
+      ...(which.startsWith("WHST") && { [which]: "\ufeff[CPU]\n" }),
+    });
+    broken.state.broken = which;
+    assert.equal(broken.local(), false, `broken ${which}`);
+  }
+  const padded = `[Network]\nproAdhocServer = ${" ".repeat(1010)}192.168.1.2.example.com\n`;
+  assert.equal(setup({ "ppsspp.ini": padded }).local(), false, "truncated line cannot spoof IP");
+  const psp = setup({ "ppsspp.ini": ini("True", "192.168.1.42", 0) });
+  psp.state.psp = true;
+  assert.equal(psp.local(), false, "real PSP");
+});
+
+test("a local server in ppsspp.ini is left alone with networking on, and is no LAN with it off", () => {
+  for (const server of ["192.168.1.42", "10.0.0.2", "172.31.0.1", "127.0.0.1", "localhost"]) {
+    for (const relay of [0, 1, 2]) {
+      const g = setup({ "ppsspp.ini": ini("True", server, relay) });
+      g.state.network = true;
+      g.village();
+      assert.equal(g.own(), undefined, `${server} relay ${relay}`);
+      assert.equal(g.offer(), null);
+      assert.equal(g.local(), true);
+    }
+  }
+  // Pre-1.20 ppsspp.ini with networking on and a local server: nothing written either.
+  const oldLocalOn = OLD.replace(
+    "EnableWlan = False",
+    "EnableWlan = True\r\nproAdhocServer = 192.168.1.5",
+  );
+  const ready = setup({ "ppsspp.ini": oldLocalOn });
+  ready.state.network = true;
+  ready.village();
+  assert.equal(ready.own(), undefined);
+  assert.equal(ready.local(), true);
+
+  // With networking off it's left over from something else: Online is set up as anywhere.
+  for (const server of ["192.168.1.42", "localhost"]) {
+    const g = setup({ "ppsspp.ini": ini("False", server, 2) });
+    g.village();
+    assert.ok(g.own()!.startsWith(NETWORK.slice(0, NETWORK.indexOf("\n\n"))), server);
+    assert.equal(g.local(), false);
+  }
+});
+
+test("on a LAN it tells packet relay on Yes: the game's own setting, else ppsspp.ini's", () => {
+  const LOCAL = "192.168.1.42";
+  const own = (lines: string) => ({ "WHST00001_ppsspp.ini": `\ufeff[Network]\r\n${lines}` });
+  const kind = (files: Record<string, string>) => setup(files).lanKind();
+  assert.equal(kind({ "ppsspp.ini": ini("True", LOCAL, 1) }), 2);
+  for (const relay of [0, 2, 10])
+    assert.equal(kind({ "ppsspp.ini": ini("True", LOCAL, relay) }), 1, `${relay}`);
+  assert.equal(kind({ "ppsspp.ini": `[Network]\nproAdhocServer = ${LOCAL}\n` }), 1, "before 1.20");
+  assert.equal(kind({ "ppsspp.ini": ini("True", "socom.cc", 1) }), 0);
+  const server = `proAdhocServer = ${LOCAL}\r\n`;
+  const main = { "ppsspp.ini": ini("True", "socom.cc", 1) };
+  assert.equal(kind({ ...main, ...own(`${server}AdhocServerRelayMode = 2\r\n`) }), 1);
+  assert.equal(kind({ ...main, ...own(server) }), 2, "ppsspp.ini's");
+  assert.equal(
+    kind({
+      "ppsspp.ini": ini("True", LOCAL, 2),
+      ...own("AdhocServerRelayMode = 1\r\n"),
+    }),
+    2,
+    "ppsspp.ini's server",
+  );
+  // Auto, or not there: on for a server PPSSPP has among those with a relay.
+  for (const [listed, want] of [
+    [LOCAL, 2],
+    [`a.example, ${LOCAL}`, 2],
+    [`${LOCAL}0, 1${LOCAL}`, 1],
+  ] as const) {
+    assert.equal(kind({ "ppsspp.ini": ini("True", LOCAL, 0, listed) }), want, listed);
+    assert.equal(kind({ "ppsspp.ini": ini("True", LOCAL, 2, listed) }), 1, "No is off");
+  }
+  const auto = own(`${server}AdhocServerRelayMode = 0\r\n`);
+  assert.equal(kind({ "ppsspp.ini": ini("True", "socom.cc", 1, LOCAL), ...auto }), 2);
+  const locked = setup({ ...main, ...own(server) });
+  locked.state.locked = "ppsspp.ini";
+  assert.equal(locked.lanKind(), 1, "a server known, with the relay not");
+});
+
+test("until the restart, a server or relay the player puts in the file itself stays", () => {
+  for (const [server, relay] of [
+    ["192.168.1.42", 2],
+    ["socom.cc", 1],
+    [OURS, 0],
+  ] as const) {
+    const g = setup({ "ppsspp.ini": ini("True", "socom.cc", 0) });
+    g.state.network = true;
+    g.village();
+    const edited = g
+      .own()!
+      .replace(`proAdhocServer = ${OURS}`, `proAdhocServer = ${server}`)
+      .replace("AdhocServerRelayMode = 1", `AdhocServerRelayMode = ${relay}`);
+    assert.notEqual(edited, g.own());
+    g.put("WHST00001_ppsspp.ini", edited);
+    g.village();
+    assert.equal(g.own(), edited, `${server} relay ${relay}`);
+  }
+});
+
+test("the file only ever names Whetstone's server, whatever PPSSPP's settings say until the restart", () => {
+  for (const before of [ini("True", "socom.cc", 0), ini("False", "localhost", 0)]) {
+    const g = setup({ "ppsspp.ini": before });
+    g.state.network = before.includes("EnableWlan = True");
+    g.village();
+    const own = g.own()!;
+    assert.ok(own.includes(`proAdhocServer = ${OURS}\n`));
+    g.state.network = true;
+    for (const server of ["localhost", "192.168.1.42", "socom.cc", OURS]) {
+      g.put("ppsspp.ini", ini("True", server, 0));
+      g.village();
+      assert.equal(g.own(), own, server);
+      assert.equal(g.local(), false, server);
+    }
+  }
+});
+
+test("a line too long to read whole only hides a server of its own", () => {
+  for (const pad of [1000, 1023, 1024, 3000]) {
+    // What follows the cut isn't a line of its own, whatever it says.
+    const long = `FileName0 = ${"x".repeat(pad)}\r\n`;
+    const split = `${"x".repeat(1023)}proAdhocServer = 10.0.0.1\r\n`;
+    const off = setup({ "ppsspp.ini": `[Recent]\r\n${long}${ini("False", "socom.cc", 0)}` });
+    off.village();
+    assert.ok(off.own()!.startsWith(NETWORK), `${pad}: still written`);
+    const lan = ini("True", "192.168.1.42", 0);
+    assert.equal(setup({ "ppsspp.ini": `[Recent]\r\n${long}${lan}` }).local(), true, `${pad}`);
+    assert.equal(
+      setup({ "ppsspp.ini": `[Network]\r\n${split}proAdhocServer = socom.cc\r\n` }).local(),
+      false,
+    );
   }
 });

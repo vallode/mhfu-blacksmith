@@ -14,7 +14,7 @@
  * It's let go (end), all the way down, once nobody brings the net up again
  * in HOLD frames, on a village quest, and with Online off outside the halls.
  * And what went wrong isn't kept: a net that never got through to
- * Whetstone's server, one with an error, or one the village's Online takes
+ * Whetstone's server or a LAN's hall, one with an error, or one the village's Online takes
  * down by itself (a failure, silence, or the player).
  */
 #include "beacon.h"
@@ -52,7 +52,7 @@ static u32 hold;      /* frames left */
 static u32 waited;    /* ... spent on its last group */
 static u32 taking;    /* a bring-up has had its first answer: the login is its, until it's up or down */
 static u32 nets;      /* on this login, after its first */
-static u32 through;   /* this login got to Whetstone's server */
+static u32 through;   /* this login got to Whetstone's server, or into a hall on a LAN */
 
 static s32 state(void) {
   s32 now = -1;

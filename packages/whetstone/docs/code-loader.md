@@ -171,7 +171,8 @@ How it's made (`src/blob/link.ts`, `src/patches/town-bank.ts`):
 A feature's data goes in the bank with `RF_TOWN_BEGIN` and `RF_TOWN_END`
 (`blob/rf.h`) round its zeroed statics, or `__attribute__((section(".town.data")))`
 on one with bytes, and its per-disc tables in `LoaderPart.town` instead of
-`data`. What must hold:
+`data`. Single functions go there with `section(".town.text")`, as the
+ones that read PPSSPP's settings do (`blob/ppsspp-setup.c`). What must hold:
 
 - **Every read and write of the bank is behind `rf_town_ready()`**: 1
   without a bank; otherwise the bank was read for this load of `lobby_task`

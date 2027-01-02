@@ -9,7 +9,15 @@
  * (clock.ts). Packets still take the wall clock's time, so a run can't be
  * replayed exactly.
  */
-import { appendFileSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import type { AddressInfo, Server } from "node:net";
@@ -56,6 +64,8 @@ export interface PartyOptions {
   eventQuest?: boolean | number;
   /** The first server keeps its links and hunts in `dir`'s links.db. */
   linkFile?: boolean;
+  /** A server on the LAN with nothing of Whetstone's, which each ppsspp.ini names. */
+  plain?: boolean;
 }
 
 /** A party's servers: each one's ports, and those they link at. */
@@ -117,7 +127,7 @@ export class Party {
       // Without a secret the server links nobody.
       if (options.linkFile && !k)
         Object.assign(env, { LINK_DB: path.join(options.dir, "links.db"), LINK_SECRET: secret });
-      return new AdhocServer(this.logOf(k), ports, env);
+      return new AdhocServer(this.logOf(k), ports, env, options.plain);
     });
     this.clock = new Clock(async () => {
       this.guard();
@@ -219,6 +229,7 @@ export class Party {
         const save = path.join("memstick/PSP/SAVEDATA", path.basename(base.save));
         cpSync(base.save, path.join(own, save), { recursive: true });
         assertLocal(settings, path.join(own, "memstick"));
+        if (this.options.plain) this.namesServer(k, "127.0.0.1");
         const psp = await Psp.launch({
           iso: base.iso,
           state: base.state,
@@ -274,6 +285,20 @@ export class Party {
   fillHalls(hunters: readonly number[]): void {
     this.extras?.close();
     this.extras = new StandIns(this.behind.ports[0]!.ctl, hunters);
+  }
+
+  /** What the disc reads of PPSSPP's settings says its server is `server`, and its packet relay `relay` (2 is No): the game itself goes to the test's all the same. */
+  namesServer(k: number, server: string, relay = 2): void {
+    const system = path.join(this.dirOf(k), "memstick/PSP/SYSTEM");
+    mkdirSync(system, { recursive: true });
+    const ini = `[Network]\nEnableWlan = True\nproAdhocServer = ${server}\nAdhocServerRelayMode = ${relay}\n`;
+    writeFileSync(path.join(system, "ppsspp.ini"), ini);
+  }
+
+  /** The settings of the game's own the disc wrote, if it did. */
+  ownSettings(k: number): string | undefined {
+    const file = path.join(this.dirOf(k), "memstick/PSP/SYSTEM/WHST00001_ppsspp.ini");
+    return existsSync(file) ? readFileSync(file, "utf8") : undefined;
   }
 
   /** Everyone whose game still runs. */

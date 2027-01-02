@@ -123,9 +123,11 @@ static u32 asked_at; /* `frames` at the last ask */
 static u8 asked[MARKS_MAX][6];
 static u32 nasked;
 
+__attribute__((weak)) u32 rf_online_lan(void);
+
 /* Where marks are asked for now: the hall, the village with the ghosts' net up, or nowhere. */
 static u32 where(void) {
-  if (rf_net_up()) return HALL;
+  if (rf_net_up()) return rf_online_lan && rf_online_lan() ? NOWHERE : HALL;
   if (rf_ghost_online_now && rf_ghost_online_now()) return VILLAGE;
   return NOWHERE;
 }

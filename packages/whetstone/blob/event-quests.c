@@ -318,10 +318,12 @@ static void fuc_board(void) {
   sceKernelIcacheInvalidateAll();
 }
 
+__attribute__((weak)) u32 rf_online_lan(void);
+
 static void network(u8 *ctrl) {
   (void)ctrl;
   fuc_board();
-  const u32 ready = rf_net_up() ? rf_net_ready(&seen) : 0;
+  const u32 ready = rf_net_up() && !(rf_online_lan && rf_online_lan()) ? rf_net_ready(&seen) : 0;
   if (ready != 1) heard = 0; /* off line, or a new socket: asked again */
   if (!ready) return;
   frames++;

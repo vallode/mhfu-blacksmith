@@ -137,6 +137,8 @@ export class AdhocServer {
     private readonly ports: AdhocPorts,
     /** More of its settings: what links it to others. */
     readonly env: Record<string, string> = {},
+    /** With nothing of Whetstone's, as PPSSPP's built-in server (apps/adhoc-server/test/plain.ts). */
+    private readonly plain = false,
   ) {}
 
   get up(): boolean {
@@ -157,6 +159,7 @@ export class AdhocServer {
     // A clean environment: no alert webhook or state folder of the user's, and
     // no releases list, which the server would fetch from the Whetstone site.
     const [command, ...args] = [...LOCAL_ONLY, process.execPath, "--import", "tsx"];
+    if (this.plain) args.push("--import", "./test/plain.ts");
     const child = spawn(command!, [...args, "src/server.ts"], {
       cwd: SERVER_DIR,
       stdio: ["ignore", log, log],

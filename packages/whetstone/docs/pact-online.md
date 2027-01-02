@@ -46,7 +46,9 @@ who took the quest, as the hall's state packets say
   seconds, what the host has taken then is decided.
 - Every window then seals what was decided, whatever its own hunter took.
 - No pacts for anyone where a hunter on the quest can't have them (the
-  first urgent quest not cleared, an endless hunt, a ticket delivery), or
+  first urgent quest not cleared, an endless hunt, a ticket delivery), in a
+  [LAN](online-play.md#lan-play) hall (which has no server to run the vote, and
+  skips it at once without waiting), or
   where the server doesn't answer within 10 seconds. Once it has answered,
   a hunter waits 20 seconds of silence before going without (the relay
   socket opening again, or the server restarting: it saves the votes every

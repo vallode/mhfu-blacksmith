@@ -357,7 +357,7 @@ so `pnpm check:discs` fails.
 ## No online play
 
 Every disc Whetstone writes is offline but for [online
-play](multiplayer.md#online-play) (EU, Whetstone's server only), and so is
+play](multiplayer.md#online-play) (Whetstone's server or LAN), and so is
 every randomfu disc, which goes through Whetstone's mods: a modded or
 randomized disc plays a different game from anyone else's, so it doesn't
 meet other hunters ad hoc (the Gathering Hall, the Training School) or reach
