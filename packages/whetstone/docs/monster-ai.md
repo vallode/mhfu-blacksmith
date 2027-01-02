@@ -576,7 +576,8 @@ nothing in it matches. EU disc, `game_task`:
   (`+0x504`/`+0x508`); ops `17`/`18`/`19` walk one of the root's lists of
   areas (root `+0x14`), `18` taking each at the map's time of day
   (per-stage tables EU 0x09CE5008, time, and 0x09CE5220, twin).
-- Op `06` by mode 10 takes a unit's area, its own with no target, and keeps
+- Op `06` by mode 13 looks for another monster in its own area, comparing their
+  `+0x29A`, so it sees the real one. By mode 10 it takes a unit's area, its own with no target, and keeps
   mode 3. In its other modes but 3, `+0x508` and `+0x504` aren't areas
   but one of the species' lists of places and an index in it, or a unit.
   0x09AB9070 looks the list up with no check, so an area there reads far past
@@ -599,7 +600,9 @@ areas they name, in turn; an area the op names is turned back into one of
 the areas of this map that stand for it, and stays that one until the monster
 is there. That area then is the one the AI named, for the monster's whole stay
 and as where it came from after, so it arrives on a map with fewer areas than
-the AI names too. Played on EU (headless, an event
+the AI names too. Online, the console that takes a monster over on its way knows
+where it's going but not the name, so on such a map its AI may set off again on
+arrival. Played on EU (headless, an event
 quest in slot 6): Tigrex in the Swamp leaves its area when its time is out,
 flies 156 → 154 → 157 → 158, lands in the hunter's area on the floor and
 charges; Rathalos in the Swamp walks area 156 and flies between 157 and

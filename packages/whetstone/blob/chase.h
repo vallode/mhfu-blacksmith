@@ -15,7 +15,6 @@
 #define MODE_STEP 2 /* to a place in its area: a list of the species' and an index, not areas */
 #define MODE_AREA 3
 #define MODE_MOVE 9 /* op 3F: following an exit path from its movement table */
-#define OPERAND_UNIT_AREA 10 /* op 06's operand for the area a unit is in, kept as MODE_AREA */
 
 /* Whether this disc's area-change AI ops were found. */
 int rf_chase_found(void);
