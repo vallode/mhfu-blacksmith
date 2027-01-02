@@ -26,6 +26,20 @@ export interface Release extends ReleaseMeta {
 
 export const RELEASES: readonly Release[] = [
   {
+    version: "2026.12.31.2",
+    savesCarryOver: true,
+    changes: [
+      {
+        kind: "feature",
+        text: "Online Gathering Hall: now works over local Wi-Fi with no internet.",
+      },
+      {
+        kind: "change",
+        text: "PPSSPP settings: a local ad hoc server you chose is now left as it is while networking is on.",
+      },
+    ],
+  },
+  {
     version: "2026.12.31",
     savesCarryOver: true,
     changes: [
