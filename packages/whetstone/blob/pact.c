@@ -781,7 +781,7 @@ static const char *notice;
 /* Break: the part asked for, the health it takes off, and its name on the card. */
 static u8 break_em, break_bit, break_less;
 static u8 break_told, less_told; /* the party's (rf_pact_deal's part and less), to a hunter who takes its pacts up late */
-static char break_name[40];
+static char break_name[96];
 static u8 breaking; /* sealed, the part not yet broken or the quest failed */
 static u8 whole_for; /* frames its monster has been down with the part whole */
 #define NOTICE_FRAMES 150

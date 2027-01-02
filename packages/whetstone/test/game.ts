@@ -5,7 +5,13 @@
 import assert from "node:assert/strict";
 import { RUNTIME_OBJECTS } from "../src/blob/runtime-object.js";
 import { NET_SHARE_OBJECTS } from "../src/blob/net-share-object.js";
-import { decodeObjects, linkBlob, type LinkedBlob, type TownBank } from "../src/blob/link.js";
+import {
+  type BlobStrings,
+  decodeObjects,
+  linkBlob,
+  type LinkedBlob,
+  type TownBank,
+} from "../src/blob/link.js";
 import type { LoadedOverlay } from "../src/game/load.js";
 import {
   assembleHooks,
@@ -97,6 +103,8 @@ export type BootOptions = {
   externs?: Readonly<Record<string, number>>;
   data?: Readonly<Record<string, Buffer | ((at: number) => Buffer)>>;
   maxBytes?: number;
+  /** The blob's text in another language, as a translated disc has it. */
+  strings?: BlobStrings;
   /** A town bank to link (`linkBlob`); it's left for the blob to read from `blob.file`. */
   town?: TownBank;
   /** Tables that stay on the disc: the reads of them are served from `blob.file` (`BootDisc`). */
@@ -180,7 +188,7 @@ export function bootBlob(o: BootOptions) {
     o.maxBytes ?? Infinity,
     o.data ?? {},
     o.town,
-    undefined,
+    o.strings,
     o.disc,
   );
   const cpu = new Cpu({ strict: o.strict ?? true });

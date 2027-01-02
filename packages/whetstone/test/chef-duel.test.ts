@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import type { BlobStrings } from "../src/blob/link.js";
 import { chefDuelHeader, kitchen, strings } from "../scripts/chef-duel-data.js";
 import { H, W, duelPanHeader, pixels, rects } from "../scripts/duel-pan.js";
 import { chefDuelObjects } from "../src/patches/chef-duel.js";
@@ -149,6 +150,7 @@ function cookOff({
   boxFound = true,
   duelTest = 2,
   story = 0,
+  strings: translated,
 }: {
   tip?: number;
   seed?: number;
@@ -164,6 +166,8 @@ function cookOff({
   duelTest?: number;
   /** Whether the story is as far as the Cook-off row needs. */
   story?: number;
+  /** The text in another language. */
+  strings?: BlobStrings;
 } = {}) {
   const natives = [
     "rf_duel_xp",
@@ -233,6 +237,7 @@ function cookOff({
     "rf_duel_buzz_site",
   ];
   const g = bootBlob({
+    strings: translated,
     objects: [
       ...chefDuelObjects(),
       ...stayInBedObjects(),
@@ -323,14 +328,14 @@ function cookOff({
   };
   cpu.native.set(at.rf_print!, (c) => {
     assert.equal(glyph(), 14 | (14 << 8), "text at its own size, not the last large letter's");
-    screen.text.push(c.string(c.reg[8]! >>> 0));
+    screen.text.push(utf8(c.string(c.reg[8]! >>> 0)));
     return 0;
   });
   // A frameless window is one letter of a shout or a number: ~C19's are the shout's, ~C01's shadows.
   cpu.native.set(at.rf_window!, (c) => {
     glyph(c.u8((c.reg[5]! >>> 0) + 8));
     const text = c.reg[6]! >>> 0;
-    const [, colour, letter] = /^~C(\d\d)(.)$/.exec(text ? c.string(text) : "") ?? [];
+    const [, colour, letter] = /^~C(\d\d)(.)$/u.exec(text ? utf8(c.string(text)) : "") ?? [];
     if (colour === "19") letters += letter;
     if ((colour === "05" || colour === "00") && /\d/.test(letter!)) {
       const rect = c.reg[5]! >>> 0;
@@ -517,6 +522,11 @@ function cookOff({
       cpu.call(g.hooks!.calls[3]!, [HUNTER]);
     },
   };
+}
+
+/** Text given to the game's printer, which half a character in it freezes. */
+function utf8(bytes: string): string {
+  return new TextDecoder("utf-8", { fatal: true }).decode(Buffer.from(bytes, "latin1"));
 }
 
 /** Long enough for any line to be read out, its shout before it. */
@@ -735,6 +745,53 @@ test("chef cook-off: every answer to a real dish and to a bluff ends as the rule
   ]) {
     assert.ok(seen.has(outcome), `never saw ${outcome}: ${[...seen].join(", ")}`);
   }
+});
+
+/** Every shout, as the harness reads them: without the spaces, which aren't drawn. */
+const SHOUTS = [
+  "COOK-OFF!",
+  "NYA-BJECTION!",
+  "HOLD IT!",
+  "ORDER UP!",
+  "TASTE THIS!",
+  "NO GOOD!",
+  "VICTORY!",
+  "DEFEATED!",
+  "WHAT'S THIS?",
+];
+
+test("chef cook-off: a translation's accented letters are drawn whole, in shouts and as lines type out", () => {
+  // Two bytes a letter at other places in each language: cut by bytes, one is cut in half.
+  for (const [plain, accented] of ["oó", "eé", "aá"]) {
+    const translate = (s: string) =>
+      (SHOUTS.includes(s) ? `¡${s}` : s)
+        .replaceAll(plain!, accented!)
+        .replaceAll(plain!.toUpperCase(), accented!.toUpperCase());
+    const known = new Set(SHOUTS.map((s) => translate(s).replaceAll(" ", "")));
+    const shouts = new Set<string>();
+    for (let seed = 0; seed < 4; seed++) {
+      const d = cookOff({ seed, strings: (_, english) => translate(english) });
+      for (let k = 0; k < 24; k++) {
+        for (const shout of d.watch(LINE).shouts) shouts.add(shout);
+        d.call(seed % 2 ? BUTTON.square : BUTTON.cross);
+        d.call(BUTTON.cross);
+      }
+    }
+    assert.ok(shouts.has(translate("COOK-OFF!")), [...shouts].join(" "));
+    assert.deepEqual(
+      [...shouts].filter((s) => !known.has(s)),
+      [],
+    );
+  }
+});
+
+test("chef cook-off: a translated line too long for its room ends in a whole letter", () => {
+  const d = cookOff({
+    strings: (_, english) => (english.startsWith("So this is") ? "ñ".repeat(200) : undefined),
+  });
+  d.watch(LINE);
+  d.call(BUTTON.cross); // the line whole
+  assert.match(d.watch(1).lines, /(^|\n)ñ{127}($|\n)/);
 });
 
 test("chef cook-off: light sensitivity mode leaves out the white flash of a shout", () => {

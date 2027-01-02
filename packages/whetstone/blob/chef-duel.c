@@ -232,7 +232,7 @@ typedef struct {
 #define RIVAL 1
 #define KITCHEN 2 /* the speaker that's neither chef */
 enum { SHOT_WIDE, SHOT_LEFT, SHOT_RIGHT, SHOT_PICK };
-#define LINE_BYTES 160
+#define LINE_BYTES 256 /* three full lines of Japanese; src/locale-limits.ts has it too */
 #define QUEUE 4
 typedef struct {
   u8 speaker;
@@ -504,9 +504,13 @@ static void music_off(void) {
 
 static const char *confirm_icon(void) { return rf_confirm_is_cross() ? "~B01" : "~B00"; }
 
-/* Text: a buffer appended to. */
+/*
+ * Text: a buffer appended to, whole characters: half of one (a translation's "¡" is two bytes)
+ * freezes the game, whose printer finds it 0 bytes long and never gets past it.
+ */
 static NOINLINE char *put(char *p, const char *end, const char *s) {
-  while (*s && p < end - 1) *p++ = *s++;
+  for (u32 n; *s && p + (n = rf_utf8_step(s)) < end;)
+    while (n--) *p++ = *s++;
   *p = 0;
   return p;
 }
@@ -514,20 +518,6 @@ static char *put_number(char *p, const char *end, u32 n) {
   char digits[11];
   *rf_number(digits, n) = 0;
   return put(p, end, digits);
-}
-
-/* Columns: codes take none, a button icon two. */
-static u32 columns(const char *s) {
-  u32 w = 0;
-  for (; *s; s++) {
-    if (s[0] == '~' && s[1] && s[2] && s[3]) {
-      w += s[1] == 'B' ? 2 : 0;
-      s += 3;
-    } else {
-      w++;
-    }
-  }
-  return w;
 }
 
 /* Text at its own size, whatever the last window left the printer's at. */
@@ -1297,7 +1287,7 @@ static void end(u8 *hud) {
 
 /* ---- drawing ---- */
 
-/* The text of a line as far as it's revealed (codes whole). */
+/* The text of a line as far as it's revealed, in characters (each whole, and codes). */
 static u32 reveal(const char *s, u32 n) {
   u32 seen = 0, k = 0;
   while (s[k] && k < LINE_BYTES - 1) {
@@ -1307,8 +1297,7 @@ static u32 reveal(const char *s, u32 n) {
       continue;
     }
     if (seen == n) break;
-    shown_text[k] = s[k];
-    k++;
+    for (u32 j = rf_utf8_step(s + k); j--; k++) shown_text[k] = s[k];
     seen++;
   }
   shown_text[k] = 0;
@@ -1338,17 +1327,28 @@ static u32 gold(void) {
   return (0xff * k >> 8) << 16 | (0xd0 * k >> 8) << 8 | 0x40 * k >> 8;
 }
 
+/* A letter's columns as the printer draws it: "…", "×" and dashes are one, where rf_utf8_col has two. */
+static u32 drawn_columns(const char *s) {
+  const u8 c = (u8)*s;
+  return c < 0xe0 || (c == 0xe2 && (u8)s[1] < 0x83) ? 1 : 2;
+}
+
 /*
  * Letters of any size, each its own frameless window, whose text is drawn at the rect's glyph
  * size, half as wide as tall: `lean` is how much higher each is than the one before.
  */
 static void letters(u8 *hud, const char *s, s32 x, s32 y, s32 big, s32 lean, const char *colour) {
-  const s32 advance = big / 2;
-  for (s32 i = 0; s[i]; i++, x += advance, y -= lean) {
-    if (s[i] == ' ') continue;
-    char t[8] = {'~', 'C', colour[0], colour[1], s[i], 0};
-    rf_rect r = {(u16)x, (u16)y, (u16)(advance + 8), (u16)(big + 8), (u8)big, (u8)big, 0, FRAME_NONE,
-                 (s16)x, (s16)y, (u8)big, {0}};
+  for (; *s; y -= lean) {
+    const s32 w = big / 2 * (s32)drawn_columns(s);
+    const s32 at = x;
+    char t[12] = {'~', 'C', colour[0], colour[1]};
+    u32 n = 4;
+    for (u32 j = rf_utf8_step(s); j--;) t[n++] = *s++; /* a whole character (put()) */
+    t[n] = 0;
+    x += w;
+    if (t[4] == ' ') continue;
+    rf_rect r = {(u16)at, (u16)y, (u16)(w + 8), (u16)(big + 8), (u8)big, (u8)big, 0, FRAME_NONE,
+                 (s16)at, (s16)y, (u8)big, {0}};
     rf_draw_window(hud, &r, t, 0xff);
   }
 }
@@ -1434,7 +1434,7 @@ static void draw_box(u8 *hud, const char *text, u32 speaker) {
   char buf[40];
   char *p = put(buf, buf + sizeof buf, speaker == KITCHEN ? "~C06" : "~C05");
   put(p, buf + sizeof buf, name);
-  print(x + w - 14 - (s32)columns(buf) * COLUMN, y + 12, buf);
+  print(x + w - 14 - (s32)rf_columns(buf) * COLUMN, y + 12, buf);
   /* Up to three lines, split at '\n', in white: each starts in the colour the last ended in. */
   char row[LINE_BYTES + 4];
   char colour[2] = {'0', '0'};
@@ -1449,7 +1449,7 @@ static void draw_box(u8 *hud, const char *text, u32 speaker) {
     }
     row[n] = 0;
     if (n > 4) print(rx, ry, row);
-    rx += (s32)columns(row) * COLUMN;
+    rx += (s32)rf_columns(row) * COLUMN;
     if (*s == '~') {
       /* The rest of the row goes on after the icon, or the power. */
       if (s[1] == 'I') {
@@ -1459,7 +1459,7 @@ static void draw_box(u8 *hud, const char *text, u32 speaker) {
         char power_[8];
         put_number(power_, power_ + sizeof power_, dish_power);
         letters(hud, power_, rx, ry - 4, BOX_POWER, 0, "05");
-        rx += (s32)columns(power_) * BOX_POWER / 2;
+        rx += (s32)rf_columns(power_) * BOX_POWER / 2;
       }
       s += 4;
       continue;
@@ -1482,7 +1482,7 @@ static void pick_box(u8 *hud) {
   print(BOX_X + 14, y, t);
   p = put(t, t + sizeof t, confirm_icon());
   put(p, t + sizeof t, " Serve   ~B03 NYA-BJECTION!");
-  print(SCREEN_W - BOX_X - 14 - (s32)columns(t) * COLUMN, y, t);
+  print(SCREEN_W - BOX_X - 14 - (s32)rf_columns(t) * COLUMN, y, t);
 }
 
 /*
@@ -1494,11 +1494,12 @@ static void pick_box(u8 *hud) {
 #define SHOUT_LEAN 5  /* each letter higher than the last */
 #define SHOUT_SHADOW 5
 static void banner(u8 *hud, const char *shout, u32 age) {
-  const s32 n = (s32)columns(shout);
+  s32 n = 0, count = 0; /* columns, letters */
+  for (const char *s = shout; *s; s += rf_utf8_step(s), count++) n += (s32)drawn_columns(s);
   s32 big = 2 * SHOUT_W / n;
   if (big > SHOUT_MAX) big = SHOUT_MAX;
   if (age < 5) big += (s32)(5 - age) * 4;
-  const s32 x = (SCREEN_W - n * (big / 2)) / 2, y = (SCREEN_H - big) / 2 + n / 2 * SHOUT_LEAN;
+  const s32 x = (SCREEN_W - n * (big / 2)) / 2, y = (SCREEN_H - big) / 2 + count / 2 * SHOUT_LEAN;
   letters(hud, shout, x + SHOUT_SHADOW, y + SHOUT_SHADOW, big, SHOUT_LEAN, "01");
   letters(hud, shout, x, y, big, SHOUT_LEAN, "19");
 }
@@ -1794,7 +1795,7 @@ static void chef_list(u8 *hud) {
   char hb[48];
   char *p = put(hb, hb + sizeof hb, confirm_icon());
   put(p, hb + sizeof hb, " Cook   ~B02 Rules");
-  print(LIST_X + LIST_W - 12 - (s32)columns(hb) * COLUMN, LIST_Y + h - 22, hb);
+  print(LIST_X + LIST_W - 12 - (s32)rf_columns(hb) * COLUMN, LIST_Y + h - 22, hb);
 }
 
 static void wait_for_board(void) {
