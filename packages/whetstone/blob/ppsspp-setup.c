@@ -61,6 +61,13 @@ enum { MAIN_INI, CONTROLS_INI, OWN_INI, NEW_INI, NETWORK, KEPT_SECTIONS, RIGHT, 
        LOCALHOST, SERVER_KEY, NETWORK_NAME, RELAY_KEY, RELAY_LIST_KEY };
 extern const char rf_setup_text[];
 
+/*
+ * The code that reads PPSSPP's settings is in the town bank too, for the same
+ * reason: called only while rf_town_held(). The rest, which writes the file,
+ * stays in the blob: the bank is nearly full as well.
+ */
+#define IN_TOWN __attribute__((noinline, section(".town.text")))
+
 __attribute__((noinline)) static const char *text_of(u32 n) {
   const char *s = rf_setup_text;
   for (; n; n--) {
@@ -171,7 +178,7 @@ __attribute__((noinline)) static void copy_sections(s32 to, u32 path, u32 first,
 }
 
 /* Whether `line` is a nickname the player chose: not empty, nor PPSSPP's own. */
-static u32 chosen_nickname(void) {
+IN_TOWN static u32 chosen_nickname(void) {
   if (!starts(line, NICKNAME)) return 0;
   const char *end = line;
   for (const char *s = text_of(NICKNAME); *s; s++) end++;
@@ -201,26 +208,26 @@ static u32 emit_nickname(s32 fd) {
 
 /* PPSSPP answers this device's "is it an emulator"; a PSP has no such device. */
 static const char emulator_device[] = "kemulator:"; /* an array, so it isn't offered for translation */
-static u32 emulator(void) {
+IN_TOWN static u32 emulator(void) {
   u32 yes = 0;
   return rf_call8(rf_setup_devctl, (u32)emulator_device, 3, 0, 0, (u32)&yes, sizeof yes, 0, 0) == 0 && yes;
 }
 
 /* Whether `s` begins with lowercase ASCII `lower`, ignoring letter case; returns past it, or 0. */
-__attribute__((noinline)) static const char *match_ci(const char *s, const char *lower) {
+IN_TOWN static const char *match_ci(const char *s, const char *lower) {
   for (; *lower; s++, lower++) {
     if (((u8)*s | 0x20) != (u8)*lower) return 0;
   }
   return s;
 }
 
-static const char *skip_blank(const char *s) {
+IN_TOWN static const char *skip_blank(const char *s) {
   while (*s == ' ' || *s == '\t') s++;
   return s;
 }
 
 /* Whether `line` opens a section: 1 if [Network], 0 if another, -1 if not a section line. */
-static s32 section_kind(const char *network_name) {
+IN_TOWN static s32 section_kind(const char *network_name) {
   const char *p = skip_blank(line);
   if (continued || *p != '[') return -1;
   const char *end = match_ci(p + 1, network_name);
@@ -234,7 +241,7 @@ static s32 section_kind(const char *network_name) {
  * if longer than VALUE_ROOM - 1, which can't be one looked for) and returns
  * 1; else 0. So is one in a line too long to read whole. Follows PPSSPP's IniFile.cpp (whitespace, outer quotes, #).
  */
-static u32 read_setting(const char *key, char *to) {
+IN_TOWN static u32 read_setting(const char *key, char *to) {
   const char *p = skip_blank(line);
   p = match_ci(p, key);
   if (continued || !p) return 0;
@@ -275,7 +282,7 @@ static u32 read_setting(const char *key, char *to) {
  * 192.168.0.0/16, 127.0.0.0/8, or localhost. Strict dotted-quad IPv4 (four
  * decimal octets 0..255, no leading zeros, nothing after).
  */
-static u32 local_server(const char *s, const char *localhost) {
+IN_TOWN static u32 local_server(const char *s, const char *localhost) {
   const char *end = match_ci(s, localhost);
   if (end && !*end) return 1;
   u32 octets[4];
@@ -303,7 +310,7 @@ static u32 local_server(const char *s, const char *localhost) {
  */
 #define FOUND_SERVER 1
 #define FOUND_RELAY 2
-static s32 ini_network(u32 path, u32 found, char *server, char *relay) {
+IN_TOWN static s32 ini_network(u32 path, u32 found, char *server, char *relay) {
   failed = 0;
   const s32 fd = open_ini(path);
   if (fd < 0) return fd == NOT_FOUND ? (s32)found : -1;
@@ -322,7 +329,7 @@ static s32 ini_network(u32 path, u32 found, char *server, char *relay) {
 }
 
 /* Whether `server` is in ppsspp.ini's RelayAdhocServerList, "a, b": where PPSSPP puts one picked with the relay on Yes. */
-static u32 relay_listed(const char *server) {
+IN_TOWN static u32 relay_listed(const char *server) {
   const s32 fd = open_ini(MAIN_INI);
   if (fd < 0) return 0;
   const char *network_name = text_of(NETWORK_NAME), *list_key = text_of(RELAY_LIST_KEY);
@@ -350,7 +357,7 @@ static u32 relay_listed(const char *server) {
  * ppsspp.ini. The relay is on as Yes, or as Auto with the server among those
  * added with their relay. With a local server only networking is needed.
  */
-static u32 lacking(void) {
+IN_TOWN static u32 lacking(void) {
   enum { NETWORK_ON, SERVER_OURS, RELAY_YES, RELAY_AUTO, RELAY_LIST, SERVER_NAME, RELAY_ANY };
   const s32 fd = open_ini(MAIN_INI);
   u32 got = 0, in_network = 0, found_server = 0;
@@ -457,7 +464,7 @@ u32 rf_setup_no_network(void) { return !rf_call8(rf_setup_wlan, 0, 0, 0, 0, 0, 0
  * PPSSPP, which the copies would undo: written over where they differ from
  * the file, whose sum is `file_sum`.
  */
-static void refresh(u32 file_sum) {
+IN_TOWN static void refresh(u32 file_sum) {
   put_ini(-1);
   if (!failed && sum != file_sum) write_ini(1);
 }
@@ -474,7 +481,7 @@ static void refresh(u32 file_sum) {
  * told with no ppsspp.ini: RetroArch's PPSSPP has none, and never reads the
  * game's file.
  */
-static u32 set_up(void) {
+IN_TOWN static u32 set_up(void) {
   if (!emulator()) {
     right = 1;
     return 0;
@@ -506,15 +513,9 @@ static u32 set_up(void) {
   return written();
 }
 
-/*
- * Whether PPSSPP's effective proAdhocServer (the game's own ini's if it sets
- * one, else ppsspp.ini's) is a local address. An unreadable or missing setting,
- * or a real PSP, is not. In the Training School too, for Group Training. 2 if
- * PPSSPP uses its packet relay: set to Yes, or to Auto with the server among
- * those added with theirs.
- */
-u32 rf_setup_local(void) {
-  if (!rf_town_held() || !emulator()) return 0;
+/* rf_setup_local(), with the bank there. */
+IN_TOWN static u32 local_settings(void) {
+  if (!emulator()) return 0;
   if (written()) set_up();
   char server[VALUE_ROOM], relay[VALUE_ROOM];
   const s32 own = ini_network(OWN_INI, 0, server, relay);
@@ -525,6 +526,15 @@ u32 rf_setup_local(void) {
   const char mode = !(all & FOUND_RELAY) ? '0' : relay[0] && relay[1] ? 0 : relay[0]; /* one digit, or not one of them */
   return mode == '1' || (mode == '0' && relay_listed(server)) ? 2 : 1;
 }
+
+/*
+ * Whether PPSSPP's effective proAdhocServer (the game's own ini's if it sets
+ * one, else ppsspp.ini's) is a local address. An unreadable or missing setting,
+ * or a real PSP, is not. In the Training School too, for Group Training. 2 if
+ * PPSSPP uses its packet relay: set to Yes, or to Auto with the server among
+ * those added with theirs.
+ */
+u32 rf_setup_local(void) { return rf_town_held() ? local_settings() : 0; }
 
 /* --- The window. --- */
 

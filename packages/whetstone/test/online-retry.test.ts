@@ -1301,6 +1301,7 @@ test("on a local ad hoc server without the beacon, the village Online row says L
   assert.equal(net(), NET_SCAN, "waits for the town bank to say which server it is");
   assert.equal(row().value, "JOINING");
   bank = 1;
+  cpu.write(g.blob.town!.at, g.blob.town!.stored); // with its code, which wasn't there until now
   frames(COMES_ON + 5);
   assert.equal(net(), NET_OFF, "the village net goes down again");
   assert.equal(begins, 1);
