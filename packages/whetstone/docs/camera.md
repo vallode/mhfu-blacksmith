@@ -505,12 +505,12 @@ built, which the game's own camera never shows. Town needs the START menu
 entry on the disc; without it photo mode is the quests' alone.
 
 A panel opens with it, in the game's list window, its rows drawn as Whetstone's
-settings are (`blob/rows.h`: a tick box for Hunter, arrows and pips for a choice), with the controls under it. L and R turn its pages, the D-pad picks a
+settings are (`blob/rows.h`: a tick box for Hunter, arrows and pips for a choice), with the controls under it, as they are then. L and R turn its pages, the D-pad picks a
 row and changes its value (held, Roll, Exposure, Contrast, Highlights and Next
 frame repeat), and SELECT hides it and shows it again; hidden, the D-pad
 turns the camera round what it looks at (left and right orbit, up and down
 pitch), and L and R narrow and widen the field of view. Reset camera, on the
-Camera page, puts the camera back where it started. On a disc where the list
+Camera page, puts the camera back where it started, free. On a disc where the list
 window or the HUD's text isn't found there's no panel, and SELECT puts the
 camera back instead (reported as "Photo mode's panel: not applied").
 
@@ -519,20 +519,53 @@ camera back instead (reported as "Photo mode's panel: not applied").
 | Camera | Focal length | 10 to 400 mm in a lens's stops, as a 35 mm camera's of the same view across                                                                        |
 |        | Roll         | -45° to 45°, the picture turned about the screen's middle                                                                                          |
 |        | Camera speed | SLOW, NORMAL, FAST: how fast the stick and buttons fly it                                                                                          |
+|        | Anchor       | OFF, HUNTER, or TARGET 1, 2 and on, the large monsters in the hunter's area: what the camera turns round and stays with                            |
+|        | Reset camera | where it started, its focal length and no roll                                                                                                     |
+| Scene  | Time         | STOPPED, 1/8, 1/4, 1/2 or NORMAL: the game runs one frame in 8, 4 or 2, or every frame, the camera the player's                                    |
+|        | Next frame   | one frame on                                                                                                                                       |
 |        | Hunter       | SHOWN or HIDDEN (the village's online ghosts stay); HIDDEN takes the hunter's own particles too, as the BBQ Spit's fire                            |
 |        | Gesture      | OFF, or one of the game's gestures (and Shrug), made over and over                                                                                 |
-|        | Gear card    | OFF, LEFT or RIGHT: what the hunter is drawn in, in that lower corner of the picture                                                               |
-|        | Card border  | the gear card's border: ORANGE, STRIPED, BLUE, GREEN, or a Guild Card design: BRONZE, NAVY, STEEL, GOLD, SCALES, GLASS; picking one shows the card |
-|        | Reset camera | where it started, its focal length and no roll                                                                                                     |
-| Time   | Time         | STOPPED, 1/8, 1/4, 1/2 or NORMAL: the game runs one frame in 8, 4 or 2, or every frame, the camera the player's                                    |
-|        | Next frame   | one frame on                                                                                                                                       |
 | Effect | Filter       | NORMAL, WARM, GOLDEN, COOL, MOONLIT, CINEMA, FADED, VINTAGE, MONO, SEPIA, NOIR, INK, CYAN, BLOOD, and round again                                  |
 |        | Exposure     | -5 to 5, a fifth of a stop each                                                                                                                    |
 |        | Contrast     | -5 to 5                                                                                                                                            |
 |        | Highlights   | -5 to 5, the brighter half only                                                                                                                    |
 |        | Vignette     | OFF, 1 to 5                                                                                                                                        |
 |        | Grain        | OFF, 1 to 5, moving as the game's frames run                                                                                                       |
-|        | Frame        | OFF, 2.39:1, 2:1, 4:3, 1:1: black bars                                                                                                             |
+| Layout | Frame        | OFF, 2.39:1, 2:1, 4:3, 1:1: black bars                                                                                                             |
+|        | Gear card    | OFF, LEFT or RIGHT: what the hunter is drawn in, in that lower corner of the picture                                                               |
+|        | Card border  | the gear card's border: ORANGE, STRIPED, BLUE, GREEN, or a Guild Card design: BRONZE, NAVY, STEEL, GOLD, SCALES, GLASS; picking one shows the card |
+
+Anchor (`blob/photo-anchor.c`) keeps the camera on the hunter or a large
+monster. The stick then turns it round them, with the panel shown too, as the
+D-pad does with it hidden; △ and × raise and lower what it looks at from
+there, □ and ○ still bring it nearer and further, and the other rows work as
+ever. What it looks at is the middle of the target's joints, and it starts from
+the side it was on, from 10° to 30° up, as far off as
+has the joint furthest from that middle, and 120 units more for the body round
+it, take 80% of half the picture's width, or further if the highest or lowest joint
+needs it to keep to 80% of half its height (within the distances it flies at, and never nearer than it reaches):
+about 300 units for a hunter and 2,230 for an Akantor with the game's lens. As Time runs it keeps
+its angle and distance. The middle eases over (8% of the way a frame), so a
+swinging tail doesn't shake the picture; one under sand or water is followed
+along its surface. For Cephadrome and the kinds of
+Diablos, Monoblos, Plesioth and Lavasioth, the place it stands is never taken as
+lower than the surface (+0x2A0), whatever the posture: Cephadrome dives in
+posture 2, up to 350 under. Only their code and Khezu's reads the surface, and
+for others it's 0 wherever they are (a Rathalos on a ledge at 504). Traced a
+frame at a time on EU in PPSSPP: Cephadrome, Diablos, Monoblos, Khezu, Rathalos,
+Tigrex and Shogun Ceanataur. While Gesture is on, an anchored hunter's middle stays as it
+was: in the frames Time runs they're in the game's own pose, not the one drawn.
+
+The targets are numbered by their place in the monster manager, those active in
+the hunter's area only, slain and captured ones too until the game takes them
+away, without the ones the pact's Cloaked hides. One that leaves makes the
+later ones' numbers a lower one. In town there's the hunter alone. When the
+target goes (its slot is another's or empty, it's in another area or taken
+away, alive again in the same body after it was slain or captured, or over 1,000 units across in one frame;
+or the hunter was carted to another area) the
+camera stays where it is, free. Anchor is off in each new photo. Where
+`game_task`'s monsters aren't found it has the hunter alone ("Photo mode's
+anchor on monsters: not applied").
 
 HIDDEN is the hunter's draw turned into nothing; the particles they made (the
 BBQ Spit's fire and smoke) are scene nodes of their own in layers 5 to 7, each
@@ -591,9 +624,9 @@ borders: not applied"), and without the frame routine no row ("Photo mode's
 card borders: not applied"). Seen on EU in
 PPSSPP (headless, 2026-12-31), all ten, in a quest.
 
-Hunter and the Effect page are there only where the disc's scene draw was found
-(every disc so far). The looks and the camera speed stay set for the next
-photo; the camera, roll, Hunter, Gesture and Time start afresh.
+Hunter, Frame and the Effect page are there only where the disc's scene draw was
+found (every disc so far); a page with no row isn't there. The looks and the camera speed stay set for the next
+photo; the camera, roll, Anchor, Hunter, Gesture and Time start afresh.
 
 Seen on EU in PPSSPP (headless, 2026-12-11): in town, the panel's three
 pages and their help, Sepia with a vignette, grain and 2.39:1 bars, a 35 mm

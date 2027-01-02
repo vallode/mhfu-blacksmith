@@ -1,5 +1,5 @@
 /*
- * Photo mode's looks (photo.c's Effect tab, and the hunter's Hidden): GE
+ * Photo mode's looks (photo.c's Effect tab, its Frame, and the hunter's Hidden): GE
  * commands of ours at the end of the scene's layer 9, after its 3D and before
  * the HUD's layers draw over it. Included by photo.c, whose state it reads.
  *
@@ -346,7 +346,7 @@ __attribute__((weak)) u32 rf_frames60_flip(void);
  * known: the one the swap at the start of the next frame clears. */
 static s32 frame_drawn(void) {
   if ((u32)rf_photo_lists <= 1) return -1;
-  const u8 *lists = *rf_photo_lists;
+  const u8 *lists = *(u8 *const *)rf_photo_lists;
   if (!rf_in_ram_words(lists)) return -1;
   return (s32)((*(const u32 *)(lists + 4) & 1) ^ 1);
 }

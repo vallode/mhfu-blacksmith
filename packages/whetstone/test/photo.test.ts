@@ -309,6 +309,19 @@ const CARD_EXTERNS = {
   rf_ratio_out: 0x09a712a0,
 };
 
+/** game_task as Anchor sees it: its name, its monster manager's global and its species. */
+const TASK = 0x09b80000;
+const MONSTERS = 0x09b80100;
+const MONSTER_MANAGER = 0x09b81000;
+const CHUNKS = 0x09b90000;
+const QUEST = 0x09b80200;
+const SPAWN_RECORD = 0x0886a000;
+/** What the quest's record of any monster is, as the capture code leaves it: +0x2E's 8. */
+const RECORD = 0x09b80300;
+const KUT_KU = 6;
+const SMALL = 12;
+const AREA = 36;
+
 /** The blob linked, in a quest or town: the game's pause, unpause and look are JavaScript. */
 function game({
   on = true,
@@ -318,10 +331,19 @@ function game({
   noPause = false,
   effects = true,
   particles = true,
+  sceneLists = true,
   card = false,
   gestures = false,
+  monsters = false,
 } = {}) {
   const externs = {
+    ...(monsters && {
+      rf_game_task: TASK,
+      rf_monsters: MONSTERS,
+      rf_em_chunks: CHUNKS,
+      rf_quest: QUEST,
+      rf_spawn_record: SPAWN_RECORD,
+    }),
     ...(gestures && {
       rf_photo_animate: ANIMATE,
       rf_photo_skeleton: SKELETON,
@@ -335,7 +357,7 @@ function game({
     rf_ghost_crowd_at: CROWD_AT,
     rf_photo_scene_draw: SCENE_DRAW,
     rf_photo_ge_list: GE_LIST,
-    rf_photo_lists: LISTS_GLOBAL,
+    rf_photo_lists: sceneLists ? LISTS_GLOBAL : 1,
     rf_camera: 0x089cbbe4,
     rf_pad: PAD_GLOBAL,
     rf_pause: 0x088567c8,
@@ -1102,8 +1124,9 @@ const press = (g: ReturnType<typeof game>, buttons: number) => {
 
 /** Photo mode started, the Hunter row on HIDDEN. */
 function hidden(options?: Parameters<typeof game>[0]) {
-  const g = started(options); // on the Camera page
-  for (let k = 0; k < 3; k++) press(g, DOWN);
+  const g = started(options);
+  press(g, R); // Scene
+  for (let k = 0; k < 2; k++) press(g, DOWN);
   press(g, RIGHT);
   assert.ok(g.drawn.printed.includes("HIDDEN"));
   g.fillScene();
@@ -1218,23 +1241,380 @@ test("the Camera page: focal length in a lens's stops, and the roll turns the pr
   for (let k = 0; k < 20; k++) g.frame(RIGHT);
   assert.ok(g.drawn.printed.includes("+4"), g.drawn.printed.slice(-8).join("|"));
 
-  // L and R turn the pages, round the ends; Time's first row is Stopped.
+  // L and R turn the pages, round the ends; Scene's first row, Time, is Stopped.
   const turn = (button: number) => {
     g.drawn.printed.length = 0;
     press(g, button);
-    return ["Camera", "Time", "Effect"].filter((title) => g.drawn.printed.includes(title)).at(-1);
+    return ["Camera", "Scene", "Effect", "Layout"]
+      .filter((title) => g.drawn.printed.includes(title))
+      .at(-1);
   };
-  assert.equal(turn(R), "Time");
+  assert.equal(turn(R), "Scene");
   assert.ok(g.drawn.printed.includes("STOPPED"));
   assert.equal(turn(R), "Effect");
+  assert.equal(turn(R), "Layout");
   assert.equal(turn(R), "Camera");
-  assert.equal(turn(L), "Effect");
+  assert.equal(turn(L), "Layout");
   assert.ok(g.drawn.windows > 0, "the controls' help");
 });
 
-test("the Time page: a frame on, or the game slowed, with the camera kept", () => {
+/** Photo mode started in a quest (or town) with monsters, the Anchor row chosen. */
+function anchoring(inTown = false, gestures = false) {
+  const all = game({ monsters: true, gestures });
+  const g = inTown ? { ...all, frame: all.town } : all;
+  const { cpu } = g;
+  const HUNTER = 0x09a31000;
+  cpu.setU32(TASK + 0x20, 0x656d6167);
+  cpu.setU32(TASK + 0x24, 0x7361745f);
+  cpu.setU32(MONSTERS, MONSTER_MANAGER);
+  cpu.setU32(QUEST, 0x09b80280);
+  cpu.native.set(SPAWN_RECORD, () => RECORD);
+  cpu.setU8(CHUNKS + KUT_KU * 0x1d0 + 0x14f, 1);
+  const place = (unit: number, at: number[]) => {
+    at.forEach((x, k) => cpu.setU32(unit + 0x200 + k * 4, bits(x)));
+  };
+  /** A unit with two joints, `reach` either side of `high` over where it stands. */
+  const pose = (unit: number, at: number[], high: number, reach: number) => {
+    place(unit, at);
+    const joints = unit + 0x1000;
+    cpu.setU32(unit + 0x190, joints);
+    cpu.setU32(unit + 0x1a4, 2);
+    [-reach, reach].forEach((x, j) =>
+      [at[0]! + x, at[1]! + high, at[2]!].forEach((v, k) =>
+        cpu.setU32(joints + j * 0x250 + 0xd0 + 48 + k * 4, bits(v)),
+      ),
+    );
+  };
+  cpu.setU16(HUNTER + 0x29a, AREA);
+  pose(HUNTER, [0, 0, 0], 90, 80);
+  const unit = (slot: number) => 0x09ba0000 + slot * 0x2000;
+  /** A monster in a slot of the manager's. */
+  const monster = (slot: number, type: number, at: number[], { area = AREA, hp = 500 } = {}) => {
+    const m = unit(slot);
+    cpu.setU32(MONSTER_MANAGER + 0x1220 + slot * 4, m);
+    cpu.setU32(m + 4, 3);
+    cpu.setU8(m + 0x1e8, type);
+    cpu.setU8(m + 0x1e9, 1);
+    cpu.setU16(m + 0x29a, area);
+    cpu.setU16(m + 0x2e4, hp);
+    pose(m, at, 200, 400);
+    return m;
+  };
+  const open = () => {
+    g.frame();
+    g.frame(L | R | START);
+    g.frame();
+    for (let k = 0; k < 3; k++) press(g, DOWN);
+  };
+  /** The row's value as last drawn. */
+  const value = () => {
+    g.drawn.printed.length = 0;
+    g.frame();
+    return g.drawn.printed.find((t) => /^(OFF|HUNTER|TARGET \d+)$/.test(t));
+  };
+  /** A frame of the game's, `move` being what it does, with photo mode's Next frame row chosen. */
+  const run = (move: () => void) => {
+    all.frame(RIGHT, 128, 128, false);
+    assert.equal(cpu.u8(PAUSE), 0);
+    move();
+    all.hud();
+    all.frame();
+  };
+  const last = () => g.looks.at(-1)!;
+  const away = () => last().eye.map((x, k) => x - last().target[k]!);
+  return { ...g, HUNTER, pose, monster, unit, open, value, run, last, away };
+}
+
+test("Anchor is on the hunter or a large monster there, framed by how far it reaches", () => {
+  const g = anchoring();
+  g.monster(0, SMALL, [50, 0, 50]);
+  g.monster(1, KUT_KU, [1000, 0, 0]);
+  g.monster(2, KUT_KU, [3000, 0, 0], { area: AREA + 1 });
+  g.monster(5, KUT_KU, [0, 0, 2000], { hp: 0 }); // slain, and still there
+  g.open();
+  assert.equal(g.value(), "OFF");
+  press(g, RIGHT);
+  assert.equal(g.value(), "HUNTER");
+  near(g.last().target, [0, 90, 0], "the middle of their joints");
+  const close = distance(g.last().eye, g.last().target);
+  press(g, RIGHT);
+  assert.equal(g.value(), "TARGET 1");
+  near(g.last().target, [1000, 200, 0]);
+  const far = distance(g.last().eye, g.last().target);
+  assert.ok(close > 150 && far > close * 2, `${close}, ${far}`);
+  assert.ok(g.away()[2]! > 0 && g.away()[1]! > 0, "from the side it was on");
+  press(g, RIGHT);
+  assert.equal(g.value(), "TARGET 2");
+  near(g.last().target, [0, 200, 2000]);
+  press(g, RIGHT);
+  assert.equal(g.value(), "TARGET 2", "neither a small one nor one elsewhere");
+
+  // Off leaves the camera where it is, the stick moving it along the ground again.
+  for (let k = 0; k < 3; k++) press(g, LEFT);
+  assert.equal(g.value(), "OFF");
+  const { target } = g.last();
+  near(target, [0, 90, 0]);
+  g.frame(0, 255, 128);
+  assert.ok(distance(g.last().target, target) > 1);
+});
+
+test("anchored, the stick turns the camera round its target with the panel shown, and the help says so", () => {
+  const g = anchoring();
+  const help: string[] = [];
+  g.cpu.native.set(WINDOW, (c) => {
+    let text = "";
+    for (let a = c.reg[6]! >>> 0; c.u8(a); a++) text += String.fromCharCode(c.u8(a));
+    help.push(text);
+    return 0;
+  });
+  g.open();
+  assert.match(help.at(-1)!, /Move/);
+  press(g, RIGHT);
+  assert.match(help.at(-1)!, /Rotate/);
+  const d = distance(g.last().eye, g.last().target);
+  const before = g.away();
+  for (let k = 0; k < 10; k++) g.frame(0, 255, 128);
+  near(g.last().target, [0, 90, 0], "it looks at the same place");
+  assert.ok(Math.abs(distance(g.last().eye, g.last().target) - d) < 0.5, "as far off");
+  assert.ok(g.away()[0]! < before[0]! - 50, "turned, the way the D-pad's right does");
+  const up = g.away()[1]!;
+  for (let k = 0; k < 5; k++) g.frame(0, 128, 0);
+  assert.ok(g.away()[1]! < up, "up looks up");
+  // △ and × shift what it looks at, which stays shifted as the target moves.
+  for (let k = 0; k < 3; k++) g.frame(0x1000);
+  const high = g.last().target[1]!;
+  assert.ok(high > 95);
+  press(g, R);
+  press(g, DOWN); // Next frame
+  g.run(() => g.pose(g.HUNTER, [30, 0, 0], 90, 80));
+  near(g.last().target, [30, high, 0]);
+
+  // Reset camera lets go, and the camera is back where it began.
+  press(g, L);
+  press(g, DOWN);
+  press(g, RIGHT);
+  assert.match(help.at(-1)!, /Move/);
+  near(g.last().eye, EYE);
+  near(g.last().target, TARGET);
+});
+
+test("the camera stays with its target as Time runs, and lets go where it is once that's gone", () => {
+  const begin = () => {
+    const g = anchoring();
+    const m = g.monster(1, KUT_KU, [1000, 0, 0]);
+    g.monster(2, KUT_KU, [3000, 0, 0]);
+    g.open();
+    press(g, RIGHT);
+    press(g, RIGHT);
+    press(g, R);
+    press(g, DOWN); // Next frame
+    return { ...g, m };
+  };
+  const g = begin();
+  const away = g.away();
+  g.run(() => g.pose(g.m, [1040, 0, -20], 200, 400));
+  near(g.last().target, [1040, 200, -20]);
+  near(g.away(), away, "the same angle and distance");
+  // A bow of its body moves the picture slowly.
+  g.run(() => g.pose(g.m, [1040, 0, -20], 100, 400));
+  assert.ok(g.last().target[1]! > 185 && g.last().target[1]! < 199);
+
+  const gone: [string, (g: ReturnType<typeof begin>) => void][] = [
+    ["another area", (b) => b.cpu.setU16(b.m + 0x29a, AREA + 1)],
+    ["taken away", (b) => b.cpu.setU8(b.m + 0x1d4, 3)],
+    ["its slot empty", (b) => b.cpu.setU32(MONSTER_MANAGER + 0x1224, 0)],
+    ["not active", (b) => b.cpu.setU32(b.m + 4, 2)],
+    ["elsewhere at once", (b) => b.pose(b.m, [5000, 0, 0], 200, 400)],
+    ["the manager gone", (b) => b.cpu.setU32(MONSTERS, 0)],
+  ];
+  for (const [why, go] of gone) {
+    const b = begin();
+    const { eye, target } = b.last();
+    b.run(() => go(b));
+    near(b.last().eye, eye, why);
+    near(b.last().target, target, why);
+    // Free: it doesn't come back to it, and the row says so.
+    b.run(() => b.monster(1, KUT_KU, [1200, 0, 0]));
+    near(b.last().target, target, why);
+    press(b, L);
+    assert.equal(b.value(), "OFF", why);
+  }
+
+  // The next monster of a repeat hunt is in the same body: slain, then alive.
+  const r = begin();
+  r.run(() => r.cpu.setU16(r.m + 0x2e4, 0));
+  r.run(() => r.pose(r.m, [1010, 0, 0], 200, 400));
+  near([r.last().target[0]!], [1010], "slain, it's still the target");
+  const { target } = r.last();
+  r.run(() => r.monster(1, KUT_KU, [1100, 0, 0]));
+  near(r.last().target, target);
+  // Captured, it has its health left.
+  const c = begin();
+  c.run(() => c.cpu.setU16(RECORD + 0x2e, 8));
+  c.run(() => c.pose(c.m, [1010, 0, 0], 200, 400));
+  near([c.last().target[0]!], [1010], "captured, it's still the target");
+  const at = c.last().target;
+  c.run(() => {
+    c.cpu.setU16(RECORD + 0x2e, 1);
+    c.pose(c.m, [1100, 0, 0], 200, 400);
+  });
+  near(c.last().target, at);
+});
+
+test("a target under the ground keeps the camera over it", () => {
+  const g = anchoring();
+  const DIABLOS = 14;
+  g.cpu.setU8(CHUNKS + DIABLOS * 0x1d0 + 0x14f, 1);
+  const m = g.monster(1, DIABLOS, [1000, 0, 0]);
+  g.open();
+  press(g, RIGHT);
+  press(g, RIGHT);
+  press(g, R);
+  press(g, DOWN);
+  g.run(() => {
+    g.cpu.setU8(m + 0x280, 4);
+    g.pose(m, [1000, -900, 0], 0, 400);
+  });
+  for (let k = 0; k < 60; k++) g.run(() => {});
+  assert.ok(g.last().target[1]! >= 0 && g.last().target[1]! < 5, `${g.last().target}`);
+});
+
+test("a diving target keeps the camera over the surface, in the air by its posture or not", () => {
+  const g = anchoring();
+  const CEPHADROME = 8;
+  g.cpu.setU8(CHUNKS + CEPHADROME * 0x1d0 + 0x14f, 1);
+  // Caught as it goes in, it's framed on the sand.
+  const m = g.monster(1, CEPHADROME, [1000, -300, 0]);
+  g.cpu.setU8(m + 0x280, 2);
+  g.cpu.setU32(m + 0x2a0, bits(50));
+  g.open();
+  press(g, RIGHT);
+  press(g, RIGHT);
+  near(g.last().target, [1000, 250, 0]);
+  press(g, R);
+  press(g, DOWN); // Next frame
+  // As traced: a Cephadrome goes in in posture 2, a Diablos is 1000 under with posture 4 at once.
+  for (const [posture, y] of [
+    [4, -950],
+    [2, 50],
+    [2, -300],
+    [4, -400],
+    [0, 50],
+  ] as const) {
+    g.cpu.setU8(m + 0x280, posture);
+    g.run(() => g.pose(m, [1030, y, 0], 200, 400));
+    near(g.last().target, [1030, 250, 0], `posture ${posture}`);
+  }
+  // Landing from high up, it goes down with it.
+  g.cpu.setU8(m + 0x280, 2);
+  for (let k = 0; k < 20; k++) g.run(() => g.pose(m, [1030, 950, 0], 200, 400));
+  near(g.last().target, [1030, 1150, 0]);
+  g.cpu.setU8(m + 0x280, 0);
+  for (let k = 0; k < 20; k++) g.run(() => g.pose(m, [1030, 50, 0], 200, 400));
+  near(g.last().target, [1030, 250, 0]);
+});
+
+test("a target far down whose surface the game doesn't keep is where it is", () => {
+  const g = anchoring();
+  g.monster(1, KUT_KU, [1000, -4870, 0]);
+  g.open();
+  press(g, RIGHT);
+  press(g, RIGHT);
+  near(g.last().target, [1000, -4670, 0]);
+});
+
+test("an anchored hunter carted to another area is let go", () => {
+  const g = anchoring();
+  g.open();
+  press(g, RIGHT);
+  press(g, R);
+  press(g, DOWN); // Next frame
+  const { target } = g.last();
+  g.run(() => {
+    g.cpu.setU16(g.HUNTER + 0x29a, AREA + 1);
+    g.pose(g.HUNTER, [300, 0, 0], 90, 80);
+  });
+  near(g.last().target, target);
+});
+
+test("a wide lens doesn't frame a target from inside it", () => {
+  const g = anchoring();
+  g.monster(1, KUT_KU, [1000, 0, 0]); // its joints reach 400
+  g.open();
+  for (let k = 0; k < 3; k++) press(g, UP); // Focal length
+  for (let k = 0; k < 4; k++) press(g, LEFT); // the widest, 10 mm
+  for (let k = 0; k < 3; k++) press(g, DOWN);
+  press(g, RIGHT);
+  press(g, RIGHT);
+  const d = distance(g.last().eye, g.last().target);
+  assert.ok(d > 519, `${d} at ${g.last().fov}`);
+});
+
+test("a tall target is framed by its height", () => {
+  const g = anchoring();
+  const m = g.monster(1, KUT_KU, [1000, 0, 0]);
+  const joints = m + 0x1000;
+  // One joint 600 over the middle, one as far under.
+  [0, 1200].forEach((y, j) =>
+    [1000, y, 0].forEach((v, k) => g.cpu.setU32(joints + j * 0x250 + 0xd0 + 48 + k * 4, bits(v))),
+  );
+  g.open();
+  press(g, RIGHT);
+  press(g, RIGHT);
+  const d = distance(g.last().eye, g.last().target);
+  assert.ok(Math.abs(600 / (d * Math.tan(FOV / 2)) - 0.8) < 0.01, `${d}`);
+});
+
+test("anchored on a hunter making a Gesture, the framing doesn't go to the game's own pose", () => {
+  const g = anchoring(false, true);
+  g.open();
+  press(g, RIGHT);
+  press(g, R);
+  for (let k = 0; k < 3; k++) press(g, DOWN);
+  press(g, RIGHT); // Gesture: Wave
+  for (let k = 0; k < 2; k++) press(g, UP); // Next frame
+  g.run(() => g.pose(g.HUNTER, [30, 0, 0], 300, 80));
+  near(g.last().target, [30, 90, 0], "with them, as they were framed");
+  for (let k = 0; k < 2; k++) press(g, DOWN);
+  press(g, LEFT); // Gesture: Off
+  for (let k = 0; k < 2; k++) press(g, UP);
+  g.run(() => {});
+  assert.ok(g.last().target[1]! > 100, "then to their own");
+});
+
+test("in town Anchor is the hunter's alone, and follows them in the camera's place of the frame", () => {
+  const g = anchoring(true);
+  g.monster(1, KUT_KU, [1000, 0, 0]);
+  g.open();
+  press(g, RIGHT);
+  press(g, RIGHT);
+  assert.equal(g.value(), "HUNTER");
+  press(g, R);
+  press(g, DOWN);
+  g.cpu.native.set(TOWN_CALLED[1]!, () => (g.pose(g.HUNTER, [25, 0, 0], 90, 80), 0));
+  g.frame(RIGHT);
+  near(g.vec(RENDERER + 0x30), [25, 90, 0]);
+  g.frame(START);
+  assert.deepEqual(g.calls, ["pause", "unpause"]);
+});
+
+test("where the monsters weren't found, Anchor has the hunter", () => {
   const g = started();
-  press(g, R); // Time
+  for (let k = 0; k < 3; k++) press(g, DOWN);
+  press(g, RIGHT);
+  press(g, RIGHT);
+  g.drawn.printed.length = 0;
+  g.frame();
+  assert.ok(g.drawn.printed.includes("HUNTER"));
+  // Ended with the game stopped throughout, the camera is the game's to the bit.
+  g.frame(START);
+  assert.deepEqual(g.vec(RENDERER + 0x20), EYE);
+  assert.deepEqual(g.vec(RENDERER + 0xb50), TARGET);
+});
+
+test("Time and Next frame: a frame on, or the game slowed, with the camera kept", () => {
+  const g = started();
+  press(g, R); // Scene
   press(g, DOWN); // Next frame
   const eye = g.looks.at(-1)!.eye;
   assert.equal(g.photoHeld(), 1, "held");
@@ -1293,7 +1673,7 @@ test("the Time page: a frame on, or the game slowed, with the camera kept", () =
 test("a frame Time lets run that pauses or unpauses the game itself ends photo mode, the byte the game's", () => {
   for (const own of [1, 4]) {
     const g = started();
-    press(g, R); // Time
+    press(g, R); // Scene
     press(g, DOWN); // Next frame
     g.frame(RIGHT, 128, 128, false);
     assert.equal(g.cpu.u8(PAUSE), 0);
@@ -1383,7 +1763,8 @@ function gesturing(inTown = false) {
   g.frame();
   g.frame(L | R | START);
   g.frame();
-  for (let k = 0; k < 4; k++) press(g, DOWN);
+  press(g, R); // Scene
+  for (let k = 0; k < 3; k++) press(g, DOWN);
   /** A pad read with no frame of the quest's or the town's after it. */
   const padOnly = () => all.frame(0, 128, 128, false);
   return { ...g, padOnly, state, before, steps, places, swings };
@@ -1434,8 +1815,7 @@ test("Gesture has the hunter make one over and over with the game stopped, and l
 test("a frame Time lets run has the hunter as the game left them, the gesture after it", () => {
   const g = gesturing();
   press(g, RIGHT);
-  press(g, R); // Time
-  press(g, DOWN); // Next frame
+  for (let k = 0; k < 2; k++) press(g, UP); // Next frame
   g.frame(RIGHT, 128, 128, false);
   assert.equal(g.cpu.u8(PAUSE), 0);
   assert.deepEqual(g.state(), g.before);
@@ -1460,8 +1840,7 @@ test("a new armor skeleton is taken afresh, the old one's memory left alone", ()
   const [OLD, NEW] = [0x09a70000, 0x09a80000];
   const words = (at: number) => Array.from({ length: 0x250 / 4 }, (_, k) => g.cpu.u32(at + k * 4));
   press(g, RIGHT);
-  press(g, R); // Time
-  press(g, DOWN); // Next frame
+  for (let k = 0; k < 2; k++) press(g, UP); // Next frame
   // The frame let run loads other armor, and what was the old one's is another's.
   g.frame(RIGHT, 128, 128, false);
   g.cpu.setU32(HUNTER + 0xb20, NEW);
@@ -1538,7 +1917,10 @@ test("once the quest's frames stop, the hunter's memory, which may be another's,
 
 test("without the hunter's animator Gesture isn't on the page", () => {
   const g = started();
-  assert.ok(!g.drawn.printed.includes("Gesture"));
+  press(g, R); // Scene
+  for (let k = 0; k < 3; k++) press(g, DOWN); // past Hunter, round to Time
+  press(g, RIGHT);
+  assert.ok(g.drawn.printed.includes("1/8"));
 });
 
 test("in town a frame let run runs all but the camera's and the HUD's calls", () => {
@@ -1557,7 +1939,7 @@ test("in town a frame let run runs all but the camera's and the HUD's calls", ()
 
 test("the filters go round, and each colours the picture from black to white its own way", () => {
   const g = started();
-  press(g, L); // Effect
+  for (let k = 0; k < 2; k++) press(g, R); // Effect
   /** The palettes a frame's tone passes load, a list of 0xAABBGGRR each. */
   const palettes = () => {
     g.scene.commands.length = 0;
@@ -1614,7 +1996,7 @@ test("the Effect page draws its looks into the scene, and Hunter hides the hunte
   const g = started();
   assert.equal(g.scene.looks, 0, "nothing while every look is off");
   assert.ok(g.scene.hunter > 0);
-  press(g, L); // Effect
+  for (let k = 0; k < 2; k++) press(g, R); // Effect
   press(g, RIGHT); // Filter: Warm
   g.cpu.setU32(LISTS + 4, 0); // the swap cleared buffer 0: this frame's list draws into 1
   g.scene.commands.length = 0;
@@ -1642,8 +2024,8 @@ test("the Effect page draws its looks into the scene, and Hunter hides the hunte
   press(g, RIGHT); // vignette 1
   press(g, DOWN);
   press(g, RIGHT); // grain 1
-  press(g, DOWN);
-  press(g, RIGHT); // 2.39:1
+  press(g, R); // Layout
+  press(g, RIGHT); // Frame: 2.39:1
   assert.ok(g.drawn.printed.includes("2.39:1"));
   g.scene.commands.length = 0;
   g.frame();
@@ -1651,10 +2033,10 @@ test("the Effect page draws its looks into the scene, and Hunter hides the hunte
   assert.equal(g.scene.commands.at(-1), ((0xe1 << 24) | 0xffffff) >>> 0);
   assert.equal(g.cpu.u32(GE_LIST) >= COMMANDS, true);
 
-  // Camera page, Hunter: Hidden; the hunter's draw runs, its call and primitive made NOPs, its
+  // Scene page, Hunter: Hidden; the hunter's draw runs, its call and primitive made NOPs, its
   // state kept, the ghosts' crowd after it kept; shown again, nothing is taken back.
-  press(g, R);
-  for (let k = 0; k < 3; k++) press(g, DOWN);
+  for (let k = 0; k < 2; k++) press(g, R);
+  for (let k = 0; k < 2; k++) press(g, DOWN);
   press(g, RIGHT);
   assert.ok(g.drawn.printed.includes("HIDDEN"));
   g.fillScene();
@@ -1772,7 +2154,8 @@ test("the gear card lists what the hunter is drawn in, in a corner inside the ba
 
   g.frame();
   assert.equal(cards.length, 0, "off until it's picked");
-  for (let k = 0; k < 4; k++) press(g, DOWN);
+  press(g, L); // Layout
+  press(g, DOWN);
   g.drawn.printed.length = icons.length = 0;
   g.frame(RIGHT); // Left
   const lines = () => g.drawn.printed.filter((t) => /^(Ell|\w+ \d+$)/.test(t));
@@ -1800,8 +2183,7 @@ test("the gear card lists what the hunter is drawn in, in a corner inside the ba
   press(g, SELECT);
   assert.equal(cards.at(-1)!.x + cards.at(-1)!.w, 480 - 8);
   press(g, SELECT);
-  press(g, L);
-  press(g, UP);
+  press(g, UP); // Frame
   for (let k = 0; k < 4; k++) press(g, RIGHT);
   press(g, SELECT);
   assert.equal(cards.at(-1)!.x + cards.at(-1)!.w, 480 - 104 - 8);
@@ -1861,7 +2243,8 @@ test("the gear card's borders are the window's, the HUD's and the Guild Card's",
     drawn = `${place(0)} ${place(8)}`;
     return 0;
   });
-  for (let k = 0; k < 5; k++) press(g, DOWN);
+  press(g, L); // Layout
+  for (let k = 0; k < 2; k++) press(g, DOWN);
   g.frame();
   assert.equal(style, -1, "off until it's picked");
   press(g, RIGHT); // the card shows, in the border it has
@@ -1892,10 +2275,27 @@ test("the gear card's borders are the window's, the HUD's and the Guild Card's",
 
 test("without what the gear card draws with, its row isn't there", () => {
   const g = started();
-  for (let k = 0; k < 4; k++) press(g, DOWN);
+  press(g, L); // Layout
+  press(g, DOWN); // round to Frame
   press(g, RIGHT);
   assert.ok(!g.drawn.printed.includes("LEFT"));
-  assert.ok(g.drawn.printed.includes("RESET"));
+  assert.ok(g.drawn.printed.includes("2.39:1"));
+});
+
+test("a page with no row on this disc isn't there, and L and R go past it", () => {
+  for (const card of [false, true]) {
+    const g = started({ sceneLists: false, card });
+    const title = (button: number) => {
+      press(g, button);
+      g.drawn.printed.length = 0;
+      g.frame();
+      return ["Camera", "Scene", "Effect", "Layout"].filter((t) => g.drawn.printed.includes(t));
+    };
+    assert.deepEqual(title(R), ["Scene"]);
+    if (card) assert.deepEqual(title(R), ["Layout"], "the gear card, without Frame");
+    assert.deepEqual(title(R), ["Camera"]);
+    assert.deepEqual(title(L), [card ? "Layout" : "Scene"]);
+  }
 });
 
 test("without the game's list window or the HUD's text SELECT puts the camera back, as before the panel", () => {

@@ -56,7 +56,7 @@ its own, as photo mode's panel is, draws the same rows with `blob/rows.h`.
 
 <!-- shot: whetstone-hud 0,20,480,220: Every kind of row but a grey one. -->
 <!-- shot: whetstone-online 232,20,248,220: Grey: can't be used now. -->
-<!-- shot: start-photo-mode 232,0,248,240: A panel's own list. -->
+<!-- shot: start-photo-mode 232,0,248,208: A panel's own list. -->
 
 ## Framed window
 
@@ -291,7 +291,7 @@ it is (Wave).
 
 <!-- shot: start-options 232,40,240,84: The game's Options. -->
 <!-- shot: whetstone-camera 232,60,248,150: The settings. -->
-<!-- shot: start-photo-mode 232,4,248,146: Photo mode. -->
+<!-- shot: start-photo-mode 232,4,248,134: Photo mode. -->
 
 ## Red on parchment
 

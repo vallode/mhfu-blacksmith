@@ -486,6 +486,7 @@ const OPTIONS = [
     help: "In a quest or in town, hold L and R and press START: the game freezes, the HUD goes and the camera is yours. START again to play on.",
     points: [
       "Stick moves it, △ × up and down, □ ○ nearer and further",
+      "Anchor keeps it on you or a large monster: the stick then turns it round them",
       "A panel sets focal length, roll and time, frame by frame",
       "Filters, exposure, vignette, grain and letterbox bars",
       "A gear card lists what you wear, layered armor and dyes too",
