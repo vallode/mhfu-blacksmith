@@ -357,11 +357,33 @@ the unlinked one's kept its Dual Swords icon.
 switches it, and the save keeps that: the option only picks how a disc
 starts; off, only this screen's bars go, and the disc keeps timing, so the
 others still see its bars): in an online quest, three bars in place of the
-weapon icon on each hunter's name plate on the left show their connection to
-Whetstone's server: all
-three green under 100 ms there and back, two green under 180, one yellow
-under 300, one red past that, none lit when the disc has had no answer for 5
-seconds. A Comrade, or a hunter whose disc doesn't time it (an older
+weapon icon on each hunter's name plate on the left show how well you connect
+to them. A partner's are the whole way there and back: your round trip to your
+server, theirs to theirs, and the way between the two if they're on different
+ones. Your own are your round trip to your server.
+
+| Bars         | There and back              | Meaning                                   |
+| ------------ | --------------------------- | ----------------------------------------- |
+| three, green | under 150 ms                | close                                     |
+| two, green   | 150 to 299 ms               | fine                                      |
+| one, yellow  | 300 to 449 ms               | far apart: some delay, but the hunt holds |
+| one, red     | 450 ms+, or unsteady at any | very far or unsteady: expect trouble      |
+| none lit     |                             | no answer for 5 seconds                   |
+
+Distance alone hardly breaks a hunt, so red is for the furthest and the unsteady. Of 4,341 hunts
+in parties online (23 December 2026 to 2 January 2027), hunters under 250 ms from their furthest
+partner were cut off in 1.2%, and those 250 to 569 ms away, the furthest
+there were, in 1.8%. More of the far ones failed on faints (17% to 9%), which is
+what yellow says. Of the 84 whose connection was unsteady (the kernel's jitter
+80 ms or more, or 2% of packets sent again), 12% were cut off. 450 ms is a
+choice, not a point where hunts start to break: it leaves Singapore to Miami (about 390 ms) yellow.
+
+A disc is unsteady while 3 of its last 16 PINGs were answered over 150 ms later
+than usual, or not within a second. It's the unsteady hunter's plate that turns
+red, on every screen. On theirs the others' may too, as the late answers
+lengthen their own round trip, which is part of every path.
+
+A Comrade, or a hunter whose disc doesn't time it (an older
 Whetstone), keeps the icon; no plate shows a [mark](#hunter-marks) while the
 bars are switched on, so a party's plates don't mix the two. The space past
 the plate is the game's own: its icon for a monster after that hunter, and a
@@ -377,7 +399,9 @@ Comrade's state, go there.
   it last told, 0xFFFF once 5 seconds old (`apps/adhoc-server/src/signal.ts`).
   The disc reads its socket once a frame while a PING is unanswered, so its
   round trip is the server's and PPSSPP's relay's, plus up to a frame
-  (33 ms). It's smoothed, 3 parts the last to 1 the new answer.
+  (33 ms). It's smoothed, 3 parts the last to 1 the new answer. While
+  the connection is unsteady the disc tells its round trip with 0x8000 added. The server
+  passes that on as it is, and a disc from before 2027 draws it as red, as any over 300 ms.
 - **Drawing.** From the plate's weapon icon call (EU 0x08841C30, JP and FUC
   0x08841C4C), the one [Hunter marks](#hunter-marks) takes: a call is hooked
   once, so with both on they share it, and both know it by its site: the

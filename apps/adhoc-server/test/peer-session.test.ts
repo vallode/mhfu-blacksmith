@@ -523,7 +523,7 @@ test("exceeding KEPT_MAX ends the session", () => {
   assert.equal(keptCount(r.s0.session), 0);
 });
 
-test("ping goes out each PING_MS and pong sets rtt", () => {
+test("ping goes out each PING_MS and pongs set rtt, smoothed", () => {
   const r = new Rig();
   r.connect();
   r.drain();
@@ -544,9 +544,9 @@ test("ping goes out each PING_MS and pong sets rtt", () => {
   r.pump(0);
   r.advance(50);
   r.pump(1);
-  assert.equal(r.s0.session.rtt, 50);
+  assert.equal(r.s0.session.rtt, 200, "(250 × 3 + 50) / 4");
   r.feed(0, pongFrame(r.now + 100));
-  assert.equal(r.s0.session.rtt, 0);
+  assert.equal(r.s0.session.rtt, 150, "a clock set back counts as 0");
 });
 
 test("acks let kept frames go as the other side receives them", () => {

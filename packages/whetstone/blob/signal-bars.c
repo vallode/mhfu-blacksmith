@@ -1,7 +1,8 @@
 /*
  * Signal bars (online.signal, with online.play): in an online quest, each
- * hunter's connection to Whetstone's server as three bars in place of the
- * weapon icon on their name plate, the local hunter's own and the party's.
+ * hunter's connection as three bars in place of the weapon icon on their name
+ * plate: the local hunter's own to Whetstone's server, and the party's all the
+ * way from this disc to theirs.
  * src/patches/signal-bars.ts finds the addresses below and hands hook 8 the
  * plate's call to that icon, `sprite(hud, x, y, r, g, b, sprite, 0)`, which
  * hunter-marks.c takes too: the two share it and its site. The bars come
@@ -15,6 +16,17 @@
  * round trip; the server answers at once with PINGS, the stamp back and the
  * round trip each of the hall's other members last told, by MAC. The answer
  * is read on the next frame, so a round trip is up to a frame (33 ms) long.
+ * To a member it's this disc's own round trip and theirs, which the server
+ * adds the way between two linked servers to.
+ *
+ * Green and yellow are how far apart two hunters are, red that a hunt may be in
+ * trouble: very far, or unsteady. Distance alone does a hunt little harm: of 4,341 online hunts
+ * (23 December 2026 to 2 January 2027) those 250 to 569 ms apart were cut off
+ * about as rarely as the near ones, though more failed on faints. An unsteady connection does: one in
+ * eight of those was cut off. So each disc watches its own, and while it's
+ * unsteady says so in the round trip it tells, in a bit that discs from before
+ * this take for a very long one, red too.
+ *
  * Its packets are looked for only while an answer is due. Switching the bars
  * off only hides them on this screen: the PINGs go on, for the others'.
  *
@@ -38,12 +50,20 @@ u32 sceKernelGetSystemTimeLow(void);
 #define LOST_AFTER 150 /* frames with no answer before the hunter's own shows lost: 5 s */
 #define TOO_OLD_US 5000000 /* an answer to a PING older than this isn't a round trip */
 
+/* An unsteady connection: LATE_MOST or more of the last WATCHED PINGs answered late or not in time. */
+#define WATCHED 0xffff   /* a bit each: 16, some 16 s */
+#define LATE_MOST 3
+#define LATE_BY 150      /* ms past the smoothed round trip */
+#define MISSED_US 900000 /* no answer by the next PING, a second on */
+#define UNSTEADY 0x8000  /* in a told round trip (signal.ts) */
+#define TOLD_MOST 0x7000 /* ms: room for the way between servers under it */
+
 /* The bars: where, from the icon's top left, and how many lit by round trip. */
 #define BARS_RIGHT 0
 #define BARS_DOWN 2 /* the icon's ring's top row */
-#define THREE_UNDER 100 /* all three lit, green */
-#define TWO_UNDER 180   /* two, green */
-#define YELLOW_UNDER 300 /* one, yellow; past it one, red */
+#define THREE_UNDER 150  /* all three lit, green */
+#define TWO_UNDER 300    /* two, green */
+#define YELLOW_UNDER 450 /* one, yellow; past it, or unsteady, one, red */
 
 /* Whether the bars are on: the START menu's choice, or the disc's until there is one. */
 static u32 chosen(void) {
@@ -64,6 +84,9 @@ __attribute__((weak)) u32 rf_online_lan(void);
 static u32 rtt;      /* ms, smoothed, or NONE */
 static u32 heard_at; /* `frames` at the last answer */
 static u32 awaiting; /* a PING is unanswered */
+static u32 pinged_at; /* its stamp */
+static u32 late;     /* the last PINGs, the newest in bit 0: 1 answered late or not in time */
+static u32 was_late; /* an answer since the last PING was */
 static struct {
   u8 mac[6];
   u16 ms;
@@ -76,12 +99,28 @@ static void forget(void) {
   nmembers = 0;
 }
 
+/* Whether too many of the last PINGs were late. */
+static u32 unsteady(void) {
+  u32 n = 0;
+  for (u32 bits = late; bits; bits &= bits - 1) n++;
+  return n >= LATE_MOST;
+}
+
+/* The hunter's own round trip as it's told and drawn, or NONE. */
+static u32 own(void) {
+  if (rtt == NONE) return NONE;
+  return (rtt < TOLD_MOST ? rtt : TOLD_MOST) | (unsteady() ? UNSTEADY : 0);
+}
 
 static void ping(void) {
   static u32 out[(RF_LINK_HEADER + 8) / 4]; /* static: the pad hook's stack is the game's */
   rf_link_header((u8 *)out, RF_PING);
-  out[2] = sceKernelGetSystemTimeLow();
-  out[3] = rtt; /* and two zero bytes */
+  const u32 now = sceKernelGetSystemTimeLow();
+  late = (late << 1 | (was_late || (awaiting && now - pinged_at >= MISSED_US))) & WATCHED;
+  was_late = 0;
+  pinged_at = now;
+  out[2] = now;
+  out[3] = own(); /* and two zero bytes */
   rf_net_send(rf_net_sock, beacon, NET_PORT_SHARED, out, sizeof out);
 }
 
@@ -91,6 +130,7 @@ static void answered(const u8 *in, u32 length) {
   const u32 count = in[RF_LINK_HEADER + 4];
   if (took > TOO_OLD_US || count > MEMBERS_MAX || length < RF_LINK_HEADER + 8 + count * ENTRY) return;
   const u32 ms = took / 1000;
+  if (rtt != NONE && ms > rtt + LATE_BY) was_late = 1;
   rtt = rtt == NONE ? ms : (rtt * 3 + ms) / 4;
   heard_at = frames;
   awaiting = 0;
@@ -111,10 +151,11 @@ static void tick(u8 *ctrl) {
   const u32 ready = rf_net_up() && !(rf_online_lan && rf_online_lan()) ? rf_net_ready(&seen) : 0;
   if (!ready) {
     forget();
+    late = was_late = awaiting = 0;
     return;
   }
   frames++;
-  if (ready == 2) heard_at = frames = 0; /* a new socket: a PING at once */
+  if (ready == 2) heard_at = frames = awaiting = 0; /* a new socket: a PING at once */
   if (frames % PING_EVERY == 0) {
     ping();
     awaiting = 1;
@@ -130,7 +171,7 @@ static void tick(u8 *ctrl) {
   }
 }
 
-/* Bars lit (0 to 3) and their colour for a round trip in ms; NONE lights none. */
+/* Bars lit (0 to 3) and their colour for a round trip in ms, UNSTEADY or not; NONE lights none. */
 static u32 lit_for(u32 ms, u32 *rgb) {
   if (ms >= NONE) return 0;
   *rgb = ms < TWO_UNDER ? 0x6cd84c : ms < YELLOW_UNDER ? 0xf0c830 : 0xe84030;
@@ -168,12 +209,13 @@ static void plate(u8 *arg) {
   if (rf_online_lan && rf_online_lan()) return; /* nobody to answer, though the first PINGs went before the scan said so */
   const u8 *mac = rf_who_mac(rf_who_plate_unit((u32)m->s0), rf_net_own_mac);
   if (!mac) return;
-  u32 ms = rtt;
+  u32 ms = own();
   if (mac != rf_net_own_mac) {
     u32 k = 0;
     while (k < nmembers && !rf_same(members[k].mac, mac, 6)) k++;
     if (k == nmembers) return; /* not listed: no bars */
     ms = members[k].ms;
+    if (ms != NONE && rtt != NONE) ms += rtt; /* this disc's way too, not its unsteadiness: its own plate has that */
   }
   u32 rgb = 0;
   const u32 lit = lit_for(ms, &rgb);
@@ -190,7 +232,7 @@ static void set(u32 choice) {
 static const char *const names[2] = {"OFF", "ON"};
 static const struct rf_setting setting = {
     "Signal bars",
-    "In an online quest, three\nbars on each hunter's\nname plate show their\nconnection to the server.",
+    "Show party connection\nstrength. Green: good.\nYellow: far, some delay.\nRed: very far or unsteady,\nexpect trouble.",
     names,
     2,
     chosen,

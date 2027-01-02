@@ -82,13 +82,13 @@ export function nameHtml(c: ClientStats): string {
   );
 }
 
-/** A ping as the game's signal bars show it (signal-bars.c). */
+/** A ping as the game's signal bars show a steady one (signal-bars.c). */
 export function signal(ms: number | undefined): string {
-  const lit = ms === undefined ? 0 : ms < 100 ? 3 : ms < 180 ? 2 : 1;
+  const lit = ms === undefined ? 0 : ms < 150 ? 3 : ms < 300 ? 2 : 1;
   const color =
-    ms === undefined || ms < 180
+    ms === undefined || ms < 300
       ? "--color-positive"
-      : ms < 300
+      : ms < 450
         ? "--color-gem-yellow"
         : "--color-negative";
   return (

@@ -202,6 +202,9 @@ posts the quest.
 `hud-display` has a hunter each on ALWAYS and HOLD L and two on AUTO, hurts one of those two, and
 checks which of the HUD's parts every game shows: at rest, at 60% and 30% health, healed, and with L.
 
+`signal-bars` puts delay between the hunters and their servers, then makes one's connection unsteady,
+then silent, and checks what every game's bars go by; run it with `--servers 2 --apart 242`.
+
 `herd-breaker` puts a Bullfango's charge on each of two hunters, without the Guild perk and with it,
 and checks that the guest reacts as the host does.
 

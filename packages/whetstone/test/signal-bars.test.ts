@@ -59,6 +59,8 @@ const ONLINE_LAN = 0x08a80030;
 const PING = 23;
 const PINGS = 24;
 const NONE = 0xffff;
+/** In a told round trip: the connection is unsteady. */
+const UNSTEADY = 0x8000;
 const GREEN = 0x6cd84c;
 const YELLOW = 0xf0c830;
 const RED = 0xe84030;
@@ -341,12 +343,13 @@ test("a member's bars are the round trip the server lists for its MAC, by how lo
     return plate;
   };
   for (const [ms, lit] of [
-    [99, [GREEN, GREEN, GREEN]],
-    [100, [GREEN, GREEN, GREY]],
-    [179, [GREEN, GREEN, GREY]],
-    [180, [YELLOW, GREY, GREY]],
-    [299, [YELLOW, GREY, GREY]],
-    [300, [RED, GREY, GREY]],
+    [149, [GREEN, GREEN, GREEN]],
+    [150, [GREEN, GREEN, GREY]],
+    [299, [GREEN, GREEN, GREY]],
+    [300, [YELLOW, GREY, GREY]],
+    [449, [YELLOW, GREY, GREY]],
+    [450, [RED, GREY, GREY]],
+    [UNSTEADY | 40, [RED, GREY, GREY]],
     [NONE, [GREY, GREY, GREY]],
   ] as const) {
     assert.deepEqual(answer([[THEIR_MAC, ms]]).bars?.lit, lit, `${ms} ms`);
@@ -354,6 +357,54 @@ test("a member's bars are the round trip the server lists for its MAC, by how lo
   const other = answer([[[0, 2, 7, 7, 7, 7], 50]]);
   assert.equal(other.bars, undefined, "not listed (an older Whetstone): no bars");
   assert.equal(other.icon, true, "the weapon icon instead");
+});
+
+/** PINGs a second apart, each answered after so many ms (undefined: not at all). */
+function weather(b: ReturnType<typeof signalBlob>, answers: (number | undefined)[]) {
+  for (const ms of answers) {
+    const { stamp } = b.lastPing();
+    b.tick(ms ?? 0);
+    if (ms !== undefined) b.answer(pingsAnswer(stamp, [[THEIR_MAC, 60]]));
+    b.frames(1);
+    b.tick(1000 - (ms ?? 0));
+    b.frames(29);
+  }
+}
+const steady = (n: number, ms = 40) => Array.from({ length: n }, () => ms);
+
+test("a member's bars are the whole way: this disc's round trip and theirs", () => {
+  const b = signalBlob();
+  b.frames(1);
+  weather(b, steady(3, 120));
+  assert.deepEqual(b.plate(0).bars?.lit, [GREEN, GREEN, GREEN], "its own alone");
+  assert.deepEqual(b.plate(1).bars?.lit, [GREEN, GREEN, GREY], "120 and their 60");
+});
+
+test("three late PINGs of the last 16 are an unsteady connection: its own bars red, and told", () => {
+  const b = signalBlob();
+  b.frames(1);
+  weather(b, [...steady(4), 400, ...steady(4), 400, ...steady(4)]);
+  assert.deepEqual(b.plate(0).bars?.lit, [GREEN, GREEN, GREEN], "two aren't");
+  assert.ok(b.lastPing().ms < UNSTEADY);
+  weather(b, [400, ...steady(4)]);
+  assert.deepEqual(b.plate(0).bars?.lit, [RED, GREY, GREY]);
+  assert.equal(b.lastPing().ms & UNSTEADY, UNSTEADY);
+  assert.ok((b.lastPing().ms & ~UNSTEADY) < 150, "with its round trip");
+  assert.deepEqual(b.plate(1).bars?.lit, [GREEN, GREEN, GREEN], "not the members' fault");
+  weather(b, steady(16));
+  assert.deepEqual(b.plate(0).bars?.lit, [GREEN, GREEN, GREEN], "and it passes");
+});
+
+test("PINGs not answered by the next are late too; far but steady isn't unsteady", () => {
+  const b = signalBlob();
+  b.frames(1);
+  weather(b, [...steady(2), undefined, 40, undefined, 40, undefined, 40]);
+  assert.deepEqual(b.plate(0).bars?.lit, [RED, GREY, GREY]);
+  const far = signalBlob();
+  far.frames(1);
+  weather(far, steady(20, 350));
+  assert.deepEqual(far.plate(0).bars?.lit, [YELLOW, GREY, GREY]);
+  assert.equal(far.lastPing().ms, 350);
 });
 
 test("on a LAN the icons stay, though PINGs went out before the scan said it was one", () => {

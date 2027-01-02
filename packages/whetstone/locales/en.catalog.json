@@ -443,7 +443,7 @@
       ],
       "signal-bars.o": [
         "Signal bars",
-        "In an online quest, three\nbars on each hunter's\nname plate show their\nconnection to the server.",
+        "Show party connection\nstrength. Green: good.\nYellow: far, some delay.\nRed: very far or unsteady,\nexpect trouble.",
         "OFF",
         "ON"
       ],
