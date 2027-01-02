@@ -119,6 +119,7 @@ const minimal: PeerMessage[] = [
   { t: "socket", id: 2, kind: "listen", mac: "02:00:00:00:00:01", port: 0, stamp: 3 },
   { t: "offset", mac: "02:00:00:00:00:01" },
   { t: "offset", mac: "02:00:00:00:00:01", offset: 0 },
+  { t: "says", id: 3, state: 4, taker: "020000000002", group: "MHP2/MHP2Q000" },
   { t: "ghost", id: 3, version: 1 },
   { t: "hall", on: 1, id: 7, mac: "02:00:00:00:00:01" },
   { t: "hall", on: 1, id: 7, mac: "02:00:00:00:00:01", state: 0 },

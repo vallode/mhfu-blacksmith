@@ -88,7 +88,7 @@ export class Federation {
   }
 
   socketOfConn(conn: Conn) {
-    const { id, port, addr, stamp, version, identity } = conn;
+    const { id, port, addr, stamp, version, identity, says } = conn;
     const kind: "pdp" | "listen" | "rival" =
       conn.mode === "listen" ? "listen" : conn.mode === "rival" ? "rival" : "pdp";
     // Its player's port offset as known so far, if from sockets of this address: it settles a tie.
@@ -106,6 +106,7 @@ export class Federation {
       version,
       identity,
       offset,
+      says,
     } as const;
   }
 
@@ -244,9 +245,16 @@ export class Federation {
         return;
       }
       case "socket": {
-        const { mac, addr, stamp, since, port, version, identity, offset } = message;
+        const { mac, addr, stamp, since, port, version, identity, offset, says } = message;
         const conn = this.mirror(peer, "po", { id: message.id, mac, addr, stamp });
-        Object.assign(conn, { mode: message.kind, port, since: since ?? stamp, version, identity });
+        Object.assign(conn, {
+          mode: message.kind,
+          port,
+          since: since ?? stamp,
+          version,
+          identity,
+          says,
+        });
         if (identity) conn.identityGen = 1;
         Object.assign(conn, { offset, offsetHere: offset !== undefined });
         // Of a player whose login is here: its address was looked up twice, with two answers.
@@ -257,6 +265,12 @@ export class Federation {
         }
         this.hub.sessions.noteRelay(conn);
         this.hub.seats.place(conn);
+        return;
+      }
+      case "says": {
+        const { id, state, taker, group } = message;
+        const conn = peer.conns.get(id);
+        if (conn) conn.says = { state, taker, group };
         return;
       }
       case "logout": {

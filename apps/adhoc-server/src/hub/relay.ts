@@ -327,6 +327,7 @@ export class Relay {
     // A hall's packets (hall.ts) say who its hunters are; a cheap look first, as most aren't.
     if (payload[5] === 0x10 && voice?.group && voice.group.hall >= 0)
       this.hub.halls.hallPacket(voice, payload);
+    else if (payload[5] === 0x10 && !voice) this.hub.halls.carried(conn, payload);
     if (voice && payload.length === PLACE_SIZE && gamePort(dport, conn.offset ?? 0) === PLACE_PORT)
       this.hub.halls.placed(voice);
     // Said to the whole hall: by a copy to each peer, the beacon's among them, or as one broadcast.

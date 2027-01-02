@@ -78,10 +78,14 @@ export type PeerMessage =
       version?: 1 | 2;
       identity?: Uint8Array;
       offset?: number;
+      /** Conn.says. */
+      says?: { state: number; taker: string; group: string };
     }
   | { t: "gone"; id: number }
   /** A player's PPSSPP port offset (ports.ts), read or forgotten. */
   | { t: "offset"; mac: string; offset?: number; id?: number; here?: boolean }
+  /** A PDP socket's Conn.says changed. */
+  | { t: "says"; id: number; state: number; taker: string; group: string }
   /** A PDP socket's ghost version or identity changed. */
   | { t: "ghost"; id: number; version: 1 | 2; identity?: Uint8Array }
   /**

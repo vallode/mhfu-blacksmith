@@ -629,7 +629,14 @@ it's from:
   and all servers converge on one owner.
 - A player's PPSSPP port offset is read only from sockets of their login's own address, once
   there's been one. Until then those from elsewhere say it, as a carrier may give each connection
-  its own address. Two players on a shared MAC each have their own.
+  its own address. Two players on a shared MAC each have their own. If the first of the login's own
+  fits both 0 and PPSSPP's default of 10000, it's the default if those in its IPv4 /24 say so.
+- A carrier's player would be left out of their party's pact vote, so for the vote and its Soullink
+  alone, an address in the login's IPv4 /24 counts as theirs (`Sessions.voteVoiceOf`). Not with
+  another login on the MAC (one a lost connection left counts until it times out), nor while the login's own address has the port open that such packets
+  come from. So someone in the same /24 who knows a player's MAC can spoil their party's pacts
+  while that port is closed or at a carrier's other address. They can also have the player's offset
+  read as the default, until the player opens a port that only fits 0.
 
 ## Testing
 

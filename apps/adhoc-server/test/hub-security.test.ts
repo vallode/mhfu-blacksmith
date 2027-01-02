@@ -51,7 +51,7 @@ import {
   packet,
 } from "../src/link.js";
 import { siphash24 } from "../src/siphash.js";
-import { PACT, PACT_PORT, PACT_SIZE, PACT_VERSION, Pacts } from "../src/pacts.js";
+import { PACT, PACT_PORT, PACT_SIZE, PACT_STATE, PACT_VERSION, Pacts } from "../src/pacts.js";
 import { SOUL, SOUL_SIZE, SOUL_VERSION, Souls } from "../src/souls.js";
 import { HST2, QuestLog } from "../src/quest-log.js";
 import { CONTROL, encodeFrame } from "../src/peer-wire.js";
@@ -2813,4 +2813,240 @@ test("stays: 3-server full partition (A1, B, A2) and 4-server star (A1, B, A2, B
     assert.deepEqual(owners, [HOME_IP, HOME_IP, HOME_IP, HOME_IP]);
     assert.equal(a1.closedWith, undefined);
   }
+});
+
+test("carrier NAT: a hunter whose sockets come from addresses near their login's is in the party's pact vote, on one server or two", () => {
+  for (const [servers, feature] of [
+    [1, 20109],
+    [2, 20109],
+    [1, 20105],
+  ] as const) {
+    const clock = new Clock();
+    const news: string[] = [];
+    // The votes are the home's; the guest is on the other server.
+    const world = new World(servers, clock, (server) =>
+      server ? {} : { pacts: new Pacts({ now: () => clock.now }), log: (l) => void news.push(l) },
+    );
+    const open = (kind: "ctl" | "po", server: number, ip: string, first: Uint8Array) => {
+      const link = world.open(kind, server, ip);
+      world.data(link, first);
+      return link;
+    };
+    const host = open("ctl", 0, "198.51.100.7", login(mac(2), "P2", "WHST00002"));
+    world.data(host, connect("MHP2Q000"));
+    const hostGame = open("po", 0, "198.51.100.7", init(INIT_PDP, mac(2), 10000));
+    const hostShared = open("po", 0, "198.51.100.7", init(INIT_PDP, mac(2), 20109));
+    const there = servers - 1;
+    const guest = open("ctl", there, "203.0.113.194", login(mac(1), "P1", "WHST00002"));
+    world.data(guest, connect("MHP2Q000"));
+    const shared = open("po", there, "203.0.113.198", init(INIT_PDP, mac(1), feature + 10000));
+    const game = open("po", there, "203.0.113.195", init(INIT_PDP, mac(1), 20000));
+    world.settle();
+
+    world.data(hostGame, pdp(BROADCAST_MAC, 20000, hallState(5)));
+    world.data(game, pdp(BROADCAST_MAC, 30000, hallState(4)));
+    world.settle();
+    for (const hub of world.hubs)
+      assert.equal(
+        coreOf(hub).sessions.inVote([...coreOf(hub).sessions.logins.get(keyOf(1))!][0]!).state,
+        4,
+      );
+    const ask = pactPacket(2011, 0);
+    ask[HEADER + 2] = 1; // ELIGIBLE
+    const pactNews = () => news.filter((l) => l.startsWith("pact"));
+    world.data(hostShared, pdp(BEACON_BSSID, 20109, ask));
+    world.settle();
+    assert.deepEqual(pactNews(), [], "the host's vote waits for them");
+    world.data(shared, pdp(BEACON_BSSID, feature + 10000, ask));
+    world.settle();
+    assert.equal(pactNews().length, 1);
+    assert.match(pactNews()[0]!, /vote open after 0\.0 s with .*"P2", .*"P1"$/);
+    const states = datagrams(shared.take()).filter((d) => d.payload[4] === PACT_STATE);
+    assert.equal(states.length, 1, "they're told of it");
+  }
+});
+
+test("voteVoiceOf: a near address is heard for the vote alone, and not beside the player's own port, on a shared MAC or from far", () => {
+  const world = () => {
+    const souls = new Souls();
+    const pacts = new Pacts();
+    const hub = new Hub(new ManualClock().options({ souls, pacts }));
+    const login = connOf(hub, loginCtl(hub, 1, "203.0.113.194", "MHP2Q000"));
+    const say = (ip: string) => {
+      const game = pdpLink(hub, 1, ip, 10000);
+      const shared = pdpLink(hub, 1, ip, 20109);
+      broadcast(hub, game, hallCard("Spoof"), 20000);
+      broadcast(hub, game, hallState(5), 20000);
+      for (const said of [pactPacket(77, 0x87), soulPacket(5, -100)])
+        hub.data(shared, pdp(BEACON_BSSID, 20109, said));
+      return [coreOf(hub).sessions.inVote(login).state, pacts.size, souls.size];
+    };
+    return { hub, login, say };
+  };
+  const near = world();
+  assert.deepEqual(near.say("203.0.113.195"), [5, 1, 1]);
+  const { hallState: state, hallName, quest, outAt } = near.login;
+  assert.deepEqual([state, hallName, quest, outAt], [0, undefined, undefined, undefined]);
+
+  assert.deepEqual(world().say("203.0.114.195"), [0, 0, 0], "far");
+
+  const shared = world();
+  const newer = connOf(shared.hub, loginCtl(shared.hub, 1, "203.0.113.200", "MHP2Q000"));
+  assert.deepEqual(shared.say("203.0.113.195"), [0, 0, 0], "a shared MAC");
+  assert.equal(coreOf(shared.hub).sessions.inVote(newer).state, 0);
+
+  for (const feature of [20109, 20105]) {
+    const own = world();
+    for (const port of [10000, feature]) pdpLink(own.hub, 1, "203.0.113.194", port);
+    for (const port of [12345, 20000, 20001, 20102, 20109]) {
+      const po = pdpLink(own.hub, 1, "203.0.113.99", port);
+      broadcast(own.hub, po, hallState(2), 20000);
+      own.hub.data(po, pdp(BEACON_BSSID, 20109, pactPacket(77, 0x87)));
+    }
+    assert.deepEqual(own.say("203.0.113.99"), [0, 0, 0], `beside their own ${feature}`);
+  }
+});
+
+test("inVote: a near socket's word of the hall counts only while it's open and the player's own isn't, on every server, one just linked too", () => {
+  const world = new World(2, new Clock());
+  const open = (kind: "ctl" | "po", server: number, ip: string, hello: Uint8Array) => {
+    const link = world.open(kind, server, ip);
+    world.data(link, hello);
+    return link;
+  };
+  const game = (server: number, ip: string, state: number) => {
+    const po = open("po", server, ip, init(INIT_PDP, mac(1), 10000));
+    world.data(po, pdp(BROADCAST_MAC, 20000, hallState(state)));
+    return po;
+  };
+  const ctl = open("ctl", 0, "203.0.113.194", login(mac(1), "P1", "WHST00002"));
+  world.data(ctl, connect("MHP2Q000"));
+  world.settle();
+  const states = () => {
+    world.settle();
+    return world.hubs.map((hub) => {
+      const { sessions } = coreOf(hub);
+      return sessions.inVote([...sessions.logins.get(keyOf(1))!][0]!).state;
+    });
+  };
+  const near = game(1, "203.0.113.195", 4);
+  assert.deepEqual(states(), [4, 4]);
+  // They lose each other, and are told again.
+  world.part(0, 1);
+  world.join(0, 1);
+  assert.deepEqual(states(), [4, 4], "linked again");
+  world.hubs[1]!.closed(near);
+  assert.deepEqual(states(), [0, 0], "closed");
+  const own = game(0, "203.0.113.194", 2);
+  assert.deepEqual(states(), [2, 2], "their own");
+  world.hubs[0]!.closed(own);
+  const again = game(0, "203.0.113.196", 5);
+  assert.deepEqual(states(), [5, 5], "near again");
+  const { hallTaker } = coreOf(world.hubs[1]!).sessions.inVote(
+    [...coreOf(world.hubs[1]!).sessions.logins.get(keyOf(1))!][0]!,
+  );
+  assert.ok(hallTaker, "who took the quest, too");
+  world.data(ctl, Uint8Array.of(OPCODE_DISCONNECT));
+  world.data(ctl, connect("MHP2Q001"));
+  assert.deepEqual(states(), [0, 0], "another hall");
+  world.data(again, pdp(BROADCAST_MAC, 20000, hallState(5)));
+  assert.deepEqual(states(), [5, 5], "said again there");
+  // A last word of the hall they've left, on its way as they leave it.
+  world.data(ctl, Uint8Array.of(OPCODE_DISCONNECT));
+  world.data(again, pdp(BROADCAST_MAC, 20000, hallState(4)));
+  world.data(ctl, connect("MHP2Q002"));
+  assert.deepEqual(states(), [0, 0], "after they left");
+});
+
+test("a near socket's hall packets use up its own news, not the player's", () => {
+  const hub = new Hub(new ManualClock().options());
+  const login = connOf(hub, loginCtl(hub, 1, "203.0.113.194", "MHP2Q000"));
+  const near = pdpLink(hub, 1, "203.0.113.195", 10000);
+  for (let k = 0; k < 50; k++) broadcast(hub, near, hallState(4 + (k % 2)), 20000);
+  broadcast(hub, pdpLink(hub, 1, "203.0.113.194", 10000), hallState(5), 20000);
+  assert.equal(login.hallState, 5);
+});
+
+test("carrier NAT: the game's 10000 alone at the login's address reads as the default offset if those near do, and no other", () => {
+  for (const [ip, offset, read] of [
+    ["203.0.113.195", 10000, 10000],
+    ["203.0.113.195", 7000, 0],
+    ["9.9.9.8", 10000, 0],
+  ] as const) {
+    const { enter, socket, offsetOn } = offsetWorld(1);
+    enter(0, 1, "203.0.113.194", "MHP2Q000");
+    socket(0, 1, ip, 20109 + offset);
+    socket(0, 1, "203.0.113.194", 20000);
+    assert.equal(offsetOn(0, 1), read);
+    // Settled: nobody else's count from here on, nor do theirs going.
+    socket(0, 1, "9.9.9.9", 27000);
+    assert.equal(offsetOn(0, 1), read);
+    socket(0, 1, "203.0.113.194", 10000);
+    assert.equal(offsetOn(0, 1), 0, "one of their own that only fits 0");
+  }
+});
+
+test("carrier NAT: the default offset said by near sockets stands as they close, and is taken up from ones that open later", () => {
+  const hub = () => new Hub(new ManualClock().options());
+  const before = hub();
+  const first = connOf(before, loginCtl(before, 1, "203.0.113.194", "MHP2Q000"));
+  before.closed(pdpLink(before, 1, "203.0.113.195", 30100)); // the village's, before the hall's
+  pdpLink(before, 1, "203.0.113.194", 20000);
+  assert.equal(first.offset, 10000);
+
+  const after = hub();
+  const second = connOf(after, loginCtl(after, 1, "203.0.113.194", "MHP2Q000"));
+  pdpLink(after, 1, "203.0.113.194", 20000);
+  pdpLink(after, 1, "203.0.113.195", 30109);
+  assert.equal(second.offset, 10000);
+
+  // The features' gone, and the game's opened again at the login's own; or only the hall's near.
+  const quest = hub();
+  const leaving = connOf(quest, loginCtl(quest, 1, "203.0.113.194", "MHP2Q000"));
+  const shared = pdpLink(quest, 1, "203.0.113.195", 30109);
+  const game = pdpLink(quest, 1, "203.0.113.195", 20000);
+  quest.closed(shared);
+  quest.closed(game);
+  pdpLink(quest, 1, "203.0.113.194", 20000);
+  assert.equal(leaving.offset, 10000);
+  const hall = hub();
+  const alone = connOf(hall, loginCtl(hall, 1, "203.0.113.194", "MHP2Q000"));
+  pdpLink(hall, 1, "203.0.113.195", 30000);
+  pdpLink(hall, 1, "203.0.113.194", 20000);
+  assert.equal(alone.offset, 10000);
+
+  // Nobody near moves one that has been seen at 0, whatever it has open now.
+  const zero = hub();
+  const settled = connOf(zero, loginCtl(zero, 1, "203.0.113.194", "MHP2Q000"));
+  const own = [10000, 20109].map((port) => pdpLink(zero, 1, "203.0.113.194", port));
+  pdpLink(zero, 1, "203.0.113.194", 20000);
+  for (const po of own) zero.closed(po);
+  pdpLink(zero, 1, "203.0.113.195", 30109);
+  assert.equal(settled.offset, 0);
+
+  // One read as anything else stays: this one's 10000 alone is the hall's port at the default.
+  const other = hub();
+  const third = connOf(other, loginCtl(other, 1, "203.0.113.194", "MHP2Q000"));
+  const features = pdpLink(other, 1, "203.0.113.194", 40109);
+  pdpLink(other, 1, "203.0.113.194", 30000);
+  other.closed(features);
+  pdpLink(other, 1, "203.0.113.195", 30109);
+  assert.equal(third.offset, 20000);
+});
+
+test("port offsets: the other player on a shared MAC doesn't settle a tie among a player's own", () => {
+  const hub = new Hub(new ManualClock().options());
+  loginCtl(hub, 1, "203.0.113.195", "MHP2Q000");
+  pdpLink(hub, 1, "203.0.113.195", 30109);
+  const login = connOf(hub, loginCtl(hub, 1, "203.0.113.194", "MHP2Q001"));
+  pdpLink(hub, 1, "203.0.113.194", 20000);
+  assert.equal(login.offset, 0);
+});
+
+test("a hall packet from where no vote would count it isn't kept or told of", () => {
+  const hub = new Hub(new ManualClock().options());
+  loginCtl(hub, 1, "203.0.113.194", "MHP2Q000");
+  const far = pdpLink(hub, 1, "9.9.9.9", 10000);
+  broadcast(hub, far, hallState(5), 20000);
+  assert.equal(connOf(hub, far).says, undefined);
 });

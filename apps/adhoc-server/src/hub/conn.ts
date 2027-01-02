@@ -102,6 +102,12 @@ export class Conn {
   offset?: number;
   /** ... and whether it was read from PDP sockets of the login's own address, so nobody else's count any more (PortOffsets.readOffset). */
   offsetHere = false;
+  /**
+   * On a login, for PortOffsets.readOffset: it has had a PDP socket of its own address that could only
+   * be at offset 0, and one at what may be a carrier's other address that could only be at the default.
+   */
+  ownZero = false;
+  nearDefault = false;
   /** On a login: when a PTP failure of its player's was last logged (Journal.logPtp). */
   ptpLoggedAt?: number;
   /** Its scans, and when it last asked for one, for the log. */
@@ -160,6 +166,11 @@ export class Conn {
   // po
   mode: PoMode = "init";
   port = 0;
+  /**
+   * On a PDP socket from another address than its login's: what its hall packets say of a hunter
+   * (hallState, hallTaker) in which hall (Group.key), which is only for the pact vote (Sessions.inVote).
+   */
+  says?: { state: number; taker: string; group: string };
   /** When this socket's address has held its port since (inherited on same-address replacement, Seats.stays). */
   since?: number;
   dmac?: string;
@@ -235,6 +246,15 @@ export function ownAddress(socket: Conn, login: Conn): boolean {
   return (
     socket.addrKey === undefined || login.addrKey === undefined || socket.addrKey === login.addrKey
   );
+}
+
+/**
+ * Whether two connections' addresses are of one IPv4 /24: what a carrier that gives each connection
+ * its own mostly takes them from.
+ */
+export function nearby(a: Conn, b: Conn): boolean {
+  const net = ({ addrKey }: Conn) => /^(\d+\.\d+\.\d+)\.\d+$/.exec(addrKey ?? "")?.[1];
+  return net(a) !== undefined && net(a) === net(b);
 }
 
 /** Whether a relay socket is one the other servers know of. */

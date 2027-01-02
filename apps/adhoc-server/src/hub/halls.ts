@@ -369,6 +369,21 @@ export class Halls {
     this.staleRoster(conn);
   }
 
+  /** A hall packet from another address than the login's: its state is kept on the socket, for the pact vote. */
+  carried(socket: Conn, payload: Uint8Array): void {
+    const news = readHallPacket(payload);
+    if (!news || "name" in news) return;
+    const { sessions } = this.hub;
+    const login = sessions.loginOf(socket);
+    if (!login?.group || login.group.hall < 0 || !sessions.maybeCarriers(socket, login)) return;
+    const group = login.group.key;
+    const { says } = socket;
+    if (news.state === says?.state && news.taker === says.taker && group === says.group) return;
+    if (this.tooMuchNews(socket)) return;
+    socket.says = { ...news, group };
+    this.hub.federation.tell({ t: "says", id: socket.id, ...socket.says });
+  }
+
   /** What a hall packet from a player's PDP socket says of its hunter. */
   hallPacket(conn: Conn, payload: Uint8Array): void {
     const news = readHallPacket(payload);

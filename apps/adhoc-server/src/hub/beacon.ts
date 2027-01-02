@@ -9,7 +9,8 @@ import {
 import { HUNT } from "../hunts.js";
 import { LINK_MAGIC, HELLO, PROOF, ENTER } from "../link.js";
 import { isMarksAsk, MARKS_ASK_GAP_MS, askedMacs, macHex } from "../marks.js";
-import { isPact, readPact } from "../pacts.js";
+import { isPact, PACT_PORT, readPact } from "../pacts.js";
+import { SHARED_PORT } from "../ports.js";
 import { BEACON_BSSID, gameKey, HUB_GROUP } from "../protocol.js";
 import { isQuestPacket } from "../quest-log.js";
 import { isReleaseAsk } from "../releases.js";
@@ -25,6 +26,9 @@ import {
 import type { HubCore } from "./core.js";
 import { questTaker } from "./halls.js";
 import { allow } from "./per-second.js";
+
+/** The game ports a disc's PACTs and SOULs come from: an older one's own, and the features' shared one. */
+const VOTE_PORTS = [PACT_PORT, SHARED_PORT];
 
 /** Where a player in a group last sent a PACT or SOUL from: of those on a shared MAC, one that has, and not from a login that's dead but for its end. */
 export function pactSocketOf(group: Group, mac: string): Conn["pactSocket"] {
@@ -104,7 +108,7 @@ export class Beacon {
    */
   private pact(conn: Conn, port: number, payload: Uint8Array): void {
     const pacts = this.hub.options.pacts;
-    const ctl = this.hub.sessions.voiceOf(conn);
+    const ctl = this.hub.sessions.voteVoiceOf(conn, VOTE_PORTS);
     const group = ctl?.group;
     const ask = readPact(payload);
     if (!pacts || !ctl || !group || group.hall < 0 || !ask) return;
@@ -112,10 +116,10 @@ export class Beacon {
     ctl.pactSocket = { conn, port };
     const members = [...group.members].map((m) => ({
       mac: m.mac!,
-      state: m.hallState,
+      ...this.hub.sessions.inVote(m),
       name: m.hallName ?? nicknameName(this.hub.identities.nickname(m)),
     }));
-    const answer = pacts.ask(group.key, members, ctl.mac!, ask, questTaker(group.members));
+    const answer = pacts.ask(group.key, members, ctl.mac!, ask, questTaker(members));
     if (!answer) return;
     if (answer.news) {
       const names = new Map([...group.members].map((m) => [m.mac!, who(m)]));
@@ -135,7 +139,7 @@ export class Beacon {
    */
   private soul(conn: Conn, port: number, payload: Uint8Array): void {
     const souls = this.hub.options.souls;
-    const ctl = this.hub.sessions.voiceOf(conn);
+    const ctl = this.hub.sessions.voteVoiceOf(conn, VOTE_PORTS);
     const group = ctl?.group;
     const ask = readSoul(payload);
     if (!souls || !ctl || !group || group.hall < 0 || !ask) return;
