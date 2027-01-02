@@ -89,6 +89,7 @@
 #define THROUGH (1u << 23)
 #define TEXTURED (THROUGH | 2 | 2 << 7)        /* s16 texel u, v; s16 x, y, z */
 #define COLOURED (THROUGH | 7 << 2 | 2 << 7)   /* ABGR 8888; s16 x, y, z */
+#define FORMAT_4444 2
 #define FORMAT_8888 3
 #define FORMAT_INDEXED16 6
 #define FRAME_WIDTH 512
@@ -131,7 +132,7 @@ static const u8 bar_size[BARS] = {0, 35, 16, 58, 104};
 static u32 clut_rgb[3][32] __attribute__((aligned(64)));
 static u32 clut_mono[256] __attribute__((aligned(64)));
 static u32 vignette_texture[32 * 32] __attribute__((aligned(64)));
-static u32 noise_texture[64 * 64] __attribute__((aligned(64)));
+static u16 noise_texture[64 * 64] __attribute__((aligned(64))); /* 4 bits a channel: the frame has 5 */
 static s16 strips[STRIPS * 2][5] __attribute__((aligned(16)));
 static s16 vignette_sprite[2][5] __attribute__((aligned(16)));
 /* What changes with the frame, a set for each of the two frames the GE may still be reading. */
@@ -248,12 +249,11 @@ static void make(void) {
   s16(*v)[5] = (s16(*)[5])((u32)vignette_sprite | UNCACHED);
   v[0][0] = v[0][1] = v[0][2] = v[0][3] = v[0][4] = 0;
   v[1][0] = v[1][1] = 32, v[1][2] = SCREEN_W, v[1][3] = SCREEN_H, v[1][4] = 0;
-  u32 *n = (u32 *)((u32)noise_texture | UNCACHED);
+  u16 *n = (u16 *)((u32)noise_texture | UNCACHED);
   u32 seed = 0x9e3779b9u;
   for (u32 k = 0; k < 64 * 64; k++) {
     seed ^= seed << 13, seed ^= seed >> 17, seed ^= seed << 5;
-    const u32 grey = seed >> 24;
-    n[k] = 0xff000000u | grey * 0x010101u;
+    n[k] = (u16)(0xf000 | (seed >> 28) * 0x111);
   }
 }
 
@@ -409,7 +409,7 @@ static void draw_looks(void) {
     *out++ = GE(G_TEX_FILTER, 0);
     *out++ = GE(G_TEX_WRAP, 0); /* repeated */
     *out++ = GE(G_TEX_FUNCTION, REPLACE_RGB);
-    out = texture(out, (u32)noise_texture, 64, 6 << 8 | 6, FORMAT_8888);
+    out = texture(out, (u32)noise_texture, 64, 6 << 8 | 6, FORMAT_4444);
     *out++ = GE(G_BLEND_SRC, amount);
     *out++ = GE(G_BLEND_DST, 0xffffff);
     *out++ = GE(G_BLEND_MODE, ADD_FIXED);
