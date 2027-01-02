@@ -1,11 +1,12 @@
 # Online play
 
 A Whetstone disc goes online only with [online
-play](multiplayer.md#online-play) (EU, US, JP and FUC together), and only on an ad hoc server that only
-Whetstone players use: village ghosts and the Online Gathering Hall refuse any
-other. This page is about that server;
-[`apps/adhoc-server`](../../../apps/adhoc-server/README.md) has the server,
-the measurements and how to deploy it.
+play](multiplayer.md#online-play) (EU, US, JP and FUC together): village ghosts
+and the Online Gathering Hall work on Whetstone's ad hoc server, and the Online
+Gathering Hall also works offline on a local network ([LAN play](#lan-play)).
+Public ad hoc servers are refused, so Whetstone discs meet only each other.
+[`apps/adhoc-server`](../../../apps/adhoc-server/README.md) has Whetstone's
+server, the measurements and how to deploy it.
 
 ## The server
 
@@ -23,9 +24,10 @@ lacked only the hall's roster); the server keeps each code's
 groups apart (vanilla MHFU's EU, US and JP codes share theirs).
 
 Only this server lists the beacon: every scan by a `WHST` disc ends with a
-group named `WHTSTN01` that nobody can join. A disc that scans without finding
-it doesn't go online, so PPSSPP's own server and public ones don't work, even
-with other Whetstone players on them.
+group named `WHTSTN01` that nobody can join. Without it, village ghosts don't
+connect and the Online Gathering Hall opens only when PPSSPP's effective ad hoc
+server is a local address ([LAN play](#lan-play)), so public ad hoc servers
+don't work, even with other Whetstone players on them.
 
 A stock PPSSPP sends a broadcast as a copy per peer, so a moving player
 uploads about 16 KB/s with 15 others in the village and about 65 KB/s with 63.
@@ -96,8 +98,11 @@ has been off the console's list of peers for about 4 seconds (`blob/hall-marks.c
   given up on. They would lose the party anyway: with the others waiting the
   whole minute, they still ended up in the quest alone.
 - With the console's own login lost the list is empty, without even the beacon,
-  and nobody is given up on. A Training School room has no beacon, so there the
-  last hunter left still waits the minute.
+  and nobody is given up on. On a [LAN](#lan-play) there's no beacon, so there an
+  empty list means the last of the others has gone. If two or more were there a
+  moment before, it's the console's own login that was lost, and nobody is given
+  up on: two who really leave within a frame of each other are waited for the whole minute. A Training School room on Whetstone's server has none
+  either, so there the last hunter left still waits the minute.
 - Every disc decides for itself: one without this still waits.
 - The server can't do it. Refusing the connects at once left the wait at the
   same 63 seconds, with 1,622 tries instead of 21.
@@ -116,11 +121,73 @@ to Yes, and set a nickname. PPSSPP greys the relay setting out while a game
 runs. It's saved per game too: a game with its own config (a gear on its icon)
 needs it set in that game's Game Settings, not the main ones.
 
+## LAN play
+
+Hunters on the same Wi-Fi network or phone hotspot, with no internet, can hunt
+together in the Online Gathering Hall through PPSSPP's built-in PRO ad hoc
+server. Every Whetstone disc—EU, US, JP and FUComplete—can host and join.
+
+### Hosting and joining
+
+1. **Close the game** on every device first (PPSSPP greys packet relay out while
+   a game is running, and reads a game's own settings file at launch).
+2. **Where to change settings:** if Whetstone has already created its own Game
+   Settings in PPSSPP (a gear badge on the game's icon; see
+   [The disc's own setup](#the-discs-own-setup)), open **Game Settings ›
+   Networking** for Whetstone—changes in PPSSPP's main Settings are overridden
+   by the game's own file. Otherwise use **Settings › Networking**.
+3. **On the host device:**
+   - Turn **Enable networking/WLAN** on.
+   - Turn **Enable built-in PRO ad hoc server** on.
+   - Check the device's Wi-Fi IP address (shown in PPSSPP's Networking screen or
+     the device's Wi-Fi settings, e.g. `192.168.1.42`) and set **Change PRO ad
+     hoc server address** to **that same Wi-Fi IP** (not `localhost` or
+     `127.0.0.1`, which is only for instances on one computer: the built-in
+     server tells guests the IP the host connected from).
+   - Set **Try to use server-provided packet relay** to **No**.
+4. **On every other device:**
+   - Turn **Enable networking/WLAN** on.
+   - Leave **Enable built-in PRO ad hoc server** off.
+   - Set **Change PRO ad hoc server address** to the **host's Wi-Fi IP**.
+   - Set **Try to use server-provided packet relay** to **No**.
+5. Start the game and walk into the **Online Gathering Hall**. To switch back to
+   Whetstone's online server later, close the game and set the ad hoc server
+   back to `adhoc.vallode.com` and packet relay to **Yes** in the same
+   Networking screen (and turn the built-in server off on the host).
+
+### What works on LAN
+
+- **Works on LAN:** the Online Gathering Hall across EU, US, JP and FUComplete
+  discs (halls with hunters inside get a dot and "Hunters inside"), up to four
+  hunters per quest with no pact vote wait, and player-to-player features (Dire
+  monster rounds, smoother hall movement, Wardrobe looks and dyes, hall
+  equipment changes, Hunt Statistics sync, away tags, spoken language tags in
+  the hall, and Event Quest file transfer from the hunter who posts the quest).
+- **Needs `adhoc.vallode.com`:** village hunters (START → Whetstone → **Online**
+  shows **LAN** in the village), full hall rosters (hunter names and active
+  quest details on the hall list), online Hunter's Pact votes, Back into a hunt
+  (rejoin), server Event Quests, Discord link, Share Hunt Stats, Hunter marks
+  and Signal bars.
+
+**No** for everyone works with every PPSSPP. The built-in server has a relay of
+its own from PPSSPP 2.0, so **Yes** for everyone should work too if the host has that, but hunters on
+the relay and hunters off it can't reach each other, though they're in the same
+hall. **Auto** is on the relay for a server PPSSPP has in its list of those with
+one (`RelayAdhocServerList`), where it puts a server picked while the relay was on Yes. With
+the relay on, the window beside the list of halls says "Packet relay is on", and to set it to No.
+
+Without the beacon in a scan, the disc accepts `10.0.0.0/8`, `172.16.0.0/12`,
+`192.168.0.0/16`, `127.0.0.0/8` and `localhost` as PPSSPP's effective
+`proAdhocServer` (`WHST00001_ppsspp.ini` if it sets one, else `ppsspp.ini`).
+Whetstone's own Node server (`apps/adhoc-server`) run on a local IP lists the
+beacon and still uses packet relay **Yes**.
+
 ## The disc's own setup
 
 A disc does the above itself (`blob/ppsspp-setup.c`). On entering a place in
 the village, if the game has no settings of its own in PPSSPP and `ppsspp.ini`
-lacks any of the three, it writes them to `ms0:/PSP/SYSTEM/WHST00001_ppsspp.ini`, PPSSPP's
+lacks any of the three (unless it has networking on with a local server, which
+is a [LAN](#lan-play)), it writes them to `ms0:/PSP/SYSTEM/WHST00001_ppsspp.ini`, PPSSPP's
 settings for this game alone, without asking. PPSSPP reads that as the game
 next starts, so from then on Online works by itself. Turned on before that
 start, with PPSSPP's networking off, on another server (REFUSED), with no
@@ -162,7 +229,7 @@ waits for the next place.
   time it's used, so where there is none the disc asks `kemulator:`, a device
   only an emulator has, whether it's on one. So a player with a file of their own sets the
   three in Game Settings, and one who deletes the disc's gets it again unless
-  the main settings have the three.
+  the main settings have the three, or a LAN's server with networking on.
 - A PPSSPP before 1.20 reads a game's file differently: every per-game setting
   the file leaves out goes to PPSSPP's default (`Config::loadGameConfig` up to
   1.19.3), where 1.20 and later keep the player's. A game can't tell which PPSSPP

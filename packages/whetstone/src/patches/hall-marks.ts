@@ -1,6 +1,6 @@
 /**
  * The Online Gathering Hall, with the Online setting (`online.play`): it
- * opens only on Whetstone's ad hoc server; its list of halls is the blob's
+ * opens only on Whetstone's ad hoc server or a local one; its list of halls is the blob's
  * own, with a dot for each hunter and the hunters and quests of the hall under
  * the cursor beside it, from the roster Whetstone's server adds to the scan;
  * SELECT scans again; and joining a listed hall skips the connect's search
@@ -319,7 +319,7 @@ export const hallMarks: LoaderFeature = {
       finish: (applied, inMenu) =>
         onlinePartReport(
           TITLE,
-          "The Online Gathering Hall opens only on Whetstone's ad hoc server, and its list shows who is in each hall and who is out on a quest, and can be refreshed.",
+          "The Online Gathering Hall opens only on Whetstone's ad hoc server or on a LAN. On Whetstone's, its list shows who is in each hall and who is out on a quest, and can be refreshed.",
           applied,
           inMenu,
         ),

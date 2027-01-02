@@ -1,8 +1,8 @@
 /**
  * Online play (`online.play`): the disc keeps the game's network, and plays
- * only with other Whetstone discs on Whetstone's ad hoc server
- * (`docs/online-play.md`). Every disc, EU, US, JP and FUC, plays with every
- * other.
+ * only with other Whetstone discs, on Whetstone's ad hoc server or a local ad
+ * hoc server in the Online Gathering Hall (`docs/online-play.md`). Every disc,
+ * EU, US, JP and FUC, plays with every other.
  *
  * - The net code's `begin(1, product)` gets `WHETSTONE_PRODUCT` in place of
  *   the disc's own product code (ULES01213, ULUS10391 or ULJM05500), from
@@ -10,9 +10,10 @@
  *   ghosts' (`village-ghosts.ts`), so an ad hoc server keeps Whetstone discs
  *   together and apart from the game's own, whatever their region. The
  *   blob's copy is `blob/beacon.h`'s RF_ONLINE_PRODUCT.
- * - Village ghosts and the Online Gathering Hall each scan first, and go on
- *   only where the scan lists Whetstone's beacon group, which only
- *   `apps/adhoc-server` lists.
+ * - Village ghosts scan first and go on only where the scan lists Whetstone's
+ *   beacon group, which only `apps/adhoc-server` lists; on a local server the
+ *   Online row says LAN. The Online Gathering Hall goes on with the beacon, or
+ *   without it when PPSSPP's effective ad hoc server is a local address.
  *
  * Online is kept only when both go in with the START menu entry (the row
  * that turns ghosts on); otherwise the disc is offline, as every other is.
@@ -34,10 +35,10 @@ export function onlineReport(): Report {
   return {
     title: "Online play",
     notes: [
-      `The network is kept, as ${WHETSTONE_PRODUCT}: Online in the START menu's Whetstone window and the Online Gathering Hall work only on Whetstone's ad hoc server (adhoc.vallode.com), with other Whetstone discs.`,
+      `The network is kept, as ${WHETSTONE_PRODUCT}: Online in the START menu's Whetstone window works on Whetstone's ad hoc server (adhoc.vallode.com), and the Online Gathering Hall works there or on a local ad hoc server, with other Whetstone discs.`,
     ],
     lines: [],
-    summary: "Online play: Whetstone's server only",
+    summary: "Online play: Whetstone's server or LAN",
   };
 }
 

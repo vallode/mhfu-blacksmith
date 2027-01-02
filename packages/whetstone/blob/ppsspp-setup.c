@@ -18,8 +18,10 @@
  *   a file of its own, PPSSPP takes a game's from there alone. They're copied.
  *   The on-screen buttons stay the player's only if the file has their
  *   sections, even empty, so it has those.
- * - Nor where ppsspp.ini already has all three: then something else is wrong,
- *   such as a blocked port, and the row's help says so.
+ * - Nor where ppsspp.ini already has all three (or networking on with a local
+ *   server): then something else is wrong, such as a blocked port, and the
+ *   row's help says so. The file itself only ever names Whetstone's server:
+ *   to play on a LAN with it there, the player changes it.
  * - Where the player never chose a nickname (ppsspp.ini has PPSSPP's own,
  *   "PPSSPP", or none), the file gives the hunter's name. The nickname alone
  *   is no reason to write it.
@@ -55,7 +57,8 @@ extern u8 *const rf_ghost_players[]; /* the players table, which starts the save
  * blob's room is short and Online only comes up in the village.
  */
 enum { MAIN_INI, CONTROLS_INI, OWN_INI, NEW_INI, NETWORK, KEPT_SECTIONS, RIGHT, SHADER_SETTINGS = RIGHT + 7, SHADERS,
-       GENERAL, ACHIEVEMENTS = GENERAL + 6, NETWORK_SECTION, SYSTEM_SECTION, OURS, OURS_LAST = OURS + 2, CONTROLS, NICKNAME, NO_NICKNAME, OWN_NICKNAME };
+       GENERAL, ACHIEVEMENTS = GENERAL + 6, NETWORK_SECTION, SYSTEM_SECTION, OURS, OURS_LAST = OURS + 2, CONTROLS, NICKNAME, NO_NICKNAME, OWN_NICKNAME,
+       LOCALHOST, SERVER_KEY, NETWORK_NAME, RELAY_KEY, RELAY_LIST_KEY };
 extern const char rf_setup_text[];
 
 __attribute__((noinline)) static const char *text_of(u32 n) {
@@ -78,6 +81,10 @@ static char in[4096]; /* ppsspp.ini is some 40 KB, and PPSSPP takes 100 us or mo
 static u32 in_at, in_size;
 static char line[1024];
 RF_TOWN_END
+static u8 cut;       /* `line` is full, with more of the same one to come */
+static u8 continued; /* `line` is more of the one before */
+#define VALUE_ROOM 64
+
 static u32 out_size;
 static u32 failed;
 static u32 sum;         /* of what was put out, to tell a change by */
@@ -114,6 +121,7 @@ static u32 starts(const char *s, u32 n) { return begins(s, text_of(n)); }
 /* An ini's next line into `line`, with its end if it has one: 0 when there are no more. */
 __attribute__((noinline)) static u32 read_line(s32 fd) {
   u32 n = 0;
+  continued = cut;
   while (n < sizeof line - 1) {
     if (in_at == in_size) {
       const s32 got = sceIoRead(fd, in, sizeof in);
@@ -128,11 +136,12 @@ __attribute__((noinline)) static u32 read_line(s32 fd) {
     if (c == '\n') break;
   }
   line[n] = 0;
+  cut = n == sizeof line - 1 && line[n - 1] != '\n';
   return n;
 }
 
 __attribute__((noinline)) static s32 open_ini(u32 path) {
-  in_at = in_size = 0;
+  in_at = in_size = cut = 0;
   const s32 fd = sceIoOpen(text_of(path), READ_ONLY, 0);
   if (fd < 0 && fd != NOT_FOUND) failed = 1; /* there, but not for now */
   return fd;
@@ -197,30 +206,178 @@ static u32 emulator(void) {
   return rf_call8(rf_setup_devctl, (u32)emulator_device, 3, 0, 0, (u32)&yes, sizeof yes, 0, 0) == 0 && yes;
 }
 
+/* Whether `s` begins with lowercase ASCII `lower`, ignoring letter case; returns past it, or 0. */
+__attribute__((noinline)) static const char *match_ci(const char *s, const char *lower) {
+  for (; *lower; s++, lower++) {
+    if (((u8)*s | 0x20) != (u8)*lower) return 0;
+  }
+  return s;
+}
+
+static const char *skip_blank(const char *s) {
+  while (*s == ' ' || *s == '\t') s++;
+  return s;
+}
+
+/* Whether `line` opens a section: 1 if [Network], 0 if another, -1 if not a section line. */
+static s32 section_kind(const char *network_name) {
+  const char *p = skip_blank(line);
+  if (continued || *p != '[') return -1;
+  const char *end = match_ci(p + 1, network_name);
+  if (!end || *end != ']') return 0;
+  p = skip_blank(end + 1);
+  return !*p || *p == '\r' || *p == '\n' || *p == '#' ? 1 : 0;
+}
+
+/*
+ * If `line` sets `key` (lowercase), copies its value into `to` (or empties `to`
+ * if longer than VALUE_ROOM - 1, which can't be one looked for) and returns
+ * 1; else 0. So is one in a line too long to read whole. Follows PPSSPP's IniFile.cpp (whitespace, outer quotes, #).
+ */
+static u32 read_setting(const char *key, char *to) {
+  const char *p = skip_blank(line);
+  p = match_ci(p, key);
+  if (continued || !p) return 0;
+  p = skip_blank(p);
+  if (*p != '=') return 0;
+  p = skip_blank(p + 1);
+  const char *end = p;
+  while (*end) end++;
+  while (end > p && (u8)end[-1] <= ' ') end--;
+  if (end - p >= 2 && p[0] == '"' && end[-1] == '"') {
+    p++;
+    end--;
+  } else {
+    for (const char *q = p; q < end; q++) {
+      if (*q == '#' && (q == p || q[-1] != '\\')) {
+        end = q;
+        break;
+      }
+    }
+    while (end > p && (u8)end[-1] <= ' ') end--;
+    if (end - p >= 2 && p[0] == '"' && end[-1] == '"') {
+      p++;
+      end--;
+    }
+  }
+  const u32 len = (u32)(end - p);
+  if (cut || len >= VALUE_ROOM) {
+    to[0] = 0;
+    return 1;
+  }
+  for (u32 k = 0; k < len; k++) to[k] = p[k];
+  to[len] = 0;
+  return 1;
+}
+
+/*
+ * Whether `s` is a local ad hoc server: 10.0.0.0/8, 172.16.0.0/12,
+ * 192.168.0.0/16, 127.0.0.0/8, or localhost. Strict dotted-quad IPv4 (four
+ * decimal octets 0..255, no leading zeros, nothing after).
+ */
+static u32 local_server(const char *s, const char *localhost) {
+  const char *end = match_ci(s, localhost);
+  if (end && !*end) return 1;
+  u32 octets[4];
+  for (u32 part = 0; part < 4; part++) {
+    if (part && *s++ != '.') return 0;
+    if ((u32)((u8)*s - '0') > 9) return 0;
+    const char first = *s;
+    u32 v = 0, digits = 0;
+    while ((u32)((u8)*s - '0') <= 9) {
+      v = v * 10 + (u32)((u8)*s++ - '0');
+      if (++digits > 3 || v > 255) return 0;
+    }
+    if (digits > 1 && first == '0') return 0;
+    octets[part] = v;
+  }
+  if (*s) return 0;
+  return octets[0] == 10 || (octets[0] == 172 && octets[1] >= 16 && octets[1] <= 31) ||
+         (octets[0] == 192 && octets[1] == 168) || octets[0] == 127;
+}
+
+/*
+ * Reads [Network]'s first proAdhocServer and AdhocServerRelayMode from `path`
+ * into `server` and `relay`, but for those `found` already: the bits of those
+ * found in all, or -1 if the file can't be read.
+ */
+#define FOUND_SERVER 1
+#define FOUND_RELAY 2
+static s32 ini_network(u32 path, u32 found, char *server, char *relay) {
+  failed = 0;
+  const s32 fd = open_ini(path);
+  if (fd < 0) return fd == NOT_FOUND ? (s32)found : -1;
+  const char *network_name = text_of(NETWORK_NAME), *server_key = text_of(SERVER_KEY), *relay_key = text_of(RELAY_KEY);
+  u32 in_network = 0;
+  while (read_line(fd)) {
+    const s32 sec = section_kind(network_name);
+    if (sec >= 0) in_network = (u32)sec;
+    else if (in_network) {
+      if (!(found & FOUND_SERVER) && read_setting(server_key, server)) found |= FOUND_SERVER;
+      if (!(found & FOUND_RELAY) && read_setting(relay_key, relay)) found |= FOUND_RELAY;
+    }
+  }
+  sceIoClose(fd);
+  return failed ? -1 : (s32)found;
+}
+
+/* Whether `server` is in ppsspp.ini's RelayAdhocServerList, "a, b": where PPSSPP puts one picked with the relay on Yes. */
+static u32 relay_listed(const char *server) {
+  const s32 fd = open_ini(MAIN_INI);
+  if (fd < 0) return 0;
+  const char *network_name = text_of(NETWORK_NAME), *list_key = text_of(RELAY_LIST_KEY);
+  u32 in_network = 0, listed = 0;
+  while (read_line(fd)) {
+    const s32 sec = section_kind(network_name);
+    if (sec >= 0) in_network = (u32)sec;
+    const char *p = in_network && !continued ? match_ci(skip_blank(line), list_key) : 0;
+    if (!p) continue;
+    p = skip_blank(p);
+    while (*p == '=' || *p == ',') {
+      const char *s = server;
+      p = skip_blank(p + 1);
+      while (*s && *p == *s) p++, s++;
+      listed |= !*s && (*p == ',' || (u8)*p <= ' ');
+      while (*p && *p != ',') p++;
+    }
+  }
+  sceIoClose(fd);
+  return listed;
+}
+
 /*
  * Whether PPSSPP's own settings aren't all three right: none are with no
  * ppsspp.ini. The relay is on as Yes, or as Auto with the server among those
- * added with their relay.
+ * added with their relay. With a local server only networking is needed.
  */
 static u32 lacking(void) {
   enum { NETWORK_ON, SERVER_OURS, RELAY_YES, RELAY_AUTO, RELAY_LIST, SERVER_NAME, RELAY_ANY };
   const s32 fd = open_ini(MAIN_INI);
-  u32 got = 0;
+  u32 got = 0, in_network = 0, found_server = 0;
   nicknamed = main_networks = main_relays = 0;
+  char server[VALUE_ROOM];
   main_there = fd >= 0;
   if (fd < 0) return 1;
   /* Found once: it's over a thousand lines, and the game stands still meanwhile. */
   const char *keys[RELAY_ANY + 1];
   for (u32 k = 0; k <= RELAY_ANY; k++) keys[k] = text_of(RIGHT + k);
+  const char *network_name = text_of(NETWORK_NAME), *server_key = text_of(SERVER_KEY);
   while (read_line(fd)) {
+    const s32 sec = section_kind(network_name);
+    if (sec >= 0) {
+      in_network = (u32)sec;
+      continue;
+    }
     for (u32 k = NETWORK_ON; k <= RELAY_AUTO; k++) got |= begins(line, keys[k]) << k;
     main_relays |= begins(line, keys[RELAY_ANY]);
+    if (in_network && !found_server) found_server = read_setting(server_key, server);
     if (line[0] == 'N') nicknamed |= chosen_nickname();
     if (!begins(line, keys[RELAY_LIST])) continue;
     for (const char *p = line; *p; p++) got |= begins(p, keys[SERVER_NAME]) << RELAY_LIST;
   }
   sceIoClose(fd);
   main_networks = got & 1 << NETWORK_ON;
+  if (main_networks && found_server && local_server(server, text_of(LOCALHOST))) return 0;
   const u32 both = 1 << NETWORK_ON | 1 << SERVER_OURS, listed = 1 << RELAY_AUTO | 1 << RELAY_LIST;
   return (got & both) != both || (!(got & 1 << RELAY_YES) && (got & listed) != listed);
 }
@@ -347,6 +504,26 @@ static u32 set_up(void) {
   else if ((off && !networks) || !ours || (!off && needed && !main_networks)) *rf_kept &= ~(u32)RF_KEPT_PPSSPP_SETUP;
   if (written() && ours) refresh(file_sum);
   return written();
+}
+
+/*
+ * Whether PPSSPP's effective proAdhocServer (the game's own ini's if it sets
+ * one, else ppsspp.ini's) is a local address. An unreadable or missing setting,
+ * or a real PSP, is not. In the Training School too, for Group Training. 2 if
+ * PPSSPP uses its packet relay: set to Yes, or to Auto with the server among
+ * those added with theirs.
+ */
+u32 rf_setup_local(void) {
+  if (!rf_town_held() || !emulator()) return 0;
+  if (written()) set_up();
+  char server[VALUE_ROOM], relay[VALUE_ROOM];
+  const s32 own = ini_network(OWN_INI, 0, server, relay);
+  if (own < 0) return 0;
+  const s32 all = own == (FOUND_SERVER | FOUND_RELAY) ? own : ini_network(MAIN_INI, (u32)own, server, relay);
+  if (!((all < 0 ? own : all) & FOUND_SERVER) || !local_server(server, text_of(LOCALHOST))) return 0;
+  if (all < 0) return 1;
+  const char mode = !(all & FOUND_RELAY) ? '0' : relay[0] && relay[1] ? 0 : relay[0]; /* one digit, or not one of them */
+  return mode == '1' || (mode == '0' && relay_listed(server)) ? 2 : 1;
 }
 
 /* --- The window. --- */

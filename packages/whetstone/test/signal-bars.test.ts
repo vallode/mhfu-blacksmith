@@ -55,6 +55,7 @@ const THEIR_MAC = [0, 2, 9, 9, 9, 9];
 const THEIR_ID = [1, 2, 3, 4, 5, 6, 7, 8];
 const BEACON = Buffer.from([0x3e, 0x5d, 0x1a, 0xbe, 0x7b, 0xd8]);
 const LNK1 = 0x314b4e4c;
+const ONLINE_LAN = 0x08a80030;
 const PING = 23;
 const PINGS = 24;
 const NONE = 0xffff;
@@ -95,14 +96,19 @@ function marksAnswer(mac: number[], mark: number) {
 }
 
 /** `mode` is the disc's choice (1 off, 2 on), `chosen` the START menu's, 0 or none for the disc's. */
-function signalBlob({ marks = false, mode = 2, chosen = 0 } = {}) {
+function signalBlob({ marks = false, mode = 2, chosen = 0, lan = false } = {}) {
   const g = bootBlob({
     objects: [
       ...decodeObjects(SIGNAL_BARS_OBJECTS),
       ...(marks ? decodeObjects(HUNTER_MARKS_OBJECTS) : []),
       ...netShareObjects(),
     ],
-    externs: { ...EXTERNS, rf_signal_mode: mode, ...(marks ? MARKS_EXTERNS : {}) },
+    externs: {
+      ...EXTERNS,
+      rf_signal_mode: mode,
+      ...(marks ? MARKS_EXTERNS : {}),
+      ...(lan && { rf_online_lan: ONLINE_LAN }),
+    },
     hooks: {
       calls: [
         { call: PLATE_CALL, target: SPRITE },
@@ -161,6 +167,8 @@ function signalBlob({ marks = false, mode = 2, chosen = 0 } = {}) {
     EXTERNS.rf_net_pdp_delete,
     () => (assert.equal(arg(0), SHARED_PORT), deleted++, 0),
   );
+  let onLan = false;
+  cpu.native.set(ONLINE_LAN, () => (onLan ? 1 : 0));
   const sent: Buffer[] = [];
   const marksSent: Buffer[] = [];
   cpu.native.set(EXTERNS.rf_net_pdp_send, () => {
@@ -205,6 +213,7 @@ function signalBlob({ marks = false, mode = 2, chosen = 0 } = {}) {
   return {
     cpu,
     sent,
+    lan: (on: boolean) => (onLan = on),
     tick: (ms: number) => (clock += ms * 1000),
     frames: (n: number) => {
       for (let k = 0; k < n; k++) cpu.call(hooks.stubs[0]!, [CTRL]);
@@ -345,6 +354,18 @@ test("a member's bars are the round trip the server lists for its MAC, by how lo
   const other = answer([[[0, 2, 7, 7, 7, 7], 50]]);
   assert.equal(other.bars, undefined, "not listed (an older Whetstone): no bars");
   assert.equal(other.icon, true, "the weapon icon instead");
+});
+
+test("on a LAN the icons stay, though PINGs went out before the scan said it was one", () => {
+  const g = signalBlob({ lan: true });
+  g.frames(1);
+  assert.equal(g.sent.length, 1);
+  g.lan(true);
+  g.frames(600);
+  assert.equal(g.sent.length, 1);
+  const own = g.plate(0);
+  assert.equal(own.bars, undefined);
+  assert.equal(own.icon, true);
 });
 
 test("with no answer for 5 seconds its own bars go dark and the members' go", () => {

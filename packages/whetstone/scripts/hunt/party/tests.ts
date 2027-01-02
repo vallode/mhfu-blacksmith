@@ -47,6 +47,7 @@ import { hudDisplay } from "./hud-display.js";
 import { huntShare } from "./hunt-share.js";
 import { joinRace } from "./races.js";
 import { outOfTouch } from "./touch.js";
+import { lan } from "./lan.js";
 import { villageGenders } from "./village-genders.js";
 import { villageJoin } from "./village-join.js";
 import { villageQuest } from "./village-quest.js";
@@ -63,6 +64,8 @@ export interface PartyTest {
   eventQuest?: boolean | number;
   /** The server keeps its links and hunts in the run's links.db, for the test to write and read. */
   linkFile?: boolean;
+  /** The server has nothing of Whetstone's, as PPSSPP's built-in one on a LAN. */
+  plain?: boolean;
   /** Every disc must have what it tests: not for `--others`. */
   sameDiscs?: boolean;
   /** The setting the hunters past the first two play without. */
@@ -1359,4 +1362,5 @@ export const TESTS = [
   villageJoin,
   oneLogin,
   oneLoginQuest,
+  lan,
 ];

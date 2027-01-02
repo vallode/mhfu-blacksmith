@@ -55,6 +55,7 @@ async function run(
     hunters: test.hunters ?? 4,
     eventQuest: test.eventQuest,
     linkFile: test.linkFile,
+    plain: test.plain,
     whetstone: options.whetstone,
     others,
     servers: options.servers,

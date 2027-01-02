@@ -35,6 +35,8 @@
 #include "net.h"
 #include "rf-util.h"
 
+__attribute__((weak)) u32 rf_online_lan(void);
+
 #define PACT 17 /* event quests' are 13 to 16 */
 #define PACT_STATE 18
 #define SOUL 19
@@ -91,17 +93,22 @@ struct rf_vote *rf_vote_begin(u32 q, u32 f, u32 k) {
   flags = (u8)f;
   kinds = k;
   mine = 0;
+  dealing = 0;
+  vote.count = vote.taken = vote.dealt = 0;
+  vote.host = vote.me = RF_VOTE_NOBODY;
+  vote.left = 0;
+  vote.seed = vote.kinds = 0;
+  linger = 0;
+  if (rf_online_lan && rf_online_lan()) {
+    asking = 0;
+    vote.phase = RF_VOTE_NONE;
+    return &vote;
+  }
   fresh = due = 1;
   frames = quiet = deadline = 0;
   departure = (clock & 0xffffff) | 1;
   vote.phase = RF_VOTE_ASKING;
-  vote.count = vote.taken = vote.dealt = 0;
-  dealing = 0;
-  vote.host = vote.me = RF_VOTE_NOBODY;
-  vote.left = 0;
-  vote.seed = vote.kinds = 0;
   asking = 1;
-  linger = 0;
   return &vote;
 }
 
