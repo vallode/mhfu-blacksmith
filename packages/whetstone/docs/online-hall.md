@@ -2,7 +2,7 @@
 
 Part of [online play](multiplayer.md#online-play) (`src/patches/hall-marks.ts`,
 `blob/hall-marks.c`): the Online Gathering Hall opens only on Whetstone's
-server; its list of halls is Whetstone's own, with a dot for each hunter in
+server or on a [LAN](online-play.md#lan-play); its list of halls is Whetstone's own, with a dot for each hunter in
 each hall, out on a quest or not; beside it, who's in the
 hall under the cursor, and each party out on a quest, with which quest, its
 monster and for how long. SELECT scans again. Joining a hall is quicker too. In a
@@ -736,9 +736,17 @@ connects as before. Seen on EU headless, PPSSPP
 master: the dialog was up 1.5-2 s, where the connect took 3.5-4 s, into an
 empty hall and into one with a hunter in it.
 
-## Whetstone's server only
+## Whetstone's server and LAN
 
-The blob checks the scan's list for the beacon: a list without it becomes an
+The blob checks the scan's list for the beacon. Without it, the blob checks
+PPSSPP's effective `proAdhocServer` (`WHST00001_ppsspp.ini` if it sets one,
+else `ppsspp.ini`): a strictly parsed local address (`10.0.0.0/8`,
+`172.16.0.0/12`, `192.168.0.0/16`, `127.0.0.0/8` or `localhost`) is allowed as a
+[LAN](online-play.md#lan-play) hall, falling back to the plain scan's occupied
+marks (one dot and "Hunters inside") without sending `ROSTER_ASK` inside the
+hall. If PPSSPP uses its packet relay there (Yes, or Auto with the server in its
+list of those with one), the window beside the list warns of it. On a public server, or when the setting is missing or unreadable, a scan
+without the beacon becomes an
 empty one and sets the failure byte, and the error's text at the four calls
 becomes "This isn't Whetstone's ad hoc server", with where to set it, or, while
 the settings the disc wrote wait for the next start

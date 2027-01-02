@@ -10,8 +10,9 @@ keep the network, and say so in the report, even on a disc they don't go in on.
 ## Online play
 
 `online.play` (`src/patches/online.ts`): a disc that plays online only with
-other Whetstone discs, and only on Whetstone's ad hoc server
-(`adhoc.vallode.com`, [Online play](online-play.md)). It brings two parts,
+other Whetstone discs, on Whetstone's ad hoc server (`adhoc.vallode.com`,
+[Online play](online-play.md)) or, in the Online Gathering Hall, offline on a
+local ad hoc server ([LAN play](online-play.md#lan-play)). It brings two parts,
 [Village ghosts](village-ghosts.md) (the START menu's **Online** row) and the
 [Online Gathering Hall](online-hall.md). Both are linked with the
 START menu entry (left out with it when the blob is too big), and only
@@ -38,16 +39,21 @@ hunter, which in an online hall broke another hunter's model
   over JP's, the net's among them.
 - **The beacon.** Whetstone's server ends every scan by a `WHST` disc with a
   group of its own, `WHTSTN01` with a fixed BSSID (`apps/adhoc-server`'s
-  `BEACON` and `BEACON_BSSID`, `blob/beacon.h`), which nobody can join. Both
-  parts scan first and go on only when it's listed with that BSSID, so no
-  other server (PPSSPP's own, a public one) works, even one that keeps `WHST`
-  discs together; a group of that name made there has its creator's MAC as
+  `BEACON` and `BEACON_BSSID`, `blob/beacon.h`), which nobody can join. Village
+  ghosts go on only when it's listed with that BSSID; the Online Gathering Hall
+  also goes on without it when PPSSPP's effective `proAdhocServer` is a local
+  address (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `127.0.0.0/8` or
+  `localhost`), so public ad hoc servers stay refused, even one that keeps
+  `WHST` discs together; a group of that name made there has its creator's MAC as
   its BSSID. It's a gate, not security: a player who sets PPSSPP's MAC to the
   beacon's could still make one. PPSSPP puts each group a scan lists in front,
   so the beacon, sent last, is first in the list.
 - **The row.** Online is OFF at each boot. ON shows JOINING until the village's
-  group is joined. A scan without the beacon shows REFUSED, with help saying
-  to close the game, pick `adhoc.vallode.com` and set packet relay to Yes,
+  group is joined. A scan without the beacon on a local server takes the
+  village net down and shows LAN, with help noting that the Online Gathering
+  Hall works on LAN (with packet relay No for everyone)
+  and village hunters don't; on any other server it shows REFUSED, with help
+  saying to close the game, pick `adhoc.vallode.com` and set packet relay to Yes,
   until the row is set again.
   A failed bring-up, scan or join shows RETRYING, with the same settings, and
   tries again by itself, the row still on: 5 seconds after the first failure,
@@ -135,7 +141,7 @@ a FUC disc each showed the other's ghost and name in the village; FUC's
 Online Gathering Hall listed EU's Hall 01 with its mark, and the two stood in
 it together; a US disc's Online reached ON.
 
-Seen on EU headless: on PPSSPP's built-in server, Online scanned, went down
+Seen on EU headless, before [LAN play](online-play.md#lan-play) let the hall open there: on PPSSPP's built-in server, Online scanned, went down
 and joined nothing; the Online Gathering Hall showed the refusal and walked
 the hunter out, twice in a row, the failure byte back at 0 in between (the
 net's teardown clears it, so the next try scans again); and the Training

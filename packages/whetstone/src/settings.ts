@@ -1342,7 +1342,7 @@ const OPTIONS = [
     key: "online.play",
     section: "Online",
     label: "Online",
-    help: "An Online row in the START menu's Whetstone window: on, the other Whetstone players online run around Pokke Village. The Online Gathering Hall opens too, and marks each hall with hunters in it. Both work only on Whetstone's ad hoc server, adhoc.vallode.com. The game sets PPSSPP up for it the first time you reach the village: save, close the game and start it again. If it already has its own Game Settings in PPSSPP, turn networking on there, set that server, and set Try to use server-provided packet relay to Yes. Any other server is refused, so you only meet Whetstone players. Every disc, EU, US, JP or FUC, plays with every other.",
+    help: "An Online row in the START menu's Whetstone window: on, the other Whetstone players online run around Pokke Village. The Online Gathering Hall opens too, and marks each hall with hunters in it. Village hunters and the full hall roster work on Whetstone's ad hoc server, adhoc.vallode.com; the Online Gathering Hall also works offline on a local network (a LAN IP or localhost, such as PPSSPP's built-in ad hoc server, with packet relay No for everyone). Public servers are refused, so you only meet Whetstone players. Unless ppsspp.ini has networking on with a local server, the game sets PPSSPP up for adhoc.vallode.com the first time you reach the village: save, close the game and start it again. Once the game has its own Game Settings in PPSSPP, change the server and packet relay there. Every disc, EU, US, JP or FUC, plays with every other.",
     type: { kind: "boolean" },
     default: true,
   },

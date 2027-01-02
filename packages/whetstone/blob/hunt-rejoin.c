@@ -307,7 +307,8 @@ static u32 quest_there(void) {
          rf_rejoin_session[S_STEP] == STEP_HUNT && count() <= PARTY && own() < count() &&
          !(rf_endless_on && rf_endless_on());
 }
-static u32 on_quest(void) { return rf_net_up() && quest_there(); }
+__attribute__((weak)) u32 rf_online_lan(void);
+static u32 on_quest(void) { return rf_net_up() && !(rf_online_lan && rf_online_lan()) && quest_there(); }
 /* Cleared, failed or left: nobody comes back to it, nor does one from it. */
 static u32 over(void) { return (*rf_quest)[QUEST_STATE] || (*rf_quest)[QUEST_FAILED]; }
 

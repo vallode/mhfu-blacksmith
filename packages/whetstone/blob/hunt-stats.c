@@ -53,6 +53,7 @@ extern const u8 rf_stats_save_copy[];   /* memcpy, whose copies of the save into
 
 __attribute__((weak)) void rf_add_entry(u32 menu, const struct rf_entry *entry);
 /* damage.c's, where it's linked: the poison, paralysis, sleep and KO a hit builds. */
+__attribute__((weak)) u32 rf_online_lan(void);
 __attribute__((weak)) void rf_hit_statuses(const struct rf_hit *h, s32 *built);
 
 #define COLUMNS 4
@@ -769,6 +770,7 @@ static u8 byte(u32 n) { return (u8)(n > 0xff ? 0xff : n); }
  * quest's first, which goes after its first statistics: by their time the server tells the same quest taken again.
  */
 static void tell_server(void) {
+  if (rf_online_lan && rf_online_lan()) return;
   static struct report out;
   static const u8 beacon[MAC_BYTES] = RF_BEACON_BSSID;
   const u8 *q = hud + HUD_QUEST;

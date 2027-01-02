@@ -16,7 +16,7 @@ back from a hall. `hunt party village-join` times it on a local server.
    (`sceNetAdhocctlScan`, with an adhocctl handler of the blob's own that hears
    its end: PPSSPP leaves the scanning state only with that event, a second in,
    and refuses a join before it as busy; up to 20 seconds). Without the beacon
-   nothing is joined and the row says REFUSED.
+   nothing is joined, and the row says REFUSED, or LAN on a [local server](online-play.md#lan-play).
 3. **Join**, from `POKKE`'s entry in the scan (`join_direct`,
    `sceNetAdhocctlJoin`, 0.53 s). The game doesn't import that call, so the
    disc adds it (`ADHOC_JOIN`, `src/patches/more-imports.ts`). The game's net

@@ -1,6 +1,6 @@
 /*
  * The Online Gathering Hall (the Online setting, online.play): it opens only
- * on Whetstone's ad hoc server; its list of halls is Whetstone's own, with a
+ * on Whetstone's ad hoc server, or a local one (a LAN: ppsspp-setup.c); its list of halls is Whetstone's own, with a
  * dot for each hunter in each, those out on a quest too, and beside it who's in the hall under the cursor, who's out on a quest, which
  * one and for how long; it can scan again while it's up; and joining a hall is
  * quicker. src/patches/hall-marks.ts finds the addresses below.
@@ -25,8 +25,8 @@
  * while it's open.
  *
  * Whetstone's server lists a group of its own, the beacon (beacon.h), to a
- * Whetstone disc. A scan without it lists no halls, and sets the net
- * manager's failure byte, so the hall says why (its communication error's
+ * Whetstone disc. A scan without it, if PPSSPP's server isn't a local address
+ * (rf_setup_local), lists no halls, and sets the net manager's failure byte, so the hall says why (its communication error's
  * text, swapped) and walks the hunter out, as when the net fails.
  *
  * In a hall, the server tells the disc of the beacon as a peer too, so the
@@ -113,11 +113,20 @@ static const char *const refusal =
 static const char *const restart =
     "PPSSPP is set up for online play, from\nthe next start on. Save, close the\ngame and start it again, in PPSSPP\n1.20 or later.";
 __attribute__((weak)) u32 rf_setup_waits(void); /* ppsspp-setup.c's */
+__attribute__((weak)) u32 rf_setup_local(void); /* and this */
 __attribute__((weak)) u32 rf_hall_join(u8 *params, const u8 *entry, u32 room); /* hall-entry.c's, in the town bank */
 __attribute__((weak)) u32 rf_hall_filled(void);                                /* and this */
 __attribute__((weak)) u32 rf_hall_scan_on(void);                               /* and this */
 __attribute__((weak)) const char *rf_hall_map_name(u32 map);                   /* and this */
 static u32 refused; /* this try's scan didn't list the beacon, and its error hasn't been shown */
+static u32 lan;     /* the last accepted scan had no beacon, on a local ad hoc server; LAN_RELAY with packet relay on */
+#define LAN_RELAY 2 /* rf_setup_local's */
+
+u32 rf_online_lan(void) { return lan; }
+
+static u32 judged; /* a scan has said which server this is, since the hall's net last began */
+
+u32 rf_online_judged(void) { return judged; }
 
 static u32 wanted;   /* SELECT was pressed: scan at the list's next draw */
 static u32 scanning; /* frames since that scan began, or 0 */
@@ -328,7 +337,7 @@ static void keep_up(void) {
     return;
   }
   if (source == SCANNED) return;
-  if (rf_net_sock < 0) {
+  if (lan || rf_net_sock < 0) {
     source = STALE;
     return;
   }
@@ -391,7 +400,14 @@ static void scanned(struct rf_menu *call) {
   if (kept) *(u32 *)(entries + (kept - 1) * RF_SCAN_BYTES) = 0;
   *length = kept * RF_SCAN_BYTES;
   /* Only this scan's answer counts: a failed call's error is the game's own. */
-  if (rf_beacon_listed(entries, *length)) return;
+  const u32 known = judged && lan; /* the net's on the same server still: PPSSPP's settings aren't read for each refresh */
+  judged = 1;
+  if (rf_beacon_listed(entries, *length)) {
+    lan = 0;
+    return;
+  }
+  if (!known) lan = rf_setup_local ? rf_setup_local() : 0;
+  if (lan) return;
   forget();
   refused = 1;
   *length = 0;
@@ -436,28 +452,48 @@ static u32 is_peer(const u8 *mac, s32 n) {
 
 /* Before the game's step: the link to a hunter who has left the group fails now, not in a minute. */
 static void meeting(const u8 *session) {
-  static s32 since[MEMBERS]; /* the second each was first off the list */
+  static s32 since[MEMBERS]; /* the second each was first off the list, or -1 */
   const s32 now = rf_ftoi(*(const u32 *)(session + SESSION_NOW));
   s32 bytes = sizeof peers;
-  /*
-   * No list says nothing of the others: an error, or with this console's own
-   * login lost, as PPSSPP has it, an empty one. In a hall the server always
-   * lists its beacon.
-   */
   const s32 error =
       (s32)rf_call8(rf_hall_peer_list, (u32)&bytes, (u32)peers, 0, 0, 0, 0, 0, 0);
   const s32 n = (bytes < (s32)sizeof peers ? bytes : (s32)sizeof peers) / PEER_BYTES;
-  for (u32 k = 0; k < session[SESSION_HUNTERS] && k < MEMBERS; k++) {
+  const u32 hunters = session[SESSION_HUNTERS] < MEMBERS ? session[SESSION_HUNTERS] : MEMBERS;
+  /* Those of the party there at the last look; all of them, at a quest's first. */
+  u32 here = 0, nhere = 0;
+  for (u32 k = 0; k < hunters; k++) {
+    const u8 *link = rf_hall_links + k * LINK_BYTES;
+    const u32 state = *(const u32 *)link;
+    if (k == session[SESSION_OWN] || state == LINK_NONE || state > LINK_UP) continue;
+    /* One from before this quest's connects doesn't count. */
+    if (since[k] >= rf_ftoi(*(const u32 *)(link + LINK_BEGAN)) && since[k] <= now) continue;
+    since[k] = -1;
+    here |= 1u << k;
+    nhere++;
+  }
+  /*
+   * No list says nothing of the others: an error, or with this console's own
+   * login lost, as PPSSPP has it, an empty one. In a hall the server always
+   * lists its beacon; but on a LAN, where nobody does, an empty one is also how
+   * the last of the others goes. PPSSPP goes on saying it's connected
+   * (killAdhocctlClient), so what tells them apart is that hunters leave one
+   * by one, and a lost login takes them all at once. With one other hunter
+   * nothing does: they're taken to have left.
+   */
+  const u32 told = error >= 0 && (n > 0 || (lan && nhere <= 1));
+  for (u32 k = 0; k < hunters; k++) {
     u8 *link = rf_hall_links + k * LINK_BYTES;
     u32 *state = (u32 *)link;
-    if (k == session[SESSION_OWN] || *state == LINK_NONE || *state >= LINK_UP) continue;
-    if (error < 0 || n <= 0 || is_peer(link + LINK_MAC, n)) {
+    if (k == session[SESSION_OWN] || *state == LINK_NONE || *state > LINK_UP) continue;
+    if (error < 0 || (n <= 0 && !lan) || is_peer(link + LINK_MAC, n)) {
       since[k] = -1;
       continue;
     }
-    /* From before this quest's connects, or none yet. */
-    if (since[k] < rf_ftoi(*(u32 *)(link + LINK_BEGAN)) || since[k] > now) since[k] = now;
-    if (now - since[k] > GONE_AFTER) *state = LINK_TIMED_OUT;
+    if (here >> k & 1) {
+      if (!told) continue;
+      since[k] = now;
+    }
+    if (*state < LINK_UP && now - since[k] > GONE_AFTER) *state = LINK_TIMED_OUT;
   }
 }
 
@@ -624,7 +660,7 @@ static void refresh_pad(u32 *buttons) {
 #define KEYS_H 19
 
 static u8 *hud, *printer;
-static char text[PER_HALL * (3 * NAME_CHARS + 2) + 2]; /* a hall's names, the longest of what's printed */
+static char text[264]; /* a hall's names, PER_HALL * (3 * NAME_CHARS + 2) + 2, or RELAY_ON's 130 columns in two bytes each */
 
 static void fill(s32 x, s32 y, s32 w, s32 h, u32 rgb, u32 alpha) {
   rf_call9(rf_fill, (u32)hud, (u32)x, (u32)y, (u32)w, (u32)h, rgb >> 16, rgb >> 8 & 0xff, rgb & 0xff, alpha);
@@ -891,6 +927,8 @@ static s32 draw_hunters(u32 hall, u32 in, u32 away, u32 how) {
   return y;
 }
 
+#define RELAY_ON "For LAN play, everyone should turn it off: close the game and set it to No in PPSSPP's Networking settings."
+
 static void draw_hall(u32 hall) {
   rf_call8(rf_hall_frame, (u32)hud, SHOWN_X, TOP_Y, SHOWN_W, WINDOW_H, ALPHA, 0, 0);
   put_hall(hall);
@@ -905,6 +943,13 @@ static void draw_hall(u32 hall) {
     if (n) out = rf_number(out, n);
     *out = 0;
     print(IN_X, HUNTERS_Y, text, GREY);
+    /* PPSSPP's own server has a relay from 2.0, and hunters on it and not on it don't meet: which, the disc can't tell. */
+    if (lan == LAN_RELAY) {
+      const s32 y = rule(HUNTERS_Y + LINE_H);
+      put(IN_X, y, "Packet relay is on", YELLOW);
+      *rf_copy(text, RELAY_ON) = 0;
+      print_wrapped(IN_X, y + HEADING_H - 1, IN_RIGHT - IN_X, 0, WHITE);
+    }
     return;
   }
   u32 how = WHOLE;
@@ -975,6 +1020,7 @@ static void hook(u8 *arg) {
   if (call->game == rf_hall_begin) {
     /* The hall's ad hoc bring-up, as Whetstone. */
     if (call->args[0] == AD_HOC) call->args[1] = (u32)product;
+    judged = 0;
     call->handled = 1;
     call->result = (s32)rf_call8(call->game, call->args[0], call->args[1], 0, 0, 0, 0, 0, 0);
     return;
@@ -1018,6 +1064,7 @@ static void hook(u8 *arg) {
 void rf_hall_marks_init(u32 reason, u8 *save) {
   (void)reason;
   saved = save;
+  lan = judged = 0;
   forget();
   source = STALE;
   open = 0;

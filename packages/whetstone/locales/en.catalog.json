@@ -126,6 +126,8 @@
         "Hunters: ",
         "Hunters inside",
         "Empty",
+        "Packet relay is on",
+        "For LAN play, everyone should turn it off: close the game and set it to No in PPSSPP's Networking settings.",
         "In the hall",
         "Out on a quest",
         " min",
@@ -246,7 +248,9 @@
         " :Close",
         "~C10Whetstone %s~C00"
       ],
-      "last-played.o": ["~C05Last played~C00"],
+      "last-played.o": [
+        "~C05Last played~C00"
+      ],
       "light-sensitivity.o": [
         "Light sensitivity",
         "Hides full-screen whiteouts\nlike Flash Bombs and\nGypceros's flash.",
@@ -299,7 +303,9 @@
         "Accessibility",
         "Online"
       ],
-      "mitigation.o": ["DMG Mit"],
+      "mitigation.o": [
+        "DMG Mit"
+      ],
       "monster-hp.o": [
         "Monster health",
         "A health gauge for the large\nmonster you hit last, along\nthe bottom; before a hit, the\nnearest that has spotted you.\nON MAP: while a Paintball\nmark shows it on the map.",
@@ -314,7 +320,9 @@
         "ON",
         "SOFT"
       ],
-      "new-gestures.o": ["Shrug"],
+      "new-gestures.o": [
+        "Shrug"
+      ],
       "photo.o": [
         "Off",
         "Wave",
@@ -464,12 +472,15 @@
         "OFF",
         "ON",
         "REFUSED",
+        "LAN",
         "RETRYING",
         "NO RELAY",
         "PAUSED",
         "JOINING",
         "RESTART",
         "PPSSPP's ad hoc server\nisn't Whetstone's. Close\nthe game. In PPSSPP's (or\nthe game's) Networking set\nadhoc.vallode.com, and\npacket relay (1.20+) Yes.",
+        "On LAN only the Online\nGathering Hall works, with\npacket relay No for all.\nNot on LAN? Close the game\nand set adhoc.vallode.com\nand packet relay Yes.",
+        "PPSSPP's ad hoc server is\non a local network. If you\naren't playing on LAN, set\nadhoc.vallode.com and\npacket relay (1.20+) Yes,\nwith the game closed.",
         "Couldn't connect; retrying\nby itself. With the game\nclosed, set in PPSSPP's or\nthe game's Networking: on,\nadhoc.vallode.com, and\npacket relay (1.20+) Yes.",
         "Online needs PPSSPP 1.20\nor later. Close the game.\nIn its or the game's\nNetworking set packet\nrelay to Yes. If it is,\nport 27313 is blocked.",
         "Off during a quest, so\nPPSSPP can fast-forward.\nJoins again back in the\nvillage.",
@@ -1313,7 +1324,10 @@
       ]
     },
     "smithy": {
-      "decoration-names.o": ["Names", "Skills"],
+      "decoration-names.o": [
+        "Names",
+        "Skills"
+      ],
       "improve-pips.o": [
         "Sort",
         "Show: ~C05%s~C00",
@@ -1324,7 +1338,10 @@
         "~C05Can improve~C00",
         "~C05Can temper~C00"
       ],
-      "new-gear.o": ["NEW", "New Armor"],
+      "new-gear.o": [
+        "NEW",
+        "New Armor"
+      ],
       "weapon-rite.o": [
         "Temper",
         "Hold on a moment!\nThat weapon of yours\nhas seen some\nreal hunting.",
@@ -1481,7 +1498,12 @@
         "Result:",
         "Materials:"
       ],
-      "combine.o": ["Failed:", " of ", " combinations failed.", "How many?"],
+      "combine.o": [
+        "Failed:",
+        " of ",
+        " combinations failed.",
+        "How many?"
+      ],
       "farm-upgrades.o": [
         "Seed Shed",
         "Emptied field rows\nare resown with\nseed from the box.",
@@ -1703,7 +1725,10 @@
         "Male",
         "Female"
       ],
-      "felyne-rename.o": [" ~B07Rename", "Name your Felyne"],
+      "felyne-rename.o": [
+        " ~B07Rename",
+        "Name your Felyne"
+      ],
       "hall-meals.o": [
         "~C05Meal Effect~C00",
         "\n~C10No effect~C00",
@@ -1900,7 +1925,10 @@
         "Requests",
         "View your active village and\nGuild requests."
       ],
-      "save-anywhere.o": ["Save game", "Save your game."],
+      "save-anywhere.o": [
+        "Save game",
+        "Save your game."
+      ],
       "village-bird.o": [
         "Tweet! Hello, hunter!\nI'm Vallode. I make\nthis mod you're\nplaying!",
         "Make sure to check\nout our website.\n~C05whetstone.vallode.com~C00",
@@ -2154,7 +2182,9 @@
         " Yes    ~C02[No]~C00",
         "~C02[Yes]~C00    No "
       ],
-      "quest-time.o": ["TimeSpent:"],
+      "quest-time.o": [
+        "TimeSpent:"
+      ],
       "reward-colors.o": [
         "~C22Quest Reward~C00",
         "~C05Bonus Reward~C00",

@@ -2,11 +2,12 @@
 // tries again by itself, waiting longer each time; only REFUSED waits for the
 // player. And what it says of the hunter once it is: its gesture.
 import { KEPT } from "./game.js";
+import { ppssppSetupTable } from "../src/patches/ppsspp-setup.js";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { bootGhosts } from "./ghosts-boot.js";
+import { bootGhosts, IO } from "./ghosts-boot.js";
 
 const TABLE = 0x08c00000;
 const TOWN = 0x08c80000;
@@ -282,6 +283,8 @@ function ghosts({ direct = false, auto = false } = {}) {
     dialogInits,
     server,
     fail: () => cpu.setU8(link, NET_PHASE_DOWN),
+    /** The town bank is in, as in the village: another server waits for it to be told from a LAN. */
+    townBank: () => cpu.native.set(symbol("rf_town_ready"), () => 1),
     /** PPSSPP's networking is on, and ppsspp-setup.c has written its settings for the next start. */
     settingsWait: () => {
       cpu.native.set(ext("rf_setup_wlan"), () => 1);
@@ -423,6 +426,7 @@ test("another ad hoc server (no beacon) is REFUSED, and waits for the player", (
   const g = ghosts();
   g.server.up = true;
   g.server.beacon = false;
+  g.townBank();
   g.set(1);
   g.frames(10);
   assert.equal(g.want(), 0);
@@ -920,6 +924,7 @@ test("another server's group isn't joined, listed or not", () => {
   const g = ghosts({ direct: true });
   g.server.up = true;
   g.server.beacon = false;
+  g.townBank();
   g.set(1);
   g.frames(COMES_ON);
   assert.deepEqual(g.row(), { on: true, value: "REFUSED" });
@@ -958,6 +963,7 @@ test("back from a village quest it joins without a scan; after a silence, or set
   g.set(0);
   g.frames(3);
   g.server.beacon = false;
+  g.townBank();
   g.set(1);
   g.frames(COMES_ON);
   assert.deepEqual(g.row(), { on: true, value: "REFUSED" });
@@ -1059,6 +1065,7 @@ test("Auto-connect on this disc by default: on by itself; on another server it's
   fits(g.auto.help());
   g.server.up = true;
   g.server.beacon = false;
+  g.townBank();
   g.frames(COMES_ON + 1);
   assert.deepEqual(g.row(), { on: true, value: "REFUSED" });
   assert.equal(g.untilBegin(4 * RETRY_MOST), Infinity);
@@ -1157,4 +1164,160 @@ test("walking out of an online hall, PPSSPP's settings are looked at in the vill
   g.place(POKKE);
   g.frames(1);
   assert.equal(looks.count, 2);
+});
+
+test("on a local ad hoc server without the beacon, the village Online row says LAN and stops retrying", () => {
+  const externs: Record<string, number> = {
+    rf_net_online: 0x10,
+    rf_add_setting: ADD_SETTING,
+    rf_ghost_auto: 1,
+    rf_ghost_savedata_init: SAVEDATA_INIT,
+    rf_ghost_savedata_status: SAVEDATA_STATUS,
+    rf_ghost_msg_init: MSG_INIT,
+    rf_ghost_msg_status: MSG_STATUS,
+    rf_ghost_osk_status: OSK_STATUS,
+    rf_village_menu_id: LAST_ROW,
+    rf_online_lan: 0x08b0ffd0,
+    rf_online_judged: 0x08b0ffc0,
+  };
+  const g = bootGhosts(externs, EXT, [
+    { call: 0x088bfa38, target: SAVEDATA_INIT },
+    { call: 0x088c009c, target: SAVEDATA_STATUS },
+    { call: 0x088bfec8, target: MSG_INIT },
+    { call: 0x088c0118, target: MSG_STATUS },
+  ]);
+  const { cpu, symbol, arg } = g;
+  const ext = (name: string) => externs[name]!;
+  cpu.write(ext("rf_setup_text"), ppssppSetupTable());
+  let bank = 0;
+  cpu.native.set(symbol("rf_town_ready"), () => bank);
+  cpu.native.set(symbol("rf_town_held"), () => bank);
+  cpu.native.set(ext("rf_setup_devctl"), () => (cpu.setU32(arg(4), 1), 0));
+  cpu.native.set(ext("rf_setup_wlan"), () => 1);
+
+  const iniText = Buffer.from(
+    "\ufeff[Network]\r\nEnableWlan = True\r\nproAdhocServer = 192.168.1.42\r\nAdhocServerRelayMode = 0\r\n",
+  );
+  let at = 0;
+  cpu.native.set(IO.sceIoOpen, () => {
+    const name = cpu.string(arg(0));
+    if (name.endsWith("/ppsspp.ini")) return ((at = 0), 3);
+    return 0x80010002;
+  });
+  cpu.native.set(IO.sceIoRead, () => {
+    if (arg(0) !== 3) return -1;
+    const part = iniText.subarray(at, at + arg(2));
+    cpu.write(arg(1), part);
+    at += part.length;
+    return part.length;
+  });
+  cpu.native.set(IO.sceIoClose, () => 0);
+
+  let begins = 0;
+  let handler = 0;
+  let hallLan = 0;
+  cpu.native.set(ext("rf_online_lan"), () => hallLan);
+  let judged = 0;
+  cpu.native.set(ext("rf_online_judged"), () => judged);
+  const box = symbol("rf_ghost_box");
+  const net = () => cpu.u32(box + 0x24);
+  const link = ext("rf_net_link");
+  cpu.native.set(ext("rf_ghost_begin"), () => (begins++, cpu.setU8(link, NET_PHASE_UP), 0));
+  cpu.native.set(ext("rf_ghost_tick"), () => (net() === NET_DOWN ? TICK_DOWN : TICK_UP));
+  cpu.native.set(ext("rf_ghost_add_handler"), () => ((handler = arg(0)), 1));
+  cpu.native.set(ext("rf_ghost_scan_info"), () => (cpu.setU32(arg(0), 0), 0));
+
+  const settings: number[] = [];
+  cpu.native.set(ADD_SETTING, () => (settings.push(arg(0)), 0));
+  cpu.setU32(ext("rf_ghost_players"), TABLE);
+  cpu.setU32(TABLE + 0x6af14, 1);
+  cpu.setU32(ext("rf_net_state"), NET);
+  cpu.setU32(ext("rf_ghost_town"), TOWN);
+  cpu.setU32(ext("rf_ghost_save_task"), SAVE_TASK);
+  g.init();
+  const online = settings.find((s) => cpu.string(cpu.u32(s)) === "Online")!;
+
+  const row = () => {
+    const on = cpu.call(cpu.u32(online + 0x10), []) !== 0;
+    const values = cpu.u32(online + 8);
+    return {
+      on,
+      value: on ? cpu.string(cpu.u32(values + 4)) : "OFF",
+      help: cpu.string(cpu.u32(online + 4)),
+    };
+  };
+  const set = (choice: number) => cpu.call(cpu.u32(online + 0x14), [choice]);
+  const frames = (n: number) => {
+    for (let k = 0; k < n; k++) {
+      if (net() === NET_SCAN && handler) cpu.call(handler, [3, 0, 0]);
+      g.hook(2, 0x08b00000);
+    }
+  };
+
+  // Auto-connect scans behind the loading screen, before PPSSPP's settings can be read.
+  set(1);
+  frames(COMES_ON + 5);
+  assert.equal(net(), NET_SCAN, "waits for the town bank to say which server it is");
+  assert.equal(row().value, "JOINING");
+  bank = 1;
+  frames(COMES_ON + 5);
+  assert.equal(net(), NET_OFF, "the village net goes down again");
+  assert.equal(begins, 1);
+  const shown = row();
+  assert.equal(shown.on, true);
+  assert.equal(shown.value, "LAN");
+  const lines = shown.help.split("\n");
+  assert.ok(lines.length <= 6, `${lines.length} lines`);
+  for (const line of lines) assert.ok(line.length <= 26, `${line.length} columns: ${line}`);
+  assert.match(shown.help, /Online\nGathering Hall/);
+  assert.match(shown.help, /Not on LAN\?/);
+  assert.match(shown.help, /packet relay No for all/);
+
+  // Does not retry on its own, and stays LAN across a LAN hall trip.
+  frames(RETRY_MOST + 100);
+  assert.equal(begins, 1);
+  cpu.setU32(NET + 0x10, 1);
+  frames(5);
+  assert.equal(row().value, "LAN", "online, and the hall hasn't scanned yet");
+  judged = hallLan = 1;
+  frames(5);
+  cpu.setU32(NET + 0x10, 0);
+  frames(5);
+  assert.equal(row().value, "LAN");
+
+  // A hall on another server: no longer LAN.
+  hallLan = 0;
+  cpu.setU32(NET + 0x10, 1);
+  frames(5);
+  assert.equal(row().value, "OFF");
+  cpu.setU32(NET + 0x10, 0);
+  frames(5);
+  hallLan = 1;
+
+  // Pressing turns it OFF cleanly.
+  set(0);
+  assert.equal(row().value, "OFF");
+
+  // Turned on again inside the hall: LAN there too, not a promise of the village.
+  cpu.setU32(NET + 0x10, 1);
+  frames(5);
+  assert.equal(row().value, "OFF");
+  set(1);
+  assert.equal(row().value, "LAN");
+  assert.match(row().help, /^On LAN only/);
+
+  // Nothing answers at the local server: the help names it, as it may be left from another game.
+  set(0);
+  cpu.setU32(NET + 0x10, 0);
+  frames(700);
+  cpu.native.set(ext("rf_ghost_begin"), () => (cpu.setU8(link, NET_PHASE_DOWN), 0));
+  cpu.native.set(ext("rf_ghost_tick"), () => TICK_DOWN);
+  set(1);
+  frames(60);
+  assert.equal(row().value, "RETRYING");
+  assert.match(row().help, /local network/);
+  cpu.native.set(ext("rf_setup_wlan"), () => 0);
+  assert.match(row().help, /Networking: on/, "networking off is what's wrong");
+  cpu.native.set(ext("rf_setup_wlan"), () => 1);
+  for (const line of row().help.split("\n")) assert.ok(line.length <= 26, line);
 });

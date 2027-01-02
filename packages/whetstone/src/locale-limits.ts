@@ -191,6 +191,14 @@ export function limitForBlobString(objectName: string, english: string): StringL
         note: "How many hunters a hall in the Online Gathering Hall's list has, before the number (max 18 cols with the space, 1 line).",
       };
     }
+    // Wrapped by the blob, in its 264 bytes of text.
+    if (english.startsWith("For LAN play, everyone")) {
+      return {
+        maxCols: 130,
+        maxLines: 1,
+        note: 'Warning beside the Online Gathering Hall\'s list, under "Packet relay is on": wraps by itself (max 130 cols in all, no line breaks).',
+      };
+    }
     return {
       maxCols: 20,
       maxLines: 1,

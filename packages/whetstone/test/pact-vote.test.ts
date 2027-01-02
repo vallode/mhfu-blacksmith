@@ -68,6 +68,7 @@ const FNS = {
   send: 0x08a80020,
   recv: 0x08a80030,
   ether: 0x08a80040,
+  lan: 0x08a80050,
 };
 const VOTE_EXTERNS = {
   ...EXTERNS,
@@ -79,6 +80,7 @@ const VOTE_EXTERNS = {
   rf_net_pdp_send: FNS.send,
   rf_net_pdp_recv: FNS.recv,
   rf_net_ether: FNS.ether,
+  rf_online_lan: FNS.lan,
 };
 
 interface Pact {
@@ -93,7 +95,12 @@ interface Pact {
 
 /** A disc with the vote linked, online, and its socket's traffic. */
 function online(
-  options: { mac?: number[]; cleared?: (id: number) => number; noSound?: boolean } = {},
+  options: {
+    mac?: number[];
+    cleared?: (id: number) => number;
+    noSound?: boolean;
+    lan?: boolean;
+  } = {},
 ) {
   const q = quest(
     POOL,
@@ -123,6 +130,7 @@ function online(
     cpu.write(arg(0), Buffer.from(options.mac ?? OWN_MAC));
     return 0;
   });
+  cpu.native.set(FNS.lan, () => (options.lan ? 1 : 0));
   cpu.native.set(FNS.create, () => {
     assert.equal(arg(1), PORT);
     sockets++;
@@ -1556,4 +1564,19 @@ test("a hunter who takes the pacts up late has the party's part to break, whatev
     breaks += sealed.length;
   }
   assert.ok(breaks >= 3, `Break dealt on ${breaks} quests`);
+});
+
+test("on LAN, a party quest has no pact vote and no 10-second wait", () => {
+  const d = online({ lan: true });
+  d.q.setUpQuest(90001); // not the clock the harness began with: a new quest
+  d.q.cpu.setU16(HEADER + 0x64, 1001);
+  d.q.settle();
+  for (let k = 0; k < 5; k++) {
+    d.q.frame();
+    assert.equal(d.q.cpu.u8(PAUSE), 0, `not paused on frame ${k}`);
+    assert.deepEqual(d.q.windows(), []);
+  }
+  assert.deepEqual(d.q.pauses, []);
+  assert.deepEqual(d.sent, []);
+  assert.equal(d.q.cpu.call(d.q.symbol("rf_pact_said"), []), 0, "not marked as a lost vote");
 });

@@ -50,6 +50,12 @@ export const PPSSPP_SETUP_TEXT = [
   "NickName = ",
   "NickName = PPSSPP",
   "[SystemParam]\nNickName = ",
+  // Lowercase keys and host matched case-insensitively in ppsspp-setup.c.
+  "localhost",
+  "proadhocserver",
+  "network",
+  "adhocserverrelaymode",
+  "relayadhocserverlist",
 ];
 
 export const ppssppSetupTable = () =>
