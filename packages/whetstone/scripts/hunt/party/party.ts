@@ -309,6 +309,17 @@ export class Party {
     this.log(`${m.name}'s network stalls`);
   }
 
+  /** A hunter's packets take `ms` there and back to their server, and `wobble` more half the time. */
+  lags(m: Member, ms: number, wobble = 0): void {
+    this.weather!.lag(m.name, ms, wobble);
+    this.log(`${m.name} is ${ms} ms from their server${wobble ? `, ${wobble} more at times` : ""}`);
+  }
+
+  /** Which server a hunter is on, from 0. */
+  serverOf(m: Member): number {
+    return this.weather!.placeOf(m.name);
+  }
+
   /** A hunter's connections break, their login with them, and none can be made until `clears`. */
   breaks(m: Member): void {
     writeFileSync(networkDown(this.dirOf(m.index)), "");

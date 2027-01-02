@@ -9,7 +9,8 @@
  * The hub answers at once, with no wait for its next write batch, so the
  * time between the two is the round trip itself:
  *
- *   PING   game    stamp u32, its round trip in ms u16 (NONE: none yet), 0 [2]
+ *   PING   game    stamp u32, its round trip in ms u16 (NONE: none yet), 0 [2];
+ *                  0x8000 more while its connection is unsteady
  *   PINGS  server  stamp u32 (the PING's), count u8, 1, hunters in the halls
  *                  u16, then a member each: MAC [6], its round trip in ms u16
  *                  (NONE: none lately)
@@ -17,7 +18,9 @@
  * PINGS lists the other members of the asker's Gathering Hall group, with
  * the round trip each last told; one that hasn't told any in STALE_MS has
  * NONE, and one whose disc never sent a PING (an older Whetstone) isn't
- * listed, so it gets no bars. Elsewhere (the village) the list is empty.
+ * listed, so it gets no bars. A round trip goes on as told, its unsteady bit
+ * and all, with the way between two linked servers added; the disc adds its
+ * own. Elsewhere (the village) the list is empty.
  *
  * The hunters in the halls are those of the asker's game in any Gathering Hall,
  * on every linked server, out on a quest or not: the START menu's Online row

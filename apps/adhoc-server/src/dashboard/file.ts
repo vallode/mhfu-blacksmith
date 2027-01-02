@@ -31,8 +31,8 @@ const AGAIN_MS = 60000;
 const SETTLED_MS = 250;
 /** hunter-file.ts's SPAN_MS. */
 const SPAN = 600000;
-/** A ping at which a hunt is no longer smooth: two signal bars end here (signal-bars.c). */
-const HIGH_PING = 180;
+/** A ping at which a hunt has some delay: two signal bars end here (signal-bars.c). */
+const HIGH_PING = 300;
 /** The weapons' sprites, by the class's number in the game (labels.ts). */
 const WEAPONS = [
   "--sprite-great-sword",

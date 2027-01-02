@@ -1,7 +1,7 @@
 /**
  * Signal bars (`online.signal`, with `online.play`): in an online quest, each
- * hunter's round trip to Whetstone's server as three bars in place of the
- * weapon icon on their name plate, timed by each disc itself against the ad hoc server
+ * hunter's connection as three bars in place of the weapon icon on their name
+ * plate: the whole way to them, and the local hunter's own to Whetstone's server, timed by each disc itself against the ad hoc server
  * (`apps/adhoc-server/src/signal.ts`). See `blob/signal-bars.c`.
  *
  * The bars are drawn from the plate's weapon icon call (EU 0x08841C30), which
@@ -24,7 +24,7 @@ const report = (applied: boolean, on: boolean): Report => ({
   title: TITLE,
   notes: applied
     ? [
-        "In an online quest, each hunter's connection to Whetstone's server shows as three bars in place of the weapon icon on their name plate.",
+        "In an online quest, how well you connect to each hunter shows as three bars in place of the weapon icon on their name plate: green good, yellow far apart, red very far or unsteady.",
         `It starts ${on ? "on" : "off"}; START → Whetstone → Signal bars switches it.`,
       ]
     : ["Not on this disc: the code loader isn't on it."],

@@ -182,9 +182,14 @@ export class PeerSession {
     return this.live;
   }
 
-  /** The round trip to the other server as last measured (ms). */
+  /** The round trip to the other server (ms), smoothed. */
   get rtt(): number | undefined {
     return this.rttMs;
+  }
+
+  /** As the discs smooth theirs (signal-bars.c): one slow answer mustn't change the bars of every hunter across the link. */
+  private measured(ms: number): void {
+    this.rttMs = this.rttMs === undefined ? ms : (this.rttMs * 3 + ms) / 4;
   }
 
   /** A new connection to the other server, in place of any before. */
@@ -366,7 +371,7 @@ export class PeerSession {
       case PING:
         return this.write(PONG, frame.subarray(1));
       case PONG:
-        this.rttMs = Math.max(0, this.now() - frame.readDoubleLE(1));
+        this.measured(Math.max(0, this.now() - frame.readDoubleLE(1)));
         return;
       case FIGURES:
         this.options.figures?.(JSON.parse(frame.toString("utf8", 1)));

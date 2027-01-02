@@ -1,7 +1,7 @@
 /**
  * Bad weather between the games and the ad hoc server: a proxy on the ports
  * the games go to, with the server behind it on others, that can hold back
- * one hunter's connections while their game plays on. To the server
+ * one hunter's connections while their game plays on, or make them slow or unsteady. To the server
  * and the game a stall is a network that goes quiet and comes back.
  *
  * With several servers behind it (linked: apps/adhoc-server's README), it stands in for the DNS
@@ -29,6 +29,8 @@ export class Weather {
   private readonly stalled = new Set<string>();
   /** Those whose connections break, and whether the login does too. */
   private readonly cut = new Map<string, "all" | "relay">();
+  /** How long each hunter's packets take one way, in ms, and up to how much more now and then. */
+  private readonly lags = new Map<string, { ms: number; wobble: number }>();
   /** Which of the servers each hunter is on. */
   private readonly places = new Map<string, number>();
 
@@ -100,9 +102,11 @@ export class Weather {
         } else server.write(head);
         return;
       }
-      server.write(data);
+      up(data);
     });
-    server.on("data", (data) => game.write(data));
+    const up = this.slowly(pair, server);
+    const down = this.slowly(pair, game);
+    server.on("data", (data) => down(data));
     for (const [one, other] of [
       [game, server],
       [server, game],
@@ -114,6 +118,25 @@ export class Weather {
         else other.destroySoon();
       });
     }
+  }
+
+  /** Writes to `into` as late as the hunter's packets are, in order. */
+  private slowly(pair: Pair, into: Socket): (data: Buffer) => void {
+    let free = 0;
+    let waiting = 0;
+    return (data) => {
+      const lag = this.lags.get(pair.mac ?? "");
+      if (!lag && !waiting) return void into.write(data);
+      const now = performance.now();
+      // A bad spell is half of each 1.3 s: never in step with what's sent once a second.
+      const more = lag?.wobble && now % 1300 < 650 ? lag.wobble : 0;
+      free = Math.max(free, now + (lag?.ms ?? 0) + more);
+      waiting++;
+      setTimeout(() => {
+        waiting--;
+        if (into.writable) into.write(data);
+      }, free - now);
+    };
   }
 
   private breaks({ mac, kind }: Pair): boolean {
@@ -142,6 +165,16 @@ export class Weather {
     const mac = this.of(name);
     this.stalled.add(mac);
     for (const pair of this.pairs) if (pair.mac === mac) this.hold(pair);
+  }
+
+  /** `name`'s packets take `ms` there and back, and `wobble` more half the time. */
+  lag(name: string, ms: number, wobble = 0): void {
+    this.lags.set(this.of(name), { ms: ms / 2, wobble: wobble / 2 });
+  }
+
+  /** Which server `name` is on, from 0. */
+  placeOf(name: string): number {
+    return this.places.get(this.of(name)) ?? 0;
   }
 
   /** `name`'s connections break, and new ones do too until `clear`: their login is lost, but for the relay's alone. */

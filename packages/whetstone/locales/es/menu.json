@@ -434,7 +434,7 @@
     },
     "signal-bars.o": {
       "Signal bars": "Barras de señal",
-      "In an online quest, three\nbars on each hunter's\nname plate show their\nconnection to the server.": "En una misión online, tres\nbarras junto al nombre de\ncada cazador muestran su\nconexión al servidor.",
+      "Show party connection\nstrength. Green: good.\nYellow: far, some delay.\nRed: very far or unsteady,\nexpect trouble.": "Muestra la conexión del\ngrupo. Verde: buena.\nAmarillo: lejos, algo de\nretraso. Rojo: muy lejos o\ninestable, habrá problemas.",
       "OFF": "NO",
       "ON": "SÍ"
     },
