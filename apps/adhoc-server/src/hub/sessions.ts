@@ -1,6 +1,7 @@
 import { HOME } from "../peers.js";
+import { SENDING_PORT, gamePort } from "../ports.js";
 import { gameKey } from "../protocol.js";
-import { Conn, macKeyAt, ownAddress, type Group, who } from "./conn.js";
+import { Conn, macKeyAt, nearby, ownAddress, type Group, who } from "./conn.js";
 import { HOUR_MS, MAX_STRANGERS } from "./constants.js";
 import type { HubCore } from "./core.js";
 import { remember } from "./maps.js";
@@ -168,6 +169,54 @@ export class Sessions {
   voiceOf(socket: Conn): Conn | undefined {
     const login = this.loginOf(socket);
     return login && ownAddress(socket, login) ? login : undefined;
+  }
+
+  /**
+   * The login a relay socket speaks for in its party's pact vote, and in the Soullink that may come
+   * of it: voiceOf's, or from what may be a carrier's other address for the same player, one near
+   * the login's. Left unheard, their party votes without them, and they have no pacts.
+   *
+   * Not with another login on the MAC, nor while the login's own address has one of `ports` open,
+   * the game ports such packets are sent from. Someone else there who knows the MAC may still say it
+   * while those are closed, so it's only for the vote: a neighbour can spoil a party's pacts so, its
+   * Soullink's shared health among them, and not put anyone off their quest or out of their hall.
+   */
+  voteVoiceOf(socket: Conn, ports: readonly number[]): Conn | undefined {
+    const voice = this.voiceOf(socket);
+    if (voice) return voice;
+    const login = this.loginOf(socket);
+    if (!login || !this.maybeCarriers(socket, login)) return undefined;
+    for (const po of this.hub.seats.pdps.get(login.macNum)?.values() ?? [])
+      if (ownAddress(po, login) && ports.includes(gamePort(po.port, login.offset ?? 0)))
+        return undefined;
+    return login;
+  }
+
+  /** Whether a relay socket may be a login's player's by a carrier's other address: near, with no other login on the MAC. */
+  maybeCarriers(socket: Conn, login: Conn): boolean {
+    return nearby(socket, login) && this.logins.get(login.mac!)?.size === 1;
+  }
+
+  /**
+   * What the pact vote goes by for a login in a hall, of its hunter's state and who took the quest:
+   * as its player's socket at a carrier's other address says (voteVoiceOf), if there is one.
+   *
+   * Kept on the socket, so it's gone with it. One just reopened says it again within 2 seconds, as does
+   * one still open as its player comes back to the same hall: until then it's 0, or as it was.
+   */
+  inVote(login: Conn): { state: number; hallTaker?: string } {
+    let from: Conn | undefined;
+    for (const po of this.hub.seats.pdps.get(login.macNum)?.values() ?? [])
+      if (
+        po.says &&
+        po.says.group === login.group?.key &&
+        !ownAddress(po, login) &&
+        this.voteVoiceOf(po, [SENDING_PORT]) === login
+      )
+        if (!from || this.hub.registry.newer(po, from)) from = po;
+    return from?.says
+      ? { state: from.says.state, hallTaker: from.says.taker }
+      : { state: login.hallState, hallTaker: login.hallTaker };
   }
 
   /**
